@@ -89,7 +89,7 @@ struct Choices(Vec<ProjectEntry>);
 
 #[derive(SystemParam)]
 struct Details<'w, 's> {
-    projects: vmux_ecs::profile::Projects<'w, 's>,
+    projects: Query<'w, 's, vmux_profile::ProjectsRootQuery, vmux_profile::ProjectsRootFilter>,
     registrations: vmux_project::Registrations<'w, 's>,
     choices: Query<'w, 's, &'static Choices>,
     pending: Query<'w, 's, (), With<ProjectCatalogTask>>,
@@ -106,7 +106,7 @@ impl Details<'_, '_> {
         page: &vmux_ecs::PageMetadata,
         replacement: Option<Vec<ProjectEntry>>,
     ) -> Option<ProjectUiState> {
-        let root = self.projects.path().ok()?;
+        let root = self.projects.single().ok()?.path().ok()?;
         let registrations = ProjectRegistrations(&self.registrations);
         let registered = registrations.get(root, &id.0);
         let path = match registered {
@@ -206,7 +206,7 @@ impl Details<'_, '_> {
 #[derive(SystemParam)]
 struct ProjectSources<'w, 's> {
     info: Query<'w, 's, &'static mut vmux_git::RepoInfoCache>,
-    projects: vmux_ecs::profile::Projects<'w, 's>,
+    projects: Query<'w, 's, vmux_profile::ProjectsRootQuery, vmux_profile::ProjectsRootFilter>,
     registrations: vmux_project::Registrations<'w, 's>,
 }
 

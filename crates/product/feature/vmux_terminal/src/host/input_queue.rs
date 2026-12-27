@@ -4,7 +4,7 @@ use bevy::ecs::entity::EntityHashMap;
 use bevy::ecs::relationship::Relationship;
 use bevy::prelude::*;
 use vmux_api::protocol::{ClientMessage, ProcessId};
-use vmux_ecs::service::{ServiceConnected, ServiceMessageSet, ServiceRequest};
+use vmux_transport::{ServiceConnected, ServiceMessageSet, ServiceRequest};
 
 use super::plugin::{
     AwaitingProcessCreated, PendingServiceCreate, ShellOutputSeen, TerminalReinputRequest,

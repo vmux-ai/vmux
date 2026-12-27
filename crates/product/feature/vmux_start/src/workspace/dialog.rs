@@ -79,7 +79,7 @@ fn select(
     pending_pickers: Query<&Picker>,
     pending_prompts: Query<&InitializePrompt>,
     pending_inits: Query<&InitializeGitTask>,
-    projects: vmux_ecs::profile::Projects,
+    projects: Query<vmux_profile::ProjectsRootQuery, vmux_profile::ProjectsRootFilter>,
     mut commands: Commands,
 ) {
     let webview = trigger.event_target();
@@ -100,9 +100,14 @@ fn select(
     let revision = current_revision.map_or(1, |revision| revision.0.wrapping_add(1).max(1));
     commands.entity(webview).insert(PickerRevision(revision));
     let initial_dir = InitialDirCandidates {
-        projects_path: projects.path().ok().map(Path::to_path_buf),
+        projects_path: projects
+            .single()
+            .map_err(vmux_profile::ProjectsRootError::from)
+            .and_then(|item| item.path())
+            .ok()
+            .map(Path::to_path_buf),
         current_dir: &trigger.event().payload.current_dir,
-        home: Some(vmux_ecs::profile::ProfilePaths::current().home()),
+        home: Some(vmux_profile::ProfilePaths::current().home()),
     }
     .resolve();
     commands.spawn((

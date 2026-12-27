@@ -10,13 +10,14 @@ use tokio::task::JoinHandle;
 use vmux_acp::AcpServicePlugin;
 use vmux_api::protocol::{ClientMessage, ServiceMessage};
 use vmux_api::session::ClientOpId;
+use vmux_contract::service::{Operations, Protocols, Remote};
 use vmux_ecs::TokioRuntime;
 use vmux_ecs::channel::ChannelSender;
-use vmux_ecs::service::{Executor, Operations, Protocols, Remote, Wake};
 use vmux_process::{ProcessPlugin, ProcessRuntime, ProcessRuntimeHandle, ProcessService};
 use vmux_transport::service::{
     RemoteOperationHandle, ServiceProtocolConnection, ServiceProtocolHandle,
 };
+use vmux_transport::{Executor, Wake};
 
 use super::bridge::ServiceDriver;
 

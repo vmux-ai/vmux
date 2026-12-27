@@ -16,7 +16,6 @@ use vmux_api::inspect::{
 };
 use vmux_api::protocol::{AgentPayload, AgentRequest, AgentRequestId, ClientMessage};
 use vmux_ecs::NewTabRequest;
-use vmux_ecs::service::ServiceRequest;
 use vmux_ecs::{
     PageMetadata, PageOpenRequest, UiEvent, UiIpcEpoch, UiIpcGeneration, UiIpcNavigationRevision,
     UiState,
@@ -27,6 +26,7 @@ use vmux_inspect::{
 use vmux_job::JobsPlugin;
 use vmux_test::{TestCorePlugins, TestDriver, TestTempDir};
 use vmux_tool::ToolQueryRequest;
+use vmux_transport::ServiceRequest;
 
 use crate::{
     DebugRoute, InspectorAgentActionRequest, InspectorMutateComponentRequest,

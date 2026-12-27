@@ -9,8 +9,8 @@ use vmux_api::protocol::{
     ClientMessage, ServiceMessage, SharedEvent, SharedMessage,
 };
 use vmux_api::session::{AssistantBlock, Message};
-use vmux_ecs::service::{ServiceConnected, ServiceInbound, ServiceRequest};
 use vmux_ecs::{PagePresented, UiReceiveRaw, UiSurface};
+use vmux_transport::{ServiceConnected, ServiceInbound, ServiceRequest};
 use vmux_tui::start_tui::{
     Page, START_PAGE_URL, START_PERMISSIONS, StartInitRequest, StartTuiPlugin,
 };

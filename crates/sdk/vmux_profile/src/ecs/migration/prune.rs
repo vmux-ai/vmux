@@ -2,7 +2,8 @@ use std::path::PathBuf;
 
 use bevy_app::{App, Plugin};
 use bevy_ecs::prelude::{Commands, Component, Entity, IntoScheduleConfigs, Query, With, Without};
-use vmux_profile::{NativeRelocation, Product};
+
+use crate::{NativeRelocation, Product};
 
 use super::relocation::{RelocationSettled, RelocationTask};
 use super::{

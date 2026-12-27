@@ -1413,15 +1413,11 @@ crates/sdk/vmux_ecs/src/platform/clipboard/linux.rs|1
 crates/sdk/vmux_ecs/src/platform/clipboard/windows.rs|3
 crates/sdk/vmux_ecs/src/platform/fallback.rs|1
 crates/sdk/vmux_ecs/src/platform/unix.rs|1
-crates/sdk/vmux_ecs/src/profile.rs|1
-crates/sdk/vmux_ecs/src/profile/bootstrap.rs|35
 crates/sdk/vmux_ecs/src/record.rs|2
 crates/sdk/vmux_ecs/src/record/error.rs|1
 crates/sdk/vmux_ecs/src/resource_path.rs|4
-crates/sdk/vmux_ecs/src/revision.rs|3
 crates/sdk/vmux_ecs/src/schedule.rs|1
 crates/sdk/vmux_ecs/src/search.rs|2
-crates/sdk/vmux_ecs/src/service.rs|1
 crates/sdk/vmux_ecs/src/ui.rs|2
 crates/sdk/vmux_ecs/src/ui/registry.rs|11
 crates/sdk/vmux_ecs/src/ui/surface.rs|18

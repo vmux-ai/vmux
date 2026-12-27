@@ -74,13 +74,7 @@ impl TryFrom<(&Workspace, &Path, &mut Selection)> for VariantsApplied {
         if selection.records
             && let Some(pkg) = ci.records_package.as_deref()
         {
-            let args = [
-                "-p",
-                pkg,
-                "--no-default-features",
-                "--features",
-                "store,records",
-            ];
+            let args = ["-p", pkg, "--no-default-features", "--features", "records"];
             selection.inputs.insert(
                 "records".into(),
                 DependencySet::try_from((workspace, root, args.as_slice()))?.0,

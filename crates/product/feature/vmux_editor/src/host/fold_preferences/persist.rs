@@ -185,7 +185,7 @@ fn save(
         if root.0 != scope.0.path || (state.error.is_some() && !retry) {
             continue;
         }
-        if state.phase != vmux_ecs::store::Phase::Ready || state.saving.is_some() {
+        if state.phase != vmux_store::Phase::Ready || state.saving.is_some() {
             continue;
         }
         let Some(revision) = state.dirty.take() else {

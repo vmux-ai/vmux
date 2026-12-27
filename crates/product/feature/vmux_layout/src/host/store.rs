@@ -2,12 +2,18 @@ use bevy::ecs::relationship::Relationship;
 use bevy::ecs::system::Commands;
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
+use moonshine_save::prelude::Save;
 use vmux_cef::prelude::HostWindow;
 use vmux_contract::store::{PageRestore, WorkspaceRestoreValidator};
 pub use vmux_ecs::layout::{LayoutRestoreCommitted, LayoutRestoreRequest};
-use vmux_ecs::store::StoreValidatorPlugin;
+use vmux_ecs::layout::{
+    SideSheetSectionsExpanded, SpaceId, SpaceProfile, SynchronizePanes, TabCustomName,
+    TabDirDecided, WindowGeometry,
+};
+use vmux_ecs::workspace::{TabWorkspace, TabWorktree};
 use vmux_ecs::{CreatedAt, Order, PageMetadata, PageNavigation, PageOpenId, PageOpenTask};
 use vmux_flex::prelude::*;
+use vmux_store::StoreValidatorPlugin;
 
 use crate::event::PANE_GAP_PX;
 use crate::pane::{LeafPane, PaneSize, PaneSplit};
@@ -30,6 +36,18 @@ pub(crate) struct LayoutStorePlugin;
 
 impl Plugin for LayoutStorePlugin {
     fn build(&self, app: &mut App) {
+        let _ = app.try_register_required_components::<Stack, Save>();
+        let _ = app.try_register_required_components::<SynchronizePanes, Save>();
+        let _ = app.try_register_required_components::<Tab, Save>();
+        let _ = app.try_register_required_components::<TabDirDecided, Save>();
+        let _ = app.try_register_required_components::<TabCustomName, Save>();
+        let _ = app.try_register_required_components::<SpaceProfile, Save>();
+        let _ = app.try_register_required_components::<Space, Save>();
+        let _ = app.try_register_required_components::<SpaceId, Save>();
+        let _ = app.try_register_required_components::<SideSheetSectionsExpanded, Save>();
+        let _ = app.try_register_required_components::<WindowGeometry, Save>();
+        let _ = app.try_register_required_components::<TabWorkspace, Save>();
+        let _ = app.try_register_required_components::<TabWorktree, Save>();
         app.add_plugins(StoreValidatorPlugin::<EmptyPageUrlCheck>::new(
             "empty page metadata",
             EmptyPageUrlCheck::rejects,
@@ -51,9 +69,7 @@ impl Plugin for LayoutStorePlugin {
 }
 
 fn register(mut commands: Commands) {
-    commands.spawn(WorkspaceRestoreValidator::unique::<crate::space::SpaceId>(
-        "Space ID",
-    ));
+    commands.spawn(WorkspaceRestoreValidator::unique::<SpaceId>("Space ID"));
     commands.spawn(WorkspaceRestoreValidator::unique::<crate::pane::PaneId>(
         "Pane ID",
     ));

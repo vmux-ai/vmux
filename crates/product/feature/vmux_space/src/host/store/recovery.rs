@@ -13,9 +13,9 @@ use vmux_contract::store::{
     StoreDirty, WorkspaceRestore, WorkspaceStore, WorkspaceStoreValidators,
 };
 use vmux_ecs::layout::{LayoutRestoreCommitted, LayoutRestoreRequest};
-use vmux_ecs::profile::SessionEnvironment;
-use vmux_ecs::store::{AutoSave, State, StorePath};
 use vmux_ecs::{CreatedAt, EntityTarget, Loading, OperationBundle, PipelinePlugin, PresentSet};
+use vmux_profile::SessionEnvironment;
+use vmux_store::{AutoSave, State, StorePath};
 use vmux_ui::i18n::{TranslationValue, translate, translate_with};
 use vmux_window::dialog::{DialogLevel, MessageDialogSpec, NativeDialogPlugin};
 
@@ -169,7 +169,7 @@ fn resolve_ready(
     mut stores: Query<&mut State, With<AutoSave<WorkspaceStore>>>,
 ) {
     if let Ok(mut state) = stores.get_mut(request.store) {
-        state.phase = vmux_ecs::store::Phase::Resolve;
+        state.phase = vmux_store::Phase::Resolve;
     }
 }
 
@@ -196,7 +196,7 @@ fn complete_restore(
 ) {
     committed.clear();
     restore.complete = true;
-    state.phase = vmux_ecs::store::Phase::Ready;
+    state.phase = vmux_store::Phase::Ready;
     commands.entity(*store).remove::<RestorePending>();
 }
 
@@ -313,7 +313,7 @@ fn begin_load(
     let Ok(mut state) = stores.get_mut(request.store) else {
         return;
     };
-    state.phase = vmux_ecs::store::Phase::Materialize;
+    state.phase = vmux_store::Phase::Materialize;
     commands.entity(request.store).insert(Loading);
     commands.queue(DecodeSnapshot {
         target: EntityTarget::new(request.store),
@@ -338,7 +338,7 @@ mod tests {
             .spawn((AutoSave::<WorkspaceStore>::default(), State::default()))
             .id();
         let mut state = app.world_mut().get_mut::<State>(store).unwrap();
-        state.phase = vmux_ecs::store::Phase::Failed;
+        state.phase = vmux_store::Phase::Failed;
         state.error = Some("disk error".into());
 
         app.world_mut().trigger(Loaded {
@@ -348,7 +348,7 @@ mod tests {
 
         assert_eq!(
             app.world().get::<State>(store).unwrap().phase,
-            vmux_ecs::store::Phase::Failed
+            vmux_store::Phase::Failed
         );
         assert!(app.world().get::<RestorePending>(store).is_none());
         assert!(
@@ -365,7 +365,7 @@ mod tests {
 
         assert_eq!(
             app.world().get::<State>(store).unwrap().phase,
-            vmux_ecs::store::Phase::Resolve
+            vmux_store::Phase::Resolve
         );
         assert!(app.world().get::<Loading>(store).is_none());
         assert!(app.world().get::<RestorePending>(store).is_some());

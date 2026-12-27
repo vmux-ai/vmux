@@ -8,7 +8,7 @@ use bevy_ecs::prelude::{
     Query, Single, With,
 };
 use serde::{Deserialize, Serialize};
-use vmux_ecs::store::{
+use vmux_store::{
     DocumentFlushRequest, DocumentFormat, DocumentLoaded, DocumentPlugin, DocumentReloadRequest,
     DocumentSaved, DocumentStoreConfig, DocumentStoreSet,
 };

@@ -312,7 +312,7 @@ fn lint_on_open(
     wake: Option<Res<vmux_ecs::JobWake>>,
     mut commands: Commands,
 ) {
-    let store = store::PackageStore::at(vmux_ecs::profile::ProfilePaths::current().lsp());
+    let store = store::PackageStore::at(vmux_profile::ProfilePaths::current().lsp());
     let path_env = store.server_path_env();
     let wake = wake
         .as_deref()
@@ -358,7 +358,7 @@ fn publish_status(
     mut commands: Commands,
 ) {
     let overrides = LspManager::server_overrides(*settings);
-    let store = store::PackageStore::at(vmux_ecs::profile::ProfilePaths::current().lsp());
+    let store = store::PackageStore::at(vmux_profile::ProfilePaths::current().lsp());
     for (entity, fv, sent) in &q {
         let Some(ext) = fv.path.extension().and_then(|e| e.to_str()) else {
             continue;

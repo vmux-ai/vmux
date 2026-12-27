@@ -4,9 +4,9 @@ use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 use vmux_api::protocol::{ClientMessage, ProcessId};
 use vmux_api::terminal::TermSelectionRange;
-use vmux_ecs::service::ServiceRequest;
 use vmux_layout::SelectRequest;
 use vmux_layout::settings::LayoutSettings;
+use vmux_transport::ServiceRequest;
 
 use crate::render::HitMap;
 use crate::session::{

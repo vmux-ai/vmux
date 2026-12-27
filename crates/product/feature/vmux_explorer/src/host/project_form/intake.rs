@@ -75,7 +75,7 @@ fn pick(
 
 fn save(
     trigger: On<UiEvent<ProjectSaveRequest>>,
-    projects: vmux_ecs::profile::Projects,
+    projects: Query<vmux_profile::ProjectsRootQuery, vmux_profile::ProjectsRootFilter>,
     pages: Query<&vmux_ecs::PageMetadata>,
     selected: Query<&SelectedFolder>,
     mut sessions: Query<&mut ProjectFormSession>,
@@ -118,7 +118,11 @@ fn save(
     commands.trigger(vmux_ecs::UiStateWrite::<ProjectFormUiState>::from_event(
         event.page, &published,
     ));
-    let root = match projects.path() {
+    let root = match projects
+        .single()
+        .map_err(vmux_profile::ProjectsRootError::from)
+        .and_then(|item| item.path())
+    {
         Ok(root) => root.to_path_buf(),
         Err(error) => {
             commands.queue(FinishFormFeedback {

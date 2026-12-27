@@ -3,10 +3,10 @@ use std::time::Duration;
 
 use serde::Deserialize;
 use serde_json::{Value, json};
-use vmux_ecs::profile::McpCredentials;
 use vmux_http::client::{
     HttpClient, HttpClientConfig, HttpClientRequest, HttpClientResponse, RedirectPolicy,
 };
+use vmux_profile::McpCredentials;
 
 pub(crate) struct ConnectorRemote {
     id: String,
@@ -131,13 +131,7 @@ impl ConnectorAuth {
 
     fn load_current(
         &self,
-    ) -> Result<
-        (
-            String,
-            vmux_ecs::profile::mcp_credentials::McpOauthCredentials,
-        ),
-        String,
-    > {
+    ) -> Result<(String, vmux_profile::mcp_credentials::McpOauthCredentials), String> {
         let paths = vmux_profile::ProfilePaths::current();
         let (servers, _) = crate::proxy::McpConfigLoader {
             config_dir: paths.config(),
@@ -177,7 +171,7 @@ struct ConnectorOauthRefresh {
 impl ConnectorOauthRefresh {
     fn refresh(
         &self,
-        oauth: &mut vmux_ecs::profile::mcp_credentials::McpOauthCredentials,
+        oauth: &mut vmux_profile::mcp_credentials::McpOauthCredentials,
     ) -> Result<(), String> {
         let refresh = oauth
             .refresh_token
@@ -213,7 +207,7 @@ impl ConnectorOauthRefresh {
         }
         oauth.access_token = token.access_token;
         oauth.expires_at =
-            vmux_ecs::profile::mcp_credentials::McpOauthCredentials::expires_at(token.expires_in);
+            vmux_profile::mcp_credentials::McpOauthCredentials::expires_at(token.expires_in);
         if let Some(refresh) = token.refresh_token {
             oauth.refresh_token = Some(refresh);
         }

@@ -1,8 +1,8 @@
 use bevy::prelude::MessageWriter;
 use vmux_command::CommandInvocation;
-use vmux_ecs::service::ServiceRequest;
 use vmux_setting::SettingsSaveRequest;
 use vmux_space::SpaceConfig;
+use vmux_transport::ServiceRequest;
 
 use crate::input::CsiInput;
 use crate::session::{TuiDisplay, TuiModals};

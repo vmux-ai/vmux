@@ -10,12 +10,12 @@ use vmux_ecs::layout::space::{Space, SpaceId};
 #[cfg(test)]
 use vmux_ecs::layout::window::WindowHost;
 use vmux_ecs::layout::window::{FocusedWindow, WindowHierarchy};
-use vmux_ecs::service::{ServiceMessageSet, ServiceRequest};
 use vmux_ecs::{Active, Order, ProcessAnchor, ToolCallSet, ToolQuerySet};
 use vmux_feature::manifest::FeaturePlugin;
 use vmux_tool::{
     AddedTool, ToolCommand, ToolInputPlugin, ToolQuery, ToolQueryHandled, ToolQueryRequest,
 };
+use vmux_transport::{ServiceMessageSet, ServiceRequest};
 
 use super::cli::SpaceCliPlugin;
 use super::{
@@ -63,7 +63,7 @@ impl Plugin for SpaceToolPlugin {
 fn answer_queries(
     mut queries: PopulatedMessageReader<ToolQueryRequest>,
     spaces: Query<(Entity, &SpaceId, &Name, Has<Active>, Option<&Order>), With<Space>>,
-    profiles: Query<vmux_ecs::profile::ActiveProfileQuery>,
+    profiles: Query<vmux_profile::ActiveProfileQuery>,
     focused_window: FocusedWindow,
     hierarchy: WindowHierarchy,
     mut handled: MessageWriter<ToolQueryHandled>,

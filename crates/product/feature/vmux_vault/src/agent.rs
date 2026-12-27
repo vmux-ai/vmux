@@ -1,9 +1,9 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_api::protocol::{AgentQueryResult, AgentRequestId, ClientMessage};
-use vmux_ecs::service::ServiceRequest;
 use vmux_ecs::{AtGeneration, Generation, GenerationSet, OperationTarget, Stale};
 use vmux_tool::{ToolQueryMessage, ToolQueryPlugin};
+use vmux_transport::ServiceRequest;
 
 use crate::host::key::VaultNamespace;
 use crate::tool::{AgentVaultStatus, VaultToolPlugin};

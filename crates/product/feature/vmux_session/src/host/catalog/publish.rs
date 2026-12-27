@@ -131,7 +131,7 @@ impl NavigationProjection<'_> {
 
 fn publish(
     mut catalog: crate::SessionCatalog,
-    projects: vmux_ecs::profile::Projects,
+    projects: Query<vmux_profile::ProjectsRootQuery, vmux_profile::ProjectsRootFilter>,
     mut cache: Option<Single<&mut RepoInfoCache>>,
     targets: Query<
         Entity,
@@ -163,7 +163,11 @@ fn publish(
     let snapshot = catalog.snapshot();
     let repos = SessionRepositories::from(super::RepositorySnapshot {
         catalog: &snapshot,
-        projects_root: projects.path().ok(),
+        projects_root: projects
+            .single()
+            .map_err(vmux_profile::ProjectsRootError::from)
+            .and_then(|item| item.path())
+            .ok(),
         cache: cache.as_mut().map(|cache| cache.bypass_change_detection()),
     });
     let loading = catalog.loading();
@@ -235,7 +239,7 @@ struct DetailTargets<'w, 's> {
 
 fn detail(
     mut catalog: crate::SessionCatalog,
-    projects: vmux_ecs::profile::Projects,
+    projects: Query<vmux_profile::ProjectsRootQuery, vmux_profile::ProjectsRootFilter>,
     mut cache: Option<Single<&mut RepoInfoCache>>,
     plans: crate::PlanProjection,
     mut plan_changes: crate::PlanChanges,
@@ -259,7 +263,11 @@ fn detail(
     let snapshot = catalog.snapshot();
     let repos = SessionRepositories::from(super::RepositorySnapshot {
         catalog: &snapshot,
-        projects_root: projects.path().ok(),
+        projects_root: projects
+            .single()
+            .map_err(vmux_profile::ProjectsRootError::from)
+            .and_then(|item| item.path())
+            .ok(),
         cache: cache.as_mut().map(|cache| cache.bypass_change_detection()),
     });
     for (target, page) in &views.targets {

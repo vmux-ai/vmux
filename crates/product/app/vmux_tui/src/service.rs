@@ -2,7 +2,7 @@ use std::sync::atomic::Ordering;
 
 use bevy::prelude::*;
 use vmux_ecs::JobWake;
-use vmux_ecs::service::{
+use vmux_transport::{
     ServiceConnected, ServiceInbound, ServiceMessageIngressSet, ServicePersistent, ServiceRequest,
     ServiceUnavailable,
 };
@@ -31,6 +31,10 @@ impl Plugin for ServiceBridgePlugin {
         app.insert_resource(ServiceBridge(driver))
             .add_message::<ServiceRequest>()
             .add_message::<ServiceInbound>()
+            .configure_sets(
+                Last,
+                vmux_store::AutoSaveSet::Flush.before(vmux_transport::ShutdownSet),
+            )
             .add_systems(Startup, connect)
             .add_systems(Update, ingress.in_set(ServiceMessageIngressSet))
             .add_systems(Last, egress);

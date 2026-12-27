@@ -1,11 +1,11 @@
 use bevy_app::{App, Plugin};
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
-use vmux_ecs::store::{State, StoreWriteRequest, StoreWriteResult};
 use vmux_ecs::{
     Operation, OperationBundle, OperationCompleted, OperationState, OperationTarget,
     OperationTargetRevision, Revision,
 };
+use vmux_store::{State, StoreWriteRequest, StoreWriteResult};
 
 use crate::snapshot::Index;
 
@@ -401,7 +401,7 @@ fn admit(
         .max(state.dirty.unwrap_or_default())
         .max(state.saving.unwrap_or_default());
     state.dirty = Some(revision.saturating_add(1));
-    let revision = if state.phase == vmux_ecs::store::Phase::Ready && state.saving.is_none() {
+    let revision = if state.phase == vmux_store::Phase::Ready && state.saving.is_none() {
         let revision = state.dirty.take();
         state.saving = revision;
         revision

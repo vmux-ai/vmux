@@ -14,7 +14,6 @@ use super::window::{FocusedWindow, WindowHierarchy};
 #[derive(Component, Reflect, Default)]
 #[reflect(Component)]
 #[type_path = "vmux_desktop::profile"]
-#[cfg_attr(feature = "store", require(crate::store::Save))]
 pub struct SpaceProfile {
     pub name: String,
 }
@@ -22,7 +21,6 @@ pub struct SpaceProfile {
 #[derive(Component, Reflect, Default)]
 #[reflect(Component)]
 #[type_path = "vmux_desktop::space"]
-#[cfg_attr(feature = "store", require(crate::store::Save))]
 #[require(
     SpaceId,
     CollectionView,
@@ -62,7 +60,6 @@ impl Default for SpaceBundle {
 #[derive(Component, Reflect, Default, Clone, Debug, PartialEq, Eq, Hash)]
 #[reflect(Component)]
 #[type_path = "vmux_desktop::space"]
-#[cfg_attr(feature = "store", require(crate::store::Save))]
 pub struct SpaceId(pub String);
 
 impl SpaceId {
@@ -107,7 +104,6 @@ pub struct SpaceOfflineMode(pub bool);
 #[derive(Component, Reflect, Clone, Copy, Debug, PartialEq, Eq)]
 #[reflect(Component)]
 #[type_path = "vmux_desktop::layout::side_sheet"]
-#[cfg_attr(feature = "store", require(crate::store::Save))]
 pub struct SideSheetSectionsExpanded {
     pub projects: bool,
     pub bookmarks: bool,

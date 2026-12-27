@@ -970,7 +970,7 @@ fn agent_session_approve_resolves_pending_approval_and_resumes_streaming() {
     );
     let service = app
         .world_mut()
-        .resource_mut::<Messages<vmux_ecs::service::ServiceRequest>>()
+        .resource_mut::<Messages<vmux_transport::ServiceRequest>>()
         .drain()
         .collect::<Vec<_>>();
     assert_eq!(service.len(), 1);

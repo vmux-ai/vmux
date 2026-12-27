@@ -6,8 +6,8 @@ use bevy_ecs::prelude::Component;
 use ring::digest::{SHA256, digest};
 use serde::{Deserialize, Serialize};
 use tokio::sync::oneshot;
+pub use vmux_contract::service::AuthorizedDevice;
 use vmux_ecs::channel::SpawnSender;
-pub use vmux_ecs::service::AuthorizedDevice;
 use vmux_path::{BoundedFile, FileCodecError};
 use vmux_transport::{ClientCredential, DeviceId};
 

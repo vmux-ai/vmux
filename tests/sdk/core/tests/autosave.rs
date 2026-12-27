@@ -1,16 +1,18 @@
+use std::any::TypeId;
 use std::path::PathBuf;
 use std::time::Duration;
 
 use bevy_app::{App, AppExit};
 use bevy_ecs::prelude::*;
+use bevy_ecs::reflect::AppTypeRegistry;
 use bevy_reflect::Reflect;
 use moonshine_save::prelude::Save;
 use vmux_app::VmuxEcsPlugin;
-use vmux_app::ecs::store::{
-    AutoSave, AutoSavePlugin, AutoSavePolicy, SchemaPlugin, State, StorePath, StoreWriteRequest,
-    StoreWriteResult,
-};
 use vmux_app::ecs::time::{BackoffPolicy, Clock};
+use vmux_app::store::{
+    AutoSave, AutoSavePlugin, AutoSavePolicy, SchemaPlugin, State, StoreDomain, StorePath,
+    StoreWriteRequest, StoreWriteResult,
+};
 
 #[derive(Component, Reflect, Default)]
 #[reflect(Component)]
@@ -21,7 +23,7 @@ struct Entry;
 #[reflect(Component)]
 struct Label(String);
 
-#[vmux_ecs::store(track; Entry, Label)]
+#[vmux_store::store(track; Entry, Label)]
 struct EntryStore;
 
 #[derive(Resource, Default)]
@@ -283,4 +285,58 @@ fn standalone_vmux_store_macro_and_autosave_work_without_vmux_ecs_store() {
             .dirty
             .is_none()
     );
+}
+
+#[derive(Component, Reflect)]
+#[reflect(Component)]
+struct TransientAmount(i32);
+
+#[derive(Component, Reflect)]
+#[reflect(Component)]
+struct TransientLabel(String);
+
+#[vmux_ecs::types(TransientAmount, TransientLabel)]
+struct TransientDeclaration;
+
+enum ExplicitTestStore {}
+
+#[vmux_store::store(domain = ExplicitTestStore; TransientAmount)]
+struct DurableAmount;
+
+#[test]
+fn reflection_only_registration_is_transient_and_keeps_explicit_store_metadata() {
+    let mut app = App::new();
+    app.add_plugins(vmux_ecs::types::TypesPlugin::<TransientDeclaration>::default());
+    let entity = app.world_mut().spawn(TransientAmount(7)).id();
+    assert!(app.world().get::<Save>(entity).is_none());
+    {
+        let registry = app.world().resource::<AppTypeRegistry>().read();
+        assert!(
+            registry
+                .get(TypeId::of::<TransientAmount>())
+                .unwrap()
+                .data::<StoreDomain<ExplicitTestStore>>()
+                .is_none()
+        );
+    }
+    app.add_plugins((
+        SchemaPlugin::<DurableAmount>::default(),
+        vmux_ecs::types::TypesPlugin::<TransientDeclaration>::default(),
+    ));
+    let registry = app.world().resource::<AppTypeRegistry>().read();
+    assert!(
+        registry
+            .get(TypeId::of::<TransientAmount>())
+            .unwrap()
+            .data::<StoreDomain<ExplicitTestStore>>()
+            .is_some()
+    );
+    assert!(
+        registry
+            .get(TypeId::of::<TransientLabel>())
+            .unwrap()
+            .data::<StoreDomain<ExplicitTestStore>>()
+            .is_none()
+    );
+    assert!(app.world().get::<Save>(entity).is_none());
 }

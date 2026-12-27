@@ -11,8 +11,8 @@ use vmux_contract::team::{Profile, Tester, User};
 use vmux_ecs::Active;
 use vmux_ecs::event::team::TeamProfileForm;
 use vmux_ecs::page::HostedUiPlugin;
-pub use vmux_ecs::profile::ProfileSwitchRequested;
-use vmux_ecs::profile::SessionEnvironment;
+pub use vmux_profile::ProfileSwitchRequested;
+use vmux_profile::SessionEnvironment;
 
 mod intent;
 mod projection;

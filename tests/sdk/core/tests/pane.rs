@@ -4,7 +4,7 @@ use bevy_ecs::system::SystemState;
 use moonshine_save::prelude::*;
 use vmux_app::VmuxEcsPlugin;
 use vmux_app::ecs::LastActivatedAt;
-use vmux_app::ecs::store::Types;
+use vmux_app::store::Types;
 use vmux_app::layout::LayoutPlugin;
 use vmux_app::layout::{
     Hierarchy, Pane, PaneId, PaneSplit, PaneSplitDirection, PaneStore, SelectRequest, StorePlugin,

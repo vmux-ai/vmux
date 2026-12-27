@@ -34,8 +34,7 @@ impl ProcessHarness {
                     Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
                 }
             }
-            app.world_mut()
-                .run_schedule(vmux_ecs::service::ShutdownComplete);
+            app.world_mut().run_schedule(vmux_ecs::ShutdownComplete);
             app.update();
         });
         Self {

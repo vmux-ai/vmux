@@ -14,10 +14,10 @@ pub use tool::SimulatorToolPlugin;
 use vmux_ecs::ComputeFocusSet;
 use vmux_ecs::layout::stack::FocusedStack;
 use vmux_ecs::page::{HostedPage, PageReady};
-use vmux_ecs::service::ServiceRequest;
 use vmux_ecs::{EntityTarget, PageMetadata, PipelinePlugin};
 use vmux_ecs::{UiState, UiStatePlugin, UiStateWrite};
 use vmux_tool::ToolQueryPlugin;
+use vmux_transport::ServiceRequest;
 
 mod attachment;
 mod bridge;

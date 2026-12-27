@@ -5,8 +5,8 @@ use vmux_api::protocol::ClientMessage;
 use vmux_api::protocol::SharedMessage;
 use vmux_contract::agent::AgentContinuationRequest;
 use vmux_contract::session::{RunState, SessionId};
-use vmux_ecs::service::{ServiceConnected, ServiceMessageSet, ServiceRequest};
 use vmux_ecs::{DomainSet, PipelinePlugin};
+use vmux_transport::{ServiceConnected, ServiceMessageSet, ServiceRequest};
 
 pub(super) struct ContinuationPlugin;
 

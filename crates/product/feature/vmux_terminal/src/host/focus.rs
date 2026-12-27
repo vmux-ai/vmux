@@ -4,7 +4,7 @@ use bevy::window::PrimaryWindow;
 use vmux_api::protocol::{ClientMessage, ProcessId};
 use vmux_ecs::ComputeFocusSet;
 use vmux_ecs::layout::stack::FocusedStack;
-use vmux_ecs::service::ServiceRequest;
+use vmux_transport::ServiceRequest;
 
 use super::state::TerminalMode;
 use crate::LiveTerminal;

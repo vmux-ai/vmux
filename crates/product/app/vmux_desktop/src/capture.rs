@@ -5,9 +5,9 @@ use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use vmux_capture::{CaptureSize, CaptureTarget, CropRect};
 use vmux_command::WriteCommandRequests;
-use vmux_ecs::profile::ActiveProfileQuery;
 use vmux_flex::prelude::ComputedNode;
 use vmux_input::RecordingSettings;
+use vmux_profile::ActiveProfileQuery;
 use vmux_profile::Product;
 
 #[cfg(feature = "recording")]
@@ -23,13 +23,13 @@ use vmux_capture::screenshots::{
 #[cfg(feature = "recording")]
 use vmux_ecs::EntityTarget;
 #[cfg(feature = "recording")]
-use vmux_ecs::profile::{ActiveProfile, ProfileDirectories};
-#[cfg(feature = "recording")]
 use vmux_input::{
     RecordStartRequest, RecordStartResponse, RecordStopRequest, RecordStopResponse, RecordingInfo,
 };
 #[cfg(feature = "screenshots")]
 use vmux_input::{ScreenshotImage, ScreenshotRequest, ScreenshotResponse};
+#[cfg(feature = "recording")]
+use vmux_profile::{ActiveProfile, ProfileDirectories};
 
 pub(crate) struct CapturePlugin;
 

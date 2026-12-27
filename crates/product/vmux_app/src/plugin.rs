@@ -9,6 +9,8 @@ use bevy_app::{App, Plugin};
     feature = "mobile"
 ))]
 use bevy_app::{PluginGroup, PluginGroupBuilder};
+#[cfg(all(feature = "ecs", feature = "store"))]
+use vmux_contract::store::StoreSchedulePlugin;
 
 #[cfg(test)]
 mod tests;
@@ -121,5 +123,7 @@ impl Plugin for VmuxEcsPlugin {
             vmux_ecs::ShutdownPlugin,
             vmux_feature::RegistryPlugin,
         ));
+        #[cfg(feature = "store")]
+        app.add_plugins(StoreSchedulePlugin);
     }
 }

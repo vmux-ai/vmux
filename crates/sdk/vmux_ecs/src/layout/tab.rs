@@ -42,7 +42,6 @@ pub struct Retiring;
 #[derive(Component, Reflect, Default)]
 #[reflect(Component)]
 #[type_path = "vmux_desktop::layout::tab"]
-#[cfg_attr(feature = "store", require(crate::store::Save))]
 #[require(Layer)]
 pub struct Tab {
     pub name: String,
@@ -77,13 +76,11 @@ impl Tab {
 #[derive(Component, Reflect, Default)]
 #[reflect(Component)]
 #[type_path = "vmux_desktop::layout::tab"]
-#[cfg_attr(feature = "store", require(crate::store::Save))]
 pub struct TabDirDecided;
 
 #[derive(Component, Reflect, Default, Clone, Copy, Debug, PartialEq, Eq)]
 #[reflect(Component)]
 #[type_path = "vmux_desktop::layout::tab"]
-#[cfg_attr(feature = "store", require(crate::store::Save))]
 pub struct TabCustomName;
 
 #[derive(SystemParam)]

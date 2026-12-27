@@ -4,8 +4,8 @@ use bevy_ecs::prelude::*;
 use vmux_api::protocol::{AgentCommandResult, AgentNotify, AgentPayload};
 use vmux_contract::agent::AgentRequestReady;
 use vmux_contract::agent::{AgentCommandResponse, AgentReply};
-use vmux_ecs::service::ServiceMessageSet;
 use vmux_ecs::{DomainSet, PipelinePlugin};
+use vmux_transport::ServiceMessageSet;
 
 mod operation;
 mod tool_call;

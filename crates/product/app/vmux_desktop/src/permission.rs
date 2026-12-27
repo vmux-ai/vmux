@@ -8,8 +8,8 @@ use vmux_cef::prelude::{
     MediaPermissionReceiver, PendingMediaPermissions, resolve_media_permission_in,
 };
 use vmux_command::ResolvedLocale;
-use vmux_ecs::store::{DocumentFormat, DocumentPlugin, DocumentStoreConfig};
 use vmux_i18n::{Locale, TranslationValue};
+use vmux_store::{DocumentFormat, DocumentPlugin, DocumentStoreConfig};
 
 use crate::platform::{DesktopPlatform, Host};
 
@@ -22,7 +22,7 @@ impl Plugin for PermissionsPlugin {
         app.add_plugins(DocumentPlugin::<MediaPermissionStore>::new(
             DocumentStoreConfig {
                 path: Some(
-                    vmux_ecs::profile::ProfilePaths::current()
+                    vmux_profile::ProfilePaths::current()
                         .profile()
                         .join("media_permissions.ron"),
                 ),

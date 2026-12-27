@@ -4,9 +4,9 @@ use vmux_ecs::browser::{
     BrowserEvaluateRequest, BrowserEvaluateResponse, BrowserNetworkRequestsRequest,
     NetworkRequestsReply,
 };
-use vmux_ecs::service::ServiceRequest;
 use vmux_layout::active_pane::ActivatePane;
 use vmux_tool::ToolQueryMessage;
+use vmux_transport::ServiceRequest;
 
 use super::super::agent_pane::AgentBrowserResolve;
 use super::{AgentBrowserEvaluate, AgentBrowserNetworkRequests};

@@ -19,11 +19,11 @@ use vmux_ecs::layout::space::{CurrentSpace, Space, SpaceHierarchy, SpaceProfile}
 use vmux_ecs::layout::surface::LayoutCef;
 use vmux_ecs::layout::window::WindowHierarchy;
 use vmux_ecs::notify::AgentDoneUnseen;
-use vmux_ecs::profile::ActiveProfile;
 use vmux_ecs::{
     Active, DomainSet, EntityTarget, PageMetadata, PipelinePlugin, UiPageReady, UiState,
     UiStatePlugin, UiStateWrite,
 };
+use vmux_profile::ActiveProfile;
 
 pub(super) struct ProjectionPlugin;
 
@@ -53,7 +53,7 @@ impl Plugin for ProjectionPlugin {
 }
 
 fn sync_user_profile_name(
-    If(current): If<Single<vmux_ecs::profile::ActiveProfileQuery>>,
+    If(current): If<Single<vmux_profile::ActiveProfileQuery>>,
     If(mut profile): If<Single<&mut Profile, With<User>>>,
 ) {
     let name = current.name.as_str();
@@ -340,7 +340,7 @@ mod tests {
     use super::*;
     use bevy_ecs::system::RunSystemOnce;
     use uuid::Uuid;
-    use vmux_ecs::profile::{Profile as StoredProfile, ProfileDirectories, ProfilePaths};
+    use vmux_profile::{Profile as StoredProfile, ProfileDirectories, ProfilePaths};
 
     #[test]
     fn done_unseen_sets_row_flag() {

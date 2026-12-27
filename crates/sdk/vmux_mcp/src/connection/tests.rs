@@ -467,7 +467,7 @@ fn admission_uses_shared_server_facts_and_refuses_foreign_or_unreadable_slots() 
         let profile = vmux_profile::Profile::named("admission-contract");
         let owner = app
             .world_mut()
-            .spawn(vmux_ecs::profile::McpCredentials {
+            .spawn(vmux_profile::McpCredentials {
                 access: vmux_profile::mcp_credentials::McpCredentialAccess::default(),
                 storage: vmux_profile::mcp_credentials::McpCredentialStorage::at(
                     profile.clone(),
@@ -478,7 +478,7 @@ fn admission_uses_shared_server_facts_and_refuses_foreign_or_unreadable_slots() 
         let tick = app
             .world()
             .entity(owner)
-            .get_ref::<vmux_ecs::profile::McpCredentials>()
+            .get_ref::<vmux_profile::McpCredentials>()
             .unwrap()
             .last_changed();
         app.world_mut()
@@ -560,7 +560,7 @@ fn one_server_binding_refuses_a_second_page_admission() {
     let profile = vmux_profile::Profile::named("admission-contract");
     let owner = app
         .world_mut()
-        .spawn(vmux_ecs::profile::McpCredentials {
+        .spawn(vmux_profile::McpCredentials {
             access: vmux_profile::mcp_credentials::McpCredentialAccess::default(),
             storage: vmux_profile::mcp_credentials::McpCredentialStorage::at(
                 profile.clone(),
@@ -571,7 +571,7 @@ fn one_server_binding_refuses_a_second_page_admission() {
     let tick = app
         .world()
         .entity(owner)
-        .get_ref::<vmux_ecs::profile::McpCredentials>()
+        .get_ref::<vmux_profile::McpCredentials>()
         .unwrap()
         .last_changed();
     app.world_mut()

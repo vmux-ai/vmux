@@ -7,13 +7,13 @@ use vmux_api::protocol::{
     AgentPayload, AgentQueryResult, AgentRequest, ApprovalDecision, ClientMessage,
 };
 use vmux_api::session::{AssistantBlock, Message};
-use vmux_ecs::service::{ServiceMessageSet, ServiceRequest};
 use vmux_ecs::{ProcessAnchor, ToolCallSet, ToolQuerySet};
 use vmux_feature::manifest::FeaturePlugin;
 use vmux_session::{AgentId, RunApproval, RunError, RunState, Session, SessionId, Transcripts};
 use vmux_tool::{
     AddedTool, ToolCommand, ToolInputPlugin, ToolQuery, ToolQueryHandled, ToolQueryRequest,
 };
+use vmux_transport::{ServiceMessageSet, ServiceRequest};
 
 use super::compare::{AgentCompareSessions, ComparePlan};
 use super::session::{
@@ -345,12 +345,12 @@ mod tests {
         AgentPayload, AgentQueryResult, AgentRequest, AgentRequestId, ClientMessage,
     };
     use vmux_api::session::{AssistantBlock, Message};
-    use vmux_ecs::service::ServiceRequest;
     use vmux_ecs::time::TimePlugin;
     use vmux_session::{
         AgentId, RunApproval, RunError, RunState, Session, SessionId, SnapshotReceived,
     };
     use vmux_tool::{ToolQueryHandled, ToolQueryRequest};
+    use vmux_transport::ServiceRequest;
 
     use super::*;
 

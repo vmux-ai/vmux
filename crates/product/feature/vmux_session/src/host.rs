@@ -12,9 +12,9 @@ use vmux_ecs::host_spawn::HostSpawnRoute;
 #[cfg(host)]
 use vmux_ecs::page::PrewarmPage;
 #[cfg(host)]
-use vmux_ecs::store::StoreValidatorPlugin;
-#[cfg(host)]
 use vmux_feature::manifest::FeaturePlugin;
+#[cfg(host)]
+use vmux_store::StoreValidatorPlugin;
 
 #[cfg(host)]
 use crate::platform::{Host, SessionPlatform};

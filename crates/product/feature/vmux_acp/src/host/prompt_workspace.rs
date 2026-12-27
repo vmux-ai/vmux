@@ -16,7 +16,7 @@ pub(super) enum AcpWorkspaceState {
 
 #[derive(SystemParam)]
 pub(super) struct PromptWorkspace<'w, 's> {
-    projects: vmux_ecs::profile::Projects<'w, 's>,
+    projects: Query<'w, 's, vmux_profile::ProjectsRootQuery, vmux_profile::ProjectsRootFilter>,
     child_of: Query<'w, 's, &'static ChildOf>,
     session_views: Query<'w, 's, (Entity, &'static EntityTarget<Session>)>,
     tabs: Query<'w, 's, &'static Tab>,
@@ -85,7 +85,9 @@ impl PromptWorkspace<'_, '_> {
                     Some(directory)
                         if self
                             .projects
-                            .path()
+                            .single()
+                            .map_err(vmux_profile::ProjectsRootError::from)
+                            .and_then(|item| item.path())
                             .is_ok_and(|root| std::path::Path::new(directory) == root) =>
                     {
                         AcpWorkspaceState::Unbound

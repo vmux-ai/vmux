@@ -1,6 +1,6 @@
 use bevy::prelude::*;
 use vmux_ecs::UiPlugin;
-use vmux_ecs::service::{ServiceInbound, ServiceRequest};
+use vmux_transport::{ServiceInbound, ServiceRequest};
 use vmux_tui_dom::TuiPageRegistration;
 
 pub use contract::{

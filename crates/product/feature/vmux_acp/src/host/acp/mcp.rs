@@ -43,7 +43,7 @@ impl McpLaunchSpec {
 
     pub fn resolve(self) -> Result<McpServerConfig, String> {
         let sidecar = Self::sidecar_path()?;
-        let profile = vmux_ecs::profile::Profile::current();
+        let profile = vmux_profile::Profile::current();
         self.resolve_with_sidecar(&sidecar, profile.id())
     }
 

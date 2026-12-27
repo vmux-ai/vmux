@@ -15,11 +15,11 @@ use vmux_api::annotation::{
     AnnotationHoverTarget, AnnotationItem, AnnotationStatus, AnnotationTool, AnnotationUiState,
     StoredSpaceAnnotations,
 };
-use vmux_ecs::store::{
+use vmux_ecs::{PageMetadata, UiState, UiStateEmitSet, UiStateWrite};
+use vmux_store::{
     DocumentFormat, DocumentLoaded, DocumentPlugin, DocumentRecovered, DocumentSaved,
     DocumentStoreConfig, DocumentStoreSet, DocumentWriteMode,
 };
-use vmux_ecs::{PageMetadata, UiState, UiStateEmitSet, UiStateWrite};
 
 use super::AnnotationSet;
 pub use vmux_contract::overlay::ActiveAnnotationSpace;
@@ -499,7 +499,7 @@ mod tests {
         AnnotationModeToggleRequest, AnnotationStatusRequest, VisualRegion,
     };
     use vmux_ecs::UiEvent;
-    use vmux_ecs::store::{DocumentStorePhase, DocumentStoreState};
+    use vmux_store::{DocumentStorePhase, DocumentStoreState};
     use vmux_test::TestDriver;
 
     fn read_stored(dir: &Path, space: &str) -> StoredSpaceAnnotations {

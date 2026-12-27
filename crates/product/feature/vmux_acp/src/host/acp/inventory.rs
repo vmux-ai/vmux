@@ -4,9 +4,9 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_artifact::package_path::PackageName;
 use vmux_artifact::store::Receipt;
-use vmux_ecs::profile::{ActiveProfileQuery, ProfilePaths};
 use vmux_ecs::{EntityTarget, OperationBundle, OperationRetained, OperationState};
 use vmux_job::BlockingTaskFailed;
+use vmux_profile::{ActiveProfileQuery, ProfilePaths};
 use vmux_tool::ToolProviderId;
 use vmux_tool::io::{ReadDirectory, ReadDirectoryOutcome, ReadFile, ReadFileOutcome};
 use vmux_tool::observation::{

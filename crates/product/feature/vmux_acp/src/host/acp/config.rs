@@ -23,7 +23,7 @@ use vmux_contract::session::Route as SessionRoute;
 use vmux_contract::session::event::{ModelOptionEntry, SelectMode, SelectModel, SetAgentEffort};
 use vmux_contract::session::surface::SessionViews;
 use vmux_contract::session::{AgentId, Session, SessionId};
-use vmux_ecs::service::{ServiceMessageSet, ServiceRequest};
+use vmux_transport::{ServiceMessageSet, ServiceRequest};
 
 mod catalog;
 mod surface;

@@ -45,7 +45,7 @@ impl Declaration {
 
     pub(crate) fn parse_types(args: TokenStream, item: DeriveInput) -> syn::Result<Self> {
         Punctuated::<Type, Token![,]>::parse_terminated.parse2(args.clone())?;
-        Self::parse(args, item, "::vmux_ecs::store")
+        Self::parse(args, item, "::vmux_store")
     }
 
     pub(crate) fn expand_types(&self) -> TokenStream {
@@ -254,7 +254,7 @@ mod tests {
             ),
         ];
         for (args, item) in cases {
-            assert!(Declaration::parse(args, item, "::vmux_ecs::store").is_err());
+            assert!(Declaration::parse(args, item, "::vmux_store").is_err());
         }
     }
 
@@ -265,12 +265,12 @@ mod tests {
             parse_quote!(
                 struct NotesStore;
             ),
-            "::vmux_ecs::store",
+            "::vmux_sdk::store",
         )
         .unwrap();
         let expanded = standalone.expand().to_string();
-        assert!(expanded.contains("TrackDomainPlugin :: < Self , :: vmux_ecs :: store :: With < :: vmux_ecs :: store :: Save > , Name > :: default ()"));
-        assert!(expanded.contains("TrackDomainPlugin :: < Self , :: vmux_ecs :: store :: With < :: vmux_ecs :: store :: Save > , Title > :: default ()"));
+        assert!(expanded.contains("TrackDomainPlugin :: < Self , :: vmux_sdk :: store :: With < :: vmux_sdk :: store :: Save > , Name > :: default ()"));
+        assert!(expanded.contains("TrackDomainPlugin :: < Self , :: vmux_sdk :: store :: With < :: vmux_sdk :: store :: Save > , Title > :: default ()"));
 
         let direct = Declaration::parse(
             quote!(track; Name, Title),
@@ -291,7 +291,7 @@ mod tests {
             parse_quote!(
                 struct BookmarkStore;
             ),
-            "::vmux_ecs::store",
+            "::vmux_store",
         )
         .unwrap();
         let expanded = filtered.expand().to_string();

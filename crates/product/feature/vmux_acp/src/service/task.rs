@@ -6,8 +6,8 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use tokio::runtime::Handle;
 use tokio::sync::{mpsc, oneshot};
-use vmux_ecs::service::Wake;
 use vmux_ecs::{TokioTask, TokioTaskOutcome, Uuid};
+use vmux_transport::Wake;
 
 pub(crate) struct RemoteTaskPlugin;
 

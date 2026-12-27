@@ -4,7 +4,7 @@ use vmux_api::protocol::CopyModeKey;
 use vmux_contract::store::WorkspaceStoredPlugin;
 use vmux_contract::terminal::TerminalSpawnRequest;
 use vmux_ecs::event::TerminalUiState;
-use vmux_ecs::service::ServiceRequest;
+use vmux_transport::ServiceRequest;
 
 pub(crate) use bundles::ShellOutputSeen;
 pub(super) use bundles::SpawnPlacedTerminal;

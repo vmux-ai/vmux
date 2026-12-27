@@ -115,7 +115,7 @@ fn page_ready(
 
 fn toggle(
     trigger: On<UiEvent<ExtToggleRequest>>,
-    profiles: Query<vmux_ecs::profile::ActiveProfileQuery>,
+    profiles: Query<vmux_profile::ActiveProfileQuery>,
     root: Single<Entity, With<Binding>>,
     catalog: Catalog,
     mut commands: Commands,
@@ -138,7 +138,7 @@ fn toggle(
 
 fn uninstall(
     trigger: On<UiEvent<ExtUninstallRequest>>,
-    profiles: Query<vmux_ecs::profile::ActiveProfileQuery>,
+    profiles: Query<vmux_profile::ActiveProfileQuery>,
     root: Single<Entity, With<Binding>>,
     catalog: Catalog,
     mut commands: Commands,
@@ -161,7 +161,7 @@ fn uninstall(
 
 fn pin(
     trigger: On<UiEvent<ExtPinRequest>>,
-    profiles: Query<vmux_ecs::profile::ActiveProfileQuery>,
+    profiles: Query<vmux_profile::ActiveProfileQuery>,
     root: Single<Entity, With<Binding>>,
     catalog: Catalog,
     mut commands: Commands,
@@ -222,7 +222,7 @@ fn finish(
 fn project(
     roots: Query<(Entity, &Revision, Has<crate::Loaded>), With<Binding>>,
     source: Catalog,
-    profiles: Query<vmux_ecs::profile::ActiveProfileQuery>,
+    profiles: Query<vmux_profile::ActiveProfileQuery>,
     mut catalog: Single<&mut ExtensionCatalog>,
 ) {
     let Ok(current) = profiles.single() else {
@@ -297,7 +297,7 @@ struct PublishSources<'w, 's> {
     bindings:
         Query<'w, 's, (&'static crate::Id, &'static ChildOf), With<crate::host::RuntimeBinding>>,
     source: Catalog<'w, 's>,
-    profiles: Query<'w, 's, vmux_ecs::profile::ActiveProfileQuery>,
+    profiles: Query<'w, 's, vmux_profile::ActiveProfileQuery>,
 }
 
 impl PublishSources<'_, '_> {
@@ -403,7 +403,7 @@ fn publish(
 mod scheduling_tests {
     use super::*;
     use crate::snapshot::{ExtEntry, Index};
-    use vmux_ecs::profile::{ActiveProfile, ProfileDirectories, ProfilePaths};
+    use vmux_profile::{ActiveProfile, ProfileDirectories, ProfilePaths};
     use vmux_test::{TestCorePlugins, TestDriver};
 
     #[derive(Resource)]
@@ -447,7 +447,7 @@ mod scheduling_tests {
 
     #[test]
     fn a_ui_intent_dispatched_during_flush_starts_metadata_io_in_the_same_update() {
-        let profile = vmux_ecs::profile::Profile::current();
+        let profile = vmux_profile::Profile::current();
         let mut entry = ExtEntry {
             id: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".into(),
             name: "Example".into(),
@@ -474,9 +474,7 @@ mod scheduling_tests {
         app.update();
         let writes = TestDriver(&mut app).drain_messages::<crate::WriteTaskRequest>();
         assert_eq!(writes.len(), 1);
-        assert!(
-            writes[0].snapshot.entries[0].pinned_for(vmux_ecs::profile::Profile::current().id())
-        );
+        assert!(writes[0].snapshot.entries[0].pinned_for(vmux_profile::Profile::current().id()));
     }
 }
 

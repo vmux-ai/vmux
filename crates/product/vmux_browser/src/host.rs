@@ -16,7 +16,7 @@ use vmux_layout::{
 };
 
 use vmux_api::protocol::{AgentCommandResult, AgentRequestId, ClientMessage};
-use vmux_ecs::service::ServiceRequest;
+use vmux_transport::ServiceRequest;
 
 mod agent;
 mod agent_pane;

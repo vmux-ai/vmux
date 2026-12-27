@@ -3,8 +3,8 @@ use std::net::IpAddr;
 use bevy_app::{App, Plugin, Startup, Update};
 use bevy_ecs::prelude::*;
 use vmux_contract::ProfileId;
-use vmux_ecs::profile::{ActiveProfile, ProfileDirectories};
 use vmux_ecs::{Active, Ready};
+use vmux_profile::{ActiveProfile, ProfileDirectories};
 
 use crate::{Account, Owner, Profile, Root, RootBundle, Server, Set};
 
@@ -128,7 +128,7 @@ fn bind(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use vmux_ecs::profile::{Profile as HostProfile, ProfilePaths};
+    use vmux_profile::{Profile as HostProfile, ProfilePaths};
     use vmux_test::TestTempDir;
 
     #[test]

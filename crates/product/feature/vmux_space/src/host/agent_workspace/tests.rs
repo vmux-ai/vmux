@@ -6,9 +6,9 @@ use vmux_api::protocol::{AgentNotify, AgentPayload, AgentRequest, ServiceMessage
 use vmux_contract::agent::{AgentCommandResponse, AgentRequestReady};
 use vmux_contract::session::{Session, SessionId};
 use vmux_ecs::layout::tab::{Tab, TabWorkspace, TabWorktree};
-use vmux_ecs::service::ServiceConnected;
 use vmux_ecs::{Cwd, EntityTarget};
 use vmux_test::{TestCorePlugins, TestTempDir};
+use vmux_transport::ServiceConnected;
 use vmux_worktree::ManagedWorktreeRoot;
 
 use super::*;

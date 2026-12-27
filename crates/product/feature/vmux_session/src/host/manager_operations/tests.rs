@@ -246,16 +246,16 @@ fn unknown_stage_and_replaced_profile_refuse_mutation() {
     let profile = fixture
         .app
         .world_mut()
-        .query_filtered::<Entity, With<vmux_ecs::profile::ActiveProfile>>()
+        .query_filtered::<Entity, With<vmux_profile::ActiveProfile>>()
         .single(fixture.app.world())
         .unwrap();
     fixture
         .app
         .world_mut()
         .entity_mut(profile)
-        .insert(vmux_ecs::profile::ActiveProfile(
-            vmux_ecs::profile::Profile::named("replacement"),
-        ));
+        .insert(vmux_profile::ActiveProfile(vmux_profile::Profile::named(
+            "replacement",
+        )));
     fixture.input(SessionsStageChange {
         id: "session".into(),
         stage: "done".into(),

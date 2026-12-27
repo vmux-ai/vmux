@@ -1,7 +1,7 @@
 use bevy_app::{App, Plugin};
 use bevy_ecs::prelude::{ChildOf, Children};
 use moonshine_save::prelude::Save;
-use vmux_ecs::store::SchemaPlugin;
+use vmux_store::SchemaPlugin;
 
 use crate::{Pane, PaneId, PaneSize, PaneSplit, PaneSplitDirection, SpawnSeq};
 
@@ -18,7 +18,7 @@ impl Plugin for StorePlugin {
     }
 }
 
-#[vmux_ecs::store(
+#[vmux_store::store(
     Pane,
     PaneId,
     PaneSize,

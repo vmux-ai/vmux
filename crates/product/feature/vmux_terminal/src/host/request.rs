@@ -1,7 +1,7 @@
 use bevy::ecs::relationship::Relationship;
 use bevy::prelude::*;
 use vmux_ecs::ProcessId;
-use vmux_ecs::service::ServiceMessageSet;
+use vmux_transport::ServiceMessageSet;
 
 use crate::LiveTerminal;
 use crate::host::input_queue::{InputQueuePlugin, QueueTerminalInput, TerminalProcessIndex};

@@ -5,11 +5,11 @@ use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 use vmux_api::protocol::ClientMessage;
 use vmux_command::{CommandInvocation, ReadCommandRequests};
-use vmux_ecs::service::{ServiceRequest, ServiceUnavailable};
 use vmux_layout::settings::LayoutSettings;
 use vmux_setting::{AppearanceSettings, ResolvedColorScheme, ResolvedScheme};
 use vmux_shortcut::PendingPrefix;
 use vmux_terminal::BufferPickerOpenRequested;
+use vmux_transport::{ServiceRequest, ServiceUnavailable};
 
 use crate::input::TuiBufferPicker;
 use crate::navigator::NavigatorMode;

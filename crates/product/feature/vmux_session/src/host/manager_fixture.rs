@@ -1,6 +1,6 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_ecs::profile::{ActiveProfile, Profile, ProfileDirectories, ProfilePaths};
+use vmux_profile::{ActiveProfile, Profile, ProfileDirectories, ProfilePaths};
 use vmux_test::{RecordedUiState, TestCorePlugins, TestTempDir, UiStateRecorderPlugin};
 
 use crate::provider::{

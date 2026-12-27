@@ -616,13 +616,13 @@ fn failed_bookmark_deserialization_recovers_store_to_ready_on_post_startup() {
             Loading,
         ))
         .id();
-    app.world_mut().get_mut::<State>(store).unwrap().phase = vmux_ecs::store::Phase::Materialize;
+    app.world_mut().get_mut::<State>(store).unwrap().phase = vmux_store::Phase::Materialize;
     let load = BookmarkFile(&path).load().unwrap();
     app.world_mut().commands().trigger_load(load);
     app.update();
 
     let state = app.world().get::<State>(store).unwrap();
-    assert_eq!(state.phase, vmux_ecs::store::Phase::Ready);
+    assert_eq!(state.phase, vmux_store::Phase::Ready);
     assert!(app.world().get::<Loading>(store).is_none());
     assert!(app.world().get::<Ready>(store).is_some());
     let backups: Vec<_> = std::fs::read_dir(directory.path())

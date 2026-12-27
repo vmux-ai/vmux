@@ -17,9 +17,9 @@ use moonshine_save::save::{EntityFilter, SaveEvent};
 use vmux_contract::store::WorkspaceStored;
 use vmux_contract::store::{WorkspaceSaveRequest, WorkspaceStore};
 use vmux_ecs::layout::window::WindowHierarchy;
-use vmux_ecs::store::AutoSave;
 use vmux_ecs::{EntityTarget, JobWake, Uuid};
 use vmux_path::AtomicFile;
+use vmux_store::AutoSave;
 
 use super::commit::SnapshotCaptured;
 use super::hydration::StoreFiles;

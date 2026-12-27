@@ -7,12 +7,12 @@ use vmux_api::avatar::IdenticonSpec;
 use vmux_ecs::event::ProjectTreeToggle;
 use vmux_ecs::layout::pane::Pane;
 use vmux_ecs::layout::tab::{Tab, TabWorkspace, TabWorktree};
-use vmux_ecs::profile::{ProjectsDirectory, ProjectsRoot};
 use vmux_ecs::{Active, Cwd, Ready, Revision};
 use vmux_feature::command::CommandBarProjectRoots;
 use vmux_feature::settings::SettingsSaveRequest;
 use vmux_git::worktree::CheckoutInfo;
 use vmux_path::DisplayPath;
+use vmux_profile::{ProjectsDirectory, ProjectsRoot};
 use vmux_project::{
     PendingProjectArchive, PendingProjectRemoval, PendingProjectSave, Project, ProjectChanged,
     ProjectId, Registered, Repository, Root,

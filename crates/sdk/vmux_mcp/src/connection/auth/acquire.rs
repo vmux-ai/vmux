@@ -1,6 +1,6 @@
 use bevy::prelude::*;
-use vmux_ecs::profile::McpCredentials;
 use vmux_ecs::{IoTask, TaskError};
+use vmux_profile::McpCredentials;
 use vmux_profile::mcp_credentials::McpOauthCredentials;
 
 use super::super::{Cancellation, CatalogServerRule, McpCatalogServer};

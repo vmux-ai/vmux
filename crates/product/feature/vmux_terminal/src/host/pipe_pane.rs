@@ -8,8 +8,8 @@ use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
 use vmux_api::protocol::ProcessId;
 use vmux_ecs::layout::stack::FocusedStack;
 use vmux_ecs::notify::OsNotify;
-use vmux_ecs::service::ServiceMessageSet;
 use vmux_ecs::{DomainSet, IoTask, IoTaskPlugin, PipelinePlugin, TaskError};
+use vmux_transport::ServiceMessageSet;
 
 use super::command::PipePaneRequest;
 use super::input_queue::TerminalProcessIndex;

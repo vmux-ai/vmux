@@ -3,7 +3,7 @@ use std::task::{Poll, Waker};
 
 use super::*;
 use bevy_ecs::system::RunSystemOnce;
-use vmux_ecs::store::{DocumentStoreError, DocumentStorePhase, DocumentStoreState};
+use vmux_store::{DocumentStoreError, DocumentStorePhase, DocumentStoreState};
 use vmux_test::{TestDriver, TestJobWake, TestTempDir};
 use vmux_vm::{Phase, Status};
 

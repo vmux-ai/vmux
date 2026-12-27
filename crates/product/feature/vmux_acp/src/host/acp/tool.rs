@@ -5,7 +5,7 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use vmux_ecs::OperationState;
-use vmux_ecs::profile::ActiveProfileQuery;
+use vmux_profile::ActiveProfileQuery;
 use vmux_tool::state::{
     ToolInstallRequest, ToolOperationKey, ToolUninstallRequest, ToolUpdateRequest,
 };

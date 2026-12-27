@@ -729,9 +729,9 @@ fn autosave_retries_with_backoff_and_flushes_on_exit() {
     let mut fixture = Fixture::new();
     fixture.app.insert_resource(clock.clone());
     fixture.app.world_mut().entity_mut(fixture.root).insert((
-        vmux_ecs::store::AutoSave::<CatalogStore>::default(),
-        vmux_ecs::store::StorePath::new("/extensions"),
-        vmux_ecs::store::AutoSavePolicy::new(
+        vmux_store::AutoSave::<CatalogStore>::default(),
+        vmux_store::StorePath::new("/extensions"),
+        vmux_store::AutoSavePolicy::new(
             std::time::Duration::from_millis(100),
             None,
             vmux_ecs::time::BackoffPolicy::exponential(

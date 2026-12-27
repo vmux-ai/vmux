@@ -12,7 +12,6 @@ use vmux_ecs::layout::window::{FocusedWindow, Main, WindowHierarchy, WindowHost}
 use vmux_ecs::layout::{LayoutContractPlugin, LayoutRestoreRequest};
 use vmux_ecs::page::HostedUiPlugin;
 use vmux_ecs::page::{PageManifest, SpacesPageSpawnRequest, StartupPage};
-use vmux_ecs::profile::ActiveProfileQuery;
 use vmux_ecs::{
     Active, DomainSet, EffectiveStartupUrl, LayoutSet, LayoutStartupSet, Order, OrderPlugin,
     PageOpenRequest, PageOpenTarget, PipelinePlugin, RenamePlugin, UiStatePlugin,
@@ -20,6 +19,7 @@ use vmux_ecs::{
 #[cfg(test)]
 use vmux_feature::command::CommandInvocation;
 use vmux_feature::settings::SettingsSectionPlugin;
+use vmux_profile::ActiveProfileQuery;
 
 use crate::settings::{GlobalStartupUrl, SpaceConfig, SpaceConfigRead, SpaceSettingsPolicyPlugin};
 

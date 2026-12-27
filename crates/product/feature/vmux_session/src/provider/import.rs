@@ -314,7 +314,7 @@ fn finish(
     event: On<Created>,
     imports: Query<(Entity, &SessionId, &vmux_ecs::Uuid, &EntityTarget<Entry>), With<Import>>,
     sessions: Query<(&SessionId, Option<&Children>), With<Session>>,
-    records: Query<&vmux_ecs::Uuid, With<vmux_ecs::revision::Record>>,
+    records: Query<&vmux_ecs::Uuid, With<vmux_contract::session::Record>>,
     entries: Query<
         (
             &ProviderKind,

@@ -7,7 +7,7 @@ pub use runtime::{
     ProcessCreated, ProcessLaunch, ProcessRuntime, ProcessRuntimeControl, ProcessRuntimeError,
     ProcessRuntimeHandle, ProcessRuntimeQueries, ProcessRuntimeSelection,
 };
-pub use service::{ProcessService, ProcessServicePlugin};
+pub use service::ProcessService;
 pub use signal::{ProcessLiveness, ProcessSignal, ProcessSignalError, SignalDelivery};
 pub use viewport::{ProcessCommandLifecycle, ProcessMode, ProcessSnapshot, ProcessUpdate};
 

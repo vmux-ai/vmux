@@ -1,14 +1,16 @@
+use std::error::Error;
 use std::fmt;
 use std::path::Path;
 
 use bevy_app::{App, Plugin};
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
-use vmux_profile::mcp_credentials::{McpCredentialAccess, McpCredentialStorage};
+use bevy_ecs::query::{QueryData, QueryFilter, QuerySingleError};
+
+use crate::mcp_credentials::{McpCredentialAccess, McpCredentialStorage};
+use crate::{Profile, ProfilePaths, ProjectsDirectory};
 
 pub use bootstrap::ProfileBootstrapSpec;
 pub use migration::{MigrationRefusal, ProfileMigrationComplete, ProfileMigrationSpec};
-pub use vmux_profile::*;
 
 mod bootstrap;
 mod migration;
@@ -39,7 +41,7 @@ pub struct McpCredentials {
     pub storage: McpCredentialStorage,
 }
 
-#[derive(bevy_ecs::query::QueryData)]
+#[derive(QueryData)]
 pub struct ActiveProfileQuery {
     pub entity: Entity,
     pub profile: &'static ActiveProfile,
@@ -62,26 +64,37 @@ impl fmt::Display for ProjectsRootError {
     }
 }
 
-impl std::error::Error for ProjectsRootError {}
+impl Error for ProjectsRootError {}
+
+impl From<QuerySingleError> for ProjectsRootError {
+    fn from(_: QuerySingleError) -> Self {
+        Self::Uninitialized
+    }
+}
 
 #[derive(Component, Clone, Debug)]
 pub struct ProjectsRoot(pub ProjectsDirectory);
 
 #[derive(Component, Clone, Debug)]
-pub(super) struct ProjectsRootFailure(pub(super) String);
+pub struct ProjectsRootFailure(pub String);
 
-#[derive(SystemParam)]
-pub struct Projects<'w, 's> {
-    roots: Query<'w, 's, &'static ProjectsRoot>,
-    failures: Query<'w, 's, &'static ProjectsRootFailure>,
+#[derive(QueryData)]
+pub struct ProjectsRootQuery {
+    pub root: Option<&'static ProjectsRoot>,
+    pub failure: Option<&'static ProjectsRootFailure>,
 }
 
-impl Projects<'_, '_> {
-    pub fn path(&self) -> Result<&Path, ProjectsRootError> {
-        if let Ok(root) = self.roots.single() {
+#[derive(QueryFilter)]
+pub struct ProjectsRootFilter {
+    _present: Or<(With<ProjectsRoot>, With<ProjectsRootFailure>)>,
+}
+
+impl<'w> ProjectsRootQueryItem<'w, '_> {
+    pub fn path(&self) -> Result<&'w Path, ProjectsRootError> {
+        if let Some(root) = self.root {
             return Ok(root.0.path());
         }
-        if let Ok(failure) = self.failures.single() {
+        if let Some(failure) = self.failure {
             return Err(ProjectsRootError::Unavailable(failure.0.clone()));
         }
         Err(ProjectsRootError::Uninitialized)

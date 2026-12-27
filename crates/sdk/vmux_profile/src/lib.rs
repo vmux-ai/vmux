@@ -2,6 +2,13 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 
 pub use credentials::{CredentialStore, CredentialStoreError};
+#[cfg(feature = "ecs")]
+pub use ecs::{
+    ActiveProfile, ActiveProfileQuery, McpCredentials, MigrationRefusal, ProfileBootstrapSpec,
+    ProfileDirectories, ProfileMigrationComplete, ProfileMigrationSpec, ProfilePlugin,
+    ProfileSwitchRequested, ProjectsRoot, ProjectsRootError, ProjectsRootFailure,
+    ProjectsRootFilter, ProjectsRootQuery,
+};
 pub use lease::DataLease;
 pub use linux_layout::LinuxProfileLayout;
 pub use product::Product;
@@ -24,6 +31,8 @@ pub mod driver {
     pub use crate::storage::logging;
     pub use crate::storage::service;
 }
+#[cfg(feature = "ecs")]
+pub mod ecs;
 mod isolation;
 mod lease;
 mod linux_layout;

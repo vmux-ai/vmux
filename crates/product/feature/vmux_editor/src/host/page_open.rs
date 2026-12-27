@@ -12,11 +12,11 @@ use vmux_contract::store::PageRestore;
 use vmux_ecs::event::RecordVisitRequest;
 use vmux_ecs::layout::surface::{Browser, RendererPool, SurfaceBlocked, SurfaceHandoff};
 use vmux_ecs::page_open::{PageOpenError, PageOpenHandled, PageOpenSet, PageOpenTask};
-use vmux_ecs::profile::{ProfilePaths, Projects};
 use vmux_ecs::{
     LastVisitedAt, PageMetadata, PageNavigation, PageNavigationOps, Url, WorkspaceKind,
 };
 use vmux_flex::prelude::*;
+use vmux_profile::{ProfilePaths, ProjectsRootFilter, ProjectsRootQuery};
 
 use super::editor::{FileNavigateRequest, FileView, FileViewPath};
 use super::explorer::{ExplorerState, RestoreEditors};
@@ -73,7 +73,7 @@ struct FileOpenContext<'w, 's> {
         (&'static PageMetadata, &'static LastVisitedAt),
         (With<Url>, Without<FileView>),
     >,
-    projects: Projects<'w, 's>,
+    projects: Query<'w, 's, ProjectsRootQuery, ProjectsRootFilter>,
     commands: Commands<'w, 's>,
     record_writer: MessageWriter<'w, RecordVisitRequest>,
 }
@@ -117,7 +117,11 @@ impl FileOpenContext<'_, '_> {
             .map(|dir| CodeDirectory(&dir).select());
         let target = FilePageTarget::resolve(
             &task.url,
-            self.projects.path().map_err(|e| e.to_string()),
+            self.projects
+                .single()
+                .map_err(vmux_profile::ProjectsRootError::from)
+                .and_then(|item| item.path())
+                .map_err(|e| e.to_string()),
             knowledge_root,
             knowledge_landing.as_deref(),
             file_landing.as_deref(),

@@ -123,7 +123,7 @@ struct ConfiguredAgentList(Vec<ConfiguredAgent>);
 impl Default for ConfiguredAgentList {
     fn default() -> Self {
         const MAX_SETTINGS_BYTES: u64 = 4 * 1024 * 1024;
-        let settings_path = vmux_ecs::profile::ProfilePaths::current().settings();
+        let settings_path = vmux_profile::ProfilePaths::current().settings();
         let settings = vmux_path::BoundedFile::read_following_symlinks_to_string(
             &settings_path,
             MAX_SETTINGS_BYTES,

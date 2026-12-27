@@ -6,9 +6,9 @@ use vmux_contract::ArchivedPage;
 use vmux_contract::store::WorkspaceStoredPlugin;
 use vmux_ecs::Visit;
 use vmux_ecs::layout::tab::{Tab, TabWorkspace, TabWorktree};
-use vmux_ecs::store::State;
 use vmux_ecs::{CreatedAt, Cwd, Operation, Order, PrimitivesPlugin};
 use vmux_path::AtomicFile;
+use vmux_store::State;
 
 use super::super::schema::STORE_SCHEMA_VERSION;
 use super::super::*;
@@ -27,7 +27,7 @@ fn explicit_workspace_saves_wait_for_runtime_restore_commit() {
         .world_mut()
         .get_mut::<State>(fixture.store)
         .unwrap()
-        .phase = vmux_ecs::store::Phase::Resolve;
+        .phase = vmux_store::Phase::Resolve;
     fixture.app.world_mut().write_message(WorkspaceSaveRequest {
         path: fixture.path.clone(),
     });
@@ -45,7 +45,7 @@ fn explicit_workspace_saves_wait_for_runtime_restore_commit() {
         .world_mut()
         .get_mut::<State>(fixture.store)
         .unwrap()
-        .phase = vmux_ecs::store::Phase::Ready;
+        .phase = vmux_store::Phase::Ready;
     fixture.app.world_mut().write_message(WorkspaceSaveRequest {
         path: fixture.path.clone(),
     });
@@ -204,7 +204,7 @@ fn an_explicit_save_drains_detached_io_and_retires_the_operation() {
             .max(state.dirty.unwrap_or_default())
             .max(state.saving.unwrap_or_default());
         state.dirty = Some(revision.saturating_add(1));
-        if state.phase == vmux_ecs::store::Phase::Ready && state.saving.is_none() {
+        if state.phase == vmux_store::Phase::Ready && state.saving.is_none() {
             let revision = state.dirty.take();
             state.saving = revision;
             revision
@@ -339,7 +339,7 @@ fn retiring_the_store_keeps_inflight_completion_connected_without_publishing_suc
             .max(state.dirty.unwrap_or_default())
             .max(state.saving.unwrap_or_default());
         state.dirty = Some(revision.saturating_add(1));
-        if state.phase == vmux_ecs::store::Phase::Ready && state.saving.is_none() {
+        if state.phase == vmux_store::Phase::Ready && state.saving.is_none() {
             let revision = state.dirty.take();
             state.saving = revision;
             revision

@@ -4,7 +4,7 @@ use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::{IntoScheduleConfigs, Message, MessageReader, MessageWriter, Resource};
 use serde::de::DeserializeOwned;
 use vmux_api::protocol::{AgentCommandResult, AgentPayload};
-use vmux_ecs::service::ServiceMessageSet;
+use vmux_api::service::ServiceMessageSet;
 
 use super::{
     AgentCommandResponse, AgentReply, AgentRequestDispatchPlugin, AgentRequestInput,

@@ -163,6 +163,8 @@ mod groups;
 #[cfg(feature = "jobs")]
 mod platform;
 pub mod prelude;
+#[cfg(all(feature = "ecs", feature = "store"))]
+mod store_schedule;
 #[cfg(any(feature = "ui", feature = "widgets"))]
 pub mod widgets;
 

@@ -11,9 +11,12 @@ keywords = ["quic", "transport", "networking", "rustls"]
 categories = ["network-programming", "asynchronous"]
 [features]
 default = ["service"]
+ecs = ["service", "dep:bevy_app", "dep:bevy_ecs", "vmux_api/bevy"]
 service = ["dep:vmux_api", "dep:vmux_profile", "dep:libc", "dep:zeroize"]
 
 [dependencies]
+bevy_app = { workspace = true, optional = true }
+bevy_ecs = { workspace = true, optional = true }
 bytes = { workspace = true }
 quinn = { workspace = true }
 rcgen = { workspace = true }

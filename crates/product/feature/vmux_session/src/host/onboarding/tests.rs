@@ -1,6 +1,6 @@
 use super::*;
 use crate::onboarding::AgentOption;
-use vmux_ecs::profile::{ProjectsDirectory, ProjectsRoot};
+use vmux_profile::{ProjectsDirectory, ProjectsRoot};
 use vmux_test::TestTempDir;
 
 fn load_draft(path: &std::path::Path) -> Draft {

@@ -20,6 +20,7 @@ host = [
     "dep:vmux_ecs",
     "dep:vmux_contract",
     "dep:vmux_tool",
+    "dep:vmux_transport",
 ]
 
 [lib]
@@ -34,6 +35,7 @@ vmux_api = { version = "=0.0.35", path = "../../../sdk/vmux_api", features = ["p
 vmux_contract = { version = "=0.0.35", path = "../../vmux_contract", features = ["host", "product"], optional = true }
 vmux_ecs = { version = "=0.0.35", path = "../../../sdk/vmux_ecs", features = ["host", "product"], optional = true }
 vmux_tool = { version = "=0.0.35", path = "../../../sdk/vmux_tool", optional = true }
+vmux_transport = { version = "=0.0.35", path = "../../../sdk/vmux_transport", features = ["ecs"], optional = true }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 block2 = { workspace = true, optional = true }

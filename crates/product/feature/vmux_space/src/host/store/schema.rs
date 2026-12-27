@@ -6,8 +6,13 @@ use bevy_reflect::TypeRegistry;
 use bevy_world_serialization::WorldFilter;
 use moonshine_save::prelude::Save;
 use vmux_contract::store::WorkspaceStore;
-use vmux_ecs::store::{TrackDomainPlugin, With};
+use vmux_ecs::layout::{
+    SideSheetSectionsExpanded, Space, SpaceId, SpaceProfile, Stack, SynchronizePanes, Tab,
+    TabCustomName, TabDirDecided, WindowGeometry,
+};
+use vmux_ecs::workspace::{TabWorkspace, TabWorktree};
 use vmux_ecs::{CreatedAt, PageMetadata};
+use vmux_store::{TrackDomainPlugin, With};
 
 use crate::platform::{Host, SpacePlatform};
 
@@ -17,14 +22,26 @@ pub(super) struct SchemaPlugin;
 
 impl Plugin for SchemaPlugin {
     fn build(&self, app: &mut App) {
+        let _ = app.try_register_required_components::<Stack, Save>();
+        let _ = app.try_register_required_components::<SynchronizePanes, Save>();
+        let _ = app.try_register_required_components::<Tab, Save>();
+        let _ = app.try_register_required_components::<TabDirDecided, Save>();
+        let _ = app.try_register_required_components::<TabCustomName, Save>();
+        let _ = app.try_register_required_components::<SpaceProfile, Save>();
+        let _ = app.try_register_required_components::<Space, Save>();
+        let _ = app.try_register_required_components::<SpaceId, Save>();
+        let _ = app.try_register_required_components::<SideSheetSectionsExpanded, Save>();
+        let _ = app.try_register_required_components::<WindowGeometry, Save>();
+        let _ = app.try_register_required_components::<TabWorkspace, Save>();
+        let _ = app.try_register_required_components::<TabWorktree, Save>();
         app.add_plugins((
-            vmux_ecs::store::SchemaPlugin::<PageStore>::default(),
+            vmux_store::SchemaPlugin::<PageStore>::default(),
             TrackDomainPlugin::<WorkspaceStore, With<Save>, Save>::default(),
         ));
     }
 }
 
-#[vmux_ecs::store(domain = WorkspaceStore, track;
+#[vmux_store::store(domain = WorkspaceStore, track;
     PageMetadata,
     vmux_ecs::WorkspaceKind,
     vmux_ecs::Cwd,

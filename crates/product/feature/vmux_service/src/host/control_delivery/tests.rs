@@ -6,9 +6,9 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 use tokio::net::UnixListener;
 use tokio::sync::mpsc;
 use vmux_api::protocol::{ClientMessage, ServiceMessage};
-use vmux_ecs::service::{Executor, Wake};
 use vmux_test::TestTempDir;
 use vmux_transport::service::ServiceConnection;
+use vmux_transport::{Executor, Wake};
 
 struct Fixture {
     sender: App,

@@ -9,9 +9,9 @@ use vmux_ecs::event::{
 use crate::lsp::catalog::{CatalogReady, Package};
 use crate::lsp::registry::{LspRegistry, ResolvedPackage};
 use crate::lsp::{install_runtime, store};
-use vmux_ecs::profile::ActiveProfileQuery;
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, DeadlineReached};
 use vmux_ecs::{OperationBundle, OperationRetained, OperationState};
+use vmux_profile::ActiveProfileQuery;
 
 pub struct ManagerPlugin;
 
@@ -199,7 +199,7 @@ fn start_install_jobs(
         let name = request.name.clone();
         let store = match profiles.single() {
             Ok(profile) => store::PackageStore::at(profile.directories.0.lsp()),
-            Err(_) => store::PackageStore::at(vmux_ecs::profile::ProfilePaths::current().lsp()),
+            Err(_) => store::PackageStore::at(vmux_profile::ProfilePaths::current().lsp()),
         };
         let work = commands
             .spawn((
@@ -249,7 +249,7 @@ fn poll_install_jobs(
 ) {
     let store = match profiles.single() {
         Ok(profile) => store::PackageStore::at(profile.directories.0.lsp()),
-        Err(_) => store::PackageStore::at(vmux_ecs::profile::ProfilePaths::current().lsp()),
+        Err(_) => store::PackageStore::at(vmux_profile::ProfilePaths::current().lsp()),
     };
     for (entity, mut job) in &mut jobs {
         let current = views.contains(job.target) && store == job.store;

@@ -10,7 +10,7 @@ keywords = ["bevy", "ecs", "vmux", "desktop"]
 categories = ["gui", "asynchronous"]
 [features]
 default = []
-host = ["dep:vmux_profile"]
+host = ["dep:vmux_profile", "vmux_profile/ecs"]
 contracts = ["ecs", "dep:vmux_api", "vmux_contract/contracts", "vmux_ecs/contracts", "vmux_project?/contracts", "vmux_layout?/contracts"]
 test-harness = ["contracts", "vmux_contract/ui", "vmux_ecs/ui", "dep:vmux_test"]
 ui = ["contracts", "vmux_contract/ui", "vmux_ecs/ui", "dep:vmux_ui"]
@@ -101,10 +101,11 @@ daemon = [
     "vmux_contract/headless-host",
     "vmux_ecs/product",
     "vmux_contract/product",
-    "vmux_runner/host",
     "dep:tokio",
     "dep:tracing",
     "dep:vmux_path",
+    "dep:vmux_transport",
+    "vmux_transport/ecs",
     "vmux_profile?/logging",
     "dep:vmux_acp",
     "dep:vmux_service",
@@ -127,12 +128,12 @@ http-server = ["ecs", "dep:vmux_http", "vmux_sdk/http-server"]
 web = ["http-server", "runner", "vmux_http/web"]
 quic-server = ["ecs", "dep:vmux_quic", "vmux_sdk/quic-server"]
 runner = ["ecs", "dep:vmux_runner", "vmux_sdk/runner"]
-store = ["ecs", "dep:vmux_store", "vmux_contract/store", "vmux_ecs/store"]
+store = ["ecs", "dep:vmux_store", "vmux_contract/store"]
 watch = ["ecs", "vmux_ecs/watch"]
 flex = ["ecs", "dep:vmux_flex", "vmux_sdk/flex"]
 menu = ["ecs", "dep:vmux_menu", "vmux_sdk/menu", "vmux_runner?/menu"]
 menu-native = ["menu", "vmux_menu/native"]
-runtime = ["flex", "jobs", "runner", "vmux_flex/window", "vmux_contract/host", "vmux_ecs/host", "vmux_contract/product", "vmux_ecs/product", "vmux_runner/winit"]
+runtime = ["flex", "jobs", "runner", "host", "vmux_flex/window", "vmux_contract/host", "vmux_ecs/host", "vmux_contract/product", "vmux_ecs/product", "vmux_runner/winit"]
 command-core = ["ecs", "dep:vmux_command"]
 command = ["command-core", "runtime", "vmux_command/host"]
 setting-core = ["ecs", "dep:vmux_setting"]
@@ -241,6 +242,7 @@ vmux_simulator = { version = "=0.0.35", path = "../feature/vmux_simulator", opti
 vmux_space = { version = "=0.0.35", path = "../feature/vmux_space", optional = true }
 vmux_start = { version = "=0.0.35", path = "../feature/vmux_start", default-features = false, optional = true }
 vmux_store = { version = "=0.0.35", path = "../../sdk/vmux_store", optional = true }
+vmux_transport = { version = "=0.0.35", path = "../../sdk/vmux_transport", optional = true }
 vmux_test = { version = "=0.0.35", path = "../../sdk/vmux_test", optional = true }
 vmux_page = { version = "=0.0.35", path = "../../sdk/vmux_page", optional = true }
 vmux_path = { version = "=0.0.35", path = "../../sdk/vmux_path", optional = true }

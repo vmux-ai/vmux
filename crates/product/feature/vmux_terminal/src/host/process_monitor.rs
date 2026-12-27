@@ -7,11 +7,11 @@ use vmux_api::service::{
     ProcessesUiState,
 };
 use vmux_ecs::page::HostedUiPlugin;
-use vmux_ecs::service::ServiceMessageSet;
 use vmux_ecs::{OpenPolicy, OpenRequest};
 use vmux_ecs::{Order, UiIpcEventPlugin, UiState, UiStatePlugin};
 #[cfg(test)]
 use vmux_feature::manifest::FeaturePlugin;
+use vmux_transport::ServiceMessageSet;
 #[cfg(test)]
 use vmux_ui::i18n::Locale;
 

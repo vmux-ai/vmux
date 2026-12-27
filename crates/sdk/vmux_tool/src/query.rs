@@ -8,7 +8,7 @@ use vmux_api::protocol::{
 };
 use vmux_api::service::ServiceMessageVariant;
 use vmux_ecs::ToolQuerySet;
-use vmux_ecs::service::{ServiceMessagePlugin, ServiceMessageSet, ServiceRequest};
+use vmux_transport::{ServiceMessagePlugin, ServiceMessageSet, ServiceRequest};
 
 #[vmux_api::agent(Eq)]
 pub struct AgentWorkingDirectory {
@@ -104,7 +104,7 @@ mod tests {
     use crate::ToolQueryPlugin;
     use vmux_api::ProcessId;
     use vmux_api::protocol::{AgentPayload, ServiceMessage};
-    use vmux_ecs::service::ServiceInbound;
+    use vmux_transport::ServiceInbound;
 
     #[test]
     fn fallback_rejects_only_unhandled_queries() {

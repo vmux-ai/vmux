@@ -689,7 +689,7 @@ jobs:
         run: VMUX_SKIP_DX_BUILD=1 cargo test --locked -p vmux_acp --lib --no-default-features --features service -- --test-threads=1
       - name: Records
         if: matrix.reuse == '' && matrix.key == 'test-rust' && needs.changes.outputs.records == 'true'
-        run: cargo test --locked -p vmux_ecs --no-default-features --features store,records
+        run: cargo test --locked -p vmux_ecs --no-default-features --features records
       - name: Framework
         if: matrix.reuse == '' && matrix.key == 'test-framework'
         run: VMUX_SKIP_DX_BUILD=1 vmux-ci sdk-test ${{ matrix.key }}

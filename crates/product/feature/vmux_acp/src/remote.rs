@@ -6,11 +6,11 @@ use vmux_api::protocol::{
     AgentListAgents, AgentListTeam, SharedFailure, SharedMessage, SharedResponse,
 };
 use vmux_contract::session::SessionId;
-use vmux_ecs::service::{Shutdown, ShutdownComplete, ShutdownPending};
 use vmux_ecs::{
     EntityTarget, OperationBundle, OperationCompleted, OperationRetained, OperationState,
     OperationTarget, TokioTask, Uuid,
 };
+use vmux_ecs::{Shutdown, ShutdownComplete, ShutdownPending};
 
 use super::remote_broker::{Broker, NeedsClaim, RemoteBrokerPlugin};
 use super::remote_media::{Approve, Attach, Cancel, Media, Prompt, RemoteMediaPlugin, Sessions};
@@ -34,7 +34,7 @@ impl Plugin for RemoteRequestPlugin {
                     RemoteSet::Poll,
                 )
                     .chain()
-                    .after(vmux_ecs::service::Register),
+                    .after(vmux_transport::Register),
             )
             .add_systems(
                 Update,
@@ -173,8 +173,8 @@ fn receive(
         (
             Entity,
             &mut Inbox,
-            &vmux_ecs::service::Executor,
-            &vmux_ecs::service::Wake,
+            &vmux_transport::Executor,
+            &vmux_transport::Wake,
         ),
         Without<Stopping>,
     >,
@@ -326,8 +326,8 @@ fn stop(
     mut inboxes: Populated<(
         Entity,
         &mut Inbox,
-        &vmux_ecs::service::Executor,
-        &vmux_ecs::service::Wake,
+        &vmux_transport::Executor,
+        &vmux_transport::Wake,
     )>,
     mut commands: Commands,
 ) {

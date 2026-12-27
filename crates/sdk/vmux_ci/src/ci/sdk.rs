@@ -123,7 +123,7 @@ fn configure_core(
         for (suite, package, features, lib) in [
             ("test-sdk-ecs", "vmux_ecs", "", true),
             ("test-sdk-ecs", "vmux_ecs", "contracts", true),
-            ("test-sdk-ecs", "vmux_ecs", "store", true),
+            ("test-sdk-ecs", "vmux_store", "", true),
             ("test-sdk-ecs", "vmux_job", "", true),
             ("test-sdk-ecs", "vmux_sdk", "ecs", true),
             (
@@ -439,7 +439,7 @@ forbidden = ["bevy_cef", "vmux_ecs", "vmux_browser"]
             [
                 "test --locked -p vmux_ecs --no-default-features --lib",
                 "test --locked -p vmux_ecs --no-default-features --features contracts --lib",
-                "test --locked -p vmux_ecs --no-default-features --features store --lib",
+                "test --locked -p vmux_store --no-default-features --lib",
                 "test --locked -p vmux_job --no-default-features --lib",
                 "test --locked -p vmux_sdk --no-default-features --features ecs --lib",
                 "test --locked -p vmux_sdk --no-default-features --features window,http-server,quic-server,runner --lib",

@@ -6,8 +6,8 @@ use vmux_contract::session::provider::{
     Read as CatalogRead, Received as CatalogReceived, Source as CatalogSource,
 };
 use vmux_ecs::EntityTarget;
-use vmux_ecs::service::{ServiceMessageSet, ServiceRequest};
 use vmux_ecs::time::Deadline;
+use vmux_transport::{ServiceMessageSet, ServiceRequest};
 
 use super::{
     AcpCatalogRead, AcpCatalogReceived, CATALOG_CONCURRENCY, CATALOG_REQUEST_TIMEOUT,

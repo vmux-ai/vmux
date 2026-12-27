@@ -2,8 +2,8 @@ use std::path::{Path, PathBuf};
 
 use bevy::prelude::*;
 use vmux_ecs::event::TerminalViewportState;
-use vmux_ecs::profile::Profile;
 use vmux_layout::settings::LayoutSettings;
+use vmux_profile::Profile;
 use vmux_space::SpaceConfig;
 #[cfg(test)]
 use vmux_space::model::BOOTSTRAP_SPACE_ID;

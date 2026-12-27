@@ -23,11 +23,11 @@ use vmux_ecs::event::team::{
 };
 use vmux_ecs::layout::space::{CurrentSpace, SpaceHierarchy};
 use vmux_ecs::layout::stack::Stack;
-use vmux_ecs::profile::{ActiveProfile, Profile as StoredProfile};
 use vmux_ecs::{
     ActivateRequest, Active, DomainSet, EntityTarget, PageMetadata, PipelinePlugin, UiEvent,
     UiIpcEventPlugin,
 };
+use vmux_profile::{ActiveProfile, Profile as StoredProfile};
 
 pub(super) struct IntentPlugin;
 

@@ -5,10 +5,10 @@ use vmux_api::input::KeyStroke;
 use vmux_api::protocol::{ClientMessage, CopyModeKey, ProcessId};
 use vmux_ecs::layout::pane::SynchronizePanes;
 use vmux_ecs::layout::tab::TabHierarchy;
-use vmux_ecs::service::ServiceRequest;
 use vmux_ecs::time::Clock;
 use vmux_ecs::{JobWake, PageMetadata};
 use vmux_feature::command::{ChordLookup, CommandInvocation, Keymap};
+use vmux_transport::ServiceRequest;
 
 use super::TerminalPlugin;
 use super::input_codec::{BracketedPaste, KeyCodeParser, KeyStrokeCodec};

@@ -109,7 +109,7 @@ pub(super) struct Publish {
 fn attach(
     event: On<Add<SessionManagerView>>,
     pages: Query<&PageMetadata>,
-    profiles: Query<vmux_ecs::profile::ActiveProfileQuery>,
+    profiles: Query<vmux_profile::ActiveProfileQuery>,
     mut commands: Commands,
 ) {
     let entity = event.event_target();
@@ -132,7 +132,7 @@ fn attach(
     ));
     if let Some(current) = current {
         view.insert((
-            EntityTarget::<vmux_ecs::profile::ActiveProfile>::new(current.entity),
+            EntityTarget::<vmux_profile::ActiveProfile>::new(current.entity),
             vmux_contract::ProfileId(current.profile.0.id().to_string()),
         ));
     }

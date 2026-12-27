@@ -8,13 +8,13 @@ use vmux_api::protocol::{
 };
 use vmux_api::target::TargetSpec;
 use vmux_ecs::cli::{CliInvocation, CliToolSet};
-use vmux_ecs::service::{ServiceMessageSet, ServiceRequest};
 use vmux_ecs::{AgentOpenBeside, AgentPaneDirection, ProcessAnchor, ToolCallSet, ToolQuerySet};
 use vmux_feature::manifest::FeaturePlugin;
 use vmux_tool::{
     AddedTool, CliResponder, ToolCommand, ToolCommandFallback, ToolInputPlugin, ToolQuery,
     ToolQueryHandled, ToolQueryRequest,
 };
+use vmux_transport::{ServiceMessageSet, ServiceRequest};
 
 use super::agent::{AgentReadLayout, AgentSelectTab, AgentUpdateLayout};
 use crate::apply::{LayoutApplyResponse, LayoutSnapshotRequest, LayoutSnapshotResponse};

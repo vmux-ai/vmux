@@ -30,7 +30,7 @@ impl Plugin for NavigationPlugin {
     fn build(&self, app: &mut App) {
         #[cfg(test)]
         app.add_plugins(FeaturePlugin::new(crate::Feature::MANIFEST));
-        app.add_message::<vmux_ecs::service::ServiceRequest>()
+        app.add_message::<vmux_transport::ServiceRequest>()
             .add_message::<WebviewCommittedNavigationEvent>()
             .add_message::<HostHistoryStep>()
             .add_plugins((
@@ -43,7 +43,7 @@ impl Plugin for NavigationPlugin {
             .configure_sets(
                 Update,
                 crate::BrowserSystemSet::Navigate
-                    .after(vmux_ecs::service::ServiceMessageSet)
+                    .after(vmux_transport::ServiceMessageSet)
                     .before(vmux_ecs::PageOpenSet::ResolveTarget),
             )
             .add_systems(
@@ -337,7 +337,7 @@ fn navigate(
     mut commands: Commands,
     mut page_open_writer: MessageWriter<PageOpenRequest>,
     mut activate: MessageWriter<vmux_layout::active_pane::ActivatePane>,
-    mut service_requests: MessageWriter<vmux_ecs::service::ServiceRequest>,
+    mut service_requests: MessageWriter<vmux_transport::ServiceRequest>,
 ) {
     for request in reader.read() {
         let vmux_layout::BrowserNavigateRequest {

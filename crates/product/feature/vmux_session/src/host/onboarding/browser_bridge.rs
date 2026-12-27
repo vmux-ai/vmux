@@ -14,7 +14,7 @@ impl Plugin for BrowserBridgePlugin {
             Update,
             (sync_browser_sources, sync_browser_auth_targets)
                 .chain()
-                .after(vmux_ecs::service::ServiceMessageSet)
+                .after(vmux_transport::ServiceMessageSet)
                 .before(vmux_contract::agent::AgentRequestApplySet),
         );
     }

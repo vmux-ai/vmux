@@ -6,10 +6,10 @@ use vmux_ecs::browser::{
     BrowserSelectRequest, BrowserSnapshotRequest, BrowserSnapshotResponse, BrowserWaitForRequest,
     BrowserWaitForResponse, ConsoleMessagesReply, NavigationSnapshotReply,
 };
-use vmux_ecs::profile::Projects;
-use vmux_ecs::service::ServiceRequest;
 use vmux_layout::active_pane::ActivatePane;
+use vmux_profile::{ProjectsRootFilter, ProjectsRootQuery};
 use vmux_tool::{AgentWorkingDirectory, ToolQueryMessage};
+use vmux_transport::ServiceRequest;
 
 use super::super::agent_pane::AgentBrowserResolve;
 use super::{
@@ -355,7 +355,7 @@ fn answer_working_directory(
     mut requests: PopulatedMessageReader<ToolQueryMessage<AgentWorkingDirectory>>,
     browse: AgentBrowserResolve,
     targets: vmux_layout::target::LayoutTargets,
-    projects: Projects,
+    projects: Query<ProjectsRootQuery, ProjectsRootFilter>,
     mut service_requests: MessageWriter<ServiceRequest>,
 ) {
     for request in requests.read() {
@@ -390,7 +390,9 @@ fn answer_working_directory(
                 Ok(path.to_string_lossy().into_owned())
             } else {
                 projects
-                    .path()
+                    .single()
+                    .map_err(vmux_profile::ProjectsRootError::from)
+                    .and_then(|item| item.path())
                     .map(|path| path.to_string_lossy().into_owned())
                     .map_err(|error| error.to_string())
             }

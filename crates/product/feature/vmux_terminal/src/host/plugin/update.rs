@@ -7,10 +7,10 @@ use vmux_ecs::clipboard::Clipboard;
 use vmux_ecs::event::TerminalUiState;
 use vmux_ecs::layout::space::{FocusedSpace, SpaceHierarchy};
 use vmux_ecs::layout::{CloseRequiresConfirmation, stack::CloseStackRequest, tab::TabHierarchy};
-use vmux_ecs::service::{
+use vmux_ecs::{DomainSet, GlobalStartupDir, PipelinePlugin, UiStateWrite};
+use vmux_transport::{
     ServiceConnected, ServiceMessageSet, ServicePersistent, ServiceRequest, ServiceUnavailable,
 };
-use vmux_ecs::{DomainSet, GlobalStartupDir, PipelinePlugin, UiStateWrite};
 
 use crate::settings::{MAX_HISTORY_LIMIT, TerminalSettings};
 

@@ -193,11 +193,11 @@ fn stage_changes_use_the_canonical_target_instead_of_client_identity_fields() {
         CatalogPlugin,
     ));
     let directory = TestTempDir::new("vmux-session-catalog").unwrap();
-    let profile = vmux_ecs::profile::Profile::named("stage-fixture");
+    let profile = vmux_profile::Profile::named("stage-fixture");
     app.world_mut().spawn((
-        vmux_ecs::profile::ActiveProfile(profile.clone()),
+        vmux_profile::ActiveProfile(profile.clone()),
         Name::new("Fixture"),
-        vmux_ecs::profile::ProfileDirectories(vmux_ecs::profile::ProfilePaths::at(
+        vmux_profile::ProfileDirectories(vmux_profile::ProfilePaths::at(
             profile,
             directory.path().to_path_buf(),
         )),

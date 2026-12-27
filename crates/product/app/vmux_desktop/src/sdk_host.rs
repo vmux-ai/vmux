@@ -7,7 +7,6 @@ use vmux_crash::{CrashConfig, CrashPlugin, CrashSet};
 use vmux_dialog::DialogPlugin;
 use vmux_display::{DisplayPlugin, DisplaySet, DisplayWorkArea, PrimaryDisplay};
 use vmux_ecs::DomainSet;
-use vmux_ecs::profile::ActiveProfileQuery;
 use vmux_feature::command::{Keymap, Shortcut};
 use vmux_flag::{CONTEXT_APP_VERSION, CONTEXT_BUILD_PROFILE, FlagContext, FlagPlugin};
 use vmux_hotkey::{
@@ -20,6 +19,7 @@ use vmux_inspect::{
 };
 use vmux_notify::NotifyPlugin;
 use vmux_power::PowerPlugin;
+use vmux_profile::ActiveProfileQuery;
 use vmux_shell::{DeepLinkReceived as ShellDeepLinkReceived, ShellPlugin, ShellSet};
 use vmux_tray::TrayPlugin;
 use vmux_update::{UpdateConfig, UpdatePlugin};

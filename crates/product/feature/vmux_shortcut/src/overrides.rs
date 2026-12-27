@@ -3,13 +3,13 @@ use std::time::Duration;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use serde::{Deserialize, Serialize};
-use vmux_ecs::profile::{ActiveProfile, ProfileDirectories};
-use vmux_ecs::store::{
+use vmux_ecs::{UiEvent, UiIpcEventPlugin};
+use vmux_feature::command::When;
+use vmux_profile::{ActiveProfile, ProfileDirectories};
+use vmux_store::{
     DocumentFormat, DocumentLoaded, DocumentPlugin, DocumentRecovered, DocumentStoreConfig,
     DocumentStoreSet, DocumentWriteMode,
 };
-use vmux_ecs::{UiEvent, UiIpcEventPlugin};
-use vmux_feature::command::When;
 
 use crate::settings::{KeyComboDef, ResolvedKeyCombo, ShortcutDef};
 use crate::{

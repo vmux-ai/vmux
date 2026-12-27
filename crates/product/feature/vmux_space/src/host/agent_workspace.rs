@@ -11,8 +11,8 @@ use vmux_contract::agent::{
     AgentRequestGate, AgentRequestGateFailed, AgentRequestInput, AgentRequestPrerequisiteSet,
     AgentRequestReleaseSet, CommandOrigin, PendingAgentInput,
 };
-use vmux_ecs::service::{ServiceInbound, ServiceMessageSet, ServiceRequest};
 use vmux_ecs::{DomainSet, PipelinePlugin};
+use vmux_transport::{ServiceInbound, ServiceMessageSet, ServiceRequest};
 
 use super::agent::{
     AgentChooseWorkspace, AgentChooseWorkspaceAtPath, AgentCreateWorktree,

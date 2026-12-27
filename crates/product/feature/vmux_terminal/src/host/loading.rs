@@ -3,8 +3,8 @@ use std::time::{Duration, Instant};
 use bevy::prelude::*;
 use vmux_ecs::ProcessId;
 use vmux_ecs::page::PageReady;
-use vmux_ecs::service::ServiceMessageSet;
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
+use vmux_transport::ServiceMessageSet;
 
 use crate::event::TermLoadingEvent;
 use crate::{ProcessExited, Terminal};

@@ -11,8 +11,8 @@ use super::acp::registry::RegistryAgent;
 use vmux_api::protocol::ClientMessage;
 use vmux_contract::session::onboarding::{ChatAuthenticate, ChatCancelSetup};
 use vmux_contract::session::{AgentId, RunState, Session, SessionId};
-use vmux_ecs::service::ServiceRequest;
 use vmux_ecs::{DomainSet, PipelinePlugin, TaskPoll, UiEvent, UiIpcEventPlugin};
+use vmux_transport::ServiceRequest;
 
 pub(super) struct OnboardingPlugin;
 

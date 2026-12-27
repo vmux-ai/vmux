@@ -5,12 +5,12 @@ use bevy_ecs::prelude::*;
 use bevy_reflect::Reflect;
 use dioxus::prelude::*;
 use moonshine_save::prelude::Save;
-use vmux_app::ecs::store::{
+use vmux_app::ecs::time::BackoffPolicy;
+use vmux_app::prelude::*;
+use vmux_app::store::{
     AutoSave, AutoSavePlugin, AutoSavePolicy, SchemaPlugin, State, StorePath, StoreWriteRequest,
     StoreWriteResult,
 };
-use vmux_app::ecs::time::BackoffPolicy;
-use vmux_app::prelude::*;
 
 // Solves persistence boilerplate by auto-detecting mutations on tracked components and
 // flushing debounced disk writes without manual dirty flags.
@@ -215,7 +215,7 @@ struct Note;
 #[reflect(Component)]
 struct Title(String);
 
-#[vmux_ecs::store(track; Note, Title)]
+#[vmux_store::store(track; Note, Title)]
 struct NoteStore;
 
 #[derive(Resource)]

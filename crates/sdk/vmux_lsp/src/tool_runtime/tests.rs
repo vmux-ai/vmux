@@ -9,8 +9,8 @@ use bevy_ecs::prelude::{Add, Commands, Entity, Name, On, Query, Res, ResMut, Res
 use std::os::unix::fs::PermissionsExt;
 use std::time::{Duration, Instant};
 use vmux_ecs::OperationState;
-use vmux_ecs::profile::{ActiveProfile, Profile, ProfileDirectories, ProfilePaths};
 use vmux_ecs::{OperationBundle, OperationRetained};
+use vmux_profile::{ActiveProfile, Profile, ProfileDirectories, ProfilePaths};
 use vmux_tool::io::Execute;
 use vmux_tool::state::ToolProvider;
 use vmux_tool::state::{

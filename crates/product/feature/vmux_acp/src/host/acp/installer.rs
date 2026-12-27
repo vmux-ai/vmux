@@ -112,7 +112,7 @@ impl SpawnMessage {
             .resolve()
             .inspect_err(|e| tracing::warn!("acp: vmux sidecar unresolved: {e}"))
             .ok();
-        let mut env = self.session_env(anchor, vmux_ecs::profile::Profile::current().id());
+        let mut env = self.session_env(anchor, vmux_profile::Profile::current().id());
         if !env.iter().any(|(key, _)| key == "BROWSER")
             && let Some(mcp) = &mcp
             && mcp.command != "cargo"

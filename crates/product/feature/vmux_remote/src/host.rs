@@ -8,13 +8,14 @@ use bevy_ecs::prelude::*;
 use lifecycle::RemoteLifecyclePlugin;
 use observe::RemoteObservePlugin;
 use vmux_api::remote::RemotePhase;
-use vmux_ecs::service::{
+use vmux_contract::service::{
     PollRemoteAuthorizations, PrepareRemotePairing, QueryRemotePairing, RelayCredentialSynced,
     RemoteAuthorizationsPolled, RemoteDeviceRevoked, RemoteExposureSaved, RemoteHostBootstrap,
-    RemotePairingPrepared, RemotePairingQueried, RevokeRemoteDevice, ServiceInbound,
-    ServiceMessageIngressSet, ServiceRequest, SetRemoteExposure, SyncAccountRelayCredential,
+    RemotePairingPrepared, RemotePairingQueried, RevokeRemoteDevice, SetRemoteExposure,
+    SyncAccountRelayCredential,
 };
 use vmux_ecs::time::{Pacer, Throttle};
+use vmux_transport::{ServiceInbound, ServiceMessageIngressSet, ServiceRequest};
 
 mod access;
 mod lifecycle;

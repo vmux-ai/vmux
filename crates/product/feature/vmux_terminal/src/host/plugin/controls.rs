@@ -5,9 +5,9 @@ use vmux_api::protocol::{ClientMessage, ProcessId};
 use vmux_cef::prelude::Browsers;
 use vmux_ecs::event::TerminalUiState;
 use vmux_ecs::layout::stack::{CloseRequest as StackCloseRequest, FocusRequest, FocusedStack};
-use vmux_ecs::service::{ServiceMessageSet, ServiceRequest};
 use vmux_ecs::{DomainSet, KeyboardOwner, PageIdentity, PipelinePlugin, UiStateWrite};
 use vmux_feature::command::{KeyCombo, Keymap, Modifiers};
+use vmux_transport::{ServiceMessageSet, ServiceRequest};
 
 use super::bundles::{OscTitleChanged, ProcessExitedEvent, RestartPty};
 use super::update::ServiceSyncSet;

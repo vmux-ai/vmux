@@ -12,10 +12,13 @@ categories = ["filesystem", "os"]
 
 [features]
 default = []
+ecs = ["dep:bevy_app", "dep:bevy_ecs"]
 logging = ["dep:tracing-appender", "dep:tracing-subscriber"]
 
 [dependencies]
 async-lock = "3"
+bevy_app = { workspace = true, optional = true }
+bevy_ecs = { workspace = true, optional = true }
 chrono = { workspace = true }
 ring = { workspace = true }
 serde = { workspace = true }

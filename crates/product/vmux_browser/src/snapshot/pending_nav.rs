@@ -46,7 +46,7 @@ fn drive(
         With<Browser>,
     >,
     mut snapshot_writer: MessageWriter<BrowserSnapshotRequest>,
-    mut service_requests: MessageWriter<vmux_ecs::service::ServiceRequest>,
+    mut service_requests: MessageWriter<vmux_transport::ServiceRequest>,
     mut commands: Commands,
 ) {
     let now = time.uptime();

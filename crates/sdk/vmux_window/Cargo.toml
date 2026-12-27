@@ -56,7 +56,8 @@ tracing-appender = { version = "0.2", optional = true }
 tracing-subscriber = { version = "0.3", features = ["fmt"], optional = true }
 tray-icon = { version = "0.24", optional = true }
 url = { workspace = true, optional = true }
-vmux_ecs = { version = "=0.0.35", path = "../vmux_ecs", features = ["store"] }
+vmux_ecs = { version = "=0.0.35", path = "../vmux_ecs" }
+vmux_store = { version = "=0.0.35", path = "../vmux_store" }
 vmux_http = { version = "=0.0.35", path = "../vmux_http", default-features = false, features = ["client"], optional = true }
 vmux_menu = { version = "=0.0.35", path = "../vmux_menu", optional = true }
 vmux_path = { version = "=0.0.35", path = "../vmux_path" }

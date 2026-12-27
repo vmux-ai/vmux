@@ -14,8 +14,8 @@ use moonshine_save::prelude::*;
 use serde::de::DeserializeSeed;
 use vmux_contract::store::{WorkspaceRestore, WorkspaceRestoreValidator, WorkspaceStore};
 use vmux_ecs::EntityTarget;
-use vmux_ecs::store::{AutoSave, RestoreValidatorOps, State};
 use vmux_path::AtomicFile;
+use vmux_store::{AutoSave, RestoreValidatorOps, State};
 
 use super::super::restored::Snapshot;
 use super::recovery::{Warning, WorkspaceLoadRefused};
@@ -267,10 +267,10 @@ fn restore_failed(
     }
     if let Some(mut state) = state {
         if failure.backup.is_some() {
-            state.phase = vmux_ecs::store::Phase::Ready;
+            state.phase = vmux_store::Phase::Ready;
         } else {
             {
-                state.phase = vmux_ecs::store::Phase::Failed;
+                state.phase = vmux_store::Phase::Failed;
                 state.error = Some(request.error.clone());
             }
         }

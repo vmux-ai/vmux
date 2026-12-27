@@ -26,8 +26,6 @@ use vmux_contract::session::{
 };
 use vmux_ecs::layout::TabLayoutSpawnRequest;
 use vmux_ecs::page::PageReady;
-use vmux_ecs::profile::{ActiveProfile, Profile, ProfileDirectories, ProfilePaths};
-use vmux_ecs::service::{ServiceConnected, ServiceRequest};
 use vmux_ecs::watch::{
     FileWatch, FileWatchEventKind, FileWatchPlugin, FileWatchSet, WatchMode, Watching,
 };
@@ -35,6 +33,8 @@ use vmux_ecs::{
     ArchivedAt, CreatedAt, EntityTarget, Loading, PageMetadata, PageOpenRequest, PageOpenTarget,
 };
 use vmux_job::{BlockingRuntime, BlockingTask};
+use vmux_profile::{ActiveProfile, Profile, ProfileDirectories, ProfilePaths};
+use vmux_transport::{ServiceConnected, ServiceRequest};
 
 use super::catalog::{
     AcpCatalogRead, AcpCatalogReceived, CATALOG_CONCURRENCY, CatalogBinding, CatalogControl,

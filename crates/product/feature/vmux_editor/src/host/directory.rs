@@ -199,7 +199,7 @@ impl DirectoryPath<'_> {
     }
 
     pub(crate) fn project_root(self) -> PathBuf {
-        let knowledge = vmux_ecs::profile::ProfilePaths::current()
+        let knowledge = vmux_profile::ProfilePaths::current()
             .config()
             .join("knowledge");
         self.project_root_with_knowledge(&knowledge)

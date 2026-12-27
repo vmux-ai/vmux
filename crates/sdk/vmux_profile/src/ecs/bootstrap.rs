@@ -2,10 +2,9 @@ use std::path::PathBuf;
 
 use bevy_app::{App, Plugin, PreStartup};
 use bevy_ecs::prelude::{Commands, Query, *};
-use vmux_profile::mcp_credentials::{McpCredentialAccess, McpCredentialStorage};
-use vmux_profile::{
-    NativeRelocation, Profile, ProfilePaths, ProjectsDirectory, SessionEnvironment,
-};
+
+use crate::mcp_credentials::{McpCredentialAccess, McpCredentialStorage};
+use crate::{NativeRelocation, Profile, ProfilePaths, ProjectsDirectory, SessionEnvironment};
 
 use super::migration::{MigrationBarrierSet, ProfileMigrationComplete};
 use super::{ActiveProfile, McpCredentials, ProfileDirectories, ProjectsRoot, ProjectsRootFailure};
@@ -36,20 +35,6 @@ pub struct ProfileBootstrapSpec {
     pub projects_root: PathBuf,
 }
 
-impl ProfileBootstrapSpec {
-    pub fn current() -> Self {
-        let profile = Profile::current();
-        let paths = ProfilePaths::current();
-        let projects_root = paths.projects();
-        Self {
-            profile,
-            paths,
-            test: SessionEnvironment::is_test(),
-            projects_root,
-        }
-    }
-}
-
 #[derive(Component)]
 struct BootstrapPending;
 
@@ -63,7 +48,18 @@ fn seed_default(existing: Query<Entity, With<ProfileBootstrapSpec>>, mut command
     if !existing.is_empty() {
         return;
     }
-    commands.spawn((ProfileBootstrapSpec::current(), BootstrapPending));
+    let profile = Profile::current();
+    let paths = ProfilePaths::current();
+    let projects_root = paths.projects();
+    commands.spawn((
+        ProfileBootstrapSpec {
+            profile,
+            paths,
+            test: SessionEnvironment::is_test(),
+            projects_root,
+        },
+        BootstrapPending,
+    ));
 }
 
 fn read_display_name(
@@ -143,8 +139,13 @@ fn publish_active(
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+    #[cfg(unix)]
+    use std::os::unix::fs::symlink;
+
     use super::*;
-    use crate::profile::{MigrationRefusal, Product, ProfileMigrationSpec, ProfilePlugin};
+    use crate::Product;
+    use crate::ecs::{MigrationRefusal, ProfileMigrationSpec, ProfilePlugin};
 
     struct ProfileFixture {
         temp: tempfile::TempDir,
@@ -206,22 +207,22 @@ mod tests {
     fn migration_relocates_nested_spaces_recording_managed_dirs_and_profiles_in_order() {
         let fixture = ProfileFixture::new();
         let config = fixture.home().join(Product::config_name());
-        std::fs::create_dir_all(config.join("profiles/personal/spaces/shared")).unwrap();
-        std::fs::write(
+        fs::create_dir_all(config.join("profiles/personal/spaces/shared")).unwrap();
+        fs::write(
             config.join("profiles/personal/spaces/shared/space.ron"),
             b"from-personal",
         )
         .unwrap();
-        std::fs::create_dir_all(config.join("spaces/shared")).unwrap();
-        std::fs::write(config.join("spaces/shared/space.ron"), b"from-legacy-root").unwrap();
-        std::fs::create_dir_all(config.join("spaces/extra")).unwrap();
-        std::fs::write(config.join("spaces/extra/space.ron"), b"from-extra").unwrap();
-        std::fs::create_dir_all(config.join("recording")).unwrap();
-        std::fs::write(config.join("recording/a.mp4"), b"video").unwrap();
-        std::fs::create_dir_all(config.join("agents")).unwrap();
-        std::fs::write(config.join("agents/registry.json"), b"{}").unwrap();
-        std::fs::create_dir_all(config.join("profiles/gregor/recording")).unwrap();
-        std::fs::write(config.join("profiles/gregor/recording/b.mp4"), b"other").unwrap();
+        fs::create_dir_all(config.join("spaces/shared")).unwrap();
+        fs::write(config.join("spaces/shared/space.ron"), b"from-legacy-root").unwrap();
+        fs::create_dir_all(config.join("spaces/extra")).unwrap();
+        fs::write(config.join("spaces/extra/space.ron"), b"from-extra").unwrap();
+        fs::create_dir_all(config.join("recording")).unwrap();
+        fs::write(config.join("recording/a.mp4"), b"video").unwrap();
+        fs::create_dir_all(config.join("agents")).unwrap();
+        fs::write(config.join("agents/registry.json"), b"{}").unwrap();
+        fs::create_dir_all(config.join("profiles/gregor/recording")).unwrap();
+        fs::write(config.join("profiles/gregor/recording/b.mp4"), b"other").unwrap();
 
         let mut app = fixture.run("personal", false, false);
 
@@ -233,27 +234,27 @@ mod tests {
             1
         );
         assert_eq!(
-            std::fs::read(fixture.data().join("spaces/shared/space.ron")).unwrap(),
+            fs::read(fixture.data().join("spaces/shared/space.ron")).unwrap(),
             b"from-personal"
         );
         assert_eq!(
-            std::fs::read(config.join("spaces/shared/space.ron")).unwrap(),
+            fs::read(config.join("spaces/shared/space.ron")).unwrap(),
             b"from-legacy-root"
         );
         assert_eq!(
-            std::fs::read(fixture.data().join("spaces/extra/space.ron")).unwrap(),
+            fs::read(fixture.data().join("spaces/extra/space.ron")).unwrap(),
             b"from-extra"
         );
         assert_eq!(
-            std::fs::read(fixture.data().join("profiles/personal/recording/a.mp4")).unwrap(),
+            fs::read(fixture.data().join("profiles/personal/recording/a.mp4")).unwrap(),
             b"video"
         );
         assert_eq!(
-            std::fs::read(fixture.managed_data().join("agents/registry.json")).unwrap(),
+            fs::read(fixture.managed_data().join("agents/registry.json")).unwrap(),
             b"{}"
         );
         assert_eq!(
-            std::fs::read(fixture.data().join("profiles/gregor/recording/b.mp4")).unwrap(),
+            fs::read(fixture.data().join("profiles/gregor/recording/b.mp4")).unwrap(),
             b"other"
         );
         assert!(!config.join("profiles").exists());
@@ -269,7 +270,7 @@ mod tests {
             1
         );
         assert_eq!(
-            std::fs::read(fixture.data().join("spaces/shared/space.ron")).unwrap(),
+            fs::read(fixture.data().join("spaces/shared/space.ron")).unwrap(),
             b"from-personal"
         );
     }
@@ -279,14 +280,14 @@ mod tests {
         let fixture = ProfileFixture::new();
         let source = fixture.temp.path().join("source.txt");
         let target = fixture.temp.path().join("target.txt");
-        std::fs::write(&source, b"incoming").unwrap();
-        std::fs::write(&target, b"existing").unwrap();
+        fs::write(&source, b"incoming").unwrap();
+        fs::write(&target, b"existing").unwrap();
 
         let result = NativeRelocation::relocate_no_replace(&source, &target);
 
         assert!(result.is_err());
-        assert_eq!(std::fs::read(&source).unwrap(), b"incoming");
-        assert_eq!(std::fs::read(&target).unwrap(), b"existing");
+        assert_eq!(fs::read(&source).unwrap(), b"incoming");
+        assert_eq!(fs::read(&target).unwrap(), b"existing");
     }
 
     #[cfg(unix)]
@@ -295,21 +296,21 @@ mod tests {
         let fixture = ProfileFixture::new();
         let config = fixture.home().join(Product::config_name());
         let external = fixture.temp.path().join("external");
-        std::fs::create_dir_all(&external).unwrap();
-        std::fs::write(external.join("secret.txt"), b"stay").unwrap();
+        fs::create_dir_all(&external).unwrap();
+        fs::write(external.join("secret.txt"), b"stay").unwrap();
 
-        std::fs::create_dir_all(config.join("spaces")).unwrap();
-        std::os::unix::fs::symlink(&external, config.join("spaces/linked")).unwrap();
-        std::os::unix::fs::symlink(
+        fs::create_dir_all(config.join("spaces")).unwrap();
+        symlink(&external, config.join("spaces/linked")).unwrap();
+        symlink(
             fixture.temp.path().join("does-not-exist"),
             config.join("spaces/dangling"),
         )
         .unwrap();
 
         let space_link_target = fixture.temp.path().join("empty-linked-dir");
-        std::fs::create_dir_all(&space_link_target).unwrap();
-        std::fs::create_dir_all(fixture.data().join("spaces")).unwrap();
-        std::os::unix::fs::symlink(
+        fs::create_dir_all(&space_link_target).unwrap();
+        fs::create_dir_all(fixture.data().join("spaces")).unwrap();
+        symlink(
             &space_link_target,
             fixture.data().join("spaces/symlink-keep"),
         )
@@ -335,7 +336,7 @@ mod tests {
                 .file_type()
                 .is_symlink()
         );
-        assert_eq!(std::fs::read(external.join("secret.txt")).unwrap(), b"stay");
+        assert_eq!(fs::read(external.join("secret.txt")).unwrap(), b"stay");
         assert!(
             fixture
                 .data()
@@ -351,10 +352,10 @@ mod tests {
     #[test]
     fn pruning_removes_empty_space_directories_and_preserves_nonempty() {
         let fixture = ProfileFixture::new();
-        std::fs::create_dir_all(fixture.data().join("spaces/org/empty")).unwrap();
-        std::fs::create_dir_all(fixture.data().join("spaces/solo")).unwrap();
-        std::fs::create_dir_all(fixture.data().join("spaces/keep")).unwrap();
-        std::fs::write(fixture.data().join("spaces/keep/f.txt"), b"x").unwrap();
+        fs::create_dir_all(fixture.data().join("spaces/org/empty")).unwrap();
+        fs::create_dir_all(fixture.data().join("spaces/solo")).unwrap();
+        fs::create_dir_all(fixture.data().join("spaces/keep")).unwrap();
+        fs::write(fixture.data().join("spaces/keep/f.txt"), b"x").unwrap();
 
         let _app = fixture.run("personal", false, false);
 
@@ -363,7 +364,7 @@ mod tests {
         assert!(!fixture.data().join("spaces/solo").exists());
         assert!(fixture.data().join("spaces/keep").is_dir());
         assert_eq!(
-            std::fs::read(fixture.data().join("spaces/keep/f.txt")).unwrap(),
+            fs::read(fixture.data().join("spaces/keep/f.txt")).unwrap(),
             b"x"
         );
     }
@@ -372,10 +373,10 @@ mod tests {
     fn disabled_migration_leaves_legacy_sources_untouched_while_preserving_display_name() {
         let fixture = ProfileFixture::new();
         let config = fixture.home().join(Product::config_name());
-        std::fs::create_dir_all(config.join("spaces/legacy")).unwrap();
-        std::fs::write(config.join("spaces/legacy/space.ron"), b"legacy").unwrap();
-        std::fs::create_dir_all(fixture.data().join("profiles/personal")).unwrap();
-        std::fs::write(
+        fs::create_dir_all(config.join("spaces/legacy")).unwrap();
+        fs::write(config.join("spaces/legacy/space.ron"), b"legacy").unwrap();
+        fs::create_dir_all(fixture.data().join("profiles/personal")).unwrap();
+        fs::write(
             fixture.data().join("profiles/personal/display_name"),
             "  Junichi \n",
         )
@@ -407,15 +408,15 @@ mod tests {
     fn test_label_mode_falls_back_to_capitalized_profile_id_and_tolerates_migration_refusal() {
         let fixture = ProfileFixture::new();
         let config = fixture.home().join(Product::config_name());
-        std::fs::create_dir_all(config.join("recording")).unwrap();
-        std::fs::write(config.join("recording/clip.mp4"), b"new").unwrap();
-        std::fs::create_dir_all(fixture.data().join("profiles/personal")).unwrap();
-        std::fs::write(
+        fs::create_dir_all(config.join("recording")).unwrap();
+        fs::write(config.join("recording/clip.mp4"), b"new").unwrap();
+        fs::create_dir_all(fixture.data().join("profiles/personal")).unwrap();
+        fs::write(
             fixture.data().join("profiles/personal/recording"),
             b"blocking-file",
         )
         .unwrap();
-        std::fs::write(
+        fs::write(
             fixture.data().join("profiles/personal/display_name"),
             "Custom Name",
         )
@@ -425,7 +426,7 @@ mod tests {
 
         assert!(!ProfileFixture::refusals(&mut app).is_empty());
         assert_eq!(
-            std::fs::read(fixture.data().join("profiles/personal/recording")).unwrap(),
+            fs::read(fixture.data().join("profiles/personal/recording")).unwrap(),
             b"blocking-file"
         );
         assert!(config.join("recording/clip.mp4").exists());

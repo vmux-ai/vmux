@@ -9491,7 +9491,9 @@ dependencies = [
  "vmux_job",
  "vmux_path",
  "vmux_process",
+ "vmux_profile",
  "vmux_session",
+ "vmux_store",
  "vmux_test",
  "vmux_tool",
  "vmux_transport",
@@ -9520,8 +9522,10 @@ dependencies = [
  "vmux_page",
  "vmux_path",
  "vmux_profile",
+ "vmux_store",
  "vmux_test",
  "vmux_tool",
+ "vmux_transport",
  "vmux_ui",
 ]
 
@@ -9607,6 +9611,7 @@ dependencies = [
  "vmux_team",
  "vmux_terminal",
  "vmux_test",
+ "vmux_transport",
  "vmux_ui",
  "vmux_vault",
  "vmux_window",
@@ -9674,8 +9679,11 @@ dependencies = [
  "vmux_i18n",
  "vmux_menu",
  "vmux_path",
+ "vmux_profile",
+ "vmux_store",
  "vmux_test",
  "vmux_tool",
+ "vmux_transport",
 ]
 
 [[package]]
@@ -9721,9 +9729,11 @@ dependencies = [
  "vmux_layout",
  "vmux_page",
  "vmux_path",
+ "vmux_profile",
  "vmux_project",
  "vmux_test",
  "vmux_tool",
+ "vmux_transport",
  "vmux_ui",
  "vmux_webview",
  "wry",
@@ -9898,6 +9908,7 @@ dependencies = [
  "vmux_runner",
  "vmux_test",
  "vmux_tool",
+ "vmux_transport",
  "vmux_ui",
 ]
 
@@ -9927,7 +9938,9 @@ dependencies = [
  "vmux_path",
  "vmux_profile",
  "vmux_runner",
+ "vmux_store",
  "vmux_test",
+ "vmux_transport",
  "vmux_ui",
  "vmux_vm",
 ]
@@ -9946,7 +9959,9 @@ dependencies = [
  "vmux_api",
  "vmux_ecs",
  "vmux_flex",
+ "vmux_profile",
  "vmux_store",
+ "vmux_transport",
 ]
 
 [[package]]
@@ -10047,8 +10062,10 @@ dependencies = [
  "vmux_setting",
  "vmux_shell",
  "vmux_simulator",
+ "vmux_store",
  "vmux_test",
  "vmux_tool",
+ "vmux_transport",
  "vmux_tray",
  "vmux_tui",
  "vmux_update",
@@ -10132,7 +10149,6 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
- "tokio",
  "tracing",
  "url",
  "uuid",
@@ -10141,11 +10157,8 @@ dependencies = [
  "vmux_flex",
  "vmux_macro",
  "vmux_path",
- "vmux_profile",
- "vmux_store",
  "vmux_task",
  "vmux_time",
- "vmux_transport",
  "web-time",
 ]
 
@@ -10197,8 +10210,10 @@ dependencies = [
  "vmux_markdown",
  "vmux_page",
  "vmux_path",
+ "vmux_profile",
  "vmux_project",
  "vmux_runner",
+ "vmux_store",
  "vmux_syntax",
  "vmux_test",
  "vmux_tool",
@@ -10229,6 +10244,7 @@ dependencies = [
  "vmux_app",
  "vmux_ecs",
  "vmux_sdk",
+ "vmux_store",
  "vmux_tui",
  "vmux_tui_dom",
 ]
@@ -10259,6 +10275,7 @@ dependencies = [
  "vmux_i18n",
  "vmux_page",
  "vmux_path",
+ "vmux_profile",
  "vmux_project",
  "vmux_test",
  "vmux_ui",
@@ -10296,6 +10313,8 @@ dependencies = [
  "vmux_job",
  "vmux_macro",
  "vmux_path",
+ "vmux_profile",
+ "vmux_store",
  "vmux_test",
  "vmux_tool",
  "zip",
@@ -10346,6 +10365,8 @@ dependencies = [
  "vmux_http",
  "vmux_job",
  "vmux_path",
+ "vmux_profile",
+ "vmux_store",
  "vmux_test",
  "zeroize",
 ]
@@ -10504,6 +10525,7 @@ dependencies = [
  "vmux_ecs",
  "vmux_feature",
  "vmux_tool",
+ "vmux_transport",
 ]
 
 [[package]]
@@ -10546,6 +10568,7 @@ dependencies = [
  "vmux_profile",
  "vmux_test",
  "vmux_tool",
+ "vmux_transport",
  "vmux_ui",
 ]
 
@@ -10584,6 +10607,7 @@ dependencies = [
  "vmux_markdown",
  "vmux_page",
  "vmux_path",
+ "vmux_profile",
  "vmux_test",
  "vmux_tool",
 ]
@@ -10623,8 +10647,10 @@ dependencies = [
  "vmux_page",
  "vmux_path",
  "vmux_project",
+ "vmux_store",
  "vmux_test",
  "vmux_tool",
+ "vmux_transport",
  "vmux_ui",
  "vmux_window",
  "vmux_worktree",
@@ -10653,6 +10679,7 @@ dependencies = [
  "vmux_job",
  "vmux_path",
  "vmux_process",
+ "vmux_profile",
  "vmux_test",
  "vmux_tool",
  "zip",
@@ -10885,6 +10912,8 @@ name = "vmux_profile"
 version = "0.0.35"
 dependencies = [
  "async-lock",
+ "bevy_app",
+ "bevy_ecs",
  "chrono",
  "libc",
  "ring",
@@ -10977,6 +11006,7 @@ dependencies = [
  "vmux_flag",
  "vmux_path",
  "vmux_profile",
+ "vmux_store",
  "vmux_test",
  "vmux_transport",
  "vmux_ui",
@@ -11082,6 +11112,7 @@ dependencies = [
  "url",
  "uuid",
  "vmux_api",
+ "vmux_contract",
  "vmux_ecs",
  "vmux_feature",
  "vmux_flag",
@@ -11091,6 +11122,7 @@ dependencies = [
  "vmux_process",
  "vmux_profile",
  "vmux_runner",
+ "vmux_store",
  "vmux_test",
  "vmux_transport",
 ]
@@ -11132,9 +11164,12 @@ dependencies = [
  "vmux_markdown",
  "vmux_page",
  "vmux_path",
+ "vmux_profile",
  "vmux_project",
+ "vmux_store",
  "vmux_test",
  "vmux_tool",
+ "vmux_transport",
  "vmux_ui",
  "vmux_window",
 ]
@@ -11167,8 +11202,10 @@ dependencies = [
  "vmux_job",
  "vmux_page",
  "vmux_path",
+ "vmux_profile",
  "vmux_test",
  "vmux_tool",
+ "vmux_transport",
  "vmux_ui",
 ]
 
@@ -11207,6 +11244,8 @@ dependencies = [
  "vmux_feature",
  "vmux_i18n",
  "vmux_page",
+ "vmux_profile",
+ "vmux_store",
  "vmux_ui",
 ]
 
@@ -11238,6 +11277,7 @@ dependencies = [
  "vmux_path",
  "vmux_test",
  "vmux_tool",
+ "vmux_transport",
  "vmux_ui",
 ]
 
@@ -11270,9 +11310,12 @@ dependencies = [
  "vmux_git",
  "vmux_page",
  "vmux_path",
+ "vmux_profile",
  "vmux_project",
+ "vmux_store",
  "vmux_test",
  "vmux_tool",
+ "vmux_transport",
  "vmux_ui",
  "vmux_window",
  "vmux_worktree",
@@ -11298,6 +11341,7 @@ dependencies = [
  "vmux_git",
  "vmux_i18n",
  "vmux_page",
+ "vmux_profile",
  "vmux_runner",
  "vmux_test",
  "vmux_ui",
@@ -11360,6 +11404,7 @@ dependencies = [
  "vmux_ecs",
  "vmux_feature",
  "vmux_page",
+ "vmux_store",
  "vmux_test",
  "vmux_ui",
 ]
@@ -11381,6 +11426,7 @@ dependencies = [
  "vmux_ecs",
  "vmux_feature",
  "vmux_page",
+ "vmux_profile",
  "vmux_tool",
  "vmux_ui",
 ]
@@ -11412,6 +11458,7 @@ dependencies = [
  "vmux_page",
  "vmux_path",
  "vmux_process",
+ "vmux_profile",
  "vmux_test",
  "vmux_tool",
  "vmux_transport",
@@ -11469,12 +11516,15 @@ dependencies = [
  "vmux_macro",
  "vmux_path",
  "vmux_profile",
+ "vmux_transport",
 ]
 
 [[package]]
 name = "vmux_transport"
 version = "0.0.35"
 dependencies = [
+ "bevy_app",
+ "bevy_ecs",
  "bytes",
  "libc",
  "quinn",
@@ -11545,6 +11595,7 @@ dependencies = [
  "vmux_setting",
  "vmux_shortcut",
  "vmux_space",
+ "vmux_store",
  "vmux_terminal",
  "vmux_test",
  "vmux_transport",
@@ -11647,6 +11698,7 @@ dependencies = [
  "vmux_profile",
  "vmux_test",
  "vmux_tool",
+ "vmux_transport",
  "vmux_ui",
  "vmux_window",
  "zeroize",
@@ -11728,6 +11780,7 @@ dependencies = [
  "vmux_path",
  "vmux_profile",
  "vmux_runner",
+ "vmux_store",
  "vmux_task",
  "vmux_test",
 ]

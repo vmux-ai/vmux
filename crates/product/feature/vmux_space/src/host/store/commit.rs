@@ -4,11 +4,11 @@ use bevy_ecs::schedule::ApplyDeferred;
 use vmux_contract::store::{
     WorkspaceCommitCompleted, WorkspaceCommitRequest, WorkspaceRestore, WorkspaceStore,
 };
-use vmux_ecs::profile::{ActiveProfile, ActiveProfileQuery};
-use vmux_ecs::store::{AutoSave, Phase, State, StorePath};
 use vmux_ecs::{
     EntityTarget, OperationBundle, OperationCompleted, OperationRetained, OperationState, Uuid,
 };
+use vmux_profile::{ActiveProfile, ActiveProfileQuery};
+use vmux_store::{AutoSave, Phase, State, StorePath};
 
 use super::commit_validation::{CommitAdmission, CommitSchema};
 use super::persistence::{AutoSnapshot, WriteCompleted};

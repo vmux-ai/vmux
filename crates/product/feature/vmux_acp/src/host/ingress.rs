@@ -12,9 +12,7 @@ use vmux_contract::agent::AgentCommandResponse;
 use vmux_contract::session::{
     PromptQueue, RunState, Session, SessionId, SnapshotReceived, Transcripts,
 };
-use vmux_ecs::service::{
-    ServiceConnected, ServiceMessagePlugin, ServiceMessageSet, ServiceRequest,
-};
+use vmux_transport::{ServiceConnected, ServiceMessagePlugin, ServiceMessageSet, ServiceRequest};
 
 #[vmux_api::service_message(AgentRequest)]
 struct InboundAgentRequest {
@@ -341,7 +339,7 @@ mod tests {
     use vmux_api::protocol::{
         AgentListAgents, AgentPayload, AgentRequest, AgentRequestId, ServiceMessage,
     };
-    use vmux_ecs::service::ServiceInbound;
+    use vmux_transport::ServiceInbound;
 
     #[test]
     fn promptless_setup_retains_recovery_until_the_agent_is_ready() {

@@ -2,12 +2,12 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::query::QueryData;
 use vmux_api::protocol::{AgentQueryResult, ClientMessage};
-use vmux_ecs::service::ServiceRequest;
 use vmux_inspect::{
     InspectDiffPrepared, InspectEntityResponse, InspectGraphResponse, InspectProbeSet,
     InspectResourceResponse, InspectRuntimesResponse, InspectSnapshotCaptured,
     InspectSnapshotsListed, InspectTraceQueryResponse, InspectWorldResponse, diff as inspect_diff,
 };
+use vmux_transport::ServiceRequest;
 
 use super::PendingToolReply;
 

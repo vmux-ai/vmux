@@ -3,12 +3,12 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use vmux_api::remote::{Live, RemotePhase};
-use vmux_ecs::service::{
-    AccountRelayAssertion, DeviceId, RelayCredentialSynced, ServiceConnected, ServiceInbound,
-    ServiceRequest, SyncAccountRelayCredential,
+use vmux_contract::service::{
+    AccountRelayAssertion, RelayCredentialSynced, SyncAccountRelayCredential,
 };
 use vmux_ecs::{Active, JobWake, Ready};
 use vmux_flag::flag::Decision;
+use vmux_transport::{DeviceId, ServiceConnected, ServiceInbound, ServiceRequest};
 
 pub(super) struct RemoteObservePlugin;
 

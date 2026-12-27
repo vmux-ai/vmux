@@ -9,11 +9,11 @@ use crate::platform::{Host, ServicePlatform};
 use crate::registry::Backend;
 use vmux_api::protocol::ClientMessage;
 use vmux_ecs::JobWake;
-use vmux_ecs::service::{
+use vmux_feature::manifest::FeaturePlugin;
+use vmux_transport::{
     Restarting, ServiceConnected, ServiceInbound, ServiceMessageIngressSet, ServicePersistent,
     ServiceRequest, ServiceUnavailable, ShutdownSet,
 };
-use vmux_feature::manifest::FeaturePlugin;
 
 use super::client::{ServiceClient, ServiceHandle, ServiceWake};
 use super::retry::ServiceConnectRetry;
@@ -97,10 +97,7 @@ impl Plugin for ServicePlugin {
             )
                 .chain(),
         )
-        .configure_sets(
-            Last,
-            vmux_ecs::store::AutoSaveSet::Flush.before(ShutdownSet),
-        )
+        .configure_sets(Last, vmux_store::AutoSaveSet::Flush.before(ShutdownSet))
         .add_systems(
             Last,
             (queue_requests, send_requests).chain().before(ShutdownSet),

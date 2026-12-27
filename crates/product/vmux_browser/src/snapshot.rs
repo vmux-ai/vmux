@@ -199,7 +199,7 @@ mod tests {
         let mut app = App::new();
         app.add_plugins((MinimalPlugins, vmux_ecs::time::TimePlugin, PendingNavPlugin))
             .add_message::<BrowserSnapshotRequest>()
-            .add_message::<vmux_ecs::service::ServiceRequest>();
+            .add_message::<vmux_transport::ServiceRequest>();
         let stale = vmux_ecs::PageOpenId::new();
         let current = vmux_ecs::PageOpenId::new();
         let stack = app
@@ -232,7 +232,7 @@ mod tests {
         );
         assert_eq!(
             app.world_mut()
-                .resource_mut::<Messages<vmux_ecs::service::ServiceRequest>>()
+                .resource_mut::<Messages<vmux_transport::ServiceRequest>>()
                 .drain()
                 .count(),
             1

@@ -5,9 +5,9 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use vmux_artifact::package_path::PackageName;
 use vmux_artifact::store::{PackageStore, Receipt};
-use vmux_ecs::profile::ActiveProfileQuery;
 use vmux_ecs::{OperationBundle, OperationRetained, OperationState, OperationTarget};
 use vmux_job::BlockingTaskFailed;
+use vmux_profile::ActiveProfileQuery;
 use vmux_tool::ToolInventoryChanged;
 use vmux_tool::io::{ReadFile, ReadFileOutcome};
 

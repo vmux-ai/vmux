@@ -10,8 +10,6 @@ pub use vmux_macro::system_set;
 pub use vmux_macro::types;
 
 pub use vmux_channel as channel;
-#[cfg(feature = "store")]
-pub use vmux_macro::store;
 pub use vmux_task::{
     AsyncTask, IoTask, IoTaskPlugin, IoTaskSet, TaskApply, TaskError, TaskFailure, TaskOutcome,
     TaskPlugin, TaskSet, TaskState, TaskToken, TaskWake, TaskWaker,
@@ -126,11 +124,6 @@ pub use shutdown::{
     ShutdownRequest, ShutdownSet, ShutdownState, ShutdownTimeout,
 };
 pub use status::{Busy, Failure, Loading, Progress, Ready, Retired, StatusPlugin};
-#[cfg(feature = "store")]
-pub use store::{
-    AutoSave, AutoSavePaused, AutoSavePlugin, AutoSavePolicy, AutoSaveSet, DocumentPlugin,
-    SchemaPlugin, StorePath, StorePlugin, StoreWriteRequest, StoreWriteResult,
-};
 pub use timestamp::{
     ActivateRequest, ArchiveRequest, ArchivedAt, CreatedAt, ExpiresAt, ExpiresAtOps,
     LastActivatedAt, LastActivatedAtOps, LastVisitedAt, TimestampPlugin, Touch, UnarchiveRequest,
@@ -206,8 +199,6 @@ mod platform;
 mod primitives;
 #[cfg(feature = "contracts")]
 pub mod process_id;
-#[cfg(all(host, feature = "headless-host"))]
-pub mod profile;
 pub mod recents;
 #[cfg(feature = "records")]
 pub mod record;
@@ -219,31 +210,10 @@ pub mod scroll;
 #[cfg(all(host, feature = "headless-host"))]
 pub mod search;
 pub mod selection;
-#[cfg(all(host, feature = "headless-host"))]
-pub mod service;
 mod shutdown;
 mod status;
 #[cfg(all(host, feature = "host"))]
 mod storage;
-#[cfg(feature = "store")]
-pub mod store {
-    pub use vmux_store::raw;
-    pub use vmux_store::{
-        App, AutoSave, AutoSavePaused, AutoSavePlugin, AutoSavePolicy, AutoSaveSet, Dirty,
-        DocumentFlushRequest, DocumentFormat, DocumentLoaded, DocumentPlugin, DocumentRecovered,
-        DocumentReloadRequest, DocumentSaved, DocumentStoreConfig, DocumentStoreError,
-        DocumentStorePhase, DocumentStoreSet, DocumentStoreState, DocumentWriteMode,
-        FileLoadRequest, FileLoadResult, FileSaveRequest, FileSaveResult, FileStoreCodec,
-        FileStoreError, FileStorePlugin, FileStoreSet, PageViewPrefs, PageViewPrefsChanged,
-        PageViewPrefsPlugin, PageViewPrefsSet, Phase, ReflectStoreValidator, RegisterDomainPlugin,
-        ResetViewPrefs, RestoreValidationError, RestoreValidator, RestoreValidatorKind,
-        RestoreValidatorOps, Save, Schema, SchemaPlugin, SetSortOrder, SetSplitRatio,
-        SetViewDensity, SetViewFilter, State, StoreDomain, StorePath, StorePlugin, StoreScope,
-        StoreTicket, StoreTicketClock, StoreValidator, StoreValidatorPlugin, StoreValidators,
-        StoreWriteRequest, StoreWriteResult, ToggleColumnVisibility, TrackDomainPlugin,
-        TypeRegistry, Types, ViewDensity, ViewPreference, With, WorldFilter,
-    };
-}
 pub mod time;
 mod timestamp;
 mod toggle;
@@ -307,7 +277,6 @@ mod tests {
             assert_sparse_set::<crate::PageOpenHandled>(&mut world);
             assert_sparse_set::<crate::PageOpenDeferred>(&mut world);
             assert_sparse_set::<crate::browser::SensitivePaneMask>(&mut world);
-            assert_sparse_set::<crate::service::ServiceConnected>(&mut world);
         }
 
         #[cfg(all(host, feature = "host"))]

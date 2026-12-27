@@ -9,9 +9,9 @@ use vmux_api::open_target::{OpenTarget, PaneOpenMode};
 use super::model::{AgentId, ProviderKind, ProviderSessionId, SourceUpdatedAt};
 pub use super::provider_entries::Entries;
 use super::summary::{ArchiveState, ProviderSession};
-#[cfg(feature = "headless-host")]
-use vmux_ecs::profile::{Profile, ProfilePaths};
 use vmux_ecs::{ArchivedAt, CreatedAt, Cwd, Description};
+#[cfg(feature = "headless-host")]
+use vmux_profile::{Profile, ProfilePaths};
 
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Prepared;

@@ -15,11 +15,11 @@ use vmux_contract::session::provider::{
 use vmux_contract::session::surface::{SessionManagerView, SessionView};
 use vmux_contract::session::{AgentFamily, AgentId, ProviderSession, Route};
 use vmux_ecs::page::{Activity, PageReady};
-use vmux_ecs::profile::ActiveProfileQuery;
-use vmux_ecs::service::{ServiceConnected, ServiceMessagePlugin, ServiceRequest};
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
 use vmux_ecs::{EntityTarget, SessionSet};
+use vmux_profile::ActiveProfileQuery;
 use vmux_tool::ToolInventoryChanged;
+use vmux_transport::{ServiceConnected, ServiceMessagePlugin, ServiceRequest};
 
 use super::text::Timestamp;
 use crate::host::acp::AcpPackageChanged;
@@ -317,7 +317,7 @@ fn refresh(
 
 fn fail_unavailable(
     connected: Query<(), With<ServiceConnected>>,
-    unavailable: Query<(), With<vmux_ecs::service::ServiceUnavailable>>,
+    unavailable: Query<(), With<vmux_transport::ServiceUnavailable>>,
     mut state: Single<&mut CatalogControl>,
     sources: Query<(Entity, &CatalogOrigin, &CatalogCapability), With<CatalogSource>>,
     mut commands: Commands,

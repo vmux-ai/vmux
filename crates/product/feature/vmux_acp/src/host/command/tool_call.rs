@@ -1,12 +1,12 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_api::protocol::{AgentRequestId, ClientMessage};
-use vmux_ecs::service::ServiceRequest;
 use vmux_ecs::{JsonArguments, ToolCallSet};
 use vmux_tool::{
     ToolCommand, ToolCommandFallback, ToolDispatchError, ToolInvocation, ToolQuery,
     ToolQueryRequest,
 };
+use vmux_transport::ServiceRequest;
 
 use crate::host::event::{AgentRequestInput, AgentToolCallRequest, CommandOrigin};
 

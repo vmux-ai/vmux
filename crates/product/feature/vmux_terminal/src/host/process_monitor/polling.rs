@@ -6,10 +6,10 @@ use bevy::prelude::*;
 use vmux_api::protocol::{ClientMessage, ProcessId};
 use vmux_api::service::{ProcessEntry, ProcessUsageUiState, ProcessesUiState};
 use vmux_ecs::page::{Activity, PageReady};
-use vmux_ecs::service::{ServiceConnected, ServiceMessageSet, ServiceRequest};
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, Pacer};
 use vmux_ecs::{KeyboardOwner, Order, UiStateWrite};
 use vmux_feature::command::ResolvedLocale;
+use vmux_transport::{ServiceConnected, ServiceMessageSet, ServiceRequest};
 use vmux_ui::i18n::Locale;
 
 use super::formatting::{ProcessMemory, ProcessUptime, Sparkline};

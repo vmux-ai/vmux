@@ -15,7 +15,7 @@ use vmux_ecs::layout::stack::ActiveStack;
 #[cfg(test)]
 use vmux_ecs::layout::stack::Stack;
 use vmux_ecs::notify::{AgentAttention, AgentDoneUnseen, BellReceived, OsNotify};
-use vmux_ecs::service::ServiceMessageSet;
+use vmux_transport::ServiceMessageSet;
 
 use super::attention_context::AttentionContext;
 #[cfg(test)]

@@ -16,7 +16,6 @@ use super::tab::{Layer, LiveTab, Retiring};
 #[derive(Component, Reflect, Default)]
 #[reflect(Component)]
 #[type_path = "vmux_desktop::layout::stack"]
-#[cfg_attr(feature = "store", require(crate::store::Save))]
 #[require(LastActivatedAt, Layer, Current)]
 pub struct Stack {
     pub scroll_x: f32,

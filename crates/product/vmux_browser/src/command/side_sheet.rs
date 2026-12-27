@@ -184,7 +184,7 @@ fn open_project(
 fn open_project_page(
     trigger: On<UiEvent<SideSheetProjectPageOpenRequest>>,
     leaf_panes: Query<Entity, (With<Pane>, Without<PaneSplit>)>,
-    projects: vmux_ecs::profile::Projects,
+    projects: Query<vmux_profile::ProjectsRootQuery, vmux_profile::ProjectsRootFilter>,
     registrations: vmux_project::Registrations,
     scope: WindowScope,
     mut requests: MessageWriter<PageOpenRequest>,
@@ -204,7 +204,11 @@ fn open_project_page(
         });
         return;
     };
-    let Ok(root) = projects.path() else {
+    let Ok(root) = projects
+        .single()
+        .map_err(vmux_profile::ProjectsRootError::from)
+        .and_then(|item| item.path())
+    else {
         return;
     };
     if !matches!(registrations.directory(root, &project.0), Ok(Some(_))) {

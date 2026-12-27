@@ -5,10 +5,10 @@ use bevy_ecs::prelude::{
 };
 use bevy_ecs::system::SystemParam;
 use vmux_contract::session::{AgentId, RunState, Session, SessionId, SessionMcpScope};
-use vmux_ecs::profile::ActiveProfileQuery;
-use vmux_ecs::service::{ServiceConnected, ServiceRequest};
 use vmux_ecs::{Cwd, ProcessAnchor};
 use vmux_feature::settings::DefaultShell;
+use vmux_profile::ActiveProfileQuery;
+use vmux_transport::{ServiceConnected, ServiceRequest};
 
 use super::{InstallContext, InstallPhase};
 use crate::AcpSessionId;
@@ -338,7 +338,7 @@ mod tests {
 
     use bevy_ecs::prelude::*;
     use vmux_api::protocol::{ClientMessage, ManagedMcpServer, ManagedMcpTransport, ProcessId};
-    use vmux_ecs::service::ServiceConnected;
+    use vmux_transport::ServiceConnected;
 
     use super::*;
 

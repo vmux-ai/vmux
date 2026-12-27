@@ -89,7 +89,7 @@ impl TryFrom<LoopbackHttpRequest> for Vec<u8> {
 impl BrowserPlatform for Host {
     fn configure_cef_plugin(mut plugin: CefPlugin) -> CefPlugin {
         plugin.os_crypt_key_provider = Some(|| {
-            let key = vmux_ecs::profile::safe_storage::SafeStorage::browser_key()
+            let key = vmux_profile::safe_storage::SafeStorage::browser_key()
                 .map_err(|error| error.to_string())?;
             Ok(vmux_cef::CefOsCryptKey::new(*key.as_bytes()))
         });

@@ -38,7 +38,7 @@ impl Fixture {
                 SocketListener(Some(listener)),
                 ExitSignal(exit),
                 Executor(tokio::runtime::Handle::current()),
-                vmux_ecs::service::Wake(wake),
+                vmux_transport::Wake(wake),
                 TrustedDesktop::for_binary(&binary).unwrap(),
             ))
             .id();

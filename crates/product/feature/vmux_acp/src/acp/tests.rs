@@ -8,6 +8,7 @@ use vmux_api::protocol::{
     SharedEvent, SharedFailure, SharedMessage, SharedResponse,
 };
 use vmux_api::session::{ClientOpId, Message};
+use vmux_contract::service::Operations;
 use vmux_ecs::Order;
 use vmux_transport::service::{
     RemoteDriverHandle, RemoteOperationHandle, ServiceProtocolConnection, ServiceProtocolHandle,
@@ -79,9 +80,9 @@ impl RemoteFixture {
                 service.clone(),
                 native,
                 inbox,
-                vmux_ecs::service::Executor(Handle::current()),
-                vmux_ecs::service::Wake(wake),
-                vmux_ecs::service::Operations(operations.handle()),
+                vmux_transport::Executor(Handle::current()),
+                vmux_transport::Wake(wake),
+                Operations(operations.handle()),
             ))
             .id();
         let (outbound, received) = mpsc::unbounded_channel();
@@ -337,14 +338,11 @@ fn remote_shutdown_does_not_poll_an_already_joined_native_task_again() {
                 .unwrap();
         });
     }
+    fixture.app.world_mut().run_schedule(vmux_ecs::Shutdown);
     fixture
         .app
         .world_mut()
-        .run_schedule(vmux_ecs::service::Shutdown);
-    fixture
-        .app
-        .world_mut()
-        .run_schedule(vmux_ecs::service::ShutdownComplete);
+        .run_schedule(vmux_ecs::ShutdownComplete);
     assert_eq!(
         fixture
             .app

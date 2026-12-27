@@ -4,11 +4,12 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use tokio::sync::watch;
 use vmux_api::remote::{Live, Observation as RemoteObservation, RemotePhase};
+use vmux_contract::service::Remote;
 use vmux_ecs::channel::{ChannelDrain, ChannelReceived};
-use vmux_ecs::service::{Executor, Register, Remote, Wake};
 use vmux_ecs::{Revision, TokioTask};
 use vmux_flag::flag::Decision;
 use vmux_transport::DeviceId;
+use vmux_transport::{Executor, Register, Wake};
 
 use crate::AccountRelayCredential;
 use crate::remote::authorization::RemoteAuthorizations;

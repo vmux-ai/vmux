@@ -264,7 +264,7 @@ impl KnowledgeVault {
     #[cfg(feature = "host")]
     pub fn user() -> Self {
         Self::at(
-            vmux_ecs::profile::ProfilePaths::current()
+            vmux_profile::ProfilePaths::current()
                 .config()
                 .join("knowledge"),
         )

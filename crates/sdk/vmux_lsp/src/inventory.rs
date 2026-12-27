@@ -3,11 +3,11 @@ use std::path::PathBuf;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_ecs::profile::{ActiveProfileQuery, ProfilePaths};
 use vmux_ecs::{
     EntityTarget, OperationBundle, OperationRetained, OperationState, ToolOperationSet,
 };
 use vmux_job::BlockingTaskFailed;
+use vmux_profile::{ActiveProfileQuery, ProfilePaths};
 use vmux_tool::ToolProviderId;
 use vmux_tool::io::{
     FindExecutable, FindExecutableOutcome, ReadDirectory, ReadDirectoryOutcome, ReadFile,
@@ -613,12 +613,12 @@ mod tests {
                 .world_mut()
                 .spawn((
                     Name::new("Active fixture"),
-                    vmux_ecs::profile::ActiveProfile(vmux_ecs::profile::Profile::current()),
-                    vmux_ecs::profile::ProfileDirectories(paths.clone()),
+                    vmux_profile::ActiveProfile(vmux_profile::Profile::current()),
+                    vmux_profile::ProfileDirectories(paths.clone()),
                 ))
                 .id();
             app.world_mut()
-                .spawn(vmux_ecs::profile::ProfileDirectories(paths));
+                .spawn(vmux_profile::ProfileDirectories(paths));
             let provider = app
                 .world_mut()
                 .spawn(ToolProviderId(vmux_tool::state::ToolProvider::new("lsp")))
@@ -748,11 +748,11 @@ mod tests {
             .app
             .world_mut()
             .entity_mut(fixture.profile)
-            .remove::<vmux_ecs::profile::ActiveProfile>();
+            .remove::<vmux_profile::ActiveProfile>();
         fixture.app.world_mut().spawn((
             Name::new("Replacement fixture"),
-            vmux_ecs::profile::ActiveProfile(vmux_ecs::profile::Profile::current()),
-            vmux_ecs::profile::ProfileDirectories(ProfilePaths::current()),
+            vmux_profile::ActiveProfile(vmux_profile::Profile::current()),
+            vmux_profile::ProfileDirectories(ProfilePaths::current()),
         ));
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
         loop {

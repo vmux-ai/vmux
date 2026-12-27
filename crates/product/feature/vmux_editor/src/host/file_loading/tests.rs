@@ -3,8 +3,8 @@ use std::time::Duration;
 use vmux_cef::prelude::Browsers;
 
 use vmux_ecs::Operation;
-use vmux_ecs::profile::ActiveProfile;
 use vmux_job::blocking::{BlockingPool, BlockingRuntime, BlockingTask, Lane};
+use vmux_profile::ActiveProfile;
 use vmux_test::{TestJobWake, TestTempDir};
 
 use super::super::fold_filesystem::{FileStore, FileWake};
@@ -115,10 +115,9 @@ fn loaded_editor_projects_fold_preferences_from_the_same_native_runtime() {
     host.app
         .add_plugins(super::super::fold_store::FoldStorePlugin)
         .insert_resource(FileWake(wake));
-    host.app.world_mut().spawn((
-        Root(store),
-        ActiveProfile(vmux_ecs::profile::Profile::current()),
-    ));
+    host.app
+        .world_mut()
+        .spawn((Root(store), ActiveProfile(vmux_profile::Profile::current())));
     host.app.update();
     host.ready();
     loop {

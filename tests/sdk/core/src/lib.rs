@@ -6,7 +6,7 @@ use bevy_reflect::Reflect;
 use moonshine_save::prelude::*;
 use std::collections::HashSet;
 use vmux_app::VmuxEcsPlugin;
-use vmux_app::ecs::store::SchemaPlugin;
+use vmux_app::store::SchemaPlugin;
 use vmux_app::ecs::{
     Cwd, IdentityIndex, IdentityIndexPlugin, IdentityIndexSet, OperationCompleted, OperationState,
     Revision,
@@ -116,13 +116,13 @@ impl Plugin for DocumentStorePlugin {
     }
 }
 
-#[vmux_ecs::store(Document, DocumentId, Name, Cwd, Revision)]
+#[vmux_store::store(Document, DocumentId, Name, Cwd, Revision)]
 struct DocumentStore;
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use vmux_app::ecs::store::Types;
+    use vmux_app::store::Types;
     use vmux_app::ecs::{IdentityLookupError, OperationBundle};
 
     #[test]

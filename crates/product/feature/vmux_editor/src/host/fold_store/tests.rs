@@ -65,10 +65,8 @@ impl Fixture {
         )
         .unwrap();
         app.add_plugins((TestCorePlugins, FoldStorePlugin, MaterializationPlugin));
-        app.world_mut().spawn((
-            Root(root),
-            ActiveProfile(vmux_ecs::profile::Profile::current()),
-        ));
+        app.world_mut()
+            .spawn((Root(root), ActiveProfile(vmux_profile::Profile::current())));
         let mut views = Vec::new();
         for _ in 0..2 {
             let core = crate::edit::Document::new(

@@ -3,8 +3,8 @@ use std::path::PathBuf;
 
 use bevy::prelude::*;
 use vmux_api::protocol::{ClientMessage, SharedMessage};
-use vmux_ecs::service::{ServiceConnected, ServiceRequest};
 use vmux_ecs::{UiEvent, UiStateWriter};
+use vmux_transport::{ServiceConnected, ServiceRequest};
 use vmux_tui_dom::TuiAnimationActive;
 
 use super::contract::{

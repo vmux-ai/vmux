@@ -4,8 +4,8 @@ use std::time::Duration;
 
 use super::*;
 use bevy::tasks::{IoTaskPool, TaskPoolBuilder, futures_lite::future};
-use vmux_ecs::profile::mcp_credentials::McpCredentialAccess;
 use vmux_ecs::{OperationBundle, OperationRetained, OperationState, OperationTarget};
+use vmux_profile::mcp_credentials::McpCredentialAccess;
 
 #[test]
 fn pkce_challenge_matches_the_rfc7636_example_without_base64_padding() {

@@ -6,7 +6,7 @@ impl Plugin for VmuxRuntimePlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
             vmux_flex::WindowViewportPlugin,
-            vmux_ecs::profile::ProfilePlugin,
+            vmux_profile::ProfilePlugin,
             vmux_ecs::UiIpcPlugin,
             vmux_contract::agent::AgentRequestDispatchPlugin,
             vmux_ecs::page::PagePlugin,

@@ -43,8 +43,7 @@ impl ProcessHarness {
                     Err(std_mpsc::RecvTimeoutError::Timeout) => {}
                 }
             }
-            app.world_mut()
-                .run_schedule(vmux_ecs::service::ShutdownComplete);
+            app.world_mut().run_schedule(vmux_ecs::ShutdownComplete);
             app.update();
         });
         let id = ProcessId::new();

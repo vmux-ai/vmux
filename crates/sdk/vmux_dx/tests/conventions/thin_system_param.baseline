@@ -6,7 +6,6 @@ crates/sdk/vmux_ecs/src/layout/stack.rs::FocusedStack
 crates/sdk/vmux_ecs/src/layout/window.rs::FocusedWindow
 crates/sdk/vmux_ecs/src/layout/window.rs::WindowHierarchy
 crates/sdk/vmux_ecs/src/page.rs::Activity
-crates/sdk/vmux_ecs/src/profile.rs::Projects
 crates/sdk/vmux_ecs/src/watch.rs::WatchSuppressions
 crates/sdk/vmux_feature/src/composition.rs::Features
 crates/sdk/vmux_feature/src/registry.rs::RegisteredBindings

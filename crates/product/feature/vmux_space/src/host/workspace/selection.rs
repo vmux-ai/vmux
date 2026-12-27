@@ -8,13 +8,13 @@ use vmux_contract::agent::{AgentContinuationRequest, AgentSessionRoot};
 use vmux_contract::session::event::ChatChoiceSelected;
 use vmux_contract::session::surface::{ChatSynced, PendingAgentChoice, SessionView};
 use vmux_ecs::layout::tab::Tab;
-use vmux_ecs::profile::Projects;
-use vmux_ecs::service::{ServiceMessageSet, ServiceRequest};
 use vmux_ecs::{
     DomainSet, JobWake, OperationBundle, OperationState, OperationTarget, PipelinePlugin,
 };
 use vmux_feature::command::ResolvedLocale;
 use vmux_git::worktree::CheckoutInfo;
+use vmux_profile::{ProjectsRootFilter, ProjectsRootQuery};
+use vmux_transport::{ServiceMessageSet, ServiceRequest};
 use vmux_ui::i18n::Locale;
 use vmux_window::dialog::{FolderPickOutcome, FolderPickSpec, NativeDialogPlugin, NativeDialogSet};
 
@@ -106,7 +106,7 @@ pub(in crate::host) struct AgentWorkspacePicker<'w, 's> {
     pickers: Query<'w, 's, &'static PendingWorkspacePicker>,
     choices: Query<'w, 's, &'static PendingAgentChoice>,
     session_roots: Query<'w, 's, (), With<AgentSessionRoot>>,
-    projects: Projects<'w, 's>,
+    projects: Query<'w, 's, ProjectsRootQuery, ProjectsRootFilter>,
     wake: Option<Res<'w, JobWake>>,
 }
 
@@ -148,7 +148,9 @@ impl AgentWorkspacePicker<'_, '_> {
             .filter(|path| path.is_dir())
             .or_else(|| {
                 self.projects
-                    .path()
+                    .single()
+                    .map_err(vmux_profile::ProjectsRootError::from)
+                    .and_then(|item| item.path())
                     .ok()
                     .map(Path::to_path_buf)
                     .filter(|path| path.is_dir())
@@ -198,7 +200,7 @@ impl AgentWorkspacePicker<'_, '_> {
     }
 
     pub(in crate::host) fn trusted(&self, path: &Path) -> bool {
-        self.projects.contains(path)
+        self.projects.single().is_ok_and(|item| item.contains(path))
     }
 }
 

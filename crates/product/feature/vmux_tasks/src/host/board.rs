@@ -7,11 +7,11 @@ use bevy_ecs::prelude::{
 };
 use bevy_time::Time;
 use vmux_api::command_bar::PromptRequest;
-use vmux_ecs::store::{PageViewPrefsPlugin, SetViewFilter};
 use vmux_ecs::{
     ArchiveItem, ClearSelection, CollectionSelectionPlugin, RecordUndo, SelectSingle, Selection,
     UiEvent, UiState, UiStatePlugin,
 };
+use vmux_store::{PageViewPrefsPlugin, SetViewFilter};
 
 use crate::platform::{Host, TasksPlatform};
 use crate::{
@@ -588,7 +588,7 @@ mod tests {
         let prefs = app
             .world()
             .iter_entities()
-            .find_map(|entity| entity.get::<vmux_ecs::store::PageViewPrefs>())
+            .find_map(|entity| entity.get::<vmux_store::PageViewPrefs>())
             .unwrap();
         assert_eq!(
             prefs

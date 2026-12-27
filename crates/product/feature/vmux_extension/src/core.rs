@@ -4,8 +4,8 @@ use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use vmux_api::extension::{ExtPinRequest, ExtToggleRequest, ExtUninstallRequest};
-use vmux_ecs::store::AutoSavePlugin;
 use vmux_ecs::{OperationBundle, OperationTarget, Revision};
+use vmux_store::AutoSavePlugin;
 
 use crate::snapshot::{ExtEntry, ExtensionGrants, Index};
 
