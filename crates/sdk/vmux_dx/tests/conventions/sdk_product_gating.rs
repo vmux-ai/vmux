@@ -1,7 +1,4 @@
 use std::collections::{BTreeMap, BTreeSet};
-use std::fs;
-use std::path::{Path, PathBuf};
-use std::process::Command;
 
 use syn::parse::Parser;
 use syn::punctuated::Punctuated;
@@ -11,9 +8,12 @@ use syn::{
     TraitItem, Variant,
 };
 
-use super::Workspace;
+use super::support::ast::{
+    cfg_requires_test, has_test_attr, impl_item_attrs, is_test_only_cfg, item_attrs, stmt_attrs,
+    trait_item_attrs,
+};
+use super::support::workspace_index;
 
-const BASELINE_REL_PATH: &str = "crates/sdk/vmux_dx/tests/conventions/sdk_product_gating.baseline";
 const GUARD_REL_PATH: &str = "crates/sdk/vmux_dx/tests/conventions/sdk_product_gating.rs";
 
 const ALLOWED_SDK_PRODUCT_MANIFESTS: &[&str] = &[
@@ -25,10 +25,9 @@ const ALLOWED_SDK_PRODUCT_MANIFESTS: &[&str] = &[
 
 #[test]
 fn sdk_manifests_do_not_add_product_features() {
-    let root = Workspace::current().0;
     let allowed = validate_allowed_manifests(ALLOWED_SDK_PRODUCT_MANIFESTS)
         .expect("ALLOWED_SDK_PRODUCT_MANIFESTS must be sorted and deduplicated");
-    let current = collect_sdk_product_manifests(&root);
+    let current = collect_sdk_product_manifests();
     let violations = evaluate_manifest_ratchet(&current, &allowed);
 
     assert!(
@@ -40,14 +39,10 @@ fn sdk_manifests_do_not_add_product_features() {
 
 #[test]
 fn sdk_production_sources_do_not_add_product_feature_gating() {
-    let root = Workspace::current().0;
-    let baseline_path = root.join(BASELINE_REL_PATH);
-    let baseline_text = fs::read_to_string(&baseline_path).unwrap_or_else(|error| {
-        panic!("failed to read {}: {error}", baseline_path.display());
-    });
-    let baseline = parse_baseline(&baseline_text).expect("valid sdk_product_gating.baseline");
-    let current = collect_sdk_product_cfg_sites(&root);
-    let violations = evaluate_source_ratchet(&current, &baseline);
+    let violations: Vec<String> = collect_sdk_product_cfg_sites()
+        .into_iter()
+        .map(|(rel, count)| format!("{rel}: found {count} `feature = \"product\"` cfg site(s)"))
+        .collect();
 
     assert!(
         violations.is_empty(),
@@ -58,21 +53,7 @@ fn sdk_production_sources_do_not_add_product_feature_gating() {
 
 #[test]
 fn sdk_product_gating_baselines_do_not_grow_beyond_merge_base() {
-    let root = Workspace::current().0;
-    if let Some(base_text) = load_base_file(&root, BASELINE_REL_PATH) {
-        let base = parse_baseline(&base_text).expect("valid base sdk_product_gating.baseline");
-        let current_text = fs::read_to_string(root.join(BASELINE_REL_PATH))
-            .expect("read sdk_product_gating.baseline");
-        let current = parse_baseline(&current_text).expect("valid sdk_product_gating.baseline");
-        let added = evaluate_baseline_growth(&current, &base);
-        assert!(
-            added.is_empty(),
-            "do not add or increase entries in {BASELINE_REL_PATH}; this baseline is shrink-only:\n{}",
-            added.join("\n")
-        );
-    }
-
-    if let Some(base_guard) = load_base_file(&root, GUARD_REL_PATH)
+    if let Some(base_guard) = workspace_index().load_base_file(GUARD_REL_PATH)
         && let Some(base_manifests) = extract_allowed_manifests_from_source(&base_guard)
     {
         let current_manifests = validate_allowed_manifests(ALLOWED_SDK_PRODUCT_MANIFESTS)
@@ -95,7 +76,7 @@ name = "vmux_sample"
 [features]
 product = []
 "#;
-    assert!(manifest_enables_product_feature(feature_table_def));
+    assert!(manifest_enables_product_feature_str(feature_table_def));
 
     let forwarded_feature = r#"
 [package]
@@ -104,7 +85,7 @@ name = "vmux_sample"
 [features]
 host = ["vmux_api/product"]
 "#;
-    assert!(manifest_enables_product_feature(forwarded_feature));
+    assert!(manifest_enables_product_feature_str(forwarded_feature));
 
     let weak_forwarded_feature = r#"
 [package]
@@ -113,7 +94,7 @@ name = "vmux_sample"
 [features]
 ui = ["vmux_ecs?/product"]
 "#;
-    assert!(manifest_enables_product_feature(weak_forwarded_feature));
+    assert!(manifest_enables_product_feature_str(weak_forwarded_feature));
 
     let dep_feature = r#"
 [package]
@@ -122,7 +103,7 @@ name = "vmux_sample"
 [dependencies]
 vmux_api = { path = "../vmux_api", features = ["contracts", "product"] }
 "#;
-    assert!(manifest_enables_product_feature(dep_feature));
+    assert!(manifest_enables_product_feature_str(dep_feature));
 
     let target_dep_feature = r#"
 [package]
@@ -131,7 +112,7 @@ name = "vmux_sample"
 [target.'cfg(unix)'.dependencies]
 vmux_api = { path = "../vmux_api", features = ["product"] }
 "#;
-    assert!(manifest_enables_product_feature(target_dep_feature));
+    assert!(manifest_enables_product_feature_str(target_dep_feature));
 
     let clean_manifest = r#"
 [package]
@@ -145,7 +126,7 @@ production = []
 [dependencies]
 vmux_api = { path = "../vmux_api", features = ["contracts"] }
 "#;
-    assert!(!manifest_enables_product_feature(clean_manifest));
+    assert!(!manifest_enables_product_feature_str(clean_manifest));
 
     let baseline = BTreeSet::from([
         "crates/sdk/vmux_api/Cargo.toml".to_string(),
@@ -162,10 +143,24 @@ vmux_api = { path = "../vmux_api", features = ["contracts"] }
         evaluate_manifest_ratchet(&grown, &baseline),
         vec!["crates/sdk/vmux_new/Cargo.toml: unauthorized `product` feature declaration or dependency activation".to_string()]
     );
+
+    let guard_fixture = r#"
+const ALLOWED_SDK_PRODUCT_MANIFESTS: &[&str] = &[
+    "crates/sdk/vmux_api/Cargo.toml",
+    "crates/sdk/vmux_ui/Cargo.toml",
+];
+"#;
+    assert_eq!(
+        extract_allowed_manifests_from_source(guard_fixture),
+        Some(BTreeSet::from([
+            "crates/sdk/vmux_api/Cargo.toml".to_string(),
+            "crates/sdk/vmux_ui/Cargo.toml".to_string(),
+        ]))
+    );
 }
 
 #[test]
-fn sdk_product_source_guard_rejects_new_cfg_attributes_and_allows_shrinking() {
+fn sdk_product_source_guard_rejects_new_cfg_attributes_and_ignores_clean_and_tests() {
     let gated = syn::parse_file(
         r#"
         #![cfg(feature = "product")]
@@ -222,68 +217,6 @@ fn sdk_product_source_guard_rejects_new_cfg_attributes_and_allows_shrinking() {
     )
     .expect("parse clean fixture");
     assert_eq!(count_product_feature_cfgs(&clean), 0);
-
-    let baseline = BTreeMap::from([
-        ("crates/sdk/vmux_api/src/lib.rs".to_string(), 2usize),
-        ("crates/sdk/vmux_ui/src/lib.rs".to_string(), 5usize),
-    ]);
-    let shrunk = BTreeMap::from([("crates/sdk/vmux_api/src/lib.rs".to_string(), 1usize)]);
-    assert!(evaluate_source_ratchet(&shrunk, &baseline).is_empty());
-
-    let grown_existing = BTreeMap::from([("crates/sdk/vmux_api/src/lib.rs".to_string(), 3usize)]);
-    let existing_violations = evaluate_source_ratchet(&grown_existing, &baseline);
-    assert_eq!(existing_violations.len(), 1);
-    assert!(existing_violations[0].contains("crates/sdk/vmux_api/src/lib.rs"));
-
-    let new_file = BTreeMap::from([("crates/sdk/vmux_new/src/lib.rs".to_string(), 1usize)]);
-    let new_violations = evaluate_source_ratchet(&new_file, &baseline);
-    assert_eq!(new_violations.len(), 1);
-    assert!(new_violations[0].contains("crates/sdk/vmux_new/src/lib.rs"));
-}
-
-#[test]
-fn sdk_product_baseline_parser_and_growth_check_enforce_strict_ratchet() {
-    let base = parse_baseline("crates/sdk/vmux_a/src/lib.rs|3\ncrates/sdk/vmux_b/src/lib.rs|2\n")
-        .expect("valid baseline");
-
-    let shrunk = parse_baseline("crates/sdk/vmux_a/src/lib.rs|2\n").expect("valid shrunk");
-    assert!(evaluate_baseline_growth(&shrunk, &base).is_empty());
-
-    let grown_count =
-        parse_baseline("crates/sdk/vmux_a/src/lib.rs|4\ncrates/sdk/vmux_b/src/lib.rs|2\n")
-            .expect("valid grown count");
-    assert_eq!(
-        evaluate_baseline_growth(&grown_count, &base),
-        vec!["crates/sdk/vmux_a/src/lib.rs: baseline count increased from 3 to 4".to_string()]
-    );
-
-    let added_file = parse_baseline(
-        "crates/sdk/vmux_a/src/lib.rs|3\ncrates/sdk/vmux_b/src/lib.rs|2\ncrates/sdk/vmux_c/src/lib.rs|1\n",
-    )
-    .expect("valid added file");
-    assert_eq!(
-        evaluate_baseline_growth(&added_file, &base),
-        vec!["crates/sdk/vmux_c/src/lib.rs: new baseline entry (count 1)".to_string()]
-    );
-
-    assert!(parse_baseline("crates/sdk/b.rs|1\ncrates/sdk/a.rs|1\n").is_err());
-    assert!(parse_baseline("crates/sdk/a.rs|1\ncrates/sdk/a.rs|1\n").is_err());
-    assert!(parse_baseline("crates/sdk/a.rs|0\n").is_err());
-    assert!(parse_baseline("crates/sdk/a.rs\n").is_err());
-
-    let guard_fixture = r#"
-const ALLOWED_SDK_PRODUCT_MANIFESTS: &[&str] = &[
-    "crates/sdk/vmux_api/Cargo.toml",
-    "crates/sdk/vmux_ui/Cargo.toml",
-];
-"#;
-    assert_eq!(
-        extract_allowed_manifests_from_source(guard_fixture),
-        Some(BTreeSet::from([
-            "crates/sdk/vmux_api/Cargo.toml".to_string(),
-            "crates/sdk/vmux_ui/Cargo.toml".to_string(),
-        ]))
-    );
 }
 
 fn validate_allowed_manifests(entries: &[&str]) -> Result<BTreeSet<String>, String> {
@@ -303,56 +236,27 @@ fn validate_allowed_manifests(entries: &[&str]) -> Result<BTreeSet<String>, Stri
     Ok(set)
 }
 
-fn collect_sdk_product_manifests(root: &Path) -> BTreeSet<String> {
-    let mut manifests = Vec::new();
-    collect_manifests(&root.join("crates/sdk"), &mut manifests);
-    manifests.sort();
-
+fn collect_sdk_product_manifests() -> BTreeSet<String> {
     let mut found = BTreeSet::new();
-    for manifest_path in manifests {
-        let rel = manifest_path
-            .strip_prefix(root)
-            .unwrap_or(&manifest_path)
-            .to_string_lossy()
-            .replace('\\', "/");
-        if rel.starts_with("crates/sdk/vmux_dx/lints/") {
+    for manifest in workspace_index().manifests() {
+        if !manifest.is_sdk || manifest.is_lints {
             continue;
         }
-        let Ok(content) = fs::read_to_string(&manifest_path) else {
-            continue;
-        };
-        if manifest_enables_product_feature(&content) {
-            found.insert(rel);
+        if manifest_enables_product_feature(&manifest.table) {
+            found.insert(manifest.rel_path.clone());
         }
     }
     found
 }
 
-fn collect_manifests(dir: &Path, out: &mut Vec<PathBuf>) {
-    let Ok(entries) = fs::read_dir(dir) else {
-        return;
-    };
-    let mut paths: Vec<PathBuf> = entries.flatten().map(|entry| entry.path()).collect();
-    paths.sort();
-    for path in paths {
-        let Some(name) = path.file_name().and_then(|value| value.to_str()) else {
-            continue;
-        };
-        if path.is_dir() {
-            if matches!(name, "target" | "patches" | "lints") {
-                continue;
-            }
-            collect_manifests(&path, out);
-        } else if name == "Cargo.toml" {
-            out.push(path);
-        }
-    }
-}
-
-fn manifest_enables_product_feature(content: &str) -> bool {
+fn manifest_enables_product_feature_str(content: &str) -> bool {
     let Ok(table) = toml::from_str::<toml::Table>(content) else {
         return false;
     };
+    manifest_enables_product_feature(&table)
+}
+
+fn manifest_enables_product_feature(table: &toml::Table) -> bool {
     if let Some(features) = table.get("features").and_then(toml::Value::as_table) {
         for (name, value) in features {
             if name == "product" {
@@ -368,7 +272,7 @@ fn manifest_enables_product_feature(content: &str) -> bool {
             }
         }
     }
-    if table_enables_product_dep(&table) {
+    if table_enables_product_dep(table) {
         return true;
     }
     if let Some(targets) = table.get("target").and_then(toml::Value::as_table) {
@@ -402,19 +306,17 @@ fn table_enables_product_dep(table: &toml::Table) -> bool {
     false
 }
 
-fn collect_sdk_product_cfg_sites(root: &Path) -> BTreeMap<String, usize> {
-    let mut counts = BTreeMap::new();
-    walk_production_sources(&root.join("crates/sdk"), root, &mut |rel_path, source| {
-        let Ok(file) = syn::parse_file(source) else {
-            return;
-        };
-        let count = count_product_feature_cfgs(&file);
-        if count > 0 {
-            let rel = rel_path.to_string_lossy().replace('\\', "/");
-            counts.insert(rel, count);
+fn collect_sdk_product_cfg_sites() -> BTreeMap<String, usize> {
+    workspace_index().with_parsed_files(|workspace| {
+        let mut counts = BTreeMap::new();
+        for (meta, file) in workspace.sdk_production_files() {
+            let count = count_product_feature_cfgs(file);
+            if count > 0 {
+                counts.insert(meta.rel_path.clone(), count);
+            }
         }
-    });
-    counts
+        counts
+    })
 }
 
 fn count_product_feature_cfgs(file: &File) -> usize {
@@ -430,60 +332,47 @@ struct ProductFeatureCfgVisitor {
 impl<'ast> Visit<'ast> for ProductFeatureCfgVisitor {
     fn visit_item(&mut self, item: &'ast Item) {
         let attrs = item_attrs(item);
-        if is_test_only_cfg(attrs) || has_test_attr(attrs) {
-            return;
+        if !is_test_only_cfg(attrs) && !has_test_attr(attrs) {
+            visit::visit_item(self, item);
         }
-        visit::visit_item(self, item);
     }
 
     fn visit_impl_item(&mut self, item: &'ast ImplItem) {
         let attrs = impl_item_attrs(item);
-        if is_test_only_cfg(attrs) || has_test_attr(attrs) {
-            return;
+        if !is_test_only_cfg(attrs) && !has_test_attr(attrs) {
+            visit::visit_impl_item(self, item);
         }
-        visit::visit_impl_item(self, item);
     }
 
     fn visit_trait_item(&mut self, item: &'ast TraitItem) {
         let attrs = trait_item_attrs(item);
-        if is_test_only_cfg(attrs) || has_test_attr(attrs) {
-            return;
+        if !is_test_only_cfg(attrs) && !has_test_attr(attrs) {
+            visit::visit_trait_item(self, item);
         }
-        visit::visit_trait_item(self, item);
     }
 
     fn visit_stmt(&mut self, stmt: &'ast Stmt) {
-        let attrs = match stmt {
-            Stmt::Local(local) => local.attrs.as_slice(),
-            Stmt::Macro(stmt_macro) => stmt_macro.attrs.as_slice(),
-            Stmt::Expr(expr, _) => expr_attrs(expr),
-            Stmt::Item(_) => &[],
-        };
-        if is_test_only_cfg(attrs) {
-            return;
+        if !is_test_only_cfg(stmt_attrs(stmt)) {
+            visit::visit_stmt(self, stmt);
         }
-        visit::visit_stmt(self, stmt);
     }
 
     fn visit_field(&mut self, field: &'ast Field) {
-        if is_test_only_cfg(&field.attrs) {
-            return;
+        if !is_test_only_cfg(&field.attrs) {
+            visit::visit_field(self, field);
         }
-        visit::visit_field(self, field);
     }
 
     fn visit_variant(&mut self, variant: &'ast Variant) {
-        if is_test_only_cfg(&variant.attrs) {
-            return;
+        if !is_test_only_cfg(&variant.attrs) {
+            visit::visit_variant(self, variant);
         }
-        visit::visit_variant(self, variant);
     }
 
     fn visit_arm(&mut self, arm: &'ast Arm) {
-        if is_test_only_cfg(&arm.attrs) {
-            return;
+        if !is_test_only_cfg(&arm.attrs) {
+            visit::visit_arm(self, arm);
         }
-        visit::visit_arm(self, arm);
     }
 
     fn visit_attribute(&mut self, attr: &'ast Attribute) {
@@ -579,85 +468,6 @@ fn evaluate_manifest_ratchet(
         .collect()
 }
 
-fn evaluate_source_ratchet(
-    current: &BTreeMap<String, usize>,
-    baseline: &BTreeMap<String, usize>,
-) -> Vec<String> {
-    let mut violations = Vec::new();
-    for (rel, &count) in current {
-        let allowed = baseline.get(rel).copied().unwrap_or(0);
-        if count > allowed {
-            violations.push(format!(
-                "{rel}: found {count} `feature = \"product\"` cfg site(s), baseline allows {allowed}"
-            ));
-        }
-    }
-    violations
-}
-
-fn evaluate_baseline_growth(
-    current: &BTreeMap<String, usize>,
-    base: &BTreeMap<String, usize>,
-) -> Vec<String> {
-    let mut violations = Vec::new();
-    for (rel, &count) in current {
-        match base.get(rel).copied() {
-            None => violations.push(format!("{rel}: new baseline entry (count {count})")),
-            Some(base_count) if count > base_count => violations.push(format!(
-                "{rel}: baseline count increased from {base_count} to {count}"
-            )),
-            Some(_) => {}
-        }
-    }
-    violations
-}
-
-fn parse_baseline(content: &str) -> Result<BTreeMap<String, usize>, String> {
-    let mut entries = BTreeMap::new();
-    let mut previous: Option<&str> = None;
-    for (index, raw_line) in content.lines().enumerate() {
-        let line = raw_line.trim();
-        if line.is_empty() {
-            continue;
-        }
-        let Some((path, count_str)) = line.split_once('|') else {
-            return Err(format!(
-                "line {}: invalid baseline entry `{line}` (expected `<path>|<count>`)",
-                index + 1
-            ));
-        };
-        if path.is_empty() || count_str.contains('|') {
-            return Err(format!(
-                "line {}: invalid baseline entry `{line}` (expected `<path>|<count>`)",
-                index + 1
-            ));
-        }
-        let count: usize = count_str.parse().map_err(|_| {
-            format!(
-                "line {}: invalid count `{count_str}` in `{line}`",
-                index + 1
-            )
-        })?;
-        if count == 0 {
-            return Err(format!(
-                "line {}: baseline count must be > 0 for `{path}`",
-                index + 1
-            ));
-        }
-        if let Some(prev) = previous
-            && path <= prev
-        {
-            return Err(format!(
-                "line {}: baseline must be strictly sorted and deduplicated (`{path}` after `{prev}`)",
-                index + 1
-            ));
-        }
-        previous = Some(path);
-        entries.insert(path.to_string(), count);
-    }
-    Ok(entries)
-}
-
 fn extract_allowed_manifests_from_source(source: &str) -> Option<BTreeSet<String>> {
     let file = syn::parse_file(source).ok()?;
     for item in file.items {
@@ -685,169 +495,4 @@ fn extract_allowed_manifests_from_source(source: &str) -> Option<BTreeSet<String
         return Some(manifests);
     }
     None
-}
-
-fn load_base_file(root: &Path, rel: &str) -> Option<String> {
-    let base_ref = resolve_base_ref(root);
-    let output = Command::new("git")
-        .args(["show", &format!("{base_ref}:{rel}")])
-        .current_dir(root)
-        .output()
-        .ok()?;
-    if output.status.success() {
-        return String::from_utf8(output.stdout).ok();
-    }
-    None
-}
-
-fn resolve_base_ref(root: &Path) -> String {
-    Command::new("git")
-        .args(["merge-base", "origin/main", "HEAD"])
-        .current_dir(root)
-        .output()
-        .ok()
-        .filter(|out| out.status.success())
-        .and_then(|out| String::from_utf8(out.stdout).ok())
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| String::from("origin/main"))
-}
-
-fn item_attrs(item: &Item) -> &[Attribute] {
-    match item {
-        Item::Const(node) => &node.attrs,
-        Item::Enum(node) => &node.attrs,
-        Item::ExternCrate(node) => &node.attrs,
-        Item::Fn(node) => &node.attrs,
-        Item::ForeignMod(node) => &node.attrs,
-        Item::Impl(node) => &node.attrs,
-        Item::Macro(node) => &node.attrs,
-        Item::Mod(node) => &node.attrs,
-        Item::Static(node) => &node.attrs,
-        Item::Struct(node) => &node.attrs,
-        Item::Trait(node) => &node.attrs,
-        Item::TraitAlias(node) => &node.attrs,
-        Item::Type(node) => &node.attrs,
-        Item::Union(node) => &node.attrs,
-        Item::Use(node) => &node.attrs,
-        _ => &[],
-    }
-}
-
-fn impl_item_attrs(item: &ImplItem) -> &[Attribute] {
-    match item {
-        ImplItem::Const(node) => &node.attrs,
-        ImplItem::Fn(node) => &node.attrs,
-        ImplItem::Type(node) => &node.attrs,
-        ImplItem::Macro(node) => &node.attrs,
-        _ => &[],
-    }
-}
-
-fn trait_item_attrs(item: &TraitItem) -> &[Attribute] {
-    match item {
-        TraitItem::Const(node) => &node.attrs,
-        TraitItem::Fn(node) => &node.attrs,
-        TraitItem::Type(node) => &node.attrs,
-        TraitItem::Macro(node) => &node.attrs,
-        _ => &[],
-    }
-}
-
-fn expr_attrs(expr: &Expr) -> &[Attribute] {
-    match expr {
-        Expr::Block(node) => &node.attrs,
-        Expr::Call(node) => &node.attrs,
-        Expr::If(node) => &node.attrs,
-        Expr::Loop(node) => &node.attrs,
-        Expr::Macro(node) => &node.attrs,
-        Expr::Match(node) => &node.attrs,
-        Expr::MethodCall(node) => &node.attrs,
-        Expr::Return(node) => &node.attrs,
-        _ => &[],
-    }
-}
-
-fn has_test_attr(attrs: &[Attribute]) -> bool {
-    attrs.iter().any(|attr| {
-        attr.path()
-            .segments
-            .last()
-            .is_some_and(|segment| segment.ident == "test")
-    })
-}
-
-fn is_test_only_cfg(attrs: &[Attribute]) -> bool {
-    attrs.iter().any(|attr| {
-        if !attr.path().is_ident("cfg") {
-            return false;
-        }
-        let Meta::List(list) = &attr.meta else {
-            return false;
-        };
-        let parser = Punctuated::<Meta, Token![,]>::parse_terminated;
-        let Ok(items) = parser.parse2(list.tokens.clone()) else {
-            return false;
-        };
-        items.len() == 1 && cfg_requires_test(&items[0])
-    })
-}
-
-fn cfg_requires_test(meta: &Meta) -> bool {
-    if meta.path().is_ident("test") {
-        return true;
-    }
-    let Meta::List(list) = meta else {
-        return false;
-    };
-    if list.path.is_ident("not") {
-        return false;
-    }
-    let parser = Punctuated::<Meta, Token![,]>::parse_terminated;
-    let Ok(items) = parser.parse2(list.tokens.clone()) else {
-        return false;
-    };
-    if list.path.is_ident("all") {
-        return items.iter().any(cfg_requires_test);
-    }
-    if list.path.is_ident("any") {
-        return !items.is_empty() && items.iter().all(cfg_requires_test);
-    }
-    false
-}
-
-fn walk_production_sources(dir: &Path, root: &Path, visit_file: &mut impl FnMut(&Path, &str)) {
-    let Ok(entries) = fs::read_dir(dir) else {
-        return;
-    };
-    let mut paths: Vec<PathBuf> = entries.flatten().map(|entry| entry.path()).collect();
-    paths.sort();
-    for path in paths {
-        let Some(name) = path.file_name().and_then(|value| value.to_str()) else {
-            continue;
-        };
-        if path.is_dir() {
-            if matches!(
-                name,
-                "target" | "tests" | "examples" | "benches" | "patches" | "lints"
-            ) {
-                continue;
-            }
-            walk_production_sources(&path, root, visit_file);
-            continue;
-        }
-        if !name.ends_with(".rs")
-            || name == "tests.rs"
-            || name.ends_with("_test.rs")
-            || name.ends_with("_tests.rs")
-        {
-            continue;
-        }
-        let Ok(rel) = path.strip_prefix(root) else {
-            continue;
-        };
-        if let Ok(source) = fs::read_to_string(&path) {
-            visit_file(rel, &source);
-        }
-    }
 }

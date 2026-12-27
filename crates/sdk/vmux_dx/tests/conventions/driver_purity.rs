@@ -4,8 +4,8 @@ use std::path::Path;
 use std::process::Command;
 use syn::{Attribute, ImplItem, Item, ReturnType, Signature};
 
-use super::Workspace;
 use super::file_size::collect_token_lines;
+use super::support::workspace_index;
 
 const DRIVER_PURE_HELPER_MIN_LINES: usize = 6;
 
@@ -24,12 +24,12 @@ struct PureDriverHelper {
 
 #[test]
 fn driver_files_do_not_grow_beyond_merge_base() {
-    let root = Workspace::current().0;
-    let crates_dir = root.join("crates");
-    let mut current_files = BTreeSet::new();
-    walk_driver_sources(&crates_dir, &root, &mut |rel_path, _| {
-        current_files.insert(rel_path.to_string_lossy().replace('\\', "/"));
-    });
+    let current_files: BTreeSet<String> = workspace_index()
+        .rust_files()
+        .iter()
+        .filter(|meta| meta.is_production_source && is_driver_path(Path::new(&meta.rel_path)))
+        .map(|meta| meta.rel_path.clone())
+        .collect();
     let violations = evaluate_zero_driver_files(&current_files);
     assert!(
         violations.is_empty(),
@@ -79,18 +79,18 @@ fn driver_file_lock_rejects_any_driver_file() {
 
 #[test]
 fn driver_files_stay_minimal_and_require_real_external_boundaries() {
-    let root = Workspace::current().0;
-    let crates_dir = root.join("crates");
-    let mut violations = Vec::new();
-    walk_driver_sources(&crates_dir, &root, &mut |rel_path, source| {
-        let Ok(file) = syn::parse_file(source) else {
-            return;
-        };
-        let current = analyze_driver_file(&file);
-        let rel = rel_path.to_string_lossy().replace('\\', "/");
-        if let Some(error) = evaluate_driver_purity(&rel, &current) {
-            violations.push(error);
+    let violations = workspace_index().with_parsed_files(|workspace| {
+        let mut violations = Vec::new();
+        for (meta, file) in workspace.production_files() {
+            if !is_driver_path(Path::new(&meta.rel_path)) {
+                continue;
+            }
+            let current = analyze_driver_file(file);
+            if let Some(error) = evaluate_driver_purity(&meta.rel_path, &current) {
+                violations.push(error);
+            }
         }
+        violations
     });
 
     assert!(
@@ -102,26 +102,31 @@ fn driver_files_stay_minimal_and_require_real_external_boundaries() {
 
 #[test]
 fn driver_files_do_not_add_pure_stateless_helpers() {
-    let root = Workspace::current().0;
-    let crates_dir = root.join("crates");
+    let helpers_by_file: Vec<(String, Vec<PureDriverHelper>)> = workspace_index()
+        .with_parsed_files(|workspace| {
+            let mut found = Vec::new();
+            for (meta, file) in workspace.production_files() {
+                if !is_driver_path(Path::new(&meta.rel_path)) {
+                    continue;
+                }
+                let helpers = collect_pure_stateless_helpers(file);
+                if !helpers.is_empty() {
+                    found.push((meta.rel_path.clone(), helpers));
+                }
+            }
+            found
+        });
+    let root = workspace_index().root();
     let mut violations = Vec::new();
-    walk_driver_sources(&crates_dir, &root, &mut |rel_path, source| {
-        let Ok(file) = syn::parse_file(source) else {
-            return;
-        };
-        let helpers = collect_pure_stateless_helpers(&file);
-        if helpers.is_empty() {
-            return;
-        }
-        let rel = rel_path.to_string_lossy().replace('\\', "/");
-        let base = load_base_pure_helpers(&root, &rel);
+    for (rel, helpers) in helpers_by_file {
+        let base = load_base_pure_helpers(root, &rel);
         for helper in helpers {
             if let Some(error) = evaluate_pure_helper(&rel, &helper, base.get(&helper.key).copied())
             {
                 violations.push(error);
             }
         }
-    });
+    }
 
     assert!(
         violations.is_empty(),
@@ -508,43 +513,6 @@ fn is_cfg_test_attrs(attrs: &[Attribute]) -> bool {
                 .replace(' ', "")
                 .contains("(test)")
     })
-}
-
-fn walk_driver_sources(dir: &Path, root: &Path, visit_file: &mut impl FnMut(&Path, &str)) {
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return;
-    };
-    let mut paths: Vec<_> = entries.flatten().map(|entry| entry.path()).collect();
-    paths.sort();
-    for path in paths {
-        let Some(name) = path.file_name().and_then(|value| value.to_str()) else {
-            continue;
-        };
-        if path.is_dir() {
-            if matches!(name, "target" | "tests" | "benches" | "examples" | "lints") {
-                continue;
-            }
-            walk_driver_sources(&path, root, visit_file);
-            continue;
-        }
-        if path.extension().and_then(|value| value.to_str()) != Some("rs")
-            || name == "build.rs"
-            || name == "tests.rs"
-            || name.ends_with("_test.rs")
-            || name.ends_with("_tests.rs")
-        {
-            continue;
-        }
-        let Ok(rel) = path.strip_prefix(root) else {
-            continue;
-        };
-        if !is_driver_path(rel) {
-            continue;
-        }
-        if let Ok(source) = std::fs::read_to_string(&path) {
-            visit_file(rel, &source);
-        }
-    }
 }
 
 fn evaluate_zero_driver_files(current: &BTreeSet<String>) -> Vec<String> {

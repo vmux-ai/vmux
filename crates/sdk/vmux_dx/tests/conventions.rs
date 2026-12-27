@@ -101,6 +101,8 @@ mod sdk_unwrap_used;
 mod shared_lock;
 #[path = "conventions/storage_layout.rs"]
 mod storage_layout;
+#[path = "conventions/support.rs"]
+mod support;
 #[path = "conventions/system_composability.rs"]
 mod system_composability;
 #[path = "conventions/system_param_arity.rs"]

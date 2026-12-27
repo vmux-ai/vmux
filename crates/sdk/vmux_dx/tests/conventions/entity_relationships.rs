@@ -7,7 +7,8 @@ use syn::{
     Attribute, GenericArgument, Item, ItemStruct, Meta, Path as SynPath, PathArguments, Token, Type,
 };
 
-use super::{Workspace, cfg_test, test_source, walk};
+use super::support::workspace_index;
+use super::{cfg_test, test_source};
 
 const FOREIGN_KEY_FIELDS: &[&str] = &[
     "session_id",
@@ -51,8 +52,7 @@ fn entity_relationships_baseline_is_permanently_retired() {
 
 #[test]
 fn feature_components_do_not_add_string_or_uuid_foreign_keys() {
-    let root = Workspace::current().0;
-    let current = collect_feature_foreign_key_sites(&root);
+    let current = collect_feature_foreign_key_sites();
     let baseline = frozen_baseline_sites();
     let violations = evaluate_foreign_key_ratchet(&current, &baseline);
 
@@ -230,24 +230,21 @@ fn evaluate_foreign_key_ratchet(
     current.difference(baseline).cloned().collect()
 }
 
-fn collect_feature_foreign_key_sites(root: &Path) -> BTreeSet<ForeignKeySite> {
-    let feature_dir = root.join("crates/product/feature");
-    let mut sites = BTreeSet::new();
-    walk(&feature_dir, &mut |path, source| {
-        if is_non_production(path) {
-            return;
+fn collect_feature_foreign_key_sites() -> BTreeSet<ForeignKeySite> {
+    workspace_index().with_parsed_files(|workspace| {
+        let mut sites = BTreeSet::new();
+        for entry in workspace.crates_walk_files() {
+            if !entry.meta.rel_path.starts_with("crates/product/feature/")
+                || is_non_production(&entry.meta.abs_path)
+            {
+                continue;
+            }
+            if let Ok(file) = entry.parsed {
+                collect_file_sites(&entry.meta.rel_path, &file.items, &mut sites);
+            }
         }
-        let rel = path
-            .strip_prefix(root)
-            .unwrap_or(path)
-            .to_string_lossy()
-            .replace('\\', "/");
-        let Ok(file) = syn::parse_file(source) else {
-            return;
-        };
-        collect_file_sites(&rel, &file.items, &mut sites);
-    });
-    sites
+        sites
+    })
 }
 
 fn is_non_production(path: &Path) -> bool {

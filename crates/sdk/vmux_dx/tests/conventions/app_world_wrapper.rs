@@ -1,9 +1,10 @@
 use std::collections::BTreeSet;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use syn::{File, Item, PathArguments, Type};
 
-use super::{Workspace, cfg_test};
+use super::cfg_test;
+use super::support::workspace_index;
 
 const ALLOWED_APP_WORLD_HOLDERS: &[(&str, &str)] = &[
     (
@@ -34,43 +35,47 @@ const ALLOWED_APP_WORLD_HOLDERS: &[(&str, &str)] = &[
 
 #[test]
 fn production_structs_do_not_wrap_app_or_world() {
-    let root = Workspace::current().0;
-    let crates_dir = root.join("crates");
-    let mut files = Vec::new();
-    collect_production_files(&crates_dir, &root, &mut files);
+    let (found, violations) = workspace_index().with_parsed_files(|workspace| {
+        let root = workspace_index().root();
+        let mut test_only_files = BTreeSet::new();
+        for (meta, file) in workspace.production_files() {
+            if meta.rel_path.starts_with("crates/sdk/vmux_test/") {
+                continue;
+            }
+            collect_cfg_test_external_modules(&file.items, &meta.abs_path, root, &mut test_only_files);
+        }
 
-    let mut test_only_files = BTreeSet::new();
-    let mut parsed_files = Vec::new();
-    for (rel, path, source) in files {
-        let Ok(file) = syn::parse_file(&source) else {
-            continue;
-        };
-        collect_cfg_test_external_modules(&file.items, &path, &root, &mut test_only_files);
-        parsed_files.push((rel, file));
-    }
+        let allowlist: BTreeSet<(String, String)> = ALLOWED_APP_WORLD_HOLDERS
+            .iter()
+            .map(|(path, name)| ((*path).to_string(), (*name).to_string()))
+            .collect();
+        let mut found = BTreeSet::new();
+        let mut violations = Vec::new();
+
+        for (meta, file) in workspace.production_files() {
+            if meta.rel_path.starts_with("crates/sdk/vmux_test/")
+                || test_only_files.contains(&meta.rel_path)
+            {
+                continue;
+            }
+            for (struct_name, field_ty) in audit_app_world_wrappers(file) {
+                let key = (meta.rel_path.clone(), struct_name.clone());
+                found.insert(key.clone());
+                if !allowlist.contains(&key) {
+                    violations.push(format!(
+                        "{}: struct `{struct_name}` holds `{field_ty}` (use Bevy systems, pure-data components, or plain helper functions instead)",
+                        meta.rel_path
+                    ));
+                }
+            }
+        }
+        (found, violations)
+    });
 
     let allowlist: BTreeSet<(String, String)> = ALLOWED_APP_WORLD_HOLDERS
         .iter()
         .map(|(path, name)| ((*path).to_string(), (*name).to_string()))
         .collect();
-    let mut found = BTreeSet::new();
-    let mut violations = Vec::new();
-
-    for (rel, file) in &parsed_files {
-        if test_only_files.contains(rel) {
-            continue;
-        }
-        for (struct_name, field_ty) in audit_app_world_wrappers(file) {
-            let key = (rel.clone(), struct_name.clone());
-            found.insert(key.clone());
-            if !allowlist.contains(&key) {
-                violations.push(format!(
-                    "{rel}: struct `{struct_name}` holds `{field_ty}` (use Bevy systems, pure-data components, or plain helper functions instead)"
-                ));
-            }
-        }
-    }
-
     let stale: Vec<String> = allowlist
         .difference(&found)
         .map(|(path, name)| format!("{path}::{name}"))
@@ -130,61 +135,6 @@ fn app_world_wrapper_audit_rejects_wrappers_and_allows_callbacks_and_tests() {
             ("WorldOwner".to_string(), "World".to_string()),
         ]
     );
-}
-
-fn collect_production_files(dir: &Path, root: &Path, out: &mut Vec<(String, PathBuf, String)>) {
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return;
-    };
-    let mut paths: Vec<_> = entries.flatten().map(|entry| entry.path()).collect();
-    paths.sort();
-    for path in paths {
-        if path.is_dir() {
-            if path
-                .file_name()
-                .and_then(|name| name.to_str())
-                .is_some_and(is_excluded_dir)
-            {
-                continue;
-            }
-            if let Ok(rel) = path.strip_prefix(root) {
-                let rel_str = rel.to_string_lossy().replace('\\', "/");
-                if rel_str == "crates/sdk/vmux_test" {
-                    continue;
-                }
-            }
-            collect_production_files(&path, root, out);
-            continue;
-        }
-        let Ok(rel) = path.strip_prefix(root) else {
-            continue;
-        };
-        if is_production_source_path(rel)
-            && let Ok(source) = std::fs::read_to_string(&path)
-        {
-            out.push((rel.to_string_lossy().replace('\\', "/"), path, source));
-        }
-    }
-}
-
-fn is_excluded_dir(name: &str) -> bool {
-    matches!(name, "target" | "tests" | "benches" | "examples" | "lints")
-}
-
-fn is_production_source_path(rel: &Path) -> bool {
-    let Some(name) = rel.file_name().and_then(|value| value.to_str()) else {
-        return false;
-    };
-    if rel.extension().and_then(|value| value.to_str()) != Some("rs")
-        || name == "build.rs"
-        || name == "tests.rs"
-        || name.ends_with("_test.rs")
-        || name.ends_with("_tests.rs")
-    {
-        return false;
-    }
-    !rel.components()
-        .any(|component| component.as_os_str().to_str().is_some_and(is_excluded_dir))
 }
 
 fn collect_cfg_test_external_modules(

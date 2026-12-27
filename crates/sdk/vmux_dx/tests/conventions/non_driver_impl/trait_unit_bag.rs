@@ -1,7 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet};
-use std::fs;
 use std::path::Path;
-use std::process::Command;
 
 use syn::parse::Parser;
 use syn::punctuated::Punctuated;
@@ -11,9 +9,9 @@ use syn::{
 };
 
 use super::cross_file::resolve_owner_file;
-use super::{Workspace, crate_dir_of, is_driver_source, walk_production_sources};
-
-const BASELINE_REL_PATH: &str = "crates/sdk/vmux_dx/tests/conventions/trait_unit_bag.baseline";
+use super::is_driver_source;
+use crate::support::ast::{cfg_requires_test, is_platform_path, is_test_only_cfg_or_test};
+use crate::support::workspace_index;
 
 #[derive(Default)]
 struct ParsedTraitFile {
@@ -42,44 +40,18 @@ struct TraitImplInfo {
 
 #[test]
 fn non_driver_unit_structs_do_not_add_private_or_non_divergent_trait_bags() {
-    let root = Workspace::current().0;
-    let baseline_path = root.join(BASELINE_REL_PATH);
-    let baseline_text = fs::read_to_string(&baseline_path).unwrap_or_else(|error| {
-        panic!("failed to read {}: {error}", baseline_path.display());
-    });
-    let baseline = parse_baseline(&baseline_text).expect("valid trait_unit_bag.baseline");
-    let current = collect_workspace_trait_unit_bags(&root);
-    let violations = evaluate_source_ratchet(&current, &baseline);
+    let violations: Vec<String> = collect_workspace_trait_unit_bags()
+        .into_iter()
+        .map(|((rel, target), count)| {
+            format!("{rel} (`{target}`): trait-on-unit-struct method bag has {count} method(s)")
+        })
+        .collect();
 
     assert!(
         violations.is_empty(),
         "private, single-impl, or non-OS-divergent trait-on-unit-struct method bags are forbidden (VMX-987); keep domain logic in private Bevy systems and reserve platform traits for genuine OS-divergent shims:\n{}",
         violations.join("\n")
     );
-}
-
-#[test]
-fn trait_unit_bag_baseline_is_sorted_valid_and_does_not_grow() {
-    let root = Workspace::current().0;
-    let baseline_path = root.join(BASELINE_REL_PATH);
-    let current_text = fs::read_to_string(&baseline_path).unwrap_or_else(|error| {
-        panic!("failed to read {}: {error}", baseline_path.display());
-    });
-    let current = parse_baseline(&current_text).expect("valid trait_unit_bag.baseline");
-    assert!(
-        current.is_empty(),
-        "{BASELINE_REL_PATH} is drained and locked at 0; do not re-add entries"
-    );
-
-    if let Some(base_text) = load_base_file(&root, BASELINE_REL_PATH) {
-        let base = parse_baseline(&base_text).expect("valid base trait_unit_bag.baseline");
-        let added = evaluate_baseline_growth(&current, &base);
-        assert!(
-            added.is_empty(),
-            "do not add or increase entries in {BASELINE_REL_PATH}; this baseline is shrink-only:\n{}",
-            added.join("\n")
-        );
-    }
 }
 
 #[test]
@@ -200,37 +172,6 @@ fn trait_unit_bag_flags_private_and_non_divergent_bags_and_allows_os_divergent_a
     assert!(collect_crate_trait_unit_bags("crates/demo", &allowed).is_empty());
 }
 
-#[test]
-fn trait_unit_bag_ratchet_allows_shrinking_and_rejects_growth() {
-    let baseline = parse_baseline("crates/a/src/p.rs|Foo::Bar|2\ncrates/b/src/p.rs|Baz::Qux|1\n")
-        .expect("valid baseline");
-
-    let shrunk = BTreeMap::from([(("crates/a/src/p.rs".to_string(), "Foo::Bar".to_string()), 1)]);
-    assert!(evaluate_source_ratchet(&shrunk, &baseline).is_empty());
-
-    let grown = BTreeMap::from([
-        (("crates/a/src/p.rs".to_string(), "Foo::Bar".to_string()), 3),
-        (
-            ("crates/c/src/p.rs".to_string(), "New::Unit".to_string()),
-            1,
-        ),
-    ]);
-    assert_eq!(evaluate_source_ratchet(&grown, &baseline).len(), 2);
-
-    let shrunk_base = parse_baseline("crates/a/src/p.rs|Foo::Bar|1\n").expect("valid shrunk");
-    assert!(evaluate_baseline_growth(&shrunk_base, &baseline).is_empty());
-
-    let grown_base = parse_baseline(
-        "crates/a/src/p.rs|Foo::Bar|3\ncrates/b/src/p.rs|Baz::Qux|1\ncrates/c/src/p.rs|New::Unit|1\n",
-    )
-    .expect("valid grown");
-    assert_eq!(evaluate_baseline_growth(&grown_base, &baseline).len(), 2);
-
-    assert!(parse_baseline("crates/b/src/p.rs|B::U|1\ncrates/a/src/p.rs|A::U|1\n").is_err());
-    assert!(parse_baseline("crates/a/src/p.rs|A::U|0\n").is_err());
-    assert!(parse_baseline("crates/a/src/p.rs|A::U\n").is_err());
-}
-
 fn parse_fixture_crate(sources: &[(&str, &str)]) -> BTreeMap<String, ParsedTraitFile> {
     let mut files = BTreeMap::new();
     for (rel, source) in sources {
@@ -243,23 +184,22 @@ fn parse_fixture_crate(sources: &[(&str, &str)]) -> BTreeMap<String, ParsedTrait
     files
 }
 
-fn collect_workspace_trait_unit_bags(root: &Path) -> BTreeMap<(String, String), usize> {
-    let mut crates: BTreeMap<String, BTreeMap<String, ParsedTraitFile>> = BTreeMap::new();
-    walk_production_sources(&root.join("crates"), root, &mut |rel_path, source| {
-        let Ok(file) = syn::parse_file(source) else {
-            return;
-        };
-        let rel = rel_path.to_string_lossy().replace('\\', "/");
-        let crate_dir = crate_dir_of(&rel);
-        let parsed = parse_trait_file(&file, is_driver_source(rel_path));
-        crates.entry(crate_dir).or_default().insert(rel, parsed);
-    });
-
-    let mut counts = BTreeMap::new();
-    for (crate_dir, files) in &crates {
-        counts.extend(collect_crate_trait_unit_bags(crate_dir, files));
-    }
-    counts
+fn collect_workspace_trait_unit_bags() -> BTreeMap<(String, String), usize> {
+    workspace_index().with_parsed_files(|workspace| {
+        let mut crates: BTreeMap<String, BTreeMap<String, ParsedTraitFile>> = BTreeMap::new();
+        for (meta, file) in workspace.production_files() {
+            let parsed = parse_trait_file(file, is_driver_source(Path::new(&meta.rel_path)));
+            crates
+                .entry(meta.crate_root.clone())
+                .or_default()
+                .insert(meta.rel_path.clone(), parsed);
+        }
+        let mut counts = BTreeMap::new();
+        for (crate_dir, files) in &crates {
+            counts.extend(collect_crate_trait_unit_bags(crate_dir, files));
+        }
+        counts
+    })
 }
 
 fn collect_crate_trait_unit_bags(
@@ -371,7 +311,7 @@ fn parse_trait_file(file: &File, is_driver: bool) -> ParsedTraitFile {
         is_driver,
         ..Default::default()
     };
-    if is_test_only_cfg(&file.attrs) {
+    if is_test_only_cfg_or_test(&file.attrs) {
         return parsed;
     }
     collect_items(&file.items, &mut parsed);
@@ -381,34 +321,34 @@ fn parse_trait_file(file: &File, is_driver: bool) -> ParsedTraitFile {
 fn collect_items(items: &[Item], parsed: &mut ParsedTraitFile) {
     for item in items {
         match item {
-            Item::Mod(module) if !is_test_only_cfg(&module.attrs) => {
+            Item::Mod(module) if !is_test_only_cfg_or_test(&module.attrs) => {
                 if module.content.is_none() && attrs_reference_os_cfg(&module.attrs) {
                     parsed.os_gated_child_mods.insert(module.ident.to_string());
                 } else if let Some((_, nested)) = &module.content {
                     collect_items(nested, parsed);
                 }
             }
-            Item::Struct(item_struct) if !is_test_only_cfg(&item_struct.attrs) => {
+            Item::Struct(item_struct) if !is_test_only_cfg_or_test(&item_struct.attrs) => {
                 let name = item_struct.ident.to_string();
                 if matches!(item_struct.fields, Fields::Unit) {
                     parsed.unit_structs.insert(name.clone());
                 }
                 parsed.defined_types.insert(name);
             }
-            Item::Enum(item_enum) if !is_test_only_cfg(&item_enum.attrs) => {
+            Item::Enum(item_enum) if !is_test_only_cfg_or_test(&item_enum.attrs) => {
                 parsed.defined_types.insert(item_enum.ident.to_string());
             }
-            Item::Union(item_union) if !is_test_only_cfg(&item_union.attrs) => {
+            Item::Union(item_union) if !is_test_only_cfg_or_test(&item_union.attrs) => {
                 parsed.defined_types.insert(item_union.ident.to_string());
             }
-            Item::Type(item_type) if !is_test_only_cfg(&item_type.attrs) => {
+            Item::Type(item_type) if !is_test_only_cfg_or_test(&item_type.attrs) => {
                 parsed.defined_types.insert(item_type.ident.to_string());
             }
-            Item::Trait(item_trait) if !is_test_only_cfg(&item_trait.attrs) => {
+            Item::Trait(item_trait) if !is_test_only_cfg_or_test(&item_trait.attrs) => {
                 record_trait_def(item_trait, parsed);
             }
             Item::Impl(item_impl)
-                if !is_test_only_cfg(&item_impl.attrs) && item_impl.trait_.is_some() =>
+                if !is_test_only_cfg_or_test(&item_impl.attrs) && item_impl.trait_.is_some() =>
             {
                 record_trait_impl(item_impl, parsed);
             }
@@ -425,7 +365,7 @@ fn record_trait_def(item_trait: &ItemTrait, parsed: &mut ParsedTraitFile) {
             matches!(
                 member,
                 TraitItem::Fn(func)
-                    if func.default.is_some() && !is_test_only_cfg(&func.attrs)
+                    if func.default.is_some() && !is_test_only_cfg_or_test(&func.attrs)
             )
         })
         .count();
@@ -458,7 +398,7 @@ fn record_trait_impl(item_impl: &ItemImpl, parsed: &mut ParsedTraitFile) {
         .filter(|member| {
             matches!(
                 member,
-                ImplItem::Fn(func) if !is_test_only_cfg(&func.attrs)
+                ImplItem::Fn(func) if !is_test_only_cfg_or_test(&func.attrs)
             )
         })
         .count();
@@ -484,16 +424,6 @@ fn impl_type_target(ty: &Type) -> Option<(String, bool)> {
         Type::Paren(paren) => impl_type_target(&paren.elem),
         _ => None,
     }
-}
-
-fn is_platform_path(rel: &Path) -> bool {
-    let mut components = rel.components().filter_map(|c| c.as_os_str().to_str());
-    while let Some(part) = components.next() {
-        if part == "src" {
-            return matches!(components.next(), Some("platform.rs" | "platform"));
-        }
-    }
-    false
 }
 
 fn is_exempt_framework_trait(name: &str) -> bool {
@@ -635,182 +565,4 @@ fn meta_references_os(meta: &Meta) -> bool {
             items.iter().any(meta_references_os)
         }
     }
-}
-
-fn is_test_only_cfg(attrs: &[Attribute]) -> bool {
-    attrs.iter().any(|attr| {
-        if attr.path().is_ident("test") {
-            return true;
-        }
-        if !attr.path().is_ident("cfg") {
-            return false;
-        }
-        let Meta::List(list) = &attr.meta else {
-            return false;
-        };
-        let parser = Punctuated::<Meta, Token![,]>::parse_terminated;
-        let Ok(items) = parser.parse2(list.tokens.clone()) else {
-            return false;
-        };
-        items.len() == 1 && cfg_requires_test(&items[0])
-    })
-}
-
-fn cfg_requires_test(meta: &Meta) -> bool {
-    if meta.path().is_ident("test") {
-        return true;
-    }
-    let Meta::List(list) = meta else {
-        return false;
-    };
-    if list.path.is_ident("not") {
-        return false;
-    }
-    let parser = Punctuated::<Meta, Token![,]>::parse_terminated;
-    let Ok(items) = parser.parse2(list.tokens.clone()) else {
-        return false;
-    };
-    if list.path.is_ident("all") {
-        return items.iter().any(cfg_requires_test);
-    }
-    if list.path.is_ident("any") {
-        return !items.is_empty() && items.iter().all(cfg_requires_test);
-    }
-    false
-}
-
-fn evaluate_source_ratchet(
-    current: &BTreeMap<(String, String), usize>,
-    baseline: &BTreeMap<(String, String), usize>,
-) -> Vec<String> {
-    let mut violations = Vec::new();
-    for (key, &count) in current {
-        let allowed = baseline.get(key).copied().unwrap_or(0);
-        if count > allowed {
-            violations.push(format!(
-                "{} (`{}`): trait-on-unit-struct method bag has {count} method(s), baseline allows {allowed}",
-                key.0, key.1
-            ));
-        }
-    }
-    violations
-}
-
-fn evaluate_baseline_growth(
-    current: &BTreeMap<(String, String), usize>,
-    base: &BTreeMap<(String, String), usize>,
-) -> Vec<String> {
-    let mut violations = Vec::new();
-    for (key, &count) in current {
-        match lookup_base_entry(key, current, base) {
-            None => violations.push(format!(
-                "{} (`{}`): new baseline entry (methods {count})",
-                key.0, key.1
-            )),
-            Some(base_count) if count > base_count => violations.push(format!(
-                "{} (`{}`): baseline method count increased from {base_count} to {count}",
-                key.0, key.1
-            )),
-            Some(_) => {}
-        }
-    }
-    violations
-}
-
-fn lookup_base_entry(
-    key: &(String, String),
-    current: &BTreeMap<(String, String), usize>,
-    base: &BTreeMap<(String, String), usize>,
-) -> Option<usize> {
-    if let Some(&count) = base.get(key) {
-        return Some(count);
-    }
-    let rest = key.0.strip_prefix("crates/sdk/")?;
-    for old_prefix in ["crates/product/", "crates/product/feature/"] {
-        let old_key = (format!("{old_prefix}{rest}"), key.1.clone());
-        if !current.contains_key(&old_key)
-            && let Some(&count) = base.get(&old_key)
-        {
-            return Some(count);
-        }
-    }
-    None
-}
-
-fn parse_baseline(content: &str) -> Result<BTreeMap<(String, String), usize>, String> {
-    let mut entries = BTreeMap::new();
-    let mut previous: Option<&str> = None;
-    for (index, raw_line) in content.lines().enumerate() {
-        let line = raw_line.trim();
-        if line.is_empty() {
-            continue;
-        }
-        let parts: Vec<&str> = line.split('|').collect();
-        if parts.len() != 3 || parts[0].is_empty() || parts[1].is_empty() {
-            return Err(format!(
-                "line {}: invalid baseline entry `{line}` (expected `<path>|<trait>::<type>|<count>`)",
-                index + 1
-            ));
-        }
-        let count: usize = parts[2].parse().map_err(|_| {
-            format!(
-                "line {}: invalid count `{}` in `{line}`",
-                index + 1,
-                parts[2]
-            )
-        })?;
-        if count == 0 {
-            return Err(format!(
-                "line {}: baseline count must be > 0 for `{}|{}`",
-                index + 1,
-                parts[0],
-                parts[1]
-            ));
-        }
-        if let Some(prev) = previous
-            && line <= prev
-        {
-            return Err(format!(
-                "line {}: baseline must be strictly sorted and deduplicated (`{line}` after `{prev}`)",
-                index + 1
-            ));
-        }
-        previous = Some(line);
-        let key = (parts[0].to_string(), parts[1].to_string());
-        if entries.insert(key, count).is_some() {
-            return Err(format!(
-                "line {}: duplicate baseline key `{}|{}`",
-                index + 1,
-                parts[0],
-                parts[1]
-            ));
-        }
-    }
-    Ok(entries)
-}
-
-fn load_base_file(root: &Path, rel: &str) -> Option<String> {
-    let base_ref = resolve_base_ref(root);
-    let output = Command::new("git")
-        .args(["show", &format!("{base_ref}:{rel}")])
-        .current_dir(root)
-        .output()
-        .ok()?;
-    if output.status.success() {
-        return String::from_utf8(output.stdout).ok();
-    }
-    None
-}
-
-fn resolve_base_ref(root: &Path) -> String {
-    Command::new("git")
-        .args(["merge-base", "origin/main", "HEAD"])
-        .current_dir(root)
-        .output()
-        .ok()
-        .filter(|out| out.status.success())
-        .and_then(|out| String::from_utf8(out.stdout).ok())
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| String::from("origin/main"))
 }

@@ -1,20 +1,20 @@
 use std::collections::{BTreeMap, BTreeSet};
-use std::fs;
-use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::path::Path;
 
 use quote::ToTokens;
 use syn::parse::Parser;
 use syn::punctuated::Punctuated;
 use syn::visit::{self, Visit};
 use syn::{
-    Abi, Attribute, Expr, ExprLit, File, ForeignItem, ImplItem, Item, ItemMod, Lit, Meta,
-    Path as SynPath, Stmt, Token, TraitItem, UseTree,
+    Abi, Attribute, Expr, ExprLit, File, ForeignItem, ImplItem, Item, ItemMod, ItemUse, Lit, Macro,
+    Meta, Path as SynPath, Stmt, Token, TraitItem, UseTree,
 };
 
-use super::Workspace;
-
-const BASELINE_REL_PATH: &str = "crates/sdk/vmux_dx/tests/conventions/platform_purity.baseline";
+use super::support::ast::{
+    cfg_requires_test, expr_attrs, foreign_item_attrs, has_test_attr, impl_item_attrs,
+    is_platform_path, is_test_only_cfg, item_attrs, stmt_attrs, trait_item_attrs,
+};
+use super::support::workspace_index;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum PlatformPurityKind {
@@ -29,16 +29,6 @@ impl PlatformPurityKind {
             Self::MissingOsMarker => "missing_os_marker",
         }
     }
-
-    fn parse(raw: &str) -> Result<Self, String> {
-        match raw {
-            "forbidden_io" => Ok(Self::ForbiddenIo),
-            "missing_os_marker" => Ok(Self::MissingOsMarker),
-            _ => Err(format!(
-                "unknown platform purity kind `{raw}` (expected `forbidden_io` or `missing_os_marker`)"
-            )),
-        }
-    }
 }
 
 #[derive(Default)]
@@ -49,41 +39,21 @@ struct PlatformFileAnalysis {
 
 #[test]
 fn platform_modules_contain_only_genuine_os_or_ffi_boundaries() {
-    let root = Workspace::current().0;
-    let baseline_path = root.join(BASELINE_REL_PATH);
-    let baseline_text = fs::read_to_string(&baseline_path).unwrap_or_else(|error| {
-        panic!("failed to read {}: {error}", baseline_path.display());
-    });
-    let baseline = parse_baseline(&baseline_text).expect("valid platform_purity.baseline");
-    let current = collect_workspace_platform_purity(&root);
-    let violations = evaluate_source_ratchet(&current, &baseline);
+    let violations: Vec<String> = collect_workspace_platform_purity()
+        .into_iter()
+        .map(|((rel, kind), count)| {
+            format!(
+                "{rel} [{}]: found {count} platform purity violation(s)",
+                kind.as_str()
+            )
+        })
+        .collect();
 
     assert!(
         violations.is_empty(),
         "src/platform.rs and src/platform/** are reserved strictly for genuine OS/FFI shims (VMX-987); do not place cross-platform domain/IO services (rusqlite/reqwest/axum/quinn/hyper or pure std::fs) inside src/platform/:\n{}",
         violations.join("\n")
     );
-}
-
-#[test]
-fn platform_purity_baseline_is_sorted_valid_and_does_not_grow() {
-    let root = Workspace::current().0;
-    let baseline_path = root.join(BASELINE_REL_PATH);
-    let current_text = fs::read_to_string(&baseline_path).unwrap_or_else(|error| {
-        panic!("failed to read {}: {error}", baseline_path.display());
-    });
-    let current = parse_baseline(&current_text).expect("valid platform_purity.baseline");
-    assert!(current.is_empty());
-
-    if let Some(base_text) = load_base_file(&root, BASELINE_REL_PATH) {
-        let base = parse_baseline(&base_text).expect("valid base platform_purity.baseline");
-        let added = evaluate_baseline_growth(&current, &base);
-        assert!(
-            added.is_empty(),
-            "do not add or increase entries in {BASELINE_REL_PATH}; this baseline is shrink-only:\n{}",
-            added.join("\n")
-        );
-    }
 }
 
 #[test]
@@ -163,65 +133,6 @@ fn platform_purity_rejects_cross_platform_services_and_accepts_genuine_os_shims(
         );
         assert_eq!(analysis.forbidden_io_count, 0);
     }
-}
-
-#[test]
-fn platform_purity_ratchet_allows_shrinking_and_rejects_growth() {
-    let baseline = parse_baseline(
-        "crates/a/src/platform.rs|forbidden_io|2\ncrates/a/src/platform.rs|missing_os_marker|1\ncrates/b/src/platform/fs.rs|missing_os_marker|1\n",
-    )
-    .expect("valid baseline");
-
-    let shrunk = BTreeMap::from([(
-        (
-            "crates/a/src/platform.rs".to_string(),
-            PlatformPurityKind::ForbiddenIo,
-        ),
-        1,
-    )]);
-    assert!(evaluate_source_ratchet(&shrunk, &baseline).is_empty());
-
-    let grown = BTreeMap::from([
-        (
-            (
-                "crates/a/src/platform.rs".to_string(),
-                PlatformPurityKind::ForbiddenIo,
-            ),
-            3,
-        ),
-        (
-            (
-                "crates/c/src/platform/db.rs".to_string(),
-                PlatformPurityKind::MissingOsMarker,
-            ),
-            1,
-        ),
-    ]);
-    let violations = evaluate_source_ratchet(&grown, &baseline);
-    assert_eq!(violations.len(), 2);
-
-    let shrunk_baseline =
-        parse_baseline("crates/a/src/platform.rs|forbidden_io|1\n").expect("valid shrunk");
-    assert!(evaluate_baseline_growth(&shrunk_baseline, &baseline).is_empty());
-
-    let grown_baseline = parse_baseline(
-        "crates/a/src/platform.rs|forbidden_io|3\ncrates/a/src/platform.rs|missing_os_marker|1\ncrates/b/src/platform/fs.rs|missing_os_marker|1\ncrates/c/src/platform/db.rs|forbidden_io|1\n",
-    )
-    .expect("valid grown");
-    assert_eq!(
-        evaluate_baseline_growth(&grown_baseline, &baseline).len(),
-        2
-    );
-
-    assert!(
-        parse_baseline(
-            "crates/b/src/platform.rs|forbidden_io|1\ncrates/a/src/platform.rs|forbidden_io|1\n"
-        )
-        .is_err()
-    );
-    assert!(parse_baseline("crates/a/src/platform.rs|forbidden_io|0\n").is_err());
-    assert!(parse_baseline("crates/a/src/platform.rs|other|1\n").is_err());
-    assert!(parse_baseline("crates/a/src/lib.rs|missing_os_marker|1\n").is_err());
 
     for (path, expected) in [
         ("crates/a/src/platform/macos.rs", true),
@@ -278,9 +189,13 @@ fn platform_purity_propagates_os_gating_to_nested_os_modules() {
             "pub(crate) fn client() -> reqwest::Client { reqwest::Client::new() }",
         ),
     ];
-    let files: BTreeMap<String, File> = entries
+    let parsed: Vec<(String, File)> = entries
         .into_iter()
         .map(|(path, src)| (path.to_string(), syn::parse_file(src).expect(path)))
+        .collect();
+    let files: BTreeMap<&str, &File> = parsed
+        .iter()
+        .map(|(path, file)| (path.as_str(), file))
         .collect();
 
     let counts = collect_platform_purity_from_files(&files);
@@ -305,31 +220,28 @@ fn platform_purity_propagates_os_gating_to_nested_os_modules() {
     );
 }
 
-fn collect_workspace_platform_purity(root: &Path) -> BTreeMap<(String, PlatformPurityKind), usize> {
-    let mut parsed_files: BTreeMap<String, File> = BTreeMap::new();
-    walk_production_sources(&root.join("crates"), root, &mut |rel_path, source| {
-        if !is_platform_path(rel_path) {
-            return;
+fn collect_workspace_platform_purity() -> BTreeMap<(String, PlatformPurityKind), usize> {
+    workspace_index().with_parsed_files(|workspace| {
+        let mut parsed_files: BTreeMap<&str, &File> = BTreeMap::new();
+        for (meta, file) in workspace.production_files() {
+            if is_platform_path(Path::new(&meta.rel_path)) {
+                parsed_files.insert(&meta.rel_path, file);
+            }
         }
-        if let Ok(file) = syn::parse_file(source) {
-            let rel = rel_path.to_string_lossy().replace('\\', "/");
-            parsed_files.insert(rel, file);
-        }
-    });
-
-    collect_platform_purity_from_files(&parsed_files)
+        collect_platform_purity_from_files(&parsed_files)
+    })
 }
 
 fn collect_platform_purity_from_files(
-    parsed_files: &BTreeMap<String, File>,
+    parsed_files: &BTreeMap<&str, &File>,
 ) -> BTreeMap<(String, PlatformPurityKind), usize> {
     let os_gated_stubs = collect_os_gated_stub_paths(parsed_files);
     let mut counts = BTreeMap::new();
-    for (rel, file) in parsed_files {
+    for (&rel, &file) in parsed_files {
         let analysis = analyze_platform_file(file);
         if analysis.forbidden_io_count > 0 {
             counts.insert(
-                (rel.clone(), PlatformPurityKind::ForbiddenIo),
+                (rel.to_string(), PlatformPurityKind::ForbiddenIo),
                 analysis.forbidden_io_count,
             );
         }
@@ -337,7 +249,7 @@ fn collect_platform_purity_from_files(
             && !os_gated_stubs.contains(rel)
             && !is_os_target_path(Path::new(rel))
         {
-            counts.insert((rel.clone(), PlatformPurityKind::MissingOsMarker), 1);
+            counts.insert((rel.to_string(), PlatformPurityKind::MissingOsMarker), 1);
         }
     }
     counts
@@ -372,9 +284,9 @@ fn is_os_target_path(rel: &Path) -> bool {
     })
 }
 
-fn collect_os_gated_stub_paths(files: &BTreeMap<String, File>) -> BTreeSet<String> {
+fn collect_os_gated_stub_paths(files: &BTreeMap<&str, &File>) -> BTreeSet<String> {
     let mut gated_prefixes = Vec::new();
-    for (rel, file) in files {
+    for (&rel, &file) in files {
         let Some(parent_dir) = rel.strip_suffix(".rs") else {
             continue;
         };
@@ -392,10 +304,10 @@ fn collect_os_gated_stub_paths(files: &BTreeMap<String, File>) -> BTreeSet<Strin
     }
 
     let mut stubs = BTreeSet::new();
-    for rel in files.keys() {
+    for &rel in files.keys() {
         for prefix in &gated_prefixes {
-            if rel == &format!("{prefix}.rs") || rel.starts_with(&format!("{prefix}/")) {
-                stubs.insert(rel.clone());
+            if rel == format!("{prefix}.rs") || rel.starts_with(&format!("{prefix}/")) {
+                stubs.insert(rel.to_string());
             }
         }
     }
@@ -426,10 +338,7 @@ impl PlatformPurityVisitor {
                 if root_ident.is_none() && is_forbidden_io_crate(&ident) {
                     self.forbidden_io_count += 1;
                 }
-                if is_os_marker_ident(&ident) {
-                    self.has_os_marker = true;
-                }
-                if root == "std" && ident == "os" {
+                if is_os_marker_ident(&ident) || (root == "std" && ident == "os") {
                     self.has_os_marker = true;
                 }
                 self.inspect_use_tree(&path.tree, Some(root));
@@ -464,18 +373,16 @@ impl PlatformPurityVisitor {
 
 impl<'ast> Visit<'ast> for PlatformPurityVisitor {
     fn visit_file(&mut self, file: &'ast File) {
-        if is_test_only_cfg(&file.attrs) {
-            return;
+        if !is_test_only_cfg(&file.attrs) {
+            visit::visit_file(self, file);
         }
-        visit::visit_file(self, file);
     }
 
     fn visit_item(&mut self, item: &'ast Item) {
         let attrs = item_attrs(item);
-        if is_test_only_cfg(attrs) || has_test_attr(attrs) {
-            return;
+        if !is_test_only_cfg(attrs) && !has_test_attr(attrs) {
+            visit::visit_item(self, item);
         }
-        visit::visit_item(self, item);
     }
 
     fn visit_item_mod(&mut self, module: &'ast ItemMod) {
@@ -491,7 +398,7 @@ impl<'ast> Visit<'ast> for PlatformPurityVisitor {
         visit::visit_item_mod(self, module);
     }
 
-    fn visit_item_use(&mut self, item: &'ast syn::ItemUse) {
+    fn visit_item_use(&mut self, item: &'ast ItemUse) {
         if is_test_only_cfg(&item.attrs) || has_test_attr(&item.attrs) {
             return;
         }
@@ -514,18 +421,16 @@ impl<'ast> Visit<'ast> for PlatformPurityVisitor {
 
     fn visit_impl_item(&mut self, item: &'ast ImplItem) {
         let attrs = impl_item_attrs(item);
-        if is_test_only_cfg(attrs) || has_test_attr(attrs) {
-            return;
+        if !is_test_only_cfg(attrs) && !has_test_attr(attrs) {
+            visit::visit_impl_item(self, item);
         }
-        visit::visit_impl_item(self, item);
     }
 
     fn visit_trait_item(&mut self, item: &'ast TraitItem) {
         let attrs = trait_item_attrs(item);
-        if is_test_only_cfg(attrs) || has_test_attr(attrs) {
-            return;
+        if !is_test_only_cfg(attrs) && !has_test_attr(attrs) {
+            visit::visit_trait_item(self, item);
         }
-        visit::visit_trait_item(self, item);
     }
 
     fn visit_foreign_item(&mut self, item: &'ast ForeignItem) {
@@ -537,23 +442,15 @@ impl<'ast> Visit<'ast> for PlatformPurityVisitor {
     }
 
     fn visit_stmt(&mut self, stmt: &'ast Stmt) {
-        let attrs = match stmt {
-            Stmt::Local(local) => local.attrs.as_slice(),
-            Stmt::Macro(stmt_macro) => stmt_macro.attrs.as_slice(),
-            Stmt::Expr(expr, _) => expr_attrs(expr),
-            Stmt::Item(_) => &[],
-        };
-        if is_test_only_cfg(attrs) {
-            return;
+        if !is_test_only_cfg(stmt_attrs(stmt)) {
+            visit::visit_stmt(self, stmt);
         }
-        visit::visit_stmt(self, stmt);
     }
 
     fn visit_expr(&mut self, expr: &'ast Expr) {
-        if is_test_only_cfg(expr_attrs(expr)) {
-            return;
+        if !is_test_only_cfg(expr_attrs(expr)) {
+            visit::visit_expr(self, expr);
         }
-        visit::visit_expr(self, expr);
     }
 
     fn visit_attribute(&mut self, attr: &'ast Attribute) {
@@ -585,7 +482,7 @@ impl<'ast> Visit<'ast> for PlatformPurityVisitor {
         visit::visit_path(self, path);
     }
 
-    fn visit_macro(&mut self, mac: &'ast syn::Macro) {
+    fn visit_macro(&mut self, mac: &'ast Macro) {
         let text = mac.to_token_stream().to_string();
         if text.contains("objc2")
             || text.contains("libc")
@@ -679,321 +576,6 @@ fn meta_references_os(meta: &Meta) -> bool {
                 return false;
             };
             items.iter().any(meta_references_os)
-        }
-    }
-}
-
-fn is_platform_path(rel: &Path) -> bool {
-    let mut components = rel.components().filter_map(|c| c.as_os_str().to_str());
-    while let Some(part) = components.next() {
-        if part == "src" {
-            return matches!(components.next(), Some("platform.rs" | "platform"));
-        }
-    }
-    false
-}
-
-fn evaluate_source_ratchet(
-    current: &BTreeMap<(String, PlatformPurityKind), usize>,
-    baseline: &BTreeMap<(String, PlatformPurityKind), usize>,
-) -> Vec<String> {
-    let mut violations = Vec::new();
-    for (key, &count) in current {
-        let allowed = baseline.get(key).copied().unwrap_or(0);
-        if count > allowed {
-            violations.push(format!(
-                "{} [{}]: found {count} platform purity violation(s), baseline allows {allowed}",
-                key.0,
-                key.1.as_str()
-            ));
-        }
-    }
-    violations
-}
-
-fn evaluate_baseline_growth(
-    current: &BTreeMap<(String, PlatformPurityKind), usize>,
-    base: &BTreeMap<(String, PlatformPurityKind), usize>,
-) -> Vec<String> {
-    let mut violations = Vec::new();
-    for (key, &count) in current {
-        match base.get(key).copied() {
-            None => violations.push(format!(
-                "{} [{}]: new baseline entry (count {count})",
-                key.0,
-                key.1.as_str()
-            )),
-            Some(base_count) if count > base_count => violations.push(format!(
-                "{} [{}]: baseline count increased from {base_count} to {count}",
-                key.0,
-                key.1.as_str()
-            )),
-            Some(_) => {}
-        }
-    }
-    violations
-}
-
-fn parse_baseline(content: &str) -> Result<BTreeMap<(String, PlatformPurityKind), usize>, String> {
-    let mut entries = BTreeMap::new();
-    let mut previous: Option<&str> = None;
-    for (index, raw_line) in content.lines().enumerate() {
-        let line = raw_line.trim();
-        if line.is_empty() {
-            continue;
-        }
-        let parts: Vec<&str> = line.split('|').collect();
-        if parts.len() != 3 || parts[0].is_empty() {
-            return Err(format!(
-                "line {}: invalid baseline entry `{line}` (expected `<path>|<kind>|<count>`)",
-                index + 1
-            ));
-        }
-        let path = parts[0];
-        if !is_platform_path(Path::new(path)) {
-            return Err(format!(
-                "line {}: non-platform path must not appear in platform_purity.baseline: `{path}`",
-                index + 1
-            ));
-        }
-        let kind = PlatformPurityKind::parse(parts[1])
-            .map_err(|error| format!("line {}: {error} in `{line}`", index + 1))?;
-        let count: usize = parts[2].parse().map_err(|_| {
-            format!(
-                "line {}: invalid count `{}` in `{line}`",
-                index + 1,
-                parts[2]
-            )
-        })?;
-        if count == 0 {
-            return Err(format!(
-                "line {}: baseline count must be > 0 for `{path}|{}`",
-                index + 1,
-                kind.as_str()
-            ));
-        }
-        if let Some(prev) = previous
-            && line <= prev
-        {
-            return Err(format!(
-                "line {}: baseline must be strictly sorted and deduplicated (`{line}` after `{prev}`)",
-                index + 1
-            ));
-        }
-        previous = Some(line);
-        let key = (path.to_string(), kind);
-        if entries.insert(key, count).is_some() {
-            return Err(format!(
-                "line {}: duplicate baseline key `{path}|{}`",
-                index + 1,
-                kind.as_str()
-            ));
-        }
-    }
-    Ok(entries)
-}
-
-fn load_base_file(root: &Path, rel: &str) -> Option<String> {
-    let base_ref = resolve_base_ref(root);
-    let output = Command::new("git")
-        .args(["show", &format!("{base_ref}:{rel}")])
-        .current_dir(root)
-        .output()
-        .ok()?;
-    if output.status.success() {
-        return String::from_utf8(output.stdout).ok();
-    }
-    None
-}
-
-fn resolve_base_ref(root: &Path) -> String {
-    Command::new("git")
-        .args(["merge-base", "origin/main", "HEAD"])
-        .current_dir(root)
-        .output()
-        .ok()
-        .filter(|out| out.status.success())
-        .and_then(|out| String::from_utf8(out.stdout).ok())
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| String::from("origin/main"))
-}
-
-fn item_attrs(item: &Item) -> &[Attribute] {
-    match item {
-        Item::Const(node) => &node.attrs,
-        Item::Enum(node) => &node.attrs,
-        Item::ExternCrate(node) => &node.attrs,
-        Item::Fn(node) => &node.attrs,
-        Item::ForeignMod(node) => &node.attrs,
-        Item::Impl(node) => &node.attrs,
-        Item::Macro(node) => &node.attrs,
-        Item::Mod(node) => &node.attrs,
-        Item::Static(node) => &node.attrs,
-        Item::Struct(node) => &node.attrs,
-        Item::Trait(node) => &node.attrs,
-        Item::TraitAlias(node) => &node.attrs,
-        Item::Type(node) => &node.attrs,
-        Item::Union(node) => &node.attrs,
-        Item::Use(node) => &node.attrs,
-        _ => &[],
-    }
-}
-
-fn impl_item_attrs(item: &ImplItem) -> &[Attribute] {
-    match item {
-        ImplItem::Const(node) => &node.attrs,
-        ImplItem::Fn(node) => &node.attrs,
-        ImplItem::Type(node) => &node.attrs,
-        ImplItem::Macro(node) => &node.attrs,
-        _ => &[],
-    }
-}
-
-fn trait_item_attrs(item: &TraitItem) -> &[Attribute] {
-    match item {
-        TraitItem::Const(node) => &node.attrs,
-        TraitItem::Fn(node) => &node.attrs,
-        TraitItem::Type(node) => &node.attrs,
-        TraitItem::Macro(node) => &node.attrs,
-        _ => &[],
-    }
-}
-
-fn foreign_item_attrs(item: &ForeignItem) -> &[Attribute] {
-    match item {
-        ForeignItem::Fn(node) => &node.attrs,
-        ForeignItem::Static(node) => &node.attrs,
-        ForeignItem::Type(node) => &node.attrs,
-        ForeignItem::Macro(node) => &node.attrs,
-        _ => &[],
-    }
-}
-
-fn expr_attrs(expr: &Expr) -> &[Attribute] {
-    match expr {
-        Expr::Array(node) => &node.attrs,
-        Expr::Assign(node) => &node.attrs,
-        Expr::Async(node) => &node.attrs,
-        Expr::Await(node) => &node.attrs,
-        Expr::Binary(node) => &node.attrs,
-        Expr::Block(node) => &node.attrs,
-        Expr::Break(node) => &node.attrs,
-        Expr::Call(node) => &node.attrs,
-        Expr::Cast(node) => &node.attrs,
-        Expr::Closure(node) => &node.attrs,
-        Expr::Const(node) => &node.attrs,
-        Expr::Continue(node) => &node.attrs,
-        Expr::Field(node) => &node.attrs,
-        Expr::ForLoop(node) => &node.attrs,
-        Expr::Group(node) => &node.attrs,
-        Expr::If(node) => &node.attrs,
-        Expr::Index(node) => &node.attrs,
-        Expr::Let(node) => &node.attrs,
-        Expr::Lit(node) => &node.attrs,
-        Expr::Loop(node) => &node.attrs,
-        Expr::Macro(node) => &node.attrs,
-        Expr::Match(node) => &node.attrs,
-        Expr::MethodCall(node) => &node.attrs,
-        Expr::Paren(node) => &node.attrs,
-        Expr::Path(node) => &node.attrs,
-        Expr::Range(node) => &node.attrs,
-        Expr::Reference(node) => &node.attrs,
-        Expr::Repeat(node) => &node.attrs,
-        Expr::Return(node) => &node.attrs,
-        Expr::Struct(node) => &node.attrs,
-        Expr::Try(node) => &node.attrs,
-        Expr::TryBlock(node) => &node.attrs,
-        Expr::Tuple(node) => &node.attrs,
-        Expr::Unary(node) => &node.attrs,
-        Expr::Unsafe(node) => &node.attrs,
-        Expr::While(node) => &node.attrs,
-        Expr::Yield(node) => &node.attrs,
-        _ => &[],
-    }
-}
-
-fn has_test_attr(attrs: &[Attribute]) -> bool {
-    attrs.iter().any(|attr| {
-        attr.path()
-            .segments
-            .last()
-            .is_some_and(|segment| segment.ident == "test")
-    })
-}
-
-fn is_test_only_cfg(attrs: &[Attribute]) -> bool {
-    attrs.iter().any(|attr| {
-        if !attr.path().is_ident("cfg") {
-            return false;
-        }
-        let Meta::List(list) = &attr.meta else {
-            return false;
-        };
-        let parser = Punctuated::<Meta, Token![,]>::parse_terminated;
-        let Ok(items) = parser.parse2(list.tokens.clone()) else {
-            return false;
-        };
-        items.len() == 1 && cfg_requires_test(&items[0])
-    })
-}
-
-fn cfg_requires_test(meta: &Meta) -> bool {
-    if meta.path().is_ident("test") {
-        return true;
-    }
-    let Meta::List(list) = meta else {
-        return false;
-    };
-    if list.path.is_ident("not") {
-        return false;
-    }
-    let parser = Punctuated::<Meta, Token![,]>::parse_terminated;
-    let Ok(items) = parser.parse2(list.tokens.clone()) else {
-        return false;
-    };
-    if list.path.is_ident("all") {
-        return items.iter().any(cfg_requires_test);
-    }
-    if list.path.is_ident("any") {
-        return !items.is_empty() && items.iter().all(cfg_requires_test);
-    }
-    false
-}
-
-fn walk_production_sources(dir: &Path, root: &Path, visit_file: &mut impl FnMut(&Path, &str)) {
-    let Ok(entries) = fs::read_dir(dir) else {
-        return;
-    };
-    let mut paths: Vec<PathBuf> = entries.flatten().map(|entry| entry.path()).collect();
-    paths.sort();
-    for path in paths {
-        let Some(name) = path.file_name().and_then(|value| value.to_str()) else {
-            continue;
-        };
-        if path.is_dir() {
-            if matches!(
-                name,
-                "target" | "tests" | "examples" | "benches" | "patches" | "lints"
-            ) {
-                continue;
-            }
-            walk_production_sources(&path, root, visit_file);
-            continue;
-        }
-        if !name.ends_with(".rs")
-            || name == "build.rs"
-            || name == "tests.rs"
-            || name.ends_with("_test.rs")
-            || name.ends_with("_tests.rs")
-        {
-            continue;
-        }
-        let Ok(rel) = path.strip_prefix(root) else {
-            continue;
-        };
-        if let Ok(source) = fs::read_to_string(&path) {
-            visit_file(rel, &source);
         }
     }
 }

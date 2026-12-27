@@ -9,7 +9,8 @@ use syn::{
     Token, Type,
 };
 
-use super::{Workspace, cfg_test, collect_paths, test_source, walk};
+use super::support::workspace_index;
+use super::{Workspace, cfg_test, collect_paths, test_source};
 
 const STANDARD_GROUPS: &[&str] = &[
     "DefaultPlugins",
@@ -24,19 +25,24 @@ const FROZEN_VMUX_APP_DOMAIN_ITEMS: &[&str] = &[];
 
 #[test]
 fn vmux_app_facade_does_not_grow_domain_declarations() {
-    let root = Workspace::current().0;
-    let src_dir = root.join("crates/product/vmux_app/src");
-    let mut found = BTreeSet::new();
-
-    walk(&src_dir, &mut |path, source| {
-        if test_source(path) || in_bin_dir(path) {
-            return;
+    let found = workspace_index().with_parsed_files(|workspace| {
+        let mut found = BTreeSet::new();
+        for entry in workspace.crates_walk_files() {
+            if !entry
+                .meta
+                .rel_path
+                .starts_with("crates/product/vmux_app/src/")
+                || test_source(&entry.meta.abs_path)
+                || in_bin_dir(&entry.meta.abs_path)
+            {
+                continue;
+            }
+            let file = entry.parsed.expect("parse vmux_app source");
+            for item in collect_domain_items(file) {
+                found.insert(format!("{}::{item}", entry.meta.rel_path));
+            }
         }
-        let rel = relative_path(&root, path);
-        let file = syn::parse_file(source).expect("parse vmux_app source");
-        for entry in collect_domain_items(&file) {
-            found.insert(format!("{rel}::{entry}"));
-        }
+        found
     });
 
     let allowlist: BTreeSet<String> = FROZEN_VMUX_APP_DOMAIN_ITEMS
@@ -60,24 +66,25 @@ fn vmux_app_facade_does_not_grow_domain_declarations() {
 
 #[test]
 fn standard_plugin_groups_are_defined_only_in_vmux_sdk() {
-    let root = Workspace::current().0;
-    let crates_dir = root.join("crates");
-    let mut violations = Vec::new();
-
-    walk(&crates_dir, &mut |path, source| {
-        if test_source(path) {
-            return;
+    let violations = workspace_index().with_parsed_files(|workspace| {
+        let mut violations = Vec::new();
+        for entry in workspace.crates_walk_files() {
+            if test_source(&entry.meta.abs_path)
+                || entry.meta.rel_path == CANONICAL_GROUPS_PATH
+                || entry
+                    .meta
+                    .rel_path
+                    .starts_with("crates/sdk/vmux_dx/lints/ui/")
+            {
+                continue;
+            }
+            if let Ok(file) = entry.parsed {
+                for item in collect_standard_group_definitions(file) {
+                    violations.push(format!("{}: {item}", entry.meta.rel_path));
+                }
+            }
         }
-        let rel = relative_path(&root, path);
-        if rel == CANONICAL_GROUPS_PATH || rel.starts_with("crates/sdk/vmux_dx/lints/ui/") {
-            return;
-        }
-        let Ok(file) = syn::parse_file(source) else {
-            return;
-        };
-        for item in collect_standard_group_definitions(&file) {
-            violations.push(format!("{rel}: {item}"));
-        }
+        violations
     });
 
     assert!(
@@ -163,46 +170,30 @@ fn standard_plugin_group_audit_catches_duplicates_and_allows_reexports() {
 
 #[test]
 fn no_duplicate_vmux_plugin_declarations_across_vmux_app_and_vmux_desktop() {
-    let root = Workspace::current().0;
-    let mut product_app_declarations = Vec::new();
-    let mut app_declarations = Vec::new();
-
-    if let Ok(entries) = std::fs::read_dir(root.join("crates/product/app")) {
-        for entry in entries.flatten() {
-            let src = entry.path().join("src");
-            if !src.is_dir() {
-                continue;
-            }
-            walk(&src, &mut |path, source| {
-                if test_source(path) {
-                    return;
+    let (product_app_declarations, app_declarations) =
+        workspace_index().with_parsed_files(|workspace| {
+            let mut product_app_declarations = Vec::new();
+            let mut app_declarations = Vec::new();
+            for entry in workspace.crates_walk_files() {
+                if test_source(&entry.meta.abs_path) {
+                    continue;
                 }
-                let Ok(file) = syn::parse_file(source) else {
-                    return;
+                let Ok(file) = entry.parsed else {
+                    continue;
                 };
-                let rel = relative_path(&root, path);
-                for item in collect_named_type_declarations(&file, "VmuxPlugin") {
-                    product_app_declarations.push(format!("{rel}: {item}"));
+                let rel = &entry.meta.rel_path;
+                if rel.starts_with("crates/product/app/") && rel.contains("/src/") {
+                    for item in collect_named_type_declarations(file, "VmuxPlugin") {
+                        product_app_declarations.push(format!("{rel}: {item}"));
+                    }
+                } else if rel.starts_with("crates/product/vmux_app/src/") {
+                    for item in collect_named_type_declarations(file, "VmuxPlugin") {
+                        app_declarations.push(format!("{rel}: {item}"));
+                    }
                 }
-            });
-        }
-    }
-
-    walk(
-        &root.join("crates/product/vmux_app/src"),
-        &mut |path, source| {
-            if test_source(path) {
-                return;
             }
-            let Ok(file) = syn::parse_file(source) else {
-                return;
-            };
-            let rel = relative_path(&root, path);
-            for item in collect_named_type_declarations(&file, "VmuxPlugin") {
-                app_declarations.push(format!("{rel}: {item}"));
-            }
-        },
-    );
+            (product_app_declarations, app_declarations)
+        });
 
     assert!(
         product_app_declarations.is_empty(),
@@ -356,13 +347,6 @@ fn vmux_plugin_collision_and_feature_entry_audits_catch_violations() {
 fn in_bin_dir(path: &Path) -> bool {
     path.components()
         .any(|component| component.as_os_str() == "bin")
-}
-
-fn relative_path(root: &Path, path: &Path) -> String {
-    path.strip_prefix(root)
-        .unwrap_or(path)
-        .to_string_lossy()
-        .replace('\\', "/")
 }
 
 fn collect_domain_items(file: &syn::File) -> BTreeSet<String> {

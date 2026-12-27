@@ -1,9 +1,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::Path;
-use std::process::Command;
 
-use super::Workspace;
+use super::support::workspace_index;
 
 const BASELINE_REL_PATH: &str = "crates/sdk/vmux_dx/tests/conventions/dag_boundaries.baseline";
 const MAX_SDK_DEPTH: usize = 4;
@@ -28,9 +27,9 @@ struct DagBaseline {
 
 #[test]
 fn sdk_max_depth_within_budget() {
-    let root = Workspace::current().0;
+    let root = workspace_index().root();
     let baseline = read_baseline(&root.join(BASELINE_REL_PATH));
-    let graph = collect_sdk_dependency_graph(&root);
+    let graph = collect_sdk_dependency_graph(root);
     let mut violations = check_no_sdk_crate_depends_on_facade(&graph);
 
     match compute_sdk_depths(&graph) {
@@ -53,7 +52,7 @@ fn sdk_max_depth_within_budget() {
 
 #[test]
 fn window_has_no_ui_or_page_dep() {
-    let root = Workspace::current().0;
+    let root = workspace_index().root();
     let baseline = read_baseline(&root.join(BASELINE_REL_PATH));
     let manifest_path = root.join("crates/sdk/vmux_window/Cargo.toml");
     let content = fs::read_to_string(&manifest_path)
@@ -71,9 +70,9 @@ fn window_has_no_ui_or_page_dep() {
 
 #[test]
 fn cef_isolation_and_patch_retirement() {
-    let root = Workspace::current().0;
+    let root = workspace_index().root();
     let baseline = read_baseline(&root.join(BASELINE_REL_PATH));
-    let actual = collect_cef_isolation_findings(&root);
+    let actual = collect_cef_isolation_findings(root);
     let allowed =
         baseline_entries_with_prefixes(&baseline.entries, &["cef_legacy|", "cef_product_dep|"]);
     let violations = evaluate_exact_ratchet(&actual, &allowed, "CEF isolation");
@@ -87,9 +86,9 @@ fn cef_isolation_and_patch_retirement() {
 
 #[test]
 fn no_product_infra_to_feature_edges() {
-    let root = Workspace::current().0;
+    let root = workspace_index().root();
     let baseline = read_baseline(&root.join(BASELINE_REL_PATH));
-    let actual = collect_product_infra_feature_edges(&root);
+    let actual = collect_product_infra_feature_edges(root);
     let allowed = baseline_entries_with_prefixes(
         &baseline.entries,
         &["product_infra_dep|", "feature_browser_dep|"],
@@ -105,9 +104,9 @@ fn no_product_infra_to_feature_edges() {
 
 #[test]
 fn user_apps_live_under_product_app_with_two_word_names() {
-    let root = Workspace::current().0;
+    let root = workspace_index().root();
     let baseline = read_baseline(&root.join(BASELINE_REL_PATH));
-    let actual = collect_user_app_layout_findings(&root);
+    let actual = collect_user_app_layout_findings(root);
     let allowed = baseline_entries_with_prefixes(
         &baseline.entries,
         &["user_app_location|", "user_app_name|"],
@@ -123,9 +122,9 @@ fn user_apps_live_under_product_app_with_two_word_names() {
 
 #[test]
 fn dag_boundaries_baseline_is_sorted_valid_and_does_not_grow() {
-    let root = Workspace::current().0;
+    let root = workspace_index().root();
     let current = read_baseline(&root.join(BASELINE_REL_PATH));
-    if let Some(base_text) = load_base_file(&root, BASELINE_REL_PATH) {
+    if let Some(base_text) = workspace_index().load_base_file(BASELINE_REL_PATH) {
         let base = parse_baseline(&base_text).expect("valid base dag_boundaries.baseline");
         let growth = evaluate_baseline_growth(&current, &base);
         assert!(
@@ -823,30 +822,4 @@ fn parse_baseline(content: &str) -> Result<DagBaseline, String> {
     }
 
     Ok(baseline)
-}
-
-fn load_base_file(root: &Path, rel: &str) -> Option<String> {
-    let base_ref = resolve_base_ref(root);
-    let output = Command::new("git")
-        .args(["show", &format!("{base_ref}:{rel}")])
-        .current_dir(root)
-        .output()
-        .ok()?;
-    if output.status.success() {
-        return String::from_utf8(output.stdout).ok();
-    }
-    None
-}
-
-fn resolve_base_ref(root: &Path) -> String {
-    Command::new("git")
-        .args(["merge-base", "origin/main", "HEAD"])
-        .current_dir(root)
-        .output()
-        .ok()
-        .filter(|out| out.status.success())
-        .and_then(|out| String::from_utf8(out.stdout).ok())
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| String::from("origin/main"))
 }

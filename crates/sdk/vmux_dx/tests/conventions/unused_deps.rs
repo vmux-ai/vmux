@@ -1,7 +1,6 @@
-use std::collections::BTreeSet;
-use std::path::Path;
+use std::collections::{BTreeSet, HashSet};
 
-use super::Workspace;
+use super::support::workspace_index;
 
 const MACRO_IMPLIED_DEPS: &[&str] = &[
     "serde",
@@ -22,32 +21,32 @@ const FEATURE_UNIFICATION_ALLOWLIST: &[(&str, &str)] = &[
 
 #[test]
 fn workspace_crates_do_not_declare_unused_direct_dependencies() {
-    let root = Workspace::current().0;
-    let crates_dir = root.join("crates");
-    let mut manifests = Vec::new();
-    collect_manifests(&crates_dir, &mut manifests);
-    manifests.sort();
-
+    let rust_files = workspace_index().rust_files();
     let mut violations = Vec::new();
-    for manifest_path in manifests {
-        let rel = manifest_path
-            .strip_prefix(&root)
-            .unwrap_or(&manifest_path)
-            .to_string_lossy()
-            .replace('\\', "/");
-        if rel.starts_with("crates/sdk/vmux_dx/lints/") {
+    for manifest in workspace_index().manifests() {
+        if manifest.is_lints {
             continue;
         }
-        let Ok(manifest_source) = std::fs::read_to_string(&manifest_path) else {
-            continue;
-        };
-        let Some(crate_dir) = manifest_path.parent() else {
-            continue;
-        };
-        let mut identifiers = BTreeSet::new();
-        collect_rust_identifiers(crate_dir, &mut identifiers);
-        for unused in audit_manifest_unused_deps(&manifest_source, &identifiers) {
-            violations.push(format!("{rel}: unused direct dependency `{unused}`"));
+        let prefix = format!("{}/", manifest.crate_root);
+        let mut identifiers: HashSet<&str> = HashSet::new();
+        for file in rust_files {
+            if !file.rel_path.starts_with(&prefix) {
+                continue;
+            }
+            for token in file
+                .source
+                .split(|ch: char| !ch.is_ascii_alphanumeric() && ch != '_')
+            {
+                if !token.is_empty() {
+                    identifiers.insert(token);
+                }
+            }
+        }
+        for unused in audit_manifest_unused_deps_table(&manifest.table, &identifiers) {
+            violations.push(format!(
+                "{}: unused direct dependency `{unused}`",
+                manifest.rel_path
+            ));
         }
     }
 
@@ -74,11 +73,10 @@ vmux_dead = { path = "../vmux_dead" }
 [target.'cfg(unix)'.dependencies]
 dead-unix = "0.2"
 "#;
-    let mut identifiers = BTreeSet::new();
-    identifiers.insert("used_crate".to_string());
-    identifiers.insert("vmux_ecs".to_string());
+    let identifiers = HashSet::from(["used_crate", "vmux_ecs"]);
+    let table = toml::from_str::<toml::Table>(manifest).expect("parse fixture manifest");
     assert_eq!(
-        audit_manifest_unused_deps(manifest, &identifiers),
+        audit_manifest_unused_deps_table(&table, &identifiers),
         vec![
             "dead-crate".to_string(),
             "dead-unix".to_string(),
@@ -87,13 +85,10 @@ dead-unix = "0.2"
     );
 }
 
-fn audit_manifest_unused_deps(
-    manifest_source: &str,
-    identifiers: &BTreeSet<String>,
+fn audit_manifest_unused_deps_table(
+    table: &toml::Table,
+    identifiers: &HashSet<&str>,
 ) -> Vec<String> {
-    let Ok(table) = toml::from_str::<toml::Table>(manifest_source) else {
-        return Vec::new();
-    };
     let crate_name = table
         .get("package")
         .and_then(toml::Value::as_table)
@@ -126,49 +121,9 @@ fn audit_manifest_unused_deps(
             continue;
         }
         let ident = dep.replace('-', "_");
-        if !identifiers.contains(&ident) {
+        if !identifiers.contains(ident.as_str()) {
             unused.push(dep);
         }
     }
     unused
-}
-
-fn collect_manifests(dir: &Path, out: &mut Vec<std::path::PathBuf>) {
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if path.is_dir() {
-            if path.file_name().and_then(|name| name.to_str()) == Some("target") {
-                continue;
-            }
-            collect_manifests(&path, out);
-        } else if path.file_name().and_then(|name| name.to_str()) == Some("Cargo.toml") {
-            out.push(path);
-        }
-    }
-}
-
-fn collect_rust_identifiers(dir: &Path, identifiers: &mut BTreeSet<String>) {
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if path.is_dir() {
-            if path.file_name().and_then(|name| name.to_str()) == Some("target") {
-                continue;
-            }
-            collect_rust_identifiers(&path, identifiers);
-        } else if path.extension().and_then(|ext| ext.to_str()) == Some("rs")
-            && let Ok(source) = std::fs::read_to_string(&path)
-        {
-            for token in source.split(|ch: char| !ch.is_ascii_alphanumeric() && ch != '_') {
-                if !token.is_empty() {
-                    identifiers.insert(token.to_string());
-                }
-            }
-        }
-    }
 }

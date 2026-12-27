@@ -4,7 +4,8 @@ use std::path::Path;
 use syn::visit::{self, Visit};
 use syn::{ExprMacro, ExprStruct, ImplItemFn, Item, ItemFn, UseTree, Visibility};
 
-use super::{Workspace, cfg_test, test_source, walk};
+use super::support::workspace_index;
+use super::{Workspace, cfg_test, test_source};
 
 const HOST_ONLY_CRATES_FORBIDDING_VMUX_UI: &[&str] = &[
     "vmux_account",
@@ -66,26 +67,12 @@ const FORBIDDEN_VMUX_FEATURE_INLINE_MODS: &[&str] = &["experiment", "flag"];
 
 #[test]
 fn workspace_crates_respect_dependency_direction_boundaries() {
-    let root = Workspace::current().0;
-    let crates_dir = root.join("crates");
-    let mut manifests = Vec::new();
-    collect_manifests(&crates_dir, &mut manifests);
-    manifests.sort();
-
     let mut violations = Vec::new();
-    for manifest_path in manifests {
-        let rel = manifest_path
-            .strip_prefix(&root)
-            .unwrap_or(&manifest_path)
-            .to_string_lossy()
-            .replace('\\', "/");
-        if rel.starts_with("crates/sdk/vmux_dx/lints/") {
+    for manifest in workspace_index().manifests() {
+        if manifest.is_lints {
             continue;
         }
-        let Ok(manifest_source) = std::fs::read_to_string(&manifest_path) else {
-            continue;
-        };
-        violations.extend(audit_crate_boundaries(&rel, &manifest_source));
+        violations.extend(audit_crate_boundaries(&manifest.rel_path, &manifest.raw));
     }
 
     assert!(
@@ -178,24 +165,25 @@ fn vmux_feature_flag_runtime_guard_rejects_flag_runtime_files_and_dirs() {
 
 #[test]
 fn vmux_feature_does_not_declare_flag_or_experiment_evaluation_runtime() {
-    let root = Workspace::current().0;
-    let feature_src = root.join("crates/sdk/vmux_feature/src");
-    let mut violations = Vec::new();
-    walk(&feature_src, &mut |path, source| {
-        if test_source(path) {
-            return;
+    let root = workspace_index().root();
+    let violations = workspace_index().with_parsed_files(|workspace| {
+        let mut violations = Vec::new();
+        for entry in workspace.crates_walk_files() {
+            if !entry
+                .meta
+                .rel_path
+                .starts_with("crates/sdk/vmux_feature/src/")
+                || test_source(&entry.meta.abs_path)
+            {
+                continue;
+            }
+            if let Ok(file) = entry.parsed {
+                for hit in collect_forbidden_flag_runtime_items(&file.items) {
+                    violations.push(format!("{}: {hit}", entry.meta.rel_path));
+                }
+            }
         }
-        let Ok(file) = syn::parse_file(source) else {
-            return;
-        };
-        let rel = path
-            .strip_prefix(&root)
-            .unwrap_or(path)
-            .to_string_lossy()
-            .replace('\\', "/");
-        for hit in collect_forbidden_flag_runtime_items(&file.items) {
-            violations.push(format!("{rel}: {hit}"));
-        }
+        violations
     });
     assert!(
         violations.is_empty(),
@@ -884,21 +872,4 @@ fn audit_declarative_disclosure_source(source: &str) -> Vec<String> {
     let mut audit = InlineToolSchemaAudit::default();
     audit.visit_file(&file);
     audit.violations
-}
-
-fn collect_manifests(dir: &Path, out: &mut Vec<std::path::PathBuf>) {
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if path.is_dir() {
-            if path.file_name().and_then(|name| name.to_str()) == Some("target") {
-                continue;
-            }
-            collect_manifests(&path, out);
-        } else if path.file_name().and_then(|name| name.to_str()) == Some("Cargo.toml") {
-            out.push(path);
-        }
-    }
 }

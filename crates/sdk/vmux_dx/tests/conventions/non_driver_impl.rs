@@ -3,9 +3,8 @@ use cross_file::{aggregate_crate_cross_file_impls, evaluate_cross_file_impl};
 use quote::ToTokens;
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
-use std::io::{BufRead, BufReader, Read, Write};
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::sync::{Mutex, OnceLock};
 use syn::Path as SynPath;
 use syn::parse::Parser;
 use syn::punctuated::Punctuated;
@@ -14,8 +13,30 @@ use syn::{
     ItemStruct, ItemType, ItemUnion, Meta, PathArguments, ReturnType, Token, Type,
 };
 
-use super::Workspace;
 use super::file_size::collect_token_lines;
+use super::support::workspace_index;
+
+static WORKSPACE_PARSED_IMPLS: OnceLock<BTreeMap<String, BTreeMap<String, ParsedFileImpls>>> =
+    OnceLock::new();
+static BASE_CRATE_IMPLS_CACHE: OnceLock<
+    Mutex<BTreeMap<String, BTreeMap<String, ParsedFileImpls>>>,
+> = OnceLock::new();
+
+fn workspace_parsed_impls() -> &'static BTreeMap<String, BTreeMap<String, ParsedFileImpls>> {
+    WORKSPACE_PARSED_IMPLS.get_or_init(|| {
+        workspace_index().with_parsed_files(|workspace| {
+            let mut crates: BTreeMap<String, BTreeMap<String, ParsedFileImpls>> = BTreeMap::new();
+            for (meta, file) in workspace.production_files() {
+                let parsed = parse_file_impls(file, is_driver_source(Path::new(&meta.rel_path)));
+                crates
+                    .entry(meta.crate_root.clone())
+                    .or_default()
+                    .insert(meta.rel_path.clone(), parsed);
+            }
+            crates
+        })
+    })
+}
 
 #[path = "non_driver_impl/borrowed_wrapper.rs"]
 mod borrowed_wrapper;
@@ -72,23 +93,14 @@ struct ParsedFileImpls {
 
 #[test]
 fn non_driver_inherent_impls_stay_minimal_and_avoid_unit_struct_bags() {
-    let root = Workspace::current().0;
-    let crates_dir = root.join("crates");
-    let base_ref = resolve_base_ref(&root);
-    let mut crates: BTreeMap<String, BTreeMap<String, ParsedFileImpls>> = BTreeMap::new();
-    walk_production_sources(&crates_dir, &root, &mut |rel_path, source| {
-        let Ok(file) = syn::parse_file(source) else {
-            return;
-        };
-        let rel = rel_path.to_string_lossy().replace('\\', "/");
-        let crate_dir = crate_dir_of(&rel);
-        let parsed = parse_file_impls(&file, is_driver_source(rel_path));
-        crates.entry(crate_dir).or_default().insert(rel, parsed);
-    });
+    let index = workspace_index();
+    let root = index.root();
+    let base_ref = index.merge_base();
+    let crates = workspace_parsed_impls();
 
     let mut current_cross_by_crate = BTreeMap::new();
     let mut crates_needing_base = BTreeSet::new();
-    for (crate_dir, files) in &crates {
+    for (crate_dir, files) in crates {
         let has_per_file = files
             .values()
             .any(|parsed| !parsed.is_driver && !audit_parsed_non_driver_impls(parsed).is_empty());
@@ -99,7 +111,7 @@ fn non_driver_inherent_impls_stay_minimal_and_avoid_unit_struct_bags() {
         current_cross_by_crate.insert(crate_dir.clone(), aggregated);
     }
 
-    let base_crates = load_base_crates_files(&root, &base_ref, &crates_needing_base);
+    let base_crates = load_base_crates_files(root, base_ref, &crates_needing_base);
     let mut violations = Vec::new();
     for crate_dir in &crates_needing_base {
         let Some(files) = crates.get(crate_dir) else {
@@ -268,34 +280,6 @@ fn collect_per_file_violations(
     }
 }
 
-fn walk_production_sources(dir: &Path, root: &Path, visit_file: &mut impl FnMut(&Path, &str)) {
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return;
-    };
-    let mut paths: Vec<_> = entries.flatten().map(|entry| entry.path()).collect();
-    paths.sort();
-    for path in paths {
-        if path.is_dir() {
-            if !path
-                .file_name()
-                .and_then(|v| v.to_str())
-                .is_some_and(is_excluded_dir)
-            {
-                walk_production_sources(&path, root, visit_file);
-            }
-            continue;
-        }
-        let Ok(rel) = path.strip_prefix(root) else {
-            continue;
-        };
-        if is_production_source_path(rel)
-            && let Ok(source) = std::fs::read_to_string(&path)
-        {
-            visit_file(rel, &source);
-        }
-    }
-}
-
 fn is_excluded_dir(name: &str) -> bool {
     matches!(name, "target" | "tests" | "benches" | "examples" | "lints")
 }
@@ -331,16 +315,6 @@ fn is_driver_source(rel: &Path) -> bool {
     })
 }
 
-fn crate_dir_of(rel: &str) -> String {
-    if let Some((prefix, _)) = rel.split_once("/src/") {
-        return prefix.to_string();
-    }
-    Path::new(rel)
-        .parent()
-        .map(|parent| parent.to_string_lossy().replace('\\', "/"))
-        .unwrap_or_default()
-}
-
 fn module_path_of(rel: &str) -> Vec<&str> {
     let within_src = rel.split_once("/src/").map(|(_, rest)| rest).unwrap_or(rel);
     let trimmed = within_src.strip_suffix(".rs").unwrap_or(within_src);
@@ -370,50 +344,16 @@ fn legacy_path_candidates(path: &str) -> Vec<String> {
     candidates
 }
 
-fn resolve_base_ref(root: &Path) -> String {
-    if let Ok(output) = Command::new("git")
-        .args(["merge-base", "origin/main", "HEAD"])
-        .current_dir(root)
-        .output()
-        && output.status.success()
-        && let Ok(sha) = String::from_utf8(output.stdout)
-    {
-        let trimmed = sha.trim();
-        if !trimmed.is_empty() {
-            return trimmed.to_string();
-        }
-    }
-    String::from("origin/main")
-}
-
-fn list_base_crate_paths(root: &Path, base_ref: &str, crate_dir: &str) -> Vec<(String, String)> {
+fn list_base_crate_paths(crate_dir: &str) -> Vec<(String, String)> {
+    let tree = workspace_index().base_crate_tree();
     for candidate in legacy_path_candidates(crate_dir) {
-        let args = [
-            "-c",
-            "core.quotepath=false",
-            "ls-tree",
-            "-r",
-            "--name-only",
-            base_ref,
-            "--",
-            &candidate,
-        ];
-        let Ok(out) = Command::new("git").args(args).current_dir(root).output() else {
-            continue;
-        };
-        if !out.status.success() {
-            continue;
-        }
-        let Ok(listing) = String::from_utf8(out.stdout) else {
-            continue;
-        };
+        let prefix = format!("{candidate}/");
         let mut pairs = Vec::new();
-        for git_path in listing.lines() {
-            if is_production_source_path(Path::new(git_path)) {
-                let mapped = git_path
-                    .strip_prefix(&candidate)
-                    .map_or_else(|| git_path.to_string(), |rest| format!("{crate_dir}{rest}"));
-                pairs.push((git_path.to_string(), mapped));
+        for git_path in tree {
+            if let Some(rest) = git_path.strip_prefix(&prefix)
+                && is_production_source_path(Path::new(git_path))
+            {
+                pairs.push((git_path.clone(), format!("{crate_dir}/{rest}")));
             }
         }
         if !pairs.is_empty() {
@@ -423,88 +363,73 @@ fn list_base_crate_paths(root: &Path, base_ref: &str, crate_dir: &str) -> Vec<(S
     Vec::new()
 }
 
-fn read_git_blobs(root: &Path, base_ref: &str, git_paths: &[String]) -> BTreeMap<String, String> {
-    let mut blobs = BTreeMap::new();
-    if git_paths.is_empty() {
-        return blobs;
-    }
-    let Ok(mut child) = Command::new("git")
-        .args(["cat-file", "--batch"])
-        .current_dir(root)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .spawn()
-    else {
-        return blobs;
-    };
-    let (Some(mut stdin), Some(stdout)) = (child.stdin.take(), child.stdout.take()) else {
-        let _ = child.wait();
-        return blobs;
-    };
-    std::thread::scope(|scope| {
-        scope.spawn(move || {
-            for path in git_paths {
-                if writeln!(stdin, "{base_ref}:{path}").is_err() {
-                    break;
-                }
-            }
-        });
-        let mut reader = BufReader::new(stdout);
-        let mut header = String::new();
-        for path in git_paths {
-            header.clear();
-            if reader.read_line(&mut header).unwrap_or(0) == 0 {
-                break;
-            }
-            let parts: Vec<&str> = header.split_whitespace().collect();
-            if parts.len() < 3 || parts[1] != "blob" {
-                continue;
-            }
-            let Ok(size) = parts[2].parse::<usize>() else {
-                break;
-            };
-            let mut content = vec![0u8; size];
-            let mut trailing = [0u8; 1];
-            if reader.read_exact(&mut content).is_err() || reader.read_exact(&mut trailing).is_err()
-            {
-                break;
-            }
-            if let Ok(source) = String::from_utf8(content) {
-                blobs.insert(path.clone(), source);
-            }
-        }
-    });
-    let _ = child.wait();
-    blobs
-}
-
 fn load_base_crates_files(
-    root: &Path,
-    base_ref: &str,
+    _root: &Path,
+    _base_ref: &str,
     crate_dirs: &BTreeSet<String>,
 ) -> BTreeMap<String, BTreeMap<String, ParsedFileImpls>> {
+    let cache = BASE_CRATE_IMPLS_CACHE.get_or_init(|| Mutex::new(BTreeMap::new()));
+    let mut result: BTreeMap<String, BTreeMap<String, ParsedFileImpls>> = BTreeMap::new();
+    let mut missing_crates = Vec::new();
+    {
+        let guard = cache.lock().expect("base crate impls cache lock");
+        for crate_dir in crate_dirs {
+            if let Some(cached) = guard.get(crate_dir) {
+                result.insert(crate_dir.clone(), cached.clone());
+            } else {
+                missing_crates.push(crate_dir.clone());
+            }
+        }
+    }
+    if missing_crates.is_empty() {
+        return result;
+    }
+
+    let current_crates = workspace_parsed_impls();
     let mut requests = Vec::new();
     let mut unique_git_paths = BTreeSet::new();
-    for crate_dir in crate_dirs {
-        for (git_path, mapped_rel) in list_base_crate_paths(root, base_ref, crate_dir) {
+    for crate_dir in &missing_crates {
+        for (git_path, mapped_rel) in list_base_crate_paths(crate_dir) {
             unique_git_paths.insert(git_path.clone());
             requests.push((crate_dir.clone(), git_path, mapped_rel));
         }
     }
     let ordered_paths: Vec<String> = unique_git_paths.into_iter().collect();
-    let blobs = read_git_blobs(root, base_ref, &ordered_paths);
-    let mut result: BTreeMap<String, BTreeMap<String, ParsedFileImpls>> = BTreeMap::new();
+    let blobs = workspace_index().load_base_files_batch(&ordered_paths);
+    let mut newly_parsed: BTreeMap<String, BTreeMap<String, ParsedFileImpls>> = missing_crates
+        .iter()
+        .map(|dir| (dir.clone(), BTreeMap::new()))
+        .collect();
     for (crate_dir, git_path, mapped_rel) in requests {
-        if let Some(source) = blobs.get(&git_path)
-            && let Ok(file) = syn::parse_file(source)
+        let Some(source) = blobs.get(&git_path) else {
+            continue;
+        };
+        if workspace_index().rust_source_by_rel(&mapped_rel) == Some(source.as_str())
+            && let Some(existing) = current_crates
+                .get(&crate_dir)
+                .and_then(|files| files.get(&mapped_rel))
         {
+            newly_parsed
+                .entry(crate_dir)
+                .or_default()
+                .insert(mapped_rel, existing.clone());
+            continue;
+        }
+        if let Ok(file) = syn::parse_file(source) {
             let parsed = parse_file_impls(&file, is_driver_source(Path::new(&mapped_rel)));
-            result
+            newly_parsed
                 .entry(crate_dir)
                 .or_default()
                 .insert(mapped_rel, parsed);
         }
     }
+    {
+        let mut guard = cache.lock().expect("base crate impls cache lock");
+        for (crate_dir, files) in &newly_parsed {
+            guard.insert(crate_dir.clone(), files.clone());
+        }
+    }
+    result.extend(newly_parsed);
     result
 }
 

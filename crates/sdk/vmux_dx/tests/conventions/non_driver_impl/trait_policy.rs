@@ -9,7 +9,11 @@ use syn::{
     Stmt, Token, TraitItem, Variant,
 };
 
-use super::{Workspace, walk_production_sources};
+use crate::support::ast::{
+    cfg_requires_test, expr_attrs, has_test_attr, impl_item_attrs, is_platform_path,
+    is_test_only_cfg, item_attrs, stmt_attrs, trait_item_attrs,
+};
+use crate::support::workspace_index;
 
 const BASELINE_REL_PATH: &str = "crates/sdk/vmux_dx/tests/conventions/trait_policy.baseline";
 
@@ -53,14 +57,13 @@ const ALLOWLISTED_TRAITS: &[(&str, &str)] = &[
 
 #[test]
 fn production_sources_have_zero_non_allowlisted_traits() {
-    let root = Workspace::current().0;
-    let baseline_path = root.join(BASELINE_REL_PATH);
+    let baseline_path = workspace_index().root().join(BASELINE_REL_PATH);
     assert!(
         !baseline_path.exists(),
         "{} must remain deleted; non-allowlisted production traits are permanently locked at 0 (VMX-999)",
         baseline_path.display()
     );
-    let current = collect_workspace_non_allowlisted_traits(&root);
+    let current = collect_workspace_non_allowlisted_traits();
     let violations: Vec<String> = current
         .iter()
         .map(|(rel, trait_name)| format!("{rel}::{trait_name}: non-allowlisted production trait"))
@@ -75,8 +78,6 @@ fn production_sources_have_zero_non_allowlisted_traits() {
 
 #[test]
 fn trait_policy_allowlist_is_sorted_disjoint_and_non_stale() {
-    let root = Workspace::current().0;
-
     for pair in ALLOWLISTED_TRAITS.windows(2) {
         assert!(
             pair[0] < pair[1],
@@ -86,7 +87,7 @@ fn trait_policy_allowlist_is_sorted_disjoint_and_non_stale() {
         );
     }
 
-    let all_workspace_traits = collect_workspace_all_traits(&root);
+    let all_workspace_traits = collect_workspace_all_traits();
     for &(rel, trait_name) in ALLOWLISTED_TRAITS {
         assert!(
             !is_platform_path(Path::new(rel)),
@@ -298,38 +299,34 @@ fn trait_policy_allows_metadata_codecs_and_os_platform_boundaries_and_rejects_ot
     );
 }
 
-fn collect_workspace_all_traits(root: &Path) -> BTreeSet<(String, String)> {
-    let mut traits = BTreeSet::new();
-    walk_production_sources(&root.join("crates"), root, &mut |rel_path, source| {
-        if !has_src_component(rel_path) {
-            return;
+fn collect_workspace_all_traits() -> BTreeSet<(String, String)> {
+    workspace_index().with_parsed_files(|workspace| {
+        let mut traits = BTreeSet::new();
+        for (meta, file) in workspace.production_files() {
+            if !meta.rel_path.contains("/src/") {
+                continue;
+            }
+            for trait_name in collect_file_traits(file) {
+                traits.insert((meta.rel_path.clone(), trait_name));
+            }
         }
-        let Ok(file) = syn::parse_file(source) else {
-            return;
-        };
-        let rel = rel_path.to_string_lossy().replace('\\', "/");
-        for trait_name in collect_file_traits(&file) {
-            traits.insert((rel.clone(), trait_name));
-        }
-    });
-    traits
+        traits
+    })
 }
 
-fn collect_workspace_non_allowlisted_traits(root: &Path) -> BTreeSet<(String, String)> {
-    let mut traits = BTreeSet::new();
-    walk_production_sources(&root.join("crates"), root, &mut |rel_path, source| {
-        if !has_src_component(rel_path) {
-            return;
+fn collect_workspace_non_allowlisted_traits() -> BTreeSet<(String, String)> {
+    workspace_index().with_parsed_files(|workspace| {
+        let mut traits = BTreeSet::new();
+        for (meta, file) in workspace.production_files() {
+            if !meta.rel_path.contains("/src/") {
+                continue;
+            }
+            for trait_name in collect_non_allowlisted_traits(&meta.rel_path, file) {
+                traits.insert((meta.rel_path.clone(), trait_name));
+            }
         }
-        let Ok(file) = syn::parse_file(source) else {
-            return;
-        };
-        let rel = rel_path.to_string_lossy().replace('\\', "/");
-        for trait_name in collect_non_allowlisted_traits(&rel, &file) {
-            traits.insert((rel.clone(), trait_name));
-        }
-    });
-    traits
+        traits
+    })
 }
 
 fn collect_non_allowlisted_traits(rel: &str, file: &File) -> BTreeSet<String> {
@@ -346,21 +343,6 @@ fn collect_file_traits(file: &File) -> BTreeSet<String> {
     let mut visitor = TraitDeclVisitor::default();
     visitor.visit_file(file);
     visitor.traits
-}
-
-fn has_src_component(rel: &Path) -> bool {
-    rel.components()
-        .any(|component| component.as_os_str() == "src")
-}
-
-fn is_platform_path(rel: &Path) -> bool {
-    let mut components = rel.components().filter_map(|c| c.as_os_str().to_str());
-    while let Some(part) = components.next() {
-        if part == "src" {
-            return matches!(components.next(), Some("platform.rs" | "platform"));
-        }
-    }
-    false
 }
 
 fn is_os_platform_boundary_file(rel: &str, file: &File) -> bool {
@@ -423,16 +405,9 @@ impl<'ast> Visit<'ast> for TraitDeclVisitor {
     }
 
     fn visit_stmt(&mut self, stmt: &'ast Stmt) {
-        let attrs = match stmt {
-            Stmt::Local(local) => local.attrs.as_slice(),
-            Stmt::Macro(stmt_macro) => stmt_macro.attrs.as_slice(),
-            Stmt::Expr(expr, _) => expr_attrs(expr),
-            Stmt::Item(_) => &[],
-        };
-        if is_test_only_cfg(attrs) {
-            return;
+        if !is_test_only_cfg(stmt_attrs(stmt)) {
+            visit::visit_stmt(self, stmt);
         }
-        visit::visit_stmt(self, stmt);
     }
 
     fn visit_expr(&mut self, expr: &'ast Expr) {
@@ -509,16 +484,9 @@ impl<'ast> Visit<'ast> for OsCfgVisitor {
     }
 
     fn visit_stmt(&mut self, stmt: &'ast Stmt) {
-        let attrs = match stmt {
-            Stmt::Local(local) => local.attrs.as_slice(),
-            Stmt::Macro(stmt_macro) => stmt_macro.attrs.as_slice(),
-            Stmt::Expr(expr, _) => expr_attrs(expr),
-            Stmt::Item(_) => &[],
-        };
-        if is_test_only_cfg(attrs) {
-            return;
+        if !is_test_only_cfg(stmt_attrs(stmt)) {
+            visit::visit_stmt(self, stmt);
         }
-        visit::visit_stmt(self, stmt);
     }
 
     fn visit_expr(&mut self, expr: &'ast Expr) {
@@ -587,136 +555,4 @@ fn meta_references_os(meta: &Meta) -> bool {
             items.iter().any(meta_references_os)
         }
     }
-}
-
-fn item_attrs(item: &Item) -> &[Attribute] {
-    match item {
-        Item::Const(node) => &node.attrs,
-        Item::Enum(node) => &node.attrs,
-        Item::ExternCrate(node) => &node.attrs,
-        Item::Fn(node) => &node.attrs,
-        Item::ForeignMod(node) => &node.attrs,
-        Item::Impl(node) => &node.attrs,
-        Item::Macro(node) => &node.attrs,
-        Item::Mod(node) => &node.attrs,
-        Item::Static(node) => &node.attrs,
-        Item::Struct(node) => &node.attrs,
-        Item::Trait(node) => &node.attrs,
-        Item::TraitAlias(node) => &node.attrs,
-        Item::Type(node) => &node.attrs,
-        Item::Union(node) => &node.attrs,
-        Item::Use(node) => &node.attrs,
-        _ => &[],
-    }
-}
-
-fn impl_item_attrs(item: &ImplItem) -> &[Attribute] {
-    match item {
-        ImplItem::Const(node) => &node.attrs,
-        ImplItem::Fn(node) => &node.attrs,
-        ImplItem::Type(node) => &node.attrs,
-        ImplItem::Macro(node) => &node.attrs,
-        _ => &[],
-    }
-}
-
-fn trait_item_attrs(item: &TraitItem) -> &[Attribute] {
-    match item {
-        TraitItem::Const(node) => &node.attrs,
-        TraitItem::Fn(node) => &node.attrs,
-        TraitItem::Type(node) => &node.attrs,
-        TraitItem::Macro(node) => &node.attrs,
-        _ => &[],
-    }
-}
-
-fn expr_attrs(expr: &Expr) -> &[Attribute] {
-    match expr {
-        Expr::Array(node) => &node.attrs,
-        Expr::Assign(node) => &node.attrs,
-        Expr::Async(node) => &node.attrs,
-        Expr::Await(node) => &node.attrs,
-        Expr::Binary(node) => &node.attrs,
-        Expr::Block(node) => &node.attrs,
-        Expr::Break(node) => &node.attrs,
-        Expr::Call(node) => &node.attrs,
-        Expr::Cast(node) => &node.attrs,
-        Expr::Closure(node) => &node.attrs,
-        Expr::Const(node) => &node.attrs,
-        Expr::Continue(node) => &node.attrs,
-        Expr::Field(node) => &node.attrs,
-        Expr::ForLoop(node) => &node.attrs,
-        Expr::Group(node) => &node.attrs,
-        Expr::If(node) => &node.attrs,
-        Expr::Index(node) => &node.attrs,
-        Expr::Let(node) => &node.attrs,
-        Expr::Lit(node) => &node.attrs,
-        Expr::Loop(node) => &node.attrs,
-        Expr::Macro(node) => &node.attrs,
-        Expr::Match(node) => &node.attrs,
-        Expr::MethodCall(node) => &node.attrs,
-        Expr::Paren(node) => &node.attrs,
-        Expr::Path(node) => &node.attrs,
-        Expr::Range(node) => &node.attrs,
-        Expr::Reference(node) => &node.attrs,
-        Expr::Repeat(node) => &node.attrs,
-        Expr::Return(node) => &node.attrs,
-        Expr::Struct(node) => &node.attrs,
-        Expr::Try(node) => &node.attrs,
-        Expr::TryBlock(node) => &node.attrs,
-        Expr::Tuple(node) => &node.attrs,
-        Expr::Unary(node) => &node.attrs,
-        Expr::Unsafe(node) => &node.attrs,
-        Expr::While(node) => &node.attrs,
-        Expr::Yield(node) => &node.attrs,
-        _ => &[],
-    }
-}
-
-fn has_test_attr(attrs: &[Attribute]) -> bool {
-    attrs.iter().any(|attr| {
-        attr.path()
-            .segments
-            .last()
-            .is_some_and(|segment| segment.ident == "test")
-    })
-}
-
-fn is_test_only_cfg(attrs: &[Attribute]) -> bool {
-    attrs.iter().any(|attr| {
-        if !attr.path().is_ident("cfg") {
-            return false;
-        }
-        let Meta::List(list) = &attr.meta else {
-            return false;
-        };
-        let parser = Punctuated::<Meta, Token![,]>::parse_terminated;
-        let Ok(items) = parser.parse2(list.tokens.clone()) else {
-            return false;
-        };
-        items.len() == 1 && cfg_requires_test(&items[0])
-    })
-}
-
-fn cfg_requires_test(meta: &Meta) -> bool {
-    if meta.path().is_ident("test") {
-        return true;
-    }
-    let Meta::List(list) = meta else {
-        return false;
-    };
-    if list.path.is_ident("not") {
-        return false;
-    }
-    let parser = Punctuated::<Meta, Token![,]>::parse_terminated;
-    let Ok(items) = parser.parse2(list.tokens.clone()) else {
-        return false;
-    };
-    if list.path.is_ident("all") {
-        return items.iter().any(cfg_requires_test);
-    }
-    if list.path.is_ident("any") {
-        return !items.is_empty() && items.iter().all(cfg_requires_test);
-    }
-    false
 }

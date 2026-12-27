@@ -1,24 +1,20 @@
 use quote::ToTokens;
 use std::collections::{BTreeMap, BTreeSet};
-use std::fs;
-use std::path::Path;
-use syn::parse::Parser;
-use syn::punctuated::Punctuated;
 use syn::visit::{self, Visit};
 use syn::{
-    Attribute, BinOp, Block, Expr, ExprCall, ExprIf, ExprMethodCall, File, ImplItem, Item,
-    ItemImpl, ItemMod, Meta, PathArguments, Token, UnOp, UseTree,
+    BinOp, Block, Expr, ExprCall, ExprIf, ExprMethodCall, File, ImplItem, Item, ItemImpl, ItemMod,
+    PathArguments, UnOp, UseTree,
 };
 
-use super::Workspace;
+use super::support::ast::is_test_only_cfg;
+use super::support::workspace_index;
 
 const PLUGIN_BOOTSTRAP_BASELINE_REL_PATH: &str =
     "crates/sdk/vmux_dx/tests/conventions/plugin_bootstrap.baseline";
 
 #[test]
 fn plugins_do_not_add_self_bootstrapping_is_plugin_added_guards() {
-    let root = Workspace::current().0;
-    let current = collect_workspace_bootstrap_sites(&root);
+    let current = collect_workspace_bootstrap_sites();
     let violations = evaluate_bootstrap_sites(&current, &BTreeSet::new());
 
     assert!(
@@ -30,8 +26,9 @@ fn plugins_do_not_add_self_bootstrapping_is_plugin_added_guards() {
 
 #[test]
 fn plugin_bootstrap_baseline_is_permanently_retired() {
-    let root = Workspace::current().0;
-    let baseline_path = root.join(PLUGIN_BOOTSTRAP_BASELINE_REL_PATH);
+    let baseline_path = workspace_index()
+        .root()
+        .join(PLUGIN_BOOTSTRAP_BASELINE_REL_PATH);
     assert!(
         !baseline_path.exists(),
         "plugin_bootstrap debt is permanently retired; do not restore {PLUGIN_BOOTSTRAP_BASELINE_REL_PATH}"
@@ -223,20 +220,16 @@ fn plugin_bootstrap_ratchet_allows_deletions_and_rejects_growth() {
     assert!(parse_baseline("crates/a/src/lib.rs|OnlyTwoFields\n").is_err());
 }
 
-fn collect_workspace_bootstrap_sites(root: &Path) -> BTreeMap<String, usize> {
-    let crates_dir = root.join("crates");
-    let mut sites = BTreeMap::new();
-    walk_production_sources(&crates_dir, root, &mut |rel_path, source| {
-        let Ok(file) = syn::parse_file(source) else {
-            return;
-        };
-        let rel = rel_path.to_string_lossy().replace('\\', "/");
-        let file_sites = collect_file_bootstrap_sites(&rel, &file);
-        for (key, count) in file_sites {
-            *sites.entry(key).or_insert(0) += count;
+fn collect_workspace_bootstrap_sites() -> BTreeMap<String, usize> {
+    workspace_index().with_parsed_files(|workspace| {
+        let mut sites = BTreeMap::new();
+        for (meta, file) in workspace.production_files() {
+            for (key, count) in collect_file_bootstrap_sites(&meta.rel_path, file) {
+                *sites.entry(key).or_insert(0) += count;
+            }
         }
-    });
-    sites
+        sites
+    })
 }
 
 fn collect_file_bootstrap_sites(rel_path: &str, file: &File) -> BTreeMap<String, usize> {
@@ -513,74 +506,4 @@ fn parse_baseline(content: &str) -> Result<BTreeSet<String>, String> {
 
 fn normalize_tokens(tokens: &impl ToTokens) -> String {
     tokens.to_token_stream().to_string().replace(' ', "")
-}
-
-fn is_test_only_cfg(attrs: &[Attribute]) -> bool {
-    attrs.iter().any(|attr| {
-        if !attr.path().is_ident("cfg") {
-            return false;
-        }
-        let Meta::List(list) = &attr.meta else {
-            return false;
-        };
-        let parser = Punctuated::<Meta, Token![,]>::parse_terminated;
-        let Ok(items) = parser.parse2(list.tokens.clone()) else {
-            return false;
-        };
-        items.iter().any(meta_is_test_only)
-    })
-}
-
-fn meta_is_test_only(meta: &Meta) -> bool {
-    if meta.path().is_ident("test") {
-        return true;
-    }
-    let Meta::List(list) = meta else {
-        return false;
-    };
-    if !list.path.is_ident("all") {
-        return false;
-    }
-    let parser = Punctuated::<Meta, Token![,]>::parse_terminated;
-    let Ok(items) = parser.parse2(list.tokens.clone()) else {
-        return false;
-    };
-    items.iter().any(meta_is_test_only)
-}
-
-fn walk_production_sources(dir: &Path, root: &Path, visit_file: &mut impl FnMut(&Path, &str)) {
-    let Ok(entries) = fs::read_dir(dir) else {
-        return;
-    };
-    let mut paths: Vec<_> = entries.flatten().map(|entry| entry.path()).collect();
-    paths.sort();
-    for path in paths {
-        let Some(name) = path.file_name().and_then(|value| value.to_str()) else {
-            continue;
-        };
-        if path.is_dir() {
-            if matches!(
-                name,
-                "target" | "tests" | "examples" | "benches" | "patches" | "lints"
-            ) {
-                continue;
-            }
-            walk_production_sources(&path, root, visit_file);
-            continue;
-        }
-        if !name.ends_with(".rs")
-            || name == "build.rs"
-            || name == "tests.rs"
-            || name.ends_with("_test.rs")
-            || name.ends_with("_tests.rs")
-        {
-            continue;
-        }
-        let Ok(rel) = path.strip_prefix(root) else {
-            continue;
-        };
-        if let Ok(source) = fs::read_to_string(&path) {
-            visit_file(rel, &source);
-        }
-    }
 }

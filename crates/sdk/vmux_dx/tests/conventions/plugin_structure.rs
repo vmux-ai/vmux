@@ -5,18 +5,19 @@ use syn::parse::Parser;
 use syn::visit::{self, Visit};
 use syn::{Attribute, ExprMethodCall, ImplItem, Item, Type, Visibility};
 
-use super::{Workspace, collect_paths, walk};
+use super::collect_paths;
+use super::support::workspace_index;
 
 #[test]
 fn private_plugins_are_not_single_system_wrappers() {
-    let crates_dir = Workspace::current().0.join("crates");
-    let mut violations = Vec::new();
-
-    walk(&crates_dir, &mut |path, source| {
-        let Ok(file) = syn::parse_file(source) else {
-            return;
-        };
-        audit_plugin_sizes(path, &file.items, "crate", &mut violations);
+    let violations = workspace_index().with_parsed_files(|workspace| {
+        let mut violations = Vec::new();
+        for entry in workspace.crates_walk_files() {
+            if let Ok(file) = entry.parsed {
+                audit_plugin_sizes(&entry.meta.abs_path, &file.items, "crate", &mut violations);
+            }
+        }
+        violations
     });
 
     assert!(
