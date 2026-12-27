@@ -10221,6 +10221,7 @@ dependencies = [
  "vmux_app",
  "vmux_ecs",
  "vmux_sdk",
+ "vmux_secret",
  "vmux_store",
  "vmux_tui",
  "vmux_tui_dom",
@@ -11049,6 +11050,7 @@ dependencies = [
  "vmux_query",
  "vmux_quic",
  "vmux_runner",
+ "vmux_secret",
  "vmux_shell",
  "vmux_store",
  "vmux_syntax",
@@ -11063,6 +11065,20 @@ dependencies = [
  "vmux_update",
  "vmux_webview",
  "vmux_window",
+]
+
+[[package]]
+name = "vmux_secret"
+version = "0.0.35"
+dependencies = [
+ "bevy_app",
+ "bevy_ecs",
+ "security-framework",
+ "security-framework-sys",
+ "thiserror 2.0.22",
+ "tracing",
+ "vmux_ecs",
+ "zeroize",
 ]
 
 [[package]]

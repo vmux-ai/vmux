@@ -158,6 +158,7 @@ uuid = { workspace = true, optional = true }
 vmux_api = { path = "../crates/sdk/vmux_api", optional = true, features = ["product"] }
 vmux_app = { path = "../crates/product/vmux_app", features = ["contracts", "host", "manifest", "hosting", "project", "jobs", "watch", "store", "flex", "layout", "menu"] }
 vmux_ecs = { path = "../crates/sdk/vmux_ecs", features = ["watch"] }
+vmux_secret = { path = "../crates/sdk/vmux_secret" }
 vmux_store = { path = "../crates/sdk/vmux_store" }
 vmux_sdk = { path = "../crates/sdk/vmux_sdk", optional = true }
 vmux_tui = { path = "../crates/product/app/vmux_tui", features = ["framework"] }
@@ -435,3 +436,7 @@ required-features = ["db"]
 name = "deeplink"
 path = "primitives/deeplink.rs"
 required-features = ["deeplink"]
+
+[[example]]
+name = "secret"
+path = "primitives/secret.rs"

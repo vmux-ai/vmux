@@ -1,0 +1,26 @@
+[package]
+name = "vmux_secret"
+description = "Cross-platform OS keychain and deterministic in-memory secrets plugin for Bevy ECS"
+version.workspace = true
+edition.workspace = true
+license = "MIT OR Apache-2.0"
+homepage.workspace = true
+repository.workspace = true
+readme = "README.md"
+keywords = ["bevy", "ecs", "keychain", "secrets", "vmux"]
+categories = ["os", "cryptography"]
+
+[dependencies]
+bevy_app = { workspace = true }
+bevy_ecs = { workspace = true }
+thiserror = { workspace = true }
+tracing = "0.1"
+vmux_ecs = { version = "=0.0.35", path = "../vmux_ecs" }
+zeroize = "1"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+security-framework = "3.7"
+security-framework-sys = "2.17"
+
+[lints]
+workspace = true

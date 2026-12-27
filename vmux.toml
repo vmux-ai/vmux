@@ -331,6 +331,12 @@ tier = "sdk"
 in_sdk_closure = true
 
 [[publish.crates]]
+name = "vmux_secret"
+dir = "crates/sdk/vmux_secret"
+tier = "sdk"
+in_sdk_closure = true
+
+[[publish.crates]]
 name = "vmux_hotkey"
 dir = "crates/sdk/vmux_hotkey"
 tier = "sdk"
