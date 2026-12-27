@@ -62,7 +62,7 @@ enum MigrationStepSet {
 }
 
 #[derive(Component, Clone, Debug)]
-pub struct ProfileMigrationSpec {
+pub struct MigrationSpec {
     pub home: PathBuf,
     pub data: PathBuf,
     pub managed_data: PathBuf,
@@ -70,7 +70,7 @@ pub struct ProfileMigrationSpec {
 }
 
 #[derive(Component, Clone, Copy, Debug, Default)]
-pub struct ProfileMigrationComplete;
+pub struct MigrationComplete;
 
 #[derive(Component, Clone, Debug, PartialEq, Eq)]
 pub struct MigrationRefusal {
@@ -97,7 +97,7 @@ struct PruningSpaces;
 #[derive(Component)]
 struct MigrationOwner(Entity);
 
-fn seed_default(existing: Query<Entity, With<ProfileMigrationSpec>>, mut commands: Commands) {
+fn seed_default(existing: Query<Entity, With<MigrationSpec>>, mut commands: Commands) {
     if !existing.is_empty() {
         return;
     }
@@ -108,7 +108,7 @@ fn seed_default(existing: Query<Entity, With<ProfileMigrationSpec>>, mut command
     let env = ProfileEnvironment::current();
     commands.spawn((
         Name::new("Profile migration"),
-        ProfileMigrationSpec {
+        MigrationSpec {
             home,
             data: paths.shared_data(),
             managed_data: paths.application_data(),
@@ -120,9 +120,9 @@ fn seed_default(existing: Query<Entity, With<ProfileMigrationSpec>>, mut command
 
 fn drive(world: &mut World) {
     let mut query = world.query_filtered::<Entity, (
-        With<ProfileMigrationSpec>,
+        With<MigrationSpec>,
         Without<MigrationPending>,
-        Without<ProfileMigrationComplete>,
+        Without<MigrationComplete>,
     )>();
     let uninitialized: Vec<Entity> = query.iter(world).collect();
     for entity in uninitialized {
@@ -131,10 +131,8 @@ fn drive(world: &mut World) {
     let mut last_progress = None;
     let mut stalled = 0u8;
     loop {
-        let mut remaining = world.query_filtered::<Entity, (
-            With<ProfileMigrationSpec>,
-            Without<ProfileMigrationComplete>,
-        )>();
+        let mut remaining =
+            world.query_filtered::<Entity, (With<MigrationSpec>, Without<MigrationComplete>)>();
         let unfinished: Vec<Entity> = remaining.iter(world).collect();
         if unfinished.is_empty() {
             break;
@@ -159,7 +157,7 @@ fn drive(world: &mut World) {
                 .iter(world)
                 .count(),
             world
-                .query_filtered::<Entity, With<ProfileMigrationComplete>>()
+                .query_filtered::<Entity, With<MigrationComplete>>()
                 .iter(world)
                 .count(),
         );
@@ -168,7 +166,7 @@ fn drive(world: &mut World) {
             if stalled >= 4 {
                 for root in unfinished {
                     let path = world
-                        .get::<ProfileMigrationSpec>(root)
+                        .get::<MigrationSpec>(root)
                         .map(|spec| spec.data.clone())
                         .unwrap_or_default();
                     world.spawn((
@@ -179,7 +177,7 @@ fn drive(world: &mut World) {
                             message: "migration did not make progress".to_string(),
                         },
                     ));
-                    world.entity_mut(root).insert(ProfileMigrationComplete);
+                    world.entity_mut(root).insert(MigrationComplete);
                 }
                 break;
             }
@@ -191,13 +189,13 @@ fn drive(world: &mut World) {
 }
 
 fn admit_core_roots(
-    roots: Query<(Entity, &ProfileMigrationSpec), With<MigrationPending>>,
+    roots: Query<(Entity, &MigrationSpec), With<MigrationPending>>,
     mut commands: Commands,
 ) {
     for (root, spec) in &roots {
         commands.entity(root).remove::<MigrationPending>();
         if spec.disabled {
-            commands.entity(root).insert(ProfileMigrationComplete);
+            commands.entity(root).insert(MigrationComplete);
             continue;
         }
         let config = spec.home.join(Product::config_name());
@@ -231,7 +229,7 @@ fn admit_core_roots(
 }
 
 fn expand_legacy_profiles(
-    roots: Query<(Entity, &ProfileMigrationSpec), With<MigratingCoreRoots>>,
+    roots: Query<(Entity, &MigrationSpec), With<MigratingCoreRoots>>,
     active: Query<&MigrationOwner, (With<RelocationTask>, Without<RelocationSettled>)>,
     mut commands: Commands,
 ) {
@@ -304,6 +302,6 @@ fn settle(
         commands
             .entity(root)
             .remove::<PruningSpaces>()
-            .insert(ProfileMigrationComplete);
+            .insert(MigrationComplete);
     }
 }

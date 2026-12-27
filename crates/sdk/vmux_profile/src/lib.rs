@@ -4,10 +4,11 @@ use std::path::{Path, PathBuf};
 pub use credentials::{CredentialStore, CredentialStoreError};
 #[cfg(feature = "ecs")]
 pub use ecs::{
-    ActiveProfile, ActiveProfileQuery, McpCredentials, MigrationRefusal, ProfileBootstrapSpec,
-    ProfileDirectories, ProfileMigrationComplete, ProfileMigrationSpec, ProfilePlugin,
-    ProfileSwitchRequested, ProjectsRoot, ProjectsRootError, ProjectsRootFailure,
-    ProjectsRootFilter, ProjectsRootQuery,
+    ActiveProfile, ActiveProfileQuery, BootstrapSpec, Directories, McpCredentials,
+    MigrationComplete, MigrationRefusal, MigrationSpec, ProfileBootstrapSpec, ProfileDirectories,
+    ProfileMigrationComplete, ProfileMigrationSpec, ProfilePlugin, ProfileSwitchRequested,
+    ProjectsRoot, ProjectsRootError, ProjectsRootFailure, ProjectsRootFilter, ProjectsRootQuery,
+    SwitchRequested,
 };
 pub use lease::DataLease;
 pub use linux_layout::LinuxProfileLayout;

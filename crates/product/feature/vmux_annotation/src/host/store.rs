@@ -10,6 +10,7 @@ use bevy_ecs::schedule::SystemCondition;
 use bevy_ecs::schedule::common_conditions::any_with_component;
 use bevy_ecs::system::SystemParam;
 use serde::{Deserialize, Serialize};
+use vmux_api::UiState as UiStateContract;
 use vmux_api::annotation::{
     AnnotationAnchor, AnnotationDraft, AnnotationDragOrigin, AnnotationDragPreview,
     AnnotationHoverTarget, AnnotationItem, AnnotationStatus, AnnotationTool, AnnotationUiState,
@@ -478,7 +479,11 @@ fn project_ui_state(
     for (entity, existing) in active_targets {
         if existing.is_some_and(|current| {
             current.retained.as_ref() == Some(&snapshot)
-                || current.updates.as_slice().last() == Some(&snapshot)
+                || (!current.updates.is_empty()
+                    && AnnotationUiState::from_updates(
+                        current.retained.clone(),
+                        current.updates.clone(),
+                    ) == snapshot)
         }) {
             continue;
         }
@@ -699,10 +704,14 @@ mod tests {
             .world()
             .get::<UiState<AnnotationUiState>>(git_page)
             .and_then(|state| {
-                state
-                    .retained
-                    .as_ref()
-                    .or_else(|| state.updates.as_slice().last())
+                if state.updates.is_empty() {
+                    state.retained.clone()
+                } else {
+                    Some(AnnotationUiState::from_updates(
+                        state.retained.clone(),
+                        state.updates.clone(),
+                    ))
+                }
             })
             .expect("git:// page should receive AnnotationUiState projection");
         assert_eq!(projected.open_count, 1);

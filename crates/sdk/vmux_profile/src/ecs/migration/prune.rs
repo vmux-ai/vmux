@@ -7,8 +7,8 @@ use crate::{NativeRelocation, Product};
 
 use super::relocation::{RelocationSettled, RelocationTask};
 use super::{
-    MigratingLegacyProfiles, MigrationOwner, MigrationRefusal, MigrationStepSet,
-    ProfileMigrationSpec, ProfileMigrationStep, PruningLegacyProfiles, PruningSpaces,
+    MigratingLegacyProfiles, MigrationOwner, MigrationRefusal, MigrationSpec, MigrationStepSet,
+    ProfileMigrationStep, PruningLegacyProfiles, PruningSpaces,
 };
 
 pub(super) struct PrunePlugin;
@@ -40,8 +40,8 @@ pub(super) struct PruneWaitingChildren;
 pub(super) struct PruneSettled;
 
 fn admit_spaces(
-    legacy_roots: Query<(Entity, &ProfileMigrationSpec), With<MigratingLegacyProfiles>>,
-    pruning_legacy: Query<(Entity, &ProfileMigrationSpec), With<PruningLegacyProfiles>>,
+    legacy_roots: Query<(Entity, &MigrationSpec), With<MigratingLegacyProfiles>>,
+    pruning_legacy: Query<(Entity, &MigrationSpec), With<PruningLegacyProfiles>>,
     active_relocations: Query<&MigrationOwner, (With<RelocationTask>, Without<RelocationSettled>)>,
     active_prunes: Query<&MigrationOwner, (With<PruneNode>, Without<PruneSettled>)>,
     mut commands: Commands,

@@ -6,7 +6,7 @@ use bevy_ecs::prelude::{Commands, Query, *};
 use crate::mcp_credentials::{McpCredentialAccess, McpCredentialStorage};
 use crate::{NativeRelocation, Profile, ProfilePaths, ProjectsDirectory, SessionEnvironment};
 
-use super::migration::{MigrationBarrierSet, ProfileMigrationComplete};
+use super::migration::{MigrationBarrierSet, MigrationComplete};
 use super::{ActiveProfile, McpCredentials, ProfileDirectories, ProjectsRoot, ProjectsRootFailure};
 
 pub(super) struct BootstrapPlugin;
@@ -28,7 +28,7 @@ impl Plugin for BootstrapPlugin {
 }
 
 #[derive(Component, Clone, Debug)]
-pub struct ProfileBootstrapSpec {
+pub struct BootstrapSpec {
     pub profile: Profile,
     pub paths: ProfilePaths,
     pub test: bool,
@@ -44,7 +44,7 @@ struct ObservedDisplayName(Option<String>);
 #[derive(Component)]
 struct ResolvedProfileLabel(String);
 
-fn seed_default(existing: Query<Entity, With<ProfileBootstrapSpec>>, mut commands: Commands) {
+fn seed_default(existing: Query<Entity, With<BootstrapSpec>>, mut commands: Commands) {
     if !existing.is_empty() {
         return;
     }
@@ -52,7 +52,7 @@ fn seed_default(existing: Query<Entity, With<ProfileBootstrapSpec>>, mut command
     let paths = ProfilePaths::current();
     let projects_root = paths.projects();
     commands.spawn((
-        ProfileBootstrapSpec {
+        BootstrapSpec {
             profile,
             paths,
             test: SessionEnvironment::is_test(),
@@ -63,8 +63,8 @@ fn seed_default(existing: Query<Entity, With<ProfileBootstrapSpec>>, mut command
 }
 
 fn read_display_name(
-    _completed: Populated<Entity, With<ProfileMigrationComplete>>,
-    specs: Populated<(Entity, &ProfileBootstrapSpec), Without<ObservedDisplayName>>,
+    _completed: Populated<Entity, With<MigrationComplete>>,
+    specs: Populated<(Entity, &BootstrapSpec), Without<ObservedDisplayName>>,
     mut commands: Commands,
 ) {
     for (entity, spec) in &specs {
@@ -87,10 +87,7 @@ fn read_display_name(
 }
 
 fn resolve_label(
-    specs: Query<
-        (Entity, &ProfileBootstrapSpec, &ObservedDisplayName),
-        Without<ResolvedProfileLabel>,
-    >,
+    specs: Query<(Entity, &BootstrapSpec, &ObservedDisplayName), Without<ResolvedProfileLabel>>,
     mut commands: Commands,
 ) {
     for (entity, spec, observed) in &specs {
@@ -111,7 +108,7 @@ fn resolve_label(
 }
 
 fn publish_active(
-    specs: Query<(Entity, &ProfileBootstrapSpec, &ResolvedProfileLabel), Without<ActiveProfile>>,
+    specs: Query<(Entity, &BootstrapSpec, &ResolvedProfileLabel), Without<ActiveProfile>>,
     mut commands: Commands,
 ) {
     for (entity, spec, label) in &specs {
@@ -145,7 +142,7 @@ mod tests {
 
     use super::*;
     use crate::Product;
-    use crate::ecs::{MigrationRefusal, ProfileMigrationSpec, ProfilePlugin};
+    use crate::ecs::{MigrationRefusal, MigrationSpec, ProfilePlugin};
 
     struct ProfileFixture {
         temp: tempfile::TempDir,
@@ -178,13 +175,13 @@ mod tests {
             let mut app = App::new();
             let paths = ProfilePaths::at(Profile::named(profile), self.data());
             app.add_plugins(ProfilePlugin);
-            app.world_mut().spawn(ProfileMigrationSpec {
+            app.world_mut().spawn(MigrationSpec {
                 home: self.home(),
                 data: self.data(),
                 managed_data: self.managed_data(),
                 disabled: migration_disabled,
             });
-            app.world_mut().spawn(ProfileBootstrapSpec {
+            app.world_mut().spawn(BootstrapSpec {
                 profile: Profile::named(profile),
                 paths,
                 test: test_label,
@@ -228,7 +225,7 @@ mod tests {
 
         assert_eq!(
             app.world_mut()
-                .query::<&ProfileMigrationComplete>()
+                .query::<&MigrationComplete>()
                 .iter(app.world())
                 .count(),
             1
@@ -264,7 +261,7 @@ mod tests {
         assert_eq!(
             restart
                 .world_mut()
-                .query::<&ProfileMigrationComplete>()
+                .query::<&MigrationComplete>()
                 .iter(restart.world())
                 .count(),
             1
