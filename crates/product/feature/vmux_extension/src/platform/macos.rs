@@ -15,7 +15,7 @@ use super::{
     DebugCefFrameworkLinked, ProcessExists, ProcessKilled, ProcessTerminated, VmuxDataDir,
 };
 
-pub const PLATFORM_NAME: &'static str = "macos";
+pub const PLATFORM_NAME: &str = "macos";
 pub const SUPPORTS_MANAGER_PAGE: bool = true;
 pub const SUPPORTS_NATIVE_POPUPS: bool = true;
 
