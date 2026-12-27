@@ -2,7 +2,6 @@ use std::collections::BTreeMap;
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 use vmux_ecs::{Revision, UiStateWriter};
 
 use super::client::{Endpoint, EndpointSummary};
@@ -25,57 +24,6 @@ impl Plugin for ProjectionPlugin {
             Update,
             (adopt, adopt_audit, emit).chain().in_set(HostPhase::Adopt),
         );
-    }
-}
-
-#[derive(SystemParam)]
-struct PageValues<'w, 's> {
-    flags: Query<'w, 's, (&'static Name, &'static ChildOf, &'static FlagEntry)>,
-    drafts: Query<
-        'w,
-        's,
-        (
-            &'static Name,
-            &'static Revision,
-            &'static ChildOf,
-            &'static Draft,
-        ),
-    >,
-    history: Query<'w, 's, (&'static ChildOf, &'static History)>,
-}
-
-impl PageValues<'_, '_> {
-    fn history_rows(&self, page: Entity) -> Vec<HistoryRow> {
-        let mut entries: Vec<_> = self
-            .history
-            .iter()
-            .filter(|(owner, _)| owner.parent() == page)
-            .map(|(_, history)| &history.0)
-            .collect();
-        entries.sort_by_key(|entry| entry.revision);
-        let mut prior: BTreeMap<String, Configuration> = BTreeMap::new();
-        let mut rows = Vec::with_capacity(entries.len());
-        for entry in entries {
-            let mut changes = Vec::new();
-            for (key, value) in &entry.flags {
-                let before = prior.get(key);
-                if before != Some(value) {
-                    changes.push(ChangeRow {
-                        key: key.clone(),
-                        before: before.map(ToString::to_string),
-                        after: value.to_string(),
-                    });
-                }
-            }
-            rows.push(HistoryRow {
-                revision: entry.revision,
-                actor: entry.actor.clone(),
-                created_at: entry.created_at,
-                changes,
-            });
-            prior = entry.flags.clone();
-        }
-        rows
     }
 }
 
@@ -242,7 +190,9 @@ fn emit(
         &Selection,
         Option<&super::overrides::OverrideOutcome>,
     )>,
-    values: PageValues,
+    flags: Query<(&Name, &ChildOf, &FlagEntry)>,
+    drafts: Query<(&Name, &Revision, &ChildOf, &Draft)>,
+    history: Query<(&ChildOf, &History)>,
     declarations: Declarations,
     inspection: FlagInspection,
     mut writer: UiStateWriter<FeaturesUiState>,
@@ -250,59 +200,56 @@ fn emit(
 ) {
     for (page, context, selection, outcome) in &contexts {
         let environment = context.environment.clone();
-        let valid = context
+        let endpoint = context
             .endpoint
-            .and_then(|entity| declarations.endpoints.get(entity).ok())
-            .is_some_and(|endpoint| {
-                context == endpoint
-                    && context
-                        .endpoint
-                        .is_some_and(|provider| access.current(provider, endpoint))
+            .and_then(|e| declarations.endpoints.get(e).ok());
+        let valid = endpoint.is_some_and(|e| {
+            context == e && context.endpoint.is_some_and(|p| access.current(p, e))
+        });
+        let caps = &context.capabilities;
+        let can_rollback = valid
+            && endpoint.is_some_and(|e| {
+                if EndpointSummary::from(e).typed {
+                    caps.publish
+                } else {
+                    caps.edit
+                }
             });
         let defaults = declarations.defaults(&environment);
+        let inspection_rows = inspection
+            .rows(&environment)
+            .into_iter()
+            .map(|entry| {
+                let mut row = InspectionRow::from(entry);
+                if row.key == selection.key {
+                    row.override_input = selection.override_inputs.get(&row.scope).cloned();
+                }
+                row
+            })
+            .collect();
         let mut state = FeaturesUiState {
             assignments: inspection
                 .generations(&environment)
                 .into_iter()
                 .map(AssignmentRow::from)
                 .collect(),
-            inspection: inspection
-                .rows(&environment)
-                .into_iter()
-                .map(|entry| {
-                    let mut row = InspectionRow::from(entry);
-                    if row.key == selection.key {
-                        row.override_input = selection.override_inputs.get(&row.scope).cloned();
-                    }
-                    row
-                })
-                .collect(),
+            inspection: inspection_rows,
             can_override: inspection.allows_overrides(),
-            override_error: outcome.map_or(String::new(), |outcome| outcome.0.clone()),
+            override_error: outcome.map_or(String::new(), |o| o.0.clone()),
             environment: environment.clone(),
             environments: declarations
                 .endpoints
                 .iter()
-                .map(|endpoint| endpoint.environment.clone())
+                .map(|e| e.environment.clone())
                 .collect(),
             loaded: context.loaded,
             busy: context.pending.is_some(),
-            can_edit: valid && context.capabilities.edit,
-            can_review: valid && context.capabilities.review,
-            can_publish: valid && context.capabilities.publish,
-            can_audit: valid && context.capabilities.audit,
-            audit_before: if valid { context.audit_before } else { None },
-            can_rollback: valid
-                && context
-                    .endpoint
-                    .and_then(|provider| declarations.endpoints.get(provider).ok())
-                    .is_some_and(|endpoint| {
-                        if EndpointSummary::from(endpoint).typed {
-                            context.capabilities.publish
-                        } else {
-                            context.capabilities.edit
-                        }
-                    }),
+            can_edit: valid && caps.edit,
+            can_review: valid && caps.review,
+            can_publish: valid && caps.publish,
+            can_audit: valid && caps.audit,
+            audit_before: valid.then_some(context.audit_before).flatten(),
+            can_rollback,
             revision: context.revision,
             query: selection.query.clone(),
             selected: selection.key.clone(),
@@ -310,36 +257,59 @@ fn emit(
             error: context.error.clone(),
             ..Default::default()
         };
-        for (name, owner, flag) in &values.flags {
+        for (name, owner, flag) in &flags {
             if owner.parent() != page {
                 continue;
             }
-            let default = defaults.get(name.as_str());
             state.unsaved |= FlagStatus::from(flag).unsaved;
-            let configuration_input = if name.as_str() == selection.key {
-                selection.configuration_input.clone()
-            } else {
-                None
-            };
+            let input = (name.as_str() == selection.key)
+                .then(|| selection.configuration_input.clone())
+                .flatten();
             state
                 .flags
-                .push(FlagRowBuilder(name, flag, default, configuration_input).build());
+                .push(FlagRowBuilder(name, flag, defaults.get(name.as_str()), input).build());
         }
         state.flags.sort_by(|left, right| left.key.cmp(&right.key));
-        if let Some((name, revision, _, draft)) = values
-            .drafts
-            .iter()
-            .find(|(_, _, owner, _)| owner.parent() == page)
-        {
+        if let Some((name, rev, _, draft)) = drafts.iter().find(|(_, _, o, _)| o.parent() == page) {
             state.draft_id = name.as_str().into();
-            state.draft_revision = revision.0;
+            state.draft_revision = rev.0;
             state.base_revision = draft.base;
-            state.reviewed = draft.reviewed == Some(revision.0)
-                && !state.unsaved
-                && context.revision == draft.base;
+            state.reviewed =
+                draft.reviewed == Some(rev.0) && !state.unsaved && context.revision == draft.base;
         }
-        state.history = values.history_rows(page);
+        let mut entries: Vec<_> = history
+            .iter()
+            .filter_map(|(owner, entry)| (owner.parent() == page).then_some(entry))
+            .collect();
+        entries.sort_by_key(|entry| entry.0.revision);
+        let mut prior: BTreeMap<String, Configuration> = BTreeMap::new();
+        for entry in entries {
+            state.history.push(HistoryRow::from((&prior, entry)));
+            prior = entry.0.flags.clone();
+        }
         writer.push_if_changed(page, state);
+    }
+}
+
+impl From<(&BTreeMap<String, Configuration>, &History)> for HistoryRow {
+    fn from((prior, entry): (&BTreeMap<String, Configuration>, &History)) -> Self {
+        let changes = entry
+            .0
+            .flags
+            .iter()
+            .filter(|(k, v)| prior.get(*k) != Some(*v))
+            .map(|(k, v)| ChangeRow {
+                key: k.clone(),
+                before: prior.get(k).map(ToString::to_string),
+                after: v.to_string(),
+            })
+            .collect();
+        Self {
+            revision: entry.0.revision,
+            actor: entry.0.actor.clone(),
+            created_at: entry.0.created_at,
+            changes,
+        }
     }
 }
 

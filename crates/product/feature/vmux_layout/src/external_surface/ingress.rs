@@ -2,7 +2,6 @@ use std::collections::{HashMap, HashSet};
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 
 use crate::{
     Pane, PaneId, PaneSize, PaneSplit, PaneSplitDirection, SelectRequest, WorkspaceZoomed,
@@ -39,36 +38,12 @@ impl Plugin for ExternalSurfaceIngressPlugin {
     }
 }
 
-#[derive(SystemParam)]
-struct SurfaceTree<'w, 's> {
-    nodes: Query<'w, 's, (Has<Pane>, Option<&'static PaneSplit>)>,
-    children: Query<'w, 's, &'static Children>,
-    parents: Query<'w, 's, &'static ChildOf>,
-}
-
-impl SurfaceTree<'_, '_> {
-    fn root_of(&self, mut entity: Entity) -> Entity {
-        while self.nodes.get(entity).is_ok_and(|(is_pane, _)| is_pane) {
-            let Ok(parent) = self.parents.get(entity) else {
-                break;
-            };
-            entity = parent.parent();
-        }
-        entity
-    }
-
-    fn pane_child(&self, parent: Entity) -> Option<(Entity, Option<PaneSplitDirection>)> {
-        self.children.get(parent).ok()?.iter().find_map(|child| {
-            let (is_pane, split) = self.nodes.get(child).ok()?;
-            is_pane.then_some((child, split.map(|s| s.direction)))
-        })
-    }
-}
-
 fn map(
     mut requests: PopulatedMessageReader<MapExternalSurface>,
     existing_surfaces: Query<&ExternalSurfaceId>,
-    tree: SurfaceTree,
+    nodes: Query<(Has<Pane>, Option<&PaneSplit>)>,
+    children: Query<&Children>,
+    parents: Query<&ChildOf>,
     mut select: MessageWriter<SelectRequest>,
     mut commands: Commands,
 ) {
@@ -79,15 +54,19 @@ fn map(
         if !mapped_ids.insert(request.surface_id) {
             continue;
         }
-        let Ok((parent_is_pane, parent_split)) = tree.nodes.get(request.parent) else {
+        let Ok((parent_is_pane, parent_split)) = nodes.get(request.parent) else {
             continue;
         };
         let direction = request.split_direction.unwrap_or(PaneSplitDirection::Row);
-        let existing_slot = batch_slots
-            .get(&request.parent)
-            .copied()
-            .or_else(|| (!parent_is_pane).then(|| tree.pane_child(request.parent))?);
-        let grandparent = tree.parents.get(request.parent).ok().map(ChildOf::parent);
+        let existing_slot = batch_slots.get(&request.parent).copied().or_else(|| {
+            (!parent_is_pane).then(|| {
+                children.get(request.parent).ok()?.iter().find_map(|child| {
+                    let (is_pane, split) = nodes.get(child).ok()?;
+                    is_pane.then_some((child, split.map(|s| s.direction)))
+                })
+            })?
+        });
+        let grandparent = parents.get(request.parent).ok().map(ChildOf::parent);
         let wrap = match (parent_is_pane, parent_split.is_some(), existing_slot) {
             (true, true, _) | (true, false, Some(_)) | (false, _, None) => None,
             (true, false, None) => Some((request.parent, grandparent)),
@@ -139,7 +118,14 @@ fn map(
             let root = if parent_is_pane && parent_split.is_none() && grandparent.is_none() {
                 container
             } else {
-                tree.root_of(request.parent)
+                let mut current = request.parent;
+                while nodes.get(current).is_ok_and(|(is_pane, _)| is_pane) {
+                    let Ok(parent) = parents.get(current) else {
+                        break;
+                    };
+                    current = parent.parent();
+                }
+                current
             };
             select.write(SelectRequest { root, pane });
         }
@@ -263,20 +249,23 @@ fn request_fullscreen(
 fn activate(
     mut requests: PopulatedMessageReader<ActivateExternalSurface>,
     surfaces: Query<(&ExternalSurfaceId, &ExternalSurfacePane)>,
-    tree: SurfaceTree,
+    panes: Query<(), With<Pane>>,
+    parents: Query<&ChildOf>,
     mut select: MessageWriter<SelectRequest>,
 ) {
     for request in requests.read() {
         for (surface_id, link) in &surfaces {
-            if *surface_id != request.surface_id
-                || !tree.nodes.get(link.0).is_ok_and(|(is_pane, _)| is_pane)
-            {
+            if *surface_id != request.surface_id || !panes.contains(link.0) {
                 continue;
             }
-            select.write(SelectRequest {
-                root: tree.root_of(link.0),
-                pane: link.0,
-            });
+            let mut root = link.0;
+            while panes.contains(root) {
+                let Ok(parent) = parents.get(root) else {
+                    break;
+                };
+                root = parent.parent();
+            }
+            select.write(SelectRequest { root, pane: link.0 });
         }
     }
 }

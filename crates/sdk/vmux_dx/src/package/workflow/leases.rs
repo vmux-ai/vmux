@@ -12,7 +12,7 @@ use super::ReleaseKeychain;
 use super::Scope;
 use super::SigningDirectory;
 use super::Witness;
-use super::queries::GuardLifetimes;
+use super::state::Failed;
 use super::state::Purpose;
 use super::state::PurposeKind;
 use super::state::Received;
@@ -111,18 +111,14 @@ fn cleanup_guards(
         &mut CleanupPhase,
         Has<ReleaseKeychain>,
     )>,
-    lifetimes: GuardLifetimes,
+    scopes: Query<&Scope, Without<Failed>>,
+    states: Query<&OperationState>,
+    flights: Query<(&Witness, &Flight)>,
     originals: Query<(&OriginalKeychain, &Order, &ChildOf)>,
     keys: Query<&Keychain>,
     replies: Query<(&GuardIo, &Purpose), With<Received>>,
     mut commands: Commands,
 ) {
-    let GuardLifetimes {
-        scopes,
-        states,
-        flights,
-        ..
-    } = lifetimes;
     for (entity, scope, mut phase, released) in &mut guards {
         let live = scopes
             .get(scope.owner)

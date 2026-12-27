@@ -4,7 +4,6 @@ use std::path::PathBuf;
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::error::{BevyError, Result as EcsResult};
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 use serde::{Deserialize, Serialize};
 use tracing::warn;
 use vmux_ecs::watch::{
@@ -51,20 +50,6 @@ struct FlagOverrideSyncState {
     has_file_on_disk: bool,
     write_revision: u64,
     reload_pending: bool,
-}
-
-#[derive(SystemParam)]
-struct FailureSink<'w, 's> {
-    failed: MessageWriter<'w, FlagOverrideFailed>,
-    commands: Commands<'w, 's>,
-}
-
-impl FailureSink<'_, '_> {
-    fn emit(&mut self, error: FlagError) {
-        let failure = FlagOverrideFailed { error };
-        self.failed.write(failure.clone());
-        self.commands.trigger(failure);
-    }
 }
 
 #[derive(Component)]
@@ -211,7 +196,8 @@ fn reconcile_watch(
     mut doc_configs: Query<&mut DocumentStoreConfig<FlagOverrideDocument>>,
     watches: Query<(Entity, &FlagOverrideWatch)>,
     mut locals: Query<&mut FlagLocalOverrides>,
-    mut sink: FailureSink,
+    mut failed: MessageWriter<FlagOverrideFailed>,
+    mut commands: Commands,
 ) -> EcsResult {
     let (Ok(store), Ok(mut state), Ok(mut doc_config), Ok(mut local)) = (
         stores.single(),
@@ -226,7 +212,7 @@ fn reconcile_watch(
     }
     let had_previous = state.loaded_path.is_some();
     for (entity, _) in &watches {
-        sink.commands.entity(entity).despawn();
+        commands.entity(entity).despawn();
     }
     state.loaded_path = store.path.clone();
     state.has_file_on_disk = false;
@@ -245,7 +231,11 @@ fn reconcile_watch(
             path: path.display().to_string(),
             reason: error.to_string(),
         };
-        sink.emit(error.clone());
+        let failure = FlagOverrideFailed {
+            error: error.clone(),
+        };
+        failed.write(failure.clone());
+        commands.trigger(failure);
         doc_config.path = None;
         return Err(BevyError::warning(format!(
             "flag override directory setup failed ({}): {error}",
@@ -257,7 +247,7 @@ fn reconcile_watch(
         .parent()
         .filter(|parent| !parent.as_os_str().is_empty())
     {
-        sink.commands.spawn((
+        commands.spawn((
             FlagOverrideWatch,
             FileWatch::non_recursive(parent.to_path_buf()),
             WatchTargetFile::new(path),
@@ -295,7 +285,8 @@ fn apply_loaded(
     index: Res<FlagIndex>,
     definitions: Query<&FlagDefinition>,
     mut locals: Query<&mut FlagLocalOverrides>,
-    mut sink: FailureSink,
+    mut failed: MessageWriter<FlagOverrideFailed>,
+    mut commands: Commands,
 ) {
     let (Ok(doc), Ok(mut state), Ok(mut local)) =
         (docs.single(), states.single_mut(), locals.single_mut())
@@ -340,7 +331,9 @@ fn apply_loaded(
                 }
                 if let Some(error) = validation_error {
                     warn!(path = %event.path.display(), "flag override reload rejected: {error}");
-                    sink.emit(error);
+                    let failure = FlagOverrideFailed { error };
+                    failed.write(failure.clone());
+                    commands.trigger(failure);
                     continue;
                 }
                 if local.0 != doc.0 {
@@ -353,7 +346,9 @@ fn apply_loaded(
                     reason: reason.clone(),
                 };
                 warn!(path = %event.path.display(), "flag override load failed: {error}");
-                sink.emit(error);
+                let failure = FlagOverrideFailed { error };
+                failed.write(failure.clone());
+                commands.trigger(failure);
             }
             Err(error) => {
                 let error = FlagError::ReadFailed {
@@ -361,7 +356,9 @@ fn apply_loaded(
                     reason: error.to_string(),
                 };
                 warn!(path = %event.path.display(), "flag override load failed: {error}");
-                sink.emit(error);
+                let failure = FlagOverrideFailed { error };
+                failed.write(failure.clone());
+                commands.trigger(failure);
             }
         }
     }
@@ -370,7 +367,8 @@ fn apply_loaded(
 fn apply_saved(
     mut saved: MessageReader<DocumentSaved<FlagOverrideDocument>>,
     mut states: Query<&mut FlagOverrideSyncState>,
-    mut sink: FailureSink,
+    mut failed: MessageWriter<FlagOverrideFailed>,
+    mut commands: Commands,
 ) {
     let Ok(mut state) = states.single_mut() else {
         return;
@@ -387,7 +385,9 @@ fn apply_saved(
                     reason: error.to_string(),
                 };
                 warn!(path = %event.path.display(), "flag override persist failed: {error}");
-                sink.emit(error);
+                let failure = FlagOverrideFailed { error };
+                failed.write(failure.clone());
+                commands.trigger(failure);
             }
         }
     }
@@ -403,7 +403,8 @@ fn persist_local_overrides(
     )>,
     mut flush: MessageWriter<DocumentFlushRequest<FlagOverrideDocument>>,
     mut suppressions: MessageWriter<SuppressWatchPath>,
-    mut sink: FailureSink,
+    mut failed: MessageWriter<FlagOverrideFailed>,
+    mut commands: Commands,
 ) -> EcsResult {
     let (Ok(store), Ok(local), Ok(mut dirty), Ok((mut doc_config, mut doc))) = (
         stores.single(),
@@ -427,7 +428,11 @@ fn persist_local_overrides(
                 path: path.display().to_string(),
                 reason: error.to_string(),
             };
-            sink.emit(error.clone());
+            let failure = FlagOverrideFailed {
+                error: error.clone(),
+            };
+            failed.write(failure.clone());
+            commands.trigger(failure);
             return Err(BevyError::warning(format!(
                 "flag override persist failed ({}): {error}",
                 path.display()

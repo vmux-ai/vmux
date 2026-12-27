@@ -1,6 +1,5 @@
 use bevy_app::{App, Plugin};
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 use vmux_ecs::{UiEvent, UiPlugin};
 use vmux_query::{FetchNextPage, InfiniteQuerySubscription, RetryInfinitePage};
 
@@ -26,68 +25,6 @@ impl Plugin for CatalogRequestsPlugin {
     }
 }
 
-#[derive(SystemParam)]
-pub(super) struct CatalogNextWriters<'w> {
-    local: MessageWriter<'w, FetchNextPage<LocalBranchesCatalog, GitCatalogKey>>,
-    remote: MessageWriter<'w, FetchNextPage<RemoteBranchesCatalog, GitCatalogKey>>,
-    tags: MessageWriter<'w, FetchNextPage<TagsCatalog, GitCatalogKey>>,
-    commits: MessageWriter<'w, FetchNextPage<CommitsCatalog, GitCatalogKey>>,
-    stashes: MessageWriter<'w, FetchNextPage<StashesCatalog, GitCatalogKey>>,
-}
-
-impl CatalogNextWriters<'_> {
-    pub(super) fn write(&mut self, catalog: GitCatalog, key: GitCatalogKey) {
-        match catalog {
-            GitCatalog::LocalBranches => {
-                self.local.write(FetchNextPage::from(key));
-            }
-            GitCatalog::RemoteBranches => {
-                self.remote.write(FetchNextPage::from(key));
-            }
-            GitCatalog::Tags => {
-                self.tags.write(FetchNextPage::from(key));
-            }
-            GitCatalog::Commits => {
-                self.commits.write(FetchNextPage::from(key));
-            }
-            GitCatalog::Stashes => {
-                self.stashes.write(FetchNextPage::from(key));
-            }
-        }
-    }
-}
-
-#[derive(SystemParam)]
-pub(super) struct CatalogRetryWriters<'w> {
-    local: MessageWriter<'w, RetryInfinitePage<LocalBranchesCatalog, GitCatalogKey>>,
-    remote: MessageWriter<'w, RetryInfinitePage<RemoteBranchesCatalog, GitCatalogKey>>,
-    tags: MessageWriter<'w, RetryInfinitePage<TagsCatalog, GitCatalogKey>>,
-    commits: MessageWriter<'w, RetryInfinitePage<CommitsCatalog, GitCatalogKey>>,
-    stashes: MessageWriter<'w, RetryInfinitePage<StashesCatalog, GitCatalogKey>>,
-}
-
-impl CatalogRetryWriters<'_> {
-    pub(super) fn write(&mut self, catalog: GitCatalog, key: GitCatalogKey) {
-        match catalog {
-            GitCatalog::LocalBranches => {
-                self.local.write(RetryInfinitePage::from(key));
-            }
-            GitCatalog::RemoteBranches => {
-                self.remote.write(RetryInfinitePage::from(key));
-            }
-            GitCatalog::Tags => {
-                self.tags.write(RetryInfinitePage::from(key));
-            }
-            GitCatalog::Commits => {
-                self.commits.write(RetryInfinitePage::from(key));
-            }
-            GitCatalog::Stashes => {
-                self.stashes.write(RetryInfinitePage::from(key));
-            }
-        }
-    }
-}
-
 type CatalogSubRow<'a> = (
     &'a mut GitState,
     &'a mut CatalogSyncState,
@@ -101,7 +38,11 @@ type CatalogSubRow<'a> = (
 fn load_next(
     trigger: On<UiEvent<GitCatalogNextRequest>>,
     mut pages: Query<CatalogSubRow>,
-    mut next_writers: CatalogNextWriters,
+    mut local_next: MessageWriter<FetchNextPage<LocalBranchesCatalog, GitCatalogKey>>,
+    mut remote_next: MessageWriter<FetchNextPage<RemoteBranchesCatalog, GitCatalogKey>>,
+    mut tags_next: MessageWriter<FetchNextPage<TagsCatalog, GitCatalogKey>>,
+    mut commits_next: MessageWriter<FetchNextPage<CommitsCatalog, GitCatalogKey>>,
+    mut stashes_next: MessageWriter<FetchNextPage<StashesCatalog, GitCatalogKey>>,
     mut commands: Commands,
 ) {
     let webview = trigger.event().page;
@@ -152,13 +93,33 @@ fn load_next(
     commands.trigger(vmux_ecs::UiStateWrite::<GitUiState>::from_event(
         webview, &patch,
     ));
-    next_writers.write(catalog, key);
+    match catalog {
+        GitCatalog::LocalBranches => {
+            local_next.write(FetchNextPage::from(key));
+        }
+        GitCatalog::RemoteBranches => {
+            remote_next.write(FetchNextPage::from(key));
+        }
+        GitCatalog::Tags => {
+            tags_next.write(FetchNextPage::from(key));
+        }
+        GitCatalog::Commits => {
+            commits_next.write(FetchNextPage::from(key));
+        }
+        GitCatalog::Stashes => {
+            stashes_next.write(FetchNextPage::from(key));
+        }
+    }
 }
 
 fn retry(
     trigger: On<UiEvent<GitCatalogRetryRequest>>,
     mut pages: Query<CatalogSubRow>,
-    mut retry_writers: CatalogRetryWriters,
+    mut local_retry: MessageWriter<RetryInfinitePage<LocalBranchesCatalog, GitCatalogKey>>,
+    mut remote_retry: MessageWriter<RetryInfinitePage<RemoteBranchesCatalog, GitCatalogKey>>,
+    mut tags_retry: MessageWriter<RetryInfinitePage<TagsCatalog, GitCatalogKey>>,
+    mut commits_retry: MessageWriter<RetryInfinitePage<CommitsCatalog, GitCatalogKey>>,
+    mut stashes_retry: MessageWriter<RetryInfinitePage<StashesCatalog, GitCatalogKey>>,
     mut commands: Commands,
 ) {
     let webview = trigger.event().page;
@@ -208,5 +169,21 @@ fn retry(
     commands.trigger(vmux_ecs::UiStateWrite::<GitUiState>::from_event(
         webview, &patch,
     ));
-    retry_writers.write(catalog, key);
+    match catalog {
+        GitCatalog::LocalBranches => {
+            local_retry.write(RetryInfinitePage::from(key));
+        }
+        GitCatalog::RemoteBranches => {
+            remote_retry.write(RetryInfinitePage::from(key));
+        }
+        GitCatalog::Tags => {
+            tags_retry.write(RetryInfinitePage::from(key));
+        }
+        GitCatalog::Commits => {
+            commits_retry.write(RetryInfinitePage::from(key));
+        }
+        GitCatalog::Stashes => {
+            stashes_retry.write(RetryInfinitePage::from(key));
+        }
+    }
 }

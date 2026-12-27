@@ -5,7 +5,6 @@ use std::sync::atomic::AtomicBool;
 
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 use vmux_ecs::cli::{CliArgOsValue, CliArgValue, CliFlag, CliInvocation, CliOutcome};
 use vmux_ecs::{OperationBundle, OperationState, Order};
 use vmux_job::{BlockingSubmit, BlockingTaskFailed, JobWake, Lane};
@@ -265,78 +264,60 @@ fn cancel(
 }
 
 fn drive_terminal(
-    mut interactive: InteractivePanels,
+    mut cockpits: Query<(Entity, &ChildOf, &mut CockpitViewport, &mut CockpitFrame), With<Cockpit>>,
+    mut prompts: Query<(Entity, &ChildOf, &mut PromptFrame), With<CleanPrompt>>,
+    mut session: TerminalIo,
     mut mode: Single<&mut TerminalMode>,
     hud: Single<&Hud>,
     mut keys: MessageWriter<TerminalKey>,
+    mut commands: Commands,
 ) {
-    let has_cockpit = !interactive.cockpits.is_empty();
-    let has_prompt = !interactive.prompts.is_empty();
+    let has_cockpit = !cockpits.is_empty();
+    let has_prompt = !prompts.is_empty();
     if !has_cockpit && !has_prompt {
         if !hud.live_session_active {
-            interactive.session.deactivate();
+            session.deactivate();
         }
         return;
     }
-    if let Err(error) = interactive.session.ensure_active(has_cockpit) {
-        interactive.fail(format!("Failed to initialize TUI: {error}"));
-        return;
-    }
-    let (cols, rows) = crate::platform::TerminalSize::from(()).0;
-    mode.width = cols;
-    for (_, _, mut viewport, mut frame) in &mut interactive.cockpits {
-        viewport.cols = cols;
-        viewport.rows = rows;
-        frame.0 = frame.0.wrapping_add(1);
-    }
-    for (_, _, mut frame) in &mut interactive.prompts {
-        frame.0 = frame.0.wrapping_add(1);
-    }
-    match interactive.session.poll_keys() {
-        Ok(polled) => {
-            for input in polled {
-                keys.write(TerminalKey(input));
+    let failure = match session.ensure_active(has_cockpit) {
+        Err(error) => Some(format!("Failed to initialize TUI: {error}")),
+        Ok(()) => {
+            let (cols, rows) = crate::platform::TerminalSize::from(()).0;
+            mode.width = cols;
+            for (_, _, mut viewport, mut frame) in &mut cockpits {
+                viewport.cols = cols;
+                viewport.rows = rows;
+                frame.0 = frame.0.wrapping_add(1);
+            }
+            for (_, _, mut frame) in &mut prompts {
+                frame.0 = frame.0.wrapping_add(1);
+            }
+            match session.poll_keys() {
+                Ok(polled) => {
+                    for input in polled {
+                        keys.write(TerminalKey(input));
+                    }
+                    None
+                }
+                Err(error) => Some(error.to_string()),
             }
         }
-        Err(error) => {
-            interactive.fail(error.to_string());
-        }
-    }
-}
-
-#[derive(SystemParam)]
-struct InteractivePanels<'w, 's> {
-    cockpits: Query<
-        'w,
-        's,
-        (
-            Entity,
-            &'static ChildOf,
-            &'static mut CockpitViewport,
-            &'static mut CockpitFrame,
-        ),
-        With<Cockpit>,
-    >,
-    prompts: Query<'w, 's, (Entity, &'static ChildOf, &'static mut PromptFrame), With<CleanPrompt>>,
-    session: TerminalIo<'w, 's>,
-    commands: Commands<'w, 's>,
-}
-
-impl InteractivePanels<'_, '_> {
-    fn fail(&mut self, message: String) {
-        self.session.deactivate();
-        for (entity, parent, _, _) in &self.cockpits {
-            self.commands.entity(entity).despawn();
+    };
+    if let Some(message) = failure {
+        session.deactivate();
+        for (entity, parent, _, _) in &cockpits {
+            commands.entity(entity).despawn();
             let result = (FailedDiagnostic(message.clone()), CliOutcome(Ok(1)));
-            self.commands
+            commands
                 .entity(parent.parent())
                 .remove::<CockpitActive>()
                 .insert(result);
         }
-        for (entity, parent, _) in &self.prompts {
-            self.commands.entity(entity).despawn();
+        for (entity, parent, _) in &prompts {
+            commands.entity(entity).despawn();
             let result = (FailedDiagnostic(message.clone()), CliOutcome(Ok(1)));
-            self.commands
+            commands
                 .entity(parent.parent())
                 .remove::<(CleanConfirming, PromptActive)>()
                 .insert(result);

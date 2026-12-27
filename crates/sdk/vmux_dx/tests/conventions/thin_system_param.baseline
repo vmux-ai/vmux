@@ -1,6 +1,5 @@
 crates/product/app/vmux_tui/src/frame.rs::TuiFrameMut
 crates/sdk/vmux_dx/src/debug.rs::IoWriter
-crates/sdk/vmux_dx/src/demo/run/scheduler.rs::DemoRunFinisher
 crates/sdk/vmux_ecs/src/layout/space.rs::SpaceOfPane
 crates/sdk/vmux_ecs/src/layout/stack.rs::FocusedStack
 crates/sdk/vmux_ecs/src/layout/window.rs::FocusedWindow
@@ -8,9 +7,7 @@ crates/sdk/vmux_ecs/src/layout/window.rs::WindowHierarchy
 crates/sdk/vmux_ecs/src/page.rs::Activity
 crates/sdk/vmux_ecs/src/watch.rs::WatchSuppressions
 crates/sdk/vmux_feature/src/composition.rs::Features
-crates/sdk/vmux_feature/src/registry.rs::RegisteredBindings
 crates/sdk/vmux_flag/src/query.rs::Flags
-crates/sdk/vmux_flag/src/sync.rs::FailureSink
 crates/sdk/vmux_store/src/validate.rs::StoreValidators
 crates/sdk/vmux_time/src/rate_limit.rs::RateLimiters
 crates/sdk/vmux_tool/src/cli_bridge.rs::CliResponder

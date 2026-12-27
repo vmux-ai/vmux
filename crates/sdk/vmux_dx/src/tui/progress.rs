@@ -4,7 +4,6 @@ use std::time::{Duration, Instant};
 
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 use vmux_ecs::OperationState;
 use vmux_ecs::cli::{CliInvocation, CliOutcome};
 
@@ -205,23 +204,6 @@ fn track_bootstrap(
     }
 }
 
-#[derive(SystemParam)]
-struct StepHud<'w, 's> {
-    mode: Single<'w, 's, &'static TerminalMode>,
-    hud: Single<'w, 's, &'static mut Hud>,
-    output: TerminalIo<'w, 's>,
-}
-
-impl StepHud<'_, '_> {
-    fn deactivate_live(&mut self) {
-        if self.hud.live_session_active {
-            self.output.deactivate();
-            self.hud.live_session_active = false;
-            self.hud.expanded = false;
-        }
-    }
-}
-
 fn track_steps(
     mut steps: Query<
         (
@@ -237,10 +219,12 @@ fn track_steps(
         With<Step>,
     >,
     mut sessions: Query<&mut HudSession>,
-    mut display: StepHud,
+    mode: Single<&TerminalMode>,
+    mut hud: Single<&mut Hud>,
+    mut output: TerminalIo,
     mut commands: Commands,
 ) {
-    if !display.mode.interactive {
+    if !mode.interactive {
         return;
     }
     let mut step_counts: HashMap<Entity, (usize, usize)> = HashMap::new();
@@ -264,23 +248,27 @@ fn track_steps(
             ProgressFeed::global().push_recent_log(&format!("▸ {}", name.as_str()));
             if passthrough {
                 ProgressFeed::global().set_quiet(false);
-                display.deactivate_live();
-                display.output.stop_ticker();
-                display.output.clear_transient();
+                if hud.live_session_active {
+                    output.deactivate();
+                    hud.live_session_active = false;
+                    hud.expanded = false;
+                }
+                output.stop_ticker();
+                output.clear_transient();
                 let (done, total) = step_counts.get(&parent.parent()).copied().unwrap_or((0, 0));
-                let banner = crate::tui_render::ProgressRenderer(**display.mode).step_banner(
+                let banner = crate::tui_render::ProgressRenderer(**mode).step_banner(
                     done,
                     total,
                     name.as_str(),
                 );
-                display.output.write_stderr(&banner);
-                display.hud.active_step = Some(entity);
-                display.hud.active_passthrough = true;
+                output.write_stderr(&banner);
+                hud.active_step = Some(entity);
+                hud.active_passthrough = true;
             } else {
                 ProgressFeed::global().set_quiet(true);
-                display.hud.active_step = Some(entity);
-                display.hud.active_passthrough = false;
-                display.output.start_ticker();
+                hud.active_step = Some(entity);
+                hud.active_passthrough = false;
+                output.start_ticker();
             }
             commands.entity(entity).insert(StepTiming {
                 started,
@@ -298,17 +286,21 @@ fn track_steps(
             timing.reported_done = true;
             let elapsed = timing.started.elapsed();
             timing.finished = Some(elapsed);
-            if display.hud.active_step == Some(entity) {
-                display.hud.active_step = None;
-                display.hud.active_passthrough = false;
-                display.output.stop_ticker();
+            if hud.active_step == Some(entity) {
+                hud.active_step = None;
+                hud.active_passthrough = false;
+                output.stop_ticker();
             }
             let _ = session.last_step_detail.take();
             if *state == OperationState::Failed {
-                display.deactivate_live();
-                let line = crate::tui_render::ProgressRenderer(**display.mode)
+                if hud.live_session_active {
+                    output.deactivate();
+                    hud.live_session_active = false;
+                    hud.expanded = false;
+                }
+                let line = crate::tui_render::ProgressRenderer(**mode)
                     .step_fail_line(name.as_str(), elapsed);
-                display.output.write_stderr(&line);
+                output.write_stderr(&line);
             }
         }
     }

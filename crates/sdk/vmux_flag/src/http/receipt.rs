@@ -20,32 +20,6 @@ impl bevy_app::Plugin for ReceiptPlugin {
     }
 }
 
-#[derive(bevy_ecs::system::SystemParam)]
-struct ReceiptContext<'w, 's> {
-    credentials: Query<'w, 's, (&'static Credential, &'static Revision)>,
-    now: Query<'w, 's, &'static Now>,
-    contexts: Query<'w, 's, &'static crate::flag::Context>,
-}
-
-impl ReceiptContext<'_, '_> {
-    fn now(&self) -> u64 {
-        self.now.single().map_or(0, |now| now.0)
-    }
-
-    fn has_current_contexts(&self, pending: &Pending) -> bool {
-        for (scope, captured) in &pending.contexts {
-            if !self
-                .contexts
-                .get(*scope)
-                .is_ok_and(|context| context == captured)
-            {
-                return false;
-            }
-        }
-        true
-    }
-}
-
 fn receive(
     mut results: Query<
         (
@@ -59,35 +33,41 @@ fn receive(
         Or<(With<FetchOutcome>, With<BlockingTaskFailed<FetchOutcome>>)>,
     >,
     mut providers: Query<(&Generation, &Lease, &mut PollState), (With<Provider>, With<Endpoint>)>,
-    authority: ReceiptContext,
+    credentials: Query<(&Credential, &Revision)>,
+    now_q: Query<&Now>,
+    contexts: Query<&crate::flag::Context>,
     mut accepted: MessageWriter<Receive>,
     mut failures: MessageWriter<RefreshFailed>,
     mut commands: Commands,
 ) {
+    let now = now_q.single().map_or(0, |now| now.0);
     for (entity, owner, pending, submitted, outcome, failed) in &mut results {
         let provider = owner.parent();
         let Ok((generation, lease, mut state)) = providers.get_mut(provider) else {
             commands.entity(entity).despawn();
             continue;
         };
+        let contexts_current = pending.contexts.iter().all(|(scope, captured)| {
+            contexts
+                .get(*scope)
+                .is_ok_and(|context| context == captured)
+        });
+        let credential_stale = pending.credential.is_some_and(|(source, revision)| {
+            !credentials.get(source).is_ok_and(|(cred, current)| {
+                current.0 == revision && cred.as_ref().expires_at > now
+            })
+        });
         if submitted.0 != Some(owner.parent())
             || generation.0 != pending.generation
             || state.pending != Some(entity)
             || state.credential != pending.credential
-            || !authority.has_current_contexts(pending)
-            || pending.credential.is_some_and(|(source, revision)| {
-                !authority
-                    .credentials
-                    .get(source)
-                    .is_ok_and(|(credential, current)| {
-                        current.0 == revision && credential.as_ref().expires_at > authority.now()
-                    })
-            })
+            || !contexts_current
+            || credential_stale
         {
             if state.pending == Some(entity) {
                 state.pending = None;
                 state.etag = None;
-                state.next_at = authority.now();
+                state.next_at = now;
                 commands.entity(provider).remove::<Authentication>();
             }
             commands.entity(entity).despawn();
@@ -146,9 +126,7 @@ fn receive(
                 generation: generation.0,
             });
         }
-        state.next_at = authority
-            .now()
-            .saturating_add(PollDelay::from((state.as_ref(), entropy)).0);
+        state.next_at = now.saturating_add(PollDelay::from((state.as_ref(), entropy)).0);
         commands.entity(entity).despawn();
     }
 }

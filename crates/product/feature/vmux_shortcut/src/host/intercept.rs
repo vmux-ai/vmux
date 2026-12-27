@@ -1,7 +1,6 @@
 use crate::{RebindShortcutRequest, ShortcutProbePress};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 use bevy_input::keyboard::KeyCode;
 use bevy_window::Window;
 use vmux_ecs::input::{NativeKeyCapture, NativeKeyInput};
@@ -41,39 +40,11 @@ pub(super) struct ShortcutCapture {
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct ShortcutCaptureSet;
 
-#[derive(SystemParam)]
-pub(super) struct ShortcutCaptureFocus<'w, 's> {
-    views: Query<'w, 's, (Entity, &'static ChildOf), With<Shortcuts>>,
-    hierarchy: WindowHierarchy<'w, 's>,
-    windows: Query<'w, 's, &'static Window>,
-    focus: FocusedStack<'w, 's>,
-}
-
-impl ShortcutCaptureFocus<'_, '_> {
-    fn holds(&self, webview: Entity) -> bool {
-        let Ok((_, parent)) = self.views.get(webview) else {
-            return false;
-        };
-        if self.focus.stack != Some(parent.parent()) {
-            return false;
-        }
-        let Some(window) = self.hierarchy.get(webview) else {
-            return false;
-        };
-        self.windows
-            .get(window)
-            .is_ok_and(|window| window.visible && window.focused)
-    }
-
-    fn active(&self) -> Option<Entity> {
-        self.views
-            .iter()
-            .find_map(|(webview, _)| self.holds(webview).then_some(webview))
-    }
-}
-
 fn sync_capture(
-    focus: ShortcutCaptureFocus,
+    views: Query<(Entity, &ChildOf), With<Shortcuts>>,
+    hierarchy: WindowHierarchy,
+    windows: Query<&Window>,
+    focus: FocusedStack,
     mut captures: Populated<(
         Entity,
         Has<NativeKeyCapture>,
@@ -82,7 +53,16 @@ fn sync_capture(
     )>,
     mut commands: Commands,
 ) {
-    let next = focus.active();
+    let next = views.iter().find_map(|(webview, parent)| {
+        if focus.stack != Some(parent.parent()) {
+            return None;
+        }
+        let window = hierarchy.get(webview)?;
+        windows
+            .get(window)
+            .is_ok_and(|window| window.visible && window.focused)
+            .then_some(webview)
+    });
     for (entity, active, mut capture, mut close_arm) in &mut captures {
         let focused = next == Some(entity);
         if !focused {

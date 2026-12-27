@@ -3,7 +3,6 @@ use std::time::{Duration, Instant};
 
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 use vmux_ecs::OperationState;
 
 use crate::tui_render::live_expanded::ExpandedLiveView;
@@ -20,7 +19,9 @@ impl bevy_app::Plugin for HudLivePlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(
             Update,
-            (poll_input, render).chain().in_set(PresentSet::Live),
+            (poll_input, render_expanded, render_inline)
+                .chain()
+                .in_set(PresentSet::Live),
         );
     }
 }
@@ -45,9 +46,11 @@ fn poll_input(
     >,
     modals: Query<(), Or<(With<Cockpit>, With<CleanPrompt>)>>,
     sessions: Query<(Entity, &HudSession), Without<vmux_ecs::cli::CliOutcome>>,
-    mut target: LiveTarget,
+    mode: Single<&TerminalMode>,
+    mut hud: Single<&mut Hud>,
+    mut io: TerminalIo,
 ) {
-    if !target.mode.interactive || !modals.is_empty() {
+    if !mode.interactive || !modals.is_empty() {
         return;
     }
     let mut running_root = None;
@@ -62,33 +65,33 @@ fn poll_input(
         }
     }
     let active_root = running_root.or(pending_root);
-    let has_live = !target.hud.active_passthrough
-        && (target.hud.active_lock.is_some()
-            || target.hud.bootstrap_compile.is_some()
+    let has_live = !hud.active_passthrough
+        && (hud.active_lock.is_some()
+            || hud.bootstrap_compile.is_some()
             || active_root.is_some()
-            || (target.hud.expanded && !sessions.is_empty()));
+            || (hud.expanded && !sessions.is_empty()));
     let silent = active_root
         .and_then(|root| sessions.get(root).ok())
         .or_else(|| sessions.iter().next())
         .is_some_and(|(_, s)| s.silent);
     if !has_live || silent {
-        if target.hud.live_session_active {
-            target.io.deactivate();
-            (target.hud.live_session_active, target.hud.expanded) = (false, false);
+        if hud.live_session_active {
+            io.deactivate();
+            (hud.live_session_active, hud.expanded) = (false, false);
         }
         return;
     }
     if cfg!(test) {
         return;
     }
-    if target.io.ensure_active(target.hud.expanded).is_err() {
-        target.hud.live_session_active = false;
-        target.hud.expanded = false;
+    if io.ensure_active(hud.expanded).is_err() {
+        hud.live_session_active = false;
+        hud.expanded = false;
         return;
     }
-    target.io.stop_ticker();
-    target.hud.live_session_active = true;
-    let Ok(polled) = target.io.poll_keys() else {
+    io.stop_ticker();
+    hud.live_session_active = true;
+    let Ok(polled) = io.poll_keys() else {
         return;
     };
     if polled.is_empty() {
@@ -103,8 +106,8 @@ fn poll_input(
         .saturating_sub(visible);
     let key_controller = LiveKeyController(max_scroll);
     for input in polled {
-        if let Some(alt_screen) = key_controller.apply(input, &mut target.hud) {
-            let _ = target.io.ensure_active(alt_screen);
+        if let Some(alt_screen) = key_controller.apply(input, &mut hud) {
+            let _ = io.ensure_active(alt_screen);
         }
     }
 }
@@ -176,158 +179,200 @@ impl LiveKeyController {
     }
 }
 
-fn render(
+fn render_expanded(
     all_steps: Query<StepRow, With<Step>>,
-    pending_locks: Query<(), With<LockWaitTiming>>,
     modals: Query<(), Or<(With<Cockpit>, With<CleanPrompt>)>>,
     sessions: Query<(Entity, &HudSession)>,
-    mut target: LiveTarget,
+    mode: Single<&TerminalMode>,
+    mut hud: Single<&mut Hud>,
+    mut io: TerminalIo,
 ) {
-    if !target.mode.interactive || target.hud.active_passthrough || !modals.is_empty() {
+    if !mode.interactive
+        || hud.active_passthrough
+        || !modals.is_empty()
+        || !(hud.live_session_active && hud.expanded)
+    {
         return;
     }
-    if target.hud.last_tick.elapsed() >= Duration::from_millis(150) {
-        target.hud.frame = target.hud.frame.wrapping_add(1);
-        target.hud.last_tick = Instant::now();
+    let now = Instant::now();
+    if now.saturating_duration_since(hud.last_tick) >= Duration::from_millis(150) {
+        hud.frame = hud.frame.wrapping_add(1);
+        hud.last_tick = now;
     }
     let first_session = sessions.iter().next().map(|(entity, _)| entity);
-    let first_active_root = FirstActiveRoot::from(&all_steps).0;
-    let (root_opt, active_banner) =
-        target.resolve(first_active_root, pending_locks.is_empty(), first_session);
-    if root_opt.is_none() && active_banner.is_none() {
+    let (root_opt, active_banner): (
+        Option<Entity>,
+        Option<(&'static str, Option<String>, Duration)>,
+    ) = if let Some((_, target, started)) = hud.active_lock.as_ref() {
+        let detail = ProgressFeed::global()
+            .lock_holder()
+            .unwrap_or_else(|| CompactPath(target).fit(32));
+        (
+            first_session,
+            Some((
+                "Waiting for target lock",
+                Some(detail),
+                now.saturating_duration_since(*started),
+            )),
+        )
+    } else if let Some((_, started)) = hud.bootstrap_compile {
+        (
+            first_session,
+            Some((
+                "Updating development CLI",
+                ProgressFeed::global().current(),
+                now.saturating_duration_since(started),
+            )),
+        )
+    } else if let Some(root) = FirstActiveRoot::from(&all_steps).0 {
+        (Some(root), None)
+    } else if first_session.is_some() {
+        (first_session, None)
+    } else {
         return;
-    }
+    };
     let hud_session = root_opt.and_then(|root| sessions.get(root).ok().map(|(_, s)| s));
     if hud_session.is_some_and(|s| s.silent) {
         return;
     }
-    let (done, total) = root_opt.map_or((0, 0), |root| StepCounts::from((&all_steps, root)).0);
-    let steps_vec = OrderedLiveSteps::from((&all_steps, root_opt)).0;
+    let (completed, total) = root_opt.map_or((0, 0), |root| StepCounts::from((&all_steps, root)).0);
+    let steps = OrderedLiveSteps::from((&all_steps, root_opt)).0;
     let (cols, rows) = crate::platform::TerminalSize::from(()).0;
-    let rmode = TerminalMode {
-        width: cols,
-        ..**target.mode
-    };
-    let cmd = hud_session.map_or("build", |s| s.command.as_str());
-    let branch = hud_session.and_then(|s| s.branch.as_deref());
-    let profile = hud_session.and_then(|s| s.profile.as_deref());
-    let free = hud_session.and_then(|s| s.free_bytes);
-    let elapsed = hud_session.map_or(Duration::ZERO, |s| s.started.elapsed());
-    let compiled = ProgressFeed::global().compiled_count();
-    let banner = active_banner
-        .as_ref()
-        .map(|(n, d, dur)| (*n, d.as_deref(), *dur));
     let logs = ProgressFeed::global().recent_logs();
-    if target.hud.live_session_active && target.hud.expanded {
-        let frame = ExpandedLiveView {
-            mode: rmode,
-            cols,
-            rows,
-            frame: target.hud.frame,
-            command: cmd,
-            branch,
-            profile,
-            free_bytes: free,
-            session_elapsed: elapsed,
-            completed: done,
-            total,
-            compiled_crates: compiled,
-            active_banner: banner,
-            steps: &steps_vec,
-            logs: &logs,
-            log_state: (target.hud.log_scroll, target.hud.follow_logs),
-            layout_state: (
-                target.hud.sidebar_open,
-                target.hud.zoomed,
-                target.hud.focus_logs,
-                target.hud.step_scroll,
-                target.hud.embedded_page,
-            ),
-        }
-        .render();
-        target.io.flush_screen(&frame);
+    let frame = ExpandedLiveView {
+        mode: TerminalMode {
+            width: cols,
+            ..**mode
+        },
+        cols,
+        rows,
+        frame: hud.frame,
+        command: hud_session.map_or("build", |s| s.command.as_str()),
+        branch: hud_session.and_then(|s| s.branch.as_deref()),
+        profile: hud_session.and_then(|s| s.profile.as_deref()),
+        free_bytes: hud_session.and_then(|s| s.free_bytes),
+        session_elapsed: hud_session
+            .map_or(Duration::ZERO, |s| now.saturating_duration_since(s.started)),
+        completed,
+        total,
+        compiled_crates: ProgressFeed::global().compiled_count(),
+        active_banner: active_banner
+            .as_ref()
+            .map(|(n, d, dur)| (*n, d.as_deref(), *dur)),
+        steps: &steps,
+        logs: &logs,
+        log_state: (hud.log_scroll, hud.follow_logs),
+        layout_state: (
+            hud.sidebar_open,
+            hud.zoomed,
+            hud.focus_logs,
+            hud.step_scroll,
+            hud.embedded_page,
+        ),
+    }
+    .render();
+    io.flush_screen(&frame);
+}
+
+fn render_inline(
+    all_steps: Query<StepRow, With<Step>>,
+    pending_locks: Query<(), With<LockWaitTiming>>,
+    modals: Query<(), Or<(With<Cockpit>, With<CleanPrompt>)>>,
+    sessions: Query<(Entity, &HudSession)>,
+    mode: Single<&TerminalMode>,
+    mut hud: Single<&mut Hud>,
+    mut io: TerminalIo,
+) {
+    if !mode.interactive
+        || hud.active_passthrough
+        || !modals.is_empty()
+        || (hud.live_session_active && hud.expanded)
+    {
         return;
     }
+    let now = Instant::now();
+    if now.saturating_duration_since(hud.last_tick) >= Duration::from_millis(150) {
+        hud.frame = hud.frame.wrapping_add(1);
+        hud.last_tick = now;
+    }
+    let first_session = sessions.iter().next().map(|(entity, _)| entity);
+    let (root_opt, active_banner): (
+        Option<Entity>,
+        Option<(&'static str, Option<String>, Duration)>,
+    ) = if let Some((_, target, started)) = hud.active_lock.as_ref() {
+        if !hud.live_session_active {
+            io.start_ticker();
+        }
+        let detail = ProgressFeed::global()
+            .lock_holder()
+            .unwrap_or_else(|| CompactPath(target).fit(32));
+        (
+            first_session,
+            Some((
+                "Waiting for target lock",
+                Some(detail),
+                now.saturating_duration_since(*started),
+            )),
+        )
+    } else if let Some((_, started)) = hud.bootstrap_compile {
+        if !hud.live_session_active {
+            io.start_ticker();
+        }
+        (
+            first_session,
+            Some((
+                "Updating development CLI",
+                ProgressFeed::global().current(),
+                now.saturating_duration_since(started),
+            )),
+        )
+    } else if let Some(root) = FirstActiveRoot::from(&all_steps).0 {
+        (Some(root), None)
+    } else if hud.expanded && first_session.is_some() {
+        (first_session, None)
+    } else {
+        if !hud.live_session_active {
+            if pending_locks.is_empty() {
+                io.stop_ticker();
+            }
+            io.clear_transient();
+        }
+        return;
+    };
+    let hud_session = root_opt.and_then(|root| sessions.get(root).ok().map(|(_, s)| s));
+    if hud_session.is_some_and(|s| s.silent) {
+        return;
+    }
+    let (completed, total) = root_opt.map_or((0, 0), |root| StepCounts::from((&all_steps, root)).0);
+    let steps = OrderedLiveSteps::from((&all_steps, root_opt)).0;
+    let (cols, _) = crate::platform::TerminalSize::from(()).0;
+    let logs = ProgressFeed::global().recent_logs();
     let block = LiveBoxRenderer {
-        mode: rmode,
-        frame: target.hud.frame,
-        command: cmd,
-        branch,
-        profile,
-        free_bytes: free,
-        session_elapsed: elapsed,
-        completed: done,
+        mode: TerminalMode {
+            width: cols,
+            ..**mode
+        },
+        frame: hud.frame,
+        command: hud_session.map_or("build", |s| s.command.as_str()),
+        branch: hud_session.and_then(|s| s.branch.as_deref()),
+        profile: hud_session.and_then(|s| s.profile.as_deref()),
+        free_bytes: hud_session.and_then(|s| s.free_bytes),
+        session_elapsed: hud_session
+            .map_or(Duration::ZERO, |s| now.saturating_duration_since(s.started)),
+        completed,
         total,
-        compiled_crates: compiled,
-        active_banner: banner,
-        steps: &steps_vec,
+        compiled_crates: ProgressFeed::global().compiled_count(),
+        active_banner: active_banner
+            .as_ref()
+            .map(|(n, d, dur)| (*n, d.as_deref(), *dur)),
+        steps: &steps,
         recent_logs: &logs,
     }
     .render();
-    if target.hud.live_session_active {
-        target.io.flush_inline(&format!("{block}\n"));
+    if hud.live_session_active {
+        io.flush_inline(&format!("{block}\n"));
     } else {
-        target.io.draw_transient(&block);
-    }
-}
-
-type LiveBanner = (&'static str, Option<String>, Duration);
-
-#[derive(SystemParam)]
-struct LiveTarget<'w, 's> {
-    mode: Single<'w, 's, &'static TerminalMode>,
-    hud: Single<'w, 's, &'static mut Hud>,
-    io: TerminalIo<'w, 's>,
-}
-
-impl LiveTarget<'_, '_> {
-    fn resolve(
-        &mut self,
-        first_active_root: Option<Entity>,
-        pending_locks_empty: bool,
-        first_session: Option<Entity>,
-    ) -> (Option<Entity>, Option<LiveBanner>) {
-        let lock_info = self
-            .hud
-            .active_lock
-            .as_ref()
-            .map(|(_, target, started)| (CompactPath(target).fit(32), started.elapsed()));
-        if let Some((compact, elapsed)) = lock_info {
-            if !self.hud.live_session_active {
-                self.io.start_ticker();
-            }
-            let detail = ProgressFeed::global().lock_holder().unwrap_or(compact);
-            return (
-                first_session,
-                Some(("Waiting for target lock", Some(detail), elapsed)),
-            );
-        }
-        if let Some((_, started)) = self.hud.bootstrap_compile {
-            if !self.hud.live_session_active {
-                self.io.start_ticker();
-            }
-            return (
-                first_session,
-                Some((
-                    "Updating development CLI",
-                    ProgressFeed::global().current(),
-                    started.elapsed(),
-                )),
-            );
-        }
-        let Some(root) = first_active_root else {
-            if self.hud.expanded && first_session.is_some() {
-                return (first_session, None);
-            }
-            if !self.hud.live_session_active {
-                if pending_locks_empty {
-                    self.io.stop_ticker();
-                }
-                self.io.clear_transient();
-            }
-            return (None, None);
-        };
-        (Some(root), None)
+        io.draw_transient(&block);
     }
 }
 

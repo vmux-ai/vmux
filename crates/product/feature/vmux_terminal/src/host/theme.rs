@@ -2,7 +2,6 @@ use std::hash::{Hash, Hasher};
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 use vmux_cef::prelude::*;
 use vmux_ecs::page::{HandlesPaneFontZoom, PageReady, PaneFontZoomChange, PaneFontZoomRequest};
 use vmux_ecs::{PipelinePlugin, PresentSet};
@@ -126,64 +125,47 @@ fn font_size(
     }
 }
 
-#[derive(SystemParam)]
-struct TerminalThemeSources<'w, 's> {
-    settings: Query<'w, 's, &'static TerminalSettings>,
-    schemes: Option<Single<'w, 's, &'static TerminalColorSchemes>>,
-    appearance: Option<Single<'w, 's, &'static vmux_contract::ResolvedColorScheme>>,
-}
-
-impl TerminalThemeSources<'_, '_> {
-    fn resolve_scheme(
-        schemes: &TerminalColorSchemes,
-        name: &str,
-        custom_themes: &[TerminalColorScheme],
-    ) -> Option<TerminalColorScheme> {
-        if let Some(theme) = custom_themes.iter().find(|theme| theme.name == name) {
-            return Some(theme.clone());
-        }
-        if let Some(theme) = schemes.0.iter().find(|theme| theme.name == name) {
-            return Some(theme.clone());
-        }
-        tracing::warn!("unknown terminal color scheme {name}; using the first registered scheme");
-        schemes.0.first().cloned()
-    }
-
-    fn resolve(&self) -> Option<(TerminalTheme, TerminalColorScheme)> {
-        let schemes = self.schemes.as_deref()?;
-        let settings = self.settings.iter().next()?;
-        let theme = TerminalTheme::resolve_from(settings, &settings.default_theme);
-        let dark = self
-            .appearance
-            .as_deref()
-            .map(|scheme| matches!(scheme.0, vmux_contract::ResolvedScheme::Dark))
-            .unwrap_or(true);
-        let colors = Self::resolve_scheme(schemes, "github-dark", &settings.custom_themes)?;
-        let counterpart = match dark {
-            true => colors.dark.as_deref(),
-            false => colors.light.as_deref(),
-        };
-        let colors = match counterpart {
-            Some(counterpart) => {
-                Self::resolve_scheme(schemes, counterpart, &settings.custom_themes)
-                    .unwrap_or(colors)
-            }
-            None => colors,
-        };
-        Some((theme, colors))
-    }
-}
-
 fn sync(
     terminals: Populated<(Entity, Option<&AppliedTerminalTheme>), With<Terminal>>,
     newly_ready: Query<Entity, (With<Terminal>, Changed<PageReady>)>,
     If(browsers): If<NonSend<Browsers>>,
-    sources: TerminalThemeSources,
+    settings_q: Query<&TerminalSettings>,
+    schemes: Option<Single<&TerminalColorSchemes>>,
+    appearance: Option<Single<&vmux_contract::ResolvedColorScheme>>,
     mut commands: Commands,
 ) {
     let follow_app_theme = true;
-    let Some((theme, colors)) = sources.resolve() else {
+    let Some(schemes) = schemes.as_deref() else {
         return;
+    };
+    let Some(settings) = settings_q.iter().next() else {
+        return;
+    };
+    let resolve_scheme = |name: &str| {
+        if let Some(theme) = settings.custom_themes.iter().find(|t| t.name == name) {
+            return Some(theme.clone());
+        }
+        if let Some(theme) = schemes.0.iter().find(|t| t.name == name) {
+            return Some(theme.clone());
+        }
+        tracing::warn!("unknown terminal color scheme {name}; using the first registered scheme");
+        schemes.0.first().cloned()
+    };
+    let theme = TerminalTheme::resolve_from(settings, &settings.default_theme);
+    let dark = appearance
+        .as_deref()
+        .map(|scheme| matches!(scheme.0, vmux_contract::ResolvedScheme::Dark))
+        .unwrap_or(true);
+    let Some(base_colors) = resolve_scheme("github-dark") else {
+        return;
+    };
+    let counterpart = match dark {
+        true => base_colors.dark.as_deref(),
+        false => base_colors.light.as_deref(),
+    };
+    let colors = match counterpart {
+        Some(counterpart) => resolve_scheme(counterpart).unwrap_or(base_colors),
+        None => base_colors,
     };
     let hash = ThemeSignature(&theme).compute(&colors, follow_app_theme);
 

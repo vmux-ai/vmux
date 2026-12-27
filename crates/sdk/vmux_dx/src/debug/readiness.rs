@@ -3,7 +3,6 @@ use std::path::{Component, Path, PathBuf};
 
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 use vmux_ecs::{JobWake, Order};
 
 use crate::debug::jobs::{HashFile, InspectPath, PathMetadata, ReadFile};
@@ -360,18 +359,13 @@ fn read(
     }
 }
 
-#[derive(SystemParam)]
-struct ReadinessChecks<'w, 's> {
-    targets: Query<'w, 's, &'static ReadinessTarget>,
-    directories: Query<'w, 's, (Entity, &'static ExpectedDirectory, &'static ChildOf)>,
-    files: Query<'w, 's, (Entity, &'static File, &'static Expected, &'static ChildOf)>,
-    stale: Query<'w, 's, (), With<StaleArtifact>>,
-}
-
 fn verify(
     mut requests: Query<super::queries::RequestRow<Run, RunPhase>, super::queries::ActiveRequest>,
     facts: Facts,
-    checks: ReadinessChecks,
+    targets: Query<&ReadinessTarget>,
+    directories: Query<(Entity, &ExpectedDirectory, &ChildOf)>,
+    files: Query<(Entity, &File, &Expected, &ChildOf)>,
+    stale: Query<(), With<StaleArtifact>>,
     wake: Res<JobWake>,
     mut io: IoWriter,
 ) {
@@ -389,7 +383,7 @@ fn verify(
             continue;
         }
         let previous_phase = *phase;
-        let Ok(target) = checks.targets.get(entity) else {
+        let Ok(target) = targets.get(entity) else {
             io.commands
                 .entity(entity)
                 .insert(Failed(Failure::message("Incomplete readiness stamp")));
@@ -398,7 +392,7 @@ fn verify(
         let mut remaining_dirs: BTreeSet<&Path> =
             target.directories.iter().map(PathBuf::as_path).collect();
         let mut failure = None;
-        for (source, directory, parent) in &checks.directories {
+        for (source, directory, parent) in &directories {
             if parent.parent() != entity {
                 continue;
             }
@@ -418,7 +412,7 @@ fn verify(
         let mut remaining_files: BTreeSet<&Path> =
             target.executables.iter().map(PathBuf::as_path).collect();
         if failure.is_none() {
-            for (source, file, expected, parent) in &checks.files {
+            for (source, file, expected, parent) in &files {
                 if parent.parent() != entity {
                     continue;
                 }
@@ -456,7 +450,7 @@ fn verify(
                 .insert(Failed(Failure::message(message)));
             continue;
         }
-        if checks.stale.contains(entity) {
+        if stale.contains(entity) {
             *phase = RunPhase::Missing;
             wake.0.wake_by_ref();
             continue;

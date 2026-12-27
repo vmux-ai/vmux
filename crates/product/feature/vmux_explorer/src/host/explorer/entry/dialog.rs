@@ -2,7 +2,6 @@ use std::path::{Path, PathBuf};
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 use vmux_cef::prelude::Browsers;
 use vmux_ecs::event::{
     ExplorerCreateDirectoryPromptRequest, ExplorerCreateFilePromptRequest,
@@ -36,67 +35,56 @@ impl Plugin for DialogPlugin {
     }
 }
 
-#[derive(SystemParam)]
-struct CreatePromptContext<'w, 's> {
-    views: Query<'w, 's, &'static UsesExplorerTree>,
-    trees: Query<'w, 's, &'static ExplorerTree>,
-    directories: Query<
-        'w,
-        's,
-        (
-            &'static ChildOf,
-            &'static TreeDirectory,
-            Option<&'static ExplorerDirectoryEntries>,
-        ),
-    >,
-}
-
-impl CreatePromptContext<'_, '_> {
-    fn create_parent(&self, entity: Entity, selected: &Path) -> Option<PathBuf> {
-        let tree = self.views.get(entity).ok()?.0;
-        let tree_state = self.trees.get(tree).ok()?;
-        let root = tree_state.root.as_path();
-        if selected.as_os_str().is_empty() {
-            return Some(root.to_path_buf());
-        }
-        if selected == root {
-            return Some(selected.to_path_buf());
-        }
-        for (parent, dir, entries) in &self.directories {
-            if parent.parent() != tree {
-                continue;
-            }
-            if dir.path == selected {
-                return Some(selected.to_path_buf());
-            }
-            if let Some(entries) = entries
-                && entries
-                    .0
-                    .iter()
-                    .any(|entry| entry.is_dir && Path::new(&entry.path) == selected)
-            {
-                return Some(selected.to_path_buf());
-            }
-        }
-        let parent = selected
-            .parent()
-            .filter(|parent| vmux_path::ScopedPath::resolve(root, parent).is_ok())
-            .map(Path::to_path_buf)
-            .unwrap_or_else(|| root.to_path_buf());
-        Some(parent)
+fn resolve_create_parent(
+    tree: Entity,
+    root: &Path,
+    selected: &Path,
+    directories: &Query<(&ChildOf, &TreeDirectory, Option<&ExplorerDirectoryEntries>)>,
+) -> PathBuf {
+    if selected.as_os_str().is_empty() {
+        return root.to_path_buf();
     }
+    if selected == root
+        || directories.iter().any(|(parent, dir, entries)| {
+            parent.parent() == tree
+                && (dir.path == selected
+                    || entries.is_some_and(|entries| {
+                        entries
+                            .0
+                            .iter()
+                            .any(|entry| entry.is_dir && Path::new(&entry.path) == selected)
+                    }))
+        })
+    {
+        return selected.to_path_buf();
+    }
+    selected
+        .parent()
+        .filter(|parent| vmux_path::ScopedPath::resolve(root, parent).is_ok())
+        .map(Path::to_path_buf)
+        .unwrap_or_else(|| root.to_path_buf())
 }
 
 fn open_file_prompt(
     trigger: On<UiEvent<ExplorerCreateFilePromptRequest>>,
-    prompts: CreatePromptContext,
+    views: Query<&UsesExplorerTree>,
+    trees: Query<&ExplorerTree>,
+    directories: Query<(&ChildOf, &TreeDirectory, Option<&ExplorerDirectoryEntries>)>,
     mut commands: Commands,
 ) {
     let entity = trigger.event().page;
-    let Some(parent) = prompts.create_parent(entity, Path::new(&trigger.event().payload.path))
-    else {
+    let Ok(view) = views.get(entity) else {
         return;
     };
+    let Ok(tree_state) = trees.get(view.0) else {
+        return;
+    };
+    let parent = resolve_create_parent(
+        view.0,
+        tree_state.root.as_path(),
+        Path::new(&trigger.event().payload.path),
+        &directories,
+    );
     commands
         .entity(entity)
         .remove::<(
@@ -120,14 +108,24 @@ fn open_file_prompt(
 
 fn open_directory_prompt(
     trigger: On<UiEvent<ExplorerCreateDirectoryPromptRequest>>,
-    prompts: CreatePromptContext,
+    views: Query<&UsesExplorerTree>,
+    trees: Query<&ExplorerTree>,
+    directories: Query<(&ChildOf, &TreeDirectory, Option<&ExplorerDirectoryEntries>)>,
     mut commands: Commands,
 ) {
     let entity = trigger.event().page;
-    let Some(parent) = prompts.create_parent(entity, Path::new(&trigger.event().payload.path))
-    else {
+    let Ok(view) = views.get(entity) else {
         return;
     };
+    let Ok(tree_state) = trees.get(view.0) else {
+        return;
+    };
+    let parent = resolve_create_parent(
+        view.0,
+        tree_state.root.as_path(),
+        Path::new(&trigger.event().payload.path),
+        &directories,
+    );
     commands
         .entity(entity)
         .remove::<(

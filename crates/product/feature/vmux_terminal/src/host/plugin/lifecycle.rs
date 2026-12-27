@@ -120,7 +120,9 @@ fn spawn_placed(
     event: On<SpawnPlacedTerminal>,
     stacks: Query<&ChildOf, With<Stack>>,
     terminals: Query<&ChildOf, With<Terminal>>,
-    mut spawn: SpawnTerminals,
+    settings_q: Query<&TerminalSettings>,
+    mut terminal_inputs: MessageWriter<QueueTerminalInput>,
+    mut commands: Commands,
 ) {
     if stacks
         .get(event.stack)
@@ -131,7 +133,31 @@ fn spawn_placed(
     {
         return;
     }
-    spawn.spawn(event.stack, &event.request);
+    let default_settings = TerminalSettings::default();
+    let settings = settings_q.iter().next().unwrap_or(&default_settings);
+    let terminal = commands
+        .spawn((
+            TerminalBundle::with_shell(
+                settings,
+                event.request.cwd.as_deref(),
+                event.request.shell.as_deref(),
+            ),
+            ChildOf(event.stack),
+        ))
+        .id();
+    commands.entity(terminal).insert(KeyboardOwner);
+    if settings.remain_on_exit {
+        commands.entity(terminal).insert(crate::RetainOnProcessExit);
+    }
+    if event.request.agent_run {
+        commands.entity(terminal).insert(crate::AgentRunTerminal);
+    }
+    if let Some(pid) = event.request.process_id {
+        commands.entity(terminal).insert(pid);
+    }
+    if let Some(data) = event.request.pending_input.clone() {
+        terminal_inputs.write(QueueTerminalInput { terminal, data });
+    }
 }
 
 fn removed(
@@ -220,16 +246,19 @@ fn respond_spawn(
 
 fn respond_stack_spawn(
     mut reader: PopulatedMessageReader<TerminalStackSpawnRequest>,
-    mut spawn: SpawnTerminals,
+    settings_q: Query<&TerminalSettings>,
+    mut terminal_inputs: MessageWriter<QueueTerminalInput>,
+    mut commands: Commands,
 ) {
+    let default_settings = TerminalSettings::default();
+    let settings = settings_q.iter().next().unwrap_or(&default_settings);
     for request in reader.read() {
         let stack_ts = if request.activate {
             LastActivatedAt::now()
         } else {
             LastActivatedAt(0)
         };
-        let stack = spawn
-            .commands
+        let stack = commands
             .spawn((Stack::bundle(), stack_ts, ChildOf(request.pane)))
             .id();
         let title = request
@@ -245,29 +274,13 @@ fn respond_stack_spawn(
                 format!("Terminal ({label})")
             })
             .unwrap_or_else(|| "Terminal".to_string());
-        spawn.commands.entity(stack).insert(PageMetadata {
+        commands.entity(stack).insert(PageMetadata {
             url: TerminalPlugin::url().to_string(),
             title,
             bg_color: None,
             ..Default::default()
         });
-        spawn.spawn(stack, request);
-    }
-}
-
-#[derive(bevy_ecs::system::SystemParam)]
-struct SpawnTerminals<'w, 's> {
-    settings: Query<'w, 's, &'static TerminalSettings>,
-    terminal_inputs: MessageWriter<'w, QueueTerminalInput>,
-    commands: Commands<'w, 's>,
-}
-
-impl SpawnTerminals<'_, '_> {
-    fn spawn(&mut self, stack: Entity, request: &TerminalStackSpawnRequest) {
-        let default_settings = TerminalSettings::default();
-        let settings = self.settings.iter().next().unwrap_or(&default_settings);
-        let terminal = self
-            .commands
+        let terminal = commands
             .spawn((
                 TerminalBundle::with_shell(
                     settings,
@@ -277,23 +290,18 @@ impl SpawnTerminals<'_, '_> {
                 ChildOf(stack),
             ))
             .id();
-        self.commands.entity(terminal).insert(KeyboardOwner);
+        commands.entity(terminal).insert(KeyboardOwner);
         if settings.remain_on_exit {
-            self.commands
-                .entity(terminal)
-                .insert(crate::RetainOnProcessExit);
+            commands.entity(terminal).insert(crate::RetainOnProcessExit);
         }
         if request.agent_run {
-            self.commands
-                .entity(terminal)
-                .insert(crate::AgentRunTerminal);
+            commands.entity(terminal).insert(crate::AgentRunTerminal);
         }
         if let Some(pid) = request.process_id {
-            self.commands.entity(terminal).insert(pid);
+            commands.entity(terminal).insert(pid);
         }
         if let Some(data) = request.pending_input.clone() {
-            self.terminal_inputs
-                .write(QueueTerminalInput { terminal, data });
+            terminal_inputs.write(QueueTerminalInput { terminal, data });
         }
     }
 }

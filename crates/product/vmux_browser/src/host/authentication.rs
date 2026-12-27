@@ -1,7 +1,7 @@
 use bevy_app::prelude::Plugin;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::{Commands as EcsCommands, SystemParam, SystemState};
+use bevy_ecs::system::{Commands as EcsCommands, SystemState};
 use vmux_api::PageIcon;
 use vmux_api::browser::{BrowserModalBoundsRequest, BrowserModalCloseRequest, BrowserModalState};
 use vmux_cef::prelude::IpcEventRawChannel;
@@ -79,59 +79,41 @@ impl From<ModalStateInput<'_>> for BrowserModalState {
     }
 }
 
-#[derive(SystemParam)]
-struct AuthenticationHost<'w, 's> {
-    popups: Query<
-        'w,
-        's,
-        (
-            Entity,
-            &'static AuthenticationPopup,
-            &'static ChildOf,
-            &'static PageMetadata,
-        ),
-    >,
-    auth_targets: Query<'w, 's, &'static BrowserAuthTarget>,
-    commands: EcsCommands<'w, 's>,
-}
-
-impl AuthenticationHost<'_, '_> {
-    fn retire(&mut self, entity: Entity) {
-        self.commands
-            .trigger(crate::PopupHideRequest { webview: entity });
-        self.commands
-            .spawn(crate::RetiredInfrastructureWebview(entity));
-        self.commands.entity(entity).try_despawn();
-    }
-}
-
-fn open(world: &mut World, state: &mut SystemState<(MessageReader<Open>, AuthenticationHost)>) {
+fn open(
+    world: &mut World,
+    state: &mut SystemState<(
+        MessageReader<Open>,
+        Query<(Entity, &AuthenticationPopup, &ChildOf, &PageMetadata)>,
+        Query<&BrowserAuthTarget>,
+        EcsCommands,
+    )>,
+) {
     let requests: Vec<_> = {
-        let Ok((mut requests, _)) = state.get_mut(world) else {
+        let Ok((mut requests, ..)) = state.get_mut(world) else {
             return;
         };
         requests.read().cloned().collect()
     };
     for request in requests {
         {
-            let Ok((_, mut host)) = state.get_mut(world) else {
+            let Ok((_, popups, auth_targets, mut commands)) = state.get_mut(world) else {
                 continue;
             };
-            if !host
-                .auth_targets
+            if !auth_targets
                 .get(request.view)
                 .is_ok_and(|target| target.source == request.source)
             {
                 continue;
             }
-            let previous: Vec<_> = host
-                .popups
+            let previous: Vec<_> = popups
                 .iter()
                 .filter(|(_, _, parent, _)| parent.parent() == request.owner)
                 .map(|(entity, ..)| entity)
                 .collect();
             for entity in previous {
-                host.retire(entity);
+                commands.trigger(crate::PopupHideRequest { webview: entity });
+                commands.spawn(crate::RetiredInfrastructureWebview(entity));
+                commands.entity(entity).try_despawn();
             }
             let metadata = PageMetadata {
                 url: request.url.clone(),
@@ -144,7 +126,7 @@ fn open(world: &mut World, state: &mut SystemState<(MessageReader<Open>, Authent
                 source: request.source,
                 view: request.view,
             };
-            host.commands
+            commands
                 .spawn(BrowserBundle::from((
                     request.url.as_str(),
                     request.title.as_str(),
@@ -219,35 +201,44 @@ fn sync_focus(
     }
 }
 
-fn close(input: On<UiEvent<BrowserModalCloseRequest>>, mut host: AuthenticationHost) {
-    let target = host
-        .popups
+fn close(
+    input: On<UiEvent<BrowserModalCloseRequest>>,
+    popups: Query<(Entity, &AuthenticationPopup, &ChildOf)>,
+    mut commands: EcsCommands,
+) {
+    let target = popups
         .iter()
-        .find(|(_, popup, parent, _)| {
+        .find(|(_, popup, parent)| {
             popup.id == input.event().payload.id && parent.parent() == input.event_target()
         })
-        .map(|(entity, popup, _, _)| (entity, popup.view));
+        .map(|(entity, popup, _)| (entity, popup.view));
     let Some((entity, view)) = target else {
         return;
     };
-    host.commands.trigger(BrowserAuthDismissed { view });
-    host.retire(entity);
+    commands.trigger(BrowserAuthDismissed { view });
+    commands.trigger(crate::PopupHideRequest { webview: entity });
+    commands.spawn(crate::RetiredInfrastructureWebview(entity));
+    commands.entity(entity).try_despawn();
 }
 
-fn dispose(mut host: AuthenticationHost) {
-    let stale: Vec<_> = host
-        .popups
+fn dispose(
+    popups: Query<(Entity, &AuthenticationPopup)>,
+    auth_targets: Query<&BrowserAuthTarget>,
+    mut commands: EcsCommands,
+) {
+    let stale: Vec<_> = popups
         .iter()
-        .filter(|(_, popup, _, _)| {
-            !host
-                .auth_targets
+        .filter(|(_, popup)| {
+            !auth_targets
                 .get(popup.view)
                 .is_ok_and(|target| target.source == popup.source)
         })
-        .map(|(entity, ..)| entity)
+        .map(|(entity, _)| entity)
         .collect();
     for entity in stale {
-        host.retire(entity);
+        commands.trigger(crate::PopupHideRequest { webview: entity });
+        commands.spawn(crate::RetiredInfrastructureWebview(entity));
+        commands.entity(entity).try_despawn();
     }
 }
 
@@ -274,20 +265,25 @@ struct Dismiss {
     channel: String,
 }
 
-fn dismiss(input: On<Receive<Dismiss>>, mut host: AuthenticationHost) {
+fn dismiss(
+    input: On<Receive<Dismiss>>,
+    popups: Query<(Entity, &AuthenticationPopup)>,
+    mut commands: EcsCommands,
+) {
     if input.payload.channel != "vmux-authentication-popup-close" {
         return;
     }
-    let target = host
-        .popups
+    let target = popups
         .get(input.webview)
         .ok()
-        .map(|(entity, popup, _, _)| (entity, popup.view));
+        .map(|(entity, popup)| (entity, popup.view));
     let Some((entity, view)) = target else {
         return;
     };
-    host.commands.trigger(BrowserAuthDismissed { view });
-    host.retire(entity);
+    commands.trigger(BrowserAuthDismissed { view });
+    commands.trigger(crate::PopupHideRequest { webview: entity });
+    commands.spawn(crate::RetiredInfrastructureWebview(entity));
+    commands.entity(entity).try_despawn();
 }
 
 fn install_escape(

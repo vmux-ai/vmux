@@ -1,6 +1,5 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 use vmux_ecs::UiEvent;
 use vmux_vm::Settings;
 
@@ -26,105 +25,179 @@ impl Plugin for InventoryControlPlugin {
     }
 }
 
-#[derive(SystemParam)]
-struct ControlInputs<'w, 's> {
-    pages: Query<'w, 's, (), With<PageView>>,
-    engines: Query<'w, 's, (Entity, &'static Settings, &'static Observed), With<EngineView>>,
-    entries: Query<'w, 's, EntryRow, With<Entry>>,
-    commands: Commands<'w, 's>,
-}
-
-impl ControlInputs<'_, '_> {
-    fn validate(
-        &mut self,
-        page: Entity,
-        ids: &[String],
-        needs_ready: bool,
-    ) -> Option<(Entity, Target)> {
-        if !self.pages.contains(page) || ids.is_empty() {
-            return None;
-        }
-        let Ok((entity, settings, observed)) = self.engines.single() else {
-            return None;
-        };
-        if needs_ready
-            && !(observed.0.docker_ready
-                || (observed.0.running && observed.0.phase == vmux_vm::Phase::Ready))
-        {
-            self.commands.trigger(Finished::<Changed> {
-                entity,
-                result: Err("Docker is not ready".into()),
-                mutates: true,
-                requester: page,
-            });
-            return None;
-        }
-        for id in ids {
-            if !Catalog(&self.entries).contains(entity, id) {
-                self.commands.trigger(Finished::<Changed> {
-                    entity,
-                    result: Err(format!("container {id} is no longer present")),
-                    mutates: true,
-                    requester: page,
-                });
-                return None;
-            }
-        }
-        Some((
-            entity,
-            Target {
-                reply: entity,
-                settings: settings.clone(),
-                requester: page,
-            },
-        ))
+fn start(
+    trigger: On<UiEvent<ContainerChangeStartRequest>>,
+    pages: Query<(), With<PageView>>,
+    engines: Query<(Entity, &Settings, &Observed), With<EngineView>>,
+    entries: Query<EntryRow, With<Entry>>,
+    mut commands: Commands,
+) {
+    let event = trigger.event();
+    if !pages.contains(event.page) || event.payload.ids.is_empty() {
+        return;
     }
-}
-
-fn start(trigger: On<UiEvent<ContainerChangeStartRequest>>, mut inputs: ControlInputs) {
-    let event = trigger.event();
-    let Some((entity, target)) = inputs.validate(event.page, &event.payload.ids, false) else {
+    let Ok((entity, settings, _)) = engines.single() else {
         return;
     };
-    inputs.commands.trigger(StartContainers {
+    for id in &event.payload.ids {
+        if !Catalog(&entries).contains(entity, id) {
+            commands.trigger(Finished::<Changed> {
+                entity,
+                result: Err(format!("container {id} is no longer present")),
+                mutates: true,
+                requester: event.page,
+            });
+            return;
+        }
+    }
+    commands.trigger(StartContainers {
         entity,
-        target,
+        target: Target {
+            reply: entity,
+            settings: settings.clone(),
+            requester: event.page,
+        },
         ids: event.payload.ids.clone(),
     });
 }
 
-fn stop(trigger: On<UiEvent<ContainerChangeStopRequest>>, mut inputs: ControlInputs) {
+fn stop(
+    trigger: On<UiEvent<ContainerChangeStopRequest>>,
+    pages: Query<(), With<PageView>>,
+    engines: Query<(Entity, &Settings, &Observed), With<EngineView>>,
+    entries: Query<EntryRow, With<Entry>>,
+    mut commands: Commands,
+) {
     let event = trigger.event();
-    let Some((entity, target)) = inputs.validate(event.page, &event.payload.ids, true) else {
+    if !pages.contains(event.page) || event.payload.ids.is_empty() {
+        return;
+    }
+    let Ok((entity, settings, observed)) = engines.single() else {
         return;
     };
-    inputs.commands.trigger(StopContainers {
+    if !(observed.0.docker_ready
+        || (observed.0.running && observed.0.phase == vmux_vm::Phase::Ready))
+    {
+        commands.trigger(Finished::<Changed> {
+            entity,
+            result: Err("Docker is not ready".into()),
+            mutates: true,
+            requester: event.page,
+        });
+        return;
+    }
+    for id in &event.payload.ids {
+        if !Catalog(&entries).contains(entity, id) {
+            commands.trigger(Finished::<Changed> {
+                entity,
+                result: Err(format!("container {id} is no longer present")),
+                mutates: true,
+                requester: event.page,
+            });
+            return;
+        }
+    }
+    commands.trigger(StopContainers {
         entity,
-        target,
+        target: Target {
+            reply: entity,
+            settings: settings.clone(),
+            requester: event.page,
+        },
         ids: event.payload.ids.clone(),
     });
 }
 
-fn restart(trigger: On<UiEvent<ContainerChangeRestartRequest>>, mut inputs: ControlInputs) {
+fn restart(
+    trigger: On<UiEvent<ContainerChangeRestartRequest>>,
+    pages: Query<(), With<PageView>>,
+    engines: Query<(Entity, &Settings, &Observed), With<EngineView>>,
+    entries: Query<EntryRow, With<Entry>>,
+    mut commands: Commands,
+) {
     let event = trigger.event();
-    let Some((entity, target)) = inputs.validate(event.page, &event.payload.ids, true) else {
+    if !pages.contains(event.page) || event.payload.ids.is_empty() {
+        return;
+    }
+    let Ok((entity, settings, observed)) = engines.single() else {
         return;
     };
-    inputs.commands.trigger(RestartContainers {
+    if !(observed.0.docker_ready
+        || (observed.0.running && observed.0.phase == vmux_vm::Phase::Ready))
+    {
+        commands.trigger(Finished::<Changed> {
+            entity,
+            result: Err("Docker is not ready".into()),
+            mutates: true,
+            requester: event.page,
+        });
+        return;
+    }
+    for id in &event.payload.ids {
+        if !Catalog(&entries).contains(entity, id) {
+            commands.trigger(Finished::<Changed> {
+                entity,
+                result: Err(format!("container {id} is no longer present")),
+                mutates: true,
+                requester: event.page,
+            });
+            return;
+        }
+    }
+    commands.trigger(RestartContainers {
         entity,
-        target,
+        target: Target {
+            reply: entity,
+            settings: settings.clone(),
+            requester: event.page,
+        },
         ids: event.payload.ids.clone(),
     });
 }
 
-fn remove(trigger: On<UiEvent<ContainerChangeRemoveRequest>>, mut inputs: ControlInputs) {
+fn remove(
+    trigger: On<UiEvent<ContainerChangeRemoveRequest>>,
+    pages: Query<(), With<PageView>>,
+    engines: Query<(Entity, &Settings, &Observed), With<EngineView>>,
+    entries: Query<EntryRow, With<Entry>>,
+    mut commands: Commands,
+) {
     let event = trigger.event();
-    let Some((entity, target)) = inputs.validate(event.page, &event.payload.ids, true) else {
+    if !pages.contains(event.page) || event.payload.ids.is_empty() {
+        return;
+    }
+    let Ok((entity, settings, observed)) = engines.single() else {
         return;
     };
-    inputs.commands.trigger(RemoveContainers {
+    if !(observed.0.docker_ready
+        || (observed.0.running && observed.0.phase == vmux_vm::Phase::Ready))
+    {
+        commands.trigger(Finished::<Changed> {
+            entity,
+            result: Err("Docker is not ready".into()),
+            mutates: true,
+            requester: event.page,
+        });
+        return;
+    }
+    for id in &event.payload.ids {
+        if !Catalog(&entries).contains(entity, id) {
+            commands.trigger(Finished::<Changed> {
+                entity,
+                result: Err(format!("container {id} is no longer present")),
+                mutates: true,
+                requester: event.page,
+            });
+            return;
+        }
+    }
+    commands.trigger(RemoveContainers {
         entity,
-        target,
+        target: Target {
+            reply: entity,
+            settings: settings.clone(),
+            requester: event.page,
+        },
         ids: event.payload.ids.clone(),
     });
 }

@@ -74,37 +74,12 @@ struct RemoteInspectOperation {
     generation: u64,
 }
 
-#[derive(bevy_ecs::system::SystemParam)]
-struct RemoteSender<'w, 's> {
-    seq: ResMut<'w, RemoteInspectSeq>,
-    outbound: MessageWriter<'w, ServiceRequest>,
-    commands: Commands<'w, 's>,
-}
-
-impl RemoteSender<'_, '_> {
-    fn send(&mut self, page: Option<Entity>, generation: u64, request: &InspectRemoteRequest) {
-        let Ok(payload_json) = serde_json::to_string(request) else {
-            return;
-        };
-        self.seq.0 = self.seq.0.wrapping_add(1);
-        let correlation_id = self.seq.0;
-        self.commands.spawn(RemoteInspectOperation {
-            correlation_id,
-            page,
-            generation,
-        });
-        self.outbound
-            .write(ServiceRequest(ClientMessage::InspectRequest {
-                correlation_id,
-                payload_json,
-            }));
-    }
-}
-
 fn discover_service_runtime(
     watchers: Query<&InspectWatchers>,
     If(mut probe): If<Single<&mut ServiceProbeState>>,
-    mut sender: RemoteSender,
+    mut seq: ResMut<RemoteInspectSeq>,
+    mut outbound: MessageWriter<ServiceRequest>,
+    mut commands: Commands,
 ) {
     if watchers.single().map_or(0, |w| w.count) == 0 {
         probe.probed = false;
@@ -115,17 +90,28 @@ fn discover_service_runtime(
     }
     probe.probed = true;
     probe.probe_generation = probe.probe_generation.wrapping_add(1).max(1);
-    sender.send(
-        None,
-        probe.probe_generation,
-        &InspectRemoteRequest::Runtimes,
-    );
+    let Ok(payload_json) = serde_json::to_string(&InspectRemoteRequest::Runtimes) else {
+        return;
+    };
+    seq.0 = seq.0.wrapping_add(1);
+    let correlation_id = seq.0;
+    commands.spawn(RemoteInspectOperation {
+        correlation_id,
+        page: None,
+        generation: probe.probe_generation,
+    });
+    outbound.write(ServiceRequest(ClientMessage::InspectRequest {
+        correlation_id,
+        payload_json,
+    }));
 }
 
 fn dispatch_remote_queries(
     service_targets: Populated<&RuntimeTarget, With<ServiceRuntime>>,
     mut sessions: Populated<(Entity, &mut InspectorSession)>,
-    mut sender: RemoteSender,
+    mut seq: ResMut<RemoteInspectSeq>,
+    mut outbound: MessageWriter<ServiceRequest>,
+    mut commands: Commands,
 ) {
     let Some(service) = service_targets.iter().next() else {
         return;
@@ -136,11 +122,9 @@ fn dispatch_remote_queries(
         }
         session.remote_refresh_needed = false;
         let generation = session.runtime_generation;
-        sender.send(Some(page), generation, &InspectRemoteRequest::Graph);
-        sender.send(
-            Some(page),
-            generation,
-            &InspectRemoteRequest::World(WorldInspectQuery {
+        let mut batch = vec![
+            InspectRemoteRequest::Graph,
+            InspectRemoteRequest::World(WorldInspectQuery {
                 search: session.search.clone(),
                 component_filter: (!session.component_filter.is_empty())
                     .then(|| session.component_filter.clone()),
@@ -149,11 +133,7 @@ fn dispatch_remote_queries(
                 offset: session.offset,
                 limit: session.entity_limit.clamp(100, 250),
             }),
-        );
-        sender.send(
-            Some(page),
-            generation,
-            &InspectRemoteRequest::Trace(TraceQuery {
+            InspectRemoteRequest::Trace(TraceQuery {
                 boundary: session.trace_boundary,
                 search: session.trace_search.clone(),
                 entity: session.trace_entity,
@@ -161,37 +141,56 @@ fn dispatch_remote_queries(
                 to_seq: session.trace_to_seq,
                 limit: session.trace_limit.clamp(200, 500),
             }),
-        );
+        ];
         if let Some(entity) = session.selected_entity {
-            sender.send(
-                Some(page),
-                generation,
-                &InspectRemoteRequest::Entity(entity),
-            );
+            batch.push(InspectRemoteRequest::Entity(entity));
         }
         if let Some(ref resource) = session.selected_resource {
-            sender.send(
-                Some(page),
+            batch.push(InspectRemoteRequest::Resource(resource.clone()));
+        }
+        for request in &batch {
+            let Ok(payload_json) = serde_json::to_string(request) else {
+                continue;
+            };
+            seq.0 = seq.0.wrapping_add(1);
+            let correlation_id = seq.0;
+            commands.spawn(RemoteInspectOperation {
+                correlation_id,
+                page: Some(page),
                 generation,
-                &InspectRemoteRequest::Resource(resource.clone()),
-            );
+            });
+            outbound.write(ServiceRequest(ClientMessage::InspectRequest {
+                correlation_id,
+                payload_json,
+            }));
         }
     }
 }
 
 fn dispatch_remote_trace_control(
     mut requests: PopulatedMessageReader<ServiceInspectControlRequest>,
-    mut sender: RemoteSender,
+    mut seq: ResMut<RemoteInspectSeq>,
+    mut outbound: MessageWriter<ServiceRequest>,
+    mut commands: Commands,
 ) {
     for req in requests.read() {
-        sender.send(
-            Some(req.page),
-            req.generation,
-            &InspectRemoteRequest::TraceControl {
-                recording: req.recording,
-                clear: req.clear,
-            },
-        );
+        let Ok(payload_json) = serde_json::to_string(&InspectRemoteRequest::TraceControl {
+            recording: req.recording,
+            clear: req.clear,
+        }) else {
+            continue;
+        };
+        seq.0 = seq.0.wrapping_add(1);
+        let correlation_id = seq.0;
+        commands.spawn(RemoteInspectOperation {
+            correlation_id,
+            page: Some(req.page),
+            generation: req.generation,
+        });
+        outbound.write(ServiceRequest(ClientMessage::InspectRequest {
+            correlation_id,
+            payload_json,
+        }));
     }
 }
 

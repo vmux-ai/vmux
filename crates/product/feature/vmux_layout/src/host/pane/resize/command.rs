@@ -22,61 +22,6 @@ impl Plugin for CommandResizePlugin {
 }
 
 #[derive(SystemParam)]
-struct ResizeTarget<'w, 's> {
-    parents: Query<'w, 's, &'static ChildOf>,
-    splits: Query<'w, 's, &'static PaneSplit>,
-    all_children: Query<'w, 's, &'static Children>,
-}
-
-impl ResizeTarget<'_, '_> {
-    fn split_children(&self, active: Entity) -> Option<Vec<Entity>> {
-        let parent = self.parents.get(active).map(Relationship::get).ok()?;
-        if !self.splits.contains(parent) {
-            return None;
-        }
-        let children = self.all_children.get(parent).ok()?;
-        Some(children.iter().collect())
-    }
-
-    fn adjacent_pair(
-        &self,
-        active: Entity,
-        direction: PaneDirection,
-    ) -> Option<(Entity, Entity, Entity, PaneSplitDirection)> {
-        let axis = match direction {
-            PaneDirection::Left | PaneDirection::Right => PaneSplitDirection::Row,
-            PaneDirection::Top | PaneDirection::Bottom => PaneSplitDirection::Column,
-        };
-        let after = matches!(direction, PaneDirection::Right | PaneDirection::Bottom);
-        let mut child = active;
-        let mut parent = None;
-        for _ in 0..10 {
-            let Ok(candidate) = self.parents.get(child).map(Relationship::get) else {
-                break;
-            };
-            if self
-                .splits
-                .get(candidate)
-                .is_ok_and(|split| split.direction == axis)
-            {
-                parent = Some(candidate);
-                break;
-            }
-            child = candidate;
-        }
-        let parent = parent?;
-        let siblings: Vec<Entity> = self.all_children.get(parent).ok()?.iter().collect();
-        let index = siblings.iter().position(|entity| *entity == child)?;
-        let sibling = if after {
-            *siblings.get(index + 1)?
-        } else {
-            siblings[index.checked_sub(1)?]
-        };
-        Some((parent, child, sibling, axis))
-    }
-}
-
-#[derive(SystemParam)]
 pub(super) struct PaneSizer<'w, 's> {
     nodes: Query<'w, 's, &'static mut Node>,
     pane_sizes: Query<'w, 's, &'static mut PaneSize>,
@@ -158,7 +103,9 @@ fn apply(
     mut reader: PopulatedMessageReader<ResizeRequest>,
     active_tab: ActiveTabParam,
     focus: LayoutFocus,
-    target: ResizeTarget,
+    parents: Query<&ChildOf>,
+    splits: Query<&PaneSplit>,
+    all_children: Query<&Children>,
     mut sizer: PaneSizer,
 ) {
     for request in reader.read() {
@@ -168,14 +115,53 @@ fn apply(
 
         match request.direction {
             None => {
-                if let Some(children) = target.split_children(active) {
-                    sizer.equalize(&children);
+                if let Ok(parent) = parents.get(active).map(Relationship::get)
+                    && splits.contains(parent)
+                    && let Ok(children) = all_children.get(parent)
+                {
+                    let list: Vec<Entity> = children.iter().collect();
+                    sizer.equalize(&list);
                 }
             }
             Some(direction) => {
-                if let Some((parent, child, sibling, axis)) =
-                    target.adjacent_pair(active, direction)
-                {
+                let axis = match direction {
+                    PaneDirection::Left | PaneDirection::Right => PaneSplitDirection::Row,
+                    PaneDirection::Top | PaneDirection::Bottom => PaneSplitDirection::Column,
+                };
+                let after = matches!(direction, PaneDirection::Right | PaneDirection::Bottom);
+                let mut child = active;
+                let mut parent = None;
+                for _ in 0..10 {
+                    let Ok(candidate) = parents.get(child).map(Relationship::get) else {
+                        break;
+                    };
+                    if splits
+                        .get(candidate)
+                        .is_ok_and(|split| split.direction == axis)
+                    {
+                        parent = Some(candidate);
+                        break;
+                    }
+                    child = candidate;
+                }
+                let Some(parent) = parent else {
+                    continue;
+                };
+                let Ok(siblings) = all_children.get(parent) else {
+                    continue;
+                };
+                let siblings: Vec<Entity> = siblings.iter().collect();
+                let Some(index) = siblings.iter().position(|entity| *entity == child) else {
+                    continue;
+                };
+                let sibling = if after {
+                    siblings.get(index + 1).copied()
+                } else {
+                    index
+                        .checked_sub(1)
+                        .and_then(|idx| siblings.get(idx).copied())
+                };
+                if let Some(sibling) = sibling {
                     sizer.resize_pair(parent, child, sibling, axis);
                 }
             }

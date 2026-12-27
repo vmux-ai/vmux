@@ -1,6 +1,5 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 use vmux_ecs::page::{PageActivated, PageReady};
 use vmux_ecs::{PageMetadata, UiPageReady, UiState, UiStateWrite};
 use vmux_git::GitUrl;
@@ -24,72 +23,40 @@ impl Plugin for GitPagePlugin {
     }
 }
 
-#[derive(SystemParam)]
-struct GitPageContextWriter<'w, 's> {
-    owners: Query<
-        'w,
-        's,
-        (
-            Entity,
-            Option<&'static Current>,
-            Option<&'static Transition>,
-        ),
-        With<Stack>,
-    >,
-    workspace: Context<'w, 's>,
-    spares: Query<'w, 's, (), With<WarmPageSpare>>,
-    pages: Query<'w, 's, &'static PageMetadata>,
-    commands: Commands<'w, 's>,
-}
-
-impl GitPageContextWriter<'_, '_> {
-    fn context(&self, webview: Entity, allow_spare: bool) -> Option<GitPageContext> {
-        let owner = self
-            .owners
-            .iter()
-            .find_map(|(entity, current, transition)| {
-                (current.is_some_and(|current| current.surface == Some(webview))
-                    || transition.is_some_and(|transition| transition.incoming == webview))
-                .then_some(entity)
-            });
-        if !allow_spare && self.spares.contains(webview) && owner.is_none() {
-            return None;
-        }
-        if owner.is_none() && self.workspace.tab(webview).is_none() {
-            return None;
-        }
-        let Ok(page) = self.pages.get(webview) else {
-            return None;
-        };
-        if !GitUrl(&page.url).is_page() {
-            return None;
-        }
-        let path = GitUrl(&page.url)
-            .parse()
-            .or_else(|| self.workspace.directory(owner.unwrap_or(webview)))?;
-        let path = path.to_string_lossy().to_string();
-        Some(GitPageContext {
-            working_directory: path,
-            page_url: page.url.clone(),
-        })
-    }
-
-    fn publish(&mut self, webview: Entity, allow_spare: bool) {
-        let Some(context) = self.context(webview, allow_spare) else {
-            return;
-        };
-        self.commands
-            .trigger(UiStateWrite::<GitUiState>::from_event(webview, &context));
-    }
-}
-
 fn bootstrap(
     pages: Populated<(Entity, Option<&UiState<GitUiState>>), (With<Browser>, With<PageReady>)>,
-    mut writer: GitPageContextWriter,
+    owners: Query<(Entity, Option<&Current>, Option<&Transition>), With<Stack>>,
+    workspace: Context,
+    spares: Query<(), With<WarmPageSpare>>,
+    metadata: Query<&PageMetadata>,
+    mut commands: Commands,
 ) {
-    for (page, state) in &pages {
-        let Some(expected) = writer.context(page, false) else {
+    for (webview, state) in &pages {
+        let owner = owners.iter().find_map(|(entity, current, transition)| {
+            (current.is_some_and(|current| current.surface == Some(webview))
+                || transition.is_some_and(|transition| transition.incoming == webview))
+            .then_some(entity)
+        });
+        if (spares.contains(webview) && owner.is_none())
+            || (owner.is_none() && workspace.tab(webview).is_none())
+        {
             continue;
+        }
+        let Ok(page) = metadata.get(webview) else {
+            continue;
+        };
+        if !GitUrl(&page.url).is_page() {
+            continue;
+        }
+        let Some(path) = GitUrl(&page.url)
+            .parse()
+            .or_else(|| workspace.directory(owner.unwrap_or(webview)))
+        else {
+            continue;
+        };
+        let expected = GitPageContext {
+            working_directory: path.to_string_lossy().to_string(),
+            page_url: page.url.clone(),
         };
         let current = state
             .and_then(|state| state.retained.as_ref())
@@ -100,23 +67,118 @@ fn bootstrap(
         }) {
             continue;
         }
-        writer.publish(page, false);
+        commands.trigger(UiStateWrite::<GitUiState>::from_event(webview, &expected));
     }
 }
 
-fn on_ready(trigger: On<UiPageReady>, mut writer: GitPageContextWriter) {
-    writer.publish(trigger.event().page, false);
+fn on_ready(
+    trigger: On<UiPageReady>,
+    owners: Query<(Entity, Option<&Current>, Option<&Transition>), With<Stack>>,
+    workspace: Context,
+    spares: Query<(), With<WarmPageSpare>>,
+    metadata: Query<&PageMetadata>,
+    mut commands: Commands,
+) {
+    let webview = trigger.event().page;
+    let owner = owners.iter().find_map(|(entity, current, transition)| {
+        (current.is_some_and(|current| current.surface == Some(webview))
+            || transition.is_some_and(|transition| transition.incoming == webview))
+        .then_some(entity)
+    });
+    if (spares.contains(webview) && owner.is_none())
+        || (owner.is_none() && workspace.tab(webview).is_none())
+    {
+        return;
+    }
+    let Ok(page) = metadata.get(webview) else {
+        return;
+    };
+    if !GitUrl(&page.url).is_page() {
+        return;
+    }
+    let Some(path) = GitUrl(&page.url)
+        .parse()
+        .or_else(|| workspace.directory(owner.unwrap_or(webview)))
+    else {
+        return;
+    };
+    let context = GitPageContext {
+        working_directory: path.to_string_lossy().to_string(),
+        page_url: page.url.clone(),
+    };
+    commands.trigger(UiStateWrite::<GitUiState>::from_event(webview, &context));
 }
 
-fn on_activated(trigger: On<PageActivated>, mut writer: GitPageContextWriter) {
-    writer.publish(trigger.event().webview, true);
+fn on_activated(
+    trigger: On<PageActivated>,
+    owners: Query<(Entity, Option<&Current>, Option<&Transition>), With<Stack>>,
+    workspace: Context,
+    metadata: Query<&PageMetadata>,
+    mut commands: Commands,
+) {
+    let webview = trigger.event().webview;
+    let owner = owners.iter().find_map(|(entity, current, transition)| {
+        (current.is_some_and(|current| current.surface == Some(webview))
+            || transition.is_some_and(|transition| transition.incoming == webview))
+        .then_some(entity)
+    });
+    if owner.is_none() && workspace.tab(webview).is_none() {
+        return;
+    }
+    let Ok(page) = metadata.get(webview) else {
+        return;
+    };
+    if !GitUrl(&page.url).is_page() {
+        return;
+    }
+    let Some(path) = GitUrl(&page.url)
+        .parse()
+        .or_else(|| workspace.directory(owner.unwrap_or(webview)))
+    else {
+        return;
+    };
+    let context = GitPageContext {
+        working_directory: path.to_string_lossy().to_string(),
+        page_url: page.url.clone(),
+    };
+    commands.trigger(UiStateWrite::<GitUiState>::from_event(webview, &context));
 }
 
 fn sync(
     pages: Populated<Entity, (With<Browser>, Changed<PageMetadata>)>,
-    mut writer: GitPageContextWriter,
+    owners: Query<(Entity, Option<&Current>, Option<&Transition>), With<Stack>>,
+    workspace: Context,
+    spares: Query<(), With<WarmPageSpare>>,
+    metadata: Query<&PageMetadata>,
+    mut commands: Commands,
 ) {
     for webview in &pages {
-        writer.publish(webview, false);
+        let owner = owners.iter().find_map(|(entity, current, transition)| {
+            (current.is_some_and(|current| current.surface == Some(webview))
+                || transition.is_some_and(|transition| transition.incoming == webview))
+            .then_some(entity)
+        });
+        if (spares.contains(webview) && owner.is_none())
+            || (owner.is_none() && workspace.tab(webview).is_none())
+        {
+            continue;
+        }
+        let Ok(page) = metadata.get(webview) else {
+            continue;
+        };
+        if !GitUrl(&page.url).is_page() {
+            continue;
+        }
+        let Some(path) = GitUrl(&page.url)
+            .parse()
+            .or_else(|| workspace.directory(owner.unwrap_or(webview)))
+        else {
+            continue;
+        };
+        let context = GitPageContext {
+            working_directory: path.to_string_lossy().to_string(),
+            page_url: page.url.clone(),
+        };
+        commands.trigger(UiStateWrite::<GitUiState>::from_event(webview, &context));
     }
 }

@@ -3,7 +3,7 @@ use bevy_app::{App, Plugin, Update};
 use std::collections::{BTreeSet, HashSet};
 
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::{Commands as WorldCommands, SystemParam};
+use bevy_ecs::system::Commands as WorldCommands;
 use vmux_ecs::{
     Operation, OperationBundle, OperationCompleted, OperationState, OperationTarget, Ready,
 };
@@ -211,20 +211,18 @@ fn aliases(
     }
 }
 
-#[derive(SystemParam)]
-pub(super) struct PreparedWrites<'w, 's> {
-    pending: Query<
-        'w,
-        's,
-        (Entity, &'static Prepared, Has<Aliasing>, Has<AliasesReady>),
-        Without<Dispatched>,
-    >,
-    proposals: Query<'w, 's, ProposalData, With<Proposal>>,
-    aliases: Query<'w, 's, (&'static RequestedProject, &'static ChildOf), With<HideAlias>>,
-}
-
 fn dispatch(
-    prepared_writes: PreparedWrites,
+    pending: Query<
+        (
+            Entity,
+            &Prepared,
+            Has<Aliasing>,
+            Has<AliasesReady>,
+            ProposalData,
+        ),
+        (With<Proposal>, Without<Dispatched>),
+    >,
+    hide_aliases: Query<(&RequestedProject, &ChildOf), With<HideAlias>>,
     states: Query<&OperationState>,
     roots: Query<(&Root, &Writing)>,
     registrations: Registrations,
@@ -232,7 +230,7 @@ fn dispatch(
     mut aliases: MessageWriter<AliasRequest>,
     mut commands: WorldCommands,
 ) {
-    for (proposal, prepared, aliasing, aliases_ready) in &prepared_writes.pending {
+    for (proposal, prepared, aliasing, aliases_ready, proposal_data) in &pending {
         if !states
             .get(prepared.operation)
             .is_ok_and(|state| matches!(state, OperationState::Pending | OperationState::Running))
@@ -247,13 +245,8 @@ fn dispatch(
             || writing.proposal != proposal
             || writing.ticket != prepared.ticket
             || root.0 != prepared.ticket.directory
+            || proposal_data.parent.parent() != owner
         {
-            continue;
-        }
-        let Ok(proposal_data) = prepared_writes.proposals.get(proposal) else {
-            continue;
-        };
-        if proposal_data.parent.parent() != owner {
             continue;
         }
         if proposal_data.remove
@@ -314,7 +307,7 @@ fn dispatch(
         if proposal_data.archive.is_some_and(|archive| archive.0) {
             snapshot.archived.insert(id.0.clone());
         }
-        for (alias, parent) in &prepared_writes.aliases {
+        for (alias, parent) in &hide_aliases {
             if parent.parent() == proposal {
                 snapshot.hidden.insert(alias.0.0.clone());
             }

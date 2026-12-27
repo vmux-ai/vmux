@@ -167,6 +167,7 @@ struct HeaderAddresses<'w, 's> {
     routes: Query<'w, 's, &'static PageManifest>,
     manifests: Query<'w, 's, &'static FeatureManifest>,
     active_runs: Query<'w, 's, &'static vmux_contract::ActiveWorkflowRun>,
+    sensitive_masks: Query<'w, 's, (), With<vmux_ecs::browser::SensitivePaneMask>>,
 }
 
 impl HeaderAddresses<'_, '_> {
@@ -239,70 +240,43 @@ impl HeaderAddresses<'_, '_> {
     }
 }
 
-#[derive(SystemParam)]
-struct HeaderSurface<'w, 's> {
-    focus: crate::stack::FocusedStack<'w, 's>,
-    surfaces: StackSurface<'w, 's>,
-    scope: crate::window::WindowScope<'w, 's>,
-    sensitive_masks: Query<'w, 's, (), With<vmux_ecs::browser::SensitivePaneMask>>,
-}
-
-impl HeaderSurface<'_, '_> {
-    fn active(&self) -> Option<Entity> {
-        self.focus.stack.and_then(|stack| {
-            self.surfaces
-                .incoming(stack)
-                .or_else(|| self.surfaces.current(stack))
-        })
-    }
-
-    fn current(&self) -> Option<Entity> {
-        self.focus
-            .stack
-            .and_then(|stack| self.surfaces.current(stack))
-    }
-
-    fn is_changed(&self) -> bool {
-        self.focus.is_changed()
-    }
-
-    fn contains(&self, layout: Entity, owner: Entity) -> bool {
-        self.scope.contains(layout, owner)
-    }
-
-    fn is_privacy_masked(&self, layout: Entity, active: Option<Entity>, active_url: &str) -> bool {
-        active
-            .filter(|owner| self.scope.contains(layout, *owner))
-            .is_some_and(|owner| self.sensitive_masks.contains(owner))
-            || vmux_ecs::browser::SensitiveUrl(active_url).is_sensitive()
-    }
+#[derive(bevy_ecs::query::QueryData)]
+struct LayoutHeaderData {
+    entity: Entity,
+    stacks: Option<Ref<'static, StackProjection>>,
+    bookmarks: Option<Ref<'static, BookmarkProjection>>,
+    team: Option<Ref<'static, TeamProjection>>,
+    current: Option<&'static HeaderProjection>,
+    source: Option<&'static HeaderSource>,
 }
 
 fn project(
-    layouts: Query<
-        (
-            Entity,
-            Option<Ref<StackProjection>>,
-            Option<Ref<BookmarkProjection>>,
-            Option<Ref<TeamProjection>>,
-            Option<&HeaderProjection>,
-            Option<&HeaderSource>,
-        ),
-        With<LayoutCef>,
-    >,
+    layouts: Query<LayoutHeaderData, With<LayoutCef>>,
     addresses: HeaderAddresses,
     mut changes: HeaderChanges,
-    surface: HeaderSurface,
+    focus: crate::stack::FocusedStack,
+    surfaces: StackSurface,
+    scope: crate::window::WindowScope,
     #[cfg(test)] mut builds: Option<ResMut<HeaderBuilds>>,
     mut commands: Commands,
 ) {
     let empty_stacks = StackNavigationState::default();
     let empty_bookmarks = BookmarkStateEvent::default();
     let empty_team = TeamUiState::default();
-    let active = surface.active();
-    let changed = changes.take() || surface.is_changed();
+    let active = focus
+        .stack
+        .and_then(|stack| surfaces.incoming(stack).or_else(|| surfaces.current(stack)));
+    let changed = changes.take() || focus.is_changed();
     let active_workflow = addresses.active_run();
-    for (entity, stacks, bookmarks, team, current, source) in &layouts {
+    for LayoutHeaderDataItem {
+        entity,
+        stacks,
+        bookmarks,
+        team,
+        current,
+        source,
+    } in &layouts
+    {
         if current.is_some()
             && source.is_some_and(|source| source.0 == active)
             && !changed
@@ -316,25 +290,11 @@ fn project(
         if let Some(builds) = builds.as_deref_mut() {
             builds.0 += 1;
         }
-        let stacks = stacks
-            .as_ref()
-            .map(|projection| &projection.0)
-            .unwrap_or(&empty_stacks);
-        let bookmarks = bookmarks
-            .as_ref()
-            .map(|projection| &projection.0)
-            .unwrap_or(&empty_bookmarks);
-        let team = team
-            .as_ref()
-            .map(|projection| &projection.0)
-            .unwrap_or(&empty_team);
+        let stacks = stacks.as_ref().map_or(&empty_stacks, |p| &p.0);
+        let bookmarks = bookmarks.as_ref().map_or(&empty_bookmarks, |p| &p.0);
+        let team = team.as_ref().map_or(&empty_team, |p| &p.0);
         let mut next = HeaderProjection(HeaderState::from_projections(stacks, bookmarks, team));
-        let active_url = next
-            .0
-            .active
-            .as_ref()
-            .map(|row| row.url.as_str())
-            .unwrap_or_default();
+        let active_url = next.0.active.as_ref().map_or("", |row| row.url.as_str());
         let localized = |fallback: &str, key: &str| {
             if key.is_empty() {
                 fallback.to_string()
@@ -384,9 +344,12 @@ fn project(
         workflows.sort_by(|first, second| first.id.cmp(&second.id));
         next.0.workflows = workflows;
         next.0.active_workflow = active_workflow.clone();
-        next.0.privacy_masked = surface.is_privacy_masked(entity, active, active_url);
+        next.0.privacy_masked = active
+            .filter(|owner| scope.contains(entity, *owner))
+            .is_some_and(|owner| addresses.sensitive_masks.contains(owner))
+            || vmux_ecs::browser::SensitiveUrl(active_url).is_sensitive();
         if let Some(owner) = active
-            && surface.contains(entity, owner)
+            && scope.contains(entity, owner)
             && let Some(contribution) = addresses.current(owner)
         {
             next.0.address = Some(contribution);
@@ -404,7 +367,9 @@ fn address_request(
     event: On<vmux_ecs::UiEvent<vmux_api::address::PageAddressRequest>>,
     layouts: Query<&HeaderProjection, With<LayoutCef>>,
     addresses: Query<(&AddressContribution, &PageMetadata)>,
-    surface: HeaderSurface,
+    focus: crate::stack::FocusedStack,
+    surfaces: StackSurface,
+    scope: crate::window::WindowScope,
     mut commands: Commands,
 ) {
     let request = &event.payload;
@@ -417,10 +382,10 @@ fn address_request(
     if !address.accepts(request) {
         return;
     }
-    let Some(owner) = surface.current() else {
+    let Some(owner) = focus.stack.and_then(|stack| surfaces.current(stack)) else {
         return;
     };
-    if owner.to_bits() != request.owner || !surface.contains(event.page, owner) {
+    if owner.to_bits() != request.owner || !scope.contains(event.page, owner) {
         return;
     }
     let Ok((current, metadata)) = addresses.get(owner) else {

@@ -7,12 +7,15 @@ use syn::{Attribute, Fields, File, Item, Meta, Token, Type};
 
 use super::support::ast::{cfg_requires_test, is_test_only_cfg_or_test};
 use super::support::ratchet::{
-    assert_set_baseline_not_grown_vs_merge_base, parse_sorted_entries, read_baseline_file,
+    assert_set_baseline_not_grown_vs_merge_base, evaluate_set_baseline_growth,
+    parse_sorted_entries, read_baseline_file,
 };
 use super::support::workspace_index;
 
 static WORKSPACE_SYSTEM_PARAMS: OnceLock<SystemParamArityAudit> = OnceLock::new();
 
+const SYSTEM_PARAMS_BASELINE_REL_PATH: &str =
+    "crates/sdk/vmux_dx/tests/conventions/system_params.baseline";
 const SINGLE_FIELD_BASELINE_REL_PATH: &str =
     "crates/sdk/vmux_dx/tests/conventions/single_field_system_param.baseline";
 const THIN_BASELINE_REL_PATH: &str =
@@ -25,9 +28,34 @@ const OVERSIZED_FIELD_THRESHOLD: usize = 15;
 
 #[derive(Default)]
 struct SystemParamArityAudit {
+    all: BTreeSet<String>,
     single_field: BTreeSet<String>,
     thin: BTreeSet<String>,
     oversized: BTreeSet<String>,
+}
+
+#[test]
+fn system_params_do_not_exceed_baseline() {
+    let baseline = parse_sorted_entries(
+        &read_baseline_file(SYSTEM_PARAMS_BASELINE_REL_PATH),
+        false,
+        validate_pipe_struct_entry,
+    )
+    .expect("valid system_params.baseline");
+    let current = &collect_workspace_system_params().all;
+
+    let errors = evaluate_system_param_lock(current, &baseline);
+    assert!(errors.is_empty(), "{}", errors.join("\n\n"));
+}
+
+#[test]
+fn system_params_baseline_is_sorted_valid_and_does_not_grow() {
+    assert_set_baseline_not_grown_vs_merge_base(
+        SYSTEM_PARAMS_BASELINE_REL_PATH,
+        false,
+        true,
+        validate_pipe_struct_entry,
+    );
 }
 
 #[test]
@@ -394,6 +422,146 @@ fn oversized_system_param_audit_flags_fifteen_plus_fields_and_allows_fourteen_fi
     );
 }
 
+#[test]
+fn system_param_lock_rejects_new_allows_query_data_ignores_cfg_test_and_enforces_shrink_only() {
+    let source = r#"
+        #[derive(SystemParam)]
+        struct ExistingParam<'w, 's> {
+            a: Res<'w, A>,
+            b: Query<'w, 's, &'static B>,
+            c: Commands<'w, 's>,
+        }
+
+        #[derive(bevy_ecs::system::SystemParam)]
+        struct NewQualifiedParam<'w>(Res<'w, A>, Res<'w, B>, Res<'w, C>);
+
+        #[cfg_attr(not(test), derive(SystemParam))]
+        struct NewCfgAttrParam<'w> {
+            a: Res<'w, A>,
+            b: Res<'w, B>,
+            c: Res<'w, C>,
+        }
+
+        #[derive(QueryData)]
+        struct AllowedQueryData {
+            a: &'static A,
+            b: &'static B,
+        }
+
+        #[derive(bevy_ecs::query::QueryData)]
+        struct AllowedQualifiedQueryData {
+            a: &'static A,
+            b: &'static B,
+        }
+
+        #[cfg(test)]
+        #[derive(SystemParam)]
+        struct IgnoredCfgTestParam<'w>(Res<'w, A>, Res<'w, B>, Res<'w, C>);
+
+        #[cfg_attr(test, derive(SystemParam))]
+        struct IgnoredCfgAttrTestParam<'w>(Res<'w, A>, Res<'w, B>, Res<'w, C>);
+
+        #[cfg(test)]
+        mod tests {
+            #[derive(SystemParam)]
+            struct IgnoredInTestMod<'w>(Res<'w, A>, Res<'w, B>, Res<'w, C>);
+        }
+    "#;
+    let file = syn::parse_file(source).expect("parse lock fixture");
+    let found = collect_file_system_params("crates/demo/src/lib.rs", &file);
+    assert_eq!(
+        found.all,
+        BTreeSet::from([
+            "crates/demo/src/lib.rs|ExistingParam".to_string(),
+            "crates/demo/src/lib.rs|NewCfgAttrParam".to_string(),
+            "crates/demo/src/lib.rs|NewQualifiedParam".to_string(),
+        ])
+    );
+
+    let test_only_file = syn::parse_file(
+        r#"
+        #![cfg(test)]
+
+        #[derive(SystemParam)]
+        struct IgnoredWholeFileParam<'w>(Res<'w, A>, Res<'w, B>, Res<'w, C>);
+        "#,
+    )
+    .expect("parse test-only lock file");
+    assert!(
+        collect_file_system_params("crates/demo/src/test_only.rs", &test_only_file)
+            .all
+            .is_empty()
+    );
+
+    let baseline = BTreeSet::from([
+        "crates/demo/src/lib.rs|ExistingParam".to_string(),
+        "crates/demo/src/lib.rs|RetiredParam".to_string(),
+    ]);
+    let added_and_stale = evaluate_system_param_lock(&found.all, &baseline);
+    assert_eq!(added_and_stale.len(), 2);
+    assert!(added_and_stale[0].contains(
+        "new #[derive(SystemParam)] is disallowed by default; inline parameters into the system, use #[derive(QueryData)] for grouped component access, or split the system by phase"
+    ));
+    assert!(added_and_stale[0].contains("crates/demo/src/lib.rs|NewQualifiedParam"));
+    assert!(added_and_stale[1].contains("stale entries"));
+    assert!(added_and_stale[1].contains("crates/demo/src/lib.rs|RetiredParam"));
+
+    let shrunk = BTreeSet::from(["crates/demo/src/lib.rs|ExistingParam".to_string()]);
+    assert!(evaluate_system_param_lock(&shrunk, &shrunk).is_empty());
+    assert!(evaluate_set_baseline_growth(&shrunk, &baseline, true).is_empty());
+
+    let grown = BTreeSet::from([
+        "crates/demo/src/lib.rs|ExistingParam".to_string(),
+        "crates/demo/src/lib.rs|NewQualifiedParam".to_string(),
+        "crates/demo/src/lib.rs|RetiredParam".to_string(),
+    ]);
+    assert_eq!(
+        evaluate_set_baseline_growth(&grown, &baseline, true).len(),
+        1
+    );
+}
+
+fn evaluate_system_param_lock(
+    current: &BTreeSet<String>,
+    baseline: &BTreeSet<String>,
+) -> Vec<String> {
+    let mut errors = Vec::new();
+    let added: Vec<String> = current.difference(baseline).cloned().collect();
+    if !added.is_empty() {
+        errors.push(format!(
+            "new #[derive(SystemParam)] is disallowed by default; inline parameters into the system, use #[derive(QueryData)] for grouped component access, or split the system by phase (shrink-only baseline in {SYSTEM_PARAMS_BASELINE_REL_PATH}):\n{}",
+            added.join("\n")
+        ));
+    }
+    let stale: Vec<String> = baseline.difference(current).cloned().collect();
+    if !stale.is_empty() {
+        errors.push(format!(
+            "stale entries in {SYSTEM_PARAMS_BASELINE_REL_PATH}; remove retired entries so the shrink-only baseline strictly shrinks:\n{}",
+            stale.join("\n")
+        ));
+    }
+    errors
+}
+
+fn validate_pipe_struct_entry(line: &str) -> Result<(), String> {
+    let Some((path, struct_name)) = line.split_once('|') else {
+        return Err(format!(
+            "invalid baseline entry `{line}` (expected `<relative_path>|<StructName>`)"
+        ));
+    };
+    if path.is_empty()
+        || !path.starts_with("crates/")
+        || !path.ends_with(".rs")
+        || struct_name.is_empty()
+        || struct_name.contains('|')
+    {
+        return Err(format!(
+            "invalid baseline entry `{line}` (expected `<relative_path>|<StructName>`)"
+        ));
+    }
+    Ok(())
+}
+
 fn validate_struct_entry(line: &str) -> Result<(), String> {
     let Some((path, struct_name)) = line.split_once("::") else {
         return Err(format!(
@@ -418,6 +586,7 @@ fn collect_workspace_system_params() -> &'static SystemParamArityAudit {
             let mut audit = SystemParamArityAudit::default();
             for (meta, file) in workspace.production_files() {
                 let file_audit = collect_file_system_params(&meta.rel_path, file);
+                audit.all.extend(file_audit.all);
                 audit.single_field.extend(file_audit.single_field);
                 audit.thin.extend(file_audit.thin);
                 audit.oversized.extend(file_audit.oversized);
@@ -448,6 +617,7 @@ fn collect_items(rel: &str, items: &[Item], audit: &mut SystemParamArityAudit) {
                 if !is_test_only_cfg_or_test(&item_struct.attrs)
                     && has_system_param_derive(&item_struct.attrs) =>
             {
+                audit.all.insert(format!("{rel}|{}", item_struct.ident));
                 let count = non_phantom_field_count(&item_struct.fields);
                 let entry = format!("{rel}::{}", item_struct.ident);
                 if count <= 1 {
