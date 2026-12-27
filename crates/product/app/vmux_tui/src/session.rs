@@ -12,7 +12,7 @@ use vmux_setting::{ResolvedColorScheme, ResolvedScheme};
 use vmux_terminal::{TerminalSettings, TerminalTheme};
 
 use crate::input::TuiCopyModeState;
-use crate::platform::{Host, TuiPlatform};
+use crate::platform::{TerminalChunkPolled, TerminalDimensions};
 use crate::render::{HitMap, RenderedFrame, TuiRenderPlugin};
 use crate::terminal::TerminalDriver;
 use crate::theme::{BarPosition, ThemePreset};
@@ -183,7 +183,7 @@ fn sync_terminal_size(
     if drivers.is_empty() {
         return;
     }
-    let (new_cols, new_rows) = Host::terminal_size();
+    let (new_cols, new_rows) = TerminalDimensions::from(()).0;
     for (mut window, mut display) in &mut windows {
         if (new_cols, new_rows) != (display.cols, display.rows) {
             display.cols = new_cols;
@@ -216,7 +216,7 @@ fn poll_terminal(
     } else {
         16
     };
-    let Some((bytes, flush)) = Host::poll_terminal_chunk(&mut driver.pending_input, timeout_ms)
+    let Some((bytes, flush)) = TerminalChunkPolled::from((&mut driver.pending_input, timeout_ms)).0
     else {
         display.exit = Some(Ok(()));
         return;

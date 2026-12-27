@@ -2,7 +2,9 @@ use bevy_app::{App, AppExit, Last, Plugin, PreUpdate, Startup};
 use bevy_ecs::prelude::*;
 
 use crate::input::{CsiInput, MouseEvent, RawKeyInput};
-use crate::platform::{Host, TuiPlatform};
+use crate::platform::{
+    ColorSupported, InteractiveTty, TerminalChunkPolled, TerminalDimensions, TerminalFrameWritten,
+};
 use crate::terminal::TerminalDriver;
 use crate::theme::{Theme, ThemePreset, ThemeStore};
 use crate::tty_session::{DegradedFrame, TtySessionPlugin, TtySessionProfile, TtyTerminalModes};
@@ -28,8 +30,8 @@ pub struct TuiHostConfig {
 
 impl Default for TuiHostConfig {
     fn default() -> Self {
-        let (cols, rows) = if Host::is_tty() {
-            Host::terminal_size()
+        let (cols, rows) = if InteractiveTty::from(()).0 {
+            TerminalDimensions::from(()).0
         } else {
             (80, 24)
         };
@@ -38,8 +40,8 @@ impl Default for TuiHostConfig {
             cols,
             rows,
             theme: ThemeStore::load(),
-            color: Host::supports_color(),
-            headless: !Host::is_tty(),
+            color: ColorSupported::from(()).0,
+            headless: !InteractiveTty::from(()).0,
             mouse_motion: false,
             poll_ms: 16,
         }
@@ -123,7 +125,7 @@ impl TuiHostPlugin {
             .unwrap_or_default();
         app.finish();
         app.cleanup();
-        if config.headless || !Host::is_tty() {
+        if config.headless || !InteractiveTty::from(()).0 {
             app.update();
             app.update();
             return app.should_exit().unwrap_or(AppExit::Success);
@@ -381,7 +383,7 @@ fn poll_input(
     let Ok(mut screen) = screens.single_mut() else {
         return;
     };
-    let (new_cols, new_rows) = Host::terminal_size();
+    let (new_cols, new_rows) = TerminalDimensions::from(()).0;
     if (new_cols, new_rows) != (screen.cols, screen.rows) {
         screen.cols = new_cols;
         screen.rows = new_rows;
@@ -392,7 +394,7 @@ fn poll_input(
         });
     }
     let timeout_ms = if screen.full_clear { 0 } else { config.poll_ms };
-    let Some((bytes, flush)) = Host::poll_terminal_chunk(&mut driver.pending_input, timeout_ms)
+    let Some((bytes, flush)) = TerminalChunkPolled::from((&mut driver.pending_input, timeout_ms)).0
     else {
         exits.write(AppExit::Success);
         return;
@@ -442,9 +444,15 @@ fn flush_frame(
         if frame.dirty {
             if let Some(profile) = profile {
                 let degraded = DegradedFrame::from((frame.content.as_str(), profile));
-                Host::write_frame(screen.full_clear || frame.clear, &degraded.0);
+                let _ = TerminalFrameWritten::from((
+                    screen.full_clear || frame.clear,
+                    degraded.0.as_str(),
+                ));
             } else {
-                Host::write_frame(screen.full_clear || frame.clear, &frame.content);
+                let _ = TerminalFrameWritten::from((
+                    screen.full_clear || frame.clear,
+                    frame.content.as_str(),
+                ));
             }
             screen.full_clear = false;
             frame.clear = false;

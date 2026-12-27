@@ -9,7 +9,7 @@ pub use launch::{
 };
 pub use os_menu::OsMenuPlugin;
 pub use permission::PermissionsPlugin;
-pub use platform::{DesktopEntry, DesktopEnvConfig, DesktopPlatformPlugin, Host as DesktopHost};
+pub use platform::{AfterPanicHook, BeforePanicHook, DesktopEnvConfig, DesktopPlatformPlugin};
 pub use plugin::DesktopPluginGroup;
 pub use relaunch::RelaunchPlugin;
 #[cfg(feature = "tray")]
@@ -53,7 +53,7 @@ struct DesktopCorePlugins;
 
 impl PluginGroup for DesktopCorePlugins {
     fn build(self) -> PluginGroupBuilder {
-        let group = PluginGroupBuilder::start::<Self>()
+        PluginGroupBuilder::start::<Self>()
             .add(bevy_app::PanicHandlerPlugin)
             .add(bevy_log::LogPlugin::default())
             .add(bevy_app::TaskPoolPlugin::default())
@@ -61,8 +61,8 @@ impl PluginGroup for DesktopCorePlugins {
             .add(bevy_transform::TransformPlugin)
             .add(bevy_input::InputPlugin)
             .add(bevy_window::WindowPlugin::default())
-            .add(bevy_a11y::AccessibilityPlugin);
-        <DesktopHost as platform::DesktopPlatform>::add_ctrl_c_handler(group)
+            .add(bevy_a11y::AccessibilityPlugin)
+            .add(platform::PlatformCtrlCPlugin)
             .add(bevy_asset::AssetPlugin::default())
             .add(bevy_winit::WinitPlugin::default())
             .add(bevy_state::app::StatesPlugin)

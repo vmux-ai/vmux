@@ -8,9 +8,10 @@ use objc2_app_kit::{
 use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
-use super::Host;
 use super::window_interaction::WindowFrame;
-use crate::platform::DesktopPlatform;
+use crate::platform::{
+    DesktopEnvConfig, MediaPermissionPromptOutcome, MediaPermissionPromptRequest, WindowFocused,
+};
 
 pub(super) struct MacWindow(pub(super) Entity);
 
@@ -74,7 +75,7 @@ impl MacWindow {
     }
 
     pub(super) fn ensure_key(self) -> bool {
-        if Host::background_enabled() {
+        if DesktopEnvConfig::from(()).background {
             return self.order_behind_normal();
         }
         let Some(mtm) = MainThreadMarker::new() else {
@@ -149,6 +150,27 @@ impl From<WindowFrame> for NSRect {
         NSRect::new(
             NSPoint::new(frame.x, frame.y),
             NSSize::new(frame.width, frame.height),
+        )
+    }
+}
+
+impl From<Entity> for WindowFocused {
+    fn from(window_entity: Entity) -> Self {
+        Self(MacWindow(window_entity).ensure_key())
+    }
+}
+
+impl From<MediaPermissionPromptRequest<'_>> for MediaPermissionPromptOutcome {
+    fn from(request: MediaPermissionPromptRequest<'_>) -> Self {
+        Self(
+            MediaPermissionPrompt {
+                title: request.title,
+                description: request.description,
+                allow_label: request.allow_label,
+                block_label: request.block_label,
+                symbol: request.symbol,
+            }
+            .run_modal(),
         )
     }
 }

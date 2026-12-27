@@ -2,7 +2,7 @@ use std::io::{self, BufRead, IsTerminal, Write};
 
 use vmux_feature::cli::CliArgumentManifest;
 
-use crate::platform::{CliPlatform, Platform};
+use crate::platform::InteractiveSelection;
 
 pub(super) struct TerminalPrompt {
     interactive: bool,
@@ -22,7 +22,9 @@ impl TerminalPrompt {
     pub(super) fn prompt_argument(&self, arg: &CliArgumentManifest) -> Result<String, String> {
         if self.interactive && !arg.values.is_empty() {
             let label = PromptLabel(arg).format();
-            if let Some(result) = Platform::select_interactive(&label, &arg.values) {
+            if let Some(result) =
+                InteractiveSelection::from((label.as_str(), arg.values.as_slice())).0
+            {
                 return result;
             }
         }

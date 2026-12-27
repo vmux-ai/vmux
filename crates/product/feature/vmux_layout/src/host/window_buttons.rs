@@ -1,36 +1,38 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::{Commands, NonSendMarker};
 use bevy_window::Window;
 use vmux_ecs::CascadeRemovePlugin;
 
-use crate::platform::{Host, LayoutPlatform};
+use crate::platform::PlatformWindowButtonsPlugin;
+
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct WindowButtonsProjectSet;
 
 pub(super) struct WindowButtonsPlugin;
 
 impl Plugin for WindowButtonsPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(CascadeRemovePlugin::<Window, WindowButtonsApplied>::default())
-            .add_message::<WindowButtonsEffect>()
-            .add_systems(
-                PostUpdate,
-                (
-                    project_visibility,
-                    apply_visibility.after(project_visibility),
-                ),
-            );
+        app.add_plugins((
+            CascadeRemovePlugin::<Window, WindowButtonsApplied>::default(),
+            PlatformWindowButtonsPlugin,
+        ))
+        .add_message::<WindowButtonsEffect>()
+        .add_systems(
+            PostUpdate,
+            project_visibility.in_set(WindowButtonsProjectSet),
+        );
     }
 }
 
 #[derive(Component)]
-struct WindowButtonsApplied {
-    visible: bool,
+pub(crate) struct WindowButtonsApplied {
+    pub(crate) visible: bool,
 }
 
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
-struct WindowButtonsEffect {
-    window: Entity,
-    visible: bool,
+pub(crate) struct WindowButtonsEffect {
+    pub(crate) window: Entity,
+    pub(crate) visible: bool,
 }
 
 fn project_visibility(
@@ -64,23 +66,6 @@ fn project_visibility(
             window: entity,
             visible,
         });
-    }
-}
-
-fn apply_visibility(
-    mut effects: PopulatedMessageReader<WindowButtonsEffect>,
-    windows: Query<(), With<Window>>,
-    mut commands: Commands,
-    _non_send: NonSendMarker,
-) {
-    for effect in effects.read() {
-        if windows.contains(effect.window)
-            && Host::set_window_buttons_visible(effect.window, effect.visible)
-        {
-            commands.entity(effect.window).insert(WindowButtonsApplied {
-                visible: effect.visible,
-            });
-        }
     }
 }
 

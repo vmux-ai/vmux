@@ -13,7 +13,7 @@ use vmux_contract::agent::{
 use vmux_ecs::TuiWindow;
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
 
-use crate::platform::{Host, TuiPlatform};
+use crate::platform::{WindowPresentRequest, WindowPresented};
 use crate::{AgentTuiWindowOpen, ThemePreset, TuiWindowHost, TuiWindowHostMut};
 use input::{TuiPointerState, TuiWindowInputPlugin};
 use raster::{
@@ -175,14 +175,16 @@ fn tick(mut renderer: TuiGridRenderer, mut sessions: NonSendMut<TuiWindowSession
                 phys_h as usize,
                 &mut framebuffer.pixels,
             );
-            if Host::present_window(
-                window_entity,
-                phys_w as usize,
-                phys_h as usize,
-                f64::from(scale),
+            if WindowPresented::from(WindowPresentRequest {
+                entity: window_entity,
+                width: phys_w as usize,
+                height: phys_h as usize,
+                scale: f64::from(scale),
                 bg,
-                &mut framebuffer.pixels,
-            ) {
+                pixels: &mut framebuffer.pixels,
+            })
+            .0
+            {
                 framebuffer.presented_size = (phys_w, phys_h);
                 framebuffer.needs_present = false;
             }

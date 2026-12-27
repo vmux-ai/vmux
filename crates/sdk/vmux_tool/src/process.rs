@@ -11,7 +11,7 @@ use vmux_job::{BlockingSubmit, BlockingTaskPlugin, JobSet, Lane};
 use vmux_path::Executable;
 
 use crate::io::{CleanupIoData, CleanupIoFilter, PendingIoData, PendingIoFilter};
-use crate::platform::{Host, ToolPlatform};
+use crate::platform::{PreparedCommand, ResolvedExecutable};
 
 #[derive(Resource)]
 struct RegisteredProcessIo;
@@ -85,10 +85,11 @@ fn submit_execute(
                 if cancel.is_canceled() {
                     return Err("process execution canceled".into());
                 }
-                let Some(program) = Host::resolve_executable(&job.program) else {
+                let Some(program) = ResolvedExecutable::from(job.program.as_str()).0 else {
                     return Ok(None);
                 };
-                let mut command = Host::prepare_command(&program, &job.arguments);
+                let mut command =
+                    PreparedCommand::from((program.as_path(), job.arguments.as_slice())).0;
                 command
                     .envs(job.environment)
                     .env("PATH", Executable::path_env());

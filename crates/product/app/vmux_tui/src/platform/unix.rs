@@ -1,6 +1,8 @@
 #[cfg(feature = "runtime")]
 use std::ffi::CStr;
 use std::fs::OpenOptions;
+#[cfg(feature = "framework")]
+use std::mem;
 #[cfg(feature = "runtime")]
 use std::mem::MaybeUninit;
 use std::os::unix::fs::OpenOptionsExt;
@@ -13,7 +15,11 @@ use std::str;
 #[cfg(feature = "framework")]
 use std::sync::atomic::{AtomicI32, Ordering};
 
-use super::TuiHostOs;
+use super::RegularReadFlags;
+#[cfg(feature = "runtime")]
+use super::{LoginShell, PipeOpenFlags, PreviewOpenPrepared};
+#[cfg(feature = "framework")]
+use super::{PendingTerminationSignal, TerminationSignalsInstalled, TtyDevicePath};
 
 #[cfg(feature = "framework")]
 static TERMINATION_SIGNAL: AtomicI32 = AtomicI32::new(0);
@@ -23,24 +29,32 @@ extern "C" fn handle_termination_signal(sig: libc::c_int) {
     TERMINATION_SIGNAL.store(sig, Ordering::SeqCst);
 }
 
-impl TuiHostOs for super::Host {
-    fn apply_regular_read_flags(options: &mut OpenOptions) {
+impl From<&mut OpenOptions> for RegularReadFlags {
+    fn from(options: &mut OpenOptions) -> Self {
         options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+        Self(())
     }
+}
 
-    #[cfg(feature = "runtime")]
-    fn prepare_preview_open(_path: &Path, options: &mut OpenOptions) -> bool {
+#[cfg(feature = "runtime")]
+impl From<(&Path, &mut OpenOptions)> for PreviewOpenPrepared {
+    fn from((_path, options): (&Path, &mut OpenOptions)) -> Self {
         options.custom_flags(libc::O_NONBLOCK | libc::O_CLOEXEC);
-        true
+        Self(true)
     }
+}
 
-    #[cfg(feature = "runtime")]
-    fn apply_pipe_open_flags(options: &mut OpenOptions) {
+#[cfg(feature = "runtime")]
+impl From<&mut OpenOptions> for PipeOpenFlags {
+    fn from(options: &mut OpenOptions) -> Self {
         options.custom_flags(libc::O_NONBLOCK);
+        Self(())
     }
+}
 
-    #[cfg(feature = "runtime")]
-    fn login_shell() -> Option<String> {
+#[cfg(feature = "runtime")]
+impl From<()> for LoginShell {
+    fn from((): ()) -> Self {
         let uid = unsafe { libc::getuid() };
         let mut capacity = 1024usize;
         while capacity <= 64 * 1024 {
@@ -66,23 +80,28 @@ impl TuiHostOs for super::Host {
                 continue;
             }
             if rc != 0 || result.is_null() {
-                return None;
+                return Self(None);
             }
             let pwd = unsafe { pwd.assume_init() };
             if pwd.pw_shell.is_null() {
-                return None;
+                return Self(None);
             }
-            let text = unsafe { CStr::from_ptr(pwd.pw_shell) }
+            let Some(text) = unsafe { CStr::from_ptr(pwd.pw_shell) }
                 .to_str()
-                .ok()?
-                .trim();
-            return (!text.is_empty()).then(|| text.to_owned());
+                .ok()
+                .map(str::trim)
+            else {
+                return Self(None);
+            };
+            return Self((!text.is_empty()).then(|| text.to_owned()));
         }
-        None
+        Self(None)
     }
+}
 
-    #[cfg(feature = "framework")]
-    fn tty_device_path() -> Option<String> {
+#[cfg(feature = "framework")]
+impl From<()> for TtyDevicePath {
+    fn from((): ()) -> Self {
         let mut buf = [0u8; 256];
         let rc = unsafe {
             libc::ttyname_r(
@@ -92,17 +111,21 @@ impl TuiHostOs for super::Host {
             )
         };
         if rc != 0 {
-            return None;
+            return Self(None);
         }
         let end = buf.iter().position(|&b| b == 0).unwrap_or(buf.len());
-        let text = str::from_utf8(&buf[..end]).ok()?.trim();
-        (!text.is_empty()).then(|| text.to_owned())
+        let Some(text) = str::from_utf8(&buf[..end]).ok().map(str::trim) else {
+            return Self(None);
+        };
+        Self((!text.is_empty()).then(|| text.to_owned()))
     }
+}
 
-    #[cfg(feature = "framework")]
-    fn install_termination_signals() {
+#[cfg(feature = "framework")]
+impl From<()> for TerminationSignalsInstalled {
+    fn from((): ()) -> Self {
         TERMINATION_SIGNAL.store(0, Ordering::SeqCst);
-        let mut action: libc::sigaction = unsafe { std::mem::zeroed() };
+        let mut action: libc::sigaction = unsafe { mem::zeroed() };
         action.sa_sigaction = handle_termination_signal as *const () as libc::sighandler_t;
         action.sa_flags = 0;
         unsafe {
@@ -110,11 +133,14 @@ impl TuiHostOs for super::Host {
             let _ = libc::sigaction(libc::SIGHUP, &action, ptr::null_mut());
             let _ = libc::sigaction(libc::SIGTERM, &action, ptr::null_mut());
         }
+        Self(())
     }
+}
 
-    #[cfg(feature = "framework")]
-    fn take_termination_signal() -> Option<i32> {
+#[cfg(feature = "framework")]
+impl From<()> for PendingTerminationSignal {
+    fn from((): ()) -> Self {
         let sig = TERMINATION_SIGNAL.swap(0, Ordering::SeqCst);
-        (sig != 0).then_some(sig)
+        Self((sig != 0).then_some(sig))
     }
 }

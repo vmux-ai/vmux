@@ -4,55 +4,83 @@ use std::fs::OpenOptions;
 #[cfg(feature = "runtime")]
 use std::path::Path;
 
+#[cfg(feature = "runtime")]
+use vmux_setting::ResolvedScheme;
+
+use super::RegularReadFlags;
+#[cfg(feature = "runtime")]
+use super::{LoginShell, PipeOpenFlags, PreviewOpenPrepared, SystemAppearanceScheme};
+#[cfg(feature = "framework")]
+use super::{PendingTerminationSignal, TerminationSignalsInstalled, TtyDevicePath};
 #[cfg(feature = "window")]
-use bevy_ecs::prelude::Entity;
+use super::{WindowPresentRequest, WindowPresented};
 
-use super::{TuiHostOs, TuiPlatform};
-#[cfg(feature = "window")]
-use crate::Rgb;
-
-pub(crate) struct Host;
-
-impl TuiHostOs for Host {
-    fn apply_regular_read_flags(_options: &mut OpenOptions) {}
-
-    #[cfg(feature = "runtime")]
-    fn prepare_preview_open(path: &Path, _options: &mut OpenOptions) -> bool {
-        fs::symlink_metadata(path).is_ok_and(|meta| meta.file_type().is_file())
-    }
-
-    #[cfg(feature = "runtime")]
-    fn apply_pipe_open_flags(_options: &mut OpenOptions) {}
-
-    #[cfg(feature = "runtime")]
-    fn login_shell() -> Option<String> {
-        None
-    }
-
-    #[cfg(feature = "framework")]
-    fn tty_device_path() -> Option<String> {
-        None
-    }
-
-    #[cfg(feature = "framework")]
-    fn install_termination_signals() {}
-
-    #[cfg(feature = "framework")]
-    fn take_termination_signal() -> Option<i32> {
-        None
+impl From<&mut OpenOptions> for RegularReadFlags {
+    fn from(_options: &mut OpenOptions) -> Self {
+        Self(())
     }
 }
 
-impl TuiPlatform for Host {
-    #[cfg(feature = "window")]
-    fn present_window(
-        _entity: Entity,
-        _width: usize,
-        _height: usize,
-        _scale: f64,
-        _bg: Rgb,
-        _pixels: &mut [u8],
-    ) -> bool {
-        true
+#[cfg(feature = "runtime")]
+impl From<(&Path, &mut OpenOptions)> for PreviewOpenPrepared {
+    fn from((path, _options): (&Path, &mut OpenOptions)) -> Self {
+        Self(fs::symlink_metadata(path).is_ok_and(|meta| meta.file_type().is_file()))
+    }
+}
+
+#[cfg(feature = "runtime")]
+impl From<&mut OpenOptions> for PipeOpenFlags {
+    fn from(_options: &mut OpenOptions) -> Self {
+        Self(())
+    }
+}
+
+#[cfg(feature = "runtime")]
+impl From<()> for LoginShell {
+    fn from((): ()) -> Self {
+        Self(None)
+    }
+}
+
+#[cfg(feature = "framework")]
+impl From<()> for TtyDevicePath {
+    fn from((): ()) -> Self {
+        Self(None)
+    }
+}
+
+#[cfg(feature = "framework")]
+impl From<()> for TerminationSignalsInstalled {
+    fn from((): ()) -> Self {
+        Self(())
+    }
+}
+
+#[cfg(feature = "framework")]
+impl From<()> for PendingTerminationSignal {
+    fn from((): ()) -> Self {
+        Self(None)
+    }
+}
+
+#[cfg(feature = "runtime")]
+impl From<()> for SystemAppearanceScheme {
+    fn from((): ()) -> Self {
+        Self(ResolvedScheme::Dark)
+    }
+}
+
+#[cfg(feature = "window")]
+impl From<WindowPresentRequest<'_>> for WindowPresented {
+    fn from(request: WindowPresentRequest<'_>) -> Self {
+        let _ = (
+            request.entity,
+            request.width,
+            request.height,
+            request.scale,
+            request.bg,
+            request.pixels,
+        );
+        Self(true)
     }
 }

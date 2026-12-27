@@ -1,19 +1,9 @@
-use std::ffi::OsStr;
-use std::fs::{File, Metadata, OpenOptions};
-use std::io::{self, ErrorKind};
+use std::fs::{self, File};
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-#[cfg(not(any(unix, target_os = "windows")))]
-pub(crate) use fallback::Host;
-#[cfg(target_os = "linux")]
-pub(crate) use linux::Host;
-#[cfg(target_os = "macos")]
-pub(crate) use macos::Host;
-#[cfg(all(unix, not(any(target_os = "macos", target_os = "linux"))))]
-pub(crate) use unix::Host;
-#[cfg(target_os = "windows")]
-pub(crate) use windows::Host;
+use vmux_path::PathIdentity;
 
 #[cfg(not(any(unix, target_os = "windows")))]
 mod fallback;
@@ -28,51 +18,60 @@ mod win32_spec;
 #[cfg(target_os = "windows")]
 mod windows;
 
-pub(crate) trait ToolPlatform {
-    fn apply_nonblock(options: &mut OpenOptions);
+pub(crate) struct NonblockApplied(pub(crate) ());
 
-    fn apply_nofollow_nonblock(options: &mut OpenOptions);
+pub(crate) struct NofollowNonblockApplied(pub(crate) ());
 
-    fn file_device_and_inode(metadata: &Metadata) -> Result<(u64, u64), String>;
+pub(crate) struct DeviceInode(pub(crate) (u64, u64));
 
-    fn move_exclusive(source: &Path, target: &Path) -> Result<(), String>;
+pub(crate) struct ExclusiveMove(pub(crate) ());
 
-    fn open_directory(path: &Path) -> io::Result<File>;
+pub(crate) struct OpenedDirectory(pub(crate) File);
 
-    fn open_child_directory(dir: &File, name: &OsStr, scoped: bool) -> io::Result<File>;
+pub(crate) struct OpenedChildDirectory(pub(crate) File);
 
-    fn open_entry(dir: &File, name: &OsStr) -> io::Result<File>;
+pub(crate) struct OpenedEntry(pub(crate) File);
 
-    fn create_private_subdir(dir: &File, name: &OsStr) -> io::Result<()>;
+pub(crate) struct PrivateSubdirCreated(pub(crate) ());
 
-    fn rename_exclusive_at(
-        dir: &File,
-        name: &OsStr,
-        target: &File,
-        destination: &OsStr,
-    ) -> io::Result<()>;
+pub(crate) struct ExclusiveRenameAt(pub(crate) ());
 
-    fn unlink_at(dir: &File, name: &OsStr, directory: bool) -> io::Result<()>;
+pub(crate) struct UnlinkedAt(pub(crate) ());
 
-    fn read_link_at(dir: &File, name: &OsStr) -> io::Result<PathBuf>;
+pub(crate) struct LinkTargetAt(pub(crate) PathBuf);
 
-    fn directory_location(dir: &File) -> io::Result<PathBuf>;
+pub(crate) struct DirectoryLocation(pub(crate) PathBuf);
 
-    fn same_file(left: &File, right: &File) -> io::Result<bool>;
+pub(crate) struct SameFile(pub(crate) bool);
 
-    fn symlink_at(dir: &File, source: &Path, name: &OsStr) -> io::Result<()>;
+pub(crate) struct SymlinkedAt(pub(crate) ());
 
-    fn resolve_executable(program: &str) -> Option<PathBuf> {
-        vmux_path::Executable::find(program).map(vmux_path::Executable::into_path)
+pub(crate) struct ResolvedExecutable(pub(crate) Option<PathBuf>);
+
+pub(crate) struct PreparedCommand(pub(crate) Command);
+
+pub(crate) struct ScopedSourcePath(pub(crate) PathBuf);
+
+#[cfg(not(target_os = "windows"))]
+impl From<&str> for ResolvedExecutable {
+    fn from(program: &str) -> Self {
+        Self(vmux_path::Executable::find(program).map(vmux_path::Executable::into_path))
     }
+}
 
-    fn prepare_command(program: &Path, arguments: &[String]) -> Command {
+#[cfg(not(target_os = "windows"))]
+impl From<(&Path, &[String])> for PreparedCommand {
+    fn from((program, arguments): (&Path, &[String])) -> Self {
         let mut command = Command::new(program);
         command.args(arguments);
-        command
+        Self(command)
     }
+}
 
-    fn resolve_scoped_source(source: &Path, root: &Path) -> Result<PathBuf, String> {
+impl TryFrom<(&Path, &Path)> for ScopedSourcePath {
+    type Error = String;
+
+    fn try_from((source, root): (&Path, &Path)) -> Result<Self, Self::Error> {
         let mut candidate = source.to_path_buf();
         let mut resolved_source = None;
         for _ in 0..128 {
@@ -83,9 +82,8 @@ pub(crate) trait ToolPlatform {
                     .map_err(|error| error.to_string())?;
                 match ancestor.canonicalize() {
                     Ok(resolved) => {
-                        resolved_source = Some(PathBuf::from(vmux_path::PathIdentity::lexical(
-                            resolved.join(suffix),
-                        )));
+                        resolved_source =
+                            Some(PathBuf::from(PathIdentity::lexical(resolved.join(suffix))));
                         break;
                     }
                     Err(error)
@@ -95,10 +93,10 @@ pub(crate) trait ToolPlatform {
                         ) => {}
                     Err(error) => return Err(error.to_string()),
                 }
-                match std::fs::symlink_metadata(ancestor) {
+                match fs::symlink_metadata(ancestor) {
                     Ok(metadata) if metadata.is_symlink() => {
                         let destination =
-                            std::fs::read_link(ancestor).map_err(|error| error.to_string())?;
+                            fs::read_link(ancestor).map_err(|error| error.to_string())?;
                         let parent = ancestor.parent().ok_or("link source has no parent")?;
                         replacement = Some(parent.join(destination).join(suffix));
                         break;
@@ -126,6 +124,6 @@ pub(crate) trait ToolPlatform {
         if !resolved_source.starts_with(&canonical_root) {
             return Err("link source resolves outside the isolated data root".into());
         }
-        Ok(resolved_source)
+        Ok(Self(resolved_source))
     }
 }

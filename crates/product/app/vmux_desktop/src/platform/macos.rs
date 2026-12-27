@@ -25,7 +25,10 @@ use vmux_input::{PointerInbox, PointerUpdated, WheelInbox};
 use vmux_setting::{ResolvedScheme, SystemAppearance};
 
 use crate::boot_status::SplashStatus;
-use crate::platform::{DesktopEntry, DesktopEnvConfig, DesktopPlatform, ProcessDesktopEnv};
+use crate::platform::{
+    AfterPanicHook, BeforePanicHook, DesktopEnvConfig, ProcessDesktopEnv, WindowAppId,
+    WindowFocused,
+};
 
 pub use desktop::DesktopPlatformPlugin;
 use input::{InputMonitor, InputWake, PointerMonitor, WakeThrottle, WheelHistoryScroll};
@@ -34,7 +37,7 @@ pub(crate) use menu::EditMenuHandles;
 pub(crate) use menu::MacosMenuPlugin;
 pub(crate) use surface::MacosSurfacePlugin;
 pub(crate) use url::MacosDeepLinkPlugin;
-use window::{MacWindow, MediaPermissionPrompt};
+use window::MacWindow;
 use window_input::{WindowInputInbox, WindowInputPlugin};
 
 mod desktop;
@@ -50,47 +53,31 @@ mod window;
 mod window_input;
 mod window_interaction;
 
-pub struct Host;
+pub(crate) const MIN_FOREGROUND_CEF_WAKE_INTERVAL: Duration = Duration::from_millis(250);
+pub(crate) const STARTS_HIDDEN_FOR_NATIVE_GLASS: bool = cfg!(feature = "native-glass");
 
-impl DesktopEntry for Host {
-    fn before_panic_hook() {
+impl From<()> for BeforePanicHook {
+    fn from((): ()) -> Self {
         vmux_simulator::CoreSimulatorKeyboardHelper::exit_if_requested();
+        Self
     }
-
-    fn after_panic_hook() {}
 }
 
-impl DesktopPlatform for Host {
-    const MIN_FOREGROUND_CEF_WAKE_INTERVAL: Duration = Duration::from_millis(250);
-    const STARTS_HIDDEN_FOR_NATIVE_GLASS: bool = cfg!(feature = "native-glass");
-
-    fn read_env_config() -> DesktopEnvConfig {
-        DesktopEnvConfig::from(ProcessDesktopEnv(std::env::vars().collect()))
+impl From<()> for AfterPanicHook {
+    fn from((): ()) -> Self {
+        Self
     }
+}
 
-    fn window_app_id() -> Option<String> {
+impl From<()> for DesktopEnvConfig {
+    fn from((): ()) -> Self {
+        Self::from(ProcessDesktopEnv(std::env::vars().collect()))
+    }
+}
+
+impl From<WindowAppId> for Option<String> {
+    fn from(_: WindowAppId) -> Self {
         None
-    }
-
-    fn focus_window(window_entity: Entity) -> bool {
-        MacWindow(window_entity).ensure_key()
-    }
-
-    fn prompt_media_permission(
-        title: &str,
-        description: &str,
-        allow_label: &str,
-        block_label: &str,
-        symbol: &str,
-    ) -> Option<bool> {
-        MediaPermissionPrompt {
-            title,
-            description,
-            allow_label,
-            block_label,
-            symbol,
-        }
-        .run_modal()
     }
 }
 
@@ -140,7 +127,7 @@ fn seed(_non_send: NonSendMarker, mut system: Single<&mut SystemAppearance>) {
     let Some(mtm) = MainThreadMarker::new() else {
         return;
     };
-    if Host::background_enabled() {
+    if DesktopEnvConfig::from(()).background {
         NSApp(mtm).setActivationPolicy(NSApplicationActivationPolicy::Accessory);
     }
     if system.0.is_some() {
@@ -237,7 +224,7 @@ fn activate_primary_window(primary_window: Query<(Entity, &Window), With<Primary
     if !window.visible {
         return;
     }
-    if Host::background_enabled() {
+    if DesktopEnvConfig::from(()).background {
         MacWindow(window_entity).order_behind_normal();
         return;
     }
@@ -286,10 +273,10 @@ fn grab_key_window_on_pane_hover(
     >,
     mut requests: MessageWriter<KeyWindowRequest>,
 ) {
-    if env
-        .as_deref()
-        .map_or_else(Host::background_enabled, |env| env.background)
-        || !MainThreadMarker::new().is_some_and(|mtm| NSApp(mtm).isActive())
+    if env.as_deref().map_or_else(
+        || DesktopEnvConfig::from(()).background,
+        |env| env.background,
+    ) || !MainThreadMarker::new().is_some_and(|mtm| NSApp(mtm).isActive())
     {
         return;
     }
@@ -322,7 +309,7 @@ struct KeyWindowRequest(Entity);
 
 fn key(mut requests: MessageReader<KeyWindowRequest>) {
     for request in requests.read() {
-        Host::focus_window(request.0);
+        let _ = WindowFocused::from(request.0);
     }
 }
 
@@ -344,10 +331,10 @@ fn activate(
     proxy: Option<Res<EventLoopProxyWrapper>>,
     mut commands: Commands,
 ) {
-    if env
-        .as_deref()
-        .map_or_else(Host::background_enabled, |env| env.background)
-    {
+    if env.as_deref().map_or_else(
+        || DesktopEnvConfig::from(()).background,
+        |env| env.background,
+    ) {
         for (_, mut activation) in &mut activations {
             activation.confirmed = true;
         }
@@ -395,7 +382,7 @@ fn install_input_wake_monitor(
     windowed_frames: Query<&vmux_browser::WindowedPageFrames>,
     mut handles: NonSendMut<NativeInputHandles>,
 ) {
-    if Host::background_enabled() {
+    if DesktopEnvConfig::from(()).background {
         return;
     }
     let (Some(proxy), Ok(pointer_inbox), Ok(wheel_inbox)) =

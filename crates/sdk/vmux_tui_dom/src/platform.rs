@@ -1,38 +1,25 @@
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
-use std::task::Waker;
 
 use vmux_ecs::channel::AsyncChannel;
 
 use crate::input::TuiTerminalInput;
-use crate::terminal::{TerminalError, TerminalOptions};
 
 #[cfg(not(unix))]
-pub(crate) use other::{Host, TerminalRestore};
+pub(crate) use other::TerminalRestore;
 #[cfg(unix)]
-pub(crate) use unix::{Host, TerminalRestore};
+pub(crate) use unix::TerminalRestore;
 
 #[cfg(not(unix))]
 mod other;
 #[cfg(unix)]
 mod unix;
 
-pub(crate) type OpenedTerminal = (
-    AsyncChannel<TuiTerminalInput>,
-    Arc<AtomicBool>,
-    (u16, u16),
-    Arc<TerminalRestore>,
+pub(crate) struct OpenedTerminal(
+    pub(crate) AsyncChannel<TuiTerminalInput>,
+    pub(crate) Arc<AtomicBool>,
+    pub(crate) (u16, u16),
+    pub(crate) Arc<TerminalRestore>,
 );
 
-pub(crate) trait TuiDomPlatform {
-    fn open_terminal(
-        options: TerminalOptions,
-        wake: Waker,
-    ) -> Result<OpenedTerminal, TerminalError>;
-
-    fn restore_terminal(restore: &TerminalRestore);
-
-    fn probe_kitty_keyboard() -> bool {
-        false
-    }
-}
+pub(crate) struct TerminalRestored;

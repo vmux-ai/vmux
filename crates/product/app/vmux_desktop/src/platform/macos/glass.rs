@@ -10,7 +10,7 @@ use vmux_window::macos_glass::{
     WindowGlassManaged, WindowSurface,
 };
 
-use crate::platform::{DesktopPlatform, Host};
+use crate::platform::{DesktopEnvConfig, WindowFocused};
 
 pub(crate) struct GlassPlugin;
 
@@ -121,7 +121,7 @@ fn reveal_window(
     status: Single<&crate::boot_status::SplashStatus>,
     clock: Option<Res<Clock>>,
 ) {
-    let background = Host::background_enabled();
+    let background = DesktopEnvConfig::from(()).background;
     if !background && !status.reveal_ready {
         return;
     }
@@ -188,7 +188,7 @@ fn activate_revealed_window(
         if !should_attempt {
             continue;
         }
-        if Host::focus_window(entity) {
+        if WindowFocused::from(entity).0 {
             state.active_confirmed = true;
         } else if let Some(clock) = clock.as_deref() {
             commands
@@ -270,7 +270,7 @@ fn sync_window_visibility(
         vmux_setting::ResolvedScheme::Light => vmux_layout::window::WINDOW_BACKGROUND_LIGHT_SRGB,
         vmux_setting::ResolvedScheme::Dark => vmux_layout::window::WINDOW_BACKGROUND_DARK_SRGB,
     };
-    let solid = focused_fullscreen || Host::background_enabled();
+    let solid = focused_fullscreen || DesktopEnvConfig::from(()).background;
     let want_clear = if solid {
         [r, g, b, 1.0]
     } else {
@@ -295,7 +295,7 @@ fn keep_surface_background(
         vmux_setting::ResolvedScheme::Light => vmux_layout::window::WINDOW_BACKGROUND_LIGHT_SRGB,
         vmux_setting::ResolvedScheme::Dark => vmux_layout::window::WINDOW_BACKGROUND_DARK_SRGB,
     };
-    let background_mode = Host::background_enabled();
+    let background_mode = DesktopEnvConfig::from(()).background;
     let wallpaper = background_mode
         .then(|| wallpapers.iter().next().and_then(|res| res.0.clone()))
         .flatten();

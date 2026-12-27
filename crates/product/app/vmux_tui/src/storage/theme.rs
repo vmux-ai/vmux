@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use vmux_path::AtomicFile;
 use vmux_tui_dom::theme::{BarPosition, ThemePreset};
 
-use crate::platform::{Host, ProcessTuiEnv, TuiEnvConfig, TuiPlatform};
+use crate::platform::{ProcessTuiEnv, RegularReadFlags, TuiEnvConfig};
 
 const MAX_CONFIG_BYTES: u64 = 64 * 1024;
 const MAX_SHARED_SETTINGS_BYTES: u64 = 256 * 1024;
@@ -223,7 +223,7 @@ impl BoundedConfigFile<'_> {
         }
         let mut options = fs::OpenOptions::new();
         options.read(true);
-        Host::apply_regular_read_flags(&mut options);
+        let _ = RegularReadFlags::from(&mut options);
         let file = options.open(self.0)?;
         let opened = file.metadata()?;
         if !opened.file_type().is_file() {

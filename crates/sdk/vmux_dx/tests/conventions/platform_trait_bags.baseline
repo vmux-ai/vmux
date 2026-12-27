@@ -1,9 +1,3 @@
-crates/product/app/vmux_cli/src/platform.rs|CliPlatform
-crates/product/app/vmux_desktop/src/platform.rs|DesktopEntry
-crates/product/app/vmux_desktop/src/platform.rs|DesktopPlatform
-crates/product/app/vmux_tui/src/platform.rs|TuiHostOs
-crates/product/app/vmux_tui/src/platform.rs|TuiPlatform
-crates/product/feature/vmux_layout/src/platform.rs|LayoutPlatform
 crates/product/vmux_browser/src/platform.rs|BrowserPlatform
 crates/sdk/vmux_dialog/src/platform.rs|DialogPlatform
 crates/sdk/vmux_ecs/src/platform.rs|EcsPlatform
@@ -12,9 +6,7 @@ crates/sdk/vmux_git/src/platform.rs|GitPlatform
 crates/sdk/vmux_mcp/src/platform.rs|McpPlatform
 crates/sdk/vmux_page/src/platform.rs|PagePlatform
 crates/sdk/vmux_process/src/platform.rs|ProcessPlatform
-crates/sdk/vmux_tool/src/platform.rs|ToolPlatform
 crates/sdk/vmux_transport/src/platform.rs|TransportPlatform
 crates/sdk/vmux_tray/src/platform.rs|TrayPlatform
-crates/sdk/vmux_tui_dom/src/platform.rs|TuiDomPlatform
 crates/sdk/vmux_window/src/platform.rs|WindowPlatform
 crates/sdk/vmux_worktree/src/platform.rs|WorktreePlatform

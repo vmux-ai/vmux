@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 
 use crate::input::CsiInput;
-use crate::platform::{Host, TuiPlatform};
+use crate::platform::HomeDir;
 use crate::render::HitMap;
 
 use super::actions::NavigatorNavigation;
@@ -15,7 +15,7 @@ impl FileNavigator {
         } else if let Some(parent) = start_dir.parent().filter(|p| DirCheck::from(*p).0) {
             parent.to_path_buf()
         } else {
-            Host::home_dir()
+            HomeDir::from(()).0
         };
         let snap = NavigatorSnapshot::load(&dir, false, "", None);
         Self {

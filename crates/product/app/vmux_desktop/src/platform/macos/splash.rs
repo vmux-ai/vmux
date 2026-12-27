@@ -10,7 +10,7 @@ use crate::boot_status::{
     BootPhase, BootStatusText, Closed, Dismissal, PageCounts, PresentedAt, SplashRequestSet,
     SplashStatus,
 };
-use crate::platform::{DesktopPlatform, Host};
+use crate::platform::DesktopEnvConfig;
 
 pub(crate) struct SplashPlugin;
 
@@ -40,7 +40,7 @@ fn show(
     mut commands: Commands,
 ) {
     let (owner, pages) = *boot;
-    if Host::background_enabled() {
+    if DesktopEnvConfig::from(()).background {
         commands.entity(owner).insert(Closed);
         return;
     }

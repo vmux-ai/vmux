@@ -2,7 +2,7 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 
 use crate::launch::{AppIdentityConfig, CefLayoutQuery, DesktopRuntimeConfig};
-use crate::platform::{DesktopEnvConfig, DesktopPlatform, Host};
+use crate::platform::DesktopEnvConfig;
 
 #[cfg(feature = "native-glass")]
 #[derive(Component, Clone, Default)]
@@ -13,7 +13,7 @@ pub struct DesktopPlatformPlugin;
 impl Plugin for DesktopPlatformPlugin {
     fn build(&self, app: &mut App) {
         if !app.world().contains_resource::<DesktopEnvConfig>() {
-            app.insert_resource(Host::read_env_config());
+            app.insert_resource(DesktopEnvConfig::from(()));
         }
         app.add_systems(Startup, (configure, ApplyDeferred, log_runtime).chain());
     }

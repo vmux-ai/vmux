@@ -14,7 +14,9 @@ use vmux_layout::window::{
     WindowGeometry,
 };
 
-use crate::platform::{DesktopPlatform, Host, WindowFullscreenPlatformPlugin};
+use crate::platform::{
+    DesktopEnvConfig, STARTS_HIDDEN_FOR_NATIVE_GLASS, WindowAppId, WindowFullscreenPlatformPlugin,
+};
 
 pub(crate) const DEFAULT_WINDOW_WIDTH: u32 = 1400;
 pub(crate) const DEFAULT_WINDOW_HEIGHT: u32 = 860;
@@ -45,14 +47,14 @@ impl DesktopWindow {
     }
 
     pub(crate) fn background_enabled() -> bool {
-        Host::background_enabled()
+        DesktopEnvConfig::from(()).background
     }
 
     pub(crate) fn config(secondary: bool) -> Window {
         let focused = !Self::background_enabled();
         Window {
             title: env!("VMUX_BUILD_TITLE").to_string(),
-            name: Host::window_app_id(),
+            name: Option::from(WindowAppId),
             transparent: true,
             composite_alpha_mode: CompositeAlphaMode::PostMultiplied,
             decorations: true,
@@ -65,7 +67,7 @@ impl DesktopWindow {
             resizable: true,
             ime_enabled: true,
             focused,
-            visible: !Host::STARTS_HIDDEN_FOR_NATIVE_GLASS,
+            visible: !STARTS_HIDDEN_FOR_NATIVE_GLASS,
             position: if secondary {
                 WindowPosition::Automatic
             } else {

@@ -1,12 +1,12 @@
 use bevy_app::prelude::*;
-use vmux_desktop::{DesktopEntry, DesktopHost, VmuxDesktopPlugin};
+use vmux_desktop::{AfterPanicHook, BeforePanicHook, VmuxDesktopPlugin};
 
 fn main() {
-    DesktopHost::before_panic_hook();
+    let _ = BeforePanicHook::from(());
 
     vmux_window::diagnostics::DiagnosticsPlugin::install_panic_hook();
 
-    DesktopHost::after_panic_hook();
+    let _ = AfterPanicHook::from(());
 
     println!(
         "\n\

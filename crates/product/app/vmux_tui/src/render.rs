@@ -20,7 +20,7 @@ use vmux_terminal::{PasteBuffer, PasteBufferContent};
 
 use crate::input::{TuiCopyModePrompt, TuiCopyModeState};
 use crate::navigator::FileNavigator;
-use crate::platform::{Host, TuiPlatform};
+use crate::platform::TerminalFrameWritten;
 #[cfg(test)]
 use crate::session::PaneDragTarget;
 use crate::session::{
@@ -342,9 +342,9 @@ fn flush(
         if frame.pending_flush {
             if let Some(profile) = profile {
                 let degraded = DegradedFrame::from((frame.content.as_str(), profile));
-                Host::write_frame(frame.full_clear, &degraded.0);
+                let _ = TerminalFrameWritten::from((frame.full_clear, degraded.0.as_str()));
             } else {
-                Host::write_frame(frame.full_clear, &frame.content);
+                let _ = TerminalFrameWritten::from((frame.full_clear, frame.content.as_str()));
             }
             frame.full_clear = false;
             frame.pending_flush = false;

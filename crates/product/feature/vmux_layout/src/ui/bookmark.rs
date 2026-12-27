@@ -16,7 +16,7 @@ use vmux_ui::i18n::translate;
 use vmux_ui::icon::{LineIcon, LineIconView, PageIconView};
 
 use crate::event::{BookmarkTreeState, BookmarkUiState, SideSheetSectionRequest};
-use crate::platform::{Host, LayoutPlatform};
+use crate::platform::USES_NATIVE_BOOKMARK_CONTEXT_MENU;
 use drag::BookmarkDragTarget;
 pub(super) use drag::{BookmarkDragItem, BookmarkDragState};
 use entry::BookmarkEntry;
@@ -427,7 +427,7 @@ pub(super) fn SideSheetContextMenuContent(children: Element) -> Element {
 
 #[component]
 fn BookmarkContextMenu(on_open: EventHandler<()>, trigger: Element, menu: Element) -> Element {
-    if Host::uses_native_bookmark_context_menu() {
+    if USES_NATIVE_BOOKMARK_CONTEXT_MENU {
         return rsx! {
             div {
                 role: "button",

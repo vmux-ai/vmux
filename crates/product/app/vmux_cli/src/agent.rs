@@ -16,7 +16,7 @@ use vmux_tool::{
 };
 use vmux_transport::service::ServiceRpc;
 
-use crate::platform::{CliEnvConfig, CliPlatform, Platform};
+use crate::platform::{CliEnvConfig, ProcessCliEnv, SavedImagePath};
 
 mod format;
 mod route;
@@ -26,7 +26,7 @@ pub(crate) struct AgentCliPlugin;
 impl Plugin for AgentCliPlugin {
     fn build(&self, app: &mut App) {
         if !app.world().contains_resource::<CliEnvConfig>() {
-            app.insert_resource(Platform::read_env_config());
+            app.insert_resource(CliEnvConfig::from(ProcessCliEnv));
         }
         app.configure_sets(
             Update,
@@ -120,7 +120,7 @@ impl TryFrom<(AgentQueryResult, Option<PathBuf>)> for CliToolOutcome {
             return Err(result.content);
         }
         if let (Some(target), Some(image)) = (out_path, result.image.as_mut()) {
-            image.path = Platform::save_image(&target, &image.png)?;
+            image.path = SavedImagePath::try_from((target.as_path(), image.png.as_slice()))?.0;
         }
         Ok(Self {
             text: result.content,

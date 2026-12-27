@@ -3,7 +3,7 @@ use bevy_ecs::system::SystemParam;
 use serde_json::{Value, json};
 use vmux_command::{CommandDefinition, CommandInvocation, Keymap};
 
-use crate::platform::{Host, WorkspacePlatform};
+use crate::platform::PipeTargetValidated;
 use crate::session::TuiPasteBuffers;
 use crate::world::{BootConfig, LayoutProjection};
 
@@ -33,7 +33,7 @@ impl PromptOptionsExec<'_, '_> {
         };
         let active_dir = projection.active_project_dir(&boot.cwd);
         let resolved = PromptPathResolver(&active_dir).expand(&raw);
-        Host::validate_pipe_target(&resolved)?;
+        let _ = PipeTargetValidated::try_from(resolved.as_path())?;
         let resolved_str = resolved.to_string_lossy().into_owned();
         invocations.write(
             CommandInvocation::new(Entity::PLACEHOLDER, "pipe_pane")

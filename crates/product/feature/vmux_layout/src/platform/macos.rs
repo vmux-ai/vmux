@@ -2,13 +2,22 @@
 use std::mem::transmute;
 
 #[cfg(feature = "host")]
-use bevy_ecs::prelude::Entity;
+use bevy_app::{App, Plugin, PostUpdate};
+#[cfg(feature = "host")]
+use bevy_ecs::prelude::*;
+#[cfg(feature = "host")]
+use bevy_ecs::system::{Commands, NonSendMarker};
+#[cfg(feature = "host")]
+use bevy_window::Window;
 #[cfg(feature = "host")]
 use bevy_winit::WINIT_WINDOWS;
 #[cfg(feature = "host")]
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
-use super::LayoutPlatform;
+#[cfg(feature = "host")]
+use crate::host::window_buttons::{
+    WindowButtonsApplied, WindowButtonsEffect, WindowButtonsProjectSet,
+};
 
 #[cfg(feature = "host")]
 unsafe extern "C" {
@@ -16,23 +25,38 @@ unsafe extern "C" {
     fn sel_registerName(name: *const libc::c_char) -> *const libc::c_void;
 }
 
-pub(crate) struct Host;
+#[cfg(feature = "host")]
+pub(crate) const DEFAULT_WINDOW_BACKGROUND: [f32; 4] = [0.0, 0.0, 0.0, 0.0];
 
-impl LayoutPlatform for Host {
-    #[cfg(feature = "host")]
-    fn default_window_background() -> [f32; 4] {
-        [0.0, 0.0, 0.0, 0.0]
+#[cfg(feature = "host")]
+pub(crate) const SUPPORTS_WINDOW_BUTTONS: bool = true;
+
+#[cfg(all(ui, feature = "ui"))]
+pub(crate) const USES_NATIVE_BOOKMARK_CONTEXT_MENU: bool = true;
+
+#[cfg(feature = "host")]
+pub(crate) struct PlatformWindowButtonsPlugin;
+
+#[cfg(feature = "host")]
+impl Plugin for PlatformWindowButtonsPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(PostUpdate, apply_visibility.after(WindowButtonsProjectSet));
     }
+}
 
-    #[cfg(feature = "host")]
-    fn supports_window_buttons() -> bool {
-        true
-    }
-
-    #[cfg(feature = "host")]
-    fn set_window_buttons_visible(window: Entity, visible: bool) -> bool {
-        WINIT_WINDOWS.with_borrow(|windows| {
-            let Some(window) = windows.get_window(window) else {
+#[cfg(feature = "host")]
+fn apply_visibility(
+    mut effects: PopulatedMessageReader<WindowButtonsEffect>,
+    windows: Query<(), With<Window>>,
+    mut commands: Commands,
+    _non_send: NonSendMarker,
+) {
+    for effect in effects.read() {
+        if !windows.contains(effect.window) {
+            continue;
+        }
+        let applied = WINIT_WINDOWS.with_borrow(|native_windows| {
+            let Some(window) = native_windows.get_window(effect.window) else {
                 return false;
             };
             let Ok(handle) = window.window_handle() else {
@@ -61,7 +85,7 @@ impl LayoutPlatform for Host {
                 if ns_window.is_null() {
                     return false;
                 }
-                let hidden: libc::c_schar = if visible { 0 } else { 1 };
+                let hidden: libc::c_schar = if effect.visible { 0 } else { 1 };
                 let button_sel = sel_registerName(c"standardWindowButton:".as_ptr());
                 let hidden_sel = sel_registerName(c"setHidden:".as_ptr());
                 for button_type in 0u64..=2 {
@@ -72,11 +96,11 @@ impl LayoutPlatform for Host {
                 }
             }
             true
-        })
-    }
-
-    #[cfg(all(ui, feature = "ui"))]
-    fn uses_native_bookmark_context_menu() -> bool {
-        true
+        });
+        if applied {
+            commands.entity(effect.window).insert(WindowButtonsApplied {
+                visible: effect.visible,
+            });
+        }
     }
 }

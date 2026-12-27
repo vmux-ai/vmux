@@ -2,7 +2,7 @@ use std::io::{self, Write};
 
 use bevy_ecs::prelude::Component;
 
-use crate::platform::{Host, TuiPlatform};
+use crate::platform::TerminationSignalsInstalled;
 use crate::tty_session::{TerminalEnterSequence, TerminalExitSequence, TtyTerminalModes};
 
 pub(crate) struct RawGuard {
@@ -17,7 +17,7 @@ impl RawGuard {
             return Err(io::Error::last_os_error());
         }
         if modes.install_signal_handlers {
-            Host::install_termination_signals();
+            let _ = TerminationSignalsInstalled::from(());
         }
         let mut raw = original;
         raw.c_iflag &= !(libc::ICRNL | libc::IXON);

@@ -7,7 +7,7 @@ use vmux_job::CancelToken;
 
 use super::directory::{NativeDirectory, OwnedDirectory};
 use super::{PathReceipt, PathReceiptOps};
-use crate::platform::{Host, ToolPlatform};
+use crate::platform::ScopedSourcePath;
 
 pub(super) struct LinkPaths {
     pub(super) source: PathBuf,
@@ -25,7 +25,7 @@ impl LinkPaths {
             return Err("link paths must be absolute".into());
         }
         let source = if let Some(root) = &boundary {
-            Host::resolve_scoped_source(&source, root)?
+            ScopedSourcePath::try_from((source.as_path(), root.as_path()))?.0
         } else {
             PathBuf::from(vmux_path::PathIdentity::resolve(source))
         };
