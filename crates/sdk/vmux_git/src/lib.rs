@@ -6,7 +6,7 @@ pub use core::{
     GitError, GitRepository, RepositoryDiff, RepositoryQuery, RepositorySnapshot,
     WorkingTreeOperations, worktree,
 };
-#[cfg(feature = "desktop")]
+#[cfg(feature = "ui")]
 pub use host::GitPlugin;
 #[cfg(feature = "ui")]
 pub use host::{FileGit, GitDiffSource};
@@ -250,7 +250,7 @@ impl<'a> GitPageUrl<'a> {
 #[cfg(feature = "tui")]
 pub mod tui;
 
-#[cfg(any(feature = "desktop", feature = "tui"))]
+#[cfg(feature = "ui")]
 pub mod ui;
 
 #[cfg(feature = "host")]

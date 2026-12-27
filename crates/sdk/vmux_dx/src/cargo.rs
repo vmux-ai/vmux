@@ -13,7 +13,7 @@ use crate::repository::Checkout;
 mod invocation;
 mod seed;
 
-pub struct CargoPlugin;
+pub(crate) struct CargoPlugin;
 
 impl bevy_app::Plugin for CargoPlugin {
     fn build(&self, app: &mut App) {

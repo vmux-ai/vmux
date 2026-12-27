@@ -10,7 +10,7 @@ readme = "README.md"
 keywords = ["git", "diff", "bevy", "ecs", "vmux"]
 categories = ["development-tools", "gui"]
 [features]
-default = ["host", "desktop"]
+default = ["host", "ui"]
 host = [
     "vmux_ecs/headless-host",
     "dep:bevy_app",
@@ -28,21 +28,18 @@ ui = [
     "host",
     "syntaxes",
     "vmux_ecs/ui",
+    "vmux_ecs/host",
+    "vmux_feature/command",
+    "vmux_feature/page-binding",
     "dep:dioxus",
+    "dep:vmux_page",
     "dep:vmux_query",
     "dep:vmux_ui",
+    "dep:vmux_window",
 ]
 tui = [
     "ui",
     "dep:vmux_tui_dom",
-]
-desktop = [
-    "ui",
-    "vmux_feature/command",
-    "vmux_feature/page-binding",
-    "vmux_ecs/host",
-    "dep:vmux_page",
-    "dep:vmux_window",
 ]
 
 [lib]

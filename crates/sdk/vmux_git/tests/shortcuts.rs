@@ -1,4 +1,4 @@
-#![cfg(feature = "desktop")]
+#![cfg(feature = "ui")]
 
 use bevy_app::App;
 use vmux_feature::command::{

@@ -14,9 +14,9 @@ pub(crate) struct GitPageState {
     pub(crate) controller: Memo<GitPageControllerState>,
     pub(crate) projects: Memo<GitProjects>,
     pub(crate) diff: GitDiffState,
-    #[cfg(feature = "desktop")]
+    #[cfg(feature = "ui")]
     pub(crate) location: Signal<vmux_api::page_location::PageLocationUiState>,
-    #[cfg(feature = "desktop")]
+    #[cfg(feature = "ui")]
     pub(crate) active_branch_file: Signal<String>,
     repository_request_sequence: Signal<u64>,
 }
@@ -31,10 +31,10 @@ impl GitPageState {
             controller: binding.use_selector(|state| state.controller.clone()),
             projects: binding.use_selector(|state| state.projects.clone()),
             diff: GitDiffState::new(root),
-            #[cfg(feature = "desktop")]
+            #[cfg(feature = "ui")]
             location: UiStateBinding::<vmux_api::page_location::PageLocationUiState>::use_context()
                 .state,
-            #[cfg(feature = "desktop")]
+            #[cfg(feature = "ui")]
             active_branch_file: use_signal(String::new),
             repository_request_sequence: use_signal(|| 0),
         };

@@ -199,7 +199,7 @@ fn diff_chunks_survive_other_updates_before_the_next_document_frame() {
     assert!(rendered.contains("data-lines=3"), "{rendered}");
 }
 
-#[cfg(feature = "desktop")]
+#[cfg(feature = "ui")]
 #[test]
 fn a_loaded_diff_is_present_in_the_first_recovered_document_frame() {
     let host = Rc::new(PreviewHost::default());

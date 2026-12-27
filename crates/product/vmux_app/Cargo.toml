@@ -152,7 +152,7 @@ lsp = ["ecs", "dep:vmux_lsp"]
 editor = ["layout-runtime", "lsp", "knowledge", "tool", "dep:vmux_editor", "vmux_editor/host", "vmux_editor/ui"]
 explorer = ["project", "git", "dep:dioxus", "dep:vmux_explorer", "vmux_explorer/host", "vmux_explorer/ui"]
 git-core = ["ecs", "dep:vmux_git"]
-git = ["git-core", "layout-runtime", "vmux_git/desktop"]
+git = ["git-core", "layout-runtime", "vmux_git/ui"]
 acp-approvals = ["ecs", "session-core", "dep:vmux_acp", "vmux_acp/approvals"]
 acp = [
     "command",
