@@ -2,12 +2,11 @@ use proc_macro2::{TokenStream, TokenTree};
 use quote::ToTokens;
 use std::collections::BTreeSet;
 use std::path::Path;
-use syn::parse::Parser;
-use syn::punctuated::Punctuated;
-use syn::{Attribute, ImplItem, Item, ItemImpl, Meta, Token};
+use syn::{Item, ItemImpl};
 
-use super::compiler_inputs::CompilerInputs;
-use super::{Workspace, audit_module_layout};
+use super::audit_module_layout;
+use super::support::ast::{impl_item_attrs, is_test_only_cfg_or_test, item_attrs};
+use super::support::workspace_index;
 
 const MAX_PRODUCTION_CODE_LINES: usize = 500;
 const MAX_INLINE_TEST_LINES: usize = 300;
@@ -23,25 +22,25 @@ struct ProductionFileStats {
 
 #[test]
 fn files_stay_within_bevy_aligned_size_and_plugin_budgets() {
-    let root = Workspace::current().0;
-    let crates_dir = root.join("crates");
-    let mut violations = Vec::new();
-
-    walk_audited_sources(&crates_dir, &root, &mut |rel_path, source| {
-        let rel = rel_path.to_string_lossy().replace('\\', "/");
-        if is_standalone_test_file(rel_path) {
-            let current = source.lines().count();
-            if let Some(error) = evaluate_standalone_test_size(&rel, current) {
-                violations.push(error);
+    let violations = workspace_index().with_parsed_files(|workspace| {
+        let mut violations = Vec::new();
+        for entry in workspace.all_files() {
+            if !entry.meta.is_audited_file_size {
+                continue;
             }
-            return;
+            if is_standalone_test_file(Path::new(&entry.meta.rel_path)) {
+                let current = entry.meta.source.lines().count();
+                if let Some(error) = evaluate_standalone_test_size(&entry.meta.rel_path, current) {
+                    violations.push(error);
+                }
+                continue;
+            }
+            if let Ok(file) = entry.parsed {
+                let current = collect_production_file_stats(file);
+                violations.extend(evaluate_production_file(&entry.meta.rel_path, current));
+            }
         }
-
-        let Ok(file) = syn::parse_file(source) else {
-            return;
-        };
-        let current = collect_production_file_stats(&file);
-        violations.extend(evaluate_production_file(&rel, current));
+        violations
     });
 
     assert!(
@@ -182,41 +181,6 @@ pub(super) fn collect_token_lines(stream: TokenStream, lines: &mut BTreeSet<usiz
     }
 }
 
-fn walk_audited_sources(dir: &Path, root: &Path, visit_file: &mut impl FnMut(&Path, &str)) {
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return;
-    };
-    let mut paths = entries
-        .flatten()
-        .map(|entry| entry.path())
-        .collect::<Vec<_>>();
-    paths.sort();
-    for path in paths {
-        let Some(name) = path.file_name().and_then(|value| value.to_str()) else {
-            continue;
-        };
-        if path.is_dir() {
-            if matches!(name, "target" | "benches" | "examples" | "lints") {
-                continue;
-            }
-            walk_audited_sources(&path, root, visit_file);
-            continue;
-        }
-        if path.extension().and_then(|value| value.to_str()) != Some("rs")
-            || name == "build.rs"
-            || CompilerInputs::current().owner(&path).is_some()
-        {
-            continue;
-        }
-        let Ok(rel) = path.strip_prefix(root) else {
-            continue;
-        };
-        if let Ok(source) = std::fs::read_to_string(&path) {
-            visit_file(rel, &source);
-        }
-    }
-}
-
 fn is_standalone_test_file(rel: &Path) -> bool {
     if rel
         .components()
@@ -285,7 +249,7 @@ struct FileStatsCollector {
 impl FileStatsCollector {
     fn collect_items(&mut self, items: &[Item]) {
         for item in items {
-            if is_test_only_cfg(item_attrs(item)) {
+            if is_test_only_cfg_or_test(item_attrs(item)) {
                 collect_token_lines(item.to_token_stream(), &mut self.test_lines);
                 continue;
             }
@@ -345,7 +309,7 @@ impl FileStatsCollector {
             self.prod_lines.insert(close);
         }
         for member in &item_impl.items {
-            if is_test_only_cfg(impl_item_attrs(member)) {
+            if is_test_only_cfg_or_test(impl_item_attrs(member)) {
                 collect_token_lines(member.to_token_stream(), &mut self.test_lines);
             } else {
                 collect_token_lines(member.to_token_stream(), &mut self.prod_lines);
@@ -362,76 +326,4 @@ fn is_plugin_impl(item_impl: &ItemImpl) -> bool {
         .segments
         .last()
         .is_some_and(|segment| segment.ident == "Plugin")
-}
-
-fn item_attrs(item: &Item) -> &[Attribute] {
-    match item {
-        Item::Const(node) => &node.attrs,
-        Item::Enum(node) => &node.attrs,
-        Item::ExternCrate(node) => &node.attrs,
-        Item::Fn(node) => &node.attrs,
-        Item::ForeignMod(node) => &node.attrs,
-        Item::Impl(node) => &node.attrs,
-        Item::Macro(node) => &node.attrs,
-        Item::Mod(node) => &node.attrs,
-        Item::Static(node) => &node.attrs,
-        Item::Struct(node) => &node.attrs,
-        Item::Trait(node) => &node.attrs,
-        Item::TraitAlias(node) => &node.attrs,
-        Item::Type(node) => &node.attrs,
-        Item::Union(node) => &node.attrs,
-        Item::Use(node) => &node.attrs,
-        _ => &[],
-    }
-}
-
-fn impl_item_attrs(item: &ImplItem) -> &[Attribute] {
-    match item {
-        ImplItem::Const(node) => &node.attrs,
-        ImplItem::Fn(node) => &node.attrs,
-        ImplItem::Type(node) => &node.attrs,
-        ImplItem::Macro(node) => &node.attrs,
-        _ => &[],
-    }
-}
-
-fn is_test_only_cfg(attrs: &[Attribute]) -> bool {
-    for attr in attrs {
-        if attr.path().is_ident("test") {
-            return true;
-        }
-        if attr.path().is_ident("cfg")
-            && let Meta::List(list) = &attr.meta
-            && let Ok(inner) =
-                Punctuated::<Meta, Token![,]>::parse_terminated.parse2(list.tokens.clone())
-            && inner.len() == 1
-            && cfg_requires_test(inner.first().unwrap())
-        {
-            return true;
-        }
-    }
-    false
-}
-
-fn cfg_requires_test(meta: &Meta) -> bool {
-    if meta.path().is_ident("test") {
-        return true;
-    }
-    let Meta::List(list) = meta else {
-        return false;
-    };
-    if list.path.is_ident("not") {
-        return false;
-    }
-    let Ok(items) = Punctuated::<Meta, Token![,]>::parse_terminated.parse2(list.tokens.clone())
-    else {
-        return false;
-    };
-    if list.path.is_ident("all") {
-        return items.iter().any(cfg_requires_test);
-    }
-    if list.path.is_ident("any") {
-        return !items.is_empty() && items.iter().all(cfg_requires_test);
-    }
-    false
 }

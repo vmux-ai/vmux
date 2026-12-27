@@ -1,33 +1,34 @@
 use std::collections::BTreeMap;
-use std::fs;
 use std::path::Path;
-use std::process::Command;
 
 use syn::visit::{self, Visit};
 use syn::{Attribute, Block, File, Item, ItemExternCrate, ItemUse, Stmt, UseTree};
 
-use super::{Workspace, walk};
+use super::support::ratchet::{
+    assert_count_baseline_not_grown_vs_merge_base, evaluate_count_baseline_growth,
+    parse_sorted_counts, read_baseline_file,
+};
+use super::support::workspace_index;
 
 const DEEP_PATHS_BASELINE_REL_PATH: &str =
     "crates/sdk/vmux_dx/tests/conventions/inline_qualified_paths.baseline";
 
 #[test]
 fn files_do_not_mix_imported_and_qualified_paths_for_one_type() {
-    let workspace = Workspace::current().0;
-    let mut violations = Vec::new();
-
-    for root in [workspace.join("crates"), workspace.join("website")] {
-        walk(&root, &mut |path, source| {
-            let file = match syn::parse_file(source) {
-                Ok(file) => file,
-                Err(error) => {
-                    violations.push(format!("{}: {error}", path.display()));
-                    return;
+    let violations = workspace_index().with_parsed_files(|workspace| {
+        let mut violations = Vec::new();
+        for entry in workspace.walk_files() {
+            match entry.parsed {
+                Ok(file) => {
+                    audit_imports(&entry.meta.abs_path, &file.items, "crate", &mut violations)
                 }
-            };
-            audit_imports(path, &file.items, "crate", &mut violations);
-        });
-    }
+                Err(error) => {
+                    violations.push(format!("{}: {error}", entry.meta.abs_path.display()))
+                }
+            }
+        }
+        violations
+    });
 
     assert!(
         violations.is_empty(),
@@ -38,21 +39,23 @@ fn files_do_not_mix_imported_and_qualified_paths_for_one_type() {
 
 #[test]
 fn imports_are_declared_at_module_top() {
-    let workspace = Workspace::current().0;
-    let mut violations = Vec::new();
-
-    for root in [workspace.join("crates"), workspace.join("website")] {
-        walk(&root, &mut |path, source| {
-            let file = match syn::parse_file(source) {
-                Ok(file) => file,
+    let violations = workspace_index().with_parsed_files(|workspace| {
+        let mut violations = Vec::new();
+        for entry in workspace.walk_files() {
+            match entry.parsed {
+                Ok(file) => audit_import_placement(
+                    &entry.meta.abs_path,
+                    &file.items,
+                    "crate",
+                    &mut violations,
+                ),
                 Err(error) => {
-                    violations.push(format!("{}: {error}", path.display()));
-                    return;
+                    violations.push(format!("{}: {error}", entry.meta.abs_path.display()))
                 }
-            };
-            audit_import_placement(path, &file.items, "crate", &mut violations);
-        });
-    }
+            }
+        }
+        violations
+    });
 
     assert!(
         violations.is_empty(),
@@ -63,22 +66,20 @@ fn imports_are_declared_at_module_top() {
 
 #[test]
 fn inline_paths_do_not_reference_prelude() {
-    let workspace = Workspace::current().0;
-    let mut violations = Vec::new();
-
-    for root in [workspace.join("crates"), workspace.join("website")] {
-        walk(&root, &mut |path, source| {
-            let file = match syn::parse_file(source) {
-                Ok(file) => file,
-                Err(error) => {
-                    violations.push(format!("{}: {error}", path.display()));
-                    return;
+    let violations = workspace_index().with_parsed_files(|workspace| {
+        let mut violations = Vec::new();
+        for entry in workspace.walk_files() {
+            match entry.parsed {
+                Ok(file) => {
+                    collect_inline_prelude_paths(&entry.meta.rel_path, file, &mut violations)
                 }
-            };
-            let rel = relative_path(&workspace, path);
-            collect_inline_prelude_paths(&rel, &file, &mut violations);
-        });
-    }
+                Err(error) => {
+                    violations.push(format!("{}: {error}", entry.meta.abs_path.display()))
+                }
+            }
+        }
+        violations
+    });
 
     assert!(
         violations.is_empty(),
@@ -89,9 +90,13 @@ fn inline_paths_do_not_reference_prelude() {
 
 #[test]
 fn deep_inline_qualified_paths_do_not_grow() {
-    let workspace = Workspace::current().0;
-    let baseline = read_deep_paths_baseline(&workspace.join(DEEP_PATHS_BASELINE_REL_PATH));
-    let current = collect_workspace_deep_inline_paths(&workspace);
+    let baseline = parse_sorted_counts(
+        &read_baseline_file(DEEP_PATHS_BASELINE_REL_PATH),
+        false,
+        validate_deep_path,
+    )
+    .expect("valid inline_qualified_paths.baseline");
+    let current = collect_workspace_deep_inline_paths();
     let violations = evaluate_deep_paths_ratchet(&current, &baseline);
 
     assert!(
@@ -103,18 +108,12 @@ fn deep_inline_qualified_paths_do_not_grow() {
 
 #[test]
 fn inline_qualified_paths_baseline_is_sorted_valid_and_does_not_grow() {
-    let workspace = Workspace::current().0;
-    let current = read_deep_paths_baseline(&workspace.join(DEEP_PATHS_BASELINE_REL_PATH));
-    if let Some(base_text) = load_base_file(&workspace, DEEP_PATHS_BASELINE_REL_PATH) {
-        let base = parse_deep_paths_baseline(&base_text)
-            .expect("valid base inline_qualified_paths.baseline");
-        let growth = evaluate_deep_paths_baseline_growth(&current, &base);
-        assert!(
-            growth.is_empty(),
-            "do not add or increase entries in {DEEP_PATHS_BASELINE_REL_PATH}; this baseline is shrink-only:\n{}",
-            growth.join("\n")
-        );
-    }
+    assert_count_baseline_not_grown_vs_merge_base(
+        DEEP_PATHS_BASELINE_REL_PATH,
+        false,
+        true,
+        validate_deep_path,
+    );
 }
 
 #[test]
@@ -420,13 +419,6 @@ impl<'ast> Visit<'ast> for QualifiedPaths {
     }
 }
 
-fn relative_path(workspace: &Path, path: &Path) -> String {
-    path.strip_prefix(workspace)
-        .unwrap_or(path)
-        .to_string_lossy()
-        .replace('\\', "/")
-}
-
 fn collect_inline_prelude_paths(rel: &str, file: &File, violations: &mut Vec<String>) {
     let mut visitor = InlinePreludePaths { rel, violations };
     visitor.visit_file(file);
@@ -465,20 +457,19 @@ fn references_prelude(path: &syn::Path) -> bool {
         .any(|segment| segment.ident == "prelude")
 }
 
-fn collect_workspace_deep_inline_paths(workspace: &Path) -> BTreeMap<String, usize> {
-    let mut counts = BTreeMap::new();
-    for root in [workspace.join("crates"), workspace.join("website")] {
-        walk(&root, &mut |path, source| {
-            let Ok(file) = syn::parse_file(source) else {
-                return;
-            };
-            let count = collect_deep_inline_paths(&file).len();
-            if count > 0 {
-                counts.insert(relative_path(workspace, path), count);
+fn collect_workspace_deep_inline_paths() -> BTreeMap<String, usize> {
+    workspace_index().with_parsed_files(|workspace| {
+        let mut counts = BTreeMap::new();
+        for entry in workspace.walk_files() {
+            if let Ok(file) = entry.parsed {
+                let count = collect_deep_inline_paths(file).len();
+                if count > 0 {
+                    counts.insert(entry.meta.rel_path.clone(), count);
+                }
             }
-        });
-    }
-    counts
+        }
+        counts
+    })
 }
 
 fn collect_deep_inline_paths(file: &File) -> Vec<String> {
@@ -567,109 +558,16 @@ fn evaluate_deep_paths_baseline_growth(
     current: &BTreeMap<String, usize>,
     base: &BTreeMap<String, usize>,
 ) -> Vec<String> {
-    let mut violations = Vec::new();
-    for (rel, &count) in current {
-        match lookup_base_entry(rel, current, base) {
-            None => violations.push(format!("{rel}: new baseline entry (count {count})")),
-            Some(base_count) if count > base_count => violations.push(format!(
-                "{rel}: baseline count increased from {base_count} to {count}"
-            )),
-            Some(_) => {}
-        }
-    }
-    violations
+    evaluate_count_baseline_growth(current, base, true)
 }
 
-fn lookup_base_entry(
-    key: &str,
-    current: &BTreeMap<String, usize>,
-    base: &BTreeMap<String, usize>,
-) -> Option<usize> {
-    if let Some(&count) = base.get(key) {
-        return Some(count);
+fn validate_deep_path(path: &str) -> Result<(), String> {
+    if !(path.starts_with("crates/") || path.starts_with("website/")) || !path.ends_with(".rs") {
+        return Err(format!("invalid baseline path `{path}`"));
     }
-    if let Some(rest) = key.strip_prefix("crates/sdk/") {
-        for old_prefix in ["crates/product/", "crates/product/feature/"] {
-            let old_key = format!("{old_prefix}{rest}");
-            if !current.contains_key(&old_key)
-                && let Some(&count) = base.get(&old_key)
-            {
-                return Some(count);
-            }
-        }
-    }
-    if let Some(rest) = key.strip_prefix("crates/product/app/") {
-        let old_key = format!("crates/product/{rest}");
-        if !current.contains_key(&old_key)
-            && let Some(&count) = base.get(&old_key)
-        {
-            return Some(count);
-        }
-    }
-    None
-}
-
-fn read_deep_paths_baseline(path: &Path) -> BTreeMap<String, usize> {
-    let text = fs::read_to_string(path)
-        .unwrap_or_else(|error| panic!("failed to read {}: {error}", path.display()));
-    parse_deep_paths_baseline(&text)
-        .unwrap_or_else(|error| panic!("invalid {}: {error}", path.display()))
+    Ok(())
 }
 
 fn parse_deep_paths_baseline(content: &str) -> Result<BTreeMap<String, usize>, String> {
-    let mut entries = BTreeMap::new();
-    let mut previous: Option<&str> = None;
-    for (index, raw_line) in content.lines().enumerate() {
-        let line = raw_line.trim();
-        if line.is_empty() {
-            continue;
-        }
-        let line_no = index + 1;
-        let Some((path, count_str)) = line.split_once('|') else {
-            return Err(format!("line {line_no}: invalid baseline entry `{line}`"));
-        };
-        if !(path.starts_with("crates/") || path.starts_with("website/"))
-            || !path.ends_with(".rs")
-            || count_str.contains('|')
-        {
-            return Err(format!("line {line_no}: invalid baseline entry `{line}`"));
-        }
-        let count: usize = count_str
-            .parse()
-            .map_err(|_| format!("line {line_no}: invalid count `{count_str}`"))?;
-        if count == 0 {
-            return Err(format!("line {line_no}: count must be > 0 for `{path}`"));
-        }
-        if let Some(prev) = previous
-            && path <= prev
-        {
-            return Err(format!("line {line_no}: unsorted `{path}` after `{prev}`"));
-        }
-        previous = Some(path);
-        entries.insert(path.to_string(), count);
-    }
-    Ok(entries)
-}
-
-fn load_base_file(root: &Path, rel: &str) -> Option<String> {
-    let base_ref = Command::new("git")
-        .args(["merge-base", "origin/main", "HEAD"])
-        .current_dir(root)
-        .output()
-        .ok()
-        .filter(|out| out.status.success())
-        .and_then(|out| String::from_utf8(out.stdout).ok())
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| String::from("origin/main"));
-    let output = Command::new("git")
-        .args(["show", &format!("{base_ref}:{rel}")])
-        .current_dir(root)
-        .output()
-        .ok()?;
-    output
-        .status
-        .success()
-        .then(|| String::from_utf8(output.stdout).ok())
-        .flatten()
+    parse_sorted_counts(content, false, validate_deep_path)
 }

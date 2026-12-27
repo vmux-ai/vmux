@@ -1,24 +1,20 @@
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::Path;
 
 use super::cross_file::resolve_owner_file;
-use super::{
-    ParsedFileImpls, Workspace, crate_dir_of, is_driver_source, parse_file_impls,
-    parsed_crate_fixture, walk_production_sources,
-};
+use super::{ParsedFileImpls, parsed_crate_fixture, workspace_parsed_impls};
+use crate::support::workspace_index;
 
 const BASELINE_REL_PATH: &str = "crates/sdk/vmux_dx/tests/conventions/unit_struct_impl.baseline";
 
 #[test]
 fn non_driver_unit_structs_have_zero_inherent_methods() {
-    let root = Workspace::current().0;
-    let baseline_path = root.join(BASELINE_REL_PATH);
+    let baseline_path = workspace_index().root().join(BASELINE_REL_PATH);
     assert!(
         !baseline_path.exists(),
         "{} must remain deleted; non-driver unit structs are permanently locked at 0 inherent methods (VMX-993)",
         baseline_path.display()
     );
-    let current = collect_workspace_unit_struct_impls(&root);
+    let current = collect_workspace_unit_struct_impls();
     let violations: Vec<String> = current
         .iter()
         .map(|((rel, type_name), count)| {
@@ -102,20 +98,9 @@ fn unit_struct_impl_audit_rejects_even_single_method_bags_and_allows_const_only_
     );
 }
 
-fn collect_workspace_unit_struct_impls(root: &Path) -> BTreeMap<(String, String), usize> {
-    let mut crates: BTreeMap<String, BTreeMap<String, ParsedFileImpls>> = BTreeMap::new();
-    walk_production_sources(&root.join("crates"), root, &mut |rel_path, source| {
-        let Ok(file) = syn::parse_file(source) else {
-            return;
-        };
-        let rel = rel_path.to_string_lossy().replace('\\', "/");
-        let crate_dir = crate_dir_of(&rel);
-        let parsed = parse_file_impls(&file, is_driver_source(rel_path));
-        crates.entry(crate_dir).or_default().insert(rel, parsed);
-    });
-
+fn collect_workspace_unit_struct_impls() -> BTreeMap<(String, String), usize> {
     let mut counts = BTreeMap::new();
-    for (crate_dir, files) in &crates {
+    for (crate_dir, files) in workspace_parsed_impls() {
         counts.extend(collect_crate_unit_struct_impls(crate_dir, files));
     }
     counts

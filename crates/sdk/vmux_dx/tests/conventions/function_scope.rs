@@ -3,33 +3,33 @@ use std::path::Path;
 use syn::visit::{self, Visit};
 use syn::{ImplItemFn, Item, ItemFn, TraitItemFn, Visibility};
 
-use super::{Workspace, cfg_test, test_source, walk};
+use super::support::workspace_index;
+use super::{cfg_test, test_source};
 
 #[test]
 fn functions_are_declared_at_module_scope() {
-    let workspace = Workspace::current().0;
-    let mut violations = Vec::new();
-
-    for root in [workspace.join("crates"), workspace.join("website")] {
-        walk(&root, &mut |path, source| {
-            if test_source(path) {
-                return;
+    let violations = workspace_index().with_parsed_files(|workspace| {
+        let mut violations = Vec::new();
+        for entry in workspace.walk_files() {
+            if test_source(&entry.meta.abs_path) {
+                continue;
             }
-            let file = match syn::parse_file(source) {
+            let file = match entry.parsed {
                 Ok(file) => file,
                 Err(error) => {
-                    violations.push(format!("{}: {error}", path.display()));
-                    return;
+                    violations.push(format!("{}: {error}", entry.meta.abs_path.display()));
+                    continue;
                 }
             };
             let mut audit = NestedFunctions {
-                path,
+                path: &entry.meta.abs_path,
                 callable_depth: 0,
                 violations: &mut violations,
             };
-            audit.visit_file(&file);
-        });
-    }
+            audit.visit_file(file);
+        }
+        violations
+    });
 
     assert!(
         violations.is_empty(),
@@ -40,27 +40,27 @@ fn functions_are_declared_at_module_scope() {
 
 #[test]
 fn shared_contract_and_ecs_crates_do_not_export_loose_functions() {
-    let workspace = Workspace::current().0;
-    let mut violations = Vec::new();
-
-    for root in [
-        workspace.join("crates/sdk/vmux_api/src"),
-        workspace.join("crates/sdk/vmux_ecs/src"),
-    ] {
-        walk(&root, &mut |path, source| {
-            if test_source(path) {
-                return;
+    let violations = workspace_index().with_parsed_files(|workspace| {
+        let mut violations = Vec::new();
+        for entry in workspace.crates_walk_files() {
+            let rel = &entry.meta.rel_path;
+            if !(rel.starts_with("crates/sdk/vmux_api/src/")
+                || rel.starts_with("crates/sdk/vmux_ecs/src/"))
+                || test_source(&entry.meta.abs_path)
+            {
+                continue;
             }
-            let file = match syn::parse_file(source) {
+            let file = match entry.parsed {
                 Ok(file) => file,
                 Err(error) => {
-                    violations.push(format!("{}: {error}", path.display()));
-                    return;
+                    violations.push(format!("{}: {error}", entry.meta.abs_path.display()));
+                    continue;
                 }
             };
-            audit_public_functions(path, &file.items, "crate", &mut violations);
-        });
-    }
+            audit_public_functions(&entry.meta.abs_path, &file.items, "crate", &mut violations);
+        }
+        violations
+    });
 
     assert!(
         violations.is_empty(),

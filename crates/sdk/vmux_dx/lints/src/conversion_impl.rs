@@ -1,5 +1,4 @@
 use std::collections::HashSet;
-use std::sync::OnceLock;
 
 use rustc_errors::DiagDecorator;
 use rustc_hir::def::DefKind;
@@ -11,28 +10,12 @@ use crate::VMUX_ECS_CONVERSION_IMPL;
 use crate::ownership::Ownership;
 use crate::pure_data::PureData;
 
-static CONVERSION_IMPL_BASELINE: OnceLock<HashSet<&'static str>> = OnceLock::new();
-
 #[derive(Default)]
 pub(super) struct ConversionImpl {
     reported: HashSet<DefId>,
 }
 
 impl ConversionImpl {
-    fn baseline() -> &'static HashSet<&'static str> {
-        CONVERSION_IMPL_BASELINE.get_or_init(|| {
-            include_str!("../conversion_impl.baseline")
-                .lines()
-                .map(str::trim)
-                .filter(|line| !line.is_empty())
-                .collect()
-        })
-    }
-
-    fn is_baseline_entry(key: &str) -> bool {
-        Self::baseline().contains(key)
-    }
-
     pub(crate) fn is_conversion_or_codec_name(name: &str) -> bool {
         name == "encode"
             || name.starts_with("encode_")
@@ -95,9 +78,6 @@ impl ConversionImpl {
                 continue;
             }
             let key = format!("conversion_impl|{crate_name}::{owner_path}::{method_name}");
-            if Self::is_baseline_entry(&key) {
-                continue;
-            }
             self.emit(
                 cx,
                 item.def_id,

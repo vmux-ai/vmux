@@ -1,34 +1,46 @@
-use std::collections::BTreeMap;
-use std::path::Path;
-use std::process::Command;
+use std::collections::{BTreeMap, BTreeSet};
 
-use super::Workspace;
+use super::support::workspace_index;
 
 #[test]
 fn product_ui_sources_do_not_introduce_new_non_ecs_signals() {
-    let root = Workspace::current().0;
-    let product_dir = root.join("crates/product");
     let mut current: BTreeMap<String, usize> = BTreeMap::new();
-    walk_rs(&product_dir, &mut |path, source| {
-        let Ok(rel) = path.strip_prefix(&root) else {
-            return;
-        };
-        let rel_str = rel.to_string_lossy().replace('\\', "/");
-        if rel_str.ends_with("/tests.rs") || rel_str.contains("/tests/") {
-            return;
+    for file in workspace_index().rust_files() {
+        if !file.is_product
+            || file.rel_path.ends_with("/tests.rs")
+            || file.rel_path.contains("/tests/")
+        {
+            continue;
         }
-        let prod = source.split("#[cfg(test)]").next().unwrap_or(source);
+        let prod = file
+            .source
+            .split("#[cfg(test)]")
+            .next()
+            .unwrap_or(&file.source);
         let count = count_signals(prod);
         if count > 0 {
-            current.insert(rel_str, count);
+            current.insert(file.rel_path.clone(), count);
         }
-    });
+    }
 
+    let mut candidate_paths = BTreeSet::new();
+    for rel in current.keys() {
+        candidate_paths.insert(rel.clone());
+        if let Some(rest) = rel.strip_prefix("crates/product/app/") {
+            candidate_paths.insert(format!("crates/product/{rest}"));
+        }
+    }
+    let keys: Vec<String> = candidate_paths.into_iter().collect();
+    let base_blobs = workspace_index().load_base_files_batch(&keys);
     let mut regressions = Vec::new();
     for (rel, count) in &current {
-        let base_count = git_origin_main_file(&root, rel)
+        let base_src = base_blobs.get(rel).or_else(|| {
+            rel.strip_prefix("crates/product/app/")
+                .and_then(|rest| base_blobs.get(&format!("crates/product/{rest}")))
+        });
+        let base_count = base_src
             .map(|src| {
-                let prod = src.split("#[cfg(test)]").next().unwrap_or(&src);
+                let prod = src.split("#[cfg(test)]").next().unwrap_or(src);
                 count_signals(prod)
             })
             .unwrap_or(0);
@@ -58,43 +70,6 @@ fn count_signals(source: &str) -> usize {
         .sum()
 }
 
-fn git_origin_main_file(root: &Path, rel: &str) -> Option<String> {
-    let mut candidates = vec![rel.to_string()];
-    if let Some(rest) = rel.strip_prefix("crates/product/app/") {
-        candidates.push(format!("crates/product/{rest}"));
-    }
-    for candidate in candidates {
-        let output = Command::new("git")
-            .args(["show", &format!("origin/main:{candidate}")])
-            .current_dir(root)
-            .output()
-            .ok()?;
-        if output.status.success() {
-            return String::from_utf8(output.stdout).ok();
-        }
-    }
-    None
-}
-
-fn walk_rs(dir: &Path, visit: &mut dyn FnMut(&Path, &str)) {
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if path.is_dir() {
-            if path.file_name().and_then(|n| n.to_str()) == Some("target") {
-                continue;
-            }
-            walk_rs(&path, visit);
-        } else if path.extension().and_then(|ext| ext.to_str()) == Some("rs")
-            && let Ok(source) = std::fs::read_to_string(&path)
-        {
-            visit(&path, &source);
-        }
-    }
-}
-
 #[test]
 fn signal_counter_detects_use_signal_and_signal_new_in_production_code_only() {
     let sample = "let x = use_signal(|| false);\nlet y = Signal::new(1);\n#[cfg(test)]\nmod tests { fn t() { let z = use_signal(|| 0); } }";
@@ -104,8 +79,6 @@ fn signal_counter_detects_use_signal_and_signal_new_in_production_code_only() {
 
 #[test]
 fn vmux_ui_hooks_do_not_add_client_query_orchestration() {
-    let root = Workspace::current().0;
-    let hooks_dir = root.join("crates/sdk/vmux_ui/src/hooks");
     let forbidden = [
         "pub fn use_query(",
         "pub fn use_query::<",
@@ -116,14 +89,21 @@ fn vmux_ui_hooks_do_not_add_client_query_orchestration() {
         "pub trait MutationBinding",
     ];
     let mut offenders = Vec::new();
-    walk_rs(&hooks_dir, &mut |path, source| {
-        let prod = source.split("#[cfg(test)]").next().unwrap_or(source);
+    for file in workspace_index().rust_files() {
+        if !file.rel_path.starts_with("crates/sdk/vmux_ui/src/hooks/") {
+            continue;
+        }
+        let prod = file
+            .source
+            .split("#[cfg(test)]")
+            .next()
+            .unwrap_or(&file.source);
         for pattern in forbidden {
             if prod.contains(pattern) {
-                offenders.push(format!("{}: contains `{pattern}`", path.display()));
+                offenders.push(format!("{}: contains `{pattern}`", file.abs_path.display()));
             }
         }
-    });
+    }
     assert!(
         offenders.is_empty(),
         "vmux_ui hooks must not orchestrate client queries; own query subscriptions, fetching, and lifecycle in Bevy ECS (`vmux_query::QuerySubscription<Q>`):\n{}",

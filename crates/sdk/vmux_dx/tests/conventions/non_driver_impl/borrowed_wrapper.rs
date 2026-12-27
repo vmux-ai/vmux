@@ -3,12 +3,10 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use super::cross_file::{TypeOwnerKey, owner_key, resolve_owner_file};
 use super::{
-    ParsedFileImpls, Workspace, crate_dir_of, format_digest_prefix, is_driver_source,
-    load_base_crates_files, parse_file_impls, parsed_crate_fixture, read_git_blobs,
-    resolve_base_ref, walk_production_sources,
+    ParsedFileImpls, format_digest_prefix, load_base_crates_files, parsed_crate_fixture,
+    workspace_parsed_impls,
 };
-
-const REF_WRAPPER_BASELINE_REL_PATH: &str = "crates/sdk/vmux_dx/lints/ref_wrapper.baseline";
+use crate::support::workspace_index;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct BorrowedWrapperDef {
@@ -42,24 +40,15 @@ struct WrapperAccumulator {
 
 #[test]
 fn borrowed_ref_wrappers_do_not_bypass_ecs_pure_data() {
-    let root = Workspace::current().0;
-    let crates_dir = root.join("crates");
-    let base_ref = resolve_base_ref(&root);
-    let mut crates: BTreeMap<String, BTreeMap<String, ParsedFileImpls>> = BTreeMap::new();
-    walk_production_sources(&crates_dir, &root, &mut |rel_path, source| {
-        let Ok(file) = syn::parse_file(source) else {
-            return;
-        };
-        let rel = rel_path.to_string_lossy().replace('\\', "/");
-        let crate_dir = crate_dir_of(&rel);
-        let parsed = parse_file_impls(&file, is_driver_source(rel_path));
-        crates.entry(crate_dir).or_default().insert(rel, parsed);
-    });
+    let index = workspace_index();
+    let root = index.root();
+    let base_ref = index.merge_base();
+    let crates = workspace_parsed_impls();
 
     let mut current_ecs_by_crate = BTreeMap::new();
     let mut current_dup_by_crate = BTreeMap::new();
     let mut crates_needing_base = BTreeSet::new();
-    for (crate_dir, files) in &crates {
+    for (crate_dir, files) in crates {
         let ecs_wrappers = collect_crate_ecs_wrappers(crate_dir, files);
         let dup_groups = collect_crate_duplicate_wrapper_groups(crate_dir, files);
         if !ecs_wrappers.is_empty() || dup_groups.values().any(|group| group.wrappers.len() >= 2) {
@@ -69,7 +58,7 @@ fn borrowed_ref_wrappers_do_not_bypass_ecs_pure_data() {
         current_dup_by_crate.insert(crate_dir.clone(), dup_groups);
     }
 
-    let base_crates = load_base_crates_files(&root, &base_ref, &crates_needing_base);
+    let base_crates = load_base_crates_files(root, base_ref, &crates_needing_base);
     let mut violations = Vec::new();
     for crate_dir in &crates_needing_base {
         let base_files = base_crates.get(crate_dir);
@@ -105,34 +94,6 @@ fn borrowed_ref_wrappers_do_not_bypass_ecs_pure_data() {
         "borrowed-reference wrappers must not bypass VMUX_ECS_PURE_DATA or duplicate wrappers for the same inner type:\n{}",
         violations.join("\n")
     );
-}
-
-#[test]
-fn ref_wrapper_baseline_is_sorted_valid_and_never_grows() {
-    let root = Workspace::current().0;
-    let baseline_path = root.join(REF_WRAPPER_BASELINE_REL_PATH);
-    let current_text = std::fs::read_to_string(&baseline_path)
-        .expect("crates/sdk/vmux_dx/lints/ref_wrapper.baseline must exist");
-    let current = parse_baseline_entries(&current_text).expect("valid ref_wrapper.baseline");
-    assert!(
-        current.is_empty(),
-        "{REF_WRAPPER_BASELINE_REL_PATH} is drained and locked at 0; do not re-add entries"
-    );
-    let base_ref = resolve_base_ref(&root);
-    let blobs = read_git_blobs(
-        &root,
-        &base_ref,
-        &[REF_WRAPPER_BASELINE_REL_PATH.to_string()],
-    );
-    if let Some(base_text) = blobs.get(REF_WRAPPER_BASELINE_REL_PATH) {
-        let base = parse_baseline_entries(base_text).expect("valid base ref_wrapper.baseline");
-        let added: Vec<_> = current.difference(&base).cloned().collect();
-        assert!(
-            added.is_empty(),
-            "ref_wrapper.baseline is frozen and may only shrink; remove newly added entries:\n{}",
-            added.join("\n")
-        );
-    }
 }
 
 #[test]
@@ -426,14 +387,6 @@ fn duplicate_borrowed_wrapper_ratchet_rejects_new_duplicates_and_allows_primitiv
     );
 }
 
-#[test]
-fn baseline_parser_validates_ordering_and_prefix() {
-    assert!(parse_baseline_entries("ref_wrapper|a::B\nref_wrapper|b::C\n").is_ok());
-    assert!(parse_baseline_entries("ref_wrapper|b::C\nref_wrapper|a::B\n").is_err());
-    assert!(parse_baseline_entries("ref_wrapper|a::B\nref_wrapper|a::B\n").is_err());
-    assert!(parse_baseline_entries("impl|a::B\n").is_err());
-}
-
 fn collect_crate_wrapper_summaries(
     crate_dir: &str,
     files: &BTreeMap<String, ParsedFileImpls>,
@@ -659,32 +612,4 @@ fn is_ignored_inner_type(name: &str) -> bool {
             | "Option"
             | "Result"
     )
-}
-
-fn parse_baseline_entries(content: &str) -> Result<BTreeSet<String>, String> {
-    let mut entries = BTreeSet::new();
-    let mut previous: Option<&str> = None;
-    for (index, raw) in content.lines().enumerate() {
-        let line = raw.trim();
-        if line.is_empty() {
-            continue;
-        }
-        if !line.starts_with("ref_wrapper|") {
-            return Err(format!(
-                "line {}: invalid ref_wrapper.baseline entry `{line}`",
-                index + 1
-            ));
-        }
-        if let Some(prev) = previous
-            && line <= prev
-        {
-            return Err(format!(
-                "line {}: ref_wrapper.baseline must be strictly sorted and deduplicated (`{line}` after `{prev}`)",
-                index + 1
-            ));
-        }
-        previous = Some(line);
-        entries.insert(line.to_string());
-    }
-    Ok(entries)
 }

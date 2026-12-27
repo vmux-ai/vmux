@@ -1,5 +1,4 @@
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::Path;
 
 use proc_macro2::{Delimiter, TokenStream, TokenTree};
 use syn::visit::{self, Visit};
@@ -8,12 +7,13 @@ use syn::{
     UseTree,
 };
 
-use super::Workspace;
 use super::env_var::{
-    expr_attrs, has_test_attr, impl_item_attrs, is_double_colon_at, is_path_predecessor,
-    is_punct_at, is_test_only_cfg, item_attrs, skip_angle_generics, trait_item_attrs, unwrap_expr,
-    walk_production_sources,
+    is_double_colon_at, is_path_predecessor, is_punct_at, skip_angle_generics, unwrap_expr,
 };
+use super::support::ast::{
+    expr_attrs, has_test_attr, impl_item_attrs, is_test_only_cfg, item_attrs, trait_item_attrs,
+};
+use super::support::workspace_index;
 
 const BASELINE_REL_PATH: &str = "crates/sdk/vmux_dx/tests/conventions/blocking_io.baseline";
 
@@ -48,14 +48,13 @@ const FS_FUNCTIONS: &[&str] = &[
 
 #[test]
 fn production_sources_have_zero_blocking_io_calls() {
-    let root = Workspace::current().0;
-    let baseline_path = root.join(BASELINE_REL_PATH);
+    let baseline_path = workspace_index().root().join(BASELINE_REL_PATH);
     assert!(
         !baseline_path.exists(),
         "{} must remain deleted; production blocking I/O calls outside approved storage/platform boundaries are permanently locked at 0 (VMX-1009)",
         baseline_path.display()
     );
-    let current = collect_workspace_blocking_io_calls(&root);
+    let current = collect_workspace_blocking_io_calls();
     let violations: Vec<String> = current
         .iter()
         .map(|(rel, count)| format!("{rel}: found {count} production blocking I/O call(s)"))
@@ -249,22 +248,20 @@ fn blocking_io_excludes_approved_crates_and_boundary_paths() {
     }
 }
 
-fn collect_workspace_blocking_io_calls(root: &Path) -> BTreeMap<String, usize> {
-    let mut counts = BTreeMap::new();
-    walk_production_sources(&root.join("crates"), root, &mut |rel_path, source| {
-        let rel = rel_path.to_string_lossy().replace('\\', "/");
-        if is_excluded_path(&rel) {
-            return;
+fn collect_workspace_blocking_io_calls() -> BTreeMap<String, usize> {
+    workspace_index().with_parsed_files(|workspace| {
+        let mut counts = BTreeMap::new();
+        for (meta, file) in workspace.production_files() {
+            if is_excluded_path(&meta.rel_path) {
+                continue;
+            }
+            let count = count_blocking_io_calls(file);
+            if count > 0 {
+                counts.insert(meta.rel_path.clone(), count);
+            }
         }
-        let Ok(file) = syn::parse_file(source) else {
-            return;
-        };
-        let count = count_blocking_io_calls(&file);
-        if count > 0 {
-            counts.insert(rel, count);
-        }
-    });
-    counts
+        counts
+    })
 }
 
 fn is_excluded_path(rel: &str) -> bool {

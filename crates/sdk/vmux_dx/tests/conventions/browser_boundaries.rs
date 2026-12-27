@@ -1,21 +1,23 @@
 use std::collections::BTreeSet;
-use std::path::Path;
 
 use syn::visit::{self, Visit};
 use syn::{ExprCall, ExprMethodCall, ExprPath, ImplItemFn, ItemFn, ItemMod, TraitItemFn};
 
-use super::{Workspace, cfg_test, test_source, walk};
+use super::support::workspace_index;
+use super::{cfg_test, test_source};
 
 const ALLOWED_BROWSER_PRODUCT_DEPS: &[&str] = &["vmux_command", "vmux_input", "vmux_layout"];
 
 #[test]
 fn vmux_browser_only_depends_on_allowlisted_sibling_product_crates() {
-    let root = Workspace::current().0;
-    let product_crates = collect_sibling_product_crates(&root.join("crates/product"));
-    let manifest_path = root.join("crates/product/vmux_browser/Cargo.toml");
-    let manifest_source =
-        std::fs::read_to_string(&manifest_path).expect("read vmux_browser/Cargo.toml");
-    let direct_deps = manifest_dependencies(&manifest_source);
+    let product_crates = collect_sibling_product_crates();
+    let manifest_source = workspace_index()
+        .manifests()
+        .iter()
+        .find(|m| m.rel_path == "crates/product/vmux_browser/Cargo.toml")
+        .map(|m| m.raw.as_str())
+        .expect("read vmux_browser/Cargo.toml");
+    let direct_deps = manifest_dependencies(manifest_source);
     let actual: BTreeSet<String> = direct_deps.intersection(&product_crates).cloned().collect();
     let allowed: BTreeSet<String> = ALLOWED_BROWSER_PRODUCT_DEPS
         .iter()
@@ -27,19 +29,35 @@ fn vmux_browser_only_depends_on_allowlisted_sibling_product_crates() {
 
 #[test]
 fn vmux_browser_avoids_static_schedule_helpers_and_sync_settings_reads() {
-    let root = Workspace::current().0;
-    let src_dir = root.join("crates/product/vmux_browser/src");
-    let mut violations = Vec::new();
-    walk(&src_dir, &mut |path, source| {
-        if test_source(path) {
-            return;
+    let violations = workspace_index().with_parsed_files(|workspace| {
+        let mut violations = Vec::new();
+        for entry in workspace.crates_walk_files() {
+            if !entry
+                .meta
+                .rel_path
+                .starts_with("crates/product/vmux_browser/src/")
+                || test_source(&entry.meta.abs_path)
+            {
+                continue;
+            }
+            match entry.parsed {
+                Ok(file) => {
+                    let mut audit = BrowserSourceAudit {
+                        rel: &entry.meta.rel_path,
+                        violations: Vec::new(),
+                    };
+                    audit.visit_file(file);
+                    violations.extend(audit.violations);
+                }
+                Err(error) => {
+                    violations.push(format!(
+                        "{}: failed to parse Rust source: {error}",
+                        entry.meta.rel_path
+                    ));
+                }
+            }
         }
-        let rel = path
-            .strip_prefix(&root)
-            .unwrap_or(path)
-            .to_string_lossy()
-            .replace('\\', "/");
-        violations.extend(audit_browser_source(&rel, source));
+        violations
     });
     assert!(
         violations.is_empty(),
@@ -172,48 +190,18 @@ fn evaluate_browser_product_deps(
     Err(lines.join("\n"))
 }
 
-fn collect_sibling_product_crates(dir: &Path) -> BTreeSet<String> {
+fn collect_sibling_product_crates() -> BTreeSet<String> {
     let mut crates = BTreeSet::new();
-    visit_product_manifests(dir, &mut crates);
+    for manifest in workspace_index().manifests() {
+        if manifest.is_product
+            && let Some(pkg) = &manifest.package_name
+        {
+            crates.insert(pkg.clone());
+        }
+    }
     crates.remove("vmux_browser");
     crates.remove("vmux_contract");
     crates
-}
-
-fn visit_product_manifests(dir: &Path, crates: &mut BTreeSet<String>) {
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return;
-    };
-    let mut paths: Vec<_> = entries.flatten().map(|entry| entry.path()).collect();
-    paths.sort();
-    for path in paths {
-        let Some(name) = path.file_name().and_then(|value| value.to_str()) else {
-            continue;
-        };
-        if path.is_dir() {
-            if matches!(name, "target" | "node_modules") {
-                continue;
-            }
-            visit_product_manifests(&path, crates);
-            continue;
-        }
-        if name != "Cargo.toml" {
-            continue;
-        }
-        let Ok(content) = std::fs::read_to_string(&path) else {
-            continue;
-        };
-        let Ok(value) = toml::from_str::<toml::Value>(&content) else {
-            continue;
-        };
-        if let Some(pkg) = value
-            .get("package")
-            .and_then(|pkg| pkg.get("name"))
-            .and_then(toml::Value::as_str)
-        {
-            crates.insert(pkg.to_string());
-        }
-    }
 }
 
 fn manifest_dependencies(content: &str) -> BTreeSet<String> {

@@ -1,5 +1,4 @@
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::{Path, PathBuf};
 
 use proc_macro2::{TokenStream, TokenTree};
 use syn::parse::Parser;
@@ -10,7 +9,7 @@ use syn::{
     Stmt, Token, UseTree,
 };
 
-use super::Workspace;
+use super::support::workspace_index;
 
 const FROZEN_INVENTORY_MANIFESTS: &[&str] = &[];
 
@@ -43,30 +42,20 @@ impl InventoryCounts {
 
 #[test]
 fn workspace_manifests_do_not_add_inventory_dependencies() {
-    let root = Workspace::current().0;
-    let mut manifests = Vec::new();
-    let root_manifest = root.join("Cargo.toml");
-    if root_manifest.is_file() {
-        manifests.push(root_manifest);
-    }
-    collect_manifests(&root.join("crates"), &mut manifests);
-    manifests.sort();
-
+    let root = workspace_index().root();
     let mut current = BTreeSet::new();
-    for manifest_path in manifests {
-        let rel = manifest_path
-            .strip_prefix(&root)
-            .unwrap_or(&manifest_path)
-            .to_string_lossy()
-            .replace('\\', "/");
-        if rel.starts_with("crates/sdk/vmux_dx/lints/") {
+    let root_manifest = root.join("Cargo.toml");
+    if let Ok(source) = std::fs::read_to_string(&root_manifest)
+        && manifest_declares_inventory(&source)
+    {
+        current.insert("Cargo.toml".to_string());
+    }
+    for manifest in workspace_index().manifests() {
+        if manifest.is_lints {
             continue;
         }
-        let Ok(source) = std::fs::read_to_string(&manifest_path) else {
-            continue;
-        };
-        if manifest_declares_inventory(&source) {
-            current.insert(rel);
+        if manifest_declares_inventory(&manifest.raw) {
+            current.insert(manifest.rel_path.clone());
         }
     }
 
@@ -85,17 +74,20 @@ fn workspace_manifests_do_not_add_inventory_dependencies() {
 
 #[test]
 fn production_sources_do_not_add_inventory_registry_usages() {
-    let root = Workspace::current().0;
-    let mut current = BTreeMap::new();
-    walk_production_sources(&root.join("crates"), &root, &mut |rel_path, source| {
-        let Ok(file) = syn::parse_file(source) else {
-            return;
-        };
-        let counts = count_inventory_usages(&file);
-        if !counts.is_empty() {
-            let rel = rel_path.to_string_lossy().replace('\\', "/");
-            current.insert(rel, counts);
+    let current = workspace_index().with_parsed_files(|workspace| {
+        let mut found = BTreeMap::new();
+        for entry in workspace.all_files() {
+            if !entry.meta.is_production_source && !entry.meta.is_production_build_script {
+                continue;
+            }
+            if let Ok(file) = entry.parsed {
+                let counts = count_inventory_usages(file);
+                if !counts.is_empty() {
+                    found.insert(entry.meta.rel_path.clone(), counts);
+                }
+            }
         }
+        found
     });
 
     let baseline: BTreeMap<String, InventoryCounts> = FROZEN_INVENTORY_SITES
@@ -673,62 +665,5 @@ fn cfg_meta_requires_test(meta: &Meta) -> bool {
             nested.iter().any(cfg_meta_requires_test)
         }
         Meta::NameValue(_) => false,
-    }
-}
-
-fn collect_manifests(dir: &Path, out: &mut Vec<PathBuf>) {
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return;
-    };
-    let mut paths: Vec<PathBuf> = entries.flatten().map(|entry| entry.path()).collect();
-    paths.sort();
-    for path in paths {
-        let Some(name) = path.file_name().and_then(|value| value.to_str()) else {
-            continue;
-        };
-        if path.is_dir() {
-            if matches!(name, "target" | "patches") {
-                continue;
-            }
-            collect_manifests(&path, out);
-        } else if name == "Cargo.toml" {
-            out.push(path);
-        }
-    }
-}
-
-fn walk_production_sources(dir: &Path, root: &Path, visit_file: &mut impl FnMut(&Path, &str)) {
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return;
-    };
-    let mut paths: Vec<PathBuf> = entries.flatten().map(|entry| entry.path()).collect();
-    paths.sort();
-    for path in paths {
-        let Some(name) = path.file_name().and_then(|value| value.to_str()) else {
-            continue;
-        };
-        if path.is_dir() {
-            if matches!(
-                name,
-                "target" | "tests" | "examples" | "benches" | "patches" | "lints"
-            ) {
-                continue;
-            }
-            walk_production_sources(&path, root, visit_file);
-            continue;
-        }
-        if !name.ends_with(".rs")
-            || name == "tests.rs"
-            || name.ends_with("_test.rs")
-            || name.ends_with("_tests.rs")
-        {
-            continue;
-        }
-        let Ok(rel) = path.strip_prefix(root) else {
-            continue;
-        };
-        if let Ok(source) = std::fs::read_to_string(&path) {
-            visit_file(rel, &source);
-        }
     }
 }

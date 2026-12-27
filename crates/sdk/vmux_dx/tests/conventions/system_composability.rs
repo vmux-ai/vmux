@@ -1,19 +1,10 @@
 use std::collections::BTreeMap;
-use std::fs;
-use std::path::{Path, PathBuf};
-use std::process::Command;
 
-use syn::parse::Parser;
-use syn::punctuated::Punctuated;
-use syn::{
-    Attribute, File, FnArg, GenericArgument, Item, ItemFn, Meta, PathArguments, ReturnType, Token,
-    Type,
-};
+use syn::{Attribute, File, FnArg, GenericArgument, Item, ItemFn, PathArguments, ReturnType, Type};
 
-use super::Workspace;
+use super::support::ast::{has_test_attr, is_test_only_cfg};
+use super::support::workspace_index;
 
-const BASELINE_REL_PATH: &str =
-    "crates/sdk/vmux_dx/tests/conventions/system_composability.baseline";
 const MAX_SYSTEM_PARAMS: usize = 8;
 const MAX_SYSTEM_MESSAGE_READERS: usize = 2;
 
@@ -37,56 +28,28 @@ impl ComposabilityKind {
             Self::Params => MAX_SYSTEM_PARAMS,
         }
     }
-
-    fn parse(raw: &str) -> Result<Self, String> {
-        match raw {
-            "message_readers" => Ok(Self::MessageReaders),
-            "params" => Ok(Self::Params),
-            _ => Err(format!(
-                "unknown composability kind `{raw}` (expected `params` or `message_readers`)"
-            )),
-        }
-    }
 }
 
-type BaselineKey = (String, String, ComposabilityKind);
+type ComposabilityKey = (String, String, ComposabilityKind);
 
 #[test]
 fn bevy_systems_stay_within_composability_limits() {
-    let root = Workspace::current().0;
-    let baseline_path = root.join(BASELINE_REL_PATH);
-    let baseline_text = fs::read_to_string(&baseline_path).unwrap_or_else(|error| {
-        panic!("failed to read {}: {error}", baseline_path.display());
-    });
-    let baseline = parse_baseline(&baseline_text).expect("valid system_composability.baseline");
-    let current = collect_workspace_system_composability(&root);
-    let violations = evaluate_source_ratchet(&current, &baseline);
+    let violations: Vec<String> = collect_workspace_system_composability()
+        .into_iter()
+        .map(|((rel, fn_name, kind), count)| {
+            format!(
+                "{rel}|{fn_name}|{}|{count} (max {})",
+                kind.as_str(),
+                kind.limit()
+            )
+        })
+        .collect();
 
     assert!(
         violations.is_empty(),
         "Bevy systems must have <= {MAX_SYSTEM_PARAMS} parameters and <= {MAX_SYSTEM_MESSAGE_READERS} MessageReader(s) (VMX-990); split into smaller parallel systems or cohesive SystemParam capabilities:\n{}",
         violations.join("\n")
     );
-}
-
-#[test]
-fn system_composability_baseline_is_sorted_valid_and_does_not_grow() {
-    let root = Workspace::current().0;
-    let baseline_path = root.join(BASELINE_REL_PATH);
-    let current_text = fs::read_to_string(&baseline_path).unwrap_or_else(|error| {
-        panic!("failed to read {}: {error}", baseline_path.display());
-    });
-    let current = parse_baseline(&current_text).expect("valid system_composability.baseline");
-
-    if let Some(base_text) = load_base_file(&root, BASELINE_REL_PATH) {
-        let base = parse_baseline(&base_text).expect("valid base system_composability.baseline");
-        let added = evaluate_baseline_growth(&current, &base);
-        assert!(
-            added.is_empty(),
-            "do not add or increase entries in {BASELINE_REL_PATH}; this baseline is shrink-only:\n{}",
-            added.join("\n")
-        );
-    }
 }
 
 #[test]
@@ -301,121 +264,21 @@ fn system_composability_flags_too_many_params_and_message_readers() {
             ),
         ])
     );
-
-    let empty = BTreeMap::new();
-    let current = counts
-        .into_iter()
-        .map(|((fn_name, kind), count)| {
-            (("crates/demo/src/lib.rs".to_string(), fn_name, kind), count)
-        })
-        .collect();
-    let violations = evaluate_source_ratchet(&current, &empty);
-    assert_eq!(violations.len(), 4);
 }
 
-#[test]
-fn system_composability_ratchet_allows_shrinking_and_rejects_growth() {
-    let baseline = parse_baseline(
-        "crates/a/src/sys.rs|alpha|message_readers|4\n\
-         crates/a/src/sys.rs|alpha|params|11\n\
-         crates/b/src/sys.rs|beta|params|9\n",
-    )
-    .expect("valid baseline");
-
-    let shrunk_current = BTreeMap::from([
-        (
-            (
-                "crates/a/src/sys.rs".to_string(),
-                "alpha".to_string(),
-                ComposabilityKind::Params,
-            ),
-            10,
-        ),
-        (
-            (
-                "crates/a/src/sys.rs".to_string(),
-                "alpha".to_string(),
-                ComposabilityKind::MessageReaders,
-            ),
-            3,
-        ),
-    ]);
-    assert!(evaluate_source_ratchet(&shrunk_current, &baseline).is_empty());
-
-    let grown_current = BTreeMap::from([
-        (
-            (
-                "crates/a/src/sys.rs".to_string(),
-                "alpha".to_string(),
-                ComposabilityKind::Params,
-            ),
-            12,
-        ),
-        (
-            (
-                "crates/c/src/new.rs".to_string(),
-                "gamma".to_string(),
-                ComposabilityKind::MessageReaders,
-            ),
-            3,
-        ),
-    ]);
-    let violations = evaluate_source_ratchet(&grown_current, &baseline);
-    assert_eq!(violations.len(), 2);
-    assert!(
-        violations.iter().any(|v| v.contains("crates/a/src/sys.rs")
-            && v.contains("alpha")
-            && v.contains("params"))
-    );
-    assert!(violations.iter().any(|v| v.contains("crates/c/src/new.rs")
-        && v.contains("gamma")
-        && v.contains("message_readers")));
-
-    let shrunk_baseline =
-        parse_baseline("crates/a/src/sys.rs|alpha|params|10\n").expect("valid shrunk baseline");
-    assert!(evaluate_baseline_growth(&shrunk_baseline, &baseline).is_empty());
-
-    let grown_baseline = parse_baseline(
-        "crates/a/src/sys.rs|alpha|message_readers|4\n\
-         crates/a/src/sys.rs|alpha|params|12\n\
-         crates/b/src/sys.rs|beta|params|9\n\
-         crates/c/src/new.rs|gamma|message_readers|3\n",
-    )
-    .expect("valid grown baseline");
-    let growth = evaluate_baseline_growth(&grown_baseline, &baseline);
-    assert_eq!(growth.len(), 2);
-
-    assert!(
-        parse_baseline("crates/b/src/a.rs|b|params|9\ncrates/a/src/a.rs|a|params|9\n").is_err()
-    );
-    assert!(
-        parse_baseline("crates/a/src/a.rs|a|params|9\ncrates/a/src/a.rs|a|message_readers|3\n")
-            .is_err()
-    );
-    assert!(
-        parse_baseline("crates/a/src/a.rs|a|params|9\ncrates/a/src/a.rs|a|params|9\n").is_err()
-    );
-    assert!(parse_baseline("crates/a/src/a.rs|a|params|8\n").is_err());
-    assert!(parse_baseline("crates/a/src/a.rs|a|message_readers|2\n").is_err());
-    assert!(parse_baseline("crates/a/src/a.rs|a|unknown|9\n").is_err());
-    assert!(parse_baseline("crates/a/src/a.rs|a|9\n").is_err());
-}
-
-fn collect_workspace_system_composability(root: &Path) -> BTreeMap<BaselineKey, usize> {
-    let mut counts = BTreeMap::new();
-    walk_production_sources(&root.join("crates"), root, &mut |rel_path, source| {
-        let Ok(file) = syn::parse_file(source) else {
-            return;
-        };
-        let rel = rel_path.to_string_lossy().replace('\\', "/");
-        for ((fn_name, kind), count) in collect_file_composability(&file) {
-            counts
-                .entry((rel.clone(), fn_name, kind))
-                .and_modify(|existing: &mut usize| *existing = (*existing).max(count))
-                .or_insert(count);
+fn collect_workspace_system_composability() -> BTreeMap<ComposabilityKey, usize> {
+    workspace_index().with_parsed_files(|workspace| {
+        let mut counts = BTreeMap::new();
+        for (meta, file) in workspace.production_files() {
+            for ((fn_name, kind), count) in collect_file_composability(file) {
+                counts
+                    .entry((meta.rel_path.clone(), fn_name, kind))
+                    .and_modify(|existing: &mut usize| *existing = (*existing).max(count))
+                    .or_insert(count);
+            }
         }
-    });
-    counts
+        counts
+    })
 }
 
 fn collect_file_composability(file: &File) -> BTreeMap<(String, ComposabilityKind), usize> {
@@ -493,11 +356,7 @@ fn analyze_system_fn(func: &ItemFn) -> Option<(usize, usize)> {
         }
     }
 
-    if !has_bevy_param {
-        return None;
-    }
-
-    Some((param_count, message_readers))
+    has_bevy_param.then_some((param_count, message_readers))
 }
 
 fn returns_element(output: &ReturnType) -> bool {
@@ -614,216 +473,5 @@ fn count_message_readers(ty: &Type) -> usize {
             0
         }
         _ => 0,
-    }
-}
-
-fn evaluate_source_ratchet(
-    current: &BTreeMap<BaselineKey, usize>,
-    baseline: &BTreeMap<BaselineKey, usize>,
-) -> Vec<String> {
-    let mut violations = Vec::new();
-    for (key, &count) in current {
-        let allowed = baseline.get(key).copied().unwrap_or(key.2.limit());
-        if count > allowed {
-            violations.push(format!(
-                "{}|{}|{}|{} (baseline allows {allowed})",
-                key.0,
-                key.1,
-                key.2.as_str(),
-                count
-            ));
-        }
-    }
-    violations
-}
-
-fn evaluate_baseline_growth(
-    current: &BTreeMap<BaselineKey, usize>,
-    base: &BTreeMap<BaselineKey, usize>,
-) -> Vec<String> {
-    let mut violations = Vec::new();
-    for (key, &count) in current {
-        match base.get(key).copied() {
-            None => violations.push(format!(
-                "{}|{}|{}|{count}: new baseline entry",
-                key.0,
-                key.1,
-                key.2.as_str()
-            )),
-            Some(base_count) if count > base_count => violations.push(format!(
-                "{}|{}|{}: baseline count increased from {base_count} to {count}",
-                key.0,
-                key.1,
-                key.2.as_str()
-            )),
-            Some(_) => {}
-        }
-    }
-    violations
-}
-
-fn parse_baseline(content: &str) -> Result<BTreeMap<BaselineKey, usize>, String> {
-    let mut entries = BTreeMap::new();
-    let mut previous: Option<&str> = None;
-    for (index, raw_line) in content.lines().enumerate() {
-        let line = raw_line.trim();
-        if line.is_empty() {
-            continue;
-        }
-        let parts: Vec<&str> = line.split('|').collect();
-        if parts.len() != 4 || parts[0].is_empty() || parts[1].is_empty() {
-            return Err(format!(
-                "line {}: invalid baseline entry `{line}` (expected `<path>|<fn_name>|<kind>|<count>`)",
-                index + 1
-            ));
-        }
-        let path = parts[0];
-        let fn_name = parts[1];
-        let kind = ComposabilityKind::parse(parts[2])
-            .map_err(|error| format!("line {}: {error} in `{line}`", index + 1))?;
-        let count: usize = parts[3].parse().map_err(|_| {
-            format!(
-                "line {}: invalid count `{}` in `{line}`",
-                index + 1,
-                parts[3]
-            )
-        })?;
-        if count <= kind.limit() {
-            return Err(format!(
-                "line {}: baseline count must be > {} for `{path}|{fn_name}|{}`",
-                index + 1,
-                kind.limit(),
-                kind.as_str()
-            ));
-        }
-        if let Some(prev) = previous
-            && line <= prev
-        {
-            return Err(format!(
-                "line {}: baseline must be strictly sorted and deduplicated (`{line}` after `{prev}`)",
-                index + 1
-            ));
-        }
-        previous = Some(line);
-        let key = (path.to_string(), fn_name.to_string(), kind);
-        if entries.insert(key, count).is_some() {
-            return Err(format!(
-                "line {}: duplicate baseline key `{path}|{fn_name}|{}`",
-                index + 1,
-                kind.as_str()
-            ));
-        }
-    }
-    Ok(entries)
-}
-
-fn load_base_file(root: &Path, rel: &str) -> Option<String> {
-    let base_ref = resolve_base_ref(root);
-    let output = Command::new("git")
-        .args(["show", &format!("{base_ref}:{rel}")])
-        .current_dir(root)
-        .output()
-        .ok()?;
-    if output.status.success() {
-        return String::from_utf8(output.stdout).ok();
-    }
-    None
-}
-
-fn resolve_base_ref(root: &Path) -> String {
-    Command::new("git")
-        .args(["merge-base", "origin/main", "HEAD"])
-        .current_dir(root)
-        .output()
-        .ok()
-        .filter(|out| out.status.success())
-        .and_then(|out| String::from_utf8(out.stdout).ok())
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| String::from("origin/main"))
-}
-
-fn has_test_attr(attrs: &[Attribute]) -> bool {
-    attrs.iter().any(|attr| {
-        attr.path()
-            .segments
-            .last()
-            .is_some_and(|segment| segment.ident == "test")
-    })
-}
-
-fn is_test_only_cfg(attrs: &[Attribute]) -> bool {
-    attrs.iter().any(|attr| {
-        if !attr.path().is_ident("cfg") {
-            return false;
-        }
-        let Meta::List(list) = &attr.meta else {
-            return false;
-        };
-        let parser = Punctuated::<Meta, Token![,]>::parse_terminated;
-        let Ok(items) = parser.parse2(list.tokens.clone()) else {
-            return false;
-        };
-        items.len() == 1 && cfg_requires_test(&items[0])
-    })
-}
-
-fn cfg_requires_test(meta: &Meta) -> bool {
-    if meta.path().is_ident("test") {
-        return true;
-    }
-    let Meta::List(list) = meta else {
-        return false;
-    };
-    if list.path.is_ident("not") {
-        return false;
-    }
-    let parser = Punctuated::<Meta, Token![,]>::parse_terminated;
-    let Ok(items) = parser.parse2(list.tokens.clone()) else {
-        return false;
-    };
-    if list.path.is_ident("all") {
-        return items.iter().any(cfg_requires_test);
-    }
-    if list.path.is_ident("any") {
-        return !items.is_empty() && items.iter().all(cfg_requires_test);
-    }
-    false
-}
-
-fn walk_production_sources(dir: &Path, root: &Path, visit_file: &mut impl FnMut(&Path, &str)) {
-    let Ok(entries) = fs::read_dir(dir) else {
-        return;
-    };
-    let mut paths: Vec<PathBuf> = entries.flatten().map(|entry| entry.path()).collect();
-    paths.sort();
-    for path in paths {
-        let Some(name) = path.file_name().and_then(|value| value.to_str()) else {
-            continue;
-        };
-        if path.is_dir() {
-            if matches!(
-                name,
-                "target" | "tests" | "examples" | "benches" | "patches" | "lints"
-            ) {
-                continue;
-            }
-            walk_production_sources(&path, root, visit_file);
-            continue;
-        }
-        if !name.ends_with(".rs")
-            || name == "build.rs"
-            || name == "tests.rs"
-            || name.ends_with("_test.rs")
-            || name.ends_with("_tests.rs")
-        {
-            continue;
-        }
-        let Ok(rel) = path.strip_prefix(root) else {
-            continue;
-        };
-        if let Ok(source) = fs::read_to_string(&path) {
-            visit_file(rel, &source);
-        }
     }
 }

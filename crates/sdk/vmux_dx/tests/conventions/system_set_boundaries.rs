@@ -1,7 +1,4 @@
 use std::collections::{BTreeMap, BTreeSet};
-use std::fs;
-use std::path::{Path, PathBuf};
-use std::process::Command;
 
 use syn::parse::Parser;
 use syn::punctuated::Punctuated;
@@ -11,48 +8,18 @@ use syn::{
     ItemStruct, ItemTrait, ItemType, Meta, Path as SynPath, Stmt, Token, UseTree, Visibility,
 };
 
-use super::Workspace;
-
-const BASELINE_REL_PATH: &str =
-    "crates/sdk/vmux_dx/tests/conventions/system_set_boundaries.baseline";
+use super::support::ast::{cfg_requires_test, is_test_only_cfg};
+use super::support::workspace_index;
 
 #[test]
 fn cross_feature_system_sets_do_not_exceed_baseline() {
-    let root = Workspace::current().0;
-    let current = collect_workspace_cross_feature_edges(&root);
-    let baseline_path = root.join(BASELINE_REL_PATH);
-    let baseline_source = fs::read_to_string(&baseline_path).unwrap_or_else(|error| {
-        panic!("failed to read {}: {error}", baseline_path.display());
-    });
-    let baseline = parse_baseline(&baseline_source);
-    let added = evaluate_subset_ratchet(&current, &baseline);
+    let violations: Vec<String> = collect_workspace_cross_feature_edges()
+        .into_iter()
+        .collect();
     assert!(
-        added.is_empty(),
-        "new cross-feature SystemSet reference(s) detected (VMX-961); schedule via Bevy semantic schedules or vmux_ecs core pipeline SystemSets instead of importing sibling feature SystemSets:\n{}",
-        added.join("\n")
-    );
-}
-
-#[test]
-fn system_set_boundaries_baseline_does_not_grow_beyond_merge_base() {
-    let root = Workspace::current().0;
-    let baseline_path = root.join(BASELINE_REL_PATH);
-    let current_source = fs::read_to_string(&baseline_path).unwrap_or_else(|error| {
-        panic!("failed to read {}: {error}", baseline_path.display());
-    });
-    let current_baseline = parse_baseline(&current_source);
-    assert!(
-        current_baseline.is_empty(),
-        "{BASELINE_REL_PATH} is permanently locked at 0 entries (VMX-995)"
-    );
-    let Some(base_baseline) = load_base_baseline(&root) else {
-        return;
-    };
-    let added = evaluate_subset_ratchet(&current_baseline, &base_baseline);
-    assert!(
-        added.is_empty(),
-        "do not add entries to {BASELINE_REL_PATH}; this baseline is shrink-only:\n{}",
-        added.join("\n")
+        violations.is_empty(),
+        "cross-feature SystemSet reference(s) detected (VMX-961); schedule via Bevy semantic schedules or vmux_ecs core pipeline SystemSets instead of importing sibling feature SystemSets:\n{}",
+        violations.join("\n")
     );
 }
 
@@ -100,13 +67,12 @@ fn system_set_boundaries_rejects_new_cross_feature_import_and_qualified_path() {
         &import_file,
         &sets_by_crate,
     );
-    let empty_baseline = BTreeSet::new();
     assert_eq!(
-        evaluate_subset_ratchet(&import_edges, &empty_baseline),
-        vec![
+        import_edges,
+        BTreeSet::from([
             "crates/product/vmux_browser/src/new_feature.rs -> vmux_layout::LayoutUiProjectionSet"
                 .to_string()
-        ]
+        ])
     );
 
     let qualified_file = syn::parse_file(
@@ -127,13 +93,13 @@ fn system_set_boundaries_rejects_new_cross_feature_import_and_qualified_path() {
         &sets_by_crate,
     );
     assert_eq!(
-        evaluate_subset_ratchet(&qualified_edges, &empty_baseline),
-        vec![
+        qualified_edges,
+        BTreeSet::from([
             "crates/product/vmux_browser/src/present.rs -> vmux_layout::LayoutUiProjectionSet"
                 .to_string(),
             "crates/product/vmux_browser/src/present.rs -> vmux_layout::NativePresentationSet"
                 .to_string(),
-        ]
+        ])
     );
 
     let renamed_file = syn::parse_file(
@@ -149,11 +115,11 @@ fn system_set_boundaries_rejects_new_cross_feature_import_and_qualified_path() {
         &sets_by_crate,
     );
     assert_eq!(
-        evaluate_subset_ratchet(&renamed_edges, &empty_baseline),
-        vec![
+        renamed_edges,
+        BTreeSet::from([
             "crates/product/vmux_browser/src/alias.rs -> vmux_layout::LayoutUiProjectionSet"
                 .to_string()
-        ]
+        ])
     );
 }
 
@@ -220,138 +186,61 @@ fn system_set_boundaries_allows_core_ecs_and_internal_system_sets() {
     assert!(edges.is_empty(), "unexpected edges: {edges:?}");
 }
 
-#[test]
-fn system_set_boundaries_ratchet_is_shrink_only_and_blocks_baseline_growth() {
-    let baseline = parse_baseline(
-        "crates/product/vmux_browser/src/a.rs -> vmux_layout::SetA\n\
-         crates/product/vmux_browser/src/b.rs -> vmux_layout::SetB\n",
-    );
-
-    let shrunk: BTreeSet<String> =
-        ["crates/product/vmux_browser/src/a.rs -> vmux_layout::SetA".to_string()]
-            .into_iter()
+fn collect_workspace_cross_feature_edges() -> BTreeSet<String> {
+    let target_crates = collect_target_crates();
+    workspace_index().with_parsed_files(move |workspace| {
+        let mut system_sets_by_crate: BTreeMap<String, BTreeSet<String>> = target_crates
+            .values()
+            .map(|name| (name.clone(), BTreeSet::new()))
             .collect();
-    assert!(evaluate_subset_ratchet(&shrunk, &baseline).is_empty());
-
-    let grown: BTreeSet<String> = [
-        "crates/product/vmux_browser/src/a.rs -> vmux_layout::SetA".to_string(),
-        "crates/product/vmux_browser/src/b.rs -> vmux_layout::SetB".to_string(),
-        "crates/product/vmux_browser/src/c.rs -> vmux_layout::SetC".to_string(),
-    ]
-    .into_iter()
-    .collect();
-    assert_eq!(
-        evaluate_subset_ratchet(&grown, &baseline),
-        vec!["crates/product/vmux_browser/src/c.rs -> vmux_layout::SetC".to_string()]
-    );
-}
-
-fn collect_workspace_cross_feature_edges(root: &Path) -> BTreeSet<String> {
-    let crates = collect_target_crates(root);
-    let mut system_sets_by_crate = BTreeMap::new();
-    for (crate_name, crate_dir) in &crates {
-        let mut sets = BTreeSet::new();
-        walk_production_sources(&crate_dir.join("src"), &mut |_, source| {
-            let Ok(file) = syn::parse_file(source) else {
-                return;
-            };
-            collect_public_system_sets(&file.items, &mut sets);
-        });
-        system_sets_by_crate.insert(crate_name.clone(), sets);
-    }
-
-    let mut edges = BTreeSet::new();
-    for (crate_name, crate_dir) in &crates {
-        walk_production_sources(&crate_dir.join("src"), &mut |path, source| {
-            let Ok(file) = syn::parse_file(source) else {
-                return;
-            };
-            let rel = path
-                .strip_prefix(root)
-                .unwrap_or(path)
-                .to_string_lossy()
-                .replace('\\', "/");
-            edges.extend(collect_cross_feature_edges_in_file(
-                &rel,
-                crate_name,
-                &file,
-                &system_sets_by_crate,
-            ));
-        });
-    }
-    edges
-}
-
-fn collect_target_crates(root: &Path) -> BTreeMap<String, PathBuf> {
-    let mut crates = BTreeMap::new();
-    let feature_root = root.join("crates/product/feature");
-    if let Ok(entries) = fs::read_dir(&feature_root) {
-        for entry in entries.flatten() {
-            let crate_dir = entry.path();
-            if crate_dir.is_dir()
-                && crate_dir.join("Cargo.toml").is_file()
-                && let Some(name) = read_crate_name(&crate_dir)
+        for (meta, file) in workspace.production_files() {
+            if let Some(crate_name) = target_crates.get(&meta.crate_root)
+                && meta.rel_path.contains("/src/")
+                && let Some(sets) = system_sets_by_crate.get_mut(crate_name)
             {
-                crates.insert(name, crate_dir);
+                collect_public_system_sets(&file.items, sets);
             }
         }
-    }
-    let browser_dir = root.join("crates/product/vmux_browser");
-    if browser_dir.is_dir()
-        && browser_dir.join("Cargo.toml").is_file()
-        && let Some(name) = read_crate_name(&browser_dir)
-    {
-        crates.insert(name, browser_dir);
-    }
-    crates
-}
 
-fn read_crate_name(crate_dir: &Path) -> Option<String> {
-    let manifest = fs::read_to_string(crate_dir.join("Cargo.toml")).ok()?;
-    let table = toml::from_str::<toml::Table>(&manifest).ok()?;
-    let name = table
-        .get("package")
-        .and_then(toml::Value::as_table)
-        .and_then(|pkg| pkg.get("name"))
-        .and_then(toml::Value::as_str)
-        .map(str::to_string);
-    name.or_else(|| {
-        crate_dir
-            .file_name()
-            .and_then(|value| value.to_str())
-            .map(str::to_string)
+        let mut edges = BTreeSet::new();
+        for (meta, file) in workspace.production_files() {
+            if let Some(crate_name) = target_crates.get(&meta.crate_root)
+                && meta.rel_path.contains("/src/")
+            {
+                edges.extend(collect_cross_feature_edges_in_file(
+                    &meta.rel_path,
+                    crate_name,
+                    file,
+                    &system_sets_by_crate,
+                ));
+            }
+        }
+        edges
     })
 }
 
-fn walk_production_sources(dir: &Path, visit_file: &mut impl FnMut(&Path, &str)) {
-    let Ok(entries) = fs::read_dir(dir) else {
-        return;
-    };
-    let mut paths: Vec<PathBuf> = entries.flatten().map(|entry| entry.path()).collect();
-    paths.sort();
-    for path in paths {
-        let Some(name) = path.file_name().and_then(|value| value.to_str()) else {
-            continue;
-        };
-        if path.is_dir() {
-            if matches!(name, "target" | "tests" | "benches" | "examples" | "lints") {
-                continue;
-            }
-            walk_production_sources(&path, visit_file);
+fn collect_target_crates() -> BTreeMap<String, String> {
+    let mut crates = BTreeMap::new();
+    for manifest in workspace_index().manifests() {
+        let is_feature = manifest
+            .crate_root
+            .strip_prefix("crates/product/feature/")
+            .is_some_and(|rest| !rest.contains('/'));
+        let is_browser = manifest.crate_root == "crates/product/vmux_browser";
+        if !is_feature && !is_browser {
             continue;
         }
-        if path.extension().and_then(|value| value.to_str()) != Some("rs")
-            || name == "build.rs"
-            || name == "tests.rs"
-            || name.ends_with("_test.rs")
-            || name.ends_with("_tests.rs")
-        {
-            continue;
-        }
-        if let Ok(source) = fs::read_to_string(&path) {
-            visit_file(&path, &source);
-        }
+        let name = manifest.package_name.clone().unwrap_or_else(|| {
+            manifest
+                .crate_root
+                .rsplit('/')
+                .next()
+                .unwrap_or_default()
+                .to_string()
+        });
+        crates.insert(manifest.crate_root.clone(), name);
     }
+    crates
 }
 
 fn collect_public_system_sets_from_source(source: &str) -> BTreeSet<String> {
@@ -365,20 +254,20 @@ fn collect_public_system_sets(items: &[Item], sets: &mut BTreeSet<String>) {
     for item in items {
         match item {
             Item::Struct(item_struct)
-                if !is_cfg_test(&item_struct.attrs)
+                if !is_test_only_cfg(&item_struct.attrs)
                     && matches!(item_struct.vis, Visibility::Public(_))
                     && derives_system_set(&item_struct.attrs) =>
             {
                 sets.insert(item_struct.ident.to_string());
             }
             Item::Enum(item_enum)
-                if !is_cfg_test(&item_enum.attrs)
+                if !is_test_only_cfg(&item_enum.attrs)
                     && matches!(item_enum.vis, Visibility::Public(_))
                     && derives_system_set(&item_enum.attrs) =>
             {
                 sets.insert(item_enum.ident.to_string());
             }
-            Item::Mod(module) if !is_cfg_test(&module.attrs) => {
+            Item::Mod(module) if !is_test_only_cfg(&module.attrs) => {
                 if let Some((_, nested)) = &module.content {
                     collect_public_system_sets(nested, sets);
                 }
@@ -452,7 +341,7 @@ fn audit_module_items(
 
     for item in items {
         match item {
-            Item::Use(item_use) if !is_cfg_test(&item_use.attrs) => {
+            Item::Use(item_use) if !is_test_only_cfg(&item_use.attrs) => {
                 let mut prefix = Vec::new();
                 collect_use_tree(
                     &mut prefix,
@@ -463,7 +352,7 @@ fn audit_module_items(
                     system_sets_by_crate,
                 );
             }
-            Item::ExternCrate(ext) if !is_cfg_test(&ext.attrs) => {
+            Item::ExternCrate(ext) if !is_test_only_cfg(&ext.attrs) => {
                 let target = ext.ident.to_string();
                 if target != source_crate
                     && system_sets_by_crate.contains_key(&target)
@@ -505,7 +394,7 @@ fn audit_module_items(
         let Item::Mod(module) = item else {
             continue;
         };
-        if is_cfg_test(&module.attrs) {
+        if is_test_only_cfg(&module.attrs) {
             continue;
         }
         if let Some((_, nested)) = &module.content {
@@ -663,68 +552,68 @@ struct CrossFeaturePathVisitor<'a> {
 
 impl<'ast> Visit<'ast> for CrossFeaturePathVisitor<'_> {
     fn visit_item_mod(&mut self, module: &'ast ItemMod) {
-        if !is_cfg_test(&module.attrs) {
+        if !is_test_only_cfg(&module.attrs) {
             visit::visit_item_mod(self, module);
         }
     }
 
     fn visit_item_fn(&mut self, func: &'ast ItemFn) {
-        if !is_cfg_test(&func.attrs) {
+        if !is_test_only_cfg(&func.attrs) {
             visit::visit_item_fn(self, func);
         }
     }
 
     fn visit_impl_item_fn(&mut self, func: &'ast ImplItemFn) {
-        if !is_cfg_test(&func.attrs) {
+        if !is_test_only_cfg(&func.attrs) {
             visit::visit_impl_item_fn(self, func);
         }
     }
 
     fn visit_item_impl(&mut self, block: &'ast ItemImpl) {
-        if !is_cfg_test(&block.attrs) {
+        if !is_test_only_cfg(&block.attrs) {
             visit::visit_item_impl(self, block);
         }
     }
 
     fn visit_item_struct(&mut self, item: &'ast ItemStruct) {
-        if !is_cfg_test(&item.attrs) {
+        if !is_test_only_cfg(&item.attrs) {
             visit::visit_item_struct(self, item);
         }
     }
 
     fn visit_item_enum(&mut self, item: &'ast ItemEnum) {
-        if !is_cfg_test(&item.attrs) {
+        if !is_test_only_cfg(&item.attrs) {
             visit::visit_item_enum(self, item);
         }
     }
 
     fn visit_item_const(&mut self, item: &'ast ItemConst) {
-        if !is_cfg_test(&item.attrs) {
+        if !is_test_only_cfg(&item.attrs) {
             visit::visit_item_const(self, item);
         }
     }
 
     fn visit_item_static(&mut self, item: &'ast ItemStatic) {
-        if !is_cfg_test(&item.attrs) {
+        if !is_test_only_cfg(&item.attrs) {
             visit::visit_item_static(self, item);
         }
     }
 
     fn visit_item_type(&mut self, item: &'ast ItemType) {
-        if !is_cfg_test(&item.attrs) {
+        if !is_test_only_cfg(&item.attrs) {
             visit::visit_item_type(self, item);
         }
     }
 
     fn visit_item_trait(&mut self, item: &'ast ItemTrait) {
-        if !is_cfg_test(&item.attrs) {
+        if !is_test_only_cfg(&item.attrs) {
             visit::visit_item_trait(self, item);
         }
     }
 
     fn visit_stmt(&mut self, stmt: &'ast Stmt) {
         if let Stmt::Item(Item::Use(item_use)) = stmt {
-            if !is_cfg_test(&item_use.attrs) {
+            if !is_test_only_cfg(&item_use.attrs) {
                 let mut prefix = Vec::new();
                 let mut paths = Vec::new();
                 let mut local_aliases = self.aliases.clone();
@@ -772,76 +661,4 @@ impl<'ast> Visit<'ast> for CrossFeaturePathVisitor<'_> {
         }
         visit::visit_path(self, path);
     }
-}
-
-fn is_cfg_test(attrs: &[Attribute]) -> bool {
-    attrs.iter().any(|attr| {
-        if !attr.path().is_ident("cfg") {
-            return false;
-        }
-        let Meta::List(list) = &attr.meta else {
-            return false;
-        };
-        let parser = Punctuated::<Meta, Token![,]>::parse_terminated;
-        let Ok(items) = parser.parse2(list.tokens.clone()) else {
-            return false;
-        };
-        items.len() == 1 && cfg_requires_test(&items[0])
-    })
-}
-
-fn cfg_requires_test(meta: &Meta) -> bool {
-    if meta.path().is_ident("test") {
-        return true;
-    }
-    let Meta::List(list) = meta else {
-        return false;
-    };
-    let parser = Punctuated::<Meta, Token![,]>::parse_terminated;
-    let Ok(items) = parser.parse2(list.tokens.clone()) else {
-        return false;
-    };
-    if list.path.is_ident("all") {
-        return items.iter().any(cfg_requires_test);
-    }
-    if list.path.is_ident("any") {
-        return !items.is_empty() && items.iter().all(cfg_requires_test);
-    }
-    false
-}
-
-fn parse_baseline(content: &str) -> BTreeSet<String> {
-    content
-        .lines()
-        .map(str::trim)
-        .filter(|line| !line.is_empty())
-        .map(str::to_string)
-        .collect()
-}
-
-fn evaluate_subset_ratchet(current: &BTreeSet<String>, baseline: &BTreeSet<String>) -> Vec<String> {
-    current.difference(baseline).cloned().collect()
-}
-
-fn load_base_baseline(root: &Path) -> Option<BTreeSet<String>> {
-    let base_ref = Command::new("git")
-        .args(["merge-base", "origin/main", "HEAD"])
-        .current_dir(root)
-        .output()
-        .ok()
-        .filter(|out| out.status.success())
-        .and_then(|out| String::from_utf8(out.stdout).ok())
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| String::from("origin/main"));
-    let output = Command::new("git")
-        .args(["show", &format!("{base_ref}:{BASELINE_REL_PATH}")])
-        .current_dir(root)
-        .output()
-        .ok()?;
-    if !output.status.success() {
-        return None;
-    }
-    let content = String::from_utf8(output.stdout).ok()?;
-    Some(parse_baseline(&content))
 }

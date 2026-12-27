@@ -1,5 +1,4 @@
 use std::collections::{HashMap, HashSet};
-use std::sync::OnceLock;
 
 use rustc_errors::DiagDecorator;
 use rustc_hir::def::DefKind;
@@ -15,8 +14,6 @@ use rustc_trait_selection::traits::type_known_to_meet_bound_modulo_regions;
 use crate::VMUX_ECS_PURE_DATA;
 use crate::ownership::Ownership;
 
-static REF_WRAPPER_BASELINE: OnceLock<HashSet<&'static str>> = OnceLock::new();
-
 #[derive(Default)]
 struct EcsTraits {
     bundle: Option<DefId>,
@@ -31,20 +28,6 @@ pub(super) struct PureData {
 }
 
 impl PureData {
-    fn ref_wrapper_baseline() -> &'static HashSet<&'static str> {
-        REF_WRAPPER_BASELINE.get_or_init(|| {
-            include_str!("../ref_wrapper.baseline")
-                .lines()
-                .map(str::trim)
-                .filter(|line| !line.is_empty())
-                .collect()
-        })
-    }
-
-    fn is_baseline_ref_wrapper(key: &str) -> bool {
-        Self::ref_wrapper_baseline().contains(key)
-    }
-
     fn current_crate_name(cx: &LateContext<'_>) -> String {
         cx.tcx.crate_name(LOCAL_CRATE).as_str().to_owned()
     }
@@ -228,9 +211,6 @@ impl PureData {
         target: DefId,
     ) {
         let key = format!("ref_wrapper|{crate_name}::{}", cx.tcx.def_path_str(wrapper));
-        if Self::is_baseline_ref_wrapper(&key) {
-            return;
-        }
         self.emit(
             cx,
             def_id,

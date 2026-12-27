@@ -1,27 +1,40 @@
 use std::collections::{BTreeMap, BTreeSet};
-use std::fs;
-use std::path::{Path, PathBuf};
-use std::process::Command;
 
 use proc_macro2::{Delimiter, Spacing, TokenStream, TokenTree};
 use syn::parse::Parser;
 use syn::punctuated::Punctuated;
 use syn::visit::{self, Visit};
 use syn::{
-    Arm, Attribute, Block, Expr, ExprCall, FieldValue, File, GenericArgument, ImplItem, Item,
-    ItemMod, Macro, Meta, PathArguments, Stmt, Token, TraitItem, Type, UseTree,
+    Arm, Block, Expr, ExprCall, FieldValue, File, GenericArgument, ImplItem, Item, ItemMod, Macro,
+    PathArguments, Stmt, Token, TraitItem, Type, UseTree,
 };
 
-use super::Workspace;
+use super::support::ast::{
+    expr_attrs, has_test_attr, impl_item_attrs, is_test_only_cfg, item_attrs, trait_item_attrs,
+};
+use super::support::ratchet::{
+    assert_count_baseline_not_grown_vs_merge_base, evaluate_count_ratchet, parse_sorted_counts,
+    read_baseline_file,
+};
+use super::support::workspace_index;
 
 const BASELINE_REL_PATH: &str = "crates/sdk/vmux_dx/tests/conventions/shared_lock.baseline";
 
 #[test]
 fn production_sources_do_not_add_or_retain_stale_shared_locks() {
-    let root = Workspace::current().0;
-    let baseline = read_baseline(&root.join(BASELINE_REL_PATH));
-    let current = collect_workspace_shared_locks(&root);
-    let violations = evaluate_source_ratchet(&current, &baseline);
+    let baseline = parse_sorted_counts(
+        &read_baseline_file(BASELINE_REL_PATH),
+        false,
+        validate_crates_rs_path,
+    )
+    .expect("valid shared_lock.baseline");
+    let current = collect_workspace_shared_locks();
+    let violations = evaluate_count_ratchet(
+        &current,
+        &baseline,
+        "production `Arc<Mutex/RwLock>` site(s)",
+        BASELINE_REL_PATH,
+    );
     assert!(
         violations.is_empty(),
         "production sources must not add new ad-hoc `Arc<Mutex<...>>` / `Arc<RwLock<...>>` domain state or retain stale entries in {BASELINE_REL_PATH} (VMX-1006); use canonical ECS components/resources or `ChannelSender<T>` / `AsyncChannel<T>`:\n{}",
@@ -31,17 +44,12 @@ fn production_sources_do_not_add_or_retain_stale_shared_locks() {
 
 #[test]
 fn shared_lock_baseline_is_sorted_valid_and_does_not_grow() {
-    let root = Workspace::current().0;
-    let current = read_baseline(&root.join(BASELINE_REL_PATH));
-    if let Some(base_text) = load_base_file(&root, BASELINE_REL_PATH) {
-        let base = parse_baseline(&base_text).expect("valid base shared_lock.baseline");
-        let added = evaluate_baseline_growth(&current, &base);
-        assert!(
-            added.is_empty(),
-            "do not add or increase entries in {BASELINE_REL_PATH}; this baseline is shrink-only:\n{}",
-            added.join("\n")
-        );
-    }
+    assert_count_baseline_not_grown_vs_merge_base(
+        BASELINE_REL_PATH,
+        false,
+        true,
+        validate_crates_rs_path,
+    );
 }
 
 #[test]
@@ -107,70 +115,26 @@ fn shared_lock_tracks_aliases_and_shadowing_without_false_positives() {
     assert_eq!(count_shared_locks(&syn::parse_file(clean).unwrap()), 0);
 }
 
-#[test]
-fn shared_lock_ratchet_rejects_new_stale_and_baseline_growth_and_allows_shrink_and_promotion() {
-    let base = parse_baseline("crates/product/vmux_a/src/f.rs|2\ncrates/sdk/vmux_b/src/g.rs|1\n")
-        .expect("valid baseline");
-    assert!(evaluate_source_ratchet(&base, &base).is_empty());
-
-    let grown = BTreeMap::from([
-        ("crates/product/vmux_a/src/f.rs".to_string(), 3),
-        ("crates/sdk/vmux_b/src/g.rs".to_string(), 1),
-        ("crates/sdk/vmux_c/src/h.rs".to_string(), 1),
-    ]);
-    assert_eq!(evaluate_source_ratchet(&grown, &base).len(), 2);
-
-    let shrunk = BTreeMap::from([("crates/product/vmux_a/src/f.rs".to_string(), 1)]);
-    let stale = evaluate_source_ratchet(&shrunk, &base);
-    assert_eq!(stale.len(), 2);
-    assert!(stale.iter().all(|v| v.contains("stale")));
-
-    let shrunk_base = parse_baseline("crates/product/vmux_a/src/f.rs|1\n").unwrap();
-    assert!(evaluate_source_ratchet(&shrunk, &shrunk_base).is_empty());
-    assert!(evaluate_baseline_growth(&shrunk_base, &base).is_empty());
-
-    let grown_base = parse_baseline(
-        "crates/product/vmux_a/src/f.rs|3\ncrates/sdk/vmux_b/src/g.rs|1\ncrates/sdk/vmux_c/src/h.rs|1\n",
-    )
-    .unwrap();
-    assert_eq!(evaluate_baseline_growth(&grown_base, &base).len(), 2);
-
-    let promoted =
-        parse_baseline("crates/sdk/vmux_a/src/f.rs|2\ncrates/sdk/vmux_b/src/g.rs|1\n").unwrap();
-    assert!(evaluate_baseline_growth(&promoted, &base).is_empty());
-
-    let promoted_grown =
-        parse_baseline("crates/sdk/vmux_a/src/f.rs|3\ncrates/sdk/vmux_b/src/g.rs|1\n").unwrap();
-    assert_eq!(evaluate_baseline_growth(&promoted_grown, &base).len(), 1);
-
-    for invalid in [
-        "crates/sdk/vmux_b/src/a.rs|1\ncrates/sdk/vmux_a/src/a.rs|1\n",
-        "crates/sdk/vmux_a/src/a.rs|1\ncrates/sdk/vmux_a/src/a.rs|1\n",
-        "crates/sdk/vmux_a/src/a.rs|0\n",
-        "website/src/a.rs|1\n",
-        "crates/sdk/vmux_a/src/a.rs\n",
-    ] {
-        assert!(parse_baseline(invalid).is_err(), "{invalid}");
+fn validate_crates_rs_path(path: &str) -> Result<(), String> {
+    if !path.starts_with("crates/") || !path.ends_with(".rs") {
+        return Err(format!(
+            "invalid baseline path `{path}` (expected `<crates/.../*.rs>`)"
+        ));
     }
+    Ok(())
 }
 
-fn read_baseline(path: &Path) -> BTreeMap<String, usize> {
-    let text = fs::read_to_string(path)
-        .unwrap_or_else(|error| panic!("failed to read {}: {error}", path.display()));
-    parse_baseline(&text).expect("valid shared_lock.baseline")
-}
-
-fn collect_workspace_shared_locks(root: &Path) -> BTreeMap<String, usize> {
-    let mut counts = BTreeMap::new();
-    walk_production_sources(&root.join("crates"), root, &mut |rel_path, source| {
-        if let Ok(file) = syn::parse_file(source) {
-            let count = count_shared_locks(&file);
+fn collect_workspace_shared_locks() -> BTreeMap<String, usize> {
+    workspace_index().with_parsed_files(|workspace| {
+        let mut counts = BTreeMap::new();
+        for (meta, file) in workspace.production_files() {
+            let count = count_shared_locks(file);
             if count > 0 {
-                counts.insert(rel_path.to_string_lossy().replace('\\', "/"), count);
+                counts.insert(meta.rel_path.clone(), count);
             }
         }
-    });
-    counts
+        counts
+    })
 }
 
 fn count_shared_locks(file: &File) -> usize {
@@ -722,279 +686,6 @@ fn unwrap_type(mut ty: &Type) -> &Type {
             Type::Group(group) => ty = &group.elem,
             Type::Paren(paren) => ty = &paren.elem,
             _ => return ty,
-        }
-    }
-}
-
-fn evaluate_source_ratchet(
-    current: &BTreeMap<String, usize>,
-    baseline: &BTreeMap<String, usize>,
-) -> Vec<String> {
-    let mut violations = Vec::new();
-    for (rel, &count) in current {
-        let allowed = baseline.get(rel).copied().unwrap_or(0);
-        if count > allowed {
-            violations.push(format!(
-                "{rel}: found {count} production `Arc<Mutex/RwLock>` site(s), baseline allows {allowed}"
-            ));
-        }
-    }
-    for (rel, &allowed) in baseline {
-        let actual = current.get(rel).copied().unwrap_or(0);
-        if actual == 0 {
-            violations.push(format!(
-                "{rel}: stale baseline entry (baseline allows {allowed}, source has 0); remove from {BASELINE_REL_PATH}"
-            ));
-        } else if actual < allowed {
-            violations.push(format!(
-                "{rel}: stale baseline count (baseline allows {allowed}, source has {actual}); ratchet down to {actual} in {BASELINE_REL_PATH}"
-            ));
-        }
-    }
-    violations
-}
-
-fn evaluate_baseline_growth(
-    current: &BTreeMap<String, usize>,
-    base: &BTreeMap<String, usize>,
-) -> Vec<String> {
-    let mut violations = Vec::new();
-    for (rel, &count) in current {
-        match lookup_base_entry(rel, current, base) {
-            None => violations.push(format!("{rel}: new baseline entry (count {count})")),
-            Some(base_count) if count > base_count => violations.push(format!(
-                "{rel}: baseline count increased from {base_count} to {count}"
-            )),
-            Some(_) => {}
-        }
-    }
-    violations
-}
-
-fn lookup_base_entry(
-    key: &str,
-    current: &BTreeMap<String, usize>,
-    base: &BTreeMap<String, usize>,
-) -> Option<usize> {
-    if let Some(&count) = base.get(key) {
-        return Some(count);
-    }
-    let rest = key.strip_prefix("crates/sdk/")?;
-    for old_prefix in ["crates/product/", "crates/product/feature/"] {
-        let old_key = format!("{old_prefix}{rest}");
-        if !current.contains_key(&old_key)
-            && let Some(&count) = base.get(&old_key)
-        {
-            return Some(count);
-        }
-    }
-    None
-}
-
-fn parse_baseline(content: &str) -> Result<BTreeMap<String, usize>, String> {
-    let mut entries = BTreeMap::new();
-    let mut previous: Option<&str> = None;
-    for (index, raw_line) in content.lines().enumerate() {
-        let line = raw_line.trim();
-        if line.is_empty() {
-            continue;
-        }
-        let line_no = index + 1;
-        let Some((path, count_str)) = line.split_once('|') else {
-            return Err(format!("line {line_no}: invalid baseline entry `{line}`"));
-        };
-        if !path.starts_with("crates/") || !path.ends_with(".rs") || count_str.contains('|') {
-            return Err(format!("line {line_no}: invalid baseline entry `{line}`"));
-        }
-        let count: usize = count_str
-            .parse()
-            .map_err(|_| format!("line {line_no}: invalid count `{count_str}`"))?;
-        if count == 0 {
-            return Err(format!("line {line_no}: count must be > 0 for `{path}`"));
-        }
-        if let Some(prev) = previous
-            && path <= prev
-        {
-            return Err(format!("line {line_no}: unsorted `{path}` after `{prev}`"));
-        }
-        previous = Some(path);
-        entries.insert(path.to_string(), count);
-    }
-    Ok(entries)
-}
-
-fn load_base_file(root: &Path, rel: &str) -> Option<String> {
-    let base_ref = Command::new("git")
-        .args(["merge-base", "origin/main", "HEAD"])
-        .current_dir(root)
-        .output()
-        .ok()
-        .filter(|out| out.status.success())
-        .and_then(|out| String::from_utf8(out.stdout).ok())
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| String::from("origin/main"));
-    let output = Command::new("git")
-        .args(["show", &format!("{base_ref}:{rel}")])
-        .current_dir(root)
-        .output()
-        .ok()?;
-    output
-        .status
-        .success()
-        .then(|| String::from_utf8(output.stdout).ok())
-        .flatten()
-}
-
-fn item_attrs(item: &Item) -> &[Attribute] {
-    match item {
-        Item::Const(n) => &n.attrs,
-        Item::Enum(n) => &n.attrs,
-        Item::ExternCrate(n) => &n.attrs,
-        Item::Fn(n) => &n.attrs,
-        Item::ForeignMod(n) => &n.attrs,
-        Item::Impl(n) => &n.attrs,
-        Item::Macro(n) => &n.attrs,
-        Item::Mod(n) => &n.attrs,
-        Item::Static(n) => &n.attrs,
-        Item::Struct(n) => &n.attrs,
-        Item::Trait(n) => &n.attrs,
-        Item::TraitAlias(n) => &n.attrs,
-        Item::Type(n) => &n.attrs,
-        Item::Union(n) => &n.attrs,
-        Item::Use(n) => &n.attrs,
-        _ => &[],
-    }
-}
-
-fn impl_item_attrs(item: &ImplItem) -> &[Attribute] {
-    match item {
-        ImplItem::Const(n) => &n.attrs,
-        ImplItem::Fn(n) => &n.attrs,
-        ImplItem::Type(n) => &n.attrs,
-        ImplItem::Macro(n) => &n.attrs,
-        _ => &[],
-    }
-}
-
-fn trait_item_attrs(item: &TraitItem) -> &[Attribute] {
-    match item {
-        TraitItem::Const(n) => &n.attrs,
-        TraitItem::Fn(n) => &n.attrs,
-        TraitItem::Type(n) => &n.attrs,
-        TraitItem::Macro(n) => &n.attrs,
-        _ => &[],
-    }
-}
-
-fn expr_attrs(expr: &Expr) -> &[Attribute] {
-    match expr {
-        Expr::Array(n) => &n.attrs,
-        Expr::Assign(n) => &n.attrs,
-        Expr::Async(n) => &n.attrs,
-        Expr::Await(n) => &n.attrs,
-        Expr::Binary(n) => &n.attrs,
-        Expr::Block(n) => &n.attrs,
-        Expr::Break(n) => &n.attrs,
-        Expr::Call(n) => &n.attrs,
-        Expr::Cast(n) => &n.attrs,
-        Expr::Closure(n) => &n.attrs,
-        Expr::Const(n) => &n.attrs,
-        Expr::Continue(n) => &n.attrs,
-        Expr::Field(n) => &n.attrs,
-        Expr::ForLoop(n) => &n.attrs,
-        Expr::Group(n) => &n.attrs,
-        Expr::If(n) => &n.attrs,
-        Expr::Index(n) => &n.attrs,
-        Expr::Let(n) => &n.attrs,
-        Expr::Lit(n) => &n.attrs,
-        Expr::Loop(n) => &n.attrs,
-        Expr::Macro(n) => &n.attrs,
-        Expr::Match(n) => &n.attrs,
-        Expr::MethodCall(n) => &n.attrs,
-        Expr::Paren(n) => &n.attrs,
-        Expr::Path(n) => &n.attrs,
-        Expr::Range(n) => &n.attrs,
-        Expr::Reference(n) => &n.attrs,
-        Expr::Repeat(n) => &n.attrs,
-        Expr::Return(n) => &n.attrs,
-        Expr::Struct(n) => &n.attrs,
-        Expr::Try(n) => &n.attrs,
-        Expr::TryBlock(n) => &n.attrs,
-        Expr::Tuple(n) => &n.attrs,
-        Expr::Unary(n) => &n.attrs,
-        Expr::Unsafe(n) => &n.attrs,
-        Expr::While(n) => &n.attrs,
-        Expr::Yield(n) => &n.attrs,
-        _ => &[],
-    }
-}
-
-fn has_test_attr(attrs: &[Attribute]) -> bool {
-    attrs
-        .iter()
-        .any(|a| a.path().segments.last().is_some_and(|s| s.ident == "test"))
-}
-
-fn is_test_only_cfg(attrs: &[Attribute]) -> bool {
-    let parser = Punctuated::<Meta, Token![,]>::parse_terminated;
-    attrs.iter().any(|attr| {
-        attr.path().is_ident("cfg")
-            && matches!(&attr.meta, Meta::List(list) if parser
-                .parse2(list.tokens.clone())
-                .is_ok_and(|items| items.len() == 1 && cfg_requires_test(&items[0])))
-    })
-}
-
-fn cfg_requires_test(meta: &Meta) -> bool {
-    if meta.path().is_ident("test") {
-        return true;
-    }
-    let Meta::List(list) = meta else {
-        return false;
-    };
-    if list.path.is_ident("not") {
-        return false;
-    }
-    let parser = Punctuated::<Meta, Token![,]>::parse_terminated;
-    let Ok(items) = parser.parse2(list.tokens.clone()) else {
-        return false;
-    };
-    (list.path.is_ident("all") && items.iter().any(cfg_requires_test))
-        || (list.path.is_ident("any") && !items.is_empty() && items.iter().all(cfg_requires_test))
-}
-
-fn walk_production_sources(dir: &Path, root: &Path, visit_file: &mut impl FnMut(&Path, &str)) {
-    let Ok(entries) = fs::read_dir(dir) else {
-        return;
-    };
-    let mut paths: Vec<PathBuf> = entries.flatten().map(|entry| entry.path()).collect();
-    paths.sort();
-    for path in paths {
-        let Some(name) = path.file_name().and_then(|value| value.to_str()) else {
-            continue;
-        };
-        if path.is_dir() {
-            if !matches!(
-                name,
-                "target" | "tests" | "examples" | "benches" | "patches" | "lints"
-            ) {
-                walk_production_sources(&path, root, visit_file);
-            }
-            continue;
-        }
-        if !name.ends_with(".rs")
-            || name == "build.rs"
-            || name == "tests.rs"
-            || name.ends_with("_test.rs")
-            || name.ends_with("_tests.rs")
-        {
-            continue;
-        }
-        if let Ok(rel) = path.strip_prefix(root)
-            && let Ok(source) = fs::read_to_string(&path)
-        {
-            visit_file(rel, &source);
         }
     }
 }

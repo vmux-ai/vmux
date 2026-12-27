@@ -138,8 +138,7 @@
             forbid_features: ["product"],
             check_manifests: false,
             check_sources: true,
-            baseline: Some("sdk_product_gating.baseline"),
-            retired: false,
+            retired: true,
         )),
         ForbidBuildScriptCfgs((
             rule_id: "product_infra_and_cli_no_host_ui_build_cfgs",
@@ -158,8 +157,7 @@
                 "crates/product/feature/*",
                 "crates/product/vmux_browser",
             ],
-            baseline: Some("system_set_boundaries.baseline"),
-            retired: false,
+            retired: true,
         )),
         EntityRelationships((
             rule_id: "feature_components_no_foreign_keys",

@@ -1,5 +1,4 @@
 use std::collections::BTreeSet;
-use std::path::Path;
 
 use syn::parse::Parser;
 use syn::punctuated::Punctuated;
@@ -7,37 +6,33 @@ use syn::{
     Attribute, GenericArgument, Item, ItemStruct, Meta, Path as SynPath, PathArguments, Token, Type,
 };
 
-use super::{Workspace, cfg_test, test_source, walk};
+use super::support::workspace_index;
+use super::{cfg_test, test_source};
 
 const ALLOWLIST: &[(&str, &str)] = &[("crates/sdk/vmux_tui_dom/src/render.rs", "TuiNodeIndex")];
 
 #[test]
 fn resources_do_not_store_entity_keyed_maps_or_sets() {
-    let root = Workspace::current().0;
-    let crates_dir = root.join("crates");
     let allowlist: BTreeSet<(&str, &str)> = ALLOWLIST.iter().copied().collect();
-    let mut matched_allowlist = BTreeSet::new();
-    let mut violations = Vec::new();
-
-    walk(&crates_dir, &mut |path, source| {
-        if test_source(path) || is_non_production(path) {
-            return;
+    let (matched_allowlist, violations) = workspace_index().with_parsed_files(|workspace| {
+        let allowlist: BTreeSet<(&str, &str)> = ALLOWLIST.iter().copied().collect();
+        let mut matched_allowlist = BTreeSet::new();
+        let mut violations = Vec::new();
+        for entry in workspace.crates_walk_files() {
+            if test_source(&entry.meta.abs_path) || is_non_production(&entry.meta.rel_path) {
+                continue;
+            }
+            if let Ok(file) = entry.parsed {
+                audit_items(
+                    &entry.meta.rel_path,
+                    &file.items,
+                    &allowlist,
+                    &mut matched_allowlist,
+                    &mut violations,
+                );
+            }
         }
-        let rel = path
-            .strip_prefix(&root)
-            .unwrap_or(path)
-            .to_string_lossy()
-            .replace('\\', "/");
-        let Ok(file) = syn::parse_file(source) else {
-            return;
-        };
-        audit_items(
-            &rel,
-            &file.items,
-            &allowlist,
-            &mut matched_allowlist,
-            &mut violations,
-        );
+        (matched_allowlist, violations)
     });
 
     assert!(
@@ -58,9 +53,8 @@ fn resources_do_not_store_entity_keyed_maps_or_sets() {
     );
 }
 
-fn is_non_production(path: &Path) -> bool {
-    let text = path.to_string_lossy().replace('\\', "/");
-    text.contains("/lints/ui/") || text.ends_with("_test.rs")
+fn is_non_production(rel: &str) -> bool {
+    rel.contains("/lints/ui/") || rel.ends_with("_test.rs")
 }
 
 fn audit_items(

@@ -3,12 +3,10 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use super::cross_file::{TypeOwnerKey, owner_key, resolve_owner_file};
 use super::{
-    InherentImplStats, ParsedFileImpls, Workspace, crate_dir_of, format_digest_prefix,
-    is_driver_source, load_base_crates_files, parse_file_impls, parsed_crate_fixture,
-    read_git_blobs, resolve_base_ref, walk_production_sources,
+    InherentImplStats, ParsedFileImpls, format_digest_prefix, load_base_crates_files,
+    parsed_crate_fixture, workspace_parsed_impls,
 };
-
-const CONVERSION_IMPL_BASELINE_REL_PATH: &str = "crates/sdk/vmux_dx/lints/conversion_impl.baseline";
+use crate::support::workspace_index;
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 struct ConversionMethodKey {
@@ -30,23 +28,14 @@ struct ConversionMethodAccumulator {
 
 #[test]
 fn non_driver_conversion_impls_do_not_grow_beyond_merge_base() {
-    let root = Workspace::current().0;
-    let crates_dir = root.join("crates");
-    let base_ref = resolve_base_ref(&root);
-    let mut crates: BTreeMap<String, BTreeMap<String, ParsedFileImpls>> = BTreeMap::new();
-    walk_production_sources(&crates_dir, &root, &mut |rel_path, source| {
-        let Ok(file) = syn::parse_file(source) else {
-            return;
-        };
-        let rel = rel_path.to_string_lossy().replace('\\', "/");
-        let crate_dir = crate_dir_of(&rel);
-        let parsed = parse_file_impls(&file, is_driver_source(rel_path));
-        crates.entry(crate_dir).or_default().insert(rel, parsed);
-    });
+    let index = workspace_index();
+    let root = index.root();
+    let base_ref = index.merge_base();
+    let crates = workspace_parsed_impls();
 
     let mut current_by_crate = BTreeMap::new();
     let mut crates_needing_base = BTreeSet::new();
-    for (crate_dir, files) in &crates {
+    for (crate_dir, files) in crates {
         let methods = collect_crate_conversion_methods(crate_dir, files);
         if !methods.is_empty() {
             crates_needing_base.insert(crate_dir.clone());
@@ -54,7 +43,7 @@ fn non_driver_conversion_impls_do_not_grow_beyond_merge_base() {
         current_by_crate.insert(crate_dir.clone(), methods);
     }
 
-    let base_crates = load_base_crates_files(&root, &base_ref, &crates_needing_base);
+    let base_crates = load_base_crates_files(root, base_ref, &crates_needing_base);
     let mut violations = Vec::new();
     for crate_dir in &crates_needing_base {
         let base_methods = base_crates
@@ -76,31 +65,6 @@ fn non_driver_conversion_impls_do_not_grow_beyond_merge_base() {
         "inherent encode/decode/into_*/to_* methods outside src/driver.rs or src/driver/ must use From/TryFrom/Display/FromStr, Reflect/codec registries, or private Bevy systems:\n{}",
         violations.join("\n")
     );
-}
-
-#[test]
-fn conversion_impl_baseline_is_sorted_valid_and_never_grows() {
-    let root = Workspace::current().0;
-    let baseline_path = root.join(CONVERSION_IMPL_BASELINE_REL_PATH);
-    let current_text = std::fs::read_to_string(&baseline_path)
-        .expect("crates/sdk/vmux_dx/lints/conversion_impl.baseline must exist");
-    let current = parse_conversion_baseline(&current_text).expect("valid conversion_impl.baseline");
-    let base_ref = resolve_base_ref(&root);
-    let blobs = read_git_blobs(
-        &root,
-        &base_ref,
-        &[CONVERSION_IMPL_BASELINE_REL_PATH.to_string()],
-    );
-    if let Some(base_text) = blobs.get(CONVERSION_IMPL_BASELINE_REL_PATH) {
-        let base =
-            parse_conversion_baseline(base_text).expect("valid base conversion_impl.baseline");
-        let added: Vec<_> = current.difference(&base).cloned().collect();
-        assert!(
-            added.is_empty(),
-            "conversion_impl.baseline is frozen and may only shrink; remove newly added entries:\n{}",
-            added.join("\n")
-        );
-    }
 }
 
 #[test]
@@ -276,25 +240,6 @@ fn conversion_impl_ratchet_allows_unchanged_or_shrinking_legacy_and_rejects_grow
     assert!(evaluate_conversion_method(&key, &grown[&key], base.get(&key)).is_some());
 }
 
-#[test]
-fn conversion_impl_baseline_parser_rejects_unsorted_duplicate_and_malformed_entries() {
-    let valid = "conversion_impl|a::Foo::encode\nconversion_impl|b::Bar::into_inner\n";
-    assert_eq!(parse_conversion_baseline(valid).unwrap().len(), 2);
-    assert!(parse_conversion_baseline("ref_wrapper|a::Foo\n").is_err());
-    assert!(
-        parse_conversion_baseline(
-            "conversion_impl|b::Bar::encode\nconversion_impl|a::Foo::encode\n"
-        )
-        .is_err()
-    );
-    assert!(
-        parse_conversion_baseline(
-            "conversion_impl|a::Foo::encode\nconversion_impl|a::Foo::encode\n"
-        )
-        .is_err()
-    );
-}
-
 fn conversion_key(owner: &str, type_name: &str, method: &str) -> ConversionMethodKey {
     ConversionMethodKey {
         owner: owner_key(owner, type_name),
@@ -405,32 +350,4 @@ fn evaluate_conversion_method(
         "{} (`{}::{}`): inherent conversion/codec method has {} production token lines (use From/TryFrom/Display/FromStr, Reflect/codec registries, or private Bevy systems)",
         key.owner.owner, key.owner.type_name, key.method, current.lines,
     ))
-}
-
-fn parse_conversion_baseline(content: &str) -> Result<BTreeSet<String>, String> {
-    let mut entries = BTreeSet::new();
-    let mut previous: Option<&str> = None;
-    for (index, raw) in content.lines().enumerate() {
-        let line = raw.trim();
-        if line.is_empty() {
-            continue;
-        }
-        if !line.starts_with("conversion_impl|") {
-            return Err(format!(
-                "line {}: invalid conversion_impl.baseline entry `{line}`",
-                index + 1
-            ));
-        }
-        if let Some(prev) = previous
-            && line <= prev
-        {
-            return Err(format!(
-                "line {}: conversion_impl.baseline must be strictly sorted and deduplicated (`{line}` after `{prev}`)",
-                index + 1
-            ));
-        }
-        previous = Some(line);
-        entries.insert(line.to_string());
-    }
-    Ok(entries)
 }

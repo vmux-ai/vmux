@@ -1,6 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
-use std::process::Command;
 
 use syn::visit::{self, Visit};
 use syn::{
@@ -8,13 +7,26 @@ use syn::{
     Path as SynPath, UseTree,
 };
 
-use super::Workspace;
+use super::support::workspace_index;
 
 #[test]
 fn build_scripts_read_manifest_dir_at_runtime() {
-    let crates_dir = Workspace::current().0.join("crates");
-    let mut violations = Vec::new();
-    audit_build_scripts(&crates_dir, &mut violations);
+    let violations = workspace_index().with_parsed_files(|workspace| {
+        let mut violations = Vec::new();
+        for entry in workspace.all_files() {
+            if !entry.meta.is_in_crates || !entry.meta.rel_path.ends_with("/build.rs") {
+                continue;
+            }
+            if let Ok(file) = entry.parsed {
+                let mut finder = CompileTimeManifestDir {
+                    path: &entry.meta.abs_path,
+                    violations: &mut violations,
+                };
+                finder.visit_file(file);
+            }
+        }
+        violations
+    });
 
     assert!(
         violations.is_empty(),
@@ -25,23 +37,34 @@ fn build_scripts_read_manifest_dir_at_runtime() {
 
 #[test]
 fn production_code_does_not_add_bare_std_fs_calls() {
-    let root = Workspace::current().0;
-    let crates_dir = root.join("crates");
+    let counts: Vec<(String, usize)> = workspace_index().with_parsed_files(|workspace| {
+        let mut found = Vec::new();
+        for entry in workspace.all_files() {
+            if !is_safety_audited_source(&entry.meta.rel_path)
+                || entry.meta.rel_path.starts_with("crates/sdk/vmux_path/")
+            {
+                continue;
+            }
+            if let Ok(file) = entry.parsed {
+                let current = count_bare_fs_calls(file);
+                if current > 0 {
+                    found.push((entry.meta.rel_path.clone(), current));
+                }
+            }
+        }
+        found
+    });
+    let base_sources = load_base_sources_with_promotion(&counts);
     let mut violations = Vec::new();
-    walk_production_sources(&crates_dir, &root, &mut |rel_path, source| {
-        let rel = rel_path.to_string_lossy().replace('\\', "/");
-        if rel.starts_with("crates/sdk/vmux_path/") {
-            return;
+    for (rel, current) in counts {
+        if let Some(base_src) = base_sources.get(&rel)
+            && workspace_index().rust_source_by_rel(&rel) == Some(base_src.as_str())
+        {
+            continue;
         }
-        let Ok(file) = syn::parse_file(source) else {
-            return;
-        };
-        let current = count_bare_fs_calls(&file);
-        if current == 0 {
-            return;
-        }
-        let base = load_base_source(&root, &rel)
-            .and_then(|src| syn::parse_file(&src).ok())
+        let base = base_sources
+            .get(&rel)
+            .and_then(|src| syn::parse_file(src).ok())
             .map(|file| count_bare_fs_calls(&file))
             .unwrap_or(0);
         if current > base {
@@ -49,7 +72,7 @@ fn production_code_does_not_add_bare_std_fs_calls() {
                 "{rel}: bare std::fs::{{read, read_to_string, write, File::open}} count increased from {base} to {current}; use vmux_path::BoundedFile, vmux_path::AtomicFile, or OpenOptions with O_NOFOLLOW|O_NONBLOCK"
             ));
         }
-    });
+    }
     assert!(
         violations.is_empty(),
         "new bare std::fs calls risk FIFO hangs, symlink traversal, and OOM:\n{}",
@@ -59,20 +82,23 @@ fn production_code_does_not_add_bare_std_fs_calls() {
 
 #[test]
 fn production_code_does_not_add_blocking_poll_once_calls() {
-    let root = Workspace::current().0;
-    let crates_dir = root.join("crates");
-    let mut violations = Vec::new();
-    walk_production_sources(&crates_dir, &root, &mut |rel_path, source| {
-        let rel = rel_path.to_string_lossy().replace('\\', "/");
-        let Ok(file) = syn::parse_file(source) else {
-            return;
-        };
-        let current = count_blocking_poll_once(&file);
-        if current > 0 {
-            violations.push(format!(
-                "{rel}: found {current} blocking poll_once call(s); use vmux_ecs::TaskPoll or Future::poll with Context::from_waker(JobWake)"
-            ));
+    let violations = workspace_index().with_parsed_files(|workspace| {
+        let mut violations = Vec::new();
+        for entry in workspace.all_files() {
+            if !is_safety_audited_source(&entry.meta.rel_path) {
+                continue;
+            }
+            if let Ok(file) = entry.parsed {
+                let current = count_blocking_poll_once(file);
+                if current > 0 {
+                    violations.push(format!(
+                        "{}: found {current} blocking poll_once call(s); use vmux_ecs::TaskPoll or Future::poll with Context::from_waker(JobWake)",
+                        entry.meta.rel_path
+                    ));
+                }
+            }
         }
+        violations
     });
     assert!(
         violations.is_empty(),
@@ -83,20 +109,23 @@ fn production_code_does_not_add_blocking_poll_once_calls() {
 
 #[test]
 fn production_code_does_not_call_document_eval() {
-    let root = Workspace::current().0;
-    let crates_dir = root.join("crates");
-    let mut violations = Vec::new();
-    walk_production_sources(&crates_dir, &root, &mut |rel_path, source| {
-        let rel = rel_path.to_string_lossy().replace('\\', "/");
-        let Ok(file) = syn::parse_file(source) else {
-            return;
-        };
-        let current = count_document_eval_calls(&file);
-        if current > 0 {
-            violations.push(format!(
-                "{rel}: found {current} document::eval call/import(s); use typed PageHost/DomRequest operations or Dioxus DOM events instead"
-            ));
+    let violations = workspace_index().with_parsed_files(|workspace| {
+        let mut violations = Vec::new();
+        for entry in workspace.all_files() {
+            if !is_safety_audited_source(&entry.meta.rel_path) {
+                continue;
+            }
+            if let Ok(file) = entry.parsed {
+                let current = count_document_eval_calls(file);
+                if current > 0 {
+                    violations.push(format!(
+                        "{}: found {current} document::eval call/import(s); use typed PageHost/DomRequest operations or Dioxus DOM events instead",
+                        entry.meta.rel_path
+                    ));
+                }
+            }
         }
+        violations
     });
     assert!(
         violations.is_empty(),
@@ -107,26 +136,37 @@ fn production_code_does_not_call_document_eval() {
 
 #[test]
 fn ecs_systems_do_not_add_wall_clock_instant_calls() {
-    let root = Workspace::current().0;
-    let crates_dir = root.join("crates");
+    let counts: Vec<(String, usize)> = workspace_index().with_parsed_files(|workspace| {
+        let mut found = Vec::new();
+        for entry in workspace.all_files() {
+            let rel = &entry.meta.rel_path;
+            if !is_safety_audited_source(rel)
+                || is_driver_source(Path::new(rel))
+                || rel.starts_with("crates/sdk/vmux_time/")
+                || rel.starts_with("crates/sdk/vmux_ecs/")
+            {
+                continue;
+            }
+            if let Ok(file) = entry.parsed {
+                let current = count_wall_clock_calls(file);
+                if current > 0 {
+                    found.push((rel.clone(), current));
+                }
+            }
+        }
+        found
+    });
+    let base_sources = load_base_sources_with_promotion(&counts);
     let mut violations = Vec::new();
-    walk_production_sources(&crates_dir, &root, &mut |rel_path, source| {
-        if is_driver_source(rel_path) {
-            return;
+    for (rel, current) in counts {
+        if let Some(base_src) = base_sources.get(&rel)
+            && workspace_index().rust_source_by_rel(&rel) == Some(base_src.as_str())
+        {
+            continue;
         }
-        let rel = rel_path.to_string_lossy().replace('\\', "/");
-        if rel.starts_with("crates/sdk/vmux_time/") || rel.starts_with("crates/sdk/vmux_ecs/") {
-            return;
-        }
-        let Ok(file) = syn::parse_file(source) else {
-            return;
-        };
-        let current = count_wall_clock_calls(&file);
-        if current == 0 {
-            return;
-        }
-        let base = load_base_source(&root, &rel)
-            .and_then(|src| syn::parse_file(&src).ok())
+        let base = base_sources
+            .get(&rel)
+            .and_then(|src| syn::parse_file(src).ok())
             .map(|file| count_wall_clock_calls(&file))
             .unwrap_or(0);
         if current > base {
@@ -134,7 +174,7 @@ fn ecs_systems_do_not_add_wall_clock_instant_calls() {
                 "{rel}: wall-clock Instant::now()/.elapsed() count outside drivers increased from {base} to {current}; use Res<Clock> / Clock::now()"
             ));
         }
-    });
+    }
     assert!(
         violations.is_empty(),
         "new wall-clock Instant::now()/.elapsed() calls in ECS systems desync from Clock/DeadlinePlugin in reactive mode:\n{}",
@@ -144,20 +184,33 @@ fn ecs_systems_do_not_add_wall_clock_instant_calls() {
 
 #[test]
 fn chained_systems_do_not_add_unflushed_commands_to_changed_pairs() {
-    let root = Workspace::current().0;
-    let crates_dir = root.join("crates");
+    let pairs: Vec<(String, BTreeSet<(String, String)>)> =
+        workspace_index().with_parsed_files(|workspace| {
+            let mut found = Vec::new();
+            for entry in workspace.all_files() {
+                if !is_safety_audited_source(&entry.meta.rel_path) {
+                    continue;
+                }
+                if let Ok(file) = entry.parsed {
+                    let current = find_unflushed_chain_pairs(file);
+                    if !current.is_empty() {
+                        found.push((entry.meta.rel_path.clone(), current));
+                    }
+                }
+            }
+            found
+        });
+    let base_sources = load_base_sources_with_promotion(&pairs);
     let mut violations = Vec::new();
-    walk_production_sources(&crates_dir, &root, &mut |rel_path, source| {
-        let rel = rel_path.to_string_lossy().replace('\\', "/");
-        let Ok(file) = syn::parse_file(source) else {
-            return;
-        };
-        let current = find_unflushed_chain_pairs(&file);
-        if current.is_empty() {
-            return;
+    for (rel, current) in pairs {
+        if let Some(base_src) = base_sources.get(&rel)
+            && workspace_index().rust_source_by_rel(&rel) == Some(base_src.as_str())
+        {
+            continue;
         }
-        let base = load_base_source(&root, &rel)
-            .and_then(|src| syn::parse_file(&src).ok())
+        let base = base_sources
+            .get(&rel)
+            .and_then(|src| syn::parse_file(src).ok())
             .map(|file| find_unflushed_chain_pairs(&file))
             .unwrap_or_default();
         for pair in current.difference(&base) {
@@ -166,36 +219,12 @@ fn chained_systems_do_not_add_unflushed_commands_to_changed_pairs() {
                 pair.0, pair.1
             ));
         }
-    });
+    }
     assert!(
         violations.is_empty(),
         "new .chain() pairs inserting via Commands immediately before Added/Changed queries stall in reactive mode; insert ApplyDeferred or use an observer/SystemSet:\n{}",
         violations.join("\n")
     );
-}
-
-fn audit_build_scripts(dir: &Path, violations: &mut Vec<String>) {
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if path.is_dir() {
-            if path.file_name().and_then(|name| name.to_str()) == Some("target") {
-                continue;
-            }
-            audit_build_scripts(&path, violations);
-        } else if path.file_name().and_then(|name| name.to_str()) == Some("build.rs")
-            && let Ok(source) = std::fs::read_to_string(&path)
-            && let Ok(file) = syn::parse_file(&source)
-        {
-            let mut finder = CompileTimeManifestDir {
-                path: &path,
-                violations,
-            };
-            finder.visit_file(&file);
-        }
-    }
 }
 
 struct CompileTimeManifestDir<'a> {
@@ -246,40 +275,25 @@ fn is_cfg_test(attrs: &[Attribute]) -> bool {
     })
 }
 
-fn walk_production_sources(dir: &Path, root: &Path, visit_file: &mut impl FnMut(&Path, &str)) {
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return;
-    };
-    let mut paths: Vec<_> = entries.flatten().map(|entry| entry.path()).collect();
-    paths.sort();
-    for path in paths {
-        let Some(name) = path.file_name().and_then(|value| value.to_str()) else {
-            continue;
-        };
-        if path.is_dir() {
-            if matches!(
+fn is_safety_audited_source(rel: &str) -> bool {
+    if !rel.starts_with("crates/") || !rel.ends_with(".rs") {
+        return false;
+    }
+    let path = Path::new(rel);
+    if path.components().any(|component| {
+        component.as_os_str().to_str().is_some_and(|name| {
+            matches!(
                 name,
                 "target" | "tests" | "examples" | "benches" | "patches"
-            ) {
-                continue;
-            }
-            walk_production_sources(&path, root, visit_file);
-            continue;
-        }
-        if !name.ends_with(".rs")
-            || name == "tests.rs"
-            || name.ends_with("_test.rs")
-            || name.ends_with("_tests.rs")
-        {
-            continue;
-        }
-        let Ok(rel) = path.strip_prefix(root) else {
-            continue;
-        };
-        if let Ok(source) = std::fs::read_to_string(&path) {
-            visit_file(rel, &source);
-        }
+            )
+        })
+    }) {
+        return false;
     }
+    let Some(name) = path.file_name().and_then(|value| value.to_str()) else {
+        return false;
+    };
+    name != "tests.rs" && !name.ends_with("_test.rs") && !name.ends_with("_tests.rs")
 }
 
 fn is_driver_source(rel: &Path) -> bool {
@@ -300,25 +314,41 @@ fn is_driver_source(rel: &Path) -> bool {
     })
 }
 
-fn load_base_source(root: &Path, rel: &str) -> Option<String> {
-    let mut candidates = vec![rel.to_string()];
-    if let Some(rest) = rel.strip_prefix("crates/sdk/") {
-        candidates.push(format!("crates/product/{rest}"));
-        candidates.push(format!("crates/product/feature/{rest}"));
-    } else if let Some(rest) = rel.strip_prefix("crates/product/app/") {
-        candidates.push(format!("crates/product/{rest}"));
-    }
-    for candidate in candidates {
-        let output = Command::new("git")
-            .args(["show", &format!("origin/main:{candidate}")])
-            .current_dir(root)
-            .output()
-            .ok()?;
-        if output.status.success() {
-            return String::from_utf8(output.stdout).ok();
+fn load_base_sources_with_promotion<T>(items: &[(String, T)]) -> BTreeMap<String, String> {
+    let mut candidate_paths = BTreeSet::new();
+    for (rel, _) in items {
+        candidate_paths.insert(rel.clone());
+        if let Some(rest) = rel.strip_prefix("crates/sdk/") {
+            candidate_paths.insert(format!("crates/product/{rest}"));
+            candidate_paths.insert(format!("crates/product/feature/{rest}"));
+        } else if let Some(rest) = rel.strip_prefix("crates/product/app/") {
+            candidate_paths.insert(format!("crates/product/{rest}"));
         }
     }
-    None
+    let ordered: Vec<String> = candidate_paths.into_iter().collect();
+    let blobs = workspace_index().load_base_files_batch(&ordered);
+    let mut resolved = BTreeMap::new();
+    for (rel, _) in items {
+        if let Some(source) = blobs.get(rel) {
+            resolved.insert(rel.clone(), source.clone());
+            continue;
+        }
+        if let Some(rest) = rel.strip_prefix("crates/sdk/") {
+            for old_prefix in ["crates/product/", "crates/product/feature/"] {
+                let candidate = format!("{old_prefix}{rest}");
+                if let Some(source) = blobs.get(&candidate) {
+                    resolved.insert(rel.clone(), source.clone());
+                    break;
+                }
+            }
+        } else if let Some(rest) = rel.strip_prefix("crates/product/app/") {
+            let candidate = format!("crates/product/{rest}");
+            if let Some(source) = blobs.get(&candidate) {
+                resolved.insert(rel.clone(), source.clone());
+            }
+        }
+    }
+    resolved
 }
 
 fn path_segments(path: &SynPath) -> Vec<String> {

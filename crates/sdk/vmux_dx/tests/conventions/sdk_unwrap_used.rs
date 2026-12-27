@@ -1,28 +1,25 @@
 use std::collections::BTreeMap;
-use std::fs;
-use std::path::{Path, PathBuf};
 
 use proc_macro2::{Delimiter, Spacing, TokenStream, TokenTree};
-use syn::parse::Parser;
-use syn::punctuated::Punctuated;
 use syn::visit::{self, Visit};
-use syn::{
-    Arm, Attribute, Expr, ExprMethodCall, FieldValue, File, ImplItem, Item, Macro, Meta, Stmt,
-    Token, TraitItem,
-};
+use syn::{Arm, Expr, ExprMethodCall, FieldValue, File, ImplItem, Item, Macro, Stmt, TraitItem};
 
-use super::Workspace;
+use super::support::ast::{
+    expr_attrs, has_test_attr, impl_item_attrs, is_test_only_cfg, item_attrs, trait_item_attrs,
+};
+use super::support::workspace_index;
 
 #[test]
 fn sdk_production_sources_have_zero_unwrap_calls() {
-    let root = Workspace::current().0;
-    let baseline_path = root.join("crates/sdk/vmux_dx/tests/conventions/sdk_unwrap_used.baseline");
+    let baseline_path = workspace_index()
+        .root()
+        .join("crates/sdk/vmux_dx/tests/conventions/sdk_unwrap_used.baseline");
     assert!(
         !baseline_path.exists(),
         "{} must remain deleted; SDK production sources are permanently locked at 0 `.unwrap()` calls (VMX-1013)",
         baseline_path.display()
     );
-    let current = collect_sdk_unwrap_calls(&root);
+    let current = collect_sdk_unwrap_calls();
     let violations: Vec<String> = current
         .iter()
         .map(|(rel, count)| format!("{rel}: found {count} production `.unwrap()` call(s)"))
@@ -101,18 +98,22 @@ fn sdk_unwrap_used_detects_method_and_macro_unwraps_and_ignores_tests_and_safe_v
     assert_eq!(count_unwrap_calls(&clean), 0);
 }
 
-fn collect_sdk_unwrap_calls(root: &Path) -> BTreeMap<String, usize> {
-    let mut counts = BTreeMap::new();
-    walk_sdk_production_sources(root, &mut |rel_path, source| {
-        let Ok(file) = syn::parse_file(source) else {
-            return;
-        };
-        let count = count_unwrap_calls(&file);
-        if count > 0 {
-            counts.insert(rel_path.to_string_lossy().replace('\\', "/"), count);
+fn collect_sdk_unwrap_calls() -> BTreeMap<String, usize> {
+    workspace_index().with_parsed_files(|workspace| {
+        let mut counts = BTreeMap::new();
+        for (meta, file) in workspace.sdk_production_files() {
+            if !meta.rel_path.contains("/src/")
+                || meta.rel_path.starts_with("crates/sdk/vmux_test/")
+            {
+                continue;
+            }
+            let count = count_unwrap_calls(file);
+            if count > 0 {
+                counts.insert(meta.rel_path.clone(), count);
+            }
         }
-    });
-    counts
+        counts
+    })
 }
 
 fn count_unwrap_calls(file: &File) -> usize {
@@ -238,191 +239,4 @@ fn count_unwrap_calls_in_tokens(tokens: TokenStream) -> usize {
 
 fn is_punct_at(trees: &[TokenTree], index: usize, ch: char) -> bool {
     matches!(trees.get(index), Some(TokenTree::Punct(punct)) if punct.as_char() == ch)
-}
-
-fn item_attrs(item: &Item) -> &[Attribute] {
-    match item {
-        Item::Const(node) => &node.attrs,
-        Item::Enum(node) => &node.attrs,
-        Item::ExternCrate(node) => &node.attrs,
-        Item::Fn(node) => &node.attrs,
-        Item::ForeignMod(node) => &node.attrs,
-        Item::Impl(node) => &node.attrs,
-        Item::Macro(node) => &node.attrs,
-        Item::Mod(node) => &node.attrs,
-        Item::Static(node) => &node.attrs,
-        Item::Struct(node) => &node.attrs,
-        Item::Trait(node) => &node.attrs,
-        Item::TraitAlias(node) => &node.attrs,
-        Item::Type(node) => &node.attrs,
-        Item::Union(node) => &node.attrs,
-        Item::Use(node) => &node.attrs,
-        _ => &[],
-    }
-}
-
-fn impl_item_attrs(item: &ImplItem) -> &[Attribute] {
-    match item {
-        ImplItem::Const(node) => &node.attrs,
-        ImplItem::Fn(node) => &node.attrs,
-        ImplItem::Type(node) => &node.attrs,
-        ImplItem::Macro(node) => &node.attrs,
-        _ => &[],
-    }
-}
-
-fn trait_item_attrs(item: &TraitItem) -> &[Attribute] {
-    match item {
-        TraitItem::Const(node) => &node.attrs,
-        TraitItem::Fn(node) => &node.attrs,
-        TraitItem::Type(node) => &node.attrs,
-        TraitItem::Macro(node) => &node.attrs,
-        _ => &[],
-    }
-}
-
-fn expr_attrs(expr: &Expr) -> &[Attribute] {
-    match expr {
-        Expr::Array(node) => &node.attrs,
-        Expr::Assign(node) => &node.attrs,
-        Expr::Async(node) => &node.attrs,
-        Expr::Await(node) => &node.attrs,
-        Expr::Binary(node) => &node.attrs,
-        Expr::Block(node) => &node.attrs,
-        Expr::Break(node) => &node.attrs,
-        Expr::Call(node) => &node.attrs,
-        Expr::Cast(node) => &node.attrs,
-        Expr::Closure(node) => &node.attrs,
-        Expr::Const(node) => &node.attrs,
-        Expr::Continue(node) => &node.attrs,
-        Expr::Field(node) => &node.attrs,
-        Expr::ForLoop(node) => &node.attrs,
-        Expr::Group(node) => &node.attrs,
-        Expr::If(node) => &node.attrs,
-        Expr::Index(node) => &node.attrs,
-        Expr::Let(node) => &node.attrs,
-        Expr::Lit(node) => &node.attrs,
-        Expr::Loop(node) => &node.attrs,
-        Expr::Macro(node) => &node.attrs,
-        Expr::Match(node) => &node.attrs,
-        Expr::MethodCall(node) => &node.attrs,
-        Expr::Paren(node) => &node.attrs,
-        Expr::Path(node) => &node.attrs,
-        Expr::Range(node) => &node.attrs,
-        Expr::Reference(node) => &node.attrs,
-        Expr::Repeat(node) => &node.attrs,
-        Expr::Return(node) => &node.attrs,
-        Expr::Struct(node) => &node.attrs,
-        Expr::Try(node) => &node.attrs,
-        Expr::TryBlock(node) => &node.attrs,
-        Expr::Tuple(node) => &node.attrs,
-        Expr::Unary(node) => &node.attrs,
-        Expr::Unsafe(node) => &node.attrs,
-        Expr::While(node) => &node.attrs,
-        Expr::Yield(node) => &node.attrs,
-        _ => &[],
-    }
-}
-
-fn has_test_attr(attrs: &[Attribute]) -> bool {
-    attrs.iter().any(|attr| {
-        attr.path()
-            .segments
-            .last()
-            .is_some_and(|segment| segment.ident == "test")
-    })
-}
-
-fn is_test_only_cfg(attrs: &[Attribute]) -> bool {
-    attrs.iter().any(|attr| {
-        if !attr.path().is_ident("cfg") {
-            return false;
-        }
-        let Meta::List(list) = &attr.meta else {
-            return false;
-        };
-        let parser = Punctuated::<Meta, Token![,]>::parse_terminated;
-        let Ok(items) = parser.parse2(list.tokens.clone()) else {
-            return false;
-        };
-        items.len() == 1 && cfg_requires_test(&items[0])
-    })
-}
-
-fn cfg_requires_test(meta: &Meta) -> bool {
-    if meta.path().is_ident("test") {
-        return true;
-    }
-    let Meta::List(list) = meta else {
-        return false;
-    };
-    if list.path.is_ident("not") {
-        return false;
-    }
-    let parser = Punctuated::<Meta, Token![,]>::parse_terminated;
-    let Ok(items) = parser.parse2(list.tokens.clone()) else {
-        return false;
-    };
-    if list.path.is_ident("all") {
-        return items.iter().any(cfg_requires_test);
-    }
-    if list.path.is_ident("any") {
-        return !items.is_empty() && items.iter().all(cfg_requires_test);
-    }
-    false
-}
-
-fn walk_sdk_production_sources(root: &Path, visit_file: &mut impl FnMut(&Path, &str)) {
-    let sdk_dir = root.join("crates/sdk");
-    let Ok(entries) = fs::read_dir(&sdk_dir) else {
-        return;
-    };
-    let mut crate_dirs: Vec<PathBuf> = entries.flatten().map(|entry| entry.path()).collect();
-    crate_dirs.sort();
-    for crate_dir in crate_dirs {
-        if crate_dir.file_name().and_then(|name| name.to_str()) == Some("vmux_test") {
-            continue;
-        }
-        let src_dir = crate_dir.join("src");
-        if src_dir.is_dir() {
-            walk_production_sources(&src_dir, root, visit_file);
-        }
-    }
-}
-
-fn walk_production_sources(dir: &Path, root: &Path, visit_file: &mut impl FnMut(&Path, &str)) {
-    let Ok(entries) = fs::read_dir(dir) else {
-        return;
-    };
-    let mut paths: Vec<PathBuf> = entries.flatten().map(|entry| entry.path()).collect();
-    paths.sort();
-    for path in paths {
-        let Some(name) = path.file_name().and_then(|value| value.to_str()) else {
-            continue;
-        };
-        if path.is_dir() {
-            if matches!(
-                name,
-                "target" | "tests" | "examples" | "benches" | "patches" | "lints"
-            ) {
-                continue;
-            }
-            walk_production_sources(&path, root, visit_file);
-            continue;
-        }
-        if !name.ends_with(".rs")
-            || name == "build.rs"
-            || name == "tests.rs"
-            || name.ends_with("_test.rs")
-            || name.ends_with("_tests.rs")
-        {
-            continue;
-        }
-        let Ok(rel) = path.strip_prefix(root) else {
-            continue;
-        };
-        if let Ok(source) = fs::read_to_string(&path) {
-            visit_file(rel, &source);
-        }
-    }
 }

@@ -1,3 +1,4 @@
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -6,14 +7,15 @@ use syn::visit::{self, Visit};
 use syn::{Attribute, Expr, ExprMethodCall, Item, Lit, LitStr};
 use vmux_feature::manifest::FeatureManifest;
 
-use super::Workspace;
+use super::support::ast::item_attrs;
+use super::support::workspace_index;
 
 #[test]
 fn manifest_files_use_vmux_ron_exclusively() {
-    let root = Workspace::current().0;
+    let root = workspace_index().root();
     let output = Command::new("git")
         .args(["ls-files", "*feature.ron", "*vmux.ron"])
-        .current_dir(&root)
+        .current_dir(root)
         .output()
         .expect("git ls-files manifest inventory");
     assert!(
@@ -171,19 +173,22 @@ const ALLOWED_EXTERNAL_JSON_NAMES: &[&str] = &[
 
 #[test]
 fn production_code_does_not_introduce_vmux_owned_toml_config_paths() {
-    let root = Workspace::current().0;
-    let crates_dir = root.join("crates");
-    let mut violations = Vec::new();
-    walk_production_sources(&crates_dir, &root, &mut |rel_path, source| {
-        let Ok(file) = syn::parse_file(source) else {
-            return;
-        };
-        let rel = rel_path.to_string_lossy().replace('\\', "/");
-        for literal in collect_disallowed_toml_literals(&rel, &file) {
-            violations.push(format!(
-                "{rel}: disallowed Vmux-owned TOML literal {literal}"
-            ));
+    let violations = workspace_index().with_parsed_files(|workspace| {
+        let mut violations = Vec::new();
+        for entry in workspace.all_files() {
+            if !is_storage_audited_source(&entry.meta.rel_path) {
+                continue;
+            }
+            if let Ok(file) = entry.parsed {
+                for literal in collect_disallowed_toml_literals(&entry.meta.rel_path, file) {
+                    violations.push(format!(
+                        "{}: disallowed Vmux-owned TOML literal {literal}",
+                        entry.meta.rel_path
+                    ));
+                }
+            }
         }
+        violations
     });
 
     assert!(
@@ -195,33 +200,42 @@ fn production_code_does_not_introduce_vmux_owned_toml_config_paths() {
 
 #[test]
 fn production_code_does_not_reintroduce_retired_json_state_files() {
-    let root = Workspace::current().0;
-    let crates_dir = root.join("crates");
-    let mut violations = Vec::new();
-    walk_production_sources(&crates_dir, &root, &mut |rel_path, source| {
-        let Ok(file) = syn::parse_file(source) else {
-            return;
-        };
-        let rel = rel_path.to_string_lossy().replace('\\', "/");
-        for literal in collect_retired_json_literals(&rel, &file) {
-            violations.push(format!(
-                "{rel}: retired Vmux JSON state literal {literal} (use canonical RON via vmux_profile::storage)"
-            ));
-        }
-        if !rel.starts_with("crates/sdk/vmux_profile/src/") {
-            let current = collect_adhoc_json_joins(&file);
-            if !current.is_empty() {
-                let baseline = load_base_adhoc_json_joins(&root, &rel);
-                if current.len() > baseline {
-                    violations.push(format!(
-                        "{rel}: introduced new ad-hoc .join(\"*.json\") path ({} > baseline {baseline}): {} — register Vmux storage paths in vmux_profile::storage",
-                        current.len(),
-                        current.join(", ")
-                    ));
+    let (mut violations, adhoc_candidates): (Vec<String>, Vec<(String, Vec<String>)>) =
+        workspace_index().with_parsed_files(|workspace| {
+            let mut violations = Vec::new();
+            let mut adhoc = Vec::new();
+            for entry in workspace.all_files() {
+                if !is_storage_audited_source(&entry.meta.rel_path) {
+                    continue;
+                }
+                if let Ok(file) = entry.parsed {
+                    for literal in collect_retired_json_literals(&entry.meta.rel_path, file) {
+                        violations.push(format!(
+                            "{}: retired Vmux JSON state literal {literal} (use canonical RON via vmux_profile::storage)",
+                            entry.meta.rel_path
+                        ));
+                    }
+                    if !entry.meta.rel_path.starts_with("crates/sdk/vmux_profile/src/") {
+                        let current = collect_adhoc_json_joins(file);
+                        if !current.is_empty() {
+                            adhoc.push((entry.meta.rel_path.clone(), current));
+                        }
+                    }
                 }
             }
+            (violations, adhoc)
+        });
+    let base_counts = load_base_adhoc_json_join_counts(&adhoc_candidates);
+    for (rel, current) in adhoc_candidates {
+        let baseline = base_counts.get(&rel).copied().unwrap_or(0);
+        if current.len() > baseline {
+            violations.push(format!(
+                "{rel}: introduced new ad-hoc .join(\"*.json\") path ({} > baseline {baseline}): {} — register Vmux storage paths in vmux_profile::storage",
+                current.len(),
+                current.join(", ")
+            ));
         }
-    });
+    }
 
     assert!(
         violations.is_empty(),
@@ -232,8 +246,9 @@ fn production_code_does_not_reintroduce_retired_json_state_files() {
 
 #[test]
 fn vault_managed_path_consumes_profile_storage_ignore_lists() {
-    let root = Workspace::current().0;
-    let sync_path = root.join("crates/product/feature/vmux_vault/src/storage/sync.rs");
+    let sync_path = workspace_index()
+        .root()
+        .join("crates/product/feature/vmux_vault/src/storage/sync.rs");
     let source = std::fs::read_to_string(&sync_path).expect("read vmux_vault storage/sync.rs");
     assert!(
         source.contains("VAULT_IGNORED_ROOTS"),
@@ -445,52 +460,43 @@ impl<'ast> Visit<'ast> for AdhocJsonJoinVisitor {
     }
 }
 
-fn load_base_adhoc_json_joins(root: &Path, rel: &str) -> usize {
-    let mut candidates = vec![rel.to_string()];
-    if let Some(rest) = rel.strip_prefix("crates/sdk/") {
-        candidates.push(format!("crates/product/{rest}"));
-        candidates.push(format!("crates/product/feature/{rest}"));
+fn load_base_adhoc_json_join_counts(items: &[(String, Vec<String>)]) -> BTreeMap<String, usize> {
+    let mut candidate_paths = BTreeSet::new();
+    for (rel, _) in items {
+        candidate_paths.insert(rel.clone());
+        if let Some(rest) = rel.strip_prefix("crates/sdk/") {
+            candidate_paths.insert(format!("crates/product/{rest}"));
+            candidate_paths.insert(format!("crates/product/feature/{rest}"));
+        }
     }
-    for candidate in candidates {
-        let output = Command::new("git")
-            .args(["show", &format!("origin/main:{candidate}")])
-            .current_dir(root)
-            .output()
-            .ok();
-        let Some(output) = output.filter(|out| out.status.success()) else {
-            continue;
-        };
-        let Ok(source) = String::from_utf8(output.stdout) else {
-            continue;
-        };
-        let Ok(file) = syn::parse_file(&source) else {
-            continue;
-        };
-        return collect_adhoc_json_joins(&file).len();
+    let ordered: Vec<String> = candidate_paths.into_iter().collect();
+    let blobs = workspace_index().load_base_files_batch(&ordered);
+    let mut counts = BTreeMap::new();
+    for (rel, _) in items {
+        let mut source = blobs.get(rel);
+        if source.is_none()
+            && let Some(rest) = rel.strip_prefix("crates/sdk/")
+        {
+            for old_prefix in ["crates/product/", "crates/product/feature/"] {
+                if let Some(found) = blobs.get(&format!("{old_prefix}{rest}")) {
+                    source = Some(found);
+                    break;
+                }
+            }
+        }
+        if let Some(text) = source {
+            if workspace_index().rust_source_by_rel(rel) == Some(text.as_str()) {
+                counts.insert(rel.clone(), usize::MAX);
+            } else if let Ok(file) = syn::parse_file(text) {
+                counts.insert(rel.clone(), collect_adhoc_json_joins(&file).len());
+            }
+        }
     }
-    0
+    counts
 }
 
 fn is_cfg_test_item(item: &Item) -> bool {
-    let attrs: &[Attribute] = match item {
-        Item::Const(i) => &i.attrs,
-        Item::Enum(i) => &i.attrs,
-        Item::ExternCrate(i) => &i.attrs,
-        Item::Fn(i) => &i.attrs,
-        Item::ForeignMod(i) => &i.attrs,
-        Item::Impl(i) => &i.attrs,
-        Item::Macro(i) => &i.attrs,
-        Item::Mod(i) => &i.attrs,
-        Item::Static(i) => &i.attrs,
-        Item::Struct(i) => &i.attrs,
-        Item::Trait(i) => &i.attrs,
-        Item::TraitAlias(i) => &i.attrs,
-        Item::Type(i) => &i.attrs,
-        Item::Union(i) => &i.attrs,
-        Item::Use(i) => &i.attrs,
-        _ => &[],
-    };
-    attrs.iter().any(is_cfg_test_attr)
+    item_attrs(item).iter().any(is_cfg_test_attr)
 }
 
 fn is_cfg_test_attr(attr: &Attribute) -> bool {
@@ -501,33 +507,23 @@ fn is_cfg_test_attr(attr: &Attribute) -> bool {
     tokens.contains("test")
 }
 
-fn walk_production_sources(dir: &Path, root: &Path, visit: &mut impl FnMut(&Path, &str)) {
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return;
-    };
-    let mut entries: Vec<_> = entries.flatten().collect();
-    entries.sort_by_key(|entry| entry.path());
-    for entry in entries {
-        let path = entry.path();
-        let Some(name) = path.file_name().and_then(|value| value.to_str()) else {
-            continue;
-        };
-        if path.is_dir() {
-            if matches!(
+fn is_storage_audited_source(rel: &str) -> bool {
+    if !rel.starts_with("crates/") || !rel.ends_with(".rs") {
+        return false;
+    }
+    let path = Path::new(rel);
+    if path.components().any(|component| {
+        component.as_os_str().to_str().is_some_and(|name| {
+            matches!(
                 name,
                 "target" | "tests" | "examples" | "benches" | "patches"
-            ) {
-                continue;
-            }
-            walk_production_sources(&path, root, visit);
-        } else if path.extension().and_then(|value| value.to_str()) == Some("rs") {
-            if name == "tests.rs" || name.ends_with("_test.rs") || name.ends_with("_tests.rs") {
-                continue;
-            }
-            if let Ok(source) = std::fs::read_to_string(&path) {
-                let rel = path.strip_prefix(root).unwrap_or(&path);
-                visit(rel, &source);
-            }
-        }
+            )
+        })
+    }) {
+        return false;
     }
+    let Some(name) = path.file_name().and_then(|value| value.to_str()) else {
+        return false;
+    };
+    name != "tests.rs" && !name.ends_with("_test.rs") && !name.ends_with("_tests.rs")
 }
