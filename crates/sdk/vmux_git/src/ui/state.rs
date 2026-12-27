@@ -8,21 +8,21 @@ use crate::state::{
 };
 
 #[derive(Clone, Copy)]
-pub(crate) struct GitPageState {
+pub struct GitPageState {
     root: Signal<GitUiState>,
-    pub(crate) snapshot: Memo<GitPageSnapshot>,
-    pub(crate) controller: Memo<GitPageControllerState>,
-    pub(crate) projects: Memo<GitProjects>,
-    pub(crate) diff: GitDiffState,
+    pub snapshot: Memo<GitPageSnapshot>,
+    pub controller: Memo<GitPageControllerState>,
+    pub projects: Memo<GitProjects>,
+    pub diff: GitDiffState,
     #[cfg(feature = "ui")]
-    pub(crate) location: Signal<vmux_api::page_location::PageLocationUiState>,
+    pub location: Signal<vmux_api::page_location::PageLocationUiState>,
     #[cfg(feature = "ui")]
-    pub(crate) active_branch_file: Signal<String>,
+    pub active_branch_file: Signal<String>,
     repository_request_sequence: Signal<u64>,
 }
 
 impl GitPageState {
-    pub(crate) fn use_state() -> Self {
+    pub fn use_state() -> Self {
         let binding = UiStateBinding::<GitUiState>::use_context();
         let root = binding.state;
         let state = Self {
@@ -42,7 +42,7 @@ impl GitPageState {
         state
     }
 
-    pub(crate) fn request_repository(mut self, mut request: GitRepositoryRequest) {
+    pub fn request_repository(mut self, mut request: GitRepositoryRequest) {
         let retained = self.root.peek().snapshot.repository_request_id;
         let request_id = (*self.repository_request_sequence.peek())
             .max(retained)
@@ -78,11 +78,11 @@ impl GitPageState {
 }
 
 #[derive(Clone, Copy)]
-pub(crate) struct GitDiffState {
-    pub(crate) viewport: Signal<Option<GitDiffViewport>>,
-    pub(crate) rows: Signal<Vec<GitDiffRow>>,
-    pub(crate) rows_from: Signal<Option<u32>>,
-    pub(crate) loading: Signal<bool>,
+pub struct GitDiffState {
+    pub viewport: Signal<Option<GitDiffViewport>>,
+    pub rows: Signal<Vec<GitDiffRow>>,
+    pub rows_from: Signal<Option<u32>>,
+    pub loading: Signal<bool>,
     update_cursor: Signal<DiffUpdateCursor>,
 }
 

@@ -3,6 +3,7 @@ use vmux_cef::prelude::Browsers;
 use vmux_ecs::layout::TabLayoutSpawnRequest;
 use vmux_ecs::layout::space::CurrentSpace;
 use vmux_feature::settings::SettingsSaveRequest;
+use vmux_git::worktree;
 use vmux_profile::{ActiveProfile, Profile as EcsProfile, ProfileDirectories, ProfilePaths};
 use vmux_test::{TestCorePlugins, TestTempDir};
 
@@ -34,9 +35,9 @@ impl IdentityFixture {
                 TestCorePlugins,
                 vmux_contract::agent::AgentRequestDispatchPlugin,
                 vmux_feature::RegistryPlugin,
-                vmux_worktree::JobsPlugin,
+                worktree::JobsPlugin,
                 vmux_feature::command::CommandRuntimePlugin,
-                vmux_worktree::CheckoutPlugin,
+                worktree::CheckoutPlugin,
             ),
             SpacePlugin,
         ))

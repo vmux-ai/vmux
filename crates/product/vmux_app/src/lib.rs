@@ -1,3 +1,5 @@
+#[cfg(feature = "git")]
+pub use git_page::GitPlugin;
 #[cfg(feature = "window")]
 pub use groups::DefaultPlugins;
 #[cfg(feature = "ecs")]
@@ -115,6 +117,8 @@ pub mod bevy {
     pub use vmux_ecs::bevy_ecs as ecs;
 }
 
+#[cfg(feature = "git")]
+mod git_page;
 mod groups;
 #[cfg(feature = "daemon")]
 mod host_runtime;

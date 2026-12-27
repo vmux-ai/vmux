@@ -17,9 +17,9 @@ use vmux_ecs::{
     DomainSet, EntityTarget, LayoutSet, PageOpenRequest, PageOpenTarget, PipelinePlugin,
     ProcessAnchor, ProcessPresentationRequest,
 };
+use vmux_git::worktree::{TabDirectoryObservationKind, TabDirectoryObserved};
 use vmux_path::FileUrl;
 use vmux_transport::ServiceMessageSet;
-use vmux_worktree::{TabDirectoryObservationKind, TabDirectoryObserved};
 
 use super::follow_layout::AgentFileLayout;
 use crate::host::event::{AcpTerminalCreated, CommandOrigin};

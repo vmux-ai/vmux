@@ -112,7 +112,9 @@ fn branch_change_clears_and_cancels_the_previous_diff_before_files_are_ready() {
         .world_mut()
         .spawn((
             vmux_ecs::PageMetadata {
-                url: crate::GitPageUrl::from_path(repo.path()).build().unwrap(),
+                url: crate::BuiltRoute::from((crate::RouteCodec::default(), repo.path()))
+                    .0
+                    .unwrap(),
                 ..Default::default()
             },
             GitState {
@@ -214,7 +216,9 @@ fn repository_refresh_keeps_the_same_target_visible_until_replacement_starts() {
         .world_mut()
         .spawn((
             vmux_ecs::PageMetadata {
-                url: crate::GitPageUrl::from_path(repo.path()).build().unwrap(),
+                url: crate::BuiltRoute::from((crate::RouteCodec::default(), repo.path()))
+                    .0
+                    .unwrap(),
                 ..Default::default()
             },
             GitState {

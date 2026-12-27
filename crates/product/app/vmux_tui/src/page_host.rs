@@ -5,16 +5,18 @@ use std::path::PathBuf;
 use bevy_app::{App, AppExit, Plugin};
 use bevy_ecs::prelude::{ChildOf, Entity, With};
 use vmux_api::{BinEvent, PageReady, UiEventPermissions};
+use vmux_contract::git_url::{BuiltGitPageUrl, ParsedGitUrl};
 use vmux_ecs::cli::{CliInvocation, CliOutcome};
 use vmux_ecs::{PagePresented, RegisteredUiPermissions, UiReceiveRaw, UiSurface};
 use vmux_feature::manifest::{FeatureManifest, Page as ManifestPage};
 use vmux_git::event::GitRepositoryRequest;
 use vmux_git::state::GitPanel;
-use vmux_git::{GitPageUrl, GitTuiPlugin, GitUrl};
 use vmux_ui::tui::{
     ColorProfile, TerminalOptions, TuiDomPlugin, TuiDomStore, TuiPage, TuiPageComponent,
     TuiPageRegistration, TuiRunner,
 };
+
+use crate::git_tui::GitTuiPlugin;
 
 use crate::platform::{ProcessTuiEnv, TuiEnvConfig};
 use crate::service::ServiceBridgePlugin;
@@ -94,8 +96,8 @@ impl PageLaunch {
             None if commit.is_some() => GitPanel::Commits,
             None => GitPanel::Files,
         };
-        let url = GitPageUrl::from_view(&path, panel, commit)
-            .build()
+        let url = BuiltGitPageUrl::from((path.as_path(), panel.route(), commit))
+            .0
             .ok_or_else(|| format!("cannot build git page URL for {}", path.display()))?;
         Ok(Self::open_url(
             url,
@@ -388,9 +390,9 @@ impl WorkspacePageInit {
                 &init,
             ));
         } else if self.dispatch_workspace(app, url, &cwd) {
-        } else if let Some(repo_path) = GitUrl(url).parse() {
+        } else if let Some(repo_path) = ParsedGitUrl::from(url).path {
             let mut request = GitRepositoryRequest::at(repo_path.to_string_lossy().into_owned());
-            if let Some(commit) = GitUrl(url).commit() {
+            if let Some(commit) = ParsedGitUrl::from(url).commit {
                 request = request.with_commit(Some(commit));
             }
             app.world_mut().write_message(UiReceiveRaw::from_event(

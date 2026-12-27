@@ -1,32 +1,26 @@
-use std::marker::PhantomData;
-use std::path::PathBuf;
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use bevy_app::App;
-use bevy_ecs::prelude::*;
+use bevy_ecs::prelude::DetectChangesMut;
 use vmux_ecs::UiEvent;
-use vmux_query::{
-    FetchNextPage, InfiniteInFlight, InfinitePageOutput, InfinitePages, InfiniteQueryKey,
-    InfiniteQueryPlugin, InfiniteQuerySubscription, QueryPhase, QueryRuntimePlugin,
-};
 
 use crate::event::{
     GitCatalog, GitCatalogNextRequest, GitCatalogRetryRequest, GitCommitEntry,
     GitRepositorySnapshot,
 };
-use crate::host::repository::test_repo;
+use crate::host::repository::{GitCatalogPage, test_repo};
 use crate::host::state::{GitCatalogRevision, GitState};
 use crate::state::{
     GitBranchFilesPatch, GitCatalogProgress, GitPageControllerState, GitPageSnapshot, GitPanel,
     GitUiState,
 };
 
-use super::fetch::CATALOG_POLICY;
-use super::project::CatalogProjectionPlugin;
-use super::requests::CatalogRequestsPlugin;
-use super::sync::{AUTO_COMMIT_LIMIT, CatalogSyncPlugin};
-use super::{CatalogContext, CatalogPlugin, CommitsCatalog, GitCatalogKey, LocalBranchesCatalog};
+use super::{
+    AUTO_COMMIT_LIMIT, CatalogContext, CatalogFetchTask, CatalogPlugin, CatalogSlot,
+    CatalogSyncState,
+};
 
 fn repository_at(path: &str) -> GitRepositorySnapshot {
     GitRepositorySnapshot {
@@ -75,6 +69,19 @@ fn catalog_app() -> App {
     app
 }
 
+#[derive(bevy_ecs::prelude::Component, Clone, Copy)]
+pub(super) struct CatalogLoader(
+    pub(super) fn(&Path, GitCatalog, &str, usize, usize) -> Result<GitCatalogPage, String>,
+);
+
+fn custom_catalog_app(
+    loader: fn(&Path, GitCatalog, &str, usize, usize) -> Result<GitCatalogPage, String>,
+) -> App {
+    let mut app = catalog_app();
+    app.world_mut().spawn(CatalogLoader(loader));
+    app
+}
+
 fn drive_until(app: &mut App, mut done: impl FnMut(&App) -> bool) {
     let deadline = Instant::now() + Duration::from_secs(10);
     while Instant::now() < deadline {
@@ -84,12 +91,18 @@ fn drive_until(app: &mut App, mut done: impl FnMut(&App) -> bool) {
         }
         std::thread::sleep(Duration::from_millis(5));
     }
-    panic!("timed out waiting for catalog query");
+    panic!("timed out waiting for catalog task");
 }
 
 #[test]
 fn commit_message_edits_do_not_retry_failed_catalogs() {
-    let mut app = catalog_app();
+    let mut app = custom_catalog_app(|_, catalog, _, _, _| match catalog {
+        GitCatalog::Commits => Ok(GitCatalogPage::Commits(Vec::new(), false)),
+        GitCatalog::LocalBranches => Ok(GitCatalogPage::LocalBranches(Vec::new(), false)),
+        GitCatalog::RemoteBranches => Ok(GitCatalogPage::RemoteBranches(Vec::new(), false)),
+        GitCatalog::Tags => Ok(GitCatalogPage::Tags(Vec::new(), false)),
+        GitCatalog::Stashes => Ok(GitCatalogPage::Stashes(Vec::new(), false)),
+    });
     let page = app
         .world_mut()
         .spawn((
@@ -176,7 +189,10 @@ fn commit_message_edits_do_not_retry_failed_catalogs() {
 
 #[test]
 fn automatic_commit_lookup_stops_at_the_bounded_limit() {
-    let mut app = catalog_app();
+    let mut app = custom_catalog_app(|_, catalog, _, _, _| match catalog {
+        GitCatalog::Commits => Ok(GitCatalogPage::Commits(Vec::new(), true)),
+        _ => Ok(GitCatalogPage::LocalBranches(Vec::new(), false)),
+    });
     let mut repository = repository_at("/tmp/repository");
     repository.commits = (0..AUTO_COMMIT_LIMIT).map(commit).collect();
     let controller = GitPageControllerState {
@@ -184,30 +200,6 @@ fn automatic_commit_lookup_stops_at_the_bounded_limit() {
         focused_panel: GitPanel::Commits,
         ..Default::default()
     };
-    let key = GitCatalogKey {
-        repo_root: PathBuf::from("/tmp/repository"),
-        current_branch: "main".to_string(),
-        epoch: 1,
-    };
-    app.world_mut().spawn((
-        vmux_ecs::Active,
-        InfiniteQueryKey::<CommitsCatalog, GitCatalogKey> {
-            key: key.clone(),
-            marker: PhantomData,
-        },
-        InfinitePages::<CommitsCatalog, Vec<GitCommitEntry>, usize> {
-            pages: vec![repository.commits.clone()],
-            page_cursors: vec![(None, Some(AUTO_COMMIT_LIMIT))],
-            next_cursor: Some(AUTO_COMMIT_LIMIT),
-            has_next: true,
-            fetched_at_ms: Some(i64::MAX / 2),
-            revision: 1,
-            ..Default::default()
-        },
-        QueryPhase::Ready,
-        CATALOG_POLICY,
-        vmux_query::QueryTags::default(),
-    ));
     let page = app
         .world_mut()
         .spawn((
@@ -228,14 +220,6 @@ fn automatic_commit_lookup_stops_at_the_bounded_limit() {
             },
             controller.clone(),
             CatalogContext::from(&controller),
-            InfiniteQuerySubscription::<CommitsCatalog, GitCatalogKey> {
-                key,
-                force: false,
-                policy: Some(CATALOG_POLICY),
-                max_pages: None,
-                tags: Vec::new(),
-                marker: PhantomData,
-            },
         ))
         .id();
 
@@ -243,27 +227,27 @@ fn automatic_commit_lookup_stops_at_the_bounded_limit() {
 
     let state = app.world().get::<GitState>(page).expect("git state");
     assert!(!state.snapshot.commits.loading);
-    assert!(
-        app.world()
-            .resource::<Messages<FetchNextPage<CommitsCatalog, GitCatalogKey>>>()
-            .is_empty()
+    assert_eq!(
+        app.world_mut()
+            .query::<&CatalogFetchTask>()
+            .iter(app.world())
+            .count(),
+        0
     );
 }
 
 #[test]
 fn catalog_revision_continues_automatic_commit_lookup() {
-    let mut app = catalog_app();
+    let mut app = custom_catalog_app(|_, catalog, _, _, _| match catalog {
+        GitCatalog::Commits => Ok(GitCatalogPage::Commits(vec![commit(1)], false)),
+        _ => Ok(GitCatalogPage::LocalBranches(Vec::new(), false)),
+    });
     let mut repository = repository_at("/tmp/repository");
     repository.commits.push(commit(0));
     let controller = GitPageControllerState {
         selected_commit: "f".repeat(40),
         focused_panel: GitPanel::Commits,
         ..Default::default()
-    };
-    let key = GitCatalogKey {
-        repo_root: PathBuf::from("/tmp/repository"),
-        current_branch: "main".to_string(),
-        epoch: 1,
     };
     let page = app
         .world_mut()
@@ -286,21 +270,15 @@ fn catalog_revision_continues_automatic_commit_lookup() {
             },
             controller.clone(),
             CatalogContext::from(&controller),
-            InfiniteQuerySubscription::<CommitsCatalog, GitCatalogKey> {
-                key: key.clone(),
-                force: false,
-                policy: Some(CATALOG_POLICY),
-                max_pages: None,
-                tags: Vec::new(),
-                marker: PhantomData,
-            },
         ))
         .id();
     app.update();
-    assert!(
-        app.world()
-            .resource::<Messages<FetchNextPage<CommitsCatalog, GitCatalogKey>>>()
-            .is_empty()
+    assert_eq!(
+        app.world_mut()
+            .query::<&CatalogFetchTask>()
+            .iter(app.world())
+            .count(),
+        0
     );
 
     app.world_mut()
@@ -323,7 +301,8 @@ fn catalog_revision_continues_automatic_commit_lookup() {
 
 #[test]
 fn branch_files_load_before_branch_catalogs() {
-    let mut app = catalog_app();
+    let mut app =
+        custom_catalog_app(|_, _, _, _, _| Ok(GitCatalogPage::LocalBranches(Vec::new(), false)));
     let controller = GitPageControllerState {
         selected_branch: "feature".to_string(),
         focused_panel: GitPanel::Branches,
@@ -345,10 +324,12 @@ fn branch_files_load_before_branch_catalogs() {
 
     app.update();
 
+    let slot = CatalogSlot::from(GitCatalog::LocalBranches).0;
     assert!(
-        app.world()
-            .get::<InfiniteQuerySubscription<LocalBranchesCatalog, GitCatalogKey>>(page)
-            .is_none()
+        !app.world()
+            .get::<CatalogSyncState>(page)
+            .expect("sync")
+            .active[slot]
     );
 
     let patch = GitBranchFilesPatch {
@@ -375,89 +356,38 @@ fn branch_files_load_before_branch_catalogs() {
 
     assert!(
         app.world()
-            .get::<InfiniteQuerySubscription<LocalBranchesCatalog, GitCatalogKey>>(page)
-            .is_some()
+            .get::<CatalogSyncState>(page)
+            .expect("sync")
+            .active[slot]
     );
 }
 
 static FLAKY_FAIL_SECOND_PAGE: AtomicBool = AtomicBool::new(true);
 static FLAKY_CALLS: AtomicUsize = AtomicUsize::new(0);
 
-fn fetch_flaky_commits(
-    _key: GitCatalogKey,
-    cursor: Option<usize>,
-) -> Result<InfinitePageOutput<Vec<GitCommitEntry>, usize>, String> {
+fn fetch_flaky_catalog(
+    _repo: &Path,
+    catalog: GitCatalog,
+    _branch: &str,
+    offset: usize,
+    _limit: usize,
+) -> Result<GitCatalogPage, String> {
+    if catalog != GitCatalog::Commits {
+        return Ok(GitCatalogPage::LocalBranches(Vec::new(), false));
+    }
     FLAKY_CALLS.fetch_add(1, Ordering::SeqCst);
-    let offset = cursor.unwrap_or(0);
     if offset == 40 && FLAKY_FAIL_SECOND_PAGE.swap(false, Ordering::SeqCst) {
         return Err("simulated page 2 failure".to_string());
     }
     let page = (offset..offset + 40).map(commit).collect::<Vec<_>>();
-    let next_cursor = (offset + 40 < 120).then_some(offset + 40);
-    Ok(InfinitePageOutput {
-        page,
-        next_cursor,
-        prev_cursor: (offset > 0).then_some(offset.saturating_sub(40)),
-        total_hint: Some(120),
-    })
-}
-
-fn custom_commit_app(
-    fetcher: vmux_query::InfinitePageFetchFn<GitCatalogKey, usize, Vec<GitCommitEntry>, String>,
-) -> App {
-    let mut app = App::new();
-    app.add_plugins((
-        vmux_ecs::time::TimePlugin,
-        vmux_ecs::UiIpcPlugin,
-        vmux_job::JobsPlugin,
-        vmux_ecs::UiStatePlugin::<GitUiState>::default(),
-        QueryRuntimePlugin,
-        InfiniteQueryPlugin::<
-            LocalBranchesCatalog,
-            GitCatalogKey,
-            usize,
-            Vec<crate::event::GitBranchEntry>,
-        >::new(|_, _| Ok(InfinitePageOutput::default()))
-        .with_policy(CATALOG_POLICY),
-        InfiniteQueryPlugin::<
-            super::RemoteBranchesCatalog,
-            GitCatalogKey,
-            usize,
-            Vec<crate::event::GitBranchEntry>,
-        >::new(|_, _| Ok(InfinitePageOutput::default()))
-        .with_policy(CATALOG_POLICY),
-        InfiniteQueryPlugin::<
-            super::TagsCatalog,
-            GitCatalogKey,
-            usize,
-            Vec<crate::event::GitTagEntry>,
-        >::new(|_, _| Ok(InfinitePageOutput::default()))
-        .with_policy(CATALOG_POLICY),
-        InfiniteQueryPlugin::<CommitsCatalog, GitCatalogKey, usize, Vec<GitCommitEntry>>::new(
-            fetcher,
-        )
-        .with_policy(CATALOG_POLICY),
-        InfiniteQueryPlugin::<
-            super::StashesCatalog,
-            GitCatalogKey,
-            usize,
-            Vec<crate::event::GitStashEntry>,
-        >::new(|_, _| Ok(InfinitePageOutput::default()))
-        .with_policy(CATALOG_POLICY),
-        CatalogRequestsPlugin,
-        CatalogSyncPlugin,
-        CatalogProjectionPlugin,
-    ));
-    app.finish();
-    app.cleanup();
-    app
+    Ok(GitCatalogPage::Commits(page, offset + 40 < 120))
 }
 
 #[test]
 fn inline_retry_recovers_failed_page_without_dropping_loaded_commits() {
     FLAKY_FAIL_SECOND_PAGE.store(true, Ordering::SeqCst);
     FLAKY_CALLS.store(0, Ordering::SeqCst);
-    let mut app = custom_commit_app(fetch_flaky_commits);
+    let mut app = custom_catalog_app(fetch_flaky_catalog);
     let page = app
         .world_mut()
         .spawn((
@@ -556,35 +486,30 @@ fn inline_retry_recovers_failed_page_without_dropping_loaded_commits() {
 
 static SLOW_GATE: AtomicBool = AtomicBool::new(true);
 
-fn fetch_gated_commits(
-    key: GitCatalogKey,
-    cursor: Option<usize>,
-) -> Result<InfinitePageOutput<Vec<GitCommitEntry>, usize>, String> {
-    let offset = cursor.unwrap_or(0);
-    if key.repo_root == std::path::Path::new("/tmp/slow-repo") {
+fn fetch_gated_catalog(
+    repo: &Path,
+    catalog: GitCatalog,
+    _branch: &str,
+    offset: usize,
+    _limit: usize,
+) -> Result<GitCatalogPage, String> {
+    if catalog != GitCatalog::Commits {
+        return Ok(GitCatalogPage::LocalBranches(Vec::new(), false));
+    }
+    if repo == Path::new("/tmp/slow-repo") {
         let deadline = Instant::now() + Duration::from_secs(2);
         while SLOW_GATE.load(Ordering::SeqCst) && Instant::now() < deadline {
             std::thread::sleep(Duration::from_millis(2));
         }
-        return Ok(InfinitePageOutput {
-            page: vec![commit(900 + offset)],
-            next_cursor: None,
-            prev_cursor: None,
-            total_hint: Some(1),
-        });
+        return Ok(GitCatalogPage::Commits(vec![commit(900 + offset)], false));
     }
-    Ok(InfinitePageOutput {
-        page: vec![commit(1 + offset)],
-        next_cursor: None,
-        prev_cursor: None,
-        total_hint: Some(1),
-    })
+    Ok(GitCatalogPage::Commits(vec![commit(1 + offset)], false))
 }
 
 #[test]
 fn switching_repository_cancels_in_flight_catalog_page_and_projects_new_key() {
     SLOW_GATE.store(true, Ordering::SeqCst);
-    let mut app = custom_commit_app(fetch_gated_commits);
+    let mut app = custom_catalog_app(fetch_gated_catalog);
     let page = app
         .world_mut()
         .spawn((
@@ -609,9 +534,9 @@ fn switching_repository_cancels_in_flight_catalog_page_and_projects_new_key() {
     app.update();
     let in_flight_count = app
         .world_mut()
-        .query_filtered::<&InfiniteQueryKey<CommitsCatalog, GitCatalogKey>, With<InfiniteInFlight>>(
-        )
+        .query::<&CatalogFetchTask>()
         .iter(app.world())
+        .filter(|task| task.catalog == GitCatalog::Commits)
         .count();
     assert_eq!(in_flight_count, 1);
 
@@ -624,10 +549,9 @@ fn switching_repository_cancels_in_flight_catalog_page_and_projects_new_key() {
 
     let slow_still_in_flight = app
         .world_mut()
-        .query_filtered::<&InfiniteQueryKey<CommitsCatalog, GitCatalogKey>, With<InfiniteInFlight>>(
-        )
+        .query::<&CatalogFetchTask>()
         .iter(app.world())
-        .any(|k| k.key.repo_root == std::path::Path::new("/tmp/slow-repo"));
+        .any(|task| task.repo_root == Path::new("/tmp/slow-repo"));
     assert!(!slow_still_in_flight);
 
     SLOW_GATE.store(false, Ordering::SeqCst);
@@ -650,7 +574,7 @@ fn switching_repository_cancels_in_flight_catalog_page_and_projects_new_key() {
 }
 
 #[test]
-fn real_git_repository_paginates_commits_via_infinite_query() {
+fn real_git_repository_paginates_commits_via_catalog_tasks() {
     let repo = test_repo::init();
     for index in 0..45 {
         let name = format!("f-{index}.txt");
@@ -716,13 +640,4 @@ fn real_git_repository_paginates_commits_via_infinite_query() {
     });
     let state = app.world().get::<GitState>(page).expect("state");
     assert!(!state.snapshot.commits.has_more);
-    let pages_ready = app
-        .world_mut()
-        .query::<(
-            &QueryPhase,
-            &InfinitePages<CommitsCatalog, Vec<GitCommitEntry>, usize>,
-        )>()
-        .iter(app.world())
-        .any(|(phase, pages)| *phase == QueryPhase::Ready && pages.pages.len() == 2);
-    assert!(pages_ready);
 }

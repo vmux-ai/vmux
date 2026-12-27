@@ -19,6 +19,8 @@ pub use bevy_app::{
 
 #[cfg(feature = "ecs")]
 pub use crate::VmuxEcsPlugin;
+#[cfg(feature = "git")]
+pub use crate::git_page::GitPlugin;
 #[cfg(feature = "web")]
 pub use crate::{WebPlugin, WebRequest, WebResponder};
 #[cfg(feature = "acp")]
@@ -55,8 +57,6 @@ pub use vmux_explorer::ExplorerPlugin;
 pub use vmux_extension::ExtensionPlugin;
 #[cfg(feature = "flex")]
 pub use vmux_flex::{ComputedNode, FlexPlugin, FlexViewport, LayoutContext, Node, PrimaryViewport};
-#[cfg(feature = "git")]
-pub use vmux_git::GitPlugin;
 #[cfg(feature = "jobs")]
 pub use vmux_job::{
     BlockingSubmit, BlockingTaskError, BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskRunning,

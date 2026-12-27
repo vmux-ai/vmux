@@ -63,7 +63,7 @@ fn sync_file_git(
         commands
             .entity(entity)
             .remove::<vmux_git::FileGit>()
-            .insert(vmux_git::FileGit::new(&view.path, document));
+            .insert(vmux_git::FileGit::from((&view.path, document)));
     }
 }
 

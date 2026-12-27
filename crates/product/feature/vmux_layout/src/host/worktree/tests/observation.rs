@@ -4,6 +4,7 @@ use std::ffi::OsString;
 #[cfg(all(unix, not(target_os = "macos")))]
 use std::os::unix::ffi::OsStringExt;
 use std::path::{Path, PathBuf};
+use vmux_git::worktree;
 
 use vmux_git::worktree::CheckoutInfo;
 
@@ -48,7 +49,7 @@ fn observation_rebinds_managed_tab_to_same_repo_checkout() {
     app.add_plugins((
         vmux_ecs::time::TimePlugin,
         vmux_ecs::OperationPlugin,
-        vmux_worktree::JobsPlugin,
+        worktree::JobsPlugin,
         WorktreePlugin,
     ));
     let tab = app
@@ -95,7 +96,7 @@ fn observation_rebinds_before_same_frame_consumers() {
     app.add_plugins((
         vmux_ecs::time::TimePlugin,
         vmux_ecs::OperationPlugin,
-        vmux_worktree::JobsPlugin,
+        worktree::JobsPlugin,
         WorktreePlugin,
     ))
     .init_resource::<CapturedStartupDir>();
@@ -150,7 +151,7 @@ fn observation_rebinds_repeatedly_within_same_repo() {
     app.add_plugins((
         vmux_ecs::time::TimePlugin,
         vmux_ecs::OperationPlugin,
-        vmux_worktree::JobsPlugin,
+        worktree::JobsPlugin,
         WorktreePlugin,
     ));
     let tab = app
@@ -187,7 +188,7 @@ fn observation_keeps_same_checkout_directory() {
     app.add_plugins((
         vmux_ecs::time::TimePlugin,
         vmux_ecs::OperationPlugin,
-        vmux_worktree::JobsPlugin,
+        worktree::JobsPlugin,
         WorktreePlugin,
     ));
     let tab = app
@@ -223,7 +224,7 @@ fn observation_rebinds_from_main_checkout_to_nested_linked_worktree() {
     app.add_plugins((
         vmux_ecs::time::TimePlugin,
         vmux_ecs::OperationPlugin,
-        vmux_worktree::JobsPlugin,
+        worktree::JobsPlugin,
         WorktreePlugin,
     ));
     let tab = app
@@ -259,7 +260,7 @@ fn observation_ignores_unrelated_repo_nested_inside_checkout() {
     app.add_plugins((
         vmux_ecs::time::TimePlugin,
         vmux_ecs::OperationPlugin,
-        vmux_worktree::JobsPlugin,
+        worktree::JobsPlugin,
         WorktreePlugin,
     ));
     let tab = app
@@ -303,7 +304,7 @@ fn checkout_observation_revalidates_the_canonical_startup_directory() {
     app.add_plugins((
         vmux_ecs::time::TimePlugin,
         vmux_ecs::OperationPlugin,
-        vmux_worktree::JobsPlugin,
+        worktree::JobsPlugin,
         WorktreePlugin,
     ));
     let tab = app
@@ -350,7 +351,7 @@ fn checkout_observation_revalidates_changed_git_common_directory() {
     app.add_plugins((
         vmux_ecs::time::TimePlugin,
         vmux_ecs::OperationPlugin,
-        vmux_worktree::JobsPlugin,
+        worktree::JobsPlugin,
         WorktreePlugin,
     ));
     let tab = app
@@ -401,7 +402,7 @@ fn removing_a_tab_retires_its_checkout_observation_before_reuse() {
         app.add_plugins((
             vmux_ecs::time::TimePlugin,
             vmux_ecs::OperationPlugin,
-            vmux_worktree::JobsPlugin,
+            worktree::JobsPlugin,
             WorktreePlugin,
         ));
         let tab = app
@@ -470,7 +471,7 @@ fn repeated_directory_observations_keep_each_tabs_latest_checkout() {
     app.add_plugins((
         vmux_ecs::time::TimePlugin,
         vmux_ecs::OperationPlugin,
-        vmux_worktree::JobsPlugin,
+        worktree::JobsPlugin,
         WorktreePlugin,
     ));
     let tab = app
@@ -547,7 +548,7 @@ fn observation_ignores_non_utf8_checkout_root() {
     app.add_plugins((
         vmux_ecs::time::TimePlugin,
         vmux_ecs::OperationPlugin,
-        vmux_worktree::JobsPlugin,
+        worktree::JobsPlugin,
         WorktreePlugin,
     ));
     let tab = app
@@ -579,7 +580,7 @@ fn observation_ignores_unrelated_and_invalid_paths() {
     app.add_plugins((
         vmux_ecs::time::TimePlugin,
         vmux_ecs::OperationPlugin,
-        vmux_worktree::JobsPlugin,
+        worktree::JobsPlugin,
         WorktreePlugin,
     ));
     let tab = app
@@ -614,7 +615,7 @@ fn observation_rebinds_to_different_repo_on_edit() {
     app.add_plugins((
         vmux_ecs::time::TimePlugin,
         vmux_ecs::OperationPlugin,
-        vmux_worktree::JobsPlugin,
+        worktree::JobsPlugin,
         WorktreePlugin,
     ));
     let tab = app
@@ -647,7 +648,7 @@ fn observation_rebinds_from_non_git_directory_on_edit() {
     app.add_plugins((
         vmux_ecs::time::TimePlugin,
         vmux_ecs::OperationPlugin,
-        vmux_worktree::JobsPlugin,
+        worktree::JobsPlugin,
         WorktreePlugin,
     ));
     let tab = app
@@ -680,7 +681,7 @@ fn observation_keeps_non_git_directory_on_read() {
     app.add_plugins((
         vmux_ecs::time::TimePlugin,
         vmux_ecs::OperationPlugin,
-        vmux_worktree::JobsPlugin,
+        worktree::JobsPlugin,
         WorktreePlugin,
     ));
     let tab = app
@@ -714,7 +715,7 @@ fn observation_keeps_missing_current_directory_on_edit() {
     app.add_plugins((
         vmux_ecs::time::TimePlugin,
         vmux_ecs::OperationPlugin,
-        vmux_worktree::JobsPlugin,
+        worktree::JobsPlugin,
         WorktreePlugin,
     ));
     let tab = app

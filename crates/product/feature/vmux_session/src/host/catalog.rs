@@ -4,6 +4,7 @@ use vmux_ecs::UiIpcEventPlugin;
 
 use bevy_app::{App, Plugin, PostUpdate, Update};
 use bevy_ecs::prelude::*;
+use vmux_contract::git_url::BuiltGitPageUrl;
 use vmux_ecs::page::Activity;
 use vmux_ecs::{
     CascadeRemovePlugin, KeyboardOwner, OperationBundle, OperationState, OperationTarget,
@@ -356,8 +357,8 @@ impl From<RepositorySnapshot<'_>> for SessionRepositories {
                         path: info.main_worktree_root(),
                     }),
                     branch: info.branch,
-                    url: vmux_git::GitPageUrl::from_path(&info.repo_root)
-                        .build()
+                    url: BuiltGitPageUrl::from(info.repo_root.as_path())
+                        .0
                         .unwrap_or_default(),
                 },
                 None => {
@@ -376,7 +377,7 @@ impl From<RepositorySnapshot<'_>> for SessionRepositories {
                         }),
                         branch: String::new(),
                         url: (!session.cwd.is_empty())
-                            .then(|| vmux_git::GitPageUrl::from_path(path).build())
+                            .then(|| BuiltGitPageUrl::from(path).0)
                             .flatten()
                             .unwrap_or_default(),
                     }

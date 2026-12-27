@@ -4506,12 +4506,15 @@ dependencies = [
  "bevy_app",
  "bevy_ecs",
  "bevy_reflect",
+ "percent-encoding",
  "rkyv",
  "serde",
  "serde_json",
+ "url",
  "uuid",
  "vmux_api",
  "vmux_ecs",
+ "vmux_path",
 ]
 
 [[package]]

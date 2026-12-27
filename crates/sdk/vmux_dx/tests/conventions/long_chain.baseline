@@ -160,6 +160,14 @@ crates/sdk/vmux_git/src/host/job_runner/deliver.rs|1
 crates/sdk/vmux_git/src/host/read.rs|1
 crates/sdk/vmux_git/src/host/status/scheduler.rs|1
 crates/sdk/vmux_git/src/host/watch/pipeline.rs|1
+crates/sdk/vmux_git/src/worktree/checkout/cleanup/finalize.rs|1
+crates/sdk/vmux_git/src/worktree/checkout/cleanup/verify.rs|1
+crates/sdk/vmux_git/src/worktree/checkout/custody.rs|1
+crates/sdk/vmux_git/src/worktree/checkout/destination.rs|1
+crates/sdk/vmux_git/src/worktree/checkout/intake.rs|1
+crates/sdk/vmux_git/src/worktree/checkout/materialize.rs|1
+crates/sdk/vmux_git/src/worktree/checkout/prepare.rs|1
+crates/sdk/vmux_git/src/worktree/checkout/recovery.rs|1
 crates/sdk/vmux_lsp/src/catalog_runtime.rs|1
 crates/sdk/vmux_lsp/src/document.rs|1
 crates/sdk/vmux_lsp/src/install_runtime/acquire.rs|1
@@ -203,11 +211,3 @@ crates/sdk/vmux_vm/src/batch/plan.rs|1
 crates/sdk/vmux_vm/src/connection.rs|1
 crates/sdk/vmux_window/src/lib.rs|1
 crates/sdk/vmux_window/src/update/transfer.rs|1
-crates/sdk/vmux_worktree/src/checkout/cleanup/finalize.rs|1
-crates/sdk/vmux_worktree/src/checkout/cleanup/verify.rs|1
-crates/sdk/vmux_worktree/src/checkout/custody.rs|1
-crates/sdk/vmux_worktree/src/checkout/destination.rs|1
-crates/sdk/vmux_worktree/src/checkout/intake.rs|1
-crates/sdk/vmux_worktree/src/checkout/materialize.rs|1
-crates/sdk/vmux_worktree/src/checkout/prepare.rs|1
-crates/sdk/vmux_worktree/src/checkout/recovery.rs|1

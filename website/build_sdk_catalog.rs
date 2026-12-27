@@ -241,9 +241,7 @@ fn classify_category(name: &str) -> &'static str {
             "SdkCategory::CoreEcs"
         }
         "vmux_db" | "vmux_store" | "vmux_path" | "vmux_profile" | "vmux_transport"
-        | "vmux_http" | "vmux_project" | "vmux_git" | "vmux_worktree" => {
-            "SdkCategory::StorageSecurity"
-        }
+        | "vmux_http" | "vmux_project" | "vmux_git" => "SdkCategory::StorageSecurity",
         "vmux_window" | "vmux_page" | "vmux_cef" | "vmux_ui" | "vmux_flex" | "vmux_menu"
         | "vmux_tray" | "vmux_dialog" | "vmux_display" | "vmux_hotkey" | "vmux_os"
         | "vmux_capture" | "vmux_i18n" | "vmux_runner" => "SdkCategory::AppPlatform",
@@ -335,7 +333,6 @@ fn is_wasm_pure(name: &str, all_by_name: &BTreeMap<&str, &RawCrateManifest>, gua
             | "vmux_sdk"
             | "vmux_dx"
             | "vmux_git"
-            | "vmux_worktree"
             | "vmux_mcp"
             | "vmux_lsp"
             | "vmux_tool"

@@ -44,8 +44,10 @@ fn page_targets(
         Option<&BranchDiffCursor>,
         Option<&BranchDiffPriority>,
     )>,
+    routes: Query<&crate::RouteCodec>,
     mut commands: Commands,
 ) {
+    let routes = routes.iter().next().copied().unwrap_or_default();
     for (
         entity,
         page,
@@ -60,7 +62,7 @@ fn page_targets(
         priority,
     ) in &mut pages
     {
-        if !crate::GitUrl(&page.url).is_page() {
+        if !crate::RouteMatch::from((routes, page.url.as_str())).0 {
             continue;
         }
         if !state.is_changed()

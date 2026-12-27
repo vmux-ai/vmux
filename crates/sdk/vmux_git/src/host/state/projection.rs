@@ -9,6 +9,7 @@ use vmux_path::PathIdentity;
 use crate::event::{
     GitDiffRevealRequest, GitDiffRow, GitDiffViewport, GitRepositoryRequest, GitRepositorySnapshot,
 };
+pub(in crate::host) use crate::file_git::GitDiffRevealRanges;
 use crate::state::{
     CheckedOutBranch, GitDiffRowsPatch, GitDirectoryState, GitPageControllerState, GitPageSnapshot,
     GitUiState, RepositoryName, RepositoryPath,
@@ -63,9 +64,6 @@ pub(in crate::host) struct GitRepositoryLoadRevision(pub(in crate::host) u64);
 
 #[derive(Component, Default)]
 pub(in crate::host) struct GitRepositoryRevision(pub(super) u64);
-
-#[derive(Component, Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
-pub(in crate::host) struct GitDiffRevealRanges(pub(in crate::host) Vec<(usize, usize)>);
 
 impl
     TryFrom<(
@@ -192,15 +190,15 @@ fn page_ready(
     trigger: On<vmux_ecs::UiPageReady>,
     pages: Query<&vmux_ecs::PageMetadata>,
     states: Query<&GitState>,
+    routes: Query<&crate::RouteCodec>,
     mut commands: Commands,
 ) {
     let entity = trigger.event().page;
     let Ok(page) = pages.get(entity) else {
         return;
     };
-    let projects = page.url.trim_end_matches('/') == "vmux://projects"
-        || page.url.starts_with("vmux://projects/");
-    if !crate::GitUrl(&page.url).is_page() && !projects {
+    let routes = routes.iter().next().copied().unwrap_or_default();
+    if !crate::AttachedRouteMatch::from((routes, page.url.as_str())).0 {
         return;
     }
     if let Ok(state) = states.get(entity) {
@@ -218,12 +216,12 @@ fn cleanup_inactive_views(
         (Entity, &vmux_ecs::PageMetadata),
         (With<GitState>, Changed<vmux_ecs::PageMetadata>),
     >,
+    routes: Query<&crate::RouteCodec>,
     mut commands: Commands,
 ) {
+    let routes = routes.iter().next().copied().unwrap_or_default();
     for (entity, page) in &pages {
-        let projects = page.url.trim_end_matches('/') == "vmux://projects"
-            || page.url.starts_with("vmux://projects/");
-        if !crate::GitUrl(&page.url).is_page() && !projects {
+        if !crate::AttachedRouteMatch::from((routes, page.url.as_str())).0 {
             commands
                 .entity(entity)
                 .remove::<(GitState, RepositoryPath, RepositoryName, CheckedOutBranch)>();

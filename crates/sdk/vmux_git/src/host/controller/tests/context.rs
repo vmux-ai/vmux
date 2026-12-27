@@ -152,7 +152,7 @@ fn bare_git_page_opens_repository_from_working_directory() {
             webview,
             &GitPageContext {
                 working_directory: path.clone(),
-                page_url: format!("git://?commit={commit}"),
+                page_url: format!("repo://?commit={commit}"),
             },
         ));
     InitialRequests::settle(&mut app);
@@ -180,7 +180,7 @@ fn bare_git_page_opens_directory_when_working_directory_is_not_a_repository() {
             webview,
             &GitPageContext {
                 working_directory: path.clone(),
-                page_url: "git://".to_string(),
+                page_url: "repo://".to_string(),
             },
         ));
     InitialRequests::settle(&mut app);
@@ -349,12 +349,14 @@ fn cached_repository_keeps_the_checkout_when_a_legacy_url_names_another_branch()
         app.world_mut().entity_mut(source).remove::<GitState>();
         app.world_mut().flush();
         let target = app.world_mut().spawn(GitState::default()).id();
-        let mut url = url::Url::parse("vmux://git/").unwrap();
-        url.path_segments_mut().unwrap().clear().extend([
-            "branch-changes",
-            "file:///tmp/cached",
-            branch,
-        ]);
+        let url = crate::BuiltRoute::from((
+            crate::RouteCodec::default(),
+            Path::new("/tmp/cached"),
+            GitPanel::Branches,
+            Some(branch),
+        ))
+        .0
+        .unwrap();
         app.world_mut()
             .trigger(UiStateWrite::<GitUiState>::from_event(
                 target,
@@ -402,9 +404,14 @@ fn navigation_context_restores_each_git_view_including_back_to_changes() {
         (GitPanel::Stash, "stash@{1}"),
         (GitPanel::Files, ""),
     ] {
-        let url = crate::GitPageUrl::from_view(Path::new(path), panel, Some(selection))
-            .build()
-            .unwrap();
+        let url = crate::BuiltRoute::from((
+            crate::RouteCodec::default(),
+            Path::new(path),
+            panel,
+            Some(selection),
+        ))
+        .0
+        .unwrap();
         app.world_mut()
             .trigger(UiStateWrite::<GitUiState>::from_event(
                 webview,
@@ -545,7 +552,7 @@ fn repository_state_does_not_turn_a_project_page_into_git() {
             },
             GitPageControllerState::default(),
             vmux_ecs::PageMetadata {
-                url: "vmux://projects/".to_string(),
+                url: "projects://".to_string(),
                 ..Default::default()
             },
         ))
@@ -555,6 +562,6 @@ fn repository_state_does_not_turn_a_project_page_into_git() {
 
     assert_eq!(
         app.world().get::<vmux_ecs::PageMetadata>(page).unwrap().url,
-        "vmux://projects/"
+        "projects://"
     );
 }

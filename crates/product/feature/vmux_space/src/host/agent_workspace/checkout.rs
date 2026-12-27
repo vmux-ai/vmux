@@ -8,11 +8,11 @@ use vmux_contract::agent::AgentRequestGate;
 use vmux_ecs::{
     OperationBundle, OperationRetained, OperationState, OperationTarget, OperationTargetRevision,
 };
-use vmux_transport::{ServiceConnected, ServiceRequest};
-use vmux_worktree::{
+use vmux_git::worktree::{
     CancelCheckout, CheckoutFailed, CheckoutPrepared, CheckoutTargetRevision, CommitCheckout,
     CreateBranchCheckout, CreateCheckout, HoldCheckout, ManagedWorktreeRoot, PreparedCheckout,
 };
+use vmux_transport::{ServiceConnected, ServiceRequest};
 
 use super::super::workspace::AgentWorkspaceState;
 use super::{

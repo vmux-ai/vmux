@@ -8816,7 +8816,6 @@ dependencies = [
  "vmux_test",
  "vmux_tool",
  "vmux_transport",
- "vmux_worktree",
 ]
 
 [[package]]
@@ -9190,14 +9189,17 @@ dependencies = [
  "bevy_app",
  "bevy_ecs",
  "bevy_reflect",
+ "percent-encoding",
  "rkyv",
  "serde",
  "serde_json",
+ "url",
  "uuid",
  "vmux_api",
  "vmux_ecs",
  "vmux_feature",
  "vmux_flex",
+ "vmux_path",
  "vmux_profile",
  "vmux_store",
  "vmux_transport",
@@ -9637,10 +9639,11 @@ version = "0.0.35"
 dependencies = [
  "bevy_app",
  "bevy_ecs",
+ "bevy_reflect",
  "bevy_tasks",
  "dioxus",
+ "dioxus-html",
  "libc",
- "percent-encoding",
  "rkyv",
  "serde",
  "serde_json",
@@ -9649,18 +9652,16 @@ dependencies = [
  "tempfile",
  "tracing",
  "url",
+ "uuid",
  "vmux_api",
+ "vmux_dialog",
  "vmux_diff",
  "vmux_ecs",
- "vmux_feature",
  "vmux_job",
- "vmux_page",
  "vmux_path",
- "vmux_query",
  "vmux_syntax",
  "vmux_test",
  "vmux_ui",
- "vmux_window",
 ]
 
 [[package]]
@@ -9892,7 +9893,6 @@ dependencies = [
  "vmux_transport",
  "vmux_ui",
  "vmux_window",
- "vmux_worktree",
 ]
 
 [[package]]
@@ -10516,7 +10516,6 @@ dependencies = [
  "vmux_transport",
  "vmux_ui",
  "vmux_window",
- "vmux_worktree",
 ]
 
 [[package]]
@@ -10544,7 +10543,6 @@ dependencies = [
  "vmux_test",
  "vmux_ui",
  "vmux_window",
- "vmux_worktree",
 ]
 
 [[package]]
@@ -10797,6 +10795,7 @@ dependencies = [
  "ron",
  "serde",
  "serde_json",
+ "tempfile",
  "tokio",
  "uuid",
  "vmux_acp",
@@ -10969,26 +10968,6 @@ dependencies = [
  "vmux_test",
  "vmux_ui",
  "yaml-rust2",
-]
-
-[[package]]
-name = "vmux_worktree"
-version = "0.0.35"
-dependencies = [
- "bevy_app",
- "bevy_ecs",
- "bevy_reflect",
- "libc",
- "serde",
- "serde_json",
- "sha2",
- "tracing",
- "uuid",
- "vmux_ecs",
- "vmux_git",
- "vmux_job",
- "vmux_path",
- "vmux_test",
 ]
 
 [[package]]

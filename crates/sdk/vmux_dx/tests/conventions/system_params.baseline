@@ -391,6 +391,7 @@ crates/sdk/vmux_git/src/host/job_runner/start.rs|PendingGitJobs
 crates/sdk/vmux_git/src/host/state.rs|GitStates
 crates/sdk/vmux_git/src/host/state/projection.rs|RepositoryViews
 crates/sdk/vmux_git/src/host/watch/pipeline.rs|GitWatchRefreshes
+crates/sdk/vmux_git/src/worktree/checkout.rs|Effects
 crates/sdk/vmux_http/src/server.rs|ServerLauncher
 crates/sdk/vmux_inspect/src/trace.rs|TraceWriter
 crates/sdk/vmux_job/src/task_plugin.rs|BlockingSubmit
@@ -421,4 +422,3 @@ crates/sdk/vmux_ui/src/tui/focus.rs|RingAccess
 crates/sdk/vmux_ui/src/tui/render.rs|DomEntitySync
 crates/sdk/vmux_ui/src/tui/render/paint.rs|TuiPainter
 crates/sdk/vmux_window/src/update/schedule.rs|UpdateSchedule
-crates/sdk/vmux_worktree/src/checkout.rs|Effects

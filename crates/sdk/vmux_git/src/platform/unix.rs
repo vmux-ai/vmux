@@ -1,4 +1,3 @@
-#[cfg(feature = "host")]
 use std::ffi::CString;
 use std::ffi::OsString;
 use std::fs::{File, Metadata, OpenOptions};
@@ -30,6 +29,10 @@ impl GitPlatform for Host {
         (metadata.dev(), metadata.ino())
     }
 
+    fn file_identity(metadata: &Metadata) -> Option<(u64, u64)> {
+        Some((metadata.dev(), metadata.ino()))
+    }
+
     fn metadata_marker(metadata: &Metadata) -> (u64, u64, u64, i64, i64) {
         if metadata.is_file() {
             return (
@@ -57,6 +60,26 @@ impl GitPlatform for Host {
         let _ = unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_UN) };
     }
 
+    fn try_lock_exclusive(file: &File) -> io::Result<bool> {
+        loop {
+            if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0 {
+                return Ok(true);
+            }
+            let error = io::Error::last_os_error();
+            if error.kind() == io::ErrorKind::Interrupted {
+                continue;
+            }
+            if error.kind() == io::ErrorKind::WouldBlock {
+                return Ok(false);
+            }
+            return Err(error);
+        }
+    }
+
+    fn file_descriptor_id(file: &File) -> Option<String> {
+        Some(file.as_raw_fd().to_string())
+    }
+
     fn apply_regular_read_flags(options: &mut OpenOptions) {
         options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
     }
@@ -75,7 +98,6 @@ impl GitPlatform for Host {
         OsString::from_vec(bytes)
     }
 
-    #[cfg(feature = "host")]
     fn rename_exclusive(source: &Path, destination: &Path) -> io::Result<()> {
         let source = CString::new(source.as_os_str().as_bytes()).map_err(|_| {
             io::Error::new(io::ErrorKind::InvalidInput, "path contains a null byte")

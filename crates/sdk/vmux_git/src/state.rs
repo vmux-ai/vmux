@@ -19,6 +19,16 @@ pub use patch::{
 mod controller;
 mod patch;
 
+#[cfg(feature = "ui")]
+pub struct CatalogProgressLookup(pub GitCatalogProgress);
+
+#[cfg(feature = "ui")]
+impl From<(&GitPageSnapshot, GitCatalog)> for CatalogProgressLookup {
+    fn from((snapshot, catalog): (&GitPageSnapshot, GitCatalog)) -> Self {
+        Self(snapshot.catalog(catalog))
+    }
+}
+
 #[vmux_api::contract]
 pub struct GitPageSnapshot {
     pub workspace: String,

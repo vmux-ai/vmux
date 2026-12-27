@@ -1,13 +1,13 @@
-use std::path::Path;
 use std::time::{Duration, Instant};
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 
 use crate::event::{
-    DiffKind, FileGitState, FileStatus, GitDiffRevealRequest, GitDiffRow, GitDiffViewport,
-    GitFileStatus, GitOperationResult,
+    DiffKind, FileStatus, GitDiffRevealRequest, GitDiffRow, GitDiffViewport, GitFileStatus,
+    GitOperationResult,
 };
+pub use crate::file_git::FileGit;
 
 use super::GitUpdateSet;
 use super::runtime::GitRuntime;
@@ -41,31 +41,7 @@ impl Plugin for StatusPlugin {
     }
 }
 
-#[derive(Component, Clone, Debug)]
-pub struct FileGit {
-    pub(super) document: u64,
-    pub(super) generation: u64,
-    pub status_applied: bool,
-    pub(super) revealed_diff: super::state::GitDiffRevealRanges,
-    pub state: FileGitState,
-}
-
-impl FileGit {
-    const DIFF_CONTEXT_LINES: usize = 3;
-
-    pub fn new(path: impl AsRef<Path>, document: u64) -> Self {
-        Self {
-            document,
-            generation: 0,
-            status_applied: false,
-            revealed_diff: Default::default(),
-            state: FileGitState {
-                path: path.as_ref().to_string_lossy().into_owned(),
-                ..Default::default()
-            },
-        }
-    }
-}
+const DIFF_CONTEXT_LINES: usize = 3;
 
 pub(super) const STATUS_DEBOUNCE: Duration = Duration::from_millis(120);
 
@@ -218,8 +194,8 @@ impl From<&mut FileGit> for FileGitDiffProjected {
             if matches!(line.kind, DiffKind::Context) {
                 continue;
             }
-            let start = index.saturating_sub(FileGit::DIFF_CONTEXT_LINES);
-            let end = (index + FileGit::DIFF_CONTEXT_LINES + 1).min(lines.len());
+            let start = index.saturating_sub(DIFF_CONTEXT_LINES);
+            let end = (index + DIFF_CONTEXT_LINES + 1).min(lines.len());
             visible[start..end].fill(true);
         }
         for (start, end) in &file.revealed_diff.0 {
@@ -265,7 +241,7 @@ impl From<&mut FileGit> for FileGitDiffProjected {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::host::GitDiffSource;
+    use crate::GitDiffSource;
     use crate::host::repository::test_repo;
     use bevy_ecs::system::RunSystemOnce;
     use vmux_api::{BinEvent, UiStateFrame};
@@ -350,7 +326,7 @@ mod tests {
         let first_webview = app
             .world_mut()
             .spawn((
-                FileGit::new(&first, 3),
+                FileGit::from((&first, 3)),
                 GitDiffSource {
                     content: String::new(),
                     dirty: true,
@@ -359,7 +335,7 @@ mod tests {
             .id();
         let second_webview = app
             .world_mut()
-            .spawn((FileGit::new(&second, 5), GitDiffSource::default()))
+            .spawn((FileGit::from((&second, 5)), GitDiffSource::default()))
             .id();
 
         let deadline = Instant::now() + Duration::from_secs(5);
@@ -383,7 +359,7 @@ mod tests {
     #[test]
     fn status_result_is_bound_to_document_and_refresh_revision() {
         let mut app = App::new();
-        let mut file = FileGit::new("/repo/a.rs", 7);
+        let mut file = FileGit::from(("/repo/a.rs", 7));
         file.generation = 9;
         let entity = app.world_mut().spawn(file).id();
 
@@ -426,7 +402,7 @@ mod tests {
         })))
         .add_message::<TestReveal>()
         .add_systems(Update, (project_test_diff, reveal_test_diff).chain());
-        let entity = app.world_mut().spawn(FileGit::new("/repo/a.rs", 7)).id();
+        let entity = app.world_mut().spawn(FileGit::from(("/repo/a.rs", 7))).id();
         app.update();
         assert_eq!(
             app.world()
@@ -480,7 +456,7 @@ mod tests {
             .world_mut()
             .spawn((
                 FileUiStateUpdates::default(),
-                FileGit::new(&file, 1),
+                FileGit::from((&file, 1)),
                 GitDiffSource::default(),
                 vmux_ecs::PageMetadata {
                     url: format!("file://{}", file.to_string_lossy()),

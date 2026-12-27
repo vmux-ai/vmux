@@ -7,6 +7,7 @@ use bevy_ecs::system::SystemParam;
 use super::GitUpdateSet;
 use super::job::DiffJob;
 use super::repository::{BranchFilesCatalog, DiffSource};
+pub use crate::file_git::GitDiffSource;
 use branch_files::BranchFilesPlugin;
 pub(super) use branch_files::GitBranchFilesQuery;
 use requests::DiffRequestsPlugin;
@@ -39,12 +40,6 @@ impl Plugin for DiffPlugin {
         )
         .add_plugins((BranchFilesPlugin, DiffRequestsPlugin, DiffSyncPlugin));
     }
-}
-
-#[derive(Component, Clone, Debug, Default)]
-pub struct GitDiffSource {
-    pub content: String,
-    pub dirty: bool,
 }
 
 #[derive(Component, Clone)]

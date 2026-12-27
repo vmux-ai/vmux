@@ -14,7 +14,8 @@ use super::state::GitPageState;
 use crate::state::GitPanel;
 
 #[component]
-pub fn Page() -> Element {
+pub fn Page(#[props(default)] routes: crate::UiRoutes) -> Element {
+    use_context_provider(|| routes);
     use_theme();
     use_ui_state::<crate::state::GitUiState>();
     use_ui_state::<crate::review::GitReviewUiState>();

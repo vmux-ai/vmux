@@ -290,9 +290,11 @@ fn sync_url(
         ),
         Changed<GitPageControllerState>,
     >,
+    routes: Query<&crate::RouteCodec>,
 ) {
+    let routes = routes.iter().next().copied().unwrap_or_default();
     for (state, controller, mut page) in &mut pages {
-        if !crate::GitUrl(&page.url).is_page() {
+        if !crate::RouteMatch::from((routes, page.url.as_str())).0 {
             continue;
         }
         let Some(repository) = state.snapshot.repository.as_ref() else {
@@ -304,12 +306,14 @@ fn sync_url(
             GitPanel::Stash => Some(controller.selected_stash.as_str()),
             GitPanel::Files => None,
         };
-        let Some(url) = crate::GitPageUrl::from_view(
+        let Some(url) = crate::BuiltRoute::from((
+            routes,
             Path::new(&repository.repo_root),
             controller.focused_panel,
             selection,
-        )
-        .build() else {
+        ))
+        .0
+        else {
             continue;
         };
         let url = vmux_api::page_location::PageLocationUiState::from_url(&page.url).url(&url);

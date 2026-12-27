@@ -10,12 +10,12 @@ use vmux_ecs::{
     PageMetadata, UiEvent,
 };
 use vmux_feature::command::CommandBarWorkDirectory;
-use vmux_i18n::translate;
-use vmux_worktree::{
+use vmux_git::worktree::{
     CancelCheckout, CheckoutFailed, CheckoutPrepared, CheckoutTargetRevision,
     CheckoutWorkDirectory, CommitCheckout, ManagedWorktreeRoot, PreparedCheckout,
     SelectBranchCheckout,
 };
+use vmux_i18n::translate;
 
 use super::WorkspacePhase;
 use super::{Applied, Chosen, LauncherCheckout, PickerRevision, Pinned, Selection};

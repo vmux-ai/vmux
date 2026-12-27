@@ -12,7 +12,7 @@ categories = ["gui", "asynchronous"]
 [features]
 default = []
 records = ["bevy_ecs/serialize", "bevy_ecs/reflect_auto_register", "vmux_ecs/records"]
-contracts = ["dep:rkyv", "dep:serde_json", "dep:vmux_api", "vmux_ecs/contracts"]
+contracts = ["dep:percent-encoding", "dep:rkyv", "dep:serde_json", "dep:url", "dep:vmux_api", "dep:vmux_path", "vmux_ecs/contracts"]
 product = ["contracts", "vmux_api/product", "vmux_ecs/product"]
 ui = ["contracts", "vmux_ecs/ui"]
 store = ["dep:vmux_store"]
@@ -39,9 +39,11 @@ host = [
 bevy_app = { workspace = true }
 bevy_ecs = { workspace = true }
 bevy_reflect = { workspace = true }
+percent-encoding = { workspace = true, optional = true }
 rkyv = { workspace = true, optional = true }
 serde = { workspace = true }
 serde_json = { workspace = true, optional = true }
+url = { workspace = true, optional = true }
 uuid = { workspace = true }
 vmux_api = { version = "=0.0.35", path = "../../sdk/vmux_api", features = ["bevy"], optional = true }
 vmux_ecs = { version = "=0.0.35", path = "../../sdk/vmux_ecs" }
@@ -51,6 +53,9 @@ vmux_profile = { version = "=0.0.35", path = "../../sdk/vmux_profile", optional 
 vmux_store = { version = "=0.0.35", path = "../../sdk/vmux_store", optional = true }
 vmux_transport = { version = "=0.0.35", path = "../../sdk/vmux_transport", default-features = false, optional = true }
 vmux_workflow = { version = "=0.0.35", path = "../../sdk/vmux_workflow", default-features = false, optional = true }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+vmux_path = { version = "=0.0.35", path = "../../sdk/vmux_path", optional = true }
 
 [lints]
 workspace = true

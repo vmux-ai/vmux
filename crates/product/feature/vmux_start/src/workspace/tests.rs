@@ -3,10 +3,11 @@ use super::*;
 use std::path::Path;
 use std::time::Duration;
 use vmux_ecs::{OperationBundle, OperationTarget, OperationTargetRevision, UiEvent};
+use vmux_git::worktree;
+use vmux_git::worktree::{PreparedCheckout, SelectBranchCheckout};
 use vmux_store::Save;
 use vmux_store::snapshot::SaveEntity;
 use vmux_test::{TestCorePlugins, TestDriver, TestTempDir};
-use vmux_worktree::{PreparedCheckout, SelectBranchCheckout};
 
 #[derive(Resource, Default)]
 struct Published(CommandBarWorkspaceSelection);
@@ -40,7 +41,7 @@ impl Composers {
         app.add_plugins((
             bevy_app::TaskPoolPlugin::default(),
             TestCorePlugins,
-            vmux_worktree::JobsPlugin,
+            worktree::JobsPlugin,
             CheckoutPlugin,
             WorkspacePlugin,
         ))
@@ -323,7 +324,7 @@ fn a_pending_worktree_lease_suspends_the_launcher_io_task_until_ready() {
             world.get::<PreparedCheckout>(held).is_some()
         })
         .expect("held checkout was not prepared");
-    let repository = vmux_git::worktree::CheckoutInfo::try_from(composers.original.path()).unwrap();
+    let repository = worktree::CheckoutInfo::try_from(composers.original.path()).unwrap();
     let checkout = repository
         .worktree_registrations()
         .unwrap()
@@ -392,10 +393,9 @@ fn an_unheld_branch_prepares_a_checkout_without_changing_the_other_composer() {
     let published = &composers.app.world().resource::<Published>().0;
     assert!(!published.pending);
     assert!(published.error.is_empty(), "{}", published.error);
-    let selected =
-        vmux_git::worktree::CheckoutInfo::try_from(composers.cwd(composers.first)).unwrap();
+    let selected = worktree::CheckoutInfo::try_from(composers.cwd(composers.first)).unwrap();
     assert_eq!(selected.head_ref().unwrap(), "feature/selected");
-    let original = vmux_git::worktree::CheckoutInfo::try_from(composers.original.path()).unwrap();
+    let original = worktree::CheckoutInfo::try_from(composers.original.path()).unwrap();
     assert_eq!(selected.common_dir, original.common_dir);
     assert_eq!(original.head_ref().unwrap(), "main");
     assert_eq!(composers.cwd(composers.second), composers.original.path());

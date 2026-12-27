@@ -1,6 +1,5 @@
 use std::ffi::{OsString, c_void};
 use std::fs::{File, Metadata, OpenOptions};
-#[cfg(feature = "host")]
 use std::io;
 use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
 use std::os::windows::io::AsRawHandle;
@@ -44,6 +43,10 @@ impl GitPlatform for Host {
             u64::from(metadata.file_attributes()),
             metadata.creation_time(),
         )
+    }
+
+    fn file_identity(_metadata: &Metadata) -> Option<(u64, u64)> {
+        None
     }
 
     fn metadata_marker(metadata: &Metadata) -> (u64, u64, u64, i64, i64) {
@@ -90,6 +93,17 @@ impl GitPlatform for Host {
         let _ = unsafe { UnlockFileEx(file.as_raw_handle(), 0, 1, 0, &mut overlapped) };
     }
 
+    fn try_lock_exclusive(_file: &File) -> io::Result<bool> {
+        Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "file locking unsupported on this platform",
+        ))
+    }
+
+    fn file_descriptor_id(_file: &File) -> Option<String> {
+        None
+    }
+
     fn apply_regular_read_flags(options: &mut OpenOptions) {
         options.custom_flags(FILE_FLAG_OPEN_REPARSE_POINT);
     }
@@ -106,7 +120,6 @@ impl GitPlatform for Host {
         WindowsGitPath::from(target).index_path_spec()
     }
 
-    #[cfg(feature = "host")]
     fn rename_exclusive(source: &Path, destination: &Path) -> io::Result<()> {
         let src_wide = WindowsWidePath::from(source);
         let dst_wide = WindowsWidePath::from(destination);
@@ -156,6 +169,5 @@ unsafe extern "system" {
         number_of_bytes_to_unlock_high: u32,
         overlapped: *mut Overlapped,
     ) -> i32;
-    #[cfg(feature = "host")]
     fn MoveFileExW(existing_file_name: *const u16, new_file_name: *const u16, flags: u32) -> i32;
 }

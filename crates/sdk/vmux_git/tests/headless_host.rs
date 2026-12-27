@@ -1,5 +1,3 @@
-#![cfg(feature = "host")]
-
 use std::process::Command;
 use std::time::{Duration, Instant};
 
@@ -9,7 +7,7 @@ use bevy_ecs::prelude::*;
 use vmux_git::event::DiffKind;
 use vmux_git::worktree::CheckoutInfo;
 use vmux_git::{
-    GitHostPlugin, GitRepository, RepoInfoCache, RepositoryDiff, RepositoryProvisionCompleted,
+    GitPlugin, GitRepository, RepoInfoCache, RepositoryDiff, RepositoryProvisionCompleted,
     RepositoryProvisionOperation, RepositoryProvisionRequest,
 };
 
@@ -47,9 +45,8 @@ fn headless_git_host_provisions_watches_and_diffs_without_ui() {
     app.add_plugins((
         vmux_ecs::time::TimePlugin,
         vmux_ecs::UiIpcPlugin,
-        vmux_feature::RegistryPlugin,
         vmux_job::JobsPlugin,
-        GitHostPlugin,
+        GitPlugin,
     ))
     .init_resource::<ProvisionOutcomes>()
     .add_systems(bevy_app::Update, collect_outcomes);

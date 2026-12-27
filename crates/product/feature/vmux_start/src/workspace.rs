@@ -12,8 +12,8 @@ use vmux_ecs::layout::tab::{Tab, TabWorkspace};
 use vmux_ecs::{Cwd, PageMetadata, UiIpcEventPlugin, UiStateWrite};
 use vmux_feature::command::CommandBarWorkDirectory;
 #[cfg(test)]
-use vmux_worktree::CheckoutPlugin;
-use vmux_worktree::{CancelCheckout, CheckoutWorkDirectory, ManagedWorktreeRoot};
+use vmux_git::worktree::CheckoutPlugin;
+use vmux_git::worktree::{CancelCheckout, CheckoutWorkDirectory, ManagedWorktreeRoot};
 
 mod checkout;
 mod dialog;

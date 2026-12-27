@@ -2,7 +2,7 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_git::worktree::WorktreeCommand;
 
-use vmux_worktree::io::{
+use vmux_git::worktree::io::{
     BlockingResultData, BlockingResultFilter, Canonicalize, CanonicalizeOutcome, RunCommand,
     RunCommandOutcome,
 };

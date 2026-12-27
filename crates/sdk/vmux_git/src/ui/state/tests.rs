@@ -202,17 +202,7 @@ fn diff_chunks_survive_other_updates_before_the_next_document_frame() {
 #[cfg(feature = "ui")]
 #[test]
 fn a_loaded_diff_is_present_in_the_first_recovered_document_frame() {
-    let host = Rc::new(PreviewHost::default());
-    let mut page = vmux_page::PageDom::mount_with_host(
-        CachedDiffPreview,
-        vmux_page::Instance::default(),
-        host.binding(),
-    );
-    page.rebuild();
-    for _ in 0..4 {
-        page.flushed();
-        let _ = page.render();
-    }
+    let mut preview = DiffPreview::new();
     let state = GitUiState {
         snapshot: GitPageSnapshot {
             workspace: "/repo".to_string(),
@@ -231,18 +221,7 @@ fn a_loaded_diff_is_present_in_the_first_recovered_document_frame() {
         },
         ..Default::default()
     };
-    let frame =
-        vmux_api::UiStateFrame::<GitUiState, crate::state::GitUiStatePatch>::Snapshot(state);
-    let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&frame).unwrap();
-    for listener in host.0.borrow_mut().iter_mut() {
-        listener(&bytes);
-    }
-    for _ in 0..4 {
-        page.flushed();
-        let _ = page.render();
-    }
-    let recovered = page.rebuild();
-    let recovered = String::from_utf8_lossy(&recovered);
+    let recovered = preview.publish(state);
     assert!(recovered.contains("populated diff"));
     assert!(!recovered.contains("empty diff"));
 }

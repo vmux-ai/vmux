@@ -60,7 +60,7 @@ impl PluginGroup for DesktopAppPlugins {
             .add(vmux_editor::EditorPlugin)
             .add(crate::knowledge_page::KnowledgePage::plugin())
             .add(vmux_extension::ExtensionPlugin::default())
-            .add(vmux_git::GitPlugin)
+            .add(crate::git_page::GitPlugin)
             .add(vmux_gallery::GalleryPlugin)
             .add(crate::inspect_probe::VmuxInspectPlugin)
             .add(vmux_inspector::InspectorPlugin)

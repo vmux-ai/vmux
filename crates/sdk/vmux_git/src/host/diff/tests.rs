@@ -72,7 +72,7 @@ impl BranchReads {
             .world_mut()
             .spawn((
                 vmux_ecs::PageMetadata {
-                    url: crate::GIT_PAGE_URL.to_string(),
+                    url: crate::DEFAULT_ROUTE_PREFIX.to_string(),
                     ..Default::default()
                 },
                 crate::host::state::GitState {

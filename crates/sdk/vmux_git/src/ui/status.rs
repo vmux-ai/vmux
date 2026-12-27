@@ -1,6 +1,9 @@
 #![allow(non_snake_case)]
 
+use std::path::Path;
+
 use dioxus::prelude::*;
+use vmux_api::BuiltinIcon;
 use vmux_api::address::{AddressCrumb, AddressIntent, AddressOption, PageAddress};
 use vmux_ecs::event::space::ProjectActivateRequest;
 use vmux_ui::components::page_address::{PageBreadcrumbs, PageToolbar, ToolbarControl};
@@ -11,6 +14,7 @@ use vmux_ui::icon::LineIcon;
 
 use crate::event::*;
 use crate::state::{GitBranchCheckout, GitBranchCollection, GitCatalogProgress, GitPanel};
+use crate::{BuiltRoute, UiRoutes};
 
 #[component]
 pub(super) fn RepositoryHeader(
@@ -24,14 +28,15 @@ pub(super) fn RepositoryHeader(
     viewed_count: usize,
     viewed_total: u32,
 ) -> Element {
-    let address = HeaderAddress {
+    let routes = try_use_context::<UiRoutes>().unwrap_or_default();
+    let address = PageAddress::from(&HeaderAddress {
         repository: &repository,
         focused_panel,
         selected_branch: &selected_branch,
         selected_commit: &selected_commit,
         commits_progress,
-    }
-    .build();
+        routes,
+    });
     let toolbar = HeaderToolbar {
         repo_root: &repository.repo_root,
         focused_panel,
@@ -60,9 +65,45 @@ pub(super) fn RepositoryHeader(
                 AddressIntent::GitCatalogNext { catalog } => {
                     let _ = send(&GitCatalogNextRequest { catalog });
                 }
-                AddressIntent::Section { id } => {
-                    HeaderAddress::send_section(&id, &picker_root, &first_commit);
-                }
+                AddressIntent::Section { id } => match id.as_str() {
+                    "changes" => {
+                        let _ = send(&GitPanelSelectRequest {
+                            panel: GitPanel::Files,
+                        });
+                    }
+                    "branches" => {
+                        let _ = send(&GitBranchDiffSelectRequest);
+                    }
+                    "commits" if !first_commit.is_empty() => {
+                        let _ = send(&GitCommitSelectRequest {
+                            commit: first_commit.clone(),
+                        });
+                    }
+                    "commits" => {
+                        let _ = send(&GitPanelSelectRequest {
+                            panel: GitPanel::Commits,
+                        });
+                    }
+                    "stash" => {
+                        let _ = send(&GitPanelSelectRequest {
+                            panel: GitPanel::Stash,
+                        });
+                    }
+                    "browse-project" => {
+                        let _ = send(&GitRepositoryPickerRequest {
+                            path: picker_root.clone(),
+                        });
+                    }
+                    "local" | "remote" | "tags" => {
+                        let collection = match id.as_str() {
+                            "remote" => GitBranchCollection::Remote,
+                            "tags" => GitBranchCollection::Tags,
+                            _ => GitBranchCollection::Local,
+                        };
+                        let _ = send(&GitBranchCollectionSelectRequest { collection });
+                    }
+                    _ => {}
+                },
                 _ => {}
             },
         }
@@ -76,53 +117,21 @@ struct HeaderAddress<'a> {
     selected_branch: &'a str,
     selected_commit: &'a str,
     commits_progress: GitCatalogProgress,
+    routes: UiRoutes,
 }
 
-impl HeaderAddress<'_> {
-    fn build(&self) -> PageAddress {
-        let git_url =
-            crate::GitPageUrl::from_path(std::path::Path::new(&self.repository.repo_root))
-                .build()
-                .unwrap_or_else(|| crate::GIT_PAGE_URL.to_string());
-        let current_page = AddressOption {
-            label_key: "git-title".into(),
-            icon: Some(vmux_api::BuiltinIcon::GitBranch),
-            intent: Some(AddressIntent::Navigate { url: git_url }),
-            ..Default::default()
-        };
-        let mut address = PageAddress {
-            current: current_page.clone(),
-            contextual: vec![
-                current_page,
-                AddressOption {
-                    label_key: "editor-editor".into(),
-                    icon: Some(vmux_api::BuiltinIcon::Code),
-                    intent: Some(AddressIntent::Navigate {
-                        url: "file://".to_string(),
-                    }),
-                    ..Default::default()
-                },
-            ],
-            fixed: vec![self.panel_crumb()],
-            ..Default::default()
-        };
-        if let Some(crumb) = self.commit_crumb() {
-            address.fixed.push(crumb);
-        }
-        address
-    }
-
-    fn panel_crumb(&self) -> AddressCrumb {
-        let root = std::path::Path::new(&self.repository.repo_root);
-        let panel_label = match self.focused_panel {
+impl From<&HeaderAddress<'_>> for AddressCrumb {
+    fn from(header: &HeaderAddress<'_>) -> Self {
+        let root = Path::new(&header.repository.repo_root);
+        let panel_label = match header.focused_panel {
             GitPanel::Files => "git-changes",
             GitPanel::Branches => "git-branch-changes",
             GitPanel::Commits => "git-commits",
             GitPanel::Stash => "git-stashes",
         };
-        let selection = match self.focused_panel {
-            GitPanel::Branches => Some(self.selected_branch),
-            GitPanel::Commits => Some(self.selected_commit),
+        let selection = match header.focused_panel {
+            GitPanel::Branches => Some(header.selected_branch),
+            GitPanel::Commits => Some(header.selected_commit),
             GitPanel::Stash | GitPanel::Files => None,
         };
         let mut views = Vec::new();
@@ -133,15 +142,17 @@ impl HeaderAddress<'_> {
             (GitPanel::Stash, "git-stashes"),
         ] {
             let choice = match panel {
-                GitPanel::Branches => Some(if self.selected_branch.is_empty() {
-                    self.repository.branch.as_str()
+                GitPanel::Branches => Some(if header.selected_branch.is_empty() {
+                    header.repository.branch.as_str()
                 } else {
-                    self.selected_branch
+                    header.selected_branch
                 }),
-                GitPanel::Commits if !self.selected_commit.is_empty() => Some(self.selected_commit),
+                GitPanel::Commits if !header.selected_commit.is_empty() => {
+                    Some(header.selected_commit)
+                }
                 _ => None,
             };
-            if let Some(url) = crate::GitPageUrl::from_view(root, panel, choice).build() {
+            if let Some(url) = BuiltRoute::from((header.routes, root, panel, choice)).0 {
                 views.push(AddressOption {
                     label_key: label.into(),
                     icon: Some(panel.icon()),
@@ -150,12 +161,12 @@ impl HeaderAddress<'_> {
                 });
             }
         }
-        AddressCrumb {
+        Self {
             entry: AddressOption {
                 label_key: panel_label.into(),
-                icon: Some(self.focused_panel.icon()),
-                intent: crate::GitPageUrl::from_view(root, self.focused_panel, selection)
-                    .build()
+                icon: Some(header.focused_panel.icon()),
+                intent: BuiltRoute::from((header.routes, root, header.focused_panel, selection))
+                    .0
                     .map(|url| AddressIntent::Navigate { url }),
                 ..Default::default()
             },
@@ -163,102 +174,94 @@ impl HeaderAddress<'_> {
             ..Default::default()
         }
     }
+}
 
-    fn commit_crumb(&self) -> Option<AddressCrumb> {
-        if self.focused_panel != GitPanel::Commits {
-            return None;
+impl From<&HeaderAddress<'_>> for PageAddress {
+    fn from(header: &HeaderAddress<'_>) -> Self {
+        let root = Path::new(&header.repository.repo_root);
+        let git_url = BuiltRoute::from((header.routes, root))
+            .0
+            .unwrap_or_else(|| header.routes.root_url.to_string());
+        let current_page = AddressOption {
+            label_key: "git-title".into(),
+            icon: Some(BuiltinIcon::GitBranch),
+            intent: Some(AddressIntent::Navigate { url: git_url }),
+            ..Default::default()
+        };
+        let mut address = Self {
+            current: current_page.clone(),
+            contextual: vec![
+                current_page,
+                AddressOption {
+                    label_key: "editor-editor".into(),
+                    icon: Some(BuiltinIcon::Code),
+                    intent: Some(AddressIntent::Navigate {
+                        url: "file://".to_string(),
+                    }),
+                    ..Default::default()
+                },
+            ],
+            fixed: vec![AddressCrumb::from(header)],
+            ..Default::default()
+        };
+        if header.focused_panel != GitPanel::Commits {
+            return address;
         }
-        let root = std::path::Path::new(&self.repository.repo_root);
         let mut commits = Vec::new();
         let mut selected = None;
-        for commit in &self.repository.commits {
+        for commit in &header.repository.commits {
             let entry = AddressOption {
                 label: commit.short_sha.clone(),
                 title: commit.summary.clone(),
                 identity: commit.sha.clone(),
-                intent: crate::GitPageUrl::from_view(root, GitPanel::Commits, Some(&commit.sha))
-                    .build()
-                    .map(|url| AddressIntent::Navigate { url }),
+                intent: BuiltRoute::from((
+                    header.routes,
+                    root,
+                    GitPanel::Commits,
+                    Some(commit.sha.as_str()),
+                ))
+                .0
+                .map(|url| AddressIntent::Navigate { url }),
                 ..Default::default()
             };
-            if commit.sha == self.selected_commit {
+            if commit.sha == header.selected_commit {
                 selected = Some(entry.clone());
             }
             commits.push(entry);
         }
-        if selected.is_none() && !self.selected_commit.is_empty() {
+        if selected.is_none() && !header.selected_commit.is_empty() {
             let entry = AddressOption {
-                label: self.selected_commit.chars().take(7).collect(),
-                title: self.selected_commit.to_string(),
-                identity: self.selected_commit.to_string(),
-                intent: crate::GitPageUrl::from_view(
+                label: header.selected_commit.chars().take(7).collect(),
+                title: header.selected_commit.to_string(),
+                identity: header.selected_commit.to_string(),
+                intent: BuiltRoute::from((
+                    header.routes,
                     root,
                     GitPanel::Commits,
-                    Some(self.selected_commit),
-                )
-                .build()
+                    Some(header.selected_commit),
+                ))
+                .0
                 .map(|url| AddressIntent::Navigate { url }),
                 ..Default::default()
             };
             commits.insert(0, entry.clone());
             selected = Some(entry);
         }
-        let entry = selected?;
-        Some(AddressCrumb {
-            entry,
-            options: commits,
-            active: true,
-            pending: self.commits_progress.loading,
-            on_more: self
-                .commits_progress
-                .has_more
-                .then_some(AddressIntent::GitCatalogNext {
-                    catalog: GitCatalog::Commits,
-                }),
-            ..Default::default()
-        })
-    }
-
-    fn send_section(id: &str, picker_root: &str, first_commit: &str) {
-        match id {
-            "changes" => {
-                let _ = send(&GitPanelSelectRequest {
-                    panel: GitPanel::Files,
-                });
-            }
-            "branches" => {
-                let _ = send(&GitBranchDiffSelectRequest);
-            }
-            "commits" if !first_commit.is_empty() => {
-                let _ = send(&GitCommitSelectRequest {
-                    commit: first_commit.to_string(),
-                });
-            }
-            "commits" => {
-                let _ = send(&GitPanelSelectRequest {
-                    panel: GitPanel::Commits,
-                });
-            }
-            "stash" => {
-                let _ = send(&GitPanelSelectRequest {
-                    panel: GitPanel::Stash,
-                });
-            }
-            "browse-project" => {
-                let _ = send(&GitRepositoryPickerRequest {
-                    path: picker_root.to_string(),
-                });
-            }
-            "local" | "remote" | "tags" => {
-                let collection = match id {
-                    "remote" => GitBranchCollection::Remote,
-                    "tags" => GitBranchCollection::Tags,
-                    _ => GitBranchCollection::Local,
-                };
-                let _ = send(&GitBranchCollectionSelectRequest { collection });
-            }
-            _ => {}
+        if let Some(entry) = selected {
+            address.fixed.push(AddressCrumb {
+                entry,
+                options: commits,
+                active: true,
+                pending: header.commits_progress.loading,
+                on_more: header.commits_progress.has_more.then_some(
+                    AddressIntent::GitCatalogNext {
+                        catalog: GitCatalog::Commits,
+                    },
+                ),
+                ..Default::default()
+            });
         }
+        address
     }
 }
 

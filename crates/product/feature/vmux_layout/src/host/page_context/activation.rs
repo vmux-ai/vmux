@@ -6,7 +6,7 @@ use crate::tab::TabWorktree;
 use crate::worktree::{
     CheckoutFailed, CheckoutPrepared, CommitCheckout, PreparedCheckout, TabWorktreeReady,
 };
-use vmux_worktree::io::{
+use vmux_git::worktree::io::{
     BlockingResultData, BlockingResultFilter, CanonicalizeOutcome, IdentifyOutcome, InspectOutcome,
     RunCommandOutcome,
 };

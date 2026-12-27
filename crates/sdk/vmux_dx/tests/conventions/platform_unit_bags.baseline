@@ -18,5 +18,3 @@ crates/sdk/vmux_window/src/platform/fallback.rs|WindowPlatform::Platform
 crates/sdk/vmux_window/src/platform/linux.rs|WindowPlatform::Platform
 crates/sdk/vmux_window/src/platform/macos.rs|WindowPlatform::Platform
 crates/sdk/vmux_window/src/platform/windows.rs|WindowPlatform::Platform
-crates/sdk/vmux_worktree/src/platform/fallback.rs|WorktreePlatform::Host
-crates/sdk/vmux_worktree/src/platform/unix.rs|WorktreePlatform::Host
