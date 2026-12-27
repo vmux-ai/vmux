@@ -8,7 +8,7 @@ use super::{
     DebugCefFrameworkLinked, ProcessExists, ProcessKilled, ProcessTerminated, VmuxDataDir,
 };
 
-pub const PLATFORM_NAME: &'static str = "unsupported";
+pub const PLATFORM_NAME: &str = "unsupported";
 pub const SUPPORTS_MANAGER_PAGE: bool = false;
 pub const SUPPORTS_NATIVE_POPUPS: bool = false;
 
