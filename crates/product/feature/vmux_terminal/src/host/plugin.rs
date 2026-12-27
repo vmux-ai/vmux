@@ -101,6 +101,7 @@ impl Plugin for TerminalPlugin {
             super::highlight::HighlightPlugin,
             crate::snapshot::SnapshotPlugin,
             crate::theme::TerminalThemePlugin,
+            crate::grid::TerminalGridPlugin,
         ));
     }
 }
