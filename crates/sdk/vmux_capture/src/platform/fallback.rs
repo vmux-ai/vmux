@@ -10,7 +10,7 @@ use vmux_ecs::JobWake;
 use vmux_ecs::time::TimeWake;
 
 #[cfg(feature = "screenshots")]
-use super::{ScreenshotDelivered, ScreenshotErrorResponse};
+use super::ScreenshotDelivered;
 #[cfg(feature = "screenshots")]
 use crate::WakeFn;
 #[cfg(feature = "recording")]
@@ -18,7 +18,9 @@ use crate::recording::lifecycle::{OpenStage, OpenSubmissionOutcome, PendingOpen}
 #[cfg(all(feature = "recording", test))]
 use crate::recording::ports::TestOpenBackend;
 #[cfg(feature = "screenshots")]
-use crate::screenshots::{CaptureScreenshotRequest, ScreenshotBridge, ScreenshotStage};
+use crate::screenshots::{
+    CaptureScreenshotRequest, CaptureScreenshotResponse, ScreenshotBridge, ScreenshotStage,
+};
 
 #[derive(Default)]
 pub(crate) struct PlatformCapturePlugin {
@@ -89,11 +91,10 @@ fn start_screenshots(
         let _ = ScreenshotDelivered::from((
             &bridge.tx,
             &wake,
-            ScreenshotErrorResponse::from((
+            CaptureScreenshotResponse::from((
                 req.request_id,
                 "screenshots are only supported on macOS",
-            ))
-            .0,
+            )),
         ));
     }
 }

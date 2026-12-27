@@ -76,27 +76,25 @@ impl Completion {
 }
 
 #[cfg(feature = "screenshots")]
-pub(crate) struct ScreenshotErrorResponse(pub(crate) CaptureScreenshotResponse);
-
-#[cfg(feature = "screenshots")]
-impl From<([u8; 16], String)> for ScreenshotErrorResponse {
+impl From<([u8; 16], String)> for CaptureScreenshotResponse {
     fn from((request_id, message): ([u8; 16], String)) -> Self {
-        Self(CaptureScreenshotResponse {
+        Self {
             request_id,
             result: Err(message),
-        })
+        }
     }
 }
 
 #[cfg(feature = "screenshots")]
-impl From<([u8; 16], &str)> for ScreenshotErrorResponse {
+impl From<([u8; 16], &str)> for CaptureScreenshotResponse {
     fn from((request_id, message): ([u8; 16], &str)) -> Self {
         Self::from((request_id, message.to_string()))
     }
 }
 
 #[cfg(feature = "screenshots")]
-pub(crate) struct ScreenshotDelivered(pub(crate) ());
+#[derive(Clone, Copy)]
+pub(crate) struct ScreenshotDelivered;
 
 #[cfg(feature = "screenshots")]
 impl
@@ -117,7 +115,7 @@ impl
         if let Some(w) = wake {
             w();
         }
-        Self(())
+        Self
     }
 }
 
@@ -160,7 +158,8 @@ impl TryFrom<(&image::RgbaImage, u32)> for DownscaledPng {
 static RENAME_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
 #[cfg(feature = "recording")]
-pub(crate) struct ReplacedFile(pub(crate) ());
+#[derive(Clone, Copy)]
+pub(crate) struct ReplacedFile;
 
 #[cfg(feature = "recording")]
 impl TryFrom<(&Path, &Path)> for ReplacedFile {
@@ -168,10 +167,10 @@ impl TryFrom<(&Path, &Path)> for ReplacedFile {
 
     fn try_from((source, target): (&Path, &Path)) -> io::Result<Self> {
         match std::fs::rename(source, target) {
-            Ok(()) => Ok(Self(())),
+            Ok(()) => Ok(Self),
             Err(error) if error.kind() == io::ErrorKind::CrossesDevices => {
                 let _ = CopiedFile::try_from((source, target))?;
-                Ok(Self(()))
+                Ok(Self)
             }
             Err(error) => Err(error),
         }
@@ -179,7 +178,8 @@ impl TryFrom<(&Path, &Path)> for ReplacedFile {
 }
 
 #[cfg(feature = "recording")]
-pub(crate) struct CopiedFile(pub(crate) ());
+#[derive(Clone, Copy)]
+pub(crate) struct CopiedFile;
 
 #[cfg(feature = "recording")]
 impl TryFrom<(&Path, &Path)> for CopiedFile {
@@ -218,7 +218,7 @@ impl TryFrom<(&Path, &Path)> for CopiedFile {
         {
             return Err(error);
         }
-        Ok(Self(()))
+        Ok(Self)
     }
 }
 
