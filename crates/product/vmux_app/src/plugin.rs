@@ -42,6 +42,7 @@ impl PluginGroup for DesktopAppPlugins {
             .add(vmux_input::InputPlugin)
             .add(vmux_vault::VaultPlugin)
             .add(vmux_workflow::WorkflowPlugin)
+            .add(crate::workflow_page::WorkflowPagePlugin)
             .add(vmux_tasks::TasksPlugin)
             .add(vmux_annotation::AnnotationPlugin)
             .add(vmux_terminal::TerminalPlugin)

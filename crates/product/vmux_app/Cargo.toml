@@ -189,7 +189,7 @@ start = ["runtime", "dep:vmux_start", "vmux_start/host"]
 vault-core = ["ecs", "dep:vmux_vault"]
 vault = ["vault-core", "layout-runtime", "vmux_vault/host"]
 workflow-core = ["ecs", "dep:vmux_workflow"]
-workflow = ["workflow-core", "layout-runtime", "vmux_workflow/host"]
+workflow = ["workflow-core", "layout-runtime", "vmux_workflow/host", "vmux_workflow/ui", "vmux_contract/workflow"]
 tasks-core = ["ecs", "dep:vmux_tasks"]
 tasks = ["tasks-core", "layout-runtime", "session", "vmux_tasks/host"]
 annotation-core = ["ecs", "dep:vmux_annotation"]
@@ -251,7 +251,7 @@ vmux_team = { version = "=0.0.35", path = "../feature/vmux_team", default-featur
 vmux_terminal = { version = "=0.0.35", path = "../feature/vmux_terminal", optional = true }
 vmux_vault = { version = "=0.0.35", path = "../feature/vmux_vault", default-features = false, optional = true }
 vmux_tasks = { version = "=0.0.35", path = "../feature/vmux_tasks", default-features = false, optional = true }
-vmux_workflow = { version = "=0.0.35", path = "../feature/vmux_workflow", default-features = false, optional = true }
+vmux_workflow = { version = "=0.0.35", path = "../../sdk/vmux_workflow", default-features = false, optional = true }
 tokio = { workspace = true, optional = true }
 tracing = { workspace = true, optional = true }
 vmux_profile = { version = "=0.0.35", path = "../../sdk/vmux_profile", optional = true }

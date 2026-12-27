@@ -84,6 +84,7 @@ bridge = ["ecs", "page", "vmux_page/bridge"]
 db = ["ecs", "dep:vmux_db"]
 secret = ["ecs", "dep:vmux_secret"]
 typegen = ["dep:vmux_dx", "vmux_dx/typegen"]
+workflow = ["dep:vmux_workflow"]
 
 [dependencies]
 bevy_app = { workspace = true }
@@ -139,6 +140,7 @@ vmux_tui_dom = { version = "=0.0.35", path = "../vmux_tui_dom", optional = true 
 vmux_ui = { version = "=0.0.35", path = "../vmux_ui", default-features = false, optional = true }
 vmux_update = { version = "=0.0.35", path = "../vmux_update", optional = true }
 vmux_window = { version = "=0.0.35", path = "../vmux_window", optional = true }
+vmux_workflow = { version = "=0.0.35", path = "../vmux_workflow", default-features = false, optional = true }
 
 [dev-dependencies]
 bevy_ecs = { workspace = true }

@@ -124,6 +124,8 @@ mod inspect_probe;
 mod knowledge_page;
 #[cfg(feature = "desktop")]
 mod projects_page;
+#[cfg(feature = "desktop")]
+mod workflow_page;
 #[cfg(feature = "menu")]
 pub mod menu {
     pub use vmux_macro::menu;

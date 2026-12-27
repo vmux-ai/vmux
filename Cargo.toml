@@ -155,6 +155,7 @@ vmux_power = { version = "=0.0.35", path = "crates/sdk/vmux_power" }
 vmux_syntax = { version = "=0.0.35", path = "crates/sdk/vmux_syntax" }
 vmux_tray = { version = "=0.0.35", path = "crates/sdk/vmux_tray" }
 vmux_update = { version = "=0.0.35", path = "crates/sdk/vmux_update" }
+vmux_workflow = { version = "=0.0.35", path = "crates/sdk/vmux_workflow" }
 vmux_worktree = { version = "=0.0.35", path = "crates/sdk/vmux_worktree" }
 
 [profile.dev]

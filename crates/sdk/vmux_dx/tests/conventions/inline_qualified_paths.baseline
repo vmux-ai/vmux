@@ -977,9 +977,6 @@ crates/product/feature/vmux_vault/src/storage/status.rs|3
 crates/product/feature/vmux_vault/src/storage/sync.rs|10
 crates/product/feature/vmux_vault/src/storage/tests.rs|11
 crates/product/feature/vmux_vault/tests/shortcuts.rs|2
-crates/product/feature/vmux_workflow/src/host/runner.rs|3
-crates/product/feature/vmux_workflow/src/host/session.rs|3
-crates/product/feature/vmux_workflow/src/lib.rs|1
 crates/product/vmux_app/src/bin/vmux_service.rs|14
 crates/product/vmux_app/src/host_runtime.rs|5
 crates/product/vmux_app/src/mobile.rs|2

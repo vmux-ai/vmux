@@ -119,6 +119,8 @@ pub use vmux_ui::nav;
 pub use vmux_update as update;
 #[cfg(feature = "window")]
 pub use vmux_window as window;
+#[cfg(feature = "workflow")]
+pub use vmux_workflow as workflow;
 #[cfg(any(feature = "web", feature = "ui-bridge"))]
 pub use web::{WebConfig, WebDocument, WebPlugin, WebRequest, WebResponder, WebServer, WebSet};
 
