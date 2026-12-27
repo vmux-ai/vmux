@@ -1,0 +1,8 @@
+(
+    version: 1,
+    workspace_id: "ws-truncated-v1",
+    title: "Truncated Power Loss Snapshot",
+    panes: [
+        (
+            pane_id: "pane-partial-1",
+            title: "Cut off mid-wri
