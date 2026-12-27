@@ -3,7 +3,6 @@ vmux_ecs|UiPlugin
 vmux_feature|FeatureHostPlugin
 vmux_git|GitHostPlugin
 vmux_git|GitTuiPlugin
-vmux_http|WebPlugin
 vmux_page|MobilePlugin
 vmux_page|PageHostPlugin
 vmux_window|WindowHostPlugin

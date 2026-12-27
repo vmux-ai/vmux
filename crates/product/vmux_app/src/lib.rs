@@ -54,10 +54,6 @@ pub use vmux_git as git;
 pub use vmux_history as history;
 #[cfg(feature = "http-server")]
 pub use vmux_http as http;
-#[cfg(feature = "web")]
-pub use vmux_http::{
-    WebConfig, WebDocument, WebPlugin, WebRequest, WebResponder, WebServer, WebSet,
-};
 #[cfg(feature = "capture")]
 pub use vmux_input as input;
 #[cfg(feature = "inspect")]
@@ -84,6 +80,10 @@ pub use vmux_quic as quic;
 pub use vmux_remote as remote;
 #[cfg(feature = "runner")]
 pub use vmux_runner as runner;
+#[cfg(feature = "web")]
+pub use vmux_sdk::{
+    WebConfig, WebDocument, WebPlugin, WebRequest, WebResponder, WebServer, WebSet,
+};
 #[cfg(any(feature = "service", feature = "service-core"))]
 pub use vmux_service as service;
 #[cfg(any(feature = "session", feature = "session-core"))]

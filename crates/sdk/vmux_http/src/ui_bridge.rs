@@ -3,25 +3,23 @@ use std::time::Duration;
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::{
-    ChildOf, Commands, Component, Entity, IntoScheduleConfigs, MessageWriter, On, Query, Res, With,
-    Without,
+    Add, ChildOf, Commands, Component, Entity, EntityEvent, IntoScheduleConfigs, MessageWriter, On,
+    Query, Res, Resource, With, Without,
 };
 use vmux_api::{BinEvent, PageReady};
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, DeadlineReached, TimePlugin};
 use vmux_ecs::{
-    Shutdown, ShutdownSet, UiEmitJsonEvent, UiIpcEpoch, UiIpcGeneration, UiIpcNavigationRevision,
-    UiReceiveRaw,
+    RegisteredUiPermissions, Shutdown, ShutdownSet, UiEmitJsonEvent, UiIpcEpoch, UiIpcGeneration,
+    UiIpcNavigationRevision, UiIpcSet, UiReceiveRaw,
 };
 
-use crate::web::WebSet;
 use crate::{
     HeaderName, HeaderValue, HttpCall, HttpResponder, HttpResponse, HttpServerSet, Method,
     StatusCode,
 };
 
-use ops::EventBodyDecoder;
-pub(crate) use ops::attach_session;
-pub use ops::{WebSession, WebSessionOps};
+use ops::{EventBodyDecoder, attach_session};
+pub use ops::{WebSession, WebSessionConfig, WebSessionOps};
 pub use poll::WebSessionOutbox;
 use poll::{MAX_OUTBOX_FRAMES, PollPayload};
 
@@ -41,22 +39,42 @@ struct PendingUiPoll {
     origin: Option<String>,
 }
 
+#[vmux_ecs::system_set]
+pub enum WebSessionSet {
+    Serve,
+}
+
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct SessionPluginInstalled;
+
 #[derive(Clone, Copy, Debug, Default)]
-pub(crate) struct WebSessionPlugin;
+pub struct WebSessionPlugin;
 
 impl Plugin for WebSessionPlugin {
+    fn is_unique(&self) -> bool {
+        false
+    }
+
     fn build(&self, app: &mut App) {
-        app.add_plugins(DeadlinePlugin::<PollTimeout>::default())
+        if app.world().contains_resource::<SessionPluginInstalled>() {
+            return;
+        }
+        app.init_resource::<SessionPluginInstalled>()
+            .configure_sets(
+                Update,
+                WebSessionSet::Serve
+                    .in_set(HttpServerSet::Serve)
+                    .before(UiIpcSet::Dispatch),
+            )
+            .add_plugins(DeadlinePlugin::<PollTimeout>::default())
             .add_message::<UiReceiveRaw>()
+            .add_observer(attach_session_on_add)
             .add_observer(capture_emit)
             .add_observer(on_poll_timeout)
             .add_systems(
                 Update,
                 (
-                    serve
-                        .in_set(HttpServerSet::Serve)
-                        .before(WebSet::Dispatch)
-                        .before(vmux_ecs::UiIpcSet::Dispatch),
+                    serve.in_set(WebSessionSet::Serve),
                     flush_pending_polls
                         .after(HttpServerSet::Serve)
                         .before(HttpServerSet::Reap),
@@ -71,6 +89,19 @@ impl Plugin for WebSessionPlugin {
             "WebSessionPlugin requires TimePlugin"
         );
     }
+}
+
+fn attach_session_on_add(
+    trigger: On<Add<WebSessionConfig>>,
+    configs: Query<&WebSessionConfig>,
+    registered: Option<Res<RegisteredUiPermissions>>,
+    mut commands: Commands,
+) {
+    let entity = trigger.event_target();
+    let Ok(config) = configs.get(entity) else {
+        return;
+    };
+    attach_session(entity, config, registered.as_deref(), &mut commands);
 }
 
 struct BridgeResponse(HttpResponse);

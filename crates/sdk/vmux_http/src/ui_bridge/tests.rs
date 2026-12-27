@@ -9,11 +9,11 @@ use vmux_ecs::time::Clock;
 use vmux_ecs::{UiEvent, UiPlugin, UiStateWriter, UiSurface};
 
 use super::ops::TOKEN_HEADER;
-use super::{WebSessionOps, WebSessionOutbox};
+use super::{WebSessionConfig, WebSessionOps, WebSessionOutbox, WebSessionPlugin};
 use crate::{
-    HeaderName, HeaderValue, HttpCall, HttpRequest, HttpResponder, HttpResponse, Method, StatusCode,
+    HeaderName, HeaderValue, HttpCall, HttpRequest, HttpResponder, HttpResponse, HttpServer,
+    HttpServerPlugin, Method, StatusCode, TokioRuntimePlugin,
 };
-use crate::{HttpServerPlugin, TokioRuntimePlugin, WebPlugin};
 
 #[vmux_api::ui_state(Default, Eq)]
 struct BridgeTestState {
@@ -95,7 +95,7 @@ fn http_bridge_enforces_token_host_origin_and_round_trips_events() {
         vmux_ecs::time::TimePlugin,
         vmux_ecs::UiIpcPlugin,
         UiPlugin::<BridgeTestState, BridgeBumpEvent>::default(),
-        WebPlugin::default(),
+        WebSessionPlugin,
     ))
     .init_resource::<Total>()
     .add_observer(on_bump);
@@ -267,7 +267,7 @@ fn http_bridge_long_poll_wakes_on_emit_and_times_out_on_deadline() {
         vmux_ecs::time::TimePlugin,
         vmux_ecs::UiIpcPlugin,
         UiPlugin::<BridgeTestState, BridgeBumpEvent>::default(),
-        WebPlugin::default(),
+        WebSessionPlugin,
     ))
     .insert_resource(Clock::fake(1_000));
     let page = app
@@ -339,7 +339,7 @@ fn http_bridge_enforces_strict_host_remote_cors_waiter_cap_and_shutdown_drain() 
         vmux_ecs::time::TimePlugin,
         vmux_ecs::UiIpcPlugin,
         UiPlugin::<BridgeTestState, BridgeBumpEvent>::default(),
-        WebPlugin::default(),
+        WebSessionPlugin,
     ))
     .insert_resource(Clock::fake(1_000));
     let page = app
@@ -435,9 +435,16 @@ fn declarative_bind_spawns_page_and_auto_grants_ui_plugin_permissions() {
             vmux_ecs::time::TimePlugin,
             vmux_ecs::UiIpcPlugin,
             UiPlugin::<BridgeTestState, BridgeBumpEvent>::default(),
-            WebPlugin::bind("127.0.0.1:0".parse().unwrap()).title("Counter"),
+            WebSessionPlugin,
         ))
         .add_observer(on_bump);
+    app.world_mut().spawn((
+        HttpServer::bind("127.0.0.1:0".parse().unwrap()),
+        WebSessionConfig {
+            title: String::from("Counter"),
+            ..Default::default()
+        },
+    ));
     app.update();
 
     let token = {

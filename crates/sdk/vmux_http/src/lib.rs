@@ -15,13 +15,13 @@ use server::ServerLauncher;
 use tokio::runtime::Handle;
 use tokio::sync::watch;
 #[cfg(feature = "ui-bridge")]
-pub use ui_bridge::{WebSession, WebSessionOps, WebSessionOutbox};
+pub use ui_bridge::{
+    WebSession, WebSessionConfig, WebSessionOps, WebSessionOutbox, WebSessionPlugin, WebSessionSet,
+};
 use vmux_channel::{AsyncChannelPlugin, ChannelWake, SpawnReceiver};
 use vmux_ecs::{Shutdown, ShutdownBarrier, ShutdownComplete, ShutdownPlugin, ShutdownSet};
 use vmux_task::TokioTask;
 pub use vmux_task::{TokioRuntime, TokioRuntimePlugin};
-#[cfg(any(feature = "web", feature = "ui-bridge"))]
-pub use web::{WebConfig, WebDocument, WebPlugin, WebRequest, WebResponder, WebServer, WebSet};
 
 #[cfg(feature = "client")]
 pub mod client;
@@ -31,8 +31,6 @@ mod server;
 mod tests;
 #[cfg(feature = "ui-bridge")]
 mod ui_bridge;
-#[cfg(any(feature = "web", feature = "ui-bridge"))]
-mod web;
 
 pub(crate) type IncomingRequest = (ChildOf, HttpCall, HttpResponder);
 

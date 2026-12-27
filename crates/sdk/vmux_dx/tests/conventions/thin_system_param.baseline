@@ -11,7 +11,6 @@ crates/sdk/vmux_feature/src/composition.rs::Features
 crates/sdk/vmux_feature/src/registry.rs::RegisteredBindings
 crates/sdk/vmux_flag/src/query.rs::Flags
 crates/sdk/vmux_flag/src/sync.rs::FailureSink
-crates/sdk/vmux_http/src/web.rs::WebResponder
 crates/sdk/vmux_store/src/validate.rs::StoreValidators
 crates/sdk/vmux_time/src/rate_limit.rs::RateLimiters
 crates/sdk/vmux_tool/src/cli_bridge.rs::CliResponder

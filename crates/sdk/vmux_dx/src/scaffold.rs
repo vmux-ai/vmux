@@ -78,6 +78,7 @@ const WEB_MAIN: &str = r#"use std::net::SocketAddr;
 
 use bevy_ecs::prelude::*;
 use dioxus::prelude::*;
+use vmux_sdk::http::Method;
 use vmux_sdk::prelude::*;
 
 fn main() {
@@ -101,7 +102,7 @@ impl Plugin for WebAppPlugin {
 
 fn handle_request(trigger: On<WebRequest>, mut web: WebResponder) {
     let req = trigger.event();
-    if req.is_get("/") {
+    if req.method == Method::GET && req.path == "/" {
         web.page(req.entity, rsx! { HomePage {} });
     }
 }

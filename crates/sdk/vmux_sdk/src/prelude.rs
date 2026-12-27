@@ -13,6 +13,8 @@ pub use bevy_app::{
 
 #[cfg(feature = "jobs")]
 pub use crate::platform::*;
+#[cfg(any(feature = "web", feature = "ui-bridge"))]
+pub use crate::{WebPlugin, WebRequest, WebResponder};
 #[cfg(feature = "acl")]
 pub use vmux_acl::{
     AclAuditEvent, AclDecision, AclEvaluated, AclPlugin, AclSet, CapabilityGrant, CapabilityId,
@@ -129,8 +131,6 @@ pub use vmux_hotkey::{
 };
 #[cfg(feature = "ui-bridge")]
 pub use vmux_http::WebSession;
-#[cfg(any(feature = "web", feature = "ui-bridge"))]
-pub use vmux_http::{WebPlugin, WebRequest, WebResponder};
 #[cfg(feature = "inspect")]
 pub use vmux_inspect::{
     ExportInspectJsonRequest, InspectEntitySummary, InspectEventRecord, InspectOverlayPlugin,

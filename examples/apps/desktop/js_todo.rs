@@ -1,10 +1,11 @@
 use std::net::SocketAddr;
 
 use bevy_ecs::prelude::*;
+use vmux_sdk::WebSet;
 use vmux_sdk::ecs::{UiEvent, UiIpcReady, UiIpcSet, UiPlugin, UiStateWriter};
 use vmux_sdk::http::{
     HeaderName, HeaderValue, HttpCall, HttpResponder, HttpResponse, HttpServerBound, Method,
-    StatusCode, WebSession, WebSessionOps, WebSet,
+    StatusCode, WebSession, WebSessionOps,
 };
 use vmux_sdk::prelude::*;
 

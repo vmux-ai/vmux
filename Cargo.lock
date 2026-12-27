@@ -9890,8 +9890,6 @@ dependencies = [
  "bevy_app",
  "bevy_ecs",
  "bytes",
- "dioxus",
- "dioxus-ssr",
  "http",
  "http-body-util",
  "hyper",
@@ -10465,6 +10463,8 @@ version = "0.0.35"
 dependencies = [
  "bevy_app",
  "bevy_ecs",
+ "dioxus",
+ "dioxus-ssr",
  "rkyv",
  "serde",
  "vmux_acl",

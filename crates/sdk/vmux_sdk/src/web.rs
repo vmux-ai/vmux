@@ -1,12 +1,6 @@
 use std::net::SocketAddr;
 
-use crate::{
-    HeaderName, HttpCall, HttpRequest, HttpResponder, HttpResponse, HttpServer, HttpServerPlugin,
-    HttpServerSet, Method, StatusCode, TokioRuntimePlugin,
-};
 use bevy_app::{App, Plugin, Startup, Update};
-#[cfg(feature = "ui-bridge")]
-use bevy_ecs::prelude::Res;
 use bevy_ecs::prelude::{
     ChildOf, Commands, Component, Entity, EntityEvent, IntoScheduleConfigs, Name, Query, Single,
     With, Without,
@@ -16,6 +10,12 @@ use bevy_ecs::system::SystemParam;
 #[cfg(feature = "web")]
 use dioxus::prelude::Element;
 use serde::Serialize;
+use vmux_http::{
+    HeaderName, HttpCall, HttpRequest, HttpResponder, HttpResponse, HttpServer, HttpServerPlugin,
+    HttpServerSet, Method, StatusCode, TokioRuntimePlugin,
+};
+#[cfg(feature = "ui-bridge")]
+use vmux_http::{WebSessionConfig, WebSessionPlugin, WebSessionSet};
 
 #[cfg(all(test, feature = "web"))]
 mod tests;
@@ -39,7 +39,10 @@ impl WebPlugin {
 
     pub fn bind(addr: SocketAddr) -> Self {
         Self {
-            config: Some(WebConfig::bind(addr)),
+            config: Some(WebConfig {
+                addr,
+                ..WebConfig::default()
+            }),
         }
     }
 
@@ -114,21 +117,28 @@ impl Plugin for WebPlugin {
         } else {
             app.world_mut().spawn((Name::new("Web config"), config));
         }
+        #[cfg(feature = "ui-bridge")]
+        app.add_plugins(WebSessionPlugin).configure_sets(
+            Update,
+            (WebSet::Dispatch, WebSet::Route, WebSet::Fallback)
+                .chain()
+                .in_set(HttpServerSet::Serve)
+                .after(WebSessionSet::Serve),
+        );
+        #[cfg(not(feature = "ui-bridge"))]
         app.configure_sets(
             Update,
             (WebSet::Dispatch, WebSet::Route, WebSet::Fallback)
                 .chain()
                 .in_set(HttpServerSet::Serve),
-        )
-        .add_systems(
+        );
+        app.add_systems(
             Update,
             (
                 (dispatch, ApplyDeferred).chain().in_set(WebSet::Dispatch),
                 fallback.in_set(WebSet::Fallback),
             ),
         );
-        #[cfg(feature = "ui-bridge")]
-        app.add_plugins(crate::ui_bridge::WebSessionPlugin);
         if self.config.is_some() {
             app.add_systems(Startup, bind_server);
         }
@@ -197,39 +207,6 @@ impl Default for WebConfig {
     }
 }
 
-impl WebConfig {
-    pub fn bind(addr: SocketAddr) -> Self {
-        Self {
-            addr,
-            ..Default::default()
-        }
-    }
-
-    pub fn title(mut self, title: impl Into<String>) -> Self {
-        self.title = title.into();
-        self
-    }
-
-    pub fn stylesheet(mut self, css: impl Into<String>) -> Self {
-        self.stylesheet = Some(css.into());
-        self
-    }
-
-    pub fn document(&self, body: impl Into<String>) -> WebDocument {
-        WebDocument {
-            title: self.title.clone(),
-            stylesheet: self.stylesheet.clone(),
-            body: body.into(),
-            status: StatusCode::OK,
-        }
-    }
-
-    #[cfg(feature = "web")]
-    pub fn render_element(&self, element: Element) -> HttpResponse {
-        WebDocument::render(&self.title, self.stylesheet.as_deref(), element)
-    }
-}
-
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct WebDocument {
     pub title: String,
@@ -238,70 +215,63 @@ pub struct WebDocument {
     pub status: StatusCode,
 }
 
-impl WebDocument {
-    pub fn new(title: impl Into<String>, body: impl Into<String>) -> Self {
+impl Default for WebDocument {
+    fn default() -> Self {
         Self {
-            title: title.into(),
+            title: String::new(),
             stylesheet: None,
-            body: body.into(),
+            body: String::new(),
             status: StatusCode::OK,
         }
     }
+}
 
-    pub fn stylesheet(mut self, css: impl Into<String>) -> Self {
-        self.stylesheet = Some(css.into());
-        self
+impl From<(&WebConfig, String)> for WebDocument {
+    fn from((config, body): (&WebConfig, String)) -> Self {
+        Self {
+            title: config.title.clone(),
+            stylesheet: config.stylesheet.clone(),
+            body,
+            status: StatusCode::OK,
+        }
     }
+}
 
-    pub fn status(mut self, status: StatusCode) -> Self {
-        self.status = status;
-        self
+impl From<(&WebConfig, &str)> for WebDocument {
+    fn from((config, body): (&WebConfig, &str)) -> Self {
+        Self::from((config, body.to_string()))
     }
+}
 
-    pub fn html(title: &str, stylesheet: Option<&str>, body: &str) -> HttpResponse {
-        Self::with_security_headers(HttpResponse::html(
-            StatusCode::OK,
-            Self::format_html(title, stylesheet, body),
-        ))
-    }
-
-    #[cfg(feature = "web")]
-    pub fn render(title: &str, stylesheet: Option<&str>, element: Element) -> HttpResponse {
-        let body = dioxus_ssr::render_element(element);
-        Self::html(title, stylesheet, &body)
-    }
-
-    pub fn into_html(self) -> String {
-        Self::format_html(&self.title, self.stylesheet.as_deref(), &self.body)
-    }
-
-    pub fn into_response(self) -> HttpResponse {
-        let status = self.status;
-        Self::with_security_headers(HttpResponse::html(status, self.into_html()))
-    }
-
-    fn with_security_headers(response: HttpResponse) -> HttpResponse {
-        response
-            .with_header(HeaderName::from_static("x-content-type-options"), "nosniff")
-            .with_header(HeaderName::from_static("x-frame-options"), "DENY")
-    }
-
-    fn format_html(title: &str, stylesheet: Option<&str>, body: &str) -> String {
-        let escaped_title = title
+impl From<WebDocument> for String {
+    fn from(document: WebDocument) -> Self {
+        let escaped_title = document
+            .title
             .replace('&', "&amp;")
             .replace('<', "&lt;")
             .replace('>', "&gt;");
-        match stylesheet.filter(|css| !css.is_empty()) {
+        match document.stylesheet.as_deref().filter(|css| !css.is_empty()) {
             Some(css) => {
                 let safe_css = css.replace("</", "<\\/");
                 format!(
-                    "<!doctype html><html><head><meta charset=\"utf-8\"><title>{escaped_title}</title><style>{safe_css}</style></head><body>{body}</body></html>"
+                    "<!doctype html><html><head><meta charset=\"utf-8\"><title>{escaped_title}</title><style>{safe_css}</style></head><body>{}</body></html>",
+                    document.body
                 )
             }
             None => format!(
-                "<!doctype html><html><head><meta charset=\"utf-8\"><title>{escaped_title}</title></head><body>{body}</body></html>"
+                "<!doctype html><html><head><meta charset=\"utf-8\"><title>{escaped_title}</title></head><body>{}</body></html>",
+                document.body
             ),
         }
+    }
+}
+
+impl From<WebDocument> for HttpResponse {
+    fn from(document: WebDocument) -> Self {
+        let status = document.status;
+        HttpResponse::html(status, String::from(document))
+            .with_header(HeaderName::from_static("x-content-type-options"), "nosniff")
+            .with_header(HeaderName::from_static("x-frame-options"), "DENY")
     }
 }
 
@@ -314,54 +284,26 @@ pub struct WebRequest {
     pub query: Option<String>,
 }
 
-impl WebRequest {
-    pub fn method(&self) -> &Method {
-        &self.method
-    }
-
-    pub fn path(&self) -> &str {
-        &self.path
-    }
-
-    pub fn query(&self) -> Option<&str> {
-        self.query.as_deref()
-    }
-
-    pub fn is_get(&self, path: &str) -> bool {
-        self.method == Method::GET && self.path == path
-    }
-
-    pub fn is_post(&self, path: &str) -> bool {
-        self.method == Method::POST && self.path == path
-    }
-
-    pub fn is_route(&self, method: Method, path: &str) -> bool {
-        self.method == method && self.path == path
-    }
-}
-
 #[derive(SystemParam)]
 pub struct WebResponder<'w, 's> {
     config: Single<'w, 's, &'static WebConfig>,
-    requests: Query<'w, 's, (&'static HttpCall, &'static mut HttpResponder)>,
+    requests: Query<'w, 's, &'static HttpCall>,
+    responders: Query<'w, 's, &'static mut HttpResponder>,
 }
 
 impl WebResponder<'_, '_> {
     pub fn request(&self, entity: Entity) -> Option<&HttpRequest> {
-        self.requests
-            .get(entity)
-            .ok()
-            .map(|(request, _)| &request.0)
+        self.requests.get(entity).ok().map(|call| &call.0)
     }
 
     pub fn is_responded(&self, entity: Entity) -> bool {
-        self.requests
+        self.responders
             .get(entity)
-            .map_or(true, |(_, responder)| responder.tx.is_none())
+            .map_or(true, |responder| responder.tx.is_none())
     }
 
     pub fn respond(&mut self, entity: Entity, response: HttpResponse) -> bool {
-        let Ok((_, mut responder)) = self.requests.get_mut(entity) else {
+        let Ok(mut responder) = self.responders.get_mut(entity) else {
             return false;
         };
         let Some(tx) = responder.tx.take() else {
@@ -386,23 +328,24 @@ impl WebResponder<'_, '_> {
             return false;
         }
         let body = dioxus_ssr::render_element(element);
-        let document = self.config.document(body).status(status);
-        self.respond(entity, document.into_response())
+        let mut document = WebDocument::from((*self.config, body));
+        document.status = status;
+        self.respond(entity, HttpResponse::from(document))
     }
 
     pub fn html(&mut self, entity: Entity, body: impl AsRef<str>) -> bool {
         if self.is_responded(entity) {
             return false;
         }
-        let document = self.config.document(body.as_ref());
-        self.respond(entity, document.into_response())
+        let document = WebDocument::from((*self.config, body.as_ref()));
+        self.respond(entity, HttpResponse::from(document))
     }
 
     pub fn document(&mut self, entity: Entity, document: WebDocument) -> bool {
         if self.is_responded(entity) {
             return false;
         }
-        self.respond(entity, document.into_response())
+        self.respond(entity, HttpResponse::from(document))
     }
 
     pub fn json<T: Serialize>(&mut self, entity: Entity, value: &T) -> bool {
@@ -444,19 +387,21 @@ impl WebResponder<'_, '_> {
 struct Dispatched;
 
 #[cfg(feature = "ui-bridge")]
-fn bind_server(
-    config: Single<&WebConfig>,
-    registered: Option<Res<vmux_ecs::RegisteredUiPermissions>>,
-    mut commands: Commands,
-) {
-    let server = commands
-        .spawn((
-            Name::new(config.title.clone()),
-            HttpServer::bind(config.addr),
-            WebServer,
-        ))
-        .id();
-    crate::ui_bridge::attach_session(server, &config, registered.as_deref(), &mut commands);
+fn bind_server(config: Single<&WebConfig>, mut commands: Commands) {
+    commands.spawn((
+        Name::new(config.title.clone()),
+        HttpServer::bind(config.addr),
+        WebServer,
+        WebSessionConfig {
+            title: config.title.clone(),
+            page_url: config.page_url,
+            permissions: config.permissions,
+            token: config.token.clone(),
+            allowed_origins: config.allowed_origins.clone(),
+            allow_remote: config.allow_remote,
+            max_event_bytes: config.max_event_bytes,
+        },
+    ));
 }
 
 #[cfg(not(feature = "ui-bridge"))]

@@ -15,7 +15,7 @@ default = ["ecs"]
 desktop = ["window-native", "ui", "menu-native", "query", "store", "clipboard", "watch"]
 mobile = ["ecs", "page-host", "ui", "vmux_page/mobile"]
 mobile-native = ["mobile", "vmux_page/mobile-native"]
-web = ["http-server", "runner", "ui", "vmux_http/web"]
+web = ["http-server", "runner", "ui", "dep:bevy_ecs", "dep:dioxus", "dep:dioxus-ssr", "dep:serde"]
 tui = ["ecs", "runner", "dep:vmux_tui_dom"]
 server = ["http-server", "quic-server", "runner", "store", "jobs"]
 ecs = ["dep:vmux_ecs", "dep:vmux_time", "dep:vmux_channel", "dep:vmux_task"]
@@ -40,7 +40,7 @@ query = ["ecs", "jobs", "dep:vmux_query"]
 store = ["ecs", "dep:vmux_store"]
 runner = ["ecs", "dep:vmux_runner"]
 http-server = ["ecs", "dep:vmux_http"]
-ui-bridge = ["http-server", "contracts", "runner", "vmux_ecs/ui", "vmux_http/ui-bridge"]
+ui-bridge = ["http-server", "contracts", "runner", "dep:bevy_ecs", "vmux_ecs/ui", "vmux_http/ui-bridge"]
 quic-server = ["ecs", "dep:vmux_quic"]
 menu = ["ecs", "dep:vmux_menu"]
 menu-native = ["menu", "vmux_menu/native"]
@@ -87,6 +87,9 @@ typegen = ["dep:vmux_typegen"]
 
 [dependencies]
 bevy_app = { workspace = true }
+bevy_ecs = { workspace = true, optional = true }
+dioxus = { workspace = true, optional = true }
+dioxus-ssr = { workspace = true, optional = true }
 rkyv = { workspace = true, optional = true }
 serde = { workspace = true, optional = true }
 vmux_macro = { version = "=0.0.35", path = "../vmux_macro" }

@@ -14,15 +14,12 @@ categories = ["web-programming::http-server", "asynchronous"]
 default = []
 client = ["dep:rustls", "dep:url", "dep:webpki-roots"]
 client-async = ["client", "dep:tokio-rustls"]
-web = ["dep:dioxus", "dep:dioxus-ssr"]
 ui-bridge = ["vmux_ecs/ui", "dep:vmux_api", "dep:uuid"]
 
 [dependencies]
 bevy_app = { workspace = true }
 bevy_ecs = { workspace = true }
 bytes = { workspace = true }
-dioxus = { workspace = true, optional = true }
-dioxus-ssr = { workspace = true, optional = true }
 http = { workspace = true }
 http-body-util = { workspace = true }
 hyper = { workspace = true }
