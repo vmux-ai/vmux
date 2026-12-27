@@ -1,6 +1,5 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::fs;
-use std::path::{Path, PathBuf};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -10,21 +9,15 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::reflect::AppTypeRegistry;
 use bevy_reflect::Reflect;
 use bevy_world_serialization::DynamicWorldBuilder;
-use ron::ser::{PrettyConfig, to_string_pretty};
 use serde::{Deserialize, Serialize};
 use tempfile::tempdir;
-use vmux_path::AtomicFile;
 use vmux_store::{
     DocumentFlushRequest, DocumentFormat, DocumentLoaded, DocumentPlugin, DocumentRecovered,
     DocumentSaved, DocumentStoreConfig, DocumentStoreError, DocumentStorePhase, DocumentStoreSet,
-    DocumentStoreState, FileLoadRequest, FileLoadResult, FileSaveRequest, FileSaveResult,
-    FileStoreCodec, FileStoreError, FileStorePlugin, PageViewPrefs, PageViewPrefsPlugin,
-    RestoreValidator, RestoreValidatorOps, Save, SchemaPlugin, StorePath, StoreScope, StoreTicket,
-    StoreTicketClock, Types, ViewDensity, ViewPreference,
+    DocumentStoreState, RestoreValidator, RestoreValidatorOps, Save, SchemaPlugin, Types,
 };
 use vmux_time::Clock;
 
-const VIEW_PREFS_V1_RON: &str = include_str!("fixtures/view_prefs_v1.ron");
 const WORKSPACE_V1_RON: &str = include_str!("fixtures/workspace_snapshot_v1.ron");
 const WORKSPACE_V1_MINIMAL_RON: &str = include_str!("fixtures/workspace_snapshot_v1_minimal.ron");
 const WORKSPACE_CORRUPT_RON: &str = include_str!("fixtures/workspace_snapshot_corrupt.ron");
@@ -154,24 +147,6 @@ struct PaneSpec {
 #[vmux_store::store(WorkspaceRoot, PaneKey, PaneSpec, PaneKind, ChildOf)]
 struct GoldenWorkspaceSchema;
 
-struct RonWorkspaceCodec;
-
-impl FileStoreCodec for RonWorkspaceCodec {
-    type Snapshot = WorkspaceDocument;
-
-    fn read(path: &Path) -> Result<Self::Snapshot, FileStoreError> {
-        let body = fs::read_to_string(path).map_err(FileStoreError::from)?;
-        ron::from_str::<WorkspaceDocument>(&body)
-            .map_err(|error| FileStoreError::Io(format!("ron decode failed: {error}")))
-    }
-
-    fn write(path: &Path, snapshot: &Self::Snapshot) -> Result<(), FileStoreError> {
-        let encoded = to_string_pretty(snapshot, PrettyConfig::new())
-            .map_err(|error| FileStoreError::Io(format!("ron encode failed: {error}")))?;
-        AtomicFile::write(path, encoded.as_bytes()).map_err(FileStoreError::from)
-    }
-}
-
 fn migrate_workspace_v1_to_v2(version: u32, raw: &str) -> Result<WorkspaceDocumentV2, String> {
     if version != 1 {
         return Err(format!("unsupported workspace version {version}"));
@@ -260,25 +235,6 @@ fn setup_workspace_app(config: DocumentStoreConfig<WorkspaceDocument>) -> App {
     app
 }
 
-fn setup_view_prefs_app(path: PathBuf) -> App {
-    let start = Instant::now();
-    let mut app = App::new();
-    app.add_plugins(PageViewPrefsPlugin)
-        .insert_resource(Clock::fake_at(start, 0));
-    let world = app.world_mut();
-    *world
-        .query::<&mut DocumentStoreConfig<PageViewPrefs>>()
-        .single_mut(world)
-        .expect("PageViewPrefs config") = DocumentStoreConfig::<PageViewPrefs> {
-        path: Some(path),
-        format: DocumentFormat::Ron,
-        debounce: Duration::ZERO,
-        periodic: None,
-        ..Default::default()
-    };
-    app
-}
-
 fn read_doc<T: Component>(app: &App) -> &T {
     app.world()
         .iter_entities()
@@ -302,76 +258,6 @@ fn collect_panes(app: &mut App) -> Vec<(String, PaneSpec)> {
         .collect();
     panes.sort_by_key(|(_, spec)| spec.order);
     panes
-}
-
-fn spawn_file_owner(app: &mut App, path: PathBuf) -> StoreTicket {
-    let entity = app.world_mut().spawn(StorePath::new(path.clone())).id();
-    let ticket = {
-        let mut clock = app.world_mut().resource_mut::<StoreTicketClock>();
-        StoreTicket::from((&mut *clock, entity, path))
-    };
-    app.world_mut()
-        .entity_mut(entity)
-        .insert(StoreScope(ticket.clone()));
-    ticket
-}
-
-#[test]
-fn frozen_v1_view_prefs_ron_deserializes_into_ecs_and_round_trips_losslessly() {
-    let temp = tempdir().expect("tempdir");
-    let path = temp.path().join("view_prefs_v1.ron");
-    fs::write(&path, VIEW_PREFS_V1_RON).expect("write fixture");
-
-    let mut app = setup_view_prefs_app(path.clone());
-    let loaded = drive_until_message::<DocumentLoaded<PageViewPrefs>>(&mut app);
-    assert_eq!(loaded.len(), 1);
-    assert!(loaded[0].existed);
-    assert_eq!(loaded[0].result, Ok(()));
-    assert_eq!(
-        read_state::<PageViewPrefs>(&app).phase,
-        DocumentStorePhase::Ready
-    );
-
-    let expected = PageViewPrefs {
-        views: BTreeMap::from([
-            (
-                "knowledge".into(),
-                ViewPreference {
-                    sort_field: Some("updated_at".into()),
-                    sort_descending: true,
-                    density: ViewDensity::Spacious,
-                    hidden_columns: BTreeSet::from(["archive_reason".into()]),
-                    split_ratio: Some(0.35),
-                    active_filter: Some("tag:architecture".into()),
-                },
-            ),
-            (
-                "tasks".into(),
-                ViewPreference {
-                    sort_field: Some("priority".into()),
-                    sort_descending: false,
-                    density: ViewDensity::Compact,
-                    hidden_columns: BTreeSet::from(["cycle".into(), "estimate".into()]),
-                    split_ratio: Some(0.5),
-                    active_filter: None,
-                },
-            ),
-        ]),
-    };
-    assert_eq!(*read_doc::<PageViewPrefs>(&app), expected);
-
-    app.world_mut()
-        .write_message(DocumentFlushRequest::<PageViewPrefs>::default());
-    let saved = drive_until_message::<DocumentSaved<PageViewPrefs>>(&mut app);
-    assert_eq!(saved.len(), 1);
-    assert_eq!(saved[0].result, Ok(()));
-
-    let mut reloaded = setup_view_prefs_app(path);
-    let reload_events = drive_until_message::<DocumentLoaded<PageViewPrefs>>(&mut reloaded);
-    assert_eq!(reload_events.len(), 1);
-    assert!(reload_events[0].existed);
-    assert_eq!(reload_events[0].result, Ok(()));
-    assert_eq!(*read_doc::<PageViewPrefs>(&reloaded), expected);
 }
 
 #[test]
@@ -646,50 +532,5 @@ fn corrupt_and_truncated_ron_fail_cleanly_without_panic_and_preserve_files() {
             read_state::<WorkspaceDocument>(&recover_app).phase,
             DocumentStorePhase::Ready
         );
-
-        let codec_path = temp.path().join(format!("{label}_codec.ron"));
-        fs::write(&codec_path, fixture).expect("write codec fixture");
-        let mut codec_app = App::new();
-        codec_app.add_plugins(FileStorePlugin::<RonWorkspaceCodec>::default());
-        let ticket = spawn_file_owner(&mut codec_app, codec_path.clone());
-        codec_app
-            .world_mut()
-            .write_message(FileLoadRequest::<RonWorkspaceCodec>::new(ticket));
-        let codec_loaded = drive_until_message::<FileLoadResult<RonWorkspaceCodec>>(&mut codec_app);
-        assert_eq!(codec_loaded.len(), 1);
-        assert!(matches!(codec_loaded[0].result, Err(FileStoreError::Io(_))));
-        assert_eq!(
-            fs::read_to_string(&codec_path).expect("codec file preserved"),
-            fixture
-        );
     }
-
-    let valid_path = temp.path().join("codec_roundtrip.ron");
-    fs::write(&valid_path, WORKSPACE_V1_RON).expect("write valid codec fixture");
-    let mut codec_app = App::new();
-    codec_app.add_plugins(FileStorePlugin::<RonWorkspaceCodec>::default());
-    let ticket = spawn_file_owner(&mut codec_app, valid_path.clone());
-    codec_app
-        .world_mut()
-        .write_message(FileLoadRequest::<RonWorkspaceCodec>::new(ticket.clone()));
-    let loaded = drive_until_message::<FileLoadResult<RonWorkspaceCodec>>(&mut codec_app);
-    let snapshot = loaded[0].result.clone().expect("valid v1 load");
-    assert_eq!(snapshot.workspace_id, "ws-golden-v1");
-    assert_eq!(snapshot.panes.len(), 3);
-
-    codec_app
-        .world_mut()
-        .write_message(FileSaveRequest::<RonWorkspaceCodec> {
-            ticket: ticket.clone(),
-            revision: 1,
-            snapshot: snapshot.clone(),
-        });
-    let saved = drive_until_message::<FileSaveResult<RonWorkspaceCodec>>(&mut codec_app);
-    assert_eq!(saved[0].result, Ok(()));
-
-    codec_app
-        .world_mut()
-        .write_message(FileLoadRequest::<RonWorkspaceCodec>::new(ticket));
-    let reloaded = drive_until_message::<FileLoadResult<RonWorkspaceCodec>>(&mut codec_app);
-    assert_eq!(reloaded[0].result, Ok(snapshot));
 }

@@ -8,9 +8,9 @@ use serde::de::DeserializeOwned;
 use vmux_task::{IoTask, TaskError, TaskWake};
 
 use crate::autosave::{Dirty, StorePath, StoreWriteResult};
-use crate::file_store::{ActiveStorePaths, CanonicalStorePath, InFlightStoreIo, StoreScope};
 use crate::state::{Phase, State};
 use crate::storage::{DocumentReadOutcome, DocumentWriteOutcome};
+use crate::ticket::{ActiveStorePaths, CanonicalStorePath, InFlightStoreIo, StoreScope};
 
 use super::types::{
     ActiveDocumentLoad, ActiveDocumentSave, DocumentLoadOutput, DocumentLoaded, DocumentQueueOrder,

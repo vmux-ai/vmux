@@ -1,16 +1,16 @@
 use std::fmt;
 use std::marker::PhantomData;
 use std::path::PathBuf;
+use std::time::Duration;
 
 use bevy_ecs::change_detection::Tick;
 use bevy_ecs::prelude::*;
 use vmux_time::BackoffPolicy;
-use web_time::Duration;
 
-use crate::file_store::StoreTicket;
 use crate::storage::{
     DocumentLoadSpec, DocumentReadOutcome, DocumentWriteOutcome, DocumentWriteSpec,
 };
+use crate::ticket::StoreTicket;
 
 #[vmux_macro::system_set]
 pub enum DocumentStoreSet {

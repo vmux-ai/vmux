@@ -1,4 +1,5 @@
 use std::path::PathBuf;
+use std::time::Duration;
 
 use bevy_app::AppExit;
 use bevy_ecs::prelude::*;
@@ -6,7 +7,6 @@ use bevy_ecs::reflect::AppTypeRegistry;
 use bevy_reflect::Reflect;
 use bevy_world_serialization::{DynamicEntity, DynamicWorld};
 use vmux_time::{BackoffPolicy, Clock};
-use web_time::Duration;
 
 use super::*;
 

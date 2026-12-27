@@ -6,7 +6,7 @@ use vmux_channel::AsyncChannelPlugin;
 use vmux_db::DbPlugin;
 use vmux_ecs::{PrimitivesPlugin, ShutdownSet};
 use vmux_job::{BlockingTaskPlugin, JobsPlugin};
-use vmux_store::{AutoSavePlugin, AutoSaveSet, DocumentPlugin, PageViewPrefsPlugin};
+use vmux_store::{AutoSavePlugin, AutoSaveSet, DocumentPlugin};
 use vmux_task::{IoTaskPlugin, TaskPlugin};
 use vmux_test::{ScheduleAmbiguityPlugin, ScheduleAmbiguityReport, TestApp, TestCorePlugins};
 use vmux_time::{DeadlinePlugin, RateLimitPlugin, TimePlugin};
@@ -209,7 +209,6 @@ fn core_sdk_plugins_have_zero_schedule_ambiguities() {
             DbPlugin,
             DocumentPlugin::<ProbeDocument>::default(),
             AutoSavePlugin::<ProbeKey>::default(),
-            PageViewPrefsPlugin,
             JobsPlugin,
             BlockingTaskPlugin::<ProbeTaskOutput>::default(),
         ))

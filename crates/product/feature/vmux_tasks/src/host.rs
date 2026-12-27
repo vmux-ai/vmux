@@ -16,6 +16,7 @@ mod board;
 mod commands;
 mod sync;
 mod undo;
+mod view_prefs;
 
 #[vmux_page::page]
 pub struct TasksPlugin;

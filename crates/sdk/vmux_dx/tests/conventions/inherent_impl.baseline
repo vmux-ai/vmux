@@ -3010,8 +3010,6 @@ crates/sdk/vmux_store/src/autosave.rs|Dirty|1
 crates/sdk/vmux_store/src/autosave.rs|StorePath|1
 crates/sdk/vmux_store/src/autosave.rs|StoreWriteRequest|1
 crates/sdk/vmux_store/src/autosave.rs|StoreWriteResult|3
-crates/sdk/vmux_store/src/file_store/types.rs|FileLoadRequest|1
-crates/sdk/vmux_store/src/file_store/types.rs|FileSaveResult|1
 crates/sdk/vmux_store/src/schema.rs|StoreDomain|1
 crates/sdk/vmux_store/src/validate.rs|ReflectStoreValidator|1
 crates/sdk/vmux_store/src/validate.rs|RestoreEntity|4

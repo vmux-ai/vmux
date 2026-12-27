@@ -1,6 +1,13 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 
+use crate::platform::{TaskDeleted, TaskList, TaskWritten};
+use crate::{
+    TaskFormState, TaskItem, TaskStatus, TaskViewMode, TasksCreateRequest, TasksDeleteRequest,
+    TasksFilterCycleRequest, TasksFormCloseRequest, TasksFormOpenRequest, TasksFormSubmitRequest,
+    TasksFormUpdateRequest, TasksLaunchSessionRequest, TasksRefreshRequest, TasksSelectRequest,
+    TasksUiState, TasksUpdatePriorityRequest, TasksUpdateStatusRequest, TasksViewModeRequest,
+};
 use bevy_app::prelude::{App, Plugin};
 use bevy_ecs::prelude::{
     Add, Commands, Component, Entity, EntityEvent, MessageWriter, On, Query, Res,
@@ -11,17 +18,9 @@ use vmux_ecs::{
     ArchiveItem, ClearSelection, CollectionSelectionPlugin, RecordUndo, SelectSingle, Selection,
     UiEvent, UiState, UiStatePlugin,
 };
-use vmux_store::{PageViewPrefsPlugin, SetViewFilter};
-
-use crate::platform::{TaskDeleted, TaskList, TaskWritten};
-use crate::{
-    TaskFormState, TaskItem, TaskStatus, TaskViewMode, TasksCreateRequest, TasksDeleteRequest,
-    TasksFilterCycleRequest, TasksFormCloseRequest, TasksFormOpenRequest, TasksFormSubmitRequest,
-    TasksFormUpdateRequest, TasksLaunchSessionRequest, TasksRefreshRequest, TasksSelectRequest,
-    TasksUiState, TasksUpdatePriorityRequest, TasksUpdateStatusRequest, TasksViewModeRequest,
-};
 
 use super::undo::{DeletedTask, TasksUndoPlugin};
+use super::view_prefs::{PageViewPrefsPlugin, SetViewFilter};
 
 pub(super) struct BoardPlugin;
 
@@ -441,6 +440,7 @@ fn on_launch_session(
 mod tests {
     use vmux_test::{TestCorePlugins, TestTempDir};
 
+    use super::super::view_prefs::PageViewPrefs;
     use super::*;
     use crate::TaskPriority;
 
@@ -588,7 +588,7 @@ mod tests {
         let prefs = app
             .world()
             .iter_entities()
-            .find_map(|entity| entity.get::<vmux_store::PageViewPrefs>())
+            .find_map(|entity| entity.get::<PageViewPrefs>())
             .unwrap();
         assert_eq!(
             prefs

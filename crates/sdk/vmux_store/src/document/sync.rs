@@ -9,9 +9,9 @@ use vmux_path::PathIdentity;
 use crate::autosave::{
     AutoSave, AutoSavePaused, AutoSavePolicy, Dirty, StorePath, StoreWriteRequest, StoreWriteResult,
 };
-use crate::file_store::{CanonicalStorePath, StoreScope, StoreTicket, StoreTicketClock};
 use crate::state::{Phase, State};
 use crate::storage::{DocumentLoadSpec, DocumentWriteOutcome, DocumentWriteSpec};
+use crate::ticket::{CanonicalStorePath, StoreScope, StoreTicket, StoreTicketClock};
 
 use super::queue::DispatchDocumentSave;
 use super::types::{
@@ -23,23 +23,36 @@ use super::types::{
 #[vmux_macro::phantom_default]
 pub(super) struct DocumentSyncPlugin<T>(PhantomData<fn() -> T>);
 
+#[vmux_macro::system_set]
+enum DocumentSyncPhase {
+    Path,
+    Requests,
+}
+
 impl<T> Plugin for DocumentSyncPlugin<T>
 where
     T: Component + Clone + Default + Serialize + DeserializeOwned + Send + Sync + 'static,
 {
     fn build(&self, app: &mut App) {
         app.add_observer(on_write_request::<T>)
+            .configure_sets(
+                Update,
+                (DocumentSyncPhase::Path, DocumentSyncPhase::Requests)
+                    .chain()
+                    .in_set(DocumentStoreSet::Sync),
+            )
             .add_systems(
                 Update,
-                (
-                    flush_prior_path::<T>,
-                    apply_path::<T>,
-                    apply_policy::<T>,
-                    handle_reload::<T>,
-                    handle_flush::<T>,
-                )
+                (flush_prior_path::<T>, apply_path::<T>, apply_policy::<T>)
                     .chain()
-                    .in_set(DocumentStoreSet::Sync)
+                    .in_set(DocumentSyncPhase::Path)
+                    .ambiguous_with(DocumentStoreSet::Sync),
+            )
+            .add_systems(
+                Update,
+                (reload_requested::<T>, flush_requested::<T>)
+                    .chain()
+                    .in_set(DocumentSyncPhase::Requests)
                     .ambiguous_with(DocumentStoreSet::Sync),
             )
             .add_systems(
@@ -228,7 +241,7 @@ fn apply_policy<T>(
     }
 }
 
-fn handle_reload<T>(
+fn reload_requested<T>(
     mut requests: MessageReader<DocumentReloadRequest<T>>,
     mut docs: Query<(
         &DocumentStoreConfig<T>,
@@ -286,7 +299,7 @@ fn handle_reload<T>(
     ));
 }
 
-fn handle_flush<T>(
+fn flush_requested<T>(
     mut requests: MessageReader<DocumentFlushRequest<T>>,
     mut docs: Query<(
         &DocumentStoreConfig<T>,
