@@ -19,7 +19,7 @@ fn offline_host_restores_saved_containers_and_fresh_inventory_replaces_the_cache
     IoTaskPool::get_or_init(|| bevy_tasks::TaskPoolBuilder::new().num_threads(2).build());
     let directory = TestTempDir::new("vmux-container-inv-offline").unwrap();
     let settings = Settings::new(directory.path(), "/fixtures/shared");
-    let cache_path = Host::inventory_cache_path(&settings);
+    let cache_path = PathBuf::from(InventoryCachePath(&settings));
     std::fs::write(&cache_path, r#"{"version":1,"containers":[{"id":"aaaaaaaaaaaa","name":"account","image":"account:dev","state":"exited","status":"","project":"vmux-cloud","service":"account","dependencies":[],"ports":[]}]}"#).unwrap();
     let mut app = App::new();
     app.add_plugins((vmux_ecs::time::TimePlugin, InventoryPlugin));
@@ -95,7 +95,7 @@ fn cache_save_ignores_only_relative_uptime_and_refuses_unknown_versions() {
     IoTaskPool::get_or_init(|| bevy_tasks::TaskPoolBuilder::new().num_threads(2).build());
     let directory = TestTempDir::new("vmux-container-inv-cache").unwrap();
     let settings = Settings::new(directory.path(), "/fixtures/shared");
-    let cache_path = Host::inventory_cache_path(&settings);
+    let cache_path = PathBuf::from(InventoryCachePath(&settings));
     let mut container = DockerContainer {
         id: "aaaaaaaaaaaa".into(),
         name: "account".into(),

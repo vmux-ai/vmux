@@ -3,11 +3,11 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use super::AgentConfigPaths;
-use crate::platform::{Host, KnowledgePlatform};
+use crate::platform::{CreatedSymlink, SUPPORTS_SYMLINKS};
 
 impl AgentConfigPaths {
     pub(super) fn link_instructions(path: &Path, canonical: &Path) -> io::Result<()> {
-        if !Host::supports_symlinks() {
+        if !SUPPORTS_SYMLINKS {
             return Ok(());
         }
         match std::fs::symlink_metadata(path) {
@@ -45,7 +45,7 @@ impl AgentConfigPaths {
             }
             Err(error) => return Err(error),
         }
-        Host::create_symlink(canonical, path)
+        CreatedSymlink::try_from((canonical, path)).map(|_| ())
     }
 
     fn ensure_canonical(canonical: &Path) -> io::Result<()> {
@@ -93,15 +93,7 @@ impl AgentConfigPaths {
         start_marker: &str,
         end_marker: &str,
     ) -> io::Result<String> {
-        let start = existing.find(start_marker);
-        let end = existing.find(end_marker);
-        if start.is_some() != end.is_some() {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                format!("incomplete {start_marker} section"),
-            ));
-        }
-        let without_managed = match (start, end) {
+        let without_managed = match (existing.find(start_marker), existing.find(end_marker)) {
             (Some(start), Some(end)) if end >= start => {
                 let end = end + end_marker.len();
                 let before = existing.get(..start).unwrap_or_default();
@@ -116,7 +108,12 @@ impl AgentConfigPaths {
                 ));
             }
             (None, None) => existing.to_string(),
-            _ => unreachable!(),
+            _ => {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    format!("incomplete {start_marker} section"),
+                ));
+            }
         };
         if body.is_empty() {
             return Ok(without_managed);
@@ -139,7 +136,7 @@ impl AgentConfigPaths {
         skills_root: &Path,
         skills: &[PathBuf],
     ) -> io::Result<()> {
-        if !Host::supports_symlinks() {
+        if !SUPPORTS_SYMLINKS {
             return Ok(());
         }
         std::fs::create_dir_all(destination)?;
@@ -171,7 +168,7 @@ impl AgentConfigPaths {
             match std::fs::symlink_metadata(&link) {
                 Ok(_) => {}
                 Err(error) if error.kind() == io::ErrorKind::NotFound => {
-                    Host::create_symlink(skill, &link)?;
+                    let _ = CreatedSymlink::try_from((skill.as_path(), link.as_path()))?;
                 }
                 Err(error) => return Err(error),
             }
@@ -180,7 +177,7 @@ impl AgentConfigPaths {
     }
 
     pub(super) fn redirect_empty_directory(path: &Path, target: &Path) -> io::Result<()> {
-        if !Host::supports_symlinks() {
+        if !SUPPORTS_SYMLINKS {
             return Ok(());
         }
         std::fs::create_dir_all(target)?;
@@ -213,6 +210,6 @@ impl AgentConfigPaths {
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)?;
         }
-        Host::create_symlink(target, path)
+        CreatedSymlink::try_from((target, path)).map(|_| ())
     }
 }

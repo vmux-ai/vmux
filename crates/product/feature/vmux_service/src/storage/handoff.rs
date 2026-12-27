@@ -6,7 +6,7 @@ use vmux_profile::{DataLease, ProfilePaths};
 use vmux_transport::service::ServiceCodec;
 
 use super::service::{ServiceFs, ServiceLockFile};
-use crate::platform::{Host, ServicePlatform};
+use crate::platform::{ConnectedLocalStream, LocalReadTimeout, LocalWriteTimeout, SocketProbe};
 
 pub struct RuntimeHandoff {
     deadline: Instant,
@@ -113,7 +113,7 @@ struct SocketShutdown<'a> {
 
 impl SocketShutdown<'_> {
     fn send(&self) -> std::io::Result<()> {
-        match Host::is_socket(self.socket)? {
+        match SocketProbe::try_from(self.socket)?.0 {
             Some(true) => {}
             Some(false) => return Err(std::io::Error::other("invalid service socket")),
             None => return Ok(()),
@@ -125,19 +125,21 @@ impl SocketShutdown<'_> {
                 "Vmux service shutdown timed out",
             ));
         }
-        let mut stream =
-            match Host::connect_local_timeout(self.socket, remaining.min(Duration::from_secs(1))) {
-                Ok(stream) => stream,
-                Err(error)
-                    if matches!(
-                        error.kind(),
-                        std::io::ErrorKind::NotFound | std::io::ErrorKind::ConnectionRefused
-                    ) =>
-                {
-                    return Ok(());
-                }
-                Err(error) => return Err(error),
-            };
+        let mut stream = match ConnectedLocalStream::try_from((
+            self.socket,
+            remaining.min(Duration::from_secs(1)),
+        )) {
+            Ok(ConnectedLocalStream(stream)) => stream,
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    std::io::ErrorKind::NotFound | std::io::ErrorKind::ConnectionRefused
+                ) =>
+            {
+                return Ok(());
+            }
+            Err(error) => return Err(error),
+        };
         let remaining = self.deadline.saturating_duration_since(Instant::now());
         if remaining.is_zero() {
             return Err(std::io::Error::new(
@@ -145,7 +147,8 @@ impl SocketShutdown<'_> {
                 "Vmux service handoff timed out",
             ));
         }
-        Host::set_local_write_timeout(&stream, Some(remaining.min(Duration::from_secs(1))))?;
+        let _ =
+            LocalWriteTimeout::try_from((&stream, Some(remaining.min(Duration::from_secs(1)))))?;
         if let Err(error) =
             ServiceCodec::default().write_client_blocking(&mut stream, &ClientMessage::Shutdown)
         {
@@ -159,7 +162,7 @@ impl SocketShutdown<'_> {
         }
         let remaining = self.deadline.saturating_duration_since(Instant::now());
         if !remaining.is_zero() {
-            Host::set_local_read_timeout(&stream, Some(remaining))?;
+            let _ = LocalReadTimeout::try_from((&stream, Some(remaining)))?;
             let _ = ServiceCodec::default()
                 .read_service_blocking(&mut std::io::BufReader::new(&mut stream));
         }

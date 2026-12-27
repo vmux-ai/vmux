@@ -10,7 +10,7 @@ use std::time::Duration;
 use bevy_ecs::prelude::Component;
 use vmux_ecs::{TokioRuntime, TokioTaskHandle};
 
-use crate::platform::{Host, SessionPlatform};
+use crate::platform::{FileReadAtBytes, RegularReadFile};
 
 #[derive(Clone)]
 pub(crate) struct Source(Arc<RegisteredFile>);
@@ -63,7 +63,7 @@ impl Source {
     }
 
     fn open_at(port: u16, path: &Path) -> io::Result<Self> {
-        let (file, size) = Host::open_regular_read(path)?;
+        let (file, size) = RegularReadFile::try_from(path)?.0;
         let mime = vmux_api::media::MediaKind::mime(&path.to_string_lossy())
             .filter(|mime| mime.starts_with("video/"))
             .ok_or_else(|| io::Error::other("unsupported video source"))?;
@@ -246,7 +246,8 @@ impl VideoRequest {
         let mut buffer = [0u8; 64 * 1024];
         while remaining > 0 {
             let capacity = remaining.min(buffer.len() as u64) as usize;
-            let count = Host::read_file_at(&source.file, &mut buffer[..capacity], position)?;
+            let count =
+                FileReadAtBytes::try_from((&source.file, &mut buffer[..capacity], position))?.0;
             if count == 0 {
                 break;
             }

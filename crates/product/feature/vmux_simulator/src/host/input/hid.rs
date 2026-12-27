@@ -5,7 +5,8 @@ use serde::Serialize;
 use tokio::sync::mpsc::UnboundedSender;
 
 #[cfg(test)]
-use crate::platform::{HidBrokerPlatform, Host};
+#[cfg(test)]
+use crate::platform::HID_BASE_READ_TIMEOUT;
 
 #[derive(Component)]
 pub(crate) struct HidBroker {
@@ -292,7 +293,7 @@ mod tests {
 
     #[test]
     fn read_timeout_scales_with_primitive_delays_for_long_swipes() {
-        let base = Host::BASE_READ_TIMEOUT;
+        let base = HID_BASE_READ_TIMEOUT;
         assert_eq!(
             HidRequest::down((10.0, 20.0)).read_timeout(base),
             Duration::from_secs(2)

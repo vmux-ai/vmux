@@ -14,7 +14,7 @@ use vmux_ecs::{JobWake, Operation, OperationState};
 use vmux_inspect::{MAX_POST_MORTEM_BYTES, PostMortemArchive};
 use vmux_job::{BlockingSubmit, BlockingTaskPlugin, BlockingTaskRunning, JobSet, Lane};
 
-use crate::platform::{Host, InspectPlatform};
+use crate::platform::{LiveInspectSockets, SocketQueryReply};
 
 pub(super) struct SocketJobsPlugin;
 
@@ -109,10 +109,15 @@ fn submit_discovery(
         }
         let dir = job.dir.clone();
         if submit.spawn(entity, Lane::Short, move || {
-            let discovered = Host::discover_live_sockets(&dir);
+            let discovered = LiveInspectSockets::from(dir.as_path()).0;
             let mut updated = BTreeMap::new();
             for (stem, path) in discovered {
-                let row = match Host::query_socket(&path, &InspectRemoteRequest::Runtimes) {
+                let row = match SocketQueryReply::try_from((
+                    path.as_path(),
+                    &InspectRemoteRequest::Runtimes,
+                ))
+                .map(|reply| reply.0)
+                {
                     Ok(InspectRemoteResponse::Runtimes(mut rows)) if !rows.is_empty() => {
                         rows.remove(0)
                     }
@@ -169,37 +174,58 @@ fn submit_query(
         }
         let job = job.clone();
         if submit.spawn(entity, Lane::Short, move || {
-            let graph = match Host::query_socket(&job.path, &InspectRemoteRequest::Graph) {
+            let graph = match SocketQueryReply::try_from((
+                job.path.as_path(),
+                &InspectRemoteRequest::Graph,
+            ))
+            .map(|reply| reply.0)
+            {
                 Ok(InspectRemoteResponse::Graph(graph)) => Some(graph),
                 _ => None,
             };
-            let world = match Host::query_socket(
-                &job.path,
+            let world = match SocketQueryReply::try_from((
+                job.path.as_path(),
                 &InspectRemoteRequest::World(job.world_query),
-            ) {
+            ))
+            .map(|reply| reply.0)
+            {
                 Ok(InspectRemoteResponse::World(world)) => Ok(world),
                 Ok(_) => Err("unexpected world inspect response".to_string()),
                 Err(error) => Err(error),
             };
-            let trace = match Host::query_socket(
-                &job.path,
+            let trace = match SocketQueryReply::try_from((
+                job.path.as_path(),
                 &InspectRemoteRequest::Trace(job.trace_query),
-            ) {
+            ))
+            .map(|reply| reply.0)
+            {
                 Ok(InspectRemoteResponse::Trace(trace)) => Some(trace),
                 _ => None,
             };
-            let entity_detail = job.selected_entity.map(|selected| {
-                match Host::query_socket(&job.path, &InspectRemoteRequest::Entity(selected)) {
-                    Ok(InspectRemoteResponse::Entity(detail)) => detail,
-                    _ => None,
-                }
-            });
-            let resource_detail = job.selected_resource.map(|name| {
-                match Host::query_socket(&job.path, &InspectRemoteRequest::Resource(name)) {
-                    Ok(InspectRemoteResponse::Resource(detail)) => detail,
-                    _ => None,
-                }
-            });
+            let entity_detail =
+                job.selected_entity.map(|selected| {
+                    match SocketQueryReply::try_from((
+                        job.path.as_path(),
+                        &InspectRemoteRequest::Entity(selected),
+                    ))
+                    .map(|reply| reply.0)
+                    {
+                        Ok(InspectRemoteResponse::Entity(detail)) => detail,
+                        _ => None,
+                    }
+                });
+            let resource_detail =
+                job.selected_resource.map(|name| {
+                    match SocketQueryReply::try_from((
+                        job.path.as_path(),
+                        &InspectRemoteRequest::Resource(name),
+                    ))
+                    .map(|reply| reply.0)
+                    {
+                        Ok(InspectRemoteResponse::Resource(detail)) => detail,
+                        _ => None,
+                    }
+                });
             SocketQueryOutcome(SocketQueryOutput {
                 graph,
                 world,

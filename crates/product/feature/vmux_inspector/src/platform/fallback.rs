@@ -1,20 +1,20 @@
-use std::path::{Path, PathBuf};
+use std::io;
+use std::path::Path;
 
-use vmux_api::inspect::{InspectRemoteRequest, InspectRemoteResponse};
+use vmux_api::inspect::InspectRemoteRequest;
 
-use crate::platform::InspectPlatform;
+use super::{LiveInspectSockets, SocketQueryReply};
 
-pub(crate) struct Host;
-
-impl InspectPlatform for Host {
-    fn discover_live_sockets(_dir: &Path) -> Vec<(String, PathBuf)> {
-        Vec::new()
+impl From<&Path> for LiveInspectSockets {
+    fn from(_dir: &Path) -> Self {
+        Self(Vec::new())
     }
+}
 
-    fn query_socket(
-        _path: &Path,
-        _request: &InspectRemoteRequest,
-    ) -> Result<InspectRemoteResponse, String> {
-        Err(std::io::Error::other("local inspect sockets require Unix").to_string())
+impl TryFrom<(&Path, &InspectRemoteRequest)> for SocketQueryReply {
+    type Error = String;
+
+    fn try_from((_path, _request): (&Path, &InspectRemoteRequest)) -> Result<Self, String> {
+        Err(io::Error::other("local inspect sockets require Unix").to_string())
     }
 }

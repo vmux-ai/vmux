@@ -1173,7 +1173,6 @@ crates/product/feature/vmux_simulator/src/url.rs|SimulatorRoute|9
 crates/product/feature/vmux_space/src/host/agent_workspace.rs|WorkspaceChoice|1
 crates/product/feature/vmux_space/src/host/project.rs|SpaceProjectFilter|4
 crates/product/feature/vmux_space/src/host/project/catalog.rs|PickerDirectory|1
-crates/product/feature/vmux_space/src/host/project/discovery.rs|RepositoryScan|1
 crates/product/feature/vmux_space/src/host/project/outline.rs|ProjectOutline|4
 crates/product/feature/vmux_space/src/host/restored.rs|Snapshot|1
 crates/product/feature/vmux_space/src/host/restored.rs|StoredAgent|1

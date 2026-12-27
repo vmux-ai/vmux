@@ -10,7 +10,7 @@ use vmux_markdown::{DocumentLink, LinkSyntax};
 use vmux_path::PathIdentity;
 
 use crate::KnowledgeGraph;
-use crate::platform::{Host, KnowledgePlatform};
+use crate::platform::NoteRewriteApplied;
 
 #[cfg(test)]
 mod tests;
@@ -397,8 +397,9 @@ fn start(
                 .iter()
                 .map(|r| (r.start, r.end, r.expected.as_str(), r.text.as_str()))
                 .collect();
-            let result =
-                Host::apply_note_rewrite(&source, &replacements).map_err(|error| error.to_string());
+            let result = NoteRewriteApplied::try_from((source.as_path(), replacements.as_slice()))
+                .map(|_| ())
+                .map_err(|error| error.to_string());
             if let Some(wake) = wake {
                 wake.wake();
             }

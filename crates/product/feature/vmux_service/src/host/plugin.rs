@@ -5,7 +5,12 @@ use bevy_ecs::prelude::*;
 use bevy_time::{Real, Time, Timer, TimerMode};
 
 use crate::DaemonBinary;
-use crate::platform::{Host, ServicePlatform};
+#[cfg(test)]
+use crate::platform::UnmanagedAgent;
+use crate::platform::{
+    DefaultManagedAgent, DetachedServiceChild, ManagedAgent, ManagedAgentBootedOut,
+    ServiceRegistered,
+};
 use crate::registry::Backend;
 use vmux_api::protocol::ClientMessage;
 use vmux_ecs::JobWake;
@@ -47,7 +52,7 @@ struct Lifetime {
     lock: std::path::PathBuf,
     child: Option<std::process::Child>,
     launched: bool,
-    managed: <Host as ServicePlatform>::ManagedAgent,
+    managed: ManagedAgent,
 }
 
 impl Default for Lifetime {
@@ -58,7 +63,7 @@ impl Default for Lifetime {
             lock: paths.daemon_lock(),
             child: None,
             launched: false,
-            managed: Host::default_managed_agent(),
+            managed: DefaultManagedAgent::from(()).0,
         }
     }
 }
@@ -154,7 +159,7 @@ fn shutdown(
                 | std::io::ErrorKind::ConnectionReset
                 | std::io::ErrorKind::BrokenPipe
         ) {
-        match Host::bootout_managed_agent(&lifetime.managed) {
+        match ManagedAgentBootedOut::try_from(&lifetime.managed).map(|booted| booted.0) {
             Ok(true) => crate::RuntimeHandoff::shutdown_runtime(
                 &lifetime.socket,
                 &lifetime.lock,
@@ -221,7 +226,7 @@ fn register(
     If(mut lifetime): If<Single<&mut Lifetime>>,
 ) {
     for (entity, binary, registration) in &registrations {
-        let result = Host::execute_registration(&registration.0, binary);
+        let result = ServiceRegistered::try_from((&registration.0, binary)).map(|_| ());
         let mut service = commands.entity(entity);
         service.remove::<ServiceRegistration>();
         match result {
@@ -246,7 +251,7 @@ fn launch_detached(
 ) {
     for (entity, binary) in &launches {
         Backend::prepare_detached_spawn(binary);
-        let result = Host::spawn_detached(&binary.0);
+        let result = DetachedServiceChild::try_from(binary.0.as_path()).map(|child| child.0);
         let mut service = commands.entity(entity);
         service.remove::<DetachedServiceLaunch>();
         match result {
@@ -521,7 +526,7 @@ mod tests {
             lock: lock.clone(),
             child: Some(child),
             launched: true,
-            managed: Host::unmanaged_agent(),
+            managed: UnmanagedAgent::from(()).0,
         };
         let server = std::thread::spawn(move || {
             std::thread::sleep(std::time::Duration::from_millis(50));
@@ -596,7 +601,7 @@ mod tests {
                 lock: directory.path().join("own.lock"),
                 child: None,
                 launched: false,
-                managed: Host::unmanaged_agent(),
+                managed: UnmanagedAgent::from(()).0,
             };
             if restarting {
                 app.insert_resource(Restarting);
@@ -720,7 +725,7 @@ mod tests {
             lock: directory.path().join("missing.lock"),
             child: None,
             launched: false,
-            managed: Host::unmanaged_agent(),
+            managed: UnmanagedAgent::from(()).0,
         });
         let runtime = app
             .world_mut()

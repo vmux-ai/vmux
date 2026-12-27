@@ -22,7 +22,7 @@ use vmux_window::dialog::{DialogLevel, MessageDialogSpec, NativeDialogPlugin};
 use super::LoadStoreSet;
 use super::hydration::DecodeSnapshot;
 use super::schema::{STORE_SCHEMA_VERSION, WorkspaceStoreSource};
-use crate::platform::{Host, SpacePlatform};
+use crate::platform::{BackupCopied, StoreText};
 
 pub(super) struct WorkspaceRecoveryPlugin;
 
@@ -126,7 +126,7 @@ fn restore_children(
     let backup = request
         .store
         .with_extension("ron.before-empty-session-children");
-    if let Err(error) = Host::copy_backup_if_missing(&request.store, &backup) {
+    if let Err(error) = BackupCopied::try_from((request.store.as_path(), backup.as_path())) {
         tracing::warn!("Unable to back up workspace before restoring session children: {error}");
         return;
     }
@@ -229,7 +229,7 @@ fn load_on_startup(
         });
         return;
     }
-    if let Ok(body) = Host::read_to_string(path) {
+    if let Ok(StoreText(body)) = StoreText::try_from(path.as_path()) {
         let normalized_body = WorkspaceStoreSource(&body).without_resources();
         let inspect = normalized_body.as_deref().unwrap_or(&body);
         let registry = registry.read();
@@ -266,9 +266,9 @@ fn load_on_startup(
     restore.store_present = exists;
     if exists {
         tracing::info!("Loading space from {:?}", path);
-        let load = match Host::read_to_string(path)
+        let load = match StoreText::try_from(path.as_path())
             .ok()
-            .and_then(|body| PageIcon::normalize_persisted(&body))
+            .and_then(|body| PageIcon::normalize_persisted(&body.0))
         {
             Some((body, unknown)) => {
                 tracing::warn!(?unknown, "Replacing unavailable persisted page icons");

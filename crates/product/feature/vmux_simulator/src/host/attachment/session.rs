@@ -7,7 +7,7 @@ use super::{
     AttachedRoute, Attaching, Attempt, AttemptAxe, AttemptDevice, Busy, NativeTask, Phase, Pixels,
     Points, SessionSet,
 };
-use crate::platform::{HidBrokerPlatform, Host};
+use crate::platform::HidBrokerStarted;
 use crate::storage::axe::{AxeProcess, AxeScreenshot};
 use crate::url::SimulatorRoute;
 use bevy_app::prelude::*;
@@ -158,8 +158,8 @@ fn connect_hid(
         let wake = wake.as_deref().map(|wake: &JobWake| wake.0.clone());
         let task = NativeTask::spawn(
             async move {
-                Host::start_hid_broker(&handle, axe_path, udid)
-                    .map(|sender| HidBroker { sender })
+                HidBrokerStarted::try_from((&handle, axe_path, udid))
+                    .map(|started| HidBroker { sender: started.0 })
                     .map_err(|error| format!("could not start simulator input: {error}"))
             },
             wake,

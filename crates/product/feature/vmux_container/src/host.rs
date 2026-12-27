@@ -16,7 +16,10 @@ use crate::event::{
     ContainerUiState,
 };
 use crate::inventory::{Catalog, Entry, EntryRow, Inventory, InventoryPlugin, Output};
-use crate::platform::{ContainerEnvConfig, ContainerPlatform, Host};
+use crate::platform::{
+    ContainerEnvConfig, DiscoveredContainerRuntime, PlatformContainerUiPlugin,
+    SUPPORTS_CONTAINER_VM,
+};
 
 use self::completion::HostCompletionPlugin;
 use self::explorer::ExplorerPlugin;
@@ -83,16 +86,19 @@ impl Plugin for ContainerPlugin {
                     ContainerSet::Project,
                 )
                     .chain(),
-            );
-        Host::register_vm_ui(app);
-        app.add_plugins((
-            HostInputPlugin,
-            HostCompletionPlugin,
-            EngineLifecyclePlugin,
-            ExplorerPlugin,
-        ))
-        .add_systems(Startup, spawn)
-        .add_systems(Update, project.in_set(ContainerSet::Project));
+            )
+            .add_plugins((
+                PlatformContainerUiPlugin {
+                    vm: true,
+                    explorer: false,
+                },
+                HostInputPlugin,
+                HostCompletionPlugin,
+                EngineLifecyclePlugin,
+                ExplorerPlugin,
+            ))
+            .add_systems(Startup, spawn)
+            .add_systems(Update, project.in_set(ContainerSet::Project));
         if app
             .world_mut()
             .query::<&Source>()
@@ -189,10 +195,11 @@ fn spawn(
             format!("load VM configuration {}: {error}", source.0.display()),
         ),
     };
-    let socket = if Host::supports_container_vm() {
+    let socket = if SUPPORTS_CONTAINER_VM {
         directory.join("docker.sock")
     } else {
-        Host::discover_runtime(&env_config)
+        DiscoveredContainerRuntime::from(&*env_config)
+            .0
             .map(|runtime| PathBuf::from(runtime.endpoint))
             .unwrap_or_else(|| directory.join("docker.sock"))
     };
@@ -279,7 +286,7 @@ fn project(
         }
     }
     let snapshot = ContainerUiState {
-        supported: Host::supports_container_vm(),
+        supported: SUPPORTS_CONTAINER_VM,
         running: observed.0.running,
         ready: observed.0.docker_ready,
         busy: busy.is_some(),

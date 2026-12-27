@@ -14,7 +14,7 @@ use vmux_ecs::{
 };
 
 use crate::host::{Binding, RuntimeIds};
-use crate::platform::{ExtensionPlatform, Host};
+use crate::platform::SUPPORTS_MANAGER_PAGE;
 use crate::{Catalog, ExtensionSet, Pin, Toggle};
 
 pub(crate) struct ExtensionCatalogPlugin;
@@ -51,7 +51,7 @@ impl Plugin for ExtensionCatalogPlugin {
                     .after(ExtensionSet::Step),
             );
 
-        if Host::supports_manager_page() {
+        if SUPPORTS_MANAGER_PAGE {
             app.add_systems(Update, open_page);
         }
     }

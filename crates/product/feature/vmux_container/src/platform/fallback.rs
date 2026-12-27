@@ -3,32 +3,47 @@ use std::fs::OpenOptions;
 use std::os::unix::fs::OpenOptionsExt;
 use std::process::Command;
 
-use bevy_app::App;
+use bevy_app::{App, Plugin};
 
-use super::runtime_discovery::DiscoveredRuntime;
-use super::{ContainerEnvConfig, ContainerPlatform};
+use super::{
+    ContainerEnvConfig, DiscoveredContainerRuntime, RegularLogOpenFlags, RuntimeCommandConfigured,
+};
 
-pub(crate) struct Host;
+pub(crate) const SUPPORTS_CONTAINER_VM: bool = false;
 
-impl ContainerPlatform for Host {
-    fn supports_container_vm() -> bool {
+pub(crate) struct PlatformContainerUiPlugin {
+    pub(crate) vm: bool,
+    pub(crate) explorer: bool,
+}
+
+impl Plugin for PlatformContainerUiPlugin {
+    fn is_unique(&self) -> bool {
         false
     }
 
-    fn apply_regular_log_open_flags(options: &mut OpenOptions) {
+    fn build(&self, app: &mut App) {
+        let _ = (app, self.vm, self.explorer);
+    }
+}
+
+impl From<&mut OpenOptions> for RegularLogOpenFlags {
+    fn from(options: &mut OpenOptions) -> Self {
         #[cfg(unix)]
         options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
         #[cfg(not(unix))]
         let _ = options;
+        Self(())
     }
+}
 
-    fn register_vm_ui(_app: &mut App) {}
-
-    fn register_explorer_ui(_app: &mut App) {}
-
-    fn discover_runtime(_env: &ContainerEnvConfig) -> Option<DiscoveredRuntime> {
-        None
+impl From<&ContainerEnvConfig> for DiscoveredContainerRuntime {
+    fn from(_env: &ContainerEnvConfig) -> Self {
+        Self(None)
     }
+}
 
-    fn configure_runtime_command(_command: &mut Command) {}
+impl From<&mut Command> for RuntimeCommandConfigured {
+    fn from(_command: &mut Command) -> Self {
+        Self(())
+    }
 }

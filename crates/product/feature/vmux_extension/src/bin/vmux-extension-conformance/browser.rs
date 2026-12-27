@@ -4,7 +4,10 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 use vmux_extension::ChromeExtensionId;
-use vmux_extension::platform::{ConformancePlatform, Host};
+use vmux_extension::platform::{
+    DebugCefFrameworkLinked, ProcessExists, ProcessKilled, ProcessTerminated,
+    SUPPORTS_PROCESS_SIGNALS, VmuxDataDir,
+};
 use vmux_path::SecurePath;
 
 use super::CHROMIUM_MAJOR;
@@ -83,7 +86,7 @@ pub(super) fn build_browser_command(
             format!("chrome-extension://{extension_id}/echo.html"),
         ]);
     } else {
-        Host::link_debug_cef_framework(&child_home)?;
+        let _ = DebugCefFrameworkLinked::try_from(child_home.as_path())?;
         fixture::install_vmux_fixture(&child_home, extension, &extension_id, extensions_root)?;
         command
             .env("VMUX_EXTENSION_CONFORMANCE", "1")
@@ -151,11 +154,11 @@ fn vmux_build_profile() -> Result<String, String> {
 }
 
 fn vmux_data_dir(home: &Path) -> Result<PathBuf, String> {
-    Ok(Host::vmux_data_dir(home, &vmux_data_suffix()?))
+    Ok(VmuxDataDir::from((home, vmux_data_suffix()?.as_path())).0)
 }
 
 pub(super) fn terminate_vmux_service(home: &Path) -> Result<(), String> {
-    if !Host::supports_process_signals() {
+    if !SUPPORTS_PROCESS_SIGNALS {
         return Ok(());
     }
     let pid_path = vmux_data_dir(home)?.join(format!(
@@ -184,19 +187,19 @@ pub(super) fn terminate_vmux_service(home: &Path) -> Result<(), String> {
     if pid <= 1 {
         return Err(format!("invalid vmux service PID: {pid}"));
     }
-    Host::terminate_process(pid)?;
+    let _ = ProcessTerminated::try_from(pid)?;
     let started = Instant::now();
-    while Host::process_exists(pid) && started.elapsed() < Duration::from_secs(2) {
+    while ProcessExists::from(pid).0 && started.elapsed() < Duration::from_secs(2) {
         std::thread::sleep(Duration::from_millis(20));
     }
-    if Host::process_exists(pid) {
-        Host::kill_process(pid)?;
+    if ProcessExists::from(pid).0 {
+        let _ = ProcessKilled::try_from(pid)?;
         let started = Instant::now();
-        while Host::process_exists(pid) && started.elapsed() < Duration::from_secs(1) {
+        while ProcessExists::from(pid).0 && started.elapsed() < Duration::from_secs(1) {
             std::thread::sleep(Duration::from_millis(20));
         }
     }
-    if Host::process_exists(pid) {
+    if ProcessExists::from(pid).0 {
         return Err(format!("vmux service {pid} did not exit after SIGKILL"));
     }
     Ok(())

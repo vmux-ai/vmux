@@ -3,16 +3,26 @@ use std::io;
 #[cfg(feature = "host")]
 use std::net::{Shutdown, SocketAddr, TcpListener, TcpStream};
 #[cfg(feature = "conformance")]
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 #[cfg(feature = "host")]
 use std::time::Duration;
 
+#[cfg(all(
+    feature = "host",
+    feature = "conformance",
+    not(any(target_os = "macos", target_os = "linux"))
+))]
+pub use fallback::SUPPORTS_PROCESS_SIGNALS;
 #[cfg(all(feature = "host", not(any(target_os = "macos", target_os = "linux"))))]
-pub use fallback::Host;
+pub use fallback::{PLATFORM_NAME, SUPPORTS_MANAGER_PAGE, SUPPORTS_NATIVE_POPUPS};
+#[cfg(all(feature = "host", feature = "conformance", target_os = "linux"))]
+pub use linux::SUPPORTS_PROCESS_SIGNALS;
 #[cfg(all(feature = "host", target_os = "linux"))]
-pub use linux::Host;
+pub use linux::{PLATFORM_NAME, SUPPORTS_MANAGER_PAGE, SUPPORTS_NATIVE_POPUPS};
+#[cfg(all(feature = "host", feature = "conformance", target_os = "macos"))]
+pub use macos::SUPPORTS_PROCESS_SIGNALS;
 #[cfg(all(feature = "host", target_os = "macos"))]
-pub use macos::Host;
+pub use macos::{PLATFORM_NAME, SUPPORTS_MANAGER_PAGE, SUPPORTS_NATIVE_POPUPS};
 
 #[cfg(all(feature = "host", not(any(target_os = "macos", target_os = "linux"))))]
 mod fallback;
@@ -81,26 +91,17 @@ impl BridgeStream<'_> {
     }
 }
 
-#[cfg(feature = "host")]
-pub trait ExtensionPlatform {
-    const PLATFORM_NAME: &'static str;
-
-    fn supports_manager_page() -> bool;
-
-    fn supports_native_popups() -> bool;
-}
+#[cfg(all(feature = "host", feature = "conformance"))]
+pub struct VmuxDataDir(pub PathBuf);
 
 #[cfg(all(feature = "host", feature = "conformance"))]
-pub trait ConformancePlatform {
-    fn vmux_data_dir(home: &Path, suffix: &Path) -> PathBuf;
+pub struct DebugCefFrameworkLinked(pub ());
 
-    fn link_debug_cef_framework(home: &Path) -> Result<(), String>;
+#[cfg(all(feature = "host", feature = "conformance"))]
+pub struct ProcessTerminated(pub ());
 
-    fn supports_process_signals() -> bool;
+#[cfg(all(feature = "host", feature = "conformance"))]
+pub struct ProcessKilled(pub ());
 
-    fn terminate_process(pid: i32) -> Result<(), String>;
-
-    fn kill_process(pid: i32) -> Result<(), String>;
-
-    fn process_exists(pid: i32) -> bool;
-}
+#[cfg(all(feature = "host", feature = "conformance"))]
+pub struct ProcessExists(pub bool);

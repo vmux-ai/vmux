@@ -1,14 +1,22 @@
 use std::fs::OpenOptions;
 use std::io::{self, Read, Write};
 use std::path::Path;
-use std::process::Child;
 use std::time::Duration;
 
-use super::ServicePlatform;
+use super::{
+    CliBeforeStop, CliInstallService, CliRemoteList, CliRemotePair, CliRemoteRevoke,
+    CliStartService, CliUninstallService, ConnectedLocalStream, DefaultManagedAgent,
+    DetachedServiceChild, DetachedSpawnPrepared, EffectiveUid, EnteredRawStdin,
+    LegacyAgentBootedOut, LocalReadTimeout, LocalWriteTimeout, LockedAuthorizationFile,
+    ManagedAgentBootedOut, NonblockingLockFlags, RawStdinRead, ServiceLogsExecuted,
+    ServiceRegistered, SocketProbe, StdinIsTty,
+};
+#[cfg(test)]
+use super::{TestProcessAlive, TestProcessIdentity, TestProcessStateLabel, UnmanagedAgent};
 use crate::DaemonBinary;
 use crate::registry::{Backend, RegistrationError};
 
-pub(crate) struct Host;
+pub(crate) const SUPPORTS_SERVICE_CONTROL: bool = false;
 
 pub(crate) struct LocalStream;
 
@@ -43,162 +51,236 @@ pub(crate) struct RawStdinGuard;
 
 pub(crate) struct ManagedAgent;
 
-impl ServicePlatform for Host {
-    type LocalStream = LocalStream;
-    type AuthFileLock = AuthFileLock;
-    type RawStdinGuard = RawStdinGuard;
-    type ManagedAgent = ManagedAgent;
+impl TryFrom<&Path> for SocketProbe {
+    type Error = io::Error;
 
-    fn is_socket(_path: &Path) -> io::Result<Option<bool>> {
-        Ok(None)
+    fn try_from(_path: &Path) -> io::Result<Self> {
+        Ok(Self(None))
     }
+}
 
-    fn apply_nonblocking_lock_flags(_options: &mut OpenOptions) {}
+impl From<&mut OpenOptions> for NonblockingLockFlags {
+    fn from(_options: &mut OpenOptions) -> Self {
+        Self(())
+    }
+}
 
-    fn connect_local(_path: &Path) -> io::Result<Self::LocalStream> {
+impl TryFrom<&Path> for ConnectedLocalStream {
+    type Error = io::Error;
+
+    fn try_from(_path: &Path) -> io::Result<Self> {
         Err(io::Error::new(
             io::ErrorKind::Unsupported,
             "local service connection is not supported on this platform",
         ))
     }
+}
 
-    fn connect_local_timeout(_path: &Path, _timeout: Duration) -> io::Result<Self::LocalStream> {
+impl TryFrom<(&Path, Duration)> for ConnectedLocalStream {
+    type Error = io::Error;
+
+    fn try_from((_path, _timeout): (&Path, Duration)) -> io::Result<Self> {
         Err(io::Error::new(
             io::ErrorKind::Unsupported,
             "local service connection is not supported on this platform",
         ))
     }
+}
 
-    fn set_local_read_timeout(
-        _stream: &Self::LocalStream,
-        _timeout: Option<Duration>,
-    ) -> io::Result<()> {
-        Ok(())
+impl TryFrom<(&LocalStream, Option<Duration>)> for LocalReadTimeout {
+    type Error = io::Error;
+
+    fn try_from((_stream, _timeout): (&LocalStream, Option<Duration>)) -> io::Result<Self> {
+        Ok(Self(()))
     }
+}
 
-    fn set_local_write_timeout(
-        _stream: &Self::LocalStream,
-        _timeout: Option<Duration>,
-    ) -> io::Result<()> {
-        Ok(())
+impl TryFrom<(&LocalStream, Option<Duration>)> for LocalWriteTimeout {
+    type Error = io::Error;
+
+    fn try_from((_stream, _timeout): (&LocalStream, Option<Duration>)) -> io::Result<Self> {
+        Ok(Self(()))
     }
+}
 
-    fn lock_authorization_file(_path: &Path) -> io::Result<Self::AuthFileLock> {
-        Ok(AuthFileLock)
+impl TryFrom<&Path> for LockedAuthorizationFile {
+    type Error = io::Error;
+
+    fn try_from(_path: &Path) -> io::Result<Self> {
+        Ok(Self(AuthFileLock))
     }
+}
 
-    fn spawn_detached(_binary: &Path) -> io::Result<Child> {
+impl TryFrom<&Path> for DetachedServiceChild {
+    type Error = io::Error;
+
+    fn try_from(_binary: &Path) -> io::Result<Self> {
         Err(io::Error::new(
             io::ErrorKind::Unsupported,
             "detached service spawn is not supported on this platform",
         ))
     }
+}
 
-    fn effective_uid() -> u32 {
-        0
+impl From<()> for EffectiveUid {
+    fn from((): ()) -> Self {
+        Self(0)
     }
+}
 
-    fn stdin_is_tty() -> bool {
-        false
+impl From<()> for StdinIsTty {
+    fn from((): ()) -> Self {
+        Self(false)
     }
+}
 
-    fn enter_raw_stdin() -> Result<Self::RawStdinGuard, String> {
+impl TryFrom<()> for EnteredRawStdin {
+    type Error = String;
+
+    fn try_from((): ()) -> Result<Self, String> {
         Err("vmux session attach requires a Unix terminal".to_string())
     }
+}
 
-    async fn read_raw_stdin(_guard: &Self::RawStdinGuard) -> Option<Vec<u8>> {
-        None
+impl<'a> From<&'a RawStdinGuard> for RawStdinRead<'a> {
+    fn from(_guard: &'a RawStdinGuard) -> Self {
+        Self(Box::pin(async { None }))
     }
+}
 
-    fn default_managed_agent() -> Self::ManagedAgent {
-        ManagedAgent
+impl From<()> for DefaultManagedAgent {
+    fn from((): ()) -> Self {
+        Self(ManagedAgent)
     }
+}
 
-    #[cfg(test)]
-    fn unmanaged_agent() -> Self::ManagedAgent {
-        ManagedAgent
+#[cfg(test)]
+impl From<()> for UnmanagedAgent {
+    fn from((): ()) -> Self {
+        Self(ManagedAgent)
     }
+}
 
-    fn bootout_managed_agent(_agent: &Self::ManagedAgent) -> io::Result<bool> {
-        Ok(false)
+impl TryFrom<&ManagedAgent> for ManagedAgentBootedOut {
+    type Error = io::Error;
+
+    fn try_from(_agent: &ManagedAgent) -> io::Result<Self> {
+        Ok(Self(false))
     }
+}
 
-    fn prepare_detached_spawn(_binary: &DaemonBinary) {}
-
-    fn execute_registration(
-        _backend: &Backend,
-        _binary: &DaemonBinary,
-    ) -> Result<(), RegistrationError> {
-        Ok(())
+impl From<&DaemonBinary> for DetachedSpawnPrepared {
+    fn from(_binary: &DaemonBinary) -> Self {
+        Self(())
     }
+}
 
-    fn bootout_legacy_agent(_label: &str) {}
+impl TryFrom<(&Backend, &DaemonBinary)> for ServiceRegistered {
+    type Error = RegistrationError;
 
-    fn exec_service_logs(_log_path: &Path, _follow: bool) -> io::Result<i32> {
+    fn try_from((_backend, _binary): (&Backend, &DaemonBinary)) -> Result<Self, RegistrationError> {
+        Ok(Self(()))
+    }
+}
+
+impl From<&str> for LegacyAgentBootedOut {
+    fn from(_label: &str) -> Self {
+        Self(())
+    }
+}
+
+impl TryFrom<(&Path, bool)> for ServiceLogsExecuted {
+    type Error = io::Error;
+
+    fn try_from((_log_path, _follow): (&Path, bool)) -> io::Result<Self> {
         Err(io::Error::new(
             io::ErrorKind::Unsupported,
             "service logs command is not supported on this platform",
         ))
     }
+}
 
-    fn cli_before_stop() -> io::Result<()> {
-        Ok(())
+impl TryFrom<()> for CliBeforeStop {
+    type Error = io::Error;
+
+    fn try_from((): ()) -> io::Result<Self> {
+        Ok(Self(()))
     }
+}
 
-    fn cli_start_service(
-        _is_live: fn() -> bool,
-        _wait_live: fn() -> io::Result<()>,
-    ) -> io::Result<i32> {
+impl TryFrom<(fn() -> bool, fn() -> io::Result<()>)> for CliStartService {
+    type Error = io::Error;
+
+    fn try_from(
+        (_is_live, _wait_live): (fn() -> bool, fn() -> io::Result<()>),
+    ) -> io::Result<Self> {
         eprintln!("vmux service: launchd commands are macOS-only");
-        Ok(2)
+        Ok(Self(2))
     }
+}
 
-    fn cli_restart_service(
-        _stop: fn() -> io::Result<()>,
-        _is_live: fn() -> bool,
-        _wait_live: fn() -> io::Result<()>,
-    ) -> io::Result<i32> {
+impl TryFrom<()> for CliInstallService {
+    type Error = io::Error;
+
+    fn try_from((): ()) -> io::Result<Self> {
         eprintln!("vmux service: launchd commands are macOS-only");
-        Ok(2)
+        Ok(Self(2))
     }
+}
 
-    fn cli_install_service() -> io::Result<i32> {
+impl TryFrom<()> for CliUninstallService {
+    type Error = io::Error;
+
+    fn try_from((): ()) -> io::Result<Self> {
         eprintln!("vmux service: launchd commands are macOS-only");
-        Ok(2)
+        Ok(Self(2))
     }
+}
 
-    fn cli_uninstall_service() -> io::Result<i32> {
-        eprintln!("vmux service: launchd commands are macOS-only");
-        Ok(2)
-    }
+impl TryFrom<bool> for CliRemotePair {
+    type Error = io::Error;
 
-    fn cli_remote_pair(_reset: bool) -> io::Result<i32> {
+    fn try_from(_reset: bool) -> io::Result<Self> {
         eprintln!("vmux remote is currently macOS-only");
-        Ok(2)
+        Ok(Self(2))
     }
+}
 
-    fn cli_remote_list() -> io::Result<i32> {
+impl TryFrom<()> for CliRemoteList {
+    type Error = io::Error;
+
+    fn try_from((): ()) -> io::Result<Self> {
         eprintln!("vmux remote is currently macOS-only");
-        Ok(2)
+        Ok(Self(2))
     }
+}
 
-    fn cli_remote_revoke(_client_id: &str) -> io::Result<i32> {
+impl TryFrom<&str> for CliRemoteRevoke {
+    type Error = io::Error;
+
+    fn try_from(_client_id: &str) -> io::Result<Self> {
         eprintln!("vmux remote is currently macOS-only");
-        Ok(2)
+        Ok(Self(2))
     }
+}
 
-    #[cfg(test)]
-    fn test_process_identity(_pid: u32) -> Option<String> {
-        None
+#[cfg(test)]
+impl From<u32> for TestProcessIdentity {
+    fn from(_pid: u32) -> Self {
+        Self(None)
     }
+}
 
-    #[cfg(test)]
-    fn test_process_alive(_pid: u32, _identity: &Option<String>) -> bool {
-        false
+#[cfg(test)]
+impl From<(u32, &Option<String>)> for TestProcessAlive {
+    fn from((_pid, _identity): (u32, &Option<String>)) -> Self {
+        Self(false)
     }
+}
 
-    #[cfg(test)]
-    fn test_process_state_label(_pid: u32) -> String {
-        "n/a".to_string()
+#[cfg(test)]
+impl From<u32> for TestProcessStateLabel {
+    fn from(_pid: u32) -> Self {
+        Self("n/a".to_string())
     }
 }

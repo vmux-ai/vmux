@@ -1,34 +1,40 @@
 #[cfg(feature = "conformance")]
+use std::fs;
+#[cfg(feature = "conformance")]
+use std::os::unix::fs::symlink;
+#[cfg(feature = "conformance")]
 use std::path::{Path, PathBuf};
 
 #[cfg(feature = "conformance")]
-use super::ConformancePlatform;
-use super::ExtensionPlatform;
+use vmux_path::UserHome;
+
 #[cfg(feature = "conformance")]
 use super::unix;
+#[cfg(feature = "conformance")]
+use super::{
+    DebugCefFrameworkLinked, ProcessExists, ProcessKilled, ProcessTerminated, VmuxDataDir,
+};
 
-pub struct Host;
+pub const PLATFORM_NAME: &'static str = "macos";
+pub const SUPPORTS_MANAGER_PAGE: bool = true;
+pub const SUPPORTS_NATIVE_POPUPS: bool = true;
 
-impl ExtensionPlatform for Host {
-    const PLATFORM_NAME: &'static str = "macos";
+#[cfg(feature = "conformance")]
+pub const SUPPORTS_PROCESS_SIGNALS: bool = true;
 
-    fn supports_manager_page() -> bool {
-        true
-    }
-
-    fn supports_native_popups() -> bool {
-        true
+#[cfg(feature = "conformance")]
+impl From<(&Path, &Path)> for VmuxDataDir {
+    fn from((home, suffix): (&Path, &Path)) -> Self {
+        Self(home.join("Library/Application Support").join(suffix))
     }
 }
 
 #[cfg(feature = "conformance")]
-impl ConformancePlatform for Host {
-    fn vmux_data_dir(home: &Path, suffix: &Path) -> PathBuf {
-        home.join("Library/Application Support").join(suffix)
-    }
+impl TryFrom<&Path> for DebugCefFrameworkLinked {
+    type Error = String;
 
-    fn link_debug_cef_framework(home: &Path) -> Result<(), String> {
-        let real_home = vmux_path::UserHome::current()
+    fn try_from(home: &Path) -> Result<Self, String> {
+        let real_home = UserHome::current()
             .map(PathBuf::from)
             .ok_or("HOME is not set")?;
         let source = real_home.join(".local/share/Chromium Embedded Framework.framework");
@@ -40,23 +46,35 @@ impl ConformancePlatform for Host {
         }
         let destination = home.join(".local/share/Chromium Embedded Framework.framework");
         let parent = destination.parent().ok_or("CEF link has no parent")?;
-        std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
-        std::os::unix::fs::symlink(source, destination).map_err(|error| error.to_string())
+        fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+        symlink(source, destination).map_err(|error| error.to_string())?;
+        Ok(Self(()))
     }
+}
 
-    fn supports_process_signals() -> bool {
-        true
+#[cfg(feature = "conformance")]
+impl TryFrom<i32> for ProcessTerminated {
+    type Error = String;
+
+    fn try_from(pid: i32) -> Result<Self, String> {
+        unix::UnixProcess(pid).signal(libc::SIGTERM)?;
+        Ok(Self(()))
     }
+}
 
-    fn terminate_process(pid: i32) -> Result<(), String> {
-        unix::UnixProcess(pid).signal(libc::SIGTERM)
+#[cfg(feature = "conformance")]
+impl TryFrom<i32> for ProcessKilled {
+    type Error = String;
+
+    fn try_from(pid: i32) -> Result<Self, String> {
+        unix::UnixProcess(pid).signal(libc::SIGKILL)?;
+        Ok(Self(()))
     }
+}
 
-    fn kill_process(pid: i32) -> Result<(), String> {
-        unix::UnixProcess(pid).signal(libc::SIGKILL)
-    }
-
-    fn process_exists(pid: i32) -> bool {
-        unix::UnixProcess(pid).exists()
+#[cfg(feature = "conformance")]
+impl From<i32> for ProcessExists {
+    fn from(pid: i32) -> Self {
+        Self(unix::UnixProcess(pid).exists())
     }
 }

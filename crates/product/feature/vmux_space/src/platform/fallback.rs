@@ -1,11 +1,12 @@
+use std::io;
 use std::path::Path;
 
-use super::SpacePlatform;
+use super::SyncedDir;
 
-pub(crate) struct Host;
+impl TryFrom<&Path> for SyncedDir {
+    type Error = io::Error;
 
-impl SpacePlatform for Host {
-    fn sync_dir(_dir: &Path) -> std::io::Result<()> {
-        Ok(())
+    fn try_from(_dir: &Path) -> io::Result<Self> {
+        Ok(Self(()))
     }
 }

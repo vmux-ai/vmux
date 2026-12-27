@@ -1,19 +1,25 @@
 use std::ffi::OsStr;
-use std::fs::{self, OpenOptions};
-use std::future::Future;
+use std::fs;
 use std::io;
-use std::os::unix::fs::OpenOptionsExt;
-use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, ExitStatus};
+use std::process::{Command, ExitStatus};
+use std::thread;
 use std::time::{Duration, Instant};
 
+use vmux_job::process::Reaper;
+#[cfg(test)]
+use vmux_process::ProcessSignal;
 use vmux_profile::{ServicePaths, SessionEnvironment};
 use vmux_transport::DeviceId;
 
-use super::ServicePlatform;
 use super::sm_app_service::AppService;
-use super::unix::{AuthFileLock, RawStdinGuard, UnixPath, UnixRawStdin};
+use super::{
+    CliBeforeStop, CliInstallService, CliRemoteList, CliRemotePair, CliRemoteRevoke,
+    CliStartService, CliUninstallService, DefaultManagedAgent, DetachedServiceChild,
+    DetachedSpawnPrepared, LegacyAgentBootedOut, ManagedAgentBootedOut, ServiceRegistered,
+};
+#[cfg(test)]
+use super::{TestProcessAlive, TestProcessIdentity, TestProcessStateLabel, UnmanagedAgent};
 use crate::bundle::{AppBundle, EMBEDDED_AGENT_PLIST};
 use crate::cleanup::LegacyRegistrations;
 use crate::pairing::PreparedPairing;
@@ -25,7 +31,7 @@ use crate::{
     RemoteExposureIo, RemotePaths,
 };
 
-pub(crate) struct Host;
+pub(crate) const SUPPORTS_SERVICE_CONTROL: bool = true;
 
 pub(crate) struct ManagedAgent(Option<LaunchAgent>);
 
@@ -139,102 +145,53 @@ impl LaunchdAgent<'_> {
     }
 }
 
-impl ServicePlatform for Host {
-    type LocalStream = UnixStream;
-    type AuthFileLock = AuthFileLock;
-    type RawStdinGuard = RawStdinGuard;
-    type ManagedAgent = ManagedAgent;
-
-    fn is_socket(path: &Path) -> io::Result<Option<bool>> {
-        UnixPath(path).is_socket()
-    }
-
-    fn apply_nonblocking_lock_flags(options: &mut OpenOptions) {
-        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
-    }
-
-    fn connect_local(path: &Path) -> io::Result<Self::LocalStream> {
-        UnixPath(path).connect_local()
-    }
-
-    fn connect_local_timeout(path: &Path, timeout: Duration) -> io::Result<Self::LocalStream> {
-        UnixPath(path).connect_local_timeout(timeout)
-    }
-
-    fn set_local_read_timeout(
-        stream: &Self::LocalStream,
-        timeout: Option<Duration>,
-    ) -> io::Result<()> {
-        stream.set_read_timeout(timeout)
-    }
-
-    fn set_local_write_timeout(
-        stream: &Self::LocalStream,
-        timeout: Option<Duration>,
-    ) -> io::Result<()> {
-        stream.set_write_timeout(timeout)
-    }
-
-    fn lock_authorization_file(path: &Path) -> io::Result<Self::AuthFileLock> {
-        AuthFileLock::new(path)
-    }
-
-    fn spawn_detached(binary: &Path) -> io::Result<Child> {
-        UnixPath(binary).spawn_detached()
-    }
-
-    fn effective_uid() -> u32 {
-        unsafe { libc::geteuid() }
-    }
-
-    fn stdin_is_tty() -> bool {
-        unsafe { libc::isatty(libc::STDIN_FILENO) != 0 && libc::isatty(libc::STDOUT_FILENO) != 0 }
-    }
-
-    fn enter_raw_stdin() -> Result<Self::RawStdinGuard, String> {
-        RawStdinGuard::new()
-    }
-
-    fn read_raw_stdin(guard: &Self::RawStdinGuard) -> impl Future<Output = Option<Vec<u8>>> + Send {
-        UnixRawStdin(guard).read()
-    }
-
-    fn default_managed_agent() -> Self::ManagedAgent {
+impl From<()> for DefaultManagedAgent {
+    fn from((): ()) -> Self {
         if ServicePaths::build_profile() == "release"
             && !SessionEnvironment::requires_inherited_service_environment()
         {
-            ManagedAgent(Some(LaunchAgent::for_profile("release")))
+            Self(ManagedAgent(Some(LaunchAgent::for_profile("release"))))
         } else {
-            ManagedAgent(None)
+            Self(ManagedAgent(None))
         }
     }
+}
 
-    #[cfg(test)]
-    fn unmanaged_agent() -> Self::ManagedAgent {
-        ManagedAgent(None)
+#[cfg(test)]
+impl From<()> for UnmanagedAgent {
+    fn from((): ()) -> Self {
+        Self(ManagedAgent(None))
     }
+}
 
-    fn bootout_managed_agent(agent: &Self::ManagedAgent) -> io::Result<bool> {
+impl TryFrom<&ManagedAgent> for ManagedAgentBootedOut {
+    type Error = io::Error;
+
+    fn try_from(agent: &ManagedAgent) -> io::Result<Self> {
         let Some(agent) = &agent.0 else {
-            return Ok(false);
+            return Ok(Self(false));
         };
         LaunchdAgent(agent).bootout()?;
-        Ok(true)
+        Ok(Self(true))
     }
+}
 
-    fn prepare_detached_spawn(binary: &DaemonBinary) {
+impl From<&DaemonBinary> for DetachedSpawnPrepared {
+    fn from(binary: &DaemonBinary) -> Self {
         if !SessionEnvironment::requires_inherited_service_environment()
             && AppBundle::try_from(binary.0.as_path()).is_ok()
             && let Err(error) = AppService::agent(EMBEDDED_AGENT_PLIST).unregister()
         {
             tracing::debug!(%error, "unregister embedded agent before detached spawn");
         }
+        Self(())
     }
+}
 
-    fn execute_registration(
-        backend: &Backend,
-        binary: &DaemonBinary,
-    ) -> Result<(), RegistrationError> {
+impl TryFrom<(&Backend, &DaemonBinary)> for ServiceRegistered {
+    type Error = RegistrationError;
+
+    fn try_from((backend, binary): (&Backend, &DaemonBinary)) -> Result<Self, RegistrationError> {
         for step in backend.registration_steps() {
             let step_result = match step {
                 RegistrationStep::CleanupLegacy => {
@@ -276,71 +233,78 @@ impl ServicePlatform for Host {
             };
             step_result?;
         }
-        Ok(())
+        Ok(Self(()))
     }
+}
 
-    fn bootout_legacy_agent(label: &str) {
+impl From<&str> for LegacyAgentBootedOut {
+    fn from(label: &str) -> Self {
         let target = format!("gui/{}/{label}", unsafe { libc::getuid() });
         let _ = LaunchctlArgs(&[OsStr::new("bootout"), OsStr::new(&target)]).run();
+        Self(())
     }
+}
 
-    fn exec_service_logs(log_path: &Path, follow: bool) -> io::Result<i32> {
-        UnixPath(log_path).exec_service_logs(follow)
-    }
+impl TryFrom<()> for CliBeforeStop {
+    type Error = io::Error;
 
-    fn cli_before_stop() -> io::Result<()> {
+    fn try_from((): ()) -> io::Result<Self> {
         let detached = ServicePaths::build_profile() != "release"
             || SessionEnvironment::requires_inherited_service_environment();
         if !detached {
             LaunchdAgent(&LaunchAgent::current()).bootout()?;
         }
-        Ok(())
+        Ok(Self(()))
     }
+}
 
-    fn cli_start_service(
-        is_live: fn() -> bool,
-        wait_live: fn() -> io::Result<()>,
-    ) -> io::Result<i32> {
+impl TryFrom<(fn() -> bool, fn() -> io::Result<()>)> for CliStartService {
+    type Error = io::Error;
+
+    fn try_from((is_live, wait_live): (fn() -> bool, fn() -> io::Result<()>)) -> io::Result<Self> {
         if is_live() {
-            return Ok(0);
+            return Ok(Self(0));
         }
         let binary = DaemonBinary::current()?;
         let detached = ServicePaths::build_profile() != "release"
             || SessionEnvironment::requires_inherited_service_environment();
         if detached {
-            vmux_job::process::Reaper::start(Self::spawn_detached(&binary.0)?)?;
+            Reaper::start(DetachedServiceChild::try_from(binary.0.as_path())?.0)?;
         } else {
             LaunchdAgent(&LaunchAgent::current()).ensure_running(&binary.0)?;
         }
         wait_live()?;
-        Ok(0)
+        Ok(Self(0))
     }
+}
 
-    fn cli_restart_service(
-        stop: fn() -> io::Result<()>,
-        is_live: fn() -> bool,
-        wait_live: fn() -> io::Result<()>,
-    ) -> io::Result<i32> {
-        stop()?;
-        Self::cli_start_service(is_live, wait_live)
-    }
+impl TryFrom<()> for CliInstallService {
+    type Error = io::Error;
 
-    fn cli_install_service() -> io::Result<i32> {
+    fn try_from((): ()) -> io::Result<Self> {
         let binary = DaemonBinary::current()?;
         let plist = LaunchdAgent(&LaunchAgent::current()).install(&binary.0)?;
         println!("installed: {}", plist.display());
-        Ok(0)
+        Ok(Self(0))
     }
+}
 
-    fn cli_uninstall_service() -> io::Result<i32> {
+impl TryFrom<()> for CliUninstallService {
+    type Error = io::Error;
+
+    fn try_from((): ()) -> io::Result<Self> {
         let agent = LaunchAgent::current();
         LaunchdAgent(&agent).uninstall()?;
         let plist = agent.plist_path()?;
         println!("uninstalled: {}", plist.display());
-        Ok(0)
+        Ok(Self(0))
     }
+}
 
-    fn cli_remote_pair(reset: bool) -> io::Result<i32> {
+impl TryFrom<bool> for CliRemotePair {
+    type Error = io::Error;
+
+    fn try_from(reset: bool) -> io::Result<Self> {
         let agent = LaunchAgent::current();
         if reset {
             let remote = RemotePaths::current();
@@ -373,46 +337,60 @@ impl ServicePlatform for Host {
                     ),
                 ));
             }
-            std::thread::sleep(Duration::from_millis(100));
+            thread::sleep(Duration::from_millis(100));
         };
         println!("paste into Vmux Remote: {pairing_url}");
-        Ok(0)
+        Ok(Self(0))
     }
+}
 
-    fn cli_remote_list() -> io::Result<i32> {
+impl TryFrom<()> for CliRemoteList {
+    type Error = io::Error;
+
+    fn try_from((): ()) -> io::Result<Self> {
         let devices = RemoteAuthorizationStoreIo(&RemoteAuthorizationStore::current()).devices()?;
         for device in devices {
             println!("{}\t{}", device.id.as_str(), device.authorized_at_unix);
         }
-        Ok(0)
+        Ok(Self(0))
     }
+}
 
-    fn cli_remote_revoke(client_id: &str) -> io::Result<i32> {
+impl TryFrom<&str> for CliRemoteRevoke {
+    type Error = io::Error;
+
+    fn try_from(client_id: &str) -> io::Result<Self> {
         let client_id = DeviceId::new(client_id);
         let revoked =
             RemoteAuthorizationStoreIo(&RemoteAuthorizationStore::current()).revoke(&client_id)?;
         if revoked {
             println!("revoked {}", client_id.as_str());
-            Ok(0)
+            Ok(Self(0))
         } else {
             eprintln!("device not found: {}", client_id.as_str());
-            Ok(1)
+            Ok(Self(1))
         }
     }
+}
 
-    #[cfg(test)]
-    fn test_process_identity(_pid: u32) -> Option<String> {
-        None
+#[cfg(test)]
+impl From<u32> for TestProcessIdentity {
+    fn from(_pid: u32) -> Self {
+        Self(None)
     }
+}
 
-    #[cfg(test)]
-    fn test_process_alive(pid: u32, _identity: &Option<String>) -> bool {
-        vmux_process::ProcessSignal::is_alive(pid)
+#[cfg(test)]
+impl From<(u32, &Option<String>)> for TestProcessAlive {
+    fn from((pid, _identity): (u32, &Option<String>)) -> Self {
+        Self(ProcessSignal::is_alive(pid))
     }
+}
 
-    #[cfg(test)]
-    fn test_process_state_label(_pid: u32) -> String {
-        "n/a".to_string()
+#[cfg(test)]
+impl From<u32> for TestProcessStateLabel {
+    fn from(_pid: u32) -> Self {
+        Self("n/a".to_string())
     }
 }
 

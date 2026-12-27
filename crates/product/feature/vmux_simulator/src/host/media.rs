@@ -25,7 +25,7 @@ use super::{Axe, SimulatorDevice};
 use crate::event::{
     SimulatorRecordToggleRequest, SimulatorSaveBaselineRequest, SimulatorVisualDiffRequest,
 };
-use crate::platform::{Host, SimulatorPlatform};
+use crate::platform::ChildInterrupted;
 use crate::storage::simctl::SimctlProcess;
 
 pub(super) struct SimulatorMediaPlugin;
@@ -70,7 +70,7 @@ impl Drop for SimulatorRecordingState {
             return;
         };
         let mut stop = move || {
-            Host::interrupt_child(&child);
+            let _ = ChildInterrupted::from(&child);
             let deadline = Clock::real().now() + Duration::from_secs(5);
             let mut stopped = false;
             while Clock::real().now() < deadline {

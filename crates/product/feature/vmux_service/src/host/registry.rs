@@ -1,6 +1,6 @@
 use crate::DaemonBinary;
 use crate::bundle::AppBundle;
-use crate::platform::{Host, ServicePlatform};
+use crate::platform::DetachedSpawnPrepared;
 
 #[derive(Debug)]
 pub enum Backend {
@@ -34,7 +34,7 @@ impl Backend {
     }
 
     pub fn prepare_detached_spawn(binary: &DaemonBinary) {
-        Host::prepare_detached_spawn(binary);
+        let _ = DetachedSpawnPrepared::from(binary);
     }
 
     pub fn registration_steps(&self) -> &'static [RegistrationStep] {

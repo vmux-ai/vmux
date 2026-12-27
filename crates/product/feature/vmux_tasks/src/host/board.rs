@@ -13,7 +13,7 @@ use vmux_ecs::{
 };
 use vmux_store::{PageViewPrefsPlugin, SetViewFilter};
 
-use crate::platform::{Host, TasksPlatform};
+use crate::platform::{TaskDeleted, TaskList, TaskWritten};
 use crate::{
     TaskFormState, TaskItem, TaskStatus, TaskViewMode, TasksCreateRequest, TasksDeleteRequest,
     TasksFilterCycleRequest, TasksFormCloseRequest, TasksFormOpenRequest, TasksFormSubmitRequest,
@@ -84,7 +84,7 @@ fn on_add(trigger: On<Add<TasksBoard>>, mut boards: Query<&mut TasksBoard>) {
     let Ok(mut board) = boards.get_mut(trigger.event_target()) else {
         return;
     };
-    board.tasks = Host::list(&board.root);
+    board.tasks = TaskList::from(board.root.as_path()).0;
     board.selected_id = [
         TaskStatus::InProgress,
         TaskStatus::InReview,
@@ -106,7 +106,7 @@ fn on_refresh(trigger: On<UiEvent<TasksRefreshRequest>>, mut boards: Query<&mut 
     {
         board.root = PathBuf::from(root.trim());
     }
-    board.tasks = Host::list(&board.root);
+    board.tasks = TaskList::from(board.root.as_path()).0;
     if !board
         .selected_id
         .as_ref()
@@ -290,8 +290,8 @@ fn on_create(trigger: On<UiEvent<TasksCreateRequest>>, mut boards: Query<&mut Ta
         description: req.description.trim().to_string(),
         ..Default::default()
     };
-    match Host::write(&board.root, &task) {
-        Ok(()) => {
+    match TaskWritten::try_from((board.root.as_path(), &task)) {
+        Ok(_) => {
             board.tasks.push(task);
             board.selected_id = Some(id);
             board.error = None;
@@ -316,7 +316,7 @@ fn on_update_status(
     };
     let previous = board.tasks[index].status;
     board.tasks[index].status = req.status;
-    if let Err(error) = Host::write(&board.root, &board.tasks[index]) {
+    if let Err(error) = TaskWritten::try_from((board.root.as_path(), &board.tasks[index])) {
         board.tasks[index].status = previous;
         board.error = Some(error);
     } else {
@@ -338,7 +338,7 @@ fn on_update_priority(
     };
     let previous = board.tasks[index].priority;
     board.tasks[index].priority = req.priority;
-    if let Err(error) = Host::write(&board.root, &board.tasks[index]) {
+    if let Err(error) = TaskWritten::try_from((board.root.as_path(), &board.tasks[index])) {
         board.tasks[index].priority = previous;
         board.error = Some(error);
     } else {
@@ -360,8 +360,8 @@ fn on_delete(
     let Some(removed) = board.tasks.iter().find(|task| &task.id == id).cloned() else {
         return;
     };
-    match Host::delete(&board.root, id) {
-        Ok(()) => {
+    match TaskDeleted::try_from((board.root.as_path(), id.as_str())) {
+        Ok(_) => {
             board.tasks.retain(|task| &task.id != id);
             if board.selected_id.as_deref() == Some(id.as_str()) {
                 board.selected_id = board.tasks.first().map(|task| task.id.clone());
@@ -414,7 +414,7 @@ fn on_launch_session(
     let task = board.tasks[index].clone();
     let now = time.as_deref().map_or(0.0, Time::elapsed_secs_f64);
     board.starting_since.insert(task.id.clone(), now);
-    let _ = Host::write(&board.root, &task);
+    let _ = TaskWritten::try_from((board.root.as_path(), &task));
     board.dirty = true;
     let prompt = if task.description.is_empty() {
         format!(
@@ -495,7 +495,7 @@ mod tests {
         assert_eq!(board.tasks[0].status, TaskStatus::InProgress);
         assert_eq!(board.tasks[0].branch, "tsk-1");
 
-        let reloaded = Host::list(dir.path());
+        let reloaded = TaskList::from(dir.path()).0;
         assert_eq!(reloaded.len(), 1);
         assert_eq!(reloaded[0].status, TaskStatus::InProgress);
         assert_eq!(reloaded[0].branch, "tsk-1");
@@ -507,24 +507,24 @@ mod tests {
             },
         });
         app.update();
-        assert!(Host::list(dir.path()).is_empty());
+        assert!(TaskList::from(dir.path()).0.is_empty());
     }
 
     #[test]
     fn rejects_traversal_task_ids_on_write_delete_and_parse() {
         let dir = TestTempDir::new("vmux-tasks-traversal").unwrap();
         let outside = dir.write_file("outside.md", "keep").unwrap();
-        assert!(Host::delete(dir.path(), "../../outside").is_err());
+        assert!(TaskDeleted::try_from((dir.path(), "../../outside")).is_err());
         assert!(outside.exists());
         assert!(
-            Host::write(
+            TaskWritten::try_from((
                 dir.path(),
                 &TaskItem {
                     id: "../escape".into(),
                     title: "bad".into(),
                     ..Default::default()
                 }
-            )
+            ))
             .is_err()
         );
         let parsed = TaskItem::try_from(("TSK-7", "---\nid: ../escape\ntitle: ok\n---\nbody"))
@@ -536,7 +536,7 @@ mod tests {
     #[test]
     fn initial_selection_prefers_active_task_over_done() {
         let dir = TestTempDir::new("vmux-tasks-select").unwrap();
-        Host::write(
+        TaskWritten::try_from((
             dir.path(),
             &TaskItem {
                 id: "VMX-398".into(),
@@ -544,9 +544,9 @@ mod tests {
                 status: TaskStatus::Done,
                 ..Default::default()
             },
-        )
+        ))
         .unwrap();
-        Host::write(
+        TaskWritten::try_from((
             dir.path(),
             &TaskItem {
                 id: "VMX-401".into(),
@@ -554,7 +554,7 @@ mod tests {
                 status: TaskStatus::InProgress,
                 ..Default::default()
             },
-        )
+        ))
         .unwrap();
         let (mut app, entity) = board_app(dir.path());
         app.update();

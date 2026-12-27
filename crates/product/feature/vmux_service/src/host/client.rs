@@ -1,4 +1,4 @@
-use crate::platform::{Host, ServicePlatform};
+use crate::platform::{ConnectedLocalStream, LocalWriteTimeout};
 use crate::{DaemonBinary, DaemonIdentity, ServicePaths};
 use bevy_ecs::prelude::*;
 use std::sync::Arc;
@@ -52,11 +52,11 @@ impl ServiceIdentityCheck<'_> {
                 "service identity mismatch, replacing running daemon"
             );
             let outcome = RunningDaemon::new(self.pid).replace(|| {
-                let mut stream = Host::connect_local(self.sock)?;
-                Host::set_local_write_timeout(
+                let mut stream = ConnectedLocalStream::try_from(self.sock)?.0;
+                let _ = LocalWriteTimeout::try_from((
                     &stream,
                     Some(std::time::Duration::from_millis(500)),
-                )?;
+                ))?;
                 ServiceCodec::default().write_client_blocking(&mut stream, &ClientMessage::Shutdown)
             });
             tracing::info!(?outcome, "replaced running daemon");

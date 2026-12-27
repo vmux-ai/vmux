@@ -7,7 +7,7 @@ use vmux_ecs::layout::space::{FocusedSpace, Space, SpaceHierarchy, SpaceId};
 
 use super::project_projection::SpaceProjectProjectionPlugin;
 use catalog::ProjectCatalogPlugin;
-use discovery::{ProjectDiscoveryPlugin, ProjectRepositoryFact, RepositoryScan};
+use discovery::{ProjectDiscoveryPlugin, ProjectRepositoryFact, RepositoryRoots};
 pub use outline::ExpandedProjectDirs;
 use outline::ProjectOutlinePlugin;
 
@@ -89,44 +89,38 @@ impl SpaceProjects<'_, '_> {
             .map_or_else(Vec::new, |space_id| self.projects_of(space_id))
     }
 
-    fn observed_repositories(&self) -> RepositoryScan {
+    fn observed_repositories(&self) -> RepositoryRoots {
         let mut roots = std::collections::BTreeMap::new();
         for fact in &self.repository_facts {
             if let Some(checkout) = &fact.checkout {
                 roots.insert(fact.source.to_string_lossy().into_owned(), checkout.clone());
             }
         }
-        RepositoryScan { roots }
+        roots
     }
 
     fn project_candidates(
         rows: &[ProjectRow],
-        scan: &RepositoryScan,
+        scan: &RepositoryRoots,
     ) -> Vec<(Option<std::path::PathBuf>, ProjectRow)> {
         let mut candidates = Vec::new();
         for row in rows {
+            let path = std::path::Path::new(&row.path);
             if row.depth != 0
                 || row.kind != ProjectRowKind::Project
                 || row.missing
-                || std::path::Path::new(&row.path)
-                    .components()
-                    .any(|component| component.as_os_str() == std::ffi::OsStr::new(".git"))
+                || path.components().any(|c| c.as_os_str() == ".git")
             {
                 continue;
             }
-            let Some((checkout, identity)) = scan.roots.get(&row.path) else {
+            let Some((checkout, identity)) = scan.get(&row.path) else {
                 candidates.push((None, row.clone()));
                 continue;
             };
             let mut projected = row.clone();
             if row.identity.is_empty() || row.identity == row.path {
                 projected.identity = identity.to_string_lossy().into_owned();
-                if row.label
-                    == std::path::Path::new(&row.path)
-                        .file_name()
-                        .unwrap_or_default()
-                        .to_string_lossy()
-                {
+                if row.label == path.file_name().unwrap_or_default().to_string_lossy() {
                     projected.label = identity
                         .file_name()
                         .unwrap_or_default()
@@ -149,7 +143,7 @@ impl SpaceProjects<'_, '_> {
 
     fn project_catalog(
         rows: &[ProjectRow],
-        scan: &RepositoryScan,
+        scan: &RepositoryRoots,
     ) -> (Vec<ProjectRow>, Vec<ProjectRow>) {
         let candidates = Self::project_candidates(rows, scan);
         let mut projected = Vec::<(Option<std::path::PathBuf>, ProjectRow)>::new();

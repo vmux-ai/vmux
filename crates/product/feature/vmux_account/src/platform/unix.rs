@@ -7,41 +7,37 @@ use std::path::PathBuf;
 
 #[cfg(feature = "feature-flags")]
 use bevy_app::{App, Plugin};
+
+#[cfg(feature = "local")]
+use super::RegularReadFlags;
 #[cfg(feature = "cloud")]
-use zeroize::Zeroizing;
+use super::{AccountCredentialMaterial, ExistingAccountCredential};
 
-#[cfg(any(feature = "local", feature = "cloud"))]
-use super::AccountPlatform;
+#[cfg(feature = "cloud")]
+pub(crate) const SUPPORTS_SECURE_CREDENTIALS: bool = false;
 
-#[cfg(any(feature = "local", feature = "cloud"))]
-pub(crate) struct Platform;
-
-#[cfg(any(feature = "local", feature = "cloud"))]
-impl AccountPlatform for Platform {
-    #[cfg(feature = "local")]
-    fn apply_regular_read_flags(options: &mut OpenOptions) {
+#[cfg(feature = "local")]
+impl From<&mut OpenOptions> for RegularReadFlags {
+    fn from(options: &mut OpenOptions) -> Self {
         options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+        Self(())
     }
+}
 
-    #[cfg(feature = "cloud")]
-    fn supports_secure_credentials() -> bool {
-        false
-    }
+#[cfg(feature = "cloud")]
+impl TryFrom<(PathBuf, String)> for ExistingAccountCredential {
+    type Error = String;
 
-    #[cfg(feature = "cloud")]
-    fn load_existing_account_credential(
-        _data: PathBuf,
-        _scope: String,
-    ) -> Result<Option<Zeroizing<Vec<u8>>>, String> {
+    fn try_from((_data, _scope): (PathBuf, String)) -> Result<Self, String> {
         Err("secure account credentials are unavailable on this platform".into())
     }
+}
 
-    #[cfg(feature = "cloud")]
-    fn load_or_create_account_credential(
-        _data: PathBuf,
-        _scope: String,
-        _proposed: &[u8],
-    ) -> Result<(Zeroizing<Vec<u8>>, bool), String> {
+#[cfg(feature = "cloud")]
+impl TryFrom<(PathBuf, String, &[u8])> for AccountCredentialMaterial {
+    type Error = String;
+
+    fn try_from((_data, _scope, _proposed): (PathBuf, String, &[u8])) -> Result<Self, String> {
         Err("secure account credentials are unavailable on this platform".into())
     }
 }

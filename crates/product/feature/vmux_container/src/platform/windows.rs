@@ -4,12 +4,18 @@ use std::os::windows::process::CommandExt;
 use std::path::Path;
 use std::process::{Command, Stdio};
 
-use bevy_app::App;
+use bevy_app::{App, Plugin};
 
 use super::runtime_discovery::{
-    DiscoveredRuntime, RuntimeTransport, Win32PipePath, WindowsRuntimeCandidates, WindowsRuntimeEnv,
+    RuntimeTransport, Win32PipePath, WindowsRuntimeCandidates, WindowsRuntimeEnv,
 };
-use super::{ContainerEnvConfig, ContainerPlatform};
+use super::{
+    ContainerEnvConfig, DiscoveredContainerRuntime, RegularLogOpenFlags, RuntimeCommandConfigured,
+};
+#[cfg(feature = "ui")]
+use crate::ui::VmPage;
+#[cfg(feature = "ui")]
+use crate::ui::explorer::{HttpPage, SqlPage};
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
@@ -54,35 +60,42 @@ impl From<&str> for WslCliProbe {
     }
 }
 
-pub(crate) struct Host;
+pub(crate) const SUPPORTS_CONTAINER_VM: bool = false;
 
-impl ContainerPlatform for Host {
-    fn supports_container_vm() -> bool {
+pub(crate) struct PlatformContainerUiPlugin {
+    pub(crate) vm: bool,
+    pub(crate) explorer: bool,
+}
+
+impl Plugin for PlatformContainerUiPlugin {
+    fn is_unique(&self) -> bool {
         false
     }
 
-    fn apply_regular_log_open_flags(options: &mut OpenOptions) {
+    fn build(&self, app: &mut App) {
+        #[cfg(feature = "ui")]
+        {
+            if self.vm {
+                app.add_plugins(VmPage::plugin());
+            }
+            if self.explorer {
+                app.add_plugins((HttpPage::plugin(), SqlPage::plugin()));
+            }
+        }
+        #[cfg(not(feature = "ui"))]
+        let _ = (app, self.vm, self.explorer);
+    }
+}
+
+impl From<&mut OpenOptions> for RegularLogOpenFlags {
+    fn from(options: &mut OpenOptions) -> Self {
         options.custom_flags(FILE_FLAG_OPEN_REPARSE_POINT);
+        Self(())
     }
+}
 
-    fn register_vm_ui(app: &mut App) {
-        #[cfg(feature = "ui")]
-        app.add_plugins(crate::ui::VmPage::plugin());
-        #[cfg(not(feature = "ui"))]
-        let _ = app;
-    }
-
-    fn register_explorer_ui(app: &mut App) {
-        #[cfg(feature = "ui")]
-        app.add_plugins((
-            crate::ui::explorer::HttpPage::plugin(),
-            crate::ui::explorer::SqlPage::plugin(),
-        ));
-        #[cfg(not(feature = "ui"))]
-        let _ = app;
-    }
-
-    fn discover_runtime(env_config: &ContainerEnvConfig) -> Option<DiscoveredRuntime> {
+impl From<&ContainerEnvConfig> for DiscoveredContainerRuntime {
+    fn from(env_config: &ContainerEnvConfig) -> Self {
         let env = WindowsRuntimeEnv {
             docker_host: env_config.docker_host.clone(),
             user_profile: env_config.user_profile.clone(),
@@ -99,13 +112,16 @@ impl ContainerPlatform for Host {
                     .is_some_and(|cli| WslCliProbe::from(cli).0),
             };
             if reachable {
-                return Some(candidate);
+                return Self(Some(candidate));
             }
         }
-        None
+        Self(None)
     }
+}
 
-    fn configure_runtime_command(command: &mut Command) {
+impl From<&mut Command> for RuntimeCommandConfigured {
+    fn from(command: &mut Command) -> Self {
         command.creation_flags(CREATE_NO_WINDOW);
+        Self(())
     }
 }

@@ -7,32 +7,36 @@ use std::io;
 #[cfg(all(host, any(feature = "app", feature = "thumbnail")))]
 use std::path::Path;
 
-use super::SessionPlatform;
+#[cfg(all(host, feature = "app"))]
+use super::FileReadAtBytes;
+#[cfg(all(host, any(feature = "app", feature = "thumbnail")))]
+use super::RegularReadPrepared;
 #[cfg(all(host, feature = "app"))]
 use super::unix::UnixReadAt;
 #[cfg(all(host, any(feature = "app", feature = "thumbnail")))]
 use super::unix::UnixRegularReadFlags;
 
-pub(crate) struct Host;
+#[cfg(all(host, feature = "app"))]
+pub(crate) const SUPPORTS_LOCAL_HOST: bool = true;
 
-impl SessionPlatform for Host {
-    #[cfg(all(host, any(feature = "app", feature = "thumbnail")))]
-    fn prepare_regular_read(_path: &Path, options: &mut OpenOptions) -> io::Result<()> {
-        UnixRegularReadFlags::NOFOLLOW_NONBLOCK.apply(options)
+#[cfg(all(ui, feature = "ui"))]
+pub(crate) const ONBOARDING_SETUP_URL: Option<&'static str> = Some("vmux://start/onboarding/agent");
+
+#[cfg(all(host, any(feature = "app", feature = "thumbnail")))]
+impl TryFrom<(&Path, &mut OpenOptions)> for RegularReadPrepared {
+    type Error = io::Error;
+
+    fn try_from((_path, options): (&Path, &mut OpenOptions)) -> io::Result<Self> {
+        UnixRegularReadFlags::NOFOLLOW_NONBLOCK.apply(options)?;
+        Ok(Self(()))
     }
+}
 
-    #[cfg(all(host, feature = "app"))]
-    fn read_file_at(file: &File, buf: &mut [u8], offset: u64) -> io::Result<usize> {
-        UnixReadAt { file, offset }.read(buf)
-    }
+#[cfg(all(host, feature = "app"))]
+impl TryFrom<(&File, &mut [u8], u64)> for FileReadAtBytes {
+    type Error = io::Error;
 
-    #[cfg(all(host, feature = "app"))]
-    fn supports_local_host() -> bool {
-        true
-    }
-
-    #[cfg(all(ui, feature = "ui"))]
-    fn onboarding_setup_url() -> Option<&'static str> {
-        Some("vmux://start/onboarding/agent")
+    fn try_from((file, buf, offset): (&File, &mut [u8], u64)) -> io::Result<Self> {
+        UnixReadAt { file, offset }.read(buf).map(Self)
     }
 }

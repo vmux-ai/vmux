@@ -69,30 +69,22 @@ struct ProjectRepositoryScan {
     task: GitTask<Option<(PathBuf, PathBuf)>>,
 }
 
-pub(super) struct RepositoryScan {
-    pub(super) roots: BTreeMap<String, (PathBuf, PathBuf)>,
-}
+pub(super) type RepositoryRoots = BTreeMap<String, (PathBuf, PathBuf)>;
 
-impl RepositoryScan {
-    fn read_path(path: &Path) -> Option<(PathBuf, PathBuf)> {
-        let checkout = CheckoutInfo::try_from(path).ok()?;
-        let identity = LinkedRepoRoot::find(&checkout.root)
-            .map(|root| root.0)
-            .unwrap_or_else(|| checkout.root.clone());
-        let identity = identity.canonicalize().unwrap_or(identity);
-        Some((checkout.root, identity))
-    }
-
-    #[cfg(test)]
-    pub(super) fn read(rows: &[ProjectRow]) -> Self {
-        let mut roots = BTreeMap::new();
-        for row in rows {
-            if let Some(metadata) = Self::read_path(Path::new(&row.path)) {
-                roots.insert(row.path.clone(), metadata);
-            }
+#[cfg(test)]
+pub(super) fn read_repository_roots(rows: &[ProjectRow]) -> RepositoryRoots {
+    let mut roots = BTreeMap::new();
+    for row in rows {
+        let path = Path::new(&row.path);
+        if let Ok(checkout) = CheckoutInfo::try_from(path) {
+            let identity = LinkedRepoRoot::find(&checkout.root)
+                .map(|root| root.0)
+                .unwrap_or_else(|| checkout.root.clone());
+            let identity = identity.canonicalize().unwrap_or(identity);
+            roots.insert(row.path.clone(), (checkout.root, identity));
         }
-        Self { roots }
     }
+    roots
 }
 
 fn start_repository_scans(
@@ -126,7 +118,14 @@ fn start_repository_scans(
         let scan_path = path.clone();
         let Some(task) = runtime
             .interactive
-            .try_spawn(wake.clone(), move || RepositoryScan::read_path(&scan_path))
+            .try_spawn(wake.clone(), move || {
+                let checkout = CheckoutInfo::try_from(scan_path.as_path()).ok()?;
+                let identity = LinkedRepoRoot::find(&checkout.root)
+                    .map(|root| root.0)
+                    .unwrap_or_else(|| checkout.root.clone());
+                let identity = identity.canonicalize().unwrap_or(identity);
+                Some((checkout.root, identity))
+            })
             .ok()
         else {
             return;
@@ -159,7 +158,14 @@ fn start_repository_scans(
         let scan_path = path.clone();
         let Some(task) = runtime
             .interactive
-            .try_spawn(wake.clone(), move || RepositoryScan::read_path(&scan_path))
+            .try_spawn(wake.clone(), move || {
+                let checkout = CheckoutInfo::try_from(scan_path.as_path()).ok()?;
+                let identity = LinkedRepoRoot::find(&checkout.root)
+                    .map(|root| root.0)
+                    .unwrap_or_else(|| checkout.root.clone());
+                let identity = identity.canonicalize().unwrap_or(identity);
+                Some((checkout.root, identity))
+            })
             .ok()
         else {
             return;

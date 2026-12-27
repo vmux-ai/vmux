@@ -1,15 +1,14 @@
 use std::io;
 use std::net::{Ipv4Addr, SocketAddrV4, TcpListener, TcpStream};
-use std::process::{Child, Command, ExitStatus};
 use std::time::Duration;
 
-use bevy_app::App;
-
 #[cfg(not(target_os = "macos"))]
-pub(crate) use fallback::Host;
-pub(crate) use hid::HidBrokerPlatform;
+pub(crate) use fallback::{PlatformSimulatorUiPlugin, SUPPORTS_CORE_SIMULATOR};
+#[cfg(test)]
+pub(crate) use hid::HID_BASE_READ_TIMEOUT;
+pub(crate) use hid::HidBrokerStarted;
 #[cfg(target_os = "macos")]
-pub(crate) use macos::Host;
+pub(crate) use macos::{PlatformSimulatorUiPlugin, SUPPORTS_CORE_SIMULATOR};
 
 #[cfg(not(target_os = "macos"))]
 mod fallback;
@@ -19,51 +18,81 @@ mod macos;
 #[cfg(unix)]
 mod unix;
 
-impl HidBrokerPlatform for Host {}
+pub(crate) struct HardwareKeyboardConfigured(pub(crate) ());
 
-pub(crate) trait SimulatorPlatform {
-    fn supports_core_simulator() -> bool;
+pub(crate) struct ChildInterrupted(pub(crate) ());
 
-    fn register_ui(app: &mut App);
+pub(crate) struct InterruptedStatus(pub(crate) bool);
 
-    fn set_hardware_keyboard(udid: &str, enabled: bool) -> Result<(), String>;
+pub(crate) struct ProcessGroupKilled(pub(crate) ());
 
-    fn interrupt_child(child: &Child);
+pub(crate) struct ProcessGroupConfigured(pub(crate) ());
 
-    fn was_interrupted(status: ExitStatus) -> bool;
+pub(crate) struct LoopbackListener(pub(crate) (TcpListener, u16));
 
-    fn kill_process_group(child: &Child);
+impl TryFrom<()> for LoopbackListener {
+    type Error = io::Error;
 
-    fn configure_process_group(command: &mut Command);
-
-    fn bind_loopback() -> io::Result<(TcpListener, u16)> {
+    fn try_from((): ()) -> io::Result<Self> {
         let listener = TcpListener::bind(SocketAddrV4::new(Ipv4Addr::LOCALHOST, 0))?;
         listener.set_nonblocking(true)?;
         let port = listener.local_addr()?.port();
-        Ok((listener, port))
+        Ok(Self((listener, port)))
     }
+}
 
-    fn accept_socket(listener: &TcpListener) -> io::Result<Option<TcpStream>> {
+pub(crate) struct AcceptedSocket(pub(crate) Option<TcpStream>);
+
+impl TryFrom<&TcpListener> for AcceptedSocket {
+    type Error = io::Error;
+
+    fn try_from(listener: &TcpListener) -> io::Result<Self> {
         match listener.accept() {
-            Ok((socket, _)) => Ok(Some(socket)),
-            Err(error) if error.kind() == io::ErrorKind::WouldBlock => Ok(None),
+            Ok((socket, _)) => Ok(Self(Some(socket))),
+            Err(error) if error.kind() == io::ErrorKind::WouldBlock => Ok(Self(None)),
             Err(error) => Err(error),
         }
     }
+}
 
-    fn set_socket_blocking(socket: &TcpStream) -> io::Result<()> {
-        socket.set_nonblocking(false)
+pub(crate) struct SocketBlocking(pub(crate) ());
+
+impl TryFrom<&TcpStream> for SocketBlocking {
+    type Error = io::Error;
+
+    fn try_from(socket: &TcpStream) -> io::Result<Self> {
+        socket.set_nonblocking(false)?;
+        Ok(Self(()))
     }
+}
 
-    fn set_socket_nodelay(socket: &TcpStream) {
+pub(crate) struct SocketNodelay(pub(crate) ());
+
+impl From<&TcpStream> for SocketNodelay {
+    fn from(socket: &TcpStream) -> Self {
         let _ = socket.set_nodelay(true);
+        Self(())
     }
+}
 
-    fn set_socket_read_timeout(socket: &TcpStream, timeout: Option<Duration>) -> io::Result<()> {
-        socket.set_read_timeout(timeout)
+pub(crate) struct SocketReadTimeout(pub(crate) ());
+
+impl TryFrom<(&TcpStream, Option<Duration>)> for SocketReadTimeout {
+    type Error = io::Error;
+
+    fn try_from((socket, timeout): (&TcpStream, Option<Duration>)) -> io::Result<Self> {
+        socket.set_read_timeout(timeout)?;
+        Ok(Self(()))
     }
+}
 
-    fn set_socket_write_timeout(socket: &TcpStream, timeout: Option<Duration>) -> io::Result<()> {
-        socket.set_write_timeout(timeout)
+pub(crate) struct SocketWriteTimeout(pub(crate) ());
+
+impl TryFrom<(&TcpStream, Option<Duration>)> for SocketWriteTimeout {
+    type Error = io::Error;
+
+    fn try_from((socket, timeout): (&TcpStream, Option<Duration>)) -> io::Result<Self> {
+        socket.set_write_timeout(timeout)?;
+        Ok(Self(()))
     }
 }

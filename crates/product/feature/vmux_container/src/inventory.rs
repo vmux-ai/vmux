@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 use std::io;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use bevy_app::prelude::*;
@@ -9,6 +10,7 @@ use bevy_tasks::{IoTaskPool, Task};
 use serde::{Deserialize, Serialize};
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
 use vmux_ecs::{JobWake, Revision, TaskPoll, UiIpcEventPlugin};
+use vmux_profile::storage::STORAGE_CATALOG;
 use vmux_store::{
     DocumentFormat, DocumentLoaded, DocumentPlugin, DocumentSaved, DocumentStoreConfig,
     DocumentStoreSet,
@@ -19,13 +21,26 @@ use crate::event::{
     ContainerChangeOperationRequests, ContainerEntry, ContainerInspectRequest, ContainerPort,
 };
 use crate::host::{ContainerSet, EngineView, Observed};
-use crate::platform::{ContainerPlatform, Host};
+use crate::platform::MAX_CACHE_BYTES;
 
 use self::control::InventoryControlPlugin;
 use self::logs::ContainerLogsPlugin;
 
 mod control;
 mod logs;
+
+struct InventoryCachePath<'a>(&'a Settings);
+
+impl From<InventoryCachePath<'_>> for PathBuf {
+    fn from(InventoryCachePath(settings): InventoryCachePath<'_>) -> Self {
+        let file_name = STORAGE_CATALOG
+            .iter()
+            .find(|entry| entry.id == "container_inventory")
+            .and_then(|entry| Path::new(entry.relative_path).file_name())
+            .expect("container_inventory is registered in vmux_profile::storage");
+        settings.directory.join(file_name)
+    }
+}
 
 struct InventoryPollDeadline;
 
@@ -57,7 +72,7 @@ impl Plugin for InventoryPlugin {
                 schema_version: Some(1),
                 debounce: Duration::ZERO,
                 periodic: None,
-                max_bytes: Host::MAX_CACHE_BYTES,
+                max_bytes: MAX_CACHE_BYTES,
                 recover_corrupt: false,
                 skip_unchanged_writes: true,
                 ..Default::default()
@@ -210,7 +225,7 @@ fn apply_cached(
         .map_or_else(Instant::now, |clock| clock.now());
     for event in loaded.read() {
         for (entity, settings, mut inventory, mut next) in &mut engines {
-            if Host::inventory_cache_path(settings) != event.path {
+            if PathBuf::from(InventoryCachePath(settings)) != event.path {
                 continue;
             }
             next.0 = now;
@@ -308,7 +323,7 @@ fn begin(
             commands
                 .entity(entity)
                 .insert((Inventory::default(), NextPoll(now)));
-            let target = Some(Host::inventory_cache_path(settings));
+            let target = Some(PathBuf::from(InventoryCachePath(settings)));
             if cache_config.path != target {
                 cache_config.path = target;
             }

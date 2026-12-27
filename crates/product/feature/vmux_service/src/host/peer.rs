@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use bevy_ecs::prelude::Component;
 use vmux_transport::service_peer::{CodeRequirement, LocalPeer};
 
-use crate::platform::{Host, ServicePlatform};
+use crate::platform::EffectiveUid;
 
 #[derive(Component)]
 pub struct TrustedDesktop {
@@ -15,14 +15,14 @@ impl TrustedDesktop {
     pub fn for_binary(path: &Path) -> std::io::Result<Self> {
         Ok(Self {
             requirement: Some(CodeRequirement::for_binary(path)?),
-            uid: Host::effective_uid(),
+            uid: EffectiveUid::from(()).0,
         })
     }
 
     pub(super) fn current() -> Self {
         let mut policy = Self {
             requirement: None,
-            uid: Host::effective_uid(),
+            uid: EffectiveUid::from(()).0,
         };
         let Ok(exe) = std::env::current_exe() else {
             return policy;

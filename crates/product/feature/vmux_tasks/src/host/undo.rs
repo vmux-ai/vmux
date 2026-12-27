@@ -9,7 +9,9 @@ use vmux_ecs::{
 };
 
 use crate::TaskItem;
-use crate::platform::{Host, TasksPlatform};
+#[cfg(test)]
+use crate::platform::TaskList;
+use crate::platform::{TaskDeleted, TaskWritten};
 
 use super::board::TasksBoard;
 
@@ -41,13 +43,13 @@ fn restore(
 ) {
     for event in applied.read() {
         let deleted = &event.entry.payload;
-        let write_result = Host::write(&deleted.root, &deleted.task);
+        let write_result = TaskWritten::try_from((deleted.root.as_path(), &deleted.task));
         for mut board in boards.iter_mut() {
             if board.root != deleted.root {
                 continue;
             }
             match &write_result {
-                Ok(()) => {
+                Ok(_) => {
                     if !board.tasks.iter().any(|task| task.id == deleted.task.id) {
                         board.tasks.push(deleted.task.clone());
                     }
@@ -69,13 +71,14 @@ fn reapply(
 ) {
     for event in applied.read() {
         let deleted = &event.entry.payload;
-        let delete_result = Host::delete(&deleted.root, &deleted.task.id);
+        let delete_result =
+            TaskDeleted::try_from((deleted.root.as_path(), deleted.task.id.as_str()));
         for mut board in boards.iter_mut() {
             if board.root != deleted.root {
                 continue;
             }
             match &delete_result {
-                Ok(()) => {
+                Ok(_) => {
                     board.tasks.retain(|task| task.id != deleted.task.id);
                     if board.selected_id.as_deref() == Some(deleted.task.id.as_str()) {
                         board.selected_id = board.tasks.first().map(|task| task.id.clone());
@@ -97,13 +100,13 @@ fn restore_archived(
 ) {
     for event in restored.read() {
         let deleted = &event.entry.payload;
-        let write_result = Host::write(&deleted.root, &deleted.task);
+        let write_result = TaskWritten::try_from((deleted.root.as_path(), &deleted.task));
         for mut board in boards.iter_mut() {
             if board.root != deleted.root {
                 continue;
             }
             match &write_result {
-                Ok(()) => {
+                Ok(_) => {
                     if !board.tasks.iter().any(|task| task.id == deleted.task.id) {
                         board.tasks.push(deleted.task.clone());
                     }
@@ -181,7 +184,7 @@ mod tests {
                 .tasks
                 .is_empty()
         );
-        assert!(Host::list(dir.path()).is_empty());
+        assert!(TaskList::from(dir.path()).0.is_empty());
         assert_eq!(
             app.world_mut()
                 .query::<&UndoToast<DeletedTask>>()
@@ -210,7 +213,7 @@ mod tests {
         assert_eq!(board.tasks.len(), 1);
         assert_eq!(board.tasks[0].id, "TSK-1");
         assert_eq!(board.tasks[0].title, "Wire undo stack");
-        assert_eq!(Host::list(dir.path()).len(), 1);
+        assert_eq!(TaskList::from(dir.path()).0.len(), 1);
 
         app.world_mut()
             .write_message(RedoRequest::<DeletedTask>::default());
@@ -222,7 +225,7 @@ mod tests {
                 .tasks
                 .is_empty()
         );
-        assert!(Host::list(dir.path()).is_empty());
+        assert!(TaskList::from(dir.path()).0.is_empty());
 
         app.world_mut()
             .write_message(RestoreLatestArchived::<DeletedTask>::default());
@@ -230,7 +233,7 @@ mod tests {
         let board = app.world().get::<TasksBoard>(entity).unwrap();
         assert_eq!(board.tasks.len(), 1);
         assert_eq!(board.tasks[0].id, "TSK-1");
-        assert_eq!(Host::list(dir.path()).len(), 1);
+        assert_eq!(TaskList::from(dir.path()).0.len(), 1);
     }
 
     #[test]
@@ -284,6 +287,6 @@ mod tests {
         let board = app.world().get::<TasksBoard>(entity).unwrap();
         assert_eq!(board.tasks.len(), 1);
         assert_eq!(board.tasks[0].id, "TSK-1");
-        assert_eq!(Host::list(dir.path()).len(), 1);
+        assert_eq!(TaskList::from(dir.path()).0.len(), 1);
     }
 }
