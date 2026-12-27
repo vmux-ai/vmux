@@ -4,7 +4,6 @@ use std::time::Duration;
 
 use bevy_app::{App, AppExit, Last, PostUpdate};
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 use vmux_time::{
     BackoffPolicy, Clock, Deadline, DeadlinePlugin, DeadlineReached, DeadlineSet, Debounce,
     RetryBackoff, TimePlugin,
@@ -267,60 +266,51 @@ type ActiveAutoSave<S> = (With<AutoSave<S>>, Without<AutoSavePaused>);
 
 type DueAutoSave<S> = (With<AutoSave<S>>, With<SaveDue<S>>, Without<AutoSavePaused>);
 
-#[derive(SystemParam)]
-struct DirtyStores<'w, 's, S: Send + Sync + 'static> {
-    clock: Res<'w, Clock>,
-    stores: Query<'w, 's, DirtyStoreItem<'static, S>, With<AutoSave<S>>>,
-    commands: Commands<'w, 's>,
-}
-
-impl<S: Send + Sync + 'static> DirtyStores<'_, '_, S> {
-    fn mark(&mut self) {
-        for (entity, mut state, policy, paused, has_periodic, has_forced_due, retry) in
-            &mut self.stores
-        {
-            let revision = state
-                .loaded
-                .unwrap_or_default()
-                .max(state.dirty.unwrap_or_default())
-                .max(state.saving.unwrap_or_default());
-            state.dirty = Some(revision.saturating_add(1));
-            if has_forced_due {
+fn on_dirty<S: Send + Sync + 'static>(
+    _: On<Dirty<S>>,
+    clock: Res<Clock>,
+    mut stores: Query<DirtyStoreItem<'_, S>, With<AutoSave<S>>>,
+    mut commands: Commands,
+) {
+    for (entity, mut state, policy, paused, has_periodic, has_forced_due, retry) in &mut stores {
+        let revision = state
+            .loaded
+            .unwrap_or_default()
+            .max(state.dirty.unwrap_or_default())
+            .max(state.saving.unwrap_or_default());
+        state.dirty = Some(revision.saturating_add(1));
+        if has_forced_due {
+            continue;
+        }
+        if let Some(retry) = retry {
+            if retry.next_retry.is_some() {
                 continue;
             }
-            if let Some(retry) = retry {
-                if retry.next_retry.is_some() {
-                    continue;
-                }
-                if retry.policy.exhausted(retry.attempts) {
-                    self.commands
-                        .entity(entity)
-                        .remove::<RetryBackoff<(RetryTag, S)>>();
-                }
-            }
-            if paused || state.phase != Phase::Ready || state.saving.is_some() {
-                continue;
-            }
-            if policy.debounce.is_zero() {
-                self.commands.entity(entity).insert(SaveDue::<S>::default());
-                continue;
-            }
-            self.commands.entity(entity).remove::<SaveDue<S>>().insert(
-                Debounce::<(DebounceTag, S)>::after(&self.clock, policy.debounce),
-            );
-            if let Some(interval) = policy.periodic
-                && !has_periodic
-            {
-                self.commands
+            if retry.policy.exhausted(retry.attempts) {
+                commands
                     .entity(entity)
-                    .insert(Deadline::<(PeriodicTag, S)>::after(&self.clock, interval));
+                    .remove::<RetryBackoff<(RetryTag, S)>>();
             }
         }
+        if paused || state.phase != Phase::Ready || state.saving.is_some() {
+            continue;
+        }
+        if policy.debounce.is_zero() {
+            commands.entity(entity).insert(SaveDue::<S>::default());
+            continue;
+        }
+        commands
+            .entity(entity)
+            .remove::<SaveDue<S>>()
+            .insert(Debounce::<(DebounceTag, S)>::after(&clock, policy.debounce));
+        if let Some(interval) = policy.periodic
+            && !has_periodic
+        {
+            commands
+                .entity(entity)
+                .insert(Deadline::<(PeriodicTag, S)>::after(&clock, interval));
+        }
     }
-}
-
-fn on_dirty<S: Send + Sync + 'static>(_: On<Dirty<S>>, mut stores: DirtyStores<S>) {
-    stores.mark();
 }
 
 fn on_debounce<S: Send + Sync + 'static>(

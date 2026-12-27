@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 use bevy_ecs::entity_disabling::Disabled;
 use bevy_ecs::prelude::*;
 use bevy_ecs::query::Changed as ComponentChanged;
-use bevy_ecs::system::{Commands as WorldCommands, SystemParam};
+use bevy_ecs::system::Commands as WorldCommands;
 use vmux_ecs::{Cwd, Failure, Loading, OperationCompleted, Ready, Revision};
 
 use super::model::{
@@ -34,24 +34,6 @@ type UnloadedRoots = (
     Without<LoadTicket>,
     Without<LoadError>,
 );
-
-#[derive(SystemParam)]
-pub(super) struct LifecycleRoots<'w, 's> {
-    changed: Query<
-        'w,
-        's,
-        (
-            Entity,
-            &'static Root,
-            Option<&'static LoadedDirectory>,
-            Option<&'static LoadTicket>,
-            Option<&'static Writing>,
-        ),
-        ComponentChanged<Root>,
-    >,
-    unloaded: Query<'w, 's, (Entity, &'static Root), UnloadedRoots>,
-    all: Query<'w, 's, (Entity, &'static Root)>,
-}
 
 fn cancel(
     accepted: Query<(Entity, &Accepted)>,
@@ -93,11 +75,20 @@ fn cancel(
 }
 
 fn reset(
-    roots: LifecycleRoots,
+    changed_roots: Query<
+        (
+            Entity,
+            &Root,
+            Option<&LoadedDirectory>,
+            Option<&LoadTicket>,
+            Option<&Writing>,
+        ),
+        ComponentChanged<Root>,
+    >,
     children: Query<(Entity, &ChildOf), (With<Project>, Allow<Disabled>)>,
     mut commands: WorldCommands,
 ) {
-    for (entity, root, loaded, loading, writing) in &roots.changed {
+    for (entity, root, loaded, loading, writing) in &changed_roots {
         let changed = loaded.is_some_and(|directory| directory.0 != root.0)
             || loading.is_some_and(|pending| pending.0.directory != root.0)
             || writing.is_some_and(|pending| pending.ticket.directory != root.0);
@@ -123,14 +114,14 @@ fn reset(
 }
 
 fn load(
-    roots: LifecycleRoots,
+    unloaded: Query<(Entity, &Root), UnloadedRoots>,
+    all: Query<(Entity, &Root)>,
     mut clock: ResMut<Clock>,
     mut requests: MessageWriter<LoadRequest>,
     mut commands: WorldCommands,
 ) {
-    for (owner, root) in &roots.unloaded {
-        if roots
-            .all
+    for (owner, root) in &unloaded {
+        if all
             .iter()
             .any(|(other, directory)| other != owner && directory.0 == root.0)
         {

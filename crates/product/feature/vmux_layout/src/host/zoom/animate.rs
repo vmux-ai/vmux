@@ -1,7 +1,6 @@
 use bevy_app::prelude::*;
-use bevy_ecs::prelude::Commands;
 use bevy_ecs::prelude::*;
-use bevy_ecs::{relationship::Relationship, system::SystemParam};
+use bevy_ecs::relationship::Relationship;
 use vmux_ecs::LastActivatedAt;
 use vmux_ecs::time::{Clock, Deadline};
 use vmux_flex::prelude::*;
@@ -30,42 +29,6 @@ impl Plugin for ZoomAnimatePlugin {
                 .chain()
                 .before(LayoutSystems::Layout),
         );
-    }
-}
-
-#[derive(SystemParam)]
-struct ZoomVisibility<'w, 's> {
-    parents: Query<'w, 's, &'static ChildOf>,
-    splits: Query<'w, 's, &'static PaneSplit>,
-    nodes: Query<'w, 's, &'static mut Node>,
-}
-
-impl ZoomVisibility<'_, '_> {
-    fn apply_hidden(&mut self, hidden: &[Entity]) {
-        let mut split_entities = Vec::new();
-        for &entity in hidden {
-            if let Ok(mut node) = self.nodes.get_mut(entity) {
-                node.flex_grow = 0.0;
-                node.display = Display::None;
-            }
-            if let Ok(parent) = self.parents.get(entity).map(Relationship::get)
-                && self.splits.contains(parent)
-                && !split_entities.contains(&parent)
-            {
-                split_entities.push(parent);
-            }
-        }
-        for split_entity in split_entities {
-            let Ok(direction) = self.splits.get(split_entity).map(|s| s.direction) else {
-                continue;
-            };
-            if let Ok(mut node) = self.nodes.get_mut(split_entity) {
-                match direction {
-                    crate::pane::PaneSplitDirection::Row => node.column_gap = Val::Px(0.0),
-                    crate::pane::PaneSplitDirection::Column => node.row_gap = Val::Px(0.0),
-                }
-            }
-        }
     }
 }
 
@@ -118,7 +81,9 @@ fn restore_on_commit(
     zoomed: Query<(Entity, &Zoomed)>,
     panes: Query<(), LeafPane>,
     children: Query<&Children>,
-    mut visibility: ZoomVisibility,
+    parents: Query<&ChildOf>,
+    splits: Query<&PaneSplit>,
+    mut nodes: Query<&mut Node>,
     mut commands: Commands,
 ) {
     committed.clear();
@@ -130,10 +95,10 @@ fn restore_on_commit(
         let mut hidden = Vec::new();
         let mut current = zoom.leaf;
         while current != tab {
-            let Ok(parent) = visibility.parents.get(current).map(Relationship::get) else {
+            let Ok(parent) = parents.get(current).map(Relationship::get) else {
                 break;
             };
-            if visibility.splits.contains(parent)
+            if splits.contains(parent)
                 && let Ok(list) = children.get(parent)
             {
                 for child in list.iter() {
@@ -148,7 +113,30 @@ fn restore_on_commit(
             commands.entity(tab).remove::<Zoomed>();
             continue;
         }
-        visibility.apply_hidden(&hidden);
+        let mut split_entities = Vec::new();
+        for &entity in &hidden {
+            if let Ok(mut node) = nodes.get_mut(entity) {
+                node.flex_grow = 0.0;
+                node.display = Display::None;
+            }
+            if let Ok(parent) = parents.get(entity).map(Relationship::get)
+                && splits.contains(parent)
+                && !split_entities.contains(&parent)
+            {
+                split_entities.push(parent);
+            }
+        }
+        for split_entity in split_entities {
+            let Ok(direction) = splits.get(split_entity).map(|s| s.direction) else {
+                continue;
+            };
+            if let Ok(mut node) = nodes.get_mut(split_entity) {
+                match direction {
+                    crate::pane::PaneSplitDirection::Row => node.column_gap = Val::Px(0.0),
+                    crate::pane::PaneSplitDirection::Column => node.row_gap = Val::Px(0.0),
+                }
+            }
+        }
         commands.entity(zoom.leaf).insert(LastActivatedAt::now());
         commands.entity(tab).insert(Zoomed {
             leaf: zoom.leaf,
@@ -160,13 +148,38 @@ fn restore_on_commit(
 fn sync_visibility(
     zoomed: Populated<(Entity, &Zoomed), Added<Zoomed>>,
     transitions: Query<(), With<PaneZoomTransition>>,
-    mut visibility: ZoomVisibility,
+    parents: Query<&ChildOf>,
+    splits: Query<&PaneSplit>,
+    mut nodes: Query<&mut Node>,
 ) {
     for (tab, zoomed) in &zoomed {
         if transitions.contains(tab) {
             continue;
         }
-        visibility.apply_hidden(&zoomed.hidden);
+        let mut split_entities = Vec::new();
+        for &entity in &zoomed.hidden {
+            if let Ok(mut node) = nodes.get_mut(entity) {
+                node.flex_grow = 0.0;
+                node.display = Display::None;
+            }
+            if let Ok(parent) = parents.get(entity).map(Relationship::get)
+                && splits.contains(parent)
+                && !split_entities.contains(&parent)
+            {
+                split_entities.push(parent);
+            }
+        }
+        for split_entity in split_entities {
+            let Ok(direction) = splits.get(split_entity).map(|s| s.direction) else {
+                continue;
+            };
+            if let Ok(mut node) = nodes.get_mut(split_entity) {
+                match direction {
+                    crate::pane::PaneSplitDirection::Row => node.column_gap = Val::Px(0.0),
+                    crate::pane::PaneSplitDirection::Column => node.row_gap = Val::Px(0.0),
+                }
+            }
+        }
     }
 }
 

@@ -265,44 +265,12 @@ fn open(
     }
 }
 
-#[derive(bevy_ecs::system::SystemParam)]
-struct BrowserOpening<'w, 's> {
-    beside: MessageWriter<'w, OpenBesideRequest>,
-    pages: MessageWriter<'w, PageOpenRequest>,
-    commands: Commands<'w, 's>,
-}
-
-impl BrowserOpening<'_, '_> {
-    fn open(&mut self, target: (Entity, bool), url: String) {
-        let (pane, wide) = target;
-        if wide {
-            self.beside.write(OpenBesideRequest {
-                pane,
-                direction: Some(PaneDirection::Right),
-                url,
-                request_id: None,
-                focus: true,
-            });
-        } else {
-            let stack = self
-                .commands
-                .spawn((Stack::bundle(), LastActivatedAt::now(), ChildOf(pane)))
-                .id();
-            self.pages.write(PageOpenRequest {
-                target: PageOpenTarget::Stack(stack),
-                url,
-                request_id: None,
-            });
-            self.commands
-                .trigger(vmux_ecs::ActivateRequest { entity: stack });
-        }
-    }
-}
-
 fn from_page(
     mut requests: PopulatedMessageReader<BrowserOpenRequest>,
     target: OpenResolver,
-    mut opening: BrowserOpening,
+    mut beside: MessageWriter<OpenBesideRequest>,
+    mut pages: MessageWriter<PageOpenRequest>,
+    mut commands: Commands,
 ) {
     for request in requests.read() {
         if let Err(error) = Url::parse(&request.url) {
@@ -310,7 +278,27 @@ fn from_page(
             continue;
         }
         match target.page(request.source) {
-            Ok(target) => opening.open(target, request.url.clone()),
+            Ok((pane, wide)) => {
+                if wide {
+                    beside.write(OpenBesideRequest {
+                        pane,
+                        direction: Some(PaneDirection::Right),
+                        url: request.url.clone(),
+                        request_id: None,
+                        focus: true,
+                    });
+                } else {
+                    let stack = commands
+                        .spawn((Stack::bundle(), LastActivatedAt::now(), ChildOf(pane)))
+                        .id();
+                    pages.write(PageOpenRequest {
+                        target: PageOpenTarget::Stack(stack),
+                        url: request.url.clone(),
+                        request_id: None,
+                    });
+                    commands.trigger(vmux_ecs::ActivateRequest { entity: stack });
+                }
+            }
             Err(error) => {
                 bevy_log::warn!("browser page request refused: {error}");
             }

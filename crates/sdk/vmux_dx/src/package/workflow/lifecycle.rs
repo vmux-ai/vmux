@@ -18,7 +18,6 @@ use super::Staging;
 use super::Verify;
 use super::Web;
 use super::Witness;
-use super::queries::ArtifactResults;
 use super::queries::Lifetimes;
 use super::queries::Outcomes;
 use super::state::Arguments;
@@ -222,34 +221,26 @@ fn wake(
 
 fn finish(
     requests: Query<
-        (Entity, &Scope, Option<&Failed>),
+        (Entity, &Scope, Option<&Failed>, Option<&Published>),
         Or<(With<Failed>, With<super::state::Complete>)>,
     >,
     outcomes: Outcomes,
-    artifacts: ArtifactResults,
+    publications: Query<(), With<publication::Drained>>,
+    destinations: Query<(&ChildOf, &publication::Destination), With<vmux_ecs::Ready>>,
     lifetimes: Lifetimes,
     wake: Res<JobWake>,
     mut completions: MessageWriter<Completion>,
     mut commands: Commands,
 ) {
-    let ArtifactResults {
-        published,
-        publications,
-        destinations,
-        ..
-    } = artifacts;
-    for (entity, scope, error) in &requests {
+    for (entity, scope, error, published) in &requests {
         if !lifetimes.drained(entity, outcomes.desktops.contains(entity)) {
             continue;
         }
-        if published
-            .get(entity)
-            .is_ok_and(|published| !publications.contains(published.0))
-        {
+        if published.is_some_and(|published| !publications.contains(published.0)) {
             continue;
         };
         let mut artifacts = Vec::new();
-        if let Ok(publication) = published.get(entity) {
+        if let Some(publication) = published {
             for (parent, destination) in &destinations {
                 if parent.parent() == publication.0 {
                     artifacts.push(destination.0.clone());
@@ -259,9 +250,7 @@ fn finish(
         let mut remaining = false;
         for (child, parent) in &lifetimes.rows {
             if parent.parent() == entity
-                && !published
-                    .get(entity)
-                    .is_ok_and(|publication| publication.0 == child)
+                && !published.is_some_and(|publication| publication.0 == child)
             {
                 commands.entity(child).despawn();
                 remaining = true;
@@ -272,7 +261,7 @@ fn finish(
             wake.0.wake_by_ref();
             continue;
         };
-        if let Ok(publication) = published.get(entity) {
+        if let Some(publication) = published {
             commands.entity(publication.0).despawn();
         }
         let result = outcomes.result(entity, error);

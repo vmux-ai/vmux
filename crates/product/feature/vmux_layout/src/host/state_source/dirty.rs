@@ -1,6 +1,5 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 use bevy_window::prelude::*;
 use vmux_api::bookmark::SmartBookmarkFolder;
 use vmux_cef::prelude::HostWindow;
@@ -149,28 +148,6 @@ type BookmarkProjectionChanged = Or<(
     Changed<Collapsed>,
     Changed<SmartBookmarkFolder>,
 )>;
-
-#[derive(SystemParam)]
-struct StateChanges<'w, 's> {
-    pages: Query<'w, 's, (), PageProjectionChanged>,
-    layout: Query<'w, 's, (), LayoutProjectionChanged>,
-    markers: Query<'w, 's, (), LayoutMarkerChanged>,
-    bookmarks: Query<'w, 's, (), BookmarkProjectionChanged>,
-    geometry: Query<'w, 's, (), LayoutGeometryChanged>,
-}
-
-impl StateChanges<'_, '_> {
-    fn any(&self) -> bool {
-        !self.pages.is_empty()
-            || !self.layout.is_empty()
-            || !self.markers.is_empty()
-            || !self.bookmarks.is_empty()
-    }
-
-    fn geometry_any(&self) -> bool {
-        !self.geometry.is_empty()
-    }
-}
 
 fn detect_window_shell_removals(
     mut header: RemovedComponents<Header>,
@@ -384,7 +361,16 @@ fn detect_window_changes(
 }
 
 fn detect_state_changes(
-    changes: StateChanges,
+    state_changed: Query<
+        (),
+        Or<(
+            PageProjectionChanged,
+            LayoutProjectionChanged,
+            LayoutMarkerChanged,
+            BookmarkProjectionChanged,
+        )>,
+    >,
+    geometry_changed: Query<(), LayoutGeometryChanged>,
     focused_stack: FocusedStack,
     settings: Query<Ref<LayoutSettings>>,
     repo_info: Option<Single<Ref<RepoInfoCache>>>,
@@ -395,10 +381,10 @@ fn detect_state_changes(
         || settings_changed
         || repo_info.as_ref().is_some_and(|value| value.is_changed());
     let (state_revision, geometry_revision) = &mut *revision;
-    if resource_changed || changes.any() {
+    if resource_changed || !state_changed.is_empty() {
         state_revision.0 = state_revision.0.wrapping_add(1);
     }
-    if settings_changed || changes.geometry_any() {
+    if settings_changed || !geometry_changed.is_empty() {
         geometry_revision.0 = geometry_revision.0.wrapping_add(1);
     }
 }

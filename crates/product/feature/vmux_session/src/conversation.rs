@@ -5,9 +5,10 @@ use bevy_ecs::prelude::*;
 use vmux_api::service::ServiceMessageSet;
 use vmux_api::session::{MemberId, MemberKind, MemberRole};
 use vmux_contract::store::WorkspaceStoredPlugin;
-use vmux_ecs::{IdentityIndexPlugin, IdentityIndexSet, Order, SessionSet};
+use vmux_ecs::{
+    EntityTarget, IdentityIndex, IdentityIndexPlugin, IdentityIndexSet, Order, SessionSet,
+};
 
-use history_index::AcceptedReads;
 use index::EventIndex;
 use native::NativePlugin;
 use snapshot::SnapshotPlugin;
@@ -25,8 +26,8 @@ use types::{
 };
 pub(super) use types::{FileHistory, NativeAlias, NativeFileAlias, Retired, SnapshotEvent};
 
-use crate::history::{Applied, Committed, Received, Versions};
-use crate::{AgentId, ProviderKind, ProviderSessionId, Session, SessionId};
+use crate::history::{Applied, Committed, Page, Read, Received, Versions};
+use crate::{AgentId, ProviderKind, ProviderSessionId, RunState, Session, SessionId};
 
 mod apply_event;
 mod history_index;
@@ -264,27 +265,45 @@ fn collect_operations(
 
 fn accept(
     mut received: PopulatedMessageReader<Received>,
-    reads: AcceptedReads,
+    reads: Query<(&ChildOf, &Read, Has<Applied>, Option<&Page>)>,
+    sessions: Query<
+        (
+            &SessionId,
+            &ProviderKind,
+            &ProviderSessionId,
+            &EntityTarget<Read>,
+            Option<&RunState>,
+        ),
+        With<Session>,
+    >,
+    identities: Res<IdentityIndex<SessionId, Session>>,
     versions: Versions,
     mut committed: MessageWriter<Committed>,
     mut commands: Commands,
 ) {
     for request in received.read() {
-        if reads
-            .reads
-            .get(request.operation)
-            .is_ok_and(|(_, _, applied, _)| applied)
-        {
-            continue;
-        }
-        let Some((session, read, page)) = reads.read(request.operation) else {
+        let Ok((parent, read, applied, page)) = reads.get(request.operation) else {
             committed.write(Committed {
                 operation: request.operation,
                 result: Ok(false),
             });
             continue;
         };
-        if versions.fingerprint(session) != read.fingerprint {
+        if applied {
+            continue;
+        }
+        let session = parent.parent();
+        let valid = sessions
+            .get(session)
+            .is_ok_and(|(id, kind, provider, pending, state)| {
+                identities.identities.entity(id) == Ok(Some(session))
+                    && id == &read.session
+                    && kind == &read.source.kind
+                    && provider == &read.source.id
+                    && vmux_ecs::EntityTargetOps(*pending).entity() == request.operation
+                    && (!read.failed || matches!(state, Some(RunState::Errored)))
+            });
+        if !valid || versions.fingerprint(session) != read.fingerprint {
             committed.write(Committed {
                 operation: request.operation,
                 result: Ok(false),
@@ -318,14 +337,12 @@ fn accept(
                 continue;
             }
         } else if request.tail && entries.iter().all(|(id, _)| id.is_none()) {
-            let mut messages = Vec::with_capacity(entries.len());
-            for (_, message) in entries {
-                messages.push(message);
-            }
-            entries = Vec::new();
-            for message in crate::history::HistoryDiff(&versions.tail(session)).unseen(messages) {
-                entries.push((None, message));
-            }
+            let messages = entries.into_iter().map(|(_, message)| message).collect();
+            entries = crate::history::HistoryDiff(&versions.tail(session))
+                .unseen(messages)
+                .into_iter()
+                .map(|message| (None, message))
+                .collect();
         } else if request.tail && entries.iter().any(|(id, _)| id.is_none()) {
             commands.entity(request.operation).insert(Applied);
             committed.write(Committed {
@@ -336,11 +353,11 @@ fn accept(
         }
         commands.trigger(NativeReceived {
             operation: request.operation,
-            read,
+            read: read.clone(),
             entries,
             updated_at: request.updated_at,
             file: request.file.clone(),
-            page,
+            page: page.copied(),
         });
     }
 }

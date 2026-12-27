@@ -2,7 +2,6 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 
 use vmux_job::BlockingTaskFailed;
 
@@ -26,71 +25,6 @@ impl Plugin for ReceiptsPlugin {
     }
 }
 
-#[derive(SystemParam)]
-struct SnapshotRequests<'w, 's> {
-    endpoints: Query<'w, 's, &'static Endpoint>,
-    requests: Query<
-        'w,
-        's,
-        (
-            Option<&'static Save>,
-            Option<&'static Review>,
-            Option<&'static Publish>,
-            Option<&'static Discard>,
-            Option<&'static Rollback>,
-        ),
-    >,
-    access: Access<'w, 's>,
-}
-
-impl SnapshotRequests<'_, '_> {
-    fn matches(&self, operation: Entity, snapshot: &Snapshot) -> bool {
-        let Ok((save, review, publish, discard, rollback)) = self.requests.get(operation) else {
-            return false;
-        };
-        if let Some(request) = save {
-            return snapshot.revision == request.base_revision
-                && snapshot.draft.as_ref().is_some_and(|draft| {
-                    draft.id == request.draft_id
-                        && draft.base_revision == request.base_revision
-                        && draft.revision == request.expected_revision.saturating_add(1)
-                        && request
-                            .changes
-                            .iter()
-                            .all(|(key, value)| draft.flags.get(key) == Some(value))
-                });
-        }
-        if let Some(request) = review {
-            return snapshot.revision == request.base_revision
-                && snapshot.draft.as_ref().is_some_and(|draft| {
-                    draft.id == request.draft_id
-                        && draft.base_revision == request.base_revision
-                        && draft.revision == request.expected_revision
-                        && draft.reviewed_revision == Some(request.expected_revision)
-                });
-        }
-        if let Some(request) = publish {
-            return snapshot.history.iter().any(|publication| {
-                publication.operation_id == request.operation_id
-                    && publication.draft_id == request.draft_id
-                    && publication.draft_revision == request.expected_revision
-                    && publication.revision == request.base_revision.saturating_add(1)
-            });
-        }
-        if discard.is_some() {
-            return snapshot.draft.is_none();
-        }
-        if let Some(request) = rollback {
-            return snapshot.revision == request.base_revision.saturating_add(1)
-                && snapshot.history.iter().any(|entry| {
-                    entry.operation_id == request.operation_id
-                        && entry.revision == snapshot.revision
-                });
-        }
-        false
-    }
-}
-
 fn receive(
     mut results: Query<
         (
@@ -107,49 +41,82 @@ fn receive(
         )>,
     >,
     mut contexts: Query<&mut Context>,
-    requested: SnapshotRequests,
+    endpoints: Query<&Endpoint>,
+    requests: Query<(
+        Option<&Save>,
+        Option<&Review>,
+        Option<&Publish>,
+        Option<&Discard>,
+        Option<&Rollback>,
+    )>,
+    access: Access,
     mut received: MessageWriter<Received>,
     mut commands: Commands,
 ) {
     for (operation, owner, pending, submitted, outcome, failed) in &mut results {
         let page = owner.parent();
-        let Ok(mut context) = contexts.get_mut(page) else {
+        let Some(mut context) = contexts.get_mut(page).ok().filter(|context| {
+            submitted.0 == Some(page)
+                && context.pending == Some(operation)
+                && context.generation == pending.generation
+                && context.endpoint == Some(pending.endpoint)
+        }) else {
             commands.entity(operation).despawn();
             continue;
         };
-        if submitted.0 != Some(owner.parent())
-            || context.pending != Some(operation)
-            || context.generation != pending.generation
-            || context.endpoint != Some(pending.endpoint)
-        {
-            commands.entity(operation).despawn();
-            continue;
-        }
         context.pending = None;
-        if !requested
-            .endpoints
-            .get(pending.endpoint)
-            .is_ok_and(|endpoint| {
-                EndpointSummary::from(endpoint).fingerprint == pending.configuration
-                    && requested.access.current(pending.endpoint, endpoint)
-            })
-        {
+        if !endpoints.get(pending.endpoint).is_ok_and(|endpoint| {
+            EndpointSummary::from(endpoint).fingerprint == pending.configuration
+                && access.current(pending.endpoint, endpoint)
+        }) {
             context.capabilities = Capabilities::default();
             context.error = "features-invalid-snapshot".into();
             context.loaded = true;
             commands.entity(operation).despawn();
             continue;
         }
-        let outcome = match (outcome, failed) {
-            (Some(mut outcome), _) => outcome
-                .0
-                .take()
-                .unwrap_or_else(|| Err("receipt consumed".into())),
-            (None, Some(failed)) => Err(failed.error.to_string()),
-            (None, None) => Err("receipt consumed".into()),
-        };
+        let outcome = outcome.and_then(|mut o| o.0.take()).unwrap_or_else(|| {
+            Err(failed.map_or_else(|| "receipt consumed".into(), |f| f.error.to_string()))
+        });
         match outcome {
-            Ok(snapshot) if pending.read_only || requested.matches(operation, &snapshot) => {
+            Ok(snapshot)
+                if pending.read_only
+                    || requests.get(operation).is_ok_and(|kinds| match kinds {
+                        (Some(r), ..) => {
+                            snapshot.revision == r.base_revision
+                                && snapshot.draft.as_ref().is_some_and(|d| {
+                                    d.id == r.draft_id
+                                        && d.base_revision == r.base_revision
+                                        && d.revision == r.expected_revision.saturating_add(1)
+                                        && r.changes.iter().all(|(k, v)| d.flags.get(k) == Some(v))
+                                })
+                        }
+                        (_, Some(r), ..) => {
+                            snapshot.revision == r.base_revision
+                                && snapshot.draft.as_ref().is_some_and(|d| {
+                                    d.id == r.draft_id
+                                        && d.base_revision == r.base_revision
+                                        && d.revision == r.expected_revision
+                                        && d.reviewed_revision == Some(r.expected_revision)
+                                })
+                        }
+                        (_, _, Some(r), ..) => snapshot.history.iter().any(|p| {
+                            p.operation_id == r.operation_id
+                                && p.draft_id == r.draft_id
+                                && p.draft_revision == r.expected_revision
+                                && p.revision == r.base_revision.saturating_add(1)
+                        }),
+                        (_, _, _, Some(_), _) => snapshot.draft.is_none(),
+                        (_, _, _, _, Some(r)) => {
+                            snapshot.revision == r.base_revision.saturating_add(1)
+                                && snapshot.history.iter().any(|e| {
+                                    e.operation_id == r.operation_id
+                                        && e.revision == snapshot.revision
+                                })
+                        }
+                        _ => false,
+                    }) =>
+            {
                 received.write(Received {
                     page,
                     endpoint: pending.endpoint,

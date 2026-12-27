@@ -3,13 +3,14 @@ use super::CertificateDirectory;
 use super::CleanupPhase;
 use super::DecideStep;
 use super::Desktop;
+use super::KeychainScope;
+use super::Keys;
 use super::Observation;
 use super::Published;
 use super::ReleaseKeychain;
 use super::Scope;
 use super::Verify;
 use super::Witness;
-use super::queries::CleanupInputs;
 use super::queries::PublicationInputs;
 use super::queries::Receipts;
 use super::queries::{CaptureRequest, IoRequest};
@@ -193,18 +194,14 @@ fn extract_certificate(
 
 fn cleanup_keychain(
     requests: Query<(Entity, &Scope, Option<&Failed>, &Phase), With<Desktop>>,
-    cleanup: CleanupInputs,
+    keys: Keys,
+    guard_phases: Query<&CleanupPhase, With<KeychainScope>>,
+    failures: Query<&RecoveryFailure>,
+    certificates: Query<&CertificateDirectory>,
     receipts: Receipts,
     flights: Query<(&Witness, &Flight)>,
     mut commands: Commands,
 ) {
-    let CleanupInputs {
-        keys,
-        phases: guard_phases,
-        failures,
-        certificates,
-        ..
-    } = cleanup;
     let Receipts { paths, pending, .. } = receipts;
     for (entity, _, failure, phase) in &requests {
         if failure.is_none() && *phase != Phase::Extracted {

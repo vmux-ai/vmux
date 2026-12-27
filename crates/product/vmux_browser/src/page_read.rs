@@ -3,7 +3,6 @@ use std::time::Duration;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 use vmux_api::protocol::{AgentQueryResult, AgentRequestId, ClientMessage};
 use vmux_ecs::layout::surface::Browser;
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, DeadlineReached};
@@ -134,58 +133,15 @@ fn start(
     }
 }
 
-#[derive(SystemParam)]
-struct PageReadResponder<'w, 's> {
-    scripts: MessageWriter<'w, PageScriptDispatch>,
-    service_requests: MessageWriter<'w, ServiceRequest>,
-    commands: Commands<'w, 's>,
-}
-
-impl PageReadResponder<'_, '_> {
-    fn next_scroll_delta(operation: &PageReadOperation, raw: &RawSnapshot) -> Option<i32> {
-        if operation.step + 1 >= operation.max_steps {
-            return None;
-        }
-        let viewport = raw.viewport.as_ref()?;
-        if viewport.height <= 0
-            || viewport.scroll_y.saturating_add(viewport.height) >= viewport.page_height
-        {
-            return None;
-        }
-        if operation.last_scroll_y == Some(viewport.scroll_y) {
-            return None;
-        }
-        let delta = ((viewport.height as f32) * 0.85).round() as i32;
-        Some(delta.max(200))
-    }
-
-    fn restore_scroll(&mut self, operation: &PageReadOperation) {
-        if operation.step > 0
-            && let Some(origin_y) = operation.initial_scroll_y
-        {
-            self.scripts.write(PageScriptDispatch {
-                webview: operation.webview,
-                script: format!("window.scrollTo(0,{origin_y})"),
-            });
-        }
-    }
-
-    fn finish(&mut self, entity: Entity, request_id: [u8; 16], result: Result<String, String>) {
-        self.service_requests
-            .write(ServiceRequest(ClientMessage::AgentQueryResult(
-                AgentQueryResult::text(AgentRequestId(request_id), result),
-            )));
-        self.commands.entity(entity).despawn();
-    }
-}
-
 fn step(
     mut reader: PopulatedMessageReader<PageSnapshotCompleted>,
     mut operations: Query<(Entity, &mut PageReadOperation)>,
     revisions: Query<&PageDocRevision>,
     clock: Option<Res<Clock>>,
     mut dispatch: MessageWriter<PageSnapshotDispatch>,
-    mut responder: PageReadResponder,
+    mut scripts: MessageWriter<PageScriptDispatch>,
+    mut service_requests: MessageWriter<ServiceRequest>,
+    mut commands: Commands,
 ) {
     for completed in reader.read() {
         let Ok(PageReadRequestId(request_id)) =
@@ -206,71 +162,80 @@ fn step(
         if current_revision != operation.doc_revision
             || completed.doc_revision != operation.doc_revision
         {
-            responder.finish(
-                entity,
-                request_id,
-                Err("page navigated before page read completed".to_string()),
-            );
+            service_requests.write(ServiceRequest(ClientMessage::AgentQueryResult(
+                AgentQueryResult::text(
+                    AgentRequestId(request_id),
+                    Err("page navigated before page read completed".to_string()),
+                ),
+            )));
+            commands.entity(entity).despawn();
             continue;
         }
-        let raw = match &completed.result {
-            Ok(json) => match serde_json::from_str::<RawSnapshot>(json) {
-                Ok(raw) => raw,
-                Err(error) => {
-                    responder.restore_scroll(&operation);
-                    responder.finish(
-                        entity,
-                        request_id,
-                        Err(format!("page read parse error: {error}")),
-                    );
+        let outcome: Result<RawSnapshot, String> = match &completed.result {
+            Ok(json) => serde_json::from_str(json)
+                .map_err(|error| format!("page read parse error: {error}")),
+            Err(error) if error == "no page backend available" => {
+                Err("browser snapshot request failed".to_string())
+            }
+            Err(error) => Err(error.clone()),
+        };
+        let reply = match outcome {
+            Ok(raw) => {
+                if operation.initial_scroll_y.is_none() {
+                    operation.initial_scroll_y = raw.viewport.as_ref().map(|vp| vp.scroll_y);
+                }
+                operation.digest += &raw;
+                let next_delta = (operation.step + 1 < operation.max_steps)
+                    .then_some(raw.viewport.as_ref())
+                    .flatten()
+                    .filter(|vp| {
+                        vp.height > 0
+                            && vp.scroll_y.saturating_add(vp.height) < vp.page_height
+                            && operation.last_scroll_y != Some(vp.scroll_y)
+                    })
+                    .map(|vp| (((vp.height as f32) * 0.85).round() as i32).max(200));
+                if let Some(delta) = next_delta {
+                    operation.last_scroll_y = raw.viewport.as_ref().map(|vp| vp.scroll_y);
+                    operation.step = operation.step.saturating_add(1);
+                    scripts.write(PageScriptDispatch {
+                        webview: operation.webview,
+                        script: String::from(ScrollScript {
+                            to: None,
+                            delta: Some(delta),
+                            anchor: None,
+                        }),
+                    });
+                    dispatch.write(PageSnapshotDispatch {
+                        request_id: String::from(PageReadRequestId(request_id)),
+                        webview: operation.webview,
+                        doc_revision: operation.doc_revision,
+                    });
+                    if let Some(clock) = clock.as_deref() {
+                        commands
+                            .entity(entity)
+                            .insert(Deadline::<PageReadDeadline>::after(
+                                clock,
+                                PAGE_READ_STEP_TIMEOUT,
+                            ));
+                    }
                     continue;
                 }
-            },
-            Err(error) => {
-                responder.restore_scroll(&operation);
-                let message = if error == "no page backend available" {
-                    "browser snapshot request failed".to_string()
-                } else {
-                    error.clone()
-                };
-                responder.finish(entity, request_id, Err(message));
-                continue;
+                serde_json::to_string(&operation.digest).map_err(|error| error.to_string())
             }
+            Err(error) => Err(error),
         };
-        if operation.initial_scroll_y.is_none() {
-            operation.initial_scroll_y = raw.viewport.as_ref().map(|vp| vp.scroll_y);
-        }
-        operation.digest += &raw;
-        if let Some(delta) = PageReadResponder::next_scroll_delta(&operation, &raw) {
-            operation.last_scroll_y = raw.viewport.as_ref().map(|vp| vp.scroll_y);
-            operation.step = operation.step.saturating_add(1);
-            responder.scripts.write(PageScriptDispatch {
+        if operation.step > 0
+            && let Some(origin_y) = operation.initial_scroll_y
+        {
+            scripts.write(PageScriptDispatch {
                 webview: operation.webview,
-                script: String::from(ScrollScript {
-                    to: None,
-                    delta: Some(delta),
-                    anchor: None,
-                }),
+                script: format!("window.scrollTo(0,{origin_y})"),
             });
-            dispatch.write(PageSnapshotDispatch {
-                request_id: String::from(PageReadRequestId(request_id)),
-                webview: operation.webview,
-                doc_revision: operation.doc_revision,
-            });
-            if let Some(clock) = clock.as_deref() {
-                responder
-                    .commands
-                    .entity(entity)
-                    .insert(Deadline::<PageReadDeadline>::after(
-                        clock,
-                        PAGE_READ_STEP_TIMEOUT,
-                    ));
-            }
-            continue;
         }
-        responder.restore_scroll(&operation);
-        let body = serde_json::to_string(&operation.digest).map_err(|error| error.to_string());
-        responder.finish(entity, request_id, body);
+        service_requests.write(ServiceRequest(ClientMessage::AgentQueryResult(
+            AgentQueryResult::text(AgentRequestId(request_id), reply),
+        )));
+        commands.entity(entity).despawn();
     }
 }
 

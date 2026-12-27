@@ -2,7 +2,6 @@ use std::marker::PhantomData;
 
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 use vmux_ecs::{JobWake, Operation, OperationBundle, OperationState};
 use vmux_job::{
     BlockingSubmit, BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskRunning, JobSet, Lane,
@@ -305,19 +304,6 @@ impl<M: Send + Sync + 'static, I: Clone + Send + Sync + 'static, R: Clone + Send
     }
 }
 
-#[derive(SystemParam)]
-struct MutationOutcomeWriters<
-    'w,
-    M: Send + Sync + 'static,
-    O: Clone + Send + Sync + 'static,
-    R: Clone + Send + Sync + 'static,
-    E: Clone + Send + Sync + 'static,
-> {
-    completed: MessageWriter<'w, MutationCompleted<M, O>>,
-    failed: MessageWriter<'w, MutationFailed<M, R, E>>,
-    invalidations: MessageWriter<'w, QueryInvalidateTag>,
-}
-
 fn dispatch<M, I, O, R, E>(
     mut requests: MessageReader<MutationRequest<M, I, R>>,
     defaults: Single<&MutationDefaults<M>>,
@@ -375,7 +361,9 @@ fn collect<M, I, O, R, E>(
         &mut MutationPhase,
         &mut MutationRecord<M, I, O, R, E>,
     )>,
-    mut writers: MutationOutcomeWriters<M, O, R, E>,
+    mut completed_writer: MessageWriter<MutationCompleted<M, O>>,
+    mut failed_writer: MessageWriter<MutationFailed<M, R, E>>,
+    mut invalidations: MessageWriter<QueryInvalidateTag>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) where
@@ -400,10 +388,10 @@ fn collect<M, I, O, R, E>(
                         record.output = Some(output.clone());
                         *phase = MutationPhase::Succeeded;
                         for tag in record.invalidate_tags.iter().cloned() {
-                            writers.invalidations.write(QueryInvalidateTag { tag });
+                            invalidations.write(QueryInvalidateTag { tag });
                             invalidated = true;
                         }
-                        writers.completed.write(MutationCompleted {
+                        completed_writer.write(MutationCompleted {
                             entity,
                             output: output.clone(),
                             marker: PhantomData,
@@ -418,7 +406,7 @@ fn collect<M, I, O, R, E>(
             if let Some(error) = failure {
                 record.error = Some(error.clone());
                 *phase = MutationPhase::Failed;
-                writers.failed.write(MutationFailed {
+                failed_writer.write(MutationFailed {
                     entity,
                     error,
                     rollback: record.rollback.clone(),

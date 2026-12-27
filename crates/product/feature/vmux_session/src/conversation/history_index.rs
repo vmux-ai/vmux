@@ -1,14 +1,12 @@
 use std::collections::HashSet;
 
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 use vmux_api::session::Message;
-use vmux_ecs::{EntityTarget, IdentityIndex};
 
 use super::FileHistory;
 use super::index::{EventIndex, SessionHistory};
-use crate::history::{Applied, Page, Read};
-use crate::{ProviderKind, ProviderSessionId, ProviderSessionKey, RunState, Session, SessionId};
+use crate::history::Page;
+use crate::{ProviderSessionKey, SessionId};
 
 impl SessionHistory<'_, '_> {
     pub(super) fn include_sessions(
@@ -94,54 +92,4 @@ pub(super) struct NativeBatch {
     pub(super) page_limit: Option<usize>,
     pub(super) right_anchor: Option<Entity>,
     pub(super) incoming: Vec<Entity>,
-}
-
-#[derive(SystemParam)]
-pub(super) struct AcceptedReads<'w, 's> {
-    pub(super) reads: Query<
-        'w,
-        's,
-        (
-            &'static ChildOf,
-            &'static Read,
-            Has<Applied>,
-            Option<&'static Page>,
-        ),
-    >,
-    sessions: Query<
-        'w,
-        's,
-        (
-            &'static SessionId,
-            &'static ProviderKind,
-            &'static ProviderSessionId,
-            &'static EntityTarget<Read>,
-            Option<&'static RunState>,
-        ),
-        With<Session>,
-    >,
-    identities: Res<'w, IdentityIndex<SessionId, Session>>,
-}
-
-impl AcceptedReads<'_, '_> {
-    pub(super) fn read(&self, operation: Entity) -> Option<(Entity, Read, Option<Page>)> {
-        let (parent, read, applied, page) = self.reads.get(operation).ok()?;
-        if applied {
-            return None;
-        }
-        let entity = parent.parent();
-        let (id, kind, provider, pending, state) = self.sessions.get(entity).ok()?;
-        if self.identities.identities.entity(id) != Ok(Some(entity))
-            || id != &read.session
-            || kind != &read.source.kind
-            || provider != &read.source.id
-            || vmux_ecs::EntityTargetOps(*pending).entity() != operation
-        {
-            return None;
-        }
-        if read.failed && !matches!(state, Some(RunState::Errored)) {
-            return None;
-        }
-        Some((entity, read.clone(), page.copied()))
-    }
 }

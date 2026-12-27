@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use bevy_ecs::query::QueryData;
-use vmux_query::{InfiniteQuerySubscription, QuerySet};
+use vmux_query::{FetchNextPage, InfiniteQuerySubscription, QuerySet, RetryInfinitePage};
 
 use crate::event::GitCatalog;
 use crate::host::GitUpdateSet;
@@ -15,7 +15,6 @@ use crate::state::{
 };
 
 use super::fetch::{CATALOG_POLICY, COMMIT_MAX_PAGES};
-use super::requests::{CatalogNextWriters, CatalogRetryWriters};
 use super::{
     CatalogContext, CatalogSlot, CatalogSyncState, CommitsCatalog, GitCatalogKey,
     LocalBranchesCatalog, RemoteBranchesCatalog, StashesCatalog, TagsCatalog,
@@ -234,7 +233,11 @@ fn retry_focused(
             Changed<GitCatalogRevision>,
         )>,
     >,
-    mut retry_writers: CatalogRetryWriters,
+    mut local_retry: MessageWriter<RetryInfinitePage<LocalBranchesCatalog, GitCatalogKey>>,
+    mut remote_retry: MessageWriter<RetryInfinitePage<RemoteBranchesCatalog, GitCatalogKey>>,
+    mut tags_retry: MessageWriter<RetryInfinitePage<TagsCatalog, GitCatalogKey>>,
+    mut commits_retry: MessageWriter<RetryInfinitePage<CommitsCatalog, GitCatalogKey>>,
+    mut stashes_retry: MessageWriter<RetryInfinitePage<StashesCatalog, GitCatalogKey>>,
     mut commands: Commands,
 ) {
     for mut page in &mut pages {
@@ -278,7 +281,23 @@ fn retry_focused(
                 let slot = CatalogSlot::from(catalog).0;
                 page.sync_state.loading[slot] = true;
                 page.sync_state.failed[slot] = false;
-                retry_writers.write(catalog, key);
+                match catalog {
+                    GitCatalog::LocalBranches => {
+                        local_retry.write(RetryInfinitePage::from(key));
+                    }
+                    GitCatalog::RemoteBranches => {
+                        remote_retry.write(RetryInfinitePage::from(key));
+                    }
+                    GitCatalog::Tags => {
+                        tags_retry.write(RetryInfinitePage::from(key));
+                    }
+                    GitCatalog::Commits => {
+                        commits_retry.write(RetryInfinitePage::from(key));
+                    }
+                    GitCatalog::Stashes => {
+                        stashes_retry.write(RetryInfinitePage::from(key));
+                    }
+                }
             }
             patches.push(GitCatalogPatch {
                 catalog,
@@ -425,7 +444,7 @@ fn autoload_selected_commit(
             Changed<GitCatalogRevision>,
         )>,
     >,
-    mut next_writers: CatalogNextWriters,
+    mut commits_next: MessageWriter<FetchNextPage<CommitsCatalog, GitCatalogKey>>,
     mut commands: Commands,
 ) {
     for mut page in &mut pages {
@@ -468,7 +487,7 @@ fn autoload_selected_commit(
                 progress: next_progress,
                 message: None,
             };
-            next_writers.write(GitCatalog::Commits, key);
+            commits_next.write(FetchNextPage::from(key));
             commands.trigger(vmux_ecs::UiStateWrite::<GitUiState>::from_event(
                 page.entity,
                 &patch,

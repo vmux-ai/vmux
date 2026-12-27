@@ -1,6 +1,5 @@
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 use vmux_ecs::{
     IoTask, IoTaskPlugin, IoTaskSet, Shutdown, ShutdownBarrier, ShutdownComplete, ShutdownPlugin,
     ShutdownSet, TaskError,
@@ -79,15 +78,6 @@ impl Plugin for DbPlugin {
             finish_shutdown.in_set(ShutdownSet::Complete),
         );
     }
-}
-
-#[derive(SystemParam)]
-struct OutcomeWriters<'w> {
-    migrated: MessageWriter<'w, DbMigrationCompleted>,
-    executed: MessageWriter<'w, DbExecuteCompleted>,
-    queried: MessageWriter<'w, DbQueryCompleted>,
-    searched: MessageWriter<'w, DbFtsSearchCompleted>,
-    failed: MessageWriter<'w, DbFailed>,
 }
 
 type AnchorlessMemory = (
@@ -399,7 +389,11 @@ type CompletedOpFilter = Or<(Added<DbOutcome>, Added<TaskError<DbOutcome, DbErro
 fn collect_outcomes(
     completed: Populated<CompletedOpQuery<'_>, CompletedOpFilter>,
     mut states: Query<&mut DbState>,
-    mut writers: OutcomeWriters,
+    mut migrated: MessageWriter<DbMigrationCompleted>,
+    mut executed: MessageWriter<DbExecuteCompleted>,
+    mut queried: MessageWriter<DbQueryCompleted>,
+    mut searched: MessageWriter<DbFtsSearchCompleted>,
+    mut failed: MessageWriter<DbFailed>,
     mut commands: Commands,
 ) {
     for (entity, parent, op, outcome, task_error) in &completed {
@@ -416,7 +410,7 @@ fn collect_outcomes(
                         state.wal_enabled = *wal_enabled;
                         state.ready = true;
                     }
-                    writers.migrated.write(DbMigrationCompleted {
+                    migrated.write(DbMigrationCompleted {
                         db,
                         version: *version,
                         applied: *applied,
@@ -430,7 +424,7 @@ fn collect_outcomes(
                         state.wal_enabled = *wal_enabled;
                         state.ready = true;
                     }
-                    writers.executed.write(DbExecuteCompleted {
+                    executed.write(DbExecuteCompleted {
                         db,
                         tag: op.tag.clone(),
                         rows_affected: *rows_affected,
@@ -441,7 +435,7 @@ fn collect_outcomes(
                         state.wal_enabled = *wal_enabled;
                         state.ready = true;
                     }
-                    writers.queried.write(DbQueryCompleted {
+                    queried.write(DbQueryCompleted {
                         db,
                         tag: op.tag.clone(),
                         rows: rows.clone(),
@@ -452,7 +446,7 @@ fn collect_outcomes(
                         state.wal_enabled = *wal_enabled;
                         state.ready = true;
                     }
-                    writers.searched.write(DbFtsSearchCompleted {
+                    searched.write(DbFtsSearchCompleted {
                         db,
                         tag: op.tag.clone(),
                         hits: hits.clone(),
@@ -471,7 +465,7 @@ fn collect_outcomes(
                 tracing::warn!(?db, %error, "WAL checkpoint failed during shutdown");
                 commands.entity(db).try_remove::<ShutdownBarrier>();
             } else {
-                writers.failed.write(DbFailed {
+                failed.write(DbFailed {
                     db,
                     tag: op.tag.clone(),
                     error,

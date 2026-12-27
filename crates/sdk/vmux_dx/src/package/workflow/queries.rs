@@ -3,7 +3,6 @@ use super::CertificateDirectory;
 use super::CleanupPhase;
 use super::Desktop;
 use super::Fast;
-use super::KeychainScope;
 use super::Keys;
 use super::Manifest;
 use super::Observation;
@@ -11,7 +10,6 @@ use super::Published;
 use super::Scope;
 use super::Staging;
 use super::Version;
-use super::Witness;
 use super::state::Complete;
 use super::state::Failed;
 use super::state::Io;
@@ -40,7 +38,6 @@ use bevy_ecs::prelude::*;
 use std::ffi::OsString;
 use std::path::PathBuf;
 use vmux_ecs::OperationBundle;
-use vmux_ecs::OperationState;
 
 pub(super) type RequestRow = (Entity, &'static Scope, &'static mut Phase);
 pub(super) type ActiveRequest = (Without<Failed>, Without<Complete>);
@@ -75,21 +72,6 @@ pub(super) struct Inputs<'w, 's> {
     pub(super) names: Query<'w, 's, &'static Name>,
     pub(super) staging: Query<'w, 's, &'static Staging>,
     pub(super) bundles: Query<'w, 's, &'static Bundle>,
-}
-
-#[derive(bevy_ecs::system::SystemParam)]
-pub(super) struct CleanupInputs<'w, 's> {
-    pub(super) keys: Keys<'w, 's>,
-    pub(super) phases: Query<'w, 's, &'static CleanupPhase, With<KeychainScope>>,
-    pub(super) failures: Query<'w, 's, &'static RecoveryFailure>,
-    pub(super) certificates: Query<'w, 's, &'static CertificateDirectory>,
-}
-
-#[derive(bevy_ecs::system::SystemParam)]
-pub(super) struct GuardLifetimes<'w, 's> {
-    pub(super) scopes: Query<'w, 's, &'static Scope, Without<Failed>>,
-    pub(super) states: Query<'w, 's, &'static OperationState>,
-    pub(super) flights: Query<'w, 's, (&'static Witness, &'static Flight)>,
 }
 
 #[derive(bevy_ecs::system::SystemParam)]
@@ -142,14 +124,6 @@ impl Lifetimes<'_, '_> {
         };
         true
     }
-}
-
-#[derive(bevy_ecs::system::SystemParam)]
-pub(super) struct ArtifactResults<'w, 's> {
-    pub(super) published: Query<'w, 's, &'static Published>,
-    pub(super) publications: Query<'w, 's, (), With<publication::Drained>>,
-    pub(super) destinations:
-        Query<'w, 's, (&'static ChildOf, &'static publication::Destination), With<vmux_ecs::Ready>>,
 }
 
 #[derive(bevy_ecs::system::SystemParam)]

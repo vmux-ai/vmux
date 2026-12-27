@@ -3,7 +3,6 @@ use std::marker::PhantomData;
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::component::Mutable;
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 use serde::de::DeserializeOwned;
 use vmux_task::{IoTask, TaskError, TaskWake};
 
@@ -93,14 +92,6 @@ fn release_active_path(
     }
 }
 
-#[derive(SystemParam)]
-struct DocumentLoadSink<'w, 's, T: Send + Sync + 'static> {
-    loaded: MessageWriter<'w, DocumentLoaded<T>>,
-    recovered: MessageWriter<'w, DocumentRecovered<T>>,
-    wake: Option<Res<'w, TaskWake>>,
-    commands: Commands<'w, 's>,
-}
-
 fn collect_loads<T>(
     completed: Query<
         (
@@ -125,9 +116,12 @@ fn collect_loads<T>(
     >,
     mut active_paths: Query<&mut ActiveStorePaths, Without<DocumentStoreState<T>>>,
     mut owners: Query<(&StoreScope, &mut State), Without<DocumentStoreState<T>>>,
-    mut sink: DocumentLoadSink<T>,
+    mut loaded: MessageWriter<DocumentLoaded<T>>,
+    mut recovered: MessageWriter<DocumentRecovered<T>>,
+    wake: Option<Res<TaskWake>>,
+    mut commands: Commands,
 ) where
-    T: Component<Mutability = Mutable> + Clone + Default + Send + Sync + 'static,
+    T: Component<Mutability = Mutable> + Clone + Default + DeserializeOwned + Send + Sync + 'static,
 {
     let (Ok((mut document, mut state, mut runtime)), Ok(mut active)) =
         (docs.single_mut(), active_paths.single_mut())
@@ -137,7 +131,7 @@ fn collect_loads<T>(
     let mut emitted = false;
     for (entity, canonical, load, output, error) in &completed {
         active.0.remove(&canonical.0);
-        sink.commands.entity(entity).despawn();
+        commands.entity(entity).despawn();
         let Some(owner) = state.owner else {
             continue;
         };
@@ -165,10 +159,9 @@ fn collect_loads<T>(
                 auto_state.error = None;
                 if migrated_from.is_some() {
                     state.dirty = true;
-                    sink.commands
-                        .trigger(Dirty::<DocumentStoreState<T>>::default());
+                    commands.trigger(Dirty::<DocumentStoreState<T>>::default());
                 }
-                sink.loaded.write(DocumentLoaded {
+                loaded.write(DocumentLoaded {
                     path: load.ticket.path.clone(),
                     existed: *existed,
                     migrated_from: *migrated_from,
@@ -193,7 +186,7 @@ fn collect_loads<T>(
                 state.last_backup = Some(backup_path.clone());
                 auto_state.phase = Phase::Ready;
                 auto_state.error = None;
-                sink.recovered.write(DocumentRecovered {
+                recovered.write(DocumentRecovered {
                     path: load.ticket.path.clone(),
                     backup_path: backup_path.clone(),
                     error: error.clone(),
@@ -210,7 +203,7 @@ fn collect_loads<T>(
                 state.last_error = Some(err.clone());
                 auto_state.phase = Phase::Failed;
                 auto_state.error = Some(err.to_string());
-                sink.loaded.write(DocumentLoaded {
+                loaded.write(DocumentLoaded {
                     path: load.ticket.path.clone(),
                     existed: false,
                     migrated_from: None,
@@ -222,7 +215,7 @@ fn collect_loads<T>(
             (None, None) => {}
         }
     }
-    if emitted && let Some(wake) = sink.wake.as_deref() {
+    if emitted && let Some(wake) = wake.as_deref() {
         wake.0.wake_by_ref();
     }
 }

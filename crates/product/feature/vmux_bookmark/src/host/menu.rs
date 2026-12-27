@@ -5,7 +5,7 @@ use super::{
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::relationship::Relationship;
-use bevy_ecs::system::{NonSendMarker, SystemParam};
+use bevy_ecs::system::NonSendMarker;
 use bevy_window::prelude::*;
 use bevy_winit::WINIT_WINDOWS;
 use contributions::{
@@ -34,59 +34,6 @@ impl Plugin for BookmarkMenuPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((BookmarkMenuInputPlugin, BookmarkMenuDispatchPlugin))
             .add_systems(Update, show);
-    }
-}
-
-#[derive(SystemParam)]
-struct BookmarkMenuBuilder<'w, 's> {
-    entries: Query<
-        'w,
-        's,
-        (
-            Entity,
-            &'static Uuid,
-            Option<&'static Name>,
-            Option<&'static PageMetadata>,
-            Has<Pin>,
-            Has<Bookmark>,
-            Has<Folder>,
-            Has<Collapsed>,
-            Option<&'static ChildOf>,
-        ),
-    >,
-    appearances: Query<'w, 's, &'static vmux_contract::AppearanceState>,
-    context_menus: Query<'w, 's, Entity, With<ContextMenu>>,
-    commands: Commands<'w, 's>,
-}
-
-impl BookmarkMenuBuilder<'_, '_> {
-    fn folders(&self) -> Vec<FolderMenuRow> {
-        let mut folders = Vec::new();
-        for (entity, uuid, name, _, _, _, folder, _, parent) in &self.entries {
-            if folder {
-                folders.push(FolderMenuRow {
-                    entity,
-                    uuid: uuid.0.clone(),
-                    name: name.map(Name::as_str).unwrap_or_default().to_string(),
-                    parent: parent.map(Relationship::get),
-                });
-            }
-        }
-        folders
-    }
-
-    fn snapshot(&self, uuid: &str) -> Option<EntrySnapshot> {
-        self.entries.iter().find(|(_, id, ..)| id.0 == uuid).map(
-            |(entity, _, _, meta, pinned, bookmarked, folder, collapsed, parent)| EntrySnapshot {
-                entity,
-                url: meta.map(|m| m.url.clone()),
-                pinned,
-                bookmarked,
-                folder,
-                collapsed,
-                parent: parent.map(Relationship::get),
-            },
-        )
     }
 }
 
@@ -186,7 +133,20 @@ fn show(
     _non_send: NonSendMarker,
     mut reader: PopulatedMessageReader<ShowBookmarkMenuRequest>,
     windows: Query<(Entity, &Window, Has<Active>), Without<vmux_ecs::TuiWindow>>,
-    mut builder: BookmarkMenuBuilder,
+    entries: Query<(
+        Entity,
+        &Uuid,
+        Option<&Name>,
+        Option<&PageMetadata>,
+        Has<Pin>,
+        Has<Bookmark>,
+        Has<Folder>,
+        Has<Collapsed>,
+        Option<&ChildOf>,
+    )>,
+    appearances: Query<&vmux_contract::AppearanceState>,
+    context_menus: Query<Entity, With<ContextMenu>>,
+    mut commands: Commands,
 ) {
     let Some(request) = reader.read().last().cloned() else {
         return;
@@ -222,27 +182,44 @@ fn show(
         return;
     };
 
-    for entity in &builder.context_menus {
-        builder.commands.entity(entity).despawn();
+    for entity in &context_menus {
+        commands.entity(entity).despawn();
     }
-    let locale = builder
-        .appearances
+    let locale = appearances
         .iter()
         .next()
         .map(|appearance| Locale::requested(Some(&appearance.locale)))
         .unwrap_or_else(Locale::current);
-    let folders = builder.folders();
-    let snapshot = request
-        .target
-        .uuid
-        .as_deref()
-        .and_then(|uuid| builder.snapshot(uuid));
+    let mut folders = Vec::new();
+    for (entity, uuid, name, _, _, _, folder, _, parent) in &entries {
+        if folder {
+            folders.push(FolderMenuRow {
+                entity,
+                uuid: uuid.0.clone(),
+                name: name.map(Name::as_str).unwrap_or_default().to_string(),
+                parent: parent.map(Relationship::get),
+            });
+        }
+    }
+    let snapshot = request.target.uuid.as_deref().and_then(|uuid| {
+        entries.iter().find(|(_, id, ..)| id.0 == uuid).map(
+            |(entity, _, _, meta, pinned, bookmarked, folder, collapsed, parent)| EntrySnapshot {
+                entity,
+                url: meta.map(|m| m.url.clone()),
+                pinned,
+                bookmarked,
+                folder,
+                collapsed,
+                parent: parent.map(Relationship::get),
+            },
+        )
+    });
     let Ok(plan) = BookmarkMenuPlan::try_from((&request, snapshot, folders.as_slice(), &locale))
     else {
         return;
     };
-    let menu = builder.commands.spawn(ContextMenu::new(view_ptr)).id();
-    builder.commands.queue(SpawnBookmarkMenu {
+    let menu = commands.spawn(ContextMenu::new(view_ptr)).id();
+    commands.queue(SpawnBookmarkMenu {
         menu,
         items: plan.resolved.items,
         payload: plan.payload,

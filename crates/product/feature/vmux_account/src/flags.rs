@@ -170,49 +170,55 @@ fn configure_release(
     ));
 }
 
-#[derive(bevy_ecs::system::SystemParam)]
-struct CacheContext<'w, 's> {
-    roles: Query<'w, 's, &'static WriterRole>,
-    credentials: Query<'w, 's, &'static vmux_flag::http::Credential>,
-    #[cfg(feature = "cloud")]
-    roots: Query<'w, 's, (Entity, &'static crate::Server), With<crate::Root>>,
-    #[cfg(feature = "cloud")]
-    accounts: Query<'w, 's, (&'static ChildOf, &'static crate::Binding), With<crate::Account>>,
-}
-
-impl CacheContext<'_, '_> {
-    fn current(
-        &self,
-        environment: &str,
-        endpoint: Option<&Endpoint>,
-        source: Option<&vmux_flag::http::CredentialSource>,
-    ) -> (String, Option<String>, Option<String>) {
-        let credential = source.and_then(|source| self.credentials.get(source.0).ok());
-        let is_daemon = matches!(
-            self.roles.single().copied().unwrap_or_default(),
-            WriterRole::Daemon
-        );
-        if is_daemon {
-            let Some(credential) = credential else {
-                return ("anonymous".into(), None, None);
-            };
-            if credential.as_ref().environment != environment {
-                return ("anonymous".into(), None, None);
-            }
-            let Some(endpoint) = endpoint else {
-                return ("anonymous".into(), None, None);
-            };
+fn bind_cache(
+    If(provider): If<
+        Single<
+            (
+                Entity,
+                &Name,
+                Option<&Endpoint>,
+                Option<&vmux_flag::http::CredentialSource>,
+                Option<&vmux_flag::cache::Binding>,
+            ),
+            With<ReleaseProvider>,
+        >,
+    >,
+    If(store): If<Single<Entity, With<FlagCache>>>,
+    If(scope): If<Single<(Entity, &vmux_flag::flag::Context), With<InstallationScope>>>,
+    roles: Query<&WriterRole>,
+    credentials: Query<&vmux_flag::http::Credential>,
+    #[cfg(feature = "cloud")] roots: Query<(Entity, &crate::Server), With<crate::Root>>,
+    #[cfg(feature = "cloud")] accounts: Query<(&ChildOf, &crate::Binding), With<crate::Account>>,
+    mut commands: Commands,
+) {
+    let (scope, context) = scope.into_inner();
+    if vmux_flag::flag::ValidContext::try_from(context).is_err() {
+        return;
+    }
+    let (provider, name, endpoint, source, existing) = provider.into_inner();
+    let environment = name.as_str();
+    let credential = source.and_then(|source| credentials.get(source.0).ok());
+    let is_daemon = matches!(
+        roles.single().copied().unwrap_or_default(),
+        WriterRole::Daemon
+    );
+    let mut resolved = ("anonymous".to_string(), None, None);
+    if is_daemon {
+        if let (Some(credential), Some(endpoint)) = (credential, endpoint)
+            && credential.as_ref().environment == environment
+        {
             let account = credential.as_ref().account_id.to_string();
             let workspace = credential.as_ref().workspace_id.to_string();
-            return (
+            resolved = (
                 format!("{}/{}/{}", endpoint.as_ref(), account, workspace),
                 Some(account),
                 Some(workspace),
             );
         }
+    } else {
         #[cfg(feature = "cloud")]
-        if let Ok((root, server)) = self.roots.single() {
-            for (owner, binding) in &self.accounts {
+        if let Ok((root, server)) = roots.single() {
+            for (owner, binding) in &accounts {
                 if owner.parent() != root || binding.server != server.to_string() {
                     continue;
                 }
@@ -229,41 +235,16 @@ impl CacheContext<'_, '_> {
                 {
                     workspace = Some(credential.as_ref().workspace_id.to_string());
                 }
-                return (
+                resolved = (
                     format!("{}/{}", server, account),
                     Some(account.clone()),
                     workspace,
                 );
+                break;
             }
         }
-        ("anonymous".into(), None, None)
     }
-}
-
-fn bind_cache(
-    If(provider): If<
-        Single<
-            (
-                Entity,
-                &Name,
-                Option<&Endpoint>,
-                Option<&vmux_flag::http::CredentialSource>,
-                Option<&vmux_flag::cache::Binding>,
-            ),
-            With<ReleaseProvider>,
-        >,
-    >,
-    If(store): If<Single<Entity, With<FlagCache>>>,
-    If(scope): If<Single<(Entity, &vmux_flag::flag::Context), With<InstallationScope>>>,
-    identity: CacheContext,
-    mut commands: Commands,
-) {
-    let (scope, context) = scope.into_inner();
-    if vmux_flag::flag::ValidContext::try_from(context).is_err() {
-        return;
-    }
-    let (provider, name, endpoint, source, existing) = provider.into_inner();
-    let (identity, account, workspace) = identity.current(name.as_str(), endpoint, source);
+    let (identity, account, workspace) = resolved;
     let mut updated = context.clone();
     for (attribute, value) in [
         (vmux_flag::flag::Attribute::Account, account),

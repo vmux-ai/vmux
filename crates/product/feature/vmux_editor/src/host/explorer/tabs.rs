@@ -433,16 +433,11 @@ fn emit_open_editors(
     }
 }
 
-#[derive(bevy_ecs::system::SystemParam)]
-struct EditorStacks<'w, 's> {
-    views: Query<'w, 's, &'static FileView>,
-    child_of: Query<'w, 's, &'static ChildOf>,
-    stacks: Query<'w, 's, (), With<vmux_ecs::layout::stack::Stack>>,
-}
-
 fn close(
     trigger: On<UiEvent<ExplorerCloseEditor>>,
-    owner: EditorStacks,
+    views: Query<&FileView>,
+    child_of: Query<&ChildOf>,
+    stacks: Query<(), With<vmux_ecs::layout::stack::Stack>>,
     mut states: Query<&mut ExplorerState>,
     mut closed: Query<&mut ClosedEditors>,
     mut closing: MessageWriter<vmux_ecs::layout::stack::CloseStackRequest>,
@@ -479,18 +474,18 @@ fn close(
     let Some(next) = next else {
         let mut current = entity;
         for _ in 0..8 {
-            if owner.stacks.contains(current) {
+            if stacks.contains(current) {
                 closing.write(vmux_ecs::layout::stack::CloseStackRequest::by_user(current));
                 break;
             }
-            let Ok(parent) = owner.child_of.get(current) else {
+            let Ok(parent) = child_of.get(current) else {
                 break;
             };
             current = parent.parent();
         }
         return;
     };
-    let Ok(file_view) = owner.views.get(entity) else {
+    let Ok(file_view) = views.get(entity) else {
         return;
     };
     if file_view.path != path {

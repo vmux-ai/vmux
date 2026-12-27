@@ -2,7 +2,6 @@ use std::collections::BTreeSet;
 
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 use vmux_ecs::{JobWake, OperationBundle, OperationState};
 use vmux_job::BlockingTaskFailed;
 
@@ -108,26 +107,14 @@ fn intake(
     }
 }
 
-#[derive(SystemParam)]
-struct DemoRunFinisher<'w, 's> {
-    completed: MessageWriter<'w, DemoRunCompleted>,
-    commands: Commands<'w, 's>,
-}
-
-impl DemoRunFinisher<'_, '_> {
-    fn complete(&mut self, run_entity: Entity, run: &DemoRunBound, result: Result<(), String>) {
-        let op_state = if result.is_ok() {
-            OperationState::Succeeded
-        } else {
-            OperationState::Failed
-        };
-        self.commands.entity(run_entity).insert(op_state);
-        self.completed.write(DemoRunCompleted {
-            entity: run_entity,
+impl From<(Entity, &DemoRunBound, Result<(), String>)> for DemoRunCompleted {
+    fn from((entity, run, result): (Entity, &DemoRunBound, Result<(), String>)) -> Self {
+        Self {
+            entity,
             context: run.root_op,
             attempt: run.attempt,
             result,
-        });
+        }
     }
 }
 
@@ -147,11 +134,11 @@ fn collect_utility(
         >,
         BlockingOutcomeFilter<DemoUtilityOutcome>,
     >,
-    mut finisher: DemoRunFinisher,
+    mut completed: MessageWriter<DemoRunCompleted>,
+    mut commands: Commands,
 ) {
     for ((run_entity, run, mut phase), outcome, failed) in &mut runs {
-        finisher
-            .commands
+        commands
             .entity(run_entity)
             .remove::<(DemoUtilityOutcome, BlockingTaskFailed<DemoUtilityOutcome>)>();
         *phase = DemoRunPhase::Done;
@@ -160,7 +147,11 @@ fn collect_utility(
             (None, Some(failed)) => Err(failed.error.to_string()),
             (None, None) => continue,
         };
-        finisher.complete(run_entity, run, result);
+        let state = result
+            .as_ref()
+            .map_or(OperationState::Failed, |_| OperationState::Succeeded);
+        commands.entity(run_entity).insert(state);
+        completed.write(DemoRunCompleted::from((run_entity, run, result)));
     }
 }
 
@@ -172,26 +163,26 @@ fn collect_load(
         >,
         BlockingOutcomeFilter<DemoLoadOutcome>,
     >,
-    mut finisher: DemoRunFinisher,
+    mut completed: MessageWriter<DemoRunCompleted>,
+    mut commands: Commands,
 ) {
     for ((run_entity, mut run, mut phase), outcome, failed) in &mut runs {
-        finisher
-            .commands
+        commands
             .entity(run_entity)
             .remove::<(DemoLoadOutcome, BlockingTaskFailed<DemoLoadOutcome>)>();
-        let loaded = match (outcome, failed) {
-            (Some(DemoLoadOutcome(Ok(loaded))), _) => loaded.clone(),
-            (Some(DemoLoadOutcome(Err(error))), _) => {
-                *phase = DemoRunPhase::Done;
-                finisher.complete(run_entity, &run, Err(error.clone()));
-                continue;
-            }
-            (None, Some(failed)) => {
-                *phase = DemoRunPhase::Done;
-                finisher.complete(run_entity, &run, Err(failed.error.to_string()));
-                continue;
-            }
+        let result = match (outcome, failed) {
+            (Some(DemoLoadOutcome(res)), _) => res.clone(),
+            (None, Some(failed)) => Err(failed.error.to_string()),
             (None, None) => continue,
+        };
+        let loaded = match result {
+            Ok(loaded) => loaded,
+            Err(error) => {
+                *phase = DemoRunPhase::Done;
+                commands.entity(run_entity).insert(OperationState::Failed);
+                completed.write(DemoRunCompleted::from((run_entity, &*run, Err(error))));
+                continue;
+            }
         };
         let selected: BTreeSet<&str> = run.options.only.iter().map(String::as_str).collect();
         let stale_set: BTreeSet<&str> = loaded.stale_slugs.iter().map(String::as_str).collect();
@@ -208,7 +199,7 @@ fn collect_load(
                 .cloned()
                 .collect();
             let batches = ScreenshotBatch::group_all(&selected_shots);
-            finisher.commands.entity(run_entity).insert((
+            commands.entity(run_entity).insert((
                 DemoRunCatalog {
                     catalog: loaded.catalog,
                     wallpaper: loaded.wallpaper,
@@ -234,7 +225,7 @@ fn collect_load(
                 .filter(|d| wanted(&d.slug))
                 .cloned()
                 .collect();
-            finisher.commands.entity(run_entity).insert((
+            commands.entity(run_entity).insert((
                 DemoRunCatalog {
                     catalog: loaded.catalog,
                     wallpaper: loaded.wallpaper,
@@ -429,7 +420,8 @@ fn finalize(
     root_states: Query<&OperationState>,
     tasks: Query<(Entity, &ChildOf, &DemoTaskPhase, Option<&DemoTaskRecorded>)>,
     wake: Option<Res<JobWake>>,
-    mut finisher: DemoRunFinisher,
+    mut completed: MessageWriter<DemoRunCompleted>,
+    mut commands: Commands,
 ) {
     for (run_entity, run, mut run_phase) in &mut runs {
         if *run_phase != DemoRunPhase::Executing {
@@ -452,30 +444,19 @@ fn finalize(
                     active = true;
                     still_running = true;
                 }
-                DemoTaskPhase::Succeeded => {
-                    if let Some(meta) = meta {
-                        recorded.push(meta.0.clone());
-                    }
-                }
-                DemoTaskPhase::Failed(err) => {
-                    first_error.get_or_insert_with(|| err.clone());
-                }
+                DemoTaskPhase::Succeeded => recorded.extend(meta.map(|m| m.0.clone())),
+                DemoTaskPhase::Failed(err) => _ = first_error.get_or_insert_with(|| err.clone()),
             }
         }
         if active && (first_error.is_none() || still_running) {
             continue;
         }
         for child in child_entities {
-            finisher.commands.entity(child).try_despawn();
+            commands.entity(child).try_despawn();
         }
-        if let Some(err) = first_error {
-            *run_phase = DemoRunPhase::Done;
-            finisher.complete(run_entity, run, Err(err));
-            continue;
-        }
-        if !run.options.screenshots && !recorded.is_empty() {
+        if first_error.is_none() && !run.options.screenshots && !recorded.is_empty() {
             *run_phase = DemoRunPhase::Finalizing;
-            finisher.commands.entity(run_entity).insert((
+            commands.entity(run_entity).insert((
                 OperationState::Running,
                 PendingDemoFinalizeManifest {
                     out_dir: run.options.out_dir.clone(),
@@ -487,8 +468,13 @@ fn finalize(
             }
             continue;
         }
+        let result = first_error.map_or(Ok(()), Err);
+        let state = result
+            .as_ref()
+            .map_or(OperationState::Failed, |_| OperationState::Succeeded);
         *run_phase = DemoRunPhase::Done;
-        finisher.complete(run_entity, run, Ok(()));
+        commands.entity(run_entity).insert(state);
+        completed.write(DemoRunCompleted::from((run_entity, run, result)));
     }
 }
 
@@ -500,10 +486,11 @@ fn collect_finalize(
         >,
         BlockingOutcomeFilter<DemoFinalizeManifestOutcome>,
     >,
-    mut finisher: DemoRunFinisher,
+    mut completed: MessageWriter<DemoRunCompleted>,
+    mut commands: Commands,
 ) {
     for ((run_entity, run, mut run_phase), outcome, failed) in &mut runs {
-        finisher.commands.entity(run_entity).remove::<(
+        commands.entity(run_entity).remove::<(
             DemoFinalizeManifestOutcome,
             BlockingTaskFailed<DemoFinalizeManifestOutcome>,
         )>();
@@ -513,7 +500,11 @@ fn collect_finalize(
             (None, Some(failed)) => Err(failed.error.to_string()),
             (None, None) => continue,
         };
-        finisher.complete(run_entity, run, result);
+        let state = result
+            .as_ref()
+            .map_or(OperationState::Failed, |_| OperationState::Succeeded);
+        commands.entity(run_entity).insert(state);
+        completed.write(DemoRunCompleted::from((run_entity, run, result)));
     }
 }
 

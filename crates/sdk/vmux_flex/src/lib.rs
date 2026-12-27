@@ -1,7 +1,6 @@
 use bevy_app::{App, Plugin, PostUpdate};
 use bevy_ecs::entity::EntityHashMap;
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 use bevy_math::Vec2;
 use taffy::style_helpers;
 
@@ -76,74 +75,6 @@ pub enum LayoutSystems {
     PostLayout,
 }
 
-#[derive(SystemParam)]
-struct LayoutRoots<'w, 's> {
-    contexts: Query<'w, 's, &'static LayoutContext>,
-    primary: Query<'w, 's, Entity, (With<PrimaryViewport>, With<LayoutContext>)>,
-    roots: Query<
-        'w,
-        's,
-        (
-            Entity,
-            Option<Ref<'static, FlexViewport>>,
-            Option<Ref<'static, ChildOf>>,
-        ),
-        With<Node>,
-    >,
-}
-
-impl LayoutRoots<'_, '_> {
-    fn root(&self, root: Entity, viewport: Option<&FlexViewport>) -> Option<LayoutContext> {
-        if let Some(viewport) = viewport {
-            return self.contexts.get(viewport.0).ok().copied();
-        }
-        if let Ok(local) = self.contexts.get(root) {
-            return Some(*local);
-        }
-        let primary = self.primary.single().ok()?;
-        self.contexts.get(primary).ok().copied()
-    }
-
-    fn explicit(&self, root: Entity, viewport: Option<&FlexViewport>) -> bool {
-        viewport.is_some() || self.contexts.contains(root)
-    }
-
-    fn is_valid(context: &LayoutContext) -> bool {
-        let size = context.physical_size;
-        context.scale_factor.is_finite()
-            && context.scale_factor > 0.0
-            && size.is_finite()
-            && size.x > 0.0
-            && size.y > 0.0
-    }
-
-    pub(crate) fn candidates(&self) -> Vec<(Entity, Option<FlexViewport>, Option<Entity>)> {
-        let mut out = Vec::new();
-        if let Ok(chunks) = self.roots.contiguous_iter() {
-            for (entities, viewports, parents) in chunks {
-                let viewports = viewports.map(ContiguousRef::into_inner);
-                let parents = parents.map(ContiguousRef::into_inner);
-                for index in 0..entities.len() {
-                    out.push((
-                        entities[index],
-                        viewports.map(|s| s[index]),
-                        parents.map(|s| s[index].parent()),
-                    ));
-                }
-            }
-        } else {
-            for (root, viewport, parent) in &self.roots {
-                out.push((
-                    root,
-                    viewport.as_deref().copied(),
-                    parent.map(|p| p.parent()),
-                ));
-            }
-        }
-        out
-    }
-}
-
 pub(crate) struct TaffyStyle(pub(crate) taffy::Style);
 
 impl From<(&LayoutContext, &Node)> for TaffyStyle {
@@ -211,7 +142,13 @@ impl From<(&LayoutContext, &Node)> for TaffyStyle {
     }
 }
 
-fn compute(mut tree: FlexLayoutTree, roots: LayoutRoots, mut geometry: FlexGeometry) {
+fn compute(
+    mut tree: FlexLayoutTree,
+    contexts: Query<&LayoutContext>,
+    primary: Query<Entity, (With<PrimaryViewport>, With<LayoutContext>)>,
+    roots: Query<(Entity, Option<Ref<FlexViewport>>, Option<Ref<ChildOf>>), With<Node>>,
+    mut geometry: FlexGeometry,
+) {
     let removed_children: Vec<Entity> = tree.removed_children.read().collect();
     for entity in removed_children {
         tree.set_children(entity, &[]);
@@ -222,27 +159,39 @@ fn compute(mut tree: FlexLayoutTree, roots: LayoutRoots, mut geometry: FlexGeome
             tree.remove(entity);
         }
     }
+    let primary_context = primary
+        .single()
+        .ok()
+        .and_then(|entity| contexts.get(entity).ok().copied());
     let mut pending = EntityHashMap::default();
-    for (root, viewport, parent) in roots.candidates() {
-        let viewport_ref = viewport.as_ref();
-        if let Some(parent_entity) = parent {
+    for (root, viewport, parent) in &roots {
+        let viewport = viewport.as_deref().copied();
+        if let Some(parent_entity) = parent.map(|p| p.parent()) {
             if geometry.nodes.contains(parent_entity) {
                 tree.detach_viewport(root);
                 continue;
             }
-            if !roots.explicit(root, viewport_ref) {
+            if viewport.is_none() && !contexts.contains(root) {
                 tree.tree.contexts.remove(&root);
                 continue;
             }
         }
-        let Some(context) = roots.root(root, viewport_ref) else {
+        let context = match viewport {
+            Some(v) => contexts.get(v.0).ok().copied(),
+            None => contexts.get(root).ok().copied().or(primary_context),
+        }
+        .filter(|ctx| {
+            let s = ctx.physical_size;
+            ctx.scale_factor.is_finite()
+                && ctx.scale_factor > 0.0
+                && s.is_finite()
+                && s.x > 0.0
+                && s.y > 0.0
+        });
+        let Some(context) = context else {
             tree.tree.contexts.remove(&root);
             continue;
         };
-        if !LayoutRoots::is_valid(&context) {
-            tree.tree.contexts.remove(&root);
-            continue;
-        }
         let context_changed = tree.tree.contexts.get(&root).copied() != Some(context);
         tree.tree.contexts.insert(root, context);
         geometry.sync_subtree(&mut tree, root, &context, context_changed);
@@ -266,39 +215,34 @@ fn compute(mut tree: FlexLayoutTree, roots: LayoutRoots, mut geometry: FlexGeome
                 let Some(&next) = pending.get(&entity) else {
                     continue;
                 };
-                let current = &mut values[index];
-                if current.size != next.size
-                    || current.center != next.center
-                    || current.inverse_scale_factor != next.inverse_scale_factor
+                let cur = &mut values[index];
+                if (cur.size, cur.center, cur.inverse_scale_factor)
+                    != (next.size, next.center, next.inverse_scale_factor)
                 {
-                    (current.size, current.center, current.inverse_scale_factor) =
+                    (cur.size, cur.center, cur.inverse_scale_factor) =
                         (next.size, next.center, next.inverse_scale_factor);
                     if let Ok(row) = u32::try_from(index) {
                         ticks.reborrow().slice(row..row + 1).mark_all_as_changed();
                     }
                 }
-                if current.padding != next.padding {
-                    current.padding = next.padding;
+                if cur.padding != next.padding {
+                    cur.padding = next.padding;
                 }
             }
         }
     } else {
-        for (entity, mut computed) in &mut geometry.out {
+        for (entity, mut cur) in &mut geometry.out {
             let Some(&next) = pending.get(&entity) else {
                 continue;
             };
-            if computed.size != next.size
-                || computed.center != next.center
-                || computed.inverse_scale_factor != next.inverse_scale_factor
+            if (cur.size, cur.center, cur.inverse_scale_factor)
+                != (next.size, next.center, next.inverse_scale_factor)
             {
-                (
-                    computed.size,
-                    computed.center,
-                    computed.inverse_scale_factor,
-                ) = (next.size, next.center, next.inverse_scale_factor);
+                (cur.size, cur.center, cur.inverse_scale_factor) =
+                    (next.size, next.center, next.inverse_scale_factor);
             }
-            if computed.padding != next.padding {
-                computed.bypass_change_detection().padding = next.padding;
+            if cur.padding != next.padding {
+                cur.bypass_change_detection().padding = next.padding;
             }
         }
     }

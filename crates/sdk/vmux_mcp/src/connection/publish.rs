@@ -2,7 +2,6 @@ use std::collections::BTreeSet;
 
 use bevy_app::{App, Plugin, Startup, Update};
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 use vmux_api::mcp::{
     McpServerEntry, McpServerOperation, McpServerPending, McpServerResult, McpServerStatus,
     McpServersUiState,
@@ -135,19 +134,58 @@ fn connections(
             Option<&PendingMcpSnapshot>,
             Option<&McpCompletion>,
         ),
-        Changed<McpPageState>,
+        (Changed<McpPageState>, With<UiIpcReady>),
     >,
-    projection: McpServerProjection,
+    servers: Query<(&Name, &McpCatalogServer, Option<&McpServerFacts>)>,
+    extras: Query<(&Name, &McpConfiguredServer)>,
+    access: Query<&crate::ConnectorAccess>,
+    versions: Query<&McpObservationVersion>,
     operations: Query<(Option<&PendingMcpOperation>, Option<&auth::Source>)>,
     snapshots: Query<(&SnapshotContext, &OperationTarget)>,
-    ready: Query<(), With<UiIpcReady>>,
     mut commands: Commands,
 ) {
     for (target, state, binding, snapshot, result) in &states {
-        if !ready.contains(target) {
-            continue;
+        let valid = state
+            .owner
+            .is_some_and(|owner| versions.get(owner).is_ok_and(|v| v.valid));
+        let mut entries = Vec::new();
+        if valid {
+            for (name, server, facts) in &servers {
+                let Some(facts) = facts else {
+                    continue;
+                };
+                let status = match (
+                    facts.readable,
+                    facts.occupied,
+                    facts.owned,
+                    facts.authenticated,
+                ) {
+                    (false, ..) => McpServerStatus::Failed,
+                    (true, true, false, _) => McpServerStatus::Configured,
+                    (true, _, true, true) => McpServerStatus::Connected,
+                    (true, _, true, false) => McpServerStatus::AuthenticationRequired,
+                    (true, false, false, _) => McpServerStatus::Available,
+                };
+                entries.push(McpServerEntry {
+                    id: server.id.clone(),
+                    name: name.as_str().to_owned(),
+                    description: server.url.clone(),
+                    status,
+                    account: facts.account.clone(),
+                    setup_url: server.setup_url.clone(),
+                });
+            }
+            for (name, server) in &extras {
+                entries.push(McpServerEntry {
+                    id: server.id.clone(),
+                    name: name.as_str().to_owned(),
+                    description: server.description.clone(),
+                    status: McpServerStatus::Configured,
+                    account: None,
+                    setup_url: None,
+                });
+            }
         }
-        let entries = projection.entries(state);
         let mut pending = binding
             .and_then(|b| operations.get(vmux_ecs::EntityTargetOps(*b).entity()).ok())
             .and_then(|(req, task)| {
@@ -155,23 +193,17 @@ fn connections(
                     .or_else(|| task.map(|t| (&t.id, t.disconnect)))
             });
         if pending.is_none() && state.pending {
-            if let Some(res) = snapshot.and_then(|s| s.result.as_ref()) {
-                pending = Some((&res.id, res.disconnect));
-            }
-            for (snapshot, page) in &snapshots {
-                if page.entity() == target
-                    && let Some(res) = &snapshot.result
-                {
-                    pending = Some((&res.id, res.disconnect));
-                }
-            }
+            pending = snapshots
+                .iter()
+                .filter(|(_, page)| page.entity() == target)
+                .filter_map(|(s, _)| s.result.as_ref())
+                .last()
+                .or_else(|| snapshot.and_then(|s| s.result.as_ref()))
+                .map(|res| (&res.id, res.disconnect));
         }
-        let op = |disconnect| {
-            if disconnect {
-                McpServerOperation::Disconnect
-            } else {
-                McpServerOperation::Connect
-            }
+        let op = |disconnect| match disconnect {
+            true => McpServerOperation::Disconnect,
+            false => McpServerOperation::Connect,
         };
         let pending = pending.map(|(id, disconnect)| McpServerPending {
             id: id.clone(),
@@ -189,16 +221,19 @@ fn connections(
             has_pending: pending.is_some(),
             servers: entries.clone(),
         });
+        let selected = access
+            .get(target)
+            .map_or_else(|_| Vec::new(), |a| a.0.clone());
         commands.trigger(UiStateWrite::<McpServersUiState>::from_event(
             target,
             &McpServersUiState {
-                loaded: state.loaded && projection.is_valid(state),
+                loaded: state.loaded && valid,
                 loading: state.loading,
                 servers: entries,
                 pending,
                 result,
                 authorization: state.authorization.clone(),
-                selected: projection.selected(target),
+                selected,
             },
         ));
     }
@@ -221,78 +256,5 @@ fn spawn_catalog(features: Query<&FeatureManifest>, mut commands: Commands) {
                 scopes: server.scopes.clone(),
             },
         ));
-    }
-}
-
-#[derive(SystemParam)]
-pub(super) struct McpServerProjection<'w, 's> {
-    servers: Query<
-        'w,
-        's,
-        (
-            &'static Name,
-            &'static McpCatalogServer,
-            Option<&'static McpServerFacts>,
-        ),
-    >,
-    extras: Query<'w, 's, (&'static Name, &'static McpConfiguredServer)>,
-    access: Query<'w, 's, &'static crate::ConnectorAccess>,
-    versions: Query<'w, 's, &'static McpObservationVersion>,
-}
-
-impl McpServerProjection<'_, '_> {
-    fn is_valid(&self, state: &McpPageState) -> bool {
-        state
-            .owner
-            .is_some_and(|owner| self.versions.get(owner).is_ok_and(|v| v.valid))
-    }
-
-    fn selected(&self, target: Entity) -> Vec<String> {
-        self.access
-            .get(target)
-            .map(|access| access.0.clone())
-            .unwrap_or_default()
-    }
-
-    fn entries(&self, state: &McpPageState) -> Vec<McpServerEntry> {
-        let mut entries = Vec::new();
-        if !self.is_valid(state) {
-            return entries;
-        }
-        for (name, server, facts) in &self.servers {
-            let Some(facts) = facts else {
-                continue;
-            };
-            let status = if !facts.readable {
-                McpServerStatus::Failed
-            } else if facts.occupied && !facts.owned {
-                McpServerStatus::Configured
-            } else if facts.owned && facts.authenticated {
-                McpServerStatus::Connected
-            } else if facts.owned {
-                McpServerStatus::AuthenticationRequired
-            } else {
-                McpServerStatus::Available
-            };
-            entries.push(McpServerEntry {
-                id: server.id.clone(),
-                name: name.as_str().to_owned(),
-                description: server.url.clone(),
-                status,
-                account: facts.account.clone(),
-                setup_url: server.setup_url.clone(),
-            });
-        }
-        for (name, server) in &self.extras {
-            entries.push(McpServerEntry {
-                id: server.id.clone(),
-                name: name.as_str().to_owned(),
-                description: server.description.clone(),
-                status: McpServerStatus::Configured,
-                account: None,
-                setup_url: None,
-            });
-        }
-        entries
     }
 }
