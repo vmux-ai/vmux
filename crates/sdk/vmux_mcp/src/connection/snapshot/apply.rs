@@ -1,7 +1,8 @@
 use std::collections::{BTreeSet, HashMap};
 
-use bevy::ecs::change_detection::Tick;
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::change_detection::Tick;
+use bevy_ecs::prelude::*;
 use vmux_ecs::{
     EntityTarget, IoTask, OperationCompleted, OperationRetained, OperationTarget, TaskError,
 };

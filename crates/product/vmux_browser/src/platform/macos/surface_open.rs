@@ -1,10 +1,13 @@
 use std::time::Duration;
 
-use bevy::ecs::relationship::Relationship;
-use bevy::ecs::world::EntityRef;
-use bevy::prelude::*;
-use bevy::window::PrimaryWindow;
-use bevy::winit::{EventLoopProxyWrapper, WINIT_WINDOWS};
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::relationship::Relationship;
+use bevy_ecs::world::EntityRef;
+use bevy_log::prelude::*;
+use bevy_time::prelude::*;
+use bevy_window::PrimaryWindow;
+use bevy_winit::{EventLoopProxyWrapper, WINIT_WINDOWS};
 use vmux_cef::core::prelude::{
     BinIpcEpoch, BinIpcNavigationRevision, BinIpcSurfaceGeneration, Browsers,
 };
@@ -101,7 +104,7 @@ impl Plugin for SurfaceOpenPlugin {
                     resolve_wanted,
                     reuse_or_queue_wanted,
                     build_wanted,
-                    bevy::ecs::schedule::ApplyDeferred,
+                    bevy_ecs::schedule::ApplyDeferred,
                 )
                     .chain()
                     .in_set(MacosUpdateSet::Open),
@@ -109,7 +112,7 @@ impl Plugin for SurfaceOpenPlugin {
     }
 }
 
-#[derive(bevy::ecs::system::SystemParam)]
+#[derive(bevy_ecs::system::SystemParam)]
 struct SurfaceOpenContext<'w, 's> {
     state: ParamSet<
         'w,
@@ -120,7 +123,7 @@ struct SurfaceOpenContext<'w, 's> {
                 's,
                 EntityRef<'static>,
                 (
-                    Without<bevy::ecs::resource::IsResource>,
+                    Without<bevy_ecs::resource::IsResource>,
                     Without<OpenScratch>,
                 ),
             >,
@@ -143,7 +146,7 @@ struct SurfaceOpenContext<'w, 's> {
     proxy: Option<Res<'w, EventLoopProxyWrapper>>,
     catalog: NonSend<'w, PageCatalog>,
     overlays: Option<NonSend<'w, LayoutOverlayRenderers>>,
-    ticks: bevy::ecs::system::SystemChangeTick,
+    ticks: bevy_ecs::system::SystemChangeTick,
     time: Res<'w, Time>,
     clock: Res<'w, Clock>,
     scratch: Single<'w, 's, &'static mut OpenScratch>,

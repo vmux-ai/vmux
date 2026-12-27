@@ -1,7 +1,8 @@
-use bevy::prelude::With;
+use bevy_ecs::prelude::With;
 use std::os::unix::process::ExitStatusExt;
 
-use bevy::prelude::{App, Commands, Entity, Plugin, Query, Res, Resource, Update};
+use bevy_app::prelude::{App, Plugin, Update};
+use bevy_ecs::prelude::{Commands, Entity, Query, Res, Resource};
 use vmux_ecs::{EntityTarget, OperationRetained, OperationState};
 
 use super::super::*;
@@ -14,7 +15,7 @@ struct ImportProcess {
     root: std::path::PathBuf,
 }
 
-#[derive(bevy::prelude::Component)]
+#[derive(bevy_ecs::prelude::Component)]
 struct ImportProbe;
 
 struct ImportProcessPlugin;
@@ -109,7 +110,7 @@ impl ImportFixture {
         .unwrap();
         let mut app = App::new();
         app.add_plugins((
-            bevy::app::TaskPoolPlugin::default(),
+            bevy_app::TaskPoolPlugin::default(),
             vmux_job::JobsPlugin,
             crate::ToolRuntimePlugin,
             crate::npm::NpmToolPlugin,

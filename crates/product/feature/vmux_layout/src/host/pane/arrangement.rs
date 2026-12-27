@@ -1,9 +1,8 @@
 use crate::host::swap::SwapSiblings;
-use bevy::ecs::system::Commands;
-use bevy::{
-    ecs::{relationship::Relationship, system::SystemParam},
-    prelude::*,
-};
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::Commands;
+use bevy_ecs::{relationship::Relationship, system::SystemParam};
 
 use super::{
     ArrangeRequest, ArrangementSet, LeafPane, PaneArrangement, PaneSplit, PaneSplitDirection,
@@ -191,7 +190,7 @@ impl PaneTree<'_, '_> {
 mod tests {
     use super::*;
     use crate::pane::Pane;
-    use bevy::ecs::system::RunSystemOnce;
+    use bevy_ecs::system::RunSystemOnce;
 
     #[test]
     fn rotate_moves_each_stack_to_the_next_leaf() {

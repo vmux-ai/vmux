@@ -4,7 +4,8 @@ use super::{
     McpPageState, OperationCancelGuard, PendingMcpOperation,
 };
 use crate::oauth::{CancelledWait, DevicePollStep, DeviceToken, OauthCallbackTarget, OauthClient};
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use std::sync::Mutex;
 use vmux_api::mcp::{
     McpAuthorization, McpLinkOpenRequest, McpServerCancelRequest, McpServerRequest,

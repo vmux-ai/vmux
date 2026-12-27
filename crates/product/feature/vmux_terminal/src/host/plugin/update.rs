@@ -1,5 +1,7 @@
-use bevy::ecs::relationship::Relationship;
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::relationship::Relationship;
+use bevy_log::prelude::*;
 use vmux_api::protocol::{ClientMessage, ProcessId};
 use vmux_cef::prelude::Browsers;
 use vmux_contract::space::{BOOTSTRAP_SPACE_ID, SpaceWorkspaces, WorkspaceCwd};
@@ -295,7 +297,7 @@ fn apply_process_start(
                 .insert(Pid(created.pid))
                 .remove::<AwaitingProcessCreated>();
         } else {
-            bevy::log::warn!(
+            bevy_log::warn!(
                 "ProcessCreated for unknown process_id {}; dropping",
                 created.process_id
             );
@@ -303,7 +305,7 @@ fn apply_process_start(
     }
 
     for failed in failed.read() {
-        bevy::log::warn!("service failed to create process: {}", failed.reason);
+        bevy_log::warn!("service failed to create process: {}", failed.reason);
         if let Some(entity) = process_index
             .by_process
             .get(&failed.process_id)
@@ -519,8 +521,8 @@ type ServiceTerminalFilter = (
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bevy::ecs::message::Messages;
-    use bevy::ecs::schedule::Schedules;
+    use bevy_ecs::message::Messages;
+    use bevy_ecs::schedule::Schedules;
     use vmux_ecs::layout::TerminalLayoutSpawnRequest;
 
     use super::super::tests::test_settings;
@@ -531,7 +533,7 @@ mod tests {
     fn terminal_update_schedule_has_no_before_after_cycle() {
         let mut app = App::new();
         app.add_plugins((
-            MinimalPlugins,
+            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
             vmux_ecs::time::TimePlugin,
             vmux_ecs::UiIpcPlugin,
             vmux_contract::agent::AgentRequestDispatchPlugin,
@@ -554,10 +556,13 @@ mod tests {
     #[test]
     fn process_created_matches_by_id_not_by_position() {
         let mut app = App::new();
-        app.add_plugins((MinimalPlugins, InputQueuePlugin))
-            .add_message::<TerminalProcessCreated>()
-            .add_message::<TerminalProcessCreateFailed>()
-            .add_systems(Update, apply_process_start);
+        app.add_plugins((
+            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+            InputQueuePlugin,
+        ))
+        .add_message::<TerminalProcessCreated>()
+        .add_message::<TerminalProcessCreateFailed>()
+        .add_systems(Update, apply_process_start);
         let id1 = ProcessId::new();
         let id2 = ProcessId::new();
         let id3 = ProcessId::new();
@@ -622,10 +627,13 @@ mod tests {
     #[test]
     fn apply_process_create_failed_despawns_terminal() {
         let mut app = App::new();
-        app.add_plugins((MinimalPlugins, InputQueuePlugin))
-            .add_message::<TerminalProcessCreated>()
-            .add_message::<TerminalProcessCreateFailed>()
-            .add_systems(Update, apply_process_start);
+        app.add_plugins((
+            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+            InputQueuePlugin,
+        ))
+        .add_message::<TerminalProcessCreated>()
+        .add_message::<TerminalProcessCreateFailed>()
+        .add_systems(Update, apply_process_start);
         let process_id = ProcessId::new();
         let entity = app
             .world_mut()
@@ -659,10 +667,13 @@ mod tests {
     #[test]
     fn retained_terminal_does_not_close_stack_on_exit() {
         let mut app = App::new();
-        app.add_plugins((MinimalPlugins, InputQueuePlugin))
-            .add_message::<ProcessExitedEvent>()
-            .add_message::<CloseStackRequest>()
-            .add_systems(Update, apply_process_exits);
+        app.add_plugins((
+            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+            InputQueuePlugin,
+        ))
+        .add_message::<ProcessExitedEvent>()
+        .add_message::<CloseStackRequest>()
+        .add_systems(Update, apply_process_exits);
         let stack = app.world_mut().spawn_empty().id();
         let pid = ProcessId::new();
         app.world_mut()
@@ -683,10 +694,13 @@ mod tests {
         let mut app = App::new();
         let mut settings = test_settings();
         settings.remain_on_exit = true;
-        app.add_plugins((MinimalPlugins, InputQueuePlugin))
-            .add_message::<ProcessExitedEvent>()
-            .add_message::<CloseStackRequest>()
-            .add_systems(Update, apply_process_exits);
+        app.add_plugins((
+            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+            InputQueuePlugin,
+        ))
+        .add_message::<ProcessExitedEvent>()
+        .add_message::<CloseStackRequest>()
+        .add_systems(Update, apply_process_exits);
         app.world_mut().spawn(settings);
         let stack = app.world_mut().spawn_empty().id();
         let pid = ProcessId::new();
@@ -708,10 +722,13 @@ mod tests {
     #[test]
     fn apply_service_errors_sets_fresh_vmux_process_id_on_recreated_pty() {
         let mut app = App::new();
-        app.add_plugins((MinimalPlugins, InputQueuePlugin))
-            .add_message::<TerminalServiceError>()
-            .add_message::<ServiceRequest>()
-            .add_systems(Update, apply_service_errors);
+        app.add_plugins((
+            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+            InputQueuePlugin,
+        ))
+        .add_message::<TerminalServiceError>()
+        .add_message::<ServiceRequest>()
+        .add_systems(Update, apply_service_errors);
         app.world_mut().spawn(test_settings());
 
         let stale_id = ProcessId::new();

@@ -1,6 +1,6 @@
 use std::fmt::Write as _;
 
-use bevy::prelude::Entity;
+use bevy_ecs::prelude::Entity;
 use vmux_layout::state::LayoutUiState;
 use vmux_setting::state::SettingsUiState;
 

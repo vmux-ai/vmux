@@ -1,4 +1,5 @@
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 pub use vmux_api::bookmark::{
     BookmarkAddRequest as AddRequest, BookmarkRemoveRequest as RemoveRequest,
 };

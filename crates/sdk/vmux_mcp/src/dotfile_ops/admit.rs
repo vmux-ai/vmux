@@ -1,7 +1,8 @@
 use std::marker::PhantomData;
 
-use bevy::ecs::system::Command;
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::Command;
 use vmux_ecs::{OperationBundle, OperationRetained, OperationState, OperationTarget};
 
 use super::{

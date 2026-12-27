@@ -50,16 +50,16 @@ chrono = { workspace = true }
 color_quant = { version = "1.1", optional = true }
 crossbeam-channel = { workspace = true }
 gif = { version = "0.14", optional = true }
-image = { version = "0.25", default-features = false, features = ["png"], optional = true }
+image = { workspace = true, features = ["png"], optional = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
-tracing = "0.1"
+tracing = { workspace = true }
 vmux_ecs = { version = "=0.0.35", path = "../vmux_ecs" }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 bevy_winit = { workspace = true, optional = true }
 block2 = { workspace = true, optional = true }
-dispatch2 = { version = "0.3", optional = true }
+dispatch2 = { workspace = true, optional = true }
 objc2 = { workspace = true, optional = true }
 objc2-app-kit = { workspace = true, features = [
     "std",
@@ -120,10 +120,10 @@ objc2-screen-capture-kit = { workspace = true, features = [
     "objc2-core-media",
     "block2",
 ], optional = true }
-raw-window-handle = { version = "0.6", optional = true }
+raw-window-handle = { workspace = true, optional = true }
 
 [dev-dependencies]
-tempfile = "3"
+tempfile = { workspace = true }
 
 [lints]
 workspace = true

@@ -1,6 +1,9 @@
 use super::frame::{CommandBarWindowedOpen, WindowedFrameRect};
 use crate::host::CommandBarRoute;
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_math::prelude::*;
+use bevy_window::prelude::*;
 use vmux_cef::prelude::{
     Browsers, HostWindow, WebviewWindowed, set_windowed_corner_radius, set_windowed_frame,
 };
@@ -115,7 +118,7 @@ impl CommandBarWindowedFrame {
     }
 }
 
-#[derive(bevy::ecs::system::SystemParam)]
+#[derive(bevy_ecs::system::SystemParam)]
 struct CommandBarWindowedSync<'w, 's> {
     browsers: NonSend<'w, Browsers>,
     frames: Query<'w, 's, &'static WindowedPageFrames>,

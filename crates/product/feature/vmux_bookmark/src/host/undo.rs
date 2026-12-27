@@ -1,6 +1,7 @@
 use std::marker::PhantomData;
 
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use serde::{Deserialize, Serialize};
 use vmux_ecs::{
     Bookmark, BookmarkOrder, Collapsed, Folder, PageMetadata, Pin, RecentsPlugin, RecentsSet,

@@ -2,8 +2,10 @@ use crate::{
     ConsumesNativeKey, ExitFullscreenShortcut, HideWindowsShortcut, KeyboardContext,
     KeyboardContextSet, NativeKey, NativeKeyClaimSet, NativeKeyInput, NativeKeyInputSet,
 };
-use bevy::input::keyboard::KeyCode;
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_input::keyboard::KeyCode;
+use bevy_window::prelude::*;
 use vmux_api::input::KeyModifiers;
 use vmux_ecs::{Active, WindowFullscreen, WindowFullscreenSet};
 use vmux_feature::command::{KeyCombo, Keymap};
@@ -51,7 +53,7 @@ fn spawn_application_key_bindings(mut commands: Commands) {
             key: KeyCode::KeyQ,
             modifiers: KeyModifiers {
                 super_key: true,
-                ..default()
+                ..Default::default()
             },
         },
         ConsumesNativeKey,
@@ -63,7 +65,10 @@ fn spawn_application_key_bindings(mut commands: Commands) {
             ExitFullscreenKey,
             NativeKey {
                 key: KeyCode::Escape,
-                modifiers: KeyModifiers { shift, ..default() },
+                modifiers: KeyModifiers {
+                    shift,
+                    ..Default::default()
+                },
             },
             ConsumesNativeKey,
         ));

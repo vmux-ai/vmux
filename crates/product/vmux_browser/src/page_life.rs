@@ -1,4 +1,7 @@
-use bevy::{ecs::relationship::Relationship, prelude::*};
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::relationship::Relationship;
+use bevy_time::prelude::*;
 use vmux_cef::core::prelude::WebviewLoadingStateEvent;
 use vmux_cef::prelude::*;
 use vmux_ecs::layout::pane::{Pane, PaneSplit};
@@ -115,7 +118,7 @@ fn spawn_popup_stacks(
             .ok()
             .map(|meta| meta.url.as_str());
         if !PopupNavigation::new(source_url, &ev.target_url).is_allowed() {
-            bevy::log::warn!(
+            bevy_log::warn!(
                 webview = ?ev.webview,
                 target = %ev.target_url,
                 "blocked popup request targeting non-web scheme from untrusted origin"
@@ -212,7 +215,7 @@ mod apply_fallback_page_icons_tests {
 
     fn resolve(url: &str, seed: PageIcon, manifest_icon: Option<BuiltinIcon>) -> PageIcon {
         let mut app = App::new();
-        app.add_plugins(MinimalPlugins)
+        app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
             .add_systems(Update, apply_fallback_page_icons);
         if let Some(icon) = manifest_icon {
             app.world_mut().spawn(PageManifest {

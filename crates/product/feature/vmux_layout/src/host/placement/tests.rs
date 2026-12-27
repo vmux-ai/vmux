@@ -1,6 +1,7 @@
 use super::*;
 use crate::pane::PaneBundle;
-use bevy::window::Window;
+use bevy_math::prelude::*;
+use bevy_window::Window;
 use vmux_cef::prelude::HostWindow;
 use vmux_ecs::LastActivatedAt;
 use vmux_ecs::PageMetadata;
@@ -19,9 +20,12 @@ struct Fixture {
 impl Fixture {
     fn new() -> Self {
         let mut app = App::new();
-        app.add_plugins((MinimalPlugins, PlacementPlugin))
-            .init_resource::<Results>()
-            .add_observer(Self::receive);
+        app.add_plugins((
+            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+            PlacementPlugin,
+        ))
+        .init_resource::<Results>()
+        .add_observer(Self::receive);
         let window = app.world_mut().spawn(Window::default()).id();
         let space = app
             .world_mut()

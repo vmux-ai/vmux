@@ -1,6 +1,7 @@
 use crate::NativeKey;
 use crate::NativeKeyInput;
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use gestures::KeyboardGesturesPlugin;
 use route::{KeyboardRoutePlugin, NativeChord};
 use std::collections::HashSet;

@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use bevy::prelude::*;
+use bevy_ecs::prelude::*;
 
 pub(crate) const DEFAULT_APP_ID: &str = "ai.vmux.Vmux";
 pub(crate) const WINDOWS_MAX_AUMID_LEN: usize = 128;

@@ -1,6 +1,7 @@
-use bevy::ecs::relationship::Relationship;
-use bevy::prelude::*;
-use bevy::window::PrimaryWindow;
+use bevy_ecs::prelude::*;
+use bevy_ecs::relationship::Relationship;
+use bevy_window::PrimaryWindow;
+use bevy_window::prelude::*;
 use vmux_cef::prelude::HostWindow;
 use vmux_contract::store::PageRestore;
 use vmux_contract::terminal::TerminalLaunch;
@@ -95,7 +96,7 @@ fn reopen_targets_materialized_stack() {
             url: "vmux://terminal/".to_string(),
             space_id: "s1".to_string(),
             closed_at: UnixMillis::now().0 + 5,
-            ..default()
+            ..Default::default()
         },
         WorkspaceKind::Knowledge,
     ));
@@ -141,7 +142,7 @@ fn reopen_tab_group_restores_panes_and_stacks_together() {
                 space_id: "s1".to_string(),
                 closed_at,
                 tab_index: Some(1),
-                ..default()
+                ..Default::default()
             },
             ArchivedPagePosition {
                 leaf_pane_id: leaf.to_string(),
@@ -354,7 +355,7 @@ fn reopen_prefers_the_focused_windows_view_of_the_origin_space() {
         url: "https://focused.example".to_string(),
         space_id: "shared".to_string(),
         closed_at: UnixMillis::now().0 + 5,
-        ..default()
+        ..Default::default()
     });
 
     app.dispatch_reopen();
@@ -527,7 +528,7 @@ fn reopen_without_position_recreates_tab() {
         url: "https://a.example".to_string(),
         space_id: "s1".to_string(),
         closed_at: UnixMillis::now().0 + 5,
-        ..default()
+        ..Default::default()
     });
     app.dispatch_reopen();
     let opens = app.drain_opens();

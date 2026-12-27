@@ -1,7 +1,7 @@
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
-use heck::{ToSnakeCase, ToUpperCamelCase};
+use crate::case::{to_snake_case, to_upper_camel_case};
 use proc_macro2::{Span, TokenStream};
 use quote::quote;
 use serde::Deserialize;
@@ -119,10 +119,7 @@ pub(crate) struct IdentName<'a>(pub(crate) &'a str);
 
 impl IdentName<'_> {
     pub(crate) fn type_ident(&self) -> Ident {
-        let normalized = self
-            .0
-            .replace(['.', '-', '/', ':'], "_")
-            .to_upper_camel_case();
+        let normalized = to_upper_camel_case(&self.0.replace(['.', '-', '/', ':'], "_"));
         let safe = if normalized.is_empty()
             || normalized
                 .chars()
@@ -137,7 +134,7 @@ impl IdentName<'_> {
     }
 
     pub(crate) fn field_ident(&self) -> Ident {
-        let snake = self.0.replace(['-', '.', '/', ':'], "_").to_snake_case();
+        let snake = to_snake_case(&self.0.replace(['-', '.', '/', ':'], "_"));
         if snake.is_empty() || snake.chars().next().is_some_and(|ch| ch.is_ascii_digit()) {
             return Ident::new(&format!("_{snake}"), Span::call_site());
         }

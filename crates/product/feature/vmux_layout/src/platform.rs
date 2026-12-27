@@ -1,5 +1,5 @@
 #[cfg(feature = "host")]
-use bevy::prelude::Entity;
+use bevy_ecs::prelude::Entity;
 
 #[cfg(not(target_os = "macos"))]
 pub(crate) use fallback::Host;

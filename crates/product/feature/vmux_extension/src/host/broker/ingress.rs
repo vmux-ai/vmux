@@ -1,7 +1,8 @@
 use std::collections::HashSet;
 
-use bevy::ecs::system::SystemParam;
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemParam;
 use vmux_ecs::{JobWake, SequenceCounter};
 
 use crate::protocol::{
@@ -252,7 +253,7 @@ fn accept(
                 .sessions
                 .send_to_session(extension_id, session_id, response)
             {
-                bevy::log::warn!("failed to send extension bridge response: {error}");
+                bevy_log::warn!("failed to send extension bridge response: {error}");
             }
             continue;
         }
@@ -277,7 +278,7 @@ fn accept(
                 .sessions
                 .send_to_session(extension_id, session_id, response)
             {
-                bevy::log::warn!("failed to send cached extension bridge response: {error}");
+                bevy_log::warn!("failed to send cached extension bridge response: {error}");
             }
             continue;
         }
@@ -290,7 +291,7 @@ fn accept(
                 .sessions
                 .send_to_session(extension_id, session_id, duplicate)
             {
-                bevy::log::warn!("failed to send extension bridge response: {error}");
+                bevy_log::warn!("failed to send extension bridge response: {error}");
             }
             continue;
         }

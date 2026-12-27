@@ -1,5 +1,5 @@
-use bevy::ecs::system::SystemParam;
-use bevy::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemParam;
 
 use super::super::manager_page::popup;
 use super::super::model::{

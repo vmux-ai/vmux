@@ -2,9 +2,11 @@
 use std::time::Duration;
 
 #[cfg(not(target_os = "windows"))]
-use bevy::prelude::*;
+use bevy_app::prelude::*;
 #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
-use bevy::winit::WINIT_WINDOWS;
+use bevy_ecs::prelude::*;
+#[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
+use bevy_winit::WINIT_WINDOWS;
 #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
 use vmux_cef::prelude::early_exit_if_subprocess;
 #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]

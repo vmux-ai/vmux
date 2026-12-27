@@ -1,8 +1,9 @@
 use super::{
     AddRequest, CreateFolderRequest, PinRequest, PinUrlRequest, RemoveRequest, UnpinRequest,
 };
-use bevy::ecs::system::SystemParam;
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemParam;
 use serde::Deserialize;
 use vmux_api::PageIcon;
 use vmux_api::protocol::{
@@ -397,7 +398,10 @@ mod tests {
     #[test]
     fn bookmark_list_preserves_nested_subfolders_without_flattening() {
         let mut app = App::new();
-        app.add_plugins((MinimalPlugins, BookmarkToolPlugin));
+        app.add_plugins((
+            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+            BookmarkToolPlugin,
+        ));
         let root = app
             .world_mut()
             .spawn((

@@ -1,5 +1,6 @@
-use bevy::prelude::*;
-use bevy::prelude::{ChildOf, Commands, Entity, On, Query, With};
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::prelude::{ChildOf, Commands, Entity, On, Query, With};
 use vmux_api::command_bar::{CommandBarResultItem, OpenRequest};
 use vmux_api::mcp::{McpServerRequest, McpServerStatus};
 use vmux_ecs::{CommandBarContribution, CommandBarQueryChanged, ContributionActivated, UiEvent};
@@ -10,7 +11,7 @@ use crate::connection::{McpServersSnapshot, McpSnapshotRequest};
 
 pub(crate) struct CommandBarPlugin;
 
-impl bevy::app::Plugin for CommandBarPlugin {
+impl bevy_app::Plugin for CommandBarPlugin {
     fn build(&self, app: &mut App) {
         app.add_observer(query)
             .add_observer(receive)

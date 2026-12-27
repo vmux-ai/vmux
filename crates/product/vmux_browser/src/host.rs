@@ -3,7 +3,9 @@ use crate::present::CommandBarWindowedFrame;
 pub(crate) use crate::tool::AgentBrowserNavigate;
 pub(crate) use agent::AgentBrowserPlugin;
 pub use agent_pane::AgentBrowserResolve;
-use bevy::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_math::prelude::*;
+use bevy_window::prelude::*;
 use vmux_contract::bookmark::BookmarkContextMenuActive;
 use vmux_contract::command_bar::CommandBarPanelActive;
 use vmux_contract::layout::{
@@ -20,7 +22,7 @@ mod agent;
 mod agent_pane;
 mod authentication;
 
-#[derive(bevy::ecs::system::SystemParam)]
+#[derive(bevy_ecs::system::SystemParam)]
 pub(crate) struct CefPointerRegions<'w, 's> {
     rows: Query<
         'w,

@@ -2,16 +2,21 @@ use super::*;
 use crate::settings::{
     FocusRingSettings, LayoutSettings, PaneSettings, SideSheetSettings, WindowSettings,
 };
-use bevy::window::{Monitor, MonitorSelection, PrimaryWindow, WindowMode};
+use bevy_math::prelude::*;
+use bevy_window::{Monitor, MonitorSelection, PrimaryWindow, WindowMode};
 use vmux_ecs::time::TimePlugin;
 
 #[test]
 fn layout_animation_starts_at_input_time_after_an_idle_gap() {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, TimePlugin, TogglePlugin))
-        .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
-            std::time::Duration::from_secs(10),
-        ));
+    app.add_plugins((
+        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+        TimePlugin,
+        TogglePlugin,
+    ))
+    .insert_resource(bevy_time::TimeUpdateStrategy::ManualDuration(
+        std::time::Duration::from_secs(10),
+    ));
     app.world_mut().spawn(LayoutSettings::default());
     let window = app.world_mut().spawn(Window::default()).id();
     let root = app
@@ -44,7 +49,7 @@ fn layout_animation_starts_at_input_time_after_an_idle_gap() {
         pad_left_end: 0.0,
         gap_end: 0.0,
     });
-    app.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+    app.insert_resource(bevy_time::TimeUpdateStrategy::ManualDuration(
         std::time::Duration::ZERO,
     ));
     app.update();
@@ -53,7 +58,7 @@ fn layout_animation_starts_at_input_time_after_an_idle_gap() {
         Val::Px(80.0)
     );
     assert!(app.world().entity(window).contains::<LayoutTransition>());
-    app.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+    app.insert_resource(bevy_time::TimeUpdateStrategy::ManualDuration(
         std::time::Duration::from_millis(60),
     ));
     app.update();
@@ -73,7 +78,7 @@ fn layout_animation_starts_at_input_time_after_an_idle_gap() {
 #[test]
 fn visible_fullscreen_layout_clears_top_left_padding() {
     let mut app = App::new();
-    app.add_plugins(MinimalPlugins)
+    app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
         .add_systems(Update, sync_window_padding);
     app.world_mut().spawn(LayoutSettings {
         radius: 0.0,
@@ -87,7 +92,7 @@ fn visible_fullscreen_layout_clears_top_left_padding() {
         .spawn((
             Window {
                 mode: WindowMode::BorderlessFullscreen(MonitorSelection::Current),
-                ..default()
+                ..Default::default()
             },
             PrimaryWindow,
         ))
@@ -112,7 +117,7 @@ fn visible_fullscreen_layout_clears_top_left_padding() {
 #[test]
 fn visible_maximized_layout_clears_top_left_padding() {
     let mut app = App::new();
-    app.add_plugins(MinimalPlugins)
+    app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
         .add_systems(Update, sync_window_padding);
     app.world_mut().spawn(LayoutSettings {
         radius: 0.0,
@@ -126,7 +131,7 @@ fn visible_maximized_layout_clears_top_left_padding() {
         .spawn((
             Window {
                 resolution: (1200, 800).into(),
-                ..default()
+                ..Default::default()
             },
             PrimaryWindow,
         ))
@@ -160,7 +165,7 @@ fn visible_maximized_layout_clears_top_left_padding() {
 #[test]
 fn hidden_layout_uses_top_left_padding() {
     let mut app = App::new();
-    app.add_plugins(MinimalPlugins)
+    app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
         .add_systems(Update, sync_window_padding);
     app.world_mut().spawn(LayoutSettings {
         radius: 0.0,
@@ -174,7 +179,7 @@ fn hidden_layout_uses_top_left_padding() {
         .spawn((
             Window {
                 resolution: (1200, 800).into(),
-                ..default()
+                ..Default::default()
             },
             PrimaryWindow,
             LayoutHidden,
@@ -200,10 +205,14 @@ fn hidden_layout_uses_top_left_padding() {
 #[test]
 fn toggle_changes_only_the_focused_window() {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, TimePlugin, TogglePlugin))
-        .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
-            std::time::Duration::from_millis(60),
-        ));
+    app.add_plugins((
+        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+        TimePlugin,
+        TogglePlugin,
+    ))
+    .insert_resource(bevy_time::TimeUpdateStrategy::ManualDuration(
+        std::time::Duration::from_millis(60),
+    ));
     app.world_mut().spawn(LayoutSettings {
         radius: 0.0,
         window: WindowSettings { padding: 16.0 },
@@ -224,7 +233,7 @@ fn toggle_changes_only_the_focused_window() {
             VmuxWindow,
             Node {
                 column_gap: Val::Px(8.0),
-                ..default()
+                ..Default::default()
             },
         ))
         .id();

@@ -2,8 +2,9 @@
 use std::os::unix::fs::PermissionsExt;
 
 use crate::settings::{TerminalSettings, TerminalTheme};
-use bevy::ecs::system::RunSystemOnce;
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::RunSystemOnce;
 use vmux_api::protocol::{
     AgentCommandResult, AgentPayload, AgentRequest, AgentRequestId, ProcessId,
 };
@@ -486,7 +487,10 @@ fn explicit_run_terminal_errors_distinguish_missing_page_and_launch() {
 fn existing_agent_run_terminal_routes_input_through_terminal_queue() {
     let process_id = ProcessId::new();
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, TerminalContractPlugin));
+    app.add_plugins((
+        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+        TerminalContractPlugin,
+    ));
     let launch = TerminalLaunch {
         command: "/usr/local/bin/fish".to_string(),
         args: vec![],

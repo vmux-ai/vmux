@@ -1,7 +1,8 @@
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use vmux_ecs::{EntityTarget, OperationBundle, OperationRetained, OperationState};
 use vmux_job::BlockingTaskFailed;
 
@@ -518,7 +519,7 @@ mod tests {
         store.paths.write_manifest(&original).unwrap();
         let mut app = App::new();
         app.add_plugins((
-            bevy::app::TaskPoolPlugin::default(),
+            bevy_app::TaskPoolPlugin::default(),
             vmux_job::JobsPlugin,
             vmux_tool::ToolRuntimePlugin,
             crate::dotfiles::DotfileToolPlugin,

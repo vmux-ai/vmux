@@ -14,7 +14,8 @@ host = [
     "vmux_ecs/host",
     "vmux_contract/host",
     "vmux_feature/command",
-    "dep:bevy",
+    "dep:bevy_window",
+    "dep:bevy_winit",
     "dep:raw-window-handle",
     "dep:rkyv",
     "dep:serde",
@@ -30,17 +31,18 @@ path = "src/lib.rs"
 
 [dependencies]
 vmux_feature = { version = "=0.0.35", path = "../../../sdk/vmux_feature", default-features = false, features = ["ecs"] }
-bevy = { workspace = true, optional = true }
 bevy_app = { workspace = true }
 bevy_asset = { workspace = true }
 bevy_ecs = { workspace = true }
 bevy_reflect = { workspace = true }
+bevy_window = { workspace = true, optional = true }
+bevy_winit = { workspace = true, optional = true }
 moonshine-save = { workspace = true }
-raw-window-handle = { version = "0.6", optional = true }
+raw-window-handle = { workspace = true, optional = true }
 rkyv = { workspace = true, optional = true }
 serde = { workspace = true, optional = true }
 serde_json = { workspace = true, optional = true }
-tracing = "0.1"
+tracing = { workspace = true }
 uuid = { workspace = true }
 vmux_api = { version = "=0.0.35", path = "../../../sdk/vmux_api", features = ["product"] }
 vmux_contract = { version = "=0.0.35", path = "../../vmux_contract", default-features = false, features = ["headless-host", "product"] }
@@ -54,6 +56,7 @@ vmux_transport = { version = "=0.0.35", path = "../../../sdk/vmux_transport", fe
 vmux_i18n = { version = "=0.0.35", path = "../../../sdk/vmux_i18n", optional = true, features = ["product"] }
 
 [dev-dependencies]
+bevy_time = { workspace = true }
 vmux_test = { version = "=0.0.35", path = "../../../sdk/vmux_test" }
 
 [lints]

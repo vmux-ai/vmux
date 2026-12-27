@@ -1,5 +1,8 @@
-use bevy::ecs::system::SystemParam;
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemParam;
+use bevy_reflect::prelude::*;
+use bevy_transform::prelude::*;
 use moonshine_save::prelude::*;
 use vmux_contract::store::WorkspaceStoredPlugin;
 use vmux_ecs::LastActivatedAt;
@@ -118,7 +121,7 @@ impl PresetBuilder<'_, '_> {
                 flex_basis: Val::Px(0.0),
                 align_items: AlignItems::Stretch,
                 justify_content: JustifyContent::Stretch,
-                ..default()
+                ..Default::default()
             },
         ));
     }
@@ -251,7 +254,10 @@ mod tests {
 
     fn setup_four_panes() -> (App, Entity, [Entity; 4]) {
         let mut app = App::new();
-        app.add_plugins((MinimalPlugins, PresetPlugin));
+        app.add_plugins((
+            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+            PresetPlugin,
+        ));
         let space = app.world_mut().spawn((Space, Active)).id();
         let tab = app
             .world_mut()

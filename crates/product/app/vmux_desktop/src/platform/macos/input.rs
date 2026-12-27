@@ -3,7 +3,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
-use bevy::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_math::prelude::*;
 use objc2::MainThreadMarker;
 use objc2::runtime::{AnyClass, NSObjectProtocol};
 use objc2_app_kit::{NSEvent, NSEventModifierFlags, NSEventPhase, NSEventType, NSWindow};

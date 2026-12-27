@@ -1,6 +1,9 @@
-use bevy::ecs::system::{Commands, SystemParam};
-use bevy::prelude::*;
-use bevy::window::Window;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::{Commands, SystemParam};
+use bevy_input::prelude::*;
+use bevy_math::prelude::*;
+use bevy_window::Window;
 use std::time::Instant;
 use vmux_api::input::KeyModifiers;
 use vmux_cef::prelude::HostWindow;

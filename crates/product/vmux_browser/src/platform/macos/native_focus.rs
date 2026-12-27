@@ -1,8 +1,9 @@
-use bevy::prelude::{
-    App, ChildOf, Commands, Component, Entity, EntityEvent, IntoScheduleConfigs, Message,
-    MessageWriter, Name, On, Plugin, Populated, PopulatedMessageReader, PostUpdate, Query, Remove,
-    SystemSet, Window, With, Without,
+use bevy_app::prelude::{App, Plugin, PostUpdate};
+use bevy_ecs::prelude::{
+    ChildOf, Commands, Component, Entity, EntityEvent, IntoScheduleConfigs, Message, MessageWriter,
+    Name, On, Populated, PopulatedMessageReader, Query, Remove, SystemSet, With, Without,
 };
+use bevy_window::prelude::Window;
 use vmux_ecs::layout::window::FocusedWindow;
 use vmux_page::{Page, PagePlacement};
 
@@ -226,7 +227,7 @@ fn retire_surface<T: Component>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bevy::prelude::{MessageReader, MinimalPlugins, ResMut, Resource};
+    use bevy_ecs::prelude::{MessageReader, ResMut, Resource};
     use vmux_ecs::Active;
 
     #[derive(Resource, Default)]
@@ -264,9 +265,12 @@ mod tests {
     impl FocusFixture {
         fn new() -> Self {
             let mut app = App::new();
-            app.add_plugins((MinimalPlugins, NativeFocusPlugin))
-                .init_resource::<ResponderFixture>()
-                .add_systems(PostUpdate, respond.in_set(FocusSet::Apply));
+            app.add_plugins((
+                (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+                NativeFocusPlugin,
+            ))
+            .init_resource::<ResponderFixture>()
+            .add_systems(PostUpdate, respond.in_set(FocusSet::Apply));
             let intent = app.world_mut().spawn(HostFocusIntent::default()).id();
             Self { app, intent }
         }

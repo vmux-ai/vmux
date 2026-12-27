@@ -1,4 +1,6 @@
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_time::prelude::*;
 use vmux_api::{
     VmuxRoute,
     error::{ErrorPageData, FAILED_TO_LOAD, NOT_FOUND},
@@ -194,7 +196,7 @@ fn spawn_cef(
                 url: attachment.url.clone(),
                 title: attachment.title.clone(),
                 bg_color: attachment.bg_color.clone(),
-                ..default()
+                ..Default::default()
             });
         let committed = stack_metadata
             .get(attachment.stack)
@@ -267,7 +269,7 @@ fn spawn_error(
         let metadata = PageMetadata {
             url: attachment.url.clone(),
             title: title.clone(),
-            ..default()
+            ..Default::default()
         };
         let committed = stack_metadata
             .get(attachment.stack)

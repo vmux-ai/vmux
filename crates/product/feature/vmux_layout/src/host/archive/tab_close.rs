@@ -1,8 +1,9 @@
 use std::collections::HashSet;
 
-use bevy::ecs::system::{SystemParam, SystemState};
-use bevy::prelude::*;
-use bevy::window::PrimaryWindow;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::{SystemParam, SystemState};
+use bevy_window::PrimaryWindow;
 use vmux_contract::SplitAxis;
 use vmux_ecs::LastActivatedAt;
 use vmux_ecs::{Active, CreatedAt, Order, TabCommandSet, UnixMillis};

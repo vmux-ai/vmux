@@ -1,4 +1,4 @@
-use bevy::prelude::*;
+use bevy_ecs::prelude::*;
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -184,8 +184,10 @@ pub enum ExtensionModelEvent {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bevy::ecs::message::Messages;
-    use bevy::window::{PrimaryWindow, WindowPosition};
+    use bevy_app::prelude::*;
+    use bevy_ecs::message::Messages;
+    use bevy_math::prelude::IVec2;
+    use bevy_window::{PrimaryWindow, Window, WindowPosition};
     use vmux_ecs::LastActivatedAt;
     use vmux_ecs::layout::pane::Pane;
     use vmux_ecs::layout::space::Space;
@@ -206,7 +208,7 @@ mod tests {
                 PageMetadata {
                     title: title.into(),
                     url: url.into(),
-                    ..default()
+                    ..Default::default()
                 },
                 LastActivatedAt(activated),
                 ChildOf(pane),
@@ -223,7 +225,7 @@ mod tests {
             world.spawn(
                 ActiveStack {
                     stack: Some(stack),
-                    ..default()
+                    ..Default::default()
                 }
                 .local_bundle(),
             );
@@ -239,7 +241,7 @@ mod tests {
                 resolution: (1200, 800).into(),
                 position: WindowPosition::At(IVec2::new(40, 60)),
                 focused: true,
-                ..default()
+                ..Default::default()
             },
             PrimaryWindow,
         ));

@@ -1,4 +1,4 @@
-use bevy::prelude::*;
+use bevy_app::prelude::*;
 use vmux_ecs::UiPlugin;
 use vmux_transport::{ServiceInbound, ServiceRequest};
 use vmux_tui_dom::TuiPageRegistration;
@@ -58,6 +58,7 @@ impl Plugin for StartTuiPlugin {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bevy_ecs::prelude::*;
     use vmux_ecs::KeyboardOwner;
     use vmux_tui_dom::prelude::*;
     use vmux_tui_dom::{CellGrid, GridLayout, TuiSession, TuiTerminalInput};

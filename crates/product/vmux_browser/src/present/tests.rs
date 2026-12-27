@@ -2,6 +2,8 @@ use super::frame::HiddenWebviewSizing;
 use super::layout::LayoutPresentationPlugin;
 use super::*;
 use crate::host::CommandBarRoute;
+use bevy_math::prelude::*;
+use bevy_transform::prelude::*;
 use vmux_cef::prelude::*;
 use vmux_contract::layout::PresentationTransition;
 use vmux_contract::overlay::{OverlayState, WindowOverlay};
@@ -15,7 +17,7 @@ use vmux_ecs::{KeyboardOwner, LastActivatedAt, PagePresented};
 use vmux_flex::prelude::*;
 
 use crate::tests::test_layout_settings_with_radius;
-use bevy::ecs::system::RunSystemOnce;
+use bevy_ecs::system::RunSystemOnce;
 
 #[test]
 fn the_user_ring_outranks_an_agent_ring_on_the_same_pane() {
@@ -229,7 +231,7 @@ fn inactive_tab_pages_keep_size_other_hidden_pages_collapse() {
 fn layout_shell_osr_renders_above_player_page_osr() {
     let mut app = App::new();
     app.add_plugins((
-        MinimalPlugins,
+        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
         LayoutContractPlugin,
         LayoutPresentationPlugin,
     ));
@@ -243,7 +245,7 @@ fn layout_shell_osr_renders_above_player_page_osr() {
             WindowHost(window),
             ComputedNode {
                 size: Vec2::new(1200.0, 800.0),
-                ..default()
+                ..Default::default()
             },
         ))
         .id();
@@ -255,7 +257,7 @@ fn layout_shell_osr_renders_above_player_page_osr() {
             Transform::default(),
             ComputedNode {
                 size: Vec2::new(1200.0, 800.0),
-                ..default()
+                ..Default::default()
             },
             WebviewSize(Vec2::ONE),
             ChildOf(glass),
@@ -276,7 +278,7 @@ fn layout_shell_osr_renders_above_player_page_osr() {
             Pane,
             ComputedNode {
                 size: Vec2::new(1200.0, 740.0),
-                ..default()
+                ..Default::default()
             },
             ChildOf(tab),
         ))
@@ -297,7 +299,7 @@ fn layout_shell_osr_renders_above_player_page_osr() {
             Transform::default(),
             ComputedNode {
                 size: Vec2::new(1200.0, 740.0),
-                ..default()
+                ..Default::default()
             },
             WebviewSize(Vec2::ONE),
             ChildOf(stack),
@@ -317,7 +319,7 @@ fn layout_shell_osr_renders_above_player_page_osr() {
 fn pending_tab_reveal_keeps_the_previous_osr_surface_presented() {
     let mut app = App::new();
     app.add_plugins((
-        MinimalPlugins,
+        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
         LayoutContractPlugin,
         LayoutPresentationPlugin,
     ));
@@ -331,7 +333,7 @@ fn pending_tab_reveal_keeps_the_previous_osr_surface_presented() {
             WindowHost(window),
             ComputedNode {
                 size: Vec2::new(1200.0, 800.0),
-                ..default()
+                ..Default::default()
             },
         ))
         .id();
@@ -350,7 +352,7 @@ fn pending_tab_reveal_keeps_the_previous_osr_surface_presented() {
             Pane,
             ComputedNode {
                 size: Vec2::new(1200.0, 740.0),
-                ..default()
+                ..Default::default()
             },
             ChildOf(previous_tab),
         ))
@@ -371,7 +373,7 @@ fn pending_tab_reveal_keeps_the_previous_osr_surface_presented() {
             Transform::default(),
             ComputedNode {
                 size: Vec2::new(1200.0, 740.0),
-                ..default()
+                ..Default::default()
             },
             WebviewSize(Vec2::ONE),
             ChildOf(previous_stack),
@@ -393,7 +395,7 @@ fn pending_tab_reveal_keeps_the_previous_osr_surface_presented() {
             Pane,
             ComputedNode {
                 size: Vec2::new(1200.0, 740.0),
-                ..default()
+                ..Default::default()
             },
             ChildOf(incoming_tab),
         ))
@@ -412,7 +414,7 @@ fn pending_tab_reveal_keeps_the_previous_osr_surface_presented() {
         Transform::default(),
         ComputedNode {
             size: Vec2::new(1200.0, 740.0),
-            ..default()
+            ..Default::default()
         },
         WebviewSize(Vec2::ONE),
         ChildOf(incoming_stack),
@@ -436,7 +438,7 @@ fn open_command_bar_is_exclusive_cef_keyboard_target() {
             WindowOverlay,
             Node {
                 display: Display::Flex,
-                ..default()
+                ..Default::default()
             },
             KeyboardOwner,
         ))

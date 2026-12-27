@@ -3,15 +3,13 @@ use crate::event::{TabCloseRequest, TabCreateRequest, TabDropPlacement, TabReord
 use crate::settings::{
     FocusRingSettings, LayoutSettings, PaneSettings, SideSheetSettings, WindowSettings,
 };
-use crate::window::Main as MainNode;
-use crate::window::WindowHost;
-use bevy::ecs::system::RunSystemOnce;
-use bevy::reflect::{FromReflect, TypeRegistry, serde::TypedReflectDeserializer};
-use bevy::window::{PrimaryWindow, Window};
+use crate::window::{Main as MainNode, WindowHost};
+use bevy_ecs::system::RunSystemOnce;
+use bevy_reflect::{FromReflect, TypeRegistry, serde::TypedReflectDeserializer};
+use bevy_time::TimePlugin;
+use bevy_window::{PrimaryWindow, Window};
 use serde::de::DeserializeSeed;
-use vmux_cef::prelude::BinIpcEventRawChannel;
-use vmux_cef::prelude::HostWindow;
-use vmux_ecs::time::TimePlugin;
+use vmux_cef::prelude::{BinIpcEventRawChannel, HostWindow};
 use vmux_ecs::{PageOpenRequest, UiEvent};
 use vmux_feature::command::{CommandInvocation, CommandRuntimePlugin};
 use vmux_flex::prelude::{Display, Node};
@@ -91,23 +89,14 @@ fn pick_after_close_prefers_right_then_left_neighbor() {
 #[test]
 fn active_tab_siblings_are_parent_space_tabs() {
     let mut app = App::new();
-    app.add_plugins(MinimalPlugins);
-    let space_a = app.world_mut().spawn(crate::space::Space).id();
-    let space_b = app.world_mut().spawn(crate::space::Space).id();
-    let a1 = app
-        .world_mut()
-        .spawn((Tab::default(), ChildOf(space_a)))
-        .id();
-    let a2 = app
-        .world_mut()
-        .spawn((Tab::default(), ChildOf(space_a)))
-        .id();
-    let b1 = app
-        .world_mut()
-        .spawn((Tab::default(), ChildOf(space_b)))
-        .id();
-    let siblings = app
-        .world_mut()
+    app.add_plugins((TaskPoolPlugin::default(), TimePlugin));
+    let world = app.world_mut();
+    let space_a = world.spawn(crate::space::Space).id();
+    let space_b = world.spawn(crate::space::Space).id();
+    let a1 = world.spawn((Tab::default(), ChildOf(space_a))).id();
+    let a2 = world.spawn((Tab::default(), ChildOf(space_a))).id();
+    let b1 = world.spawn((Tab::default(), ChildOf(space_b))).id();
+    let siblings = world
         .run_system_once(move |hierarchy: TabHierarchy| hierarchy.siblings(a1))
         .unwrap();
     assert_eq!(siblings.len(), 2);
@@ -118,7 +107,8 @@ fn active_tab_siblings_are_parent_space_tabs() {
 
 fn order_app() -> App {
     let mut app = App::new();
-    app.add_plugins(MinimalPlugins).add_systems(Update, order);
+    app.add_plugins((TaskPoolPlugin::default(), TimePlugin))
+        .add_systems(Update, order);
     app
 }
 
@@ -246,28 +236,31 @@ fn collect_spawn_requests(
 
 fn build_app() -> App {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, crate::window::LayoutSpawnPlugin))
-        .add_message::<OpenRequest>()
-        .add_message::<CreateRequest>()
-        .add_message::<CloseRequest>()
-        .add_message::<FocusRequest>()
-        .add_message::<MoveRequest>()
-        .add_message::<crate::TerminalLayoutSpawnRequest>()
-        .add_message::<vmux_ecs::NewTabRequest>()
-        .add_message::<CloseTabRequest>()
-        .add_message::<PageOpenRequest>()
-        .add_message::<LauncherDismissRequest>()
-        .init_resource::<CollectedSpawns>()
-        .add_systems(
-            Update,
-            (open, create, close, focus, shift, new)
-                .chain()
-                .before(crate::window::TabLayoutSpawnSet),
-        )
-        .add_systems(
-            Update,
-            collect_spawn_requests.after(crate::window::TabLayoutSpawnSet),
-        );
+    app.add_plugins((
+        (TaskPoolPlugin::default(), TimePlugin),
+        crate::window::LayoutSpawnPlugin,
+    ))
+    .add_message::<OpenRequest>()
+    .add_message::<CreateRequest>()
+    .add_message::<CloseRequest>()
+    .add_message::<FocusRequest>()
+    .add_message::<MoveRequest>()
+    .add_message::<crate::TerminalLayoutSpawnRequest>()
+    .add_message::<vmux_ecs::NewTabRequest>()
+    .add_message::<CloseTabRequest>()
+    .add_message::<PageOpenRequest>()
+    .add_message::<LauncherDismissRequest>()
+    .init_resource::<CollectedSpawns>()
+    .add_systems(
+        Update,
+        (open, create, close, focus, shift, new)
+            .chain()
+            .before(crate::window::TabLayoutSpawnSet),
+    )
+    .add_systems(
+        Update,
+        collect_spawn_requests.after(crate::window::TabLayoutSpawnSet),
+    );
     app.world_mut().spawn(test_settings());
     app
 }
@@ -555,8 +548,8 @@ fn new_tab_parents_under_active_space_container() {
 fn command_test_app() -> App {
     let mut app = App::new();
     app.add_plugins((
-        MinimalPlugins,
-        TimePlugin,
+        (TaskPoolPlugin::default(), TimePlugin),
+        vmux_ecs::time::TimePlugin,
         vmux_ecs::UiIpcPlugin,
         vmux_contract::agent::AgentRequestDispatchPlugin,
         vmux_feature::RegistryPlugin,
@@ -767,7 +760,7 @@ fn tabs_reorder_event_moves_the_source_to_the_requested_index() {
 fn closing_active_rightmost_tab_activates_left_neighbor_not_first() {
     let mut app = App::new();
     app.add_plugins((
-        MinimalPlugins,
+        (TaskPoolPlugin::default(), TimePlugin),
         crate::space::SpaceLayoutPlugin,
         crate::archive::ArchivePlugin,
     ))
@@ -935,7 +928,7 @@ fn tab_next_activates_and_reveals_target_in_a_single_update() {
 fn tab_select_mru_toggles_previous_active_tab_and_index_nine_ten_select_tabs() {
     let mut app = App::new();
     app.add_plugins((
-        MinimalPlugins,
+        (TaskPoolPlugin::default(), TimePlugin),
         crate::active::ActivePlugin,
         crate::tab::TabPlugin,
     ))

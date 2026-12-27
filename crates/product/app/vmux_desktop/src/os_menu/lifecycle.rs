@@ -1,5 +1,8 @@
-use bevy::prelude::*;
-use bevy::window::WindowCloseRequested;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_log::prelude::*;
+use bevy_window::WindowCloseRequested;
+use bevy_window::prelude::*;
 use vmux_browser::OpenRequest;
 use vmux_command::DispatchCommandInvocations;
 use vmux_ecs::time::Clock;

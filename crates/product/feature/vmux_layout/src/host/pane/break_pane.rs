@@ -1,6 +1,7 @@
-use bevy::ecs::relationship::Relationship;
-use bevy::ecs::system::SystemParam;
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::relationship::Relationship;
+use bevy_ecs::system::SystemParam;
 use vmux_ecs::CreatedAt;
 use vmux_ecs::LastActivatedAt;
 use vmux_flex::prelude::*;
@@ -111,7 +112,7 @@ impl PaneDetacher<'_, '_> {
                 flex_basis: Val::Px(0.0),
                 align_items: AlignItems::Stretch,
                 justify_content: JustifyContent::Stretch,
-                ..default()
+                ..Default::default()
             });
             self.commands.entity(sibling).despawn();
         }
@@ -174,7 +175,7 @@ fn extract(
                 flex_basis: Val::Px(0.0),
                 align_items: AlignItems::Stretch,
                 justify_content: JustifyContent::Stretch,
-                ..default()
+                ..Default::default()
             },
             LastActivatedAt::now(),
         ));
@@ -197,7 +198,10 @@ mod tests {
 
     fn test_app() -> App {
         let mut app = App::new();
-        app.add_plugins((MinimalPlugins, BreakPanePlugin));
+        app.add_plugins((
+            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+            BreakPanePlugin,
+        ));
         app
     }
 

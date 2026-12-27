@@ -1,7 +1,8 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
-use bevy::prelude::{Entity, Resource};
+use bevy_app::PluginGroupBuilder;
+use bevy_ecs::prelude::{Entity, Resource};
 
 #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
 pub use fallback::{DesktopPlatformPlugin, Host};
@@ -110,6 +111,17 @@ pub(crate) trait DesktopPlatform {
     fn window_app_id() -> Option<String>;
 
     fn focus_window(window_entity: Entity) -> bool;
+
+    fn add_ctrl_c_handler(group: PluginGroupBuilder) -> PluginGroupBuilder {
+        #[cfg(any(unix, windows))]
+        {
+            group.add(bevy_app::TerminalCtrlCHandlerPlugin)
+        }
+        #[cfg(not(any(unix, windows)))]
+        {
+            group
+        }
+    }
 
     fn prompt_media_permission(
         title: &str,

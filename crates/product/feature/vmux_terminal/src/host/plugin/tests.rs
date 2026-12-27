@@ -1,6 +1,6 @@
 use crate::settings::TerminalSettings;
-use bevy::input::keyboard::Key;
-use bevy::prelude::KeyCode;
+use bevy_input::keyboard::Key;
+use bevy_input::prelude::KeyCode;
 use vmux_api::input::{KeyModifiers, KeyStroke};
 use vmux_api::protocol::{CopyModeKey as K, ProcessId};
 
@@ -13,7 +13,7 @@ fn map_key_with_state(input: &mut CopyModeInputState, key: &Key, ctrl: bool) -> 
     input
         .map_keys(CopyModeKeyInput {
             key,
-            key_code: KeyCode::Unidentified(bevy::input::keyboard::NativeKeyCode::Unidentified),
+            key_code: KeyCode::Unidentified(bevy_input::keyboard::NativeKeyCode::Unidentified),
             ctrl,
             shift: false,
         })

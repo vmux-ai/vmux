@@ -1,6 +1,7 @@
 use std::sync::atomic::Ordering;
 
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use vmux_ecs::JobWake;
 use vmux_transport::{
     ServiceConnected, ServiceInbound, ServiceMessageIngressSet, ServicePersistent, ServiceRequest,

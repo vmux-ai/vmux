@@ -1,4 +1,4 @@
-use bevy::input::keyboard::KeyCode;
+use bevy_input::keyboard::KeyCode;
 
 use super::CsiInput;
 

@@ -1,5 +1,6 @@
-use bevy::ecs::message::Messages;
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::message::Messages;
+use bevy_ecs::prelude::*;
 use vmux_api::{BuiltinIcon, PageIcon};
 use vmux_ecs::page::{
     HostHistory, HostHistoryDelta, HostHistoryStep, HostedPage, PageManifest, PagePlacement,

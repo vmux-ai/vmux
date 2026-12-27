@@ -1,7 +1,9 @@
 pub use crate::{PaneId, SpawnSeq};
-use bevy::ecs::system::Commands;
-use bevy::prelude::Changed;
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::Changed;
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::Commands;
+use bevy_log::prelude::*;
 use moonshine_save::prelude::*;
 use vmux_contract::store::WorkspaceStoredPlugin;
 use vmux_ecs::LastActivatedAt;
@@ -102,12 +104,12 @@ fn repair_stack_parents(
 mod tests {
     use super::*;
     use crate::pane::PaneSplitDirection;
-    use bevy::ecs::relationship::Relationship;
+    use bevy_ecs::relationship::Relationship;
 
     #[test]
     fn repair_direct_stack_child_of_split_moves_it_to_leaf() {
         let mut app = App::new();
-        app.add_plugins(MinimalPlugins)
+        app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
             .add_systems(Update, repair_stack_parents);
         let split = app
             .world_mut()
@@ -140,7 +142,7 @@ mod tests {
     #[test]
     fn stamp_spawn_seq_assigns_increasing_values_to_new_panes() {
         let mut app = App::new();
-        app.add_plugins(MinimalPlugins)
+        app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
             .add_systems(Update, stamp_spawn_seq);
         app.world_mut().spawn(SpawnCounter::default());
 
@@ -157,7 +159,7 @@ mod tests {
     #[test]
     fn reseed_spawn_counter_exceeds_max_existing() {
         let mut app = App::new();
-        app.add_plugins(MinimalPlugins)
+        app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
             .add_systems(Update, reseed_spawn_counter);
 
         app.world_mut().spawn(SpawnCounter::default());

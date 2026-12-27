@@ -1,4 +1,4 @@
-use heck::ToSnakeCase;
+use crate::case::to_snake_case;
 use proc_macro2::TokenStream;
 use quote::quote;
 use syn::parse::{Parse, ParseStream};
@@ -46,7 +46,7 @@ impl Parse for Args {
 }
 
 fn inferred_event_name(ident: &Ident) -> LitStr {
-    let snake = ident.to_string().to_snake_case();
+    let snake = to_snake_case(&ident.to_string());
     let stem = snake
         .strip_suffix("_request")
         .or_else(|| snake.strip_suffix("_event"))

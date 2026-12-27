@@ -1,13 +1,13 @@
 use super::*;
 use crate::tab::Tab;
-use bevy::ecs::relationship::Relationship;
+use bevy_ecs::relationship::Relationship;
 use vmux_api::open_target::PaneDirection;
 use vmux_ecs::Active;
 
 #[test]
 fn open_beside_reuses_sibling_pane_as_stack() {
     let mut app = App::new();
-    app.add_plugins(MinimalPlugins)
+    app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
         .add_message::<OpenBesideRequest>()
         .add_message::<PageOpenRequest>()
         .add_message::<LauncherDismissRequest>()
@@ -70,7 +70,7 @@ fn open_beside_reuses_sibling_pane_as_stack() {
 #[test]
 fn open_beside_splits_when_no_sibling() {
     let mut app = App::new();
-    app.add_plugins(MinimalPlugins)
+    app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
         .add_message::<OpenBesideRequest>()
         .add_message::<PageOpenRequest>()
         .add_message::<LauncherDismissRequest>()

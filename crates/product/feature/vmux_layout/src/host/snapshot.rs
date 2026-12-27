@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use bevy::prelude::*;
+use bevy_ecs::prelude::*;
 use vmux_ecs::PageMetadata;
 use vmux_ecs::page::{PageManifest, PagePlacement};
 
@@ -12,7 +12,7 @@ use crate::protocol::{
 use crate::stack::Stack;
 use crate::tab::Tab as LayoutTab;
 
-#[derive(bevy::ecs::system::SystemParam)]
+#[derive(bevy_ecs::system::SystemParam)]
 pub struct LayoutSnapshotQuery<'w, 's> {
     tabs: Query<'w, 's, (Entity, &'static LayoutTab, Option<&'static Children>)>,
     splits: Query<'w, 's, (Entity, &'static PaneSplit, Option<&'static Children>), With<Pane>>,

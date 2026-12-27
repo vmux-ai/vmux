@@ -1,13 +1,14 @@
 use super::*;
 use crate::pane::{Pane, PaneBundle};
 use crate::stack::Stack;
-use bevy::ecs::system::RunSystemOnce;
+use bevy_app::prelude::*;
+use bevy_ecs::system::RunSystemOnce;
 use vmux_ecs::LastActivatedAt;
 use vmux_ecs::page::{PageManifest, PagePlacement};
 
 fn make_app() -> App {
     let mut app = App::new();
-    app.add_plugins(MinimalPlugins);
+    app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin));
     app.world_mut().spawn(PageManifest {
         route: "vmux://terminal/",
         url: "vmux://terminal/",

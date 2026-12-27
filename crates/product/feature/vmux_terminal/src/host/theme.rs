@@ -1,7 +1,8 @@
 use std::hash::{Hash, Hasher};
 
-use bevy::ecs::system::SystemParam;
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemParam;
 use vmux_cef::prelude::*;
 use vmux_ecs::page::{HandlesPaneFontZoom, PageReady, PaneFontZoomChange, PaneFontZoomRequest};
 use vmux_ecs::{PipelinePlugin, PresentSet};
@@ -222,7 +223,7 @@ fn sync(
 
 #[cfg(test)]
 mod tests {
-    use bevy::ecs::message::Messages;
+    use bevy_ecs::message::Messages;
 
     use super::*;
 
@@ -257,8 +258,11 @@ mod tests {
             command: TerminalFontSizeCommand,
         ) -> (f32, usize) {
             let mut app = App::new();
-            app.add_plugins((MinimalPlugins, TerminalThemePlugin))
-                .add_message::<SettingsSaveRequest>();
+            app.add_plugins((
+                (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+                TerminalThemePlugin,
+            ))
+            .add_message::<SettingsSaveRequest>();
             app.world_mut().spawn(settings);
             app.world_mut()
                 .resource_mut::<Messages<TerminalFontSizeCommand>>()

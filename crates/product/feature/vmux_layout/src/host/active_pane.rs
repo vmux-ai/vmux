@@ -1,7 +1,8 @@
 use crate::pane::LeafPane;
 use crate::stack::ComputeFocusSet;
-use bevy::ecs::system::Commands;
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::Commands;
 pub use vmux_ecs::layout::stack::{ActivatePane, ActiveStack, FocusedStack, ProfileId};
 
 pub struct ActivePanePlugin;

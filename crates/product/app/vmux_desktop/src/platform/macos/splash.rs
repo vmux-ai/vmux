@@ -1,6 +1,8 @@
 use std::time::{Duration, Instant};
 
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_state::prelude::*;
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
 use vmux_window::macos_glass::{MacosSplashPlugin, MacosSplashSet, SplashPanel, SplashPanelActive};
 

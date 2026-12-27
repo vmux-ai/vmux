@@ -1,7 +1,9 @@
 use std::collections::HashSet;
 
-use bevy::ecs::relationship::Relationship;
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::relationship::Relationship;
+use bevy_log::prelude::*;
 use vmux_api::protocol::{ClientMessage, ProcessId};
 use vmux_api::service::{
     ProcessKillAllEvent, ProcessKillEvent, ProcessNavigateEvent, ProcessSearchRequest,

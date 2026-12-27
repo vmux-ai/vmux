@@ -1,8 +1,9 @@
 use std::collections::HashMap;
 
-use bevy::ecs::system::Commands;
-use bevy::ecs::system::SystemState;
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::Commands;
+use bevy_ecs::system::SystemState;
 use vmux_api::protocol::ResolvedTarget;
 use vmux_api::target::TargetSpec;
 use vmux_ecs::{OperationTarget, OperationTargetRevision};

@@ -1,7 +1,8 @@
 use std::collections::HashSet;
 
-use bevy::ecs::system::{Command, SystemParam, SystemState};
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::{Command, SystemParam, SystemState};
 use serde::Deserialize;
 
 use crate::protocol::{ApiRequest, ExtensionApiError, ExtensionCallerContext};

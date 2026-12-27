@@ -1,4 +1,5 @@
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use vmux_ecs::{Cwd, OperationError, OperationState, OperationTarget, OperationTargetRevision};
 
 use crate::tab::TabWorktree;

@@ -128,7 +128,7 @@ fn relative_store_paths_share_one_absolute_native_context() {
         .unwrap();
     let mut app = App::new();
     app.add_plugins((
-        bevy::app::TaskPoolPlugin::default(),
+        bevy_app::TaskPoolPlugin::default(),
         vmux_job::JobsPlugin,
         vmux_tool::ToolRuntimePlugin,
         DotfileOperationsPlugin,

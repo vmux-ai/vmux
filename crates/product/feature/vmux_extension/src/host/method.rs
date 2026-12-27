@@ -1,4 +1,5 @@
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use serde_json::Value;
 
 use crate::protocol::{ApiRequest, ExtensionApiError};

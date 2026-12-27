@@ -1,4 +1,5 @@
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use vmux_ecs::browser::BrowserSnapshotRequest;
 use vmux_ecs::layout::surface::{Browser, Loading, SurfaceHandoff};
 use vmux_ecs::time::{Deadline, DeadlinePlugin};

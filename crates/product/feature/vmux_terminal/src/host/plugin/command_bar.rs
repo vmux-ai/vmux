@@ -1,6 +1,8 @@
 use std::path::PathBuf;
 
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_log::prelude::*;
 use vmux_contract::terminal::{TerminalSpawnRequest, TerminalSpawnTarget};
 use vmux_ecs::layout::stack::FocusedStack;
 use vmux_ecs::{
@@ -137,7 +139,7 @@ fn open(
             metadata: Some(PageMetadata {
                 url: TerminalPlugin::url().to_string(),
                 title: locale.translate("command-terminal"),
-                ..default()
+                ..Default::default()
             }),
         });
     } else {

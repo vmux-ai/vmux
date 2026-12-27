@@ -4,7 +4,10 @@ use super::super::window_interaction::{
 use super::WindowInputInbox;
 use super::effects::WindowInputEffectsPlugin;
 use super::gestures::WindowInputGesturesPlugin;
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_math::prelude::*;
+use bevy_window::prelude::*;
 use vmux_input::{PointerCapture, PointerSet, WindowGesture};
 
 pub(crate) struct WindowInputPlugin;
@@ -152,8 +155,8 @@ fn receive(
                 window,
                 token: 0,
                 kind: WindowInputKind::Cancel,
-                frame: default(),
-                screen: default(),
+                frame: Default::default(),
+                screen: Default::default(),
                 cursor: Vec2::ZERO,
                 position: Vec2::ZERO,
                 minimum: Vec2::ONE,
@@ -189,13 +192,13 @@ mod tests {
         fn new() -> Self {
             let mut app = App::new();
             app.add_plugins((
-                MinimalPlugins,
-                bevy::input::InputPlugin,
+                (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+                bevy_input::InputPlugin,
                 vmux_input::PointerPlugin,
                 WindowInputPlugin,
             ))
-            .add_message::<bevy::window::CursorMoved>()
-            .add_message::<bevy::window::WindowFocused>();
+            .add_message::<bevy_window::CursorMoved>()
+            .add_message::<bevy_window::WindowFocused>();
             let first = app.world_mut().spawn(Window::default()).id();
             let second = app.world_mut().spawn(Window::default()).id();
             app.update();
@@ -213,7 +216,7 @@ mod tests {
                     width: 800.0,
                     height: 600.0,
                 },
-                screen: default(),
+                screen: Default::default(),
                 cursor,
                 position: Vec2::ZERO,
                 minimum: Vec2::new(200.0, 120.0),

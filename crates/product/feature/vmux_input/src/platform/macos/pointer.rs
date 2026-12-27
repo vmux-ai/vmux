@@ -1,5 +1,6 @@
-use bevy::prelude::{Entity, Query, Window};
-use bevy::winit::WINIT_WINDOWS;
+use bevy_ecs::prelude::{Entity, Query};
+use bevy_window::prelude::Window;
+use bevy_winit::WINIT_WINDOWS;
 use objc2_app_kit::{NSView, NSWindow};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 

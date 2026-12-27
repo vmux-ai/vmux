@@ -1,5 +1,5 @@
-use bevy::prelude::Entity;
-use bevy::winit::WINIT_WINDOWS;
+use bevy_ecs::prelude::Entity;
+use bevy_winit::WINIT_WINDOWS;
 use objc2::MainThreadMarker;
 use objc2_app_kit::{
     NSAlert, NSAlertFirstButtonReturn, NSAlertStyle, NSApp, NSApplicationActivationPolicy, NSImage,

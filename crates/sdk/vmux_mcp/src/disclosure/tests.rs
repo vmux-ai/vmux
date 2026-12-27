@@ -4,9 +4,9 @@ use std::net::TcpListener;
 use std::path::Path;
 use std::time::Duration;
 
-use bevy::state::app::{AppExtStates, StatesPlugin};
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
+use bevy_state::app::{AppExtStates, StatesPlugin};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use vmux_api::protocol::{AgentNotify, AgentPayload, AgentRequest, ProcessId};

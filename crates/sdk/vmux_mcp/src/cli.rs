@@ -3,11 +3,11 @@ use std::sync::mpsc::{Receiver, TryRecvError};
 use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
-use bevy::state::app::StatesPlugin;
-use bevy::state::state::NextState;
 use bevy_app::{App, Plugin, PreStartup, PreUpdate, Update};
 use bevy_ecs::name::Name;
 use bevy_ecs::prelude::*;
+use bevy_state::app::StatesPlugin;
+use bevy_state::state::NextState;
 use vmux_ecs::ProcessId;
 use vmux_ecs::cli::{CliInvocation, CliOutcome, CliSet, CliWake};
 use vmux_feature::manifest::FeaturePlugin;

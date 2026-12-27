@@ -1,6 +1,8 @@
 use super::*;
 use crate::{stack::Stack, tab::Tab};
-use bevy::{ecs::message::Messages, window::SystemCursorIcon};
+use bevy_ecs::message::Messages;
+use bevy_input::prelude::*;
+use bevy_window::SystemCursorIcon;
 use vmux_api::open_target::PaneDirection;
 use vmux_cef::prelude::HostWindow;
 use vmux_ecs::input::{
@@ -85,7 +87,7 @@ fn spawn_pane(app: &mut App, parent: Entity, flex_grow: f32, activated_at: i64) 
             Pane,
             Node {
                 flex_grow,
-                ..default()
+                ..Default::default()
             },
             PaneSize { flex_grow },
             LastActivatedAt(activated_at),
@@ -129,13 +131,13 @@ impl ResizeFixture {
     fn new(left_grow: f32, right_grow: f32) -> Self {
         let mut app = App::new();
         app.add_plugins((
-            MinimalPlugins,
-            bevy::input::InputPlugin,
+            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+            bevy_input::InputPlugin,
             TestPointerPlugin,
             ResizePlugin,
         ))
-        .add_message::<bevy::window::CursorMoved>()
-        .add_message::<bevy::window::WindowFocused>()
+        .add_message::<bevy_window::CursorMoved>()
+        .add_message::<bevy_window::WindowFocused>()
         .init_resource::<ButtonInput<MouseButton>>();
         app.world_mut().spawn(LayoutSettings::default());
         let tab = app
@@ -151,7 +153,7 @@ impl ResizeFixture {
                 },
                 ComputedNode {
                     size: Vec2::new(1000.0, 500.0),
-                    ..default()
+                    ..Default::default()
                 },
                 ChildOf(tab),
             ))
@@ -185,18 +187,18 @@ impl ResizeFixture {
             ComputedNode {
                 size: parent,
                 center: parent / 2.0,
-                ..default()
+                ..Default::default()
             },
         ));
         world.entity_mut(fixture.left).insert(ComputedNode {
             size,
             center: previous,
-            ..default()
+            ..Default::default()
         });
         world.entity_mut(fixture.right).insert(ComputedNode {
             size,
             center: next,
-            ..default()
+            ..Default::default()
         });
         fixture.app.update();
         fixture
@@ -204,7 +206,10 @@ impl ResizeFixture {
 
     fn pointer(&mut self, left: bool, position: Option<Vec2>) {
         let window = self.window.unwrap();
-        let buttons = PointerButtons { left, ..default() };
+        let buttons = PointerButtons {
+            left,
+            ..Default::default()
+        };
         let input = match position {
             Some(position) => PointerInput::sample(window, position, buttons, true),
             None => PointerInput::buttons(window, buttons),
@@ -463,7 +468,7 @@ fn pointer_cannot_start_a_resize_in_another_window() {
             ComputedNode {
                 size: Vec2::new(800.0, 500.0),
                 center: Vec2::new(400.0, 250.0),
-                ..default()
+                ..Default::default()
             },
             HostWindow(window),
             crate::window::WindowHost(window),
@@ -478,7 +483,7 @@ fn pointer_cannot_start_a_resize_in_another_window() {
         .insert(ComputedNode {
             size: Vec2::new(396.0, 500.0),
             center: Vec2::new(198.0, 250.0),
-            ..default()
+            ..Default::default()
         });
     fixture
         .app
@@ -487,7 +492,7 @@ fn pointer_cannot_start_a_resize_in_another_window() {
         .insert(ComputedNode {
             size: Vec2::new(396.0, 500.0),
             center: Vec2::new(602.0, 250.0),
-            ..default()
+            ..Default::default()
         });
     fixture.pointer(false, Some(Vec2::new(400.0, 250.0)));
     fixture.pointer(true, Some(Vec2::new(400.0, 250.0)));
@@ -515,7 +520,7 @@ fn divider_capture_uses_the_press_before_motion_in_the_same_frame() {
                 start,
                 PointerButtons {
                     left: true,
-                    ..default()
+                    ..Default::default()
                 },
                 false,
             ));
@@ -617,7 +622,7 @@ fn applying_split_gap_clears_cross_axis_gap() {
     let mut node = Node {
         column_gap: Val::Px(16.0),
         row_gap: Val::Px(16.0),
-        ..default()
+        ..Default::default()
     };
 
     split.direction.apply_gaps(&mut node, 8.0);

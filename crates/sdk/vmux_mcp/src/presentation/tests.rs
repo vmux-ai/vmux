@@ -47,7 +47,7 @@ impl Fixture {
         app.world_mut()
             .spawn(vmux_tool::ToolProviderId(ToolProvider::new("npm")));
         app.add_plugins((
-            bevy::app::TaskPoolPlugin::default(),
+            bevy_app::TaskPoolPlugin::default(),
             vmux_ecs::time::TimePlugin,
             vmux_job::JobsPlugin,
             vmux_tool::ToolRuntimePlugin,
@@ -388,7 +388,7 @@ fn page_ready_starts_the_initial_scan_once_and_publishes_declared_providers() {
         .unwrap();
     let mut app = App::new();
     app.add_plugins((
-        bevy::app::TaskPoolPlugin::default(),
+        bevy_app::TaskPoolPlugin::default(),
         vmux_ecs::time::TimePlugin,
         vmux_feature::RegistryPlugin,
         vmux_job::JobsPlugin,

@@ -1,5 +1,6 @@
-use bevy::input::keyboard::Key;
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_input::keyboard::Key;
+use bevy_input::prelude::*;
 use vmux_api::protocol::CopyModeKey;
 use vmux_contract::store::WorkspaceStoredPlugin;
 use vmux_contract::terminal::TerminalSpawnRequest;
@@ -111,7 +112,7 @@ impl CopyModeBinding<'_> {
     fn map_key(key: &Key, ctrl: bool) -> Option<CopyModeKey> {
         CopyModeBinding(CopyModeKeyInput {
             key,
-            key_code: KeyCode::Unidentified(bevy::input::keyboard::NativeKeyCode::Unidentified),
+            key_code: KeyCode::Unidentified(bevy_input::keyboard::NativeKeyCode::Unidentified),
             ctrl,
             shift: false,
         })

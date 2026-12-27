@@ -1,6 +1,7 @@
 use std::process::Command;
 
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use vmux_cef::prelude::{Browsers, CefPlugin};
 
 #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]

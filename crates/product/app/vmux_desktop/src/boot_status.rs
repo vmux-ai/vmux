@@ -1,5 +1,9 @@
-use bevy::ecs::relationship::Relationship;
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::relationship::Relationship;
+use bevy_log::prelude::*;
+use bevy_state::prelude::*;
+use bevy_window::prelude::*;
 use std::time::{Duration, Instant};
 use vmux_contract::store::WorkspaceRestore;
 use vmux_ecs::page::PageReady;
@@ -37,7 +41,7 @@ impl Plugin for BootStatusPlugin {
 
     fn finish(&self, app: &mut App) {
         assert!(
-            app.is_plugin_added::<bevy::state::app::StatesPlugin>(),
+            app.is_plugin_added::<bevy_state::app::StatesPlugin>(),
             "BootStatusPlugin requires StatesPlugin"
         );
     }
@@ -47,7 +51,7 @@ fn spawn(mut commands: Commands) {
     commands.spawn((Name::new("Boot status"), SplashStatus::default()));
 }
 
-#[derive(bevy::ecs::system::SystemParam)]
+#[derive(bevy_ecs::system::SystemParam)]
 struct BootLayout<'w, 's> {
     layout: Query<'w, 's, (), (With<LayoutCef>, With<PageReady>)>,
     stacks: Query<'w, 's, (Entity, Option<&'static Children>), With<Stack>>,
@@ -235,7 +239,7 @@ fn request_dismissal(
         (Entity, &PresentedAt, &mut SplashStatus),
         (Without<Dismissal>, Without<Closed>),
     >,
-    windows: Query<&Window, With<bevy::window::PrimaryWindow>>,
+    windows: Query<&Window, With<bevy_window::PrimaryWindow>>,
     clock: Res<Clock>,
     wake: Option<Res<vmux_ecs::JobWake>>,
     mut commands: Commands,
@@ -263,7 +267,9 @@ fn request_dismissal(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bevy::prelude::{App, ChildOf, Entity, Window, With};
+    use bevy_app::prelude::App;
+    use bevy_ecs::prelude::{ChildOf, Entity, With};
+    use bevy_window::prelude::Window;
     use std::sync::mpsc;
     use vmux_ecs::time::TimePlugin;
     use vmux_test::TestJobWake;
@@ -280,7 +286,7 @@ mod tests {
         fn new() -> Self {
             let mut app = App::new();
             let (job_wake, wake) = TestJobWake::channel(1);
-            app.add_plugins((bevy::state::app::StatesPlugin, TimePlugin, BootStatusPlugin))
+            app.add_plugins((bevy_state::app::StatesPlugin, TimePlugin, BootStatusPlugin))
                 .insert_resource(job_wake);
             let restore = app.world_mut().spawn(WorkspaceRestore::default()).id();
             let window = app
@@ -290,7 +296,7 @@ mod tests {
                         visible: false,
                         ..Default::default()
                     },
-                    bevy::window::PrimaryWindow,
+                    bevy_window::PrimaryWindow,
                 ))
                 .id();
             app.update();

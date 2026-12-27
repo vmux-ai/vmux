@@ -1,9 +1,11 @@
 use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
-use bevy::ecs::system::SystemParam;
-use bevy::prelude::*;
-use bevy::time::Real;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemParam;
+use bevy_time::Real;
+use bevy_time::prelude::*;
 use vmux_cef::prelude::{CefSystems, HostWindow};
 pub use vmux_ecs::layout::surface::{RendererPool, WarmPageSpare};
 use vmux_ecs::page::{PageManifest, PageManifestMetadata, PageReady, PrewarmPage};
@@ -137,7 +139,7 @@ impl PagePoolReconciler<'_, '_> {
                         width: Val::Px(0.0),
                         height: Val::Px(0.0),
                         position_type: PositionType::Absolute,
-                        ..default()
+                        ..Default::default()
                     },
                     Visibility::Hidden,
                     ChildOf(window),

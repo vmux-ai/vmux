@@ -3,7 +3,8 @@ use super::super::{
     ToggleFolderRequest, UnpinRequest,
 };
 use super::prompt::{NewFolderInputRequest, RenameInputRequest};
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use vmux_ecs::OpenRequest;
 use vmux_menu::{MenuSet, Selection};
 
@@ -50,13 +51,13 @@ fn forward_message<M: Message + Clone>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bevy::ecs::message::Messages;
+    use bevy_ecs::message::Messages;
     use vmux_menu::Entry;
 
     #[test]
     fn selected_menu_entity_forwards_each_typed_message() {
         let mut app = App::new();
-        app.add_plugins(MinimalPlugins)
+        app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
             .add_message::<Selection>()
             .add_message::<PinRequest>()
             .add_message::<RemoveRequest>()

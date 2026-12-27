@@ -13,14 +13,14 @@ categories = ["virtualization", "os"]
 bevy_app = { workspace = true }
 bevy_ecs = { workspace = true }
 bevy_tasks = { workspace = true, features = ["multi_threaded"] }
-flate2 = "1"
-libc = "0.2"
+flate2 = { workspace = true }
+libc = { workspace = true }
 ring = { workspace = true }
 ron = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
-tar = "0.4"
-tempfile = "3"
+tar = { workspace = true }
+tempfile = { workspace = true }
 url = { workspace = true }
 vmux_path = { version = "=0.0.35", path = "../vmux_path" }
 vmux_job = { version = "=0.0.35", path = "../vmux_job" }

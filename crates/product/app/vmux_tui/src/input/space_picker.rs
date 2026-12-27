@@ -1,4 +1,4 @@
-use bevy::prelude::{Commands, Entity};
+use bevy_ecs::prelude::{Commands, Entity};
 use vmux_api::space::{
     SpaceAttachRequest, SpaceCreateRequest, SpaceDeleteRequest, SpaceRenameRequest,
 };

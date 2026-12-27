@@ -1,5 +1,5 @@
-use bevy::ecs::system::{Commands, SystemParam};
-use bevy::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::{Commands, SystemParam};
 use vmux_ecs::page::{PageManifest, ResolvedStartupPageUrl, StartupPage};
 use vmux_ecs::{EffectiveStartupUrl, LastActivatedAt, PageOpenRequest, PageOpenTarget};
 

@@ -2,9 +2,11 @@ use crate::Browser;
 use crate::host::AgentBrowserNavigate;
 use crate::host::PendingNavigationSnapshot;
 use crate::input::RecentBrowserInteraction;
-use bevy::ecs::relationship::Relationship;
-use bevy::ecs::system::Commands;
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::relationship::Relationship;
+use bevy_ecs::system::Commands;
+use bevy_time::prelude::*;
 use vmux_api::protocol::{AgentPayload, AgentRequest, AgentRequestId};
 use vmux_cef::core::prelude::WebviewCommittedNavigationEvent;
 use vmux_cef::prelude::{RequestNavigate, WebviewCommittedNavigationReceiver};
@@ -40,7 +42,7 @@ fn set_focus(app: &mut App, pane: Option<Entity>, stack: Option<Entity>) {
     let focus = ActiveStack {
         pane,
         stack,
-        ..default()
+        ..Default::default()
     };
     let world = app.world_mut();
     let mut query = world.query::<&mut ActiveStack>();
@@ -114,7 +116,11 @@ struct CapturedNavigateUrls(Vec<String>);
 
 fn consumer_app() -> App {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, CommandRuntimePlugin, ConsumerPlugin));
+    app.add_plugins((
+        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+        CommandRuntimePlugin,
+        ConsumerPlugin,
+    ));
     app.world_mut().spawn(test_layout_settings());
     app
 }
@@ -218,7 +224,11 @@ fn browser_navigate_auto_spawns_tab_when_pane_is_empty() {
 #[test]
 fn agent_browser_navigate_stacks_new_page_and_waits_for_snapshot() {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, CommandRuntimePlugin, ConsumerPlugin));
+    app.add_plugins((
+        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+        CommandRuntimePlugin,
+        ConsumerPlugin,
+    ));
     app.world_mut().spawn(test_layout_settings());
 
     let pane = app.world_mut().spawn(Pane).id();
@@ -260,7 +270,11 @@ fn agent_browser_navigate_stacks_new_page_and_waits_for_snapshot() {
 #[test]
 fn agent_browser_navigate_does_not_raise_new_stack_during_user_interaction() {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, CommandRuntimePlugin, ConsumerPlugin));
+    app.add_plugins((
+        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+        CommandRuntimePlugin,
+        ConsumerPlugin,
+    ));
     app.world_mut().spawn(test_layout_settings());
 
     let pane = app.world_mut().spawn(Pane).id();
@@ -374,7 +388,11 @@ fn browser_navigate_with_terminal_url_spawns_terminal_in_focused_pane() {
 #[test]
 fn browser_navigate_replaces_the_start_page_stack() {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, CommandRuntimePlugin, ConsumerPlugin));
+    app.add_plugins((
+        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+        CommandRuntimePlugin,
+        ConsumerPlugin,
+    ));
     app.world_mut().spawn(test_layout_settings());
 
     let pane = app.world_mut().spawn(Pane).id();
@@ -384,7 +402,7 @@ fn browser_navigate_replaces_the_start_page_stack() {
         .insert(PageMetadata {
             title: "Start".into(),
             url: "vmux://start/".into(),
-            ..default()
+            ..Default::default()
         })
         .id();
     app.world_mut().spawn((Browser, ChildOf(stack)));
@@ -421,7 +439,11 @@ fn browser_navigate_replaces_the_start_page_stack() {
 #[test]
 fn browser_navigate_replaces_the_start_page_stack_with_a_web_page() {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, CommandRuntimePlugin, ConsumerPlugin));
+    app.add_plugins((
+        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+        CommandRuntimePlugin,
+        ConsumerPlugin,
+    ));
     app.init_resource::<CapturedNavigateUrls>().add_observer(
         |trigger: On<RequestNavigate>, mut captured: ResMut<CapturedNavigateUrls>| {
             captured.0.push(trigger.url.clone());
@@ -436,7 +458,7 @@ fn browser_navigate_replaces_the_start_page_stack_with_a_web_page() {
         .insert(PageMetadata {
             title: "Start".into(),
             url: "vmux://start/".into(),
-            ..default()
+            ..Default::default()
         })
         .id();
     app.world_mut().spawn((Browser, ChildOf(stack)));
@@ -468,7 +490,11 @@ fn browser_navigate_replaces_the_start_page_stack_with_a_web_page() {
 #[test]
 fn browser_navigate_keeps_the_start_page_for_an_explicit_new_stack() {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, CommandRuntimePlugin, ConsumerPlugin));
+    app.add_plugins((
+        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+        CommandRuntimePlugin,
+        ConsumerPlugin,
+    ));
     app.world_mut().spawn(test_layout_settings());
 
     let pane = app.world_mut().spawn(Pane).id();
@@ -478,7 +504,7 @@ fn browser_navigate_keeps_the_start_page_for_an_explicit_new_stack() {
         .insert(PageMetadata {
             title: "Start".into(),
             url: "vmux://start/".into(),
-            ..default()
+            ..Default::default()
         })
         .id();
     app.world_mut().spawn((Browser, ChildOf(stack)));
@@ -592,7 +618,7 @@ fn browser_navigate_with_unknown_vmux_url_errors() {
 fn deferred_page_open_is_not_claimed_by_fallback() {
     let mut app = App::new();
     app.add_plugins((
-        MinimalPlugins,
+        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
         vmux_ecs::time::TimePlugin,
         crate::page::PagePlugin,
     ));

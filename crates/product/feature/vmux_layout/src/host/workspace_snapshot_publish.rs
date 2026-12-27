@@ -1,5 +1,6 @@
-use bevy::ecs::system::Commands;
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::Commands;
 use vmux_ecs::CommandSet;
 use vmux_feature::command::{CommandBarContextSnapshot, CommandBarWorkspaceSnapshot};
 use vmux_ui::i18n::Locale;

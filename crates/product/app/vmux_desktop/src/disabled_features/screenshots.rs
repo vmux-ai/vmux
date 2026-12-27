@@ -1,4 +1,5 @@
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use vmux_command::WriteCommandRequests;
 use vmux_input::{ScreenshotRequest, ScreenshotResponse};
 
@@ -25,7 +26,7 @@ fn reject(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bevy::ecs::message::Messages;
+    use bevy_ecs::message::Messages;
 
     #[test]
     fn screenshot_requests_receive_disabled_response() {

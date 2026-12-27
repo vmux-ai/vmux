@@ -78,7 +78,7 @@ fn custom_scheme_proxy_rejects_invalid_favicon_and_map_requests_and_passes_throu
 fn pending_navigation_updates_keep_only_the_latest_request() {
     let mut app = App::new();
     app.add_plugins((
-        MinimalPlugins,
+        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
         vmux_ecs::time::TimePlugin,
         crate::page::PagePlugin,
     ));
@@ -113,7 +113,7 @@ fn pending_navigation_updates_keep_only_the_latest_request() {
 fn page_open_keeps_only_the_latest_request_for_a_stack() {
     let mut app = App::new();
     app.add_plugins((
-        MinimalPlugins,
+        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
         vmux_ecs::time::TimePlugin,
         crate::page::PagePlugin,
     ))
@@ -153,7 +153,7 @@ fn cef_disables_bfcache_for_extension_ports() {
 #[test]
 fn page_cef_uses_opaque_dark_initial_background() {
     let mut app = App::new();
-    app.add_plugins(MinimalPlugins);
+    app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin));
     let page = app
         .world_mut()
         .spawn(BrowserBundle::from("https://example.com"))
@@ -169,7 +169,7 @@ fn page_cef_uses_opaque_dark_initial_background() {
 #[test]
 fn page_cef_allows_native_first_responder() {
     let mut app = App::new();
-    app.add_plugins(MinimalPlugins);
+    app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin));
     let page = app
         .world_mut()
         .spawn(BrowserBundle::from("https://example.com"))
@@ -188,7 +188,7 @@ fn agent_cli_url_redirects_tab_to_session_id() {
     let mut app = App::new();
     let (_, receiver) = vmux_channel::ChannelSender::unbounded();
     app.add_plugins((
-        MinimalPlugins,
+        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
         vmux_ecs::time::TimePlugin,
         CommandRuntimePlugin,
         LayoutContractPlugin,
@@ -203,7 +203,7 @@ fn agent_cli_url_redirects_tab_to_session_id() {
             Stack::default(),
             PageMetadata {
                 url: "vmux://sessions/vibe/".to_string(),
-                ..default()
+                ..Default::default()
             },
         ))
         .id();
@@ -213,7 +213,7 @@ fn agent_cli_url_redirects_tab_to_session_id() {
             Browser,
             PageMetadata {
                 url: "vmux://sessions/vibe/".to_string(),
-                ..default()
+                ..Default::default()
             },
             ChildOf(stack),
         ))
@@ -222,7 +222,7 @@ fn agent_cli_url_redirects_tab_to_session_id() {
         Some(child),
         PageMetadata {
             url: "vmux://sessions/vibe/".to_string(),
-            ..default()
+            ..Default::default()
         },
     ));
 
@@ -277,7 +277,7 @@ pub(crate) fn test_layout_settings_with_radius(radius: f32) -> LayoutSettings {
 #[test]
 fn appearance_change_updates_cef_color_scheme() {
     let mut app = App::new();
-    app.add_plugins(MinimalPlugins)
+    app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
         .add_message::<WebviewCommittedNavigationEvent>()
         .add_plugins(crate::appearance::AppearancePlugin);
     let scheme_entity = app.world_mut().spawn(CefColorScheme::default()).id();

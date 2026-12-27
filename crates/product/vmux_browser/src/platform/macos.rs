@@ -5,8 +5,9 @@ use std::sync::Mutex;
 use std::time::Duration;
 use vmux_flex::prelude::LayoutSystems;
 
-use bevy::prelude::*;
-use bevy::winit::WINIT_WINDOWS;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_winit::WINIT_WINDOWS;
 use objc2_app_kit::{NSView, NSWindow};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use vmux_cef::prelude::{Browsers, CefPlugin, windowed_view_matches_window};

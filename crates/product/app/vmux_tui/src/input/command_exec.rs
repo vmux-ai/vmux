@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 
-use bevy::ecs::system::SystemParam;
-use bevy::prelude::{Entity, Has, MessageWriter, Query, Single, With};
+use bevy_ecs::prelude::{Entity, Has, MessageWriter, Query, Single, With};
+use bevy_ecs::system::SystemParam;
 use serde_json::Value;
 use vmux_api::protocol::{ClientMessage, ProcessId};
 use vmux_api::space::{ProjectActivateRequest, ProjectForgetRequest};

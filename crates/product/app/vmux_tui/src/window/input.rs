@@ -1,8 +1,11 @@
-use bevy::input::ButtonState;
-use bevy::input::keyboard::{Key, KeyCode, KeyboardInput};
-use bevy::input::mouse::{MouseButtonInput, MouseScrollUnit, MouseWheel};
-use bevy::prelude::*;
-use bevy::window::CursorMoved;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_input::ButtonState;
+use bevy_input::keyboard::{Key, KeyCode, KeyboardInput};
+use bevy_input::mouse::{MouseButtonInput, MouseScrollUnit, MouseWheel};
+use bevy_input::prelude::*;
+use bevy_window::CursorMoved;
+use bevy_window::prelude::*;
 use vmux_ecs::TuiWindow;
 
 use super::TuiWindowSessions;
@@ -55,7 +58,7 @@ impl Default for TuiPointerState {
 
 fn forward_keyboard(
     mut events: MessageReader<KeyboardInput>,
-    mut focus_events: MessageReader<bevy::window::WindowFocused>,
+    mut focus_events: MessageReader<bevy_window::WindowFocused>,
     keys: Res<ButtonInput<KeyCode>>,
     mut modifiers: Query<&mut TuiModifierState>,
     windows: Query<(Entity, &Window), With<TuiWindow>>,

@@ -1,6 +1,7 @@
-use bevy::ecs::system::{Commands, NonSendMarker};
-use bevy::prelude::*;
-use bevy::window::Window;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::{Commands, NonSendMarker};
+use bevy_window::Window;
 use vmux_ecs::CascadeRemovePlugin;
 
 use crate::platform::{Host, LayoutPlatform};
@@ -86,7 +87,7 @@ fn apply_visibility(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bevy::ecs::message::{MessageCursor, Messages};
+    use bevy_ecs::message::{MessageCursor, Messages};
     use vmux_cef::prelude::HostWindow;
 
     struct Windows {
@@ -97,7 +98,10 @@ mod tests {
     impl Windows {
         fn new() -> Self {
             let mut app = App::new();
-            app.add_plugins((MinimalPlugins, WindowButtonsPlugin));
+            app.add_plugins((
+                (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+                WindowButtonsPlugin,
+            ));
             Self {
                 app,
                 cursor: MessageCursor::default(),

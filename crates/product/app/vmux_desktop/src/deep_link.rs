@@ -1,6 +1,7 @@
-use bevy::prelude::*;
-use bevy::window::PrimaryWindow;
-use bevy::winit::{EventLoopProxyWrapper, WinitUserEvent};
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_window::PrimaryWindow;
+use bevy_winit::{EventLoopProxyWrapper, WinitUserEvent};
 use vmux_api::deep_link::DeepLinkIntent;
 use vmux_browser::BridgeOrigin;
 use vmux_cef::prelude::{JsEmitEventPlugin, Receive};
@@ -120,7 +121,7 @@ fn enqueue(mut reader: MessageReader<ExternalUrlOpened>, mut commands: Commands)
                 commands.spawn((Name::new("Pending deep link"), PendingDeepLink(intent)));
             }
             Err(error) => {
-                bevy::log::warn!("ignoring invalid deep link: {error}");
+                bevy_log::warn!("ignoring invalid deep link: {error}");
             }
         }
     }
@@ -155,7 +156,7 @@ fn dispatch(
 
 #[cfg(test)]
 mod tests {
-    use bevy::ecs::schedule::{NodeId, Schedules};
+    use bevy_ecs::schedule::{NodeId, Schedules};
     use vmux_test::TestJobWake;
 
     use super::*;
@@ -333,35 +334,35 @@ mod tests {
             .world_mut()
             .spawn(PageMetadata {
                 url: "https://evil.example/use-cases".to_string(),
-                ..default()
+                ..Default::default()
             })
             .id();
         let spoofed_http = app
             .world_mut()
             .spawn(PageMetadata {
                 url: "http://vmux.ai/use-cases".to_string(),
-                ..default()
+                ..Default::default()
             })
             .id();
         let spoofed_suffix = app
             .world_mut()
             .spawn(PageMetadata {
                 url: "https://vmux.ai.evil.example/use-cases".to_string(),
-                ..default()
+                ..Default::default()
             })
             .id();
         let spoofed_userinfo = app
             .world_mut()
             .spawn(PageMetadata {
                 url: "https://evil@vmux.ai/use-cases".to_string(),
-                ..default()
+                ..Default::default()
             })
             .id();
         let trusted = app
             .world_mut()
             .spawn(PageMetadata {
                 url: "https://vmux.ai/use-cases".to_string(),
-                ..default()
+                ..Default::default()
             })
             .id();
         spawn_focused_stack(&mut app);

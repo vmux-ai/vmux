@@ -17,7 +17,7 @@ product = []
 [dependencies]
 fluent-bundle = { workspace = true }
 sys-locale = { workspace = true }
-tracing = "0.1"
+tracing = { workspace = true }
 unic-langid = { workspace = true }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]

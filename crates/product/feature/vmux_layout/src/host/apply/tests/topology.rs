@@ -8,7 +8,7 @@ use crate::protocol as proto;
 use crate::tab::Tab as LayoutTab;
 use vmux_flex::prelude::{FlexDirection, Node};
 
-use bevy::ecs::message::Messages;
+use bevy_ecs::message::Messages;
 
 use super::harness::{
     ApplyHarness, RebindWindowAfterAccept, ReconciliationFixturePlugin, ReparentAfterAccept,
@@ -88,7 +88,7 @@ fn reversing_existing_ancestor_order_detaches_retained_nodes_before_reparenting(
                 Some(&NodeKind::Pane.id(fixture.pane.to_bits())),
                 vec![StackDto {
                     id: Some(NodeKind::Stack.id(fixture.stack.to_bits())),
-                    ..default()
+                    ..Default::default()
                 }],
             )],
             vec![],
@@ -139,14 +139,14 @@ fn a_new_pane_receives_its_requested_weight_and_zoom_without_losing_existing_con
                 stacks: vec![StackDto {
                     url: "https://example.com".into(),
                     kind: "browser".into(),
-                    ..default()
+                    ..Default::default()
                 }],
             },
             ApplyHarness::pane(
                 Some(&NodeKind::Pane.id(fixture.pane.to_bits())),
                 vec![StackDto {
                     id: Some(NodeKind::Stack.id(fixture.stack.to_bits())),
-                    ..default()
+                    ..Default::default()
                 }],
             ),
         ],
@@ -295,11 +295,11 @@ fn new_layout_roots_inherit_the_canonical_host_window() {
                 vec![StackDto {
                     url: "https://example.com".into(),
                     kind: "browser".into(),
-                    ..default()
+                    ..Default::default()
                 }],
             ),
         }],
-        focused: default(),
+        focused: Default::default(),
     };
     fixture.submit([1; 16], snapshot);
     fixture.app.update();
@@ -422,7 +422,7 @@ fn multiple_active_spaces_use_the_canonical_focused_owner() {
             is_active: false,
             root: ApplyHarness::pane(Some(&NodeKind::Pane.id(leaf.to_bits())), vec![]),
         }],
-        focused: default(),
+        focused: Default::default(),
     };
     fixture.submit([1; 16], snapshot);
     fixture.app.update();
@@ -477,7 +477,7 @@ fn coupled_split_direction_and_weight_commit_to_the_same_render_node() {
                 Some(&NodeKind::Pane.id(fixture.pane.to_bits())),
                 vec![StackDto {
                     id: Some(NodeKind::Stack.id(fixture.stack.to_bits())),
-                    ..default()
+                    ..Default::default()
                 }],
             )],
         }],

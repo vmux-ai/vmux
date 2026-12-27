@@ -1,4 +1,5 @@
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use serde_json::Value;
 use vmux_ecs::OperationState;
 use vmux_job::BlockingTaskFailed;
@@ -242,7 +243,8 @@ fn publish(
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
-    use bevy::prelude::{App, Commands, Entity, Plugin, Query, Update};
+    use bevy_app::prelude::{App, Plugin, Update};
+    use bevy_ecs::prelude::{Commands, Entity, Query};
     use std::os::unix::process::ExitStatusExt;
 
     struct ProcessFixturePlugin;
@@ -295,7 +297,7 @@ mod tests {
         store.paths.write_manifest(&manifest).unwrap();
         let mut app = App::new();
         app.add_plugins((
-            bevy::app::TaskPoolPlugin::default(),
+            bevy_app::TaskPoolPlugin::default(),
             vmux_job::JobsPlugin,
             crate::ToolRuntimePlugin,
             crate::npm::NpmToolPlugin,

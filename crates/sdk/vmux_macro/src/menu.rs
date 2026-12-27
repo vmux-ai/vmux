@@ -1,4 +1,4 @@
-use heck::ToSnakeCase;
+use crate::case::to_snake_case;
 use proc_macro2::TokenStream;
 use syn::{Data, DeriveInput, Ident, Path};
 
@@ -37,7 +37,7 @@ impl Declaration {
                 "menu enum cannot have generic parameters",
             ));
         }
-        let enum_prefix = item.ident.to_string().to_snake_case();
+        let enum_prefix = to_snake_case(&item.ident.to_string());
         let Data::Enum(data) = &mut item.data else {
             return Err(syn::Error::new_spanned(
                 &item,

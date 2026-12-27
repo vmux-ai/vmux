@@ -2,8 +2,9 @@ use super::auth::{Credentials, Source};
 use super::{McpCatalogServer, McpCompletion, PendingMcpOperation};
 use crate::mcp_config::McpConfigFile;
 use crate::mcp_config::{McpConfigLoaded, McpConfigWritten};
-use bevy::ecs::query::QueryFilter;
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::query::QueryFilter;
 use vmux_ecs::{EntityTarget, IoTask, IoTaskPlugin, IoTaskSet, OperationCompleted};
 use vmux_profile::McpCredentials;
 use vmux_profile::mcp_credentials::{McpCredentialTransaction, McpOauthCredentials};
@@ -166,7 +167,7 @@ fn begin(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bevy::tasks::{IoTaskPool, TaskPoolBuilder, futures_lite::future};
+    use bevy_tasks::{IoTaskPool, TaskPoolBuilder, futures_lite::future};
     use std::time::{Duration, Instant};
     use vmux_ecs::{OperationBundle, OperationError, OperationRetained, OperationState, TaskError};
     use vmux_profile::mcp_credentials::McpCredentialAccess;

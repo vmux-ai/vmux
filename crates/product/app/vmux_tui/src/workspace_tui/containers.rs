@@ -1,8 +1,8 @@
 #![allow(non_snake_case)]
 
-use bevy::prelude::{
-    App, AppExit, Commands, Component, Entity, IntoScheduleConfigs, MessageWriter, On, Or, Plugin,
-    Query, Update, With,
+use bevy_app::prelude::{App, AppExit, Plugin, Update};
+use bevy_ecs::prelude::{
+    Commands, Component, Entity, IntoScheduleConfigs, MessageWriter, On, Or, Query, With,
 };
 use dioxus::prelude::*;
 use vmux_ecs::{OperationBundle, UiEvent, UiPlugin, UiStateWriter};

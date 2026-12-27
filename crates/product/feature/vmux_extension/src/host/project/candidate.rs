@@ -1,6 +1,6 @@
 use std::collections::{HashMap, HashSet};
 
-use bevy::prelude::*;
+use bevy_ecs::prelude::*;
 use vmux_ecs::PageMetadata;
 
 use super::super::model::{ExtensionModel, ExtensionTabSnapshot, ExtensionWindowSnapshot};

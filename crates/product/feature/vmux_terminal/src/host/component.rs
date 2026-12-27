@@ -1,5 +1,5 @@
-use bevy::ecs::query::QueryFilter;
-use bevy::prelude::{With, Without};
+use bevy_ecs::prelude::{With, Without};
+use bevy_ecs::query::QueryFilter;
 
 pub use vmux_contract::terminal::{ProcessExited, PtyExited, Terminal, TerminalUiStateUpdates};
 
@@ -9,8 +9,8 @@ pub struct LiveTerminal {
     _alive: Without<ProcessExited>,
 }
 
-#[derive(bevy::prelude::Component)]
+#[derive(bevy_ecs::prelude::Component)]
 pub struct AgentRunTerminal;
 
-#[derive(bevy::prelude::Component)]
+#[derive(bevy_ecs::prelude::Component)]
 pub struct RetainOnProcessExit;

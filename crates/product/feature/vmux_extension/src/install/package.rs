@@ -3,8 +3,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use base64::Engine;
-use bevy::prelude::*;
-use bevy::tasks::{IoTaskPool, TaskPool};
+use bevy_ecs::prelude::*;
+use bevy_log::prelude::*;
+use bevy_tasks::{IoTaskPool, TaskPool};
 use vmux_path::BoundedFile;
 
 use crate::crx::CrxArchive;

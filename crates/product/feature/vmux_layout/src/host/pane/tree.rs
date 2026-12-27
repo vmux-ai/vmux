@@ -1,6 +1,8 @@
 pub use crate::{Hierarchy as PaneHierarchy, Pane, PaneBundle, PaneSplit, PaneSplitDirection};
-use bevy::prelude::Changed;
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::Changed;
+use bevy_ecs::prelude::*;
+use bevy_transform::prelude::*;
 use moonshine_save::prelude::*;
 pub use vmux_contract::layout::SplitEntrance;
 use vmux_contract::store::WorkspaceStoredPlugin;
@@ -43,8 +45,10 @@ fn sync_direction(
 mod tests {
     use super::*;
     use crate::{stack::Stack, tab::Tab};
-    use bevy::ecs::system::Commands;
-    use bevy::{ecs::relationship::Relationship, ecs::system::RunSystemOnce};
+    use bevy_ecs::relationship::Relationship;
+    use bevy_ecs::system::Commands;
+    use bevy_ecs::system::RunSystemOnce;
+    use bevy_math::prelude::*;
     use vmux_ecs::LastActivatedAt;
 
     fn spawn_split(
@@ -81,7 +85,7 @@ mod tests {
     #[test]
     fn split_leaf_into_two_reparents_tabs_and_splits() {
         let mut app = App::new();
-        app.add_plugins(MinimalPlugins);
+        app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin));
         let active = app
             .world_mut()
             .spawn((PaneBundle::default(), LastActivatedAt::now()))
@@ -119,7 +123,7 @@ mod tests {
     #[test]
     fn split_or_extend_batched_runs_make_no_empty_panes() {
         let mut app = App::new();
-        app.add_plugins(MinimalPlugins);
+        app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin));
         let tab = app
             .world_mut()
             .spawn((Tab::default(), LastActivatedAt::now()))
@@ -188,7 +192,10 @@ mod tests {
     #[test]
     fn default_split_divides_pane_area_equally_excluding_side_sheet() {
         let mut app = App::new();
-        app.add_plugins((MinimalPlugins, FlexPlugin));
+        app.add_plugins((
+            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+            FlexPlugin,
+        ));
         let root = app
             .world_mut()
             .spawn((
@@ -202,7 +209,7 @@ mod tests {
                     height: Val::Percent(100.0),
                     flex_direction: FlexDirection::Row,
                     column_gap: Val::Px(crate::event::SIDE_SHEET_GAP_PX),
-                    ..default()
+                    ..Default::default()
                 },
             ))
             .id();
@@ -211,7 +218,7 @@ mod tests {
             Node {
                 width: Val::Px(280.0),
                 flex_shrink: 0.0,
-                ..default()
+                ..Default::default()
             },
             ChildOf(root),
         ));
@@ -223,7 +230,7 @@ mod tests {
                     flex_grow: 1.0,
                     flex_basis: Val::Px(0.0),
                     min_width: Val::Px(0.0),
-                    ..default()
+                    ..Default::default()
                 },
                 ChildOf(root),
             ))

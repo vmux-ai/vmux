@@ -1,4 +1,5 @@
 use super::*;
+use bevy_input::prelude::*;
 use vmux_contract::bookmark::{BookmarkContextMenuActive, BookmarkTextInputActive};
 use vmux_contract::command_bar::CommandBarPanelActive;
 use vmux_ecs::layout::stack::ActiveStack;
@@ -9,9 +10,12 @@ struct FocusFixture;
 impl FocusFixture {
     fn app() -> App {
         let mut app = App::new();
-        app.add_plugins((MinimalPlugins, HostFocusPlugin))
-            .insert_non_send(Browsers::default())
-            .init_resource::<ButtonInput<KeyCode>>();
+        app.add_plugins((
+            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+            HostFocusPlugin,
+        ))
+        .insert_non_send(Browsers::default())
+        .init_resource::<ButtonInput<KeyCode>>();
         app.world_mut().spawn(ActiveStack::default().local_bundle());
         app
     }
@@ -100,9 +104,12 @@ fn existing_windows_keep_independent_native_focus_handoffs() {
     let second = app.world_mut().spawn(Window::default()).id();
     let first_page = app.world_mut().spawn_empty().id();
     let second_page = app.world_mut().spawn_empty().id();
-    app.add_plugins((MinimalPlugins, HostFocusPlugin))
-        .insert_non_send(Browsers::default())
-        .init_resource::<ButtonInput<KeyCode>>();
+    app.add_plugins((
+        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+        HostFocusPlugin,
+    ))
+    .insert_non_send(Browsers::default())
+    .init_resource::<ButtonInput<KeyCode>>();
     app.world_mut().spawn(ActiveStack::default().local_bundle());
     app.update();
     apply_step(
@@ -221,7 +228,7 @@ fn overlay_publishes_keyboard_ownership_through_ecs() {
         WindowOverlay,
         Node {
             display: Display::Flex,
-            ..default()
+            ..Default::default()
         },
         KeyboardOwner,
     ));
@@ -262,7 +269,7 @@ fn open_osr_command_bar_reclaims_winit_host_focus() {
         WindowOverlay,
         Node {
             display: Display::Flex,
-            ..default()
+            ..Default::default()
         },
         KeyboardOwner,
     ));
@@ -282,7 +289,7 @@ fn open_windowed_command_bar_takes_native_focus() {
             WindowOverlay,
             Node {
                 display: Display::Flex,
-                ..default()
+                ..Default::default()
             },
             KeyboardOwner,
             WebviewWindowed,
@@ -306,7 +313,7 @@ fn revealing_windowed_command_bar_keeps_focus_off_the_page() {
             WindowOverlay,
             Node {
                 display: Display::Flex,
-                ..default()
+                ..Default::default()
             },
             Visibility::Hidden,
             KeyboardOwner,
@@ -329,7 +336,7 @@ fn revealing_osr_command_bar_keeps_focus_off_the_page() {
         WindowOverlay,
         Node {
             display: Display::Flex,
-            ..default()
+            ..Default::default()
         },
         Visibility::Hidden,
         KeyboardOwner,
@@ -392,7 +399,7 @@ fn windowed_focus_target_focuses_available_target_once() {
     let webview = Entity::from_bits(1);
     let mut focus = WindowedFocus {
         surface: None,
-        ..default()
+        ..Default::default()
     };
 
     assert_eq!(
@@ -426,7 +433,7 @@ fn windowed_focus_target_refocuses_after_browser_reappears() {
     let webview = Entity::from_bits(1);
     let mut focus = WindowedFocus {
         surface: None,
-        ..default()
+        ..Default::default()
     };
 
     assert_eq!(
@@ -470,7 +477,7 @@ fn windowed_focus_target_recovers_lost_native_focus() {
     let webview = Entity::from_bits(1);
     let mut focus = WindowedFocus {
         surface: Some(webview),
-        ..default()
+        ..Default::default()
     };
 
     assert_eq!(
@@ -491,7 +498,7 @@ fn windowed_focus_target_preserves_held_native_focus() {
     let webview = Entity::from_bits(1);
     let mut focus = WindowedFocus {
         surface: Some(webview),
-        ..default()
+        ..Default::default()
     };
 
     assert_eq!(
@@ -513,7 +520,7 @@ fn windowed_focus_target_focuses_changed_target() {
     let next = Entity::from_bits(2);
     let mut focus = WindowedFocus {
         surface: Some(previous),
-        ..default()
+        ..Default::default()
     };
 
     assert_eq!(
@@ -535,7 +542,7 @@ fn leaving_the_layout_view_refocuses_the_pane_despite_cef_claiming_focus() {
     let webview = Entity::from_bits(1);
     let mut focus = WindowedFocus {
         surface: Some(webview),
-        ..default()
+        ..Default::default()
     };
     focus.layout_view = true;
 
@@ -556,7 +563,7 @@ fn leaving_the_layout_view_refocuses_the_pane_despite_cef_claiming_focus() {
 fn windowed_focus_target_clears_cache_for_winit_host() {
     let mut focus = WindowedFocus {
         surface: Some(Entity::from_bits(1)),
-        ..default()
+        ..Default::default()
     };
 
     assert_eq!(
@@ -570,7 +577,7 @@ fn windowed_focus_target_clears_cache_for_winit_host() {
 fn windowed_focus_target_clears_cache_when_unmanaged() {
     let mut focus = WindowedFocus {
         surface: Some(Entity::from_bits(1)),
-        ..default()
+        ..Default::default()
     };
 
     assert_eq!(

@@ -9,8 +9,10 @@ use crate::{
     stack::Stack,
     tab::Tab,
 };
-use bevy::ecs::system::Commands;
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::Commands;
+use bevy_transform::prelude::*;
 use vmux_cef::prelude::HostWindow;
 use vmux_ecs::{
     Active, EffectiveStartupUrl, PageOpenRequest, PageOpenSet, PageOpenTarget, PendingPrompt,
@@ -59,7 +61,7 @@ fn spawn(
         min_height: Val::Px(0.0),
         column_gap: gap.column_gap,
         row_gap: gap.row_gap,
-        ..default()
+        ..Default::default()
     };
     for request in reader.read() {
         let Ok(startup_url) = spaces.get(request.space) else {

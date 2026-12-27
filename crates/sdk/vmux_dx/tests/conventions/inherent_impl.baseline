@@ -1452,7 +1452,7 @@ crates/sdk/vmux_api/src/chat/session.rs|ChatItem|3
 crates/sdk/vmux_api/src/chat/session.rs|SlashCommand|4
 crates/sdk/vmux_api/src/chat/turn.rs|ChatTurnRow|1
 crates/sdk/vmux_api/src/command.rs|CommandText|2
-crates/sdk/vmux_api/src/command.rs|ExploreStep|5
+crates/sdk/vmux_api/src/command.rs|ExploreStep|3
 crates/sdk/vmux_api/src/command.rs|JsLiteral|5
 crates/sdk/vmux_api/src/command.rs|ScriptCalls|2
 crates/sdk/vmux_api/src/command.rs|Source|6

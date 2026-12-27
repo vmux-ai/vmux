@@ -5,7 +5,8 @@ use crate::settings::{
     FocusRingSettings, LayoutSettings, PaneSettings, SideSheetSettings, WindowSettings,
 };
 use crate::stack::Stack;
-use bevy::ecs::message::Messages;
+use bevy_ecs::message::Messages;
+use bevy_math::prelude::*;
 use vmux_ecs::LastActivatedAt;
 use vmux_ecs::page::{PageManifest, PagePlacement, PageSplitAxis, PageSplitPreference};
 use vmux_ecs::{PageMetadata, PageOpenRequest, PageOpenTarget};
@@ -119,7 +120,7 @@ fn place_pane_with_url(app: &mut App, parent: Entity, seq: u64, size: Vec2, url:
         .id();
     app.world_mut().entity_mut(stack).insert(PageMetadata {
         url: url.to_string(),
-        ..default()
+        ..Default::default()
     });
     pane
 }
@@ -149,7 +150,7 @@ fn materialize_page_metadata(app: &mut App) {
         if let PageOpenTarget::Stack(stack) = request.target {
             app.world_mut().entity_mut(stack).insert(PageMetadata {
                 url: request.url,
-                ..default()
+                ..Default::default()
             });
         }
     }
@@ -157,7 +158,7 @@ fn materialize_page_metadata(app: &mut App) {
 
 fn open_beside_app() -> App {
     let mut app = App::new();
-    app.add_plugins(MinimalPlugins)
+    app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
         .add_message::<OpenBesideRequest>()
         .add_message::<PageOpenRequest>()
         .add_message::<LauncherDismissRequest>()

@@ -1,4 +1,5 @@
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use vmux_contract::store::WorkspaceStoredPlugin;
 pub use vmux_ecs::layout::pane::SynchronizePanes;
 
@@ -53,7 +54,10 @@ mod tests {
     #[test]
     fn toggle_synchronize_panes_flips_marker_on_active_tab() {
         let mut app = App::new();
-        app.add_plugins((MinimalPlugins, SynchronizePanesPlugin));
+        app.add_plugins((
+            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+            SynchronizePanesPlugin,
+        ));
         let space = app.world_mut().spawn((Space, Active)).id();
         let tab = app
             .world_mut()

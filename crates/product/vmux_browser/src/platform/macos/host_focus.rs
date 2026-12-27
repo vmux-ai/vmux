@@ -1,6 +1,9 @@
-use bevy::ecs::system::NonSendMarker;
-use bevy::prelude::*;
-use bevy::winit::WINIT_WINDOWS;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::NonSendMarker;
+use bevy_input::prelude::*;
+use bevy_window::prelude::*;
+use bevy_winit::WINIT_WINDOWS;
 use objc2_app_kit::{NSResponder, NSView};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use vmux_ecs::layout::window::FocusedWindow;

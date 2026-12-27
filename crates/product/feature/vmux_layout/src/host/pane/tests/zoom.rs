@@ -1,7 +1,7 @@
 use super::*;
 use crate::host::command::LayoutRequestPlugin;
 use crate::tab::Tab;
-use bevy::window::PrimaryWindow;
+use bevy_window::PrimaryWindow;
 use vmux_api::open_target::{PaneDirection, PaneOpenMode, PaneTarget};
 use vmux_feature::command::CommandRuntimePlugin;
 use vmux_test::TestCorePlugins;
@@ -9,7 +9,7 @@ use vmux_test::TestCorePlugins;
 fn zoom_app() -> App {
     let mut app = App::new();
     app.add_plugins((
-        MinimalPlugins,
+        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
         TestCorePlugins,
         vmux_contract::agent::AgentRequestDispatchPlugin,
         vmux_feature::RegistryPlugin,
@@ -25,7 +25,7 @@ fn zoom_app() -> App {
 #[test]
 fn zoomed_component_constructs_and_reads_back() {
     let mut app = App::new();
-    app.add_plugins(MinimalPlugins);
+    app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin));
 
     let leaf = app.world_mut().spawn(Pane).id();
     let tab = app
@@ -353,7 +353,7 @@ fn removing_zoomed_restores_display_flex() {
             Pane,
             Node {
                 display: Display::None,
-                ..default()
+                ..Default::default()
             },
         ))
         .id();
@@ -507,7 +507,7 @@ fn closing_zoomed_pane_mid_transition_restores_hidden_panes_and_gaps() {
             Node {
                 flex_direction: FlexDirection::Row,
                 column_gap: Val::Px(crate::event::PANE_GAP_PX),
-                ..default()
+                ..Default::default()
             },
             ChildOf(tab),
         ))
@@ -519,7 +519,7 @@ fn closing_zoomed_pane_mid_transition_restores_hidden_panes_and_gaps() {
             PaneSize { flex_grow: 2.0 },
             Node {
                 flex_grow: 2.0,
-                ..default()
+                ..Default::default()
             },
             LastActivatedAt(10),
             ChildOf(split),
@@ -532,7 +532,7 @@ fn closing_zoomed_pane_mid_transition_restores_hidden_panes_and_gaps() {
             PaneSize { flex_grow: 1.0 },
             Node {
                 flex_grow: 1.0,
-                ..default()
+                ..Default::default()
             },
             LastActivatedAt(20),
             ChildOf(split),
@@ -575,7 +575,7 @@ fn non_animated_unzoom_restores_ancestor_split_gaps() {
     let mut settings = test_settings();
     settings.pane.gap = 12.0;
     app.add_plugins((
-        MinimalPlugins,
+        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
         vmux_ecs::time::TimePlugin,
         vmux_ecs::UiIpcPlugin,
         vmux_contract::agent::AgentRequestDispatchPlugin,
@@ -597,7 +597,7 @@ fn non_animated_unzoom_restores_ancestor_split_gaps() {
             Node {
                 flex_direction: FlexDirection::Column,
                 row_gap: Val::Px(0.0),
-                ..default()
+                ..Default::default()
             },
             ChildOf(tab),
         ))
@@ -613,7 +613,7 @@ fn non_animated_unzoom_restores_ancestor_split_gaps() {
             Node {
                 display: Display::None,
                 flex_grow: 0.0,
-                ..default()
+                ..Default::default()
             },
             ChildOf(split),
         ))
@@ -638,7 +638,7 @@ fn non_animated_unzoom_restores_ancestor_split_gaps() {
 fn agent_active_stack_does_not_unzoom_or_block_local_zoom_changes() {
     let mut app = App::new();
     app.add_plugins((
-        MinimalPlugins,
+        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
         vmux_ecs::time::TimePlugin,
         vmux_ecs::UiIpcPlugin,
         vmux_contract::agent::AgentRequestDispatchPlugin,

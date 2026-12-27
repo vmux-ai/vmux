@@ -4,8 +4,9 @@ use crate::filesystem::FilesystemPlugin;
 use crate::tool::AgentBrowserInstallExtension;
 pub use crate::tool::ExtensionToolPlugin;
 use crate::{Catalog, CatalogStore, CorePlugin, ExtensionSchedule, Root, Seed};
-use bevy::ecs::system::SystemState;
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemState;
 pub(crate) use load::{
     CatalogPermissionsMigration, PreparedExtensions, PreparedRuntimeLoader, PreparedRuntimeSnapshot,
 };
@@ -103,7 +104,7 @@ impl Plugin for ExtensionHostPlugin {
                 prepared
             }
             Err(error) => {
-                bevy::log::error!(%error, "failed to prepare extensions; starting without them");
+                bevy_log::error!(%error, "failed to prepare extensions; starting without them");
                 unsafe { std::env::remove_var("VMUX_LOAD_EXTENSIONS") };
                 PreparedExtensions::default()
             }

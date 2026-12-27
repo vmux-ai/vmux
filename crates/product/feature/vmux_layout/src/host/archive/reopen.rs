@@ -1,9 +1,10 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use bevy::ecs::system::SystemParam;
-use bevy::prelude::*;
-use bevy::window::PrimaryWindow;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemParam;
+use bevy_window::PrimaryWindow;
 use vmux_ecs::CreatedAt;
 use vmux_feature::command::{CommandBindingPlugin, CommandDispatch};
 

@@ -1,5 +1,7 @@
-use bevy::prelude::Changed;
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::Changed;
+use bevy_ecs::prelude::*;
+use bevy_transform::prelude::*;
 use vmux_api::PageIcon;
 use vmux_api::VmuxRoute;
 use vmux_cef::core::prelude::WebviewCefStateEvent;
@@ -55,7 +57,7 @@ impl LayoutCefBundle {
                 position_type: PositionType::Absolute,
                 left: Val::Px(0.0),
                 top: Val::Px(0.0),
-                ..default()
+                ..Default::default()
             },
             transform: Transform::default(),
             visibility: Visibility::Visible,

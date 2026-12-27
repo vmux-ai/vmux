@@ -1,7 +1,10 @@
 use super::frame::{HiddenWebviewSizing, WindowedFrameRect};
 use super::{KeyboardTargetSet, LayoutChildrenSet, LayoutKeyboardHost, NativeSyncSet};
-use bevy::ecs::relationship::Relationship;
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::relationship::Relationship;
+use bevy_math::prelude::*;
+use bevy_transform::prelude::*;
 use vmux_cef::prelude::*;
 use vmux_contract::command_bar::PendingCommandBarReveal;
 use vmux_contract::layout::{
@@ -41,7 +44,7 @@ impl Plugin for LayoutPresentationPlugin {
     }
 }
 
-#[derive(bevy::ecs::system::SystemParam)]
+#[derive(bevy_ecs::system::SystemParam)]
 pub(crate) struct WindowFrameQueries<'w, 's> {
     stack_rect: Query<'w, 's, &'static StackRect>,
     pub(super) hierarchy: WindowHierarchy<'w, 's>,

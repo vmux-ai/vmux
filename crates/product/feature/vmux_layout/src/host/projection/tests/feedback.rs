@@ -1,5 +1,6 @@
-use bevy::ecs::message::Messages;
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::message::Messages;
+use bevy_ecs::prelude::*;
 use vmux_api::UiStateProjection;
 use vmux_ecs::feedback::{
     ConfirmPromptResolved, OpenConfirmPrompt, PushToast, ToastActionTriggered, ToastSeverity,
@@ -26,9 +27,12 @@ fn capture(
 
 fn feedback_app() -> (App, Entity) {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, LayoutUiProjectionPlugin))
-        .init_resource::<ProjectedLayoutState>()
-        .add_observer(capture);
+    app.add_plugins((
+        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+        LayoutUiProjectionPlugin,
+    ))
+    .init_resource::<ProjectedLayoutState>()
+    .add_observer(capture);
     let layout = app.world_mut().spawn(LayoutCef).id();
     app.update();
     (app, layout)

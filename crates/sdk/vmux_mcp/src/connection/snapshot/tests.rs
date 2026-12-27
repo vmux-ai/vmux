@@ -1,7 +1,7 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use bevy::tasks::{IoTaskPool, TaskPoolBuilder, futures_lite::future};
+use bevy_tasks::{IoTaskPool, TaskPoolBuilder, futures_lite::future};
 use vmux_ecs::{EntityTarget, OperationBundle};
 use vmux_profile::mcp_credentials::McpCredentialAccess;
 

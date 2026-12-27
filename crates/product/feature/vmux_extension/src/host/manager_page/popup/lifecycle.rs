@@ -1,4 +1,7 @@
-use bevy::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_math::prelude::*;
+use bevy_transform::prelude::*;
+use bevy_window::prelude::*;
 use vmux_api::PageIcon;
 use vmux_api::extension::{
     ExtRow, ExtensionPopupAnchor, ExtensionPopupEvent, ExtensionPopupSizeEvent,
@@ -18,7 +21,7 @@ use super::super::super::model::{ExtensionModel, ExtensionPopup, ExtensionWindow
 use super::super::super::windows::PopupWindows;
 use super::PopupUrl;
 
-#[derive(bevy::ecs::system::SystemParam)]
+#[derive(bevy_ecs::system::SystemParam)]
 pub(super) struct PopupCloser<'w, 's> {
     pub(super) popups: Query<
         'w,
@@ -64,7 +67,7 @@ impl PopupCloser<'_, '_> {
     }
 }
 
-#[derive(bevy::ecs::system::SystemParam)]
+#[derive(bevy_ecs::system::SystemParam)]
 pub(super) struct PopupLifecycle<'w, 's> {
     popups: Query<
         'w,
@@ -254,7 +257,7 @@ impl From<(&str, &ExtRow, Entity, i32)> for PopupBrowserBundle {
                 right: Val::Px(0.0),
                 top: Val::Px(0.0),
                 bottom: Val::Px(0.0),
-                ..default()
+                ..Default::default()
             },
             visibility: Visibility::Hidden,
             name: Name::new(format!("Extension popup: {}", entry.name)),

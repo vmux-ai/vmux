@@ -119,7 +119,7 @@ impl Viewport {
         .send();
         #[cfg(feature = "host")]
         if let Err(error) = &result {
-            bevy::log::warn!(%error, "terminal viewport report failed");
+            bevy_log::warn!(%error, "terminal viewport report failed");
         }
         result.is_ok()
     }

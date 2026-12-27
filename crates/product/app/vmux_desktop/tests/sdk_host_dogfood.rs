@@ -2,8 +2,8 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use bevy::ecs::message::Messages;
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::message::Messages;
 use vmux_acl::{
     AclDecision, AclEvaluated, AclPlugin, CapabilityGrant, CapabilityId, CheckFsReadAccess,
     CheckIpcAccess, DenialReason, FsScope, IpcScope, OriginPattern, RegisterCapabilityRequest,

@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use bevy::prelude::{App, Plugin};
+use bevy_app::prelude::{App, Plugin};
 
 use crate::storage::LocalFs;
 

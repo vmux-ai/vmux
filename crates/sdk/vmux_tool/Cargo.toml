@@ -13,15 +13,15 @@ categories = ["development-tools", "asynchronous"]
 [features]
 default = ["host"]
 host = [
-    "dep:bevy",
+    "dep:bevy_log",
     "dep:uuid",
 ]
 
 [dependencies]
-async-lock = "3"
-bevy = { workspace = true, optional = true }
+async-lock = { workspace = true }
 bevy_app = { workspace = true }
 bevy_ecs = { workspace = true }
+bevy_log = { workspace = true, optional = true }
 bevy_tasks = { workspace = true }
 rkyv = { workspace = true }
 ron = { workspace = true }
@@ -39,10 +39,10 @@ vmux_profile = { version = "=0.0.35", path = "../vmux_profile" }
 vmux_transport = { version = "=0.0.35", path = "../vmux_transport", features = ["ecs"] }
 
 [target.'cfg(unix)'.dependencies]
-libc = "0.2"
+libc = { workspace = true }
 
 [dev-dependencies]
-tempfile = "3"
+tempfile = { workspace = true }
 
 [lints]
 workspace = true

@@ -1,10 +1,9 @@
 use std::time::Duration;
 
-use bevy::ecs::lifecycle::HookContext;
-use bevy::ecs::world::DeferredWorld;
-use bevy::prelude::{
-    App, Commands, Component, Entity, IntoScheduleConfigs, Plugin, Query, Update, With, Without,
-};
+use bevy_app::prelude::{App, Plugin, Update};
+use bevy_ecs::lifecycle::HookContext;
+use bevy_ecs::prelude::{Commands, Component, Entity, IntoScheduleConfigs, Query, With, Without};
+use bevy_ecs::world::DeferredWorld;
 use vmux_ecs::{JobWake, Operation, OperationState};
 use vmux_job::{BlockingSubmit, BlockingTaskPlugin, BlockingTaskRunning, JobSet, Lane};
 

@@ -1,7 +1,9 @@
 use attach::{ErrorPageAttachment, PageAttachPlugin};
-use bevy::ecs::relationship::Relationship;
-use bevy::ecs::system::SystemParam;
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::relationship::Relationship;
+use bevy_ecs::system::SystemParam;
+use bevy_time::prelude::*;
 use resolve::PageResolvePlugin;
 use vmux_cef::prelude::{RequestReload, WebviewRendererTerminatedReceiver};
 use vmux_contract::store::PageRestore;
@@ -113,7 +115,7 @@ fn recover_renderers(
     let now = clock
         .as_deref()
         .map_or_else(std::time::Instant::now, |clock| clock.now());
-    let mut terminated = bevy::ecs::entity::EntityHashMap::default();
+    let mut terminated = bevy_ecs::entity::EntityHashMap::default();
     while let Some(event) = receiver.0.try_recv() {
         terminated.insert(event.webview, event);
     }
@@ -190,7 +192,7 @@ fn apply_pending_navigation(
     let mut pending = existing
         .iter()
         .map(|(entity, operation)| (operation.webview, (entity, operation.clone())))
-        .collect::<bevy::ecs::entity::EntityHashMap<_>>();
+        .collect::<bevy_ecs::entity::EntityHashMap<_>>();
     for update in updates.read() {
         if let Some((entity, displaced)) = pending.remove(&update.webview) {
             commands.entity(entity).despawn();

@@ -1,7 +1,8 @@
 use std::time::Duration;
 
-use bevy::prelude::*;
-use bevy::winit::WINIT_WINDOWS;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_winit::WINIT_WINDOWS;
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use vmux_cef::prelude::early_exit_if_subprocess;
 use vmux_window::dialog::{DialogButtons, DialogLevel, MessageDialogOutcome, MessageDialogSpec};
@@ -152,7 +153,7 @@ fn log_runtime(configs: Query<&DesktopRuntimeConfig>) {
     let Ok(config) = configs.single() else {
         return;
     };
-    bevy::log::debug!(
+    bevy_log::debug!(
         app_id = %config.app_id,
         cef_runtime_dir = ?config.cef_runtime_dir,
         cef_subprocess_exe = ?config.cef_subprocess_exe,

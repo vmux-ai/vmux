@@ -1,5 +1,6 @@
-use bevy::ecs::entity::EntityHashMap;
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::entity::EntityHashMap;
+use bevy_ecs::prelude::*;
 use std::collections::HashMap;
 
 pub struct PidPlugin;

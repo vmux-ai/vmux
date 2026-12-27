@@ -1,6 +1,7 @@
-use bevy::ecs::message::Messages;
-use bevy::ecs::relationship::Relationship;
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::message::Messages;
+use bevy_ecs::prelude::*;
+use bevy_ecs::relationship::Relationship;
 use vmux_contract::space::{BOOTSTRAP_SPACE_ID, SpaceOverrides, SpaceWorkspaces};
 use vmux_ecs::layout::TerminalLayoutSpawnRequest;
 use vmux_ecs::layout::stack::Stack;
@@ -21,7 +22,7 @@ struct PageOpenFixture;
 impl PageOpenFixture {
     fn app(spaces: Option<SpaceWorkspaces>) -> App {
         let mut app = App::new();
-        app.add_plugins(MinimalPlugins)
+        app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
             .add_systems(Update, handle_page_open);
         app.world_mut().spawn(test_settings());
         if let Some(spaces) = spaces {
@@ -229,7 +230,7 @@ fn layout_terminal_rejects_invalid_ancestor_tab_startup_dir() {
     let spaces = PageOpenFixture::space_with_dir(&fallback_dir);
 
     let mut app = App::new();
-    app.add_plugins(MinimalPlugins)
+    app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
         .add_message::<TerminalLayoutSpawnRequest>()
         .add_systems(Update, spawn_layout_requested_content);
     app.world_mut().spawn((test_settings(), spaces));

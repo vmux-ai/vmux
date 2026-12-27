@@ -1,5 +1,6 @@
-use bevy::prelude::*;
-use bevy::window::WindowCloseRequested;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_window::WindowCloseRequested;
 use vmux_browser::OpenRequest;
 use vmux_command::{CommandDefinition, CommandInvocation, WriteCommandRequests};
 use vmux_contract::team::User;
@@ -98,7 +99,7 @@ fn spawn_state(mut commands: Commands) {
 
 fn sync_wake(
     job_wake: Option<Res<vmux_ecs::JobWake>>,
-    proxy: Option<Res<bevy::winit::EventLoopProxyWrapper>>,
+    proxy: Option<Res<bevy_winit::EventLoopProxyWrapper>>,
     menu_wake: Option<Res<MenuWake>>,
     mut commands: Commands,
 ) {

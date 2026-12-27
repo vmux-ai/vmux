@@ -1,4 +1,4 @@
-use heck::ToSnakeCase;
+use crate::case::to_snake_case;
 use proc_macro2::TokenStream;
 use quote::quote;
 use syn::{DeriveInput, LitStr};
@@ -12,7 +12,7 @@ pub(crate) fn expand(input: DeriveInput) -> syn::Result<TokenStream> {
             break;
         }
     }
-    let name = LitStr::new(&name.to_snake_case(), ident.span());
+    let name = LitStr::new(&to_snake_case(&name), ident.span());
     let (impl_generics, type_generics, where_clause) = input.generics.split_for_impl();
 
     Ok(quote! {

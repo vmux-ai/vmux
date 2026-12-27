@@ -33,8 +33,12 @@ host = [
     "vmux_ecs/host",
     "vmux_contract/host",
     "vmux_project/filesystem",
-    "dep:bevy",
     "dep:bevy_asset",
+    "dep:bevy_input",
+    "dep:bevy_log",
+    "dep:bevy_time",
+    "dep:bevy_window",
+    "dep:bevy_winit",
     "dep:vmux_cef",
     "dep:libc",
     "dep:raw-window-handle",
@@ -51,19 +55,23 @@ debug = ["host"]
 
 [dependencies]
 vmux_feature = { version = "=0.0.35", path = "../../../sdk/vmux_feature", default-features = false, features = ["ecs"] }
-bevy = { workspace = true, optional = true }
 bevy_app.workspace = true
 bevy_asset = { workspace = true, optional = true }
-vmux_cef = { workspace = true, optional = true }
 bevy_ecs.workspace = true
+bevy_input = { workspace = true, optional = true }
+bevy_log = { workspace = true, optional = true }
 bevy_math.workspace = true
 bevy_reflect.workspace = true
+bevy_time = { workspace = true, optional = true }
 bevy_transform = { workspace = true, optional = true }
+bevy_window = { workspace = true, optional = true }
+bevy_winit = { workspace = true, optional = true }
+vmux_cef = { workspace = true, optional = true }
 dioxus = { workspace = true, optional = true }
 moonshine-save = { workspace = true, optional = true }
-percent-encoding = { version = "2", optional = true }
+percent-encoding = { workspace = true, optional = true }
 qrcode = { version = "0.14", default-features = false, features = ["svg"], optional = true }
-raw-window-handle = { version = "0.6", optional = true }
+raw-window-handle = { workspace = true, optional = true }
 rkyv = { workspace = true, optional = true }
 ron = { workspace = true, optional = true }
 serde.workspace = true
@@ -87,11 +95,11 @@ vmux_window = { version = "=0.0.35", path = "../../../sdk/vmux_window", features
 vmux_worktree = { version = "=0.0.35", path = "../../../sdk/vmux_worktree", optional = true }
 
 [target.'cfg(target_os = "macos")'.dependencies]
-libc = { version = "0.2", optional = true }
+libc = { workspace = true, optional = true }
 
 [dev-dependencies]
-dioxus-html = { version = "=0.7.9", features = ["serialize"] }
-dioxus-ssr = "=0.7.9"
+dioxus-html = { workspace = true }
+dioxus-ssr = { workspace = true }
 serde_json.workspace = true
 tokio.workspace = true
 vmux_test = { version = "=0.0.35", path = "../../../sdk/vmux_test" }

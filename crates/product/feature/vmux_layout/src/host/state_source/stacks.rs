@@ -1,8 +1,9 @@
 use std::path::PathBuf;
 
-use bevy::ecs::relationship::Relationship;
-use bevy::ecs::system::SystemParam;
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::relationship::Relationship;
+use bevy_ecs::system::SystemParam;
 use vmux_api::VmuxRoute;
 use vmux_ecs::page::HostHistory;
 use vmux_ecs::{PageIdentity, PageMetadata, UiStateWrite};

@@ -1,4 +1,5 @@
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use vmux_contract::session::Session;
 use vmux_ecs::layout::pane::{Pane, PlaceStackRequest, PlacementStarting, StackPlaced};
 use vmux_ecs::layout::stack::Stack;
@@ -153,7 +154,8 @@ fn validate_presentation(
 
 #[cfg(test)]
 pub(crate) mod test_placement {
-    use bevy::prelude::*;
+    use bevy_app::prelude::*;
+    use bevy_ecs::prelude::*;
     use vmux_api::open_target::PaneDirection;
     use vmux_ecs::OperationState;
     use vmux_ecs::layout::pane::{
@@ -300,10 +302,27 @@ mod tests {
     use super::super::tests::process_id;
     use crate::Terminal;
 
+    fn test_app() -> App {
+        let mut app = App::new();
+        app.add_plugins((
+            TaskPoolPlugin::default(),
+            bevy_time::TimePlugin,
+            TestPlacementPlugin,
+            PresentationPlugin,
+        ));
+        app
+    }
+
+    fn count_with<C: Component>(world: &mut World) -> usize {
+        world
+            .query_filtered::<Entity, With<C>>()
+            .iter(world)
+            .count()
+    }
+
     #[test]
     fn process_presentation_does_not_take_focus_from_owner() {
-        let mut app = App::new();
-        app.add_plugins((MinimalPlugins, TestPlacementPlugin, PresentationPlugin));
+        let mut app = test_app();
         let tab = app.world_mut().spawn(Tab::bundle()).id();
         let pane = app
             .world_mut()
@@ -352,8 +371,7 @@ mod tests {
 
     #[test]
     fn process_presentation_batches_splits_for_one_session() {
-        let mut app = App::new();
-        app.add_plugins((MinimalPlugins, TestPlacementPlugin, PresentationPlugin));
+        let mut app = test_app();
         app.world_mut().spawn(TerminalPlugin::manifest());
         let tab = app.world_mut().spawn(Tab::bundle()).id();
         let pane = app
@@ -372,7 +390,7 @@ mod tests {
             .id();
         app.world_mut().entity_mut(owner).insert(PageMetadata {
             url: "https://github.com/vmux-ai/vmux".into(),
-            ..default()
+            ..Default::default()
         });
 
         app.world_mut().trigger(ProcessPresentationRequest {
@@ -418,8 +436,7 @@ mod tests {
 
     #[test]
     fn process_presentation_refuses_a_retired_session_without_splitting() {
-        let mut app = App::new();
-        app.add_plugins((MinimalPlugins, TestPlacementPlugin, PresentationPlugin));
+        let mut app = test_app();
         app.world_mut().spawn(TerminalPlugin::manifest());
         let tab = app.world_mut().spawn(Tab::bundle()).id();
         let pane = app
@@ -442,26 +459,8 @@ mod tests {
         app.update();
         assert!(app.world().get::<PaneSplit>(pane).is_none());
         let world = app.world_mut();
-        assert_eq!(
-            world
-                .query_filtered::<Entity, With<Terminal>>()
-                .iter(world)
-                .count(),
-            0
-        );
-        assert_eq!(
-            world
-                .query_filtered::<Entity, With<Stack>>()
-                .iter(world)
-                .count(),
-            1
-        );
-        assert_eq!(
-            world
-                .query_filtered::<Entity, With<PendingPresentationPlacement>>()
-                .iter(world)
-                .count(),
-            0
-        );
+        assert_eq!(count_with::<Terminal>(world), 0);
+        assert_eq!(count_with::<Stack>(world), 1);
+        assert_eq!(count_with::<PendingPresentationPlacement>(world), 0);
     }
 }

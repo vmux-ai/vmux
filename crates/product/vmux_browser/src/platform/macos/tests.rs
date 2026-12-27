@@ -1,6 +1,6 @@
-use bevy::ecs::schedule::Schedules;
-use bevy::prelude::{App, Commands, IntoScheduleConfigs, MinimalPlugins, Update};
-use bevy::prelude::{Entity, Query, With};
+use bevy_app::prelude::{App, Update};
+use bevy_ecs::prelude::{Commands, Entity, IntoScheduleConfigs, Query, With};
+use bevy_ecs::schedule::Schedules;
 use vmux_cef::core::prelude::{BinIpcEpoch, BinIpcNavigationRevision};
 use vmux_contract::layout::LayoutSettings;
 use vmux_ecs::layout::surface::{
@@ -193,7 +193,7 @@ fn surface_settle_deadlines_are_independent_and_restart_for_new_targets() {
 fn surface_settle_deadline_is_canceled_on_surface_teardown() {
     let mut app = App::new();
     app.add_plugins((
-        MinimalPlugins,
+        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
         vmux_ecs::time::TimePlugin,
         SurfacePresentationPlugin,
     ));
@@ -238,7 +238,7 @@ impl HistoryFixture {
     fn new() -> Self {
         let mut app = App::new();
         app.add_plugins((
-            MinimalPlugins,
+            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
             vmux_ecs::time::TimePlugin,
             SurfacePresentationPlugin,
         ));
@@ -488,7 +488,7 @@ fn a_navigated_page_emits_from_its_new_url() {
 fn document_title_updates_an_internal_page_without_replacing_its_icon() {
     let mut app = App::new();
     app.add_plugins((
-        MinimalPlugins,
+        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
         crate::native_history::NativeHistoryPlugin,
         PageLifecyclePlugin,
     ));
@@ -612,7 +612,7 @@ fn simulator_frame_requests_use_the_documents_same_origin_host() {
 fn page_waker_routes_dirty_entities_through_ecs_channel_with_dedup() {
     let mut app = App::new();
     app.add_plugins((
-        MinimalPlugins,
+        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
         super::native_focus::NativeFocusPlugin,
         PageRendererPlugin,
     ))
@@ -635,7 +635,7 @@ fn page_waker_routes_dirty_entities_through_ecs_channel_with_dedup() {
 
     let messages = app
         .world()
-        .resource::<bevy::ecs::message::Messages<PageRenderDirty>>();
+        .resource::<bevy_ecs::message::Messages<PageRenderDirty>>();
     let mut cursor = messages.get_cursor();
     let drained: Vec<_> = cursor.read(messages).map(|dirty| dirty.0).collect();
     assert_eq!(drained, vec![page_a, page_b]);

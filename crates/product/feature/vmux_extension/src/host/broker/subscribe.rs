@@ -3,8 +3,9 @@ use std::collections::BinaryHeap;
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use bevy::ecs::system::SystemParam;
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemParam;
 use crossbeam_channel::RecvTimeoutError;
 use vmux_ecs::JobWake;
 
@@ -96,7 +97,7 @@ impl WakeScheduler<'_, '_> {
         let deadline = Instant::now() + timer.delay;
         if timer.scheduler.is_none() {
             let Some(wake) = self.wake.as_deref() else {
-                bevy::log::warn!("extension conformance wake has no job wake");
+                bevy_log::warn!("extension conformance wake has no job wake");
                 return None;
             };
             let (sender, receiver) = crossbeam_channel::unbounded();
@@ -132,7 +133,7 @@ impl WakeScheduler<'_, '_> {
                     timer.worker = Some(worker);
                 }
                 Err(error) => {
-                    bevy::log::warn!(
+                    bevy_log::warn!(
                         "failed to start extension conformance wake scheduler: {error}"
                     );
                     return None;
@@ -145,7 +146,7 @@ impl WakeScheduler<'_, '_> {
             if let Some(worker) = timer.worker.take() {
                 let _ = worker.join();
             }
-            bevy::log::warn!("failed to schedule extension conformance wake: {error}");
+            bevy_log::warn!("failed to schedule extension conformance wake: {error}");
             return None;
         }
         Some(deadline)

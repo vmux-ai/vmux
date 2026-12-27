@@ -1,8 +1,8 @@
 pub use crate::{PaneSize, PaneSplitGaps};
-use bevy::{
-    prelude::*,
-    window::{CursorIcon, Window},
-};
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_math::prelude::*;
+use bevy_window::{CursorIcon, Window};
 use command::CommandResizePlugin;
 use moonshine_save::prelude::*;
 use pointer::PointerResizePlugin;
@@ -95,7 +95,7 @@ impl ResizeGrip {
                 size: max - min,
                 center: (min + max) * 0.5,
                 inverse_scale_factor: previous.inverse_scale_factor,
-                ..default()
+                ..Default::default()
             },
             previous_cursor: None,
         }

@@ -1,4 +1,7 @@
 use super::*;
+use bevy_math::prelude::*;
+#[cfg(target_os = "macos")]
+use bevy_window::prelude::*;
 use vmux_api::browser::AgentOpenBrowser;
 use vmux_api::open_target::PaneDirection;
 use vmux_cef::prelude::Browsers;
@@ -31,7 +34,7 @@ impl ModalFixture {
     fn new() -> Self {
         let mut app = App::new();
         app.add_plugins((
-            MinimalPlugins,
+            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
             vmux_ecs::time::TimePlugin,
             vmux_ecs::PrimitivesPlugin,
             vmux_ecs::UiIpcPlugin,
@@ -448,7 +451,7 @@ fn account_pages_preserve_the_source_and_choose_layout_from_logical_width() {
     ] {
         let mut app = App::new();
         app.add_plugins((
-            MinimalPlugins,
+            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
             vmux_ecs::time::TimePlugin,
             vmux_ecs::PrimitivesPlugin,
             vmux_ecs::UiIpcPlugin,

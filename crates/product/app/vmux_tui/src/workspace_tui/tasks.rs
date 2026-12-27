@@ -2,9 +2,8 @@
 
 use std::path::PathBuf;
 
-use bevy::prelude::{
-    App, AppExit, Commands, Component, Entity, MessageWriter, On, Plugin, Query, Update,
-};
+use bevy_app::prelude::{App, AppExit, Plugin, Update};
+use bevy_ecs::prelude::{Commands, Component, Entity, MessageWriter, On, Query};
 use dioxus::prelude::*;
 use vmux_ecs::{UiEvent, UiPlugin, UiStateWriter};
 use vmux_tui_dom::prelude::*;

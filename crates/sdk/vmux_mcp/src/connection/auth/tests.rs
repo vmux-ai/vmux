@@ -3,7 +3,7 @@ use std::net::TcpListener;
 use std::time::Duration;
 
 use super::*;
-use bevy::tasks::{IoTaskPool, TaskPoolBuilder, futures_lite::future};
+use bevy_tasks::{IoTaskPool, TaskPoolBuilder, futures_lite::future};
 use vmux_ecs::{OperationBundle, OperationRetained, OperationState, OperationTarget};
 use vmux_profile::mcp_credentials::McpCredentialAccess;
 

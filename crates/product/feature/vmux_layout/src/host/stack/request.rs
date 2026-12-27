@@ -1,4 +1,4 @@
-use bevy::prelude::*;
+use bevy_ecs::prelude::*;
 pub use vmux_ecs::layout::stack::{
     CloseRequest, CloseStackReason, CloseStackRequest, FocusRequest, MoveRequest,
 };

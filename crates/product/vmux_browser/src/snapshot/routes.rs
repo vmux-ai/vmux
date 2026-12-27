@@ -1,7 +1,7 @@
 use std::fmt::Write;
 
-use bevy::ecs::system::SystemParam;
-use bevy::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemParam;
 use vmux_ecs::browser::{
     BrowserInteractResponse, BrowserScrollResponse, BrowserSnapshotResponse,
     NavigationSnapshotReply,

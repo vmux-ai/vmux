@@ -3,9 +3,12 @@ use crate::{
     settings::LayoutSettings,
     side_sheet::{SideSheet, SideSheetPosition},
 };
-use bevy::ecs::system::Commands;
-use bevy::prelude::*;
-use bevy::window::Window;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::Commands;
+use bevy_math::prelude::*;
+use bevy_transform::prelude::*;
+use bevy_window::Window;
 use vmux_cef::prelude::*;
 use vmux_ecs::LastActivatedAt;
 use vmux_ecs::page::PageEmbedSet;
@@ -69,9 +72,9 @@ impl Command for WindowShellFrameSpawn {
                 flex_direction: FlexDirection::Column,
                 padding: UiRect {
                     top: Val::Px(VmuxWindow::SIDE_SHEET_TOP_PADDING_PX),
-                    ..default()
+                    ..Default::default()
                 },
-                ..default()
+                ..Default::default()
             },
             ChildOf(self.root),
         ));
@@ -83,7 +86,7 @@ impl Command for WindowShellFrameSpawn {
             Node {
                 height: Val::Px(crate::event::CEF_RESERVED_HEIGHT_PX),
                 flex_shrink: 0.0,
-                ..default()
+                ..Default::default()
             },
             ChildOf(self.main_column),
         ));
@@ -98,7 +101,7 @@ impl Command for WindowShellFrameSpawn {
                 top: Val::Px(self.pad_top),
                 bottom: Val::Px(self.pad_bottom),
                 display: Display::None,
-                ..default()
+                ..Default::default()
             },
             ChildOf(self.root),
         ));
@@ -113,7 +116,7 @@ impl Command for WindowShellFrameSpawn {
                 right: Val::Px(self.pad_right),
                 bottom: Val::Px(self.pad_bottom),
                 display: Display::None,
-                ..default()
+                ..Default::default()
             },
             ChildOf(self.root),
         ));
@@ -217,10 +220,10 @@ fn setup(
                     padding: UiRect {
                         right: Val::Px(pad_right),
                         bottom: Val::Px(pad_bottom),
-                        ..default()
+                        ..Default::default()
                     },
                     column_gap: Val::Px(crate::event::SIDE_SHEET_GAP_PX),
-                    ..default()
+                    ..Default::default()
                 },
             ))
             .id();
@@ -234,7 +237,7 @@ fn setup(
                     min_width: Val::Px(0.0),
                     flex_direction: FlexDirection::Column,
                     row_gap: Val::Px(0.0),
-                    ..default()
+                    ..Default::default()
                 },
                 ChildOf(root),
             ))
@@ -246,7 +249,7 @@ fn setup(
                 Node {
                     flex_grow: 1.0,
                     min_height: Val::Px(0.0),
-                    ..default()
+                    ..Default::default()
                 },
                 ChildOf(main_column),
             ))

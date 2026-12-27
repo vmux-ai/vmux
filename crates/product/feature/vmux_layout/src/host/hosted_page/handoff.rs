@@ -1,9 +1,11 @@
 use std::collections::HashSet;
 use std::time::Duration;
 
-use bevy::ecs::schedule::ApplyDeferred;
-use bevy::ecs::system::{SystemParam, command};
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::schedule::ApplyDeferred;
+use bevy_ecs::system::{SystemParam, command};
+use bevy_time::prelude::*;
 use vmux_api::error::{ErrorPageData, FAILED_TO_LOAD};
 use vmux_cef::prelude::BinIpcBlocked;
 use vmux_ecs::page::{HostHistory, HostHistoryObserve, PageActivated};

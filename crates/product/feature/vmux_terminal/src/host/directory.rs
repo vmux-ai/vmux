@@ -1,4 +1,6 @@
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_log::prelude::*;
 use vmux_api::address::{
     AddressCrumb, AddressIntent, AddressOption, PageAddress, PageAddressUiState,
     PageAddressUiStatePatch,
@@ -14,7 +16,7 @@ use crate::Terminal;
 
 pub(super) struct DirectoryPlugin;
 
-impl bevy::app::Plugin for DirectoryPlugin {
+impl bevy_app::Plugin for DirectoryPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
             ServiceMessagePlugin::<Received>::default(),
@@ -281,7 +283,7 @@ mod tests {
         fn new() -> Self {
             let mut app = App::new();
             app.add_plugins((
-                MinimalPlugins,
+                (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
                 super::super::input_queue::InputQueuePlugin,
                 DirectoryPlugin,
             ))

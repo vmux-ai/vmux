@@ -1,4 +1,4 @@
-use bevy::prelude::MessageWriter;
+use bevy_ecs::prelude::MessageWriter;
 use vmux_ecs::UiEvent;
 use vmux_layout::SelectRequest;
 use vmux_layout::event::{TabActivateRequest, TabCreateRequest};

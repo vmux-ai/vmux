@@ -1,6 +1,9 @@
-use bevy::input::{InputSystems, mouse::MouseButtonInput};
-use bevy::prelude::*;
-use bevy::window::{CursorMoved, WindowFocused};
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_input::prelude::*;
+use bevy_input::{InputSystems, mouse::MouseButtonInput};
+use bevy_window::prelude::*;
+use bevy_window::{CursorMoved, WindowFocused};
 use inbox::PointerOrigin;
 
 pub use vmux_ecs::PointerSet;

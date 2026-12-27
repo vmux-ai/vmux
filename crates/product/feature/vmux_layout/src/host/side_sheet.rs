@@ -2,7 +2,9 @@ use super::Open;
 use crate::platform::{Host, LayoutPlatform};
 #[cfg(test)]
 use crate::settings::LayoutSettings;
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_reflect::prelude::*;
 pub use vmux_contract::layout::SideSheet;
 use vmux_contract::store::WorkspaceStoredPlugin;
 pub use vmux_ecs::layout::space::SideSheetSectionsExpanded;
@@ -67,7 +69,7 @@ mod tests {
     #[test]
     fn visibility_changes_only_for_the_side_sheet_whose_open_state_changed() {
         let mut app = App::new();
-        app.add_plugins(MinimalPlugins)
+        app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
             .add_observer(on_open_added)
             .add_observer(on_open_removed);
         app.world_mut().spawn(LayoutSettings::default());
@@ -80,7 +82,7 @@ mod tests {
                 Visibility::Hidden,
                 Node {
                     display: Display::None,
-                    ..default()
+                    ..Default::default()
                 },
             ))
             .id();
@@ -92,7 +94,7 @@ mod tests {
                 Visibility::Hidden,
                 Node {
                     display: Display::None,
-                    ..default()
+                    ..Default::default()
                 },
             ))
             .id();

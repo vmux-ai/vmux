@@ -1,5 +1,8 @@
-use bevy::prelude::*;
-use bevy::window::{
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_math::prelude::*;
+use bevy_window::prelude::*;
+use bevy_window::{
     CompositeAlphaMode, ExitCondition, Monitor, MonitorSelection, PrimaryMonitor, PrimaryWindow,
     WindowPlugin as BevyWindowPlugin, WindowPosition, WindowResolution,
 };
@@ -33,7 +36,7 @@ impl DesktopWindow {
             primary_window: Some(Self::config(false)),
             close_when_requested: false,
             exit_condition: ExitCondition::DontExit,
-            ..default()
+            ..Default::default()
         }
     }
 
@@ -69,7 +72,7 @@ impl DesktopWindow {
                 WindowPosition::Centered(MonitorSelection::Primary)
             },
             resolution: WindowResolution::new(DEFAULT_WINDOW_WIDTH, DEFAULT_WINDOW_HEIGHT),
-            ..default()
+            ..Default::default()
         }
     }
 }
@@ -89,7 +92,7 @@ impl Plugin for WindowPlugin {
                 (
                     open_windows,
                     close_focused_windows,
-                    bevy::ecs::schedule::ApplyDeferred,
+                    bevy_ecs::schedule::ApplyDeferred,
                 )
                     .chain()
                     .in_set(vmux_command::ReadCommandRequests)

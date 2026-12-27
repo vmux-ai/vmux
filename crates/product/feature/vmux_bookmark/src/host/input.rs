@@ -1,5 +1,6 @@
-use bevy::ecs::system::Commands;
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::Commands;
 use vmux_api::bookmark::{
     BookmarkContextMenuRequest, BookmarkDropRequest, BookmarkDropSource, BookmarkDropTarget,
     BookmarkFolderCreateRequest as BookmarkFolderCreateUiRequest,

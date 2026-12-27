@@ -4,7 +4,8 @@ use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
-use bevy::prelude::{App, Commands, Component, Entity, Name, Plugin, Single, Startup};
+use bevy_app::prelude::{App, Plugin, Startup};
+use bevy_ecs::prelude::{Commands, Component, Entity, Name, Single};
 use polling::{Event, Poller};
 use vmux_ecs::JobWake;
 use vmux_ecs::channel::{AsyncChannel, ChannelSender};
@@ -226,7 +227,7 @@ fn start(mut commands: Commands, startup: Single<(Entity, &ExtensionBridgeStartu
             commands.entity(entity).insert(server);
         }
         Err(error) => {
-            bevy::log::error!("failed to start extension bridge: {error}");
+            bevy_log::error!("failed to start extension bridge: {error}");
         }
     }
 }

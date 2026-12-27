@@ -2,8 +2,8 @@ use std::collections::{HashSet, VecDeque};
 use std::path::PathBuf;
 use std::time::Instant;
 
-use bevy::ecs::system::SystemParam;
-use bevy::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemParam;
 use vmux_api::protocol::ProcessId;
 use vmux_ecs::PageMetadata;
 use vmux_setting::state::SettingsUiState;

@@ -5,7 +5,7 @@ use std::fs::OpenOptions;
 use std::path::Path;
 
 #[cfg(feature = "window")]
-use bevy::prelude::Entity;
+use bevy_ecs::prelude::Entity;
 
 use super::{TuiHostOs, TuiPlatform};
 #[cfg(feature = "window")]

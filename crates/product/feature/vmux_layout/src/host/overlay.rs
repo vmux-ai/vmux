@@ -2,10 +2,11 @@ use crate::cef::Browser;
 use crate::event::{LayoutOverlayDismissEffect, LayoutOverlayEvent};
 use crate::state::LayoutUiState;
 use crate::window::VmuxWindow;
-use bevy::ecs::system::Commands;
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::Commands;
 #[cfg(test)]
-use bevy::window::Window;
+use bevy_window::Window;
 use vmux_cef::prelude::HostWindow;
 pub use vmux_contract::layout::{
     LayoutOverlayActive, LayoutOverlayDismissRequest, LayoutOverlayOpened,
@@ -121,7 +122,7 @@ mod tests {
 
     fn app() -> App {
         let mut app = App::new();
-        app.add_plugins(MinimalPlugins)
+        app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
             .add_systems(PreUpdate, adopt_window_overlays);
         app
     }
@@ -180,7 +181,10 @@ mod tests {
     #[test]
     fn fixed_popup_keeps_its_source_window_when_another_window_is_focused() {
         let mut app = App::new();
-        app.add_plugins((MinimalPlugins, LayoutOverlayPlugin));
+        app.add_plugins((
+            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+            LayoutOverlayPlugin,
+        ));
         let source = app.world_mut().spawn(Window::default()).id();
         let focused = app
             .world_mut()
@@ -220,9 +224,12 @@ mod tests {
         }
 
         let mut app = App::new();
-        app.add_plugins((MinimalPlugins, LayoutOverlayPlugin))
-            .init_resource::<DismissRevisions>()
-            .add_observer(record);
+        app.add_plugins((
+            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+            LayoutOverlayPlugin,
+        ))
+        .init_resource::<DismissRevisions>()
+        .add_observer(record);
         let layout = app
             .world_mut()
             .spawn(LayoutOverlayDismissRevision::default())

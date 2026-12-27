@@ -59,7 +59,7 @@ rkyv = { workspace = true }
 ron = { workspace = true, optional = true }
 serde = { workspace = true }
 serde_json = { workspace = true, optional = true }
-tracing = "0.1"
+tracing = { workspace = true }
 uuid = { workspace = true, optional = true }
 vmux_api = { version = "=0.0.35", path = "../../../sdk/vmux_api", features = ["product"] }
 vmux_contract = { version = "=0.0.35", path = "../../vmux_contract", features = ["host", "product"] }

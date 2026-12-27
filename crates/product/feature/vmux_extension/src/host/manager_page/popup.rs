@@ -1,4 +1,6 @@
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_window::prelude::*;
 use vmux_api::extension::{
     ExtRow, ExtensionPopupAnchor, ExtensionPopupBoundsRequest, ExtensionPopupCloseRequest,
     ExtensionPopupEvent, ExtensionPopupOpenRequest,
@@ -75,7 +77,7 @@ pub(crate) struct CloseRequest {
     pub(crate) window_id: i32,
 }
 
-#[derive(bevy::ecs::system::SystemParam)]
+#[derive(bevy_ecs::system::SystemParam)]
 struct PopupLookup<'w, 's> {
     layouts: Query<'w, 's, (Entity, Option<&'static HostWindow>), With<LayoutCef>>,
     host_windows: Query<'w, 's, &'static HostWindow>,

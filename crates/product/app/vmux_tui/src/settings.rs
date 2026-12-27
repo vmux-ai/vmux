@@ -1,4 +1,4 @@
-use bevy::prelude::Component;
+use bevy_ecs::prelude::Component;
 use vmux_setting::state::SettingsSelectOption;
 
 pub use input::SettingsKeyPress;

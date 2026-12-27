@@ -1,6 +1,8 @@
-use bevy::ecs::relationship::Relationship;
-use bevy::prelude::*;
-use bevy::window::PrimaryWindow;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::relationship::Relationship;
+use bevy_window::PrimaryWindow;
+use bevy_window::prelude::*;
 use vmux_api::protocol::{ClientMessage, ProcessId};
 use vmux_ecs::ComputeFocusSet;
 use vmux_ecs::layout::stack::FocusedStack;
@@ -63,14 +65,17 @@ fn report(
 mod tests {
     use super::*;
     use crate::Terminal;
-    use bevy::ecs::message::Messages;
+    use bevy_ecs::message::Messages;
     use vmux_ecs::layout::stack::{ActiveStack, Stack};
 
     #[test]
     fn focus_reporting_sends_csi_i_and_csi_o_on_focus_transitions() {
         let mut app = App::new();
-        app.add_plugins((MinimalPlugins, FocusReportingPlugin))
-            .add_message::<ServiceRequest>();
+        app.add_plugins((
+            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+            FocusReportingPlugin,
+        ))
+        .add_message::<ServiceRequest>();
         let stack_a = app.world_mut().spawn(Stack::default()).id();
         let stack_b = app.world_mut().spawn(Stack::default()).id();
         let pid_a = ProcessId::new();

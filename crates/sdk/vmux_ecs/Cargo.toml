@@ -37,7 +37,7 @@ host = [
 ]
 
 [dependencies]
-bevy_app = { workspace = true }
+bevy_app = { workspace = true, features = ["reflect_auto_register"] }
 bevy_asset = { workspace = true, optional = true }
 bevy_ecs = { workspace = true }
 bevy_input = { workspace = true, features = ["keyboard", "mouse"], optional = true }

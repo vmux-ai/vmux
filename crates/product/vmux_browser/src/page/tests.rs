@@ -1,6 +1,6 @@
 use super::resolve::{PageOpenTargetResolver, PageResolvePlugin, ResolvedOpenTarget};
 use super::*;
-use bevy::ecs::system::SystemState;
+use bevy_ecs::system::SystemState;
 use vmux_cef::core::prelude::WebviewRendererTerminatedEvent;
 use vmux_ecs::layout::pane::Pane;
 use vmux_ecs::layout::stack::{ActiveStack, Stack};
@@ -47,7 +47,10 @@ fn active_target_never_reuses_a_retiring_stack() {
 #[test]
 fn latest_same_frame_page_open_owns_restore() {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, PageResolvePlugin));
+    app.add_plugins((
+        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+        PageResolvePlugin,
+    ));
     let stack = app.world_mut().spawn((Stack::default(), PageRestore)).id();
     for url in ["vmux://sessions/first", "vmux://sessions/second"] {
         app.world_mut().write_message(PageOpenRequest {
@@ -70,7 +73,10 @@ fn latest_same_frame_page_open_owns_restore() {
 #[test]
 fn superseded_task_does_not_remove_a_newer_restore_owner() {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, PageResolvePlugin));
+    app.add_plugins((
+        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+        PageResolvePlugin,
+    ));
     let stale = PageOpenId::new();
     let current = PageOpenId::new();
     let stack = app
@@ -96,7 +102,10 @@ fn superseded_task_does_not_remove_a_newer_restore_owner() {
 #[test]
 fn page_open_is_canceled_when_its_stack_is_gone() {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, PageResolvePlugin));
+    app.add_plugins((
+        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+        PageResolvePlugin,
+    ));
     let task = app
         .world_mut()
         .spawn(PageOpenTask {
@@ -122,7 +131,10 @@ fn page_open_is_canceled_when_its_stack_is_gone() {
 #[test]
 fn page_open_is_canceled_when_its_navigation_is_missing() {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, PageResolvePlugin));
+    app.add_plugins((
+        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+        PageResolvePlugin,
+    ));
     let stack = app.world_mut().spawn(Stack::default()).id();
     let task = app
         .world_mut()
@@ -149,7 +161,7 @@ fn page_open_is_canceled_when_its_navigation_is_missing() {
 #[test]
 fn page_open_snapshot_waits_for_its_requested_surface() {
     let mut app = App::new();
-    app.add_plugins(MinimalPlugins)
+    app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
         .add_message::<PendingNavigationUpdate>()
         .add_message::<vmux_transport::ServiceRequest>()
         .add_systems(Update, respond_open_tasks);
@@ -231,8 +243,12 @@ fn renderer_recovery_resets_after_a_stable_window() {
 fn exhausted_renderer_under_non_stack_parent_does_not_attach_error_page() {
     let (tx, rx) = vmux_channel::ChannelSender::unbounded();
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, vmux_ecs::time::TimePlugin, PagePlugin))
-        .insert_resource(WebviewRendererTerminatedReceiver(rx.0));
+    app.add_plugins((
+        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+        vmux_ecs::time::TimePlugin,
+        PagePlugin,
+    ))
+    .insert_resource(WebviewRendererTerminatedReceiver(rx.0));
 
     let non_stack_parent = app.world_mut().spawn_empty().id();
     let webview = app
@@ -241,7 +257,7 @@ fn exhausted_renderer_under_non_stack_parent_does_not_attach_error_page() {
             ChildOf(non_stack_parent),
             PageMetadata {
                 url: "https://example.com".into(),
-                ..default()
+                ..Default::default()
             },
         ))
         .id();
@@ -274,7 +290,11 @@ fn exhausted_renderer_under_non_stack_parent_does_not_attach_error_page() {
 #[test]
 fn cef_attach_request_for_despawned_stack_does_not_panic_or_spawn_browser() {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, vmux_ecs::time::TimePlugin, PagePlugin));
+    app.add_plugins((
+        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+        vmux_ecs::time::TimePlugin,
+        PagePlugin,
+    ));
 
     let stack = app.world_mut().spawn(Stack::default()).id();
     app.world_mut().entity_mut(stack).despawn();

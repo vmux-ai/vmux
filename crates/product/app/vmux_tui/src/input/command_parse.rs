@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use bevy::prelude::Entity;
+use bevy_ecs::prelude::Entity;
 use vmux_command::CommandInvocation;
 
 use crate::platform::{Host, WorkspacePlatform};

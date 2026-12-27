@@ -1,6 +1,7 @@
 use std::time::{Duration, Instant};
 
-use bevy::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_log::prelude::*;
 use vmux_page::{PlatformWebView, SiblingOrder, WryWebView};
 
 use crate::present::{FocusRing, PaneFrame};

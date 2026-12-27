@@ -1,6 +1,7 @@
-use bevy::ecs::system::Commands;
-use bevy::prelude::Changed;
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::Changed;
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::Commands;
 
 use crate::cef::LayoutCef;
 use crate::event::{PaneTreeState, SideSheetPane, SideSheetState, StackRevealTarget};

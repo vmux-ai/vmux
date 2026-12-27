@@ -262,7 +262,7 @@ impl LegacyToolsMigration<'_> {
             Ok(legacy) => legacy,
             Err(failure) if strict => return Err(failure),
             Err(failure) => {
-                bevy::log::warn!("{failure}");
+                bevy_log::warn!("{failure}");
                 return Ok(());
             }
         };
@@ -278,7 +278,7 @@ impl LegacyToolsMigration<'_> {
         let mut backup = legacy_source.as_os_str().to_os_string();
         backup.push(".migrated");
         if let Err(error) = LocalFs(legacy_source).rename(Path::new(&backup)) {
-            bevy::log::warn!(
+            bevy_log::warn!(
                 "failed to rename migrated legacy manifest {}: {error}",
                 legacy_source.display()
             );
@@ -299,7 +299,7 @@ impl McpConfigMerge<'_> {
         ) {
             Ok(Some(parsed)) if parsed.version == 1 => parsed,
             Ok(Some(parsed)) => {
-                bevy::log::warn!(
+                bevy_log::warn!(
                     "existing {} has unsupported version {}; skipping legacy MCP migration",
                     mcp_path.display(),
                     parsed.version
@@ -311,14 +311,14 @@ impl McpConfigMerge<'_> {
                 servers: BTreeMap::new(),
             },
             Err(FileCodecError::Decode(error) | FileCodecError::Encode(error)) => {
-                bevy::log::warn!(
+                bevy_log::warn!(
                     "existing {} is unreadable ({error}); skipping legacy MCP migration",
                     mcp_path.display()
                 );
                 return;
             }
             Err(FileCodecError::Io(error)) => {
-                bevy::log::warn!(
+                bevy_log::warn!(
                     "failed to read {} ({error}); skipping legacy MCP migration",
                     mcp_path.display()
                 );
@@ -358,10 +358,10 @@ impl McpConfigMerge<'_> {
         }) {
             match error {
                 FileCodecError::Io(error) => {
-                    bevy::log::warn!("failed to write migrated {}: {error}", mcp_path.display());
+                    bevy_log::warn!("failed to write migrated {}: {error}", mcp_path.display());
                 }
                 FileCodecError::Encode(error) | FileCodecError::Decode(error) => {
-                    bevy::log::warn!("failed to encode migrated mcp.ron: {error}");
+                    bevy_log::warn!("failed to encode migrated mcp.ron: {error}");
                 }
             }
         }

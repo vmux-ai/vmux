@@ -1,5 +1,6 @@
-use bevy::ecs::system::RunSystemOnce;
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::RunSystemOnce;
 use vmux_api::ProcessId;
 use vmux_api::target::TargetSpec;
 

@@ -1,4 +1,6 @@
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_state::prelude::*;
 use vmux_capture::recording::{
     CaptureRecordingFinishRequest, CaptureRecordingPauseRequest, CaptureRecordingResumeRequest,
     RecordingStatus,
@@ -41,7 +43,7 @@ impl Plugin for RecordingTrayPlugin {
 
     fn finish(&self, app: &mut App) {
         assert!(
-            app.is_plugin_added::<bevy::state::app::StatesPlugin>(),
+            app.is_plugin_added::<bevy_state::app::StatesPlugin>(),
             "RecordingTrayPlugin requires StatesPlugin"
         );
     }
@@ -235,7 +237,7 @@ fn apply_paused(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bevy::ecs::message::Messages;
+    use bevy_ecs::message::Messages;
     use vmux_command::{CommandInvocation, CommandRuntimePlugin};
     use vmux_i18n::Locale;
     use vmux_window::tray::TrayItemSelected;
@@ -244,7 +246,7 @@ mod tests {
     fn recording_tray_contribution_routes_pause_command() {
         let mut app = App::new();
         app.add_plugins((
-            bevy::state::app::StatesPlugin,
+            bevy_state::app::StatesPlugin,
             CommandRuntimePlugin,
             RecordingTrayPlugin,
         ))
@@ -274,7 +276,7 @@ mod tests {
     fn recording_tray_transitions_emit_icon_and_item_updates_on_enter() {
         let mut app = App::new();
         app.add_plugins((
-            bevy::state::app::StatesPlugin,
+            bevy_state::app::StatesPlugin,
             CommandRuntimePlugin,
             RecordingTrayPlugin,
         ))

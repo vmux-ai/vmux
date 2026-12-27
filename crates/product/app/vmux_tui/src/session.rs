@@ -1,7 +1,9 @@
 use std::time::{Duration, Instant};
 
-use bevy::prelude::*;
-use bevy::window::PrimaryWindow;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_window::PrimaryWindow;
+use bevy_window::prelude::*;
 use vmux_flex::Node;
 use vmux_layout::PaneSize;
 use vmux_layout::pane::Pane;
@@ -89,7 +91,7 @@ impl Plugin for TuiSessionPlugin {
                 PreUpdate,
                 (SessionSet::Poll, SessionSet::Input, SessionSet::Resize)
                     .chain()
-                    .before(bevy::input::InputSystems),
+                    .before(bevy_input::InputSystems),
             )
             .add_systems(
                 Startup,

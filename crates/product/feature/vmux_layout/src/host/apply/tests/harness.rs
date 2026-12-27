@@ -9,7 +9,7 @@ use crate::protocol as proto;
 use crate::stack::Stack;
 use crate::tab::Tab as LayoutTab;
 
-use bevy::ecs::message::Messages;
+use bevy_ecs::message::Messages;
 
 pub(super) struct ApplyHarness {
     pub(super) app: App,
@@ -22,7 +22,7 @@ pub(super) struct ApplyHarness {
 impl ApplyHarness {
     pub(super) fn new() -> Self {
         let mut app = App::new();
-        app.add_plugins(MinimalPlugins);
+        app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin));
         Self::install(&mut app);
         let space = app
             .world_mut()
@@ -63,11 +63,11 @@ impl ApplyHarness {
                     Some(&NodeKind::Pane.id(self.pane.to_bits())),
                     vec![StackDto {
                         id: Some(NodeKind::Stack.id(self.stack.to_bits())),
-                        ..default()
+                        ..Default::default()
                     }],
                 ),
             }],
-            focused: default(),
+            focused: Default::default(),
         }
     }
 

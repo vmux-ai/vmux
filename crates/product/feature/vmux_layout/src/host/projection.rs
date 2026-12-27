@@ -1,9 +1,10 @@
 use std::collections::HashSet;
 use vmux_flex::prelude::LayoutSystems;
 
-use bevy::ecs::system::Commands;
-use bevy::prelude::Changed;
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::Changed;
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::Commands;
 use vmux_api::bookmark::{
     BookmarkFolderChoice, BookmarkFolderRow, BookmarkNode, BookmarkRow, BookmarkStateEvent,
 };
@@ -95,7 +96,7 @@ impl Plugin for LayoutUiProjectionPlugin {
         ))
         .add_systems(
             PostUpdate,
-            bevy::ecs::schedule::ApplyDeferred.in_set(LayoutUiProjectionSet::SourceFlush),
+            bevy_ecs::schedule::ApplyDeferred.in_set(LayoutUiProjectionSet::SourceFlush),
         )
         .add_systems(
             PostUpdate,
@@ -107,7 +108,7 @@ impl Plugin for LayoutUiProjectionPlugin {
         )
         .add_systems(
             PostUpdate,
-            bevy::ecs::schedule::ApplyDeferred.in_set(LayoutUiProjectionSet::DeriveFlush),
+            bevy_ecs::schedule::ApplyDeferred.in_set(LayoutUiProjectionSet::DeriveFlush),
         )
         .add_systems(
             PostUpdate,

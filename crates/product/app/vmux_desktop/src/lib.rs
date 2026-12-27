@@ -1,4 +1,5 @@
-use bevy::prelude::*;
+use bevy_app::PluginGroupBuilder;
+use bevy_app::prelude::*;
 
 pub use bookmark_defaults::BookmarkDefaultsSyncPlugin;
 pub use boot_status::BootStatusPlugin;
@@ -48,21 +49,41 @@ mod tray;
 pub mod updater;
 mod window;
 
+struct DesktopCorePlugins;
+
+impl PluginGroup for DesktopCorePlugins {
+    fn build(self) -> PluginGroupBuilder {
+        let group = PluginGroupBuilder::start::<Self>()
+            .add(bevy_app::PanicHandlerPlugin)
+            .add(bevy_log::LogPlugin::default())
+            .add(bevy_app::TaskPoolPlugin::default())
+            .add(bevy_time::TimePlugin)
+            .add(bevy_transform::TransformPlugin)
+            .add(bevy_input::InputPlugin)
+            .add(bevy_window::WindowPlugin::default())
+            .add(bevy_a11y::AccessibilityPlugin);
+        <DesktopHost as platform::DesktopPlatform>::add_ctrl_c_handler(group)
+            .add(bevy_asset::AssetPlugin::default())
+            .add(bevy_winit::WinitPlugin::default())
+            .add(bevy_state::app::StatesPlugin)
+    }
+}
+
 pub struct VmuxDesktopPlugin;
 
 impl Plugin for VmuxDesktopPlugin {
     fn build(&self, app: &mut App) {
         let diagnostics = vmux_window::DiagnosticsConfig::default();
-        let winit_settings = bevy::winit::WinitSettings::from(vmux_window::ReactiveWakeRequest {
+        let winit_settings = bevy_winit::WinitSettings::from(vmux_window::ReactiveWakeRequest {
             policy: vmux_window::ReactiveWakePolicy::DEFAULT,
             mode: vmux_window::ReactiveWakeMode::FOREGROUND,
         });
         app.insert_resource(winit_settings)
             .insert_resource(diagnostics.clone())
             .add_plugins((
-                DefaultPlugins
+                DesktopCorePlugins
                     .set(window::DesktopWindow::primary_plugin())
-                    .set(bevy::log::LogPlugin::from(&diagnostics)),
+                    .set(bevy_log::LogPlugin::from(&diagnostics)),
                 vmux_window::DiagnosticsPlugin::new(diagnostics.with_log_plugin(false)),
                 vmux_app::DesktopAppPlugins,
                 DesktopPluginGroup,
@@ -73,8 +94,9 @@ impl Plugin for VmuxDesktopPlugin {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bevy::ecs::schedule::{ScheduleLabel, Schedules};
-    use bevy::window::{ExitCondition, MonitorSelection, WindowPosition};
+    use bevy_ecs::prelude::*;
+    use bevy_ecs::schedule::{ScheduleLabel, Schedules};
+    use bevy_window::{ExitCondition, MonitorSelection, WindowPosition};
     use vmux_cef::prelude::{CefSystems, IpcPlugin, UiEventSystems};
 
     fn cef_create_probe() {}
@@ -146,18 +168,22 @@ mod tests {
                     ..Default::default()
                 });
             }
-            app.add_plugins(DefaultPlugins.build().disable::<bevy::winit::WinitPlugin>())
-                .add_plugins(IpcPlugin)
-                .add_plugins(desktop_plugins)
-                .add_message::<HideAllWindowsRequest>()
-                .add_plugins((WindowPlugin, vmux_browser::BrowserSchedulePlugin))
-                .add_systems(
-                    Update,
-                    (
-                        ui_event_flush_probe.in_set(UiEventSystems::Flush),
-                        cef_create_probe.in_set(CefSystems::CreateAndResize),
-                    ),
-                );
+            app.add_plugins(
+                DesktopCorePlugins
+                    .build()
+                    .disable::<bevy_winit::WinitPlugin>(),
+            )
+            .add_plugins(IpcPlugin)
+            .add_plugins(desktop_plugins)
+            .add_message::<HideAllWindowsRequest>()
+            .add_plugins((WindowPlugin, vmux_browser::BrowserSchedulePlugin))
+            .add_systems(
+                Update,
+                (
+                    ui_event_flush_probe.in_set(UiEventSystems::Flush),
+                    cef_create_probe.in_set(CefSystems::CreateAndResize),
+                ),
+            );
             for label in [
                 ScheduleLabel::intern(&First),
                 ScheduleLabel::intern(&PreUpdate),
@@ -195,10 +221,10 @@ mod tests {
                 });
             }
             app.add_plugins(
-                DefaultPlugins
+                DesktopCorePlugins
                     .build()
-                    .disable::<bevy::winit::WinitPlugin>()
-                    .disable::<bevy::log::LogPlugin>(),
+                    .disable::<bevy_winit::WinitPlugin>()
+                    .disable::<bevy_log::LogPlugin>(),
             )
             .add_plugins(IpcPlugin)
             .add_plugins(desktop_plugins)
@@ -206,7 +232,7 @@ mod tests {
             assert!(app.is_plugin_added::<vmux_ecs::ErrorHandlerPlugin>());
             assert!(
                 app.world()
-                    .contains_resource::<bevy::ecs::error::FallbackErrorHandler>()
+                    .contains_resource::<bevy_ecs::error::FallbackErrorHandler>()
             );
             assert!(app.is_plugin_added::<vmux_acp::AcpPlugin>());
             assert!(app.is_plugin_added::<vmux_mcp::McpPlugin>());

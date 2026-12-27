@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 
-use bevy::ecs::system::SystemParam;
-use bevy::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemParam;
 use vmux_ecs::{OperationBundle, PageMetadata, UiStateWrite};
 use vmux_git::GitUrl;
 use vmux_git::state::{GitUiState, GitWorkspaceChanged};

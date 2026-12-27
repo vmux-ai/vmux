@@ -1,6 +1,7 @@
-use bevy::app::{App, Plugin, Update};
-use bevy::prelude::*;
-use bevy::tasks::{IoTaskPool, Task};
+use bevy_app::{App, Plugin, Update};
+use bevy_ecs::prelude::*;
+use bevy_log::prelude::*;
+use bevy_tasks::{IoTaskPool, Task};
 use vmux_api::mcp::McpLinkOpenRequest;
 use vmux_ecs::{JobWake, PageOpenRequest, PageOpenTarget, TaskPoll, UiEvent};
 
@@ -74,7 +75,7 @@ fn open(
 
 fn start(
     requests: Query<(Entity, &ExternalLink), Without<ExternalLinkTask>>,
-    proxy: Option<Res<bevy::winit::EventLoopProxyWrapper>>,
+    proxy: Option<Res<bevy_winit::EventLoopProxyWrapper>>,
     mut commands: Commands,
 ) {
     for (entity, link) in &requests {
@@ -85,7 +86,7 @@ fn start(
             .insert(ExternalLinkTask(IoTaskPool::get().spawn(async move {
                 let result = Platform::open_external_url(&url);
                 if let Some(wake) = wake {
-                    let _ = wake.send_event(bevy::winit::WinitUserEvent::WakeUp);
+                    let _ = wake.send_event(bevy_winit::WinitUserEvent::WakeUp);
                 }
                 result
             })));

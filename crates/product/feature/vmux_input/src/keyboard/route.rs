@@ -6,8 +6,11 @@ use crate::{
     ConsumesNativeKey, KeyboardContext, KeyboardContextSet, NativeKey, NativeKeyCapture,
     NativeKeyClaimSet, NativeKeyInput, NativeKeyInputSet, PassesNativeKey,
 };
-use bevy::ecs::system::SystemParam;
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemParam;
+use bevy_input::prelude::*;
+use bevy_window::prelude::*;
 use std::collections::HashSet;
 use std::time::{Duration, Instant};
 use vmux_api::input::KeyModifiers;

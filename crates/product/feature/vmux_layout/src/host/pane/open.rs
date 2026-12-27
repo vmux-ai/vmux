@@ -1,4 +1,4 @@
-use bevy::prelude::*;
+use bevy_app::prelude::*;
 pub use vmux_ecs::layout::pane::OpenBesideRequest;
 
 pub(super) use beside::BesideOpenPlugin;

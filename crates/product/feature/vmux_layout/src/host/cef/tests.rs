@@ -160,7 +160,7 @@ fn record(trigger: On<vmux_ecs::UiEmitEvent>, mut delivered: ResMut<DeliveredLay
 fn layout_surface_delivers_state_through_its_authoritative_channel() {
     let mut app = App::new();
     app.add_plugins((
-        MinimalPlugins,
+        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
         vmux_ecs::UiIpcPlugin,
         vmux_ecs::UiStatePlugin::<crate::state::LayoutUiState>::default(),
     ))
@@ -199,7 +199,7 @@ fn layout_surface_delivers_state_through_its_authoritative_channel() {
 #[test]
 fn updates_matching_url_meta() {
     let mut app = App::new();
-    app.add_plugins(MinimalPlugins)
+    app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
         .add_plugins(PrimitivesPlugin)
         .add_systems(Update, mirror_metadata_to_url);
 
@@ -207,7 +207,7 @@ fn updates_matching_url_meta() {
         Url,
         PageMetadata {
             url: "https://example.com".into(),
-            ..default()
+            ..Default::default()
         },
         VisitCount(1),
         LastVisitedAt(0),
@@ -239,7 +239,7 @@ fn updates_matching_url_meta() {
 #[test]
 fn skips_empty_tab_url() {
     let mut app = App::new();
-    app.add_plugins(MinimalPlugins)
+    app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
         .add_plugins(PrimitivesPlugin)
         .add_systems(Update, mirror_metadata_to_url);
 
@@ -248,7 +248,7 @@ fn skips_empty_tab_url() {
         PageMetadata {
             url: "https://example.com".into(),
             title: "old".into(),
-            ..default()
+            ..Default::default()
         },
         VisitCount(1),
         LastVisitedAt(0),
@@ -258,7 +258,7 @@ fn skips_empty_tab_url() {
     app.world_mut().spawn(PageMetadata {
         url: "".into(),
         title: "new".into(),
-        ..default()
+        ..Default::default()
     });
 
     app.update();

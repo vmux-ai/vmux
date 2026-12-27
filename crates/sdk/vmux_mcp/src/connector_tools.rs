@@ -1,6 +1,7 @@
-use bevy::app::{App, Plugin};
-use bevy::prelude::*;
-use bevy::tasks::{IoTaskPool, Task};
+use bevy_app::prelude::*;
+use bevy_app::{App, Plugin};
+use bevy_ecs::prelude::*;
+use bevy_tasks::{IoTaskPool, Task};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use vmux_api::protocol::{
@@ -123,7 +124,7 @@ fn list(
     mut requests: PopulatedMessageReader<ToolQueryMessage<AgentConnectorTools>>,
     contexts: Query<(&ProcessId, &ConnectorAccess)>,
     credentials: Query<&McpCredentials>,
-    proxy: Option<Res<bevy::winit::EventLoopProxyWrapper>>,
+    proxy: Option<Res<bevy_winit::EventLoopProxyWrapper>>,
     mut replies: MessageWriter<ServiceRequest>,
     mut commands: Commands,
 ) {
@@ -178,7 +179,7 @@ fn list(
                     .list_tools()
                     .map(|value| value.to_string());
                 if let Some(wake) = wake {
-                    let _ = wake.send_event(bevy::winit::WinitUserEvent::WakeUp);
+                    let _ = wake.send_event(bevy_winit::WinitUserEvent::WakeUp);
                 }
                 result
             }),
@@ -190,7 +191,7 @@ fn invoke(
     mut requests: PopulatedMessageReader<ToolQueryMessage<AgentConnectorCall>>,
     contexts: Query<(&ProcessId, &ConnectorAccess)>,
     credentials: Query<&McpCredentials>,
-    proxy: Option<Res<bevy::winit::EventLoopProxyWrapper>>,
+    proxy: Option<Res<bevy_winit::EventLoopProxyWrapper>>,
     mut replies: MessageWriter<ServiceRequest>,
     mut commands: Commands,
 ) {
@@ -248,7 +249,7 @@ fn invoke(
                         .map(|value| value.to_string())
                 })();
                 if let Some(wake) = wake {
-                    let _ = wake.send_event(bevy::winit::WinitUserEvent::WakeUp);
+                    let _ = wake.send_event(bevy_winit::WinitUserEvent::WakeUp);
                 }
                 result
             }),

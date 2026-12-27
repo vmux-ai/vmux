@@ -1,7 +1,8 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use vmux_ecs::{OperationBundle, OperationRetained, OperationState, OperationTarget};
 
 use crate::dotfiles::ImportDotfiles;
@@ -161,7 +162,7 @@ struct CleanupFailed(String);
 #[derive(Component)]
 struct RetryDelay(Duration);
 #[derive(Component)]
-struct RetryAlarm(bevy::tasks::Task<()>);
+struct RetryAlarm(bevy_tasks::Task<()>);
 
 fn accept(
     requests: Query<

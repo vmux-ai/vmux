@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
-use bevy::prelude::*;
+use bevy_ecs::prelude::*;
 
 use super::local_fs::LocalFs;
 use super::write::{ManifestReceipt, ManifestReceiptOps};

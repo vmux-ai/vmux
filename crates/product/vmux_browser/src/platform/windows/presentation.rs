@@ -1,9 +1,11 @@
 use std::ffi::c_void;
 use std::ptr::from_mut;
 
-use bevy::ecs::system::NonSendMarker;
-use bevy::input::mouse::MouseWheel;
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::NonSendMarker;
+use bevy_input::mouse::MouseWheel;
+use bevy_window::prelude::*;
 use vmux_ecs::layout::window::FocusedWindow;
 
 use super::super::win32_codec::{

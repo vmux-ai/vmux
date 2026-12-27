@@ -1,6 +1,6 @@
 use std::collections::{HashMap, HashSet};
 
-use bevy::prelude::Entity;
+use bevy_ecs::prelude::Entity;
 use vmux_ecs::OperationTargetRevision;
 
 use crate::protocol::{LayoutNode, NodeKind};

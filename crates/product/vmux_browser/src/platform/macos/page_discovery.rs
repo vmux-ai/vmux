@@ -1,7 +1,9 @@
-use bevy::ecs::archetype::ArchetypeId;
-use bevy::ecs::relationship::Relationship;
-use bevy::ecs::world::EntityRef;
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::archetype::ArchetypeId;
+use bevy_ecs::prelude::*;
+use bevy_ecs::relationship::Relationship;
+use bevy_ecs::world::EntityRef;
+use bevy_time::prelude::*;
 use vmux_cef::prelude::HostWindow;
 use vmux_ecs::PageMetadata;
 use vmux_ecs::layout::surface::{LayoutCef, SurfaceHandoff};
@@ -82,11 +84,11 @@ impl PageClaim {
 #[derive(Default)]
 pub(crate) struct PageDiscovery {
     registrations: Vec<PageRegistration>,
-    claims: bevy::ecs::entity::EntityHashMap<PageClaim>,
-    candidates: bevy::ecs::entity::EntityHashSet,
+    claims: bevy_ecs::entity::EntityHashMap<PageClaim>,
+    candidates: bevy_ecs::entity::EntityHashSet,
     pub(crate) wanted: Vec<(Entity, PageRegistration, (u8, usize), bool)>,
     pub(crate) released: Vec<Entity>,
-    retry: bevy::ecs::entity::EntityHashSet,
+    retry: bevy_ecs::entity::EntityHashSet,
 }
 
 impl PageDiscovery {
@@ -106,8 +108,8 @@ impl PageDiscovery {
         candidate: EntityRef<'_>,
         host_window: Option<Entity>,
         force: bool,
-        last_run: bevy::ecs::change_detection::Tick,
-        this_run: bevy::ecs::change_detection::Tick,
+        last_run: bevy_ecs::change_detection::Tick,
+        this_run: bevy_ecs::change_detection::Tick,
     ) -> Option<(PageRegistration, (u8, usize), bool)> {
         let entity = candidate.id();
         let archetype = candidate.archetype().id();
@@ -176,13 +178,13 @@ pub(crate) struct OpenScratch {
     pub(crate) discovery: PageDiscovery,
     page_candidates: Vec<Entity>,
     tree: Vec<Entity>,
-    seen: bevy::ecs::entity::EntityHashSet,
-    forced: bevy::ecs::entity::EntityHashSet,
-    current_active: bevy::ecs::entity::EntityHashSet,
-    pub(crate) active_waiting: bevy::ecs::entity::EntityHashSet,
+    seen: bevy_ecs::entity::EntityHashSet,
+    forced: bevy_ecs::entity::EntityHashSet,
+    current_active: bevy_ecs::entity::EntityHashSet,
+    pub(crate) active_waiting: bevy_ecs::entity::EntityHashSet,
 }
 
-#[derive(bevy::ecs::system::SystemParam)]
+#[derive(bevy_ecs::system::SystemParam)]
 struct OpenChanges<'w, 's> {
     registrations: Query<'w, 's, Ref<'static, PageRegistration>>,
     host_tree: Query<'w, 's, Entity, Or<(Changed<HostWindow>, Changed<ChildOf>)>>,
@@ -193,7 +195,7 @@ struct OpenChanges<'w, 's> {
     removed_parents: RemovedComponents<'w, 's, ChildOf>,
     removed_hosted: RemovedComponents<'w, 's, HostsPage>,
     removed_layout: RemovedComponents<'w, 's, LayoutCef>,
-    ticks: bevy::ecs::system::SystemChangeTick,
+    ticks: bevy_ecs::system::SystemChangeTick,
 }
 
 fn mark_candidate_added<C: Component>(event: On<Add<C>>, mut commands: Commands) {
@@ -209,7 +211,7 @@ fn discover_claims(
         Query<
             EntityRef,
             (
-                Without<bevy::ecs::resource::IsResource>,
+                Without<bevy_ecs::resource::IsResource>,
                 Without<OpenScratch>,
             ),
         >,
@@ -218,7 +220,7 @@ fn discover_claims(
             EntityRef,
             (
                 Or<(With<HostsPage>, With<LayoutCef>)>,
-                Without<bevy::ecs::resource::IsResource>,
+                Without<bevy_ecs::resource::IsResource>,
                 Without<OpenScratch>,
             ),
         >,
@@ -337,7 +339,7 @@ impl OpenChanges<'_, '_> {
             Query<
                 EntityRef,
                 (
-                    Without<bevy::ecs::resource::IsResource>,
+                    Without<bevy_ecs::resource::IsResource>,
                     Without<OpenScratch>,
                 ),
             >,
@@ -346,7 +348,7 @@ impl OpenChanges<'_, '_> {
                 EntityRef,
                 (
                     Or<(With<HostsPage>, With<LayoutCef>)>,
-                    Without<bevy::ecs::resource::IsResource>,
+                    Without<bevy_ecs::resource::IsResource>,
                     Without<OpenScratch>,
                 ),
             >,

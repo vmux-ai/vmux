@@ -14,7 +14,7 @@ use super::harness::ApplyHarness;
 #[test]
 fn apply_closes_are_scoped_to_active_space() {
     let mut app = App::new();
-    app.add_plugins(MinimalPlugins);
+    app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin));
     let space_a = app
         .world_mut()
         .spawn((crate::space::Space, vmux_ecs::Active))
@@ -224,7 +224,7 @@ fn validate_rejects_flex_weights_length_mismatch() {
 #[test]
 fn updating_split_direction_changes_component() {
     let mut app = App::new();
-    app.add_plugins(MinimalPlugins);
+    app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin));
     let tab = app
         .world_mut()
         .spawn(LayoutTab {
@@ -269,7 +269,7 @@ fn updating_split_direction_changes_component() {
 #[test]
 fn updating_flex_weights_writes_pane_size_flex_grow() {
     let mut app = App::new();
-    app.add_plugins(MinimalPlugins);
+    app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin));
     let tab = app
         .world_mut()
         .spawn(LayoutTab {
@@ -331,7 +331,7 @@ fn updating_flex_weights_writes_pane_size_flex_grow() {
 #[test]
 fn moves_pane_to_new_parent() {
     let mut app = App::new();
-    app.add_plugins(MinimalPlugins);
+    app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin));
     let tab = app
         .world_mut()
         .spawn(LayoutTab {
@@ -395,7 +395,7 @@ fn moves_pane_to_new_parent() {
 #[test]
 fn moves_stack_to_new_tab_reparents_it() {
     let mut app = App::new();
-    app.add_plugins(MinimalPlugins)
+    app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
         .add_message::<crate::TerminalLayoutSpawnRequest>()
         .add_message::<PageOpenRequest>();
     let tab = app
@@ -461,7 +461,7 @@ fn moves_stack_to_new_tab_reparents_it() {
 #[test]
 fn snapshot_active_tab_becomes_most_recently_activated() {
     let mut app = App::new();
-    app.add_plugins(MinimalPlugins)
+    app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
         .add_message::<crate::TerminalLayoutSpawnRequest>()
         .add_message::<PageOpenRequest>();
     let active_tab = app
@@ -533,7 +533,7 @@ fn snapshot_active_tab_becomes_most_recently_activated() {
 #[test]
 fn new_tab_parented_as_sibling_of_existing() {
     let mut app = App::new();
-    app.add_plugins(MinimalPlugins)
+    app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
         .add_message::<crate::TerminalLayoutSpawnRequest>()
         .add_message::<PageOpenRequest>();
     let main = app.world_mut().spawn_empty().id();
@@ -599,7 +599,7 @@ fn new_tab_parented_as_sibling_of_existing() {
 #[test]
 fn omitting_pane_from_snapshot_closes_it() {
     let mut app = App::new();
-    app.add_plugins(MinimalPlugins);
+    app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin));
     let tab = app
         .world_mut()
         .spawn(LayoutTab {
@@ -651,7 +651,7 @@ fn omitting_pane_from_snapshot_closes_it() {
 #[test]
 fn apply_returns_error_for_stale_tab_id_does_not_panic() {
     let mut app = App::new();
-    app.add_plugins(MinimalPlugins)
+    app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
         .add_message::<crate::TerminalLayoutSpawnRequest>()
         .add_message::<PageOpenRequest>();
 
@@ -694,7 +694,7 @@ fn apply_returns_error_for_stale_tab_id_does_not_panic() {
 #[test]
 fn submitting_new_tab_id_none_spawns_stack_entity() {
     let mut app = App::new();
-    app.add_plugins(MinimalPlugins)
+    app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
         .add_message::<crate::TerminalLayoutSpawnRequest>()
         .add_message::<PageOpenRequest>();
 

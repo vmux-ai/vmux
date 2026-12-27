@@ -1,5 +1,6 @@
-use bevy::ecs::system::Commands;
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::Commands;
 use vmux_cef::prelude::WebviewSource;
 use vmux_ecs::JobWake;
 use vmux_ecs::page::PageReady;

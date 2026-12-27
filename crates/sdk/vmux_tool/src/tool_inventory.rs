@@ -1,4 +1,5 @@
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use vmux_ecs::{EntityTarget, OperationState, OperationTarget};
 use vmux_feature::manifest::{FeatureId, FeatureManifest};
 
@@ -224,7 +225,7 @@ struct ImportRejected(String);
 #[derive(Component)]
 struct ImportOutcome(Result<String, String>);
 
-#[derive(bevy::ecs::system::SystemParam)]
+#[derive(bevy_ecs::system::SystemParam)]
 struct ImportWitness<'w, 's> {
     requests: Query<
         'w,

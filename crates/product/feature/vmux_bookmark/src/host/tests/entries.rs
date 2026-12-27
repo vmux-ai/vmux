@@ -1,5 +1,5 @@
-use bevy::ecs::relationship::Relationship;
-use bevy::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::relationship::Relationship;
 use vmux_api::PageIcon;
 use vmux_ecs::page::PageManifest;
 use vmux_ecs::{Bookmark, BookmarkOrder, Collapsed, Folder, PageMetadata, Pin, Uuid};
@@ -39,7 +39,7 @@ fn add_accepts_any_page_url() {
                 metadata: PageMetadata {
                     title: url.into(),
                     url: url.into(),
-                    ..default()
+                    ..Default::default()
                 },
                 folder: None,
             },

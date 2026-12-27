@@ -1,7 +1,7 @@
 use super::*;
-use bevy::ecs::message::Messages;
-use bevy::ecs::system::SystemState;
-use bevy::window::OnMonitor;
+use bevy_ecs::message::Messages;
+use bevy_ecs::system::SystemState;
+use bevy_window::OnMonitor;
 
 fn test_monitor(x: i32, y: i32, width: u32, height: u32) -> Monitor {
     Monitor {
@@ -17,7 +17,7 @@ fn test_monitor(x: i32, y: i32, width: u32, height: u32) -> Monitor {
 
 fn relocate_app() -> App {
     let mut app = App::new();
-    app.add_plugins(MinimalPlugins)
+    app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
         .add_systems(Update, relocate_to_live_display);
     app
 }
@@ -27,7 +27,7 @@ fn spawn_primary_window(app: &mut App, position: IVec2) -> Entity {
         .spawn((
             Window {
                 position: WindowPosition::At(position),
-                ..default()
+                ..Default::default()
             },
             PrimaryWindow,
         ))
@@ -133,7 +133,7 @@ fn new_window_command_spawns_a_full_window_request() {
 #[test]
 fn new_window_builds_its_layout_in_the_request_frame() {
     let mut app = App::new();
-    app.add_plugins(MinimalPlugins)
+    app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
         .add_message::<crate::runtime::HideAllWindowsRequest>()
         .add_plugins((vmux_layout::window::WindowLayoutPlugin, WindowPlugin));
     app.world_mut()
@@ -276,7 +276,7 @@ fn closing_the_primary_window_promotes_the_remaining_window() {
 #[test]
 fn promoted_secondary_window_keeps_capturing_geometry_and_fullscreen() {
     let mut app = App::new();
-    app.add_plugins(MinimalPlugins)
+    app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
         .add_message::<crate::runtime::HideAllWindowsRequest>()
         .add_message::<CloseVmuxWindow>()
         .add_systems(Update, (close_windows, capture_geometry).chain());
@@ -295,7 +295,7 @@ fn promoted_secondary_window_keeps_capturing_geometry_and_fullscreen() {
             Window {
                 resolution: (1024, 768).into(),
                 position: WindowPosition::At(IVec2::new(80, 120)),
-                ..default()
+                ..Default::default()
             },
             WindowFullscreen::default(),
         ))
@@ -342,12 +342,12 @@ fn promoted_secondary_window_keeps_capturing_geometry_and_fullscreen() {
 
 fn geometry_app() -> App {
     let mut app = App::new();
-    app.add_plugins(MinimalPlugins);
+    app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin));
     app.world_mut().spawn((
         Window {
             resolution: (1200, 800).into(),
             position: WindowPosition::At(IVec2::new(40, 60)),
-            ..default()
+            ..Default::default()
         },
         PrimaryWindow,
         WindowFullscreen::default(),

@@ -1,6 +1,7 @@
-use bevy::ecs::system::Commands;
-use bevy::ecs::system::SystemParam;
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::Commands;
+use bevy_ecs::system::SystemParam;
 use vmux_api::open_target::PaneDirection;
 use vmux_api::protocol::{AgentCommandResult, AgentRequestId};
 use vmux_contract::agent::{AgentCommandResponse, AgentReply};

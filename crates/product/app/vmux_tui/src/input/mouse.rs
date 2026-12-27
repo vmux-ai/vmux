@@ -1,7 +1,8 @@
-use bevy::ecs::query::QueryData;
-use bevy::ecs::system::SystemParam;
-use bevy::prelude::*;
-use bevy::window::PrimaryWindow;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::query::QueryData;
+use bevy_ecs::system::SystemParam;
+use bevy_window::PrimaryWindow;
 use vmux_api::protocol::{ClientMessage, ProcessId};
 use vmux_api::terminal::TermSelectionRange;
 use vmux_layout::SelectRequest;

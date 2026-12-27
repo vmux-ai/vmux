@@ -1,7 +1,8 @@
+use bevy_math::prelude::*;
 use std::time::{Duration, Instant};
 use vmux_ecs::time::TimePlugin;
 
-use bevy::ecs::message::Messages;
+use bevy_ecs::message::Messages;
 use vmux_cef::prelude::HostWindow;
 use vmux_ecs::LastActivatedAt;
 use vmux_ecs::page::{HostsPage, PageReady};
@@ -28,6 +29,10 @@ fn retiring_transition(
 
 fn with_retired(transition: Transition, entity: Entity) -> Transition {
     Transition::from((transition, entity))
+}
+
+fn core_plugins() -> (TaskPoolPlugin, bevy_time::TimePlugin, TimePlugin) {
+    (TaskPoolPlugin::default(), bevy_time::TimePlugin, TimePlugin)
 }
 
 #[derive(Component)]
@@ -57,7 +62,7 @@ struct NativeSelectionFixture {
 impl NativeSelectionFixture {
     fn new(tab: bool, proofs: &[bool]) -> Self {
         let mut app = App::new();
-        app.add_plugins((MinimalPlugins, TimePlugin, PresentationPlugin))
+        app.add_plugins((core_plugins(), PresentationPlugin))
             .add_systems(
                 PostUpdate,
                 present_native_fixture
@@ -219,7 +224,7 @@ fn native_reuse_cannot_release_a_blocked_surface_or_a_retiring_transition() {
 #[test]
 fn hidden_panes_clear_motion_and_restore_their_rectangle_immediately() {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, TimePlugin, PresentationPlugin));
+    app.add_plugins((core_plugins(), PresentationPlugin));
     let node = ComputedNode {
         size: Vec2::new(100.0, 80.0),
         center: Vec2::new(50.0, 40.0),
@@ -254,7 +259,7 @@ fn hidden_panes_clear_motion_and_restore_their_rectangle_immediately() {
 #[test]
 fn finishing_a_layout_transition_commits_its_final_rectangle_without_another_animation() {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, TimePlugin, PresentationPlugin));
+    app.add_plugins((core_plugins(), PresentationPlugin));
     let window = app.world_mut().spawn(LayoutTransition::finished()).id();
     let root = app
         .world_mut()
@@ -320,7 +325,7 @@ fn stack_rectangles_move_and_resize_from_the_presented_position() {
 #[test]
 fn projection_assigns_one_incoming_and_one_retained_layer() {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, TimePlugin, PresentationPlugin));
+    app.add_plugins((core_plugins(), PresentationPlugin));
     let outgoing = app.world_mut().spawn(Tab::bundle()).id();
     let incoming = app
         .world_mut()
@@ -336,7 +341,7 @@ fn projection_assigns_one_incoming_and_one_retained_layer() {
 #[test]
 fn newly_added_inactive_tab_is_hidden_without_an_active_change() {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, TimePlugin, PresentationPlugin));
+    app.add_plugins((core_plugins(), PresentationPlugin));
     app.world_mut()
         .spawn((Tab::default(), Active, Node::default(), Visibility::Visible));
     app.update();
@@ -374,7 +379,7 @@ fn replacing_a_transition_keeps_all_commit_obligations() {
 #[test]
 fn presented_successor_retires_the_outgoing_item() {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, TimePlugin, PresentationPlugin));
+    app.add_plugins((core_plugins(), PresentationPlugin));
     let outgoing = app.world_mut().spawn((Stack::default(), Retiring)).id();
     let incoming = app
         .world_mut()
@@ -406,7 +411,7 @@ fn presented_successor_retires_the_outgoing_item() {
 #[test]
 fn unpresented_successor_retains_the_outgoing_item() {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, TimePlugin, PresentationPlugin));
+    app.add_plugins((core_plugins(), PresentationPlugin));
     let outgoing = app.world_mut().spawn(Stack::default()).id();
     let incoming = app
         .world_mut()
@@ -426,7 +431,7 @@ fn unpresented_successor_retains_the_outgoing_item() {
 #[test]
 fn expired_transition_restores_the_outgoing_branch() {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, TimePlugin, PresentationPlugin));
+    app.add_plugins((core_plugins(), PresentationPlugin));
     let outgoing = app
         .world_mut()
         .spawn((Stack::default(), Retiring, LastActivatedAt(1)))
@@ -448,7 +453,7 @@ fn expired_transition_restores_the_outgoing_branch() {
 #[test]
 fn expired_committed_transition_applies_tab_reset() {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, TimePlugin, PresentationPlugin));
+    app.add_plugins((core_plugins(), PresentationPlugin));
     let tab = app
         .world_mut()
         .spawn((
@@ -480,7 +485,7 @@ fn expired_committed_transition_applies_tab_reset() {
 #[test]
 fn delegated_close_commits_when_the_transition_expires() {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, TimePlugin, PresentationPlugin));
+    app.add_plugins((core_plugins(), PresentationPlugin));
     let outgoing = app.world_mut().spawn((Stack::default(), Retiring)).id();
     let mut transition = with_retired(Transition::from(outgoing), outgoing);
     transition.deadline = Instant::now() - Duration::from_millis(1);
@@ -498,7 +503,7 @@ fn delegated_close_commits_when_the_transition_expires() {
 #[test]
 fn hosted_successor_retires_only_after_the_page_slot_commits() {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, TimePlugin, PresentationPlugin));
+    app.add_plugins((core_plugins(), PresentationPlugin));
     let outgoing = app.world_mut().spawn((Stack::default(), Retiring)).id();
     let incoming = app
         .world_mut()
@@ -548,7 +553,7 @@ fn hosted_successor_retires_only_after_the_page_slot_commits() {
 #[test]
 fn retained_stack_surface_cannot_make_the_incoming_stack_ready() {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, TimePlugin, PresentationPlugin));
+    app.add_plugins((core_plugins(), PresentationPlugin));
     let outgoing = app.world_mut().spawn((Stack::bundle(), Retiring)).id();
     let surface = app
         .world_mut()
@@ -584,7 +589,7 @@ fn retained_stack_surface_cannot_make_the_incoming_stack_ready() {
 #[test]
 fn projection_keeps_the_entire_outgoing_chain_visible() {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, TimePlugin, PresentationPlugin));
+    app.add_plugins((core_plugins(), PresentationPlugin));
     let first = app.world_mut().spawn((Stack::default(),)).id();
     let middle = app
         .world_mut()
@@ -605,7 +610,7 @@ fn projection_keeps_the_entire_outgoing_chain_visible() {
 #[test]
 fn retained_owner_prefers_the_active_transition() {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, TimePlugin, PresentationPlugin));
+    app.add_plugins((core_plugins(), PresentationPlugin));
     let retained = app.world_mut().spawn(Stack::default()).id();
     let inactive = app
         .world_mut()
@@ -626,7 +631,7 @@ fn retained_owner_prefers_the_active_transition() {
 #[test]
 fn inactive_transition_does_not_own_a_retained_stack() {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, TimePlugin, PresentationPlugin));
+    app.add_plugins((core_plugins(), PresentationPlugin));
     let retained = app.world_mut().spawn(Stack::default()).id();
     app.world_mut()
         .spawn((Stack::default(), Transition::from(retained)));
@@ -639,7 +644,7 @@ fn inactive_transition_does_not_own_a_retained_stack() {
 #[test]
 fn returning_to_a_retained_stack_cancels_the_transition() {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, TimePlugin, PresentationPlugin));
+    app.add_plugins((core_plugins(), PresentationPlugin));
     let pane = app.world_mut().spawn(Pane).id();
     let first = app
         .world_mut()
@@ -689,7 +694,7 @@ fn returning_to_a_retained_stack_cancels_the_transition() {
 #[test]
 fn focus_between_panes_does_not_retain_the_previous_stack() {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, TimePlugin, PresentationPlugin));
+    app.add_plugins((core_plugins(), PresentationPlugin));
     let first_pane = app.world_mut().spawn(Pane).id();
     let second_pane = app.world_mut().spawn(Pane).id();
     let first = app
@@ -721,7 +726,7 @@ fn focus_between_panes_does_not_retain_the_previous_stack() {
 #[test]
 fn focus_between_spaces_does_not_retain_the_previous_tab() {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, TimePlugin, PresentationPlugin));
+    app.add_plugins((core_plugins(), PresentationPlugin));
     let first_space = app.world_mut().spawn(Space).id();
     let second_space = app.world_mut().spawn(Space).id();
     let first = app
@@ -753,7 +758,7 @@ fn focus_between_spaces_does_not_retain_the_previous_tab() {
 #[test]
 fn committing_a_nested_transition_retires_the_entire_chain() {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, TimePlugin, PresentationPlugin));
+    app.add_plugins((core_plugins(), PresentationPlugin));
     let first = app.world_mut().spawn((Stack::default(), Retiring)).id();
     let second = app
         .world_mut()
@@ -790,12 +795,7 @@ fn committing_a_nested_transition_retires_the_entire_chain() {
 #[test]
 fn opening_stack_does_not_settle_from_its_ready_outgoing_surface() {
     let mut app = App::new();
-    app.add_plugins((
-        MinimalPlugins,
-        TimePlugin,
-        PageSlotPlugin,
-        PresentationPlugin,
-    ));
+    app.add_plugins((core_plugins(), PageSlotPlugin, PresentationPlugin));
     let outgoing = app.world_mut().spawn((Stack::default(), Retiring)).id();
     let incoming = app
         .world_mut()
@@ -833,7 +833,7 @@ fn opening_stack_does_not_settle_from_its_ready_outgoing_surface() {
 #[test]
 fn split_tab_waits_for_every_active_stack() {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, TimePlugin, PresentationPlugin));
+    app.add_plugins((core_plugins(), PresentationPlugin));
     let outgoing = app.world_mut().spawn((Stack::default(), Retiring)).id();
     let incoming = app
         .world_mut()
@@ -887,7 +887,7 @@ fn split_tab_waits_for_every_active_stack() {
 #[test]
 fn inactive_superseded_transition_cannot_retire_a_shared_outgoing_stack() {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, TimePlugin, PresentationPlugin));
+    app.add_plugins((core_plugins(), PresentationPlugin));
     let outgoing = app.world_mut().spawn((Stack::default(), Retiring)).id();
     let superseded = app
         .world_mut()
@@ -923,7 +923,7 @@ fn inactive_superseded_transition_cannot_retire_a_shared_outgoing_stack() {
 #[test]
 fn superseded_transition_transfers_retirement_and_tab_reset() {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, TimePlugin, PresentationPlugin));
+    app.add_plugins((core_plugins(), PresentationPlugin));
     let outgoing = app.world_mut().spawn(Stack::default()).id();
     let retired = app.world_mut().spawn(Stack::default()).id();
     let tab = app

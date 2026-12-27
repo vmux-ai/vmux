@@ -2,6 +2,7 @@ use proc_macro::TokenStream;
 use syn::{DeriveInput, parse_macro_input};
 
 mod bin_event;
+mod case;
 mod channel;
 mod cli_command;
 mod command;

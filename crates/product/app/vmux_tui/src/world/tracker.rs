@@ -1,4 +1,5 @@
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use vmux_command::{CommandBarOpenRequest, CommandInvocation};
 use vmux_layout::pane::{CloseRequest as PaneCloseRequest, Pane};
 use vmux_layout::presentation::Retiring;

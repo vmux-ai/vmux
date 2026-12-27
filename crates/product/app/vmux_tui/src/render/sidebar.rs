@@ -122,7 +122,7 @@ mod sanitize_tests {
     use super::{SanitizedTerminalText, SidebarCanvas};
     use crate::theme::{Theme, ThemePreset};
     use crate::world::{PaneView, Rect};
-    use bevy::prelude::Entity;
+    use bevy_ecs::prelude::Entity;
     use vmux_api::space::{SpaceRow, SpacesListEvent};
     use vmux_layout::event::{SideSheetPane, SideSheetState, StackNode};
     use vmux_layout::state::LayoutUiState;

@@ -1,4 +1,4 @@
-use heck::ToSnakeCase;
+use crate::case::to_snake_case;
 use proc_macro2::TokenStream;
 use quote::quote;
 use syn::{
@@ -168,7 +168,7 @@ pub(super) fn expand_unit_binding(
                 break;
             }
         }
-        LitStr::new(&name.to_snake_case(), ident.span())
+        LitStr::new(&to_snake_case(&name), ident.span())
     });
     input
         .attrs

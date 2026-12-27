@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 
-use bevy::ecs::system::SystemParam;
-use bevy::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemParam;
 use vmux_ecs::page::{HostsPage, PageReady};
 use vmux_ecs::{Active, PagePresented, PageTransition};
 

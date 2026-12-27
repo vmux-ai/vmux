@@ -1,6 +1,7 @@
 use std::os::unix::process::ExitStatusExt;
 
-use bevy::prelude::{App, Commands, Entity, Query, Res, Resource, Update};
+use bevy_app::prelude::{App, Update};
+use bevy_ecs::prelude::{Commands, Entity, Query, Res, Resource};
 use vmux_ecs::OperationBundle;
 use vmux_job::{BlockingSubmit, Lane};
 
@@ -26,7 +27,7 @@ impl ForgetFixture {
         store.paths.write_manifest(&manifest).unwrap();
         let mut app = App::new();
         app.add_plugins((
-            bevy::app::TaskPoolPlugin::default(),
+            bevy_app::TaskPoolPlugin::default(),
             vmux_feature::RegistryPlugin,
             vmux_job::JobsPlugin,
             vmux_feature::manifest::FeaturePlugin::new(crate::Feature::MANIFEST),
@@ -255,7 +256,7 @@ impl Fixture {
         std::fs::write(directory.path().join("hold"), "").unwrap();
         let mut app = App::new();
         app.add_plugins((
-            bevy::app::TaskPoolPlugin::default(),
+            bevy_app::TaskPoolPlugin::default(),
             vmux_job::JobsPlugin,
             crate::ToolRuntimePlugin,
         ))

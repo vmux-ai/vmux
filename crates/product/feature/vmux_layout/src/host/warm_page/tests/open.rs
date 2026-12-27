@@ -1,7 +1,9 @@
 use std::time::Duration;
 
-use bevy::ecs::system::RunSystemOnce;
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::RunSystemOnce;
+use bevy_time::prelude::*;
 use vmux_cef::prelude::HostWindow;
 use vmux_ecs::page::{HostHistory, HostedPage, HostsPage, PagePlugin, PageReady, PrewarmPage};
 use vmux_ecs::{
@@ -29,7 +31,7 @@ fn record_ready(trigger: On<vmux_ecs::UiPageReady>, mut events: ResMut<ReadyEven
 #[test]
 fn renderer_pool_claims_ready_pages_once_inside_the_target_window() {
     let mut app = App::new();
-    app.add_plugins(MinimalPlugins);
+    app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin));
     let window_a = app.world_mut().spawn_empty().id();
     let window_b = app.world_mut().spawn_empty().id();
     let root_a = app
@@ -96,7 +98,10 @@ fn renderer_pool_claims_ready_pages_once_inside_the_target_window() {
 #[test]
 fn renderer_only_pools_leave_page_open_work_to_the_feature() {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, PrewarmPagesPlugin));
+    app.add_plugins((
+        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+        PrewarmPagesPlugin,
+    ));
     app.world_mut()
         .spawn(PrewarmPage::renderer("file://", "Code", 2));
     let request = PageOpenId::new();
@@ -118,7 +123,7 @@ fn renderer_only_pools_leave_page_open_work_to_the_feature() {
 fn registered_page_claims_ready_spare() {
     let mut app = App::new();
     app.init_resource::<ReadyEvents>()
-        .add_plugins(MinimalPlugins)
+        .add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
         .add_observer(record_ready)
         .add_plugins(PrewarmPagesPlugin);
     app.world_mut().spawn(PrewarmPage::host(
@@ -139,7 +144,7 @@ fn registered_page_claims_ready_spare() {
             PageIdentity::from("stale history"),
             PageMetadata {
                 url: "vmux://history/".to_string(),
-                ..default()
+                ..Default::default()
             },
         ))
         .id();
@@ -191,7 +196,7 @@ fn registered_page_claims_ready_spare() {
 fn claimed_spare_is_not_opened_again_by_the_hosted_page_handler() {
     let mut app = App::new();
     app.add_plugins((
-        MinimalPlugins,
+        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
         vmux_ecs::UiIpcPlugin,
         PagePlugin,
         PrewarmPagesPlugin,
@@ -215,7 +220,7 @@ fn claimed_spare_is_not_opened_again_by_the_hosted_page_handler() {
             PageReady {},
             PageMetadata {
                 url: "git://".to_string(),
-                ..default()
+                ..Default::default()
             },
         ))
         .id();
@@ -240,7 +245,7 @@ fn claimed_spare_is_not_opened_again_by_the_hosted_page_handler() {
 fn registered_page_reuses_an_existing_family_surface_before_a_spare() {
     let mut app = App::new();
     app.init_resource::<ReadyEvents>()
-        .add_plugins(MinimalPlugins)
+        .add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
         .add_observer(record_ready)
         .add_plugins(PrewarmPagesPlugin);
     app.world_mut().spawn(PrewarmPage::host(
@@ -261,7 +266,7 @@ fn registered_page_reuses_an_existing_family_surface_before_a_spare() {
             PageIdentity::from("stale project"),
             PageMetadata {
                 url: "vmux://projects/".to_string(),
-                ..default()
+                ..Default::default()
             },
             ChildOf(stack),
         ))
@@ -278,7 +283,7 @@ fn registered_page_reuses_an_existing_family_surface_before_a_spare() {
             PageReady {},
             PageMetadata {
                 url: "vmux://projects/".to_string(),
-                ..default()
+                ..Default::default()
             },
         ))
         .id();
@@ -309,7 +314,7 @@ fn registered_page_reuses_an_existing_family_surface_before_a_spare() {
 fn registered_page_retargets_a_pending_family_surface() {
     let mut app = App::new();
     app.init_resource::<ReadyEvents>()
-        .add_plugins(MinimalPlugins)
+        .add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
         .add_observer(record_ready)
         .add_plugins(PrewarmPagesPlugin);
     app.world_mut()
@@ -331,7 +336,7 @@ fn registered_page_retargets_a_pending_family_surface() {
             SurfaceTransitionReady,
             PageMetadata {
                 url: "git://repository/main".to_string(),
-                ..default()
+                ..Default::default()
             },
             ChildOf(stack),
         ))
@@ -385,7 +390,7 @@ fn registered_page_retargets_a_pending_family_surface() {
 #[test]
 fn latest_same_frame_registered_open_is_the_only_task_claimed() {
     let mut app = App::new();
-    app.add_plugins(MinimalPlugins)
+    app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
         .add_plugins(PrewarmPagesPlugin);
     app.world_mut()
         .spawn(PrewarmPage::host("git", "git://", "Git", 0));
@@ -425,7 +430,7 @@ fn latest_same_frame_registered_open_is_the_only_task_claimed() {
 #[test]
 fn registered_page_without_pool_opens_cold() {
     let mut app = App::new();
-    app.add_plugins(MinimalPlugins)
+    app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
         .add_plugins(PrewarmPagesPlugin);
     app.world_mut().spawn(PrewarmPage::host(
         "history",
@@ -466,7 +471,7 @@ fn registered_page_without_pool_opens_cold() {
 #[test]
 fn exact_prewarm_leaves_descendant_routes_for_their_owner() {
     let mut app = App::new();
-    app.add_plugins(MinimalPlugins)
+    app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
         .add_plugins(PrewarmPagesPlugin);
     app.world_mut()
         .spawn(PrewarmPage::exact("vmux://sessions/", "Sessions", 1));
@@ -490,7 +495,7 @@ fn exact_prewarm_leaves_descendant_routes_for_their_owner() {
 #[test]
 fn exact_prewarm_keeps_a_descendant_surface_while_activating_its_spare() {
     let mut app = App::new();
-    app.add_plugins(MinimalPlugins)
+    app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
         .add_plugins(PrewarmPagesPlugin);
     app.world_mut()
         .spawn(PrewarmPage::exact("vmux://sessions/", "Sessions", 1));
@@ -503,7 +508,7 @@ fn exact_prewarm_keeps_a_descendant_surface_while_activating_its_spare() {
             Surface::new("vmux://sessions/"),
             PageMetadata {
                 url: "vmux://sessions/session-1".to_string(),
-                ..default()
+                ..Default::default()
             },
             ChildOf(stack),
         ))
@@ -517,7 +522,7 @@ fn exact_prewarm_keeps_a_descendant_surface_while_activating_its_spare() {
             PageReady {},
             PageMetadata {
                 url: "vmux://sessions/".to_string(),
-                ..default()
+                ..Default::default()
             },
         ))
         .id();

@@ -1,5 +1,6 @@
-use bevy::ecs::system::{Commands, SystemParam};
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::{Commands, SystemParam};
 use vmux_cef::core::prelude::WebviewCommittedNavigationEvent;
 use vmux_cef::prelude::*;
 use vmux_contract::layout::LayoutSettings;
@@ -210,8 +211,8 @@ fn sync_to_cef(
 #[cfg(test)]
 mod appearance_bridge_tests {
     use super::BrowserTheme;
-    use bevy::ecs::system::RunSystemOnce;
-    use bevy::prelude::*;
+    use bevy_ecs::prelude::*;
+    use bevy_ecs::system::RunSystemOnce;
     use vmux_cef::prelude::CefColorMode;
     use vmux_contract::layout::LayoutSettings;
     use vmux_contract::{AppearanceState, ColorScheme, ResolvedColorScheme, ResolvedScheme};

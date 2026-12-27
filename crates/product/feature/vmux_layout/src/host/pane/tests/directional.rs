@@ -2,8 +2,8 @@ use super::super::open::DirectionalOpenPlugin;
 use super::*;
 use crate::host::command::LayoutRequestPlugin;
 use crate::tab::Tab;
-use bevy::ecs::relationship::Relationship;
-use bevy::window::PrimaryWindow;
+use bevy_ecs::relationship::Relationship;
+use bevy_window::PrimaryWindow;
 use vmux_api::open_target::{PaneDirection, PaneOpenMode, PaneTarget};
 use vmux_feature::command::CommandRuntimePlugin;
 
@@ -22,7 +22,7 @@ fn collect_in_spawns(
 fn build_in_pane_app() -> App {
     let mut app = App::new();
     app.add_plugins((
-        MinimalPlugins,
+        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
         vmux_ecs::time::TimePlugin,
         vmux_ecs::TimestampPlugin,
         vmux_ecs::UiIpcPlugin,
@@ -74,7 +74,7 @@ fn build_pre_split(app: &mut App) -> (Entity, Entity, Entity, Entity) {
             Node {
                 flex_grow: 1.0,
                 flex_direction: FlexDirection::Row,
-                ..default()
+                ..Default::default()
             },
             ChildOf(tab),
         ))

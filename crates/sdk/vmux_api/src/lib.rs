@@ -74,6 +74,7 @@ mod secret;
 pub mod service;
 pub mod session;
 mod session_plan;
+mod shell_words;
 pub mod space;
 pub mod target;
 pub mod team;

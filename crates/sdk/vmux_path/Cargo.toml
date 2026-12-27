@@ -10,13 +10,13 @@ readme = "README.md"
 keywords = ["path", "filesystem", "vmux"]
 categories = ["filesystem"]
 [dependencies]
-percent-encoding = "2"
-tempfile = "3"
+percent-encoding = { workspace = true }
+tempfile = { workspace = true }
 thiserror = { workspace = true }
 url = { workspace = true }
 
 [target.'cfg(unix)'.dependencies]
-libc = "0.2"
+libc = { workspace = true }
 
 [lints]
 workspace = true

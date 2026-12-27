@@ -1,5 +1,5 @@
-use bevy::ecs::message::Messages;
-use bevy::ecs::system::RunSystemOnce;
+use bevy_ecs::message::Messages;
+use bevy_ecs::system::RunSystemOnce;
 use vmux_api::command_bar::SwitchTabRequest;
 use vmux_cef::prelude::HostWindow;
 use vmux_ecs::launcher::{HostsLauncher, StackInPaneChosen};
@@ -27,9 +27,12 @@ use crate::window::WindowHost;
 #[test]
 fn selecting_existing_stack_tidies_launcher_stack() {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, LayoutRequestPlugin))
-        .add_message::<StackInPaneChosen>()
-        .add_message::<CloseStackRequest>();
+    app.add_plugins((
+        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+        LayoutRequestPlugin,
+    ))
+    .add_message::<StackInPaneChosen>()
+    .add_message::<CloseStackRequest>();
     let pane = app.world_mut().spawn(PaneBundle::default()).id();
     let launcher = app.world_mut().spawn((Stack::bundle(), ChildOf(pane))).id();
     app.world_mut().spawn((Stack::bundle(), ChildOf(pane)));
@@ -59,8 +62,11 @@ fn selecting_existing_stack_tidies_launcher_stack() {
 #[test]
 fn header_buttons_emit_browser_and_command_bar_invocations() {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, HeaderCommandPlugin))
-        .add_message::<CommandInvocation>();
+    app.add_plugins((
+        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+        HeaderCommandPlugin,
+    ))
+    .add_message::<CommandInvocation>();
 
     let page = app.world_mut().spawn_empty().id();
     app.world_mut().trigger(UiEvent {
@@ -106,7 +112,7 @@ fn header_buttons_emit_browser_and_command_bar_invocations() {
 fn sidebar_selection_advances_the_entire_restored_ancestry() {
     let mut app = App::new();
     app.add_plugins((
-        MinimalPlugins,
+        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
         vmux_ecs::PrimitivesPlugin,
         SideSheetCommandPlugin,
     ));
@@ -166,7 +172,7 @@ fn sidebar_selection_advances_the_entire_restored_ancestry() {
 fn the_side_sheet_close_button_names_the_stack_it_sits_on() {
     let mut app = App::new();
     app.add_plugins((
-        MinimalPlugins,
+        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
         crate::LayoutContractPlugin,
         SideSheetCommandPlugin,
     ))
@@ -208,8 +214,11 @@ fn side_sheet_resize_is_live_but_saved_only_when_settled() {
     let mut settings = LayoutSettings::default();
     settings.side_sheet.width = 220.0;
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, SideSheetCommandPlugin))
-        .add_message::<SettingsSaveRequest>();
+    app.add_plugins((
+        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+        SideSheetCommandPlugin,
+    ))
+    .add_message::<SettingsSaveRequest>();
     app.world_mut().spawn(settings);
     let sheet = app
         .world_mut()
@@ -282,7 +291,7 @@ impl SideSheetSpaces {
     fn start() -> Self {
         let mut app = App::new();
         app.add_plugins((
-            MinimalPlugins,
+            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
             crate::LayoutContractPlugin,
             SideSheetCommandPlugin,
         ))

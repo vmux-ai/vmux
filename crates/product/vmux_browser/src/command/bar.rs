@@ -1,7 +1,8 @@
 use crate::SearchEngineSetting;
-use bevy::ecs::system::SystemParam;
-use bevy::prelude::*;
-use bevy::winit::{EventLoopProxyWrapper, WinitUserEvent};
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemParam;
+use bevy_winit::{EventLoopProxyWrapper, WinitUserEvent};
 use vmux_api::VmuxRoute;
 use vmux_api::command_bar::{
     InvokeRequest, OpenRequest as CommandBarPageOpenRequest, SearchEngine,
@@ -81,7 +82,7 @@ fn open_terminal_path(
                     TranslationValue::String(&request.directory.display().to_string()),
                 )],
             ),
-            ..default()
+            ..Default::default()
         }),
     });
 }

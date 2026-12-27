@@ -1,4 +1,4 @@
-use bevy::prelude::*;
+use bevy_ecs::prelude::*;
 pub use vmux_api::bookmark::{
     BookmarkFolderMoveRequest as MoveFolderRequest,
     BookmarkFolderRemoveRequest as RemoveFolderRequest,

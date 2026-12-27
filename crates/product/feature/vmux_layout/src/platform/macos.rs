@@ -2,9 +2,9 @@
 use std::mem::transmute;
 
 #[cfg(feature = "host")]
-use bevy::prelude::Entity;
+use bevy_ecs::prelude::Entity;
 #[cfg(feature = "host")]
-use bevy::winit::WINIT_WINDOWS;
+use bevy_winit::WINIT_WINDOWS;
 #[cfg(feature = "host")]
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 

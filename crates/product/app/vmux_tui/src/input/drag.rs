@@ -1,4 +1,4 @@
-use bevy::prelude::MessageWriter;
+use bevy_ecs::prelude::MessageWriter;
 
 use crate::render::FrameLayout;
 use crate::session::{

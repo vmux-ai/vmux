@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use bevy::prelude::*;
+use bevy_ecs::prelude::*;
 use vmux_cef::prelude::HostWindow;
 use vmux_ecs::time::Deadline;
 use vmux_ecs::{CreatedAt, LastActivatedAt, PageMetadata, PageOpenRequest, PageOpenTarget};

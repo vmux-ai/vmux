@@ -15,7 +15,14 @@ tool = ["dep:bevy_app", "dep:bevy_ecs", "dep:rkyv", "dep:url", "dep:vmux_tool"]
 host = [
     "tool",
     "dep:async-channel",
-    "dep:bevy",
+    "dep:bevy_input",
+    "dep:bevy_log",
+    "dep:bevy_math",
+    "dep:bevy_tasks",
+    "dep:bevy_time",
+    "dep:bevy_transform",
+    "dep:bevy_window",
+    "dep:bevy_winit",
     "dep:vmux_cef",
     "dep:vmux_channel",
     "dep:image",
@@ -42,11 +49,18 @@ path = "src/lib.rs"
 [dependencies]
 vmux_feature = { version = "=0.0.35", path = "../../sdk/vmux_feature", default-features = false, features = ["ecs", "command"] }
 async-channel = { version = "2", optional = true }
-bevy = { workspace = true, optional = true }
 bevy_app = { workspace = true, optional = true }
+bevy_ecs = { workspace = true, optional = true }
+bevy_input = { workspace = true, optional = true }
+bevy_log = { workspace = true, optional = true }
+bevy_math = { workspace = true, optional = true }
+bevy_tasks = { workspace = true, optional = true }
+bevy_time = { workspace = true, optional = true }
+bevy_transform = { workspace = true, optional = true }
+bevy_window = { workspace = true, optional = true }
+bevy_winit = { workspace = true, optional = true }
 vmux_cef = { workspace = true, optional = true }
 vmux_channel = { version = "=0.0.35", path = "../../sdk/vmux_channel", optional = true }
-bevy_ecs = { workspace = true, optional = true }
 image = { version = "0.25", default-features = false, features = ["png"], optional = true }
 rkyv = { workspace = true, optional = true }
 ron = { workspace = true, optional = true }

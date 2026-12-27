@@ -1,5 +1,6 @@
-use bevy::ecs::system::RunSystemOnce;
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::RunSystemOnce;
 use vmux_ecs::LastActivatedAt;
 use vmux_ecs::{Active, PageOpenRequest, PageOpenTarget};
 use vmux_feature::command::CommandInvocation;
@@ -26,7 +27,7 @@ impl StackNavigationFixture {
     fn new() -> Self {
         let mut app = App::new();
         app.add_plugins((
-            MinimalPlugins,
+            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
             vmux_ecs::PrimitivesPlugin,
             vmux_feature::command::CommandRuntimePlugin,
             crate::contract::LayoutContractPlugin,
@@ -266,9 +267,12 @@ fn focused_stack_not_rewritten_when_focus_is_stable() {
     }
 
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, FocusPlugin))
-        .init_resource::<ChangeLog>()
-        .add_systems(Update, probe.after(ComputeFocusSet));
+    app.add_plugins((
+        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+        FocusPlugin,
+    ))
+    .init_resource::<ChangeLog>()
+    .add_systems(Update, probe.after(ComputeFocusSet));
     app.world_mut().spawn(ActiveStack::default().local_bundle());
 
     let tab = app

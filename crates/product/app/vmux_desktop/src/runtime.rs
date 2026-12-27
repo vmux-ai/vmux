@@ -1,6 +1,8 @@
-use bevy::prelude::*;
-use bevy::window::{Monitor, Window};
-use bevy::winit::{EventLoopProxyWrapper, WinitSettings, WinitUserEvent};
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_state::prelude::*;
+use bevy_window::{Monitor, Window};
+use bevy_winit::{EventLoopProxyWrapper, WinitSettings, WinitUserEvent};
 use std::time::{Duration, Instant};
 #[cfg(feature = "tray")]
 use vmux_api::protocol::ProcessId;
@@ -101,7 +103,7 @@ impl Plugin for RuntimePlugin {
     #[cfg(feature = "tray")]
     fn finish(&self, app: &mut App) {
         assert!(
-            app.is_plugin_added::<bevy::state::app::StatesPlugin>(),
+            app.is_plugin_added::<bevy_state::app::StatesPlugin>(),
             "RuntimePlugin requires StatesPlugin"
         );
     }
@@ -414,15 +416,15 @@ mod tests {
     use super::*;
 
     #[cfg(target_os = "macos")]
-    use bevy::ecs::schedule::{NodeId, Schedules};
-    use bevy::winit::UpdateMode;
+    use bevy_ecs::schedule::{NodeId, Schedules};
+    use bevy_winit::UpdateMode;
     use std::path::Path;
 
     #[cfg(feature = "tray")]
     #[test]
     fn prewarmed_terminal_pages_do_not_trigger_quit_confirmation() {
         let mut app = App::new();
-        app.add_plugins(bevy::state::app::StatesPlugin)
+        app.add_plugins(bevy_state::app::StatesPlugin)
             .init_state::<QuitConfirmationPhase>()
             .add_message::<QuitRequest>()
             .add_message::<AppExit>()
@@ -456,7 +458,7 @@ mod tests {
     #[test]
     fn a_live_terminal_process_still_requires_quit_confirmation() {
         let mut app = App::new();
-        app.add_plugins(bevy::state::app::StatesPlugin)
+        app.add_plugins(bevy_state::app::StatesPlugin)
             .init_state::<QuitConfirmationPhase>()
             .add_message::<QuitRequest>()
             .add_message::<AppExit>()
@@ -605,7 +607,7 @@ mod tests {
     }
 
     #[cfg(target_os = "macos")]
-    fn platform_systems(label: impl bevy::ecs::schedule::ScheduleLabel) -> Vec<String> {
+    fn platform_systems(label: impl bevy_ecs::schedule::ScheduleLabel) -> Vec<String> {
         let mut app = App::new();
         app.add_plugins(RuntimePlatformPlugin);
         let mut schedules = app.world_mut().remove_resource::<Schedules>().unwrap();

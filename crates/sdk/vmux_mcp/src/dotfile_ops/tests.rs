@@ -30,7 +30,7 @@ impl Fixture {
             .unwrap();
         let mut app = App::new();
         app.add_plugins((
-            bevy::app::TaskPoolPlugin::default(),
+            bevy_app::TaskPoolPlugin::default(),
             vmux_feature::RegistryPlugin,
             vmux_job::JobsPlugin,
             crate::cli_tools::ToolCliPlugin,

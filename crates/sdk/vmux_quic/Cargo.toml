@@ -16,7 +16,7 @@ bytes = { workspace = true }
 quinn = { workspace = true }
 rustls = { workspace = true }
 tokio = { workspace = true }
-tracing = "0.1"
+tracing = { workspace = true }
 vmux_channel = { version = "=0.0.35", path = "../vmux_channel" }
 vmux_ecs = { version = "=0.0.35", path = "../vmux_ecs" }
 vmux_task = { version = "=0.0.35", path = "../vmux_task", features = ["tokio"] }

@@ -1,9 +1,10 @@
 use std::collections::{HashMap, HashSet};
 
-use bevy::ecs::relationship::Relationship;
-use bevy::ecs::system::{Commands, SystemParam};
-use bevy::prelude::Changed;
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::Changed;
+use bevy_ecs::prelude::*;
+use bevy_ecs::relationship::Relationship;
+use bevy_ecs::system::{Commands, SystemParam};
 use vmux_api::PageIcon;
 use vmux_contract::bookmark::BookmarkRequestSet;
 use vmux_ecs::page::PageManifest;

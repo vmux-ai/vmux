@@ -1,9 +1,11 @@
 use std::path::PathBuf;
 
-use bevy::asset::AssetPlugin;
-use bevy::input::InputPlugin as BevyInputPlugin;
-use bevy::prelude::*;
-use bevy::window::{ExitCondition, PrimaryWindow, WindowPlugin, WindowResolution};
+use bevy_app::prelude::*;
+use bevy_asset::AssetPlugin;
+use bevy_ecs::prelude::*;
+use bevy_input::InputPlugin as BevyInputPlugin;
+use bevy_window::prelude::*;
+use bevy_window::{ExitCondition, PrimaryWindow, WindowPlugin, WindowResolution};
 use vmux_api::{BinEvent, UiEventPermissions};
 use vmux_command::ReadCommandRequests;
 use vmux_contract::store::{StoreSchedulePlugin, WorkspaceRestore};
@@ -88,14 +90,14 @@ impl Plugin for TuiRuntimePlugin {
             world.spawn((Name::new("BootConfig"), boot));
         }
         app.add_plugins((
-            MinimalPlugins,
+            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
             AssetPlugin::default(),
             BevyInputPlugin,
             WindowPlugin {
                 primary_window: None,
                 close_when_requested: false,
                 exit_condition: ExitCondition::DontExit,
-                ..default()
+                ..Default::default()
             },
             vmux_ecs::ErrorHandlerPlugin::default(),
             vmux_ecs::ScheduleExecutorPlugin::default(),
@@ -199,7 +201,7 @@ fn spawn_bootstrap(boots: Query<&BootConfig>, mut commands: Commands) {
     commands.spawn((
         Window {
             resolution: WindowResolution::new(u32::from(boot.cols) * 8, u32::from(boot.rows) * 16),
-            ..default()
+            ..Default::default()
         },
         PrimaryWindow,
         Active,

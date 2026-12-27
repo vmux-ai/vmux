@@ -1,6 +1,6 @@
 use std::collections::{HashMap, HashSet};
 
-use bevy::prelude::*;
+use bevy_ecs::prelude::*;
 use vmux_api::protocol::ProcessInfo;
 
 use crate::host::process_sampler::{LocalProcess, ProcSample};

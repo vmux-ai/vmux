@@ -1,7 +1,8 @@
 use std::path::{Path, PathBuf};
 
-use bevy::ecs::system::{SystemParam, SystemState};
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::{SystemParam, SystemState};
 use vmux_api::protocol::{AgentCommandResult, AgentPayload, ProcessId};
 use vmux_api::target::TargetSpec;
 use vmux_contract::agent::{

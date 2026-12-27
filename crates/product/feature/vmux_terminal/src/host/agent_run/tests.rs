@@ -1,4 +1,5 @@
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use vmux_api::protocol::{AgentPayload, AgentRequest, AgentRequestId, ProcessId};
 use vmux_contract::agent::{AgentCommandResponse, AgentRequestInput, CommandOrigin};
 use vmux_ecs::AgentPaneDirection;
@@ -25,7 +26,7 @@ fn spawn_stack_in_pane(app: &mut App, pane: Entity, url: &str) -> Entity {
     let stack = app.world_mut().spawn((Stack::bundle(), ChildOf(pane))).id();
     app.world_mut().entity_mut(stack).insert(PageMetadata {
         url: url.to_string(),
-        ..default()
+        ..Default::default()
     });
     stack
 }
@@ -56,7 +57,7 @@ impl PlacementFixture {
             ..Default::default()
         };
         app.add_plugins((
-            MinimalPlugins,
+            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
             vmux_contract::agent::AgentRequestDispatchPlugin,
             crate::host::plugin::attach::test_placement::TestPlacementPlugin,
             AgentRunPlugin,

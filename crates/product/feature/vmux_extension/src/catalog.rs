@@ -1,5 +1,7 @@
-use bevy::ecs::system::SystemParam;
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemParam;
+use bevy_log::prelude::*;
 use vmux_api::extension::{
     ExtFilterRequest, ExtInstallPhase, ExtInstallProgress, ExtOpenManagerRequest, ExtPinRequest,
     ExtToggleRequest, ExtUninstallRequest, ExtensionsUiState,
@@ -490,7 +492,7 @@ mod tests {
             .world_mut()
             .spawn(PageMetadata {
                 url: vmux_tool::EXTENSIONS_URL.to_string(),
-                ..default()
+                ..Default::default()
             })
             .id();
         let layout = app.world_mut().spawn(LayoutCef).id();
@@ -498,7 +500,7 @@ mod tests {
             .world_mut()
             .spawn(PageMetadata {
                 url: "vmux://settings/".to_string(),
-                ..default()
+                ..Default::default()
             })
             .id();
 

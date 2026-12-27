@@ -1,11 +1,14 @@
-use bevy::ecs::system::SystemParam;
-use bevy::prelude::{
-    Add, App, ChildOf, Commands, Component, Entity, EntityEvent, Has, If, IntoScheduleConfigs,
-    Message, MessageReader, MessageWriter, Name, NonSend, On, Plugin, Populated,
-    PopulatedMessageReader, PostUpdate, Query, Remove, Res, SystemSet, Vec2, Window, With, Without,
+use bevy_app::prelude::{App, Plugin, PostUpdate};
+use bevy_ecs::prelude::{
+    Add, ChildOf, Commands, Component, Entity, EntityEvent, Has, If, IntoScheduleConfigs, Message,
+    MessageReader, MessageWriter, Name, NonSend, On, Populated, PopulatedMessageReader, Query,
+    Remove, Res, SystemSet, With, Without,
 };
-use bevy::window::WindowResized;
-use bevy::winit::{EventLoopProxyWrapper, WinitUserEvent};
+use bevy_ecs::system::SystemParam;
+use bevy_math::prelude::Vec2;
+use bevy_window::WindowResized;
+use bevy_window::prelude::Window;
+use bevy_winit::{EventLoopProxyWrapper, WinitUserEvent};
 use vmux_cef::prelude::{Browsers, WebviewSize};
 use vmux_contract::overlay::WindowOverlay;
 use vmux_ecs::layout::surface::Browser;

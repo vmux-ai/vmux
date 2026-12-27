@@ -1,6 +1,7 @@
-use bevy::ecs::relationship::Relationship;
-use bevy::prelude::*;
-use bevy::window::PrimaryWindow;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::relationship::Relationship;
+use bevy_window::PrimaryWindow;
 use vmux_ecs::LastActivatedAt;
 use vmux_ecs::time::TimePlugin;
 use vmux_ecs::{Active, PageOpenRequest, PageOpenTarget};
@@ -19,7 +20,7 @@ use super::{focused, test_settings};
 fn closing_last_stack_keeps_tab_workspace_without_hiding_the_current_page() {
     let mut app = App::new();
     app.add_plugins((
-        MinimalPlugins,
+        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
         TimePlugin,
         StackPlugin,
         crate::archive::ArchivePlugin,
@@ -35,7 +36,7 @@ fn closing_last_stack_keeps_tab_workspace_without_hiding_the_current_page() {
     app.world_mut().spawn(ActiveStack::default().local_bundle());
 
     app.world_mut()
-        .spawn((bevy::window::Window::default(), PrimaryWindow));
+        .spawn((bevy_window::Window::default(), PrimaryWindow));
     let space = app
         .world_mut()
         .spawn((
@@ -163,10 +164,14 @@ fn closing_last_stack_keeps_tab_workspace_without_hiding_the_current_page() {
 #[test]
 fn closing_last_stack_in_tab_closes_the_tab_when_another_tab_exists() {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, StackPlugin, crate::archive::ArchivePlugin))
-        .add_message::<crate::TabLayoutSpawnRequest>()
-        .add_message::<PageOpenRequest>()
-        .add_message::<LauncherDismissRequest>();
+    app.add_plugins((
+        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+        StackPlugin,
+        crate::archive::ArchivePlugin,
+    ))
+    .add_message::<crate::TabLayoutSpawnRequest>()
+    .add_message::<PageOpenRequest>()
+    .add_message::<LauncherDismissRequest>();
     <crate::settings::LayoutSettings as vmux_feature::settings::SettingsSection>::set_in(
         test_settings(),
         app.world_mut(),
@@ -216,10 +221,14 @@ fn closing_last_stack_in_tab_closes_the_tab_when_another_tab_exists() {
 #[test]
 fn closing_last_stack_in_active_rightmost_tab_activates_left_neighbor_not_first() {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, StackPlugin, crate::archive::ArchivePlugin))
-        .add_message::<crate::TabLayoutSpawnRequest>()
-        .add_message::<PageOpenRequest>()
-        .add_message::<LauncherDismissRequest>();
+    app.add_plugins((
+        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+        StackPlugin,
+        crate::archive::ArchivePlugin,
+    ))
+    .add_message::<crate::TabLayoutSpawnRequest>()
+    .add_message::<PageOpenRequest>()
+    .add_message::<LauncherDismissRequest>();
     <crate::settings::LayoutSettings as vmux_feature::settings::SettingsSection>::set_in(
         test_settings(),
         app.world_mut(),
@@ -263,10 +272,13 @@ fn closing_last_stack_in_active_rightmost_tab_activates_left_neighbor_not_first(
 #[test]
 fn closing_only_stack_in_split_pane_closes_pane() {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, ClosePlugin))
-        .add_message::<CloseTabRequest>()
-        .add_message::<PageOpenRequest>()
-        .add_message::<LauncherDismissRequest>();
+    app.add_plugins((
+        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+        ClosePlugin,
+    ))
+    .add_message::<CloseTabRequest>()
+    .add_message::<PageOpenRequest>()
+    .add_message::<LauncherDismissRequest>();
     <crate::settings::LayoutSettings as vmux_feature::settings::SettingsSection>::set_in(
         test_settings(),
         app.world_mut(),
@@ -323,10 +335,13 @@ fn closing_only_stack_in_split_pane_closes_pane() {
 #[test]
 fn closing_stack_in_three_way_split_keeps_split_and_does_not_respawn_startup() {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, ClosePlugin))
-        .add_message::<CloseTabRequest>()
-        .add_message::<PageOpenRequest>()
-        .add_message::<LauncherDismissRequest>();
+    app.add_plugins((
+        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+        ClosePlugin,
+    ))
+    .add_message::<CloseTabRequest>()
+    .add_message::<PageOpenRequest>()
+    .add_message::<LauncherDismissRequest>();
     <crate::settings::LayoutSettings as vmux_feature::settings::SettingsSection>::set_in(
         test_settings(),
         app.world_mut(),
@@ -413,10 +428,13 @@ fn closing_stack_in_three_way_split_keeps_split_and_does_not_respawn_startup() {
 #[test]
 fn collapsing_nested_split_on_last_stack_close_preserves_pane_size_flex_grow() {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, ClosePlugin))
-        .add_message::<CloseTabRequest>()
-        .add_message::<PageOpenRequest>()
-        .add_message::<LauncherDismissRequest>();
+    app.add_plugins((
+        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+        ClosePlugin,
+    ))
+    .add_message::<CloseTabRequest>()
+    .add_message::<PageOpenRequest>()
+    .add_message::<LauncherDismissRequest>();
     <crate::settings::LayoutSettings as vmux_feature::settings::SettingsSection>::set_in(
         test_settings(),
         app.world_mut(),
@@ -444,7 +462,7 @@ fn collapsing_nested_split_on_last_stack_close_preserves_pane_size_flex_grow() {
             vmux_flex::Node {
                 flex_grow: 2.5,
                 flex_direction: vmux_flex::FlexDirection::Column,
-                ..default()
+                ..Default::default()
             },
             ChildOf(root),
         ))

@@ -1,4 +1,5 @@
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use serde_json::{Map, Value};
 use vmux_api::protocol::{AgentBookmarkNode, AgentBookmarks};
 use vmux_ecs::cli::{CliInvocation, CliToolSet};

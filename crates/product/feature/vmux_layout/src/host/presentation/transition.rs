@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 
-use bevy::ecs::system::SystemParam;
-use bevy::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemParam;
 pub use vmux_contract::layout::{PresentationTransition as Transition, TimeoutDisposition};
 pub use vmux_ecs::layout::tab::{Layer, LayerOps, Retiring};
 
@@ -74,7 +74,7 @@ pub(crate) struct TransitionRollback;
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bevy::ecs::component::StorageType;
+    use bevy_ecs::component::StorageType;
 
     #[test]
     fn transition_markers_use_sparse_set_storage() {

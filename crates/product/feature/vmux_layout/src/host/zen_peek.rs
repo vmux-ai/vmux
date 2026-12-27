@@ -1,4 +1,6 @@
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_window::prelude::*;
 use vmux_cef::prelude::HostWindow;
 use vmux_ecs::input::PointerUpdated;
 use vmux_ecs::{CascadeRemovePlugin, PointerSet};
@@ -92,6 +94,7 @@ fn track(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bevy_math::Vec2;
 
     fn pointer_move(window: Entity, sequence: u64, x: f32, y: f32) -> PointerUpdated {
         PointerUpdated {
@@ -114,7 +117,10 @@ mod tests {
     #[test]
     fn zen_peek_reveals_header_on_top_edge_and_hides_below_band() {
         let mut app = App::new();
-        app.add_plugins((MinimalPlugins, ZenPeekPlugin));
+        app.add_plugins((
+            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+            ZenPeekPlugin,
+        ));
         let window = app
             .world_mut()
             .spawn((Window::default(), LayoutHidden))
@@ -142,7 +148,10 @@ mod tests {
     #[test]
     fn zen_peek_reveals_side_sheet_on_left_edge_and_retires_when_exiting_zen() {
         let mut app = App::new();
-        app.add_plugins((MinimalPlugins, ZenPeekPlugin));
+        app.add_plugins((
+            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+            ZenPeekPlugin,
+        ));
         let window = app
             .world_mut()
             .spawn((Window::default(), LayoutHidden))

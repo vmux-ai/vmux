@@ -1,4 +1,5 @@
-use bevy::prelude::{Entity, Query, Window};
+use bevy_ecs::prelude::{Entity, Query};
+use bevy_window::prelude::Window;
 use vmux_api::input::KeyModifiers;
 
 use crate::pointer::PointerState;

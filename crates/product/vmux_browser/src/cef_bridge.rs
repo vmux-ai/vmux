@@ -1,9 +1,9 @@
-use bevy::app::{App, Last, Plugin, PostUpdate, Update};
-use bevy::ecs::prelude::{
+use bevy_app::{App, Last, Plugin, PostUpdate, Update};
+use bevy_ecs::prelude::{
     Add, Commands, Entity, EntityEvent, Has, If, IntoScheduleConfigs, MessageWriter, NonSend, On,
     Populated, Query, Remove, Res, SystemSet, With, World,
 };
-use bevy::ecs::schedule::ApplyDeferred;
+use bevy_ecs::schedule::ApplyDeferred;
 #[cfg(test)]
 use vmux_api::BinEvent;
 use vmux_api::address::PageAddressRequest;
@@ -198,7 +198,7 @@ fn sync_authority(
 
 #[cfg(test)]
 mod tests {
-    use bevy::ecs::prelude::{ResMut, Resource};
+    use bevy_ecs::prelude::{ResMut, Resource};
     use vmux_api::{UiEventPermissions, UiStateFrame};
     use vmux_cef::core::prelude::BinIpcEventRaw;
     use vmux_ecs::{PageMetadata, UiPlugin, UiStateWrite};

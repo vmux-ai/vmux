@@ -1,8 +1,9 @@
 use std::time::Duration;
 use vmux_ecs::time::TimePlugin;
 
-use bevy::ecs::system::RunSystemOnce;
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::RunSystemOnce;
 use vmux_api::error::{ErrorPageData, FAILED_TO_LOAD};
 use vmux_cef::prelude::BinIpcBlocked;
 use vmux_ecs::page::{HostedPage, HostsPage, PageReady};
@@ -160,7 +161,11 @@ fn a_failed_first_surface_falls_back_to_the_error_page() {
 #[test]
 fn stack_surface_keeps_current_and_incoming_distinct() {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, TimePlugin, PageSlotPlugin));
+    app.add_plugins((
+        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+        TimePlugin,
+        PageSlotPlugin,
+    ));
     let latest = PageOpenId::new();
     let stack = app
         .world_mut()

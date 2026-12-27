@@ -1,3 +1,4 @@
+use bevy_ecs::prelude::*;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -47,14 +48,14 @@ pub(super) struct CheckoutFixture {
     target: Entity,
     revision: u64,
     operation: Option<Entity>,
-    failures: bevy::ecs::message::MessageCursor<CheckoutFailed>,
+    failures: bevy_ecs::message::MessageCursor<CheckoutFailed>,
 }
 
 impl CheckoutFixture {
     pub(super) fn new(directory: &Path, managed: &Path) -> Self {
         let mut app = App::new();
         app.add_plugins((
-            MinimalPlugins,
+            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
             TestCorePlugins,
             vmux_worktree::JobsPlugin,
             CheckoutPlugin,

@@ -1,4 +1,5 @@
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 
 use crate::launch::{AppIdentityConfig, CefLayoutQuery, DesktopRuntimeConfig};
 use crate::platform::{DesktopEnvConfig, DesktopPlatform, Host};
@@ -57,7 +58,7 @@ fn log_runtime(configs: Query<&DesktopRuntimeConfig>) {
     let Ok(config) = configs.single() else {
         return;
     };
-    bevy::log::debug!(
+    bevy_log::debug!(
         app_id = %config.app_id,
         cef_runtime_dir = ?config.cef_runtime_dir,
         "macos desktop platform initialized"

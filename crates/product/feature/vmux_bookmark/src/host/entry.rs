@@ -1,8 +1,9 @@
 use std::marker::PhantomData;
 
-use bevy::ecs::entity::EntityHashSet;
-use bevy::ecs::system::Commands;
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::entity::EntityHashSet;
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::Commands;
 use vmux_ecs::{
     Bookmark, BookmarkOrder, Folder, PageMetadata, Pin, RecordRecent, RecordUndo, RemoveRecent,
     Uuid,

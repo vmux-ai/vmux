@@ -1,5 +1,6 @@
-use bevy::ecs::system::SystemParam;
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemParam;
 use vmux_api::bookmark::BookmarkStateEvent;
 use vmux_cef::prelude::Browsers;
 pub use vmux_ecs::layout::{LayoutGeometryRevision, ProjectionReceipt, StateRevision};
@@ -217,6 +218,7 @@ impl<T: Send + Sync + 'static> LayoutProjection<'_, '_, T> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bevy_window::prelude::*;
     use vmux_cef::prelude::HostWindow;
     use vmux_ecs::LastActivatedAt;
     use vmux_ecs::{Active, UiStateWrite};
@@ -236,16 +238,19 @@ mod tests {
         }
 
         let mut app = App::new();
-        app.add_plugins((MinimalPlugins, LayoutStateSourcePlugin))
-            .init_resource::<Seen>()
-            .add_observer(
-                |write: On<UiStateWrite<LayoutUiState>>, mut seen: ResMut<Seen>| {
-                    let patch = &write.update;
-                    seen.tabs |= patch.tabs.is_some();
-                    seen.panes |= patch.pane_tree.is_some();
-                    seen.layout |= patch.layout.is_some();
-                },
-            );
+        app.add_plugins((
+            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+            LayoutStateSourcePlugin,
+        ))
+        .init_resource::<Seen>()
+        .add_observer(
+            |write: On<UiStateWrite<LayoutUiState>>, mut seen: ResMut<Seen>| {
+                let patch = &write.update;
+                seen.tabs |= patch.tabs.is_some();
+                seen.panes |= patch.pane_tree.is_some();
+                seen.layout |= patch.layout.is_some();
+            },
+        );
         let window = app.world_mut().spawn((Window::default(), Active)).id();
         let root = app
             .world_mut()

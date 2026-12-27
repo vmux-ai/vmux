@@ -3,8 +3,9 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
 };
 
-use bevy::app::{App, Plugin};
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_app::{App, Plugin};
+use bevy_ecs::prelude::*;
 use vmux_api::mcp::{
     McpAuthorization, McpLinkOpenRequest, McpServerCancelRequest, McpServerEntry,
     McpServerOperation, McpServerRequest, McpServerResult, McpServersRequest, McpServersUiState,
@@ -405,7 +406,7 @@ pub(super) struct McpObservationVersion {
     pub(super) next: u64,
     pub(super) current: u64,
     pub(super) valid: bool,
-    pub(super) source_tick: Option<bevy::ecs::change_detection::Tick>,
+    pub(super) source_tick: Option<bevy_ecs::change_detection::Tick>,
 }
 
 #[derive(Component, Clone, serde::Serialize, serde::Deserialize)]

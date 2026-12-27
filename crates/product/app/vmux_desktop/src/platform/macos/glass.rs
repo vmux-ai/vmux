@@ -1,6 +1,8 @@
 use std::time::{Duration, Instant};
 
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_window::prelude::*;
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
 use vmux_layout::window::ToggleFullscreenRequest;
 use vmux_window::macos_glass::{
@@ -100,7 +102,7 @@ fn init_window(
         } else {
             WindowGlassState {
                 revealed: window.visible,
-                ..default()
+                ..Default::default()
             }
         };
         commands.entity(entity).insert((
@@ -144,7 +146,7 @@ fn restore_fullscreen_after_reveal(
             Option<&WindowGlassInstalled>,
             &crate::window::PendingFullscreenRestore,
         ),
-        With<bevy::window::PrimaryWindow>,
+        With<bevy_window::PrimaryWindow>,
     >,
     mut commands: Commands,
 ) {
@@ -171,7 +173,7 @@ fn activate_revealed_window(
         (With<Window>, Without<Deadline<RevealActivationRetry>>),
     >,
     clock: Option<Res<Clock>>,
-    proxy: Option<Res<bevy::winit::EventLoopProxyWrapper>>,
+    proxy: Option<Res<bevy_winit::EventLoopProxyWrapper>>,
     mut commands: Commands,
 ) {
     let now = clock
@@ -196,7 +198,7 @@ fn activate_revealed_window(
                     Duration::from_millis(50),
                 ));
         } else if let Some(proxy) = proxy.as_ref() {
-            let _ = proxy.send_event(bevy::winit::WinitUserEvent::WakeUp);
+            let _ = proxy.send_event(bevy_winit::WinitUserEvent::WakeUp);
         }
     }
 }
@@ -218,7 +220,7 @@ fn sync_window_visibility(
     appearance: Single<&vmux_setting::ResolvedColorScheme>,
     mut window_q: Query<(
         Entity,
-        &mut bevy::window::Window,
+        &mut bevy_window::Window,
         &mut vmux_ecs::WindowFullscreen,
         &WindowGlassInstalled,
         &mut WindowBackdrop,
@@ -235,8 +237,8 @@ fn sync_window_visibility(
     for (entity, mut window, mut window_fullscreen, installed, mut backdrop) in &mut window_q {
         let bevy_fullscreen = matches!(
             window.mode,
-            bevy::window::WindowMode::BorderlessFullscreen(_)
-                | bevy::window::WindowMode::Fullscreen(..)
+            bevy_window::WindowMode::BorderlessFullscreen(_)
+                | bevy_window::WindowMode::Fullscreen(..)
         );
         let native_fullscreen = installed.native_fullscreen;
         let fullscreen = bevy_fullscreen || native_fullscreen;
@@ -246,7 +248,7 @@ fn sync_window_visibility(
                 if native_fullscreen {
                     commands.trigger(ToggleNativeFullscreen(entity));
                 } else {
-                    window.mode = bevy::window::WindowMode::Windowed;
+                    window.mode = bevy_window::WindowMode::Windowed;
                 }
             }
         }
@@ -321,10 +323,10 @@ mod tests {
             app.world_mut().spawn((
                 Window {
                     visible: false,
-                    ..default()
+                    ..Default::default()
                 },
                 WindowGlassState::default(),
-                bevy::window::PrimaryWindow,
+                bevy_window::PrimaryWindow,
             ));
             app.world_mut()
                 .spawn(crate::boot_status::SplashStatus { reveal_ready });
@@ -348,7 +350,7 @@ mod tests {
 
         let window = app
             .world_mut()
-            .query_filtered::<&Window, With<bevy::window::PrimaryWindow>>()
+            .query_filtered::<&Window, With<bevy_window::PrimaryWindow>>()
             .single(app.world())
             .expect("primary window");
         assert!(!window.visible);
@@ -362,7 +364,7 @@ mod tests {
 
         let window = app
             .world_mut()
-            .query_filtered::<&Window, With<bevy::window::PrimaryWindow>>()
+            .query_filtered::<&Window, With<bevy_window::PrimaryWindow>>()
             .single(app.world())
             .expect("primary window");
         assert!(window.visible);
@@ -388,12 +390,12 @@ mod tests {
         for state in [
             WindowGlassState {
                 revealed: true,
-                ..default()
+                ..Default::default()
             },
             WindowGlassState {
                 revealed: true,
                 revealed_at: Some(now),
-                ..default()
+                ..Default::default()
             },
         ] {
             let (mut app, entity) = GlassFixture::activation_test_app(clock.clone(), state);
@@ -435,7 +437,7 @@ mod tests {
             WindowGlassState {
                 revealed: true,
                 revealed_at: Some(start),
-                ..default()
+                ..Default::default()
             },
         );
         clock.advance(ACTIVATION_RETRY_BUDGET - Duration::from_millis(50));
@@ -453,7 +455,7 @@ mod tests {
             WindowGlassState {
                 revealed: true,
                 revealed_at: Some(start),
-                ..default()
+                ..Default::default()
             },
         );
         clock.advance(ACTIVATION_RETRY_BUDGET + Duration::from_millis(10));

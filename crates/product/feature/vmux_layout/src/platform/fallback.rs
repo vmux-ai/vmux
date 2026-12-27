@@ -1,5 +1,5 @@
 #[cfg(feature = "host")]
-use bevy::prelude::Entity;
+use bevy_ecs::prelude::Entity;
 
 use super::LayoutPlatform;
 

@@ -1,7 +1,8 @@
 use std::fmt::Write;
 use std::time::Duration;
 
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use vmux_ecs::browser::{BrowserWaitForRequest, BrowserWaitForResponse};
 use vmux_ecs::layout::surface::Browser;
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, DeadlineReached};

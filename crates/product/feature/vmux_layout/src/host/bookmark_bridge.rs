@@ -1,4 +1,5 @@
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use vmux_contract::bookmark::{BookmarkToggleActiveRequest, PinUrlRequest, ToggleForUrlRequest};
 use vmux_ecs::PageMetadata;
 #[cfg(test)]
@@ -100,7 +101,7 @@ mod tests {
     fn command_id_dispatches_the_typed_bookmark_request() {
         let mut app = App::new();
         app.add_plugins((
-            MinimalPlugins,
+            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
             FeaturePlugin::new(crate::Feature::MANIFEST),
             vmux_feature::command::CommandRuntimePlugin,
             vmux_feature::command::CommandMessagePlugin {

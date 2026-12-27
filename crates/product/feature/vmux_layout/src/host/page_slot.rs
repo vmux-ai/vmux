@@ -1,5 +1,6 @@
-use bevy::ecs::entity::EntityHashSet;
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::entity::EntityHashSet;
+use bevy_ecs::prelude::*;
 use vmux_cef::prelude::BinIpcBlocked;
 use vmux_ecs::page::{HostsPage, PageReady};
 use vmux_ecs::time::{Deadline, DeadlinePlugin, TimeWake};

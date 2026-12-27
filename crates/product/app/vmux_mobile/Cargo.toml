@@ -22,7 +22,7 @@ bevy_app = { workspace = true }
 bevy_ecs = { workspace = true }
 bevy_window = { workspace = true }
 dioxus = { workspace = true, features = ["asset"] }
-tracing = "0.1"
+tracing = { workspace = true }
 vmux_app = { version = "=0.0.35", path = "../../vmux_app", features = ["mobile", "host"] }
 vmux_bridge = { version = "=0.0.35", path = "../../../sdk/vmux_bridge" }
 vmux_ecs = { version = "=0.0.35", path = "../../../sdk/vmux_ecs" }
@@ -36,7 +36,7 @@ vmux_ui = { version = "=0.0.35", path = "../../../sdk/vmux_ui", features = ["pro
 
 [target.'cfg(target_os = "ios")'.dependencies]
 block2 = { workspace = true }
-dispatch2 = "0.3"
+dispatch2 = { workspace = true }
 objc2 = { workspace = true }
 objc2-av-foundation = { workspace = true, features = [
     "std",

@@ -1,8 +1,9 @@
 use std::time::{Duration, Instant};
 
-use bevy::ecs::system::SystemParam;
-use bevy::prelude::*;
-use bevy::window::PrimaryWindow;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemParam;
+use bevy_window::PrimaryWindow;
 #[cfg(test)]
 use vmux_api::space::{ProjectRow, ProjectRowKind};
 use vmux_ecs::event::TermResizeEvent;

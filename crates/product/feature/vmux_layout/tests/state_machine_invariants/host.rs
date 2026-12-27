@@ -1,10 +1,11 @@
 use std::time::Duration;
 
-use bevy::MinimalPlugins;
-use bevy::input::ButtonInput;
-use bevy::input::keyboard::KeyCode;
-use bevy::prelude::*;
-use bevy::window::PrimaryWindow;
+use bevy_app::TaskPoolPlugin;
+use bevy_ecs::prelude::*;
+use bevy_input::ButtonInput;
+use bevy_input::keyboard::KeyCode;
+use bevy_time::TimePlugin;
+use bevy_window::PrimaryWindow;
 use vmux_api::open_target::{PaneDirection, PaneOpenMode, PaneTarget};
 use vmux_contract::agent::AgentRequestDispatchPlugin;
 use vmux_ecs::input::PointerUpdated;
@@ -35,7 +36,8 @@ use super::{SplitMix64, TraceCtx};
 
 fn build_host_app() -> (TestApp, Entity) {
     let mut harness = TestApp::new(1_700_000_000_000).with_plugins((
-        MinimalPlugins,
+        TaskPoolPlugin::default(),
+        TimePlugin,
         FlexPlugin,
         AgentRequestDispatchPlugin,
         RegistryPlugin,

@@ -2,8 +2,9 @@ use super::{
     NavigationOperation, NavigationRequest, NavigationTargetKind, OpenRequest, ShowDevToolsRequest,
     StopLoadingRequested, ZoomChange, ZoomRequest,
 };
-use bevy::ecs::system::SystemParam;
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemParam;
 use vmux_api::VmuxRoute;
 use vmux_api::deep_link::DeepLinkIntent;
 use vmux_cef::prelude::*;
