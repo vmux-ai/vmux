@@ -9,8 +9,13 @@ use bevy_ecs::query::{QueryData, QueryFilter, QuerySingleError};
 use crate::mcp_credentials::{McpCredentialAccess, McpCredentialStorage};
 use crate::{Profile, ProfilePaths, ProjectsDirectory};
 
-pub use bootstrap::ProfileBootstrapSpec;
-pub use migration::{MigrationRefusal, ProfileMigrationComplete, ProfileMigrationSpec};
+pub use self::Directories as ProfileDirectories;
+pub use self::SwitchRequested as ProfileSwitchRequested;
+pub use bootstrap::{BootstrapSpec, BootstrapSpec as ProfileBootstrapSpec};
+pub use migration::{
+    MigrationComplete, MigrationComplete as ProfileMigrationComplete, MigrationRefusal,
+    MigrationSpec, MigrationSpec as ProfileMigrationSpec,
+};
 
 mod bootstrap;
 mod migration;
@@ -19,13 +24,13 @@ pub struct ProfilePlugin;
 
 impl Plugin for ProfilePlugin {
     fn build(&self, app: &mut App) {
-        app.add_message::<ProfileSwitchRequested>()
+        app.add_message::<SwitchRequested>()
             .add_plugins((migration::MigrationPlugin, bootstrap::BootstrapPlugin));
     }
 }
 
 #[derive(Message, Clone, Debug, PartialEq, Eq)]
-pub struct ProfileSwitchRequested {
+pub struct SwitchRequested {
     pub profile_id: String,
 }
 
@@ -33,7 +38,7 @@ pub struct ProfileSwitchRequested {
 pub struct ActiveProfile(pub Profile);
 
 #[derive(Component, Clone, Debug)]
-pub struct ProfileDirectories(pub ProfilePaths);
+pub struct Directories(pub ProfilePaths);
 
 #[derive(Component, Clone, Debug)]
 pub struct McpCredentials {
@@ -46,7 +51,7 @@ pub struct ActiveProfileQuery {
     pub entity: Entity,
     pub profile: &'static ActiveProfile,
     pub name: &'static Name,
-    pub directories: &'static ProfileDirectories,
+    pub directories: &'static Directories,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
