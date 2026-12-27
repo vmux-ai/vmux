@@ -1,0 +1,32 @@
+(
+    version: 1,
+    folders: [
+        (
+            id: "folder-docs",
+            name: "Architecture",
+            order: 0,
+        ),
+    ],
+    bookmarks: [
+        (
+            id: "bm-persistence",
+            title: "Persistence Guide",
+            url: "vmux://knowledge/persistence",
+            order: 1,
+            pinned: true,
+            folder_id: Some("folder-docs"),
+        ),
+        (
+            id: "bm-terminal",
+            title: "Build Terminal",
+            url: "vmux://terminal/",
+            order: 2,
+            pinned: false,
+            folder_id: None,
+        ),
+    ],
+    offered_urls: [
+        "vmux://start/",
+        "vmux://terminal/",
+    ],
+)
