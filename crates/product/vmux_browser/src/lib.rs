@@ -10,11 +10,7 @@ pub use command::{
 #[cfg(feature = "host")]
 pub use host::AgentBrowserResolve;
 #[cfg(feature = "host")]
-pub use host::WebviewLoadCompleted;
-#[cfg(feature = "host")]
 pub use host_focus::{HostFocusIntent, HostFocusTarget};
-#[cfg(feature = "host")]
-pub use infrastructure::{InfrastructureWebview, PopupWebview, RetiredInfrastructureWebview};
 #[cfg(feature = "host")]
 pub use input::WindowPointerRegions;
 #[cfg(feature = "host")]
@@ -22,9 +18,7 @@ pub use navigation::OpenHistoryRequest;
 #[cfg(feature = "host")]
 use platform::BrowserPlatform;
 #[cfg(feature = "host")]
-pub use popup::{
-    PopupBounds, PopupHideRequest, PopupPresented, PopupScriptRequest, PopupWebviewsPlugin,
-};
+pub use popup::{PopupPresented, PopupWebviewsPlugin};
 #[cfg(feature = "host")]
 pub use schedule::BrowserSchedulePlugin;
 #[cfg(feature = "host")]
@@ -40,6 +34,11 @@ use vmux_cef::core::prelude::{
 };
 #[cfg(feature = "host")]
 use vmux_cef::prelude::*;
+#[cfg(feature = "host")]
+pub use vmux_contract::browser::{
+    InfrastructureWebview, PopupBounds, PopupHideRequest, PopupScriptRequest, PopupWebview,
+    RetiredInfrastructureWebview, WebviewLoadCompleted,
+};
 #[cfg(feature = "host")]
 use vmux_ecs::{UiIpcEventPlugin, page::PageManifest};
 #[cfg(feature = "host")]
@@ -79,8 +78,6 @@ mod history_swipe;
 mod host;
 #[cfg(feature = "host")]
 mod host_focus;
-#[cfg(feature = "host")]
-mod infrastructure;
 #[cfg(feature = "host")]
 mod input;
 #[cfg(feature = "host")]
@@ -277,7 +274,6 @@ impl Plugin for BrowserPlugin {
             BrowserSettingsPlugin,
             cef_bridge::CefUiBridgePlugin,
             host::AgentBrowserPlugin,
-            vmux_command::CommandBarPlugin,
             BrowserToolPlugin,
             native_history::NativeHistoryPlugin,
             platform::BrowserPlatformPlugin,

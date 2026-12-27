@@ -3,11 +3,13 @@ use super::side_sheet::SideSheetCommandPlugin;
 use super::*;
 use bevy::ecs::system::RunSystemOnce;
 use vmux_cef::prelude::*;
-use vmux_command::CommandInvocation;
 use vmux_ecs::LastActivatedAt;
 use vmux_ecs::page::HostHistory;
 use vmux_ecs::page::HostHistoryObserve;
 use vmux_ecs::{Active, PageMetadata, PageOpenRequest, PageOpenTarget, UiEvent};
+use vmux_feature::command::{
+    CommandDefinition, CommandInvocation, CommandMessagePlugin, CommandRuntimePlugin,
+};
 use vmux_flex::prelude::{Node, Val};
 use vmux_layout::Browser;
 use vmux_layout::event::{
@@ -119,7 +121,7 @@ fn browser_mcp_definitions_are_the_dispatchable_command_set() {
         .commands
         .iter()
         .cloned()
-        .map(vmux_command::CommandDefinition::from)
+        .map(CommandDefinition::from)
         .collect::<Vec<_>>();
     definitions.retain(|definition| definition.id != "browser_open_history");
     let tools = definitions
@@ -171,7 +173,7 @@ impl NavArrow {
         app.add_plugins((
             MinimalPlugins,
             vmux_ecs::UiIpcPlugin,
-            vmux_command::CommandRuntimePlugin,
+            CommandRuntimePlugin,
             vmux_ecs::PrimitivesPlugin,
             vmux_ecs::page::PagePlugin,
             CommandPlugin,
@@ -481,8 +483,8 @@ fn command_invocations_dispatch_to_concrete_requests() {
         MinimalPlugins,
         vmux_feature::RegistryPlugin,
         FeaturePlugin::new(crate::Feature::MANIFEST),
-        vmux_command::CommandRuntimePlugin,
-        vmux_command::CommandMessagePlugin {
+        CommandRuntimePlugin,
+        CommandMessagePlugin {
             registrations: &[
                 NavigationRequest::COMMAND_MESSAGE,
                 OpenRequest::COMMAND_MESSAGE,

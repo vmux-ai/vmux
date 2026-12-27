@@ -13,6 +13,7 @@ use vmux_api::command_bar::{
 };
 use vmux_api::open_target::OpenTarget;
 use vmux_cef::prelude::*;
+pub use vmux_contract::command_bar::{CommandBarNativeSize, PendingCommandBarReveal};
 use vmux_ecs::launcher::{LauncherDismissRequest, RendersLauncherPanel, RestoreKeyboardToStack};
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
 use vmux_ecs::{CommandSet, DomainSet, KeyboardOwner, PipelinePlugin};
@@ -135,25 +136,6 @@ struct CommandBarOpenedOnce;
 
 #[derive(Component)]
 struct CommandBarRecreating;
-
-#[derive(Component, Clone, Copy, Debug, Default)]
-pub struct CommandBarNativeSize {
-    pub width: f32,
-    pub height: f32,
-    pub shell_left: f32,
-    pub shell_top: f32,
-    pub shell_width: f32,
-    pub shell_height: f32,
-}
-
-#[derive(Component)]
-pub struct PendingCommandBarReveal {
-    frames: u8,
-    open_id: OpenId,
-    payload: Option<CommandBarOpenEvent>,
-    started_at: Option<Instant>,
-    last_retry: Option<Instant>,
-}
 
 const REVEAL_FRAMES: u8 = 2;
 const REVEAL_FALLBACK_FRAMES: u8 = 10;

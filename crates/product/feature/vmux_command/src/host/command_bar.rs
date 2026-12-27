@@ -6,7 +6,7 @@ use vmux_contract::overlay::WindowOverlay;
 use vmux_ecs::event::DeepLinkReceived;
 use vmux_flex::prelude::*;
 
-use crate::host::bundle::CommandBar;
+use vmux_contract::command_bar::CommandBar;
 use vmux_feature::command::{CommandBarDismiss, CommandBarOpenRequest};
 
 pub use controller::{CommandBarNativeSize, PendingCommandBarReveal, WriteCommandBarRequests};

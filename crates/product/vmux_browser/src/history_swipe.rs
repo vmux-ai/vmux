@@ -187,7 +187,7 @@ mod tests {
     use std::time::{Duration, Instant};
     use vmux_cef::prelude::HostWindow;
     use vmux_ecs::PageMetadata;
-    use vmux_input::{NativeWheelInput, WheelPhase};
+    use vmux_ecs::input::{NativeWheelInput, WheelPhase};
 
     #[derive(Resource, Default)]
     pub(super) struct TestDocumentUrls(pub(super) HashMap<Entity, String>);
@@ -240,10 +240,10 @@ mod tests {
             let (_, receiver) = vmux_channel::ChannelSender::bounded(32);
             app.add_plugins((
                 MinimalPlugins,
-                vmux_input::WheelPlugin,
                 crate::native_history::NativeHistoryPlugin,
                 HistorySwipePlugin,
             ))
+            .add_message::<NativeWheelInput>()
             .insert_non_send(Browsers::default())
             .insert_resource(HistorySwipeEventReceiver(receiver.0))
             .init_resource::<TestDocumentUrls>()

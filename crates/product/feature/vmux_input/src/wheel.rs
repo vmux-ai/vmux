@@ -5,6 +5,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 use vmux_api::input::KeyModifiers;
+pub use vmux_ecs::input::{NativeWheelInput, WheelPhase};
 
 pub struct WheelPlugin;
 
@@ -21,28 +22,6 @@ impl Plugin for WheelPlugin {
 
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct WheelInputSet;
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum WheelPhase {
-    Begin,
-    Changed,
-    End,
-    Cancel,
-    Momentum,
-    Unsupported,
-}
-
-#[derive(Message, Clone, Copy)]
-pub struct NativeWheelInput {
-    pub window: Option<Entity>,
-    pub position: Vec2,
-    pub delta: Vec2,
-    pub phase: WheelPhase,
-    pub at: Instant,
-    pub has_native_event: bool,
-    pub precise: bool,
-    pub modifiers: KeyModifiers,
-}
 
 #[derive(Clone, Default)]
 pub struct WheelQueue {

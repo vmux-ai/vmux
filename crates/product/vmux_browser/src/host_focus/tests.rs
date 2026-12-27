@@ -1,6 +1,6 @@
 use super::*;
-use vmux_command::CommandBarPanelActive;
 use vmux_contract::bookmark::{BookmarkContextMenuActive, BookmarkTextInputActive};
+use vmux_contract::command_bar::CommandBarPanelActive;
 use vmux_layout::active_pane::ActiveStack;
 use vmux_layout::cef::LayoutCef;
 

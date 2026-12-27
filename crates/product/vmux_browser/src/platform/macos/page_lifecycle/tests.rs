@@ -7,6 +7,7 @@ use bevy::prelude::{
 use bevy::prelude::{ChildOf, Entity, Messages, Vec2};
 use vmux_cef::core::prelude::{BinIpcEpoch, BinIpcNavigationRevision};
 use vmux_cef::prelude::HostWindow;
+use vmux_ecs::input::{NativeWheelInput, WheelPhase};
 use vmux_page::LifecycleUpdate;
 use vmux_webview::mailbox::{
     PageLifecycleEnvelope, PageLifecycleMailbox, PageLifecycleReceiver, PageMetadataMailbox,
@@ -737,18 +738,16 @@ impl HistoryLifecycleFixture {
     }
 
     fn wheel(&mut self, at: std::time::Instant) {
-        self.app
-            .world_mut()
-            .write_message(vmux_input::NativeWheelInput {
-                window: Some(self.window),
-                position: Vec2::new(50.0, 50.0),
-                delta: Vec2::new(-240.0, 0.0),
-                phase: vmux_input::WheelPhase::Begin,
-                at,
-                has_native_event: true,
-                precise: true,
-                modifiers: Default::default(),
-            });
+        self.app.world_mut().write_message(NativeWheelInput {
+            window: Some(self.window),
+            position: Vec2::new(50.0, 50.0),
+            delta: Vec2::new(-240.0, 0.0),
+            phase: WheelPhase::Begin,
+            at,
+            has_native_event: true,
+            precise: true,
+            modifiers: Default::default(),
+        });
     }
 
     fn send(

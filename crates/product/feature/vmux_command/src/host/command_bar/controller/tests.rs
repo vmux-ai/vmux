@@ -772,7 +772,7 @@ fn deactivation_closes_the_panel_and_modal_without_restoring_keyboard_focus() {
         vmux_ecs::UiIpcPlugin,
         vmux_contract::agent::AgentRequestDispatchPlugin,
         vmux_feature::RegistryPlugin,
-        CommandPlugin,
+        CommandPlugin::default(),
         ControllerPlugin,
     ))
     .init_resource::<BinIpcEventRawChannel>()
@@ -832,7 +832,7 @@ fn dismiss_action_closes_command_bar_modal_in_one_pass() {
         vmux_ecs::UiIpcPlugin,
         vmux_contract::agent::AgentRequestDispatchPlugin,
         vmux_feature::RegistryPlugin,
-        CommandPlugin,
+        CommandPlugin::default(),
     ))
     .add_plugins(ControllerPlugin)
     .add_message::<RestoreKeyboardToStack>()
@@ -937,7 +937,7 @@ fn command_bar_open_runs_after_tab_commands() {
         vmux_ecs::UiIpcPlugin,
         vmux_contract::agent::AgentRequestDispatchPlugin,
         vmux_feature::RegistryPlugin,
-        CommandPlugin,
+        CommandPlugin::default(),
     ))
     .add_plugins(ControllerPlugin);
 

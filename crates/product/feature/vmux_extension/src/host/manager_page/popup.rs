@@ -3,10 +3,10 @@ use vmux_api::extension::{
     ExtRow, ExtensionPopupAnchor, ExtensionPopupBoundsRequest, ExtensionPopupCloseRequest,
     ExtensionPopupEvent, ExtensionPopupOpenRequest,
 };
-use vmux_browser::PopupBounds as ExtensionPopupBounds;
 #[cfg(all(test, target_os = "macos"))]
 use vmux_cef::prelude::Browsers;
 use vmux_cef::prelude::{HostWindow, JsEmitEventPlugin};
+use vmux_contract::browser::PopupBounds as ExtensionPopupBounds;
 use vmux_ecs::UiIpcEventPlugin;
 use vmux_ecs::layout::projection::ExtensionPopupProjection;
 use vmux_ecs::layout::surface::LayoutCef;
@@ -48,13 +48,6 @@ impl Plugin for PopupPlugin {
                     .chain()
                     .after(WindowRequestSet),
             );
-    }
-
-    fn finish(&self, app: &mut App) {
-        assert!(
-            app.is_plugin_added::<vmux_browser::PopupWebviewsPlugin>(),
-            "PopupPlugin requires vmux_browser::PopupWebviewsPlugin"
-        );
     }
 }
 

@@ -4,8 +4,8 @@ pub(crate) use crate::tool::AgentBrowserNavigate;
 pub(crate) use agent::AgentBrowserPlugin;
 pub use agent_pane::AgentBrowserResolve;
 use bevy::prelude::*;
-use vmux_command::CommandBarPanelActive;
 use vmux_contract::bookmark::BookmarkContextMenuActive;
+use vmux_contract::command_bar::CommandBarPanelActive;
 use vmux_flex::prelude::*;
 #[cfg(test)]
 pub(crate) use vmux_layout::state_source::{LayoutFixedOffsets, LayoutWindowPadding};
@@ -21,12 +21,6 @@ use vmux_transport::ServiceRequest;
 mod agent;
 mod agent_pane;
 mod authentication;
-
-#[derive(Clone, Copy, Debug, Message)]
-pub struct WebviewLoadCompleted {
-    pub at: std::time::Instant,
-    pub webview: Entity,
-}
 
 #[derive(bevy::ecs::system::SystemParam)]
 pub(crate) struct CefPointerRegions<'w, 's> {

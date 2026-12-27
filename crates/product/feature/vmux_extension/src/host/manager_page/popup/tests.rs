@@ -2,6 +2,9 @@ use bevy::window::WindowResized;
 use serde_json::{Value, json};
 use vmux_cef::prelude::Receive;
 use vmux_cef::prelude::{IpcEventRawChannel, RequestNavigate};
+use vmux_contract::browser::{
+    PopupHideRequest, PopupScriptRequest, PopupWebview, WebviewLoadCompleted,
+};
 use vmux_ecs::UiEvent;
 use vmux_ecs::time::TimePlugin;
 
@@ -25,6 +28,10 @@ fn navigate(request: On<RequestNavigate>, mut navigations: ResMut<Navigations>) 
     navigations.0.push((request.webview, request.url.clone()));
 }
 
+fn observe_popup_hide(_request: On<PopupHideRequest>) {}
+
+fn observe_popup_script(_request: On<PopupScriptRequest>) {}
+
 struct Fixture {
     app: App,
     layout: Entity,
@@ -42,7 +49,7 @@ impl Fixture {
             crate::CorePlugin,
         ))
         .add_message::<WindowResized>()
-        .add_message::<vmux_browser::WebviewLoadCompleted>()
+        .add_message::<WebviewLoadCompleted>()
         .add_message::<ExtensionModelEvent>()
         .add_message::<vmux_ecs::OpenRequest>()
         .add_message::<CloseStackRequest>()
@@ -50,8 +57,9 @@ impl Fixture {
         .init_resource::<IpcEventRawChannel>()
         .init_resource::<Navigations>()
         .add_observer(navigate)
+        .add_observer(observe_popup_hide)
+        .add_observer(observe_popup_script)
         .add_plugins((
-            vmux_browser::PopupWebviewsPlugin,
             crate::host::method::ExtensionMethodRuntimePlugin,
             ExtensionWindowsPlugin,
             PopupPlugin,
@@ -310,13 +318,7 @@ fn extension_without_a_toolbar_document_can_open_an_authentication_modal() {
         "chrome-extension://{ID}/authentication.html#/unlock"
     ));
     let popup = fixture.popup();
-    assert!(
-        fixture
-            .app
-            .world()
-            .get::<vmux_browser::PopupWebview>(popup)
-            .is_some()
-    );
+    assert!(fixture.app.world().get::<PopupWebview>(popup).is_some());
     assert!(
         fixture
             .app

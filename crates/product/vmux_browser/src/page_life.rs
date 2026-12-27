@@ -10,7 +10,7 @@ use vmux_layout::{
     stack::Stack,
 };
 
-use crate::host::WebviewLoadCompleted;
+use crate::WebviewLoadCompleted;
 pub(crate) struct PageLifePlugin;
 
 impl Plugin for PageLifePlugin {

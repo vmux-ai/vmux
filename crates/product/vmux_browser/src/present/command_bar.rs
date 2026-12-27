@@ -4,7 +4,7 @@ use bevy::prelude::*;
 use vmux_cef::prelude::{
     Browsers, HostWindow, WebviewWindowed, set_windowed_corner_radius, set_windowed_frame,
 };
-use vmux_command::{CommandBar, CommandBarNativeSize};
+use vmux_contract::command_bar::{CommandBar, CommandBarNativeSize};
 use vmux_contract::overlay::{OverlayState, WindowOverlay};
 use vmux_ecs::KeyboardOwner;
 use vmux_flex::prelude::{Display, Node, Visibility};

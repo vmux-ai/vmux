@@ -23,11 +23,9 @@ host = [
     "dep:ron",
     "dep:serde_json",
     "dep:uuid",
-    "dep:vmux_command",
     "dep:vmux_project",
     "dep:vmux_flex",
     "dep:vmux_http",
-    "dep:vmux_input",
     "dep:vmux_job",
     "dep:vmux_layout",
     "dep:vmux_page",
@@ -58,7 +56,6 @@ serde = { workspace = true }
 serde_json = { workspace = true, optional = true }
 url = { workspace = true, optional = true }
 uuid = { workspace = true, optional = true }
-vmux_command = { version = "=0.0.35", path = "../feature/vmux_command", optional = true }
 vmux_contract = { version = "=0.0.35", path = "../vmux_contract", features = ["host", "product"] }
 vmux_ecs = { version = "=0.0.35", path = "../../sdk/vmux_ecs", features = ["host", "product"] }
 vmux_profile = { version = "=0.0.35", path = "../../sdk/vmux_profile", features = ["ecs"] }
@@ -66,7 +63,6 @@ vmux_transport = { version = "=0.0.35", path = "../../sdk/vmux_transport", featu
 vmux_project = { version = "=0.0.35", path = "../../sdk/vmux_project", features = ["filesystem"], optional = true }
 vmux_flex = { version = "=0.0.35", path = "../../sdk/vmux_flex", optional = true }
 vmux_http = { version = "=0.0.35", path = "../../sdk/vmux_http", default-features = false, features = ["client"], optional = true }
-vmux_input = { version = "=0.0.35", path = "../feature/vmux_input", optional = true }
 vmux_job = { version = "=0.0.35", path = "../../sdk/vmux_job", optional = true }
 vmux_layout = { version = "=0.0.35", path = "../feature/vmux_layout", features = ["host"], optional = true }
 vmux_tool = { version = "=0.0.35", path = "../../sdk/vmux_tool", optional = true }

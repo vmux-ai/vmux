@@ -3,9 +3,9 @@ use vmux_cef::prelude::BinIpcBlocked;
 
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
+use vmux_ecs::input::{NativeWheelInput, WheelPhase};
 use vmux_ecs::time::Clock;
 use vmux_ecs::{CascadeRemovePlugin, DomainSet, PipelinePlugin};
-use vmux_input::{NativeWheelInput, WheelPhase};
 
 use crate::NavigationOperation;
 use crate::present::{PaneFrame, WindowedFrameRect};

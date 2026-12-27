@@ -5,11 +5,12 @@ use bevy::prelude::{App, Changed, Plugin};
 use vmux_api::VmuxRoute;
 use vmux_cef::core::prelude::WebviewCommittedNavigationEvent;
 use vmux_cef::prelude::*;
-#[cfg(test)]
-use vmux_command::{CommandDefinition, CommandInvocation, CommandRuntimePlugin};
 use vmux_ecs::page::{HostHistory, HostHistoryDelta, HostHistoryStep};
 use vmux_ecs::{CreatedAt, DomainSet, LastActivatedAt, PipelinePlugin, Visit};
 use vmux_ecs::{PageMetadata, PageOpenRequest, PageOpenTarget};
+use vmux_feature::command::CommandMessagePlugin;
+#[cfg(test)]
+use vmux_feature::command::{CommandDefinition, CommandInvocation, CommandRuntimePlugin};
 #[cfg(test)]
 use vmux_feature::manifest::FeaturePlugin;
 use vmux_layout::Browser;
@@ -35,7 +36,7 @@ impl Plugin for NavigationPlugin {
             .add_message::<HostHistoryStep>()
             .add_plugins((
                 PipelinePlugin,
-                vmux_command::CommandMessagePlugin {
+                CommandMessagePlugin {
                     registrations: &[OpenHistoryRequest::COMMAND_MESSAGE],
                 },
             ))
@@ -66,7 +67,7 @@ impl Plugin for NavigationPlugin {
     }
 }
 
-#[vmux_command::command("browser_open_history")]
+#[vmux_feature::command::command("browser_open_history")]
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct OpenHistoryRequest;
 
@@ -551,7 +552,7 @@ mod committed_navigation_tests {
             .add_systems(Update, (drain_committed, collect).chain());
         app.world_mut().despawn(infrastructure);
         app.world_mut()
-            .spawn(crate::RetiredInfrastructureWebview::new(infrastructure));
+            .spawn(crate::RetiredInfrastructureWebview(infrastructure));
         for webview in [infrastructure, visible] {
             sender
                 .send(WebviewCommittedNavigationEvent {
@@ -582,7 +583,7 @@ mod command_definition_tests {
         app.add_plugins(MinimalPlugins)
             .add_plugins(FeaturePlugin::new(crate::Feature::MANIFEST))
             .add_plugins(CommandRuntimePlugin)
-            .add_plugins(vmux_command::CommandMessagePlugin {
+            .add_plugins(CommandMessagePlugin {
                 registrations: &[OpenHistoryRequest::COMMAND_MESSAGE],
             })
             .add_message::<OpenHistoryRequest>();

@@ -5,6 +5,7 @@ use vmux_api::extension::ExtBrowseStoreRequest;
 use vmux_cef::prelude::{
     Browsers, CefTransitionCore, JsEmitEventPlugin, Receive, WebviewCommittedNavigationEvent,
 };
+use vmux_contract::browser::WebviewLoadCompleted;
 use vmux_ecs::{PipelinePlugin, PresentSet, UiEvent, UiIpcEventPlugin};
 
 use super::super::template::Template;
@@ -198,7 +199,7 @@ fn inject_on_navigation(
 }
 
 fn inject_on_load(
-    mut events: PopulatedMessageReader<vmux_browser::WebviewLoadCompleted>,
+    mut events: PopulatedMessageReader<WebviewLoadCompleted>,
     browser_meta: Query<&vmux_ecs::PageMetadata, With<vmux_ecs::layout::surface::Browser>>,
     mut injection: WebStoreInjection,
 ) {

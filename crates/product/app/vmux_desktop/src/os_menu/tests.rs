@@ -22,7 +22,7 @@ fn os_menu_app() -> App {
         vmux_contract::agent::AgentRequestDispatchPlugin,
         MenuPlugin,
         NativeMenuPlugin,
-        CommandPlugin,
+        CommandPlugin::default(),
         OsMenuPlugin,
     ));
     app
@@ -428,7 +428,7 @@ fn quit_menu_selection_reaches_app_exit_in_the_same_frame_with_settings_flush() 
             vmux_setting::SettingsRuntimePlugin,
             MenuPlugin,
             NativeMenuPlugin,
-            CommandPlugin,
+            CommandPlugin::default(),
             OsMenuPlugin,
             crate::runtime::RuntimePlugin,
         ));

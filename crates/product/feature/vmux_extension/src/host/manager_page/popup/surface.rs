@@ -1,5 +1,6 @@
 use bevy::{prelude::*, window::WindowResized};
 use vmux_cef::prelude::{Browsers, HostWindow};
+use vmux_contract::browser::{PopupHideRequest, WebviewLoadCompleted};
 use vmux_ecs::{DomainSet, PipelinePlugin, PresentSet};
 
 use super::super::super::model::{ExtensionPopup, ExtensionWindowId};
@@ -16,7 +17,7 @@ impl Plugin for SurfacePlugin {
 }
 
 fn inject_sizing(
-    mut events: PopulatedMessageReader<vmux_browser::WebviewLoadCompleted>,
+    mut events: PopulatedMessageReader<WebviewLoadCompleted>,
     popups: Query<&ExtensionWindowId, With<ExtensionPopup>>,
     browsers: NonSend<Browsers>,
 ) {
@@ -40,7 +41,7 @@ fn close_resized(
     for (entity, host, id) in &popups {
         if windows.contains(&host.0) {
             requests.write(CloseRequest { window_id: id.0 });
-            commands.trigger(vmux_browser::PopupHideRequest { webview: entity });
+            commands.trigger(PopupHideRequest { webview: entity });
         }
     }
 }

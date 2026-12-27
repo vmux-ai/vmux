@@ -1,7 +1,7 @@
 use bevy::prelude::*;
 use vmux_cef::prelude::{HostWindow, RequestReload, RequestReloadIgnoreCache};
-use vmux_command::CommandInvocation;
 use vmux_ecs::{UiEvent, UiStateWrite, page::PageReady};
+use vmux_feature::command::CommandInvocation;
 use vmux_layout::{
     LayoutCef, ReloadRevision,
     event::{

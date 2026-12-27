@@ -17,7 +17,10 @@ use crate::{
 use vmux_contract::team::{Agent, Profile, User};
 use vmux_ecs::{DomainSet, PipelinePlugin};
 
-pub struct CommandPlugin;
+#[derive(Default)]
+pub struct CommandPlugin {
+    pub command_bar: bool,
+}
 
 impl Plugin for CommandPlugin {
     fn build(&self, app: &mut App) {
@@ -44,6 +47,9 @@ impl Plugin for CommandPlugin {
                 .before(DispatchCommandInvocations),
         )
         .add_systems(Last, wake.run_if(wake_needed));
+        if self.command_bar {
+            app.add_plugins(crate::CommandBarPlugin);
+        }
         let world = app.world_mut();
         if world.query::<&Settle>().iter(world).next().is_none() {
             world.spawn((Name::new("Command settle"), Settle::default()));
@@ -319,7 +325,7 @@ mod tests {
                 vmux_ecs::UiIpcPlugin,
                 vmux_contract::agent::AgentRequestDispatchPlugin,
                 vmux_feature::RegistryPlugin,
-                CommandPlugin,
+                CommandPlugin::default(),
             ));
             app.update();
             let mut query = app.world_mut().query::<&mut Keymap>();

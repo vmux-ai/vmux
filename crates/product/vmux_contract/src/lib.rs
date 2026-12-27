@@ -27,6 +27,10 @@ pub mod appearance;
 pub mod archive;
 #[cfg(feature = "headless-host")]
 pub mod bookmark;
+#[cfg(feature = "host")]
+pub mod browser;
+#[cfg(feature = "host")]
+pub mod command_bar;
 pub mod knowledge;
 #[cfg(feature = "host")]
 pub mod overlay;

@@ -5,6 +5,7 @@ use vmux_cef::prelude::RequestNavigate;
 use vmux_contract::terminal::Terminal;
 use vmux_ecs::page::{PaneFontZoomChange, PaneFontZoomRequest, PaneRestartRequest};
 use vmux_ecs::{LastActivatedAt, PageMetadata, PageOpenRequest, PageOpenTarget};
+use vmux_feature::command::CommandRuntimePlugin;
 use vmux_layout::Browser;
 use vmux_layout::pane::Pane;
 use vmux_layout::stack::Stack;
@@ -24,7 +25,7 @@ fn build_app() -> App {
         vmux_contract::agent::AgentRequestDispatchPlugin,
         vmux_feature::RegistryPlugin,
         vmux_ecs::PrimitivesPlugin,
-        vmux_command::CommandPlugin,
+        CommandRuntimePlugin,
         crate::command::CommandPlugin,
     ))
     .add_message::<PageOpenRequest>()
