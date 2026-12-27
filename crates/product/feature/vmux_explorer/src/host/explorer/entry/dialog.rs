@@ -35,36 +35,6 @@ impl Plugin for DialogPlugin {
     }
 }
 
-fn resolve_create_parent(
-    tree: Entity,
-    root: &Path,
-    selected: &Path,
-    directories: &Query<(&ChildOf, &TreeDirectory, Option<&ExplorerDirectoryEntries>)>,
-) -> PathBuf {
-    if selected.as_os_str().is_empty() {
-        return root.to_path_buf();
-    }
-    if selected == root
-        || directories.iter().any(|(parent, dir, entries)| {
-            parent.parent() == tree
-                && (dir.path == selected
-                    || entries.is_some_and(|entries| {
-                        entries
-                            .0
-                            .iter()
-                            .any(|entry| entry.is_dir && Path::new(&entry.path) == selected)
-                    }))
-        })
-    {
-        return selected.to_path_buf();
-    }
-    selected
-        .parent()
-        .filter(|parent| vmux_path::ScopedPath::resolve(root, parent).is_ok())
-        .map(Path::to_path_buf)
-        .unwrap_or_else(|| root.to_path_buf())
-}
-
 fn open_file_prompt(
     trigger: On<UiEvent<ExplorerCreateFilePromptRequest>>,
     views: Query<&UsesExplorerTree>,
@@ -79,12 +49,30 @@ fn open_file_prompt(
     let Ok(tree_state) = trees.get(view.0) else {
         return;
     };
-    let parent = resolve_create_parent(
-        view.0,
-        tree_state.root.as_path(),
-        Path::new(&trigger.event().payload.path),
-        &directories,
-    );
+    let root = tree_state.root.as_path();
+    let selected = Path::new(&trigger.event().payload.path);
+    let parent = if selected.as_os_str().is_empty() {
+        root.to_path_buf()
+    } else if selected == root
+        || directories.iter().any(|(parent, dir, entries)| {
+            parent.parent() == view.0
+                && (dir.path == selected
+                    || entries.is_some_and(|entries| {
+                        entries
+                            .0
+                            .iter()
+                            .any(|entry| entry.is_dir && Path::new(&entry.path) == selected)
+                    }))
+        })
+    {
+        selected.to_path_buf()
+    } else {
+        selected
+            .parent()
+            .filter(|parent| vmux_path::ScopedPath::resolve(root, parent).is_ok())
+            .map(Path::to_path_buf)
+            .unwrap_or_else(|| root.to_path_buf())
+    };
     commands
         .entity(entity)
         .remove::<(
@@ -120,12 +108,30 @@ fn open_directory_prompt(
     let Ok(tree_state) = trees.get(view.0) else {
         return;
     };
-    let parent = resolve_create_parent(
-        view.0,
-        tree_state.root.as_path(),
-        Path::new(&trigger.event().payload.path),
-        &directories,
-    );
+    let root = tree_state.root.as_path();
+    let selected = Path::new(&trigger.event().payload.path);
+    let parent = if selected.as_os_str().is_empty() {
+        root.to_path_buf()
+    } else if selected == root
+        || directories.iter().any(|(parent, dir, entries)| {
+            parent.parent() == view.0
+                && (dir.path == selected
+                    || entries.is_some_and(|entries| {
+                        entries
+                            .0
+                            .iter()
+                            .any(|entry| entry.is_dir && Path::new(&entry.path) == selected)
+                    }))
+        })
+    {
+        selected.to_path_buf()
+    } else {
+        selected
+            .parent()
+            .filter(|parent| vmux_path::ScopedPath::resolve(root, parent).is_ok())
+            .map(Path::to_path_buf)
+            .unwrap_or_else(|| root.to_path_buf())
+    };
     commands
         .entity(entity)
         .remove::<(
