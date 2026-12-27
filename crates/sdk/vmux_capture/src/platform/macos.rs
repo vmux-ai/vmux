@@ -12,8 +12,6 @@ use bevy_winit::WINIT_WINDOWS;
 #[cfg(feature = "screenshots")]
 use block2::RcBlock;
 #[cfg(feature = "screenshots")]
-use crossbeam_channel::Sender;
-#[cfg(feature = "screenshots")]
 use objc2::AllocAnyThread;
 use objc2_app_kit::NSView;
 #[cfg(feature = "screenshots")]
@@ -32,6 +30,8 @@ use objc2_screen_capture_kit::{
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 #[cfg(feature = "screenshots")]
 use vmux_ecs::JobWake;
+#[cfg(feature = "screenshots")]
+use vmux_ecs::channel::ChannelSender;
 #[cfg(feature = "screenshots")]
 use vmux_ecs::time::{CivilDateTime, CompactMillisStamp, Local, TimeWake, WallClock};
 
@@ -310,7 +310,7 @@ struct ScreenshotCapture {
     crop: Option<CropRect>,
     request_id: [u8; 16],
     base_dir: PathBuf,
-    tx: Sender<CaptureScreenshotResponse>,
+    tx: ChannelSender<CaptureScreenshotResponse>,
     wake: Option<WakeFn>,
 }
 

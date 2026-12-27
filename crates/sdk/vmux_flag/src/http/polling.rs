@@ -1,16 +1,16 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use async_io::Timer;
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
-use vmux_ecs::{JobWake, OperationBundle, Revision, TaskPoll};
+use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
+use vmux_ecs::{OperationBundle, Revision};
 use vmux_job::JobSet;
 use zeroize::Zeroizing;
 
 use super::{
-    Authentication, Candidate, Credential, CredentialSource, Deadline, Endpoint, Fetch, Pending,
-    PollState, RequireAuthorization,
+    Authentication, Candidate, Credential, CredentialSource, Endpoint, Fetch, Pending,
+    PollDeadline, PollState, PollWake, RequireAuthorization,
 };
 use crate::runtime::{Lease, Now};
 use crate::{Generation, Provider, Set};
@@ -19,13 +19,15 @@ pub(super) struct PollingPlugin;
 
 impl bevy_app::Plugin for PollingPlugin {
     fn build(&self, app: &mut App) {
-        app.add_observer(remove).add_systems(
-            Update,
-            (reset, authorization, poll)
-                .chain()
-                .in_set(Set::Prepare)
-                .before(JobSet::Submit),
-        );
+        app.add_plugins(DeadlinePlugin::<PollWake>::default())
+            .add_observer(remove)
+            .add_systems(
+                Update,
+                (reset, authorization, poll, schedule_deadlines)
+                    .chain()
+                    .in_set(Set::Prepare)
+                    .before(JobSet::Submit),
+            );
     }
 }
 
@@ -113,9 +115,13 @@ fn remove(
         commands.entity(pending).try_despawn();
     }
     lease.available = false;
-    commands
-        .entity(entity)
-        .try_remove::<(PollState, Candidate, Deadline, Authentication)>();
+    commands.entity(entity).try_remove::<(
+        PollState,
+        Candidate,
+        PollDeadline,
+        Deadline<PollWake>,
+        Authentication,
+    )>();
 }
 
 fn reset(
@@ -138,28 +144,15 @@ fn reset(
 }
 
 fn poll(
-    mut providers: Query<
-        (
-            Entity,
-            &Name,
-            &Endpoint,
-            &Generation,
-            &Lease,
-            &mut PollState,
-            Option<&mut Deadline>,
-        ),
-        With<Provider>,
-    >,
+    mut providers: Query<(Entity, &Name, &Endpoint, &Generation, &mut PollState), With<Provider>>,
     credentials: Query<(&Credential, &Revision)>,
     definitions: Query<(&ChildOf, &crate::Definition)>,
     contexts: Query<&crate::flag::Context>,
     now: Query<&Now>,
-    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     let now = now.single().map_or(0, |now| now.0);
-    for (provider, environment, endpoint, generation, lease, mut state, deadline) in &mut providers
-    {
+    for (provider, environment, endpoint, generation, mut state) in &mut providers {
         if state.generation != generation.0 {
             if let Some(pending) = state.pending.take() {
                 commands.entity(pending).try_despawn();
@@ -225,6 +218,27 @@ fn poll(
                 .id();
             state.pending = Some(task);
         }
+    }
+}
+
+fn schedule_deadlines(
+    mut providers: Query<
+        (
+            Entity,
+            &Lease,
+            &PollState,
+            Option<&mut PollDeadline>,
+            Has<Deadline<PollWake>>,
+        ),
+        (With<Provider>, With<Endpoint>),
+    >,
+    credentials: Query<&Credential>,
+    now: Query<&Now>,
+    clock: Res<Clock>,
+    mut commands: Commands,
+) {
+    let now = now.single().map_or(0, |now| now.0);
+    for (provider, lease, state, deadline, has_deadline) in &mut providers {
         let mut at = state.next_at;
         if state.pending.is_some() {
             at = now.saturating_add(5);
@@ -232,24 +246,35 @@ fn poll(
         if lease.available {
             at = at.min(lease.valid_until);
         }
-        if let Some(credential) = credential {
+        if let Some((source, _)) = state.credential
+            && let Ok(credential) = credentials.get(source)
+        {
             at = at.min(credential.as_ref().expires_at);
         }
-        let poll = TaskPoll(wake.as_deref());
-        let delay = Duration::from_secs(at.saturating_sub(now));
-        if let Some(mut deadline) = deadline {
-            if deadline.at != at {
-                deadline.at = at;
-                deadline.timer = Timer::after(delay);
+        if at <= now {
+            if let Some(mut deadline) = deadline {
+                deadline.0 = at;
             }
-            if poll.poll(&mut deadline.timer).is_some() && at > now {
-                deadline.timer = Timer::after(delay);
-                let _ = poll.poll(&mut deadline.timer);
+            if has_deadline {
+                commands.entity(provider).remove::<Deadline<PollWake>>();
             }
         } else {
-            let mut timer = Timer::after(delay);
-            let _ = poll.poll(&mut timer);
-            commands.entity(provider).insert(Deadline { at, timer });
+            let delay = Duration::from_secs(at - now);
+            match deadline {
+                Some(mut deadline) => {
+                    if deadline.0 != at || !has_deadline {
+                        deadline.0 = at;
+                        commands
+                            .entity(provider)
+                            .insert(Deadline::<PollWake>::after(&clock, delay));
+                    }
+                }
+                None => {
+                    commands
+                        .entity(provider)
+                        .insert((PollDeadline(at), Deadline::<PollWake>::after(&clock, delay)));
+                }
+            }
         }
     }
 }

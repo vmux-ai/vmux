@@ -8,6 +8,7 @@ use std::task::{Context, Poll, Waker};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
+use vmux_ecs::channel::ChannelSender;
 use vmux_ecs::{EntityTarget, Generation};
 use zeroize::Zeroizing;
 
@@ -131,7 +132,7 @@ pub(super) struct KeyOutcome {
 }
 
 #[derive(Component)]
-struct KeyReply(crossbeam_channel::Sender<Result<Zeroizing<Vec<u8>>, String>>);
+struct KeyReply(ChannelSender<Result<Zeroizing<Vec<u8>>, String>>);
 
 #[derive(Component)]
 pub(super) struct LoadKey;

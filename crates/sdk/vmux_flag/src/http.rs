@@ -2,7 +2,6 @@ use std::fmt;
 use std::sync::Arc;
 use std::time::Duration;
 
-use async_io::Timer;
 use bevy_app::{App, PostUpdate, Update};
 use bevy_ecs::lifecycle::HookContext;
 use bevy_ecs::prelude::*;
@@ -220,11 +219,10 @@ struct Candidate {
     contexts: Vec<(Entity, crate::flag::Context)>,
 }
 
+struct PollWake;
+
 #[derive(Component)]
-struct Deadline {
-    at: u64,
-    timer: Timer,
-}
+struct PollDeadline(u64);
 
 fn wake_request(world: DeferredWorld, _context: HookContext) {
     if let Some(wake) = world.get_resource::<JobWake>() {

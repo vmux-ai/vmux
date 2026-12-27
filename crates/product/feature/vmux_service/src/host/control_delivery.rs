@@ -1,12 +1,11 @@
-use async_io::Timer;
 use bevy_app::{App, Startup, Update};
 use bevy_ecs::prelude::*;
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::Duration;
 use uuid::Uuid;
 use vmux_api::control::{CredentialOutcome, CredentialReply};
 use vmux_ecs::Revision;
+use vmux_ecs::time::DeadlinePlugin;
 use vmux_flag::http::{Credential, CredentialSource, Endpoint};
 use vmux_flag::{InstallationScope, ReleaseProvider, Set};
 use vmux_job::JobSet;
@@ -39,21 +38,26 @@ struct LeaseApplySet;
 
 impl bevy_app::Plugin for ControlDeliveryPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins((ControlDeliveryJobsPlugin, SessionPlugin, LeasePlugin))
-            .configure_sets(
-                Update,
-                (SessionSubmitSet, LeaseSubmitSet)
-                    .chain()
-                    .after(Set::Clock)
-                    .before(JobSet::Submit),
-            )
-            .configure_sets(
-                Update,
-                (SessionApplySet, LeaseApplySet)
-                    .chain()
-                    .after(JobSet::Apply),
-            )
-            .add_systems(Startup, configure);
+        app.add_plugins((
+            DeadlinePlugin::<ControlRetryWake>::default(),
+            ControlDeliveryJobsPlugin,
+            SessionPlugin,
+            LeasePlugin,
+        ))
+        .configure_sets(
+            Update,
+            (SessionSubmitSet, LeaseSubmitSet)
+                .chain()
+                .after(Set::Clock)
+                .before(JobSet::Submit),
+        )
+        .configure_sets(
+            Update,
+            (SessionApplySet, LeaseApplySet)
+                .chain()
+                .after(JobSet::Apply),
+        )
+        .add_systems(Startup, configure);
     }
 }
 
@@ -118,18 +122,7 @@ struct Pending(Entity);
 #[component(immutable)]
 struct OwnerChannel(Entity);
 
-#[derive(Component)]
-struct RetryAt {
-    timer: Timer,
-}
-
-impl RetryAt {
-    fn new(duration: Duration) -> Self {
-        Self {
-            timer: Timer::after(duration),
-        }
-    }
-}
+struct ControlRetryWake;
 
 #[derive(Component, Clone)]
 #[component(immutable)]

@@ -882,7 +882,6 @@ crates/product/feature/vmux_service/src/host/control.rs|OfferCheck|1
 crates/product/feature/vmux_service/src/host/control/bridge.rs|Connection|1
 crates/product/feature/vmux_service/src/host/control/bridge.rs|Driver|1
 crates/product/feature/vmux_service/src/host/control_delivery.rs|ControlDeliveryTarget|1
-crates/product/feature/vmux_service/src/host/control_delivery.rs|RetryAt|1
 crates/product/feature/vmux_service/src/host/control_delivery/jobs.rs|Connection|1
 crates/product/feature/vmux_service/src/host/daemon.rs|DaemonBinary|2
 crates/product/feature/vmux_service/src/host/daemon.rs|DaemonIdentity|4
@@ -1293,7 +1292,7 @@ crates/product/feature/vmux_vault/src/storage/connect.rs|ProcessLineStream|1
 crates/product/feature/vmux_vault/src/storage/files.rs|VaultFile|1
 crates/product/feature/vmux_vault/src/storage/files.rs|VaultFingerprintVerifier|1
 crates/product/feature/vmux_vault/src/storage/files.rs|VaultRoot|4
-crates/product/feature/vmux_vault/src/storage/key_port.rs|KeyPortIo|5
+crates/product/feature/vmux_vault/src/storage/key_port.rs|KeyPortIo|4
 crates/product/feature/vmux_vault/src/storage/keys.rs|NativeKeyAccess|6
 crates/product/feature/vmux_vault/src/storage/keys.rs|VaultCredentialTarget|3
 crates/product/feature/vmux_vault/src/storage/keys.rs|VaultKeyBlob|2
@@ -2294,7 +2293,6 @@ crates/sdk/vmux_feature/src/settings.rs|SettingsSectionDescriptor|2
 crates/sdk/vmux_feature/src/settings/path.rs|SettingsPath|3
 crates/sdk/vmux_flag/src/cache.rs|Plan|1
 crates/sdk/vmux_flag/src/cache/io.rs|Writer|1
-crates/sdk/vmux_flag/src/cache/journal.rs|RetryWake|1
 crates/sdk/vmux_flag/src/cache_document.rs|ClearJournal|1
 crates/sdk/vmux_flag/src/cache_document.rs|Envelope|2
 crates/sdk/vmux_flag/src/cache_document.rs|RetainedRecords|1

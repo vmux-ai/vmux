@@ -3,15 +3,16 @@ use bevy_ecs::prelude::*;
 use std::time::Duration;
 use uuid::Uuid;
 use vmux_api::control::ControlHello;
-use vmux_ecs::{JobWake, OperationBundle, TaskPoll};
+use vmux_ecs::time::{Clock, Deadline};
+use vmux_ecs::{JobWake, OperationBundle};
 use vmux_flag::http::Endpoint;
 use vmux_flag::{InstallationScope, ReleaseProvider};
 use vmux_job::BlockingTaskFailed;
 
 use super::jobs::{Connect, ConnectOutcome, Hello, HelloOutcome};
 use super::{
-    Binding, Channel, Connected, ControlDeliveryTarget, Current, Delivery, HelloPending, Nonce,
-    OwnerChannel, Pending, RetryAt, SessionApplySet, SessionSubmitSet,
+    Binding, Channel, Connected, ControlDeliveryTarget, ControlRetryWake, Current, Delivery,
+    HelloPending, Nonce, OwnerChannel, Pending, SessionApplySet, SessionSubmitSet,
 };
 
 pub(super) struct SessionPlugin;
@@ -99,25 +100,22 @@ fn connect(
             &mut Delivery,
             Option<&Connected>,
             Option<&Nonce>,
-            Option<&mut RetryAt>,
         ),
-        (With<Channel>, Without<Pending>),
+        (
+            With<Channel>,
+            Without<Pending>,
+            Without<Deadline<ControlRetryWake>>,
+        ),
     >,
     current: Current,
     targets: Populated<&ControlDeliveryTarget>,
-    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     let Some(target) = targets.iter().next() else {
         return;
     };
-    for (entity, binding, _, connected, nonce, retry) in &mut channels {
+    for (entity, binding, _, connected, nonce) in &mut channels {
         if !current.valid(binding) || connected.is_some() && nonce.is_some() {
-            continue;
-        }
-        if let Some(mut retry) = retry
-            && TaskPoll(wake.as_deref()).poll(&mut retry.timer).is_none()
-        {
             continue;
         }
         let input = Connect {
@@ -134,10 +132,7 @@ fn connect(
                 input,
             ))
             .id();
-        commands
-            .entity(entity)
-            .remove::<RetryAt>()
-            .insert(Pending(operation));
+        commands.entity(entity).insert(Pending(operation));
     }
 }
 
@@ -157,7 +152,7 @@ fn connected(
     >,
     bindings: Query<(&Binding, &Pending), With<Channel>>,
     current: Current,
-    wake: Option<Res<JobWake>>,
+    clock: Res<Clock>,
     mut commands: Commands,
 ) {
     for (entity, parent, owner, outcome, failed) in &mut results {
@@ -182,10 +177,10 @@ fn connected(
                 commands
                     .entity(parent.parent())
                     .remove::<Pending>()
-                    .insert(RetryAt::new(Duration::from_secs(3)));
-                if let Some(wake) = wake.as_deref() {
-                    wake.0.wake_by_ref();
-                }
+                    .insert(Deadline::<ControlRetryWake>::after(
+                        &clock,
+                        Duration::from_secs(3),
+                    ));
                 continue;
             }
         };
@@ -231,6 +226,7 @@ fn ready(
     >,
     bindings: Query<(&Binding, &HelloPending, &Pending), With<Channel>>,
     current: Current,
+    clock: Res<Clock>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -263,15 +259,15 @@ fn ready(
             commands
                 .entity(parent.parent())
                 .remove::<(Pending, Connected, HelloPending)>()
-                .insert(RetryAt::new(Duration::from_secs(5)));
-            if let Some(wake) = wake.as_deref() {
-                wake.0.wake_by_ref();
-            }
+                .insert(Deadline::<ControlRetryWake>::after(
+                    &clock,
+                    Duration::from_secs(5),
+                ));
             continue;
         };
         commands
             .entity(parent.parent())
-            .remove::<(Pending, HelloPending, RetryAt)>()
+            .remove::<(Pending, HelloPending, Deadline<ControlRetryWake>)>()
             .insert(Nonce(nonce));
         if let Some(wake) = wake.as_deref() {
             wake.0.wake_by_ref();

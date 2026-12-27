@@ -1,6 +1,7 @@
+use std::time::Duration;
+
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use bevy_tasks::{IoTaskPool, Task};
 use vmux_api::input::KeyStroke;
 use vmux_api::protocol::AgentCommandResult;
 use vmux_contract::agent::{
@@ -15,7 +16,8 @@ use crate::{
     KeyCombo, KeyContext, Keymap,
 };
 use vmux_contract::team::{Agent, Profile, User};
-use vmux_ecs::{DomainSet, PipelinePlugin};
+use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, Instant};
+use vmux_ecs::{DomainSet, JobWake, PipelinePlugin};
 
 #[derive(Default)]
 pub struct CommandPlugin {
@@ -27,6 +29,7 @@ impl Plugin for CommandPlugin {
         app.add_plugins((
             CommandRuntimePlugin,
             PipelinePlugin,
+            DeadlinePlugin::<CommandSettleWake>::default(),
             vmux_runner::WinitWakePlugin,
         ))
         .add_plugins((
@@ -157,13 +160,14 @@ fn apply_agent_invocations(
     }
 }
 
-const COMMAND_SETTLE_WINDOW: std::time::Duration = std::time::Duration::from_millis(150);
-const SETTLE_FRAME_INTERVAL: std::time::Duration = std::time::Duration::from_millis(16);
+const COMMAND_SETTLE_WINDOW: Duration = Duration::from_millis(150);
+const SETTLE_FRAME_INTERVAL: Duration = Duration::from_millis(16);
+
+struct CommandSettleWake;
 
 #[derive(Component, Default)]
 struct Settle {
-    until: Option<std::time::Instant>,
-    timer: Option<Task<()>>,
+    until: Option<Instant>,
 }
 
 fn wake_needed(mut reader: MessageReader<CommandInvocation>, settles: Query<&Settle>) -> bool {
@@ -171,42 +175,36 @@ fn wake_needed(mut reader: MessageReader<CommandInvocation>, settles: Query<&Set
 }
 
 fn wake(
-    If(mut settle): If<Single<&mut Settle>>,
+    If(settle): If<Single<(Entity, &mut Settle, Has<Deadline<CommandSettleWake>>)>>,
     mut reader: MessageReader<CommandInvocation>,
-    wake: Option<Res<vmux_ecs::JobWake>>,
+    wake: Option<Res<JobWake>>,
+    clock: Res<Clock>,
+    mut commands: Commands,
 ) {
-    let now = std::time::Instant::now();
+    let (entity, mut settle, has_deadline) = settle.into_inner();
+    let now = clock.now();
     if reader.read().count() > 0 {
         settle.until = Some(now + COMMAND_SETTLE_WINDOW);
     }
     let Some(until) = settle.until else {
         return;
     };
-    if now >= until {
+    if now >= until || wake.is_none() {
         settle.until = None;
-        settle.timer = None;
+        if has_deadline {
+            commands
+                .entity(entity)
+                .remove::<Deadline<CommandSettleWake>>();
+        }
         return;
     }
-    let Some(wake) = wake else {
-        settle.until = None;
-        settle.timer = None;
+    if has_deadline {
         return;
-    };
-    if let Some(timer) = &mut settle.timer {
-        if std::pin::Pin::new(timer)
-            .poll(&mut std::task::Context::from_waker(&wake.0))
-            .is_pending()
-        {
-            return;
-        }
-        settle.timer = None;
     }
     let deadline = (now + SETTLE_FRAME_INTERVAL).min(until);
-    let waker = wake.0.clone();
-    settle.timer = Some(IoTaskPool::get().spawn(async move {
-        async_io::Timer::at(deadline).await;
-        waker.wake();
-    }));
+    commands
+        .entity(entity)
+        .insert(Deadline::<CommandSettleWake>::at(deadline));
 }
 
 fn log(

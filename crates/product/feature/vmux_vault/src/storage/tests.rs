@@ -5,7 +5,7 @@ use super::snapshot::*;
 use super::status::*;
 use super::*;
 use std::process::Command;
-use std::sync::Mutex;
+use std::sync::{Arc, Barrier, Mutex};
 use std::time::Duration;
 use vmux_test::TestTempDir;
 use zeroize::Zeroizing;
@@ -310,7 +310,7 @@ fn github_auth_can_be_canceled() {
         "-c",
         "printf 'One-time code (ABCD-1234) copied to clipboard\\n' >&2; exec sleep 10",
     ]);
-    let canceled = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let canceled = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let cancel = canceled.clone();
     let canceler = std::thread::spawn(move || {
         std::thread::sleep(Duration::from_millis(100));
@@ -329,15 +329,15 @@ fn github_auth_can_be_canceled() {
 fn github_auth_does_not_deadlock_when_io_task_pool_is_saturated() {
     let pool = bevy_tasks::IoTaskPool::get_or_init(bevy_tasks::TaskPool::new);
     let workers = pool.thread_num().max(1);
-    let barrier = std::sync::Arc::new(std::sync::Barrier::new(workers + 1));
-    let (release_tx, release_rx) = crossbeam_channel::bounded::<()>(0);
+    let barrier = Arc::new(Barrier::new(workers + 1));
+    let release = Arc::new(Barrier::new(workers + 1));
     let mut blockers = Vec::with_capacity(workers);
     for _ in 0..workers {
         let barrier = barrier.clone();
-        let release_rx = release_rx.clone();
+        let release = release.clone();
         blockers.push(pool.spawn(async move {
             barrier.wait();
-            let _ = release_rx.recv();
+            release.wait();
         }));
     }
     barrier.wait();
@@ -350,7 +350,7 @@ fn github_auth_does_not_deadlock_when_io_task_pool_is_saturated() {
     let mut codes = Vec::new();
     let result = GitHubAuthProcess::new(command).run(&mut |code| codes.push(code), &|| false);
 
-    drop(release_tx);
+    release.wait();
     for blocker in blockers {
         bevy_tasks::futures_lite::future::block_on(blocker);
     }

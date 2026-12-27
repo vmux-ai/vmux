@@ -2,9 +2,8 @@
 use std::borrow::Cow;
 #[cfg(target_os = "macos")]
 use std::io::Write;
-
 #[cfg(target_os = "macos")]
-use crossbeam_channel::Receiver;
+use std::sync::mpsc::Receiver;
 
 use crate::CaptureSize;
 
