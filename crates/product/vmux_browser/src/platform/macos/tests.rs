@@ -21,9 +21,9 @@ use super::surface_state::{
     SurfacePresentation, SurfaceSettleAttempt, SurfaceSettleDeadline,
 };
 use crate::present::PaneFrame;
-use vmux_webview::mailbox::{
-    PageLifecycleMailbox, PageLifecycleReceiver, PageMetadataMailbox, PageMetadataReceiver,
-    PageMetadataSender,
+use vmux_channel::ChannelSender;
+use vmux_page::webview::mailbox::{
+    PageConsoleSender, PageLifecycleReceiver, PageMetadataReceiver, PageMetadataSender,
 };
 
 #[test]
@@ -106,8 +106,8 @@ fn interaction_restore_ignores_an_already_despawned_surface() {
         despawn_restoring_surface.before(super::page_lifecycle::PageLifecycleSet::Interaction),
     );
     app.world_mut().spawn((
-        PageLifecycleReceiver(PageLifecycleMailbox::default()),
-        PageMetadataReceiver(PageMetadataMailbox::default()),
+        PageLifecycleReceiver(ChannelSender::unbounded().1),
+        PageMetadataReceiver(ChannelSender::unbounded().1),
     ));
     let surface = app.world_mut().spawn(SurfaceInteractionRestore).id();
 
@@ -458,8 +458,8 @@ fn tab_transition_keeps_the_retained_surface_in_front() {
 
 #[test]
 fn a_navigated_page_emits_from_its_new_url() {
-    let (tx, rx) = vmux_channel::ChannelSender::bounded(1);
-    let metadata = PageMetadataMailbox::default();
+    let (tx, rx) = ChannelSender::bounded(1);
+    let (metadata_tx, _metadata_rx) = ChannelSender::unbounded();
     let outbox = vmux_page::Outbox::from(PageOutbox {
         bin_ipc: tx,
         webview: Entity::PLACEHOLDER,
@@ -467,10 +467,8 @@ fn a_navigated_page_emits_from_its_new_url() {
         page_url: std::rc::Rc::new(std::cell::RefCell::new("vmux://start/".to_string())),
         navigation_revision: std::rc::Rc::new(std::cell::Cell::new(1)),
         ipc_epoch: std::rc::Rc::new(std::cell::Cell::new(1)),
-        metadata: PageMetadataSender(metadata),
-        console: vmux_webview::mailbox::PageConsoleSender(
-            vmux_webview::mailbox::PageConsoleMailbox::default(),
-        ),
+        metadata: PageMetadataSender(metadata_tx),
+        console: PageConsoleSender(ChannelSender::unbounded().0),
         waker: PageWaker::from_proxy(None),
     });
 
@@ -492,9 +490,8 @@ fn document_title_updates_an_internal_page_without_replacing_its_icon() {
         crate::native_history::NativeHistoryPlugin,
         PageLifecyclePlugin,
     ));
-    let metadata = PageMetadataMailbox::default();
-    app.world_mut()
-        .spawn(PageMetadataReceiver(metadata.clone()));
+    let (metadata_tx, metadata_rx) = ChannelSender::unbounded();
+    app.world_mut().spawn(PageMetadataReceiver(metadata_rx));
     let page = app
         .world_mut()
         .spawn((
@@ -510,16 +507,14 @@ fn document_title_updates_an_internal_page_without_replacing_its_icon() {
         ))
         .id();
     let outbox = vmux_page::Outbox::from(PageOutbox {
-        bin_ipc: vmux_channel::ChannelSender::unbounded().0,
+        bin_ipc: ChannelSender::unbounded().0,
         webview: page,
         generation: 4,
         page_url: std::rc::Rc::new(std::cell::RefCell::new("vmux://history/".to_string())),
         navigation_revision: std::rc::Rc::new(std::cell::Cell::new(1)),
         ipc_epoch: std::rc::Rc::new(std::cell::Cell::new(1)),
-        metadata: PageMetadataSender(metadata),
-        console: vmux_webview::mailbox::PageConsoleSender(
-            vmux_webview::mailbox::PageConsoleMailbox::default(),
-        ),
+        metadata: PageMetadataSender(metadata_tx),
+        console: PageConsoleSender(ChannelSender::unbounded().0),
         waker: PageWaker::from_proxy(None),
     });
 

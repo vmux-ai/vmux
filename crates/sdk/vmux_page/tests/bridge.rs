@@ -1,6 +1,9 @@
+#![cfg(feature = "bridge")]
+
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
-use vmux_bridge::{
+use vmux_ecs::channel::{ChannelSender, MessageSender};
+use vmux_page::bridge::{
     BRIDGE_PROTOCOL_VERSION, BarcodeFormat, BarcodeScanCompleted, BarcodeScanRequest,
     BiometricAuthCompleted, BiometricAvailability, BiometricAvailabilityUpdated, BiometricKind,
     BridgeBackend, BridgeHostCommand, BridgeHostEnvelope, BridgeNativeEnvelope, BridgeNativeEvent,
@@ -440,7 +443,7 @@ fn push_registration_token_and_message_delivery_work_end_to_end() {
 #[test]
 fn native_transport_channels_round_trip_json_envelopes() {
     let mut app = test_app(BridgeBackend::Native);
-    let (outbound_tx, outbound_rx) = vmux_ecs::channel::ChannelSender::<String>::unbounded();
+    let (outbound_tx, outbound_rx) = ChannelSender::<String>::unbounded();
     app.insert_resource(BridgeOutboundChannel(outbound_tx));
 
     app.world_mut().write_message(TriggerHapticRequest {
@@ -481,7 +484,7 @@ fn native_transport_channels_round_trip_json_envelopes() {
     .expect("encode native JSON");
     let json_sender = app
         .world()
-        .resource::<vmux_ecs::channel::MessageSender<BridgeNativeJson>>()
+        .resource::<MessageSender<BridgeNativeJson>>()
         .clone();
     json_sender
         .send(BridgeNativeJson { json: native_json })

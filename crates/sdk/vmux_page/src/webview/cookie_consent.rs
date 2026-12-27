@@ -2,9 +2,9 @@ use vmux_ecs::browser::SensitiveUrl;
 
 pub struct CookieConsentUrl<'a>(pub &'a str);
 
-impl CookieConsentUrl<'_> {
-    pub fn should_inject(&self) -> bool {
-        let url = self.0.trim();
+impl From<CookieConsentUrl<'_>> for bool {
+    fn from(value: CookieConsentUrl<'_>) -> Self {
+        let url = value.0.trim();
         (url.starts_with("http://") || url.starts_with("https://"))
             && !SensitiveUrl(url).is_sensitive()
     }
@@ -80,13 +80,19 @@ mod tests {
 
     #[test]
     fn cookie_consent_policy_targets_public_web_pages_and_skips_internal_or_sensitive_urls() {
-        assert!(CookieConsentUrl("https://consent.youtube.com/m?continue=...").should_inject());
-        assert!(CookieConsentUrl("https://www.google.com/travel/flights").should_inject());
-        assert!(CookieConsentUrl("https://www.flytap.com/").should_inject());
-        assert!(!CookieConsentUrl("vmux://start/").should_inject());
-        assert!(!CookieConsentUrl("file:///tmp/notes.md").should_inject());
-        assert!(!CookieConsentUrl("about:blank").should_inject());
-        assert!(!CookieConsentUrl("https://billing.stripe.com/p/login").should_inject());
+        assert!(bool::from(CookieConsentUrl(
+            "https://consent.youtube.com/m?continue=..."
+        )));
+        assert!(bool::from(CookieConsentUrl(
+            "https://www.google.com/travel/flights"
+        )));
+        assert!(bool::from(CookieConsentUrl("https://www.flytap.com/")));
+        assert!(!bool::from(CookieConsentUrl("vmux://start/")));
+        assert!(!bool::from(CookieConsentUrl("file:///tmp/notes.md")));
+        assert!(!bool::from(CookieConsentUrl("about:blank")));
+        assert!(!bool::from(CookieConsentUrl(
+            "https://billing.stripe.com/p/login"
+        )));
     }
 
     #[test]

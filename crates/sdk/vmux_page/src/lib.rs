@@ -35,6 +35,8 @@ pub use webview::{
     WryWebViewSet, WryWebViewState, WryWebViews,
 };
 
+#[cfg(feature = "bridge")]
+pub mod bridge;
 mod contract;
 mod event_request;
 #[cfg(feature = "host")]
@@ -59,5 +61,5 @@ mod shell;
 #[cfg(feature = "hot-reload")]
 mod storage;
 
-#[cfg(native_webview)]
-mod webview;
+#[cfg(any(feature = "webview", native_webview))]
+pub mod webview;

@@ -8,15 +8,16 @@ use bevy_ecs::prelude::{
 use bevy_math::prelude::Vec2;
 use vmux_cef::core::prelude::{BinIpcEpoch, BinIpcNavigationRevision};
 use vmux_cef::prelude::HostWindow;
+use vmux_channel::ChannelSender;
 use vmux_ecs::input::{NativeWheelInput, WheelPhase};
 use vmux_ecs::layout::surface::{
     Browser, Current, Loading, SurfaceHandoff, SurfaceHandoffFailed, SurfacePaintReady,
 };
 use vmux_ecs::layout::window::WindowHost;
 use vmux_page::LifecycleUpdate;
-use vmux_webview::mailbox::{
-    PageLifecycleEnvelope, PageLifecycleMailbox, PageLifecycleReceiver, PageMetadataMailbox,
-    PageMetadataReceiver, PageMetadataUpdate,
+use vmux_page::webview::mailbox::{
+    DrainedLifecycle, PageLifecycleEnvelope, PageLifecycleReceiver, PageMetadataReceiver,
+    PageMetadataUpdate,
 };
 
 #[derive(Default, Resource)]
@@ -29,8 +30,8 @@ fn a_handoff_waits_for_the_frame_from_its_new_navigation() {
         crate::native_history::NativeHistoryPlugin,
         PageLifecyclePlugin,
     ));
-    let mailbox = PageLifecycleMailbox::default();
-    app.world_mut().spawn(PageLifecycleReceiver(mailbox));
+    let (_tx, rx) = ChannelSender::unbounded();
+    app.world_mut().spawn(PageLifecycleReceiver(rx));
 
     let navigation = vmux_ecs::PageOpenId::new();
     let stack = app
@@ -83,7 +84,7 @@ fn a_handoff_waits_for_the_frame_from_its_new_navigation() {
 }
 
 #[derive(Resource)]
-struct LifecycleSender(PageLifecycleMailbox);
+struct LifecycleSender(ChannelSender<PageLifecycleEnvelope>);
 
 fn record_ready(_: On<vmux_ecs::UiPageReady>, mut events: ResMut<ReadyEvents>) {
     events.0 += 1;
@@ -106,7 +107,7 @@ fn queue_ready_surface(
             crate::HostedPageLifecycle::default(),
         ))
         .id();
-    sender.0.send(PageLifecycleEnvelope {
+    let _ = sender.0.send(PageLifecycleEnvelope {
         at: std::time::Instant::now(),
         webview: page,
         generation: 4,
@@ -125,9 +126,8 @@ fn first_paint_survives_an_interaction_epoch_change_before_mount_delivery() {
             PageLifecyclePlugin,
         ))
         .add_observer(record_ready);
-    let lifecycle = PageLifecycleMailbox::default();
-    app.world_mut()
-        .spawn(PageLifecycleReceiver(lifecycle.clone()));
+    let (lifecycle, lifecycle_rx) = ChannelSender::unbounded();
+    app.world_mut().spawn(PageLifecycleReceiver(lifecycle_rx));
     let page = app
         .world_mut()
         .spawn((
@@ -137,7 +137,7 @@ fn first_paint_survives_an_interaction_epoch_change_before_mount_delivery() {
             crate::HostedPageLifecycle::default(),
         ))
         .id();
-    lifecycle.send(PageLifecycleEnvelope {
+    let _ = lifecycle.send(PageLifecycleEnvelope {
         at: std::time::Instant::now(),
         webview: page,
         generation: 4,
@@ -145,7 +145,7 @@ fn first_paint_survives_an_interaction_epoch_change_before_mount_delivery() {
         ipc_epoch: 1,
         update: LifecycleUpdate::Mounted,
     });
-    lifecycle.send(PageLifecycleEnvelope {
+    let _ = lifecycle.send(PageLifecycleEnvelope {
         at: std::time::Instant::now(),
         webview: page,
         generation: 4,
@@ -167,7 +167,7 @@ fn first_paint_survives_an_interaction_epoch_change_before_mount_delivery() {
         LifecycleUpdate::FrameApplied(1),
         LifecycleUpdate::FramePainted(1),
     ] {
-        lifecycle.send(PageLifecycleEnvelope {
+        let _ = lifecycle.send(PageLifecycleEnvelope {
             at: std::time::Instant::now(),
             webview: page,
             generation: 4,
@@ -193,9 +193,8 @@ fn stale_ready_does_not_activate_a_new_navigation() {
             PageLifecyclePlugin,
         ))
         .add_observer(record_ready);
-    let lifecycle = PageLifecycleMailbox::default();
-    app.world_mut()
-        .spawn(PageLifecycleReceiver(lifecycle.clone()));
+    let (lifecycle, lifecycle_rx) = ChannelSender::unbounded();
+    app.world_mut().spawn(PageLifecycleReceiver(lifecycle_rx));
     let page = app
         .world_mut()
         .spawn((
@@ -206,7 +205,7 @@ fn stale_ready_does_not_activate_a_new_navigation() {
         ))
         .id();
 
-    lifecycle.send(PageLifecycleEnvelope {
+    let _ = lifecycle.send(PageLifecycleEnvelope {
         at: std::time::Instant::now(),
         webview: page,
         generation: 4,
@@ -217,7 +216,7 @@ fn stale_ready_does_not_activate_a_new_navigation() {
     app.update();
     assert_eq!(app.world().resource::<ReadyEvents>().0, 0);
 
-    lifecycle.send(PageLifecycleEnvelope {
+    let _ = lifecycle.send(PageLifecycleEnvelope {
         at: std::time::Instant::now(),
         webview: page,
         generation: 4,
@@ -238,9 +237,8 @@ fn document_reload_advances_the_authoritative_navigation_revision() {
             PageLifecyclePlugin,
         ))
         .add_observer(record_ready);
-    let lifecycle = PageLifecycleMailbox::default();
-    app.world_mut()
-        .spawn(PageLifecycleReceiver(lifecycle.clone()));
+    let (lifecycle, lifecycle_rx) = ChannelSender::unbounded();
+    app.world_mut().spawn(PageLifecycleReceiver(lifecycle_rx));
     let page = app
         .world_mut()
         .spawn((
@@ -251,7 +249,7 @@ fn document_reload_advances_the_authoritative_navigation_revision() {
             Loading,
         ))
         .id();
-    lifecycle.send(PageLifecycleEnvelope {
+    let _ = lifecycle.send(PageLifecycleEnvelope {
         at: std::time::Instant::now(),
         webview: page,
         generation: 4,
@@ -259,7 +257,7 @@ fn document_reload_advances_the_authoritative_navigation_revision() {
         ipc_epoch: 1,
         update: LifecycleUpdate::Navigated(2),
     });
-    lifecycle.send(PageLifecycleEnvelope {
+    let _ = lifecycle.send(PageLifecycleEnvelope {
         at: std::time::Instant::now(),
         webview: page,
         generation: 4,
@@ -271,7 +269,7 @@ fn document_reload_advances_the_authoritative_navigation_revision() {
     assert!(app.world().get::<Loading>(page).is_some());
     assert_eq!(app.world().resource::<ReadyEvents>().0, 0);
 
-    lifecycle.send(PageLifecycleEnvelope {
+    let _ = lifecycle.send(PageLifecycleEnvelope {
         at: std::time::Instant::now(),
         webview: page,
         generation: 4,
@@ -299,9 +297,8 @@ fn newer_navigation_rejects_stale_lifecycle_in_the_same_batch() {
             PageLifecyclePlugin,
         ))
         .add_observer(record_ready);
-    let lifecycle = PageLifecycleMailbox::default();
-    app.world_mut()
-        .spawn(PageLifecycleReceiver(lifecycle.clone()));
+    let (lifecycle, lifecycle_rx) = ChannelSender::unbounded();
+    app.world_mut().spawn(PageLifecycleReceiver(lifecycle_rx));
     let page = app
         .world_mut()
         .spawn((
@@ -311,7 +308,7 @@ fn newer_navigation_rejects_stale_lifecycle_in_the_same_batch() {
             crate::HostedPageLifecycle::default(),
         ))
         .id();
-    lifecycle.send(PageLifecycleEnvelope {
+    let _ = lifecycle.send(PageLifecycleEnvelope {
         at: std::time::Instant::now(),
         webview: page,
         generation: 4,
@@ -319,7 +316,7 @@ fn newer_navigation_rejects_stale_lifecycle_in_the_same_batch() {
         ipc_epoch: 1,
         update: LifecycleUpdate::Ready(1),
     });
-    lifecycle.send(PageLifecycleEnvelope {
+    let _ = lifecycle.send(PageLifecycleEnvelope {
         at: std::time::Instant::now(),
         webview: page,
         generation: 4,
@@ -327,7 +324,7 @@ fn newer_navigation_rejects_stale_lifecycle_in_the_same_batch() {
         ipc_epoch: 1,
         update: LifecycleUpdate::Navigated(2),
     });
-    lifecycle.send(PageLifecycleEnvelope {
+    let _ = lifecycle.send(PageLifecycleEnvelope {
         at: std::time::Instant::now(),
         webview: page,
         generation: 4,
@@ -352,9 +349,8 @@ fn exhausted_frame_recovery_fails_the_surface_handoff() {
         crate::native_history::NativeHistoryPlugin,
         PageLifecyclePlugin,
     ));
-    let lifecycle = PageLifecycleMailbox::default();
-    app.world_mut()
-        .spawn(PageLifecycleReceiver(lifecycle.clone()));
+    let (lifecycle, lifecycle_rx) = ChannelSender::unbounded();
+    app.world_mut().spawn(PageLifecycleReceiver(lifecycle_rx));
     let page = app
         .world_mut()
         .spawn((
@@ -370,7 +366,7 @@ fn exhausted_frame_recovery_fails_the_surface_handoff() {
             ),
         ))
         .id();
-    lifecycle.send(PageLifecycleEnvelope {
+    let _ = lifecycle.send(PageLifecycleEnvelope {
         at: std::time::Instant::now(),
         webview: page,
         generation: 4,
@@ -386,11 +382,11 @@ fn exhausted_frame_recovery_fails_the_surface_handoff() {
 
 #[test]
 fn lifecycle_mailbox_preserves_all_interactions_in_order() {
-    let lifecycle = PageLifecycleMailbox::default();
+    let (lifecycle, lifecycle_rx) = ChannelSender::unbounded();
     let first = Entity::from_bits(1);
     let second = Entity::from_bits(2);
     for webview in [first, second] {
-        lifecycle.send(PageLifecycleEnvelope {
+        let _ = lifecycle.send(PageLifecycleEnvelope {
             at: std::time::Instant::now(),
             webview,
             generation: 1,
@@ -399,13 +395,11 @@ fn lifecycle_mailbox_preserves_all_interactions_in_order() {
             update: LifecycleUpdate::DropdownOpened,
         });
     }
-    let mut batches = Vec::new();
-    let mut interactions = Vec::new();
-
-    lifecycle.drain_into(&mut batches, &mut interactions);
+    let drained = DrainedLifecycle::from(lifecycle_rx.drain());
 
     assert_eq!(
-        interactions
+        drained
+            .semantic
             .iter()
             .map(|interaction| interaction.webview)
             .collect::<Vec<_>>(),
@@ -416,9 +410,9 @@ fn lifecycle_mailbox_preserves_all_interactions_in_order() {
 #[test]
 fn ready_waits_for_the_surface_components_queued_in_the_same_frame() {
     let mut app = App::new();
-    let lifecycle = PageLifecycleMailbox::default();
+    let (lifecycle, lifecycle_rx) = ChannelSender::unbounded();
     app.init_resource::<ReadyEvents>()
-        .insert_resource(LifecycleSender(lifecycle.clone()))
+        .insert_resource(LifecycleSender(lifecycle))
         .add_observer(record_ready)
         .add_plugins((
             crate::native_history::NativeHistoryPlugin,
@@ -430,7 +424,7 @@ fn ready_waits_for_the_surface_components_queued_in_the_same_frame() {
                 .chain()
                 .before(PageLifecycleSet::Apply),
         );
-    app.world_mut().spawn(PageLifecycleReceiver(lifecycle));
+    app.world_mut().spawn(PageLifecycleReceiver(lifecycle_rx));
 
     app.update();
 
@@ -580,8 +574,8 @@ fn metadata_from_a_previous_subtree_route_is_rejected() {
         crate::native_history::NativeHistoryPlugin,
         PageLifecyclePlugin,
     ));
-    let mailbox = PageMetadataMailbox::default();
-    app.world_mut().spawn(PageMetadataReceiver(mailbox.clone()));
+    let (mailbox, mailbox_rx) = ChannelSender::unbounded();
+    app.world_mut().spawn(PageMetadataReceiver(mailbox_rx));
     let page = app
         .world_mut()
         .spawn((
@@ -595,7 +589,7 @@ fn metadata_from_a_previous_subtree_route_is_rejected() {
             },
         ))
         .id();
-    mailbox.send(PageMetadataUpdate {
+    let _ = mailbox.send(PageMetadataUpdate {
         webview: page,
         generation: 4,
         navigation_revision: 2,
@@ -624,8 +618,8 @@ fn metadata_from_a_previous_interaction_epoch_is_rejected() {
         crate::native_history::NativeHistoryPlugin,
         PageLifecyclePlugin,
     ));
-    let mailbox = PageMetadataMailbox::default();
-    app.world_mut().spawn(PageMetadataReceiver(mailbox.clone()));
+    let (mailbox, mailbox_rx) = ChannelSender::unbounded();
+    app.world_mut().spawn(PageMetadataReceiver(mailbox_rx));
     let page = app
         .world_mut()
         .spawn((
@@ -639,7 +633,7 @@ fn metadata_from_a_previous_interaction_epoch_is_rejected() {
             },
         ))
         .id();
-    mailbox.send(PageMetadataUpdate {
+    let _ = mailbox.send(PageMetadataUpdate {
         webview: page,
         generation: 4,
         navigation_revision: 2,
@@ -662,7 +656,7 @@ fn metadata_from_a_previous_interaction_epoch_is_rejected() {
 
 struct HistoryLifecycleFixture {
     app: App,
-    mailbox: PageLifecycleMailbox,
+    mailbox: ChannelSender<PageLifecycleEnvelope>,
     window: Entity,
     surface: Entity,
     requests: bevy_ecs::message::MessageCursor<crate::NavigationRequest>,
@@ -670,15 +664,14 @@ struct HistoryLifecycleFixture {
 
 impl HistoryLifecycleFixture {
     fn new() -> Self {
-        let mailbox = PageLifecycleMailbox::default();
+        let (mailbox, mailbox_rx) = ChannelSender::unbounded();
         let mut app = App::new();
         app.add_plugins((
             crate::native_history::NativeHistoryPlugin,
             PageLifecyclePlugin,
         ))
         .add_message::<crate::NavigationRequest>();
-        app.world_mut()
-            .spawn(PageLifecycleReceiver(mailbox.clone()));
+        app.world_mut().spawn(PageLifecycleReceiver(mailbox_rx));
         let window = app.world_mut().spawn(bevy_window::Window::default()).id();
         let stack = app
             .world_mut()
@@ -736,7 +729,7 @@ impl HistoryLifecycleFixture {
         at: std::time::Instant,
         update: LifecycleUpdate,
     ) {
-        self.mailbox.send(PageLifecycleEnvelope {
+        let _ = self.mailbox.send(PageLifecycleEnvelope {
             webview: self.surface,
             generation,
             navigation_revision,

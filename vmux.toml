@@ -343,12 +343,6 @@ tier = "sdk"
 in_sdk_closure = true
 
 [[publish.crates]]
-name = "vmux_bridge"
-dir = "crates/sdk/vmux_bridge"
-tier = "sdk"
-in_sdk_closure = true
-
-[[publish.crates]]
 name = "vmux_tray"
 dir = "crates/sdk/vmux_tray"
 tier = "sdk"
@@ -471,12 +465,6 @@ in_sdk_closure = true
 [[publish.crates]]
 name = "vmux_page"
 dir = "crates/sdk/vmux_page"
-tier = "sdk"
-in_sdk_closure = true
-
-[[publish.crates]]
-name = "vmux_webview"
-dir = "crates/sdk/vmux_webview"
 tier = "sdk"
 in_sdk_closure = true
 

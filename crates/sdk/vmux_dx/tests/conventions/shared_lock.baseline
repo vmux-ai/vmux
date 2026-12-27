@@ -34,5 +34,3 @@ crates/sdk/vmux_quic/src/stream.rs|5
 crates/sdk/vmux_time/src/clock.rs|2
 crates/sdk/vmux_tool/src/io/links.rs|2
 crates/sdk/vmux_tool/src/io/links/directory.rs|1
-crates/sdk/vmux_webview/src/frame.rs|1
-crates/sdk/vmux_webview/src/mailbox.rs|3

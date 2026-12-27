@@ -13,8 +13,9 @@ use vmux_ecs::layout::window::WindowHierarchy;
 use vmux_page::{LifecycleUpdate, PageInteractiveState};
 
 use super::native_focus::{HostedSurface, HostedSurfaceGeneration};
-use vmux_webview::mailbox::{
-    PageLifecycleBatchEnvelope, PageLifecycleEnvelope, PageLifecycleReceiver, PageMetadataReceiver,
+use vmux_page::webview::mailbox::{
+    CoalescedMetadata, DrainedLifecycle, PageLifecycleBatchEnvelope, PageLifecycleEnvelope,
+    PageLifecycleReceiver, PageMetadataReceiver,
 };
 
 pub(crate) struct PageLifecyclePlugin;
@@ -87,13 +88,11 @@ fn receive(
     mut batch_events: MessageWriter<PageLifecycleBatchEnvelope>,
     mut semantic_events: MessageWriter<PageLifecycleEnvelope>,
 ) {
-    let mut batches = Vec::new();
-    let mut semantic = Vec::new();
-    receiver.0.drain_into(&mut batches, &mut semantic);
-    for (key, batch) in batches {
+    let drained = DrainedLifecycle::from(receiver.0.drain());
+    for (key, batch) in drained.batches {
         batch_events.write(PageLifecycleBatchEnvelope { key, batch });
     }
-    for envelope in semantic {
+    for envelope in drained.semantic {
         semantic_events.write(envelope);
     }
 }
@@ -323,9 +322,8 @@ fn apply_metadata(
         &mut PageMetadata,
     )>,
 ) {
-    let mut updates = Vec::new();
-    receiver.0.drain_into(&mut updates);
-    for update in updates.drain(..) {
+    let CoalescedMetadata(updates) = CoalescedMetadata::from(receiver.0.drain());
+    for update in updates {
         let Ok((generation, navigation, epoch, mut metadata)) = pages.get_mut(update.webview)
         else {
             continue;

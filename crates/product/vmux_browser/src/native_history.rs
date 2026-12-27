@@ -94,9 +94,9 @@ impl Gesture {
     fn frame_contains(frame: WindowedFrameRect, position: Vec2) -> bool {
         position.is_finite()
             && position.x >= frame.left
-            && position.x < frame.right()
+            && position.x < frame.left + frame.width
             && position.y >= frame.top
-            && position.y < frame.bottom()
+            && position.y < frame.top + frame.height
     }
 
     fn record(&mut self, input: &NativeWheelInput) -> bool {

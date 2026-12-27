@@ -12,8 +12,9 @@ use crate::page_backend::{
     PageDispatchedSnapshots, PageDocRevision, PageEvalCompleted, PageEvalDispatch,
     PageNetworkBuffer, PageScriptDispatch, PageSnapshotCompleted, PageSnapshotDispatch,
 };
-use vmux_webview::NATIVE_DOM_SNAPSHOT_JS;
-use vmux_webview::mailbox::{PageConsoleReceiver, PageConsoleUpdate};
+use vmux_page::webview::NATIVE_DOM_SNAPSHOT_JS;
+use vmux_page::webview::dom_snapshot::RawSnapshot;
+use vmux_page::webview::mailbox::PageConsoleReceiver;
 
 struct WkWebViewSnapshotRaw {
     request_id: String,
@@ -50,27 +51,26 @@ impl From<WkWebViewSnapshotRaw> for PageSnapshotCompleted {
         } else {
             raw.raw_eval
         };
-        let normalized =
-            match serde_json::from_str::<vmux_webview::dom_snapshot::RawSnapshot>(&unwrapped) {
-                Ok(mut snapshot) => {
-                    if let Some(url) = raw
-                        .fallback_url
-                        .as_deref()
-                        .filter(|value| !value.trim().is_empty())
-                    {
-                        snapshot.url = url.to_string();
-                    }
-                    if let Some(title) = raw
-                        .fallback_title
-                        .as_deref()
-                        .filter(|value| !value.trim().is_empty())
-                    {
-                        snapshot.title = title.to_string();
-                    }
-                    Ok(serde_json::to_string(&snapshot).unwrap_or(unwrapped))
+        let normalized = match serde_json::from_str::<RawSnapshot>(&unwrapped) {
+            Ok(mut snapshot) => {
+                if let Some(url) = raw
+                    .fallback_url
+                    .as_deref()
+                    .filter(|value| !value.trim().is_empty())
+                {
+                    snapshot.url = url.to_string();
                 }
-                Err(error) => Err(format!("snapshot parse error: {error}")),
-            };
+                if let Some(title) = raw
+                    .fallback_title
+                    .as_deref()
+                    .filter(|value| !value.trim().is_empty())
+                {
+                    snapshot.title = title.to_string();
+                }
+                Ok(serde_json::to_string(&snapshot).unwrap_or(unwrapped))
+            }
+            Err(error) => Err(format!("snapshot parse error: {error}")),
+        };
         Self {
             request_id: raw.request_id,
             webview: raw.webview,
@@ -328,10 +328,8 @@ fn drain_console(
     receivers: Populated<&PageConsoleReceiver>,
     mut recorded: MessageWriter<PageConsoleRecorded>,
 ) {
-    let mut updates: Vec<PageConsoleUpdate> = Vec::new();
     for receiver in &receivers {
-        receiver.0.drain_into(&mut updates);
-        for update in updates.drain(..) {
+        for update in receiver.0.drain() {
             recorded.write(PageConsoleRecorded {
                 webview: update.webview,
                 level: update.level,
@@ -346,7 +344,7 @@ mod tests {
     use super::*;
     use std::io::Write;
     use std::process::{Command, Stdio};
-    use vmux_webview::dom_snapshot::{RawSnapshot, Snapshot};
+    use vmux_page::webview::dom_snapshot::{RawSnapshot, Snapshot};
 
     #[test]
     fn converts_json_quoted_wry_eval_and_preserves_canonical_metadata() {

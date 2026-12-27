@@ -1,5 +1,6 @@
 use bevy_app::{App, Plugin, PostUpdate, Update};
 use bevy_ecs::prelude::*;
+use vmux_ecs::channel::AsyncChannelPlugin;
 
 pub use model::{
     BRIDGE_PROTOCOL_VERSION, BarcodeFormat, BarcodeScanCompleted, BarcodeScanRequest,
@@ -36,8 +37,8 @@ impl Plugin for BridgePlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
             vmux_ecs::PipelinePlugin,
-            vmux_ecs::channel::AsyncChannelPlugin::message::<BridgeNativeEnvelope>(),
-            vmux_ecs::channel::AsyncChannelPlugin::message::<BridgeNativeJson>(),
+            AsyncChannelPlugin::message::<BridgeNativeEnvelope>(),
+            AsyncChannelPlugin::message::<BridgeNativeJson>(),
         ))
         .init_resource::<BridgeBackend>()
         .init_resource::<BridgeRecorder>()

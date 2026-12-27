@@ -32,17 +32,6 @@ pub use vmux_autostart::{
     DisableAutostartRequest, EnableAutostartRequest, LaunchAgentFileName, LaunchAgentPlist,
     QueryAutostartRequest, SecondInstanceArgsReceived, WindowsRunEntry,
 };
-#[cfg(feature = "bridge")]
-pub use vmux_bridge::{
-    BRIDGE_PROTOCOL_VERSION, BarcodeFormat, BarcodeScanCompleted, BarcodeScanRequest,
-    BiometricAuthCompleted, BiometricAvailability, BiometricAvailabilityUpdated, BiometricKind,
-    BridgeBackend, BridgeHostCommand, BridgeHostEnvelope, BridgeNativeEnvelope, BridgeNativeEvent,
-    BridgeNativeJson, BridgeOperation, BridgeOperationKind, BridgeOperationPhase,
-    BridgeOutboundChannel, BridgePlugin, BridgeRecorder, BridgeScript, BridgeSet, BridgeWireError,
-    BridgeWireErrorOccurred, HapticStyle, PushMessageReceived, PushRegistrationState,
-    PushTokenReceived, RegisterPushRequest, RequestBiometricAuthRequest, SafeAreaInsets,
-    SafeAreaInsetsUpdated, ShareContentCompleted, ShareContentRequest, TriggerHapticRequest,
-};
 #[cfg(feature = "capture-recording")]
 pub use vmux_capture::recording::{
     CapturedRecording, RecordingPlugin, RecordingSet, RecordingStatus,
@@ -177,6 +166,25 @@ pub use vmux_notify::{
     NotificationId, NotificationPermission, NotificationPermissionState, NotificationUrgency,
     NotifyPlugin, NotifySet, ShowNotificationRequest,
 };
+#[cfg(feature = "bridge")]
+pub use vmux_page::bridge::{
+    BRIDGE_PROTOCOL_VERSION, BarcodeFormat, BarcodeScanCompleted, BarcodeScanRequest,
+    BiometricAuthCompleted, BiometricAvailability, BiometricAvailabilityUpdated, BiometricKind,
+    BridgeBackend, BridgeHostCommand, BridgeHostEnvelope, BridgeNativeEnvelope, BridgeNativeEvent,
+    BridgeNativeJson, BridgeOperation, BridgeOperationKind, BridgeOperationPhase,
+    BridgeOutboundChannel, BridgePlugin, BridgeRecorder, BridgeScript, BridgeSet, BridgeWireError,
+    BridgeWireErrorOccurred, HapticStyle, PushMessageReceived, PushRegistrationState,
+    PushTokenReceived, RegisterPushRequest, RequestBiometricAuthRequest, SafeAreaInsets,
+    SafeAreaInsetsUpdated, ShareContentCompleted, ShareContentRequest, TriggerHapticRequest,
+};
+#[cfg(feature = "webview")]
+pub use vmux_page::webview::{
+    PageAutomationSet, PageConsoleBuffer, PageConsoleEntry, PageConsoleRecorded, PageEvalCompleted,
+    PageEvalDispatch, PageNetworkBuffer, PageNetworkEntry, PageNetworkRecorded, PageScriptDispatch,
+    PageSnapshotCompleted, PageSnapshotDispatch, PublishedWindowDragRegions,
+    WebviewAutomationPlugin, WebviewPlugin, WindowDragRegion, WindowedFrameRect,
+    WindowedPageFrames,
+};
 #[cfg(feature = "page-host")]
 pub use vmux_page::{
     HostedPage, PageAppearance, PageBounds, PageFocusRequest, PageHostConfig, PageHostMode,
@@ -260,14 +268,6 @@ pub use vmux_update::{
     UpdateChannel, UpdateCheckFailed, UpdateConfig, UpdateManifest, UpdateManifestReceived,
     UpdatePhase, UpdatePlugin, UpdateSet, UpdateState, UpdateTarget, UpdateUpToDate,
     UpdateVerificationFailed, VerifyStagedArtifactRequest,
-};
-#[cfg(feature = "webview")]
-pub use vmux_webview::{
-    PageAutomationSet, PageConsoleBuffer, PageConsoleEntry, PageConsoleRecorded, PageEvalCompleted,
-    PageEvalDispatch, PageNetworkBuffer, PageNetworkEntry, PageNetworkRecorded, PageScriptDispatch,
-    PageSnapshotCompleted, PageSnapshotDispatch, PublishedWindowDragRegions,
-    WebviewAutomationPlugin, WebviewPlugin, WindowDragRegion, WindowedFrameRect,
-    WindowedPageFrames,
 };
 #[cfg(all(feature = "window-native", not(target_os = "ios")))]
 pub use vmux_window::ReactiveWakePlugin;

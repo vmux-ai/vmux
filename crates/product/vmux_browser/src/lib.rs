@@ -55,11 +55,12 @@ use vmux_ecs::{PageMetadata, UiIpcEventPlugin, page::PageManifest};
 #[cfg(feature = "host")]
 use vmux_flex::prelude::{Node, PositionType, Val, Visibility};
 #[cfg(feature = "host")]
-use vmux_profile::{Profile, ProfileEnvironment, ProfilePaths};
-#[cfg(feature = "host")]
-pub use vmux_webview::{
-    HostedPageLifecycle, PublishedWindowDragRegions, WindowDragRegion, WindowedPageFrames,
+pub use vmux_page::webview::{
+    DragPointQuery, HostedPageLifecycle, PublishedWindowDragRegions, WindowDragRegion,
+    WindowedPageChanged, WindowedPageEdgeContains, WindowedPageFrames, WindowedPagePointQuery,
 };
+#[cfg(feature = "host")]
+use vmux_profile::{Profile, ProfileEnvironment, ProfilePaths};
 #[cfg(feature = "host")]
 pub use window_drag::WindowDragRegions;
 

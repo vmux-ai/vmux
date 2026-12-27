@@ -14,7 +14,11 @@ use crate::snapshot::LastSnapshotRefs;
 use crate::targets::{BrowserTarget, BrowserTargetKind, BrowserTargets};
 pub use vmux_ecs::browser::SensitivePaneMask;
 use vmux_ecs::layout::stack::FocusedStack;
-use vmux_webview::scripts::{InteractionScript, KeyChordScript, ScrollScript};
+use vmux_page::webview::cookie_consent::{AUTO_REJECT_COOKIE_BANNERS_JS, CookieConsentUrl};
+use vmux_page::webview::scripts::{
+    ClickScript, FillScript, HoverScript, InteractionScript, KeyChordScript, ScrollScript,
+    SelectScript, ViewportBoundsCheck,
+};
 
 pub(crate) struct ScrollPlugin;
 
@@ -95,7 +99,7 @@ impl PageInteractionTargets<'_, '_> {
                 "{tool}: unknown ref {reference} — call browser_snapshot first"
             ));
         };
-        if !InteractionScript(bbox).in_viewport(last.viewport) {
+        if !bool::from(ViewportBoundsCheck(InteractionScript(bbox), last.viewport)) {
             return Err(format!(
                 "{tool}: ref {reference} is outside the viewport — scroll into view and call browser_snapshot first"
             ));
@@ -151,11 +155,8 @@ fn auto_reject_banners(
         let Ok(meta) = metadata.get(event.webview) else {
             continue;
         };
-        if vmux_webview::cookie_consent::CookieConsentUrl(&meta.url).should_inject() {
-            browsers.execute_js(
-                &event.webview,
-                vmux_webview::cookie_consent::AUTO_REJECT_COOKIE_BANNERS_JS,
-            );
+        if bool::from(CookieConsentUrl(&meta.url)) {
+            browsers.execute_js(&event.webview, AUTO_REJECT_COOKIE_BANNERS_JS);
         }
     }
 }
@@ -245,7 +246,7 @@ fn run_clicks(
         };
         scripts.write(PageScriptDispatch {
             webview,
-            script: InteractionScript::click_js(bbox),
+            script: String::from(ClickScript(bbox)),
         });
         commands.spawn(InteractSnapshotResponseRoute {
             request_id: request.request_id,
@@ -296,7 +297,11 @@ fn run_fills(
         };
         scripts.write(PageScriptDispatch {
             webview,
-            script: InteractionScript::fill_js(bbox, &request.value, request.submit),
+            script: String::from(FillScript {
+                bbox,
+                value: &request.value,
+                submit: request.submit,
+            }),
         });
         commands.spawn(InteractSnapshotResponseRoute {
             request_id: request.request_id,
@@ -394,7 +399,7 @@ fn run_hovers(
         };
         scripts.write(PageScriptDispatch {
             webview,
-            script: InteractionScript::hover_js(bbox),
+            script: String::from(HoverScript(bbox)),
         });
         commands.spawn(InteractSnapshotResponseRoute {
             request_id: request.request_id,
@@ -445,7 +450,10 @@ fn run_selects(
         };
         scripts.write(PageScriptDispatch {
             webview,
-            script: InteractionScript::select_js(bbox, &request.value),
+            script: String::from(SelectScript {
+                bbox,
+                value: &request.value,
+            }),
         });
         commands.spawn(InteractSnapshotResponseRoute {
             request_id: request.request_id,
@@ -464,20 +472,27 @@ mod tests {
 
     #[test]
     fn interaction_scripts_target_bbox_center_and_escape_values() {
-        let click = InteractionScript::click_js([100, 200, 80, 40]);
+        let click = String::from(ClickScript([100, 200, 80, 40]));
         assert!(click.contains("elementFromPoint(140,220)"));
         assert!(click.contains("el.click()"));
 
-        let fill = InteractionScript::fill_js([10, 20, 100, 30], "Paris \"CDG\"", true);
+        let fill = String::from(FillScript {
+            bbox: [10, 20, 100, 30],
+            value: "Paris \"CDG\"",
+            submit: true,
+        });
         assert!(fill.contains("elementFromPoint(60,35)"));
         assert!(fill.contains(r#""Paris \"CDG\"""#));
         assert!(fill.contains("requestSubmit"));
 
-        let hover = InteractionScript::hover_js([10, 20, 40, 20]);
+        let hover = String::from(HoverScript([10, 20, 40, 20]));
         assert!(hover.contains("elementFromPoint(30,30)"));
         assert!(hover.contains("mouseover"));
 
-        let select = InteractionScript::select_js([10, 20, 100, 30], "Dark");
+        let select = String::from(SelectScript {
+            bbox: [10, 20, 100, 30],
+            value: "Dark",
+        });
         assert!(select.contains("HTMLSelectElement"));
         assert!(select.contains("\"Dark\""));
 
@@ -521,7 +536,11 @@ mod tests {
 
     #[test]
     fn fill_js_guards_input_and_textarea_prototypes() {
-        let fill = InteractionScript::fill_js([10, 20, 100, 30], "hello", false);
+        let fill = String::from(FillScript {
+            bbox: [10, 20, 100, 30],
+            value: "hello",
+            submit: false,
+        });
         assert!(fill.contains(
             "el instanceof HTMLInputElement?HTMLInputElement.prototype:el instanceof HTMLTextAreaElement?HTMLTextAreaElement.prototype:null"
         ));
@@ -530,9 +549,21 @@ mod tests {
     #[test]
     fn interaction_viewport_check_rejects_right_and_bottom_out_of_bounds() {
         let viewport = Some((1280, 720));
-        assert!(InteractionScript([100, 100, 40, 20]).in_viewport(viewport));
-        assert!(!InteractionScript([-40, 100, 20, 20]).in_viewport(viewport));
-        assert!(!InteractionScript([1280, 100, 40, 20]).in_viewport(viewport));
-        assert!(!InteractionScript([100, 720, 40, 20]).in_viewport(viewport));
+        assert!(bool::from(ViewportBoundsCheck(
+            InteractionScript([100, 100, 40, 20]),
+            viewport
+        )));
+        assert!(!bool::from(ViewportBoundsCheck(
+            InteractionScript([-40, 100, 20, 20]),
+            viewport
+        )));
+        assert!(!bool::from(ViewportBoundsCheck(
+            InteractionScript([1280, 100, 40, 20]),
+            viewport
+        )));
+        assert!(!bool::from(ViewportBoundsCheck(
+            InteractionScript([100, 720, 40, 20]),
+            viewport
+        )));
     }
 }

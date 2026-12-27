@@ -15,7 +15,6 @@ const FORBIDDEN_VMUX_LSP_DEPS: &[&str] = &[
     "vmux_editor",
     "vmux_page",
     "vmux_ui",
-    "vmux_webview",
     "vmux_window",
 ];
 

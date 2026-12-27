@@ -4,6 +4,21 @@ use bevy_app::{App, Plugin, PostUpdate};
 use bevy_ecs::prelude::*;
 use serde::Serialize;
 
+pub use ConsoleBuffer as PageConsoleBuffer;
+pub use ConsoleEntry as PageConsoleEntry;
+pub use ConsoleRecorded as PageConsoleRecorded;
+pub use DispatchedEvals as PageDispatchedEvals;
+pub use DispatchedSnapshots as PageDispatchedSnapshots;
+pub use DocRevision as PageDocRevision;
+pub use EvalCompleted as PageEvalCompleted;
+pub use EvalDispatch as PageEvalDispatch;
+pub use NetworkBuffer as PageNetworkBuffer;
+pub use NetworkEntry as PageNetworkEntry;
+pub use NetworkRecorded as PageNetworkRecorded;
+pub use ScriptDispatch as PageScriptDispatch;
+pub use SnapshotCompleted as PageSnapshotCompleted;
+pub use SnapshotDispatch as PageSnapshotDispatch;
+
 const MAX_CONSOLE_ENTRIES: usize = 200;
 const MAX_NETWORK_ENTRIES: usize = 200;
 
@@ -18,52 +33,52 @@ pub enum PageAutomationSet {
 }
 
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct PageDocRevision {
+pub struct DocRevision {
     pub surface_generation: u64,
     pub navigation_revision: u64,
 }
 
 #[derive(Message, Clone, Debug)]
-pub struct PageSnapshotDispatch {
+pub struct SnapshotDispatch {
     pub request_id: String,
     pub webview: Entity,
-    pub doc_revision: PageDocRevision,
+    pub doc_revision: DocRevision,
 }
 
 #[derive(Message, Clone, Debug)]
-pub struct PageSnapshotCompleted {
+pub struct SnapshotCompleted {
     pub request_id: String,
     pub webview: Entity,
-    pub doc_revision: PageDocRevision,
+    pub doc_revision: DocRevision,
     pub result: Result<String, String>,
 }
 
 #[derive(Message, Clone, Debug)]
-pub struct PageScriptDispatch {
+pub struct ScriptDispatch {
     pub webview: Entity,
     pub script: String,
 }
 
 #[derive(Message, Clone, Debug)]
-pub struct PageConsoleRecorded {
+pub struct ConsoleRecorded {
     pub webview: Entity,
     pub level: String,
     pub text: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-pub struct PageConsoleEntry {
+pub struct ConsoleEntry {
     pub level: String,
     pub text: String,
 }
 
 #[derive(Component, Default, Clone, Debug)]
-pub struct PageConsoleBuffer {
-    pub entries: VecDeque<PageConsoleEntry>,
+pub struct ConsoleBuffer {
+    pub entries: VecDeque<ConsoleEntry>,
 }
 
 #[derive(Message, Clone, Debug)]
-pub struct PageNetworkRecorded {
+pub struct NetworkRecorded {
     pub webview: Entity,
     pub url: String,
     pub method: String,
@@ -75,7 +90,7 @@ pub struct PageNetworkRecorded {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-pub struct PageNetworkEntry {
+pub struct NetworkEntry {
     pub url: String,
     pub method: String,
     pub resource_type: String,
@@ -86,31 +101,31 @@ pub struct PageNetworkEntry {
 }
 
 #[derive(Component, Default, Clone, Debug)]
-pub struct PageNetworkBuffer {
-    pub entries: VecDeque<PageNetworkEntry>,
+pub struct NetworkBuffer {
+    pub entries: VecDeque<NetworkEntry>,
 }
 
 #[derive(Message, Clone, Debug)]
-pub struct PageEvalDispatch {
+pub struct EvalDispatch {
     pub request_id: String,
     pub webview: Entity,
     pub expression: String,
 }
 
 #[derive(Message, Clone, Debug)]
-pub struct PageEvalCompleted {
+pub struct EvalCompleted {
     pub request_id: String,
     pub webview: Entity,
     pub result: Result<String, String>,
 }
 
 #[derive(Component, Default)]
-pub struct PageDispatchedSnapshots {
+pub struct DispatchedSnapshots {
     pub claimed: HashSet<String>,
 }
 
 #[derive(Component, Default)]
-pub struct PageDispatchedEvals {
+pub struct DispatchedEvals {
     pub claimed: HashSet<String>,
 }
 
@@ -118,13 +133,13 @@ pub struct WebviewAutomationPlugin;
 
 impl Plugin for WebviewAutomationPlugin {
     fn build(&self, app: &mut App) {
-        app.add_message::<PageSnapshotDispatch>()
-            .add_message::<PageSnapshotCompleted>()
-            .add_message::<PageScriptDispatch>()
-            .add_message::<PageConsoleRecorded>()
-            .add_message::<PageNetworkRecorded>()
-            .add_message::<PageEvalDispatch>()
-            .add_message::<PageEvalCompleted>()
+        app.add_message::<SnapshotDispatch>()
+            .add_message::<SnapshotCompleted>()
+            .add_message::<ScriptDispatch>()
+            .add_message::<ConsoleRecorded>()
+            .add_message::<NetworkRecorded>()
+            .add_message::<EvalDispatch>()
+            .add_message::<EvalCompleted>()
             .configure_sets(
                 PostUpdate,
                 (
@@ -149,49 +164,49 @@ impl Plugin for WebviewAutomationPlugin {
             );
         if app
             .world_mut()
-            .query::<&PageDispatchedSnapshots>()
+            .query::<&DispatchedSnapshots>()
             .iter(app.world())
             .next()
             .is_none()
         {
             app.world_mut().spawn((
                 Name::new("Page dispatched snapshots"),
-                PageDispatchedSnapshots::default(),
+                DispatchedSnapshots::default(),
             ));
         }
         if app
             .world_mut()
-            .query::<&PageDispatchedEvals>()
+            .query::<&DispatchedEvals>()
             .iter(app.world())
             .next()
             .is_none()
         {
             app.world_mut().spawn((
                 Name::new("Page dispatched evals"),
-                PageDispatchedEvals::default(),
+                DispatchedEvals::default(),
             ));
         }
     }
 }
 
 fn clear_claimed(
-    mut dispatched: Single<&mut PageDispatchedSnapshots>,
-    mut evals: Single<&mut PageDispatchedEvals>,
+    mut dispatched: Single<&mut DispatchedSnapshots>,
+    mut evals: Single<&mut DispatchedEvals>,
 ) {
     dispatched.claimed.clear();
     evals.claimed.clear();
 }
 
 fn reject_unclaimed(
-    mut requests: MessageReader<PageSnapshotDispatch>,
-    dispatched: Single<&PageDispatchedSnapshots>,
-    mut completed: MessageWriter<PageSnapshotCompleted>,
+    mut requests: MessageReader<SnapshotDispatch>,
+    dispatched: Single<&DispatchedSnapshots>,
+    mut completed: MessageWriter<SnapshotCompleted>,
 ) {
     for request in requests.read() {
         if dispatched.claimed.contains(&request.request_id) {
             continue;
         }
-        completed.write(PageSnapshotCompleted {
+        completed.write(SnapshotCompleted {
             request_id: request.request_id.clone(),
             webview: request.webview,
             doc_revision: request.doc_revision,
@@ -201,15 +216,15 @@ fn reject_unclaimed(
 }
 
 fn reject_unclaimed_evals(
-    mut requests: MessageReader<PageEvalDispatch>,
-    dispatched: Single<&PageDispatchedEvals>,
-    mut completed: MessageWriter<PageEvalCompleted>,
+    mut requests: MessageReader<EvalDispatch>,
+    dispatched: Single<&DispatchedEvals>,
+    mut completed: MessageWriter<EvalCompleted>,
 ) {
     for request in requests.read() {
         if dispatched.claimed.contains(&request.request_id) {
             continue;
         }
-        completed.write(PageEvalCompleted {
+        completed.write(EvalCompleted {
             request_id: request.request_id.clone(),
             webview: request.webview,
             result: Err("no page backend available".to_string()),
@@ -218,13 +233,13 @@ fn reject_unclaimed_evals(
 }
 
 fn record_console(
-    mut reader: MessageReader<PageConsoleRecorded>,
-    mut buffers: Query<&mut PageConsoleBuffer>,
+    mut reader: MessageReader<ConsoleRecorded>,
+    mut buffers: Query<&mut ConsoleBuffer>,
     mut commands: Commands,
 ) {
-    let mut created: HashMap<Entity, PageConsoleBuffer> = HashMap::new();
+    let mut created: HashMap<Entity, ConsoleBuffer> = HashMap::new();
     for event in reader.read() {
-        let entry = PageConsoleEntry {
+        let entry = ConsoleEntry {
             level: event.level.clone(),
             text: event.text.clone(),
         };
@@ -247,13 +262,13 @@ fn record_console(
 }
 
 fn record_network(
-    mut reader: MessageReader<PageNetworkRecorded>,
-    mut buffers: Query<&mut PageNetworkBuffer>,
+    mut reader: MessageReader<NetworkRecorded>,
+    mut buffers: Query<&mut NetworkBuffer>,
     mut commands: Commands,
 ) {
-    let mut created: HashMap<Entity, PageNetworkBuffer> = HashMap::new();
+    let mut created: HashMap<Entity, NetworkBuffer> = HashMap::new();
     for event in reader.read() {
-        let entry = PageNetworkEntry {
+        let entry = NetworkEntry {
             url: event.url.clone(),
             method: event.method.clone(),
             resource_type: event.resource_type.clone(),

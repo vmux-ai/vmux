@@ -9,7 +9,9 @@ use objc2::MainThreadMarker;
 use objc2::runtime::{AnyClass, NSObjectProtocol};
 use objc2_app_kit::{NSEvent, NSEventModifierFlags, NSEventPhase, NSEventType, NSWindow};
 use vmux_api::input::KeyModifiers;
-use vmux_browser::WindowedPageFrames;
+use vmux_browser::{
+    WindowedPageChanged, WindowedPageEdgeContains, WindowedPageFrames, WindowedPagePointQuery,
+};
 use vmux_cef::core::prelude::MessageLoopWake;
 use vmux_ecs::time::Clock;
 use vmux_input::{
@@ -107,26 +109,30 @@ impl InputWake {
     ) {
         let event_type = event.r#type();
         let page_changed = match (previous, position) {
-            (Some(previous), Some(position)) => self
-                .windowed_frames
-                .0
-                .windowed_page_changed(previous, position),
+            (Some(previous), Some(position)) => bool::from(WindowedPageChanged {
+                mailbox: &self.windowed_frames.0,
+                previous,
+                current: position,
+            }),
             _ => false,
         };
         let scale = MainThreadMarker::new()
             .and_then(|marker| event.window(marker))
             .map_or(1.0, |window| window.backingScaleFactor() as f32);
         let near_edge = position.is_some_and(|position| {
-            self.windowed_frames.0.windowed_page_edge_contains(
-                position,
-                vmux_layout::pane::RESIZE_GRIP_MINIMUM_WIDTH * scale * 0.5,
-            )
+            bool::from(WindowedPageEdgeContains {
+                mailbox: &self.windowed_frames.0,
+                point: position,
+                margin: vmux_layout::pane::RESIZE_GRIP_MINIMUM_WIDTH * scale * 0.5,
+            })
         });
         let over_grip = position.is_some_and(|position| windows.grip_inside(source, position));
         let sampled = position.is_some_and(|position| {
-            self.windowed_frames
-                .0
-                .windowed_page_contains_point(position.x, position.y)
+            bool::from(WindowedPagePointQuery(
+                &self.windowed_frames.0,
+                position.x,
+                position.y,
+            ))
         });
         if motion {
             let interval = if event_type == NSEventType::MouseMoved {

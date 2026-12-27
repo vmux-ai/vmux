@@ -2,8 +2,9 @@ use std::collections::VecDeque;
 
 use bevy_ecs::prelude::*;
 use serde::{Deserialize, Serialize};
+use vmux_ecs::channel::ChannelSender;
 
-use crate::wire::{BridgeHostEnvelope, BridgeNativeEnvelope};
+use super::wire::{BridgeHostEnvelope, BridgeNativeEnvelope};
 
 pub const BRIDGE_PROTOCOL_VERSION: u32 = 1;
 
@@ -183,7 +184,7 @@ pub struct BridgeScript {
 }
 
 #[derive(Resource, Clone)]
-pub struct BridgeOutboundChannel(pub vmux_ecs::channel::ChannelSender<String>);
+pub struct BridgeOutboundChannel(pub ChannelSender<String>);
 
 #[derive(Message, Event, Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BridgeWireErrorOccurred {
