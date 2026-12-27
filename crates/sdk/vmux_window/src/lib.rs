@@ -58,13 +58,11 @@ pub mod notify;
 pub mod persistence;
 #[cfg(any(
     feature = "diagnostics",
-    feature = "dialog",
     feature = "macos-glass",
     feature = "native",
     feature = "notify",
     feature = "relaunch",
     feature = "shutdown-signal",
-    feature = "tray",
     test,
 ))]
 mod platform;

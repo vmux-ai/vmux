@@ -11,8 +11,6 @@ use block2::RcBlock;
 use objc2::rc::Retained;
 #[cfg(feature = "notify")]
 use objc2::runtime::Bool;
-#[cfg(feature = "tray")]
-use objc2_foundation::MainThreadMarker;
 #[cfg(feature = "notify")]
 use objc2_foundation::{NSBundle, NSError, NSString};
 #[cfg(feature = "notify")]
@@ -20,8 +18,6 @@ use objc2_user_notifications::{
     UNAuthorizationOptions, UNMutableNotificationContent, UNNotificationRequest,
     UNNotificationSound, UNUserNotificationCenter,
 };
-#[cfg(feature = "tray")]
-use tray_icon::{Icon, TrayIcon};
 #[cfg(feature = "shutdown-signal")]
 use vmux_ecs::channel::MessageSender;
 #[cfg(feature = "notify")]
@@ -32,7 +28,6 @@ use vmux_ecs::notify::OsNotify;
     feature = "notify",
     feature = "relaunch",
     feature = "shutdown-signal",
-    feature = "tray",
 ))]
 use super::WindowPlatform;
 #[cfg(feature = "relaunch")]
@@ -67,7 +62,6 @@ mod splash;
     feature = "notify",
     feature = "relaunch",
     feature = "shutdown-signal",
-    feature = "tray",
 ))]
 pub(crate) struct Platform;
 
@@ -122,7 +116,6 @@ impl OsascriptNotification<'_> {
     feature = "notify",
     feature = "relaunch",
     feature = "shutdown-signal",
-    feature = "tray",
 ))]
 impl WindowPlatform for Platform {
     #[cfg(feature = "notify")]
@@ -168,20 +161,6 @@ impl WindowPlatform for Platform {
                 }
             }
         }
-    }
-
-    #[cfg(feature = "tray")]
-    fn tray_available() -> bool {
-        MainThreadMarker::new().is_some()
-    }
-
-    #[cfg(feature = "tray")]
-    fn pump_tray_events() {}
-
-    #[cfg(feature = "tray")]
-    fn set_tray_icon(tray: &TrayIcon, icon: Icon, as_template: bool) -> Result<(), String> {
-        tray.set_icon_with_as_template(Some(icon), as_template)
-            .map_err(|error| error.to_string())
     }
 
     #[cfg(feature = "relaunch")]

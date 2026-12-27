@@ -1,10 +1,12 @@
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
+use vmux_ecs::channel::AsyncChannelPlugin;
 
 pub use model::{
-    CreateTrayRequest, InjectTrayIconClick, InjectTrayMenuClick, RemoveTrayRequest, TrayBackend,
-    TrayHandleGuard, TrayIcon, TrayIconClicked, TrayId, TrayMenuItemClicked, TrayMenuItemId,
-    TrayMenuItemKind, TrayRecordedAction, TrayRecordedActions, UpdateTrayRequest,
+    CreateTrayRequest, IconImage, InjectTrayIconClick, InjectTrayMenuClick, RemoveTrayRequest,
+    SetIconImageRequest, TrayBackend, TrayHandleGuard, TrayIcon, TrayIconClicked, TrayId,
+    TrayMenuItemClicked, TrayMenuItemId, TrayMenuItemKind, TrayRecordedAction, TrayRecordedActions,
+    UpdateTrayRequest,
 };
 
 mod dispatch;
@@ -13,6 +15,9 @@ mod model;
 mod platform;
 
 pub struct TrayPlugin;
+
+#[derive(Resource, Default)]
+struct Installed;
 
 #[vmux_ecs::system_set]
 pub enum TraySet {
@@ -24,14 +29,19 @@ pub enum TraySet {
 
 impl Plugin for TrayPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<TrayBackend>()
+        if app.world().contains_resource::<Installed>() {
+            return;
+        }
+        app.init_resource::<Installed>()
+            .init_resource::<TrayBackend>()
+            .add_plugins(AsyncChannelPlugin::message::<InjectTrayMenuClick>())
             .add_message::<CreateTrayRequest>()
             .add_message::<UpdateTrayRequest>()
+            .add_message::<SetIconImageRequest>()
             .add_message::<RemoveTrayRequest>()
             .add_message::<TrayIconClicked>()
             .add_message::<TrayMenuItemClicked>()
             .add_message::<InjectTrayIconClick>()
-            .add_message::<InjectTrayMenuClick>()
             .configure_sets(
                 Update,
                 (
@@ -59,5 +69,9 @@ impl Plugin for TrayPlugin {
                 TrayRecordedActions::default(),
             ));
         }
+    }
+
+    fn is_unique(&self) -> bool {
+        false
     }
 }

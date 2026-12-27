@@ -5,8 +5,6 @@ use std::path::Path;
 
 #[cfg(all(target_os = "windows", feature = "native"))]
 use bevy_ecs::entity::Entity;
-#[cfg(all(target_os = "windows", feature = "tray"))]
-use tray_icon::{Icon, TrayIcon};
 #[cfg(all(target_os = "windows", feature = "shutdown-signal"))]
 use vmux_ecs::channel::MessageSender;
 #[cfg(all(target_os = "windows", feature = "notify"))]
@@ -19,7 +17,6 @@ use vmux_ecs::notify::OsNotify;
         feature = "notify",
         feature = "relaunch",
         feature = "shutdown-signal",
-        feature = "tray",
     )
 ))]
 use super::WindowPlatform;
@@ -44,7 +41,6 @@ mod dwm;
         feature = "notify",
         feature = "relaunch",
         feature = "shutdown-signal",
-        feature = "tray",
     )
 ))]
 pub(crate) struct Platform;
@@ -56,7 +52,6 @@ pub(crate) struct Platform;
         feature = "notify",
         feature = "relaunch",
         feature = "shutdown-signal",
-        feature = "tray",
     )
 ))]
 impl WindowPlatform for Platform {
@@ -68,20 +63,6 @@ impl WindowPlatform for Platform {
         for _ in events {
             let _ = next_id();
         }
-    }
-
-    #[cfg(feature = "tray")]
-    fn tray_available() -> bool {
-        true
-    }
-
-    #[cfg(feature = "tray")]
-    fn pump_tray_events() {}
-
-    #[cfg(feature = "tray")]
-    fn set_tray_icon(tray: &TrayIcon, icon: Icon, as_template: bool) -> Result<(), String> {
-        let _ = as_template;
-        tray.set_icon(Some(icon)).map_err(|error| error.to_string())
     }
 
     #[cfg(feature = "relaunch")]

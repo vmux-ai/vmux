@@ -5,12 +5,6 @@ use std::path::Path;
 
 #[cfg(feature = "native")]
 use bevy_ecs::entity::Entity;
-#[cfg(all(feature = "dialog", not(target_os = "ios")))]
-use rfd::{
-    MessageButtons, MessageDialog, MessageDialogResult as RfdMessageDialogResult, MessageLevel,
-};
-#[cfg(feature = "tray")]
-use tray_icon::{Icon, TrayIcon};
 #[cfg(feature = "shutdown-signal")]
 use vmux_ecs::channel::MessageSender;
 #[cfg(feature = "notify")]
@@ -18,8 +12,6 @@ use vmux_ecs::notify::OsNotify;
 
 #[cfg(feature = "native")]
 use crate::backdrop::{BackdropEnvConfig, BackdropOutcome, SystemAppearance, WindowBackdropConfig};
-#[cfg(feature = "dialog")]
-use crate::dialog::{MessageDialogOutcome, MessageDialogSpec};
 #[cfg(feature = "shutdown-signal")]
 use crate::shutdown_signal::ShutdownRequested;
 
@@ -43,7 +35,6 @@ pub mod macos_glass {}
         feature = "notify",
         feature = "relaunch",
         feature = "shutdown-signal",
-        feature = "tray",
     )
 ))]
 mod fallback;
@@ -57,7 +48,6 @@ pub(crate) mod linux;
         feature = "notify",
         feature = "relaunch",
         feature = "shutdown-signal",
-        feature = "tray",
     )
 ))]
 pub(crate) mod macos;
@@ -73,7 +63,6 @@ pub(crate) mod windows;
         feature = "notify",
         feature = "relaunch",
         feature = "shutdown-signal",
-        feature = "tray",
     )
 ))]
 pub(crate) type Host = fallback::Platform;
@@ -84,7 +73,6 @@ pub(crate) type Host = fallback::Platform;
         feature = "notify",
         feature = "relaunch",
         feature = "shutdown-signal",
-        feature = "tray",
     )
 ))]
 pub(crate) type Host = linux::Platform;
@@ -95,7 +83,6 @@ pub(crate) type Host = linux::Platform;
         feature = "notify",
         feature = "relaunch",
         feature = "shutdown-signal",
-        feature = "tray",
     )
 ))]
 pub(crate) type Host = macos::Platform;
@@ -106,38 +93,15 @@ pub(crate) type Host = macos::Platform;
         feature = "notify",
         feature = "relaunch",
         feature = "shutdown-signal",
-        feature = "tray",
     )
 ))]
 pub(crate) type Host = windows::Platform;
-
-#[cfg(feature = "dialog")]
-impl From<MessageDialogSpec> for MessageDialogOutcome {
-    fn from(request: MessageDialogSpec) -> Self {
-        #[cfg(not(target_os = "ios"))]
-        {
-            let result: RfdMessageDialogResult = MessageDialog::new()
-                .set_level(MessageLevel::from(request.level))
-                .set_title(request.title)
-                .set_description(request.description)
-                .set_buttons(MessageButtons::from(request.buttons))
-                .show();
-            Self::from((request.buttons, result))
-        }
-        #[cfg(target_os = "ios")]
-        {
-            let _ = request;
-            Self(false)
-        }
-    }
-}
 
 #[cfg(any(
     feature = "native",
     feature = "notify",
     feature = "relaunch",
     feature = "shutdown-signal",
-    feature = "tray",
 ))]
 pub(crate) trait WindowPlatform {
     #[cfg(feature = "notify")]
@@ -145,15 +109,6 @@ pub(crate) trait WindowPlatform {
 
     #[cfg(feature = "notify")]
     fn post_notifications(events: &[OsNotify], next_id: impl FnMut() -> String);
-
-    #[cfg(feature = "tray")]
-    fn tray_available() -> bool;
-
-    #[cfg(feature = "tray")]
-    fn pump_tray_events();
-
-    #[cfg(feature = "tray")]
-    fn set_tray_icon(tray: &TrayIcon, icon: Icon, as_template: bool) -> Result<(), String>;
 
     #[cfg(feature = "relaunch")]
     fn spawn_relaunch(

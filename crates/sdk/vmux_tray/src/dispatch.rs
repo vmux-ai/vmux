@@ -1,9 +1,10 @@
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
+use bevy_ecs::system::NonSendMarker;
 
 use crate::TraySet;
 use crate::model::{
-    InjectTrayIconClick, InjectTrayMenuClick, TrayBackend, TrayHandleGuard, TrayIcon,
+    IconImage, InjectTrayIconClick, InjectTrayMenuClick, TrayBackend, TrayHandleGuard, TrayIcon,
     TrayIconClicked, TrayMenuItemClicked, TrayMenuItemKind, TrayRecordedAction,
     TrayRecordedActions,
 };
@@ -59,14 +60,21 @@ fn emit_icon_clicks(
 }
 
 fn menu_clicks(
+    _main_thread: NonSendMarker,
     mut injected: MessageReader<InjectTrayMenuClick>,
     backend: Res<TrayBackend>,
-    mut trays: Query<(&mut TrayIcon, Option<&mut TrayHandleGuard>)>,
+    mut trays: Query<(
+        &mut TrayIcon,
+        Option<&IconImage>,
+        Option<&mut TrayHandleGuard>,
+    )>,
 ) -> (Vec<TrayRecordedAction>, Vec<TrayMenuItemClicked>) {
     let mut actions = Vec::new();
     let mut events = Vec::new();
     for click in injected.read() {
-        let Some((mut icon, guard)) = trays.iter_mut().find(|(icon, _)| icon.id == click.tray_id)
+        let Some((mut icon, image, guard)) = trays
+            .iter_mut()
+            .find(|(icon, _, _)| icon.id == click.tray_id)
         else {
             continue;
         };
@@ -116,7 +124,7 @@ fn menu_clicks(
                     if let Some(mut guard) = guard
                         && let Some(handle) = guard.handle.as_mut()
                     {
-                        Host::update_tray(handle, &icon);
+                        Host::update_tray(handle, &icon, image);
                     }
                 }
             }

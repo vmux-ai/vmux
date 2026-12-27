@@ -5,8 +5,6 @@ use std::path::Path;
 
 #[cfg(feature = "native")]
 use bevy_ecs::entity::Entity;
-#[cfg(feature = "tray")]
-use tray_icon::{Icon, TrayIcon};
 #[cfg(feature = "shutdown-signal")]
 use vmux_ecs::channel::MessageSender;
 #[cfg(feature = "notify")]
@@ -33,20 +31,6 @@ impl WindowPlatform for Platform {
         for _ in events {
             let _ = next_id();
         }
-    }
-
-    #[cfg(feature = "tray")]
-    fn tray_available() -> bool {
-        true
-    }
-
-    #[cfg(feature = "tray")]
-    fn pump_tray_events() {}
-
-    #[cfg(feature = "tray")]
-    fn set_tray_icon(tray: &TrayIcon, icon: Icon, as_template: bool) -> Result<(), String> {
-        let _ = as_template;
-        tray.set_icon(Some(icon)).map_err(|error| error.to_string())
     }
 
     #[cfg(feature = "relaunch")]

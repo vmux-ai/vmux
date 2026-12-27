@@ -1,9 +1,11 @@
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
+use vmux_ecs::channel::MessageSender;
 use vmux_tray::{
-    CreateTrayRequest, InjectTrayIconClick, InjectTrayMenuClick, RemoveTrayRequest, TrayBackend,
-    TrayIcon, TrayIconClicked, TrayId, TrayMenuItemClicked, TrayMenuItemId, TrayMenuItemKind,
-    TrayPlugin, TrayRecordedAction, TrayRecordedActions, TraySet, UpdateTrayRequest,
+    CreateTrayRequest, IconImage, InjectTrayIconClick, InjectTrayMenuClick, RemoveTrayRequest,
+    SetIconImageRequest, TrayBackend, TrayIcon, TrayIconClicked, TrayId, TrayMenuItemClicked,
+    TrayMenuItemId, TrayMenuItemKind, TrayPlugin, TrayRecordedAction, TrayRecordedActions, TraySet,
+    UpdateTrayRequest,
 };
 
 #[derive(Resource, Default)]
@@ -467,4 +469,79 @@ fn native_backend_on_worker_thread_manages_entities_without_touching_appkit() {
     .expect("worker thread completed");
 
     assert_eq!(remaining, 0);
+}
+
+#[test]
+fn set_icon_image_validates_payload_and_channel_sender_dispatches_clicks() {
+    let mut app = test_app();
+    app.add_plugins(TrayPlugin);
+
+    let png = vec![0x89, b'P', b'N', b'G', b'\r', b'\n', 0x1a, b'\n', 1, 2, 3];
+    app.world_mut().write_message(CreateTrayRequest {
+        id: TrayId("main".to_string()),
+        tooltip: "Vmux".to_string(),
+        title: None,
+        icon_name: None,
+        menu: sample_menu(),
+    });
+    app.world_mut().write_message(SetIconImageRequest {
+        id: TrayId("main".to_string()),
+        image: IconImage {
+            png: png.clone(),
+            rgba: Vec::new(),
+            width: 0,
+            height: 0,
+            as_template: true,
+        },
+    });
+    app.update();
+
+    let stored = app
+        .world_mut()
+        .query::<&IconImage>()
+        .single(app.world())
+        .expect("IconImage stored on tray entity")
+        .clone();
+    assert_eq!(stored.png, png);
+    assert!(stored.as_template);
+
+    app.world_mut().write_message(SetIconImageRequest {
+        id: TrayId("main".to_string()),
+        image: IconImage {
+            png: vec![1, 2, 3],
+            rgba: Vec::new(),
+            width: 0,
+            height: 0,
+            as_template: false,
+        },
+    });
+    app.update();
+    assert_eq!(
+        app.world_mut()
+            .query::<&IconImage>()
+            .single(app.world())
+            .expect("invalid icon ignored")
+            .png,
+        png
+    );
+
+    let sender = app
+        .world()
+        .resource::<MessageSender<InjectTrayMenuClick>>()
+        .clone();
+    sender
+        .send(InjectTrayMenuClick {
+            tray_id: TrayId("main".to_string()),
+            item_id: TrayMenuItemId("open".to_string()),
+        })
+        .expect("channel send");
+    app.update();
+
+    assert_eq!(
+        app.world().resource::<ReadMenuClicks>().0,
+        vec![TrayMenuItemClicked {
+            tray_id: TrayId("main".to_string()),
+            item_id: TrayMenuItemId("open".to_string()),
+        }]
+    );
 }

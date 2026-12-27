@@ -1,4 +1,6 @@
-use crate::model::TrayIcon;
+use vmux_ecs::channel::MessageSender;
+
+use crate::model::{IconImage, InjectTrayMenuClick, TrayIcon};
 
 #[cfg(target_os = "macos")]
 mod macos;
@@ -16,9 +18,15 @@ pub(crate) type NativeTrayHandle = macos::Handle;
 pub(crate) type NativeTrayHandle = other::Handle;
 
 pub(crate) trait TrayPlatform {
-    fn create_tray(icon: &TrayIcon) -> Option<NativeTrayHandle>;
+    fn create_tray(
+        icon: &TrayIcon,
+        image: Option<&IconImage>,
+        sender: &MessageSender<InjectTrayMenuClick>,
+    ) -> Option<NativeTrayHandle>;
 
-    fn update_tray(handle: &mut NativeTrayHandle, icon: &TrayIcon);
+    fn update_tray(handle: &mut NativeTrayHandle, icon: &TrayIcon, image: Option<&IconImage>);
+
+    fn set_icon_image(handle: &mut NativeTrayHandle, image: &IconImage);
 
     fn remove_tray(handle: NativeTrayHandle);
 }

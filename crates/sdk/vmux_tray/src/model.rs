@@ -3,6 +3,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::platform::{Host, NativeTrayHandle, TrayPlatform};
 
+const PNG_SIGNATURE: [u8; 8] = [0x89, b'P', b'N', b'G', b'\r', b'\n', 0x1a, b'\n'];
+
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct TrayId(pub String);
 
@@ -37,6 +39,21 @@ pub struct TrayIcon {
     pub icon_name: Option<String>,
     pub visible: bool,
     pub menu: Vec<TrayMenuItemKind>,
+}
+
+#[derive(Component, Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct IconImage {
+    pub png: Vec<u8>,
+    pub rgba: Vec<u8>,
+    pub width: u32,
+    pub height: u32,
+    pub as_template: bool,
+}
+
+#[derive(Message, Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SetIconImageRequest {
+    pub id: TrayId,
+    pub image: IconImage,
 }
 
 #[derive(Component, Debug)]
@@ -146,6 +163,41 @@ impl TryFrom<&CreateTrayRequest> for TrayIcon {
             icon_name: request.icon_name.clone(),
             visible: true,
             menu: request.menu.clone(),
+        })
+    }
+}
+
+impl TryFrom<&IconImage> for IconImage {
+    type Error = &'static str;
+
+    fn try_from(image: &IconImage) -> Result<Self, Self::Error> {
+        if !image.png.is_empty() {
+            if image.png.len() < PNG_SIGNATURE.len() || !image.png.starts_with(&PNG_SIGNATURE) {
+                return Err("tray icon PNG header is invalid");
+            }
+            return Ok(Self {
+                png: image.png.clone(),
+                rgba: Vec::new(),
+                width: 0,
+                height: 0,
+                as_template: image.as_template,
+            });
+        }
+        if image.rgba.is_empty() || image.width == 0 || image.height == 0 {
+            return Err("tray icon data is empty");
+        }
+        let expected = (image.width as usize)
+            .checked_mul(image.height as usize)
+            .and_then(|pixels| pixels.checked_mul(4));
+        if expected != Some(image.rgba.len()) {
+            return Err("tray icon RGBA length does not match dimensions");
+        }
+        Ok(Self {
+            png: Vec::new(),
+            rgba: image.rgba.clone(),
+            width: image.width,
+            height: image.height,
+            as_template: image.as_template,
         })
     }
 }
