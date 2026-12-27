@@ -1,4 +1,18 @@
+use bevy_ecs::schedule::{LogLevel, ScheduleBuildSettings};
+
 use super::*;
+
+#[test]
+fn process_plugin_update_schedule_has_no_ambiguities() {
+    let mut fixture = ProcessFixture::new();
+    fixture.app.edit_schedule(Update, |schedule| {
+        schedule.set_build_settings(ScheduleBuildSettings {
+            ambiguity_detection: LogLevel::Error,
+            ..Default::default()
+        });
+    });
+    fixture.app.update();
+}
 
 #[test]
 fn missing_process_query_is_answered_by_ecs() {

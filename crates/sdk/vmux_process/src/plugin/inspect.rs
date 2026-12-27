@@ -18,32 +18,58 @@ use crate::runtime::{self, ProcessRuntimeError, RuntimeInbox};
 use crate::selection::{CopyModeKeyApply, CopyModeState, ProcessCopyMode, ProcessSelection};
 use crate::viewport::{ProcessMode, ProcessTerminalMode, ProcessViewport, ViewportFrame};
 
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum InspectSet {
+    CopyMode,
+    Emulator,
+    Status,
+    Debug,
+}
+
 pub(super) struct InspectPlugin;
 
 impl Plugin for InspectPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
+        app.configure_sets(
             Update,
             (
-                enter_copy_mode,
-                exit_copy_mode,
-                copy_mode_key,
-                selection_text,
+                InspectSet::CopyMode,
+                InspectSet::Emulator,
+                InspectSet::Status,
+                InspectSet::Debug,
+            )
+                .chain()
+                .in_set(ProcessStepSet::Inspect),
+        )
+        .add_systems(
+            Update,
+            (enter_copy_mode, exit_copy_mode, copy_mode_key)
+                .chain()
+                .in_set(InspectSet::CopyMode),
+        )
+        .add_systems(
+            Update,
+            (selection_text, output, capture, transcript)
+                .chain()
+                .in_set(InspectSet::Emulator),
+        )
+        .add_systems(
+            Update,
+            (
                 count,
-                output,
-                capture,
-                transcript,
                 command_exit,
                 run_completion,
                 exit_code,
                 subscribe_output,
-                #[cfg(any(test, debug_assertions))]
-                feed_output,
-                #[cfg(any(test, debug_assertions))]
-                is_copy_mode,
             )
+                .in_set(InspectSet::Status),
+        );
+        #[cfg(any(test, debug_assertions))]
+        app.add_systems(
+            Update,
+            (feed_output, is_copy_mode)
                 .chain()
-                .in_set(ProcessStepSet::Inspect),
+                .in_set(InspectSet::Debug),
         );
     }
 }
