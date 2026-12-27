@@ -3,8 +3,8 @@ use std::time::Duration;
 
 use bevy::prelude::*;
 use vmux_ecs::browser::{BrowserEvaluateRequest, BrowserEvaluateResponse};
+use vmux_ecs::layout::surface::Browser;
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, DeadlineReached};
-use vmux_layout::Browser;
 
 use crate::page_backend::{PageAutomationSet, PageEvalCompleted, PageEvalDispatch};
 use crate::scroll::PageInteractionTargets;

@@ -1,15 +1,17 @@
-use std::collections::BTreeMap;
-
 use crate::cef::Browser;
-use crate::event::{LayoutOverlayEvent, LayoutOverlayKind};
+use crate::event::{LayoutOverlayDismissEffect, LayoutOverlayEvent};
+use crate::state::LayoutUiState;
 use crate::window::VmuxWindow;
 use bevy::ecs::system::Commands;
 use bevy::prelude::*;
 #[cfg(test)]
 use bevy::window::Window;
 use vmux_cef::prelude::HostWindow;
+pub use vmux_contract::layout::{
+    LayoutOverlayActive, LayoutOverlayDismissRequest, LayoutOverlayOpened,
+};
 use vmux_contract::overlay::WindowOverlay;
-use vmux_ecs::{UiEvent, UiIpcEventPlugin};
+use vmux_ecs::{UiEvent, UiIpcEventPlugin, UiStateWrite};
 
 pub(crate) struct LayoutOverlayPlugin;
 
@@ -18,26 +20,31 @@ impl Plugin for LayoutOverlayPlugin {
         app.add_plugins(UiIpcEventPlugin::<(LayoutOverlayEvent,)>::default())
             .add_message::<LayoutOverlayOpened>()
             .add_observer(emit)
+            .add_observer(dismiss)
             .add_systems(PreUpdate, adopt_window_overlays)
             .add_systems(PostUpdate, cleanup);
-    }
-}
-
-#[derive(Component, Clone, Debug, Default, PartialEq, Eq)]
-pub struct LayoutOverlayActive(pub BTreeMap<String, LayoutOverlayKind>);
-
-impl LayoutOverlayActive {
-    pub fn new(id: impl Into<String>, kind: LayoutOverlayKind) -> Self {
-        Self(BTreeMap::from([(id.into(), kind)]))
     }
 }
 
 #[derive(Component, Default)]
 pub struct LayoutOverlayDismissRevision(pub u64);
 
-#[derive(Message, Clone, Copy)]
-pub struct LayoutOverlayOpened {
-    pub layout: Entity,
+fn dismiss(
+    trigger: On<LayoutOverlayDismissRequest>,
+    mut layouts: Query<&mut LayoutOverlayDismissRevision>,
+    mut commands: Commands,
+) {
+    let layout = trigger.event_target();
+    let Ok(mut revision) = layouts.get_mut(layout) else {
+        return;
+    };
+    revision.0 = revision.0.wrapping_add(1).max(1);
+    commands.trigger(UiStateWrite::<LayoutUiState>::from_event(
+        layout,
+        &LayoutOverlayDismissEffect {
+            revision: revision.0,
+        },
+    ));
 }
 
 fn emit(
@@ -53,7 +60,7 @@ fn emit(
         if let Ok(mut overlays) = active.get_mut(webview) {
             overlays.0.insert(event.id.clone(), event.kind);
         } else if let Ok(mut entity) = commands.get_entity(webview) {
-            entity.insert(LayoutOverlayActive::new(event.id.clone(), event.kind));
+            entity.insert(LayoutOverlayActive::from((event.id.clone(), event.kind)));
         }
         return;
     }
@@ -199,5 +206,40 @@ mod tests {
             app.world().get::<ChildOf>(popup).unwrap().parent(),
             source_root
         );
+    }
+
+    #[test]
+    fn dismiss_request_advances_revision_and_emits_overlay_dismiss_effect() {
+        #[derive(Resource, Default)]
+        struct DismissRevisions(Vec<u64>);
+
+        fn record(event: On<UiStateWrite<LayoutUiState>>, mut revisions: ResMut<DismissRevisions>) {
+            if let Some(effect) = event.update.overlay_dismiss {
+                revisions.0.push(effect.revision);
+            }
+        }
+
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, LayoutOverlayPlugin))
+            .init_resource::<DismissRevisions>()
+            .add_observer(record);
+        let layout = app
+            .world_mut()
+            .spawn(LayoutOverlayDismissRevision::default())
+            .id();
+        app.world_mut()
+            .trigger(LayoutOverlayDismissRequest { layout });
+        app.world_mut()
+            .trigger(LayoutOverlayDismissRequest { layout });
+        app.world_mut().flush();
+
+        assert_eq!(
+            app.world()
+                .get::<LayoutOverlayDismissRevision>(layout)
+                .unwrap()
+                .0,
+            2
+        );
+        assert_eq!(app.world().resource::<DismissRevisions>().0, [1, 2]);
     }
 }

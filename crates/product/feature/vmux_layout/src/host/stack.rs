@@ -157,7 +157,7 @@ fn open(
                     };
                     visible = step.outgoing;
                 }
-                commands.entity(stack).insert(Transition::retain(visible));
+                commands.entity(stack).insert(Transition::from(visible));
             }
             focus.focus_stack(stack, &mut commands);
             if target.navigates(stack, &url) {
@@ -195,7 +195,7 @@ fn open(
                     };
                     previous = step.outgoing;
                 }
-                commands.entity(stack).insert(Transition::retain(previous));
+                commands.entity(stack).insert(Transition::from(previous));
             }
             stack
         });

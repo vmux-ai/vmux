@@ -3,6 +3,7 @@ use bevy::prelude::*;
 use bevy::winit::WINIT_WINDOWS;
 use objc2_app_kit::{NSResponder, NSView};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+use vmux_ecs::layout::window::FocusedWindow;
 
 use crate::host_focus::{HostFocusIntent, HostFocusTarget};
 
@@ -26,7 +27,7 @@ fn initialize(
 fn apply_winit(
     _non_send: NonSendMarker,
     intent: Single<&HostFocusIntent>,
-    focused_window: vmux_layout::window::FocusedWindow,
+    focused_window: FocusedWindow,
     mut keys: ResMut<ButtonInput<KeyCode>>,
     mut windows: Populated<(Entity, &mut KeyWindowHandoff), With<Window>>,
 ) {

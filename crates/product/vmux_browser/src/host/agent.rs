@@ -13,10 +13,10 @@ use vmux_ecs::browser::{
     NetworkRequestsReply,
 };
 use vmux_ecs::event::HistoryOpenIntent;
-use vmux_layout::active_pane::ActivatePane;
-use vmux_layout::{
-    BrowserGoBackRequest, BrowserGoForwardRequest, BrowserNavigateRequest, OpenBesideRequest,
-    OpenInNewStackRequest,
+use vmux_ecs::layout::pane::OpenBesideRequest;
+use vmux_ecs::layout::stack::ActivatePane;
+use vmux_ecs::layout::{
+    BrowserGoBackRequest, BrowserGoForwardRequest, BrowserNavigateRequest, OpenInNewStackRequest,
 };
 use vmux_tool::{AgentWorkingDirectory, ToolQueryPlugin};
 use vmux_transport::ServiceRequest;

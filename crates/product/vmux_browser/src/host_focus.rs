@@ -2,13 +2,14 @@ use bevy::ecs::relationship::Relationship;
 use bevy::ecs::system::Commands;
 use bevy::prelude::*;
 use vmux_cef::prelude::{Browsers, HostWindow, WebviewWindowed, windowed_has_native_focus};
+use vmux_contract::layout::{Header, SideSheet};
 use vmux_contract::overlay::{OverlayShownInline, OverlayState, WindowOverlay};
 use vmux_contract::terminal::Terminal;
 use vmux_ecs::input::KeyboardContext;
+use vmux_ecs::layout::stack::FocusedStack;
+use vmux_ecs::layout::surface::{SurfaceBlocked, SurfaceHandoff};
+use vmux_ecs::layout::window::FocusedWindow;
 use vmux_ecs::{IngressSet, KeyboardOwner, PipelinePlugin};
-use vmux_layout::Header;
-use vmux_layout::side_sheet::SideSheet;
-use vmux_layout::stack::FocusedStack;
 
 use crate::Browser;
 use crate::platform::{BrowserPlatform, Host};
@@ -127,8 +128,8 @@ fn compute_intent(
             With<Browser>,
             Without<Header>,
             Without<SideSheet>,
-            Without<vmux_layout::hosted_page::SurfaceHandoff>,
-            Without<vmux_layout::hosted_page::SurfaceBlocked>,
+            Without<SurfaceHandoff>,
+            Without<SurfaceBlocked>,
         ),
     >,
     modal_q: Query<
@@ -144,7 +145,7 @@ fn compute_intent(
         With<WindowOverlay>,
     >,
     layout_keyboard_q: Query<(Entity, Option<&HostWindow>), crate::present::LayoutKeyboardHost>,
-    focused_window: vmux_layout::window::FocusedWindow,
+    focused_window: FocusedWindow,
     hosted: Query<(), With<vmux_ecs::page::HostsPage>>,
     mut intent: Single<&mut HostFocusIntent>,
 ) {
@@ -212,7 +213,7 @@ fn initialize(
 #[derive(bevy::ecs::system::SystemParam)]
 struct WindowedFocusPlan<'w, 's> {
     intent: Single<'w, 's, &'static HostFocusIntent>,
-    focused_window: vmux_layout::window::FocusedWindow<'w, 's>,
+    focused_window: FocusedWindow<'w, 's>,
     windows: Query<'w, 's, (Entity, &'static mut WindowedFocus), With<Window>>,
 }
 

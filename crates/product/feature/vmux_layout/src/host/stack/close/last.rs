@@ -63,14 +63,14 @@ impl LeafStackReplacer<'_, '_> {
         commands
             .entity(target.tab)
             .remove::<PendingWorkspaceSelection>();
-        let mut transition = Transition::retiring(visible, target.stack, pending);
+        let mut transition = Transition::from((visible, target.stack, pending));
         if !target.close_tab
             && let Some(children) = closer.panes.children(target.pane)
         {
             for sibling in children.iter() {
                 if sibling != target.stack && closer.stacks.contains(sibling) {
                     commands.entity(sibling).insert(Retiring);
-                    transition = transition.with_retired(sibling);
+                    transition = Transition::from((transition, sibling));
                 }
             }
         }

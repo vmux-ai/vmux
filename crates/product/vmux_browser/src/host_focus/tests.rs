@@ -1,8 +1,8 @@
 use super::*;
 use vmux_contract::bookmark::{BookmarkContextMenuActive, BookmarkTextInputActive};
 use vmux_contract::command_bar::CommandBarPanelActive;
-use vmux_layout::active_pane::ActiveStack;
-use vmux_layout::cef::LayoutCef;
+use vmux_ecs::layout::stack::ActiveStack;
+use vmux_ecs::layout::surface::{LayoutCef, SurfaceBlocked, SurfaceHandoff};
 
 struct FocusFixture;
 
@@ -161,11 +161,8 @@ fn web_child_of_active_stack_intends_windowed() {
 fn blocked_surface_cannot_own_native_focus() {
     let mut app = FocusFixture::app();
     let stack = app.world_mut().spawn_empty().id();
-    app.world_mut().spawn((
-        Browser,
-        vmux_layout::hosted_page::SurfaceBlocked,
-        ChildOf(stack),
-    ));
+    app.world_mut()
+        .spawn((Browser, SurfaceBlocked, ChildOf(stack)));
     FocusFixture::set_focus(&mut app, stack);
 
     app.update();
@@ -179,7 +176,7 @@ fn incoming_surface_cannot_own_native_focus_before_handoff() {
     let stack = app.world_mut().spawn_empty().id();
     app.world_mut().spawn((
         Browser,
-        vmux_layout::hosted_page::SurfaceHandoff::new(
+        SurfaceHandoff::new(
             Vec::new(),
             vmux_ecs::PageOpenId::new(),
             0,

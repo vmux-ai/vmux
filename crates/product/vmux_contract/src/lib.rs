@@ -32,6 +32,7 @@ pub mod browser;
 #[cfg(feature = "host")]
 pub mod command_bar;
 pub mod knowledge;
+pub mod layout;
 #[cfg(feature = "host")]
 pub mod overlay;
 pub mod profile_identity;
@@ -82,6 +83,9 @@ mod tests {
 
         assert_sparse_set::<crate::space::PendingProject>(&mut world);
         assert_sparse_set::<crate::space::RepositoryNeedsWorktree>(&mut world);
+        assert_sparse_set::<crate::layout::Open>(&mut world);
+        assert_sparse_set::<crate::layout::LayoutHidden>(&mut world);
+        assert_sparse_set::<crate::layout::PendingWebviewReveal>(&mut world);
 
         #[cfg(feature = "headless-host")]
         {

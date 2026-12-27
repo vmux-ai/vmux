@@ -2,6 +2,7 @@ use super::*;
 use bevy::ecs::message::MessageCursor;
 use bevy::prelude::{Messages, MinimalPlugins, ResMut};
 use vmux_cef::prelude::HostWindow;
+use vmux_ecs::layout::window::WindowHost;
 
 struct ViewportFixture {
     app: App,
@@ -37,7 +38,7 @@ impl ViewportFixture {
                 Browser,
                 WebviewSize(Vec2::new(640.0, 480.0)),
                 HostWindow(window),
-                vmux_layout::window::WindowHost(window),
+                WindowHost(window),
                 NativeReady(true),
             ))
             .id();
@@ -231,7 +232,7 @@ fn moving_to_another_host_resizes_even_with_identical_geometry() {
     fixture
         .app
         .world_mut()
-        .get_mut::<vmux_layout::window::WindowHost>(fixture.owner)
+        .get_mut::<WindowHost>(fixture.owner)
         .unwrap()
         .0 = window;
     assert_eq!(fixture.step().0.len(), 1);
@@ -245,7 +246,7 @@ fn focused_window_fallback_rebinds_with_its_host() {
         .app
         .world_mut()
         .entity_mut(fixture.owner)
-        .remove::<(HostWindow, vmux_layout::window::WindowHost)>();
+        .remove::<(HostWindow, WindowHost)>();
     fixture.step();
     fixture
         .app
@@ -269,7 +270,7 @@ fn window_resize_refreshes_all_current_browser_sizes() {
             Browser,
             WebviewSize(Vec2::new(320.0, 240.0)),
             HostWindow(fixture.window),
-            vmux_layout::window::WindowHost(fixture.window),
+            WindowHost(fixture.window),
             NativeReady(true),
         ))
         .id();

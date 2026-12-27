@@ -5,10 +5,18 @@ use vmux_ecs::CommandSet;
 use vmux_ecs::launcher::{HostsLauncher, StackInPaneChosen};
 use vmux_feature::command::CommandBarDismiss;
 
+use header::HeaderCommandPlugin;
+use side_sheet::SideSheetCommandPlugin;
+
 use crate::{
     pane::LeafPane,
     stack::{CloseStackRequest, Stack},
 };
+
+mod header;
+mod side_sheet;
+#[cfg(test)]
+mod tests;
 
 #[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(super) enum LayoutRequestSet {
@@ -31,7 +39,11 @@ impl Plugin for LayoutRequestPlugin {
                 .chain()
                 .in_set(CommandSet::ReadRequests),
         )
-        .add_plugins(vmux_ecs::UiIpcEventPlugin::<(SwitchTabRequest,)>::default())
+        .add_plugins((
+            HeaderCommandPlugin,
+            SideSheetCommandPlugin,
+            vmux_ecs::UiIpcEventPlugin::<(SwitchTabRequest,)>::default(),
+        ))
         .add_observer(switch_tab);
     }
 }
@@ -73,45 +85,4 @@ fn switch_tab(
         }
     }
     commands.trigger(CommandBarDismiss::new(webview, true));
-}
-
-#[cfg(test)]
-mod tests {
-    use bevy::ecs::message::Messages;
-
-    use super::*;
-    use crate::pane::PaneBundle;
-
-    #[test]
-    fn selecting_existing_stack_tidies_launcher_stack() {
-        let mut app = App::new();
-        app.add_plugins((MinimalPlugins, LayoutRequestPlugin))
-            .add_message::<StackInPaneChosen>()
-            .add_message::<CloseStackRequest>();
-        let pane = app.world_mut().spawn(PaneBundle::default()).id();
-        let launcher = app.world_mut().spawn((Stack::bundle(), ChildOf(pane))).id();
-        app.world_mut().spawn((Stack::bundle(), ChildOf(pane)));
-        let webview = app
-            .world_mut()
-            .spawn((HostsLauncher, ChildOf(launcher)))
-            .id();
-
-        app.world_mut()
-            .trigger(vmux_ecs::UiEvent::<SwitchTabRequest> {
-                page: webview,
-                payload: SwitchTabRequest {
-                    pane: pane.to_bits(),
-                    index: 1,
-                },
-            });
-
-        let requests = app
-            .world_mut()
-            .resource_mut::<Messages<CloseStackRequest>>()
-            .drain()
-            .collect::<Vec<_>>();
-        assert_eq!(requests.len(), 1);
-        assert_eq!(requests[0].stack, launcher);
-        assert_eq!(requests[0].reason, crate::stack::CloseStackReason::Tidying);
-    }
 }

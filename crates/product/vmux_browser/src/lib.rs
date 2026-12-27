@@ -40,18 +40,15 @@ pub use vmux_contract::browser::{
     RetiredInfrastructureWebview, WebviewLoadCompleted,
 };
 #[cfg(feature = "host")]
-use vmux_ecs::{UiIpcEventPlugin, page::PageManifest};
+use vmux_contract::layout::WindowDragRegionEvent;
 #[cfg(feature = "host")]
-use vmux_layout::event::{
-    HeaderAddressFocusRequest, HeaderBackRequest, HeaderForwardRequest,
-    HeaderPrivacyMaskToggleRequest, HeaderReloadRequest, HeaderStopRequest, RemoteCopyEvent,
-    RemotePairingDismissRequest, RemotePairingShowRequest, RemoteRequest, RemoteRevokeRequest,
-    SideSheetProjectOpenRequest, SideSheetProjectPageOpenRequest, SideSheetResizeEvent,
-    SideSheetSectionRequest, SideSheetStackActivateRequest, SideSheetStackCloseRequest,
-    SideSheetStackCreateRequest, WindowDragRegionEvent,
-};
+use vmux_ecs::layout::LayoutContractPlugin;
 #[cfg(feature = "host")]
-pub use vmux_layout::{Browser, Loading};
+pub use vmux_ecs::layout::surface::{Browser, Loading};
+#[cfg(feature = "host")]
+use vmux_ecs::{PageMetadata, UiIpcEventPlugin, page::PageManifest};
+#[cfg(feature = "host")]
+use vmux_flex::prelude::{Node, PositionType, Val, Visibility};
 #[cfg(feature = "host")]
 use vmux_profile::{Profile, ProfileEnvironment, ProfilePaths};
 #[cfg(feature = "host")]
@@ -121,9 +118,9 @@ mod settings;
 #[cfg(feature = "host")]
 mod snapshot;
 #[cfg(feature = "host")]
-mod state;
-#[cfg(feature = "host")]
 mod storage;
+#[cfg(feature = "host")]
+mod targets;
 #[cfg(feature = "tool")]
 mod tool;
 #[cfg(feature = "host")]
@@ -168,6 +165,57 @@ impl BridgeOrigin {
         "chat.local.mistral.ai:8443",
         "chromewebstore.google.com",
     ];
+}
+
+#[cfg(feature = "host")]
+#[derive(Bundle)]
+pub struct BrowserBundle {
+    pub browser: Browser,
+    pub windowed: WebviewWindowed,
+    pub native_focus: WebviewWindowedNativeFocus,
+    pub opaque_background: WebviewOpaqueWindowedBackground,
+    pub metadata: PageMetadata,
+    pub source: WebviewSource,
+    pub resolved_uri: ResolvedWebviewUri,
+    pub size: WebviewSize,
+    pub transform: Transform,
+    pub node: Node,
+    pub visibility: Visibility,
+}
+
+#[cfg(feature = "host")]
+impl BrowserBundle {
+    pub fn new(url: &str) -> Self {
+        Self::with_title(url, url)
+    }
+
+    pub fn with_title(url: &str, title: &str) -> Self {
+        Self {
+            browser: Browser,
+            windowed: WebviewWindowed,
+            native_focus: WebviewWindowedNativeFocus,
+            opaque_background: WebviewOpaqueWindowedBackground,
+            metadata: PageMetadata {
+                title: title.to_string(),
+                url: url.to_string(),
+                icon: vmux_api::PageIcon::None,
+                bg_color: None,
+            },
+            source: WebviewSource::from(url),
+            resolved_uri: ResolvedWebviewUri(url.to_string()),
+            size: WebviewSize(Vec2::new(1280.0, 720.0)),
+            transform: Transform::default(),
+            node: Node {
+                position_type: PositionType::Absolute,
+                left: Val::Px(0.0),
+                right: Val::Px(0.0),
+                top: Val::Px(0.0),
+                bottom: Val::Px(0.0),
+                ..default()
+            },
+            visibility: Visibility::Visible,
+        }
+    }
 }
 
 #[cfg(feature = "host")]
@@ -294,7 +342,7 @@ impl Plugin for BrowserPlugin {
             .add_systems(Startup, sync_embedded_page_config)
             .add_message::<WebviewCommittedNavigationEvent>()
             .add_message::<WebviewLoadCompleted>()
-            .add_plugins(vmux_layout::LayoutContractPlugin)
+            .add_plugins(LayoutContractPlugin)
             .add_plugins((
                 platform::Host::configure_cef_plugin(CefPlugin {
                     command_line_config: CommandLineConfig::from(BrowserCommandLine(
@@ -309,30 +357,7 @@ impl Plugin for BrowserPlugin {
                     bridge_origins,
                     ..default()
                 }),
-                UiIpcEventPlugin::<(
-                    HeaderBackRequest,
-                    HeaderForwardRequest,
-                    HeaderReloadRequest,
-                    HeaderStopRequest,
-                    HeaderAddressFocusRequest,
-                    HeaderPrivacyMaskToggleRequest,
-                    SideSheetStackActivateRequest,
-                    SideSheetStackCloseRequest,
-                    SideSheetStackCreateRequest,
-                    SideSheetProjectOpenRequest,
-                    SideSheetProjectPageOpenRequest,
-                )>::default(),
-                UiIpcEventPlugin::<(
-                    SideSheetSectionRequest,
-                    SideSheetResizeEvent,
-                    WindowDragRegionEvent,
-                    RemoteRequest,
-                    RemotePairingShowRequest,
-                    RemotePairingDismissRequest,
-                    RemoteCopyEvent,
-                    RemoteRevokeRequest,
-                )>::default(),
-                vmux_layout::LayoutCefPlugin,
+                UiIpcEventPlugin::<(WindowDragRegionEvent,)>::default(),
             ))
             .add_plugins((
                 host_focus::HostFocusPlugin,
@@ -346,7 +371,6 @@ impl Plugin for BrowserPlugin {
                 present::PresentPlugin,
                 page::PagePlugin,
                 page_backend::PageBackendPlugin,
-                state::StatePlugin,
                 snapshot::SnapshotPlugin,
                 scroll::ScrollPlugin,
                 window_drag::WindowDragPlugin,

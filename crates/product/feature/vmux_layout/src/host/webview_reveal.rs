@@ -5,7 +5,10 @@ use vmux_ecs::JobWake;
 use vmux_ecs::page::PageReady;
 
 use crate::cef::Browser;
+pub use vmux_contract::layout::PendingWebviewReveal;
 use vmux_flex::prelude::*;
+
+const REVEAL_FRAMES: u8 = 2;
 
 impl Plugin for WebviewRevealPlugin {
     fn build(&self, app: &mut App) {
@@ -15,18 +18,6 @@ impl Plugin for WebviewRevealPlugin {
 }
 
 pub struct WebviewRevealPlugin;
-
-#[derive(Component)]
-#[component(storage = "SparseSet")]
-pub struct PendingWebviewReveal(u8);
-
-impl PendingWebviewReveal {
-    const REVEAL_FRAMES: u8 = 2;
-
-    pub(crate) fn pending() -> Self {
-        Self(0)
-    }
-}
 
 fn webview_added(
     trigger: On<Add<WebviewSource>>,
@@ -39,7 +30,7 @@ fn webview_added(
     }
     commands
         .entity(entity)
-        .insert((Visibility::Hidden, PendingWebviewReveal::pending()));
+        .insert((Visibility::Hidden, PendingWebviewReveal(0)));
 }
 
 fn reveal_webviews(
@@ -55,7 +46,7 @@ fn reveal_webviews(
 ) {
     let mut progressed = false;
     for (entity, _source, mut vis, mut pending, ready) in &mut query {
-        if ready && pending.0 >= PendingWebviewReveal::REVEAL_FRAMES {
+        if ready && pending.0 >= REVEAL_FRAMES {
             *vis = Visibility::Visible;
             commands.entity(entity).remove::<PendingWebviewReveal>();
             progressed = true;
@@ -112,7 +103,7 @@ mod tests {
                 Browser,
                 WebviewSource::from("vmux://projects/"),
                 Visibility::Hidden,
-                PendingWebviewReveal::pending(),
+                PendingWebviewReveal(0),
             ))
             .id();
 
@@ -124,7 +115,7 @@ mod tests {
         assert!(app.world().get::<PendingWebviewReveal>(browser).is_some());
 
         app.world_mut().entity_mut(browser).insert(PageReady {});
-        for _ in 0..PendingWebviewReveal::REVEAL_FRAMES {
+        for _ in 0..REVEAL_FRAMES {
             app.update();
             assert_eq!(
                 app.world().get::<Visibility>(browser),
@@ -150,7 +141,7 @@ mod tests {
                 Browser,
                 WebviewSource::from("vmux://projects/"),
                 Visibility::Hidden,
-                PendingWebviewReveal::pending(),
+                PendingWebviewReveal(0),
                 PageReady {},
             ))
             .id();

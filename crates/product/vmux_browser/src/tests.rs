@@ -2,15 +2,18 @@ use super::*;
 use crate::host::*;
 use vmux_cef::core::prelude::{Responser, WebviewCommittedNavigationEvent};
 use vmux_cef::prelude::WebviewCommittedNavigationReceiver;
+use vmux_contract::layout::{
+    FocusRingSettings, LayoutSettings, PaneSettings, SideSheetSettings, WindowSettings,
+};
 use vmux_contract::overlay::WindowOverlay;
+use vmux_ecs::layout::LayoutContractPlugin;
+use vmux_ecs::layout::stack::Stack;
+use vmux_ecs::layout::surface::Current;
 use vmux_ecs::{
-    PageIdentity, PageMetadata, PageOpenHandled, PageOpenRequest, PageOpenSet, PageOpenTarget,
-    PageOpenTask,
+    PageMetadata, PageOpenHandled, PageOpenRequest, PageOpenSet, PageOpenTarget, PageOpenTask,
 };
 use vmux_feature::command::CommandRuntimePlugin;
-use vmux_flex::prelude::{ComputedNode, Node, UiRect, Val};
-use vmux_layout::settings::LayoutSettings;
-use vmux_layout::stack::Stack;
+use vmux_flex::prelude::ComputedNode;
 
 #[cfg(test)]
 #[derive(Resource, Default)]
@@ -148,29 +151,35 @@ fn cef_disables_bfcache_for_extension_ports() {
 }
 
 #[test]
-fn reported_title_wins_unless_it_is_absent_or_blank() {
-    let meta = PageMetadata {
-        title: "host".to_string(),
-        ..Default::default()
-    };
-    assert_eq!(
-        crate::state::PagePresentation::from_metadata(&meta, None).title,
-        "host"
+fn page_cef_uses_opaque_dark_initial_background() {
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins);
+    let page = app
+        .world_mut()
+        .spawn(BrowserBundle::new("https://example.com"))
+        .id();
+
+    assert!(
+        app.world()
+            .get::<WebviewOpaqueWindowedBackground>(page)
+            .is_some()
     );
-    assert_eq!(
-        crate::state::PagePresentation::from_metadata(&meta, Some(&PageIdentity::from("reported")))
-            .title,
-        "reported"
-    );
-    assert_eq!(
-        crate::state::PagePresentation::from_metadata(&meta, Some(&PageIdentity::from(""))).title,
-        "host",
-        "a page that blanks its own title has nothing to say, so the host name stands"
-    );
-    assert_eq!(
-        crate::state::PagePresentation::from_metadata(&meta, Some(&PageIdentity::default())).title,
-        "host",
-        "an identity reporting only an icon must not blank the title"
+}
+
+#[test]
+fn page_cef_allows_native_first_responder() {
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins);
+    let page = app
+        .world_mut()
+        .spawn(BrowserBundle::new("https://example.com"))
+        .id();
+
+    assert!(
+        app.world()
+            .get::<WebviewWindowedNativeFocus>(page)
+            .is_some(),
+        "windowed web pages must allow native first-responder so they are typeable without a click"
     );
 }
 
@@ -182,7 +191,7 @@ fn agent_cli_url_redirects_tab_to_session_id() {
         MinimalPlugins,
         vmux_ecs::time::TimePlugin,
         CommandRuntimePlugin,
-        vmux_layout::LayoutContractPlugin,
+        LayoutContractPlugin,
         crate::page::PagePlugin,
         crate::navigation::NavigationPlugin,
     ))
@@ -209,15 +218,13 @@ fn agent_cli_url_redirects_tab_to_session_id() {
             ChildOf(stack),
         ))
         .id();
-    app.world_mut()
-        .entity_mut(stack)
-        .insert(vmux_layout::page_slot::Current::new(
-            Some(child),
-            PageMetadata {
-                url: "vmux://sessions/vibe/".to_string(),
-                ..default()
-            },
-        ));
+    app.world_mut().entity_mut(stack).insert(Current::new(
+        Some(child),
+        PageMetadata {
+            url: "vmux://sessions/vibe/".to_string(),
+            ..default()
+        },
+    ));
 
     app.update();
 
@@ -257,29 +264,13 @@ fn a_pointer_hits_only_interactive_regions() {
     );
 }
 
-#[test]
-fn layout_fixed_offsets_use_computed_header_rect() {
-    let computed = ComputedNode {
-        size: Vec2::new(1_544.0, 168.0),
-        center: Vec2::new(788.0, 84.0),
-        inverse_scale_factor: 0.5,
-        ..default()
-    };
-    let offsets = LayoutFixedOffsets::from_node(&computed, 1_600.0).expect("offsets");
-
-    assert_eq!(offsets.left, 8.0);
-    assert_eq!(offsets.top, 0.0);
-    assert_eq!(offsets.right, 20.0);
-    assert_eq!(offsets.height, 84.0);
-}
-
 pub(crate) fn test_layout_settings_with_radius(radius: f32) -> LayoutSettings {
     LayoutSettings {
         radius,
-        window: vmux_layout::settings::WindowSettings { padding: 0.0 },
-        pane: vmux_layout::settings::PaneSettings::default(),
-        side_sheet: vmux_layout::settings::SideSheetSettings::default(),
-        focus_ring: vmux_layout::settings::FocusRingSettings::default(),
+        window: WindowSettings { padding: 0.0 },
+        pane: PaneSettings::default(),
+        side_sheet: SideSheetSettings::default(),
+        focus_ring: FocusRingSettings::default(),
     }
 }
 
@@ -328,29 +319,6 @@ fn every_cef_browser_is_windowed_with_no_overlay_markers() {
         assert!(app.world().get::<WebviewWindowed>(entity).is_some());
         assert!(app.world().get::<WebviewNativeOverlay>(entity).is_none());
     }
-}
-
-#[test]
-fn layout_state_padding_reads_effective_window_node_padding() {
-    let node = Node {
-        padding: UiRect {
-            top: Val::Px(10.0),
-            right: Val::Px(11.0),
-            bottom: Val::Px(12.0),
-            left: Val::Px(13.0),
-        },
-        ..default()
-    };
-
-    assert_eq!(
-        LayoutWindowPadding::from_node(&node),
-        LayoutWindowPadding {
-            top: 10.0,
-            right: 11.0,
-            bottom: 12.0,
-            left: 13.0,
-        }
-    );
 }
 
 mod browser_navigate_flow;

@@ -9,20 +9,17 @@ use vmux_api::deep_link::DeepLinkIntent;
 use vmux_cef::prelude::*;
 use vmux_contract::terminal::Terminal;
 use vmux_ecs::event::DeepLinkReceived;
+use vmux_ecs::layout::space::{FocusedSpace, Space, SpaceHierarchy};
+use vmux_ecs::layout::stack::{FocusedStack, LayoutFocus, Stack};
+use vmux_ecs::layout::surface::{Browser, StackSurface, SurfaceBlocked, SurfaceCancelRequest};
+use vmux_ecs::layout::tab::{Retiring, Tab};
+use vmux_ecs::layout::window::{WindowHierarchy, WindowScope};
 use vmux_ecs::{
     Active, DomainSet, PageOpenRequest, PageOpenTarget, PipelinePlugin,
     page::{
         HandlesPaneFontZoom, HandlesPaneRestart, HostHistoryDelta, HostHistoryStep,
         PaneFontZoomChange, PaneFontZoomRequest, PaneRestartRequest,
     },
-};
-use vmux_layout::{
-    Browser,
-    presentation::Retiring,
-    space::{Space, SpaceHierarchy},
-    stack::{FocusedStack, LayoutFocus, Stack},
-    tab::Tab,
-    window::{WindowHierarchy, WindowScope},
 };
 
 pub(super) struct CommandDispatchPlugin;
@@ -59,7 +56,7 @@ impl Plugin for CommandDispatchPlugin {
 struct BrowserRequestTarget<'w, 's> {
     focus: FocusedStack<'w, 's>,
     users: Query<'w, 's, (), With<vmux_contract::team::User>>,
-    focused_space: vmux_layout::space::FocusedSpace<'w, 's>,
+    focused_space: FocusedSpace<'w, 's>,
     hierarchy: WindowHierarchy<'w, 's>,
     scope: WindowScope<'w, 's>,
     space_hierarchy: SpaceHierarchy<'w, 's>,
@@ -69,7 +66,7 @@ struct BrowserRequestTarget<'w, 's> {
     layout: LayoutFocus<'w, 's>,
     stacks: Query<'w, 's, (), (With<Stack>, Without<Retiring>)>,
     parents: Query<'w, 's, &'static ChildOf>,
-    surfaces: vmux_layout::hosted_page::StackSurface<'w, 's>,
+    surfaces: StackSurface<'w, 's>,
 }
 
 impl BrowserRequestTarget<'_, '_> {
@@ -149,7 +146,7 @@ fn handle_navigation_requests(
     target: BrowserRequestTarget,
     surface_flags: Query<(
         Has<BinIpcBlocked>,
-        Has<vmux_layout::hosted_page::SurfaceBlocked>,
+        Has<SurfaceBlocked>,
         Has<Retiring>,
         Has<Terminal>,
         Has<HandlesPaneRestart>,
@@ -249,8 +246,7 @@ fn handle_navigation_requests(
             NavigationOperation::Stop => {
                 let loading = target.surfaces.incoming(active).unwrap_or(webview);
                 commands.trigger(StopLoadingRequested { webview: loading });
-                commands
-                    .trigger(vmux_layout::hosted_page::SurfaceCancelRequest { webview: loading });
+                commands.trigger(SurfaceCancelRequest { webview: loading });
             }
         }
     }

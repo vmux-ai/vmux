@@ -17,13 +17,18 @@ use vmux_cef::prelude::{
 };
 use vmux_contract::bookmark::{BookmarkContextMenuActive, BookmarkTextInputActive};
 use vmux_contract::command_bar::CommandBarPanelActive;
+use vmux_contract::layout::{
+    LayoutHidden, LayoutSettings, NativeSelectionCommitted, PendingWebviewReveal, WindowBackground,
+};
 use vmux_contract::overlay::WindowOverlay;
+use vmux_ecs::layout::stack::FocusedStack;
+use vmux_ecs::layout::surface::{
+    Browser, LayoutCef, SurfaceBlocked, SurfacePaintReady, SurfacePresentationReady,
+};
+use vmux_ecs::layout::tab::{Layer as PresentationLayer, LayerOps};
+use vmux_ecs::layout::window::FocusedWindow;
 use vmux_ecs::page::PageReady;
 use vmux_flex::prelude::{ComputedNode, LayoutSystems, Visibility};
-use vmux_layout::settings::LayoutSettings;
-use vmux_layout::{
-    Browser, LayoutCef, PendingWebviewReveal, presentation::Layer as PresentationLayer,
-};
 use vmux_webview::WindowedPageFrames;
 
 mod command_bar;
@@ -34,7 +39,7 @@ pub(crate) struct PresentPlugin;
 
 impl Plugin for PresentPlugin {
     fn build(&self, app: &mut App) {
-        app.add_message::<vmux_layout::presentation::NativeSelectionCommitted>()
+        app.add_message::<NativeSelectionCommitted>()
             .add_plugins(crate::viewport::ViewportPlugin)
             .add_plugins((
                 crate::layout_placement::LayoutPlacementPlugin,
@@ -63,7 +68,7 @@ impl Plugin for PresentPlugin {
                 )
                     .chain()
                     .in_set(vmux_ecs::NativePresentationSet::Sync)
-                    .run_if(on_message::<vmux_layout::presentation::NativeSelectionCommitted>),
+                    .run_if(on_message::<NativeSelectionCommitted>),
             )
             .configure_sets(
                 PostUpdate,
@@ -171,7 +176,7 @@ struct VisibleWindowedFrameApplier<'w, 's> {
     browsers: NonSend<'w, Browsers>,
     commands: Commands<'w, 's>,
     settings: Query<'w, 's, &'static LayoutSettings>,
-    clear_colors: Query<'w, 's, &'static vmux_layout::window::WindowBackground>,
+    clear_colors: Query<'w, 's, &'static WindowBackground>,
     frames: Query<'w, 's, &'static WindowedPageFrames>,
 }
 
@@ -241,21 +246,20 @@ impl VisibleWindowedFrameApplier<'_, '_> {
         ));
         set_agent_badge(&self.browsers, &entity, scale, None);
         let bg = self.clear_colors.single().copied().unwrap_or_default();
-        let c = bg.0.to_srgba();
         set_windowed_corner_cover(
             &self.browsers,
             &entity,
             radius,
             scale,
             all_corners,
-            [c.red, c.green, c.blue],
+            [bg.0[0], bg.0[1], bg.0[2]],
         );
         if browser_ready {
             if shown && item.ready && !item.paint_ready {
-                cmds.insert(vmux_layout::hosted_page::SurfacePaintReady);
+                cmds.insert(SurfacePaintReady);
             }
             if shown && item.ready && !item.presentation_ready {
-                cmds.insert(vmux_layout::hosted_page::SurfacePresentationReady);
+                cmds.insert(SurfacePresentationReady);
             }
             cmds.insert(RaisedWindowedFrame(key));
             if shown && (force_raise || became_visible || first_native_frame) {
@@ -282,11 +286,11 @@ struct WindowedBrowser {
     child_of: &'static ChildOf,
     visibility: Option<&'static Visibility>,
     pending_reveal: Has<PendingWebviewReveal>,
-    surface_blocked: Has<vmux_layout::hosted_page::SurfaceBlocked>,
+    surface_blocked: Has<SurfaceBlocked>,
     transitioning: Has<vmux_ecs::PageTransition>,
     ready: Has<PageReady>,
-    paint_ready: Has<vmux_layout::hosted_page::SurfacePaintReady>,
-    presentation_ready: Has<vmux_layout::hosted_page::SurfacePresentationReady>,
+    paint_ready: Has<SurfacePaintReady>,
+    presentation_ready: Has<SurfacePresentationReady>,
     hosted: Has<crate::HostedPageLifecycle>,
     raised: Option<&'static RaisedWindowedFrame>,
     interactivity: Option<&'static WindowedInteractivity>,
@@ -298,9 +302,9 @@ struct WindowedBrowser {
 
 fn sync_windowed_frames(
     mut applier: VisibleWindowedFrameApplier,
-    added_hidden_windows: Query<(), Added<vmux_layout::toggle::LayoutHidden>>,
-    mut removed_hidden_windows: RemovedComponents<vmux_layout::toggle::LayoutHidden>,
-    focus: vmux_layout::stack::FocusedStack,
+    added_hidden_windows: Query<(), Added<LayoutHidden>>,
+    mut removed_hidden_windows: RemovedComponents<LayoutHidden>,
+    focus: FocusedStack,
     browser_q: Query<
         WindowedBrowser,
         (
@@ -311,7 +315,7 @@ fn sync_windowed_frames(
         ),
     >,
     queries: WindowFrameQueries,
-    focused_window: vmux_layout::window::FocusedWindow,
+    focused_window: FocusedWindow,
     capturing: Query<&HostWindow, (With<LayoutCef>, LayoutPointerCapture)>,
 ) {
     let removed_hidden = removed_hidden_windows.read().count() > 0;
@@ -331,7 +335,7 @@ fn sync_windowed_frames(
             item.visibility,
             item.pending_reveal || item.transitioning,
         );
-        let layer = vmux_layout::presentation::LayerOps(presentation);
+        let layer = LayerOps(presentation);
         if !WindowedFrameRect::is_visible(
             renderable,
             layer.visible(),

@@ -2,9 +2,13 @@ use bevy::prelude::*;
 use vmux_api::PageIcon;
 use vmux_cef::core::prelude::{BinIpcEpoch, BinIpcNavigationRevision};
 use vmux_cef::prelude::HostWindow;
+use vmux_contract::layout::{LayoutOverlayDismissRequest, LayoutOverlayOpened};
 use vmux_ecs::PageMetadata;
-use vmux_layout::LayoutCef;
-use vmux_layout::overlay::{LayoutOverlayDismissRevision, LayoutOverlayOpened};
+use vmux_ecs::layout::surface::{
+    LayoutCef, Loading, SurfaceBlocked, SurfaceHandoff, SurfaceHandoffFailed,
+    SurfaceInteractionRestore, SurfacePaintReady,
+};
+use vmux_ecs::layout::window::WindowHierarchy;
 use vmux_page::{LifecycleUpdate, PageInteractiveState};
 
 use super::native_focus::{HostedSurface, HostedSurfaceGeneration};
@@ -145,9 +149,9 @@ fn apply_semantic(
         &mut BinIpcNavigationRevision,
         &mut crate::HostedPageLifecycle,
     )>,
-    blocked: Query<(), With<vmux_layout::hosted_page::SurfaceBlocked>>,
-    hierarchy: vmux_layout::window::WindowHierarchy,
-    mut layouts: Query<(Entity, &HostWindow, &mut LayoutOverlayDismissRevision), With<LayoutCef>>,
+    blocked: Query<(), With<SurfaceBlocked>>,
+    hierarchy: WindowHierarchy,
+    layouts: Query<(Entity, &HostWindow), With<LayoutCef>>,
     If(mut open_dropdown): If<Single<&mut OpenPageDropdown>>,
     mut history: crate::native_history::HistoryClaims,
     mut commands: Commands,
@@ -216,21 +220,10 @@ fn apply_semantic(
         let Some(source_window) = hierarchy.get(envelope.webview) else {
             continue;
         };
-        let Some((layout, _, mut revision)) = layouts
-            .iter_mut()
-            .find(|(_, host, _)| host.0 == source_window)
-        else {
+        let Some((layout, _)) = layouts.iter().find(|(_, host)| host.0 == source_window) else {
             continue;
         };
-        revision.0 = revision.0.wrapping_add(1).max(1);
-        commands.trigger(
-            vmux_ecs::UiStateWrite::<vmux_layout::state::LayoutUiState>::from_event(
-                layout,
-                &vmux_layout::event::LayoutOverlayDismissEffect {
-                    revision: revision.0,
-                },
-            ),
-        );
+        commands.trigger(LayoutOverlayDismissRequest { layout });
     }
 }
 
@@ -242,7 +235,7 @@ fn apply_batches(
         &BinIpcNavigationRevision,
         &mut crate::HostedPageLifecycle,
     )>,
-    handoffs: Query<(), With<vmux_layout::hosted_page::SurfaceHandoff>>,
+    handoffs: Query<(), With<SurfaceHandoff>>,
     mut commands: Commands,
 ) {
     for envelope in batches.read() {
@@ -268,9 +261,7 @@ fn apply_batches(
             page.hydration_frame_count = None;
         }
         if batch.ready == Some(navigation.0) {
-            commands
-                .entity(key.webview)
-                .remove::<vmux_layout::Loading>();
+            commands.entity(key.webview).remove::<Loading>();
             commands.trigger(vmux_ecs::UiPageReady { page: key.webview });
         }
         if let Some(pending) = batch.frame_pending {
@@ -297,7 +288,7 @@ fn apply_batches(
         if batch.frame_failed == Some(navigation.0) && handoffs.contains(key.webview) {
             commands
                 .entity(key.webview)
-                .try_insert(vmux_layout::hosted_page::SurfaceHandoffFailed);
+                .try_insert(SurfaceHandoffFailed);
         }
         page.ui_events = page.ui_events.wrapping_add(batch.ui_events);
         page.host_events = page.host_events.wrapping_add(batch.host_events);
@@ -392,13 +383,10 @@ fn mark_handoff_painted(
         (
             Entity,
             &crate::HostedPageLifecycle,
-            &vmux_layout::hosted_page::SurfaceHandoff,
+            &SurfaceHandoff,
             &ChildOf,
         ),
-        (
-            With<vmux_layout::hosted_page::SurfaceHandoff>,
-            Without<vmux_layout::hosted_page::SurfacePaintReady>,
-        ),
+        (With<SurfaceHandoff>, Without<SurfacePaintReady>),
     >,
     navigations: Query<&vmux_ecs::PageNavigation>,
     mut commands: Commands,
@@ -415,25 +403,17 @@ fn mark_handoff_painted(
         if !handoff.navigation_started || !painted_after {
             continue;
         }
-        commands
-            .entity(entity)
-            .insert(vmux_layout::hosted_page::SurfacePaintReady);
+        commands.entity(entity).insert(SurfacePaintReady);
     }
 }
 
 fn sync_interaction(
-    blocked: Query<
-        Entity,
-        Or<(
-            Added<vmux_layout::hosted_page::SurfaceBlocked>,
-            Added<vmux_ecs::PageTransition>,
-        )>,
-    >,
+    blocked: Query<Entity, Or<(Added<SurfaceBlocked>, Added<vmux_ecs::PageTransition>)>>,
     restore: Query<
         Entity,
         (
-            With<vmux_layout::hosted_page::SurfaceInteractionRestore>,
-            Without<vmux_layout::hosted_page::SurfaceBlocked>,
+            With<SurfaceInteractionRestore>,
+            Without<SurfaceBlocked>,
             Without<vmux_ecs::PageTransition>,
         ),
     >,
@@ -454,7 +434,7 @@ fn sync_interaction(
             *state = state.with_interactive(true);
             entity_commands.try_insert(BinIpcEpoch(state.ipc_epoch));
         }
-        entity_commands.try_remove::<vmux_layout::hosted_page::SurfaceInteractionRestore>();
+        entity_commands.try_remove::<SurfaceInteractionRestore>();
         commands.queue_silenced(bevy::ecs::system::command::trigger(
             vmux_ecs::page::PageActivated::new(entity),
         ));

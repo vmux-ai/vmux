@@ -8,8 +8,8 @@ use bevy::window::WindowResized;
 use bevy::winit::{EventLoopProxyWrapper, WinitUserEvent};
 use vmux_cef::prelude::{Browsers, WebviewSize};
 use vmux_contract::overlay::WindowOverlay;
-use vmux_layout::Browser;
-use vmux_layout::window::FocusedWindow;
+use vmux_ecs::layout::surface::Browser;
+use vmux_ecs::layout::window::{FocusedWindow, WindowHierarchy};
 
 pub(crate) struct ViewportPlugin;
 
@@ -54,7 +54,7 @@ struct Resize {
 
 #[derive(SystemParam)]
 struct Windows<'w, 's> {
-    hierarchy: vmux_layout::window::WindowHierarchy<'w, 's>,
+    hierarchy: WindowHierarchy<'w, 's>,
     windows: Query<'w, 's, &'static Window>,
     focused: FocusedWindow<'w, 's>,
 }

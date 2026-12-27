@@ -1,8 +1,6 @@
 use bar::CommandBarInputPlugin;
 use bevy::prelude::*;
 use dispatch::CommandDispatchPlugin;
-use header::HeaderCommandPlugin;
-use side_sheet::SideSheetCommandPlugin;
 use vmux_ecs::page::HostHistoryStep;
 use vmux_feature::command::CommandMessagePlugin;
 #[cfg(test)]
@@ -10,8 +8,6 @@ use vmux_feature::manifest::FeaturePlugin;
 
 mod bar;
 mod dispatch;
-mod header;
-mod side_sheet;
 
 pub(crate) struct CommandPlugin;
 
@@ -27,8 +23,6 @@ impl Plugin for CommandPlugin {
             .add_plugins((
                 CommandBarInputPlugin,
                 CommandDispatchPlugin,
-                HeaderCommandPlugin,
-                SideSheetCommandPlugin,
                 CommandMessagePlugin {
                     registrations: &[
                         NavigationRequest::COMMAND_MESSAGE,

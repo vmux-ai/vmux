@@ -9,18 +9,20 @@ use vmux_api::protocol::{AgentPayload, AgentRequest, AgentRequestId};
 use vmux_cef::core::prelude::WebviewCommittedNavigationEvent;
 use vmux_cef::prelude::{RequestNavigate, WebviewCommittedNavigationReceiver};
 use vmux_contract::agent::{AgentRequestInput, CommandOrigin};
+use vmux_contract::layout::{
+    FocusRingSettings, LayoutSettings, PaneSettings, SideSheetSettings, WindowSettings,
+};
 use vmux_contract::terminal::Terminal;
+use vmux_ecs::layout::pane::Pane;
+use vmux_ecs::layout::stack::{ActiveStack, Stack};
+use vmux_ecs::layout::surface::{Current, SurfaceHandoff};
+use vmux_ecs::layout::{BrowserNavigateRequest, LayoutContractPlugin};
 use vmux_ecs::{
     LastActivatedAt, PageMetadata, PageOpenDeferred, PageOpenError, PageOpenHandled, PageOpenId,
     PageOpenSet, PageOpenTask,
 };
 use vmux_feature::command::CommandRuntimePlugin;
 use vmux_flex::prelude::Visibility;
-use vmux_layout::active_pane::ActiveStack;
-use vmux_layout::pane::Pane;
-use vmux_layout::settings::{
-    FocusRingSettings, LayoutSettings, PaneSettings, SideSheetSettings, WindowSettings,
-};
 
 use vmux_test::TestCorePlugins;
 
@@ -57,7 +59,7 @@ impl Plugin for ConsumerPlugin {
             TestCorePlugins,
             vmux_contract::agent::AgentRequestDispatchPlugin,
             vmux_feature::RegistryPlugin,
-            vmux_layout::LayoutContractPlugin,
+            LayoutContractPlugin,
             crate::page::PagePlugin,
             crate::navigation::NavigationPlugin,
             crate::host::AgentBrowserPlugin,
@@ -95,12 +97,7 @@ fn handle_test_known_page_open(
             commands.spawn((
                 Browser,
                 Terminal,
-                vmux_layout::hosted_page::SurfaceHandoff::new(
-                    Vec::new(),
-                    task.id,
-                    0,
-                    time.elapsed(),
-                ),
+                SurfaceHandoff::new(Vec::new(), task.id, 0, time.elapsed()),
                 Visibility::Hidden,
                 ChildOf(task.stack),
             ));
@@ -130,16 +127,13 @@ fn browser_navigate_routes_the_url_through_page_open() {
     let pane = app.world_mut().spawn(Pane).id();
     let stack = app
         .world_mut()
-        .spawn(vmux_layout::stack::Stack::bundle())
+        .spawn(Stack::bundle())
         .insert(ChildOf(pane))
         .id();
     let view = app.world_mut().spawn(Browser).insert(ChildOf(stack)).id();
     app.world_mut()
         .entity_mut(stack)
-        .insert(vmux_layout::page_slot::Current::new(
-            Some(view),
-            PageMetadata::default(),
-        ));
+        .insert(Current::new(Some(view), PageMetadata::default()));
 
     set_focus(&mut app, Some(pane), Some(stack));
 
@@ -196,7 +190,7 @@ fn browser_navigate_auto_spawns_tab_when_pane_is_empty() {
     app.update();
 
     let world = app.world_mut();
-    let mut tabs = world.query_filtered::<&ChildOf, With<vmux_layout::stack::Stack>>();
+    let mut tabs = world.query_filtered::<&ChildOf, With<Stack>>();
     let tab_count_under_pane = tabs
         .iter(world)
         .filter(|child_of| child_of.get() == pane)
@@ -206,7 +200,7 @@ fn browser_navigate_auto_spawns_tab_when_pane_is_empty() {
         "browser_navigate should have spawned exactly one tab in the focused pane"
     );
 
-    let mut tab_metadata = world.query_filtered::<&PageMetadata, With<vmux_layout::stack::Stack>>();
+    let mut tab_metadata = world.query_filtered::<&PageMetadata, With<Stack>>();
     let tab_urls: Vec<String> = tab_metadata.iter(world).map(|p| p.url.clone()).collect();
     assert!(
         tab_urls.contains(&"https://example.com".to_string()),
@@ -230,17 +224,13 @@ fn agent_browser_navigate_stacks_new_page_and_waits_for_snapshot() {
     let pane = app.world_mut().spawn(Pane).id();
     let first_stack = app
         .world_mut()
-        .spawn((
-            vmux_layout::stack::Stack::bundle(),
-            LastActivatedAt(1),
-            ChildOf(pane),
-        ))
+        .spawn((Stack::bundle(), LastActivatedAt(1), ChildOf(pane)))
         .id();
     app.world_mut().spawn((Browser, ChildOf(first_stack)));
     let request_id = [7; 16];
     app.world_mut()
-        .resource_mut::<Messages<vmux_layout::BrowserNavigateRequest>>()
-        .write(vmux_layout::BrowserNavigateRequest {
+        .resource_mut::<Messages<BrowserNavigateRequest>>()
+        .write(BrowserNavigateRequest {
             url: "https://second.example".into(),
             pane: Some(pane.to_bits().to_string()),
             request_id: Some(request_id),
@@ -252,10 +242,8 @@ fn agent_browser_navigate_stacks_new_page_and_waits_for_snapshot() {
     app.update();
 
     let world = app.world_mut();
-    let mut stacks = world.query_filtered::<
-            (Entity, &PageMetadata, &LastActivatedAt),
-            With<vmux_layout::stack::Stack>,
-        >();
+    let mut stacks =
+        world.query_filtered::<(Entity, &PageMetadata, &LastActivatedAt), With<Stack>>();
     let second = stacks
         .iter(world)
         .find(|(_, metadata, _)| metadata.url == "https://second.example")
@@ -278,19 +266,15 @@ fn agent_browser_navigate_does_not_raise_new_stack_during_user_interaction() {
     let pane = app.world_mut().spawn(Pane).id();
     let first_stack = app
         .world_mut()
-        .spawn((
-            vmux_layout::stack::Stack::bundle(),
-            LastActivatedAt(10),
-            ChildOf(pane),
-        ))
+        .spawn((Stack::bundle(), LastActivatedAt(10), ChildOf(pane)))
         .id();
     app.world_mut().spawn((Browser, ChildOf(first_stack)));
     app.world_mut()
         .entity_mut(first_stack)
         .insert(RecentBrowserInteraction::now());
     app.world_mut()
-        .resource_mut::<Messages<vmux_layout::BrowserNavigateRequest>>()
-        .write(vmux_layout::BrowserNavigateRequest {
+        .resource_mut::<Messages<BrowserNavigateRequest>>()
+        .write(BrowserNavigateRequest {
             url: "https://second.example".into(),
             pane: Some(pane.to_bits().to_string()),
             request_id: None,
@@ -302,8 +286,7 @@ fn agent_browser_navigate_does_not_raise_new_stack_during_user_interaction() {
     app.update();
 
     let world = app.world_mut();
-    let mut stacks = world
-        .query_filtered::<(&PageMetadata, &LastActivatedAt), With<vmux_layout::stack::Stack>>();
+    let mut stacks = world.query_filtered::<(&PageMetadata, &LastActivatedAt), With<Stack>>();
     let activated = stacks
         .iter(world)
         .find(|(metadata, _)| metadata.url == "https://second.example")
@@ -337,7 +320,7 @@ fn browser_navigate_targets_specific_pane_when_id_provided() {
     app.update();
 
     let world = app.world_mut();
-    let mut tabs = world.query_filtered::<&ChildOf, With<vmux_layout::stack::Stack>>();
+    let mut tabs = world.query_filtered::<&ChildOf, With<Stack>>();
     let tabs_in_b = tabs
         .iter(world)
         .filter(|child_of| child_of.get() == pane_b)
@@ -397,11 +380,7 @@ fn browser_navigate_replaces_the_start_page_stack() {
     let pane = app.world_mut().spawn(Pane).id();
     let stack = app
         .world_mut()
-        .spawn((
-            vmux_layout::stack::Stack::bundle(),
-            LastActivatedAt(1),
-            ChildOf(pane),
-        ))
+        .spawn((Stack::bundle(), LastActivatedAt(1), ChildOf(pane)))
         .insert(PageMetadata {
             title: "Start".into(),
             url: "vmux://start/".into(),
@@ -411,8 +390,8 @@ fn browser_navigate_replaces_the_start_page_stack() {
     app.world_mut().spawn((Browser, ChildOf(stack)));
     set_focus(&mut app, Some(pane), Some(stack));
     app.world_mut()
-        .resource_mut::<Messages<vmux_layout::BrowserNavigateRequest>>()
-        .write(vmux_layout::BrowserNavigateRequest {
+        .resource_mut::<Messages<BrowserNavigateRequest>>()
+        .write(BrowserNavigateRequest {
             url: "vmux://terminal/".into(),
             pane: None,
             request_id: None,
@@ -425,7 +404,7 @@ fn browser_navigate_replaces_the_start_page_stack() {
 
     let world = app.world_mut();
     let stacks = world
-        .query_filtered::<Entity, With<vmux_layout::stack::Stack>>()
+        .query_filtered::<Entity, With<Stack>>()
         .iter(world)
         .collect::<Vec<_>>();
     assert_eq!(stacks, vec![stack]);
@@ -453,11 +432,7 @@ fn browser_navigate_replaces_the_start_page_stack_with_a_web_page() {
     let pane = app.world_mut().spawn(Pane).id();
     let stack = app
         .world_mut()
-        .spawn((
-            vmux_layout::stack::Stack::bundle(),
-            LastActivatedAt(1),
-            ChildOf(pane),
-        ))
+        .spawn((Stack::bundle(), LastActivatedAt(1), ChildOf(pane)))
         .insert(PageMetadata {
             title: "Start".into(),
             url: "vmux://start/".into(),
@@ -467,8 +442,8 @@ fn browser_navigate_replaces_the_start_page_stack_with_a_web_page() {
     app.world_mut().spawn((Browser, ChildOf(stack)));
     set_focus(&mut app, Some(pane), Some(stack));
     app.world_mut()
-        .resource_mut::<Messages<vmux_layout::BrowserNavigateRequest>>()
-        .write(vmux_layout::BrowserNavigateRequest {
+        .resource_mut::<Messages<BrowserNavigateRequest>>()
+        .write(BrowserNavigateRequest {
             url: "https://example.com".into(),
             pane: None,
             request_id: None,
@@ -482,7 +457,7 @@ fn browser_navigate_replaces_the_start_page_stack_with_a_web_page() {
     let world = app.world_mut();
     assert_eq!(
         world
-            .query_filtered::<Entity, With<vmux_layout::stack::Stack>>()
+            .query_filtered::<Entity, With<Stack>>()
             .iter(world)
             .count(),
         1
@@ -499,11 +474,7 @@ fn browser_navigate_keeps_the_start_page_for_an_explicit_new_stack() {
     let pane = app.world_mut().spawn(Pane).id();
     let stack = app
         .world_mut()
-        .spawn((
-            vmux_layout::stack::Stack::bundle(),
-            LastActivatedAt(1),
-            ChildOf(pane),
-        ))
+        .spawn((Stack::bundle(), LastActivatedAt(1), ChildOf(pane)))
         .insert(PageMetadata {
             title: "Start".into(),
             url: "vmux://start/".into(),
@@ -513,8 +484,8 @@ fn browser_navigate_keeps_the_start_page_for_an_explicit_new_stack() {
     app.world_mut().spawn((Browser, ChildOf(stack)));
     set_focus(&mut app, Some(pane), Some(stack));
     app.world_mut()
-        .resource_mut::<Messages<vmux_layout::BrowserNavigateRequest>>()
-        .write(vmux_layout::BrowserNavigateRequest {
+        .resource_mut::<Messages<BrowserNavigateRequest>>()
+        .write(BrowserNavigateRequest {
             url: "vmux://terminal/".into(),
             pane: None,
             request_id: None,
@@ -528,7 +499,7 @@ fn browser_navigate_keeps_the_start_page_for_an_explicit_new_stack() {
     let world = app.world_mut();
     assert_eq!(
         world
-            .query_filtered::<Entity, With<vmux_layout::stack::Stack>>()
+            .query_filtered::<Entity, With<Stack>>()
             .iter(world)
             .count(),
         2
@@ -653,11 +624,7 @@ fn page_open_error_renders_error_page() {
     let pane = app.world_mut().spawn(Pane).id();
     let stack = app
         .world_mut()
-        .spawn((
-            vmux_layout::stack::Stack::bundle(),
-            LastActivatedAt::now(),
-            ChildOf(pane),
-        ))
+        .spawn((Stack::bundle(), LastActivatedAt::now(), ChildOf(pane)))
         .id();
 
     let navigation = PageOpenId::new();

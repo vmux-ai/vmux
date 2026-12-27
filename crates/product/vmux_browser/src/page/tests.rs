@@ -2,8 +2,11 @@ use super::resolve::{PageOpenTargetResolver, PageResolvePlugin, ResolvedOpenTarg
 use super::*;
 use bevy::ecs::system::SystemState;
 use vmux_cef::core::prelude::WebviewRendererTerminatedEvent;
+use vmux_ecs::layout::pane::Pane;
+use vmux_ecs::layout::stack::{ActiveStack, Stack};
+use vmux_ecs::layout::surface::{Browser, Current, SurfaceBlocked};
+use vmux_ecs::layout::tab::Retiring;
 use vmux_ecs::{PageOpenId, PageOpenTarget};
-use vmux_layout::{Browser, pane::Pane, presentation::Retiring, stack::Stack};
 
 #[test]
 fn active_target_never_reuses_a_retiring_stack() {
@@ -14,7 +17,7 @@ fn active_target_never_reuses_a_retiring_stack() {
         .spawn((Stack::bundle(), Retiring, ChildOf(pane)))
         .id();
     app.world_mut().spawn(
-        vmux_layout::active_pane::ActiveStack {
+        ActiveStack {
             tab: None,
             pane: Some(pane),
             stack: Some(retiring),
@@ -158,10 +161,7 @@ fn page_open_snapshot_waits_for_its_requested_surface() {
     let old_surface = app.world_mut().spawn((Browser, ChildOf(stack))).id();
     app.world_mut()
         .entity_mut(stack)
-        .insert(vmux_layout::page_slot::Current::new(
-            Some(old_surface),
-            PageMetadata::default(),
-        ));
+        .insert(Current::new(Some(old_surface), PageMetadata::default()));
     let task = app
         .world_mut()
         .spawn((
@@ -262,11 +262,7 @@ fn exhausted_renderer_under_non_stack_parent_does_not_attach_error_page() {
             .get::<PageNavigation>(non_stack_parent)
             .is_none()
     );
-    assert!(
-        app.world()
-            .get::<vmux_layout::hosted_page::SurfaceBlocked>(webview)
-            .is_none()
-    );
+    assert!(app.world().get::<SurfaceBlocked>(webview).is_none());
     let browsers = app
         .world_mut()
         .query::<&Browser>()

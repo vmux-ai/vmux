@@ -7,9 +7,9 @@ use vmux_ecs::browser::{
     BrowserScrollResponse, BrowserSelectRequest, BrowserSnapshotRequest, BrowserSnapshotResponse,
     BrowserWaitForRequest, BrowserWaitForResponse, ConsoleMessagesReply, NetworkRequestsReply,
 };
-use vmux_layout::Browser;
-use vmux_layout::pane::Pane;
-use vmux_layout::stack::Stack;
+use vmux_ecs::layout::pane::Pane;
+use vmux_ecs::layout::stack::Stack;
+use vmux_ecs::layout::surface::{Browser, Current};
 
 use super::{
     PageAutomationSet, PageConsoleRecorded, PageDispatchedEvals, PageDispatchedSnapshots,
@@ -197,10 +197,7 @@ fn automation_app() -> (App, Entity) {
         .id();
     app.world_mut()
         .entity_mut(stack)
-        .insert(vmux_layout::page_slot::Current::new(
-            Some(webview),
-            metadata,
-        ));
+        .insert(Current::new(Some(webview), metadata));
     app.world_mut()
         .resource_mut::<FakePageBackend>()
         .fallback_snapshot = sample_raw_snapshot("Save");

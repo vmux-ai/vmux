@@ -3,7 +3,7 @@ use bevy::prelude::{
     MessageWriter, Name, On, Plugin, Populated, PopulatedMessageReader, PostUpdate, Query, Remove,
     SystemSet, Window, With, Without,
 };
-use vmux_layout::window::FocusedWindow;
+use vmux_ecs::layout::window::FocusedWindow;
 use vmux_page::{Page, PagePlacement};
 
 use crate::host_focus::{HostFocusIntent, HostFocusTarget};
@@ -281,7 +281,11 @@ mod tests {
                 .spawn((
                     HostedSurface {
                         placement,
-                        page: &const { Page::pane("vmux://native-focus-test", vmux_layout::ui::Page) },
+                        page: &const {
+                            const TEST_PAGE: vmux_page::PageComponent =
+                                || panic!("unused test page");
+                            Page::pane("vmux://native-focus-test", TEST_PAGE)
+                        },
                         window,
                         url: "vmux://native-focus-test".to_string(),
                     },

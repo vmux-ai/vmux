@@ -9,6 +9,11 @@ use crate::overlay::LayoutOverlayActive;
 use crate::settings::LayoutSettings;
 use crate::toggle::{LayoutHidden, LayoutTransition};
 use vmux_contract::bookmark::BookmarkContextMenuActive;
+pub use vmux_contract::layout::ZenPeek;
+
+const EDGE_TRIGGER_PX: f32 = 8.0;
+const HEADER_KEEP_PX: f32 = HEADER_HEIGHT_PX + 12.0;
+const SIDE_SHEET_KEEP_PAD_PX: f32 = 16.0;
 
 pub struct ZenPeekPlugin;
 
@@ -17,47 +22,6 @@ impl Plugin for ZenPeekPlugin {
         app.add_plugins(CascadeRemovePlugin::<LayoutHidden, ZenPeek>::default())
             .add_message::<PointerUpdated>()
             .add_systems(Update, track.before(PointerSet::Route));
-    }
-}
-
-#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct ZenPeek {
-    pub header: bool,
-    pub side_sheet: bool,
-}
-
-impl ZenPeek {
-    pub const EDGE_TRIGGER_PX: f32 = 8.0;
-    pub const HEADER_KEEP_PX: f32 = HEADER_HEIGHT_PX + 12.0;
-    pub const SIDE_SHEET_KEEP_PAD_PX: f32 = 16.0;
-
-    pub fn next_state(
-        self,
-        cursor: Option<Vec2>,
-        cancelled: bool,
-        side_sheet_width: f32,
-        overlay_open: bool,
-    ) -> Self {
-        if cancelled {
-            return Self {
-                header: overlay_open && self.header,
-                side_sheet: overlay_open && self.side_sheet,
-            };
-        }
-        let Some(pos) = cursor else {
-            return self;
-        };
-        let header = if self.header {
-            pos.y <= Self::HEADER_KEEP_PX || overlay_open
-        } else {
-            pos.y <= Self::EDGE_TRIGGER_PX
-        };
-        let side_sheet = if self.side_sheet {
-            pos.x <= side_sheet_width + Self::SIDE_SHEET_KEEP_PAD_PX || overlay_open
-        } else {
-            pos.x <= Self::EDGE_TRIGGER_PX && pos.y > Self::EDGE_TRIGGER_PX && !header
-        };
-        Self { header, side_sheet }
     }
 }
 
@@ -94,7 +58,26 @@ fn track(
         };
         let overlay_open = overlays.iter().any(|host| host.0 == event.window);
         let current = peek.as_deref().copied().unwrap_or_default();
-        let next = current.next_state(cursor, event.cancelled, sheet_width, overlay_open);
+        let next = if event.cancelled {
+            ZenPeek {
+                header: overlay_open && current.header,
+                side_sheet: overlay_open && current.side_sheet,
+            }
+        } else if let Some(pos) = cursor {
+            let header = if current.header {
+                pos.y <= HEADER_KEEP_PX || overlay_open
+            } else {
+                pos.y <= EDGE_TRIGGER_PX
+            };
+            let side_sheet = if current.side_sheet {
+                pos.x <= sheet_width + SIDE_SHEET_KEEP_PAD_PX || overlay_open
+            } else {
+                pos.x <= EDGE_TRIGGER_PX && pos.y > EDGE_TRIGGER_PX && !header
+            };
+            ZenPeek { header, side_sheet }
+        } else {
+            current
+        };
         if next == current {
             continue;
         }

@@ -3,6 +3,7 @@ use std::collections::{HashMap, HashSet};
 use bevy::ecs::schedule::ApplyDeferred;
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
+pub use vmux_contract::layout::{NativeSelectionCommitted, NativeSurfaceReused};
 use vmux_ecs::LastActivatedAt;
 pub use vmux_ecs::NativePresentationSet;
 use vmux_ecs::page::{HostsPage, PageReady};
@@ -32,14 +33,6 @@ pub struct PresentationSettleSet;
 
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct PresentationFlushSet;
-
-#[derive(Message, Clone, Copy)]
-pub struct NativeSurfaceReused {
-    pub surface: Entity,
-}
-
-#[derive(Message, Clone, Copy)]
-pub struct NativeSelectionCommitted;
 
 struct PresentationTimeout;
 

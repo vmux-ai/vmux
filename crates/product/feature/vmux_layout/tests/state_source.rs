@@ -1,4 +1,9 @@
-use super::*;
+#![cfg(feature = "host")]
+
+use std::collections::BTreeSet;
+use std::mem;
+
+use bevy::prelude::*;
 use vmux_api::PageIcon;
 use vmux_api::UiStateProjection;
 use vmux_cef::prelude::*;
@@ -7,23 +12,29 @@ use vmux_ecs::LastActivatedAt;
 use vmux_ecs::page::PageReady;
 use vmux_ecs::{Active, PageIdentity, PageMetadata, UiStateWrite};
 use vmux_flex::prelude::*;
+use vmux_layout::active_pane::ActiveStack;
+use vmux_layout::page_context::PendingWorkspaceSelection;
+use vmux_layout::page_slot::Current;
 use vmux_layout::pane::Pane;
 use vmux_layout::presentation::Retiring;
 use vmux_layout::projection::PaneTreeProjection;
 use vmux_layout::settings::LayoutSettings;
 use vmux_layout::stack::Stack;
-use vmux_layout::state::LayoutUiState;
-use vmux_layout::state::UpdateStatus;
-use vmux_layout::state_source::{StateRevision, UpdateNoticeReceipt};
+use vmux_layout::state::{LayoutUiState, LayoutUiStatePatch, UpdateStatus};
+use vmux_layout::state_source::{
+    LayoutFixedOffsets, LayoutStateSourcePlugin, LayoutWindowPadding, PagePresentation,
+    StateRevision, UpdateNoticeReceipt,
+};
 use vmux_layout::tab::Tab;
+use vmux_layout::window::WindowHost;
 use vmux_layout::{Browser, Header, LayoutCef, Loading, Open};
 use vmux_test::{RecordedUiState, UiStateRecorderPlugin};
 
-struct ProjectionWrites(Vec<(Entity, vmux_layout::state::LayoutUiStatePatch)>);
+struct ProjectionWrites(Vec<(Entity, LayoutUiStatePatch)>);
 
 impl ProjectionWrites {
     fn families(&self, entity: Entity) -> Vec<&'static str> {
-        let mut families = std::collections::BTreeSet::new();
+        let mut families = BTreeSet::new();
         for (target, patch) in &self.0 {
             if *target != entity {
                 continue;
@@ -64,7 +75,6 @@ impl ProjectionPages {
         app.add_plugins((
             MinimalPlugins,
             LayoutStateSourcePlugin,
-            StatePlugin,
             UiStateRecorderPlugin::<LayoutUiState>::default(),
         ))
         .init_non_send::<Browsers>();
@@ -72,7 +82,7 @@ impl ProjectionPages {
         app.world_mut().spawn(UpdateState::idle());
         let focus = app
             .world_mut()
-            .spawn(vmux_layout::active_pane::ActiveStack::default().local_bundle())
+            .spawn(ActiveStack::default().local_bundle())
             .id();
         Self { app, focus }
     }
@@ -82,7 +92,7 @@ impl ProjectionPages {
         let root = self
             .app
             .world_mut()
-            .spawn((HostWindow(window), vmux_layout::window::WindowHost(window)))
+            .spawn((HostWindow(window), WindowHost(window)))
             .id();
         let layout = self
             .app
@@ -141,19 +151,17 @@ impl ProjectionPages {
             world.entity_mut(entity).remove::<Active>();
         }
         world.entity_mut(page.tab).insert(Active);
-        world
-            .entity_mut(self.focus)
-            .insert(vmux_layout::active_pane::ActiveStack {
-                tab: Some(page.tab),
-                pane: Some(page.pane),
-                stack: Some(page.stack),
-            });
+        world.entity_mut(self.focus).insert(ActiveStack {
+            tab: Some(page.tab),
+            pane: Some(page.pane),
+            stack: Some(page.stack),
+        });
     }
 
     fn update(&mut self) -> ProjectionWrites {
         self.app.update();
         let world = self.app.world_mut();
-        let writes = std::mem::take(
+        let writes = mem::take(
             &mut world
                 .query::<&mut RecordedUiState<LayoutUiState>>()
                 .single_mut(world)
@@ -274,13 +282,15 @@ fn projection_receipts_do_not_acknowledge_an_unavailable_layout() {
     pages.focus(&page);
     pages.available(&page, false);
     assert!(pages.update().0.is_empty());
-    pages.app.world_mut().entity_mut(page.tab).insert(
-        vmux_layout::page_context::PendingWorkspaceSelection::new(
+    pages
+        .app
+        .world_mut()
+        .entity_mut(page.tab)
+        .insert(PendingWorkspaceSelection::new(
             "/project".into(),
             "feature".into(),
             1,
-        ),
-    );
+        ));
     assert!(pages.update().0.is_empty());
     pages.available(&page, true);
     assert_eq!(pages.update().families(page.layout).len(), 5);
@@ -371,7 +381,7 @@ fn projection_receipts_refuse_a_surface_reparented_out_of_its_stack() {
         .app
         .world_mut()
         .entity_mut(first.stack)
-        .insert(vmux_layout::page_slot::Current::new(
+        .insert(Current::new(
             Some(browser),
             PageMetadata {
                 title: "hosted page".into(),
@@ -437,7 +447,7 @@ struct UpdatePages {
 impl UpdatePages {
     fn new(state: UpdateState) -> Self {
         let mut app = App::new();
-        app.add_plugins((MinimalPlugins, LayoutStateSourcePlugin, StatePlugin))
+        app.add_plugins((MinimalPlugins, LayoutStateSourcePlugin))
             .init_non_send::<Browsers>()
             .init_resource::<PublishedUpdates>()
             .add_observer(record_updates);
@@ -520,14 +530,16 @@ fn update_notice_publications_stay_independent_when_window_focus_changes() {
     let second_window = pages.app.world_mut().spawn(Window::default()).id();
     let first = pages.page();
     let second = pages.page();
-    pages.app.world_mut().entity_mut(first).insert((
-        HostWindow(first_window),
-        vmux_layout::window::WindowHost(first_window),
-    ));
-    pages.app.world_mut().entity_mut(second).insert((
-        HostWindow(second_window),
-        vmux_layout::window::WindowHost(second_window),
-    ));
+    pages
+        .app
+        .world_mut()
+        .entity_mut(first)
+        .insert((HostWindow(first_window), WindowHost(first_window)));
+    pages
+        .app
+        .world_mut()
+        .entity_mut(second)
+        .insert((HostWindow(second_window), WindowHost(second_window)));
     assert_eq!(
         pages.update(),
         vec![(
@@ -606,7 +618,7 @@ fn update_notice_does_not_acknowledge_an_unavailable_browser() {
 #[test]
 fn dormant_stack_keeps_its_favicon_without_a_loading_indicator() {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, LayoutStateSourcePlugin, StatePlugin))
+    app.add_plugins((MinimalPlugins, LayoutStateSourcePlugin))
         .init_non_send::<Browsers>();
     app.world_mut().spawn(LayoutSettings::default());
     app.world_mut().spawn(UpdateState::idle());
@@ -648,7 +660,7 @@ fn dormant_stack_keeps_its_favicon_without_a_loading_indicator() {
         ))
         .id();
     app.world_mut().spawn(
-        vmux_layout::active_pane::ActiveStack {
+        ActiveStack {
             tab: Some(tab),
             pane: Some(pane),
             stack: Some(selected),
@@ -674,10 +686,7 @@ fn dormant_stack_keeps_its_favicon_without_a_loading_indicator() {
         .id();
     app.world_mut()
         .entity_mut(dormant)
-        .insert(vmux_layout::page_slot::Current::new(
-            Some(browser),
-            metadata,
-        ));
+        .insert(Current::new(Some(browser), metadata));
     app.update();
     let projection = &app.world().get::<PaneTreeProjection>(layout).unwrap().0;
     assert!(
@@ -693,7 +702,7 @@ fn dormant_stack_keeps_its_favicon_without_a_loading_indicator() {
 #[test]
 fn retiring_state_invalidates_layout_projection() {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, LayoutStateSourcePlugin, StatePlugin));
+    app.add_plugins((MinimalPlugins, LayoutStateSourcePlugin));
     app.world_mut().spawn(LayoutSettings::default());
     app.world_mut().insert_non_send(Browsers::default());
     app.world_mut().spawn(UpdateState::idle());
@@ -749,7 +758,7 @@ fn pending_stack_metadata_wins_before_the_surface_commits() {
 #[test]
 fn pending_workspace_selection_does_not_invalidate_unrelated_projections() {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, LayoutStateSourcePlugin, StatePlugin));
+    app.add_plugins((MinimalPlugins, LayoutStateSourcePlugin));
     app.world_mut().spawn(LayoutSettings::default());
     app.world_mut().insert_non_send(Browsers::default());
     app.world_mut().spawn(UpdateState::idle());
@@ -761,7 +770,7 @@ fn pending_workspace_selection_does_not_invalidate_unrelated_projections() {
     };
     let tab = app
         .world_mut()
-        .spawn(vmux_layout::page_context::PendingWorkspaceSelection::new(
+        .spawn(PendingWorkspaceSelection::new(
             "/project".into(),
             "feature".into(),
             1,
@@ -779,7 +788,7 @@ fn pending_workspace_selection_does_not_invalidate_unrelated_projections() {
 
     app.world_mut()
         .entity_mut(tab)
-        .remove::<vmux_layout::page_context::PendingWorkspaceSelection>();
+        .remove::<PendingWorkspaceSelection>();
     app.update();
 
     let after_remove = {
@@ -788,4 +797,66 @@ fn pending_workspace_selection_does_not_invalidate_unrelated_projections() {
         revisions.single(world).unwrap().0
     };
     assert_eq!(after_remove, after_add);
+}
+
+#[test]
+fn reported_title_wins_unless_it_is_absent_or_blank() {
+    let meta = PageMetadata {
+        title: "host".to_string(),
+        ..Default::default()
+    };
+    assert_eq!(PagePresentation::from_metadata(&meta, None).title, "host");
+    assert_eq!(
+        PagePresentation::from_metadata(&meta, Some(&PageIdentity::from("reported"))).title,
+        "reported"
+    );
+    assert_eq!(
+        PagePresentation::from_metadata(&meta, Some(&PageIdentity::from(""))).title,
+        "host",
+        "a page that blanks its own title has nothing to say, so the host name stands"
+    );
+    assert_eq!(
+        PagePresentation::from_metadata(&meta, Some(&PageIdentity::default())).title,
+        "host",
+        "an identity reporting only an icon must not blank the title"
+    );
+}
+
+#[test]
+fn layout_fixed_offsets_use_computed_header_rect() {
+    let computed = ComputedNode {
+        size: Vec2::new(1_544.0, 168.0),
+        center: Vec2::new(788.0, 84.0),
+        inverse_scale_factor: 0.5,
+        ..default()
+    };
+    let offsets = LayoutFixedOffsets::from_node(&computed, 1_600.0).expect("offsets");
+
+    assert_eq!(offsets.left, 8.0);
+    assert_eq!(offsets.top, 0.0);
+    assert_eq!(offsets.right, 20.0);
+    assert_eq!(offsets.height, 84.0);
+}
+
+#[test]
+fn layout_state_padding_reads_effective_window_node_padding() {
+    let node = Node {
+        padding: UiRect {
+            top: Val::Px(10.0),
+            right: Val::Px(11.0),
+            bottom: Val::Px(12.0),
+            left: Val::Px(13.0),
+        },
+        ..default()
+    };
+
+    assert_eq!(
+        LayoutWindowPadding::from_node(&node),
+        LayoutWindowPadding {
+            top: 10.0,
+            right: 11.0,
+            bottom: 12.0,
+            left: 13.0,
+        }
+    );
 }

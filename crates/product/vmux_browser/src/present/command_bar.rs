@@ -7,6 +7,7 @@ use vmux_cef::prelude::{
 use vmux_contract::command_bar::{CommandBar, CommandBarNativeSize};
 use vmux_contract::overlay::{OverlayState, WindowOverlay};
 use vmux_ecs::KeyboardOwner;
+use vmux_ecs::layout::window::FocusedWindow;
 use vmux_flex::prelude::{Display, Node, Visibility};
 use vmux_webview::WindowedPageFrames;
 
@@ -242,7 +243,7 @@ fn sync_windowed(
     >,
     native_size_changed: Query<(), Changed<CommandBarNativeSize>>,
     windows: Query<&Window>,
-    focused_window: vmux_layout::window::FocusedWindow,
+    focused_window: FocusedWindow,
 ) {
     let Ok((
         entity,

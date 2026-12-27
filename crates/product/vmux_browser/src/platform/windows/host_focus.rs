@@ -1,5 +1,6 @@
 use bevy::ecs::system::NonSendMarker;
 use bevy::prelude::*;
+use vmux_ecs::layout::window::FocusedWindow;
 
 use super::super::win32_codec::{Win32FocusDecision, Win32FocusSnapshot, Win32FocusTransition};
 use crate::PopupWebview;
@@ -33,7 +34,7 @@ fn initialize(
 fn apply_winit(
     _non_send: NonSendMarker,
     intent: Single<&HostFocusIntent>,
-    focused_window: vmux_layout::window::FocusedWindow,
+    focused_window: FocusedWindow,
     active_popups: Query<(), (With<PopupWebview>, With<PopupPresented>)>,
     mut keys: ResMut<ButtonInput<KeyCode>>,
     mut windows: Populated<(Entity, &mut Win32FocusHandoff), With<Window>>,

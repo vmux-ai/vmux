@@ -154,7 +154,7 @@ fn handle_requests(
             continue;
         };
         if let Some((incoming, transition)) = layout.retaining(request.tab) {
-            let transition = transition.with_retired(request.tab);
+            let transition = Transition::from((transition, request.tab));
             layout.commands.spawn((
                 vmux_ecs::OperationBundle::try_new("archive.capture-tab").unwrap(),
                 vmux_ecs::OperationRetained,
@@ -215,7 +215,7 @@ fn handle_requests(
                 let visible = layout.retained(request.tab).unwrap_or(request.tab);
                 layout.commands.entity(next).insert((
                     LastActivatedAt::now(),
-                    Transition::retiring(visible, request.tab, pending),
+                    Transition::from((visible, request.tab, pending)),
                 ));
             } else {
                 layout.commands.entity(next).insert(LastActivatedAt::now());

@@ -17,6 +17,7 @@ product = ["contracts", "vmux_api/product", "vmux_ecs/product"]
 ui = ["contracts", "vmux_ecs/ui"]
 store = ["dep:vmux_store"]
 flex = ["dep:vmux_flex", "vmux_ecs/flex"]
+settings = ["dep:vmux_feature"]
 headless-host = [
     "contracts",
     "store",
@@ -29,6 +30,7 @@ host = [
     "headless-host",
     "ui",
     "flex",
+    "settings",
     "vmux_ecs/host",
 ]
 
@@ -42,6 +44,7 @@ serde_json = { workspace = true, optional = true }
 uuid = { workspace = true }
 vmux_api = { version = "=0.0.35", path = "../../sdk/vmux_api", features = ["bevy"], optional = true }
 vmux_ecs = { version = "=0.0.35", path = "../../sdk/vmux_ecs" }
+vmux_feature = { version = "=0.0.35", path = "../../sdk/vmux_feature", default-features = false, features = ["ecs"], optional = true }
 vmux_flex = { version = "=0.0.35", path = "../../sdk/vmux_flex", optional = true }
 vmux_profile = { version = "=0.0.35", path = "../../sdk/vmux_profile", optional = true }
 vmux_store = { version = "=0.0.35", path = "../../sdk/vmux_store", optional = true }

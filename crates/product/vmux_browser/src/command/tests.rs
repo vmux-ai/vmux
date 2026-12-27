@@ -1,30 +1,18 @@
 use super::dispatch::{CommandDispatchPlugin, HistoryGestureCooldown};
-use super::side_sheet::SideSheetCommandPlugin;
 use super::*;
-use bevy::ecs::system::RunSystemOnce;
 use vmux_cef::prelude::*;
 use vmux_ecs::LastActivatedAt;
-use vmux_ecs::page::HostHistory;
-use vmux_ecs::page::HostHistoryObserve;
-use vmux_ecs::{Active, PageMetadata, PageOpenRequest, PageOpenTarget, UiEvent};
+use vmux_ecs::layout::pane::Pane;
+use vmux_ecs::layout::space::{CurrentSpace, Space};
+use vmux_ecs::layout::stack::{ActiveStack, Stack};
+use vmux_ecs::layout::surface::{Browser, Current};
+use vmux_ecs::layout::tab::Tab;
+use vmux_ecs::layout::window::WindowHost;
+use vmux_ecs::page::{HostHistory, HostHistoryObserve};
+use vmux_ecs::{Active, PageMetadata, PageOpenRequest, PageOpenTarget};
 use vmux_feature::command::{
     CommandDefinition, CommandInvocation, CommandMessagePlugin, CommandRuntimePlugin,
 };
-use vmux_flex::prelude::{Node, Val};
-use vmux_layout::Browser;
-use vmux_layout::event::{
-    HeaderBackRequest, HeaderForwardRequest, SideSheetResizeEvent, SideSheetSectionRequest,
-    SideSheetStackActivateRequest, SideSheetStackCloseRequest,
-};
-use vmux_layout::pane::Pane;
-use vmux_layout::pane::PaneSplit;
-use vmux_layout::settings::LayoutSettings;
-use vmux_layout::side_sheet::{SideSheet, SideSheetPosition, SideSheetSectionsExpanded};
-use vmux_layout::space::CurrentSpace;
-use vmux_layout::space::{Space, SpaceId};
-use vmux_layout::stack::CloseStackRequest;
-use vmux_layout::stack::Stack;
-use vmux_layout::tab::Tab;
 
 #[derive(Resource, Default)]
 struct CefNavigations(Vec<Entity>);
@@ -197,12 +185,9 @@ impl NavArrow {
         let view = app.world_mut().spawn((Browser, ChildOf(stack), page)).id();
         app.world_mut()
             .entity_mut(stack)
-            .insert(vmux_layout::page_slot::Current::new(
-                Some(view),
-                PageMetadata::default(),
-            ));
+            .insert(Current::new(Some(view), PageMetadata::default()));
         app.world_mut().spawn(
-            vmux_layout::active_pane::ActiveStack {
+            ActiveStack {
                 tab: Some(tab),
                 pane: Some(pane),
                 stack: Some(stack),
@@ -227,10 +212,10 @@ impl NavArrow {
     }
 
     fn pressed_back(&mut self) {
-        self.app.world_mut().trigger(UiEvent::<HeaderBackRequest> {
-            page: Entity::PLACEHOLDER,
-            payload: HeaderBackRequest,
-        });
+        self.app.world_mut().write_message(CommandInvocation::new(
+            Entity::PLACEHOLDER,
+            "browser_prev_page",
+        ));
         self.app.update();
         self.app.update();
     }
@@ -268,10 +253,7 @@ impl NavArrow {
         self.app
             .world_mut()
             .entity_mut(other_stack)
-            .insert(vmux_layout::page_slot::Current::new(
-                Some(view),
-                PageMetadata::default(),
-            ));
+            .insert(Current::new(Some(view), PageMetadata::default()));
         for url in ["file:///other-a.rs", "file:///other-b.rs"] {
             self.app.world_mut().write_message(HostHistoryObserve {
                 webview: view,
@@ -341,13 +323,10 @@ fn history_gesture_cooldowns_do_not_cross_stack_owners() {
 fn toolbar_navigation_bypasses_the_gesture_cooldown() {
     let mut arrow = NavArrow::over_a_hosted_page();
     arrow.swiped_back(arrow.view);
-    arrow
-        .app
-        .world_mut()
-        .trigger(UiEvent::<HeaderForwardRequest> {
-            page: Entity::PLACEHOLDER,
-            payload: HeaderForwardRequest,
-        });
+    arrow.app.world_mut().write_message(CommandInvocation::new(
+        Entity::PLACEHOLDER,
+        "browser_next_page",
+    ));
     arrow.app.update();
     arrow.app.update();
     assert!(!arrow.walked_back());
@@ -444,10 +423,7 @@ fn a_swipe_from_a_replaced_or_blocked_surface_is_ignored() {
         .app
         .world_mut()
         .entity_mut(stack)
-        .insert(vmux_layout::page_slot::Current::new(
-            Some(current),
-            PageMetadata::default(),
-        ));
+        .insert(Current::new(Some(current), PageMetadata::default()));
     arrow.swiped_back(arrow.view);
     assert!(!arrow.walked_back());
     assert!(arrow.cef_navigations().is_empty());
@@ -468,10 +444,7 @@ fn momentum_from_a_new_document_cannot_navigate_the_same_stack_twice() {
         .app
         .world_mut()
         .entity_mut(stack)
-        .insert(vmux_layout::page_slot::Current::new(
-            Some(replacement),
-            PageMetadata::default(),
-        ));
+        .insert(Current::new(Some(replacement), PageMetadata::default()));
     arrow.swiped_back(replacement);
     assert_eq!(arrow.cef_navigations(), [arrow.view]);
 }
@@ -531,63 +504,6 @@ fn command_invocations_dispatch_to_concrete_requests() {
 }
 
 #[test]
-fn sidebar_selection_advances_the_entire_restored_ancestry() {
-    let mut app = App::new();
-    app.add_plugins((
-        MinimalPlugins,
-        vmux_ecs::PrimitivesPlugin,
-        SideSheetCommandPlugin,
-    ));
-    let restored = LastActivatedAt(LastActivatedAt::now().0 + 5_000);
-    let window = app.world_mut().spawn_empty().id();
-    let root = app.world_mut().spawn((HostWindow(window), restored)).id();
-    let space = app
-        .world_mut()
-        .spawn((Space, CurrentSpace, Active, restored, ChildOf(root)))
-        .id();
-    let tab = app
-        .world_mut()
-        .spawn((Tab::default(), Active, restored, ChildOf(space)))
-        .id();
-    let branch = app
-        .world_mut()
-        .spawn((
-            Pane,
-            PaneSplit {
-                direction: vmux_layout::pane::PaneSplitDirection::Row,
-            },
-            restored,
-            ChildOf(tab),
-        ))
-        .id();
-    let leaf = app
-        .world_mut()
-        .spawn((Pane, restored, ChildOf(branch)))
-        .id();
-    let stack = app
-        .world_mut()
-        .spawn((Stack::bundle(), restored, ChildOf(leaf)))
-        .id();
-    let view = app.world_mut().spawn(ChildOf(root)).id();
-    app.world_mut().trigger(UiEvent {
-        page: view,
-        payload: SideSheetStackActivateRequest {
-            pane_id: leaf.to_bits(),
-            stack_id: stack.to_bits(),
-        },
-    });
-    app.update();
-    let selected = app.world().get::<LastActivatedAt>(stack).unwrap().0;
-    assert!(selected > restored.0);
-    for entity in [root, space, tab, branch, leaf] {
-        assert_eq!(
-            app.world().get::<LastActivatedAt>(entity).unwrap().0,
-            selected
-        );
-    }
-}
-
-#[test]
 fn header_origin_targets_its_own_window_stack() {
     let mut app = App::new();
     app.add_plugins((MinimalPlugins, CommandDispatchPlugin));
@@ -595,17 +511,11 @@ fn header_origin_targets_its_own_window_stack() {
     let second_window = app.world_mut().spawn_empty().id();
     let first_root = app
         .world_mut()
-        .spawn((
-            HostWindow(first_window),
-            vmux_layout::window::WindowHost(first_window),
-        ))
+        .spawn((HostWindow(first_window), WindowHost(first_window)))
         .id();
     let second_root = app
         .world_mut()
-        .spawn((
-            HostWindow(second_window),
-            vmux_layout::window::WindowHost(second_window),
-        ))
+        .spawn((HostWindow(second_window), WindowHost(second_window)))
         .id();
     let first_space = app
         .world_mut()
@@ -673,7 +583,7 @@ fn header_origin_targets_its_own_window_stack() {
         .id();
     let second_header = app.world_mut().spawn(ChildOf(second_root)).id();
     app.world_mut().spawn(
-        vmux_layout::active_pane::ActiveStack {
+        ActiveStack {
             tab: Some(first_tab),
             pane: Some(first_pane),
             stack: Some(first_stack),
@@ -722,233 +632,4 @@ fn the_back_arrow_still_asks_chromium_for_a_page_chromium_renders() {
     arrow.pressed_back();
 
     assert_eq!(arrow.cef_navigations(), vec![arrow.view]);
-}
-
-#[test]
-fn the_side_sheet_close_button_names_the_stack_it_sits_on() {
-    let mut app = App::new();
-    app.add_plugins((
-        MinimalPlugins,
-        vmux_layout::LayoutContractPlugin,
-        SideSheetCommandPlugin,
-    ))
-    .add_message::<vmux_layout::stack::OpenRequest>()
-    .add_message::<PageOpenRequest>();
-
-    let pane = app.world_mut().spawn(Pane).id();
-    let middle = app
-        .world_mut()
-        .spawn((Stack::bundle(), LastActivatedAt(1), ChildOf(pane)))
-        .id();
-    let active = app
-        .world_mut()
-        .spawn((Stack::bundle(), LastActivatedAt(2), ChildOf(pane)))
-        .id();
-    let mut cursor = app
-        .world()
-        .resource::<Messages<CloseStackRequest>>()
-        .get_cursor();
-
-    app.world_mut()
-        .trigger(UiEvent::<SideSheetStackCloseRequest> {
-            page: Entity::PLACEHOLDER,
-            payload: SideSheetStackCloseRequest {
-                pane_id: pane.to_bits(),
-                stack_id: middle.to_bits(),
-            },
-        });
-    app.world_mut().flush();
-
-    let requests = app.world().resource::<Messages<CloseStackRequest>>();
-    let closed: Vec<Entity> = cursor.read(requests).map(|request| request.stack).collect();
-    assert_eq!(
-        closed,
-        vec![middle],
-        "the button closes its own stack, not whichever one is active"
-    );
-    assert_eq!(
-        app.world().get::<LastActivatedAt>(active).unwrap().0,
-        2,
-        "closing an inactive stack must not disturb activation"
-    );
-}
-
-#[test]
-fn side_sheet_resize_is_live_but_saved_only_when_settled() {
-    let mut settings = LayoutSettings::default();
-    settings.side_sheet.width = 220.0;
-    let mut app = App::new();
-    app.add_plugins((MinimalPlugins, SideSheetCommandPlugin))
-        .add_message::<vmux_feature::settings::SettingsSaveRequest>();
-    app.world_mut().spawn(settings);
-    let sheet = app
-        .world_mut()
-        .spawn((SideSheet, SideSheetPosition::Left, Node::default()))
-        .id();
-    let mut saves = app
-        .world()
-        .resource::<Messages<vmux_feature::settings::SettingsSaveRequest>>()
-        .get_cursor();
-
-    app.world_mut().trigger(UiEvent::<SideSheetResizeEvent> {
-        page: Entity::PLACEHOLDER,
-        payload: SideSheetResizeEvent::live(320.0),
-    });
-    app.world_mut().flush();
-
-    assert_eq!(
-        app.world().get::<Node>(sheet).unwrap().width,
-        Val::Px(320.0)
-    );
-    assert_eq!(
-        <LayoutSettings as vmux_feature::settings::SettingsSection>::get_in(app.world_mut())
-            .unwrap()
-            .side_sheet
-            .width,
-        220.0
-    );
-    assert_eq!(
-        saves
-            .read(
-                app.world()
-                    .resource::<Messages<vmux_feature::settings::SettingsSaveRequest>>(),
-            )
-            .count(),
-        0,
-    );
-
-    app.world_mut().trigger(UiEvent::<SideSheetResizeEvent> {
-        page: Entity::PLACEHOLDER,
-        payload: SideSheetResizeEvent::settled(320.0),
-    });
-    app.world_mut().flush();
-
-    assert_eq!(
-        <LayoutSettings as vmux_feature::settings::SettingsSection>::get_in(app.world_mut())
-            .unwrap()
-            .side_sheet
-            .width,
-        320.0
-    );
-    assert_eq!(
-        saves
-            .read(
-                app.world()
-                    .resource::<Messages<vmux_feature::settings::SettingsSaveRequest>>(),
-            )
-            .count(),
-        1,
-    );
-}
-
-struct SideSheetSpaces {
-    app: App,
-    pane_in_first_tab: Entity,
-    second_tab: Entity,
-    tab_in_other_space: Entity,
-}
-
-impl SideSheetSpaces {
-    fn start() -> Self {
-        let mut app = App::new();
-        app.add_plugins((
-            MinimalPlugins,
-            vmux_layout::LayoutContractPlugin,
-            SideSheetCommandPlugin,
-        ))
-        .add_message::<vmux_layout::stack::OpenRequest>()
-        .add_message::<PageOpenRequest>();
-
-        let space = app
-            .world_mut()
-            .spawn((Space, SpaceId("work".to_string()), Active))
-            .id();
-        let first_tab = app.world_mut().spawn((Tab::default(), ChildOf(space))).id();
-        let pane_in_first_tab = app.world_mut().spawn((Pane, ChildOf(first_tab))).id();
-        app.world_mut()
-            .spawn((Stack::bundle(), ChildOf(pane_in_first_tab)));
-        let second_tab = app.world_mut().spawn((Tab::default(), ChildOf(space))).id();
-        let other_space = app
-            .world_mut()
-            .spawn((Space, SpaceId("play".to_string())))
-            .id();
-        let tab_in_other_space = app
-            .world_mut()
-            .spawn((Tab::default(), ChildOf(other_space)))
-            .id();
-
-        Self {
-            app,
-            pane_in_first_tab,
-            second_tab,
-            tab_in_other_space,
-        }
-    }
-
-    fn set(&mut self, section: &str, expanded: bool) {
-        self.app
-            .world_mut()
-            .trigger(UiEvent::<SideSheetSectionRequest> {
-                page: Entity::PLACEHOLDER,
-                payload: SideSheetSectionRequest {
-                    pane_id: self.pane_in_first_tab.to_bits(),
-                    path: section.to_string(),
-                    expanded,
-                },
-            });
-        self.app.world_mut().flush();
-    }
-
-    fn sections_under(&mut self, entity: Entity) -> SideSheetSectionsExpanded {
-        self.app
-            .world_mut()
-            .run_system_once(
-                move |spaces: vmux_layout::space::SpaceHierarchy,
-                      expanded: Query<&SideSheetSectionsExpanded, With<Space>>| {
-                    spaces
-                        .get(entity)
-                        .and_then(|space| expanded.get(space).ok())
-                        .copied()
-                        .unwrap_or_default()
-                },
-            )
-            .expect("the reader runs")
-    }
-}
-
-#[test]
-fn files_start_closed_and_stay_expanded_across_pages() {
-    let mut spaces = SideSheetSpaces::start();
-    let first_pane = spaces.pane_in_first_tab;
-    assert!(!spaces.sections_under(first_pane).projects);
-    spaces.set("projects", true);
-
-    let second_tab = spaces.second_tab;
-    assert!(
-        spaces.sections_under(second_tab).projects,
-        "a card is expanded for the whole space, so switching tab must not fold it"
-    );
-}
-
-#[test]
-fn expanding_a_card_leaves_the_other_spaces_alone() {
-    let mut spaces = SideSheetSpaces::start();
-    spaces.set("projects", true);
-
-    let elsewhere = spaces.tab_in_other_space;
-    assert!(!spaces.sections_under(elsewhere).projects);
-}
-
-#[test]
-fn bookmarks_start_open_and_keep_the_closed_choice_across_tabs() {
-    let mut spaces = SideSheetSpaces::start();
-    let first_pane = spaces.pane_in_first_tab;
-    assert!(spaces.sections_under(first_pane).bookmarks);
-    spaces.set("bookmarks", false);
-    let second_tab = spaces.second_tab;
-    assert!(!spaces.sections_under(second_tab).bookmarks);
-    let elsewhere = spaces.tab_in_other_space;
-    assert!(spaces.sections_under(elsewhere).bookmarks);
-    spaces.set("bookmarks", true);
-    assert!(spaces.sections_under(second_tab).bookmarks);
 }

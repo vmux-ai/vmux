@@ -1,85 +1,18 @@
 use std::collections::HashSet;
-use std::time::{Duration, Instant};
 
-use bevy::ecs::entity::EntityHashSet;
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
+pub use vmux_contract::layout::{PresentationTransition as Transition, TimeoutDisposition};
 pub use vmux_ecs::layout::tab::{Layer, LayerOps, Retiring};
 
 use crate::page_context::PendingWorkspaceSelection;
 use crate::tab::{Tab, TabDirDecided, TabWorkspace, TabWorktree, TabWorktreeUnavailable};
 use crate::worktree::TabWorktreeReady;
 
-#[derive(Component, Clone, Debug)]
-pub struct Transition {
-    pub outgoing: Entity,
-    pub retire: Vec<Entity>,
-    pub(crate) reset_tab: Option<Entity>,
-    pub(crate) timeout: TimeoutDisposition,
-    pub(super) deadline: Instant,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum TimeoutDisposition {
-    Rollback,
-    Commit,
-}
-
-impl PartialEq for Transition {
-    fn eq(&self, other: &Self) -> bool {
-        self.outgoing == other.outgoing
-            && self.retire == other.retire
-            && self.reset_tab == other.reset_tab
-            && self.timeout == other.timeout
-    }
-}
-
-impl Eq for Transition {}
-
-impl Transition {
-    pub fn retain(outgoing: Entity) -> Self {
-        Self {
-            outgoing,
-            retire: Vec::new(),
-            reset_tab: None,
-            timeout: TimeoutDisposition::Rollback,
-            deadline: Instant::now() + Duration::from_secs(10),
-        }
-    }
-
-    pub fn retiring(outgoing: Entity, retire: Entity, pending: Option<&Self>) -> Self {
-        let mut transition = Self::retain(outgoing);
-        transition.retire = vec![retire];
-        transition.timeout = TimeoutDisposition::Commit;
-        if let Some(pending) = pending {
-            let mut retained = transition.retire.iter().copied().collect::<EntityHashSet>();
-            for entity in &pending.retire {
-                if retained.insert(*entity) {
-                    transition.retire.push(*entity);
-                }
-            }
-            if transition.reset_tab.is_none() {
-                transition.reset_tab = pending.reset_tab;
-            }
-            if pending.timeout == TimeoutDisposition::Commit {
-                transition.timeout = TimeoutDisposition::Commit;
-            }
-        }
-        transition
-    }
-
-    pub fn reset_tab(mut self, tab: Entity) -> Self {
-        self.reset_tab = Some(tab);
-        self
-    }
-
-    pub fn with_retired(mut self, entity: Entity) -> Self {
-        if !self.retire.contains(&entity) {
-            self.retire.push(entity);
-        }
-        self.timeout = TimeoutDisposition::Commit;
-        self
-    }
+#[cfg(test)]
+pub(crate) fn with_reset_tab(mut transition: Transition, tab: Entity) -> Transition {
+    transition.reset_tab = Some(tab);
+    transition
 }
 
 #[derive(SystemParam)]

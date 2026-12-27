@@ -18,6 +18,18 @@ use crate::toggle::LayoutTransition;
 use super::motion::{MotionContext, RectMotion};
 use super::*;
 
+fn retiring_transition(
+    outgoing: Entity,
+    retire: Entity,
+    pending: Option<&Transition>,
+) -> Transition {
+    Transition::from((outgoing, retire, pending))
+}
+
+fn with_retired(transition: Transition, entity: Entity) -> Transition {
+    Transition::from((transition, entity))
+}
+
 #[derive(Component)]
 struct NativeReuseCandidate;
 
@@ -56,14 +68,14 @@ impl NativeSelectionFixture {
             let outgoing = app.world_mut().spawn(Tab::default()).id();
             let incoming = app
                 .world_mut()
-                .spawn((Tab::default(), Active, Transition::retain(outgoing)))
+                .spawn((Tab::default(), Active, Transition::from(outgoing)))
                 .id();
             (incoming, outgoing)
         } else {
             let outgoing = app.world_mut().spawn(Stack::default()).id();
             let incoming = app
                 .world_mut()
-                .spawn((Stack::default(), Active, Transition::retain(outgoing)))
+                .spawn((Stack::default(), Active, Transition::from(outgoing)))
                 .id();
             (incoming, outgoing)
         };
@@ -166,7 +178,7 @@ fn native_reuse_cannot_release_a_blocked_surface_or_a_retiring_transition() {
                 .app
                 .world_mut()
                 .entity_mut(fixture.incoming)
-                .insert(Transition::retiring(
+                .insert(retiring_transition(
                     fixture.outgoing,
                     fixture.outgoing,
                     None,
@@ -312,7 +324,7 @@ fn projection_assigns_one_incoming_and_one_retained_layer() {
     let outgoing = app.world_mut().spawn(Tab::bundle()).id();
     let incoming = app
         .world_mut()
-        .spawn((Tab::bundle(), Active, Transition::retain(outgoing)))
+        .spawn((Tab::bundle(), Active, Transition::from(outgoing)))
         .id();
 
     app.update();
@@ -351,9 +363,9 @@ fn replacing_a_transition_keeps_all_commit_obligations() {
     let first_retire = Entity::from_bits(2);
     let second_retire = Entity::from_bits(3);
     let tab = Entity::from_bits(4);
-    let pending = Transition::retiring(outgoing, first_retire, None).reset_tab(tab);
+    let pending = with_reset_tab(retiring_transition(outgoing, first_retire, None), tab);
 
-    let next = Transition::retiring(outgoing, second_retire, Some(&pending));
+    let next = retiring_transition(outgoing, second_retire, Some(&pending));
 
     assert_eq!(next.retire, [second_retire, first_retire]);
     assert_eq!(next.reset_tab, Some(tab));
@@ -369,7 +381,7 @@ fn presented_successor_retires_the_outgoing_item() {
         .spawn((
             Stack::default(),
             Active,
-            Transition::retiring(outgoing, outgoing, None),
+            retiring_transition(outgoing, outgoing, None),
         ))
         .id();
     app.world_mut().spawn((
@@ -398,7 +410,7 @@ fn unpresented_successor_retains_the_outgoing_item() {
     let outgoing = app.world_mut().spawn(Stack::default()).id();
     let incoming = app
         .world_mut()
-        .spawn((Stack::default(), Active, Transition::retain(outgoing)))
+        .spawn((Stack::default(), Active, Transition::from(outgoing)))
         .id();
     app.world_mut()
         .spawn((Browser, PageReady {}, ChildOf(incoming)));
@@ -407,7 +419,7 @@ fn unpresented_successor_retains_the_outgoing_item() {
 
     assert_eq!(
         app.world().get::<Transition>(incoming),
-        Some(&Transition::retain(outgoing)),
+        Some(&Transition::from(outgoing)),
     );
 }
 
@@ -419,7 +431,7 @@ fn expired_transition_restores_the_outgoing_branch() {
         .world_mut()
         .spawn((Stack::default(), Retiring, LastActivatedAt(1)))
         .id();
-    let mut transition = Transition::retain(outgoing);
+    let mut transition = Transition::from(outgoing);
     transition.deadline = Instant::now() - Duration::from_millis(1);
     let incoming = app
         .world_mut()
@@ -450,7 +462,7 @@ fn expired_committed_transition_applies_tab_reset() {
         ))
         .id();
     let outgoing = app.world_mut().spawn((Stack::default(), Retiring)).id();
-    let mut transition = Transition::retiring(outgoing, outgoing, None).reset_tab(tab);
+    let mut transition = with_reset_tab(retiring_transition(outgoing, outgoing, None), tab);
     transition.deadline = Instant::now() - Duration::from_millis(1);
     let incoming = app
         .world_mut()
@@ -470,7 +482,7 @@ fn delegated_close_commits_when_the_transition_expires() {
     let mut app = App::new();
     app.add_plugins((MinimalPlugins, TimePlugin, PresentationPlugin));
     let outgoing = app.world_mut().spawn((Stack::default(), Retiring)).id();
-    let mut transition = Transition::retain(outgoing).with_retired(outgoing);
+    let mut transition = with_retired(Transition::from(outgoing), outgoing);
     transition.deadline = Instant::now() - Duration::from_millis(1);
     let incoming = app
         .world_mut()
@@ -493,7 +505,7 @@ fn hosted_successor_retires_only_after_the_page_slot_commits() {
         .spawn((
             Stack::bundle(),
             Active,
-            Transition::retiring(outgoing, outgoing, None),
+            retiring_transition(outgoing, outgoing, None),
         ))
         .id();
     let surface = app
@@ -554,7 +566,7 @@ fn retained_stack_surface_cannot_make_the_incoming_stack_ready() {
         .spawn((
             Stack::bundle(),
             Active,
-            Transition::retiring(outgoing, outgoing, None),
+            retiring_transition(outgoing, outgoing, None),
         ))
         .id();
     app.world_mut()
@@ -576,11 +588,11 @@ fn projection_keeps_the_entire_outgoing_chain_visible() {
     let first = app.world_mut().spawn((Stack::default(),)).id();
     let middle = app
         .world_mut()
-        .spawn((Stack::default(), Transition::retain(first)))
+        .spawn((Stack::default(), Transition::from(first)))
         .id();
     let incoming = app
         .world_mut()
-        .spawn((Stack::default(), Active, Transition::retain(middle)))
+        .spawn((Stack::default(), Active, Transition::from(middle)))
         .id();
 
     app.update();
@@ -597,11 +609,11 @@ fn retained_owner_prefers_the_active_transition() {
     let retained = app.world_mut().spawn(Stack::default()).id();
     let inactive = app
         .world_mut()
-        .spawn((Stack::default(), Transition::retain(retained)))
+        .spawn((Stack::default(), Transition::from(retained)))
         .id();
     let active = app
         .world_mut()
-        .spawn((Stack::default(), Active, Transition::retain(retained)))
+        .spawn((Stack::default(), Active, Transition::from(retained)))
         .id();
 
     app.update();
@@ -617,7 +629,7 @@ fn inactive_transition_does_not_own_a_retained_stack() {
     app.add_plugins((MinimalPlugins, TimePlugin, PresentationPlugin));
     let retained = app.world_mut().spawn(Stack::default()).id();
     app.world_mut()
-        .spawn((Stack::default(), Transition::retain(retained)));
+        .spawn((Stack::default(), Transition::from(retained)));
 
     app.update();
 
@@ -654,7 +666,7 @@ fn returning_to_a_retained_stack_cancels_the_transition() {
 
     assert_eq!(
         app.world().get::<Transition>(second),
-        Some(&Transition::retain(first))
+        Some(&Transition::from(first))
     );
 
     app.world_mut().write_message(FocusChanged {
@@ -748,7 +760,7 @@ fn committing_a_nested_transition_retires_the_entire_chain() {
         .spawn((
             Stack::default(),
             Retiring,
-            Transition::retiring(first, first, None),
+            retiring_transition(first, first, None),
         ))
         .id();
     let third = app
@@ -756,7 +768,7 @@ fn committing_a_nested_transition_retires_the_entire_chain() {
         .spawn((
             Stack::default(),
             Active,
-            Transition::retiring(second, second, None),
+            retiring_transition(second, second, None),
         ))
         .id();
     app.world_mut().spawn((
@@ -790,7 +802,7 @@ fn opening_stack_does_not_settle_from_its_ready_outgoing_surface() {
         .spawn((
             Stack::bundle(),
             Active,
-            Transition::retiring(outgoing, outgoing, None),
+            retiring_transition(outgoing, outgoing, None),
             PageNavigation::new(PageOpenId::new()),
         ))
         .id();
@@ -828,7 +840,7 @@ fn split_tab_waits_for_every_active_stack() {
         .spawn((
             Tab::bundle(),
             Active,
-            Transition::retiring(outgoing, outgoing, None),
+            retiring_transition(outgoing, outgoing, None),
         ))
         .id();
     let first_pane = app.world_mut().spawn(ChildOf(incoming)).id();
@@ -881,12 +893,12 @@ fn inactive_superseded_transition_cannot_retire_a_shared_outgoing_stack() {
         .world_mut()
         .spawn((
             Stack::default(),
-            Transition::retiring(outgoing, outgoing, None),
+            retiring_transition(outgoing, outgoing, None),
         ))
         .id();
     let current = app
         .world_mut()
-        .spawn((Stack::default(), Active, Transition::retain(outgoing)))
+        .spawn((Stack::default(), Active, Transition::from(outgoing)))
         .id();
 
     app.update();
@@ -928,11 +940,14 @@ fn superseded_transition_transfers_retirement_and_tab_reset() {
         .id();
     let superseded = app
         .world_mut()
-        .spawn(Transition::retiring(outgoing, retired, None).reset_tab(tab))
+        .spawn(with_reset_tab(
+            retiring_transition(outgoing, retired, None),
+            tab,
+        ))
         .id();
     let current = app
         .world_mut()
-        .spawn((Stack::default(), Active, Transition::retain(outgoing)))
+        .spawn((Stack::default(), Active, Transition::from(outgoing)))
         .id();
 
     app.update();

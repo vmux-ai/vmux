@@ -1,6 +1,6 @@
 use crate::{
     LayoutStartupSet, TabLayoutSpawnContent, TabLayoutSpawnRequest,
-    platform::{Host, LayoutPlatform},
+    platform::{Host as PlatformHost, LayoutPlatform},
     settings::LayoutSettings,
     side_sheet::{SideSheet, SideSheetPosition},
     tab::Tab,
@@ -14,6 +14,9 @@ pub use shell::NewWindowWorkspace;
 use shell::WindowShellPlugin;
 pub(crate) use spawn::{LayoutSpawnPlugin, TabLayoutSpawnSet};
 use vmux_cef::prelude::*;
+pub use vmux_contract::layout::{
+    WINDOW_BACKGROUND_DARK_SRGB, WINDOW_BACKGROUND_LIGHT_SRGB, WindowBackground,
+};
 use vmux_contract::store::WorkspaceStoredPlugin;
 use vmux_ecs::Active;
 pub use vmux_ecs::layout::window::{
@@ -97,7 +100,10 @@ impl Plugin for WindowLayoutPlugin {
             .next()
             .is_none()
         {
-            world.spawn((Name::new("Window background"), WindowBackground::default()));
+            world.spawn((
+                Name::new("Window background"),
+                WindowBackground(PlatformHost::default_window_background()),
+            ));
         }
     }
 }
@@ -163,18 +169,6 @@ pub struct WindowShellSet;
 
 #[derive(Asset, TypePath)]
 pub struct WindowMaterial;
-
-pub const WINDOW_BACKGROUND_DARK_SRGB: [f32; 3] = [0.16, 0.16, 0.16];
-pub const WINDOW_BACKGROUND_LIGHT_SRGB: [f32; 3] = [0.9, 0.9, 0.9];
-
-#[derive(Component, Clone, Copy, Debug, PartialEq)]
-pub struct WindowBackground(pub Color);
-
-impl Default for WindowBackground {
-    fn default() -> Self {
-        Self(Host::default_window_background())
-    }
-}
 
 fn minimize_focused(
     mut reader: PopulatedMessageReader<MinimizeWindowRequest>,

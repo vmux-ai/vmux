@@ -5,6 +5,7 @@ use bevy::ecs::schedule::ApplyDeferred;
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use bevy::window::WindowResized;
+pub use vmux_contract::layout::StackRect;
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
 use vmux_flex::prelude::*;
 use vmux_ui::motion::Motion;
@@ -37,9 +38,6 @@ impl Plugin for MotionPlugin {
             );
     }
 }
-
-#[derive(Component, Clone, Copy)]
-pub struct StackRect(pub ComputedNode);
 
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct StackMotionSet;

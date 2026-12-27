@@ -112,14 +112,14 @@ fn spawn(
                 };
                 visible = t.outgoing;
             }
-            let transition = Transition::retiring(visible, retired, transitions.get(retired).ok());
+            let transition = Transition::from((visible, retired, transitions.get(retired).ok()));
             commands.entity(tab_e).insert(transition);
         } else if request.focus
             && let Some((prev, _)) = active_tabs
                 .iter()
                 .find(|(_, p)| p.parent() == request.space)
         {
-            commands.entity(tab_e).insert(Transition::retain(prev));
+            commands.entity(tab_e).insert(Transition::from(prev));
         }
         if let Some(prompt) = &request.content.pending_prompt {
             commands.entity(stack).insert(PendingPrompt(prompt.clone()));

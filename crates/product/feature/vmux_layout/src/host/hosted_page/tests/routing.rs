@@ -452,7 +452,7 @@ fn navigation_between_page_families_replaces_the_rendering_surface() {
     assert!(app.world().get::<SurfaceHandoff>(projects).is_some());
     app.world_mut()
         .entity_mut(projects)
-        .insert((PageReady {}, PendingWebviewReveal::pending()));
+        .insert((PageReady {}, PendingWebviewReveal(0)));
     app.update();
 
     assert!(app.world().get_entity(sessions).is_ok());

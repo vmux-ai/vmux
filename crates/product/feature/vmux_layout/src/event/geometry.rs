@@ -1,16 +1,8 @@
-pub const HEADER_HEIGHT_PX: f32 = 76.0;
-
-pub const TRAFFIC_LIGHTS_PAD_PX: f32 = 80.0;
-
-pub const CEF_RESERVED_HEIGHT_PX: f32 = HEADER_HEIGHT_PX;
-
-pub const WINDOW_PAD_PX: f32 = 8.0;
-
-pub const SIDE_SHEET_GAP_PX: f32 = 8.0;
-
-pub const SIDE_SHEET_WIDTH_PX: f32 = 220.0;
-pub const SIDE_SHEET_MIN_WIDTH_PX: f32 = 160.0;
-pub const SIDE_SHEET_MAX_WIDTH_PX: f32 = 640.0;
+pub use vmux_contract::layout::{
+    CEF_RESERVED_HEIGHT_PX, HEADER_HEIGHT_PX, SIDE_SHEET_GAP_PX, SIDE_SHEET_MAX_WIDTH_PX,
+    SIDE_SHEET_MIN_WIDTH_PX, SIDE_SHEET_WIDTH_PX, SideSheetResizeEvent, TRAFFIC_LIGHTS_PAD_PX,
+    WINDOW_PAD_PX, WindowDragRegionEvent,
+};
 
 #[vmux_api::contract(Default, Eq)]
 pub struct ReloadEffect {
@@ -110,57 +102,5 @@ impl LayoutGeometry {
 
     pub fn tab_row_pad_left(&self) -> f32 {
         (TRAFFIC_LIGHTS_PAD_PX - self.header_left()).max(8.0)
-    }
-}
-
-#[vmux_api::ui_event(Copy)]
-pub struct SideSheetResizeEvent {
-    pub width: f32,
-    pub settled: bool,
-}
-
-impl SideSheetResizeEvent {
-    pub fn live(width: f32) -> Self {
-        Self {
-            width,
-            settled: false,
-        }
-    }
-
-    pub fn settled(width: f32) -> Self {
-        Self {
-            width,
-            settled: true,
-        }
-    }
-
-    pub fn clamped(self) -> f32 {
-        if !self.width.is_finite() {
-            return SIDE_SHEET_WIDTH_PX;
-        }
-        self.width
-            .clamp(SIDE_SHEET_MIN_WIDTH_PX, SIDE_SHEET_MAX_WIDTH_PX)
-    }
-}
-
-#[vmux_api::ui_event(Default)]
-pub struct WindowDragRegionEvent {
-    pub id: String,
-    #[serde(default)]
-    pub removed: bool,
-    #[serde(default)]
-    pub blocked: bool,
-    pub left: f32,
-    pub top: f32,
-    pub width: f32,
-    pub height: f32,
-}
-
-impl WindowDragRegionEvent {
-    pub fn is_finite(&self) -> bool {
-        self.left.is_finite()
-            && self.top.is_finite()
-            && self.width.is_finite()
-            && self.height.is_finite()
     }
 }

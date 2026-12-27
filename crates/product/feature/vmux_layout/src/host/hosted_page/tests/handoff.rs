@@ -243,7 +243,7 @@ fn stack_metadata_updates_before_surface_presentation() {
         .world_mut()
         .spawn((
             Stack::default(),
-            PresentationTransition::retain(visible_stack),
+            PresentationTransition::from(visible_stack),
             previous.clone(),
             PageNavigation::new(navigation),
         ))
@@ -301,7 +301,7 @@ fn stack_metadata_updates_before_surface_presentation() {
     );
     assert_eq!(
         app.world().get::<PresentationTransition>(stack),
-        Some(&PresentationTransition::retain(visible_stack))
+        Some(&PresentationTransition::from(visible_stack))
     );
 }
 

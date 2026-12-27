@@ -4,45 +4,46 @@ use bevy::ecs::relationship::Relationship;
 use bevy::prelude::*;
 use vmux_cef::prelude::*;
 use vmux_contract::command_bar::PendingCommandBarReveal;
+use vmux_contract::layout::{
+    Header, NativeSelectionCommitted, Open, PendingWebviewReveal, SideSheet, StackRect,
+};
 use vmux_contract::overlay::WindowOverlay;
+use vmux_ecs::layout::pane::Pane;
+use vmux_ecs::layout::stack::{FocusedStack, LayoutFocus};
+use vmux_ecs::layout::surface::{
+    Browser, LayoutCef, SurfaceBlocked, SurfaceHandoff, SurfacePresentationReady,
+};
+use vmux_ecs::layout::tab::{Layer as PresentationLayer, LayerOps, Tab};
+use vmux_ecs::layout::window::{FocusedWindow, VmuxWindow, WindowHierarchy};
 use vmux_ecs::page::PageReady;
 use vmux_ecs::{KeyboardOwner, PagePresented};
 use vmux_flex::prelude::*;
-use vmux_layout::{
-    Browser, Header, LayoutCef, Open, PendingWebviewReveal,
-    pane::Pane,
-    presentation::Layer as PresentationLayer,
-    side_sheet::SideSheet,
-    stack::LayoutFocus,
-    tab::Tab,
-    window::{VmuxWindow, WindowHierarchy},
-};
 
 pub(super) struct LayoutPresentationPlugin;
 
 impl Plugin for LayoutPresentationPlugin {
     fn build(&self, app: &mut App) {
-        app.add_message::<vmux_layout::presentation::NativeSelectionCommitted>()
+        app.add_message::<NativeSelectionCommitted>()
             .add_systems(PostUpdate, sync_keyboard_target.in_set(KeyboardTargetSet))
             .add_systems(PostUpdate, sync_children_to_ui.in_set(LayoutChildrenSet))
             .add_systems(
                 PostUpdate,
                 sync_keyboard_target
                     .in_set(NativeSyncSet::Keyboard)
-                    .run_if(on_message::<vmux_layout::presentation::NativeSelectionCommitted>),
+                    .run_if(on_message::<NativeSelectionCommitted>),
             )
             .add_systems(
                 PostUpdate,
                 sync_children_to_ui
                     .in_set(NativeSyncSet::LayoutChildren)
-                    .run_if(on_message::<vmux_layout::presentation::NativeSelectionCommitted>),
+                    .run_if(on_message::<NativeSelectionCommitted>),
             );
     }
 }
 
 #[derive(bevy::ecs::system::SystemParam)]
 pub(crate) struct WindowFrameQueries<'w, 's> {
-    stack_rect: Query<'w, 's, &'static vmux_layout::presentation::StackRect>,
+    stack_rect: Query<'w, 's, &'static StackRect>,
     pub(super) hierarchy: WindowHierarchy<'w, 's>,
     pub(super) child_of: Query<'w, 's, &'static ChildOf>,
     focus: LayoutFocus<'w, 's>,
@@ -122,16 +123,16 @@ impl WindowFrameQueries<'_, '_> {
 
 fn sync_keyboard_target(
     presentation: WindowFrameQueries,
-    focus: vmux_layout::stack::FocusedStack,
+    focus: FocusedStack,
     modal_q: Query<(Entity, &Node, Has<KeyboardOwner>, Option<&HostWindow>), With<WindowOverlay>>,
     layout_keyboard_q: Query<(Entity, &HostWindow), LayoutKeyboardHost>,
-    focused_window: vmux_layout::window::FocusedWindow,
+    focused_window: FocusedWindow,
     content_q: Populated<
         (
             Entity,
             Has<KeyboardOwner>,
-            Has<vmux_layout::hosted_page::SurfaceHandoff>,
-            Has<vmux_layout::hosted_page::SurfaceBlocked>,
+            Has<SurfaceHandoff>,
+            Has<SurfaceBlocked>,
             Has<Header>,
             Has<SideSheet>,
         ),
@@ -181,8 +182,7 @@ fn sync_keyboard_target(
                             .child_of
                             .get(*browser)
                             .is_ok_and(|parent| parent.parent() == stack)
-                        && vmux_layout::presentation::LayerOps(presentation.presentation(*browser))
-                            .interactive()
+                        && LayerOps(presentation.presentation(*browser)).interactive()
                 },
             )
             .map(|(browser, _, _, _, _, _)| browser)
@@ -222,7 +222,7 @@ impl Command for ApplyChildTransform {
             .get::<vmux_ecs::page::HostsPage>(self.browser)
             .is_some();
         let presentation_ready = world
-            .get::<vmux_layout::hosted_page::SurfacePresentationReady>(self.browser)
+            .get::<SurfacePresentationReady>(self.browser)
             .is_some();
         let Ok(mut entity) = world.get_entity_mut(self.browser) else {
             return;
@@ -232,7 +232,7 @@ impl Command for ApplyChildTransform {
                 entity.insert(PagePresented);
             }
             if ready && !hosted && !self.is_windowed && !presentation_ready {
-                entity.insert(vmux_layout::hosted_page::SurfacePresentationReady);
+                entity.insert(SurfacePresentationReady);
             }
         } else if self.presented {
             entity.remove::<PagePresented>();

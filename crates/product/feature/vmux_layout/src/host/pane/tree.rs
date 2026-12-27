@@ -2,14 +2,9 @@ pub use crate::{Hierarchy as PaneHierarchy, Pane, PaneBundle, PaneSplit, PaneSpl
 use bevy::prelude::Changed;
 use bevy::prelude::*;
 use moonshine_save::prelude::*;
+pub use vmux_contract::layout::SplitEntrance;
 use vmux_contract::store::WorkspaceStoredPlugin;
 use vmux_flex::prelude::*;
-
-#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
-pub struct SplitEntrance {
-    pub direction: PaneSplitDirection,
-    pub before: bool,
-}
 
 pub(super) struct TreePlugin;
 

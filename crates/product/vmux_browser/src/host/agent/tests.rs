@@ -7,10 +7,13 @@ use vmux_cef::prelude::HostWindow;
 use vmux_ecs::LastActivatedAt;
 #[cfg(target_os = "macos")]
 use vmux_ecs::UiEvent;
+use vmux_ecs::layout::stack::{ActiveStack, Stack};
+#[cfg(target_os = "macos")]
+use vmux_ecs::layout::surface::LayoutCef;
+#[cfg(target_os = "macos")]
+use vmux_ecs::layout::window::WindowHost;
 use vmux_ecs::{PageOpenRequest, PageOpenTarget};
 use vmux_flex::prelude::ComputedNode;
-use vmux_layout::active_pane::ActiveStack;
-use vmux_layout::stack::Stack;
 
 #[cfg(target_os = "macos")]
 struct ModalFixture {
@@ -33,7 +36,6 @@ impl ModalFixture {
             vmux_ecs::PrimitivesPlugin,
             vmux_ecs::UiIpcPlugin,
             vmux_contract::agent::AgentRequestDispatchPlugin,
-            vmux_ecs::UiStatePlugin::<vmux_layout::state::LayoutUiState>::with_post_update_flush(),
             BrowserOpenPlugin,
         ))
         .insert_non_send(Browsers::default());
@@ -41,9 +43,9 @@ impl ModalFixture {
         let owner = app
             .world_mut()
             .spawn((
-                vmux_layout::LayoutCef,
+                LayoutCef,
                 HostWindow(window),
-                vmux_layout::window::WindowHost(window),
+                WindowHost(window),
                 vmux_ecs::PageMetadata {
                     url: "vmux://layout/".into(),
                     ..Default::default()
@@ -77,7 +79,7 @@ impl ModalFixture {
                 vmux_ecs::browser::BrowserAuthTarget { source: session },
                 ChildOf(stack),
                 HostWindow(window),
-                vmux_layout::window::WindowHost(window),
+                WindowHost(window),
                 vmux_ecs::PageMetadata {
                     url: "vmux://start/onboarding/agent".into(),
                     title: "Setup Mistral Vibe".into(),
@@ -452,9 +454,6 @@ fn account_pages_preserve_the_source_and_choose_layout_from_logical_width() {
             vmux_ecs::UiIpcPlugin,
             vmux_contract::agent::AgentRequestDispatchPlugin,
         ))
-        .add_plugins(
-            vmux_ecs::UiStatePlugin::<vmux_layout::state::LayoutUiState>::with_post_update_flush(),
-        )
         .add_plugins(BrowserOpenPlugin)
         .insert_non_send(Browsers::default())
         .add_message::<AgentRequestMessage<AgentOpenBrowser>>()

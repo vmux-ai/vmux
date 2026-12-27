@@ -270,9 +270,9 @@ fn sync_window_visibility(
     };
     let solid = focused_fullscreen || Host::background_enabled();
     let want_clear = if solid {
-        Color::srgb(r, g, b)
+        [r, g, b, 1.0]
     } else {
-        Color::NONE
+        [0.0, 0.0, 0.0, 0.0]
     };
     if let Ok(mut clear_color) = clear_colors.single_mut()
         && clear_color.0 != want_clear

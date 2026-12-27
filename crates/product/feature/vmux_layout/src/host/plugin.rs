@@ -1,5 +1,6 @@
 use bevy::prelude::*;
 use vmux_contract::store::WorkspaceStoredPlugin;
+use vmux_ecs::UiIpcEventPlugin;
 use vmux_flex::prelude::*;
 
 use super::agent::LayoutAgentPlugin;
@@ -10,7 +11,16 @@ use super::state_source::LayoutStateSourcePlugin;
 use super::store::LayoutStorePlugin;
 use crate::active_pane::ActivePanePlugin;
 use crate::archive::ArchivePlugin;
+use crate::cef::LayoutCefPlugin;
 use crate::contract::LayoutContractPlugin;
+use crate::event::{
+    HeaderAddressFocusRequest, HeaderBackRequest, HeaderForwardRequest,
+    HeaderPrivacyMaskToggleRequest, HeaderReloadRequest, HeaderStopRequest, RemoteCopyEvent,
+    RemotePairingDismissRequest, RemotePairingShowRequest, RemoteRequest, RemoteRevokeRequest,
+    SideSheetProjectOpenRequest, SideSheetProjectPageOpenRequest, SideSheetResizeEvent,
+    SideSheetSectionRequest, SideSheetStackActivateRequest, SideSheetStackCloseRequest,
+    SideSheetStackCreateRequest,
+};
 use crate::host::webview_reveal::WebviewRevealPlugin;
 use crate::hosted_page::HostedPagePlugin;
 use crate::overlay::LayoutOverlayPlugin;
@@ -44,11 +54,34 @@ impl Plugin for LayoutRuntimePlugin {
             .add_systems(PreUpdate, (sync_annotation_space, sync_overlays))
             .add_plugins((
                 LayoutContractPlugin,
+                LayoutCefPlugin,
                 LayoutRequestPlugin,
                 LayoutAgentPlugin,
                 vmux_ecs::feedback::FeedbackPlugin,
                 vmux_feature::settings::SettingsSectionPlugin::<settings::LayoutSettings>::default(
                 ),
+                UiIpcEventPlugin::<(
+                    HeaderBackRequest,
+                    HeaderForwardRequest,
+                    HeaderReloadRequest,
+                    HeaderStopRequest,
+                    HeaderAddressFocusRequest,
+                    HeaderPrivacyMaskToggleRequest,
+                    SideSheetStackActivateRequest,
+                    SideSheetStackCloseRequest,
+                    SideSheetStackCreateRequest,
+                    SideSheetProjectOpenRequest,
+                    SideSheetProjectPageOpenRequest,
+                )>::default(),
+                UiIpcEventPlugin::<(
+                    SideSheetSectionRequest,
+                    SideSheetResizeEvent,
+                    RemoteRequest,
+                    RemotePairingShowRequest,
+                    RemotePairingDismissRequest,
+                    RemoteCopyEvent,
+                    RemoteRevokeRequest,
+                )>::default(),
             ))
             .add_plugins((
                 WorkspaceStoredPlugin::<Open>::default(),
@@ -171,6 +204,11 @@ pub struct ErrorPage;
 #[cfg(all(test, feature = "ui"))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn error_page_url_matches_shared_contract() {
+        assert_eq!(ErrorPage::url(), vmux_contract::layout::ERROR_PAGE_URL);
+    }
 
     #[test]
     fn sync_layout_overlays_tracks_registered_overlays_on_layout_cef() {

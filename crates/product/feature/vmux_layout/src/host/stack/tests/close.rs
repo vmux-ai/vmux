@@ -192,7 +192,7 @@ fn resetting_a_pane_retains_every_old_stack_until_replacement() {
         .spawn((
             Stack::default(),
             LastActivatedAt(2),
-            Transition::retain(outgoing),
+            Transition::from(outgoing),
             ChildOf(pane),
         ))
         .id();
@@ -238,7 +238,7 @@ fn closing_a_retained_stack_defers_retirement_to_its_owner() {
             Stack::default(),
             Active,
             LastActivatedAt(2),
-            Transition::retain(outgoing),
+            Transition::from(outgoing),
             ChildOf(pane),
         ))
         .id();
@@ -507,7 +507,7 @@ fn closing_the_active_stack_keeps_it_until_the_successor_is_presented() {
     assert!(app.world().get::<Retiring>(active).is_some());
     assert_eq!(
         app.world().get::<Transition>(runner_up),
-        Some(&Transition::retiring(active, active, None))
+        Some(&Transition::from((active, active, None)))
     );
     let oldest_ts = app.world().get::<LastActivatedAt>(oldest).unwrap().0;
     let runner_up_ts = app.world().get::<LastActivatedAt>(runner_up).unwrap().0;
@@ -546,7 +546,7 @@ fn closing_an_unpresented_close_successor_preserves_every_close_obligation() {
             Stack::default(),
             crate::page_slot::Current::default(),
             LastActivatedAt(2),
-            Transition::retiring(visible, visible, None),
+            Transition::from((visible, visible, None)),
             ChildOf(pane),
         ))
         .id();
@@ -592,7 +592,7 @@ fn closing_an_unpresented_focus_successor_restores_its_predecessor() {
         .spawn((
             Stack::default(),
             LastActivatedAt(2),
-            Transition::retain(visible),
+            Transition::from(visible),
             ChildOf(pane),
         ))
         .id();

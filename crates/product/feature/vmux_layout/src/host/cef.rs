@@ -181,54 +181,5 @@ impl CefMetadataUpdate {
     }
 }
 
-#[derive(Bundle)]
-pub struct BrowserBundle {
-    pub browser: Browser,
-    pub windowed: WebviewWindowed,
-    pub native_focus: WebviewWindowedNativeFocus,
-    pub opaque_background: WebviewOpaqueWindowedBackground,
-    pub metadata: PageMetadata,
-    pub source: WebviewSource,
-    pub resolved_uri: ResolvedWebviewUri,
-    pub size: WebviewSize,
-    pub transform: Transform,
-    pub node: Node,
-    pub visibility: Visibility,
-}
-
-impl BrowserBundle {
-    pub fn new(url: &str) -> Self {
-        Self::with_title(url, url)
-    }
-
-    pub fn with_title(url: &str, title: &str) -> Self {
-        Self {
-            browser: Browser,
-            windowed: WebviewWindowed,
-            native_focus: WebviewWindowedNativeFocus,
-            opaque_background: WebviewOpaqueWindowedBackground,
-            metadata: PageMetadata {
-                title: title.to_string(),
-                url: url.to_string(),
-                icon: PageIcon::None,
-                bg_color: None,
-            },
-            source: WebviewSource::from(url),
-            resolved_uri: ResolvedWebviewUri(url.to_string()),
-            size: WebviewSize(Vec2::new(1280.0, 720.0)),
-            transform: Transform::default(),
-            node: Node {
-                position_type: PositionType::Absolute,
-                left: Val::Px(0.0),
-                right: Val::Px(0.0),
-                top: Val::Px(0.0),
-                bottom: Val::Px(0.0),
-                ..default()
-            },
-            visibility: Visibility::Visible,
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests;

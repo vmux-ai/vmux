@@ -3,15 +3,13 @@ use bevy::prelude::*;
 use bevy::window::Window;
 use vmux_cef::prelude::HostWindow;
 use vmux_cef::prelude::WebviewSource;
+use vmux_contract::layout::WindowDragRegionEvent;
 use vmux_contract::overlay::{OverlayShownInline, OverlayState, WindowOverlay};
 use vmux_ecs::UiEvent;
+use vmux_ecs::layout::surface::LayoutCef;
+use vmux_ecs::layout::window::{VmuxWindow, WindowHierarchy};
 use vmux_ecs::page::HostsPage;
 use vmux_flex::prelude::{ComputedNode, Display, LayoutSystems, Node, Visibility};
-use vmux_layout::event::WindowDragRegionEvent;
-use vmux_layout::{
-    LayoutCef,
-    window::{VmuxWindow, WindowHierarchy},
-};
 use vmux_webview::{PublishedWindowDragRegions, WindowDragRegion};
 
 use crate::host::LayoutPointerCapture;
@@ -208,6 +206,7 @@ fn publish_region(
 mod tests {
     use super::*;
     use bevy::ecs::system::RunSystemOnce;
+    use vmux_ecs::layout::window::WindowHost;
 
     struct HeaderNode;
 
@@ -409,7 +408,7 @@ mod tests {
             app.world_mut().spawn((
                 VmuxWindow,
                 HostWindow(window),
-                vmux_layout::window::WindowHost(window),
+                WindowHost(window),
                 HeaderNode::at(Vec2::ZERO, Vec2::new(500.0, 40.0), 1.0),
             ));
             let mut reports = ReportedWindowDragRegions::default();
@@ -424,15 +423,12 @@ mod tests {
                     ..default()
                 },
             );
-            app.world_mut().spawn((
-                HostWindow(window),
-                vmux_layout::window::WindowHost(window),
-                reports,
-            ));
+            app.world_mut()
+                .spawn((HostWindow(window), WindowHost(window), reports));
         }
         let parent = app
             .world_mut()
-            .spawn((HostWindow(first), vmux_layout::window::WindowHost(first)))
+            .spawn((HostWindow(first), WindowHost(first)))
             .id();
         let overlay = app
             .world_mut()

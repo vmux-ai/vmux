@@ -11,6 +11,8 @@ use crate::tab::Tab;
 
 use commit::CommitPlugin;
 use motion::MotionPlugin;
+#[cfg(test)]
+pub(crate) use transition::with_reset_tab;
 pub(crate) use transition::{TimeoutDisposition, TransitionRollback};
 
 pub use commit::{
@@ -128,7 +130,7 @@ fn retain_previous_focus(
         if visible != incoming {
             commands
                 .entity(incoming)
-                .try_insert(Transition::retain(visible));
+                .try_insert(Transition::from(visible));
         }
     }
 }

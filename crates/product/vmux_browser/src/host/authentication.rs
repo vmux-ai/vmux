@@ -7,12 +7,14 @@ use vmux_api::PageIcon;
 use vmux_api::browser::{BrowserModalBoundsRequest, BrowserModalCloseRequest, BrowserModalState};
 use vmux_cef::prelude::IpcEventRawChannel;
 use vmux_cef::prelude::{Browsers, HostWindow, JsEmitEventPlugin, Receive};
+use vmux_contract::layout::BrowserModalProjection;
 use vmux_ecs::browser::{BrowserAuthDismissed, BrowserAuthTarget};
-use vmux_ecs::{
-    IngressSet, PageMetadata, PipelinePlugin, UiEvent, UiIpcEventPlugin, UiStateWriter,
-};
+use vmux_ecs::layout::surface::LayoutCef;
+use vmux_ecs::layout::window::{FocusedWindow, WindowHost};
+use vmux_ecs::{IngressSet, PageMetadata, PipelinePlugin, UiEvent, UiIpcEventPlugin};
 use vmux_flex::prelude::Visibility;
-use vmux_layout::state::LayoutUiState;
+
+use crate::BrowserBundle;
 
 pub(super) struct AuthenticationPlugin;
 
@@ -59,9 +61,6 @@ struct AuthenticationPopup {
     source: Entity,
     view: Entity,
 }
-
-#[derive(Component)]
-struct PublishedBrowserModal(BrowserModalState);
 
 struct ModalStateInput<'a>(&'a AuthenticationPopup, &'a PageMetadata);
 
@@ -147,17 +146,14 @@ fn open(world: &mut World, state: &mut SystemState<(MessageReader<Open>, Authent
                 view: request.view,
             };
             host.commands
-                .spawn(vmux_layout::BrowserBundle::with_title(
-                    &request.url,
-                    &request.title,
-                ))
+                .spawn(BrowserBundle::with_title(&request.url, &request.title))
                 .insert((
                     metadata,
                     Name::new(format!("Authentication: {}", request.title)),
                     popup,
                     ChildOf(request.owner),
                     HostWindow(request.window),
-                    vmux_layout::window::WindowHost(request.window),
+                    WindowHost(request.window),
                     vmux_contract::WindowOverlay,
                     vmux_contract::FixedWindowOverlay,
                     crate::PopupWebview,
@@ -172,7 +168,7 @@ fn open(world: &mut World, state: &mut SystemState<(MessageReader<Open>, Authent
 fn bounds(
     input: On<UiEvent<BrowserModalBoundsRequest>>,
     popups: Query<(Entity, &AuthenticationPopup, &ChildOf, &HostWindow)>,
-    focused: vmux_layout::window::FocusedWindow,
+    focused: FocusedWindow,
     mut commands: EcsCommands,
 ) {
     let request = &input.event().payload;
@@ -206,7 +202,7 @@ fn sync_focus(
         ),
         With<AuthenticationPopup>,
     >,
-    focused: vmux_layout::window::FocusedWindow,
+    focused: FocusedWindow,
     mut commands: EcsCommands,
 ) {
     for (entity, host, bounds, visibility, owns_keys) in &popups {
@@ -255,8 +251,7 @@ fn dispose(mut host: AuthenticationHost) {
 
 fn publish(
     popups: Query<(&AuthenticationPopup, &ChildOf, &PageMetadata)>,
-    layouts: Populated<(Entity, Option<&PublishedBrowserModal>), With<vmux_layout::LayoutCef>>,
-    mut writer: UiStateWriter<LayoutUiState>,
+    layouts: Populated<(Entity, Option<&BrowserModalProjection>), With<LayoutCef>>,
     mut commands: EcsCommands,
 ) {
     for (owner, previous) in &layouts {
@@ -268,10 +263,7 @@ fn publish(
         if previous.is_some_and(|prev| prev.0 == next) {
             continue;
         }
-        commands
-            .entity(owner)
-            .insert(PublishedBrowserModal(next.clone()));
-        writer.push(owner, next);
+        commands.entity(owner).insert(BrowserModalProjection(next));
     }
 }
 

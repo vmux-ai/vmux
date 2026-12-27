@@ -8,6 +8,10 @@ use bevy::prelude::{ChildOf, Entity, Messages, Vec2};
 use vmux_cef::core::prelude::{BinIpcEpoch, BinIpcNavigationRevision};
 use vmux_cef::prelude::HostWindow;
 use vmux_ecs::input::{NativeWheelInput, WheelPhase};
+use vmux_ecs::layout::surface::{
+    Browser, Current, Loading, SurfaceHandoff, SurfaceHandoffFailed, SurfacePaintReady,
+};
+use vmux_ecs::layout::window::WindowHost;
 use vmux_page::LifecycleUpdate;
 use vmux_webview::mailbox::{
     PageLifecycleEnvelope, PageLifecycleMailbox, PageLifecycleReceiver, PageMetadataMailbox,
@@ -32,12 +36,7 @@ fn a_handoff_waits_for_the_frame_from_its_new_navigation() {
         .world_mut()
         .spawn(vmux_ecs::PageNavigation::new(navigation))
         .id();
-    let mut handoff = vmux_layout::hosted_page::SurfaceHandoff::new(
-        Vec::new(),
-        navigation,
-        1,
-        std::time::Duration::ZERO,
-    );
+    let mut handoff = SurfaceHandoff::new(Vec::new(), navigation, 1, std::time::Duration::ZERO);
     handoff.navigation_started = true;
     let page = app
         .world_mut()
@@ -55,47 +54,31 @@ fn a_handoff_waits_for_the_frame_from_its_new_navigation() {
         .id();
 
     app.update();
-    assert!(
-        app.world()
-            .get::<vmux_layout::hosted_page::SurfacePaintReady>(page)
-            .is_none()
-    );
+    assert!(app.world().get::<SurfacePaintReady>(page).is_none());
 
     app.world_mut()
         .get_mut::<crate::HostedPageLifecycle>(page)
         .unwrap()
         .frame_revision_applied = 2;
     app.update();
-    assert!(
-        app.world()
-            .get::<vmux_layout::hosted_page::SurfacePaintReady>(page)
-            .is_none()
-    );
+    assert!(app.world().get::<SurfacePaintReady>(page).is_none());
 
     app.world_mut()
         .get_mut::<crate::HostedPageLifecycle>(page)
         .unwrap()
         .frame_revision_painted = 2;
     app.update();
-    assert!(
-        app.world()
-            .get::<vmux_layout::hosted_page::SurfacePaintReady>(page)
-            .is_some()
-    );
+    assert!(app.world().get::<SurfacePaintReady>(page).is_some());
 
     app.world_mut()
         .entity_mut(page)
-        .remove::<vmux_layout::hosted_page::SurfacePaintReady>();
+        .remove::<SurfacePaintReady>();
     app.world_mut()
-        .get_mut::<vmux_layout::hosted_page::SurfaceHandoff>(page)
+        .get_mut::<SurfaceHandoff>(page)
         .unwrap()
         .baseline_navigation_revision = 2;
     app.update();
-    assert!(
-        app.world()
-            .get::<vmux_layout::hosted_page::SurfacePaintReady>(page)
-            .is_none()
-    );
+    assert!(app.world().get::<SurfacePaintReady>(page).is_none());
 }
 
 #[derive(Resource)]
@@ -264,7 +247,7 @@ fn document_reload_advances_the_authoritative_navigation_revision() {
             BinIpcEpoch(1),
             BinIpcNavigationRevision(1),
             crate::HostedPageLifecycle::default(),
-            vmux_layout::Loading,
+            Loading,
         ))
         .id();
     lifecycle.send(PageLifecycleEnvelope {
@@ -284,7 +267,7 @@ fn document_reload_advances_the_authoritative_navigation_revision() {
         update: LifecycleUpdate::Ready(1),
     });
     app.update();
-    assert!(app.world().get::<vmux_layout::Loading>(page).is_some());
+    assert!(app.world().get::<Loading>(page).is_some());
     assert_eq!(app.world().resource::<ReadyEvents>().0, 0);
 
     lifecycle.send(PageLifecycleEnvelope {
@@ -303,7 +286,7 @@ fn document_reload_advances_the_authoritative_navigation_revision() {
         2
     );
     assert_eq!(app.world().resource::<ReadyEvents>().0, 1);
-    assert!(app.world().get::<vmux_layout::Loading>(page).is_none());
+    assert!(app.world().get::<Loading>(page).is_none());
 }
 
 #[test]
@@ -378,7 +361,7 @@ fn exhausted_frame_recovery_fails_the_surface_handoff() {
             BinIpcEpoch(1),
             BinIpcNavigationRevision(1),
             crate::HostedPageLifecycle::default(),
-            vmux_layout::hosted_page::SurfaceHandoff::new(
+            SurfaceHandoff::new(
                 Vec::new(),
                 vmux_ecs::PageOpenId::default(),
                 0,
@@ -397,11 +380,7 @@ fn exhausted_frame_recovery_fails_the_surface_handoff() {
 
     app.update();
 
-    assert!(
-        app.world()
-            .get::<vmux_layout::hosted_page::SurfaceHandoffFailed>(page)
-            .is_some()
-    );
+    assert!(app.world().get::<SurfaceHandoffFailed>(page).is_some());
 }
 
 #[test]
@@ -702,12 +681,12 @@ impl HistoryLifecycleFixture {
         let window = app.world_mut().spawn(bevy::window::Window::default()).id();
         let stack = app
             .world_mut()
-            .spawn((HostWindow(window), vmux_layout::window::WindowHost(window)))
+            .spawn((HostWindow(window), WindowHost(window)))
             .id();
         let surface = app
             .world_mut()
             .spawn((
-                vmux_layout::Browser,
+                Browser,
                 PaneFrame {
                     left: 10.0,
                     top: 20.0,
@@ -721,12 +700,10 @@ impl HistoryLifecycleFixture {
                 crate::HostedPageLifecycle::default(),
             ))
             .id();
-        app.world_mut()
-            .entity_mut(stack)
-            .insert(vmux_layout::page_slot::Current::new(
-                Some(surface),
-                vmux_ecs::PageMetadata::default(),
-            ));
+        app.world_mut().entity_mut(stack).insert(Current::new(
+            Some(surface),
+            vmux_ecs::PageMetadata::default(),
+        ));
         app.update();
         Self {
             app,

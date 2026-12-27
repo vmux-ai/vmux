@@ -3,6 +3,8 @@ use crate::NavigationRequest;
 use bevy::prelude::{App, MessageReader, MessageWriter, Plugin};
 use vmux_cef::prelude::HostWindow;
 use vmux_ecs::PageMetadata;
+use vmux_ecs::layout::surface::{Browser, Current, SurfaceBlocked};
+use vmux_ecs::layout::window::WindowHost;
 
 struct HistoryFixturePlugin;
 
@@ -68,12 +70,12 @@ impl HistoryFixture {
         let window = app.world_mut().spawn(Window::default()).id();
         let stack = app
             .world_mut()
-            .spawn((HostWindow(window), vmux_layout::window::WindowHost(window)))
+            .spawn((HostWindow(window), WindowHost(window)))
             .id();
         let surface = app
             .world_mut()
             .spawn((
-                vmux_layout::Browser,
+                Browser,
                 PaneFrame {
                     left: 10.0,
                     top: 20.0,
@@ -85,10 +87,7 @@ impl HistoryFixture {
             .id();
         app.world_mut()
             .entity_mut(stack)
-            .insert(vmux_layout::page_slot::Current::new(
-                Some(surface),
-                PageMetadata::default(),
-            ));
+            .insert(Current::new(Some(surface), PageMetadata::default()));
         app.update();
         Self {
             app,
@@ -257,16 +256,13 @@ fn interleaved_windows_have_independent_gestures_and_cancellation() {
     let second_stack = fixture
         .app
         .world_mut()
-        .spawn((
-            HostWindow(second_window),
-            vmux_layout::window::WindowHost(second_window),
-        ))
+        .spawn((HostWindow(second_window), WindowHost(second_window)))
         .id();
     let second_surface = fixture
         .app
         .world_mut()
         .spawn((
-            vmux_layout::Browser,
+            Browser,
             PaneFrame {
                 left: 10.0,
                 top: 20.0,
@@ -280,10 +276,7 @@ fn interleaved_windows_have_independent_gestures_and_cancellation() {
         .app
         .world_mut()
         .entity_mut(second_stack)
-        .insert(vmux_layout::page_slot::Current::new(
-            Some(second_surface),
-            PageMetadata::default(),
-        ));
+        .insert(Current::new(Some(second_surface), PageMetadata::default()));
     fixture.app.update();
     let at = Instant::now();
     fixture.wheel(WheelPhase::Begin, Vec2::new(-240.0, 0.0), at);
@@ -343,7 +336,7 @@ fn changed_geometry_and_retired_owners_refuse_stale_claims() {
         .app
         .world_mut()
         .entity_mut(fixture.surface)
-        .remove::<vmux_layout::Browser>();
+        .remove::<Browser>();
     assert!(
         fixture
             .claim(NavigationOperation::Back, Instant::now())
@@ -517,9 +510,11 @@ fn current_surface_window_and_blocking_changes_refuse_claims_before_publication(
             .parent();
         match change {
             0 => {
-                fixture.app.world_mut().entity_mut(stack).insert(
-                    vmux_layout::page_slot::Current::new(None, PageMetadata::default()),
-                );
+                fixture
+                    .app
+                    .world_mut()
+                    .entity_mut(stack)
+                    .insert(Current::new(None, PageMetadata::default()));
             }
             1 => {
                 let other = fixture.app.world_mut().spawn(Window::default()).id();
@@ -527,14 +522,14 @@ fn current_surface_window_and_blocking_changes_refuse_claims_before_publication(
                     .app
                     .world_mut()
                     .entity_mut(stack)
-                    .insert((HostWindow(other), vmux_layout::window::WindowHost(other)));
+                    .insert((HostWindow(other), WindowHost(other)));
             }
             2 => {
                 fixture
                     .app
                     .world_mut()
                     .entity_mut(fixture.surface)
-                    .insert(vmux_layout::hosted_page::SurfaceBlocked);
+                    .insert(SurfaceBlocked);
             }
             _ => unreachable!(),
         }
@@ -552,16 +547,13 @@ fn overlapping_current_surfaces_cannot_choose_a_history_owner() {
     let stack = fixture
         .app
         .world_mut()
-        .spawn((
-            HostWindow(fixture.window),
-            vmux_layout::window::WindowHost(fixture.window),
-        ))
+        .spawn((HostWindow(fixture.window), WindowHost(fixture.window)))
         .id();
     let other = fixture
         .app
         .world_mut()
         .spawn((
-            vmux_layout::Browser,
+            Browser,
             PaneFrame {
                 left: 10.0,
                 top: 20.0,
@@ -575,10 +567,7 @@ fn overlapping_current_surfaces_cannot_choose_a_history_owner() {
         .app
         .world_mut()
         .entity_mut(stack)
-        .insert(vmux_layout::page_slot::Current::new(
-            Some(other),
-            PageMetadata::default(),
-        ));
+        .insert(Current::new(Some(other), PageMetadata::default()));
     fixture.app.update();
     let at = Instant::now();
     fixture.wheel(WheelPhase::Begin, Vec2::new(-240.0, 0.0), at);

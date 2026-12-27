@@ -1,8 +1,9 @@
 use bevy::prelude::*;
 use vmux_cef::prelude::{Browsers, set_windowed_interactive};
+use vmux_contract::layout::LayoutSettings;
+use vmux_ecs::layout::stack::ActiveStack;
+use vmux_ecs::layout::tab::Layer;
 use vmux_flex::prelude::{ComputedNode, Visibility};
-use vmux_layout::active_pane::ActiveStack;
-use vmux_layout::settings::LayoutSettings;
 pub(crate) use vmux_webview::WindowedFrameRect;
 
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
@@ -133,18 +134,15 @@ impl HiddenWebviewSizing {
         })
     }
 
-    pub(super) fn z_position(
-        layout_captures_pointer: bool,
-        presentation: vmux_layout::presentation::Layer,
-    ) -> f64 {
+    pub(super) fn z_position(layout_captures_pointer: bool, presentation: Layer) -> f64 {
         if layout_captures_pointer {
             return 0.0;
         }
         match presentation {
-            vmux_layout::presentation::Layer::Retained => 600.0,
-            vmux_layout::presentation::Layer::Incoming => 400.0,
-            vmux_layout::presentation::Layer::Current => 500.0,
-            vmux_layout::presentation::Layer::Hidden => 0.0,
+            Layer::Retained => 600.0,
+            Layer::Incoming => 400.0,
+            Layer::Current => 500.0,
+            Layer::Hidden => 0.0,
         }
     }
 

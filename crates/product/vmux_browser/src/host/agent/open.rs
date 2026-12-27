@@ -10,10 +10,12 @@ use vmux_contract::agent::{
 };
 use vmux_ecs::LastActivatedAt;
 use vmux_ecs::browser::{BrowserAuthTarget, BrowserOpenRequest, BrowserSource};
+use vmux_ecs::layout::pane::OpenBesideRequest;
+use vmux_ecs::layout::stack::{FocusedStack, Stack};
+use vmux_ecs::layout::surface::{LayoutCef, SurfaceBlocked};
+use vmux_ecs::layout::window::WindowHierarchy;
 use vmux_ecs::{PageOpenRequest, PageOpenTarget, UiEvent, UiIpcEventPlugin};
 use vmux_flex::prelude::ComputedNode;
-use vmux_layout::OpenBesideRequest;
-use vmux_layout::stack::{FocusedStack, Stack};
 
 use crate::platform::{BrowserPlatform, Host};
 
@@ -63,17 +65,17 @@ struct OpenResolver<'w, 's> {
     >,
     parents: Query<'w, 's, &'static ChildOf>,
     children: Query<'w, 's, &'static Children>,
-    hierarchy: vmux_layout::window::WindowHierarchy<'w, 's>,
+    hierarchy: WindowHierarchy<'w, 's>,
     views: Query<
         'w,
         's,
         (&'static BrowserAuthTarget, &'static vmux_ecs::PageMetadata),
         (
             Without<vmux_ecs::page::PrewarmedPage>,
-            Without<vmux_layout::hosted_page::SurfaceBlocked>,
+            Without<SurfaceBlocked>,
         ),
     >,
-    layouts: Query<'w, 's, (Entity, &'static HostWindow), With<vmux_layout::LayoutCef>>,
+    layouts: Query<'w, 's, (Entity, &'static HostWindow), With<LayoutCef>>,
     nodes: Query<'w, 's, &'static ComputedNode>,
 }
 

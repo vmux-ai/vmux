@@ -5,6 +5,13 @@ use bevy::prelude::{App, Changed, Plugin};
 use vmux_api::VmuxRoute;
 use vmux_cef::core::prelude::WebviewCommittedNavigationEvent;
 use vmux_cef::prelude::*;
+use vmux_contract::layout::{Header, SideSheet};
+use vmux_ecs::layout::pane::{Pane, PaneSplit};
+use vmux_ecs::layout::stack::{ActivatePane, ActiveStack, FocusedStack, ProfileId, Stack};
+use vmux_ecs::layout::surface::{Browser, StackSurface};
+use vmux_ecs::layout::{
+    BrowserGoBackRequest, BrowserGoForwardRequest, BrowserNavigateRequest, OpenInNewStackRequest,
+};
 use vmux_ecs::page::{HostHistory, HostHistoryDelta, HostHistoryStep};
 use vmux_ecs::{CreatedAt, DomainSet, LastActivatedAt, PipelinePlugin, Visit};
 use vmux_ecs::{PageMetadata, PageOpenRequest, PageOpenTarget};
@@ -13,17 +20,11 @@ use vmux_feature::command::CommandMessagePlugin;
 use vmux_feature::command::{CommandDefinition, CommandInvocation, CommandRuntimePlugin};
 #[cfg(test)]
 use vmux_feature::manifest::FeaturePlugin;
-use vmux_layout::Browser;
-use vmux_layout::{
-    Header,
-    pane::{Pane, PaneSplit},
-    side_sheet::SideSheet,
-    stack::Stack,
-};
 
 use crate::host::PageOpenResponse;
 use crate::input::{RECENT_INTERACTION_WINDOW, RecentBrowserInteraction};
 use crate::scroll::PageInteractionTargets;
+use crate::targets::{BrowserTargetKind, BrowserTargets};
 
 pub(crate) struct NavigationPlugin;
 
@@ -151,7 +152,7 @@ fn sync_tab_metadata(
     tab_q: Query<Option<&PageMetadata>, With<Stack>>,
     status_q: Query<(), With<Header>>,
     side_sheet_q: Query<(), With<SideSheet>>,
-    surfaces: vmux_layout::hosted_page::StackSurface,
+    surfaces: StackSurface,
     mut commands: Commands,
 ) {
     for (browser, meta, identity, child_of) in &browser_q {
@@ -191,7 +192,7 @@ fn sync_tab_metadata(
 }
 
 fn go_back(
-    mut reader: PopulatedMessageReader<vmux_layout::BrowserGoBackRequest>,
+    mut reader: PopulatedMessageReader<BrowserGoBackRequest>,
     targets: PageInteractionTargets,
     histories: Query<&HostHistory>,
     child_of: Query<&ChildOf>,
@@ -225,7 +226,7 @@ fn go_back(
 }
 
 fn go_forward(
-    mut reader: PopulatedMessageReader<vmux_layout::BrowserGoForwardRequest>,
+    mut reader: PopulatedMessageReader<BrowserGoForwardRequest>,
     targets: PageInteractionTargets,
     histories: Query<&HostHistory>,
     child_of: Query<&ChildOf>,
@@ -261,7 +262,7 @@ fn go_forward(
 
 fn open_history(
     mut reader: PopulatedMessageReader<OpenHistoryRequest>,
-    focus: vmux_layout::stack::FocusedStack,
+    focus: FocusedStack,
     mut writer: MessageWriter<PageOpenRequest>,
 ) {
     for _ in reader.read() {
@@ -277,8 +278,8 @@ fn open_history(
 }
 
 fn open_in_new_stack(
-    mut reader: PopulatedMessageReader<vmux_layout::OpenInNewStackRequest>,
-    focus: vmux_layout::stack::FocusedStack,
+    mut reader: PopulatedMessageReader<OpenInNewStackRequest>,
+    focus: FocusedStack,
     panes: Query<Entity, (With<Pane>, Without<PaneSplit>)>,
     mut page_open_writer: MessageWriter<PageOpenRequest>,
 ) {
@@ -296,8 +297,8 @@ fn open_in_new_stack(
 
 #[derive(SystemParam)]
 struct NavigateContext<'w, 's> {
-    focus: vmux_layout::stack::FocusedStack<'w, 's>,
-    targets: vmux_layout::target::BrowserTargets<'w, 's>,
+    focus: FocusedStack<'w, 's>,
+    targets: BrowserTargets<'w, 's>,
     parents: Query<'w, 's, &'static ChildOf>,
     clock: Option<Res<'w, vmux_ecs::time::Clock>>,
     interactions: Query<'w, 's, &'static RecentBrowserInteraction>,
@@ -307,8 +308,8 @@ impl NavigateContext<'_, '_> {
     fn resolve(&self, value: &str) -> Option<(Entity, Option<Entity>)> {
         let target = self.targets.target(value)?;
         match target.kind() {
-            vmux_layout::target::BrowserTargetKind::Pane => Some((target.entity(), None)),
-            vmux_layout::target::BrowserTargetKind::Stack => {
+            BrowserTargetKind::Pane => Some((target.entity(), None)),
+            BrowserTargetKind::Stack => {
                 let parent = self
                     .parents
                     .get(target.entity())
@@ -333,15 +334,15 @@ impl NavigateContext<'_, '_> {
 }
 
 fn navigate(
-    mut reader: PopulatedMessageReader<vmux_layout::BrowserNavigateRequest>,
+    mut reader: PopulatedMessageReader<BrowserNavigateRequest>,
     context: NavigateContext,
     mut commands: Commands,
     mut page_open_writer: MessageWriter<PageOpenRequest>,
-    mut activate: MessageWriter<vmux_layout::active_pane::ActivatePane>,
+    mut activate: MessageWriter<ActivatePane>,
     mut service_requests: MessageWriter<vmux_transport::ServiceRequest>,
 ) {
     for request in reader.read() {
-        let vmux_layout::BrowserNavigateRequest {
+        let BrowserNavigateRequest {
             url,
             pane,
             request_id,
@@ -366,9 +367,9 @@ fn navigate(
                         ))
                         .id();
                     if let Some(profile) = profile {
-                        activate.write(vmux_layout::active_pane::ActivatePane {
-                            profile: vmux_layout::active_pane::ProfileId::agent(profile),
-                            active: vmux_layout::active_pane::ActiveStack {
+                        activate.write(ActivatePane {
+                            profile: ProfileId::agent(profile),
+                            active: ActiveStack {
                                 tab: None,
                                 pane: Some(target),
                                 stack: Some(stack),
@@ -439,11 +440,11 @@ mod visit_tests {
             app.add_plugins((MinimalPlugins, CommandRuntimePlugin, NavigationPlugin))
                 .insert_resource(WebviewCommittedNavigationReceiver(receiver.0))
                 .add_message::<PageOpenRequest>()
-                .add_message::<vmux_layout::BrowserNavigateRequest>()
-                .add_message::<vmux_layout::BrowserGoBackRequest>()
-                .add_message::<vmux_layout::BrowserGoForwardRequest>()
-                .add_message::<vmux_layout::OpenInNewStackRequest>()
-                .add_message::<vmux_layout::active_pane::ActivatePane>();
+                .add_message::<BrowserNavigateRequest>()
+                .add_message::<BrowserGoBackRequest>()
+                .add_message::<BrowserGoForwardRequest>()
+                .add_message::<OpenInNewStackRequest>()
+                .add_message::<ActivatePane>();
             let stack = app.world_mut().spawn(Stack::bundle()).id();
             let page = app
                 .world_mut()
@@ -451,7 +452,7 @@ mod visit_tests {
                 .id();
             app.world_mut()
                 .entity_mut(stack)
-                .insert(vmux_layout::page_slot::Current::new(
+                .insert(vmux_ecs::layout::surface::Current::new(
                     Some(page),
                     PageMetadata::default(),
                 ));
@@ -515,7 +516,7 @@ mod visit_tests {
             .spawn((Browser, ChildOf(visits.stack)))
             .id();
         visits.app.world_mut().entity_mut(visits.stack).insert(
-            vmux_layout::page_slot::Current::new(Some(visits.page), PageMetadata::default()),
+            vmux_ecs::layout::surface::Current::new(Some(visits.page), PageMetadata::default()),
         );
         visits.navigate("https://a.example/", "A reopened");
         assert_eq!(visits.urls(), ["https://a.example/", "https://a.example/"]);
