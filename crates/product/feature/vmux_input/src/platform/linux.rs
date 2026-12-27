@@ -13,7 +13,6 @@ use vmux_api::input::KeyModifiers;
 use vmux_ecs::UnixMillis;
 use vmux_ecs::time::Clock;
 
-use super::InputPlatform;
 use super::codec::{
     ClampedDoubleClickMs, InputKeyboardLayout, LinuxDoubleClickEnv, LinuxInputEnv,
     LinuxModifierMask,
@@ -22,7 +21,7 @@ use crate::keyboard::{
     KeyboardEffect, KeyboardInitializeSet, KeyboardPress, KeyboardPublishSet, KeyboardRouteSet,
     KeyboardStream, KeyboardSuppression,
 };
-use crate::{NativeKey, NativeKeyInput};
+use crate::{InputEnvironment, NativeKey, NativeKeyInput};
 
 const RTLD_LAZY: c_int = 1;
 
@@ -48,6 +47,7 @@ unsafe extern "C" {
     fn dlclose(handle: *mut c_void) -> c_int;
 }
 
+#[derive(Clone, Copy)]
 struct X11ModifierQuery(Option<u32>);
 
 impl From<&LinuxInputEnv> for X11ModifierQuery {
@@ -142,32 +142,34 @@ impl Default for LinuxEnvSnapshot {
     }
 }
 
-pub(crate) struct Host;
+#[derive(Clone, Copy)]
+struct LinuxCurrentModifiers(KeyModifiers);
 
-impl InputPlatform for Host {
-    fn current_modifiers() -> KeyModifiers {
-        let snapshot = LinuxEnvSnapshot::default();
+impl From<&LinuxEnvSnapshot> for LinuxCurrentModifiers {
+    fn from(snapshot: &LinuxEnvSnapshot) -> Self {
         let Some(raw_state) = X11ModifierQuery::from(&snapshot.input).0 else {
-            return KeyModifiers::default();
+            return Self(KeyModifiers::default());
         };
         let layout = InputKeyboardLayout::from(&snapshot.input);
-        KeyModifiers::from(&LinuxModifierMask {
+        Self(KeyModifiers::from(&LinuxModifierMask {
             raw_state,
             xkb_options: layout.options,
-        })
+        }))
     }
+}
 
-    fn keyboard_layout() -> InputKeyboardLayout {
-        InputKeyboardLayout::from(&LinuxEnvSnapshot::default().input)
-    }
-
-    fn double_click_interval_ms() -> u32 {
-        let env = LinuxDoubleClickEnv(LinuxEnvSnapshot::default().double_click_time);
-        ClampedDoubleClickMs::from(&env).0
-    }
-
-    fn primary_modifier_is_super() -> bool {
-        false
+impl From<()> for InputEnvironment {
+    fn from((): ()) -> Self {
+        let snapshot = LinuxEnvSnapshot::default();
+        let modifiers = LinuxCurrentModifiers::from(&snapshot).0;
+        let layout = InputKeyboardLayout::from(&snapshot.input);
+        let env = LinuxDoubleClickEnv(snapshot.double_click_time);
+        Self {
+            layout,
+            double_click_interval_ms: ClampedDoubleClickMs::from(&env).0,
+            primary_modifier_is_super: false,
+            modifiers,
+        }
     }
 }
 
@@ -201,7 +203,7 @@ fn bridge(
         raw_keys.clear();
         return;
     };
-    let modifiers = Host::current_modifiers();
+    let modifiers = LinuxCurrentModifiers::from(&LinuxEnvSnapshot::default()).0;
     let observed_at = clock
         .as_deref()
         .map_or_else(|| Clock::real().now(), |clock| clock.now());

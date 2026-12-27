@@ -2,30 +2,35 @@ use std::io;
 use std::path::Path;
 use std::process::Command;
 
-use super::VmPlatform;
+use super::{MachineCommand, NativeBackendSupport, NativeVmRun};
 use crate::Settings;
 
-pub(crate) struct Platform;
+impl TryFrom<(&Path, &Settings, &Path)> for MachineCommand {
+    type Error = io::Error;
 
-impl VmPlatform for Platform {
-    fn machine_command(
-        helper: &Path,
-        _settings: &Settings,
-        configuration: &Path,
-    ) -> io::Result<Command> {
+    fn try_from((helper, _settings, configuration): (&Path, &Settings, &Path)) -> io::Result<Self> {
         let mut command = Command::new(helper);
         command.arg("native").arg(configuration);
-        Ok(command)
+        Ok(Self(command))
     }
+}
 
-    fn require_native_backend() -> io::Result<()> {
+impl TryFrom<()> for NativeBackendSupport {
+    type Error = io::Error;
+
+    fn try_from((): ()) -> io::Result<Self> {
         Err(io::Error::new(
             io::ErrorKind::Unsupported,
             "the native VM backend currently requires Apple Silicon macOS",
         ))
     }
+}
 
-    fn run_native(_settings: Settings) -> io::Result<()> {
-        Self::require_native_backend()
+impl TryFrom<Settings> for NativeVmRun {
+    type Error = io::Error;
+
+    fn try_from(_settings: Settings) -> io::Result<Self> {
+        NativeBackendSupport::try_from(())?;
+        Ok(Self)
     }
 }

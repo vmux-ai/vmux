@@ -2,7 +2,7 @@ use std::fs::{self, Metadata, OpenOptions, ReadDir};
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
-use crate::platform::{EditorPlatform, Host};
+use crate::platform::NonblockOpenOptions;
 
 pub(crate) struct LocalFs(PathBuf);
 
@@ -34,7 +34,7 @@ impl LocalFs {
         let target = Self(path.as_ref().to_path_buf());
         let mut options = OpenOptions::new();
         options.read(true);
-        Host::apply_nonblock(&mut options);
+        let _ = NonblockOpenOptions::from(&mut options);
         let file = options.open(&target.0)?;
         if !file.metadata()?.file_type().is_file() {
             return Err(io::Error::new(

@@ -3,7 +3,7 @@ use std::path::Path;
 use serde_json::Value;
 use vmux_ecs::event::{DiagSeverity, FileDiagnostic};
 
-use crate::platform::{Host, LspPlatform};
+use crate::platform::{LinterCommand, LinterOutput, LinterRunSpec};
 use crate::registry::{LintFormat, LinterSpec};
 
 struct LintDiag {
@@ -172,15 +172,19 @@ impl LinterSpec {
         program: &Path,
         path_env: &std::ffi::OsStr,
     ) -> Vec<FileDiagnostic> {
-        let mut command = Host::command(program);
+        let mut command = LinterCommand::from(program).0;
         vmux_process::LoginShellEnvironment::apply_isolation(&mut command);
         command
             .args(&self.args)
             .arg("--")
             .arg(path)
             .env("PATH", path_env);
-        let Some(output) =
-            Host::run_linter_command(command, Self::TIMEOUT, Self::MAX_OUTPUT_BYTES as usize)
+        let Some(output) = LinterOutput::from(LinterRunSpec {
+            command,
+            timeout: Self::TIMEOUT,
+            max_output_bytes: Self::MAX_OUTPUT_BYTES as usize,
+        })
+        .0
         else {
             return Vec::new();
         };

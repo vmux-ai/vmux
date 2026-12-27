@@ -1,87 +1,74 @@
-#[cfg(feature = "host")]
-use std::fs::{Metadata, OpenOptions};
 #[cfg(any(feature = "host", feature = "service"))]
 use std::path::Path;
-#[cfg(feature = "service")]
-use std::path::PathBuf;
-#[cfg(feature = "service")]
-use std::process::Command;
+#[cfg(feature = "host")]
+use std::str;
 
-use super::AcpPlatform;
+#[cfg(feature = "host")]
+use vmux_profile::{CredentialStore, Profile};
+
+#[cfg(feature = "service")]
+use super::TerminalSandboxSpec;
 #[cfg(feature = "service")]
 use super::seatbelt::SeatbeltProfile;
-use super::unix::Host as UnixHost;
+#[cfg(feature = "host")]
+use super::{CredentialPresence, CredentialRead, CredentialStorageSupport, CredentialWrite};
 #[cfg(feature = "service")]
 use crate::acp::transport::sandbox::{SandboxFailure, SandboxWrapped};
 
-pub(crate) struct Host;
+#[cfg(feature = "service")]
+impl TryFrom<TerminalSandboxSpec<'_>> for SandboxWrapped {
+    type Error = SandboxFailure;
 
-impl AcpPlatform for Host {
-    fn path_separator() -> char {
-        ':'
-    }
-
-    #[cfg(feature = "service")]
-    fn configure_agent_process_group(command: &mut Command) {
-        UnixHost::configure_agent_process_group(command);
-    }
-
-    #[cfg(feature = "service")]
-    fn wrap_terminal_sandbox(
-        writable_roots: &[PathBuf],
-        command: String,
-        args: Vec<String>,
-    ) -> Result<SandboxWrapped, SandboxFailure> {
+    fn try_from(spec: TerminalSandboxSpec<'_>) -> Result<Self, SandboxFailure> {
         if !Path::new(SeatbeltProfile::BINARY).is_file() {
             return Err(SandboxFailure::ApplyFailed(format!(
                 "{} not found",
                 SeatbeltProfile::BINARY
             )));
         }
-        Ok(SandboxWrapped {
+        Ok(Self {
             command: SeatbeltProfile::BINARY.to_string(),
-            args: SeatbeltProfile(writable_roots).args(command, args),
+            args: SeatbeltProfile(spec.writable_roots).args(spec.command, spec.args),
         })
     }
+}
 
-    #[cfg(feature = "host")]
-    fn apply_regular_readonly_flags(options: &mut OpenOptions) {
-        UnixHost::apply_regular_readonly_flags(options);
+#[cfg(feature = "host")]
+impl From<()> for CredentialStorageSupport {
+    fn from((): ()) -> Self {
+        Self(true)
     }
+}
 
-    #[cfg(feature = "host")]
-    fn file_identity(path: &Path, metadata: &Metadata) -> Result<String, String> {
-        UnixHost::file_identity(path, metadata)
+#[cfg(feature = "host")]
+impl From<&str> for CredentialPresence {
+    fn from(variable: &str) -> Self {
+        let store = CredentialStore::current("acp");
+        Self(matches!(store.read(variable), Ok(Some(key)) if !key.is_empty()))
     }
+}
 
-    #[cfg(feature = "host")]
-    fn supports_credential_storage() -> bool {
-        true
-    }
+#[cfg(feature = "host")]
+impl TryFrom<(&Path, &str)> for CredentialRead {
+    type Error = String;
 
-    #[cfg(feature = "host")]
-    fn has_credential(variable: &str) -> bool {
-        let store = vmux_profile::CredentialStore::current("acp");
-        matches!(store.read(variable), Ok(Some(key)) if !key.is_empty())
-    }
-
-    #[cfg(feature = "host")]
-    fn read_credential(application_data: &Path, variable: &str) -> Result<Option<String>, String> {
-        let store = vmux_profile::CredentialStore::at(
-            vmux_profile::Profile::current(),
-            application_data.to_path_buf(),
-            "acp",
-        );
+    fn try_from((application_data, variable): (&Path, &str)) -> Result<Self, String> {
+        let store = CredentialStore::at(Profile::current(), application_data.to_path_buf(), "acp");
         match store.read(variable).map_err(|error| error.to_string())? {
-            Some(value) => Ok(std::str::from_utf8(&value).ok().map(str::to_owned)),
-            None => Ok(None),
+            Some(value) => Ok(Self(str::from_utf8(&value).ok().map(str::to_owned))),
+            None => Ok(Self(None)),
         }
     }
+}
 
-    #[cfg(feature = "host")]
-    fn write_credential(variable: &str, value: &[u8]) -> Result<(), String> {
-        vmux_profile::CredentialStore::current("acp")
+#[cfg(feature = "host")]
+impl TryFrom<(&str, &[u8])> for CredentialWrite {
+    type Error = String;
+
+    fn try_from((variable, value): (&str, &[u8])) -> Result<Self, String> {
+        CredentialStore::current("acp")
             .write(variable, value)
+            .map(Self)
             .map_err(|error| error.to_string())
     }
 }

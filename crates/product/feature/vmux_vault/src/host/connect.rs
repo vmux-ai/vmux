@@ -45,9 +45,7 @@ impl Plugin for ConnectionPlugin {
             .world()
             .contains_resource::<crate::platform::VaultEnvConfig>()
         {
-            app.insert_resource(
-                <crate::platform::Platform as crate::platform::VaultPlatform>::read_env_config(),
-            );
+            app.insert_resource(crate::platform::VaultEnvConfig::from(()));
         }
         app.add_plugins(NativeDialogPlugin)
             .configure_sets(

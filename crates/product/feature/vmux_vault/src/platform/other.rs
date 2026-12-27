@@ -1,94 +1,144 @@
+use std::fs;
+#[cfg(not(unix))]
 use std::fs::Metadata;
-use std::path::{Path, PathBuf};
+#[cfg(not(unix))]
+use std::path::Path;
+use std::path::PathBuf;
 
-use zeroize::Zeroizing;
+use vmux_path::UserHome;
 
-#[cfg(unix)]
-use super::unix::UnixPlatform;
-use super::{VaultKeyPlatform, VaultPlatform};
-use crate::storage::keys::{KeyWriteReceipt, LOCKED};
+use super::{
+    CloudStorageQuery, CreatedVaultKeyContext, GeneratedVaultKey, VaultEnvConfig, VaultKeyContext,
+    VaultKeyObserved, VaultKeyRead, VaultKeyWritten,
+};
+#[cfg(not(unix))]
+use super::{CreatedSymlink, FileMode, HostDeviceName, SymlinkTarget};
+use crate::storage::keys::LOCKED;
 
-pub(crate) struct Platform;
-
-impl VaultPlatform for Platform {
-    fn file_mode(metadata: &Metadata) -> u32 {
-        #[cfg(unix)]
-        {
-            UnixPlatform::file_mode(metadata)
-        }
-        #[cfg(not(unix))]
-        {
-            let _ = metadata;
-            0
-        }
+#[cfg(not(unix))]
+impl From<&Metadata> for FileMode {
+    fn from(_metadata: &Metadata) -> Self {
+        Self(0)
     }
+}
 
-    fn symlink_target(path: &Path) -> Result<Vec<u8>, String> {
-        #[cfg(unix)]
-        {
-            UnixPlatform::symlink_target(path)
-        }
-        #[cfg(not(unix))]
-        {
-            let _ = path;
-            Err("Vault symlinks are not supported on this platform".to_string())
-        }
+#[cfg(not(unix))]
+impl TryFrom<&Path> for SymlinkTarget {
+    type Error = String;
+
+    fn try_from(_path: &Path) -> Result<Self, String> {
+        Err("Vault symlinks are not supported on this platform".to_string())
     }
+}
 
-    fn create_symlink(path: &Path, target: &[u8]) -> Result<(), String> {
-        #[cfg(unix)]
-        {
-            UnixPlatform::create_symlink(path, target)
-        }
-        #[cfg(not(unix))]
-        {
-            let _ = (path, target);
-            Err("Vault symlinks are not supported on this platform".to_string())
-        }
+#[cfg(not(unix))]
+impl TryFrom<(&Path, &[u8])> for CreatedSymlink {
+    type Error = String;
+
+    fn try_from((_path, _target): (&Path, &[u8])) -> Result<Self, String> {
+        Err("Vault symlinks are not supported on this platform".to_string())
     }
+}
 
-    fn hostname() -> Option<String> {
-        #[cfg(unix)]
-        {
-            UnixPlatform::hostname()
-        }
-        #[cfg(not(unix))]
-        {
-            ["COMPUTERNAME", "HOSTNAME"].into_iter().find_map(|key| {
-                std::env::var(key)
-                    .ok()
-                    .map(|device| device.trim().to_string())
-                    .filter(|device| !device.is_empty())
-            })
+#[cfg(not(unix))]
+impl From<()> for HostDeviceName {
+    fn from((): ()) -> Self {
+        Self(["COMPUTERNAME", "HOSTNAME"].into_iter().find_map(|key| {
+            std::env::var(key)
+                .ok()
+                .map(|device| device.trim().to_string())
+                .filter(|device| !device.is_empty())
+        }))
+    }
+}
+
+impl From<()> for VaultEnvConfig {
+    fn from((): ()) -> Self {
+        Self {
+            home_dir: UserHome::current().map(PathBuf::from),
+            ..Self::default()
         }
     }
 }
 
-impl VaultKeyPlatform for Platform {
-    type Context = ();
+impl From<CloudStorageQuery<'_>> for Vec<PathBuf> {
+    fn from(CloudStorageQuery(provider, env): CloudStorageQuery<'_>) -> Self {
+        let Some(home) = env.home_dir.as_deref() else {
+            return Vec::new();
+        };
+        let prefixes: &[&str] = match provider {
+            "Google Drive" => &["GoogleDrive"],
+            "Dropbox" => &["Dropbox"],
+            "OneDrive" => &["OneDrive"],
+            _ => return Vec::new(),
+        };
+        let mut roots = fs::read_dir(home.join("Library/CloudStorage"))
+            .ok()
+            .into_iter()
+            .flatten()
+            .filter_map(Result::ok)
+            .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
+            .filter(|entry| {
+                let name = entry.file_name();
+                let name = name.to_string_lossy();
+                prefixes.iter().any(|prefix| name.starts_with(prefix))
+            })
+            .map(|entry| {
+                let root = entry.path();
+                if provider == "Google Drive" && root.join("My Drive").is_dir() {
+                    root.join("My Drive")
+                } else {
+                    root
+                }
+            })
+            .collect::<Vec<_>>();
+        for fallback in prefixes.iter().map(|prefix| home.join(prefix)) {
+            if fallback.is_dir() {
+                roots.push(fallback);
+            }
+        }
+        roots.sort();
+        roots.dedup();
+        roots
+    }
+}
 
-    fn create_key_context(_application_data: PathBuf) -> Self::Context {}
+impl From<PathBuf> for CreatedVaultKeyContext {
+    fn from(_application_data: PathBuf) -> Self {
+        Self(())
+    }
+}
 
-    fn read_key(_context: &Self::Context, _vault_id: &str) -> Result<Zeroizing<Vec<u8>>, String> {
+impl TryFrom<(&VaultKeyContext, &str)> for VaultKeyRead {
+    type Error = String;
+
+    fn try_from((_context, _vault_id): (&VaultKeyContext, &str)) -> Result<Self, String> {
         Err(LOCKED.to_string())
     }
+}
 
-    fn observe_key(
-        _context: &Self::Context,
-        _vault_id: &str,
-    ) -> Result<Option<Zeroizing<Vec<u8>>>, String> {
-        Ok(None)
+impl TryFrom<(&VaultKeyContext, &str)> for VaultKeyObserved {
+    type Error = String;
+
+    fn try_from((_context, _vault_id): (&VaultKeyContext, &str)) -> Result<Self, String> {
+        Ok(Self(None))
     }
+}
 
-    fn generate_key(_len: usize) -> Result<Zeroizing<Vec<u8>>, String> {
+impl TryFrom<usize> for GeneratedVaultKey {
+    type Error = String;
+
+    fn try_from(_len: usize) -> Result<Self, String> {
         Err("Encrypted Vault key storage is not available on this platform".to_string())
     }
+}
 
-    fn write_key(
-        _context: &Self::Context,
-        _vault_id: &str,
-        _key: &[u8],
-    ) -> Result<KeyWriteReceipt, String> {
+impl TryFrom<(&VaultKeyContext, &str, &[u8])> for VaultKeyWritten {
+    type Error = String;
+
+    fn try_from(
+        (_context, _vault_id, _key): (&VaultKeyContext, &str, &[u8]),
+    ) -> Result<Self, String> {
         Err("Encrypted Vault key storage is not available on this platform".to_string())
     }
 }
@@ -99,7 +149,7 @@ mod tests {
 
     #[test]
     fn write_without_fixture_returns_unavailable_error() {
-        let Err(error) = Platform::write_key(&(), "vault-id", &[7u8; 32]) else {
+        let Err(error) = VaultKeyWritten::try_from((&(), "vault-id", &[7u8; 32][..])) else {
             panic!("write must fail on unsupported platforms");
         };
         assert_eq!(

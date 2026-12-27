@@ -15,7 +15,7 @@ use vmux_markdown::{FrontmatterEdit, FrontmatterEditor, FrontmatterMetadata, Pro
 
 use crate::host::editor::FileView;
 use crate::host::file_lifecycle::{EditorFileLoadedSet, FileDir};
-use crate::platform::{EditorPlatform, Host};
+use crate::platform::{BoundedRegularFile, WrittenFile};
 use crate::storage::LocalFs;
 
 const KNOWN_STAGES: [&str; 12] = [
@@ -80,9 +80,9 @@ impl KanbanBoard<'_> {
             if !(lower.ends_with(".md") || lower.ends_with(".markdown")) {
                 continue;
             }
-            let Some(text) = Host::read_bounded_regular(&entry.path, 2 * 1024 * 1024)
+            let Some(text) = BoundedRegularFile::try_from((&entry.path, 2 * 1024 * 1024))
                 .ok()
-                .flatten()
+                .and_then(|file| file.0)
                 .and_then(|bytes| String::from_utf8(bytes).ok())
             else {
                 continue;
@@ -221,9 +221,9 @@ fn move_card(
     if !is_markdown {
         return;
     }
-    let Some(source) = Host::read_bounded_regular(&canonical_target, 2 * 1024 * 1024)
+    let Some(source) = BoundedRegularFile::try_from((&canonical_target, 2 * 1024 * 1024))
         .ok()
-        .flatten()
+        .and_then(|file| file.0)
         .and_then(|bytes| String::from_utf8(bytes).ok())
     else {
         return;
@@ -247,7 +247,7 @@ fn move_card(
     let Ok(updated) = FrontmatterEditor::from(source.as_str()).apply(&edit) else {
         return;
     };
-    if Host::write_file(&canonical_target, updated).is_err() {
+    if WrittenFile::try_from((&canonical_target, updated)).is_err() {
         return;
     }
     if let Ok(mut mode) = modes.get_mut(entity) {

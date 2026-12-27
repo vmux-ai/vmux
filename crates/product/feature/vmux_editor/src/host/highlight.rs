@@ -8,7 +8,7 @@ use syntect::util::LinesWithEndings;
 use vmux_ecs::event::{FileEncoding, FileLine, FoldGutter, StyledSpan};
 use vmux_syntax::{HighlightSpan, Palette};
 
-use crate::platform::{EditorPlatform, Host};
+use crate::platform::BoundedRegularFile;
 
 pub(crate) struct HighlightPlugin;
 
@@ -48,7 +48,9 @@ pub(crate) struct HighlightedFile {
 
 impl HighlightedFile {
     pub(crate) fn load(path: &Path, dark: bool) -> Result<Self, LoadError> {
-        let bytes = match Host::read_bounded_regular(path, Highlighter::MAX_VIEW_BYTES) {
+        let bytes = match BoundedRegularFile::try_from((path, Highlighter::MAX_VIEW_BYTES))
+            .map(|file| file.0)
+        {
             Ok(Some(bytes)) => bytes,
             Ok(None) => {
                 return Err(LoadError::Unreadable(format!(

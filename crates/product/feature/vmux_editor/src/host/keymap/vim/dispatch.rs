@@ -1,5 +1,5 @@
 use super::*;
-use crate::platform::{EditorPlatform, Host};
+use crate::platform::VimDesktopShortcut;
 
 impl VimInput<'_> {
     pub(crate) fn dispatch(&mut self, k: &KeyInput) -> Vec<EditCommand> {
@@ -19,11 +19,11 @@ impl VimInput<'_> {
     }
 
     pub(super) fn dispatch_inner(&mut self, k: &KeyInput) -> Vec<EditCommand> {
-        if let Some(command) = k.lsp_action() {
-            self.reset();
-            return vec![command];
-        }
-        if let Some(commands) = Host::vim_desktop_shortcut(k) {
+        let shortcut = k
+            .lsp_action()
+            .map(|c| vec![c])
+            .or_else(|| VimDesktopShortcut::from(k).0);
+        if let Some(commands) = shortcut {
             self.reset();
             return commands;
         }
@@ -31,11 +31,8 @@ impl VimInput<'_> {
             return commands;
         }
 
-        if k.mods.ctrl
-            && !k.mods.meta
-            && !k.mods.alt
-            && (k.key == "[" || k.key.eq_ignore_ascii_case("c"))
-        {
+        let ctrl_only = k.mods.ctrl && !k.mods.meta && !k.mods.alt;
+        if ctrl_only && (k.key == "[" || k.key.eq_ignore_ascii_case("c")) {
             return match self.mode {
                 EditMode::Insert | EditMode::Replace if k.key == "[" => self.exit_insert(),
                 EditMode::Insert | EditMode::Replace => {

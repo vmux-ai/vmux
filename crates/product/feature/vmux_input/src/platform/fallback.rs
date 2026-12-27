@@ -2,27 +2,18 @@ use bevy_app::prelude::{App, Plugin, Update};
 use bevy_ecs::prelude::{IntoScheduleConfigs, PopulatedMessageReader};
 use vmux_api::input::KeyModifiers;
 
-use super::InputPlatform;
 use super::codec::{DEFAULT_DOUBLE_CLICK_MS, InputKeyboardLayout};
+use crate::InputEnvironment;
 use crate::keyboard::{KeyboardEffect, KeyboardRouteSet};
 
-pub(crate) struct Host;
-
-impl InputPlatform for Host {
-    fn current_modifiers() -> KeyModifiers {
-        KeyModifiers::default()
-    }
-
-    fn keyboard_layout() -> InputKeyboardLayout {
-        InputKeyboardLayout::default()
-    }
-
-    fn double_click_interval_ms() -> u32 {
-        DEFAULT_DOUBLE_CLICK_MS
-    }
-
-    fn primary_modifier_is_super() -> bool {
-        false
+impl From<()> for InputEnvironment {
+    fn from((): ()) -> Self {
+        Self {
+            layout: InputKeyboardLayout::default(),
+            double_click_interval_ms: DEFAULT_DOUBLE_CLICK_MS,
+            primary_modifier_is_super: false,
+            modifiers: KeyModifiers::default(),
+        }
     }
 }
 

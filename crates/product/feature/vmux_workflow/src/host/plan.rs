@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use yaml_rust2::{Yaml, YamlLoader};
 
 use super::runner::RunJobSpec;
-use crate::platform::{Host, WorkflowPlatform};
+use crate::platform::{WorkflowYamlFiles, WorkflowYamlSource};
 use crate::{JobNodeView, StepNodeView, WorkflowStatus, WorkflowSummaryRow};
 
 type ParsedStep = (
@@ -29,8 +29,9 @@ pub(super) struct WorkflowPlanner<'a>(pub(super) &'a Path);
 impl WorkflowPlanner<'_> {
     pub(super) fn discover(&self) -> Vec<WorkflowSummaryRow> {
         let mut rows = Vec::new();
-        for (id, path) in Host::list_yaml_files(self.0) {
-            let Ok(source) = Host::read_yaml(&path) else {
+        for (id, path) in WorkflowYamlFiles::from(self.0).0 {
+            let Ok(source) = WorkflowYamlSource::try_from(path.as_path()).map(|value| value.0)
+            else {
                 continue;
             };
             let Ok((name, jobs)) = WorkflowYaml(&source).parse(&id) else {
@@ -61,14 +62,14 @@ impl WorkflowPlanner<'_> {
         workflow_id: &str,
         job_filter: Option<&str>,
     ) -> Result<(Vec<JobNodeView>, Vec<RunJobSpec>), String> {
-        let entries = Host::list_yaml_files(self.0);
+        let entries = WorkflowYamlFiles::from(self.0).0;
         let Some((_, path)) = entries
             .into_iter()
             .find(|(id, _)| id.eq_ignore_ascii_case(workflow_id))
         else {
             return Err(format!("Workflow '{workflow_id}' not found"));
         };
-        let source = Host::read_yaml(&path)?;
+        let source = WorkflowYamlSource::try_from(path.as_path())?.0;
         let (_, jobs) = WorkflowYaml(&source).parse(workflow_id)?;
         let ordered = WorkflowDag(&jobs).order_with_stages(job_filter)?;
         let mut views = Vec::with_capacity(ordered.len());

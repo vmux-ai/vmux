@@ -4,7 +4,7 @@ pub use docker::{
     Dependency as DockerDependency, Port as DockerPort,
 };
 pub use engine::{Engine, EnginePlugin, Failure, Phase};
-use platform::{Platform, VmPlatform};
+use platform::NativeVmRun;
 pub use process::{Executable, NetworkProxy, ParentWatch, VmEnvConfig};
 pub use settings::{Settings, SettingsPaths};
 pub use storage::settings::SettingsIo;
@@ -30,6 +30,7 @@ impl NativeVm {
     }
 
     pub fn run(self) -> std::io::Result<()> {
-        Platform::run_native(self.0)
+        NativeVmRun::try_from(self.0)?;
+        Ok(())
     }
 }

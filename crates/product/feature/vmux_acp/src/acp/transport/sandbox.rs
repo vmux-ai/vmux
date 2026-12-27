@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use crate::platform::{AcpPlatform, Host};
+use crate::platform::TerminalSandboxSpec;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct SandboxWrapped {
@@ -79,6 +79,10 @@ impl TerminalSandbox {
         command: String,
         args: Vec<String>,
     ) -> Result<SandboxWrapped, SandboxFailure> {
-        Host::wrap_terminal_sandbox(&self.writable_roots, command, args)
+        SandboxWrapped::try_from(TerminalSandboxSpec {
+            writable_roots: &self.writable_roots,
+            command,
+            args,
+        })
     }
 }

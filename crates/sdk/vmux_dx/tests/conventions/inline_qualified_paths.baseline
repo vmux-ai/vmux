@@ -250,7 +250,6 @@ crates/product/feature/vmux_acp/src/host/runtime_preferences_tests.rs|17
 crates/product/feature/vmux_acp/src/host/tidy.rs|1
 crates/product/feature/vmux_acp/src/host/toast.rs|11
 crates/product/feature/vmux_acp/src/lib.rs|1
-crates/product/feature/vmux_acp/src/platform/macos.rs|5
 crates/product/feature/vmux_acp/src/platform/windows.rs|1
 crates/product/feature/vmux_acp/src/remote.rs|6
 crates/product/feature/vmux_acp/src/remote_broker.rs|10
@@ -418,8 +417,7 @@ crates/product/feature/vmux_editor/src/host/viewport.rs|33
 crates/product/feature/vmux_editor/src/host/workspace_edit.rs|19
 crates/product/feature/vmux_editor/src/host/workspace_edit/tests.rs|51
 crates/product/feature/vmux_editor/src/host/wrap.rs|1
-crates/product/feature/vmux_editor/src/platform.rs|13
-crates/product/feature/vmux_editor/src/platform/macos.rs|1
+crates/product/feature/vmux_editor/src/platform.rs|3
 crates/product/feature/vmux_editor/src/platform/windows.rs|1
 crates/product/feature/vmux_editor/src/settings.rs|19
 crates/product/feature/vmux_editor/src/tool.rs|2
@@ -529,7 +527,7 @@ crates/product/feature/vmux_history/src/ui.rs|4
 crates/product/feature/vmux_input/src/lib.rs|4
 crates/product/feature/vmux_input/src/platform/codec.rs|1
 crates/product/feature/vmux_input/src/platform/linux.rs|1
-crates/product/feature/vmux_input/src/platform/macos.rs|5
+crates/product/feature/vmux_input/src/platform/macos.rs|3
 crates/product/feature/vmux_input/src/pointer.rs|1
 crates/product/feature/vmux_input/src/pointer/tests.rs|1
 crates/product/feature/vmux_input/src/wheel.rs|1
@@ -966,9 +964,7 @@ crates/product/feature/vmux_vault/src/host/sync/tests.rs|6
 crates/product/feature/vmux_vault/src/host/sync/tests/lifecycle.rs|34
 crates/product/feature/vmux_vault/src/host/sync/tests/merge.rs|61
 crates/product/feature/vmux_vault/src/host/undo.rs|1
-crates/product/feature/vmux_vault/src/platform.rs|1
 crates/product/feature/vmux_vault/src/platform/other.rs|1
-crates/product/feature/vmux_vault/src/platform/unix.rs|2
 crates/product/feature/vmux_vault/src/platform/windows.rs|7
 crates/product/feature/vmux_vault/src/storage/connect.rs|1
 crates/product/feature/vmux_vault/src/storage/files.rs|8
@@ -984,7 +980,6 @@ crates/product/feature/vmux_vault/tests/shortcuts.rs|2
 crates/product/feature/vmux_workflow/src/host/runner.rs|3
 crates/product/feature/vmux_workflow/src/host/session.rs|3
 crates/product/feature/vmux_workflow/src/lib.rs|1
-crates/product/feature/vmux_workflow/src/platform.rs|3
 crates/product/vmux_app/src/bin/vmux_service.rs|14
 crates/product/vmux_app/src/host_runtime.rs|5
 crates/product/vmux_app/src/mobile.rs|2
@@ -1564,7 +1559,6 @@ crates/sdk/vmux_lsp/src/install_runtime/finalize.rs|1
 crates/sdk/vmux_lsp/src/install_runtime/tests.rs|26
 crates/sdk/vmux_lsp/src/inventory.rs|23
 crates/sdk/vmux_lsp/src/lint.rs|11
-crates/sdk/vmux_lsp/src/platform/windows.rs|1
 crates/sdk/vmux_lsp/src/reader.rs|10
 crates/sdk/vmux_lsp/src/registry.rs|6
 crates/sdk/vmux_lsp/src/removal.rs|16
@@ -1958,7 +1952,6 @@ crates/sdk/vmux_vm/src/engine.rs|3
 crates/sdk/vmux_vm/src/http.rs|1
 crates/sdk/vmux_vm/src/lib.rs|1
 crates/sdk/vmux_vm/src/main.rs|8
-crates/sdk/vmux_vm/src/platform.rs|5
 crates/sdk/vmux_vm/src/platform/macos.rs|6
 crates/sdk/vmux_vm/src/ports.rs|3
 crates/sdk/vmux_vm/src/process.rs|15

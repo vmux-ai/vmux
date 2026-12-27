@@ -2,7 +2,7 @@ use std::path::PathBuf;
 
 use bevy_ecs::prelude::Resource;
 
-use crate::platform::{AcpPlatform, Host};
+use crate::platform::PathSeparator;
 
 #[derive(Resource, Clone, Debug, Default, PartialEq, Eq)]
 pub(in crate::host) struct AcpEnvConfig {
@@ -151,7 +151,7 @@ impl AcpEnvironment {
         let Some(directory) = prepend else {
             return;
         };
-        let sep = Host::path_separator();
+        let sep = PathSeparator::from(()).0;
         let existing = self
             .0
             .iter()

@@ -8,7 +8,9 @@ use super::Status;
 use super::preparation::{Owner, Preparation};
 use super::shutdown::EngineProbe;
 use crate::engine::Phase;
-use crate::platform::{Platform, VmPlatform};
+use crate::platform::{
+    EngineHelperProcess, EngineHelperSpec, FileRemovedIfExists, NativeBackendSupport,
+};
 use crate::storage::fs::{ProcessFs, RegularFile, Timeout};
 use crate::storage::image::GuestImage;
 use crate::storage::ssh::SshConfig;
@@ -61,7 +63,7 @@ impl EngineStartup {
         if let Some(owner) = owner {
             owner.check()?;
         }
-        Platform::require_native_backend()?;
+        NativeBackendSupport::try_from(())?;
         let mut settings = self.settings.clone();
         SettingsIo::validate(&mut settings)?;
         let preparation = Preparation::new(owner).watch(&settings.directory)?;
@@ -84,13 +86,14 @@ impl EngineStartup {
         self.prepare_for(&preparation)?;
         let log = RegularFile::new(SettingsPaths::from(&settings).log).open_append()?;
         let helper = ProcessFs::new(&settings.directory).named_helper(helper, "")?;
-        let mut child = Platform::spawn_engine_helper(
-            &helper,
-            &settings,
-            owner.map(|owner| owner.scope.as_path()),
+        let mut child = EngineHelperProcess::try_from(EngineHelperSpec {
+            helper: &helper,
+            settings: &settings,
+            owner_scope: owner.map(|owner| owner.scope.as_path()),
             log,
-            || preparation.check(),
-        )?;
+            check: || preparation.check(),
+        })?
+        .0;
         let result = wait.wait_ready(Some(&mut child), &preparation);
         wait.finish_launch(child, result)
     }
@@ -130,7 +133,7 @@ impl ReadinessWait {
                 )));
             }
             if status.docker_ready {
-                Platform::remove_file_if_exists(&self.settings.directory.join("data.new"))?;
+                FileRemovedIfExists::try_from(self.settings.directory.join("data.new").as_path())?;
                 return Ok(status);
             }
             if let Some(child) = child.as_deref_mut()

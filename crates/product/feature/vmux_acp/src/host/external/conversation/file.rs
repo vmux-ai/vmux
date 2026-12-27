@@ -8,7 +8,7 @@ use vmux_contract::session::history::{Boundary as HistoryBoundary, FileFacts, Re
 
 use super::ReadResult;
 use crate::host::external::{BoundedLines, PROVIDER_LINE_LIMIT};
-use crate::platform::{AcpPlatform, Host};
+use crate::platform::FileIdentity;
 
 pub(crate) struct FileConversation {
     path: PathBuf,
@@ -249,7 +249,7 @@ impl FileCursor {
     }
 
     fn identity(&self, path: &Path) -> Result<String, String> {
-        Host::file_identity(path, &self.metadata)
+        FileIdentity::try_from((path, &self.metadata)).map(|identity| identity.0)
     }
 
     fn seek_start(&mut self, position: u64) -> Result<(), String> {

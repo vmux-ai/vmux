@@ -15,7 +15,7 @@ use vmux_process::ProcessRuntime;
 use super::protocol::{AcpProjectionSenders, AcpStderrTail, PromptCompletion};
 use super::terminal::AcpTerminals;
 use crate::acp::workspace::WorkspaceLocation;
-use crate::platform::{AcpPlatform, Host};
+use crate::platform::PathSeparator;
 
 pub(crate) type AcpProcesses = ProcessRuntime;
 
@@ -170,7 +170,7 @@ impl AcpEnvState {
         if !env.iter().any(|(key, _)| key.eq_ignore_ascii_case("PATH"))
             && let Some(dir) = self.sidecar_dir.lock().unwrap().clone()
         {
-            let sep = Host::path_separator();
+            let sep = PathSeparator::from(()).0;
             let dir_text = dir.to_string_lossy().into_owned();
             let existing = vmux_path::Executable::system_path_env()
                 .map(|value| value.to_string_lossy().into_owned())

@@ -8,7 +8,7 @@ use bevy_ecs::system::Command;
 use vmux_ecs::Order;
 
 use super::fold_preferences::FileId;
-use crate::platform::{EditorPlatform, Host};
+use crate::platform::FileModifiedAt;
 
 #[derive(Component)]
 #[component(storage = "SparseSet")]
@@ -145,9 +145,8 @@ impl Buffers<'_, '_> {
             return;
         };
         let path = edit.core.buffer.path.clone();
-        let modified = Host::modified_at(&path);
-        let mut entries = Vec::new();
-        let mut existing = None;
+        let modified = FileModifiedAt::from(path.as_path()).0;
+        let (mut entries, mut existing) = (Vec::new(), None);
         if let Ok(children) = self.children.get(owner) {
             for entity in children.iter() {
                 let Ok((file, order, edit, _)) = self.buffers.get(entity) else {
@@ -248,7 +247,7 @@ impl Buffers<'_, '_> {
             }
         }
         let (entity, dirty, modified) = selected?;
-        if !dirty && modified != Host::modified_at(path) {
+        if !dirty && modified != FileModifiedAt::from(path).0 {
             self.commands.entity(entity).despawn();
             return None;
         }

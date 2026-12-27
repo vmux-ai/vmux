@@ -1,16 +1,18 @@
-use std::process::{Command, Output, Stdio};
-use std::time::Duration;
+use std::process::{Command, Stdio};
 
-use super::LspPlatform;
+use super::{LinterOutput, LinterRunSpec, LspServerCommand, LspServerCommandSpec};
 
-pub(crate) struct Host;
+impl From<LspServerCommandSpec<'_>> for LspServerCommand {
+    fn from(spec: LspServerCommandSpec<'_>) -> Self {
+        let _ = (spec.path_env, spec.env);
+        let mut command = Command::new(spec.program);
+        command.args(spec.args);
+        Self(command)
+    }
+}
 
-impl LspPlatform for Host {
-    fn run_linter_command(
-        mut command: Command,
-        _timeout: Duration,
-        _max_output_bytes: usize,
-    ) -> Option<Output> {
-        command.stdin(Stdio::null()).output().ok()
+impl From<LinterRunSpec> for LinterOutput {
+    fn from(mut spec: LinterRunSpec) -> Self {
+        Self(spec.command.stdin(Stdio::null()).output().ok())
     }
 }

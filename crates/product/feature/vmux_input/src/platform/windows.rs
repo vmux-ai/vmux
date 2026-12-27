@@ -9,7 +9,6 @@ use vmux_api::input::KeyModifiers;
 use vmux_ecs::UnixMillis;
 use vmux_ecs::time::Clock;
 
-use super::InputPlatform;
 use super::codec::{
     ClampedDoubleClickMs, InputKeyboardLayout, WIN32_VK_CONTROL, WIN32_VK_LWIN, WIN32_VK_MENU,
     WIN32_VK_RWIN, WIN32_VK_SHIFT, Win32DoubleClickTime, Win32KeyStateSample,
@@ -19,7 +18,7 @@ use crate::keyboard::{
     KeyboardEffect, KeyboardInitializeSet, KeyboardPress, KeyboardPublishSet, KeyboardRouteSet,
     KeyboardStream, KeyboardSuppression,
 };
-use crate::{NativeKey, NativeKeyInput};
+use crate::{InputEnvironment, NativeKey, NativeKeyInput};
 
 #[link(name = "user32")]
 unsafe extern "system" {
@@ -28,10 +27,11 @@ unsafe extern "system" {
     fn GetDoubleClickTime() -> u32;
 }
 
-pub(crate) struct Host;
+#[derive(Clone, Copy)]
+struct WindowsCurrentModifiers(KeyModifiers);
 
-impl InputPlatform for Host {
-    fn current_modifiers() -> KeyModifiers {
+impl From<()> for WindowsCurrentModifiers {
+    fn from((): ()) -> Self {
         let sample = unsafe {
             Win32KeyStateSample {
                 ctrl: GetKeyState(WIN32_VK_CONTROL),
@@ -41,21 +41,20 @@ impl InputPlatform for Host {
                 rwin: GetKeyState(WIN32_VK_RWIN),
             }
         };
-        KeyModifiers::from(sample)
+        Self(KeyModifiers::from(sample))
     }
+}
 
-    fn keyboard_layout() -> InputKeyboardLayout {
+impl From<()> for InputEnvironment {
+    fn from((): ()) -> Self {
         let handle = unsafe { GetKeyboardLayout(0) };
-        InputKeyboardLayout::from(Win32KeyboardLayoutHandle(handle))
-    }
-
-    fn double_click_interval_ms() -> u32 {
         let raw = unsafe { GetDoubleClickTime() };
-        ClampedDoubleClickMs::from(Win32DoubleClickTime(raw)).0
-    }
-
-    fn primary_modifier_is_super() -> bool {
-        false
+        Self {
+            layout: InputKeyboardLayout::from(Win32KeyboardLayoutHandle(handle)),
+            double_click_interval_ms: ClampedDoubleClickMs::from(Win32DoubleClickTime(raw)).0,
+            primary_modifier_is_super: false,
+            modifiers: WindowsCurrentModifiers::from(()).0,
+        }
     }
 }
 
@@ -89,7 +88,7 @@ fn bridge(
         raw_keys.clear();
         return;
     };
-    let modifiers = Host::current_modifiers();
+    let modifiers = WindowsCurrentModifiers::from(()).0;
     let observed_at = clock
         .as_deref()
         .map_or_else(|| Clock::real().now(), |clock| clock.now());

@@ -1,9 +1,9 @@
 use std::process::Command;
 
-use crate::platform::WorkflowPlatform;
+use super::WorkflowProcessGroup;
 
-pub(crate) struct Host;
-
-impl WorkflowPlatform for Host {
-    fn configure_process_group(_cmd: &mut Command) {}
+impl From<&mut Command> for WorkflowProcessGroup {
+    fn from(_cmd: &mut Command) -> Self {
+        Self(())
+    }
 }

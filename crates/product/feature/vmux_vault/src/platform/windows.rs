@@ -7,7 +7,11 @@ use std::ptr;
 use ring::rand::{SecureRandom, SystemRandom};
 use zeroize::Zeroizing;
 
-use super::{VaultEnvConfig, VaultKeyPlatform, VaultPlatform, WindowsCloudRoots};
+use super::{
+    CloudStorageQuery, CreatedSymlink, CreatedVaultKeyContext, FileMode, GeneratedVaultKey,
+    HostDeviceName, SymlinkTarget, VaultEnvConfig, VaultKeyContext, VaultKeyObserved, VaultKeyRead,
+    VaultKeyWritten, WindowsCloudRoots,
+};
 use crate::storage::keys::{KeyWriteReceipt, LOCKED, VaultCredentialTarget, VaultKeyBlob};
 
 const CRED_TYPE_GENERIC: u32 = 1;
@@ -173,26 +177,32 @@ impl WindowsEnvVar {
     }
 }
 
-pub(crate) struct Platform;
-
-impl VaultPlatform for Platform {
-    fn file_mode(metadata: &Metadata) -> u32 {
-        if metadata.permissions().readonly() {
+impl From<&Metadata> for FileMode {
+    fn from(metadata: &Metadata) -> Self {
+        Self(if metadata.permissions().readonly() {
             0o444
         } else {
             0o644
-        }
+        })
     }
+}
 
-    fn symlink_target(path: &Path) -> Result<Vec<u8>, String> {
+impl TryFrom<&Path> for SymlinkTarget {
+    type Error = String;
+
+    fn try_from(path: &Path) -> Result<Self, String> {
         let target = std::fs::read_link(path).map_err(|error| error.to_string())?;
         let text = target
             .to_str()
             .ok_or_else(|| "Vault symlink target is not valid UTF-8".to_string())?;
-        Ok(text.replace('\\', "/").into_bytes())
+        Ok(Self(text.replace('\\', "/").into_bytes()))
     }
+}
 
-    fn create_symlink(path: &Path, target: &[u8]) -> Result<(), String> {
+impl TryFrom<(&Path, &[u8])> for CreatedSymlink {
+    type Error = String;
+
+    fn try_from((path, target): (&Path, &[u8])) -> Result<Self, String> {
         let target_str = std::str::from_utf8(target)
             .map_err(|_| "Vault symlink target is not valid UTF-8".to_string())?;
         let normalized = target_str.replace('/', r"\");
@@ -206,19 +216,25 @@ impl VaultPlatform for Platform {
         } else {
             std::os::windows::fs::symlink_file(target_path, path)
         };
-        result.map_err(|error| error.to_string())
+        result.map(Self).map_err(|error| error.to_string())
     }
+}
 
-    fn hostname() -> Option<String> {
-        WindowsEnvVar("COMPUTERNAME")
-            .read_string()
-            .or_else(|| WindowsEnvVar("HOSTNAME").read_string())
-            .map(|device| device.trim().to_string())
-            .filter(|device| !device.is_empty())
+impl From<()> for HostDeviceName {
+    fn from((): ()) -> Self {
+        Self(
+            WindowsEnvVar("COMPUTERNAME")
+                .read_string()
+                .or_else(|| WindowsEnvVar("HOSTNAME").read_string())
+                .map(|device| device.trim().to_string())
+                .filter(|device| !device.is_empty()),
+        )
     }
+}
 
-    fn read_env_config() -> VaultEnvConfig {
-        VaultEnvConfig {
+impl From<()> for VaultEnvConfig {
+    fn from((): ()) -> Self {
+        Self {
             home_dir: vmux_path::UserHome::current().map(PathBuf::from),
             onedrive: WindowsEnvVar("OneDrive").read_os().map(PathBuf::from),
             onedrive_commercial: WindowsEnvVar("OneDriveCommercial")
@@ -229,68 +245,72 @@ impl VaultPlatform for Platform {
                 .map(PathBuf::from),
         }
     }
+}
 
-    fn cloud_storage_roots(provider: &str, env: &VaultEnvConfig) -> Vec<PathBuf> {
-        let roots = WindowsCloudRoots {
-            home: env.home_dir.clone(),
-            onedrive: env.onedrive.clone(),
-            onedrive_commercial: env.onedrive_commercial.clone(),
-            onedrive_consumer: env.onedrive_consumer.clone(),
-        };
-        roots
-            .candidates(provider)
+impl From<CloudStorageQuery<'_>> for Vec<PathBuf> {
+    fn from(CloudStorageQuery(provider, env): CloudStorageQuery<'_>) -> Self {
+        Vec::from(WindowsCloudRoots(provider, env))
             .into_iter()
             .filter(|root| root.is_dir())
             .collect()
     }
 }
 
-impl VaultKeyPlatform for Platform {
-    type Context = WindowsKeyContext;
-
-    fn create_key_context(_application_data: PathBuf) -> Self::Context {
-        WindowsKeyContext {
+impl From<PathBuf> for CreatedVaultKeyContext {
+    fn from(_application_data: PathBuf) -> Self {
+        Self(WindowsKeyContext {
             service: vmux_profile::Product::keychain_service().to_string(),
-        }
+        })
     }
+}
 
-    fn read_key(context: &Self::Context, vault_id: &str) -> Result<Zeroizing<Vec<u8>>, String> {
+impl TryFrom<(&VaultKeyContext, &str)> for VaultKeyRead {
+    type Error = String;
+
+    fn try_from((context, vault_id): (&VaultKeyContext, &str)) -> Result<Self, String> {
         let store = WindowsCredentialStore::for_vault(&context.service, vault_id)?;
         let raw = store.read_raw()?.ok_or_else(|| LOCKED.to_string())?;
-        VaultKeyBlob::try_from(raw.as_slice())?.key_for(vault_id)
+        VaultKeyBlob::try_from(raw.as_slice())?
+            .key_for(vault_id)
+            .map(Self)
     }
+}
 
-    fn observe_key(
-        context: &Self::Context,
-        vault_id: &str,
-    ) -> Result<Option<Zeroizing<Vec<u8>>>, String> {
+impl TryFrom<(&VaultKeyContext, &str)> for VaultKeyObserved {
+    type Error = String;
+
+    fn try_from((context, vault_id): (&VaultKeyContext, &str)) -> Result<Self, String> {
         let store = WindowsCredentialStore::for_vault(&context.service, vault_id)?;
         let Some(raw) = store.read_raw()? else {
-            return Ok(None);
+            return Ok(Self(None));
         };
         VaultKeyBlob::try_from(raw.as_slice())?
             .key_for(vault_id)
-            .map(Some)
+            .map(|key| Self(Some(key)))
     }
+}
 
-    fn generate_key(len: usize) -> Result<Zeroizing<Vec<u8>>, String> {
+impl TryFrom<usize> for GeneratedVaultKey {
+    type Error = String;
+
+    fn try_from(len: usize) -> Result<Self, String> {
         let mut key = Zeroizing::new(vec![0_u8; len]);
         SystemRandom::new()
             .fill(&mut key)
             .map_err(|_| "failed to generate Vault encryption key".to_string())?;
-        Ok(key)
+        Ok(Self(key))
     }
+}
 
-    fn write_key(
-        context: &Self::Context,
-        vault_id: &str,
-        key: &[u8],
-    ) -> Result<KeyWriteReceipt, String> {
+impl TryFrom<(&VaultKeyContext, &str, &[u8])> for VaultKeyWritten {
+    type Error = String;
+
+    fn try_from((context, vault_id, key): (&VaultKeyContext, &str, &[u8])) -> Result<Self, String> {
         let mut store = WindowsCredentialStore::for_vault(&context.service, vault_id)?;
         let blob = VaultKeyBlob::new(vault_id, key)?;
         let encoded = Zeroizing::<Vec<u8>>::from(&blob);
         let created = store.read_raw()?.is_none();
         store.write_raw(&encoded)?;
-        Ok(KeyWriteReceipt { created })
+        Ok(Self(KeyWriteReceipt { created }))
     }
 }

@@ -2,7 +2,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use crate::platform::{Platform, VmPlatform};
+use crate::platform::{UnixHttpRequest, UnixHttpResponse};
 
 #[derive(Clone)]
 pub(crate) struct UnixHttp {
@@ -36,7 +36,14 @@ impl UnixHttp {
     }
 
     fn request(&self, method: &str, path: &str, body: &[u8]) -> io::Result<Response> {
-        let bytes = Platform::unix_http_exchange(&self.socket, self.timeout, method, path, body)?;
+        let bytes = UnixHttpResponse::try_from(UnixHttpRequest {
+            socket: &self.socket,
+            timeout: self.timeout,
+            method,
+            path,
+            body,
+        })?
+        .0;
         Response::try_from(bytes)
     }
 }

@@ -11,7 +11,7 @@ use vmux_ecs::{
 };
 use vmux_window::dialog::{FolderPickOutcome, FolderPickSpec};
 
-use crate::platform::{Platform, VaultPlatform};
+use crate::platform::CloudStorageQuery;
 use crate::state::{
     VaultAuthorization, VaultConnectCloudRequest, VaultConnectGithubRequest,
     VaultCreateRecoveryKeyRequest, VaultGenerateRecoveryKeyRequest,
@@ -311,7 +311,7 @@ fn connect_cloud(
     };
     for (entity, request) in &operations {
         let provider = request.0.provider.clone();
-        let roots = Platform::cloud_storage_roots(&provider, &env_config);
+        let roots = Vec::from(CloudStorageQuery(provider.as_str(), env_config.as_ref()));
         commands.entity(namespace).remove::<VaultStatusProjection>();
         commands.entity(entity).remove::<ReadyVaultOperation>();
         match roots.as_slice() {

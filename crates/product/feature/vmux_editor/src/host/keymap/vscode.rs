@@ -1,6 +1,6 @@
 use crate::edit::command::{EditCommand, Motion, Operator, Target};
 use crate::keymap::KeyInput;
-use crate::platform::{EditorPlatform, Host};
+use crate::platform::VscodePlatformChord;
 
 use EditCommand::*;
 
@@ -12,7 +12,7 @@ impl VscodeKey<'_> {
         if k.key == "Escape" {
             return vec![CollapseCarets];
         }
-        if let Some(commands) = Host::vscode_platform_chord(k) {
+        if let Some(commands) = VscodePlatformChord::from(k).0 {
             return commands;
         }
         if k.key == "Delete" && k.mods.word() {

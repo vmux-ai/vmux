@@ -1,18 +1,13 @@
 #[cfg(target_os = "linux")]
 use std::path::PathBuf;
-#[cfg(target_os = "linux")]
-use std::time::Instant;
 
 #[cfg(target_os = "linux")]
-use super::TerminalPlatform;
+use super::{DefaultShell, SamplerDiscovered, SamplerNeedsDiscovery, SamplerSnapshotRequest};
 #[cfg(target_os = "linux")]
 use crate::host::process_sampler::ProcessSnapshot;
 
 mod proc_codec;
 mod proc_fs;
-
-#[cfg(target_os = "linux")]
-pub(crate) struct Host;
 
 #[cfg(target_os = "linux")]
 pub(crate) struct LinuxProcessSamplerBackend(proc_fs::ProcTreeSampler);
@@ -35,29 +30,37 @@ impl Default for LinuxProcessSamplerBackend {
 }
 
 #[cfg(target_os = "linux")]
-impl TerminalPlatform for Host {
-    type ProcessSamplerBackend = LinuxProcessSamplerBackend;
-
-    fn default_shell() -> String {
-        crate::host::cli::TerminalEnvConfig::from(crate::host::cli::ProcessTerminalEnv)
-            .shell
-            .unwrap_or_else(|| "/bin/sh".to_string())
+impl From<()> for DefaultShell {
+    fn from((): ()) -> Self {
+        Self(
+            crate::host::cli::TerminalEnvConfig::from(crate::host::cli::ProcessTerminalEnv)
+                .shell
+                .unwrap_or_else(|| "/bin/sh".to_string()),
+        )
     }
+}
 
-    fn needs_initial_discovery(backend: &Self::ProcessSamplerBackend) -> bool {
-        backend.0.needs_initial_discovery()
+#[cfg(target_os = "linux")]
+impl From<&LinuxProcessSamplerBackend> for SamplerNeedsDiscovery {
+    fn from(backend: &LinuxProcessSamplerBackend) -> Self {
+        Self(backend.0.needs_initial_discovery())
     }
+}
 
-    fn discover(backend: &mut Self::ProcessSamplerBackend) {
+#[cfg(target_os = "linux")]
+impl From<&mut LinuxProcessSamplerBackend> for SamplerDiscovered {
+    fn from(backend: &mut LinuxProcessSamplerBackend) -> Self {
         backend.0.discover();
+        Self(())
     }
+}
 
-    fn snapshot(
-        backend: &mut Self::ProcessSamplerBackend,
-        service_roots: Vec<u32>,
-        tree_limit: usize,
-        now: Instant,
-    ) -> ProcessSnapshot {
-        backend.0.snapshot(service_roots, tree_limit, now)
+#[cfg(target_os = "linux")]
+impl From<SamplerSnapshotRequest<'_>> for ProcessSnapshot {
+    fn from(request: SamplerSnapshotRequest<'_>) -> Self {
+        request
+            .backend
+            .0
+            .snapshot(request.service_roots, request.tree_limit, request.now)
     }
 }

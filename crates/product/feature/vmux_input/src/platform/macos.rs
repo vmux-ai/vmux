@@ -13,9 +13,10 @@ use bevy_winit::{EventLoopProxyWrapper, WINIT_WINDOWS, WinitUserEvent};
 use objc2::{MainThreadMarker, rc::Retained, runtime::AnyObject};
 use objc2_app_kit::{NSApp, NSEvent, NSEventMask, NSEventModifierFlags, NSEventType, NSView};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+use vmux_api::input::KeyModifiers;
 use vmux_ecs::UnixMillis;
 
-use super::InputPlatform;
+use super::NativeWindowHandles;
 use super::codec::{
     ClampedDoubleClickMs, InputDisplayBackend, InputKeyboardLayout, MacosDoubleClickSeconds,
 };
@@ -24,44 +25,40 @@ use crate::keyboard::{
     KeyboardStream, KeyboardSuppression,
 };
 use crate::pointer::PointerState;
-use crate::{NativeKey, NativeKeyInput};
+use crate::{InputEnvironment, NativeKey, NativeKeyInput};
 use keycode::MacosKeyCode;
 use pointer::MacosNativeWindows;
 
 mod keycode;
 mod pointer;
 
-pub(crate) struct Host;
-
-impl InputPlatform for Host {
-    fn current_modifiers() -> vmux_api::input::KeyModifiers {
+impl From<()> for InputEnvironment {
+    fn from((): ()) -> Self {
         let flags = NSEvent::modifierFlags_class();
-        vmux_api::input::KeyModifiers {
-            ctrl: flags.contains(NSEventModifierFlags::Control),
-            shift: flags.contains(NSEventModifierFlags::Shift),
-            alt: flags.contains(NSEventModifierFlags::Option),
-            super_key: flags.contains(NSEventModifierFlags::Command),
+        Self {
+            layout: InputKeyboardLayout {
+                layout: "us".to_string(),
+                backend: InputDisplayBackend::AppKit,
+                ..Default::default()
+            },
+            double_click_interval_ms: ClampedDoubleClickMs::from(MacosDoubleClickSeconds(
+                NSEvent::doubleClickInterval(),
+            ))
+            .0,
+            primary_modifier_is_super: true,
+            modifiers: KeyModifiers {
+                ctrl: flags.contains(NSEventModifierFlags::Control),
+                shift: flags.contains(NSEventModifierFlags::Shift),
+                alt: flags.contains(NSEventModifierFlags::Option),
+                super_key: flags.contains(NSEventModifierFlags::Command),
+            },
         }
     }
+}
 
-    fn keyboard_layout() -> InputKeyboardLayout {
-        InputKeyboardLayout {
-            layout: "us".to_string(),
-            backend: InputDisplayBackend::AppKit,
-            ..Default::default()
-        }
-    }
-
-    fn double_click_interval_ms() -> u32 {
-        ClampedDoubleClickMs::from(MacosDoubleClickSeconds(NSEvent::doubleClickInterval())).0
-    }
-
-    fn primary_modifier_is_super() -> bool {
-        true
-    }
-
-    fn native_windows(windows: &Query<(Entity, &Window, &PointerState)>) -> Vec<(Entity, isize)> {
-        MacosNativeWindows::from(windows).0
+impl From<&Query<'_, '_, (Entity, &Window, &PointerState)>> for NativeWindowHandles {
+    fn from(windows: &Query<'_, '_, (Entity, &Window, &PointerState)>) -> Self {
+        Self(MacosNativeWindows::from(windows).0)
     }
 }
 
@@ -361,7 +358,7 @@ impl From<&NSEvent> for MacosKeyEvent {
                 .charactersIgnoringModifiers()
                 .map(|text| text.to_string())
                 .unwrap_or_default(),
-            modifiers: vmux_api::input::KeyModifiers {
+            modifiers: KeyModifiers {
                 ctrl: flags.contains(NSEventModifierFlags::Control),
                 shift: flags.contains(NSEventModifierFlags::Shift),
                 alt: flags.contains(NSEventModifierFlags::Option),

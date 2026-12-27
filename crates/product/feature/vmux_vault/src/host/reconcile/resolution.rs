@@ -6,13 +6,14 @@ use super::{
     ReconcileMerging, ReconcilePhase, ReconcileSession, RelativePath, RemoteFile, RequireValidRon,
     TextMergeTask,
 };
-use crate::platform::{Platform, VaultPlatform};
+use crate::platform::HostDeviceName;
 use crate::storage::{EntryKind, LocalEntry, SnapshotPath, VaultTextMerge};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use std::collections::BTreeSet;
 use std::path::Path;
 use std::task::Waker;
+use vmux_ecs::time::{CivilDateTime, FileTimestamp, Local, WallClock};
 use vmux_ecs::{JobWake, OperationTarget, TaskPoll};
 
 pub(super) struct ResolutionPlugin;
@@ -138,6 +139,33 @@ fn drain_text_merge(
     }
 }
 
+impl From<HostDeviceName> for ConflictLabel {
+    fn from(host: HostDeviceName) -> Self {
+        let device = host.0.unwrap_or_else(|| "device".to_string());
+        let cleaned = device
+            .chars()
+            .map(|character| {
+                if character.is_ascii_alphanumeric() || matches!(character, '-' | '_') {
+                    character
+                } else {
+                    '-'
+                }
+            })
+            .collect::<String>();
+        let trimmed = cleaned.trim_matches('-');
+        let label_host = if trimmed.is_empty() {
+            "device"
+        } else {
+            trimmed
+        };
+        Self(format!(
+            "{} {}",
+            label_host,
+            FileTimestamp(CivilDateTime::from(Local(WallClock)))
+        ))
+    }
+}
+
 fn request_conflict_label(
     sessions: Populated<
         (Entity, &VaultWake),
@@ -157,7 +185,9 @@ fn request_conflict_label(
         if !has_conflict {
             continue;
         }
-        let task = HostnameTask::from((wake, job_wake.as_deref(), Platform::conflict_label));
+        let task = HostnameTask::from((wake, job_wake.as_deref(), || {
+            ConflictLabel::from(HostDeviceName::from(())).0
+        }));
         commands.entity(session).insert(task);
     }
 }
