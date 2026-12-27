@@ -19,7 +19,7 @@ use routes::NavigationSnapshotRoute;
 use routes::{
     SnapshotResponseRoute, SnapshotRouteQueries, SnapshotRouteReplies, SnapshotRouteTarget,
 };
-use vmux_webview::dom_snapshot::{RawSnapshot, Snapshot};
+use vmux_page::webview::dom_snapshot::{RawSnapshot, Snapshot};
 
 mod pending_nav;
 mod routes;

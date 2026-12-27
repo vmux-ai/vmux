@@ -12,7 +12,9 @@ use vmux_ecs::layout::surface::LayoutCef;
 use vmux_ecs::layout::window::{VmuxWindow, WindowHierarchy};
 use vmux_ecs::page::HostsPage;
 use vmux_flex::prelude::{ComputedNode, Display, LayoutSystems, Node, Visibility};
-use vmux_webview::{PublishedWindowDragRegions, WindowDragRegion};
+use vmux_page::webview::{
+    ClippedDragRegion, DragRegionHit, PublishedWindowDragRegions, WindowDragRegion,
+};
 
 use crate::host::LayoutPointerCapture;
 
@@ -107,15 +109,15 @@ impl WindowDragRegions<'_, '_> {
         {
             return None;
         }
-        WindowDragRegion::from_clipped(
-            reported.left,
-            reported.top,
-            reported.width,
-            reported.height,
-            rect.min(),
-            rect.max(),
-            rect.scale(),
-        )
+        Option::<WindowDragRegion>::from(ClippedDragRegion {
+            left: reported.left,
+            top: reported.top,
+            width: reported.width,
+            height: reported.height,
+            bounds_min: rect.min(),
+            bounds_max: rect.max(),
+            scale: rect.scale(),
+        })
     }
 
     fn blocked(&self, window: Entity) -> bool {
@@ -161,7 +163,7 @@ impl WindowDragRegions<'_, '_> {
                     let Some(region) = WindowDragRegions::from_report(report, *viewport) else {
                         continue;
                     };
-                    if !region.contains(position.x, position.y) {
+                    if !bool::from(DragRegionHit(region, position.x, position.y)) {
                         continue;
                     }
                     if report.blocked {
@@ -214,6 +216,7 @@ mod tests {
     use super::*;
     use bevy_ecs::system::RunSystemOnce;
     use vmux_ecs::layout::window::WindowHost;
+    use vmux_page::webview::DragPointQuery;
 
     struct HeaderNode;
 
@@ -247,9 +250,9 @@ mod tests {
         assert_eq!(region.top_px, 16.0);
         assert_eq!(region.right_px, 1400.0);
         assert_eq!(region.bottom_px, 96.0);
-        assert!(region.contains(700.0, 20.0));
-        assert!(!region.contains(599.0, 20.0));
-        assert!(!region.contains(700.0, 97.0));
+        assert!(bool::from(DragRegionHit(region, 700.0, 20.0)));
+        assert!(!bool::from(DragRegionHit(region, 599.0, 20.0)));
+        assert!(!bool::from(DragRegionHit(region, 700.0, 97.0)));
     }
 
     #[test]
@@ -271,7 +274,7 @@ mod tests {
         .expect("region");
 
         assert_eq!(region.right_px, 1000.0);
-        assert!(!region.contains(1001.0, 20.0));
+        assert!(!bool::from(DragRegionHit(region, 1001.0, 20.0)));
     }
 
     #[test]
@@ -394,15 +397,9 @@ mod tests {
             )],
         };
 
-        assert!(WindowDragRegion::contains_point(
-            &regions, window, 50.0, 20.0
-        ));
-        assert!(!WindowDragRegion::contains_point(
-            &regions, window, 200.0, 20.0
-        ));
-        assert!(WindowDragRegion::contains_point(
-            &regions, window, 400.0, 20.0
-        ));
+        assert!(bool::from(DragPointQuery(&regions, window, 50.0, 20.0)));
+        assert!(!bool::from(DragPointQuery(&regions, window, 200.0, 20.0)));
+        assert!(bool::from(DragPointQuery(&regions, window, 400.0, 20.0)));
     }
 
     #[test]
@@ -464,12 +461,8 @@ mod tests {
             .single(app.world())
             .expect("single PublishedWindowDragRegions")
             .clone();
-        assert!(!WindowDragRegion::contains_point(
-            &published, first, 50.0, 20.0
-        ));
-        assert!(WindowDragRegion::contains_point(
-            &published, second, 50.0, 20.0
-        ));
+        assert!(!bool::from(DragPointQuery(&published, first, 50.0, 20.0)));
+        assert!(bool::from(DragPointQuery(&published, second, 50.0, 20.0)));
         app.world_mut().entity_mut(overlay).remove::<ChildOf>();
         app.update();
         let allowed = app
@@ -488,11 +481,7 @@ mod tests {
             .single(app.world())
             .expect("single PublishedWindowDragRegions")
             .clone();
-        assert!(!WindowDragRegion::contains_point(
-            &published, first, 50.0, 20.0
-        ));
-        assert!(!WindowDragRegion::contains_point(
-            &published, second, 50.0, 20.0
-        ));
+        assert!(!bool::from(DragPointQuery(&published, first, 50.0, 20.0)));
+        assert!(!bool::from(DragPointQuery(&published, second, 50.0, 20.0)));
     }
 }

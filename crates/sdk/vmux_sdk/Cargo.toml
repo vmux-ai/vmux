@@ -71,7 +71,7 @@ display = ["ecs", "dep:vmux_display"]
 hotkey = ["ecs", "dep:vmux_hotkey"]
 shell = ["ecs", "jobs", "dep:vmux_shell"]
 flag = ["ecs", "dep:vmux_flag"]
-webview = ["ecs", "dep:vmux_webview"]
+webview = ["ecs", "page", "vmux_page/webview"]
 inspect = ["ecs", "dep:vmux_inspect"]
 power = ["ecs", "dep:vmux_power"]
 acl = ["ecs", "dep:vmux_acl"]
@@ -80,7 +80,7 @@ autostart = ["ecs", "dep:vmux_autostart"]
 update = ["ecs", "dep:vmux_update"]
 notify = ["ecs", "jobs", "dep:vmux_notify"]
 tray = ["ecs", "dep:vmux_tray"]
-bridge = ["ecs", "dep:vmux_bridge"]
+bridge = ["ecs", "page", "vmux_page/bridge"]
 db = ["ecs", "dep:vmux_db"]
 secret = ["ecs", "dep:vmux_secret"]
 typegen = ["dep:vmux_typegen"]
@@ -94,7 +94,6 @@ vmux_acl = { version = "=0.0.35", path = "../vmux_acl", optional = true }
 vmux_api = { version = "=0.0.35", path = "../vmux_api", features = ["bevy"], optional = true }
 vmux_artifact = { version = "=0.0.35", path = "../vmux_artifact", optional = true }
 vmux_autostart = { version = "=0.0.35", path = "../vmux_autostart", optional = true }
-vmux_bridge = { version = "=0.0.35", path = "../vmux_bridge", optional = true }
 vmux_capture = { version = "=0.0.35", path = "../vmux_capture", optional = true }
 vmux_channel = { version = "=0.0.35", path = "../vmux_channel", optional = true }
 vmux_crash = { version = "=0.0.35", path = "../vmux_crash", optional = true }
@@ -137,7 +136,6 @@ vmux_tui_dom = { version = "=0.0.35", path = "../vmux_tui_dom", optional = true 
 vmux_typegen = { version = "=0.0.35", path = "../vmux_typegen", optional = true }
 vmux_ui = { version = "=0.0.35", path = "../vmux_ui", default-features = false, optional = true }
 vmux_update = { version = "=0.0.35", path = "../vmux_update", optional = true }
-vmux_webview = { version = "=0.0.35", path = "../vmux_webview", optional = true }
 vmux_window = { version = "=0.0.35", path = "../vmux_window", optional = true }
 
 [dev-dependencies]

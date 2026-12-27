@@ -15,6 +15,7 @@ use vmux_ecs::layout::tab::{Layer as PresentationLayer, Tab};
 use vmux_ecs::layout::window::{VmuxWindow, WindowHost};
 use vmux_ecs::{KeyboardOwner, LastActivatedAt, PagePresented};
 use vmux_flex::prelude::*;
+use vmux_page::webview::{WindowedFrameHit, WindowedPageRectInput};
 
 use crate::tests::test_layout_settings_with_radius;
 use bevy_ecs::system::RunSystemOnce;
@@ -98,22 +99,6 @@ fn the_user_ring_outranks_an_agent_ring_on_the_same_pane() {
 
     let single = FocusRing::from((stack, &focused, 1, None, None, &settings, 1.0));
     assert_eq!(single.width, 0.0);
-}
-
-#[test]
-fn browser_created_after_layout_visibility_is_revealed_on_its_first_native_frame() {
-    assert!(WindowedFrameRect::needs_reveal(false, true, false));
-    assert!(!WindowedFrameRect::needs_reveal(false, false, false));
-    assert!(!WindowedFrameRect::needs_reveal(false, true, true));
-}
-
-#[test]
-fn windowed_visibility_uses_layout_state() {
-    assert!(WindowedFrameRect::is_visible(true, true, true, false));
-    assert!(WindowedFrameRect::is_visible(true, true, false, true));
-    assert!(!WindowedFrameRect::is_visible(false, true, true, true));
-    assert!(!WindowedFrameRect::is_visible(true, false, true, true));
-    assert!(!WindowedFrameRect::is_visible(true, true, false, false));
 }
 
 #[test]
@@ -535,17 +520,6 @@ fn recreated_inactive_windowed_page_is_hidden() {
 }
 
 #[test]
-fn windowed_page_keeps_single_pane_top_edge_flat_under_header() {
-    assert!(!WindowedFrameRect::all_corners(false, 1));
-}
-
-#[test]
-fn windowed_page_rounds_when_layout_hidden_or_split() {
-    assert!(WindowedFrameRect::all_corners(true, 1));
-    assert!(WindowedFrameRect::all_corners(false, 2));
-}
-
-#[test]
 fn single_pane_windowed_frame_matches_header_edges_without_side_gaps() {
     let pane = WindowedFrameRect {
         left: 60.2,
@@ -560,7 +534,11 @@ fn single_pane_windowed_frame_matches_header_edges_without_side_gaps() {
         height: 84.2,
     };
 
-    let frame = WindowedFrameRect::for_page(pane, Some(header), 1);
+    let frame = WindowedFrameRect::from(WindowedPageRectInput {
+        pane,
+        header: Some(header),
+        visible_pane_count: 1,
+    });
 
     assert_eq!(
         frame,
@@ -588,7 +566,11 @@ fn split_pane_windowed_frame_keeps_the_gap_the_layout_gave_it() {
         height: 72.2,
     };
 
-    let frame = WindowedFrameRect::for_page(pane, Some(header), 2);
+    let frame = WindowedFrameRect::from(WindowedPageRectInput {
+        pane,
+        header: Some(header),
+        visible_pane_count: 2,
+    });
 
     assert_eq!(
         frame,
@@ -610,10 +592,13 @@ fn windowed_frame_hit_test_uses_physical_page_bounds() {
         height: 300.0,
     };
 
-    assert!(frame.contains(Vec2::new(100.0, 50.0)));
-    assert!(frame.contains(Vec2::new(500.0, 350.0)));
-    assert!(!frame.contains(Vec2::new(99.0, 200.0)));
-    assert!(!frame.contains(Vec2::new(300.0, 351.0)));
+    assert!(bool::from(WindowedFrameHit(frame, Vec2::new(100.0, 50.0))));
+    assert!(bool::from(WindowedFrameHit(frame, Vec2::new(500.0, 350.0))));
+    assert!(!bool::from(WindowedFrameHit(frame, Vec2::new(99.0, 200.0))));
+    assert!(!bool::from(WindowedFrameHit(
+        frame,
+        Vec2::new(300.0, 351.0)
+    )));
 }
 
 #[test]

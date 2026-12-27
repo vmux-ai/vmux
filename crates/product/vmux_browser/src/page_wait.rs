@@ -12,7 +12,7 @@ use crate::page_backend::{
 };
 use crate::scroll::PageInteractionTargets;
 use crate::snapshot::LastSnapshotRefs;
-use vmux_webview::dom_snapshot::{RawSnapshot, Snapshot};
+use vmux_page::webview::dom_snapshot::{RawSnapshot, Snapshot};
 
 struct PageWaitPollDeadline;
 

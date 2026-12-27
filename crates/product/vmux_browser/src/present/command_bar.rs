@@ -12,7 +12,7 @@ use vmux_contract::overlay::{OverlayState, WindowOverlay};
 use vmux_ecs::KeyboardOwner;
 use vmux_ecs::layout::window::FocusedWindow;
 use vmux_flex::prelude::{Display, Node, Visibility};
-use vmux_webview::WindowedPageFrames;
+use vmux_page::webview::WindowedPageFrames;
 
 pub(super) struct CommandBarPresentationPlugin;
 
@@ -161,7 +161,7 @@ impl CommandBarWindowedSync<'_, '_> {
             .frames
             .iter()
             .next()
-            .and_then(|frames| frames.0.bounds());
+            .and_then(|frames| Option::<WindowedFrameRect>::from(&frames.0));
         let Some(frame) = CommandBarWindowedFrame::compute(
             window.resolution.physical_width() as f32,
             window.resolution.physical_height() as f32,

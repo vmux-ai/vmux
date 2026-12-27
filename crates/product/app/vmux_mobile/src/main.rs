@@ -14,6 +14,7 @@ use dioxus::prelude::*;
 use objc2_ui_kit::{UITraitCollection, UIUserInterfaceStyle};
 use vmux_ecs::JobWake;
 use vmux_ecs::channel::{ChannelSet, ChannelWake};
+use vmux_page::bridge::BridgePlugin;
 use vmux_profile::RemoteAppPaths;
 use vmux_profile::driver::logging::{PanicHook, RollingLog};
 use vmux_remote::client::{
@@ -64,7 +65,7 @@ impl Plugin for MobilePlugin {
             .add_plugins((
                 vmux_ecs::ErrorHandlerPlugin::default(),
                 vmux_inspect::InspectProbePlugin,
-                vmux_bridge::BridgePlugin,
+                BridgePlugin,
                 RemoteClientDomainPlugin,
                 RemoteClientIoPlugin,
                 MobileQrPlugin,

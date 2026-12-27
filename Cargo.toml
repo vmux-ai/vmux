@@ -132,7 +132,6 @@ rfd = "0.17"
 rkyv = { version = "0.8", features = ["alloc"] }
 uuid = { version = "1", features = ["v4", "serde", "js"] }
 vmux_dialog = { version = "=0.0.35", path = "crates/sdk/vmux_dialog" }
-vmux_webview = { version = "=0.0.35", path = "crates/sdk/vmux_webview" }
 
 quinn = { version = "0.11", default-features = false, features = [
     "runtime-tokio",
@@ -147,7 +146,6 @@ vmux_shell = { version = "=0.0.35", path = "crates/sdk/vmux_shell" }
 vmux_flag = { version = "=0.0.35", path = "crates/sdk/vmux_flag" }
 vmux_acl = { version = "=0.0.35", path = "crates/sdk/vmux_acl" }
 vmux_autostart = { version = "=0.0.35", path = "crates/sdk/vmux_autostart" }
-vmux_bridge = { version = "=0.0.35", path = "crates/sdk/vmux_bridge" }
 vmux_crash = { version = "=0.0.35", path = "crates/sdk/vmux_crash" }
 vmux_db = { version = "=0.0.35", path = "crates/sdk/vmux_db" }
 vmux_deeplink = { version = "=0.0.35", path = "crates/sdk/vmux_deeplink" }

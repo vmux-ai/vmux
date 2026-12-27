@@ -14,8 +14,8 @@ use crate::page_backend::{
     PageSnapshotDispatch,
 };
 use crate::scroll::PageInteractionTargets;
-use vmux_webview::dom_snapshot::{PageDigest, RawSnapshot};
-use vmux_webview::scripts::ScrollScript;
+use vmux_page::webview::dom_snapshot::{PageDigest, RawSnapshot};
+use vmux_page::webview::scripts::ScrollScript;
 
 struct PageReadDeadline;
 
@@ -240,7 +240,7 @@ fn step(
         if operation.initial_scroll_y.is_none() {
             operation.initial_scroll_y = raw.viewport.as_ref().map(|vp| vp.scroll_y);
         }
-        operation.digest.merge_snapshot(&raw);
+        operation.digest += &raw;
         if let Some(delta) = PageReadResponder::next_scroll_delta(&operation, &raw) {
             operation.last_scroll_y = raw.viewport.as_ref().map(|vp| vp.scroll_y);
             operation.step = operation.step.saturating_add(1);
@@ -335,7 +335,7 @@ fn cancel_missing(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use vmux_webview::dom_snapshot::{RawDomNode, RawViewport};
+    use vmux_page::webview::dom_snapshot::{RawDomNode, RawViewport};
 
     fn node(tag: &str, text: &str, attrs: Vec<(&str, &str)>) -> RawDomNode {
         RawDomNode {
@@ -409,9 +409,9 @@ mod tests {
             truncated: false,
         };
 
-        digest.merge_snapshot(&pass_one);
+        digest += &pass_one;
         assert_eq!(digest.coverage_pct, 50);
-        digest.merge_snapshot(&pass_two);
+        digest += &pass_two;
         assert_eq!(digest.steps_captured, 2);
         assert_eq!(digest.coverage_pct, 100);
         assert_eq!(digest.headings.len(), 2);

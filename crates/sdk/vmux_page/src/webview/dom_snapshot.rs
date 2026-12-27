@@ -1,6 +1,36 @@
+use std::ops::AddAssign;
+
 use serde::{Deserialize, Serialize};
 
+pub use Digest as PageDigest;
+pub use Heading as PageHeading;
+pub use Reference as PageReference;
+
 pub const NATIVE_DOM_SNAPSHOT_JS: &str = include_str!("native_dom_snapshot.js");
+
+const CONTENT_TAGS: &[&str] = &[
+    "p",
+    "li",
+    "blockquote",
+    "pre",
+    "code",
+    "article",
+    "main",
+    "section",
+    "td",
+    "th",
+    "dt",
+    "dd",
+    "figcaption",
+];
+
+const INTERACTIVE_TAGS: &[&str] = &[
+    "a", "button", "input", "select", "textarea", "option", "summary", "label",
+];
+
+const LANDMARK_TAGS: &[&str] = &[
+    "nav", "main", "header", "footer", "aside", "h1", "h2", "h3", "h4", "h5", "h6",
+];
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct RawDomNode {
@@ -9,6 +39,10 @@ pub struct RawDomNode {
     pub value: String,
     pub attrs: Vec<(String, String)>,
     pub bounds: [i32; 4],
+}
+
+impl RawDomNode {
+    pub const NAME_CAP: usize = 200;
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -23,6 +57,18 @@ pub struct RawViewport {
     pub page_width: i32,
     #[serde(rename = "pageHeight")]
     pub page_height: i32,
+}
+
+pub struct ViewportHit<'a>(pub &'a RawViewport, pub [i32; 4]);
+
+impl From<ViewportHit<'_>> for bool {
+    fn from(ViewportHit(viewport, bbox): ViewportHit<'_>) -> Self {
+        let (x, y, width, height) = (bbox[0], bbox[1], bbox[2], bbox[3]);
+        x < viewport.width
+            && x.saturating_add(width) > 0
+            && y < viewport.height
+            && y.saturating_add(height) > 0
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -59,7 +105,7 @@ pub struct SnapNode {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub value: Option<String>,
     pub bbox: [i32; 4],
-    #[serde(rename = "inViewport", skip_serializing_if = "Snapshot::is_false")]
+    #[serde(rename = "inViewport", skip_serializing_if = "std::ops::Not::not")]
     pub in_viewport: bool,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub state: Vec<String>,
@@ -72,26 +118,22 @@ pub struct Snapshot {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub viewport: Option<Viewport>,
     pub nodes: Vec<SnapNode>,
-    #[serde(skip_serializing_if = "Snapshot::is_false")]
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub truncated: bool,
 }
 
 impl Snapshot {
     pub const NODE_CAP: usize = 600;
-
-    fn is_false(value: &bool) -> bool {
-        !*value
-    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct PageHeading {
+pub struct Heading {
     pub level: u8,
     pub text: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct PageReference {
+pub struct Reference {
     #[serde(rename = "ref")]
     pub reference: u32,
     pub label: String,
@@ -99,38 +141,144 @@ pub struct PageReference {
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
-pub struct PageDigest {
+pub struct Digest {
     pub url: String,
     pub title: String,
     pub steps_captured: u8,
     pub coverage_pct: u8,
-    pub headings: Vec<PageHeading>,
+    pub headings: Vec<Heading>,
     pub sections: Vec<String>,
-    pub references: Vec<PageReference>,
-    #[serde(skip_serializing_if = "Snapshot::is_false")]
+    pub references: Vec<Reference>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub truncated: bool,
 }
 
-impl PageDigest {
+impl Digest {
     pub const SECTION_CAP: usize = 200;
     pub const REFERENCE_CAP: usize = 120;
-    const CONTENT_TAGS: &[&str] = &[
-        "p",
-        "li",
-        "blockquote",
-        "pre",
-        "code",
-        "article",
-        "main",
-        "section",
-        "td",
-        "th",
-        "dt",
-        "dd",
-        "figcaption",
-    ];
+}
 
-    pub fn merge_snapshot(&mut self, raw: &RawSnapshot) {
+struct NodeAttr<'a>(&'a RawDomNode, &'a str);
+
+impl<'a> From<NodeAttr<'a>> for Option<&'a str> {
+    fn from(NodeAttr(node, key): NodeAttr<'a>) -> Self {
+        node.attrs
+            .iter()
+            .find(|(k, _)| k == key)
+            .map(|(_, v)| v.as_str())
+    }
+}
+
+struct NodeName<'a>(&'a RawDomNode);
+
+impl From<NodeName<'_>> for String {
+    fn from(NodeName(node): NodeName<'_>) -> Self {
+        let candidate = ["aria-label", "alt", "title", "placeholder"]
+            .into_iter()
+            .find_map(|key| {
+                Option::<&str>::from(NodeAttr(node, key)).filter(|value| !value.trim().is_empty())
+            })
+            .unwrap_or_else(|| node.text.trim());
+        let name = candidate.split_whitespace().collect::<Vec<_>>().join(" ");
+        if name.chars().count() > RawDomNode::NAME_CAP {
+            name.chars().take(RawDomNode::NAME_CAP).collect()
+        } else {
+            name
+        }
+    }
+}
+
+struct NodeRole<'a>(&'a RawDomNode);
+
+impl From<NodeRole<'_>> for String {
+    fn from(NodeRole(node): NodeRole<'_>) -> Self {
+        if let Some(role) =
+            Option::<&str>::from(NodeAttr(node, "role")).filter(|role| !role.is_empty())
+        {
+            return role.to_string();
+        }
+        let mapped = match node.tag.as_str() {
+            "a" => "link",
+            "button" | "summary" => "button",
+            "select" => "combobox",
+            "textarea" => "textbox",
+            "option" => "option",
+            "label" => "label",
+            "h1" | "h2" | "h3" | "h4" | "h5" | "h6" => "heading",
+            "nav" => "navigation",
+            "main" => "main",
+            "header" => "banner",
+            "footer" => "contentinfo",
+            "aside" => "complementary",
+            "input" => match Option::<&str>::from(NodeAttr(node, "type"))
+                .map(str::to_ascii_lowercase)
+                .as_deref()
+            {
+                Some("checkbox") => "checkbox",
+                Some("radio") => "radio",
+                Some("submit" | "button" | "reset") => "button",
+                Some("range") => "slider",
+                _ => "textbox",
+            },
+            other => other,
+        };
+        mapped.to_string()
+    }
+}
+
+struct NodeValue<'a>(&'a RawDomNode);
+
+impl From<NodeValue<'_>> for Option<String> {
+    fn from(NodeValue(node): NodeValue<'_>) -> Self {
+        let is_password = Option::<&str>::from(NodeAttr(node, "type"))
+            .is_some_and(|kind| kind.eq_ignore_ascii_case("password"));
+        match node.tag.as_str() {
+            "input" if is_password => None,
+            "input" | "textarea" | "select" => Some(node.value.clone()),
+            _ => None,
+        }
+    }
+}
+
+struct NodeState<'a>(&'a RawDomNode);
+
+impl From<NodeState<'_>> for Vec<String> {
+    fn from(NodeState(node): NodeState<'_>) -> Self {
+        let mut state = Vec::new();
+        for flag in ["disabled", "required", "checked"] {
+            if node.attrs.iter().any(|(k, _)| k == flag) {
+                state.push(flag.to_string());
+            }
+        }
+        if Option::<&str>::from(NodeAttr(node, "aria-expanded")) == Some("true") {
+            state.push("expanded".to_string());
+        }
+        if Option::<&str>::from(NodeAttr(node, "aria-selected")) == Some("true") {
+            state.push("selected".to_string());
+        }
+        state
+    }
+}
+
+struct NodeInteresting<'a>(&'a RawDomNode);
+
+impl From<NodeInteresting<'_>> for bool {
+    fn from(NodeInteresting(node): NodeInteresting<'_>) -> Self {
+        if node.bounds[2] <= 0 || node.bounds[3] <= 0 {
+            return false;
+        }
+        let tag = node.tag.as_str();
+        INTERACTIVE_TAGS.contains(&tag)
+            || node
+                .attrs
+                .iter()
+                .any(|(k, _)| matches!(k.as_str(), "role" | "tabindex" | "aria-label"))
+            || (LANDMARK_TAGS.contains(&tag) && !node.text.trim().is_empty())
+    }
+}
+
+impl AddAssign<&RawSnapshot> for Digest {
+    fn add_assign(&mut self, raw: &RawSnapshot) {
         if !raw.url.trim().is_empty() {
             self.url = raw.url.clone();
         }
@@ -152,24 +300,39 @@ impl PageDigest {
                 continue;
             }
             let text = node.text.split_whitespace().collect::<Vec<_>>().join(" ");
-            if let Some(level) = Self::heading_level(&node.tag) {
+            let heading_level = match node.tag.as_str() {
+                "h1" => Some(1),
+                "h2" => Some(2),
+                "h3" => Some(3),
+                "h4" => Some(4),
+                "h5" => Some(5),
+                "h6" => Some(6),
+                _ => None,
+            };
+            if let Some(level) = heading_level {
                 if !text.is_empty() && !self.headings.iter().any(|item| item.text == text) {
-                    self.headings.push(PageHeading { level, text });
+                    self.headings.push(Heading { level, text });
                 }
                 continue;
             }
             if node.tag == "a"
-                && let Some(href) = node.attr("href").map(str::trim).filter(|value| {
-                    !value.is_empty()
-                        && !value.chars().any(char::is_control)
-                        && !["javascript:", "vbscript:", "data:"].iter().any(|scheme| {
-                            value
-                                .get(..scheme.len())
-                                .is_some_and(|prefix| prefix.eq_ignore_ascii_case(scheme))
-                        })
-                })
+                && let Some(href) = Option::<&str>::from(NodeAttr(node, "href"))
+                    .map(str::trim)
+                    .filter(|value| {
+                        !value.is_empty()
+                            && !value.chars().any(char::is_control)
+                            && !["javascript:", "vbscript:", "data:"].iter().any(|scheme| {
+                                value
+                                    .get(..scheme.len())
+                                    .is_some_and(|prefix| prefix.eq_ignore_ascii_case(scheme))
+                            })
+                    })
             {
-                let label = if text.is_empty() { node.name() } else { text };
+                let label = if text.is_empty() {
+                    String::from(NodeName(node))
+                } else {
+                    text
+                };
                 if !label.is_empty()
                     && !self
                         .references
@@ -178,7 +341,7 @@ impl PageDigest {
                 {
                     if self.references.len() < Self::REFERENCE_CAP {
                         let reference = self.references.len() as u32 + 1;
-                        self.references.push(PageReference {
+                        self.references.push(Reference {
                             reference,
                             label,
                             href: href.to_owned(),
@@ -189,7 +352,7 @@ impl PageDigest {
                 }
                 continue;
             }
-            if Self::CONTENT_TAGS.contains(&node.tag.as_str())
+            if CONTENT_TAGS.contains(&node.tag.as_str())
                 && text.len() >= 12
                 && !self.sections.iter().any(|existing| existing == &text)
             {
@@ -201,18 +364,6 @@ impl PageDigest {
             }
         }
     }
-
-    fn heading_level(tag: &str) -> Option<u8> {
-        match tag {
-            "h1" => Some(1),
-            "h2" => Some(2),
-            "h3" => Some(3),
-            "h4" => Some(4),
-            "h5" => Some(5),
-            "h6" => Some(6),
-            _ => None,
-        }
-    }
 }
 
 impl From<RawSnapshot> for Snapshot {
@@ -220,7 +371,7 @@ impl From<RawSnapshot> for Snapshot {
         let mut nodes = Vec::new();
         let mut truncated = raw.truncated;
         for raw_node in &raw.nodes {
-            if !raw_node.is_interesting() {
+            if !bool::from(NodeInteresting(raw_node)) {
                 continue;
             }
             if nodes.len() >= Self::NODE_CAP {
@@ -230,15 +381,15 @@ impl From<RawSnapshot> for Snapshot {
             let reference = nodes.len() as u32;
             nodes.push(SnapNode {
                 reference,
-                role: raw_node.role(),
-                name: raw_node.name(),
-                value: raw_node.value(),
+                role: String::from(NodeRole(raw_node)),
+                name: String::from(NodeName(raw_node)),
+                value: Option::<String>::from(NodeValue(raw_node)),
                 bbox: raw_node.bounds,
                 in_viewport: raw
                     .viewport
                     .as_ref()
-                    .is_some_and(|viewport| viewport.contains(raw_node.bounds)),
-                state: raw_node.state(),
+                    .is_some_and(|viewport| bool::from(ViewportHit(viewport, raw_node.bounds))),
+                state: Vec::<String>::from(NodeState(raw_node)),
             });
         }
         Self {
@@ -255,118 +406,6 @@ impl From<RawSnapshot> for Snapshot {
             nodes,
             truncated,
         }
-    }
-}
-
-impl RawViewport {
-    pub fn contains(&self, bbox: [i32; 4]) -> bool {
-        let (x, y, width, height) = (bbox[0], bbox[1], bbox[2], bbox[3]);
-        x < self.width
-            && x.saturating_add(width) > 0
-            && y < self.height
-            && y.saturating_add(height) > 0
-    }
-}
-
-impl RawDomNode {
-    pub const NAME_CAP: usize = 200;
-    const INTERACTIVE_TAGS: &[&str] = &[
-        "a", "button", "input", "select", "textarea", "option", "summary", "label",
-    ];
-    const LANDMARK_TAGS: &[&str] = &[
-        "nav", "main", "header", "footer", "aside", "h1", "h2", "h3", "h4", "h5", "h6",
-    ];
-
-    fn attr(&self, key: &str) -> Option<&str> {
-        self.attrs
-            .iter()
-            .find(|(k, _)| k == key)
-            .map(|(_, v)| v.as_str())
-    }
-
-    fn has_attr(&self, key: &str) -> bool {
-        self.attrs.iter().any(|(k, _)| k == key)
-    }
-
-    fn is_interesting(&self) -> bool {
-        if self.bounds[2] <= 0 || self.bounds[3] <= 0 {
-            return false;
-        }
-        let tag = self.tag.as_str();
-        Self::INTERACTIVE_TAGS.contains(&tag)
-            || self.has_attr("role")
-            || self.has_attr("tabindex")
-            || self.has_attr("aria-label")
-            || (Self::LANDMARK_TAGS.contains(&tag) && !self.text.trim().is_empty())
-    }
-
-    fn role(&self) -> String {
-        if let Some(role) = self.attr("role").filter(|role| !role.is_empty()) {
-            return role.to_string();
-        }
-        let mapped = match self.tag.as_str() {
-            "a" => "link",
-            "button" | "summary" => "button",
-            "select" => "combobox",
-            "textarea" => "textbox",
-            "option" => "option",
-            "label" => "label",
-            "h1" | "h2" | "h3" | "h4" | "h5" | "h6" => "heading",
-            "nav" => "navigation",
-            "main" => "main",
-            "header" => "banner",
-            "footer" => "contentinfo",
-            "aside" => "complementary",
-            "input" => match self.attr("type").map(str::to_ascii_lowercase).as_deref() {
-                Some("checkbox") => "checkbox",
-                Some("radio") => "radio",
-                Some("submit" | "button" | "reset") => "button",
-                Some("range") => "slider",
-                _ => "textbox",
-            },
-            other => other,
-        };
-        mapped.to_string()
-    }
-
-    fn name(&self) -> String {
-        let candidate = ["aria-label", "alt", "title", "placeholder"]
-            .into_iter()
-            .find_map(|key| self.attr(key).filter(|value| !value.trim().is_empty()))
-            .unwrap_or_else(|| self.text.trim());
-        let name = candidate.split_whitespace().collect::<Vec<_>>().join(" ");
-        if name.chars().count() > Self::NAME_CAP {
-            name.chars().take(Self::NAME_CAP).collect()
-        } else {
-            name
-        }
-    }
-
-    fn value(&self) -> Option<String> {
-        let is_password = self
-            .attr("type")
-            .is_some_and(|kind| kind.eq_ignore_ascii_case("password"));
-        match self.tag.as_str() {
-            "input" if is_password => None,
-            "input" | "textarea" | "select" => Some(self.value.clone()),
-            _ => None,
-        }
-    }
-
-    fn state(&self) -> Vec<String> {
-        let mut state = Vec::new();
-        for flag in ["disabled", "required", "checked"] {
-            if self.has_attr(flag) {
-                state.push(flag.to_string());
-            }
-        }
-        if self.attr("aria-expanded") == Some("true") {
-            state.push("expanded".to_string());
-        }
-        if self.attr("aria-selected") == Some("true") {
-            state.push("selected".to_string());
-        }
-        state
     }
 }
 
@@ -551,15 +590,15 @@ mod tests {
 
     #[test]
     fn page_digest_handles_large_bounds_and_skips_negative_dimensions() {
-        let mut digest = PageDigest::default();
-        digest.merge_snapshot(&raw(vec![
+        let mut digest = Digest::default();
+        digest += &raw(vec![
             node("h1", "Large heading", &[], [0, 0, 50_000, 50_000]),
             node("h2", "Negative heading", &[], [0, 0, -10, -10]),
             node("p", "Zero height paragraph content", &[], [0, 0, 100, 0]),
-        ]));
+        ]);
         assert_eq!(
             digest.headings,
-            vec![PageHeading {
+            vec![Heading {
                 level: 1,
                 text: "Large heading".to_string(),
             }]
@@ -577,7 +616,13 @@ mod tests {
             page_width: 1280,
             page_height: 720,
         };
-        assert!(viewport.contains([100, 100, i32::MAX, i32::MAX]));
-        assert!(!viewport.contains([i32::MIN, i32::MIN, -10, -10]));
+        assert!(bool::from(ViewportHit(
+            &viewport,
+            [100, 100, i32::MAX, i32::MAX]
+        )));
+        assert!(!bool::from(ViewportHit(
+            &viewport,
+            [i32::MIN, i32::MIN, -10, -10]
+        )));
     }
 }

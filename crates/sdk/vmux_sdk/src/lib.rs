@@ -19,8 +19,6 @@ pub use vmux_api as api;
 pub use vmux_artifact as artifact;
 #[cfg(feature = "autostart")]
 pub use vmux_autostart as autostart;
-#[cfg(feature = "bridge")]
-pub use vmux_bridge as bridge;
 #[cfg(any(feature = "capture-screenshots", feature = "capture-recording"))]
 pub use vmux_capture as capture;
 #[cfg(feature = "ecs")]
@@ -73,6 +71,10 @@ pub use vmux_markdown as markdown;
 pub use vmux_notify as notify;
 #[cfg(feature = "page")]
 pub use vmux_page as page;
+#[cfg(feature = "bridge")]
+pub use vmux_page::bridge;
+#[cfg(feature = "webview")]
+pub use vmux_page::webview;
 #[cfg(feature = "path")]
 pub use vmux_path as path;
 #[cfg(feature = "power")]
@@ -117,8 +119,6 @@ pub use vmux_ui as ui;
 pub use vmux_ui::nav;
 #[cfg(feature = "update")]
 pub use vmux_update as update;
-#[cfg(feature = "webview")]
-pub use vmux_webview as webview;
 #[cfg(feature = "window")]
 pub use vmux_window as window;
 

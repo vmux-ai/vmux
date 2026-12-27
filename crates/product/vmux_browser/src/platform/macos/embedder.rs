@@ -20,7 +20,7 @@ use vmux_ui::hooks::EventListenerError;
 use super::simulator_frame::{SimulatorFramePool, SimulatorFrameProxy, SimulatorFrameRequest};
 use crate::scheme_proxy::favicon::{FaviconProxyEnvelope, FaviconProxySender};
 use crate::scheme_proxy::map_tile::{MapTileProxyEnvelope, MapTileProxySender};
-use vmux_webview::mailbox::{
+use vmux_page::webview::mailbox::{
     PageConsoleSender, PageConsoleUpdate, PageLifecycleEnvelope, PageLifecycleSender,
     PageMetadataSender, PageMetadataUpdate,
 };
@@ -138,7 +138,7 @@ impl PageEmbedder {
             waker: self.waker.for_entity(entity).task,
             lifecycle: LifecycleSink::new(move |update| {
                 let clock = Clock::real();
-                lifecycle_sender.0.send(PageLifecycleEnvelope {
+                let _ = lifecycle_sender.0.send(PageLifecycleEnvelope {
                     at: clock.now(),
                     webview: entity,
                     generation,
@@ -296,7 +296,7 @@ impl From<PageOutbox> for Outbox {
             *page_url.borrow_mut() = url.to_string();
         })
         .with_title(move |title| {
-            title_metadata.0.send(PageMetadataUpdate {
+            let _ = title_metadata.0.send(PageMetadataUpdate {
                 webview,
                 generation,
                 navigation_revision: title_rev.get(),
@@ -308,7 +308,7 @@ impl From<PageOutbox> for Outbox {
             title_waker.wake();
         })
         .with_favicon(move |url| {
-            favicon_metadata.0.send(PageMetadataUpdate {
+            let _ = favicon_metadata.0.send(PageMetadataUpdate {
                 webview,
                 generation,
                 navigation_revision: favicon_rev.get(),
@@ -321,7 +321,7 @@ impl From<PageOutbox> for Outbox {
         })
         .with_console(move |level, text| {
             let mapped = if level == "reject" { "error" } else { level };
-            console.0.send(PageConsoleUpdate {
+            let _ = console.0.send(PageConsoleUpdate {
                 webview,
                 level: mapped.to_string(),
                 text: text.to_string(),

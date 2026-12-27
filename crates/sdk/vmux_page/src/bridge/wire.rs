@@ -4,11 +4,11 @@ use std::fmt;
 use bevy_ecs::prelude::*;
 use serde::{Deserialize, Serialize};
 
-use crate::model::{
+use super::model::{
     BRIDGE_PROTOCOL_VERSION, BarcodeFormat, BarcodeScanCompleted, BarcodeScanRequest,
-    BiometricAuthCompleted, BiometricAvailabilityUpdated, BiometricKind, PushMessageReceived,
-    PushTokenReceived, RegisterPushRequest, RequestBiometricAuthRequest, SafeAreaInsetsUpdated,
-    ShareContentCompleted, ShareContentRequest, TriggerHapticRequest,
+    BiometricAuthCompleted, BiometricAvailabilityUpdated, BiometricKind, HapticStyle,
+    PushMessageReceived, PushTokenReceived, RegisterPushRequest, RequestBiometricAuthRequest,
+    SafeAreaInsetsUpdated, ShareContentCompleted, ShareContentRequest, TriggerHapticRequest,
 };
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -46,7 +46,7 @@ pub struct BridgeHostEnvelope {
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum BridgeHostCommand {
     TriggerHaptic {
-        style: crate::model::HapticStyle,
+        style: HapticStyle,
     },
     RequestBiometricAuth {
         request_id: u64,

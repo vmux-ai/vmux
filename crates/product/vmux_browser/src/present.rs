@@ -30,7 +30,7 @@ use vmux_ecs::layout::tab::{Layer as PresentationLayer, LayerOps};
 use vmux_ecs::layout::window::FocusedWindow;
 use vmux_ecs::page::PageReady;
 use vmux_flex::prelude::{ComputedNode, LayoutSystems, Visibility};
-use vmux_webview::WindowedPageFrames;
+use vmux_page::webview::{WindowedPageFrames, WindowedPageRectInput};
 
 mod command_bar;
 mod frame;
@@ -202,7 +202,7 @@ impl VisibleWindowedFrameApplier<'_, '_> {
         let browser_ready = self.browsers.windowed_view_ready(&entity);
         let was_raised = item.raised.is_some();
         let first_native_frame = browser_ready && !was_raised;
-        let reveal = WindowedFrameRect::needs_reveal(became_visible, browser_ready, was_raised);
+        let reveal = became_visible || (browser_ready && !was_raised);
         let key = (
             frame.left.round() as i32,
             frame.top.round() as i32,
@@ -227,7 +227,7 @@ impl VisibleWindowedFrameApplier<'_, '_> {
         let z =
             HiddenWebviewSizing::z_position(window_capturing || item.transitioning, presentation);
         set_windowed_z_position(&self.browsers, &entity, z);
-        let all_corners = WindowedFrameRect::all_corners(layout_hidden, visible_pane_count);
+        let all_corners = layout_hidden || visible_pane_count > 1;
         let radius = self
             .settings
             .iter()
@@ -337,12 +337,10 @@ fn sync_windowed_frames(
             item.pending_reveal || item.transitioning,
         );
         let layer = LayerOps(presentation);
-        if !WindowedFrameRect::is_visible(
-            renderable,
-            layer.visible(),
-            stack_active,
-            presentation == PresentationLayer::Retained,
-        ) {
+        if !(renderable
+            && layer.visible()
+            && (stack_active || presentation == PresentationLayer::Retained))
+        {
             applier
                 .commands
                 .queue(SyncWindowedInteractivity::from((&item, false)));
@@ -362,8 +360,11 @@ fn sync_windowed_frames(
         let scale = vmux_flex::NodeRect::from(computed).scale();
         let Some((frame, logical)) =
             HiddenWebviewSizing::windowed_frame(computed).and_then(|pane_frame| {
-                let frame =
-                    WindowedFrameRect::for_page(pane_frame, header_frame, visible_pane_count);
+                let frame = WindowedFrameRect::from(WindowedPageRectInput {
+                    pane: pane_frame,
+                    header: header_frame,
+                    visible_pane_count,
+                });
                 PaneFrame::from_windowed(frame, scale).map(|logical| (frame, logical))
             })
         else {
@@ -413,7 +414,7 @@ fn sync_windowed_frames(
         )));
     }
     if let Some(frames) = applier.frames.iter().next() {
-        frames.0.set_frames(visible_frames);
+        frames.0.0.send_replace(visible_frames);
     }
 }
 

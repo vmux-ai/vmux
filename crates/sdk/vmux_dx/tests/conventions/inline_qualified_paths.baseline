@@ -1124,9 +1124,6 @@ crates/sdk/vmux_artifact/src/storage/install.rs|11
 crates/sdk/vmux_artifact/src/storage/store.rs|26
 crates/sdk/vmux_artifact/src/storage/temporary.rs|3
 crates/sdk/vmux_autostart/src/lib.rs|2
-crates/sdk/vmux_bridge/src/lib.rs|2
-crates/sdk/vmux_bridge/src/model.rs|1
-crates/sdk/vmux_bridge/tests/bridge.rs|2
 crates/sdk/vmux_capture/src/demo.rs|1
 crates/sdk/vmux_capture/src/platform.rs|14
 crates/sdk/vmux_capture/src/platform/gif_encode.rs|5
@@ -1988,8 +1985,6 @@ crates/sdk/vmux_vm/src/storage/image.rs|13
 crates/sdk/vmux_vm/src/storage/root.rs|8
 crates/sdk/vmux_vm/src/storage/settings.rs|6
 crates/sdk/vmux_vm/src/storage/ssh.rs|9
-crates/sdk/vmux_webview/src/frame.rs|1
-crates/sdk/vmux_webview/src/mailbox.rs|3
 crates/sdk/vmux_window/src/diagnostics.rs|2
 crates/sdk/vmux_window/src/lib.rs|1
 crates/sdk/vmux_window/src/notify.rs|1

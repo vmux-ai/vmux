@@ -1,17 +1,48 @@
 pub struct InteractionScript(pub [i32; 4]);
 
-impl InteractionScript {
-    pub fn click_js(bbox: [i32; 4]) -> String {
-        let (cx, cy) = Self(bbox).center();
+impl From<InteractionScript> for (i32, i32) {
+    fn from(script: InteractionScript) -> Self {
+        (
+            script.0[0].saturating_add(script.0[2] / 2),
+            script.0[1].saturating_add(script.0[3] / 2),
+        )
+    }
+}
+
+pub struct ViewportBoundsCheck(pub InteractionScript, pub Option<(i32, i32)>);
+
+impl From<ViewportBoundsCheck> for bool {
+    fn from(ViewportBoundsCheck(script, viewport): ViewportBoundsCheck) -> Self {
+        let (cx, cy) = <(i32, i32)>::from(script);
+        if cx < 0 || cy < 0 {
+            return false;
+        }
+        viewport.is_none_or(|(width, height)| cx < width && cy < height)
+    }
+}
+
+pub struct ClickScript(pub [i32; 4]);
+
+impl From<ClickScript> for String {
+    fn from(script: ClickScript) -> Self {
+        let (cx, cy) = <(i32, i32)>::from(InteractionScript(script.0));
         format!(
             "(()=>{{const el=document.elementFromPoint({cx},{cy});if(!el)return;el.scrollIntoView({{block:'center'}});if(typeof el.focus==='function')el.focus();el.click();}})()"
         )
     }
+}
 
-    pub fn fill_js(bbox: [i32; 4], value: &str, submit: bool) -> String {
-        let (cx, cy) = Self(bbox).center();
-        let encoded = serde_json::to_string(value).unwrap_or_else(|_| "\"\"".into());
-        let submit_js = if submit {
+pub struct FillScript<'a> {
+    pub bbox: [i32; 4],
+    pub value: &'a str,
+    pub submit: bool,
+}
+
+impl From<FillScript<'_>> for String {
+    fn from(script: FillScript<'_>) -> Self {
+        let (cx, cy) = <(i32, i32)>::from(InteractionScript(script.bbox));
+        let encoded = serde_json::to_string(script.value).unwrap_or_else(|_| "\"\"".into());
+        let submit_js = if script.submit {
             "if(el.form&&typeof el.form.requestSubmit==='function'){el.form.requestSubmit();}else{el.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',code:'Enter',bubbles:true}));}"
         } else {
             ""
@@ -20,35 +51,31 @@ impl InteractionScript {
             "(()=>{{const el=document.elementFromPoint({cx},{cy});if(!el)return;el.scrollIntoView({{block:'center'}});if(typeof el.focus==='function')el.focus();const proto=el instanceof HTMLInputElement?HTMLInputElement.prototype:el instanceof HTMLTextAreaElement?HTMLTextAreaElement.prototype:null;const setter=proto?Object.getOwnPropertyDescriptor(proto,'value')?.set:null;if(setter){{setter.call(el,{encoded});}}else if('value' in el){{el.value={encoded};}}else{{el.textContent={encoded};}}el.dispatchEvent(new Event('input',{{bubbles:true}}));el.dispatchEvent(new Event('change',{{bubbles:true}}));{submit_js}}})()"
         )
     }
+}
 
-    pub fn hover_js(bbox: [i32; 4]) -> String {
-        let (cx, cy) = Self(bbox).center();
+pub struct HoverScript(pub [i32; 4]);
+
+impl From<HoverScript> for String {
+    fn from(script: HoverScript) -> Self {
+        let (cx, cy) = <(i32, i32)>::from(InteractionScript(script.0));
         format!(
             "(()=>{{const el=document.elementFromPoint({cx},{cy});if(!el)return;const init={{bubbles:true,cancelable:true,clientX:{cx},clientY:{cy}}};for(const t of ['pointerover','pointerenter','mouseover','mouseenter','pointermove','mousemove'])el.dispatchEvent(new MouseEvent(t,init));}})()"
         )
     }
+}
 
-    pub fn select_js(bbox: [i32; 4], value: &str) -> String {
-        let (cx, cy) = Self(bbox).center();
-        let encoded = serde_json::to_string(value).unwrap_or_else(|_| "\"\"".into());
+pub struct SelectScript<'a> {
+    pub bbox: [i32; 4],
+    pub value: &'a str,
+}
+
+impl From<SelectScript<'_>> for String {
+    fn from(script: SelectScript<'_>) -> Self {
+        let (cx, cy) = <(i32, i32)>::from(InteractionScript(script.bbox));
+        let encoded = serde_json::to_string(script.value).unwrap_or_else(|_| "\"\"".into());
         format!(
             "(()=>{{const hit=document.elementFromPoint({cx},{cy});const el=hit&&hit.closest?hit.closest('select')||hit:hit;if(!(el instanceof HTMLSelectElement))return;el.focus();const want={encoded};const opt=Array.from(el.options).find(o=>o.value===want||(o.textContent||'').trim()===want);if(!opt)return;el.value=opt.value;el.dispatchEvent(new Event('input',{{bubbles:true}}));el.dispatchEvent(new Event('change',{{bubbles:true}}));}})()"
         )
-    }
-
-    pub fn center(self) -> (i32, i32) {
-        (
-            self.0[0].saturating_add(self.0[2] / 2),
-            self.0[1].saturating_add(self.0[3] / 2),
-        )
-    }
-
-    pub fn in_viewport(self, viewport: Option<(i32, i32)>) -> bool {
-        let (cx, cy) = self.center();
-        if cx < 0 || cy < 0 {
-            return false;
-        }
-        viewport.is_none_or(|(width, height)| cx < width && cy < height)
     }
 }
 
@@ -75,7 +102,7 @@ impl From<ScrollScript<'_>> for String {
         };
         let point = match script.anchor {
             Some(bbox) => {
-                let (cx, cy) = InteractionScript(bbox).center();
+                let (cx, cy) = <(i32, i32)>::from(InteractionScript(bbox));
                 format!("const seed=document.elementFromPoint({cx},{cy});")
             }
             None => "const seed=null;".to_string(),
@@ -111,7 +138,7 @@ impl From<KeyChordScript<'_>> for String {
         let encoded_key = serde_json::to_string(key).unwrap_or_else(|_| "\"\"".into());
         let focus_js = match script.anchor {
             Some(b) => {
-                let (cx, cy) = InteractionScript(b).center();
+                let (cx, cy) = <(i32, i32)>::from(InteractionScript(b));
                 format!(
                     "const hit=document.elementFromPoint({cx},{cy});if(hit&&typeof hit.focus==='function')hit.focus();"
                 )

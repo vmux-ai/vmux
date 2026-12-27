@@ -3,16 +3,16 @@ use std::collections::HashSet;
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 
-use crate::BridgeSet;
-use crate::model::{
+use super::BridgeSet;
+use super::model::{
     BarcodeScanCompleted, BarcodeScanRequest, BiometricAuthCompleted, BridgeBackend,
     BridgeOperation, BridgeOperationKind, BridgeOperationPhase, BridgeOutboundChannel,
     BridgeRecorder, BridgeScript, RegisterPushRequest, RequestBiometricAuthRequest,
     ShareContentCompleted, ShareContentRequest, TriggerHapticRequest,
 };
-use crate::wire::{BridgeHostEnvelope, BridgeNativeEnvelope};
+use super::wire::{BridgeHostEnvelope, BridgeNativeEnvelope};
 
-pub(crate) struct DispatchPlugin;
+pub(super) struct DispatchPlugin;
 
 impl Plugin for DispatchPlugin {
     fn build(&self, app: &mut App) {

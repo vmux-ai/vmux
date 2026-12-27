@@ -1,17 +1,17 @@
 use bevy_app::{App, Plugin, PostUpdate, Update};
 use bevy_ecs::prelude::*;
 
-use crate::BridgeSet;
-use crate::model::{
+use super::BridgeSet;
+use super::model::{
     BarcodeScanCompleted, BiometricAuthCompleted, BiometricAvailability,
     BiometricAvailabilityUpdated, BridgeBackend, BridgeOperation, BridgeOperationKind,
     BridgeOperationPhase, BridgeScript, BridgeWireErrorOccurred, PushMessageReceived,
     PushRegistrationState, PushTokenReceived, SafeAreaInsets, SafeAreaInsetsUpdated,
     ShareContentCompleted,
 };
-use crate::wire::{BridgeNativeEnvelope, BridgeNativeEvent, BridgeNativeJson};
+use super::wire::{BridgeNativeEnvelope, BridgeNativeEvent, BridgeNativeJson};
 
-pub(crate) struct IngestPlugin;
+pub(super) struct IngestPlugin;
 
 impl Plugin for IngestPlugin {
     fn build(&self, app: &mut App) {

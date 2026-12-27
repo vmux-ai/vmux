@@ -11,7 +11,12 @@ use bevy_winit::WINIT_WINDOWS;
 use objc2_app_kit::{NSView, NSWindow};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use vmux_cef::prelude::{Browsers, CefPlugin, windowed_view_matches_window};
+use vmux_channel::ChannelSender;
 use vmux_ecs::PageOpenSet;
+use vmux_page::webview::mailbox::{
+    PageConsoleReceiver, PageConsoleSender, PageLifecycleReceiver, PageLifecycleSender,
+    PageMetadataReceiver, PageMetadataSender,
+};
 use vmux_page::{WryWebViewPlugin, WryWebViewSet};
 
 use crate::platform::BrowserPlatform;
@@ -23,11 +28,6 @@ use presentation::SurfacePresentationPlugin;
 use renderer::PageRendererPlugin;
 use simulator_frame::SimulatorFramePool;
 use surface_open::SurfaceOpenPlugin;
-use vmux_webview::mailbox::{
-    PageConsoleMailbox, PageConsoleReceiver, PageConsoleSender, PageLifecycleMailbox,
-    PageLifecycleReceiver, PageLifecycleSender, PageMetadataMailbox, PageMetadataReceiver,
-    PageMetadataSender,
-};
 use wkwebview::WkWebViewPageBackendPlugin;
 
 mod embedder;
@@ -147,9 +147,9 @@ pub(crate) struct MacosBrowserPlugin;
 
 impl Plugin for MacosBrowserPlugin {
     fn build(&self, app: &mut App) {
-        let metadata = PageMetadataMailbox::default();
-        let lifecycle = PageLifecycleMailbox::default();
-        let console = PageConsoleMailbox::default();
+        let metadata = ChannelSender::unbounded();
+        let lifecycle = ChannelSender::unbounded();
+        let console = ChannelSender::unbounded();
         let startup = Mutex::new(Some((metadata, lifecycle, console)));
         app.configure_sets(
             PostUpdate,
@@ -194,19 +194,23 @@ impl Plugin for MacosBrowserPlugin {
             PageRendererPlugin,
         ))
         .add_systems(Startup, move |mut commands: Commands| {
-            let (metadata, lifecycle, console) = startup
+            let (
+                (metadata_tx, metadata_rx),
+                (lifecycle_tx, lifecycle_rx),
+                (console_tx, console_rx),
+            ) = startup
                 .lock()
                 .unwrap()
                 .take()
                 .expect("page metadata runtime can only start once");
             commands.spawn((
                 Name::new("Page metadata"),
-                PageMetadataSender(metadata.clone()),
-                PageMetadataReceiver(metadata),
-                PageLifecycleSender(lifecycle.clone()),
-                PageLifecycleReceiver(lifecycle),
-                PageConsoleSender(console.clone()),
-                PageConsoleReceiver(console),
+                PageMetadataSender(metadata_tx),
+                PageMetadataReceiver(metadata_rx),
+                PageLifecycleSender(lifecycle_tx),
+                PageLifecycleReceiver(lifecycle_rx),
+                PageConsoleSender(console_tx),
+                PageConsoleReceiver(console_rx),
                 SimulatorFramePool::default(),
             ));
         });

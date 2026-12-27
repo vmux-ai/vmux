@@ -5,7 +5,7 @@ use vmux_contract::layout::LayoutSettings;
 use vmux_ecs::layout::stack::ActiveStack;
 use vmux_ecs::layout::tab::Layer;
 use vmux_flex::prelude::{ComputedNode, Visibility};
-pub(crate) use vmux_webview::WindowedFrameRect;
+pub(crate) use vmux_page::webview::WindowedFrameRect;
 
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct RaisedWindowedFrame(pub(super) (i32, i32, i32, i32, u32));

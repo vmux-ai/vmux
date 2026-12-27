@@ -1,14 +1,17 @@
+#![cfg(feature = "webview")]
+
 use bevy_app::{App, PostUpdate};
 use bevy_ecs::message::Messages;
 use bevy_ecs::prelude::*;
 use bevy_math::Vec2;
-use vmux_webview::{
-    CookieConsentUrl, HostedPageLifecycle, InteractionScript, KeyChordScript,
-    NATIVE_DOM_SNAPSHOT_JS, PageAutomationSet, PageConsoleBuffer, PageConsoleRecorded,
-    PageDispatchedEvals, PageDispatchedSnapshots, PageDocRevision, PageEvalCompleted,
-    PageEvalDispatch, PageNetworkBuffer, PageNetworkRecorded, PageSnapshotCompleted,
-    PageSnapshotDispatch, PublishedWindowDragRegions, RawDomNode, RawSnapshot, ScrollScript,
-    Snapshot, WebviewPlugin, WindowDragRegion, WindowedFrameRect, WindowedPageFrames,
+use vmux_page::webview::{
+    ClickScript, ClippedDragRegion, CookieConsentUrl, DragPointQuery, HostedPageLifecycle,
+    KeyChordScript, NATIVE_DOM_SNAPSHOT_JS, PageAutomationSet, PageConsoleBuffer,
+    PageConsoleRecorded, PageDispatchedEvals, PageDispatchedSnapshots, PageDocRevision,
+    PageEvalCompleted, PageEvalDispatch, PageNetworkBuffer, PageNetworkRecorded,
+    PageSnapshotCompleted, PageSnapshotDispatch, PublishedWindowDragRegions, RawDomNode,
+    RawSnapshot, ScrollScript, Snapshot, WebviewPlugin, WindowDragRegion, WindowedFrameRect,
+    WindowedPageFrames, WindowedPagePointQuery,
 };
 
 #[test]
@@ -133,15 +136,15 @@ fn standalone_webview_plugin_initializes_frames_drag_regions_and_pure_helpers() 
         .single(app.world())
         .expect("single WindowedPageFrames")
         .clone();
-    frames.0.set_frames(vec![WindowedFrameRect {
+    frames.0.0.send_replace(vec![WindowedFrameRect {
         left: 10.0,
         top: 20.0,
         width: 300.0,
         height: 200.0,
     }]);
-    assert!(frames.0.windowed_page_contains_point(100.0, 100.0));
+    assert!(bool::from(WindowedPagePointQuery(&frames.0, 100.0, 100.0)));
     assert_eq!(
-        frames.0.bounds(),
+        Option::<WindowedFrameRect>::from(&frames.0),
         Some(WindowedFrameRect {
             left: 10.0,
             top: 20.0,
@@ -151,15 +154,15 @@ fn standalone_webview_plugin_initializes_frames_drag_regions_and_pure_helpers() 
     );
 
     let window = app.world_mut().spawn_empty().id();
-    let region = WindowDragRegion::from_clipped(
-        0.0,
-        0.0,
-        200.0,
-        36.0,
-        Vec2::ZERO,
-        Vec2::new(400.0, 40.0),
-        1.0,
-    )
+    let region = Option::<WindowDragRegion>::from(ClippedDragRegion {
+        left: 0.0,
+        top: 0.0,
+        width: 200.0,
+        height: 36.0,
+        bounds_min: Vec2::ZERO,
+        bounds_max: Vec2::new(400.0, 40.0),
+        scale: 1.0,
+    })
     .expect("drag region");
     app.world_mut()
         .query::<&mut PublishedWindowDragRegions>()
@@ -173,9 +176,7 @@ fn standalone_webview_plugin_initializes_frames_drag_regions_and_pure_helpers() 
         .single(app.world())
         .expect("single PublishedWindowDragRegions")
         .clone();
-    assert!(WindowDragRegion::contains_point(
-        &published, window, 50.0, 18.0
-    ));
+    assert!(bool::from(DragPointQuery(&published, window, 50.0, 18.0)));
 
     let snapshot = Snapshot::from(RawSnapshot {
         url: "https://example.com".to_string(),
@@ -192,7 +193,7 @@ fn standalone_webview_plugin_initializes_frames_drag_regions_and_pure_helpers() 
     });
     assert_eq!(snapshot.nodes.len(), 1);
     assert!(NATIVE_DOM_SNAPSHOT_JS.contains("SNAPSHOT_ATTRS"));
-    assert!(InteractionScript::click_js([10, 20, 80, 30]).contains("elementFromPoint(50,35)"));
+    assert!(String::from(ClickScript([10, 20, 80, 30])).contains("elementFromPoint(50,35)"));
     assert!(
         String::from(ScrollScript {
             to: Some("bottom"),
@@ -208,7 +209,7 @@ fn standalone_webview_plugin_initializes_frames_drag_regions_and_pure_helpers() 
         })
         .contains("metaKey:true")
     );
-    assert!(CookieConsentUrl("https://example.com").should_inject());
+    assert!(bool::from(CookieConsentUrl("https://example.com")));
     let lifecycle = HostedPageLifecycle {
         navigation_revision: 3,
         frame_revision_painted: 3,

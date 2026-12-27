@@ -148,12 +148,12 @@ impl WindowInputMailbox {
         match event.r#type() {
             NSEventType::LeftMouseDown => {
                 let drag = position.is_some_and(|position| {
-                    vmux_browser::WindowDragRegion::contains_point(
+                    bool::from(vmux_browser::DragPointQuery(
                         &self.drag_regions,
                         window,
                         position.x,
                         position.y,
-                    )
+                    ))
                 });
                 let cursor = NSEvent::mouseLocation();
                 let edge = self.resize_regions.iter().any(|(owner, frame)| {
