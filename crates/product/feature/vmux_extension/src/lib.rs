@@ -20,9 +20,9 @@ pub use core::{
     Enabled, Evidence, ExtensionSchedule, ExtensionSet, Grant, GrantBundle, Grants,
     HostPermissions, Icon, Id, Install, InstallBundle, InstallOwner, Installed, LoadCompleted,
     LoadRequest, Loaded, OptionalHostPermissions, OptionalPermissions, Package, PendingInstall,
-    Permissions, Pin, Pinned, Popup, PreparedEvidence, PreparedInstallBundle, ProfileId, PublicKey,
-    Root, Save, SaveBundle, Seed, SourceHash, State, Ticket, Toggle, Uninstall, UninstallBundle,
-    Version, WriteCompleted, WriteError, WriteTaskRequest,
+    Permissions, Pin, Popup, PreparedEvidence, PreparedInstallBundle, ProfileId, PublicKey, Root,
+    Save, SaveBundle, Seed, SourceHash, State, Ticket, Toggle, Uninstall, UninstallBundle, Version,
+    WriteCompleted, WriteError, WriteTaskRequest,
 };
 
 #[derive(Clone, Copy, Debug)]

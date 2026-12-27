@@ -1,16 +1,18 @@
 use super::super::attachment::Attempt;
 use super::super::device::{Axe, SimulatorDevice};
 use super::super::{
-    ActiveSimulatorView, DevicePixels, DevicePoints, SimulatorButton, SimulatorButtonPressRequest,
+    DevicePixels, DevicePoints, SimulatorButton, SimulatorButtonPressRequest,
     SimulatorControlResponse, SimulatorKeyPressRequest, SimulatorSwipeRequest, SimulatorTapRequest,
     SimulatorTypeTextRequest, ViewSelector,
 };
 use super::hid::{HidBroker, HidRequest};
 use super::keyboard::{AxeKeyboardStep, SimulatorKeyboard};
 use super::{ControlInputSet, SimulatorInputRequest};
+use crate::SimulatorPlugin;
 use crate::event::HardwareButton;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
+use vmux_ecs::Selected;
 
 pub(super) struct SimulatorControlPlugin;
 
@@ -78,7 +80,7 @@ impl DeviceCoordinates {
 
 fn handle_tap_requests(
     mut requests: PopulatedMessageReader<SimulatorTapRequest>,
-    active: Query<Entity, With<ActiveSimulatorView>>,
+    active: Query<Entity, With<Selected<SimulatorPlugin>>>,
     attachments: Query<ControlAttachmentData, Without<Attempt>>,
 ) -> Vec<SimulatorControlResponse> {
     let active = active.iter().next();
@@ -122,7 +124,7 @@ fn handle_tap_requests(
 
 fn handle_swipe_requests(
     mut requests: PopulatedMessageReader<SimulatorSwipeRequest>,
-    active: Query<Entity, With<ActiveSimulatorView>>,
+    active: Query<Entity, With<Selected<SimulatorPlugin>>>,
     attachments: Query<ControlAttachmentData, Without<Attempt>>,
 ) -> Vec<SimulatorControlResponse> {
     let active = active.iter().next();
@@ -169,7 +171,7 @@ fn handle_swipe_requests(
 fn handle_type_text_requests(
     mut requests: PopulatedMessageReader<SimulatorTypeTextRequest>,
     mut inputs: MessageWriter<SimulatorInputRequest>,
-    active: Query<Entity, With<ActiveSimulatorView>>,
+    active: Query<Entity, With<Selected<SimulatorPlugin>>>,
     attachments: Query<ControlAttachmentData, Without<Attempt>>,
 ) -> Vec<SimulatorControlResponse> {
     let active = active.iter().next();
@@ -208,7 +210,7 @@ fn handle_type_text_requests(
 fn handle_key_press_requests(
     mut requests: PopulatedMessageReader<SimulatorKeyPressRequest>,
     mut inputs: MessageWriter<SimulatorInputRequest>,
-    active: Query<Entity, With<ActiveSimulatorView>>,
+    active: Query<Entity, With<Selected<SimulatorPlugin>>>,
     attachments: Query<ControlAttachmentData, Without<Attempt>>,
 ) -> Vec<SimulatorControlResponse> {
     let active = active.iter().next();
@@ -247,7 +249,7 @@ fn handle_key_press_requests(
 fn handle_button_press_requests(
     mut requests: PopulatedMessageReader<SimulatorButtonPressRequest>,
     mut inputs: MessageWriter<SimulatorInputRequest>,
-    active: Query<Entity, With<ActiveSimulatorView>>,
+    active: Query<Entity, With<Selected<SimulatorPlugin>>>,
     attachments: Query<ControlAttachmentData, Without<Attempt>>,
 ) -> Vec<SimulatorControlResponse> {
     let active = active.iter().next();

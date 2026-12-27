@@ -2,6 +2,7 @@ use std::collections::{HashMap, HashSet};
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
+use vmux_ecs::Dirty;
 
 pub struct FormPlugin;
 
@@ -73,9 +74,6 @@ pub struct FormFieldEntry {
     pub max_len: Option<usize>,
     pub error: Option<String>,
 }
-
-#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct FormFieldDirty;
 
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct FormFieldTouched;
@@ -169,7 +167,7 @@ fn register_field(
                 field.error = None;
                 commands
                     .entity(entity)
-                    .remove::<(FormFieldDirty, FormFieldTouched)>();
+                    .remove::<(Dirty<FormFieldEntry>, FormFieldTouched)>();
                 updated = true;
                 break;
             }
@@ -198,7 +196,7 @@ fn register_field(
 
 fn change_field(
     mut requests: MessageReader<FormChangeFieldRequest>,
-    mut fields: Query<(Entity, &mut FormFieldEntry, Has<FormFieldDirty>)>,
+    mut fields: Query<(Entity, &mut FormFieldEntry, Has<Dirty<FormFieldEntry>>)>,
     mut forms: Query<(&FormKey, &mut FormState)>,
     mut commands: Commands,
 ) {
@@ -224,9 +222,11 @@ fn change_field(
     }
     for (entity, (was_dirty, now_dirty)) in dirty_changes {
         if now_dirty && !was_dirty {
-            commands.entity(entity).insert(FormFieldDirty);
+            commands
+                .entity(entity)
+                .insert(Dirty::<FormFieldEntry>::new());
         } else if !now_dirty && was_dirty {
-            commands.entity(entity).remove::<FormFieldDirty>();
+            commands.entity(entity).remove::<Dirty<FormFieldEntry>>();
         }
     }
 }
@@ -288,7 +288,7 @@ fn reset(
             field.error = None;
             commands
                 .entity(entity)
-                .remove::<(FormFieldDirty, FormFieldTouched)>();
+                .remove::<(Dirty<FormFieldEntry>, FormFieldTouched)>();
         }
         for (key, mut state) in &mut forms {
             if key.id == request.form_id {

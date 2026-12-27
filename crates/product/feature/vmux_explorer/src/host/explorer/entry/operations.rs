@@ -2,7 +2,7 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_tasks::IoTaskPool;
 use vmux_ecs::event::{ExplorerDocument, ExplorerFileDeleted, ExplorerNavigateRequest};
-use vmux_ecs::{OperationBundle, OperationCompleted, OperationState, OperationTarget};
+use vmux_ecs::{Dirty, OperationBundle, OperationCompleted, OperationState, OperationTarget};
 
 use super::{
     CreateEntry, DeleteEntry, ExplorerCreateOutcome, ExplorerCreateTask, ExplorerDeleteOutcome,
@@ -10,8 +10,7 @@ use super::{
 };
 use crate::host::explorer::fs::ExplorerFs;
 use crate::host::explorer::{
-    ExplorerTree, ExplorerTreeDirRefresh, ExplorerTreeDirty, ExplorerTreeSubtreeEvict,
-    UsesExplorerTree,
+    ExplorerTree, ExplorerTreeDirRefresh, ExplorerTreeSubtreeEvict, UsesExplorerTree,
 };
 use crate::host::feedback::ExplorerFeedback;
 
@@ -149,7 +148,9 @@ fn drain_creates(
             tree: tree_of.0,
             path: outcome.parent,
         });
-        commands.entity(webview).insert(ExplorerTreeDirty);
+        commands
+            .entity(webview)
+            .insert(Dirty::<ExplorerTree>::new());
         let kind = if outcome.is_dir { "folder" } else { "file" };
         if !outcome.is_dir {
             commands.trigger(ExplorerNavigateRequest {
@@ -226,7 +227,9 @@ fn drain_deletes(
             tree: tree_of.0,
             path: outcome.parent,
         });
-        commands.entity(webview).insert(ExplorerTreeDirty);
+        commands
+            .entity(webview)
+            .insert(Dirty::<ExplorerTree>::new());
         commands.trigger(ExplorerFileDeleted {
             entity: webview,
             path: outcome.path.clone(),

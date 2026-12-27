@@ -1,7 +1,7 @@
 use std::fs;
 use std::path::PathBuf;
 
-use vmux_ecs::UiEvent;
+use vmux_ecs::{Dirty, UiEvent};
 
 use super::*;
 
@@ -156,7 +156,7 @@ fn init_builds_root_listing_and_marks_dirty() {
             .iter()
             .any(|x| x.name == "src")
     );
-    assert!(app.world().get::<ExplorerTreeDirty>(e).is_some());
+    assert!(app.world().get::<Dirty<ExplorerTree>>(e).is_some());
 }
 
 #[test]
@@ -176,7 +176,7 @@ fn a_second_page_on_a_warm_root_reuses_the_loaded_tree() {
     ExplorerApp::wait_for_children(&mut app, tmp.path(), &src);
     app.world_mut()
         .entity_mut(first)
-        .remove::<ExplorerTreeDirty>();
+        .remove::<Dirty<ExplorerTree>>();
     let second = app
         .world_mut()
         .spawn((
@@ -194,11 +194,11 @@ fn a_second_page_on_a_warm_root_reuses_the_loaded_tree() {
     assert!(users.0.contains(&first));
     assert!(users.0.contains(&second));
     assert!(
-        app.world().get::<ExplorerTreeDirty>(second).is_some(),
+        app.world().get::<Dirty<ExplorerTree>>(second).is_some(),
         "a page joining a warm root must still be asked to draw its tree"
     );
     assert!(
-        app.world().get::<ExplorerTreeDirty>(first).is_none(),
+        app.world().get::<Dirty<ExplorerTree>>(first).is_none(),
         "a page joining a warm root must not re-walk the directories others already hold"
     );
 }

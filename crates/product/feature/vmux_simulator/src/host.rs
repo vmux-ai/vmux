@@ -14,7 +14,7 @@ pub use tool::SimulatorToolPlugin;
 use vmux_ecs::ComputeFocusSet;
 use vmux_ecs::layout::stack::FocusedStack;
 use vmux_ecs::page::{HostedPage, PageReady};
-use vmux_ecs::{EntityTarget, PageMetadata, PipelinePlugin};
+use vmux_ecs::{EntityTarget, PageMetadata, PipelinePlugin, Selected};
 use vmux_ecs::{UiState, UiStatePlugin, UiStateWrite};
 use vmux_tool::ToolQueryPlugin;
 use vmux_transport::ServiceRequest;
@@ -275,14 +275,11 @@ struct DevicePoints(f32, f32);
 #[derive(Component)]
 struct DevicePixels(u32, u32);
 
-#[derive(Component)]
-struct ActiveSimulatorView;
-
 fn sync_active_view(
     focus: FocusedStack,
     children: Query<&Children>,
     pages: Query<&PageMetadata, With<PageReady>>,
-    active: Query<Entity, With<ActiveSimulatorView>>,
+    active: Query<Entity, With<Selected<SimulatorPlugin>>>,
     mut commands: Commands,
 ) {
     let target = focus
@@ -301,11 +298,15 @@ fn sync_active_view(
         if Some(entity) == target {
             target_active = true;
         } else {
-            commands.entity(entity).remove::<ActiveSimulatorView>();
+            commands
+                .entity(entity)
+                .remove::<Selected<SimulatorPlugin>>();
         }
     }
     if let Some(entity) = target.filter(|_| !target_active) {
-        commands.entity(entity).insert(ActiveSimulatorView);
+        commands
+            .entity(entity)
+            .insert(Selected::<SimulatorPlugin>::new());
     }
 }
 
@@ -417,7 +418,7 @@ fn announce(
 }
 
 fn sync_stream_activity(
-    streams: Query<(&StreamServer, Has<ActiveSimulatorView>), Without<Attempt>>,
+    streams: Query<(&StreamServer, Has<Selected<SimulatorPlugin>>), Without<Attempt>>,
 ) {
     for (stream, active) in &streams {
         if stream

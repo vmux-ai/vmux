@@ -12,7 +12,9 @@ use sha2::{Digest, Sha256};
 use uuid::Uuid;
 use vmux_ecs::{JobWake, Operation, OperationState};
 use vmux_job::{BlockingSubmit, BlockingTaskPlugin, BlockingTaskRunning, JobSet, Lane};
-use vmux_path::{BoundedFile, FileLock};
+use vmux_path::{
+    BoundedFile, CreatedNewFile, DirectoryEntries, EntryRenamed, FileLock, FileRemoved,
+};
 
 pub(super) struct CacheIoPlugin;
 
@@ -134,7 +136,7 @@ fn submit_open(
                     .ok_or_else(|| std::io::Error::other("feature cache needs a file name"))?;
                 let prefix = format!("{stem}.");
                 let mut removed = false;
-                for entry in crate::storage::LocalFs::read_dir(parent)? {
+                for entry in DirectoryEntries::try_from(parent)?.0 {
                     let entry = entry?;
                     let name = entry.file_name();
                     let Some(name) = name.to_str() else { continue };
@@ -150,7 +152,7 @@ fn submit_open(
                     if operation.to_string() != identifier || !entry.file_type()?.is_file() {
                         continue;
                     }
-                    crate::storage::LocalFs::remove_file(entry.path())?;
+                    FileRemoved::try_from(entry.path().as_path())?;
                     removed = true;
                 }
                 if removed {
@@ -249,7 +251,7 @@ fn submit_write(
                     .lock()
                     .map_err(|_| std::io::Error::other("feature writer lock is poisoned"))?;
                 let temporary = job.writer.temporary(job.operation);
-                let mut file = crate::storage::LocalFs::create_new_file(&temporary)?;
+                let mut file = CreatedNewFile::try_from(temporary.as_path())?.0;
                 created = true;
                 file.write_all(&job.bytes)?;
                 file.sync_all()?;
@@ -267,7 +269,7 @@ fn submit_write(
                 if job.fail_before_replacement {
                     return Err(std::io::Error::other("injected pre-replacement failure"));
                 }
-                crate::storage::LocalFs::rename(&temporary, &job.writer.path)?;
+                EntryRenamed::try_from((temporary.as_path(), job.writer.path.as_path()))?;
                 stage = Stage::Replaced;
                 #[cfg(test)]
                 if job.fail_directory_sync {
@@ -411,8 +413,8 @@ fn submit_cleanup(
                     .lock()
                     .map_err(|_| std::io::Error::other("feature writer lock is poisoned"))?;
                 let temporary = job.writer.temporary(job.operation);
-                match crate::storage::LocalFs::remove_file(&temporary) {
-                    Ok(()) => BoundedFile::sync_directory(
+                match FileRemoved::try_from(temporary.as_path()) {
+                    Ok(_) => BoundedFile::sync_directory(
                         job.writer.path.parent().unwrap_or(Path::new(".")),
                     ),
                     Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),

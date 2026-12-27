@@ -9,8 +9,8 @@ use vmux_contract::knowledge::{
 };
 use vmux_ecs::event::{ExplorerDocument, ExplorerFileRenamed, ExplorerNavigateRequest};
 use vmux_ecs::{
-    JobWake, Operation, OperationBundle, OperationCompleted, OperationRetained, OperationState,
-    OperationTarget, Order, TaskPoll,
+    Dirty, JobWake, Operation, OperationBundle, OperationCompleted, OperationRetained,
+    OperationState, OperationTarget, Order, TaskPoll,
 };
 
 use super::{
@@ -20,8 +20,7 @@ use super::{
 };
 use crate::host::explorer::fs::ExplorerFs;
 use crate::host::explorer::{
-    ExplorerTree, ExplorerTreeDirRefresh, ExplorerTreeDirty, ExplorerTreeSubtreeEvict,
-    UsesExplorerTree,
+    ExplorerTree, ExplorerTreeDirRefresh, ExplorerTreeSubtreeEvict, UsesExplorerTree,
 };
 use crate::host::feedback::ExplorerFeedback;
 
@@ -396,7 +395,9 @@ fn finish(
         tree: tree_of.0,
         path: outcome.parent,
     });
-    commands.entity(webview).insert(ExplorerTreeDirty);
+    commands
+        .entity(webview)
+        .insert(Dirty::<ExplorerTree>::new());
     commands.trigger(ExplorerFileRenamed {
         entity: webview,
         old_path: outcome.old_path.clone(),

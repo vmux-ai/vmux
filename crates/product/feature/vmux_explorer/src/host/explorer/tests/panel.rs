@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 use std::path::PathBuf;
 
-use vmux_ecs::UiEvent;
+use vmux_ecs::{Dirty, UiEvent};
 
 use super::*;
 
@@ -82,7 +82,9 @@ fn repeated_reveal_skips_unchanged_tree_rebuild() {
         payload: ExplorerRevealCurrent,
     });
     ExplorerApp::wait_for_children(&mut app, tmp.path(), &tmp.path().join("src"));
-    app.world_mut().entity_mut(e).remove::<ExplorerTreeDirty>();
+    app.world_mut()
+        .entity_mut(e)
+        .remove::<Dirty<ExplorerTree>>();
     app.world_mut()
         .get_mut::<ExplorerFocusState>(e)
         .unwrap()
@@ -91,7 +93,7 @@ fn repeated_reveal_skips_unchanged_tree_rebuild() {
         page: e,
         payload: ExplorerRevealCurrent,
     });
-    assert!(app.world().get::<ExplorerTreeDirty>(e).is_none());
+    assert!(app.world().get::<Dirty<ExplorerTree>>(e).is_none());
     assert!(
         app.world()
             .get::<ExplorerFocusState>(e)
@@ -212,7 +214,9 @@ fn collapse_all_leaves_the_root_expanded_and_nothing_else() {
         .id();
     ExplorerApp::wait_for_children(&mut app, tmp.path(), &src);
     assert!(ExplorerApp::expanded_paths(&app, tmp.path()).len() > 1);
-    app.world_mut().entity_mut(e).remove::<ExplorerTreeDirty>();
+    app.world_mut()
+        .entity_mut(e)
+        .remove::<Dirty<ExplorerTree>>();
     app.world_mut().trigger(UiEvent {
         page: e,
         payload: ExplorerCollapseAll,
@@ -223,7 +227,7 @@ fn collapse_all_leaves_the_root_expanded_and_nothing_else() {
         HashSet::from([tmp.path().to_path_buf()]),
         "dropping the root makes the next reveal look like a tree change and re-scroll"
     );
-    assert!(app.world().get::<ExplorerTreeDirty>(e).is_some());
+    assert!(app.world().get::<Dirty<ExplorerTree>>(e).is_some());
 }
 
 #[test]

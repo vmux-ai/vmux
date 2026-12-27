@@ -66,8 +66,6 @@ mod rules;
 mod runtime;
 pub mod serde_map;
 pub mod snapshot;
-#[cfg(feature = "cache")]
-mod storage;
 #[cfg(feature = "sync")]
 mod sync;
 

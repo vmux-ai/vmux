@@ -14,6 +14,7 @@ use super::{
 use crate::platform::ReplacedFile;
 use crate::recording::ports::CaptureHandle;
 use crate::recording::{CaptureRecordingStopResponse, CapturedRecording};
+use crate::storage::{DirectoryRemoved, DirectoryTreeCreated, FileMetadata, FileRemoved};
 
 pub(super) struct RecordingDeliveryPlugin;
 
@@ -85,7 +86,7 @@ fn prepare_parent(
             continue;
         }
         let result = match paths.mp4.parent() {
-            Some(path) => crate::storage::LocalFs::create_dir_all(path),
+            Some(path) => DirectoryTreeCreated::try_from(path).map(|_| ()),
             None => Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
                 "recording output parent is unavailable",
@@ -153,7 +154,7 @@ fn publish_gif(
             continue;
         }
         if !windows.contains(vmux_ecs::EntityTargetOps(source.window).entity()) {
-            let _ = crate::storage::LocalFs::remove_file(&paths.mp4);
+            let _ = FileRemoved::try_from(paths.mp4.as_path());
             *phase = Phase::Canceled;
             commands
                 .entity(entity)
@@ -178,7 +179,7 @@ fn publish_gif(
                 commands.entity(entity).insert(GifPublished);
             }
             Err(error) => {
-                let _ = crate::storage::LocalFs::remove_file(&paths.mp4);
+                let _ = FileRemoved::try_from(paths.mp4.as_path());
                 *phase = Phase::Canceled;
                 commands.entity(entity).insert(Failure(error.to_string()));
             }
@@ -206,9 +207,9 @@ fn measure(
             continue;
         }
         if !windows.contains(vmux_ecs::EntityTargetOps(source.window).entity()) {
-            let _ = crate::storage::LocalFs::remove_file(&paths.mp4);
+            let _ = FileRemoved::try_from(paths.mp4.as_path());
             if let Some(gif) = &paths.gif {
-                let _ = crate::storage::LocalFs::remove_file(gif);
+                let _ = FileRemoved::try_from(gif.as_path());
             }
             *phase = Phase::Canceled;
             commands
@@ -216,7 +217,7 @@ fn measure(
                 .insert(Failure("recording source was retired".into()));
             continue;
         }
-        match crate::storage::LocalFs::metadata(&paths.mp4).map(|metadata| metadata.len()) {
+        match FileMetadata::try_from(paths.mp4.as_path()).map(|metadata| metadata.0.len()) {
             Ok(bytes) => {
                 commands
                     .entity(entity)
@@ -230,9 +231,9 @@ fn measure(
                 *phase = Phase::Complete;
             }
             Err(error) => {
-                let _ = crate::storage::LocalFs::remove_file(&paths.mp4);
+                let _ = FileRemoved::try_from(paths.mp4.as_path());
                 if let Some(gif) = &paths.gif {
-                    let _ = crate::storage::LocalFs::remove_file(gif);
+                    let _ = FileRemoved::try_from(gif.as_path());
                 }
                 *phase = Phase::Canceled;
                 commands.entity(entity).insert(Failure(error.to_string()));
@@ -269,7 +270,7 @@ fn cleanup(
                 let Some(path) = path else {
                     continue;
                 };
-                if let Err(error) = crate::storage::LocalFs::remove_file(path)
+                if let Err(error) = FileRemoved::try_from(path.as_path())
                     && error.kind() != io::ErrorKind::NotFound
                 {
                     failure = Some(error);
@@ -277,7 +278,7 @@ fn cleanup(
                 }
             }
             if failure.is_none()
-                && let Err(error) = crate::storage::LocalFs::remove_dir(&paths.directory)
+                && let Err(error) = DirectoryRemoved::try_from(paths.directory.as_path())
                 && error.kind() != io::ErrorKind::NotFound
             {
                 failure = Some(error);

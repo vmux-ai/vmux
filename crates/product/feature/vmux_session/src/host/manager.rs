@@ -74,11 +74,11 @@ pub(super) struct ManagerFilters;
 #[derive(Component)]
 pub(super) struct Filter;
 
-#[derive(Component)]
-pub(super) struct CurrentFilter;
-
-#[derive(Component)]
-pub(super) struct ArchivedFilter;
+#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum StatusFilter {
+    Current,
+    Archived,
+}
 
 #[derive(Component)]
 pub(super) struct StageFilter(pub(super) crate::StageId);
@@ -91,10 +91,6 @@ pub(super) struct ProjectFilter(pub(super) String);
 
 #[derive(Component, Default)]
 pub(super) struct ManagerDisplayMode(pub(super) bool);
-
-#[derive(Component)]
-#[component(storage = "SparseSet")]
-pub(super) struct Selected;
 
 #[derive(EntityEvent)]
 pub(super) struct Project {

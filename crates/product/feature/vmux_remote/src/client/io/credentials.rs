@@ -12,7 +12,7 @@ use bevy_ecs::system::{Commands, If, Populated, Query, Res, Single};
 use serde::{Deserialize, Serialize};
 use tokio::task::JoinHandle;
 use vmux_ecs::{JobWake, OperationRetained, OperationState, TokioRuntime};
-use vmux_path::{BoundedFile, FileCodecError};
+use vmux_path::{BoundedFile, EntryRenamed, FileCodecError, FileRemoved};
 use vmux_store::{
     DocumentFlushRequest, DocumentFormat, DocumentLoaded, DocumentPlugin, DocumentReloadRequest,
     DocumentSaved, DocumentStoreConfig, DocumentStoreSet, DocumentWriteMode,
@@ -270,7 +270,7 @@ fn collect_saves(
                 let task = StreamHandle::spawn_blocking_io(&runtime, wake.as_deref(), move || {
                     let mut backup = legacy.as_os_str().to_os_string();
                     backup.push(".migrated");
-                    let _ = crate::storage::LocalFs::rename(&legacy, Path::new(&backup));
+                    let _ = EntryRenamed::try_from((legacy.as_path(), Path::new(&backup)));
                 });
                 commands
                     .entity(pending.entity)
@@ -383,8 +383,8 @@ fn submit_remove(
             let Some(path) = path.as_deref() else {
                 return Ok(());
             };
-            match crate::storage::LocalFs::remove_file(path) {
-                Ok(()) => Ok(()),
+            match FileRemoved::try_from(path) {
+                Ok(_) => Ok(()),
                 Err(error) if error.kind() == ErrorKind::NotFound => Ok(()),
                 Err(error) => Err(error.to_string()),
             }

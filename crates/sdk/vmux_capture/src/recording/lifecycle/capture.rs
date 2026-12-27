@@ -21,6 +21,7 @@ use crate::recording::{
     CaptureRecordingStartRequest, CaptureRecordingStartResponse, CaptureRecordingStopRequest,
     CaptureRecordingStopResponse, GIF_FPS, GIF_MAX_EDGE, RECORDING_BITRATE_BPS,
 };
+use crate::storage::{DirectoryCreated, DirectoryTreeCreated};
 
 pub(super) struct RecordingCapturePlugin;
 
@@ -180,8 +181,8 @@ fn prepare_open(
                 .remove::<(Deadline<CaptureTimeout>, TimedOut)>();
             continue;
         }
-        if let Err(error) = crate::storage::LocalFs::create_dir_all(&source.temporary_root)
-            .and_then(|()| crate::storage::LocalFs::create_dir(&paths.directory))
+        if let Err(error) = DirectoryTreeCreated::try_from(source.temporary_root.as_path())
+            .and_then(|_| DirectoryCreated::try_from(paths.directory.as_path()))
         {
             responses.write(CaptureRecordingStartResponse {
                 request_id: attempt.0.request_id,

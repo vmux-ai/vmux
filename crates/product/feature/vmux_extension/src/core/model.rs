@@ -80,9 +80,6 @@ pub struct ProfileId(pub String);
 #[derive(Component)]
 pub struct Enabled;
 
-#[derive(Component)]
-pub struct Pinned;
-
 #[derive(Component, Clone, Debug, Default, PartialEq, Eq)]
 pub struct Grants(pub ExtensionGrants);
 

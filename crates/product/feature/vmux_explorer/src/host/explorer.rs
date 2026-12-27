@@ -64,10 +64,6 @@ struct RevealCurrent {
 #[component(storage = "SparseSet")]
 pub(super) struct ExplorerPanelSent;
 
-#[derive(Component)]
-#[component(storage = "SparseSet")]
-pub(super) struct ExplorerTreeDirty;
-
 #[derive(Component, Clone, Copy)]
 struct ExplorerPanelDefaults {
     default_visible: bool,

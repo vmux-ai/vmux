@@ -7,8 +7,6 @@ pub mod client;
 mod domain;
 #[cfg(feature = "host")]
 mod host;
-#[cfg(feature = "client")]
-mod storage;
 
 #[vmux_feature::manifest("../vmux.ron")]
 pub struct Feature;

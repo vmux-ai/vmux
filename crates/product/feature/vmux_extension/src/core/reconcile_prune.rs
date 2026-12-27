@@ -1,13 +1,13 @@
 use std::collections::{HashMap, HashSet};
 
 use bevy_ecs::prelude::*;
-use vmux_ecs::Revision;
+use vmux_ecs::{Pin, Revision};
 
 use crate::snapshot::ExtEntry;
 
 use super::model::{
     Association, Enabled, Grants, HostPermissions, Icon, Installed, OptionalHostPermissions,
-    OptionalPermissions, Permissions, Pinned, Popup, ProfileId, PublicKey, SourceHash, Version,
+    OptionalPermissions, Permissions, Popup, ProfileId, PublicKey, SourceHash, Version,
 };
 use super::reconcile::Reconciler;
 
@@ -20,15 +20,11 @@ impl Reconciler<'_, '_> {
         revision: Revision,
     ) {
         let mut profiles = HashMap::new();
-        for (association, profile, parent, association_revision, committed) in &self.associations {
+        for (association, profile, parent, rev, committed) in &self.associations {
             if parent.parent() == entity {
                 profiles.insert(
                     profile.0.clone(),
-                    (
-                        association,
-                        association_revision.copied().unwrap_or_default(),
-                        committed,
-                    ),
+                    (association, rev.copied().unwrap_or_default(), committed),
                 );
             }
         }
@@ -39,30 +35,26 @@ impl Reconciler<'_, '_> {
                     || previous.pinned_for(profile) != entry.pinned_for(profile)
                     || previous.grants_for(profile) != entry.grants_for(profile)
             });
-            let (association, previous_revision, _) = match profiles.remove(profile) {
-                Some(existing) => existing,
-                None => (
-                    self.commands
+            let (association, previous_revision, _) =
+                profiles.remove(profile).unwrap_or_else(|| {
+                    let id = self
+                        .commands
                         .spawn((Association, ProfileId(profile.clone()), ChildOf(entity)))
-                        .id(),
-                    revision,
-                    false,
-                ),
-            };
-            self.commands.entity(association).insert((
-                Installed,
-                Grants(entry.grants_for(profile)),
-                if changed { revision } else { previous_revision },
-            ));
+                        .id();
+                    (id, revision, false)
+                });
+            let rev = if changed { revision } else { previous_revision };
+            let mut assoc = self.commands.entity(association);
+            assoc.insert((Installed, Grants(entry.grants_for(profile)), rev));
             if *enabled {
-                self.commands.entity(association).insert(Enabled);
+                assoc.insert(Enabled);
             } else {
-                self.commands.entity(association).remove::<Enabled>();
+                assoc.remove::<Enabled>();
             }
             if entry.pinned_for(profile) {
-                self.commands.entity(association).insert(Pinned);
+                assoc.insert(Pin);
             } else {
-                self.commands.entity(association).remove::<Pinned>();
+                assoc.remove::<Pin>();
             }
         }
         for (entity, _, committed) in profiles.values() {

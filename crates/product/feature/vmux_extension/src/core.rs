@@ -275,7 +275,7 @@ pub struct Catalog<'w, 's> {
             Entity,
             &'static ProfileId,
             Has<Enabled>,
-            Has<Pinned>,
+            Has<vmux_ecs::Pin>,
             &'static Grants,
             &'static ChildOf,
         ),

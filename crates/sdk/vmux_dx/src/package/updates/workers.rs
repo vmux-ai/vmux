@@ -2,12 +2,13 @@ use std::sync::Arc;
 
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
+use vmux_ecs::Busy;
 use vmux_ecs::cli::CliOutcome;
 
 use super::{
-    ActiveRunning, Attempt, CheckStep, CheckedManifest, DownloadStep, Downloaded, Guard,
-    HandedOffProcess, HandoffStep, InspectStep, Inspected, Installation, Lease, Manifest,
-    Preferences, PublishStep, PublishedArtifact, Running, SaveStep, Saved, Step, StepFailed,
+    Attempt, CheckStep, CheckedManifest, DownloadStep, Downloaded, Guard, HandedOffProcess,
+    HandoffStep, InspectStep, Inspected, Installation, Lease, Manifest, Preferences, PublishStep,
+    PublishedArtifact, Running, SaveStep, Saved, Step, StepFailed,
 };
 use crate::package::storage::installer::{
     CheckedReleaseManifest, DownloadedRelease, HandedOffRelease, InspectedInstall, Published,
@@ -52,9 +53,9 @@ impl bevy_app::Plugin for WorkersPlugin {
 }
 
 fn start_inspect(
-    pending: Query<(Entity, &InspectStep, &ChildOf, &Attempt), Without<ActiveRunning>>,
+    pending: Query<(Entity, &InspectStep, &ChildOf, &Attempt), Without<Busy>>,
     installations: Query<(&Installation, Option<&Lease>), Without<CliOutcome>>,
-    running: Query<Entity, With<ActiveRunning>>,
+    running: Query<Entity, (With<Attempt>, With<Busy>)>,
     mut commands: Commands,
 ) {
     if !running.is_empty() {
@@ -77,9 +78,9 @@ fn start_inspect(
 }
 
 fn start_save(
-    pending: Query<(Entity, &SaveStep, &ChildOf, &Attempt), Without<ActiveRunning>>,
+    pending: Query<(Entity, &SaveStep, &ChildOf, &Attempt), Without<Busy>>,
     installations: Query<(&Installation, Option<&Lease>), Without<CliOutcome>>,
-    running: Query<Entity, With<ActiveRunning>>,
+    running: Query<Entity, (With<Attempt>, With<Busy>)>,
     mut commands: Commands,
 ) {
     if !running.is_empty() {
@@ -103,9 +104,9 @@ fn start_save(
 }
 
 fn start_check(
-    pending: Query<(Entity, &CheckStep, &ChildOf, &Attempt), Without<ActiveRunning>>,
+    pending: Query<(Entity, &CheckStep, &ChildOf, &Attempt), Without<Busy>>,
     installations: Query<(&Installation, Option<&Lease>), Without<CliOutcome>>,
-    running: Query<Entity, With<ActiveRunning>>,
+    running: Query<Entity, (With<Attempt>, With<Busy>)>,
     mut commands: Commands,
 ) {
     if !running.is_empty() {
@@ -128,9 +129,9 @@ fn start_check(
 }
 
 fn start_download(
-    pending: Query<(Entity, &DownloadStep, &ChildOf, &Attempt), Without<ActiveRunning>>,
+    pending: Query<(Entity, &DownloadStep, &ChildOf, &Attempt), Without<Busy>>,
     installations: Query<(&Installation, Option<&Lease>), Without<CliOutcome>>,
-    running: Query<Entity, With<ActiveRunning>>,
+    running: Query<Entity, (With<Attempt>, With<Busy>)>,
     mut commands: Commands,
 ) {
     if !running.is_empty() {
@@ -154,9 +155,9 @@ fn start_download(
 }
 
 fn start_publish(
-    pending: Query<(Entity, &PublishStep, &ChildOf, &Attempt), Without<ActiveRunning>>,
+    pending: Query<(Entity, &PublishStep, &ChildOf, &Attempt), Without<Busy>>,
     installations: Query<(&Installation, Option<&Lease>), Without<CliOutcome>>,
-    running: Query<Entity, With<ActiveRunning>>,
+    running: Query<Entity, (With<Attempt>, With<Busy>)>,
     mut commands: Commands,
 ) {
     if !running.is_empty() {
@@ -179,9 +180,9 @@ fn start_publish(
 }
 
 fn start_handoff(
-    pending: Query<(Entity, &HandoffStep, &ChildOf, &Attempt), Without<ActiveRunning>>,
+    pending: Query<(Entity, &HandoffStep, &ChildOf, &Attempt), Without<Busy>>,
     installations: Query<(&Installation, Option<&Lease>), Without<CliOutcome>>,
-    running: Query<Entity, With<ActiveRunning>>,
+    running: Query<Entity, (With<Attempt>, With<Busy>)>,
     mut commands: Commands,
 ) {
     if !running.is_empty() {

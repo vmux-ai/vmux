@@ -1,8 +1,9 @@
 use super::attachment::Attempt;
 use super::{
-    ActiveSimulatorView, DevicePoints, HardwareButtonRequest, SimulatorClipboardRequest,
-    SimulatorInputSet, SoftwareKeyboardRequest, ViewSelector,
+    DevicePoints, HardwareButtonRequest, SimulatorClipboardRequest, SimulatorInputSet,
+    SoftwareKeyboardRequest, ViewSelector,
 };
+use crate::SimulatorPlugin;
 use crate::event::{
     SimulatorClipboardCopyRequest, SimulatorClipboardCutRequest, SimulatorClipboardOperation,
     SimulatorClipboardPasteRequest, SimulatorClipboardSelectAllRequest,
@@ -19,7 +20,7 @@ pub(crate) use hid::{HidBroker, HidPrimitive, HidRequest};
 use keyboard::AxeKeyboardStep;
 pub(super) use keyboard::SimulatorKeyboard;
 use shortcut::SimulatorNativeKeyPlugin;
-use vmux_ecs::{UiEvent, UiIpcEventPlugin};
+use vmux_ecs::{Selected, UiEvent, UiIpcEventPlugin};
 
 mod clipboard;
 mod control;
@@ -327,7 +328,7 @@ fn handle_clipboard_requests(
 
 fn send_clipboard_requests(
     mut requests: MessageReader<ClipboardInputRequest>,
-    active: Query<Entity, With<ActiveSimulatorView>>,
+    active: Query<Entity, With<Selected<SimulatorPlugin>>>,
     attachments: Query<(Entity, &SimulatorClipboard, &HidBroker, &DeviceTouchSession)>,
 ) {
     let active = active.iter().next();
@@ -358,7 +359,7 @@ fn send_clipboard_requests(
 
 fn send_key_requests(
     mut requests: MessageReader<SimulatorInputRequest>,
-    active: Query<Entity, With<ActiveSimulatorView>>,
+    active: Query<Entity, With<Selected<SimulatorPlugin>>>,
     attachments: Query<(Entity, &SimulatorKeyboard), Without<Attempt>>,
 ) {
     let active = active.iter().next();

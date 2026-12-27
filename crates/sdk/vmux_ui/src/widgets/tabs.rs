@@ -44,9 +44,6 @@ pub struct TabEntry {
     pub badge: Option<String>,
 }
 
-#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct TabDirty;
-
 #[derive(Message, Clone, Debug, PartialEq, Eq)]
 pub struct TabOpenRequest {
     pub id: String,

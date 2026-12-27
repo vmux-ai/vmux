@@ -8,6 +8,7 @@ use serde::Deserialize;
 use syn::{Ident, LitStr, Path as SynPath, Visibility};
 
 use crate::manifest_path::ManifestPathResolver;
+use crate::storage::ReadOnlyFile;
 
 #[derive(Default, Deserialize)]
 pub(crate) struct ManifestFile {
@@ -84,15 +85,17 @@ impl ManifestSource<'_> {
             span: self.1,
         }
         .resolve(call_site_file, manifest_root)?;
-        let mut file = crate::storage::LocalFs::open_read(&resolved).map_err(|error| {
-            syn::Error::new(
-                self.1,
-                format!(
-                    "failed to open feature manifest {}: {error}",
-                    resolved.display()
-                ),
-            )
-        })?;
+        let mut file = ReadOnlyFile::try_from(resolved.as_path())
+            .map_err(|error| {
+                syn::Error::new(
+                    self.1,
+                    format!(
+                        "failed to open feature manifest {}: {error}",
+                        resolved.display()
+                    ),
+                )
+            })?
+            .0;
         let mut body = String::new();
         file.read_to_string(&mut body).map_err(|error| {
             syn::Error::new(

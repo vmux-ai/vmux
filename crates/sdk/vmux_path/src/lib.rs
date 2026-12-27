@@ -6,6 +6,10 @@ pub use storage::atomic::{AtomicFile, AtomicPublication};
 pub use storage::bounded::{BoundedFile, FileLock};
 pub use storage::codec::FileCodecError;
 pub use storage::executable::Executable;
+pub use storage::fs::{
+    CanonicalPath, CreatedNewFile, DirectoryEntries, DirectoryTreeCreated, DirectoryTreeRemoved,
+    EntryRenamed, FileRemoved, LinkMetadata,
+};
 pub use storage::git_worktree::GitCheckoutRoot;
 pub use storage::secure::SecurePath;
 pub use windows_path::{

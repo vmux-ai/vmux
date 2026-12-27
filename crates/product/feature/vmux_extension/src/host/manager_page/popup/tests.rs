@@ -28,9 +28,9 @@ fn navigate(request: On<RequestNavigate>, mut navigations: ResMut<Navigations>) 
     navigations.0.push((request.webview, request.url.clone()));
 }
 
-fn observe_popup_hide(_request: On<PopupHideRequest>) {}
+fn observe_hide(_request: On<PopupHideRequest>) {}
 
-fn observe_popup_script(_request: On<PopupScriptRequest>) {}
+fn observe_script(_request: On<PopupScriptRequest>) {}
 
 struct Fixture {
     app: App,
@@ -57,8 +57,8 @@ impl Fixture {
         .init_resource::<IpcEventRawChannel>()
         .init_resource::<Navigations>()
         .add_observer(navigate)
-        .add_observer(observe_popup_hide)
-        .add_observer(observe_popup_script)
+        .add_observer(observe_hide)
+        .add_observer(observe_script)
         .add_plugins((
             crate::host::method::ExtensionMethodRuntimePlugin,
             ExtensionWindowsPlugin,

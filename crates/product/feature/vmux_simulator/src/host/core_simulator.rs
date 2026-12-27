@@ -1,5 +1,6 @@
 use super::attachment::Attempt;
-use super::{ActiveSimulatorView, SimulatorDevice, SimulatorInputSet, SoftwareKeyboardRequest};
+use super::{SimulatorDevice, SimulatorInputSet, SoftwareKeyboardRequest};
+use crate::SimulatorPlugin;
 use crate::platform::{HardwareKeyboardConfigured, SUPPORTS_CORE_SIMULATOR};
 use crate::storage::simctl::KeyboardHelperProcess;
 use bevy_app::prelude::*;
@@ -7,7 +8,7 @@ use bevy_ecs::prelude::*;
 use bevy_tasks::{IoTaskPool, Task};
 use std::collections::VecDeque;
 use std::io::Write;
-use vmux_ecs::{CascadeRemovePlugin, JobWake, TaskPoll};
+use vmux_ecs::{CascadeRemovePlugin, JobWake, Selected, TaskPoll};
 
 pub(super) struct CoreSimulatorPlugin;
 
@@ -110,7 +111,7 @@ fn initialize_hardware_keyboard(
 
 fn update_hardware_keyboard(
     mut toggles: MessageReader<SoftwareKeyboardRequest>,
-    active: Query<Entity, With<ActiveSimulatorView>>,
+    active: Query<Entity, With<Selected<SimulatorPlugin>>>,
     mut devices: Populated<(Entity, &SimulatorDevice, &mut HardwareKeyboardState)>,
     wake: Option<Res<JobWake>>,
 ) {

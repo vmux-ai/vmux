@@ -3,12 +3,12 @@ use std::path::PathBuf;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_cef::prelude::Browsers;
-use vmux_ecs::UiEvent;
 use vmux_ecs::event::*;
+use vmux_ecs::{Dirty, UiEvent};
 
 use super::{ExplorerTreeActions, ExplorerTreeDirRefresh, ExplorerTreeSubtreeEvict};
 use crate::host::explorer::{
-    ExplorerFocusState, ExplorerTreeChanged, ExplorerTreeDirty, ExplorerTreeUsers, RevealCurrent,
+    ExplorerFocusState, ExplorerTree, ExplorerTreeChanged, ExplorerTreeUsers, RevealCurrent,
     TreeDirectoryExpanded, UsesExplorerTree,
 };
 
@@ -37,7 +37,9 @@ fn mark_dirty(
         return;
     };
     for entity in &views.0 {
-        commands.entity(*entity).insert(ExplorerTreeDirty);
+        commands
+            .entity(*entity)
+            .insert(Dirty::<ExplorerTree>::new());
     }
 }
 

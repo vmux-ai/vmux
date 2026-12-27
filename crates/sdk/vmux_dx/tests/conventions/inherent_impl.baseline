@@ -720,7 +720,6 @@ crates/product/feature/vmux_extension/src/protocol.rs|ExtensionCallerContext|4
 crates/product/feature/vmux_extension/src/snapshot.rs|ExtEntry|4
 crates/product/feature/vmux_extension/src/snapshot.rs|ExtensionGrants|2
 crates/product/feature/vmux_extension/src/snapshot.rs|Index|3
-crates/product/feature/vmux_extension/src/storage.rs|LocalFs|7
 crates/product/feature/vmux_extension/src/store.rs|ExtensionStore|13
 crates/product/feature/vmux_extension/src/webstore.rs|ChromeWebStore|2
 crates/product/feature/vmux_gallery/src/catalog.rs|Story|7
@@ -860,7 +859,6 @@ crates/product/feature/vmux_remote/src/client/io/rpc.rs|QuicRpc|5
 crates/product/feature/vmux_remote/src/client/runtime.rs|ListenerRegistry|4
 crates/product/feature/vmux_remote/src/client/runtime.rs|RuntimeHandle|7
 crates/product/feature/vmux_remote/src/client/runtime.rs|RuntimeInner|2
-crates/product/feature/vmux_remote/src/storage.rs|LocalFs|2
 crates/product/feature/vmux_service/src/host/bundle.rs|AppBundle|1
 crates/product/feature/vmux_service/src/host/cleanup.rs|LegacyRegistrations|6
 crates/product/feature/vmux_service/src/host/cli.rs|ServiceStartWait|3
@@ -1025,7 +1023,6 @@ crates/product/feature/vmux_session/src/preferences/file.rs|LegacySection|1
 crates/product/feature/vmux_session/src/preferences/state.rs|KindOps|2
 crates/product/feature/vmux_session/src/selector.rs|SelectorMode|1
 crates/product/feature/vmux_session/src/state.rs|SessionDetailAddress|1
-crates/product/feature/vmux_session/src/storage.rs|LocalFs|4
 crates/product/feature/vmux_session/src/tab.rs|Accent|3
 crates/product/feature/vmux_session/src/thumbnail.rs|MediaThumbnail|2
 crates/product/feature/vmux_session/src/title.rs|ConversationTitle|3
@@ -1571,7 +1568,6 @@ crates/sdk/vmux_capture/src/recording/lifecycle.rs|OutputPaths|1
 crates/sdk/vmux_capture/src/recording/lifecycle.rs|Source|1
 crates/sdk/vmux_capture/src/recording/lifecycle.rs|StopIntent|1
 crates/sdk/vmux_capture/src/recording/lifecycle.rs|TemporaryOutputs|1
-crates/sdk/vmux_capture/src/storage.rs|LocalFs|5
 crates/sdk/vmux_capture/src/studio.rs|StudioClip|1
 crates/sdk/vmux_capture/src/studio.rs|StudioExportPlan|2
 crates/sdk/vmux_capture/src/studio.rs|StudioTimeline|6
@@ -2319,7 +2315,6 @@ crates/sdk/vmux_flag/src/runtime.rs|ProviderBundle|1
 crates/sdk/vmux_flag/src/serde_map.rs|UniqueMap|1
 crates/sdk/vmux_flag/src/snapshot.rs|Document|3
 crates/sdk/vmux_flag/src/snapshot.rs|WireDocument|1
-crates/sdk/vmux_flag/src/storage.rs|LocalFs|4
 crates/sdk/vmux_flex/src/computed.rs|ComputedNode|1
 crates/sdk/vmux_flex/src/computed.rs|NodeRect|9
 crates/sdk/vmux_flex/src/node.rs|UiRect|1
@@ -2627,7 +2622,6 @@ crates/sdk/vmux_macro/src/phantom_default.rs|FieldLayout|2
 crates/sdk/vmux_macro/src/plugin.rs|Arguments|3
 crates/sdk/vmux_macro/src/plugin.rs|Declaration|2
 crates/sdk/vmux_macro/src/plugin.rs|PluginPaths|2
-crates/sdk/vmux_macro/src/storage.rs|LocalFs|1
 crates/sdk/vmux_macro/src/store.rs|Arguments|1
 crates/sdk/vmux_macro/src/store.rs|Declaration|4
 crates/sdk/vmux_macro/src/system_set.rs|Declaration|4
@@ -3459,4 +3453,3 @@ crates/sdk/vmux_worktree/src/fingerprint.rs|PathFingerprint|1
 crates/sdk/vmux_worktree/src/lib.rs|TabWorktreeReady|1
 crates/sdk/vmux_worktree/src/lib.rs|WorktreeName|2
 crates/sdk/vmux_worktree/src/storage.rs|CheckoutStorage|5
-crates/sdk/vmux_worktree/src/storage.rs|LocalFs|6

@@ -1,72 +1,47 @@
-use std::fs::{self, ReadDir};
+use std::fs;
 #[cfg(feature = "host")]
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 #[cfg(feature = "host")]
 use vmux_path::AtomicFile;
+use vmux_path::{DirectoryEntries, DirectoryTreeCreated};
 
-pub(crate) struct LocalFs(PathBuf);
+pub(crate) struct DirectoryTreeCopy<'a> {
+    pub(crate) source: &'a Path,
+    pub(crate) destination: &'a Path,
+    pub(crate) kind: &'a str,
+}
 
-impl LocalFs {
-    pub(crate) fn create_dir_all(path: impl AsRef<Path>) -> Result<(), String> {
-        let target = Self(path.as_ref().to_path_buf());
-        fs::create_dir_all(&target.0).map_err(|error| error.to_string())
-    }
+impl TryFrom<DirectoryTreeCopy<'_>> for () {
+    type Error = String;
 
-    pub(crate) fn remove_dir_all(path: impl AsRef<Path>) -> Result<(), String> {
-        let target = Self(path.as_ref().to_path_buf());
-        fs::remove_dir_all(&target.0).map_err(|error| error.to_string())
-    }
-
-    #[cfg(feature = "host")]
-    pub(crate) fn remove_dir_all_if_exists(path: impl AsRef<Path>) -> Result<(), String> {
-        let target = Self(path.as_ref().to_path_buf());
-        match fs::remove_dir_all(&target.0) {
-            Ok(()) => Ok(()),
-            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
-            Err(error) => Err(error.to_string()),
-        }
-    }
-
-    pub(crate) fn remove_file(path: impl AsRef<Path>) -> Result<(), String> {
-        let target = Self(path.as_ref().to_path_buf());
-        fs::remove_file(&target.0).map_err(|error| error.to_string())
-    }
-
-    pub(crate) fn rename(from: impl AsRef<Path>, to: impl AsRef<Path>) -> Result<(), String> {
-        let source = Self(from.as_ref().to_path_buf());
-        fs::rename(&source.0, to).map_err(|error| error.to_string())
-    }
-
-    pub(crate) fn copy_tree(
-        source: impl AsRef<Path>,
-        destination: impl AsRef<Path>,
-        kind: &str,
-    ) -> Result<(), String> {
-        let destination = destination.as_ref();
-        Self::create_dir_all(destination)?;
-        for entry in Self::read_dir(source)? {
-            let entry = entry.map_err(|error| error.to_string())?;
-            let file_type = entry.file_type().map_err(|error| error.to_string())?;
-            let target = destination.join(entry.file_name());
-            if file_type.is_dir() {
-                Self::copy_tree(entry.path(), &target, kind)?;
-            } else if file_type.is_file() {
-                fs::copy(entry.path(), target).map_err(|error| error.to_string())?;
-            } else {
-                return Err(format!(
-                    "unsupported {kind} entry: {}",
-                    entry.path().display()
-                ));
+    fn try_from(copy: DirectoryTreeCopy<'_>) -> Result<Self, Self::Error> {
+        let mut stack = vec![(copy.source.to_path_buf(), copy.destination.to_path_buf())];
+        while let Some((source, destination)) = stack.pop() {
+            DirectoryTreeCreated::try_from(destination.as_path())
+                .map_err(|error| error.to_string())?;
+            for entry in DirectoryEntries::try_from(source.as_path())
+                .map_err(|error| error.to_string())?
+                .0
+            {
+                let entry = entry.map_err(|error| error.to_string())?;
+                let file_type = entry.file_type().map_err(|error| error.to_string())?;
+                let target = destination.join(entry.file_name());
+                if file_type.is_dir() {
+                    stack.push((entry.path(), target));
+                } else if file_type.is_file() {
+                    fs::copy(entry.path(), target).map_err(|error| error.to_string())?;
+                } else {
+                    return Err(format!(
+                        "unsupported {} entry: {}",
+                        copy.kind,
+                        entry.path().display()
+                    ));
+                }
             }
         }
         Ok(())
-    }
-
-    pub(crate) fn read_dir(path: impl AsRef<Path>) -> Result<ReadDir, String> {
-        let target = Self(path.as_ref().to_path_buf());
-        fs::read_dir(&target.0).map_err(|error| error.to_string())
     }
 }
 

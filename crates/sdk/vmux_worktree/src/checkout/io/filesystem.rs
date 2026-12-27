@@ -1,4 +1,5 @@
 use std::fs::Metadata;
+use std::io::ErrorKind;
 use std::path::PathBuf;
 
 use bevy_app::prelude::*;
@@ -7,8 +8,9 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::world::DeferredWorld;
 use vmux_ecs::{JobWake, OperationState};
 use vmux_job::{BlockingSubmit, BlockingTaskPlugin, JobSet, Lane};
+use vmux_path::{DirectoryEntries, DirectoryTreeCreated, LinkMetadata};
 
-use crate::storage::LocalFs;
+use crate::storage::CheckoutRegularFile;
 
 use super::{PendingIoData, PendingIoFilter};
 
@@ -122,7 +124,16 @@ fn submit_inspect(
         }
         let path = job.0.clone();
         if submit.spawn(entity, Lane::Short, move || {
-            InspectOutcome(LocalFs::inspect(&path))
+            let outcome = match LinkMetadata::try_from(path.as_path()) {
+                Ok(metadata) => Ok(Some(metadata.0)),
+                Err(error)
+                    if matches!(error.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) =>
+                {
+                    Ok(None)
+                }
+                Err(error) => Err(error.to_string()),
+            };
+            InspectOutcome(outcome)
         }) {
             commands
                 .entity(entity)
@@ -174,7 +185,11 @@ fn submit_create_directory(
         }
         let path = job.0.clone();
         if submit.spawn(entity, Lane::Short, move || {
-            CreateDirectoryOutcome(LocalFs::create_dir_all(&path))
+            CreateDirectoryOutcome(
+                DirectoryTreeCreated::try_from(path.as_path())
+                    .map(|_| ())
+                    .map_err(|error| error.to_string()),
+            )
         }) {
             commands
                 .entity(entity)
@@ -195,7 +210,32 @@ fn submit_directory_paths(
         }
         let path = job.0.clone();
         if submit.spawn(entity, Lane::Short, move || {
-            DirectoryPathsOutcome(LocalFs::directory_paths(&path))
+            let outcome = match DirectoryEntries::try_from(path.as_path()) {
+                Ok(entries) => {
+                    let mut paths = Vec::new();
+                    let mut failure = None;
+                    for entry in entries.0 {
+                        match entry {
+                            Ok(entry) => paths.push(entry.path()),
+                            Err(error) => {
+                                failure = Some(error.to_string());
+                                break;
+                            }
+                        }
+                    }
+                    match failure {
+                        Some(error) => Err(error),
+                        None => Ok(Some(paths)),
+                    }
+                }
+                Err(error)
+                    if matches!(error.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) =>
+                {
+                    Ok(None)
+                }
+                Err(error) => Err(error.to_string()),
+            };
+            DirectoryPathsOutcome(outcome)
         }) {
             commands
                 .entity(entity)
@@ -217,7 +257,9 @@ fn submit_read_file(
         let path = job.path.clone();
         let max_bytes = job.max_bytes;
         if submit.spawn(entity, Lane::Short, move || {
-            ReadFileOutcome(LocalFs::read_regular_file(&path, max_bytes))
+            ReadFileOutcome(
+                CheckoutRegularFile::try_from((path.as_path(), max_bytes)).map(|file| file.0),
+            )
         }) {
             commands
                 .entity(entity)

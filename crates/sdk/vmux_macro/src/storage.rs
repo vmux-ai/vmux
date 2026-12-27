@@ -1,12 +1,13 @@
 use std::fs::{File, OpenOptions};
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
-pub(crate) struct LocalFs(PathBuf);
+pub(crate) struct ReadOnlyFile(pub(crate) File);
 
-impl LocalFs {
-    pub(crate) fn open_read(path: impl AsRef<Path>) -> io::Result<File> {
-        let target = Self(path.as_ref().to_path_buf());
-        OpenOptions::new().read(true).open(&target.0)
+impl TryFrom<&Path> for ReadOnlyFile {
+    type Error = io::Error;
+
+    fn try_from(path: &Path) -> io::Result<Self> {
+        OpenOptions::new().read(true).open(path).map(Self)
     }
 }

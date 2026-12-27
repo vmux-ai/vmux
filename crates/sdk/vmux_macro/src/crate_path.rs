@@ -7,7 +7,7 @@ use syn::Path;
 use crate::contract::WirePaths;
 use crate::manifest_gen::cargo_env;
 use crate::plugin::PluginPaths;
-use crate::storage::LocalFs;
+use crate::storage::ReadOnlyFile;
 
 pub(crate) struct CallerDeps {
     package: Option<String>,
@@ -30,8 +30,8 @@ impl CallerDeps {
             return from_manifest(package, crate_name, "");
         };
         let mut body = String::new();
-        if let Ok(mut file) = LocalFs::open_read(manifest_dir.join("Cargo.toml")) {
-            let _ = file.read_to_string(&mut body);
+        if let Ok(mut file) = ReadOnlyFile::try_from(manifest_dir.join("Cargo.toml").as_path()) {
+            let _ = file.0.read_to_string(&mut body);
         }
         from_manifest(package, crate_name, &body)
     }

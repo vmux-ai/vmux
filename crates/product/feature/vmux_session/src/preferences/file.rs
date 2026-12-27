@@ -8,7 +8,9 @@ use bevy_ecs::prelude::*;
 use vmux_ecs::time::Clock;
 use vmux_ecs::{Operation, OperationState};
 use vmux_job::{BlockingSubmit, BlockingTaskPlugin, BlockingTaskRunning, JobSet, Lane};
-use vmux_path::{AtomicFile, BoundedFile, FileCodecError, FileLock};
+use vmux_path::{
+    AtomicFile, BoundedFile, DirectoryTreeCreated, EntryRenamed, FileCodecError, FileLock,
+};
 
 use super::codec::{
     SectionUpdate, StoredMode, StoredModel, StoredOnboarding, StoredSessionPreferences,
@@ -213,7 +215,7 @@ impl TryFrom<PreferenceLockRequest<'_>> for PreferenceLock {
             .path
             .parent()
             .ok_or("preference file has no parent")?;
-        crate::storage::LocalFs::create_dir_all(parent).map_err(|error| error.to_string())?;
+        DirectoryTreeCreated::try_from(parent).map_err(|error| error.to_string())?;
         let name = request
             .path
             .file_name()
@@ -354,7 +356,7 @@ impl TryFrom<PreferenceMigration> for (StoredSessionPreferences, bool) {
             for legacy in migrated_paths {
                 let mut backup = legacy.as_os_str().to_os_string();
                 backup.push(".migrated");
-                let _ = crate::storage::LocalFs::rename(&legacy, Path::new(&backup));
+                let _ = EntryRenamed::try_from((legacy.as_path(), Path::new(&backup)));
             }
         }
         Ok((store, complete))

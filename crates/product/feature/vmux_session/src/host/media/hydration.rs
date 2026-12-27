@@ -4,6 +4,7 @@ use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::{Operation, OperationBundle, OperationState};
 use vmux_job::{BlockingSubmit, BlockingTaskPlugin, BlockingTaskRunning, JobSet, Lane};
+use vmux_path::LinkMetadata;
 
 use super::super::session::{
     ChatAttachmentProjection, ChatSnapshotProjection, ChatTranscriptProjection, SessionView,
@@ -142,7 +143,7 @@ fn submit_attachments(
         let video_server = request.video_server.clone();
         if submit.spawn(entity, Lane::Short, move || {
             let read_attachment = |path: &Path| -> Option<ChatAttachment> {
-                let metadata = crate::storage::LocalFs::symlink_metadata(path).ok()?;
+                let metadata = LinkMetadata::try_from(path).ok()?.0;
                 if metadata.file_type().is_symlink() || !metadata.file_type().is_file() {
                     return None;
                 }

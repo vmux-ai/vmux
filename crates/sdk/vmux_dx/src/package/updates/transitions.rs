@@ -3,13 +3,13 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::cli::CliOutcome;
-use vmux_ecs::{CreatedAt, OperationState};
+use vmux_ecs::{Active, Busy, CreatedAt, OperationState};
 
 use super::{
-    ActiveRunning, ActiveStep, ActiveStepBundle, Attempt, CheckAfterSave, CheckStep, Checked,
-    CheckedManifest, Download, DownloadStep, Downloaded, HandedOff, HandedOffProcess, HandoffStep,
-    Inspected, Installation, InstallationPolicy, Lease, Preferences, PublishStep,
-    PublishedArtifact, Release, SaveStep, Saved, Step, StepFailed, UpdateSpec,
+    ActiveStepBundle, Attempt, CheckAfterSave, CheckStep, Checked, CheckedManifest, Download,
+    DownloadStep, Downloaded, HandedOff, HandedOffProcess, HandoffStep, Inspected, Installation,
+    InstallationPolicy, Lease, Preferences, PublishStep, PublishedArtifact, Release, SaveStep,
+    Saved, Step, StepFailed, UpdateSpec,
 };
 
 pub(super) struct TransitionsPlugin;
@@ -39,7 +39,7 @@ impl bevy_app::Plugin for TransitionsPlugin {
 
 fn apply_failed(
     mut receipts: MessageReader<StepFailed>,
-    steps: Query<(&ChildOf, &Attempt), With<ActiveRunning>>,
+    steps: Query<(&ChildOf, &Attempt), With<Busy>>,
     operations: Query<Entity, (With<UpdateSpec>, Without<CliOutcome>)>,
     mut commands: Commands,
 ) {
@@ -70,7 +70,7 @@ fn apply_failed(
 
 fn apply_inspected(
     mut receipts: MessageReader<Inspected>,
-    steps: Query<(&ChildOf, &Attempt), With<ActiveRunning>>,
+    steps: Query<(&ChildOf, &Attempt), With<Busy>>,
     operations: Query<Entity, (With<UpdateSpec>, Without<CliOutcome>)>,
     mut commands: Commands,
 ) {
@@ -103,7 +103,7 @@ fn apply_inspected(
 
 fn apply_saved(
     mut receipts: MessageReader<Saved>,
-    steps: Query<(&ChildOf, &Attempt), With<ActiveRunning>>,
+    steps: Query<(&ChildOf, &Attempt), With<Busy>>,
     operations: Query<Option<&CheckAfterSave>, (With<UpdateSpec>, Without<CliOutcome>)>,
     mut commands: Commands,
 ) {
@@ -136,7 +136,7 @@ fn apply_saved(
 
 fn apply_checked(
     mut receipts: MessageReader<CheckedManifest>,
-    steps: Query<(&ChildOf, &Attempt), With<ActiveRunning>>,
+    steps: Query<(&ChildOf, &Attempt), With<Busy>>,
     operations: Query<Entity, (With<UpdateSpec>, Without<CliOutcome>)>,
     mut commands: Commands,
 ) {
@@ -168,7 +168,7 @@ fn apply_checked(
 
 fn apply_downloaded(
     mut receipts: MessageReader<Downloaded>,
-    steps: Query<(&ChildOf, &Attempt), With<ActiveRunning>>,
+    steps: Query<(&ChildOf, &Attempt), With<Busy>>,
     operations: Query<Entity, (With<UpdateSpec>, Without<CliOutcome>)>,
     mut commands: Commands,
 ) {
@@ -193,7 +193,7 @@ fn apply_downloaded(
 
 fn apply_published(
     mut receipts: MessageReader<PublishedArtifact>,
-    steps: Query<(&ChildOf, &Attempt), With<ActiveRunning>>,
+    steps: Query<(&ChildOf, &Attempt), With<Busy>>,
     operations: Query<&UpdateSpec, Without<CliOutcome>>,
     mut commands: Commands,
 ) {
@@ -238,7 +238,7 @@ fn apply_published(
 
 fn apply_handed_off(
     mut receipts: MessageReader<HandedOffProcess>,
-    steps: Query<(&ChildOf, &Attempt), With<ActiveRunning>>,
+    steps: Query<(&ChildOf, &Attempt), With<Busy>>,
     operations: Query<Entity, (With<UpdateSpec>, Without<CliOutcome>)>,
     mut commands: Commands,
 ) {
@@ -277,7 +277,7 @@ fn select_release(
         ),
         Without<CliOutcome>,
     >,
-    steps: Query<Entity, With<ActiveStep>>,
+    steps: Query<Entity, With<Active>>,
     downloads: Query<(&Name, &Download, &ChildOf)>,
     mut commands: Commands,
 ) {
@@ -373,7 +373,7 @@ fn select(
         ),
         Without<CliOutcome>,
     >,
-    steps: Query<Entity, With<ActiveStep>>,
+    steps: Query<Entity, With<Active>>,
     mut commands: Commands,
 ) {
     for (entity, request, _installation, preferences, children, checked, release) in &operations {

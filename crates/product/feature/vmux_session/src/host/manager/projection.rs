@@ -2,13 +2,13 @@ use std::collections::{HashMap, HashSet};
 
 use bevy_app::{App, Plugin, PostUpdate};
 use bevy_ecs::prelude::*;
-use vmux_ecs::{FilterQuery, Order, UiStateWrite};
+use vmux_ecs::{FilterQuery, Order, Selected, UiStateWrite};
 use vmux_git::RepoInfoCache;
 
 use super::super::catalog::SessionManagerView;
 use super::input::FilterRecord;
 use super::{
-    Filter, ManagerDisplayMode, ManagerFilterOps, ManagerFilters, Project, Publish, Selected,
+    Filter, ManagerDisplayMode, ManagerFilterOps, ManagerFilters, Project, Publish, StatusFilter,
 };
 use crate::event::{ProviderSessionTarget, SessionRepositories};
 use crate::manager::{ManagerPresentation, SessionFilter};
@@ -136,7 +136,7 @@ fn reconcile(
             Option<&ProviderKind>,
             Option<&ProviderSessionId>,
             Option<&SessionId>,
-            Has<Selected>,
+            Has<Selected<Membership>>,
         ),
         With<Membership>,
     >,
@@ -231,7 +231,7 @@ struct ProjectionReads<'w, 's> {
             Option<&'static ProviderKind>,
             Option<&'static ProviderSessionId>,
             Option<&'static SessionId>,
-            Has<Selected>,
+            Has<Selected<Membership>>,
         ),
         With<Membership>,
     >,
@@ -293,20 +293,22 @@ impl ProjectionReads<'_, '_> {
             if record.parent.parent() != owner {
                 continue;
             }
-            let value = if record.current {
-                SessionFilter::Current
-            } else if record.archived {
-                SessionFilter::Archived
-            } else if let Some(stage) = record.stage {
-                SessionFilter::Stage(stage.0.0.clone())
-            } else if let Some(agent) = record.agent {
-                SessionFilter::Agent(agent.0.clone())
-            } else if let Some(project) = record.project {
-                SessionFilter::Project(project.0.clone())
-            } else if let Some(updated) = record.updated {
-                SessionFilter::Updated(updated.clone())
-            } else {
-                continue;
+            let value = match record.status {
+                Some(StatusFilter::Current) => SessionFilter::Current,
+                Some(StatusFilter::Archived) => SessionFilter::Archived,
+                None => {
+                    if let Some(stage) = record.stage {
+                        SessionFilter::Stage(stage.0.0.clone())
+                    } else if let Some(agent) = record.agent {
+                        SessionFilter::Agent(agent.0.clone())
+                    } else if let Some(project) = record.project {
+                        SessionFilter::Project(project.0.clone())
+                    } else if let Some(updated) = record.updated {
+                        SessionFilter::Updated(updated.clone())
+                    } else {
+                        continue;
+                    }
+                }
             };
             values.push((record.order.0, record.entity, value));
         }
@@ -421,7 +423,7 @@ fn project(
                 && presentation.visible_ids.contains(&row.id)
         });
         if !visible {
-            commands.entity(entity).try_remove::<Selected>();
+            commands.entity(entity).try_remove::<Selected<Membership>>();
         }
     }
     selected.retain(|id| presentation.visible_ids.contains(id));
