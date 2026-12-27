@@ -3,7 +3,10 @@ use std::path::{Path, PathBuf};
 use bevy_app::{App, AppExit, Last, Plugin, Startup, Update};
 use bevy_ecs::prelude::*;
 use bevy_window::Window;
-use vmux_ecs::time::{Deadline, DeadlinePlugin, DeadlineReached, TimeWake};
+use vmux_ecs::time::{
+    CivilDateTime, CompactNanosStamp, Deadline, DeadlinePlugin, DeadlineReached, TimeWake, Utc,
+    WallClock,
+};
 use vmux_ecs::{EntityTarget, JobWake};
 
 use super::ports::CapturePorts;
@@ -140,7 +143,7 @@ struct TemporaryOutputs {
 
 impl TemporaryOutputs {
     fn new(root: &Path, attempt: Entity, gif: bool) -> Self {
-        let stamp = chrono::Utc::now().format("%Y%m%d-%H%M%S-%9f");
+        let stamp = CompactNanosStamp(CivilDateTime::from(Utc(WallClock)));
         let directory = root.join(format!(".vmux-recording-{stamp}-{}", attempt.to_bits()));
         Self {
             mp4: directory.join("recording.mp4"),

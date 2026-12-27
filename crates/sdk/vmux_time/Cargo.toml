@@ -17,5 +17,8 @@ web-time = { workspace = true }
 [target.'cfg(not(target_family = "wasm"))'.dependencies]
 bevy_tasks = { workspace = true, features = ["multi_threaded", "async_executor"] }
 
+[target.'cfg(unix)'.dependencies]
+libc = { workspace = true }
+
 [lints]
 workspace = true

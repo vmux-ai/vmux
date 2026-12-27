@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use tracing_appender::non_blocking::NonBlocking;
 use tracing_appender::rolling::{Builder, Rotation};
 use tracing_subscriber::EnvFilter;
+use vmux_time::{CivilDateTime, Local, WallClock};
 
 use crate::ServicePaths;
 use crate::platform::{Platform, ProfilePlatform};
@@ -131,7 +132,7 @@ impl PanicHook {
             })
             .unwrap_or_else(|| "<unknown location>".to_string());
         let backtrace = std::backtrace::Backtrace::force_capture().to_string();
-        let ts = chrono::Local::now().to_rfc3339();
+        let ts = CivilDateTime::from(Local(WallClock)).to_string();
         let thread = std::thread::current()
             .name()
             .unwrap_or("<unnamed>")

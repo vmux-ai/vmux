@@ -1,4 +1,4 @@
-use chrono::{Duration, Local, NaiveDate, TimeZone};
+use vmux_ecs::time::{CivilDate, LocalMidnightMillis};
 use vmux_ui::i18n::{TranslationValue, translate, translate_humanized, translate_with};
 
 pub use vmux_contract::session::state::ManagerUiState;
@@ -108,15 +108,9 @@ impl UpdatedComparisonOps {
     }
 
     pub(crate) fn parse_date(self, value: &str) -> Option<UpdatedFilter> {
-        let date = NaiveDate::parse_from_str(value, "%Y-%m-%d").ok()?;
-        let start = Local
-            .from_local_datetime(&date.and_hms_opt(0, 0, 0)?)
-            .earliest()?
-            .timestamp_millis();
-        let next = Local
-            .from_local_datetime(&date.succ_opt()?.and_hms_opt(0, 0, 0)?)
-            .earliest()?
-            .timestamp_millis();
+        let date: CivilDate = value.parse().ok()?;
+        let start = LocalMidnightMillis::try_from(date).ok()?.0;
+        let next = LocalMidnightMillis::try_from((date + 1)?).ok()?.0;
         let threshold = match self.0 {
             UpdatedComparison::Before | UpdatedComparison::OnOrAfter => start,
             UpdatedComparison::OnOrBefore | UpdatedComparison::After => next,
@@ -133,10 +127,11 @@ impl UpdatedComparisonOps {
         if days == 0 {
             return None;
         }
-        let duration = Duration::try_days(days.try_into().ok()?)?;
+        let days = i64::try_from(days).ok()?;
+        let millis = days.checked_mul(86_400_000)?;
         Some(UpdatedFilter {
             comparison: UpdatedComparison::Within,
-            threshold: vmux_ecs::UnixMillis::now().0 - duration.num_milliseconds(),
+            threshold: vmux_ecs::UnixMillis::now().0.checked_sub(millis)?,
             value_label: days.to_string(),
         })
     }

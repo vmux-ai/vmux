@@ -33,7 +33,6 @@ host = [
 ]
 feature-flags = [
     "host",
-    "dep:chrono",
     "dep:sha2",
     "dep:url",
     "dep:uuid",
@@ -49,7 +48,6 @@ path = "src/lib.rs"
 bevy_app = { workspace = true, optional = true }
 bevy_ecs = { workspace = true }
 bevy_window = { workspace = true, optional = true }
-chrono = { version = "0.4", default-features = false, features = ["std"], optional = true }
 dioxus = { workspace = true, optional = true }
 rkyv = { workspace = true }
 ron = { workspace = true, optional = true }

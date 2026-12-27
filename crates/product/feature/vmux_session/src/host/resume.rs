@@ -11,6 +11,7 @@ use vmux_api::command_bar::CommandBarUiState;
 use vmux_contract::team::Profile;
 #[cfg(test)]
 use vmux_ecs::EntityTarget;
+use vmux_ecs::time::{CivilDate, CivilDateTime, EpochMillis, Local};
 use vmux_ecs::{Cwd, Description, LastActivatedAt, PageOpenRequest, PageOpenTarget, UiStateWrite};
 use vmux_git::RepoInfoCache;
 use vmux_session::{
@@ -172,12 +173,8 @@ impl ResumeCatalog<'_, '_> {
                 continue;
             }
             let age_seconds = now.saturating_sub(activated.0.max(0)).max(0) as u64 / 1_000;
-            let updated_at = chrono::DateTime::from_timestamp_millis(activated.0)
-                .map(|t| {
-                    t.with_timezone(&chrono::Local)
-                        .format("%Y-%m-%d")
-                        .to_string()
-                })
+            let updated_at = CivilDateTime::try_from(Local(EpochMillis(activated.0)))
+                .map(|t| CivilDate::from(t).to_string())
                 .unwrap_or_default();
             sessions.push((
                 activated.0,
@@ -241,12 +238,8 @@ impl ResumeCatalog<'_, '_> {
                 continue;
             }
             let age_seconds = now.saturating_sub(session.updated_at.0.max(0)).max(0) as u64 / 1_000;
-            let updated_at = chrono::DateTime::from_timestamp_millis(session.updated_at.0)
-                .map(|ts| {
-                    ts.with_timezone(&chrono::Local)
-                        .format("%Y-%m-%d")
-                        .to_string()
-                })
+            let updated_at = CivilDateTime::try_from(Local(EpochMillis(session.updated_at.0)))
+                .map(|t| CivilDate::from(t).to_string())
                 .unwrap_or_default();
             sessions.push((
                 session.updated_at.0,

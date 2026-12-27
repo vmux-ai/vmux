@@ -3,6 +3,7 @@ use std::path::PathBuf;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
+use vmux_ecs::time::{UnixEpoch, WallClock};
 use vmux_ecs::{Generation, GenerationPlugin};
 use vmux_transport::DeviceId;
 
@@ -255,7 +256,7 @@ fn process_pairings(
         } else {
             let device_token = Token::generate();
             let token_hash = TokenHash::of(&device_token);
-            let authorized_at_unix = chrono::Utc::now().timestamp();
+            let authorized_at_unix = UnixEpoch::from(WallClock).secs;
             let next_pairing_token = Token::generate();
             let locked = AuthorizationFile::with_lock(&authority.path, || {
                 let Some((fingerprint, mut stored)) =

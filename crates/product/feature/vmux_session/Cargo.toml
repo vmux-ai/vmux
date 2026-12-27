@@ -14,7 +14,6 @@ preferences = ["dep:vmux_job", "dep:vmux_path"]
 thumbnail = ["dep:base64", "dep:image"]
 ui = [
     "dep:base64",
-    "dep:chrono",
     "dep:dioxus",
     "dep:vmux_markdown",
     "dep:vmux_ui",
@@ -27,7 +26,6 @@ host = [
     "preferences",
     "thumbnail",
     "dep:bevy_time",
-    "dep:chrono",
     "dep:vmux_diff",
     "dep:vmux_git",
     "dep:vmux_markdown",
@@ -55,7 +53,6 @@ bevy_app = { workspace = true }
 bevy_ecs = { workspace = true }
 bevy_reflect = { workspace = true }
 bevy_time = { workspace = true, optional = true }
-chrono = { workspace = true, optional = true }
 dioxus = { workspace = true, optional = true }
 image = { workspace = true, features = ["png", "jpeg", "gif", "webp", "tiff"], optional = true }
 vmux_markdown = { version = "=0.0.35", path = "../../../sdk/vmux_markdown", features = ["html"], optional = true }

@@ -4615,6 +4615,7 @@ dependencies = [
  "bevy_app",
  "bevy_ecs",
  "bevy_tasks",
+ "libc",
  "web-time",
 ]
 

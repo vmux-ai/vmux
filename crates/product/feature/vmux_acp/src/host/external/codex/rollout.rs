@@ -3,8 +3,8 @@ use std::fs::File;
 use std::io::{self, BufReader};
 use std::path::{Path, PathBuf};
 
-use chrono::{Datelike, Duration, Utc};
 use serde::Deserialize;
+use vmux_ecs::time::{CivilDate, CivilDateTime, EpochMillis, Utc};
 
 use super::RolloutActivity;
 use crate::host::external::{BoundedLines, PromptText, Timestamp};
@@ -54,22 +54,20 @@ impl RolloutLocator<'_> {
         created_at: i64,
         open_file: impl Fn(&Path) -> io::Result<File>,
     ) -> Result<Option<PathBuf>, String> {
-        let Some(created_at) = chrono::DateTime::<Utc>::from_timestamp_millis(created_at) else {
+        let Ok(created_at) = CivilDateTime::try_from(Utc(EpochMillis(created_at))) else {
             return Ok(None);
         };
+        let base_date = CivilDate::from(created_at);
         let suffix = format!("-{sid}.jsonl");
         for offset in [-1, 0, 1] {
-            let Some(date) = created_at
-                .date_naive()
-                .checked_add_signed(Duration::days(offset))
-            else {
+            let Some(date) = base_date + offset else {
                 continue;
             };
             let directory = self
                 .sessions
-                .join(format!("{:04}", date.year()))
-                .join(format!("{:02}", date.month()))
-                .join(format!("{:02}", date.day()));
+                .join(format!("{:04}", date.year))
+                .join(format!("{:02}", date.month))
+                .join(format!("{:02}", date.day));
             let metadata = match directory.symlink_metadata() {
                 Ok(metadata) => metadata,
                 Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
@@ -125,23 +123,20 @@ impl CachedRollouts<'_> {
             let Some(created_at) = self.hints.get(id) else {
                 continue;
             };
-            let Some(created_at) = chrono::DateTime::<Utc>::from_timestamp_millis(*created_at)
-            else {
+            let Ok(created_at) = CivilDateTime::try_from(Utc(EpochMillis(*created_at))) else {
                 continue;
             };
+            let base_date = CivilDate::from(created_at);
             unresolved.insert(id.clone());
             for offset in [-1, 0, 1] {
-                let Some(date) = created_at
-                    .date_naive()
-                    .checked_add_signed(Duration::days(offset))
-                else {
+                let Some(date) = base_date + offset else {
                     continue;
                 };
                 let directory = self
                     .sessions
-                    .join(format!("{:04}", date.year()))
-                    .join(format!("{:02}", date.month()))
-                    .join(format!("{:02}", date.day()));
+                    .join(format!("{:04}", date.year))
+                    .join(format!("{:02}", date.month))
+                    .join(format!("{:02}", date.day));
                 directories.entry(directory).or_default().insert(id.clone());
             }
         }

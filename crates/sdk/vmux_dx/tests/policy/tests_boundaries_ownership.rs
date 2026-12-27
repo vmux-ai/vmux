@@ -151,7 +151,7 @@ fn query_aliases_borrow_exact_frozen_components_without_approving_plain_models()
 #[test]
 fn timezone_values_do_not_masquerade_as_local_system_state() {
     let inventory = Inventory::fixture(
-        "#[derive(Component)] struct State; impl State { fn timestamp(&self) { let timezone = &chrono::Local; } } fn read(state: Query<&State>) {} struct Root; impl Plugin for Root { fn build(&self, app: &mut App) { app.add_systems(Update, read); } }",
+        "#[derive(Component)] struct State; impl State { fn timestamp(&self) { let timezone = &external_tz::Local; } } fn read(state: Query<&State>) {} struct Root; impl Plugin for Root { fn build(&self, app: &mut App) { app.add_systems(Update, read); } }",
     );
     assert!(inventory.canonical(
         &inventory.entries[&inventory.key("impl:State")],

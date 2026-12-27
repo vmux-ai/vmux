@@ -2,8 +2,8 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use chrono::Utc;
 use vmux_contract::session::ArchiveState;
+use vmux_ecs::time::{UnixEpoch, WallClock};
 
 #[derive(Debug)]
 pub(crate) struct ArchiveFailure {
@@ -117,7 +117,7 @@ impl TryFrom<CodexArchiveWriteJob> for ArchiveState {
         connection
             .busy_timeout(Duration::from_millis(500))
             .map_err(ArchiveFailure::sqlite)?;
-        let now = Utc::now().timestamp();
+        let now = UnixEpoch::from(WallClock).secs;
         let archived_at = job.archived.then_some(now);
         let changed = connection
             .execute(

@@ -1,7 +1,9 @@
+use std::fmt::{Debug, Formatter};
+
 pub use access::{McpCredentialAccess, McpCredentialAccessError, McpCredentialTransaction};
 use serde::{Deserialize, Serialize};
-use std::fmt::{Debug, Formatter};
 pub use storage::{McpCredentialStorage, McpCredentialStorageError};
+use vmux_time::{UnixEpoch, WallClock};
 
 mod access;
 mod storage;
@@ -51,13 +53,13 @@ impl Debug for McpOauthCredentials {
 
 impl McpOauthCredentials {
     pub fn expires_soon(&self) -> bool {
-        self.expires_at != 0 && self.expires_at <= chrono::Utc::now().timestamp() + 60
+        self.expires_at != 0 && self.expires_at <= UnixEpoch::from(WallClock).secs + 60
     }
 
     pub fn expires_at(expires_in: Option<u64>) -> i64 {
         let lifetime = expires_in.unwrap_or(DEFAULT_TOKEN_LIFETIME_SECS);
         let lifetime = i64::try_from(lifetime).unwrap_or(i64::MAX);
-        chrono::Utc::now().timestamp().saturating_add(lifetime)
+        UnixEpoch::from(WallClock).secs.saturating_add(lifetime)
     }
 
     pub fn authorizes(&self, resource: &str) -> bool {
@@ -78,7 +80,7 @@ mod tests {
     #[test]
     fn expiry_keeps_tokens_with_more_than_a_minute_left() {
         let credentials = McpOauthCredentials {
-            expires_at: chrono::Utc::now().timestamp() + 61,
+            expires_at: UnixEpoch::from(WallClock).secs + 61,
             ..McpOauthCredentials::default()
         };
 
@@ -88,7 +90,7 @@ mod tests {
     #[test]
     fn expiry_refreshes_tokens_with_a_minute_left() {
         let credentials = McpOauthCredentials {
-            expires_at: chrono::Utc::now().timestamp() + 60,
+            expires_at: UnixEpoch::from(WallClock).secs + 60,
             ..McpOauthCredentials::default()
         };
 
@@ -97,9 +99,9 @@ mod tests {
 
     #[test]
     fn missing_expiry_uses_a_bounded_lifetime() {
-        let before = chrono::Utc::now().timestamp() + DEFAULT_TOKEN_LIFETIME_SECS as i64;
+        let before = UnixEpoch::from(WallClock).secs + DEFAULT_TOKEN_LIFETIME_SECS as i64;
         let expires_at = McpOauthCredentials::expires_at(None);
-        let after = chrono::Utc::now().timestamp() + DEFAULT_TOKEN_LIFETIME_SECS as i64;
+        let after = UnixEpoch::from(WallClock).secs + DEFAULT_TOKEN_LIFETIME_SECS as i64;
 
         assert!((before..=after).contains(&expires_at));
     }
