@@ -50,6 +50,7 @@ impl<P: AsRef<Path>> TryFrom<(P, u64)> for BoundedRegularFile {
     }
 }
 
+#[derive(serde::Serialize)]
 pub(crate) struct BoundedUtf8File(pub(crate) String);
 
 impl<P: AsRef<Path>> TryFrom<(P, u64)> for BoundedUtf8File {

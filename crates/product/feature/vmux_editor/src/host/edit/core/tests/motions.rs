@@ -111,7 +111,7 @@ fn screen_motions_account_for_collapsed_folds_above_top_row() {
     let _ = crate::host::fold::FoldClosed::from((&mut folds, 1));
     let _ = crate::host::fold::FoldClosed::from((&mut folds, 6));
     c.viewport.fold_view =
-        crate::host::fold::FoldView::from((&folds, c.buffer.rope.len_lines().max(1) as u32));
+        crate::host::fold::FoldView::from((&folds, LineCount::from(&c.buffer.rope).0 as u32));
     c.viewport.rows = 4;
     c.viewport.top_row = 2;
 

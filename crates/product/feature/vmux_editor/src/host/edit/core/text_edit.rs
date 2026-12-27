@@ -51,8 +51,8 @@ impl EditCoreItem<'_, '_> {
             let at = self.primary().head;
             let line_end = self.resolve_motion(at, Motion::LineEnd);
             if at < line_end {
-                let covered = self.buffer.rope.char(at);
-                self.memory().replaced.push(Some(covered));
+                let covered = CharAt::from((&self.buffer.rope, at)).0;
+                self.memory().replaced.push(covered);
                 self.buf_remove(at..at + 1);
             } else {
                 self.memory().replaced.push(None);
@@ -68,7 +68,7 @@ impl EditCoreItem<'_, '_> {
         let next_caret =
             Self::translated_caret_after_replace(&self.buffer.rope.to_string(), &t, caret);
         self.checkpoint(Group::Other);
-        self.buffer.rope = ropey::Rope::from_str(&t);
+        self.buffer.rope = Rope::from(t.as_str());
         self.navigation.marks.clear();
         self.carets.selections.truncate(1);
         self.carets.active = 0;

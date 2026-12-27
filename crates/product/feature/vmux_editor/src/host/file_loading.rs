@@ -26,6 +26,7 @@ use super::media::FileMedia;
 use super::note::NoteSent;
 use super::parked_edits::Buffers;
 use crate::encoding::DecodedText;
+use crate::rope::LineCount;
 
 pub(super) struct FileLoadingPlugin;
 
@@ -496,7 +497,7 @@ fn loaded(
             let _ = FoldRegionsUpdated::from((&mut folds, &core.buffer.rope));
         }
         core.viewport.fold_view =
-            FoldView::from((&folds, core.buffer.rope.len_lines().max(1) as u32));
+            FoldView::from((&folds, LineCount::from(&core.buffer.rope).0 as u32));
         let editor_keymap: EditorKeymap = keymap.keymap();
         commands
             .entity(view)

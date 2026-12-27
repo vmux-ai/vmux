@@ -7,7 +7,9 @@ impl<'w, 's> EditCoreReadOnlyItem<'w, 's> {
         let llen = LineLength::from((self.buffer, line)).0;
         let mut out = String::new();
         for i in 0..llen {
-            let ch = self.buffer.rope.char(base + i);
+            let Some(ch) = CharAt::from((&self.buffer.rope, base + i)).0 else {
+                break;
+            };
             if ch == ' ' || ch == '\t' {
                 out.push(ch);
             } else {
@@ -23,11 +25,11 @@ impl<'w, 's> EditCoreReadOnlyItem<'w, 's> {
         if llen == 0 {
             return 0;
         }
-        if self.buffer.rope.char(base) == '\t' {
+        if CharAt::from((&self.buffer.rope, base)).0 == Some('\t') {
             return 1;
         }
         let mut n = 0;
-        while n < llen.min(4) && self.buffer.rope.char(base + n) == ' ' {
+        while n < llen.min(4) && CharAt::from((&self.buffer.rope, base + n)).0 == Some(' ') {
             n += 1;
         }
         n
@@ -37,10 +39,10 @@ impl<'w, 's> EditCoreReadOnlyItem<'w, 's> {
         let BufferCoords(l0, _) = (self.buffer, r.start).into();
         let BufferCoords(l1, _) = (self.buffer, r.end.max(r.start)).into();
         let start = LineStart::from((self.buffer, l0)).0;
-        let end = if l1 + 1 < self.buffer.rope.len_lines().max(1) {
+        let end = if l1 + 1 < LineCount::from(&self.buffer.rope).0 {
             LineStart::from((self.buffer, l1 + 1)).0
         } else {
-            self.buffer.rope.len_chars()
+            CharLen::from(&self.buffer.rope).0
         };
         start..end
     }
@@ -49,12 +51,12 @@ impl<'w, 's> EditCoreReadOnlyItem<'w, 's> {
         let BufferCoords(l0, _) = (self.buffer, from).into();
         let last = l0
             .saturating_add(count.max(1).saturating_sub(1))
-            .min(self.buffer.rope.len_lines().max(1).saturating_sub(1));
+            .min(LineCount::from(&self.buffer.rope).0.saturating_sub(1));
         let start = LineStart::from((self.buffer, l0)).0;
-        let end = if last + 1 < self.buffer.rope.len_lines().max(1) {
+        let end = if last + 1 < LineCount::from(&self.buffer.rope).0 {
             LineStart::from((self.buffer, last + 1)).0
         } else {
-            self.buffer.rope.len_chars()
+            CharLen::from(&self.buffer.rope).0
         };
         start..end
     }
@@ -79,17 +81,17 @@ impl<'w, 's> EditCoreReadOnlyItem<'w, 's> {
     pub(super) fn ex_range(&self, range: ExRange) -> std::ops::Range<usize> {
         match range {
             ExRange::CurrentLine => self.line_span(self.primary().head, 1),
-            ExRange::WholeFile => 0..self.buffer.rope.len_chars(),
+            ExRange::WholeFile => 0..CharLen::from(&self.buffer.rope).0,
             ExRange::Selection => self.expand_linewise(self.primary().range()),
             ExRange::Lines(first, last) => {
-                let total = self.buffer.rope.len_lines().max(1).saturating_sub(1);
+                let total = LineCount::from(&self.buffer.rope).0.saturating_sub(1);
                 let (first, last) = (first.min(total), last.min(total));
                 let (first, last) = (first.min(last), first.max(last));
                 let start = LineStart::from((self.buffer, first)).0;
-                let end = if last + 1 < self.buffer.rope.len_lines().max(1) {
+                let end = if last + 1 < LineCount::from(&self.buffer.rope).0 {
                     LineStart::from((self.buffer, last + 1)).0
                 } else {
-                    self.buffer.rope.len_chars()
+                    CharLen::from(&self.buffer.rope).0
                 };
                 start..end
             }
@@ -102,12 +104,12 @@ impl EditCoreItem<'_, '_> {
         let mut text_changed = false;
         let span = self.ex_range(range);
         if span.start < span.end {
-            let text: String = self.buffer.rope.slice(span.clone()).chars().collect();
+            let text = RopeSlice::from((&self.buffer.rope, span.clone())).to_string();
             let _ =
                 RegisterDelete::from((&mut *self.registers, None, RegisterValue::linewise(text)));
             self.checkpoint(Group::Other);
             self.buf_remove(span.clone());
-            let at = span.start.min(self.buffer.rope.len_chars());
+            let at = span.start.min(CharLen::from(&self.buffer.rope).0);
             self.set_caret(self.first_non_blank(at));
             text_changed = true;
         }
@@ -118,7 +120,7 @@ impl EditCoreItem<'_, '_> {
         let mut yank = None;
         let span = self.ex_range(range);
         if span.start < span.end {
-            let text: String = self.buffer.rope.slice(span).chars().collect();
+            let text = RopeSlice::from((&self.buffer.rope, span)).to_string();
             let value = RegisterValue::linewise(text);
             let _ = RegisterYank::from((&mut *self.registers, None, value.clone()));
             yank = Some(value);
@@ -134,7 +136,7 @@ impl EditCoreItem<'_, '_> {
     }
 
     pub(super) fn reshape(&mut self, to: crate::shape::BufferShape) -> bool {
-        let source: String = self.buffer.rope.chars().collect();
+        let source: String = RopeChars::from(&self.buffer.rope).collect();
         let from = crate::shape::BufferShape::detect(&self.buffer.rope).indent;
         let out = to.reindent(from, &source);
         if out == source {
@@ -142,9 +144,9 @@ impl EditCoreItem<'_, '_> {
         }
         let line = self.cursor_pos().line as usize;
         self.checkpoint(Group::Other);
-        self.buf_remove(0..self.buffer.rope.len_chars());
+        self.buf_remove(0..CharLen::from(&self.buffer.rope).0);
         self.buf_insert(0, &out);
-        let line = line.min(self.buffer.rope.len_lines().max(1).saturating_sub(1));
+        let line = line.min(LineCount::from(&self.buffer.rope).0.saturating_sub(1));
         let at = LineStart::from((&self.buffer, line)).0;
         self.set_caret(self.first_non_blank(at));
         true

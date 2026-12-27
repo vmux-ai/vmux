@@ -17,6 +17,7 @@ use crate::host::parked_edits::Buffers;
 use crate::host::status::FileInitialMetaSent;
 use crate::host::viewport::{CursorRenderRequest, FileViewport, ViewportRenderRequest};
 use crate::lsp::manager::LspLine;
+use crate::rope::{LineCount, LineSlice};
 use crate::storage::LocalFs;
 
 pub(super) struct GotoPlugin;
@@ -284,13 +285,10 @@ fn apply(
             == vmux_path::PathIdentity::resolve(&goto.path)
         {
             let line = (goto.line as usize)
-                .min(edit.core.buffer.rope.len_lines().max(1).saturating_sub(1));
-            let line_text = edit
-                .core
-                .buffer
-                .rope
-                .line(line)
-                .chars()
+                .min(LineCount::from(&edit.core.buffer.rope).0.saturating_sub(1));
+            let line_text = LineSlice::from((&edit.core.buffer.rope, line))
+                .0
+                .into_iter()
                 .filter(|character| *character != '\n' && *character != '\r')
                 .collect::<String>();
             let character_column = LspLine::new(line_text).char_col(goto.utf16_col);
@@ -328,14 +326,11 @@ fn apply_pending(
     mut commands: Commands,
 ) {
     for (entity, mut edit, mut viewport, pending) in &mut views {
-        let line =
-            (pending.line as usize).min(edit.core.buffer.rope.len_lines().max(1).saturating_sub(1));
-        let line_text = edit
-            .core
-            .buffer
-            .rope
-            .line(line)
-            .chars()
+        let line = (pending.line as usize)
+            .min(LineCount::from(&edit.core.buffer.rope).0.saturating_sub(1));
+        let line_text = LineSlice::from((&edit.core.buffer.rope, line))
+            .0
+            .into_iter()
             .filter(|character| *character != '\n' && *character != '\r')
             .collect::<String>();
         let lsp_line = LspLine::new(line_text);

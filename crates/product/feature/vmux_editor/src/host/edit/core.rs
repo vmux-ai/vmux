@@ -17,6 +17,9 @@ use crate::edit::command::{
 use crate::edit::motion::MotionResolver;
 use crate::edit::register::{RegisterKind, RegisterValue, Registers};
 use crate::edit::text_object::TextObjectKind;
+use crate::rope::{
+    CharAt, CharLen, LineCount, LineSlice, Rope, RopeChars, RopeInsert, RopeRemove, RopeSlice,
+};
 use crate::text::DisplayCells;
 
 use crate::edit::ex::ExRange;
@@ -111,21 +114,15 @@ impl<'w, 's> EditCoreReadOnlyItem<'w, 's> {
     }
 
     fn vis_col(&self, line_start: usize, col: usize) -> u32 {
-        let s = self
-            .buffer
-            .rope
-            .slice(line_start..line_start + col)
-            .to_string();
+        let s = RopeSlice::from((&self.buffer.rope, line_start..line_start + col)).to_string();
         DisplayCells::from(s.as_str()).width()
     }
 
     pub fn char_at_cell(&self, line: usize, cell: u32) -> usize {
-        let line = line.min(self.buffer.rope.len_lines().max(1).saturating_sub(1));
-        let text: String = self
-            .buffer
-            .rope
-            .line(line)
-            .chars()
+        let line = line.min(LineCount::from(&self.buffer.rope).0.saturating_sub(1));
+        let text: String = LineSlice::from((&self.buffer.rope, line))
+            .0
+            .into_iter()
             .filter(|c| !matches!(c, '\n' | '\r'))
             .collect();
         DisplayCells::from(text.as_str()).char_at(cell)
@@ -161,7 +158,7 @@ impl<'w, 's> EditCoreReadOnlyItem<'w, 's> {
         match self.mode.value {
             EditMode::Visual => {
                 let end = NextGrapheme::from((self.buffer, r.end)).0;
-                r.start..end.min(self.buffer.rope.len_chars())
+                r.start..end.min(CharLen::from(&self.buffer.rope).0)
             }
             EditMode::VisualLine => self.expand_linewise(r),
             _ => r,
@@ -213,7 +210,7 @@ impl<'w, 's> EditCoreReadOnlyItem<'w, 's> {
         let BufferCoords(l0, _) = (self.buffer, r.start).into();
         let BufferCoords(l1, _) = (self.buffer, r.end).into();
         let mut out = Vec::new();
-        let end_line = (first as usize + rows as usize).min(self.buffer.rope.len_lines().max(1));
+        let end_line = (first as usize + rows as usize).min(LineCount::from(&self.buffer.rope).0);
         for line in (first as usize).max(l0)..end_line.min(l1 + 1) {
             let ls = LineStart::from((self.buffer, line)).0;
             let llen = LineLength::from((self.buffer, line)).0;
@@ -369,8 +366,8 @@ impl EditCoreItem<'_, '_> {
     }
 
     fn buf_insert(&mut self, at: usize, text: &str) {
-        let pos = at.min(self.buffer.rope.len_chars());
-        self.buffer.rope.insert(pos, text);
+        let pos = at.min(CharLen::from(&self.buffer.rope).0);
+        let _ = RopeInsert::from((&mut self.buffer.rope, pos, text));
         let n = text.chars().count();
         for mark in self.navigation.marks.values_mut() {
             if *mark > at {
@@ -381,21 +378,20 @@ impl EditCoreItem<'_, '_> {
     }
 
     fn buf_remove(&mut self, range: Range<usize>) {
-        let end = range.end.min(self.buffer.rope.len_chars());
-        self.buffer.rope.remove(range.start.min(end)..end);
+        let end = range.end.min(CharLen::from(&self.buffer.rope).0);
+        let _ = RopeRemove::from((&mut self.buffer.rope, range.start.min(end)..end));
         let n = range.end - range.start;
-        for mark in self.navigation.marks.values_mut() {
-            if *mark >= range.end {
-                *mark -= n;
-            } else if *mark > range.start {
-                *mark = range.start;
+        let shift = |p: usize| {
+            if p >= range.end {
+                p - n
+            } else {
+                p.min(range.start)
             }
+        };
+        for mark in self.navigation.marks.values_mut() {
+            *mark = shift(*mark);
         }
-        self.slide_inactive(|pos| match pos {
-            p if p >= range.end => p - n,
-            p if p > range.start => range.start,
-            p => p,
-        });
+        self.slide_inactive(shift);
     }
 
     fn slide_inactive(&mut self, shift: impl Fn(usize) -> usize) {
@@ -438,10 +434,9 @@ impl EditCoreItem<'_, '_> {
     }
 
     fn place_caret(&mut self, at: usize) {
-        let at = if self.mode.value == EditMode::Normal {
-            self.normal_cursor_target(at)
-        } else {
-            at.min(self.buffer.rope.len_chars())
+        let at = match self.mode.value {
+            EditMode::Normal => self.normal_cursor_target(at),
+            _ => at.min(CharLen::from(&self.buffer.rope).0),
         };
         self.set_active(Selection::caret(at));
     }

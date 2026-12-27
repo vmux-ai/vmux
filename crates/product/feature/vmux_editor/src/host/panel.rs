@@ -6,6 +6,7 @@ use bevy_ecs::prelude::*;
 use vmux_ecs::event::{CompletionItem, FilePanelContent, FilePanelPick, FilePanelState, RefItem};
 
 use crate::lsp::manager::LspOrigin;
+use crate::rope::LineSlice;
 
 mod interaction;
 mod updates;
@@ -40,12 +41,9 @@ impl CompletionSource {
         if line as u32 != self.line {
             return None;
         }
-        let line_text = edit
-            .core
-            .buffer
-            .rope
-            .line(line)
-            .chars()
+        let line_text = LineSlice::from((&edit.core.buffer.rope, line))
+            .0
+            .into_iter()
             .filter(|character| *character != '\n' && *character != '\r')
             .collect::<Vec<_>>();
         let from = self.replace_from_col as usize;

@@ -1,7 +1,9 @@
 use bevy_ecs::prelude::Mut;
 use std::path::PathBuf;
 
-use ropey::Rope;
+use crate::rope::{
+    CharAt, CharLen, CharToLine, LineCount, LineSlice, LineToChar, Rope, RopeInsert, RopeRemove,
+};
 use unicode_segmentation::UnicodeSegmentation;
 use vmux_ecs::event::{FileEncoding, FileLineEnding};
 use vmux_lsp::lsp_types;
@@ -34,7 +36,7 @@ impl std::fmt::Display for LspEditError {
 impl TextBuffer {
     pub fn from_text(path: PathBuf, language: String, text: &str) -> Self {
         Self {
-            rope: Rope::from_str(text),
+            rope: Rope::from(text),
             path,
             language,
             encoding: FileEncoding::Utf8,
@@ -47,9 +49,9 @@ pub struct BufferCoords(pub usize, pub usize);
 
 impl From<(&TextBuffer, usize)> for BufferCoords {
     fn from((buffer, char_idx): (&TextBuffer, usize)) -> Self {
-        let char_idx = char_idx.min(buffer.rope.len_chars());
-        let line = buffer.rope.char_to_line(char_idx);
-        let col = char_idx - buffer.rope.line_to_char(line);
+        let char_idx = char_idx.min(CharLen::from(&buffer.rope).0);
+        let line = CharToLine::from((&buffer.rope, char_idx)).0;
+        let col = char_idx - LineToChar::from((&buffer.rope, line)).0;
         Self(line, col)
     }
 }
@@ -65,9 +67,9 @@ pub struct BufferOffset(pub usize);
 
 impl From<(&TextBuffer, BufferCoords)> for BufferOffset {
     fn from((buffer, BufferCoords(line, col)): (&TextBuffer, BufferCoords)) -> Self {
-        let total = buffer.rope.len_lines().max(1);
+        let total = LineCount::from(&buffer.rope).0;
         let line = line.min(total.saturating_sub(1));
-        let base = buffer.rope.line_to_char(line);
+        let base = LineToChar::from((&buffer.rope, line)).0;
         Self(base + col.min(LineLength::from((buffer, line)).0))
     }
 }
@@ -75,13 +77,17 @@ impl From<(&TextBuffer, BufferCoords)> for BufferOffset {
 impl From<(&TextBuffer, lsp_types::Position)> for BufferOffset {
     fn from((buffer, position): (&TextBuffer, lsp_types::Position)) -> Self {
         let line = position.line as usize;
-        if line >= buffer.rope.len_lines().max(1) {
-            return Self(buffer.rope.len_chars());
+        if line >= LineCount::from(&buffer.rope).0 {
+            return Self(CharLen::from(&buffer.rope).0);
         }
-        let base = buffer.rope.line_to_char(line);
+        let base = LineToChar::from((&buffer.rope, line)).0;
         let len = LineLength::from((buffer, line)).0;
         let (mut utf16, mut chars) = (0u32, 0usize);
-        for ch in buffer.rope.line(line).chars().take(len) {
+        for ch in LineSlice::from((&buffer.rope, line))
+            .0
+            .into_iter()
+            .take(len)
+        {
             if utf16 >= position.character {
                 break;
             }
@@ -109,8 +115,8 @@ pub struct LineStart(pub usize);
 
 impl From<(&TextBuffer, usize)> for LineStart {
     fn from((buffer, line): (&TextBuffer, usize)) -> Self {
-        let line = line.min(buffer.rope.len_lines().max(1).saturating_sub(1));
-        Self(buffer.rope.line_to_char(line))
+        let line = line.min(LineCount::from(&buffer.rope).0.saturating_sub(1));
+        Self(LineToChar::from((&buffer.rope, line)).0)
     }
 }
 
@@ -125,13 +131,13 @@ pub struct LineLength(pub usize);
 
 impl From<(&TextBuffer, usize)> for LineLength {
     fn from((buffer, line): (&TextBuffer, usize)) -> Self {
-        if line >= buffer.rope.len_lines().max(1) {
+        if line >= LineCount::from(&buffer.rope).0 {
             return Self(0);
         }
-        let slice = buffer.rope.line(line);
-        let mut n = slice.len_chars();
-        n -= usize::from(n > 0 && slice.char(n - 1) == '\n');
-        n -= usize::from(n > 0 && slice.char(n - 1) == '\r');
+        let slice = LineSlice::from((&buffer.rope, line)).0;
+        let mut n = CharLen::from(slice).0;
+        n -= usize::from(n > 0 && CharAt::from((slice, n - 1)).0 == Some('\n'));
+        n -= usize::from(n > 0 && CharAt::from((slice, n - 1)).0 == Some('\r'));
         Self(n)
     }
 }
@@ -147,11 +153,7 @@ pub struct CharLine(pub usize);
 
 impl From<(&TextBuffer, usize)> for CharLine {
     fn from((buffer, char_idx): (&TextBuffer, usize)) -> Self {
-        Self(
-            buffer
-                .rope
-                .char_to_line(char_idx.min(buffer.rope.len_chars())),
-        )
+        Self(CharToLine::from((&buffer.rope, char_idx.min(CharLen::from(&buffer.rope).0))).0)
     }
 }
 
@@ -166,7 +168,10 @@ pub(crate) struct WikiPrefix(pub Option<(u32, u32, String)>);
 impl From<(&TextBuffer, usize)> for WikiPrefix {
     fn from((buffer, caret): (&TextBuffer, usize)) -> Self {
         let BufferCoords(line, col) = BufferCoords::from((buffer, caret));
-        let text = buffer.rope.line(line).chars().collect::<Vec<_>>();
+        let text = LineSlice::from((&buffer.rope, line))
+            .0
+            .into_iter()
+            .collect::<Vec<_>>();
         let Some(open) = (0..col.saturating_sub(1))
             .rev()
             .find(|offset| text[*offset] == '[' && text[*offset + 1] == '[')
@@ -225,11 +230,12 @@ impl TryFrom<(&TextBuffer, &[lsp_types::TextEdit])> for LspEditedText {
         }
         let mut rope = buffer.rope.clone();
         for (start, end, text) in ranges.into_iter().rev() {
-            rope.remove(start..end);
+            let _ = RopeRemove::from((&mut rope, start..end));
             if preserve_crlf && text.contains('\n') {
-                rope.insert(start, &CrlfNormalizedText::from(text).0);
+                let _ =
+                    RopeInsert::from((&mut rope, start, CrlfNormalizedText::from(text).0.as_str()));
             } else {
-                rope.insert(start, text);
+                let _ = RopeInsert::from((&mut rope, start, text));
             }
         }
         Ok(Self(rope.to_string()))
@@ -240,13 +246,16 @@ pub struct NextGrapheme(pub usize);
 
 impl From<(&TextBuffer, usize)> for NextGrapheme {
     fn from((buffer, char_idx): (&TextBuffer, usize)) -> Self {
-        let len = buffer.rope.len_chars();
+        let len = CharLen::from(&buffer.rope).0;
         if char_idx >= len {
             return Self(len);
         }
         let line = CharLine::from((buffer, char_idx)).0;
-        let line_start = buffer.rope.line_to_char(line);
-        let line_str: String = buffer.rope.line(line).chars().collect();
+        let line_start = LineToChar::from((&buffer.rope, line)).0;
+        let line_str: String = LineSlice::from((&buffer.rope, line))
+            .0
+            .into_iter()
+            .collect();
         let off = char_idx - line_start;
         let mut acc = 0usize;
         for g in line_str.graphemes(true) {
@@ -267,14 +276,14 @@ impl From<(&TextBuffer, usize)> for PrevGrapheme {
         if char_idx == 0 {
             return Self(0);
         }
-        let char_idx = char_idx.min(buffer.rope.len_chars());
+        let char_idx = char_idx.min(CharLen::from(&buffer.rope).0);
         let line = CharLine::from((buffer, char_idx)).0;
-        let line_start = buffer.rope.line_to_char(line);
+        let line_start = LineToChar::from((&buffer.rope, line)).0;
         if char_idx == line_start {
             return Self(
                 if char_idx >= 2
-                    && buffer.rope.char(char_idx - 1) == '\n'
-                    && buffer.rope.char(char_idx - 2) == '\r'
+                    && CharAt::from((&buffer.rope, char_idx - 1)).0 == Some('\n')
+                    && CharAt::from((&buffer.rope, char_idx - 2)).0 == Some('\r')
                 {
                     char_idx - 2
                 } else {
@@ -282,7 +291,10 @@ impl From<(&TextBuffer, usize)> for PrevGrapheme {
                 },
             );
         }
-        let line_str: String = buffer.rope.line(line).chars().collect();
+        let line_str: String = LineSlice::from((&buffer.rope, line))
+            .0
+            .into_iter()
+            .collect();
         let off = char_idx - line_start;
         let (mut acc, mut prev) = (0usize, 0usize);
         for g in line_str.graphemes(true) {
@@ -386,9 +398,9 @@ mod tests {
     #[test]
     fn insert_remove() {
         let mut b = TextBuffer::sample("ac");
-        b.rope.insert(1, "b");
+        let _ = RopeInsert::from((&mut b.rope, 1, "b"));
         assert_eq!(b.rope.to_string(), "abc");
-        b.rope.remove(1..2);
+        let _ = RopeRemove::from((&mut b.rope, 1..2));
         assert_eq!(b.rope.to_string(), "ac");
     }
 
@@ -504,7 +516,7 @@ mod tests {
                 }
             ))
             .0,
-            b.rope.len_chars()
+            CharLen::from(&b.rope).0
         );
         let out = LspEditedText::try_from((&b, &[TextBuffer::edit((0, 0), (2, 0), "A\nB\n")][..]))
             .unwrap()

@@ -24,6 +24,7 @@ use crate::host::fold::{
 use crate::host::highlight::{HighlightPlugin, HighlightScheme};
 use crate::host::keymap::EditorKeymap;
 use crate::keymap::KeymapKind;
+use crate::rope::LineCount;
 
 pub(crate) struct ViewportPlugin;
 
@@ -59,6 +60,7 @@ pub(crate) struct FileViewport {
     pub(crate) scroll_revision: u64,
 }
 
+#[derive(Clone, Copy)]
 pub(crate) struct ViewportScrollDelta(pub(crate) Option<FileScrollByEvent>);
 
 impl From<(&mut FileViewport, u32)> for ViewportScrollDelta {
@@ -76,6 +78,7 @@ impl From<(&mut FileViewport, u32)> for ViewportScrollDelta {
     }
 }
 
+#[derive(Clone, Copy)]
 pub(crate) struct AutoscrollTarget(pub(crate) Option<u32>);
 
 impl From<(&FileViewport, &mut EditItem<'_, '_>)> for AutoscrollTarget {
@@ -98,6 +101,7 @@ impl From<(&FileViewport, &mut EditItem<'_, '_>)> for AutoscrollTarget {
     }
 }
 
+#[derive(Clone, Copy)]
 pub(crate) struct ScrolledCursorMoved(pub(crate) bool);
 
 impl From<(&FileViewport, &mut EditItem<'_, '_>)> for ScrolledCursorMoved {
@@ -144,7 +148,7 @@ pub(crate) struct ViewportPatch(pub(crate) FileViewportPatch);
 
 impl From<(&FileViewport, &mut EditItem<'_, '_>)> for ViewportPatch {
     fn from((viewport, edit): (&FileViewport, &mut EditItem<'_, '_>)) -> Self {
-        let total = edit.core.buffer.rope.len_lines().max(1) as u32;
+        let total = LineCount::from(&edit.core.buffer.rope).0 as u32;
         let wrap = edit.wrapped_view(viewport);
         let (visible, wrap_columns) = (wrap.total_rows(), wrap.columns());
         let (visible_first, visible_end) =
@@ -275,7 +279,7 @@ fn render_cursor(
     let Ok((mut edit, keymap, viewport)) = views.get_mut(entity) else {
         return;
     };
-    let total = edit.core.buffer.rope.len_lines().max(1) as u32;
+    let total = LineCount::from(&edit.core.buffer.rope).0 as u32;
     let view = FoldView::from((&*edit.folds, total));
     let source_primary = edit.core.cursor_pos();
     let mut primary = source_primary;
@@ -517,7 +521,7 @@ fn apply_lsp_folds(
 mod tests {
     use std::path::PathBuf;
 
-    use ropey::Rope;
+    use crate::rope::Rope;
 
     use super::*;
     use crate::host::edit::EditCommand;
@@ -678,11 +682,11 @@ mod tests {
 
     #[test]
     fn collapsed_region_is_hidden_from_the_window() {
-        let rope = Rope::from_str("fn a() {\n    x;\n    y;\n}\nz;\n");
+        let rope = Rope::from("fn a() {\n    x;\n    y;\n}\nz;\n");
         let mut folds = crate::host::fold::FoldState::default();
         let _ = FoldRegionsUpdated::from((&mut folds, &rope));
         let _ = crate::host::fold::FoldClosed::from((&mut folds, 0));
-        let view = FoldView::from((&folds, rope.len_lines() as u32));
+        let view = FoldView::from((&folds, LineCount::from(&rope).0 as u32));
         let visible = view.lines_for_window(0, view.visible_count());
 
         assert!(visible.contains(&0));

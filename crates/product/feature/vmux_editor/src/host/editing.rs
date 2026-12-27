@@ -256,14 +256,12 @@ impl EditRequest {
     }
 
     fn accelerated_navigation(mut self, repeat: bool) -> Self {
-        self.commands = input::CommandBatch(self.commands).accelerate(repeat).0;
+        let _ = input::CommandBatch::from((&mut self.commands, repeat));
         self
     }
 
     fn remapped_for_note(mut self, blocks: &[NoteBlock], start_line: u32) -> Self {
-        self.commands = input::CommandBatch(self.commands)
-            .remap_for_note(blocks, start_line)
-            .0;
+        let _ = input::CommandBatch::from((&mut self.commands, blocks, start_line));
         self
     }
 }

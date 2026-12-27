@@ -1,6 +1,6 @@
 use std::collections::HashSet;
 
-use ropey::Rope;
+use crate::rope::{LineCount, LineSlice, Rope};
 use vmux_ecs::event::FoldGutter;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -30,13 +30,12 @@ pub struct FoldIndent<'a>(pub &'a Rope);
 
 impl FoldIndent<'_> {
     pub(crate) fn regions(self) -> Vec<FoldRegion> {
-        let total = self.0.len_lines();
+        let total = LineCount::from(self.0).0;
         let mut indents = Vec::with_capacity(total);
         for line in 0..total {
-            let text: String = self
+            let text: String = LineSlice::from((self.0, line))
                 .0
-                .line(line)
-                .chars()
+                .into_iter()
                 .filter(|character| *character != '\n' && *character != '\r')
                 .collect();
             indents.push(Self::width(&text));
@@ -70,13 +69,12 @@ impl FoldIndent<'_> {
 
     pub fn levels(self, columns: u16, line: usize) -> u16 {
         let columns = usize::from(columns).max(1);
-        let total = self.0.len_lines();
+        let total = LineCount::from(self.0).0;
         let mut probe = line;
         while probe < total {
-            let text: String = self
+            let text: String = LineSlice::from((self.0, probe))
                 .0
-                .line(probe)
-                .chars()
+                .into_iter()
                 .filter(|c| *c != '\n' && *c != '\r')
                 .collect();
             if let Some(width) = Self::width(&text) {
@@ -439,21 +437,21 @@ mod indent_tests {
 
     #[test]
     fn folds_indented_block() {
-        let r = Rope::from_str("fn a() {\n    x;\n    y;\n}\nz;\n");
+        let r = Rope::from("fn a() {\n    x;\n    y;\n}\nz;\n");
         let regs = FoldIndent(&r).regions();
         assert!(regs.contains(&FoldRegion { start: 0, end: 2 }));
     }
 
     #[test]
     fn excludes_trailing_blanks() {
-        let r = Rope::from_str("a:\n  b\n\n\nc\n");
+        let r = Rope::from("a:\n  b\n\n\nc\n");
         let regs = FoldIndent(&r).regions();
         assert_eq!(regs, vec![FoldRegion { start: 0, end: 1 }]);
     }
 
     #[test]
     fn nests_deeper_blocks() {
-        let r = Rope::from_str("a:\n  b:\n    c\n  d\ne\n");
+        let r = Rope::from("a:\n  b:\n    c\n  d\ne\n");
         let regs = FoldIndent(&r).regions();
         assert!(regs.contains(&FoldRegion { start: 0, end: 3 }));
         assert!(regs.contains(&FoldRegion { start: 1, end: 2 }));
@@ -516,7 +514,7 @@ mod tests {
 
     #[test]
     fn a_guide_counts_indent_levels_and_carries_them_through_a_blank_line() {
-        let rope = Rope::from_str("fn a() {\n    let x = 1;\n\n        deep();\n}\n");
+        let rope = Rope::from("fn a() {\n    let x = 1;\n\n        deep();\n}\n");
 
         assert_eq!(FoldIndent(&rope).levels(4, 0), 0);
         assert_eq!(FoldIndent(&rope).levels(4, 1), 1);
@@ -530,7 +528,7 @@ mod tests {
 
     #[test]
     fn trailing_blank_lines_have_no_guide_to_carry() {
-        let rope = Rope::from_str("fn a() {\n    x;\n}\n\n\n");
+        let rope = Rope::from("fn a() {\n    x;\n}\n\n\n");
 
         assert_eq!(FoldIndent(&rope).levels(4, 3), 0);
         assert_eq!(FoldIndent(&rope).levels(4, 4), 0);
@@ -538,7 +536,7 @@ mod tests {
 
     #[test]
     fn a_guide_counts_one_level_per_detected_indent_not_per_four_columns() {
-        let rope = Rope::from_str("a\n  b\n    c\n");
+        let rope = Rope::from("a\n  b\n    c\n");
 
         assert_eq!(
             FoldIndent(&rope).levels(2, 1),

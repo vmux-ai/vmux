@@ -10,6 +10,7 @@ use bevy_ecs::prelude::*;
 
 use super::{LspManager, LspPendingRequest, ReqKind};
 use crate::platform::BoundedRegularFile;
+use crate::rope::{LineCount, LineSlice, Rope};
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct LspLine(String);
@@ -24,14 +25,15 @@ impl LspLine {
         Self::new(line.spans.iter().map(|span| span.text.as_str()).collect())
     }
 
-    pub(super) fn from_rope(rope: &ropey::Rope, line: u32) -> Self {
+    pub(super) fn from_rope(rope: &Rope, line: u32) -> Self {
         let line = line as usize;
-        if line >= rope.len_lines() {
+        if line >= LineCount::from(rope).0 {
             return Self::default();
         }
         Self(
-            rope.line(line)
-                .chars()
+            LineSlice::from((rope, line))
+                .0
+                .into_iter()
                 .filter(|character| *character != '\n' && *character != '\r')
                 .collect(),
         )
@@ -266,7 +268,7 @@ mod tests {
         assert_eq!(cr.as_str(), "abc");
         assert_eq!(cr.utf16_col(u32::MAX), 3);
 
-        let rope = ropey::Rope::from_str("first\r\nlet 🦀 = 2;\r\n");
+        let rope = Rope::from("first\r\nlet 🦀 = 2;\r\n");
         let line0 = LspLine::from_rope(&rope, 0);
         let line1 = LspLine::from_rope(&rope, 1);
         assert_eq!(line0.as_str(), "first");

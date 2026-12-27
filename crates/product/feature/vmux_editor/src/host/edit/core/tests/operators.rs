@@ -534,7 +534,7 @@ fn undo_back_to_saved_is_clean() {
 fn delete_back_is_grapheme_aware() {
     let mut c_fixture = Fixture::new("ae\u{0301}");
     let mut c = c_fixture.core();
-    c.set_caret(c.buffer.rope.len_chars());
+    c.set_caret(CharLen::from(&c.buffer.rope).0);
     c.apply(EditCommand::DeleteBack);
     assert_eq!(Fixture::text_of(&c), "a");
 }
@@ -608,7 +608,7 @@ fn down_skips_collapsed_body() {
     ));
     let _ = crate::host::fold::FoldClosed::from((&mut fs, 0));
     c.viewport.fold_view =
-        crate::host::fold::FoldView::from((&fs, c.buffer.rope.len_lines().max(1) as u32));
+        crate::host::fold::FoldView::from((&fs, LineCount::from(&c.buffer.rope).0 as u32));
     c.set_caret(0);
     c.apply(EditCommand::Move(Motion::Down));
     let (line, _) = {
@@ -650,7 +650,7 @@ fn vertical_motion_preserves_column_across_empty_lines() {
         let mut c = c_fixture.core();
         c.viewport.fold_view = crate::host::fold::FoldView::from((
             &crate::fold::FoldState::default(),
-            c.buffer.rope.len_lines().max(1) as u32,
+            LineCount::from(&c.buffer.rope).0 as u32,
         ));
         c.mode.value = mode;
         c.set_caret(

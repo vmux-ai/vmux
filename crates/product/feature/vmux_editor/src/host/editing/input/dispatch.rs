@@ -94,16 +94,15 @@ fn decode_key(
             (decoded, vim.mode)
         }
     };
-    let mut decoded = CommandBatch(decoded).accelerate(input.input.repeat).0;
+    let mut decoded = decoded;
+    let _ = CommandBatch::from((&mut decoded, input.input.repeat));
     if modes
         .single()
         .is_ok_and(|mode| mode.0 == FileViewMode::Note)
         && let Some(blocks) =
             cache.and_then(|c| c.parsed_note.as_ref().map(|note| note.blocks.as_slice()))
     {
-        decoded = CommandBatch(decoded)
-            .remap_for_note(blocks, core.cursor_pos().line)
-            .0;
+        let _ = CommandBatch::from((&mut decoded, blocks, core.cursor_pos().line));
     }
     if read_only && decoded.iter().any(|command| !command.allowed_in_preview()) {
         crate::keymap::vim::VimInput {

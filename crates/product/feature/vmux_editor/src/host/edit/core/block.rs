@@ -5,7 +5,11 @@ impl<'w, 's> EditCoreReadOnlyItem<'w, 's> {
         let BufferCoords(line, col) = (self.buffer, self.primary().head).into();
         let base = LineStart::from((self.buffer, line)).0;
         let len = LineLength::from((self.buffer, line)).0;
-        let digit = |i: usize| self.buffer.rope.char(base + i).is_ascii_digit();
+        let digit = |i: usize| {
+            CharAt::from((&self.buffer.rope, base + i))
+                .0
+                .is_some_and(|c| c.is_ascii_digit())
+        };
         let mut start = (col..len).find(|i| digit(*i))?;
         while start > 0 && digit(start - 1) {
             start -= 1;
@@ -14,12 +18,10 @@ impl<'w, 's> EditCoreReadOnlyItem<'w, 's> {
         while end < len && digit(end) {
             end += 1;
         }
-        let negative = start > 0 && self.buffer.rope.char(base + start - 1) == '-';
-        let text: String = self
-            .buffer
-            .rope
-            .slice(base + start..base + end)
-            .chars()
+        let negative =
+            start > 0 && CharAt::from((&self.buffer.rope, base + start - 1)).0 == Some('-');
+        let text: String = RopeSlice::from((&self.buffer.rope, base + start..base + end))
+            .into_iter()
             .collect();
         let magnitude = text.parse::<i64>().ok()?;
         let span_start = if negative { start - 1 } else { start };
@@ -35,19 +37,8 @@ impl EditCoreItem<'_, '_> {
             return (false, None);
         };
         let BufferCoords(line, _) = (&self.buffer, first.start).into();
-        let col = if after {
-            {
-                let BufferCoords(line, col) = (&self.buffer, first.end).into();
-                (line, col)
-            }
-            .1
-        } else {
-            {
-                let BufferCoords(line, col) = (&self.buffer, first.start).into();
-                (line, col)
-            }
-            .1
-        };
+        let edge = if after { first.end } else { first.start };
+        let col = BufferCoords::from((&self.buffer, edge)).1;
         let lines = (0..rows.len()).map(|i| line + i).collect();
         self.carets.block_insert = Some((lines, col));
         self.mode.value = EditMode::Insert;
@@ -62,7 +53,7 @@ impl EditCoreItem<'_, '_> {
         {
             self.checkpoint(Group::Other);
             for line in lines.into_iter().skip(1).rev() {
-                if line >= self.buffer.rope.len_lines().max(1) {
+                if line >= LineCount::from(&self.buffer.rope).0 {
                     continue;
                 }
                 let base = LineStart::from((&self.buffer, line)).0;
@@ -81,7 +72,9 @@ impl EditCoreItem<'_, '_> {
         let mut text_changed = false;
         if let Some((span, value)) = self.number_at_caret() {
             let width = span.end - span.start;
-            let digits: String = self.buffer.rope.slice(span.clone()).chars().collect();
+            let digits: String = RopeSlice::from((&self.buffer.rope, span.clone()))
+                .into_iter()
+                .collect();
             let padded = digits.starts_with('0') && digits.len() > 1;
             let next = value.saturating_add(delta);
             let text = if padded {

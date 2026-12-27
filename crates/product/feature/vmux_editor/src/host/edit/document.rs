@@ -10,6 +10,7 @@ use super::core::{CaretMemory, Group};
 use super::register::Registers;
 use super::search::Search;
 use super::undo::History;
+use crate::rope::LineCount;
 
 #[derive(Bundle)]
 pub struct Document {
@@ -31,7 +32,7 @@ impl Document {
         let buffer = TextBuffer::from_text(path, language, text);
         let fold_view = crate::fold::FoldView::from((
             &crate::fold::FoldState::default(),
-            buffer.rope.len_lines().max(1) as u32,
+            LineCount::from(&buffer.rope).0 as u32,
         ));
         let tree = History::new(buffer.rope.clone(), vec![Selection::caret(0)], 0);
         Self {

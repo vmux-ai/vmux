@@ -2,6 +2,7 @@ use std::ops::Range;
 
 use crate::edit::buffer::TextBuffer;
 use crate::host::edit::buffer::{BufferCoords, LineLength, LineStart};
+use crate::rope::{CharAt, CharLen, LineCount, RopeSlice};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TextObjectKind {
@@ -91,13 +92,14 @@ impl TextObject {
     }
 
     fn word(buf: &TextBuffer, head: usize, big: bool, around: bool) -> Option<Range<usize>> {
-        let len = buf.rope.len_chars();
+        let len = CharLen::from(&buf.rope).0;
         if len == 0 {
             return None;
         }
         let head = head.min(len - 1);
+        let char_at = |i: usize| CharAt::from((&buf.rope, i)).0.unwrap_or('\n');
         let class_at = |i: usize| -> u8 {
-            match buf.rope.char(i) {
+            match char_at(i) {
                 '\n' => 0,
                 c if big => u8::from(!c.is_whitespace()),
                 c => TextObjectKind::char_class(c),
@@ -105,51 +107,49 @@ impl TextObject {
         };
         let base = class_at(head);
         let mut start = head;
-        while start > 0 && class_at(start - 1) == base && buf.rope.char(start - 1) != '\n' {
+        while start > 0 && class_at(start - 1) == base && char_at(start - 1) != '\n' {
             start -= 1;
         }
         let mut end = head + 1;
-        while end < len && class_at(end) == base && buf.rope.char(end) != '\n' {
+        while end < len && class_at(end) == base && char_at(end) != '\n' {
             end += 1;
         }
         if !around {
             return Some(start..end);
         }
         let mut trailing = end;
-        while trailing < len && buf.rope.char(trailing) != '\n' && class_at(trailing) == 0 {
+        while trailing < len && char_at(trailing) != '\n' && class_at(trailing) == 0 {
             trailing += 1;
         }
         if trailing > end {
             return Some(start..trailing);
         }
         let mut leading = start;
-        while leading > 0 && buf.rope.char(leading - 1) != '\n' && class_at(leading - 1) == 0 {
+        while leading > 0 && char_at(leading - 1) != '\n' && class_at(leading - 1) == 0 {
             leading -= 1;
         }
         Some(leading..end)
     }
 
     fn sentence(buf: &TextBuffer, head: usize, around: bool) -> Option<Range<usize>> {
-        let len = buf.rope.len_chars();
+        let len = CharLen::from(&buf.rope).0;
         if len == 0 {
             return None;
         }
         let head = head.min(len - 1);
-        let terminator = |i: usize| {
-            let c = buf.rope.char(i);
-            c == '.' || c == '!' || c == '?'
-        };
+        let char_at = |i: usize| CharAt::from((&buf.rope, i)).0.unwrap_or('\0');
+        let terminator = |i: usize| matches!(char_at(i), '.' | '!' | '?');
         let mut start = head;
         while start > 0 {
             let prev = start - 1;
-            if buf.rope.char(prev).is_whitespace()
+            if char_at(prev).is_whitespace()
                 && prev > 0
                 && terminator(prev - 1)
                 && prev.saturating_sub(1) < head
             {
                 break;
             }
-            if buf.rope.char(prev) == '\n' && prev > 0 && buf.rope.char(prev - 1) == '\n' {
+            if char_at(prev) == '\n' && prev > 0 && char_at(prev - 1) == '\n' {
                 break;
             }
             start = prev;
@@ -162,7 +162,7 @@ impl TextObject {
             end += 1;
         }
         if around {
-            while end < len && buf.rope.char(end) == ' ' {
+            while end < len && char_at(end) == ' ' {
                 end += 1;
             }
         }
@@ -170,7 +170,7 @@ impl TextObject {
     }
 
     fn paragraph(buf: &TextBuffer, head: usize, around: bool) -> Option<Range<usize>> {
-        let total = buf.rope.len_lines().max(1);
+        let total = LineCount::from(&buf.rope).0;
         let BufferCoords(line, _) = (buf, head).into();
         let blank = |l: usize| LineLength::from((buf, l)).0 == 0;
         let base = blank(line);
@@ -191,7 +191,7 @@ impl TextObject {
         let end = if last + 1 < total {
             LineStart::from((buf, last + 1)).0
         } else {
-            buf.rope.len_chars()
+            CharLen::from(&buf.rope).0
         };
         (start < end).then_some(start..end)
     }
@@ -219,19 +219,19 @@ impl TextObject {
         open: char,
         close: char,
     ) -> Option<(usize, usize)> {
-        let len = buf.rope.len_chars();
+        let len = CharLen::from(&buf.rope).0;
         if len == 0 {
             return None;
         }
         let head = head.min(len - 1);
-        let open_at = if buf.rope.char(head) == open {
+        let open_at = if CharAt::from((&buf.rope, head)).0 == Some(open) {
             Some(head)
         } else {
             let mut depth = 0i32;
             let mut found = None;
             let mut i = head as i64;
             while i >= 0 {
-                let c = buf.rope.char(i as usize);
+                let c = CharAt::from((&buf.rope, i as usize)).0.unwrap_or('\0');
                 if c == close && i as usize != head {
                     depth += 1;
                 } else if c == open {
@@ -248,7 +248,7 @@ impl TextObject {
         let mut depth = 0i32;
         let mut j = open_at + 1;
         while j < len {
-            let c = buf.rope.char(j);
+            let c = CharAt::from((&buf.rope, j)).0.unwrap_or('\0');
             if c == open {
                 depth += 1;
             } else if c == close {
@@ -269,7 +269,7 @@ impl TextObject {
         let mut marks = Vec::new();
         let mut i = 0;
         while i < len {
-            let c = buf.rope.char(base + i);
+            let c = CharAt::from((&buf.rope, base + i)).0.unwrap_or('\0');
             if c == '\\' {
                 i += 2;
                 continue;
@@ -286,23 +286,23 @@ impl TextObject {
     }
 
     fn tag(buf: &TextBuffer, head: usize, around: bool) -> Option<Range<usize>> {
-        let len = buf.rope.len_chars();
+        let len = CharLen::from(&buf.rope).0;
         let mut stack: Vec<(String, usize, usize)> = Vec::new();
         let mut spans: Vec<(Range<usize>, Range<usize>)> = Vec::new();
         let mut i = 0;
         while i < len {
-            if buf.rope.char(i) != '<' {
+            if CharAt::from((&buf.rope, i)).0 != Some('<') {
                 i += 1;
                 continue;
             }
             let mut j = i + 1;
-            while j < len && buf.rope.char(j) != '>' {
+            while j < len && CharAt::from((&buf.rope, j)).0 != Some('>') {
                 j += 1;
             }
             if j >= len {
                 break;
             }
-            let raw: String = buf.rope.slice(i + 1..j).chars().collect();
+            let raw = RopeSlice::from((&buf.rope, i + 1..j)).to_string();
             let self_closing = raw.ends_with('/');
             let closing = raw.starts_with('/');
             let name: String = raw
@@ -349,7 +349,7 @@ mod tests {
                 count: 1,
             }
             .resolve(&b, head)?;
-            Some(b.rope.slice(r).chars().collect())
+            Some(RopeSlice::from((&b.rope, r)).to_string())
         }
     }
 
@@ -415,7 +415,7 @@ mod tests {
         }
         .resolve(&b, 4)
         .unwrap();
-        let got: String = b.rope.slice(r).chars().collect();
+        let got = RopeSlice::from((&b.rope, r)).to_string();
         assert_eq!(got, "b(c)d");
     }
 

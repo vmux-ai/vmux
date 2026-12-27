@@ -70,7 +70,7 @@ impl EditCoreItem<'_, '_> {
         self.search.cache = None;
         self.revision.dirty = self.revision.saved != Some(self.revision.current);
         self.break_group();
-        let len = self.buffer.rope.len_chars();
+        let len = CharLen::from(&self.buffer.rope).0;
         for mark in self.navigation.marks.values_mut() {
             *mark = (*mark).min(len);
         }

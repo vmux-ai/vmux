@@ -7,6 +7,7 @@ use vmux_ecs::event::*;
 use crate::event::*;
 use crate::host::editor::EditReadOnlyItem;
 use crate::lsp::manager::LspLine;
+use crate::rope::{LineCount, LineSlice};
 
 mod input;
 mod queries;
@@ -210,23 +211,21 @@ impl EditReadOnlyItem<'_, '_> {
     }
 
     fn lsp_position_at_cell(&self, line: u32, cell: u32) -> (u32, u32, usize, String) {
-        let line = line.min(self.core.buffer.rope.len_lines().max(1).saturating_sub(1) as u32);
+        let line = line.min(LineCount::from(&self.core.buffer.rope).0.saturating_sub(1) as u32);
         let line_text = self.line_text(line);
         let char_col = DisplayCells::from(line_text.as_str()).char_at(cell);
         Self::from_char_col(line, line_text, char_col)
     }
 
     fn lsp_position_at_char(&self, line: u32, char_col: usize) -> (u32, u32, usize, String) {
-        let line = line.min(self.core.buffer.rope.len_lines().max(1).saturating_sub(1) as u32);
+        let line = line.min(LineCount::from(&self.core.buffer.rope).0.saturating_sub(1) as u32);
         Self::from_char_col(line, self.line_text(line), char_col)
     }
 
     fn line_text(&self, line: u32) -> String {
-        self.core
-            .buffer
-            .rope
-            .line(line as usize)
-            .chars()
+        LineSlice::from((&self.core.buffer.rope, line as usize))
+            .0
+            .into_iter()
             .filter(|character| *character != '\n' && *character != '\r')
             .collect()
     }

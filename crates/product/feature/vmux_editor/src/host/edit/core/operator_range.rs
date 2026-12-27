@@ -62,7 +62,7 @@ impl<'w, 's> EditCoreReadOnlyItem<'w, 's> {
                     MotionKind::Inclusive => {
                         end = NextGrapheme::from((self.buffer, end))
                             .0
-                            .min(self.buffer.rope.len_chars());
+                            .min(CharLen::from(&self.buffer.rope).0);
                     }
                     MotionKind::Exclusive => {
                         let BufferCoords(end_line, end_col) = (self.buffer, end).into();
@@ -132,7 +132,7 @@ impl EditCoreItem<'_, '_> {
         let was_visual = self.mode.value.is_visual();
         match operator {
             Operator::Yank => {
-                let text: String = self.buffer.rope.slice(range.clone()).chars().collect();
+                let text = RopeSlice::from((&self.buffer.rope, range.clone())).to_string();
                 let value = RegisterValue { text, kind };
                 let _ = RegisterYank::from((&mut *self.registers, register, value.clone()));
                 if was_visual {
@@ -142,7 +142,7 @@ impl EditCoreItem<'_, '_> {
                 (false, Some(value))
             }
             Operator::Delete | Operator::Change => {
-                let text: String = self.buffer.rope.slice(range.clone()).chars().collect();
+                let text = RopeSlice::from((&self.buffer.rope, range.clone())).to_string();
                 let had_newline = text.ends_with('\n');
                 let value = RegisterValue { text, kind };
                 let _ = RegisterDelete::from((&mut *self.registers, register, value.clone()));
@@ -162,7 +162,7 @@ impl EditCoreItem<'_, '_> {
                     } else if was_visual {
                         self.mode.value = EditMode::Normal;
                     }
-                    let at = range.start.min(self.buffer.rope.len_chars());
+                    let at = range.start.min(CharLen::from(&self.buffer.rope).0);
                     let caret = if kind == RegisterKind::Linewise {
                         self.first_non_blank(at)
                     } else {
@@ -179,7 +179,7 @@ impl EditCoreItem<'_, '_> {
                 self.apply_line_shift(operator, range)
             }
             Operator::Upper | Operator::Lower | Operator::ToggleCase => {
-                let src: String = self.buffer.rope.slice(range.clone()).chars().collect();
+                let src = RopeSlice::from((&self.buffer.rope, range.clone())).to_string();
                 let out = Self::transform_case(&src, operator);
                 if was_visual {
                     self.mode.value = EditMode::Normal;
