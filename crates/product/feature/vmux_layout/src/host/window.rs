@@ -303,14 +303,14 @@ fn persist(
                 }
             }
             SideSheetPosition::Right => {
-                node.right = Val::Px(pad_right);
-                node.top = Val::Px(pad_top);
-                node.bottom = Val::Px(pad_bottom);
+                node.right = Val::Px(pad);
+                node.top = Val::Px(pad);
+                node.bottom = Val::Px(pad);
             }
             SideSheetPosition::Bottom => {
-                node.left = Val::Px(pad_left);
-                node.right = Val::Px(pad_right);
-                node.bottom = Val::Px(pad_bottom);
+                node.left = Val::Px(pad);
+                node.right = Val::Px(pad);
+                node.bottom = Val::Px(pad);
             }
         }
     }
