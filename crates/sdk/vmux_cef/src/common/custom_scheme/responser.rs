@@ -46,7 +46,7 @@ fn retain_loaded_scheme_asset(cache: &mut LoadedSchemeAssetCache, handle: Handle
     }
 }
 
-pub struct ResponserPlugin;
+pub(super) struct ResponserPlugin;
 
 impl Plugin for ResponserPlugin {
     fn build(&self, app: &mut App) {

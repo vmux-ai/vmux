@@ -13,7 +13,7 @@ use crate::host::catalog::CatalogPlugin;
 use crate::host::changes::ChangesPlugin;
 #[cfg(feature = "ui")]
 use crate::host::controller::ControllerPlugin;
-#[cfg(feature = "desktop")]
+#[cfg(feature = "ui")]
 pub use crate::host::desktop::GitPlugin;
 #[cfg(feature = "ui")]
 use crate::host::diff::DiffPlugin;
@@ -50,7 +50,7 @@ mod catalog;
 mod changes;
 #[cfg(feature = "ui")]
 mod controller;
-#[cfg(feature = "desktop")]
+#[cfg(feature = "ui")]
 mod desktop;
 #[cfg(feature = "ui")]
 mod diff;
@@ -61,7 +61,7 @@ mod job;
 #[cfg(feature = "ui")]
 mod job_runner;
 mod read;
-#[cfg(feature = "desktop")]
+#[cfg(feature = "ui")]
 mod repository_picker;
 mod repository_provision;
 #[cfg(feature = "ui")]

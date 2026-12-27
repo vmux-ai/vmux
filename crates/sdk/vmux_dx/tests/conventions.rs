@@ -83,12 +83,20 @@ mod plugin_structure;
 mod pure_data_debt;
 #[path = "conventions/query_type_alias.rs"]
 mod query_type_alias;
+#[path = "conventions/ratchet_baseline.rs"]
+mod ratchet_baseline;
 #[path = "conventions/resource_discipline.rs"]
 mod resource_discipline;
 #[path = "conventions/resource_hygiene.rs"]
 mod resource_hygiene;
 #[path = "conventions/safety_guards.rs"]
 mod safety_guards;
+#[path = "conventions/sdk_api_tier1.rs"]
+mod sdk_api_tier1;
+#[path = "conventions/sdk_api_tier2.rs"]
+mod sdk_api_tier2;
+#[path = "conventions/sdk_api_visibility.rs"]
+mod sdk_api_visibility;
 #[path = "conventions/sdk_product_gating.rs"]
 mod sdk_product_gating;
 #[path = "conventions/sdk_publish.rs"]

@@ -13,7 +13,7 @@ mod discovery;
 pub(crate) mod metadata;
 mod projection;
 
-pub struct WorkspacePlugin;
+pub(crate) struct WorkspacePlugin;
 
 impl bevy_app::Plugin for WorkspacePlugin {
     fn build(&self, app: &mut App) {

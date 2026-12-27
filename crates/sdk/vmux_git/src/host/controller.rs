@@ -9,14 +9,14 @@ use crate::state::{
 
 use super::runtime::GitRuntime;
 use super::state::GitState;
-#[cfg(feature = "desktop")]
+#[cfg(feature = "ui")]
 use commands::CommandsPlugin;
 use context::ContextPlugin;
 use keyboard::{KeyboardPlugin, SelectionDirection};
 use reconcile::ReconcilePlugin;
 use selection::SelectionPlugin;
 
-#[cfg(feature = "desktop")]
+#[cfg(feature = "ui")]
 mod commands;
 mod context;
 mod keyboard;
@@ -40,7 +40,7 @@ impl Plugin for ControllerPlugin {
                 SelectionPlugin,
                 ReconcilePlugin,
             ));
-        #[cfg(feature = "desktop")]
+        #[cfg(feature = "ui")]
         app.add_plugins(CommandsPlugin);
     }
 }

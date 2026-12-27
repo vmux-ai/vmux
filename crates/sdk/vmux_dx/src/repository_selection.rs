@@ -18,7 +18,7 @@ use crate::repository::Read;
 mod resolution;
 mod scan;
 
-pub struct RepositorySelectionPlugin;
+pub(crate) struct RepositorySelectionPlugin;
 
 impl bevy_app::Plugin for RepositorySelectionPlugin {
     fn build(&self, app: &mut App) {

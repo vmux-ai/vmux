@@ -9,7 +9,7 @@ use bevy_reflect::{Reflect, TypePath};
 
 use crate::core::prelude::CefResponse;
 
-pub struct LocalSchemeAssetLoaderPlugin;
+pub(super) struct LocalSchemeAssetLoaderPlugin;
 
 impl Plugin for LocalSchemeAssetLoaderPlugin {
     fn build(&self, app: &mut App) {
