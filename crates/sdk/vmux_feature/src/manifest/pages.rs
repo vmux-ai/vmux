@@ -1,4 +1,5 @@
 use serde::Deserialize;
+use vmux_api::flag::Declaration;
 
 use super::ManifestError;
 
@@ -129,7 +130,7 @@ impl Page {
             placement.validate()?;
         }
         if let Some(flag) = &self.flag
-            && !vmux_flag::flag::Declaration::is_valid_key(flag)
+            && !Declaration::is_valid_key(flag)
         {
             return Err(ManifestError::ValidationFailed(format!(
                 "invalid page flag key {flag} for {}",

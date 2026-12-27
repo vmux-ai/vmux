@@ -21,7 +21,9 @@ use vmux_i18n::Locale;
 
 use vmux_ecs::launcher::{HostsLauncher, InlineTransitionRequested};
 use vmux_ecs::layout::tab::{Tab, TabWorkspace, TabWorktree};
-use vmux_feature::command::{ResolvedLocale, TabGather};
+use vmux_feature::command::ResolvedLocale;
+
+use crate::tab_gather::TabGather;
 
 #[vmux_page::page]
 pub struct StartPlugin;

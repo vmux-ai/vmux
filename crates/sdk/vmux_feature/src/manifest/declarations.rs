@@ -1,5 +1,6 @@
 use serde::{Deserialize, Serialize};
 use vmux_api::JsonSchema;
+use vmux_api::flag::Declaration;
 
 use super::ManifestError;
 
@@ -204,7 +205,7 @@ impl Tool {
             )));
         }
         if let Some(flag) = &self.flag
-            && !vmux_flag::flag::Declaration::is_valid_key(flag)
+            && !Declaration::is_valid_key(flag)
         {
             return Err(ManifestError::InvalidTool(format!(
                 "invalid tool flag key {flag} for {}",

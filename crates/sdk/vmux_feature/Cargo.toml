@@ -9,58 +9,33 @@ repository.workspace = true
 readme = "README.md"
 keywords = ["manifest", "command", "bevy", "ecs", "vmux"]
 categories = ["config", "development-tools"]
+
 [features]
 default = ["ecs"]
 manifest = ["dep:ron", "dep:vmux_api", "dep:vmux_macro"]
-ecs = ["manifest", "dep:bevy_app", "dep:bevy_ecs", "dep:vmux_ecs", "vmux_flag/ecs", "vmux_ecs/cli"]
+ecs = ["manifest", "dep:bevy_app", "dep:bevy_ecs", "dep:vmux_ecs", "vmux_api/bevy", "vmux_ecs/cli"]
 command = ["ecs", "dep:bevy_input", "dep:tracing", "dep:vmux_i18n", "vmux_ecs/host"]
 hosting = ["ecs", "dep:url"]
-page-binding = ["ecs", "dep:vmux_page", "vmux_ecs/host", "vmux_ecs/product"]
-page = [
-    "page-binding",
-    "vmux_flag/http",
-    "dep:chrono",
-    "dep:dioxus",
-    "dep:rkyv",
-    "dep:sha2",
-    "dep:url",
-    "dep:uuid",
-    "dep:vmux_api",
-    "dep:vmux_http",
-    "dep:vmux_job",
-    "dep:vmux_macro",
-    "dep:vmux_ui",
-]
+page-binding = ["ecs", "vmux_ecs/host"]
 
 [dependencies]
-url = { workspace = true, optional = true }
-ron = { workspace = true, optional = true }
-semver = "1"
 bevy_app = { workspace = true, optional = true }
 bevy_ecs = { workspace = true, optional = true }
 bevy_input = { workspace = true, features = ["keyboard"], optional = true }
+ron = { workspace = true, optional = true }
+semver = "1"
 serde = { workspace = true }
 serde_json = { workspace = true }
-sha2 = { version = "0.10", optional = true }
 tracing = { version = "0.1", optional = true }
-vmux_ecs = { version = "=0.0.35", path = "../vmux_ecs", optional = true }
-vmux_flag = { version = "=0.0.35", path = "../vmux_flag", default-features = false }
-vmux_i18n = { version = "=0.0.35", path = "../vmux_i18n", optional = true }
-vmux_http = { version = "=0.0.35", path = "../vmux_http", default-features = false, features = ["client"], optional = true }
-vmux_job = { version = "=0.0.35", path = "../vmux_job", optional = true }
-dioxus = { workspace = true, optional = true }
-rkyv = { workspace = true, optional = true }
-chrono = { version = "0.4", default-features = false, features = ["std"], optional = true }
-uuid = { workspace = true, optional = true }
+url = { workspace = true, optional = true }
 vmux_api = { version = "=0.0.35", path = "../vmux_api", optional = true }
+vmux_ecs = { version = "=0.0.35", path = "../vmux_ecs", optional = true }
+vmux_i18n = { version = "=0.0.35", path = "../vmux_i18n", optional = true }
 vmux_macro = { version = "=0.0.35", path = "../vmux_macro", optional = true }
-vmux_page = { version = "=0.0.35", path = "../vmux_page", optional = true }
-vmux_ui = { version = "=0.0.35", path = "../vmux_ui", default-features = false, features = ["dioxus"], optional = true }
 
 [lints]
 workspace = true
 
 [dev-dependencies]
 tempfile = "3"
-dioxus-ssr = "0.7.9"
 vmux_test = { version = "=0.0.35", path = "../vmux_test" }

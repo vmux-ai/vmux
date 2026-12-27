@@ -13,7 +13,7 @@ type ResolvedCell = OnceLock<ResolvedPage>;
 type BindingCache = Mutex<HashMap<BindingKey, &'static ResolvedCell>>;
 
 pub(crate) struct ResolvedPage {
-    #[cfg(feature = "page-binding")]
+    #[cfg(all(not(target_os = "ios"), feature = "page-binding"))]
     pub(crate) declaration: &'static Page,
     pub(crate) permissions: &'static [&'static str],
     #[cfg(all(not(target_os = "ios"), feature = "page-binding"))]
@@ -66,7 +66,7 @@ impl From<&'static Page> for ResolvedPage {
             Box::leak(keywords.into_boxed_slice())
         };
         Self {
-            #[cfg(feature = "page-binding")]
+            #[cfg(all(not(target_os = "ios"), feature = "page-binding"))]
             declaration,
             permissions: Box::leak(permissions.into_boxed_slice()),
             #[cfg(all(not(target_os = "ios"), feature = "page-binding"))]
@@ -161,7 +161,7 @@ impl TryFrom<&ResolvedPage> for PageManifest {
     }
 }
 
-#[cfg(all(test, not(target_os = "ios"), feature = "page"))]
+#[cfg(all(test, not(target_os = "ios"), feature = "page-binding"))]
 mod tests {
     use super::*;
     use crate::FeaturePageBinding;

@@ -3,13 +3,9 @@ use std::collections::BTreeMap;
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
-use serde::{Deserialize, Serialize};
-use vmux_flag::{
-    FlagDefinition, FlagKey, FlagKind, FlagPlugin, FlagSet, FlagValue, Flags, RegisterFlagRequest,
-};
+use vmux_feature::manifest::FeatureManifest;
 
-use crate::manifest::FeatureManifest;
-use vmux_flag::flag::{Declaration, Value};
+use crate::{FlagPlugin, FlagSet, Flags, ManifestFlagDefinition, RegisterFlagRequest};
 
 #[cfg(test)]
 mod tests;
@@ -85,41 +81,11 @@ pub struct ManifestGateIndex {
     pub surfaces: BTreeMap<(GatedSurfaceKind, String), Entity>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ManifestFlagDefinition(pub FlagDefinition);
-
-impl From<&Declaration> for ManifestFlagDefinition {
-    fn from(declaration: &Declaration) -> Self {
-        let kind = FlagKind::from(declaration.class);
-        let default = match FlagValue::try_from(&declaration.default) {
-            Ok(value) => value,
-            Err(_) => match &declaration.default {
-                Value::Float(value) => FlagValue::String(value.to_string()),
-                Value::Json(value) => FlagValue::String(value.to_string()),
-                _ => FlagValue::default(),
-            },
-        };
-        Self(FlagDefinition {
-            key: FlagKey::from(declaration.key.as_str()),
-            kind,
-            default,
-            owner: declaration.owner.clone(),
-            description: declaration.description.clone(),
-            requires: declaration.requires.clone(),
-        })
-    }
-}
-
-impl From<ManifestFlagDefinition> for RegisterFlagRequest {
-    fn from(value: ManifestFlagDefinition) -> Self {
-        Self::from(value.0)
-    }
-}
-
 #[derive(SystemParam)]
 pub struct ManifestGates<'w, 's> {
     index: Option<Res<'w, ManifestGateIndex>>,
     surfaces: Query<'w, 's, &'static FlagGatedSurface>,
+    manifests: Query<'w, 's, &'static ManifestCapabilityGate>,
 }
 
 impl ManifestGates<'_, '_> {
@@ -137,6 +103,10 @@ impl ManifestGates<'_, '_> {
 
     pub fn is_tool_enabled(&self, name: &str) -> bool {
         self.is_surface_enabled(GatedSurfaceKind::Tool, name)
+    }
+
+    pub fn is_manifest_enabled(&self, manifest: Entity) -> bool {
+        self.manifests.get(manifest).is_ok_and(|gate| gate.enabled)
     }
 
     pub fn is_surface_enabled(&self, kind: GatedSurfaceKind, target: &str) -> bool {

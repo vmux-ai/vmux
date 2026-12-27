@@ -8,8 +8,10 @@ use super::{
     Context, Declarations, Draft, FlagEntry, FlagStatus, History, Pending, PublicationAttempt,
     ReadRequested, Selection,
 };
-use crate::administration::Capabilities;
-use crate::state::{
+use crate::feature_flags::FeaturePagePlugin;
+use crate::feature_flags::access::Access;
+use crate::feature_flags::administration::{Capabilities, ListAudit};
+use crate::feature_flags::state::{
     FeatureSelectRequest, FeaturesFilterRequest, FeaturesOpenRequest, FlagAuditRequest,
 };
 
@@ -31,7 +33,7 @@ fn load(
     mut contexts: Query<&mut Context>,
     endpoints: Query<&Endpoint>,
     owned: Query<(Entity, &ChildOf), Or<(With<FlagEntry>, With<Draft>, With<History>)>>,
-    access: crate::access::Access,
+    access: Access,
     mut commands: Commands,
 ) {
     for request in requests.read() {
@@ -96,11 +98,7 @@ fn page_ready(
     let Ok(metadata) = pages.get(page) else {
         return;
     };
-    if !metadata
-        .url
-        .starts_with(crate::registration::FeaturePagePlugin::url())
-        || contexts.contains(page)
-    {
+    if !metadata.url.starts_with(FeaturePagePlugin::url()) || contexts.contains(page) {
         return;
     }
     let endpoint = endpoints
@@ -144,6 +142,7 @@ fn page_ready(
 fn open(
     trigger: On<UiEvent<FeaturesOpenRequest>>,
     mut contexts: Query<&mut Context>,
+    mut selections: Query<&mut Selection>,
     endpoints: Query<(Entity, &Endpoint)>,
     flags: Query<(&ChildOf, &FlagEntry)>,
     attempts: Query<&PublicationAttempt>,
@@ -183,6 +182,10 @@ fn open(
         context.endpoint = Some(entity);
         context.loaded = false;
         context.capabilities = Capabilities::default();
+        if let Ok(mut selection) = selections.get_mut(page) {
+            selection.configuration_input = None;
+            selection.override_inputs.clear();
+        }
     }
     commands.write_message(ReadRequested {
         page,
@@ -206,6 +209,10 @@ fn select(trigger: On<UiEvent<FeatureSelectRequest>>, mut selections: Query<&mut
         ) {
             selection.tab = request.tab.clone();
         }
+        if selection.key != request.key {
+            selection.configuration_input = None;
+            selection.override_inputs.clear();
+        }
         selection.key = request.key.clone();
     }
 }
@@ -214,7 +221,7 @@ fn audit(
     trigger: On<UiEvent<FlagAuditRequest>>,
     mut contexts: Query<&mut Context>,
     endpoints: Query<&Endpoint>,
-    access: crate::access::Access,
+    access: Access,
     mut commands: Commands,
 ) {
     let page = trigger.event().page;
@@ -244,7 +251,7 @@ fn audit(
             return;
         }
     };
-    let request = crate::administration::ListAudit {
+    let request = ListAudit {
         before: Some(before),
         limit: 128,
     };

@@ -2,10 +2,10 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 
-use crate::host::client::Endpoint;
+use super::host::client::Endpoint;
 use vmux_ecs::Revision;
 use vmux_flag::Now;
-use vmux_flag::http::{Credential, CredentialSource};
+use vmux_flag::http::{AdminEndpointSchema, Credential, CredentialSource};
 use vmux_job::JobSet;
 
 pub(crate) struct AdministrationAccessPlugin;
@@ -58,9 +58,11 @@ impl Access<'_, '_> {
         provider: Entity,
         endpoint: &Endpoint,
     ) -> Result<Endpoint, String> {
-        Ok(endpoint
-            .clone()
-            .with_captured(self.credential(provider, endpoint)?))
+        let mut next = endpoint.clone();
+        next.captured = self
+            .credential(provider, endpoint)?
+            .map(|credential| credential.as_ref().token.clone());
+        Ok(next)
     }
 
     pub(crate) fn current(&self, provider: Entity, endpoint: &Endpoint) -> bool {
@@ -88,9 +90,7 @@ fn bind(
             continue;
         }
         let mut next = if current.is_some() {
-            endpoint
-                .clone()
-                .schema(2)
+            Endpoint::try_from(AdminEndpointSchema(endpoint.clone(), 2))
                 .expect("supported administration schema")
         } else {
             endpoint.clone()

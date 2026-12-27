@@ -1,3 +1,5 @@
+#[cfg(feature = "feature-flags")]
+pub use feature_flags::FeaturePagePlugin;
 #[cfg(feature = "host")]
 pub use host::{
     ColorSchemeChanged, FlagToolPlugin, ResolvedColorScheme, ResolvedScheme, SettingPlugin,
@@ -21,6 +23,8 @@ pub use vmux_feature::settings::{
 pub struct Feature;
 
 pub mod event;
+#[cfg(feature = "feature-flags")]
+pub mod feature_flags;
 pub mod state;
 
 #[cfg(feature = "host")]

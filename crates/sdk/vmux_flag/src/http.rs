@@ -16,6 +16,12 @@ use vmux_http::client::{HttpClient, HttpClientConfig, HttpClientRequest, Redirec
 use vmux_job::{BlockingSubmit, BlockingTaskPlugin, BlockingTaskRunning, JobSet, Lane};
 use zeroize::Zeroizing;
 
+pub use admin_endpoint::{
+    AdminEndpoint, AdminEndpointError, AdminEndpointSchema, AdminEndpointSpec,
+    LoopbackAdminEndpoint,
+};
+
+mod admin_endpoint;
 mod polling;
 mod receipt;
 #[cfg(test)]

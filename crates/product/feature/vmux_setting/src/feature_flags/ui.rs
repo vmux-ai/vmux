@@ -1,6 +1,7 @@
 use dioxus::prelude::Element;
 use dioxus::prelude::*;
 use vmux_api::address::{AddressOption, PageAddress};
+use vmux_flag::flag::{Configuration, LegacyBoolean};
 use vmux_ui::components::manager::{
     ManagerButton, ManagerButtonVariant, ManagerDetailField, ManagerDetails, ManagerEmpty,
     ManagerList, ManagerPage, ManagerRow, ManagerSearch, ManagerSearchRow, ManagerSelect,
@@ -12,9 +13,9 @@ use vmux_ui::components::textarea::Textarea;
 use vmux_ui::hooks::{send, use_theme, use_ui_state};
 use vmux_ui::i18n::{TranslationValue, translate, translate_with};
 
-use crate::state::*;
+use super::state::*;
 
-#[vmux_page::page(owner=crate::registration::Feature,component=Page,states = [vmux_ui::theme::ThemeUiState, vmux_api::address::PageAddressUiState, crate::state::FeaturesUiState],subtree)]
+#[vmux_page::page(owner=crate::Feature,page="features",component=Page,states = [vmux_ui::theme::ThemeUiState, vmux_api::address::PageAddressUiState, crate::feature_flags::state::FeaturesUiState],subtree)]
 pub(crate) struct FeaturesPage;
 
 #[component]
@@ -247,21 +248,19 @@ fn AssignmentListRow(row: AssignmentRow, environment: String, allowed: bool) -> 
 
 #[component]
 fn InspectionFields(row: InspectionRow, environment: String, can_override: bool) -> Element {
-    let initial = if row.local_override.is_empty() {
-        row.default.clone()
-    } else {
-        row.local_override.clone()
-    };
-    let current = (row.key.clone(), row.scope.clone(), initial.clone());
-    let mut value = use_signal(|| initial);
-    let mut synced = use_signal(|| current.clone());
-    if *synced.peek() != current {
-        value.set(current.2.clone());
-        synced.set(current);
-    }
+    let value = row.override_input.unwrap_or_else(|| {
+        if row.local_override.is_empty() {
+            row.default.clone()
+        } else {
+            row.local_override.clone()
+        }
+    });
+    let input_key = row.key.clone();
+    let input_scope = row.scope.clone();
     let apply_key = row.key.clone();
     let apply_environment = environment.clone();
     let apply_scope = row.scope.clone();
+    let apply_value = value.clone();
     let clear_key = row.key.clone();
     let clear_scope = row.scope.clone();
     let generation = row.context_generation;
@@ -289,10 +288,13 @@ fn InspectionFields(row: InspectionRow, environment: String, can_override: bool)
         FeatureField { label:translate("features-retained"), code { "{row.retained_revision}" } }
         if can_override && !row.scope.is_empty() {
             FeatureField { label:translate("features-override"),
-                Textarea { class:"font-mono text-xs", aria_label:translate("features-override"), value:"{value}", oninput:move |event: FormEvent| value.set(event.value()) }
+                Textarea { class:"font-mono text-xs", aria_label:translate("features-override"), value:"{value}",
+                    oninput:move |event: FormEvent| {
+                        let _=send(&FeatureOverrideInputRequest {key:input_key.clone(),scope:input_scope.clone(),value:event.value()});
+                    } }
                 div { class:"flex gap-2",
                     ManagerButton { onclick:move |_| {
-                        let _=send(&FeatureOverrideRequest {key:apply_key.clone(),environment:apply_environment.clone(),scope:apply_scope.clone(),context_generation:generation,value:value()});
+                        let _=send(&FeatureOverrideRequest {key:apply_key.clone(),environment:apply_environment.clone(),scope:apply_scope.clone(),context_generation:generation,value:apply_value.clone()});
                     }, {translate("features-override-apply")} }
                     ManagerButton { onclick:move |_| {
                         let _=send(&FeatureOverrideClearRequest {key:clear_key.clone(),environment:environment.clone(),scope:clear_scope.clone(),context_generation:generation});
@@ -317,8 +319,8 @@ fn FeatureValue(value: Option<bool>) -> Element {
 fn ConfigurationValue(value: Option<String>) -> Element {
     let boolean = value
         .as_ref()
-        .and_then(|value| serde_json::from_str::<vmux_flag::flag::Configuration>(value).ok())
-        .and_then(|configuration| vmux_flag::flag::LegacyBoolean::try_from(&configuration).ok())
+        .and_then(|value| serde_json::from_str::<Configuration>(value).ok())
+        .and_then(|configuration| LegacyBoolean::try_from(&configuration).ok())
         .map(|boolean| boolean.0);
     rsx! {
         if let Some(boolean)=boolean { FeatureValue { value:Some(boolean) } }
@@ -329,20 +331,18 @@ fn ConfigurationValue(value: Option<String>) -> Element {
 
 #[component]
 fn ConfigurationEditor(flag: FlagRow, allowed: bool) -> Element {
-    let current = (flag.key.clone(), flag.configuration.clone());
-    let mut configuration = use_signal(|| current.1.clone());
-    let mut synced = use_signal(|| current.clone());
-    if *synced.peek() != current {
-        configuration.set(current.1.clone());
-        synced.set(current);
-    }
-    let key = flag.key.clone();
+    let configuration = flag.configuration_input.unwrap_or(flag.configuration);
+    let stage_configuration = configuration.clone();
+    let input_key = flag.key.clone();
+    let stage_key = flag.key;
     rsx! {
         FeatureField { label:translate("features-configuration"),
             Textarea { class:"min-h-40 font-mono text-xs", aria_label:translate("features-configuration"), value:"{configuration}", disabled:!allowed,
-                oninput:move |event: FormEvent| configuration.set(event.value()) }
+                oninput:move |event: FormEvent| {
+                    let _=send(&DraftConfigurationInputRequest {key:input_key.clone(),configuration:event.value()});
+                } }
             p { class:"text-muted-foreground", {translate("features-configuration-help")} }
-            ManagerButton { disabled:!allowed,onclick:move |_| { let _=send(&DraftConfigurationEditRequest {key:key.clone(),configuration:configuration()}); },
+            ManagerButton { disabled:!allowed,onclick:move |_| { let _=send(&DraftConfigurationEditRequest {key:stage_key.clone(),configuration:stage_configuration.clone()}); },
                 {translate("features-configuration-stage")}
             }
         }
@@ -419,6 +419,7 @@ fn FeaturesActions(state: FeaturesUiState) -> Element {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use dioxus::core::{NoOpMutations, ScopeId};
     use vmux_ui::i18n::Locale;
 
     struct Fixture {
@@ -507,10 +508,8 @@ mod tests {
             flags: vec![
                 FlagRow {
                     key: "visible.flag".into(),
-                    published_configuration: Some(
-                        vmux_flag::flag::Configuration::boolean(false).to_string(),
-                    ),
-                    configuration: vmux_flag::flag::Configuration::boolean(true).to_string(),
+                    published_configuration: Some(Configuration::boolean(false).to_string()),
+                    configuration: Configuration::boolean(true).to_string(),
                     published: Some(false),
                     proposed: true,
                     changed: true,
@@ -518,10 +517,8 @@ mod tests {
                 },
                 FlagRow {
                     key: "other.flag".into(),
-                    published_configuration: Some(
-                        vmux_flag::flag::Configuration::boolean(true).to_string(),
-                    ),
-                    configuration: vmux_flag::flag::Configuration::boolean(false).to_string(),
+                    published_configuration: Some(Configuration::boolean(true).to_string()),
+                    configuration: Configuration::boolean(false).to_string(),
                     published: Some(true),
                     proposed: false,
                     changed: true,
@@ -585,7 +582,7 @@ mod tests {
                 initial: state_a.clone(),
             },
         );
-        let mut shared = dom.in_scope(dioxus::core::ScopeId::ROOT, || {
+        let mut shared = dom.in_scope(ScopeId::ROOT, || {
             let signal = Signal::new(state_a);
             provide_context(signal)
         });
@@ -595,8 +592,8 @@ mod tests {
         assert!(html_a.contains("override-alpha"), "{html_a}");
         assert!(!html_a.contains("config-beta"), "{html_a}");
 
-        dom.in_scope(dioxus::core::ScopeId::ROOT, || shared.set(state_b));
-        dom.render_immediate(&mut dioxus::core::NoOpMutations);
+        dom.in_scope(ScopeId::ROOT, || shared.set(state_b));
+        dom.render_immediate(&mut NoOpMutations);
         let html_b = dioxus_ssr::render(&dom);
         assert!(html_b.contains("config-beta"), "{html_b}");
         assert!(html_b.contains("override-beta"), "{html_b}");

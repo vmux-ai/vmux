@@ -5,10 +5,12 @@ use bevy_ecs::prelude::*;
 use vmux_ecs::{Revision, UiEvent};
 
 use super::client::{self, AdminHttpClient, Endpoint};
-use super::{Context, Draft, FlagEntry, FlagStatus, Pending, PublicationAttempt};
-use crate::state::{
-    DraftConfigurationEditRequest, DraftDiscardRequest, DraftEditRequest, DraftPublishRequest,
-    DraftReviewRequest, DraftSaveRequest,
+use super::{Context, Draft, FlagEntry, FlagStatus, Pending, PublicationAttempt, Selection};
+use crate::feature_flags::access::Access;
+use crate::feature_flags::administration::{Discard, Publish, Review, Save};
+use crate::feature_flags::state::{
+    DraftConfigurationEditRequest, DraftConfigurationInputRequest, DraftDiscardRequest,
+    DraftEditRequest, DraftPublishRequest, DraftReviewRequest, DraftSaveRequest,
 };
 use vmux_flag::flag::{Configuration, ValidConfiguration, Value};
 
@@ -17,6 +19,7 @@ pub(super) struct DraftsPlugin;
 impl Plugin for DraftsPlugin {
     fn build(&self, app: &mut App) {
         app.add_observer(edit)
+            .add_observer(input_configuration)
             .add_observer(configure)
             .add_observer(save)
             .add_observer(review)
@@ -56,9 +59,22 @@ fn edit(
     }
 }
 
+fn input_configuration(
+    trigger: On<UiEvent<DraftConfigurationInputRequest>>,
+    mut selections: Query<&mut Selection>,
+) {
+    let request = &trigger.event().payload;
+    if let Ok(mut selection) = selections.get_mut(trigger.event().page)
+        && selection.key == request.key
+    {
+        selection.configuration_input = Some(request.configuration.clone());
+    }
+}
+
 fn configure(
     trigger: On<UiEvent<DraftConfigurationEditRequest>>,
     mut contexts: Query<&mut Context>,
+    mut selections: Query<&mut Selection>,
     attempts: Query<&PublicationAttempt>,
     mut flags: Query<(&Name, &ChildOf, &mut FlagEntry)>,
     drafts: Query<&ChildOf, With<Draft>>,
@@ -94,6 +110,11 @@ fn configure(
         flag.desired = proposed;
         flag.staged = true;
         context.error.clear();
+        if let Ok(mut selection) = selections.get_mut(page)
+            && selection.key == request.key
+        {
+            selection.configuration_input = None;
+        }
         if !drafts.iter().any(|parent| parent.parent() == page) {
             commands.spawn(Draft::local(page, context.revision));
         }
@@ -108,7 +129,7 @@ fn save(
     drafts: Query<(&Name, &Revision, &ChildOf, &Draft)>,
     flags: Query<(&Name, &ChildOf, &FlagEntry)>,
     mut commands: Commands,
-    access: crate::access::Access,
+    access: Access,
 ) {
     let page = trigger.event().page;
     let Ok((mut context, attempted)) = contexts.get_mut(page) else {
@@ -151,7 +172,7 @@ fn save(
     if changes.is_empty() {
         return;
     }
-    let request = crate::administration::Save {
+    let request = Save {
         operation_id: uuid::Uuid::new_v4().to_string(),
         draft_id: name.as_str().into(),
         expected_revision: revision.0,
@@ -176,7 +197,7 @@ fn review(
     drafts: Query<(&Name, &Revision, &ChildOf, &Draft)>,
     flags: Query<(&ChildOf, &FlagEntry)>,
     mut commands: Commands,
-    access: crate::access::Access,
+    access: Access,
 ) {
     let page = trigger.event().page;
     let Ok((mut context, attempted)) = contexts.get_mut(page) else {
@@ -220,7 +241,7 @@ fn review(
             return;
         }
     };
-    let request = crate::administration::Review {
+    let request = Review {
         operation_id: uuid::Uuid::new_v4().to_string(),
         draft_id: request.draft_id.clone(),
         expected_revision: request.expected_revision,
@@ -244,7 +265,7 @@ fn publish(
     drafts: Query<(&Name, &Revision, &ChildOf, &Draft)>,
     flags: Query<(&ChildOf, &FlagEntry)>,
     mut commands: Commands,
-    access: crate::access::Access,
+    access: Access,
 ) {
     let page = trigger.event().page;
     let Ok((mut context, attempt)) = contexts.get_mut(page) else {
@@ -301,7 +322,7 @@ fn publish(
             context.error = "features-publication-pending".into();
             return;
         }
-        None => crate::administration::Publish {
+        None => Publish {
             operation_id: uuid::Uuid::new_v4().to_string(),
             draft_id: request.draft_id.clone(),
             expected_revision: request.expected_revision,
@@ -329,7 +350,7 @@ fn discard(
     drafts: Query<(Entity, &Name, &Revision, &ChildOf), With<Draft>>,
     mut flags: Query<(&ChildOf, &mut FlagEntry)>,
     mut commands: Commands,
-    access: crate::access::Access,
+    access: Access,
 ) {
     let page = trigger.event().page;
     let Ok((mut context, attempted)) = contexts.get_mut(page) else {
@@ -374,7 +395,7 @@ fn discard(
             return;
         }
     };
-    let request = crate::administration::Discard {
+    let request = Discard {
         operation_id: uuid::Uuid::new_v4().to_string(),
         draft_id: request.draft_id.clone(),
         expected_revision: request.expected_revision,

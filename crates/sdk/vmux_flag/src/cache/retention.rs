@@ -13,7 +13,7 @@ use super::{
     Writing,
 };
 use crate::cache_document::OffRecord;
-use crate::flag::{OfflinePolicy, Retention, Snapshot, Source, SubjectKind, Value};
+use crate::flag::{Decision, OfflinePolicy, Retention, Snapshot, Source, SubjectKind, Value};
 use crate::runtime::Now;
 use crate::{Definition, Provider};
 
@@ -89,14 +89,15 @@ fn detect(
             valid_until: lease.valid_until,
             source: lease.source,
         };
-        let Ok(decision) = declaration.decide(
+        let Ok(decision) = Decision::try_from((
+            declaration,
             context,
             Some(configuration),
             Some(&snapshot),
             None,
             Retention::absent(),
             now,
-        ) else {
+        )) else {
             continue;
         };
         if decision.value != Value::Boolean(false)

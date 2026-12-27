@@ -4597,22 +4597,7 @@ dependencies = [
  "serde_json",
  "vmux_api",
  "vmux_ecs",
- "vmux_flag",
  "vmux_macro",
-]
-
-[[package]]
-name = "vmux_flag"
-version = "0.0.35"
-dependencies = [
- "bevy_app",
- "bevy_ecs",
- "chrono",
- "semver",
- "serde",
- "serde_json",
- "sha2",
- "vmux_ecs",
 ]
 
 [[package]]

@@ -391,18 +391,20 @@ impl NativePage {
                 })
             }
         } else {
+            let alias_inits: Vec<_> = aliases
+                .iter()
+                .map(|alias| {
+                    bind_page(
+                        quote!(::vmux_feature::FeaturePageBinding::new(#owner::MANIFEST, Some(#alias))),
+                        &template,
+                        &permission_slice,
+                    )
+                })
+                .collect();
             quote! {
                 static ALIAS_PAGES: ::std::sync::OnceLock<::std::vec::Vec<::vmux_page::Page>> =
                     ::std::sync::OnceLock::new();
-                let alias_pages = ALIAS_PAGES.get_or_init(|| {
-                    ::std::vec![
-                        #(
-                            ::vmux_feature::FeaturePageBinding::new(#owner::MANIFEST, Some(#aliases))
-                                .page(#template, #permission_slice)
-                                .expect("valid page alias binding")
-                        ),*
-                    ]
-                });
+                let alias_pages = ALIAS_PAGES.get_or_init(|| ::std::vec![#(#alias_inits),*]);
                 let mut plugin = #plugin;
                 for alias in alias_pages {
                     plugin = plugin.with_alias(alias);
@@ -414,12 +416,11 @@ impl NativePage {
                 })
             }
         };
+        let main_init = bind_page(quote!(Self::__vmux_binding()), &template, &permission_slice);
         quote! {
             pub fn page() -> &'static ::vmux_page::Page {
                 static PAGE: ::std::sync::OnceLock<::vmux_page::Page> = ::std::sync::OnceLock::new();
-                PAGE.get_or_init(|| {
-                    Self::__vmux_binding().page(#template, #permission_slice).expect("valid page binding")
-                })
+                PAGE.get_or_init(|| #main_init)
             }
 
             #[cfg(not(target_os = "ios"))]
@@ -443,6 +444,34 @@ impl NativePage {
             None => plugin,
         }
     }
+}
+
+fn bind_page(
+    binding: TokenStream,
+    template: &TokenStream,
+    permissions: &TokenStream,
+) -> TokenStream {
+    quote! {{
+        let __vmux_binding = #binding;
+        __vmux_binding
+            .validate(#permissions)
+            .expect("valid page binding");
+        let __vmux_declaration = __vmux_binding
+            .declaration()
+            .expect("valid page declaration");
+        let __vmux_permissions = __vmux_binding
+            .permissions()
+            .expect("valid page permissions");
+        let mut __vmux_page = #template;
+        __vmux_page.url = __vmux_declaration.url.as_str();
+        __vmux_page.title = __vmux_declaration.title.as_str();
+        __vmux_page.permissions = __vmux_permissions;
+        __vmux_page.owns_subtree |= __vmux_declaration.owns_subtree;
+        if __vmux_page.document_url.is_none() && !__vmux_declaration.manifest_url.is_empty() {
+            __vmux_page.document_url = Some(__vmux_declaration.manifest_url.as_str());
+        }
+        __vmux_page
+    }}
 }
 
 enum Placement {

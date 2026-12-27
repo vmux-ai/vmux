@@ -3,6 +3,11 @@ use bevy_app::{App, Plugin, Update};
 #[cfg(feature = "ecs")]
 use bevy_ecs::prelude::*;
 
+#[cfg(feature = "manifest-gate")]
+pub use manifest_gate::{
+    FlagGatedSurface, GatedSurfaceKind, ManifestCapabilityGate, ManifestFlagGatePlugin,
+    ManifestFlagGateSet, ManifestGateIndex, ManifestGates,
+};
 #[cfg(feature = "ecs")]
 pub use model::FlagIndex;
 pub use model::{
@@ -10,7 +15,7 @@ pub use model::{
     CONTEXT_INSTALLATION_ID, CONTEXT_OS, CONTEXT_PLAN, ENV_VAR, FlagClass, FlagContext,
     FlagDefinition, FlagEnvOverrides, FlagError, FlagKey, FlagKind, FlagLifecycle,
     FlagLocalOverrides, FlagOfflinePolicy, FlagParseError, FlagSource, FlagState, FlagType,
-    FlagValue,
+    FlagValue, ManifestFlagDefinition,
 };
 #[cfg(feature = "ecs")]
 pub use query::Flags;
@@ -49,6 +54,8 @@ pub mod http;
 pub mod inspection;
 #[cfg(feature = "ecs")]
 mod lifecycle;
+#[cfg(feature = "manifest-gate")]
+pub mod manifest_gate;
 mod model;
 #[cfg(feature = "ecs")]
 mod query;

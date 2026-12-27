@@ -1,11 +1,20 @@
 use super::*;
+use crate::feature_flags::administration;
+use crate::feature_flags::ui::FeaturesPage;
 use std::io::{Read, Write};
-use std::sync::mpsc;
-use std::thread::JoinHandle;
+use std::net::TcpListener;
+use std::sync::{OnceLock, mpsc};
+use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 use vmux_api::BinEvent;
+use vmux_api::page::UiPermissionQuery;
 use vmux_ecs::UiEvent;
-use vmux_flag::flag::Value;
+use vmux_feature::RegistryPlugin;
+use vmux_feature::manifest::{
+    FeatureDeclaration, FeatureManifest, FeatureManifestOwner, FeaturePlugin,
+};
+use vmux_flag::flag::{Context as FlagContext, Value};
+use vmux_flag::http::{AdminEndpointSchema, AdminEndpointSpec};
 
 struct Server {
     url: String,
@@ -16,11 +25,11 @@ struct Server {
 
 impl Server {
     fn new() -> Self {
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}/", listener.local_addr().unwrap());
         let (send, started) = mpsc::channel();
         let (release, receive) = mpsc::channel();
-        let worker = std::thread::spawn(move || {
+        let worker = thread::spawn(move || {
             let (mut stream, _) = listener.accept().unwrap();
             stream
                 .set_read_timeout(Some(Duration::from_secs(5)))
@@ -56,13 +65,13 @@ impl Server {
         }
     }
 
-    fn rollback_script() -> (Self, mpsc::Receiver<crate::administration::Rollback>) {
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    fn rollback_script() -> (Self, mpsc::Receiver<administration::Rollback>) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}/", listener.local_addr().unwrap());
         let (started_send, started) = mpsc::channel();
         let (release, released) = mpsc::channel();
         let (capture, captured) = mpsc::channel();
-        let worker = std::thread::spawn(move || {
+        let worker = thread::spawn(move || {
             for index in 0..3 {
                 let (mut stream, _) = listener.accept().unwrap();
                 stream
@@ -96,8 +105,7 @@ impl Server {
                             "POST /v1/flag-environments/development/rollback HTTP/1.1"
                         )
                     );
-                    let request: crate::administration::Rollback =
-                        serde_json::from_slice(&body).unwrap();
+                    let request: administration::Rollback = serde_json::from_slice(&body).unwrap();
                     capture.send(request.clone()).unwrap();
                     Some(request)
                 };
@@ -169,11 +177,11 @@ impl Server {
     }
 
     fn audit_script() -> Self {
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}/", listener.local_addr().unwrap());
         let (send, started) = mpsc::channel();
         let (release, receive) = mpsc::channel();
-        let worker = std::thread::spawn(move || {
+        let worker = thread::spawn(move || {
             for index in 0..2 {
                 let (mut stream, _) = listener.accept().unwrap();
                 stream
@@ -227,7 +235,7 @@ impl Server {
                             "published.flag".into(),
                             Configuration::boolean(true),
                         )]),
-                        draft: Some(crate::administration::Draft {
+                        draft: Some(administration::Draft {
                             id: "editable".into(),
                             revision: 1,
                             base_revision: 130,
@@ -242,7 +250,7 @@ impl Server {
                     .unwrap()
                 } else {
                     publications.reverse();
-                    serde_json::to_vec(&crate::administration::AuditPage {
+                    serde_json::to_vec(&administration::AuditPage {
                         environment: "development".into(),
                         publications,
                         next: None,
@@ -277,18 +285,31 @@ struct Fixture {
     endpoint: Entity,
 }
 
+fn test_endpoint(
+    url: &str,
+    environment: &str,
+    credential: Option<String>,
+    schema: u32,
+) -> Endpoint {
+    let endpoint = Endpoint::try_from(AdminEndpointSpec {
+        url,
+        environment,
+        credential,
+    })
+    .unwrap();
+    Endpoint::try_from(AdminEndpointSchema(endpoint, schema)).unwrap()
+}
+
 struct DeclaredFeature;
 
 impl DeclaredFeature {
-    const MANIFEST: crate::manifest::FeatureDeclaration<Self> =
-        crate::manifest::FeatureDeclaration::new(
-            r#"(flags: [(key: "declared.flag", class: Config, default: false)])"#,
-            || {
-                static CACHE: std::sync::OnceLock<crate::manifest::FeatureManifest> =
-                    std::sync::OnceLock::new();
-                &CACHE
-            },
-        );
+    const MANIFEST: FeatureDeclaration<Self> = FeatureDeclaration::new(
+        r#"(flags: [(key: "declared.flag", class: Config, default: false)])"#,
+        || {
+            static CACHE: OnceLock<FeatureManifest> = OnceLock::new();
+            &CACHE
+        },
+    );
 }
 
 impl Fixture {
@@ -304,14 +325,12 @@ impl Fixture {
             vmux_flag::RuntimePlugin,
             FeatureHostPlugin,
         ));
-        let endpoint = Endpoint::new(
+        let endpoint = test_endpoint(
             &server.url,
             "development",
             Some("fixture-credential".into()),
-        )
-        .unwrap()
-        .schema(schema)
-        .unwrap();
+            schema,
+        );
         let owner = app
             .world_mut()
             .spawn((
@@ -359,7 +378,7 @@ impl Fixture {
                 return;
             }
             assert!(Instant::now() < deadline, "native request did not start");
-            std::thread::sleep(Duration::from_millis(1));
+            thread::sleep(Duration::from_millis(1));
         }
     }
 
@@ -375,7 +394,7 @@ impl Fixture {
         {
             self.app.update();
             assert!(Instant::now() < deadline, "native receipt did not drain");
-            std::thread::sleep(Duration::from_millis(1));
+            thread::sleep(Duration::from_millis(1));
         }
     }
 
@@ -400,9 +419,16 @@ fn changed_credentials_and_namespace_reject_a_late_administration_response() {
     let server = Server::new();
     let mut fixture = Fixture::new(&server);
     fixture.wait_for_request(&server);
-    fixture.app.world_mut().entity_mut(fixture.endpoint).insert(
-        Endpoint::new(&server.url, "other", Some("replacement-credential".into())).unwrap(),
-    );
+    fixture
+        .app
+        .world_mut()
+        .entity_mut(fixture.endpoint)
+        .insert(test_endpoint(
+            &server.url,
+            "other",
+            Some("replacement-credential".into()),
+            1,
+        ));
     server.release.send(()).unwrap();
     fixture.drain();
     assert!(fixture.flags().is_empty());
@@ -422,19 +448,19 @@ fn inspector_includes_published_and_declared_flags_without_staging_defaults() {
     let server = Server::new();
     let mut fixture = Fixture::new(&server);
     fixture.app.add_plugins((
-        crate::RegistryPlugin,
-        crate::manifest::FeaturePlugin::new(DeclaredFeature::MANIFEST),
+        RegistryPlugin,
+        FeaturePlugin::new(DeclaredFeature::MANIFEST),
     ));
     let source = fixture
         .app
         .world_mut()
-        .query_filtered::<Entity, With<crate::manifest::FeatureManifestOwner<DeclaredFeature>>>()
+        .query_filtered::<Entity, With<FeatureManifestOwner<DeclaredFeature>>>()
         .single(fixture.app.world())
         .unwrap();
     let scope = fixture
         .app
         .world_mut()
-        .spawn(vmux_flag::flag::Context::installation("inspection-fixture"))
+        .spawn(FlagContext::installation("inspection-fixture"))
         .id();
     fixture.app.world_mut().spawn(vmux_flag::Definition::bundle(
         fixture.endpoint,
@@ -465,10 +491,12 @@ fn failed_environment_switch_cannot_display_the_previous_environment_values() {
     fixture.drain();
     assert_eq!(fixture.flags(), ["published.flag"]);
     let other = Server::new();
-    fixture
-        .app
-        .world_mut()
-        .spawn(Endpoint::new(&other.url, "other", Some("other-credential".into())).unwrap());
+    fixture.app.world_mut().spawn(test_endpoint(
+        &other.url,
+        "other",
+        Some("other-credential".into()),
+        1,
+    ));
     fixture.app.world_mut().trigger(UiEvent {
         page: fixture.page,
         payload: FeaturesOpenRequest {
@@ -503,7 +531,7 @@ fn publication_refresh_unblocks_edits_only_after_the_reviewed_draft_is_retired()
             .app
             .world_mut()
             .entity_mut(fixture.page)
-            .insert(PublicationAttempt(crate::administration::Publish {
+            .insert(PublicationAttempt(administration::Publish {
                 operation_id: operation_id.clone(),
                 draft_id: "reviewed".into(),
                 expected_revision: 2,
@@ -532,7 +560,7 @@ fn publication_refresh_unblocks_edits_only_after_the_reviewed_draft_is_retired()
                     publish: true,
                 },
                 flags: BTreeMap::from([("published.flag".into(), Configuration::boolean(true))]),
-                draft: draft_id.map(|id| crate::administration::Draft {
+                draft: draft_id.map(|id| administration::Draft {
                     id: id.into(),
                     revision,
                     base_revision: 1,
@@ -587,7 +615,7 @@ fn an_unrelated_snapshot_cannot_acknowledge_a_saved_draft() {
         .get::<Endpoint>(fixture.endpoint)
         .unwrap()
         .clone();
-    let request = crate::administration::Save {
+    let request = administration::Save {
         operation_id: uuid::Uuid::new_v4().to_string(),
         draft_id: "intended-draft".into(),
         expected_revision: 0,
@@ -746,16 +774,16 @@ fn an_audit_completion_cannot_cross_a_replaced_credential_source() {
         payload: FlagAuditRequest { before: 3 },
     });
     fixture.wait_for_request(&server);
-    fixture.app.world_mut().entity_mut(fixture.endpoint).insert(
-        Endpoint::new(
+    fixture
+        .app
+        .world_mut()
+        .entity_mut(fixture.endpoint)
+        .insert(test_endpoint(
             &server.url,
             "development",
             Some("replacement-credential".into()),
-        )
-        .unwrap()
-        .schema(2)
-        .unwrap(),
-    );
+            2,
+        ));
     server.release.send(()).unwrap();
     fixture.drain();
     let world = fixture.app.world_mut();
@@ -792,7 +820,7 @@ fn the_assignments_navigation_intent_selects_its_page_surface() {
 #[test]
 fn the_registered_features_page_permits_its_typed_intents_only_for_its_route() {
     let mut app = App::new();
-    app.add_plugins(crate::ui::FeaturesPage::plugin());
+    app.add_plugins(FeaturesPage::plugin());
     app.update();
     let mut query = app.world_mut().query::<&vmux_api::UiEventPermissions>();
     let permissions = query.iter(app.world()).copied().collect::<Vec<_>>();
@@ -810,20 +838,20 @@ fn the_registered_features_page_permits_its_typed_intents_only_for_its_route() {
         DraftPublishRequest::PERMISSION,
         DraftDiscardRequest::PERMISSION,
         DraftConfigurationEditRequest::PERMISSION,
+        DraftConfigurationInputRequest::PERMISSION,
         FlagRollbackRequest::PERMISSION,
         FlagAuditRequest::PERMISSION,
         FeatureOverrideRequest::PERMISSION,
+        FeatureOverrideInputRequest::PERMISSION,
         FeatureOverrideClearRequest::PERMISSION,
         FeatureAssignmentRetireRequest::PERMISSION,
     ] {
         assert!(
-            vmux_api::page::UiPermissionQuery::new("vmux://features/", event)
-                .allowed_by(permissions.iter()),
+            UiPermissionQuery::new("vmux://features/", event).allowed_by(permissions.iter()),
             "{event}"
         );
         assert!(
-            !vmux_api::page::UiPermissionQuery::new("vmux://settings/", event)
-                .allowed_by(permissions.iter()),
+            !UiPermissionQuery::new("vmux://settings/", event).allowed_by(permissions.iter()),
             "{event}"
         );
     }

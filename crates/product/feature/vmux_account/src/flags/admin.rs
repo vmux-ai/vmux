@@ -4,9 +4,6 @@ pub struct FeatureFlagsPlugin;
 
 impl Plugin for FeatureFlagsPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins((
-            vmux_feature::registration::FeaturePagePlugin,
-            crate::platform::FeatureFlagsPlatformPlugin,
-        ));
+        app.add_plugins(crate::platform::FeatureFlagsPlatformPlugin);
     }
 }

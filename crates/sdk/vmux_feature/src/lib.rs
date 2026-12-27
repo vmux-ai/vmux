@@ -9,21 +9,12 @@ pub use binding::{FeatureBindingPlugin, RegisteredCommandBinding, RegisteredPage
 #[cfg(feature = "ecs")]
 pub use cli::{CliCommandParseError, CliCommandPlugin, CliCommandRegistration};
 #[cfg(feature = "ecs")]
+pub use registry::RegistryPlugin;
+#[cfg(feature = "ecs")]
 pub use vmux_macro::cli_command;
 #[cfg(feature = "manifest")]
 pub use vmux_macro::feature_manifest as manifest;
 
-#[cfg(feature = "ecs")]
-pub use flag_gate::{
-    FlagGatedSurface, GatedSurfaceKind, ManifestCapabilityGate, ManifestFlagDefinition,
-    ManifestFlagGatePlugin, ManifestFlagGateSet, ManifestGateIndex, ManifestGates,
-};
-#[cfg(feature = "ecs")]
-pub use registry::RegistryPlugin;
-
-#[cfg(all(feature = "page", not(target_os = "ios")))]
-mod access;
-pub mod administration;
 #[cfg(feature = "manifest")]
 mod binding;
 #[cfg(feature = "manifest")]
@@ -32,10 +23,6 @@ pub mod cli;
 pub mod command;
 #[cfg(feature = "ecs")]
 mod composition;
-#[cfg(feature = "ecs")]
-pub mod flag_gate;
-#[cfg(all(feature = "page", not(target_os = "ios")))]
-mod host;
 #[cfg(feature = "hosting")]
 pub mod hosting;
 #[cfg(feature = "manifest")]
@@ -44,8 +31,6 @@ pub mod manifest;
 mod metadata;
 #[cfg(feature = "manifest")]
 mod page_binding;
-#[cfg(feature = "page")]
-pub mod registration;
 #[cfg(feature = "ecs")]
 mod registry;
 #[cfg(feature = "ecs")]
@@ -57,7 +42,3 @@ pub mod __private {
     #[cfg(feature = "ecs")]
     pub use vmux_ecs::cli::{CliArgValue, CliArgValues, CliFlag, CliInvocation};
 }
-#[cfg(feature = "page")]
-pub mod state;
-#[cfg(feature = "page")]
-mod ui;

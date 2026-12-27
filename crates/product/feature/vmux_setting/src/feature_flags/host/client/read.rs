@@ -1,10 +1,11 @@
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::{Operation, OperationState};
+use vmux_flag::snapshot::Document;
 use vmux_http::Method;
 use vmux_job::{BlockingSubmit, BlockingTaskRunning, JobSet, Lane};
 
-use crate::administration::{self, Snapshot};
+use crate::feature_flags::administration::{self, Snapshot};
 
 use super::{Audit, AuditOutcome, Inspect, InspectOutcome, Load, SnapshotOutcome, SubmittedOwner};
 
@@ -51,7 +52,7 @@ fn submit_inspect(
             let result = (|| {
                 let path = format!("/v1/flags/snapshot?environment={}", client.environment);
                 let bytes = client.request(Method::GET, &path, None)?;
-                vmux_flag::snapshot::Document::try_from(bytes.as_slice())
+                Document::try_from(bytes.as_slice())
             })();
             InspectOutcome(Some(result))
         }) {

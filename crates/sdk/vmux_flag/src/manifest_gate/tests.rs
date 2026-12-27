@@ -1,11 +1,14 @@
 use bevy_app::App;
-use vmux_flag::{
-    ClearLocalFlagOverrideRequest, FlagDefinition, FlagKey, FlagKind, FlagPlugin, FlagState,
-    FlagValue, SetLocalFlagOverrideRequest,
-};
+use ron::extensions::Extensions;
+use vmux_feature::RegistryPlugin;
+use vmux_feature::manifest::{FeatureManifest, FeaturePlugin};
 
 use super::*;
-use crate::manifest::{FeatureManifest, FeaturePlugin};
+use crate::flag::{Declaration, Value};
+use crate::{
+    ClearLocalFlagOverrideRequest, FlagClass, FlagDefinition, FlagKey, FlagKind, FlagLifecycle,
+    FlagPlugin, FlagState, FlagType, FlagValue, SetLocalFlagOverrideRequest,
+};
 
 struct GatedFeature;
 
@@ -109,7 +112,7 @@ fn manifest_parser_validates_flag_fields_description_and_requires() {
 fn manifest_flags_auto_register_and_reactively_gate_surfaces_without_restart() {
     let mut app = App::new();
     app.add_plugins((
-        crate::RegistryPlugin,
+        RegistryPlugin,
         FeaturePlugin::<GatedFeature>::from_source(GatedFeature::SOURCE),
         FlagPlugin,
         ManifestFlagGatePlugin,
@@ -279,30 +282,21 @@ fn manifest_only_flag_registers_and_gates_surfaces() {
     assert_eq!(parsed.flags.len(), 3);
 
     assert_eq!(parsed.flags[0].key, "account.cloud");
-    assert_eq!(parsed.flags[0].value_type, vmux_flag::FlagType::Boolean);
-    assert_eq!(parsed.flags[0].class, vmux_flag::FlagClass::Release);
-    assert_eq!(
-        parsed.flags[0].lifecycle,
-        vmux_flag::FlagLifecycle::Temporary
-    );
+    assert_eq!(parsed.flags[0].value_type, FlagType::Boolean);
+    assert_eq!(parsed.flags[0].class, FlagClass::Release);
+    assert_eq!(parsed.flags[0].lifecycle, FlagLifecycle::Temporary);
     assert_eq!(parsed.flags[0].default, Value::Boolean(false));
 
     assert_eq!(parsed.flags[1].key, "rollout.limit");
-    assert_eq!(parsed.flags[1].value_type, vmux_flag::FlagType::Integer);
-    assert_eq!(parsed.flags[1].class, vmux_flag::FlagClass::Release);
-    assert_eq!(
-        parsed.flags[1].lifecycle,
-        vmux_flag::FlagLifecycle::Permanent
-    );
+    assert_eq!(parsed.flags[1].value_type, FlagType::Integer);
+    assert_eq!(parsed.flags[1].class, FlagClass::Release);
+    assert_eq!(parsed.flags[1].lifecycle, FlagLifecycle::Permanent);
     assert_eq!(parsed.flags[1].default, Value::Integer(42));
 
     assert_eq!(parsed.flags[2].key, "release.channel");
-    assert_eq!(parsed.flags[2].value_type, vmux_flag::FlagType::String);
-    assert_eq!(parsed.flags[2].class, vmux_flag::FlagClass::Release);
-    assert_eq!(
-        parsed.flags[2].lifecycle,
-        vmux_flag::FlagLifecycle::Permanent
-    );
+    assert_eq!(parsed.flags[2].value_type, FlagType::String);
+    assert_eq!(parsed.flags[2].class, FlagClass::Release);
+    assert_eq!(parsed.flags[2].lifecycle, FlagLifecycle::Permanent);
     assert_eq!(parsed.flags[2].default, Value::String("canary".into()));
 
     for invalid in [
@@ -318,7 +312,7 @@ fn manifest_only_flag_registers_and_gates_surfaces() {
 
     let mut app = App::new();
     app.add_plugins((
-        crate::RegistryPlugin,
+        RegistryPlugin,
         FeaturePlugin::<ConciseManifestFeature>::from_source(ConciseManifestFeature::SOURCE),
         FlagPlugin,
         ManifestFlagGatePlugin,
@@ -439,7 +433,7 @@ fn untagged_flag_value_roundtrips_cleanly_in_ron_and_json() {
         FeatureManifest::try_parse(ConciseManifestFeature::SOURCE).expect("parse concise manifest");
     let json_catalog =
         serde_json::to_string(&manifest.flags).expect("serialize Declaration catalog to JSON");
-    let roundtrip_json: Vec<vmux_flag::flag::Declaration> =
+    let roundtrip_json: Vec<Declaration> =
         serde_json::from_str(&json_catalog).expect("deserialize Declaration catalog from JSON");
     assert_eq!(roundtrip_json, manifest.flags);
     assert!(json_catalog.contains("\"default\":false"));
@@ -448,8 +442,8 @@ fn untagged_flag_value_roundtrips_cleanly_in_ron_and_json() {
 
     let ron_catalog =
         ron::to_string(&manifest.flags).expect("serialize Declaration catalog to RON");
-    let roundtrip_ron: Vec<vmux_flag::flag::Declaration> = ron::Options::default()
-        .with_default_extension(ron::extensions::Extensions::IMPLICIT_SOME)
+    let roundtrip_ron: Vec<Declaration> = ron::Options::default()
+        .with_default_extension(Extensions::IMPLICIT_SOME)
         .from_str(&ron_catalog)
         .expect("deserialize Declaration catalog from RON");
     assert_eq!(roundtrip_ron, manifest.flags);

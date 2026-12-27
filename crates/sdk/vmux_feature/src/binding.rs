@@ -126,25 +126,6 @@ impl<M: 'static> FeaturePageBinding<M> {
         Ok(ResolvedPage::for_declaration::<M>(self.declaration()?).permissions)
     }
 
-    #[cfg(feature = "page-binding")]
-    pub fn page(
-        &self,
-        mut page: vmux_page::Page,
-        states: &[&str],
-    ) -> Result<vmux_page::Page, BindingError> {
-        self.validate(states)?;
-        let resolved = ResolvedPage::for_declaration::<M>(self.declaration()?);
-        let declaration = resolved.declaration;
-        page.url = &declaration.url;
-        page.title = &declaration.title;
-        page.permissions = resolved.permissions;
-        page.owns_subtree |= declaration.owns_subtree;
-        if page.document_url.is_none() && !declaration.manifest_url.is_empty() {
-            page.document_url = Some(&declaration.manifest_url);
-        }
-        Ok(page)
-    }
-
     #[cfg(all(not(target_os = "ios"), feature = "page-binding"))]
     pub fn manifest(&self) -> Result<&'static PageManifest, BindingError> {
         ResolvedPage::for_declaration::<M>(self.declaration()?).manifest()

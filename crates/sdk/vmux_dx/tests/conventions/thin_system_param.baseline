@@ -9,8 +9,6 @@ crates/sdk/vmux_ecs/src/page.rs::Activity
 crates/sdk/vmux_ecs/src/profile.rs::Projects
 crates/sdk/vmux_ecs/src/watch.rs::WatchSuppressions
 crates/sdk/vmux_feature/src/composition.rs::Features
-crates/sdk/vmux_feature/src/flag_gate.rs::ManifestGates
-crates/sdk/vmux_feature/src/host/receipts.rs::SnapshotRequests
 crates/sdk/vmux_feature/src/registry.rs::RegisteredBindings
 crates/sdk/vmux_flag/src/query.rs::Flags
 crates/sdk/vmux_flag/src/sync.rs::FailureSink

@@ -7,6 +7,8 @@ use std::path::Path;
 #[cfg(feature = "ecs")]
 use bevy_ecs::prelude::*;
 use serde::{Deserialize, Serialize};
+use vmux_api::flag::{Declaration, Value};
+pub use vmux_api::flag::{FlagClass, FlagLifecycle, FlagOfflinePolicy, FlagType};
 #[cfg(feature = "sync")]
 use vmux_path::BoundedFile;
 
@@ -63,27 +65,6 @@ impl fmt::Display for FlagKey {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub enum FlagType {
-    Boolean,
-    String,
-    Integer,
-    Float,
-    Json,
-}
-
-impl fmt::Display for FlagType {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Boolean => f.write_str("boolean"),
-            Self::String => f.write_str("string"),
-            Self::Integer => f.write_str("integer"),
-            Self::Float => f.write_str("float"),
-            Self::Json => f.write_str("json"),
-        }
-    }
-}
-
 impl From<&FlagValue> for FlagType {
     fn from(value: &FlagValue) -> Self {
         match value {
@@ -92,31 +73,6 @@ impl From<&FlagValue> for FlagType {
             FlagValue::String(_) => Self::String,
         }
     }
-}
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub enum FlagClass {
-    #[default]
-    Release,
-    Experiment,
-    Operational,
-    Config,
-}
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub enum FlagLifecycle {
-    #[default]
-    #[serde(alias = "Persistent")]
-    Permanent,
-    Temporary,
-    Retired,
-}
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub enum FlagOfflinePolicy {
-    #[default]
-    Default,
-    RetainOff,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -532,3 +488,35 @@ impl Default for FlagContext {
 #[cfg(feature = "ecs")]
 #[derive(Resource, Clone, Debug, Default, PartialEq, Eq)]
 pub struct FlagIndex(pub BTreeMap<String, Entity>);
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ManifestFlagDefinition(pub FlagDefinition);
+
+impl From<&Declaration> for ManifestFlagDefinition {
+    fn from(declaration: &Declaration) -> Self {
+        let kind = FlagKind::from(declaration.class);
+        let default = match FlagValue::try_from(&declaration.default) {
+            Ok(value) => value,
+            Err(_) => match &declaration.default {
+                Value::Float(value) => FlagValue::String(value.to_string()),
+                Value::Json(value) => FlagValue::String(value.to_string()),
+                _ => FlagValue::default(),
+            },
+        };
+        Self(FlagDefinition {
+            key: FlagKey::from(declaration.key.as_str()),
+            kind,
+            default,
+            owner: declaration.owner.clone(),
+            description: declaration.description.clone(),
+            requires: declaration.requires.clone(),
+        })
+    }
+}
+
+#[cfg(feature = "ecs")]
+impl From<ManifestFlagDefinition> for crate::RegisterFlagRequest {
+    fn from(value: ManifestFlagDefinition) -> Self {
+        Self::from(value.0)
+    }
+}

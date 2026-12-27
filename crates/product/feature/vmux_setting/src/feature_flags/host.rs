@@ -6,9 +6,11 @@ use bevy_ecs::system::SystemParam;
 use vmux_ecs::{OperationBundle, Revision, UiIpcEventPlugin, UiStatePlugin};
 use vmux_job::JobSet;
 
-use crate::administration::{Capabilities, Publication, Snapshot};
-use crate::state::*;
+use super::access::AdministrationAccessPlugin;
+use super::administration::{AuditPage, Capabilities, Publication, Publish, Rollback, Snapshot};
+use super::state::*;
 use client::{Endpoint, EndpointSummary};
+use vmux_feature::manifest::FeatureManifest;
 use vmux_flag::flag::Configuration;
 
 pub(crate) mod client;
@@ -27,7 +29,7 @@ impl Plugin for FeatureHostPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
             overrides::OverridesPlugin,
-            crate::access::AdministrationAccessPlugin,
+            AdministrationAccessPlugin,
             client::ClientPlugin,
             UiStatePlugin::<FeaturesUiState>::default(),
             UiIpcEventPlugin::<(
@@ -45,7 +47,10 @@ impl Plugin for FeatureHostPlugin {
                 FlagAuditRequest,
             )>::default(),
         ))
-        .add_plugins(UiIpcEventPlugin::<(DraftConfigurationEditRequest,)>::default())
+        .add_plugins(UiIpcEventPlugin::<(
+            DraftConfigurationEditRequest,
+            DraftConfigurationInputRequest,
+        )>::default())
         .add_message::<Received>()
         .add_message::<ReadRequested>()
         .add_message::<AuditReceived>()
@@ -103,6 +108,8 @@ struct Selection {
     query: String,
     key: String,
     tab: String,
+    configuration_input: Option<String>,
+    override_inputs: BTreeMap<String, String>,
 }
 
 #[derive(Component)]
@@ -151,7 +158,7 @@ impl Draft {
 struct RollbackAttempt {
     endpoint: Entity,
     configuration: [u8; 32],
-    request: crate::administration::Rollback,
+    request: Rollback,
 }
 
 #[derive(Component)]
@@ -204,7 +211,7 @@ struct ReadRequested {
 }
 
 #[derive(Component)]
-struct PublicationAttempt(crate::administration::Publish);
+struct PublicationAttempt(Publish);
 
 #[derive(Message)]
 struct Received {
@@ -223,7 +230,7 @@ struct AuditReceived {
     generation: u64,
     configuration: [u8; 32],
     before: u64,
-    snapshot: crate::administration::AuditPage,
+    snapshot: AuditPage,
 }
 
 #[derive(SystemParam)]
@@ -239,7 +246,7 @@ struct Declarations<'w, 's> {
         ),
     >,
     providers: Query<'w, 's, &'static Name, With<vmux_flag::Provider>>,
-    sources: Query<'w, 's, &'static crate::manifest::FeatureManifest>,
+    sources: Query<'w, 's, &'static FeatureManifest>,
 }
 
 impl Declarations<'_, '_> {

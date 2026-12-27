@@ -26,7 +26,7 @@ ui = [
 host = [
     "ui",
     "vmux_feature/command",
-    "vmux_feature/page",
+    "vmux_feature/page-binding",
     "geometry",
     "store",
     "settings",

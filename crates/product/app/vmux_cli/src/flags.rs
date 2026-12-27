@@ -6,11 +6,10 @@ use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use serde::{Deserialize, Serialize};
 use vmux_ecs::cli::{CliInvocation, CliOutcome};
-use vmux_feature::ManifestFlagDefinition;
 use vmux_feature::manifest::{FeatureManifest, ManifestLocation};
 use vmux_flag::{
     ENV_VAR, FlagDefinition, FlagEnvOverrides, FlagError, FlagKey, FlagKind, FlagLocalOverrides,
-    FlagSource, FlagType, FlagValue,
+    FlagSource, FlagType, FlagValue, ManifestFlagDefinition,
 };
 use vmux_path::{AtomicFile, BoundedFile};
 use vmux_profile::{Profile, ProfilePaths};
