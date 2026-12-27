@@ -70,7 +70,7 @@ pub(super) struct Writer {
 }
 
 impl Writer {
-    #[cfg(test)]
+    #[cfg(all(test, feature = "http"))]
     pub(super) fn pause(&self) -> std::sync::MutexGuard<'_, File> {
         self.lock.lock().unwrap()
     }
