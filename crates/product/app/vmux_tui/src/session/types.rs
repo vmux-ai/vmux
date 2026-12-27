@@ -182,6 +182,7 @@ pub(crate) struct RenameTabModal {
 pub(crate) struct PasteBufferPickerModal {
     pub selected: usize,
 }
+
 #[derive(SystemParam)]
 pub(crate) struct TuiModals<'w, 's> {
     pub(crate) navigators: Query<'w, 's, (Entity, &'static mut FileNavigator)>,

@@ -27,6 +27,7 @@ impl TuiHostOs for super::Host {
     fn apply_regular_read_flags(options: &mut OpenOptions) {
         options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
     }
+
     #[cfg(feature = "runtime")]
     fn prepare_preview_open(_path: &Path, options: &mut OpenOptions) -> bool {
         options.custom_flags(libc::O_NONBLOCK | libc::O_CLOEXEC);
