@@ -56,4 +56,20 @@ Flag concrete findings only (skip checks that pass cleanly):
 5. **Leaked internal helpers**: `*Ops`, `*Mut`, or private-facing builders re-exported as `pub`.
 6. **Pure ECS composition & storage**: compose relationships via `Entity` / `Uuid` / `ChildOf` and entity-scoped `Component`s instead of global `Resource` maps/registries; enforce zero dual `Component` + `Message` derives on the same type.
 7. **Naming & layering**: 3+ word crate names, `sdk_depth > 4`, or unnecessary heavy dependencies (`bevy` umbrella, UI deps in headless core).
-8. **Pure Data-Oriented ECS & async I/O**: no inherent methods on ECS data types, no `use_signal` in product UI, and zero `std::thread::spawn` or blocking I/O on the Bevy tick thread (use `IoTask` / `TokioTask` / `JobPlugin`).
+8. **Pure Data-Oriented ECS, Default-Deny Lock & async I/O**: zero new production `trait` declarations (including `src/platform*`), zero new inherent `impl` method blocks on non-`SystemParam` structs/enums, no `use_signal` in product UI, and zero `std::thread::spawn` or blocking I/O on the Bevy tick thread (use `IoTask` / `TokioTask` / `JobPlugin`).
+
+### Forbidden vs Required Pure-ECS Conversion Table
+Reject these patterns at design/audit time before writing code:
+
+| Forbidden OOP Pattern | Required Pure-ECS Replacement | Enforcing Guard |
+| --- | --- | --- |
+| `trait *Platform` + `struct Platform;` / `struct Host;` in `src/platform*` | OS-gated `Platform*Plugin` (`#[cfg(target_os = "...")]`) + private Bevy systems operating on canonical Components/Messages | `trait_policy` (`platform_trait_bags.baseline`), `trait_unit_bag` (`platform_unit_bags.baseline`) |
+| `struct *Manager` / `struct *Service` + `impl *Manager { fn ... }` | Pure data `Component`s / thin handle `Resource` + private Bevy systems/observers | `inherent_impl` (`inherent_impl.baseline`), `VMUX_ECS_PURE_DATA` |
+| Config builders (`Foo::new().with_x(...)`) & helper/codec method bags (`impl Foo { fn encode/helper(...) }`) | Struct literals + `..default()`, `From`/`TryFrom`/`Default`/`Plugin`, or private Bevy systems (only reviewed algorithmic data structures like Rope/SumTree/VT parser or raw FFI handles may request an exception) | `inherent_impl`, `conversion`, `unit_struct_bag` |
+| Copy-pasted `struct LocalFs(PathBuf)` wrappers | Shared storage / `IoTask` helpers; never clone per-crate FS wrapper structs | `inherent_impl`, `duplicate_ecs_markers` |
+| Feature-prefixed marker clones (`Active*`, `Selected*`, `Archived*`, `Pinned*`, `Collapsed*`, `*Dirty`) | Compose `Entity` + `ChildOf` + `vmux_ecs::{Active, Selected, Archived, Pinned, Collapsed, Order, Dirty<Tag>}` | `component_naming` (`duplicate_ecs_markers.baseline`) |
+
+### Reuse Shared ECS Primitives First (No Re-Invention)
+- Never copy-paste `struct LocalFs(PathBuf)` wrappers.
+- Never declare feature-prefixed unit-struct duplicates of canonical `vmux_ecs` markers (`Active*`, `Selected*`, `Archived*`, `Pinned*`, `Collapsed*`, `*Dirty`); compose `Entity` + `ChildOf` + `vmux_ecs::{Active, Selected, Archived, Pinned, Collapsed, Order, Dirty<Tag>}` instead.
+- Reuse `vmux_time::Deadline`, `vmux_job` / `QuerySubscription` (async task/poll/cancel), `vmux_ecs::Selection`/`Rename`/`FilterQuery`/`IdentityIndex`, and `vmux_test::TestApp` instead of rolling bespoke per-feature `*Task`/`*Pending`/`*Deadline`/`*Projection` boilerplate.

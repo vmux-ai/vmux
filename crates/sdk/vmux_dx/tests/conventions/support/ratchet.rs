@@ -43,10 +43,10 @@ pub(crate) fn parse_sorted_counts(
             continue;
         }
         let line_no = index + 1;
-        let Some((key, count_str)) = line.split_once('|') else {
+        let Some((key, count_str)) = line.rsplit_once('|') else {
             return Err(format!("line {line_no}: invalid baseline entry `{line}`"));
         };
-        if key.is_empty() || count_str.contains('|') {
+        if key.is_empty() {
             return Err(format!("line {line_no}: invalid baseline entry `{line}`"));
         }
         validate_key(key).map_err(|error| format!("line {line_no}: {error}"))?;
@@ -352,4 +352,32 @@ fn ratchet_baseline_helpers_enforce_sort_shrink_stale_and_sdk_promotion() {
     assert!(evaluate_set_baseline_growth(&app_relocated_set, &base_set, true).is_empty());
     assert!(parse_sorted_entries("b\na\n", false, |_| Ok(())).is_err());
     assert!(parse_sorted_entries("a\na\n", false, |_| Ok(())).is_err());
+
+    let validate_composite = |key: &str| {
+        let Some((path, name)) = key.split_once('|') else {
+            return Err(format!("missing type separator in `{key}`"));
+        };
+        if path.starts_with("crates/") && path.ends_with(".rs") && !name.is_empty() {
+            Ok(())
+        } else {
+            Err(format!("invalid composite key `{key}`"))
+        }
+    };
+    let composite_base = parse_sorted_counts(
+        "crates/product/vmux_a/src/f.rs|Alpha|2\ncrates/sdk/vmux_b/src/g.rs|Beta|1\n",
+        false,
+        validate_composite,
+    )
+    .expect("valid composite count baseline");
+    let composite_promoted = parse_sorted_counts(
+        "crates/sdk/vmux_a/src/f.rs|Alpha|2\ncrates/sdk/vmux_b/src/g.rs|Beta|1\n",
+        false,
+        validate_composite,
+    )
+    .expect("valid composite promoted");
+    assert!(evaluate_count_baseline_growth(&composite_promoted, &composite_base, true).is_empty());
+    assert_eq!(
+        evaluate_count_baseline_growth(&composite_promoted, &composite_base, false).len(),
+        1
+    );
 }
