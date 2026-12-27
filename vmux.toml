@@ -142,8 +142,6 @@ cli_dir = "crates/product/app/vmux_cli"
 client_markers = ["crates/product/app/vmux_desktop/Cargo.toml", "crates/product/app/vmux_cli/Cargo.toml"]
 bootstrap_crates = [
     "crates/sdk/vmux_dx",
-    "crates/sdk/vmux_package",
-    "crates/sdk/vmux_ci",
     "crates/product/app/vmux_cli",
     "crates/sdk/vmux_feature",
     "crates/sdk/vmux_ecs",
@@ -258,14 +256,6 @@ name = "vmux_display"
 dir = "crates/sdk/vmux_display"
 tier = "sdk"
 in_sdk_closure = true
-
-[[publish.crates]]
-name = "vmux_typegen"
-dir = "crates/sdk/vmux_typegen"
-tier = "sdk"
-in_sdk_closure = true
-
-
 
 [[publish.crates]]
 name = "vmux_api"
@@ -536,26 +526,8 @@ tier = "sdk"
 in_sdk_closure = true
 
 [[publish.crates]]
-name = "vmux_demo"
-dir = "crates/sdk/vmux_demo"
-tier = "sdk"
-in_sdk_closure = true
-
-[[publish.crates]]
 name = "vmux_dx"
 dir = "crates/sdk/vmux_dx"
-tier = "sdk"
-in_sdk_closure = true
-
-[[publish.crates]]
-name = "vmux_package"
-dir = "crates/sdk/vmux_package"
-tier = "sdk"
-in_sdk_closure = true
-
-[[publish.crates]]
-name = "vmux_ci"
-dir = "crates/sdk/vmux_ci"
 tier = "sdk"
 in_sdk_closure = true
 

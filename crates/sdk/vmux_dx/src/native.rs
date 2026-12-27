@@ -277,7 +277,7 @@ impl NativeWeb {
             .0
             .checkout
             .root
-            .join("crates/sdk/vmux_demo/Cargo.toml")
+            .join("crates/sdk/vmux_dx/src/demo.rs")
             .is_file()
         {
             return Err(

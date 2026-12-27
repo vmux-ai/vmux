@@ -1,39 +1,13 @@
-use bevy_app::{App, Update};
-use bevy_ecs::prelude::*;
+pub use run::review::{
+    ChapterKeyframe, ChecklistItem, DemoReviewCompleted, DemoReviewEntry, DemoReviewError,
+    DemoReviewOutcome, DemoReviewPack, DemoReviewPlugin, DemoReviewSpec, REVIEW_PACK_FILE_NAME,
+    ScreenshotReviewEntry,
+};
+pub use run::{
+    DemoEnvConfig, DemoOptions, DemoPlugin, DemoRunCompleted, DemoRunSpec, DemoRunSpecTemplate,
+};
+pub use screenshot::{ScreenshotOptions, ScreenshotRequest, StudioScreenshotPlan};
 
-use crate::ExecutionSet;
-use crate::host_steps::{NativeRunner, NativeStep, ReadyNativeStep};
-use crate::steps::{DemoCommandStep, ScreenshotCommandStep};
-
-pub(crate) struct DemoPlugin;
-
-impl bevy_app::Plugin for DemoPlugin {
-    fn build(&self, app: &mut App) {
-        app.add_systems(Update, run_delegate.in_set(ExecutionSet::RunNative));
-    }
-}
-
-fn run_delegate(
-    steps: Query<
-        NativeStep,
-        (
-            Or<(With<DemoCommandStep>, With<ScreenshotCommandStep>)>,
-            ReadyNativeStep,
-        ),
-    >,
-    mut runner: NativeRunner,
-) {
-    for target in &steps {
-        let args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
-        if runner.spawn(
-            &target,
-            "Run demo tooling via vmux_demo",
-            move |checkout, env, _, _, _| {
-                crate::native::NativeWeb(crate::native::Native::new(checkout, env))
-                    .run_demo_delegate(&args)
-            },
-        ) {
-            break;
-        }
-    }
-}
+pub mod run;
+pub mod screenshot;
+pub(crate) mod storage;

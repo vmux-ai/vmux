@@ -1,4 +1,10 @@
 use bevy_app::{App, AppExit};
+#[cfg(feature = "dx")]
+use vmux_dx::ci::{CiFeature, CiWorkflowPlugin};
+#[cfg(feature = "dx")]
+use vmux_dx::package::PackageWorkflowPlugin;
+#[cfg(feature = "dx")]
+use vmux_dx::package::updates::AutoUpdateSession;
 use vmux_ecs::time::TimePlugin;
 
 fn main() -> AppExit {
@@ -21,7 +27,7 @@ fn main() -> AppExit {
         return app.run();
     }
     #[cfg(feature = "dx")]
-    if let Some(code) = vmux_package::updates::AutoUpdateSession::from_env().run() {
+    if let Some(code) = AutoUpdateSession::from_env().run() {
         return if code == 0 {
             AppExit::Success
         } else {
@@ -33,7 +39,7 @@ fn main() -> AppExit {
         let args = std::env::args_os().skip(1);
         if vmux_dx::DxSelection::selected_with(
             args.collect(),
-            &[vmux_ci::CiFeature::MANIFEST.manifest().clone()],
+            &[CiFeature::MANIFEST.manifest().clone()],
         ) {
             let mut app = App::new();
             app.add_plugins((
@@ -43,8 +49,8 @@ fn main() -> AppExit {
                 vmux_dx::JobsPlugin,
                 vmux_feature::RegistryPlugin,
                 vmux_dx::DxPlugin,
-                vmux_package::PackageWorkflowPlugin,
-                vmux_ci::CiWorkflowPlugin,
+                PackageWorkflowPlugin,
+                CiWorkflowPlugin,
                 vmux_cli::ProductDxPlugin,
                 vmux_cli::CliRuntimePlugin,
             ));
@@ -69,8 +75,8 @@ fn main() -> AppExit {
             vmux_dx::JobsPlugin,
             vmux_feature::RegistryPlugin,
             vmux_dx::DxPlugin,
-            vmux_package::PackageWorkflowPlugin,
-            vmux_ci::CiWorkflowPlugin,
+            PackageWorkflowPlugin,
+            CiWorkflowPlugin,
             vmux_cli::ProductDxPlugin,
             vmux_cli::CliRuntimePlugin,
         ));

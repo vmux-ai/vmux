@@ -75,6 +75,11 @@ pub use vmux_display::{
     DisplayRefreshRate, DisplayScaleFactor, DisplaySet, DisplaySnapshot, DisplayWorkArea,
     PrimaryDisplay, RefreshDisplaysRequest, SortedDisplays,
 };
+#[cfg(feature = "typegen")]
+pub use vmux_dx::typegen::{
+    CaseConvention, ContractSchema, ContractType, EnumTagging, FieldDef, SourceBatch, SourceUnit,
+    StructShape, TsType, TypeBody, TypeScriptModule, TypegenError, UiEventEntry, UiStateEntry,
+};
 #[cfg(feature = "ecs")]
 pub use vmux_ecs::bevy_ecs::entity_disabling::Disabled;
 #[cfg(feature = "ecs")]
@@ -245,11 +250,6 @@ pub use vmux_tray::{
     TrayHandleGuard, TrayIcon, TrayIconClicked, TrayId, TrayMenuItemClicked, TrayMenuItemId,
     TrayMenuItemKind, TrayPlugin, TrayRecordedAction, TrayRecordedActions, TraySet,
     UpdateTrayRequest,
-};
-#[cfg(feature = "typegen")]
-pub use vmux_typegen::{
-    CaseConvention, ContractSchema, ContractType, EnumTagging, FieldDef, SourceBatch, SourceUnit,
-    StructShape, TsType, TypeBody, TypeScriptModule, TypegenError, UiEventEntry, UiStateEntry,
 };
 #[cfg(feature = "ui")]
 pub use vmux_ui::hooks::{

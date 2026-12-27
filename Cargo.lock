@@ -9205,31 +9205,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "vmux_ci"
-version = "0.0.35"
-dependencies = [
- "bevy_app",
- "bevy_ecs",
- "globset",
- "libc",
- "proc-macro2",
- "ron",
- "semver",
- "serde",
- "serde_json",
- "sha2",
- "syn 2.0.117",
- "tempfile",
- "toml 1.2.3+spec-1.1.0",
- "vmux_dx",
- "vmux_ecs",
- "vmux_feature",
- "vmux_job",
- "vmux_path",
- "yaml-rust2",
-]
-
-[[package]]
 name = "vmux_cli"
 version = "0.0.35"
 dependencies = [
@@ -9248,8 +9223,6 @@ dependencies = [
  "toml 1.2.3+spec-1.1.0",
  "vmux_api",
  "vmux_app",
- "vmux_ci",
- "vmux_demo",
  "vmux_dx",
  "vmux_ecs",
  "vmux_feature",
@@ -9257,7 +9230,6 @@ dependencies = [
  "vmux_inspect",
  "vmux_job",
  "vmux_mcp",
- "vmux_package",
  "vmux_path",
  "vmux_profile",
  "vmux_test",
@@ -9395,26 +9367,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "vmux_demo"
-version = "0.0.35"
-dependencies = [
- "base64",
- "bevy_app",
- "bevy_ecs",
- "flate2",
- "libc",
- "ron",
- "serde",
- "serde_json",
- "sha2",
- "tempfile",
- "vmux_ecs",
- "vmux_job",
- "vmux_path",
- "vmux_profile",
-]
-
-[[package]]
 name = "vmux_desktop"
 version = "0.0.35"
 dependencies = [
@@ -9516,19 +9468,25 @@ dependencies = [
 name = "vmux_dx"
 version = "0.0.35"
 dependencies = [
+ "base64",
  "bevy_app",
  "bevy_ecs",
  "bevy_tasks",
  "dioxus-rsx",
+ "flate2",
+ "globset",
  "libc",
+ "minisign-verify",
  "plist",
  "proc-macro2",
  "quote",
  "ron",
+ "semver",
  "serde",
  "serde_json",
  "sha2",
  "syn 2.0.117",
+ "tar",
  "tempfile",
  "toml 1.2.3+spec-1.1.0",
  "unicode-width",
@@ -9537,6 +9495,7 @@ dependencies = [
  "vmux_flag",
  "vmux_job",
  "vmux_path",
+ "vmux_profile",
  "yaml-rust2",
 ]
 
@@ -10225,31 +10184,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "vmux_package"
-version = "0.0.35"
-dependencies = [
- "base64",
- "bevy_app",
- "bevy_ecs",
- "flate2",
- "libc",
- "minisign-verify",
- "plist",
- "semver",
- "serde",
- "serde_json",
- "sha2",
- "tar",
- "tempfile",
- "toml 1.2.3+spec-1.1.0",
- "vmux_dx",
- "vmux_ecs",
- "vmux_feature",
- "vmux_job",
- "vmux_path",
-]
-
-[[package]]
 name = "vmux_page"
 version = "0.0.35"
 dependencies = [
@@ -10479,6 +10413,7 @@ dependencies = [
  "vmux_dialog",
  "vmux_diff",
  "vmux_display",
+ "vmux_dx",
  "vmux_ecs",
  "vmux_feature",
  "vmux_flag",
@@ -10511,7 +10446,6 @@ dependencies = [
  "vmux_transport",
  "vmux_tray",
  "vmux_tui_dom",
- "vmux_typegen",
  "vmux_ui",
  "vmux_update",
  "vmux_window",
@@ -11081,13 +11015,6 @@ dependencies = [
  "vmux_ecs",
  "vmux_flex",
  "vmux_ui",
-]
-
-[[package]]
-name = "vmux_typegen"
-version = "0.0.35"
-dependencies = [
- "syn 2.0.117",
 ]
 
 [[package]]

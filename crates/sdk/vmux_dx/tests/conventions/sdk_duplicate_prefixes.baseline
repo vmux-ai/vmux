@@ -3,10 +3,8 @@ vmux_autostart|7
 vmux_capture|12
 vmux_cef|30
 vmux_channel|8
-vmux_ci|1
 vmux_crash|9
 vmux_db|19
-vmux_demo|9
 vmux_dialog|6
 vmux_diff|2
 vmux_display|14

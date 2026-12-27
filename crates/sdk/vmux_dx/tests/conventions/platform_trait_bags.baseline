@@ -12,7 +12,6 @@ crates/product/feature/vmux_vault/src/platform.rs|VaultKeyPlatform
 crates/product/feature/vmux_vault/src/platform.rs|VaultPlatform
 crates/product/feature/vmux_workflow/src/platform.rs|WorkflowPlatform
 crates/product/vmux_browser/src/platform.rs|BrowserPlatform
-crates/sdk/vmux_demo/src/platform.rs|DemoPlatform
 crates/sdk/vmux_dialog/src/platform.rs|DialogPlatform
 crates/sdk/vmux_ecs/src/platform.rs|EcsPlatform
 crates/sdk/vmux_ecs/src/platform/clipboard.rs|ClipboardPlatform

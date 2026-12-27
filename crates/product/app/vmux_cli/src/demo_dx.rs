@@ -3,6 +3,10 @@ use std::path::PathBuf;
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use vmux_dx::ExecutionSet;
+use vmux_dx::demo::{
+    DemoOptions, DemoPlugin, DemoReviewPack, DemoReviewSpec, DemoRunCompleted, DemoRunSpec,
+    StudioScreenshotPlan,
+};
 use vmux_dx::demo_cli::{
     DemoCliAsync, DemoCliOutput, DemoCliPublish, DemoCliRecord, DemoCliReview, DemoCliSet,
 };
@@ -14,7 +18,7 @@ pub struct DemoDxPlugin;
 
 impl Plugin for DemoDxPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(vmux_demo::DemoPlugin)
+        app.add_plugins(DemoPlugin)
             .add_systems(
                 Update,
                 (start_demo, complete_demo, run_screenshot).in_set(ExecutionSet::Dispatch),
@@ -29,8 +33,8 @@ impl Plugin for DemoDxPlugin {
 
 struct RenderedReviewPack(String);
 
-impl From<&vmux_demo::DemoReviewPack> for RenderedReviewPack {
-    fn from(pack: &vmux_demo::DemoReviewPack) -> Self {
+impl From<&DemoReviewPack> for RenderedReviewPack {
+    fn from(pack: &DemoReviewPack) -> Self {
         let mut lines = vec![format!("Review pack written to {}", pack.pack_path)];
         for d in &pack.demos {
             let extracted = d.keyframes.iter().filter(|kf| kf.extracted).count();
@@ -64,18 +68,16 @@ fn start_demo(
         return;
     };
     runner.mark_submitted(target.entity);
-    commands
-        .entity(target.entity)
-        .insert(vmux_demo::DemoRunSpec {
-            root_op: target.captured.root,
-            attempt: target.attempt.0,
-            root: target.checkout.root.clone(),
-            options: vmux_demo::DemoOptions::from(&step.0),
-        });
+    commands.entity(target.entity).insert(DemoRunSpec {
+        root_op: target.captured.root,
+        attempt: target.attempt.0,
+        root: target.checkout.root.clone(),
+        options: DemoOptions::from(&step.0),
+    });
 }
 
 fn complete_demo(
-    mut completed: MessageReader<vmux_demo::DemoRunCompleted>,
+    mut completed: MessageReader<DemoRunCompleted>,
     submitted: Query<(), With<DemoCommandStep>>,
     runner: NativeRunner,
 ) {
@@ -97,7 +99,7 @@ fn run_screenshot(
     mut runner: NativeRunner,
 ) {
     for (step, target) in &steps {
-        let plan = match vmux_demo::StudioScreenshotPlan::try_from(&step.0) {
+        let plan = match StudioScreenshotPlan::try_from(&step.0) {
             Ok(plan) => plan,
             Err(error) => {
                 runner.mark_submitted(target.entity);
@@ -125,7 +127,7 @@ fn review(
     mut commands: Commands,
 ) {
     for (entity, req) in &requests {
-        let outcome = vmux_demo::DemoReviewPack::try_from(&vmux_demo::DemoReviewSpec {
+        let outcome = DemoReviewPack::try_from(&DemoReviewSpec {
             root: req.root.clone(),
             spec: req.spec.clone(),
             demos_ron: req.demos_ron.clone(),
@@ -163,7 +165,7 @@ fn record(
     mut commands: Commands,
 ) {
     for (entity, req) in &requests {
-        let options = vmux_demo::DemoOptions {
+        let options = DemoOptions {
             spec: req.spec.clone(),
             demos_ron: req.demos_ron.clone(),
             app_bundle: req.app_bundle.clone(),
@@ -178,7 +180,7 @@ fn record(
         };
         commands.entity(entity).insert((
             DemoCliAsync,
-            vmux_demo::DemoRunSpec {
+            DemoRunSpec {
                 root_op: entity,
                 attempt: 1,
                 root: req.root.clone(),
@@ -198,7 +200,7 @@ fn publish(
             (!req.verify_cdn && default_manifest.is_file()).then_some(default_manifest)
         });
         let verify_cdn = req.verify_cdn || publish_manifest.is_none();
-        let options = vmux_demo::DemoOptions {
+        let options = DemoOptions {
             spec: req.spec.clone(),
             demos_ron: req.demos_ron.clone(),
             only: req.slugs.clone(),
@@ -208,7 +210,7 @@ fn publish(
         };
         commands.entity(entity).insert((
             DemoCliAsync,
-            vmux_demo::DemoRunSpec {
+            DemoRunSpec {
                 root_op: entity,
                 attempt: 1,
                 root: req.root.clone(),
@@ -219,7 +221,7 @@ fn publish(
 }
 
 fn collect_async(
-    mut completed: MessageReader<vmux_demo::DemoRunCompleted>,
+    mut completed: MessageReader<DemoRunCompleted>,
     pending: Query<(), With<DemoCliAsync>>,
     mut commands: Commands,
 ) {
@@ -238,6 +240,7 @@ mod tests {
     use std::fs;
 
     use vmux_dx::DxPlugin;
+    use vmux_dx::demo::REVIEW_PACK_FILE_NAME;
     use vmux_dx::demo_cli::DemoCliReportOutput;
     use vmux_ecs::cli::CliInvocation;
     use vmux_ecs::time::TimePlugin;
@@ -340,14 +343,10 @@ mod tests {
             .get::<DemoCliReportOutput>(review_entity)
             .expect("review output")
             .0;
-        let pack: vmux_demo::DemoReviewPack =
+        let pack: DemoReviewPack =
             serde_json::from_str(review_out).expect("valid review pack json");
         assert_eq!(pack.demos.len(), 1);
         assert_eq!(pack.demos[0].slug, "sample");
-        assert!(
-            review_out_dir
-                .join(vmux_demo::REVIEW_PACK_FILE_NAME)
-                .is_file()
-        );
+        assert!(review_out_dir.join(REVIEW_PACK_FILE_NAME).is_file());
     }
 }

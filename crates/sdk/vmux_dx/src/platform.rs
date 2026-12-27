@@ -8,6 +8,8 @@ use crate::Result;
 use crate::execution::Failure;
 use crate::signals::Group;
 
+#[cfg(feature = "demo")]
+pub(crate) mod demo;
 #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
 mod fallback;
 #[cfg(target_os = "linux")]

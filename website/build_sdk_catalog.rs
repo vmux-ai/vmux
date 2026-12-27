@@ -237,8 +237,9 @@ fn resolve_depth(
 fn classify_category(name: &str) -> &'static str {
     match name {
         "vmux_sdk" | "vmux_ecs" | "vmux_api" | "vmux_macro" | "vmux_time" | "vmux_task"
-        | "vmux_channel" | "vmux_job" | "vmux_query" | "vmux_feature" | "vmux_flag"
-        | "vmux_typegen" => "SdkCategory::CoreEcs",
+        | "vmux_channel" | "vmux_job" | "vmux_query" | "vmux_feature" | "vmux_flag" => {
+            "SdkCategory::CoreEcs"
+        }
         "vmux_db" | "vmux_store" | "vmux_path" | "vmux_profile" | "vmux_acl" | "vmux_artifact"
         | "vmux_transport" | "vmux_quic" | "vmux_http" | "vmux_project" | "vmux_git"
         | "vmux_worktree" => "SdkCategory::StorageSecurity",
@@ -249,9 +250,7 @@ fn classify_category(name: &str) -> &'static str {
         "vmux_markdown" | "vmux_syntax" | "vmux_diff" | "vmux_lsp" | "vmux_shell"
         | "vmux_process" | "vmux_tui_dom" => "SdkCategory::EditorTerminal",
         "vmux_mcp" | "vmux_tool" | "vmux_vm" => "SdkCategory::AiRuntime",
-        "vmux_test" | "vmux_inspect" | "vmux_demo" | "vmux_dx" | "vmux_package" | "vmux_ci" => {
-            "SdkCategory::DxTesting"
-        }
+        "vmux_test" | "vmux_inspect" | "vmux_dx" => "SdkCategory::DxTesting",
         _ => "SdkCategory::CoreEcs",
     }
 }
@@ -339,9 +338,6 @@ fn is_wasm_pure(name: &str, all_by_name: &BTreeMap<&str, &RawCrateManifest>, gua
             | "vmux_runner"
             | "vmux_sdk"
             | "vmux_dx"
-            | "vmux_package"
-            | "vmux_ci"
-            | "vmux_demo"
             | "vmux_git"
             | "vmux_worktree"
             | "vmux_mcp"

@@ -195,6 +195,63 @@ pub(crate) fn assert_set_baseline_not_grown_vs_merge_base(
     current
 }
 
+const ABSORBED_CRATE_RELOCATIONS: &[(&str, &str)] = &[
+    (
+        "crates/sdk/vmux_dx/src/ci/runtime/",
+        "crates/sdk/vmux_ci/src/ci/",
+    ),
+    (
+        "crates/sdk/vmux_dx/src/ci/runtime.rs",
+        "crates/sdk/vmux_ci/src/ci.rs",
+    ),
+    ("crates/sdk/vmux_dx/src/ci/", "crates/sdk/vmux_ci/src/"),
+    (
+        "crates/sdk/vmux_dx/src/ci.rs",
+        "crates/sdk/vmux_ci/src/lib.rs",
+    ),
+    (
+        "crates/sdk/vmux_dx/src/ci_main.rs",
+        "crates/sdk/vmux_ci/src/ci_main.rs",
+    ),
+    (
+        "crates/sdk/vmux_dx/src/package/workflow/",
+        "crates/sdk/vmux_package/src/package/",
+    ),
+    (
+        "crates/sdk/vmux_dx/src/package/workflow.rs",
+        "crates/sdk/vmux_package/src/package.rs",
+    ),
+    (
+        "crates/sdk/vmux_dx/src/package/",
+        "crates/sdk/vmux_package/src/",
+    ),
+    (
+        "crates/sdk/vmux_dx/src/package.rs",
+        "crates/sdk/vmux_package/src/lib.rs",
+    ),
+    (
+        "crates/sdk/vmux_dx/src/demo/run/",
+        "crates/sdk/vmux_demo/src/demo/",
+    ),
+    (
+        "crates/sdk/vmux_dx/src/demo/run.rs",
+        "crates/sdk/vmux_demo/src/demo.rs",
+    ),
+    ("crates/sdk/vmux_dx/src/demo/", "crates/sdk/vmux_demo/src/"),
+    (
+        "crates/sdk/vmux_dx/src/demo.rs",
+        "crates/sdk/vmux_demo/src/lib.rs",
+    ),
+    (
+        "crates/sdk/vmux_dx/src/typegen/",
+        "crates/sdk/vmux_typegen/src/",
+    ),
+    (
+        "crates/sdk/vmux_dx/src/typegen.rs",
+        "crates/sdk/vmux_typegen/src/lib.rs",
+    ),
+];
+
 fn lookup_base_count_with_promotion(
     rel: &str,
     current: &BTreeMap<String, usize>,
@@ -202,6 +259,16 @@ fn lookup_base_count_with_promotion(
 ) -> Option<usize> {
     if let Some(&count) = base.get(rel) {
         return Some(count);
+    }
+    for &(new_prefix, old_prefix) in ABSORBED_CRATE_RELOCATIONS {
+        if let Some(rest) = rel.strip_prefix(new_prefix) {
+            let old_key = format!("{old_prefix}{rest}");
+            if !current.contains_key(&old_key)
+                && let Some(&count) = base.get(&old_key)
+            {
+                return Some(count);
+            }
+        }
     }
     if let Some(rest) = rel.strip_prefix("crates/sdk/") {
         for old_prefix in ["crates/product/", "crates/product/feature/"] {
@@ -231,6 +298,14 @@ fn entry_exists_in_base_with_promotion(
 ) -> bool {
     if base.contains(entry) {
         return true;
+    }
+    for &(new_prefix, old_prefix) in ABSORBED_CRATE_RELOCATIONS {
+        if let Some(rest) = entry.strip_prefix(new_prefix) {
+            let old_entry = format!("{old_prefix}{rest}");
+            if !current.contains(&old_entry) && base.contains(&old_entry) {
+                return true;
+            }
+        }
     }
     if let Some(rest) = entry.strip_prefix("crates/sdk/") {
         for old_prefix in ["crates/product/", "crates/product/feature/"] {

@@ -35,6 +35,8 @@ pub use vmux_dialog as dialog;
 pub use vmux_diff as diff;
 #[cfg(feature = "display")]
 pub use vmux_display as display;
+#[cfg(feature = "typegen")]
+pub use vmux_dx::typegen;
 #[cfg(feature = "ecs")]
 pub use vmux_ecs as ecs;
 #[cfg(feature = "clipboard")]
@@ -109,8 +111,6 @@ pub use vmux_transport as transport;
 pub use vmux_tray as tray;
 #[cfg(feature = "tui")]
 pub use vmux_tui_dom as tui_dom;
-#[cfg(feature = "typegen")]
-pub use vmux_typegen as typegen;
 #[cfg(feature = "ui")]
 pub use vmux_ui as ui;
 #[cfg(feature = "nav")]
