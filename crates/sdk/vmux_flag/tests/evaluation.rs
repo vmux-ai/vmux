@@ -1,8 +1,9 @@
 #![cfg(feature = "ecs")]
 
 use std::collections::BTreeMap;
+use std::slice;
 
-use bevy_app::{App, Update};
+use bevy_app::Update;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::RunSystemOnce;
 use vmux_flag::{
@@ -14,23 +15,117 @@ use vmux_flag::{
     RecordFlagExposureRequest, RegisterFlagRequest, RolloutRule, SetLocalFlagOverrideRequest,
     TargetingRule,
 };
-use vmux_test::TestDriver;
-
-#[derive(Resource, Default)]
-struct ObservedChanges(Vec<FlagChanged>);
-
-#[derive(Resource, Default)]
-struct ObservedExposures(Vec<FlagExposure>);
+use vmux_test::{EventRecorder, EventRecorderPlugin, ScheduleAmbiguityPlugin, TestApp};
 
 #[derive(Resource, Default)]
 struct GatedCounter(u32);
 
-#[derive(Resource, Default)]
 struct SnapshotRead {
     enabled: bool,
     value: Option<FlagValue>,
     source: Option<FlagSource>,
     variant: Option<String>,
+}
+
+struct FlagFixture {
+    app: TestApp,
+}
+
+impl FlagFixture {
+    fn new() -> Self {
+        Self {
+            app: TestApp::default().with_plugins((
+                ScheduleAmbiguityPlugin::IGNORE,
+                FlagPlugin,
+                EventRecorderPlugin::<FlagChanged>::default(),
+                EventRecorderPlugin::<FlagExposure>::default(),
+            )),
+        }
+    }
+
+    fn register(&mut self, key: &str, default: FlagValue, requires: &[&str]) {
+        self.app
+            .world_mut()
+            .write_message(RegisterFlagRequest::from(definition(
+                key, default, requires,
+            )));
+    }
+
+    fn read(&mut self, key: &str) -> SnapshotRead {
+        let target = key.to_string();
+        self.app
+            .world_mut()
+            .run_system_once(move |flags: Flags| SnapshotRead {
+                enabled: flags.enabled(&target),
+                value: flags.value(&target).cloned(),
+                source: flags.source(&target),
+                variant: flags.variant(&target).map(str::to_string),
+            })
+            .expect("read flag")
+    }
+
+    fn apply_snapshot(&mut self, revision: u64, rules: BTreeMap<String, CloudFlagRule>) {
+        self.app
+            .send(ApplyFlagSnapshotRequest::from(FlagCloudSnapshot {
+                revision,
+                rules,
+            }));
+    }
+
+    fn set_local(&mut self, key: &str, value: FlagValue) {
+        self.app.send(SetLocalFlagOverrideRequest {
+            key: FlagKey::from(key),
+            value,
+        });
+    }
+
+    fn clear_local(&mut self, key: &str) {
+        self.app.send(ClearLocalFlagOverrideRequest {
+            key: FlagKey::from(key),
+        });
+    }
+
+    fn set_env(&mut self, key: &str, value: FlagValue) {
+        let world = self.app.world_mut();
+        world
+            .query::<&mut FlagEnvOverrides>()
+            .single_mut(world)
+            .unwrap()
+            .0
+            .insert(key.to_string(), value);
+        self.app.update();
+    }
+
+    fn remove_env(&mut self, key: &str) {
+        let world = self.app.world_mut();
+        world
+            .query::<&mut FlagEnvOverrides>()
+            .single_mut(world)
+            .unwrap()
+            .0
+            .remove(key);
+        self.app.update();
+    }
+
+    fn context(&mut self) -> FlagContext {
+        let world = self.app.world_mut();
+        world.query::<&FlagContext>().single(world).unwrap().clone()
+    }
+
+    fn update_context(&mut self, update: impl FnOnce(&mut FlagContext)) {
+        let world = self.app.world_mut();
+        let mut ctx = world.query::<&mut FlagContext>().single_mut(world).unwrap();
+        update(&mut ctx);
+        self.app.update();
+    }
+
+    fn observed_changes(&self) -> &[FlagChanged] {
+        &self.app.assert_resource::<EventRecorder<FlagChanged>>().0
+    }
+
+    fn observed_exposures(&self) -> &[FlagExposure] {
+        &self.app.assert_resource::<EventRecorder<FlagExposure>>().0
+    }
 }
 
 fn definition(key: &str, default: FlagValue, requires: &[&str]) -> FlagDefinition {
@@ -44,28 +139,8 @@ fn definition(key: &str, default: FlagValue, requires: &[&str]) -> FlagDefinitio
     }
 }
 
-fn read_flag(app: &mut App, key: &str) -> SnapshotRead {
-    let target = key.to_string();
-    app.world_mut()
-        .run_system_once(move |flags: Flags| SnapshotRead {
-            enabled: flags.enabled(&target),
-            value: flags.value(&target).cloned(),
-            source: flags.source(&target),
-            variant: flags.variant(&target).map(str::to_string),
-        })
-        .expect("read flag")
-}
-
 fn increment_gated(mut counter: ResMut<GatedCounter>) {
     counter.0 += 1;
-}
-
-fn observe_change(trigger: On<FlagChanged>, mut log: ResMut<ObservedChanges>) {
-    log.0.push(trigger.event().clone());
-}
-
-fn observe_exposure(trigger: On<FlagExposure>, mut log: ResMut<ObservedExposures>) {
-    log.0.push(trigger.event().clone());
 }
 
 #[test]
@@ -108,210 +183,145 @@ fn env_override_parsing_supports_typed_values_and_rejects_malformed_entries() {
 
 #[test]
 fn precedence_enforces_env_over_local_over_cloud_over_default() {
-    let mut app = App::new();
-    app.add_plugins(FlagPlugin);
+    let mut fixture = FlagFixture::new();
+    fixture.register("feature.search", FlagValue::Bool(false), &[]);
+    fixture.app.update();
 
-    app.world_mut()
-        .write_message(RegisterFlagRequest::from(definition(
-            "feature.search",
-            FlagValue::Bool(false),
-            &[],
-        )));
-    app.update();
-
-    let initial = read_flag(&mut app, "feature.search");
+    let initial = fixture.read("feature.search");
     assert!(!initial.enabled);
     assert_eq!(initial.value, Some(FlagValue::Bool(false)));
     assert_eq!(initial.source, Some(FlagSource::Default));
 
-    let mut rules = BTreeMap::new();
-    rules.insert(
-        "feature.search".to_string(),
-        CloudFlagRule {
-            default_value: Some(FlagValue::Bool(true)),
-            default_variant: Some("cloud-v1".to_string()),
-            targeting: Vec::new(),
-            rollout: None,
-        },
+    fixture.apply_snapshot(
+        1,
+        BTreeMap::from([(
+            "feature.search".to_string(),
+            CloudFlagRule {
+                default_value: Some(FlagValue::Bool(true)),
+                default_variant: Some("cloud-v1".to_string()),
+                targeting: Vec::new(),
+                rollout: None,
+            },
+        )]),
     );
-    app.world_mut()
-        .write_message(ApplyFlagSnapshotRequest::from(FlagCloudSnapshot {
-            revision: 1,
-            rules,
-        }));
-    app.update();
 
-    let from_cloud = read_flag(&mut app, "feature.search");
+    let from_cloud = fixture.read("feature.search");
     assert!(from_cloud.enabled);
     assert_eq!(from_cloud.source, Some(FlagSource::Cloud));
     assert_eq!(from_cloud.variant.as_deref(), Some("cloud-v1"));
 
-    app.world_mut().write_message(SetLocalFlagOverrideRequest {
-        key: FlagKey::from("feature.search"),
-        value: FlagValue::Bool(false),
-    });
-    app.update();
-
-    let from_local = read_flag(&mut app, "feature.search");
+    fixture.set_local("feature.search", FlagValue::Bool(false));
+    let from_local = fixture.read("feature.search");
     assert!(!from_local.enabled);
     assert_eq!(from_local.source, Some(FlagSource::Local));
 
-    let world = app.world_mut();
-    world
-        .query::<&mut FlagEnvOverrides>()
-        .single_mut(world)
-        .unwrap()
-        .0
-        .insert("feature.search".to_string(), FlagValue::Bool(true));
-    app.update();
-
-    let from_env = read_flag(&mut app, "feature.search");
+    fixture.set_env("feature.search", FlagValue::Bool(true));
+    let from_env = fixture.read("feature.search");
     assert!(from_env.enabled);
     assert_eq!(from_env.source, Some(FlagSource::Env));
 
-    let world = app.world_mut();
-    world
-        .query::<&mut FlagEnvOverrides>()
-        .single_mut(world)
-        .unwrap()
-        .0
-        .remove("feature.search");
-    app.update();
+    fixture.remove_env("feature.search");
     assert_eq!(
-        read_flag(&mut app, "feature.search").source,
+        fixture.read("feature.search").source,
         Some(FlagSource::Local)
     );
 
-    app.world_mut()
-        .write_message(ClearLocalFlagOverrideRequest {
-            key: FlagKey::from("feature.search"),
-        });
-    app.update();
+    fixture.clear_local("feature.search");
     assert_eq!(
-        read_flag(&mut app, "feature.search").source,
+        fixture.read("feature.search").source,
         Some(FlagSource::Cloud)
     );
-    assert!(read_flag(&mut app, "feature.search").enabled);
+    assert!(fixture.read("feature.search").enabled);
 }
 
 #[test]
 fn prerequisites_cascade_disable_and_break_cycles_safely() {
-    let mut app = App::new();
-    app.add_plugins(FlagPlugin);
-
-    for def in [
-        definition("root", FlagValue::Bool(true), &[]),
-        definition("mid", FlagValue::Bool(true), &["root"]),
-        definition("leaf", FlagValue::Bool(true), &["mid"]),
-        definition("diamond_a", FlagValue::Bool(true), &["root"]),
-        definition("diamond_b", FlagValue::Bool(true), &["root"]),
-        definition(
-            "diamond_top",
-            FlagValue::Bool(true),
-            &["diamond_a", "diamond_b"],
-        ),
-        definition("missing_dep", FlagValue::Bool(true), &["does_not_exist"]),
-        definition("self_cycle", FlagValue::Bool(true), &["self_cycle"]),
-        definition("cycle_a", FlagValue::Bool(true), &["cycle_b"]),
-        definition("cycle_b", FlagValue::Bool(true), &["cycle_a"]),
-        definition("after_cycle", FlagValue::Bool(true), &["cycle_a"]),
+    let mut fixture = FlagFixture::new();
+    for (key, requires) in [
+        ("root", &[][..]),
+        ("mid", &["root"][..]),
+        ("leaf", &["mid"][..]),
+        ("diamond_a", &["root"][..]),
+        ("diamond_b", &["root"][..]),
+        ("diamond_top", &["diamond_a", "diamond_b"][..]),
+        ("missing_dep", &["does_not_exist"][..]),
+        ("self_cycle", &["self_cycle"][..]),
+        ("cycle_a", &["cycle_b"][..]),
+        ("cycle_b", &["cycle_a"][..]),
+        ("after_cycle", &["cycle_a"][..]),
     ] {
-        app.world_mut()
-            .write_message(RegisterFlagRequest::from(def));
+        fixture.register(key, FlagValue::Bool(true), requires);
     }
-    app.update();
+    fixture.app.update();
 
-    assert!(read_flag(&mut app, "root").enabled);
-    assert!(read_flag(&mut app, "mid").enabled);
-    assert!(read_flag(&mut app, "leaf").enabled);
-    assert!(read_flag(&mut app, "diamond_top").enabled);
+    assert!(fixture.read("root").enabled);
+    assert!(fixture.read("mid").enabled);
+    assert!(fixture.read("leaf").enabled);
+    assert!(fixture.read("diamond_top").enabled);
 
-    assert!(!read_flag(&mut app, "missing_dep").enabled);
-    assert!(!read_flag(&mut app, "self_cycle").enabled);
-    assert!(!read_flag(&mut app, "cycle_a").enabled);
-    assert!(!read_flag(&mut app, "cycle_b").enabled);
-    assert!(!read_flag(&mut app, "after_cycle").enabled);
-    assert_eq!(
-        read_flag(&mut app, "cycle_a").value,
-        Some(FlagValue::Bool(false))
-    );
+    assert!(!fixture.read("missing_dep").enabled);
+    assert!(!fixture.read("self_cycle").enabled);
+    assert!(!fixture.read("cycle_a").enabled);
+    assert!(!fixture.read("cycle_b").enabled);
+    assert!(!fixture.read("after_cycle").enabled);
+    assert_eq!(fixture.read("cycle_a").value, Some(FlagValue::Bool(false)));
 
-    app.world_mut().write_message(SetLocalFlagOverrideRequest {
-        key: FlagKey::from("root"),
-        value: FlagValue::Bool(false),
-    });
-    app.update();
+    fixture.set_local("root", FlagValue::Bool(false));
 
-    assert!(!read_flag(&mut app, "root").enabled);
-    assert!(!read_flag(&mut app, "mid").enabled);
-    assert!(!read_flag(&mut app, "leaf").enabled);
-    assert!(!read_flag(&mut app, "diamond_top").enabled);
+    assert!(!fixture.read("root").enabled);
+    assert!(!fixture.read("mid").enabled);
+    assert!(!fixture.read("leaf").enabled);
+    assert!(!fixture.read("diamond_top").enabled);
 }
 
 #[test]
 fn cloud_targeting_and_sha256_rollout_bucketing_are_deterministic_and_monotonic() {
-    let mut app = App::new();
-    app.add_plugins(FlagPlugin);
-    app.world_mut()
-        .write_message(RegisterFlagRequest::from(definition(
-            "ai.streaming",
-            FlagValue::Bool(false),
-            &[],
-        )));
-    app.world_mut()
-        .write_message(RegisterFlagRequest::from(definition(
-            "exp.rollout",
-            FlagValue::Bool(false),
-            &[],
-        )));
+    let mut fixture = FlagFixture::new();
+    fixture.register("ai.streaming", FlagValue::Bool(false), &[]);
+    fixture.register("exp.rollout", FlagValue::Bool(false), &[]);
 
-    let mut rules = BTreeMap::new();
-    rules.insert(
-        "ai.streaming".to_string(),
-        CloudFlagRule {
-            default_value: Some(FlagValue::Bool(false)),
-            default_variant: Some("control".to_string()),
-            targeting: vec![
-                TargetingRule {
-                    conditions: vec![
-                        AttributeCondition {
-                            attribute: CONTEXT_PLAN.to_string(),
-                            operator: MatchOperator::In,
-                            values: vec!["pro".to_string(), "enterprise".to_string()],
-                        },
-                        AttributeCondition {
-                            attribute: CONTEXT_ACCOUNT_ID.to_string(),
-                            operator: MatchOperator::StartsWith,
-                            values: vec!["acct_".to_string()],
-                        },
-                    ],
-                    value: FlagValue::Bool(true),
-                    variant: Some("pro-stream".to_string()),
-                    rollout: None,
-                },
-                TargetingRule {
-                    conditions: vec![AttributeCondition {
-                        attribute: "email".to_string(),
-                        operator: MatchOperator::EndsWith,
-                        values: vec!["@vmux.ai".to_string()],
-                    }],
-                    value: FlagValue::Bool(true),
-                    variant: Some("staff".to_string()),
-                    rollout: None,
-                },
-            ],
-            rollout: None,
-        },
+    fixture.apply_snapshot(
+        2,
+        BTreeMap::from([(
+            "ai.streaming".to_string(),
+            CloudFlagRule {
+                default_value: Some(FlagValue::Bool(false)),
+                default_variant: Some("control".to_string()),
+                targeting: vec![
+                    TargetingRule {
+                        conditions: vec![
+                            AttributeCondition {
+                                attribute: CONTEXT_PLAN.to_string(),
+                                operator: MatchOperator::In,
+                                values: vec!["pro".to_string(), "enterprise".to_string()],
+                            },
+                            AttributeCondition {
+                                attribute: CONTEXT_ACCOUNT_ID.to_string(),
+                                operator: MatchOperator::StartsWith,
+                                values: vec!["acct_".to_string()],
+                            },
+                        ],
+                        value: FlagValue::Bool(true),
+                        variant: Some("pro-stream".to_string()),
+                        rollout: None,
+                    },
+                    TargetingRule {
+                        conditions: vec![AttributeCondition {
+                            attribute: "email".to_string(),
+                            operator: MatchOperator::EndsWith,
+                            values: vec!["@vmux.ai".to_string()],
+                        }],
+                        value: FlagValue::Bool(true),
+                        variant: Some("staff".to_string()),
+                        rollout: None,
+                    },
+                ],
+                rollout: None,
+            },
+        )]),
     );
-    app.world_mut()
-        .write_message(ApplyFlagSnapshotRequest::from(FlagCloudSnapshot {
-            revision: 2,
-            rules,
-        }));
-    app.update();
 
-    let world = app.world_mut();
-    let context_defaults = world.query::<&FlagContext>().single(world).unwrap().clone();
+    let context_defaults = fixture.context();
     assert_eq!(
         context_defaults
             .attributes
@@ -327,62 +337,52 @@ fn cloud_targeting_and_sha256_rollout_bucketing_are_deterministic_and_monotonic(
         Some(std::env::consts::ARCH)
     );
 
-    assert!(!read_flag(&mut app, "ai.streaming").enabled);
+    assert!(!fixture.read("ai.streaming").enabled);
 
-    {
-        let world = app.world_mut();
-        let mut ctx = world.query::<&mut FlagContext>().single_mut(world).unwrap();
+    fixture.update_context(|ctx| {
         ctx.attributes
             .insert(CONTEXT_PLAN.to_string(), "pro".to_string());
         ctx.attributes
             .insert(CONTEXT_ACCOUNT_ID.to_string(), "acct_42".to_string());
-    }
-    app.update();
+    });
 
-    let targeted = read_flag(&mut app, "ai.streaming");
+    let targeted = fixture.read("ai.streaming");
     assert!(targeted.enabled);
     assert_eq!(targeted.variant.as_deref(), Some("pro-stream"));
 
     let mut enabled_at_25 = Vec::new();
     let mut enabled_at_50 = 0usize;
     for pct in [0u8, 25, 50, 100] {
-        let mut rollout_rules = BTreeMap::new();
-        rollout_rules.insert(
-            "exp.rollout".to_string(),
-            CloudFlagRule {
-                default_value: Some(FlagValue::Bool(false)),
-                default_variant: Some("off".to_string()),
-                targeting: Vec::new(),
-                rollout: Some(RolloutRule {
-                    percentage: pct,
-                    bucket_by: String::new(),
-                    salt: "release-2026".to_string(),
-                    value: FlagValue::Bool(true),
-                    variant: Some("treatment".to_string()),
-                }),
-            },
+        fixture.apply_snapshot(
+            u64::from(pct) + 10,
+            BTreeMap::from([(
+                "exp.rollout".to_string(),
+                CloudFlagRule {
+                    default_value: Some(FlagValue::Bool(false)),
+                    default_variant: Some("off".to_string()),
+                    targeting: Vec::new(),
+                    rollout: Some(RolloutRule {
+                        percentage: pct,
+                        bucket_by: String::new(),
+                        salt: "release-2026".to_string(),
+                        value: FlagValue::Bool(true),
+                        variant: Some("treatment".to_string()),
+                    }),
+                },
+            )]),
         );
-        app.world_mut()
-            .write_message(ApplyFlagSnapshotRequest::from(FlagCloudSnapshot {
-                revision: u64::from(pct) + 10,
-                rules: rollout_rules,
-            }));
-        app.update();
 
         let mut hits = 0usize;
         for id in 0..400 {
             let subject = format!("install-{id}");
-            {
-                let world = app.world_mut();
-                let mut ctx = world.query::<&mut FlagContext>().single_mut(world).unwrap();
+            fixture.update_context(|ctx| {
                 ctx.attributes.remove(CONTEXT_ACCOUNT_ID);
                 ctx.attributes
                     .insert(CONTEXT_INSTALLATION_ID.to_string(), subject.clone());
-            }
-            app.update();
-            let first = read_flag(&mut app, "exp.rollout").enabled;
-            app.update();
-            let second = read_flag(&mut app, "exp.rollout").enabled;
+            });
+            let first = fixture.read("exp.rollout").enabled;
+            fixture.app.update();
+            let second = fixture.read("exp.rollout").enabled;
             assert_eq!(first, second, "rollout must be deterministic");
             if first {
                 hits += 1;
@@ -408,38 +408,34 @@ fn cloud_targeting_and_sha256_rollout_bucketing_are_deterministic_and_monotonic(
     assert!(!enabled_at_25.is_empty());
     assert!(enabled_at_50 >= enabled_at_25.len());
 
-    let mut rules_50 = BTreeMap::new();
-    rules_50.insert(
-        "exp.rollout".to_string(),
-        CloudFlagRule {
-            default_value: Some(FlagValue::Bool(false)),
-            default_variant: Some("off".to_string()),
-            targeting: Vec::new(),
-            rollout: Some(RolloutRule {
-                percentage: 50,
-                bucket_by: String::new(),
-                salt: "release-2026".to_string(),
-                value: FlagValue::Bool(true),
-                variant: Some("treatment".to_string()),
-            }),
-        },
-    );
-    app.world_mut()
+    fixture
+        .app
+        .world_mut()
         .write_message(ApplyFlagSnapshotRequest::from(FlagCloudSnapshot {
             revision: 999,
-            rules: rules_50,
+            rules: BTreeMap::from([(
+                "exp.rollout".to_string(),
+                CloudFlagRule {
+                    default_value: Some(FlagValue::Bool(false)),
+                    default_variant: Some("off".to_string()),
+                    targeting: Vec::new(),
+                    rollout: Some(RolloutRule {
+                        percentage: 50,
+                        bucket_by: String::new(),
+                        salt: "release-2026".to_string(),
+                        value: FlagValue::Bool(true),
+                        variant: Some("treatment".to_string()),
+                    }),
+                },
+            )]),
         }));
     for subject in &enabled_at_25 {
-        let world = app.world_mut();
-        world
-            .query::<&mut FlagContext>()
-            .single_mut(world)
-            .unwrap()
-            .attributes
-            .insert(CONTEXT_INSTALLATION_ID.to_string(), subject.clone());
-        app.update();
+        fixture.update_context(|ctx| {
+            ctx.attributes
+                .insert(CONTEXT_INSTALLATION_ID.to_string(), subject.clone());
+        });
         assert!(
-            read_flag(&mut app, "exp.rollout").enabled,
+            fixture.read("exp.rollout").enabled,
             "subject {subject} in 25% bucket must remain in 50% bucket"
         );
     }
@@ -447,43 +443,24 @@ fn cloud_targeting_and_sha256_rollout_bucketing_are_deterministic_and_monotonic(
 
 #[test]
 fn run_condition_and_change_and_exposure_notifications_work_end_to_end() {
-    let mut app = App::new();
-    app.init_resource::<ObservedChanges>()
-        .init_resource::<ObservedExposures>()
-        .init_resource::<GatedCounter>()
-        .add_plugins(FlagPlugin)
-        .add_observer(observe_change)
-        .add_observer(observe_exposure)
-        .add_systems(
-            Update,
-            increment_gated
-                .after(FlagSet::Evaluate)
-                .run_if(Flags::when_enabled("ui.frost")),
-        );
-
-    app.world_mut()
-        .write_message(RegisterFlagRequest::from(definition(
-            "ui.frost",
-            FlagValue::Bool(false),
-            &[],
-        )));
-    app.update();
-
-    assert_eq!(app.world().resource::<GatedCounter>().0, 0);
-    assert!(app.world().resource::<ObservedChanges>().0.is_empty());
-    assert!(
-        TestDriver(&mut app)
-            .drain_messages::<FlagChanged>()
-            .is_empty()
+    let mut fixture = FlagFixture::new();
+    fixture.app.init_resource::<GatedCounter>().add_systems(
+        Update,
+        increment_gated
+            .after(FlagSet::Evaluate)
+            .run_if(Flags::when_enabled("ui.frost")),
     );
 
-    app.world_mut().write_message(SetLocalFlagOverrideRequest {
-        key: FlagKey::from("ui.frost"),
-        value: FlagValue::Bool(true),
-    });
-    app.update();
+    fixture.register("ui.frost", FlagValue::Bool(false), &[]);
+    fixture.app.update();
 
-    assert_eq!(app.world().resource::<GatedCounter>().0, 1);
+    assert_eq!(fixture.app.assert_resource::<GatedCounter>().0, 0);
+    assert!(fixture.observed_changes().is_empty());
+    assert!(fixture.app.drain_messages::<FlagChanged>().is_empty());
+
+    fixture.set_local("ui.frost", FlagValue::Bool(true));
+
+    assert_eq!(fixture.app.assert_resource::<GatedCounter>().0, 1);
 
     let expected_change = FlagChanged {
         key: FlagKey::from("ui.frost"),
@@ -492,73 +469,54 @@ fn run_condition_and_change_and_exposure_notifications_work_end_to_end() {
         source: FlagSource::Local,
     };
     assert_eq!(
-        app.world().resource::<ObservedChanges>().0,
-        vec![expected_change.clone()]
+        fixture.observed_changes(),
+        slice::from_ref(&expected_change)
     );
     assert_eq!(
-        TestDriver(&mut app).drain_messages::<FlagChanged>(),
+        fixture.app.drain_messages::<FlagChanged>(),
         vec![expected_change]
     );
 
-    app.world_mut().write_message(RecordFlagExposureRequest {
+    fixture.app.send(RecordFlagExposureRequest {
         key: FlagKey::from("ui.frost"),
     });
-    app.update();
 
-    assert_eq!(app.world().resource::<GatedCounter>().0, 2);
-    assert_eq!(app.world().resource::<ObservedChanges>().0.len(), 1);
+    assert_eq!(fixture.app.assert_resource::<GatedCounter>().0, 2);
+    assert_eq!(fixture.observed_changes().len(), 1);
     let expected_exposure = FlagExposure {
         key: FlagKey::from("ui.frost"),
         variant: None,
         source: FlagSource::Local,
     };
     assert_eq!(
-        app.world().resource::<ObservedExposures>().0,
-        vec![expected_exposure.clone()]
+        fixture.observed_exposures(),
+        slice::from_ref(&expected_exposure)
     );
     assert_eq!(
-        TestDriver(&mut app).drain_messages::<FlagExposure>(),
+        fixture.app.drain_messages::<FlagExposure>(),
         vec![expected_exposure]
     );
 
-    app.world_mut()
-        .write_message(ClearLocalFlagOverrideRequest {
-            key: FlagKey::from("ui.frost"),
-        });
-    app.update();
+    fixture.clear_local("ui.frost");
 
-    assert_eq!(app.world().resource::<GatedCounter>().0, 2);
-    assert_eq!(app.world().resource::<ObservedChanges>().0.len(), 2);
+    assert_eq!(fixture.app.assert_resource::<GatedCounter>().0, 2);
+    assert_eq!(fixture.observed_changes().len(), 2);
 }
 
 #[test]
 fn reregistering_existing_key_updates_definition_in_place() {
-    let mut app = App::new();
-    app.add_plugins(FlagPlugin);
+    let mut fixture = FlagFixture::new();
 
-    app.world_mut()
-        .write_message(RegisterFlagRequest::from(definition(
-            "feature.inline",
-            FlagValue::Bool(false),
-            &[],
-        )));
-    app.update();
-    assert!(!read_flag(&mut app, "feature.inline").enabled);
+    fixture.register("feature.inline", FlagValue::Bool(false), &[]);
+    fixture.app.update();
+    assert!(!fixture.read("feature.inline").enabled);
 
-    app.world_mut()
-        .write_message(RegisterFlagRequest::from(definition(
-            "feature.inline",
-            FlagValue::Bool(true),
-            &[],
-        )));
-    app.update();
-    assert!(read_flag(&mut app, "feature.inline").enabled);
+    fixture.register("feature.inline", FlagValue::Bool(true), &[]);
+    fixture.app.update();
+    assert!(fixture.read("feature.inline").enabled);
 
-    let count = app
-        .world_mut()
-        .query::<&FlagDefinition>()
-        .iter(app.world())
-        .count();
+    let world = fixture.app.world_mut();
+    let count = world.query::<&FlagDefinition>().iter(world).count();
     assert_eq!(count, 1);
 }
 

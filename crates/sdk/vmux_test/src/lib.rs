@@ -12,23 +12,29 @@ use vmux_ecs::{
 use vmux_time::Clock;
 
 pub use ambiguity::{ScheduleAmbiguityPlugin, ScheduleAmbiguityReport};
+pub use clock::FakeClockPlugin;
 pub use core_plugins::TestCorePlugins;
+pub use event_recorder::{EventRecorder, EventRecorderPlugin};
 pub use harness::TestApp;
 #[cfg(feature = "http-bridge")]
 pub use http_bridge::{TestHttpApp, TestHttpBridge};
 pub use leak::{EntityLeakAssertion, EntityLeakCheck};
+pub use message_recorder::{MessageRecorder, MessageRecorderPlugin};
 pub use mock_http::{MockHttpRequests, MockHttpServer};
 pub use page_harness::TestPageHandle;
-pub use temp_dir::{TestDirError, TestTempDir};
+pub use temp_dir::{TempDirEnvironment, TempDirPlugin, TestDirError, TestTempDir};
 pub use ui_recorder::{RecordedUiState, UiStateRecorderPlugin};
 pub use wake::TestJobWake;
 
 mod ambiguity;
+mod clock;
 mod core_plugins;
+mod event_recorder;
 mod harness;
 #[cfg(feature = "http-bridge")]
 mod http_bridge;
 mod leak;
+mod message_recorder;
 mod mock_http;
 mod page_harness;
 mod temp_dir;

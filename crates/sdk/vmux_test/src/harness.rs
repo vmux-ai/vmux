@@ -1,3 +1,4 @@
+use std::ops::{Deref, DerefMut};
 use std::time::Duration;
 
 use bevy_app::{App, Plugin, PluginGroup, Plugins};
@@ -8,22 +9,43 @@ use rkyv::bytecheck::CheckBytes;
 use rkyv::ser::allocator::ArenaHandle;
 use rkyv::util::AlignedVec;
 use vmux_api::{UiEvent as UiEventContract, UiState as UiStateContract, UiStateFrame};
-use vmux_time::Clock;
 
 use crate::{
-    RecordedUiState, ScheduleAmbiguityPlugin, TestCorePlugins, TestDriver, TestHarnessError,
-    TestPageHandle, UiStateRecorderPlugin,
+    EntityLeakAssertion, FakeClockPlugin, RecordedUiState, ScheduleAmbiguityPlugin,
+    TestCorePlugins, TestDriver, TestHarnessError, TestPageHandle, UiStateRecorderPlugin,
 };
 
 pub struct TestApp {
     pub app: App,
 }
 
+impl Default for TestApp {
+    fn default() -> Self {
+        Self::new(FakeClockPlugin::DEFAULT_UNIX_MILLIS)
+    }
+}
+
+impl Deref for TestApp {
+    type Target = App;
+
+    fn deref(&self) -> &Self::Target {
+        &self.app
+    }
+}
+
+impl DerefMut for TestApp {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.app
+    }
+}
+
 impl TestApp {
     pub fn new(start_unix_millis: i64) -> Self {
         let mut app = App::new();
-        app.insert_resource(Clock::fake(start_unix_millis));
-        app.add_plugins(TestCorePlugins.set(ScheduleAmbiguityPlugin::ERROR));
+        app.add_plugins((
+            FakeClockPlugin::at(start_unix_millis),
+            TestCorePlugins.set(ScheduleAmbiguityPlugin::ERROR),
+        ));
         Self { app }
     }
 
@@ -50,7 +72,8 @@ impl TestApp {
         TestPageHandle::spawn(&mut self.app, url, permissions).0
     }
 
-    pub fn update(&mut self) {
+    pub fn send<M: Message>(&mut self, message: M) {
+        self.app.world_mut().write_message(message);
         self.app.update();
     }
 
@@ -70,12 +93,8 @@ impl TestApp {
         TestDriver(&mut self.app).tick_until(max_ticks, predicate)
     }
 
-    pub fn update_until(
-        &mut self,
-        max_frames: usize,
-        predicate: impl FnMut(&World) -> bool,
-    ) -> Result<usize, TestHarnessError> {
-        TestDriver(&mut self.app).tick_until(max_frames, predicate)
+    pub fn assert_no_leaks(&mut self, cycles: usize, cycle: impl FnMut(&mut App)) {
+        let _ = EntityLeakAssertion::from((&mut self.app, cycles, cycle));
     }
 
     pub fn assert_resource<R: Resource>(&self) -> &R {
@@ -210,10 +229,10 @@ mod tests {
     }
 
     #[test]
-    fn test_app_update_until_succeeds_and_reports_bound_exceeded() {
+    fn test_app_tick_until_succeeds_and_reports_bound_exceeded() {
         let mut harness = TestApp::new(1_000).with_plugins((HarnessCounterPlugin,));
         let frames = harness
-            .update_until(5, |world| world.resource::<FrameCount>().0 == 3)
+            .tick_until(5, |world| world.resource::<FrameCount>().0 == 3)
             .expect("frame count should reach 3");
         assert_eq!(frames, 3);
         assert_eq!(harness.assert_resource::<FrameCount>().0, 3);
@@ -227,7 +246,7 @@ mod tests {
         assert_eq!(harness.assert_resource::<FrameCount>().0, 5);
 
         let error = harness
-            .update_until(2, |world| world.resource::<FrameCount>().0 == 100)
+            .tick_until(2, |world| world.resource::<FrameCount>().0 == 100)
             .unwrap_err();
         assert_eq!(error, TestHarnessError::TickLimitExceeded { max_ticks: 2 });
     }
