@@ -47,6 +47,7 @@ cli = [
     "vault",
     "dep:bevy_ecs",
     "dep:vmux_mcp",
+    "vmux_mcp/host",
 ]
 mcp = ["cli"]
 desktop = [
@@ -75,6 +76,9 @@ desktop = [
     "menu-native",
     "remote",
     "tool",
+    "vmux_mcp/ui",
+    "dep:vmux_tool",
+    "vmux_feature/page-binding",
     "service",
     "session",
     "setting",
@@ -111,7 +115,7 @@ daemon = [
     "dep:vmux_service",
     "vmux_acp/service",
 ]
-tool = ["layout-runtime", "dep:vmux_mcp"]
+tool = ["layout-runtime", "dep:vmux_mcp", "vmux_mcp/host"]
 capture = ["tool", "dep:vmux_input"]
 container = ["layout-runtime", "dep:vmux_container"]
 bookmark-core = ["ecs", "dep:vmux_bookmark"]
@@ -227,7 +231,7 @@ vmux_job = { version = "=0.0.35", path = "../../sdk/vmux_job", optional = true }
 vmux_knowledge = { version = "=0.0.35", path = "../feature/vmux_knowledge", default-features = false, optional = true }
 vmux_layout = { version = "=0.0.35", path = "../feature/vmux_layout", optional = true }
 vmux_lsp = { version = "=0.0.35", path = "../../sdk/vmux_lsp", optional = true }
-vmux_mcp = { version = "=0.0.35", path = "../../sdk/vmux_mcp", optional = true }
+vmux_mcp = { version = "=0.0.35", path = "../../sdk/vmux_mcp", default-features = false, optional = true }
 vmux_macro = { version = "=0.0.35", path = "../../sdk/vmux_macro" }
 vmux_menu = { version = "=0.0.35", path = "../../sdk/vmux_menu", optional = true }
 vmux_remote = { version = "=0.0.35", path = "../feature/vmux_remote", optional = true, default-features = false }
@@ -249,6 +253,7 @@ vmux_ui = { version = "=0.0.35", path = "../../sdk/vmux_ui", default-features = 
 vmux_window = { version = "=0.0.35", path = "../../sdk/vmux_window", optional = true }
 vmux_team = { version = "=0.0.35", path = "../feature/vmux_team", default-features = false, optional = true }
 vmux_terminal = { version = "=0.0.35", path = "../feature/vmux_terminal", optional = true }
+vmux_tool = { version = "=0.0.35", path = "../../sdk/vmux_tool", optional = true }
 vmux_vault = { version = "=0.0.35", path = "../feature/vmux_vault", default-features = false, optional = true }
 vmux_tasks = { version = "=0.0.35", path = "../feature/vmux_tasks", default-features = false, optional = true }
 vmux_workflow = { version = "=0.0.35", path = "../../sdk/vmux_workflow", default-features = false, optional = true }

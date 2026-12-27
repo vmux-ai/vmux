@@ -1,10 +1,11 @@
 use dioxus::prelude::*;
 use link::{ConnectorAuthorization, ConnectorLink};
-use setup::{SetupComposer, SetupConnect, SetupGuide, SetupProgress, SetupTurn};
+use setup::{SETUP_GUIDE_COLOR, SetupComposer, SetupConnect, SetupProgress, SetupTurn};
 use vmux_api::mcp::{
     ConnectorSetupRoute, McpServerCancelRequest, McpServerEntry, McpServerRequest, McpServerStatus,
     McpServersUiState,
 };
+use vmux_tool::CONNECTORS_URL;
 use vmux_ui::components::button::{Button, ButtonSize, ButtonVariant};
 use vmux_ui::components::composer::ComposerFrame;
 use vmux_ui::components::connector_icon::ConnectorIcon;
@@ -23,10 +24,18 @@ mod setup;
 
 #[component]
 pub(crate) fn Accounts(state: McpServersUiState, query: String, view: ManagerView) -> Element {
-    let filter = Filter(query.trim().to_ascii_lowercase());
+    let filter = query.trim().to_ascii_lowercase();
     let mut entries = Vec::new();
     for server in &state.servers {
-        if filter.matches(server) {
+        let matches = filter.is_empty()
+            || server.id.to_ascii_lowercase().contains(&filter)
+            || server.name.to_ascii_lowercase().contains(&filter)
+            || server.description.to_ascii_lowercase().contains(&filter)
+            || server
+                .account
+                .as_ref()
+                .is_some_and(|account| account.to_ascii_lowercase().contains(&filter));
+        if matches {
             entries.push(server.clone());
         }
     }
@@ -119,7 +128,7 @@ pub(crate) fn Setup(id: String, state: McpServersUiState) -> Element {
     rsx! {
         document::Title { "{title}" }
         Page {
-            accent: SetupGuide::COLOR.to_string(),
+            accent: SETUP_GUIDE_COLOR.to_string(),
             on_keydown: move |event: KeyboardEvent| {
                 let cancel = event.key() == Key::Escape || event.modifiers().ctrl() && event.key() == Key::Character("c".into());
                 if busy && cancel {
@@ -165,7 +174,7 @@ pub(crate) fn Setup(id: String, state: McpServersUiState) -> Element {
                             if connected || server.is_none() {
                                 div { class: "px-3 py-3",
                                     Button { size: ButtonSize::Sm, variant: ButtonVariant::Ghost,
-                                        onclick: move |_| PageNavigation::replace(crate::CONNECTORS_URL),
+                                        onclick: move |_| PageNavigation::replace(CONNECTORS_URL),
                                         {translate("connectors-manage")}
                                     }
                                 }
@@ -183,26 +192,11 @@ pub(crate) fn Setup(id: String, state: McpServersUiState) -> Element {
                             }
                         }
                     }),
-                    SetupComposer { accent: SetupGuide::COLOR.to_string(), busy, cancel_hint: busy,
+                    SetupComposer { accent: SETUP_GUIDE_COLOR.to_string(), busy, cancel_hint: busy,
                         on_stop: move |_| { let _ = send(&McpServerCancelRequest); }
                     }
                 }
             }
         }
-    }
-}
-
-struct Filter(String);
-
-impl Filter {
-    fn matches(&self, server: &McpServerEntry) -> bool {
-        self.0.is_empty()
-            || server.id.to_ascii_lowercase().contains(&self.0)
-            || server.name.to_ascii_lowercase().contains(&self.0)
-            || server.description.to_ascii_lowercase().contains(&self.0)
-            || server
-                .account
-                .as_ref()
-                .is_some_and(|account| account.to_ascii_lowercase().contains(&self.0))
     }
 }

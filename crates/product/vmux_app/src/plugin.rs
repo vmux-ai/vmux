@@ -11,9 +11,15 @@ use bevy_app::{App, Plugin};
 use bevy_app::{PluginGroup, PluginGroupBuilder};
 #[cfg(all(feature = "ecs", feature = "store"))]
 use vmux_contract::store::StoreSchedulePlugin;
+#[cfg(feature = "desktop")]
+use vmux_feature::manifest::FeaturePlugin;
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(feature = "desktop")]
+#[vmux_feature::manifest("vmux.ron")]
+pub(crate) struct Feature;
 
 #[cfg(feature = "desktop")]
 pub struct DesktopAppPlugins;
@@ -37,7 +43,9 @@ impl PluginGroup for DesktopAppPlugins {
             .add(vmux_setting::SettingPlugin)
             .add(vmux_session::SessionPlugin)
             .add(vmux_layout::LayoutPlugin::default())
+            .add(FeaturePlugin::new(Feature::MANIFEST))
             .add(vmux_mcp::McpPlugin)
+            .add(crate::tools_page::ToolsPagePlugin)
             .add(vmux_bookmark::BookmarkPlugin)
             .add(vmux_input::InputPlugin)
             .add(vmux_vault::VaultPlugin)

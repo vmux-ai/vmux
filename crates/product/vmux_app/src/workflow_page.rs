@@ -7,18 +7,15 @@ use vmux_contract::workflow::{
     WorkflowSelectJobRequest, WorkflowSelectRequest, WorkflowUiState,
 };
 use vmux_ecs::page::HostedUiPlugin;
-use vmux_feature::manifest::FeaturePlugin;
 use vmux_ui::components::page_address::PageBreadcrumbs;
 use vmux_ui::hooks::{send, use_ui_state};
 use vmux_ui::theme::ThemeUiState;
 use vmux_workflow::Session;
 use vmux_workflow::ui::Board;
 
-#[vmux_feature::manifest("vmux.ron")]
-pub(crate) struct WorkflowFeature;
-
 #[vmux_page::page(
-    owner = WorkflowFeature,
+    owner = crate::plugin::Feature,
+    page = "workflows",
     component = WorkflowsPageView,
     states = [
         PageAddressUiState,
@@ -34,7 +31,6 @@ pub(crate) struct WorkflowPagePlugin;
 impl Plugin for WorkflowPagePlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
-            FeaturePlugin::new(WorkflowFeature::MANIFEST),
             HostedUiPlugin::<Session>::new(WorkflowsPage::manifest()),
             WorkflowPageBridgePlugin,
             WorkflowsPage::plugin(),

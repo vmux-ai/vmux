@@ -484,6 +484,7 @@ mod tests {
             "vmux_git",
             "vmux_input",
             "vmux_layout",
+            "vmux_mcp",
             "vmux_remote",
             "vmux_service",
             "vmux_shortcut",

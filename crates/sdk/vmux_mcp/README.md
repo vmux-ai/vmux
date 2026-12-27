@@ -1,13 +1,13 @@
 # `vmux_mcp`
 
-MCP stdio server, proxy, gateway, OAuth, connectors, and tools UI for Vmux.
+Headless MCP stdio server, proxy, gateway, OAuth, connectors, and optional UI views for Vmux.
 
 Part of the [Vmux Framework](https://vmux.ai/docs/framework) pure-Rust Bevy ECS + Dioxus application SDK.
 For most external applications, depend on the [`vmux_sdk`](https://crates.io/crates/vmux_sdk) facade crate and enable the corresponding feature flag.
 
 ## Cargo features
 
-Optional features: `ui`, `host`.
+Optional features: `host`, `ui` (`default = []` is pure headless ECS core).
 
 ## Documentation
 

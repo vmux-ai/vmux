@@ -125,6 +125,8 @@ mod knowledge_page;
 #[cfg(feature = "desktop")]
 mod projects_page;
 #[cfg(feature = "desktop")]
+mod tools_page;
+#[cfg(feature = "desktop")]
 mod workflow_page;
 #[cfg(feature = "menu")]
 pub mod menu {

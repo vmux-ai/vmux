@@ -1,6 +1,6 @@
 [package]
 name = "vmux_mcp"
-description = "MCP stdio server, proxy, gateway, OAuth, connectors, and tools UI for Vmux"
+description = "Headless MCP stdio server, proxy, gateway, OAuth, connectors, and optional UI views for Vmux"
 version.workspace = true
 edition.workspace = true
 license = "MIT OR Apache-2.0"
@@ -11,16 +11,13 @@ keywords = ["mcp", "server", "ai", "vmux"]
 categories = ["development-tools", "network-programming"]
 
 [features]
-default = ["host"]
+default = []
 ui = [
-    "vmux_feature/page-binding",
     "dep:base64",
     "dep:dioxus",
-    "dep:vmux_page",
     "dep:vmux_ui",
 ]
 host = [
-    "ui",
     "vmux_ecs/host",
     "dep:async-io",
     "dep:base64",
@@ -73,7 +70,6 @@ vmux_artifact = { version = "=0.0.35", path = "../vmux_artifact", features = ["j
 vmux_ecs = { version = "=0.0.35", path = "../vmux_ecs", default-features = false, features = ["contracts"] }
 vmux_http = { version = "=0.0.35", path = "../vmux_http", default-features = false, features = ["client-async"], optional = true }
 vmux_job = { version = "=0.0.35", path = "../vmux_job", optional = true }
-vmux_page = { version = "=0.0.35", path = "../vmux_page", optional = true }
 vmux_path = { version = "=0.0.35", path = "../vmux_path", optional = true }
 vmux_profile = { version = "=0.0.35", path = "../vmux_profile", features = ["ecs"], optional = true }
 vmux_runner = { version = "=0.0.35", path = "../vmux_runner", features = ["winit"], optional = true }

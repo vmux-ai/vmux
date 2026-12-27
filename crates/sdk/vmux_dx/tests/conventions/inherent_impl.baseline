@@ -2689,8 +2689,6 @@ crates/sdk/vmux_mcp/src/connector_remote.rs|ConnectorOauthRefresh|1
 crates/sdk/vmux_mcp/src/connector_remote.rs|ConnectorRemote|4
 crates/sdk/vmux_mcp/src/connector_remote.rs|ConnectorRpcParser|1
 crates/sdk/vmux_mcp/src/connector_remote.rs|ConnectorRpcSession|3
-crates/sdk/vmux_mcp/src/connectors.rs|Filter|1
-crates/sdk/vmux_mcp/src/connectors/setup.rs|SetupGuide|2
 crates/sdk/vmux_mcp/src/disclosure.rs|DescribeToolsQuery|1
 crates/sdk/vmux_mcp/src/disclosure.rs|DescribeToolsRenderer|1
 crates/sdk/vmux_mcp/src/disclosure.rs|DisclosureCatalog|2
@@ -2763,11 +2761,9 @@ crates/sdk/vmux_mcp/src/proxy.rs|SseFramePump|2
 crates/sdk/vmux_mcp/src/proxy.rs|SseStreamClient|3
 crates/sdk/vmux_mcp/src/proxy.rs|StdioRelay|1
 crates/sdk/vmux_mcp/src/request.rs|McpInput|1
-crates/sdk/vmux_mcp/src/route.rs|ToolRoute|6
+crates/sdk/vmux_mcp/src/route.rs|ToolRoute|4
 crates/sdk/vmux_mcp/src/storage.rs|LocalCommand|1
 crates/sdk/vmux_mcp/src/storage.rs|LocalFs|2
-crates/sdk/vmux_mcp/src/ui.rs|ToolRouteOption|5
-crates/sdk/vmux_mcp/src/ui.rs|ToolsAddress|1
 crates/sdk/vmux_menu/src/lib.rs|ContextMenu|1
 crates/sdk/vmux_menu/src/lib.rs|Entry|4
 crates/sdk/vmux_menu/src/lib.rs|EventQueue|2
