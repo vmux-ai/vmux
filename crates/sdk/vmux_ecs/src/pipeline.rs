@@ -295,7 +295,12 @@ mod tests {
     #[test]
     fn pipeline_plugin_is_idempotent_and_acyclic_with_primitives_plugin() {
         let mut app = App::new();
-        app.add_plugins((PipelinePlugin, PrimitivesPlugin, PipelinePlugin));
+        app.add_plugins((
+            vmux_time::TimePlugin,
+            PipelinePlugin,
+            PrimitivesPlugin,
+            PipelinePlugin,
+        ));
         register_reversed_probes(&mut app);
 
         app.update();

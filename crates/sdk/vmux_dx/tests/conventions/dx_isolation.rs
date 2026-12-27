@@ -31,6 +31,7 @@ const HEAVY_OPTIONAL_DX_DEPS: &[&str] = &[
     "plist",
     "semver",
     "tar",
+    "unicode-width",
     "vmux_ci",
     "vmux_demo",
     "vmux_ecs",
@@ -134,17 +135,15 @@ fn demo_isolation_guard_rejects_demo_in_bootstrap_features_and_accepts_optional_
 [features]
 default = ["development"]
 development = ["ci-runtime"]
-demo = ["development", "dep:vmux_demo"]
 ci-syntax = ["dep:syn"]
 
 [dependencies]
-vmux_demo = { path = "../vmux_demo", optional = true }
 "#;
     let clean_cli = r#"
 [features]
 default = ["runtime", "dx"]
 dx = ["dep:vmux_dx"]
-demo = ["dx", "vmux_dx/demo"]
+demo = ["dx", "dep:vmux_demo"]
 ci-syntax = ["dx", "vmux_dx/ci-syntax"]
 "#;
     let clean_vmux = r#"
@@ -360,21 +359,21 @@ fn audit_no_default_features_decoupling(dx_toml: &str) -> Vec<String> {
 fn audit_demo_isolation(dx_toml: &str, cli_toml: &str, vmux_toml: &str) -> Vec<String> {
     let mut violations = Vec::new();
     if let Ok(dx) = toml::from_str::<toml::Table>(dx_toml) {
-        if let Some(dep) = dx
+        if dx
             .get("dependencies")
             .and_then(toml::Value::as_table)
-            .and_then(|deps| deps.get("vmux_demo"))
-            && dep
-                .as_table()
-                .and_then(|spec| spec.get("optional"))
-                .and_then(toml::Value::as_bool)
-                != Some(true)
+            .is_some_and(|deps| deps.contains_key("vmux_demo"))
         {
             violations.push(
-                "crates/sdk/vmux_dx/Cargo.toml: vmux_demo dependency must be optional".into(),
+                "crates/sdk/vmux_dx/Cargo.toml: must not depend on vmux_demo; wire demo commands in vmux_cli"
+                    .into(),
             );
         }
         if let Some(features) = dx.get("features").and_then(toml::Value::as_table) {
+            if features.contains_key("demo") {
+                violations
+                    .push("crates/sdk/vmux_dx/Cargo.toml: must not declare `demo` feature".into());
+            }
             for name in ["default", "development", "ci-runtime", "ci-syntax"] {
                 if feature_mentions_demo(features, name) {
                     violations.push(format!(

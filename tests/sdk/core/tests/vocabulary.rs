@@ -3,6 +3,7 @@ use std::path::Path;
 use bevy_app::App;
 use bevy_ecs::prelude::*;
 use vmux_app::contract::ProfileId;
+use vmux_app::ecs::time::TimePlugin;
 use vmux_app::ecs::{
     Busy, Collapsed, ContentDigest, Description, Disabled, Failure, FilePath, Icon, Loading,
     Operation, OperationBundle, OperationPlugin, OperationState, OperationTarget, Order,
@@ -51,6 +52,7 @@ fn on_archived(trigger: On<Toggled<Archived>>, mut observed: ResMut<ObservedEven
 fn vocabulary_plugins_compose_headlessly_through_vmux_app_ecs() {
     let mut app = App::new();
     app.add_plugins((
+        TimePlugin,
         PrimitivesPlugin,
         OperationPlugin,
         RenamePlugin,
@@ -153,7 +155,7 @@ fn vocabulary_plugins_compose_headlessly_through_vmux_app_ecs() {
 #[test]
 fn status_hooks_and_resource_addressing_compose_without_host_features() {
     let mut app = App::new();
-    app.add_plugins((PrimitivesPlugin, OperationPlugin, StatusPlugin));
+    app.add_plugins((TimePlugin, PrimitivesPlugin, OperationPlugin, StatusPlugin));
 
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("sub/../doc.txt");

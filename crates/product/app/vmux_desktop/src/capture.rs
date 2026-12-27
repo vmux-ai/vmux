@@ -386,6 +386,8 @@ fn forward_recording_stop_responses(
 
 #[cfg(all(test, feature = "screenshots"))]
 mod tests {
+    use vmux_ecs::time::TimePlugin;
+
     use super::*;
 
     #[test]
@@ -393,6 +395,7 @@ mod tests {
         let mut app = App::new();
         app.add_plugins((
             MinimalPlugins,
+            TimePlugin,
             bevy::state::app::StatesPlugin,
             CapturePlugin,
         ))
@@ -423,6 +426,7 @@ mod tests {
         let mut app = App::new();
         app.add_plugins((
             MinimalPlugins,
+            TimePlugin,
             bevy::state::app::StatesPlugin,
             CapturePlugin,
         ))

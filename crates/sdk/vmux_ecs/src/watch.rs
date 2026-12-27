@@ -13,7 +13,7 @@ use vmux_path::PathIdentity;
 use vmux_time::{Clock, Deadline};
 use web_time::{Duration, Instant};
 
-#[vmux_macro::plugin(requires(WatchRuntimePlugin), non_unique)]
+#[vmux_macro::plugin(requires(vmux_time::TimePlugin, WatchRuntimePlugin), non_unique)]
 pub struct FileWatchPlugin;
 
 #[vmux_macro::system_set]

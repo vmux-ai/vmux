@@ -328,6 +328,7 @@ mod tests {
     use vmux_ecs::OperationBundle;
     use vmux_ecs::Order;
     use vmux_ecs::cli::CliOutcome;
+    use vmux_ecs::time::TimePlugin;
 
     #[test]
     fn removing_a_step_drains_its_worker_and_restores_the_independent_keychain() {
@@ -357,6 +358,7 @@ mod tests {
         environment.set("TEST_ROOT", root.as_os_str());
         let mut app = App::new();
         app.add_plugins((
+            TimePlugin,
             vmux_ecs::OperationPlugin,
             vmux_dx::DxPlugin,
             crate::PackageWorkflowPlugin,

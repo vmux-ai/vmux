@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use vmux_tui_dom::Theme;
+use crate::tui_theme::{TextMeasure, TextTitle};
 
 pub(crate) struct TextWrap<'a>(pub(crate) &'a str);
 
@@ -12,7 +12,7 @@ impl TextWrap<'_> {
             let mut current = String::new();
             let mut current_w = 0usize;
             for word in paragraph.split_whitespace() {
-                let word_w = Theme::display_width(word);
+                let word_w = TextMeasure(word).display_width();
                 if word_w > limit {
                     if !current.is_empty() {
                         lines.push(std::mem::take(&mut current));
@@ -20,7 +20,7 @@ impl TextWrap<'_> {
                     let mut chunk = String::new();
                     let mut chunk_w = 0usize;
                     for ch in word.chars() {
-                        let cw = Theme::char_width(ch).max(1);
+                        let cw = TextTitle::char_width(ch).max(1);
                         if chunk_w + cw > limit && !chunk.is_empty() {
                             lines.push(std::mem::take(&mut chunk));
                             chunk_w = 0;
@@ -65,6 +65,6 @@ impl CompactPath<'_> {
                 }
             })
             .unwrap_or_else(|| self.0.display().to_string());
-        Theme::fit_title(&shortened, max_width)
+        TextTitle(&shortened).fit_title(max_width)
     }
 }

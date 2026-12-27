@@ -5,12 +5,12 @@ use std::time::{Duration, Instant};
 
 use bevy_ecs::prelude::Component;
 use vmux_ecs::time::Clock;
-use vmux_tui_dom::ThemePreset;
 
 use super::preferences::DxThemePrefs;
 use crate::environment::Environment;
 use crate::platform::RawTerminal;
 use crate::tui_render::CockpitInput;
+use crate::tui_theme::ThemePreset;
 
 pub(crate) struct TerminalProbe {
     pub(crate) interactive: bool,

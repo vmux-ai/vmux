@@ -5,7 +5,7 @@ use super::*;
 #[test]
 fn retained_operation_survives_expiry_until_its_work_is_released() {
     let mut app = App::new();
-    app.add_plugins(OperationPlugin);
+    app.add_plugins((TimePlugin, OperationPlugin));
     let entity = app
         .world_mut()
         .spawn((
@@ -41,7 +41,7 @@ fn retained_operation_survives_expiry_until_its_work_is_released() {
 #[test]
 fn completed_work_keeps_its_result_and_late_completion_cannot_revive_cancellation() {
     let mut app = App::new();
-    app.add_plugins(OperationPlugin);
+    app.add_plugins((TimePlugin, OperationPlugin));
     let failed = app
         .world_mut()
         .spawn(OperationBundle::try_new("test.write").unwrap())
@@ -84,7 +84,7 @@ fn completed_work_keeps_its_result_and_late_completion_cannot_revive_cancellatio
 #[test]
 fn cleanup_retains_live_work_and_releases_expired_results() {
     let mut app = App::new();
-    app.add_plugins(OperationPlugin);
+    app.add_plugins((TimePlugin, OperationPlugin));
     let target = app.world_mut().spawn_empty().id();
     let completed = app
         .world_mut()
@@ -124,7 +124,7 @@ fn cleanup_retains_live_work_and_releases_expired_results() {
 #[test]
 fn resumed_work_cannot_be_removed_by_its_previous_expiry() {
     let mut app = App::new();
-    app.add_plugins(OperationPlugin);
+    app.add_plugins((TimePlugin, OperationPlugin));
     let operation = app
         .world_mut()
         .spawn((Operation, OperationState::Failed))
@@ -147,7 +147,7 @@ fn resumed_work_cannot_be_removed_by_its_previous_expiry() {
 #[test]
 fn serialize_per_target_admits_strict_fifo_even_after_despawn_and_runs_targets_independently() {
     let mut app = App::new();
-    app.add_plugins(OperationPlugin);
+    app.add_plugins((TimePlugin, OperationPlugin));
     let target_a = app.world_mut().spawn_empty().id();
     let target_b = app.world_mut().spawn_empty().id();
     let a1 = app
@@ -236,7 +236,7 @@ fn serialize_per_target_admits_strict_fifo_even_after_despawn_and_runs_targets_i
 #[test]
 fn supersede_previous_cancels_older_same_target_and_kind_only() {
     let mut app = App::new();
-    app.add_plugins(OperationPlugin);
+    app.add_plugins((TimePlugin, OperationPlugin));
     let target_a = app.world_mut().spawn_empty().id();
     let target_b = app.world_mut().spawn_empty().id();
     let running = app
@@ -315,7 +315,7 @@ fn timeout_fails_expired_operations_and_cleans_up_early_completions() {
     let clock = Clock::fake(1_000);
     let mut app = App::new();
     app.insert_resource(clock.clone())
-        .add_plugins(OperationPlugin);
+        .add_plugins((TimePlugin, OperationPlugin));
 
     let timed_out = app
         .world_mut()
@@ -398,7 +398,7 @@ fn retry_reschedules_with_exponential_backoff_and_fails_when_exhausted() {
     let clock = Clock::fake(2_000);
     let mut app = App::new();
     app.insert_resource(clock.clone())
-        .add_plugins(OperationPlugin);
+        .add_plugins((TimePlugin, OperationPlugin));
 
     let target = app.world_mut().spawn_empty().id();
     let operation = app
@@ -538,7 +538,8 @@ fn retry_reschedules_with_exponential_backoff_and_fails_when_exhausted() {
 fn target_despawn_cancels_policy_operations_and_preserves_unmanaged_operations() {
     let clock = Clock::fake(3_000);
     let mut app = App::new();
-    app.insert_resource(clock).add_plugins(OperationPlugin);
+    app.insert_resource(clock)
+        .add_plugins((TimePlugin, OperationPlugin));
 
     let target = app.world_mut().spawn_empty().id();
     let managed = app
@@ -601,7 +602,7 @@ fn canceled_retry_backoff_cannot_revive_and_older_supersede_does_not_cancel_newe
     let clock = Clock::fake(4_000);
     let mut app = App::new();
     app.insert_resource(clock.clone())
-        .add_plugins(OperationPlugin);
+        .add_plugins((TimePlugin, OperationPlugin));
 
     let target = app.world_mut().spawn_empty().id();
     let older = app
@@ -669,7 +670,7 @@ fn canceled_retry_backoff_cannot_revive_and_older_supersede_does_not_cancel_newe
 #[test]
 fn named_operation_and_completed_helpers_drive_success_and_failure() {
     let mut app = App::new();
-    app.add_plugins(OperationPlugin);
+    app.add_plugins((TimePlugin, OperationPlugin));
     let target = app.world_mut().spawn_empty().id();
     let ok_op = app
         .world_mut()

@@ -245,11 +245,13 @@ pub struct OverlayClosed {
 
 #[cfg(test)]
 mod tests {
+    use vmux_ecs::time::TimePlugin;
+
     use super::*;
 
     fn test_app() -> (App, Entity) {
         let mut app = App::new();
-        app.add_plugins(OverlayPlugin);
+        app.add_plugins((TimePlugin, OverlayPlugin));
         let root = app
             .world_mut()
             .spawn(OverlayViewport {

@@ -1,6 +1,6 @@
 use std::marker::PhantomData;
 
-use bevy_app::{App, First, Last};
+use bevy_app::{App, First, Last, Plugin};
 use bevy_ecs::lifecycle::HookContext;
 use bevy_ecs::prelude::*;
 use bevy_ecs::world::DeferredWorld;
@@ -13,18 +13,29 @@ use crate::{Clock, Throttle, ThrottlePolicy, TimePlugin};
 #[cfg(test)]
 mod tests;
 
-#[vmux_macro::phantom_default]
-#[vmux_macro::plugin(requires(TimePlugin), configure)]
 pub struct DeadlinePlugin<T: Send + Sync + 'static>(PhantomData<fn() -> T>);
 
-impl<T: Send + Sync + 'static> DeadlinePlugin<T> {
-    fn configure(&self, app: &mut App) {
-        app.add_systems(First, fire::<T>.in_set(DeadlineSet::Fire))
-            .add_systems(Last, sync::<T>.in_set(DeadlineSet::Sync));
+impl<T: Send + Sync + 'static> Default for DeadlinePlugin<T> {
+    fn default() -> Self {
+        Self(PhantomData)
     }
 }
 
-#[vmux_macro::system_set]
+impl<T: Send + Sync + 'static> Plugin for DeadlinePlugin<T> {
+    fn build(&self, app: &mut App) {
+        app.add_systems(First, fire::<T>.in_set(DeadlineSet::Fire))
+            .add_systems(Last, sync::<T>.in_set(DeadlineSet::Sync));
+    }
+
+    fn finish(&self, app: &mut App) {
+        assert!(
+            app.is_plugin_added::<TimePlugin>(),
+            "DeadlinePlugin requires TimePlugin"
+        );
+    }
+}
+
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum DeadlineSet {
     Wake,
     Fire,
@@ -406,16 +417,19 @@ fn unregister_retry<T: Send + Sync + 'static>(world: DeferredWorld, context: Hoo
 }
 
 fn fire<T: Send + Sync + 'static>(
-    clock: Res<Clock>,
-    scheduler: Single<&DeadlineScheduler>,
+    clock: Option<Res<Clock>>,
+    schedulers: Query<&DeadlineScheduler>,
     deadlines: Query<(Entity, &Deadline<T>)>,
     debounces: Query<(Entity, &Debounce<T>)>,
     mut retries: Query<(Entity, &mut RetryBackoff<T>)>,
     mut throttles: Query<(Entity, &mut Throttle<T>)>,
     mut commands: Commands,
 ) {
+    let (Some(clock), Ok(scheduler)) = (clock, schedulers.single()) else {
+        return;
+    };
     let now = clock.now();
-    let ops = DeadlineSchedulerOps(&scheduler);
+    let ops = DeadlineSchedulerOps(scheduler);
     for (entity, deadline) in &deadlines {
         if now < deadline.at {
             continue;
@@ -456,16 +470,19 @@ fn fire<T: Send + Sync + 'static>(
 }
 
 fn sync<T: Send + Sync + 'static>(
-    clock: Res<Clock>,
-    scheduler: Single<&DeadlineScheduler>,
+    clock: Option<Res<Clock>>,
+    schedulers: Query<&DeadlineScheduler>,
     deadlines: Query<(Entity, &Deadline<T>), Changed<Deadline<T>>>,
     mut debounces: Query<(Entity, &mut Debounce<T>), Changed<Debounce<T>>>,
     retries: Query<(Entity, &RetryBackoff<T>), Changed<RetryBackoff<T>>>,
     throttles: Query<(Entity, &Throttle<T>), Changed<Throttle<T>>>,
 ) {
+    let (Some(clock), Ok(scheduler)) = (clock, schedulers.single()) else {
+        return;
+    };
     let allow_worker = !clock.is_fake();
     let now = clock.now();
-    let ops = DeadlineSchedulerOps(&scheduler);
+    let ops = DeadlineSchedulerOps(scheduler);
     for (entity, deadline) in &deadlines {
         ops.schedule(Key::deadline::<T>(entity), deadline.at, allow_worker);
     }

@@ -1,11 +1,10 @@
 use std::path::Path;
 use std::time::Duration;
 
-use vmux_tui_dom::Theme;
-
 use super::bars::{ByteSize, DurationFormat};
 use super::cards::CardRenderer;
 use super::{Mascot, TerminalMode, TerminalModeOps};
+use crate::tui_theme::TextTitle;
 
 #[derive(Clone, Copy)]
 pub(crate) struct SummaryRenderer(pub(crate) TerminalMode);
@@ -41,13 +40,13 @@ impl SummaryRenderer {
             lines.push(cards.kv("profile", profile));
         }
         if let Some(artifact) = artifact {
-            lines.push(cards.kv(
-                "artifact",
-                &Theme::fit_title(
-                    &artifact.display().to_string(),
-                    TerminalModeOps(self.0).card_width().saturating_sub(15),
+            lines.push(
+                cards.kv(
+                    "artifact",
+                    &TextTitle(&artifact.display().to_string())
+                        .fit_title(TerminalModeOps(self.0).card_width().saturating_sub(15)),
                 ),
-            ));
+            );
         }
         if let Some(free) = free_bytes {
             lines.push(cards.kv("storage", &format!("{:.1} GiB free", ByteSize(free).gib())));

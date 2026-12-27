@@ -1,8 +1,9 @@
 use bevy_app::{App, Plugin};
 use bevy_ecs::prelude::*;
-use vmux_time::{Clock, Deadline, DeadlinePlugin, DeadlineReached, RetryBackoff};
+use vmux_time::{Clock, Deadline, DeadlineReached, RetryBackoff};
 
 use crate::CascadeRemovePlugin;
+use crate::time::DeadlinePlugin;
 
 use super::components::{
     Operation, OperationAdmitted, OperationError, OperationRetry, OperationRetryRequested,

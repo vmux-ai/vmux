@@ -3,12 +3,12 @@ use std::io::Cursor;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, Instant};
+use vmux_ecs::time::TimePlugin;
 
 use bevy_app::App;
 use bevy_ecs::prelude::{ChildOf, Name, With};
 use vmux_ecs::cli::{CliInvocation, CliOutcome};
 use vmux_ecs::{OperationBundle, OperationState};
-use vmux_tui_dom::ThemePreset;
 
 use super::SetupOnboarding;
 use super::prompt::{HealthSummary, OnboardingPrompt};
@@ -19,6 +19,7 @@ use crate::repository::Checkout;
 use crate::steps::{SetupHealthStep, SetupHooksStep};
 use crate::storage::Storage;
 use crate::tui_render::TerminalMode;
+use crate::tui_theme::ThemePreset;
 use crate::{Accepted, Attempt, DxPlugin, Settings};
 
 fn test_mode() -> TerminalMode {
@@ -336,7 +337,7 @@ fn setup_plan_schedules_hooks_and_health_only_for_interactive_onboarding() {
         };
         let mut app = App::new();
         app.add_plugins((
-            vmux_ecs::time::TimePlugin,
+            TimePlugin,
             vmux_ecs::OperationPlugin,
             vmux_job::JobsPlugin,
             vmux_feature::RegistryPlugin,
@@ -409,7 +410,7 @@ fn setup_hooks_step_installs_executable_pre_push_hook() {
     };
     let mut app = App::new();
     app.add_plugins((
-        vmux_ecs::time::TimePlugin,
+        TimePlugin,
         vmux_ecs::OperationPlugin,
         vmux_job::JobsPlugin,
         vmux_feature::RegistryPlugin,

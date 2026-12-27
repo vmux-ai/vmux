@@ -5,10 +5,10 @@ use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::cli::CliInvocation;
 use vmux_job::{BlockingTaskPlugin, JobSet};
-use vmux_tui_dom::ThemePreset;
 
 use crate::ExecutionSet;
 use crate::tui_render::{CockpitPlugin, CockpitSet, TerminalMode};
+use crate::tui_theme::ThemePreset;
 use cockpit::CockpitSessionPlugin;
 use control::TerminalIo;
 use events::HudEventsPlugin;

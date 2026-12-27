@@ -1,4 +1,5 @@
 use std::time::Duration;
+use vmux_ecs::time::TimePlugin;
 
 use bevy::ecs::system::RunSystemOnce;
 use bevy::prelude::*;
@@ -159,7 +160,7 @@ fn a_failed_first_surface_falls_back_to_the_error_page() {
 #[test]
 fn stack_surface_keeps_current_and_incoming_distinct() {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, PageSlotPlugin));
+    app.add_plugins((MinimalPlugins, TimePlugin, PageSlotPlugin));
     let latest = PageOpenId::new();
     let stack = app
         .world_mut()

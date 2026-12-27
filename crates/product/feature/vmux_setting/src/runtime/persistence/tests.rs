@@ -1,4 +1,5 @@
 use std::time::Duration;
+use vmux_ecs::time::TimePlugin;
 
 use super::super::save::{SAVE_DEBOUNCE_WINDOW, SettingsSaveDebounce, SettingsSavePlugin};
 use super::*;
@@ -13,6 +14,7 @@ fn save_test_app() -> (App, Clock) {
     let mut app = App::new();
     app.insert_resource(clock.clone())
         .add_plugins((
+            TimePlugin,
             SettingsSectionPlugin::<crate::GeneralSettings>::default(),
             SettingsSectionPlugin::<AppearanceSettings>::default(),
             SettingsSavePlugin,

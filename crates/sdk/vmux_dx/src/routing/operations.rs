@@ -7,10 +7,6 @@ use super::PushStep;
 use super::RouteStep;
 use crate::cargo;
 use crate::debug;
-#[cfg(not(feature = "demo"))]
-use crate::demo::DemoDelegateStep;
-#[cfg(feature = "demo")]
-use crate::demo::{DemoRecordStep, StudioScreenshotStep};
 use crate::repository::Checkout;
 use crate::serve::ServePlan;
 use crate::steps::BundleStep;
@@ -18,10 +14,12 @@ use crate::steps::CliCompileStep;
 use crate::steps::CliPackageStep;
 use crate::steps::CompilerLintStep;
 use crate::steps::ConsumerStep;
+use crate::steps::DemoCommandStep;
 use crate::steps::ExampleStep;
 use crate::steps::InternalStep;
 use crate::steps::NativeInputsStep;
 use crate::steps::ScopeStep;
+use crate::steps::ScreenshotCommandStep;
 use crate::steps::SeedStep;
 use crate::steps::ServeStep;
 use crate::steps::StorageCheckStep;
@@ -281,31 +279,11 @@ fn plan_screenshot(operations: Query<PlanRow, PlanFilter>, mut commands: Command
         if !(dispatch.is_none() && (invocation.command == "dx.checks.screenshot")) {
             continue;
         }
-        #[cfg(feature = "demo")]
-        {
-            let plan = match vmux_demo::StudioScreenshotPlan::try_from(invocation) {
-                Ok(plan) => plan,
-                Err(error) => {
-                    commands
-                        .entity(entity)
-                        .insert((OperationState::Failed, CliOutcome(Err(error.to_string()))));
-                    continue;
-                }
-            };
-            commands.queue(PushPassthroughStep {
-                owner: entity,
-                name: "Capture studio screenshot",
-                work: StudioScreenshotStep(plan),
-            });
-        }
-        #[cfg(not(feature = "demo"))]
-        {
-            commands.queue(PushPassthroughStep {
-                owner: entity,
-                name: "Capture studio screenshot",
-                work: DemoDelegateStep,
-            });
-        }
+        commands.queue(PushPassthroughStep {
+            owner: entity,
+            name: "Capture studio screenshot",
+            work: ScreenshotCommandStep(invocation.clone()),
+        });
         commands.entity(entity).insert(Planned);
     }
 }
@@ -315,23 +293,11 @@ fn plan_demo(operations: Query<PlanRow, PlanFilter>, mut commands: Commands) {
         if !(dispatch.is_none() && (invocation.command == "dx.checks.demo")) {
             continue;
         }
-        #[cfg(feature = "demo")]
-        {
-            let step = DemoRecordStep(vmux_demo::DemoOptions::from(invocation));
-            commands.queue(PushPassthroughStep {
-                owner: entity,
-                name: "Run declarative website demo pipeline",
-                work: step,
-            });
-        }
-        #[cfg(not(feature = "demo"))]
-        {
-            commands.queue(PushPassthroughStep {
-                owner: entity,
-                name: "Run declarative website demo pipeline",
-                work: DemoDelegateStep,
-            });
-        }
+        commands.queue(PushPassthroughStep {
+            owner: entity,
+            name: "Run declarative website demo pipeline",
+            work: DemoCommandStep(invocation.clone()),
+        });
         commands.entity(entity).insert(Planned);
     }
 }

@@ -1,4 +1,5 @@
 use std::path::{Path, PathBuf};
+use vmux_ecs::time::TimePlugin;
 
 use bevy_ecs::relationship::RelationshipTarget;
 use bevy_ecs::system::RunSystemOnce;
@@ -41,7 +42,7 @@ struct Fixture {
 impl Fixture {
     fn start(space_id: &str) -> Self {
         let mut app = App::new();
-        app.add_plugins((vmux_ecs::OperationPlugin, SpaceProjectPlugin))
+        app.add_plugins((TimePlugin, vmux_ecs::OperationPlugin, SpaceProjectPlugin))
             .add_message::<SettingsSaveRequest>()
             .init_resource::<SawSettingsChange>()
             .add_systems(Update, record_settings_change.after(ProjectRememberSet));

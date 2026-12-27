@@ -304,6 +304,7 @@ fn restore_views(
 mod tests {
     use super::*;
     use crate::pane::{Pane, PaneSplitDirection, Zoomed};
+    use vmux_ecs::time::TimePlugin;
 
     #[test]
     fn restored_tabs_are_ordered_before_legacy_tabs() {
@@ -381,6 +382,7 @@ mod tests {
         let mut app = App::new();
         app.add_plugins((
             MinimalPlugins,
+            TimePlugin,
             LayoutStorePlugin,
             crate::host::zoom::PaneZoomPlugin,
         ));

@@ -54,6 +54,7 @@ fn fake_clock_fires_deadlines_and_coalesces_earliest() {
     app.insert_resource(clock.clone())
         .init_resource::<Hits>()
         .add_plugins((
+            TimePlugin,
             DeadlinePlugin::<Alpha>::default(),
             DeadlinePlugin::<Beta>::default(),
         ))
@@ -108,7 +109,7 @@ fn despawn_and_remove_cancel_pending_deadlines() {
     let mut app = App::new();
     app.insert_resource(clock.clone())
         .init_resource::<Hits>()
-        .add_plugins(DeadlinePlugin::<Alpha>::default())
+        .add_plugins((TimePlugin, DeadlinePlugin::<Alpha>::default()))
         .add_observer(record_alpha);
 
     let despawned = app
@@ -144,7 +145,7 @@ fn debounce_resets_on_reinsert_and_in_place_reset() {
     let mut app = App::new();
     app.insert_resource(clock.clone())
         .init_resource::<Hits>()
-        .add_plugins(DeadlinePlugin::<Alpha>::default())
+        .add_plugins((TimePlugin, DeadlinePlugin::<Alpha>::default()))
         .add_observer(record_alpha);
 
     let entity = app
@@ -183,7 +184,7 @@ fn debounce_with_max_wait_caps_due_at_ceiling() {
     let mut app = App::new();
     app.insert_resource(clock.clone())
         .init_resource::<Hits>()
-        .add_plugins(DeadlinePlugin::<Alpha>::default())
+        .add_plugins((TimePlugin, DeadlinePlugin::<Alpha>::default()))
         .add_observer(record_alpha);
 
     let entity = app
@@ -213,7 +214,7 @@ fn retry_backoff_doubles_caps_and_respects_max_attempts() {
     let mut app = App::new();
     app.insert_resource(clock.clone())
         .init_resource::<Hits>()
-        .add_plugins(DeadlinePlugin::<Alpha>::default())
+        .add_plugins((TimePlugin, DeadlinePlugin::<Alpha>::default()))
         .add_observer(record_alpha);
 
     let policy = BackoffPolicy::exponential(Duration::from_millis(100), Duration::from_millis(250))
@@ -319,7 +320,7 @@ fn real_scheduler_wakes_once_for_earliest_deadline_and_stops_cleanly_on_drop() {
     let mut app = App::new();
     let count = Arc::new(AtomicUsize::new(0));
     let (tx, rx) = mpsc::sync_channel(8);
-    app.add_plugins(DeadlinePlugin::<Alpha>::default())
+    app.add_plugins((TimePlugin, DeadlinePlugin::<Alpha>::default()))
         .insert_resource(TimeWake(Waker::from(Arc::new(CountingWake {
             count: Arc::clone(&count),
             notify: tx,
@@ -343,7 +344,7 @@ fn deadline_sync_arms_updates_shifted_due_and_clears_when_none() {
     let clock = Clock::fake(1_000);
     let mut app = App::new();
     app.insert_resource(clock.clone())
-        .add_plugins(DeadlinePlugin::<Alpha>::default());
+        .add_plugins((TimePlugin, DeadlinePlugin::<Alpha>::default()));
     let entity = app.world_mut().spawn_empty().id();
     let first = clock.deadline(Duration::from_millis(100));
     let shifted = clock.deadline(Duration::from_millis(250));

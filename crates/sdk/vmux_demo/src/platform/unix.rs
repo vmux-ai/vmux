@@ -4,7 +4,7 @@ use std::process::{Child, Command};
 use std::thread;
 use std::time::Duration;
 
-use vmux_process::ProcessSignal;
+use libc::{SIGKILL, SIGTERM, c_int, kill, pid_t};
 
 use super::DemoPlatform;
 use crate::Result;
@@ -115,14 +115,24 @@ impl DemoPlatform for Host {
     }
 
     fn stop_app(mut app: Child, demo_app: &Path, data_dir: &Path) {
+        let signal = |target_pid: u32, process_group: bool, sig: c_int| {
+            let Ok(raw_pid) = pid_t::try_from(target_pid) else {
+                return;
+            };
+            if raw_pid <= 1 {
+                return;
+            }
+            let target = if process_group { -raw_pid } else { raw_pid };
+            let _ = unsafe { kill(target, sig) };
+        };
         let pid = app.id();
-        let _ = ProcessSignal::terminate_group(pid);
+        signal(pid, true, SIGTERM);
         thread::sleep(Duration::from_millis(800));
-        let _ = ProcessSignal::kill_group(pid);
+        signal(pid, true, SIGKILL);
         let _ = app.kill();
         let _ = app.wait();
         for matched_pid in Self::matching_pids(demo_app, data_dir) {
-            let _ = ProcessSignal::terminate(matched_pid);
+            signal(matched_pid, false, SIGTERM);
         }
     }
 }

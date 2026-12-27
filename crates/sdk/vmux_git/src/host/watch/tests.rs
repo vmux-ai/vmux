@@ -1,6 +1,7 @@
 use std::sync::{Arc, mpsc};
 use std::task::{Wake, Waker};
 use std::time::Duration;
+use vmux_ecs::time::TimePlugin;
 
 use vmux_ecs::channel::ChannelWake;
 use vmux_ecs::time::Clock;
@@ -43,7 +44,7 @@ fn late_job_wake_updates_watch_worker_and_repo_info_cache() {
     let root = PathBuf::from(PathIdentity::resolve(dir.path()));
     let (wake_tx, wake_rx) = mpsc::channel();
     let mut app = App::new();
-    app.add_plugins(WatchPlugin);
+    app.add_plugins((TimePlugin, WatchPlugin));
     app.update();
 
     app.insert_resource(vmux_ecs::JobWake(Waker::from(Arc::new(TestWake(wake_tx)))));
@@ -88,7 +89,7 @@ fn failed_watch_batches_preserve_previously_registered_files() {
     let added = tempfile::tempdir().unwrap();
     let (wake_tx, wake_rx) = mpsc::channel();
     let mut app = App::new();
-    app.add_plugins(WatchPlugin)
+    app.add_plugins((TimePlugin, WatchPlugin))
         .insert_resource(ChannelWake(Waker::from(Arc::new(TestWake(wake_tx)))))
         .init_resource::<RecordedWatchPaths>()
         .add_systems(Update, record_paths.after(FileWatchSet::Reconcile));
@@ -404,7 +405,8 @@ fn event_burst_collapses_to_one_overflow_refresh() {
     let root = PathBuf::from(PathIdentity::resolve(repo.path()));
     let clock = Clock::fake_at(Instant::now(), 1_700_000_000_000);
     let mut app = App::new();
-    app.insert_resource(clock.clone()).add_plugins(WatchPlugin);
+    app.insert_resource(clock.clone())
+        .add_plugins((TimePlugin, WatchPlugin));
     app.update();
 
     let owner = app.world_mut().spawn_empty().id();

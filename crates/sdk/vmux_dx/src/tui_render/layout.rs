@@ -1,7 +1,6 @@
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::Order;
-use vmux_tui_dom::Theme;
 
 use super::panes::{ActionsPane, InspectorPane, SideSheetPane, SpacesPane};
 use super::{
@@ -9,6 +8,7 @@ use super::{
     CockpitSelection, CockpitSet, CockpitStatus, CockpitStorage, CockpitViewport, CockpitWorktree,
     PromptFrame, PromptSelection, RenderedFrame, TerminalMode,
 };
+use crate::tui_theme::{SplitLayout, TextMeasure, ThemePaneBox, ThemeSurface};
 
 pub(super) struct CockpitLayoutPlugin;
 
@@ -69,7 +69,14 @@ fn render_cockpit(
         let height = usize::from(viewport.rows).max(16);
         let body_h = height.saturating_sub(1);
         let usable = width.saturating_sub(2);
-        let (side_w, main_w) = Theme::desktop_split_widths(usable, layout.sidebar_open, 22, 24, 34);
+        let (side_w, main_w) = SplitLayout {
+            total_width: usable,
+            sidebar_open: layout.sidebar_open,
+            ratio_pct: 22,
+            min_side: 24,
+            max_side: 34,
+        }
+        .widths();
         let show_sidebar = side_w > 0;
         let main_lines = CockpitMainArea {
             mode: render_mode,
@@ -92,7 +99,7 @@ fn render_cockpit(
                 worktrees: &items,
             }
             .build(side_w, body_h, focus.0, selection.worktree_index);
-            Theme::join_columns(&[side_lines, main_lines], " ")
+            ThemePaneBox::join_columns(&[side_lines, main_lines], " ")
         } else {
             main_lines
         };
@@ -184,13 +191,13 @@ impl CockpitMainArea<'_> {
             let w2 = self.width.saturating_sub(w1 + 1);
             let p1 = spaces.build(w1, pane_h, panel, selection.worktree_index);
             let p2 = actions.build(w2, pane_h, panel, selection);
-            Theme::join_columns(&[p1, p2], " ")
+            ThemePaneBox::join_columns(&[p1, p2], " ")
         } else {
             let w1 = (self.width.saturating_sub(1) * 48) / 100;
             let w2 = self.width.saturating_sub(w1 + 1);
             let p1 = actions.build(w1, pane_h, panel, selection);
             let p2 = inspector.build(w2, pane_h, panel, selection, profile, frame);
-            Theme::join_columns(&[p1, p2], " ")
+            ThemePaneBox::join_columns(&[p1, p2], " ")
         };
         out.extend(panes);
         out
@@ -213,7 +220,7 @@ impl CockpitBars {
         ] {
             let label = format!("  {}  ", super::CockpitProfileOps(candidate).as_str());
             if candidate == profile {
-                tabs.push(theme.surface_row(&theme.bold(&label), label.len()));
+                tabs.push(ThemeSurface(theme).surface_row(&theme.bold(&label), label.len()));
             } else {
                 tabs.push(theme.muted(&label));
             }
@@ -228,9 +235,9 @@ impl CockpitBars {
             Some(bytes) => theme.muted(&format!("{:.1} GiB free", super::ByteSize(bytes).gib())),
             None => String::new(),
         };
-        let used = Theme::display_width(&left) + Theme::display_width(&right);
+        let used = TextMeasure(&left).display_width() + TextMeasure(&right).display_width();
         let gap = self.width.saturating_sub(used).max(2);
-        Theme::truncate_ellipsis(&format!("{left}{}{right}", " ".repeat(gap)), self.width)
+        TextMeasure(&format!("{left}{}{right}", " ".repeat(gap))).truncate_ellipsis(self.width)
     }
 
     fn url_bar(
@@ -263,13 +270,13 @@ impl CockpitBars {
         };
         let right = format!(
             "{} {}",
-            theme.swatches(self.mode.theme),
+            ThemeSurface(theme).swatches(self.mode.theme),
             theme.muted(self.mode.theme.id())
         );
-        let nav_w = Theme::display_width(&nav);
-        let right_w = Theme::display_width(&right);
+        let nav_w = TextMeasure(&nav).display_width();
+        let right_w = TextMeasure(&right).display_width();
         let addr_w = self.width.saturating_sub(nav_w + right_w + 6).max(16);
-        let addr = theme.surface_row(&theme.text(&format!("  {url}")), addr_w);
+        let addr = ThemeSurface(theme).surface_row(&theme.text(&format!("  {url}")), addr_w);
         format!("{nav}   {addr}   {right}")
     }
 }

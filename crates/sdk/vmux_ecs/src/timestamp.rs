@@ -4,8 +4,10 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::relationship::Relationship;
 use bevy_ecs::world::DeferredWorld;
 use bevy_reflect::{Reflect, std_traits::ReflectDefault};
-use vmux_time::{Clock, Deadline, DeadlinePlugin, DeadlineReached, DeadlineSet, TimePlugin};
+use vmux_time::{Clock, Deadline, DeadlineReached, DeadlineSet, TimePlugin};
 use web_time::{Duration, SystemTime, UNIX_EPOCH};
+
+use crate::time::DeadlinePlugin;
 
 pub struct TimestampPlugin;
 
@@ -305,10 +307,13 @@ fn arm_expiry(
 
 fn on_expiry(
     reached: On<DeadlineReached<Expiry>>,
-    clock: Res<Clock>,
+    clock: Option<Res<Clock>>,
     expires: Query<&ExpiresAt>,
     mut commands: Commands,
 ) {
+    let Some(clock) = clock else {
+        return;
+    };
     let entity = reached.entity;
     let Ok(expires) = expires.get(entity) else {
         return;
@@ -332,10 +337,13 @@ fn cancel_expiry(removed: On<Remove<ExpiresAt>>, mut commands: Commands) {
 }
 
 fn sweep_expired(
-    clock: Res<Clock>,
+    clock: Option<Res<Clock>>,
     entities: Populated<(Entity, &ExpiresAt)>,
     mut commands: Commands,
 ) {
+    let Some(clock) = clock else {
+        return;
+    };
     for (entity, expires) in &entities {
         if ExpiresAtOps(*expires).is_expired(&clock) {
             commands.entity(entity).try_despawn();
@@ -351,7 +359,8 @@ mod tests {
     fn created_at_auto_stamps_unset_values_and_preserves_explicit_timestamps() {
         let clock = Clock::fake(1_700_000_000_000);
         let mut app = App::new();
-        app.insert_resource(clock).add_plugins(TimestampPlugin);
+        app.insert_resource(clock)
+            .add_plugins((TimePlugin, TimestampPlugin));
 
         let auto = app.world_mut().spawn(CreatedAt::default()).id();
         let restored = app.world_mut().spawn(CreatedAt(42_000)).id();
@@ -371,7 +380,7 @@ mod tests {
         let clock = Clock::fake(10_000);
         let mut app = App::new();
         app.insert_resource(clock.clone())
-            .add_plugins(TimestampPlugin);
+            .add_plugins((TimePlugin, TimestampPlugin));
 
         let root = app.world_mut().spawn_empty().id();
         let child = app.world_mut().spawn(ChildOf(root)).id();
@@ -398,7 +407,8 @@ mod tests {
     fn archive_and_unarchive_toggle_archived_at() {
         let clock = Clock::fake(50_000);
         let mut app = App::new();
-        app.insert_resource(clock).add_plugins(TimestampPlugin);
+        app.insert_resource(clock)
+            .add_plugins((TimePlugin, TimestampPlugin));
 
         let entity = app.world_mut().spawn_empty().id();
         app.world_mut().trigger(ArchiveRequest { entity });
@@ -418,7 +428,7 @@ mod tests {
         let clock = Clock::fake(100_000);
         let mut app = App::new();
         app.insert_resource(clock.clone())
-            .add_plugins(TimestampPlugin);
+            .add_plugins((TimePlugin, TimestampPlugin));
 
         let short = app
             .world_mut()

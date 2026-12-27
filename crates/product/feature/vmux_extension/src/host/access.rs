@@ -115,6 +115,7 @@ mod tests {
     use crate::{CorePlugin, Root, Seed, Ticket, Toggle, WriteCompleted, WriteTaskRequest};
     use bevy::ecs::system::SystemState;
     use vmux_api::extension::{ExtToggleRequest, ExtUninstallRequest};
+    use vmux_ecs::time::TimePlugin;
 
     const ID: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 
@@ -128,7 +129,12 @@ mod tests {
     impl Fixture {
         fn new() -> Self {
             let mut app = App::new();
-            app.add_plugins((vmux_ecs::OperationPlugin, CorePlugin, AccessPlugin));
+            app.add_plugins((
+                TimePlugin,
+                vmux_ecs::OperationPlugin,
+                CorePlugin,
+                AccessPlugin,
+            ));
             let mut entry = ExtEntry {
                 id: ID.into(),
                 name: "Example".into(),

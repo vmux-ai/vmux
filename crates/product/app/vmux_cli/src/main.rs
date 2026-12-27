@@ -1,4 +1,5 @@
 use bevy_app::{App, AppExit};
+use vmux_ecs::time::TimePlugin;
 
 fn main() -> AppExit {
     #[cfg(feature = "runtime")]
@@ -37,7 +38,7 @@ fn main() -> AppExit {
             let mut app = App::new();
             app.add_plugins((
                 vmux_ecs::ErrorHandlerPlugin::default(),
-                vmux_ecs::time::TimePlugin,
+                TimePlugin,
                 vmux_ecs::OperationPlugin,
                 vmux_dx::JobsPlugin,
                 vmux_feature::RegistryPlugin,
@@ -47,6 +48,8 @@ fn main() -> AppExit {
                 vmux_cli::ProductDxPlugin,
                 vmux_cli::CliRuntimePlugin,
             ));
+            #[cfg(feature = "demo")]
+            app.add_plugins(vmux_cli::DemoDxPlugin);
             #[cfg(feature = "runtime")]
             entrypoint.attach_post_mortem(&mut app);
             return app.run();
@@ -61,7 +64,7 @@ fn main() -> AppExit {
         let mut app = App::new();
         app.add_plugins((
             vmux_ecs::ErrorHandlerPlugin::default(),
-            vmux_ecs::time::TimePlugin,
+            TimePlugin,
             vmux_ecs::OperationPlugin,
             vmux_dx::JobsPlugin,
             vmux_feature::RegistryPlugin,
@@ -71,6 +74,8 @@ fn main() -> AppExit {
             vmux_cli::ProductDxPlugin,
             vmux_cli::CliRuntimePlugin,
         ));
+        #[cfg(feature = "demo")]
+        app.add_plugins(vmux_cli::DemoDxPlugin);
         app.run()
     }
 }

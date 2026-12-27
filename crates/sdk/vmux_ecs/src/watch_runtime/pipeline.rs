@@ -5,8 +5,10 @@ use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use vmux_path::{BoundedFile, PathIdentity};
-use vmux_time::{Clock, Deadline, DeadlinePlugin, DeadlineReached};
+use vmux_time::{Clock, Deadline, DeadlineReached};
 use web_time::{Duration, Instant};
+
+use crate::time::DeadlinePlugin;
 
 use crate::watch::{
     FileWatch, FileWatchBatch, FileWatchEventKind, FileWatchReconciled, FileWatchSet,

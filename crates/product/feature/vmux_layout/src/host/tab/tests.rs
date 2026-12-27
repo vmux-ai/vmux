@@ -11,6 +11,7 @@ use bevy::window::{PrimaryWindow, Window};
 use serde::de::DeserializeSeed;
 use vmux_cef::prelude::BinIpcEventRawChannel;
 use vmux_cef::prelude::HostWindow;
+use vmux_ecs::time::TimePlugin;
 use vmux_ecs::{PageOpenRequest, UiEvent};
 use vmux_feature::command::{CommandInvocation, CommandRuntimePlugin};
 use vmux_flex::prelude::{Display, Node};
@@ -555,12 +556,14 @@ fn command_test_app() -> App {
     let mut app = App::new();
     app.add_plugins((
         MinimalPlugins,
-        vmux_ecs::time::TimePlugin,
+        TimePlugin,
         vmux_ecs::UiIpcPlugin,
         vmux_contract::agent::AgentRequestDispatchPlugin,
         vmux_feature::RegistryPlugin,
         CommandRuntimePlugin,
-    ));
+    ))
+    .init_resource::<BinIpcEventRawChannel>()
+    .add_message::<TabLayoutSpawnRequest>();
     app
 }
 
@@ -568,8 +571,6 @@ fn command_test_app() -> App {
 fn tabs_close_event_emits_tab_closed() {
     let mut app = command_test_app();
     app.add_plugins((TabPlugin, crate::archive::ArchivePlugin))
-        .init_resource::<BinIpcEventRawChannel>()
-        .add_message::<TabLayoutSpawnRequest>()
         .init_resource::<ClosedTabs>()
         .add_observer(record_closed);
 
@@ -616,8 +617,6 @@ fn tabs_close_event_emits_tab_closed() {
 fn tabs_close_event_without_target_does_not_emit_tab_closed() {
     let mut app = command_test_app();
     app.add_plugins(TabPlugin)
-        .init_resource::<BinIpcEventRawChannel>()
-        .add_message::<TabLayoutSpawnRequest>()
         .init_resource::<ClosedTabs>()
         .add_observer(record_closed);
     let webview = app.world_mut().spawn_empty().id();
@@ -636,8 +635,6 @@ fn tabs_close_event_without_target_does_not_emit_tab_closed() {
 fn stale_explicit_tab_close_does_not_close_the_active_tab() {
     let mut app = command_test_app();
     app.add_plugins((TabPlugin, crate::archive::ArchivePlugin))
-        .init_resource::<BinIpcEventRawChannel>()
-        .add_message::<TabLayoutSpawnRequest>()
         .init_resource::<ClosedTabs>()
         .add_observer(record_closed);
     let webview = app.world_mut().spawn_empty().id();
@@ -673,9 +670,7 @@ fn stale_explicit_tab_close_does_not_close_the_active_tab() {
 #[test]
 fn tab_create_event_targets_its_origin_window_space() {
     let mut app = command_test_app();
-    app.add_plugins(TabPlugin)
-        .init_resource::<BinIpcEventRawChannel>()
-        .add_message::<TabLayoutSpawnRequest>();
+    app.add_plugins(TabPlugin);
     let first_window = app.world_mut().spawn_empty().id();
     let second_window = app.world_mut().spawn_empty().id();
     let first_root = app
@@ -732,9 +727,7 @@ fn tab_create_event_targets_its_origin_window_space() {
 #[test]
 fn tabs_reorder_event_moves_the_source_to_the_requested_index() {
     let mut app = command_test_app();
-    app.add_plugins(TabPlugin)
-        .init_resource::<BinIpcEventRawChannel>()
-        .add_message::<TabLayoutSpawnRequest>();
+    app.add_plugins(TabPlugin);
     let webview = app.world_mut().spawn_empty().id();
     let space = app.world_mut().spawn(crate::space::Space).id();
     let first = app
@@ -837,8 +830,6 @@ fn page_close_command_on_active_rightmost_activates_left_neighbor() {
         crate::archive::ArchivePlugin,
         crate::active::ActivePlugin,
     ))
-    .init_resource::<BinIpcEventRawChannel>()
-    .add_message::<TabLayoutSpawnRequest>()
     .add_message::<CloseTabRequest>();
 
     let webview = app.world_mut().spawn_empty().id();
@@ -895,8 +886,6 @@ fn tab_next_activates_and_reveals_target_in_a_single_update() {
         TabPlugin,
         crate::presentation::PresentationPlugin,
     ))
-    .init_resource::<BinIpcEventRawChannel>()
-    .add_message::<TabLayoutSpawnRequest>()
     .add_message::<PageOpenRequest>();
 
     app.world_mut()

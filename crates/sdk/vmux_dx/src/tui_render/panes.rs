@@ -1,8 +1,7 @@
-use vmux_tui_dom::{Theme, ThemePreset};
-
 use super::{
     CockpitAction, CockpitPanel, CockpitProfile, CockpitSelection, CockpitWorktree, TerminalMode,
 };
+use crate::tui_theme::{TextMeasure, Theme, ThemeFrame, ThemePreset, ThemeSurface};
 
 pub(super) struct SideSheetPane<'a> {
     pub(super) mode: TerminalMode,
@@ -32,7 +31,7 @@ impl SideSheetPane<'_> {
                 )
             })
             .unwrap_or(("workspace", "current checkout".into()));
-        rows.push(theme.space_header_row(space_name, false, inner));
+        rows.push(ThemeFrame(theme).space_header_row(space_name, false, inner));
         rows.push(format!("   {}", theme.muted(&space_meta)));
         rows.push(String::new());
         let spaces_head = if focused {
@@ -65,7 +64,7 @@ impl SideSheetPane<'_> {
             };
             let line = format!(" {dot} {name}{suffix}");
             if selected && focused {
-                rows.push(theme.surface_row(&line, inner));
+                rows.push(ThemeSurface(theme).surface_row(&line, inner));
             } else {
                 rows.push(line);
             }
@@ -87,7 +86,7 @@ impl SideSheetPane<'_> {
             "Appearance",
             panel == CockpitPanel::Themes,
         );
-        theme.sidebar_column(&rows, width, height, focused)
+        ThemeFrame(theme).sidebar_column(&rows, width, height, focused)
     }
 }
 
@@ -114,7 +113,7 @@ impl SideSheetSection {
             }
         );
         if active {
-            rows.push(theme.surface_row(&line, self.inner));
+            rows.push(ThemeSurface(theme).surface_row(&line, self.inner));
         } else {
             rows.push(line);
         }
@@ -167,7 +166,7 @@ impl SpacesPane<'_> {
             };
             let line = format!(" {cursor} {dot} {name}{suffix}");
             if selected {
-                rows.push(theme.surface_row(&line, inner));
+                rows.push(ThemeSurface(theme).surface_row(&line, inner));
             } else {
                 rows.push(line);
             }
@@ -211,7 +210,7 @@ impl ActionsPane {
             };
             let line = format!(" {cursor} {glyph} {label}");
             if selected {
-                rows.push(theme.surface_row(&line, inner));
+                rows.push(ThemeSurface(theme).surface_row(&line, inner));
             } else {
                 rows.push(line);
             }
@@ -258,7 +257,7 @@ impl ActionsPane {
                 theme.muted("run/quit")
             )
         };
-        Theme::truncate_ellipsis(&text, width)
+        TextMeasure(&text).truncate_ellipsis(width)
     }
 }
 
@@ -331,9 +330,9 @@ impl InspectorPane<'_> {
             } else {
                 theme.muted(preset.id())
             };
-            let line = format!(" {cursor} {}  {name}", theme.swatches(preset));
+            let line = format!(" {cursor} {}  {name}", ThemeSurface(theme).swatches(preset));
             if selected {
-                rows.push(theme.surface_row(&line, inner));
+                rows.push(ThemeSurface(theme).surface_row(&line, inner));
             } else {
                 rows.push(line);
             }

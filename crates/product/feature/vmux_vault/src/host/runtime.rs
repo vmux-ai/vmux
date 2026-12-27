@@ -485,6 +485,7 @@ impl VaultSnapshot {
 #[cfg(test)]
 mod tests {
     use vmux_ecs::time::Clock;
+    use vmux_ecs::time::TimePlugin;
     use vmux_ecs::watch::{FileWatchEvent, FileWatchEventKind};
     use vmux_test::{TestDriver, TestJobWake};
 
@@ -536,6 +537,7 @@ mod tests {
         let mut app = App::new();
         app.insert_resource(clock.clone())
             .add_plugins((
+                TimePlugin,
                 FileWatchPlugin,
                 DeadlinePlugin::<VaultAutoSyncDebounce>::default(),
             ))

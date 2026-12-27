@@ -402,6 +402,7 @@ mod tests {
     use super::*;
     use bevy_ecs::system::RunSystemOnce;
     use vmux_ecs::EntityTarget;
+    use vmux_ecs::time::TimePlugin;
 
     struct Fixture {
         app: App,
@@ -411,7 +412,7 @@ mod tests {
     impl Fixture {
         fn new() -> Self {
             let mut app = App::new();
-            app.add_plugins((vmux_ecs::OperationPlugin, ApprovalPlugin));
+            app.add_plugins((TimePlugin, vmux_ecs::OperationPlugin, ApprovalPlugin));
             app.update();
             let file = app
                 .world_mut()

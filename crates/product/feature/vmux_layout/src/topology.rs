@@ -82,8 +82,10 @@ fn select(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use bevy_ecs::system::SystemState;
+    use vmux_ecs::time::TimePlugin;
+
+    use super::*;
 
     struct Fixture {
         app: App,
@@ -98,7 +100,11 @@ mod tests {
     impl Fixture {
         fn new() -> Self {
             let mut app = App::new();
-            app.add_plugins((vmux_ecs::PrimitivesPlugin, LayoutPlugin { runtime: false }));
+            app.add_plugins((
+                TimePlugin,
+                vmux_ecs::PrimitivesPlugin,
+                LayoutPlugin { runtime: false },
+            ));
             let root = app.world_mut().spawn(Name::new("First root")).id();
             let other = app.world_mut().spawn(Name::new("Second root")).id();
             let split = app

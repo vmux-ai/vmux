@@ -2,6 +2,7 @@ use bevy::ecs::relationship::Relationship;
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 use vmux_ecs::LastActivatedAt;
+use vmux_ecs::time::TimePlugin;
 use vmux_ecs::{Active, PageOpenRequest, PageOpenTarget};
 
 use crate::LauncherDismissRequest;
@@ -19,6 +20,7 @@ fn closing_last_stack_keeps_tab_workspace_without_hiding_the_current_page() {
     let mut app = App::new();
     app.add_plugins((
         MinimalPlugins,
+        TimePlugin,
         StackPlugin,
         crate::archive::ArchivePlugin,
         crate::presentation::PresentationPlugin,

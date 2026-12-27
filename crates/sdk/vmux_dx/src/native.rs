@@ -272,7 +272,6 @@ impl NativeWeb {
         Ok(())
     }
 
-    #[cfg(not(feature = "demo"))]
     pub(crate) fn run_demo_delegate(&self, args: &[OsString]) -> Result<()> {
         if !self
             .0

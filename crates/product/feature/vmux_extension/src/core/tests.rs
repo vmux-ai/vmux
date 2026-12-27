@@ -1,6 +1,7 @@
 use super::*;
 use bevy_ecs::system::SystemState;
 use vmux_ecs::OperationState;
+use vmux_ecs::time::TimePlugin;
 
 const PACKAGE_ID: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 
@@ -13,7 +14,7 @@ struct Fixture {
 impl Fixture {
     fn new() -> Self {
         let mut app = App::new();
-        app.add_plugins((vmux_ecs::OperationPlugin, CorePlugin));
+        app.add_plugins((TimePlugin, vmux_ecs::OperationPlugin, CorePlugin));
         let mut index = Index::default();
         let mut entry = ExtEntry {
             id: PACKAGE_ID.into(),

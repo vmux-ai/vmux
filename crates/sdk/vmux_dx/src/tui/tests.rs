@@ -170,7 +170,7 @@ fn lock_wait_stays_silent_when_fast_and_tracks_contention_after_threshold() {
 fn compact_path_fits_long_target_paths() {
     let long = Path::new("/Users/example/.vmux/projects/github.com/vmux-ai/vmux/.vmux/cargo");
     let compact = crate::tui_render::CompactPath(long).fit(28);
-    assert!(vmux_tui_dom::Theme::display_width(&compact) <= 28);
+    assert!(crate::tui_theme::TextMeasure(&compact).display_width() <= 28);
     assert!(compact.ends_with("cargo"));
 }
 
