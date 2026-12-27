@@ -89,6 +89,8 @@ pub use vmux_query as query;
 pub use vmux_quic as quic;
 #[cfg(feature = "runner")]
 pub use vmux_runner as runner;
+#[cfg(feature = "secret")]
+pub use vmux_secret as secret;
 #[cfg(feature = "shell")]
 pub use vmux_shell as shell;
 #[cfg(feature = "store")]

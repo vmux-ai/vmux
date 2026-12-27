@@ -111,6 +111,7 @@ Run any primitive visualizer with `vmux example <name>`.
 | `query` | [`examples/primitives/query.rs`](https://github.com/vmux-ai/vmux/blob/main/examples/primitives/query.rs) | Headless SWR cache and entity-bound `QuerySubscription<Q>` lifecycle via `vmux_query`. |
 | `ui_state_plugins` | [`examples/primitives/ui_state_plugins.rs`](https://github.com/vmux-ai/vmux/blob/main/examples/primitives/ui_state_plugins.rs) | Canonical ECS `ToastPlugin` and `TabsPlugin` projected to Dioxus UI via `UiState`. |
 | `deeplink` | [`examples/primitives/deeplink.rs`](https://github.com/vmux-ai/vmux/blob/main/examples/primitives/deeplink.rs) | Declarative `UrlScheme` & `FileAssociation` routing, single-instance handoff, and OS manifest generation via `DeepLinkPlugin`. |
+| `secret` | [`examples/primitives/secret.rs`](https://github.com/vmux-ai/vmux/blob/main/examples/primitives/secret.rs) | Cross-platform OS keychain and deterministic `SecretPlugin::memory()` CRUD lifecycle via `vmux_secret`. |
 
 ## Containers
 

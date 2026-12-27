@@ -82,6 +82,7 @@ notify = ["ecs", "jobs", "dep:vmux_notify"]
 tray = ["ecs", "dep:vmux_tray"]
 bridge = ["ecs", "dep:vmux_bridge"]
 db = ["ecs", "dep:vmux_db"]
+secret = ["ecs", "dep:vmux_secret"]
 typegen = ["dep:vmux_typegen"]
 
 [dependencies]
@@ -123,6 +124,7 @@ vmux_project = { version = "=0.0.35", path = "../vmux_project", default-features
 vmux_query = { version = "=0.0.35", path = "../vmux_query", optional = true }
 vmux_quic = { version = "=0.0.35", path = "../vmux_quic", optional = true }
 vmux_runner = { version = "=0.0.35", path = "../vmux_runner", optional = true }
+vmux_secret = { version = "=0.0.35", path = "../vmux_secret", optional = true }
 vmux_shell = { version = "=0.0.35", path = "../vmux_shell", optional = true }
 vmux_store = { version = "=0.0.35", path = "../vmux_store", optional = true }
 vmux_syntax = { version = "=0.0.35", path = "../vmux_syntax", optional = true }

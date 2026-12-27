@@ -3,7 +3,7 @@ pub mod counter;
 
 pub const STYLESHEET: &str = include_str!(concat!(env!("OUT_DIR"), "/tailwind.css"));
 
-pub const EXAMPLES: &[&str] = &["tui"];
+pub const EXAMPLES: &[&str] = &["tui", "secret"];
 
 pub const FEATURE_EXAMPLES: &[(&str, &str)] = &[
     ("window", "desktop_counter"),

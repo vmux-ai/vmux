@@ -204,6 +204,16 @@ pub use vmux_query::{
 };
 #[cfg(feature = "runner")]
 pub use vmux_runner::{HeadlessRunnerPlugin, TokioRuntime};
+#[cfg(feature = "secret")]
+pub use vmux_secret::{
+    Backend as SecretBackend, BackendKind as SecretBackendKind, DefaultStore as DefaultSecretStore,
+    DeleteRequest as DeleteSecretRequest, Deleted as SecretDeleted, Failed as SecretFailed,
+    GetRequest as GetSecretRequest, Key as SecretKey, Loaded as SecretLoaded,
+    MemoryEntries as MemorySecrets, Operation as SecretOperation,
+    OperationKind as SecretOperationKind, Outcome as SecretOutcome,
+    OutcomeKind as SecretOutcomeKind, SecretError, SecretPlugin, SecretSet,
+    SetRequest as SetSecretRequest, Stored as SecretStored, Value as SecretValue,
+};
 #[cfg(feature = "shell")]
 pub use vmux_shell::{
     AllowedUrlSchemes, DeepLinkError, DeepLinkIngress, DeepLinkReceived, DeepLinkRejected,
