@@ -358,6 +358,7 @@ fn legacy_path_candidates(path: &str) -> Vec<String> {
         ("crates/sdk/", "crates/product/feature/"),
         ("crates/sdk/", "crates/util/"),
         ("crates/sdk/", "crates/feature/"),
+        ("crates/product/app/", "crates/product/"),
         ("crates/product/app/", "crates/app/"),
         ("crates/product/feature/", "crates/feature/"),
         ("crates/product/", "crates/util/"),

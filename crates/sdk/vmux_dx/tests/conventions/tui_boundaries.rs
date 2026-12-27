@@ -24,7 +24,7 @@ const ALLOWED_TUI_VMUX_APP_FEATURES: &[&str] = &[];
 #[test]
 fn vmux_tui_forbids_cef_and_desktop_deps_and_freezes_product_deps() {
     let root = Workspace::current().0;
-    let manifest_path = root.join("crates/product/vmux_tui/Cargo.toml");
+    let manifest_path = root.join("crates/product/app/vmux_tui/Cargo.toml");
     let content = fs::read_to_string(&manifest_path).expect("read vmux_tui/Cargo.toml");
     let product_crates = collect_product_crate_names(&root.join("crates/product"));
     let allowed_deps: BTreeSet<String> = ALLOWED_TUI_PRODUCT_DEPS
@@ -54,11 +54,11 @@ fn vmux_tui_forbids_cef_and_desktop_deps_and_freezes_product_deps() {
 #[test]
 fn vmux_tui_sources_do_not_reference_cef_or_layout_cef() {
     let root = Workspace::current().0;
-    let src_dir = root.join("crates/product/vmux_tui/src");
+    let src_dir = root.join("crates/product/app/vmux_tui/src");
     let violations = collect_forbidden_source_tokens(&root, &src_dir);
     assert!(
         violations.is_empty(),
-        "crates/product/vmux_tui/src must not reference CEF or desktop LayoutCef internals:\n{}",
+        "crates/product/app/vmux_tui/src must not reference CEF or desktop LayoutCef internals:\n{}",
         violations.join("\n")
     );
 }
@@ -84,7 +84,7 @@ fn tui_boundary_guard_rejects_cef_new_product_deps_stale_entries_and_new_app_fea
 
     let clean = r#"
 [package]
-name = "vmux_tui_app"
+name = "vmux_tui"
 
 [dependencies]
 vmux_app = { path = "../vmux_app", features = ["ecs", "layout"] }
@@ -97,7 +97,7 @@ vmux_ecs = { path = "../../sdk/vmux_ecs" }
 
     let regressed = r#"
 [package]
-name = "vmux_tui_app"
+name = "vmux_tui"
 
 [dependencies]
 bevy_cef = { workspace = true }
@@ -113,7 +113,7 @@ vmux_editor = { path = "../feature/vmux_editor" }
 
     let shrunk = r#"
 [package]
-name = "vmux_tui_app"
+name = "vmux_tui"
 
 [dependencies]
 vmux_app = { path = "../vmux_app", features = ["ecs"] }
@@ -282,7 +282,7 @@ fn collect_vmux_app_features_from_table(
 fn collect_product_crate_names(dir: &Path) -> BTreeSet<String> {
     let mut names = BTreeSet::new();
     visit_product_manifests(dir, &mut names);
-    names.remove("vmux_tui_app");
+    names.remove("vmux_tui");
     names
 }
 

@@ -1,4 +1,4 @@
-crates/product/vmux_tui/src/frame.rs::TuiFrameMut
+crates/product/app/vmux_tui/src/frame.rs::TuiFrameMut
 crates/sdk/vmux_demo/src/demo/scheduler.rs::DemoRunFinisher
 crates/sdk/vmux_dx/src/debug.rs::IoWriter
 crates/sdk/vmux_ecs/src/layout/space.rs::SpaceOfPane

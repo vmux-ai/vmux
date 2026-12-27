@@ -9866,7 +9866,7 @@ dependencies = [
  "vmux_test",
  "vmux_tool",
  "vmux_transport",
- "vmux_tui_app",
+ "vmux_tui",
  "vmux_tui_dom",
 ]
 
@@ -10050,7 +10050,7 @@ dependencies = [
  "vmux_test",
  "vmux_tool",
  "vmux_tray",
- "vmux_tui_app",
+ "vmux_tui",
  "vmux_update",
  "vmux_window",
 ]
@@ -10229,7 +10229,7 @@ dependencies = [
  "vmux_app",
  "vmux_ecs",
  "vmux_sdk",
- "vmux_tui_app",
+ "vmux_tui",
  "vmux_tui_dom",
 ]
 
@@ -11507,7 +11507,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "vmux_tui_app"
+name = "vmux_tui"
 version = "0.0.35"
 dependencies = [
  "ab_glyph",

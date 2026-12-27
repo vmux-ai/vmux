@@ -4,7 +4,7 @@ use std::path::Path;
 use super::Workspace;
 
 const ALLOWED_LAYOUT_DEPENDENTS: &[&str] =
-    &["vmux_app", "vmux_browser", "vmux_desktop", "vmux_tui_app"];
+    &["vmux_app", "vmux_browser", "vmux_desktop", "vmux_tui"];
 
 const ALLOWED_LAYOUT_SIBLING_FEATURE_DEPS: &[&str] = &[];
 

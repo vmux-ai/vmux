@@ -511,7 +511,7 @@
                 "crates/product/feature/vmux_terminal/src/ui",
                 "crates/sdk/vmux_git/src/ui",
                 "crates/product/feature/vmux_editor/src/ui",
-                "crates/product/vmux_tui/src",
+                "crates/product/app/vmux_tui/src",
             ],
             seed_note: None,
             bookmarks: [],

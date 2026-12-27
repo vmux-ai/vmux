@@ -16,7 +16,7 @@ const FEATURE_UNIFICATION_ALLOWLIST: &[(&str, &str)] = &[
     ("vmux_inspect", "bevy_utils"),
     ("vmux_mobile", "objc2-quartz-core"),
     ("vmux_browser", "objc2-quartz-core"),
-    ("vmux_tui_app", "objc2-quartz-core"),
+    ("vmux_tui", "objc2-quartz-core"),
     ("vmux_window", "objc2-quartz-core"),
 ];
 

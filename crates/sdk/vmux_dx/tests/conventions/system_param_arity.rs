@@ -584,11 +584,16 @@ fn has_base_entry(entry: &str, current: &BTreeSet<String>, base: &BTreeSet<Strin
     if base.contains(entry) {
         return true;
     }
-    let Some(rest) = entry.strip_prefix("crates/sdk/") else {
-        return false;
-    };
-    for old_prefix in ["crates/product/", "crates/product/feature/"] {
-        let old_entry = format!("{old_prefix}{rest}");
+    if let Some(rest) = entry.strip_prefix("crates/sdk/") {
+        for old_prefix in ["crates/product/", "crates/product/feature/"] {
+            let old_entry = format!("{old_prefix}{rest}");
+            if !current.contains(&old_entry) && base.contains(&old_entry) {
+                return true;
+            }
+        }
+    }
+    if let Some(rest) = entry.strip_prefix("crates/product/app/") {
+        let old_entry = format!("crates/product/{rest}");
         if !current.contains(&old_entry) && base.contains(&old_entry) {
             return true;
         }
