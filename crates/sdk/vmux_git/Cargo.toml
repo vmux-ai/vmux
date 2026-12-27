@@ -58,7 +58,7 @@ rkyv = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 sha2 = "0.10"
-syntect = { workspace = true, optional = true }
+syntect = { workspace = true, features = ["parsing", "dump-load", "regex-fancy"], optional = true }
 tempfile = { version = "3", optional = true }
 tracing = { version = "0.1", optional = true }
 url = { workspace = true }

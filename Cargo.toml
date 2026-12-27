@@ -126,7 +126,7 @@ quinn = { version = "0.11", default-features = false, features = [
 rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
 rcgen = "0.14"
 ring = "0.17"
-syntect = { version = "5", default-features = false, features = ["parsing", "dump-load", "regex-fancy"] }
+syntect = { version = "5", default-features = false }
 vmux_hotkey = { version = "=0.0.35", path = "crates/sdk/vmux_hotkey" }
 vmux_shell = { version = "=0.0.35", path = "crates/sdk/vmux_shell" }
 vmux_flag = { version = "=0.0.35", path = "crates/sdk/vmux_flag" }
