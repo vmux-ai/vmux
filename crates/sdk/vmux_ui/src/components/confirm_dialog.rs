@@ -4,6 +4,12 @@ use crate::components::alert_dialog::{
 };
 use crate::components::button::{Button, ButtonSize, ButtonVariant};
 use crate::i18n::translate;
+#[cfg(feature = "tui")]
+use crate::primitives::{Modal, Row, Text};
+#[cfg(feature = "tui")]
+use crate::surface::{
+    Renderer, SemanticTone, SurfaceJustify, SurfaceKeyCode, SurfaceKeyEvent, use_renderer,
+};
 use dioxus::prelude::*;
 
 #[component]
@@ -42,6 +48,57 @@ pub fn ConfirmDialog(
     } else {
         ButtonVariant::Primary
     };
+
+    #[cfg(feature = "tui")]
+    if use_renderer() == Renderer::Tui {
+        return rsx! {
+            Modal {
+                id: Some("confirm-dialog".to_string()),
+                backdrop: true,
+                on_key: move |key: SurfaceKeyEvent| {
+                    if key.code == SurfaceKeyCode::Escape {
+                        on_cancel.call(());
+                    } else if key.code == SurfaceKeyCode::Enter {
+                        on_confirm.call(());
+                    }
+                },
+                Text {
+                    text: title,
+                    tone: if destructive {
+                        SemanticTone::Warning
+                    } else {
+                        SemanticTone::Default
+                    },
+                    bold: true,
+                }
+                if !description.is_empty() {
+                    Text {
+                        text: description,
+                        tone: SemanticTone::Muted,
+                    }
+                }
+                {children}
+                Row {
+                    gap: 1,
+                    justify: SurfaceJustify::End,
+                    Button {
+                        id: "confirm-dialog-cancel",
+                        variant: cancel_variant,
+                        size: button_size,
+                        on_press: move |()| on_cancel.call(()),
+                        "{cancel_text}"
+                    }
+                    Button {
+                        id: "confirm-dialog-accept",
+                        variant: confirm_variant,
+                        size: button_size,
+                        on_press: move |()| on_confirm.call(()),
+                        "{confirm_text}"
+                    }
+                }
+            }
+        };
+    }
 
     rsx! {
         AlertDialogRoot {

@@ -4,6 +4,13 @@ use crate::components::button::{Button, ButtonSize, ButtonVariant};
 use crate::components::input::{Input, InputGroup, InputSize};
 use crate::i18n::translate;
 use crate::icon::{LineIcon, LineIconView};
+#[cfg(feature = "tui")]
+use crate::primitives::{Column, Row, Text, TextInput};
+#[cfg(feature = "tui")]
+use crate::surface::{
+    Renderer, SurfaceBorder, SurfaceInsets, SurfaceJustify, SurfaceRole, SurfaceSize,
+    SurfaceTextChange, use_renderer,
+};
 use dioxus::prelude::*;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -105,6 +112,23 @@ pub fn CollectionToolbar(
         }),
         (None, None) => None,
     };
+
+    #[cfg(feature = "tui")]
+    if use_renderer() == Renderer::Tui {
+        return rsx! {
+            TuiCollectionToolbar {
+                toolbar_label: resolved_toolbar_label,
+                search_query,
+                search_placeholder: resolved_placeholder,
+                on_search_change,
+                filters,
+                on_toggle_filter,
+                on_clear_filters,
+                summary,
+                trailing,
+            }
+        };
+    }
 
     rsx! {
         div {
@@ -275,6 +299,102 @@ pub fn CollectionToolbar(
                             variant: ButtonVariant::Ghost,
                             onclick: move |_| clear_sel.call(()),
                             {translate("common-close")}
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[cfg(feature = "tui")]
+#[component]
+fn TuiCollectionToolbar(
+    toolbar_label: String,
+    search_query: String,
+    search_placeholder: String,
+    on_search_change: Option<EventHandler<String>>,
+    filters: Vec<FilterChip>,
+    on_toggle_filter: Option<EventHandler<String>>,
+    on_clear_filters: Option<EventHandler<()>>,
+    summary: Option<CollectionSummary>,
+    trailing: Option<Element>,
+) -> Element {
+    let has_active_filter = filters.iter().any(|chip| chip.active);
+    rsx! {
+        Column {
+            width: SurfaceSize::Fill,
+            role: SurfaceRole::Header,
+            border: SurfaceBorder::Single,
+            padding: SurfaceInsets::from((1, 0)),
+            Row {
+                width: SurfaceSize::Fill,
+                gap: 1,
+                justify: SurfaceJustify::SpaceBetween,
+                Text {
+                    text: toolbar_label,
+                    bold: true,
+                }
+                if let Some(search_handler) = on_search_change {
+                    TextInput {
+                        id: Some("collection-toolbar-search".to_string()),
+                        value: search_query,
+                        placeholder: search_placeholder,
+                        flex_grow: 1.0,
+                        on_change: move |change: SurfaceTextChange| {
+                            search_handler.call(change.value);
+                        },
+                    }
+                }
+                if let Some(counts) = summary {
+                    Badge {
+                        tone: Some(BadgeTone::Neutral),
+                        "{counts.badge_text()}"
+                    }
+                }
+                if let Some(trailing_el) = trailing {
+                    Row {
+                        gap: 1,
+                        {trailing_el}
+                    }
+                }
+            }
+            if !filters.is_empty() {
+                Row {
+                    gap: 1,
+                    for chip in filters {
+                        {
+                            let chip_id = chip.id.clone();
+                            let label = match chip.count {
+                                Some(count) => format!("{} ({count})", chip.label),
+                                None => chip.label,
+                            };
+                            rsx! {
+                                Button {
+                                    key: "{chip.id}",
+                                    variant: if chip.active {
+                                        ButtonVariant::Primary
+                                    } else {
+                                        ButtonVariant::Ghost
+                                    },
+                                    active: chip.active,
+                                    on_press: move |()| {
+                                        if let Some(handler) = on_toggle_filter {
+                                            handler.call(chip_id.clone());
+                                        }
+                                    },
+                                    "{label}"
+                                }
+                            }
+                        }
+                    }
+                    if has_active_filter {
+                        if let Some(clear_handler) = on_clear_filters {
+                            Button {
+                                variant: ButtonVariant::Ghost,
+                                on_press: move |()| clear_handler.call(()),
+                                {translate("common-reset")}
+                            }
                         }
                     }
                 }

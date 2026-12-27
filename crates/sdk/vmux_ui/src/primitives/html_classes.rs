@@ -20,42 +20,6 @@ impl From<TextToneClass> for &'static str {
     }
 }
 
-pub(super) struct BadgeToneClass(pub(super) SemanticTone);
-
-impl From<BadgeToneClass> for &'static str {
-    fn from(BadgeToneClass(tone): BadgeToneClass) -> Self {
-        match tone {
-            SemanticTone::Default => "bg-secondary text-secondary-foreground",
-            SemanticTone::Muted => "bg-muted text-muted-foreground",
-            SemanticTone::Primary => "bg-primary text-primary-foreground",
-            SemanticTone::Accent => "bg-accent text-accent-foreground",
-            SemanticTone::Success => "bg-success/15 text-success",
-            SemanticTone::Warning => "bg-warning/15 text-warning",
-            SemanticTone::Destructive => "bg-destructive/15 text-destructive",
-            SemanticTone::Info => "bg-info/15 text-info",
-        }
-    }
-}
-
-pub(super) struct ButtonToneClass(pub(super) SemanticTone);
-
-impl From<ButtonToneClass> for &'static str {
-    fn from(ButtonToneClass(tone): ButtonToneClass) -> Self {
-        match tone {
-            SemanticTone::Default => "bg-secondary text-secondary-foreground hover:bg-secondary/80",
-            SemanticTone::Muted => "bg-muted text-muted-foreground hover:bg-muted/80",
-            SemanticTone::Primary => "bg-primary text-primary-foreground hover:bg-primary/90",
-            SemanticTone::Accent => "bg-accent text-accent-foreground hover:bg-accent/80",
-            SemanticTone::Success => "bg-success/15 text-success hover:bg-success/25",
-            SemanticTone::Warning => "bg-warning/15 text-warning hover:bg-warning/25",
-            SemanticTone::Destructive => {
-                "bg-destructive text-destructive-foreground hover:bg-destructive/90"
-            }
-            SemanticTone::Info => "bg-info/15 text-info hover:bg-info/25",
-        }
-    }
-}
-
 pub(super) struct RoleSurfaceClass(pub(super) SurfaceRole);
 
 impl From<RoleSurfaceClass> for &'static str {
@@ -103,10 +67,10 @@ impl From<WrapClass> for &'static str {
     }
 }
 
-pub(super) struct StackClasses<'a>(pub(super) &'a SurfaceStyle);
+pub(super) struct ViewClasses<'a>(pub(super) &'a SurfaceStyle);
 
-impl From<StackClasses<'_>> for String {
-    fn from(StackClasses(style): StackClasses<'_>) -> Self {
+impl From<ViewClasses<'_>> for String {
+    fn from(ViewClasses(style): ViewClasses<'_>) -> Self {
         let mut classes = Vec::with_capacity(10);
         if style.hidden {
             classes.push("hidden");

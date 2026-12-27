@@ -5,6 +5,10 @@ pub use events::{
     SurfaceKeyCode, SurfaceKeyEvent, SurfaceKeyModifiers, SurfacePointerButton,
     SurfacePointerEvent, SurfacePointerKind, SurfaceTextChange, SurfaceWheelEvent,
 };
+pub use mount::{
+    PageComponent, PageComponentCatalog, PageMount, PageMountConfig, PageMountTarget,
+    PageRegistration, UiPagePlugin,
+};
 pub use spec::{SurfaceKind, SurfaceNodeSpec};
 pub use style::{
     Axis, SemanticTone, SurfaceAlign, SurfaceBorder, SurfaceInsets, SurfaceJustify,
@@ -17,6 +21,7 @@ pub use template::{
 };
 
 mod events;
+mod mount;
 mod spec;
 mod style;
 mod template;

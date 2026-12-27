@@ -4,7 +4,7 @@ use std::task::{Context, Poll, Waker};
 
 use dioxus_core::{Element, ElementId, VirtualDom};
 use vmux_ui::hooks::UiStateSnapshots;
-use vmux_ui::surface::Renderer;
+use vmux_ui::surface::{PageMountConfig, Renderer};
 use vmux_ui::transport::HostBinding;
 
 use crate::elements::NodeKind;
@@ -43,10 +43,12 @@ impl TuiDom {
     ) -> Self {
         let host = Rc::new(TuiPageHost::new(navigation_revision));
         let snapshots = UiStateSnapshots::default();
-        let dom = VirtualDom::new(component);
-        dom.provide_root_context(Renderer::Tui);
-        dom.provide_root_context(snapshots.clone());
-        dom.provide_root_context(HostBinding::from(TuiHostBinding(host.clone())));
+        let dom = VirtualDom::from(PageMountConfig {
+            component,
+            renderer: Renderer::Tui,
+            snapshots: snapshots.clone(),
+            host: Some(HostBinding::from(TuiHostBinding(host.clone()))),
+        });
         dom.provide_root_context(palette);
         Self {
             dom,

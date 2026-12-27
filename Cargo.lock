@@ -9870,6 +9870,7 @@ dependencies = [
  "vmux_feature",
  "vmux_page",
  "vmux_query",
+ "vmux_tui_dom",
  "vmux_ui",
 ]
 
@@ -10676,6 +10677,7 @@ dependencies = [
  "bevy_time",
  "bevy_window",
  "dioxus",
+ "dioxus-ssr",
  "rkyv",
  "serde",
  "tracing",
@@ -10688,6 +10690,7 @@ dependencies = [
  "vmux_page",
  "vmux_profile",
  "vmux_store",
+ "vmux_tui_dom",
  "vmux_ui",
 ]
 

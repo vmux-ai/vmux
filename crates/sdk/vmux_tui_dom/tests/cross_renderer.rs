@@ -4,15 +4,16 @@ use bevy_app::App;
 use bevy_ecs::prelude::*;
 use dioxus::prelude::*;
 use vmux_ecs::UiSurface;
-use vmux_tui_dom::prelude::*;
 use vmux_tui_dom::{
     CellGrid, ColorProfile, EncodedAnsiFrame, FrameDiffEncoder, GridLayout, HitTest, Osc52Sequence,
-    Palette, TerminalEnv, TerminalOptions, TuiHitMap, TuiSession, TuiTerminalInput,
+    Palette, TerminalEnv, TerminalOptions, TuiHitMap, TuiKeyCode, TuiKeyEvent, TuiKeyModifiers,
+    TuiMouseButton, TuiMouseEvent, TuiMouseKind, TuiPage, TuiPlugin, TuiSession, TuiTerminalInput,
 };
-use vmux_ui::primitives::{
-    ActionButton, Column, KeyHint, Row, ScrollBox, SurfaceBadge, SurfaceDivider, SurfaceModal,
-    SurfaceText, TextField,
-};
+use vmux_ui::components::badge::{Badge, BadgeTone};
+use vmux_ui::components::button::{Button, ButtonVariant};
+use vmux_ui::hooks::UiStateSnapshots;
+use vmux_ui::page::{PageMount, PageMountConfig, PageMountTarget, UiPagePlugin};
+use vmux_ui::primitives::{Column, Divider, KeyHint, Modal, Row, ScrollView, Text, TextInput};
 use vmux_ui::surface::{
     Renderer, SemanticTone, SurfaceBorder, SurfaceInsets, SurfaceKeyCode, SurfaceKeyEvent,
     SurfaceRole, SurfaceSize, SurfaceTextChange,
@@ -43,34 +44,34 @@ fn SharedWorkspacePage() -> Element {
             },
             Row {
                 gap: 1,
-                SurfaceBadge {
-                    label: "SHARED".to_string(),
-                    tone: SemanticTone::Primary,
+                Badge {
+                    tone: Some(BadgeTone::Primary),
+                    "SHARED"
                 }
-                SurfaceText {
+                Text {
                     text: format!("presses={} sub={} bg={}", count(), submitted(), bg_keys()),
                     tone: SemanticTone::Success,
                     bold: true,
                 }
             }
-            SurfaceDivider {}
+            Divider {}
             Row {
                 gap: 1,
-                ActionButton {
-                    id: Some("inc-btn".to_string()),
-                    label: "Increment".to_string(),
-                    tone: SemanticTone::Primary,
+                Button {
+                    id: "inc-btn",
+                    variant: ButtonVariant::Primary,
                     active: count() > 0,
                     on_press: move |()| count.set(count() + 1),
+                    "Increment"
                 }
-                ActionButton {
-                    id: Some("open-modal-btn".to_string()),
-                    label: "Open Modal".to_string(),
-                    tone: SemanticTone::Accent,
+                Button {
+                    id: "open-modal-btn",
+                    variant: ButtonVariant::Outline,
                     on_press: move |()| modal_open.set(true),
+                    "Open Modal"
                 }
             }
-            TextField {
+            TextInput {
                 id: Some("query-input".to_string()),
                 value: query(),
                 placeholder: "Type query...".to_string(),
@@ -78,17 +79,17 @@ fn SharedWorkspacePage() -> Element {
                 on_change: move |change: SurfaceTextChange| query.set(change.value),
                 on_submit: move |value: String| submitted.set(value),
             }
-            ScrollBox {
+            ScrollView {
                 height: SurfaceSize::Cells(2),
-                SurfaceText { text: "ScrollItem-0".to_string(), tone: SemanticTone::Info }
-                SurfaceText { text: "ScrollItem-1".to_string(), tone: SemanticTone::Muted }
+                Text { text: "ScrollItem-0".to_string(), tone: SemanticTone::Info }
+                Text { text: "ScrollItem-1".to_string(), tone: SemanticTone::Muted }
             }
             KeyHint {
                 shortcut: "Enter".to_string(),
                 label: "activate".to_string(),
             }
             if modal_open() {
-                SurfaceModal {
+                Modal {
                     id: Some("confirm-modal".to_string()),
                     backdrop: true,
                     on_key: move |key: SurfaceKeyEvent| {
@@ -96,16 +97,16 @@ fn SharedWorkspacePage() -> Element {
                             modal_open.set(false);
                         }
                     },
-                    SurfaceText {
+                    Text {
                         text: "MODAL DIALOG OPEN".to_string(),
                         tone: SemanticTone::Warning,
                         bold: true,
                     }
-                    ActionButton {
-                        id: Some("modal-close-btn".to_string()),
-                        label: "Dismiss".to_string(),
-                        tone: SemanticTone::Destructive,
+                    Button {
+                        id: "modal-close-btn",
+                        variant: ButtonVariant::Destructive,
                         on_press: move |()| modal_open.set(false),
+                        "Dismiss"
                     }
                 }
             }
@@ -195,7 +196,7 @@ fn same_shared_component_renders_to_html_dom_and_interactive_tui_cell_grid() {
     let after_click = render_tui_text(&mut app);
     assert!(
         after_click.contains("presses=1"),
-        "click must press ActionButton:\n{after_click}"
+        "click must press Button:\n{after_click}"
     );
 
     app.world_mut()
@@ -205,7 +206,7 @@ fn same_shared_component_renders_to_html_dom_and_interactive_tui_cell_grid() {
     let after_enter = render_tui_text(&mut app);
     assert!(
         after_enter.contains("presses=2"),
-        "Enter on focused ActionButton must press it:\n{after_enter}"
+        "Enter on focused Button must press it:\n{after_enter}"
     );
 
     let (input_col, input_row) = find_text_cell(&mut app, "init");
@@ -231,7 +232,7 @@ fn same_shared_component_renders_to_html_dom_and_interactive_tui_cell_grid() {
     let after_submit = render_tui_text(&mut app);
     assert!(
         after_submit.contains("sub=init!ok"),
-        "TextField input + submit must round-trip:\n{after_submit}"
+        "TextInput input + submit must round-trip:\n{after_submit}"
     );
 
     let (modal_btn_col, modal_btn_row) = find_text_cell(&mut app, "Open Modal");
@@ -247,7 +248,7 @@ fn same_shared_component_renders_to_html_dom_and_interactive_tui_cell_grid() {
     let with_modal = render_tui_text(&mut app);
     assert!(
         with_modal.contains("MODAL DIALOG OPEN"),
-        "SurfaceModal must open:\n{with_modal}"
+        "Modal must open:\n{with_modal}"
     );
 
     app.world_mut()
@@ -259,7 +260,7 @@ fn same_shared_component_renders_to_html_dom_and_interactive_tui_cell_grid() {
     let trapped = render_tui_text(&mut app);
     assert!(
         trapped.contains("MODAL DIALOG OPEN") && trapped.contains("bg=0"),
-        "SurfaceModal must trap keys away from background:\n{trapped}"
+        "Modal must trap keys away from background:\n{trapped}"
     );
 
     app.world_mut()
@@ -269,7 +270,7 @@ fn same_shared_component_renders_to_html_dom_and_interactive_tui_cell_grid() {
     let after_close = render_tui_text(&mut app);
     assert!(
         !after_close.contains("MODAL DIALOG OPEN"),
-        "Escape must close SurfaceModal:\n{after_close}"
+        "Escape must close Modal:\n{after_close}"
     );
     assert!(
         after_close.contains("bg=0"),
@@ -448,5 +449,56 @@ fn terminal_compatibility_detection_guards_legacy_terminals_and_no_color() {
     assert_eq!(
         Osc52Sequence::from(("copied", ghostty_opts.tmux)).0,
         "\x1bPtmux;\x1b\x1b]52;c;Y29waWVk\x07\x1b\\"
+    );
+}
+
+#[test]
+fn unified_ui_page_plugin_and_mount_bridge_into_tui_without_tui_page_boilerplate() {
+    let mut app = App::new();
+    app.add_plugins((
+        TuiPlugin::headless(80, 24).with_palette(Palette::default()),
+        UiPagePlugin::page("vmux://unified-demo/", "Unified", SharedWorkspacePage),
+    ));
+    app.world_mut()
+        .spawn(UiSurface::new("vmux://unified-demo/", "Unified", &[]));
+    app.update();
+    app.update();
+
+    let rendered = render_tui_text(&mut app);
+    assert!(
+        rendered.contains("SHARED") && rendered.contains("Increment"),
+        "PageRegistration must auto-mount into TUI:\n{rendered}"
+    );
+
+    let mut explicit_app = App::new();
+    explicit_app.add_plugins(TuiPlugin::headless(80, 24).with_palette(Palette::default()));
+    explicit_app.world_mut().spawn((
+        UiSurface::new("vmux://explicit-mount/", "Explicit", &[]),
+        PageMount {
+            renderer: Renderer::Tui,
+            mounted: false,
+        },
+        PageMountTarget(SharedWorkspacePage as fn() -> Element),
+    ));
+    explicit_app.update();
+    explicit_app.update();
+
+    let explicit_rendered = render_tui_text(&mut explicit_app);
+    assert!(
+        explicit_rendered.contains("SHARED") && explicit_rendered.contains("Open Modal"),
+        "PageMount must auto-mount into TUI:\n{explicit_rendered}"
+    );
+
+    let mut html_dom = VirtualDom::from(PageMountConfig {
+        component: SharedWorkspacePage,
+        renderer: Renderer::Html,
+        snapshots: UiStateSnapshots::default(),
+        host: None,
+    });
+    html_dom.rebuild_in_place();
+    let html = dioxus_ssr::render(&html_dom);
+    assert!(
+        html.contains("SHARED") && html.contains("<button"),
+        "{html}"
     );
 }

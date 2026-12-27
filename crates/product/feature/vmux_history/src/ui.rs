@@ -4,17 +4,20 @@ use crate::event::{
 };
 use crate::state::HistoryUiState;
 use dioxus::prelude::*;
+use vmux_ui::components::badge::{Badge, BadgeSize, BadgeTone};
 use vmux_ui::components::button::{Button, ButtonSize, ButtonVariant};
 use vmux_ui::components::collection_toolbar::CollectionToolbar;
 use vmux_ui::components::dialog::ConfirmDialog;
+use vmux_ui::components::empty_state::EmptyState;
+use vmux_ui::components::list_item::ListItem;
 use vmux_ui::components::page::{PageContent, PageShell};
-use vmux_ui::components::tooltip::Tooltip;
 use vmux_ui::components::virtual_list::{VirtualList, VirtualListRow, VirtualScrollAlign};
 use vmux_ui::favicon::Favicon;
 use vmux_ui::hooks::{send, use_theme, use_ui_state};
 use vmux_ui::i18n::{TranslationValue, translate, translate_with};
-use vmux_ui::icon::{LineIcon, LineIconView};
 use vmux_ui::platform::Platform;
+use vmux_ui::primitives::{Row, Text};
+use vmux_ui::surface::{SemanticTone, SurfaceInsets, SurfaceRole, SurfaceSize};
 
 const SECTION_ROW_HEIGHT: f64 = 34.0;
 const ENTRY_ROW_HEIGHT: f64 = 54.0;
@@ -71,13 +74,13 @@ pub fn Page() -> Element {
 fn HistoryToolbar(query: String, visible_count: usize, total_count: usize) -> Element {
     let trailing = rsx! {
         Button {
+            id: "history-clear-all",
             variant: ButtonVariant::Secondary,
             size: ButtonSize::Xs,
             disabled: visible_count == 0,
-            onclick: move |_| {
+            on_press: move |()| {
                 let _ = send(&HistoryClearConfirmRequest { open: true });
             },
-            LineIconView { icon: LineIcon::Trash, class: "size-3.5".to_string() }
             {translate("history-clear-all")}
         }
     };
@@ -128,8 +131,8 @@ fn HistoryVirtualList(snapshot: HistoryUiState, now_ms: i64, viewport_height: f6
     let row_count = rows.len();
     let selected_bits = snapshot.selected_url_bits;
     let empty = rsx! {
-        div { class: "rounded-xl bg-foreground/[0.025] p-6 text-xs text-muted-foreground",
-            {translate("common-no-results")}
+        EmptyState {
+            title: translate("common-no-results"),
         }
     };
 
@@ -183,9 +186,24 @@ fn HistoryVirtualList(snapshot: HistoryUiState, now_ms: i64, viewport_height: f6
 #[component]
 fn HistorySectionRow(label: String, count: usize) -> Element {
     rsx! {
-        header { class: "flex h-[34px] items-center gap-2 border-b border-border/50 bg-card/95 px-3 backdrop-blur-sm",
-            h2 { class: "text-[11px] font-medium uppercase tracking-[0.06em] text-muted-foreground", "{label}" }
-            span { class: "text-[10px] tabular-nums text-muted-foreground/55", "{count}" }
+        Row {
+            width: SurfaceSize::Fill,
+            role: SurfaceRole::Header,
+            padding: SurfaceInsets::from((1, 0)),
+            gap: 1,
+            class: "h-[34px] border-b border-border/50 bg-card/95 px-3 backdrop-blur-sm".to_string(),
+            Text {
+                text: label,
+                tone: SemanticTone::Muted,
+                bold: true,
+                class: "text-[11px] font-medium uppercase tracking-[0.06em]".to_string(),
+            }
+            Badge {
+                tone: Some(BadgeTone::Neutral),
+                size: BadgeSize::Xs,
+                class: "text-[10px] tabular-nums",
+                "{count}"
+            }
         }
     }
 }
@@ -196,23 +214,52 @@ fn HistoryEntryRow(entry: HistoryEntry, selected: bool) -> Element {
     let url_bits = entry.url_entity_bits;
     let focus_bits = entry.url_entity_bits;
     let delete_bits = entry.url_entity_bits;
-    let row_class = if selected {
-        "group flex h-[54px] cursor-pointer items-center gap-3 border-b border-border/50 bg-foreground/[0.06] px-3 transition-colors"
+    let title = if entry.title.is_empty() {
+        entry.url.clone()
     } else {
-        "group flex h-[54px] cursor-pointer items-center gap-3 border-b border-border/50 px-3 transition-colors hover:bg-foreground/[0.03]"
+        entry.title.clone()
+    };
+    let subtitle = (!entry.title.is_empty() && entry.title != entry.url).then(|| entry.url.clone());
+    let time = HistoryTimeline::format_time(entry.visit_created_at);
+    let leading = rsx! {
+        Favicon {
+            favicon_url: entry.favicon_url.clone(),
+            url: entry.url.clone(),
+            class: Some("size-4 shrink-0 rounded-sm object-contain".to_string()),
+            globe_class: Some("size-4 shrink-0 text-muted-foreground/75".to_string()),
+        }
+    };
+    let trailing = rsx! {
+        Button {
+            id: format!("history-delete-{delete_bits}"),
+            variant: ButtonVariant::Destructive,
+            size: ButtonSize::Xs,
+            class: "opacity-70 hover:opacity-100",
+            on_press: move |()| {
+                let _ = send(&HistoryDeleteRequest {
+                    url_entity_bits: delete_bits,
+                });
+            },
+            {translate("common-remove")}
+        }
     };
 
     rsx! {
-        div {
-            tabindex: "0",
-            aria_selected: selected,
-            class: "{row_class}",
-            onfocus: move |_| {
+        ListItem {
+            id: Some(format!("history-entry-{url_bits}")),
+            title,
+            subtitle,
+            meta: Some(time),
+            selected,
+            class: "h-[54px]".to_string(),
+            leading: Some(leading),
+            trailing: Some(trailing),
+            on_focus: move |()| {
                 let _ = send(&HistorySelectRequest {
                     url_entity_bits: Some(focus_bits),
                 });
             },
-            onclick: move |_| {
+            on_press: move |()| {
                 let _ = send(&HistorySelectRequest {
                     url_entity_bits: Some(url_bits),
                 });
@@ -221,43 +268,6 @@ fn HistoryEntryRow(entry: HistoryEntry, selected: bool) -> Element {
                     in_new_stack: true,
                 });
             },
-            div { class: "flex size-6 shrink-0 items-center justify-center",
-                Favicon {
-                    favicon_url: entry.favicon_url.clone(),
-                    url: entry.url.clone(),
-                    class: "size-4 shrink-0 rounded-sm object-contain".to_string(),
-                    globe_class: "size-4 shrink-0 text-muted-foreground/75".to_string(),
-                }
-            }
-            div { class: "flex min-w-0 flex-1 flex-col gap-0.5",
-                span { class: "truncate text-sm font-medium text-foreground",
-                    if entry.title.is_empty() { "{entry.url}" } else { "{entry.title}" }
-                }
-                if !entry.title.is_empty() && entry.title != entry.url {
-                    span { class: "truncate text-xs text-muted-foreground", "{entry.url}" }
-                }
-            }
-            span { class: "shrink-0 font-mono text-[10px] tabular-nums text-muted-foreground/70",
-                "{HistoryTimeline::format_time(entry.visit_created_at)}"
-            }
-            Tooltip { label: translate("common-remove"),
-                button {
-                    r#type: "button",
-                    class: "flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 hover:bg-destructive/10 hover:text-destructive",
-                    aria_label: format!(
-                        "{}: {}",
-                        translate("common-remove"),
-                        if entry.title.is_empty() { entry.url.as_str() } else { entry.title.as_str() },
-                    ),
-                    onclick: move |e: Event<MouseData>| {
-                        e.stop_propagation();
-                        let _ = send(&HistoryDeleteRequest {
-                            url_entity_bits: delete_bits,
-                        });
-                    },
-                    LineIconView { icon: LineIcon::X, class: "size-3.5".to_string() }
-                }
-            }
         }
     }
 }

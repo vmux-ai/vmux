@@ -1,5 +1,11 @@
 use crate::cn::cn;
 use crate::primitives::Attributes;
+#[cfg(feature = "tui")]
+use crate::primitives::{Row, Text};
+#[cfg(feature = "tui")]
+use crate::surface::{Renderer, SemanticTone, SurfaceInsets, SurfaceRole, use_renderer};
+#[cfg(feature = "tui")]
+use dioxus::core::AttributeValue;
 use dioxus::prelude::*;
 
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
@@ -101,6 +107,42 @@ pub fn Badge(
     #[props(extends = GlobalAttributes)] attributes: Vec<Attribute>,
     children: Element,
 ) -> Element {
+    #[cfg(feature = "tui")]
+    if use_renderer() == Renderer::Tui {
+        let id = attributes.iter().find_map(|attr| {
+            if attr.name == "id"
+                && let AttributeValue::Text(value) = &attr.value
+            {
+                Some(value.clone())
+            } else {
+                None
+            }
+        });
+        let mapped_tone = match tone {
+            None => SemanticTone::Default,
+            Some(BadgeTone::Neutral) => SemanticTone::Muted,
+            Some(BadgeTone::Primary) => SemanticTone::Primary,
+            Some(BadgeTone::Success) => SemanticTone::Success,
+            Some(BadgeTone::Warning) => SemanticTone::Warning,
+            Some(BadgeTone::Destructive) => SemanticTone::Destructive,
+            Some(BadgeTone::Info) => SemanticTone::Info,
+        };
+        return rsx! {
+            Row {
+                id,
+                role: SurfaceRole::Badge,
+                tone: mapped_tone,
+                padding: SurfaceInsets::from((1, 0)),
+                if dot {
+                    Text {
+                        text: "● ".to_string(),
+                        tone: mapped_tone,
+                    }
+                }
+                {children}
+            }
+        };
+    }
     let base = if let Some(tone) = tone {
         cn([
             "inline-flex shrink-0 items-center justify-center gap-1.5 rounded-full font-medium tracking-[-0.005em] transition-colors duration-150",

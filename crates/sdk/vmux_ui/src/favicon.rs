@@ -241,6 +241,8 @@ mod components {
     use super::FaviconSource;
     use crate::components::icon::Icon;
     use crate::platform::Platform;
+    #[cfg(feature = "tui")]
+    use crate::surface::{Renderer, use_renderer};
     use dioxus::prelude::*;
 
     const DEFAULT_FAVICON_CLASS: &str = "h-4 w-4 shrink-0 rounded-sm object-contain";
@@ -254,6 +256,10 @@ mod components {
         class: Option<String>,
         globe_class: Option<String>,
     ) -> Element {
+        #[cfg(feature = "tui")]
+        if use_renderer() == Renderer::Tui {
+            return VNode::empty();
+        }
         let img_class = class.unwrap_or_else(|| DEFAULT_FAVICON_CLASS.to_string());
         let globe_class = globe_class.unwrap_or_else(|| DEFAULT_GLOBE_CLASS.to_string());
         let src = FaviconSource::resolve(&favicon_url, &url);

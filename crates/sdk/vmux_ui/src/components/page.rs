@@ -1,15 +1,41 @@
+#[cfg(feature = "tui")]
+use crate::primitives::Column;
+use crate::surface::SurfaceKeyEvent;
+#[cfg(feature = "tui")]
+use crate::surface::{Renderer, SurfaceInsets, SurfaceRole, SurfaceSize, use_renderer};
 use dioxus::prelude::*;
 
 #[component]
 pub fn PageShell(
     children: Element,
+    #[props(default)] focusable: bool,
     #[props(default)] onkeydown: Option<EventHandler<KeyboardEvent>>,
+    #[props(default)] on_key: Option<EventHandler<SurfaceKeyEvent>>,
     #[props(extends = GlobalAttributes)] attributes: Vec<Attribute>,
 ) -> Element {
+    #[cfg(feature = "tui")]
+    if use_renderer() == Renderer::Tui {
+        return rsx! {
+            Column {
+                width: SurfaceSize::Fill,
+                height: SurfaceSize::Fill,
+                role: SurfaceRole::Canvas,
+                focusable,
+                on_key,
+                {children}
+            }
+        };
+    }
+    let has_tabindex = attributes.iter().any(|attr| attr.name == "tabindex");
+    let tab_index = (focusable && !has_tabindex).then_some("0");
     rsx! {
         main {
             class: "flex h-full w-full flex-col overflow-hidden bg-background text-foreground font-sans text-sm outline-none",
+            tabindex: tab_index,
             onkeydown: move |event| {
+                if let Some(handler) = &on_key {
+                    handler.call(SurfaceKeyEvent::from(event.data().as_ref()));
+                }
                 if let Some(handler) = &onkeydown {
                     handler.call(event);
                 }
@@ -92,6 +118,18 @@ pub fn PageContent(
     #[props(default)] class: String,
     #[props(default)] content_class: String,
 ) -> Element {
+    #[cfg(feature = "tui")]
+    if use_renderer() == Renderer::Tui {
+        return rsx! {
+            Column {
+                width: SurfaceSize::Fill,
+                height: SurfaceSize::Fill,
+                flex_grow: 1.0,
+                padding: SurfaceInsets::from((1, 0)),
+                {children}
+            }
+        };
+    }
     let class = if class.is_empty() {
         "min-h-0 flex-1 overflow-auto px-3 py-3 sm:px-5 sm:py-5".to_string()
     } else {

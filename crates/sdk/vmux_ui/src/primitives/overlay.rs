@@ -11,7 +11,7 @@ use crate::surface::{SurfaceBorder, SurfaceKeyEvent, SurfaceSize};
 use super::html_classes::BorderClass;
 
 #[component]
-pub fn SurfaceModal(
+pub fn Modal(
     #[props(default)] id: Option<String>,
     #[props(default = true)] backdrop: bool,
     #[props(default = SurfaceSize::Percent(60.0))] width: SurfaceSize,
