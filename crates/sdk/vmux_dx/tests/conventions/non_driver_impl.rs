@@ -358,6 +358,42 @@ fn list_base_crate_paths(crate_dir: &str) -> Vec<(String, String)> {
                 pairs.push((git_path.clone(), format!("{crate_dir}/{rest}")));
             }
         }
+        if crate_dir == "crates/sdk/vmux_dx" {
+            for (old_crate, sub_mod, inner_rename) in [
+                ("crates/sdk/vmux_ci", "ci", Some(("ci", "runtime"))),
+                (
+                    "crates/sdk/vmux_package",
+                    "package",
+                    Some(("package", "workflow")),
+                ),
+                ("crates/sdk/vmux_demo", "demo", Some(("demo", "run"))),
+                ("crates/sdk/vmux_typegen", "typegen", None),
+            ] {
+                let src_prefix = format!("{old_crate}/src/");
+                for git_path in tree {
+                    let Some(rest) = git_path.strip_prefix(&src_prefix) else {
+                        continue;
+                    };
+                    if !is_production_source_path(Path::new(git_path)) {
+                        continue;
+                    }
+                    let mapped = if rest == "lib.rs" {
+                        format!("crates/sdk/vmux_dx/src/{sub_mod}.rs")
+                    } else if old_crate == "crates/sdk/vmux_ci" && rest == "ci_main.rs" {
+                        "crates/sdk/vmux_dx/src/ci_main.rs".to_string()
+                    } else if let Some((old_inner, new_inner)) = inner_rename
+                        && (rest == format!("{old_inner}.rs")
+                            || rest.starts_with(&format!("{old_inner}/")))
+                    {
+                        let tail = rest.strip_prefix(old_inner).expect("inner prefix matches");
+                        format!("crates/sdk/vmux_dx/src/{sub_mod}/{new_inner}{tail}")
+                    } else {
+                        format!("crates/sdk/vmux_dx/src/{sub_mod}/{rest}")
+                    };
+                    pairs.push((git_path.clone(), mapped));
+                }
+            }
+        }
         if !pairs.is_empty() {
             return pairs;
         }

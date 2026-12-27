@@ -22,9 +22,6 @@ crates/product/vmux_browser/src/platform/fallback.rs|BrowserPlatform::Host
 crates/product/vmux_browser/src/platform/linux.rs|BrowserPlatform::Host
 crates/product/vmux_browser/src/platform/macos.rs|BrowserPlatform::Host
 crates/product/vmux_browser/src/platform/windows.rs|BrowserPlatform::Host
-crates/sdk/vmux_demo/src/platform/fallback.rs|DemoPlatform::Host
-crates/sdk/vmux_demo/src/platform/macos.rs|DemoPlatform::Host
-crates/sdk/vmux_demo/src/platform/unix.rs|DemoPlatform::Host
 crates/sdk/vmux_dialog/src/platform/linux.rs|DialogPlatform::Platform
 crates/sdk/vmux_dialog/src/platform/macos.rs|DialogPlatform::Platform
 crates/sdk/vmux_dialog/src/platform/other.rs|DialogPlatform::Platform

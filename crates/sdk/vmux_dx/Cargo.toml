@@ -1,6 +1,6 @@
 [package]
 name = "vmux_dx"
-description = "Product-agnostic ECS development CLI, packaging, and project tooling for Vmux Framework apps"
+description = "Product-agnostic ECS development CLI, CI, packaging, demo, typegen, and project tooling for Vmux Framework apps"
 version.workspace = true
 edition.workspace = true
 license = "MIT OR Apache-2.0"
@@ -13,6 +13,16 @@ exclude = ["lints/"]
 
 [features]
 default = ["development"]
+ci-runtime = [
+    "dep:bevy_app",
+    "dep:bevy_ecs",
+    "dep:globset",
+    "dep:libc",
+    "dep:vmux_ecs",
+    "dep:vmux_job",
+    "dep:yaml-rust2",
+    "vmux_feature/ecs",
+]
 development = [
     "ci-runtime",
     "dep:bevy_tasks",
@@ -20,43 +30,87 @@ development = [
     "dep:unicode-width",
     "dep:yaml-rust2",
 ]
-ci-runtime = [
-    "dep:bevy_app",
-    "dep:bevy_ecs",
-    "dep:libc",
-    "dep:vmux_ecs",
-    "dep:vmux_job",
-    "vmux_feature/ecs",
+ci = [
+    "development",
+    "dep:semver",
+]
+ci-syntax = [
+    "ci",
+    "dep:proc-macro2",
+    "dep:syn",
+]
+package = [
+    "development",
+    "dep:base64",
+    "dep:flate2",
+    "dep:minisign-verify",
+    "dep:semver",
+    "dep:tar",
+]
+demo = [
+    "ci-runtime",
+    "dep:base64",
+    "dep:flate2",
+    "dep:vmux_profile",
+]
+typegen = [
+    "dep:syn",
 ]
 runtime-cli = []
 
 [dependencies]
-vmux_feature = { version = "=0.0.35", path = "../vmux_feature", default-features = false, features = ["manifest"] }
-plist = { version = "1", optional = true }
+base64 = { workspace = true, optional = true }
 bevy_app = { workspace = true, optional = true }
 bevy_ecs = { workspace = true, optional = true }
 bevy_tasks = { workspace = true, optional = true }
-vmux_ecs = { version = "=0.0.35", path = "../vmux_ecs", features = ["cli"], optional = true }
-vmux_job = { version = "=0.0.35", path = "../vmux_job", optional = true }
-vmux_path = { version = "=0.0.35", path = "../vmux_path" }
-unicode-width = { version = "0.2", optional = true }
+flate2 = { workspace = true, optional = true }
+globset = { version = "0.4", optional = true }
+libc = { workspace = true, optional = true }
+minisign-verify = { workspace = true, optional = true }
+plist = { workspace = true, optional = true }
+proc-macro2 = { workspace = true, optional = true }
+ron = { workspace = true }
+semver = { workspace = true, optional = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
+sha2 = { workspace = true }
+syn = { workspace = true, optional = true }
+tar = { workspace = true, optional = true }
 toml = { workspace = true }
-ron = { workspace = true }
-sha2 = "0.10"
-libc = { version = "0.2", optional = true }
-yaml-rust2 = { version = "0.13", default-features = false, optional = true }
+unicode-width = { workspace = true, optional = true }
+vmux_ecs = { version = "=0.0.35", path = "../vmux_ecs", features = ["cli"], optional = true }
+vmux_feature = { version = "=0.0.35", path = "../vmux_feature", default-features = false, features = ["manifest"] }
+vmux_job = { version = "=0.0.35", path = "../vmux_job", optional = true }
+vmux_path = { version = "=0.0.35", path = "../vmux_path" }
+vmux_profile = { version = "=0.0.35", path = "../vmux_profile", optional = true }
+yaml-rust2 = { workspace = true, optional = true }
+
+[[bin]]
+name = "vmux-ci"
+path = "src/ci_main.rs"
+required-features = ["ci-runtime"]
+
+[[test]]
+name = "architecture"
+required-features = ["ci"]
+
+[[test]]
+name = "demo_templates"
+required-features = ["demo"]
+
+[[test]]
+name = "typegen"
+required-features = ["typegen"]
 
 [build-dependencies]
-libc = "0.2"
-sha2 = "0.10"
+libc = { workspace = true }
+sha2 = { workspace = true }
 
 [dev-dependencies]
-tempfile = "3"
+tempfile = { workspace = true }
 dioxus-rsx = "=0.7.9"
-proc-macro2 = { version = "1", features = ["span-locations"] }
-quote = "1"
+proc-macro2 = { workspace = true }
+quote = { workspace = true }
 syn = { version = "2", features = ["full", "visit", "visit-mut"] }
 vmux_flag = { version = "=0.0.35", path = "../vmux_flag", default-features = false }
 

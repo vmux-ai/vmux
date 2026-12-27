@@ -29,14 +29,14 @@ const HEAVY_OPTIONAL_DX_DEPS: &[&str] = &[
     "libc",
     "minisign-verify",
     "plist",
+    "proc-macro2",
     "semver",
+    "syn",
     "tar",
     "unicode-width",
-    "vmux_ci",
-    "vmux_demo",
     "vmux_ecs",
     "vmux_job",
-    "vmux_package",
+    "vmux_profile",
     "vmux_tui_dom",
     "yaml-rust2",
 ];
@@ -97,7 +97,7 @@ fn dx_isolation_rejects_new_product_routes_and_website_paths_while_allowing_test
 }
 
 #[test]
-fn dx_bootstrap_features_do_not_depend_on_vmux_demo() {
+fn dx_bootstrap_features_do_not_depend_on_demo() {
     let root = Workspace::current().0;
     let dx_manifest =
         std::fs::read_to_string(root.join("crates/sdk/vmux_dx/Cargo.toml")).expect("read vmux_dx");
@@ -105,26 +105,10 @@ fn dx_bootstrap_features_do_not_depend_on_vmux_demo() {
         .expect("read vmux_cli");
     let project_config = std::fs::read_to_string(root.join("vmux.toml")).expect("read vmux.toml");
 
-    let mut violations = audit_demo_isolation(&dx_manifest, &cli_manifest, &project_config);
-    for forbidden_path in [
-        "crates/sdk/vmux_dx/src/demo",
-        "crates/sdk/vmux_dx/src/driver/demo",
-        "crates/sdk/vmux_dx/src/driver/demo.rs",
-        "crates/sdk/vmux_dx/src/screenshot",
-        "crates/sdk/vmux_dx/src/screenshot.rs",
-        "crates/sdk/vmux_dx/src/driver/screenshot",
-        "crates/sdk/vmux_dx/src/driver/screenshot.rs",
-    ] {
-        if root.join(forbidden_path).exists() {
-            violations.push(format!(
-                "{forbidden_path} must remain extracted in crates/sdk/vmux_demo"
-            ));
-        }
-    }
-
+    let violations = audit_demo_isolation(&dx_manifest, &cli_manifest, &project_config);
     assert!(
         violations.is_empty(),
-        "demo recording and screenshot tooling must stay isolated from the default dx bootstrap:\n{}",
+        "demo recording and screenshot tooling must stay optional behind the `demo` feature and isolated from the default dx bootstrap:\n{}",
         violations.join("\n")
     );
 }
@@ -135,15 +119,19 @@ fn demo_isolation_guard_rejects_demo_in_bootstrap_features_and_accepts_optional_
 [features]
 default = ["development"]
 development = ["ci-runtime"]
-ci-syntax = ["dep:syn"]
+ci = ["development"]
+ci-syntax = ["ci", "dep:syn"]
+package = ["development"]
+demo = ["ci-runtime", "dep:vmux_profile"]
+typegen = ["dep:syn"]
 
 [dependencies]
 "#;
     let clean_cli = r#"
 [features]
 default = ["runtime", "dx"]
-dx = ["dep:vmux_dx"]
-demo = ["dx", "dep:vmux_demo"]
+dx = ["dep:vmux_dx", "vmux_dx/ci", "vmux_dx/package"]
+demo = ["dx", "vmux_dx/demo"]
 ci-syntax = ["dx", "vmux_dx/ci-syntax"]
 "#;
     let clean_vmux = r#"
@@ -157,9 +145,7 @@ bootstrap_crates = ["crates/sdk/vmux_dx", "crates/product/app/vmux_cli"]
     let bad_dx = r#"
 [features]
 default = ["development", "demo"]
-development = ["dep:vmux_demo"]
-[dependencies]
-vmux_demo = { path = "../vmux_demo" }
+development = ["demo"]
 "#;
     let bad_cli = r#"
 [features]
@@ -180,105 +166,55 @@ bootstrap_crates = ["crates/sdk/vmux_dx", "crates/sdk/vmux_demo"]
 }
 
 #[test]
-fn dx_stays_decoupled_from_extracted_vmux_package_workflows() {
+fn dx_optional_capability_features_stay_isolated_from_default_and_ci_runtime() {
     let root = Workspace::current().0;
     let dx_manifest =
         std::fs::read_to_string(root.join("crates/sdk/vmux_dx/Cargo.toml")).expect("read vmux_dx");
     let mut violations = Vec::new();
-    for forbidden_path in [
-        "crates/sdk/vmux_dx/src/package",
-        "crates/sdk/vmux_dx/src/package.rs",
-        "crates/sdk/vmux_dx/src/cli_package",
-        "crates/sdk/vmux_dx/src/cli_package.rs",
-        "crates/sdk/vmux_dx/src/publication",
-        "crates/sdk/vmux_dx/src/publication.rs",
-        "crates/sdk/vmux_dx/src/updates",
-        "crates/sdk/vmux_dx/src/updates.rs",
-        "crates/sdk/vmux_dx/src/version_bump.rs",
-        "crates/sdk/vmux_dx/src/bundle.rs",
-        "crates/sdk/vmux_dx/src/native/bundle.rs",
-    ] {
-        if root.join(forbidden_path).exists() {
-            violations.push(format!(
-                "{forbidden_path} must remain extracted in crates/sdk/vmux_package"
-            ));
-        }
-    }
     if let Ok(dx) = toml::from_str::<toml::Table>(&dx_manifest)
-        && let Some(deps) = dx.get("dependencies").and_then(toml::Value::as_table)
+        && let Some(features) = dx.get("features").and_then(toml::Value::as_table)
     {
-        for dep in ["base64", "flate2", "minisign-verify", "tar", "vmux_package"] {
-            if deps.contains_key(dep) {
+        for base in ["default", "development", "ci-runtime"] {
+            for forbidden in ["ci", "ci-syntax", "package", "demo", "typegen"] {
+                if feature_includes(features, base, forbidden) {
+                    violations.push(format!(
+                        "crates/sdk/vmux_dx/Cargo.toml: `{base}` must not enable optional feature `{forbidden}`"
+                    ));
+                }
+            }
+        }
+        for dep in [
+            "dep:base64",
+            "dep:flate2",
+            "dep:minisign-verify",
+            "dep:proc-macro2",
+            "dep:semver",
+            "dep:syn",
+            "dep:tar",
+            "dep:vmux_profile",
+        ] {
+            if feature_includes(features, "ci-runtime", dep) {
                 violations.push(format!(
-                    "crates/sdk/vmux_dx/Cargo.toml must not depend on `{dep}`; packaging/update/archive deps live in crates/sdk/vmux_package"
+                    "crates/sdk/vmux_dx/Cargo.toml: `ci-runtime` must not pull `{dep}`"
+                ));
+            }
+        }
+        for dep in [
+            "dep:bevy_app",
+            "dep:bevy_ecs",
+            "dep:vmux_ecs",
+            "dep:vmux_job",
+        ] {
+            if feature_includes(features, "typegen", dep) {
+                violations.push(format!(
+                    "crates/sdk/vmux_dx/Cargo.toml: `typegen` must stay pure-AST without `{dep}`"
                 ));
             }
         }
     }
     assert!(
         violations.is_empty(),
-        "packaging, publication, update, version-bump, and bundle workflows must stay extracted in crates/sdk/vmux_package:\n{}",
-        violations.join("\n")
-    );
-}
-
-#[test]
-fn dx_stays_decoupled_from_extracted_vmux_ci_workflows() {
-    let root = Workspace::current().0;
-    let dx_manifest =
-        std::fs::read_to_string(root.join("crates/sdk/vmux_dx/Cargo.toml")).expect("read vmux_dx");
-    let mut violations = Vec::new();
-    for forbidden_path in [
-        "crates/sdk/vmux_dx/src/ci",
-        "crates/sdk/vmux_dx/src/ci.rs",
-        "crates/sdk/vmux_dx/src/ci_main.rs",
-        "crates/sdk/vmux_dx/src/ci_scope",
-        "crates/sdk/vmux_dx/src/ci_scope.rs",
-        "crates/sdk/vmux_dx/src/ci_changes",
-        "crates/sdk/vmux_dx/src/ci_changes.rs",
-        "crates/sdk/vmux_dx/src/architecture",
-        "crates/sdk/vmux_dx/src/architecture.rs",
-        "crates/sdk/vmux_dx/src/check",
-        "crates/sdk/vmux_dx/src/check.rs",
-        "crates/sdk/vmux_dx/src/compiler_lint",
-        "crates/sdk/vmux_dx/src/compiler_lint.rs",
-        "crates/sdk/vmux_dx/tests/architecture.rs",
-    ] {
-        if root.join(forbidden_path).exists() {
-            violations.push(format!(
-                "{forbidden_path} must remain extracted in crates/sdk/vmux_ci"
-            ));
-        }
-    }
-    if let Ok(dx) = toml::from_str::<toml::Table>(&dx_manifest) {
-        if let Some(deps) = dx.get("dependencies").and_then(toml::Value::as_table) {
-            for dep in [
-                "filetime",
-                "globset",
-                "proc-macro2",
-                "semver",
-                "syn",
-                "vmux_ci",
-            ] {
-                if deps.contains_key(dep) {
-                    violations.push(format!(
-                        "crates/sdk/vmux_dx/Cargo.toml must not depend on `{dep}`; CI/architecture/syntax deps live in crates/sdk/vmux_ci"
-                    ));
-                }
-            }
-        }
-        if let Some(features) = dx.get("features").and_then(toml::Value::as_table)
-            && features.contains_key("ci-syntax")
-        {
-            violations.push(
-                "crates/sdk/vmux_dx/Cargo.toml must not declare `ci-syntax`; syntax analysis lives in crates/sdk/vmux_ci"
-                    .into(),
-            );
-        }
-    }
-    assert!(
-        violations.is_empty(),
-        "CI runtime, scoping, architecture audit, check, and compiler-lint workflows must stay extracted in crates/sdk/vmux_ci:\n{}",
+        "absorbed DX capabilities must stay behind their dedicated optional features:\n{}",
         violations.join("\n")
     );
 }
@@ -358,28 +294,22 @@ fn audit_no_default_features_decoupling(dx_toml: &str) -> Vec<String> {
 
 fn audit_demo_isolation(dx_toml: &str, cli_toml: &str, vmux_toml: &str) -> Vec<String> {
     let mut violations = Vec::new();
-    if let Ok(dx) = toml::from_str::<toml::Table>(dx_toml) {
-        if dx
-            .get("dependencies")
-            .and_then(toml::Value::as_table)
-            .is_some_and(|deps| deps.contains_key("vmux_demo"))
-        {
-            violations.push(
-                "crates/sdk/vmux_dx/Cargo.toml: must not depend on vmux_demo; wire demo commands in vmux_cli"
-                    .into(),
-            );
-        }
-        if let Some(features) = dx.get("features").and_then(toml::Value::as_table) {
-            if features.contains_key("demo") {
-                violations
-                    .push("crates/sdk/vmux_dx/Cargo.toml: must not declare `demo` feature".into());
-            }
-            for name in ["default", "development", "ci-runtime", "ci-syntax"] {
-                if feature_mentions_demo(features, name) {
-                    violations.push(format!(
-                        "crates/sdk/vmux_dx/Cargo.toml: feature `{name}` must not enable demo or vmux_demo"
-                    ));
-                }
+    if let Ok(dx) = toml::from_str::<toml::Table>(dx_toml)
+        && let Some(features) = dx.get("features").and_then(toml::Value::as_table)
+    {
+        for name in [
+            "default",
+            "development",
+            "ci-runtime",
+            "ci",
+            "ci-syntax",
+            "package",
+            "typegen",
+        ] {
+            if feature_mentions_demo(features, name) {
+                violations.push(format!(
+                    "crates/sdk/vmux_dx/Cargo.toml: feature `{name}` must not enable demo"
+                ));
             }
         }
     }
@@ -427,6 +357,13 @@ fn audit_demo_isolation(dx_toml: &str, cli_toml: &str, vmux_toml: &str) -> Vec<S
         }
     }
     violations
+}
+
+fn feature_includes(features: &toml::Table, name: &str, needle: &str) -> bool {
+    features
+        .get(name)
+        .and_then(toml::Value::as_array)
+        .is_some_and(|entries| entries.iter().any(|entry| entry.as_str() == Some(needle)))
 }
 
 fn feature_mentions_demo(features: &toml::Table, name: &str) -> bool {

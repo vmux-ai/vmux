@@ -28,8 +28,8 @@ crates/product/vmux_browser/src/platform/windows.rs|1
 crates/product/vmux_browser/src/tool.rs|1
 crates/sdk/vmux_artifact/src/http.rs|1
 crates/sdk/vmux_autostart/src/platform/linux.rs|1
-crates/sdk/vmux_demo/src/storage/publish.rs|1
 crates/sdk/vmux_dialog/src/platform/linux.rs|1
+crates/sdk/vmux_dx/src/demo/storage/publish.rs|1
 crates/sdk/vmux_dx/src/environment.rs|1
 crates/sdk/vmux_ecs/src/platform/clipboard/linux.rs|1
 crates/sdk/vmux_git/src/windows_exec.rs|1

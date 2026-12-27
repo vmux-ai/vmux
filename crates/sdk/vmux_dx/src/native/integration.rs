@@ -136,12 +136,14 @@ impl GitHooks {
             vec![
                 "test",
                 "-p",
-                "vmux_ci",
+                "vmux_dx",
                 "--features",
-                "ci-syntax",
+                "ci,ci-syntax,package,typegen",
                 "--lib",
                 "--test",
                 "architecture",
+                "--test",
+                "typegen",
             ],
             vec![
                 "test",

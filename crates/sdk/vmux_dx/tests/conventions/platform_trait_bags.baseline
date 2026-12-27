@@ -5,7 +5,6 @@ crates/product/app/vmux_tui/src/platform.rs|TuiHostOs
 crates/product/app/vmux_tui/src/platform.rs|TuiPlatform
 crates/product/feature/vmux_layout/src/platform.rs|LayoutPlatform
 crates/product/vmux_browser/src/platform.rs|BrowserPlatform
-crates/sdk/vmux_demo/src/platform.rs|DemoPlatform
 crates/sdk/vmux_dialog/src/platform.rs|DialogPlatform
 crates/sdk/vmux_ecs/src/platform.rs|EcsPlatform
 crates/sdk/vmux_ecs/src/platform/clipboard.rs|ClipboardPlatform

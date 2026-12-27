@@ -30,11 +30,10 @@ runtime = [
     "vmux_ecs/host",
     "vmux_ecs/product",
     "vmux_dx?/runtime-cli",
-    "vmux_package?/runtime-cli",
 ]
-dx = ["dep:vmux_ci", "dep:vmux_dx", "dep:vmux_package"]
-demo = ["dx", "dep:serde_json", "dep:vmux_demo"]
-ci-syntax = ["dx", "vmux_ci/ci-syntax"]
+dx = ["dep:vmux_dx", "vmux_dx/ci", "vmux_dx/package"]
+demo = ["dx", "dep:serde_json", "vmux_dx/demo"]
+ci-syntax = ["dx", "vmux_dx/ci-syntax"]
 
 [lib]
 name = "vmux_cli"
@@ -54,15 +53,12 @@ serde_json = { workspace = true, optional = true }
 tokio = { workspace = true, optional = true }
 vmux_api = { version = "=0.0.35", path = "../../../sdk/vmux_api", optional = true, features = ["product"] }
 vmux_app = { version = "=0.0.35", path = "../../vmux_app", features = ["cli"], optional = true }
-vmux_ci = { version = "=0.0.35", path = "../../../sdk/vmux_ci", optional = true }
-vmux_demo = { version = "=0.0.35", path = "../../../sdk/vmux_demo", optional = true }
 vmux_dx = { version = "=0.0.35", path = "../../../sdk/vmux_dx", optional = true }
 vmux_ecs = { version = "=0.0.35", path = "../../../sdk/vmux_ecs", features = ["cli"] }
 vmux_feature = { version = "=0.0.35", path = "../../../sdk/vmux_feature", default-features = false, features = ["ecs"] }
 vmux_flag = { version = "=0.0.35", path = "../../../sdk/vmux_flag", optional = true }
 vmux_inspect = { version = "=0.0.35", path = "../../../sdk/vmux_inspect", optional = true }
 vmux_mcp = { version = "=0.0.35", path = "../../../sdk/vmux_mcp", optional = true }
-vmux_package = { version = "=0.0.35", path = "../../../sdk/vmux_package", optional = true }
 vmux_path = { version = "=0.0.35", path = "../../../sdk/vmux_path", optional = true }
 vmux_profile = { version = "=0.0.35", path = "../../../sdk/vmux_profile", optional = true }
 vmux_tool = { version = "=0.0.35", path = "../../../sdk/vmux_tool", optional = true }

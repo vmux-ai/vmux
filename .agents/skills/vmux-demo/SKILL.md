@@ -5,7 +5,7 @@ description: Use when adding, recording, auditing, or updating Vmux /features, /
 
 # Vmux Demo & Showcase Production Skill
 
-All website demos and feature captures are **declarative RON** driven natively in Rust by **`vmux demo`** (`check | record | review | publish`, with backwards-compatible `vmux dx demo` flags in `crates/sdk/vmux_dx/src/demo_cli.rs` and `crates/sdk/vmux_demo/src/demo/review.rs`, consistent with `vmux.ron`, `website/demos.ron`, and `website/screenshots.ron`). Never write ad-hoc Python or TOML scripts when updating `/`, `/features`, `/use-cases`, or `/framework`.
+All website demos and feature captures are **declarative RON** driven natively in Rust by **`vmux demo`** (`check | record | review | publish`, with backwards-compatible `vmux dx demo` flags in `crates/sdk/vmux_dx/src/demo_cli.rs` and `crates/sdk/vmux_dx/src/demo/run/review.rs`, consistent with `vmux.ron`, `website/demos.ron`, and `website/screenshots.ron`). Never write ad-hoc Python or TOML scripts when updating `/`, `/features`, `/use-cases`, or `/framework`.
 
 ## 1. End-to-End Pipeline (With Two Mandatory QA Gates)
 

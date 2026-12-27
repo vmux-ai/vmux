@@ -41,16 +41,20 @@ use target_lock::TargetLock;
 
 #[cfg(feature = "development")]
 mod cargo;
+#[cfg(feature = "ci-runtime")]
+pub mod ci;
 #[cfg(feature = "development")]
 mod consumer;
 #[cfg(feature = "ci-runtime")]
 pub mod consumer_graph;
 #[cfg(feature = "development")]
 pub mod debug;
-#[cfg(feature = "development")]
-mod demo;
+#[cfg(feature = "demo")]
+pub mod demo;
 #[cfg(feature = "development")]
 pub mod demo_cli;
+#[cfg(feature = "development")]
+mod demo_delegate;
 #[cfg(feature = "ci-runtime")]
 pub mod environment;
 #[cfg(feature = "development")]
@@ -79,6 +83,8 @@ mod manifest;
 pub mod native;
 #[cfg(feature = "development")]
 pub mod new;
+#[cfg(feature = "package")]
+pub mod package;
 #[cfg(feature = "ci-runtime")]
 pub mod platform;
 #[cfg(feature = "development")]
@@ -143,6 +149,8 @@ mod tui;
 mod tui_render;
 #[cfg(feature = "development")]
 mod tui_theme;
+#[cfg(feature = "typegen")]
+pub mod typegen;
 #[cfg(feature = "development")]
 mod workflow;
 #[cfg(feature = "development")]
@@ -217,7 +225,7 @@ impl bevy_app::Plugin for DxPlugin {
                 launch::LaunchPlugin,
                 host_steps::HostStepsPlugin,
                 setup::SetupPlugin,
-                demo::DemoPlugin,
+                demo_delegate::DemoPlugin,
                 lifecycle::LifecyclePlugin,
             ))
             .configure_sets(

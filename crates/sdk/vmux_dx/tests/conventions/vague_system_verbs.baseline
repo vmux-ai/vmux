@@ -78,6 +78,7 @@ crates/sdk/vmux_dx/src/launch.rs|dispatch_storage_clean
 crates/sdk/vmux_dx/src/launch.rs|dispatch_storage_finish
 crates/sdk/vmux_dx/src/launch.rs|dispatch_storage_preflight
 crates/sdk/vmux_dx/src/launch.rs|dispatch_storage_status
+crates/sdk/vmux_dx/src/package/version_bump.rs|handle_bump_version
 crates/sdk/vmux_dx/src/workflow.rs|handle_list
 crates/sdk/vmux_ecs/src/feedback/undo_bridge.rs|dispatch_action
 crates/sdk/vmux_ecs/src/watch_runtime/pipeline.rs|process_events
@@ -93,7 +94,6 @@ crates/sdk/vmux_git/src/host/status/scheduler.rs|dispatch_requests
 crates/sdk/vmux_hotkey/src/lib.rs|dispatch_injected
 crates/sdk/vmux_inspect/src/trace.rs|handle_control
 crates/sdk/vmux_inspect/src/trace.rs|handle_queries
-crates/sdk/vmux_package/src/version_bump.rs|handle_bump_version
 crates/sdk/vmux_query/src/infinite/systems.rs|dispatch_initial
 crates/sdk/vmux_shell/src/lib.rs|dispatch_deep_links
 crates/sdk/vmux_shell/src/lib.rs|dispatch_open_external

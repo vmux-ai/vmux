@@ -1,5 +1,9 @@
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
+#[cfg(feature = "dx")]
+use vmux_dx::ci::CiWorkflowPlugin;
+#[cfg(feature = "dx")]
+use vmux_dx::package::PackageWorkflowPlugin;
 use vmux_ecs::cli::{CliInvocation, CliOutcome};
 use vmux_feature::manifest::FeaturePlugin;
 
@@ -23,8 +27,8 @@ impl Plugin for CliPlugin {
         #[cfg(feature = "dx")]
         app.add_plugins((
             vmux_dx::DxPlugin,
-            vmux_package::PackageWorkflowPlugin,
-            vmux_ci::CiWorkflowPlugin,
+            PackageWorkflowPlugin,
+            CiWorkflowPlugin,
             crate::ProductDxPlugin,
         ));
         #[cfg(feature = "demo")]

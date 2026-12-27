@@ -1,6 +1,4 @@
-sdk_depth|vmux_ci|5
 sdk_depth|vmux_git|5
 sdk_depth|vmux_lsp|5
 sdk_depth|vmux_mcp|5
-sdk_depth|vmux_package|5
 sdk_depth|vmux_worktree|6
