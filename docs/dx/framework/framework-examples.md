@@ -82,6 +82,7 @@ Run any primitive visualizer with `vmux example <name>`.
 | `vocabulary` | [`examples/primitives/vocabulary.rs`](https://github.com/vmux-ai/vmux/blob/main/examples/primitives/vocabulary.rs) | Shared `RenamePlugin`, `OrderPlugin`, `TogglesPlugin`, and `StatusPlugin` entity vocabulary. |
 | `operation_policy` | [`examples/primitives/operation_policy.rs`](https://github.com/vmux-ai/vmux/blob/main/examples/primitives/operation_policy.rs) | Per-target `SerializePerTarget` and `SupersedePrevious` policies via `OperationPlugin`. |
 | `autosave_store` | [`examples/primitives/autosave_store.rs`](https://github.com/vmux-ai/vmux/blob/main/examples/primitives/autosave_store.rs) | Macro-tracked dirty detection and debounced persistence with `AutoSavePlugin` and `#[vmux_ecs::store(track; ...)]`. |
+| `db` | [`examples/primitives/db.rs`](https://github.com/vmux-ai/vmux/blob/main/examples/primitives/db.rs) | Async WAL SQLite, versioned transactional migrations, FTS5 BM25 search, and `ShutdownBarrier` WAL checkpoint via `DbPlugin`. |
 
 ### Async, concurrency & time
 

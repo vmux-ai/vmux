@@ -80,6 +80,7 @@ update = ["ecs", "dep:vmux_update"]
 notify = ["ecs", "jobs", "dep:vmux_notify"]
 tray = ["ecs", "dep:vmux_tray"]
 bridge = ["ecs", "dep:vmux_bridge"]
+db = ["ecs", "dep:vmux_db"]
 typegen = ["dep:vmux_typegen"]
 
 [dependencies]
@@ -95,6 +96,7 @@ vmux_bridge = { version = "=0.0.35", path = "../vmux_bridge", optional = true }
 vmux_capture = { version = "=0.0.35", path = "../vmux_capture", optional = true }
 vmux_channel = { version = "=0.0.35", path = "../vmux_channel", optional = true }
 vmux_crash = { version = "=0.0.35", path = "../vmux_crash", optional = true }
+vmux_db = { version = "=0.0.35", path = "../vmux_db", optional = true }
 vmux_diff = { version = "=0.0.35", path = "../vmux_diff", optional = true }
 vmux_dialog = { version = "=0.0.35", path = "../vmux_dialog", optional = true }
 vmux_display = { version = "=0.0.35", path = "../vmux_display", optional = true }

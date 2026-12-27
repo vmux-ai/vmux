@@ -63,6 +63,13 @@ pub use vmux_crash::{
     RecordBreadcrumbRequest, ScanCrashReportsRequest, ScrubbedCrashReport, ScrubbedText,
     WriteCrashReportRequest,
 };
+#[cfg(feature = "db")]
+pub use vmux_db::{
+    DbError, DbExecuteCompleted, DbExecuteRequest, DbFailed, DbFtsHit, DbFtsSearchCompleted,
+    DbFtsSearchRequest, DbLocation, DbMigrateRequest, DbMigration, DbMigrationCompleted,
+    DbOperation, DbOperationKind, DbOutcome, DbParam, DbPlugin, DbQueryCompleted, DbQueryRequest,
+    DbRow, DbSet, DbState, DbValue,
+};
 #[cfg(feature = "dialog")]
 pub use vmux_dialog::{
     AlertDialogCompleted, AlertDialogOutcome, AlertDialogRequest, AlertKind, CancelDialogRequest,

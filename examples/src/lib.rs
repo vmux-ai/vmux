@@ -34,6 +34,7 @@ pub const FEATURE_EXAMPLES: &[(&str, &str)] = &[
     ("window", "capture"),
     ("window", "query"),
     ("window", "ui_state_plugins"),
+    ("db", "db"),
     ("web", "web"),
     ("tui-dom", "tui_workspace"),
     ("tui-dom", "tui_approval_modal"),

@@ -54,6 +54,10 @@ service = [
     "vmux_sdk/http-server",
     "vmux_sdk/runner",
 ]
+db = [
+    "dep:vmux_sdk",
+    "vmux_sdk/db",
+]
 tui-dom = [
     "dep:dioxus",
     "dep:vmux_sdk",
@@ -416,3 +420,8 @@ required-features = ["window"]
 name = "ui_state_plugins"
 path = "primitives/ui_state_plugins.rs"
 required-features = ["window"]
+
+[[example]]
+name = "db"
+path = "primitives/db.rs"
+required-features = ["db"]

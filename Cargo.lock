@@ -9965,6 +9965,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "vmux_db"
+version = "0.0.35"
+dependencies = [
+ "bevy_app",
+ "bevy_ecs",
+ "rusqlite",
+ "serde",
+ "tempfile",
+ "thiserror 2.0.22",
+ "tracing",
+ "vmux_ecs",
+]
+
+[[package]]
 name = "vmux_demo"
 version = "0.0.35"
 dependencies = [
@@ -11000,6 +11014,7 @@ dependencies = [
  "vmux_capture",
  "vmux_channel",
  "vmux_crash",
+ "vmux_db",
  "vmux_dialog",
  "vmux_diff",
  "vmux_display",
