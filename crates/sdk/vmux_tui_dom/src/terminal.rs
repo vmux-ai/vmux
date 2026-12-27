@@ -9,7 +9,7 @@ pub use crate::parser::InputParser;
 
 use crate::input::TuiTerminalInput;
 use crate::platform::{Host, TerminalRestore, TuiDomPlatform};
-use crate::style::ColorProfile;
+use crate::style::{ColorProfile, KittyKeyboardSupport, TerminalEnv};
 
 #[derive(Debug)]
 pub enum TerminalError {
@@ -39,14 +39,31 @@ pub struct TerminalOptions {
     pub mouse_enabled: bool,
     pub kitty_keyboard: bool,
     pub color_profile: ColorProfile,
+    pub tmux: bool,
 }
 
 impl Default for TerminalOptions {
     fn default() -> Self {
         Self {
             mouse_enabled: true,
-            kitty_keyboard: true,
+            kitty_keyboard: false,
             color_profile: ColorProfile::detect(),
+            tmux: false,
+        }
+    }
+}
+
+impl From<&TerminalEnv> for TerminalOptions {
+    fn from(env: &TerminalEnv) -> Self {
+        let is_dumb = env
+            .term
+            .as_deref()
+            .is_some_and(|value| value.trim().eq_ignore_ascii_case("dumb"));
+        Self {
+            mouse_enabled: !is_dumb,
+            kitty_keyboard: KittyKeyboardSupport::from(env).0,
+            color_profile: ColorProfile::from(env),
+            tmux: env.tmux,
         }
     }
 }

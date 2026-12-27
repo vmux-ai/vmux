@@ -26,6 +26,7 @@ dom = [
     "dep:vmux_ecs",
     "dep:vmux_flex",
     "dep:vmux_ui",
+    "vmux_ui/tui",
 ]
 theme = ["dep:serde", "dep:unicode-width"]
 
@@ -49,6 +50,7 @@ vmux_ui = { version = "=0.0.35", path = "../vmux_ui", default-features = false, 
 libc = { workspace = true }
 
 [dev-dependencies]
+dioxus-ssr = "0.7.9"
 serde = { workspace = true }
 
 [lints]

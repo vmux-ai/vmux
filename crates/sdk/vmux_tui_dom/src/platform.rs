@@ -31,4 +31,8 @@ pub(crate) trait TuiDomPlatform {
     ) -> Result<OpenedTerminal, TerminalError>;
 
     fn restore_terminal(restore: &TerminalRestore);
+
+    fn probe_kitty_keyboard() -> bool {
+        false
+    }
 }

@@ -4,11 +4,13 @@ use std::task::{Context, Poll, Waker};
 
 use dioxus_core::{Element, ElementId, VirtualDom};
 use vmux_ui::hooks::UiStateSnapshots;
+use vmux_ui::surface::Renderer;
 use vmux_ui::transport::HostBinding;
 
+use crate::elements::NodeKind;
 use crate::theme::TuiPalette;
 
-pub use page_host::{TuiEffect, TuiHostBinding, TuiPageHost};
+pub use page_host::{Osc52Sequence, TuiEffect, TuiHostBinding, TuiPageHost};
 pub use tree::{TuiDomNode, TuiDomTree, TuiDomTreeMut};
 
 pub(crate) mod input;
@@ -42,12 +44,13 @@ impl TuiDom {
         let host = Rc::new(TuiPageHost::new(navigation_revision));
         let snapshots = UiStateSnapshots::default();
         let dom = VirtualDom::new(component);
+        dom.provide_root_context(Renderer::Tui);
         dom.provide_root_context(snapshots.clone());
         dom.provide_root_context(HostBinding::from(TuiHostBinding(host.clone())));
         dom.provide_root_context(palette);
         Self {
             dom,
-            tree: TuiDomTree::default(),
+            tree: TuiDomTree::from(palette.0),
             host,
             snapshots,
             focused: None,
@@ -83,22 +86,21 @@ impl TuiDom {
         let in_scope = |id: ElementId| modal.is_none_or(|m| self.tree.is_descendant(id, m));
         if let Some(id) = self.focused
             && in_scope(id)
-            && self.tree.node(id).is_some_and(|node| {
-                matches!(node.spec.kind, crate::elements::NodeKind::TextInput { .. })
-            })
+            && let Some(node) = self.tree.node(id)
         {
-            return Some(id);
+            if matches!(node.spec.kind, NodeKind::TextInput { .. }) {
+                return Some(id);
+            }
+            if node.spec.focusable && !matches!(node.spec.kind, NodeKind::Modal { .. }) {
+                return None;
+            }
         }
         let mut stack = vec![ElementId(0)];
         while let Some(id) = stack.pop() {
             let Some(node) = self.tree.node(id) else {
                 continue;
             };
-            if matches!(
-                node.spec.kind,
-                crate::elements::NodeKind::TextInput { focused: true, .. }
-            ) && in_scope(id)
-            {
+            if matches!(node.spec.kind, NodeKind::TextInput { focused: true, .. }) && in_scope(id) {
                 return Some(id);
             }
             for &child in node.children.iter().rev() {
@@ -122,7 +124,8 @@ impl<'a> TuiDomMut<'a> {
     }
 
     pub fn rebuild(self, waker: &Waker) {
-        self.0.tree = TuiDomTree::default();
+        let palette = self.0.tree.palette;
+        self.0.tree = TuiDomTree::from(palette);
         self.0.dom.rebuild(&mut self.0.tree);
         self.0.snapshots.finish_restore();
         self.0.rebuilt = true;

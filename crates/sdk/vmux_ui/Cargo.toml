@@ -29,6 +29,7 @@ dioxus = [
     "dep:vmux_i18n",
     "dep:vmux_markdown",
 ]
+tui = []
 product = ["dioxus", "vmux_api/product", "vmux_i18n/product"]
 
 [dependencies]

@@ -1,5 +1,5 @@
 #[cfg(feature = "dom")]
-pub use dom::{TuiDom, TuiDomMut, TuiEffect, TuiPageComponent, TuiPageHost};
+pub use dom::{Osc52Sequence, TuiDom, TuiDomMut, TuiEffect, TuiPageComponent, TuiPageHost};
 #[cfg(feature = "dom")]
 pub use elements::{NodeKind, NodeSpec, ScrollWheelEvent, TextChangeEvent};
 #[cfg(feature = "dom")]
@@ -24,8 +24,8 @@ pub use render::{TuiNode, TuiRenderPlugin, TuiRenderSet, VirtualDomGridPlugin};
 pub use runner::TuiRunner;
 #[cfg(feature = "dom")]
 pub use style::{
-    BorderStyle, CellModifiers, CellStyle, Color, ColorProfile, EdgeInsets, Overflow, TextWrap,
-    TuiStyle, TuiStyleLayout,
+    BorderStyle, CellModifiers, CellStyle, Color, ColorProfile, EdgeInsets, KittyKeyboardSupport,
+    Overflow, TerminalEnv, TextWrap, TuiStyle, TuiStyleLayout,
 };
 #[cfg(feature = "dom")]
 pub use surface::{TuiDomStore, TuiPage, TuiPageRegistration, TuiSurfacePlugin};
@@ -73,6 +73,8 @@ pub mod runner;
 pub mod style;
 #[cfg(feature = "dom")]
 pub mod surface;
+#[cfg(feature = "dom")]
+pub mod surface_bridge;
 #[cfg(feature = "dom")]
 pub mod svg;
 #[cfg(feature = "dom")]

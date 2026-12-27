@@ -1,8 +1,10 @@
 use dioxus_core::{
     AttributeValue, ElementId, Template, TemplateAttribute, TemplateNode, WriteMutations,
 };
+use vmux_ui::surface::{SURFACE_SPEC_ATTR, SurfaceNodeSpec};
 
 use crate::elements::{NODE_SPEC_ATTR, NodeKind, NodeSpec};
+use crate::surface_bridge::SurfaceTranslation;
 
 use super::tree::{TuiDomNode, TuiDomTree, TuiDomTreeMut};
 
@@ -181,53 +183,67 @@ impl WriteMutations for TuiDomTree {
         value: &AttributeValue,
         id: ElementId,
     ) {
-        let Some(node) = self.nodes.get_mut(&id) else {
-            return;
-        };
-        if name == NODE_SPEC_ATTR
+        let translated = if name == NODE_SPEC_ATTR
             && let AttributeValue::Any(any) = value
             && let Some(spec) = any.as_any().downcast_ref::<NodeSpec>()
         {
-            let keep_caret = matches!(
-                (&node.spec.kind, &spec.kind),
-                (
-                    NodeKind::TextInput {
-                        value: old_value,
-                        caret: old_caret,
-                        ..
-                    },
-                    NodeKind::TextInput {
-                        value: new_value,
-                        caret: new_caret,
-                        ..
-                    },
-                ) if old_value == new_value && old_caret == new_caret
-            );
-            if !keep_caret {
-                node.caret_override = None;
-            }
-            let keep_scroll = matches!(
-                (&node.spec.kind, &spec.kind),
-                (
-                    NodeKind::ScrollView {
-                        scroll_x: old_x,
-                        scroll_y: old_y,
-                        ..
-                    },
-                    NodeKind::ScrollView {
-                        scroll_x: new_x,
-                        scroll_y: new_y,
-                        ..
-                    },
-                ) if old_x == new_x && old_y == new_y
-            );
-            if !keep_scroll {
-                node.scroll_override = None;
-            }
-            node.spec = spec.clone();
-            node.placeholder = false;
-            self.dirty = true;
+            Some(spec.clone())
+        } else if name == SURFACE_SPEC_ATTR
+            && let AttributeValue::Any(any) = value
+            && let Some(spec) = any.as_any().downcast_ref::<SurfaceNodeSpec>()
+        {
+            Some(NodeSpec::from(SurfaceTranslation {
+                spec,
+                palette: self.palette,
+            }))
+        } else {
+            None
+        };
+        let Some(spec) = translated else {
+            return;
+        };
+        let Some(node) = self.nodes.get_mut(&id) else {
+            return;
+        };
+        let keep_caret = matches!(
+            (&node.spec.kind, &spec.kind),
+            (
+                NodeKind::TextInput {
+                    value: old_value,
+                    caret: old_caret,
+                    ..
+                },
+                NodeKind::TextInput {
+                    value: new_value,
+                    caret: new_caret,
+                    ..
+                },
+            ) if old_value == new_value && old_caret == new_caret
+        );
+        if !keep_caret {
+            node.caret_override = None;
         }
+        let keep_scroll = matches!(
+            (&node.spec.kind, &spec.kind),
+            (
+                NodeKind::ScrollView {
+                    scroll_x: old_x,
+                    scroll_y: old_y,
+                    ..
+                },
+                NodeKind::ScrollView {
+                    scroll_x: new_x,
+                    scroll_y: new_y,
+                    ..
+                },
+            ) if old_x == new_x && old_y == new_y
+        );
+        if !keep_scroll {
+            node.scroll_override = None;
+        }
+        node.spec = spec;
+        node.placeholder = false;
+        self.dirty = true;
     }
 
     fn set_node_text(&mut self, value: &str, id: ElementId) {

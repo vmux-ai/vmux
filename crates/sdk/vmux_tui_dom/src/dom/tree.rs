@@ -4,6 +4,7 @@ use dioxus_core::ElementId;
 
 use crate::elements::{NodeKind, NodeSpec};
 use crate::style::TuiStyle;
+use crate::theme::Palette;
 
 #[derive(Clone, Debug)]
 pub struct TuiDomNode {
@@ -103,12 +104,19 @@ pub struct TuiDomTree {
     pub(super) stack: Vec<ElementId>,
     pub(super) next_anonymous: usize,
     pub(super) dirty: bool,
+    pub(super) palette: Palette,
 }
 
 pub struct TuiDomTreeMut<'a>(pub &'a mut TuiDomTree);
 
 impl Default for TuiDomTree {
     fn default() -> Self {
+        Self::from(Palette::default())
+    }
+}
+
+impl From<Palette> for TuiDomTree {
+    fn from(palette: Palette) -> Self {
         let mut nodes = HashMap::new();
         nodes.insert(ElementId(0), TuiDomNode::root());
         Self {
@@ -116,6 +124,7 @@ impl Default for TuiDomTree {
             stack: Vec::new(),
             next_anonymous: usize::MAX / 2,
             dirty: true,
+            palette,
         }
     }
 }

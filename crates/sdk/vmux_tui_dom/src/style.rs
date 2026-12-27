@@ -32,6 +32,7 @@ impl From<crate::theme::Rgb> for Color {
 impl Color {
     pub fn downgrade(self, profile: ColorProfile) -> Self {
         match (self, profile) {
+            (_, ColorProfile::Monochrome) => Self::Reset,
             (Self::Rgb(r, g, b), ColorProfile::Ansi256) => {
                 Self::Indexed(Self::rgb_to_ansi256(r, g, b))
             }
@@ -84,37 +85,157 @@ impl Color {
     }
 }
 
+const KITTY_TERMS: [&str; 10] = [
+    "kitty",
+    "xterm-kitty",
+    "wezterm",
+    "ghostty",
+    "xterm-ghostty",
+    "foot",
+    "foot-extra",
+    "alacritty",
+    "contour",
+    "rio",
+];
+
+const KITTY_PROGRAMS: [&str; 9] = [
+    "kitty",
+    "ghostty",
+    "wezterm",
+    "iterm.app",
+    "foot",
+    "alacritty",
+    "contour",
+    "rio",
+    "warp",
+];
+
+const TRUECOLOR_PROGRAMS: [&str; 11] = [
+    "iterm.app",
+    "wezterm",
+    "ghostty",
+    "kitty",
+    "vscode",
+    "hyper",
+    "alacritty",
+    "rio",
+    "warp",
+    "tabby",
+    "contour",
+];
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct TerminalEnv {
+    pub colorterm: Option<String>,
+    pub term: Option<String>,
+    pub term_program: Option<String>,
+    pub no_color: bool,
+    pub tmux: bool,
+    pub kitty_window_id: bool,
+    pub wt_session: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct KittyKeyboardSupport(pub bool);
+
+impl From<&TerminalEnv> for KittyKeyboardSupport {
+    fn from(env: &TerminalEnv) -> Self {
+        let normalize = |value: Option<&str>| {
+            value
+                .map(|raw| raw.trim().to_ascii_lowercase())
+                .filter(|trimmed| !trimmed.is_empty())
+        };
+        let term = normalize(env.term.as_deref());
+        let program = normalize(env.term_program.as_deref());
+        if matches!(program.as_deref(), Some("apple_terminal")) {
+            return Self(false);
+        }
+        if term.as_deref().is_some_and(|value| {
+            matches!(value, "dumb" | "linux" | "ansi" | "cons25")
+                || value.starts_with("vt10")
+                || value.starts_with("vt22")
+                || value.starts_with("screen")
+        }) {
+            return Self(false);
+        }
+        if env.kitty_window_id {
+            return Self(true);
+        }
+        Self(
+            term.as_deref()
+                .is_some_and(|value| KITTY_TERMS.contains(&value))
+                || program
+                    .as_deref()
+                    .is_some_and(|value| KITTY_PROGRAMS.contains(&value)),
+        )
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ColorProfile {
     #[default]
     TrueColor,
     Ansi256,
     Ansi16,
+    Monochrome,
+}
+
+impl From<&TerminalEnv> for ColorProfile {
+    fn from(env: &TerminalEnv) -> Self {
+        if env.no_color {
+            return Self::Monochrome;
+        }
+        let normalize = |value: Option<&str>| {
+            value
+                .map(|raw| raw.trim().to_ascii_lowercase())
+                .filter(|trimmed| !trimmed.is_empty())
+        };
+        let term = normalize(env.term.as_deref());
+        if term.as_deref() == Some("dumb") {
+            return Self::Monochrome;
+        }
+        let colorterm = normalize(env.colorterm.as_deref());
+        let program = normalize(env.term_program.as_deref());
+        let is_apple_terminal = matches!(program.as_deref(), Some("apple_terminal"));
+        let is_truecolor_colorterm = colorterm
+            .as_deref()
+            .is_some_and(|value| value.contains("truecolor") || value.contains("24bit"));
+        let is_truecolor_term = term
+            .as_deref()
+            .is_some_and(|value| value.ends_with("-direct") || KITTY_TERMS.contains(&value));
+        let is_truecolor_program = program
+            .as_deref()
+            .is_some_and(|value| TRUECOLOR_PROGRAMS.contains(&value));
+        if !is_apple_terminal
+            && (is_truecolor_colorterm
+                || is_truecolor_term
+                || is_truecolor_program
+                || env.kitty_window_id
+                || env.wt_session)
+        {
+            return Self::TrueColor;
+        }
+        if term
+            .as_deref()
+            .is_some_and(|value| value.contains("256color"))
+        {
+            return Self::Ansi256;
+        }
+        Self::Ansi16
+    }
 }
 
 impl ColorProfile {
     pub fn detect() -> Self {
-        Self::TrueColor
+        Self::from(&TerminalEnv::default())
     }
 
     pub fn from_env(colorterm: Option<&str>, term: Option<&str>) -> Self {
-        if let Some(colorterm) = colorterm {
-            let lower = colorterm.to_ascii_lowercase();
-            if lower.contains("truecolor") || lower.contains("24bit") {
-                return Self::TrueColor;
-            }
-        }
-        if let Some(term) = term {
-            let lower = term.to_ascii_lowercase();
-            if lower.contains("256color") || lower.contains("kitty") || lower.contains("alacritty")
-            {
-                return Self::Ansi256;
-            }
-            if lower == "dumb" {
-                return Self::Ansi16;
-            }
-        }
-        Self::TrueColor
+        Self::from(&TerminalEnv {
+            colorterm: colorterm.map(str::to_string),
+            term: term.map(str::to_string),
+            ..TerminalEnv::default()
+        })
     }
 }
 

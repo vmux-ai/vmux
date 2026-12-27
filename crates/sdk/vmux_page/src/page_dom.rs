@@ -7,6 +7,7 @@ use dioxus_core::{Element, Event, VirtualDom};
 use dioxus_html::{EventData, HtmlEvent, PlatformEventData, RenderedElementBacking};
 use dioxus_interpreter_js::MutationState;
 use vmux_ui::hooks::UiStateSnapshots;
+use vmux_ui::surface::Renderer;
 use vmux_ui::transport::HostBinding;
 
 use crate::Instance;
@@ -33,6 +34,7 @@ impl PageDom {
         let dom = VirtualDom::new(app);
         let contexts = instance.provide_to(&dom);
         let snapshots = UiStateSnapshots::default();
+        dom.provide_root_context(Renderer::Html);
         dom.provide_root_context(snapshots.clone());
         Self {
             dom,
@@ -62,6 +64,7 @@ impl PageDom {
             self.snapshots.capture();
             let dom = VirtualDom::new(self.component);
             self.contexts.provide_to(&dom);
+            dom.provide_root_context(Renderer::Html);
             dom.provide_root_context(self.snapshots.clone());
             if let Some(host) = &self.host {
                 dom.provide_root_context(host.clone());

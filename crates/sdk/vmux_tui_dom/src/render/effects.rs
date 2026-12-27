@@ -1,11 +1,14 @@
+use std::io::{self, Write};
+
 use bevy_app::{App, Plugin, PostUpdate};
-use bevy_ecs::prelude::{Entity, IntoScheduleConfigs, NonSendMut, Query, Res, With};
+use bevy_ecs::prelude::{Entity, IntoScheduleConfigs, NonSend, NonSendMut, Query, Res, With};
 use vmux_flex::ComputedNode;
 
-use crate::dom::{TuiDomMut, TuiEffect};
+use crate::dom::{Osc52Sequence, TuiDomMut, TuiEffect};
 use crate::elements::NodeKind;
 use crate::grid::CellRect;
 use crate::surface::{TuiDomStore, TuiPage};
+use crate::terminal::TerminalDriver;
 
 use super::{TuiNodeIndex, TuiRenderSet};
 
@@ -22,6 +25,7 @@ fn apply(
     mut store: NonSendMut<TuiDomStore>,
     index: Res<TuiNodeIndex>,
     computed: Query<&ComputedNode>,
+    driver: Option<NonSend<TerminalDriver>>,
 ) {
     for page in &pages {
         let Some(dom) = store.pages.get_mut(&page) else {
@@ -101,7 +105,14 @@ fn apply(
                         TuiDomMut(dom).tree_mut().mark_dirty();
                     }
                 }
-                TuiEffect::CopyClipboard(_) => {}
+                TuiEffect::CopyClipboard(text) => {
+                    if let Some(driver) = driver.as_deref() {
+                        let sequence = Osc52Sequence::from((text.as_str(), driver.options.tmux));
+                        let mut stdout = io::stdout().lock();
+                        let _ = stdout.write_all(sequence.0.as_bytes());
+                        let _ = stdout.flush();
+                    }
+                }
             }
         }
     }
