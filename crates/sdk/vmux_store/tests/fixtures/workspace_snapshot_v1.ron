@@ -1,0 +1,33 @@
+(
+    version: 1,
+    workspace_id: "ws-golden-v1",
+    title: "Core Platform Workspace",
+    panes: [
+        (
+            pane_id: "pane-terminal-1",
+            title: "Build Terminal",
+            kind: Terminal,
+            order: 0,
+            pinned: true,
+        ),
+        (
+            pane_id: "pane-editor-2",
+            title: "Schema Notes",
+            kind: Editor,
+            order: 1,
+            pinned: false,
+        ),
+        (
+            pane_id: "pane-browser-3",
+            title: "Docs Preview",
+            kind: Browser,
+            order: 2,
+            pinned: false,
+        ),
+    ],
+    tags: [
+        "golden",
+        "persistence",
+        "v1",
+    ],
+)

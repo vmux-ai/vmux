@@ -1,0 +1,6 @@
+(
+    version: 1,
+    workspace_id: "ws-corrupt-v1",
+    title: ((not valid ron syntax!!!
+    panes: [@@@],
+)
