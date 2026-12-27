@@ -2,7 +2,8 @@ use std::sync::LazyLock;
 
 use dioxus::prelude::*;
 
-use crate::i18n::{t, t_or};
+use crate::Route;
+use crate::i18n::{current_locale, t, t_or};
 use crate::lightbox::ExpandableImage;
 use crate::markdown;
 use crate::mdx::MdxDocument;
@@ -12,6 +13,7 @@ use crate::site::{
     CopyButton, SectionAnchorButton, SiteFooter, SiteNav, TryInVmuxButton, run_prompt_deep_link,
 };
 
+pub use self::catalog_view::{SdkCrateDetail, SdkCratesIndex};
 pub use self::depth::{ArchitectureGuide, ShipWorkflowDiagram};
 pub use self::sections::{
     ArchitectureDiagram, ClientSwitcherBar, ClientVariantStage, DebugCards, ExamplesGrid,
@@ -19,6 +21,9 @@ pub use self::sections::{
 };
 pub use self::tracks::{HostUiTrackSwitcher, QuickstartTrackSwitcher};
 
+pub mod catalog;
+mod catalog_detail;
+pub mod catalog_view;
 mod depth;
 mod sections;
 mod tracks;
@@ -111,8 +116,10 @@ static SDK_DOCS: LazyLock<Vec<SdkDoc>> = LazyLock::new(|| {
 
 #[component]
 pub fn Sdk() -> Element {
+    let locale = current_locale();
     let docs = &*SDK_DOCS;
     let initial_slug = docs[0].slug.clone();
+    let crates_sidebar = vec![catalog::crates_sidebar_group(locale, None, false, true)];
 
     let sidebar_groups = vec![SidebarGroup {
         label: None,
@@ -163,6 +170,11 @@ pub fn Sdk() -> Element {
                                 href: "#examples",
                                 "{t(\"fw-nav-examples\")}"
                             }
+                            Link {
+                                class: "action-spring rounded-full border border-border-strong bg-surface/60 px-4 py-2.5 text-sm font-medium text-text no-underline hover:border-text-muted hover:bg-surface",
+                                to: Route::sdk_crates(locale),
+                                "{t(\"sdk-crates-browse-cta\")} →"
+                            }
                         }
                     }
                 }
@@ -173,6 +185,7 @@ pub fn Sdk() -> Element {
                         groups: sidebar_groups,
                         selector: "[data-sdk]",
                         initial_slug,
+                        extra_sections: crates_sidebar,
                     }
 
                     div { class: "min-w-0 divide-y divide-border",

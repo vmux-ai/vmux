@@ -1,3 +1,10 @@
+use std::mem;
+
+use dioxus::prelude::*;
+
+use crate::i18n::{localize_href, t};
+use crate::sdk::CodeBlock;
+
 include!(concat!(env!("OUT_DIR"), "/generated_highlights.rs"));
 
 const RUST_KEYWORDS: &[&str] = &[
@@ -140,6 +147,350 @@ fn fallback_rust(code: &str) -> String {
         i += ch.len_utf8();
     }
     out
+}
+
+#[derive(Clone, PartialEq)]
+enum MarkdownBlock {
+    Heading {
+        level: u8,
+        text: String,
+    },
+    Paragraph(String),
+    BulletList(Vec<String>),
+    CodeFence {
+        lang: String,
+        code: String,
+    },
+    Table {
+        headers: Vec<String>,
+        rows: Vec<Vec<String>>,
+    },
+}
+
+#[derive(Clone, PartialEq)]
+enum InlineRun {
+    Text(String),
+    Code(String),
+    Strong(String),
+    Link {
+        label: String,
+        code_label: bool,
+        href: String,
+    },
+}
+
+fn parse_markdown_blocks(raw: &str, skip_title: bool) -> Vec<MarkdownBlock> {
+    let normalized = raw.replace("\r\n", "\n");
+    let lines: Vec<&str> = normalized.lines().collect();
+    let mut blocks = Vec::new();
+    let mut skipped_h1 = false;
+    let mut i = 0usize;
+
+    while i < lines.len() {
+        let trimmed = lines[i].trim();
+        if trimmed.is_empty() {
+            i += 1;
+            continue;
+        }
+        if let Some(info) = trimmed.strip_prefix("```") {
+            let (block, next) = parse_md_fence(info, &lines, i + 1);
+            blocks.push(block);
+            i = next;
+            continue;
+        }
+        if let Some((level, text)) = parse_md_heading(trimmed) {
+            i += 1;
+            if level == 1 && skip_title && !skipped_h1 {
+                skipped_h1 = true;
+                continue;
+            }
+            blocks.push(MarkdownBlock::Heading { level, text });
+            continue;
+        }
+        if trimmed.starts_with('|') && i + 1 < lines.len() && is_md_table_sep(lines[i + 1].trim()) {
+            let (block, next) = parse_md_table(&lines, i);
+            blocks.push(block);
+            i = next;
+            continue;
+        }
+        if trimmed.starts_with("- ") || trimmed.starts_with("* ") {
+            let (items, next) = parse_md_list(&lines, i);
+            blocks.push(MarkdownBlock::BulletList(items));
+            i = next;
+            continue;
+        }
+        let (para, next) = parse_md_paragraph(&lines, i);
+        if !para.is_empty() {
+            blocks.push(MarkdownBlock::Paragraph(para));
+        }
+        i = next;
+    }
+    blocks
+}
+
+fn parse_md_fence(info: &str, lines: &[&str], mut i: usize) -> (MarkdownBlock, usize) {
+    let lang = info.split_whitespace().next().unwrap_or("").to_string();
+    let mut code_lines = Vec::new();
+    while i < lines.len() && lines[i].trim() != "```" {
+        code_lines.push(lines[i]);
+        i += 1;
+    }
+    if i < lines.len() {
+        i += 1;
+    }
+    (
+        MarkdownBlock::CodeFence {
+            lang,
+            code: code_lines.join("\n"),
+        },
+        i,
+    )
+}
+
+fn parse_md_heading(trimmed: &str) -> Option<(u8, String)> {
+    if let Some(rest) = trimmed.strip_prefix("### ") {
+        Some((3, rest.trim().to_string()))
+    } else if let Some(rest) = trimmed.strip_prefix("## ") {
+        Some((2, rest.trim().to_string()))
+    } else {
+        trimmed
+            .strip_prefix("# ")
+            .map(|rest| (1, rest.trim().to_string()))
+    }
+}
+
+fn parse_md_table(lines: &[&str], start: usize) -> (MarkdownBlock, usize) {
+    let headers = split_md_table_row(lines[start].trim());
+    let mut rows = Vec::new();
+    let mut i = start + 2;
+    while i < lines.len() && lines[i].trim().starts_with('|') {
+        rows.push(split_md_table_row(lines[i].trim()));
+        i += 1;
+    }
+    (MarkdownBlock::Table { headers, rows }, i)
+}
+
+fn parse_md_list(lines: &[&str], mut i: usize) -> (Vec<String>, usize) {
+    let mut items = Vec::new();
+    while i < lines.len() {
+        let cur = lines[i].trim();
+        if let Some(item) = cur.strip_prefix("- ").or_else(|| cur.strip_prefix("* ")) {
+            items.push(item.trim().to_string());
+            i += 1;
+        } else {
+            break;
+        }
+    }
+    (items, i)
+}
+
+fn parse_md_paragraph(lines: &[&str], mut i: usize) -> (String, usize) {
+    let mut para = Vec::new();
+    while i < lines.len() {
+        let cur = lines[i].trim();
+        if cur.is_empty()
+            || cur.starts_with("```")
+            || cur.starts_with("# ")
+            || cur.starts_with("## ")
+            || cur.starts_with("### ")
+            || cur.starts_with("- ")
+            || cur.starts_with("* ")
+        {
+            break;
+        }
+        para.push(cur);
+        i += 1;
+    }
+    (para.join(" "), i)
+}
+
+fn is_md_table_sep(line: &str) -> bool {
+    line.starts_with('|')
+        && line.contains('-')
+        && line
+            .chars()
+            .all(|ch| matches!(ch, '|' | '-' | ':' | ' ' | '\t'))
+}
+
+fn split_md_table_row(line: &str) -> Vec<String> {
+    line.trim()
+        .trim_start_matches('|')
+        .trim_end_matches('|')
+        .split('|')
+        .map(|cell| cell.trim().to_string())
+        .collect()
+}
+
+fn parse_inline_runs(input: &str) -> Vec<InlineRun> {
+    let mut out = Vec::new();
+    let mut rest = input;
+    let mut plain = String::new();
+    while !rest.is_empty() {
+        if let Some(after) = rest.strip_prefix('`')
+            && let Some(end) = after.find('`')
+        {
+            if !plain.is_empty() {
+                out.push(InlineRun::Text(mem::take(&mut plain)));
+            }
+            out.push(InlineRun::Code(after[..end].to_string()));
+            rest = &after[end + 1..];
+            continue;
+        }
+        if let Some(after) = rest.strip_prefix("**")
+            && let Some(end) = after.find("**")
+        {
+            if !plain.is_empty() {
+                out.push(InlineRun::Text(mem::take(&mut plain)));
+            }
+            out.push(InlineRun::Strong(after[..end].to_string()));
+            rest = &after[end + 2..];
+            continue;
+        }
+        if let Some(after) = rest.strip_prefix('[')
+            && let Some(mid) = after.find("](")
+            && let Some(end) = after[mid + 2..].find(')')
+        {
+            if !plain.is_empty() {
+                out.push(InlineRun::Text(mem::take(&mut plain)));
+            }
+            let raw_label = &after[..mid];
+            let (label, code_label) =
+                if raw_label.starts_with('`') && raw_label.ends_with('`') && raw_label.len() >= 2 {
+                    (raw_label[1..raw_label.len() - 1].to_string(), true)
+                } else {
+                    (raw_label.to_string(), false)
+                };
+            let href = after[mid + 2..mid + 2 + end].to_string();
+            out.push(InlineRun::Link {
+                label,
+                code_label,
+                href,
+            });
+            rest = &after[mid + 2 + end + 1..];
+            continue;
+        }
+        let ch = rest.chars().next().unwrap();
+        plain.push(ch);
+        rest = &rest[ch.len_utf8()..];
+    }
+    if !plain.is_empty() {
+        out.push(InlineRun::Text(plain));
+    }
+    out
+}
+
+#[component]
+fn MarkdownInline(text: String) -> Element {
+    let runs = parse_inline_runs(&text);
+    rsx! {
+        for run in runs {
+            match run {
+                InlineRun::Text(s) => rsx! { "{s}" },
+                InlineRun::Code(c) => rsx! {
+                    code { class: "rounded-md border border-border/80 bg-text/[0.05] px-1.5 py-0.5 font-mono text-[0.85em] font-medium text-text", "{c}" }
+                },
+                InlineRun::Strong(s) => rsx! {
+                    strong { class: "font-semibold text-text", "{s}" }
+                },
+                InlineRun::Link { label, code_label, href } => {
+                    let is_external = href.starts_with("http://") || href.starts_with("https://");
+                    let resolved = if is_external { href } else { localize_href(&href) };
+                    rsx! {
+                        a {
+                            class: "font-medium text-link underline decoration-link/40 underline-offset-2 hover:text-link-hover",
+                            href: "{resolved}",
+                            target: if is_external { Some("_blank") } else { None },
+                            rel: if is_external { Some("noopener noreferrer") } else { None },
+                            if code_label {
+                                code { class: "font-mono text-[0.9em]", "{label}" }
+                            } else {
+                                "{label}"
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[component]
+pub fn MarkdownContent(source: String, #[props(default = true)] skip_title: bool) -> Element {
+    let blocks = parse_markdown_blocks(&source, skip_title);
+    rsx! {
+        div { class: "space-y-3",
+            for block in blocks {
+                match block {
+                    MarkdownBlock::Heading { level, text } => {
+                        if level <= 2 {
+                            rsx! {
+                                h3 { class: "pt-3 font-mono text-xs uppercase tracking-[0.12em] text-text-faint",
+                                    MarkdownInline { text }
+                                }
+                            }
+                        } else {
+                            rsx! {
+                                h4 { class: "pt-2 text-base font-semibold text-text",
+                                    MarkdownInline { text }
+                                }
+                            }
+                        }
+                    }
+                    MarkdownBlock::Paragraph(text) => rsx! {
+                        p { class: "text-sm leading-relaxed text-text-muted",
+                            MarkdownInline { text }
+                        }
+                    },
+                    MarkdownBlock::BulletList(items) => rsx! {
+                        ul { class: "list-disc space-y-1.5 pl-5 text-sm leading-relaxed text-text-muted",
+                            for item in items {
+                                li { MarkdownInline { text: item } }
+                            }
+                        }
+                    },
+                    MarkdownBlock::Table { headers, rows } => rsx! {
+                        div { class: "overflow-x-auto rounded-xl border border-border",
+                            table { class: "w-full border-collapse text-left text-xs sm:text-sm",
+                                thead { class: "border-b border-border bg-surface/70 font-mono text-[11px] uppercase tracking-[0.08em] text-text-faint",
+                                    tr {
+                                        for header in headers {
+                                            th { class: "px-3.5 py-2 font-medium", "{header}" }
+                                        }
+                                    }
+                                }
+                                tbody { class: "divide-y divide-border",
+                                    for row in rows {
+                                        tr { class: "bg-bg/40",
+                                            for cell in row {
+                                                td { class: "px-3.5 py-2 text-xs text-text-muted",
+                                                    MarkdownInline { text: cell }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    MarkdownBlock::CodeFence { lang, code } => {
+                        let label = if lang.is_empty() {
+                            "Code".to_string()
+                        } else {
+                            lang.clone()
+                        };
+                        rsx! {
+                            CodeBlock {
+                                label,
+                                lang,
+                                code,
+                                toast: t("toast-code-copied").to_string(),
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
 #[cfg(test)]

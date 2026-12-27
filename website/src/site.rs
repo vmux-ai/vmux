@@ -616,7 +616,7 @@ pub fn LanguagePicker(#[props(default = false)] compact: bool) -> Element {
                                             if hash.is_empty() {
                                                 navigator.push(target_route.clone());
                                             } else {
-                                                let dest = format!("{}{}", next.localized_path(base), hash);
+                                                let dest = format!("{}{}", next.localized_path(&base), hash);
                                                 navigator.push(dest);
                                             }
                                             popup.close();
