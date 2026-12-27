@@ -742,3 +742,137 @@ fn version_and_checksum_mismatch_rejects_cleanly_without_corrupting_rows() {
         garbage
     );
 }
+
+#[test]
+fn persisted_v1_sqlite_db_migrates_directly_to_latest_with_zero_data_loss() {
+    let temp = tempdir().expect("tempdir");
+    let db_path = temp.path().join("legacy_v1_persisted.sqlite");
+
+    {
+        let conn = Connection::open(&db_path).expect("create legacy v1 db");
+        conn.execute_batch(
+            "CREATE TABLE _vmux_migrations (
+                version INTEGER PRIMARY KEY,
+                name TEXT NOT NULL,
+                applied_at INTEGER NOT NULL
+            );",
+        )
+        .expect("create migrations ledger");
+        conn.execute_batch(V1_SQL).expect("apply v1 schema");
+        conn.execute(
+            "INSERT INTO _vmux_migrations (version, name, applied_at) VALUES (?1, ?2, ?3)",
+            (1_i64, "v1_notes_schema", 1_700_000_000_i64),
+        )
+        .expect("record v1 ledger");
+        conn.execute(
+            "INSERT INTO notes (id, title, body) VALUES (?1, ?2, ?3)",
+            (
+                42_i64,
+                "Legacy V1 User Record",
+                "Persisted before v2 and v3 schemas existed",
+            ),
+        )
+        .expect("insert legacy user row");
+    }
+
+    let mut app = build_app();
+    let db = app.world_mut().spawn(DbLocation::File(db_path)).id();
+    let migrated = run_migrate(&mut app, db, all_migrations());
+    assert_eq!(migrated.version, 3);
+    assert_eq!(migrated.applied, 2);
+    assert_eq!(
+        app.world().get::<DbState>(db).copied(),
+        Some(DbState {
+            schema_version: 3,
+            wal_enabled: true,
+            ready: true,
+        })
+    );
+
+    let all_rows = run_query(
+        &mut app,
+        db,
+        "verify_all_rows",
+        "SELECT id, title, body, tags, summary, archived FROM notes ORDER BY id ASC",
+        Vec::new(),
+    );
+    assert_eq!(all_rows.len(), 4);
+    assert_eq!(
+        all_rows[0].values,
+        vec![
+            DbValue::Integer(1),
+            DbValue::Text("Bevy ECS Persistence".into()),
+            DbValue::Text("Pure data oriented ECS stores canonical entities in SQLite WAL".into()),
+            DbValue::Text("ecs,sqlite,wal".into()),
+            DbValue::Text("Core ECS persistence guide".into()),
+            DbValue::Integer(0),
+        ]
+    );
+    assert_eq!(
+        all_rows[2].values,
+        vec![
+            DbValue::Integer(3),
+            DbValue::Text("Unicode Fixture".into()),
+            DbValue::Text("Café résumé 日本語 🚀 handles UTF-8 cleanly".into()),
+            DbValue::Text("utf8,i18n,unicode".into()),
+            DbValue::Text("Multilingual content check".into()),
+            DbValue::Integer(0),
+        ]
+    );
+    assert_eq!(
+        all_rows[3].values,
+        vec![
+            DbValue::Integer(42),
+            DbValue::Text("Legacy V1 User Record".into()),
+            DbValue::Text("Persisted before v2 and v3 schemas existed".into()),
+            DbValue::Text(String::new()),
+            DbValue::Text(String::new()),
+            DbValue::Integer(0),
+        ]
+    );
+
+    let legacy_hits = run_fts_search(&mut app, db, "legacy_fts", "notes_fts", "Persisted", 10);
+    assert_eq!(legacy_hits.hits.len(), 1);
+    assert_eq!(legacy_hits.hits[0].row_id, 42);
+
+    let revision_join = run_query(
+        &mut app,
+        db,
+        "join_revisions",
+        "SELECT n.id, r.revision, r.checksum
+         FROM notes n
+         INNER JOIN note_revisions r ON r.note_id = n.id
+         ORDER BY n.id ASC",
+        Vec::new(),
+    );
+    assert_eq!(revision_join.len(), 3);
+    assert_eq!(
+        revision_join[1].values,
+        vec![
+            DbValue::Integer(2),
+            DbValue::Integer(1),
+            DbValue::Text("v2-baseline-2".into()),
+        ]
+    );
+
+    let indexed_active = run_query(
+        &mut app,
+        db,
+        "archived_index_query",
+        "SELECT COUNT(*) FROM notes WHERE archived = 0",
+        Vec::new(),
+    );
+    assert_eq!(indexed_active[0].values, vec![DbValue::Integer(4)]);
+
+    let integrity = run_query(
+        &mut app,
+        db,
+        "integrity_check",
+        "PRAGMA integrity_check;",
+        Vec::new(),
+    );
+    assert_eq!(integrity[0].values, vec![DbValue::Text("ok".into())]);
+    assert!(app.world().resource::<RecordedEvents>().failures.is_empty());
+
+    shutdown_db(&mut app, db);
+}

@@ -83,6 +83,8 @@ mod platform_purity;
 mod plugin_bootstrap;
 #[path = "conventions/plugin_structure.rs"]
 mod plugin_structure;
+#[path = "conventions/product_panic_safety.rs"]
+mod product_panic_safety;
 #[path = "conventions/pure_data_debt.rs"]
 mod pure_data_debt;
 #[path = "conventions/query_type_alias.rs"]
