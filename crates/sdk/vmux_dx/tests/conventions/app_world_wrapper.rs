@@ -7,12 +7,12 @@ use super::{Workspace, cfg_test};
 
 const ALLOWED_APP_WORLD_HOLDERS: &[(&str, &str)] = &[
     (
-        "crates/product/feature/vmux_remote/src/client/runtime.rs",
-        "MobileRuntime",
+        "crates/product/app/vmux_tui/src/window_host.rs",
+        "TuiWindowHost",
     ),
     (
-        "crates/product/vmux_tui/src/window_host.rs",
-        "TuiWindowHost",
+        "crates/product/feature/vmux_remote/src/client/runtime.rs",
+        "MobileRuntime",
     ),
     (
         "crates/sdk/vmux_ecs/src/ui/registry.rs",

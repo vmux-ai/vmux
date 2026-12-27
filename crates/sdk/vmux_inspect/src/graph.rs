@@ -62,10 +62,8 @@ impl SourcePath<'_> {
             return None;
         }
         let bucket = match crate_name {
-            "vmux_cli" | "vmux_desktop" | "vmux_mobile" => "crates/product/app",
-            "vmux_app" | "vmux_browser" | "vmux_tui" | "vmux_tui_app" | "vmux_vm" => {
-                "crates/product"
-            }
+            "vmux_cli" | "vmux_desktop" | "vmux_mobile" | "vmux_tui" => "crates/product/app",
+            "vmux_app" | "vmux_browser" | "vmux_vm" => "crates/product",
             "vmux_api" | "vmux_artifact" | "vmux_capture" | "vmux_channel" | "vmux_ecs"
             | "vmux_feature" | "vmux_flex" | "vmux_git" | "vmux_http" | "vmux_inspect"
             | "vmux_job" | "vmux_lsp" | "vmux_macro" | "vmux_markdown" | "vmux_mcp"
@@ -75,12 +73,7 @@ impl SourcePath<'_> {
             | "vmux_ui" | "vmux_window" => "crates/sdk",
             _ => "crates/product/feature",
         };
-        let dir = if crate_name == "vmux_tui_app" {
-            "vmux_tui"
-        } else {
-            crate_name
-        };
-        Some(format!("{bucket}/{dir}/src/lib.rs"))
+        Some(format!("{bucket}/{crate_name}/src/lib.rs"))
     }
 
     fn crate_name(self) -> String {

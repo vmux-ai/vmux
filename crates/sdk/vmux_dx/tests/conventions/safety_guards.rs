@@ -305,6 +305,8 @@ fn load_base_source(root: &Path, rel: &str) -> Option<String> {
     if let Some(rest) = rel.strip_prefix("crates/sdk/") {
         candidates.push(format!("crates/product/{rest}"));
         candidates.push(format!("crates/product/feature/{rest}"));
+    } else if let Some(rest) = rel.strip_prefix("crates/product/app/") {
+        candidates.push(format!("crates/product/{rest}"));
     }
     for candidate in candidates {
         let output = Command::new("git")

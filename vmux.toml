@@ -746,8 +746,8 @@ tier = "product"
 in_sdk_closure = false
 
 [[publish.crates]]
-name = "vmux_tui_app"
-dir = "crates/product/vmux_tui"
+name = "vmux_tui"
+dir = "crates/product/app/vmux_tui"
 tier = "product"
 in_sdk_closure = false
 

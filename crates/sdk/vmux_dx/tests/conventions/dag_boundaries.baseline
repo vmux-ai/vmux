@@ -2,13 +2,6 @@ feature_browser_dep|vmux_extension->vmux_browser
 product_infra_dep|vmux_browser->vmux_command
 product_infra_dep|vmux_browser->vmux_input
 product_infra_dep|vmux_browser->vmux_layout
-product_infra_dep|vmux_tui_app->vmux_acp
-product_infra_dep|vmux_tui_app->vmux_command
-product_infra_dep|vmux_tui_app->vmux_layout
-product_infra_dep|vmux_tui_app->vmux_setting
-product_infra_dep|vmux_tui_app->vmux_shortcut
-product_infra_dep|vmux_tui_app->vmux_space
-product_infra_dep|vmux_tui_app->vmux_terminal
 sdk_depth|vmux_artifact|5
 sdk_depth|vmux_ci|8
 sdk_depth|vmux_crash|5
@@ -32,5 +25,3 @@ sdk_depth|vmux_vm|5
 sdk_depth|vmux_webview|6
 sdk_depth|vmux_window|5
 sdk_depth|vmux_worktree|7
-user_app_location|crates/product/vmux_tui
-user_app_name|vmux_tui_app

@@ -59,15 +59,21 @@ fn count_signals(source: &str) -> usize {
 }
 
 fn git_origin_main_file(root: &Path, rel: &str) -> Option<String> {
-    let output = Command::new("git")
-        .args(["show", &format!("origin/main:{rel}")])
-        .current_dir(root)
-        .output()
-        .ok()?;
-    if !output.status.success() {
-        return None;
+    let mut candidates = vec![rel.to_string()];
+    if let Some(rest) = rel.strip_prefix("crates/product/app/") {
+        candidates.push(format!("crates/product/{rest}"));
     }
-    String::from_utf8(output.stdout).ok()
+    for candidate in candidates {
+        let output = Command::new("git")
+            .args(["show", &format!("origin/main:{candidate}")])
+            .current_dir(root)
+            .output()
+            .ok()?;
+        if output.status.success() {
+            return String::from_utf8(output.stdout).ok();
+        }
+    }
+    None
 }
 
 fn walk_rs(dir: &Path, visit: &mut dyn FnMut(&Path, &str)) {

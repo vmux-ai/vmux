@@ -588,9 +588,18 @@ fn lookup_base_entry(
     if let Some(&count) = base.get(key) {
         return Some(count);
     }
-    let rest = key.strip_prefix("crates/sdk/")?;
-    for old_prefix in ["crates/product/", "crates/product/feature/"] {
-        let old_key = format!("{old_prefix}{rest}");
+    if let Some(rest) = key.strip_prefix("crates/sdk/") {
+        for old_prefix in ["crates/product/", "crates/product/feature/"] {
+            let old_key = format!("{old_prefix}{rest}");
+            if !current.contains_key(&old_key)
+                && let Some(&count) = base.get(&old_key)
+            {
+                return Some(count);
+            }
+        }
+    }
+    if let Some(rest) = key.strip_prefix("crates/product/app/") {
+        let old_key = format!("crates/product/{rest}");
         if !current.contains_key(&old_key)
             && let Some(&count) = base.get(&old_key)
         {
