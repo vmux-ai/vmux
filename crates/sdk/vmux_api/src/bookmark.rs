@@ -63,7 +63,8 @@ pub struct BookmarkFolderChoice {
     pub ancestors: Vec<String>,
 }
 
-#[vmux_api::ui_event]
+#[vmux_api::ui_event(Copy, Eq)]
+#[cfg_attr(bevy_linked, derive(bevy_ecs::prelude::Message))]
 pub struct BookmarkToggleRequest;
 
 #[vmux_api::ui_event]
@@ -106,8 +107,13 @@ impl crate::AgentRequestContract for BookmarkAddRequest {
 }
 
 #[vmux_api::ui_event(Eq)]
+#[cfg_attr(bevy_linked, derive(bevy_ecs::prelude::Message))]
 pub struct BookmarkPinUrlRequest {
     pub metadata: PageMetadata,
+}
+
+impl crate::AgentRequestContract for BookmarkPinUrlRequest {
+    const AGENT_ID: &'static str = "pin_url@1";
 }
 
 #[vmux_api::ui_event(Eq)]
@@ -121,12 +127,14 @@ impl crate::AgentRequestContract for BookmarkRemoveRequest {
 }
 
 #[vmux_api::ui_event(Eq)]
+#[cfg_attr(bevy_linked, derive(bevy_ecs::prelude::Message))]
 pub struct BookmarkRenameRequest {
     pub uuid: String,
     pub name: String,
 }
 
 #[vmux_api::ui_event(Eq)]
+#[cfg_attr(bevy_linked, derive(bevy_ecs::prelude::Message))]
 pub struct BookmarkMoveRequest {
     pub uuid: String,
     pub folder: Option<String>,
@@ -154,16 +162,27 @@ pub struct BookmarkDropRequest {
 }
 
 #[vmux_api::ui_event(Eq)]
+#[cfg_attr(bevy_linked, derive(bevy_ecs::prelude::Message))]
 pub struct BookmarkPinRequest {
     pub uuid: String,
 }
 
+impl crate::AgentRequestContract for BookmarkPinRequest {
+    const AGENT_ID: &'static str = "pin@1";
+}
+
 #[vmux_api::ui_event(Eq)]
+#[cfg_attr(bevy_linked, derive(bevy_ecs::prelude::Message))]
 pub struct BookmarkUnpinRequest {
     pub uuid: String,
 }
 
+impl crate::AgentRequestContract for BookmarkUnpinRequest {
+    const AGENT_ID: &'static str = "unpin@1";
+}
+
 #[vmux_api::ui_event(Eq)]
+#[cfg_attr(bevy_linked, derive(bevy_ecs::prelude::Message))]
 pub struct BookmarkFolderToggleRequest {
     pub uuid: String,
 }
@@ -175,6 +194,7 @@ pub struct BookmarkFolderCreateRequest {
 }
 
 #[vmux_api::ui_event(Eq)]
+#[cfg_attr(bevy_linked, derive(bevy_ecs::prelude::Message))]
 pub struct BookmarkFolderMoveRequest {
     pub uuid: String,
     pub parent: Option<String>,
@@ -187,11 +207,13 @@ pub struct BookmarkFolderRenameRequest {
 }
 
 #[vmux_api::ui_event(Eq)]
+#[cfg_attr(bevy_linked, derive(bevy_ecs::prelude::Message))]
 pub struct BookmarkFolderRemoveRequest {
     pub uuid: String,
 }
 
 #[vmux_api::ui_event(Eq)]
+#[cfg_attr(bevy_linked, derive(bevy_ecs::prelude::Message))]
 pub struct BookmarkTextInputRequest {
     pub active: bool,
 }
@@ -221,6 +243,7 @@ pub struct BookmarkEditSubmitRequest;
 pub struct BookmarkEditCloseRequest;
 
 #[vmux_api::ui_event(Eq)]
+#[cfg_attr(bevy_linked, derive(bevy_ecs::prelude::Message))]
 pub struct BookmarkContextMenuRequest {
     pub active: bool,
 }

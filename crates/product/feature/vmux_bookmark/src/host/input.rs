@@ -1,22 +1,20 @@
 use bevy::ecs::system::Commands;
 use bevy::prelude::*;
 use vmux_api::bookmark::{
-    BookmarkAddRequest as BookmarkAddUiRequest, BookmarkContextMenuRequest, BookmarkDropRequest,
-    BookmarkDropSource, BookmarkDropTarget,
+    BookmarkContextMenuRequest, BookmarkDropRequest, BookmarkDropSource, BookmarkDropTarget,
     BookmarkFolderCreateRequest as BookmarkFolderCreateUiRequest,
-    BookmarkFolderMoveRequest as BookmarkFolderMoveUiRequest,
-    BookmarkFolderRemoveRequest as BookmarkFolderRemoveUiRequest,
-    BookmarkFolderRenameRequest as BookmarkFolderRenameUiRequest,
-    BookmarkFolderToggleRequest as BookmarkFolderToggleUiRequest, BookmarkMenuEntryRequest,
+    BookmarkFolderRenameRequest as BookmarkFolderRenameUiRequest, BookmarkMenuEntryRequest,
     BookmarkMenuFolderRequest, BookmarkMenuPinRequest, BookmarkMenuRootRequest,
-    BookmarkMoveRequest as BookmarkMoveUiRequest, BookmarkOpenRequest,
-    BookmarkPinRequest as BookmarkPinUiRequest, BookmarkPinUrlRequest as BookmarkPinUrlUiRequest,
-    BookmarkRemoveRequest as BookmarkRemoveUiRequest,
-    BookmarkRenameRequest as BookmarkRenameUiRequest, BookmarkTextInputRequest,
-    BookmarkToggleRequest, BookmarkUnpinRequest as BookmarkUnpinUiRequest,
+    BookmarkOpenRequest, BookmarkTextInputRequest,
 };
-use vmux_ecs::{NewTabRequest, OpenPolicy, OpenRequest, UiEvent, UiIpcEventPlugin};
+use vmux_api::open_target::OpenTarget;
+use vmux_ecs::workspace::ProjectContextOpenRequest;
+use vmux_ecs::{
+    NewTabRequest, OpenPolicy, OpenRequest, UiEvent, UiEventPlugin, UiIpcEventPlugin, UiIpcSet,
+};
+use vmux_path::NavigationText;
 
+use super::entry::BookmarkUrlCheck;
 use super::request::{
     BookmarkContextMenuActive, BookmarkMenuTarget, BookmarkTextInputActive,
     BookmarkToggleActiveRequest, CreateFolderRequest, MoveFolderRequest, MovePinRequest,
@@ -29,84 +27,76 @@ pub(super) struct InputPlugin;
 
 impl Plugin for InputPlugin {
     fn build(&self, app: &mut App) {
-        app.add_message::<BookmarkToggleActiveRequest>()
-            .add_plugins(UiIpcEventPlugin::<(
-                BookmarkToggleRequest,
-                BookmarkMenuRootRequest,
-                BookmarkMenuPinRequest,
-                BookmarkMenuEntryRequest,
-                BookmarkMenuFolderRequest,
-                BookmarkOpenRequest,
-                BookmarkAddUiRequest,
-                BookmarkPinUrlUiRequest,
-                BookmarkRemoveUiRequest,
-                BookmarkRenameUiRequest,
-                BookmarkMoveUiRequest,
-            )>::default())
-            .add_plugins((
-                UiIpcEventPlugin::<(
-                    BookmarkPinUiRequest,
-                    BookmarkUnpinUiRequest,
-                    BookmarkFolderToggleUiRequest,
-                    BookmarkFolderCreateUiRequest,
-                    BookmarkFolderMoveUiRequest,
-                    BookmarkFolderRenameUiRequest,
-                    BookmarkFolderRemoveUiRequest,
-                    BookmarkTextInputRequest,
-                )>::default(),
-                UiIpcEventPlugin::<(BookmarkContextMenuRequest, BookmarkDropRequest)>::default(),
-            ))
-            .add_observer(request_toggle)
-            .add_observer(request_menu::<BookmarkMenuRootRequest>)
-            .add_observer(request_menu::<BookmarkMenuPinRequest>)
-            .add_observer(request_menu::<BookmarkMenuEntryRequest>)
-            .add_observer(request_menu::<BookmarkMenuFolderRequest>)
-            .add_observer(request_open)
-            .add_observer(request_add)
-            .add_observer(request_pin_url)
-            .add_observer(request_remove)
-            .add_observer(request_rename)
-            .add_observer(request_move)
-            .add_observer(request_pin)
-            .add_observer(request_unpin)
-            .add_observer(toggle_folder)
-            .add_observer(create_folder)
-            .add_observer(request_folder_move)
-            .add_observer(rename_folder)
-            .add_observer(request_remove_folder)
-            .add_observer(track_text)
-            .add_observer(open_context_menu)
-            .add_observer(request_drop);
+        app.add_plugins((
+            UiEventPlugin::<BookmarkToggleActiveRequest>::default(),
+            UiEventPlugin::<AddRequest>::default(),
+            UiEventPlugin::<PinUrlRequest>::default(),
+            UiEventPlugin::<RemoveRequest>::default(),
+            UiEventPlugin::<RenameRequest>::default(),
+            UiEventPlugin::<MoveRequest>::default(),
+            UiEventPlugin::<PinRequest>::default(),
+            UiEventPlugin::<UnpinRequest>::default(),
+            UiEventPlugin::<ToggleFolderRequest>::default(),
+            UiEventPlugin::<MoveFolderRequest>::default(),
+            UiEventPlugin::<RemoveFolderRequest>::default(),
+            UiEventPlugin::<BookmarkTextInputRequest>::default(),
+            UiEventPlugin::<BookmarkContextMenuRequest>::default(),
+        ))
+        .add_plugins(UiIpcEventPlugin::<(
+            BookmarkMenuRootRequest,
+            BookmarkMenuPinRequest,
+            BookmarkMenuEntryRequest,
+            BookmarkMenuFolderRequest,
+            BookmarkOpenRequest,
+            BookmarkFolderCreateUiRequest,
+            BookmarkFolderRenameUiRequest,
+            BookmarkDropRequest,
+        )>::default())
+        .add_systems(
+            Update,
+            (track_text, open_context_menu).after(UiIpcSet::Dispatch),
+        )
+        .add_observer(request_menu::<BookmarkMenuRootRequest>)
+        .add_observer(request_menu::<BookmarkMenuPinRequest>)
+        .add_observer(request_menu::<BookmarkMenuEntryRequest>)
+        .add_observer(request_menu::<BookmarkMenuFolderRequest>)
+        .add_observer(request_open)
+        .add_observer(create_folder)
+        .add_observer(rename_folder)
+        .add_observer(request_drop);
     }
 }
 
-fn open_context_menu(trigger: On<UiEvent<BookmarkContextMenuRequest>>, mut commands: Commands) {
-    let Ok(mut webview) = commands.get_entity(trigger.event_target()) else {
-        return;
-    };
-    if trigger.event().payload.active {
-        webview.insert(BookmarkContextMenuActive);
-    } else {
-        webview.remove::<BookmarkContextMenuActive>();
-    }
-}
-
-fn track_text(trigger: On<UiEvent<BookmarkTextInputRequest>>, mut commands: Commands) {
-    let Ok(mut webview) = commands.get_entity(trigger.event_target()) else {
-        return;
-    };
-    if trigger.event().payload.active {
-        webview.insert(BookmarkTextInputActive);
-    } else {
-        webview.remove::<BookmarkTextInputActive>();
-    }
-}
-
-fn request_toggle(
-    _trigger: On<UiEvent<BookmarkToggleRequest>>,
-    mut requests: MessageWriter<BookmarkToggleActiveRequest>,
+fn open_context_menu(
+    mut events: PopulatedMessageReader<UiEvent<BookmarkContextMenuRequest>>,
+    mut commands: Commands,
 ) {
-    requests.write(BookmarkToggleActiveRequest);
+    for event in events.read() {
+        let Ok(mut webview) = commands.get_entity(event.page) else {
+            continue;
+        };
+        if event.payload.active {
+            webview.insert(BookmarkContextMenuActive);
+        } else {
+            webview.remove::<BookmarkContextMenuActive>();
+        }
+    }
+}
+
+fn track_text(
+    mut events: PopulatedMessageReader<UiEvent<BookmarkTextInputRequest>>,
+    mut commands: Commands,
+) {
+    for event in events.read() {
+        let Ok(mut webview) = commands.get_entity(event.page) else {
+            continue;
+        };
+        if event.payload.active {
+            webview.insert(BookmarkTextInputActive);
+        } else {
+            webview.remove::<BookmarkTextInputActive>();
+        }
+    }
 }
 
 fn request_open(
@@ -115,22 +105,22 @@ fn request_open(
     mut tabs: MessageWriter<NewTabRequest>,
     mut commands: Commands,
 ) {
-    let url = vmux_path::NavigationText::new(&trigger.event().payload.url)
+    let url = NavigationText::new(&trigger.event().payload.url)
         .native_root()
         .unwrap_or(&trigger.event().payload.url)
         .to_string();
-    if !super::entry::BookmarkUrlCheck(&url).is_allowed() {
+    if !BookmarkUrlCheck(&url).is_allowed() {
         return;
     }
     let force_new = trigger.event().payload.force_new;
     if url.trim_end_matches('/') == "vmux://projects" {
-        commands.trigger(vmux_ecs::workspace::ProjectContextOpenRequest {
+        commands.trigger(ProjectContextOpenRequest {
             force_new,
             open: trigger.event().payload.open,
         });
         return;
     }
-    if trigger.event().payload.open == Some(vmux_api::open_target::OpenTarget::InNewTab) {
+    if trigger.event().payload.open == Some(OpenTarget::InNewTab) {
         tabs.write(NewTabRequest {
             url,
             pending_prompt: None,
@@ -155,53 +145,6 @@ where
     menu_req.write(ShowBookmarkMenuRequest {
         webview: trigger.event_target(),
         target: trigger.event().payload.clone().into(),
-    });
-}
-
-fn request_add(
-    trigger: On<UiEvent<BookmarkAddUiRequest>>,
-    mut requests: MessageWriter<AddRequest>,
-) {
-    requests.write(trigger.event().payload.clone());
-}
-
-fn request_pin_url(
-    trigger: On<UiEvent<BookmarkPinUrlUiRequest>>,
-    mut requests: MessageWriter<PinUrlRequest>,
-) {
-    requests.write(PinUrlRequest {
-        metadata: trigger.event().payload.metadata.clone(),
-    });
-}
-
-fn request_remove(
-    trigger: On<UiEvent<BookmarkRemoveUiRequest>>,
-    mut requests: MessageWriter<RemoveRequest>,
-) {
-    requests.write(trigger.event().payload.clone());
-}
-
-fn request_rename(
-    trigger: On<UiEvent<BookmarkRenameUiRequest>>,
-    mut requests: MessageWriter<RenameRequest>,
-) {
-    let name = trigger.event().payload.name.trim();
-    if name.is_empty() {
-        return;
-    }
-    requests.write(RenameRequest {
-        uuid: trigger.event().payload.uuid.clone(),
-        name: name.to_string(),
-    });
-}
-
-fn request_move(
-    trigger: On<UiEvent<BookmarkMoveUiRequest>>,
-    mut requests: MessageWriter<MoveRequest>,
-) {
-    requests.write(MoveRequest {
-        uuid: trigger.event().payload.uuid.clone(),
-        folder: trigger.event().payload.folder.clone(),
     });
 }
 
@@ -277,33 +220,6 @@ fn request_drop(
     }
 }
 
-fn request_pin(
-    trigger: On<UiEvent<BookmarkPinUiRequest>>,
-    mut requests: MessageWriter<PinRequest>,
-) {
-    requests.write(PinRequest {
-        uuid: trigger.event().payload.uuid.clone(),
-    });
-}
-
-fn request_unpin(
-    trigger: On<UiEvent<BookmarkUnpinUiRequest>>,
-    mut requests: MessageWriter<UnpinRequest>,
-) {
-    requests.write(UnpinRequest {
-        uuid: trigger.event().payload.uuid.clone(),
-    });
-}
-
-fn toggle_folder(
-    trigger: On<UiEvent<BookmarkFolderToggleUiRequest>>,
-    mut requests: MessageWriter<ToggleFolderRequest>,
-) {
-    requests.write(ToggleFolderRequest {
-        uuid: trigger.event().payload.uuid.clone(),
-    });
-}
-
 fn create_folder(
     trigger: On<UiEvent<BookmarkFolderCreateUiRequest>>,
     mut requests: MessageWriter<CreateFolderRequest>,
@@ -314,16 +230,6 @@ fn create_folder(
     }
     requests.write(CreateFolderRequest {
         name: name.to_string(),
-        parent: trigger.event().payload.parent.clone(),
-    });
-}
-
-fn request_folder_move(
-    trigger: On<UiEvent<BookmarkFolderMoveUiRequest>>,
-    mut requests: MessageWriter<MoveFolderRequest>,
-) {
-    requests.write(MoveFolderRequest {
-        uuid: trigger.event().payload.uuid.clone(),
         parent: trigger.event().payload.parent.clone(),
     });
 }
@@ -344,14 +250,5 @@ fn rename_folder(
     rename_requests.write(RenameFolderRequest {
         uuid: request.uuid.clone(),
         name: name.to_string(),
-    });
-}
-
-fn request_remove_folder(
-    trigger: On<UiEvent<BookmarkFolderRemoveUiRequest>>,
-    mut requests: MessageWriter<RemoveFolderRequest>,
-) {
-    requests.write(RemoveFolderRequest {
-        uuid: trigger.event().payload.uuid.clone(),
     });
 }

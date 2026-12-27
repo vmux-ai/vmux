@@ -6,6 +6,7 @@ use bevy_ecs::prelude::{Component, Entity, In, IntoScheduleConfigs, Name, Resour
 use bevy_ecs::system::SystemId;
 use vmux_api::{BinEvent, PageReady, UiEventPermissions};
 
+pub use event::UiEventPlugin;
 pub use registry::UiIpcEventPlugin;
 pub use surface::{
     UiEmitEvent, UiEmitJsonEvent, UiEmitPayload, UiEmitReceipt, UiEvent, UiIpcBlocked, UiIpcEpoch,
@@ -13,6 +14,7 @@ pub use surface::{
     UiReceiveRaw, UiSurface, UiWireFormat,
 };
 
+mod event;
 mod registry;
 mod surface;
 
