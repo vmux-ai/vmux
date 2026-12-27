@@ -1,4 +1,5 @@
 use std::fmt;
+use std::mem;
 use std::net::{SocketAddr, TcpListener};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -9,8 +10,23 @@ use bevy_app::{App, Plugin, PostUpdate, Update};
 use bevy_ecs::lifecycle::HookContext;
 use bevy_ecs::prelude::*;
 use bevy_ecs::world::DeferredWorld;
+pub use cache::{
+    CacheEntryState, CacheInvalidationMode, CacheRevalidationRequested, CacheStoreResponse,
+    CacheTags, CacheTtl, CachedResponse, InvalidateCacheTag, ResponseCacheKey, ResponseCachePlugin,
+    ResponseCacheSet, ResponseEtag,
+};
 pub use http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode, Uri};
-pub use message::{HttpCall, HttpReplyChannel, HttpRequest, HttpResponder, HttpResponse};
+pub use message::{
+    HttpCall, HttpReplyChannel, HttpRequest, HttpResponder, HttpResponse, OutboundResponse,
+};
+pub use middleware::{
+    CacheControlPolicy, CookieSameSite, CorsPolicy, CsrfPolicy, MiddlewarePlugin, MiddlewareSet,
+    RateLimitBucket, RateLimitPolicy, RateLimitQuota, RouteScope, SessionCookieHeader,
+    SessionCookiePolicy, SessionCookieValue,
+};
+pub use seo::{
+    PageSeoMetadata, RobotsPolicy, RobotsTxt, SeoPlugin, SeoSet, SitemapEntry, SitemapXml,
+};
 use server::ServerLauncher;
 use tokio::runtime::Handle;
 use tokio::sync::watch;
@@ -23,9 +39,12 @@ use vmux_ecs::{Shutdown, ShutdownBarrier, ShutdownComplete, ShutdownPlugin, Shut
 use vmux_task::TokioTask;
 pub use vmux_task::{TokioRuntime, TokioRuntimePlugin};
 
+pub mod cache;
 #[cfg(feature = "client")]
 pub mod client;
 mod message;
+pub mod middleware;
+pub mod seo;
 mod server;
 #[cfg(test)]
 mod tests;
@@ -63,7 +82,9 @@ impl Plugin for HttpServerPlugin {
                 Update,
                 (
                     start_servers.in_set(HttpServerSet::Accept),
-                    reap_responded.in_set(HttpServerSet::Reap),
+                    (flush_outbound, reap_responded)
+                        .chain()
+                        .in_set(HttpServerSet::Reap),
                 ),
             )
             .add_systems(PostUpdate, sync_shutdown_barriers)
@@ -227,6 +248,19 @@ fn start_servers(
     }
     for (entity, mut server) in &mut pending {
         launcher.launch(entity, &mut server);
+    }
+}
+
+fn flush_outbound(
+    mut responses: Populated<(Entity, &mut OutboundResponse, &mut HttpResponder)>,
+    mut commands: Commands,
+) {
+    for (entity, mut outbound, mut responder) in &mut responses {
+        if let Some(tx) = responder.tx.take() {
+            let response = mem::replace(&mut outbound.0, HttpResponse::new(StatusCode::OK));
+            let _ = tx.send(response);
+        }
+        commands.entity(entity).remove::<OutboundResponse>();
     }
 }
 

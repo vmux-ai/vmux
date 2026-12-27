@@ -29,10 +29,13 @@ impl std::ops::Deref for HttpCall {
 
 #[derive(Clone, Debug)]
 pub struct HttpResponse {
-    status: StatusCode,
-    headers: HeaderMap,
-    body: Bytes,
+    pub(crate) status: StatusCode,
+    pub(crate) headers: HeaderMap,
+    pub(crate) body: Bytes,
 }
+
+#[derive(Component, Clone, Debug)]
+pub struct OutboundResponse(pub HttpResponse);
 
 impl HttpResponse {
     pub fn new(status: StatusCode) -> Self {
