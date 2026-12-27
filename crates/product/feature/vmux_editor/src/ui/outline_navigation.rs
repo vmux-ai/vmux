@@ -130,7 +130,7 @@ impl OutlineNavigation {
     }
 
     pub(super) fn follow(mut self, line: u32) {
-        let Some(section) = innermost_section(&self.rows.read(), line) else {
+        let Some(section) = Option::from(InnermostSection(&self.rows.read(), line)) else {
             return;
         };
         if *self.line.peek() != Some(line) {
@@ -179,10 +179,17 @@ impl OutlineNavigation {
     }
 }
 
-fn innermost_section(rows: &[OutlineRow], line: u32) -> Option<u32> {
-    rows.iter()
-        .rfind(|row| row.line <= line && line <= row.end_line)
-        .map(|row| row.line)
+#[derive(Clone, Copy)]
+struct InnermostSection<'a>(&'a [OutlineRow], u32);
+
+impl From<InnermostSection<'_>> for Option<u32> {
+    fn from(query: InnermostSection<'_>) -> Self {
+        query
+            .0
+            .iter()
+            .rfind(|row| row.line <= query.1 && query.1 <= row.end_line)
+            .map(|row| row.line)
+    }
 }
 
 #[cfg(test)]

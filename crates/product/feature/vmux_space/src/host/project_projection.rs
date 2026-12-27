@@ -230,31 +230,22 @@ impl ProjectRows<'_, '_> {
         let Some(tab) = self.focus.tab else { return };
         let worktree = self.worktrees.get(tab).ok();
         let pending = self.pending.get(tab).ok();
-        apply_branch_override(projects, boundary, worktree, pending);
-    }
-}
-
-fn apply_branch_override(
-    projects: &mut [ProjectRow],
-    boundary: &mut Option<TabBoundary>,
-    worktree: Option<&TabWorktree>,
-    pending: Option<&PendingWorkspaceSelection>,
-) {
-    let mut next_branch = worktree.map(|w| w.branch.as_str());
-    if let Some(pending) = pending
-        && !pending.branch.is_empty()
-        && boundary
-            .as_ref()
-            .is_some_and(|b| pending.project_dir == String::from(ProjectDirPath(&b.project_dir)))
-    {
-        next_branch = Some(pending.branch.as_str());
-    }
-    let Some(branch) = next_branch else { return };
-    if let Some(p) = projects.iter_mut().find(|p| p.is_active) {
-        p.branch = branch.to_string();
-    }
-    if let Some(b) = boundary.as_mut() {
-        b.branch = branch.to_string();
+        let mut next_branch = worktree.map(|w| w.branch.as_str());
+        if let Some(pending) = pending
+            && !pending.branch.is_empty()
+            && boundary.as_ref().is_some_and(|b| {
+                pending.project_dir == String::from(ProjectDirPath(&b.project_dir))
+            })
+        {
+            next_branch = Some(pending.branch.as_str());
+        }
+        let Some(branch) = next_branch else { return };
+        if let Some(p) = projects.iter_mut().find(|p| p.is_active) {
+            p.branch = branch.to_string();
+        }
+        if let Some(b) = boundary.as_mut() {
+            b.branch = branch.to_string();
+        }
     }
 }
 
