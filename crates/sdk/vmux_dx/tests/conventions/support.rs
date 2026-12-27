@@ -33,10 +33,15 @@ fn no_empty_baseline_files() {
 }
 
 fn collect_empty_baselines(dir: &Path, root: &Path, out: &mut Vec<String>) {
-    let Ok(entries) = fs::read_dir(dir) else {
-        return;
-    };
-    for entry in entries.flatten() {
+    let entries = fs::read_dir(dir)
+        .unwrap_or_else(|error| panic!("failed to read {}: {error}", dir.display()));
+    for entry in entries {
+        let entry = entry.unwrap_or_else(|error| {
+            panic!(
+                "failed to read directory entry in {}: {error}",
+                dir.display()
+            )
+        });
         let path = entry.path();
         if path.is_dir() {
             collect_empty_baselines(&path, root, out);
@@ -45,9 +50,8 @@ fn collect_empty_baselines(dir: &Path, root: &Path, out: &mut Vec<String>) {
         if path.extension().and_then(|ext| ext.to_str()) != Some("baseline") {
             continue;
         }
-        let Ok(content) = fs::read_to_string(&path) else {
-            continue;
-        };
+        let content = fs::read_to_string(&path)
+            .unwrap_or_else(|error| panic!("failed to read {}: {error}", path.display()));
         if !content.lines().any(|line| !line.trim().is_empty()) {
             let rel = path
                 .strip_prefix(root)

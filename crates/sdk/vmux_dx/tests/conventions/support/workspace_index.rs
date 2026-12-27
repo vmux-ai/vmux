@@ -28,6 +28,7 @@ pub(crate) struct WorkspaceRustFile {
     pub(crate) is_sdk: bool,
     pub(crate) is_product: bool,
     pub(crate) is_production_source: bool,
+    pub(crate) is_production_build_script: bool,
     pub(crate) is_audited_file_size: bool,
     pub(crate) is_compiler_input: bool,
 }
@@ -322,6 +323,7 @@ fn walk_rs_dir(
         );
         let is_production_source =
             is_in_crates && !excluded_prod_dir && name != "build.rs" && !is_test_path;
+        let is_production_build_script = is_in_crates && !excluded_prod_dir && name == "build.rs";
         let is_compiler_input = compiler_inputs.owner(&path).is_some();
         let excluded_audit_dir =
             has_any_component(rel_os, &["target", "benches", "examples", "lints"]);
@@ -337,6 +339,7 @@ fn walk_rs_dir(
             is_sdk,
             is_product,
             is_production_source,
+            is_production_build_script,
             is_audited_file_size,
             is_compiler_input,
         });
@@ -361,12 +364,10 @@ fn collect_manifests(root: &Path) -> Vec<WorkspaceManifest> {
     paths.sort();
     let mut manifests = Vec::new();
     for abs_path in paths {
-        let Ok(raw) = fs::read_to_string(&abs_path) else {
-            continue;
-        };
-        let Ok(table) = toml::from_str::<toml::Table>(&raw) else {
-            continue;
-        };
+        let raw = fs::read_to_string(&abs_path)
+            .unwrap_or_else(|error| panic!("failed to read {}: {error}", abs_path.display()));
+        let table = toml::from_str::<toml::Table>(&raw)
+            .unwrap_or_else(|error| panic!("failed to parse {}: {error}", abs_path.display()));
         let rel_path = abs_path
             .strip_prefix(root)
             .unwrap_or(&abs_path)

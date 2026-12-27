@@ -40,13 +40,21 @@ fn vmux_browser_avoids_static_schedule_helpers_and_sync_settings_reads() {
             {
                 continue;
             }
-            if let Ok(file) = entry.parsed {
-                let mut audit = BrowserSourceAudit {
-                    rel: &entry.meta.rel_path,
-                    violations: Vec::new(),
-                };
-                audit.visit_file(file);
-                violations.extend(audit.violations);
+            match entry.parsed {
+                Ok(file) => {
+                    let mut audit = BrowserSourceAudit {
+                        rel: &entry.meta.rel_path,
+                        violations: Vec::new(),
+                    };
+                    audit.visit_file(file);
+                    violations.extend(audit.violations);
+                }
+                Err(error) => {
+                    violations.push(format!(
+                        "{}: failed to parse Rust source: {error}",
+                        entry.meta.rel_path
+                    ));
+                }
             }
         }
         violations

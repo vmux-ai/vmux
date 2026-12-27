@@ -77,11 +77,7 @@ fn production_sources_do_not_add_inventory_registry_usages() {
     let current = workspace_index().with_parsed_files(|workspace| {
         let mut found = BTreeMap::new();
         for entry in workspace.all_files() {
-            if !entry.meta.is_production_source
-                && !(entry.meta.is_in_crates
-                    && entry.meta.rel_path.ends_with("/build.rs")
-                    && !entry.meta.rel_path.starts_with("crates/sdk/vmux_dx/lints/"))
-            {
+            if !entry.meta.is_production_source && !entry.meta.is_production_build_script {
                 continue;
             }
             if let Ok(file) = entry.parsed {

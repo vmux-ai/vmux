@@ -62,7 +62,7 @@ pub(super) fn read_git_blobs_batch(
         return blobs;
     }
     let Ok(mut child) = Command::new("git")
-        .args(["cat-file", "--batch"])
+        .args(["cat-file", "--batch", "-Z"])
         .current_dir(root)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -82,18 +82,28 @@ pub(super) fn read_git_blobs_batch(
     thread::scope(|scope| {
         scope.spawn(move || {
             for spec in &specs {
-                if writeln!(stdin, "{spec}").is_err() {
+                if stdin.write_all(spec.as_bytes()).is_err() || stdin.write_all(&[0]).is_err() {
                     break;
                 }
             }
         });
         let mut reader = BufReader::new(stdout);
         for rel in paths {
-            let mut header = String::new();
-            if reader.read_line(&mut header).ok().unwrap_or(0) == 0 {
+            let mut header_bytes = Vec::new();
+            if reader
+                .read_until(b'\0', &mut header_bytes)
+                .ok()
+                .unwrap_or(0)
+                == 0
+            {
                 break;
             }
-            let header = header.trim_end_matches(['\r', '\n']);
+            if header_bytes.last() == Some(&b'\0') {
+                header_bytes.pop();
+            }
+            let Ok(header) = String::from_utf8(header_bytes) else {
+                break;
+            };
             if header.ends_with(" missing") {
                 continue;
             }
@@ -107,8 +117,8 @@ pub(super) fn read_git_blobs_batch(
             if reader.read_exact(&mut buf).is_err() {
                 break;
             }
-            let mut newline = [0u8; 1];
-            let _ = reader.read_exact(&mut newline);
+            let mut nul = [0u8; 1];
+            let _ = reader.read_exact(&mut nul);
             if let Ok(text) = String::from_utf8(buf) {
                 blobs.insert(rel.clone(), text);
             }

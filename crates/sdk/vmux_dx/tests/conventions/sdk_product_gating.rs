@@ -309,10 +309,17 @@ fn table_enables_product_dep(table: &toml::Table) -> bool {
 fn collect_sdk_product_cfg_sites() -> BTreeMap<String, usize> {
     workspace_index().with_parsed_files(|workspace| {
         let mut counts = BTreeMap::new();
-        for (meta, file) in workspace.sdk_production_files() {
-            let count = count_product_feature_cfgs(file);
-            if count > 0 {
-                counts.insert(meta.rel_path.clone(), count);
+        for entry in workspace.all_files() {
+            if !entry.meta.is_sdk
+                || (!entry.meta.is_production_source && !entry.meta.is_production_build_script)
+            {
+                continue;
+            }
+            if let Ok(file) = entry.parsed {
+                let count = count_product_feature_cfgs(file);
+                if count > 0 {
+                    counts.insert(entry.meta.rel_path.clone(), count);
+                }
             }
         }
         counts
