@@ -4,6 +4,7 @@ use dispatch::CommandDispatchPlugin;
 use header::HeaderCommandPlugin;
 use side_sheet::SideSheetCommandPlugin;
 use vmux_ecs::page::HostHistoryStep;
+use vmux_feature::command::CommandMessagePlugin;
 #[cfg(test)]
 use vmux_feature::manifest::FeaturePlugin;
 
@@ -28,7 +29,7 @@ impl Plugin for CommandPlugin {
                 CommandDispatchPlugin,
                 HeaderCommandPlugin,
                 SideSheetCommandPlugin,
-                vmux_command::CommandMessagePlugin {
+                CommandMessagePlugin {
                     registrations: &[
                         NavigationRequest::COMMAND_MESSAGE,
                         OpenRequest::COMMAND_MESSAGE,
@@ -40,7 +41,7 @@ impl Plugin for CommandPlugin {
     }
 }
 
-#[vmux_command::command(
+#[vmux_feature::command::command(
     operation = {
         "browser_prev_page" => NavigationOperation::Back,
         "browser_next_page" => NavigationOperation::Forward,
@@ -91,7 +92,7 @@ impl NavigationRequest {
     }
 }
 
-#[vmux_command::command("open_in_place")]
+#[vmux_feature::command::command("open_in_place")]
 #[derive(Message, Clone, Debug, PartialEq, Eq)]
 pub struct OpenRequest {
     #[command(caller)]
@@ -108,7 +109,7 @@ impl OpenRequest {
     }
 }
 
-#[vmux_command::command(
+#[vmux_feature::command::command(
     change = {
         "browser_zoom_in" => ZoomChange::In,
         "browser_zoom_out" => ZoomChange::Out,
@@ -138,7 +139,7 @@ impl ZoomRequest {
     }
 }
 
-#[vmux_command::command("browser_dev_tools")]
+#[vmux_feature::command::command("browser_dev_tools")]
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ShowDevToolsRequest {
     #[command(caller)]

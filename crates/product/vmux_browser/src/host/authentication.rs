@@ -102,7 +102,7 @@ impl AuthenticationHost<'_, '_> {
         self.commands
             .trigger(crate::PopupHideRequest { webview: entity });
         self.commands
-            .spawn(crate::RetiredInfrastructureWebview::new(entity));
+            .spawn(crate::RetiredInfrastructureWebview(entity));
         self.commands.entity(entity).try_despawn();
     }
 }
@@ -176,8 +176,8 @@ fn bounds(
     mut commands: EcsCommands,
 ) {
     let request = &input.event().payload;
-    let Some(bounds) =
-        crate::PopupBounds::new(request.left, request.top, request.width, request.height)
+    let Ok(bounds) =
+        crate::PopupBounds::try_from((request.left, request.top, request.width, request.height))
     else {
         return;
     };

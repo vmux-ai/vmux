@@ -13,9 +13,9 @@ use bevy::{
 use vmux_cef::core::prelude::NativeMouseButtons;
 use vmux_cef::prelude::*;
 use vmux_contract::overlay::{OverlayShownInline, OverlayState, WindowOverlay};
+use vmux_ecs::input::{PointerButtons, PointerCapture, PointerState, PointerUpdated};
 use vmux_ecs::{KeyboardOwner, PointerSet};
 use vmux_flex::prelude::{ComputedNode, Node, Visibility};
-use vmux_input::{PointerButtons, PointerCapture, PointerState, PointerUpdated};
 use vmux_layout::overlay::{LayoutOverlayActive, LayoutOverlayDismissRevision};
 use vmux_layout::{Browser, LayoutCef};
 
@@ -432,7 +432,7 @@ fn track_keyboard_interaction(
 #[cfg(all(test, target_os = "macos"))]
 mod tests {
     use super::*;
-    use vmux_input::PointerTransition;
+    use vmux_ecs::input::{PointerInput, PointerTransition};
     use vmux_layout::event::LayoutOverlayKind;
     use vmux_layout::state::LayoutUiState;
 
@@ -472,7 +472,7 @@ mod tests {
             for pressed in [true, false] {
                 let transition = PointerTransition::from((
                     *app.world().get::<PointerState>(window).unwrap(),
-                    vmux_input::PointerInput::sample(
+                    PointerInput::sample(
                         window,
                         Vec2::new(400.0, 300.0),
                         PointerButtons {
@@ -537,7 +537,7 @@ mod tests {
         for position in [Vec2::new(400.0, 300.0), Vec2::new(600.0, 500.0)] {
             let transition = PointerTransition::from((
                 *app.world().get::<PointerState>(window).unwrap(),
-                vmux_input::PointerInput::sample(
+                PointerInput::sample(
                     window,
                     position,
                     PointerButtons {
@@ -577,7 +577,7 @@ mod tests {
             .insert(LayoutOverlayActive::new("test", LayoutOverlayKind::Panel));
         let transition = PointerTransition::from((
             *app.world().get::<PointerState>(window).unwrap(),
-            vmux_input::PointerInput::sample(
+            PointerInput::sample(
                 window,
                 Vec2::new(600.0, 500.0),
                 PointerButtons::default(),
@@ -593,9 +593,9 @@ mod tests {
             .clear();
         let transition = PointerTransition::from((
             *app.world().get::<PointerState>(window).unwrap(),
-            vmux_input::PointerInput {
+            PointerInput {
                 cancelled: true,
-                ..vmux_input::PointerInput::buttons(window, PointerButtons::default())
+                ..PointerInput::buttons(window, PointerButtons::default())
             },
         ));
         *app.world_mut().get_mut::<PointerState>(window).unwrap() = transition.state;
@@ -617,21 +617,21 @@ mod tests {
     #[test]
     fn native_background_clicks_leave_popover_items_to_their_dom_handlers() {
         let mut app = App::new();
-        app.add_plugins((
-            MinimalPlugins,
-            bevy::input::InputPlugin,
-            vmux_input::PointerPlugin,
-            InputPlugin,
-        ))
-        .add_message::<bevy::window::CursorMoved>()
-        .add_message::<bevy::window::WindowFocused>()
-        .init_resource::<Dismissals>()
-        .init_non_send::<Browsers>()
-        .add_observer(record);
+        app.add_plugins((MinimalPlugins, bevy::input::InputPlugin, InputPlugin))
+            .add_message::<bevy::window::CursorMoved>()
+            .add_message::<bevy::window::WindowFocused>()
+            .init_resource::<Dismissals>()
+            .init_non_send::<Browsers>()
+            .add_observer(record);
         app.world_mut().spawn(CefSuppressPointerInput::default());
         let window = app
             .world_mut()
-            .spawn((Window::default(), vmux_ecs::Active))
+            .spawn((
+                Window::default(),
+                PointerState::default(),
+                PointerCapture::default(),
+                vmux_ecs::Active,
+            ))
             .id();
         let layout = app
             .world_mut()
@@ -644,33 +644,33 @@ mod tests {
             app.world_mut()
                 .entity_mut(layout)
                 .insert(LayoutOverlayActive::new("test", kind));
-            app.world_mut()
-                .write_message(vmux_input::PointerInput::sample(
-                    window,
-                    Vec2::new(400.0, 300.0),
-                    PointerButtons::default(),
-                    true,
+            for buttons in [
+                PointerButtons::default(),
+                PointerButtons {
+                    left: true,
+                    ..Default::default()
+                },
+            ] {
+                let transition = PointerTransition::from((
+                    *app.world().get::<PointerState>(window).unwrap(),
+                    PointerInput::sample(window, Vec2::new(400.0, 300.0), buttons, true),
                 ));
-            app.update();
-            app.world_mut()
-                .write_message(vmux_input::PointerInput::sample(
-                    window,
-                    Vec2::new(400.0, 300.0),
-                    PointerButtons {
-                        left: true,
-                        ..Default::default()
-                    },
-                    true,
-                ));
-            app.update();
+                *app.world_mut().get_mut::<PointerState>(window).unwrap() = transition.state;
+                app.world_mut().write_message(transition.updated);
+                app.update();
+            }
             assert_eq!(app.world().resource::<Dismissals>().0, expected);
         }
-        app.world_mut()
-            .write_message(vmux_input::PointerInput::sample(
+        let transition = PointerTransition::from((
+            *app.world().get::<PointerState>(window).unwrap(),
+            PointerInput::sample(
                 window,
                 Vec2::new(400.0, 300.0),
                 PointerButtons::default(),
                 true,
-            ));
+            ),
+        ));
+        *app.world_mut().get_mut::<PointerState>(window).unwrap() = transition.state;
+        app.world_mut().write_message(transition.updated);
     }
 }

@@ -7,6 +7,7 @@ use vmux_ecs::{
     PageIdentity, PageMetadata, PageOpenHandled, PageOpenRequest, PageOpenSet, PageOpenTarget,
     PageOpenTask,
 };
+use vmux_feature::command::CommandRuntimePlugin;
 use vmux_flex::prelude::{ComputedNode, Node, UiRect, Val};
 use vmux_layout::settings::LayoutSettings;
 use vmux_layout::stack::Stack;
@@ -180,7 +181,7 @@ fn agent_cli_url_redirects_tab_to_session_id() {
     app.add_plugins((
         MinimalPlugins,
         vmux_ecs::time::TimePlugin,
-        vmux_command::CommandRuntimePlugin,
+        CommandRuntimePlugin,
         vmux_layout::LayoutContractPlugin,
         crate::page::PagePlugin,
         crate::navigation::NavigationPlugin,

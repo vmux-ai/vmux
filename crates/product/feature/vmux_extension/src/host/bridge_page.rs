@@ -11,6 +11,7 @@ use vmux_cef::prelude::{
     CefSystems, PrivatePreloadScripts, ShutdownCefState, WebviewMaxFrameRate, WebviewSize,
     WebviewSource,
 };
+use vmux_contract::browser::{InfrastructureWebview, RetiredInfrastructureWebview};
 use vmux_flex::prelude::*;
 
 use super::bridge::ExtensionBridgeServer;
@@ -70,7 +71,7 @@ fn stop_bridge_pages(
         commands.spawn(ExtensionBridgeStopping);
     }
     for entity in &pages {
-        commands.spawn(vmux_browser::RetiredInfrastructureWebview::new(entity));
+        commands.spawn(RetiredInfrastructureWebview(entity));
         commands.entity(entity).despawn();
     }
 }
@@ -123,7 +124,7 @@ fn spawn_bridge_pages(
         .collect();
     for (entity, page) in &world.pages {
         if !desired.remove(&(page.extension_id.clone(), page.role)) {
-            commands.spawn(vmux_browser::RetiredInfrastructureWebview::new(entity));
+            commands.spawn(RetiredInfrastructureWebview(entity));
             commands.entity(entity).despawn();
         }
     }
@@ -144,7 +145,7 @@ fn spawn_bridge_pages(
                     extension_id: runtime.extension_id.clone(),
                     role,
                 },
-                vmux_browser::InfrastructureWebview,
+                InfrastructureWebview,
                 WebviewSize(Vec2::ONE),
                 WebviewMaxFrameRate(1),
                 Visibility::Hidden,
@@ -272,11 +273,7 @@ mod tests {
                 .get::<vmux_ecs::layout::surface::Browser>(entity)
                 .is_none()
         );
-        assert!(
-            app.world()
-                .get::<vmux_browser::InfrastructureWebview>(entity)
-                .is_some()
-        );
+        assert!(app.world().get::<InfrastructureWebview>(entity).is_some());
         assert_eq!(
             app.world_mut()
                 .query::<&ExtensionBridgeWebview>()
@@ -299,7 +296,7 @@ mod tests {
         );
         assert!(
             app.world_mut()
-                .query::<&vmux_browser::RetiredInfrastructureWebview>()
+                .query::<&RetiredInfrastructureWebview>()
                 .iter(app.world())
                 .any(|retired| retired.0 == entity)
         );

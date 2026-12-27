@@ -7,6 +7,7 @@ use vmux_cef::prelude::{
     HostWindow, RequestNavigate, ResolvedWebviewUri, WebviewOpaqueWindowedBackground, WebviewSize,
     WebviewSource, WebviewWindowed, WebviewWindowedNativeFocus,
 };
+use vmux_contract::browser::{PopupHideRequest, PopupScriptRequest, PopupWebview};
 use vmux_contract::{FixedWindowOverlay, WindowOverlay};
 use vmux_ecs::layout::projection::{ExtensionPopupProjection, ExtensionPopupSizeProjection};
 use vmux_ecs::layout::surface::{Browser, LayoutCef};
@@ -37,8 +38,7 @@ pub(super) struct PopupCloser<'w, 's> {
 
 impl PopupCloser<'_, '_> {
     pub(super) fn retire(&mut self, entity: Entity, id: Option<i32>) {
-        self.commands
-            .trigger(vmux_browser::PopupHideRequest { webview: entity });
+        self.commands.trigger(PopupHideRequest { webview: entity });
         self.commands.entity(entity).try_despawn();
         if let Some(id) = id {
             self.virtual_windows.dismiss_popup(id, &self.model);
@@ -123,7 +123,7 @@ impl PopupLifecycle<'_, '_> {
                 });
             } else if prev_id != Some(id) {
                 let script = format!("globalThis.__vmuxPopupWindowId = {id};");
-                self.commands.trigger(vmux_browser::PopupScriptRequest {
+                self.commands.trigger(PopupScriptRequest {
                     webview: entity,
                     script,
                 });
@@ -158,8 +158,7 @@ impl PopupLifecycle<'_, '_> {
         for (entity, _, _, existing_id) in
             self.popups.iter().filter(|(_, p, _, _)| p.owner == owner)
         {
-            self.commands
-                .trigger(vmux_browser::PopupHideRequest { webview: entity });
+            self.commands.trigger(PopupHideRequest { webview: entity });
             self.commands.entity(entity).try_despawn();
             if let Some(existing_id) = existing_id {
                 self.virtual_windows
@@ -227,7 +226,7 @@ struct PopupBrowserBundle {
     name: Name,
     popup: ExtensionPopup,
     window_id: ExtensionWindowId,
-    popup_webview: vmux_browser::PopupWebview,
+    popup_webview: PopupWebview,
 }
 
 impl From<(&str, &ExtRow, Entity, i32)> for PopupBrowserBundle {
@@ -264,7 +263,7 @@ impl From<(&str, &ExtRow, Entity, i32)> for PopupBrowserBundle {
                 extension_id: entry.id.clone(),
             },
             window_id: ExtensionWindowId(id),
-            popup_webview: vmux_browser::PopupWebview,
+            popup_webview: PopupWebview,
         }
     }
 }

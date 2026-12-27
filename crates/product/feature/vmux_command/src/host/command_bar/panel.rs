@@ -3,6 +3,7 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::Commands;
 use bevy_ecs::prelude::*;
 use vmux_api::command_bar::{CommandBarOpenEvent, CommandBarUiState, CommandBarUiStatePatch};
+pub use vmux_contract::command_bar::CommandBarPanelActive;
 use vmux_contract::overlay::OverlayShownInline;
 use vmux_ecs::UiStateWrite;
 use vmux_ecs::launcher::RendersLauncherPanel;
@@ -14,9 +15,6 @@ impl Plugin for PanelPlugin {
         app.add_observer(active).add_systems(Update, sync_inline);
     }
 }
-
-#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct CommandBarPanelActive;
 
 fn sync_inline(
     panel_active: Query<(), (With<CommandBarPanelActive>, With<RendersLauncherPanel>)>,

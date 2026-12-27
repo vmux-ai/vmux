@@ -8,7 +8,8 @@ struct HistoryFixturePlugin;
 
 impl Plugin for HistoryFixturePlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins((vmux_input::WheelPlugin, NativeHistoryPlugin))
+        app.add_plugins(NativeHistoryPlugin)
+            .add_message::<NativeWheelInput>()
             .add_message::<Claim>()
             .add_message::<Invalidate>()
             .add_message::<NavigationRequest>()
@@ -595,25 +596,16 @@ fn native_queue_loss_invalidates_already_accumulated_input() {
     let at = Instant::now();
     fixture.wheel(WheelPhase::Begin, Vec2::new(-240.0, 0.0), at);
     fixture.app.update();
-    let inbox = fixture
-        .app
-        .world_mut()
-        .query::<&vmux_input::WheelInbox>()
-        .single(fixture.app.world())
-        .unwrap()
-        .clone();
-    for _ in 0..257 {
-        inbox.queue.record(NativeWheelInput {
-            window: Some(fixture.window),
-            position: Vec2::new(50.0, 50.0),
-            delta: Vec2::ZERO,
-            phase: WheelPhase::Changed,
-            at,
-            has_native_event: true,
-            precise: true,
-            modifiers: Default::default(),
-        });
-    }
+    fixture.app.world_mut().write_message(NativeWheelInput {
+        window: None,
+        position: Vec2::ZERO,
+        delta: Vec2::ZERO,
+        phase: WheelPhase::Cancel,
+        at,
+        has_native_event: false,
+        precise: false,
+        modifiers: Default::default(),
+    });
     assert!(fixture.claim(NavigationOperation::Back, at).is_empty());
     fixture.wheel(WheelPhase::Begin, Vec2::new(-240.0, 0.0), Instant::now());
     assert_eq!(

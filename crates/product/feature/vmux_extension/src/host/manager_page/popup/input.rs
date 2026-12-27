@@ -60,8 +60,8 @@ fn bounds_request(
     mut commands: Commands,
 ) {
     let payload = &trigger.event().payload;
-    let Some(bounds) =
-        ExtensionPopupBounds::new(payload.left, payload.top, payload.width, payload.height)
+    let Ok(bounds) =
+        ExtensionPopupBounds::try_from((payload.left, payload.top, payload.width, payload.height))
     else {
         return;
     };

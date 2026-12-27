@@ -2,6 +2,7 @@ use bevy_ecs::prelude::{Component, Entity, Message};
 use bevy_input::keyboard::KeyCode;
 use bevy_input::mouse::MouseButton;
 use bevy_math::Vec2;
+use std::time::Instant;
 use vmux_api::input::KeyModifiers;
 
 #[derive(Component, Default, Debug, Clone, Copy, PartialEq, Eq)]
@@ -233,4 +234,26 @@ pub struct PointerUpdated {
     pub press_sequence: u64,
     pub press_position_px: Option<Vec2>,
     pub press_modifiers: Option<KeyModifiers>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WheelPhase {
+    Begin,
+    Changed,
+    End,
+    Cancel,
+    Momentum,
+    Unsupported,
+}
+
+#[derive(Message, Clone, Copy)]
+pub struct NativeWheelInput {
+    pub window: Option<Entity>,
+    pub position: Vec2,
+    pub delta: Vec2,
+    pub phase: WheelPhase,
+    pub at: Instant,
+    pub has_native_event: bool,
+    pub precise: bool,
+    pub modifiers: KeyModifiers,
 }

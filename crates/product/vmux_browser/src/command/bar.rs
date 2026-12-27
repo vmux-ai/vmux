@@ -7,13 +7,13 @@ use vmux_api::command_bar::{
     InvokeRequest, OpenRequest as CommandBarPageOpenRequest, SearchEngine,
 };
 use vmux_api::open_target::{OpenTarget, PaneDirection};
-use vmux_command::{
-    ClaimedUrl, CommandBarDismiss, CommandBarWorkspaceSnapshot, CommandInvocation,
-    ContributedCommand, ContributedPage, ResolvedLocale,
-};
 use vmux_contract::terminal::{TerminalSpawnRequest, TerminalSpawnTarget};
 use vmux_ecs::launcher::{HostsLauncher, InlineTransitionRequested};
 use vmux_ecs::{DomainSet, PageMetadata, PipelinePlugin};
+use vmux_feature::command::{
+    ClaimedUrl, CommandBarDismiss, CommandBarWorkspaceSnapshot, CommandInvocation,
+    ContributedCommand, ContributedPage, ResolvedLocale,
+};
 use vmux_feature::manifest::FeatureManifest;
 use vmux_ui::i18n::{Locale, TranslationValue};
 

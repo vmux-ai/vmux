@@ -34,6 +34,7 @@ impl PluginGroup for DesktopAppPlugins {
         builder
             .add(vmux_account::AccountPlugin::default())
             .add(vmux_command::CommandPlugin)
+            .add(vmux_command::CommandBarPlugin)
             .add(vmux_setting::SettingPlugin)
             .add(vmux_session::SessionPlugin)
             .add(vmux_layout::LayoutPlugin::default())

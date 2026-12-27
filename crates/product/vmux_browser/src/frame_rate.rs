@@ -19,8 +19,8 @@ use vmux_layout::{Header, LayoutCef, side_sheet::SideSheet, state::LayoutUiState
 use crate::host::{CefPointerRegions, LayoutFrameRateState, LayoutPointerCapture};
 use crate::input::{CefHoverPosition, PointerDispatch, PointerEffect, WindowPointerRegions};
 use vmux_ecs::KeyboardOwner;
+use vmux_ecs::input::{PointerCapture, PointerState, PointerUpdated};
 use vmux_flex::prelude::*;
-use vmux_input::{PointerCapture, PointerState, PointerUpdated};
 
 struct LayoutFrameRateDeadline;
 

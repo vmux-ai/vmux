@@ -15,8 +15,8 @@ use vmux_cef::prelude::{
     set_osr_hidden, set_osr_not_hidden, set_windowed_corner_cover, set_windowed_corner_radius,
     set_windowed_focus_ring, set_windowed_frame, set_windowed_z_position,
 };
-use vmux_command::CommandBarPanelActive;
 use vmux_contract::bookmark::{BookmarkContextMenuActive, BookmarkTextInputActive};
+use vmux_contract::command_bar::CommandBarPanelActive;
 use vmux_contract::overlay::WindowOverlay;
 use vmux_ecs::page::PageReady;
 use vmux_flex::prelude::{ComputedNode, LayoutSystems, Visibility};

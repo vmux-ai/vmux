@@ -4,6 +4,7 @@ use vmux_cef::prelude::{
     Browsers, HostWindow, WebviewWindowed, hide_child_window, host_in_child_window,
     set_windowed_corner_radius,
 };
+use vmux_contract::browser::{PopupBounds, PopupHideRequest, PopupScriptRequest, PopupWebview};
 use vmux_flex::prelude::LayoutSystems;
 
 pub struct PopupWebviewsPlugin;
@@ -23,23 +24,10 @@ impl Plugin for PopupWebviewsPlugin {
     }
 }
 
-#[derive(EntityEvent, Clone, Copy)]
-pub struct PopupHideRequest {
-    #[event_target]
-    pub webview: Entity,
-}
-
-#[derive(EntityEvent, Clone)]
-pub struct PopupScriptRequest {
-    #[event_target]
-    pub webview: Entity,
-    pub script: String,
-}
-
 fn hide(
     request: On<PopupHideRequest>,
     browsers: NonSend<Browsers>,
-    popups: Query<(), With<crate::PopupWebview>>,
+    popups: Query<(), With<PopupWebview>>,
 ) {
     let entity = request.event_target();
     if popups.contains(entity) {
@@ -50,39 +38,11 @@ fn hide(
 fn script(
     request: On<PopupScriptRequest>,
     browsers: NonSend<Browsers>,
-    popups: Query<(), With<crate::PopupWebview>>,
+    popups: Query<(), With<PopupWebview>>,
 ) {
     let entity = request.event_target();
     if popups.contains(entity) {
         browsers.execute_js(&entity, &request.event().script);
-    }
-}
-
-#[derive(Component, Clone, Copy, Debug, PartialEq)]
-pub struct PopupBounds {
-    pub left: f32,
-    pub top: f32,
-    pub width: f32,
-    pub height: f32,
-}
-
-impl PopupBounds {
-    pub fn new(left: f32, top: f32, width: f32, height: f32) -> Option<Self> {
-        if !left.is_finite()
-            || !top.is_finite()
-            || !width.is_finite()
-            || !height.is_finite()
-            || width <= 0.0
-            || height <= 0.0
-        {
-            return None;
-        }
-        Some(Self {
-            left,
-            top,
-            width,
-            height,
-        })
     }
 }
 
@@ -94,7 +54,7 @@ fn present(
     popups: Query<
         (Entity, &PopupBounds, &HostWindow, Has<PopupPresented>),
         (
-            With<crate::PopupWebview>,
+            With<PopupWebview>,
             With<vmux_contract::WindowOverlay>,
             With<WebviewWindowed>,
         ),
