@@ -2833,7 +2833,6 @@ crates/sdk/vmux_path/src/lib.rs|PathIdentity|5
 crates/sdk/vmux_path/src/lib.rs|ScopedPath|2
 crates/sdk/vmux_path/src/lib.rs|UserHome|2
 crates/sdk/vmux_path/src/navigation.rs|NavigationText|6
-crates/sdk/vmux_path/src/platform/windows.rs|WindowsEnvVar|1
 crates/sdk/vmux_path/src/storage/atomic.rs|AtomicFile|14
 crates/sdk/vmux_path/src/storage/atomic.rs|AtomicWriter|3
 crates/sdk/vmux_path/src/storage/bounded.rs|BoundedFile|15

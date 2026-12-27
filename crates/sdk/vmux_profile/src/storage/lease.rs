@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use vmux_path::FileLock;
 
-use crate::platform::{Platform, ProfilePlatform};
+use crate::platform::LockDowngradedToShared;
 
 struct LeaseFile(File);
 
@@ -55,7 +55,7 @@ impl LeaseFile {
     }
 
     fn downgrade_to_shared(&self) -> std::io::Result<()> {
-        if !Platform::downgrade_lock_to_shared(&self.0)? {
+        if !LockDowngradedToShared::try_from(&self.0)?.0 {
             return self.lock_shared_with_retry();
         }
         Ok(())

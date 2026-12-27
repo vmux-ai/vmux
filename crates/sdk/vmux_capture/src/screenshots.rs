@@ -1,15 +1,10 @@
 use std::path::PathBuf;
-use std::sync::Arc;
 
 use bevy_app::{App, Plugin, Startup, Update};
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::NonSendMarker;
 use crossbeam_channel::{Receiver, Sender};
-use vmux_ecs::JobWake;
-use vmux_ecs::time::TimeWake;
 
-use crate::platform::{CapturePlatform, Host};
-use crate::{CaptureTarget, WakeFn};
+use crate::CaptureTarget;
 
 pub struct ScreenshotPlugin;
 
@@ -17,13 +12,29 @@ impl Plugin for ScreenshotPlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<CaptureScreenshotRequest>()
             .add_message::<CaptureScreenshotResponse>()
+            .configure_sets(
+                Update,
+                (ScreenshotStage::Start, ScreenshotStage::Drain)
+                    .chain()
+                    .in_set(ScreenshotSet),
+            )
+            .add_plugins(crate::platform::PlatformCapturePlugin {
+                screenshots: true,
+                recording: false,
+            })
             .add_systems(Startup, spawn_bridge)
-            .add_systems(Update, (start, drain).chain().in_set(ScreenshotSet));
+            .add_systems(Update, drain.in_set(ScreenshotStage::Drain));
     }
 }
 
 #[vmux_ecs::system_set]
 pub struct ScreenshotSet;
+
+#[vmux_ecs::system_set]
+pub(crate) enum ScreenshotStage {
+    Start,
+    Drain,
+}
 
 #[derive(Message, Clone, Debug)]
 pub struct CaptureScreenshotRequest {
@@ -47,8 +58,8 @@ pub struct CaptureScreenshotResponse {
 }
 
 #[derive(Component)]
-struct ScreenshotBridge {
-    tx: Sender<CaptureScreenshotResponse>,
+pub(crate) struct ScreenshotBridge {
+    pub(crate) tx: Sender<CaptureScreenshotResponse>,
     rx: Receiver<CaptureScreenshotResponse>,
 }
 
@@ -63,34 +74,6 @@ fn spawn_bridge(mut commands: Commands) {
     commands.spawn((Name::new("Screenshot capture"), ScreenshotBridge::default()));
 }
 
-fn start(
-    _non_send: NonSendMarker,
-    mut reader: MessageReader<CaptureScreenshotRequest>,
-    bridge: Query<&ScreenshotBridge>,
-    job_wake: Option<Res<JobWake>>,
-    time_wake: Option<Res<TimeWake>>,
-) {
-    let Ok(bridge) = bridge.single() else {
-        return;
-    };
-    let wake = job_wake
-        .map(|wake| wake.0.clone())
-        .or_else(|| time_wake.map(|wake| wake.0.clone()))
-        .map(|waker| Arc::new(move || waker.wake_by_ref()) as WakeFn);
-    for req in reader.read() {
-        Host::capture_screenshot(
-            req.target.window,
-            req.target.size.width,
-            req.target.size.height,
-            req.target.crop,
-            req.request_id,
-            req.output_dir.clone(),
-            bridge.tx.clone(),
-            wake.clone(),
-        );
-    }
-}
-
 fn drain(bridge: Query<&ScreenshotBridge>, mut writer: MessageWriter<CaptureScreenshotResponse>) {
     let Ok(bridge) = bridge.single() else {
         return;
@@ -102,13 +85,13 @@ fn drain(bridge: Query<&ScreenshotBridge>, mut writer: MessageWriter<CaptureScre
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use crate::platform::DownscaledPng;
 
     #[test]
     fn encode_downscaled_png_emits_png_header() {
         let img = image::RgbaImage::new(10, 10);
-        let (png, w, h) = Host::downscale_png(&img, 1568).unwrap();
-        assert_eq!((w, h), (10, 10));
-        assert_eq!(&png[..4], &[137, 80, 78, 71]);
+        let encoded = DownscaledPng::try_from((&img, 1568)).unwrap();
+        assert_eq!((encoded.width, encoded.height), (10, 10));
+        assert_eq!(&encoded.bytes[..4], &[137, 80, 78, 71]);
     }
 }

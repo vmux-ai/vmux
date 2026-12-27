@@ -2,7 +2,8 @@ use std::collections::{HashMap, HashSet};
 
 use bevy_app::{App, Plugin, Startup, Update};
 use bevy_ecs::prelude::{
-    Commands, Entity, Has, IntoScheduleConfigs, MessageReader, MessageWriter, Query, Res, SystemSet,
+    Commands, Entity, Has, IntoScheduleConfigs, Message, MessageReader, MessageWriter, Query, Res,
+    SystemSet, on_message,
 };
 use bevy_ecs::system::SystemParam;
 
@@ -14,8 +15,6 @@ pub use components::{
 };
 pub use query::{DisplayInfo, DisplayPointHit, DisplayQuery, SortedDisplays};
 
-use crate::platform::{DisplayPlatform, Host};
-
 mod backend;
 mod components;
 mod platform;
@@ -26,18 +25,48 @@ pub enum DisplaySet {
     Reconcile,
 }
 
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum DisplayStage {
+    Sample,
+    Apply,
+}
+
+#[derive(Message, Clone, Debug)]
+pub(crate) struct DisplaySnapshotsSampled(pub(crate) Vec<DisplaySnapshot>);
+
 #[derive(Clone, Copy, Debug, Default)]
 pub struct DisplayPlugin;
 
 impl Plugin for DisplayPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<DisplayBackend>()
+            .add_message::<DisplaySnapshotsSampled>()
             .add_message::<RefreshDisplaysRequest>()
             .add_message::<DisplayConnected>()
             .add_message::<DisplayChanged>()
             .add_message::<DisplayDisconnected>()
-            .add_systems(Startup, reconcile_startup.in_set(DisplaySet::Reconcile))
-            .add_systems(Update, reconcile.in_set(DisplaySet::Reconcile));
+            .configure_sets(
+                Startup,
+                (DisplayStage::Sample, DisplayStage::Apply)
+                    .chain()
+                    .in_set(DisplaySet::Reconcile),
+            )
+            .configure_sets(
+                Update,
+                (DisplayStage::Sample, DisplayStage::Apply)
+                    .chain()
+                    .in_set(DisplaySet::Reconcile),
+            )
+            .add_plugins(platform::PlatformDisplayPlugin)
+            .add_systems(Startup, sample_scripted.in_set(DisplayStage::Sample))
+            .add_systems(Startup, apply_pending.in_set(DisplayStage::Apply))
+            .add_systems(
+                Update,
+                sample_scripted
+                    .in_set(DisplayStage::Sample)
+                    .run_if(on_message::<RefreshDisplaysRequest>),
+            )
+            .add_systems(Update, apply_pending.in_set(DisplayStage::Apply));
     }
 }
 
@@ -55,7 +84,6 @@ type DisplayWriteQuery = (
 #[derive(SystemParam)]
 struct Reconciler<'w, 's> {
     commands: Commands<'w, 's>,
-    backend: Res<'w, DisplayBackend>,
     existing: Query<'w, 's, DisplayWriteQuery>,
     connected: MessageWriter<'w, DisplayConnected>,
     changed: MessageWriter<'w, DisplayChanged>,
@@ -63,12 +91,7 @@ struct Reconciler<'w, 's> {
 }
 
 impl Reconciler<'_, '_> {
-    fn apply(&mut self) {
-        let snapshots = match self.backend.as_ref() {
-            DisplayBackend::Native => Host::query_displays(),
-            DisplayBackend::Scripted(snapshots) => snapshots.clone(),
-        };
-
+    fn apply(&mut self, snapshots: Vec<DisplaySnapshot>) {
         let mut incoming: Vec<DisplaySnapshot> = Vec::with_capacity(snapshots.len());
         let mut incoming_index: HashMap<DisplayId, usize> = HashMap::with_capacity(snapshots.len());
         for snapshot in snapshots {
@@ -162,13 +185,17 @@ impl Reconciler<'_, '_> {
     }
 }
 
-fn reconcile_startup(mut reconciler: Reconciler) {
-    reconciler.apply();
+fn sample_scripted(
+    backend: Res<DisplayBackend>,
+    mut sampled: MessageWriter<DisplaySnapshotsSampled>,
+) {
+    if let DisplayBackend::Scripted(snapshots) = backend.as_ref() {
+        sampled.write(DisplaySnapshotsSampled(snapshots.clone()));
+    }
 }
 
-fn reconcile(mut requests: MessageReader<RefreshDisplaysRequest>, mut reconciler: Reconciler) {
-    if requests.read().count() == 0 {
-        return;
+fn apply_pending(mut sampled: MessageReader<DisplaySnapshotsSampled>, mut reconciler: Reconciler) {
+    for batch in sampled.read() {
+        reconciler.apply(batch.0.clone());
     }
-    reconciler.apply();
 }

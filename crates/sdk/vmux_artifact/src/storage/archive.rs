@@ -2,7 +2,10 @@ use std::fmt;
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Component, Path, PathBuf};
 
-use crate::platform::{ArtifactPlatform, Host};
+use crate::platform::{
+    ArchiveModeSet, ArchiveSymlinkCreated, RegularNonReparse, RegularReadFlagsApplied,
+    SameFileVerified,
+};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ArchiveError {
@@ -141,8 +144,11 @@ impl TarLink {
             std::fs::create_dir_all(parent)?;
         }
         match self.kind {
-            TarLinkKind::Symbolic => Host::create_archive_symlink(&self.target.0, &self.output)
-                .map_err(ArchiveError::Platform),
+            TarLinkKind::Symbolic => {
+                ArchiveSymlinkCreated::try_from((self.target.0.as_path(), self.output.as_path()))
+                    .map(|_| ())
+                    .map_err(ArchiveError::Platform)
+            }
             TarLinkKind::Hard => {
                 std::fs::hard_link(self.target.join(destination), self.output)?;
                 Ok(())
@@ -235,16 +241,13 @@ impl ArchiveKind {
     }
 
     fn open_regular_file(path: &Path) -> Result<std::fs::File, ArchiveError> {
-        let pre_meta = std::fs::symlink_metadata(path)?;
-        if !Host::is_regular_non_reparse(&pre_meta) {
+        if !RegularNonReparse::from(&std::fs::symlink_metadata(path)?).0 {
             return Err(ArchiveError::InvalidInputFile);
         }
         let mut options = std::fs::OpenOptions::new();
-        options.read(true);
-        Host::apply_regular_read_flags(&mut options);
+        let _ = RegularReadFlagsApplied::from(options.read(true));
         let file = options.open(path)?;
-        let opened_meta = file.metadata()?;
-        if !Host::is_regular_non_reparse(&opened_meta) {
+        if !RegularNonReparse::from(&file.metadata()?).0 {
             return Err(ArchiveError::InvalidInputFile);
         }
         Ok(file)
@@ -322,7 +325,7 @@ impl ArchiveKind {
             let mode = entry.header().mode().ok();
             expanded = expanded.copy_entry(&mut entry, &output, size)?;
             if let Some(mode) = mode {
-                Host::set_archive_mode(&output, mode).map_err(ArchiveError::Platform)?;
+                ArchiveModeSet::try_from((&*output, mode)).map_err(ArchiveError::Platform)?;
             }
         }
         for link in links {
@@ -342,7 +345,7 @@ impl ArchiveKind {
     ) -> Result<(), ArchiveError> {
         let mut headers = Self::open_regular_file(file)?;
         let file = Self::open_regular_file(file)?;
-        Host::verify_same_file(&headers, &file).map_err(ArchiveError::Platform)?;
+        let _ = SameFileVerified::try_from((&headers, &file)).map_err(ArchiveError::Platform)?;
         let mut archive =
             zip::ZipArchive::new(file).map_err(|error| ArchiveError::Zip(error.to_string()))?;
         if archive.len() > Self::MAX_ENTRIES {
@@ -380,7 +383,7 @@ impl ArchiveKind {
             let size = entry.size();
             expanded = expanded.copy_entry(&mut entry, &output, size)?;
             if let Some(mode) = mode.0 {
-                Host::set_archive_mode(&output, mode).map_err(ArchiveError::Platform)?;
+                ArchiveModeSet::try_from((&*output, mode)).map_err(ArchiveError::Platform)?;
             }
         }
         Ok(())

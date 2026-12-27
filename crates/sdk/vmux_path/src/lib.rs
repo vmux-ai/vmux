@@ -12,7 +12,7 @@ pub use windows_path::{
     WindowsHomeEnv, WindowsPath, WindowsPathExt, WindowsPathKind, WindowsPathValidator,
 };
 
-use platform::{Host, PathPlatform};
+use platform::HomeDir;
 
 mod file_url;
 mod navigation;
@@ -25,7 +25,7 @@ pub struct UserHome(PathBuf);
 
 impl UserHome {
     pub fn current() -> Option<Self> {
-        Host::home_dir().map(Self)
+        HomeDir::from(()).0.map(Self)
     }
 
     pub fn as_path(&self) -> &Path {
@@ -50,7 +50,7 @@ pub struct DisplayPath(String);
 
 impl DisplayPath {
     pub fn project(path: impl AsRef<Path>) -> String {
-        Self::project_with_home(path.as_ref(), Host::home_dir().as_deref()).0
+        Self::project_with_home(path.as_ref(), HomeDir::from(()).0.as_deref()).0
     }
 
     pub fn as_str(&self) -> &str {

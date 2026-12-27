@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use crate::platform::{Host, PathPlatform};
+use crate::platform::ParentDirSynced;
 use crate::storage::codec::FileCodecError;
 use crate::storage::secure::SecurePath;
 
@@ -162,7 +162,7 @@ impl AtomicWriter<'_> {
             let _ = std::fs::remove_file(temp);
             return Err(error);
         }
-        Host::sync_parent_dir(parent)
+        ParentDirSynced::try_from(parent).map(|_| ())
     }
 
     fn publish(&self, bytes: &[u8], mode: Option<u32>, published: &mut bool) -> io::Result<()> {
@@ -189,7 +189,7 @@ impl AtomicWriter<'_> {
         temporary.as_file().sync_all()?;
         temporary.persist(self.0).map_err(|error| error.error)?;
         *published = true;
-        Host::sync_parent_dir(parent)
+        ParentDirSynced::try_from(parent).map(|_| ())
     }
 }
 

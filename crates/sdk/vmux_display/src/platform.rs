@@ -1,13 +1,11 @@
-use crate::backend::DisplaySnapshot;
-
 #[cfg(target_os = "linux")]
-pub(crate) use linux::Host;
+pub(crate) use linux::PlatformDisplayPlugin;
 #[cfg(target_os = "macos")]
-pub(crate) use macos::Host;
+pub(crate) use macos::PlatformDisplayPlugin;
 #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
-pub(crate) use other::Host;
+pub(crate) use other::PlatformDisplayPlugin;
 #[cfg(target_os = "windows")]
-pub(crate) use windows::Host;
+pub(crate) use windows::PlatformDisplayPlugin;
 
 #[cfg(target_os = "linux")]
 mod linux;
@@ -23,7 +21,3 @@ mod other;
 mod win32_codec;
 #[cfg(target_os = "windows")]
 mod windows;
-
-pub(crate) trait DisplayPlatform {
-    fn query_displays() -> Vec<DisplaySnapshot>;
-}

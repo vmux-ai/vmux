@@ -2,8 +2,12 @@
 use std::ffi::c_void;
 #[cfg(feature = "screenshots")]
 use std::path::PathBuf;
+#[cfg(feature = "screenshots")]
+use std::sync::Arc;
 
-use bevy_ecs::prelude::Entity;
+use bevy_app::{App, Plugin, Update};
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::NonSendMarker;
 use bevy_winit::WINIT_WINDOWS;
 #[cfg(feature = "screenshots")]
 use block2::RcBlock;
@@ -27,13 +31,23 @@ use objc2_screen_capture_kit::{
 };
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 #[cfg(feature = "screenshots")]
-use vmux_ecs::time::{CivilDateTime, CompactMillisStamp, Local, WallClock};
-
-use crate::platform::CapturePlatform;
-#[cfg(feature = "recording")]
-use crate::recording::ports::{Completion, OpenRequest};
+use vmux_ecs::JobWake;
 #[cfg(feature = "screenshots")]
-use crate::screenshots::{CaptureScreenshotResponse, CapturedScreenshot};
+use vmux_ecs::time::{CivilDateTime, CompactMillisStamp, Local, TimeWake, WallClock};
+
+#[cfg(feature = "screenshots")]
+use super::{DownscaledPng, ScreenshotDelivered, ScreenshotErrorResponse};
+#[cfg(feature = "recording")]
+use crate::recording::lifecycle::{OpenStage, OpenSubmissionOutcome, PendingOpen};
+#[cfg(feature = "recording")]
+use crate::recording::ports::CapturePorts;
+#[cfg(all(feature = "recording", test))]
+use crate::recording::ports::TestOpenBackend;
+#[cfg(feature = "screenshots")]
+use crate::screenshots::{
+    CaptureScreenshotRequest, CaptureScreenshotResponse, CapturedScreenshot, ScreenshotBridge,
+    ScreenshotStage,
+};
 #[cfg(feature = "screenshots")]
 use crate::{CropRect, WakeFn};
 
@@ -60,66 +74,100 @@ unsafe extern "C" {
     fn CGRequestScreenCaptureAccess() -> bool;
 }
 
-pub(crate) struct Host;
+#[derive(Default)]
+pub(crate) struct PlatformCapturePlugin {
+    pub(crate) screenshots: bool,
+    pub(crate) recording: bool,
+}
 
-impl CapturePlatform for Host {
-    #[cfg(feature = "screenshots")]
-    fn capture_screenshot(
-        window_entity: Entity,
-        img_w: u32,
-        img_h: u32,
-        crop: Option<CropRect>,
-        request_id: [u8; 16],
-        base_dir: PathBuf,
-        tx: Sender<CaptureScreenshotResponse>,
-        wake: Option<WakeFn>,
-    ) {
+impl Plugin for PlatformCapturePlugin {
+    fn build(&self, app: &mut App) {
+        let _ = (self.screenshots, self.recording);
+        #[cfg(feature = "screenshots")]
+        if self.screenshots {
+            app.add_systems(Update, start_screenshots.in_set(ScreenshotStage::Start));
+        }
+        #[cfg(feature = "recording")]
+        if self.recording {
+            app.add_systems(Update, submit_open_recording.in_set(OpenStage::Submit));
+        }
+    }
+
+    fn is_unique(&self) -> bool {
+        false
+    }
+}
+
+#[cfg(feature = "screenshots")]
+fn start_screenshots(
+    _non_send: NonSendMarker,
+    mut reader: MessageReader<CaptureScreenshotRequest>,
+    bridge: Query<&ScreenshotBridge>,
+    job_wake: Option<Res<JobWake>>,
+    time_wake: Option<Res<TimeWake>>,
+) {
+    let Ok(bridge) = bridge.single() else {
+        return;
+    };
+    let wake = job_wake
+        .map(|wake| wake.0.clone())
+        .or_else(|| time_wake.map(|wake| wake.0.clone()))
+        .map(|waker| Arc::new(move || waker.wake_by_ref()) as WakeFn);
+    for req in reader.read() {
+        let tx = bridge.tx.clone();
+        let wake = wake.clone();
+        let request_id = req.request_id;
         let access = ScreenCaptureAccess::MACOS_14;
         if !access.os_supported() {
-            Self::deliver_screenshot(
+            let _ = ScreenshotDelivered::from((
                 &tx,
                 &wake,
-                Self::screenshot_error(request_id, "screenshot requires macOS 14 or later"),
-            );
-            return;
+                ScreenshotErrorResponse::from((
+                    request_id,
+                    "screenshot requires macOS 14 or later",
+                ))
+                .0,
+            ));
+            continue;
         }
         if !access.preflight() {
             access.request();
-            Self::deliver_screenshot(
+            let _ = ScreenshotDelivered::from((
                 &tx,
                 &wake,
-                Self::screenshot_error(request_id, PERMISSION_MSG),
-            );
-            return;
+                ScreenshotErrorResponse::from((request_id, PERMISSION_MSG)).0,
+            ));
+            continue;
         }
-        let Some(window_id) = NativeWindow(window_entity).number() else {
-            Self::deliver_screenshot(
+        let Some(window_id) = NativeWindow(req.target.window).number() else {
+            let _ = ScreenshotDelivered::from((
                 &tx,
                 &wake,
-                Self::screenshot_error(request_id, "cannot resolve native window"),
-            );
-            return;
+                ScreenshotErrorResponse::from((request_id, "cannot resolve native window")).0,
+            ));
+            continue;
         };
         let capture = ScreenshotCapture {
-            img_w,
-            img_h,
-            crop,
+            img_w: req.target.size.width,
+            img_h: req.target.size.height,
+            crop: req.target.crop,
             request_id,
-            base_dir,
+            base_dir: req.output_dir.clone(),
             tx,
             wake,
         };
         let shareable_handler = RcBlock::new(
             move |content: *mut SCShareableContent, _err: *mut NSError| {
                 if content.is_null() {
-                    Host::deliver_screenshot(
+                    let _ = ScreenshotDelivered::from((
                         &capture.tx,
                         &capture.wake,
-                        Host::screenshot_error(
+                        ScreenshotErrorResponse::from((
                             capture.request_id,
                             "SCShareableContent unavailable",
-                        ),
-                    );
+                        ))
+                        .0,
+                    ));
                     return;
                 }
                 let content = unsafe { &*content };
@@ -128,11 +176,15 @@ impl CapturePlatform for Host {
                     .iter()
                     .find(|w| unsafe { w.windowID() } == window_id)
                 else {
-                    Host::deliver_screenshot(
+                    let _ = ScreenshotDelivered::from((
                         &capture.tx,
                         &capture.wake,
-                        Host::screenshot_error(capture.request_id, "vmux window not shareable"),
-                    );
+                        ScreenshotErrorResponse::from((
+                            capture.request_id,
+                            "vmux window not shareable",
+                        ))
+                        .0,
+                    ));
                     return;
                 };
                 capture.clone().capture_window(&window);
@@ -142,10 +194,32 @@ impl CapturePlatform for Host {
             SCShareableContent::getShareableContentWithCompletionHandler(&shareable_handler);
         }
     }
+}
 
-    #[cfg(feature = "recording")]
-    fn open_recording(request: OpenRequest, completion: Completion) -> Result<(), String> {
-        RecordingHandle::open(request, completion)
+#[cfg(feature = "recording")]
+fn submit_open_recording(
+    _non_send: NonSendMarker,
+    ports: Query<&CapturePorts>,
+    #[cfg(test)] test_backend: Option<Res<TestOpenBackend>>,
+    mut requests: Query<(Entity, &mut PendingOpen)>,
+    mut commands: Commands,
+) {
+    #[cfg(test)]
+    if test_backend.is_some() {
+        return;
+    }
+    let Ok(ports) = ports.single() else {
+        return;
+    };
+    for (entity, mut pending) in &mut requests {
+        let Some(request) = pending.0.take() else {
+            continue;
+        };
+        let result = RecordingHandle::open(request, ports.completion.clone());
+        commands
+            .entity(entity)
+            .remove::<PendingOpen>()
+            .insert(OpenSubmissionOutcome(result));
     }
 }
 
@@ -250,13 +324,14 @@ impl ScreenshotCapture {
             rgba = image::imageops::crop_imm(&rgba, c.x, c.y, c.w, c.h).to_image();
         }
         if rgba.width() == 0 || rgba.height() == 0 {
-            return Host::screenshot_error(self.request_id, "crop region is empty");
+            return ScreenshotErrorResponse::from((self.request_id, "crop region is empty")).0;
         }
         if let Err(e) = std::fs::create_dir_all(&self.base_dir) {
-            return Host::screenshot_error(
+            return ScreenshotErrorResponse::from((
                 self.request_id,
                 format!("cannot create {}: {e}", self.base_dir.display()),
-            );
+            ))
+            .0;
         }
         let rid: String = self.request_id[..8]
             .iter()
@@ -267,19 +342,23 @@ impl ScreenshotCapture {
             CompactMillisStamp(CivilDateTime::from(Local(WallClock)))
         ));
         if let Err(e) = rgba.save(&path) {
-            return Host::screenshot_error(self.request_id, format!("cannot save screenshot: {e}"));
+            return ScreenshotErrorResponse::from((
+                self.request_id,
+                format!("cannot save screenshot: {e}"),
+            ))
+            .0;
         }
-        match Host::downscale_png(&rgba, MAX_INLINE_EDGE) {
-            Ok((png, width, height)) => CaptureScreenshotResponse {
+        match DownscaledPng::try_from((&rgba, MAX_INLINE_EDGE)) {
+            Ok(encoded) => CaptureScreenshotResponse {
                 request_id: self.request_id,
                 result: Ok(CapturedScreenshot {
                     path,
-                    png,
-                    width,
-                    height,
+                    png: encoded.bytes,
+                    width: encoded.width,
+                    height: encoded.height,
                 }),
             },
-            Err(e) => Host::screenshot_error(self.request_id, e),
+            Err(e) => ScreenshotErrorResponse::from((self.request_id, e)).0,
         }
     }
 
@@ -295,19 +374,19 @@ impl ScreenshotCapture {
         }
         let capture_handler = RcBlock::new(move |image: *mut CGImage, _err: *mut NSError| {
             if image.is_null() {
-                Host::deliver_screenshot(
+                let _ = ScreenshotDelivered::from((
                     &self.tx,
                     &self.wake,
-                    Host::screenshot_error(self.request_id, "capture returned no image"),
-                );
+                    ScreenshotErrorResponse::from((self.request_id, "capture returned no image")).0,
+                ));
                 return;
             }
             let image_ref = unsafe { &*image };
             let response = match image::RgbaImage::try_from(CapturedCgImage(image_ref)) {
                 Ok(rgba) => self.save(rgba),
-                Err(e) => Host::screenshot_error(self.request_id, e),
+                Err(e) => ScreenshotErrorResponse::from((self.request_id, e)).0,
             };
-            Host::deliver_screenshot(&self.tx, &self.wake, response);
+            let _ = ScreenshotDelivered::from((&self.tx, &self.wake, response));
         });
         unsafe {
             SCScreenshotManager::captureImageWithFilter_configuration_completionHandler(

@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use vmux_path::{AtomicFile, BoundedFile, Executable, FileCodecError};
 
 use crate::package_path::{PackageName, PackagePath};
-use crate::platform::{ArtifactPlatform, Host};
+use crate::platform::{BinLinkStaged, RegularNonReparse, StagedBinReplaced};
 
 const REGISTRY_FILE: &str = "registry.json";
 pub const RECEIPT_FILE: &str = "vmux-receipt.json";
@@ -77,7 +77,7 @@ impl PackageStore {
 
     pub fn is_installed(&self, name: &PackageName) -> bool {
         std::fs::symlink_metadata(self.receipt_path(name))
-            .is_ok_and(|meta| Host::is_regular_non_reparse(&meta))
+            .is_ok_and(|meta| RegularNonReparse::from(&meta).0)
     }
 
     pub fn link_bin(
@@ -159,8 +159,8 @@ impl BinLinker<'_> {
             seq
         ));
         let _ = std::fs::remove_file(&temporary);
-        Host::stage_bin_link(self.target, &temporary)?;
-        if let Err(error) = Host::replace_staged_bin(&temporary, &link) {
+        let _ = BinLinkStaged::try_from((self.target, temporary.as_path()))?;
+        if let Err(error) = StagedBinReplaced::try_from((temporary.as_path(), link.as_path())) {
             let _ = std::fs::remove_file(&temporary);
             return Err(error);
         }
@@ -189,7 +189,9 @@ impl ReceiptFile {
     }
 
     pub(crate) fn read(&self, name: &PackageName) -> Option<Receipt> {
-        Host::is_regular_non_reparse(&std::fs::symlink_metadata(&self.0).ok()?).then_some(())?;
+        RegularNonReparse::from(&std::fs::symlink_metadata(&self.0).ok()?)
+            .0
+            .then_some(())?;
         BoundedFile::read_decoded(&self.0, Self::MAX_BYTES, |bytes| {
             serde_json::from_slice::<Receipt>(bytes)
         })

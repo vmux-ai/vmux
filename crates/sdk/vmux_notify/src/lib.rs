@@ -41,7 +41,11 @@ impl Plugin for NotifyPlugin {
                     NotifySet::Retire.after(NotifySet::Collect),
                 ),
             )
-            .add_plugins((dispatch::DispatchPlugin, retire::RetirePlugin));
+            .add_plugins((
+                dispatch::DispatchPlugin,
+                platform::PlatformNotifyPlugin,
+                retire::RetirePlugin,
+            ));
         if app
             .world_mut()
             .query::<&NotificationPermissionState>()

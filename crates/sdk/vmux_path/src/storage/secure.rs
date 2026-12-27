@@ -2,7 +2,9 @@ use std::fs::{File, OpenOptions};
 use std::io;
 use std::path::{Path, PathBuf};
 
-use crate::platform::{Host, PathPlatform};
+use crate::platform::{
+    CreateModeApplied, DirAllCreatedWithMode, FilePermissionsModeSet, PermissionsModeSet,
+};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SecurePath(PathBuf);
@@ -27,7 +29,7 @@ impl SecurePath {
     }
 
     pub fn ensure_dir_with_mode(path: impl AsRef<Path>, mode: u32) -> io::Result<()> {
-        Host::create_dir_all_with_mode(path.as_ref(), mode)
+        DirAllCreatedWithMode::try_from((path.as_ref(), mode)).map(|_| ())
     }
 
     pub fn restrict_dir(path: impl AsRef<Path>) -> io::Result<()> {
@@ -39,19 +41,19 @@ impl SecurePath {
     }
 
     pub fn set_mode(path: impl AsRef<Path>, mode: u32) -> io::Result<()> {
-        Host::set_permissions_mode(path.as_ref(), mode)
+        PermissionsModeSet::try_from((path.as_ref(), mode)).map(|_| ())
     }
 
     pub fn set_file_mode(file: &File, mode: u32) -> io::Result<()> {
-        Host::set_file_permissions_mode(file, mode)
+        FilePermissionsModeSet::try_from((file, mode)).map(|_| ())
     }
 
     pub fn apply_create_mode(options: &mut OpenOptions, mode: u32) {
-        Host::apply_create_mode(options, mode);
+        let _ = CreateModeApplied::from((options, mode));
     }
 
     pub fn apply_private_create_mode(options: &mut OpenOptions) {
-        Host::apply_create_mode(options, Self::PRIVATE_FILE_MODE);
+        let _ = CreateModeApplied::from((options, Self::PRIVATE_FILE_MODE));
     }
 
     pub fn as_path(&self) -> &Path {

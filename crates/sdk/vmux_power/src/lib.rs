@@ -1,10 +1,9 @@
+use std::mem;
 use std::sync::{Arc, Mutex};
 
 use bevy_app::{App, Plugin, Startup, Update};
 use bevy_ecs::prelude::*;
 use serde::{Deserialize, Serialize};
-
-use crate::platform::{Host, PowerPlatform};
 
 mod platform;
 
@@ -20,20 +19,26 @@ impl Plugin for PowerPlugin {
             .add_message::<ScreenLocked>()
             .add_message::<ScreenUnlocked>()
             .configure_sets(Update, (PowerSet::Poll, PowerSet::SyncBlockers).chain())
-            .add_observer(on_insert_blocker)
+            .add_plugins(platform::PlatformPowerPlugin)
+            .add_observer(on_insert_mock_blocker)
             .add_observer(on_remove_blocker)
             .add_systems(
                 Startup,
-                (sample_state.pipe(apply_state), acquire_initial_blockers),
+                (
+                    sample_mock_state.pipe(apply_state),
+                    acquire_initial_mock_blockers,
+                )
+                    .run_if(resource_exists::<MockPowerBackend>),
             )
             .add_systems(
                 Update,
                 (
-                    sample_state
+                    sample_mock_state
                         .pipe(apply_state)
                         .run_if(on_message::<RefreshPowerStateRequest>),
-                    drain_lifecycle.run_if(resource_exists::<MockPowerBackend>),
+                    drain_lifecycle,
                 )
+                    .run_if(resource_exists::<MockPowerBackend>)
                     .in_set(PowerSet::Poll),
             )
             .add_systems(Update, ApplyDeferred.in_set(PowerSet::SyncBlockers));
@@ -80,6 +85,15 @@ pub struct SleepBlocker {
 pub struct SleepAssertionGuard {
     native: Option<platform::NativeAssertionGuard>,
     mock: Option<MockAssertionLease>,
+}
+
+impl From<platform::NativeAssertionGuard> for SleepAssertionGuard {
+    fn from(native: platform::NativeAssertionGuard) -> Self {
+        Self {
+            native: Some(native),
+            mock: None,
+        }
+    }
 }
 
 impl Drop for SleepAssertionGuard {
@@ -132,11 +146,8 @@ pub struct MockPowerBackend {
     pub released: Arc<Mutex<Vec<u64>>>,
 }
 
-fn sample_state(mock: Option<Res<MockPowerBackend>>) -> PowerState {
-    match mock {
-        Some(backend) => backend.snapshot.clone(),
-        None => Host::read_state(),
-    }
+fn sample_mock_state(mock: Res<MockPowerBackend>) -> PowerState {
+    mock.snapshot.clone()
 }
 
 fn apply_state(
@@ -161,49 +172,45 @@ fn drain_lifecycle(
     mut screen_locked: MessageWriter<ScreenLocked>,
     mut screen_unlocked: MessageWriter<ScreenUnlocked>,
 ) {
-    for _ in 0..std::mem::take(&mut backend.pending_will_sleep) {
+    for _ in 0..mem::take(&mut backend.pending_will_sleep) {
         will_sleep.write(SystemWillSleep);
     }
-    for _ in 0..std::mem::take(&mut backend.pending_did_wake) {
+    for _ in 0..mem::take(&mut backend.pending_did_wake) {
         did_wake.write(SystemDidWake);
     }
-    for _ in 0..std::mem::take(&mut backend.pending_screen_locked) {
+    for _ in 0..mem::take(&mut backend.pending_screen_locked) {
         screen_locked.write(ScreenLocked);
     }
-    for _ in 0..std::mem::take(&mut backend.pending_screen_unlocked) {
+    for _ in 0..mem::take(&mut backend.pending_screen_unlocked) {
         screen_unlocked.write(ScreenUnlocked);
     }
 }
 
-fn on_insert_blocker(
+fn on_insert_mock_blocker(
     trigger: On<Insert<SleepBlocker>>,
     blockers: Query<&SleepBlocker>,
     mut commands: Commands,
     mut mock: Option<ResMut<MockPowerBackend>>,
 ) {
+    let Some(backend) = mock.as_deref_mut() else {
+        return;
+    };
     let entity = trigger.entity;
     let Ok(blocker) = blockers.get(entity) else {
         return;
     };
-    if let Some(backend) = mock.as_deref_mut() {
-        backend.next_assertion_id = backend.next_assertion_id.saturating_add(1);
-        let id = backend.next_assertion_id;
-        backend
-            .acquired
-            .push((id, blocker.kind, blocker.reason.clone()));
-        commands.entity(entity).try_insert(SleepAssertionGuard {
-            native: None,
-            mock: Some(MockAssertionLease {
-                id,
-                released: Arc::clone(&backend.released),
-            }),
-        });
-    } else if let Ok(native) = Host::acquire_assertion(blocker.kind, &blocker.reason) {
-        commands.entity(entity).try_insert(SleepAssertionGuard {
-            native: Some(native),
-            mock: None,
-        });
-    }
+    backend.next_assertion_id = backend.next_assertion_id.saturating_add(1);
+    let id = backend.next_assertion_id;
+    backend
+        .acquired
+        .push((id, blocker.kind, blocker.reason.clone()));
+    commands.entity(entity).try_insert(SleepAssertionGuard {
+        native: None,
+        mock: Some(MockAssertionLease {
+            id,
+            released: Arc::clone(&backend.released),
+        }),
+    });
 }
 
 fn on_remove_blocker(
@@ -218,30 +225,23 @@ fn on_remove_blocker(
     }
 }
 
-fn acquire_initial_blockers(
+fn acquire_initial_mock_blockers(
     mut commands: Commands,
     blockers: Populated<(Entity, &SleepBlocker), Without<SleepAssertionGuard>>,
-    mut mock: Option<ResMut<MockPowerBackend>>,
+    mut backend: ResMut<MockPowerBackend>,
 ) {
     for (entity, blocker) in &blockers {
-        if let Some(backend) = mock.as_deref_mut() {
-            backend.next_assertion_id = backend.next_assertion_id.saturating_add(1);
-            let id = backend.next_assertion_id;
-            backend
-                .acquired
-                .push((id, blocker.kind, blocker.reason.clone()));
-            commands.entity(entity).insert(SleepAssertionGuard {
-                native: None,
-                mock: Some(MockAssertionLease {
-                    id,
-                    released: Arc::clone(&backend.released),
-                }),
-            });
-        } else if let Ok(native) = Host::acquire_assertion(blocker.kind, &blocker.reason) {
-            commands.entity(entity).insert(SleepAssertionGuard {
-                native: Some(native),
-                mock: None,
-            });
-        }
+        backend.next_assertion_id = backend.next_assertion_id.saturating_add(1);
+        let id = backend.next_assertion_id;
+        backend
+            .acquired
+            .push((id, blocker.kind, blocker.reason.clone()));
+        commands.entity(entity).insert(SleepAssertionGuard {
+            native: None,
+            mock: Some(MockAssertionLease {
+                id,
+                released: Arc::clone(&backend.released),
+            }),
+        });
     }
 }

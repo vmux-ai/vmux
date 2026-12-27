@@ -12,13 +12,18 @@ use security_framework_sys::base::errSecItemNotFound;
 use zeroize::Zeroizing;
 
 #[cfg(feature = "logging")]
+use super::NofollowNonblockApplied;
+#[cfg(feature = "logging")]
 use super::unix::UnixOpenFlags;
 use super::unix::{DirectoryAnchor, UnixAccountFile, UnixFileDescriptor, UnixPath};
-use super::{McpCredentialPlatform, ProfilePlatform};
+use super::{
+    AccountLock, BrowserProfileLinkCreated, CurrentRemoteApp, DataBase, ExistingAccountEnvelope,
+    LockDowngradedToShared, NativeHome, RelocatedNoReplace, SafeStorageRootData,
+    SafeStorageRootExistsSilently, SafeStorageRootWritten,
+};
 use crate::account_credentials::AccountCredentialsError;
-use crate::mcp_credentials::{McpCredentialStorageError, McpOauthCredentials};
-use crate::safe_storage::{SafeStorage, SafeStorageContext, SafeStorageError, SafeStorageName};
-use crate::{Product, ProfilePaths};
+use crate::safe_storage::{SafeStorageContext, SafeStorageError};
+use crate::{Product, RemoteAppPaths};
 
 const ROOT_SERVICE: &str = Product::keychain_service();
 const ROOT_ACCOUNT: &str = "root";
@@ -63,35 +68,59 @@ impl MacosKeychain {
     }
 }
 
-pub(crate) struct Platform;
-
-impl ProfilePlatform for Platform {
-    fn native_home() -> PathBuf {
-        vmux_path::UserHome::current().map_or_else(|| PathBuf::from("/"), PathBuf::from)
+impl From<()> for NativeHome {
+    fn from((): ()) -> Self {
+        Self(vmux_path::UserHome::current().map_or_else(|| PathBuf::from("/"), PathBuf::from))
     }
+}
 
-    fn data_base(home: PathBuf) -> PathBuf {
-        home.join("Library/Application Support")
+impl From<PathBuf> for DataBase {
+    fn from(home: PathBuf) -> Self {
+        Self(home.join("Library/Application Support"))
     }
+}
 
-    fn remote_app_data_base() -> Option<PathBuf> {
-        Some(PathBuf::from(vmux_path::UserHome::current()?).join("Library/Application Support"))
+impl TryFrom<CurrentRemoteApp> for RemoteAppPaths {
+    type Error = ();
+
+    fn try_from(CurrentRemoteApp: CurrentRemoteApp) -> Result<Self, Self::Error> {
+        let home = vmux_path::UserHome::current().ok_or(())?;
+        let base = PathBuf::from(home).join("Library/Application Support");
+        Ok(Self::at(base.join(Product::remote_data_name())))
     }
+}
 
-    #[cfg(feature = "logging")]
-    fn apply_nofollow_nonblock(options: &mut OpenOptions) {
+#[cfg(feature = "logging")]
+impl From<&mut OpenOptions> for NofollowNonblockApplied {
+    fn from(options: &mut OpenOptions) -> Self {
         UnixOpenFlags::NOFOLLOW_NONBLOCK.apply(options);
+        Self(())
     }
+}
 
-    fn create_browser_profile_link(source: &Path, destination: &Path) -> io::Result<()> {
-        UnixPath::new(source).create_browser_profile_link(destination)
+impl TryFrom<(&Path, &Path)> for BrowserProfileLinkCreated {
+    type Error = io::Error;
+
+    fn try_from((source, destination): (&Path, &Path)) -> io::Result<Self> {
+        UnixPath::new(source).create_browser_profile_link(destination)?;
+        Ok(Self(()))
     }
+}
 
-    fn downgrade_lock_to_shared(file: &File) -> io::Result<bool> {
-        UnixFileDescriptor::of(file).downgrade_lock_to_shared()
+impl TryFrom<&File> for LockDowngradedToShared {
+    type Error = io::Error;
+
+    fn try_from(file: &File) -> io::Result<Self> {
+        UnixFileDescriptor::of(file)
+            .downgrade_lock_to_shared()
+            .map(Self)
     }
+}
 
-    fn relocate_no_replace(source: &Path, target: &Path) -> io::Result<()> {
+impl TryFrom<(&Path, &Path)> for RelocatedNoReplace {
+    type Error = io::Error;
+
+    fn try_from((source, target): (&Path, &Path)) -> io::Result<Self> {
         let source = DirectoryAnchor::open(source)?;
         let target = DirectoryAnchor::open(target)?;
         let status = unsafe {
@@ -104,58 +133,69 @@ impl ProfilePlatform for Platform {
             )
         };
         if status == 0 {
-            Ok(())
+            Ok(Self(()))
         } else {
             Err(io::Error::last_os_error())
         }
     }
+}
 
-    fn read_existing_account_envelope(
-        context_dir: &Path,
-        file_path: &Path,
-    ) -> Result<Option<Vec<u8>>, AccountCredentialsError> {
-        UnixAccountFile::new(context_dir, file_path).read_existing_envelope()
+impl TryFrom<(&Path, &Path)> for ExistingAccountEnvelope {
+    type Error = AccountCredentialsError;
+
+    fn try_from((context_dir, file_path): (&Path, &Path)) -> Result<Self, Self::Error> {
+        UnixAccountFile::new(context_dir, file_path)
+            .read_existing_envelope()
+            .map(Self)
     }
+}
 
-    fn acquire_account_lock(
-        context_dir: &Path,
-        lock_path: &Path,
-    ) -> Result<File, AccountCredentialsError> {
-        UnixAccountFile::new(context_dir, lock_path).acquire_lock()
+impl TryFrom<(&Path, &Path)> for AccountLock {
+    type Error = AccountCredentialsError;
+
+    fn try_from((context_dir, lock_path): (&Path, &Path)) -> Result<Self, Self::Error> {
+        UnixAccountFile::new(context_dir, lock_path)
+            .acquire_lock()
+            .map(Self)
     }
+}
 
-    fn read_safe_storage_root(
-        context: &SafeStorageContext,
-        silent: bool,
-    ) -> Result<Option<Zeroizing<Vec<u8>>>, SafeStorageError> {
+impl TryFrom<(&SafeStorageContext, bool)> for SafeStorageRootData {
+    type Error = SafeStorageError;
+
+    fn try_from((context, silent): (&SafeStorageContext, bool)) -> Result<Self, Self::Error> {
         context.require_desktop_process()?;
         if silent {
-            return MacosKeychain::ROOT.read_silent();
+            return MacosKeychain::ROOT.read_silent().map(Self);
         }
         match generic_password(MacosKeychain::ROOT.options()) {
-            Ok(payload) => Ok(Some(Zeroizing::new(payload))),
-            Err(error) if error.code() == errSecItemNotFound => Ok(None),
+            Ok(payload) => Ok(Self(Some(Zeroizing::new(payload)))),
+            Err(error) if error.code() == errSecItemNotFound => Ok(Self(None)),
             Err(error) => Err(SafeStorageError::KeychainDenied(format!(
                 "failed to unlock Vmux Safe Storage: {error}"
             ))),
         }
     }
+}
 
-    fn write_safe_storage_root(
-        context: &SafeStorageContext,
-        payload: &[u8],
-    ) -> Result<(), SafeStorageError> {
+impl TryFrom<(&SafeStorageContext, &[u8])> for SafeStorageRootWritten {
+    type Error = SafeStorageError;
+
+    fn try_from((context, payload): (&SafeStorageContext, &[u8])) -> Result<Self, Self::Error> {
         context.require_desktop_process()?;
         set_generic_password_options(payload, MacosKeychain::ROOT.options()).map_err(|error| {
             SafeStorageError::KeychainDenied(format!(
                 "failed to store Vmux Safe Storage root key: {error}"
             ))
-        })
+        })?;
+        Ok(Self(()))
     }
+}
 
-    fn safe_storage_root_exists_silently() -> bool {
+impl From<()> for SafeStorageRootExistsSilently {
+    fn from((): ()) -> Self {
         let mut search = ItemSearchOptions::new();
-        match search
+        let exists = match search
             .class(ItemClass::generic_password())
             .service(ROOT_SERVICE)
             .account(ROOT_ACCOUNT)
@@ -164,57 +204,7 @@ impl ProfilePlatform for Platform {
         {
             Ok(results) => !results.is_empty(),
             Err(error) => error.code() != errSecItemNotFound,
-        }
-    }
-}
-
-impl McpCredentialPlatform for Platform {
-    type Backend = SafeStorageContext;
-
-    fn create_backend(paths: &ProfilePaths) -> Self::Backend {
-        SafeStorageContext::at(paths.application_data())
-    }
-
-    fn load_account(
-        backend: &Self::Backend,
-        _paths: &ProfilePaths,
-        account: &str,
-    ) -> Result<Option<McpOauthCredentials>, McpCredentialStorageError> {
-        let file = backend.protected_file(
-            PathBuf::from("mcp").join(format!("{}.bin", SafeStorageName::of(account))),
-        );
-        let Some(envelope) = file.read()? else {
-            return Ok(None);
         };
-        let plaintext = SafeStorage::open_mcp(backend, account, &envelope)?;
-        McpOauthCredentials::try_from(plaintext.as_slice()).map(Some)
-    }
-
-    fn store_account(
-        backend: &Self::Backend,
-        _paths: &ProfilePaths,
-        account: &str,
-        bytes: &[u8],
-    ) -> Result<(), McpCredentialStorageError> {
-        McpOauthCredentials::try_from(bytes)?;
-        let file = backend.protected_file(
-            PathBuf::from("mcp").join(format!("{}.bin", SafeStorageName::of(account))),
-        );
-        let envelope = SafeStorage::seal_mcp(backend, account, bytes)?;
-        file.write(&envelope)
-            .map_err(McpCredentialStorageError::from)
-    }
-
-    fn remove_account(
-        backend: &Self::Backend,
-        _paths: &ProfilePaths,
-        account: &str,
-    ) -> Result<(), McpCredentialStorageError> {
-        backend
-            .protected_file(
-                PathBuf::from("mcp").join(format!("{}.bin", SafeStorageName::of(account))),
-            )
-            .remove()
-            .map_err(McpCredentialStorageError::from)
+        Self(exists)
     }
 }

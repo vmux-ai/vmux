@@ -267,7 +267,7 @@ pub(crate) struct PlatformDataBase(pub(crate) PathBuf);
 
 impl PlatformDataBase {
     pub(crate) fn resolve(self) -> PathBuf {
-        <platform::Platform as platform::ProfilePlatform>::data_base(self.0)
+        platform::DataBase::from(self.0).0
     }
 }
 
@@ -291,7 +291,7 @@ impl ProfilePaths {
         if isolated {
             return (data.join("config"), data.join("home"));
         }
-        let home = <platform::Platform as platform::ProfilePlatform>::native_home();
+        let home = platform::NativeHome::from(()).0;
         (home.join(Product::config_name()), home)
     }
 

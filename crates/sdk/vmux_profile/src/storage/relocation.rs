@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 
 use vmux_path::BoundedFile;
 
-use crate::platform::{Platform, ProfilePlatform};
+use crate::platform::RelocatedNoReplace;
 use crate::relocation::{DirectoryChild, EntryObservation};
 
 struct DisplayNameFile(PathBuf);
@@ -90,7 +90,7 @@ impl NativeRelocation {
     }
 
     pub fn relocate_no_replace(source: &Path, target: &Path) -> io::Result<()> {
-        Platform::relocate_no_replace(source, target)
+        RelocatedNoReplace::try_from((source, target)).map(|_| ())
     }
 }
 

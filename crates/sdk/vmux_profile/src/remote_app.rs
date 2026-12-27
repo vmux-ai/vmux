@@ -1,7 +1,6 @@
 use std::path::PathBuf;
 
-use crate::Product;
-use crate::platform::{Platform, ProfilePlatform};
+use crate::platform::CurrentRemoteApp;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RemoteAppPaths {
@@ -10,10 +9,7 @@ pub struct RemoteAppPaths {
 
 impl RemoteAppPaths {
     pub fn current() -> Option<Self> {
-        let base = Platform::remote_app_data_base()?;
-        Some(Self {
-            root: base.join(Product::remote_data_name()),
-        })
+        Self::try_from(CurrentRemoteApp).ok()
     }
 
     pub fn at(root: PathBuf) -> Self {
@@ -44,6 +40,8 @@ impl RemoteAppPaths {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(any(target_os = "macos", target_os = "ios"))]
+    use crate::Product;
 
     #[test]
     fn remote_app_paths_nest_under_data_dir() {

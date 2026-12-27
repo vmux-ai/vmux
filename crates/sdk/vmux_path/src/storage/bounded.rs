@@ -2,7 +2,7 @@ use std::fs::{File, OpenOptions, TryLockError};
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
-use crate::platform::{Host, PathPlatform};
+use crate::platform::{ParentDirSynced, RegularOpenFlagsApplied};
 use crate::storage::codec::FileCodecError;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -99,7 +99,7 @@ impl BoundedFile {
     }
 
     pub fn sync_directory(path: impl AsRef<Path>) -> io::Result<()> {
-        Host::sync_parent_dir(path.as_ref())
+        ParentDirSynced::try_from(path.as_ref()).map(|_| ())
     }
 
     fn at(path: impl AsRef<Path>, max_bytes: u64) -> Self {
@@ -126,7 +126,7 @@ impl BoundedReader<'_> {
     fn sync_regular(path: &Path) -> io::Result<()> {
         let mut options = OpenOptions::new();
         options.read(true);
-        Host::apply_regular_open_flags(&mut options, false);
+        let _ = RegularOpenFlagsApplied::from((&mut options, false));
         let file = options.open(path)?;
         if !file.metadata()?.file_type().is_file() {
             return Err(io::Error::new(
@@ -136,7 +136,7 @@ impl BoundedReader<'_> {
         }
         file.sync_all()?;
         if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
-            Host::sync_parent_dir(parent)?;
+            let _ = ParentDirSynced::try_from(parent)?;
         }
         Ok(())
     }
@@ -180,7 +180,7 @@ impl BoundedReader<'_> {
         }
         let mut options = OpenOptions::new();
         options.read(true);
-        Host::apply_regular_open_flags(&mut options, follow_symlinks);
+        let _ = RegularOpenFlagsApplied::from((&mut options, follow_symlinks));
         let file = options.open(self.path)?;
         let metadata = file.metadata()?;
         if !metadata.file_type().is_file() {
@@ -220,7 +220,7 @@ impl FileLock {
         }
         let mut options = OpenOptions::new();
         options.create(true).truncate(false).read(true).write(true);
-        Host::apply_regular_open_flags(&mut options, false);
+        let _ = RegularOpenFlagsApplied::from((&mut options, false));
         let file = options.open(path)?;
         if !file.metadata()?.file_type().is_file() {
             return Err(io::Error::new(

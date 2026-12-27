@@ -1,13 +1,4 @@
-use std::fs::{File, OpenOptions};
-use std::io;
-use std::path::{Path, PathBuf};
-
-#[cfg(not(any(unix, windows)))]
-pub(crate) use fallback::Host;
-#[cfg(unix)]
-pub(crate) use unix::Host;
-#[cfg(windows)]
-pub(crate) use windows::Host;
+use std::path::PathBuf;
 
 #[cfg(not(any(unix, windows)))]
 mod fallback;
@@ -16,16 +7,24 @@ mod unix;
 #[cfg(windows)]
 mod windows;
 
-pub(crate) trait PathPlatform {
-    fn set_permissions_mode(path: &Path, mode: u32) -> io::Result<()>;
-    fn set_file_permissions_mode(file: &File, mode: u32) -> io::Result<()>;
-    fn create_dir_all_with_mode(path: &Path, mode: u32) -> io::Result<()>;
-    fn apply_create_mode(options: &mut OpenOptions, mode: u32);
-    fn sync_parent_dir(parent: &Path) -> io::Result<()>;
-    fn apply_regular_open_flags(options: &mut OpenOptions, follow_symlinks: bool);
-    fn is_executable(path: &Path) -> bool;
-    fn executable_candidates(directory: &Path, command: &str) -> Vec<PathBuf>;
-    fn home_dir() -> Option<PathBuf>;
-    fn fallback_executable_dirs() -> &'static [&'static str];
-    fn file_url_to_path(decoded: &str) -> Option<PathBuf>;
-}
+pub(crate) struct PermissionsModeSet(pub(crate) ());
+
+pub(crate) struct FilePermissionsModeSet(pub(crate) ());
+
+pub(crate) struct DirAllCreatedWithMode(pub(crate) ());
+
+pub(crate) struct CreateModeApplied(pub(crate) ());
+
+pub(crate) struct ParentDirSynced(pub(crate) ());
+
+pub(crate) struct RegularOpenFlagsApplied(pub(crate) ());
+
+pub(crate) struct IsExecutable(pub(crate) bool);
+
+pub(crate) struct ExecutableCandidates(pub(crate) Vec<PathBuf>);
+
+pub(crate) struct HomeDir(pub(crate) Option<PathBuf>);
+
+pub(crate) struct FallbackExecutableDirs(pub(crate) &'static [&'static str]);
+
+pub(crate) struct FileUrlPath(pub(crate) Option<PathBuf>);

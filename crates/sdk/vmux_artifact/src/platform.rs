@@ -1,14 +1,3 @@
-use std::fs::{File, Metadata, OpenOptions};
-use std::io;
-use std::path::Path;
-
-#[cfg(not(any(unix, target_os = "windows")))]
-pub(crate) use fallback::Host;
-#[cfg(unix)]
-pub(crate) use unix::Host;
-#[cfg(target_os = "windows")]
-pub(crate) use windows::Host;
-
 #[cfg(not(any(unix, target_os = "windows")))]
 mod fallback;
 #[cfg(unix)]
@@ -18,24 +7,22 @@ mod win32_spec;
 #[cfg(target_os = "windows")]
 mod windows;
 
-pub(crate) trait ArtifactPlatform {
-    fn apply_regular_read_flags(options: &mut OpenOptions);
+pub(crate) struct RegularReadFlagsApplied(pub(crate) ());
 
-    fn is_regular_non_reparse(metadata: &Metadata) -> bool;
+pub(crate) struct RegularNonReparse(pub(crate) bool);
 
-    fn create_archive_symlink(target: &Path, link: &Path) -> Result<(), String>;
+pub(crate) struct ArchiveSymlinkCreated(pub(crate) ());
 
-    fn set_archive_mode(path: &Path, mode: u32) -> Result<(), String>;
+pub(crate) struct ArchiveModeSet(pub(crate) ());
 
-    fn verify_same_file(first: &File, second: &File) -> Result<(), String>;
+pub(crate) struct SameFileVerified(pub(crate) ());
 
-    #[cfg(feature = "jobs")]
-    fn make_executable(path: &Path, metadata: &Metadata) -> Result<(), String>;
+#[cfg(feature = "jobs")]
+pub(crate) struct ExecutableMarked(pub(crate) ());
 
-    fn stage_bin_link(target: &Path, temporary: &Path) -> io::Result<()>;
+pub(crate) struct BinLinkStaged(pub(crate) ());
 
-    fn replace_staged_bin(temporary: &Path, link: &Path) -> io::Result<()>;
+pub(crate) struct StagedBinReplaced(pub(crate) ());
 
-    #[cfg(feature = "jobs")]
-    fn matches_copied_bin(path: &Path, expected: &Path, metadata: &Metadata) -> bool;
-}
+#[cfg(feature = "jobs")]
+pub(crate) struct CopiedBinMatched(pub(crate) bool);

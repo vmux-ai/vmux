@@ -4,18 +4,23 @@ use std::fs::OpenOptions;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use zeroize::Zeroizing;
-
+#[cfg(feature = "logging")]
+use super::NofollowNonblockApplied;
 #[cfg(all(unix, feature = "logging"))]
 use super::unix::UnixOpenFlags;
 #[cfg(unix)]
 use super::unix::{UnixAccountFile, UnixFileDescriptor, UnixPath};
-use super::{McpCredentialPlatform, ProfilePlatform};
-use crate::ProfilePaths;
+use super::{
+    AccountLock, BrowserProfileLinkCreated, CurrentRemoteApp, DataBase, ExistingAccountEnvelope,
+    LockDowngradedToShared, McpAccountLoaded, McpAccountRemoved, McpAccountStored,
+    McpBackendHandle, McpCredentialBackend, NativeHome, RelocatedNoReplace, RestrictedFileWritten,
+    SafeStorageRootData, SafeStorageRootExistsSilently, SafeStorageRootWritten,
+};
 use crate::account_credentials::AccountCredentialsError;
 use crate::mcp_credentials::{McpCredentialStorageError, McpOauthCredentials};
 use crate::safe_storage::{SafeStorageContext, SafeStorageError, SafeStorageName};
 use crate::storage::fs::ProfileFs;
+use crate::{Product, ProfilePaths, RemoteAppPaths};
 
 struct OtherXdgDataHome(Option<std::ffi::OsString>);
 
@@ -25,85 +30,110 @@ impl OtherXdgDataHome {
     }
 }
 
-pub(crate) struct Platform;
-
-impl ProfilePlatform for Platform {
-    fn native_home() -> PathBuf {
-        vmux_path::UserHome::current().map_or_else(|| PathBuf::from("/"), PathBuf::from)
+impl From<()> for NativeHome {
+    fn from((): ()) -> Self {
+        Self(vmux_path::UserHome::current().map_or_else(|| PathBuf::from("/"), PathBuf::from))
     }
+}
 
-    fn data_base(home: PathBuf) -> PathBuf {
-        OtherXdgDataHome::read()
-            .0
-            .map(PathBuf::from)
-            .filter(|path| path.is_absolute())
-            .unwrap_or_else(|| home.join(".local/share"))
-    }
-
-    fn remote_app_data_base() -> Option<PathBuf> {
-        #[cfg(target_os = "ios")]
-        {
-            Some(PathBuf::from(vmux_path::UserHome::current()?).join("Library/Application Support"))
-        }
-        #[cfg(not(target_os = "ios"))]
-        {
+impl From<PathBuf> for DataBase {
+    fn from(home: PathBuf) -> Self {
+        Self(
             OtherXdgDataHome::read()
                 .0
-                .filter(|value| !value.is_empty())
                 .map(PathBuf::from)
-                .or_else(|| {
-                    vmux_path::UserHome::current()
-                        .map(|home| PathBuf::from(home).join(".local/share"))
-                })
-        }
+                .filter(|path| path.is_absolute())
+                .unwrap_or_else(|| home.join(".local/share")),
+        )
     }
+}
 
-    #[cfg(feature = "logging")]
-    fn apply_nofollow_nonblock(options: &mut OpenOptions) {
+impl TryFrom<CurrentRemoteApp> for RemoteAppPaths {
+    type Error = ();
+
+    fn try_from(CurrentRemoteApp: CurrentRemoteApp) -> Result<Self, Self::Error> {
+        #[cfg(target_os = "ios")]
+        let base = vmux_path::UserHome::current()
+            .map(|home| PathBuf::from(home).join("Library/Application Support"));
+        #[cfg(not(target_os = "ios"))]
+        let base = OtherXdgDataHome::read()
+            .0
+            .filter(|value| !value.is_empty())
+            .map(PathBuf::from)
+            .or_else(|| {
+                vmux_path::UserHome::current().map(|home| PathBuf::from(home).join(".local/share"))
+            });
+        let base = base.ok_or(())?;
+        Ok(Self::at(base.join(Product::remote_data_name())))
+    }
+}
+
+#[cfg(feature = "logging")]
+impl From<&mut OpenOptions> for NofollowNonblockApplied {
+    fn from(options: &mut OpenOptions) -> Self {
         #[cfg(unix)]
         UnixOpenFlags::NOFOLLOW_NONBLOCK.apply(options);
         #[cfg(not(unix))]
         let _ = options;
+        Self(())
     }
+}
 
-    fn create_browser_profile_link(source: &Path, destination: &Path) -> io::Result<()> {
+impl TryFrom<(&Path, &Path)> for BrowserProfileLinkCreated {
+    type Error = io::Error;
+
+    fn try_from((source, destination): (&Path, &Path)) -> io::Result<Self> {
         #[cfg(unix)]
         {
-            UnixPath::new(source).create_browser_profile_link(destination)
+            UnixPath::new(source).create_browser_profile_link(destination)?;
+            Ok(Self(()))
         }
         #[cfg(not(unix))]
         {
             let _ = (source, destination);
-            Ok(())
+            Ok(Self(()))
         }
     }
+}
 
-    fn downgrade_lock_to_shared(file: &File) -> io::Result<bool> {
+impl TryFrom<&File> for LockDowngradedToShared {
+    type Error = io::Error;
+
+    fn try_from(file: &File) -> io::Result<Self> {
         #[cfg(unix)]
         {
-            UnixFileDescriptor::of(file).downgrade_lock_to_shared()
+            UnixFileDescriptor::of(file)
+                .downgrade_lock_to_shared()
+                .map(Self)
         }
         #[cfg(not(unix))]
         {
             file.unlock()?;
-            Ok(false)
+            Ok(Self(false))
         }
     }
+}
 
-    fn relocate_no_replace(_source: &Path, _target: &Path) -> io::Result<()> {
+impl TryFrom<(&Path, &Path)> for RelocatedNoReplace {
+    type Error = io::Error;
+
+    fn try_from((_source, _target): (&Path, &Path)) -> io::Result<Self> {
         Err(io::Error::new(
             io::ErrorKind::Unsupported,
             "atomic no-replace rename is unsupported on this platform",
         ))
     }
+}
 
-    fn read_existing_account_envelope(
-        context_dir: &Path,
-        file_path: &Path,
-    ) -> Result<Option<Vec<u8>>, AccountCredentialsError> {
+impl TryFrom<(&Path, &Path)> for ExistingAccountEnvelope {
+    type Error = AccountCredentialsError;
+
+    fn try_from((context_dir, file_path): (&Path, &Path)) -> Result<Self, Self::Error> {
         #[cfg(unix)]
         {
-            UnixAccountFile::new(context_dir, file_path).read_existing_envelope()
+            UnixAccountFile::new(context_dir, file_path)
+                .read_existing_envelope()
+                .map(Self)
         }
         #[cfg(not(unix))]
         {
@@ -111,14 +141,17 @@ impl ProfilePlatform for Platform {
             Err(AccountCredentialsError::UnsupportedPlatform)
         }
     }
+}
 
-    fn acquire_account_lock(
-        context_dir: &Path,
-        lock_path: &Path,
-    ) -> Result<File, AccountCredentialsError> {
+impl TryFrom<(&Path, &Path)> for AccountLock {
+    type Error = AccountCredentialsError;
+
+    fn try_from((context_dir, lock_path): (&Path, &Path)) -> Result<Self, Self::Error> {
         #[cfg(unix)]
         {
-            UnixAccountFile::new(context_dir, lock_path).acquire_lock()
+            UnixAccountFile::new(context_dir, lock_path)
+                .acquire_lock()
+                .map(Self)
         }
         #[cfg(not(unix))]
         {
@@ -126,68 +159,81 @@ impl ProfilePlatform for Platform {
             Err(AccountCredentialsError::UnsupportedPlatform)
         }
     }
+}
 
-    fn read_safe_storage_root(
-        _context: &SafeStorageContext,
-        _silent: bool,
-    ) -> Result<Option<Zeroizing<Vec<u8>>>, SafeStorageError> {
+impl TryFrom<(&SafeStorageContext, bool)> for SafeStorageRootData {
+    type Error = SafeStorageError;
+
+    fn try_from((_context, _silent): (&SafeStorageContext, bool)) -> Result<Self, Self::Error> {
         Err(SafeStorageError::DesktopProcessRequired)
-    }
-
-    fn write_safe_storage_root(
-        _context: &SafeStorageContext,
-        _payload: &[u8],
-    ) -> Result<(), SafeStorageError> {
-        Err(SafeStorageError::DesktopProcessRequired)
-    }
-
-    fn safe_storage_root_exists_silently() -> bool {
-        false
     }
 }
 
-impl McpCredentialPlatform for Platform {
-    type Backend = ();
+impl TryFrom<(&SafeStorageContext, &[u8])> for SafeStorageRootWritten {
+    type Error = SafeStorageError;
 
-    fn create_backend(_paths: &ProfilePaths) -> Self::Backend {}
+    fn try_from((_context, _payload): (&SafeStorageContext, &[u8])) -> Result<Self, Self::Error> {
+        Err(SafeStorageError::DesktopProcessRequired)
+    }
+}
 
-    fn load_account(
-        _backend: &Self::Backend,
-        paths: &ProfilePaths,
-        account: &str,
-    ) -> Result<Option<McpOauthCredentials>, McpCredentialStorageError> {
+impl From<()> for SafeStorageRootExistsSilently {
+    fn from((): ()) -> Self {
+        Self(false)
+    }
+}
+
+impl From<&ProfilePaths> for McpBackendHandle {
+    fn from(_paths: &ProfilePaths) -> Self {
+        Self(())
+    }
+}
+
+impl TryFrom<(&McpCredentialBackend, &ProfilePaths, &str)> for McpAccountLoaded {
+    type Error = McpCredentialStorageError;
+
+    fn try_from(
+        (_backend, paths, account): (&McpCredentialBackend, &ProfilePaths, &str),
+    ) -> Result<Self, Self::Error> {
         let path = paths
             .profile()
             .join("mcp-credentials")
             .join(format!("{}.json", SafeStorageName::of(account)));
         let Some(bytes) = ProfileFs::read_optional(&path)? else {
-            return Ok(None);
+            return Ok(Self(None));
         };
-        McpOauthCredentials::try_from(bytes.as_slice()).map(Some)
+        McpOauthCredentials::try_from(bytes.as_slice())
+            .map(Some)
+            .map(Self)
     }
+}
 
-    fn store_account(
-        _backend: &Self::Backend,
-        paths: &ProfilePaths,
-        account: &str,
-        bytes: &[u8],
-    ) -> Result<(), McpCredentialStorageError> {
+impl TryFrom<(&McpCredentialBackend, &ProfilePaths, &str, &[u8])> for McpAccountStored {
+    type Error = McpCredentialStorageError;
+
+    fn try_from(
+        (_backend, paths, account, bytes): (&McpCredentialBackend, &ProfilePaths, &str, &[u8]),
+    ) -> Result<Self, Self::Error> {
         let path = paths
             .profile()
             .join("mcp-credentials")
             .join(format!("{}.json", SafeStorageName::of(account)));
-        Self::write_restricted(&path, bytes)
+        let _ = RestrictedFileWritten::try_from((path.as_path(), bytes))?;
+        Ok(Self(()))
     }
+}
 
-    fn remove_account(
-        _backend: &Self::Backend,
-        paths: &ProfilePaths,
-        account: &str,
-    ) -> Result<(), McpCredentialStorageError> {
+impl TryFrom<(&McpCredentialBackend, &ProfilePaths, &str)> for McpAccountRemoved {
+    type Error = McpCredentialStorageError;
+
+    fn try_from(
+        (_backend, paths, account): (&McpCredentialBackend, &ProfilePaths, &str),
+    ) -> Result<Self, Self::Error> {
         let path = paths
             .profile()
             .join("mcp-credentials")
             .join(format!("{}.json", SafeStorageName::of(account)));
-        ProfileFs::remove_optional(&path).map_err(McpCredentialStorageError::from)
+        ProfileFs::remove_optional(&path).map_err(McpCredentialStorageError::from)?;
+        Ok(Self(()))
     }
 }

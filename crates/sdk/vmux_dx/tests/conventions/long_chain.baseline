@@ -102,7 +102,7 @@ crates/product/vmux_browser/src/host/agent.rs|1
 crates/product/vmux_browser/src/layout_placement.rs|1
 crates/product/vmux_browser/src/viewport.rs|1
 crates/sdk/vmux_artifact/src/activation.rs|1
-crates/sdk/vmux_capture/src/recording/lifecycle/capture.rs|2
+crates/sdk/vmux_capture/src/recording/lifecycle/capture.rs|1
 crates/sdk/vmux_capture/src/recording/lifecycle/delivery.rs|1
 crates/sdk/vmux_ci/src/ci/artifact/store.rs|1
 crates/sdk/vmux_ci/src/ci/artifact/transfer.rs|1

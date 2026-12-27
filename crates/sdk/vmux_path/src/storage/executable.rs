@@ -1,7 +1,7 @@
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
-use crate::platform::{Host, PathPlatform};
+use crate::platform::{ExecutableCandidates, FallbackExecutableDirs, HomeDir, IsExecutable};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Executable(PathBuf);
@@ -9,7 +9,7 @@ pub struct Executable(PathBuf);
 impl Executable {
     pub fn at(path: impl Into<PathBuf>) -> Option<Self> {
         let path = path.into();
-        Host::is_executable(&path).then_some(Self(path))
+        IsExecutable::from(path.as_path()).0.then_some(Self(path))
     }
 
     pub fn system_path_env() -> Option<OsString> {
@@ -33,14 +33,14 @@ impl Executable {
                 }
             }
         }
-        if let Some(home) = Host::home_dir() {
+        if let Some(home) = HomeDir::from(()).0 {
             for directory in [home.join(".local/bin"), home.join(".cargo/bin")] {
                 if !paths.contains(&directory) {
                     paths.push(directory);
                 }
             }
         }
-        for directory in Host::fallback_executable_dirs() {
+        for directory in FallbackExecutableDirs::from(()).0 {
             let directory = PathBuf::from(directory);
             if !paths.contains(&directory) {
                 paths.push(directory);
@@ -60,8 +60,8 @@ impl Executable {
         }
         Self::search_paths()
             .into_iter()
-            .flat_map(|directory| Host::executable_candidates(&directory, command))
-            .find(|path| Host::is_executable(path))
+            .flat_map(|directory| ExecutableCandidates::from((directory.as_path(), command)).0)
+            .find(|path| IsExecutable::from(path.as_path()).0)
             .map(Self)
     }
 

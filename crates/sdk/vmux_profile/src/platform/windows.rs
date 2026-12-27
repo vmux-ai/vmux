@@ -10,12 +10,17 @@ use std::time::{Duration, Instant};
 
 use zeroize::{Zeroize, Zeroizing};
 
-use super::{McpCredentialPlatform, ProfilePlatform};
+#[cfg(feature = "logging")]
+use super::NofollowNonblockApplied;
+use super::{
+    AccountLock, BrowserProfileLinkCreated, CurrentRemoteApp, DataBase, ExistingAccountEnvelope,
+    LockDowngradedToShared, NativeHome, RelocatedNoReplace, SafeStorageRootData,
+    SafeStorageRootExistsSilently, SafeStorageRootWritten,
+};
 use crate::account_credentials::AccountCredentialsError;
-use crate::mcp_credentials::{McpCredentialStorageError, McpOauthCredentials};
-use crate::safe_storage::{SafeStorage, SafeStorageContext, SafeStorageError, SafeStorageName};
+use crate::safe_storage::{SafeStorageContext, SafeStorageError};
 use crate::windows_layout::WindowsProfileLayout;
-use crate::{Product, ProfilePaths};
+use crate::{Product, RemoteAppPaths};
 
 const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
 const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0000_0400;
@@ -214,58 +219,79 @@ impl DpapiEnvelope {
     }
 }
 
-pub(crate) struct Platform;
-
-impl ProfilePlatform for Platform {
-    fn native_home() -> PathBuf {
-        vmux_path::UserHome::current().map_or_else(|| PathBuf::from(r"C:\"), PathBuf::from)
+impl From<()> for NativeHome {
+    fn from((): ()) -> Self {
+        Self(vmux_path::UserHome::current().map_or_else(|| PathBuf::from(r"C:\"), PathBuf::from))
     }
+}
 
-    fn data_base(home: PathBuf) -> PathBuf {
+impl From<PathBuf> for DataBase {
+    fn from(home: PathBuf) -> Self {
         let local = std::env::var("LOCALAPPDATA").ok();
-        WindowsProfileLayout::data_base_for(local.as_deref(), &home)
+        Self(WindowsProfileLayout::data_base_for(local.as_deref(), &home))
     }
+}
 
-    fn remote_app_data_base() -> Option<PathBuf> {
-        Some(Self::data_base(Self::native_home()))
+impl TryFrom<CurrentRemoteApp> for RemoteAppPaths {
+    type Error = ();
+
+    fn try_from(CurrentRemoteApp: CurrentRemoteApp) -> Result<Self, Self::Error> {
+        let base = DataBase::from(NativeHome::from(()).0).0;
+        Ok(Self::at(base.join(Product::remote_data_name())))
     }
+}
 
-    #[cfg(feature = "logging")]
-    fn apply_nofollow_nonblock(options: &mut OpenOptions) {
+#[cfg(feature = "logging")]
+impl From<&mut OpenOptions> for NofollowNonblockApplied {
+    fn from(options: &mut OpenOptions) -> Self {
         options.custom_flags(FILE_FLAG_OPEN_REPARSE_POINT);
+        Self(())
     }
+}
 
-    fn create_browser_profile_link(source: &Path, destination: &Path) -> io::Result<()> {
+impl TryFrom<(&Path, &Path)> for BrowserProfileLinkCreated {
+    type Error = io::Error;
+
+    fn try_from((source, destination): (&Path, &Path)) -> io::Result<Self> {
         let Some(name) = source.file_name() else {
-            return Ok(());
+            return Ok(Self(()));
         };
         match std::os::windows::fs::symlink_dir(name, destination) {
-            Ok(()) => Ok(()),
-            Err(error) if error.raw_os_error() == Some(ERROR_PRIVILEGE_NOT_HELD) => Ok(()),
+            Ok(()) => Ok(Self(())),
+            Err(error) if error.raw_os_error() == Some(ERROR_PRIVILEGE_NOT_HELD) => Ok(Self(())),
             Err(error) => Err(error),
         }
     }
+}
 
-    fn downgrade_lock_to_shared(file: &File) -> io::Result<bool> {
+impl TryFrom<&File> for LockDowngradedToShared {
+    type Error = io::Error;
+
+    fn try_from(file: &File) -> io::Result<Self> {
         file.unlock()?;
-        Ok(false)
+        Ok(Self(false))
     }
+}
 
-    fn relocate_no_replace(source: &Path, target: &Path) -> io::Result<()> {
+impl TryFrom<(&Path, &Path)> for RelocatedNoReplace {
+    type Error = io::Error;
+
+    fn try_from((source, target): (&Path, &Path)) -> io::Result<Self> {
         let src = WideNullString::from_os_str(source.as_os_str())?;
         let dst = WideNullString::from_os_str(target.as_os_str())?;
         let status = unsafe { MoveFileExW(src.as_ptr(), dst.as_ptr(), 0) };
         if status != 0 {
-            Ok(())
+            Ok(Self(()))
         } else {
             Err(io::Error::last_os_error())
         }
     }
+}
 
-    fn read_existing_account_envelope(
-        context_dir: &Path,
-        file_path: &Path,
-    ) -> Result<Option<Vec<u8>>, AccountCredentialsError> {
+impl TryFrom<(&Path, &Path)> for ExistingAccountEnvelope {
+    type Error = AccountCredentialsError;
+
+    fn try_from((context_dir, file_path): (&Path, &Path)) -> Result<Self, Self::Error> {
         let parent = file_path
             .parent()
             .ok_or(AccountCredentialsError::InvalidPath)?;
@@ -275,7 +301,7 @@ impl ProfilePlatform for Platform {
                     if metadata.is_dir()
                         && (metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT == 0) => {}
                 Ok(_) => return Err(AccountCredentialsError::SymlinkDirectory),
-                Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+                Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Self(None)),
                 Err(error) => return Err(AccountCredentialsError::Io(error.to_string())),
             }
         }
@@ -285,7 +311,7 @@ impl ProfilePlatform for Platform {
             .open(file_path)
         {
             Ok(file) => file,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Self(None)),
             Err(error) => return Err(AccountCredentialsError::Io(error.to_string())),
         };
         let metadata = held
@@ -304,13 +330,14 @@ impl ProfilePlatform for Platform {
         if envelope.len() > 4096 {
             return Err(AccountCredentialsError::InvalidEnvelopeFile);
         }
-        Ok(Some(envelope))
+        Ok(Self(Some(envelope)))
     }
+}
 
-    fn acquire_account_lock(
-        context_dir: &Path,
-        lock_path: &Path,
-    ) -> Result<File, AccountCredentialsError> {
+impl TryFrom<(&Path, &Path)> for AccountLock {
+    type Error = AccountCredentialsError;
+
+    fn try_from((context_dir, lock_path): (&Path, &Path)) -> Result<Self, Self::Error> {
         let parent = lock_path
             .parent()
             .ok_or(AccountCredentialsError::InvalidPath)?;
@@ -353,81 +380,38 @@ impl ProfilePlatform for Platform {
                 Err(error) => return Err(AccountCredentialsError::Io(error.to_string())),
             }
         }
-        Ok(held)
-    }
-
-    fn read_safe_storage_root(
-        context: &SafeStorageContext,
-        _silent: bool,
-    ) -> Result<Option<Zeroizing<Vec<u8>>>, SafeStorageError> {
-        context.require_desktop_process()?;
-        let Some(ciphertext) = context.protected_file(DPAPI_ROOT_FILE).read()? else {
-            return Ok(None);
-        };
-        DpapiEnvelope::current().unprotect(&ciphertext).map(Some)
-    }
-
-    fn write_safe_storage_root(
-        context: &SafeStorageContext,
-        payload: &[u8],
-    ) -> Result<(), SafeStorageError> {
-        context.require_desktop_process()?;
-        let ciphertext = DpapiEnvelope::current().protect(payload)?;
-        context.protected_file(DPAPI_ROOT_FILE).write(&ciphertext)
-    }
-
-    fn safe_storage_root_exists_silently() -> bool {
-        false
+        Ok(Self(held))
     }
 }
 
-impl McpCredentialPlatform for Platform {
-    type Backend = SafeStorageContext;
+impl TryFrom<(&SafeStorageContext, bool)> for SafeStorageRootData {
+    type Error = SafeStorageError;
 
-    fn create_backend(paths: &ProfilePaths) -> Self::Backend {
-        SafeStorageContext::at(paths.application_data())
-    }
-
-    fn load_account(
-        backend: &Self::Backend,
-        _paths: &ProfilePaths,
-        account: &str,
-    ) -> Result<Option<McpOauthCredentials>, McpCredentialStorageError> {
-        let file = backend.protected_file(
-            PathBuf::from("mcp").join(format!("{}.bin", SafeStorageName::of(account))),
-        );
-        let Some(envelope) = file.read()? else {
-            return Ok(None);
+    fn try_from((context, _silent): (&SafeStorageContext, bool)) -> Result<Self, Self::Error> {
+        context.require_desktop_process()?;
+        let Some(ciphertext) = context.protected_file(DPAPI_ROOT_FILE).read()? else {
+            return Ok(Self(None));
         };
-        let plaintext = SafeStorage::open_mcp(backend, account, &envelope)?;
-        McpOauthCredentials::try_from(plaintext.as_slice()).map(Some)
+        DpapiEnvelope::current()
+            .unprotect(&ciphertext)
+            .map(Some)
+            .map(Self)
     }
+}
 
-    fn store_account(
-        backend: &Self::Backend,
-        _paths: &ProfilePaths,
-        account: &str,
-        bytes: &[u8],
-    ) -> Result<(), McpCredentialStorageError> {
-        McpOauthCredentials::try_from(bytes)?;
-        let file = backend.protected_file(
-            PathBuf::from("mcp").join(format!("{}.bin", SafeStorageName::of(account))),
-        );
-        let envelope = SafeStorage::seal_mcp(backend, account, bytes)?;
-        file.write(&envelope)
-            .map_err(McpCredentialStorageError::from)
+impl TryFrom<(&SafeStorageContext, &[u8])> for SafeStorageRootWritten {
+    type Error = SafeStorageError;
+
+    fn try_from((context, payload): (&SafeStorageContext, &[u8])) -> Result<Self, Self::Error> {
+        context.require_desktop_process()?;
+        let ciphertext = DpapiEnvelope::current().protect(payload)?;
+        context.protected_file(DPAPI_ROOT_FILE).write(&ciphertext)?;
+        Ok(Self(()))
     }
+}
 
-    fn remove_account(
-        backend: &Self::Backend,
-        _paths: &ProfilePaths,
-        account: &str,
-    ) -> Result<(), McpCredentialStorageError> {
-        backend
-            .protected_file(
-                PathBuf::from("mcp").join(format!("{}.bin", SafeStorageName::of(account))),
-            )
-            .remove()
-            .map_err(McpCredentialStorageError::from)
+impl From<()> for SafeStorageRootExistsSilently {
+    fn from((): ()) -> Self {
+        Self(false)
     }
 }

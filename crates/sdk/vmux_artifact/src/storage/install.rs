@@ -8,7 +8,7 @@ use vmux_ecs::{JobWake, OperationPolicy, OperationState};
 use vmux_job::{BlockingSubmit, BlockingTaskPlugin, JobSet, Lane};
 
 use crate::package_path::{PackageName, PackagePath};
-use crate::platform::{ArtifactPlatform, Host};
+use crate::platform::{CopiedBinMatched, ExecutableMarked};
 
 use super::archive::ArchiveKind;
 use super::download::{self, RemoteArtifact};
@@ -290,7 +290,7 @@ fn submit_make_executable(
                         path.display()
                     ));
                 }
-                Host::make_executable(&path, &metadata)?;
+                let _ = ExecutableMarked::try_from((path.as_path(), &metadata))?;
                 Ok(())
             })();
             MakeExecutableOutcome(result)
@@ -494,7 +494,13 @@ fn submit_unlink(
                     if resolve_target(&target) != resolve_target(&job.expected) {
                         return Ok(());
                     }
-                } else if !Host::matches_copied_bin(&job.path, &job.expected, &metadata) {
+                } else if !CopiedBinMatched::from((
+                    job.path.as_path(),
+                    job.expected.as_path(),
+                    &metadata,
+                ))
+                .0
+                {
                     return Ok(());
                 }
                 match std::fs::remove_file(job.path) {

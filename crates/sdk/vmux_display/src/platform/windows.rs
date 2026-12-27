@@ -2,9 +2,13 @@ use std::ffi::c_void;
 use std::mem::{size_of, zeroed};
 use std::ptr::{from_mut, null, null_mut};
 
+use bevy_app::{App, Plugin, Startup, Update};
+use bevy_ecs::prelude::{IntoScheduleConfigs, MessageWriter, Res, on_message};
+
 use super::win32_codec::{Win32DeviceName, Win32DisplayRecord, Win32Rect};
-use crate::backend::DisplaySnapshot;
-use crate::platform::DisplayPlatform;
+use crate::backend::{DisplayBackend, DisplaySnapshot};
+use crate::components::RefreshDisplaysRequest;
+use crate::{DisplaySnapshotsSampled, DisplayStage};
 
 const MONITORINFOF_PRIMARY: u32 = 0x0000_0001;
 const ENUM_CURRENT_SETTINGS: u32 = 0xFFFF_FFFF;
@@ -97,6 +101,20 @@ unsafe extern "system" {
     ) -> i32;
 }
 
+pub(crate) struct PlatformDisplayPlugin;
+
+impl Plugin for PlatformDisplayPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(Startup, sample_native.in_set(DisplayStage::Sample))
+            .add_systems(
+                Update,
+                sample_native
+                    .in_set(DisplayStage::Sample)
+                    .run_if(on_message::<RefreshDisplaysRequest>),
+            );
+    }
+}
+
 unsafe extern "system" fn enum_monitor_proc(
     hmonitor: *mut c_void,
     _hdc: *mut c_void,
@@ -180,15 +198,17 @@ unsafe extern "system" fn enum_monitor_proc(
     1
 }
 
-pub(crate) struct Host;
-
-impl DisplayPlatform for Host {
-    fn query_displays() -> Vec<DisplaySnapshot> {
-        let mut snapshots: Vec<DisplaySnapshot> = Vec::new();
-        let data = from_mut(&mut snapshots) as isize;
-        unsafe {
-            let _ = EnumDisplayMonitors(null_mut(), null(), enum_monitor_proc, data);
-        }
-        snapshots
+fn sample_native(
+    backend: Res<DisplayBackend>,
+    mut sampled: MessageWriter<DisplaySnapshotsSampled>,
+) {
+    if !matches!(backend.as_ref(), DisplayBackend::Native) {
+        return;
     }
+    let mut snapshots: Vec<DisplaySnapshot> = Vec::new();
+    let data = from_mut(&mut snapshots) as isize;
+    unsafe {
+        let _ = EnumDisplayMonitors(null_mut(), null(), enum_monitor_proc, data);
+    }
+    sampled.write(DisplaySnapshotsSampled(snapshots));
 }
