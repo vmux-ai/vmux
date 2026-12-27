@@ -5,8 +5,9 @@ use bevy_app::{App, First, Plugin, Update};
 use bevy_ecs::prelude::{
     Commands, Component, Entity, EntityEvent, IntoScheduleConfigs, Name, On, Query, Res, SystemSet,
 };
-use vmux_time::{Clock, Deadline, DeadlinePlugin, DeadlineSet, TimePlugin, TimeWake};
+use vmux_time::{Clock, Deadline, DeadlineSet, TimePlugin, TimeWake};
 
+use crate::time::DeadlinePlugin;
 use crate::{CascadeRemovePlugin, JobWake};
 
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]

@@ -4,8 +4,10 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::relationship::Relationship;
 use bevy_ecs::world::DeferredWorld;
 use bevy_reflect::{Reflect, std_traits::ReflectDefault};
-use vmux_time::{Clock, Deadline, DeadlinePlugin, DeadlineReached, DeadlineSet, TimePlugin};
+use vmux_time::{Clock, Deadline, DeadlineReached, DeadlineSet, TimePlugin};
 use web_time::{Duration, SystemTime, UNIX_EPOCH};
+
+use crate::time::DeadlinePlugin;
 
 pub struct TimestampPlugin;
 

@@ -20,7 +20,6 @@ pub use vmux_task::{
 pub use vmux_task::{
     TokioRuntime, TokioRuntimePlugin, TokioTask, TokioTaskHandle, TokioTaskOutcome,
 };
-pub use vmux_time as time;
 
 pub use bevy_ecs::error::{
     BevyError, ContextExt, ErrorContext, ErrorHandler, FallbackErrorHandler, Result as EcsResult,
@@ -245,6 +244,7 @@ pub mod store {
         TypeRegistry, Types, ViewDensity, ViewPreference, With, WorldFilter,
     };
 }
+pub mod time;
 mod timestamp;
 mod toggle;
 pub mod types;
