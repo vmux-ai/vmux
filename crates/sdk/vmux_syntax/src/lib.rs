@@ -5,6 +5,8 @@ use std::sync::OnceLock;
 pub use dark::GITHUB_DARK;
 pub use highlight::HighlightSpan;
 pub use light::GITHUB_LIGHT;
+#[cfg(feature = "syntaxes")]
+use syntaxes::SyntaxPack;
 use syntect::highlighting::{
     Color, FontStyle, ScopeSelectors, StyleModifier, Theme, ThemeItem, ThemeSettings,
 };
@@ -14,6 +16,8 @@ use syntect::parsing::{SyntaxReference, SyntaxSet};
 mod dark;
 mod highlight;
 mod light;
+#[cfg(feature = "syntaxes")]
+mod syntaxes;
 
 #[derive(Clone, Copy)]
 struct Token {
@@ -50,45 +54,17 @@ impl Palette {
 
     #[cfg(feature = "syntaxes")]
     pub fn syntax_set() -> &'static SyntaxSet {
-        static SET: OnceLock<SyntaxSet> = OnceLock::new();
-        SET.get_or_init(two_face::syntax::extra_newlines)
+        SyntaxPack::global().set()
     }
 
     #[cfg(feature = "syntaxes")]
     pub fn syntax_for_path(path: &Path) -> &'static SyntaxReference {
-        let syntaxes = Self::syntax_set();
-        path.extension()
-            .and_then(|ext| ext.to_str())
-            .and_then(|ext| {
-                syntaxes.find_syntax_by_extension(ext).or_else(|| {
-                    Self::extension_alias(ext)
-                        .and_then(|mapped| syntaxes.find_syntax_by_extension(mapped))
-                })
-            })
-            .unwrap_or_else(|| syntaxes.find_syntax_plain_text())
+        SyntaxPack::global().for_path(path)
     }
 
     #[cfg(feature = "syntaxes")]
     pub fn syntax_for_token(token: &str) -> &'static SyntaxReference {
-        let syntaxes = Self::syntax_set();
-        let alias = Self::extension_alias(token);
-        syntaxes
-            .find_syntax_by_token(token)
-            .or_else(|| syntaxes.find_syntax_by_extension(token))
-            .or_else(|| alias.and_then(|mapped| syntaxes.find_syntax_by_token(mapped)))
-            .or_else(|| alias.and_then(|mapped| syntaxes.find_syntax_by_extension(mapped)))
-            .unwrap_or_else(|| syntaxes.find_syntax_plain_text())
-    }
-
-    #[cfg(feature = "syntaxes")]
-    fn extension_alias(token: &str) -> Option<&'static str> {
-        if token.eq_ignore_ascii_case("ron") {
-            Some("rs")
-        } else if token.eq_ignore_ascii_case("mjs") || token.eq_ignore_ascii_case("cjs") {
-            Some("js")
-        } else {
-            None
-        }
+        SyntaxPack::global().for_token(token)
     }
 
     pub fn theme(&self) -> Theme {

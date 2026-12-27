@@ -26,7 +26,7 @@ vmux_api = { path = "../crates/sdk/vmux_api", features = ["product"] }
 vmux_ui = { path = "../crates/sdk/vmux_ui", features = ["product"] }
 
 [build-dependencies]
-syntect = { version = "5", default-features = false, features = ["default-fancy"] }
+syntect = { version = "5", default-features = false, features = ["parsing", "dump-load", "regex-fancy"] }
 vmux_syntax = { path = "../crates/sdk/vmux_syntax", features = ["syntaxes"] }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]

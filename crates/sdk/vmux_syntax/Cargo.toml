@@ -12,7 +12,8 @@ categories = ["parsing", "text-processing"]
 
 [features]
 default = []
-syntaxes = ["dep:two-face"]
+syntaxes = ["syntect/parsing", "syntect/dump-load", "syntect/regex-fancy"]
+full-syntaxes = ["syntaxes", "dep:two-face"]
 
 [lib]
 path = "src/lib.rs"

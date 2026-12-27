@@ -7,7 +7,7 @@ For most external applications, depend on the [`vmux_sdk`](https://crates.io/cra
 
 ## Cargo features
 
-Optional features: `syntaxes`.
+Optional features: `syntaxes` (curated core language pack, no `two-face` dependency), `full-syntaxes` (full `two-face` grammar pack).
 
 ## Documentation
 
