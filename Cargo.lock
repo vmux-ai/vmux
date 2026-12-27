@@ -9100,7 +9100,6 @@ dependencies = [
 name = "vmux_browser"
 version = "0.0.35"
 dependencies = [
- "async-channel",
  "bevy_app",
  "bevy_ecs",
  "bevy_input",
@@ -9224,7 +9223,6 @@ version = "0.0.35"
 dependencies = [
  "bevy_app",
  "bevy_ecs",
- "filetime",
  "globset",
  "libc",
  "proc-macro2",

@@ -24,7 +24,6 @@ ci-syntax = ["dep:proc-macro2", "dep:syn"]
 [dependencies]
 bevy_app = { workspace = true }
 bevy_ecs = { workspace = true }
-filetime = "0.2"
 globset = "0.4"
 proc-macro2 = { workspace = true, optional = true }
 ron = { workspace = true, optional = true }

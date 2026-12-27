@@ -1,10 +1,10 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
-use async_channel::{Receiver, Sender};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_cef::core::prelude::{CefResponse, Responser};
+use vmux_channel::{ChannelReceiver, ChannelSender};
 use vmux_ecs::JobWake;
 use vmux_http::client::{HttpClient, HttpClientConfig, HttpClientRequest};
 use vmux_job::blocking::{BlockingPool, BlockingTask};
@@ -28,7 +28,7 @@ pub(crate) struct MapTileProxyPlugin;
 
 impl Plugin for MapTileProxyPlugin {
     fn build(&self, app: &mut App) {
-        let (sender, receiver) = async_channel::unbounded();
+        let (sender, receiver) = ChannelSender::unbounded();
         let client = HttpClient::new(HttpClientConfig {
             connect_timeout: Duration::from_secs(3),
             timeout: Duration::from_secs(6),
@@ -39,7 +39,7 @@ impl Plugin for MapTileProxyPlugin {
         })
         .ok();
         app.insert_resource(MapTileProxySender(sender))
-            .insert_resource(MapTileProxyReceiver(receiver))
+            .insert_resource(MapTileProxyReceiver(receiver.0))
             .insert_resource(MapTileProxyRuntime {
                 pool: BlockingPool::new("vmux-map-tile", TILE_WORKER_COUNT, TILE_QUEUE_CAPACITY),
                 client,
@@ -54,10 +54,10 @@ pub(crate) struct MapTileProxyEnvelope {
 }
 
 #[derive(Resource, Clone)]
-pub(crate) struct MapTileProxySender(pub(crate) Sender<MapTileProxyEnvelope>);
+pub(crate) struct MapTileProxySender(pub(crate) ChannelSender<MapTileProxyEnvelope>);
 
 #[derive(Resource)]
-struct MapTileProxyReceiver(Receiver<MapTileProxyEnvelope>);
+struct MapTileProxyReceiver(ChannelReceiver<MapTileProxyEnvelope>);
 
 #[derive(Resource)]
 struct MapTileProxyRuntime {
@@ -194,7 +194,7 @@ impl MapTileProxyEnvelope {
     }
 
     pub(crate) fn enqueue(self, sender: &MapTileProxySender) {
-        if let Err(error) = sender.0.try_send(self) {
+        if let Err(error) = sender.0.send(self) {
             let _ = error
                 .into_inner()
                 .responser
@@ -229,7 +229,7 @@ fn drain(
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
-    while let Ok(envelope) = receiver.0.try_recv() {
+    while let Some(envelope) = receiver.0.try_recv() {
         let request = envelope.request;
         let client = runtime.client.clone();
         let waker = wake.as_deref().map(|wake: &JobWake| wake.0.clone());

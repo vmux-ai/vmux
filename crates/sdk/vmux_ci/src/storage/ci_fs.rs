@@ -1,11 +1,13 @@
-use std::fs::OpenOptions;
+use std::fs::{FileTimes, OpenOptions};
 use std::io::{Read, Write};
 use std::path::{Component as PathComponent, PathBuf};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use bevy_ecs::prelude::Component;
 pub(crate) use directory::{DirectoryFact, DirectoryProbe, Print, RemoveDirectory};
 use sha2::{Digest, Sha256};
 pub(crate) use sources::{CapturedSources, SourceFacts, SourceSnapshot};
+use vmux_dx::platform::NofollowNonblock;
 use vmux_job::CancelToken;
 
 use super::Payload;
@@ -72,7 +74,7 @@ impl TryFrom<(ReadFile, CancelToken)> for Payload<Vec<u8>> {
         let path = job.location.resolve()?;
         let mut options = OpenOptions::new();
         options.read(true);
-        let _ = vmux_dx::platform::NofollowNonblock::from(&mut options);
+        let _ = NofollowNonblock::from(&mut options);
         let mut file = options.open(path).map_err(|error| error.to_string())?;
         let metadata = file.metadata().map_err(|error| error.to_string())?;
         if !metadata.is_file() {
@@ -133,7 +135,7 @@ impl TryFrom<(Publish, CancelToken)> for Payload<()> {
                 parent.join(format!(".vmux-ci-{}-{seq}-{fragment}", std::process::id()));
             let mut options = OpenOptions::new();
             options.write(true).create_new(true);
-            let _ = vmux_dx::platform::NofollowNonblock::from(&mut options);
+            let _ = NofollowNonblock::from(&mut options);
             match options.open(&candidate) {
                 Ok(file) => {
                     opened = Some((candidate, file));
@@ -263,20 +265,43 @@ pub(crate) struct SetTimes {
     pub(crate) modified: i128,
 }
 
+struct UnixNanos(i128);
+
+impl TryFrom<UnixNanos> for SystemTime {
+    type Error = String;
+
+    fn try_from(value: UnixNanos) -> Result<Self, Self::Error> {
+        if value.0 >= 0 {
+            let secs = u64::try_from(value.0 / 1_000_000_000).map_err(|error| error.to_string())?;
+            let subsec = (value.0 % 1_000_000_000) as u32;
+            UNIX_EPOCH
+                .checked_add(Duration::new(secs, subsec))
+                .ok_or_else(|| "timestamp overflow".to_string())
+        } else {
+            let magnitude = value.0.unsigned_abs();
+            let secs =
+                u64::try_from(magnitude / 1_000_000_000).map_err(|error| error.to_string())?;
+            let subsec = (magnitude % 1_000_000_000) as u32;
+            UNIX_EPOCH
+                .checked_sub(Duration::new(secs, subsec))
+                .ok_or_else(|| "timestamp underflow".to_string())
+        }
+    }
+}
+
 impl TryFrom<(SetTimes, CancelToken)> for Payload<()> {
     type Error = String;
 
     fn try_from((job, _cancel): (SetTimes, CancelToken)) -> Result<Self, String> {
         let path = job.location.resolve()?;
-        let atime = filetime::FileTime::from_unix_time(
-            job.accessed.div_euclid(1_000_000_000) as i64,
-            job.accessed.rem_euclid(1_000_000_000) as u32,
-        );
-        let mtime = filetime::FileTime::from_unix_time(
-            job.modified.div_euclid(1_000_000_000) as i64,
-            job.modified.rem_euclid(1_000_000_000) as u32,
-        );
-        filetime::set_file_times(path, atime, mtime).map_err(|error| error.to_string())?;
+        let atime = SystemTime::try_from(UnixNanos(job.accessed))?;
+        let mtime = SystemTime::try_from(UnixNanos(job.modified))?;
+        let times = FileTimes::new().set_accessed(atime).set_modified(mtime);
+        let mut options = OpenOptions::new();
+        options.read(true);
+        let _ = NofollowNonblock::from(&mut options);
+        let file = options.open(&path).map_err(|error| error.to_string())?;
+        file.set_times(times).map_err(|error| error.to_string())?;
         Ok(Self(()))
     }
 }

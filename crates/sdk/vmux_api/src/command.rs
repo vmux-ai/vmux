@@ -1,4 +1,8 @@
-use crate::shell_words::{ProgramInvocation, ShellWords};
+use args::CommandArgs;
+use invocation::ProgramInvocation;
+
+mod args;
+mod invocation;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ExploreStep {
@@ -95,7 +99,7 @@ impl ExploreStep {
         {
             return None;
         }
-        let words = Vec::<String>::try_from(ShellWords(command)).ok()?;
+        let words = Vec::<String>::try_from(CommandArgs(command)).ok()?;
         let Some(program) = words.first() else {
             return Some(());
         };

@@ -14,7 +14,6 @@ default = ["host"]
 tool = ["dep:bevy_app", "dep:bevy_ecs", "dep:rkyv", "dep:url", "dep:vmux_tool"]
 host = [
     "tool",
-    "dep:async-channel",
     "dep:bevy_input",
     "dep:bevy_log",
     "dep:bevy_math",
@@ -48,7 +47,6 @@ path = "src/lib.rs"
 
 [dependencies]
 vmux_feature = { version = "=0.0.35", path = "../../sdk/vmux_feature", default-features = false, features = ["ecs", "command"] }
-async-channel = { version = "2", optional = true }
 bevy_app = { workspace = true, optional = true }
 bevy_ecs = { workspace = true, optional = true }
 bevy_input = { workspace = true, optional = true }
@@ -99,7 +97,6 @@ vmux_page = { version = "=0.0.35", path = "../../sdk/vmux_page", features = ["we
 wry = { version = "0.53", features = ["transparent"], optional = true }
 
 [dev-dependencies]
-async-channel = "2"
 vmux_test = { version = "=0.0.35", path = "../../sdk/vmux_test" }
 
 [lints]

@@ -3,6 +3,7 @@ use bevy_ecs::prelude::*;
 use bevy_log::prelude::*;
 use bevy_winit::{EventLoopProxyWrapper, WinitUserEvent};
 use vmux_cef::core::prelude::BinIpcNavigationRevision;
+use vmux_channel::{ChannelReceiver, ChannelSender};
 use vmux_page::{PageNavigationCommitted, WryWebViews};
 
 use super::native_focus::HostedSurfaceGeneration;
@@ -25,14 +26,17 @@ struct WkWebViewSnapshotRaw {
 
 #[derive(Resource)]
 struct WkWebViewSnapshotChannel {
-    sender: async_channel::Sender<WkWebViewSnapshotRaw>,
-    receiver: async_channel::Receiver<WkWebViewSnapshotRaw>,
+    sender: ChannelSender<WkWebViewSnapshotRaw>,
+    receiver: ChannelReceiver<WkWebViewSnapshotRaw>,
 }
 
 impl Default for WkWebViewSnapshotChannel {
     fn default() -> Self {
-        let (sender, receiver) = async_channel::unbounded();
-        Self { sender, receiver }
+        let (sender, receiver) = ChannelSender::unbounded();
+        Self {
+            sender,
+            receiver: receiver.0,
+        }
     }
 }
 
@@ -84,14 +88,17 @@ struct WkWebViewEvalRaw {
 
 #[derive(Resource)]
 struct WkWebViewEvalChannel {
-    sender: async_channel::Sender<WkWebViewEvalRaw>,
-    receiver: async_channel::Receiver<WkWebViewEvalRaw>,
+    sender: ChannelSender<WkWebViewEvalRaw>,
+    receiver: ChannelReceiver<WkWebViewEvalRaw>,
 }
 
 impl Default for WkWebViewEvalChannel {
     fn default() -> Self {
-        let (sender, receiver) = async_channel::unbounded();
-        Self { sender, receiver }
+        let (sender, receiver) = ChannelSender::unbounded();
+        Self {
+            sender,
+            receiver: receiver.0,
+        }
     }
 }
 
@@ -233,7 +240,7 @@ fn dispatch_snapshots(
         let sent = surface
             .raw
             .evaluate_script_with_callback(NATIVE_DOM_SNAPSHOT_JS, move |raw_eval| {
-                let _ = sender.try_send(WkWebViewSnapshotRaw {
+                let _ = sender.send(WkWebViewSnapshotRaw {
                     request_id: owned_id.clone(),
                     webview,
                     doc_revision,
@@ -282,7 +289,7 @@ fn dispatch_evals(
         let sent = surface
             .raw
             .evaluate_script_with_callback(&wrapped, move |raw_eval| {
-                let _ = sender.try_send(WkWebViewEvalRaw {
+                let _ = sender.send(WkWebViewEvalRaw {
                     request_id: owned_id.clone(),
                     webview,
                     raw_eval,
@@ -303,7 +310,7 @@ fn drain_snapshots(
     channel: Res<WkWebViewSnapshotChannel>,
     mut completed: MessageWriter<PageSnapshotCompleted>,
 ) {
-    while let Ok(raw) = channel.receiver.try_recv() {
+    while let Some(raw) = channel.receiver.try_recv() {
         completed.write(PageSnapshotCompleted::from(raw));
     }
 }
@@ -312,7 +319,7 @@ fn drain_evals(
     channel: Res<WkWebViewEvalChannel>,
     mut completed: MessageWriter<PageEvalCompleted>,
 ) {
-    while let Ok(raw) = channel.receiver.try_recv() {
+    while let Some(raw) = channel.receiver.try_recv() {
         completed.write(PageEvalCompleted::from(raw));
     }
 }

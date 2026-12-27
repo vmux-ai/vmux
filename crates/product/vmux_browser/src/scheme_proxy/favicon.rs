@@ -3,10 +3,10 @@ use std::net::Ipv4Addr;
 use std::sync::Arc;
 use std::time::Duration;
 
-use async_channel::{Receiver, Sender};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_cef::core::prelude::{CefResponse, Responser};
+use vmux_channel::{ChannelReceiver, ChannelSender};
 use vmux_ecs::JobWake;
 use vmux_http::client::{HttpClient, HttpClientConfig, HttpClientRequest, RedirectPolicy};
 use vmux_job::blocking::{BlockingPool, BlockingTask};
@@ -26,7 +26,7 @@ pub(crate) struct FaviconProxyPlugin;
 
 impl Plugin for FaviconProxyPlugin {
     fn build(&self, app: &mut App) {
-        let (sender, receiver) = async_channel::unbounded();
+        let (sender, receiver) = ChannelSender::unbounded();
         let client = HttpClient::new(HttpClientConfig {
             connect_timeout: Duration::from_secs(3),
             timeout: Duration::from_secs(5),
@@ -47,7 +47,7 @@ impl Plugin for FaviconProxyPlugin {
         })
         .ok();
         app.insert_resource(FaviconProxySender(sender))
-            .insert_resource(FaviconProxyReceiver(receiver))
+            .insert_resource(FaviconProxyReceiver(receiver.0))
             .insert_resource(FaviconProxyRuntime {
                 pool: BlockingPool::new(
                     "vmux-favicon",
@@ -66,10 +66,10 @@ pub(crate) struct FaviconProxyEnvelope {
 }
 
 #[derive(Resource, Clone)]
-pub(crate) struct FaviconProxySender(pub(crate) Sender<FaviconProxyEnvelope>);
+pub(crate) struct FaviconProxySender(pub(crate) ChannelSender<FaviconProxyEnvelope>);
 
 #[derive(Resource)]
-struct FaviconProxyReceiver(Receiver<FaviconProxyEnvelope>);
+struct FaviconProxyReceiver(ChannelReceiver<FaviconProxyEnvelope>);
 
 #[derive(Resource)]
 struct FaviconProxyRuntime {
@@ -240,7 +240,7 @@ impl FaviconProxyEnvelope {
     }
 
     pub(crate) fn enqueue(self, sender: &FaviconProxySender) {
-        if let Err(error) = sender.0.try_send(self) {
+        if let Err(error) = sender.0.send(self) {
             let _ = error.into_inner().responser.0.send(CefResponse {
                 mime_type: "text/plain".to_string(),
                 status_code: 404,
@@ -277,7 +277,7 @@ fn drain(
     mut commands: Commands,
 ) {
     let mut queued: HashMap<String, (FaviconProxyRequest, Vec<Responser>)> = HashMap::new();
-    while let Ok(envelope) = receiver.0.try_recv() {
+    while let Some(envelope) = receiver.0.try_recv() {
         let mut responser = Some(envelope.responser);
         for mut existing in &mut in_flight {
             if existing.cache_key == envelope.request.cache_key {

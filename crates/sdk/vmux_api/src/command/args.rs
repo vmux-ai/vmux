@@ -1,13 +1,11 @@
 use std::mem;
 
-use crate::command::ExploreStep;
+pub(super) struct CommandArgs<'a>(pub(super) &'a str);
 
-pub(crate) struct ShellWords<'a>(pub(crate) &'a str);
-
-impl TryFrom<ShellWords<'_>> for Vec<String> {
+impl TryFrom<CommandArgs<'_>> for Vec<String> {
     type Error = ();
 
-    fn try_from(input: ShellWords<'_>) -> Result<Self, Self::Error> {
+    fn try_from(input: CommandArgs<'_>) -> Result<Self, Self::Error> {
         let mut words = Vec::new();
         let mut current = String::new();
         let mut in_word = false;
@@ -85,92 +83,9 @@ impl TryFrom<ShellWords<'_>> for Vec<String> {
     }
 }
 
-pub(crate) struct ProgramInvocation<'a> {
-    pub(crate) program: &'a str,
-    pub(crate) words: &'a [String],
-}
-
-impl TryFrom<ProgramInvocation<'_>> for Vec<ExploreStep> {
-    type Error = ();
-
-    fn try_from(invocation: ProgramInvocation<'_>) -> Result<Self, Self::Error> {
-        const FLAGS: &[&str] = &[
-            "-g",
-            "--glob",
-            "-t",
-            "--type",
-            "-m",
-            "--max-count",
-            "-A",
-            "-B",
-            "-C",
-            "-e",
-            "-f",
-        ];
-        let mut positional = Vec::new();
-        let mut skip = false;
-        for word in &invocation.words[1..] {
-            if skip {
-                skip = false;
-            } else if FLAGS.contains(&word.as_str()) {
-                skip = true;
-            } else if !word.starts_with('-') {
-                positional.push(word.clone());
-            }
-        }
-        let mut steps = Vec::new();
-        match invocation.program {
-            "rg" if invocation.words.iter().any(|word| word == "--files") => {
-                steps.push(ExploreStep::List {
-                    path: positional.first().cloned().unwrap_or_else(|| ".".into()),
-                })
-            }
-            "rg" | "grep" => {
-                let query = positional.first().ok_or(())?.clone();
-                let path = positional
-                    .get(1..)
-                    .filter(|p| !p.is_empty())
-                    .map_or_else(|| ".".into(), |p| p.join(" "));
-                steps.push(ExploreStep::Search { query, path });
-            }
-            "cat" | "bat" => {
-                for path in positional {
-                    steps.push(ExploreStep::Read { path });
-                }
-            }
-            "sed" => {
-                let first = usize::from(
-                    !invocation
-                        .words
-                        .iter()
-                        .any(|w| matches!(w.as_str(), "-e" | "-f")),
-                );
-                for path in positional.iter().skip(first) {
-                    steps.push(ExploreStep::Read { path: path.clone() });
-                }
-            }
-            "head" | "tail"
-                if positional
-                    .iter()
-                    .any(|w| w.contains('/') || w.contains('.')) =>
-            {
-                steps.push(ExploreStep::Read {
-                    path: positional.last().ok_or(())?.clone(),
-                });
-            }
-            "ls" | "find" => steps.push(ExploreStep::List {
-                path: positional.first().cloned().unwrap_or_else(|| ".".into()),
-            }),
-            "head" | "tail" | "sort" | "uniq" | "cut" | "wc" => {}
-            _ => return Err(()),
-        }
-        Ok(steps)
-    }
-}
-
 #[cfg(test)]
 mod tests {
-    use super::ShellWords;
+    use super::CommandArgs;
 
     #[test]
     fn splits_posix_quoted_escaped_and_commented_words() {
@@ -215,7 +130,7 @@ mod tests {
                     .collect::<Vec<_>>()
             });
             assert_eq!(
-                Vec::<String>::try_from(ShellWords(input)).ok(),
+                Vec::<String>::try_from(CommandArgs(input)).ok(),
                 expected,
                 "input: {input:?}"
             );
