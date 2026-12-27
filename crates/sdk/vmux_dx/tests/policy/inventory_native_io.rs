@@ -138,7 +138,6 @@ impl Inventory {
             "pulldown_cmark::",
             "ureq::",
             "wry::",
-            "sysinfo::",
             "zeroize::",
             "polling::",
             "web_sys::",
