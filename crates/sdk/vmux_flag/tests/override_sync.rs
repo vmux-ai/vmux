@@ -1,9 +1,9 @@
 #![cfg(feature = "sync")]
 
 use std::collections::BTreeMap;
+use std::path::PathBuf;
 use std::time::Duration;
 
-use bevy_app::App;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::RunSystemOnce;
 use vmux_flag::{
@@ -14,13 +14,10 @@ use vmux_flag::{
     SetLocalFlagOverrideRequest,
 };
 use vmux_path::AtomicFile;
-use vmux_test::{TestDriver, TestTempDir};
-
-#[derive(Resource, Default)]
-struct ObservedChanges(Vec<FlagChanged>);
-
-#[derive(Resource, Default)]
-struct ObservedFailures(Vec<FlagError>);
+use vmux_test::{
+    EventRecorder, EventRecorderPlugin, ScheduleAmbiguityPlugin, TempDirEnvironment, TempDirPlugin,
+    TestApp, TestDriver, TestHarnessError,
+};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct SnapshotRead {
@@ -29,34 +26,80 @@ struct SnapshotRead {
     source: Option<FlagSource>,
 }
 
-fn definition(key: &str, default: FlagValue) -> FlagDefinition {
-    FlagDefinition {
-        key: FlagKey::from(key),
-        kind: FlagKind::Release,
-        default,
-        owner: "platform".to_string(),
-        description: format!("flag {key}"),
-        requires: Vec::new(),
+struct OverrideSyncFixture {
+    app: TestApp,
+    override_path: PathBuf,
+}
+
+impl OverrideSyncFixture {
+    fn new(prefix: &str, with_sync_plugin: bool) -> Self {
+        let mut app = TestApp::default().with_plugins((
+            ScheduleAmbiguityPlugin::IGNORE,
+            TempDirPlugin::new(prefix),
+            FlagPlugin,
+            EventRecorderPlugin::<FlagChanged>::default(),
+            EventRecorderPlugin::<FlagOverrideFailed>::default(),
+        ));
+        if with_sync_plugin {
+            app.add_plugins(FlagOverrideSyncPlugin);
+        }
+        let override_path = app
+            .assert_resource::<TempDirEnvironment>()
+            .join("flag_overrides.json");
+        let world = app.world_mut();
+        world
+            .query::<&mut FlagOverrideStore>()
+            .single_mut(world)
+            .unwrap()
+            .path = Some(override_path.clone());
+        Self { app, override_path }
     }
-}
 
-fn observe_change(trigger: On<FlagChanged>, mut log: ResMut<ObservedChanges>) {
-    log.0.push(trigger.event().clone());
-}
+    fn register(&mut self, key: &str, default: FlagValue) {
+        self.app
+            .world_mut()
+            .write_message(RegisterFlagRequest::from(FlagDefinition {
+                key: FlagKey::from(key),
+                kind: FlagKind::Release,
+                default,
+                owner: "platform".to_string(),
+                description: format!("flag {key}"),
+                requires: Vec::new(),
+            }));
+    }
 
-fn observe_failure(trigger: On<FlagOverrideFailed>, mut log: ResMut<ObservedFailures>) {
-    log.0.push(trigger.event().error.clone());
-}
+    fn read(&mut self, key: &str) -> SnapshotRead {
+        let target = key.to_string();
+        self.app
+            .world_mut()
+            .run_system_once(move |flags: Flags| SnapshotRead {
+                enabled: flags.enabled(&target),
+                value: flags.value(&target).cloned(),
+                source: flags.source(&target),
+            })
+            .expect("read flag")
+    }
 
-fn read_flag(app: &mut App, key: &str) -> SnapshotRead {
-    let target = key.to_string();
-    app.world_mut()
-        .run_system_once(move |flags: Flags| SnapshotRead {
-            enabled: flags.enabled(&target),
-            value: flags.value(&target).cloned(),
-            source: flags.source(&target),
-        })
-        .expect("read flag")
+    fn drive_until(
+        &mut self,
+        timeout: Duration,
+        predicate: impl FnMut(&World) -> bool,
+    ) -> Result<usize, TestHarnessError> {
+        TestDriver(&mut self.app.app).drive_until(timeout, predicate)
+    }
+
+    fn observed_changes(&self) -> &[FlagChanged] {
+        &self.app.assert_resource::<EventRecorder<FlagChanged>>().0
+    }
+
+    fn observed_failures(&self) -> Vec<FlagError> {
+        self.app
+            .assert_resource::<EventRecorder<FlagOverrideFailed>>()
+            .0
+            .iter()
+            .map(|event| event.error.clone())
+            .collect()
+    }
 }
 
 fn flag_state<'a>(world: &'a World, key: &str) -> Option<&'a FlagState> {
@@ -66,34 +109,14 @@ fn flag_state<'a>(world: &'a World, key: &str) -> Option<&'a FlagState> {
 
 #[test]
 fn local_override_watcher_reloads_live() {
-    let dir = TestTempDir::new("vmux-flag-sync").expect("tempdir");
-    let override_path = dir.join("flag_overrides.json");
-
-    let mut app = App::new();
-    app.init_resource::<ObservedChanges>()
-        .init_resource::<ObservedFailures>()
-        .add_plugins((FlagPlugin, FlagOverrideSyncPlugin))
-        .add_observer(observe_change)
-        .add_observer(observe_failure);
-    let world = app.world_mut();
-    world
-        .query::<&mut FlagOverrideStore>()
-        .single_mut(world)
-        .unwrap()
-        .path = Some(override_path.clone());
-
-    for def in [
-        definition("feature.live", FlagValue::Bool(false)),
-        definition("feature.limit", FlagValue::Int(10)),
-        definition("feature.channel", FlagValue::String("stable".into())),
-    ] {
-        app.world_mut()
-            .write_message(RegisterFlagRequest::from(def));
-    }
-    app.update();
+    let mut fixture = OverrideSyncFixture::new("vmux-flag-sync", true);
+    fixture.register("feature.live", FlagValue::Bool(false));
+    fixture.register("feature.limit", FlagValue::Int(10));
+    fixture.register("feature.channel", FlagValue::String("stable".into()));
+    fixture.app.update();
 
     assert_eq!(
-        read_flag(&mut app, "feature.live"),
+        fixture.read("feature.live"),
         SnapshotRead {
             enabled: false,
             value: Some(FlagValue::Bool(false)),
@@ -111,19 +134,19 @@ fn local_override_watcher_reloads_live() {
     external
         .0
         .insert("feature.channel".into(), FlagValue::String("canary".into()));
-    AtomicFile::write_encoded_private(&override_path, &external, |overrides| {
+    AtomicFile::write_encoded_private(&fixture.override_path, &external, |overrides| {
         String::try_from(overrides)
     })
     .expect("write external overrides");
 
-    TestDriver(&mut app)
+    fixture
         .drive_until(Duration::from_secs(5), |world| {
             flag_state(world, "feature.live").is_some_and(|state| state.enabled)
         })
         .unwrap();
 
     assert_eq!(
-        read_flag(&mut app, "feature.live"),
+        fixture.read("feature.live"),
         SnapshotRead {
             enabled: true,
             value: Some(FlagValue::Bool(true)),
@@ -131,7 +154,7 @@ fn local_override_watcher_reloads_live() {
         }
     );
     assert_eq!(
-        read_flag(&mut app, "feature.limit"),
+        fixture.read("feature.limit"),
         SnapshotRead {
             enabled: true,
             value: Some(FlagValue::Int(42)),
@@ -139,7 +162,7 @@ fn local_override_watcher_reloads_live() {
         }
     );
     assert_eq!(
-        read_flag(&mut app, "feature.channel"),
+        fixture.read("feature.channel"),
         SnapshotRead {
             enabled: true,
             value: Some(FlagValue::String("canary".into())),
@@ -147,7 +170,7 @@ fn local_override_watcher_reloads_live() {
         }
     );
 
-    let changes = app.world().resource::<ObservedChanges>().0.clone();
+    let changes = fixture.observed_changes();
     assert!(changes.contains(&FlagChanged {
         key: FlagKey::from("feature.live"),
         previous: FlagValue::Bool(false),
@@ -168,75 +191,57 @@ fn local_override_watcher_reloads_live() {
     }));
 
     external.0.remove("feature.live");
-    AtomicFile::write_encoded_private(&override_path, &external, |overrides| {
+    AtomicFile::write_encoded_private(&fixture.override_path, &external, |overrides| {
         String::try_from(overrides)
     })
     .expect("write unset override");
 
-    TestDriver(&mut app)
+    fixture
         .drive_until(Duration::from_secs(5), |world| {
             flag_state(world, "feature.live").is_some_and(|state| !state.enabled)
         })
         .unwrap();
 
     assert_eq!(
-        read_flag(&mut app, "feature.live").source,
+        fixture.read("feature.live").source,
         Some(FlagSource::Default)
     );
-    assert!(
-        app.world()
-            .resource::<ObservedChanges>()
-            .0
-            .contains(&FlagChanged {
-                key: FlagKey::from("feature.live"),
-                previous: FlagValue::Bool(true),
-                current: FlagValue::Bool(false),
-                source: FlagSource::Default,
-            })
-    );
+    assert!(fixture.observed_changes().contains(&FlagChanged {
+        key: FlagKey::from("feature.live"),
+        previous: FlagValue::Bool(true),
+        current: FlagValue::Bool(false),
+        source: FlagSource::Default,
+    }));
 
-    std::fs::remove_file(&override_path).expect("remove override file");
-    TestDriver(&mut app)
+    std::fs::remove_file(&fixture.override_path).expect("remove override file");
+    fixture
         .drive_until(Duration::from_secs(5), |world| {
             flag_state(world, "feature.limit")
                 .is_some_and(|state| state.source == FlagSource::Default)
         })
         .unwrap();
     assert_eq!(
-        read_flag(&mut app, "feature.channel").value,
+        fixture.read("feature.channel").value,
         Some(FlagValue::String("stable".into()))
     );
-    assert!(app.world().resource::<ObservedFailures>().0.is_empty());
+    assert!(fixture.observed_failures().is_empty());
 }
 
 #[test]
 fn local_override_requests_persist_atomically_without_feedback_loop() {
-    let dir = TestTempDir::new("vmux-flag-persist").expect("tempdir");
-    let override_path = dir.join("flag_overrides.json");
+    let mut fixture = OverrideSyncFixture::new("vmux-flag-persist", false);
+    fixture.register("feature.persist", FlagValue::Bool(false));
+    fixture.app.update();
 
-    let mut app = App::new();
-    app.init_resource::<ObservedChanges>()
-        .add_plugins(FlagPlugin)
-        .add_observer(observe_change);
-    let world = app.world_mut();
-    world
-        .query::<&mut FlagOverrideStore>()
-        .single_mut(world)
-        .unwrap()
-        .path = Some(override_path.clone());
-
-    app.world_mut()
-        .write_message(RegisterFlagRequest::from(definition(
-            "feature.persist",
-            FlagValue::Bool(false),
-        )));
-    app.update();
-
-    app.world_mut().write_message(SetLocalFlagOverrideRequest {
-        key: FlagKey::from("feature.persist"),
-        value: FlagValue::Bool(true),
-    });
-    TestDriver(&mut app)
+    fixture
+        .app
+        .world_mut()
+        .write_message(SetLocalFlagOverrideRequest {
+            key: FlagKey::from("feature.persist"),
+            value: FlagValue::Bool(true),
+        });
+    let override_path = fixture.override_path.clone();
+    fixture
         .drive_until(Duration::from_secs(5), |_| {
             FlagLocalOverrides::try_from(override_path.as_path())
                 .ok()
@@ -255,19 +260,21 @@ fn local_override_requests_persist_atomically_without_feedback_loop() {
     assert!(raw.contains("\"feature.persist\": true"));
 
     assert!(
-        TestDriver(&mut app)
+        fixture
             .drive_until(Duration::from_millis(160), |world| {
-                world.resource::<ObservedChanges>().0.len() > 1
+                world.resource::<EventRecorder<FlagChanged>>().0.len() > 1
             })
             .is_err()
     );
-    assert_eq!(app.world().resource::<ObservedChanges>().0.len(), 1);
+    assert_eq!(fixture.observed_changes().len(), 1);
 
-    app.world_mut()
+    fixture
+        .app
+        .world_mut()
         .write_message(ClearLocalFlagOverrideRequest {
             key: FlagKey::from("feature.persist"),
         });
-    TestDriver(&mut app)
+    fixture
         .drive_until(Duration::from_secs(5), |_| {
             FlagLocalOverrides::try_from(override_path.as_path())
                 .is_ok_and(|persisted| persisted.0.is_empty())
@@ -278,59 +285,44 @@ fn local_override_requests_persist_atomically_without_feedback_loop() {
         FlagLocalOverrides::try_from(override_path.as_path()).expect("read after clear");
     assert!(after_clear.0.is_empty());
     assert_eq!(
-        read_flag(&mut app, "feature.persist").source,
+        fixture.read("feature.persist").source,
         Some(FlagSource::Default)
     );
-    assert_eq!(app.world().resource::<ObservedChanges>().0.len(), 2);
+    assert_eq!(fixture.observed_changes().len(), 2);
 }
 
 #[test]
 fn env_override_beats_local_override() {
-    let dir = TestTempDir::new("vmux-flag-env").expect("tempdir");
-    let override_path = dir.join("flag_overrides.json");
-
-    let mut app = App::new();
-    app.init_resource::<ObservedChanges>()
-        .add_plugins(FlagPlugin)
-        .add_observer(observe_change);
-    let world = app.world_mut();
-    world
-        .query::<&mut FlagOverrideStore>()
-        .single_mut(world)
-        .unwrap()
-        .path = Some(override_path.clone());
-    *world
-        .query::<&mut FlagEnvOverrides>()
-        .single_mut(world)
-        .unwrap() = FlagEnvOverrides::try_from("feature.cloud=false").expect("parse env override");
-
-    for def in [
-        definition("feature.cloud", FlagValue::Bool(false)),
-        definition("feature.other", FlagValue::Bool(false)),
-    ] {
-        app.world_mut()
-            .write_message(RegisterFlagRequest::from(def));
+    let mut fixture = OverrideSyncFixture::new("vmux-flag-env", false);
+    {
+        let world = fixture.app.world_mut();
+        *world
+            .query::<&mut FlagEnvOverrides>()
+            .single_mut(world)
+            .unwrap() =
+            FlagEnvOverrides::try_from("feature.cloud=false").expect("parse env override");
     }
 
-    let mut rules = BTreeMap::new();
-    rules.insert(
-        "feature.cloud".to_string(),
-        CloudFlagRule {
-            default_value: Some(FlagValue::Bool(true)),
-            default_variant: Some("cloud-v1".to_string()),
-            targeting: Vec::new(),
-            rollout: None,
-        },
-    );
-    app.world_mut()
-        .write_message(ApplyFlagSnapshotRequest::from(FlagCloudSnapshot {
+    fixture.register("feature.cloud", FlagValue::Bool(false));
+    fixture.register("feature.other", FlagValue::Bool(false));
+
+    fixture
+        .app
+        .send(ApplyFlagSnapshotRequest::from(FlagCloudSnapshot {
             revision: 1,
-            rules,
+            rules: BTreeMap::from([(
+                "feature.cloud".to_string(),
+                CloudFlagRule {
+                    default_value: Some(FlagValue::Bool(true)),
+                    default_variant: Some("cloud-v1".to_string()),
+                    targeting: Vec::new(),
+                    rollout: None,
+                },
+            )]),
         }));
-    app.update();
 
     assert_eq!(
-        read_flag(&mut app, "feature.cloud"),
+        fixture.read("feature.cloud"),
         SnapshotRead {
             enabled: false,
             value: Some(FlagValue::Bool(false)),
@@ -338,11 +330,15 @@ fn env_override_beats_local_override() {
         }
     );
 
-    app.world_mut().write_message(SetLocalFlagOverrideRequest {
-        key: FlagKey::from("feature.cloud"),
-        value: FlagValue::Bool(true),
-    });
-    TestDriver(&mut app)
+    fixture
+        .app
+        .world_mut()
+        .write_message(SetLocalFlagOverrideRequest {
+            key: FlagKey::from("feature.cloud"),
+            value: FlagValue::Bool(true),
+        });
+    let override_path = fixture.override_path.clone();
+    fixture
         .drive_until(Duration::from_secs(5), |_| {
             FlagLocalOverrides::try_from(override_path.as_path())
                 .ok()
@@ -352,14 +348,14 @@ fn env_override_beats_local_override() {
         .unwrap();
 
     assert_eq!(
-        read_flag(&mut app, "feature.cloud"),
+        fixture.read("feature.cloud"),
         SnapshotRead {
             enabled: false,
             value: Some(FlagValue::Bool(false)),
             source: Some(FlagSource::Env),
         }
     );
-    assert!(app.world().resource::<ObservedChanges>().0.is_empty());
+    assert!(fixture.observed_changes().is_empty());
 
     let mut external = FlagLocalOverrides::default();
     external
@@ -373,14 +369,14 @@ fn env_override_beats_local_override() {
     })
     .expect("write external overrides");
 
-    TestDriver(&mut app)
+    fixture
         .drive_until(Duration::from_secs(5), |world| {
             flag_state(world, "feature.other").is_some_and(|state| state.enabled)
         })
         .unwrap();
 
     assert_eq!(
-        read_flag(&mut app, "feature.cloud"),
+        fixture.read("feature.cloud"),
         SnapshotRead {
             enabled: false,
             value: Some(FlagValue::Bool(false)),
@@ -388,24 +384,25 @@ fn env_override_beats_local_override() {
         }
     );
     assert!(
-        !app.world()
-            .resource::<ObservedChanges>()
-            .0
+        !fixture
+            .observed_changes()
             .iter()
             .any(|change| change.key.0 == "feature.cloud")
     );
 
-    let world = app.world_mut();
-    world
-        .query::<&mut FlagEnvOverrides>()
-        .single_mut(world)
-        .unwrap()
-        .0
-        .remove("feature.cloud");
-    app.update();
+    {
+        let world = fixture.app.world_mut();
+        world
+            .query::<&mut FlagEnvOverrides>()
+            .single_mut(world)
+            .unwrap()
+            .0
+            .remove("feature.cloud");
+    }
+    fixture.app.update();
 
     assert_eq!(
-        read_flag(&mut app, "feature.cloud"),
+        fixture.read("feature.cloud"),
         SnapshotRead {
             enabled: true,
             value: Some(FlagValue::Bool(true)),
@@ -413,14 +410,12 @@ fn env_override_beats_local_override() {
         }
     );
 
-    app.world_mut()
-        .write_message(ClearLocalFlagOverrideRequest {
-            key: FlagKey::from("feature.cloud"),
-        });
-    app.update();
+    fixture.app.send(ClearLocalFlagOverrideRequest {
+        key: FlagKey::from("feature.cloud"),
+    });
 
     assert_eq!(
-        read_flag(&mut app, "feature.cloud"),
+        fixture.read("feature.cloud"),
         SnapshotRead {
             enabled: true,
             value: Some(FlagValue::Bool(true)),
@@ -431,34 +426,19 @@ fn env_override_beats_local_override() {
 
 #[test]
 fn invalid_requests_and_corrupt_override_files_fail_safely_without_losing_state() {
-    let dir = TestTempDir::new("vmux-flag-corrupt").expect("tempdir");
-    let override_path = dir.join("flag_overrides.json");
+    let mut fixture = OverrideSyncFixture::new("vmux-flag-corrupt", false);
+    fixture.register("feature.bool", FlagValue::Bool(false));
+    fixture.app.update();
 
-    let mut app = App::new();
-    app.init_resource::<ObservedChanges>()
-        .init_resource::<ObservedFailures>()
-        .add_plugins(FlagPlugin)
-        .add_observer(observe_change)
-        .add_observer(observe_failure);
-    let world = app.world_mut();
-    world
-        .query::<&mut FlagOverrideStore>()
-        .single_mut(world)
-        .unwrap()
-        .path = Some(override_path.clone());
-
-    app.world_mut()
-        .write_message(RegisterFlagRequest::from(definition(
-            "feature.bool",
-            FlagValue::Bool(false),
-        )));
-    app.update();
-
-    app.world_mut().write_message(SetLocalFlagOverrideRequest {
-        key: FlagKey::from("feature.bool"),
-        value: FlagValue::Bool(true),
-    });
-    TestDriver(&mut app)
+    fixture
+        .app
+        .world_mut()
+        .write_message(SetLocalFlagOverrideRequest {
+            key: FlagKey::from("feature.bool"),
+            value: FlagValue::Bool(true),
+        });
+    let override_path = fixture.override_path.clone();
+    fixture
         .drive_until(Duration::from_secs(5), |_| {
             FlagLocalOverrides::try_from(override_path.as_path())
                 .ok()
@@ -466,23 +446,28 @@ fn invalid_requests_and_corrupt_override_files_fail_safely_without_losing_state(
                 == Some(FlagValue::Bool(true))
         })
         .unwrap();
-    assert!(read_flag(&mut app, "feature.bool").enabled);
+    assert!(fixture.read("feature.bool").enabled);
 
-    app.world_mut().write_message(SetLocalFlagOverrideRequest {
-        key: FlagKey::from("Bad.Key"),
-        value: FlagValue::Bool(true),
-    });
-    app.world_mut().write_message(SetLocalFlagOverrideRequest {
-        key: FlagKey::from("unknown.flag"),
-        value: FlagValue::Bool(true),
-    });
-    app.world_mut().write_message(SetLocalFlagOverrideRequest {
+    fixture
+        .app
+        .world_mut()
+        .write_message(SetLocalFlagOverrideRequest {
+            key: FlagKey::from("Bad.Key"),
+            value: FlagValue::Bool(true),
+        });
+    fixture
+        .app
+        .world_mut()
+        .write_message(SetLocalFlagOverrideRequest {
+            key: FlagKey::from("unknown.flag"),
+            value: FlagValue::Bool(true),
+        });
+    fixture.app.send(SetLocalFlagOverrideRequest {
         key: FlagKey::from("feature.bool"),
         value: FlagValue::Int(42),
     });
-    app.update();
 
-    let failures = app.world().resource::<ObservedFailures>().0.clone();
+    let failures = fixture.observed_failures();
     assert!(failures.contains(&FlagError::InvalidKey("Bad.Key".into())));
     assert!(failures.contains(&FlagError::UnknownFlag("unknown.flag".into())));
     assert!(failures.contains(&FlagError::TypeMismatch {
@@ -490,55 +475,56 @@ fn invalid_requests_and_corrupt_override_files_fail_safely_without_losing_state(
         expected: FlagType::Boolean,
         actual: FlagType::Integer,
     }));
-    assert!(read_flag(&mut app, "feature.bool").enabled);
+    assert!(fixture.read("feature.bool").enabled);
 
-    let baseline_failures = app.world().resource::<ObservedFailures>().0.len();
+    let baseline_failures = fixture.observed_failures().len();
     AtomicFile::write_private(&override_path, b"{ corrupt json").expect("write corrupt json");
-    TestDriver(&mut app)
+    fixture
         .drive_until(Duration::from_secs(5), |world| {
-            world.resource::<ObservedFailures>().0[baseline_failures..]
+            world.resource::<EventRecorder<FlagOverrideFailed>>().0[baseline_failures..]
                 .iter()
-                .any(|error| matches!(error, FlagError::ParseFailed { .. }))
+                .any(|event| matches!(event.error, FlagError::ParseFailed { .. }))
         })
         .unwrap();
-    assert!(read_flag(&mut app, "feature.bool").enabled);
+    assert!(fixture.read("feature.bool").enabled);
 
-    let baseline_failures = app.world().resource::<ObservedFailures>().0.len();
+    let baseline_failures = fixture.observed_failures().len();
     AtomicFile::write_private(&override_path, b"{\"Bad Key\": true}")
         .expect("write invalid key json");
-    TestDriver(&mut app)
+    fixture
         .drive_until(Duration::from_secs(5), |world| {
-            world.resource::<ObservedFailures>().0[baseline_failures..]
-                .contains(&FlagError::InvalidKey("Bad Key".into()))
+            world.resource::<EventRecorder<FlagOverrideFailed>>().0[baseline_failures..]
+                .iter()
+                .any(|event| event.error == FlagError::InvalidKey("Bad Key".into()))
         })
         .unwrap();
-    assert!(read_flag(&mut app, "feature.bool").enabled);
+    assert!(fixture.read("feature.bool").enabled);
 
-    let baseline_failures = app.world().resource::<ObservedFailures>().0.len();
+    let baseline_failures = fixture.observed_failures().len();
     AtomicFile::write_private(&override_path, b"{\"feature.bool\": 99}")
         .expect("write wrong type json");
-    TestDriver(&mut app)
+    fixture
         .drive_until(Duration::from_secs(5), |world| {
-            world.resource::<ObservedFailures>().0[baseline_failures..].contains(
-                &FlagError::TypeMismatch {
-                    key: "feature.bool".into(),
-                    expected: FlagType::Boolean,
-                    actual: FlagType::Integer,
-                },
-            )
+            world.resource::<EventRecorder<FlagOverrideFailed>>().0[baseline_failures..]
+                .iter()
+                .any(|event| {
+                    event.error
+                        == FlagError::TypeMismatch {
+                            key: "feature.bool".into(),
+                            expected: FlagType::Boolean,
+                            actual: FlagType::Integer,
+                        }
+                })
         })
         .unwrap();
-    assert!(read_flag(&mut app, "feature.bool").enabled);
+    assert!(fixture.read("feature.bool").enabled);
 
     AtomicFile::write_private(&override_path, b"{\"feature.bool\": false}\n")
         .expect("write valid recovery json");
-    TestDriver(&mut app)
+    fixture
         .drive_until(Duration::from_secs(5), |world| {
             flag_state(world, "feature.bool").is_some_and(|state| !state.enabled)
         })
         .unwrap();
-    assert_eq!(
-        read_flag(&mut app, "feature.bool").source,
-        Some(FlagSource::Local)
-    );
+    assert_eq!(fixture.read("feature.bool").source, Some(FlagSource::Local));
 }

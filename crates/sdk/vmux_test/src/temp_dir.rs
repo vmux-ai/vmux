@@ -4,6 +4,9 @@ use std::ops::Deref;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use bevy_app::{App, Plugin};
+use bevy_ecs::prelude::Resource;
+
 static NEXT_TEMP_DIR_ID: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Debug)]
@@ -92,6 +95,52 @@ impl Deref for TestTempDir {
 
     fn deref(&self) -> &Self::Target {
         self.path()
+    }
+}
+
+#[derive(Resource)]
+pub struct TempDirEnvironment(pub TestTempDir);
+
+impl Deref for TempDirEnvironment {
+    type Target = TestTempDir;
+
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
+impl AsRef<Path> for TempDirEnvironment {
+    fn as_ref(&self) -> &Path {
+        self.0.path()
+    }
+}
+
+pub struct TempDirPlugin {
+    pub prefix: String,
+}
+
+impl TempDirPlugin {
+    pub fn new(prefix: impl Into<String>) -> Self {
+        Self {
+            prefix: prefix.into(),
+        }
+    }
+}
+
+impl Default for TempDirPlugin {
+    fn default() -> Self {
+        Self::new("vmux-test")
+    }
+}
+
+impl Plugin for TempDirPlugin {
+    fn build(&self, app: &mut App) {
+        let dir = TestTempDir::new(&self.prefix).expect("create test temp directory");
+        app.insert_resource(TempDirEnvironment(dir));
+    }
+
+    fn is_unique(&self) -> bool {
+        false
     }
 }
 
@@ -233,5 +282,17 @@ mod tests {
             .and_then(|value| value.to_str())
             .expect("utf-8 directory name");
         assert!(name.starts_with("vmux-test-"));
+    }
+
+    #[test]
+    fn temp_dir_plugin_ties_directory_lifetime_to_app() {
+        let harness = crate::TestApp::default().with_plugin(TempDirPlugin::new("vmux-plugin-dir"));
+        let path = harness
+            .assert_resource::<TempDirEnvironment>()
+            .path()
+            .to_path_buf();
+        assert!(path.is_dir());
+        drop(harness);
+        assert!(!path.exists());
     }
 }

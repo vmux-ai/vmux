@@ -1,10 +1,17 @@
+use std::ops::{Deref, DerefMut};
 use std::path::PathBuf;
 
-use bevy_app::prelude::*;
+use bevy_app::TaskPoolPlugin;
+use bevy_asset::AssetPlugin;
 use bevy_ecs::prelude::*;
-use vmux_ecs::{Bookmark, Folder, PageMetadata, Uuid};
+use bevy_ecs::query::QueryFilter;
+use vmux_contract::agent::AgentRequestDispatchPlugin;
+use vmux_ecs::{Bookmark, Folder, PageMetadata, Pin, Uuid};
+use vmux_feature::RegistryPlugin;
+use vmux_feature::command::CommandRuntimePlugin;
 use vmux_profile::{Product, ProfilePaths};
 use vmux_store::{AutoSave, StorePath};
+use vmux_test::{ScheduleAmbiguityPlugin, TestApp};
 
 use crate::store::BookmarkStore;
 
@@ -15,14 +22,106 @@ mod entries;
 mod input;
 mod undo;
 
-fn test_app() -> App {
-    let mut app = App::new();
-    app.add_plugins((
-        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
-        vmux_feature::command::CommandRuntimePlugin,
-        BookmarkRuntimePlugin,
-    ));
-    app
+struct BookmarkFixture {
+    app: TestApp,
+}
+
+impl BookmarkFixture {
+    fn new() -> Self {
+        let app = TestApp::default().with_plugins((
+            ScheduleAmbiguityPlugin::IGNORE,
+            TaskPoolPlugin::default(),
+            bevy_time::TimePlugin,
+            CommandRuntimePlugin,
+            BookmarkRuntimePlugin,
+        ));
+        Self { app }
+    }
+
+    fn full() -> Self {
+        let mut app = TestApp::default().with_plugins((
+            ScheduleAmbiguityPlugin::IGNORE,
+            TaskPoolPlugin::default(),
+            bevy_time::TimePlugin,
+            AssetPlugin::default(),
+            AgentRequestDispatchPlugin,
+            RegistryPlugin,
+            CommandRuntimePlugin,
+            BookmarkPlugin,
+        ));
+        app.add_message::<vmux_menu::Selection>();
+        app.update();
+        Self { app }
+    }
+
+    fn count<F: QueryFilter>(&mut self) -> usize {
+        let world = self.app.world_mut();
+        world.query_filtered::<Entity, F>().iter(world).count()
+    }
+
+    fn folder_uuid(&mut self) -> String {
+        let world = self.app.world_mut();
+        world
+            .query_filtered::<&Uuid, With<Folder>>()
+            .single(world)
+            .unwrap()
+            .0
+            .clone()
+    }
+
+    fn folder_named(&mut self, target: &str) -> (Entity, String) {
+        let world = self.app.world_mut();
+        world
+            .query_filtered::<(Entity, &Name, &Uuid), With<Folder>>()
+            .iter(world)
+            .find(|(_, name, _)| name.as_str() == target)
+            .map(|(entity, _, uuid)| (entity, uuid.0.clone()))
+            .unwrap()
+    }
+
+    fn bookmark_uuid(&mut self) -> String {
+        let world = self.app.world_mut();
+        world
+            .query_filtered::<&Uuid, With<Bookmark>>()
+            .single(world)
+            .unwrap()
+            .0
+            .clone()
+    }
+
+    fn pin_uuid(&mut self) -> String {
+        let world = self.app.world_mut();
+        world
+            .query_filtered::<&Uuid, With<Pin>>()
+            .single(world)
+            .unwrap()
+            .0
+            .clone()
+    }
+
+    fn bookmark_title(&mut self) -> String {
+        let world = self.app.world_mut();
+        world
+            .query_filtered::<&PageMetadata, With<Bookmark>>()
+            .single(world)
+            .unwrap()
+            .title
+            .clone()
+    }
+}
+
+impl Deref for BookmarkFixture {
+    type Target = TestApp;
+
+    fn deref(&self) -> &Self::Target {
+        &self.app
+    }
+}
+
+impl DerefMut for BookmarkFixture {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.app
+    }
 }
 
 fn native_personal_bookmarks_path() -> Option<PathBuf> {
@@ -50,31 +149,18 @@ fn bookmark_plugin_without_current_profile_writes_nothing_to_disk() {
     let isolated_bookmarks = ProfilePaths::current().profile().join("bookmarks.ron");
     let _ = std::fs::remove_file(&isolated_bookmarks);
 
-    let mut app = App::new();
-    app.add_message::<vmux_menu::Selection>().add_plugins((
-        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
-        bevy_asset::AssetPlugin::default(),
-        vmux_test::TestCorePlugins,
-        vmux_contract::agent::AgentRequestDispatchPlugin,
-        vmux_feature::RegistryPlugin,
-        vmux_feature::command::CommandRuntimePlugin,
-        BookmarkPlugin,
-    ));
-    app.update();
-    TestRequest::send(&mut app, CreateFolderRequest::root("Work"));
-    TestRequest::send(
-        &mut app,
-        AddRequest {
-            metadata: metadata("A"),
-            folder: None,
-        },
-    );
-    app.update();
+    let mut fixture = BookmarkFixture::full();
+    fixture.send(CreateFolderRequest::root("Work"));
+    fixture.send(AddRequest {
+        metadata: metadata("A"),
+        folder: None,
+    });
+    fixture.update();
 
-    assert_eq!(count::<With<Folder>>(&mut app), 1);
-    assert_eq!(count::<With<Bookmark>>(&mut app), 1);
-    assert_eq!(count::<With<AutoSave<BookmarkStore>>>(&mut app), 0);
-    assert_eq!(count::<With<StorePath>>(&mut app), 0);
+    assert_eq!(fixture.count::<With<Folder>>(), 1);
+    assert_eq!(fixture.count::<With<Bookmark>>(), 1);
+    assert_eq!(fixture.count::<With<AutoSave<BookmarkStore>>>(), 0);
+    assert_eq!(fixture.count::<With<StorePath>>(), 0);
     assert!(!isolated_bookmarks.exists());
 
     let after_personal = personal_bookmarks
@@ -84,53 +170,10 @@ fn bookmark_plugin_without_current_profile_writes_nothing_to_disk() {
     assert_eq!(before_personal, after_personal);
 }
 
-struct TestRequest;
-
-impl TestRequest {
-    fn send<M: Message>(app: &mut App, request: M) {
-        app.world_mut().resource_mut::<Messages<M>>().write(request);
-        app.update();
-    }
-}
-
-fn count<F: bevy_ecs::query::QueryFilter>(app: &mut App) -> usize {
-    app.world_mut()
-        .query_filtered::<Entity, F>()
-        .iter(app.world())
-        .count()
-}
-
 fn metadata(title: &str) -> PageMetadata {
     PageMetadata {
         title: title.to_string(),
         url: "https://a.test".to_string(),
         ..Default::default()
     }
-}
-
-fn folder_uuid(app: &mut App) -> String {
-    app.world_mut()
-        .query_filtered::<&Uuid, With<Folder>>()
-        .single(app.world())
-        .unwrap()
-        .0
-        .clone()
-}
-
-fn folder_named(app: &mut App, target: &str) -> (Entity, String) {
-    app.world_mut()
-        .query_filtered::<(Entity, &Name, &Uuid), With<Folder>>()
-        .iter(app.world())
-        .find(|(_, name, _)| name.as_str() == target)
-        .map(|(entity, _, uuid)| (entity, uuid.0.clone()))
-        .unwrap()
-}
-
-fn bookmark_uuid(app: &mut App) -> String {
-    app.world_mut()
-        .query_filtered::<&Uuid, With<Bookmark>>()
-        .single(app.world())
-        .unwrap()
-        .0
-        .clone()
 }

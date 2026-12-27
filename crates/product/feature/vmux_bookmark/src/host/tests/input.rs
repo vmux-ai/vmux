@@ -1,12 +1,17 @@
-use bevy_app::prelude::*;
+use bevy_app::TaskPoolPlugin;
 use bevy_ecs::prelude::*;
 use vmux_api::bookmark::{
     BookmarkAddRequest as BookmarkAddUiRequest, BookmarkContextMenuRequest, BookmarkDropRequest,
     BookmarkDropSource, BookmarkDropTarget, BookmarkOpenRequest,
     BookmarkRemoveRequest as BookmarkRemoveUiRequest, BookmarkTextInputRequest,
 };
+use vmux_api::open_target::OpenTarget;
+use vmux_api::protocol::{AgentPayload, AgentRequest};
 use vmux_ecs::{Bookmark, NewTabRequest, OpenPolicy, OpenRequest, PageMetadata, UiEvent, Uuid};
+use vmux_feature::RegistryPlugin;
+use vmux_feature::command::{CommandInvocation, CommandMessagePlugin, CommandRuntimePlugin};
 use vmux_feature::manifest::FeaturePlugin;
+use vmux_test::{ScheduleAmbiguityPlugin, TestApp};
 
 use super::super::input::InputPlugin;
 use super::super::{
@@ -15,40 +20,53 @@ use super::super::{
     RemoveRequest, RenameFolderRequest, RenameRequest, ReorderPinRequest, ShowBookmarkMenuRequest,
     ToggleFolderRequest, UnpinRequest,
 };
-use super::{metadata, test_app};
+use super::{BookmarkFixture, metadata};
 
-fn input_app() -> App {
-    let mut app = App::new();
-    app.add_plugins((
-        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
-        vmux_ecs::UiIpcPlugin,
-        InputPlugin,
-    ))
-    .add_message::<AddRequest>()
-    .add_message::<RemoveRequest>()
-    .add_message::<CreateFolderRequest>()
-    .add_message::<MoveFolderRequest>()
-    .add_message::<MovePinRequest>()
-    .add_message::<MoveRequest>()
-    .add_message::<PinRequest>()
-    .add_message::<PinUrlRequest>()
-    .add_message::<RemoveFolderRequest>()
-    .add_message::<RenameFolderRequest>()
-    .add_message::<RenameRequest>()
-    .add_message::<ReorderPinRequest>()
-    .add_message::<ShowBookmarkMenuRequest>()
-    .add_message::<ToggleFolderRequest>()
-    .add_message::<UnpinRequest>()
-    .add_message::<NewTabRequest>()
-    .add_message::<OpenRequest>();
-    app
+struct InputFixture {
+    app: TestApp,
+    webview: Entity,
+}
+
+impl InputFixture {
+    fn new() -> Self {
+        let mut app = TestApp::default().with_plugins((
+            ScheduleAmbiguityPlugin::IGNORE,
+            TaskPoolPlugin::default(),
+            bevy_time::TimePlugin,
+            InputPlugin,
+        ));
+        app.add_message::<AddRequest>()
+            .add_message::<RemoveRequest>()
+            .add_message::<CreateFolderRequest>()
+            .add_message::<MoveFolderRequest>()
+            .add_message::<MovePinRequest>()
+            .add_message::<MoveRequest>()
+            .add_message::<PinRequest>()
+            .add_message::<PinUrlRequest>()
+            .add_message::<RemoveFolderRequest>()
+            .add_message::<RenameFolderRequest>()
+            .add_message::<RenameRequest>()
+            .add_message::<ReorderPinRequest>()
+            .add_message::<ShowBookmarkMenuRequest>()
+            .add_message::<ToggleFolderRequest>()
+            .add_message::<UnpinRequest>()
+            .add_message::<NewTabRequest>()
+            .add_message::<OpenRequest>();
+        let webview = app.world_mut().spawn_empty().id();
+        Self { app, webview }
+    }
+
+    fn trigger_ui<T: Send + Sync + 'static>(&mut self, payload: T) {
+        let page = self.webview;
+        self.app.world_mut().trigger(UiEvent { page, payload });
+    }
 }
 
 #[test]
 fn ui_addition_and_legacy_agent_removal_share_the_canonical_messages() {
-    let mut app = test_app();
-    let webview = app.world_mut().spawn_empty().id();
-    app.world_mut().write_message(BookmarkAddUiRequest {
+    let mut fixture = BookmarkFixture::new();
+    let webview = fixture.world_mut().spawn_empty().id();
+    fixture.world_mut().write_message(BookmarkAddUiRequest {
         metadata: PageMetadata {
             url: "https://untouched.test".into(),
             title: "Untouched".into(),
@@ -56,7 +74,7 @@ fn ui_addition_and_legacy_agent_removal_share_the_canonical_messages() {
         },
         folder: None,
     });
-    app.world_mut().trigger(UiEvent {
+    fixture.world_mut().trigger(UiEvent {
         page: webview,
         payload: BookmarkAddUiRequest {
             metadata: PageMetadata {
@@ -67,29 +85,24 @@ fn ui_addition_and_legacy_agent_removal_share_the_canonical_messages() {
             folder: None,
         },
     });
-    app.update();
-    let world = app.world_mut();
-    let mut saved = None;
-    for (uuid, metadata) in world
+    fixture.update();
+    let world = fixture.world_mut();
+    let saved = world
         .query_filtered::<(&Uuid, &PageMetadata), With<Bookmark>>()
         .iter(world)
-    {
-        if metadata.url == "https://saved.test" {
-            saved = Some(uuid.0.clone());
-        }
-    }
-    let legacy = vmux_api::protocol::AgentRequest {
+        .find(|(_, metadata)| metadata.url == "https://saved.test")
+        .map(|(uuid, _)| uuid.0.clone())
+        .unwrap();
+    let legacy = AgentRequest {
         id: "remove@1".into(),
-        body: format!(r#"{{"uuid":"{}"}}"#, saved.unwrap()).into_bytes(),
+        body: format!(r#"{{"uuid":"{saved}"}}"#).into_bytes(),
     };
-    app.world_mut().write_message(
-        vmux_api::protocol::AgentPayload::<Option<BookmarkRemoveUiRequest>>::try_from(&legacy)
-            .unwrap()
-            .0
-            .unwrap(),
-    );
-    app.update();
-    let world = app.world_mut();
+    let remove = AgentPayload::<Option<BookmarkRemoveUiRequest>>::try_from(&legacy)
+        .unwrap()
+        .0
+        .unwrap();
+    fixture.send(remove);
+    let world = fixture.world_mut();
     let remaining = world
         .query_filtered::<&PageMetadata, With<Bookmark>>()
         .single(world)
@@ -99,54 +112,33 @@ fn ui_addition_and_legacy_agent_removal_share_the_canonical_messages() {
 
 #[test]
 fn command_id_dispatches_the_typed_bookmark_folder_request() {
-    let mut app = App::new();
-    app.add_plugins((
-        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
-        vmux_feature::RegistryPlugin,
+    let mut app = TestApp::default().with_plugins((
+        ScheduleAmbiguityPlugin::IGNORE,
+        TaskPoolPlugin::default(),
+        bevy_time::TimePlugin,
+        RegistryPlugin,
         FeaturePlugin::new(crate::Feature::MANIFEST),
-        vmux_feature::command::CommandRuntimePlugin,
-        vmux_feature::command::CommandMessagePlugin {
+        CommandRuntimePlugin,
+        CommandMessagePlugin {
             registrations: &[CreateFolderRequest::COMMAND_MESSAGE],
         },
-    ))
-    .add_message::<CreateFolderRequest>();
+    ));
+    app.add_message::<CreateFolderRequest>();
     let caller = app.world_mut().spawn_empty().id();
-    app.world_mut()
-        .resource_mut::<Messages<vmux_feature::command::CommandInvocation>>()
-        .write(vmux_feature::command::CommandInvocation::new(
-            caller,
-            "bookmark_new_folder",
-        ));
-
-    app.update();
-
-    let request_count = app
-        .world_mut()
-        .resource_mut::<Messages<CreateFolderRequest>>()
-        .drain()
-        .count();
-    assert_eq!(request_count, 1);
+    app.send(CommandInvocation::new(caller, "bookmark_new_folder"));
+    assert_eq!(app.drain_messages::<CreateFolderRequest>().len(), 1);
 }
 
 #[test]
 fn open_event_focuses_an_existing_page_or_opens_a_stack() {
-    let mut app = input_app();
-    let webview = app.world_mut().spawn_empty().id();
-    app.world_mut().trigger(UiEvent::<BookmarkOpenRequest> {
-        page: webview,
-        payload: BookmarkOpenRequest {
-            url: "https://a.test".into(),
-            force_new: false,
-            open: None,
-        },
+    let mut fixture = InputFixture::new();
+    fixture.trigger_ui(BookmarkOpenRequest {
+        url: "https://a.test".into(),
+        force_new: false,
+        open: None,
     });
-    let requests: Vec<_> = app
-        .world_mut()
-        .resource_mut::<Messages<OpenRequest>>()
-        .drain()
-        .collect();
     assert_eq!(
-        requests,
+        fixture.app.drain_messages::<OpenRequest>(),
         vec![OpenRequest {
             url: Some("https://a.test".into()),
             policy: OpenPolicy::FocusReusable,
@@ -156,23 +148,14 @@ fn open_event_focuses_an_existing_page_or_opens_a_stack() {
 
 #[test]
 fn modified_open_event_always_requests_a_new_stack() {
-    let mut app = input_app();
-    let webview = app.world_mut().spawn_empty().id();
-    app.world_mut().trigger(UiEvent::<BookmarkOpenRequest> {
-        page: webview,
-        payload: BookmarkOpenRequest {
-            url: "https://a.test".into(),
-            force_new: true,
-            open: None,
-        },
+    let mut fixture = InputFixture::new();
+    fixture.trigger_ui(BookmarkOpenRequest {
+        url: "https://a.test".into(),
+        force_new: true,
+        open: None,
     });
-    let requests: Vec<_> = app
-        .world_mut()
-        .resource_mut::<Messages<OpenRequest>>()
-        .drain()
-        .collect();
     assert_eq!(
-        requests,
+        fixture.app.drain_messages::<OpenRequest>(),
         vec![OpenRequest {
             url: Some("https://a.test".into()),
             policy: OpenPolicy::NewStack,
@@ -182,30 +165,21 @@ fn modified_open_event_always_requests_a_new_stack() {
 
 #[test]
 fn modified_bookmark_open_requests_a_tab_instead_of_reusing_a_stack() {
-    let mut app = input_app();
-    let owner = app.world_mut().spawn_empty().id();
-    app.world_mut().trigger(UiEvent {
-        page: owner,
-        payload: BookmarkOpenRequest {
-            url: "https://example.com".into(),
-            open: Some(vmux_api::open_target::OpenTarget::InNewTab),
-            force_new: false,
-        },
+    let mut fixture = InputFixture::new();
+    fixture.trigger_ui(BookmarkOpenRequest {
+        url: "https://example.com".into(),
+        open: Some(OpenTarget::InNewTab),
+        force_new: false,
     });
-    let tabs = app
-        .world_mut()
-        .resource_mut::<Messages<NewTabRequest>>()
-        .drain()
-        .collect::<Vec<_>>();
+    let tabs = fixture.app.drain_messages::<NewTabRequest>();
     assert_eq!(tabs.len(), 1);
     assert_eq!(tabs[0].url, "https://example.com");
-    assert!(app.world().resource::<Messages<OpenRequest>>().is_empty());
+    assert!(fixture.app.drain_messages::<OpenRequest>().is_empty());
 }
 
 #[test]
 fn drop_event_routes_domain_requests() {
-    let mut app = input_app();
-    let webview = app.world_mut().spawn_empty().id();
+    let mut fixture = InputFixture::new();
     for payload in [
         BookmarkDropRequest {
             source: BookmarkDropSource::Page {
@@ -242,56 +216,38 @@ fn drop_event_routes_domain_requests() {
             },
         },
     ] {
-        app.world_mut().trigger(UiEvent {
-            page: webview,
-            payload,
-        });
+        fixture.trigger_ui(payload);
     }
     assert_eq!(
-        app.world_mut()
-            .resource_mut::<Messages<AddRequest>>()
-            .drain()
-            .collect::<Vec<_>>(),
+        fixture.app.drain_messages::<AddRequest>(),
         [AddRequest {
             metadata: metadata("Page"),
             folder: Some("folder".into()),
         }]
     );
     assert_eq!(
-        app.world_mut()
-            .resource_mut::<Messages<MoveRequest>>()
-            .drain()
-            .collect::<Vec<_>>(),
+        fixture.app.drain_messages::<MoveRequest>(),
         [MoveRequest {
             uuid: "bookmark".into(),
             folder: None,
         }]
     );
     assert_eq!(
-        app.world_mut()
-            .resource_mut::<Messages<MovePinRequest>>()
-            .drain()
-            .collect::<Vec<_>>(),
+        fixture.app.drain_messages::<MovePinRequest>(),
         [MovePinRequest {
             uuid: "pin".into(),
             folder: Some("folder".into()),
         }]
     );
     assert_eq!(
-        app.world_mut()
-            .resource_mut::<Messages<ReorderPinRequest>>()
-            .drain()
-            .collect::<Vec<_>>(),
+        fixture.app.drain_messages::<ReorderPinRequest>(),
         [ReorderPinRequest {
             uuid: "pin".into(),
             target_uuid: "target".into(),
         }]
     );
     assert_eq!(
-        app.world_mut()
-            .resource_mut::<Messages<MoveFolderRequest>>()
-            .drain()
-            .collect::<Vec<_>>(),
+        fixture.app.drain_messages::<MoveFolderRequest>(),
         [MoveFolderRequest {
             uuid: "folder".into(),
             parent: Some("parent".into()),
@@ -301,56 +257,46 @@ fn drop_event_routes_domain_requests() {
 
 #[test]
 fn text_input_event_toggles_layout_keyboard_marker() {
-    let mut app = input_app();
-    let webview = app.world_mut().spawn_empty().id();
-    app.world_mut()
-        .trigger(UiEvent::<BookmarkTextInputRequest> {
-            page: webview,
-            payload: BookmarkTextInputRequest { active: true },
-        });
-    app.update();
+    let mut fixture = InputFixture::new();
+    fixture.trigger_ui(BookmarkTextInputRequest { active: true });
+    fixture.app.update();
     assert!(
-        app.world()
-            .entity(webview)
+        fixture
+            .app
+            .world()
+            .entity(fixture.webview)
             .contains::<BookmarkTextInputActive>()
     );
-    app.world_mut()
-        .trigger(UiEvent::<BookmarkTextInputRequest> {
-            page: webview,
-            payload: BookmarkTextInputRequest { active: false },
-        });
-    app.update();
+    fixture.trigger_ui(BookmarkTextInputRequest { active: false });
+    fixture.app.update();
     assert!(
-        !app.world()
-            .entity(webview)
+        !fixture
+            .app
+            .world()
+            .entity(fixture.webview)
             .contains::<BookmarkTextInputActive>()
     );
 }
 
 #[test]
 fn context_menu_event_toggles_layout_pointer_marker() {
-    let mut app = input_app();
-    let webview = app.world_mut().spawn_empty().id();
-    app.world_mut()
-        .trigger(UiEvent::<BookmarkContextMenuRequest> {
-            page: webview,
-            payload: BookmarkContextMenuRequest { active: true },
-        });
-    app.update();
+    let mut fixture = InputFixture::new();
+    fixture.trigger_ui(BookmarkContextMenuRequest { active: true });
+    fixture.app.update();
     assert!(
-        app.world()
-            .entity(webview)
+        fixture
+            .app
+            .world()
+            .entity(fixture.webview)
             .contains::<BookmarkContextMenuActive>()
     );
-    app.world_mut()
-        .trigger(UiEvent::<BookmarkContextMenuRequest> {
-            page: webview,
-            payload: BookmarkContextMenuRequest { active: false },
-        });
-    app.update();
+    fixture.trigger_ui(BookmarkContextMenuRequest { active: false });
+    fixture.app.update();
     assert!(
-        !app.world()
-            .entity(webview)
+        !fixture
+            .app
+            .world()
+            .entity(fixture.webview)
             .contains::<BookmarkContextMenuActive>()
     );
 }

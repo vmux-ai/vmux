@@ -1,36 +1,101 @@
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
-use bevy_app::{App, Update};
-use bevy_ecs::message::MessageReader;
-use bevy_ecs::resource::Resource;
-use bevy_ecs::system::ResMut;
+use bevy_ecs::message::Message;
 use vmux_autostart::{
     AutostartBackend, AutostartBackendKind, AutostartChanged, AutostartConfig, AutostartEnvConfig,
     AutostartError, AutostartPlugin, AutostartState, AutostartStatus, CodecError, DesktopEntry,
     DesktopFileName, DisableAutostartRequest, EnableAutostartRequest, LaunchAgentFileName,
     LaunchAgentPlist, QueryAutostartRequest, SecondInstanceArgsReceived, WindowsRunEntry,
 };
-use vmux_test::{TestDriver, TestTempDir};
+use vmux_test::{
+    MessageRecorder, MessageRecorderPlugin, ScheduleAmbiguityPlugin, TempDirEnvironment,
+    TempDirPlugin, TestApp,
+};
 
-#[derive(Resource, Default)]
-struct RecordedSecondInstances(Vec<SecondInstanceArgsReceived>);
-
-fn capture_second_instances(
-    mut reader: MessageReader<SecondInstanceArgsReceived>,
-    mut recorded: ResMut<RecordedSecondInstances>,
-) {
-    for message in reader.read() {
-        recorded.0.push(message.clone());
-    }
+struct AutostartFixture {
+    app: TestApp,
 }
 
-fn autostart_status(app: &mut App) -> AutostartStatus {
-    app.world_mut()
-        .query::<&AutostartStatus>()
-        .single(app.world())
-        .expect("single AutostartStatus")
-        .clone()
+impl AutostartFixture {
+    fn memory(memory_state: AutostartState) -> Self {
+        let mut app = TestApp::default().with_plugin(ScheduleAmbiguityPlugin::IGNORE);
+        app.world_mut().spawn(sample_config());
+        app.add_plugins(AutostartPlugin)
+            .insert_resource(AutostartBackend {
+                kind: AutostartBackendKind::Memory,
+                root: None,
+                memory_state,
+                forced_error: None,
+            });
+        Self { app }
+    }
+
+    fn directory() -> Self {
+        let mut app = TestApp::default().with_plugins((
+            ScheduleAmbiguityPlugin::IGNORE,
+            TempDirPlugin::new("vmux-autostart"),
+        ));
+        let root = app
+            .assert_resource::<TempDirEnvironment>()
+            .path()
+            .to_path_buf();
+        app.world_mut().spawn(sample_config());
+        app.add_plugins(AutostartPlugin)
+            .insert_resource(AutostartBackend {
+                kind: AutostartBackendKind::Directory,
+                root: Some(root),
+                memory_state: AutostartState::Unknown,
+                forced_error: None,
+            });
+        Self { app }
+    }
+
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    fn native_isolated() -> Self {
+        let mut app = TestApp::default().with_plugins((
+            ScheduleAmbiguityPlugin::IGNORE,
+            TempDirPlugin::new("vmux-autostart-native"),
+        ));
+        let root = app
+            .assert_resource::<TempDirEnvironment>()
+            .path()
+            .to_path_buf();
+        app.world_mut().spawn(sample_config());
+        app.insert_resource(AutostartEnvConfig {
+            default_root: Some(root),
+        })
+        .add_plugins(AutostartPlugin);
+        Self { app }
+    }
+
+    fn status(&mut self) -> AutostartStatus {
+        let world = self.app.world_mut();
+        world
+            .query::<&AutostartStatus>()
+            .single(world)
+            .expect("single AutostartStatus")
+            .clone()
+    }
+
+    fn send<M: Message>(&mut self, message: M) {
+        self.app.send(message);
+    }
+
+    fn drain_changes(&mut self) -> Vec<AutostartChanged> {
+        self.app.drain_messages::<AutostartChanged>()
+    }
+
+    fn set_forced_error(&mut self, error: Option<AutostartError>) {
+        self.app
+            .world_mut()
+            .resource_mut::<AutostartBackend>()
+            .forced_error = error;
+    }
+
+    fn temp_path(&self) -> &Path {
+        self.app.assert_resource::<TempDirEnvironment>().path()
+    }
 }
 
 fn sample_config() -> AutostartConfig {
@@ -45,84 +110,68 @@ fn sample_config() -> AutostartConfig {
 
 #[test]
 fn memory_backend_handles_query_enable_disable_and_error_flows() {
-    let mut app = App::new();
-    app.world_mut().spawn(sample_config());
-    app.add_plugins(AutostartPlugin)
-        .insert_resource(AutostartBackend {
-            kind: AutostartBackendKind::Memory,
-            root: None,
-            memory_state: AutostartState::Disabled,
-            forced_error: None,
-        });
+    let mut fixture = AutostartFixture::memory(AutostartState::Disabled);
 
-    app.world_mut().write_message(QueryAutostartRequest);
-    app.update();
+    fixture.send(QueryAutostartRequest);
     assert_eq!(
-        autostart_status(&mut app),
+        fixture.status(),
         AutostartStatus {
             state: AutostartState::Disabled,
             last_error: None,
         }
     );
     assert_eq!(
-        TestDriver(&mut app).drain_messages::<AutostartChanged>(),
+        fixture.drain_changes(),
         vec![AutostartChanged {
             state: AutostartState::Disabled,
             error: None,
         }]
     );
 
-    app.world_mut().write_message(EnableAutostartRequest);
-    app.update();
+    fixture.send(EnableAutostartRequest);
     assert_eq!(
-        autostart_status(&mut app),
+        fixture.status(),
         AutostartStatus {
             state: AutostartState::Enabled,
             last_error: None,
         }
     );
     assert_eq!(
-        TestDriver(&mut app).drain_messages::<AutostartChanged>(),
+        fixture.drain_changes(),
         vec![AutostartChanged {
             state: AutostartState::Enabled,
             error: None,
         }]
     );
 
-    app.world_mut()
-        .resource_mut::<AutostartBackend>()
-        .forced_error = Some(AutostartError::Backend("approval denied".to_string()));
-    app.world_mut().write_message(DisableAutostartRequest);
-    app.update();
+    fixture.set_forced_error(Some(AutostartError::Backend("approval denied".to_string())));
+    fixture.send(DisableAutostartRequest);
     assert_eq!(
-        autostart_status(&mut app),
+        fixture.status(),
         AutostartStatus {
             state: AutostartState::Enabled,
             last_error: Some(AutostartError::Backend("approval denied".to_string())),
         }
     );
     assert_eq!(
-        TestDriver(&mut app).drain_messages::<AutostartChanged>(),
+        fixture.drain_changes(),
         vec![AutostartChanged {
             state: AutostartState::Enabled,
             error: Some(AutostartError::Backend("approval denied".to_string())),
         }]
     );
 
-    app.world_mut()
-        .resource_mut::<AutostartBackend>()
-        .forced_error = None;
-    app.world_mut().write_message(DisableAutostartRequest);
-    app.update();
+    fixture.set_forced_error(None);
+    fixture.send(DisableAutostartRequest);
     assert_eq!(
-        autostart_status(&mut app),
+        fixture.status(),
         AutostartStatus {
             state: AutostartState::Disabled,
             last_error: None,
         }
     );
     assert_eq!(
-        TestDriver(&mut app).drain_messages::<AutostartChanged>(),
+        fixture.drain_changes(),
         vec![AutostartChanged {
             state: AutostartState::Disabled,
             error: None,
@@ -132,25 +181,13 @@ fn memory_backend_handles_query_enable_disable_and_error_flows() {
 
 #[test]
 fn memory_backend_preserves_requires_approval_state_on_query() {
-    let mut app = App::new();
-    app.world_mut().spawn(sample_config());
-    app.add_plugins(AutostartPlugin)
-        .insert_resource(AutostartBackend {
-            kind: AutostartBackendKind::Memory,
-            root: None,
-            memory_state: AutostartState::RequiresApproval,
-            forced_error: None,
-        });
+    let mut fixture = AutostartFixture::memory(AutostartState::RequiresApproval);
 
-    app.world_mut().write_message(QueryAutostartRequest);
-    app.update();
+    fixture.send(QueryAutostartRequest);
 
+    assert_eq!(fixture.status().state, AutostartState::RequiresApproval);
     assert_eq!(
-        autostart_status(&mut app).state,
-        AutostartState::RequiresApproval
-    );
-    assert_eq!(
-        TestDriver(&mut app).drain_messages::<AutostartChanged>(),
+        fixture.drain_changes(),
         vec![AutostartChanged {
             state: AutostartState::RequiresApproval,
             error: None,
@@ -160,38 +197,21 @@ fn memory_backend_preserves_requires_approval_state_on_query() {
 
 #[test]
 fn directory_backend_writes_queries_and_removes_entry_in_tempdir() {
-    let temp = TestTempDir::new("vmux-autostart").expect("create tempdir");
-    let config = sample_config();
-    let mut app = App::new();
-    app.world_mut().spawn(config);
-    app.add_plugins(AutostartPlugin)
-        .insert_resource(AutostartBackend {
-            kind: AutostartBackendKind::Directory,
-            root: Some(temp.path().to_path_buf()),
-            memory_state: AutostartState::Unknown,
-            forced_error: None,
-        });
+    let mut fixture = AutostartFixture::directory();
 
-    app.world_mut().write_message(QueryAutostartRequest);
-    app.update();
-    assert_eq!(autostart_status(&mut app).state, AutostartState::Disabled);
-    assert_eq!(
-        TestDriver(&mut app)
-            .drain_messages::<AutostartChanged>()
-            .len(),
-        1
-    );
+    fixture.send(QueryAutostartRequest);
+    assert_eq!(fixture.status().state, AutostartState::Disabled);
+    assert_eq!(fixture.drain_changes().len(), 1);
 
-    app.world_mut().write_message(EnableAutostartRequest);
-    app.update();
+    fixture.send(EnableAutostartRequest);
     assert_eq!(
-        autostart_status(&mut app),
+        fixture.status(),
         AutostartStatus {
             state: AutostartState::Enabled,
             last_error: None,
         }
     );
-    let entries: Vec<_> = fs::read_dir(temp.path())
+    let entries: Vec<_> = fs::read_dir(fixture.temp_path())
         .expect("read tempdir")
         .map(|entry| entry.expect("dir entry").path())
         .collect();
@@ -206,25 +226,27 @@ fn directory_backend_writes_queries_and_removes_entry_in_tempdir() {
     assert!(written.contains("--profile"));
     assert!(written.contains("personal"));
 
-    app.world_mut().write_message(QueryAutostartRequest);
-    app.update();
-    assert_eq!(autostart_status(&mut app).state, AutostartState::Enabled);
+    fixture.send(QueryAutostartRequest);
+    assert_eq!(fixture.status().state, AutostartState::Enabled);
 
-    app.world_mut().write_message(DisableAutostartRequest);
-    app.update();
+    fixture.send(DisableAutostartRequest);
     assert_eq!(
-        autostart_status(&mut app),
+        fixture.status(),
         AutostartStatus {
             state: AutostartState::Disabled,
             last_error: None,
         }
     );
-    assert_eq!(fs::read_dir(temp.path()).expect("read tempdir").count(), 0);
-
-    app.world_mut().write_message(DisableAutostartRequest);
-    app.update();
     assert_eq!(
-        autostart_status(&mut app),
+        fs::read_dir(fixture.temp_path())
+            .expect("read tempdir")
+            .count(),
+        0
+    );
+
+    fixture.send(DisableAutostartRequest);
+    assert_eq!(
+        fixture.status(),
         AutostartStatus {
             state: AutostartState::Disabled,
             last_error: None,
@@ -335,46 +357,51 @@ fn windows_run_entry_formats_registry_spec_and_quotes_arguments() {
 
 #[test]
 fn second_instance_args_received_dispatches_through_bevy_messages() {
-    let mut app = App::new();
-    app.add_plugins(AutostartPlugin)
-        .init_resource::<RecordedSecondInstances>()
-        .add_systems(Update, capture_second_instances);
+    let mut app = TestApp::default().with_plugins((
+        ScheduleAmbiguityPlugin::IGNORE,
+        AutostartPlugin,
+        MessageRecorderPlugin::<SecondInstanceArgsReceived>::default(),
+    ));
 
     let payload = SecondInstanceArgsReceived {
         args: vec!["--open".to_string(), "https://vmux.ai".to_string()],
         cwd: Some(PathBuf::from("/tmp/project")),
     };
-    app.world_mut().write_message(payload.clone());
-    app.update();
+    app.send(payload.clone());
 
-    let recorded = app.world().resource::<RecordedSecondInstances>();
-    assert_eq!(recorded.0, vec![payload]);
+    assert_eq!(
+        app.assert_resource::<MessageRecorder<SecondInstanceArgsReceived>>()
+            .0,
+        vec![payload]
+    );
 }
 
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 #[test]
 fn native_backend_uses_injected_autostart_env_config_without_mutating_env() {
-    let temp = TestTempDir::new("vmux-autostart-native").expect("create tempdir");
-    let mut app = App::new();
-    app.world_mut().spawn(sample_config());
-    app.insert_resource(AutostartEnvConfig {
-        default_root: Some(temp.path().to_path_buf()),
-    })
-    .add_plugins(AutostartPlugin);
+    let mut fixture = AutostartFixture::native_isolated();
 
-    app.world_mut().write_message(EnableAutostartRequest);
-    app.update();
+    fixture.send(EnableAutostartRequest);
     assert_eq!(
-        autostart_status(&mut app),
+        fixture.status(),
         AutostartStatus {
             state: AutostartState::Enabled,
             last_error: None,
         }
     );
-    assert_eq!(fs::read_dir(temp.path()).expect("read tempdir").count(), 1);
+    assert_eq!(
+        fs::read_dir(fixture.temp_path())
+            .expect("read tempdir")
+            .count(),
+        1
+    );
 
-    app.world_mut().write_message(DisableAutostartRequest);
-    app.update();
-    assert_eq!(autostart_status(&mut app).state, AutostartState::Disabled);
-    assert_eq!(fs::read_dir(temp.path()).expect("read tempdir").count(), 0);
+    fixture.send(DisableAutostartRequest);
+    assert_eq!(fixture.status().state, AutostartState::Disabled);
+    assert_eq!(
+        fs::read_dir(fixture.temp_path())
+            .expect("read tempdir")
+            .count(),
+        0
+    );
 }

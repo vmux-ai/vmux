@@ -8,49 +8,49 @@ use super::super::{
     AddRequest, CreateFolderRequest, DeletedBookmark, DeletedFolder, PinUrlRequest,
     RemoveFolderRequest, RemoveRequest, ToggleForUrlRequest,
 };
-use super::{TestRequest, bookmark_uuid, count, folder_named, folder_uuid, metadata, test_app};
+use super::{BookmarkFixture, metadata};
 
 #[test]
 fn remove_bookmark_records_undo_and_restores_with_folder_and_recents() {
-    let mut app = test_app();
-    TestRequest::send(&mut app, CreateFolderRequest::root("Docs"));
-    let fid = folder_uuid(&mut app);
-    TestRequest::send(
-        &mut app,
-        AddRequest {
-            metadata: PageMetadata {
-                title: "Rust Book".into(),
-                url: "https://doc.rust-lang.org/book/".into(),
-                ..Default::default()
-            },
-            folder: Some(fid),
+    let mut fixture = BookmarkFixture::new();
+    fixture.send(CreateFolderRequest::root("Docs"));
+    let fid = fixture.folder_uuid();
+    fixture.send(AddRequest {
+        metadata: PageMetadata {
+            title: "Rust Book".into(),
+            url: "https://doc.rust-lang.org/book/".into(),
+            ..Default::default()
         },
-    );
+        folder: Some(fid),
+    });
     assert_eq!(
-        app.world_mut()
+        fixture
+            .world_mut()
             .query::<&RecentsList<String, PageMetadata>>()
-            .single(app.world())
+            .single(fixture.world())
             .unwrap()
             .entries
             .len(),
         1
     );
-    let uuid = bookmark_uuid(&mut app);
-    TestRequest::send(&mut app, RemoveRequest { uuid: uuid.clone() });
+    let uuid = fixture.bookmark_uuid();
+    fixture.send(RemoveRequest { uuid: uuid.clone() });
 
-    assert_eq!(count::<With<Bookmark>>(&mut app), 0);
+    assert_eq!(fixture.count::<With<Bookmark>>(), 0);
     assert!(
-        app.world_mut()
+        fixture
+            .world_mut()
             .query::<&RecentsList<String, PageMetadata>>()
-            .single(app.world())
+            .single(fixture.world())
             .unwrap()
             .entries
             .is_empty()
     );
     assert_eq!(
-        app.world_mut()
+        fixture
+            .world_mut()
             .query::<&UndoToast<DeletedBookmark>>()
-            .single(app.world())
+            .single(fixture.world())
             .unwrap()
             .entry
             .as_ref()
@@ -58,26 +58,28 @@ fn remove_bookmark_records_undo_and_restores_with_folder_and_recents() {
         Some("Rust Book")
     );
 
-    TestRequest::send(&mut app, UndoRequest::<DeletedBookmark>::default());
-    assert_eq!(count::<With<Bookmark>>(&mut app), 1);
-    assert_eq!(count::<(With<Bookmark>, With<ChildOf>)>(&mut app), 1);
-    assert_eq!(bookmark_uuid(&mut app), uuid);
+    fixture.send(UndoRequest::<DeletedBookmark>::default());
+    assert_eq!(fixture.count::<With<Bookmark>>(), 1);
+    assert_eq!(fixture.count::<(With<Bookmark>, With<ChildOf>)>(), 1);
+    assert_eq!(fixture.bookmark_uuid(), uuid);
     assert_eq!(
-        app.world_mut()
+        fixture
+            .world_mut()
             .query::<&RecentsList<String, PageMetadata>>()
-            .single(app.world())
+            .single(fixture.world())
             .unwrap()
             .entries
             .len(),
         1
     );
 
-    TestRequest::send(&mut app, RedoRequest::<DeletedBookmark>::default());
-    assert_eq!(count::<With<Bookmark>>(&mut app), 0);
+    fixture.send(RedoRequest::<DeletedBookmark>::default());
+    assert_eq!(fixture.count::<With<Bookmark>>(), 0);
     assert!(
-        app.world_mut()
+        fixture
+            .world_mut()
             .query::<&RecentsList<String, PageMetadata>>()
-            .single(app.world())
+            .single(fixture.world())
             .unwrap()
             .entries
             .is_empty()
@@ -86,66 +88,54 @@ fn remove_bookmark_records_undo_and_restores_with_folder_and_recents() {
 
 #[test]
 fn undo_restores_removed_bookmark_component_on_pinned_entity_without_duplicating() {
-    let mut app = test_app();
-    TestRequest::send(
-        &mut app,
-        PinUrlRequest {
-            metadata: metadata("Pinned"),
-        },
-    );
-    TestRequest::send(
-        &mut app,
-        ToggleForUrlRequest {
-            metadata: metadata("Pinned"),
-        },
-    );
-    let uuid = bookmark_uuid(&mut app);
-    TestRequest::send(&mut app, RemoveRequest { uuid });
-    assert_eq!(count::<With<Bookmark>>(&mut app), 0);
-    assert_eq!(count::<With<Pin>>(&mut app), 1);
+    let mut fixture = BookmarkFixture::new();
+    fixture.send(PinUrlRequest {
+        metadata: metadata("Pinned"),
+    });
+    fixture.send(ToggleForUrlRequest {
+        metadata: metadata("Pinned"),
+    });
+    let uuid = fixture.bookmark_uuid();
+    fixture.send(RemoveRequest { uuid });
+    assert_eq!(fixture.count::<With<Bookmark>>(), 0);
+    assert_eq!(fixture.count::<With<Pin>>(), 1);
 
-    TestRequest::send(&mut app, UndoRequest::<DeletedBookmark>::default());
-    assert_eq!(count::<With<Bookmark>>(&mut app), 1);
-    assert_eq!(count::<With<Pin>>(&mut app), 1);
-    assert_eq!(count::<With<Uuid>>(&mut app), 1);
+    fixture.send(UndoRequest::<DeletedBookmark>::default());
+    assert_eq!(fixture.count::<With<Bookmark>>(), 1);
+    assert_eq!(fixture.count::<With<Pin>>(), 1);
+    assert_eq!(fixture.count::<With<Uuid>>(), 1);
 }
 
 #[test]
 fn remove_folder_undo_restores_folder_and_reattaches_children() {
-    let mut app = test_app();
-    TestRequest::send(&mut app, CreateFolderRequest::root("Work"));
-    let (_, work_uuid) = folder_named(&mut app, "Work");
-    TestRequest::send(&mut app, CreateFolderRequest::child("PRs", work_uuid));
-    let (_, prs_uuid) = folder_named(&mut app, "PRs");
-    TestRequest::send(
-        &mut app,
-        AddRequest {
-            metadata: metadata("Open PR"),
-            folder: Some(prs_uuid.clone()),
-        },
-    );
-    TestRequest::send(
-        &mut app,
-        RemoveFolderRequest {
-            uuid: prs_uuid.clone(),
-        },
-    );
-    assert_eq!(count::<With<Folder>>(&mut app), 1);
+    let mut fixture = BookmarkFixture::new();
+    fixture.send(CreateFolderRequest::root("Work"));
+    let (_, work_uuid) = fixture.folder_named("Work");
+    fixture.send(CreateFolderRequest::child("PRs", work_uuid));
+    let (_, prs_uuid) = fixture.folder_named("PRs");
+    fixture.send(AddRequest {
+        metadata: metadata("Open PR"),
+        folder: Some(prs_uuid.clone()),
+    });
+    fixture.send(RemoveFolderRequest {
+        uuid: prs_uuid.clone(),
+    });
+    assert_eq!(fixture.count::<With<Folder>>(), 1);
 
-    TestRequest::send(&mut app, UndoRequest::<DeletedFolder>::default());
-    assert_eq!(count::<With<Folder>>(&mut app), 2);
-    let (restored_folder, restored_uuid) = folder_named(&mut app, "PRs");
+    fixture.send(UndoRequest::<DeletedFolder>::default());
+    assert_eq!(fixture.count::<With<Folder>>(), 2);
+    let (restored_folder, restored_uuid) = fixture.folder_named("PRs");
     assert_eq!(restored_uuid, prs_uuid);
-    let bookmark = app
-        .world_mut()
+    let world = fixture.world_mut();
+    let bookmark = world
         .query_filtered::<Entity, With<Bookmark>>()
-        .single(app.world())
+        .single(world)
         .unwrap();
     assert_eq!(
-        app.world().get::<ChildOf>(bookmark).unwrap().get(),
+        fixture.world().get::<ChildOf>(bookmark).unwrap().get(),
         restored_folder
     );
 
-    TestRequest::send(&mut app, RedoRequest::<DeletedFolder>::default());
-    assert_eq!(count::<With<Folder>>(&mut app), 1);
+    fixture.send(RedoRequest::<DeletedFolder>::default());
+    assert_eq!(fixture.count::<With<Folder>>(), 1);
 }
