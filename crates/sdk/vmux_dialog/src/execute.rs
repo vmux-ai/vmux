@@ -1,5 +1,6 @@
 use bevy_app::{App, Plugin, PostUpdate, Update};
 use bevy_ecs::prelude::*;
+use bevy_ecs::system::NonSendMarker;
 
 use crate::DialogSet;
 use crate::model::{
@@ -22,6 +23,7 @@ impl Plugin for ExecutePlugin {
 }
 
 fn open_files(
+    _main_thread: NonSendMarker,
     mut commands: Commands,
     backend: Res<DialogBackend>,
     mut test_backend: ResMut<DialogTestBackend>,
@@ -79,6 +81,7 @@ fn open_files(
 }
 
 fn save_files(
+    _main_thread: NonSendMarker,
     mut commands: Commands,
     backend: Res<DialogBackend>,
     mut test_backend: ResMut<DialogTestBackend>,
@@ -136,6 +139,7 @@ fn save_files(
 }
 
 fn alerts(
+    _main_thread: NonSendMarker,
     mut commands: Commands,
     backend: Res<DialogBackend>,
     mut test_backend: ResMut<DialogTestBackend>,

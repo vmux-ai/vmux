@@ -1,85 +1,13 @@
-use std::collections::HashMap;
-
 use bevy_app::{App, Plugin, Startup, Update};
 use bevy_ecs::error::{ContextExt, Result as EcsResult, ResultSeverityExt};
 use bevy_ecs::prelude::*;
-use image::ImageFormat;
-use image::imageops::FilterType;
-use tray_icon::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem};
-use tray_icon::{Icon, TrayIcon, TrayIconBuilder};
-use vmux_menu::{Entry, EventSender, MenuPlugin, MenuSet, Selection};
+use vmux_menu::{Entry, MenuPlugin, MenuSet, Selection};
+use vmux_tray::{
+    CreateTrayRequest, IconImage, SetIconImageRequest, TrayId, TrayMenuItemClicked, TrayMenuItemId,
+    TrayMenuItemKind, TrayPlugin as NativeTrayPlugin, TraySet as NativeTraySet, UpdateTrayRequest,
+};
 
-use crate::platform::{Host, WindowPlatform};
-
-const TRAY_ICON_SIZE: u32 = 16;
-
-struct DecodedIcon {
-    rgba: Vec<u8>,
-    width: u32,
-    height: u32,
-}
-
-impl TryFrom<&TrayIconData> for DecodedIcon {
-    type Error = String;
-
-    fn try_from(data: &TrayIconData) -> Result<Self, Self::Error> {
-        if !data.png.is_empty() {
-            let image = image::load_from_memory_with_format(&data.png, ImageFormat::Png)
-                .map_err(|error| error.to_string())?;
-            let rgba = image
-                .resize_exact(TRAY_ICON_SIZE, TRAY_ICON_SIZE, FilterType::Lanczos3)
-                .into_rgba8();
-            return Ok(Self {
-                rgba: rgba.into_raw(),
-                width: TRAY_ICON_SIZE,
-                height: TRAY_ICON_SIZE,
-            });
-        }
-        if data.rgba.is_empty() || data.width == 0 || data.height == 0 {
-            return Err("tray icon data is empty".to_string());
-        }
-        let expected = (data.width as usize)
-            .saturating_mul(data.height as usize)
-            .saturating_mul(4);
-        if data.rgba.len() != expected {
-            return Err(format!(
-                "tray icon RGBA length {} does not match {}x{}",
-                data.rgba.len(),
-                data.width,
-                data.height
-            ));
-        }
-        Ok(Self {
-            rgba: data.rgba.clone(),
-            width: data.width,
-            height: data.height,
-        })
-    }
-}
-
-struct NativeTrayIcon(Icon);
-
-impl TryFrom<&TrayIconData> for NativeTrayIcon {
-    type Error = String;
-
-    fn try_from(data: &TrayIconData) -> Result<Self, Self::Error> {
-        let decoded = DecodedIcon::try_from(data)?;
-        Icon::from_rgba(decoded.rgba, decoded.width, decoded.height)
-            .map(Self)
-            .map_err(|error| error.to_string())
-    }
-}
-
-struct TrayHandle {
-    tray: TrayIcon,
-    items: HashMap<String, MenuItem>,
-}
-
-#[derive(Default)]
-struct TrayRuntime {
-    handle: Option<TrayHandle>,
-    handler_installed: bool,
-}
+const WINDOW_TRAY_ID: &str = "vmux_window_primary";
 
 #[derive(Clone, Debug, Default)]
 pub struct TrayPlugin {
@@ -111,7 +39,7 @@ impl Plugin for TrayPlugin {
                     .spawn((Name::new("Tray config"), config.clone()));
             }
         }
-        app.init_non_send::<TrayRuntime>()
+        app.add_plugins(NativeTrayPlugin)
             .add_message::<TrayItemUpdate>()
             .add_message::<TrayIconUpdate>()
             .add_message::<TrayItemSelected>()
@@ -120,7 +48,8 @@ impl Plugin for TrayPlugin {
                 Update,
                 dispatch_selections
                     .in_set(MenuSet::Dispatch)
-                    .in_set(TraySet::Dispatch),
+                    .in_set(TraySet::Dispatch)
+                    .after(NativeTraySet::Dispatch),
             )
             .add_systems(Update, apply_updates.in_set(TraySet::Apply));
     }
@@ -271,8 +200,8 @@ pub struct TrayItemSelected {
 fn setup(
     configs: Query<&TrayConfig>,
     items: Query<(Entity, &TrayItem)>,
-    sender: Res<EventSender>,
-    mut runtime: NonSendMut<TrayRuntime>,
+    mut create_requests: MessageWriter<CreateTrayRequest>,
+    mut image_requests: MessageWriter<SetIconImageRequest>,
     mut commands: Commands,
 ) -> EcsResult {
     let Some(config) = configs.iter().next() else {
@@ -280,80 +209,82 @@ fn setup(
     };
     let mut ordered: Vec<(Entity, &TrayItem)> = items.iter().collect();
     ordered.sort_by_key(|(_, item)| item.order);
-    let bindings: Vec<String> = ordered
-        .iter()
-        .map(|(_, item)| format!("vmux_tray_{}", item.id))
-        .collect();
-    if Host::tray_available() {
-        if !runtime.handler_installed {
-            let sender = sender.clone();
-            MenuEvent::set_event_handler(Some(move |event: MenuEvent| {
-                sender.send(event.id.0);
-            }));
-            runtime.handler_installed = true;
+    let mut menu = Vec::with_capacity(ordered.len() * 2);
+    for (_, item) in &ordered {
+        if item.separator_before {
+            menu.push(TrayMenuItemKind::Separator);
         }
-        let menu = Menu::new();
-        let mut native_items = HashMap::with_capacity(ordered.len());
-        for ((_, spec), native_id) in ordered.iter().zip(&bindings) {
-            if spec.separator_before {
-                menu.append(&PredefinedMenuItem::separator())
-                    .context("failed to initialize system tray")
-                    .error()?;
-            }
-            let item = MenuItem::with_id(native_id.clone(), &spec.label, spec.enabled, None);
-            menu.append(&item)
-                .context("failed to initialize system tray")
-                .error()?;
-            native_items.insert(spec.id.clone(), item);
-        }
-        let mut builder = TrayIconBuilder::new()
-            .with_menu(Box::new(menu))
-            .with_tooltip(&config.tooltip)
-            .with_icon_as_template(config.icon_as_template);
-        if let Some(title) = &config.title {
-            builder = builder.with_title(title);
-        }
-        if !config.icon.is_empty() {
-            let icon = NativeTrayIcon::try_from(&config.icon)
-                .context("failed to initialize system tray")
-                .error()?;
-            builder = builder.with_icon(icon.0);
-        }
-        let tray = builder
-            .build()
-            .context("failed to initialize system tray")
-            .error()?;
-        runtime.handle = Some(TrayHandle {
-            tray,
-            items: native_items,
+        menu.push(TrayMenuItemKind::Action {
+            id: TrayMenuItemId(item.id.clone()),
+            label: item.label.clone(),
+            enabled: item.enabled,
         });
     }
-    for ((entity, _), native_id) in ordered.into_iter().zip(bindings) {
-        commands.entity(entity).insert(Entry::identified(native_id));
+    let tray_id = TrayId(WINDOW_TRAY_ID.to_string());
+    let validated_icon = if config.icon.is_empty() {
+        None
+    } else {
+        let candidate = IconImage {
+            png: config.icon.png.clone(),
+            rgba: config.icon.rgba.clone(),
+            width: config.icon.width,
+            height: config.icon.height,
+            as_template: config.icon_as_template,
+        };
+        Some(
+            IconImage::try_from(&candidate)
+                .context("failed to initialize system tray")
+                .error()?,
+        )
+    };
+    create_requests.write(CreateTrayRequest {
+        id: tray_id.clone(),
+        tooltip: config.tooltip.clone(),
+        title: config.title.clone(),
+        icon_name: None,
+        menu,
+    });
+    if let Some(image) = validated_icon {
+        image_requests.write(SetIconImageRequest { id: tray_id, image });
+    }
+    for (entity, item) in ordered {
+        commands
+            .entity(entity)
+            .insert(Entry::identified(format!("vmux_tray_{}", item.id)));
     }
     Ok(())
 }
 
 fn dispatch_selections(
-    mut selections: MessageReader<Selection>,
+    mut menu_selections: MessageReader<Selection>,
+    mut tray_clicks: MessageReader<TrayMenuItemClicked>,
     items: Query<&TrayItem>,
     mut selected: MessageWriter<TrayItemSelected>,
 ) {
-    for selection in selections.read() {
+    for selection in menu_selections.read() {
         if let Ok(item) = items.get(selection.0) {
             selected.write(TrayItemSelected {
                 id: item.id.clone(),
             });
         }
     }
+    for click in tray_clicks.read() {
+        if click.tray_id.0 == WINDOW_TRAY_ID {
+            selected.write(TrayItemSelected {
+                id: click.item_id.0.clone(),
+            });
+        }
+    }
 }
 
 fn apply_updates(
-    runtime: NonSend<TrayRuntime>,
     mut items: Query<&mut TrayItem>,
     mut item_updates: MessageReader<TrayItemUpdate>,
     mut icon_updates: MessageReader<TrayIconUpdate>,
+    mut update_requests: MessageWriter<UpdateTrayRequest>,
+    mut image_requests: MessageWriter<SetIconImageRequest>,
 ) -> EcsResult {
+    let mut menu_changed = false;
     for update in item_updates.read() {
         for mut item in &mut items {
             if item.id != update.id {
@@ -361,33 +292,51 @@ fn apply_updates(
             }
             if let Some(label) = &update.label {
                 item.label.clone_from(label);
+                menu_changed = true;
             }
             if let Some(enabled) = update.enabled {
                 item.enabled = enabled;
-            }
-        }
-        if let Some(handle) = &runtime.handle
-            && let Some(item) = handle.items.get(&update.id)
-        {
-            if let Some(label) = update.label.as_deref() {
-                item.set_text(label);
-            }
-            if let Some(enabled) = update.enabled {
-                item.set_enabled(enabled);
+                menu_changed = true;
             }
         }
     }
-    let icon_result = icon_updates.read().last().and_then(|update| {
-        runtime.handle.as_ref().map(|handle| {
-            NativeTrayIcon::try_from(&update.icon)
-                .and_then(|icon| Host::set_tray_icon(&handle.tray, icon.0, update.as_template))
-        })
-    });
-    if runtime.handle.is_some() {
-        Host::pump_tray_events();
+    if menu_changed {
+        let mut ordered: Vec<TrayItem> = items.iter().cloned().collect();
+        ordered.sort_by_key(|item| item.order);
+        let mut menu = Vec::with_capacity(ordered.len() * 2);
+        for item in &ordered {
+            if item.separator_before {
+                menu.push(TrayMenuItemKind::Separator);
+            }
+            menu.push(TrayMenuItemKind::Action {
+                id: TrayMenuItemId(item.id.clone()),
+                label: item.label.clone(),
+                enabled: item.enabled,
+            });
+        }
+        update_requests.write(UpdateTrayRequest {
+            id: TrayId(WINDOW_TRAY_ID.to_string()),
+            tooltip: None,
+            title: None,
+            visible: None,
+            menu: Some(menu),
+        });
     }
-    if let Some(result) = icon_result {
-        result.context("failed to update tray icon").error()?;
+    if let Some(update) = icon_updates.read().last() {
+        let candidate = IconImage {
+            png: update.icon.png.clone(),
+            rgba: update.icon.rgba.clone(),
+            width: update.icon.width,
+            height: update.icon.height,
+            as_template: update.as_template,
+        };
+        let image = IconImage::try_from(&candidate)
+            .context("failed to update tray icon")
+            .error()?;
+        image_requests.write(SetIconImageRequest {
+            id: TrayId(WINDOW_TRAY_ID.to_string()),
+            image,
+        });
     }
     Ok(())
 }
@@ -395,7 +344,8 @@ fn apply_updates(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::io::Cursor;
+    use vmux_menu::EventSender;
+    use vmux_tray::{InjectTrayMenuClick, TrayBackend, TrayIcon};
 
     #[derive(Resource, Default)]
     struct RecordedSelections(Vec<String>);
@@ -410,30 +360,60 @@ mod tests {
     }
 
     fn sample_png() -> Vec<u8> {
-        let image = image::RgbaImage::from_pixel(4, 4, image::Rgba([224, 38, 38, 255]));
-        let mut bytes = Vec::new();
-        image
-            .write_to(&mut Cursor::new(&mut bytes), image::ImageFormat::Png)
-            .expect("encode sample png");
-        bytes
+        vec![
+            0x89, b'P', b'N', b'G', b'\r', b'\n', 0x1a, b'\n', 0, 0, 0, 0,
+        ]
     }
 
     #[test]
-    fn decodes_png_icon_to_16x16_rgba() {
-        let decoded = DecodedIcon::try_from(&TrayIconData::from_png(sample_png()))
-            .expect("png icon should decode");
+    fn validates_png_and_rgba_tray_icons() {
+        let png_data = TrayIconData::from_png(sample_png());
+        let png = IconImage::try_from(&IconImage {
+            png: png_data.png,
+            rgba: png_data.rgba,
+            width: png_data.width,
+            height: png_data.height,
+            as_template: true,
+        })
+        .expect("valid png header should be accepted");
+        assert!(png.as_template);
+        assert_eq!(png.png, sample_png());
 
-        assert_eq!(decoded.width, 16);
-        assert_eq!(decoded.height, 16);
-        assert_eq!(decoded.rgba.len(), 16 * 16 * 4);
-        assert_eq!(&decoded.rgba[0..4], &[224, 38, 38, 255]);
+        let rgba_data = TrayIconData::from_rgba([224, 38, 38, 255].repeat(16 * 16), 16, 16);
+        let rgba = IconImage::try_from(&IconImage {
+            png: rgba_data.png,
+            rgba: rgba_data.rgba,
+            width: rgba_data.width,
+            height: rgba_data.height,
+            as_template: false,
+        })
+        .expect("valid rgba should be accepted");
+        assert!(!rgba.as_template);
+        assert_eq!(rgba.width, 16);
+        assert_eq!(rgba.height, 16);
+        assert_eq!(rgba.rgba.len(), 16 * 16 * 4);
     }
 
     #[test]
     fn rejects_invalid_png_and_mismatched_rgba_dimensions() {
-        assert!(DecodedIcon::try_from(&TrayIconData::from_png(vec![1, 2, 3])).is_err());
-        assert!(DecodedIcon::try_from(&TrayIconData::from_rgba(vec![0; 8], 4, 4)).is_err());
-        assert!(DecodedIcon::try_from(&TrayIconData::default()).is_err());
+        assert!(
+            IconImage::try_from(&IconImage {
+                png: vec![1, 2, 3],
+                as_template: true,
+                ..Default::default()
+            })
+            .is_err()
+        );
+        assert!(
+            IconImage::try_from(&IconImage {
+                rgba: vec![0; 8],
+                width: 4,
+                height: 4,
+                ..Default::default()
+            })
+            .is_err()
+        );
+        assert!(IconImage::try_from(&IconImage::default()).is_err());
     }
 
     #[test]
@@ -442,7 +422,8 @@ mod tests {
             TrayConfig::new("Sample App").with_icon(TrayIconData::from_png(sample_png()), true);
 
         let mut app = App::new();
-        app.add_plugins((MenuPlugin, TrayPlugin::new(config)))
+        app.insert_resource(TrayBackend::Headless)
+            .add_plugins((MenuPlugin, TrayPlugin::new(config)))
             .init_resource::<RecordedSelections>()
             .add_systems(
                 Startup,
@@ -470,6 +451,10 @@ mod tests {
         };
 
         app.world().resource::<EventSender>().send(toggle_native_id);
+        app.world_mut().write_message(InjectTrayMenuClick {
+            tray_id: TrayId(WINDOW_TRAY_ID.to_string()),
+            item_id: TrayMenuItemId("quit".to_string()),
+        });
         app.world_mut()
             .resource_mut::<Messages<TrayItemUpdate>>()
             .write(TrayItemUpdate {
@@ -479,10 +464,11 @@ mod tests {
             });
 
         app.update();
+        app.update();
 
         assert_eq!(
             app.world().resource::<RecordedSelections>().0,
-            vec!["toggle".to_string()]
+            vec!["toggle".to_string(), "quit".to_string()]
         );
         let mut query = app.world_mut().query::<&TrayItem>();
         let toggle = query
@@ -491,5 +477,12 @@ mod tests {
             .expect("toggle tray item remains");
         assert_eq!(toggle.label, "Open Window");
         assert!(!toggle.enabled);
+
+        let mut tray_query = app.world_mut().query::<(&TrayIcon, &IconImage)>();
+        let (native_tray, image) = tray_query
+            .single(app.world())
+            .expect("native vmux_tray entity exists");
+        assert_eq!(native_tray.id.0, WINDOW_TRAY_ID);
+        assert_eq!(image.png, sample_png());
     }
 }

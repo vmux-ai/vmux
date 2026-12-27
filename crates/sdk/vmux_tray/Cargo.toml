@@ -21,10 +21,13 @@ objc2 = { workspace = true }
 objc2-app-kit = { workspace = true, features = [
     "std",
     "objc2-core-foundation",
+    "NSBitmapImageRep",
     "NSButton",
     "NSCell",
     "NSControl",
+    "NSGraphics",
     "NSImage",
+    "NSImageRep",
     "NSMenu",
     "NSMenuItem",
     "NSResponder",
@@ -35,6 +38,8 @@ objc2-app-kit = { workspace = true, features = [
 ] }
 objc2-foundation = { workspace = true, features = [
     "std",
+    "NSData",
+    "NSGeometry",
     "NSString",
 ] }
 

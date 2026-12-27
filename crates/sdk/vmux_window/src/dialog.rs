@@ -2,15 +2,14 @@ use std::collections::HashSet;
 use std::path::PathBuf;
 
 use bevy_app::{App, Plugin, Update};
+use bevy_ecs::message::Messages;
 use bevy_ecs::prelude::*;
-#[cfg(not(target_os = "ios"))]
-use rfd::{
-    AsyncFileDialog, AsyncMessageDialog, MessageButtons,
-    MessageDialogResult as RfdMessageDialogResult, MessageLevel,
+use vmux_dialog::{
+    AlertDialogCompleted, AlertDialogRequest, AlertKind, CancelDialogRequest, DialogId,
+    DialogPlugin, DialogSet, FileDialogCompleted, OpenFileDialogRequest,
 };
 use vmux_ecs::{
-    IoTask, IoTaskPlugin, IoTaskSet, Operation, OperationCompleted, OperationSet, OperationState,
-    OperationTarget, TaskError,
+    JobWake, Operation, OperationCompleted, OperationSet, OperationState, OperationTarget,
 };
 
 pub struct NativeDialogPlugin;
@@ -24,33 +23,34 @@ impl Plugin for NativeDialogPlugin {
             return;
         }
         app.init_resource::<Installed>()
-            .add_plugins((
-                IoTaskPlugin::<FolderPickOutcome>::default(),
-                IoTaskPlugin::<FilePickOutcome>::default(),
-                IoTaskPlugin::<MessageDialogOutcome>::default(),
-            ))
-            .configure_sets(Update, NativeDialogSet::Dispatch.after(OperationSet::Admit))
+            .add_plugins(DialogPlugin)
+            .configure_sets(Update, DialogSet::Admit.after(OperationSet::Admit))
+            .configure_sets(Update, NativeDialogSet::Collect.after(DialogSet::Execute))
             .configure_sets(
                 Update,
-                NativeDialogSet::Collect
-                    .after(IoTaskSet::all())
-                    .after(NativeDialogSet::Dispatch),
+                NativeDialogSet::Dispatch.after(NativeDialogSet::Collect),
             )
             .add_systems(
                 Update,
-                (dispatch_folders, dispatch_files, dispatch_messages)
-                    .in_set(NativeDialogSet::Dispatch),
+                cancel_active
+                    .after(OperationSet::Admit)
+                    .before(DialogSet::Cancel),
             )
             .add_systems(
                 Update,
                 (
-                    cancel_tasks,
-                    collect_folders,
-                    collect_files,
-                    collect_messages,
+                    strip_canceled_outcomes,
+                    collect_file_outcomes,
+                    collect_message_outcomes,
                 )
                     .chain()
                     .in_set(NativeDialogSet::Collect),
+            )
+            .add_systems(
+                Update,
+                (dispatch_folders, dispatch_files, dispatch_messages)
+                    .chain()
+                    .in_set(NativeDialogSet::Dispatch),
             );
     }
 
@@ -73,8 +73,7 @@ pub enum DialogLevel {
     Error,
 }
 
-#[cfg(not(target_os = "ios"))]
-impl From<DialogLevel> for MessageLevel {
+impl From<DialogLevel> for AlertKind {
     fn from(level: DialogLevel) -> Self {
         match level {
             DialogLevel::Info => Self::Info,
@@ -92,13 +91,12 @@ pub enum DialogButtons {
     YesNo,
 }
 
-#[cfg(not(target_os = "ios"))]
-impl From<DialogButtons> for MessageButtons {
+impl From<DialogButtons> for Vec<String> {
     fn from(buttons: DialogButtons) -> Self {
         match buttons {
-            DialogButtons::Ok => Self::Ok,
-            DialogButtons::OkCancel => Self::OkCancel,
-            DialogButtons::YesNo => Self::YesNo,
+            DialogButtons::Ok => vec!["OK".to_string()],
+            DialogButtons::OkCancel => vec!["OK".to_string(), "Cancel".to_string()],
+            DialogButtons::YesNo => vec!["Yes".to_string(), "No".to_string()],
         }
     }
 }
@@ -183,17 +181,43 @@ pub struct FilePickOutcome(pub Vec<PathBuf>);
 #[derive(Component, Clone, Debug, PartialEq, Eq)]
 pub struct MessageDialogOutcome(pub bool);
 
-#[cfg(not(target_os = "ios"))]
-impl From<(DialogButtons, RfdMessageDialogResult)> for MessageDialogOutcome {
-    fn from((buttons, result): (DialogButtons, RfdMessageDialogResult)) -> Self {
-        let accepted = match buttons {
-            DialogButtons::Ok | DialogButtons::OkCancel => {
-                matches!(result, RfdMessageDialogResult::Ok)
-            }
-            DialogButtons::YesNo => matches!(result, RfdMessageDialogResult::Yes),
-        };
+impl From<MessageDialogSpec> for MessageDialogOutcome {
+    fn from(request: MessageDialogSpec) -> Self {
+        let mut app = App::new();
+        app.add_plugins(DialogPlugin);
+        app.world_mut().write_message(AlertDialogRequest {
+            id: DialogId(1),
+            title: request.title,
+            message: request.description,
+            kind: AlertKind::from(request.level),
+            buttons: Vec::<String>::from(request.buttons),
+        });
+        app.update();
+        let accepted = app
+            .world()
+            .resource::<Messages<AlertDialogCompleted>>()
+            .iter_current_update_messages()
+            .find(|completed| completed.id == DialogId(1))
+            .is_some_and(|completed| {
+                !completed.cancelled
+                    && completed.error.is_none()
+                    && completed.button_index == Some(0)
+            });
         Self(accepted)
     }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ActiveDialogKind {
+    Folder,
+    File,
+    Message,
+}
+
+#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
+struct ActiveDialog {
+    id: DialogId,
+    kind: ActiveDialogKind,
 }
 
 type PendingDialogData<R> = (
@@ -203,23 +227,43 @@ type PendingDialogData<R> = (
     Option<&'static OperationTarget>,
 );
 
-type PendingDialogFilter<T> = (
-    With<Operation>,
-    Without<IoTask<T>>,
-    Without<T>,
-    Without<TaskError<T>>,
-);
+type PendingDialogFilter<T> = (With<Operation>, Without<ActiveDialog>, Without<T>);
+
+fn cancel_active(
+    active: Query<(Entity, &ActiveDialog, &OperationState)>,
+    mut cancel_requests: MessageWriter<CancelDialogRequest>,
+    mut commands: Commands,
+) {
+    for (entity, dialog, state) in &active {
+        if matches!(state, OperationState::Pending | OperationState::Running) {
+            continue;
+        }
+        cancel_requests.write(CancelDialogRequest { id: dialog.id });
+        commands.entity(entity).try_remove::<(
+            ActiveDialog,
+            FolderPickSpec,
+            FilePickSpec,
+            MessageDialogSpec,
+        )>();
+    }
+}
 
 fn dispatch_folders(
     mut pending: Query<PendingDialogData<FolderPickSpec>, PendingDialogFilter<FolderPickOutcome>>,
-    active: Query<(&OperationTarget, &OperationState), With<IoTask<FolderPickOutcome>>>,
+    active: Query<(&OperationTarget, &OperationState, &ActiveDialog)>,
+    mut requests: MessageWriter<OpenFileDialogRequest>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     let mut busy: HashSet<Entity> = active
         .iter()
-        .filter(|(_, state)| matches!(state, OperationState::Pending | OperationState::Running))
-        .map(|(target, _)| target.entity())
+        .filter(|(_, state, dialog)| {
+            dialog.kind == ActiveDialogKind::Folder
+                && matches!(state, OperationState::Pending | OperationState::Running)
+        })
+        .map(|(target, _, _)| target.entity())
         .collect();
+    let mut dispatched = false;
     for (entity, request, mut state, target) in &mut pending {
         if !matches!(*state, OperationState::Pending | OperationState::Running) {
             continue;
@@ -232,44 +276,42 @@ fn dispatch_folders(
             continue;
         }
         *state = OperationState::Running;
-        let request = request.clone();
-        commands.entity(entity).insert(IoTask::spawn(async move {
-            #[cfg(not(target_os = "ios"))]
-            {
-                let mut dialog = AsyncFileDialog::new();
-                if let Some(title) = request.title {
-                    dialog = dialog.set_title(title);
-                }
-                if let Some(directory) = request.directory
-                    && directory.is_dir()
-                {
-                    dialog = dialog.set_directory(directory);
-                }
-                let selected = dialog
-                    .pick_folder()
-                    .await
-                    .map(|folder| folder.path().to_path_buf());
-                Ok::<_, String>(FolderPickOutcome(selected))
-            }
-            #[cfg(target_os = "ios")]
-            {
-                let _ = request;
-                Ok::<_, String>(FolderPickOutcome(None))
-            }
-        }));
+        let id = DialogId(entity.to_bits());
+        commands.entity(entity).insert(ActiveDialog {
+            id,
+            kind: ActiveDialogKind::Folder,
+        });
+        requests.write(OpenFileDialogRequest {
+            id,
+            title: request.title.clone(),
+            directory: request.directory.clone().filter(|dir| dir.is_dir()),
+            filters: Vec::new(),
+            multiple: false,
+            pick_directories: true,
+        });
+        dispatched = true;
+    }
+    if dispatched && let Some(wake) = wake.as_deref() {
+        wake.0.wake_by_ref();
     }
 }
 
 fn dispatch_files(
     mut pending: Query<PendingDialogData<FilePickSpec>, PendingDialogFilter<FilePickOutcome>>,
-    active: Query<(&OperationTarget, &OperationState), With<IoTask<FilePickOutcome>>>,
+    active: Query<(&OperationTarget, &OperationState, &ActiveDialog)>,
+    mut requests: MessageWriter<OpenFileDialogRequest>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     let mut busy: HashSet<Entity> = active
         .iter()
-        .filter(|(_, state)| matches!(state, OperationState::Pending | OperationState::Running))
-        .map(|(target, _)| target.entity())
+        .filter(|(_, state, dialog)| {
+            dialog.kind == ActiveDialogKind::File
+                && matches!(state, OperationState::Pending | OperationState::Running)
+        })
+        .map(|(target, _, _)| target.entity())
         .collect();
+    let mut dispatched = false;
     for (entity, request, mut state, target) in &mut pending {
         if !matches!(*state, OperationState::Pending | OperationState::Running) {
             continue;
@@ -282,42 +324,23 @@ fn dispatch_files(
             continue;
         }
         *state = OperationState::Running;
-        let request = request.clone();
-        commands.entity(entity).insert(IoTask::spawn(async move {
-            #[cfg(not(target_os = "ios"))]
-            {
-                let mut dialog = AsyncFileDialog::new();
-                if let Some(title) = request.title {
-                    dialog = dialog.set_title(title);
-                }
-                if let Some(directory) = request.directory
-                    && directory.is_dir()
-                {
-                    dialog = dialog.set_directory(directory);
-                }
-                let paths = if request.multiple {
-                    dialog
-                        .pick_files()
-                        .await
-                        .unwrap_or_default()
-                        .into_iter()
-                        .map(|file| file.path().to_path_buf())
-                        .collect()
-                } else {
-                    dialog
-                        .pick_file()
-                        .await
-                        .map(|file| vec![file.path().to_path_buf()])
-                        .unwrap_or_default()
-                };
-                Ok::<_, String>(FilePickOutcome(paths))
-            }
-            #[cfg(target_os = "ios")]
-            {
-                let _ = request;
-                Ok::<_, String>(FilePickOutcome(Vec::new()))
-            }
-        }));
+        let id = DialogId(entity.to_bits());
+        commands.entity(entity).insert(ActiveDialog {
+            id,
+            kind: ActiveDialogKind::File,
+        });
+        requests.write(OpenFileDialogRequest {
+            id,
+            title: request.title.clone(),
+            directory: request.directory.clone().filter(|dir| dir.is_dir()),
+            filters: Vec::new(),
+            multiple: request.multiple,
+            pick_directories: false,
+        });
+        dispatched = true;
+    }
+    if dispatched && let Some(wake) = wake.as_deref() {
+        wake.0.wake_by_ref();
     }
 }
 
@@ -326,14 +349,20 @@ fn dispatch_messages(
         PendingDialogData<MessageDialogSpec>,
         PendingDialogFilter<MessageDialogOutcome>,
     >,
-    active: Query<(&OperationTarget, &OperationState), With<IoTask<MessageDialogOutcome>>>,
+    active: Query<(&OperationTarget, &OperationState, &ActiveDialog)>,
+    mut requests: MessageWriter<AlertDialogRequest>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     let mut busy: HashSet<Entity> = active
         .iter()
-        .filter(|(_, state)| matches!(state, OperationState::Pending | OperationState::Running))
-        .map(|(target, _)| target.entity())
+        .filter(|(_, state, dialog)| {
+            dialog.kind == ActiveDialogKind::Message
+                && matches!(state, OperationState::Pending | OperationState::Running)
+        })
+        .map(|(target, _, _)| target.entity())
         .collect();
+    let mut dispatched = false;
     for (entity, request, mut state, target) in &mut pending {
         if !matches!(*state, OperationState::Pending | OperationState::Running) {
             continue;
@@ -346,171 +375,160 @@ fn dispatch_messages(
             continue;
         }
         *state = OperationState::Running;
-        let request = request.clone();
-        commands.entity(entity).insert(IoTask::spawn(async move {
-            #[cfg(not(target_os = "ios"))]
-            {
-                let result = AsyncMessageDialog::new()
-                    .set_level(MessageLevel::from(request.level))
-                    .set_title(request.title)
-                    .set_description(request.description)
-                    .set_buttons(MessageButtons::from(request.buttons))
-                    .show()
-                    .await;
-                Ok::<_, String>(MessageDialogOutcome::from((request.buttons, result)))
-            }
-            #[cfg(target_os = "ios")]
-            {
-                let _ = request;
-                Ok::<_, String>(MessageDialogOutcome(false))
-            }
-        }));
+        let id = DialogId(entity.to_bits());
+        commands.entity(entity).insert(ActiveDialog {
+            id,
+            kind: ActiveDialogKind::Message,
+        });
+        requests.write(AlertDialogRequest {
+            id,
+            title: request.title.clone(),
+            message: request.description.clone(),
+            kind: AlertKind::from(request.level),
+            buttons: Vec::<String>::from(request.buttons),
+        });
+        dispatched = true;
+    }
+    if dispatched && let Some(wake) = wake.as_deref() {
+        wake.0.wake_by_ref();
     }
 }
 
-fn cancel_tasks(
-    tasks: Query<
+fn collect_file_outcomes(
+    mut completed: MessageReader<FileDialogCompleted>,
+    active: Query<(Entity, &ActiveDialog, &OperationState)>,
+    mut commands: Commands,
+) {
+    for event in completed.read() {
+        let Some((entity, dialog, state)) =
+            active.iter().find(|(_, dialog, _)| dialog.id == event.id)
+        else {
+            continue;
+        };
+        commands
+            .entity(entity)
+            .try_remove::<(ActiveDialog, FolderPickSpec, FilePickSpec)>();
+        if !matches!(state, OperationState::Pending | OperationState::Running) {
+            continue;
+        }
+        if let Some(error) = &event.error {
+            commands.trigger(OperationCompleted::err(entity, error.to_string()));
+            continue;
+        }
+        match dialog.kind {
+            ActiveDialogKind::Folder => {
+                let picked = if event.cancelled {
+                    None
+                } else {
+                    event.paths.first().cloned()
+                };
+                commands.entity(entity).insert(FolderPickOutcome(picked));
+                commands.trigger(OperationCompleted::ok(entity));
+            }
+            ActiveDialogKind::File => {
+                let paths = if event.cancelled {
+                    Vec::new()
+                } else {
+                    event.paths.clone()
+                };
+                commands.entity(entity).insert(FilePickOutcome(paths));
+                commands.trigger(OperationCompleted::ok(entity));
+            }
+            ActiveDialogKind::Message => {}
+        }
+    }
+}
+
+fn collect_message_outcomes(
+    mut completed: MessageReader<AlertDialogCompleted>,
+    active: Query<(Entity, &ActiveDialog, &OperationState)>,
+    mut commands: Commands,
+) {
+    for event in completed.read() {
+        let Some((entity, dialog, state)) =
+            active.iter().find(|(_, dialog, _)| dialog.id == event.id)
+        else {
+            continue;
+        };
+        if dialog.kind != ActiveDialogKind::Message {
+            continue;
+        }
+        commands
+            .entity(entity)
+            .try_remove::<(ActiveDialog, MessageDialogSpec)>();
+        if !matches!(state, OperationState::Pending | OperationState::Running) {
+            continue;
+        }
+        if let Some(error) = &event.error {
+            commands.trigger(OperationCompleted::err(entity, error.to_string()));
+            continue;
+        }
+        let accepted = !event.cancelled && event.button_index == Some(0);
+        commands
+            .entity(entity)
+            .insert(MessageDialogOutcome(accepted));
+        commands.trigger(OperationCompleted::ok(entity));
+    }
+}
+
+fn strip_canceled_outcomes(
+    outcomes: Query<
         (Entity, &OperationState),
         Or<(
-            With<IoTask<FolderPickOutcome>>,
-            With<IoTask<FilePickOutcome>>,
-            With<IoTask<MessageDialogOutcome>>,
+            Added<FolderPickOutcome>,
+            Added<FilePickOutcome>,
+            Added<MessageDialogOutcome>,
         )>,
     >,
     mut commands: Commands,
 ) {
-    for (entity, state) in &tasks {
-        if matches!(state, OperationState::Pending | OperationState::Running) {
-            continue;
-        }
-        commands.entity(entity).try_remove::<(
-            IoTask<FolderPickOutcome>,
-            IoTask<FilePickOutcome>,
-            IoTask<MessageDialogOutcome>,
-            FolderPickSpec,
-            FilePickSpec,
-            MessageDialogSpec,
-        )>();
-    }
-}
-
-fn collect_folders(
-    succeeded: Query<(Entity, &OperationState), Added<FolderPickOutcome>>,
-    failed: Query<
-        (Entity, &OperationState, &TaskError<FolderPickOutcome>),
-        Added<TaskError<FolderPickOutcome>>,
-    >,
-    mut commands: Commands,
-) {
-    for (entity, state) in &succeeded {
-        commands.entity(entity).try_remove::<FolderPickSpec>();
-        if matches!(state, OperationState::Pending | OperationState::Running) {
-            commands.trigger(OperationCompleted::ok(entity));
-        } else {
-            commands.entity(entity).try_remove::<FolderPickOutcome>();
-        }
-    }
-    for (entity, state, error) in &failed {
-        commands.entity(entity).try_remove::<FolderPickSpec>();
-        if matches!(state, OperationState::Pending | OperationState::Running) {
-            commands.trigger(OperationCompleted::err(entity, error.to_string()));
-        } else {
+    for (entity, state) in &outcomes {
+        if *state == OperationState::Canceled {
             commands
                 .entity(entity)
-                .try_remove::<TaskError<FolderPickOutcome>>();
-        }
-    }
-}
-
-fn collect_files(
-    succeeded: Query<(Entity, &OperationState), Added<FilePickOutcome>>,
-    failed: Query<
-        (Entity, &OperationState, &TaskError<FilePickOutcome>),
-        Added<TaskError<FilePickOutcome>>,
-    >,
-    mut commands: Commands,
-) {
-    for (entity, state) in &succeeded {
-        commands.entity(entity).try_remove::<FilePickSpec>();
-        if matches!(state, OperationState::Pending | OperationState::Running) {
-            commands.trigger(OperationCompleted::ok(entity));
-        } else {
-            commands.entity(entity).try_remove::<FilePickOutcome>();
-        }
-    }
-    for (entity, state, error) in &failed {
-        commands.entity(entity).try_remove::<FilePickSpec>();
-        if matches!(state, OperationState::Pending | OperationState::Running) {
-            commands.trigger(OperationCompleted::err(entity, error.to_string()));
-        } else {
-            commands
-                .entity(entity)
-                .try_remove::<TaskError<FilePickOutcome>>();
-        }
-    }
-}
-
-fn collect_messages(
-    succeeded: Query<(Entity, &OperationState), Added<MessageDialogOutcome>>,
-    failed: Query<
-        (Entity, &OperationState, &TaskError<MessageDialogOutcome>),
-        Added<TaskError<MessageDialogOutcome>>,
-    >,
-    mut commands: Commands,
-) {
-    for (entity, state) in &succeeded {
-        commands.entity(entity).try_remove::<MessageDialogSpec>();
-        if matches!(state, OperationState::Pending | OperationState::Running) {
-            commands.trigger(OperationCompleted::ok(entity));
-        } else {
-            commands.entity(entity).try_remove::<MessageDialogOutcome>();
-        }
-    }
-    for (entity, state, error) in &failed {
-        commands.entity(entity).try_remove::<MessageDialogSpec>();
-        if matches!(state, OperationState::Pending | OperationState::Running) {
-            commands.trigger(OperationCompleted::err(entity, error.to_string()));
-        } else {
-            commands
-                .entity(entity)
-                .try_remove::<TaskError<MessageDialogOutcome>>();
+                .try_remove::<(FolderPickOutcome, FilePickOutcome, MessageDialogOutcome)>();
         }
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use std::sync::mpsc;
-    use std::time::Duration;
-
-    use bevy_tasks::{TaskPoolBuilder, futures_lite::future};
+    use vmux_dialog::{
+        AlertDialogOutcome, DialogBackend, DialogError, DialogOperation, DialogTestBackend,
+        FileDialogOutcome,
+    };
     use vmux_ecs::OperationBundle;
     use vmux_test::{TestCorePlugins, TestDriver, TestJobWake};
 
     use super::*;
 
-    struct DropNotice(mpsc::SyncSender<()>);
-
-    impl Drop for DropNotice {
-        fn drop(&mut self) {
-            let _ = self.0.try_send(());
-        }
+    fn test_app() -> App {
+        let mut app = App::new();
+        app.insert_resource(DialogBackend::Test).add_plugins((
+            TestCorePlugins,
+            NativeDialogPlugin,
+            NativeDialogPlugin,
+        ));
+        app
     }
 
     #[test]
     fn duplicate_folder_pick_for_same_owner_is_canceled_while_first_is_active() {
-        let pool = TaskPoolBuilder::new().num_threads(1).build();
-        let mut app = App::new();
-        app.add_plugins((TestCorePlugins, NativeDialogPlugin, NativeDialogPlugin));
+        let mut app = test_app();
+        app.world_mut()
+            .resource_mut::<DialogTestBackend>()
+            .defer_execution = true;
         let owner = app.world_mut().spawn_empty().id();
         let active = app
             .world_mut()
             .spawn((
-                OperationBundle::named("dialog.folder").running(),
+                OperationBundle::named("dialog.folder"),
                 OperationTarget::new(owner),
-                IoTask::new(pool.spawn(future::pending::<Result<FolderPickOutcome, String>>())),
+                FolderPickSpec::default().titled("First"),
             ))
             .id();
+        app.update();
+
         let duplicate = app
             .world_mut()
             .spawn((
@@ -519,7 +537,6 @@ mod tests {
                 FolderPickSpec::default().titled("Choose"),
             ))
             .id();
-
         app.update();
 
         assert_eq!(
@@ -531,100 +548,130 @@ mod tests {
     }
 
     #[test]
-    fn canceling_dialog_operation_drops_in_flight_task() {
-        let pool = TaskPoolBuilder::new().num_threads(1).build();
-        let (started_tx, started_rx) = mpsc::sync_channel(1);
-        let (dropped_tx, dropped_rx) = mpsc::sync_channel(1);
-        let mut app = App::new();
-        app.add_plugins((TestCorePlugins, NativeDialogPlugin));
+    fn canceling_dialog_operation_cancels_active_dialog() {
+        let mut app = test_app();
+        app.world_mut()
+            .resource_mut::<DialogTestBackend>()
+            .defer_execution = true;
 
         let entity = app
             .world_mut()
             .spawn((
-                OperationBundle::named("dialog.message").running(),
-                IoTask::new(pool.spawn(async move {
-                    let _notice = DropNotice(dropped_tx);
-                    started_tx.send(()).unwrap();
-                    future::pending::<Result<MessageDialogOutcome, String>>().await
-                })),
+                OperationBundle::named("dialog.message"),
+                MessageDialogSpec::new("Confirm", "Proceed?").buttons(DialogButtons::YesNo),
             ))
             .id();
-        started_rx.recv_timeout(Duration::from_secs(2)).unwrap();
+        app.update();
+        app.update();
+        assert_eq!(
+            app.world_mut()
+                .query::<&DialogOperation>()
+                .iter(app.world())
+                .count(),
+            1
+        );
 
         app.world_mut()
             .entity_mut(entity)
             .insert(OperationState::Canceled);
         app.update();
 
-        dropped_rx.recv_timeout(Duration::from_secs(2)).unwrap();
-        assert!(
-            app.world()
-                .get::<IoTask<MessageDialogOutcome>>(entity)
-                .is_none()
+        assert!(app.world().get::<ActiveDialog>(entity).is_none());
+        assert_eq!(
+            app.world_mut()
+                .query::<&DialogOperation>()
+                .iter(app.world())
+                .count(),
+            0
         );
     }
 
     #[test]
-    fn completed_and_failed_dialogs_deliver_results_and_wake_job_wake() {
-        let pool = TaskPoolBuilder::new().num_threads(1).build();
+    fn completed_and_failed_dialogs_deliver_outcomes() {
+        let mut app = test_app();
         let (wake, wake_rx) = TestJobWake::channel(8);
-        let mut app = App::new();
-        app.add_plugins((TestCorePlugins, NativeDialogPlugin))
-            .insert_resource(wake);
-
+        app.insert_resource(wake);
         let picked = PathBuf::from("/tmp/example-project");
-        let expected = picked.clone();
+        {
+            let mut backend = app.world_mut().resource_mut::<DialogTestBackend>();
+            backend.open_responses.push_back(FileDialogOutcome {
+                paths: vec![picked.clone()],
+                cancelled: false,
+                error: None,
+            });
+            backend.open_responses.push_back(FileDialogOutcome {
+                paths: vec![PathBuf::from("/a")],
+                cancelled: false,
+                error: None,
+            });
+            backend.alert_responses.push_back(AlertDialogOutcome {
+                button_index: None,
+                cancelled: false,
+                error: Some(DialogError::Backend("closed".to_string())),
+            });
+            backend.alert_responses.push_back(AlertDialogOutcome {
+                button_index: Some(0),
+                cancelled: false,
+                error: None,
+            });
+        }
+
         let folder_op = app
             .world_mut()
             .spawn((
-                OperationBundle::named("dialog.folder").running(),
-                IoTask::new(
-                    pool.spawn(async move { Ok::<_, String>(FolderPickOutcome(Some(picked))) }),
-                ),
+                OperationBundle::named("dialog.folder"),
+                FolderPickSpec::default().titled("Folder"),
             ))
             .id();
-        let file_op =
-            app.world_mut()
-                .spawn((
-                    OperationBundle::named("dialog.files").running(),
-                    IoTask::new(pool.spawn(async {
-                        Ok::<_, String>(FilePickOutcome(vec![PathBuf::from("/a")]))
-                    })),
-                ))
-                .id();
-        let msg_op = app
+        let file_op = app
             .world_mut()
             .spawn((
-                OperationBundle::named("dialog.message").running(),
-                IoTask::new(
-                    pool.spawn(async { Err::<MessageDialogOutcome, String>("closed".into()) }),
-                ),
+                OperationBundle::named("dialog.files"),
+                FilePickSpec::default().titled("File").multiple(true),
+            ))
+            .id();
+        let failed_msg_op = app
+            .world_mut()
+            .spawn((
+                OperationBundle::named("dialog.message.fail"),
+                MessageDialogSpec::new("Error", "Fail"),
+            ))
+            .id();
+        let ok_msg_op = app
+            .world_mut()
+            .spawn((
+                OperationBundle::named("dialog.message.ok"),
+                MessageDialogSpec::new("Confirm", "Proceed?").buttons(DialogButtons::YesNo),
             ))
             .id();
 
-        wake_rx.recv_timeout(Duration::from_secs(2)).unwrap();
-        TestDriver(&mut app)
-            .drive_until(Duration::from_secs(2), |world| {
-                world.get::<OperationState>(folder_op) == Some(&OperationState::Succeeded)
-                    && world.get::<OperationState>(file_op) == Some(&OperationState::Succeeded)
-                    && world.get::<OperationState>(msg_op) == Some(&OperationState::Failed)
-            })
-            .unwrap();
+        app.update();
+        assert!(wake_rx.try_recv().is_ok());
+        assert!(app.world().get::<MessageDialogSpec>(ok_msg_op).is_some());
 
+        app.update();
+
+        TestDriver(&mut app).assert_operation(folder_op, OperationState::Succeeded);
+        TestDriver(&mut app).assert_operation(file_op, OperationState::Succeeded);
+        TestDriver(&mut app).assert_operation(failed_msg_op, OperationState::Failed);
+        TestDriver(&mut app).assert_operation(ok_msg_op, OperationState::Succeeded);
         assert_eq!(
             app.world().get::<FolderPickOutcome>(folder_op),
-            Some(&FolderPickOutcome(Some(expected)))
+            Some(&FolderPickOutcome(Some(picked)))
         );
         assert_eq!(
             app.world().get::<FilePickOutcome>(file_op),
             Some(&FilePickOutcome(vec![PathBuf::from("/a")]))
         );
+        assert_eq!(
+            app.world().get::<MessageDialogOutcome>(ok_msg_op),
+            Some(&MessageDialogOutcome(true))
+        );
     }
 
     #[test]
     fn canceled_dialog_strips_late_result() {
-        let mut app = App::new();
-        app.add_plugins((TestCorePlugins, NativeDialogPlugin));
+        let mut app = test_app();
         let owner = app.world_mut().spawn_empty().id();
         let canceled = app
             .world_mut()

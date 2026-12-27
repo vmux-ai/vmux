@@ -128,7 +128,6 @@ windows = "0.62"
 
 alacritty_terminal = "0.26"
 portable-pty = "0.9"
-rfd = "0.17"
 rkyv = { version = "0.8", features = ["alloc"] }
 uuid = { version = "1", features = ["v4", "serde", "js"] }
 vmux_dialog = { version = "=0.0.35", path = "crates/sdk/vmux_dialog" }

@@ -2,11 +2,14 @@ use std::collections::{HashMap, HashSet};
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
+use bevy_ecs::system::NonSendMarker;
+use vmux_ecs::channel::MessageSender;
 
 use crate::TraySet;
 use crate::model::{
-    CreateTrayRequest, RemoveTrayRequest, TrayBackend, TrayHandleGuard, TrayIcon, TrayId,
-    TrayRecordedAction, TrayRecordedActions, UpdateTrayRequest,
+    CreateTrayRequest, IconImage, InjectTrayMenuClick, RemoveTrayRequest, SetIconImageRequest,
+    TrayBackend, TrayHandleGuard, TrayIcon, TrayId, TrayRecordedAction, TrayRecordedActions,
+    UpdateTrayRequest,
 };
 use crate::platform::{Host, NativeTrayHandle, TrayPlatform};
 
@@ -23,10 +26,14 @@ impl Plugin for LifecyclePlugin {
         )
         .add_systems(
             Update,
-            update
-                .pipe(record_actions)
-                .in_set(TraySet::Update)
-                .run_if(on_message::<UpdateTrayRequest>),
+            (
+                update
+                    .pipe(record_actions)
+                    .run_if(on_message::<UpdateTrayRequest>),
+                set_icon_image.run_if(on_message::<SetIconImageRequest>),
+            )
+                .chain()
+                .in_set(TraySet::Update),
         )
         .add_systems(
             Update,
@@ -39,10 +46,17 @@ impl Plugin for LifecyclePlugin {
 }
 
 fn create(
+    _main_thread: NonSendMarker,
     mut commands: Commands,
     mut requests: MessageReader<CreateTrayRequest>,
     backend: Res<TrayBackend>,
-    mut existing: Query<(Entity, &mut TrayIcon, Option<&mut TrayHandleGuard>)>,
+    sender: Res<MessageSender<InjectTrayMenuClick>>,
+    mut existing: Query<(
+        Entity,
+        &mut TrayIcon,
+        Option<&IconImage>,
+        Option<&mut TrayHandleGuard>,
+    )>,
 ) -> Vec<TrayRecordedAction> {
     let mut actions = Vec::new();
     let mut pending: HashMap<TrayId, (Entity, TrayIcon, Option<NativeTrayHandle>)> = HashMap::new();
@@ -50,9 +64,9 @@ fn create(
         let Ok(next_icon) = TrayIcon::try_from(request) else {
             continue;
         };
-        if let Some((entity, mut icon, guard)) = existing
+        if let Some((entity, mut icon, image, guard)) = existing
             .iter_mut()
-            .find(|(_, icon, _)| icon.id == next_icon.id)
+            .find(|(_, icon, _, _)| icon.id == next_icon.id)
         {
             *icon = next_icon;
             match *backend {
@@ -68,8 +82,8 @@ fn create(
                     if let Some(mut guard) = guard
                         && let Some(handle) = guard.handle.as_mut()
                     {
-                        Host::update_tray(handle, &icon);
-                    } else if let Some(handle) = Host::create_tray(&icon) {
+                        Host::update_tray(handle, &icon, image);
+                    } else if let Some(handle) = Host::create_tray(&icon, image, &sender) {
                         commands.entity(entity).insert(TrayHandleGuard {
                             handle: Some(handle),
                         });
@@ -91,9 +105,9 @@ fn create(
                 }),
                 TrayBackend::Native => {
                     if let Some(native) = handle.as_mut() {
-                        Host::update_tray(native, icon);
+                        Host::update_tray(native, icon, None);
                     } else {
-                        *handle = Host::create_tray(icon);
+                        *handle = Host::create_tray(icon, None, &sender);
                     }
                 }
             }
@@ -111,7 +125,7 @@ fn create(
                 });
                 None
             }
-            TrayBackend::Native => Host::create_tray(&next_icon),
+            TrayBackend::Native => Host::create_tray(&next_icon, None, &sender),
         };
         let entity = commands.spawn_empty().id();
         pending.insert(next_icon.id.clone(), (entity, next_icon, native));
@@ -129,13 +143,19 @@ fn create(
 }
 
 fn update(
+    _main_thread: NonSendMarker,
     mut requests: MessageReader<UpdateTrayRequest>,
     backend: Res<TrayBackend>,
-    mut trays: Query<(&mut TrayIcon, Option<&mut TrayHandleGuard>)>,
+    mut trays: Query<(
+        &mut TrayIcon,
+        Option<&IconImage>,
+        Option<&mut TrayHandleGuard>,
+    )>,
 ) -> Vec<TrayRecordedAction> {
     let mut actions = Vec::new();
     for request in requests.read() {
-        let Some((mut icon, guard)) = trays.iter_mut().find(|(icon, _)| icon.id == request.id)
+        let Some((mut icon, image, guard)) =
+            trays.iter_mut().find(|(icon, _, _)| icon.id == request.id)
         else {
             continue;
         };
@@ -164,7 +184,7 @@ fn update(
                 if let Some(mut guard) = guard
                     && let Some(handle) = guard.handle.as_mut()
                 {
-                    Host::update_tray(handle, &icon);
+                    Host::update_tray(handle, &icon, image);
                 }
             }
         }
@@ -172,7 +192,33 @@ fn update(
     actions
 }
 
+fn set_icon_image(
+    _main_thread: NonSendMarker,
+    mut commands: Commands,
+    mut requests: MessageReader<SetIconImageRequest>,
+    backend: Res<TrayBackend>,
+    mut trays: Query<(Entity, &TrayIcon, Option<&mut TrayHandleGuard>)>,
+) {
+    for request in requests.read() {
+        let Ok(validated) = IconImage::try_from(&request.image) else {
+            continue;
+        };
+        let Some((entity, _, guard)) = trays.iter_mut().find(|(_, icon, _)| icon.id == request.id)
+        else {
+            continue;
+        };
+        if *backend == TrayBackend::Native
+            && let Some(mut guard) = guard
+            && let Some(handle) = guard.handle.as_mut()
+        {
+            Host::set_icon_image(handle, &validated);
+        }
+        commands.entity(entity).insert(validated);
+    }
+}
+
 fn remove(
+    _main_thread: NonSendMarker,
     mut commands: Commands,
     mut requests: MessageReader<RemoveTrayRequest>,
     backend: Res<TrayBackend>,

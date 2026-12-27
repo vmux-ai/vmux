@@ -15,6 +15,9 @@ mod platform;
 
 pub struct DialogPlugin;
 
+#[derive(Resource, Default)]
+struct Installed;
+
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum DialogSet {
     Admit,
@@ -25,7 +28,11 @@ pub enum DialogSet {
 
 impl Plugin for DialogPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<DialogBackend>()
+        if app.world().contains_resource::<Installed>() {
+            return;
+        }
+        app.init_resource::<Installed>()
+            .init_resource::<DialogBackend>()
             .init_resource::<DialogTestBackend>()
             .add_message::<OpenFileDialogRequest>()
             .add_message::<SaveFileDialogRequest>()
@@ -38,5 +45,9 @@ impl Plugin for DialogPlugin {
                 (DialogSet::Admit, DialogSet::Cancel, DialogSet::Execute).chain(),
             )
             .add_plugins((admit::AdmitPlugin, execute::ExecutePlugin));
+    }
+
+    fn is_unique(&self) -> bool {
+        false
     }
 }

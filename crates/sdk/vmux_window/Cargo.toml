@@ -18,9 +18,9 @@ menu-native = ["menu", "vmux_menu/native"]
 notify = ["dep:bevy_tasks", "dep:block2", "dep:objc2", "dep:objc2-foundation", "dep:objc2-user-notifications"]
 diagnostics = ["dep:bevy_log", "dep:tracing-appender", "dep:tracing-subscriber", "dep:vmux_profile", "vmux_profile?/logging"]
 relaunch = []
-dialog = ["dep:rfd"]
+dialog = ["dep:vmux_dialog"]
 shutdown-signal = ["dep:tokio", "winit", "dep:vmux_task"]
-tray = ["menu", "dep:image", "dep:tray-icon", "dep:objc2-foundation", "dep:gtk"]
+tray = ["menu", "dep:vmux_tray"]
 update = ["dep:base64", "dep:bevy_tasks", "dep:flate2", "dep:minisign-verify", "dep:semver", "dep:serde_json", "dep:tar", "dep:url", "dep:vmux_http"]
 macos-glass = [
     "winit",
@@ -43,9 +43,7 @@ bevy_tasks = { workspace = true, optional = true }
 bevy_window = { workspace = true }
 bevy_winit = { workspace = true, optional = true }
 flate2 = { workspace = true, optional = true }
-image = { workspace = true, features = ["png"], optional = true }
 minisign-verify = { workspace = true, optional = true }
-rfd = { workspace = true, optional = true }
 semver = { workspace = true, optional = true }
 serde = { workspace = true }
 serde_json = { workspace = true, optional = true }
@@ -54,8 +52,8 @@ tokio = { workspace = true, optional = true }
 tracing = { workspace = true }
 tracing-appender = { workspace = true, optional = true }
 tracing-subscriber = { workspace = true, optional = true }
-tray-icon = { version = "0.24", optional = true }
 url = { workspace = true, optional = true }
+vmux_dialog = { version = "=0.0.35", path = "../vmux_dialog", optional = true }
 vmux_ecs = { version = "=0.0.35", path = "../vmux_ecs" }
 vmux_store = { version = "=0.0.35", path = "../vmux_store" }
 vmux_http = { version = "=0.0.35", path = "../vmux_http", default-features = false, features = ["client"], optional = true }
@@ -64,6 +62,7 @@ vmux_path = { version = "=0.0.35", path = "../vmux_path" }
 vmux_profile = { version = "=0.0.35", path = "../vmux_profile", optional = true }
 vmux_runner = { version = "=0.0.35", path = "../vmux_runner" }
 vmux_task = { version = "=0.0.35", path = "../vmux_task", features = ["tokio"], optional = true }
+vmux_tray = { version = "=0.0.35", path = "../vmux_tray", optional = true }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 block2 = { workspace = true, optional = true }
@@ -118,9 +117,6 @@ objc2-user-notifications = { workspace = true, features = [
     "UNUserNotificationCenter",
     "block2",
 ], optional = true }
-
-[target.'cfg(target_os = "linux")'.dependencies]
-gtk = { workspace = true, optional = true }
 
 [target.'cfg(any(target_os = "macos", target_os = "windows"))'.dependencies]
 raw-window-handle = { workspace = true, optional = true }

@@ -2513,7 +2513,7 @@ dependencies = [
  "thiserror 2.0.22",
  "tokio",
  "tracing",
- "tray-icon 0.21.3",
+ "tray-icon",
  "tungstenite",
  "webbrowser",
  "wry",
@@ -6979,9 +6979,6 @@ dependencies = [
  "raw-window-handle 0.6.2",
  "wasm-bindgen",
  "wasm-bindgen-futures",
- "wayland-backend",
- "wayland-client",
- "wayland-protocols",
  "web-sys",
  "windows-sys 0.61.2",
 ]
@@ -8518,27 +8515,6 @@ dependencies = [
  "png 0.17.16",
  "thiserror 2.0.22",
  "windows-sys 0.60.2",
-]
-
-[[package]]
-name = "tray-icon"
-version = "0.24.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e47e6d063cfe4ad2e416fcbb310be3a37c5fd85c745b62cb562bfa4a003df674"
-dependencies = [
- "crossbeam-channel",
- "dirs",
- "libappindicator",
- "muda 0.19.2",
- "objc2 0.6.4",
- "objc2-app-kit 0.3.2",
- "objc2-core-foundation",
- "objc2-core-graphics",
- "objc2-foundation 0.3.2",
- "once_cell",
- "png 0.18.1",
- "thiserror 2.0.22",
- "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -11199,8 +11175,6 @@ dependencies = [
  "bevy_winit",
  "block2 0.6.2",
  "flate2",
- "gtk",
- "image",
  "minisign-verify",
  "objc2 0.6.4",
  "objc2-app-kit 0.3.2",
@@ -11208,7 +11182,6 @@ dependencies = [
  "objc2-quartz-core 0.3.2",
  "objc2-user-notifications 0.3.2",
  "raw-window-handle 0.6.2",
- "rfd",
  "semver",
  "serde",
  "serde_json",
@@ -11217,8 +11190,8 @@ dependencies = [
  "tracing",
  "tracing-appender",
  "tracing-subscriber",
- "tray-icon 0.24.0",
  "url",
+ "vmux_dialog",
  "vmux_ecs",
  "vmux_http",
  "vmux_menu",
@@ -11228,6 +11201,7 @@ dependencies = [
  "vmux_store",
  "vmux_task",
  "vmux_test",
+ "vmux_tray",
 ]
 
 [[package]]
