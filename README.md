@@ -2,9 +2,9 @@
 
 **Browser + Agent + Tools** — an open-source Rust workspace uniting a real Chromium browser, tmux-style `Space → Tab → Pane → Stack` layout, local Markdown Knowledge notes, any ACP agent (Claude Code, Codex, Gemini CLI, Mistral Vibe, Ollama, and more), and native developer tools (Code Editor, Git diffs, local Terminal, built-in Apple Silicon Linux VM, and embedded iOS Simulator).
 
-[![End-to-end PR workflow from Start page to Session, Code Editor, Terminal cargo test, and GitHub PR](https://pub-0da304c6d0ce4c7eab8b222e091dfa09.r2.dev/demos/make-a-pr-c7fc3e25.jpg)](https://vmux.ai/use-cases#make-a-pr)
+[![Vmux Desktop Liquid Glass workspace showing Code Editor and Git diff split panes](website/public/demos/layout-00f6196c.jpg)](https://vmux.ai/features#layout)
 
-*Watch the [Ship a PR from issue to merge](https://vmux.ai/use-cases#make-a-pr) demo ([direct MP4](https://pub-0da304c6d0ce4c7eab8b222e091dfa09.r2.dev/demos/make-a-pr-a590fe95.mp4)) — or explore all [Use Cases](https://vmux.ai/use-cases).*
+*Watch the [Layout & Workspace](https://vmux.ai/features#layout) demo ([direct MP4](https://vmux.ai/demos/layout-00f6196c.mp4)) — or explore all [Features](https://vmux.ai/features) and [Use Cases](https://vmux.ai/use-cases).*
 
 ## Install
 
