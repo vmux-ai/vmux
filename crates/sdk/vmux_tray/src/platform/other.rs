@@ -1,25 +1,43 @@
 use vmux_ecs::channel::MessageSender;
 
-use super::TrayPlatform;
-use crate::model::{IconImage, InjectTrayMenuClick, TrayIcon};
+use super::{TrayIconImageApplied, TrayRemoved, TrayUpdated};
+use crate::model::{IconImage, InjectTrayMenuClick, TrayHandleGuard, TrayIcon};
 
-#[derive(Debug)]
+#[derive(Clone, Copy, Debug)]
 pub(crate) struct Handle;
 
-pub(crate) struct Platform;
-
-impl TrayPlatform for Platform {
-    fn create_tray(
-        _icon: &TrayIcon,
-        _image: Option<&IconImage>,
-        _sender: &MessageSender<InjectTrayMenuClick>,
-    ) -> Option<Handle> {
-        None
+impl
+    From<(
+        &TrayIcon,
+        Option<&IconImage>,
+        &MessageSender<InjectTrayMenuClick>,
+    )> for TrayHandleGuard
+{
+    fn from(
+        _: (
+            &TrayIcon,
+            Option<&IconImage>,
+            &MessageSender<InjectTrayMenuClick>,
+        ),
+    ) -> Self {
+        Self { handle: None }
     }
+}
 
-    fn update_tray(_handle: &mut Handle, _icon: &TrayIcon, _image: Option<&IconImage>) {}
+impl From<(&mut Handle, &TrayIcon, Option<&IconImage>)> for TrayUpdated {
+    fn from(_: (&mut Handle, &TrayIcon, Option<&IconImage>)) -> Self {
+        Self(())
+    }
+}
 
-    fn set_icon_image(_handle: &mut Handle, _image: &IconImage) {}
+impl From<(&mut Handle, &IconImage)> for TrayIconImageApplied {
+    fn from(_: (&mut Handle, &IconImage)) -> Self {
+        Self(())
+    }
+}
 
-    fn remove_tray(_handle: Handle) {}
+impl From<Handle> for TrayRemoved {
+    fn from(_handle: Handle) -> Self {
+        Self(())
+    }
 }

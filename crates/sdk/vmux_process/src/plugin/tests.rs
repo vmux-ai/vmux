@@ -9,6 +9,7 @@ pub use vmux_api::protocol::CopyModeKey;
 
 pub(super) use super::*;
 pub(super) use crate::emulator::ServiceEventProxy;
+use crate::platform::PtyReaderDrained;
 pub(super) use crate::viewport::ViewportPace;
 pub(super) use crate::{ProcessLaunch, ProcessRuntime, ProcessSnapshot};
 
@@ -247,7 +248,7 @@ impl DirectoryFixture {
                     .get_mut::<ProcessPty>(entity)
                     .unwrap();
                 let pty = process_pty.0.get();
-                Platform::is_pty_reader_drained(pty.master.as_deref(), &pty.reader_state)
+                PtyReaderDrained::from((pty.master.as_deref(), &pty.reader_state)).0
             };
             if Path::new(&cwd) == target && ready && drained {
                 return;

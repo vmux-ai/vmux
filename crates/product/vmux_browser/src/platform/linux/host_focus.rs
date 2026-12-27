@@ -9,7 +9,7 @@ use crate::PopupWebview;
 use crate::host_focus::{HostFocusIntent, HostFocusTarget};
 use crate::popup::PopupPresented;
 
-pub(super) struct HostFocusPlatformPlugin;
+pub(crate) struct HostFocusPlatformPlugin;
 
 impl Plugin for HostFocusPlatformPlugin {
     fn build(&self, app: &mut App) {

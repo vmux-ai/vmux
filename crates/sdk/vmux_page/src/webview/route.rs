@@ -2,7 +2,9 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use crate::page::{Page, PageShell};
-use crate::platform::{Host, PagePlatform};
+#[cfg(test)]
+use crate::platform::NormalizedWebView2Url;
+use crate::platform::{NormalizedWebViewUrl, PlatformDocumentUrl};
 use crate::webview::embed::{AssetReply, Assets};
 use crate::webview::{Appearance, dom::Dom};
 
@@ -25,11 +27,11 @@ impl PageRoutes {
     }
 
     pub(crate) fn platform_document_url(page: &Page) -> String {
-        Host::platform_document_url(page.document_url())
+        PlatformDocumentUrl::from(page.document_url()).0
     }
 
     pub(crate) fn serves_document(url: &str, page: &Page) -> bool {
-        let normalized = Host::normalize_webview_url(url, page.document_url());
+        let normalized = NormalizedWebViewUrl::from((url, page.document_url())).0;
         let url = normalized.as_ref();
         let route = Route::for_page(url, page);
         matches!(route, Route::Document) && route.is_served_by(url, page)
@@ -428,29 +430,29 @@ mod tests {
     fn webview2_rewritten_custom_protocol_urls_normalize_for_their_page_scheme() {
         let layout = test_page();
         assert_eq!(
-            Host::normalize_webview2_url("http://vmux.layout/", layout.document_url()),
+            NormalizedWebView2Url::from(("http://vmux.layout/", layout.document_url())).0,
             "vmux://layout/"
         );
         assert!(PageRoutes::serves_document(
-            &Host::normalize_webview2_url("http://vmux.layout/", layout.document_url()),
+            &NormalizedWebView2Url::from(("http://vmux.layout/", layout.document_url())).0,
             &layout
         ));
         assert!(!PageRoutes::serves_document(
-            &Host::normalize_webview2_url("http://vmux.evil/", layout.document_url()),
+            &NormalizedWebView2Url::from(("http://vmux.evil/", layout.document_url())).0,
             &layout
         ));
         assert!(!PageRoutes::serves_document(
-            &Host::normalize_webview2_url("http://evil.example/", layout.document_url()),
+            &NormalizedWebView2Url::from(("http://evil.example/", layout.document_url())).0,
             &layout
         ));
 
         let git = Page::pane("git://", || unreachable!()).served_from("git://git/");
         assert_eq!(
-            Host::normalize_webview2_url("http://git.git/", git.document_url()),
+            NormalizedWebView2Url::from(("http://git.git/", git.document_url())).0,
             "git://git/"
         );
         assert!(PageRoutes::serves_document(
-            &Host::normalize_webview2_url("http://git.git/", git.document_url()),
+            &NormalizedWebView2Url::from(("http://git.git/", git.document_url())).0,
             &git
         ));
     }

@@ -14,7 +14,7 @@ use vmux_ecs::layout::window::FocusedWindow;
 use vmux_ecs::{IngressSet, KeyboardOwner, PipelinePlugin};
 
 use crate::Browser;
-use crate::platform::{BrowserPlatform, Host};
+use crate::platform::HostFocusPlatformPlugin;
 use vmux_flex::prelude::*;
 
 pub(crate) struct HostFocusPlugin;
@@ -35,8 +35,8 @@ impl Plugin for HostFocusPlugin {
                     .after(crate::BrowserSystemSet::SyncWindowedFrames)
                     .after(crate::BrowserSystemSet::SyncWindowedCommandBar)
                     .after(crate::BrowserOverlaySet),
-            );
-        Host::install_host_focus(app);
+            )
+            .add_plugins(HostFocusPlatformPlugin);
     }
 }
 

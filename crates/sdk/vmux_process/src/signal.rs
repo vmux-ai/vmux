@@ -1,7 +1,7 @@
 use std::fmt;
 use std::io;
 
-use crate::platform::{Platform, ProcessPlatform};
+use crate::platform::{PidLivenessProbe, SentProcessSignal};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum SignalKind {
@@ -77,7 +77,7 @@ impl ProcessSignal {
     }
 
     pub fn liveness(pid: u32) -> ProcessLiveness {
-        Platform::probe_pid(pid)
+        PidLivenessProbe::from(pid).0
     }
 
     pub fn is_alive(pid: u32) -> bool {
@@ -85,27 +85,27 @@ impl ProcessSignal {
     }
 
     pub fn interrupt(pid: u32) -> Result<SignalDelivery, ProcessSignalError> {
-        Platform::send_signal(pid, false, SignalKind::Interrupt)
+        SentProcessSignal::try_from((pid, false, SignalKind::Interrupt)).map(|sent| sent.0)
     }
 
     pub fn terminate(pid: u32) -> Result<SignalDelivery, ProcessSignalError> {
-        Platform::send_signal(pid, false, SignalKind::Terminate)
+        SentProcessSignal::try_from((pid, false, SignalKind::Terminate)).map(|sent| sent.0)
     }
 
     pub fn kill(pid: u32) -> Result<SignalDelivery, ProcessSignalError> {
-        Platform::send_signal(pid, false, SignalKind::Kill)
+        SentProcessSignal::try_from((pid, false, SignalKind::Kill)).map(|sent| sent.0)
     }
 
     pub fn interrupt_group(pid: u32) -> Result<SignalDelivery, ProcessSignalError> {
-        Platform::send_signal(pid, true, SignalKind::Interrupt)
+        SentProcessSignal::try_from((pid, true, SignalKind::Interrupt)).map(|sent| sent.0)
     }
 
     pub fn terminate_group(pid: u32) -> Result<SignalDelivery, ProcessSignalError> {
-        Platform::send_signal(pid, true, SignalKind::Terminate)
+        SentProcessSignal::try_from((pid, true, SignalKind::Terminate)).map(|sent| sent.0)
     }
 
     pub fn kill_group(pid: u32) -> Result<SignalDelivery, ProcessSignalError> {
-        Platform::send_signal(pid, true, SignalKind::Kill)
+        SentProcessSignal::try_from((pid, true, SignalKind::Kill)).map(|sent| sent.0)
     }
 }
 

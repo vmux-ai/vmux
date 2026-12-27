@@ -21,7 +21,7 @@ pub use input::WindowPointerRegions;
 #[cfg(feature = "host")]
 pub use navigation::OpenHistoryRequest;
 #[cfg(feature = "host")]
-use platform::BrowserPlatform;
+use platform::ConfiguredCefPlugin;
 #[cfg(feature = "host")]
 pub use popup::{PopupPresented, PopupWebviewsPlugin};
 #[cfg(feature = "host")]
@@ -347,25 +347,27 @@ impl Plugin for BrowserPlugin {
         let scheme_routes = Vec::from(embedded);
         let mut origins = app.world_mut().query::<&BridgeOrigin>();
         let bridge_origins: Vec<String> = origins.iter(app.world()).map(|o| o.0.into()).collect();
+        let mut cef_plugin = CefPlugin {
+            command_line_config: CommandLineConfig::from(BrowserCommandLine(
+                Self::CEF_SWITCH_VALUES,
+            )),
+            root_cache_path: ProfilePaths::current().cef_cache(),
+            locale: startup_locale.as_str().to_string(),
+            accept_language_list: startup_accept_language_list,
+            embedded_scheme,
+            embedded_hosts,
+            scheme_routes,
+            bridge_origins,
+            ..Default::default()
+        };
+        let _ = ConfiguredCefPlugin::from(&mut cef_plugin);
         app.add_plugins(BrowserSchedulePlugin)
             .add_systems(Startup, sync_embedded_page_config)
             .add_message::<WebviewCommittedNavigationEvent>()
             .add_message::<WebviewLoadCompleted>()
             .add_plugins(LayoutContractPlugin)
             .add_plugins((
-                platform::Host::configure_cef_plugin(CefPlugin {
-                    command_line_config: CommandLineConfig::from(BrowserCommandLine(
-                        Self::CEF_SWITCH_VALUES,
-                    )),
-                    root_cache_path: ProfilePaths::current().cef_cache(),
-                    locale: startup_locale.as_str().to_string(),
-                    accept_language_list: startup_accept_language_list,
-                    embedded_scheme,
-                    embedded_hosts,
-                    scheme_routes,
-                    bridge_origins,
-                    ..Default::default()
-                }),
+                cef_plugin,
                 UiIpcEventPlugin::<(WindowDragRegionEvent,)>::default(),
             ))
             .add_plugins((

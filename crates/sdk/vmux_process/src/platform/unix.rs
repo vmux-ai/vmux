@@ -1,3 +1,4 @@
+use std::env;
 use std::ffi::{CString, OsString};
 use std::io::{self, Read};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
@@ -8,16 +9,22 @@ use std::sync::{
     Arc,
     atomic::{AtomicBool, Ordering},
 };
+use std::thread;
 use std::time::{Duration, Instant};
 
 use portable_pty::{CommandBuilder, MasterPty, NativePtySystem, PtySize, PtySystem};
-use tokio::runtime::Handle as TokioHandle;
 use tokio::sync::mpsc;
-use tokio::task::JoinHandle;
-use vmux_api::protocol::ProcessId;
+use vmux_job::CancelToken;
 use vmux_job::process::{BoundedProcess, BoundedProcessOptions};
+use vmux_path::{Executable, UserHome};
+use vmux_profile::ProfilePaths;
 
-use super::ProcessPlatform;
+use super::{
+    CapturedPtyOutput, DrainedPtyReader, FinalizedPtyCommandEnv, JoinedPtyReader, NuConfigPaths,
+    NuDefaultConfigBase, PidLivenessProbe, ProcessGroupKilled, PtyCommandBase, PtyCommandRequest,
+    PtyReaderDrainRequest, PtyReaderDrained, PtyReaderSpawnRequest, SentProcessSignal,
+    SpawnedPtyReader,
+};
 use crate::login_shell::{CurrentProcessEnv, ProcessEnvConfig};
 use crate::signal::{
     ProcessLiveness, ProcessSignal, ProcessSignalError, SignalDelivery, SignalKind,
@@ -30,8 +37,6 @@ pub(crate) struct UnixPtyReaderState {
     in_flight: Arc<AtomicBool>,
     stop_tx: Option<OwnedFd>,
 }
-
-pub(crate) struct Platform;
 
 struct UnixPtyReaderLoop {
     reader: Box<dyn Read + Send>,
@@ -81,7 +86,7 @@ impl UnixPtyReaderLoop {
                 }
                 Ok(n) => {
                     if !self.send_delay.is_zero() {
-                        std::thread::sleep(self.send_delay);
+                        thread::sleep(self.send_delay);
                     }
                     let sent = self.pty_tx.send(buf[..n].to_vec()).is_ok();
                     self.in_flight.store(false, Ordering::Release);
@@ -140,9 +145,9 @@ impl ExecutableLookup<'_> {
             .rev()
             .find(|(name, _)| name == "PATH")
             .map(|(_, value)| OsString::from(value))
-            .or_else(vmux_path::Executable::system_path_env)
+            .or_else(Executable::system_path_env)
             .ok_or_else(|| format!("unable to resolve command without PATH: {}", self.command))?;
-        for path_entry in std::env::split_paths(&path) {
+        for path_entry in env::split_paths(&path) {
             let candidate = Path::new(self.cwd).join(path_entry).join(command_path);
             if Self::is_executable(&candidate) {
                 return Ok(candidate);
@@ -152,30 +157,31 @@ impl ExecutableLookup<'_> {
     }
 }
 
-impl ProcessPlatform for Platform {
-    type PtyReaderState = UnixPtyReaderState;
-
-    fn probe_pid(pid: u32) -> ProcessLiveness {
+impl From<u32> for PidLivenessProbe {
+    fn from(pid: u32) -> Self {
         let Ok(raw_pid) = libc::pid_t::try_from(pid) else {
-            return ProcessLiveness::InvalidPid;
+            return Self(ProcessLiveness::InvalidPid);
         };
         if raw_pid <= 1 {
-            return ProcessLiveness::InvalidPid;
+            return Self(ProcessLiveness::InvalidPid);
         }
         if unsafe { libc::kill(raw_pid, 0) } == 0 {
-            return ProcessLiveness::Alive;
+            return Self(ProcessLiveness::Alive);
         }
-        match io::Error::last_os_error().raw_os_error() {
+        let liveness = match io::Error::last_os_error().raw_os_error() {
             Some(libc::EPERM) => ProcessLiveness::Alive,
             _ => ProcessLiveness::NotFound,
-        }
+        };
+        Self(liveness)
     }
+}
 
-    fn send_signal(
-        pid: u32,
-        process_group: bool,
-        signal: SignalKind,
-    ) -> Result<SignalDelivery, ProcessSignalError> {
+impl TryFrom<(u32, bool, SignalKind)> for SentProcessSignal {
+    type Error = ProcessSignalError;
+
+    fn try_from(
+        (pid, process_group, signal): (u32, bool, SignalKind),
+    ) -> Result<Self, Self::Error> {
         let Ok(raw_pid) = libc::pid_t::try_from(pid) else {
             return Err(ProcessSignalError::InvalidPid(pid));
         };
@@ -189,30 +195,30 @@ impl ProcessPlatform for Platform {
             SignalKind::Kill => libc::SIGKILL,
         };
         if unsafe { libc::kill(target, code) } == 0 {
-            return Ok(SignalDelivery::Delivered);
+            return Ok(Self(SignalDelivery::Delivered));
         }
         let error = io::Error::last_os_error();
         match error.raw_os_error() {
-            Some(libc::ESRCH) => Ok(SignalDelivery::AlreadyExited),
+            Some(libc::ESRCH) => Ok(Self(SignalDelivery::AlreadyExited)),
             Some(libc::EPERM) => Err(ProcessSignalError::PermissionDenied { pid, source: error }),
             _ => Err(ProcessSignalError::Failed { pid, source: error }),
         }
     }
+}
 
-    fn kill_process_group(pid: u32) {
+impl From<u32> for ProcessGroupKilled {
+    fn from(pid: u32) -> Self {
         let _ = ProcessSignal::kill_group(pid);
+        Self(())
     }
+}
 
-    fn spawn_pty_reader(
-        runtime: &TokioHandle,
-        _id: ProcessId,
-        master: &(dyn MasterPty + Send),
-        reader: Box<dyn Read + Send>,
-        pty_tx: mpsc::UnboundedSender<Vec<u8>>,
-        wake_tx: mpsc::UnboundedSender<()>,
-        send_delay: Duration,
-    ) -> Result<(Self::PtyReaderState, JoinHandle<()>), String> {
-        let reader_fd = master
+impl TryFrom<PtyReaderSpawnRequest<'_>> for SpawnedPtyReader {
+    type Error = String;
+
+    fn try_from(request: PtyReaderSpawnRequest<'_>) -> Result<Self, Self::Error> {
+        let reader_fd = request
+            .master
             .as_raw_fd()
             .ok_or_else(|| "PTY master has no file descriptor".to_string())?;
         let dup_fd = unsafe { libc::fcntl(reader_fd, libc::F_DUPFD_CLOEXEC, 0) };
@@ -242,7 +248,11 @@ impl ProcessPlatform for Platform {
         }
         let in_flight = Arc::new(AtomicBool::new(false));
         let thread_in_flight = Arc::clone(&in_flight);
-        let handle = runtime.spawn_blocking(move || {
+        let reader = request.reader;
+        let pty_tx = request.pty_tx;
+        let wake_tx = request.wake_tx;
+        let send_delay = request.send_delay;
+        let handle = request.runtime.spawn_blocking(move || {
             UnixPtyReaderLoop {
                 reader,
                 poll_fd,
@@ -254,68 +264,69 @@ impl ProcessPlatform for Platform {
             }
             .run();
         });
-        Ok((
+        Ok(Self((
             UnixPtyReaderState {
                 in_flight,
                 stop_tx: Some(stop_tx),
             },
             handle,
-        ))
+        )))
     }
+}
 
-    fn is_pty_reader_drained(
-        master: Option<&(dyn MasterPty + Send)>,
-        state: &Self::PtyReaderState,
-    ) -> bool {
+impl From<(Option<&(dyn MasterPty + Send)>, &UnixPtyReaderState)> for PtyReaderDrained {
+    fn from((master, state): (Option<&(dyn MasterPty + Send)>, &UnixPtyReaderState)) -> Self {
         if state.in_flight.load(Ordering::Acquire) {
-            return false;
+            return Self(false);
         }
         let Some(fd) = master.and_then(|master| master.as_raw_fd()) else {
-            return true;
+            return Self(true);
         };
         let mut available: libc::c_int = 0;
         if unsafe { libc::ioctl(fd, libc::FIONREAD as _, &mut available) } < 0 {
-            return false;
+            return Self(false);
         }
-        available == 0 && !state.in_flight.load(Ordering::Acquire)
+        Self(available == 0 && !state.in_flight.load(Ordering::Acquire))
     }
+}
 
-    fn drain_pty_reader(
-        state: &mut Self::PtyReaderState,
-        pty_rx: &mut mpsc::UnboundedReceiver<Vec<u8>>,
-        master: &mut Option<Box<dyn MasterPty + Send>>,
-        reader_thread: Option<JoinHandle<()>>,
-    ) {
-        drop(state.stop_tx.take());
-        pty_rx.close();
-        Self::join_pty_reader(reader_thread);
-        drop(master.take());
+impl From<PtyReaderDrainRequest<'_>> for DrainedPtyReader {
+    fn from(request: PtyReaderDrainRequest<'_>) -> Self {
+        drop(request.state.stop_tx.take());
+        request.pty_rx.close();
+        let _ = JoinedPtyReader::from(request.reader_thread);
+        drop(request.master.take());
+        Self(())
     }
+}
 
-    fn build_pty_command_base(
-        command: &str,
-        args: &[String],
-        cwd: &str,
-        env: &[(String, String)],
-    ) -> Result<CommandBuilder, String> {
-        if cwd.is_empty() {
-            let mut cmd = CommandBuilder::new(command);
-            cmd.args(args);
-            return Ok(cmd);
+impl TryFrom<&PtyCommandRequest<'_>> for PtyCommandBase {
+    type Error = String;
+
+    fn try_from(request: &PtyCommandRequest<'_>) -> Result<Self, Self::Error> {
+        if request.cwd.is_empty() {
+            let mut cmd = CommandBuilder::new(request.command);
+            cmd.args(request.args);
+            return Ok(Self(cmd));
         }
-        let executable = ExecutableLookup { command, cwd, env }.resolve()?;
-        let original_home = env
+        let executable = ExecutableLookup {
+            command: request.command,
+            cwd: request.cwd,
+            env: request.env,
+        }
+        .resolve()?;
+        let original_home = request
+            .env
             .iter()
             .rev()
             .find(|(name, _)| name == "HOME")
             .map(|(_, value)| value.clone())
             .or_else(|| {
-                let paths = vmux_profile::ProfilePaths::current();
+                let paths = ProfilePaths::current();
                 if paths.isolated() {
                     Some(paths.tool_home().to_string_lossy().into_owned())
                 } else {
-                    vmux_path::UserHome::current()
-                        .map(|home| home.as_path().to_string_lossy().into_owned())
+                    UserHome::current().map(|home| home.as_path().to_string_lossy().into_owned())
                 }
             });
         let mut cmd = CommandBuilder::new("/bin/sh");
@@ -327,41 +338,46 @@ impl ProcessPlatform for Platform {
         cmd.arg(if original_home.is_some() { "1" } else { "0" });
         cmd.arg(original_home.as_deref().unwrap_or_default());
         cmd.arg(executable);
-        cmd.args(args);
-        cmd.cwd(cwd);
-        Ok(cmd)
+        cmd.args(request.args);
+        cmd.cwd(request.cwd);
+        Ok(Self(cmd))
     }
+}
 
-    fn finalize_pty_command_env(cmd: &mut CommandBuilder, cwd: &str) {
+impl From<(&mut CommandBuilder, &str)> for FinalizedPtyCommandEnv {
+    fn from((cmd, cwd): (&mut CommandBuilder, &str)) -> Self {
         if !cwd.is_empty() {
             cmd.env("HOME", cwd);
         }
+        Self(())
     }
+}
 
-    fn capture_via_pty(
-        shell: &str,
-        args: &[String],
-        cancel: &vmux_job::CancelToken,
-    ) -> Option<Vec<u8>> {
+impl From<(&str, &[String], &CancelToken)> for CapturedPtyOutput {
+    fn from((shell, args, cancel): (&str, &[String], &CancelToken)) -> Self {
         if cancel.is_canceled() {
-            return None;
+            return Self(None);
         }
-        let pair = NativePtySystem::default()
-            .openpty(PtySize {
-                rows: 24,
-                cols: 80,
-                pixel_width: 0,
-                pixel_height: 0,
-            })
-            .ok()?;
-        let descriptor = pair.master.as_raw_fd()?;
+        let Ok(pair) = NativePtySystem::default().openpty(PtySize {
+            rows: 24,
+            cols: 80,
+            pixel_width: 0,
+            pixel_height: 0,
+        }) else {
+            return Self(None);
+        };
+        let Some(descriptor) = pair.master.as_raw_fd() else {
+            return Self(None);
+        };
         let flags = unsafe { libc::fcntl(descriptor, libc::F_GETFL) };
         if flags < 0
             || unsafe { libc::fcntl(descriptor, libc::F_SETFL, flags | libc::O_NONBLOCK) } < 0
         {
-            return None;
+            return Self(None);
         }
-        let mut reader = pair.master.try_clone_reader().ok()?;
+        let Ok(mut reader) = pair.master.try_clone_reader() else {
+            return Self(None);
+        };
         let mut command = CommandBuilder::new(shell);
         command.args(args);
         let env = ProcessEnvConfig::from(CurrentProcessEnv);
@@ -372,7 +388,9 @@ impl ProcessPlatform for Platform {
         if let Some(home) = env.home {
             command.cwd(home);
         }
-        let mut child = pair.slave.spawn_command(command).ok()?;
+        let Ok(mut child) = pair.slave.spawn_command(command) else {
+            return Self(None);
+        };
         drop(pair.slave);
         let deadline = Instant::now() + CAPTURE_TIMEOUT;
         let mut bytes = Vec::new();
@@ -394,7 +412,7 @@ impl ProcessPlatform for Platform {
                 }
                 Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
                 Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
-                    std::thread::sleep(Duration::from_millis(5));
+                    thread::sleep(Duration::from_millis(5));
                 }
                 Err(error) if error.raw_os_error() == Some(libc::EIO) => break,
                 Err(_) => {
@@ -408,7 +426,7 @@ impl ProcessPlatform for Platform {
                 accepted = false;
                 break;
             }
-            std::thread::sleep(Duration::from_millis(5));
+            thread::sleep(Duration::from_millis(5));
         }
         if !accepted {
             drop(reader);
@@ -418,38 +436,47 @@ impl ProcessPlatform for Platform {
             }
             let _ = child.kill();
             let _ = child.wait();
-            return None;
+            return Self(None);
         }
         let _ = child.wait();
         drop(reader);
         drop(pair.master);
-        Some(bytes)
+        Self(Some(bytes))
     }
+}
 
-    fn nu_config_paths(shell: &str, cancel: &vmux_job::CancelToken) -> Option<(String, String)> {
+impl From<(&str, &CancelToken)> for NuConfigPaths {
+    fn from((shell, cancel): (&str, &CancelToken)) -> Self {
         let mut command = Command::new(shell);
         command.args(["-c", "[$nu.env-path $nu.config-path] | to text"]);
         let options = BoundedProcessOptions::new(CAPTURE_TIMEOUT, 16 * 1024)
             .with_grace(Duration::ZERO)
             .with_capture_stderr(false)
             .with_kill_group_on_exit(false);
-        let output = BoundedProcess::run(command, options, cancel.checker()).ok()?;
+        let Ok(output) = BoundedProcess::run(command, options, cancel.checker()) else {
+            return Self(None);
+        };
         if !output.status.success() {
-            return None;
+            return Self(None);
         }
         let text = String::from_utf8_lossy(&output.stdout);
         let mut lines = text.lines().map(str::trim).filter(|line| !line.is_empty());
-        Some((lines.next()?.to_string(), lines.next()?.to_string()))
+        let (Some(env_path), Some(config_path)) = (lines.next(), lines.next()) else {
+            return Self(None);
+        };
+        Self(Some((env_path.to_string(), config_path.to_string())))
     }
+}
 
-    fn nu_default_config_base(home: &Path) -> PathBuf {
+impl From<&Path> for NuDefaultConfigBase {
+    fn from(home: &Path) -> Self {
         #[cfg(target_os = "macos")]
         {
-            home.join("Library/Application Support")
+            Self(home.join("Library/Application Support"))
         }
         #[cfg(not(target_os = "macos"))]
         {
-            home.join(".config")
+            Self(home.join(".config"))
         }
     }
 }

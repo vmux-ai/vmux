@@ -7,7 +7,7 @@ pub(crate) use vmux_page::webview::{
     PageSnapshotCompleted, PageSnapshotDispatch, WebviewAutomationPlugin,
 };
 
-use crate::platform::{BrowserPlatform, Host};
+use crate::platform::PageBackendPlatformPlugin;
 
 #[cfg(test)]
 mod tests;
@@ -37,7 +37,7 @@ impl Plugin for PageBackendPlugin {
                 crate::page_console::PageConsolePlugin,
                 crate::page_network::PageNetworkPlugin,
                 crate::page_eval::PageEvalPlugin,
+                PageBackendPlatformPlugin,
             ));
-        Host::install_page_backend(app);
     }
 }

@@ -18,7 +18,7 @@ use vmux_ecs::layout::window::WindowHierarchy;
 use vmux_ecs::{PageOpenRequest, PageOpenTarget, UiEvent, UiIpcEventPlugin};
 use vmux_flex::prelude::ComputedNode;
 
-use crate::platform::{BrowserPlatform, Host};
+use crate::platform::{ExternalOpenCommand, SUPPORTS_AUTH_MODAL};
 
 pub(in crate::host) struct BrowserOpenPlugin;
 
@@ -141,7 +141,7 @@ impl OpenResolver<'_, '_> {
         url: &str,
         source: Option<&str>,
     ) -> Result<Option<super::super::authentication::Open>, String> {
-        if !Host::supports_auth_modal() {
+        if !SUPPORTS_AUTH_MODAL {
             return Ok(None);
         }
         let Some(source) = source else {
@@ -318,7 +318,7 @@ impl External {
     }
 
     fn open(self) -> std::io::Result<()> {
-        let mut command = Host::external_open_command(self.0.as_str());
+        let mut command = ExternalOpenCommand::from(self.0.as_str()).0;
         let mut child = command.spawn()?;
         std::thread::Builder::new()
             .name("external-browser".into())

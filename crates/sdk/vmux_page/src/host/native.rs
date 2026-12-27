@@ -13,7 +13,7 @@ use tracing::error;
 use vmux_ecs::{UiReceiveRaw, UiWireFormat};
 
 use crate::host::{PageAppearance, PageBounds};
-use crate::platform::{Host, PagePlatform};
+use crate::platform::DirectoryFile;
 use crate::{
     Appearance, Assets, Embedding, Instance, LifecycleSink, LifecycleUpdate, Outbox, Page,
     WryWebViewBuilder, WryWebViewState, WryWebViews,
@@ -214,8 +214,12 @@ impl StaticAssets {
             ));
         }
         if let Some(directory) = &self.directory
-            && let Some((path, bytes)) =
-                Host::read_directory_file(directory, &relative, Self::MAX_STATIC_ASSET_BYTES)
+            && let Some((path, bytes)) = DirectoryFile::from((
+                directory.as_path(),
+                relative.as_str(),
+                Self::MAX_STATIC_ASSET_BYTES,
+            ))
+            .0
         {
             return Some((Self::mime_for(&path).to_string(), bytes));
         }

@@ -1,37 +1,72 @@
-use std::borrow::Cow;
 #[cfg(any(feature = "hot-reload", native_host))]
 use std::fs::OpenOptions;
 
+use bevy_app::{App, Plugin};
 use tracing::error;
-use wry::{Theme, WebViewExtWindows};
+use wry::{Error as WryError, Theme, WebView, WebViewBuilder, WebViewExtWindows};
 
-use super::PagePlatform;
+#[cfg(any(feature = "hot-reload", native_host))]
+use super::RegularReadFlags;
+use super::{
+    ConfiguredWebViewBuilder, FinalizedWebView, NormalizedWebView2Url, NormalizedWebViewUrl,
+    PlatformContext, PlatformDocumentUrl, WebViewRuntimeReady,
+};
 use crate::webview::Appearance;
 
-pub(crate) struct Host;
+pub(crate) const CROSS_HOST_CSP: &str = " http://vmux.favicon http://vmux.map";
 
-impl PagePlatform for Host {
-    const CROSS_HOST_CSP: &'static str = " http://vmux.favicon http://vmux.map";
+pub(crate) struct PlatformWebViewPlugin;
 
-    #[cfg(any(feature = "hot-reload", native_host))]
-    fn apply_regular_read_flags(_options: &mut OpenOptions) {}
+impl Plugin for PlatformWebViewPlugin {
+    fn build(&self, _app: &mut App) {}
+}
 
-    fn platform_document_url(document_url: &str) -> String {
+#[cfg(any(feature = "hot-reload", native_host))]
+impl From<&mut OpenOptions> for RegularReadFlags {
+    fn from(_options: &mut OpenOptions) -> Self {
+        Self(())
+    }
+}
+
+impl TryFrom<()> for WebViewRuntimeReady {
+    type Error = WryError;
+
+    fn try_from((): ()) -> Result<Self, Self::Error> {
+        Ok(Self(()))
+    }
+}
+
+impl From<(WebViewBuilder<'static>, &PlatformContext)> for ConfiguredWebViewBuilder {
+    fn from((builder, _context): (WebViewBuilder<'static>, &PlatformContext)) -> Self {
+        Self(builder)
+    }
+}
+
+impl From<&WebView> for FinalizedWebView {
+    fn from(_raw: &WebView) -> Self {
+        Self(())
+    }
+}
+
+impl From<&str> for PlatformDocumentUrl {
+    fn from(document_url: &str) -> Self {
         if let Some((scheme, rest)) = document_url.split_once("://")
             && !scheme.eq_ignore_ascii_case("http")
             && !scheme.eq_ignore_ascii_case("https")
         {
-            return format!("http://{scheme}.{rest}");
+            return Self(format!("http://{scheme}.{rest}"));
         }
-        document_url.to_string()
-    }
-
-    fn normalize_webview_url<'a>(url: &'a str, document_url: &str) -> Cow<'a, str> {
-        Self::normalize_webview2_url(url, document_url)
+        Self(document_url.to_string())
     }
 }
 
-pub struct WindowsWebView<'a>(pub &'a wry::WebView);
+impl<'a> From<(&'a str, &str)> for NormalizedWebViewUrl<'a> {
+    fn from((url, document_url): (&'a str, &str)) -> Self {
+        Self(NormalizedWebView2Url::from((url, document_url)).0)
+    }
+}
+
+pub struct WindowsWebView<'a>(pub &'a WebView);
 
 impl WindowsWebView<'_> {
     pub fn reload_ignore_cache(&self) -> bool {

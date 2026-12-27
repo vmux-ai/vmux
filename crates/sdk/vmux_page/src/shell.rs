@@ -2,7 +2,7 @@ use dioxus_interpreter_js::NATIVE_JS;
 use dioxus_interpreter_js::unified_bindings::SLEDGEHAMMER_JS;
 
 #[cfg(native_webview)]
-use crate::platform::{Host, PagePlatform};
+use crate::platform::CROSS_HOST_CSP;
 
 pub struct InterpreterShell {
     root_id: &'static str,
@@ -113,7 +113,7 @@ if (vmuxRoot != null) {{
 impl From<InterpreterShell> for wry::http::Response<Vec<u8>> {
     fn from(mut shell: InterpreterShell) -> Self {
         let nonce = uuid::Uuid::new_v4().simple().to_string();
-        let cross_host_csp = Host::CROSS_HOST_CSP;
+        let cross_host_csp = CROSS_HOST_CSP;
         let csp = format!(
             "default-src 'self' vmux: git:{cross_host_csp} data: blob:; script-src 'self' 'nonce-{nonce}'; style-src 'self' 'unsafe-inline'; img-src 'self' vmux: git: file:{cross_host_csp} data: blob:; media-src 'self' vmux: git: file: data: blob:; font-src 'self' vmux: data:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'"
         );

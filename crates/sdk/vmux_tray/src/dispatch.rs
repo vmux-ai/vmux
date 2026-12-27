@@ -8,7 +8,7 @@ use crate::model::{
     TrayIconClicked, TrayMenuItemClicked, TrayMenuItemKind, TrayRecordedAction,
     TrayRecordedActions,
 };
-use crate::platform::{Host, TrayPlatform};
+use crate::platform::TrayUpdated;
 
 pub(crate) struct DispatchPlugin;
 
@@ -124,7 +124,7 @@ fn menu_clicks(
                     if let Some(mut guard) = guard
                         && let Some(handle) = guard.handle.as_mut()
                     {
-                        Host::update_tray(handle, &icon, image);
+                        let _ = TrayUpdated::from((handle, &*icon, image));
                     }
                 }
             }

@@ -6,22 +6,20 @@ use objc2_app_kit::{
 };
 use objc2_foundation::{MainThreadMarker, NSArray, NSString, NSURL};
 
-use super::DialogPlatform;
+use super::{NativeAlertDialogOutcome, NativeFileDialogOutcome};
 use crate::model::{
     AlertDialogOutcome, AlertDialogRequest, AlertKind, DialogError, FileDialogOutcome,
     OpenFileDialogRequest, SaveFileDialogRequest,
 };
 
-pub(crate) struct Platform;
-
-impl DialogPlatform for Platform {
-    fn open_file(request: &OpenFileDialogRequest) -> FileDialogOutcome {
+impl From<&OpenFileDialogRequest> for NativeFileDialogOutcome {
+    fn from(request: &OpenFileDialogRequest) -> Self {
         let Some(mtm) = MainThreadMarker::new() else {
-            return FileDialogOutcome {
+            return Self(FileDialogOutcome {
                 paths: Vec::new(),
                 cancelled: false,
                 error: Some(DialogError::MainThreadRequired),
-            };
+            });
         };
         let panel = NSOpenPanel::openPanel(mtm);
         panel.setCanChooseFiles(!request.pick_directories);
@@ -55,36 +53,38 @@ impl DialogPlatform for Platform {
                     paths.push(PathBuf::from(path.to_string()));
                 }
             }
-            FileDialogOutcome {
+            Self(FileDialogOutcome {
                 paths,
                 cancelled: false,
                 error: None,
-            }
+            })
         } else if response == NSModalResponseCancel {
-            FileDialogOutcome {
+            Self(FileDialogOutcome {
                 paths: Vec::new(),
                 cancelled: true,
                 error: None,
-            }
+            })
         } else {
-            FileDialogOutcome {
+            Self(FileDialogOutcome {
                 paths: Vec::new(),
                 cancelled: false,
                 error: Some(DialogError::PlatformFailed {
                     operation: "macOS open panel".to_string(),
                     message: format!("aborted with code {response}"),
                 }),
-            }
+            })
         }
     }
+}
 
-    fn save_file(request: &SaveFileDialogRequest) -> FileDialogOutcome {
+impl From<&SaveFileDialogRequest> for NativeFileDialogOutcome {
+    fn from(request: &SaveFileDialogRequest) -> Self {
         let Some(mtm) = MainThreadMarker::new() else {
-            return FileDialogOutcome {
+            return Self(FileDialogOutcome {
                 paths: Vec::new(),
                 cancelled: false,
                 error: Some(DialogError::MainThreadRequired),
-            };
+            });
         };
         let panel = NSSavePanel::savePanel(mtm);
         if let Some(title) = &request.title {
@@ -116,36 +116,38 @@ impl DialogPlatform for Platform {
                 .and_then(|url| url.path())
                 .map(|path| vec![PathBuf::from(path.to_string())])
                 .unwrap_or_default();
-            FileDialogOutcome {
+            Self(FileDialogOutcome {
                 paths,
                 cancelled: false,
                 error: None,
-            }
+            })
         } else if response == NSModalResponseCancel {
-            FileDialogOutcome {
+            Self(FileDialogOutcome {
                 paths: Vec::new(),
                 cancelled: true,
                 error: None,
-            }
+            })
         } else {
-            FileDialogOutcome {
+            Self(FileDialogOutcome {
                 paths: Vec::new(),
                 cancelled: false,
                 error: Some(DialogError::PlatformFailed {
                     operation: "macOS save panel".to_string(),
                     message: format!("aborted with code {response}"),
                 }),
-            }
+            })
         }
     }
+}
 
-    fn alert(request: &AlertDialogRequest) -> AlertDialogOutcome {
+impl From<&AlertDialogRequest> for NativeAlertDialogOutcome {
+    fn from(request: &AlertDialogRequest) -> Self {
         let Some(mtm) = MainThreadMarker::new() else {
-            return AlertDialogOutcome {
+            return Self(AlertDialogOutcome {
                 button_index: None,
                 cancelled: false,
                 error: Some(DialogError::MainThreadRequired),
-            };
+            });
         };
         let alert = NSAlert::new(mtm);
         alert.setMessageText(&NSString::from_str(&request.title));
@@ -161,27 +163,27 @@ impl DialogPlatform for Platform {
         }
         let response = alert.runModal();
         if response == NSModalResponseCancel {
-            AlertDialogOutcome {
+            Self(AlertDialogOutcome {
                 button_index: None,
                 cancelled: true,
                 error: None,
-            }
+            })
         } else if response >= NSAlertFirstButtonReturn {
             let index = (response - NSAlertFirstButtonReturn) as usize;
-            AlertDialogOutcome {
+            Self(AlertDialogOutcome {
                 button_index: Some(index),
                 cancelled: false,
                 error: None,
-            }
+            })
         } else {
-            AlertDialogOutcome {
+            Self(AlertDialogOutcome {
                 button_index: None,
                 cancelled: false,
                 error: Some(DialogError::PlatformFailed {
                     operation: "macOS alert".to_string(),
                     message: format!("aborted with code {response}"),
                 }),
-            }
+            })
         }
     }
 }

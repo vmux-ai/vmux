@@ -4,7 +4,7 @@ use tokio::sync::mpsc;
 use vmux_api::protocol::{ClientMessage, ProcessId, ServiceMessage};
 
 use crate::ProcessRuntime;
-use crate::platform::{Platform, ProcessPlatform};
+use crate::platform::ChildDirectoriesFuture;
 
 pub(super) struct InputDispatch {
     pub(super) processes: ProcessRuntime,
@@ -188,6 +188,6 @@ impl DirectoryListing {
         if !root.is_absolute() {
             return Err("terminal directory is not absolute".into());
         }
-        Platform::list_child_directories(root.to_path_buf()).await
+        ChildDirectoriesFuture::from(root.to_path_buf()).0.await
     }
 }

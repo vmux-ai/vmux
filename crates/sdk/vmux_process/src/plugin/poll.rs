@@ -10,7 +10,7 @@ use super::{
     ProcessRawOutput, ProcessRunCompletion, ProcessShell, ProcessSize, ProcessUpdates,
 };
 use crate::emulator::{ProcessEmulator, TerminalEmulator};
-use crate::platform::{Platform, ProcessPlatform};
+use crate::platform::PtyReaderDrained;
 use crate::pty::{NativePty, ProcessPty};
 use crate::selection::{ProcessCopyMode, ProcessSelection};
 use crate::shell_events::ShellEvent;
@@ -242,7 +242,7 @@ impl ProcessPoll<'_, '_> {
         }
         let code = exit.code?;
         let reader_drained =
-            pty_closed || Platform::is_pty_reader_drained(pty.master.as_deref(), &pty.reader_state);
+            pty_closed || PtyReaderDrained::from((pty.master.as_deref(), &pty.reader_state)).0;
         if reader_drained && pty.pty_rx.is_empty() {
             let now = Instant::now();
             let quiet_since = *exit.drain_quiet_since.get_or_insert(now);

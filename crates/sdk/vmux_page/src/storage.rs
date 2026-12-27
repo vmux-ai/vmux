@@ -3,7 +3,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 #[cfg(native_webview)]
-use crate::platform::{Host, PagePlatform};
+use crate::platform::RegularReadFlags;
 
 pub(crate) struct LocalFs(PathBuf);
 
@@ -18,7 +18,7 @@ impl LocalFs {
         let mut options = OpenOptions::new();
         options.read(true);
         #[cfg(native_webview)]
-        Host::apply_regular_read_flags(&mut options);
+        let _ = RegularReadFlags::from(&mut options);
         options.open(&target.0)
     }
 }

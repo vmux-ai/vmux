@@ -14,7 +14,7 @@ use vmux_cef::prelude::{
 use vmux_ecs::layout::surface::LayoutCef;
 use vmux_ecs::layout::window::FocusedWindow;
 
-use crate::platform::{BrowserPlatform, Host};
+use crate::platform::WindowedViewWindowMatch;
 
 pub(crate) struct LayoutPlacementPlugin;
 
@@ -181,7 +181,7 @@ fn match_window(
         matched.write(WindowMatched {
             attempt: request.0,
             matched: active
-                && Host::windowed_view_matches_window(&browsers, parent.parent(), target.window),
+                && WindowedViewWindowMatch::from((&*browsers, parent.parent(), target.window)).0,
         });
     }
 }
@@ -235,7 +235,7 @@ fn apply(
         let owner = parent.parent();
         let current = windows.target(owner);
         let valid = active && current.is_some_and(|current| current == *target);
-        let bound = valid && Host::windowed_view_matches_window(&browsers, owner, target.window);
+        let bound = valid && WindowedViewWindowMatch::from((&*browsers, owner, target.window)).0;
         if bound {
             browsers.set_windowed_hidden(&owner, false);
             set_windowed_frame(
@@ -251,7 +251,7 @@ fn apply(
         completed.write(PlacementCompleted {
             attempt: request.0,
             ready: bound
-                && Host::windowed_view_matches_window(&browsers, owner, target.window)
+                && WindowedViewWindowMatch::from((&*browsers, owner, target.window)).0
                 && browsers.windowed_view_ready(&owner),
         });
     }
@@ -312,9 +312,9 @@ fn raise(
         completed.write(RaiseCompleted {
             attempt: request.0,
             raised: valid
-                && Host::windowed_view_matches_window(&browsers, parent.parent(), target.window)
+                && WindowedViewWindowMatch::from((&*browsers, parent.parent(), target.window)).0
                 && try_raise_windowed_to_front(&browsers, &parent.parent())
-                && Host::windowed_view_matches_window(&browsers, parent.parent(), target.window),
+                && WindowedViewWindowMatch::from((&*browsers, parent.parent(), target.window)).0,
         });
     }
 }

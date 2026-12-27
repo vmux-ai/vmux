@@ -1,9 +1,8 @@
 use bevy_app::{App, Plugin, PostUpdate, PreUpdate};
 use bevy_ecs::prelude::{Changed, Entity, IntoScheduleConfigs, NonSend, Query};
-use bevy_ecs::system::NonSendMarker;
 use tracing::error;
 
-use crate::platform::{Host, PagePlatform};
+use crate::platform::PlatformWebViewPlugin;
 
 use super::{
     PageInteractiveState, PageNavigationCommitted, PageRouteState, PageSurfaceAppearance,
@@ -41,10 +40,7 @@ impl Plugin for WryWebViewPlugin {
                     .chain()
                     .in_set(WryWebViewSet::Sync),
             )
-            .add_systems(
-                PostUpdate,
-                pump_platform_events.in_set(WryWebViewSet::Render),
-            );
+            .add_plugins(PlatformWebViewPlugin);
     }
 }
 
@@ -134,10 +130,6 @@ fn sync_interactive(
             state.sync_pending = false;
         }
     }
-}
-
-fn pump_platform_events(_: NonSendMarker) {
-    Host::pump_webview_events();
 }
 
 #[cfg(test)]

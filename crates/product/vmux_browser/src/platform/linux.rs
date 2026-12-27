@@ -8,11 +8,13 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_cef::prelude::{Browsers, CefPlugin};
 
-use super::BrowserPlatform;
+pub(crate) use host_focus::HostFocusPlatformPlugin;
+
 use super::linux_codec::{
     LinuxCefEnvironment, LinuxCefSwitches, LinuxPasswordStoreProbe, LinuxPresentationPolicy,
     LinuxSandboxProbe, LinuxSysctlBool,
 };
+use super::{ConfiguredCefPlugin, ExternalOpenCommand, WindowedViewWindowMatch};
 
 mod host_focus;
 mod wake;
@@ -136,10 +138,10 @@ impl From<LinuxEnvProbe> for LinuxCefEnvironment {
     }
 }
 
-pub(crate) struct Host;
+pub(crate) const SUPPORTS_AUTH_MODAL: bool = false;
 
-impl BrowserPlatform for Host {
-    fn configure_cef_plugin(mut plugin: CefPlugin) -> CefPlugin {
+impl From<&mut CefPlugin> for ConfiguredCefPlugin {
+    fn from(plugin: &mut CefPlugin) -> Self {
         let env = LinuxCefEnvironment::from(LinuxEnvProbe);
         let policy = LinuxPresentationPolicy::from(&env);
         let additions = LinuxCefSwitches::from(policy);
@@ -158,27 +160,21 @@ impl BrowserPlatform for Host {
                 plugin.command_line_config.switch_values.push((key, value));
             }
         }
-        plugin
+        Self(())
     }
+}
 
-    fn install_host_focus(app: &mut App) {
-        app.add_plugins(host_focus::HostFocusPlatformPlugin);
+impl From<(&Browsers, Entity, Entity)> for WindowedViewWindowMatch {
+    fn from((browsers, owner, _host): (&Browsers, Entity, Entity)) -> Self {
+        Self(browsers.has_browser(owner) && browsers.is_windowed(&owner) == Some(true))
     }
+}
 
-    fn install_page_backend(_app: &mut App) {}
-
-    fn windowed_view_matches_window(browsers: &Browsers, owner: Entity, _host: Entity) -> bool {
-        browsers.has_browser(owner) && browsers.is_windowed(&owner) == Some(true)
-    }
-
-    fn supports_auth_modal() -> bool {
-        false
-    }
-
-    fn external_open_command(url: &str) -> Command {
+impl From<&str> for ExternalOpenCommand {
+    fn from(url: &str) -> Self {
         let mut cmd = Command::new("xdg-open");
         cmd.arg(url);
-        cmd
+        Self(cmd)
     }
 }
 

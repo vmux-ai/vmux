@@ -19,8 +19,8 @@ use vmux_page::webview::mailbox::{
 };
 use vmux_page::{WryWebViewPlugin, WryWebViewSet};
 
-use crate::platform::BrowserPlatform;
-use host_focus::HostFocusPlatformPlugin;
+use super::{ConfiguredCefPlugin, ExternalOpenCommand, WindowedViewWindowMatch};
+pub(crate) use host_focus::HostFocusPlatformPlugin;
 use native_focus::NativeFocusPlugin;
 use page_discovery::{PageDiscoveryPlugin, PageDiscoverySet};
 use page_lifecycle::{PageLifecyclePlugin, PageLifecycleSet};
@@ -28,7 +28,7 @@ use presentation::SurfacePresentationPlugin;
 use renderer::PageRendererPlugin;
 use simulator_frame::SimulatorFramePool;
 use surface_open::SurfaceOpenPlugin;
-use wkwebview::WkWebViewPageBackendPlugin;
+pub(crate) use wkwebview::WkWebViewPageBackendPlugin as PageBackendPlatformPlugin;
 
 mod embedder;
 mod host_focus;
@@ -45,7 +45,7 @@ mod wkwebview;
 #[cfg(test)]
 mod tests;
 
-pub(crate) struct Host;
+pub(crate) const SUPPORTS_AUTH_MODAL: bool = true;
 
 pub(super) struct LoopbackHttpRequest {
     pub(super) port: u16,
@@ -87,26 +87,20 @@ impl TryFrom<LoopbackHttpRequest> for Vec<u8> {
     }
 }
 
-impl BrowserPlatform for Host {
-    fn configure_cef_plugin(mut plugin: CefPlugin) -> CefPlugin {
+impl From<&mut CefPlugin> for ConfiguredCefPlugin {
+    fn from(plugin: &mut CefPlugin) -> Self {
         plugin.os_crypt_key_provider = Some(|| {
             let key = vmux_profile::safe_storage::SafeStorage::browser_key()
                 .map_err(|error| error.to_string())?;
             Ok(vmux_cef::CefOsCryptKey::new(*key.as_bytes()))
         });
-        plugin
+        Self(())
     }
+}
 
-    fn install_host_focus(app: &mut App) {
-        app.add_plugins(HostFocusPlatformPlugin);
-    }
-
-    fn install_page_backend(app: &mut App) {
-        app.add_plugins(WkWebViewPageBackendPlugin);
-    }
-
-    fn windowed_view_matches_window(browsers: &Browsers, owner: Entity, host: Entity) -> bool {
-        WINIT_WINDOWS.with_borrow(|windows| {
+impl From<(&Browsers, Entity, Entity)> for WindowedViewWindowMatch {
+    fn from((browsers, owner, host): (&Browsers, Entity, Entity)) -> Self {
+        Self(WINIT_WINDOWS.with_borrow(|windows| {
             let Some(window) = windows.get_window(host) else {
                 return false;
             };
@@ -122,17 +116,15 @@ impl BrowserPlatform for Host {
             };
             let identity = (&*window as *const NSWindow) as isize;
             windowed_view_matches_window(browsers, &owner, identity)
-        })
+        }))
     }
+}
 
-    fn supports_auth_modal() -> bool {
-        true
-    }
-
-    fn external_open_command(url: &str) -> Command {
+impl From<&str> for ExternalOpenCommand {
+    fn from(url: &str) -> Self {
         let mut cmd = Command::new("open");
         cmd.arg(url);
-        cmd
+        Self(cmd)
     }
 }
 

@@ -5,36 +5,32 @@ use bevy_ecs::prelude::*;
 use bevy_log::prelude::*;
 use vmux_cef::prelude::{Browsers, CefPlugin};
 
-use crate::platform::BrowserPlatform;
+use super::{ConfiguredCefPlugin, ExternalOpenCommand, WindowedViewWindowMatch};
 
-pub(crate) struct Host;
+pub(crate) const SUPPORTS_AUTH_MODAL: bool = false;
 
-impl BrowserPlatform for Host {
-    fn configure_cef_plugin(plugin: CefPlugin) -> CefPlugin {
-        plugin
+impl From<&mut CefPlugin> for ConfiguredCefPlugin {
+    fn from(_plugin: &mut CefPlugin) -> Self {
+        Self(())
     }
+}
 
-    fn install_host_focus(_app: &mut App) {}
-
-    fn install_page_backend(_app: &mut App) {}
-
-    fn windowed_view_matches_window(browsers: &Browsers, owner: Entity, _host: Entity) -> bool {
-        browsers.has_browser(owner) && browsers.is_windowed(&owner) == Some(true)
+impl From<(&Browsers, Entity, Entity)> for WindowedViewWindowMatch {
+    fn from((browsers, owner, _host): (&Browsers, Entity, Entity)) -> Self {
+        Self(browsers.has_browser(owner) && browsers.is_windowed(&owner) == Some(true))
     }
+}
 
-    fn supports_auth_modal() -> bool {
-        false
-    }
-
-    fn external_open_command(url: &str) -> Command {
+impl From<&str> for ExternalOpenCommand {
+    fn from(url: &str) -> Self {
         if cfg!(target_os = "windows") {
             let mut cmd = Command::new("rundll32.exe");
             cmd.args(["url.dll,FileProtocolHandler", url]);
-            cmd
+            Self(cmd)
         } else {
             let mut cmd = Command::new("xdg-open");
             cmd.arg(url);
-            cmd
+            Self(cmd)
         }
     }
 }

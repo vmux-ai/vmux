@@ -2,13 +2,13 @@ use std::env;
 use std::io::{BufRead, BufReader};
 use std::process::{Command, Stdio, id};
 
-use super::DialogPlatform;
 use super::linux_codec::{
     LinuxAlertExit, LinuxAlertTool, LinuxCommandSpec, LinuxKdialogAlertCommand,
     LinuxKdialogOpenCommand, LinuxKdialogSaveCommand, LinuxPortalHandlePath,
     LinuxPortalOpenCommand, LinuxPortalResponse, LinuxPortalSaveCommand, LinuxUriList,
     LinuxZenityAlertCommand, LinuxZenityOpenCommand, LinuxZenitySaveCommand,
 };
+use super::{NativeAlertDialogOutcome, NativeFileDialogOutcome};
 use crate::model::{
     AlertDialogOutcome, AlertDialogRequest, DialogError, FileDialogOutcome, OpenFileDialogRequest,
     SaveFileDialogRequest,
@@ -107,24 +107,22 @@ impl From<&[LinuxCommandSpec]> for LinuxFallbackFileDialog {
     }
 }
 
-pub(crate) struct Platform;
-
-impl DialogPlatform for Platform {
-    fn open_file(request: &OpenFileDialogRequest) -> FileDialogOutcome {
+impl From<&OpenFileDialogRequest> for NativeFileDialogOutcome {
+    fn from(request: &OpenFileDialogRequest) -> Self {
         if !LinuxDisplaySession::default().active {
-            return FileDialogOutcome {
+            return Self(FileDialogOutcome {
                 paths: Vec::new(),
                 cancelled: false,
                 error: Some(DialogError::NoGraphicalSession {
                     details: "WAYLAND_DISPLAY and DISPLAY are unset".to_string(),
                 }),
-            };
+            });
         }
 
         let token = format!("vmux_open_{}_{}", id(), request.id.0);
         let portal_cmd = LinuxPortalOpenCommand::from((request, token.as_str())).0;
         if let Some(outcome) = LinuxPortalExecution::from(&portal_cmd).0 {
-            return outcome;
+            return Self(outcome);
         }
 
         let candidates = [
@@ -132,33 +130,35 @@ impl DialogPlatform for Platform {
             LinuxKdialogOpenCommand::from(request).0,
         ];
         if let Some(outcome) = LinuxFallbackFileDialog::from(candidates.as_slice()).0 {
-            return outcome;
+            return Self(outcome);
         }
 
-        FileDialogOutcome {
+        Self(FileDialogOutcome {
             paths: Vec::new(),
             cancelled: false,
             error: Some(DialogError::NoBackendAvailable {
                 details: "tried XDG Desktop Portal, zenity, kdialog".to_string(),
             }),
-        }
+        })
     }
+}
 
-    fn save_file(request: &SaveFileDialogRequest) -> FileDialogOutcome {
+impl From<&SaveFileDialogRequest> for NativeFileDialogOutcome {
+    fn from(request: &SaveFileDialogRequest) -> Self {
         if !LinuxDisplaySession::default().active {
-            return FileDialogOutcome {
+            return Self(FileDialogOutcome {
                 paths: Vec::new(),
                 cancelled: false,
                 error: Some(DialogError::NoGraphicalSession {
                     details: "WAYLAND_DISPLAY and DISPLAY are unset".to_string(),
                 }),
-            };
+            });
         }
 
         let token = format!("vmux_save_{}_{}", id(), request.id.0);
         let portal_cmd = LinuxPortalSaveCommand::from((request, token.as_str())).0;
         if let Some(outcome) = LinuxPortalExecution::from(&portal_cmd).0 {
-            return outcome;
+            return Self(outcome);
         }
 
         let candidates = [
@@ -166,27 +166,29 @@ impl DialogPlatform for Platform {
             LinuxKdialogSaveCommand::from(request).0,
         ];
         if let Some(outcome) = LinuxFallbackFileDialog::from(candidates.as_slice()).0 {
-            return outcome;
+            return Self(outcome);
         }
 
-        FileDialogOutcome {
+        Self(FileDialogOutcome {
             paths: Vec::new(),
             cancelled: false,
             error: Some(DialogError::NoBackendAvailable {
                 details: "tried XDG Desktop Portal, zenity, kdialog".to_string(),
             }),
-        }
+        })
     }
+}
 
-    fn alert(request: &AlertDialogRequest) -> AlertDialogOutcome {
+impl From<&AlertDialogRequest> for NativeAlertDialogOutcome {
+    fn from(request: &AlertDialogRequest) -> Self {
         if !LinuxDisplaySession::default().active {
-            return AlertDialogOutcome {
+            return Self(AlertDialogOutcome {
                 button_index: None,
                 cancelled: false,
                 error: Some(DialogError::NoGraphicalSession {
                     details: "WAYLAND_DISPLAY and DISPLAY are unset".to_string(),
                 }),
-            };
+            });
         }
 
         let candidates = [
@@ -201,21 +203,21 @@ impl DialogPlatform for Platform {
         ];
         for (tool, spec) in candidates {
             if let Ok(output) = Command::new(&spec.program).args(&spec.args).output() {
-                return AlertDialogOutcome::from(LinuxAlertExit {
+                return Self(AlertDialogOutcome::from(LinuxAlertExit {
                     tool,
                     exit_code: output.status.code(),
                     stdout: String::from_utf8_lossy(&output.stdout).into_owned(),
                     buttons: request.buttons.clone(),
-                });
+                }));
             }
         }
 
-        AlertDialogOutcome {
+        Self(AlertDialogOutcome {
             button_index: None,
             cancelled: false,
             error: Some(DialogError::NoBackendAvailable {
                 details: "install zenity or kdialog".to_string(),
             }),
-        }
+        })
     }
 }

@@ -12,7 +12,7 @@ use crate::popup::PopupPresented;
 
 use super::{GetActiveWindow, GetFocus, GetForegroundWindow, IsWindow, SetFocus};
 
-pub(super) struct HostFocusPlatformPlugin;
+pub(crate) struct HostFocusPlatformPlugin;
 
 impl Plugin for HostFocusPlatformPlugin {
     fn build(&self, app: &mut App) {
