@@ -2,13 +2,16 @@ use std::collections::BTreeMap;
 
 use dioxus::prelude::*;
 use vmux_ui::components::badge::Badge;
-use vmux_ui::hooks::send;
 use vmux_ui::i18n::{TranslationValue, translate, translate_with};
 
-use crate::{JobNodeView, WorkflowSelectJobRequest, WorkflowStatus};
+use crate::{JobNodeView, RunStatus};
 
 #[component]
-pub(super) fn DagBoard(jobs: Vec<JobNodeView>, selected_job: Option<String>) -> Element {
+pub(super) fn DagBoard(
+    jobs: Vec<JobNodeView>,
+    selected_job: Option<String>,
+    on_select_job: EventHandler<Option<String>>,
+) -> Element {
     if jobs.is_empty() {
         return rsx! {
             div { class: "rounded-xl bg-foreground/[0.03] p-6 text-xs text-muted-foreground",
@@ -35,6 +38,7 @@ pub(super) fn DagBoard(jobs: Vec<JobNodeView>, selected_job: Option<String>) -> 
                             key: "{job.id}",
                             job: job.clone(),
                             selected: selected_job.as_deref() == Some(job.id.as_str()),
+                            on_select_job,
                         }
                     }
                 }
@@ -44,7 +48,11 @@ pub(super) fn DagBoard(jobs: Vec<JobNodeView>, selected_job: Option<String>) -> 
 }
 
 #[component]
-fn JobCard(job: JobNodeView, selected: bool) -> Element {
+fn JobCard(
+    job: JobNodeView,
+    selected: bool,
+    on_select_job: EventHandler<Option<String>>,
+) -> Element {
     let job_id = job.id.clone();
     let card_class = if selected {
         "w-full rounded-lg bg-primary/10 p-3 text-left ring-1 ring-inset ring-primary/40 transition-colors"
@@ -52,11 +60,11 @@ fn JobCard(job: JobNodeView, selected: bool) -> Element {
         "w-full rounded-lg bg-foreground/[0.04] p-3 text-left hover:bg-foreground/[0.07] transition-colors"
     };
     let dot_class = match job.status {
-        WorkflowStatus::Succeeded => "h-2 w-2 rounded-full bg-emerald-400",
-        WorkflowStatus::Failed => "h-2 w-2 rounded-full bg-red-400",
-        WorkflowStatus::Running => "h-2 w-2 rounded-full bg-sky-400 animate-pulse",
-        WorkflowStatus::Canceled | WorkflowStatus::Skipped => "h-2 w-2 rounded-full bg-warning",
-        WorkflowStatus::Idle | WorkflowStatus::Pending => "h-2 w-2 rounded-full bg-foreground/30",
+        RunStatus::Succeeded => "h-2 w-2 rounded-full bg-emerald-400",
+        RunStatus::Failed => "h-2 w-2 rounded-full bg-red-400",
+        RunStatus::Running => "h-2 w-2 rounded-full bg-sky-400 animate-pulse",
+        RunStatus::Canceled | RunStatus::Skipped => "h-2 w-2 rounded-full bg-warning",
+        RunStatus::Idle | RunStatus::Pending => "h-2 w-2 rounded-full bg-foreground/30",
     };
 
     rsx! {
@@ -65,7 +73,7 @@ fn JobCard(job: JobNodeView, selected: bool) -> Element {
             class: "{card_class}",
             onclick: move |_| {
                 let next = if selected { None } else { Some(job_id.clone()) };
-                let _ = send(&WorkflowSelectJobRequest { job_id: next });
+                on_select_job.call(next);
             },
             div { class: "flex items-center justify-between gap-2",
                 div { class: "flex min-w-0 items-center gap-2",

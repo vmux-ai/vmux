@@ -5,42 +5,29 @@ use vmux_ui::components::collection_toolbar::{CollectionToolbar, FilterChip};
 use vmux_ui::components::manager::{ManagerPage, ManagerSidebarItem};
 use vmux_ui::components::master_detail_shell::MasterDetailShell;
 use vmux_ui::components::page::PageContent;
-use vmux_ui::components::page_address::PageBreadcrumbs;
 use vmux_ui::components::structured_data_viewer::{StructuredDataViewer, StructuredValue};
-use vmux_ui::hooks::{send, use_theme, use_ui_state};
+use vmux_ui::hooks::use_theme;
 use vmux_ui::i18n::translate;
 
-use crate::{
-    JobNodeView, SlashWorkflowRow, WorkflowCancelRequest, WorkflowRefreshRequest,
-    WorkflowRunRequest, WorkflowSelectJobRequest, WorkflowSelectRequest, WorkflowStatus,
-    WorkflowUiState,
-};
+use crate::{JobNodeView, RunStatus, SlashEntry, SummaryRow};
 use dag::DagBoard;
 use logs::LogStream;
 
 mod dag;
 mod logs;
 
-#[cfg(feature = "host")]
-#[vmux_page::page(
-    component = Page,
-    states = [vmux_api::address::PageAddressUiState, vmux_ui::theme::ThemeUiState, crate::WorkflowUiState],
-    subtree
-)]
-pub(crate) struct WorkflowPage;
+struct StatusKey(RunStatus);
 
-struct WorkflowStatusKey(WorkflowStatus);
-
-impl From<WorkflowStatusKey> for &'static str {
-    fn from(status: WorkflowStatusKey) -> Self {
+impl From<StatusKey> for &'static str {
+    fn from(status: StatusKey) -> Self {
         match status.0 {
-            WorkflowStatus::Idle => "workflows-status-idle",
-            WorkflowStatus::Pending => "workflows-status-pending",
-            WorkflowStatus::Running => "workflows-status-running",
-            WorkflowStatus::Succeeded => "workflows-status-succeeded",
-            WorkflowStatus::Failed => "workflows-status-failed",
-            WorkflowStatus::Canceled => "workflows-status-canceled",
-            WorkflowStatus::Skipped => "workflows-status-skipped",
+            RunStatus::Idle => "workflows-status-idle",
+            RunStatus::Pending => "workflows-status-pending",
+            RunStatus::Running => "workflows-status-running",
+            RunStatus::Succeeded => "workflows-status-succeeded",
+            RunStatus::Failed => "workflows-status-failed",
+            RunStatus::Canceled => "workflows-status-canceled",
+            RunStatus::Skipped => "workflows-status-skipped",
         }
     }
 }
@@ -64,7 +51,7 @@ impl From<JobStructuredView<'_>> for StructuredValue {
                     Some(ms) => StructuredValue::Number(ms.to_string()),
                     None => StructuredValue::Null,
                 };
-                let step_status_key: &'static str = WorkflowStatusKey(step.status).into();
+                let step_status_key: &'static str = StatusKey(step.status).into();
                 StructuredValue::Object(vec![
                     ("name".into(), StructuredValue::String(step.name.clone())),
                     (
@@ -75,7 +62,7 @@ impl From<JobStructuredView<'_>> for StructuredValue {
                 ])
             })
             .collect();
-        let job_status_key: &'static str = WorkflowStatusKey(job.status).into();
+        let job_status_key: &'static str = StatusKey(job.status).into();
         StructuredValue::Object(vec![
             ("id".into(), StructuredValue::String(job.id.clone())),
             ("name".into(), StructuredValue::String(job.name.clone())),
@@ -94,19 +81,30 @@ impl From<JobStructuredView<'_>> for StructuredValue {
 }
 
 #[component]
-pub fn Page() -> Element {
+pub fn Board(
+    workflows: Vec<SummaryRow>,
+    slash_entries: Vec<SlashEntry>,
+    selected_workflow: Option<String>,
+    selected_job: Option<String>,
+    jobs: Vec<JobNodeView>,
+    active_run_status: RunStatus,
+    logs: Vec<String>,
+    status_error: Option<String>,
+    on_refresh: EventHandler<()>,
+    on_select_workflow: EventHandler<String>,
+    on_select_job: EventHandler<Option<String>>,
+    on_run: EventHandler<(String, Option<String>)>,
+    on_cancel: EventHandler<()>,
+    on_run_slash: EventHandler<String>,
+    #[props(default)] header_prefix: Option<Element>,
+) -> Element {
     use_theme();
-    let binding = use_ui_state::<WorkflowUiState>();
-    let current = (binding.state)();
-    let selected = current.selected_workflow.clone();
-    let selected_job = current.selected_job.clone();
-    let running = current.active_run_status == WorkflowStatus::Running;
-    let status_key: &'static str = WorkflowStatusKey(current.active_run_status).into();
-    let title = selected
+    let running = active_run_status == RunStatus::Running;
+    let status_key: &'static str = StatusKey(active_run_status).into();
+    let title = selected_workflow
         .clone()
         .unwrap_or_else(|| translate("workflows-title"));
-    let job_chips: Vec<FilterChip> = current
-        .jobs
+    let job_chips: Vec<FilterChip> = jobs
         .iter()
         .map(|job| FilterChip {
             id: job.id.clone(),
@@ -118,20 +116,22 @@ pub fn Page() -> Element {
     let active_job_id = selected_job.clone();
     let inspected_job = selected_job
         .as_deref()
-        .and_then(|id| current.jobs.iter().find(|job| job.id == id))
+        .and_then(|id| jobs.iter().find(|job| job.id == id))
         .cloned();
-    let inspector = inspected_job.map(|job| rsx! { WorkflowJobInspector { job } });
+    let inspector = inspected_job.map(|job| rsx! { JobInspector { job } });
 
     rsx! {
         document::Title { {translate("workflows-title")} }
         ManagerPage {
-            PageBreadcrumbs { state: current.address.clone() }
+            if let Some(prefix) = header_prefix {
+                {prefix}
+            }
             MasterDetailShell {
                 sidebar_width: 240,
                 inspector_width: 300,
                 sidebar_label: translate("workflows-title"),
                 detail_label: title.clone(),
-                mobile_detail_active: selected.is_some(),
+                mobile_detail_active: selected_workflow.is_some(),
                 header: Some(rsx! {
                     CollectionToolbar {
                         toolbar_label: title.clone(),
@@ -142,44 +142,52 @@ pub fn Page() -> Element {
                             } else {
                                 Some(job_id)
                             };
-                            let _ = send(&WorkflowSelectJobRequest { job_id: next });
+                            on_select_job.call(next);
                         }),
                         on_clear_filters: EventHandler::new(move |_| {
-                            let _ = send(&WorkflowSelectJobRequest { job_id: None });
+                            on_select_job.call(None);
                         }),
-                        visible_count: Some(current.jobs.len()),
-                        total_count: Some(current.jobs.len()),
+                        visible_count: Some(jobs.len()),
+                        total_count: Some(jobs.len()),
                         class: "border-b-0 bg-transparent".to_string(),
                         trailing: Some(rsx! {
-                            WorkflowHeaderActions {
+                            HeaderActions {
                                 title: title.clone(),
                                 status_key,
                                 running,
-                                selected: selected.clone(),
+                                selected: selected_workflow.clone(),
                                 selected_job: selected_job.clone(),
+                                on_refresh,
+                                on_run,
+                                on_cancel,
                             }
                         }),
                     }
                 }),
                 sidebar: rsx! {
-                    WorkflowSidebar { state: current.clone() }
+                    Sidebar {
+                        workflows,
+                        selected_workflow: selected_workflow.clone(),
+                        on_select_workflow,
+                    }
                 },
                 detail: rsx! {
                     PageContent { content_class: "@container/workflow mx-auto w-full max-w-7xl space-y-4",
-                        if let Some(error) = current.status_error.clone() {
+                        if let Some(error) = status_error {
                             div { class: "rounded-lg bg-destructive/15 px-3 py-2 text-xs text-destructive",
                                 "{error}"
                             }
                         }
-                        if !current.slash_workflows.is_empty() {
-                            SlashWorkflowCards { workflows: current.slash_workflows.clone() }
+                        if !slash_entries.is_empty() {
+                            SlashCards { entries: slash_entries, on_run_slash }
                         }
                         DagBoard {
-                            jobs: current.jobs.clone(),
-                            selected_job: current.selected_job.clone(),
+                            jobs,
+                            selected_job,
+                            on_select_job,
                         }
                         LogStream {
-                            logs: current.logs.clone(),
+                            logs,
                             streaming: running,
                         }
                     }
@@ -191,12 +199,15 @@ pub fn Page() -> Element {
 }
 
 #[component]
-fn WorkflowHeaderActions(
+fn HeaderActions(
     title: String,
     status_key: &'static str,
     running: bool,
     selected: Option<String>,
     selected_job: Option<String>,
+    on_refresh: EventHandler<()>,
+    on_run: EventHandler<(String, Option<String>)>,
+    on_cancel: EventHandler<()>,
 ) -> Element {
     rsx! {
         h1 { class: "text-sm font-semibold text-foreground", "{title}" }
@@ -206,18 +217,14 @@ fn WorkflowHeaderActions(
         Button {
             size: ButtonSize::Sm,
             variant: ButtonVariant::Ghost,
-            onclick: move |_| {
-                let _ = send(&WorkflowRefreshRequest { root: None });
-            },
+            onclick: move |_| on_refresh.call(()),
             {translate("workflows-refresh")}
         }
         if running {
             Button {
                 size: ButtonSize::Sm,
                 variant: ButtonVariant::Destructive,
-                onclick: move |_| {
-                    let _ = send(&WorkflowCancelRequest {});
-                },
+                onclick: move |_| on_cancel.call(()),
                 {translate("workflows-cancel")}
             }
         } else if let Some(wf_id) = selected {
@@ -229,10 +236,7 @@ fn WorkflowHeaderActions(
                             size: ButtonSize::Sm,
                             variant: ButtonVariant::Secondary,
                             onclick: move |_| {
-                                let _ = send(&WorkflowRunRequest {
-                                    workflow_id: wf_id.clone(),
-                                    job_id: Some(target_job.clone()),
-                                });
+                                on_run.call((wf_id.clone(), Some(target_job.clone())));
                             },
                             {translate("workflows-run-job")}
                         }
@@ -241,10 +245,7 @@ fn WorkflowHeaderActions(
                         size: ButtonSize::Sm,
                         variant: ButtonVariant::Primary,
                         onclick: move |_| {
-                            let _ = send(&WorkflowRunRequest {
-                                workflow_id: all_id.clone(),
-                                job_id: None,
-                            });
+                            on_run.call((all_id.clone(), None));
                         },
                         {translate("workflows-run")}
                     }
@@ -255,7 +256,7 @@ fn WorkflowHeaderActions(
 }
 
 #[component]
-fn WorkflowJobInspector(job: JobNodeView) -> Element {
+fn JobInspector(job: JobNodeView) -> Element {
     let value = StructuredValue::from(JobStructuredView(&job));
     rsx! {
         div { class: "flex h-full min-h-0 flex-col",
@@ -270,21 +271,25 @@ fn WorkflowJobInspector(job: JobNodeView) -> Element {
 }
 
 #[component]
-fn WorkflowSidebar(state: WorkflowUiState) -> Element {
+fn Sidebar(
+    workflows: Vec<SummaryRow>,
+    selected_workflow: Option<String>,
+    on_select_workflow: EventHandler<String>,
+) -> Element {
     rsx! {
         div { class: "space-y-1 p-2",
             div { class: "px-2 py-1 text-[11px] font-medium uppercase tracking-wider text-muted-foreground",
                 {translate("workflows-title")}
             }
-            if state.workflows.is_empty() {
+            if workflows.is_empty() {
                 div { class: "px-2 py-2 text-xs text-muted-foreground",
                     {translate("workflows-empty")}
                 }
             } else {
-                for wf in state.workflows.iter() {
+                for wf in workflows.iter() {
                     {
                         let id = wf.id.clone();
-                        let selected = state.selected_workflow.as_deref() == Some(wf.id.as_str());
+                        let selected = selected_workflow.as_deref() == Some(wf.id.as_str());
                         rsx! {
                             ManagerSidebarItem {
                                 key: "{wf.id}",
@@ -292,11 +297,7 @@ fn WorkflowSidebar(state: WorkflowUiState) -> Element {
                                 count: wf.job_count as usize,
                                 show_count: true,
                                 selected,
-                                onclick: move |_| {
-                                    let _ = send(&WorkflowSelectRequest {
-                                        workflow_id: id.clone(),
-                                    });
-                                },
+                                onclick: move |_| on_select_workflow.call(id.clone()),
                             }
                         }
                     }
@@ -307,11 +308,11 @@ fn WorkflowSidebar(state: WorkflowUiState) -> Element {
 }
 
 #[component]
-fn SlashWorkflowCards(workflows: Vec<SlashWorkflowRow>) -> Element {
+fn SlashCards(entries: Vec<SlashEntry>, on_run_slash: EventHandler<String>) -> Element {
     rsx! {
         section { class: "space-y-2",
             div { class: "grid gap-2 sm:grid-cols-2 lg:grid-cols-3",
-                for wf in workflows {
+                for wf in entries {
                     {
                         let slash_cmd = format!("/{}", wf.slash);
                         let run_cmd = slash_cmd.clone();
@@ -325,13 +326,7 @@ fn SlashWorkflowCards(workflows: Vec<SlashWorkflowRow>) -> Element {
                                         Button {
                                             size: ButtonSize::Xs,
                                             variant: ButtonVariant::Secondary,
-                                            onclick: move |_| {
-                                                let _ = send(&vmux_api::command_bar::PromptRequest {
-                                                    text: run_cmd.clone(),
-                                                    target_url: None,
-                                                    attachments: Vec::new(),
-                                                });
-                                            },
+                                            onclick: move |_| on_run_slash.call(run_cmd.clone()),
                                             {translate("workflows-run")}
                                         }
                                     }

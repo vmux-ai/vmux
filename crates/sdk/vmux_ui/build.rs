@@ -17,6 +17,7 @@ impl Bundle {
         "../../product/vmux_browser/src",
         "../vmux_mcp/src",
         "../vmux_git/src",
+        "../vmux_workflow/src",
         "src",
     ];
 

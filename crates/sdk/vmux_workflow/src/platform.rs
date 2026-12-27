@@ -9,7 +9,10 @@ use std::task::Waker;
 use std::thread;
 use std::time::Duration;
 
-use crate::host::runner::RunSignal;
+use vmux_path::BoundedFile;
+
+use crate::WorkflowError;
+use crate::runner::RunSignal;
 
 #[cfg(not(unix))]
 mod fallback;
@@ -20,22 +23,25 @@ const MAX_WORKFLOW_BYTES: u64 = 1024 * 1024;
 const MAX_LOG_LINE_BYTES: usize = 64 * 1024;
 
 #[derive(Clone, Copy)]
-pub(crate) struct WorkflowProcessGroup(pub(crate) ());
+pub(crate) struct ProcessGroupConfig(pub(crate) ());
+
+#[derive(Clone, Copy)]
+pub(crate) struct ProcessGroupKill(pub(crate) ());
 
 #[derive(Clone, Copy)]
 struct KilledProcessTree(());
 
 impl From<&mut Child> for KilledProcessTree {
     fn from(child: &mut Child) -> Self {
-        let _ = vmux_process::ProcessSignal::kill_group(child.id());
+        let _ = ProcessGroupKill::from(child.id());
         let _ = child.kill();
         Self(())
     }
 }
 
-pub(crate) struct WorkflowYamlFiles(pub(crate) Vec<(String, PathBuf)>);
+pub(crate) struct YamlFiles(pub(crate) Vec<(String, PathBuf)>);
 
-impl From<&Path> for WorkflowYamlFiles {
+impl From<&Path> for YamlFiles {
     fn from(root: &Path) -> Self {
         let mut by_id: BTreeMap<String, PathBuf> = BTreeMap::new();
         for dir in [root.join(".vmux/workflows"), root.join(".github/workflows")] {
@@ -65,22 +71,23 @@ impl From<&Path> for WorkflowYamlFiles {
     }
 }
 
-pub(crate) struct WorkflowYamlSource(pub(crate) String);
+pub(crate) struct YamlSource(pub(crate) String);
 
-impl TryFrom<&Path> for WorkflowYamlSource {
-    type Error = String;
+impl TryFrom<&Path> for YamlSource {
+    type Error = WorkflowError;
 
-    fn try_from(path: &Path) -> Result<Self, String> {
-        vmux_path::BoundedFile::read_regular_to_string(path, MAX_WORKFLOW_BYTES)
+    fn try_from(path: &Path) -> Result<Self, WorkflowError> {
+        BoundedFile::read_regular_to_string(path, MAX_WORKFLOW_BYTES)
             .map(Self)
             .map_err(|error| match error.kind() {
-                ErrorKind::InvalidInput => {
-                    format!("Workflow file must be a regular file: {}", path.display())
-                }
+                ErrorKind::InvalidInput => WorkflowError::Io(format!(
+                    "Workflow file must be a regular file: {}",
+                    path.display()
+                )),
                 ErrorKind::InvalidData if error.to_string().contains("size limit") => {
-                    format!("Workflow file exceeds 1 MiB: {}", path.display())
+                    WorkflowError::Io(format!("Workflow file exceeds 1 MiB: {}", path.display()))
                 }
-                _ => error.to_string(),
+                _ => WorkflowError::Io(error.to_string()),
             })
     }
 }
@@ -117,7 +124,7 @@ impl TryFrom<StepProcessSpec<'_>> for StepProcessRun {
         for (k, v) in spec.step_env {
             cmd.env(k, v);
         }
-        let _ = WorkflowProcessGroup::from(&mut cmd);
+        let _ = ProcessGroupConfig::from(&mut cmd);
         let mut child = cmd.spawn().map_err(|e| e.to_string())?;
         let stdout = child.stdout.take();
         let stderr = child.stderr.take();

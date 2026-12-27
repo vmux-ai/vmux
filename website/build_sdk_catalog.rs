@@ -250,7 +250,7 @@ fn classify_category(name: &str) -> &'static str {
         | "vmux_i18n" | "vmux_runner" => "SdkCategory::AppPlatform",
         "vmux_markdown" | "vmux_syntax" | "vmux_diff" | "vmux_lsp" | "vmux_shell"
         | "vmux_process" | "vmux_tui_dom" => "SdkCategory::EditorTerminal",
-        "vmux_mcp" | "vmux_tool" | "vmux_vm" => "SdkCategory::AiRuntime",
+        "vmux_mcp" | "vmux_tool" | "vmux_vm" | "vmux_workflow" => "SdkCategory::AiRuntime",
         "vmux_test" | "vmux_inspect" | "vmux_dx" => "SdkCategory::DxTesting",
         _ => "SdkCategory::CoreEcs",
     }
@@ -348,6 +348,7 @@ fn is_wasm_pure(name: &str, all_by_name: &BTreeMap<&str, &RawCrateManifest>, gua
             | "vmux_update"
             | "vmux_acl"
             | "vmux_test"
+            | "vmux_workflow"
     ) {
         return false;
     }

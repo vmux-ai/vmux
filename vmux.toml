@@ -447,6 +447,12 @@ tier = "sdk"
 in_sdk_closure = true
 
 [[publish.crates]]
+name = "vmux_workflow"
+dir = "crates/sdk/vmux_workflow"
+tier = "sdk"
+in_sdk_closure = true
+
+[[publish.crates]]
 name = "vmux_page"
 dir = "crates/sdk/vmux_page"
 tier = "sdk"
@@ -624,12 +630,6 @@ in_sdk_closure = false
 [[publish.crates]]
 name = "vmux_vault"
 dir = "crates/product/feature/vmux_vault"
-tier = "product"
-in_sdk_closure = false
-
-[[publish.crates]]
-name = "vmux_workflow"
-dir = "crates/product/feature/vmux_workflow"
 tier = "product"
 in_sdk_closure = false
 

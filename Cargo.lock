@@ -9297,6 +9297,7 @@ dependencies = [
  "vmux_profile",
  "vmux_store",
  "vmux_transport",
+ "vmux_workflow",
 ]
 
 [[package]]
@@ -10405,6 +10406,7 @@ dependencies = [
  "vmux_ui",
  "vmux_update",
  "vmux_window",
+ "vmux_workflow",
 ]
 
 [[package]]
@@ -11126,12 +11128,8 @@ dependencies = [
  "libc",
  "rkyv",
  "serde",
- "vmux_api",
  "vmux_ecs",
- "vmux_feature",
- "vmux_page",
  "vmux_path",
- "vmux_process",
  "vmux_test",
  "vmux_ui",
  "yaml-rust2",

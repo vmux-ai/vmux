@@ -4,6 +4,7 @@
 @source "../../../product/vmux_browser/src";
 @source "../../vmux_mcp/src";
 @source "../../vmux_git/src";
+@source "../../vmux_workflow/src";
 
 /* Scan the feature bucket automatically so newly added UI pages are never silently missed,
  * while excluding developer tooling and non-UI host/driver/test directories. */

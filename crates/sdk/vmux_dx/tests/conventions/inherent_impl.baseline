@@ -1325,12 +1325,6 @@ crates/product/feature/vmux_vault/src/storage/sync.rs|RonMap|1
 crates/product/feature/vmux_vault/src/storage/sync.rs|VaultLocalState|4
 crates/product/feature/vmux_vault/src/storage/sync.rs|VaultLocalStateFile|1
 crates/product/feature/vmux_vault/src/storage/sync.rs|VaultSync|3
-crates/product/feature/vmux_workflow/src/host/plan.rs|WorkflowDag|2
-crates/product/feature/vmux_workflow/src/host/plan.rs|WorkflowPlanner|3
-crates/product/feature/vmux_workflow/src/host/plan.rs|WorkflowYaml|4
-crates/product/feature/vmux_workflow/src/host/runner.rs|JobExecutor|1
-crates/product/feature/vmux_workflow/src/host/runner.rs|RunChannel|1
-crates/product/feature/vmux_workflow/src/host/runner.rs|StageExecutor|2
 crates/product/vmux_browser/src/command.rs|NavigationRequest|2
 crates/product/vmux_browser/src/command.rs|OpenRequest|1
 crates/product/vmux_browser/src/command.rs|ShowDevToolsRequest|1

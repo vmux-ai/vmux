@@ -197,7 +197,7 @@
                 "crates/product/feature/vmux_editor/src/ui",
                 "crates/product/feature/vmux_inspector/src/ui",
                 "crates/product/feature/vmux_gallery/src/ui",
-                "crates/product/feature/vmux_workflow/src/ui",
+                "crates/sdk/vmux_workflow/src/ui",
                 "crates/product/feature/vmux_terminal/src/ui",
             ],
             seed_note: None,
@@ -353,7 +353,7 @@
             seed_git_repo: true,
             boot_vm: false,
             watch_paths: [
-                "crates/product/feature/vmux_workflow/src/ui",
+                "crates/sdk/vmux_workflow/src/ui",
                 "crates/product/feature/vmux_terminal/src/ui",
                 "crates/product/feature/vmux_editor/src/ui",
             ],
