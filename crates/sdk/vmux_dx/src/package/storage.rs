@@ -11,6 +11,7 @@ use vmux_job::CancelToken;
 
 pub(crate) mod cli_jobs;
 pub(crate) mod installer;
+pub(crate) mod minisign;
 pub(crate) mod package_jobs;
 
 pub(crate) struct Payload<T>(pub(crate) T);

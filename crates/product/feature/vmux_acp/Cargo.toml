@@ -58,7 +58,7 @@ host = [
     "dep:toml",
     "dep:url",
     "dep:uuid",
-    "dep:vmux_artifact",
+    "dep:vmux_os",
     "vmux_feature/command",
     "dep:vmux_ecs",
     "dep:vmux_contract",
@@ -106,7 +106,7 @@ toml = { workspace = true, optional = true }
 tempfile = { version = "3", optional = true }
 uuid = { workspace = true, optional = true }
 url = { workspace = true, optional = true }
-vmux_artifact = { version = "=0.0.35", path = "../../../sdk/vmux_artifact", features = ["jobs"], optional = true }
+vmux_os = { version = "=0.0.35", path = "../../../sdk/vmux_os", default-features = false, features = ["installer-jobs"], optional = true }
 vmux_flex = { version = "=0.0.35", path = "../../../sdk/vmux_flex", optional = true }
 vmux_git = { version = "=0.0.35", path = "../../../sdk/vmux_git", optional = true }
 vmux_path = { version = "=0.0.35", path = "../../../sdk/vmux_path", optional = true }
@@ -122,7 +122,7 @@ libc = "0.2"
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["rt", "macros"] }
-vmux_artifact = { version = "=0.0.35", path = "../../../sdk/vmux_artifact", features = ["test-loopback"] }
+vmux_os = { version = "=0.0.35", path = "../../../sdk/vmux_os", default-features = false, features = ["installer", "test-loopback"] }
 vmux_session = { version = "=0.0.35", path = "../vmux_session" }
 vmux_test = { version = "=0.0.35", path = "../../../sdk/vmux_test" }
 

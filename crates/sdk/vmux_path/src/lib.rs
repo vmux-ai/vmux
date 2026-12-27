@@ -49,6 +49,12 @@ impl From<UserHome> for PathBuf {
     }
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct UserConfigDir(pub Option<PathBuf>);
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EnvText(pub Option<String>);
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DisplayPath(String);
 

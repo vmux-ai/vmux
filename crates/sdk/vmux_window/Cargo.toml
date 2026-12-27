@@ -21,7 +21,7 @@ relaunch = []
 dialog = ["dep:vmux_dialog"]
 shutdown-signal = ["dep:tokio", "winit", "dep:vmux_task"]
 tray = ["menu", "dep:vmux_tray"]
-update = ["dep:base64", "dep:bevy_tasks", "dep:flate2", "dep:minisign-verify", "dep:semver", "dep:serde_json", "dep:tar", "dep:url", "dep:vmux_http"]
+update = ["dep:base64", "dep:bevy_tasks", "dep:flate2", "dep:ring", "dep:semver", "dep:serde_json", "dep:tar", "dep:url", "dep:vmux_http"]
 macos-glass = [
     "winit",
     "dep:block2",
@@ -43,7 +43,7 @@ bevy_tasks = { workspace = true, optional = true }
 bevy_window = { workspace = true }
 bevy_winit = { workspace = true, optional = true }
 flate2 = { workspace = true, optional = true }
-minisign-verify = { workspace = true, optional = true }
+ring = { workspace = true, optional = true }
 semver = { workspace = true, optional = true }
 serde = { workspace = true }
 serde_json = { workspace = true, optional = true }

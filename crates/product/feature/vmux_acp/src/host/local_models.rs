@@ -7,7 +7,6 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use vmux_api::command_bar::{AgentModels, CommandBarPage, ProviderHealth};
 use vmux_api::session::ModelOptionEntry;
-use vmux_artifact::http::{LoopbackGet, LoopbackGetOutcome};
 use vmux_contract::session::{Route as SessionRoute, Session};
 use vmux_ecs::layout::space::{FocusedSpace, SpaceHierarchy};
 use vmux_ecs::time::{DeadlinePlugin, Pacer, ThrottlePolicy};
@@ -18,6 +17,7 @@ use vmux_ecs::{
 use vmux_feature::command::{ContributedAgentModels, ContributedPage};
 use vmux_i18n::{TranslationValue, translate, translate_with};
 use vmux_job::BlockingTaskFailed;
+use vmux_os::installer::http::{LoopbackGet, LoopbackGetOutcome};
 
 const PROBE_INTERVAL: Duration = Duration::from_secs(15);
 const PROBE_POLICY: ThrottlePolicy = ThrottlePolicy::new(PROBE_INTERVAL);
@@ -455,7 +455,7 @@ fn publish_providers(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use vmux_artifact::http::HttpBytes;
+    use vmux_os::installer::http::HttpBytes;
 
     #[test]
     fn local_provider_detection_allows_local_and_blocks_cloud() {

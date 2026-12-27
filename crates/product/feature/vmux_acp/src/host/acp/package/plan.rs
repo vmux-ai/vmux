@@ -1,10 +1,10 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use sha2::{Digest, Sha256};
-use vmux_artifact::archive::ArchiveKind;
-use vmux_artifact::package_path::{PackageName, PackagePath};
-use vmux_artifact::store::Receipt;
 use vmux_ecs::OperationState;
+use vmux_os::installer::archive::ArchiveKind;
+use vmux_os::installer::package_path::{PackageName, PackagePath};
+use vmux_os::installer::store::{PackageDir, PackageLayout, Receipt};
 
 use super::{
     AgentReceipt, Binary, CleanupFailure, Lease, Node, NpmConfig, PendingInstall, PendingRemoval,
@@ -88,15 +88,17 @@ fn binary(
             ));
             continue;
         };
-        let name = PackageName::parse(&request.agent.id).map_err(|error| error.to_string());
+        let name =
+            PackageName::try_from(request.agent.id.as_str()).map_err(|error| error.to_string());
         let filename = target.archive_filename().to_string();
         let validated = name.and_then(|name| {
-            PackageName::parse(&filename).map_err(|error| error.to_string())?;
-            let command = target.command_path(&request.store.package_dir(&name), &filename)?;
+            PackageName::try_from(filename.as_str()).map_err(|error| error.to_string())?;
+            let package_dir = PackageDir::from((&request.store, &name)).0;
+            let command = target.command_path(&package_dir, &filename)?;
             let relative = command
-                .strip_prefix(request.store.package_dir(&name))
+                .strip_prefix(&package_dir)
                 .map_err(|error| error.to_string())?;
-            let expected = PackagePath::parse(&relative.to_string_lossy())
+            let expected = PackagePath::try_from(relative.to_string_lossy().as_ref())
                 .map_err(|error| error.to_string())?;
             Ok((name, command, expected))
         });
@@ -113,7 +115,7 @@ fn binary(
         for value in [
             request.agent.id.as_str(),
             target.archive.as_str(),
-            digest.as_str(),
+            digest.as_ref(),
         ] {
             identity.update((value.len() as u64).to_le_bytes());
             identity.update(value.as_bytes());
@@ -123,7 +125,7 @@ fn binary(
             url: target.archive.clone(),
             checksum_url: None,
             digest: Some(digest.clone()),
-            kind: ArchiveKind::for_file(&filename),
+            kind: ArchiveKind::from(filename.as_str()),
             filename,
             command: target.command_basename().to_string(),
             expected: vec![expected],
@@ -176,10 +178,10 @@ fn node(
         let dirname = format!("node-v22.24.0-{target}");
         let filename = format!("{dirname}.tar.gz");
         let url = format!("https://nodejs.org/dist/v22.24.0/{filename}");
-        let name = PackageName::parse("node").unwrap();
-        let directory = request.store.package_dir(&name).join(&dirname);
-        let npmrc = request.store.path().join("npmrc");
-        let agent = PackageName::parse(&request.agent.id);
+        let name = PackageName::try_from("node").unwrap();
+        let directory = PackageDir::from((&request.store, &name)).0.join(&dirname);
+        let npmrc = request.store.root.join("npmrc");
+        let agent = PackageName::try_from(request.agent.id.as_str());
         let agent = match agent {
             Ok(agent) => agent,
             Err(error) => {
@@ -199,9 +201,11 @@ fn node(
                 kind: ArchiveKind::TarGz,
                 command: dirname.clone(),
                 expected: vec![
-                    PackagePath::parse(&format!("{dirname}/bin/node")).unwrap(),
-                    PackagePath::parse(&format!("{dirname}/lib/node_modules/npm/bin/npx-cli.js"))
-                        .unwrap(),
+                    PackagePath::try_from(format!("{dirname}/bin/node").as_str()).unwrap(),
+                    PackagePath::try_from(
+                        format!("{dirname}/lib/node_modules/npm/bin/npx-cli.js").as_str(),
+                    )
+                    .unwrap(),
                 ],
                 receipt: Receipt {
                     name,
@@ -299,9 +303,9 @@ fn uv(
         let dirname = format!("uv-{target}");
         let filename = format!("{dirname}.tar.gz");
         let url = format!("https://github.com/astral-sh/uv/releases/download/0.5.11/{filename}");
-        let name = PackageName::parse("uv").unwrap();
-        let directory = request.store.package_dir(&name).join(&dirname);
-        let agent = match PackageName::parse(&request.agent.id) {
+        let name = PackageName::try_from("uv").unwrap();
+        let directory = PackageDir::from((&request.store, &name)).0.join(&dirname);
+        let agent = match PackageName::try_from(request.agent.id.as_str()) {
             Ok(agent) => agent,
             Err(error) => {
                 commands
@@ -322,8 +326,8 @@ fn uv(
                 kind: ArchiveKind::TarGz,
                 command: dirname.clone(),
                 expected: vec![
-                    PackagePath::parse(&format!("{dirname}/uvx")).unwrap(),
-                    PackagePath::parse(&format!("{dirname}/uv")).unwrap(),
+                    PackagePath::try_from(format!("{dirname}/uvx").as_str()).unwrap(),
+                    PackagePath::try_from(format!("{dirname}/uv").as_str()).unwrap(),
                 ],
                 receipt: Receipt {
                     name,
@@ -362,7 +366,7 @@ fn scopes(
     mut commands: Commands,
 ) {
     for (entity, request, plan) in &installs {
-        let agent = match PackageName::parse(&request.agent.id) {
+        let agent = match PackageName::try_from(request.agent.id.as_str()) {
             Ok(name) => name,
             Err(error) => {
                 commands
@@ -371,8 +375,8 @@ fn scopes(
                 continue;
             }
         };
-        let mut paths = vec![request.store.package_dir(&plan.name)];
-        let agent = request.store.package_dir(&agent);
+        let mut paths = vec![PackageDir::from((&request.store, &plan.name)).0];
+        let agent = PackageDir::from((&request.store, &agent)).0;
         if !paths.contains(&agent) {
             paths.push(agent);
         }
@@ -380,8 +384,8 @@ fn scopes(
     }
     for (entity, request) in &removals {
         commands.entity(entity).insert(Scopes(vec![
-            request.store.bin_dir(),
-            request.store.package_dir(&request.name),
+            PackageLayout::from(&request.store).bin_dir,
+            PackageDir::from((&request.store, &request.name)).0,
         ]));
     }
 }

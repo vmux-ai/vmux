@@ -1,5 +1,9 @@
 use std::path::Path;
 
+use vmux_os::installer::download::{
+    ArtifactDownloaded, PACKAGE_MAX_BYTES, UnverifiedDownloadRequest,
+};
+
 pub(crate) struct Downloader<'a>(pub(crate) &'a vmux_job::CancelToken);
 
 impl Downloader<'_> {
@@ -9,13 +13,14 @@ impl Downloader<'_> {
         destination: &Path,
         progress: impl FnMut(u64, Option<u64>),
     ) -> Result<(), String> {
-        vmux_artifact::download::RemoteArtifact::fetch_unverified_to(
+        ArtifactDownloaded::try_from(UnverifiedDownloadRequest {
             url,
             destination,
-            vmux_artifact::download::PACKAGE_MAX_BYTES,
+            max_bytes: PACKAGE_MAX_BYTES,
             progress,
-            self.0.checker(),
-        )
+            is_canceled: self.0.checker(),
+        })
+        .map(|_| ())
         .map_err(|error| error.to_string())
     }
 }

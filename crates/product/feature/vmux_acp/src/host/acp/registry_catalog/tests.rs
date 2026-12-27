@@ -26,7 +26,7 @@ impl InstallFixture {
         app.add_plugins((
             vmux_job::JobsPlugin,
             vmux_tool::io::ObservationIoPlugin,
-            vmux_artifact::activation::PackageActivationPlugin,
+            vmux_os::installer::activation::PackageActivationPlugin,
             crate::host::acp::install::InstallPlugin,
         ))
         .add_message::<ServiceRequest>()
@@ -430,7 +430,7 @@ fn cached_registry_roundtrips_and_corrupt_cache_settles_without_panicking() {
         (app, entity)
     };
 
-    let (mut app, entity) = build_app(GetOutcome(Ok(vmux_artifact::http::HttpBytes(Some(
+    let (mut app, entity) = build_app(GetOutcome(Ok(vmux_os::installer::http::HttpBytes(Some(
         br#"{"agents":[{"id":"claude-acp","name":"Claude","distribution":{"npx":{"package":"@agentclientprotocol/claude-agent-acp"}}}]}"#
             .to_vec(),
     )))));

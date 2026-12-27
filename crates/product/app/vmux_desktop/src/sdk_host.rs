@@ -2,9 +2,6 @@ use std::collections::BTreeSet;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_acl::AclPlugin;
-use vmux_autostart::{AutostartConfig, AutostartPlugin};
-use vmux_crash::{CrashConfig, CrashPlugin, CrashSet};
 use vmux_dialog::DialogPlugin;
 use vmux_display::{DisplayPlugin, DisplaySet, DisplayWorkArea, PrimaryDisplay};
 use vmux_ecs::DomainSet;
@@ -18,12 +15,15 @@ use vmux_inspect::{
     InspectOverlayPlugin, InspectOverlaySet, RefreshInspectSnapshotRequest,
     ToggleInspectOverlayRequest,
 };
-use vmux_notify::NotifyPlugin;
-use vmux_power::PowerPlugin;
+use vmux_os::acl::AclPlugin;
+use vmux_os::autostart::{AutostartConfig, AutostartPlugin};
+use vmux_os::crash::{CrashConfig, CrashPlugin, CrashSet};
+use vmux_os::notify::NotifyPlugin;
+use vmux_os::power::PowerPlugin;
+use vmux_os::shell::{DeepLinkReceived as ShellDeepLinkReceived, ShellPlugin, ShellSet};
+use vmux_os::update::{UpdateConfig, UpdatePlugin};
 use vmux_profile::ActiveProfileQuery;
-use vmux_shell::{DeepLinkReceived as ShellDeepLinkReceived, ShellPlugin, ShellSet};
 use vmux_tray::TrayPlugin;
-use vmux_update::{UpdateConfig, UpdatePlugin};
 use vmux_window::{
     DisplayWorkArea as WindowDisplayWorkArea, WindowFileDropPlugin, WindowStatePlugin,
     WindowStateSet, WindowStateStore,

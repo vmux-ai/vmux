@@ -1,14 +1,15 @@
 use super::Preparing;
 use crate::store::Receipt;
 use std::collections::BTreeMap;
+use std::path::Path;
 use vmux_ecs::{OperationBundle, OperationRetained, OperationTarget};
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_artifact::temporary::TemporaryDirectory;
 use vmux_ecs::OperationState;
 use vmux_ecs::event::InstallPhase;
 use vmux_job::BlockingTaskFailed;
+use vmux_os::installer::temporary::TemporaryDirectory;
 use vmux_tool::io::{Execute, ExecuteOutcome};
 
 use super::{
@@ -34,7 +35,7 @@ impl Plugin for AcquirePlugin {
 
 struct ToolchainPlan<'a> {
     purl: &'a crate::purl::Purl,
-    package: &'a std::path::Path,
+    package: &'a Path,
     venv: bool,
 }
 
@@ -257,9 +258,9 @@ fn downloaded(
                     Extracting,
                     Extract {
                         staging: staging.clone(),
-                        relative: selected.asset.file.as_path().to_path_buf(),
-                        kind: ArchiveKind::for_file(selected.asset.file.as_str()),
-                        single_name: selected.binary.as_str().to_string(),
+                        relative: AsRef::<Path>::as_ref(&selected.asset.file).to_path_buf(),
+                        kind: ArchiveKind::from(AsRef::<str>::as_ref(&selected.asset.file)),
+                        single_name: AsRef::<str>::as_ref(&selected.binary).to_string(),
                     },
                 ));
             }
@@ -354,10 +355,11 @@ fn executable(
                 links.insert(source.name.clone(), asset.binary.clone());
             } else {
                 for (name, template) in &source.bin {
+                    let binary: &str = asset.binary.as_ref();
                     let file = template
-                        .replace("{{source.asset.bin}}", asset.binary.as_str())
-                        .replace("{{source.asset.file}}", asset.binary.as_str());
-                    match PackagePath::parse(&file) {
+                        .replace("{{source.asset.bin}}", binary)
+                        .replace("{{source.asset.file}}", binary);
+                    match PackagePath::try_from(file.as_str()) {
                         Ok(file) => {
                             links.insert(name.clone(), file);
                         }
@@ -381,7 +383,7 @@ fn executable(
                 source.bin.keys().cloned().collect()
             };
             for name in names {
-                match PackagePath::parse(&format!("{prefix}{}", name.as_str())) {
+                match PackagePath::try_from(format!("{prefix}{}", name.as_ref()).as_str()) {
                     Ok(file) => {
                         links.insert(name, file);
                     }
@@ -406,7 +408,7 @@ fn executable(
                 OperationTarget::new(entity),
                 MakeExecutable {
                     staging: staging.clone(),
-                    relative: file.as_path().to_path_buf(),
+                    relative: AsRef::<Path>::as_ref(file).to_path_buf(),
                 },
             ));
         }

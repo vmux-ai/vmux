@@ -59,7 +59,7 @@ fn submit_decode(
                 for byte in digest {
                     let _ = write!(&mut hex, "{byte:02x}");
                 }
-                if hex != sha256.as_str() {
+                if hex != sha256.as_ref() {
                     return Err("registry archive checksum mismatch".into());
                 }
                 let mut archive =

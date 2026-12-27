@@ -13,7 +13,6 @@ crates/product/feature/vmux_simulator/src/host/media_jobs.rs|1
 crates/product/feature/vmux_simulator/src/host/media_tools.rs|2
 crates/product/feature/vmux_simulator/src/host/stream.rs|3
 crates/product/vmux_browser/src/platform/macos/simulator_frame.rs|2
-crates/sdk/vmux_artifact/src/storage/temporary.rs|1
 crates/sdk/vmux_dx/src/debug/jobs.rs|2
 crates/sdk/vmux_dx/src/execution.rs|2
 crates/sdk/vmux_dx/src/native.rs|2
@@ -25,7 +24,6 @@ crates/sdk/vmux_lsp/src/transport.rs|1
 crates/sdk/vmux_mcp/src/mcp_proxy/stdio.rs|3
 crates/sdk/vmux_menu/src/lib.rs|2
 crates/sdk/vmux_page/src/host/native.rs|2
-crates/sdk/vmux_power/src/lib.rs|2
 crates/sdk/vmux_process/src/pty.rs|3
 crates/sdk/vmux_profile/src/mcp_credentials/access.rs|4
 crates/sdk/vmux_time/src/clock.rs|2

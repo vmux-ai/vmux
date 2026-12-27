@@ -20,7 +20,7 @@ host = [
     "tool", "filesystem", "dep:bevy_log", "dep:bevy_math", "dep:bevy_tasks", "dep:bevy_transform", "dep:bevy_window", "dep:vmux_cef",
     "dep:crossbeam-channel", "dep:base64", "dep:libc", "dep:ring", "dep:rkyv",
     "dep:sha2", "dep:tempfile", "dep:tokio", "dep:tungstenite", "dep:url", "dep:uuid",
-    "dep:vmux_artifact", "dep:vmux_flex", "dep:vmux_macro", "dep:vmux_profile", "dep:zip",
+    "dep:vmux_os", "dep:vmux_flex", "dep:vmux_macro", "dep:vmux_profile", "dep:zip",
 ]
 
 [dependencies]
@@ -45,7 +45,7 @@ tungstenite = { workspace = true, optional = true }
 url = { workspace = true, optional = true }
 uuid = { workspace = true, optional = true }
 vmux_api = { version = "=0.0.35", path = "../../../sdk/vmux_api", features = ["product"] }
-vmux_artifact = { version = "=0.0.35", path = "../../../sdk/vmux_artifact", optional = true }
+vmux_os = { version = "=0.0.35", path = "../../../sdk/vmux_os", default-features = false, features = ["installer"], optional = true }
 vmux_contract = { version = "=0.0.35", path = "../../vmux_contract", features = ["store"] }
 vmux_ecs = { version = "=0.0.35", path = "../../../sdk/vmux_ecs" }
 vmux_feature = { version = "=0.0.35", path = "../../../sdk/vmux_feature", default-features = false, features = ["ecs"] }

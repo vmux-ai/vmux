@@ -46,7 +46,7 @@ const FORBIDDEN_EDITOR_DIRECT_LSP_DEPS: &[&str] = &[
     "flate2",
     "lsp-types",
     "sha2",
-    "vmux_artifact",
+    "vmux_os",
     "vmux_process",
     "zip",
 ];
@@ -134,13 +134,13 @@ name = "vmux_editor"
 
 [dependencies]
 lsp-types = "0.97"
-vmux_artifact = { path = "../../../sdk/vmux_artifact" }
+vmux_os = { path = "../../../sdk/vmux_os" }
 "#;
     assert_eq!(
         audit_editor_manifest_lsp_deps(bad_editor_manifest),
         vec![
             "crates/product/feature/vmux_editor/Cargo.toml: direct dependency `lsp-types` belongs in `crates/sdk/vmux_lsp`".to_string(),
-            "crates/product/feature/vmux_editor/Cargo.toml: direct dependency `vmux_artifact` belongs in `crates/sdk/vmux_lsp`".to_string(),
+            "crates/product/feature/vmux_editor/Cargo.toml: direct dependency `vmux_os` belongs in `crates/sdk/vmux_lsp`".to_string(),
         ]
     );
 }

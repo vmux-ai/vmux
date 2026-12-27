@@ -7,9 +7,9 @@ use vmux_ecs::event::InstallPhase;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_artifact::install_io::InstallIoPlugin;
-use vmux_artifact::temporary::TemporaryIoPlugin;
 use vmux_ecs::event::LspInstallProgress;
+use vmux_os::installer::install_io::InstallIoPlugin;
+use vmux_os::installer::temporary::TemporaryIoPlugin;
 
 use super::activation;
 use super::install_io::Transferred;
@@ -95,7 +95,7 @@ impl Progress {
         message: impl Into<String>,
     ) -> Self {
         Self(LspInstallProgress {
-            name: source.name.as_str().into(),
+            name: source.name.as_ref().into(),
             phase,
             pct,
             message: message.into(),
@@ -160,10 +160,10 @@ impl ReleaseAsset {
             .browser_download_url
             .as_deref()
             .ok_or("GitHub release asset URL missing")?;
-        Ok(RemoteArtifact::new(
-            url,
-            Sha256Digest::parse(digest).map_err(|error| error.to_string())?,
-        ))
+        Ok(RemoteArtifact {
+            url: url.into(),
+            sha256: Sha256Digest::try_from(digest).map_err(|error| error.to_string())?,
+        })
     }
 }
 

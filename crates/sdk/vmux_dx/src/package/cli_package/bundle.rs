@@ -12,6 +12,9 @@ use super::{
 use crate::execution::Failure;
 use crate::package::publication;
 use crate::package::storage::cli_jobs::{Bytes, Directory, ReadArchive, WriteArchive};
+use crate::package::storage::minisign::{
+    MinisignPublicKey, MinisignSignature, MinisignVerification, VerifiedMinisign,
+};
 use crate::repository::Checkout;
 use crate::storage_runtime::jobs::{Capture, FileBytes, ReadFile};
 use crate::{CheckoutSettings, CheckoutSettingsItem};
@@ -287,7 +290,7 @@ fn verify(
             continue;
         };
         let result = (|| -> crate::Result<()> {
-            let key = String::from_utf8(
+            let key_text = String::from_utf8(
                 STANDARD.decode(
                     settings
                         .0
@@ -295,13 +298,16 @@ fn verify(
                         .as_encoded_bytes(),
                 )?,
             )?;
-            let signature =
+            let signature_text =
                 String::from_utf8(STANDARD.decode(std::str::from_utf8(&signature.0)?.trim())?)?;
-            minisign_verify::PublicKey::decode(&key)?.verify(
-                &archive.0,
-                &minisign_verify::Signature::decode(&signature)?,
-                false,
-            )?;
+            let public_key = MinisignPublicKey::try_from(key_text.as_str())?;
+            let parsed_signature = MinisignSignature::try_from(signature_text.as_str())?;
+            VerifiedMinisign::try_from(MinisignVerification {
+                public_key: &public_key,
+                signature: &parsed_signature,
+                payload: &archive.0,
+                allow_legacy: false,
+            })?;
             Ok(())
         })();
         match result {

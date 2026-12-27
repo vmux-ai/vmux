@@ -1,8 +1,11 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_artifact::activation::{self, Activation, Completed as ActivationComplete, RestoreFailed};
 use vmux_ecs::{Operation, OperationState};
 use vmux_job::BlockingTaskFailed;
+use vmux_os::installer::activation::{
+    self, Activation, Completed as ActivationComplete, RestoreFailed,
+};
+use vmux_os::installer::store::PackageDir;
 use vmux_tool::io::{WriteFile, WriteFileOutcome};
 
 use super::jobs::{WriteReceipt, WriteReceiptOutcome};
@@ -65,7 +68,7 @@ fn retry_restore(
 ) {
     let mut retried = std::collections::BTreeSet::new();
     for (entity, activation) in &activations {
-        let target = activation.store.package_dir(&activation.name);
+        let target = PackageDir::from((&activation.store, &activation.name)).0;
         for (requester, scopes, state) in &pending {
             if !matches!(state, OperationState::Pending | OperationState::Running)
                 || retried.contains(&requester)
@@ -238,7 +241,7 @@ fn published(
             commands.entity(entity).insert((
                 AgentWriting,
                 WriteReceipt {
-                    directory: request.store.package_dir(&receipt.0.name),
+                    directory: PackageDir::from((&request.store, &receipt.0.name)).0,
                     receipt: receipt.0.clone(),
                     staging: None,
                 },

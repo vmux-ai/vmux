@@ -3910,24 +3910,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "vmux_artifact"
-version = "0.0.35"
-dependencies = [
- "flate2",
- "libc",
- "serde",
- "serde_json",
- "sha2",
- "tar",
- "tempfile",
- "url",
- "vmux_http",
- "vmux_path",
- "zeroize",
- "zip",
-]
-
-[[package]]
 name = "vmux_channel"
 version = "0.0.35"
 dependencies = [
@@ -4061,6 +4043,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "vmux_os"
+version = "0.0.35"
+dependencies = [
+ "bevy_app",
+ "bevy_ecs",
+ "flate2",
+ "libc",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tar",
+ "tempfile",
+ "url",
+ "vmux_http",
+ "vmux_path",
+ "zeroize",
+ "zip",
+]
+
+[[package]]
 name = "vmux_page"
 version = "0.0.35"
 dependencies = [
@@ -4132,7 +4134,6 @@ dependencies = [
  "rkyv",
  "serde",
  "vmux_api",
- "vmux_artifact",
  "vmux_channel",
  "vmux_ecs",
  "vmux_feature",
@@ -4141,6 +4142,7 @@ dependencies = [
  "vmux_job",
  "vmux_macro",
  "vmux_menu",
+ "vmux_os",
  "vmux_page",
  "vmux_project",
  "vmux_runner",

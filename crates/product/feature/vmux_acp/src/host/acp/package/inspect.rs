@@ -1,10 +1,12 @@
+use std::path::Path;
+
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_artifact::http::{Get, GetOutcome};
-use vmux_artifact::package_path::{PackageName, Sha256Digest};
-use vmux_artifact::store::Receipt;
 use vmux_ecs::{OperationBundle, OperationRetained, OperationState, OperationTarget};
 use vmux_job::BlockingTaskFailed;
+use vmux_os::installer::http::{Get, GetOutcome};
+use vmux_os::installer::package_path::{PackageName, Sha256Digest};
+use vmux_os::installer::store::{PackageDir, PackageLayout, Receipt};
 use vmux_tool::io::{ReadFile, ReadFileOutcome};
 
 use super::jobs::{CreateStaging, Exists, FileExistsOutcome, StagingTransfer};
@@ -45,7 +47,7 @@ fn observe(
             continue;
         }
         commands.entity(entity).insert(Inspecting);
-        let agent = match PackageName::parse(&request.agent.id) {
+        let agent = match PackageName::try_from(request.agent.id.as_str()) {
             Ok(agent) => agent,
             Err(error) => {
                 commands
@@ -63,7 +65,9 @@ fn observe(
                 .unwrap()
                 .running(),
             ReadFile {
-                path: request.store.package_dir(&agent).join("vmux-receipt.json"),
+                path: PackageDir::from((&request.store, &agent))
+                    .0
+                    .join("vmux-receipt.json"),
                 limit: 1024 * 1024,
             },
         ));
@@ -77,10 +81,9 @@ fn observe(
                     .unwrap()
                     .running(),
                 Exists {
-                    path: request
-                        .store
-                        .package_dir(&plan.name)
-                        .join(expected.as_path()),
+                    path: PackageDir::from((&request.store, &plan.name))
+                        .0
+                        .join(AsRef::<Path>::as_ref(expected)),
                 },
             ));
         }
@@ -160,7 +163,7 @@ fn receipts(
             Err(_) => removals
                 .get(parent.parent())
                 .ok()
-                .map(|request| request.name.as_str()),
+                .map(|request| request.name.as_ref()),
         };
         if let Some(ReadFileOutcome(Err(error))) = outcome {
             commands.entity(entity).insert(ProbeFailure(error.clone()));
@@ -172,7 +175,7 @@ fn receipts(
         if let Some(ReadFileOutcome(Ok(bytes))) = outcome
             && let Some(bytes) = &bytes.0
             && let Ok(receipt) = serde_json::from_slice::<Receipt>(bytes)
-            && Some(receipt.name.as_str()) == expected
+            && Some(receipt.name.as_ref()) == expected
         {
             commands.entity(entity).insert(receipt);
         }
@@ -258,10 +261,10 @@ fn inspect(
             ));
         } else if plan.digest.is_some() {
             commands.entity(entity).insert((
-                StagingTransfer::default(),
                 StagingRequested,
+                StagingTransfer::default(),
                 CreateStaging {
-                    root: request.store.staging_dir(),
+                    root: PackageLayout::from(&request.store).staging_dir,
                 },
             ));
         } else {
@@ -329,7 +332,7 @@ fn checksum(
                     continue;
                 };
                 if filename.trim_start_matches('*') == plan.filename {
-                    digest = Sha256Digest::parse(value).ok();
+                    digest = Sha256Digest::try_from(value).ok();
                     break;
                 }
             }
@@ -343,10 +346,10 @@ fn checksum(
         };
         plan.digest = Some(digest);
         commands.entity(entity).insert((
-            StagingTransfer::default(),
             StagingRequested,
+            StagingTransfer::default(),
             CreateStaging {
-                root: request.store.staging_dir(),
+                root: PackageLayout::from(&request.store).staging_dir,
             },
         ));
     }

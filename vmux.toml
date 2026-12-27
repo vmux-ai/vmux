@@ -192,7 +192,7 @@ required = ["vmux_app", "vmux_profile"]
 forbidden = ["bevy", "bevy_cef", "bevy_cef_core", "vmux_cef", "vmux_cef_core", "bevy_winit", "vmux_ecs", "vmux_editor", "vmux_ui", "vmux_layout", "vmux_service", "vmux_browser", "wry"]
 
 [ci.consumer_graphs.pure]
-required = ["vmux_sdk", "vmux_ecs", "vmux_api", "vmux_artifact"]
+required = ["vmux_sdk", "vmux_ecs", "vmux_api", "vmux_os"]
 forbidden = ["bevy_cef", "bevy_cef_core", "vmux_cef", "vmux_cef_core", "vmux_app", "vmux_browser", "vmux_layout", "vmux_editor", "vmux_service", "vmux_terminal", "vmux_session", "vmux_account", "vmux_command", "vmux_acp"]
 
 [[publish.crates]]
@@ -331,44 +331,8 @@ tier = "sdk"
 in_sdk_closure = true
 
 [[publish.crates]]
-name = "vmux_acl"
-dir = "crates/sdk/vmux_acl"
-tier = "sdk"
-in_sdk_closure = true
-
-[[publish.crates]]
-name = "vmux_power"
-dir = "crates/sdk/vmux_power"
-tier = "sdk"
-in_sdk_closure = true
-
-[[publish.crates]]
-name = "vmux_update"
-dir = "crates/sdk/vmux_update"
-tier = "sdk"
-in_sdk_closure = true
-
-[[publish.crates]]
 name = "vmux_job"
 dir = "crates/sdk/vmux_job"
-tier = "sdk"
-in_sdk_closure = true
-
-[[publish.crates]]
-name = "vmux_shell"
-dir = "crates/sdk/vmux_shell"
-tier = "sdk"
-in_sdk_closure = true
-
-[[publish.crates]]
-name = "vmux_crash"
-dir = "crates/sdk/vmux_crash"
-tier = "sdk"
-in_sdk_closure = true
-
-[[publish.crates]]
-name = "vmux_notify"
-dir = "crates/sdk/vmux_notify"
 tier = "sdk"
 in_sdk_closure = true
 
@@ -421,20 +385,14 @@ tier = "sdk"
 in_sdk_closure = true
 
 [[publish.crates]]
-name = "vmux_autostart"
-dir = "crates/sdk/vmux_autostart"
-tier = "sdk"
-in_sdk_closure = true
-
-[[publish.crates]]
 name = "vmux_vm"
 dir = "crates/sdk/vmux_vm"
 tier = "sdk"
 in_sdk_closure = true
 
 [[publish.crates]]
-name = "vmux_artifact"
-dir = "crates/sdk/vmux_artifact"
+name = "vmux_os"
+dir = "crates/sdk/vmux_os"
 tier = "sdk"
 in_sdk_closure = true
 

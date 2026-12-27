@@ -1,8 +1,8 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_artifact::store::Receipt;
 use vmux_ecs::{OperationState, OperationTarget};
 use vmux_job::{BlockingTaskFailed, BlockingTaskRunning};
+use vmux_os::installer::store::Receipt;
 
 use super::{
     Checked, Context, File, Finished, InstalledAgent, InstalledLaunch, InstalledPhase, Probe, Ready,

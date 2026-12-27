@@ -18,7 +18,7 @@ crates/product/feature/vmux_acp/src/host/acp/install.rs|1
 crates/product/feature/vmux_acp/src/host/acp/installed.rs|2
 crates/product/feature/vmux_acp/src/host/acp/installed/resolve.rs|3
 crates/product/feature/vmux_acp/src/host/acp/inventory.rs|1
-crates/product/feature/vmux_acp/src/host/acp/package/cleanup.rs|4
+crates/product/feature/vmux_acp/src/host/acp/package/cleanup.rs|3
 crates/product/feature/vmux_acp/src/host/acp/package/inspect.rs|2
 crates/product/feature/vmux_acp/src/host/acp/package/plan.rs|6
 crates/product/feature/vmux_acp/src/host/acp/package/removal.rs|2

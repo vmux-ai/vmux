@@ -1,3 +1,4 @@
+use std::ffi::OsString;
 use std::fs::{File, OpenOptions};
 use std::io;
 use std::path::{Path, PathBuf};
@@ -7,6 +8,15 @@ use super::{
     FilePermissionsModeSet, FileUrlPath, HomeDir, IsExecutable, ParentDirSynced,
     PermissionsModeSet, RegularOpenFlagsApplied,
 };
+use crate::{EnvText, UserConfigDir};
+
+struct FallbackEnvValue(Option<OsString>);
+
+impl From<&str> for FallbackEnvValue {
+    fn from(key: &str) -> Self {
+        Self(std::env::var_os(key).filter(|value| !value.is_empty()))
+    }
+}
 
 impl TryFrom<(&Path, u32)> for PermissionsModeSet {
     type Error = io::Error;
@@ -70,8 +80,29 @@ impl From<()> for HomeDir {
         Self(
             ["HOME", "USERPROFILE"]
                 .into_iter()
-                .find_map(|key| std::env::var_os(key).filter(|value| !value.is_empty()))
+                .find_map(|key| FallbackEnvValue::from(key).0)
                 .map(PathBuf::from),
+        )
+    }
+}
+
+impl From<()> for UserConfigDir {
+    fn from((): ()) -> Self {
+        Self(
+            FallbackEnvValue::from("XDG_CONFIG_HOME")
+                .0
+                .map(PathBuf::from)
+                .or_else(|| HomeDir::from(()).0.map(|home| home.join(".config"))),
+        )
+    }
+}
+
+impl From<&str> for EnvText {
+    fn from(key: &str) -> Self {
+        Self(
+            FallbackEnvValue::from(key)
+                .0
+                .and_then(|value| value.into_string().ok()),
         )
     }
 }
