@@ -194,21 +194,7 @@ fn derive_auto_patch_state(
     api_path: &Path,
     wire_paths: &crate::contract::WirePaths,
 ) -> syn::Result<TokenStream> {
-    let ident = &input.ident;
-    let vis = &input.vis;
-    let generics = &input.generics;
-    let (impl_generics, type_generics, where_clause) = generics.split_for_impl();
-    let patch_ident = format_ident!("{ident}AutoPatch");
-    let deserialize_path = format!("{api_crate}::UiStatePatchField::deserialize");
-    let container_serde_attrs = forwarded_container_serde_attrs(&input.attrs);
-    let mut patch_fields = Vec::with_capacity(fields.named.len());
-    let mut default_inits = Vec::with_capacity(fields.named.len());
-    let mut from_inits = Vec::with_capacity(fields.named.len());
-    let mut apply_stmts = Vec::with_capacity(fields.named.len());
-    let mut diff_stmts = Vec::with_capacity(fields.named.len());
-    let mut merge_stmts = Vec::with_capacity(fields.named.len());
-    let mut diff_update_stmts = Vec::with_capacity(fields.named.len());
-
+    let mut named = Vec::with_capacity(fields.named.len());
     for field in &fields.named {
         let Some(field_ident) = field.ident.as_ref() else {
             return Err(syn::Error::new_spanned(
@@ -216,13 +202,51 @@ fn derive_auto_patch_state(
                 "UiState requires named fields",
             ));
         };
-        let field_vis = &field.vis;
-        let field_ty = &field.ty;
+        named.push((field_ident, field));
+    }
+    let patch_ident = format_ident!("{}AutoPatch", input.ident);
+    let patch_def = build_auto_patch_struct(
+        input,
+        &named,
+        &patch_ident,
+        patch_derives,
+        api_crate,
+        api_path,
+        wire_paths,
+    );
+    let state_impl = build_auto_patch_state_impl(input, &named, &patch_ident, api_path);
+    Ok(quote! {
+        #patch_def
+        #state_impl
+    })
+}
+
+fn build_auto_patch_struct(
+    input: &DeriveInput,
+    named: &[(&syn::Ident, &syn::Field)],
+    patch_ident: &syn::Ident,
+    patch_derives: &[Path],
+    api_crate: &str,
+    api_path: &Path,
+    wire_paths: &crate::contract::WirePaths,
+) -> TokenStream {
+    let (ident, vis, generics) = (&input.ident, &input.vis, &input.generics);
+    let (impl_generics, type_generics, where_clause) = generics.split_for_impl();
+    let deserialize_path = format!("{api_crate}::UiStatePatchField::deserialize");
+    let container_rename_all = forwarded_serde_str(&input.attrs, "rename_all")
+        .map(|lit| quote!(#[serde(rename_all = #lit)]));
+    let mut patch_fields = Vec::with_capacity(named.len());
+    let mut default_inits = Vec::with_capacity(named.len());
+    let mut from_inits = Vec::with_capacity(named.len());
+    let mut apply_stmts = Vec::with_capacity(named.len());
+
+    for &(field_ident, field) in named {
+        let (field_vis, field_ty) = (&field.vis, &field.ty);
         let cfgs = forwarded_cfg_attrs(&field.attrs);
-        let serde_rename = forwarded_field_serde_rename(&field.attrs);
+        let serde_rename =
+            forwarded_serde_str(&field.attrs, "rename").map(|lit| quote!(#[serde(rename = #lit)]));
         patch_fields.push(quote! {
-            #(#cfgs)*
-            #serde_rename
+            #(#cfgs)* #serde_rename
             #[serde(
                 default,
                 skip_serializing_if = "::core::option::Option::is_none",
@@ -230,20 +254,68 @@ fn derive_auto_patch_state(
             )]
             #field_vis #field_ident: ::core::option::Option<#field_ty>
         });
-        default_inits.push(quote! {
-            #(#cfgs)*
-            #field_ident: ::core::option::Option::None
-        });
-        from_inits.push(quote! {
-            #(#cfgs)*
-            #field_ident: ::core::option::Option::Some(value.#field_ident)
-        });
+        default_inits.push(quote! { #(#cfgs)* #field_ident: ::core::option::Option::None });
+        from_inits.push(
+            quote! { #(#cfgs)* #field_ident: ::core::option::Option::Some(value.#field_ident) },
+        );
         apply_stmts.push(quote! {
             #(#cfgs)*
             if let ::core::option::Option::Some(value) = patch.#field_ident {
                 self.#field_ident = value;
             }
         });
+    }
+
+    let patch_struct: DeriveInput = parse_quote! {
+        #[doc(hidden)]
+        #container_rename_all
+        #vis struct #patch_ident #generics #where_clause {
+            #(#patch_fields),*
+        }
+    };
+    let patch_def = crate::contract::expand_with_derives(patch_struct, patch_derives, wire_paths);
+
+    quote! {
+        #patch_def
+
+        impl #impl_generics ::core::default::Default for #patch_ident #type_generics #where_clause {
+            fn default() -> Self {
+                Self { #(#default_inits),* }
+            }
+        }
+
+        impl #impl_generics ::core::convert::From<#ident #type_generics>
+            for #patch_ident #type_generics #where_clause
+        {
+            fn from(value: #ident #type_generics) -> Self {
+                Self { #(#from_inits),* }
+            }
+        }
+
+        impl #impl_generics #api_path::UiStateProjection<#patch_ident #type_generics>
+            for #ident #type_generics #where_clause
+        {
+            fn apply(&mut self, patch: #patch_ident #type_generics) {
+                #(#apply_stmts)*
+            }
+        }
+    }
+}
+
+fn build_auto_patch_state_impl(
+    input: &DeriveInput,
+    named: &[(&syn::Ident, &syn::Field)],
+    patch_ident: &syn::Ident,
+    api_path: &Path,
+) -> TokenStream {
+    let ident = &input.ident;
+    let (impl_generics, type_generics, where_clause) = input.generics.split_for_impl();
+    let mut diff_stmts = Vec::with_capacity(named.len());
+    let mut merge_stmts = Vec::with_capacity(named.len());
+    let mut diff_update_stmts = Vec::with_capacity(named.len());
+
+    for &(field_ident, field) in named {
+        let cfgs = forwarded_cfg_attrs(&field.attrs);
         diff_stmts.push(quote! {
             #(#cfgs)*
             if self.#field_ident != previous.#field_ident {
@@ -259,54 +331,17 @@ fn derive_auto_patch_state(
         });
         diff_update_stmts.push(quote! {
             #(#cfgs)*
-            if let ::core::option::Option::Some(value) = merged.#field_ident {
-                if self.#field_ident != value {
-                    diff.#field_ident = ::core::option::Option::Some(value.clone());
-                    self.#field_ident = value;
-                    changed = true;
-                }
+            if let ::core::option::Option::Some(value) = merged.#field_ident
+                && self.#field_ident != value
+            {
+                diff.#field_ident = ::core::option::Option::Some(value.clone());
+                self.#field_ident = value;
+                changed = true;
             }
         });
     }
 
-    let patch_struct: DeriveInput = parse_quote! {
-        #[doc(hidden)]
-        #(#container_serde_attrs)*
-        #vis struct #patch_ident #generics #where_clause {
-            #(#patch_fields),*
-        }
-    };
-    let patch_def = crate::contract::expand_with_derives(patch_struct, patch_derives, wire_paths);
-
-    Ok(quote! {
-        #patch_def
-
-        impl #impl_generics ::core::default::Default for #patch_ident #type_generics #where_clause {
-            fn default() -> Self {
-                Self {
-                    #(#default_inits),*
-                }
-            }
-        }
-
-        impl #impl_generics ::core::convert::From<#ident #type_generics>
-            for #patch_ident #type_generics #where_clause
-        {
-            fn from(value: #ident #type_generics) -> Self {
-                Self {
-                    #(#from_inits),*
-                }
-            }
-        }
-
-        impl #impl_generics #api_path::UiStateProjection<#patch_ident #type_generics>
-            for #ident #type_generics #where_clause
-        {
-            fn apply(&mut self, patch: #patch_ident #type_generics) {
-                #(#apply_stmts)*
-            }
-        }
-
+    quote! {
         impl #impl_generics #api_path::UiState for #ident #type_generics #where_clause {
             type Update = #patch_ident #type_generics;
 
@@ -358,7 +393,7 @@ fn derive_auto_patch_state(
                 changed.then_some(diff)
             }
         }
-    })
+    }
 }
 
 fn forwarded_cfg_attrs(attrs: &[Attribute]) -> Vec<&Attribute> {
@@ -368,42 +403,23 @@ fn forwarded_cfg_attrs(attrs: &[Attribute]) -> Vec<&Attribute> {
         .collect()
 }
 
-fn forwarded_container_serde_attrs(attrs: &[Attribute]) -> Vec<TokenStream> {
-    let mut forwarded = Vec::new();
+fn forwarded_serde_str(attrs: &[Attribute], key: &str) -> Option<syn::LitStr> {
+    let mut found = None;
     for attr in attrs {
         if !attr.path().is_ident("serde") {
             continue;
         }
         let _ = attr.parse_nested_meta(|meta| {
-            if meta.path.is_ident("rename_all")
+            if meta.path.is_ident(key)
                 && let Ok(value) = meta.value()
                 && let Ok(lit) = value.parse::<syn::LitStr>()
             {
-                forwarded.push(quote!(#[serde(rename_all = #lit)]));
+                found = Some(lit);
             }
             Ok(())
         });
     }
-    forwarded
-}
-
-fn forwarded_field_serde_rename(attrs: &[Attribute]) -> Option<TokenStream> {
-    let mut rename = None;
-    for attr in attrs {
-        if !attr.path().is_ident("serde") {
-            continue;
-        }
-        let _ = attr.parse_nested_meta(|meta| {
-            if meta.path.is_ident("rename")
-                && let Ok(value) = meta.value()
-                && let Ok(lit) = value.parse::<syn::LitStr>()
-            {
-                rename = Some(quote!(#[serde(rename = #lit)]));
-            }
-            Ok(())
-        });
-    }
-    rename
+    found
 }
 
 pub(crate) fn derive_patch(input: &DeriveInput, api_crate: &str) -> syn::Result<TokenStream> {
@@ -431,16 +447,17 @@ pub(crate) fn derive_patch(input: &DeriveInput, api_crate: &str) -> syn::Result<
                 "UiStatePatch fields must be named",
             ));
         };
-        let stored = option_inner(&field.ty).ok_or_else(|| {
+        let stored = type_arg_inner(&field.ty, "Option").ok_or_else(|| {
             syn::Error::new_spanned(&field.ty, "UiStatePatch fields require type Option<T>")
         })?;
-        let payload = boxed_inner(stored).unwrap_or(stored);
-        let value = if boxed_inner(stored).is_some() {
+        let boxed = type_arg_inner(stored, "Box");
+        let payload = boxed.unwrap_or(stored);
+        let value = if boxed.is_some() {
             quote! { ::std::boxed::Box::new(payload) }
         } else {
             quote! { payload }
         };
-        let payload_ref = if boxed_inner(stored).is_some() {
+        let payload_ref = if boxed.is_some() {
             quote! { self.#field_name.as_deref() }
         } else {
             quote! { self.#field_name.as_ref() }
@@ -473,29 +490,12 @@ pub(crate) fn derive_patch(input: &DeriveInput, api_crate: &str) -> syn::Result<
     Ok(quote! { #(#implementations)* })
 }
 
-fn boxed_inner(ty: &Type) -> Option<&Type> {
+fn type_arg_inner<'a>(ty: &'a Type, wrapper: &str) -> Option<&'a Type> {
     let Type::Path(path) = ty else {
         return None;
     };
     let segment = path.path.segments.last()?;
-    if segment.ident != "Box" {
-        return None;
-    }
-    let PathArguments::AngleBracketed(arguments) = &segment.arguments else {
-        return None;
-    };
-    let Some(GenericArgument::Type(inner)) = arguments.args.first() else {
-        return None;
-    };
-    Some(inner)
-}
-
-fn option_inner(ty: &Type) -> Option<&Type> {
-    let Type::Path(path) = ty else {
-        return None;
-    };
-    let segment = path.path.segments.last()?;
-    if segment.ident != "Option" {
+    if segment.ident != wrapper {
         return None;
     }
     let PathArguments::AngleBracketed(arguments) = &segment.arguments else {
