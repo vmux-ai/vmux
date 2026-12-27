@@ -95,7 +95,7 @@ fn vague_system_verbs_flags_vague_systems_and_allows_crisp_verbs_callbacks_and_t
         }
 
         __COMP__
-        fn handle_ui_component(res: Res<Bar>) -> Element {
+        fn handle_ui_component(res: Res<Bar>) -> __EL__ {
             todo!()
         }
 
@@ -126,7 +126,9 @@ fn vague_system_verbs_flags_vague_systems_and_allows_crisp_verbs_callbacks_and_t
             fn process_in_test_mod(query: Query<&Foo>) {}
         }
     "#;
-    let source = source.replace("__COMP__", "#[component]");
+    let source = source
+        .replace("__COMP__", "#[component]")
+        .replace("__EL__", "Element");
     let file = syn::parse_file(&source).expect("parse vague_system_verbs fixture");
     let registered = collect_file_registered_systems(&file);
     let found =
