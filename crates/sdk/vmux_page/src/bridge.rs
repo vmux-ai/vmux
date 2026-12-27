@@ -2,6 +2,13 @@ use bevy_app::{App, Plugin, PostUpdate, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::channel::AsyncChannelPlugin;
 
+pub use device::{
+    AppLifecycleChanged, AppLifecycleState, DevicePermission, KeepAwake, KeepAwakeChanged,
+    KeyboardMetricsChanged, NetworkReachability, NetworkReachabilityChanged,
+    OpenAppSettingsRequested, OrientationLockRequested, PermissionKind, PermissionRequested,
+    PermissionStatus, PermissionStatusChanged, ScreenOrientation, SoftKeyboardMetrics,
+    SystemBarsStyle, SystemBarsUpdated,
+};
 pub use model::{
     BRIDGE_PROTOCOL_VERSION, BarcodeFormat, BarcodeScanCompleted, BarcodeScanRequest,
     BiometricAuthCompleted, BiometricAvailability, BiometricAvailabilityUpdated, BiometricKind,
@@ -16,6 +23,7 @@ pub use wire::{
     BridgeNativeJson, BridgeWireError,
 };
 
+mod device;
 mod dispatch;
 mod ingest;
 mod model;
@@ -73,7 +81,11 @@ impl Plugin for BridgePlugin {
             PostUpdate,
             BridgeSet::Retire.in_set(vmux_ecs::PresentSet::Present),
         )
-        .add_plugins((dispatch::DispatchPlugin, ingest::IngestPlugin));
+        .add_plugins((
+            device::DevicePlugin,
+            dispatch::DispatchPlugin,
+            ingest::IngestPlugin,
+        ));
         if app
             .world_mut()
             .query_filtered::<Entity, With<SafeAreaInsets>>()

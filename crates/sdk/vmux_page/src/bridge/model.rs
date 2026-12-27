@@ -4,6 +4,7 @@ use bevy_ecs::prelude::*;
 use serde::{Deserialize, Serialize};
 use vmux_ecs::channel::ChannelSender;
 
+use super::device::PermissionStatusChanged;
 use super::wire::{BridgeHostEnvelope, BridgeNativeEnvelope};
 
 pub const BRIDGE_PROTOCOL_VERSION: u32 = 1;
@@ -144,6 +145,7 @@ pub enum BridgeOperationKind {
     BiometricAuth,
     ShareContent,
     BarcodeScan,
+    PermissionRequest,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -180,6 +182,7 @@ pub struct BridgeScript {
     pub share_responses: VecDeque<ShareContentCompleted>,
     pub barcode_responses: VecDeque<BarcodeScanCompleted>,
     pub push_tokens: VecDeque<PushTokenReceived>,
+    pub permission_responses: VecDeque<PermissionStatusChanged>,
     pub queued_envelopes: VecDeque<BridgeNativeEnvelope>,
 }
 

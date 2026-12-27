@@ -4,6 +4,10 @@ use std::fmt;
 use bevy_ecs::prelude::*;
 use serde::{Deserialize, Serialize};
 
+use super::device::{
+    AppLifecycleState, NetworkReachability, PermissionKind, PermissionStatus, ScreenOrientation,
+    SystemBarsStyle,
+};
 use super::model::{
     BRIDGE_PROTOCOL_VERSION, BarcodeFormat, BarcodeScanCompleted, BarcodeScanRequest,
     BiometricAuthCompleted, BiometricAvailabilityUpdated, BiometricKind, HapticStyle,
@@ -64,6 +68,23 @@ pub enum BridgeHostCommand {
         formats: Vec<BarcodeFormat>,
     },
     RegisterPush,
+    RequestPermission {
+        request_id: u64,
+        kind: PermissionKind,
+    },
+    OpenAppSettings {
+        request_id: u64,
+    },
+    UpdateSystemBars {
+        style: SystemBarsStyle,
+        translucent: bool,
+    },
+    LockOrientation {
+        orientation: ScreenOrientation,
+    },
+    SetKeepAwake {
+        enabled: bool,
+    },
 }
 
 #[derive(Message, Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -110,6 +131,22 @@ pub enum BridgeNativeEvent {
         title: Option<String>,
         body: Option<String>,
         payload_json: String,
+    },
+    PermissionStatusChanged {
+        request_id: Option<u64>,
+        kind: PermissionKind,
+        status: PermissionStatus,
+    },
+    KeyboardMetricsChanged {
+        visible: bool,
+        height: f32,
+        animation_duration_ms: u32,
+    },
+    AppLifecycleChanged {
+        state: AppLifecycleState,
+    },
+    NetworkReachabilityChanged {
+        reachability: NetworkReachability,
     },
 }
 

@@ -2,6 +2,12 @@ use bevy_app::{App, Plugin, PostUpdate, Update};
 use bevy_ecs::prelude::*;
 
 use super::BridgeSet;
+use super::device::{
+    AppLifecycleChanged, AppLifecycleState, DevicePermission, KeepAwake, KeepAwakeChanged,
+    KeyboardMetricsChanged, NetworkReachability, NetworkReachabilityChanged,
+    OrientationLockRequested, PermissionKind, PermissionStatus, PermissionStatusChanged,
+    ScreenOrientation, SoftKeyboardMetrics, SystemBarsStyle, SystemBarsUpdated,
+};
 use super::model::{
     BarcodeScanCompleted, BiometricAuthCompleted, BiometricAvailability,
     BiometricAvailabilityUpdated, BridgeBackend, BridgeOperation, BridgeOperationKind,
@@ -21,7 +27,7 @@ impl Plugin for IngestPlugin {
         )
         .add_systems(
             Update,
-            (device_events, completion_events).in_set(BridgeSet::Ingest),
+            (device_events, completion_events, runtime_events).in_set(BridgeSet::Ingest),
         )
         .add_systems(
             Update,
@@ -29,6 +35,12 @@ impl Plugin for IngestPlugin {
                 apply_safe_area,
                 apply_biometric_availability,
                 apply_push_events,
+                apply_permission_status,
+                apply_keyboard_metrics,
+                apply_app_lifecycle,
+                apply_network_reachability,
+                apply_bars,
+                apply_orientation_and_keep_awake,
                 complete_biometric_operations,
                 complete_share_operations,
                 complete_barcode_operations,
@@ -130,7 +142,11 @@ fn device_events(
             }
             BridgeNativeEvent::BiometricAuthCompleted { .. }
             | BridgeNativeEvent::ShareContentCompleted { .. }
-            | BridgeNativeEvent::BarcodeScanCompleted { .. } => {}
+            | BridgeNativeEvent::BarcodeScanCompleted { .. }
+            | BridgeNativeEvent::PermissionStatusChanged { .. }
+            | BridgeNativeEvent::KeyboardMetricsChanged { .. }
+            | BridgeNativeEvent::AppLifecycleChanged { .. }
+            | BridgeNativeEvent::NetworkReachabilityChanged { .. } => {}
         }
     }
 }
@@ -183,6 +199,62 @@ fn completion_events(
             BridgeNativeEvent::SafeAreaInsetsUpdated { .. }
             | BridgeNativeEvent::BiometricAvailabilityUpdated { .. }
             | BridgeNativeEvent::PushTokenReceived { .. }
+            | BridgeNativeEvent::PushMessageReceived { .. }
+            | BridgeNativeEvent::PermissionStatusChanged { .. }
+            | BridgeNativeEvent::KeyboardMetricsChanged { .. }
+            | BridgeNativeEvent::AppLifecycleChanged { .. }
+            | BridgeNativeEvent::NetworkReachabilityChanged { .. } => {}
+        }
+    }
+}
+
+fn runtime_events(
+    mut envelopes: MessageReader<BridgeNativeEnvelope>,
+    mut permissions: MessageWriter<PermissionStatusChanged>,
+    mut keyboard: MessageWriter<KeyboardMetricsChanged>,
+    mut lifecycle: MessageWriter<AppLifecycleChanged>,
+    mut network: MessageWriter<NetworkReachabilityChanged>,
+) {
+    for envelope in envelopes.read() {
+        match &envelope.event {
+            BridgeNativeEvent::PermissionStatusChanged {
+                request_id,
+                kind,
+                status,
+            } => {
+                permissions.write(PermissionStatusChanged {
+                    request_id: *request_id,
+                    kind: *kind,
+                    status: *status,
+                });
+            }
+            BridgeNativeEvent::KeyboardMetricsChanged {
+                visible,
+                height,
+                animation_duration_ms,
+            } => {
+                keyboard.write(KeyboardMetricsChanged {
+                    metrics: SoftKeyboardMetrics {
+                        visible: *visible,
+                        height: *height,
+                        animation_duration_ms: *animation_duration_ms,
+                    },
+                });
+            }
+            BridgeNativeEvent::AppLifecycleChanged { state } => {
+                lifecycle.write(AppLifecycleChanged { state: *state });
+            }
+            BridgeNativeEvent::NetworkReachabilityChanged { reachability } => {
+                network.write(NetworkReachabilityChanged {
+                    reachability: *reachability,
+                });
+            }
+            BridgeNativeEvent::SafeAreaInsetsUpdated { .. }
+            | BridgeNativeEvent::BiometricAvailabilityUpdated { .. }
+            | BridgeNativeEvent::BiometricAuthCompleted { .. }
+            | BridgeNativeEvent::ShareContentCompleted { .. }
+            | BridgeNativeEvent::BarcodeScanCompleted { .. }
+            | BridgeNativeEvent::PushTokenReceived { .. }
             | BridgeNativeEvent::PushMessageReceived { .. } => {}
         }
     }
@@ -223,6 +295,110 @@ fn apply_push_events(
     }
     for message in messages.read() {
         commands.trigger(message.clone());
+    }
+}
+
+fn apply_permission_status(
+    mut commands: Commands,
+    mut updates: MessageReader<PermissionStatusChanged>,
+    mut permissions: Query<&mut DevicePermission>,
+    mut operations: Query<&mut BridgeOperation>,
+) {
+    let mut missing: Vec<(PermissionKind, PermissionStatus)> = Vec::new();
+    for event in updates.read() {
+        let mut updated = false;
+        for mut permission in &mut permissions {
+            if permission.kind == event.kind {
+                permission.status = event.status;
+                updated = true;
+                break;
+            }
+        }
+        if !updated {
+            if let Some((_, status)) = missing.iter_mut().find(|(kind, _)| *kind == event.kind) {
+                *status = event.status;
+            } else {
+                missing.push((event.kind, event.status));
+            }
+        }
+        if let Some(request_id) = event.request_id {
+            for mut op in &mut operations {
+                if op.kind == BridgeOperationKind::PermissionRequest
+                    && op.request_id == request_id
+                    && op.phase == BridgeOperationPhase::Pending
+                {
+                    op.phase = BridgeOperationPhase::Completed;
+                }
+            }
+        }
+        commands.trigger(*event);
+    }
+    for (kind, status) in missing {
+        commands.spawn((
+            Name::new("Device permission"),
+            DevicePermission { kind, status },
+        ));
+    }
+}
+
+fn apply_keyboard_metrics(
+    mut commands: Commands,
+    mut updates: MessageReader<KeyboardMetricsChanged>,
+    mut metrics: Single<&mut SoftKeyboardMetrics>,
+) {
+    for update in updates.read() {
+        **metrics = update.metrics;
+        commands.trigger(*update);
+    }
+}
+
+fn apply_app_lifecycle(
+    mut commands: Commands,
+    mut updates: MessageReader<AppLifecycleChanged>,
+    mut state: Single<&mut AppLifecycleState>,
+) {
+    for update in updates.read() {
+        **state = update.state;
+        commands.trigger(*update);
+    }
+}
+
+fn apply_network_reachability(
+    mut commands: Commands,
+    mut updates: MessageReader<NetworkReachabilityChanged>,
+    mut reachability: Single<&mut NetworkReachability>,
+) {
+    for update in updates.read() {
+        **reachability = update.reachability;
+        commands.trigger(*update);
+    }
+}
+
+fn apply_bars(
+    mut commands: Commands,
+    mut updates: MessageReader<SystemBarsUpdated>,
+    mut style: Single<&mut SystemBarsStyle>,
+) {
+    for update in updates.read() {
+        **style = update.style;
+        commands.trigger(*update);
+    }
+}
+
+fn apply_orientation_and_keep_awake(
+    mut commands: Commands,
+    mut orientations: MessageReader<OrientationLockRequested>,
+    mut keep_awakes: MessageReader<KeepAwakeChanged>,
+    mut orientation: Single<&mut ScreenOrientation>,
+    mut keep_awake: Single<&mut KeepAwake>,
+) {
+    for request in orientations.read() {
+        **orientation = request.orientation;
+        commands.trigger(*request);
+    }
+    for event in keep_awakes.read() {
+        keep_awake.enabled = event.enabled;
+        commands.trigger(*event);
     }
 }
 
