@@ -36,7 +36,7 @@ use vmux_ecs::JobWake;
 use vmux_ecs::time::{CivilDateTime, CompactMillisStamp, Local, TimeWake, WallClock};
 
 #[cfg(feature = "screenshots")]
-use super::{DownscaledPng, ScreenshotDelivered, ScreenshotErrorResponse};
+use super::{DownscaledPng, ScreenshotDelivered};
 #[cfg(feature = "recording")]
 use crate::recording::lifecycle::{OpenStage, OpenSubmissionOutcome, PendingOpen};
 #[cfg(feature = "recording")]
@@ -122,11 +122,10 @@ fn start_screenshots(
             let _ = ScreenshotDelivered::from((
                 &tx,
                 &wake,
-                ScreenshotErrorResponse::from((
+                CaptureScreenshotResponse::from((
                     request_id,
                     "screenshot requires macOS 14 or later",
-                ))
-                .0,
+                )),
             ));
             continue;
         }
@@ -135,7 +134,7 @@ fn start_screenshots(
             let _ = ScreenshotDelivered::from((
                 &tx,
                 &wake,
-                ScreenshotErrorResponse::from((request_id, PERMISSION_MSG)).0,
+                CaptureScreenshotResponse::from((request_id, PERMISSION_MSG)),
             ));
             continue;
         }
@@ -143,7 +142,7 @@ fn start_screenshots(
             let _ = ScreenshotDelivered::from((
                 &tx,
                 &wake,
-                ScreenshotErrorResponse::from((request_id, "cannot resolve native window")).0,
+                CaptureScreenshotResponse::from((request_id, "cannot resolve native window")),
             ));
             continue;
         };
@@ -162,11 +161,10 @@ fn start_screenshots(
                     let _ = ScreenshotDelivered::from((
                         &capture.tx,
                         &capture.wake,
-                        ScreenshotErrorResponse::from((
+                        CaptureScreenshotResponse::from((
                             capture.request_id,
                             "SCShareableContent unavailable",
-                        ))
-                        .0,
+                        )),
                     ));
                     return;
                 }
@@ -179,11 +177,10 @@ fn start_screenshots(
                     let _ = ScreenshotDelivered::from((
                         &capture.tx,
                         &capture.wake,
-                        ScreenshotErrorResponse::from((
+                        CaptureScreenshotResponse::from((
                             capture.request_id,
                             "vmux window not shareable",
-                        ))
-                        .0,
+                        )),
                     ));
                     return;
                 };
@@ -324,14 +321,13 @@ impl ScreenshotCapture {
             rgba = image::imageops::crop_imm(&rgba, c.x, c.y, c.w, c.h).to_image();
         }
         if rgba.width() == 0 || rgba.height() == 0 {
-            return ScreenshotErrorResponse::from((self.request_id, "crop region is empty")).0;
+            return CaptureScreenshotResponse::from((self.request_id, "crop region is empty"));
         }
         if let Err(e) = std::fs::create_dir_all(&self.base_dir) {
-            return ScreenshotErrorResponse::from((
+            return CaptureScreenshotResponse::from((
                 self.request_id,
                 format!("cannot create {}: {e}", self.base_dir.display()),
-            ))
-            .0;
+            ));
         }
         let rid: String = self.request_id[..8]
             .iter()
@@ -342,11 +338,10 @@ impl ScreenshotCapture {
             CompactMillisStamp(CivilDateTime::from(Local(WallClock)))
         ));
         if let Err(e) = rgba.save(&path) {
-            return ScreenshotErrorResponse::from((
+            return CaptureScreenshotResponse::from((
                 self.request_id,
                 format!("cannot save screenshot: {e}"),
-            ))
-            .0;
+            ));
         }
         match DownscaledPng::try_from((&rgba, MAX_INLINE_EDGE)) {
             Ok(encoded) => CaptureScreenshotResponse {
@@ -358,7 +353,7 @@ impl ScreenshotCapture {
                     height: encoded.height,
                 }),
             },
-            Err(e) => ScreenshotErrorResponse::from((self.request_id, e)).0,
+            Err(e) => CaptureScreenshotResponse::from((self.request_id, e)),
         }
     }
 
@@ -377,14 +372,14 @@ impl ScreenshotCapture {
                 let _ = ScreenshotDelivered::from((
                     &self.tx,
                     &self.wake,
-                    ScreenshotErrorResponse::from((self.request_id, "capture returned no image")).0,
+                    CaptureScreenshotResponse::from((self.request_id, "capture returned no image")),
                 ));
                 return;
             }
             let image_ref = unsafe { &*image };
             let response = match image::RgbaImage::try_from(CapturedCgImage(image_ref)) {
                 Ok(rgba) => self.save(rgba),
-                Err(e) => ScreenshotErrorResponse::from((self.request_id, e)).0,
+                Err(e) => CaptureScreenshotResponse::from((self.request_id, e)),
             };
             let _ = ScreenshotDelivered::from((&self.tx, &self.wake, response));
         });
