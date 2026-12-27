@@ -2,10 +2,8 @@ use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
-use super::TerminalPlatform;
+use super::{DefaultShell, SamplerDiscovered, SamplerNeedsDiscovery, SamplerSnapshotRequest};
 use crate::host::process_sampler::{LocalProcess, ProcSample, ProcessSnapshot};
-
-pub(crate) struct Host;
 
 #[derive(Default)]
 pub(crate) struct MacProcessSamplerBackend {
@@ -14,20 +12,24 @@ pub(crate) struct MacProcessSamplerBackend {
     counters: HashMap<u32, ProcessCounter>,
 }
 
-impl TerminalPlatform for Host {
-    type ProcessSamplerBackend = MacProcessSamplerBackend;
-
-    fn default_shell() -> String {
-        crate::host::cli::TerminalEnvConfig::from(crate::host::cli::ProcessTerminalEnv)
-            .shell
-            .unwrap_or_else(|| "/bin/zsh".to_string())
+impl From<()> for DefaultShell {
+    fn from((): ()) -> Self {
+        Self(
+            crate::host::cli::TerminalEnvConfig::from(crate::host::cli::ProcessTerminalEnv)
+                .shell
+                .unwrap_or_else(|| "/bin/zsh".to_string()),
+        )
     }
+}
 
-    fn needs_initial_discovery(backend: &Self::ProcessSamplerBackend) -> bool {
-        !backend.discovered
+impl From<&MacProcessSamplerBackend> for SamplerNeedsDiscovery {
+    fn from(backend: &MacProcessSamplerBackend) -> Self {
+        Self(!backend.discovered)
     }
+}
 
-    fn discover(backend: &mut Self::ProcessSamplerBackend) {
+impl From<&mut MacProcessSamplerBackend> for SamplerDiscovered {
+    fn from(backend: &mut MacProcessSamplerBackend) -> Self {
         backend.discovered = true;
         backend.local.clear();
         let mut executable_buffer = vec![0u8; libc::PROC_PIDPATHINFO_MAXSIZE as usize];
@@ -43,15 +45,19 @@ impl TerminalPlatform for Host {
                     .insert(pid, MacLocalProcess::read(&process, executable));
             }
         }
+        Self(())
     }
+}
 
+impl From<SamplerSnapshotRequest<'_>> for ProcessSnapshot {
     #[allow(deprecated)]
-    fn snapshot(
-        backend: &mut Self::ProcessSamplerBackend,
-        service_roots: Vec<u32>,
-        tree_limit: usize,
-        now: Instant,
-    ) -> ProcessSnapshot {
+    fn from(request: SamplerSnapshotRequest<'_>) -> Self {
+        let SamplerSnapshotRequest {
+            backend,
+            service_roots,
+            tree_limit,
+            now,
+        } = request;
         let mut pids = backend.local.keys().copied().collect::<HashSet<_>>();
         pids.extend(service_roots);
         let mut pending = pids.iter().copied().collect::<Vec<_>>();

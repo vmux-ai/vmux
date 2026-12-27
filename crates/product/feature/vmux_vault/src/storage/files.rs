@@ -1,7 +1,7 @@
 use std::path::Path;
 
 #[cfg(feature = "host")]
-use crate::platform::{Platform, VaultPlatform};
+use crate::platform::{CreatedSymlink, FileMode};
 #[cfg(feature = "host")]
 use crate::storage::{
     EntryKind, FileTimestamp, LocalEntry, LocalFingerprint, LocalPath, SnapshotPath,
@@ -39,7 +39,7 @@ impl VaultRoot<'_> {
         let (modified_secs, modified_nanos) = FileTimestamp(&metadata).get();
         Ok(LocalEntry {
             kind: EntryKind::File,
-            mode: Platform::file_mode(&metadata),
+            mode: FileMode::from(&metadata).0,
             size: data.len() as u64,
             modified_secs,
             modified_nanos,
@@ -94,7 +94,7 @@ impl VaultRoot<'_> {
                     }
                     EntryKind::Symlink => {
                         LocalPath(&path).remove()?;
-                        Platform::create_symlink(&path, &entry.data)?;
+                        CreatedSymlink::try_from((path.as_path(), entry.data.as_slice()))?;
                         if let Err(error) = vmux_path::ScopedPath::resolve(self.0, relative) {
                             let _ = LocalPath(&path).remove();
                             return Err(format!(
@@ -145,7 +145,7 @@ impl VaultFingerprintVerifier<'_> {
                     let (modified_secs, modified_nanos) = FileTimestamp(&metadata).get();
                     Some(LocalFingerprint {
                         kind,
-                        mode: Platform::file_mode(&metadata),
+                        mode: FileMode::from(&metadata).0,
                         size: metadata.len(),
                         modified_secs,
                         modified_nanos,

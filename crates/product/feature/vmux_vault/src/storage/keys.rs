@@ -6,7 +6,10 @@ use zeroize::Zeroizing;
 pub(crate) use super::key_port as port;
 
 use super::snapshot::{KEY_LEN, VaultCrypto};
-use crate::platform::{Platform, VaultKeyContext, VaultKeyPlatform};
+use crate::platform::{
+    CreatedVaultKeyContext, GeneratedVaultKey, VaultKeyContext, VaultKeyObserved, VaultKeyRead,
+    VaultKeyWritten,
+};
 
 pub(crate) const LOCKED: &str = "This Vault is locked on this device. Unlock it with a passkey.";
 
@@ -30,7 +33,7 @@ impl NativeKeyAccess {
         );
         Self {
             directory,
-            context: Platform::create_key_context(application_data),
+            context: CreatedVaultKeyContext::from(application_data).0,
             #[cfg(test)]
             fixture: None,
         }
@@ -53,7 +56,7 @@ impl NativeKeyAccess {
         if let Some(fixture) = &self.fixture {
             return fixture.read(vault_id);
         }
-        let key = Platform::read_key(&self.context, vault_id)?;
+        let key = VaultKeyRead::try_from((&self.context, vault_id))?.0;
         VaultCrypto::new(&key)?;
         Ok(key)
     }
@@ -63,7 +66,7 @@ impl NativeKeyAccess {
         if let Some(fixture) = &self.fixture {
             return fixture.observe(vault_id);
         }
-        let Some(key) = Platform::observe_key(&self.context, vault_id)? else {
+        let Some(key) = VaultKeyObserved::try_from((&self.context, vault_id))?.0 else {
             return Ok(None);
         };
         VaultCrypto::new(&key)?;
@@ -75,7 +78,7 @@ impl NativeKeyAccess {
         if let Some(fixture) = &self.fixture {
             return fixture.generate();
         }
-        Platform::generate_key(KEY_LEN)
+        GeneratedVaultKey::try_from(KEY_LEN).map(|key| key.0)
     }
 
     pub(crate) fn write(&self, vault_id: &str, key: &[u8]) -> Result<KeyWriteReceipt, String> {
@@ -84,7 +87,7 @@ impl NativeKeyAccess {
             return fixture.write(vault_id, key);
         }
         VaultCrypto::new(key)?;
-        Platform::write_key(&self.context, vault_id, key)
+        VaultKeyWritten::try_from((&self.context, vault_id, key)).map(|receipt| receipt.0)
     }
 
     #[cfg(test)]
@@ -93,7 +96,7 @@ impl NativeKeyAccess {
         fixture: std::sync::Arc<dyn NativeKeyFixture>,
     ) -> Self {
         Self {
-            context: Platform::create_key_context(directory.clone()),
+            context: CreatedVaultKeyContext::from(directory.clone()).0,
             directory,
             fixture: Some(fixture),
         }

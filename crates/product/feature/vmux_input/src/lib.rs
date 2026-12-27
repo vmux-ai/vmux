@@ -2,9 +2,8 @@
 use bevy_app::prelude::*;
 #[cfg(feature = "host")]
 use bevy_app::prelude::{App, Plugin};
-use bevy_ecs::prelude::*;
 #[cfg(feature = "host")]
-use platform::{Host, InputPlatform};
+use bevy_ecs::prelude::*;
 
 #[cfg(feature = "host")]
 pub use capture::*;
@@ -79,10 +78,7 @@ pub struct InputEnvironment {
 
 #[cfg(feature = "host")]
 fn sync_environment(mut env: ResMut<InputEnvironment>) {
-    env.layout = Host::keyboard_layout();
-    env.double_click_interval_ms = Host::double_click_interval_ms();
-    env.primary_modifier_is_super = Host::primary_modifier_is_super();
-    env.modifiers = Host::current_modifiers();
+    *env = InputEnvironment::from(());
 }
 
 #[cfg(feature = "host")]

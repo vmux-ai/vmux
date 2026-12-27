@@ -4,7 +4,7 @@ use base64::Engine;
 use vmux_ecs::event::PreviewKind;
 
 use crate::host::highlight::{HighlightedFile, LoadError};
-use crate::platform::{EditorPlatform, Host};
+use crate::platform::{BoundedRegularFile, FileMetadata, NativeVideoSupport};
 
 pub(crate) struct PreviewSource<'a>(pub(crate) &'a Path);
 
@@ -24,7 +24,7 @@ impl PreviewSource<'_> {
         if path.is_dir() {
             return PreviewKind::Dir(crate::host::directory::DirectoryPath(path).read());
         }
-        let metadata = match Host::metadata(path) {
+        let metadata = match FileMetadata::try_from(path).map(|meta| meta.0) {
             Ok(metadata) => metadata,
             Err(error) => return PreviewKind::Error(error.to_string()),
         };
@@ -32,7 +32,7 @@ impl PreviewSource<'_> {
             return Self::info(&metadata, "file");
         }
         if let Some(mime) = vmux_api::media::MediaKind::image_mime(&path.to_string_lossy()) {
-            return match Host::read_bounded_regular(path, cap) {
+            return match BoundedRegularFile::try_from((path, cap)).map(|file| file.0) {
                 Ok(Some(bytes)) => PreviewKind::Image {
                     url: PreviewImage(&bytes).data_url(mime),
                 },
@@ -50,7 +50,7 @@ impl PreviewSource<'_> {
             return PreviewKind::Video {
                 url,
                 path: path_string.clone().into_owned(),
-                native: Host::supports_native_video(&path_string),
+                native: NativeVideoSupport::from(path_string.as_ref()).0,
             };
         }
         match HighlightedFile::load(path, dark) {

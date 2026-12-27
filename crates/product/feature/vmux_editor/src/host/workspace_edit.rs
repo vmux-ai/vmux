@@ -8,7 +8,7 @@ use vmux_lsp::lsp_types;
 use super::edit::buffer::LspEditedText;
 use super::editor::FileView;
 use crate::lsp::workspace_edit::WorkspaceEditPlan;
-use crate::platform::{EditorPlatform, Host};
+use crate::platform::BoundedUtf8File;
 
 pub(super) struct WorkspaceEditPlugin;
 
@@ -260,7 +260,8 @@ impl WorkspaceEdits<'_, '_> {
             return Err(format!("{display} has unsaved changes in a parked tab"));
         }
         let source = if targets.is_empty() {
-            Host::read_bounded_utf8(path, 16 * 1024 * 1024)
+            BoundedUtf8File::try_from((path, 16 * 1024 * 1024))
+                .map(|file| file.0)
                 .map_err(|_| format!("{display} could not be read"))?
         } else {
             let mut texts = targets

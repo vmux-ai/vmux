@@ -1,21 +1,19 @@
-use std::fs::{DirEntry, Metadata, OpenOptions};
+use std::fs::{self, DirEntry, Metadata};
+use std::io::{self, ErrorKind};
 use std::path::Path;
 use std::process::Command;
 use std::time::SystemTime;
 
-use vmux_lsp::LspEnvConfig;
-
-use crate::host::edit::command::EditCommand;
-use crate::host::keymap::KeyInput;
+use vmux_path::{AtomicFile, BoundedFile};
 
 #[cfg(not(any(unix, target_os = "windows")))]
-pub(crate) use fallback::Host;
-#[cfg(target_os = "macos")]
-pub(crate) use macos::Host;
-#[cfg(all(unix, not(target_os = "macos")))]
-pub(crate) use unix::Host;
+pub(crate) use fallback::PlatformEditorPlugin;
+#[cfg(unix)]
+pub(crate) use unix::PlatformEditorPlugin;
 #[cfg(target_os = "windows")]
-pub(crate) use windows::Host;
+pub(crate) use windows::PlatformEditorPlugin;
+
+use crate::host::edit::command::EditCommand;
 
 #[cfg(not(any(unix, target_os = "windows")))]
 mod fallback;
@@ -26,57 +24,93 @@ mod unix;
 #[cfg(target_os = "windows")]
 mod windows;
 
-pub(crate) trait EditorPlatform {
-    fn read_env_config() -> LspEnvConfig {
-        LspEnvConfig::default()
-    }
+#[derive(Clone, Copy)]
+pub(crate) struct NonblockOpenOptions(pub(crate) ());
 
-    fn apply_nonblock(options: &mut OpenOptions);
+pub(crate) struct ExternalOpenCommand(pub(crate) Command);
 
-    fn open_external_command(path: &Path) -> Command;
+#[derive(Clone, Copy)]
+pub(crate) struct NativeVideoSupport(pub(crate) bool);
 
-    fn supports_native_video(path: &str) -> bool;
+pub(crate) struct VimDesktopShortcut(pub(crate) Option<Vec<EditCommand>>);
 
-    fn vim_desktop_shortcut(input: &KeyInput) -> Option<Vec<EditCommand>>;
+pub(crate) struct VscodePlatformChord(pub(crate) Option<Vec<EditCommand>>);
 
-    fn vscode_platform_chord(input: &KeyInput) -> Option<Vec<EditCommand>>;
+pub(crate) struct BoundedRegularFile(pub(crate) Option<Vec<u8>>);
 
-    fn read_bounded_regular(
-        path: impl AsRef<Path>,
-        max_bytes: u64,
-    ) -> std::io::Result<Option<Vec<u8>>> {
-        match vmux_path::BoundedFile::read_following_symlinks(path, max_bytes) {
-            Ok(bytes) => Ok(Some(bytes)),
-            Err(error) if error.kind() == std::io::ErrorKind::InvalidData => Ok(None),
+impl<P: AsRef<Path>> TryFrom<(P, u64)> for BoundedRegularFile {
+    type Error = io::Error;
+
+    fn try_from((path, max_bytes): (P, u64)) -> io::Result<Self> {
+        match BoundedFile::read_following_symlinks(path, max_bytes) {
+            Ok(bytes) => Ok(Self(Some(bytes))),
+            Err(error) if error.kind() == ErrorKind::InvalidData => Ok(Self(None)),
             Err(error) => Err(error),
         }
     }
+}
 
-    fn read_bounded_utf8(path: impl AsRef<Path>, max_bytes: u64) -> std::io::Result<String> {
-        vmux_path::BoundedFile::read_following_symlinks_to_string(path, max_bytes)
+pub(crate) struct BoundedUtf8File(pub(crate) String);
+
+impl<P: AsRef<Path>> TryFrom<(P, u64)> for BoundedUtf8File {
+    type Error = io::Error;
+
+    fn try_from((path, max_bytes): (P, u64)) -> io::Result<Self> {
+        BoundedFile::read_following_symlinks_to_string(path, max_bytes).map(Self)
     }
+}
 
-    fn read_bounded_regular_utf8(
-        path: impl AsRef<Path>,
-        max_bytes: u64,
-    ) -> std::io::Result<String> {
-        vmux_path::BoundedFile::read_regular_to_string(path, max_bytes)
+pub(crate) struct BoundedRegularUtf8File(pub(crate) String);
+
+impl<P: AsRef<Path>> TryFrom<(P, u64)> for BoundedRegularUtf8File {
+    type Error = io::Error;
+
+    fn try_from((path, max_bytes): (P, u64)) -> io::Result<Self> {
+        BoundedFile::read_regular_to_string(path, max_bytes).map(Self)
     }
+}
 
-    fn write_file(path: impl AsRef<Path>, contents: impl AsRef<[u8]>) -> std::io::Result<()> {
-        vmux_path::AtomicFile::write(path.as_ref(), contents.as_ref())
+#[derive(Clone, Copy)]
+pub(crate) struct WrittenFile(pub(crate) ());
+
+impl<P: AsRef<Path>, B: AsRef<[u8]>> TryFrom<(P, B)> for WrittenFile {
+    type Error = io::Error;
+
+    fn try_from((path, contents): (P, B)) -> io::Result<Self> {
+        AtomicFile::write(path.as_ref(), contents.as_ref()).map(Self)
     }
+}
 
-    fn read_dir(path: impl AsRef<Path>) -> std::io::Result<Vec<std::io::Result<DirEntry>>> {
-        Ok(std::fs::read_dir(path)?.collect())
+pub(crate) struct DirectoryEntries(pub(crate) Vec<io::Result<DirEntry>>);
+
+impl TryFrom<&Path> for DirectoryEntries {
+    type Error = io::Error;
+
+    fn try_from(path: &Path) -> io::Result<Self> {
+        Ok(Self(fs::read_dir(path)?.collect()))
     }
+}
 
-    fn metadata(path: impl AsRef<Path>) -> std::io::Result<Metadata> {
-        std::fs::metadata(path)
+pub(crate) struct FileMetadata(pub(crate) Metadata);
+
+impl TryFrom<&Path> for FileMetadata {
+    type Error = io::Error;
+
+    fn try_from(path: &Path) -> io::Result<Self> {
+        fs::metadata(path).map(Self)
     }
+}
 
-    fn modified_at(path: &Path) -> Option<SystemTime> {
-        Self::metadata(path).ok()?.modified().ok()
+#[derive(Clone, Copy)]
+pub(crate) struct FileModifiedAt(pub(crate) Option<SystemTime>);
+
+impl From<&Path> for FileModifiedAt {
+    fn from(path: &Path) -> Self {
+        Self(
+            FileMetadata::try_from(path)
+                .ok()
+                .and_then(|meta| meta.0.modified().ok()),
+        )
     }
 }
 
@@ -90,18 +124,18 @@ mod tests {
         let fifo = dir.path().join("pipe.txt");
         let name = std::ffi::CString::new(fifo.as_os_str().as_encoded_bytes()).unwrap();
         assert_eq!(unsafe { libc::mkfifo(name.as_ptr(), 0o600) }, 0);
-        assert!(Host::read_bounded_utf8(&fifo, 1024).is_err());
-        assert!(Host::read_bounded_regular_utf8(&fifo, 1024).is_err());
+        assert!(BoundedUtf8File::try_from((&fifo, 1024)).is_err());
+        assert!(BoundedRegularUtf8File::try_from((&fifo, 1024)).is_err());
 
         let regular = dir.path().join("ok.txt");
         std::fs::write(&regular, "hello").unwrap();
         let link = dir.path().join("link.txt");
         std::os::unix::fs::symlink(&regular, &link).unwrap();
-        assert!(Host::read_bounded_regular_utf8(&link, 1024).is_err());
-        assert!(Host::read_bounded_utf8(&regular, 4).is_err());
-        assert!(Host::read_bounded_regular_utf8(&regular, 4).is_err());
+        assert!(BoundedRegularUtf8File::try_from((&link, 1024)).is_err());
+        assert!(BoundedUtf8File::try_from((&regular, 4)).is_err());
+        assert!(BoundedRegularUtf8File::try_from((&regular, 4)).is_err());
         assert_eq!(
-            Host::read_bounded_regular_utf8(&regular, 5).unwrap(),
+            BoundedRegularUtf8File::try_from((&regular, 5)).unwrap().0,
             "hello"
         );
     }

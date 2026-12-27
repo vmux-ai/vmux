@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 use std::fs;
-use std::io::{BufRead, BufReader, Read};
+use std::io::{BufRead, BufReader, ErrorKind, Read};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -8,11 +8,6 @@ use std::sync::{Arc, mpsc};
 use std::task::Waker;
 use std::thread;
 use std::time::Duration;
-
-#[cfg(not(unix))]
-pub(crate) use fallback::Host;
-#[cfg(unix)]
-pub(crate) use unix::Host;
 
 use crate::host::runner::RunSignal;
 
@@ -24,15 +19,24 @@ mod unix;
 const MAX_WORKFLOW_BYTES: u64 = 1024 * 1024;
 const MAX_LOG_LINE_BYTES: usize = 64 * 1024;
 
-pub(crate) trait WorkflowPlatform {
-    fn configure_process_group(cmd: &mut Command);
+#[derive(Clone, Copy)]
+pub(crate) struct WorkflowProcessGroup(pub(crate) ());
 
-    fn kill_process_tree(child: &mut Child) {
+#[derive(Clone, Copy)]
+struct KilledProcessTree(());
+
+impl From<&mut Child> for KilledProcessTree {
+    fn from(child: &mut Child) -> Self {
         let _ = vmux_process::ProcessSignal::kill_group(child.id());
         let _ = child.kill();
+        Self(())
     }
+}
 
-    fn list_yaml_files(root: &Path) -> Vec<(String, PathBuf)> {
+pub(crate) struct WorkflowYamlFiles(pub(crate) Vec<(String, PathBuf)>);
+
+impl From<&Path> for WorkflowYamlFiles {
+    fn from(root: &Path) -> Self {
         let mut by_id: BTreeMap<String, PathBuf> = BTreeMap::new();
         for dir in [root.join(".vmux/workflows"), root.join(".github/workflows")] {
             let Ok(entries) = fs::read_dir(&dir) else {
@@ -57,84 +61,99 @@ pub(crate) trait WorkflowPlatform {
                 }
             }
         }
-        by_id.into_iter().collect()
+        Self(by_id.into_iter().collect())
     }
+}
 
-    fn read_yaml(path: &Path) -> Result<String, String> {
-        vmux_path::BoundedFile::read_regular_to_string(path, MAX_WORKFLOW_BYTES).map_err(|error| {
-            match error.kind() {
-                std::io::ErrorKind::InvalidInput => {
+pub(crate) struct WorkflowYamlSource(pub(crate) String);
+
+impl TryFrom<&Path> for WorkflowYamlSource {
+    type Error = String;
+
+    fn try_from(path: &Path) -> Result<Self, String> {
+        vmux_path::BoundedFile::read_regular_to_string(path, MAX_WORKFLOW_BYTES)
+            .map(Self)
+            .map_err(|error| match error.kind() {
+                ErrorKind::InvalidInput => {
                     format!("Workflow file must be a regular file: {}", path.display())
                 }
-                std::io::ErrorKind::InvalidData if error.to_string().contains("size limit") => {
+                ErrorKind::InvalidData if error.to_string().contains("size limit") => {
                     format!("Workflow file exceeds 1 MiB: {}", path.display())
                 }
                 _ => error.to_string(),
-            }
-        })
+            })
     }
+}
 
-    fn run_step_process(
-        root: &Path,
-        job_id: &str,
-        script: &str,
-        workdir: Option<&Path>,
-        step_env: &[(String, String)],
-        cancel: &Arc<AtomicBool>,
-        tx: &mpsc::Sender<RunSignal>,
-        waker: Option<&Waker>,
-    ) -> Result<(), String> {
-        let cwd = match workdir {
+pub(crate) struct StepProcessSpec<'a> {
+    pub(crate) root: &'a Path,
+    pub(crate) job_id: &'a str,
+    pub(crate) script: &'a str,
+    pub(crate) workdir: Option<&'a Path>,
+    pub(crate) step_env: &'a [(String, String)],
+    pub(crate) cancel: &'a Arc<AtomicBool>,
+    pub(crate) tx: &'a mpsc::Sender<RunSignal>,
+    pub(crate) waker: Option<&'a Waker>,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct StepProcessRun(pub(crate) ());
+
+impl TryFrom<StepProcessSpec<'_>> for StepProcessRun {
+    type Error = String;
+
+    fn try_from(spec: StepProcessSpec<'_>) -> Result<Self, String> {
+        let cwd = match spec.workdir {
             Some(rel) if rel.is_absolute() => rel.to_path_buf(),
-            Some(rel) => root.join(rel),
-            None => root.to_path_buf(),
+            Some(rel) => spec.root.join(rel),
+            None => spec.root.to_path_buf(),
         };
         let mut cmd = Command::new("sh");
-        cmd.args(["-e", "-c", script])
+        cmd.args(["-e", "-c", spec.script])
             .current_dir(&cwd)
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
-        for (k, v) in step_env {
+        for (k, v) in spec.step_env {
             cmd.env(k, v);
         }
-        Self::configure_process_group(&mut cmd);
+        let _ = WorkflowProcessGroup::from(&mut cmd);
         let mut child = cmd.spawn().map_err(|e| e.to_string())?;
         let stdout = child.stdout.take();
         let stderr = child.stderr.take();
         thread::scope(|scope| {
             let out_handle = stdout.map(|stream| {
-                let tx_out = tx.clone();
-                let waker_out = waker.cloned();
+                let tx_out = spec.tx.clone();
+                let waker_out = spec.waker.cloned();
                 scope.spawn(move || {
-                    Self::pump_stream_logs(stream, job_id, &tx_out, waker_out.as_ref())
+                    let _ = StreamLogPump::from((stream, spec.job_id, &tx_out, waker_out.as_ref()));
                 })
             });
             let err_handle = stderr.map(|stream| {
-                let tx_err = tx.clone();
-                let waker_err = waker.cloned();
+                let tx_err = spec.tx.clone();
+                let waker_err = spec.waker.cloned();
                 scope.spawn(move || {
-                    Self::pump_stream_logs(stream, job_id, &tx_err, waker_err.as_ref())
+                    let _ = StreamLogPump::from((stream, spec.job_id, &tx_err, waker_err.as_ref()));
                 })
             });
             let result = loop {
-                if cancel.load(Ordering::Acquire) {
-                    Self::kill_process_tree(&mut child);
+                if spec.cancel.load(Ordering::Acquire) {
+                    let _ = KilledProcessTree::from(&mut child);
                     let _ = child.wait();
                     break Err("Canceled".into());
                 }
                 match child.try_wait() {
                     Ok(Some(status)) => {
-                        Self::kill_process_tree(&mut child);
+                        let _ = KilledProcessTree::from(&mut child);
                         if status.success() {
-                            break Ok(());
+                            break Ok(Self(()));
                         }
                         break Err(format!("exited with {}", status.code().unwrap_or(1)));
                     }
                     Ok(None) => thread::sleep(Duration::from_millis(25)),
-                    Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+                    Err(e) if e.kind() == ErrorKind::Interrupted => continue,
                     Err(e) => {
-                        Self::kill_process_tree(&mut child);
+                        let _ = KilledProcessTree::from(&mut child);
                         let _ = child.wait();
                         break Err(e.to_string());
                     }
@@ -149,13 +168,15 @@ pub(crate) trait WorkflowPlatform {
             result
         })
     }
+}
 
-    fn pump_stream_logs<R: Read>(
-        stream: R,
-        job_id: &str,
-        tx: &mpsc::Sender<RunSignal>,
-        waker: Option<&Waker>,
-    ) {
+#[derive(Clone, Copy)]
+pub(crate) struct StreamLogPump(pub(crate) ());
+
+impl<R: Read> From<(R, &str, &mpsc::Sender<RunSignal>, Option<&Waker>)> for StreamLogPump {
+    fn from(
+        (stream, job_id, tx, waker): (R, &str, &mpsc::Sender<RunSignal>, Option<&Waker>),
+    ) -> Self {
         let mut reader = BufReader::new(stream);
         let mut buf = Vec::new();
         while Read::by_ref(&mut reader)
@@ -177,5 +198,6 @@ pub(crate) trait WorkflowPlatform {
             }
             buf.clear();
         }
+        Self(())
     }
 }

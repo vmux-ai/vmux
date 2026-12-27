@@ -8,7 +8,7 @@ use inbox::PointerOrigin;
 
 pub use vmux_ecs::PointerSet;
 
-use crate::platform::{Host, InputPlatform};
+use crate::platform::NativeWindowHandles;
 
 pub use inbox::{PointerInbox, PointerMailbox};
 pub use state::{
@@ -212,7 +212,7 @@ fn apply(
 
 fn publish(If(inbox): If<Single<&PointerInbox>>, windows: Query<(Entity, &Window, &PointerState)>) {
     let mut origins = Vec::new();
-    for (entity, native_window) in Host::native_windows(&windows) {
+    for (entity, native_window) in NativeWindowHandles::from(&windows).0 {
         if let Ok((_, _, pointer)) = windows.get(entity) {
             origins.push(PointerOrigin::from_pointer(entity, native_window, pointer));
         }

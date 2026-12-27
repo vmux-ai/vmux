@@ -21,7 +21,7 @@ use crate::host::file_lifecycle::{EditorFileLoadedSet, FileDir};
 use crate::host::highlight::HighlightScheme;
 use crate::host::preview::{PreviewImage, PreviewSource};
 use crate::host::status::FileInitialMetaSent;
-use crate::platform::{EditorPlatform, Host};
+use crate::platform::{BoundedRegularFile, ExternalOpenCommand};
 use crate::storage::LocalFs;
 
 const MAX_PREVIEW_THUMBNAILS: usize = 256;
@@ -258,7 +258,8 @@ fn load_file_preview(
         }
         let requested_path = request.path.clone();
         let task = IoTask::<ThumbOutput>::spawn(async move {
-            let bytes = Host::read_bounded_regular(&path, PreviewImage::BYTES_CAP)
+            let bytes = BoundedRegularFile::try_from((&path, PreviewImage::BYTES_CAP))
+                .map(|file| file.0)
                 .map_err(|error| error.to_string())
                 .and_then(|bytes| bytes.ok_or_else(|| "image exceeds size limit".to_string()))
                 .and_then(|bytes| PreviewImage(&bytes).thumbnail(PreviewImage::THUMB_MAX_EDGE))?;
@@ -423,7 +424,7 @@ fn file_open_external(
     if file.path != path {
         return;
     }
-    let mut command = Host::open_external_command(&path);
+    let mut command = ExternalOpenCommand::from(path.as_path()).0;
     if let Ok(mut child) = command.spawn() {
         let _ = std::thread::Builder::new()
             .name("vmux-open-external".into())

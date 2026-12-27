@@ -5,7 +5,7 @@ use vmux_contract::session::surface::ProvidersChanged;
 use vmux_feature::settings::DefaultShell;
 
 use crate::AgentSettings;
-use crate::platform::{AcpPlatform, Host};
+use crate::platform::{CredentialPresence, CredentialRead, CredentialStorageSupport};
 
 use super::acp::registry::RegistryAgent;
 use vmux_api::protocol::ClientMessage;
@@ -279,7 +279,7 @@ impl AgentKey<'_> {
         let mut environment = Vec::new();
         environment.extend(inherited.iter().cloned());
         if let Some(variable) = self.variable() {
-            match Host::read_credential(application_data, variable) {
+            match CredentialRead::try_from((application_data, variable)).map(|value| value.0) {
                 Ok(Some(value)) => environment.push((variable.into(), value)),
                 Ok(None) => {}
                 Err(error) => tracing::warn!("ACP credential could not be read: {error}"),
@@ -298,7 +298,7 @@ impl AgentKey<'_> {
     }
 
     pub(super) fn input_variable(&self) -> String {
-        if Host::supports_credential_storage() {
+        if CredentialStorageSupport::from(()).0 {
             self.variable().unwrap_or_default().into()
         } else {
             String::new()
@@ -328,10 +328,10 @@ impl AgentKey<'_> {
                 _ => {}
             }
         }
-        if Host::supports_credential_storage() {
+        if CredentialStorageSupport::from(()).0 {
             for agent in ["claude-acp", "codex-acp", "mistral-vibe"] {
                 let key_lookup = AgentKey(agent);
-                if Host::has_credential(key_lookup.variable().unwrap_or_default()) {
+                if CredentialPresence::from(key_lookup.variable().unwrap_or_default()).0 {
                     key_lookup.mark_saved(&mut keys);
                 }
             }

@@ -10,7 +10,7 @@ use bevy_ecs::prelude::*;
 use bevy_tasks::{IoTaskPool, Task};
 
 use crate::engine::{Engine, EngineSet, Failure, Phase};
-use crate::platform::{Platform, VmPlatform};
+use crate::platform::{ControlListener, StopCommandSent, StopFrameStream};
 use crate::process::Lease;
 use crate::{Settings, SettingsPaths};
 
@@ -36,7 +36,7 @@ impl GuestControl {
     }
 
     pub(crate) fn stop(&self) -> io::Result<()> {
-        Platform::send_stop_command(&self.0, "guest refused shutdown")
+        StopCommandSent::try_from((self.0.as_path(), "guest refused shutdown")).map(|sent| sent.0)
     }
 }
 
@@ -54,9 +54,9 @@ fn listen(
         ) {
             continue;
         }
-        match Platform::bind_control_listener(&SettingsPaths::from(settings).control_socket) {
+        match ControlListener::try_from(SettingsPaths::from(settings).control_socket.as_path()) {
             Ok(listener) => {
-                commands.entity(entity).insert(Listener(listener));
+                commands.entity(entity).insert(Listener(listener.0));
             }
             Err(error) => {
                 *phase = Phase::Stopping;
@@ -102,7 +102,11 @@ fn receive(
             commands.spawn((
                 Name::new("VM stop request"),
                 ChildOf(entity),
-                StopRead(IoTaskPool::get().spawn(async move { Platform::read_stop_frame(stream) })),
+                StopRead(
+                    IoTaskPool::get().spawn(async move {
+                        StopFrameStream::try_from(stream).map(|frame| frame.0)
+                    }),
+                ),
             ));
             pending += 1;
         }
@@ -125,7 +129,7 @@ mod tests {
             std::thread::sleep(Duration::from_millis(10));
             client.write_all(b"OP\n").unwrap();
         });
-        Platform::read_stop_frame(stream).unwrap();
+        StopFrameStream::try_from(stream).unwrap();
         worker.join().unwrap();
     }
 }

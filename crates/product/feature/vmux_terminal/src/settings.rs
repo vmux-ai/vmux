@@ -10,7 +10,7 @@ use vmux_feature::settings::{
     SettingsSectionPlugin,
 };
 
-use crate::platform::{Host, TerminalPlatform};
+use crate::platform::DefaultShell as PlatformDefaultShell;
 use crate::themes::{TerminalColorScheme, TerminalColorSchemes, TerminalColorSchemesManifest};
 
 pub struct TerminalSettingsPlugin;
@@ -367,7 +367,7 @@ impl Default for TerminalTheme {
 
 impl TerminalTheme {
     pub fn default_shell() -> String {
-        Host::default_shell()
+        PlatformDefaultShell::from(()).0
     }
 
     pub fn default_font_size() -> f32 {

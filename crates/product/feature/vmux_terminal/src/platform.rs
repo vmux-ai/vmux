@@ -1,15 +1,13 @@
 use std::time::Instant;
 
 #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
-pub(crate) use fallback::Host;
+pub(crate) use fallback::FallbackProcessSamplerBackend as ProcessSamplerBackend;
 #[cfg(target_os = "linux")]
-pub(crate) use linux::Host;
+pub(crate) use linux::LinuxProcessSamplerBackend as ProcessSamplerBackend;
 #[cfg(target_os = "macos")]
-pub(crate) use macos::Host;
+pub(crate) use macos::MacProcessSamplerBackend as ProcessSamplerBackend;
 #[cfg(target_os = "windows")]
-pub(crate) use windows::Host;
-
-use crate::host::process_sampler::ProcessSnapshot;
+pub(crate) use windows::WindowsProcessSamplerBackend as ProcessSamplerBackend;
 
 #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
 mod fallback;
@@ -20,21 +18,17 @@ mod macos;
 #[cfg(any(target_os = "windows", test))]
 mod windows;
 
-pub(crate) type ProcessSamplerBackend = <Host as TerminalPlatform>::ProcessSamplerBackend;
+pub(crate) struct DefaultShell(pub(crate) String);
 
-pub(crate) trait TerminalPlatform {
-    type ProcessSamplerBackend: Default + Send + Sync + 'static;
+#[derive(Clone, Copy)]
+pub(crate) struct SamplerNeedsDiscovery(pub(crate) bool);
 
-    fn default_shell() -> String;
+#[derive(Clone, Copy)]
+pub(crate) struct SamplerDiscovered(pub(crate) ());
 
-    fn needs_initial_discovery(backend: &Self::ProcessSamplerBackend) -> bool;
-
-    fn discover(backend: &mut Self::ProcessSamplerBackend);
-
-    fn snapshot(
-        backend: &mut Self::ProcessSamplerBackend,
-        service_roots: Vec<u32>,
-        tree_limit: usize,
-        now: Instant,
-    ) -> ProcessSnapshot;
+pub(crate) struct SamplerSnapshotRequest<'a> {
+    pub(crate) backend: &'a mut ProcessSamplerBackend,
+    pub(crate) service_roots: Vec<u32>,
+    pub(crate) tree_limit: usize,
+    pub(crate) now: Instant,
 }

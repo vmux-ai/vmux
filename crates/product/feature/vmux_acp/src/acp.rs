@@ -27,7 +27,7 @@ use self::transport::{
     AcpApprovalCommand, AcpConfigCommand, AcpMcpServers, AcpProjectionSenders, AcpPromptCommand,
     AcpShared, AcpTransport, AcpTransportInputs,
 };
-use crate::platform::{AcpPlatform, Host};
+use crate::platform::AgentCommand;
 
 pub(crate) mod agent_process;
 pub(crate) mod projection;
@@ -314,8 +314,8 @@ fn spawn(
             });
             let command = std::mem::take(&mut request.command);
             let args = std::mem::take(&mut request.args);
-            let mut launch =
-                tokio::process::Command::from(Host::prepare_agent_command(&command, &args, &env));
+            let std_cmd = AgentCommand::from((command.as_str(), args.as_slice(), env.as_slice())).0;
+            let mut launch = tokio::process::Command::from(std_cmd);
             vmux_process::LoginShellEnvironment::apply_isolation(launch.as_std_mut());
             launch
                 .envs(env)

@@ -9,7 +9,7 @@ use std::time::Duration;
 use vmux_profile::ProfilePaths;
 
 use crate::framing::LspFrame;
-use crate::platform::{Host, LspEnvConfig, LspPlatform};
+use crate::platform::{LspEnvConfig, LspServerCommand, LspServerCommandSpec};
 use crate::reader::Reader;
 use crate::registry::ServerSpec;
 use crate::semantic::SemanticLegend;
@@ -179,7 +179,13 @@ impl ServerCommand<'_> {
         env: &LspEnvConfig,
     ) -> std::io::Result<ServerClient> {
         let path = PackageStore::at(ProfilePaths::current().lsp()).server_path_env();
-        let mut command = Host::prepare_lsp_command(&self.0.command, &self.0.args, &path, env);
+        let mut command = LspServerCommand::from(LspServerCommandSpec {
+            program: &self.0.command,
+            args: &self.0.args,
+            path_env: &path,
+            env,
+        })
+        .0;
         vmux_process::LoginShellEnvironment::apply_isolation(&mut command);
         let mut child = command
             .current_dir(root)

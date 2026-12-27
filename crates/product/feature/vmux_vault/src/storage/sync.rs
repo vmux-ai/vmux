@@ -6,7 +6,7 @@ use super::snapshot::{
     EntryKind, FileTimestamp, LocalEntry, LocalFingerprint, LocalState, LocalStateEntry,
     SnapshotPath,
 };
-use crate::platform::{Platform, VaultPlatform};
+use crate::platform::{FileMode, SymlinkTarget};
 
 pub(crate) struct VaultSync<'a>(pub(crate) &'a Path);
 
@@ -28,12 +28,12 @@ impl VaultSync<'_> {
                 let data = match kind {
                     EntryKind::File => crate::storage::VaultFile(path).read_regular_bounded()?,
                     EntryKind::Symlink => {
-                        let target = Platform::symlink_target(path)?;
+                        let target = SymlinkTarget::try_from(path)?.0;
                         SnapshotPath(&relative).validate_symlink_target(&target)?;
                         target
                     }
                 };
-                let mode = Platform::file_mode(metadata);
+                let mode = FileMode::from(metadata).0;
                 let (modified_secs, modified_nanos) = FileTimestamp(metadata).get();
                 let digest = kind.digest(mode, &data);
                 files.insert(
@@ -63,7 +63,7 @@ impl VaultSync<'_> {
                     relative,
                     LocalFingerprint {
                         kind,
-                        mode: Platform::file_mode(metadata),
+                        mode: FileMode::from(metadata).0,
                         size: metadata.len(),
                         modified_secs,
                         modified_nanos,

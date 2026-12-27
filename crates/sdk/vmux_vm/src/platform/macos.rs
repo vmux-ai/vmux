@@ -9,14 +9,12 @@ use std::process::Command;
 #[cfg(target_arch = "aarch64")]
 use libloading::Library;
 
-use super::VmPlatform;
+use super::{MachineCommand, NativeBackendSupport, NativeVmRun};
 use crate::Settings;
 #[cfg(target_arch = "aarch64")]
 use crate::SettingsPaths;
 #[cfg(target_arch = "aarch64")]
 use crate::process::{Lease, ParentWatch};
-
-pub(crate) struct Platform;
 
 struct SeatbeltProfile {
     helper: PathBuf,
@@ -66,12 +64,10 @@ impl SeatbeltProfile {
     }
 }
 
-impl VmPlatform for Platform {
-    fn machine_command(
-        helper: &Path,
-        settings: &Settings,
-        configuration: &Path,
-    ) -> io::Result<Command> {
+impl TryFrom<(&Path, &Settings, &Path)> for MachineCommand {
+    type Error = io::Error;
+
+    fn try_from((helper, settings, configuration): (&Path, &Settings, &Path)) -> io::Result<Self> {
         let helper = helper.canonicalize()?;
         let profile = SeatbeltProfile::new(&helper, settings).render()?;
         let mut command = Command::new("/usr/bin/sandbox-exec");
@@ -82,28 +78,38 @@ impl VmPlatform for Platform {
             .arg(helper)
             .arg("native")
             .arg(configuration);
-        Ok(command)
+        Ok(Self(command))
     }
+}
 
-    fn require_native_backend() -> io::Result<()> {
+impl TryFrom<()> for NativeBackendSupport {
+    type Error = io::Error;
+
+    fn try_from((): ()) -> io::Result<Self> {
         if cfg!(target_arch = "aarch64") {
-            return Ok(());
+            return Ok(Self);
         }
         Err(io::Error::new(
             io::ErrorKind::Unsupported,
             "the native VM backend currently requires Apple Silicon macOS",
         ))
     }
+}
 
-    fn run_native(settings: Settings) -> io::Result<()> {
+impl TryFrom<Settings> for NativeVmRun {
+    type Error = io::Error;
+
+    fn try_from(settings: Settings) -> io::Result<Self> {
         #[cfg(target_arch = "aarch64")]
         {
-            NativeContext::run(settings)
+            NativeContext::run(settings)?;
+            Ok(Self)
         }
         #[cfg(not(target_arch = "aarch64"))]
         {
             let _ = settings;
-            Self::require_native_backend()
+            NativeBackendSupport::try_from(())?;
+            Ok(Self)
         }
     }
 }

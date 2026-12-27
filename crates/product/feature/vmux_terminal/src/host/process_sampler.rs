@@ -3,7 +3,9 @@ use std::time::{Duration, Instant};
 
 use vmux_ecs::time::ThrottlePolicy;
 
-use crate::platform::{Host, ProcessSamplerBackend, TerminalPlatform};
+use crate::platform::{
+    ProcessSamplerBackend, SamplerDiscovered, SamplerNeedsDiscovery, SamplerSnapshotRequest,
+};
 
 #[derive(Default)]
 pub(crate) struct ProcessSnapshot {
@@ -132,16 +134,16 @@ impl ProcessSampler {
         }
         if self
             .discovery
-            .take_due(now, Host::needs_initial_discovery(&self.backend))
+            .take_due(now, SamplerNeedsDiscovery::from(&self.backend).0)
         {
-            Host::discover(&mut self.backend);
+            let _ = SamplerDiscovered::from(&mut self.backend);
         }
-        let mut snapshot = Host::snapshot(
-            &mut self.backend,
-            service_roots.into_iter().collect(),
-            Self::PROCESS_TREE_LIMIT,
+        let mut snapshot = ProcessSnapshot::from(SamplerSnapshotRequest {
+            backend: &mut self.backend,
+            service_roots: service_roots.into_iter().collect(),
+            tree_limit: Self::PROCESS_TREE_LIMIT,
             now,
-        );
+        });
         snapshot.cpu_ready = self.sampled;
         self.sample_interval = if self.sampled {
             Self::SAMPLE_INTERVAL

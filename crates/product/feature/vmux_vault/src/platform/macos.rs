@@ -1,42 +1,78 @@
-use std::fs::Metadata;
-use std::path::{Path, PathBuf};
+use std::fs;
+use std::path::PathBuf;
 
 use ring::rand::{SecureRandom, SystemRandom};
+use vmux_path::UserHome;
 use vmux_profile::safe_storage::{SafeStorage, SafeStorageContext, SafeStorageName};
 use zeroize::Zeroizing;
 
-use super::unix::UnixPlatform;
-use super::{VaultKeyPlatform, VaultPlatform};
+use super::{
+    CloudStorageQuery, CreatedVaultKeyContext, GeneratedVaultKey, VaultEnvConfig, VaultKeyContext,
+    VaultKeyObserved, VaultKeyRead, VaultKeyWritten,
+};
 use crate::storage::keys::{KeyWriteReceipt, LOCKED};
 
-pub(crate) struct Platform;
-
-impl VaultPlatform for Platform {
-    fn file_mode(metadata: &Metadata) -> u32 {
-        UnixPlatform::file_mode(metadata)
-    }
-
-    fn symlink_target(path: &Path) -> Result<Vec<u8>, String> {
-        UnixPlatform::symlink_target(path)
-    }
-
-    fn create_symlink(path: &Path, target: &[u8]) -> Result<(), String> {
-        UnixPlatform::create_symlink(path, target)
-    }
-
-    fn hostname() -> Option<String> {
-        UnixPlatform::hostname()
+impl From<()> for VaultEnvConfig {
+    fn from((): ()) -> Self {
+        Self {
+            home_dir: UserHome::current().map(PathBuf::from),
+            ..Self::default()
+        }
     }
 }
 
-impl VaultKeyPlatform for Platform {
-    type Context = SafeStorageContext;
-
-    fn create_key_context(application_data: PathBuf) -> Self::Context {
-        SafeStorageContext::at(application_data)
+impl From<CloudStorageQuery<'_>> for Vec<PathBuf> {
+    fn from(CloudStorageQuery(provider, env): CloudStorageQuery<'_>) -> Self {
+        let Some(home) = env.home_dir.as_deref() else {
+            return Vec::new();
+        };
+        let prefixes: &[&str] = match provider {
+            "Google Drive" => &["GoogleDrive"],
+            "Dropbox" => &["Dropbox"],
+            "OneDrive" => &["OneDrive"],
+            _ => return Vec::new(),
+        };
+        let mut roots = fs::read_dir(home.join("Library/CloudStorage"))
+            .ok()
+            .into_iter()
+            .flatten()
+            .filter_map(Result::ok)
+            .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
+            .filter(|entry| {
+                let name = entry.file_name();
+                let name = name.to_string_lossy();
+                prefixes.iter().any(|prefix| name.starts_with(prefix))
+            })
+            .map(|entry| {
+                let root = entry.path();
+                if provider == "Google Drive" && root.join("My Drive").is_dir() {
+                    root.join("My Drive")
+                } else {
+                    root
+                }
+            })
+            .collect::<Vec<_>>();
+        for fallback in prefixes.iter().map(|prefix| home.join(prefix)) {
+            if fallback.is_dir() {
+                roots.push(fallback);
+            }
+        }
+        roots.sort();
+        roots.dedup();
+        roots
     }
+}
 
-    fn read_key(context: &Self::Context, vault_id: &str) -> Result<Zeroizing<Vec<u8>>, String> {
+impl From<PathBuf> for CreatedVaultKeyContext {
+    fn from(application_data: PathBuf) -> Self {
+        Self(SafeStorageContext::at(application_data))
+    }
+}
+
+impl TryFrom<(&VaultKeyContext, &str)> for VaultKeyRead {
+    type Error = String;
+
+    fn try_from((context, vault_id): (&VaultKeyContext, &str)) -> Result<Self, String> {
         let file = context.protected_file(
             PathBuf::from("vault").join(format!("{}.bin", SafeStorageName::of(vault_id))),
         );
@@ -45,36 +81,43 @@ impl VaultKeyPlatform for Platform {
             .map_err(|error| error.to_string())?
             .ok_or_else(|| LOCKED.to_string())?;
         SafeStorage::unwrap_vault_key(context, vault_id, &envelope)
+            .map(Self)
             .map_err(|error| error.to_string())
     }
+}
 
-    fn observe_key(
-        context: &Self::Context,
-        vault_id: &str,
-    ) -> Result<Option<Zeroizing<Vec<u8>>>, String> {
+impl TryFrom<(&VaultKeyContext, &str)> for VaultKeyObserved {
+    type Error = String;
+
+    fn try_from((context, vault_id): (&VaultKeyContext, &str)) -> Result<Self, String> {
         let file = context.protected_file(
             PathBuf::from("vault").join(format!("{}.bin", SafeStorageName::of(vault_id))),
         );
         let Some(envelope) = file.read().map_err(|error| error.to_string())? else {
-            return Ok(None);
+            return Ok(Self(None));
         };
         SafeStorage::unwrap_vault_key_silent(context, vault_id, &envelope)
+            .map(Self)
             .map_err(|error| error.to_string())
     }
+}
 
-    fn generate_key(len: usize) -> Result<Zeroizing<Vec<u8>>, String> {
+impl TryFrom<usize> for GeneratedVaultKey {
+    type Error = String;
+
+    fn try_from(len: usize) -> Result<Self, String> {
         let mut key = Zeroizing::new(vec![0_u8; len]);
         SystemRandom::new()
             .fill(&mut key)
             .map_err(|_| "failed to generate Vault encryption key".to_string())?;
-        Ok(key)
+        Ok(Self(key))
     }
+}
 
-    fn write_key(
-        context: &Self::Context,
-        vault_id: &str,
-        key: &[u8],
-    ) -> Result<KeyWriteReceipt, String> {
+impl TryFrom<(&VaultKeyContext, &str, &[u8])> for VaultKeyWritten {
+    type Error = String;
+
+    fn try_from((context, vault_id, key): (&VaultKeyContext, &str, &[u8])) -> Result<Self, String> {
         let file = context.protected_file(
             PathBuf::from("vault").join(format!("{}.bin", SafeStorageName::of(vault_id))),
         );
@@ -82,6 +125,6 @@ impl VaultKeyPlatform for Platform {
         let envelope = SafeStorage::wrap_vault_key(context, vault_id, key)
             .map_err(|error| error.to_string())?;
         file.write(&envelope).map_err(|error| error.to_string())?;
-        Ok(KeyWriteReceipt { created })
+        Ok(Self(KeyWriteReceipt { created }))
     }
 }

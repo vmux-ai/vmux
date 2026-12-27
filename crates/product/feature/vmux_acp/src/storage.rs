@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 
 #[cfg(feature = "host")]
-use crate::platform::{AcpPlatform, Host};
+use crate::platform::RegularReadonlyFlags;
 
 pub(crate) struct LocalFs(PathBuf);
 
@@ -64,7 +64,7 @@ impl LocalFs {
         let target = Self(path.as_ref().to_path_buf());
         let mut options = OpenOptions::new();
         options.read(true);
-        Host::apply_regular_readonly_flags(&mut options);
+        let _ = RegularReadonlyFlags::from(&mut options);
         let file = match options.open(&target.0) {
             Ok(file) => file,
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),

@@ -1,12 +1,11 @@
 use std::os::unix::process::CommandExt;
 use std::process::Command;
 
-use crate::platform::WorkflowPlatform;
+use super::WorkflowProcessGroup;
 
-pub(crate) struct Host;
-
-impl WorkflowPlatform for Host {
-    fn configure_process_group(cmd: &mut Command) {
+impl From<&mut Command> for WorkflowProcessGroup {
+    fn from(cmd: &mut Command) -> Self {
         cmd.process_group(0);
+        Self(())
     }
 }

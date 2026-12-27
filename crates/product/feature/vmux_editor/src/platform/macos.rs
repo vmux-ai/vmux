@@ -1,34 +1,32 @@
-use std::fs::OpenOptions;
 use std::path::Path;
 use std::process::Command;
 
-use super::EditorPlatform;
-use super::unix::Host as UnixHost;
+use vmux_api::media::MediaKind;
+
+use super::{ExternalOpenCommand, NativeVideoSupport, VimDesktopShortcut, VscodePlatformChord};
 use crate::host::edit::command::{EditCommand, Motion, Operator, Target};
 use crate::host::keymap::KeyInput;
 
-pub(crate) struct Host;
-
-impl EditorPlatform for Host {
-    fn apply_nonblock(options: &mut OpenOptions) {
-        UnixHost::apply_nonblock(options);
-    }
-
-    fn open_external_command(path: &Path) -> Command {
+impl From<&Path> for ExternalOpenCommand {
+    fn from(path: &Path) -> Self {
         let mut command = Command::new("open");
         command.arg(path);
-        command
+        Self(command)
     }
+}
 
-    fn supports_native_video(path: &str) -> bool {
-        vmux_api::media::MediaKind::requires_native_video(path)
+impl From<&str> for NativeVideoSupport {
+    fn from(path: &str) -> Self {
+        Self(MediaKind::requires_native_video(path))
     }
+}
 
-    fn vim_desktop_shortcut(input: &KeyInput) -> Option<Vec<EditCommand>> {
+impl From<&KeyInput> for VimDesktopShortcut {
+    fn from(input: &KeyInput) -> Self {
         if !input.mods.meta || input.mods.ctrl || input.mods.alt {
-            return None;
+            return Self(None);
         }
-        let command = match input.key.to_ascii_lowercase().as_str() {
+        let Some(command) = (match input.key.to_ascii_lowercase().as_str() {
             "c" => Some(EditCommand::Op {
                 operator: Operator::Yank,
                 target: Target::Selection,
@@ -46,33 +44,39 @@ impl EditorPlatform for Host {
             "z" => Some(EditCommand::Undo),
             "y" => Some(EditCommand::Redo),
             _ => None,
-        }?;
+        }) else {
+            return Self(None);
+        };
         if input.key.eq_ignore_ascii_case("a") {
-            Some(vec![command, EditCommand::Select(Motion::DocEnd)])
+            Self(Some(vec![command, EditCommand::Select(Motion::DocEnd)]))
         } else {
-            Some(vec![command])
+            Self(Some(vec![command]))
         }
     }
+}
 
-    fn vscode_platform_chord(input: &KeyInput) -> Option<Vec<EditCommand>> {
+impl From<&KeyInput> for VscodePlatformChord {
+    fn from(input: &KeyInput) -> Self {
         let m = &input.mods;
         let sel = m.shift;
         if m.meta && !m.ctrl && !m.alt {
-            let motion = match input.key.as_str() {
+            let Some(motion) = (match input.key.as_str() {
                 "ArrowLeft" => Some(Motion::LineStart),
                 "ArrowRight" => Some(Motion::LineEnd),
                 "ArrowUp" => Some(Motion::DocStart),
                 "ArrowDown" => Some(Motion::DocEnd),
                 _ => None,
-            }?;
-            return Some(vec![if sel {
+            }) else {
+                return Self(None);
+            };
+            return Self(Some(vec![if sel {
                 EditCommand::Select(motion)
             } else {
                 EditCommand::Move(motion)
-            }]);
+            }]));
         }
         if m.ctrl && !m.meta && !m.alt {
-            let command = match input.key.as_str() {
+            let Some(command) = (match input.key.as_str() {
                 "a" | "A" => Some(if sel {
                     EditCommand::Select(Motion::LineStart)
                 } else {
@@ -112,9 +116,11 @@ impl EditorPlatform for Host {
                 }),
                 "w" | "W" => Some(EditCommand::DeleteWordBack),
                 _ => None,
-            }?;
-            return Some(vec![command]);
+            }) else {
+                return Self(None);
+            };
+            return Self(Some(vec![command]));
         }
-        None
+        Self(None)
     }
 }

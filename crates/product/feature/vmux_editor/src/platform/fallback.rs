@@ -2,30 +2,54 @@ use std::fs::OpenOptions;
 use std::path::Path;
 use std::process::Command;
 
-use super::EditorPlatform;
+use bevy_app::{App, Plugin};
+use vmux_lsp::LspEnvConfig;
+
+use super::{
+    ExternalOpenCommand, NativeVideoSupport, NonblockOpenOptions, VimDesktopShortcut,
+    VscodePlatformChord,
+};
 use crate::host::edit::command::{EditCommand, Motion};
 use crate::host::keymap::KeyInput;
 
-pub(crate) struct Host;
+pub(crate) struct PlatformEditorPlugin;
 
-impl EditorPlatform for Host {
-    fn apply_nonblock(_options: &mut OpenOptions) {}
+impl Plugin for PlatformEditorPlugin {
+    fn build(&self, app: &mut App) {
+        if !app.world().contains_resource::<LspEnvConfig>() {
+            app.insert_resource(LspEnvConfig::default());
+        }
+    }
+}
 
-    fn open_external_command(path: &Path) -> Command {
+impl From<&mut OpenOptions> for NonblockOpenOptions {
+    fn from(_options: &mut OpenOptions) -> Self {
+        Self(())
+    }
+}
+
+impl From<&Path> for ExternalOpenCommand {
+    fn from(path: &Path) -> Self {
         let mut command = Command::new("xdg-open");
         command.arg(path);
-        command
+        Self(command)
     }
+}
 
-    fn supports_native_video(_path: &str) -> bool {
-        false
+impl From<&str> for NativeVideoSupport {
+    fn from(_path: &str) -> Self {
+        Self(false)
     }
+}
 
-    fn vim_desktop_shortcut(_input: &KeyInput) -> Option<Vec<EditCommand>> {
-        None
+impl From<&KeyInput> for VimDesktopShortcut {
+    fn from(_input: &KeyInput) -> Self {
+        Self(None)
     }
+}
 
-    fn vscode_platform_chord(input: &KeyInput) -> Option<Vec<EditCommand>> {
+impl From<&KeyInput> for VscodePlatformChord {
+    fn from(input: &KeyInput) -> Self {
         if input.mods.ctrl && !input.mods.alt && !input.mods.meta {
             let command = match input.key.as_str() {
                 "Home" if input.mods.shift => Some(EditCommand::Select(Motion::DocStart)),
@@ -33,9 +57,9 @@ impl EditorPlatform for Host {
                 "End" if input.mods.shift => Some(EditCommand::Select(Motion::DocEnd)),
                 "End" => Some(EditCommand::Move(Motion::DocEnd)),
                 _ => None,
-            }?;
-            return Some(vec![command]);
+            };
+            return Self(command.map(|cmd| vec![cmd]));
         }
-        None
+        Self(None)
     }
 }

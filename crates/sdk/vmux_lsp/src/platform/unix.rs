@@ -1,20 +1,24 @@
-use std::process::{Command, Output};
-use std::time::Duration;
+use std::process::Command;
 
 use vmux_job::process::{BoundedOutput, BoundedProcess};
 
-use super::LspPlatform;
+use super::{LinterOutput, LinterRunSpec, LspServerCommand, LspServerCommandSpec};
 
-pub(crate) struct Host;
+impl From<LspServerCommandSpec<'_>> for LspServerCommand {
+    fn from(spec: LspServerCommandSpec<'_>) -> Self {
+        let _ = (spec.path_env, spec.env);
+        let mut command = Command::new(spec.program);
+        command.args(spec.args);
+        Self(command)
+    }
+}
 
-impl LspPlatform for Host {
-    fn run_linter_command(
-        command: Command,
-        timeout: Duration,
-        max_output_bytes: usize,
-    ) -> Option<Output> {
-        BoundedProcess::run_output(command, timeout, max_output_bytes)
-            .ok()
-            .map(BoundedOutput::into_std_output)
+impl From<LinterRunSpec> for LinterOutput {
+    fn from(spec: LinterRunSpec) -> Self {
+        Self(
+            BoundedProcess::run_output(spec.command, spec.timeout, spec.max_output_bytes)
+                .ok()
+                .map(BoundedOutput::into_std_output),
+        )
     }
 }

@@ -7,7 +7,7 @@ use super::preparation::Owner;
 use super::startup::EngineLocks;
 use crate::engine::{Phase, State, StateFile};
 use crate::http::UnixHttp;
-use crate::platform::{Platform, VmPlatform};
+use crate::platform::StopCommandSent;
 use crate::storage::fs::{ProcessFs, Timeout};
 use crate::{Settings, SettingsPaths};
 
@@ -23,10 +23,11 @@ impl EngineProbe {
     }
 
     pub(super) fn request_stop(&self) -> io::Result<()> {
-        Platform::send_stop_command(
-            &SettingsPaths::from(&self.settings).control_socket,
+        StopCommandSent::try_from((
+            SettingsPaths::from(&self.settings).control_socket.as_path(),
             "VM refused shutdown",
-        )
+        ))
+        .map(|sent| sent.0)
     }
 
     pub(super) fn status(&self) -> Status {

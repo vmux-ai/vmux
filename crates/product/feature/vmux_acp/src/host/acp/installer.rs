@@ -13,7 +13,7 @@ use super::mcp::McpLaunchSpec;
 use super::registry::{BinaryTarget, PackageDist};
 use super::{AcpInstallKey, AcpLaunch, InstallState, PendingAcpInstall};
 use crate::AcpSessionId;
-use crate::platform::{AcpPlatform, Host};
+use crate::platform::PathSeparator;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct ResolvedAgent {
@@ -61,7 +61,7 @@ impl SpawnMessage {
         env.push(("VMUX_ANCHOR".to_string(), anchor.0.to_string()));
         env.push(("VMUX_PROFILE".to_string(), profile.to_string()));
         if let Some(dir) = McpLaunchSpec::sidecar_dir() {
-            let sep = Host::path_separator();
+            let sep = PathSeparator::from(()).0;
             let dir_text = dir.to_string_lossy().into_owned();
             let existing = env
                 .iter()

@@ -10,7 +10,7 @@ use vmux_ecs::{UiEvent, UiIpcEventPlugin};
 use crate::host::editor::FileView;
 use crate::host::file_lifecycle::{FileBuffer, FileLoadTask, ForcedEncoding};
 use crate::host::status::FileInitialMetaSent;
-use crate::platform::{EditorPlatform, Host};
+use crate::platform::BoundedRegularFile;
 
 pub(super) struct EncodingPlugin;
 
@@ -87,8 +87,8 @@ impl DecodedText {
     const BOM_UTF16BE: [u8; 2] = [0xFE, 0xFF];
 
     pub fn read(path: &std::path::Path) -> Option<Self> {
-        let bytes = Host::read_bounded_regular(path, 10 * 1024 * 1024).ok()??;
-        Self::try_from(bytes.as_slice()).ok()
+        let file = BoundedRegularFile::try_from((path, 10 * 1024 * 1024)).ok()?;
+        Self::try_from(file.0?.as_slice()).ok()
     }
 
     pub fn forced(bytes: &[u8], encoding: FileEncoding) -> Self {
@@ -119,13 +119,13 @@ impl DecodedText {
     }
 
     fn detect_bom(bytes: &[u8]) -> Option<FileEncoding> {
-        let boms = [
+        [
             (Self::BOM_UTF8.as_slice(), FileEncoding::Utf8Bom),
             (Self::BOM_UTF16LE.as_slice(), FileEncoding::Utf16Le),
             (Self::BOM_UTF16BE.as_slice(), FileEncoding::Utf16Be),
-        ];
-        boms.into_iter()
-            .find_map(|(mark, encoding)| bytes.starts_with(mark).then_some(encoding))
+        ]
+        .into_iter()
+        .find_map(|(mark, encoding)| bytes.starts_with(mark).then_some(encoding))
     }
 
     fn bom_bytes(encoding: FileEncoding) -> &'static [u8] {
@@ -138,11 +138,9 @@ impl DecodedText {
     }
 
     fn strip_bom(bytes: &[u8], encoding: FileEncoding) -> &[u8] {
-        let mark = Self::bom_bytes(encoding);
-        if mark.is_empty() {
-            return bytes;
-        }
-        bytes.strip_prefix(mark).unwrap_or(bytes)
+        bytes
+            .strip_prefix(Self::bom_bytes(encoding))
+            .unwrap_or(bytes)
     }
 
     fn detect_legacy(bytes: &[u8]) -> FileEncoding {

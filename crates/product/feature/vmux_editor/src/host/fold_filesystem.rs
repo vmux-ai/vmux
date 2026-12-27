@@ -11,7 +11,7 @@ use crate::host::fold_preferences::{
     FileId, FoldSet, LoadCompleted, LoadRequest, Root, SaveCompleted, SaveRequest, Scope, Snapshot,
     Ticket,
 };
-use crate::platform::{EditorPlatform, Host};
+use crate::platform::{BoundedRegularUtf8File, WrittenFile};
 
 const MAX_FOLD_STORE_BYTES: u64 = 2 * 1024 * 1024;
 
@@ -40,7 +40,9 @@ pub(crate) struct FileStore;
 #[cfg(test)]
 impl FileStore {
     pub(crate) fn read(path: &std::path::Path) -> Result<Snapshot, String> {
-        let source = match Host::read_bounded_regular_utf8(path, MAX_FOLD_STORE_BYTES) {
+        let source = match BoundedRegularUtf8File::try_from((path, MAX_FOLD_STORE_BYTES))
+            .map(|file| file.0)
+        {
             Ok(source) => source,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
                 return Ok(Snapshot::default());
@@ -52,7 +54,9 @@ impl FileStore {
 
     pub(crate) fn write(path: &std::path::Path, snapshot: &Snapshot) -> Result<(), String> {
         let source = ron::ser::to_string(snapshot).map_err(|error| error.to_string())?;
-        Host::write_file(path, source.as_bytes()).map_err(|error| error.to_string())
+        WrittenFile::try_from((path, source.as_bytes()))
+            .map(|written| written.0)
+            .map_err(|error| error.to_string())
     }
 }
 
@@ -159,7 +163,9 @@ fn load(
             Lane::Short,
             wake.as_ref().map(|wake| wake.0.clone()),
             move || {
-                let source = match Host::read_bounded_regular_utf8(&path, MAX_FOLD_STORE_BYTES) {
+                let source = match BoundedRegularUtf8File::try_from((&path, MAX_FOLD_STORE_BYTES))
+                    .map(|file| file.0)
+                {
                     Ok(source) => source,
                     Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
                         return Ok(Snapshot::default());
@@ -223,7 +229,9 @@ fn save(
             wake.as_ref().map(|wake| wake.0.clone()),
             move || {
                 let source = ron::ser::to_string(&snapshot).map_err(|error| error.to_string())?;
-                Host::write_file(&path, source.as_bytes()).map_err(|error| error.to_string())
+                WrittenFile::try_from((&path, source.as_bytes()))
+                    .map(|written| written.0)
+                    .map_err(|error| error.to_string())
             },
         ) {
             Ok(task) => {

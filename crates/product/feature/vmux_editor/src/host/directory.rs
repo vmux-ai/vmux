@@ -15,7 +15,7 @@ use vmux_ecs::event::{
 
 use crate::host::editor::FileView;
 use crate::host::file_lifecycle::FileDir;
-use crate::platform::{EditorPlatform, Host};
+use crate::platform::{DirectoryEntries, FileMetadata};
 
 mod navigation;
 mod projection;
@@ -156,7 +156,9 @@ impl DirectoryPath<'_> {
     }
 
     pub(crate) fn try_read(self) -> Result<Vec<FileDirEntry>, String> {
-        let read = Host::read_dir(self.0).map_err(|error| error.to_string())?;
+        let read = DirectoryEntries::try_from(self.0)
+            .map(|entries| entries.0)
+            .map_err(|error| error.to_string())?;
         let mut entries: Vec<FileDirEntry> = read
             .into_iter()
             .flatten()
@@ -167,8 +169,8 @@ impl DirectoryPath<'_> {
                     .map(|kind| {
                         kind.is_dir()
                             || kind.is_symlink()
-                                && Host::metadata(&path)
-                                    .map(|metadata| metadata.is_dir())
+                                && FileMetadata::try_from(path.as_path())
+                                    .map(|metadata| metadata.0.is_dir())
                                     .unwrap_or(false)
                     })
                     .unwrap_or(false);

@@ -7,7 +7,9 @@ use std::thread;
 use std::time::SystemTime;
 
 use crate::WorkflowStatus;
-use crate::platform::{Host, WorkflowPlatform};
+use crate::platform::{StepProcessRun, StepProcessSpec};
+#[cfg(test)]
+use crate::platform::{StreamLogPump, WorkflowYamlFiles, WorkflowYamlSource};
 
 pub(super) type RunStepSpec = (String, String, Option<PathBuf>, Vec<(String, String)>, bool);
 
@@ -169,16 +171,17 @@ impl JobExecutor {
             ));
             emit(RunSignal::Log(format!("[{job_id}] ▸ {step_name}")));
             let started = SystemTime::now();
-            let outcome = Host::run_step_process(
-                &self.root,
+            let outcome = StepProcessRun::try_from(StepProcessSpec {
+                root: &self.root,
                 job_id,
                 script,
-                workdir.as_deref(),
+                workdir: workdir.as_deref(),
                 step_env,
-                &self.cancel,
-                &self.channel.tx,
-                self.channel.waker.as_ref(),
-            );
+                cancel: &self.cancel,
+                tx: &self.channel.tx,
+                waker: self.channel.waker.as_ref(),
+            })
+            .map(|run| run.0);
             let elapsed_ms = SystemTime::now()
                 .duration_since(started)
                 .map_or(0, |d| d.as_millis() as u64);
@@ -387,9 +390,9 @@ mod tests {
         let link = wf_dir.join("link.yml");
         std::os::unix::fs::symlink(&outside, &link).unwrap();
 
-        assert!(Host::list_yaml_files(dir.path()).is_empty());
-        assert!(Host::read_yaml(&fifo).is_err());
-        assert!(Host::read_yaml(&link).is_err());
+        assert!(WorkflowYamlFiles::from(dir.path()).0.is_empty());
+        assert!(WorkflowYamlSource::try_from(fifo.as_path()).is_err());
+        assert!(WorkflowYamlSource::try_from(link.as_path()).is_err());
 
         let (tx, rx) = mpsc::channel();
         let cancel = Arc::new(AtomicBool::new(false));
@@ -426,7 +429,7 @@ mod tests {
     fn pump_stream_logs_bounds_newline_free_chunks() {
         let (tx, rx) = mpsc::channel();
         let payload = vec![b'a'; MAX_LOG_LINE_BYTES * 2 + 123];
-        Host::pump_stream_logs(std::io::Cursor::new(payload), "job", &tx, None);
+        let _ = StreamLogPump::from((std::io::Cursor::new(payload), "job", &tx, None));
         drop(tx);
         let logs: Vec<String> = rx
             .into_iter()

@@ -7,7 +7,7 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
 };
 
-use crate::platform::{Platform, VmPlatform};
+use crate::platform::{CancellableProcessExit, FileDevIno};
 use crate::storage::fs::RegularFile;
 
 #[derive(Clone)]
@@ -88,7 +88,10 @@ impl<'a> Preparation<'a> {
         }
         if let Some((path, previous)) = &self.stop {
             let current = RegularFile::new(path).dev_ino()?;
-            let previous = previous.as_ref().map(Platform::file_dev_ino).transpose()?;
+            let previous = previous
+                .as_ref()
+                .map(|file| FileDevIno::try_from(file).map(|dev_ino| dev_ino.0))
+                .transpose()?;
             if current != previous {
                 return Err(io::Error::new(
                     io::ErrorKind::Interrupted,
@@ -100,6 +103,6 @@ impl<'a> Preparation<'a> {
     }
 
     pub(crate) fn run(&self, command: &mut Command) -> io::Result<ExitStatus> {
-        Platform::run_cancellable(command, || self.check())
+        CancellableProcessExit::try_from((command, || self.check())).map(|exit| exit.0)
     }
 }

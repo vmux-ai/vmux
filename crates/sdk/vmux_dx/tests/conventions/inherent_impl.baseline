@@ -1277,8 +1277,6 @@ crates/product/feature/vmux_vault/src/host/sync/inspect.rs|VaultRepoPath|1
 crates/product/feature/vmux_vault/src/host/workflow.rs|VaultWorkflow|1
 crates/product/feature/vmux_vault/src/host/workflow.rs|WorkflowHelpers|4
 crates/product/feature/vmux_vault/src/host/workflow.rs|WorkflowNotice|1
-crates/product/feature/vmux_vault/src/platform.rs|LinuxCloudRoots|1
-crates/product/feature/vmux_vault/src/platform.rs|WindowsCloudRoots|1
 crates/product/feature/vmux_vault/src/platform/linux.rs|LinuxCredentialStore|3
 crates/product/feature/vmux_vault/src/platform/linux.rs|LinuxKeyringProcess|1
 crates/product/feature/vmux_vault/src/platform/windows.rs|WideNullString|3

@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::connection::{ConnectionIssue, ConnectionPlugin};
 use crate::control::ControlPlugin;
-use crate::platform::{Platform, VmPlatform};
+use crate::platform::MachineCommand;
 use crate::process::{Lease, Process, ProcessVmEnv, VmEnvConfig};
 use crate::storage::fs::{LocalCommand, ProcessFs};
 use crate::{Settings, SettingsIo, SettingsPaths};
@@ -270,7 +270,12 @@ fn launch(
         let machine = ProcessFs::new(&settings.directory)
             .named_helper(&launcher.0, " - Linux")
             .and_then(|helper| {
-                let mut command = Platform::machine_command(&helper, settings, &configuration)?;
+                let mut command = MachineCommand::try_from((
+                    helper.as_path(),
+                    settings,
+                    configuration.as_path(),
+                ))?
+                .0;
                 command.env("VMUX_ENGINE_PARENT", std::process::id().to_string());
                 Process::new(&mut command, false)
             });

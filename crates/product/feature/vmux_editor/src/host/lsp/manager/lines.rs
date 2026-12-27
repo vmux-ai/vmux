@@ -9,7 +9,7 @@ use vmux_ecs::event::RefItem;
 use bevy_ecs::prelude::*;
 
 use super::{LspManager, LspPendingRequest, ReqKind};
-use crate::platform::{EditorPlatform, Host};
+use crate::platform::BoundedRegularFile;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct LspLine(String);
@@ -40,9 +40,9 @@ impl LspLine {
     const MAX_PREVIEW_FILE_BYTES: u64 = 2 * 1024 * 1024;
 
     pub(crate) fn read(path: &Path, line: u32) -> Self {
-        let Some(content) = Host::read_bounded_regular(path, Self::MAX_PREVIEW_FILE_BYTES)
+        let Some(content) = BoundedRegularFile::try_from((path, Self::MAX_PREVIEW_FILE_BYTES))
             .ok()
-            .flatten()
+            .and_then(|file| file.0)
             .and_then(|bytes| String::from_utf8(bytes).ok())
         else {
             return Self::default();
@@ -62,9 +62,9 @@ impl LspLine {
         line: u32,
     ) -> Self {
         let content = cache.entry(path.to_path_buf()).or_insert_with(|| {
-            Host::read_bounded_regular(path, Self::MAX_PREVIEW_FILE_BYTES)
+            BoundedRegularFile::try_from((path, Self::MAX_PREVIEW_FILE_BYTES))
                 .ok()
-                .flatten()
+                .and_then(|file| file.0)
                 .and_then(|bytes| String::from_utf8(bytes).ok())
         });
         let Some(text) = content.as_deref() else {

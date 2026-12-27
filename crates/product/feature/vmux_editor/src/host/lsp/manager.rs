@@ -20,7 +20,7 @@ use crate::lsp::client::ServerClient;
 use crate::lsp::registry::ServerSpec;
 use crate::lsp::server_request::ServerInputSender;
 use crate::lsp::{LintDiagnosticsSender, LspDiagnosticsSender, OpenDoc, ServerKey};
-use crate::platform::{EditorPlatform, Host};
+use crate::platform::PlatformEditorPlugin;
 
 pub use lines::LspFolds;
 pub(crate) use lines::LspLine;
@@ -57,10 +57,8 @@ struct DiagnosticsSet;
 
 impl Plugin for ManagerPlugin {
     fn build(&self, app: &mut App) {
-        if !app.world().contains_resource::<LspEnvConfig>() {
-            app.insert_resource(Host::read_env_config());
-        }
         app.add_plugins((
+            PlatformEditorPlugin,
             BlockingTaskPlugin::<ServerStartOutcome>::default(),
             lifecycle::ServersPlugin,
             dispatch::RequestsPlugin,

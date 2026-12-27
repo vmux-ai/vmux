@@ -7,77 +7,114 @@ use std::os::unix::process::CommandExt;
 #[cfg(feature = "host")]
 use std::path::Path;
 #[cfg(feature = "service")]
-use std::path::PathBuf;
-#[cfg(feature = "service")]
 use std::process::Command;
 #[cfg(feature = "host")]
 use std::time::UNIX_EPOCH;
 
-use super::AcpPlatform;
+use super::PathSeparator;
+#[cfg(all(feature = "service", not(target_os = "macos")))]
+use super::TerminalSandboxSpec;
 #[cfg(feature = "service")]
+use super::{AgentCommand, AgentProcessGroup};
+#[cfg(all(feature = "host", not(target_os = "macos")))]
+use super::{CredentialPresence, CredentialRead, CredentialStorageSupport, CredentialWrite};
+#[cfg(feature = "host")]
+use super::{FileIdentity, RegularReadonlyFlags};
+#[cfg(all(feature = "service", not(target_os = "macos")))]
 use crate::acp::transport::sandbox::{SandboxFailure, SandboxWrapped};
 
-pub(crate) struct Host;
-
-impl AcpPlatform for Host {
-    fn path_separator() -> char {
-        ':'
+impl From<()> for PathSeparator {
+    fn from((): ()) -> Self {
+        Self(':')
     }
+}
 
-    #[cfg(feature = "service")]
-    fn configure_agent_process_group(command: &mut Command) {
+#[cfg(feature = "service")]
+impl From<&mut Command> for AgentProcessGroup {
+    fn from(command: &mut Command) -> Self {
         command.process_group(0);
+        Self(())
     }
+}
 
-    #[cfg(feature = "service")]
-    fn wrap_terminal_sandbox(
-        _writable_roots: &[PathBuf],
-        command: String,
-        args: Vec<String>,
-    ) -> Result<SandboxWrapped, SandboxFailure> {
-        Ok(SandboxWrapped { command, args })
+#[cfg(feature = "service")]
+impl From<(&str, &[String], &[(String, String)])> for AgentCommand {
+    fn from((program, args, env): (&str, &[String], &[(String, String)])) -> Self {
+        let _ = env;
+        let mut command = Command::new(program);
+        command.args(args);
+        Self(command)
     }
+}
 
-    #[cfg(feature = "host")]
-    fn apply_regular_readonly_flags(options: &mut OpenOptions) {
+#[cfg(all(feature = "service", not(target_os = "macos")))]
+impl TryFrom<TerminalSandboxSpec<'_>> for SandboxWrapped {
+    type Error = SandboxFailure;
+
+    fn try_from(spec: TerminalSandboxSpec<'_>) -> Result<Self, SandboxFailure> {
+        let _ = spec.writable_roots;
+        Ok(Self {
+            command: spec.command,
+            args: spec.args,
+        })
+    }
+}
+
+#[cfg(feature = "host")]
+impl From<&mut OpenOptions> for RegularReadonlyFlags {
+    fn from(options: &mut OpenOptions) -> Self {
         options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+        Self(())
     }
+}
 
-    #[cfg(feature = "host")]
-    fn file_identity(path: &Path, metadata: &Metadata) -> Result<String, String> {
+#[cfg(feature = "host")]
+impl TryFrom<(&Path, &Metadata)> for FileIdentity {
+    type Error = String;
+
+    fn try_from((path, metadata): (&Path, &Metadata)) -> Result<Self, String> {
         let _ = path;
         let created = metadata
             .created()
             .ok()
             .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
             .map(|time| time.as_nanos());
-        Ok(format!(
+        Ok(Self(format!(
             "unix:{}:{}:{created:?}",
             metadata.dev(),
             metadata.ino()
-        ))
+        )))
     }
+}
 
-    #[cfg(feature = "host")]
-    fn supports_credential_storage() -> bool {
-        false
+#[cfg(all(feature = "host", not(target_os = "macos")))]
+impl From<()> for CredentialStorageSupport {
+    fn from((): ()) -> Self {
+        Self(false)
     }
+}
 
-    #[cfg(feature = "host")]
-    fn has_credential(_variable: &str) -> bool {
-        false
+#[cfg(all(feature = "host", not(target_os = "macos")))]
+impl From<&str> for CredentialPresence {
+    fn from(_variable: &str) -> Self {
+        Self(false)
     }
+}
 
-    #[cfg(feature = "host")]
-    fn read_credential(
-        _application_data: &Path,
-        _variable: &str,
-    ) -> Result<Option<String>, String> {
-        Ok(None)
+#[cfg(all(feature = "host", not(target_os = "macos")))]
+impl TryFrom<(&Path, &str)> for CredentialRead {
+    type Error = String;
+
+    fn try_from((_application_data, _variable): (&Path, &str)) -> Result<Self, String> {
+        Ok(Self(None))
     }
+}
 
-    #[cfg(feature = "host")]
-    fn write_credential(_variable: &str, _value: &[u8]) -> Result<(), String> {
+#[cfg(all(feature = "host", not(target_os = "macos")))]
+impl TryFrom<(&str, &[u8])> for CredentialWrite {
+    type Error = String;
+
+    fn try_from((_variable, _value): (&str, &[u8])) -> Result<Self, String> {
         Err("credential storage is not supported on this platform".into())
     }
 }
