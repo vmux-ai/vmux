@@ -10,7 +10,12 @@ use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
 use std::os::windows::io::AsRawHandle;
 use std::path::Path;
 
-use super::ArtifactPlatform;
+use super::{
+    ArchiveModeSet, ArchiveSymlinkCreated, BinLinkStaged, RegularNonReparse,
+    RegularReadFlagsApplied, SameFileVerified, StagedBinReplaced,
+};
+#[cfg(feature = "jobs")]
+use super::{CopiedBinMatched, ExecutableMarked};
 use crate::platform::win32_spec::{
     ATOMIC_REPLACE_FLAGS, ByHandleFileInformation, ERROR_PRIVILEGE_NOT_HELD,
     FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_OPEN_REPARSE_POINT, Win32ArchiveMode,
@@ -64,21 +69,28 @@ impl TryFrom<FileHandleIdentity<'_>> for Win32FileIdentity {
     }
 }
 
-pub(crate) struct Host;
-
-impl ArtifactPlatform for Host {
-    fn apply_regular_read_flags(options: &mut OpenOptions) {
+impl From<&mut OpenOptions> for RegularReadFlagsApplied {
+    fn from(options: &mut OpenOptions) -> Self {
         options.custom_flags(FILE_FLAG_OPEN_REPARSE_POINT);
+        Self(())
     }
+}
 
-    fn is_regular_non_reparse(metadata: &Metadata) -> bool {
+impl From<&Metadata> for RegularNonReparse {
+    fn from(metadata: &Metadata) -> Self {
         let kind = metadata.file_type();
-        kind.is_file()
-            && !kind.is_symlink()
-            && (metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT == 0)
+        Self(
+            kind.is_file()
+                && !kind.is_symlink()
+                && (metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT == 0),
+        )
     }
+}
 
-    fn create_archive_symlink(target: &Path, link: &Path) -> Result<(), String> {
+impl TryFrom<(&Path, &Path)> for ArchiveSymlinkCreated {
+    type Error = String;
+
+    fn try_from((target, link): (&Path, &Path)) -> Result<Self, Self::Error> {
         let resolved = match link.parent() {
             Some(parent) => parent.join(target),
             None => target.to_path_buf(),
@@ -90,24 +102,28 @@ impl ArtifactPlatform for Host {
             std::os::windows::fs::symlink_file(target, link)
         };
         match outcome {
-            Ok(()) => Ok(()),
+            Ok(()) => Ok(Self(())),
             Err(error) if !is_dir && error.raw_os_error() == Some(ERROR_PRIVILEGE_NOT_HELD) => {
                 let meta = std::fs::symlink_metadata(&resolved)
                     .map_err(|copy_err| copy_err.to_string())?;
-                if !Self::is_regular_non_reparse(&meta) {
+                if !RegularNonReparse::from(&meta).0 {
                     return Err(error.to_string());
                 }
                 std::fs::copy(&resolved, link)
-                    .map(|_| ())
+                    .map(|_| Self(()))
                     .map_err(|copy_err| copy_err.to_string())
             }
             Err(error) => Err(error.to_string()),
         }
     }
+}
 
-    fn set_archive_mode(path: &Path, mode: u32) -> Result<(), String> {
+impl TryFrom<(&Path, u32)> for ArchiveModeSet {
+    type Error = String;
+
+    fn try_from((path, mode): (&Path, u32)) -> Result<Self, Self::Error> {
         let metadata = std::fs::symlink_metadata(path).map_err(|error| error.to_string())?;
-        if !Self::is_regular_non_reparse(&metadata) {
+        if !RegularNonReparse::from(&metadata).0 {
             return Err("archive output must be a regular non-reparse file".to_string());
         }
         if Win32ArchiveMode::new(mode).should_clear_readonly() {
@@ -117,10 +133,14 @@ impl ArtifactPlatform for Host {
                 std::fs::set_permissions(path, permissions).map_err(|error| error.to_string())?;
             }
         }
-        Ok(())
+        Ok(Self(()))
     }
+}
 
-    fn verify_same_file(first: &File, second: &File) -> Result<(), String> {
+impl TryFrom<(&File, &File)> for SameFileVerified {
+    type Error = String;
+
+    fn try_from((first, second): (&File, &File)) -> Result<Self, Self::Error> {
         let first_id = Win32FileIdentity::try_from(FileHandleIdentity(first))
             .map_err(|error| error.to_string())?;
         let second_id = Win32FileIdentity::try_from(FileHandleIdentity(second))
@@ -128,12 +148,16 @@ impl ArtifactPlatform for Host {
         if !first_id.matches_same_file(&second_id) {
             return Err("archive file changed during extraction".to_string());
         }
-        Ok(())
+        Ok(Self(()))
     }
+}
 
-    #[cfg(feature = "jobs")]
-    fn make_executable(path: &Path, metadata: &Metadata) -> Result<(), String> {
-        if !Self::is_regular_non_reparse(metadata) {
+#[cfg(feature = "jobs")]
+impl TryFrom<(&Path, &Metadata)> for ExecutableMarked {
+    type Error = String;
+
+    fn try_from((path, metadata): (&Path, &Metadata)) -> Result<Self, Self::Error> {
+        if !RegularNonReparse::from(metadata).0 {
             return Err("package executable must be a regular non-reparse file".to_string());
         }
         let mut permissions = metadata.permissions();
@@ -141,25 +165,33 @@ impl ArtifactPlatform for Host {
             permissions.set_readonly(false);
             std::fs::set_permissions(path, permissions).map_err(|error| error.to_string())?;
         }
-        Ok(())
+        Ok(Self(()))
     }
+}
 
-    fn stage_bin_link(target: &Path, temporary: &Path) -> io::Result<()> {
+impl TryFrom<(&Path, &Path)> for BinLinkStaged {
+    type Error = io::Error;
+
+    fn try_from((target, temporary): (&Path, &Path)) -> io::Result<Self> {
         let metadata = std::fs::symlink_metadata(target)?;
-        if !Self::is_regular_non_reparse(&metadata) {
+        if !RegularNonReparse::from(&metadata).0 {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
                 "package binary must be a regular non-reparse file",
             ));
         }
         if std::fs::hard_link(target, temporary).is_ok() {
-            return Ok(());
+            return Ok(Self(()));
         }
         std::fs::copy(target, temporary)?;
-        Ok(())
+        Ok(Self(()))
     }
+}
 
-    fn replace_staged_bin(temporary: &Path, link: &Path) -> io::Result<()> {
+impl TryFrom<(&Path, &Path)> for StagedBinReplaced {
+    type Error = io::Error;
+
+    fn try_from((temporary, link): (&Path, &Path)) -> io::Result<Self> {
         let source = WideNullString::try_from(temporary.as_os_str())?;
         let destination = WideNullString::try_from(link.as_os_str())?;
         let ok = unsafe {
@@ -172,52 +204,54 @@ impl ArtifactPlatform for Host {
         if ok == 0 {
             return Err(io::Error::last_os_error());
         }
-        Ok(())
+        Ok(Self(()))
     }
+}
 
-    #[cfg(feature = "jobs")]
-    fn matches_copied_bin(path: &Path, expected: &Path, metadata: &Metadata) -> bool {
-        if !Self::is_regular_non_reparse(metadata) {
-            return false;
+#[cfg(feature = "jobs")]
+impl From<(&Path, &Path, &Metadata)> for CopiedBinMatched {
+    fn from((path, expected, metadata): (&Path, &Path, &Metadata)) -> Self {
+        if !RegularNonReparse::from(metadata).0 {
+            return Self(false);
         }
         let Ok(exp) = std::fs::symlink_metadata(expected) else {
-            return false;
+            return Self(false);
         };
-        if !Self::is_regular_non_reparse(&exp) || exp.len() != metadata.len() {
-            return false;
+        if !RegularNonReparse::from(&exp).0 || exp.len() != metadata.len() {
+            return Self(false);
         }
         let mut a_opts = OpenOptions::new();
         a_opts.read(true);
-        Self::apply_regular_read_flags(&mut a_opts);
+        let _ = RegularReadFlagsApplied::from(&mut a_opts);
         let Ok(mut a) = a_opts.open(path) else {
-            return false;
+            return Self(false);
         };
         let mut b_opts = OpenOptions::new();
         b_opts.read(true);
-        Self::apply_regular_read_flags(&mut b_opts);
+        let _ = RegularReadFlagsApplied::from(&mut b_opts);
         let Ok(mut b) = b_opts.open(expected) else {
-            return false;
+            return Self(false);
         };
         if let (Ok(id_a), Ok(id_b)) = (
             Win32FileIdentity::try_from(FileHandleIdentity(&a)),
             Win32FileIdentity::try_from(FileHandleIdentity(&b)),
         ) && id_a.matches_same_file(&id_b)
         {
-            return true;
+            return Self(true);
         }
         let (mut buf_a, mut buf_b) = ([0u8; 8192], [0u8; 8192]);
         loop {
             let Ok(n) = a.read(&mut buf_a) else {
-                return false;
+                return Self(false);
             };
             let Ok(m) = b.read(&mut buf_b) else {
-                return false;
+                return Self(false);
             };
             if n != m || buf_a[..n] != buf_b[..m] {
-                return false;
+                return Self(false);
             }
             if n == 0 {
-                return true;
+                return Self(true);
             }
         }
     }

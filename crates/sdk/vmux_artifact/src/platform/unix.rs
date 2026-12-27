@@ -3,52 +3,89 @@ use std::io;
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::Path;
 
-use super::ArtifactPlatform;
+use super::{
+    ArchiveModeSet, ArchiveSymlinkCreated, BinLinkStaged, RegularNonReparse,
+    RegularReadFlagsApplied, SameFileVerified, StagedBinReplaced,
+};
+#[cfg(feature = "jobs")]
+use super::{CopiedBinMatched, ExecutableMarked};
 
-pub(crate) struct Host;
-
-impl ArtifactPlatform for Host {
-    fn apply_regular_read_flags(options: &mut OpenOptions) {
+impl From<&mut OpenOptions> for RegularReadFlagsApplied {
+    fn from(options: &mut OpenOptions) -> Self {
         options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+        Self(())
     }
+}
 
-    fn is_regular_non_reparse(metadata: &Metadata) -> bool {
+impl From<&Metadata> for RegularNonReparse {
+    fn from(metadata: &Metadata) -> Self {
         let kind = metadata.file_type();
-        kind.is_file() && !kind.is_symlink()
+        Self(kind.is_file() && !kind.is_symlink())
     }
+}
 
-    fn create_archive_symlink(target: &Path, link: &Path) -> Result<(), String> {
-        std::os::unix::fs::symlink(target, link).map_err(|error| error.to_string())
+impl TryFrom<(&Path, &Path)> for ArchiveSymlinkCreated {
+    type Error = String;
+
+    fn try_from((target, link): (&Path, &Path)) -> Result<Self, Self::Error> {
+        std::os::unix::fs::symlink(target, link).map_err(|error| error.to_string())?;
+        Ok(Self(()))
     }
+}
 
-    fn set_archive_mode(path: &Path, mode: u32) -> Result<(), String> {
-        vmux_path::SecurePath::set_mode(path, mode & 0o777).map_err(|error| error.to_string())
+impl TryFrom<(&Path, u32)> for ArchiveModeSet {
+    type Error = String;
+
+    fn try_from((path, mode): (&Path, u32)) -> Result<Self, Self::Error> {
+        vmux_path::SecurePath::set_mode(path, mode & 0o777).map_err(|error| error.to_string())?;
+        Ok(Self(()))
     }
+}
 
-    fn verify_same_file(first: &File, second: &File) -> Result<(), String> {
+impl TryFrom<(&File, &File)> for SameFileVerified {
+    type Error = String;
+
+    fn try_from((first, second): (&File, &File)) -> Result<Self, Self::Error> {
         let first = first.metadata().map_err(|error| error.to_string())?;
         let second = second.metadata().map_err(|error| error.to_string())?;
         if first.dev() != second.dev() || first.ino() != second.ino() {
             return Err("archive file changed during extraction".to_string());
         }
-        Ok(())
+        Ok(Self(()))
     }
+}
 
-    #[cfg(feature = "jobs")]
-    fn make_executable(path: &Path, _metadata: &Metadata) -> Result<(), String> {
-        vmux_path::SecurePath::set_mode(path, 0o755).map_err(|error| error.to_string())
+#[cfg(feature = "jobs")]
+impl TryFrom<(&Path, &Metadata)> for ExecutableMarked {
+    type Error = String;
+
+    fn try_from((path, _metadata): (&Path, &Metadata)) -> Result<Self, Self::Error> {
+        vmux_path::SecurePath::set_mode(path, 0o755).map_err(|error| error.to_string())?;
+        Ok(Self(()))
     }
+}
 
-    fn stage_bin_link(target: &Path, temporary: &Path) -> io::Result<()> {
-        std::os::unix::fs::symlink(target, temporary)
+impl TryFrom<(&Path, &Path)> for BinLinkStaged {
+    type Error = io::Error;
+
+    fn try_from((target, temporary): (&Path, &Path)) -> io::Result<Self> {
+        std::os::unix::fs::symlink(target, temporary)?;
+        Ok(Self(()))
     }
+}
 
-    fn replace_staged_bin(temporary: &Path, link: &Path) -> io::Result<()> {
-        std::fs::rename(temporary, link)
+impl TryFrom<(&Path, &Path)> for StagedBinReplaced {
+    type Error = io::Error;
+
+    fn try_from((temporary, link): (&Path, &Path)) -> io::Result<Self> {
+        std::fs::rename(temporary, link)?;
+        Ok(Self(()))
     }
+}
 
-    #[cfg(feature = "jobs")]
-    fn matches_copied_bin(_path: &Path, _expected: &Path, _metadata: &Metadata) -> bool {
-        false
+#[cfg(feature = "jobs")]
+impl From<(&Path, &Path, &Metadata)> for CopiedBinMatched {
+    fn from((_path, _expected, _metadata): (&Path, &Path, &Metadata)) -> Self {
+        Self(false)
     }
 }

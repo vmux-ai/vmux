@@ -1,10 +1,38 @@
-use super::NotifyPlatform;
-use crate::dispatch::DeliverNotificationJob;
+use bevy_app::{App, Plugin, Update};
+use bevy_ecs::prelude::*;
+use vmux_ecs::{Operation, OperationState};
+use vmux_job::{BlockingSubmit, BlockingTaskRunning, JobSet, Lane};
 
-pub(crate) struct Platform;
+use crate::dispatch::{DeliverNotificationJob, DeliveryOutcome};
 
-impl NotifyPlatform for Platform {
-    fn deliver(job: &DeliverNotificationJob) -> Result<(), String> {
+pub(crate) struct PlatformNotifyPlugin;
+
+impl Plugin for PlatformNotifyPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(
+            Update,
+            submit
+                .in_set(JobSet::Submit)
+                .run_if(any_with_component::<DeliverNotificationJob>),
+        );
+    }
+}
+
+fn submit(
+    pending: Query<
+        (Entity, &DeliverNotificationJob, &OperationState),
+        (
+            With<Operation>,
+            Without<BlockingTaskRunning<DeliveryOutcome>>,
+        ),
+    >,
+    mut submit: BlockingSubmit,
+    mut commands: Commands,
+) {
+    for (entity, job, state) in &pending {
+        if !matches!(state, OperationState::Pending | OperationState::Running) {
+            continue;
+        }
         let _ = (
             &job.title,
             &job.body,
@@ -12,6 +40,15 @@ impl NotifyPlatform for Platform {
             job.urgency,
             job.silent,
         );
-        Err("native desktop notifications are not supported on this platform".to_string())
+        if submit.spawn(entity, Lane::Short, || {
+            DeliveryOutcome(Err(
+                "native desktop notifications are not supported on this platform".to_string(),
+            ))
+        }) {
+            commands
+                .entity(entity)
+                .try_remove::<DeliverNotificationJob>()
+                .try_insert(OperationState::Running);
+        }
     }
 }

@@ -1,57 +1,95 @@
 use std::process::Command;
 
-use super::NotifyPlatform;
-use crate::dispatch::DeliverNotificationJob;
+use bevy_app::{App, Plugin, Update};
+use bevy_ecs::prelude::*;
+use vmux_ecs::{Operation, OperationState};
+use vmux_job::{BlockingSubmit, BlockingTaskRunning, JobSet, Lane};
+
+use crate::dispatch::{DeliverNotificationJob, DeliveryOutcome};
 use crate::model::NotificationUrgency;
 
-pub(crate) struct Platform;
+pub(crate) struct PlatformNotifyPlugin;
 
-impl NotifyPlatform for Platform {
-    fn deliver(job: &DeliverNotificationJob) -> Result<(), String> {
-        let statement = match (&job.subtitle, job.silent, job.urgency) {
-            (Some(_), true, _) => {
-                "display notification (item 1 of argv) with title (item 2 of argv) subtitle (item 3 of argv)"
-            }
-            (Some(_), false, NotificationUrgency::Critical) => {
-                "display notification (item 1 of argv) with title (item 2 of argv) subtitle (item 3 of argv) sound name \"Basso\""
-            }
-            (Some(_), false, NotificationUrgency::Low | NotificationUrgency::Normal) => {
-                "display notification (item 1 of argv) with title (item 2 of argv) subtitle (item 3 of argv) sound name \"default\""
-            }
-            (None, true, _) => "display notification (item 1 of argv) with title (item 2 of argv)",
-            (None, false, NotificationUrgency::Critical) => {
-                "display notification (item 1 of argv) with title (item 2 of argv) sound name \"Basso\""
-            }
-            (None, false, NotificationUrgency::Low | NotificationUrgency::Normal) => {
-                "display notification (item 1 of argv) with title (item 2 of argv) sound name \"default\""
-            }
-        };
-        let mut command = Command::new("osascript");
-        command
-            .arg("-e")
-            .arg("on run argv")
-            .arg("-e")
-            .arg(statement)
-            .arg("-e")
-            .arg("end run")
-            .arg("--")
-            .arg(&job.body)
-            .arg(&job.title);
-        if let Some(subtitle) = &job.subtitle {
-            command.arg(subtitle);
+impl Plugin for PlatformNotifyPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(
+            Update,
+            submit
+                .in_set(JobSet::Submit)
+                .run_if(any_with_component::<DeliverNotificationJob>),
+        );
+    }
+}
+
+fn submit(
+    pending: Query<
+        (Entity, &DeliverNotificationJob, &OperationState),
+        (
+            With<Operation>,
+            Without<BlockingTaskRunning<DeliveryOutcome>>,
+        ),
+    >,
+    mut submit: BlockingSubmit,
+    mut commands: Commands,
+) {
+    for (entity, job, state) in &pending {
+        if !matches!(state, OperationState::Pending | OperationState::Running) {
+            continue;
         }
-        let output = command
-            .output()
-            .map_err(|error| format!("failed to invoke osascript: {error}"))?;
-        if output.status.success() {
-            Ok(())
-        } else {
-            let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
-            if stderr.is_empty() {
-                Err(format!("osascript exited with status {}", output.status))
-            } else {
-                Err(format!("osascript failed: {stderr}"))
+        let job = job.clone();
+        if submit.spawn(entity, Lane::Short, move || {
+            let statement = match (&job.subtitle, job.silent, job.urgency) {
+                (Some(_), true, _) => {
+                    "display notification (item 1 of argv) with title (item 2 of argv) subtitle (item 3 of argv)"
+                }
+                (Some(_), false, NotificationUrgency::Critical) => {
+                    "display notification (item 1 of argv) with title (item 2 of argv) subtitle (item 3 of argv) sound name \"Basso\""
+                }
+                (Some(_), false, NotificationUrgency::Low | NotificationUrgency::Normal) => {
+                    "display notification (item 1 of argv) with title (item 2 of argv) subtitle (item 3 of argv) sound name \"default\""
+                }
+                (None, true, _) => {
+                    "display notification (item 1 of argv) with title (item 2 of argv)"
+                }
+                (None, false, NotificationUrgency::Critical) => {
+                    "display notification (item 1 of argv) with title (item 2 of argv) sound name \"Basso\""
+                }
+                (None, false, NotificationUrgency::Low | NotificationUrgency::Normal) => {
+                    "display notification (item 1 of argv) with title (item 2 of argv) sound name \"default\""
+                }
+            };
+            let mut command = Command::new("osascript");
+            command
+                .arg("-e")
+                .arg("on run argv")
+                .arg("-e")
+                .arg(statement)
+                .arg("-e")
+                .arg("end run")
+                .arg("--")
+                .arg(&job.body)
+                .arg(&job.title);
+            if let Some(subtitle) = &job.subtitle {
+                command.arg(subtitle);
             }
+            let result = match command.output() {
+                Ok(output) if output.status.success() => Ok(()),
+                Ok(output) => {
+                    let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+                    if stderr.is_empty() {
+                        Err(format!("osascript exited with status {}", output.status))
+                    } else {
+                        Err(format!("osascript failed: {stderr}"))
+                    }
+                }
+                Err(error) => Err(format!("failed to invoke osascript: {error}")),
+            };
+            DeliveryOutcome(result)
+        }) {
+            commands
+                .entity(entity)
+                .try_remove::<DeliverNotificationJob>()
+                .try_insert(OperationState::Running);
         }
     }
 }

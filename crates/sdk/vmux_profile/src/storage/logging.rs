@@ -9,7 +9,7 @@ use tracing_subscriber::EnvFilter;
 use vmux_time::{CivilDateTime, Local, WallClock};
 
 use crate::ServicePaths;
-use crate::platform::{Platform, ProfilePlatform};
+use crate::platform::NofollowNonblockApplied;
 
 pub struct RollingLog {
     dir: PathBuf,
@@ -146,7 +146,7 @@ impl PanicHook {
         }
         let mut options = OpenOptions::new();
         options.create(true).append(true);
-        Platform::apply_nofollow_nonblock(&mut options);
+        let _ = NofollowNonblockApplied::from(&mut options);
         if let Ok(mut file) = options.open(file_path)
             && file.metadata().is_ok_and(|metadata| metadata.is_file())
         {

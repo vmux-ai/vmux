@@ -11,7 +11,7 @@ use super::{
     GifPublished, Mp4Published, OpenSubmitted, OutputPaths, ParentPrepared, Phase, RecordingPhase,
     ReservedTemporaryDirectory, Source, StopIntent, StopReceipt, TemporaryOutputs, TerminalOutcome,
 };
-use crate::platform::{CapturePlatform, Host};
+use crate::platform::ReplacedFile;
 use crate::recording::ports::CaptureHandle;
 use crate::recording::{CaptureRecordingStopResponse, CapturedRecording};
 
@@ -122,8 +122,8 @@ fn publish_mp4(
                 .insert(Failure("recording source was retired".into()));
             continue;
         }
-        match Host::replace_file(&temporary.mp4, &paths.mp4) {
-            Ok(()) => {
+        match ReplacedFile::try_from((temporary.mp4.as_path(), paths.mp4.as_path())) {
+            Ok(_) => {
                 commands.entity(entity).insert(Mp4Published);
             }
             Err(error) => {
@@ -161,11 +161,13 @@ fn publish_gif(
             continue;
         }
         let result = match (&temporary.gif, &paths.gif) {
-            (Some(source), Some(target)) => match Host::replace_file(source, target) {
-                Ok(()) => Ok(true),
-                Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
-                Err(error) => Err(error),
-            },
+            (Some(source), Some(target)) => {
+                match ReplacedFile::try_from((source.as_path(), target.as_path())) {
+                    Ok(_) => Ok(true),
+                    Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
+                    Err(error) => Err(error),
+                }
+            }
             _ => Ok(false),
         };
         match result {

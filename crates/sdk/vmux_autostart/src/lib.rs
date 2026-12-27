@@ -17,8 +17,6 @@ pub use codec::{
     WindowsRunEntry,
 };
 
-use platform::{AutostartPlatform, Host};
-
 mod codec;
 mod platform;
 
@@ -27,11 +25,6 @@ pub struct AutostartPlugin;
 
 impl Plugin for AutostartPlugin {
     fn build(&self, app: &mut App) {
-        if !app.world().contains_resource::<AutostartEnvConfig>() {
-            app.insert_resource(AutostartEnvConfig {
-                default_root: Host::default_root(),
-            });
-        }
         app.init_resource::<AutostartBackend>()
             .add_message::<EnableAutostartRequest>()
             .add_message::<DisableAutostartRequest>()
@@ -47,9 +40,10 @@ impl Plugin for AutostartPlugin {
                 )
                     .chain(),
             )
-            .add_systems(Update, enable.in_set(AutostartSet::Enable))
-            .add_systems(Update, disable.in_set(AutostartSet::Disable))
-            .add_systems(Update, query.in_set(AutostartSet::Query));
+            .add_plugins(platform::PlatformAutostartPlugin)
+            .add_systems(Update, enable_memory.in_set(AutostartSet::Enable))
+            .add_systems(Update, disable_memory.in_set(AutostartSet::Disable))
+            .add_systems(Update, query_memory.in_set(AutostartSet::Query));
         if app
             .world_mut()
             .query_filtered::<Entity, With<AutostartConfig>>()
@@ -189,34 +183,23 @@ pub struct SecondInstanceArgsReceived {
     pub cwd: Option<PathBuf>,
 }
 
-fn enable(
+fn enable_memory(
     mut requests: MessageReader<EnableAutostartRequest>,
     config: Single<&AutostartConfig>,
-    env_config: Res<AutostartEnvConfig>,
     mut backend: ResMut<AutostartBackend>,
     mut status: Single<&mut AutostartStatus>,
     mut changed: MessageWriter<AutostartChanged>,
 ) {
-    if requests.read().count() == 0 {
+    if requests.read().count() == 0 || backend.kind != AutostartBackendKind::Memory {
         return;
     }
-    let config = *config;
-    let outcome = match backend.kind {
-        AutostartBackendKind::Native => Host::enable(config, env_config.default_root.as_deref()),
-        AutostartBackendKind::Directory => match backend.root.as_deref() {
-            Some(root) => Host::enable(config, Some(root)),
-            None => Err(AutostartError::MissingDirectoryRoot),
-        },
-        AutostartBackendKind::Memory => {
-            if let Some(error) = backend.forced_error.clone() {
-                Err(error)
-            } else if let Err(error) = LaunchAgentPlist::try_from(config) {
-                Err(AutostartError::from(error))
-            } else {
-                backend.memory_state = AutostartState::Enabled;
-                Ok(AutostartState::Enabled)
-            }
-        }
+    let outcome = if let Some(error) = backend.forced_error.clone() {
+        Err(error)
+    } else if let Err(error) = LaunchAgentPlist::try_from(*config) {
+        Err(AutostartError::from(error))
+    } else {
+        backend.memory_state = AutostartState::Enabled;
+        Ok(AutostartState::Enabled)
     };
     match outcome {
         Ok(state) => {
@@ -234,34 +217,23 @@ fn enable(
     }
 }
 
-fn disable(
+fn disable_memory(
     mut requests: MessageReader<DisableAutostartRequest>,
     config: Single<&AutostartConfig>,
-    env_config: Res<AutostartEnvConfig>,
     mut backend: ResMut<AutostartBackend>,
     mut status: Single<&mut AutostartStatus>,
     mut changed: MessageWriter<AutostartChanged>,
 ) {
-    if requests.read().count() == 0 {
+    if requests.read().count() == 0 || backend.kind != AutostartBackendKind::Memory {
         return;
     }
-    let config = *config;
-    let outcome = match backend.kind {
-        AutostartBackendKind::Native => Host::disable(config, env_config.default_root.as_deref()),
-        AutostartBackendKind::Directory => match backend.root.as_deref() {
-            Some(root) => Host::disable(config, Some(root)),
-            None => Err(AutostartError::MissingDirectoryRoot),
-        },
-        AutostartBackendKind::Memory => {
-            if let Some(error) = backend.forced_error.clone() {
-                Err(error)
-            } else if let Err(error) = LaunchAgentFileName::try_from(config) {
-                Err(AutostartError::from(error))
-            } else {
-                backend.memory_state = AutostartState::Disabled;
-                Ok(AutostartState::Disabled)
-            }
-        }
+    let outcome = if let Some(error) = backend.forced_error.clone() {
+        Err(error)
+    } else if let Err(error) = LaunchAgentFileName::try_from(*config) {
+        Err(AutostartError::from(error))
+    } else {
+        backend.memory_state = AutostartState::Disabled;
+        Ok(AutostartState::Disabled)
     };
     match outcome {
         Ok(state) => {
@@ -279,33 +251,22 @@ fn disable(
     }
 }
 
-fn query(
+fn query_memory(
     mut requests: MessageReader<QueryAutostartRequest>,
     config: Single<&AutostartConfig>,
-    env_config: Res<AutostartEnvConfig>,
     backend: Res<AutostartBackend>,
     mut status: Single<&mut AutostartStatus>,
     mut changed: MessageWriter<AutostartChanged>,
 ) {
-    if requests.read().count() == 0 {
+    if requests.read().count() == 0 || backend.kind != AutostartBackendKind::Memory {
         return;
     }
-    let config = *config;
-    let outcome = match backend.kind {
-        AutostartBackendKind::Native => Host::query(config, env_config.default_root.as_deref()),
-        AutostartBackendKind::Directory => match backend.root.as_deref() {
-            Some(root) => Host::query(config, Some(root)),
-            None => Err(AutostartError::MissingDirectoryRoot),
-        },
-        AutostartBackendKind::Memory => {
-            if let Some(error) = backend.forced_error.clone() {
-                Err(error)
-            } else if let Err(error) = LaunchAgentFileName::try_from(config) {
-                Err(AutostartError::from(error))
-            } else {
-                Ok(backend.memory_state)
-            }
-        }
+    let outcome = if let Some(error) = backend.forced_error.clone() {
+        Err(error)
+    } else if let Err(error) = LaunchAgentFileName::try_from(*config) {
+        Err(AutostartError::from(error))
+    } else {
+        Ok(backend.memory_state)
     };
     match outcome {
         Ok(state) => {

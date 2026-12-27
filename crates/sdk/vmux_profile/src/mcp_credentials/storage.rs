@@ -1,7 +1,9 @@
 use std::fmt;
 
 use super::McpOauthCredentials;
-use crate::platform::{McpCredentialBackend, McpCredentialPlatform, Platform};
+use crate::platform::{
+    McpAccountLoaded, McpAccountRemoved, McpAccountStored, McpBackendHandle, McpCredentialBackend,
+};
 #[cfg(all(
     any(target_os = "macos", target_os = "linux", target_os = "windows"),
     test
@@ -59,7 +61,7 @@ pub struct McpCredentialStorage {
 impl McpCredentialStorage {
     pub fn at(profile: Profile, paths: ProfilePaths) -> Self {
         Self {
-            backend: Platform::create_backend(&paths),
+            backend: McpBackendHandle::from(&paths).0,
             profile,
             paths,
         }
@@ -85,7 +87,8 @@ impl McpCredentialStorage {
         &self,
         server: &str,
     ) -> Result<Option<McpOauthCredentials>, McpCredentialStorageError> {
-        Platform::load_account(&self.backend, &self.paths, &self.account(server))
+        McpAccountLoaded::try_from((&self.backend, &self.paths, self.account(server).as_str()))
+            .map(|loaded| loaded.0)
     }
 
     pub fn store(
@@ -95,11 +98,18 @@ impl McpCredentialStorage {
     ) -> Result<(), McpCredentialStorageError> {
         let bytes = serde_json::to_vec(credentials)
             .map_err(|error| McpCredentialStorageError::Encoding(error.to_string()))?;
-        Platform::store_account(&self.backend, &self.paths, &self.account(server), &bytes)
+        McpAccountStored::try_from((
+            &self.backend,
+            &self.paths,
+            self.account(server).as_str(),
+            bytes.as_slice(),
+        ))
+        .map(|_| ())
     }
 
     pub fn remove(&self, server: &str) -> Result<(), McpCredentialStorageError> {
-        Platform::remove_account(&self.backend, &self.paths, &self.account(server))
+        McpAccountRemoved::try_from((&self.backend, &self.paths, self.account(server).as_str()))
+            .map(|_| ())
     }
 
     fn account(&self, server: &str) -> String {

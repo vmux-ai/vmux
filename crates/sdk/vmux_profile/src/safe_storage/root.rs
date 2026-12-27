@@ -2,7 +2,10 @@ use ring::rand::SecureRandom;
 use zeroize::Zeroizing;
 
 use super::{ROOT_KEY_LENGTH, RootKey, SafeStorageContext, SafeStorageError};
-use crate::platform::{Platform, ProfilePlatform};
+use crate::platform::{
+    DirectoryHasEntries, RootLock, SafeStorageRootData, SafeStorageRootExistsSilently,
+    SafeStorageRootWritten,
+};
 
 const ROOT_HEADER: &[u8] = b"vmux-safe-storage-root-v1\0";
 const STATE_VERSION: &[u8] = b"1\n";
@@ -45,7 +48,7 @@ impl RootKeyStore {
         if let Some(key) = cached.as_ref() {
             return Ok(key.duplicate());
         }
-        let _io = Platform::acquire_root_lock(self.context.directory())?;
+        let _io = RootLock::try_from(self.context.directory())?.0;
         if let Some(payload) = self.read_root(false)? {
             let key = RootKey::try_from(payload.as_slice())?;
             SafeStorageState::new(&self.context).write()?;
@@ -78,7 +81,7 @@ impl RootKeyStore {
         if let Some(key) = cached.as_ref() {
             return Ok(Some(key.duplicate()));
         }
-        let _io = Platform::acquire_root_lock(self.context.directory())?;
+        let _io = RootLock::try_from(self.context.directory())?.0;
         let Some(payload) = self.read_root(true)? else {
             if self.root_exists_silently() {
                 return Ok(None);
@@ -98,7 +101,7 @@ impl RootKeyStore {
         if let Some(fixture) = &self.context.access.root_fixture {
             return fixture.exists_silently();
         }
-        Platform::safe_storage_root_exists_silently()
+        SafeStorageRootExistsSilently::from(()).0
     }
 
     fn read_root(&self, silent: bool) -> Result<Option<Zeroizing<Vec<u8>>>, SafeStorageError> {
@@ -106,7 +109,7 @@ impl RootKeyStore {
         if let Some(fixture) = &self.context.access.root_fixture {
             return fixture.read(silent);
         }
-        Platform::read_safe_storage_root(&self.context, silent)
+        SafeStorageRootData::try_from((&self.context, silent)).map(|data| data.0)
     }
 
     fn write_root(&self, payload: &[u8]) -> Result<(), SafeStorageError> {
@@ -114,7 +117,7 @@ impl RootKeyStore {
         if let Some(fixture) = &self.context.access.root_fixture {
             return fixture.write(payload);
         }
-        Platform::write_safe_storage_root(&self.context, payload)
+        SafeStorageRootWritten::try_from((&self.context, payload)).map(|_| ())
     }
 
     fn random() -> Result<RootKey, SafeStorageError> {
@@ -169,7 +172,7 @@ impl<'a> SafeStorageState<'a> {
             self.context.directory().join("account"),
             self.context.directory().join("credentials"),
         ] {
-            if Platform::directory_has_entries(&directory) {
+            if DirectoryHasEntries::from(directory.as_path()).0 {
                 return true;
             }
         }

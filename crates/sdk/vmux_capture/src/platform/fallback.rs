@@ -1,20 +1,48 @@
 #[cfg(feature = "screenshots")]
-use std::path::PathBuf;
+use std::sync::Arc;
+
+use bevy_app::{App, Plugin, Update};
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::NonSendMarker;
+#[cfg(feature = "screenshots")]
+use vmux_ecs::JobWake;
+#[cfg(feature = "screenshots")]
+use vmux_ecs::time::TimeWake;
 
 #[cfg(feature = "screenshots")]
-use bevy_ecs::prelude::Entity;
+use super::{ScreenshotDelivered, ScreenshotErrorResponse};
 #[cfg(feature = "screenshots")]
-use crossbeam_channel::Sender;
-
-use crate::platform::CapturePlatform;
+use crate::WakeFn;
 #[cfg(feature = "recording")]
-use crate::recording::ports::{Completion, OpenRequest};
+use crate::recording::lifecycle::{OpenStage, OpenSubmissionOutcome, PendingOpen};
+#[cfg(all(feature = "recording", test))]
+use crate::recording::ports::TestOpenBackend;
 #[cfg(feature = "screenshots")]
-use crate::screenshots::CaptureScreenshotResponse;
-#[cfg(feature = "screenshots")]
-use crate::{CropRect, WakeFn};
+use crate::screenshots::{CaptureScreenshotRequest, ScreenshotBridge, ScreenshotStage};
 
-pub(crate) struct Host;
+#[derive(Default)]
+pub(crate) struct PlatformCapturePlugin {
+    pub(crate) screenshots: bool,
+    pub(crate) recording: bool,
+}
+
+impl Plugin for PlatformCapturePlugin {
+    fn build(&self, app: &mut App) {
+        let _ = (self.screenshots, self.recording);
+        #[cfg(feature = "screenshots")]
+        if self.screenshots {
+            app.add_systems(Update, start_screenshots.in_set(ScreenshotStage::Start));
+        }
+        #[cfg(feature = "recording")]
+        if self.recording {
+            app.add_systems(Update, submit_open_recording.in_set(OpenStage::Submit));
+        }
+    }
+
+    fn is_unique(&self) -> bool {
+        false
+    }
+}
 
 #[cfg(feature = "recording")]
 #[derive(Clone)]
@@ -35,28 +63,56 @@ impl RecordingHandle {
     }
 }
 
-impl CapturePlatform for Host {
-    #[cfg(feature = "screenshots")]
-    fn capture_screenshot(
-        window_entity: Entity,
-        img_w: u32,
-        img_h: u32,
-        crop: Option<CropRect>,
-        request_id: [u8; 16],
-        base_dir: PathBuf,
-        tx: Sender<CaptureScreenshotResponse>,
-        wake: Option<WakeFn>,
-    ) {
-        let _ = (window_entity, img_w, img_h, crop, base_dir);
-        Self::deliver_screenshot(
-            &tx,
-            &wake,
-            Self::screenshot_error(request_id, "screenshots are only supported on macOS"),
+#[cfg(feature = "screenshots")]
+fn start_screenshots(
+    _non_send: NonSendMarker,
+    mut reader: MessageReader<CaptureScreenshotRequest>,
+    bridge: Query<&ScreenshotBridge>,
+    job_wake: Option<Res<JobWake>>,
+    time_wake: Option<Res<TimeWake>>,
+) {
+    let Ok(bridge) = bridge.single() else {
+        return;
+    };
+    let wake = job_wake
+        .map(|wake| wake.0.clone())
+        .or_else(|| time_wake.map(|wake| wake.0.clone()))
+        .map(|waker| Arc::new(move || waker.wake_by_ref()) as WakeFn);
+    for req in reader.read() {
+        let _ = (
+            req.target.window,
+            req.target.size.width,
+            req.target.size.height,
+            req.target.crop,
+            &req.output_dir,
         );
+        let _ = ScreenshotDelivered::from((
+            &bridge.tx,
+            &wake,
+            ScreenshotErrorResponse::from((
+                req.request_id,
+                "screenshots are only supported on macOS",
+            ))
+            .0,
+        ));
     }
+}
 
-    #[cfg(feature = "recording")]
-    fn open_recording(request: OpenRequest, _completion: Completion) -> Result<(), String> {
+#[cfg(feature = "recording")]
+fn submit_open_recording(
+    _non_send: NonSendMarker,
+    #[cfg(test)] test_backend: Option<Res<TestOpenBackend>>,
+    mut requests: Query<(Entity, &mut PendingOpen)>,
+    mut commands: Commands,
+) {
+    #[cfg(test)]
+    if test_backend.is_some() {
+        return;
+    }
+    for (entity, mut pending) in &mut requests {
+        let Some(request) = pending.0.take() else {
+            continue;
+        };
         tracing::debug!(
             attempt = ?request.attempt,
             window = ?request.window,
@@ -73,6 +129,11 @@ impl CapturePlatform for Host {
             temp_gif = ?request.temp_gif,
             "recording is only supported on macOS",
         );
-        Err("recording is only supported on macOS".into())
+        commands
+            .entity(entity)
+            .remove::<PendingOpen>()
+            .insert(OpenSubmissionOutcome(Err(
+                "recording is only supported on macOS".into(),
+            )));
     }
 }

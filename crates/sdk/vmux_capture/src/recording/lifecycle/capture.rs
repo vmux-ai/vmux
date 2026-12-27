@@ -11,11 +11,11 @@ use vmux_ecs::{EntityTarget, OperationBundle, OperationRetained, OperationState}
 use super::control::RecordingControlPlugin;
 use super::{
     Attempt, CaptureStage, CaptureTimeout, CleanupFailure, CurrentAttempt, EncodedDuration,
-    ExitRequested, Failure, FinishSubmitted, OpenSubmitted, Phase, RecordingPhase,
-    ReservedTemporaryDirectory, Source, StartResponded, StopIntent, StopReceipt, TemporaryOutputs,
-    TerminalOutcome, TimedOut,
+    ExitRequested, Failure, FinishSubmitted, OpenStage, OpenSubmissionOutcome, OpenSubmitted,
+    PendingOpen, Phase, RecordingPhase, ReservedTemporaryDirectory, Source, StartResponded,
+    StopIntent, StopReceipt, TemporaryOutputs, TerminalOutcome, TimedOut,
 };
-use crate::platform::{CapturePlatform, Host};
+use crate::platform::PlatformCapturePlugin;
 use crate::recording::ports::{CaptureHandle, CapturePorts, OpenRequest};
 use crate::recording::{
     CaptureRecordingStartRequest, CaptureRecordingStartResponse, CaptureRecordingStopRequest,
@@ -26,42 +26,68 @@ pub(super) struct RecordingCapturePlugin;
 
 impl Plugin for RecordingCapturePlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(RecordingControlPlugin)
-            .configure_sets(
-                Update,
-                (
-                    CaptureStage::Open,
-                    CaptureStage::Control,
-                    CaptureStage::Finish,
-                )
-                    .chain()
-                    .in_set(RecordingPhase::Capture),
+        app.add_plugins((
+            RecordingControlPlugin,
+            PlatformCapturePlugin {
+                screenshots: false,
+                recording: true,
+            },
+        ))
+        .configure_sets(
+            Update,
+            (
+                CaptureStage::Open,
+                CaptureStage::Control,
+                CaptureStage::Finish,
             )
-            .add_systems(
-                Update,
-                (
-                    start,
-                    ApplyDeferred,
-                    open,
-                    receive_opened,
-                    ApplyDeferred,
-                    stop,
-                )
-                    .chain()
-                    .in_set(CaptureStage::Open),
+                .chain()
+                .in_set(RecordingPhase::Capture),
+        )
+        .configure_sets(
+            Update,
+            (
+                OpenStage::Prepare,
+                OpenStage::Submit,
+                OpenStage::Apply,
+                OpenStage::Receive,
+                OpenStage::Stop,
             )
-            .add_systems(
-                Update,
-                (
-                    expire,
-                    ApplyDeferred,
-                    finish,
-                    receive_encoded,
-                    ApplyDeferred,
-                )
-                    .chain()
-                    .in_set(CaptureStage::Finish),
-            );
+                .chain()
+                .in_set(CaptureStage::Open),
+        )
+        .add_systems(
+            Update,
+            (start, ApplyDeferred, prepare_open, ApplyDeferred)
+                .chain()
+                .in_set(OpenStage::Prepare),
+        )
+        .add_systems(
+            Update,
+            (ApplyDeferred, apply_open_result, ApplyDeferred)
+                .chain()
+                .in_set(OpenStage::Apply),
+        )
+        .add_systems(
+            Update,
+            (receive_opened, ApplyDeferred)
+                .chain()
+                .in_set(OpenStage::Receive),
+        )
+        .add_systems(Update, stop.in_set(OpenStage::Stop))
+        .add_systems(
+            Update,
+            (
+                expire,
+                ApplyDeferred,
+                finish,
+                receive_encoded,
+                ApplyDeferred,
+            )
+                .chain()
+                .in_set(CaptureStage::Finish),
+        );
+        #[cfg(test)]
+        app.add_systems(Update, submit_open_test.in_set(OpenStage::Submit));
     }
 }
 
@@ -118,21 +144,24 @@ fn start(
     }
 }
 
-fn open(
-    _non_send: NonSendMarker,
+fn prepare_open(
     ports: Query<&CapturePorts>,
-    #[cfg(test)] test_backend: Option<Res<crate::recording::ports::TestOpenBackend>>,
     requests: Query<
         (Entity, &Attempt, &Source, &TemporaryOutputs),
-        (Without<OpenSubmitted>, Without<StartResponded>),
+        (
+            Without<PendingOpen>,
+            Without<OpenSubmissionOutcome>,
+            Without<OpenSubmitted>,
+            Without<StartResponded>,
+        ),
     >,
     windows: Query<(), With<Window>>,
     mut responses: MessageWriter<CaptureRecordingStartResponse>,
     mut commands: Commands,
 ) {
-    let Ok(ports) = ports.single() else {
+    if ports.single().is_err() {
         return;
-    };
+    }
     for (entity, attempt, source, paths) in &requests {
         if !windows.contains(vmux_ecs::EntityTargetOps(source.window).entity()) {
             let error = "recording source was retired".to_string();
@@ -169,7 +198,6 @@ fn open(
                 .remove::<(Deadline<CaptureTimeout>, TimedOut)>();
             continue;
         }
-        commands.entity(entity).insert(ReservedTemporaryDirectory);
         let request = OpenRequest {
             attempt: entity,
             window: vmux_ecs::EntityTargetOps(source.window).entity(),
@@ -185,14 +213,45 @@ fn open(
             temp_mp4: paths.mp4.clone(),
             temp_gif: paths.gif.clone(),
         };
-        #[cfg(test)]
-        let opened = match &test_backend {
-            Some(backend) => backend.0.open(request, ports.completion.clone()),
-            None => Host::open_recording(request, ports.completion.clone()),
+        commands
+            .entity(entity)
+            .insert((ReservedTemporaryDirectory, PendingOpen(Some(request))));
+    }
+}
+
+#[cfg(test)]
+fn submit_open_test(
+    ports: Query<&CapturePorts>,
+    test_backend: Option<Res<crate::recording::ports::TestOpenBackend>>,
+    mut requests: Query<(Entity, &mut PendingOpen)>,
+    mut commands: Commands,
+) {
+    let Some(backend) = test_backend else {
+        return;
+    };
+    let Ok(ports) = ports.single() else {
+        return;
+    };
+    for (entity, mut pending) in &mut requests {
+        let Some(request) = pending.0.take() else {
+            continue;
         };
-        #[cfg(not(test))]
-        let opened = Host::open_recording(request, ports.completion.clone());
-        match opened {
+        let result = backend.0.open(request, ports.completion.clone());
+        commands
+            .entity(entity)
+            .remove::<PendingOpen>()
+            .insert(OpenSubmissionOutcome(result));
+    }
+}
+
+fn apply_open_result(
+    results: Query<(Entity, &Attempt, &OpenSubmissionOutcome)>,
+    mut responses: MessageWriter<CaptureRecordingStartResponse>,
+    mut commands: Commands,
+) {
+    for (entity, attempt, outcome) in &results {
+        commands.entity(entity).remove::<OpenSubmissionOutcome>();
+        match &outcome.0 {
             Ok(()) => {
                 commands.entity(entity).insert(OpenSubmitted);
             }
@@ -203,7 +262,7 @@ fn open(
                 });
                 commands
                     .entity(entity)
-                    .insert((StartResponded, Failure(error), Phase::Canceled))
+                    .insert((StartResponded, Failure(error.clone()), Phase::Canceled))
                     .remove::<(Deadline<CaptureTimeout>, TimedOut)>();
             }
         }

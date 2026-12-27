@@ -2,7 +2,7 @@ use std::fmt;
 use std::path::PathBuf;
 use zeroize::Zeroizing;
 
-use crate::platform::{Platform, ProfilePlatform};
+use crate::platform::{AccountLock, ExistingAccountEnvelope};
 use crate::safe_storage::{SafeStorage, SafeStorageContext, SafeStorageError, SafeStorageName};
 
 #[derive(Debug)]
@@ -79,7 +79,7 @@ impl AccountCredentials {
             .context
             .protected_file(PathBuf::from("account").join(format!("{name}.bin")));
         let Some(envelope) =
-            Platform::read_existing_account_envelope(self.context.directory(), file.path())?
+            ExistingAccountEnvelope::try_from((self.context.directory(), file.path()))?.0
         else {
             return Ok(None);
         };
@@ -108,9 +108,9 @@ impl AccountCredentials {
         let lock = self
             .context
             .protected_file(PathBuf::from("account").join(format!("{name}.lock")));
-        let _held = Platform::acquire_account_lock(self.context.directory(), lock.path())?;
+        let _held = AccountLock::try_from((self.context.directory(), lock.path()))?.0;
         if let Some(envelope) =
-            Platform::read_existing_account_envelope(self.context.directory(), file.path())?
+            ExistingAccountEnvelope::try_from((self.context.directory(), file.path()))?.0
         {
             let bytes = SafeStorage::open_account(&self.context, &self.scope, &envelope)?;
             if bytes.len() != 48 {

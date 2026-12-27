@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use vmux_path::BoundedFile;
 
 use crate::ProjectsDirectoryError;
-use crate::platform::{Platform, ProfilePlatform};
+use crate::platform::BrowserProfileLinkCreated;
 
 pub(crate) struct ProfileFs(PathBuf);
 
@@ -55,7 +55,7 @@ impl ProfileFs {
             }
         }
         if let Some(source) = source {
-            Platform::create_browser_profile_link(&source, &target.0)?;
+            let _ = BrowserProfileLinkCreated::try_from((source.as_path(), target.0.as_path()))?;
         }
         Ok(())
     }

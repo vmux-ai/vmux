@@ -3,65 +3,105 @@ use std::io;
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
-use crate::platform::PathPlatform;
+use super::{
+    CreateModeApplied, DirAllCreatedWithMode, ExecutableCandidates, FallbackExecutableDirs,
+    FilePermissionsModeSet, FileUrlPath, HomeDir, IsExecutable, ParentDirSynced,
+    PermissionsModeSet, RegularOpenFlagsApplied,
+};
 
-pub(crate) struct Host;
+impl TryFrom<(&Path, u32)> for PermissionsModeSet {
+    type Error = io::Error;
 
-impl PathPlatform for Host {
-    fn set_permissions_mode(path: &Path, mode: u32) -> io::Result<()> {
-        std::fs::set_permissions(path, Permissions::from_mode(mode))
+    fn try_from((path, mode): (&Path, u32)) -> io::Result<Self> {
+        std::fs::set_permissions(path, Permissions::from_mode(mode))?;
+        Ok(Self(()))
     }
+}
 
-    fn set_file_permissions_mode(file: &File, mode: u32) -> io::Result<()> {
-        file.set_permissions(Permissions::from_mode(mode))
+impl TryFrom<(&File, u32)> for FilePermissionsModeSet {
+    type Error = io::Error;
+
+    fn try_from((file, mode): (&File, u32)) -> io::Result<Self> {
+        file.set_permissions(Permissions::from_mode(mode))?;
+        Ok(Self(()))
     }
+}
 
-    fn create_dir_all_with_mode(path: &Path, mode: u32) -> io::Result<()> {
+impl TryFrom<(&Path, u32)> for DirAllCreatedWithMode {
+    type Error = io::Error;
+
+    fn try_from((path, mode): (&Path, u32)) -> io::Result<Self> {
         DirBuilder::new().recursive(true).mode(mode).create(path)?;
-        std::fs::set_permissions(path, Permissions::from_mode(mode))
+        std::fs::set_permissions(path, Permissions::from_mode(mode))?;
+        Ok(Self(()))
     }
+}
 
-    fn apply_create_mode(options: &mut OpenOptions, mode: u32) {
+impl From<(&mut OpenOptions, u32)> for CreateModeApplied {
+    fn from((options, mode): (&mut OpenOptions, u32)) -> Self {
         options.mode(mode);
+        Self(())
     }
+}
 
-    fn sync_parent_dir(parent: &Path) -> io::Result<()> {
-        File::open(parent)?.sync_all()
+impl TryFrom<&Path> for ParentDirSynced {
+    type Error = io::Error;
+
+    fn try_from(parent: &Path) -> io::Result<Self> {
+        File::open(parent)?.sync_all()?;
+        Ok(Self(()))
     }
+}
 
-    fn apply_regular_open_flags(options: &mut OpenOptions, follow_symlinks: bool) {
+impl From<(&mut OpenOptions, bool)> for RegularOpenFlagsApplied {
+    fn from((options, follow_symlinks): (&mut OpenOptions, bool)) -> Self {
         let flags = if follow_symlinks {
             libc::O_NONBLOCK
         } else {
             libc::O_NOFOLLOW | libc::O_NONBLOCK
         };
         options.custom_flags(flags);
+        Self(())
     }
+}
 
-    fn is_executable(path: &Path) -> bool {
-        path.is_file()
-            && path
-                .metadata()
-                .map(|metadata| metadata.permissions().mode() & 0o111 != 0)
-                .unwrap_or(false)
+impl From<&Path> for IsExecutable {
+    fn from(path: &Path) -> Self {
+        Self(
+            path.is_file()
+                && path
+                    .metadata()
+                    .map(|metadata| metadata.permissions().mode() & 0o111 != 0)
+                    .unwrap_or(false),
+        )
     }
+}
 
-    fn executable_candidates(directory: &Path, command: &str) -> Vec<PathBuf> {
-        vec![directory.join(command)]
+impl From<(&Path, &str)> for ExecutableCandidates {
+    fn from((directory, command): (&Path, &str)) -> Self {
+        Self(vec![directory.join(command)])
     }
+}
 
-    fn home_dir() -> Option<PathBuf> {
-        std::env::var_os("HOME")
-            .filter(|value| !value.is_empty())
-            .map(PathBuf::from)
+impl From<()> for HomeDir {
+    fn from((): ()) -> Self {
+        Self(
+            std::env::var_os("HOME")
+                .filter(|value| !value.is_empty())
+                .map(PathBuf::from),
+        )
     }
+}
 
-    fn fallback_executable_dirs() -> &'static [&'static str] {
-        &["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"]
+impl From<()> for FallbackExecutableDirs {
+    fn from((): ()) -> Self {
+        Self(&["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"])
     }
+}
 
-    fn file_url_to_path(decoded: &str) -> Option<PathBuf> {
+impl From<&str> for FileUrlPath {
+    fn from(decoded: &str) -> Self {
         let path = PathBuf::from(decoded);
-        path.is_absolute().then_some(path)
+        Self(path.is_absolute().then_some(path))
     }
 }

@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use crate::platform::{Platform, ProfilePlatform};
+use crate::platform::NativeHome;
 use crate::{BUILD_PROFILE, PlatformDataBase, Product, Profile, ProfileEnvironment, ProfilePaths};
 
 struct ResolvedProfileData {
@@ -48,7 +48,7 @@ impl ResolvedProfileData {
                 profile_raw: env.profile_raw,
             };
         }
-        let base = PlatformDataBase(Platform::native_home()).resolve();
+        let base = PlatformDataBase(NativeHome::from(()).0).resolve();
         let mut data = base.join(Product::data_name());
         if env_test {
             data = data.join("test");

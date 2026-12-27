@@ -1,25 +1,15 @@
 use std::fs::File;
-#[cfg(feature = "logging")]
-use std::fs::OpenOptions;
 use std::io;
 use std::path::{Path, PathBuf};
 
 use vmux_path::{AtomicFile, FileLock, SecurePath};
 use zeroize::Zeroizing;
 
+#[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
 use crate::ProfilePaths;
-use crate::account_credentials::AccountCredentialsError;
 use crate::mcp_credentials::{McpCredentialStorageError, McpOauthCredentials};
-use crate::safe_storage::{SafeStorageContext, SafeStorageError};
-
-#[cfg(target_os = "linux")]
-pub(crate) use linux::Platform;
-#[cfg(target_os = "macos")]
-pub(crate) use macos::Platform;
-#[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
-pub(crate) use other::Platform;
-#[cfg(target_os = "windows")]
-pub(crate) use windows::Platform;
+#[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
+use crate::safe_storage::{SafeStorage, SafeStorageContext, SafeStorageName};
 
 #[cfg(target_os = "linux")]
 mod linux;
@@ -32,103 +22,166 @@ mod unix;
 #[cfg(target_os = "windows")]
 mod windows;
 
-pub(crate) type McpCredentialBackend = <Platform as McpCredentialPlatform>::Backend;
+#[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
+pub(crate) type McpCredentialBackend = SafeStorageContext;
+#[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
+pub(crate) type McpCredentialBackend = ();
 
-pub(crate) trait ProfilePlatform {
-    fn native_home() -> PathBuf;
+pub(crate) struct NativeHome(pub(crate) PathBuf);
 
-    fn data_base(home: PathBuf) -> PathBuf;
+pub(crate) struct DataBase(pub(crate) PathBuf);
 
-    fn remote_app_data_base() -> Option<PathBuf>;
+#[derive(Clone, Copy)]
+pub(crate) struct CurrentRemoteApp;
 
-    #[cfg(feature = "logging")]
-    fn apply_nofollow_nonblock(options: &mut OpenOptions);
+#[cfg(feature = "logging")]
+pub(crate) struct NofollowNonblockApplied(pub(crate) ());
 
-    fn create_browser_profile_link(source: &Path, destination: &Path) -> io::Result<()>;
+pub(crate) struct BrowserProfileLinkCreated(pub(crate) ());
 
-    fn downgrade_lock_to_shared(file: &File) -> io::Result<bool>;
+pub(crate) struct LockDowngradedToShared(pub(crate) bool);
 
-    fn relocate_no_replace(source: &Path, target: &Path) -> io::Result<()>;
+pub(crate) struct RelocatedNoReplace(pub(crate) ());
 
-    fn read_existing_account_envelope(
-        context_dir: &Path,
-        file_path: &Path,
-    ) -> Result<Option<Vec<u8>>, AccountCredentialsError>;
+pub(crate) struct ExistingAccountEnvelope(pub(crate) Option<Vec<u8>>);
 
-    fn acquire_account_lock(
-        context_dir: &Path,
-        lock_path: &Path,
-    ) -> Result<File, AccountCredentialsError>;
+pub(crate) struct AccountLock(pub(crate) File);
 
-    fn read_safe_storage_root(
-        context: &SafeStorageContext,
-        silent: bool,
-    ) -> Result<Option<Zeroizing<Vec<u8>>>, SafeStorageError>;
+pub(crate) struct SafeStorageRootData(pub(crate) Option<Zeroizing<Vec<u8>>>);
 
-    fn write_safe_storage_root(
-        context: &SafeStorageContext,
-        payload: &[u8],
-    ) -> Result<(), SafeStorageError>;
+pub(crate) struct SafeStorageRootWritten(pub(crate) ());
 
-    fn safe_storage_root_exists_silently() -> bool;
+pub(crate) struct SafeStorageRootExistsSilently(pub(crate) bool);
 
-    fn acquire_root_lock(directory: &Path) -> io::Result<File> {
+pub(crate) struct RootLock(pub(crate) File);
+
+impl TryFrom<&Path> for RootLock {
+    type Error = io::Error;
+
+    fn try_from(directory: &Path) -> io::Result<Self> {
         let lock_dir = directory.parent().unwrap_or(directory);
         let lock_path = lock_dir.join(".safe-storage-root.lock");
         let file = FileLock::open_regular(&lock_path)?;
         FileLock::lock_exclusive(&file)?;
-        Ok(file)
+        Ok(Self(file))
     }
+}
 
-    fn directory_has_entries(path: &Path) -> bool {
-        std::fs::read_dir(path).is_ok_and(|mut entries| entries.next().is_some())
+pub(crate) struct DirectoryHasEntries(pub(crate) bool);
+
+impl From<&Path> for DirectoryHasEntries {
+    fn from(path: &Path) -> Self {
+        Self(std::fs::read_dir(path).is_ok_and(|mut entries| entries.next().is_some()))
     }
+}
 
-    #[cfg(any(
-        not(any(target_os = "macos", target_os = "linux", target_os = "windows")),
-        test
-    ))]
-    fn write_restricted(path: &Path, bytes: &[u8]) -> Result<(), McpCredentialStorageError> {
+#[cfg(any(
+    not(any(target_os = "macos", target_os = "linux", target_os = "windows")),
+    test
+))]
+pub(crate) struct RestrictedFileWritten(pub(crate) ());
+
+#[cfg(any(
+    not(any(target_os = "macos", target_os = "linux", target_os = "windows")),
+    test
+))]
+impl TryFrom<(&Path, &[u8])> for RestrictedFileWritten {
+    type Error = McpCredentialStorageError;
+
+    fn try_from((path, bytes): (&Path, &[u8])) -> Result<Self, Self::Error> {
         let Some(parent) = path.parent() else {
             return Err(McpCredentialStorageError::MissingParentPath);
         };
         SecurePath::ensure_private_dir(parent)?;
-        AtomicFile::write_private(path, bytes).map_err(McpCredentialStorageError::from)
+        AtomicFile::write_private(path, bytes).map_err(McpCredentialStorageError::from)?;
+        Ok(Self(()))
     }
+}
 
-    fn write_protected(root: &Path, path: &Path, bytes: &[u8]) -> io::Result<()> {
+pub(crate) struct ProtectedFileWritten(pub(crate) ());
+
+impl TryFrom<(&Path, &Path, &[u8])> for ProtectedFileWritten {
+    type Error = io::Error;
+
+    fn try_from((root, path, bytes): (&Path, &Path, &[u8])) -> io::Result<Self> {
         let Some(parent) = path.parent() else {
             return Err(io::Error::other("Vmux Safe Storage path has no parent"));
         };
         SecurePath::ensure_private_dir(parent)?;
         SecurePath::restrict_dir(root)?;
-        AtomicFile::write_private(path, bytes)
+        AtomicFile::write_private(path, bytes)?;
+        Ok(Self(()))
     }
 }
 
-pub(crate) trait McpCredentialPlatform {
-    type Backend: Clone;
+pub(crate) struct McpBackendHandle(pub(crate) McpCredentialBackend);
 
-    fn create_backend(paths: &ProfilePaths) -> Self::Backend;
+pub(crate) struct McpAccountLoaded(pub(crate) Option<McpOauthCredentials>);
 
-    fn load_account(
-        backend: &Self::Backend,
-        paths: &ProfilePaths,
-        account: &str,
-    ) -> Result<Option<McpOauthCredentials>, McpCredentialStorageError>;
+pub(crate) struct McpAccountStored(pub(crate) ());
 
-    fn store_account(
-        backend: &Self::Backend,
-        paths: &ProfilePaths,
-        account: &str,
-        bytes: &[u8],
-    ) -> Result<(), McpCredentialStorageError>;
+pub(crate) struct McpAccountRemoved(pub(crate) ());
 
-    fn remove_account(
-        backend: &Self::Backend,
-        paths: &ProfilePaths,
-        account: &str,
-    ) -> Result<(), McpCredentialStorageError>;
+#[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
+impl From<&ProfilePaths> for McpBackendHandle {
+    fn from(paths: &ProfilePaths) -> Self {
+        Self(SafeStorageContext::at(paths.application_data()))
+    }
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
+impl TryFrom<(&McpCredentialBackend, &ProfilePaths, &str)> for McpAccountLoaded {
+    type Error = McpCredentialStorageError;
+
+    fn try_from(
+        (backend, _paths, account): (&McpCredentialBackend, &ProfilePaths, &str),
+    ) -> Result<Self, Self::Error> {
+        let file = backend.protected_file(
+            PathBuf::from("mcp").join(format!("{}.bin", SafeStorageName::of(account))),
+        );
+        let Some(envelope) = file.read()? else {
+            return Ok(Self(None));
+        };
+        let plaintext = SafeStorage::open_mcp(backend, account, &envelope)?;
+        McpOauthCredentials::try_from(plaintext.as_slice())
+            .map(Some)
+            .map(Self)
+    }
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
+impl TryFrom<(&McpCredentialBackend, &ProfilePaths, &str, &[u8])> for McpAccountStored {
+    type Error = McpCredentialStorageError;
+
+    fn try_from(
+        (backend, _paths, account, bytes): (&McpCredentialBackend, &ProfilePaths, &str, &[u8]),
+    ) -> Result<Self, Self::Error> {
+        McpOauthCredentials::try_from(bytes)?;
+        let file = backend.protected_file(
+            PathBuf::from("mcp").join(format!("{}.bin", SafeStorageName::of(account))),
+        );
+        let envelope = SafeStorage::seal_mcp(backend, account, bytes)?;
+        file.write(&envelope)
+            .map_err(McpCredentialStorageError::from)?;
+        Ok(Self(()))
+    }
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
+impl TryFrom<(&McpCredentialBackend, &ProfilePaths, &str)> for McpAccountRemoved {
+    type Error = McpCredentialStorageError;
+
+    fn try_from(
+        (backend, _paths, account): (&McpCredentialBackend, &ProfilePaths, &str),
+    ) -> Result<Self, Self::Error> {
+        backend
+            .protected_file(
+                PathBuf::from("mcp").join(format!("{}.bin", SafeStorageName::of(account))),
+            )
+            .remove()
+            .map_err(McpCredentialStorageError::from)?;
+        Ok(Self(()))
+    }
 }
 
 #[cfg(test)]
@@ -143,7 +196,9 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("mcp-credentials/account.json");
 
-        Platform::write_restricted(&path, br#"{"token":"first"}"#).unwrap();
+        let _ =
+            RestrictedFileWritten::try_from((path.as_path(), br#"{"token":"first"}"#.as_slice()))
+                .unwrap();
         assert_eq!(std::fs::read(&path).unwrap(), br#"{"token":"first"}"#);
 
         #[cfg(unix)]
@@ -153,7 +208,9 @@ mod tests {
             meta.ino()
         };
 
-        Platform::write_restricted(&path, br#"{"token":"second"}"#).unwrap();
+        let _ =
+            RestrictedFileWritten::try_from((path.as_path(), br#"{"token":"second"}"#.as_slice()))
+                .unwrap();
         assert_eq!(std::fs::read(&path).unwrap(), br#"{"token":"second"}"#);
 
         #[cfg(unix)]

@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use crate::ProfilePaths;
-use crate::platform::{Platform, ProfilePlatform};
+use crate::platform::NativeHome;
 
 impl ProfilePaths {
     pub fn tool_home(&self) -> PathBuf {
@@ -21,20 +21,18 @@ impl ProfilePaths {
     }
 
     pub fn agent_config_directory(&self, configured: Option<PathBuf>, name: &str) -> PathBuf {
-        if !self.isolates_agent_home() {
-            if let Some(directory) = configured.filter(|dir| !dir.as_os_str().is_empty()) {
-                return directory;
-            }
-            return Platform::native_home().join(name);
+        if self.isolates_agent_home() {
+            return self.tool_home().join(name);
         }
-        self.tool_home().join(name)
+        configured
+            .filter(|dir| !dir.as_os_str().is_empty())
+            .unwrap_or_else(|| NativeHome::from(()).0.join(name))
     }
 
     pub fn cef_cache(&self) -> Option<String> {
-        let directory = self.cef_directory();
-        directory
-            .canonicalize()
-            .unwrap_or(directory)
+        let dir = self.cef_directory();
+        dir.canonicalize()
+            .unwrap_or(dir)
             .to_str()
             .map(str::to_owned)
     }
@@ -42,9 +40,10 @@ impl ProfilePaths {
     pub(crate) fn cef_directory(&self) -> PathBuf {
         let profile = self.profile();
         if self.test || self.build == "release" {
-            return profile;
+            profile
+        } else {
+            profile.join("cef").join("local")
         }
-        profile.join("cef").join("local")
     }
 
     pub fn prepare_browser_profile(&self) -> std::io::Result<()> {

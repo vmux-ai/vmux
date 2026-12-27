@@ -1,4 +1,11 @@
-use crate::dispatch::DeliverNotificationJob;
+#[cfg(target_os = "linux")]
+pub(crate) use linux::PlatformNotifyPlugin;
+#[cfg(target_os = "macos")]
+pub(crate) use macos::PlatformNotifyPlugin;
+#[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
+pub(crate) use other::PlatformNotifyPlugin;
+#[cfg(target_os = "windows")]
+pub(crate) use windows::PlatformNotifyPlugin;
 
 #[cfg(target_os = "linux")]
 mod linux;
@@ -8,16 +15,3 @@ mod macos;
 mod other;
 #[cfg(target_os = "windows")]
 mod windows;
-
-#[cfg(target_os = "linux")]
-pub(crate) type Host = linux::Platform;
-#[cfg(target_os = "macos")]
-pub(crate) type Host = macos::Platform;
-#[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
-pub(crate) type Host = other::Platform;
-#[cfg(target_os = "windows")]
-pub(crate) type Host = windows::Platform;
-
-pub(crate) trait NotifyPlatform {
-    fn deliver(job: &DeliverNotificationJob) -> Result<(), String>;
-}

@@ -9,7 +9,7 @@ use vmux_ecs::time::{
 };
 use vmux_ecs::{EntityTarget, JobWake};
 
-use super::ports::CapturePorts;
+use super::ports::{CapturePorts, OpenRequest};
 use super::{
     CaptureRecordingCancelRequest, CaptureRecordingFinishRequest, CaptureRecordingPauseRequest,
     CaptureRecordingResumeRequest, CaptureRecordingStartRequest, CaptureRecordingStartResponse,
@@ -45,6 +45,21 @@ enum CaptureStage {
     Control,
     Finish,
 }
+
+#[vmux_ecs::system_set]
+pub(crate) enum OpenStage {
+    Prepare,
+    Submit,
+    Apply,
+    Receive,
+    Stop,
+}
+
+#[derive(Component)]
+pub(crate) struct PendingOpen(pub(crate) Option<OpenRequest>);
+
+#[derive(Component)]
+pub(crate) struct OpenSubmissionOutcome(pub(crate) Result<(), String>);
 
 struct CaptureTimeout;
 

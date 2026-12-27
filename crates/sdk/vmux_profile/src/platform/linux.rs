@@ -8,18 +8,23 @@ use std::process::{Command, Stdio};
 use zeroize::Zeroizing;
 
 #[cfg(feature = "logging")]
+use super::NofollowNonblockApplied;
+#[cfg(feature = "logging")]
 use super::unix::UnixOpenFlags;
 use super::unix::{DirectoryAnchor, UnixAccountFile, UnixFileDescriptor, UnixPath};
-use super::{McpCredentialPlatform, ProfilePlatform};
+use super::{
+    AccountLock, BrowserProfileLinkCreated, CurrentRemoteApp, DataBase, ExistingAccountEnvelope,
+    LockDowngradedToShared, NativeHome, RelocatedNoReplace, SafeStorageRootData,
+    SafeStorageRootExistsSilently, SafeStorageRootWritten,
+};
 use crate::account_credentials::AccountCredentialsError;
 use crate::linux_layout::LinuxProfileLayout;
 use crate::linux_secrets::{
     LinuxKeyringCommand, LinuxKeyringEnvironment, LinuxKeyringError, LinuxKeyringOutput,
     LinuxKeyringTarget, LinuxSecretText,
 };
-use crate::mcp_credentials::{McpCredentialStorageError, McpOauthCredentials};
-use crate::safe_storage::{SafeStorage, SafeStorageContext, SafeStorageError, SafeStorageName};
-use crate::{Product, ProfilePaths};
+use crate::safe_storage::{SafeStorageContext, SafeStorageError};
+use crate::{Product, RemoteAppPaths};
 
 const ROOT_SERVICE: &str = Product::keychain_service();
 const ROOT_ACCOUNT: &str = "root";
@@ -162,41 +167,71 @@ impl LinuxXdgDataHome {
     }
 }
 
-pub(crate) struct Platform;
-
-impl ProfilePlatform for Platform {
-    fn native_home() -> PathBuf {
+impl From<()> for NativeHome {
+    fn from((): ()) -> Self {
         let home = vmux_path::UserHome::current()
             .and_then(|value| PathBuf::from(value).into_os_string().into_string().ok());
-        LinuxProfileLayout::home_for(home.as_deref())
+        Self(LinuxProfileLayout::home_for(home.as_deref()))
     }
+}
 
-    fn data_base(home: PathBuf) -> PathBuf {
+impl From<PathBuf> for DataBase {
+    fn from(home: PathBuf) -> Self {
         let xdg_data_home = LinuxXdgDataHome::read();
-        LinuxProfileLayout::data_base_for(xdg_data_home.0.as_deref(), &home)
+        Self(LinuxProfileLayout::data_base_for(
+            xdg_data_home.0.as_deref(),
+            &home,
+        ))
     }
+}
 
-    fn remote_app_data_base() -> Option<PathBuf> {
+impl TryFrom<CurrentRemoteApp> for RemoteAppPaths {
+    type Error = ();
+
+    fn try_from(CurrentRemoteApp: CurrentRemoteApp) -> Result<Self, Self::Error> {
         let xdg_data_home = LinuxXdgDataHome::read();
         let home = vmux_path::UserHome::current()
             .and_then(|value| PathBuf::from(value).into_os_string().into_string().ok());
-        LinuxProfileLayout::remote_app_data_base_for(xdg_data_home.0.as_deref(), home.as_deref())
+        let base = LinuxProfileLayout::remote_app_data_base_for(
+            xdg_data_home.0.as_deref(),
+            home.as_deref(),
+        )
+        .ok_or(())?;
+        Ok(Self::at(base.join(Product::remote_data_name())))
     }
+}
 
-    #[cfg(feature = "logging")]
-    fn apply_nofollow_nonblock(options: &mut OpenOptions) {
+#[cfg(feature = "logging")]
+impl From<&mut OpenOptions> for NofollowNonblockApplied {
+    fn from(options: &mut OpenOptions) -> Self {
         UnixOpenFlags::NOFOLLOW_NONBLOCK.apply(options);
+        Self(())
     }
+}
 
-    fn create_browser_profile_link(source: &Path, destination: &Path) -> io::Result<()> {
-        UnixPath::new(source).create_browser_profile_link(destination)
+impl TryFrom<(&Path, &Path)> for BrowserProfileLinkCreated {
+    type Error = io::Error;
+
+    fn try_from((source, destination): (&Path, &Path)) -> io::Result<Self> {
+        UnixPath::new(source).create_browser_profile_link(destination)?;
+        Ok(Self(()))
     }
+}
 
-    fn downgrade_lock_to_shared(file: &File) -> io::Result<bool> {
-        UnixFileDescriptor::of(file).downgrade_lock_to_shared()
+impl TryFrom<&File> for LockDowngradedToShared {
+    type Error = io::Error;
+
+    fn try_from(file: &File) -> io::Result<Self> {
+        UnixFileDescriptor::of(file)
+            .downgrade_lock_to_shared()
+            .map(Self)
     }
+}
 
-    fn relocate_no_replace(source: &Path, target: &Path) -> io::Result<()> {
+impl TryFrom<(&Path, &Path)> for RelocatedNoReplace {
+    type Error = io::Error;
+
+    fn try_from((source, target): (&Path, &Path)) -> io::Result<Self> {
         let source = DirectoryAnchor::open(source)?;
         let target = DirectoryAnchor::open(target)?;
         let status = unsafe {
@@ -209,108 +244,68 @@ impl ProfilePlatform for Platform {
             )
         };
         if status == 0 {
-            Ok(())
+            Ok(Self(()))
         } else {
             Err(io::Error::last_os_error())
         }
     }
+}
 
-    fn read_existing_account_envelope(
-        context_dir: &Path,
-        file_path: &Path,
-    ) -> Result<Option<Vec<u8>>, AccountCredentialsError> {
-        UnixAccountFile::new(context_dir, file_path).read_existing_envelope()
+impl TryFrom<(&Path, &Path)> for ExistingAccountEnvelope {
+    type Error = AccountCredentialsError;
+
+    fn try_from((context_dir, file_path): (&Path, &Path)) -> Result<Self, Self::Error> {
+        UnixAccountFile::new(context_dir, file_path)
+            .read_existing_envelope()
+            .map(Self)
     }
+}
 
-    fn acquire_account_lock(
-        context_dir: &Path,
-        lock_path: &Path,
-    ) -> Result<File, AccountCredentialsError> {
-        UnixAccountFile::new(context_dir, lock_path).acquire_lock()
+impl TryFrom<(&Path, &Path)> for AccountLock {
+    type Error = AccountCredentialsError;
+
+    fn try_from((context_dir, lock_path): (&Path, &Path)) -> Result<Self, Self::Error> {
+        UnixAccountFile::new(context_dir, lock_path)
+            .acquire_lock()
+            .map(Self)
     }
+}
 
-    fn read_safe_storage_root(
-        context: &SafeStorageContext,
-        silent: bool,
-    ) -> Result<Option<Zeroizing<Vec<u8>>>, SafeStorageError> {
+impl TryFrom<(&SafeStorageContext, bool)> for SafeStorageRootData {
+    type Error = SafeStorageError;
+
+    fn try_from((context, silent): (&SafeStorageContext, bool)) -> Result<Self, Self::Error> {
         context.require_desktop_process()?;
         let target = LinuxKeyringTarget::new(ROOT_SERVICE, ROOT_ACCOUNT, ROOT_LABEL)
             .map_err(|error| SafeStorageError::KeychainDenied(error.to_string()))?;
         match LinuxKeyringClient::current().read(&target) {
-            Ok(payload) => Ok(payload),
-            Err(error) if silent && error.is_locked_or_unavailable() => Ok(None),
+            Ok(payload) => Ok(Self(payload)),
+            Err(error) if silent && error.is_locked_or_unavailable() => Ok(Self(None)),
             Err(LinuxKeyringError::InvalidPayload(_)) => Err(SafeStorageError::CorruptRoot),
             Err(error) => Err(SafeStorageError::KeychainDenied(error.to_string())),
         }
     }
+}
 
-    fn write_safe_storage_root(
-        context: &SafeStorageContext,
-        payload: &[u8],
-    ) -> Result<(), SafeStorageError> {
+impl TryFrom<(&SafeStorageContext, &[u8])> for SafeStorageRootWritten {
+    type Error = SafeStorageError;
+
+    fn try_from((context, payload): (&SafeStorageContext, &[u8])) -> Result<Self, Self::Error> {
         context.require_desktop_process()?;
         let target = LinuxKeyringTarget::new(ROOT_SERVICE, ROOT_ACCOUNT, ROOT_LABEL)
             .map_err(|error| SafeStorageError::KeychainDenied(error.to_string()))?;
         LinuxKeyringClient::current()
             .write(&target, payload)
-            .map_err(|error| SafeStorageError::KeychainDenied(error.to_string()))
-    }
-
-    fn safe_storage_root_exists_silently() -> bool {
-        let Ok(target) = LinuxKeyringTarget::new(ROOT_SERVICE, ROOT_ACCOUNT, ROOT_LABEL) else {
-            return false;
-        };
-        LinuxKeyringClient::current().exists_silently(&target)
+            .map_err(|error| SafeStorageError::KeychainDenied(error.to_string()))?;
+        Ok(Self(()))
     }
 }
 
-impl McpCredentialPlatform for Platform {
-    type Backend = SafeStorageContext;
-
-    fn create_backend(paths: &ProfilePaths) -> Self::Backend {
-        SafeStorageContext::at(paths.application_data())
-    }
-
-    fn load_account(
-        backend: &Self::Backend,
-        _paths: &ProfilePaths,
-        account: &str,
-    ) -> Result<Option<McpOauthCredentials>, McpCredentialStorageError> {
-        let file = backend.protected_file(
-            PathBuf::from("mcp").join(format!("{}.bin", SafeStorageName::of(account))),
-        );
-        let Some(envelope) = file.read()? else {
-            return Ok(None);
+impl From<()> for SafeStorageRootExistsSilently {
+    fn from((): ()) -> Self {
+        let Ok(target) = LinuxKeyringTarget::new(ROOT_SERVICE, ROOT_ACCOUNT, ROOT_LABEL) else {
+            return Self(false);
         };
-        let plaintext = SafeStorage::open_mcp(backend, account, &envelope)?;
-        McpOauthCredentials::try_from(plaintext.as_slice()).map(Some)
-    }
-
-    fn store_account(
-        backend: &Self::Backend,
-        _paths: &ProfilePaths,
-        account: &str,
-        bytes: &[u8],
-    ) -> Result<(), McpCredentialStorageError> {
-        McpOauthCredentials::try_from(bytes)?;
-        let file = backend.protected_file(
-            PathBuf::from("mcp").join(format!("{}.bin", SafeStorageName::of(account))),
-        );
-        let envelope = SafeStorage::seal_mcp(backend, account, bytes)?;
-        file.write(&envelope)
-            .map_err(McpCredentialStorageError::from)
-    }
-
-    fn remove_account(
-        backend: &Self::Backend,
-        _paths: &ProfilePaths,
-        account: &str,
-    ) -> Result<(), McpCredentialStorageError> {
-        backend
-            .protected_file(
-                PathBuf::from("mcp").join(format!("{}.bin", SafeStorageName::of(account))),
-            )
-            .remove()
-            .map_err(McpCredentialStorageError::from)
+        Self(LinuxKeyringClient::current().exists_silently(&target))
     }
 }

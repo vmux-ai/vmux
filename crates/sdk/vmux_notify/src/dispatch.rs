@@ -2,8 +2,8 @@ use std::collections::HashSet;
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
-use vmux_ecs::{Operation, OperationBundle, OperationState};
-use vmux_job::{BlockingSubmit, BlockingTaskFailed, BlockingTaskRunning, JobSet, Lane};
+use vmux_ecs::{OperationBundle, OperationState};
+use vmux_job::BlockingTaskFailed;
 
 use crate::NotifySet;
 use crate::model::{
@@ -11,7 +11,6 @@ use crate::model::{
     NotificationFailed, NotificationId, NotificationPermission, NotificationPermissionState,
     NotificationUrgency, ShowNotificationRequest,
 };
-use crate::platform::{Host, NotifyPlatform};
 
 pub(crate) struct DispatchPlugin;
 
@@ -23,12 +22,6 @@ impl Plugin for DispatchPlugin {
                 .pipe(apply_deliveries)
                 .in_set(NotifySet::Admit)
                 .run_if(on_message::<ShowNotificationRequest>),
-        )
-        .add_systems(
-            Update,
-            submit
-                .in_set(JobSet::Submit)
-                .run_if(any_with_component::<DeliverNotificationJob>),
         )
         .add_systems(
             Update,
@@ -129,33 +122,6 @@ fn admit(
         }
     }
     outcomes
-}
-
-fn submit(
-    pending: Query<
-        (Entity, &DeliverNotificationJob, &OperationState),
-        (
-            With<Operation>,
-            Without<BlockingTaskRunning<DeliveryOutcome>>,
-        ),
-    >,
-    mut submit: BlockingSubmit,
-    mut commands: Commands,
-) {
-    for (entity, job, state) in &pending {
-        if !matches!(state, OperationState::Pending | OperationState::Running) {
-            continue;
-        }
-        let job = job.clone();
-        if submit.spawn(entity, Lane::Short, move || {
-            DeliveryOutcome(Host::deliver(&job))
-        }) {
-            commands
-                .entity(entity)
-                .try_remove::<DeliverNotificationJob>()
-                .try_insert(OperationState::Running);
-        }
-    }
 }
 
 fn collect(

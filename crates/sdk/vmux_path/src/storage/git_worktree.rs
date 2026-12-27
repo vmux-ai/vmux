@@ -3,7 +3,7 @@ use std::fs::OpenOptions;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
-use crate::platform::{Host, PathPlatform};
+use crate::platform::RegularOpenFlagsApplied;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct GitCheckoutRoot(PathBuf);
@@ -64,7 +64,7 @@ impl GitCheckoutRoot {
         }
         let mut options = OpenOptions::new();
         options.read(true);
-        Host::apply_regular_open_flags(&mut options, false);
+        let _ = RegularOpenFlagsApplied::from((&mut options, false));
         let file = options.open(path).ok()?;
         let opened = file.metadata().ok()?;
         if !opened.file_type().is_file() || opened.len() > max_bytes {

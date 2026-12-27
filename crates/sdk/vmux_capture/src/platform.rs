@@ -4,15 +4,11 @@ use std::io;
 use std::io::Cursor;
 #[cfg(feature = "recording")]
 use std::path::Path;
-#[cfg(feature = "screenshots")]
-use std::path::PathBuf;
 #[cfg(feature = "recording")]
 use std::sync::atomic::{AtomicU64, Ordering};
 #[cfg(feature = "recording")]
 use std::task::Waker;
 
-#[cfg(feature = "screenshots")]
-use bevy_ecs::prelude::Entity;
 #[cfg(feature = "screenshots")]
 use crossbeam_channel::Sender;
 #[cfg(feature = "recording")]
@@ -20,19 +16,19 @@ use vmux_ecs::channel::ChannelSender;
 
 #[cfg(all(feature = "screenshots", any(target_os = "macos", test)))]
 use crate::CaptureSize;
+#[cfg(feature = "screenshots")]
+use crate::WakeFn;
 #[cfg(feature = "recording")]
-use crate::recording::ports::{Encoded, OpenRequest, Opened};
+use crate::recording::ports::{Encoded, Opened};
 #[cfg(feature = "screenshots")]
 use crate::screenshots::CaptureScreenshotResponse;
-#[cfg(feature = "screenshots")]
-use crate::{CropRect, WakeFn};
 
 #[cfg(not(target_os = "macos"))]
-pub(crate) use fallback::Host;
+pub(crate) use fallback::PlatformCapturePlugin;
 #[cfg(all(feature = "recording", not(target_os = "macos")))]
 pub(crate) use fallback::RecordingHandle;
 #[cfg(target_os = "macos")]
-pub(crate) use macos::Host;
+pub(crate) use macos::PlatformCapturePlugin;
 #[cfg(all(feature = "recording", target_os = "macos"))]
 pub(crate) use macos::RecordingHandle;
 
@@ -79,47 +75,64 @@ impl Completion {
     }
 }
 
-#[cfg(feature = "recording")]
-static RENAME_SEQUENCE: AtomicU64 = AtomicU64::new(0);
+#[cfg(feature = "screenshots")]
+pub(crate) struct ScreenshotErrorResponse(pub(crate) CaptureScreenshotResponse);
 
-pub(crate) trait CapturePlatform {
-    #[cfg(feature = "screenshots")]
-    fn capture_screenshot(
-        window_entity: Entity,
-        img_w: u32,
-        img_h: u32,
-        crop: Option<CropRect>,
-        request_id: [u8; 16],
-        base_dir: PathBuf,
-        tx: Sender<CaptureScreenshotResponse>,
-        wake: Option<WakeFn>,
-    );
-
-    #[cfg(feature = "screenshots")]
-    fn screenshot_error(
-        request_id: [u8; 16],
-        message: impl Into<String>,
-    ) -> CaptureScreenshotResponse {
-        CaptureScreenshotResponse {
+#[cfg(feature = "screenshots")]
+impl From<([u8; 16], String)> for ScreenshotErrorResponse {
+    fn from((request_id, message): ([u8; 16], String)) -> Self {
+        Self(CaptureScreenshotResponse {
             request_id,
-            result: Err(message.into()),
-        }
+            result: Err(message),
+        })
     }
+}
 
-    #[cfg(feature = "screenshots")]
-    fn deliver_screenshot(
-        tx: &Sender<CaptureScreenshotResponse>,
-        wake: &Option<WakeFn>,
-        response: CaptureScreenshotResponse,
-    ) {
+#[cfg(feature = "screenshots")]
+impl From<([u8; 16], &str)> for ScreenshotErrorResponse {
+    fn from((request_id, message): ([u8; 16], &str)) -> Self {
+        Self::from((request_id, message.to_string()))
+    }
+}
+
+#[cfg(feature = "screenshots")]
+pub(crate) struct ScreenshotDelivered(pub(crate) ());
+
+#[cfg(feature = "screenshots")]
+impl
+    From<(
+        &Sender<CaptureScreenshotResponse>,
+        &Option<WakeFn>,
+        CaptureScreenshotResponse,
+    )> for ScreenshotDelivered
+{
+    fn from(
+        (tx, wake, response): (
+            &Sender<CaptureScreenshotResponse>,
+            &Option<WakeFn>,
+            CaptureScreenshotResponse,
+        ),
+    ) -> Self {
         let _ = tx.send(response);
         if let Some(w) = wake {
             w();
         }
+        Self(())
     }
+}
 
-    #[cfg(all(feature = "screenshots", any(target_os = "macos", test)))]
-    fn downscale_png(img: &image::RgbaImage, max_edge: u32) -> Result<(Vec<u8>, u32, u32), String> {
+#[cfg(all(feature = "screenshots", any(target_os = "macos", test)))]
+pub(crate) struct DownscaledPng {
+    pub(crate) bytes: Vec<u8>,
+    pub(crate) width: u32,
+    pub(crate) height: u32,
+}
+
+#[cfg(all(feature = "screenshots", any(target_os = "macos", test)))]
+impl TryFrom<(&image::RgbaImage, u32)> for DownscaledPng {
+    type Error = String;
+
+    fn try_from((img, max_edge): (&image::RgbaImage, u32)) -> Result<Self, Self::Error> {
         let size = CaptureSize::new(img.width(), img.height()).downscaled(max_edge);
         let dynimg = image::DynamicImage::ImageRgba8(img.clone());
         let scaled = if (size.width, size.height) == (img.width(), img.height()) {
@@ -135,25 +148,44 @@ pub(crate) trait CapturePlatform {
         scaled
             .write_to(&mut buf, image::ImageFormat::Png)
             .map_err(|e| format!("png encode failed: {e}"))?;
-        Ok((buf.into_inner(), size.width, size.height))
+        Ok(Self {
+            bytes: buf.into_inner(),
+            width: size.width,
+            height: size.height,
+        })
     }
+}
 
-    #[cfg(feature = "recording")]
-    fn open_recording(request: OpenRequest, completion: Completion) -> Result<(), String>;
+#[cfg(feature = "recording")]
+static RENAME_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
-    #[cfg(feature = "recording")]
-    fn replace_file(source: &Path, target: &Path) -> io::Result<()> {
+#[cfg(feature = "recording")]
+pub(crate) struct ReplacedFile(pub(crate) ());
+
+#[cfg(feature = "recording")]
+impl TryFrom<(&Path, &Path)> for ReplacedFile {
+    type Error = io::Error;
+
+    fn try_from((source, target): (&Path, &Path)) -> io::Result<Self> {
         match std::fs::rename(source, target) {
-            Ok(()) => Ok(()),
+            Ok(()) => Ok(Self(())),
             Err(error) if error.kind() == io::ErrorKind::CrossesDevices => {
-                Self::copy_replace(source, target)
+                let _ = CopiedFile::try_from((source, target))?;
+                Ok(Self(()))
             }
             Err(error) => Err(error),
         }
     }
+}
 
-    #[cfg(feature = "recording")]
-    fn copy_replace(source: &Path, target: &Path) -> io::Result<()> {
+#[cfg(feature = "recording")]
+pub(crate) struct CopiedFile(pub(crate) ());
+
+#[cfg(feature = "recording")]
+impl TryFrom<(&Path, &Path)> for CopiedFile {
+    type Error = io::Error;
+
+    fn try_from((source, target): (&Path, &Path)) -> io::Result<Self> {
         let parent = target.parent().ok_or_else(|| {
             io::Error::new(
                 io::ErrorKind::InvalidInput,
@@ -186,7 +218,7 @@ pub(crate) trait CapturePlatform {
         {
             return Err(error);
         }
-        Ok(())
+        Ok(Self(()))
     }
 }
 
@@ -202,7 +234,7 @@ mod tests {
         let target = target_dir.path().join("published.mp4");
         std::fs::write(&source, b"encoded video payload").unwrap();
 
-        Host::copy_replace(&source, &target).unwrap();
+        let _ = CopiedFile::try_from((source.as_path(), target.as_path())).unwrap();
 
         assert_eq!(std::fs::read(&target).unwrap(), b"encoded video payload");
         assert!(!source.exists());
@@ -229,7 +261,7 @@ mod tests {
         std::fs::create_dir(&target).unwrap();
         std::fs::write(target.join("nested"), b"keep").unwrap();
 
-        assert!(Host::copy_replace(&source, &target).is_err());
+        assert!(CopiedFile::try_from((source.as_path(), target.as_path())).is_err());
         assert_eq!(std::fs::read(&source).unwrap(), b"encoded video payload");
         let leftover = std::fs::read_dir(target_dir.path())
             .unwrap()

@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use super::SafeStorageError;
-use crate::platform::{Platform, ProfilePlatform};
+use crate::platform::ProtectedFileWritten;
 use crate::storage::fs::ProfileFs;
 
 pub struct ProtectedFile {
@@ -25,9 +25,11 @@ impl ProtectedFile {
     }
 
     pub fn write(&self, bytes: &[u8]) -> Result<(), SafeStorageError> {
-        Platform::write_protected(&self.root, &self.path, bytes).map_err(|error| {
-            SafeStorageError::Io(format!("failed to write {}: {error}", self.path.display()))
-        })
+        ProtectedFileWritten::try_from((self.root.as_path(), self.path.as_path(), bytes))
+            .map(|_| ())
+            .map_err(|error| {
+                SafeStorageError::Io(format!("failed to write {}: {error}", self.path.display()))
+            })
     }
 
     pub fn remove(&self) -> Result<(), SafeStorageError> {
