@@ -367,7 +367,9 @@ fn finish(
 #[cfg(test)]
 mod tests {
     use crate::ci::tests::Fixture;
+    use std::fs::File;
     use std::os::unix::fs::{MetadataExt, PermissionsExt};
+    use std::time::{Duration, UNIX_EPOCH};
 
     #[test]
     fn staged_archives_preserve_selected_artifacts_and_links_without_duplicating_registry_dependencies()
@@ -441,8 +443,13 @@ mod tests {
             .root()
             .join("target/debug/deps/libvmux_cli-cafe.rlib");
         std::fs::set_permissions(&artifact, std::fs::Permissions::from_mode(0o755)).unwrap();
-        let mtime = filetime::FileTime::from_unix_time(1_234_567_890, 0);
-        filetime::set_file_mtime(&artifact, mtime).unwrap();
+        let mtime = UNIX_EPOCH + Duration::from_secs(1_234_567_890);
+        File::options()
+            .write(true)
+            .open(&artifact)
+            .unwrap()
+            .set_modified(mtime)
+            .unwrap();
         std::os::unix::fs::symlink(
             "native",
             fixture

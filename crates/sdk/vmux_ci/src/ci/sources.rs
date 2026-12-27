@@ -483,7 +483,9 @@ impl From<&str> for NullSeparatedPaths {
 #[cfg(test)]
 mod tests {
     use crate::ci::tests::Fixture;
+    use std::fs::File;
     use std::os::unix::fs::MetadataExt;
+    use std::time::{Duration, UNIX_EPOCH};
     #[test]
     fn restored_sources_reuse_only_matching_bytes_and_modes_and_keep_receipts_on_failure() {
         let mut fixture = Fixture::new();
@@ -501,8 +503,13 @@ mod tests {
         let saved = std::fs::metadata(fixture.root().join("src/input.rs"))
             .unwrap()
             .mtime_nsec();
-        let old = filetime::FileTime::from_unix_time(1, 0);
-        filetime::set_file_mtime(fixture.root().join("src/input.rs"), old).unwrap();
+        let old = UNIX_EPOCH + Duration::from_secs(1);
+        File::options()
+            .write(true)
+            .open(fixture.root().join("src/input.rs"))
+            .unwrap()
+            .set_modified(old)
+            .unwrap();
         fixture.run("cache-restore", &[]).unwrap();
         assert_eq!(
             std::fs::metadata(fixture.root().join("src/input.rs"))
@@ -512,7 +519,12 @@ mod tests {
         );
         fixture.run("cache-checkpoint", &[]).unwrap();
         fixture.write("src/input.rs", "changed");
-        filetime::set_file_mtime(fixture.root().join("src/input.rs"), old).unwrap();
+        File::options()
+            .write(true)
+            .open(fixture.root().join("src/input.rs"))
+            .unwrap()
+            .set_modified(old)
+            .unwrap();
         fixture.run("cache-restore", &[]).unwrap();
         assert!(
             std::fs::metadata(fixture.root().join("src/input.rs"))

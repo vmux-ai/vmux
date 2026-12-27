@@ -27,12 +27,12 @@ use vmux_webview::mailbox::{
 
 #[derive(Resource, Clone)]
 pub(super) struct PageRenderDirtySender {
-    pub(super) sender: async_channel::Sender<Entity>,
+    pub(super) sender: ChannelSender<Entity>,
     pub(super) wake_pending: Arc<AtomicBool>,
 }
 
 #[derive(Resource)]
-pub(super) struct PageRenderDirtyReceiver(pub(super) async_channel::Receiver<Entity>);
+pub(super) struct PageRenderDirtyReceiver(pub(super) ChannelReceiver<Entity>);
 
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct PageRenderDirty(pub(super) Entity);
@@ -162,7 +162,7 @@ pub(super) struct PageWaker {
 
 struct PageWake {
     proxy: Option<EventLoopProxy<WinitUserEvent>>,
-    dirty_tx: Option<async_channel::Sender<Entity>>,
+    dirty_tx: Option<ChannelSender<Entity>>,
     wake_pending: Arc<AtomicBool>,
     dirty: Option<Entity>,
 }
@@ -198,7 +198,7 @@ impl PageWaker {
 
     fn new(
         proxy: Option<EventLoopProxy<WinitUserEvent>>,
-        dirty_tx: Option<async_channel::Sender<Entity>>,
+        dirty_tx: Option<ChannelSender<Entity>>,
         wake_pending: Arc<AtomicBool>,
         dirty: Option<Entity>,
     ) -> Self {
@@ -222,7 +222,7 @@ impl PageWaker {
 impl PageWake {
     fn wake(&self) {
         if let (Some(entity), Some(dirty_tx)) = (self.dirty, self.dirty_tx.as_ref()) {
-            let _ = dirty_tx.try_send(entity);
+            let _ = dirty_tx.send(entity);
         }
         let Some(proxy) = self.proxy.as_ref() else {
             return;

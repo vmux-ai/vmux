@@ -10,6 +10,7 @@ use bevy_winit::{EventLoopProxy, EventLoopProxyWrapper, WinitUserEvent};
 use vmux_api::UiEventPermissions;
 use vmux_cef::core::prelude::{BinIpcEpoch, BinIpcNavigationRevision, BinIpcSurfaceGeneration};
 use vmux_cef::prelude::{BinHostEmitEvent, RequestReload, RequestReloadIgnoreCache, ZoomLevel};
+use vmux_channel::ChannelSender;
 use vmux_contract::{ResolvedColorScheme, ResolvedScheme};
 use vmux_ecs::layout::surface::{Loading, SurfaceBlocked, WarmPageSpare};
 use vmux_ecs::page::PageReady;
@@ -33,13 +34,13 @@ pub(super) struct PageRendererPlugin;
 
 impl Plugin for PageRendererPlugin {
     fn build(&self, app: &mut App) {
-        let (dirty_tx, dirty_rx) = async_channel::unbounded();
+        let (dirty_tx, dirty_rx) = ChannelSender::unbounded();
         app.init_non_send::<PageRenderer>()
             .insert_resource(PageRenderDirtySender {
                 sender: dirty_tx,
                 wake_pending: Arc::new(AtomicBool::new(false)),
             })
-            .insert_resource(PageRenderDirtyReceiver(dirty_rx))
+            .insert_resource(PageRenderDirtyReceiver(dirty_rx.0))
             .add_message::<PageRenderDirty>()
             .add_systems(First, accept_wakes)
             .add_systems(Update, dismiss_popups)
@@ -287,7 +288,7 @@ fn drain_dirty_renders(
     mut dirty: MessageWriter<PageRenderDirty>,
 ) {
     let mut seen = EntityHashSet::default();
-    while let Ok(entity) = receiver.0.try_recv() {
+    while let Some(entity) = receiver.0.try_recv() {
         if seen.insert(entity) {
             dirty.write(PageRenderDirty(entity));
         }
