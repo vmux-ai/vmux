@@ -156,7 +156,7 @@ fn page_cef_uses_opaque_dark_initial_background() {
     app.add_plugins(MinimalPlugins);
     let page = app
         .world_mut()
-        .spawn(BrowserBundle::new("https://example.com"))
+        .spawn(BrowserBundle::from("https://example.com"))
         .id();
 
     assert!(
@@ -172,7 +172,7 @@ fn page_cef_allows_native_first_responder() {
     app.add_plugins(MinimalPlugins);
     let page = app
         .world_mut()
-        .spawn(BrowserBundle::new("https://example.com"))
+        .spawn(BrowserBundle::from("https://example.com"))
         .id();
 
     assert!(

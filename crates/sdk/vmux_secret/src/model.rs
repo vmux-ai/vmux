@@ -8,12 +8,6 @@ use zeroize::Zeroize;
 #[derive(Clone, Default, Eq)]
 pub struct Value(String);
 
-impl Value {
-    pub fn new(value: impl Into<String>) -> Self {
-        Self(value.into())
-    }
-}
-
 impl Drop for Value {
     fn drop(&mut self) {
         self.0.zeroize();

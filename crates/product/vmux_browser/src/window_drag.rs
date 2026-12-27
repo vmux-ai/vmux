@@ -97,7 +97,12 @@ impl WindowDragRegions<'_, '_> {
         header: ComputedNode,
     ) -> Option<WindowDragRegion> {
         let rect = vmux_flex::NodeRect::from(header);
-        if rect.is_empty() || !reported.is_finite() {
+        if rect.is_empty()
+            || !reported.left.is_finite()
+            || !reported.top.is_finite()
+            || !reported.width.is_finite()
+            || !reported.height.is_finite()
+        {
             return None;
         }
         WindowDragRegion::from_clipped(

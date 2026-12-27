@@ -184,12 +184,15 @@ pub struct BrowserBundle {
 }
 
 #[cfg(feature = "host")]
-impl BrowserBundle {
-    pub fn new(url: &str) -> Self {
-        Self::with_title(url, url)
+impl From<&str> for BrowserBundle {
+    fn from(url: &str) -> Self {
+        Self::from((url, url))
     }
+}
 
-    pub fn with_title(url: &str, title: &str) -> Self {
+#[cfg(feature = "host")]
+impl From<(&str, &str)> for BrowserBundle {
+    fn from((url, title): (&str, &str)) -> Self {
         Self {
             browser: Browser,
             windowed: WebviewWindowed,

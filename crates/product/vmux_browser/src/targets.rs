@@ -14,32 +14,8 @@ pub(crate) enum BrowserTargetKind {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct BrowserTarget {
-    kind: BrowserTargetKind,
-    entity: Entity,
-}
-
-impl BrowserTarget {
-    pub(crate) fn pane(entity: Entity) -> Self {
-        Self {
-            kind: BrowserTargetKind::Pane,
-            entity,
-        }
-    }
-
-    pub(crate) fn stack(entity: Entity) -> Self {
-        Self {
-            kind: BrowserTargetKind::Stack,
-            entity,
-        }
-    }
-
-    pub(crate) fn kind(self) -> BrowserTargetKind {
-        self.kind
-    }
-
-    pub(crate) fn entity(self) -> Entity {
-        self.entity
-    }
+    pub(crate) kind: BrowserTargetKind,
+    pub(crate) entity: Entity,
 }
 
 #[derive(SystemParam)]
@@ -80,14 +56,21 @@ impl BrowserTargets<'_, '_> {
         if let Ok((kind, bits)) = NodeKind::parse_id(value) {
             let entity = Entity::try_from_bits(bits)?;
             return match kind {
-                NodeKind::Pane if self.panes.contains(entity) => Some(BrowserTarget::pane(entity)),
-                NodeKind::Stack if self.stacks.contains(entity) => {
-                    Some(BrowserTarget::stack(entity))
-                }
+                NodeKind::Pane if self.panes.contains(entity) => Some(BrowserTarget {
+                    kind: BrowserTargetKind::Pane,
+                    entity,
+                }),
+                NodeKind::Stack if self.stacks.contains(entity) => Some(BrowserTarget {
+                    kind: BrowserTargetKind::Stack,
+                    entity,
+                }),
                 _ => None,
             };
         }
-        self.pane(value).map(BrowserTarget::pane)
+        self.pane(value).map(|entity| BrowserTarget {
+            kind: BrowserTargetKind::Pane,
+            entity,
+        })
     }
 
     pub(crate) fn active_stack(&self, pane: Entity) -> Option<Entity> {
@@ -95,9 +78,9 @@ impl BrowserTargets<'_, '_> {
     }
 
     pub(crate) fn webview(&self, target: BrowserTarget) -> Option<Entity> {
-        let stack = match target.kind() {
-            BrowserTargetKind::Pane => self.active_stack(target.entity()),
-            BrowserTargetKind::Stack => Some(target.entity()),
+        let stack = match target.kind {
+            BrowserTargetKind::Pane => self.active_stack(target.entity),
+            BrowserTargetKind::Stack => Some(target.entity),
         };
         self.active_webview(stack)
     }

@@ -211,7 +211,7 @@ fn spawn_cef(
             .try_insert(metadata.clone());
         let browser = commands
             .spawn((
-                BrowserBundle::with_title(&attachment.url, &metadata.title),
+                BrowserBundle::from((attachment.url.as_str(), metadata.title.as_str())),
                 ChildOf(attachment.stack),
             ))
             .id();

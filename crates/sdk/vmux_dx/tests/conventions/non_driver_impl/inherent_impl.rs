@@ -27,7 +27,8 @@ const BASELINE_REL_PATH: &str = "crates/sdk/vmux_dx/tests/conventions/inherent_i
 struct ParsedInherentFile {
     is_driver: bool,
     defined_types: BTreeSet<String>,
-    system_params: BTreeSet<String>,
+    exempt_defined_types: BTreeSet<String>,
+    plugin_impls: BTreeSet<(String, bool)>,
     inherent_methods: BTreeMap<(String, bool), usize>,
 }
 
@@ -45,7 +46,7 @@ fn production_non_system_param_inherent_impls_do_not_exceed_baseline() {
 
     assert!(
         violations.is_empty(),
-        "inherent impl methods on non-SystemParam types are banned by default; model state as pure ECS Components/Resources/Messages and move behavior into private Bevy systems/observers (or standard traits like From/TryFrom/Default/Plugin) (shrink-only baseline in {BASELINE_REL_PATH}):\n{}",
+        "inherent impl methods on non-SystemParam/non-Plugin types are banned by default; model state as pure ECS Components/Resources/Messages and move behavior into private Bevy systems/observers (or standard traits like From/TryFrom/Default/Plugin) (shrink-only baseline in {BASELINE_REL_PATH}):\n{}",
         violations.join("\n")
     );
 }
@@ -86,9 +87,36 @@ fn inherent_impl_audit_rejects_methods_and_allows_traits_consts_tests_and_system
                 const TAG: &'static str = "ok";
             }
 
-            struct FooPlugin;
+            struct FooPlugin {
+                enabled: bool,
+            }
+            impl FooPlugin {
+                fn memory() -> Self {
+                    Self { enabled: false }
+                }
+            }
             impl Plugin for FooPlugin {
                 fn build(&self, _app: &mut App) {}
+            }
+
+            #[vmux_ecs::plugin(configure)]
+            struct MacroPlugin;
+            impl MacroPlugin {
+                fn configure(&self, _app: &mut App) {}
+            }
+
+            struct DemoPlugins {
+                headless: bool,
+            }
+            impl DemoPlugins {
+                fn headless() -> Self {
+                    Self { headless: true }
+                }
+            }
+            impl bevy_app::PluginGroup for DemoPlugins {
+                fn build(self) -> PluginGroupBuilder {
+                    PluginGroupBuilder::start::<Self>()
+                }
             }
 
             struct Source(u32);
@@ -128,6 +156,17 @@ fn inherent_impl_audit_rejects_methods_and_allows_traits_consts_tests_and_system
                 struct TestType;
                 impl TestType {
                     fn helper() {}
+                }
+            }
+            "#,
+        ),
+        (
+            "crates/demo/src/service_ext.rs",
+            r#"
+            impl FooPlugin {
+                fn with_ui(mut self) -> Self {
+                    self.enabled = true;
+                    self
                 }
             }
             "#,
@@ -249,7 +288,7 @@ fn collect_crate_inherent_impls(
     files: &BTreeMap<String, ParsedInherentFile>,
 ) -> BTreeMap<String, usize> {
     let mut defs_by_type: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
-    let mut system_param_owners: BTreeSet<(String, String)> = BTreeSet::new();
+    let mut exempt_owners: BTreeSet<(String, String)> = BTreeSet::new();
 
     for (rel, parsed) in files {
         for ty in &parsed.defined_types {
@@ -258,8 +297,16 @@ fn collect_crate_inherent_impls(
                 .or_default()
                 .insert(rel.clone());
         }
-        for param in &parsed.system_params {
-            system_param_owners.insert((rel.clone(), param.clone()));
+        for exempt in &parsed.exempt_defined_types {
+            exempt_owners.insert((rel.clone(), exempt.clone()));
+        }
+    }
+
+    for (rel, parsed) in files {
+        for (type_name, explicit_remote) in &parsed.plugin_impls {
+            let owner =
+                resolve_owner_file(crate_dir, rel, type_name, *explicit_remote, &defs_by_type);
+            exempt_owners.insert((owner, type_name.clone()));
         }
     }
 
@@ -272,12 +319,12 @@ fn collect_crate_inherent_impls(
             if method_count == 0 {
                 continue;
             }
-            if !explicit_remote && parsed.system_params.contains(type_name) {
+            if !explicit_remote && parsed.exempt_defined_types.contains(type_name) {
                 continue;
             }
             let owner =
                 resolve_owner_file(crate_dir, rel, type_name, *explicit_remote, &defs_by_type);
-            if system_param_owners.contains(&(owner, type_name.clone())) {
+            if exempt_owners.contains(&(owner, type_name.clone())) {
                 continue;
             }
             let key = format!("{rel}|{type_name}");
@@ -342,8 +389,8 @@ impl<'ast> Visit<'ast> for InherentImplVisitor {
             return;
         }
         let name = node.ident.to_string();
-        if has_system_param_derive(&node.attrs) {
-            self.parsed.system_params.insert(name.clone());
+        if has_system_param_derive(&node.attrs) || has_plugin_attr(&node.attrs) {
+            self.parsed.exempt_defined_types.insert(name.clone());
         }
         self.parsed.defined_types.insert(name);
         visit::visit_item_struct(self, node);
@@ -377,7 +424,13 @@ impl<'ast> Visit<'ast> for InherentImplVisitor {
         if is_test_only_cfg_or_test(&node.attrs) {
             return;
         }
-        if !self.parsed.is_driver && node.trait_.is_none() {
+        if let Some((_, trait_path, _)) = &node.trait_ {
+            if is_plugin_trait_path(trait_path)
+                && let Some((type_name, remote)) = impl_type_target(&node.self_ty)
+            {
+                self.parsed.plugin_impls.insert((type_name, remote));
+            }
+        } else if !self.parsed.is_driver {
             let method_count = node
                 .items
                 .iter()
@@ -426,6 +479,26 @@ impl<'ast> Visit<'ast> for InherentImplVisitor {
             visit::visit_expr(self, expr);
         }
     }
+}
+
+fn is_plugin_trait_path(path: &syn::Path) -> bool {
+    path.segments
+        .last()
+        .is_some_and(|segment| segment.ident == "Plugin" || segment.ident == "PluginGroup")
+}
+
+fn has_plugin_attr(attrs: &[Attribute]) -> bool {
+    attrs.iter().any(|attr| {
+        let mut segments = attr.path().segments.iter().map(|s| s.ident.to_string());
+        matches!(
+            (
+                segments.next().as_deref(),
+                segments.next().as_deref(),
+                segments.next()
+            ),
+            (Some("vmux_ecs" | "vmux_macro"), Some("plugin"), None)
+        )
+    })
 }
 
 fn has_system_param_derive(attrs: &[Attribute]) -> bool {

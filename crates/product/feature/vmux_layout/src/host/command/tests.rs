@@ -222,7 +222,10 @@ fn side_sheet_resize_is_live_but_saved_only_when_settled() {
 
     app.world_mut().trigger(UiEvent::<SideSheetResizeEvent> {
         page: Entity::PLACEHOLDER,
-        payload: SideSheetResizeEvent::live(320.0),
+        payload: SideSheetResizeEvent {
+            width: 320.0,
+            settled: false,
+        },
     });
     app.world_mut().flush();
 
@@ -246,7 +249,10 @@ fn side_sheet_resize_is_live_but_saved_only_when_settled() {
 
     app.world_mut().trigger(UiEvent::<SideSheetResizeEvent> {
         page: Entity::PLACEHOLDER,
-        payload: SideSheetResizeEvent::settled(320.0),
+        payload: SideSheetResizeEvent {
+            width: 320.0,
+            settled: true,
+        },
     });
     app.world_mut().flush();
 

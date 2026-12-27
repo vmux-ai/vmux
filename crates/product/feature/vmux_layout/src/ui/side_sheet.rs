@@ -219,11 +219,17 @@ fn SideSheetContent() -> Element {
                 absolute_x: true,
                 offset_x: f64::from(sheet_left),
                 on_resize: move |width| {
-                    let _ = send(&SideSheetResizeEvent::live(width as f32));
+                    let _ = send(&SideSheetResizeEvent {
+                        width: width as f32,
+                        settled: false,
+                    });
                 },
                 on_commit: move |width| {
                     sheet_resizing.set(false);
-                    let _ = send(&SideSheetResizeEvent::settled(width as f32));
+                    let _ = send(&SideSheetResizeEvent {
+                        width: width as f32,
+                        settled: true,
+                    });
                 },
             }
         }

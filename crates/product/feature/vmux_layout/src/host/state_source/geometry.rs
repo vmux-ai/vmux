@@ -3,7 +3,7 @@ use vmux_cef::prelude::HostWindow;
 use vmux_ecs::{UiStateFlushSet, UiStateWrite};
 use vmux_flex::prelude::*;
 
-use crate::event::{HEADER_HEIGHT_PX, LayoutGeometry, SIDE_SHEET_GAP_PX, SideSheetResizeEvent};
+use crate::event::{ClampedSideSheetWidth, HEADER_HEIGHT_PX, LayoutGeometry, SIDE_SHEET_GAP_PX};
 use crate::settings::LayoutSettings;
 use crate::side_sheet::{SideSheet, SideSheetPosition};
 use crate::state::LayoutUiState;
@@ -48,11 +48,12 @@ impl LayoutWindowPadding {
     }
 
     pub fn from_settings(settings: &LayoutSettings) -> Self {
+        let padding = settings.window.padding;
         Self {
-            top: settings.window.pad_top(),
-            right: settings.window.pad_right(),
-            bottom: settings.window.pad_bottom(),
-            left: settings.window.pad_left(),
+            top: padding,
+            right: padding,
+            bottom: padding,
+            left: padding,
         }
     }
 
@@ -150,7 +151,7 @@ fn push(
         }
     });
     let mut side_sheet_open = false;
-    let mut side_sheet_width = SideSheetResizeEvent::live(settings.side_sheet.width).clamped();
+    let mut side_sheet_width = ClampedSideSheetWidth::from(settings.side_sheet.width).0;
     for (entity, position, is_open, node) in &side_sheet_q {
         if *position != SideSheetPosition::Left
             || projection.layout.hierarchy.get(entity) != Some(host_window)
@@ -182,7 +183,7 @@ fn push(
             .map(|offsets| offsets.height)
             .unwrap_or(HEADER_HEIGHT_PX),
         side_sheet_width,
-        side_sheet_content_width: SideSheetResizeEvent::live(settings.side_sheet.width).clamped(),
+        side_sheet_content_width: ClampedSideSheetWidth::from(settings.side_sheet.width).0,
         pane_gap,
         radius: settings.radius,
         header_left: header_offsets.map(|offsets| offsets.left),
