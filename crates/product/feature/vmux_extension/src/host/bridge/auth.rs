@@ -1,10 +1,9 @@
 use std::collections::HashMap;
 use std::io::ErrorKind;
-use std::net::TcpStream;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Instant;
 
-use tungstenite::{Message, WebSocket};
+use tokio::sync::watch;
+use tokio::time::{Instant, timeout, timeout_at};
+use tungstenite::{Error as WsError, Message, WebSocket};
 
 use crate::platform::BridgeStream;
 use crate::protocol::{
@@ -12,83 +11,109 @@ use crate::protocol::{
     BridgeServerMessage, ExtensionApiError, ExtensionContextKind,
 };
 
-use super::BridgeIdentity;
+use super::{BridgeIdentity, ExtensionBridgeServer};
 
-pub(super) struct BridgeAuth<'a>(pub(super) &'a mut WebSocket<TcpStream>);
+pub(super) struct BridgeAuth<'a>(pub(super) &'a mut WebSocket<BridgeStream>);
 
 impl BridgeAuth<'_> {
-    pub(super) fn authenticate(
+    pub(super) async fn authenticate(
         &mut self,
         identities: &HashMap<String, BridgeIdentity>,
-        origin_extension_id: &str,
-        shutdown: &AtomicBool,
+        origin: &str,
+        shutdown_rx: &mut watch::Receiver<bool>,
         deadline: Instant,
     ) -> Result<Option<String>, String> {
-        loop {
-            let now = Instant::now();
-            if shutdown.load(Ordering::Acquire) || now >= deadline {
-                return Ok(None);
-            }
-            BridgeStream(self.0.get_ref()).set_bridge_read_timeout(Some(deadline - now))?;
-            match self.0.read() {
-                Ok(Message::Text(text)) => {
-                    let Ok(BridgeClientMessage::Hello(hello)) = serde_json::from_str(&text) else {
-                        self.reject_authentication()?;
-                        return Ok(None);
-                    };
-                    let authenticated =
-                        identities.get(&hello.extension_id).is_some_and(|identity| {
-                            hello.protocol_version == BRIDGE_PROTOCOL_VERSION
-                                && hello.extension_id == origin_extension_id
-                                && hello.extension_id == identity.extension_id
-                                && hello.profile_id == identity.profile_id
-                                && hello.token == identity.token
-                                && hello.context_id == BRIDGE_CONTEXT_ID
-                                && hello.context_kind == ExtensionContextKind::BridgePage
-                        });
-                    if !authenticated {
-                        self.reject_authentication()?;
-                        return Ok(None);
+        timeout_at(deadline, async {
+            while !*shutdown_rx.borrow() {
+                let rejected = match self.0.read() {
+                    Ok(Message::Text(text)) => {
+                        if let Ok(BridgeClientMessage::Hello(h)) = serde_json::from_str(&text)
+                            && let Some(id) = identities.get(&h.extension_id)
+                            && (h.protocol_version, h.extension_id.as_str(), &h.profile_id)
+                                == (BRIDGE_PROTOCOL_VERSION, origin, &id.profile_id)
+                            && h.token == id.token
+                            && h.context_id == BRIDGE_CONTEXT_ID
+                            && h.context_kind == ExtensionContextKind::BridgePage
+                        {
+                            return Ok(Some(h.extension_id));
+                        }
+                        true
                     }
-                    return Ok(Some(hello.extension_id));
-                }
-                Ok(Message::Ping(payload)) => self
-                    .0
-                    .send(Message::Pong(payload))
-                    .map_err(|error| error.to_string())?,
-                Ok(Message::Close(_)) => return Ok(None),
-                Ok(_) => {
-                    self.reject_authentication()?;
+                    Ok(Message::Ping(p)) => {
+                        self.send_frame(Some(Message::Pong(p))).await?;
+                        false
+                    }
+                    Ok(Message::Close(_))
+                    | Err(WsError::ConnectionClosed | WsError::AlreadyClosed) => return Ok(None),
+                    Ok(_) => true,
+                    Err(WsError::Io(e)) if e.kind() == ErrorKind::Interrupted => false,
+                    Err(WsError::Io(e)) if e.kind() == ErrorKind::WouldBlock => {
+                        tokio::select! {
+                            biased;
+                            () = async { let _ = shutdown_rx.wait_for(|&s| s).await; } => return Ok(None),
+                            ready = self.0.get_ref().readable() => { ready.map_err(|e| e.to_string())?; }
+                        }
+                        false
+                    }
+                    Err(error) => return Err(error.to_string()),
+                };
+                if rejected {
+                    let err = ExtensionApiError::new("authentication_failed", "bridge authentication failed");
+                    self.write_server_message(&BridgeServerMessage::Fatal(err)).await?;
+                    let _ = self.send_frame(None).await;
                     return Ok(None);
                 }
-                Err(tungstenite::Error::Io(error))
-                    if matches!(error.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => {}
-                Err(tungstenite::Error::ConnectionClosed | tungstenite::Error::AlreadyClosed) => {
-                    return Ok(None);
-                }
-                Err(error) => return Err(error.to_string()),
             }
-        }
+            Ok(None)
+        })
+        .await
+        .unwrap_or(Ok(None))
     }
 
-    fn reject_authentication(&mut self) -> Result<(), String> {
-        self.write_server_message(&BridgeServerMessage::Fatal(ExtensionApiError::new(
-            "authentication_failed",
-            "bridge authentication failed",
-        )))?;
-        self.0.close(None).map_err(|error| error.to_string())
+    pub(super) async fn send_frame(&mut self, mut frame: Option<Message>) -> Result<(), String> {
+        let mut closing = frame.is_none();
+        timeout(ExtensionBridgeServer::IO_TIMEOUT, async {
+            loop {
+                let step = if let Some(next) = frame.take() {
+                    self.0.write(next)
+                } else if closing {
+                    closing = false;
+                    self.0.close(None)
+                } else if let Err(err) = self.0.flush() {
+                    Err(err)
+                } else {
+                    return Ok(());
+                };
+                let wait_write = match step {
+                    Ok(()) => false,
+                    Err(WsError::WriteBufferFull(unsent)) => {
+                        frame = Some(*unsent);
+                        let _ = self.0.flush();
+                        true
+                    }
+                    Err(WsError::Io(e)) if e.kind() == ErrorKind::WouldBlock => true,
+                    Err(WsError::Io(e)) if e.kind() == ErrorKind::Interrupted => false,
+                    Err(WsError::ConnectionClosed | WsError::AlreadyClosed) => return Ok(()),
+                    Err(error) => return Err(error.to_string()),
+                };
+                if wait_write {
+                    let ready = self.0.get_ref().writable().await;
+                    ready.map_err(|e| e.to_string())?;
+                }
+            }
+        })
+        .await
+        .map_err(|_| "extension bridge write timed out".to_string())?
     }
 
-    pub(super) fn write_server_message(
+    pub(super) async fn write_server_message(
         &mut self,
-        message: &BridgeServerMessage,
+        msg: &BridgeServerMessage,
     ) -> Result<(), String> {
-        let text = serde_json::to_string(message).map_err(|error| error.to_string())?;
+        let text = serde_json::to_string(msg).map_err(|error| error.to_string())?;
         if text.len() > BRIDGE_MAX_FRAME_SIZE {
             return Err("extension bridge outbound frame exceeds size limit".into());
         }
-        self.0
-            .send(Message::Text(text.into()))
-            .map_err(|error| error.to_string())
+        self.send_frame(Some(Message::Text(text.into()))).await
     }
 }

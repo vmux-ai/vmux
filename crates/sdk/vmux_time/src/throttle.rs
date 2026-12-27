@@ -1,13 +1,13 @@
 use std::marker::PhantomData;
+use std::time::Duration;
 
 use bevy_ecs::lifecycle::HookContext;
 use bevy_ecs::prelude::*;
 use bevy_ecs::world::DeferredWorld;
-use web_time::{Duration, Instant};
 
 use crate::scheduler::{DeadlineSchedulerIndex, Key};
 use crate::{
-    BackoffPolicy, Clock, DeadlineScheduler, DeadlineSchedulerOps, Debounce, RetryBackoff,
+    BackoffPolicy, Clock, DeadlineScheduler, DeadlineSchedulerOps, Debounce, Instant, RetryBackoff,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

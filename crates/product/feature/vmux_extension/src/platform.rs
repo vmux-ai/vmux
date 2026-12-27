@@ -1,11 +1,12 @@
 #[cfg(feature = "host")]
-use std::io;
+use std::io::{self, ErrorKind, Read, Write};
 #[cfg(feature = "host")]
-use std::net::{Shutdown, SocketAddr, TcpListener, TcpStream};
+use std::net::{TcpListener, TcpStream};
 #[cfg(feature = "conformance")]
 use std::path::PathBuf;
+
 #[cfg(feature = "host")]
-use std::time::Duration;
+use tokio::net::{TcpListener as TokioTcpListener, TcpStream as TokioTcpStream};
 
 #[cfg(all(
     feature = "host",
@@ -34,7 +35,7 @@ mod macos;
 mod unix;
 
 #[cfg(feature = "host")]
-pub(crate) struct BridgeListener(pub(crate) TcpListener);
+pub(crate) struct BridgeListener(TokioTcpListener);
 
 #[cfg(feature = "host")]
 impl BridgeListener {
@@ -47,47 +48,81 @@ impl BridgeListener {
         listener
             .set_nonblocking(true)
             .map_err(|error| error.to_string())?;
+        let listener = TokioTcpListener::from_std(listener).map_err(|error| error.to_string())?;
         Ok((Self(listener), endpoint))
     }
 
-    pub(crate) fn accept_connection(&self) -> io::Result<(TcpStream, SocketAddr)> {
-        self.0.accept()
+    pub(crate) async fn accept(&self) -> io::Result<BridgeStream> {
+        let (stream, _) = self.0.accept().await?;
+        Ok(BridgeStream::from(stream))
     }
 }
 
 #[cfg(feature = "host")]
-pub(crate) struct BridgeStream<'a>(pub(crate) &'a TcpStream);
+pub(crate) struct BridgeStream {
+    stream: TokioTcpStream,
+    need_write: bool,
+}
 
 #[cfg(feature = "host")]
-impl BridgeStream<'_> {
-    pub(crate) fn configure_blocking(
-        &self,
-        read_timeout: Duration,
-        write_timeout: Duration,
-    ) -> Result<(), String> {
-        self.0
-            .set_nonblocking(false)
-            .map_err(|error| error.to_string())?;
-        self.0
-            .set_read_timeout(Some(read_timeout))
-            .map_err(|error| error.to_string())?;
-        self.0
-            .set_write_timeout(Some(write_timeout))
-            .map_err(|error| error.to_string())
+impl BridgeStream {
+    pub(crate) async fn readable(&self) -> io::Result<()> {
+        self.stream.readable().await
     }
 
-    pub(crate) fn set_bridge_read_timeout(&self, timeout: Option<Duration>) -> Result<(), String> {
-        self.0
-            .set_read_timeout(timeout)
-            .map_err(|error| error.to_string())
+    pub(crate) async fn writable(&self) -> io::Result<()> {
+        self.stream.writable().await
     }
 
-    pub(crate) fn clone_stream(&self) -> Result<TcpStream, String> {
-        self.0.try_clone().map_err(|error| error.to_string())
+    pub(crate) async fn ready_for_handshake(&self) -> io::Result<()> {
+        if self.need_write {
+            self.stream.writable().await
+        } else {
+            self.stream.readable().await
+        }
+    }
+}
+
+#[cfg(feature = "host")]
+impl From<TokioTcpStream> for BridgeStream {
+    fn from(stream: TokioTcpStream) -> Self {
+        Self {
+            stream,
+            need_write: false,
+        }
+    }
+}
+
+#[cfg(feature = "host")]
+impl TryFrom<TcpStream> for BridgeStream {
+    type Error = io::Error;
+
+    fn try_from(stream: TcpStream) -> io::Result<Self> {
+        stream.set_nonblocking(true)?;
+        TokioTcpStream::from_std(stream).map(Self::from)
+    }
+}
+
+#[cfg(feature = "host")]
+impl Read for BridgeStream {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        self.need_write = false;
+        self.stream.try_read(buf)
+    }
+}
+
+#[cfg(feature = "host")]
+impl Write for BridgeStream {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        let result = self.stream.try_write(buf);
+        if matches!(&result, Err(error) if error.kind() == ErrorKind::WouldBlock) {
+            self.need_write = true;
+        }
+        result
     }
 
-    pub(crate) fn shutdown_both(&self) {
-        let _ = self.0.shutdown(Shutdown::Both);
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
     }
 }
 

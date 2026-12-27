@@ -1,11 +1,14 @@
 use std::io::{Read, Write};
 use std::time::{Duration, Instant};
 
+use tokio::time::Instant as TokioInstant;
 use tungstenite::http::StatusCode;
 use tungstenite::{
     Message, WebSocket, client::IntoClientRequest, connect, http::HeaderValue,
     stream::MaybeTlsStream,
 };
+
+use crate::platform::BridgeStream;
 
 use crate::protocol::{
     ApiRequest, ApiResponse, BRIDGE_PROTOCOL_VERSION, BridgeClientMessage, BridgeHello,
@@ -344,13 +347,19 @@ fn rejected_handshake_releases_watchdog_socket_immediately() {
         .set_read_timeout(Some(Duration::from_secs(2)))
         .unwrap();
     let (server_stream, _) = listener.accept().unwrap();
+    server_stream.set_nonblocking(true).unwrap();
     let identities = HashMap::new();
-    let deadline = Instant::now() + Duration::from_secs(5);
     let started = Instant::now();
     let server_thread = std::thread::spawn(move || {
-        handshake::BridgeHandshake(&identities)
-            .accept_websocket(server_stream, deadline)
-            .is_err()
+        let runtime = TokioRuntime::new();
+        runtime.block_on(async move {
+            let stream = BridgeStream::try_from(server_stream).unwrap();
+            let deadline = TokioInstant::now() + Duration::from_secs(5);
+            handshake::BridgeHandshake(&identities)
+                .accept_websocket(stream, deadline)
+                .await
+                .is_err()
+        })
     });
     client
         .write_all(
@@ -374,11 +383,18 @@ fn stalled_handshake_still_times_out_at_deadline() {
     let addr = listener.local_addr().unwrap();
     let _client = std::net::TcpStream::connect(addr).unwrap();
     let (server_stream, _) = listener.accept().unwrap();
+    server_stream.set_nonblocking(true).unwrap();
     let identities = HashMap::new();
     let started = Instant::now();
-    let deadline = started + Duration::from_millis(80);
+    let runtime = TokioRuntime::new();
 
-    let result = handshake::BridgeHandshake(&identities).accept_websocket(server_stream, deadline);
+    let result = runtime.block_on(async move {
+        let stream = BridgeStream::try_from(server_stream).unwrap();
+        let deadline = TokioInstant::now() + Duration::from_millis(80);
+        handshake::BridgeHandshake(&identities)
+            .accept_websocket(stream, deadline)
+            .await
+    });
 
     assert!(result.is_err());
     assert!(started.elapsed() < Duration::from_secs(1));

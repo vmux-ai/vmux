@@ -1,12 +1,12 @@
 use std::collections::HashMap;
 use std::hash::Hash;
 use std::marker::PhantomData;
+use std::time::Duration;
 
 use bevy_app::{App, Last, Plugin};
 use bevy_ecs::prelude::*;
-use web_time::{Duration, Instant};
 
-use crate::{Clock, TimePlugin};
+use crate::{Clock, Instant, TimePlugin};
 
 pub struct RateLimitPlugin<K: Eq + Hash + Send + Sync + 'static>(PhantomData<fn() -> K>);
 

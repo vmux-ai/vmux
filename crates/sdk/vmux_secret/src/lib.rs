@@ -1,23 +1,32 @@
+#[cfg(feature = "ecs")]
 use bevy_app::{App, Plugin, Update};
+#[cfg(feature = "ecs")]
 use bevy_ecs::prelude::*;
-use vmux_ecs::{IoTaskPlugin, IoTaskSet};
+#[cfg(feature = "ecs")]
+use vmux_task::{IoTaskPlugin, IoTaskSet};
 
+#[cfg(feature = "ecs")]
 pub use model::{
-    Backend, BackendKind, DefaultStore, DeleteRequest, Deleted, Failed, GetRequest, Key, Loaded,
-    MemoryEntries, Operation, OperationKind, Outcome, OutcomeKind, SecretError, SetRequest, Stored,
-    Value,
+    Backend, BackendKind, DefaultStore, DeleteRequest, Deleted, Failed, GetRequest, Loaded,
+    MemoryEntries, Operation, OperationKind, Outcome, OutcomeKind, SetRequest, Stored,
 };
+pub use model::{Key, SecretError, Value};
+pub use platform::{KeychainBytes, KeychainExists, KeychainStored};
 
+#[cfg(feature = "ecs")]
 mod collect;
+#[cfg(feature = "ecs")]
 mod dispatch;
 mod model;
 mod platform;
 
+#[cfg(feature = "ecs")]
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SecretPlugin {
     pub default_backend: Backend,
 }
 
+#[cfg(feature = "ecs")]
 impl SecretPlugin {
     pub fn memory() -> Self {
         Self {
@@ -35,6 +44,7 @@ impl SecretPlugin {
     }
 }
 
+#[cfg(feature = "ecs")]
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum SecretSet {
     Retire,
@@ -42,6 +52,7 @@ pub enum SecretSet {
     Collect,
 }
 
+#[cfg(feature = "ecs")]
 impl Plugin for SecretPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(IoTaskPlugin::<model::KeychainTaskOutput, SecretError>::default())

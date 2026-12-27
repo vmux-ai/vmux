@@ -1,18 +1,56 @@
+#[cfg(feature = "ecs")]
 use std::io::{self, ErrorKind, Write};
+#[cfg(feature = "ecs")]
 use std::process::{Command, Stdio};
 
+#[cfg(feature = "ecs")]
 use bevy_app::{App, Plugin, Update};
+#[cfg(feature = "ecs")]
 use bevy_ecs::prelude::*;
-use vmux_ecs::IoTask;
+#[cfg(feature = "ecs")]
+use vmux_task::IoTask;
+#[cfg(feature = "ecs")]
 use zeroize::Zeroizing;
 
+#[cfg(feature = "ecs")]
 use super::ScopedService;
+use super::{KeychainBytes, KeychainExists, KeychainStored};
+#[cfg(feature = "ecs")]
 use crate::SecretSet;
+use crate::model::SecretError;
+#[cfg(feature = "ecs")]
 use crate::model::{
     Backend, BackendKind, DeleteRequest, GetRequest, Key, KeychainTaskOutput, Operation,
-    OperationKind, OutcomeKind, SecretError, SetRequest, Value,
+    OperationKind, OutcomeKind, SetRequest, Value,
 };
 
+impl TryFrom<(&str, &str, Option<&str>, bool)> for KeychainBytes {
+    type Error = SecretError;
+
+    fn try_from(
+        (_service, _account, _label, _silent): (&str, &str, Option<&str>, bool),
+    ) -> Result<Self, Self::Error> {
+        Err(SecretError::BackendUnavailable)
+    }
+}
+
+impl TryFrom<(&str, &str, Option<&str>, &[u8])> for KeychainStored {
+    type Error = SecretError;
+
+    fn try_from(
+        (_service, _account, _label, _payload): (&str, &str, Option<&str>, &[u8]),
+    ) -> Result<Self, Self::Error> {
+        Err(SecretError::BackendUnavailable)
+    }
+}
+
+impl From<(&str, &str)> for KeychainExists {
+    fn from((_service, _account): (&str, &str)) -> Self {
+        Self(false)
+    }
+}
+
+#[cfg(feature = "ecs")]
 const UNAVAILABLE_NEEDLES: &[&str] = &[
     "cannot autolaunch d-bus",
     "dbus-launch",
@@ -23,6 +61,7 @@ const UNAVAILABLE_NEEDLES: &[&str] = &[
     "failed to connect to bus",
 ];
 
+#[cfg(feature = "ecs")]
 const DENIED_NEEDLES: &[&str] = &[
     "locked",
     "dismissed",
@@ -33,8 +72,10 @@ const DENIED_NEEDLES: &[&str] = &[
     "not authorized",
 ];
 
+#[cfg(feature = "ecs")]
 pub(crate) struct PlatformSecretPlugin;
 
+#[cfg(feature = "ecs")]
 impl Plugin for PlatformSecretPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(
@@ -46,8 +87,10 @@ impl Plugin for PlatformSecretPlugin {
     }
 }
 
+#[cfg(feature = "ecs")]
 struct LinuxSpawnError(io::Error);
 
+#[cfg(feature = "ecs")]
 impl From<LinuxSpawnError> for SecretError {
     fn from(LinuxSpawnError(error): LinuxSpawnError) -> Self {
         if error.kind() == ErrorKind::NotFound {
@@ -60,8 +103,10 @@ impl From<LinuxSpawnError> for SecretError {
     }
 }
 
+#[cfg(feature = "ecs")]
 struct LinuxToolFailure(String, Option<i32>);
 
+#[cfg(feature = "ecs")]
 impl From<LinuxToolFailure> for SecretError {
     fn from(LinuxToolFailure(stderr, code): LinuxToolFailure) -> Self {
         let trimmed = stderr.trim();
@@ -83,6 +128,7 @@ impl From<LinuxToolFailure> for SecretError {
     }
 }
 
+#[cfg(feature = "ecs")]
 fn admit_set(
     mut requests: MessageReader<SetRequest>,
     stores: Query<&Backend>,
@@ -156,6 +202,7 @@ fn admit_set(
     }
 }
 
+#[cfg(feature = "ecs")]
 fn admit_get(
     mut requests: MessageReader<GetRequest>,
     stores: Query<&Backend>,
@@ -228,6 +275,7 @@ fn admit_get(
     }
 }
 
+#[cfg(feature = "ecs")]
 fn admit_delete(
     mut requests: MessageReader<DeleteRequest>,
     stores: Query<&Backend>,

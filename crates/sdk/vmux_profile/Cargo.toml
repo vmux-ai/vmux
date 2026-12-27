@@ -30,8 +30,7 @@ vmux_time = { version = "=0.0.35", path = "../vmux_time" }
 zeroize = { workspace = true }
 
 [target.'cfg(target_os = "macos")'.dependencies]
-security-framework = "3.7"
-security-framework-sys = "2.17"
+vmux_secret = { version = "=0.0.35", path = "../vmux_secret", default-features = false }
 
 [target.'cfg(unix)'.dependencies]
 libc = { workspace = true }

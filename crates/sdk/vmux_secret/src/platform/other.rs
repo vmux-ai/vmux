@@ -1,15 +1,50 @@
+#[cfg(feature = "ecs")]
 use bevy_app::{App, Plugin, Update};
+#[cfg(feature = "ecs")]
 use bevy_ecs::prelude::*;
-use vmux_ecs::IoTask;
+#[cfg(feature = "ecs")]
+use vmux_task::IoTask;
 
+use super::{KeychainBytes, KeychainExists, KeychainStored};
+#[cfg(feature = "ecs")]
 use crate::SecretSet;
+use crate::model::SecretError;
+#[cfg(feature = "ecs")]
 use crate::model::{
     Backend, BackendKind, DeleteRequest, GetRequest, Key, KeychainTaskOutput, Operation,
-    OperationKind, SecretError, SetRequest,
+    OperationKind, SetRequest,
 };
 
+impl TryFrom<(&str, &str, Option<&str>, bool)> for KeychainBytes {
+    type Error = SecretError;
+
+    fn try_from(
+        (_service, _account, _label, _silent): (&str, &str, Option<&str>, bool),
+    ) -> Result<Self, Self::Error> {
+        Err(SecretError::BackendUnavailable)
+    }
+}
+
+impl TryFrom<(&str, &str, Option<&str>, &[u8])> for KeychainStored {
+    type Error = SecretError;
+
+    fn try_from(
+        (_service, _account, _label, _payload): (&str, &str, Option<&str>, &[u8]),
+    ) -> Result<Self, Self::Error> {
+        Err(SecretError::BackendUnavailable)
+    }
+}
+
+impl From<(&str, &str)> for KeychainExists {
+    fn from((_service, _account): (&str, &str)) -> Self {
+        Self(false)
+    }
+}
+
+#[cfg(feature = "ecs")]
 pub(crate) struct PlatformSecretPlugin;
 
+#[cfg(feature = "ecs")]
 impl Plugin for PlatformSecretPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(
@@ -21,6 +56,7 @@ impl Plugin for PlatformSecretPlugin {
     }
 }
 
+#[cfg(feature = "ecs")]
 fn admit_set(
     mut requests: MessageReader<SetRequest>,
     stores: Query<&Backend>,
@@ -52,6 +88,7 @@ fn admit_set(
     }
 }
 
+#[cfg(feature = "ecs")]
 fn admit_get(
     mut requests: MessageReader<GetRequest>,
     stores: Query<&Backend>,
@@ -83,6 +120,7 @@ fn admit_get(
     }
 }
 
+#[cfg(feature = "ecs")]
 fn admit_delete(
     mut requests: MessageReader<DeleteRequest>,
     stores: Query<&Backend>,

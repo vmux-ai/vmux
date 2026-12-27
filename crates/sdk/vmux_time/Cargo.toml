@@ -12,6 +12,8 @@ categories = ["asynchronous", "game-engines"]
 [dependencies]
 bevy_app = { workspace = true }
 bevy_ecs = { workspace = true }
+
+[target.'cfg(target_family = "wasm")'.dependencies]
 web-time = { workspace = true }
 
 [target.'cfg(not(target_family = "wasm"))'.dependencies]

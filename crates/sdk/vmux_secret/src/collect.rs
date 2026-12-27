@@ -1,7 +1,7 @@
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use tracing::warn;
-use vmux_ecs::TaskError;
+use vmux_task::TaskError;
 
 use crate::SecretSet;
 use crate::model::{

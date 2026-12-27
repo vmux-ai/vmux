@@ -10,17 +10,26 @@ readme = "README.md"
 keywords = ["bevy", "ecs", "keychain", "secrets", "vmux"]
 categories = ["os", "cryptography"]
 
+[features]
+default = ["ecs"]
+ecs = ["dep:bevy_app", "dep:bevy_ecs", "dep:tracing", "dep:vmux_task"]
+
 [dependencies]
-bevy_app = { workspace = true }
-bevy_ecs = { workspace = true }
+bevy_app = { workspace = true, optional = true }
+bevy_ecs = { workspace = true, optional = true }
 thiserror = { workspace = true }
-tracing = "0.1"
-vmux_ecs = { version = "=0.0.35", path = "../vmux_ecs" }
+tracing = { version = "0.1", optional = true }
+vmux_task = { version = "=0.0.35", path = "../vmux_task", optional = true }
 zeroize = "1"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 security-framework = "3.7"
 security-framework-sys = "2.17"
+
+[[test]]
+name = "secret"
+path = "tests/secret.rs"
+required-features = ["ecs"]
 
 [lints]
 workspace = true

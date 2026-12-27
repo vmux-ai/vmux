@@ -1640,13 +1640,22 @@ dependencies = [
  "bevy_ecs",
  "libc",
  "ring",
- "security-framework",
- "security-framework-sys",
  "serde",
  "serde_json",
  "url",
  "vmux_path",
+ "vmux_secret",
  "vmux_time",
+ "zeroize",
+]
+
+[[package]]
+name = "vmux_secret"
+version = "0.0.35"
+dependencies = [
+ "security-framework",
+ "security-framework-sys",
+ "thiserror",
  "zeroize",
 ]
 

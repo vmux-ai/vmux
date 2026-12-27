@@ -21,8 +21,15 @@ pub use rate_limit::{
     RateLimitDecision, RateLimitPlugin, RateLimitPolicy, RateLimiter, RateLimiters,
 };
 use scheduler::DeadlineSchedulerIndex;
+#[cfg(not(target_family = "wasm"))]
+pub use std::time::Instant;
+#[cfg(not(target_family = "wasm"))]
+pub(crate) use std::time::{SystemTime, UNIX_EPOCH};
 pub use throttle::{Pacer, Throttle, ThrottleDecision, ThrottlePolicy};
+#[cfg(target_family = "wasm")]
 pub use web_time::Instant;
+#[cfg(target_family = "wasm")]
+pub(crate) use web_time::{SystemTime, UNIX_EPOCH};
 
 pub mod calendar;
 mod clock;

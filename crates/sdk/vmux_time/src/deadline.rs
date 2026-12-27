@@ -1,14 +1,14 @@
 use std::marker::PhantomData;
+use std::time::Duration;
 
 use bevy_app::{App, First, Last, Plugin};
 use bevy_ecs::lifecycle::HookContext;
 use bevy_ecs::prelude::*;
 use bevy_ecs::world::DeferredWorld;
-use web_time::{Duration, Instant};
 
 pub use crate::scheduler::{DeadlineScheduler, DeadlineSchedulerHandle, DeadlineSchedulerOps};
 use crate::scheduler::{DeadlineSchedulerIndex, Key};
-use crate::{Clock, Throttle, ThrottlePolicy, TimePlugin};
+use crate::{Clock, Instant, Throttle, ThrottlePolicy, TimePlugin};
 
 #[cfg(test)]
 mod tests;
