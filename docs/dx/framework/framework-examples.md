@@ -110,6 +110,7 @@ Run any primitive visualizer with `vmux example <name>`.
 | `capture` | [`examples/primitives/capture.rs`](https://github.com/vmux-ai/vmux/blob/main/examples/primitives/capture.rs) | Window screenshot and recording plugins plus `CaptureSize`/`CropRect` geometry via `vmux_capture`. |
 | `query` | [`examples/primitives/query.rs`](https://github.com/vmux-ai/vmux/blob/main/examples/primitives/query.rs) | Headless SWR cache and entity-bound `QuerySubscription<Q>` lifecycle via `vmux_query`. |
 | `ui_state_plugins` | [`examples/primitives/ui_state_plugins.rs`](https://github.com/vmux-ai/vmux/blob/main/examples/primitives/ui_state_plugins.rs) | Canonical ECS `ToastPlugin` and `TabsPlugin` projected to Dioxus UI via `UiState`. |
+| `deeplink` | [`examples/primitives/deeplink.rs`](https://github.com/vmux-ai/vmux/blob/main/examples/primitives/deeplink.rs) | Declarative `UrlScheme` & `FileAssociation` routing, single-instance handoff, and OS manifest generation via `DeepLinkPlugin`. |
 
 ## Containers
 

@@ -9959,6 +9959,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "vmux_deeplink"
+version = "0.0.35"
+dependencies = [
+ "bevy_app",
+ "bevy_ecs",
+ "thiserror 2.0.22",
+ "tracing",
+ "url",
+ "vmux_channel",
+ "vmux_ecs",
+]
+
+[[package]]
 name = "vmux_demo"
 version = "0.0.35"
 dependencies = [
@@ -11009,6 +11022,7 @@ dependencies = [
  "vmux_channel",
  "vmux_crash",
  "vmux_db",
+ "vmux_deeplink",
  "vmux_dialog",
  "vmux_diff",
  "vmux_display",
