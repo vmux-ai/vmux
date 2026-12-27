@@ -1,6 +1,7 @@
-use bevy::ecs::relationship::Relationship;
-use bevy::ecs::system::Commands;
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::relationship::Relationship;
+use bevy_ecs::system::Commands;
 use vmux_cef::prelude::*;
 use vmux_contract::command_bar::PendingCommandBarReveal;
 use vmux_contract::layout::PendingWebviewReveal;

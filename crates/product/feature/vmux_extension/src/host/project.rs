@@ -1,7 +1,9 @@
-use bevy::ecs::relationship::Relationship;
-use bevy::ecs::system::SystemParam;
-use bevy::prelude::*;
-use bevy::window::{PrimaryWindow, WindowPosition};
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::relationship::Relationship;
+use bevy_ecs::system::SystemParam;
+use bevy_window::prelude::*;
+use bevy_window::{PrimaryWindow, WindowPosition};
 use std::collections::HashMap;
 use vmux_cef::prelude::HostWindow;
 use vmux_contract::browser::PopupWebview;
@@ -40,7 +42,7 @@ impl Plugin for ExtensionProjectPlugin {
                 PostUpdate,
                 (
                     assign_ids,
-                    bevy::ecs::schedule::ApplyDeferred,
+                    bevy_ecs::schedule::ApplyDeferred,
                     rebuild_model,
                     commit_model,
                 )
@@ -455,7 +457,7 @@ mod tests {
             .spawn((
                 Window {
                     focused: false,
-                    ..default()
+                    ..Default::default()
                 },
                 PrimaryWindow,
                 vmux_ecs::Active,
@@ -471,14 +473,14 @@ mod tests {
                 ChildOf(tab),
                 PageMetadata {
                     url: "https://example.com/".into(),
-                    ..default()
+                    ..Default::default()
                 },
             ))
             .id();
         app.world_mut().spawn(
             ActiveStack {
                 stack: Some(stack),
-                ..default()
+                ..Default::default()
             }
             .local_bundle(),
         );
@@ -490,7 +492,7 @@ mod tests {
                 Visibility::Visible,
                 PageMetadata {
                     url: "https://github.com/login/device".into(),
-                    ..default()
+                    ..Default::default()
                 },
             ))
             .id();
@@ -533,7 +535,7 @@ mod tests {
             .spawn((
                 Window {
                     focused: true,
-                    ..default()
+                    ..Default::default()
                 },
                 PrimaryWindow,
             ))
@@ -546,7 +548,7 @@ mod tests {
                 Stack::default(),
                 PageMetadata {
                     url: "https://accounts.google.com/".into(),
-                    ..default()
+                    ..Default::default()
                 },
                 HostWindow(window),
                 ChildOf(tab),
@@ -555,7 +557,7 @@ mod tests {
         app.world_mut().spawn(
             ActiveStack {
                 stack: Some(stack),
-                ..default()
+                ..Default::default()
             }
             .local_bundle(),
         );
@@ -567,7 +569,7 @@ mod tests {
         };
         let authorization = BridgeAuthorization {
             permissions: ["tabs".to_string()].into(),
-            ..default()
+            ..Default::default()
         };
         let dispatch = |app: &mut App, request: ApiRequest| -> serde_json::Value {
             let entity = app
@@ -613,7 +615,7 @@ mod tests {
                 ExtensionWindowId(window_id),
                 PageMetadata {
                     url: url.clone(),
-                    ..default()
+                    ..Default::default()
                 },
             ))
             .id();

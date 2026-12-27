@@ -1,7 +1,7 @@
 use std::time::Duration;
 use vmux_ecs::time::TimePlugin;
 
-use bevy::ecs::schedule::ApplyDeferred;
+use bevy_ecs::schedule::ApplyDeferred;
 use vmux_ecs::PageOpenId;
 
 use super::state::AckKind;
@@ -10,7 +10,11 @@ use super::*;
 #[test]
 fn settled_surface_metadata_updates_the_visible_stack_without_navigation() {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, TimePlugin, PageSlotPlugin));
+    app.add_plugins((
+        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+        TimePlugin,
+        PageSlotPlugin,
+    ));
     let metadata = PageMetadata {
         url: "git://repository".to_string(),
         ..Default::default()
@@ -43,7 +47,11 @@ fn settled_surface_metadata_updates_the_visible_stack_without_navigation() {
 #[test]
 fn prepare_captures_the_live_surface_metadata() {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, TimePlugin, PageSlotPlugin));
+    app.add_plugins((
+        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+        TimePlugin,
+        PageSlotPlugin,
+    ));
     let request = PageOpenId::new();
     let stack = app
         .world_mut()
@@ -94,7 +102,11 @@ fn prepare_captures_the_live_surface_metadata() {
 #[test]
 fn prepare_seeds_readiness_already_held_by_a_reused_surface() {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, TimePlugin, PageSlotPlugin));
+    app.add_plugins((
+        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+        TimePlugin,
+        PageSlotPlugin,
+    ));
     let request = PageOpenId::new();
     let stack = app
         .world_mut()
@@ -126,7 +138,11 @@ fn prepare_seeds_readiness_already_held_by_a_reused_surface() {
 #[test]
 fn prepare_prefers_failure_over_success_markers() {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, TimePlugin, PageSlotPlugin));
+    app.add_plugins((
+        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+        TimePlugin,
+        PageSlotPlugin,
+    ));
     let request = PageOpenId::new();
     let stack = app
         .world_mut()
@@ -157,7 +173,11 @@ fn prepare_prefers_failure_over_success_markers() {
 #[test]
 fn prepare_keeps_a_deadline_before_navigation_starts() {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, TimePlugin, PageSlotPlugin));
+    app.add_plugins((
+        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+        TimePlugin,
+        PageSlotPlugin,
+    ));
     let request = PageOpenId::new();
     let stack = app
         .world_mut()
@@ -202,7 +222,11 @@ fn prepare_keeps_a_deadline_before_navigation_starts() {
 #[test]
 fn hosted_surface_waits_for_native_presentation_settle() {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, TimePlugin, PageSlotPlugin));
+    app.add_plugins((
+        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+        TimePlugin,
+        PageSlotPlugin,
+    ));
     let request = PageOpenId::new();
     let stack = app
         .world_mut()
@@ -439,7 +463,7 @@ fn removed_superseded_surface_cannot_rollback_the_latest_navigation() {
 #[test]
 fn stale_ack_cannot_advance_a_superseded_navigation() {
     let mut app = App::new();
-    app.add_plugins(MinimalPlugins)
+    app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
         .add_message::<Ack>()
         .add_systems(Update, apply);
     let stale = PageOpenId::new();
@@ -464,7 +488,7 @@ fn stale_ack_cannot_advance_a_superseded_navigation() {
 #[test]
 fn ack_without_navigation_cannot_advance_a_transition() {
     let mut app = App::new();
-    app.add_plugins(MinimalPlugins)
+    app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
         .add_message::<Ack>()
         .add_systems(Update, apply);
     let request = PageOpenId::new();

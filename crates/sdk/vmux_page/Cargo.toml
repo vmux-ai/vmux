@@ -37,15 +37,15 @@ mobile = ["host", "dep:dioxus"]
 mobile-native = ["mobile", "dioxus/mobile"]
 
 [dependencies]
-base64 = "0.22"
+base64 = { workspace = true }
 bevy_app = { workspace = true }
 bevy_ecs = { workspace = true }
 bevy_window = { workspace = true, optional = true }
 bevy_winit = { workspace = true, optional = true }
 crossbeam-channel = { workspace = true, optional = true }
 dioxus = { workspace = true, optional = true }
-dioxus-core = "0.7.9"
-dioxus-html = { version = "0.7.9", features = ["serialize"] }
+dioxus-core = { workspace = true }
+dioxus-html = { workspace = true }
 dioxus-interpreter-js = { version = "0.7.9", features = [
     "binary-protocol",
     "sledgehammer",
@@ -53,7 +53,7 @@ dioxus-interpreter-js = { version = "0.7.9", features = [
 serde = { workspace = true }
 serde_json = { workspace = true }
 tokio = { workspace = true, features = ["rt-multi-thread", "time"] }
-tracing = "0.1"
+tracing = { workspace = true }
 uuid = { workspace = true }
 vmux_api = { version = "=0.0.35", path = "../vmux_api", features = ["bevy"] }
 vmux_ecs = { version = "=0.0.35", path = "../vmux_ecs", features = ["clipboard", "ui"], optional = true }
@@ -62,14 +62,14 @@ vmux_macro = { version = "=0.0.35", path = "../vmux_macro" }
 vmux_runner = { version = "=0.0.35", path = "../vmux_runner", features = ["winit"], optional = true }
 vmux_task = { version = "=0.0.35", path = "../vmux_task", features = ["tokio"] }
 vmux_ui = { version = "=0.0.35", path = "../vmux_ui", default-features = false, features = ["dioxus"] }
-wry = { version = "0.53", features = ["transparent"], optional = true }
+wry = { workspace = true, optional = true }
 
 [target.'cfg(unix)'.dependencies]
-libc = "0.2"
+libc = { workspace = true }
 
 [target.'cfg(target_os = "linux")'.dependencies]
-gtk = { version = "0.18", optional = true }
-wry = { version = "0.53", features = ["transparent", "x11"], optional = true }
+gtk = { workspace = true, optional = true }
+wry = { workspace = true, features = ["x11"], optional = true }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = { workspace = true, optional = true }
@@ -113,7 +113,7 @@ objc2-ui-kit = { workspace = true, features = [
 
 [dev-dependencies]
 dioxus = { workspace = true }
-dioxus-ssr = "=0.7.9"
+dioxus-ssr = { workspace = true }
 rkyv = { workspace = true }
 vmux_test = { version = "=0.0.35", path = "../vmux_test" }
 

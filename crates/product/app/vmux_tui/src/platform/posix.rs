@@ -1,5 +1,5 @@
 #[cfg(feature = "window")]
-use bevy::prelude::Entity;
+use bevy_ecs::prelude::Entity;
 
 use super::TuiPlatform;
 #[cfg(feature = "window")]

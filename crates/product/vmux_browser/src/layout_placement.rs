@@ -1,9 +1,12 @@
-use bevy::ecs::system::SystemParam;
-use bevy::prelude::{
-    App, ChildOf, Commands, Component, Entity, EntityEvent, Has, If, IntoScheduleConfigs, Message,
-    MessageWriter, Name, NonSend, On, Plugin, Populated, PopulatedMessageReader, PostUpdate, Query,
-    Remove, SystemSet, Vec2, Window, With, Without,
+use bevy_app::prelude::{App, Plugin, PostUpdate};
+use bevy_ecs::prelude::{
+    ChildOf, Commands, Component, Entity, EntityEvent, Has, If, IntoScheduleConfigs, Message,
+    MessageWriter, Name, NonSend, On, Populated, PopulatedMessageReader, Query, Remove, SystemSet,
+    With, Without,
 };
+use bevy_ecs::system::SystemParam;
+use bevy_math::prelude::Vec2;
+use bevy_window::prelude::Window;
 use vmux_cef::prelude::{
     BinIpcSurfaceGeneration, Browsers, HostWindow, WebviewWindowed, set_windowed_frame,
     try_raise_windowed_to_front,

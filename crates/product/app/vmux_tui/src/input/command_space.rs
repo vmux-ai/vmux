@@ -1,4 +1,4 @@
-use bevy::prelude::MessageWriter;
+use bevy_ecs::prelude::MessageWriter;
 use vmux_api::space::{
     SpaceAttachRequest, SpaceCreateRequest, SpaceDeleteRequest, SpaceRenameRequest,
 };

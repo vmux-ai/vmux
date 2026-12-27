@@ -1,6 +1,6 @@
-use bevy::ecs::entity::Entity;
-use bevy::input::ButtonState;
-use bevy::input::keyboard::{Key, KeyCode, KeyboardInput, NativeKey};
+use bevy_ecs::entity::Entity;
+use bevy_input::ButtonState;
+use bevy_input::keyboard::{Key, KeyCode, KeyboardInput, NativeKey};
 
 use super::DecodedKey;
 

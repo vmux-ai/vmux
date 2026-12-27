@@ -3,9 +3,10 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use bevy::ecs::system::SystemParam;
-use bevy::prelude::*;
-use bevy::winit::{EventLoopProxy, EventLoopProxyWrapper, WinitUserEvent};
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemParam;
+use bevy_log::prelude::*;
+use bevy_winit::{EventLoopProxy, EventLoopProxyWrapper, WinitUserEvent};
 use vmux_cef::core::prelude::{
     BinIpcEventRaw, CefEmbeddedPageEnvConfig, CefRequest, CefRequestSender, CefResponse, Responser,
     asset_load_path_from_request_url_with,
@@ -342,7 +343,7 @@ struct PageAssets {
 impl PageAssets {
     fn forward_response(rx: ChannelReceiver<CefResponse>, reply: AssetReply, label: &str) {
         let label = label.to_string();
-        bevy::tasks::IoTaskPool::get()
+        bevy_tasks::IoTaskPool::get()
             .spawn(async move {
                 match rx.recv().await {
                     Some(response) => reply.respond(

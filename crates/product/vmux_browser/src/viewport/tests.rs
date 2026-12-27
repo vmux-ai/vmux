@@ -1,6 +1,6 @@
 use super::*;
-use bevy::ecs::message::MessageCursor;
-use bevy::prelude::{Messages, MinimalPlugins, ResMut};
+use bevy_ecs::message::MessageCursor;
+use bevy_ecs::prelude::{Messages, ResMut};
 use vmux_cef::prelude::HostWindow;
 use vmux_ecs::layout::window::WindowHost;
 
@@ -14,20 +14,24 @@ struct ViewportFixture {
 impl ViewportFixture {
     fn new() -> Self {
         let mut app = App::new();
-        app.add_plugins((MinimalPlugins, ViewportPlugin))
-            .insert_resource(NativeFixture {
-                calls: Vec::new(),
-                withheld: Vec::new(),
-                submitted: true,
-                hold: false,
-            })
-            .add_systems(
-                PostUpdate,
-                (
-                    observe_fixture.after(observe).before(request),
-                    respond.after(apply).before(confirm),
-                ),
-            );
+        app.add_plugins((
+            bevy_app::TaskPoolPlugin::default(),
+            bevy_time::TimePlugin,
+            ViewportPlugin,
+        ))
+        .insert_resource(NativeFixture {
+            calls: Vec::new(),
+            withheld: Vec::new(),
+            submitted: true,
+            hold: false,
+        })
+        .add_systems(
+            PostUpdate,
+            (
+                observe_fixture.after(observe).before(request),
+                respond.after(apply).before(confirm),
+            ),
+        );
         let window = app
             .world_mut()
             .spawn((Window::default(), vmux_ecs::Active))
@@ -96,7 +100,7 @@ impl ViewportFixture {
 #[derive(Component)]
 struct NativeReady(bool);
 
-#[derive(bevy::prelude::Resource)]
+#[derive(bevy_ecs::prelude::Resource)]
 struct NativeFixture {
     calls: Vec<(Entity, Vec2, f32)>,
     withheld: Vec<Entity>,

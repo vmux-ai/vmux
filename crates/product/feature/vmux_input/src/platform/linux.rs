@@ -2,12 +2,13 @@ use std::ffi::{c_char, c_int, c_uint, c_ulong, c_void};
 use std::mem::transmute;
 use std::ptr::null;
 
-use bevy::input::ButtonState;
-use bevy::input::keyboard::KeyboardInput;
-use bevy::prelude::{
-    App, Entity, IntoScheduleConfigs, Last, MessageWriter, Plugin, PopulatedMessageReader,
-    PreUpdate, Query, Res, ResMut, Resource, Update, With,
+use bevy_app::prelude::{App, Last, Plugin, PreUpdate, Update};
+use bevy_ecs::prelude::{
+    Entity, IntoScheduleConfigs, MessageWriter, PopulatedMessageReader, Query, Res, ResMut,
+    Resource, With,
 };
+use bevy_input::ButtonState;
+use bevy_input::keyboard::KeyboardInput;
 use vmux_api::input::KeyModifiers;
 use vmux_ecs::UnixMillis;
 use vmux_ecs::time::Clock;

@@ -1,6 +1,8 @@
-use bevy::ecs::system::{Commands, SystemParam};
-use bevy::prelude::*;
-use bevy::window::{ClosingWindow, PrimaryWindow};
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::{Commands, SystemParam};
+use bevy_transform::prelude::*;
+use bevy_window::{ClosingWindow, PrimaryWindow};
 use vmux_contract::store::WorkspaceStoredPlugin;
 use vmux_ecs::LastActivatedAt;
 pub use vmux_ecs::layout::stack::{LiveStack, Stack};
@@ -69,7 +71,7 @@ impl Plugin for StackPlugin {
             )
             .add_systems(
                 Update,
-                bevy::ecs::schedule::ApplyDeferred
+                bevy_ecs::schedule::ApplyDeferred
                     .after(LayoutRequestSet::Handle)
                     .before(ComputeFocusSet),
             )

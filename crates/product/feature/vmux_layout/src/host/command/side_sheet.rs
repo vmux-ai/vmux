@@ -1,5 +1,6 @@
-use bevy::prelude::*;
-use bevy::winit::{EventLoopProxyWrapper, WinitUserEvent};
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_winit::{EventLoopProxyWrapper, WinitUserEvent};
 use vmux_ecs::{LastActivatedAt, PageOpenRequest, PageOpenTarget, UiEvent};
 use vmux_feature::settings::SettingsSaveRequest;
 use vmux_flex::prelude::{Node, Val};

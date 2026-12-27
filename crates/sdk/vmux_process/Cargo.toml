@@ -22,7 +22,7 @@ regex = { workspace = true }
 rkyv = { workspace = true }
 serde = { workspace = true }
 tokio = { workspace = true, features = ["fs"] }
-tracing = "0.1"
+tracing = { workspace = true }
 vmux_api = { version = "=0.0.35", path = "../vmux_api" }
 vmux_ecs = { version = "=0.0.35", path = "../vmux_ecs", features = ["headless-host"] }
 vmux_job = { version = "=0.0.35", path = "../vmux_job" }
@@ -33,11 +33,11 @@ vte = "0.15"
 url = { workspace = true }
 
 [target.'cfg(unix)'.dependencies]
-libc = "0.2"
+libc = { workspace = true }
 
 [dev-dependencies]
 bevy_time = { workspace = true }
-tempfile = "3"
+tempfile = { workspace = true }
 
 [lints]
 workspace = true

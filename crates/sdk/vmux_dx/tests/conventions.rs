@@ -29,6 +29,8 @@ mod component_naming;
 mod crate_boundaries;
 #[path = "conventions/dag_boundaries.rs"]
 mod dag_boundaries;
+#[path = "conventions/dependency_hygiene.rs"]
+mod dependency_hygiene;
 #[path = "conventions/diff_boundary.rs"]
 mod diff_boundary;
 #[path = "conventions/driver_purity.rs"]

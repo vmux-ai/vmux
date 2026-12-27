@@ -1,4 +1,4 @@
-use bevy::prelude::Entity;
+use bevy_ecs::prelude::Entity;
 
 use crate::world::{Divider, LayoutProjection, Rect, SplitAxis};
 
@@ -102,8 +102,8 @@ impl LayoutProjection<'_, '_> {
 
 #[cfg(test)]
 mod tests {
-    use bevy::ecs::system::SystemState;
-    use bevy::prelude::*;
+    use bevy_ecs::prelude::*;
+    use bevy_ecs::system::SystemState;
     use vmux_flex::Node;
     use vmux_layout::pane::{Pane, PaneSplit, PaneSplitDirection};
 

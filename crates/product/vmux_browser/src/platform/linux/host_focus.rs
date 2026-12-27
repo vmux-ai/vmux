@@ -1,4 +1,7 @@
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_input::prelude::*;
+use bevy_window::prelude::*;
 use vmux_ecs::layout::window::FocusedWindow;
 
 use super::super::linux_codec::{LinuxFocusDecision, LinuxFocusSnapshot, LinuxFocusTransition};

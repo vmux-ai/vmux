@@ -1,4 +1,6 @@
-use bevy::{prelude::*, window::WindowResized};
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_window::WindowResized;
 use vmux_cef::prelude::{Browsers, HostWindow};
 use vmux_contract::browser::{PopupHideRequest, WebviewLoadCompleted};
 use vmux_ecs::{DomainSet, PipelinePlugin, PresentSet};

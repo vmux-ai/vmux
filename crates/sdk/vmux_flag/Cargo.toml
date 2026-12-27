@@ -20,16 +20,16 @@ cache = ["ecs", "dep:vmux_job", "dep:vmux_path", "dep:uuid", "dep:async-io"]
 http = ["cache", "dep:vmux_http", "dep:url", "dep:async-io", "dep:getrandom", "dep:zeroize"]
 
 [dependencies]
-async-io = { version = "2", optional = true }
+async-io = { workspace = true, optional = true }
 bevy_app = { workspace = true, optional = true }
 bevy_ecs = { workspace = true, optional = true }
 chrono = { version = "0.4", default-features = false, features = ["std"] }
 getrandom = { version = "0.4", optional = true }
-semver = "1"
+semver = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
-sha2 = "0.10"
-tracing = { version = "0.1", optional = true }
+sha2 = { workspace = true }
+tracing = { workspace = true, optional = true }
 url = { workspace = true, optional = true }
 uuid = { workspace = true, optional = true }
 vmux_api = { version = "=0.0.35", path = "../vmux_api" }
@@ -40,11 +40,11 @@ vmux_job = { version = "=0.0.35", path = "../vmux_job", optional = true }
 vmux_path = { version = "=0.0.35", path = "../vmux_path", optional = true }
 vmux_profile = { version = "=0.0.35", path = "../vmux_profile", optional = true }
 vmux_store = { version = "=0.0.35", path = "../vmux_store", optional = true }
-zeroize = { version = "1", optional = true }
+zeroize = { workspace = true, optional = true }
 
 [dev-dependencies]
 ron = { workspace = true }
-tempfile = "3"
+tempfile = { workspace = true }
 vmux_test = { version = "=0.0.35", path = "../vmux_test" }
 
 [lints]

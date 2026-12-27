@@ -159,7 +159,7 @@ impl NavArrow {
     fn over(page: impl Bundle) -> Self {
         let mut app = App::new();
         app.add_plugins((
-            MinimalPlugins,
+            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
             vmux_ecs::UiIpcPlugin,
             CommandRuntimePlugin,
             vmux_ecs::PrimitivesPlugin,
@@ -453,7 +453,7 @@ fn momentum_from_a_new_document_cannot_navigate_the_same_stack_twice() {
 fn command_invocations_dispatch_to_concrete_requests() {
     let mut app = App::new();
     app.add_plugins((
-        MinimalPlugins,
+        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
         vmux_feature::RegistryPlugin,
         FeaturePlugin::new(crate::Feature::MANIFEST),
         CommandRuntimePlugin,
@@ -506,7 +506,10 @@ fn command_invocations_dispatch_to_concrete_requests() {
 #[test]
 fn header_origin_targets_its_own_window_stack() {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, CommandDispatchPlugin));
+    app.add_plugins((
+        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+        CommandDispatchPlugin,
+    ));
     let first_window = app.world_mut().spawn_empty().id();
     let second_window = app.world_mut().spawn_empty().id();
     let first_root = app

@@ -1,7 +1,12 @@
 #[cfg(feature = "host")]
 use appearance::BrowserTheme;
 #[cfg(feature = "host")]
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+#[cfg(feature = "host")]
+use bevy_math::Vec2;
+#[cfg(feature = "host")]
+use bevy_transform::prelude::Transform;
 #[cfg(feature = "host")]
 pub use command::{
     NavigationOperation, NavigationRequest, OpenRequest, ShowDevToolsRequest, ZoomChange,
@@ -214,7 +219,7 @@ impl From<(&str, &str)> for BrowserBundle {
                 right: Val::Px(0.0),
                 top: Val::Px(0.0),
                 bottom: Val::Px(0.0),
-                ..default()
+                ..Default::default()
             },
             visibility: Visibility::Visible,
         }
@@ -358,7 +363,7 @@ impl Plugin for BrowserPlugin {
                     embedded_hosts,
                     scheme_routes,
                     bridge_origins,
-                    ..default()
+                    ..Default::default()
                 }),
                 UiIpcEventPlugin::<(WindowDragRegionEvent,)>::default(),
             ))

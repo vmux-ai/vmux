@@ -11,7 +11,12 @@ categories = ["gui"]
 [features]
 default = ["host"]
 host = [
-    "dep:bevy",
+    "dep:bevy_app",
+    "dep:bevy_ecs",
+    "dep:bevy_input",
+    "dep:bevy_math",
+    "dep:bevy_window",
+    "dep:bevy_winit",
     "dep:block2",
     "dep:objc2",
     "dep:objc2-app-kit",
@@ -28,7 +33,12 @@ path = "src/lib.rs"
 
 [dependencies]
 vmux_feature = { version = "=0.0.35", path = "../../../sdk/vmux_feature", default-features = false, features = ["ecs"] }
-bevy = { workspace = true, optional = true }
+bevy_app = { workspace = true, optional = true }
+bevy_ecs = { workspace = true, optional = true }
+bevy_input = { workspace = true, optional = true }
+bevy_math = { workspace = true, optional = true }
+bevy_window = { workspace = true, optional = true }
+bevy_winit = { workspace = true, optional = true }
 rkyv = { workspace = true }
 serde = { workspace = true }
 vmux_api = { version = "=0.0.35", path = "../../../sdk/vmux_api", features = ["product"] }
@@ -48,9 +58,10 @@ objc2-app-kit = { workspace = true, optional = true, features = [
     "NSView",
     "NSWindow",
 ] }
-raw-window-handle = { version = "0.6", optional = true }
+raw-window-handle = { workspace = true, optional = true }
 
 [dev-dependencies]
+bevy_time = { workspace = true }
 serde_json = { workspace = true }
 
 [target.'cfg(target_os = "macos")'.dev-dependencies]

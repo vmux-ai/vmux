@@ -1,8 +1,9 @@
 use std::collections::HashMap;
 use std::time::Duration;
 
-use bevy::ecs::system::NonSendMarker;
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::NonSendMarker;
 use serde::{Deserialize, Serialize};
 use vmux_cef::prelude::{
     MediaPermissionReceiver, PendingMediaPermissions, resolve_media_permission_in,

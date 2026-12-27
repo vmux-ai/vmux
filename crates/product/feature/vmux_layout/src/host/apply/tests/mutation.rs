@@ -10,14 +10,14 @@ use crate::tab::Tab as LayoutTab;
 use vmux_ecs::LastActivatedAt;
 use vmux_flex::prelude::{FlexDirection, Node};
 
-use bevy::ecs::message::Messages;
+use bevy_ecs::message::Messages;
 
 use super::harness::ApplyHarness;
 
 #[test]
 fn malformed_pane_id_skips_subtree_no_orphan_spawn() {
     let mut app = App::new();
-    app.add_plugins(MinimalPlugins)
+    app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
         .add_message::<crate::TerminalLayoutSpawnRequest>()
         .add_message::<PageOpenRequest>();
 
@@ -80,7 +80,7 @@ fn malformed_pane_id_skips_subtree_no_orphan_spawn() {
 #[test]
 fn malformed_split_id_skips_subtree_no_orphan_spawn() {
     let mut app = App::new();
-    app.add_plugins(MinimalPlugins)
+    app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
         .add_message::<crate::TerminalLayoutSpawnRequest>()
         .add_message::<PageOpenRequest>();
 
@@ -146,7 +146,7 @@ fn malformed_split_id_skips_subtree_no_orphan_spawn() {
 #[test]
 fn reordering_split_children_swaps_panes() {
     let mut app = App::new();
-    app.add_plugins(MinimalPlugins);
+    app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin));
     let tab = app
         .world_mut()
         .spawn(LayoutTab {
@@ -217,7 +217,7 @@ fn reordering_split_children_swaps_panes() {
 #[test]
 fn focus_change_updates_the_canonical_selection_path() {
     let mut app = App::new();
-    app.add_plugins(MinimalPlugins);
+    app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin));
 
     let tab = app
         .world_mut()
@@ -265,7 +265,7 @@ fn focus_change_updates_the_canonical_selection_path() {
 #[test]
 fn apply_response_reports_the_canonical_focus_after_reduction() {
     let mut app = App::new();
-    app.add_plugins(MinimalPlugins);
+    app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin));
     ApplyHarness::install(&mut app);
     app.add_message::<crate::tab::CloseTabRequest>()
         .add_plugins((crate::space::SpaceLayoutPlugin, crate::stack::StackPlugin));
@@ -328,7 +328,7 @@ fn apply_response_reports_the_canonical_focus_after_reduction() {
             is_zoomed: false,
             stacks: vec![proto::Stack {
                 id: Some(NodeKind::Stack.id(first_stack.to_bits())),
-                ..default()
+                ..Default::default()
             }],
         },
     };
@@ -341,7 +341,7 @@ fn apply_response_reports_the_canonical_focus_after_reduction() {
             is_zoomed: false,
             stacks: vec![proto::Stack {
                 id: Some(NodeKind::Stack.id(second_stack.to_bits())),
-                ..default()
+                ..Default::default()
             }],
         },
     };
@@ -372,7 +372,7 @@ fn apply_response_reports_the_canonical_focus_after_reduction() {
 #[test]
 fn apply_focus_preserves_existing_when_dto_fields_omitted() {
     let mut app = App::new();
-    app.add_plugins(MinimalPlugins);
+    app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin));
     ApplyHarness::install(&mut app);
 
     let tab = app
@@ -435,7 +435,7 @@ fn apply_focus_preserves_existing_when_dto_fields_omitted() {
 #[test]
 fn new_split_inserts_node_with_flex_direction() {
     let mut app = App::new();
-    app.add_plugins(MinimalPlugins)
+    app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
         .add_message::<crate::TerminalLayoutSpawnRequest>()
         .add_message::<PageOpenRequest>();
     let tab = app
@@ -496,7 +496,7 @@ fn new_split_inserts_node_with_flex_direction() {
 #[test]
 fn new_split_wraps_existing_pane_without_converting_it() {
     let mut app = App::new();
-    app.add_plugins(MinimalPlugins)
+    app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
         .add_message::<crate::TerminalLayoutSpawnRequest>()
         .add_message::<PageOpenRequest>();
 
@@ -592,7 +592,7 @@ fn new_split_wraps_existing_pane_without_converting_it() {
 #[test]
 fn new_root_split_id_none_reuses_existing_root_split_of_tab() {
     let mut app = App::new();
-    app.add_plugins(MinimalPlugins)
+    app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
         .add_message::<crate::TerminalLayoutSpawnRequest>()
         .add_message::<PageOpenRequest>();
 
@@ -683,7 +683,7 @@ fn new_root_split_id_none_reuses_existing_root_split_of_tab() {
 #[test]
 fn serve_snapshot_requests_emits_response() {
     let mut app = App::new();
-    app.add_plugins(MinimalPlugins);
+    app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin));
     ApplyHarness::install(&mut app);
 
     let tab = app
@@ -721,7 +721,7 @@ fn serve_snapshot_requests_emits_response() {
 #[test]
 fn apply_layout_requests_emits_response_with_snapshot() {
     let mut app = App::new();
-    app.add_plugins(MinimalPlugins);
+    app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin));
 
     let tab = app
         .world_mut()
@@ -757,7 +757,7 @@ fn apply_layout_requests_emits_response_with_snapshot() {
 #[test]
 fn new_split_preserves_submitted_children_order_with_new_pane_first() {
     let mut app = App::new();
-    app.add_plugins(MinimalPlugins)
+    app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
         .add_message::<crate::TerminalLayoutSpawnRequest>()
         .add_message::<PageOpenRequest>();
 

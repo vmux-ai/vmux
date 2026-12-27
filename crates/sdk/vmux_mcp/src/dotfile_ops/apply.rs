@@ -1,7 +1,8 @@
 use std::time::Duration;
 
-use bevy::prelude::*;
-use bevy::tasks::IoTaskPool;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_tasks::IoTaskPool;
 use vmux_ecs::{OperationState, OperationTarget};
 use vmux_job::BlockingTaskFailed;
 

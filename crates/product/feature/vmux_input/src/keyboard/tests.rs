@@ -3,8 +3,9 @@ use crate::{
     ConsumesNativeKey, ExitFullscreenShortcut, HideWindowsShortcut, KeyboardContext,
     NativeKeyCapture, PassesNativeKey,
 };
-use bevy::ecs::message::Messages;
-use bevy::input::keyboard::KeyCode;
+use bevy_ecs::message::Messages;
+use bevy_input::keyboard::KeyCode;
+use bevy_window::prelude::*;
 use std::time::Duration;
 use vmux_api::input::KeyModifiers;
 use vmux_ecs::{Active, WindowFullscreen};
@@ -22,8 +23,11 @@ struct Keyboard {
 impl Keyboard {
     fn new() -> Self {
         let mut app = App::new();
-        app.add_plugins((MinimalPlugins, KeyboardPlugin))
-            .add_message::<CommandInvocation>();
+        app.add_plugins((
+            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+            KeyboardPlugin,
+        ))
+        .add_message::<CommandInvocation>();
         let window = app.world_mut().spawn((Window::default(), Active)).id();
         let mut map = Keymap::defaults();
         map.register(["left", "bar"]);

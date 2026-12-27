@@ -40,7 +40,7 @@ rkyv = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true, optional = true }
 toml = { workspace = true, optional = true }
-tracing = { version = "0.1", optional = true }
+tracing = { workspace = true, optional = true }
 vmux_contract = { version = "=0.0.35", path = "../../vmux_contract", features = ["contracts", "product"] }
 vmux_ecs = { version = "=0.0.35", path = "../../../sdk/vmux_ecs", features = ["contracts", "product"] }
 vmux_git = { version = "=0.0.35", path = "../../../sdk/vmux_git", optional = true }
@@ -52,7 +52,7 @@ vmux_tool = { version = "=0.0.35", path = "../../../sdk/vmux_tool", optional = t
 vmux_api = { version = "=0.0.35", path = "../../../sdk/vmux_api", features = ["product"] }
 
 [target.'cfg(unix)'.dependencies]
-libc = "0.2"
+libc = { workspace = true }
 
 [dev-dependencies]
 vmux_test = { version = "=0.0.35", path = "../../../sdk/vmux_test" }

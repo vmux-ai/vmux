@@ -1,7 +1,8 @@
 use std::marker::PhantomData;
 use vmux_cef::prelude::HostWindow;
 
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 
 use super::super::topology::{Id, Leaf, Origin, Slot, Split, TabDirectory, TabGroup, Weight};
 use super::{

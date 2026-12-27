@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use bevy::prelude::Component;
+use bevy_ecs::prelude::Component;
 use vmux_path::BoundedFile;
 
 use crate::filesystem::FileStore;
@@ -20,7 +20,7 @@ impl From<(&PreparedRuntime, Option<&str>)> for BridgeRegistration {
             match crate::match_pattern::ExtensionMatchPattern::parse(pattern) {
                 Ok(pattern) => host_permissions.push(pattern),
                 Err(error) => {
-                    bevy::log::warn!(
+                    bevy_log::warn!(
                         "ignoring invalid stored host permission for extension {}: {error}",
                         runtime.extension_id
                     );
@@ -188,9 +188,9 @@ impl CatalogPermissionsMigration<'_> {
 mod tests {
     use super::*;
     use crate::{Catalog, CorePlugin, ExtensionSchedule, Root, Seed};
-    use bevy::ecs::system::SystemState;
-    use bevy::prelude::App;
-    use bevy::prelude::World;
+    use bevy_app::prelude::App;
+    use bevy_ecs::prelude::World;
+    use bevy_ecs::system::SystemState;
     use vmux_ecs::time::TimePlugin;
 
     #[test]

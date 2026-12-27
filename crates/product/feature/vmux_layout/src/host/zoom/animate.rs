@@ -1,8 +1,7 @@
-use bevy::prelude::Commands;
-use bevy::{
-    ecs::{relationship::Relationship, system::SystemParam},
-    prelude::*,
-};
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::Commands;
+use bevy_ecs::prelude::*;
+use bevy_ecs::{relationship::Relationship, system::SystemParam};
 use vmux_ecs::LastActivatedAt;
 use vmux_ecs::time::{Clock, Deadline};
 use vmux_flex::prelude::*;

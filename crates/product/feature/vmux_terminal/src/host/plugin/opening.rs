@@ -1,6 +1,9 @@
 use std::path::PathBuf;
 
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_log::prelude::*;
+use bevy_time::prelude::*;
 use vmux_api::protocol::ProcessId;
 use vmux_contract::space::{BOOTSTRAP_SPACE_ID, SpaceWorkspaces, WorkspaceCwd};
 use vmux_contract::store::PageRestore;
@@ -80,7 +83,7 @@ fn spawn_layout_requested_content(
 
 type PendingPageOpen = (Without<PageOpenHandled>, Without<PageOpenError>);
 
-#[derive(bevy::ecs::system::SystemParam)]
+#[derive(bevy_ecs::system::SystemParam)]
 struct PageOpenDirectory<'w, 's> {
     saved_launches: Query<'w, 's, &'static TerminalLaunch, With<Stack>>,
     saved_processes: Query<'w, 's, &'static SavedTerminalProcess, With<Stack>>,
@@ -282,7 +285,7 @@ fn handle_page_open(
                 url: TerminalPlugin::url().to_string(),
                 title,
                 bg_color: None,
-                ..default()
+                ..Default::default()
             },
         ));
         commands.entity(entity).insert(PageOpenHandled);

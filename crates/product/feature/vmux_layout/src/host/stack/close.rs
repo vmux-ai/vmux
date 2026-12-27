@@ -1,8 +1,9 @@
 use std::collections::HashSet;
 
-use bevy::ecs::relationship::Relationship;
-use bevy::ecs::system::{Commands, SystemParam};
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::relationship::Relationship;
+use bevy_ecs::system::{Commands, SystemParam};
 use vmux_ecs::page::CloseItemRequest;
 use vmux_ecs::{Active, LastActivatedAt, LastActivatedAtOps};
 

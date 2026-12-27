@@ -1,4 +1,5 @@
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use vmux_ecs::{EntityTarget, OperationState, PageMetadata, UiEvent};
 
 use crate::presentation::{Context as ToolOperationContext, State as ToolPageState};

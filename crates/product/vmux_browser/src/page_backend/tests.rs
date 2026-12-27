@@ -1,5 +1,6 @@
-use bevy::ecs::message::Messages;
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::message::Messages;
+use bevy_ecs::prelude::*;
 use vmux_ecs::browser::{
     BrowserClickRequest, BrowserConsoleMessagesRequest, BrowserEvaluateRequest,
     BrowserEvaluateResponse, BrowserFillRequest, BrowserHoverRequest, BrowserInteractResponse,
@@ -155,7 +156,7 @@ fn sample_raw_snapshot(label: &str) -> String {
 fn automation_app() -> (App, Entity) {
     let mut app = App::new();
     app.add_plugins((
-        MinimalPlugins,
+        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
         vmux_ecs::time::TimePlugin,
         FakePageBackendPlugin,
         SnapshotPlugin,
@@ -181,7 +182,7 @@ fn automation_app() -> (App, Entity) {
     let metadata = vmux_ecs::PageMetadata {
         url: "vmux://settings/".to_string(),
         title: "Settings".to_string(),
-        ..default()
+        ..Default::default()
     };
     let webview = app
         .world_mut()

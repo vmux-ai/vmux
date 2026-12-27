@@ -1,6 +1,6 @@
 use std::time::Instant;
 
-use bevy::prelude::*;
+use bevy_ecs::prelude::*;
 use vmux_feature::command::KeyCombo;
 
 #[derive(Component, Default, Clone, Copy, Debug)]

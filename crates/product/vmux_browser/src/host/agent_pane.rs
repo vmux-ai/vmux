@@ -1,5 +1,5 @@
-use bevy::ecs::relationship::Relationship;
-use bevy::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::relationship::Relationship;
 use vmux_api::protocol::NodeKind;
 use vmux_contract::agent::CommandOrigin;
 use vmux_ecs::layout::pane::Pane;
@@ -8,7 +8,7 @@ use vmux_ecs::layout::stack::{ActivatePane, ActiveStack, FocusedStack, ProfileId
 use vmux_ecs::layout::surface::Browser;
 use vmux_ecs::layout::tab::{Retiring, TabHierarchy};
 
-#[derive(bevy::ecs::system::SystemParam)]
+#[derive(bevy_ecs::system::SystemParam)]
 pub struct AgentBrowserResolve<'w, 's> {
     agent_terms: Query<'w, 's, (Entity, &'static vmux_ecs::ProcessId, &'static ChildOf)>,
     browser_sources: Query<'w, 's, &'static vmux_ecs::browser::BrowserSource>,

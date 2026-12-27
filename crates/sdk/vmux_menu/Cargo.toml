@@ -24,7 +24,7 @@ vmux_macro = { version = "=0.0.35", path = "../vmux_macro" }
 objc2-foundation = { workspace = true, features = ["std"], optional = true }
 
 [target.'cfg(target_os = "linux")'.dependencies]
-gtk = { version = "0.18", optional = true }
+gtk = { workspace = true, optional = true }
 
 [lints]
 workspace = true

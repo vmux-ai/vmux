@@ -42,7 +42,7 @@ dioxus = { workspace = true, optional = true }
 vmux_feature = { version = "=0.0.35", path = "../../../sdk/vmux_feature", default-features = false, features = ["ecs"] }
 rkyv = { workspace = true }
 serde = { workspace = true }
-tracing = { version = "0.1", optional = true }
+tracing = { workspace = true, optional = true }
 vmux_contract = { version = "=0.0.35", path = "../../vmux_contract", default-features = false, features = ["contracts", "product"] }
 vmux_ecs = { version = "=0.0.35", path = "../../../sdk/vmux_ecs", default-features = false, features = ["contracts", "product"] }
 vmux_i18n = { version = "=0.0.35", path = "../../../sdk/vmux_i18n", features = ["product"], optional = true }

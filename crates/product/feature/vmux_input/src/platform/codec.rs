@@ -1,5 +1,5 @@
 #[cfg(test)]
-use bevy::input::keyboard::KeyCode;
+use bevy_input::keyboard::KeyCode;
 use serde::{Deserialize, Serialize};
 #[cfg(any(target_os = "linux", target_os = "windows", test))]
 use vmux_api::input::KeyModifiers;

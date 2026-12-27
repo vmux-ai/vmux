@@ -1,6 +1,6 @@
 use super::*;
 use crate::tab::Tab;
-use bevy::ecs::relationship::Relationship;
+use bevy_ecs::relationship::Relationship;
 use vmux_api::open_target::PaneDirection;
 use vmux_ecs::{Active, PageOpenId, PageOpenTask};
 

@@ -78,7 +78,7 @@ bevy_window = { workspace = true, optional = true }
 bevy_winit = { workspace = true, optional = true }
 cef = { version = "158.0.0", default-features = false }
 cef-dll-sys = { version = "158.0.0", features = ["sandbox"] }
-raw-window-handle = { version = "0.6", optional = true }
+raw-window-handle = { workspace = true, optional = true }
 rkyv = { workspace = true, optional = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
@@ -86,7 +86,7 @@ vmux_api = { version = "=0.0.35", path = "../vmux_api", features = ["bevy"], opt
 vmux_channel = { version = "=0.0.35", path = "../vmux_channel", optional = true }
 vmux_time = { version = "=0.0.35", path = "../vmux_time", optional = true }
 winit = { version = "0.30", default-features = false, optional = true }
-zeroize = { version = "1", optional = true }
+zeroize = { workspace = true, optional = true }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 libloading = { workspace = true, optional = true }

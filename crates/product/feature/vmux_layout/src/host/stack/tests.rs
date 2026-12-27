@@ -1,4 +1,5 @@
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use vmux_ecs::LastActivatedAt;
 use vmux_ecs::{Active, PageOpenRequest};
 
@@ -42,10 +43,13 @@ fn test_settings() -> LayoutSettings {
 
 fn close_request_app() -> App {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, ClosePlugin))
-        .add_message::<CloseTabRequest>()
-        .add_message::<PageOpenRequest>()
-        .add_message::<LauncherDismissRequest>();
+    app.add_plugins((
+        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+        ClosePlugin,
+    ))
+    .add_message::<CloseTabRequest>()
+    .add_message::<PageOpenRequest>()
+    .add_message::<LauncherDismissRequest>();
     app
 }
 
@@ -57,19 +61,23 @@ fn focused(app: &mut App) -> ActiveStack {
 
 fn build_app_with_collector() -> App {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, vmux_ecs::PrimitivesPlugin, ClosePlugin))
-        .add_message::<OpenRequest>()
-        .add_message::<CloseTabRequest>()
-        .add_message::<PageOpenRequest>()
-        .add_message::<LauncherDismissRequest>()
-        .init_resource::<CollectedSpawns>()
-        .add_systems(
-            Update,
-            (
-                open.before(ClosePhase),
-                collect_spawn_requests.after(CloseStackSet),
-            ),
-        );
+    app.add_plugins((
+        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+        vmux_ecs::PrimitivesPlugin,
+        ClosePlugin,
+    ))
+    .add_message::<OpenRequest>()
+    .add_message::<CloseTabRequest>()
+    .add_message::<PageOpenRequest>()
+    .add_message::<LauncherDismissRequest>()
+    .init_resource::<CollectedSpawns>()
+    .add_systems(
+        Update,
+        (
+            open.before(ClosePhase),
+            collect_spawn_requests.after(CloseStackSet),
+        ),
+    );
     app.world_mut().spawn(test_settings());
     app
 }

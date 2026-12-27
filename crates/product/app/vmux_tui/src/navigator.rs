@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use bevy::prelude::Component;
+use bevy_ecs::prelude::Component;
 
 pub use input::NavigatorPointerInput;
 pub use keys::NavigatorKeyInput;
@@ -53,8 +53,8 @@ pub struct FileNavigator {
 mod tests {
     use std::fs;
 
-    use bevy::ecs::system::RunSystemOnce;
-    use bevy::prelude::*;
+    use bevy_ecs::prelude::*;
+    use bevy_ecs::system::RunSystemOnce;
 
     use super::*;
     use crate::render::HitMap;

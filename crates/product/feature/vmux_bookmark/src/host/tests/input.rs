@@ -1,4 +1,5 @@
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use vmux_api::bookmark::{
     BookmarkAddRequest as BookmarkAddUiRequest, BookmarkContextMenuRequest, BookmarkDropRequest,
     BookmarkDropSource, BookmarkDropTarget, BookmarkOpenRequest,
@@ -18,24 +19,28 @@ use super::{metadata, test_app};
 
 fn input_app() -> App {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, vmux_ecs::UiIpcPlugin, InputPlugin))
-        .add_message::<AddRequest>()
-        .add_message::<RemoveRequest>()
-        .add_message::<CreateFolderRequest>()
-        .add_message::<MoveFolderRequest>()
-        .add_message::<MovePinRequest>()
-        .add_message::<MoveRequest>()
-        .add_message::<PinRequest>()
-        .add_message::<PinUrlRequest>()
-        .add_message::<RemoveFolderRequest>()
-        .add_message::<RenameFolderRequest>()
-        .add_message::<RenameRequest>()
-        .add_message::<ReorderPinRequest>()
-        .add_message::<ShowBookmarkMenuRequest>()
-        .add_message::<ToggleFolderRequest>()
-        .add_message::<UnpinRequest>()
-        .add_message::<NewTabRequest>()
-        .add_message::<OpenRequest>();
+    app.add_plugins((
+        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+        vmux_ecs::UiIpcPlugin,
+        InputPlugin,
+    ))
+    .add_message::<AddRequest>()
+    .add_message::<RemoveRequest>()
+    .add_message::<CreateFolderRequest>()
+    .add_message::<MoveFolderRequest>()
+    .add_message::<MovePinRequest>()
+    .add_message::<MoveRequest>()
+    .add_message::<PinRequest>()
+    .add_message::<PinUrlRequest>()
+    .add_message::<RemoveFolderRequest>()
+    .add_message::<RenameFolderRequest>()
+    .add_message::<RenameRequest>()
+    .add_message::<ReorderPinRequest>()
+    .add_message::<ShowBookmarkMenuRequest>()
+    .add_message::<ToggleFolderRequest>()
+    .add_message::<UnpinRequest>()
+    .add_message::<NewTabRequest>()
+    .add_message::<OpenRequest>();
     app
 }
 
@@ -47,7 +52,7 @@ fn ui_addition_and_legacy_agent_removal_share_the_canonical_messages() {
         metadata: PageMetadata {
             url: "https://untouched.test".into(),
             title: "Untouched".into(),
-            ..default()
+            ..Default::default()
         },
         folder: None,
     });
@@ -57,7 +62,7 @@ fn ui_addition_and_legacy_agent_removal_share_the_canonical_messages() {
             metadata: PageMetadata {
                 url: "https://saved.test".into(),
                 title: "Saved".into(),
-                ..default()
+                ..Default::default()
             },
             folder: None,
         },
@@ -96,7 +101,7 @@ fn ui_addition_and_legacy_agent_removal_share_the_canonical_messages() {
 fn command_id_dispatches_the_typed_bookmark_folder_request() {
     let mut app = App::new();
     app.add_plugins((
-        MinimalPlugins,
+        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
         vmux_feature::RegistryPlugin,
         FeaturePlugin::new(crate::Feature::MANIFEST),
         vmux_feature::command::CommandRuntimePlugin,

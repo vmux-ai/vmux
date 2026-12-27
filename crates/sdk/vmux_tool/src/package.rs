@@ -1,6 +1,7 @@
 use std::marker::PhantomData;
 
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use vmux_ecs::{OperationBundle, OperationRetained, OperationState, OperationTarget};
 
 use crate::state::{
@@ -98,7 +99,7 @@ struct Outcome(Result<(), String>);
 #[derive(Component)]
 pub struct Published;
 
-#[derive(bevy::ecs::system::SystemParam)]
+#[derive(bevy_ecs::system::SystemParam)]
 struct PackageCompletion<'w, 's> {
     changed: MessageWriter<'w, ToolInventoryChanged>,
     wake: Option<Res<'w, vmux_ecs::JobWake>>,

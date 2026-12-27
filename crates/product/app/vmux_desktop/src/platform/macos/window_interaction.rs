@@ -1,4 +1,4 @@
-use bevy::prelude::Component;
+use bevy_ecs::prelude::Component;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(super) struct WindowFrame {

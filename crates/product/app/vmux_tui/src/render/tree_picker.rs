@@ -1,6 +1,6 @@
 use std::fmt::Write as _;
 
-use bevy::prelude::Entity;
+use bevy_ecs::prelude::Entity;
 
 use crate::theme::Theme;
 use crate::world::{FindWindowEntry, PaneView, Rect, TreeEntry, TreeEntryKind};
@@ -345,7 +345,7 @@ impl FindWindowCanvas<'_> {
 
 #[cfg(test)]
 mod tests {
-    use bevy::prelude::Entity;
+    use bevy_ecs::prelude::Entity;
     use vmux_layout::state::LayoutUiState;
 
     use super::*;

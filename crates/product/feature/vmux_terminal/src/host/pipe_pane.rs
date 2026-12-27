@@ -2,8 +2,9 @@ use std::collections::HashMap;
 use std::io::Write;
 use std::path::PathBuf;
 
-use bevy::ecs::relationship::Relationship;
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::relationship::Relationship;
 use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
 use vmux_api::protocol::ProcessId;
 use vmux_ecs::layout::stack::FocusedStack;
@@ -207,7 +208,7 @@ fn collect_completion(
             .error()
             .cloned()
             .unwrap_or_else(|| "pipe task panicked".to_string());
-        bevy::log::warn!(
+        bevy_log::warn!(
             "pipe_pane write failed for {}: {reason}",
             sink.path.display()
         );
@@ -249,9 +250,13 @@ mod tests {
 
     fn pipe_pane_app() -> (App, Entity, ProcessId) {
         let mut app = App::new();
-        app.add_plugins((MinimalPlugins, InputQueuePlugin, PipePanePlugin))
-            .add_message::<TerminalProcessOutput>()
-            .add_message::<TerminalViewportUpdate>();
+        app.add_plugins((
+            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+            InputQueuePlugin,
+            PipePanePlugin,
+        ))
+        .add_message::<TerminalProcessOutput>()
+        .add_message::<TerminalViewportUpdate>();
 
         let stack = app.world_mut().spawn_empty().id();
         let pid = ProcessId::new();

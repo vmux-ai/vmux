@@ -1,5 +1,6 @@
-use bevy::ecs::message::Messages;
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::message::Messages;
+use bevy_ecs::prelude::*;
 use vmux_desktop::{DesktopSdkHostPlugin, INSPECT_OVERLAY_HOTKEY_ID};
 use vmux_feature::command::{Binding, CommandDefinition, KeyCombo, Keymap, Shortcut, Source, When};
 use vmux_flag::FlagPlugin;

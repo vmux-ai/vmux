@@ -1,8 +1,8 @@
 use std::collections::BTreeSet;
 
-use bevy::app::{App, Plugin, Startup, Update};
-use bevy::ecs::system::SystemParam;
-use bevy::prelude::*;
+use bevy_app::{App, Plugin, Startup, Update};
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemParam;
 use vmux_api::mcp::{
     McpServerEntry, McpServerOperation, McpServerPending, McpServerResult, McpServerStatus,
     McpServersUiState,

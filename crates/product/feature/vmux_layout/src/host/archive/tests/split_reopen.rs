@@ -1,4 +1,4 @@
-use bevy::prelude::*;
+use bevy_ecs::prelude::*;
 use vmux_contract::{ArchivedPage, ArchivedPagePosition, PaneStep, SplitAxis};
 use vmux_ecs::LastActivatedAt;
 use vmux_ecs::{PageMetadata, UnixMillis};
@@ -27,7 +27,7 @@ fn reopen_into_surviving_leaf_pane_at_index() {
             url: "https://z.example".to_string(),
             space_id: "s1".to_string(),
             closed_at: UnixMillis::now().0 + 5,
-            ..default()
+            ..Default::default()
         },
         ArchivedPagePosition {
             leaf_pane_id: "leaf-A".to_string(),
@@ -74,7 +74,7 @@ fn reopen_readds_leaf_under_surviving_split() {
             url: "https://z".to_string(),
             space_id: "s1".to_string(),
             closed_at: UnixMillis::now().0 + 5,
-            ..default()
+            ..Default::default()
         },
         ArchivedPagePosition {
             leaf_pane_id: "gone-leaf".to_string(),
@@ -136,7 +136,7 @@ fn reopen_reconstructs_collapsed_split_level() {
             url: "https://z".to_string(),
             space_id: "s1".to_string(),
             closed_at: UnixMillis::now().0 + 5,
-            ..default()
+            ..Default::default()
         },
         ArchivedPagePosition {
             leaf_pane_id: "deep-leaf".to_string(),
@@ -184,7 +184,7 @@ fn reopen_focuses_restored_stack_and_ancestors() {
             url: "https://z".to_string(),
             space_id: "s1".to_string(),
             closed_at: UnixMillis::now().0 + 5,
-            ..default()
+            ..Default::default()
         },
         ArchivedPagePosition {
             leaf_pane_id: "leaf-A".to_string(),
@@ -232,7 +232,7 @@ fn reopen_focus_propagates_through_reattached_splits() {
             url: "https://z".to_string(),
             space_id: "s1".to_string(),
             closed_at: UnixMillis::now().0 + 5,
-            ..default()
+            ..Default::default()
         },
         ArchivedPagePosition {
             leaf_pane_id: "leaf-deep".to_string(),
@@ -300,7 +300,7 @@ fn reopen_stale_leaf_id_that_is_now_split_uses_descendant_leaf() {
             url: "https://reopened.example".to_string(),
             space_id: "s1".to_string(),
             closed_at: UnixMillis::now().0 + 5,
-            ..default()
+            ..Default::default()
         },
         ArchivedPagePosition {
             leaf_pane_id: "old-leaf".to_string(),
@@ -354,7 +354,7 @@ fn reopen_resplits_collapsed_two_pane() {
             url: "https://z".to_string(),
             space_id: "s1".to_string(),
             closed_at: UnixMillis::now().0 + 5,
-            ..default()
+            ..Default::default()
         },
         ArchivedPagePosition {
             leaf_pane_id: "paneR".to_string(),
@@ -427,7 +427,7 @@ fn reopen_reconstructs_collapsed_outer_split_around_surviving_split() {
             Stack::default(),
             PageMetadata {
                 url: "https://a.example".to_string(),
-                ..default()
+                ..Default::default()
             },
             ChildOf(pane_a),
         ))
@@ -452,7 +452,7 @@ fn reopen_reconstructs_collapsed_outer_split_around_surviving_split() {
         Stack::default(),
         PageMetadata {
             url: "https://b.example".to_string(),
-            ..default()
+            ..Default::default()
         },
         ChildOf(pane_b),
     ));
@@ -468,7 +468,7 @@ fn reopen_reconstructs_collapsed_outer_split_around_surviving_split() {
         Stack::default(),
         PageMetadata {
             url: "https://c.example".to_string(),
-            ..default()
+            ..Default::default()
         },
         ChildOf(pane_c),
     ));
@@ -556,7 +556,7 @@ fn reopen_inserts_directly_into_uncollapsed_three_pane_split() {
             Stack::default(),
             PageMetadata {
                 url: "https://a.example".to_string(),
-                ..default()
+                ..Default::default()
             },
             ChildOf(pane_a),
         ))
@@ -573,7 +573,7 @@ fn reopen_inserts_directly_into_uncollapsed_three_pane_split() {
         Stack::default(),
         PageMetadata {
             url: "https://b.example".to_string(),
-            ..default()
+            ..Default::default()
         },
         ChildOf(pane_b),
     ));
@@ -589,7 +589,7 @@ fn reopen_inserts_directly_into_uncollapsed_three_pane_split() {
         Stack::default(),
         PageMetadata {
             url: "https://c.example".to_string(),
-            ..default()
+            ..Default::default()
         },
         ChildOf(pane_c),
     ));

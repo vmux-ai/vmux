@@ -1,5 +1,9 @@
-use bevy::app::{App, Plugin};
-use bevy::{prelude::*, window::WindowResized};
+use bevy_app::prelude::*;
+use bevy_app::{App, Plugin};
+use bevy_ecs::prelude::*;
+use bevy_math::prelude::*;
+use bevy_window::WindowResized;
+use bevy_window::prelude::*;
 use vmux_cef::prelude::{
     Browsers, HostWindow, WebviewWindowed, hide_child_window, host_in_child_window,
     set_windowed_corner_radius,

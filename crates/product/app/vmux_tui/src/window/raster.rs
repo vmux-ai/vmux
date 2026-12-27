@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 
-use bevy::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_window::prelude::*;
 use serde::{Deserialize, Serialize};
 
 use super::font::TuiMonoFont;
@@ -143,7 +144,7 @@ pub(super) struct TuiFramebuffer {
     pub needs_present: bool,
 }
 
-#[derive(bevy::ecs::system::SystemParam)]
+#[derive(bevy_ecs::system::SystemParam)]
 pub(super) struct TuiGridRenderer<'w, 's> {
     pub(super) atlas: Query<'w, 's, &'static mut TuiGlyphAtlas>,
     pub(super) windows: Query<

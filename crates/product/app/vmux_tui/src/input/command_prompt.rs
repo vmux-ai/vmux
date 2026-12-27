@@ -1,4 +1,4 @@
-use bevy::prelude::MessageWriter;
+use bevy_ecs::prelude::MessageWriter;
 use vmux_command::CommandInvocation;
 use vmux_setting::SettingsSaveRequest;
 use vmux_space::SpaceConfig;

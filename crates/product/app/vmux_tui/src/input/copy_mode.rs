@@ -1,4 +1,4 @@
-use bevy::prelude::Component;
+use bevy_ecs::prelude::Component;
 use vmux_api::protocol::CopyModeKey;
 
 use super::{CsiInput, RawKeyInput};

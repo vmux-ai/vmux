@@ -1,33 +1,33 @@
 #[vmux_feature::command::command("terminal_close")]
-#[derive(bevy::prelude::Message)]
+#[derive(bevy_ecs::prelude::Message)]
 pub(super) struct TerminalCloseRequest;
 
 #[vmux_feature::command::command("terminal_next")]
-#[derive(bevy::prelude::Message)]
+#[derive(bevy_ecs::prelude::Message)]
 pub(super) struct TerminalNextRequest;
 
 #[vmux_feature::command::command("terminal_prev")]
-#[derive(bevy::prelude::Message)]
+#[derive(bevy_ecs::prelude::Message)]
 pub(super) struct TerminalPrevRequest;
 
 #[vmux_feature::command::command("terminal_clear")]
-#[derive(bevy::prelude::Message)]
+#[derive(bevy_ecs::prelude::Message)]
 pub(super) struct TerminalClearRequest;
 
 #[vmux_feature::command::command("terminal_copy_mode")]
-#[derive(bevy::prelude::Message)]
+#[derive(bevy_ecs::prelude::Message)]
 pub(super) struct CopyModeRequest;
 
 #[vmux_feature::command::command("send_prefix")]
-#[derive(bevy::prelude::Message)]
+#[derive(bevy_ecs::prelude::Message)]
 pub(super) struct SendPrefixRequest;
 
 #[vmux_feature::command::command("respawn_pane")]
-#[derive(bevy::prelude::Message)]
+#[derive(bevy_ecs::prelude::Message)]
 pub(super) struct RespawnPaneRequest;
 
 #[vmux_feature::command::command("pipe_pane")]
-#[derive(bevy::prelude::Message, Clone, Debug, PartialEq, Eq)]
+#[derive(bevy_ecs::prelude::Message, Clone, Debug, PartialEq, Eq)]
 pub struct PipePaneRequest {
     pub path: Option<String>,
 }
@@ -35,7 +35,7 @@ pub struct PipePaneRequest {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bevy::prelude::Entity;
+    use bevy_ecs::prelude::Entity;
 
     #[test]
     fn terminal_mcp_definitions_are_the_dispatchable_command_set() {

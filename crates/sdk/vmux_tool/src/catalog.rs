@@ -1,9 +1,10 @@
-use bevy::ecs::lifecycle::Remove;
+use bevy_ecs::lifecycle::Remove;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use bevy::prelude::{
-    Added, App, Changed, ChildOf, Commands, Component, Entity, EntityEvent, Has,
-    IntoScheduleConfigs, Name, On, Or, Plugin, Query, SystemSet, Update, With,
+use bevy_app::prelude::{App, Plugin, Update};
+use bevy_ecs::prelude::{
+    Added, Changed, ChildOf, Commands, Component, Entity, EntityEvent, Has, IntoScheduleConfigs,
+    Name, On, Or, Query, SystemSet, With,
 };
 use vmux_ecs::RegistrationOrder;
 

@@ -1,7 +1,8 @@
 use std::time::Duration;
 
-use bevy::prelude::*;
-use bevy::winit::{EventLoopProxyWrapper, WinitUserEvent};
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_winit::{EventLoopProxyWrapper, WinitUserEvent};
 use vmux_cef::core::prelude::MessageLoopWake;
 use vmux_cef::prelude::CefResponseHandle;
 use vmux_ecs::layout::window::FocusedWindow;

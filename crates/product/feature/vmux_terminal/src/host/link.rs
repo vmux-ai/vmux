@@ -1,6 +1,7 @@
 use std::path::{Path, PathBuf};
 
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use unicode_width::UnicodeWidthChar;
 use vmux_ecs::OpenRequest;
 use vmux_ecs::event::{LinkRange, TermLine};
@@ -224,7 +225,7 @@ mod tests {
         }
 
         let mut app = App::new();
-        app.add_plugins(MinimalPlugins)
+        app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
             .add_message::<OpenRequest>()
             .init_resource::<Captured>()
             .add_observer(term_open)
@@ -372,7 +373,7 @@ mod tests {
         }
 
         let mut app = App::new();
-        app.add_plugins(MinimalPlugins)
+        app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
             .add_message::<OpenRequest>()
             .init_resource::<Captured>()
             .add_observer(term_open)

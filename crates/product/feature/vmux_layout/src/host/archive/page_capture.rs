@@ -1,6 +1,7 @@
 use std::collections::HashSet;
 
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use vmux_contract::{ArchivedPage, ArchivedPagePosition, PageArchiveRequest};
 use vmux_ecs::{Active, CreatedAt, Order, UnixMillis, WorkspaceKind};
 

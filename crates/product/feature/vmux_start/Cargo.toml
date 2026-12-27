@@ -41,7 +41,7 @@ bevy_ecs = { workspace = true }
 dioxus = { workspace = true, optional = true }
 rkyv = { workspace = true }
 serde = { workspace = true }
-tracing = { version = "0.1", optional = true }
+tracing = { workspace = true, optional = true }
 vmux_contract = { version = "=0.0.35", path = "../../vmux_contract", default-features = false, features = ["contracts"] }
 vmux_ecs = { version = "=0.0.35", path = "../../../sdk/vmux_ecs", default-features = false, features = ["contracts"] }
 vmux_git = { version = "=0.0.35", path = "../../../sdk/vmux_git", optional = true }
@@ -61,5 +61,5 @@ workspace = true
 vmux_test = { version = "=0.0.35", path = "../../../sdk/vmux_test" }
 moonshine-save = { workspace = true }
 
-dioxus-html = { version = "=0.7.9", features = ["serialize"] }
-dioxus-ssr = "=0.7.9"
+dioxus-html = { workspace = true }
+dioxus-ssr = { workspace = true }

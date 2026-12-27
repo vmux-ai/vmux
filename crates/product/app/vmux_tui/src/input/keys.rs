@@ -255,7 +255,7 @@ impl RawKeyInput<'_> {
 #[cfg(test)]
 mod tests {
     #[cfg(feature = "runtime")]
-    use bevy::input::keyboard::KeyCode;
+    use bevy_input::keyboard::KeyCode;
 
     use super::*;
     #[cfg(feature = "runtime")]

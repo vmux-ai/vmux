@@ -1,5 +1,5 @@
-use bevy::ecs::system::SystemParam;
-use bevy::prelude::{Entity, MessageWriter, Query, Single};
+use bevy_ecs::prelude::{Entity, MessageWriter, Query, Single};
+use bevy_ecs::system::SystemParam;
 use serde_json::{Value, json};
 use vmux_command::{CommandDefinition, CommandInvocation, Keymap};
 

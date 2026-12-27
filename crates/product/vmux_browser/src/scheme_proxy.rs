@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use bevy::prelude::*;
+use bevy_app::prelude::*;
 use vmux_cef::prelude::CustomSchemeProxy;
 
 use favicon::{FaviconProxyEnvelope, FaviconProxyPlugin, FaviconProxySender};

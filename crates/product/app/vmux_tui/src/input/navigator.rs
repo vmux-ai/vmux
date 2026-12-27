@@ -1,5 +1,5 @@
-use bevy::ecs::entity::Entity;
-use bevy::prelude::MessageWriter;
+use bevy_ecs::entity::Entity;
+use bevy_ecs::prelude::MessageWriter;
 use vmux_api::protocol::ClientMessage;
 use vmux_api::space::ProjectActivateRequest;
 use vmux_ecs::UiEvent;

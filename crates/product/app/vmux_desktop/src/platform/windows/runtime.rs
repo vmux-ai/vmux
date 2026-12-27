@@ -1,6 +1,8 @@
-use bevy::prelude::*;
-use bevy::window::PrimaryWindow;
-use bevy::winit::{EventLoopProxyWrapper, WinitUserEvent};
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_window::PrimaryWindow;
+use bevy_window::prelude::*;
+use bevy_winit::{EventLoopProxyWrapper, WinitUserEvent};
 
 use super::Host;
 use crate::platform::{DesktopEnvConfig, DesktopPlatform};

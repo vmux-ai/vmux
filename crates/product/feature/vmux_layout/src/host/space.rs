@@ -1,7 +1,9 @@
-use bevy::ecs::system::Commands;
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::Commands;
+use bevy_transform::prelude::*;
 #[cfg(test)]
-use bevy::window::Window;
+use bevy_window::Window;
 use vmux_contract::store::WorkspaceStoredPlugin;
 use vmux_ecs::Active;
 pub use vmux_ecs::layout::space::{
@@ -104,7 +106,7 @@ mod tests {
     use super::*;
     use vmux_cef::prelude::HostWindow;
 
-    use bevy::ecs::system::RunSystemOnce;
+    use bevy_ecs::system::RunSystemOnce;
 
     fn active_space(app: &mut App, id: &str) -> Entity {
         let window = app
@@ -203,7 +205,7 @@ mod tests {
     #[test]
     fn inactive_space_container_is_hidden_but_alive() {
         let mut app = App::new();
-        app.add_plugins(MinimalPlugins)
+        app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
             .add_systems(Update, sync_container_visibility);
         let active = app
             .world_mut()

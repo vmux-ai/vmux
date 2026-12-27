@@ -2,7 +2,8 @@
 
 use std::fs;
 
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use vmux_api::json::JsonValue;
 use vmux_api::protocol::{
     AcpProviderSession, AcpSessionConfig, AcpSessionConfigValue, AgentRunStatus, ApprovalDecision,

@@ -5,9 +5,10 @@ use super::{
     auth,
 };
 use crate::mcp_config::McpResolvedServer;
-use bevy::ecs::change_detection::Tick;
-use bevy::prelude::*;
-use bevy::tasks::Task;
+use bevy_app::prelude::*;
+use bevy_ecs::change_detection::Tick;
+use bevy_ecs::prelude::*;
+use bevy_tasks::Task;
 use vmux_ecs::{OperationBundle, OperationRetained, OperationState, OperationTarget};
 use vmux_profile::McpCredentials;
 use vmux_profile::mcp_credentials::{

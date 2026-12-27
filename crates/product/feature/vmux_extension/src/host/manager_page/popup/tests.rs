@@ -1,4 +1,4 @@
-use bevy::window::WindowResized;
+use bevy_window::WindowResized;
 use serde_json::{Value, json};
 use vmux_cef::prelude::Receive;
 use vmux_cef::prelude::{IpcEventRawChannel, RequestNavigate};
@@ -43,7 +43,7 @@ impl Fixture {
     fn new(popup: Option<&str>) -> Self {
         let mut app = App::new();
         app.add_plugins((
-            MinimalPlugins,
+            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
             TimePlugin,
             vmux_ecs::OperationPlugin,
             crate::CorePlugin,
@@ -69,7 +69,7 @@ impl Fixture {
             .spawn((
                 Window {
                     resolution: (1280, 800).into(),
-                    ..default()
+                    ..Default::default()
                 },
                 ExtensionWindowId(1),
             ))
@@ -81,7 +81,7 @@ impl Fixture {
                 Stack::default(),
                 vmux_ecs::PageMetadata {
                     url: "https://accounts.google.com/".into(),
-                    ..default()
+                    ..Default::default()
                 },
             ))
             .id();
@@ -116,7 +116,7 @@ impl Fixture {
             name: "Extension".into(),
             version: "1".into(),
             popup: popup.map(str::to_string),
-            ..default()
+            ..Default::default()
         };
         entry.profile_enabled.insert("personal".into(), true);
         entry.profile_pinned.insert("personal".into(), true);

@@ -1,5 +1,6 @@
-use bevy::ecs::relationship::Relationship;
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::relationship::Relationship;
 use vmux_ecs::LastActivatedAt;
 use vmux_ecs::{Active, PageMetadata, PageOpenRequest, PageOpenTarget};
 
@@ -16,7 +17,7 @@ use super::{CollectedSpawns, build_app_with_collector, build_hierarchy};
 #[test]
 fn empty_active_pane_opens_the_start_page_even_when_other_tabs_have_stacks() {
     let mut app = App::new();
-    app.add_plugins(MinimalPlugins)
+    app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
         .add_message::<LauncherDismissRequest>()
         .add_message::<PageOpenRequest>()
         .add_systems(Update, open_startup_url_if_no_stacks);
@@ -75,7 +76,7 @@ fn empty_active_pane_opens_the_start_page_even_when_other_tabs_have_stacks() {
 #[test]
 fn focused_space_without_a_tab_does_not_fill_another_spaces_pane() {
     let mut app = App::new();
-    app.add_plugins(MinimalPlugins)
+    app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
         .add_message::<LauncherDismissRequest>()
         .add_message::<PageOpenRequest>()
         .add_systems(Update, open_startup_url_if_no_stacks);
@@ -122,7 +123,7 @@ fn focused_space_without_a_tab_does_not_fill_another_spaces_pane() {
 #[test]
 fn empty_active_pane_does_not_open_a_page_when_tab_has_stacks() {
     let mut app = App::new();
-    app.add_plugins(MinimalPlugins)
+    app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
         .add_message::<LauncherDismissRequest>()
         .add_message::<PageOpenRequest>()
         .add_systems(Update, open_startup_url_if_no_stacks);
@@ -158,7 +159,7 @@ fn empty_active_pane_does_not_open_a_page_when_tab_has_stacks() {
 #[test]
 fn a_pane_that_already_holds_a_stack_is_not_filled_again() {
     let mut app = App::new();
-    app.add_plugins(MinimalPlugins)
+    app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
         .add_message::<LauncherDismissRequest>()
         .add_message::<PageOpenRequest>()
         .add_systems(Update, open_startup_url_if_no_stacks);

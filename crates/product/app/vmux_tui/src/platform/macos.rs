@@ -2,7 +2,7 @@
 use core::ffi::c_void;
 
 #[cfg(feature = "window")]
-use bevy::prelude::Entity;
+use bevy_ecs::prelude::Entity;
 #[cfg(feature = "window")]
 use objc2::runtime::AnyObject;
 #[cfg(feature = "window")]
@@ -47,7 +47,7 @@ impl TuiPlatform for Host {
         if width == 0 || height == 0 || pixels.len() < width * height * 4 {
             return false;
         }
-        let ns_view = bevy::winit::WINIT_WINDOWS.with_borrow(|windows| {
+        let ns_view = bevy_winit::WINIT_WINDOWS.with_borrow(|windows| {
             let id = windows.entity_to_winit.get(&entity)?;
             let wrapper = windows.windows.get(id)?;
             let handle = wrapper.window_handle().ok()?;

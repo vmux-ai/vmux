@@ -1,5 +1,7 @@
-use bevy::ecs::system::SystemParam;
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemParam;
+use bevy_window::prelude::*;
 use vmux_api::bookmark::SmartBookmarkFolder;
 use vmux_cef::prelude::HostWindow;
 use vmux_ecs::LastActivatedAt;

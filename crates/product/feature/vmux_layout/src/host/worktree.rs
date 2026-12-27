@@ -1,4 +1,4 @@
-use bevy::prelude::*;
+use bevy_app::prelude::*;
 
 pub(crate) use observation::CheckoutObservation;
 pub use vmux_worktree::{

@@ -1,9 +1,13 @@
 use std::collections::HashSet;
 use std::time::Duration;
 
-use bevy::ecs::schedule::ApplyDeferred;
-use bevy::ecs::system::SystemParam;
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::schedule::ApplyDeferred;
+use bevy_ecs::system::SystemParam;
+use bevy_math::prelude::*;
+use bevy_time::prelude::*;
+use bevy_transform::prelude::*;
 use vmux_api::VmuxRoute;
 use vmux_cef::prelude::{
     BinIpcBlocked, WebviewOpaqueWindowedBackground, WebviewSize, WebviewWindowed,

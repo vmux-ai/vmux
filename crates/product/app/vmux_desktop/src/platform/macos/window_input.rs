@@ -2,7 +2,8 @@ use std::cell::{RefCell, RefMut};
 use std::collections::{HashMap, VecDeque};
 use std::rc::Rc;
 
-use bevy::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_math::prelude::*;
 use objc2::MainThreadMarker;
 use objc2::rc::Retained;
 use objc2_app_kit::{NSEvent, NSEventType, NSWindowStyleMask};
@@ -51,8 +52,8 @@ impl QueuedWindowInput {
             window: self.window,
             token: self.token,
             kind: WindowInputKind::Cancel,
-            frame: default(),
-            screen: default(),
+            frame: Default::default(),
+            screen: Default::default(),
             cursor: Vec2::ZERO,
             position: Vec2::ZERO,
             minimum: Vec2::ONE,

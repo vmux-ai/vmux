@@ -1,5 +1,7 @@
-use bevy::prelude::*;
-use bevy::winit::{EventLoopProxyWrapper, WinitUserEvent};
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_log::prelude::*;
+use bevy_winit::{EventLoopProxyWrapper, WinitUserEvent};
 use vmux_cef::core::prelude::BinIpcNavigationRevision;
 use vmux_page::{PageNavigationCommitted, WryWebViews};
 

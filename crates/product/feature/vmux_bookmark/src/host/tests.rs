@@ -1,6 +1,7 @@
 use std::path::PathBuf;
 
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use vmux_ecs::{Bookmark, Folder, PageMetadata, Uuid};
 use vmux_profile::{Product, ProfilePaths};
 use vmux_store::{AutoSave, StorePath};
@@ -17,7 +18,7 @@ mod undo;
 fn test_app() -> App {
     let mut app = App::new();
     app.add_plugins((
-        MinimalPlugins,
+        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
         vmux_feature::command::CommandRuntimePlugin,
         BookmarkRuntimePlugin,
     ));
@@ -51,8 +52,8 @@ fn bookmark_plugin_without_current_profile_writes_nothing_to_disk() {
 
     let mut app = App::new();
     app.add_message::<vmux_menu::Selection>().add_plugins((
-        MinimalPlugins,
-        bevy::asset::AssetPlugin::default(),
+        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+        bevy_asset::AssetPlugin::default(),
         vmux_test::TestCorePlugins,
         vmux_contract::agent::AgentRequestDispatchPlugin,
         vmux_feature::RegistryPlugin,
@@ -92,7 +93,7 @@ impl TestRequest {
     }
 }
 
-fn count<F: bevy::ecs::query::QueryFilter>(app: &mut App) -> usize {
+fn count<F: bevy_ecs::query::QueryFilter>(app: &mut App) -> usize {
     app.world_mut()
         .query_filtered::<Entity, F>()
         .iter(app.world())
@@ -103,7 +104,7 @@ fn metadata(title: &str) -> PageMetadata {
     PageMetadata {
         title: title.to_string(),
         url: "https://a.test".to_string(),
-        ..default()
+        ..Default::default()
     }
 }
 

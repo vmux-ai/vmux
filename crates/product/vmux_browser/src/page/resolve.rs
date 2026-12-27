@@ -1,7 +1,8 @@
 use std::collections::HashMap;
 
-use bevy::ecs::system::SystemParam;
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemParam;
 use vmux_api::VmuxRoute;
 use vmux_contract::layout::{PresentationTransition, SplitEntrance};
 use vmux_contract::store::PageRestore;
@@ -49,7 +50,7 @@ fn handle_open_requests(
     mut commands: Commands,
 ) {
     let now = time.uptime();
-    let mut restore_owners = bevy::ecs::entity::EntityHashMap::<Entity>::default();
+    let mut restore_owners = bevy_ecs::entity::EntityHashMap::<Entity>::default();
     let mut split_groups: HashMap<PageOpenId, Vec<Entity>> = HashMap::new();
     for request in reader.read() {
         let url =

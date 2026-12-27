@@ -1,6 +1,7 @@
 use std::time::Duration;
 
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use vmux_ecs::{JobWake, OperationRetained, OperationState, OperationTarget, TaskPoll};
 use vmux_job::BlockingTaskFailed;
 
@@ -357,7 +358,7 @@ fn retry(
         );
         commands
             .entity(entity)
-            .insert(RetryAlarm(bevy::tasks::IoTaskPool::get().spawn(
+            .insert(RetryAlarm(bevy_tasks::IoTaskPool::get().spawn(
                 async move {
                     async_io::Timer::after(delay).await;
                     waker.wake();

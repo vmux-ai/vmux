@@ -1,6 +1,7 @@
 use crate::host::LayoutPointerCapture;
-use bevy::ecs::relationship::Relationship;
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::relationship::Relationship;
 use command_bar::CommandBarPresentationPlugin;
 pub(crate) use command_bar::CommandBarWindowedFrame;
 pub(crate) use frame::{AllCorners, FocusRing, PaneFrame, WindowedFrameRect};
@@ -95,7 +96,7 @@ impl Plugin for PresentPlugin {
                 (
                     sync_windowed_frames,
                     cleanup_untracked_windowed_frames,
-                    bevy::ecs::schedule::ApplyDeferred,
+                    bevy_ecs::schedule::ApplyDeferred,
                 )
                     .chain()
                     .in_set(NativeSyncSet::WindowedFrames),
@@ -171,7 +172,7 @@ impl From<(&WindowedBrowserItem<'_, '_>, bool, bool, bool)> for RecordWindowedVi
     }
 }
 
-#[derive(bevy::ecs::system::SystemParam)]
+#[derive(bevy_ecs::system::SystemParam)]
 struct VisibleWindowedFrameApplier<'w, 's> {
     browsers: NonSend<'w, Browsers>,
     commands: Commands<'w, 's>,
@@ -279,7 +280,7 @@ impl VisibleWindowedFrameApplier<'_, '_> {
     }
 }
 
-#[derive(bevy::ecs::query::QueryData)]
+#[derive(bevy_ecs::query::QueryData)]
 struct WindowedBrowser {
     entity: Entity,
     computed: &'static ComputedNode,

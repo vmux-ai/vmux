@@ -2,7 +2,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use bevy::prelude::{Component, error};
+use bevy_ecs::prelude::Component;
+use bevy_log::error;
 use vmux_job::blocking::BlockingPool;
 use vmux_page::AssetReply;
 

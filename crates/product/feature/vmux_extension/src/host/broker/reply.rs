@@ -1,4 +1,5 @@
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use serde::Deserialize;
 use vmux_ecs::SequenceCounter;
 
@@ -129,7 +130,7 @@ fn reply(
                 .sessions
                 .send_to_session(&pending.extension_id, pending.session_id, response)
         {
-            bevy::log::warn!("failed to send extension bridge response: {error}");
+            bevy_log::warn!("failed to send extension bridge response: {error}");
         }
     }
 }

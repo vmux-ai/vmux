@@ -13,11 +13,11 @@ categories = ["config", "cryptography", "game-engines"]
 [dependencies]
 bevy_app = { workspace = true }
 bevy_ecs = { workspace = true }
-minisign-verify = "0.2"
-semver = "1"
+minisign-verify = { workspace = true }
+semver = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
-sha2 = "0.10"
+sha2 = { workspace = true }
 vmux_ecs = { version = "=0.0.35", path = "../vmux_ecs" }
 
 [lints]

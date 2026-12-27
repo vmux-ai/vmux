@@ -2,8 +2,10 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::time::Duration;
 
-use bevy::prelude::*;
-use bevy::window::{WindowCloseRequested, WindowPosition, WindowResolution};
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_window::prelude::*;
+use bevy_window::{WindowCloseRequested, WindowPosition, WindowResolution};
 use vmux_api::protocol::AgentCommandResult;
 use vmux_contract::agent::{
     AgentCommandResponse, AgentRequestMessage, AgentRequestRoutePlugin, AgentRequestRouteSet,
@@ -126,7 +128,7 @@ fn open_windows(
                     transparent: false,
                     position: WindowPosition::Automatic,
                     resolution: WindowResolution::new(width_logical, height_logical),
-                    ..default()
+                    ..Default::default()
                 },
                 TuiWindow,
                 metrics,

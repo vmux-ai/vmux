@@ -1,6 +1,7 @@
 use super::*;
 use crate::NavigationRequest;
-use bevy::prelude::{App, MessageReader, MessageWriter, Plugin};
+use bevy_app::prelude::{App, Plugin};
+use bevy_ecs::prelude::{MessageReader, MessageWriter};
 use vmux_cef::prelude::HostWindow;
 use vmux_ecs::PageMetadata;
 use vmux_ecs::layout::surface::{Browser, Current, SurfaceBlocked};
@@ -60,13 +61,16 @@ struct HistoryFixture {
     app: App,
     window: Entity,
     surface: Entity,
-    requests: bevy::ecs::message::MessageCursor<NavigationRequest>,
+    requests: bevy_ecs::message::MessageCursor<NavigationRequest>,
 }
 
 impl HistoryFixture {
     fn new() -> Self {
         let mut app = App::new();
-        app.add_plugins((MinimalPlugins, HistoryFixturePlugin));
+        app.add_plugins((
+            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+            HistoryFixturePlugin,
+        ));
         let window = app.world_mut().spawn(Window::default()).id();
         let stack = app
             .world_mut()

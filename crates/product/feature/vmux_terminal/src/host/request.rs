@@ -1,5 +1,6 @@
-use bevy::ecs::relationship::Relationship;
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::relationship::Relationship;
 use vmux_ecs::ProcessId;
 use vmux_transport::ServiceMessageSet;
 
@@ -136,10 +137,13 @@ mod tests {
     #[test]
     fn shell_command_input_appends_carriage_return() {
         let mut app = App::new();
-        app.add_plugins((MinimalPlugins, InputQueuePlugin))
-            .add_message::<RunShellRequest>()
-            .add_message::<TerminalStackSpawnRequest>()
-            .add_systems(Update, shell);
+        app.add_plugins((
+            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+            InputQueuePlugin,
+        ))
+        .add_message::<RunShellRequest>()
+        .add_message::<TerminalStackSpawnRequest>()
+        .add_systems(Update, shell);
         let stack = app.world_mut().spawn_empty().id();
         let terminal = app
             .world_mut()

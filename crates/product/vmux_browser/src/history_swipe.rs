@@ -1,7 +1,8 @@
 use crate::native_history::HistoryClaims;
-use bevy::prelude::{
-    App, Commands, Component, Entity, IntoScheduleConfigs, MessageReader, MessageWriter, NonSend,
-    Or, Plugin, Populated, PopulatedMessageReader, Query, Res, Update, With, Without,
+use bevy_app::prelude::{App, Plugin, Update};
+use bevy_ecs::prelude::{
+    Commands, Component, Entity, IntoScheduleConfigs, MessageReader, MessageWriter, NonSend, Or,
+    Populated, PopulatedMessageReader, Query, Res, With, Without,
 };
 use vmux_cef::core::prelude::{
     HistorySwipeDirection, HistorySwipeRaw, WebviewCommittedNavigationEvent,
@@ -176,8 +177,10 @@ fn dispatch(
 mod tests {
     use super::*;
     use crate::present::PaneFrame;
-    use bevy::ecs::message::{MessageCursor, Messages};
-    use bevy::prelude::{ChildOf, MinimalPlugins, Resource, Vec2, Window};
+    use bevy_ecs::message::{MessageCursor, Messages};
+    use bevy_ecs::prelude::{ChildOf, Resource};
+    use bevy_math::prelude::Vec2;
+    use bevy_window::prelude::Window;
     use std::collections::HashMap;
     use std::time::{Duration, Instant};
     use vmux_cef::prelude::HostWindow;
@@ -199,7 +202,7 @@ mod tests {
             let mut app = App::new();
             let (_, receiver) = vmux_channel::ChannelSender::bounded(32);
             app.add_plugins((
-                MinimalPlugins,
+                (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
                 crate::native_history::NativeHistoryPlugin,
                 HistorySwipePlugin,
             ))
@@ -236,7 +239,7 @@ mod tests {
             let mut app = App::new();
             let (_, receiver) = vmux_channel::ChannelSender::bounded(32);
             app.add_plugins((
-                MinimalPlugins,
+                (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
                 crate::native_history::NativeHistoryPlugin,
                 HistorySwipePlugin,
             ))

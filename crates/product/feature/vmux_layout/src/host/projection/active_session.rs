@@ -1,6 +1,7 @@
-use bevy::ecs::system::{Commands, SystemParam};
-use bevy::prelude::Changed;
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::Changed;
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::{Commands, SystemParam};
 use vmux_ecs::CascadeRemovePlugin;
 use vmux_ecs::event::team::{TeamMemberRow, TeamUiState};
 use vmux_ecs::page::ActiveTaskProjection;

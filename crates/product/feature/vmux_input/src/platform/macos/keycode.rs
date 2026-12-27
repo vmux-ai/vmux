@@ -1,4 +1,4 @@
-use bevy::input::keyboard::KeyCode;
+use bevy_input::keyboard::KeyCode;
 
 const MACOS_KEYCODES: &[(u16, KeyCode)] = &[
     (0x00, KeyCode::KeyA),

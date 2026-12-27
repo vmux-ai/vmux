@@ -1,6 +1,8 @@
-use bevy::ecs::system::SystemParam;
-use bevy::prelude::*;
-use bevy::winit::{EventLoopProxyWrapper, WinitUserEvent};
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemParam;
+use bevy_window::prelude::*;
+use bevy_winit::{EventLoopProxyWrapper, WinitUserEvent};
 use vmux_cef::prelude::HostWindow;
 use vmux_contract::layout::{
     LayoutSettings, NativeSelectionCommitted, NativeSurfaceReused, PendingWebviewReveal,
@@ -53,7 +55,7 @@ impl Plugin for SurfacePresentationPlugin {
                 initialize,
                 collect,
                 place,
-                bevy::ecs::schedule::ApplyDeferred,
+                bevy_ecs::schedule::ApplyDeferred,
             )
                 .chain()
                 .in_set(NativeSurfaceSet::Place)
@@ -62,7 +64,7 @@ impl Plugin for SurfacePresentationPlugin {
         )
         .add_systems(
             PostUpdate,
-            (initialize, place, bevy::ecs::schedule::ApplyDeferred)
+            (initialize, place, bevy_ecs::schedule::ApplyDeferred)
                 .chain()
                 .in_set(NativeSurfaceSet::Finalize)
                 .in_set(NativeFinalizeSet)
@@ -82,7 +84,7 @@ pub(super) struct PresentationCompleted {
     pub(super) cached: bool,
 }
 
-#[derive(bevy::ecs::query::QueryData)]
+#[derive(bevy_ecs::query::QueryData)]
 #[query_data(mutable)]
 struct HostedPresentation {
     entity: Entity,

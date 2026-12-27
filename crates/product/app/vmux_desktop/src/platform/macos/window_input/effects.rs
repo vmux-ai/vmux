@@ -1,7 +1,9 @@
 use std::ptr::NonNull;
 
-use bevy::prelude::*;
-use bevy::winit::WINIT_WINDOWS;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_window::prelude::*;
+use bevy_winit::WINIT_WINDOWS;
 use objc2_app_kit::{
     NSAnimatablePropertyContainer, NSAnimationContext, NSEvent, NSWindowStyleMask,
 };

@@ -1,4 +1,5 @@
 use super::*;
+use bevy_math::prelude::*;
 
 struct PointerFixture {
     app: App,
@@ -9,9 +10,13 @@ struct PointerFixture {
 impl PointerFixture {
     fn new() -> Self {
         let mut app = App::new();
-        app.add_plugins((MinimalPlugins, bevy::input::InputPlugin, PointerPlugin))
-            .add_message::<CursorMoved>()
-            .add_message::<WindowFocused>();
+        app.add_plugins((
+            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+            bevy_input::InputPlugin,
+            PointerPlugin,
+        ))
+        .add_message::<CursorMoved>()
+        .add_message::<WindowFocused>();
         let first = app.world_mut().spawn(Window::default()).id();
         let second = app.world_mut().spawn(Window::default()).id();
         app.update();
@@ -37,7 +42,7 @@ fn pointer_ingress_retains_window_identity_and_button_motion_order() {
             fixture.first,
             PointerButtons {
                 left: true,
-                ..default()
+                ..Default::default()
             },
         ),
         PointerInput::sample(
@@ -93,7 +98,7 @@ fn pointer_ingress_rejects_removed_origins_and_nonfinite_samples() {
         Vec2::ONE,
         PointerButtons {
             left: true,
-            ..default()
+            ..Default::default()
         },
         true,
     ));
@@ -133,7 +138,7 @@ fn pointer_focus_loss_preserves_release_position_and_clears_capture() {
         Vec2::new(30.0, 40.0),
         PointerButtons {
             left: true,
-            ..default()
+            ..Default::default()
         },
         true,
     ));
@@ -211,7 +216,7 @@ fn pointer_mailbox_overflow_cancels_ownership_and_keeps_the_final_release() {
         Vec2::ONE,
         PointerButtons {
             left: true,
-            ..default()
+            ..Default::default()
         },
         true,
     ));
@@ -228,7 +233,7 @@ fn pointer_mailbox_overflow_cancels_ownership_and_keeps_the_final_release() {
             fixture.first,
             PointerButtons {
                 left: true,
-                ..default()
+                ..Default::default()
             },
         ));
     }

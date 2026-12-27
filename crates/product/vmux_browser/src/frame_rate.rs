@@ -1,12 +1,12 @@
 use std::time::Instant;
 
-use bevy::ecs::system::Commands;
-use bevy::window::Window;
-use bevy::{
-    input::{keyboard::KeyboardInput, mouse::MouseWheel},
-    prelude::*,
-    winit::{EventLoopProxyWrapper, WinitUserEvent},
-};
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::Commands;
+use bevy_input::{keyboard::KeyboardInput, mouse::MouseWheel};
+use bevy_transform::prelude::*;
+use bevy_window::Window;
+use bevy_winit::{EventLoopProxyWrapper, WinitUserEvent};
 use vmux_api::BinEvent;
 use vmux_api::command_bar::CommandBarUiState;
 use vmux_cef::core::prelude::MessageLoopWake;
@@ -224,7 +224,7 @@ fn request_layout_frame_burst(
                 .entity(trigger.webview())
                 .insert(LayoutFrameRateState {
                     last_emit: Some(now),
-                    ..default()
+                    ..Default::default()
                 });
         }
     }
@@ -439,7 +439,7 @@ mod tests {
     #[test]
     fn layout_host_emit_requests_frame_burst() {
         let mut app = App::new();
-        app.add_plugins(MinimalPlugins)
+        app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
             .add_observer(request_layout_frame_burst);
         app.world_mut().insert_non_send(Browsers::default());
         let wake_policy = MessageLoopWake::default();

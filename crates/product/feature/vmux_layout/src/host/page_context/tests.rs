@@ -53,7 +53,7 @@ impl WorkspaceProbe {
             ManagedWorktreeRoot(root.to_path_buf()),
         ));
         app.add_plugins((
-            MinimalPlugins,
+            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
             TestCorePlugins,
             vmux_worktree::JobsPlugin,
             crate::worktree::CheckoutPlugin,
@@ -111,9 +111,12 @@ fn spawn_git_page(app: &mut App, browser: bool) -> Entity {
 #[test]
 fn a_ready_git_surface_receives_context_from_its_slot_even_before_parent_binding() {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, GitPagePlugin))
-        .init_resource::<ContextWrites>()
-        .add_observer(capture_context);
+    app.add_plugins((
+        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+        GitPagePlugin,
+    ))
+    .init_resource::<ContextWrites>()
+    .add_observer(capture_context);
     let tab = app
         .world_mut()
         .spawn(Tab {
@@ -163,9 +166,12 @@ fn git_page_ready_publishes_page_context() {
 #[test]
 fn git_page_metadata_publishes_context_before_page_ready() {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, GitPagePlugin))
-        .init_resource::<ContextWrites>()
-        .add_observer(capture_context);
+    app.add_plugins((
+        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+        GitPagePlugin,
+    ))
+    .init_resource::<ContextWrites>()
+    .add_observer(capture_context);
     spawn_git_page(&mut app, true);
 
     app.update();
@@ -201,7 +207,7 @@ fn project_activation_updates_the_owning_tab_workspace() {
         ManagedWorktreeRoot(managed_root.path().to_path_buf()),
     ));
     app.add_plugins((
-        MinimalPlugins,
+        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
         vmux_ecs::time::TimePlugin,
         vmux_ecs::OperationPlugin,
         vmux_ecs::UiIpcPlugin,
@@ -257,7 +263,7 @@ fn branch_activation_switches_the_tab_to_the_selected_checkout() {
         ManagedWorktreeRoot(managed_root.path().to_path_buf()),
     ));
     app.add_plugins((
-        MinimalPlugins,
+        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
         vmux_ecs::time::TimePlugin,
         vmux_ecs::OperationPlugin,
         vmux_ecs::UiIpcPlugin,
@@ -313,7 +319,7 @@ fn same_frame_branch_activations_keep_only_the_latest_selection() {
         ManagedWorktreeRoot(managed_root.path().to_path_buf()),
     ));
     app.add_plugins((
-        MinimalPlugins,
+        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
         vmux_ecs::time::TimePlugin,
         vmux_ecs::OperationPlugin,
         vmux_ecs::UiIpcPlugin,
@@ -381,7 +387,7 @@ fn failed_branch_activation_rolls_back_the_pending_selection() {
         ManagedWorktreeRoot(managed_root.path().to_path_buf()),
     ));
     app.add_plugins((
-        MinimalPlugins,
+        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
         vmux_ecs::time::TimePlugin,
         vmux_ecs::OperationPlugin,
         vmux_ecs::UiIpcPlugin,
@@ -534,7 +540,7 @@ fn project_activation_notifies_only_git_pages_in_the_tab() {
         ManagedWorktreeRoot(managed_root.path().to_path_buf()),
     ));
     app.add_plugins((
-        MinimalPlugins,
+        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
         vmux_ecs::time::TimePlugin,
         vmux_ecs::OperationPlugin,
         vmux_ecs::UiIpcPlugin,

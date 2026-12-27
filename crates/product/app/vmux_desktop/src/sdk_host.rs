@@ -1,6 +1,7 @@
 use std::collections::BTreeSet;
 
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use vmux_acl::AclPlugin;
 use vmux_autostart::{AutostartConfig, AutostartPlugin};
 use vmux_crash::{CrashConfig, CrashPlugin, CrashSet};

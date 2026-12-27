@@ -1,6 +1,6 @@
 use super::*;
-use bevy::prelude::{MessageReader, MinimalPlugins, ResMut, Resource, resource_exists};
-use bevy::window::WindowResolution;
+use bevy_ecs::prelude::{MessageReader, ResMut, Resource, resource_exists};
+use bevy_window::WindowResolution;
 
 struct PlacementFixture {
     app: App,
@@ -11,33 +11,36 @@ struct PlacementFixture {
 impl PlacementFixture {
     fn new() -> Self {
         let mut app = App::new();
-        app.add_plugins((MinimalPlugins, LayoutPlacementPlugin))
-            .insert_resource(NativeFixture {
-                calls: Vec::new(),
-                raises: Vec::new(),
-                withheld: Vec::new(),
-                raise_succeeds: true,
-                hold: false,
-                hold_raise: false,
-                raise_host: None,
-            })
-            .add_systems(
-                PostUpdate,
-                (
-                    match_fixture
-                        .after(match_window)
-                        .before(place)
-                        .run_if(resource_exists::<NativeFixture>),
-                    respond
-                        .after(apply)
-                        .before(confirm)
-                        .run_if(resource_exists::<NativeFixture>),
-                    respond_raise
-                        .after(raise)
-                        .before(finish)
-                        .run_if(resource_exists::<NativeFixture>),
-                ),
-            );
+        app.add_plugins((
+            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+            LayoutPlacementPlugin,
+        ))
+        .insert_resource(NativeFixture {
+            calls: Vec::new(),
+            raises: Vec::new(),
+            withheld: Vec::new(),
+            raise_succeeds: true,
+            hold: false,
+            hold_raise: false,
+            raise_host: None,
+        })
+        .add_systems(
+            PostUpdate,
+            (
+                match_fixture
+                    .after(match_window)
+                    .before(place)
+                    .run_if(resource_exists::<NativeFixture>),
+                respond
+                    .after(apply)
+                    .before(confirm)
+                    .run_if(resource_exists::<NativeFixture>),
+                respond_raise
+                    .after(raise)
+                    .before(finish)
+                    .run_if(resource_exists::<NativeFixture>),
+            ),
+        );
         let window = app
             .world_mut()
             .spawn((

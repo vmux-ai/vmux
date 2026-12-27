@@ -1,4 +1,5 @@
-use bevy::prelude::{App, IntoScheduleConfigs, Plugin, PopulatedMessageReader, Update};
+use bevy_app::prelude::{App, Plugin, Update};
+use bevy_ecs::prelude::{IntoScheduleConfigs, PopulatedMessageReader};
 use vmux_api::input::KeyModifiers;
 
 use super::InputPlatform;

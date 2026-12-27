@@ -1,5 +1,5 @@
-use bevy::app::PluginGroupBuilder;
-use bevy::prelude::*;
+use bevy_app::PluginGroupBuilder;
+use bevy_app::prelude::*;
 
 pub struct DesktopPluginGroup;
 

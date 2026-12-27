@@ -1,4 +1,5 @@
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use vmux_api::protocol::{AgentCommandResult, AgentQueryResult, AgentRequestId, ClientMessage};
 use vmux_ecs::browser::{
     BrowserClickRequest, BrowserConsoleMessagesRequest, BrowserFillRequest, BrowserHoverRequest,
@@ -428,15 +429,14 @@ fn forward_scroll_responses(
     mut service_requests: MessageWriter<ServiceRequest>,
 ) {
     for response in responses.read() {
-        let (content, is_error) = match &response.result {
-            Ok(content) => (content.clone(), false),
-            Err(message) => (message.clone(), true),
+        let content = match &response.result {
+            Ok(text) | Err(text) => text.clone(),
         };
         service_requests.write(ServiceRequest(ClientMessage::AgentQueryResult(
             AgentQueryResult {
                 request_id: AgentRequestId(response.request_id),
                 content,
-                is_error,
+                is_error: response.result.is_err(),
                 image: None,
             },
         )));
@@ -448,15 +448,14 @@ fn forward_interact_responses(
     mut service_requests: MessageWriter<ServiceRequest>,
 ) {
     for response in responses.read() {
-        let (content, is_error) = match &response.result {
-            Ok(content) => (content.clone(), false),
-            Err(message) => (message.clone(), true),
+        let content = match &response.result {
+            Ok(text) | Err(text) => text.clone(),
         };
         service_requests.write(ServiceRequest(ClientMessage::AgentQueryResult(
             AgentQueryResult {
                 request_id: AgentRequestId(response.request_id),
                 content,
-                is_error,
+                is_error: response.result.is_err(),
                 image: None,
             },
         )));
@@ -468,15 +467,14 @@ fn forward_wait_for_responses(
     mut service_requests: MessageWriter<ServiceRequest>,
 ) {
     for response in responses.read() {
-        let (content, is_error) = match &response.result {
-            Ok(content) => (content.clone(), false),
-            Err(message) => (message.clone(), true),
+        let content = match &response.result {
+            Ok(text) | Err(text) => text.clone(),
         };
         service_requests.write(ServiceRequest(ClientMessage::AgentQueryResult(
             AgentQueryResult {
                 request_id: AgentRequestId(response.request_id),
                 content,
-                is_error,
+                is_error: response.result.is_err(),
                 image: None,
             },
         )));
@@ -488,15 +486,14 @@ fn forward_console_responses(
     mut service_requests: MessageWriter<ServiceRequest>,
 ) {
     for response in responses.read() {
-        let (content, is_error) = match &response.result {
-            Ok(content) => (content.clone(), false),
-            Err(message) => (message.clone(), true),
+        let content = match &response.result {
+            Ok(text) | Err(text) => text.clone(),
         };
         service_requests.write(ServiceRequest(ClientMessage::AgentQueryResult(
             AgentQueryResult {
                 request_id: AgentRequestId(response.request_id),
                 content,
-                is_error,
+                is_error: response.result.is_err(),
                 image: None,
             },
         )));

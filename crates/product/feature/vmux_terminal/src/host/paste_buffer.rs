@@ -1,5 +1,6 @@
-use bevy::ecs::relationship::Relationship;
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::relationship::Relationship;
 use vmux_api::protocol::{ClientMessage, ProcessId};
 use vmux_ecs::clipboard::Clipboard;
 use vmux_ecs::layout::stack::FocusedStack;
@@ -349,14 +350,17 @@ fn apply_osc52_clipboard(
 mod tests {
     use super::*;
     use crate::Terminal;
-    use bevy::ecs::message::Messages;
+    use bevy_ecs::message::Messages;
     use vmux_ecs::layout::stack::Stack;
 
     #[test]
     fn paste_buffer_stack_bounds_capacity_and_pastes_or_deletes_newest() {
         let mut app = App::new();
-        app.add_plugins((MinimalPlugins, PasteBufferPlugin))
-            .add_message::<ServiceRequest>();
+        app.add_plugins((
+            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+            PasteBufferPlugin,
+        ))
+        .add_message::<ServiceRequest>();
         let stack = app.world_mut().spawn(Stack::default()).id();
         let pid = ProcessId::new();
         app.world_mut()

@@ -17,7 +17,7 @@ conformance = ["host"]
 filesystem = ["dep:vmux_job", "dep:vmux_path", "dep:sha2"]
 tool = ["vmux_contract/host", "vmux_ecs/host", "vmux_contract/product", "vmux_ecs/product", "dep:rkyv", "dep:vmux_tool"]
 host = [
-    "tool", "filesystem", "dep:bevy", "dep:vmux_cef",
+    "tool", "filesystem", "dep:bevy_log", "dep:bevy_math", "dep:bevy_tasks", "dep:bevy_transform", "dep:bevy_window", "dep:vmux_cef",
     "dep:crossbeam-channel", "dep:base64", "dep:libc", "dep:polling", "dep:ring", "dep:rkyv",
     "dep:sha2", "dep:tempfile", "dep:tungstenite", "dep:url", "dep:uuid",
     "dep:vmux_artifact", "dep:vmux_flex", "dep:vmux_macro", "dep:vmux_profile", "dep:zip",
@@ -25,10 +25,14 @@ host = [
 
 [dependencies]
 base64 = { version = "0.22", optional = true }
-bevy = { workspace = true, optional = true }
 bevy_app = { workspace = true }
-vmux_cef = { workspace = true, optional = true }
 bevy_ecs = { workspace = true }
+bevy_log = { workspace = true, optional = true }
+bevy_math = { workspace = true, optional = true }
+bevy_tasks = { workspace = true, optional = true }
+bevy_transform = { workspace = true, optional = true }
+bevy_window = { workspace = true, optional = true }
+vmux_cef = { workspace = true, optional = true }
 crossbeam-channel = { workspace = true, optional = true }
 polling = { workspace = true, optional = true }
 ring = { workspace = true, optional = true }
@@ -63,6 +67,7 @@ path = "src/bin/vmux-extension-conformance/main.rs"
 required-features = ["conformance"]
 
 [dev-dependencies]
+bevy_time = { workspace = true }
 vmux_test = { version = "=0.0.35", path = "../../../sdk/vmux_test" }
 
 [lints]

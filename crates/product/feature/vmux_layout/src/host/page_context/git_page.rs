@@ -1,5 +1,6 @@
-use bevy::ecs::system::SystemParam;
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemParam;
 use vmux_ecs::page::{PageActivated, PageReady};
 use vmux_ecs::{PageMetadata, UiPageReady, UiState, UiStateWrite};
 use vmux_git::GitUrl;

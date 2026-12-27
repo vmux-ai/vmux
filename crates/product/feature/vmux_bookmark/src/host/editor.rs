@@ -1,5 +1,6 @@
-use bevy::ecs::system::Commands;
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::Commands;
 use vmux_api::bookmark::{
     BookmarkEditCloseRequest, BookmarkEditInputRequest, BookmarkEditState,
     BookmarkEditSubmitRequest, BookmarkFolderEditOpenRequest, BookmarkFolderEditState,
@@ -183,10 +184,13 @@ mod tests {
     #[test]
     fn rename_editor_updates_projection_and_submits_rename() {
         let mut app = App::new();
-        app.add_plugins((MinimalPlugins, EditorPlugin))
-            .add_message::<CreateFolderRequest>()
-            .add_message::<RenameFolderRequest>()
-            .add_message::<RenameRequest>();
+        app.add_plugins((
+            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+            EditorPlugin,
+        ))
+        .add_message::<CreateFolderRequest>()
+        .add_message::<RenameFolderRequest>()
+        .add_message::<RenameRequest>();
         let webview = app.world_mut().spawn_empty().id();
 
         app.world_mut().trigger(UiEvent {

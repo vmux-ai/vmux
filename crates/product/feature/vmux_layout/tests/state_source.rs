@@ -3,7 +3,10 @@
 use std::collections::BTreeSet;
 use std::mem;
 
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_math::prelude::*;
+use bevy_window::prelude::*;
 use vmux_api::PageIcon;
 use vmux_api::UiStateProjection;
 use vmux_cef::prelude::*;
@@ -73,7 +76,7 @@ impl ProjectionPages {
     fn new() -> Self {
         let mut app = App::new();
         app.add_plugins((
-            MinimalPlugins,
+            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
             LayoutStateSourcePlugin,
             UiStateRecorderPlugin::<LayoutUiState>::default(),
         ))
@@ -447,10 +450,13 @@ struct UpdatePages {
 impl UpdatePages {
     fn new(state: UpdateState) -> Self {
         let mut app = App::new();
-        app.add_plugins((MinimalPlugins, LayoutStateSourcePlugin))
-            .init_non_send::<Browsers>()
-            .init_resource::<PublishedUpdates>()
-            .add_observer(record_updates);
+        app.add_plugins((
+            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+            LayoutStateSourcePlugin,
+        ))
+        .init_non_send::<Browsers>()
+        .init_resource::<PublishedUpdates>()
+        .add_observer(record_updates);
         app.world_mut().spawn(LayoutSettings::default());
         let state = app.world_mut().spawn(state).id();
         Self { app, state }
@@ -618,8 +624,11 @@ fn update_notice_does_not_acknowledge_an_unavailable_browser() {
 #[test]
 fn dormant_stack_keeps_its_favicon_without_a_loading_indicator() {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, LayoutStateSourcePlugin))
-        .init_non_send::<Browsers>();
+    app.add_plugins((
+        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+        LayoutStateSourcePlugin,
+    ))
+    .init_non_send::<Browsers>();
     app.world_mut().spawn(LayoutSettings::default());
     app.world_mut().spawn(UpdateState::idle());
     let layout = app.world_mut().spawn((LayoutCef, PageReady {})).id();
@@ -702,7 +711,10 @@ fn dormant_stack_keeps_its_favicon_without_a_loading_indicator() {
 #[test]
 fn retiring_state_invalidates_layout_projection() {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, LayoutStateSourcePlugin));
+    app.add_plugins((
+        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+        LayoutStateSourcePlugin,
+    ));
     app.world_mut().spawn(LayoutSettings::default());
     app.world_mut().insert_non_send(Browsers::default());
     app.world_mut().spawn(UpdateState::idle());
@@ -758,7 +770,10 @@ fn pending_stack_metadata_wins_before_the_surface_commits() {
 #[test]
 fn pending_workspace_selection_does_not_invalidate_unrelated_projections() {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, LayoutStateSourcePlugin));
+    app.add_plugins((
+        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+        LayoutStateSourcePlugin,
+    ));
     app.world_mut().spawn(LayoutSettings::default());
     app.world_mut().insert_non_send(Browsers::default());
     app.world_mut().spawn(UpdateState::idle());
@@ -828,7 +843,7 @@ fn layout_fixed_offsets_use_computed_header_rect() {
         size: Vec2::new(1_544.0, 168.0),
         center: Vec2::new(788.0, 84.0),
         inverse_scale_factor: 0.5,
-        ..default()
+        ..Default::default()
     };
     let offsets = LayoutFixedOffsets::from_node(&computed, 1_600.0).expect("offsets");
 
@@ -847,7 +862,7 @@ fn layout_state_padding_reads_effective_window_node_padding() {
             bottom: Val::Px(12.0),
             left: Val::Px(13.0),
         },
-        ..default()
+        ..Default::default()
     };
 
     assert_eq!(

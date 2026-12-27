@@ -6,7 +6,7 @@ use crate::pane::PaneBundle;
 use crate::protocol as proto;
 use crate::tab::Tab as LayoutTab;
 
-use bevy::ecs::message::Messages;
+use bevy_ecs::message::Messages;
 
 use super::harness::{ApplyHarness, ReconciliationFixturePlugin, UnsavedText};
 
@@ -56,7 +56,7 @@ fn cancellation_precedes_mutation_and_does_not_open_content() {
             vec![StackDto {
                 url: "https://example.com".into(),
                 kind: "browser".into(),
-                ..default()
+                ..Default::default()
             }],
         ),
     });
@@ -176,7 +176,7 @@ fn protected_descendant_refuses_closure_before_rename_or_archive() {
         .entity_mut(fixture.stack)
         .insert(vmux_ecs::PageMetadata {
             url: "file:///work.txt".into(),
-            ..default()
+            ..Default::default()
         });
     let buffer = fixture
         .app
@@ -230,7 +230,7 @@ fn deleting_an_omitted_page_flushes_archive_transfer_before_despawn() {
     let metadata = vmux_ecs::PageMetadata {
         url: "file:///work.txt".into(),
         title: "Work".into(),
-        ..default()
+        ..Default::default()
     };
     let surface = fixture
         .app
@@ -245,7 +245,7 @@ fn deleting_an_omitted_page_flushes_archive_transfer_before_despawn() {
     fixture.app.world_mut().entity_mut(fixture.stack).insert((
         vmux_ecs::PageMetadata {
             url: "file:///stale-stack.txt".into(),
-            ..default()
+            ..Default::default()
         },
         crate::page_slot::Current::new(Some(surface), metadata),
     ));
@@ -292,7 +292,7 @@ fn moved_stack_preserves_unsaved_child_and_does_not_reopen_or_archive() {
             None,
             vec![StackDto {
                 id: Some(NodeKind::Stack.id(fixture.stack.to_bits())),
-                ..default()
+                ..Default::default()
             }],
         ),
     });
@@ -351,11 +351,11 @@ fn all_new_tabs_attach_to_captured_space_after_original_tab_is_removed() {
                 vec![StackDto {
                     url: "https://example.com".into(),
                     kind: "browser".into(),
-                    ..default()
+                    ..Default::default()
                 }],
             ),
         }],
-        focused: default(),
+        focused: Default::default(),
     };
     fixture.submit([1; 16], snapshot);
     fixture.app.update();

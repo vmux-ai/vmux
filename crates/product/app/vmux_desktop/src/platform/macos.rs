@@ -1,10 +1,12 @@
 use std::ptr::NonNull;
 use std::time::{Duration, Instant};
 
-use bevy::ecs::system::NonSendMarker;
-use bevy::prelude::*;
-use bevy::window::PrimaryWindow;
-use bevy::winit::{EventLoopProxyWrapper, WINIT_WINDOWS, WinitUserEvent};
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::NonSendMarker;
+use bevy_window::PrimaryWindow;
+use bevy_window::prelude::*;
+use bevy_winit::{EventLoopProxyWrapper, WINIT_WINDOWS, WinitUserEvent};
 use objc2::MainThreadMarker;
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, ProtocolObject};

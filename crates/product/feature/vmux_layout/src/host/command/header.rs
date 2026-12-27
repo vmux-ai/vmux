@@ -1,4 +1,5 @@
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use vmux_cef::prelude::{HostWindow, RequestReload, RequestReloadIgnoreCache};
 use vmux_ecs::browser::SensitivePaneMask;
 use vmux_ecs::{UiEvent, UiStateWrite, page::PageReady};

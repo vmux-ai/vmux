@@ -1,8 +1,9 @@
 use std::marker::PhantomData;
 use vmux_cef::prelude::HostWindow;
 
-use bevy::prelude::*;
-use bevy::window::Window;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_window::Window;
 use vmux_ecs::EntityTarget;
 
 use super::topology::{Id, InvalidTopology, Leaf, Root, Slot, Split, Weight};
@@ -534,8 +535,9 @@ impl Command for ValidateTopology {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bevy::ecs::lifecycle::Add;
-    use bevy::prelude::{App, Commands, Entity, Name, On, Plugin, Query, With};
+    use bevy_app::prelude::{App, Plugin};
+    use bevy_ecs::lifecycle::Add;
+    use bevy_ecs::prelude::{Commands, Entity, Name, On, Query, With};
 
     struct RestoreFixture {
         app: App,
@@ -550,7 +552,7 @@ mod tests {
             app.add_plugins(super::super::ArchivePlugin);
             let window = app
                 .world_mut()
-                .spawn((Window::default(), bevy::window::PrimaryWindow))
+                .spawn((Window::default(), bevy_window::PrimaryWindow))
                 .id();
             let space = app
                 .world_mut()

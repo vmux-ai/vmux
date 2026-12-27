@@ -1,7 +1,8 @@
 use std::collections::VecDeque;
 use std::path::PathBuf;
 
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use vmux_api::protocol::{ClientMessage, SharedMessage};
 use vmux_ecs::{UiEvent, UiStateWriter};
 use vmux_transport::{ServiceConnected, ServiceRequest};

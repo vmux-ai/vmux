@@ -2,8 +2,10 @@ use std::env;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use bevy::prelude::*;
-use bevy::window::PrimaryWindow;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_window::PrimaryWindow;
+use bevy_window::prelude::*;
 
 use crate::grid::TuiGrid;
 use crate::render::RenderedFrame;

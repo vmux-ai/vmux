@@ -1,7 +1,10 @@
 use std::collections::HashSet;
 
-use bevy::prelude::*;
-use bevy::window::{MonitorSelection, WindowMode, WindowPosition};
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_math::prelude::*;
+use bevy_window::prelude::*;
+use bevy_window::{MonitorSelection, WindowMode, WindowPosition};
 use vmux_ecs::layout::stack::{CloseStackRequest, Stack};
 use vmux_ecs::{LastActivatedAt, PageMetadata, PipelinePlugin, PresentSet};
 

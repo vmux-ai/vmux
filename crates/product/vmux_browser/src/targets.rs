@@ -1,5 +1,5 @@
-use bevy::ecs::system::SystemParam;
-use bevy::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemParam;
 use vmux_api::protocol::NodeKind;
 use vmux_contract::terminal::{ProcessExited, Terminal};
 use vmux_ecs::layout::pane::LeafPane;

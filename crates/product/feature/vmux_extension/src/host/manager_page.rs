@@ -1,4 +1,4 @@
-use bevy::prelude::*;
+use bevy_app::prelude::*;
 
 pub(super) mod popup;
 mod web_store;

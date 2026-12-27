@@ -1,10 +1,11 @@
 use super::super::native_focus::HostedSurfaceGeneration;
 use super::{PageLifecyclePlugin, PageLifecycleSet};
 use crate::present::PaneFrame;
-use bevy::prelude::{
-    App, Commands, IntoScheduleConfigs, Local, MinimalPlugins, On, Res, ResMut, Resource, Update,
+use bevy_app::prelude::{App, Update};
+use bevy_ecs::prelude::{
+    ChildOf, Commands, Entity, IntoScheduleConfigs, Local, Messages, On, Res, ResMut, Resource,
 };
-use bevy::prelude::{ChildOf, Entity, Messages, Vec2};
+use bevy_math::prelude::Vec2;
 use vmux_cef::core::prelude::{BinIpcEpoch, BinIpcNavigationRevision};
 use vmux_cef::prelude::HostWindow;
 use vmux_ecs::input::{NativeWheelInput, WheelPhase};
@@ -425,7 +426,7 @@ fn ready_waits_for_the_surface_components_queued_in_the_same_frame() {
         ))
         .add_systems(
             Update,
-            (queue_ready_surface, bevy::ecs::schedule::ApplyDeferred)
+            (queue_ready_surface, bevy_ecs::schedule::ApplyDeferred)
                 .chain()
                 .before(PageLifecycleSet::Apply),
         );
@@ -575,7 +576,7 @@ fn native_navigation_and_document_batches_keep_history_correlated_to_the_new_rev
 fn metadata_from_a_previous_subtree_route_is_rejected() {
     let mut app = App::new();
     app.add_plugins((
-        MinimalPlugins,
+        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
         crate::native_history::NativeHistoryPlugin,
         PageLifecyclePlugin,
     ));
@@ -619,7 +620,7 @@ fn metadata_from_a_previous_subtree_route_is_rejected() {
 fn metadata_from_a_previous_interaction_epoch_is_rejected() {
     let mut app = App::new();
     app.add_plugins((
-        MinimalPlugins,
+        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
         crate::native_history::NativeHistoryPlugin,
         PageLifecyclePlugin,
     ));
@@ -664,7 +665,7 @@ struct HistoryLifecycleFixture {
     mailbox: PageLifecycleMailbox,
     window: Entity,
     surface: Entity,
-    requests: bevy::ecs::message::MessageCursor<crate::NavigationRequest>,
+    requests: bevy_ecs::message::MessageCursor<crate::NavigationRequest>,
 }
 
 impl HistoryLifecycleFixture {
@@ -678,7 +679,7 @@ impl HistoryLifecycleFixture {
         .add_message::<crate::NavigationRequest>();
         app.world_mut()
             .spawn(PageLifecycleReceiver(mailbox.clone()));
-        let window = app.world_mut().spawn(bevy::window::Window::default()).id();
+        let window = app.world_mut().spawn(bevy_window::Window::default()).id();
         let stack = app
             .world_mut()
             .spawn((HostWindow(window), WindowHost(window)))

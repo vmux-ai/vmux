@@ -1,8 +1,9 @@
-use bevy::ecs::system::SystemParam;
-use bevy::input::ButtonState;
-use bevy::input::keyboard::KeyboardInput;
-use bevy::prelude::*;
-use bevy::window::PrimaryWindow;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemParam;
+use bevy_input::ButtonState;
+use bevy_input::keyboard::KeyboardInput;
+use bevy_window::PrimaryWindow;
 use vmux_api::protocol::ClientMessage;
 use vmux_command::CommandInvocation;
 use vmux_setting::SettingsSaveRequest;

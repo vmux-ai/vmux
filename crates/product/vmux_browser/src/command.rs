@@ -1,5 +1,6 @@
 use bar::CommandBarInputPlugin;
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use dispatch::CommandDispatchPlugin;
 use vmux_ecs::page::HostHistoryStep;
 use vmux_feature::command::CommandMessagePlugin;

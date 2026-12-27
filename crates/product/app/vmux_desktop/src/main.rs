@@ -1,4 +1,4 @@
-use bevy::prelude::*;
+use bevy_app::prelude::*;
 use vmux_desktop::{DesktopEntry, DesktopHost, VmuxDesktopPlugin};
 
 fn main() {

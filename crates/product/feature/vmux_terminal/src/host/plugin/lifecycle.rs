@@ -1,6 +1,7 @@
 use crate::settings::{TerminalSettings, TerminalTheme};
-use bevy::ecs::relationship::Relationship;
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::relationship::Relationship;
 use vmux_api::protocol::{ClientMessage, ProcessId};
 use vmux_contract::terminal::{TerminalSpawnRequest, TerminalSpawnTarget};
 use vmux_ecs::LastActivatedAt;
@@ -248,13 +249,13 @@ fn respond_stack_spawn(
             url: TerminalPlugin::url().to_string(),
             title,
             bg_color: None,
-            ..default()
+            ..Default::default()
         });
         spawn.spawn(stack, request);
     }
 }
 
-#[derive(bevy::ecs::system::SystemParam)]
+#[derive(bevy_ecs::system::SystemParam)]
 struct SpawnTerminals<'w, 's> {
     settings: Query<'w, 's, &'static TerminalSettings>,
     terminal_inputs: MessageWriter<'w, QueueTerminalInput>,
@@ -414,7 +415,7 @@ fn restart_pty(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bevy::ecs::message::Messages;
+    use bevy_ecs::message::Messages;
 
     use super::super::tests::test_settings;
     use crate::host::input_queue::InputQueuePlugin;
@@ -423,7 +424,7 @@ mod tests {
     #[test]
     fn terminal_stack_spawn_uses_requested_shell() {
         let mut app = App::new();
-        app.add_plugins(MinimalPlugins)
+        app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
             .add_plugins(InputQueuePlugin)
             .add_message::<TerminalStackSpawnRequest>()
             .add_systems(Update, respond_stack_spawn);
@@ -458,8 +459,11 @@ mod tests {
     #[test]
     fn restart_state_clears_shell_output_seen_and_preserves_pending_input() {
         let mut app = App::new();
-        app.add_plugins((MinimalPlugins, InputQueuePlugin))
-            .add_observer(restart);
+        app.add_plugins((
+            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+            InputQueuePlugin,
+        ))
+        .add_observer(restart);
         let entity = app.world_mut().spawn((Terminal, ShellOutputSeen)).id();
         app.world_mut().write_message(QueueTerminalInput {
             terminal: entity,
@@ -528,7 +532,7 @@ mod tests {
             cwd: None,
             metadata: Some(PageMetadata {
                 title: "Terminal (/tmp)".to_string(),
-                ..default()
+                ..Default::default()
             }),
             target: TerminalSpawnTarget::NewStackInPane(pane),
         });

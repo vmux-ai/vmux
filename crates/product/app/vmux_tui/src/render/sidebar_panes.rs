@@ -1,4 +1,4 @@
-use bevy::prelude::Entity;
+use bevy_ecs::prelude::Entity;
 use vmux_layout::state::LayoutUiState;
 
 use crate::theme::Theme;

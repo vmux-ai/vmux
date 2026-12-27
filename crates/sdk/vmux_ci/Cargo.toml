@@ -26,20 +26,20 @@ bevy_app = { workspace = true }
 bevy_ecs = { workspace = true }
 filetime = "0.2"
 globset = "0.4"
-proc-macro2 = { version = "1", features = ["span-locations"], optional = true }
+proc-macro2 = { workspace = true, optional = true }
 ron = { workspace = true, optional = true }
-semver = { version = "1", optional = true }
+semver = { workspace = true, optional = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
-sha2 = "0.10"
-syn = { version = "2", features = ["full", "visit"], optional = true }
+sha2 = { workspace = true }
+syn = { workspace = true, optional = true }
 toml = { workspace = true }
 vmux_dx = { version = "=0.0.35", path = "../vmux_dx", default-features = false, features = ["ci-runtime"] }
 vmux_ecs = { version = "=0.0.35", path = "../vmux_ecs", features = ["cli"] }
 vmux_feature = { version = "=0.0.35", path = "../vmux_feature", default-features = false, features = ["ecs"] }
 vmux_job = { version = "=0.0.35", path = "../vmux_job" }
 vmux_path = { version = "=0.0.35", path = "../vmux_path", optional = true }
-yaml-rust2 = { version = "0.13", default-features = false }
+yaml-rust2 = { workspace = true }
 
 [[bin]]
 name = "vmux-ci"
@@ -51,10 +51,10 @@ name = "architecture"
 required-features = ["development"]
 
 [dev-dependencies]
-libc = "0.2"
-proc-macro2 = { version = "1", features = ["span-locations"] }
-syn = { version = "2", features = ["full", "visit"] }
-tempfile = "3"
+libc = { workspace = true }
+proc-macro2 = { workspace = true }
+syn = { workspace = true }
+tempfile = { workspace = true }
 
 [lints]
 workspace = true

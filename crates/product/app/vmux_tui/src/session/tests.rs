@@ -1,4 +1,4 @@
-use bevy::ecs::system::SystemState;
+use bevy_ecs::system::SystemState;
 
 use super::*;
 use crate::navigator::{FileNavigator, NavigatorMode};

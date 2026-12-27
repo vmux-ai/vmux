@@ -1,4 +1,5 @@
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use vmux_ecs::{OperationBundle, OperationRetained, OperationState, OperationTarget, Order};
 
 use crate::dotfiles::{AppliedEnabledDotfiles, ApplyEnabledDotfiles};
@@ -403,9 +404,8 @@ fn release(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bevy::prelude::{
-        Add, App, Commands, Entity, On, Plugin, Query, ResMut, Resource, Update, With, Without,
-    };
+    use bevy_app::prelude::{App, Plugin, Update};
+    use bevy_ecs::prelude::{Add, Commands, Entity, On, Query, ResMut, Resource, With, Without};
     use vmux_ecs::time::TimePlugin;
     use vmux_tool::catalog::{Catalog, CatalogPlugin, Received};
     use vmux_tool::state::{ToolCategory, ToolItem, ToolProvider, ToolsSnapshot};

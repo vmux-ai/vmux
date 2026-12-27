@@ -1,5 +1,6 @@
-use bevy::ecs::system::Commands;
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::Commands;
 use vmux_api::browser::{AgentOpenBrowser, OpenExternalBrowserRequest, Url};
 use vmux_api::open_target::PaneDirection;
 use vmux_api::protocol::AgentCommandResult;
@@ -42,7 +43,7 @@ impl Plugin for BrowserOpenPlugin {
     }
 }
 
-#[derive(bevy::ecs::system::SystemParam)]
+#[derive(bevy_ecs::system::SystemParam)]
 struct OpenResolver<'w, 's> {
     focused: FocusedStack<'w, 's>,
     stacks: Query<
@@ -264,7 +265,7 @@ fn open(
     }
 }
 
-#[derive(bevy::ecs::system::SystemParam)]
+#[derive(bevy_ecs::system::SystemParam)]
 struct BrowserOpening<'w, 's> {
     beside: MessageWriter<'w, OpenBesideRequest>,
     pages: MessageWriter<'w, PageOpenRequest>,
@@ -305,13 +306,13 @@ fn from_page(
 ) {
     for request in requests.read() {
         if let Err(error) = Url::parse(&request.url) {
-            bevy::log::warn!("browser page request refused: {error}");
+            bevy_log::warn!("browser page request refused: {error}");
             continue;
         }
         match target.page(request.source) {
             Ok(target) => opening.open(target, request.url.clone()),
             Err(error) => {
-                bevy::log::warn!("browser page request refused: {error}");
+                bevy_log::warn!("browser page request refused: {error}");
             }
         }
     }
@@ -342,11 +343,11 @@ impl External {
 
 fn on_external(trigger: On<UiEvent<OpenExternalBrowserRequest>>) {
     let Some(external) = External::parse(&trigger.event().payload.url) else {
-        bevy::log::warn!("external browser refused unsupported URL scheme");
+        bevy_log::warn!("external browser refused unsupported URL scheme");
         return;
     };
     if let Err(error) = external.open() {
-        bevy::log::warn!("external browser could not be opened: {error}");
+        bevy_log::warn!("external browser could not be opened: {error}");
     }
 }
 

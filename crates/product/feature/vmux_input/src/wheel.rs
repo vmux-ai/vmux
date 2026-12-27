@@ -1,5 +1,9 @@
-use bevy::prelude::*;
-use bevy::prelude::{App, MessageWriter, Plugin, Query, Window, With};
+use bevy_app::prelude::*;
+use bevy_app::prelude::{App, Plugin};
+use bevy_ecs::prelude::*;
+use bevy_ecs::prelude::{MessageWriter, Query, With};
+use bevy_math::prelude::*;
+use bevy_window::prelude::Window;
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};

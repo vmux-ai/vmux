@@ -18,7 +18,7 @@ path = "src/lib.rs"
 
 [dependencies]
 pulldown-cmark = { version = "0.13", default-features = false }
-yaml-rust2 = { version = "0.13", default-features = false }
+yaml-rust2 = { workspace = true }
 
 [lints]
 workspace = true

@@ -1,7 +1,9 @@
 use std::time::{Duration, Instant};
 
-use bevy::prelude::*;
-use bevy::window::PrimaryWindow;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_window::PrimaryWindow;
+use bevy_window::prelude::*;
 use vmux_api::input::KeyStroke;
 use vmux_cef::prelude::{Browsers, HostWindow};
 use vmux_contract::ArchivedPage;
@@ -24,7 +26,7 @@ struct ArchiveEditorFixture {
 impl ArchiveEditorFixture {
     fn build_app(settings: vmux_editor::EditorSettings) -> App {
         let mut app = App::new();
-        app.add_plugins(MinimalPlugins)
+        app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
             .add_plugins(ArchiveTestHarnessPlugin)
             .add_message::<vmux_contract::ColorSchemeChanged>()
             .insert_non_send(Browsers::default())

@@ -1,10 +1,10 @@
-use bevy::prelude::Bundle;
+use bevy_ecs::prelude::Bundle;
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use bevy::prelude::App;
+use bevy_app::prelude::App;
 use tokio::sync::mpsc as tokio_mpsc;
 use tokio::task::JoinHandle;
 use vmux_acp::AcpServicePlugin;

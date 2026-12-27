@@ -1,7 +1,8 @@
 use super::super::PaneSplitDirection;
 use super::*;
-use bevy::ecs::message::Messages;
-use bevy::window::{ClosingWindow, PrimaryWindow};
+use bevy_ecs::message::Messages;
+use bevy_math::prelude::*;
+use bevy_window::{ClosingWindow, PrimaryWindow};
 
 fn place_pane(app: &mut App, parent: Entity, center: Vec2, size: Vec2) -> Entity {
     let pane = app
@@ -14,7 +15,7 @@ fn place_pane(app: &mut App, parent: Entity, center: Vec2, size: Vec2) -> Entity
             ComputedNode {
                 size,
                 center,
-                ..default()
+                ..Default::default()
             },
         ))
         .id();
@@ -25,17 +26,20 @@ fn place_pane(app: &mut App, parent: Entity, center: Vec2, size: Vec2) -> Entity
 
 fn app() -> App {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, ClosePlugin))
-        .add_message::<CloseRequest>()
-        .add_message::<CloseStackRequest>()
-        .add_message::<PageOpenRequest>();
+    app.add_plugins((
+        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+        ClosePlugin,
+    ))
+    .add_message::<CloseRequest>()
+    .add_message::<CloseStackRequest>()
+    .add_message::<PageOpenRequest>();
     app
 }
 
 #[test]
 fn force_pane_close_dispatches_pane_close_without_dialog() {
     let mut app = App::new();
-    app.add_plugins(MinimalPlugins)
+    app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
         .add_message::<PaneCloseRequest>()
         .add_message::<CloseDialogResult>()
         .add_systems(Update, (process_force_closes, apply_dialog_results).chain());
@@ -63,7 +67,7 @@ fn force_pane_close_dispatches_pane_close_without_dialog() {
 #[test]
 fn confirmed_close_dialog_dispatches_pane_close() {
     let mut app = App::new();
-    app.add_plugins(MinimalPlugins)
+    app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
         .add_message::<PaneCloseRequest>()
         .add_message::<CloseDialogResult>()
         .add_systems(Update, apply_dialog_results);
@@ -151,7 +155,7 @@ fn closing_pane_preserves_surviving_split_direction() {
             },
             Node {
                 flex_direction: FlexDirection::Row,
-                ..default()
+                ..Default::default()
             },
             ChildOf(tab),
         ))
@@ -165,7 +169,7 @@ fn closing_pane_preserves_surviving_split_direction() {
             },
             Node {
                 flex_direction: FlexDirection::Column,
-                ..default()
+                ..Default::default()
             },
             ChildOf(root),
         ))
@@ -226,7 +230,7 @@ fn closing_one_of_three_siblings_keeps_split_intact() {
             },
             Node {
                 flex_direction: FlexDirection::Row,
-                ..default()
+                ..Default::default()
             },
             ChildOf(tab),
         ))
@@ -294,7 +298,7 @@ fn collapsing_nested_split_preserves_pane_size_flex_grow() {
             },
             Node {
                 flex_direction: FlexDirection::Row,
-                ..default()
+                ..Default::default()
             },
             ChildOf(tab),
         ))
@@ -310,7 +314,7 @@ fn collapsing_nested_split_preserves_pane_size_flex_grow() {
             Node {
                 flex_grow: 3.0,
                 flex_direction: FlexDirection::Column,
-                ..default()
+                ..Default::default()
             },
             ChildOf(root),
         ))

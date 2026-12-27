@@ -1,9 +1,9 @@
 use std::fs;
 use std::path::PathBuf;
 
-use bevy::ecs::system::SystemState;
-use bevy::input::ButtonState;
-use bevy::input::keyboard::KeyboardInput;
+use bevy_ecs::system::SystemState;
+use bevy_input::ButtonState;
+use bevy_input::keyboard::KeyboardInput;
 use vmux_api::protocol::ClientMessage;
 use vmux_api::protocol::ProcessId;
 use vmux_ecs::{PageMetadata, UiEvent, UiState};

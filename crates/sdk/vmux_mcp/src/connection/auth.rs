@@ -5,8 +5,9 @@ use crate::oauth::{
     AuthorizationServer, ClientRegistration, DeviceAuthorization, DeviceToken,
     OauthCallback as CallbackListener, OauthTransport as Http, ProtectedResource, TokenResponse,
 };
-use bevy::ecs::query::QueryFilter;
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::query::QueryFilter;
 use std::time::Instant;
 use vmux_ecs::{EntityTarget, IoTask, IoTaskPlugin, IoTaskSet, OperationCompleted};
 use vmux_profile::McpCredentials;

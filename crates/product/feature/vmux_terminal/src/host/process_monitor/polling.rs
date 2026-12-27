@@ -1,8 +1,10 @@
 use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
-use bevy::ecs::system::SystemParam;
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemParam;
+use bevy_time::prelude::*;
 use vmux_api::protocol::{ClientMessage, ProcessId};
 use vmux_api::service::{ProcessEntry, ProcessUsageUiState, ProcessesUiState};
 use vmux_ecs::page::{Activity, PageReady};

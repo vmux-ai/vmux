@@ -1,9 +1,11 @@
 use std::collections::HashSet;
 use std::path::PathBuf;
 
-use bevy::ecs::system::Command;
-use bevy::prelude::*;
-use bevy::window::PrimaryWindow;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::Command;
+use bevy_window::PrimaryWindow;
+use bevy_window::prelude::*;
 use vmux_contract::{
     ArchivedPage, ArchivedPagePosition, ArchivedTabPage, PageArchiveRequest, PaneStep, SplitAxis,
 };
@@ -102,7 +104,10 @@ fn captured_canonical_tab_survives_store_reload_with_empty_leaves_weights_and_se
         .apply(app.world_mut())
         .unwrap();
     let mut restored = Fixture::new();
-    restored.add_plugins((MinimalPlugins, bevy::asset::AssetPlugin::default()));
+    restored.add_plugins((
+        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+        bevy_asset::AssetPlugin::default(),
+    ));
     restored
         .add_plugins(vmux_ecs::PrimitivesPlugin)
         .register_type::<Name>();
@@ -350,7 +355,7 @@ fn close_request_archives_the_named_stack() {
             PageMetadata {
                 url: "https://gone.example".to_string(),
                 title: "Gone".to_string(),
-                ..default()
+                ..Default::default()
             },
             ChildOf(space),
         ))
@@ -371,7 +376,7 @@ fn duplicate_close_requests_archive_the_stack_once() {
             Stack::default(),
             PageMetadata {
                 url: "https://gone.example".to_string(),
-                ..default()
+                ..Default::default()
             },
         ))
         .id();
@@ -399,7 +404,7 @@ fn tidying_a_stack_never_reaches_the_reopen_list() {
             Stack::default(),
             PageMetadata {
                 url: "https://tidied.example".to_string(),
-                ..default()
+                ..Default::default()
             },
             ChildOf(space),
         ))
@@ -438,7 +443,7 @@ fn close_records_tab_index_of_closing_stack() {
             Stack::default(),
             PageMetadata {
                 url: "https://gone.example".to_string(),
-                ..default()
+                ..Default::default()
             },
             ChildOf(pane),
         ))
@@ -494,7 +499,7 @@ fn close_records_pane_path_and_leaf() {
             Stack::default(),
             PageMetadata {
                 url: "https://z.example".to_string(),
-                ..default()
+                ..Default::default()
             },
             ChildOf(leaf1),
         ))
@@ -619,7 +624,7 @@ fn close_tab_archives_every_stack_in_one_group() {
         Stack::default(),
         PageMetadata {
             url: "https://left.example".to_string(),
-            ..default()
+            ..Default::default()
         },
         LastActivatedAt(3),
         ChildOf(left),
@@ -628,7 +633,7 @@ fn close_tab_archives_every_stack_in_one_group() {
         Stack::default(),
         PageMetadata {
             url: "https://right.example".to_string(),
-            ..default()
+            ..Default::default()
         },
         LastActivatedAt(4),
         ChildOf(right),
@@ -643,7 +648,7 @@ fn close_tab_archives_every_stack_in_one_group() {
         Stack::default(),
         PageMetadata {
             url: "https://retiring.example".to_string(),
-            ..default()
+            ..Default::default()
         },
         LastActivatedAt(5),
         Retiring,

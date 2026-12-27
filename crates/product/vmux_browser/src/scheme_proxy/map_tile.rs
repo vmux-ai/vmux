@@ -2,7 +2,8 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use async_channel::{Receiver, Sender};
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use vmux_cef::core::prelude::{CefResponse, Responser};
 use vmux_ecs::JobWake;
 use vmux_http::client::{HttpClient, HttpClientConfig, HttpClientRequest};
@@ -210,7 +211,7 @@ impl MapTileProxyEnvelope {
             }
             Ok(None) => false,
             Err(error) => {
-                bevy::log::error!("map tile asset rejected url={url}: {error}");
+                bevy_log::error!("map tile asset rejected url={url}: {error}");
                 let _ = responser.0.send(CefResponse {
                     mime_type: "text/plain".to_string(),
                     status_code: 400,

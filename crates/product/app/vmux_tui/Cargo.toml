@@ -20,7 +20,11 @@ framework = [
 ]
 runtime = [
     "framework",
-    "dep:bevy",
+    "dep:bevy_asset",
+    "dep:bevy_input",
+    "dep:bevy_time",
+    "dep:bevy_window",
+    "dep:bevy_winit",
     "dep:dioxus",
     "dep:rkyv",
     "dep:tokio",
@@ -64,9 +68,13 @@ libc = "0.2"
 ron = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
-bevy = { workspace = true, optional = true }
 bevy_app = { workspace = true, optional = true }
+bevy_asset = { workspace = true, optional = true }
 bevy_ecs = { workspace = true, optional = true }
+bevy_input = { workspace = true, optional = true }
+bevy_time = { workspace = true, optional = true }
+bevy_window = { workspace = true, optional = true }
+bevy_winit = { workspace = true, optional = true }
 dioxus = { version = "=0.7.9", default-features = false, features = ["minimal"], optional = true }
 rkyv = { workspace = true, optional = true }
 tokio = { workspace = true, optional = true }

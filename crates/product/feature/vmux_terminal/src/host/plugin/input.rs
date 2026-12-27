@@ -1,6 +1,11 @@
 use std::time::{Duration, Instant};
 
-use bevy::{ecs::system::SystemParam, input::keyboard::Key, prelude::*};
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemParam;
+use bevy_input::keyboard::Key;
+use bevy_input::prelude::*;
+use bevy_window::prelude::*;
 use vmux_api::input::KeyStroke;
 use vmux_api::protocol::{ClientMessage, CopyModeKey, ProcessId};
 use vmux_ecs::layout::pane::SynchronizePanes;
@@ -560,7 +565,7 @@ mod tests {
     #[test]
     fn synchronized_tab_broadcasts_input_to_all_live_terminals_in_tab() {
         let mut app = App::new();
-        app.add_plugins(MinimalPlugins)
+        app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
             .add_message::<CommandInvocation>()
             .add_message::<ServiceRequest>()
             .add_observer(term_key);

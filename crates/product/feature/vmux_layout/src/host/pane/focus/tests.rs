@@ -4,7 +4,8 @@ use crate::{
     stack::Stack,
     tab::Tab,
 };
-use bevy::{ecs::message::Messages, window::PrimaryWindow};
+use bevy_ecs::message::Messages;
+use bevy_window::PrimaryWindow;
 use vmux_api::open_target::PaneDirection;
 use vmux_cef::prelude::HostWindow;
 use vmux_ecs::PointerSet;
@@ -99,7 +100,7 @@ impl FocusFixture {
     fn selection() -> Self {
         let mut app = App::new();
         app.add_plugins((
-            MinimalPlugins,
+            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
             crate::LayoutPlugin { runtime: false },
             FocusPlugin,
         ))
@@ -115,8 +116,8 @@ impl FocusFixture {
     fn hover() -> Self {
         let mut app = App::new();
         app.add_plugins((
-            MinimalPlugins,
-            bevy::input::InputPlugin,
+            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+            bevy_input::InputPlugin,
             TestPointerPlugin,
             crate::LayoutPlugin { runtime: false },
             crate::contract::LayoutContractPlugin,
@@ -126,8 +127,8 @@ impl FocusFixture {
             crate::stack::StackPlugin,
         ))
         .add_message::<crate::tab::CloseTabRequest>()
-        .add_message::<bevy::window::CursorMoved>()
-        .add_message::<bevy::window::WindowFocused>()
+        .add_message::<bevy_window::CursorMoved>()
+        .add_message::<bevy_window::WindowFocused>()
         .insert_resource(ButtonInput::<KeyCode>::default())
         .insert_resource(ButtonInput::<MouseButton>::default());
         <crate::settings::LayoutSettings as vmux_feature::settings::SettingsSection>::ensure_in(
@@ -148,7 +149,7 @@ impl FocusFixture {
                 ComputedNode {
                     size,
                     center,
-                    ..default()
+                    ..Default::default()
                 },
             ))
             .id();
@@ -460,7 +461,7 @@ impl HoverFixture {
             position,
             PointerButtons {
                 left: pressed,
-                ..default()
+                ..Default::default()
             },
             !pressed,
         );
@@ -488,7 +489,7 @@ fn inline_command_bar_keeps_its_pane_until_closed() {
             crate::window::WindowHost(fixture.window),
             Node {
                 display: Display::Flex,
-                ..default()
+                ..Default::default()
             },
             Visibility::Hidden,
         ))
@@ -640,13 +641,13 @@ fn native_shift_holds_selection_without_winit_modifier_events() {
     let mut fixture = HoverFixture::new();
     let shift = Some(KeyModifiers {
         shift: true,
-        ..default()
+        ..Default::default()
     });
     fixture.pointer_with_modifiers(Vec2::new(400.0, 225.0), false, shift);
     fixture.app.update();
     assert_eq!(fixture.focused().stack, Some(fixture.right_stack));
     fixture.pointer_with_modifiers(Vec2::new(400.0, 225.0), true, shift);
-    fixture.pointer_with_modifiers(Vec2::new(400.0, 225.0), false, Some(default()));
+    fixture.pointer_with_modifiers(Vec2::new(400.0, 225.0), false, Some(Default::default()));
     fixture.app.update();
     assert_eq!(fixture.focused().stack, Some(fixture.right_stack));
     fixture.app.update();
@@ -656,7 +657,7 @@ fn native_shift_holds_selection_without_winit_modifier_events() {
         .world_mut()
         .resource_mut::<ButtonInput<KeyCode>>()
         .press(KeyCode::ShiftLeft);
-    fixture.pointer_with_modifiers(Vec2::new(401.0, 225.0), false, Some(default()));
+    fixture.pointer_with_modifiers(Vec2::new(401.0, 225.0), false, Some(Default::default()));
     fixture.app.update();
     assert_eq!(fixture.focused().stack, Some(fixture.left_stack));
 }
@@ -691,7 +692,7 @@ fn hidden_tab_geometry_cannot_receive_pointer_focus() {
         ComputedNode {
             center: Vec2::new(400.0, 225.0),
             size: Vec2::new(800.0, 450.0),
-            ..default()
+            ..Default::default()
         },
     ));
     fixture.app.update();

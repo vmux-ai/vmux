@@ -1,5 +1,7 @@
-use bevy::prelude::*;
-use bevy::window::PrimaryWindow;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_window::PrimaryWindow;
+use bevy_window::prelude::*;
 use vmux_contract::{ArchivedPage, PageArchiveRequest};
 use vmux_ecs::LastActivatedAt;
 use vmux_ecs::{PageMetadata, PageOpenRequest};
@@ -71,7 +73,7 @@ impl Fixture {
     pub(super) fn closing() -> Self {
         let mut app = App::new();
         app.add_plugins((
-            MinimalPlugins,
+            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
             StackPlugin,
             PresentationPlugin,
             ArchivePlugin,
@@ -111,7 +113,7 @@ impl Fixture {
                 Stack::default(),
                 PageMetadata {
                     url: "https://inactive.example".to_string(),
-                    ..default()
+                    ..Default::default()
                 },
                 LastActivatedAt(1),
                 ChildOf(pane),
@@ -124,7 +126,7 @@ impl Fixture {
                 Stack::default(),
                 PageMetadata {
                     url: "https://active.example".to_string(),
-                    ..default()
+                    ..Default::default()
                 },
                 LastActivatedAt(2),
                 ChildOf(pane),

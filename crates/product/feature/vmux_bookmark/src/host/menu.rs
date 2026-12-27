@@ -2,10 +2,12 @@ use super::{
     AddRequest, MoveFolderRequest, MoveRequest, PinRequest, RemoveFolderRequest, RemoveRequest,
     ShowBookmarkMenuRequest, ToggleFolderRequest, UnpinRequest,
 };
-use bevy::ecs::relationship::Relationship;
-use bevy::ecs::system::{NonSendMarker, SystemParam};
-use bevy::prelude::*;
-use bevy::winit::WINIT_WINDOWS;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::relationship::Relationship;
+use bevy_ecs::system::{NonSendMarker, SystemParam};
+use bevy_window::prelude::*;
+use bevy_winit::WINIT_WINDOWS;
 use contributions::{
     BookmarkMenuPayload, BookmarkMenuPlan, EntrySnapshot, FolderMenuRow, MOVE_ENTRY_PREFIX,
     MOVE_FOLDER_PREFIX,

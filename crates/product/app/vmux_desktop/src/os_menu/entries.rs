@@ -1,4 +1,5 @@
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use vmux_command::{
     BindCommands, CommandDefinition, LocalizedCommandName, MenuResolver, MenuSurface,
     ResolvedLocale, ResolvedMenuItemKind,
@@ -68,7 +69,7 @@ impl Command for SpawnApplicationMenu {
                         About {
                             version: Some(version),
                             copyright: Some(String::new()),
-                            ..default()
+                            ..Default::default()
                         },
                     ),
                     Separator,

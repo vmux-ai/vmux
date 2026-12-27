@@ -1,4 +1,4 @@
-use bevy::prelude::*;
+use bevy_app::prelude::*;
 
 #[cfg(target_os = "macos")]
 pub(crate) struct MacosSurfacePlugin;

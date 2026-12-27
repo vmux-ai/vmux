@@ -1,8 +1,7 @@
-use bevy::prelude::Plugin;
-use bevy::{
-    ecs::system::{Commands as EcsCommands, SystemParam, SystemState},
-    prelude::*,
-};
+use bevy_app::prelude::Plugin;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::{Commands as EcsCommands, SystemParam, SystemState};
 use vmux_api::PageIcon;
 use vmux_api::browser::{BrowserModalBoundsRequest, BrowserModalCloseRequest, BrowserModalState};
 use vmux_cef::prelude::IpcEventRawChannel;

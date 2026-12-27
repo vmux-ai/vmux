@@ -1,6 +1,7 @@
 use std::str::FromStr;
 
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use serde::{Deserialize, Serialize};
 use vmux_ecs::LayoutStartupSet;
 use vmux_feature::manifest::FeatureManifest;
@@ -462,7 +463,7 @@ mod tests {
     fn terminal_color_schemes_load_from_terminal_feature_manifest() {
         let mut app = App::new();
         app.add_plugins((
-            MinimalPlugins,
+            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
             vmux_feature::RegistryPlugin,
             FeaturePlugin::new(crate::Feature::MANIFEST),
             TerminalSettingsPlugin,

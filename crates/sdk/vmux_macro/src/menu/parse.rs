@@ -1,4 +1,4 @@
-use heck::{ToSnakeCase, ToTitleCase};
+use crate::case::{to_snake_case, to_title_case};
 use syn::parse::{Parse, ParseStream};
 use syn::punctuated::Punctuated;
 use syn::{Attribute, Fields, Ident, LitBool, LitStr, Path, Token, Variant};
@@ -83,8 +83,9 @@ impl ParsedVariant {
         }
         variant.attrs = kept;
         let ident = variant.ident.clone();
-        let default_label = ident.to_string().to_title_case();
-        let default_id = format!("{enum_prefix}_{}", ident.to_string().to_snake_case());
+        let ident_name = ident.to_string();
+        let default_label = to_title_case(&ident_name);
+        let default_id = format!("{enum_prefix}_{}", to_snake_case(&ident_name));
         let options = item_options.unwrap_or_default();
         Ok(Self {
             submenus,

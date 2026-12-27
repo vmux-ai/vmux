@@ -1,8 +1,9 @@
 use std::collections::{HashMap, HashSet};
 
-use bevy::ecs::schedule::ApplyDeferred;
-use bevy::ecs::system::SystemParam;
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::schedule::ApplyDeferred;
+use bevy_ecs::system::SystemParam;
 pub use vmux_contract::layout::{NativeSelectionCommitted, NativeSurfaceReused};
 use vmux_ecs::LastActivatedAt;
 pub use vmux_ecs::NativePresentationSet;

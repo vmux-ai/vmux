@@ -1,3 +1,4 @@
+use bevy_ecs::prelude::*;
 #[cfg(unix)]
 use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
@@ -193,7 +194,7 @@ fn an_interrupted_restore_with_a_ready_checkout_releases_deferred_page_open() {
             ManagedWorktreeRoot(managed.path().to_path_buf()),
         ));
         app.add_plugins((
-            MinimalPlugins,
+            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
             vmux_ecs::time::TimePlugin,
             vmux_ecs::OperationPlugin,
             vmux_worktree::JobsPlugin,

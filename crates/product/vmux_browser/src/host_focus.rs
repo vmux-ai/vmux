@@ -1,6 +1,8 @@
-use bevy::ecs::relationship::Relationship;
-use bevy::ecs::system::Commands;
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::relationship::Relationship;
+use bevy_ecs::system::Commands;
+use bevy_window::prelude::*;
 use vmux_cef::prelude::{Browsers, HostWindow, WebviewWindowed, windowed_has_native_focus};
 use vmux_contract::layout::{Header, SideSheet};
 use vmux_contract::overlay::{OverlayShownInline, OverlayState, WindowOverlay};
@@ -210,7 +212,7 @@ fn initialize(
     }
 }
 
-#[derive(bevy::ecs::system::SystemParam)]
+#[derive(bevy_ecs::system::SystemParam)]
 struct WindowedFocusPlan<'w, 's> {
     intent: Single<'w, 's, &'static HostFocusIntent>,
     focused_window: FocusedWindow<'w, 's>,

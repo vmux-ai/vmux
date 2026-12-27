@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use bevy::prelude::*;
+use bevy_ecs::prelude::*;
 use vmux_acp::{AcpAgentConfig, AgentSettings};
 use vmux_feature::settings::SettingsSection;
 

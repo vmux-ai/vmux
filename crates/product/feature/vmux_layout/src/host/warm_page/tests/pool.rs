@@ -1,8 +1,10 @@
 use std::time::Duration;
 
-use bevy::ecs::system::RunSystemOnce;
-use bevy::prelude::*;
-use bevy::time::{TimeUpdateStrategy, Virtual};
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::RunSystemOnce;
+use bevy_time::prelude::*;
+use bevy_time::{TimeUpdateStrategy, Virtual};
 use vmux_cef::prelude::HostWindow;
 use vmux_ecs::page::{HostsPage, PageReady, PrewarmPage};
 use vmux_ecs::{PageNavigation, PageOpenHandled, PageOpenId, PageOpenSet, PageOpenTask};
@@ -22,8 +24,11 @@ struct PoolFixture {
 impl PoolFixture {
     fn new() -> Self {
         let mut app = App::new();
-        app.add_plugins((MinimalPlugins, PrewarmPagesPlugin))
-            .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::ZERO));
+        app.add_plugins((
+            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+            PrewarmPagesPlugin,
+        ))
+        .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::ZERO));
         app.world_mut()
             .resource_mut::<Time<Virtual>>()
             .set_max_delta(Duration::from_secs(10));
@@ -80,7 +85,7 @@ impl PoolFixture {
 #[test]
 fn registered_pools_fill_for_every_page() {
     let mut app = App::new();
-    app.add_plugins(MinimalPlugins)
+    app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
         .add_plugins(PrewarmPagesPlugin);
     let window = app.world_mut().spawn_empty().id();
     app.world_mut().spawn((VmuxWindow, HostWindow(window)));
@@ -113,7 +118,7 @@ fn registered_pools_fill_for_every_page() {
 #[test]
 fn registered_pool_removes_excess_and_unregistered_spares() {
     let mut app = App::new();
-    app.add_plugins(MinimalPlugins)
+    app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
         .add_plugins(PrewarmPagesPlugin);
     let window = app.world_mut().spawn_empty().id();
     app.world_mut().spawn((VmuxWindow, HostWindow(window)));
@@ -174,7 +179,7 @@ fn registered_pool_removes_excess_and_unregistered_spares() {
 #[test]
 fn failed_spare_is_removed_before_replacement() {
     let mut app = App::new();
-    app.add_plugins(MinimalPlugins)
+    app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
         .add_plugins(PrewarmPagesPlugin);
     let window = app.world_mut().spawn_empty().id();
     app.world_mut().spawn((VmuxWindow, HostWindow(window)));
@@ -208,7 +213,7 @@ fn failed_spare_is_removed_before_replacement() {
 #[test]
 fn ready_spare_does_not_cancel_a_sibling_failure_backoff() {
     let mut app = App::new();
-    app.add_plugins(MinimalPlugins)
+    app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
         .add_plugins(PrewarmPagesPlugin);
     let window = app.world_mut().spawn_empty().id();
     app.world_mut().spawn((VmuxWindow, HostWindow(window)));
@@ -272,7 +277,10 @@ fn recreating_a_pool_drops_its_previous_retry_state() {
 #[test]
 fn a_stale_request_cannot_reserve_a_ready_renderer() {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, PrewarmPagesPlugin));
+    app.add_plugins((
+        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+        PrewarmPagesPlugin,
+    ));
     let current = PageOpenId::new();
     let stack = app.world_mut().spawn(PageNavigation::new(current)).id();
     let stale = app
@@ -309,7 +317,10 @@ fn a_stale_request_cannot_reserve_a_ready_renderer() {
 #[test]
 fn registered_open_keeps_another_windows_ready_spare() {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, PrewarmPagesPlugin));
+    app.add_plugins((
+        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+        PrewarmPagesPlugin,
+    ));
     app.world_mut().spawn(PrewarmPage::host(
         "history",
         "vmux://history/",
@@ -473,8 +484,11 @@ fn shrinking_capacity_does_not_evict_a_renderer_claimed_in_the_same_frame() {
 #[test]
 fn retry_backoff_above_250ms_advances_under_default_virtual_time_clamp() {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, PrewarmPagesPlugin))
-        .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::ZERO));
+    app.add_plugins((
+        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+        PrewarmPagesPlugin,
+    ))
+    .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::ZERO));
     let window = app.world_mut().spawn_empty().id();
     app.world_mut().spawn((VmuxWindow, HostWindow(window)));
     app.world_mut().spawn((LayoutCef, PageReady {}));

@@ -1,4 +1,5 @@
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use serde::{Deserialize, Serialize};
 use vmux_api::bookmark::BookmarkFolderSettings;
 use vmux_feature::manifest::FeatureManifest;

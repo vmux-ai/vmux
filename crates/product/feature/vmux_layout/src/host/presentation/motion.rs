@@ -1,10 +1,12 @@
 use std::collections::HashSet;
 use std::time::Duration;
 
-use bevy::ecs::schedule::ApplyDeferred;
-use bevy::ecs::system::SystemParam;
-use bevy::prelude::*;
-use bevy::window::WindowResized;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::schedule::ApplyDeferred;
+use bevy_ecs::system::SystemParam;
+use bevy_time::prelude::*;
+use bevy_window::WindowResized;
 pub use vmux_contract::layout::StackRect;
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
 use vmux_flex::prelude::*;
@@ -239,6 +241,7 @@ fn animate_frames(
 mod tests {
     use super::*;
     use crate::host::presentation::PresentationPlugin;
+    use bevy_math::prelude::*;
     use vmux_ecs::time::TimePlugin;
 
     #[test]
@@ -275,7 +278,11 @@ mod tests {
             ),
         ] {
             let mut app = App::new();
-            app.add_plugins((MinimalPlugins, TimePlugin, PresentationPlugin));
+            app.add_plugins((
+                (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+                TimePlugin,
+                PresentationPlugin,
+            ));
             let pane = app
                 .world_mut()
                 .spawn((Pane, target, SplitEntrance { direction, before }))

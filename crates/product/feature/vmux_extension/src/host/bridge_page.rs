@@ -1,11 +1,13 @@
-use bevy::ecs::schedule::ApplyDeferred;
-use bevy::ecs::schedule::common_conditions::on_message;
-use bevy::ecs::system::SystemParam;
-use bevy::prelude::{
-    Added, App, AppExit, Commands, Component, DetectChanges, Entity, If, IntoScheduleConfigs,
-    Plugin, Query, Ref, RemovedComponents, Res, Single, Update, Vec2, With,
+use bevy_app::prelude::{App, AppExit, Plugin, Update};
+use bevy_ecs::prelude::{
+    Added, Commands, Component, DetectChanges, Entity, If, IntoScheduleConfigs, Query, Ref,
+    RemovedComponents, Res, Single, With,
 };
-use bevy::window::PrimaryWindow;
+use bevy_ecs::schedule::ApplyDeferred;
+use bevy_ecs::schedule::common_conditions::on_message;
+use bevy_ecs::system::SystemParam;
+use bevy_math::prelude::Vec2;
+use bevy_window::PrimaryWindow;
 use std::collections::HashSet;
 use vmux_cef::prelude::{
     CefSystems, PrivatePreloadScripts, ShutdownCefState, WebviewMaxFrameRate, WebviewSize,
@@ -130,7 +132,7 @@ fn spawn_bridge_pages(
     }
     for runtime in &prepared.0 {
         let Some(identity) = bridge.identities.get(&runtime.extension_id) else {
-            bevy::log::warn!(
+            bevy_log::warn!(
                 "skipping bridge page for '{}' with missing identity",
                 runtime.extension_id
             );
@@ -187,8 +189,8 @@ mod tests {
     };
     use crate::host::load::PreparedExtensions;
     use crate::host::runtime::PreparedRuntime;
-    use bevy::ecs::message::Messages;
-    use bevy::window::PrimaryWindow;
+    use bevy_ecs::message::Messages;
+    use bevy_window::PrimaryWindow;
     use vmux_cef::prelude::{
         PrivatePreloadScripts, WebviewMaxFrameRate, WebviewSize, WebviewSource,
     };

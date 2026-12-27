@@ -1,7 +1,9 @@
-use bevy::ecs::relationship::Relationship;
-use bevy::ecs::system::{Commands, SystemParam};
-use bevy::prelude::*;
-use bevy::prelude::{App, Changed, Plugin};
+use bevy_app::prelude::*;
+use bevy_app::prelude::{App, Plugin};
+use bevy_ecs::prelude::Changed;
+use bevy_ecs::prelude::*;
+use bevy_ecs::relationship::Relationship;
+use bevy_ecs::system::{Commands, SystemParam};
 use vmux_api::VmuxRoute;
 use vmux_cef::core::prelude::WebviewCommittedNavigationEvent;
 use vmux_cef::prelude::*;
@@ -437,14 +439,18 @@ mod visit_tests {
         fn new() -> Self {
             let mut app = App::new();
             let (_, receiver) = vmux_channel::ChannelSender::unbounded();
-            app.add_plugins((MinimalPlugins, CommandRuntimePlugin, NavigationPlugin))
-                .insert_resource(WebviewCommittedNavigationReceiver(receiver.0))
-                .add_message::<PageOpenRequest>()
-                .add_message::<BrowserNavigateRequest>()
-                .add_message::<BrowserGoBackRequest>()
-                .add_message::<BrowserGoForwardRequest>()
-                .add_message::<OpenInNewStackRequest>()
-                .add_message::<ActivatePane>();
+            app.add_plugins((
+                (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+                CommandRuntimePlugin,
+                NavigationPlugin,
+            ))
+            .insert_resource(WebviewCommittedNavigationReceiver(receiver.0))
+            .add_message::<PageOpenRequest>()
+            .add_message::<BrowserNavigateRequest>()
+            .add_message::<BrowserGoBackRequest>()
+            .add_message::<BrowserGoForwardRequest>()
+            .add_message::<OpenInNewStackRequest>()
+            .add_message::<ActivatePane>();
             let stack = app.world_mut().spawn(Stack::bundle()).id();
             let page = app
                 .world_mut()
@@ -466,7 +472,7 @@ mod visit_tests {
                 .insert(PageMetadata {
                     url: url.to_string(),
                     title: title.to_string(),
-                    ..default()
+                    ..Default::default()
                 });
             self.app.update();
         }
@@ -581,7 +587,7 @@ mod command_definition_tests {
     #[test]
     fn history_mcp_definition_dispatches_to_the_typed_request() {
         let mut app = App::new();
-        app.add_plugins(MinimalPlugins)
+        app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
             .add_plugins(FeaturePlugin::new(crate::Feature::MANIFEST))
             .add_plugins(CommandRuntimePlugin)
             .add_plugins(CommandMessagePlugin {

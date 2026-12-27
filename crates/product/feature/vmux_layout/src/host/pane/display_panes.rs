@@ -1,9 +1,11 @@
 use std::time::Duration;
 
-use bevy::input::ButtonState;
-use bevy::input::keyboard::KeyboardInput;
-use bevy::prelude::*;
-use bevy::window::Window;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_input::ButtonState;
+use bevy_input::keyboard::KeyboardInput;
+use bevy_input::prelude::*;
+use bevy_window::Window;
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, DeadlineReached};
 
 use crate::host::command::LayoutRequestSet;
@@ -221,7 +223,7 @@ mod tests {
     fn test_app() -> (App, Entity, Entity, Entity) {
         let mut app = App::new();
         app.add_plugins((
-            MinimalPlugins,
+            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
             TimePlugin,
             crate::LayoutPlugin { runtime: false },
             DisplayPanesPlugin,

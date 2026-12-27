@@ -1,7 +1,8 @@
 #[cfg(feature = "host")]
-use bevy::prelude::*;
+use bevy_app::prelude::*;
 #[cfg(feature = "host")]
-use bevy::prelude::{App, Plugin};
+use bevy_app::prelude::{App, Plugin};
+use bevy_ecs::prelude::*;
 #[cfg(feature = "host")]
 use platform::{Host, InputPlatform};
 

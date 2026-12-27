@@ -1,5 +1,5 @@
 use super::*;
-use bevy::tasks::{IoTaskPool, TaskPoolBuilder};
+use bevy_tasks::{IoTaskPool, TaskPoolBuilder};
 use std::time::{Duration, Instant};
 
 struct Fixture {

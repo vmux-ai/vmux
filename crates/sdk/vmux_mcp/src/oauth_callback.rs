@@ -5,7 +5,7 @@ use std::sync::{
 };
 use std::time::Duration;
 
-use bevy::prelude::Component;
+use bevy_ecs::prelude::Component;
 use url::Url;
 use vmux_ecs::time::Clock;
 

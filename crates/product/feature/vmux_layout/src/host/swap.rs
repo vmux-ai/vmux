@@ -1,4 +1,4 @@
-use bevy::prelude::*;
+use bevy_ecs::prelude::*;
 
 pub(in crate::host) struct SwapSiblings {
     pub(in crate::host) parent: Entity,
@@ -85,6 +85,7 @@ impl Command for MoveSibling {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bevy_app::prelude::*;
 
     #[test]
     fn move_sibling_supports_arbitrary_reordering_without_moving_other_kinds() {

@@ -3347,7 +3347,6 @@ dependencies = [
  "rkyv",
  "serde",
  "serde_json",
- "shlex",
  "url",
  "uuid",
  "vmux_macro",
@@ -3538,7 +3537,6 @@ dependencies = [
 name = "vmux_macro"
 version = "0.0.35"
 dependencies = [
- "heck",
  "proc-macro2",
  "quote",
  "ron",

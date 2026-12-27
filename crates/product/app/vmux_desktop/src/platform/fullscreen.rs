@@ -1,6 +1,8 @@
-use bevy::prelude::*;
+use bevy_app::prelude::*;
 #[cfg(not(all(target_os = "macos", feature = "native-glass")))]
-use bevy::window::{MonitorSelection, PrimaryWindow, WindowMode};
+use bevy_ecs::prelude::*;
+#[cfg(not(all(target_os = "macos", feature = "native-glass")))]
+use bevy_window::{MonitorSelection, PrimaryWindow, Window, WindowMode};
 #[cfg(not(all(target_os = "macos", feature = "native-glass")))]
 use vmux_ecs::{WindowFullscreen, WindowFullscreenSet};
 

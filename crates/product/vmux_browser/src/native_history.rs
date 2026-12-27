@@ -1,8 +1,11 @@
 use std::time::{Duration, Instant};
 use vmux_cef::prelude::BinIpcBlocked;
 
-use bevy::ecs::system::SystemParam;
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemParam;
+use bevy_math::prelude::*;
+use bevy_window::prelude::*;
 use vmux_ecs::input::{NativeWheelInput, WheelPhase};
 use vmux_ecs::layout::surface::{Browser, StackSurface, SurfaceBlocked};
 use vmux_ecs::layout::window::WindowHierarchy;

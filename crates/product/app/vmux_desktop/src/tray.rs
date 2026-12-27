@@ -1,4 +1,6 @@
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_window::prelude::*;
 
 use crate::runtime::{HideAllWindowsRequest, QuitRequest, ShowAllWindowsRequest};
 #[cfg(test)]
@@ -185,7 +187,7 @@ fn sync_menu_state(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bevy::ecs::message::Messages;
+    use bevy_ecs::message::Messages;
 
     #[test]
     fn toggle_label_reflects_visibility() {
@@ -201,7 +203,7 @@ mod tests {
             app.world_mut().spawn(ResolvedLocale(locale.clone()));
             app.world_mut().spawn(Window {
                 visible,
-                ..default()
+                ..Default::default()
             });
             app.world_mut().spawn(DesktopTrayState {
                 last_any_visible: None,
@@ -306,7 +308,7 @@ mod tests {
             .world_mut()
             .spawn(Window {
                 visible: true,
-                ..default()
+                ..Default::default()
             })
             .id();
         app.update();

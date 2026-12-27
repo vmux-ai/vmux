@@ -1,5 +1,5 @@
-use bevy::ecs::relationship::Relationship;
-use bevy::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::relationship::Relationship;
 use vmux_ecs::{
     Bookmark, Folder, PageMetadata, Pin, RecentsList, RedoRequest, UndoRequest, UndoToast, Uuid,
 };
@@ -21,7 +21,7 @@ fn remove_bookmark_records_undo_and_restores_with_folder_and_recents() {
             metadata: PageMetadata {
                 title: "Rust Book".into(),
                 url: "https://doc.rust-lang.org/book/".into(),
-                ..default()
+                ..Default::default()
             },
             folder: Some(fid),
         },

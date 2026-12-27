@@ -1,7 +1,9 @@
 use crate::settings::TerminalSettings;
-use bevy::ecs::system::SystemParam;
-use bevy::prelude::*;
-use bevy::time::Real;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemParam;
+use bevy_time::Real;
+use bevy_time::prelude::*;
 use vmux_ecs::ComputeFocusSet;
 use vmux_ecs::layout::stack::ActiveTabParam;
 use vmux_ecs::layout::tab::TabHierarchy;
@@ -233,9 +235,13 @@ mod tests {
             monitor_silence_secs: 5,
             ..Default::default()
         };
-        app.add_plugins((MinimalPlugins, InputQueuePlugin, TerminalMonitorPlugin))
-            .add_message::<TerminalViewportUpdate>()
-            .add_message::<BellReceived>();
+        app.add_plugins((
+            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+            InputQueuePlugin,
+            TerminalMonitorPlugin,
+        ))
+        .add_message::<TerminalViewportUpdate>()
+        .add_message::<BellReceived>();
         app.world_mut().spawn(settings);
 
         let space = app.world_mut().spawn_empty().id();

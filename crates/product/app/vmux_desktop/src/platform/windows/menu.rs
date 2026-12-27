@@ -1,7 +1,8 @@
-use bevy::ecs::system::NonSendMarker;
-use bevy::prelude::*;
-use bevy::window::PrimaryWindow;
-use bevy::winit::WINIT_WINDOWS;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::NonSendMarker;
+use bevy_window::PrimaryWindow;
+use bevy_winit::WINIT_WINDOWS;
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use vmux_menu::{MenuBar, NativeMenuWindow};
 

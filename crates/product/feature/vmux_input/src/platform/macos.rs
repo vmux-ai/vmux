@@ -4,11 +4,12 @@ use std::ptr::NonNull;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use bevy::prelude::{
-    App, Entity, IntoScheduleConfigs, Last, MessageWriter, NonSend, Plugin, PopulatedMessageReader,
-    PreUpdate, Query, Res, Update, Window, With,
+use bevy_app::prelude::{App, Last, Plugin, PreUpdate, Update};
+use bevy_ecs::prelude::{
+    Entity, IntoScheduleConfigs, MessageWriter, NonSend, PopulatedMessageReader, Query, Res, With,
 };
-use bevy::winit::{EventLoopProxyWrapper, WINIT_WINDOWS, WinitUserEvent};
+use bevy_window::prelude::Window;
+use bevy_winit::{EventLoopProxyWrapper, WINIT_WINDOWS, WinitUserEvent};
 use objc2::{MainThreadMarker, rc::Retained, runtime::AnyObject};
 use objc2_app_kit::{NSApp, NSEvent, NSEventMask, NSEventModifierFlags, NSEventType, NSView};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
@@ -422,7 +423,7 @@ impl From<&NSEvent> for MacosEventWindow {
 mod tests {
     use std::collections::HashSet;
 
-    use bevy::prelude::World;
+    use bevy_ecs::prelude::World;
 
     use super::*;
 

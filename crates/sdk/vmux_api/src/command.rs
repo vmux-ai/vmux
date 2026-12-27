@@ -1,3 +1,5 @@
+use crate::shell_words::{ProgramInvocation, ShellWords};
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ExploreStep {
     Read { path: String },
@@ -75,6 +77,13 @@ impl ExploreStep {
         (!steps.is_empty()).then_some(steps)
     }
 
+    pub(crate) fn in_directory(&mut self, directory: &std::path::Path) {
+        let path = match self {
+            Self::Read { path } | Self::List { path } | Self::Search { path, .. } => path,
+        };
+        *path = CommandText(path).join_directory(directory);
+    }
+
     fn parse_command(
         command: &str,
         directory: &mut std::path::PathBuf,
@@ -86,7 +95,7 @@ impl ExploreStep {
         {
             return None;
         }
-        let words = shlex::split(command)?;
+        let words = Vec::<String>::try_from(ShellWords(command)).ok()?;
         let Some(program) = words.first() else {
             return Some(());
         };
@@ -122,95 +131,16 @@ impl ExploreStep {
         if sed_in_place || find_mut {
             return None;
         }
-        let positional = Self::positional_args(&words[1..]);
-        let previous = steps.len();
-        Self::append_program_steps(program_name, &words, positional, steps)?;
-        for step in &mut steps[previous..] {
+        let parsed = Vec::<Self>::try_from(ProgramInvocation {
+            program: program_name,
+            words: &words,
+        })
+        .ok()?;
+        for mut step in parsed {
             step.in_directory(directory);
+            steps.push(step);
         }
         Some(())
-    }
-
-    fn positional_args(args: &[String]) -> Vec<String> {
-        const FLAGS: &[&str] = &[
-            "-g",
-            "--glob",
-            "-t",
-            "--type",
-            "-m",
-            "--max-count",
-            "-A",
-            "-B",
-            "-C",
-            "-e",
-            "-f",
-        ];
-        let mut positional = Vec::new();
-        let mut skip = false;
-        for word in args {
-            if skip {
-                skip = false;
-            } else if FLAGS.contains(&word.as_str()) {
-                skip = true;
-            } else if !word.starts_with('-') {
-                positional.push(word.clone());
-            }
-        }
-        positional
-    }
-
-    fn append_program_steps(
-        program_name: &str,
-        words: &[String],
-        positional: Vec<String>,
-        steps: &mut Vec<Self>,
-    ) -> Option<()> {
-        match program_name {
-            "rg" if words.iter().any(|word| word == "--files") => steps.push(Self::List {
-                path: positional.first().cloned().unwrap_or_else(|| ".".into()),
-            }),
-            "rg" | "grep" => {
-                let query = positional.first()?.clone();
-                let path = positional
-                    .get(1..)
-                    .filter(|p| !p.is_empty())
-                    .map_or_else(|| ".".into(), |p| p.join(" "));
-                steps.push(Self::Search { query, path });
-            }
-            "cat" | "bat" => {
-                for path in positional {
-                    steps.push(Self::Read { path });
-                }
-            }
-            "sed" => {
-                let first = usize::from(!words.iter().any(|w| matches!(w.as_str(), "-e" | "-f")));
-                for path in positional.iter().skip(first) {
-                    steps.push(Self::Read { path: path.clone() });
-                }
-            }
-            "head" | "tail"
-                if positional
-                    .iter()
-                    .any(|w| w.contains('/') || w.contains('.')) =>
-            {
-                steps.push(Self::Read {
-                    path: positional.last()?.clone(),
-                });
-            }
-            "ls" | "find" => steps.push(Self::List {
-                path: positional.first().cloned().unwrap_or_else(|| ".".into()),
-            }),
-            "head" | "tail" | "sort" | "uniq" | "cut" | "wc" => {}
-            _ => return None,
-        }
-        Some(())
-    }
-
-    pub(crate) fn in_directory(&mut self, directory: &std::path::Path) {
-        let path = match self {
-            Self::Read { path } | Self::List { path } | Self::Search { path, .. } => path,
-        };
-        *path = CommandText(path).join_directory(directory);
     }
 }
 

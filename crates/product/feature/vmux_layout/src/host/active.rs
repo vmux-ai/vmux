@@ -1,6 +1,7 @@
-use bevy::ecs::system::Commands;
-use bevy::prelude::Changed;
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::Changed;
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::Commands;
 use vmux_ecs::Active;
 use vmux_ecs::LastActivatedAt;
 
@@ -216,7 +217,7 @@ mod tests {
     #[test]
     fn ensure_active_tab_marks_max_last_activated_child() {
         let mut app = App::new();
-        app.add_plugins(MinimalPlugins)
+        app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
             .add_systems(Update, ensure_tab);
         let space = app.world_mut().spawn(Space).id();
         let older = app
@@ -241,7 +242,7 @@ mod tests {
     #[test]
     fn ensure_active_tab_moves_active_off_stale_child() {
         let mut app = App::new();
-        app.add_plugins(MinimalPlugins)
+        app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
             .add_systems(Update, ensure_tab);
         let space = app.world_mut().spawn(Space).id();
         let stale = app
@@ -260,7 +261,7 @@ mod tests {
     #[test]
     fn ensure_active_space_marks_max_last_activated_space() {
         let mut app = App::new();
-        app.add_plugins(MinimalPlugins)
+        app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
             .add_systems(Update, ensure_space);
         let main = app.world_mut().spawn(crate::window::Main).id();
         let older = app
@@ -279,7 +280,7 @@ mod tests {
     #[test]
     fn ensure_active_space_keeps_one_active_space_per_window() {
         let mut app = App::new();
-        app.add_plugins(MinimalPlugins)
+        app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
             .add_systems(Update, ensure_space);
         let first_main = app.world_mut().spawn(crate::window::Main).id();
         let second_main = app.world_mut().spawn(crate::window::Main).id();

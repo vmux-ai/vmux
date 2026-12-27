@@ -1,7 +1,8 @@
 use std::path::Path;
 use std::sync::PoisonError;
 
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use vmux_ecs::{EntityTarget, OperationState, OperationTarget};
 use vmux_job::BlockingTaskFailed;
 

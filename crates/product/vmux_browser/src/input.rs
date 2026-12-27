@@ -1,15 +1,16 @@
 use crate::host::{CefPointerRegions, LayoutPointerCapture};
-use bevy::ecs::system::Commands;
-use bevy::window::Window;
-use bevy::{
-    ecs::relationship::Relationship,
-    input::{
-        ButtonState,
-        keyboard::KeyboardInput,
-        mouse::{MouseButtonInput, MouseWheel},
-    },
-    prelude::*,
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::relationship::Relationship;
+use bevy_ecs::system::Commands;
+use bevy_input::prelude::*;
+use bevy_input::{
+    ButtonState,
+    keyboard::KeyboardInput,
+    mouse::{MouseButtonInput, MouseWheel},
 };
+use bevy_math::prelude::*;
+use bevy_window::Window;
 use vmux_cef::core::prelude::NativeMouseButtons;
 use vmux_cef::prelude::*;
 use vmux_contract::layout::{LayoutOverlayActive, LayoutOverlayDismissRequest, LayoutOverlayKind};
@@ -343,7 +344,7 @@ fn log_command_bar_keyboard(
     }
     for event in events.read() {
         if event.state == ButtonState::Pressed {
-            bevy::log::info!(key = ?event.key_code, repeat = event.repeat, "command bar keyboard received");
+            bevy_log::info!(key = ?event.key_code, repeat = event.repeat, "command bar keyboard received");
         }
     }
 }
@@ -432,8 +433,12 @@ mod tests {
     #[test]
     fn consumed_pointer_sequences_do_not_click_cef_after_capture_release() {
         let mut app = App::new();
-        app.add_plugins((MinimalPlugins, bevy::input::InputPlugin, InputPlugin))
-            .init_non_send::<Browsers>();
+        app.add_plugins((
+            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+            bevy_input::InputPlugin,
+            InputPlugin,
+        ))
+        .init_non_send::<Browsers>();
         app.world_mut().spawn(CefSuppressPointerInput::default());
         let window = app
             .world_mut()
@@ -459,7 +464,7 @@ mod tests {
                         Vec2::new(400.0, 300.0),
                         PointerButtons {
                             left: pressed,
-                            ..default()
+                            ..Default::default()
                         },
                         false,
                     ),
@@ -490,8 +495,8 @@ mod tests {
     fn captured_layout_receives_outside_motion_and_idle_cancel_emits_leave() {
         let mut app = App::new();
         app.add_plugins((
-            MinimalPlugins,
-            bevy::input::InputPlugin,
+            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+            bevy_input::InputPlugin,
             vmux_ecs::time::TimePlugin,
             InputPlugin,
             crate::frame_rate::FrameRatePlugin,
@@ -521,7 +526,7 @@ mod tests {
                     position,
                     PointerButtons {
                         left: true,
-                        ..default()
+                        ..Default::default()
                     },
                     true,
                 ),
@@ -599,12 +604,16 @@ mod tests {
     #[test]
     fn native_background_clicks_leave_popover_items_to_their_dom_handlers() {
         let mut app = App::new();
-        app.add_plugins((MinimalPlugins, bevy::input::InputPlugin, InputPlugin))
-            .add_message::<bevy::window::CursorMoved>()
-            .add_message::<bevy::window::WindowFocused>()
-            .init_resource::<Dismissals>()
-            .init_non_send::<Browsers>()
-            .add_observer(record);
+        app.add_plugins((
+            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+            bevy_input::InputPlugin,
+            InputPlugin,
+        ))
+        .add_message::<bevy_window::CursorMoved>()
+        .add_message::<bevy_window::WindowFocused>()
+        .init_resource::<Dismissals>()
+        .init_non_send::<Browsers>()
+        .add_observer(record);
         app.world_mut().spawn(CefSuppressPointerInput::default());
         let window = app
             .world_mut()

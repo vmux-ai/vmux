@@ -1,6 +1,7 @@
-use bevy::ecs::relationship::Relationship;
-use bevy::ecs::system::SystemParam;
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::relationship::Relationship;
+use bevy_ecs::system::SystemParam;
 use vmux_api::command_bar::{CommandBarPicker, CommandBarResultItem};
 use vmux_ecs::{
     Active, CommandBarContribution, CommandBarQueryChanged, CommandSet, ContributionActivated,
@@ -525,8 +526,11 @@ mod tests {
     #[test]
     fn rename_tab_updates_name_and_marks_custom_name() {
         let mut app = App::new();
-        app.add_plugins((MinimalPlugins, TabPlugin))
-            .add_message::<crate::TabLayoutSpawnRequest>();
+        app.add_plugins((
+            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+            TabPlugin,
+        ))
+        .add_message::<crate::TabLayoutSpawnRequest>();
         let space = app.world_mut().spawn((Space, Active)).id();
         let tab = app
             .world_mut()
@@ -546,8 +550,11 @@ mod tests {
     #[test]
     fn rename_tab_without_name_emits_prompt_request() {
         let mut app = App::new();
-        app.add_plugins((MinimalPlugins, TabPlugin))
-            .add_message::<crate::TabLayoutSpawnRequest>();
+        app.add_plugins((
+            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+            TabPlugin,
+        ))
+        .add_message::<crate::TabLayoutSpawnRequest>();
         let space = app.world_mut().spawn((Space, Active)).id();
         let tab = app
             .world_mut()
@@ -574,8 +581,11 @@ mod tests {
     #[test]
     fn jump_to_node_activates_target_space_tab_and_pane() {
         let mut app = App::new();
-        app.add_plugins((MinimalPlugins, TabPlugin))
-            .add_message::<crate::TabLayoutSpawnRequest>();
+        app.add_plugins((
+            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+            TabPlugin,
+        ))
+        .add_message::<crate::TabLayoutSpawnRequest>();
         let space_a = app
             .world_mut()
             .spawn((Space, Active, LastActivatedAt(1)))

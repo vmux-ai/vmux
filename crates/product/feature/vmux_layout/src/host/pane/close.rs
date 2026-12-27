@@ -1,7 +1,9 @@
 use std::collections::HashSet;
 
-use bevy::ecs::system::{Commands, SystemParam};
-use bevy::{ecs::relationship::Relationship, prelude::*};
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::relationship::Relationship;
+use bevy_ecs::system::{Commands, SystemParam};
 use vmux_ecs::LastActivatedAt;
 use vmux_ecs::{OperationBundle, OperationState, PageOpenRequest, PageOpenTarget};
 use vmux_flex::prelude::*;
@@ -157,7 +159,7 @@ impl PaneCollapser<'_, '_> {
                 flex_basis: Val::Px(0.0),
                 align_items: AlignItems::Stretch,
                 justify_content: JustifyContent::Stretch,
-                ..default()
+                ..Default::default()
             });
             self.commands.entity(sibling).despawn();
         }

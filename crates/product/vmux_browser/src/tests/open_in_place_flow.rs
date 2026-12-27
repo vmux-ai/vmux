@@ -1,6 +1,7 @@
 use crate::{OpenRequest, ZoomChange, ZoomRequest};
-use bevy::ecs::message::Messages;
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::message::Messages;
+use bevy_ecs::prelude::*;
 use vmux_cef::prelude::RequestNavigate;
 use vmux_contract::terminal::Terminal;
 use vmux_ecs::layout::pane::Pane;
@@ -21,7 +22,7 @@ struct CapturedPageOpenRequests(Vec<PageOpenRequest>);
 fn build_app() -> App {
     let mut app = App::new();
     app.add_plugins((
-        MinimalPlugins,
+        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
         vmux_ecs::UiIpcPlugin,
         vmux_contract::agent::AgentRequestDispatchPlugin,
         vmux_feature::RegistryPlugin,

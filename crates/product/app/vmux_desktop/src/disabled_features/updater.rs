@@ -1,4 +1,5 @@
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use vmux_setting::event::{CheckForUpdatesRequest, CurrentUpdateCheckStatus, UpdateCheckStatus};
 
 pub(crate) struct UpdaterDisabledPlugin;
@@ -26,7 +27,7 @@ fn reject_checks(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bevy::ecs::message::Messages;
+    use bevy_ecs::message::Messages;
 
     #[test]
     fn update_requests_fail_in_disabled_builds() {

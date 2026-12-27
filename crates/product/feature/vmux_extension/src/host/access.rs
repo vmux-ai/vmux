@@ -1,6 +1,7 @@
 use std::collections::{HashMap, HashSet};
 
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 
 use super::bridge::{BridgeAuthorization, ExtensionBridgeServer};
 use super::load::PreparedExtensions;
@@ -113,7 +114,7 @@ mod tests {
     use super::*;
     use crate::snapshot::{ExtEntry, ExtensionGrants, Index};
     use crate::{CorePlugin, Root, Seed, Ticket, Toggle, WriteCompleted, WriteTaskRequest};
-    use bevy::ecs::system::SystemState;
+    use bevy_ecs::system::SystemState;
     use vmux_api::extension::{ExtToggleRequest, ExtUninstallRequest};
     use vmux_ecs::time::TimePlugin;
 

@@ -1,4 +1,5 @@
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use vmux_api::PageIcon;
 use vmux_cef::core::prelude::{BinIpcEpoch, BinIpcNavigationRevision};
 use vmux_cef::prelude::HostWindow;
@@ -435,7 +436,7 @@ fn sync_interaction(
             entity_commands.try_insert(BinIpcEpoch(state.ipc_epoch));
         }
         entity_commands.try_remove::<SurfaceInteractionRestore>();
-        commands.queue_silenced(bevy::ecs::system::command::trigger(
+        commands.queue_silenced(bevy_ecs::system::command::trigger(
             vmux_ecs::page::PageActivated::new(entity),
         ));
     }

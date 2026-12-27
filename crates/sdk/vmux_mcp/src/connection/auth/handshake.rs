@@ -1,6 +1,8 @@
 use std::time::Duration;
 
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_log::prelude::*;
 use vmux_api::mcp::McpAuthorization;
 use vmux_ecs::time::Clock;
 use vmux_ecs::{IoTask, TaskError};

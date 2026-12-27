@@ -1,6 +1,7 @@
 use std::marker::PhantomData;
 
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 
 use super::super::topology::{Split, Weight};
 use super::{

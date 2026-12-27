@@ -2,7 +2,8 @@ use std::path::PathBuf;
 
 use vmux_ecs::UiIpcEventPlugin;
 
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use vmux_ecs::event::space::ProjectActivateRequest;
 pub use vmux_ecs::layout::tab::{Context, PendingWorkspaceSelection, ProjectDirPath};
 use vmux_ecs::{Cwd, OperationBundle, OperationState, OperationTarget, OperationTargetRevision};

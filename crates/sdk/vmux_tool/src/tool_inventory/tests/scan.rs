@@ -1,7 +1,6 @@
-use bevy::prelude::{
-    App, ChildOf, Commands, Component, Entity, Name, On, Plugin, Query, Update, With,
-};
-use bevy::tasks::IoTaskPool;
+use bevy_app::prelude::{App, Plugin, Update};
+use bevy_ecs::prelude::{ChildOf, Commands, Component, Entity, Name, On, Query, With};
+use bevy_tasks::IoTaskPool;
 use vmux_ecs::OperationState;
 
 use super::super::*;
@@ -130,7 +129,7 @@ struct InventoryFixture {
 
 impl InventoryFixture {
     fn new(source: &str, hold: bool, provider: &str) -> Self {
-        IoTaskPool::get_or_init(|| bevy::tasks::TaskPoolBuilder::new().num_threads(2).build());
+        IoTaskPool::get_or_init(|| bevy_tasks::TaskPoolBuilder::new().num_threads(2).build());
         let directory = tempfile::tempdir().unwrap();
         let store = ToolStore::new(directory.path(), directory.path());
         std::fs::create_dir_all(store.paths.root()).unwrap();
@@ -251,7 +250,7 @@ impl std::task::Wake for ScanWake {
 
 #[test]
 fn completed_provider_observation_wakes_the_next_inventory_step() {
-    IoTaskPool::get_or_init(|| bevy::tasks::TaskPoolBuilder::new().num_threads(2).build());
+    IoTaskPool::get_or_init(|| bevy_tasks::TaskPoolBuilder::new().num_threads(2).build());
     let directory = tempfile::tempdir().unwrap();
     let store = ToolStore::new(directory.path(), directory.path());
     std::fs::create_dir_all(store.paths.root()).unwrap();

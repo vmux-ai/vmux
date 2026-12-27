@@ -1,7 +1,8 @@
 use std::collections::{HashMap, HashSet};
 
-use bevy::ecs::system::SystemParam;
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemParam;
 use vmux_ecs::LastActivatedAt;
 use vmux_ecs::notify::{AgentDoneUnseen, TerminalAlertUnseen};
 use vmux_ecs::{PageIdentity, PageMetadata, UiStateWrite};
@@ -171,14 +172,14 @@ fn push(mut projection: LayoutProjection<TabListState>, tabs: TabProjectionData)
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bevy::ecs::system::RunSystemOnce;
+    use bevy_ecs::system::RunSystemOnce;
 
     use crate::pane::Pane;
 
     #[test]
     fn retiring_tabs_and_stacks_leave_navigation_immediately() {
         let mut app = App::new();
-        app.add_plugins(MinimalPlugins);
+        app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin));
         let space = app.world_mut().spawn_empty().id();
         let tab = app
             .world_mut()

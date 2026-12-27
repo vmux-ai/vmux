@@ -10,7 +10,7 @@ readme = "README.md"
 keywords = ["bevy", "ecs", "persistence", "serialization"]
 categories = ["database", "game-engines"]
 [dependencies]
-bevy_app = { workspace = true }
+bevy_app = { workspace = true, features = ["reflect_auto_register"] }
 bevy_ecs = { workspace = true }
 bevy_reflect = { workspace = true }
 bevy_world_serialization = { workspace = true }
@@ -25,7 +25,7 @@ vmux_time = { version = "=0.0.35", path = "../vmux_time" }
 web-time = { workspace = true }
 
 [dev-dependencies]
-tempfile = "3"
+tempfile = { workspace = true }
 
 [lints]
 workspace = true

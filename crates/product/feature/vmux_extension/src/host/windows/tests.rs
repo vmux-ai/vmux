@@ -370,7 +370,7 @@ fn close_fallback_selects_most_recent_matching_extension_page() {
             Stack::default(),
             PageMetadata {
                 url: format!("chrome-extension://{EXTENSION_ID}/popup/index.html#/vault"),
-                ..default()
+                ..Default::default()
             },
             LastActivatedAt(1),
         ))
@@ -382,7 +382,7 @@ fn close_fallback_selects_most_recent_matching_extension_page() {
             Stack::default(),
             PageMetadata {
                 url: format!("chrome-extension://{EXTENSION_ID}/popup/index.html#/fido2"),
-                ..default()
+                ..Default::default()
             },
             LastActivatedAt(2),
         ))

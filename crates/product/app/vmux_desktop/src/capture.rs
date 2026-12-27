@@ -1,8 +1,10 @@
 use std::path::PathBuf;
 
-use bevy::ecs::relationship::Relationship;
-use bevy::ecs::system::SystemParam;
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::relationship::Relationship;
+use bevy_ecs::system::SystemParam;
+use bevy_window::prelude::*;
 use vmux_capture::{CaptureSize, CaptureTarget, CropRect};
 use vmux_command::WriteCommandRequests;
 use vmux_flex::prelude::ComputedNode;
@@ -394,9 +396,9 @@ mod tests {
     fn missing_profile_refuses_screenshot_before_native_capture() {
         let mut app = App::new();
         app.add_plugins((
-            MinimalPlugins,
+            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
             TimePlugin,
-            bevy::state::app::StatesPlugin,
+            bevy_state::app::StatesPlugin,
             CapturePlugin,
         ))
         .add_message::<ScreenshotRequest>()
@@ -425,9 +427,9 @@ mod tests {
     fn invalid_pane_entity_bits_return_error_instead_of_panicking() {
         let mut app = App::new();
         app.add_plugins((
-            MinimalPlugins,
+            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
             TimePlugin,
-            bevy::state::app::StatesPlugin,
+            bevy_state::app::StatesPlugin,
             CapturePlugin,
         ))
         .add_message::<ScreenshotRequest>()

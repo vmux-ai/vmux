@@ -1,4 +1,6 @@
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_window::prelude::*;
 use vmux_cef::prelude::HostWindow;
 use vmux_ecs::{UiStateFlushSet, UiStateWrite};
 use vmux_flex::prelude::*;
@@ -236,11 +238,12 @@ impl AnnotationInsetSync<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bevy_math::prelude::*;
 
     #[test]
     fn computed_header_resize_invalidates_layout_geometry() {
         let mut app = App::new();
-        app.add_plugins(MinimalPlugins)
+        app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
             .add_systems(Update, mark_computed);
         app.world_mut().spawn(LayoutGeometryRevision::default());
         let header = app

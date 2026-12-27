@@ -5,11 +5,15 @@ use crate::{
     side_sheet::{SideSheet, SideSheetPosition},
     tab::Tab,
 };
-use bevy::asset::{Asset, Assets};
-use bevy::ecs::system::Commands;
-use bevy::prelude::*;
-use bevy::window::{PrimaryWindow, Window};
-use bevy::winit::WINIT_WINDOWS;
+use bevy_app::prelude::*;
+use bevy_asset::{Asset, Assets};
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::Commands;
+use bevy_math::prelude::*;
+use bevy_reflect::prelude::*;
+use bevy_transform::prelude::*;
+use bevy_window::{PrimaryWindow, Window};
+use bevy_winit::WINIT_WINDOWS;
 pub use shell::NewWindowWorkspace;
 use shell::WindowShellPlugin;
 pub(crate) use spawn::{LayoutSpawnPlugin, TabLayoutSpawnSet};

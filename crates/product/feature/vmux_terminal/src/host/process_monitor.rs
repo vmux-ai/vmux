@@ -1,6 +1,8 @@
 use std::collections::{HashMap, VecDeque};
 
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_time::prelude::*;
 use vmux_api::protocol::{ProcessId, ProcessInfo};
 use vmux_api::service::{
     ProcessKillAllEvent, ProcessKillEvent, ProcessNavigateEvent, ProcessSearchRequest,
@@ -308,7 +310,7 @@ mod tests {
             },
             Order(0),
         ));
-        let mut state = bevy::ecs::system::SystemState::<ProcessRows>::new(&mut world);
+        let mut state = bevy_ecs::system::SystemState::<ProcessRows>::new(&mut world);
         let rows = state.get(&world).unwrap().collect(&locale);
         let entry = &rows[0];
         assert_eq!(entry.pid, 42);
@@ -329,7 +331,7 @@ mod tests {
             Usage::default(),
             Order(0),
         ));
-        let mut state = bevy::ecs::system::SystemState::<ProcessRows>::new(&mut world);
+        let mut state = bevy_ecs::system::SystemState::<ProcessRows>::new(&mut world);
         let rows = state.get(&world).unwrap().collect(&locale);
         let entry = &rows[0];
         assert_eq!(entry.cpu_percent, 0.0);
@@ -352,7 +354,7 @@ mod tests {
                 mem_bytes: 1024,
             },
         ));
-        let mut state = bevy::ecs::system::SystemState::<ProcessRows>::new(&mut world);
+        let mut state = bevy_ecs::system::SystemState::<ProcessRows>::new(&mut world);
         let rows = state.get(&world).unwrap().collect(&locale);
         let entry = &rows[0];
         assert!(!entry.managed);

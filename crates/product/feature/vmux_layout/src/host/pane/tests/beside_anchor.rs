@@ -1,7 +1,7 @@
 use super::*;
 use crate::tab::Tab;
-use bevy::ecs::relationship::Relationship;
-use bevy::ecs::system::Commands;
+use bevy_ecs::relationship::Relationship;
+use bevy_ecs::system::Commands;
 use vmux_api::open_target::PaneDirection;
 use vmux_ecs::Active;
 
@@ -315,7 +315,7 @@ struct SpiralFixture {
 impl SpiralFixture {
     fn new(anchor_url: &str, other: Option<(&str, u64, Vec2)>) -> Self {
         let mut app = App::new();
-        app.add_plugins(MinimalPlugins)
+        app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
             .init_resource::<SpiralOut>()
             .add_plugins(crate::placement::PlacementPlugin)
             .add_observer(spiral_placed)
@@ -409,7 +409,7 @@ fn run_terminal_adds_tab_to_existing_terminal_stack() {
 #[test]
 fn open_beside_splits_the_given_pane() {
     let mut app = App::new();
-    app.add_plugins(MinimalPlugins)
+    app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
         .add_message::<OpenBesideRequest>()
         .add_message::<PageOpenRequest>()
         .add_message::<LauncherDismissRequest>()
@@ -446,7 +446,7 @@ fn open_beside_splits_the_given_pane() {
 #[test]
 fn open_beside_with_focus_false_leaves_new_stack_unactivated() {
     let mut app = App::new();
-    app.add_plugins(MinimalPlugins)
+    app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
         .add_message::<OpenBesideRequest>()
         .add_message::<PageOpenRequest>()
         .add_message::<LauncherDismissRequest>()
@@ -486,7 +486,7 @@ fn open_beside_with_focus_false_leaves_new_stack_unactivated() {
 #[test]
 fn batched_open_beside_makes_no_empty_panes() {
     let mut app = App::new();
-    app.add_plugins(MinimalPlugins)
+    app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
         .add_message::<OpenBesideRequest>()
         .add_message::<PageOpenRequest>()
         .add_message::<LauncherDismissRequest>()

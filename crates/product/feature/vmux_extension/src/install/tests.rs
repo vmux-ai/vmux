@@ -5,7 +5,7 @@ use std::time::Duration;
 use crate::catalog::ExtensionCatalog;
 use crate::crx::ChromeExtensionId;
 use base64::Engine;
-use bevy::tasks::{IoTaskPool, TaskPool};
+use bevy_tasks::{IoTaskPool, TaskPool};
 use ring::rand::SystemRandom;
 use ring::signature::{ECDSA_P256_SHA256_ASN1_SIGNING, EcdsaKeyPair, KeyPair};
 use vmux_test::{TestCorePlugins, TestDriver, TestTempDir};
@@ -244,7 +244,7 @@ fn requester_completion_waits_for_materialization_and_the_core_metadata_commit()
         .id();
     app.world_mut().spawn(ExtensionCatalog::default());
     app.update();
-    let mut catalog = bevy::ecs::system::SystemState::<Catalog>::new(app.world_mut());
+    let mut catalog = bevy_ecs::system::SystemState::<Catalog>::new(app.world_mut());
     let ticket = catalog
         .get(app.world())
         .unwrap()

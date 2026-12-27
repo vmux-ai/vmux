@@ -1,7 +1,8 @@
 use std::collections::HashMap;
 
-use bevy::ecs::system::Commands;
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::Commands;
 use vmux_ecs::browser::{
     BrowserInteractResponse, BrowserScrollResponse, BrowserSnapshotRequest,
     BrowserSnapshotResponse, NavigationSnapshotReply,
@@ -192,14 +193,18 @@ fn cancel_missing_routes(
 mod tests {
     use super::*;
     use crate::host::PendingNavigationSnapshot;
-    use bevy::ecs::message::Messages;
+    use bevy_ecs::message::Messages;
 
     #[test]
     fn superseded_page_open_never_snapshots_the_replacement_page() {
         let mut app = App::new();
-        app.add_plugins((MinimalPlugins, vmux_ecs::time::TimePlugin, PendingNavPlugin))
-            .add_message::<BrowserSnapshotRequest>()
-            .add_message::<vmux_transport::ServiceRequest>();
+        app.add_plugins((
+            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+            vmux_ecs::time::TimePlugin,
+            PendingNavPlugin,
+        ))
+        .add_message::<BrowserSnapshotRequest>()
+        .add_message::<vmux_transport::ServiceRequest>();
         let stale = vmux_ecs::PageOpenId::new();
         let current = vmux_ecs::PageOpenId::new();
         let stack = app
@@ -242,7 +247,7 @@ mod tests {
     #[test]
     fn snapshot_results_follow_the_request_entity_route() {
         let mut app = App::new();
-        app.add_plugins(MinimalPlugins)
+        app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
             .add_message::<PageSnapshotCompleted>()
             .add_message::<BrowserSnapshotResponse>()
             .add_message::<BrowserScrollResponse>()
@@ -313,7 +318,7 @@ mod tests {
     #[test]
     fn orphaned_snapshot_results_are_discarded() {
         let mut app = App::new();
-        app.add_plugins(MinimalPlugins)
+        app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
             .add_message::<PageSnapshotCompleted>()
             .add_message::<BrowserSnapshotResponse>()
             .add_message::<BrowserScrollResponse>()
@@ -344,7 +349,7 @@ mod tests {
     #[test]
     fn valid_snapshot_shapes_nodes_and_rejects_stale_doc_revisions() {
         let mut app = App::new();
-        app.add_plugins(MinimalPlugins)
+        app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
             .add_message::<PageSnapshotCompleted>()
             .add_message::<BrowserSnapshotResponse>()
             .add_message::<BrowserScrollResponse>()

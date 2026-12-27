@@ -1,6 +1,7 @@
 use std::time::Duration;
 
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use serde_json::{Map, Value, json};
 use vmux_api::protocol::ProcessId;
 use vmux_api::target::TargetSpec;

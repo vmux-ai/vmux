@@ -1,7 +1,10 @@
-use bevy::ecs::relationship::Relationship;
-use bevy::ecs::system::Commands;
-use bevy::prelude::*;
-use bevy::window::PrimaryWindow;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::relationship::Relationship;
+use bevy_ecs::system::Commands;
+use bevy_reflect::prelude::*;
+use bevy_transform::prelude::*;
+use bevy_window::PrimaryWindow;
 use moonshine_save::prelude::Save;
 use vmux_cef::prelude::HostWindow;
 use vmux_contract::store::{PageRestore, WorkspaceRestoreValidator};
@@ -109,7 +112,7 @@ impl EmptyPageUrlCheck {
     }
 }
 
-#[derive(bevy::ecs::system::SystemParam)]
+#[derive(bevy_ecs::system::SystemParam)]
 struct PersistedLayout<'w, 's> {
     main: Query<'w, 's, Entity, With<Main>>,
     primary_window: Query<'w, 's, Entity, With<PrimaryWindow>>,
@@ -122,10 +125,8 @@ struct PersistedLayout<'w, 's> {
     spaces: Query<'w, 's, Entity, (With<Space>, Without<Node>)>,
     splits: Query<'w, 's, (Entity, &'static PaneSplit), Without<Node>>,
     panes: Query<'w, 's, Entity, (LeafPane, Without<Node>)>,
-    stacks: Query<'w, 's, (Entity, &'static PageMetadata), (With<Stack>, Without<Node>)>,
     pane_sizes: Query<'w, 's, &'static PaneSize>,
     parents: Query<'w, 's, &'static ChildOf>,
-    children: Query<'w, 's, &'static Children>,
 }
 
 impl PersistedLayout<'_, '_> {
@@ -134,15 +135,6 @@ impl PersistedLayout<'_, '_> {
             || !self.spaces.is_empty()
             || !self.splits.is_empty()
             || !self.panes.is_empty()
-            || !self.stacks.is_empty()
-    }
-
-    fn restored_page_url(url: &str) -> &str {
-        if url == crate::ErrorPage::url() {
-            "vmux://start/"
-        } else {
-            url
-        }
     }
 
     fn restore_spaces_and_tabs(&self, main: Entity, commands: &mut Commands) {
@@ -165,7 +157,7 @@ impl PersistedLayout<'_, '_> {
                     right: Val::Px(0.0),
                     top: Val::Px(0.0),
                     bottom: Val::Px(0.0),
-                    ..default()
+                    ..Default::default()
                 },
             ));
             if let Ok(parent) = self.parents.get(tab) {
@@ -195,9 +187,26 @@ impl PersistedLayout<'_, '_> {
                     flex_basis: Val::Px(0.0),
                     align_items: AlignItems::Stretch,
                     justify_content: JustifyContent::Stretch,
-                    ..default()
+                    ..Default::default()
                 },
             ));
+        }
+    }
+}
+
+#[derive(bevy_ecs::system::SystemParam)]
+struct PersistedStacks<'w, 's> {
+    stacks: Query<'w, 's, (Entity, &'static PageMetadata), (With<Stack>, Without<Node>)>,
+    parents: Query<'w, 's, &'static ChildOf>,
+    children: Query<'w, 's, &'static Children>,
+}
+
+impl PersistedStacks<'_, '_> {
+    fn restored_page_url(url: &str) -> &str {
+        if url == crate::ErrorPage::url() {
+            "vmux://start/"
+        } else {
+            url
         }
     }
 
@@ -217,7 +226,7 @@ impl PersistedLayout<'_, '_> {
                     right: Val::Px(0.0),
                     top: Val::Px(0.0),
                     bottom: Val::Px(0.0),
-                    ..default()
+                    ..Default::default()
                 },
             ));
             let id = PageOpenId::new();
@@ -246,17 +255,12 @@ impl PersistedLayout<'_, '_> {
 
     fn repair_children(
         &self,
+        entities: impl Iterator<Item = Entity>,
         despawned: &std::collections::HashSet<Entity>,
         commands: &mut Commands,
     ) {
         let mut repaired = std::collections::HashSet::new();
-        for entity in self
-            .splits
-            .iter()
-            .map(|(entity, _)| entity)
-            .chain(self.panes.iter())
-            .chain(self.stacks.iter().map(|(entity, _)| entity))
-        {
+        for entity in entities.chain(self.stacks.iter().map(|(entity, _)| entity)) {
             let Ok(parent) = self.parents.get(entity) else {
                 continue;
             };
@@ -291,6 +295,7 @@ fn request_restore(
 
 fn restore_views(
     layout: PersistedLayout,
+    stacks: PersistedStacks,
     If(mut state): If<Single<&mut RestoreState>>,
     mut committed: MessageWriter<LayoutRestoreCommitted>,
     mut commands: Commands,
@@ -298,7 +303,7 @@ fn restore_views(
     if !state.requested {
         return;
     }
-    if !layout.has_pending_views() {
+    if !layout.has_pending_views() && stacks.stacks.is_empty() {
         state.requested = false;
         committed.write(LayoutRestoreCommitted);
         return;
@@ -312,8 +317,16 @@ fn restore_views(
 
     layout.restore_spaces_and_tabs(main, &mut commands);
     layout.restore_splits_and_panes(primary_window, &mut commands);
-    let despawned = layout.restore_stacks(&mut commands);
-    layout.repair_children(&despawned, &mut commands);
+    let despawned = stacks.restore_stacks(&mut commands);
+    stacks.repair_children(
+        layout
+            .splits
+            .iter()
+            .map(|(entity, _)| entity)
+            .chain(layout.panes.iter()),
+        &despawned,
+        &mut commands,
+    );
 }
 
 #[cfg(test)]
@@ -345,11 +358,11 @@ mod tests {
     #[test]
     fn transient_error_page_restores_as_start() {
         assert_eq!(
-            PersistedLayout::restored_page_url(crate::ErrorPage::url()),
+            PersistedStacks::restored_page_url(crate::ErrorPage::url()),
             "vmux://start/"
         );
         assert_eq!(
-            PersistedLayout::restored_page_url("vmux://sessions/"),
+            PersistedStacks::restored_page_url("vmux://sessions/"),
             "vmux://sessions/"
         );
     }
@@ -357,7 +370,10 @@ mod tests {
     #[test]
     fn restore_splits_and_panes_applies_stored_split_flex_grow() {
         let mut app = App::new();
-        app.add_plugins((MinimalPlugins, LayoutStorePlugin));
+        app.add_plugins((
+            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+            LayoutStorePlugin,
+        ));
         app.world_mut().spawn(Main);
         app.world_mut().spawn(PrimaryWindow);
         let tab = app
@@ -397,7 +413,7 @@ mod tests {
     fn persisted_zoomed_component_restores_hidden_panes_on_startup() {
         let mut app = App::new();
         app.add_plugins((
-            MinimalPlugins,
+            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
             TimePlugin,
             LayoutStorePlugin,
             crate::host::zoom::PaneZoomPlugin,

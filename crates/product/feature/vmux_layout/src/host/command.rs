@@ -1,5 +1,7 @@
-use bevy::ecs::system::Commands;
-use bevy::{ecs::relationship::Relationship, prelude::*};
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::relationship::Relationship;
+use bevy_ecs::system::Commands;
 use vmux_api::command_bar::SwitchTabRequest;
 use vmux_ecs::CommandSet;
 use vmux_ecs::launcher::{HostsLauncher, StackInPaneChosen};

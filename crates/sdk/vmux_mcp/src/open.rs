@@ -1,9 +1,10 @@
 use std::io::Write;
 use std::path::PathBuf;
 
-use bevy::ecs::lifecycle::HookContext;
-use bevy::ecs::world::DeferredWorld;
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::lifecycle::HookContext;
+use bevy_ecs::prelude::*;
+use bevy_ecs::world::DeferredWorld;
 use vmux_ecs::{
     JobWake, Operation, OperationBundle, OperationPolicy, OperationRetained, OperationState,
     OperationTarget, PageMetadata, PageOpenRequest, PageOpenTarget, UiEvent,
@@ -157,9 +158,9 @@ fn finish(
                 continue;
             }
             if let Some(CreateEmptyFileOutcome(Err(error))) = outcome {
-                bevy::log::warn!("could not create managed Brewfile: {error}");
+                bevy_log::warn!("could not create managed Brewfile: {error}");
             } else if let Some(failed) = failed {
-                bevy::log::warn!("could not create managed Brewfile: {}", failed.error);
+                bevy_log::warn!("could not create managed Brewfile: {}", failed.error);
             }
             if let Ok(url) = url::Url::from_file_path(&work.path) {
                 requests.write(PageOpenRequest {

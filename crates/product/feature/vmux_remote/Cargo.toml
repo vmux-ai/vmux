@@ -60,7 +60,7 @@ ron = { workspace = true, optional = true }
 serde = { workspace = true, optional = true }
 serde_json = { workspace = true, optional = true }
 tokio = { workspace = true, features = ["time"], optional = true }
-tracing = { version = "0.1", optional = true }
+tracing = { workspace = true, optional = true }
 url = { workspace = true, optional = true }
 uuid = { workspace = true, optional = true }
 vmux_api = { version = "=0.0.35", path = "../../../sdk/vmux_api", features = ["bevy", "product"] }
@@ -75,7 +75,7 @@ vmux_transport = { version = "=0.0.35", path = "../../../sdk/vmux_transport", op
 vmux_ui = { version = "=0.0.35", path = "../../../sdk/vmux_ui", default-features = false, optional = true, features = ["product"] }
 
 [target.'cfg(unix)'.dependencies]
-libc = "0.2"
+libc = { workspace = true }
 
 [dev-dependencies]
 vmux_test = { version = "=0.0.35", path = "../../../sdk/vmux_test" }

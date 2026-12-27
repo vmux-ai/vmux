@@ -1,4 +1,5 @@
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 pub(crate) use vmux_webview::{
     PageAutomationSet, PageConsoleBuffer, PageConsoleEntry, PageConsoleRecorded,
     PageDispatchedEvals, PageDispatchedSnapshots, PageDocRevision, PageEvalCompleted,

@@ -1,6 +1,8 @@
-use bevy::ecs::system::Commands;
-use bevy::prelude::*;
-use bevy::window::Window;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::Commands;
+use bevy_math::prelude::*;
+use bevy_window::Window;
 use vmux_cef::prelude::HostWindow;
 use vmux_cef::prelude::WebviewSource;
 use vmux_contract::layout::WindowDragRegionEvent;
@@ -71,7 +73,7 @@ fn region(
     }
 }
 
-#[derive(bevy::ecs::system::SystemParam)]
+#[derive(bevy_ecs::system::SystemParam)]
 pub struct WindowDragRegions<'w, 's> {
     reported: Query<'w, 's, (Entity, &'static ReportedWindowDragRegions)>,
     viewports: Query<'w, 's, (Entity, &'static ComputedNode), With<VmuxWindow>>,
@@ -210,7 +212,7 @@ fn publish_region(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bevy::ecs::system::RunSystemOnce;
+    use bevy_ecs::system::RunSystemOnce;
     use vmux_ecs::layout::window::WindowHost;
 
     struct HeaderNode;
@@ -425,7 +427,7 @@ mod tests {
                     top: 0.0,
                     width: 500.0,
                     height: 40.0,
-                    ..default()
+                    ..Default::default()
                 },
             );
             app.world_mut()

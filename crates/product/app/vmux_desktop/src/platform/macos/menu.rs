@@ -1,4 +1,5 @@
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use objc2::rc::Retained;
 use objc2::{runtime::Sel, sel};
 use objc2_app_kit::{NSApplication, NSMenu, NSMenuItem};

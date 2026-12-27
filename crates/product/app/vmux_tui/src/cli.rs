@@ -1,8 +1,9 @@
 use std::env;
 use std::path::PathBuf;
 
-use bevy::prelude::*;
-use bevy::window::PrimaryWindow;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_window::PrimaryWindow;
 use vmux_contract::store::{WorkspaceSaveRequest, WorkspaceStore};
 use vmux_ecs::cli::{CliInvocation, CliOutcome};
 use vmux_layout::space::Space;

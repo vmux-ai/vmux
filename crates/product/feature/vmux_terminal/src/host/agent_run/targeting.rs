@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 
-use bevy::ecs::relationship::Relationship;
-use bevy::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::relationship::Relationship;
 use vmux_api::protocol::ProcessId;
 use vmux_contract::space::WorkspaceCwd;
 use vmux_ecs::PageMetadata;
@@ -83,7 +83,7 @@ impl RunTerminalCandidate {
     }
 }
 
-#[derive(bevy::ecs::system::SystemParam)]
+#[derive(bevy_ecs::system::SystemParam)]
 pub(super) struct RunTerminals<'w, 's> {
     candidates: Query<
         'w,
@@ -196,7 +196,7 @@ impl RunTerminals<'_, '_> {
     }
 }
 
-#[derive(bevy::ecs::system::SystemParam)]
+#[derive(bevy_ecs::system::SystemParam)]
 pub(super) struct AgentPanes<'w, 's> {
     pub(super) parents: Query<'w, 's, &'static ChildOf>,
     tabs: Query<'w, 's, (), With<Tab>>,
@@ -273,7 +273,7 @@ impl AgentPanes<'_, '_> {
     }
 }
 
-#[derive(bevy::ecs::system::SystemParam)]
+#[derive(bevy_ecs::system::SystemParam)]
 pub(in crate::host) struct AgentRunContext<'w, 's> {
     agent_terminals: Query<'w, 's, (Entity, &'static ProcessId, &'static ChildOf)>,
     pub(super) terminals: RunTerminals<'w, 's>,

@@ -1,5 +1,7 @@
-use bevy::ecs::relationship::Relationship;
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::relationship::Relationship;
+use bevy_transform::prelude::*;
 use vmux_ecs::LastActivatedAt;
 use vmux_flex::prelude::*;
 
@@ -83,7 +85,7 @@ impl Command for InsertJoinedPane {
             flex_basis: Val::Px(0.0),
             align_items: AlignItems::Stretch,
             justify_content: JustifyContent::Stretch,
-            ..default()
+            ..Default::default()
         };
         if world
             .get::<PaneSplit>(target_parent)
@@ -248,7 +250,10 @@ mod tests {
 
     fn test_app() -> App {
         let mut app = App::new();
-        app.add_plugins((MinimalPlugins, JoinPanePlugin));
+        app.add_plugins((
+            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+            JoinPanePlugin,
+        ));
         app
     }
 

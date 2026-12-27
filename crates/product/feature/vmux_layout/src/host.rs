@@ -62,8 +62,8 @@ pub type LayoutUiStateUpdates = vmux_ecs::UiState<crate::state::LayoutUiState>;
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bevy::ecs::component::StorageType;
-    use bevy::prelude::World;
+    use bevy_ecs::component::StorageType;
+    use bevy_ecs::prelude::World;
 
     #[test]
     fn private_host_transition_components_use_sparse_set_storage() {

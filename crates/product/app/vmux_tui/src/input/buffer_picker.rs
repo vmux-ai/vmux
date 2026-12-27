@@ -1,5 +1,5 @@
-use bevy::ecs::system::SystemParam;
-use bevy::prelude::{Commands, Entity, MessageWriter, Query, With};
+use bevy_ecs::prelude::{Commands, Entity, MessageWriter, Query, With};
+use bevy_ecs::system::SystemParam;
 use vmux_ecs::Order;
 use vmux_terminal::{DeletePasteBufferRequest, PasteBuffer, PasteBufferEntityRequest};
 

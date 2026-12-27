@@ -1,6 +1,7 @@
 use std::path::PathBuf;
 
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use vmux_api::protocol::AgentCommandResult;
 use vmux_api::target::TargetSpec;
 use vmux_contract::agent::{
@@ -73,7 +74,7 @@ struct ProcessStackSpawnRequest {
     activate: bool,
 }
 
-#[derive(bevy::ecs::system::SystemParam)]
+#[derive(bevy_ecs::system::SystemParam)]
 struct TabStartupDir<'w, 's> {
     active_space: vmux_ecs::layout::space::FocusedSpace<'w, 's>,
     space_workspaces: Query<'w, 's, &'static SpaceWorkspaces>,
@@ -292,7 +293,7 @@ fn respond_process_stack_spawn(
             url: crate::TerminalPlugin::url().to_string(),
             title,
             bg_color: None,
-            ..default()
+            ..Default::default()
         });
         let launch = crate::launch::TerminalLaunch {
             command: request.command.clone(),

@@ -1,8 +1,8 @@
 use super::*;
 use crate::{Header, cef::LayoutCef, pane::Pane, stack::Stack};
-use bevy::ecs::relationship::Relationship;
-use bevy::ecs::system::SystemState;
-use bevy::window::Monitor;
+use bevy_ecs::relationship::Relationship;
+use bevy_ecs::system::SystemState;
+use bevy_window::Monitor;
 use vmux_ecs::{EffectiveStartupUrl, PageOpenRequest};
 
 #[derive(Resource, Default)]
@@ -24,22 +24,25 @@ struct WindowSizing {
 impl WindowSizing {
     fn new() -> Self {
         let mut app = App::new();
-        app.add_plugins((MinimalPlugins, WindowLayoutPlugin))
-            .init_resource::<SizingWrites>()
-            .add_systems(Last, track_sizing_changes);
+        app.add_plugins((
+            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+            WindowLayoutPlugin,
+        ))
+        .init_resource::<SizingWrites>()
+        .add_systems(Last, track_sizing_changes);
         app.world_mut().spawn(test_settings(8.0));
         let first = app
             .world_mut()
             .spawn(Window {
                 resolution: (1200, 800).into(),
-                ..default()
+                ..Default::default()
             })
             .id();
         let second = app
             .world_mut()
             .spawn(Window {
                 resolution: (800, 600).into(),
-                ..default()
+                ..Default::default()
             })
             .id();
         app.update();
@@ -152,7 +155,10 @@ fn late_and_rebound_layout_roots_follow_their_current_window_without_idle_writes
 #[test]
 fn scaffold_builds_tab_pane_stack_under_space() {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, LayoutSpawnPlugin));
+    app.add_plugins((
+        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+        LayoutSpawnPlugin,
+    ));
     let space = app
         .world_mut()
         .spawn((
@@ -231,7 +237,10 @@ fn test_settings(gap: f32) -> LayoutSettings {
     LayoutSettings {
         radius: 0.0,
         window: crate::settings::WindowSettings { padding: 0.0 },
-        pane: crate::settings::PaneSettings { gap, ..default() },
+        pane: crate::settings::PaneSettings {
+            gap,
+            ..Default::default()
+        },
         side_sheet: crate::settings::SideSheetSettings::default(),
         focus_ring: crate::settings::FocusRingSettings::default(),
     }
@@ -239,14 +248,17 @@ fn test_settings(gap: f32) -> LayoutSettings {
 
 fn setup_window_app() -> App {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, WindowShellPlugin))
-        .init_resource::<Assets<WindowMaterial>>()
-        .add_message::<TabLayoutSpawnRequest>();
+    app.add_plugins((
+        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+        WindowShellPlugin,
+    ))
+    .init_resource::<Assets<WindowMaterial>>()
+    .add_message::<TabLayoutSpawnRequest>();
     app.world_mut().spawn(test_settings(8.0));
     app.world_mut().spawn((
         Window {
             resolution: (1200, 800).into(),
-            ..default()
+            ..Default::default()
         },
         PrimaryWindow,
     ));
@@ -294,9 +306,12 @@ fn setup_spawns_one_window_surface() {
 #[test]
 fn setup_spawns_one_layout_root_per_native_window() {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, WindowShellPlugin))
-        .init_resource::<Assets<WindowMaterial>>()
-        .add_message::<TabLayoutSpawnRequest>();
+    app.add_plugins((
+        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+        WindowShellPlugin,
+    ))
+    .init_resource::<Assets<WindowMaterial>>()
+    .add_message::<TabLayoutSpawnRequest>();
     app.world_mut().spawn(test_settings(8.0));
     let first = app.world_mut().spawn(Window::default()).id();
     let second = app.world_mut().spawn(Window::default()).id();
@@ -317,9 +332,12 @@ fn setup_spawns_one_layout_root_per_native_window() {
 #[test]
 fn a_new_window_gets_its_own_space_and_tab_request() {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, WindowShellPlugin))
-        .init_resource::<Assets<WindowMaterial>>()
-        .add_message::<TabLayoutSpawnRequest>();
+    app.add_plugins((
+        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+        WindowShellPlugin,
+    ))
+    .init_resource::<Assets<WindowMaterial>>()
+    .add_message::<TabLayoutSpawnRequest>();
     app.world_mut().spawn(test_settings(8.0));
     let window = app
         .world_mut()
@@ -347,9 +365,12 @@ fn a_new_window_gets_its_own_space_and_tab_request() {
 fn a_new_window_inherits_its_source_space_settings() {
     let startup_dir = vmux_test::TestTempDir::new("vmux-layout-window").unwrap();
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, WindowShellPlugin))
-        .init_resource::<Assets<WindowMaterial>>()
-        .add_message::<TabLayoutSpawnRequest>();
+    app.add_plugins((
+        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+        WindowShellPlugin,
+    ))
+    .init_resource::<Assets<WindowMaterial>>()
+    .add_message::<TabLayoutSpawnRequest>();
     app.world_mut().spawn(test_settings(8.0));
     let source_window = app.world_mut().spawn(Window::default()).id();
     let source_root = app
@@ -493,7 +514,8 @@ fn setup_window_gap_matches_header_layout_gap() {
 #[test]
 fn pane_gap_is_scoped_to_each_window() {
     let mut app = App::new();
-    app.add_plugins(MinimalPlugins).add_systems(Update, gap);
+    app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
+        .add_systems(Update, gap);
     let first_window = app.world_mut().spawn_empty().id();
     let second_window = app.world_mut().spawn_empty().id();
     let first_root = app
@@ -568,10 +590,13 @@ fn default_tab_opens_the_start_page() {
     let _home = HomeEnvGuard::use_temp_home("default-tab");
     let startup_dir = vmux_test::TestTempDir::new("vmux-layout-window").unwrap();
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, LayoutSpawnPlugin))
-        .add_message::<crate::LauncherDismissRequest>()
-        .add_message::<PageOpenRequest>()
-        .add_systems(Update, request_default.before(TabLayoutSpawnSet));
+    app.add_plugins((
+        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+        LayoutSpawnPlugin,
+    ))
+    .add_message::<crate::LauncherDismissRequest>()
+    .add_message::<PageOpenRequest>()
+    .add_systems(Update, request_default.before(TabLayoutSpawnSet));
     app.world_mut().spawn(LayoutSettings {
         radius: 0.0,
         window: crate::settings::WindowSettings { padding: 0.0 },
@@ -610,10 +635,13 @@ fn default_tab_stores_workspace_directory() {
     let _home = HomeEnvGuard::use_temp_home("default-tab-workspace");
     let startup_dir = vmux_test::TestTempDir::new("vmux-layout-window").unwrap();
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, LayoutSpawnPlugin))
-        .add_message::<crate::LauncherDismissRequest>()
-        .add_message::<PageOpenRequest>()
-        .add_systems(Update, request_default.before(TabLayoutSpawnSet));
+    app.add_plugins((
+        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+        LayoutSpawnPlugin,
+    ))
+    .add_message::<crate::LauncherDismissRequest>()
+    .add_message::<PageOpenRequest>()
+    .add_systems(Update, request_default.before(TabLayoutSpawnSet));
     app.world_mut().spawn(test_settings(0.0));
 
     app.world_mut().spawn(PrimaryWindow);
@@ -641,10 +669,13 @@ fn default_tab_stores_workspace_directory() {
 fn default_tab_without_configured_startup_dir_has_no_workspace() {
     let _home = HomeEnvGuard::use_temp_home("default-tab-no-workspace");
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, LayoutSpawnPlugin))
-        .add_message::<crate::LauncherDismissRequest>()
-        .add_message::<PageOpenRequest>()
-        .add_systems(Update, request_default.before(TabLayoutSpawnSet));
+    app.add_plugins((
+        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+        LayoutSpawnPlugin,
+    ))
+    .add_message::<crate::LauncherDismissRequest>()
+    .add_message::<PageOpenRequest>()
+    .add_systems(Update, request_default.before(TabLayoutSpawnSet));
     app.world_mut().spawn(test_settings(0.0));
 
     app.world_mut().spawn(PrimaryWindow);
@@ -667,9 +698,12 @@ fn default_tab_without_configured_startup_dir_has_no_workspace() {
 fn tab_request_with_missing_startup_dir_spawns_without_workspace() {
     let root = vmux_test::TestTempDir::new("vmux-layout-window").unwrap();
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, LayoutSpawnPlugin))
-        .add_message::<crate::LauncherDismissRequest>()
-        .add_message::<PageOpenRequest>();
+    app.add_plugins((
+        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+        LayoutSpawnPlugin,
+    ))
+    .add_message::<crate::LauncherDismissRequest>()
+    .add_message::<PageOpenRequest>();
     app.world_mut().spawn(test_settings(0.0));
     let window = app.world_mut().spawn(PrimaryWindow).id();
     let main = app.world_mut().spawn(Main).id();
@@ -700,9 +734,12 @@ fn tab_request_with_missing_startup_dir_spawns_without_workspace() {
 fn tab_request_keeps_space_active_when_request_was_created() {
     let startup_dir = vmux_test::TestTempDir::new("vmux-layout-window").unwrap();
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, LayoutSpawnPlugin))
-        .add_message::<crate::LauncherDismissRequest>()
-        .add_message::<PageOpenRequest>();
+    app.add_plugins((
+        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+        LayoutSpawnPlugin,
+    ))
+    .add_message::<crate::LauncherDismissRequest>()
+    .add_message::<PageOpenRequest>();
     app.world_mut().spawn(test_settings(0.0));
     let window = app.world_mut().spawn(PrimaryWindow).id();
     let main = app.world_mut().spawn(Main).id();
@@ -751,10 +788,13 @@ fn cold_start_seeds_exactly_one_default_tab() {
     let _home = HomeEnvGuard::use_temp_home("cold-start-one-tab");
     let startup_dir = vmux_test::TestTempDir::new("vmux-layout-window").unwrap();
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, LayoutSpawnPlugin))
-        .add_message::<crate::LauncherDismissRequest>()
-        .add_message::<PageOpenRequest>()
-        .add_systems(Startup, request_default);
+    app.add_plugins((
+        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+        LayoutSpawnPlugin,
+    ))
+    .add_message::<crate::LauncherDismissRequest>()
+    .add_message::<PageOpenRequest>()
+    .add_systems(Startup, request_default);
     app.world_mut().spawn(LayoutSettings {
         radius: 0.0,
         window: crate::settings::WindowSettings { padding: 0.0 },
@@ -789,10 +829,13 @@ fn default_tab_adopts_existing_space_when_none_active() {
     let _home = HomeEnvGuard::use_temp_home("default-tab-adopts-space");
     let startup_dir = vmux_test::TestTempDir::new("vmux-layout-window").unwrap();
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, LayoutSpawnPlugin))
-        .add_message::<crate::LauncherDismissRequest>()
-        .add_message::<PageOpenRequest>()
-        .add_systems(Startup, request_default);
+    app.add_plugins((
+        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+        LayoutSpawnPlugin,
+    ))
+    .add_message::<crate::LauncherDismissRequest>()
+    .add_message::<PageOpenRequest>()
+    .add_systems(Startup, request_default);
     app.world_mut().spawn(LayoutSettings {
         radius: 0.0,
         window: crate::settings::WindowSettings { padding: 0.0 },
@@ -826,7 +869,8 @@ fn default_tab_adopts_existing_space_when_none_active() {
 #[test]
 fn visible_fills_monitor_window_sync_clears_top_left_padding() {
     let mut app = App::new();
-    app.add_plugins(MinimalPlugins).add_systems(Update, persist);
+    app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
+        .add_systems(Update, persist);
     app.world_mut().spawn(LayoutSettings {
         radius: 0.0,
         window: crate::settings::WindowSettings { padding: 16.0 },
@@ -839,7 +883,7 @@ fn visible_fills_monitor_window_sync_clears_top_left_padding() {
         .spawn((
             Window {
                 resolution: (1200, 800).into(),
-                ..default()
+                ..Default::default()
             },
             PrimaryWindow,
         ))
@@ -893,39 +937,42 @@ fn cold_start_seeds_default_tab_for_window_parented_space() {
     let _home = HomeEnvGuard::use_temp_home("cold-start-window-parented-space");
     let startup_dir = vmux_test::TestTempDir::new("vmux-layout-window").unwrap();
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, WindowLayoutPlugin))
-        .add_message::<crate::LauncherDismissRequest>()
-        .add_message::<PageOpenRequest>()
-        .add_message::<crate::stack::CloseStackRequest>()
-        .configure_sets(
-            Startup,
-            (
-                LayoutStartupSet::Window,
-                LayoutStartupSet::Store,
-                LayoutStartupSet::DefaultTab,
-                LayoutStartupSet::Post,
-            )
-                .chain(),
+    app.add_plugins((
+        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+        WindowLayoutPlugin,
+    ))
+    .add_message::<crate::LauncherDismissRequest>()
+    .add_message::<PageOpenRequest>()
+    .add_message::<crate::stack::CloseStackRequest>()
+    .configure_sets(
+        Startup,
+        (
+            LayoutStartupSet::Window,
+            LayoutStartupSet::Store,
+            LayoutStartupSet::DefaultTab,
+            LayoutStartupSet::Post,
         )
-        .add_systems(
-            Startup,
-            (
-                move |mains: Query<Entity, With<Main>>, mut commands: Commands| {
-                    let main = mains.single().expect("primary window main");
-                    commands.spawn((
-                        crate::space::SpaceBundle::default(),
-                        Active,
-                        crate::space::EffectiveStartupDir(Some(startup_dir.path().to_path_buf())),
-                        EffectiveStartupUrl("vmux://start/".to_string()),
-                        ChildOf(main),
-                    ));
-                },
-                ApplyDeferred,
-            )
-                .chain()
-                .after(LayoutStartupSet::Window)
-                .before(LayoutStartupSet::DefaultTab),
-        );
+            .chain(),
+    )
+    .add_systems(
+        Startup,
+        (
+            move |mains: Query<Entity, With<Main>>, mut commands: Commands| {
+                let main = mains.single().expect("primary window main");
+                commands.spawn((
+                    crate::space::SpaceBundle::default(),
+                    Active,
+                    crate::space::EffectiveStartupDir(Some(startup_dir.path().to_path_buf())),
+                    EffectiveStartupUrl("vmux://start/".to_string()),
+                    ChildOf(main),
+                ));
+            },
+            ApplyDeferred,
+        )
+            .chain()
+            .after(LayoutStartupSet::Window)
+            .before(LayoutStartupSet::DefaultTab),
+    );
     app.world_mut().spawn(test_settings(0.0));
 
     let window = app
@@ -934,7 +981,7 @@ fn cold_start_seeds_default_tab_for_window_parented_space() {
             Window {
                 visible: false,
                 focused: false,
-                ..default()
+                ..Default::default()
             },
             PrimaryWindow,
         ))

@@ -1,4 +1,5 @@
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use vmux_contract::store::WorkspaceStoredPlugin;
 use vmux_ecs::UiIpcEventPlugin;
 use vmux_flex::prelude::*;

@@ -1,4 +1,6 @@
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_reflect::prelude::*;
 use moonshine_save::prelude::Save;
 use vmux_contract::store::WorkspaceStoredPlugin;
 use vmux_contract::{ArchivedPage, ArchivedPagePosition, ArchivedTabPage, SplitAxis};

@@ -1,6 +1,7 @@
 use std::time::{Duration, Instant};
 
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use vmux_api::protocol::{ClientMessage, ProcessId};
 use vmux_ecs::time::Clock;
 use vmux_ecs::{UiEvent, UiIpcEventPlugin};
@@ -220,7 +221,7 @@ fn term_drag(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bevy::ecs::message::Messages;
+    use bevy_ecs::message::Messages;
 
     struct MouseTest {
         app: App,

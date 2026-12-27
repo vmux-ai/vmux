@@ -2,7 +2,7 @@ use super::entries::LocalizedSubmenu;
 use super::*;
 #[cfg(target_os = "macos")]
 use crate::platform::EditMenuHandles;
-use bevy::window::Window;
+use bevy_window::Window;
 #[cfg(target_os = "macos")]
 use vmux_browser::HostFocusIntent;
 use vmux_cef::core::prelude::MessageLoopWake;
@@ -16,7 +16,7 @@ use vmux_test::{TestDriver, TestJobWake, TestTempDir};
 fn os_menu_app() -> App {
     let mut app = App::new();
     app.add_plugins((
-        MinimalPlugins,
+        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
         vmux_app::VmuxEcsPlugin,
         vmux_ecs::UiIpcPlugin,
         vmux_contract::agent::AgentRequestDispatchPlugin,
@@ -415,12 +415,12 @@ fn closing_one_of_two_desktop_windows_requests_close_without_hiding_all() {
 #[test]
 fn quit_menu_selection_reaches_app_exit_in_the_same_frame_with_settings_flush() {
     let mut app = App::new();
-    app.insert_resource(bevy::winit::WinitSettings::default())
+    app.insert_resource(bevy_winit::WinitSettings::default())
         .insert_resource(MessageLoopWake::default())
         .add_message::<vmux_input::PointerUpdated>()
         .add_plugins((
-            MinimalPlugins,
-            bevy::state::app::StatesPlugin,
+            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+            bevy_state::app::StatesPlugin,
             vmux_app::VmuxEcsPlugin,
             vmux_ecs::UiIpcPlugin,
             vmux_contract::agent::AgentRequestDispatchPlugin,
@@ -445,22 +445,22 @@ fn quit_menu_selection_reaches_app_exit_in_the_same_frame_with_settings_flush() 
 
 #[test]
 fn exit_guards_stop_power_mode_updates_on_app_exit() {
-    let custom = bevy::winit::WinitSettings {
-        focused_mode: bevy::winit::UpdateMode::reactive_low_power(std::time::Duration::from_secs(
+    let custom = bevy_winit::WinitSettings {
+        focused_mode: bevy_winit::UpdateMode::reactive_low_power(std::time::Duration::from_secs(
             99,
         )),
-        unfocused_mode: bevy::winit::UpdateMode::reactive_low_power(
-            std::time::Duration::from_secs(99),
-        ),
+        unfocused_mode: bevy_winit::UpdateMode::reactive_low_power(std::time::Duration::from_secs(
+            99,
+        )),
     };
     let mut app = App::new();
     app.insert_resource(custom.clone())
         .insert_resource(MessageLoopWake::default())
         .add_message::<vmux_input::PointerUpdated>()
         .add_plugins((
-            MinimalPlugins,
+            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
             TimePlugin,
-            bevy::state::app::StatesPlugin,
+            bevy_state::app::StatesPlugin,
             vmux_ecs::TokioRuntimePlugin::default(),
             crate::runtime::RuntimePlugin,
         ));
@@ -470,13 +470,13 @@ fn exit_guards_stop_power_mode_updates_on_app_exit() {
     app.world_mut().spawn(Window {
         visible: true,
         focused: true,
-        ..default()
+        ..Default::default()
     });
     app.world_mut().write_message(AppExit::Success);
     app.update();
 
     assert_eq!(app.should_exit(), Some(AppExit::Success));
-    let settings = app.world().resource::<bevy::winit::WinitSettings>();
+    let settings = app.world().resource::<bevy_winit::WinitSettings>();
     assert_eq!(settings.focused_mode, custom.focused_mode);
     assert_eq!(settings.unfocused_mode, custom.unfocused_mode);
 }

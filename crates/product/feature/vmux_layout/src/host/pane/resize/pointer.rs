@@ -1,6 +1,8 @@
-use bevy::ecs::system::SystemParam;
-use bevy::prelude::*;
-use bevy::window::{CursorIcon, SystemCursorIcon, Window};
+use bevy_app::prelude::*;
+use bevy_ecs::{prelude::*, system::SystemParam};
+use bevy_input::prelude::*;
+use bevy_math::prelude::*;
+use bevy_window::{CursorIcon, SystemCursorIcon, Window};
 use vmux_cef::prelude::HostWindow;
 use vmux_contract::{OverlayShownInline, OverlayState, WindowOverlay};
 use vmux_ecs::KeyboardOwner;
@@ -505,10 +507,9 @@ fn drag(
         resize.commands.queue(ReleaseResizeCursor(window));
         return;
     };
-    let hit = if just_pressed {
-        event.press_position_px.unwrap_or(cursor)
-    } else {
-        cursor
+    let hit = match (just_pressed, event.press_position_px) {
+        (true, Some(position)) => position,
+        _ => cursor,
     };
     if pressed && resize.dragging(window, tab, cursor, &scene, &mut control) {
         return;

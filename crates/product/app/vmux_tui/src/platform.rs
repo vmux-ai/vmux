@@ -10,7 +10,7 @@ use std::path::Path;
 use std::path::PathBuf;
 
 #[cfg(feature = "window")]
-use bevy::prelude::Entity;
+use bevy_ecs::prelude::Entity;
 
 #[cfg(feature = "window")]
 use crate::Rgb;

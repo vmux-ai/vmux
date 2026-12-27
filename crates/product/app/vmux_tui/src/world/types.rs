@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use bevy::prelude::*;
+use bevy_ecs::prelude::*;
 use vmux_ecs::event::TerminalViewportState;
 use vmux_layout::settings::LayoutSettings;
 use vmux_profile::Profile;

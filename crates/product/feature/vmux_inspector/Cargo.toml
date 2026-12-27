@@ -49,11 +49,11 @@ vmux_transport = { version = "=0.0.35", path = "../../../sdk/vmux_transport", fe
 vmux_ui = { version = "=0.0.35", path = "../../../sdk/vmux_ui", default-features = false, optional = true, features = ["product"] }
 
 [dev-dependencies]
-dioxus-ssr = "=0.7.9"
+dioxus-ssr = { workspace = true }
 vmux_test = { version = "=0.0.35", path = "../../../sdk/vmux_test" }
 
 [target.'cfg(unix)'.dev-dependencies]
-libc = "0.2"
+libc = { workspace = true }
 
 [lints]
 workspace = true

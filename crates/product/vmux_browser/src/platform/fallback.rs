@@ -1,6 +1,8 @@
 use std::process::Command;
 
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_log::prelude::*;
 use vmux_cef::prelude::{Browsers, CefPlugin};
 
 use crate::platform::BrowserPlatform;

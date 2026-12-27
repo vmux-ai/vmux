@@ -47,14 +47,17 @@ pub fn Page() -> Element {
 
 #[cfg(all(test, feature = "host"))]
 mod tests {
-    use bevy::prelude::*;
+    use bevy_app::prelude::*;
 
     use super::*;
 
     #[test]
     fn failed_url_is_rendered_by_the_error_page() {
         let mut app = App::new();
-        app.add_plugins((MinimalPlugins, ErrorPage::plugin()));
+        app.add_plugins((
+            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+            ErrorPage::plugin(),
+        ));
         let failed = app
             .world_mut()
             .spawn((
