@@ -6,9 +6,9 @@ use projection::CanonicalBindings;
 use vmux_contract::PageOpenTask;
 use vmux_contract::layout::space::{Space, SpaceHierarchy};
 use vmux_contract::layout::stack::CloseStackRequest;
+use vmux_contract::page_open::{OpenPolicy, OpenRequest};
 use vmux_ecs::input::NativeKeyInput;
 use vmux_ecs::page::HostedUiPlugin;
-use vmux_ecs::page_open::{OpenPolicy, OpenRequest};
 use vmux_ecs::{
     CollectionView, PageOpenSet, UiEvent, UiIpcEventPlugin, UiPageReady, UiState, UiStatePlugin,
     UiStateWrite,
