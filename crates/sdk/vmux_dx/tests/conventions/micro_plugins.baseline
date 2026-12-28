@@ -30,6 +30,7 @@ crates/product/feature/vmux_terminal/src/host/focus.rs|FocusReportingPlugin
 crates/product/vmux_browser/src/page_console.rs|PageConsolePlugin
 crates/product/vmux_browser/src/page_network.rs|PageNetworkPlugin
 crates/product/vmux_browser/src/present/command_bar.rs|CommandBarPresentationPlugin
+crates/product/vmux_contract/src/layout/contract.rs|LayoutContractPlugin
 crates/product/vmux_contract/src/store_schedule.rs|StoreSchedulePlugin
 crates/sdk/vmux_capture/src/demo.rs|DemoChapterPlugin
 crates/sdk/vmux_cef/src/cef_state.rs|WebviewCefStatePlugin
@@ -47,7 +48,6 @@ crates/sdk/vmux_cef/src/popup_state.rs|WebviewPopupPlugin
 crates/sdk/vmux_cef/src/renderer_state.rs|WebviewRendererStatePlugin
 crates/sdk/vmux_cef/src/zoom.rs|ZoomPlugin
 crates/sdk/vmux_ecs/src/frame.rs|FrameSchedulePlugin
-crates/sdk/vmux_ecs/src/layout.rs|LayoutContractPlugin
 crates/sdk/vmux_ecs/src/pipeline.rs|PipelinePlugin
 crates/sdk/vmux_ecs/src/rename.rs|RenamePlugin
 crates/sdk/vmux_ecs/src/shutdown.rs|ShutdownPlugin
