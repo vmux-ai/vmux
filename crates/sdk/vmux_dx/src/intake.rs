@@ -19,6 +19,7 @@ pub(crate) struct IntakePlugin;
 
 #[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) enum PrepareSet {
+    Admit,
     Tools,
     Onboard,
     Configure,
@@ -30,6 +31,7 @@ impl bevy_app::Plugin for IntakePlugin {
             .configure_sets(
                 Update,
                 (
+                    PrepareSet::Admit,
                     PrepareSet::Tools,
                     PrepareSet::Onboard,
                     PrepareSet::Configure,
@@ -41,12 +43,10 @@ impl bevy_app::Plugin for IntakePlugin {
                 Update,
                 (normalize, initialize).chain().in_set(Stage::Initialize),
             )
+            .add_systems(Update, admit.in_set(PrepareSet::Admit))
             .add_systems(
                 Update,
-                (
-                    admit,
-                    (resolve, load_settings, configure_target, ensure_tooling).chain(),
-                )
+                (resolve, load_settings, configure_target, ensure_tooling)
                     .chain()
                     .in_set(PrepareSet::Tools),
             )

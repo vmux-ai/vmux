@@ -31,22 +31,43 @@ use vmux_ecs::OperationState;
 
 pub(crate) struct LaunchPlugin;
 
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum Phase {
+    StorageLifecycle,
+    StorageMaintenance,
+    Reset,
+}
+
 impl bevy_app::Plugin for LaunchPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, start.in_set(ExecuteStep::Start))
-            .add_systems(
-                Update,
-                (
-                    dispatch_storage_check,
-                    dispatch_storage_preflight,
-                    dispatch_storage_finish,
-                    dispatch_storage_status,
-                    dispatch_storage_clean,
-                    dispatch_reset_layout,
-                )
-                    .chain()
-                    .in_set(ExecutionSet::Dispatch),
-            );
+        app.configure_sets(
+            Update,
+            (
+                Phase::StorageLifecycle,
+                Phase::StorageMaintenance,
+                Phase::Reset,
+            )
+                .chain()
+                .in_set(ExecutionSet::Dispatch),
+        )
+        .add_systems(Update, start.in_set(ExecuteStep::Start))
+        .add_systems(
+            Update,
+            (
+                assign_storage_check,
+                assign_storage_preflight,
+                assign_storage_finish,
+            )
+                .chain()
+                .in_set(Phase::StorageLifecycle),
+        )
+        .add_systems(
+            Update,
+            (assign_storage_status, assign_storage_clean)
+                .chain()
+                .in_set(Phase::StorageMaintenance),
+        )
+        .add_systems(Update, assign_reset_layout.in_set(Phase::Reset));
     }
 }
 
@@ -133,7 +154,7 @@ fn start(
     }
 }
 
-fn dispatch_storage_check(
+fn assign_storage_check(
     requests: Query<(Entity, &StorageCheckStep, &Started, &Settings), ReadyNativeStep>,
     loans: Query<&Lease>,
     mut commands: Commands,
@@ -151,7 +172,7 @@ fn dispatch_storage_check(
     }
 }
 
-fn dispatch_storage_preflight(
+fn assign_storage_preflight(
     requests: Query<(Entity, &StoragePreflightStep, &Started, &Settings), ReadyNativeStep>,
     loans: Query<&Lease>,
     mut commands: Commands,
@@ -169,7 +190,7 @@ fn dispatch_storage_preflight(
     }
 }
 
-fn dispatch_storage_finish(
+fn assign_storage_finish(
     requests: Query<(Entity, &StorageFinishStep, &Started, &Settings), ReadyNativeStep>,
     loans: Query<&Lease>,
     mut commands: Commands,
@@ -187,7 +208,7 @@ fn dispatch_storage_finish(
     }
 }
 
-fn dispatch_storage_status(
+fn assign_storage_status(
     requests: Query<(Entity, &StorageStatusStep, &Started, &Settings), ReadyNativeStep>,
     loans: Query<&Lease>,
     mut commands: Commands,
@@ -205,7 +226,7 @@ fn dispatch_storage_status(
     }
 }
 
-fn dispatch_storage_clean(
+fn assign_storage_clean(
     requests: Query<(Entity, &StorageCleanStep, &Started, &Settings), ReadyNativeStep>,
     loans: Query<&Lease>,
     mut commands: Commands,
@@ -228,7 +249,7 @@ fn dispatch_storage_clean(
     }
 }
 
-fn dispatch_reset_layout(
+fn assign_reset_layout(
     requests: Query<(Entity, &ResetLayoutStep, &Started, &Checkout, &Settings), ReadyNativeStep>,
     mut commands: Commands,
 ) {

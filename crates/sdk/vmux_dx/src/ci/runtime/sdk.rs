@@ -14,14 +14,27 @@ use vmux_ecs::cli::CliInvocation;
 
 pub(super) struct CiSdkPlugin;
 
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum Phase {
+    Configure,
+    Execute,
+}
+
 impl bevy_app::Plugin for CiSdkPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
+        app.configure_sets(
             Update,
-            (start, configure_core, configure_consumer, advance, finish)
+            (Phase::Configure, Phase::Execute)
                 .chain()
                 .in_set(Stage::Step),
-        );
+        )
+        .add_systems(
+            Update,
+            (start, configure_core, configure_consumer)
+                .chain()
+                .in_set(Phase::Configure),
+        )
+        .add_systems(Update, (advance, finish).chain().in_set(Phase::Execute));
     }
 }
 

@@ -13,14 +13,20 @@ use vmux_ecs::cli::CliInvocation;
 
 pub(super) struct CiCachePlugin;
 
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum Phase {
+    Prepare,
+    Execute,
+}
+
 impl bevy_app::Plugin for CiCachePlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
+        app.configure_sets(
             Update,
-            (start, load, probe, transfer, finish)
-                .chain()
-                .in_set(Stage::Step),
-        );
+            (Phase::Prepare, Phase::Execute).chain().in_set(Stage::Step),
+        )
+        .add_systems(Update, (start, load, probe).chain().in_set(Phase::Prepare))
+        .add_systems(Update, (transfer, finish).chain().in_set(Phase::Execute));
     }
 }
 
