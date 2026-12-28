@@ -3,6 +3,7 @@ use std::time::{Duration, Instant};
 
 use bevy_ecs::prelude::*;
 use vmux_ecs::cli::CliInvocation;
+use vmux_time::Clock;
 
 use super::terminal::RawTerminalSession;
 use crate::environment::Environment;
@@ -142,7 +143,7 @@ impl From<(&CliInvocation, bool)> for HudCommandMeta {
         Self {
             display,
             silent,
-            started: Instant::now(),
+            started: Clock::real().now(),
         }
     }
 }
