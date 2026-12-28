@@ -1,8 +1,11 @@
+use std::collections::HashMap;
+use std::sync::Arc;
+
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_command::{
-    BindCommands, CommandDefinition, LocalizedCommandName, MenuResolver, MenuSurface,
-    ResolvedLocale, ResolvedMenuItemKind,
+use vmux_command::{BindCommands, CommandDefinition, LocalizedCommandName, ResolvedLocale};
+use vmux_feature::manifest::{
+    FeatureManifest, MenuBarItem, MenuBarLeaf, MenuBarPredefined, MenuBarSection,
 };
 use vmux_i18n::{Locale, TranslationValue};
 use vmux_setting::SettingsLoadSet;
@@ -22,7 +25,10 @@ impl Plugin for OsMenuEntriesPlugin {
 }
 
 #[derive(Component)]
-pub(super) struct LocalizedSubmenu(String);
+pub(super) struct LocalizedSubmenu {
+    message_id: String,
+    fallback: String,
+}
 
 struct MenuLabels<'a>(&'a Locale);
 
@@ -43,108 +49,391 @@ impl MenuLabels<'_> {
     }
 }
 
-struct SpawnApplicationMenu {
-    bar: Entity,
-    locale: Locale,
-}
+struct CompactAppTitle(String);
 
-impl Command for SpawnApplicationMenu {
-    type Out = ();
-
-    fn apply(self, world: &mut World) {
-        let app_name = env!("VMUX_BUILD_TITLE").to_string();
-        let version = match env!("VMUX_BUILD_PROFILE") {
-            "local" | "dev" => {
-                format!("v{} ({})", env!("CARGO_PKG_VERSION"), env!("VMUX_GIT_HASH"))
-            }
-            _ => format!("v{}", env!("CARGO_PKG_VERSION")),
+impl From<()> for CompactAppTitle {
+    fn from((): ()) -> Self {
+        let product = vmux_profile::Product::name();
+        let title = match env!("VMUX_BUILD_PROFILE") {
+            "release" => product.to_string(),
+            "dev" => format!("{product} Dev"),
+            "local" => format!("{product} Local"),
+            other => format!("{product} ({other})"),
         };
-        let app_menu = world
-            .spawn((
-                Submenu::new(app_name),
-                ChildOf(self.bar),
-                children![
-                    (
-                        Predefined::About,
-                        About {
-                            version: Some(version),
-                            copyright: Some(String::new()),
-                            ..Default::default()
-                        },
-                    ),
-                    Separator,
-                    (
-                        Name::new("Close Vmux menu item"),
-                        Entry::new(MenuLabels(&self.locale).close_product(), true)
-                            .with_id("app_quit")
-                            .with_accelerator("super+q"),
-                        HideWindowsMenuEntry,
-                    ),
-                ],
-            ))
-            .id();
-        #[cfg(feature = "tray")]
-        world.spawn((
-            Name::new("Quit Vmux menu item"),
-            Entry::new(self.locale.translate("tray-quit"), true)
-                .with_id("app_force_quit")
-                .with_accelerator("alt+super+q"),
-            QuitAppMenuEntry,
-            ChildOf(app_menu),
-        ));
-        #[cfg(not(feature = "tray"))]
-        let _ = app_menu;
+        Self(title)
     }
 }
 
-fn setup(mut commands: Commands, resolver: MenuResolver, mut menu_state: Single<&mut OsMenuState>) {
-    let locale = resolver.resolved_locale();
+struct DesktopAboutMetadata(About);
+
+impl From<()> for DesktopAboutMetadata {
+    fn from((): ()) -> Self {
+        let branch = env!("VMUX_GIT_BRANCH");
+        let hash = env!("VMUX_GIT_HASH");
+        let version = match env!("VMUX_BUILD_PROFILE") {
+            "local" | "dev" if !branch.is_empty() => {
+                format!("v{} ({hash}, {branch})", env!("CARGO_PKG_VERSION"))
+            }
+            "local" | "dev" => format!("v{} ({hash})", env!("CARGO_PKG_VERSION")),
+            _ => format!("v{}", env!("CARGO_PKG_VERSION")),
+        };
+        Self(About {
+            name: Some(CompactAppTitle::from(()).0),
+            version: Some(version),
+            copyright: Some(String::new()),
+            ..Default::default()
+        })
+    }
+}
+
+struct SubmenuTitle(String);
+
+impl From<(&Locale, Option<&str>, &str)> for SubmenuTitle {
+    fn from((locale, label_id, fallback): (&Locale, Option<&str>, &str)) -> Self {
+        let Some(message_id) = label_id else {
+            return Self(fallback.to_string());
+        };
+        let translated = locale.translate(message_id);
+        if translated == message_id {
+            Self(fallback.to_string())
+        } else {
+            Self(translated)
+        }
+    }
+}
+
+struct PredefinedMenuKind(Predefined);
+
+impl From<MenuBarPredefined> for PredefinedMenuKind {
+    fn from(kind: MenuBarPredefined) -> Self {
+        let mapped = match kind {
+            MenuBarPredefined::About => Predefined::About,
+            MenuBarPredefined::Services => Predefined::Services,
+            MenuBarPredefined::Hide => Predefined::Hide,
+            MenuBarPredefined::HideOthers => Predefined::HideOthers,
+            MenuBarPredefined::ShowAll => Predefined::ShowAll,
+            MenuBarPredefined::Minimize => Predefined::Minimize,
+            MenuBarPredefined::Zoom => Predefined::Maximize,
+            MenuBarPredefined::FullScreen => Predefined::Fullscreen,
+            MenuBarPredefined::BringAllToFront => Predefined::BringAllToFront,
+        };
+        Self(mapped)
+    }
+}
+
+struct ResolvedCommandSpec {
+    entity: Entity,
+    id: String,
+    label: String,
+    accelerator: Option<String>,
+}
+
+struct SpawnLeafEntry {
+    parent: Entity,
+    leaf: MenuBarLeaf,
+    locale: Locale,
+    commands: Arc<HashMap<String, ResolvedCommandSpec>>,
+}
+
+impl Command for SpawnLeafEntry {
+    type Out = ();
+
+    fn apply(self, world: &mut World) {
+        match self.leaf {
+            MenuBarLeaf::Separator => {}
+            MenuBarLeaf::Command(id) => {
+                let Some(spec) = self.commands.get(&id) else {
+                    return;
+                };
+                let mut entry = Entry::new(&spec.label, true).with_id(&spec.id);
+                if let Some(accelerator) = &spec.accelerator {
+                    entry = entry.with_accelerator(accelerator);
+                }
+                world.spawn((entry, CommandMenuEntry(spec.entity), ChildOf(self.parent)));
+            }
+            MenuBarLeaf::Predefined(kind) => {
+                let predefined = PredefinedMenuKind::from(kind).0;
+                if predefined == Predefined::About {
+                    world.spawn((
+                        predefined,
+                        DesktopAboutMetadata::from(()).0,
+                        ChildOf(self.parent),
+                    ));
+                } else {
+                    world.spawn((predefined, ChildOf(self.parent)));
+                }
+            }
+            MenuBarLeaf::CloseApp => {
+                world.spawn((
+                    Name::new("Close Vmux menu item"),
+                    Entry::new(MenuLabels(&self.locale).close_product(), true)
+                        .with_id("app_quit")
+                        .with_accelerator("super+q"),
+                    HideWindowsMenuEntry,
+                    ChildOf(self.parent),
+                ));
+            }
+            MenuBarLeaf::QuitApp => {
+                #[cfg(feature = "tray")]
+                world.spawn((
+                    Name::new("Quit Vmux menu item"),
+                    Entry::new(self.locale.translate("tray-quit"), true)
+                        .with_id("app_force_quit")
+                        .with_accelerator("alt+super+q"),
+                    QuitAppMenuEntry,
+                    ChildOf(self.parent),
+                ));
+            }
+        }
+    }
+}
+
+struct SpawnLeafList {
+    parent: Entity,
+    items: Vec<MenuBarLeaf>,
+    locale: Locale,
+    commands: Arc<HashMap<String, ResolvedCommandSpec>>,
+}
+
+impl Command for SpawnLeafList {
+    type Out = ();
+
+    fn apply(self, world: &mut World) {
+        let mut has_any = false;
+        let mut pending_separator = false;
+        for leaf in self.items {
+            if matches!(leaf, MenuBarLeaf::Separator) {
+                if has_any {
+                    pending_separator = true;
+                }
+                continue;
+            }
+            let spawnable = match &leaf {
+                MenuBarLeaf::Command(id) => self.commands.contains_key(id),
+                MenuBarLeaf::QuitApp => cfg!(feature = "tray"),
+                MenuBarLeaf::Predefined(_) | MenuBarLeaf::CloseApp => true,
+                MenuBarLeaf::Separator => false,
+            };
+            if !spawnable {
+                continue;
+            }
+            if pending_separator {
+                world.spawn((Separator, ChildOf(self.parent)));
+                pending_separator = false;
+            }
+            SpawnLeafEntry {
+                parent: self.parent,
+                leaf,
+                locale: self.locale.clone(),
+                commands: Arc::clone(&self.commands),
+            }
+            .apply(world);
+            has_any = true;
+        }
+    }
+}
+
+struct SpawnSectionItems {
+    parent: Entity,
+    items: Vec<MenuBarItem>,
+    locale: Locale,
+    commands: Arc<HashMap<String, ResolvedCommandSpec>>,
+}
+
+impl Command for SpawnSectionItems {
+    type Out = ();
+
+    fn apply(self, world: &mut World) {
+        let mut has_any = false;
+        let mut pending_separator = false;
+        for item in self.items {
+            match item {
+                MenuBarItem::Separator => {
+                    if has_any {
+                        pending_separator = true;
+                    }
+                }
+                MenuBarItem::Submenu {
+                    label,
+                    label_id,
+                    items: nested,
+                } => {
+                    let any_nested = nested.iter().any(|leaf| match leaf {
+                        MenuBarLeaf::Command(id) => self.commands.contains_key(id),
+                        MenuBarLeaf::QuitApp => cfg!(feature = "tray"),
+                        MenuBarLeaf::Predefined(_) | MenuBarLeaf::CloseApp => true,
+                        MenuBarLeaf::Separator => false,
+                    });
+                    if !any_nested {
+                        continue;
+                    }
+                    if pending_separator {
+                        world.spawn((Separator, ChildOf(self.parent)));
+                        pending_separator = false;
+                    }
+                    let title =
+                        SubmenuTitle::from((&self.locale, label_id.as_deref(), label.as_str())).0;
+                    let mut submenu = world.spawn((Submenu::new(title), ChildOf(self.parent)));
+                    if let Some(message_id) = label_id {
+                        submenu.insert(LocalizedSubmenu {
+                            message_id,
+                            fallback: label,
+                        });
+                    }
+                    let submenu_entity = submenu.id();
+                    SpawnLeafList {
+                        parent: submenu_entity,
+                        items: nested,
+                        locale: self.locale.clone(),
+                        commands: Arc::clone(&self.commands),
+                    }
+                    .apply(world);
+                    has_any = true;
+                }
+                other => {
+                    let leaf = match other {
+                        MenuBarItem::Command(id) => MenuBarLeaf::Command(id),
+                        MenuBarItem::Predefined(kind) => MenuBarLeaf::Predefined(kind),
+                        MenuBarItem::CloseApp => MenuBarLeaf::CloseApp,
+                        MenuBarItem::QuitApp => MenuBarLeaf::QuitApp,
+                        MenuBarItem::Separator | MenuBarItem::Submenu { .. } => continue,
+                    };
+                    let spawnable = match &leaf {
+                        MenuBarLeaf::Command(id) => self.commands.contains_key(id),
+                        MenuBarLeaf::QuitApp => cfg!(feature = "tray"),
+                        MenuBarLeaf::Predefined(_) | MenuBarLeaf::CloseApp => true,
+                        MenuBarLeaf::Separator => false,
+                    };
+                    if !spawnable {
+                        continue;
+                    }
+                    if pending_separator {
+                        world.spawn((Separator, ChildOf(self.parent)));
+                        pending_separator = false;
+                    }
+                    SpawnLeafEntry {
+                        parent: self.parent,
+                        leaf,
+                        locale: self.locale.clone(),
+                        commands: Arc::clone(&self.commands),
+                    }
+                    .apply(world);
+                    has_any = true;
+                }
+            }
+        }
+    }
+}
+
+fn setup(
+    mut commands: Commands,
+    locales: Query<&ResolvedLocale>,
+    manifests: Query<(&Name, &FeatureManifest)>,
+    definitions: Query<(Entity, &CommandDefinition)>,
+    mut menu_state: Single<&mut OsMenuState>,
+) {
+    let locale = locales
+        .iter()
+        .next()
+        .map(|resolved| resolved.0.clone())
+        .unwrap_or_else(Locale::preferred);
     menu_state.locale = locale.clone();
+    let labels = MenuLabels(&locale);
+
+    let mut command_map: HashMap<String, ResolvedCommandSpec> = HashMap::new();
+    for (entity, definition) in &definitions {
+        let label = labels.command_leaf(definition);
+        let accelerator = definition.accelerator.clone().or_else(|| {
+            definition.shortcuts.iter().find_map(|shortcut| {
+                if shortcut.when.is_some() || shortcut.chord {
+                    return None;
+                }
+                Some(shortcut.key.clone())
+            })
+        });
+        command_map.insert(
+            definition.id.clone(),
+            ResolvedCommandSpec {
+                entity,
+                id: definition.id.clone(),
+                label: label.clone(),
+                accelerator: accelerator.clone(),
+            },
+        );
+        for alias in &definition.aliases {
+            command_map
+                .entry(alias.clone())
+                .or_insert_with(|| ResolvedCommandSpec {
+                    entity,
+                    id: definition.id.clone(),
+                    label: label.clone(),
+                    accelerator: accelerator.clone(),
+                });
+        }
+    }
+    let command_map = Arc::new(command_map);
+
+    let mut declared: Vec<(&str, &[MenuBarSection])> = manifests
+        .iter()
+        .filter(|(_, manifest)| !manifest.menu_bar.is_empty())
+        .map(|(name, manifest)| (name.as_str(), manifest.menu_bar.as_slice()))
+        .collect();
+    declared.sort_by_key(|(name, _)| *name);
 
     let bar = commands
         .spawn((Name::new("Application menu bar"), MenuBar))
         .id();
-    commands.queue(SpawnApplicationMenu {
-        bar,
-        locale: locale.clone(),
-    });
 
-    let resolved = resolver.resolve(MenuSurface::NativeBar, "", None, Some(&locale));
-    let mut entities: Vec<Entity> = Vec::with_capacity(resolved.items.len());
-    for item in &resolved.items {
-        let parent = item
-            .parent
-            .and_then(|index| entities.get(index).copied())
-            .unwrap_or(bar);
-        let entity = match item.kind {
-            ResolvedMenuItemKind::Separator => commands.spawn((Separator, ChildOf(parent))).id(),
-            ResolvedMenuItemKind::Submenu => {
-                let mut submenu = commands.spawn((Submenu::new(&item.label), ChildOf(parent)));
-                if let Some(id) = &item.message_id {
-                    submenu.insert(LocalizedSubmenu(id.clone()));
+    for (_, sections) in declared {
+        for section in sections {
+            match section {
+                MenuBarSection::App { items } => {
+                    let app_menu = commands
+                        .spawn((Submenu::new(CompactAppTitle::from(()).0), ChildOf(bar)))
+                        .id();
+                    commands.queue(SpawnSectionItems {
+                        parent: app_menu,
+                        items: items.clone(),
+                        locale: locale.clone(),
+                        commands: Arc::clone(&command_map),
+                    });
                 }
-                submenu.id()
+                MenuBarSection::StandardEdit { label, label_id } => {
+                    let title =
+                        SubmenuTitle::from((&locale, label_id.as_deref(), label.as_str())).0;
+                    let mut edit = commands.spawn((Submenu::standard_edit(title), ChildOf(bar)));
+                    if let Some(message_id) = label_id {
+                        edit.insert(LocalizedSubmenu {
+                            message_id: message_id.clone(),
+                            fallback: label.clone(),
+                        });
+                    }
+                }
+                MenuBarSection::Submenu {
+                    label,
+                    label_id,
+                    items,
+                } => {
+                    let title =
+                        SubmenuTitle::from((&locale, label_id.as_deref(), label.as_str())).0;
+                    let mut submenu = commands.spawn((Submenu::new(title), ChildOf(bar)));
+                    if let Some(message_id) = label_id {
+                        submenu.insert(LocalizedSubmenu {
+                            message_id: message_id.clone(),
+                            fallback: label.clone(),
+                        });
+                    }
+                    let submenu_entity = submenu.id();
+                    commands.queue(SpawnSectionItems {
+                        parent: submenu_entity,
+                        items: items.clone(),
+                        locale: locale.clone(),
+                        commands: Arc::clone(&command_map),
+                    });
+                }
             }
-            ResolvedMenuItemKind::Command => {
-                let mut entry = Entry::new(&item.label, item.enabled).with_id(&item.command_id);
-                if let Some(accelerator) = &item.accelerator {
-                    entry = entry.with_accelerator(accelerator);
-                }
-                let mut spawned = commands.spawn((entry, ChildOf(parent)));
-                if let Some(command_entity) = resolver.command_entity(&item.command_id) {
-                    spawned.insert(CommandMenuEntry(command_entity));
-                }
-                spawned.id()
-            }
-        };
-        entities.push(entity);
+        }
     }
-
-    commands.spawn((
-        Submenu::standard_edit(locale.translate("menu-edit")),
-        LocalizedSubmenu("menu-edit".to_string()),
-        ChildOf(bar),
-    ));
 }
 
 fn sync_locale(
@@ -172,7 +461,12 @@ fn sync_locale(
     menu_state.locale = resolved.0.clone();
     let labels = MenuLabels(&menu_state.locale);
     for (mut submenu, localized) in &mut submenus {
-        submenu.title = menu_state.locale.translate(&localized.0);
+        submenu.title = SubmenuTitle::from((
+            &menu_state.locale,
+            Some(localized.message_id.as_str()),
+            localized.fallback.as_str(),
+        ))
+        .0;
     }
     let close_label = labels.close_product();
     for mut entry in &mut close_entries {

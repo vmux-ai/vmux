@@ -14,14 +14,14 @@ pub use mobile::VmuxMobilePlugin;
 pub use plugin::CliAppPlugins;
 #[cfg(feature = "daemon")]
 pub use plugin::DaemonAppPlugins;
-#[cfg(feature = "desktop")]
-pub use plugin::DesktopAppPlugins;
 #[cfg(feature = "mobile")]
 pub use plugin::MobileAppPlugins;
 #[cfg(feature = "ecs")]
 pub use plugin::VmuxEcsPlugin;
 #[cfg(all(feature = "runtime", not(target_os = "ios")))]
 pub use plugin::VmuxRuntimePlugin;
+#[cfg(feature = "desktop")]
+pub use plugin::{DesktopAppPlugins, Feature as AppFeature};
 #[cfg(feature = "cli")]
 pub use tool::VmuxToolPlugin;
 #[cfg(feature = "account")]

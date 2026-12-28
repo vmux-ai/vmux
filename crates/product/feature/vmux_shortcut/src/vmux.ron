@@ -75,4 +75,12 @@
             ],
         ),
     ],
+    commands: [
+        (
+            id: "open_shortcuts",
+            label: "Keyboard Shortcuts",
+            group: "Help",
+            hidden: true,
+        ),
+    ],
 )
