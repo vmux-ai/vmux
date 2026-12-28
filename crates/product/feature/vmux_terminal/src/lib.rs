@@ -1,4 +1,11 @@
 #[cfg(feature = "host")]
+pub use grid::{
+    CellFlags, CommandBlock, CommandBlockCompleted, CommandBlockPhase, HyperlinkSpan, ScreenBuffer,
+    TerminalBytesReceived, TerminalCell, TerminalColor, TerminalCursor, TerminalGrid,
+    TerminalGridPlugin, TerminalGridSet, TerminalModes, TerminalParser, TerminalResizeRequest,
+    TerminalRow, TerminalSize, TerminalWriteReply,
+};
+#[cfg(feature = "host")]
 pub use host::{
     AgentNewTerminalTab, AgentRun, AgentRunShell, AgentRunTerminal, AgentRunWithPlacementOverride,
     AgentShellMode, AgentTerminalSend, AwaitingProcessCreated, BufferPickerOpenRequested,
@@ -31,6 +38,8 @@ mod render_model;
 
 pub mod ui;
 
+#[cfg(feature = "host")]
+pub mod grid;
 #[cfg(feature = "host")]
 mod host;
 #[cfg(feature = "host")]

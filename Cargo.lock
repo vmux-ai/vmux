@@ -10754,6 +10754,7 @@ dependencies = [
 name = "vmux_terminal"
 version = "0.0.35"
 dependencies = [
+ "alacritty_terminal",
  "bevy_app",
  "bevy_ecs",
  "bevy_input",
@@ -10787,6 +10788,7 @@ dependencies = [
  "vmux_tool",
  "vmux_transport",
  "vmux_ui",
+ "vte",
 ]
 
 [[package]]
