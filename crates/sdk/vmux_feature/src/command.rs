@@ -15,11 +15,13 @@ pub use locale::ResolvedLocale;
 pub use mapped_plugin::MappedCommandPlugin;
 pub use menu::{
     CommandContext, CommandMenuPlugin, MenuCommandSelected, MenuContribution, MenuResolveInput,
-    MenuResolver, MenuSection, MenuSurface, MenuTarget, ResolvedMenu, ResolvedMenuItem,
-    ResolvedMenuItemKind,
+    MenuSection, MenuSurface, MenuTarget, ResolvedMenu, ResolvedMenuItem, ResolvedMenuItemKind,
 };
 pub use message_plugin::CommandMessagePlugin;
-pub use projector::{CommandBarOpenProjection, CommandBarProjector};
+pub use projector::{
+    CommandBarContribution, CommandBarContributionFilter, CommandBarOpenProjection,
+    ProjectedCommandBarOpen,
+};
 pub use runtime::{
     BindCommands, CommandBindingRegistration, CommandMessage, CommandMessageBinding,
     CommandMessageRegistration, CommandRuntimePlugin, DispatchCommandInvocations,

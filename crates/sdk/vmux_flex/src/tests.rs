@@ -1,3 +1,6 @@
+use bevy_app::App;
+use bevy_math::Vec2;
+
 use super::*;
 
 struct Harness(App);

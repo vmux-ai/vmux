@@ -28,13 +28,6 @@ impl Plugin for RegistrationLoadPlugin {
     }
 }
 
-type UnloadedRoots = (
-    Without<Ready>,
-    Without<Loading>,
-    Without<LoadTicket>,
-    Without<LoadError>,
-);
-
 fn cancel(
     accepted: Query<(Entity, &Accepted)>,
     prepared: Query<(Entity, &Prepared)>,
@@ -114,7 +107,15 @@ fn reset(
 }
 
 fn load(
-    unloaded: Query<(Entity, &Root), UnloadedRoots>,
+    unloaded: Query<
+        (Entity, &Root),
+        (
+            Without<Ready>,
+            Without<Loading>,
+            Without<LoadTicket>,
+            Without<LoadError>,
+        ),
+    >,
     all: Query<(Entity, &Root)>,
     mut clock: ResMut<Clock>,
     mut requests: MessageWriter<LoadRequest>,

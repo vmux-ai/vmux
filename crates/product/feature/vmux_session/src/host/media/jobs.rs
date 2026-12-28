@@ -3,7 +3,10 @@ use std::path::{Path, PathBuf};
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::{Operation, OperationState};
-use vmux_job::{BlockingSubmit, BlockingTaskPlugin, BlockingTaskRunning, JobSet, Lane};
+use vmux_job::{
+    BlockingRuntime, BlockingTaskPlugin, BlockingTaskRunning, BlockingTaskSpawned, JobSet, JobWake,
+    Lane,
+};
 
 use super::hydration::AttachmentMedia;
 use super::search::ComposerFileQuery;
@@ -150,7 +153,8 @@ fn submit_list(
             Without<BlockingTaskRunning<ChatMediaListOutcome>>,
         ),
     >,
-    mut submit: BlockingSubmit,
+    runtime: Res<BlockingRuntime>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, request, state) in &pending {
@@ -159,81 +163,90 @@ fn submit_list(
         }
         let request_id = request.request_id;
         let query = request.query.clone();
-        if submit.spawn(entity, Lane::Short, move || {
-            let Ok((home, directory, filter)) =
-                <(PathBuf, PathBuf, String)>::try_from(MediaDirectoryFilter(&query))
-            else {
-                return ChatMediaListOutcome(ChatMediaEntries {
+        if BlockingTaskSpawned::from((
+            &*runtime,
+            wake.as_deref(),
+            &mut commands,
+            entity,
+            Lane::Short,
+            move |_| {
+                let Ok((home, directory, filter)) =
+                    <(PathBuf, PathBuf, String)>::try_from(MediaDirectoryFilter(&query))
+                else {
+                    return ChatMediaListOutcome(ChatMediaEntries {
+                        request_id,
+                        query,
+                        entries: Vec::new(),
+                    });
+                };
+                let mut entries = Vec::new();
+                if let Ok(read) = vmux_path::DirectoryEntries::try_from(directory.as_path()) {
+                    for entry in read.0.flatten() {
+                        let path = entry.path();
+                        let name = entry.file_name().to_string_lossy().into_owned();
+                        if name.starts_with('.')
+                            || (!filter.is_empty() && !name.to_ascii_lowercase().contains(&filter))
+                        {
+                            continue;
+                        }
+                        let Ok(file_type) = entry.file_type() else {
+                            continue;
+                        };
+                        if file_type.is_symlink() || (!file_type.is_dir() && !file_type.is_file()) {
+                            continue;
+                        }
+                        let is_dir = file_type.is_dir();
+                        let mime_type = if is_dir {
+                            String::new()
+                        } else {
+                            AttachmentMedia(&path).mime()
+                        };
+                        if !is_dir
+                            && !mime_type.starts_with("image/")
+                            && !mime_type.starts_with("audio/")
+                            && !mime_type.starts_with("video/")
+                            && mime_type != "application/pdf"
+                        {
+                            continue;
+                        }
+                        let parent = path
+                            .parent()
+                            .and_then(|parent| parent.strip_prefix(&home).ok())
+                            .map(|parent| {
+                                if parent.as_os_str().is_empty() {
+                                    "~".to_string()
+                                } else {
+                                    format!("~/{}", parent.to_string_lossy())
+                                }
+                            })
+                            .unwrap_or_else(|| "~".to_string());
+                        entries.push(ChatMediaEntry {
+                            path: path.to_string_lossy().into_owned(),
+                            name,
+                            parent,
+                            mime_type,
+                            is_dir,
+                            preview_data_url: String::new(),
+                        });
+                    }
+                }
+                entries.sort_by(|a, b| {
+                    b.is_dir.cmp(&a.is_dir).then_with(|| {
+                        a.name
+                            .to_ascii_lowercase()
+                            .cmp(&b.name.to_ascii_lowercase())
+                    })
+                });
+                entries.truncate(100);
+                ChatMediaListOutcome(ChatMediaEntries {
                     request_id,
                     query,
-                    entries: Vec::new(),
-                });
-            };
-            let mut entries = Vec::new();
-            if let Ok(read) = vmux_path::DirectoryEntries::try_from(directory.as_path()) {
-                for entry in read.0.flatten() {
-                    let path = entry.path();
-                    let name = entry.file_name().to_string_lossy().into_owned();
-                    if name.starts_with('.')
-                        || (!filter.is_empty() && !name.to_ascii_lowercase().contains(&filter))
-                    {
-                        continue;
-                    }
-                    let Ok(file_type) = entry.file_type() else {
-                        continue;
-                    };
-                    if file_type.is_symlink() || (!file_type.is_dir() && !file_type.is_file()) {
-                        continue;
-                    }
-                    let is_dir = file_type.is_dir();
-                    let mime_type = if is_dir {
-                        String::new()
-                    } else {
-                        AttachmentMedia(&path).mime()
-                    };
-                    if !is_dir
-                        && !mime_type.starts_with("image/")
-                        && !mime_type.starts_with("audio/")
-                        && !mime_type.starts_with("video/")
-                        && mime_type != "application/pdf"
-                    {
-                        continue;
-                    }
-                    let parent = path
-                        .parent()
-                        .and_then(|parent| parent.strip_prefix(&home).ok())
-                        .map(|parent| {
-                            if parent.as_os_str().is_empty() {
-                                "~".to_string()
-                            } else {
-                                format!("~/{}", parent.to_string_lossy())
-                            }
-                        })
-                        .unwrap_or_else(|| "~".to_string());
-                    entries.push(ChatMediaEntry {
-                        path: path.to_string_lossy().into_owned(),
-                        name,
-                        parent,
-                        mime_type,
-                        is_dir,
-                        preview_data_url: String::new(),
-                    });
-                }
-            }
-            entries.sort_by(|a, b| {
-                b.is_dir.cmp(&a.is_dir).then_with(|| {
-                    a.name
-                        .to_ascii_lowercase()
-                        .cmp(&b.name.to_ascii_lowercase())
+                    entries,
                 })
-            });
-            entries.truncate(100);
-            ChatMediaListOutcome(ChatMediaEntries {
-                request_id,
-                query,
-                entries,
-            })
-        }) {
+            },
+        ))
+        .0
+        {
             commands
                 .entity(entity)
                 .try_remove::<PendingChatMediaList>()
@@ -250,7 +263,8 @@ fn submit_composer_file_query(
             Without<BlockingTaskRunning<ChatMediaListOutcome>>,
         ),
     >,
-    mut submit: BlockingSubmit,
+    runtime: Res<BlockingRuntime>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, request, state) in &pending {
@@ -260,9 +274,18 @@ fn submit_composer_file_query(
         let request_id = request.request_id;
         let root = request.root.clone();
         let query = request.query.clone();
-        if submit.spawn(entity, Lane::Short, move || {
-            ChatMediaListOutcome(ComposerFileQuery::new(request_id, root, query).execute())
-        }) {
+        if BlockingTaskSpawned::from((
+            &*runtime,
+            wake.as_deref(),
+            &mut commands,
+            entity,
+            Lane::Short,
+            move |_| {
+                ChatMediaListOutcome(ComposerFileQuery::new(request_id, root, query).execute())
+            },
+        ))
+        .0
+        {
             commands
                 .entity(entity)
                 .try_remove::<PendingComposerFileQuery>()
@@ -279,7 +302,8 @@ fn submit_preview(
             Without<BlockingTaskRunning<ChatMediaPreviewOutcome>>,
         ),
     >,
-    mut submit: BlockingSubmit,
+    runtime: Res<BlockingRuntime>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, request, state) in &pending {
@@ -287,33 +311,42 @@ fn submit_preview(
             continue;
         }
         let mut entries = request.0.clone();
-        if submit.spawn(entity, Lane::Short, move || {
-            let mut remaining_thumbnail_bytes = crate::MediaThumbnail::TOTAL_LIMIT;
-            for entry in &mut entries.entries {
-                if entry.is_dir || !entry.mime_type.starts_with("image/") {
-                    continue;
+        if BlockingTaskSpawned::from((
+            &*runtime,
+            wake.as_deref(),
+            &mut commands,
+            entity,
+            Lane::Short,
+            move |_| {
+                let mut remaining_thumbnail_bytes = crate::MediaThumbnail::TOTAL_LIMIT;
+                for entry in &mut entries.entries {
+                    if entry.is_dir || !entry.mime_type.starts_with("image/") {
+                        continue;
+                    }
+                    let Ok(metadata) =
+                        vmux_path::LinkMetadata::try_from(Path::new(&entry.path)).map(|m| m.0)
+                    else {
+                        continue;
+                    };
+                    if metadata.file_type().is_symlink() || !metadata.file_type().is_file() {
+                        continue;
+                    }
+                    let source_size = metadata.len();
+                    if source_size > remaining_thumbnail_bytes {
+                        continue;
+                    }
+                    entry.preview_data_url =
+                        AttachmentMedia(Path::new(&entry.path)).thumbnail_data_url(source_size);
+                    if !entry.preview_data_url.is_empty() {
+                        remaining_thumbnail_bytes =
+                            remaining_thumbnail_bytes.saturating_sub(source_size);
+                    }
                 }
-                let Ok(metadata) =
-                    vmux_path::LinkMetadata::try_from(Path::new(&entry.path)).map(|m| m.0)
-                else {
-                    continue;
-                };
-                if metadata.file_type().is_symlink() || !metadata.file_type().is_file() {
-                    continue;
-                }
-                let source_size = metadata.len();
-                if source_size > remaining_thumbnail_bytes {
-                    continue;
-                }
-                entry.preview_data_url =
-                    AttachmentMedia(Path::new(&entry.path)).thumbnail_data_url(source_size);
-                if !entry.preview_data_url.is_empty() {
-                    remaining_thumbnail_bytes =
-                        remaining_thumbnail_bytes.saturating_sub(source_size);
-                }
-            }
-            ChatMediaPreviewOutcome(entries)
-        }) {
+                ChatMediaPreviewOutcome(entries)
+            },
+        ))
+        .0
+        {
             commands
                 .entity(entity)
                 .try_remove::<PendingChatMediaPreview>()
@@ -332,7 +365,8 @@ fn submit_clipboard_image(
         ),
     >,
     env_config: Res<SessionEnvConfig>,
-    mut submit: BlockingSubmit,
+    runtime: Res<BlockingRuntime>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, state) in &pending {
@@ -344,30 +378,39 @@ fn submit_clipboard_image(
             .clone()
             .or_else(|| env_config.home_dir.as_ref().map(|home| home.join(".cache")))
             .unwrap_or_else(std::env::temp_dir);
-        if submit.spawn(entity, Lane::Short, move || {
-            let path = (|| -> Option<PathBuf> {
-                if let Some(path) = vmux_ecs::clipboard::Clipboard::image_file_path() {
-                    return Some(PathBuf::from(path));
-                }
-                let png = vmux_ecs::clipboard::Clipboard::read_image_png().or_else(|| {
-                    vmux_ecs::clipboard::Clipboard::read_image_tiff()
-                        .and_then(|bytes| Vec::try_from(ClipboardTiff(&bytes)).ok())
-                })?;
-                let directory = base.join("vmux/prompt-attachments");
-                vmux_path::DirectoryTreeCreated::try_from(directory.as_path()).ok()?;
-                let meta = vmux_path::LinkMetadata::try_from(directory.as_path())
-                    .ok()?
-                    .0;
-                if meta.file_type().is_symlink() || !meta.is_dir() {
-                    return None;
-                }
-                vmux_path::SecurePath::restrict_dir(&directory).ok()?;
-                let path = directory.join(format!("clipboard-{}.png", uuid::Uuid::new_v4()));
-                vmux_path::AtomicFile::write_private(&path, &png).ok()?;
-                Some(path)
-            })();
-            ClipboardImageOutcome(path)
-        }) {
+        if BlockingTaskSpawned::from((
+            &*runtime,
+            wake.as_deref(),
+            &mut commands,
+            entity,
+            Lane::Short,
+            move |_| {
+                let path = (|| -> Option<PathBuf> {
+                    if let Some(path) = vmux_ecs::clipboard::Clipboard::image_file_path() {
+                        return Some(PathBuf::from(path));
+                    }
+                    let png = vmux_ecs::clipboard::Clipboard::read_image_png().or_else(|| {
+                        vmux_ecs::clipboard::Clipboard::read_image_tiff()
+                            .and_then(|bytes| Vec::try_from(ClipboardTiff(&bytes)).ok())
+                    })?;
+                    let directory = base.join("vmux/prompt-attachments");
+                    vmux_path::DirectoryTreeCreated::try_from(directory.as_path()).ok()?;
+                    let meta = vmux_path::LinkMetadata::try_from(directory.as_path())
+                        .ok()?
+                        .0;
+                    if meta.file_type().is_symlink() || !meta.is_dir() {
+                        return None;
+                    }
+                    vmux_path::SecurePath::restrict_dir(&directory).ok()?;
+                    let path = directory.join(format!("clipboard-{}.png", uuid::Uuid::new_v4()));
+                    vmux_path::AtomicFile::write_private(&path, &png).ok()?;
+                    Some(path)
+                })();
+                ClipboardImageOutcome(path)
+            },
+        ))
+        .0
+        {
             commands
                 .entity(entity)
                 .try_remove::<PendingClipboardImage>()

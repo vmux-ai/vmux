@@ -7,7 +7,9 @@ use bevy_ecs::prelude::*;
 use vmux_api::command_bar::{AgentModels, CommandBarPage, ProviderHealth};
 use vmux_api::session::ModelOptionEntry;
 use vmux_contract::session::Route as SessionRoute;
-use vmux_ecs::time::{DeadlinePlugin, Pacer, ThrottlePolicy};
+use vmux_ecs::time::{
+    Clock, DeadlinePlugin, Instant, Throttle, ThrottleDecision, ThrottlePolicy, TrailingThrottle,
+};
 use vmux_ecs::{
     DomainSet, OperationBundle, OperationRetained, OperationState, OperationTarget, PipelinePlugin,
 };
@@ -196,18 +198,22 @@ fn spawn_endpoints(
 fn schedule_probes(
     mut refreshes: MessageReader<RefreshLocalModels>,
     mut endpoints: Query<(Entity, &LocalProviderEndpoint, &mut LocalProviderStatus)>,
-    mut pacer: Pacer<LocalModelProbeDeadline>,
+    clock: Option<Res<Clock>>,
+    mut throttles: Query<&mut Throttle<LocalModelProbeDeadline>>,
     mut commands: Commands,
 ) {
     let forced = refreshes.read().count() > 0;
+    let now = clock.as_deref().map_or_else(Instant::now, |c| c.now());
     for (entity, endpoint, mut status) in &mut endpoints {
         if status.probing {
             continue;
         }
-        if forced {
-            pacer.reset_throttle(entity);
+        if forced && let Ok(mut throttle) = throttles.get_mut(entity) {
+            (throttle.last_fired, throttle.trailing_due) = (None, None);
         }
-        if !pacer.throttle(entity, PROBE_POLICY).should_fire() {
+        if !ThrottleDecision::from((&mut throttles, &mut commands, entity, PROBE_POLICY, now))
+            .should_fire()
+        {
             continue;
         }
         status.probing = true;
@@ -243,9 +249,11 @@ type ProbeFilter = (
 fn receive_probes(
     probes: Populated<ProbeRow, ProbeFilter>,
     mut endpoints: Query<(&LocalProviderEndpoint, &mut LocalProviderStatus)>,
-    mut pacer: Pacer<LocalModelProbeDeadline>,
+    clock: Option<Res<Clock>>,
+    mut throttles: Query<&mut Throttle<LocalModelProbeDeadline>>,
     mut commands: Commands,
 ) {
+    let now = clock.as_deref().map_or_else(Instant::now, |c| c.now());
     for (probe_entity, target, state, outcome) in &probes {
         if *state != OperationState::Running {
             continue;
@@ -255,7 +263,13 @@ fn receive_probes(
             continue;
         };
         status.probing = false;
-        pacer.schedule_trailing(target.entity(), PROBE_POLICY);
+        let _ = TrailingThrottle::from((
+            &mut throttles,
+            &mut commands,
+            target.entity(),
+            PROBE_POLICY,
+            now,
+        ));
         let parsed = match outcome {
             Some(LoopbackGetOutcome(Ok(bytes))) => bytes
                 .0

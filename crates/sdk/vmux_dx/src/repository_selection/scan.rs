@@ -11,7 +11,10 @@ use bevy_ecs::prelude::*;
 use vmux_ecs::JobWake;
 use vmux_ecs::cli::CliOutcome;
 use vmux_ecs::{Cwd, OperationBundle, OperationState};
-use vmux_job::{BlockingSubmit, BlockingTaskFailed, BlockingTaskRunning, JobSet, Lane};
+use vmux_job::{
+    BlockingRuntime, BlockingTaskFailed, BlockingTaskRunning, BlockingTaskSpawned, CancelToken,
+    JobSet, Lane,
+};
 
 use super::{
     Common, CommonRead, Input, Listed, Missing, Normalized, Origin, Received, RootRead,
@@ -65,7 +68,7 @@ fn submit(
         ),
     >,
     wake: Res<JobWake>,
-    mut submit: BlockingSubmit,
+    runtime: Res<BlockingRuntime>,
     mut commands: Commands,
 ) {
     for (entity, read, parent, state) in &pending {
@@ -76,10 +79,19 @@ fn submit(
         let complete = Arc::new(AtomicBool::new(false));
         let flight = Flight(complete.clone());
         let guard = Arc::new(Guard::new(None, Vec::new(), complete, wake.0.clone(), None));
-        if submit.spawn_with_cancel(entity, Lane::Process, move |cancel| ReadOutcome {
-            result: ReadOutput::try_from((read, cancel)).map(|output| output.0),
-            _guard: guard,
-        }) {
+        if BlockingTaskSpawned::from((
+            &*runtime,
+            Some(&*wake),
+            &mut commands,
+            entity,
+            Lane::Process,
+            move |cancel: CancelToken| ReadOutcome {
+                result: ReadOutput::try_from((read, cancel)).map(|output| output.0),
+                _guard: guard,
+            },
+        ))
+        .0
+        {
             commands.entity(entity).insert((
                 Submitted,
                 SubmittedParent(parent.parent()),

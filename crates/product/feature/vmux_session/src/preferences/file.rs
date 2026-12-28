@@ -7,7 +7,10 @@ use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::time::Clock;
 use vmux_ecs::{Operation, OperationState};
-use vmux_job::{BlockingSubmit, BlockingTaskPlugin, BlockingTaskRunning, JobSet, Lane};
+use vmux_job::{
+    BlockingRuntime, BlockingTaskPlugin, BlockingTaskRunning, BlockingTaskSpawned, JobSet, JobWake,
+    Lane,
+};
 use vmux_path::{
     AtomicFile, BoundedFile, DirectoryTreeCreated, EntryRenamed, FileCodecError, FileLock,
 };
@@ -175,7 +178,8 @@ fn submit_preference_io(
             Without<BlockingTaskRunning<PreferenceIoOutcome>>,
         ),
     >,
-    mut submit: BlockingSubmit,
+    runtime: Res<BlockingRuntime>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, request, state) in &pending {
@@ -183,12 +187,21 @@ fn submit_preference_io(
             continue;
         }
         let job = request.job.clone();
-        if submit.spawn_with_cancel(entity, Lane::Short, move |cancel| {
-            PreferenceIoOutcome(Some(job.execute_until_cancellable(
-                Clock::real().deadline(FileJob::LOCK_TIMEOUT),
-                &cancel,
-            )))
-        }) {
+        if BlockingTaskSpawned::from((
+            &*runtime,
+            wake.as_deref(),
+            &mut commands,
+            entity,
+            Lane::Short,
+            move |cancel: vmux_job::CancelToken| {
+                PreferenceIoOutcome(Some(job.execute_until_cancellable(
+                    Clock::real().deadline(FileJob::LOCK_TIMEOUT),
+                    &cancel,
+                )))
+            },
+        ))
+        .0
+        {
             commands
                 .entity(entity)
                 .try_remove::<PendingPreferenceIo>()

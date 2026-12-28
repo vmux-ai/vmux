@@ -4,7 +4,8 @@ use std::task::Waker;
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::{Commands as WorldCommands, SystemParam};
+use bevy_ecs::schedule::ApplyDeferred;
+use bevy_ecs::system::Commands as WorldCommands;
 use bevy_tasks::{IoTaskPool, Task, TaskPool};
 use serde::{Deserialize, Serialize};
 use vmux_ecs::{Cwd, OperationState};
@@ -26,18 +27,46 @@ impl Plugin for FilesystemPlugin {
             .add_message::<AliasRequest>()
             .add_message::<AliasCompleted>()
             .configure_sets(Update, FileSet.after(StoreSet::Write))
+            .configure_sets(
+                Update,
+                (
+                    FileStartPhase::Reads,
+                    FileStartPhase::Writes,
+                    FileStartPhase::Aliases,
+                )
+                    .chain()
+                    .in_set(FileSet),
+            )
             .add_systems(
                 Update,
                 (finish_reads, finish_aliases, finish_writes)
                     .chain()
                     .before(StoreSet::Load),
             )
-            .add_systems(Update, start.in_set(FileSet));
+            .add_systems(
+                Update,
+                (
+                    (start_reads, ApplyDeferred)
+                        .chain()
+                        .in_set(FileStartPhase::Reads),
+                    (start_writes, ApplyDeferred)
+                        .chain()
+                        .in_set(FileStartPhase::Writes),
+                    start_aliases.in_set(FileStartPhase::Aliases),
+                ),
+            );
     }
 }
 
 #[vmux_ecs::system_set]
 pub(crate) struct FileSet;
+
+#[vmux_ecs::system_set]
+enum FileStartPhase {
+    Reads,
+    Writes,
+    Aliases,
+}
 
 #[derive(Resource, Clone)]
 pub struct FileWake(pub Waker);
@@ -149,83 +178,6 @@ struct LegacyArchive {
     projects: BTreeSet<String>,
 }
 
-#[derive(SystemParam)]
-struct FileOwners<'w, 's> {
-    roots: Query<'w, 's, &'static Root>,
-    writes: Query<'w, 's, &'static Writing>,
-    states: Query<'w, 's, &'static OperationState>,
-    rejected: MessageWriter<'w, WriteResult>,
-}
-
-impl FileOwners<'_, '_> {
-    fn operation(&self, ticket: &Ticket) -> Option<Entity> {
-        let root = self.roots.get(ticket.owner).ok()?;
-        let writing = self.writes.get(ticket.owner).ok()?;
-        if root.0 != ticket.directory || writing.ticket != *ticket {
-            return None;
-        }
-        let state = self.states.get(writing.operation).ok()?;
-        if !matches!(state, OperationState::Pending | OperationState::Running) {
-            return None;
-        }
-        Some(writing.operation)
-    }
-
-    fn start_read(request: &QueuedRead, directory: &Path, wake: Option<Waker>) -> ReadTask {
-        let ticket = request.ticket.clone();
-        let root = directory.to_path_buf();
-        let task = IoTaskPool::get().spawn(async move {
-            let result = FileStore(&root).read();
-            if let Some(wake) = wake {
-                wake.wake();
-            }
-            result
-        });
-        ReadTask { ticket, task }
-    }
-
-    fn start_write(request: &QueuedWrite, directory: &Path, wake: Option<Waker>) -> WriteTask {
-        let ticket = request.ticket.clone();
-        let root = directory.to_path_buf();
-        let payload = WriteTaskRequest {
-            ticket: ticket.clone(),
-            snapshot: request.snapshot.clone(),
-        };
-        let task = IoTaskPool::get().spawn(async move {
-            let result = FileStore(&root).write(payload);
-            if let Some(wake) = wake {
-                wake.wake();
-            }
-            result
-        });
-        WriteTask { ticket, task }
-    }
-
-    fn start_aliases(request: &QueuedAliases, root: &Path, wake: Option<Waker>) -> AliasTask {
-        let ticket = request.ticket.clone();
-        let root = root.to_path_buf();
-        let directory = request.directory.clone();
-        let task = IoTaskPool::get().spawn(async move {
-            let resolved = vmux_path::PathIdentity::resolve(&directory);
-            let mut paths = Vec::new();
-            if let Ok(relative) = resolved.as_path().strip_prefix(&root) {
-                paths.push(relative.to_path_buf());
-            }
-            let imports = root.join("imported");
-            let result = ImportedAliases::try_from((root.as_path(), imports.as_path(), &resolved))
-                .map(|imported| {
-                    paths.extend(imported.0);
-                    paths
-                });
-            if let Some(wake) = wake {
-                wake.wake();
-            }
-            result
-        });
-        AliasTask { ticket, task }
-    }
-}
-
 struct FileWakePoller<'a>(Option<&'a FileWake>);
 
 impl FileWakePoller<'_> {
@@ -248,12 +200,10 @@ impl FileWakePoller<'_> {
     }
 }
 
-fn start(
+fn start_reads(
     reads: Query<(Entity, &Cwd, &QueuedRead)>,
-    aliases: Query<(Entity, &Cwd, &QueuedAliases)>,
-    writes: Query<(Entity, &Cwd, &QueuedWrite)>,
     active: Query<&Cwd, Or<(With<ReadTask>, With<AliasTask>, With<WriteTask>)>>,
-    mut owners: FileOwners,
+    roots: Query<&Root>,
     wake: Option<Res<FileWake>>,
     mut commands: WorldCommands,
 ) {
@@ -262,8 +212,7 @@ fn start(
         occupied.insert(directory.0.clone());
     }
     for (entity, directory, request) in &reads {
-        if !owners
-            .roots
+        if !roots
             .get(request.ticket.owner)
             .is_ok_and(|root| root.0 == request.ticket.directory)
         {
@@ -273,16 +222,49 @@ fn start(
         if !occupied.insert(directory.0.clone()) {
             continue;
         }
-        let task = FileOwners::start_read(
-            request,
-            &directory.0,
-            wake.as_deref().map(|wake| wake.0.clone()),
-        );
-        commands.entity(entity).remove::<QueuedRead>().insert(task);
+        let ticket = request.ticket.clone();
+        let root = directory.0.clone();
+        let waker = wake.as_deref().map(|wake| wake.0.clone());
+        let task = IoTaskPool::get().spawn(async move {
+            let result = FileStore(&root).read();
+            if let Some(wake) = waker {
+                wake.wake();
+            }
+            result
+        });
+        commands
+            .entity(entity)
+            .remove::<QueuedRead>()
+            .insert(ReadTask { ticket, task });
+    }
+}
+
+fn start_writes(
+    writes: Query<(Entity, &Cwd, &QueuedWrite)>,
+    active: Query<&Cwd, Or<(With<ReadTask>, With<AliasTask>, With<WriteTask>)>>,
+    owners: Query<(&Root, &Writing)>,
+    states: Query<&OperationState>,
+    mut rejected: MessageWriter<WriteResult>,
+    wake: Option<Res<FileWake>>,
+    mut commands: WorldCommands,
+) {
+    let mut occupied = HashSet::new();
+    for directory in &active {
+        occupied.insert(directory.0.clone());
     }
     for (entity, directory, request) in &writes {
-        let Some(_) = owners.operation(&request.ticket) else {
-            owners.rejected.write(WriteResult {
+        let valid = owners
+            .get(request.ticket.owner)
+            .ok()
+            .filter(|(root, writing)| {
+                root.0 == request.ticket.directory && writing.ticket == request.ticket
+            })
+            .and_then(|(_, writing)| states.get(writing.operation).ok())
+            .is_some_and(|state| {
+                matches!(state, OperationState::Pending | OperationState::Running)
+            });
+        if !valid {
+            rejected.write(WriteResult {
                 ticket: request.ticket.clone(),
                 result: Err(Error::Unavailable(
                     "project write canceled before IO".into(),
@@ -293,34 +275,86 @@ fn start(
             }
             commands.entity(entity).despawn();
             continue;
-        };
+        }
         if !occupied.insert(directory.0.clone()) {
             continue;
         }
-        let task = FileOwners::start_write(
-            request,
-            &directory.0,
-            wake.as_deref().map(|wake| wake.0.clone()),
-        );
-        commands.entity(entity).remove::<QueuedWrite>().insert(task);
+        let ticket = request.ticket.clone();
+        let root = directory.0.clone();
+        let payload = WriteTaskRequest {
+            ticket: ticket.clone(),
+            snapshot: request.snapshot.clone(),
+        };
+        let waker = wake.as_deref().map(|wake| wake.0.clone());
+        let task = IoTaskPool::get().spawn(async move {
+            let result = FileStore(&root).write(payload);
+            if let Some(wake) = waker {
+                wake.wake();
+            }
+            result
+        });
+        commands
+            .entity(entity)
+            .remove::<QueuedWrite>()
+            .insert(WriteTask { ticket, task });
+    }
+}
+
+fn start_aliases(
+    aliases: Query<(Entity, &Cwd, &QueuedAliases)>,
+    active: Query<&Cwd, Or<(With<ReadTask>, With<AliasTask>, With<WriteTask>)>>,
+    owners: Query<(&Root, &Writing)>,
+    states: Query<&OperationState>,
+    wake: Option<Res<FileWake>>,
+    mut commands: WorldCommands,
+) {
+    let mut occupied = HashSet::new();
+    for directory in &active {
+        occupied.insert(directory.0.clone());
     }
     for (entity, directory, request) in &aliases {
-        let Some(_) = owners.operation(&request.ticket) else {
+        let valid = owners
+            .get(request.ticket.owner)
+            .ok()
+            .filter(|(root, writing)| {
+                root.0 == request.ticket.directory && writing.ticket == request.ticket
+            })
+            .and_then(|(_, writing)| states.get(writing.operation).ok())
+            .is_some_and(|state| {
+                matches!(state, OperationState::Pending | OperationState::Running)
+            });
+        if !valid {
             commands.entity(entity).despawn();
             continue;
-        };
+        }
         if !occupied.insert(directory.0.clone()) {
             continue;
         }
-        let task = FileOwners::start_aliases(
-            request,
-            &directory.0,
-            wake.as_deref().map(|wake| wake.0.clone()),
-        );
+        let ticket = request.ticket.clone();
+        let root = directory.0.clone();
+        let target_dir = request.directory.clone();
+        let waker = wake.as_deref().map(|wake| wake.0.clone());
+        let task = IoTaskPool::get().spawn(async move {
+            let resolved = vmux_path::PathIdentity::resolve(&target_dir);
+            let mut paths = Vec::new();
+            if let Ok(relative) = resolved.as_path().strip_prefix(&root) {
+                paths.push(relative.to_path_buf());
+            }
+            let imports = root.join("imported");
+            let result = ImportedAliases::try_from((root.as_path(), imports.as_path(), &resolved))
+                .map(|imported| {
+                    paths.extend(imported.0);
+                    paths
+                });
+            if let Some(wake) = waker {
+                wake.wake();
+            }
+            result
+        });
         commands
             .entity(entity)
             .remove::<QueuedAliases>()
-            .insert(task);
+            .insert(AliasTask { ticket, task });
     }
 }
 

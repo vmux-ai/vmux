@@ -1,7 +1,8 @@
+use std::collections::{BTreeMap, BTreeSet};
+
 use bevy_app::{App, Plugin};
 use bevy_ecs::prelude::*;
 use bevy_ecs::schedule::{ScheduleLabel, Schedules};
-use bevy_ecs::system::SystemParam;
 use semver::{Version, VersionReq};
 
 use crate::manifest::FeatureManifest;
@@ -12,17 +13,45 @@ pub struct CompositionPlugin(pub Profile);
 
 impl Plugin for CompositionPlugin {
     fn build(&self, app: &mut App) {
-        app.init_schedule(ValidationSchedule)
-            .add_systems(ValidationSchedule, validate);
+        app.init_schedule(ValidationSchedule).add_systems(
+            ValidationSchedule,
+            (
+                validate_profile,
+                validate_manifest_ids,
+                validate_manifest_requirements,
+                validate_acyclic,
+            )
+                .chain(),
+        );
         app.world_mut()
             .spawn((Name::new("Application composition"), self.0.clone()));
+        app.world_mut().spawn((
+            Name::new("Composition validation"),
+            ValidationError::default(),
+        ));
     }
 
     fn finish(&self, app: &mut App) {
-        app.world_mut().run_schedule(ValidationSchedule);
-        app.world_mut()
-            .resource_mut::<Schedules>()
-            .remove(ValidationSchedule);
+        let world = app.world_mut();
+        world.run_schedule(ValidationSchedule);
+        world.resource_mut::<Schedules>().remove(ValidationSchedule);
+        let mut error = None;
+        let entities: Vec<Entity> = world
+            .query::<(Entity, &mut ValidationError)>()
+            .iter_mut(world)
+            .map(|(entity, mut state)| {
+                if error.is_none() {
+                    error = state.0.take();
+                }
+                entity
+            })
+            .collect();
+        for entity in entities {
+            world.despawn(entity);
+        }
+        if let Some(error) = error {
+            panic!("invalid SDK composition: {error}");
+        }
     }
 }
 
@@ -59,136 +88,193 @@ impl Default for Profile {
     }
 }
 
-#[derive(SystemParam)]
-struct Features<'w, 's> {
-    manifests: Query<'w, 's, &'static FeatureManifest>,
-    profiles: Query<'w, 's, &'static Profile>,
-}
-
-impl Features<'_, '_> {
-    fn metadata(&self, id: &str) -> Option<&Metadata> {
-        self.manifests
-            .iter()
-            .filter_map(|manifest| manifest.metadata.as_ref())
-            .find(|metadata| metadata.id == id)
-    }
-
-    fn provides(&self, capability: &str) -> bool {
-        self.manifests
-            .iter()
-            .filter_map(|manifest| manifest.metadata.as_ref())
-            .any(|metadata| metadata.provides.iter().any(|value| value == capability))
-    }
-
-    fn acyclic(&self, ids: &std::collections::BTreeSet<&str>) -> Result<(), String> {
-        let mut ready = std::collections::BTreeSet::new();
-        while ready.len() < ids.len() {
-            let before = ready.len();
-            for id in ids {
-                let metadata = self.metadata(id).expect("feature IDs are registered");
-                if metadata
-                    .dependencies
-                    .iter()
-                    .all(|dependency| ready.contains(dependency.id.as_str()))
-                {
-                    ready.insert(*id);
-                }
-            }
-            if before == ready.len() {
-                let Some(id) = ids.iter().find(|id| !ready.contains(**id)) else {
-                    break;
-                };
-                return Err(format!("cyclic feature dependencies include {id}"));
-            }
-        }
-        Ok(())
-    }
-
-    fn check(&self, profile: &Profile) -> Result<(), String> {
-        let sdk = Version::parse(env!("CARGO_PKG_VERSION")).expect("SDK has a package version");
-        let mut ids = std::collections::BTreeSet::new();
-        for manifest in &self.manifests {
-            let Some(metadata) = &manifest.metadata else {
-                continue;
-            };
-            metadata.validate()?;
-            if !ids.insert(metadata.id.as_str()) {
-                return Err(format!("duplicate feature {}", metadata.id));
-            }
-        }
-        for id in &ids {
-            let metadata = self.metadata(id).expect("feature IDs are registered");
-            if let Some(required) = &metadata.sdk
-                && !VersionReq::parse(required)
-                    .map_err(|error| error.to_string())?
-                    .matches(&sdk)
-            {
-                return Err(format!(
-                    "feature {id} requires SDK {required}, running {sdk}"
-                ));
-            }
-            if let Some(bevy) = &metadata.bevy
-                && bevy != "0.20"
-            {
-                return Err(format!("feature {id} requires Bevy {bevy}, running 0.20"));
-            }
-            if !metadata.targets.is_empty() && !metadata.targets.contains(&profile.target) {
-                return Err(format!(
-                    "feature {id} does not support target {}",
-                    profile.target
-                ));
-            }
-            for dep in &metadata.dependencies {
-                let Some(found) = self.metadata(&dep.id) else {
-                    return Err(format!("feature {id} requires missing feature {}", dep.id));
-                };
-                let version = Version::parse(&found.version).map_err(|e| e.to_string())?;
-                let req = VersionReq::parse(&dep.version).map_err(|e| e.to_string())?;
-                if !req.matches(&version) {
-                    return Err(format!(
-                        "feature {id} requires {} {}, found {}",
-                        dep.id, dep.version, found.version
-                    ));
-                }
-            }
-            for capability in &metadata.capabilities {
-                if !profile.capabilities.contains(capability) && !self.provides(capability) {
-                    return Err(format!("feature {id} requires capability {capability}"));
-                }
-            }
-            for permission in &metadata.permissions {
-                if !profile.permissions.contains(permission) {
-                    return Err(format!(
-                        "feature {id} requires host policy permission {permission}"
-                    ));
-                }
-            }
-        }
-        self.acyclic(&ids)
-    }
-}
-
 #[derive(ScheduleLabel, Clone, Debug, PartialEq, Eq, Hash)]
 struct ValidationSchedule;
 
-fn validate(features: Features) {
-    let profile = features
-        .profiles
+#[derive(Component, Default)]
+struct ValidationError(Option<String>);
+
+fn validate_profile(profiles: Query<&Profile>, mut failed: Query<&mut ValidationError>) {
+    let Some(mut failed) = failed.iter_mut().next() else {
+        return;
+    };
+    if failed.0.is_some() {
+        return;
+    }
+    let profile = profiles
         .single()
         .expect("one application composition profile is required");
-    Metadata::identifier(&profile.target)
-        .unwrap_or_else(|error| panic!("invalid SDK composition: {error}"));
+    if let Err(error) = Metadata::identifier(&profile.target) {
+        failed.0 = Some(error);
+        return;
+    }
     for values in [&profile.capabilities, &profile.permissions] {
-        assert!(
-            values.len() <= 256,
-            "invalid SDK composition: composition profile exceeds metadata limits"
-        );
+        if values.len() > 256 {
+            failed.0 = Some("composition profile exceeds metadata limits".into());
+            return;
+        }
         for value in values {
-            Metadata::identifier(value)
-                .unwrap_or_else(|error| panic!("invalid SDK composition: {error}"));
+            if let Err(error) = Metadata::identifier(value) {
+                failed.0 = Some(error);
+                return;
+            }
         }
     }
-    features
-        .check(profile)
-        .unwrap_or_else(|error| panic!("invalid SDK composition: {error}"));
+}
+
+fn validate_manifest_ids(
+    manifests: Query<&FeatureManifest>,
+    mut failed: Query<&mut ValidationError>,
+) {
+    let Some(mut failed) = failed.iter_mut().next() else {
+        return;
+    };
+    if failed.0.is_some() {
+        return;
+    }
+    let mut seen = BTreeSet::<&str>::new();
+    for manifest in &manifests {
+        let Some(metadata) = &manifest.metadata else {
+            continue;
+        };
+        if let Err(error) = metadata.validate() {
+            failed.0 = Some(error);
+            return;
+        }
+        if !seen.insert(metadata.id.as_str()) {
+            failed.0 = Some(format!("duplicate feature {}", metadata.id));
+            return;
+        }
+    }
+}
+
+fn validate_manifest_requirements(
+    manifests: Query<&FeatureManifest>,
+    profiles: Query<&Profile>,
+    mut failed: Query<&mut ValidationError>,
+) {
+    let Some(mut failed) = failed.iter_mut().next() else {
+        return;
+    };
+    if failed.0.is_some() {
+        return;
+    }
+    let profile = profiles
+        .single()
+        .expect("one application composition profile is required");
+    let sdk = Version::parse(env!("CARGO_PKG_VERSION")).expect("SDK has a package version");
+    let mut by_id = BTreeMap::<&str, &Metadata>::new();
+    for manifest in &manifests {
+        if let Some(metadata) = &manifest.metadata {
+            by_id.insert(metadata.id.as_str(), metadata);
+        }
+    }
+    for (&id, &metadata) in &by_id {
+        if let Some(required) = &metadata.sdk {
+            match VersionReq::parse(required) {
+                Ok(req) if !req.matches(&sdk) => {
+                    failed.0 = Some(format!(
+                        "feature {id} requires SDK {required}, running {sdk}"
+                    ));
+                    return;
+                }
+                Err(error) => {
+                    failed.0 = Some(error.to_string());
+                    return;
+                }
+                _ => {}
+            }
+        }
+        if let Some(bevy) = &metadata.bevy
+            && bevy != "0.20"
+        {
+            failed.0 = Some(format!("feature {id} requires Bevy {bevy}, running 0.20"));
+            return;
+        }
+        if !metadata.targets.is_empty() && !metadata.targets.contains(&profile.target) {
+            failed.0 = Some(format!(
+                "feature {id} does not support target {}",
+                profile.target
+            ));
+            return;
+        }
+        for dep in &metadata.dependencies {
+            let Some(found) = by_id.get(dep.id.as_str()) else {
+                failed.0 = Some(format!("feature {id} requires missing feature {}", dep.id));
+                return;
+            };
+            let version = match Version::parse(&found.version) {
+                Ok(version) => version,
+                Err(error) => {
+                    failed.0 = Some(error.to_string());
+                    return;
+                }
+            };
+            let req = match VersionReq::parse(&dep.version) {
+                Ok(req) => req,
+                Err(error) => {
+                    failed.0 = Some(error.to_string());
+                    return;
+                }
+            };
+            if !req.matches(&version) {
+                failed.0 = Some(format!(
+                    "feature {id} requires {} {}, found {}",
+                    dep.id, dep.version, found.version
+                ));
+                return;
+            }
+        }
+        for capability in &metadata.capabilities {
+            let provided = by_id
+                .values()
+                .any(|item| item.provides.iter().any(|value| value == capability));
+            if !profile.capabilities.contains(capability) && !provided {
+                failed.0 = Some(format!("feature {id} requires capability {capability}"));
+                return;
+            }
+        }
+        for permission in &metadata.permissions {
+            if !profile.permissions.contains(permission) {
+                failed.0 = Some(format!(
+                    "feature {id} requires host policy permission {permission}"
+                ));
+                return;
+            }
+        }
+    }
+}
+
+fn validate_acyclic(manifests: Query<&FeatureManifest>, mut failed: Query<&mut ValidationError>) {
+    let Some(mut failed) = failed.iter_mut().next() else {
+        return;
+    };
+    if failed.0.is_some() {
+        return;
+    }
+    let mut by_id = BTreeMap::<&str, &Metadata>::new();
+    for manifest in &manifests {
+        if let Some(metadata) = &manifest.metadata {
+            by_id.insert(metadata.id.as_str(), metadata);
+        }
+    }
+    let mut ready = BTreeSet::new();
+    while ready.len() < by_id.len() {
+        let before = ready.len();
+        for (&id, &metadata) in &by_id {
+            if metadata
+                .dependencies
+                .iter()
+                .all(|dependency| ready.contains(dependency.id.as_str()))
+            {
+                ready.insert(id);
+            }
+        }
+        if before == ready.len() {
+            if let Some(&id) = by_id.keys().find(|id| !ready.contains(**id)) {
+                failed.0 = Some(format!("cyclic feature dependencies include {id}"));
+            }
+            break;
+        }
+    }
 }

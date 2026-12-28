@@ -2,7 +2,8 @@ use bevy_ecs::prelude::*;
 use dioxus::prelude::*;
 use vmux_app::ecs::{OperationBundle, OperationCompleted, OperationState};
 use vmux_app::job::{
-    BlockingSubmit, BlockingTaskFailed, BlockingTaskPlugin, JobSet, JobsPlugin, Lane,
+    BlockingRuntime, BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskSpawned, JobSet, JobWake,
+    JobsPlugin, Lane,
 };
 use vmux_app::prelude::*;
 use vmux_sdk::{DefaultPlugins, DesktopConfig, DesktopPlugin};
@@ -54,7 +55,7 @@ fn JobsView() -> Element {
             div { class: "space-y-1",
                 h1 { class: "text-xl font-semibold tracking-tight", "BlockingTaskPlugin<WordCountOutcome>" }
                 p { class: "text-xs text-zinc-400",
-                    "Runs blocking word-count tasks on the JobsPlugin thread pool via BlockingSubmit and transitions each Operation entity to Succeeded in JobSet::Apply."
+                    "Runs blocking word-count tasks on the JobsPlugin thread pool via BlockingTaskSpawned and transitions each Operation entity to Succeeded in JobSet::Apply."
                 }
             }
             div { class: "flex gap-2",
@@ -119,7 +120,8 @@ fn JobsView() -> Element {
 
 fn spawn_word_count(
     commands: &mut Commands,
-    submit: &mut BlockingSubmit,
+    runtime: &BlockingRuntime,
+    wake: Option<&JobWake>,
     next_id: &mut NextJobId,
     text: String,
 ) {
@@ -137,15 +139,21 @@ fn spawn_word_count(
                 .running(),
         ))
         .id();
-    let _ = submit.spawn(entity, Lane::Short, move || {
+    let _ = BlockingTaskSpawned::from((runtime, wake, commands, entity, Lane::Short, move |_| {
         WordCountOutcome(text.split_whitespace().count())
-    });
+    }));
 }
 
-fn seed_job(mut next_id: ResMut<NextJobId>, mut commands: Commands, mut submit: BlockingSubmit) {
+fn seed_job(
+    mut next_id: ResMut<NextJobId>,
+    runtime: Res<BlockingRuntime>,
+    wake: Option<Res<JobWake>>,
+    mut commands: Commands,
+) {
     spawn_word_count(
         &mut commands,
-        &mut submit,
+        &runtime,
+        wake.as_deref(),
         &mut next_id,
         "vmux framework runs blocking jobs in ecs".into(),
     );
@@ -154,12 +162,19 @@ fn seed_job(mut next_id: ResMut<NextJobId>, mut commands: Commands, mut submit: 
 fn on_submit_job(
     trigger: On<UiEvent<SubmitJobEvent>>,
     mut next_id: ResMut<NextJobId>,
+    runtime: Res<BlockingRuntime>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
-    mut submit: BlockingSubmit,
 ) {
     let text = trigger.event().text.trim();
     if !text.is_empty() {
-        spawn_word_count(&mut commands, &mut submit, &mut next_id, text.to_string());
+        spawn_word_count(
+            &mut commands,
+            &runtime,
+            wake.as_deref(),
+            &mut next_id,
+            text.to_string(),
+        );
     }
 }
 

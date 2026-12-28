@@ -14,7 +14,7 @@ use vmux_contract::service::{
     RemotePairingPrepared, RemotePairingQueried, RevokeRemoteDevice, SetRemoteExposure,
     SyncAccountRelayCredential,
 };
-use vmux_ecs::time::{Pacer, Throttle};
+use vmux_ecs::time::{Clock, Throttle};
 use vmux_transport::{ServiceInbound, ServiceMessageIngressSet, ServiceRequest};
 
 mod access;
@@ -121,11 +121,11 @@ impl PairingVisibility {
 pub(super) struct ObservedAvailability(pub(super) bool);
 
 fn spawn_runtime(
-    pacer: Pacer<AuthorizationPollDeadline>,
+    clock: Option<Res<Clock>>,
     bootstraps: Query<&RemoteHostBootstrap>,
     mut commands: Commands,
 ) {
-    let now = pacer.now();
+    let now = clock.as_deref().map_or_else(Instant::now, |c| c.now());
     let bootstrap = bootstraps.iter().next();
     let persisted = bootstrap.and_then(|bootstrap| bootstrap.persisted_enabled);
     let devices = bootstrap

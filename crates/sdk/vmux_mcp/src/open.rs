@@ -10,7 +10,8 @@ use vmux_ecs::{
     OperationTarget, PageMetadata, PageOpenRequest, PageOpenTarget, UiEvent,
 };
 use vmux_job::{
-    BlockingSubmit, BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskRunning, JobSet, Lane,
+    BlockingRuntime, BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskRunning,
+    BlockingTaskSpawned, CancelToken, JobSet, Lane,
 };
 
 use crate::presentation::State;
@@ -198,7 +199,8 @@ fn submit_create_empty_file(
             Without<BlockingTaskRunning<CreateEmptyFileOutcome>>,
         ),
     >,
-    mut submit: BlockingSubmit,
+    runtime: Res<BlockingRuntime>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, job, state, policy, admitted) in &pending {
@@ -210,36 +212,45 @@ fn submit_create_empty_file(
             continue;
         }
         let job = job.clone();
-        if submit.spawn_with_cancel(entity, Lane::Short, move |cancel| {
-            let result = (|| {
-                if cancel.is_canceled() {
-                    return Err("file creation canceled".into());
-                }
-                if !job.path.is_absolute() {
-                    return Err("file creation requires an absolute path".into());
-                }
-                let parent = job.path.parent().ok_or("file path has no parent")?;
-                crate::storage::LocalFs::create_dir_all(parent)
-                    .map_err(|error| error.to_string())?;
-                if cancel.is_canceled() {
-                    return Err("file creation canceled".into());
-                }
-                match crate::storage::LocalFs::create_new_file(&job.path) {
-                    Ok(mut file) => {
-                        if !job.initial.is_empty() {
-                            file.write_all(&job.initial)
-                                .map_err(|error| error.to_string())?;
+        if BlockingTaskSpawned::from((
+            &*runtime,
+            wake.as_deref(),
+            &mut commands,
+            entity,
+            Lane::Short,
+            move |cancel: CancelToken| {
+                let result = (|| {
+                    if cancel.is_canceled() {
+                        return Err("file creation canceled".into());
+                    }
+                    if !job.path.is_absolute() {
+                        return Err("file creation requires an absolute path".into());
+                    }
+                    let parent = job.path.parent().ok_or("file path has no parent")?;
+                    crate::storage::LocalFs::create_dir_all(parent)
+                        .map_err(|error| error.to_string())?;
+                    if cancel.is_canceled() {
+                        return Err("file creation canceled".into());
+                    }
+                    match crate::storage::LocalFs::create_new_file(&job.path) {
+                        Ok(mut file) => {
+                            if !job.initial.is_empty() {
+                                file.write_all(&job.initial)
+                                    .map_err(|error| error.to_string())?;
+                            }
+                            Ok(PathChanged(true))
                         }
-                        Ok(PathChanged(true))
+                        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+                            Ok(PathChanged(false))
+                        }
+                        Err(error) => Err(error.to_string()),
                     }
-                    Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
-                        Ok(PathChanged(false))
-                    }
-                    Err(error) => Err(error.to_string()),
-                }
-            })();
-            CreateEmptyFileOutcome(result)
-        }) {
+                })();
+                CreateEmptyFileOutcome(result)
+            },
+        ))
+        .0
+        {
             commands
                 .entity(entity)
                 .try_remove::<CreateEmptyFile>()

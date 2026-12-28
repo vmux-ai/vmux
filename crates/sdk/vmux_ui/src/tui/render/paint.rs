@@ -1,117 +1,110 @@
-use bevy_ecs::prelude::{Entity, Query, ResMut, With};
-use bevy_ecs::system::SystemParam;
+use bevy_ecs::prelude::{Entity, Query};
 use dioxus_core::ElementId;
 use unicode_segmentation::UnicodeSegmentation;
-use vmux_ecs::KeyboardOwner;
 use vmux_flex::ComputedNode;
 
 use crate::tui::dom::{TuiDomNode, TuiDomTree};
 use crate::tui::elements::NodeKind;
 use crate::tui::grid::{CellGrid, CellRect, GridLayout, HitRegion, TextCells, TuiHitMap};
 use crate::tui::style::{BorderStyle, CellStyle, Color, Overflow, TextWrap};
-use crate::tui::surface::TuiPage;
 
 use super::TuiNodeIndex;
 
-#[derive(SystemParam)]
-pub(super) struct TuiPainter<'w, 's> {
-    focused_pages: Query<'w, 's, Entity, (With<TuiPage>, With<KeyboardOwner>)>,
-    all_pages: Query<'w, 's, Entity, With<TuiPage>>,
-    computed: Query<'w, 's, &'static ComputedNode>,
-    pub(super) index: ResMut<'w, TuiNodeIndex>,
-}
+pub(super) struct PaintedTuiTree;
 
-impl TuiPainter<'_, '_> {
-    pub(super) fn active_page(&self) -> Option<Entity> {
-        self.focused_pages
-            .iter()
-            .next()
-            .or_else(|| self.all_pages.iter().next())
-    }
-
-    pub(super) fn paint_subtree(
-        &self,
-        (page, focused, tick): (Entity, Option<ElementId>, u64),
-        tree: &TuiDomTree,
-        element: ElementId,
-        (scroll_offset, clip, inherited, base_z): ((i32, i32), CellRect, CellStyle, i32),
-        (grid, hits): (&mut CellGrid, &mut TuiHitMap),
-    ) {
-        let Some(node) = tree.node(element) else {
-            return;
-        };
-        if node.placeholder || node.spec.style.display == vmux_flex::Display::None {
-            return;
-        }
-        let Some(entity) = self.index.entities.get(&(page, element)).copied() else {
-            return;
-        };
-        let Ok(layout) = self.computed.get(entity) else {
-            return;
-        };
-        let raw = CellRect::from_computed(layout);
-        let (left, top) = (
-            i32::from(raw.x) - scroll_offset.0,
-            i32::from(raw.y) - scroll_offset.1,
-        );
-        let (right, bottom) = (left + i32::from(raw.width), top + i32::from(raw.height));
-        let bounds = (left, top, right, bottom);
-        let rect = CellRect::from_signed_bounds(left, top, right, bottom);
-        let z_index = base_z.saturating_add(node.spec.style.z_index);
-        let style = node.spec.style.cell.merge(inherited);
-
-        if matches!(node.spec.kind, NodeKind::Modal { backdrop: true }) {
-            BoxPainter(clip).dim_backdrop(grid);
-        }
-
-        let visible = rect.intersect(clip);
-        if right > 0 && bottom > 0 && !visible.is_empty() {
-            if style.bg != Color::Reset || matches!(node.spec.kind, NodeKind::Modal { .. }) {
-                BoxPainter(clip).fill_rect(grid, rect, style);
+impl
+    From<(
+        &TuiNodeIndex,
+        &Query<'_, '_, &ComputedNode>,
+        (Entity, Option<ElementId>, u64),
+        &TuiDomTree,
+        CellRect,
+        (&mut CellGrid, &mut TuiHitMap),
+    )> for PaintedTuiTree
+{
+    fn from(
+        (index, computed, (page, focused, tick), tree, root_clip, (grid, hits)): (
+            &TuiNodeIndex,
+            &Query<'_, '_, &ComputedNode>,
+            (Entity, Option<ElementId>, u64),
+            &TuiDomTree,
+            CellRect,
+            (&mut CellGrid, &mut TuiHitMap),
+        ),
+    ) -> Self {
+        let mut stack = vec![(ElementId(0), (0, 0), root_clip, CellStyle::default(), 0i32)];
+        while let Some((element, scroll_offset, clip, inherited, base_z)) = stack.pop() {
+            let Some(node) = tree.node(element) else {
+                continue;
+            };
+            if node.placeholder || node.spec.style.display == vmux_flex::Display::None {
+                continue;
             }
-            BoxPainter(clip).draw_border(
-                grid,
-                bounds,
-                node.spec.style.border,
-                node.spec.style.border_color,
-                style.bg,
+            let Some(entity) = index.entities.get(&(page, element)).copied() else {
+                continue;
+            };
+            let Ok(layout) = computed.get(entity) else {
+                continue;
+            };
+            let raw = CellRect::from_computed(layout);
+            let (left, top) = (
+                i32::from(raw.x) - scroll_offset.0,
+                i32::from(raw.y) - scroll_offset.1,
             );
-            hits.regions.push(HitRegion {
-                element,
-                rect: visible,
-                z_index,
-                focusable: node.spec.focusable,
-                scrollable: matches!(node.spec.kind, NodeKind::ScrollView { .. }),
-            });
-            LeafPainter(node).paint(focused, tick, bounds, clip, style, grid);
-        }
+            let (right, bottom) = (left + i32::from(raw.width), top + i32::from(raw.height));
+            let bounds = (left, top, right, bottom);
+            let rect = CellRect::from_signed_bounds(left, top, right, bottom);
+            let z_index = base_z.saturating_add(node.spec.style.z_index);
+            let style = node.spec.style.cell.merge(inherited);
 
-        let inset = i32::from(node.spec.style.border.inset());
-        let child_clip = ChildClip(clip).resolve(node.spec.style.overflow, inset, bounds);
-        let next_scroll = match node.spec.kind {
-            NodeKind::ScrollView {
-                scroll_x, scroll_y, ..
-            } => {
-                let (sx, sy) = node.scroll_override.unwrap_or((scroll_x, scroll_y));
-                (
-                    scroll_offset.0 + i32::from(sx),
-                    scroll_offset.1 + i32::from(sy),
-                )
+            if matches!(node.spec.kind, NodeKind::Modal { backdrop: true }) {
+                BoxPainter(clip).dim_backdrop(grid);
             }
-            _ => scroll_offset,
-        };
 
-        let mut children = node.children.clone();
-        children.sort_by_key(|child| tree.node(*child).map_or(0, |n| n.spec.style.z_index));
-        for child in children {
-            self.paint_subtree(
-                (page, focused, tick),
-                tree,
-                child,
-                (next_scroll, child_clip, style, z_index),
-                (grid, hits),
-            );
+            let visible = rect.intersect(clip);
+            if right > 0 && bottom > 0 && !visible.is_empty() {
+                if style.bg != Color::Reset || matches!(node.spec.kind, NodeKind::Modal { .. }) {
+                    BoxPainter(clip).fill_rect(grid, rect, style);
+                }
+                BoxPainter(clip).draw_border(
+                    grid,
+                    bounds,
+                    node.spec.style.border,
+                    node.spec.style.border_color,
+                    style.bg,
+                );
+                hits.regions.push(HitRegion {
+                    element,
+                    rect: visible,
+                    z_index,
+                    focusable: node.spec.focusable,
+                    scrollable: matches!(node.spec.kind, NodeKind::ScrollView { .. }),
+                });
+                LeafPainter(node).paint(focused, tick, bounds, clip, style, grid);
+            }
+
+            let inset = i32::from(node.spec.style.border.inset());
+            let child_clip = ChildClip(clip).resolve(node.spec.style.overflow, inset, bounds);
+            let next_scroll = match node.spec.kind {
+                NodeKind::ScrollView {
+                    scroll_x, scroll_y, ..
+                } => {
+                    let (sx, sy) = node.scroll_override.unwrap_or((scroll_x, scroll_y));
+                    (
+                        scroll_offset.0 + i32::from(sx),
+                        scroll_offset.1 + i32::from(sy),
+                    )
+                }
+                _ => scroll_offset,
+            };
+
+            let mut children = node.children.clone();
+            children.sort_by_key(|child| tree.node(*child).map_or(0, |n| n.spec.style.z_index));
+            for child in children.into_iter().rev() {
+                stack.push((child, next_scroll, child_clip, style, z_index));
+            }
         }
+        Self
     }
 }
 

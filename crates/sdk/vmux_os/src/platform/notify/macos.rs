@@ -3,7 +3,7 @@ use std::process::Command;
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::{Operation, OperationState};
-use vmux_job::{BlockingSubmit, BlockingTaskRunning, JobSet, Lane};
+use vmux_job::{BlockingRuntime, BlockingTaskRunning, BlockingTaskSpawned, JobSet, JobWake, Lane};
 
 use crate::notify::dispatch::{DeliverNotificationJob, DeliveryOutcome};
 use crate::notify::model::NotificationUrgency;
@@ -29,7 +29,8 @@ fn submit(
             Without<BlockingTaskRunning<DeliveryOutcome>>,
         ),
     >,
-    mut submit: BlockingSubmit,
+    runtime: Res<BlockingRuntime>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, job, state) in &pending {
@@ -37,7 +38,7 @@ fn submit(
             continue;
         }
         let job = job.clone();
-        if submit.spawn(entity, Lane::Short, move || {
+        if BlockingTaskSpawned::from((&*runtime, wake.as_deref(), &mut commands, entity, Lane::Short, move |_| {
             let statement = match (&job.subtitle, job.silent, job.urgency) {
                 (Some(_), true, _) => {
                     "display notification (item 1 of argv) with title (item 2 of argv) subtitle (item 3 of argv)"
@@ -85,7 +86,7 @@ fn submit(
                 Err(error) => Err(format!("failed to invoke osascript: {error}")),
             };
             DeliveryOutcome(result)
-        }) {
+        })).0 {
             commands
                 .entity(entity)
                 .try_remove::<DeliverNotificationJob>()

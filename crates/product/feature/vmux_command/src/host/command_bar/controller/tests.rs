@@ -4,8 +4,9 @@ use crate::host::snapshot::{
     CommandBarWorkSnapshot,
 };
 use crate::{
-    CommandBarOpenProjection, CommandBarProjector, CommandDefinition, CommandInvocation,
-    CommandPlugin, LocalizedCommandName, ReadCommandRequests,
+    CommandBarContribution, CommandBarContributionFilter, CommandBarOpenProjection,
+    CommandDefinition, CommandInvocation, CommandPlugin, LocalizedCommandName,
+    ProjectedCommandBarOpen, ReadCommandRequests,
 };
 use bevy_ecs::schedule::{NodeId, Schedules, SystemSet};
 use bevy_ecs::system::RunSystemOnce;
@@ -87,20 +88,26 @@ fn build_payload_includes_commands_and_target() {
         mcp: None,
     });
     let payload = world
-        .run_system_once(|projector: CommandBarProjector| {
-            projector.project(CommandBarOpenProjection {
-                open_id: OpenId(7),
-                native_windowed: false,
-                context: Default::default(),
-                url: String::new(),
-                pages: Default::default(),
-                projects: Default::default(),
-                work: Default::default(),
-                locale: Locale::from("en-US"),
-                tabs: Vec::new(),
-                target: Some(OpenTarget::InPlace),
-            })
-        })
+        .run_system_once(
+            |contributions: Query<CommandBarContribution, CommandBarContributionFilter>| {
+                ProjectedCommandBarOpen::from((
+                    &contributions,
+                    CommandBarOpenProjection {
+                        open_id: OpenId(7),
+                        native_windowed: false,
+                        context: Default::default(),
+                        url: String::new(),
+                        pages: Default::default(),
+                        projects: Default::default(),
+                        work: Default::default(),
+                        locale: Locale::from("en-US"),
+                        tabs: Vec::new(),
+                        target: Some(OpenTarget::InPlace),
+                    },
+                ))
+                .0
+            },
+        )
         .expect("payload system runs");
     assert_eq!(payload.open_id, OpenId(7));
     assert_eq!(payload.target, Some(OpenTarget::InPlace));
@@ -973,26 +980,15 @@ fn command_bar_open_runs_after_tab_commands() {
 
 #[test]
 fn pending_reveal_is_active_only_with_real_open_id() {
-    assert!(
-        !PendingCommandBarReveal {
-            frames: 0,
-            open_id: OpenId::NONE,
-            payload: None,
-            started_at: None,
-            last_retry: None,
-        }
-        .open_id
-        .is_open()
-    );
-    assert!(
-        PendingCommandBarReveal {
-            frames: 0,
-            open_id: OpenId(7),
-            payload: None,
-            started_at: Some(Instant::now()),
-            last_retry: None,
-        }
-        .open_id
-        .is_open()
-    );
+    let mut reveal = PendingCommandBarReveal {
+        frames: 0,
+        open_id: OpenId::NONE,
+        payload: None,
+        started_at: None,
+        last_retry: None,
+    };
+    assert!(!reveal.open_id.is_open());
+    reveal.open_id = OpenId(7);
+    reveal.started_at = Some(Instant::now());
+    assert!(reveal.open_id.is_open());
 }

@@ -9,7 +9,8 @@ use uuid::Uuid;
 use vmux_ecs::record::Deleted;
 use vmux_ecs::{Operation, OperationBundle, OperationState, Revision, Uuid as Id, WakeOnAddPlugin};
 use vmux_job::{
-    BlockingSubmit, BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskRunning, JobSet, Lane,
+    BlockingRuntime, BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskRunning,
+    BlockingTaskSpawned, JobSet, JobWake, Lane,
 };
 #[cfg(test)]
 use vmux_test::Driver;
@@ -109,7 +110,8 @@ fn submit_load(
             Without<BlockingTaskRunning<LoadOutcome>>,
         ),
     >,
-    mut submit: BlockingSubmit,
+    runtime: Res<BlockingRuntime>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, job, parent, state) in &pending {
@@ -118,7 +120,7 @@ fn submit_load(
             continue;
         }
         let job = job.clone();
-        if submit.spawn(entity, Lane::Short, move || {
+        if BlockingTaskSpawned::from((&*runtime, wake.as_deref(), &mut commands, entity, Lane::Short, move |_| {
             let result = (|| -> Result<LoadedPage, String> {
                 let mut db = SyncDb(
                     Connection::open(job.data.join("accounts.sqlite"))
@@ -194,7 +196,7 @@ fn submit_load(
                 })
             })();
             LoadOutcome(Some(result))
-        }) {
+        })).0 {
             commands
                 .entity(entity)
                 .try_remove::<PendingLoad>()

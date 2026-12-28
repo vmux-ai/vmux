@@ -99,6 +99,7 @@ mod tests {
     use super::*;
     use http::RawHttpResponse;
     use job::{HttpExplorerOutcome, RawHttpOutput, SqlExplorerOutcome};
+    use vmux_job::{BlockingRuntime, BlockingTaskSpawned, JobWake};
 
     #[test]
     fn sql_driver_executes_sqlite_queries_and_returns_columns_and_rows() {
@@ -218,16 +219,30 @@ mod tests {
             ))
             .id();
         app.world_mut()
-            .run_system_once(move |mut submit: vmux_job::BlockingSubmit| {
-                let gate_worker = Arc::clone(&gate_for_system);
-                assert!(submit.spawn(task_entity, vmux_job::Lane::Process, move || {
-                    gate_worker.wait();
-                    HttpExplorerOutcome(Ok(RawHttpOutput {
-                        raw: "HTTP/1.1 200 OK\r\n\r\nok".into(),
-                        elapsed_ms: 1,
-                    }))
-                },));
-            })
+            .run_system_once(
+                move |runtime: Res<BlockingRuntime>,
+                      wake: Option<Res<JobWake>>,
+                      mut commands: Commands| {
+                    let gate_worker = Arc::clone(&gate_for_system);
+                    assert!(
+                        BlockingTaskSpawned::from((
+                            &*runtime,
+                            wake.as_deref(),
+                            &mut commands,
+                            task_entity,
+                            vmux_job::Lane::Process,
+                            move |_| {
+                                gate_worker.wait();
+                                HttpExplorerOutcome(Ok(RawHttpOutput {
+                                    raw: "HTTP/1.1 200 OK\r\n\r\nok".into(),
+                                    elapsed_ms: 1,
+                                }))
+                            }
+                        ))
+                        .0
+                    );
+                },
+            )
             .unwrap();
         app.update();
         assert!(app.world().get::<HttpExplorerState>(page).unwrap().loading);

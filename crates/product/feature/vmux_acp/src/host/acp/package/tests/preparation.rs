@@ -450,20 +450,32 @@ fn canceled_download_keeps_its_staging_and_lease_until_native_io_drains() {
         let hold_rx = std::sync::Arc::new(std::sync::Mutex::new(native_wait));
         bevy_ecs::system::RunSystemOnce::run_system_once(
             fixture.app.world_mut(),
-            move |mut submit: BlockingSubmit| {
+            move |runtime: Res<BlockingRuntime>,
+                  wake: Option<Res<JobWake>>,
+                  mut commands: Commands| {
                 let lease = lease.clone();
                 let started = native_started.clone();
                 let hold_rx = std::sync::Arc::clone(&hold_rx);
-                assert!(submit.spawn(op, Lane::Short, move || {
-                    let _staging = lease;
-                    started.send(()).unwrap();
-                    hold_rx
-                        .lock()
-                        .unwrap()
-                        .recv_timeout(std::time::Duration::from_secs(10))
-                        .unwrap();
-                    HeldOutcome
-                }));
+                assert!(
+                    BlockingTaskSpawned::from((
+                        &*runtime,
+                        wake.as_deref(),
+                        &mut commands,
+                        op,
+                        Lane::Short,
+                        move |_| {
+                            let _staging = lease;
+                            started.send(()).unwrap();
+                            hold_rx
+                                .lock()
+                                .unwrap()
+                                .recv_timeout(std::time::Duration::from_secs(10))
+                                .unwrap();
+                            HeldOutcome
+                        }
+                    ))
+                    .0
+                );
             },
         )
         .unwrap();

@@ -32,8 +32,8 @@ pub use store::StorePlugin;
 pub use ticket::{StoreScope, StoreTicket, StoreTicketClock};
 pub use track::TrackDomainPlugin;
 pub use validate::{
-    ReflectStoreValidator, RestoreValidationError, RestoreValidator, RestoreValidatorKind,
-    StoreValidator, StoreValidatorPlugin, StoreValidators, ValidatedRestore,
+    ReflectStoreValidator, RejectedValidator, RestoreValidationError, RestoreValidator,
+    RestoreValidatorKind, StoreValidator, StoreValidatorPlugin, ValidatedRestore,
 };
 
 mod autosave;

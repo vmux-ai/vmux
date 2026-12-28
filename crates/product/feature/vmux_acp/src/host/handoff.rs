@@ -11,7 +11,8 @@ use vmux_contract::session::surface::{
 };
 use vmux_ecs::{CascadeRemovePlugin, Operation, OperationBundle, OperationState};
 use vmux_job::{
-    BlockingSubmit, BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskRunning, JobSet, Lane,
+    BlockingRuntime, BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskRunning,
+    BlockingTaskSpawned, CancelToken, JobSet, JobWake, Lane,
 };
 use vmux_path::{BoundedFile, DirectoryTreeCreated};
 
@@ -137,7 +138,8 @@ fn submit_load(
             Without<BlockingTaskRunning<LoadHandoffOutcome>>,
         ),
     >,
-    mut submit: BlockingSubmit,
+    runtime: Res<BlockingRuntime>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, request, state) in &pending {
@@ -145,16 +147,25 @@ fn submit_load(
             continue;
         }
         let path = request.0.clone();
-        if submit.spawn_with_cancel(entity, Lane::Short, move |cancel| {
-            let record = if cancel.is_canceled() {
-                None
-            } else {
-                BoundedFile::read_regular(&path, HandoffRecord::LIMIT as u64)
-                    .ok()
-                    .and_then(|bytes| HandoffRecord::try_from(bytes.as_slice()).ok())
-            };
-            LoadHandoffOutcome(record)
-        }) {
+        if BlockingTaskSpawned::from((
+            &*runtime,
+            wake.as_deref(),
+            &mut commands,
+            entity,
+            Lane::Short,
+            move |cancel: CancelToken| {
+                let record = if cancel.is_canceled() {
+                    None
+                } else {
+                    BoundedFile::read_regular(&path, HandoffRecord::LIMIT as u64)
+                        .ok()
+                        .and_then(|bytes| HandoffRecord::try_from(bytes.as_slice()).ok())
+                };
+                LoadHandoffOutcome(record)
+            },
+        ))
+        .0
+        {
             commands
                 .entity(entity)
                 .try_remove::<PendingLoadHandoff>()
@@ -171,7 +182,8 @@ fn submit_save(
             Without<BlockingTaskRunning<SaveHandoffOutcome>>,
         ),
     >,
-    mut submit: BlockingSubmit,
+    runtime: Res<BlockingRuntime>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, request, state) in &pending {
@@ -180,24 +192,33 @@ fn submit_save(
         }
         let path = request.path.clone();
         let bytes = request.bytes.clone();
-        if submit.spawn_with_cancel(entity, Lane::Short, move |cancel| {
-            let outcome = if cancel.is_canceled() {
-                Err("handoff write canceled".into())
-            } else {
-                (|| -> Result<(), String> {
-                    let parent = path
-                        .parent()
-                        .ok_or_else(|| format!("invalid handoff path {}", path.display()))?;
-                    DirectoryTreeCreated::try_from(parent).map_err(|error| {
-                        format!("create handoff directory {}: {error}", parent.display())
-                    })?;
-                    vmux_path::AtomicFile::write(&path, &bytes).map_err(|error| {
-                        format!("write handoff record {}: {error}", path.display())
-                    })
-                })()
-            };
-            SaveHandoffOutcome(outcome)
-        }) {
+        if BlockingTaskSpawned::from((
+            &*runtime,
+            wake.as_deref(),
+            &mut commands,
+            entity,
+            Lane::Short,
+            move |cancel: CancelToken| {
+                let outcome = if cancel.is_canceled() {
+                    Err("handoff write canceled".into())
+                } else {
+                    (|| -> Result<(), String> {
+                        let parent = path
+                            .parent()
+                            .ok_or_else(|| format!("invalid handoff path {}", path.display()))?;
+                        DirectoryTreeCreated::try_from(parent).map_err(|error| {
+                            format!("create handoff directory {}: {error}", parent.display())
+                        })?;
+                        vmux_path::AtomicFile::write(&path, &bytes).map_err(|error| {
+                            format!("write handoff record {}: {error}", path.display())
+                        })
+                    })()
+                };
+                SaveHandoffOutcome(outcome)
+            },
+        ))
+        .0
+        {
             commands
                 .entity(entity)
                 .try_remove::<PendingSaveHandoff>()

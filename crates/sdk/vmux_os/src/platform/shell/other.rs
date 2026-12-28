@@ -1,7 +1,7 @@
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::OperationState;
-use vmux_job::{BlockingSubmit, JobSet, Lane};
+use vmux_job::{BlockingRuntime, BlockingTaskSpawned, JobSet, JobWake, Lane};
 
 use super::IdleShellOperation;
 use crate::shell::{
@@ -21,7 +21,8 @@ impl Plugin for FallbackShellPlatformPlugin {
 
 fn submit_open_external(
     pending: Query<(Entity, &PendingOpenExternal, &OperationState), IdleShellOperation>,
-    mut submit: BlockingSubmit,
+    runtime: Res<BlockingRuntime>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, request, state) in &pending {
@@ -31,19 +32,28 @@ fn submit_open_external(
         let _ = &request.url;
         let dry_run = request.dry_run;
         let forced_error = request.forced_error.clone();
-        if submit.spawn(entity, Lane::Short, move || {
-            let outcome = if dry_run {
-                match forced_error {
-                    Some(error) => Err(error),
-                    None => Ok(()),
-                }
-            } else {
-                Err(ShellError::UnsupportedPlatform {
-                    operation: "open_external".to_string(),
-                })
-            };
-            ShellTaskOutcome(outcome)
-        }) {
+        if BlockingTaskSpawned::from((
+            &*runtime,
+            wake.as_deref(),
+            &mut commands,
+            entity,
+            Lane::Short,
+            move |_| {
+                let outcome = if dry_run {
+                    match forced_error {
+                        Some(error) => Err(error),
+                        None => Ok(()),
+                    }
+                } else {
+                    Err(ShellError::UnsupportedPlatform {
+                        operation: "open_external".to_string(),
+                    })
+                };
+                ShellTaskOutcome(outcome)
+            },
+        ))
+        .0
+        {
             commands
                 .entity(entity)
                 .try_remove::<PendingOpenExternal>()
@@ -54,7 +64,8 @@ fn submit_open_external(
 
 fn submit_reveal_path(
     pending: Query<(Entity, &PendingRevealPath, &OperationState), IdleShellOperation>,
-    mut submit: BlockingSubmit,
+    runtime: Res<BlockingRuntime>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, request, state) in &pending {
@@ -64,19 +75,28 @@ fn submit_reveal_path(
         let _ = &request.path;
         let dry_run = request.dry_run;
         let forced_error = request.forced_error.clone();
-        if submit.spawn(entity, Lane::Short, move || {
-            let outcome = if dry_run {
-                match forced_error {
-                    Some(error) => Err(error),
-                    None => Ok(()),
-                }
-            } else {
-                Err(ShellError::UnsupportedPlatform {
-                    operation: "reveal_path".to_string(),
-                })
-            };
-            ShellTaskOutcome(outcome)
-        }) {
+        if BlockingTaskSpawned::from((
+            &*runtime,
+            wake.as_deref(),
+            &mut commands,
+            entity,
+            Lane::Short,
+            move |_| {
+                let outcome = if dry_run {
+                    match forced_error {
+                        Some(error) => Err(error),
+                        None => Ok(()),
+                    }
+                } else {
+                    Err(ShellError::UnsupportedPlatform {
+                        operation: "reveal_path".to_string(),
+                    })
+                };
+                ShellTaskOutcome(outcome)
+            },
+        ))
+        .0
+        {
             commands
                 .entity(entity)
                 .try_remove::<PendingRevealPath>()
@@ -87,7 +107,8 @@ fn submit_reveal_path(
 
 fn submit_trash_path(
     pending: Query<(Entity, &PendingTrashPath, &OperationState), IdleShellOperation>,
-    mut submit: BlockingSubmit,
+    runtime: Res<BlockingRuntime>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, request, state) in &pending {
@@ -97,19 +118,28 @@ fn submit_trash_path(
         let _ = &request.path;
         let dry_run = request.dry_run;
         let forced_error = request.forced_error.clone();
-        if submit.spawn(entity, Lane::Short, move || {
-            let outcome = if dry_run {
-                match forced_error {
-                    Some(error) => Err(error),
-                    None => Ok(()),
-                }
-            } else {
-                Err(ShellError::UnsupportedPlatform {
-                    operation: "trash_path".to_string(),
-                })
-            };
-            ShellTaskOutcome(outcome)
-        }) {
+        if BlockingTaskSpawned::from((
+            &*runtime,
+            wake.as_deref(),
+            &mut commands,
+            entity,
+            Lane::Short,
+            move |_| {
+                let outcome = if dry_run {
+                    match forced_error {
+                        Some(error) => Err(error),
+                        None => Ok(()),
+                    }
+                } else {
+                    Err(ShellError::UnsupportedPlatform {
+                        operation: "trash_path".to_string(),
+                    })
+                };
+                ShellTaskOutcome(outcome)
+            },
+        ))
+        .0
+        {
             commands
                 .entity(entity)
                 .try_remove::<PendingTrashPath>()

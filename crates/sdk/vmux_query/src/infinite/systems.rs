@@ -5,7 +5,9 @@ use std::marker::PhantomData;
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::{Active, Operation, OperationBundle, OperationState};
-use vmux_job::{BlockingSubmit, BlockingTaskPlugin, BlockingTaskRunning, JobSet};
+use vmux_job::{
+    BlockingRuntime, BlockingTaskPlugin, BlockingTaskRunning, BlockingTaskSpawned, JobSet, JobWake,
+};
 use vmux_time::{Clock, Deadline};
 
 use crate::{
@@ -70,14 +72,15 @@ where
         Self::new(fetch_page)
     }
 
-    pub fn with_policy(mut self, policy: Policy) -> Self {
-        self.policy = policy;
-        self
+    pub fn with_policy(self, policy: Policy) -> Self {
+        Self { policy, ..self }
     }
 
-    pub fn with_tags(mut self, tags: fn(&K) -> Vec<String>) -> Self {
-        self.tags = Some(tags);
-        self
+    pub fn with_tags(self, tags: fn(&K) -> Vec<String>) -> Self {
+        Self {
+            tags: Some(tags),
+            ..self
+        }
     }
 
     fn configure(&self, app: &mut App) {
@@ -85,9 +88,9 @@ where
         if existing.iter(app.world()).next().is_some() {
             return;
         }
-        let (fetch_page, policy) = (self.fetch_page, self.policy);
+        let fetch_page = self.fetch_page;
         let defaults = InfiniteQueryDefaults::<Q> {
-            policy,
+            policy: self.policy,
             marker: PhantomData,
         };
         app.world_mut()
@@ -102,42 +105,42 @@ where
         .add_systems(
             Update,
             (
-                fetch_initial::<Q, K, C, P, E>,
-                fetch_next::<Q, K, C, P, E>,
-                fetch_previous::<Q, K, C, P, E>,
-            )
-                .chain()
-                .in_set(QuerySet::Dispatch),
-        )
-        .add_systems(
-            Update,
-            (move |pending: Query<
-                (Entity, &PendingInfiniteFetch<Q, K, C>, &OperationState),
                 (
-                    With<Operation>,
-                    Without<BlockingTaskRunning<InfiniteTaskOutcome<Q, P, C, E>>>,
-                ),
-            >,
-                   mut submit: BlockingSubmit,
-                   mut commands: Commands| {
-                for (entity, request, state) in &pending {
-                    if !matches!(state, OperationState::Pending | OperationState::Running) {
-                        continue;
+                    fetch_initial::<Q, K, C, P, E>,
+                    fetch_next::<Q, K, C, P, E>,
+                    fetch_previous::<Q, K, C, P, E>,
+                )
+                    .chain()
+                    .in_set(QuerySet::Dispatch),
+                (move |pending: Query<
+                    (Entity, &PendingInfiniteFetch<Q, K, C>, &OperationState),
+                    (
+                        With<Operation>,
+                        Without<BlockingTaskRunning<InfiniteTaskOutcome<Q, P, C, E>>>,
+                    ),
+                >,
+                       rt: Res<BlockingRuntime>,
+                       wake: Option<Res<JobWake>>,
+                       mut cmd: Commands| {
+                    for (entity, req, state) in &pending {
+                        if !matches!(state, OperationState::Pending | OperationState::Running) {
+                            continue;
+                        }
+                        let (key, cursor) = (req.key.clone(), req.cursor.clone());
+                        let work = move |_| InfiniteTaskOutcome::<Q, P, C, E> {
+                            result: fetch_page(key, cursor),
+                            marker: PhantomData,
+                        };
+                        let args = (&*rt, wake.as_deref(), &mut cmd, entity, req.lane, work);
+                        if BlockingTaskSpawned::from(args).0 {
+                            cmd.entity(entity)
+                                .try_remove::<PendingInfiniteFetch<Q, K, C>>()
+                                .try_insert(OperationState::Running);
+                        }
                     }
-                    let (key, cursor) = (request.key.clone(), request.cursor.clone());
-                    let task = move || InfiniteTaskOutcome::<Q, P, C, E> {
-                        result: fetch_page(key, cursor),
-                        marker: PhantomData,
-                    };
-                    if submit.spawn(entity, request.lane, task) {
-                        commands
-                            .entity(entity)
-                            .try_remove::<PendingInfiniteFetch<Q, K, C>>()
-                            .try_insert(OperationState::Running);
-                    }
-                }
-            })
-            .in_set(JobSet::Submit),
+                })
+                .in_set(JobSet::Submit),
+            ),
         );
         if let Some(extract_tags) = self.tags {
             app.add_systems(

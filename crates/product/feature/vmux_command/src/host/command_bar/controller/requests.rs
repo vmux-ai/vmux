@@ -16,8 +16,8 @@ use crate::host::snapshot::{
     CommandBarWorkSnapshot,
 };
 use crate::{
-    CommandBarOpenProjection, CommandBarOpenRequest, CommandBarProjector, CommandInvocation,
-    ResolvedLocale,
+    CommandBarContribution, CommandBarContributionFilter, CommandBarOpenProjection,
+    CommandBarOpenRequest, CommandInvocation, ProjectedCommandBarOpen, ResolvedLocale,
 };
 
 pub(super) struct RequestsPlugin;
@@ -196,7 +196,7 @@ fn project_open(
     context: Query<&CommandBarContextSnapshot>,
     pages: Query<&CommandBarPagesSnapshot>,
     work: Query<&CommandBarWorkSnapshot>,
-    projector: CommandBarProjector,
+    contributions: Query<CommandBarContribution, CommandBarContributionFilter>,
     locales: Query<&ResolvedLocale>,
     mut commands: Commands,
 ) {
@@ -209,18 +209,22 @@ fn project_open(
     let target = event.replace_active_stack.then_some(OpenTarget::InPlace);
     static NEXT_OPEN_ID: AtomicU64 = AtomicU64::new(1);
     let next_id = NEXT_OPEN_ID.fetch_add(1, Ordering::Relaxed).max(1);
-    let mut payload = projector.project(CommandBarOpenProjection {
-        open_id: OpenId(next_id),
-        native_windowed: false,
-        context: context.iter().next().cloned().unwrap_or_default(),
-        url: event.url.clone(),
-        pages: pages.iter().next().cloned().unwrap_or_default(),
-        projects: projects.iter().next().cloned().unwrap_or_default(),
-        work: work.iter().next().cloned().unwrap_or_default(),
-        locale,
-        tabs: event.tabs.clone(),
-        target,
-    });
+    let mut payload = ProjectedCommandBarOpen::from((
+        &contributions,
+        CommandBarOpenProjection {
+            open_id: OpenId(next_id),
+            native_windowed: false,
+            context: context.iter().next().cloned().unwrap_or_default(),
+            url: event.url.clone(),
+            pages: pages.iter().next().cloned().unwrap_or_default(),
+            projects: projects.iter().next().cloned().unwrap_or_default(),
+            work: work.iter().next().cloned().unwrap_or_default(),
+            locale,
+            tabs: event.tabs.clone(),
+            target,
+        },
+    ))
+    .0;
     payload.picker.clone_from(&event.picker);
     payload.picker_label.clone_from(&event.picker_label);
     payload

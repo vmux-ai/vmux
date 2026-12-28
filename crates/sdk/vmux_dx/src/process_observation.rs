@@ -6,7 +6,10 @@ use bevy_app::{App, PreUpdate, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::{JobWake, OperationBundle, OperationState, Ready};
 use vmux_job::JobSet;
-use vmux_job::{BlockingSubmit, BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskRunning, Lane};
+use vmux_job::{
+    BlockingRuntime, BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskRunning,
+    BlockingTaskSpawned, CancelToken, Lane,
+};
 
 use crate::debug::jobs::{Flight, FlightPending, Guard};
 use crate::execution::Failure;
@@ -145,7 +148,7 @@ fn submit(
     requests: Query<&Spec, Without<Failed>>,
     loans: Query<&Lease>,
     wake: Res<JobWake>,
-    mut submit: BlockingSubmit,
+    runtime: Res<BlockingRuntime>,
     mut commands: Commands,
 ) {
     for (entity, owner, read, parent) in &pending {
@@ -165,10 +168,19 @@ fn submit(
         let complete = Arc::new(AtomicBool::new(false));
         let flight = Flight(complete.clone());
         let guard = Arc::new(Guard::new(loan, Vec::new(), complete, wake.0.clone(), None));
-        if submit.spawn_with_cancel(entity, Lane::Process, move |cancel| ReadOutcome {
-            result: Payload::<Output>::try_from((capture, cancel)).map(|value| value.0),
-            _guard: guard,
-        }) {
+        if BlockingTaskSpawned::from((
+            &*runtime,
+            Some(&*wake),
+            &mut commands,
+            entity,
+            Lane::Process,
+            move |cancel: CancelToken| ReadOutcome {
+                result: Payload::<Output>::try_from((capture, cancel)).map(|value| value.0),
+                _guard: guard,
+            },
+        ))
+        .0
+        {
             commands.entity(entity).insert((
                 Submitted,
                 SubmittedParent(parent.parent()),

@@ -3,7 +3,8 @@ use std::os::unix::process::ExitStatusExt;
 
 use bevy_app::prelude::{App, Plugin, Update};
 use bevy_ecs::prelude::{Commands, Entity, Query, Res, Resource};
-use vmux_ecs::{EntityTarget, OperationRetained, OperationState};
+use vmux_ecs::{EntityTarget, JobWake, OperationRetained, OperationState};
+use vmux_job::{BlockingRuntime, BlockingTaskSpawned};
 
 use super::super::*;
 use crate::catalog::Catalog;
@@ -35,34 +36,46 @@ impl Plugin for ImportProcessPlugin {
 fn intercept_process(
     requests: Query<(Entity, &crate::io::Execute)>,
     process: Res<ImportProcess>,
-    mut submit: vmux_job::BlockingSubmit,
+    runtime: Res<BlockingRuntime>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, request) in &requests {
         assert_eq!(request.program, "npm");
         let root = process.root.clone();
-        if submit.spawn(entity, vmux_job::Lane::Short, move || {
-            std::fs::write(root.join("started"), "").unwrap();
-            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-            while root.join("hold").exists() {
-                assert!(
-                    std::time::Instant::now() < deadline,
-                    "import fixture was not released"
-                );
-                std::thread::sleep(std::time::Duration::from_millis(2));
-            }
-            if root.join("fail").exists() {
-                return crate::io::ExecuteOutcome(Err("fixture provider refused the scan".into()));
-            }
-            let stdout = std::fs::read(root.join("output.json")).unwrap();
-            crate::io::ExecuteOutcome(Ok(Some(crate::process::ProcessOutput(
-                std::process::Output {
-                    status: std::process::ExitStatus::from_raw(0),
-                    stdout,
-                    stderr: Vec::new(),
-                },
-            ))))
-        }) {
+        if BlockingTaskSpawned::from((
+            &*runtime,
+            wake.as_deref(),
+            &mut commands,
+            entity,
+            vmux_job::Lane::Short,
+            move |_| {
+                std::fs::write(root.join("started"), "").unwrap();
+                let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+                while root.join("hold").exists() {
+                    assert!(
+                        std::time::Instant::now() < deadline,
+                        "import fixture was not released"
+                    );
+                    std::thread::sleep(std::time::Duration::from_millis(2));
+                }
+                if root.join("fail").exists() {
+                    return crate::io::ExecuteOutcome(Err(
+                        "fixture provider refused the scan".into()
+                    ));
+                }
+                let stdout = std::fs::read(root.join("output.json")).unwrap();
+                crate::io::ExecuteOutcome(Ok(Some(crate::process::ProcessOutput(
+                    std::process::Output {
+                        status: std::process::ExitStatus::from_raw(0),
+                        stdout,
+                        stderr: Vec::new(),
+                    },
+                ))))
+            },
+        ))
+        .0
+        {
             commands
                 .entity(entity)
                 .remove::<crate::io::Execute>()

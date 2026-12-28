@@ -10,7 +10,7 @@ use vmux_contract::session::{
 };
 use vmux_ecs::page::PageReady;
 use vmux_ecs::{CreatedAt, EntityTarget, Loading, SessionSet};
-use vmux_job::{BlockingSubmit, BlockingTaskPlugin, Lane};
+use vmux_job::{BlockingRuntime, BlockingTaskAttempt, BlockingTaskPlugin, JobWake, Lane};
 
 pub(super) use self::jobs::{ConversationBeforeJob, ConversationReadJob};
 use super::state::{
@@ -172,8 +172,9 @@ fn start_reads(
         ),
     >,
     versions: HistoryVersions,
+    runtime: Res<BlockingRuntime>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
-    mut submit: BlockingSubmit,
 ) {
     let mut visible = HashSet::new();
     for view in &views {
@@ -213,8 +214,13 @@ fn start_reads(
         };
         let path = file.0.clone();
         let operation = commands.spawn_empty().id();
-        if submit
-            .try_spawn(operation, Lane::Long, move || {
+        if BlockingTaskAttempt::try_from((
+            &*runtime,
+            wake.as_deref(),
+            &mut commands,
+            operation,
+            Lane::Long,
+            move |_| {
                 ConversationReadOutcome(Some(super::conversation::ReadResult::try_from(
                     ConversationBeforeJob {
                         source,
@@ -223,8 +229,9 @@ fn start_reads(
                         known,
                     },
                 )))
-            })
-            .is_err()
+            },
+        ))
+        .is_err()
         {
             commands.entity(operation).despawn();
             if (window.generation, window.request_id) == (page.generation, page.request_id) {

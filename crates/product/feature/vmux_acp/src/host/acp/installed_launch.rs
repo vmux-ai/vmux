@@ -3,7 +3,8 @@ use bevy_ecs::prelude::*;
 use vmux_contract::session::provider::Read as CatalogRead;
 use vmux_ecs::{Operation, OperationState, OperationTarget};
 use vmux_job::{
-    BlockingSubmit, BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskRunning, JobSet, Lane,
+    BlockingRuntime, BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskRunning,
+    BlockingTaskSpawned, CancelToken, JobSet, JobWake, Lane,
 };
 use vmux_os::installer::store::Receipt;
 use vmux_tool::io::{WriteFile, WriteFileOutcome};
@@ -72,7 +73,8 @@ fn submit_environment(
             Without<BlockingTaskRunning<LoginEnvironmentOutcome>>,
         ),
     >,
-    mut submit: BlockingSubmit,
+    runtime: Res<BlockingRuntime>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, request, state) in &pending {
@@ -80,14 +82,26 @@ fn submit_environment(
             continue;
         }
         let shell = request.shell.clone();
-        if submit.spawn_with_cancel(entity, Lane::Process, move |cancel| {
-            let outcome = if cancel.is_canceled() {
-                Err("ACP catalog environment canceled".into())
-            } else {
-                Ok(vmux_process::LoginShellEnvironment::get_cancellable(&shell, &cancel).to_vec())
-            };
-            LoginEnvironmentOutcome(outcome)
-        }) {
+        if BlockingTaskSpawned::from((
+            &*runtime,
+            wake.as_deref(),
+            &mut commands,
+            entity,
+            Lane::Process,
+            move |cancel: CancelToken| {
+                let outcome = if cancel.is_canceled() {
+                    Err("ACP catalog environment canceled".into())
+                } else {
+                    Ok(
+                        vmux_process::LoginShellEnvironment::get_cancellable(&shell, &cancel)
+                            .to_vec(),
+                    )
+                };
+                LoginEnvironmentOutcome(outcome)
+            },
+        ))
+        .0
+        {
             commands
                 .entity(entity)
                 .try_remove::<PendingLoginEnvironment>()

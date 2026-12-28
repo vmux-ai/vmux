@@ -14,17 +14,18 @@ pub use calendar::{
 pub use clock::{Clock, ClockHandle};
 pub use deadline::{
     BackoffPolicy, Deadline, DeadlinePlugin, DeadlineReached, DeadlineScheduler,
-    DeadlineSchedulerHandle, DeadlineSet, DeadlineSync, Debounce, RetryBackoff,
+    DeadlineSchedulerHandle, DeadlineSet, Debounce, RetryBackoff,
 };
 pub use rate_limit::{
-    RateLimitDecision, RateLimitPlugin, RateLimitPolicy, RateLimiter, RateLimiters,
+    RateLimitBucketCount, RateLimitCleared, RateLimitDecision, RateLimitIdleEvicted,
+    RateLimitPlugin, RateLimitPolicy, RateLimitPolicyApplied, RateLimiter,
 };
 use scheduler::DeadlineSchedulerIndex;
 #[cfg(not(target_family = "wasm"))]
 pub use std::time::Instant;
 #[cfg(not(target_family = "wasm"))]
 pub(crate) use std::time::{SystemTime, UNIX_EPOCH};
-pub use throttle::{Pacer, Throttle, ThrottleDecision, ThrottlePolicy};
+pub use throttle::{Throttle, ThrottleDecision, ThrottlePolicy, TrailingThrottle};
 #[cfg(target_family = "wasm")]
 pub use web_time::Instant;
 #[cfg(target_family = "wasm")]

@@ -8,7 +8,9 @@ use bevy_ecs::lifecycle::HookContext;
 use bevy_ecs::prelude::*;
 use bevy_ecs::world::DeferredWorld;
 use vmux_ecs::{JobWake, OperationPolicy, OperationState};
-use vmux_job::{BlockingSubmit, BlockingTaskPlugin, JobSet, Lane};
+use vmux_job::{
+    BlockingRuntime, BlockingTaskPlugin, BlockingTaskSpawned, CancelToken, JobSet, Lane,
+};
 
 use super::{CleanupIoData, CleanupIoFilter, PendingIoData, PendingIoFilter};
 
@@ -77,7 +79,8 @@ pub struct ReadFileOutcome(pub Result<FileBytes, String>);
 
 fn submit_read_file(
     pending: Query<PendingIoData<ReadFile>, PendingIoFilter<ReadFileOutcome>>,
-    mut submit: BlockingSubmit,
+    runtime: Res<BlockingRuntime>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, job, state, policy, admitted) in &pending {
@@ -89,54 +92,63 @@ fn submit_read_file(
             continue;
         }
         let job = job.clone();
-        if submit.spawn_with_cancel(entity, Lane::Short, move |cancel| {
-            let result = (|| {
-                if cancel.is_canceled() {
-                    return Err("file read canceled".into());
-                }
-                let mut file = match crate::storage::IoFs::open_nonblock(&job.path) {
-                    Ok(file) => file,
-                    Err(error) if error.kind() == ErrorKind::NotFound => {
-                        return Ok(FileBytes(None));
-                    }
-                    Err(error) => return Err(error.to_string()),
-                };
-                let metadata = file.metadata().map_err(|error| error.to_string())?;
-                if !metadata.is_file() {
-                    return Err(format!(
-                        "file is not a regular file: {}",
-                        job.path.display()
-                    ));
-                }
-                let limit = job.limit.min(64 * 1024 * 1024);
-                if metadata.len() > limit as u64 {
-                    return Err(format!(
-                        "file exceeds {limit} bytes: {}",
-                        job.path.display()
-                    ));
-                }
-                let mut bytes = Vec::new();
-                let mut buffer = [0; 65536];
-                loop {
+        if BlockingTaskSpawned::from((
+            &*runtime,
+            wake.as_deref(),
+            &mut commands,
+            entity,
+            Lane::Short,
+            move |cancel: CancelToken| {
+                let result = (|| {
                     if cancel.is_canceled() {
                         return Err("file read canceled".into());
                     }
-                    let read = file.read(&mut buffer).map_err(|error| error.to_string())?;
-                    if read == 0 {
-                        break;
+                    let mut file = match crate::storage::IoFs::open_nonblock(&job.path) {
+                        Ok(file) => file,
+                        Err(error) if error.kind() == ErrorKind::NotFound => {
+                            return Ok(FileBytes(None));
+                        }
+                        Err(error) => return Err(error.to_string()),
+                    };
+                    let metadata = file.metadata().map_err(|error| error.to_string())?;
+                    if !metadata.is_file() {
+                        return Err(format!(
+                            "file is not a regular file: {}",
+                            job.path.display()
+                        ));
                     }
-                    if bytes.len().saturating_add(read) > limit {
+                    let limit = job.limit.min(64 * 1024 * 1024);
+                    if metadata.len() > limit as u64 {
                         return Err(format!(
                             "file exceeds {limit} bytes: {}",
                             job.path.display()
                         ));
                     }
-                    bytes.extend_from_slice(&buffer[..read]);
-                }
-                Ok(FileBytes(Some(bytes)))
-            })();
-            ReadFileOutcome(result)
-        }) {
+                    let mut bytes = Vec::new();
+                    let mut buffer = [0; 65536];
+                    loop {
+                        if cancel.is_canceled() {
+                            return Err("file read canceled".into());
+                        }
+                        let read = file.read(&mut buffer).map_err(|error| error.to_string())?;
+                        if read == 0 {
+                            break;
+                        }
+                        if bytes.len().saturating_add(read) > limit {
+                            return Err(format!(
+                                "file exceeds {limit} bytes: {}",
+                                job.path.display()
+                            ));
+                        }
+                        bytes.extend_from_slice(&buffer[..read]);
+                    }
+                    Ok(FileBytes(Some(bytes)))
+                })();
+                ReadFileOutcome(result)
+            },
+        ))
+        .0
+        {
             commands
                 .entity(entity)
                 .try_remove::<ReadFile>()
@@ -159,7 +171,8 @@ pub struct ReadDirectoryOutcome(pub Result<DirectoryEntries, String>);
 
 fn submit_read_directory(
     pending: Query<PendingIoData<ReadDirectory>, PendingIoFilter<ReadDirectoryOutcome>>,
-    mut submit: BlockingSubmit,
+    runtime: Res<BlockingRuntime>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, job, state, policy, admitted) in &pending {
@@ -171,55 +184,64 @@ fn submit_read_directory(
             continue;
         }
         let job = job.clone();
-        if submit.spawn_with_cancel(entity, Lane::Short, move |cancel| {
-            let result = (|| {
-                let directory = match crate::storage::IoFs::read_dir(&job.path) {
-                    Ok(directory) => directory,
-                    Err(error) if error.kind() == ErrorKind::NotFound => {
-                        return Ok(DirectoryEntries {
-                            exists: false,
-                            is_directory: false,
-                            entries: Vec::new(),
+        if BlockingTaskSpawned::from((
+            &*runtime,
+            wake.as_deref(),
+            &mut commands,
+            entity,
+            Lane::Short,
+            move |cancel: CancelToken| {
+                let result = (|| {
+                    let directory = match crate::storage::IoFs::read_dir(&job.path) {
+                        Ok(directory) => directory,
+                        Err(error) if error.kind() == ErrorKind::NotFound => {
+                            return Ok(DirectoryEntries {
+                                exists: false,
+                                is_directory: false,
+                                entries: Vec::new(),
+                            });
+                        }
+                        Err(error) if error.kind() == ErrorKind::NotADirectory => {
+                            return Ok(DirectoryEntries {
+                                exists: true,
+                                is_directory: false,
+                                entries: Vec::new(),
+                            });
+                        }
+                        Err(error) => return Err(error.to_string()),
+                    };
+                    let limit = job.limit.clamp(1, 100_000);
+                    let mut entries = Vec::new();
+                    for entry in directory {
+                        if cancel.is_canceled() {
+                            return Err("directory read canceled".into());
+                        }
+                        if entries.len() == limit {
+                            return Err(format!(
+                                "directory exceeds {limit} entries: {}",
+                                job.path.display()
+                            ));
+                        }
+                        let entry = entry.map_err(|error| error.to_string())?;
+                        entries.push(DirectoryEntry {
+                            path: entry.path(),
+                            name: entry.file_name(),
+                            file_type: DirectoryEntryType::from(
+                                entry.file_type().map_err(|error| error.to_string())?,
+                            ),
                         });
                     }
-                    Err(error) if error.kind() == ErrorKind::NotADirectory => {
-                        return Ok(DirectoryEntries {
-                            exists: true,
-                            is_directory: false,
-                            entries: Vec::new(),
-                        });
-                    }
-                    Err(error) => return Err(error.to_string()),
-                };
-                let limit = job.limit.clamp(1, 100_000);
-                let mut entries = Vec::new();
-                for entry in directory {
-                    if cancel.is_canceled() {
-                        return Err("directory read canceled".into());
-                    }
-                    if entries.len() == limit {
-                        return Err(format!(
-                            "directory exceeds {limit} entries: {}",
-                            job.path.display()
-                        ));
-                    }
-                    let entry = entry.map_err(|error| error.to_string())?;
-                    entries.push(DirectoryEntry {
-                        path: entry.path(),
-                        name: entry.file_name(),
-                        file_type: DirectoryEntryType::from(
-                            entry.file_type().map_err(|error| error.to_string())?,
-                        ),
-                    });
-                }
-                Ok(DirectoryEntries {
-                    exists: true,
-                    is_directory: true,
-                    entries,
-                })
-            })();
-            ReadDirectoryOutcome(result)
-        }) {
+                    Ok(DirectoryEntries {
+                        exists: true,
+                        is_directory: true,
+                        entries,
+                    })
+                })();
+                ReadDirectoryOutcome(result)
+            },
+        ))
+        .0
+        {
             commands
                 .entity(entity)
                 .try_remove::<ReadDirectory>()
@@ -270,7 +292,8 @@ pub struct WriteFileOutcome(pub Result<(), String>);
 
 fn submit_write_file(
     pending: Query<PendingIoData<WriteFile>, PendingIoFilter<WriteFileOutcome>>,
-    mut submit: BlockingSubmit,
+    runtime: Res<BlockingRuntime>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, job, state, policy, admitted) in &pending {
@@ -282,21 +305,30 @@ fn submit_write_file(
             continue;
         }
         let job = job.clone();
-        if submit.spawn_with_cancel(entity, Lane::Short, move |cancel| {
-            let result = if cancel.is_canceled() {
-                Err("file write canceled".into())
-            } else if job.bytes.len() > 64 * 1024 * 1024 {
-                Err("file write exceeds 67108864 bytes".into())
-            } else if let Some(parent) = job.path.parent()
-                && let Err(error) = crate::storage::IoFs::create_dir_all(parent)
-            {
-                Err(error.to_string())
-            } else {
-                vmux_path::AtomicFile::write(&job.path, &job.bytes)
-                    .map_err(|error| error.to_string())
-            };
-            WriteFileOutcome(result)
-        }) {
+        if BlockingTaskSpawned::from((
+            &*runtime,
+            wake.as_deref(),
+            &mut commands,
+            entity,
+            Lane::Short,
+            move |cancel: CancelToken| {
+                let result = if cancel.is_canceled() {
+                    Err("file write canceled".into())
+                } else if job.bytes.len() > 64 * 1024 * 1024 {
+                    Err("file write exceeds 67108864 bytes".into())
+                } else if let Some(parent) = job.path.parent()
+                    && let Err(error) = crate::storage::IoFs::create_dir_all(parent)
+                {
+                    Err(error.to_string())
+                } else {
+                    vmux_path::AtomicFile::write(&job.path, &job.bytes)
+                        .map_err(|error| error.to_string())
+                };
+                WriteFileOutcome(result)
+            },
+        ))
+        .0
+        {
             commands
                 .entity(entity)
                 .try_remove::<WriteFile>()
@@ -317,7 +349,8 @@ pub struct InspectLinkOutcome(pub Result<LinkFacts, String>);
 
 fn submit_inspect_link(
     pending: Query<PendingIoData<InspectLink>, PendingIoFilter<InspectLinkOutcome>>,
-    mut submit: BlockingSubmit,
+    runtime: Res<BlockingRuntime>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, job, state, policy, admitted) in &pending {
@@ -329,47 +362,56 @@ fn submit_inspect_link(
             continue;
         }
         let job = job.clone();
-        if submit.spawn_with_cancel(entity, Lane::Short, move |cancel| {
-            let result = (|| {
-                if cancel.is_canceled() {
-                    return Err("link inspection canceled".into());
-                }
-                let source = vmux_path::PathIdentity::resolve(&job.source)
-                    .as_path()
-                    .to_path_buf();
-                let metadata = match job.target.symlink_metadata() {
-                    Ok(metadata) => Some(metadata),
-                    Err(error) if error.kind() == ErrorKind::NotFound => None,
-                    Err(error) => return Err(error.to_string()),
-                };
-                let target_type = metadata.as_ref().map(|metadata| metadata.file_type());
-                let target = if target_type.is_some_and(|kind| kind.is_symlink()) {
-                    match crate::storage::IoFs::read_link(&job.target) {
-                        Ok(path) => {
-                            let path = if path.is_absolute() {
-                                path
-                            } else {
-                                job.target.parent().unwrap_or(Path::new("/")).join(path)
-                            };
-                            Some(
-                                vmux_path::PathIdentity::resolve(&path)
-                                    .as_path()
-                                    .to_path_buf(),
-                            )
-                        }
-                        Err(_) => None,
+        if BlockingTaskSpawned::from((
+            &*runtime,
+            wake.as_deref(),
+            &mut commands,
+            entity,
+            Lane::Short,
+            move |cancel: CancelToken| {
+                let result = (|| {
+                    if cancel.is_canceled() {
+                        return Err("link inspection canceled".into());
                     }
-                } else {
-                    None
-                };
-                Ok(LinkFacts {
-                    source,
-                    target_type,
-                    target,
-                })
-            })();
-            InspectLinkOutcome(result)
-        }) {
+                    let source = vmux_path::PathIdentity::resolve(&job.source)
+                        .as_path()
+                        .to_path_buf();
+                    let metadata = match job.target.symlink_metadata() {
+                        Ok(metadata) => Some(metadata),
+                        Err(error) if error.kind() == ErrorKind::NotFound => None,
+                        Err(error) => return Err(error.to_string()),
+                    };
+                    let target_type = metadata.as_ref().map(|metadata| metadata.file_type());
+                    let target = if target_type.is_some_and(|kind| kind.is_symlink()) {
+                        match crate::storage::IoFs::read_link(&job.target) {
+                            Ok(path) => {
+                                let path = if path.is_absolute() {
+                                    path
+                                } else {
+                                    job.target.parent().unwrap_or(Path::new("/")).join(path)
+                                };
+                                Some(
+                                    vmux_path::PathIdentity::resolve(&path)
+                                        .as_path()
+                                        .to_path_buf(),
+                                )
+                            }
+                            Err(_) => None,
+                        }
+                    } else {
+                        None
+                    };
+                    Ok(LinkFacts {
+                        source,
+                        target_type,
+                        target,
+                    })
+                })();
+                InspectLinkOutcome(result)
+            },
+        ))
+        .0
+        {
             commands
                 .entity(entity)
                 .try_remove::<InspectLink>()
@@ -396,7 +438,8 @@ pub struct FindExecutableOutcome(pub Result<ExecutableFacts, String>);
 
 fn submit_find_executable(
     pending: Query<PendingIoData<FindExecutable>, PendingIoFilter<FindExecutableOutcome>>,
-    mut submit: BlockingSubmit,
+    runtime: Res<BlockingRuntime>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, job, state, policy, admitted) in &pending {
@@ -408,21 +451,30 @@ fn submit_find_executable(
             continue;
         }
         let job = job.clone();
-        if submit.spawn_with_cancel(entity, Lane::Short, move |cancel| {
-            let result = if cancel.is_canceled() {
-                Err("executable lookup canceled".into())
-            } else {
-                let path =
-                    vmux_path::Executable::find(&job.command).map(vmux_path::Executable::into_path);
-                let explicit = job
-                    .explicit
-                    .as_ref()
-                    .and_then(|path| path.symlink_metadata().ok())
-                    .map(|metadata| metadata.file_type());
-                Ok(ExecutableFacts { path, explicit })
-            };
-            FindExecutableOutcome(result)
-        }) {
+        if BlockingTaskSpawned::from((
+            &*runtime,
+            wake.as_deref(),
+            &mut commands,
+            entity,
+            Lane::Short,
+            move |cancel: CancelToken| {
+                let result = if cancel.is_canceled() {
+                    Err("executable lookup canceled".into())
+                } else {
+                    let path = vmux_path::Executable::find(&job.command)
+                        .map(vmux_path::Executable::into_path);
+                    let explicit = job
+                        .explicit
+                        .as_ref()
+                        .and_then(|path| path.symlink_metadata().ok())
+                        .map(|metadata| metadata.file_type());
+                    Ok(ExecutableFacts { path, explicit })
+                };
+                FindExecutableOutcome(result)
+            },
+        ))
+        .0
+        {
             commands
                 .entity(entity)
                 .try_remove::<FindExecutable>()

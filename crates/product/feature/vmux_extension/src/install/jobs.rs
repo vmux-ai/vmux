@@ -4,7 +4,10 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_ecs::channel::{ChannelReceiver, ChannelSender};
 use vmux_ecs::{Operation, OperationState};
-use vmux_job::{BlockingSubmit, BlockingTaskPlugin, BlockingTaskRunning, JobSet, Lane};
+use vmux_job::{
+    BlockingRuntime, BlockingTaskPlugin, BlockingTaskRunning, BlockingTaskSpawned, CancelToken,
+    JobSet, JobWake, Lane,
+};
 use vmux_path::BoundedFile;
 
 use super::package::{DownloadedInstall, InstallOutput, PackageInstaller, ResolvedInstall};
@@ -65,7 +68,8 @@ fn submit_download(
             Without<BlockingTaskRunning<DownloadOutcome>>,
         ),
     >,
-    mut submit: BlockingSubmit,
+    runtime: Res<BlockingRuntime>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, job, state) in &pending {
@@ -74,22 +78,31 @@ fn submit_download(
             continue;
         }
         let job = job.clone();
-        if submit.spawn_with_cancel(entity, Lane::Long, move |cancel| {
-            let result = job.install.download(
-                |received, total| {
-                    if job
-                        .progress
-                        .send(DownloadProgress { received, total })
-                        .is_ok()
-                        && let Some(wake) = &job.wake
-                    {
-                        wake.wake_by_ref();
-                    }
-                },
-                &cancel,
-            );
-            DownloadOutcome(result)
-        }) {
+        if BlockingTaskSpawned::from((
+            &*runtime,
+            wake.as_deref(),
+            &mut commands,
+            entity,
+            Lane::Long,
+            move |cancel: CancelToken| {
+                let result = job.install.download(
+                    |received, total| {
+                        if job
+                            .progress
+                            .send(DownloadProgress { received, total })
+                            .is_ok()
+                            && let Some(wake) = &job.wake
+                        {
+                            wake.wake_by_ref();
+                        }
+                    },
+                    &cancel,
+                );
+                DownloadOutcome(result)
+            },
+        ))
+        .0
+        {
             commands
                 .entity(entity)
                 .try_remove::<PendingDownload>()
@@ -103,7 +116,8 @@ fn submit_unpack(
         (Entity, &PendingUnpack, &OperationState),
         (With<Operation>, Without<BlockingTaskRunning<UnpackOutcome>>),
     >,
-    mut submit: BlockingSubmit,
+    runtime: Res<BlockingRuntime>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, job, state) in &pending {
@@ -112,24 +126,34 @@ fn submit_unpack(
             continue;
         }
         let job = job.clone();
-        if submit.spawn(entity, Lane::Short, move || {
-            let result = (|| {
-                if job.expected_id != job.downloaded.id
-                    || job.expected_profile != job.downloaded.profile
-                {
-                    return Err("downloaded extension context changed".into());
-                }
-                let bytes = BoundedFile::read_regular(&job.downloaded.crx_path, 200 * 1024 * 1024)
-                    .map_err(|error| error.to_string())?;
-                PackageInstaller {
-                    id: job.expected_id,
-                    profile: job.expected_profile,
-                    staging: job.downloaded.staging,
-                }
-                .unpack(bytes)
-            })();
-            UnpackOutcome(result)
-        }) {
+        if BlockingTaskSpawned::from((
+            &*runtime,
+            wake.as_deref(),
+            &mut commands,
+            entity,
+            Lane::Short,
+            move |_| {
+                let result = (|| {
+                    if job.expected_id != job.downloaded.id
+                        || job.expected_profile != job.downloaded.profile
+                    {
+                        return Err("downloaded extension context changed".into());
+                    }
+                    let bytes =
+                        BoundedFile::read_regular(&job.downloaded.crx_path, 200 * 1024 * 1024)
+                            .map_err(|error| error.to_string())?;
+                    PackageInstaller {
+                        id: job.expected_id,
+                        profile: job.expected_profile,
+                        staging: job.downloaded.staging,
+                    }
+                    .unpack(bytes)
+                })();
+                UnpackOutcome(result)
+            },
+        ))
+        .0
+        {
             commands
                 .entity(entity)
                 .try_remove::<PendingUnpack>()

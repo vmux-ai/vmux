@@ -5,7 +5,7 @@ use vmux_contract::workspace::{ProjectSessionActivity, ScopeProjectionRequest};
 use vmux_ecs::{CollectionView, JobWake, PageMetadata, UiState, UiStateWrite};
 use vmux_profile::{ProjectsRootError, ProjectsRootFilter, ProjectsRootQuery};
 use vmux_project::contract::{ProjectCatalogView, ProjectDetailView, ProjectUiState, ProjectView};
-use vmux_project::{ProjectChanged, ProjectId, ProjectRoute, Registrations};
+use vmux_project::{ProjectChanged, ProjectId, ProjectRoute, RegistrationData, RegistrationFilter};
 
 use super::{Choices, ProjectCatalogTask, ProjectPageCatalog, ProjectPageRevision, ProjectPostSet};
 use crate::host::project_store::{ProjectRegistrations, ProjectSaved};
@@ -75,7 +75,7 @@ fn saved(
         Has<ProjectCatalogTask>,
     )>,
     projects: Query<ProjectsRootQuery, ProjectsRootFilter>,
-    registrations: Registrations,
+    registrations: Query<RegistrationData, RegistrationFilter>,
     hierarchy: SpaceHierarchy,
     collection_views: Query<&CollectionView, With<Space>>,
     mut commands: Commands,
@@ -107,8 +107,8 @@ fn saved(
                 cwd: Some(event.directory.clone()),
             });
             let registered = registrations.get(root, &id.0);
-            let path = match registered {
-                Some((_, cwd, _, _)) => cwd.0.clone(),
+            let path = match &registered {
+                Some(record) => record.directory.clone(),
                 None => match registrations.resolve(&id.0, root) {
                     Some(Ok(path)) => path,
                     _ => continue,
@@ -118,8 +118,7 @@ fn saved(
             for choice in &mut choices {
                 choice.archived = archived.contains(&choice.url);
             }
-            let name =
-                registered.map_or_else(|| page.title.clone(), |(n, _, _, _)| n.as_str().into());
+            let name = registered.as_ref().map_or(&page.title, |r| &r.name).clone();
             let collection_view = hierarchy
                 .get(entity)
                 .and_then(|space| collection_views.get(space).ok())
@@ -131,8 +130,8 @@ fn saved(
                     identity: id.0.clone(),
                     name,
                     path: path.to_string_lossy().into_owned(),
-                    repository: registered.and_then(|(_, _, r, _)| r.0.clone()),
-                    revision: registered.map_or(0, |(_, _, _, r)| r.0),
+                    repository: registered.as_ref().and_then(|r| r.repository.clone()),
+                    revision: registered.as_ref().map_or(0, |r| r.revision),
                     choices,
                     choices_pending: has_pending,
                 }),
@@ -146,7 +145,7 @@ fn saved(
 fn reload(
     mut changed: PopulatedMessageReader<ProjectChanged>,
     projects: Query<ProjectsRootQuery, ProjectsRootFilter>,
-    registrations: Registrations,
+    registrations: Query<RegistrationData, RegistrationFilter>,
     pages: Query<(Entity, &PageMetadata, &ProjectPageRevision)>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,

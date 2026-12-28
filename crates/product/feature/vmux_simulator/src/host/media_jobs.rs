@@ -8,7 +8,10 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_ecs::time::Clock;
 use vmux_ecs::{Operation, OperationState};
-use vmux_job::{BlockingSubmit, BlockingTaskPlugin, BlockingTaskRunning, JobSet, Lane};
+use vmux_job::{
+    BlockingRuntime, BlockingTaskPlugin, BlockingTaskRunning, BlockingTaskSpawned, JobSet, JobWake,
+    Lane,
+};
 
 use super::media::TempMediaPath;
 use super::media_tools::PngVisualDiff;
@@ -104,7 +107,8 @@ fn submit_stop_recording(
             Without<BlockingTaskRunning<StopRecordingOutcome>>,
         ),
     >,
-    mut submit: BlockingSubmit,
+    runtime: Res<BlockingRuntime>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, job, state) in &pending {
@@ -112,49 +116,60 @@ fn submit_stop_recording(
             continue;
         }
         let job = job.clone();
-        if submit.spawn(entity, Lane::Process, move || {
-            let result = (|| -> Result<(), String> {
-                let Some(mut child) = job.handle.lock().ok().and_then(|mut guard| guard.take())
-                else {
-                    return if job.verify_output.is_some() {
-                        Err("simulator recording handle already closed".to_string())
-                    } else {
-                        Ok(())
+        if BlockingTaskSpawned::from((
+            &*runtime,
+            wake.as_deref(),
+            &mut commands,
+            entity,
+            Lane::Process,
+            move |_| {
+                let result = (|| -> Result<(), String> {
+                    let Some(mut child) = job.handle.lock().ok().and_then(|mut guard| guard.take())
+                    else {
+                        return if job.verify_output.is_some() {
+                            Err("simulator recording handle already closed".to_string())
+                        } else {
+                            Ok(())
+                        };
                     };
-                };
-                let _ = ChildInterrupted::from(&child);
-                let deadline = Clock::real().now() + Duration::from_secs(5);
-                let mut stopped = false;
-                while Clock::real().now() < deadline {
-                    match child.try_wait() {
-                        Ok(Some(status)) => {
-                            if status.success() || InterruptedStatus::from(status).0 {
-                                stopped = true;
-                                break;
+                    let _ = ChildInterrupted::from(&child);
+                    let deadline = Clock::real().now() + Duration::from_secs(5);
+                    let mut stopped = false;
+                    while Clock::real().now() < deadline {
+                        match child.try_wait() {
+                            Ok(Some(status)) => {
+                                if status.success() || InterruptedStatus::from(status).0 {
+                                    stopped = true;
+                                    break;
+                                }
+                                return Err(format!("simulator recording exited with {status}"));
                             }
-                            return Err(format!("simulator recording exited with {status}"));
-                        }
-                        Ok(None) => std::thread::sleep(Duration::from_millis(40)),
-                        Err(error) => {
-                            return Err(format!("could not wait for simulator recording: {error}"));
+                            Ok(None) => std::thread::sleep(Duration::from_millis(40)),
+                            Err(error) => {
+                                return Err(format!(
+                                    "could not wait for simulator recording: {error}"
+                                ));
+                            }
                         }
                     }
-                }
-                if !stopped {
-                    let _ = child.kill();
-                    let _ = child.wait();
-                    return Err(
-                        "simulator recording timed out during stop and was force-killed"
-                            .to_string(),
-                    );
-                }
-                if let Some(path) = job.verify_output {
-                    RecordingOutput(&path).verify_non_empty()?;
-                }
-                Ok(())
-            })();
-            StopRecordingOutcome(result)
-        }) {
+                    if !stopped {
+                        let _ = child.kill();
+                        let _ = child.wait();
+                        return Err(
+                            "simulator recording timed out during stop and was force-killed"
+                                .to_string(),
+                        );
+                    }
+                    if let Some(path) = job.verify_output {
+                        RecordingOutput(&path).verify_non_empty()?;
+                    }
+                    Ok(())
+                })();
+                StopRecordingOutcome(result)
+            },
+        ))
+        .0
+        {
             commands
                 .entity(entity)
                 .try_remove::<PendingStopRecording>()
@@ -171,7 +186,8 @@ fn submit_screenshot(
             Without<BlockingTaskRunning<ScreenshotOutcome>>,
         ),
     >,
-    mut submit: BlockingSubmit,
+    runtime: Res<BlockingRuntime>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, job, state) in &pending {
@@ -179,11 +195,20 @@ fn submit_screenshot(
             continue;
         }
         let job = job.clone();
-        if submit.spawn(entity, Lane::Process, move || {
-            let result =
-                AxeScreenshot(&job.axe).capture_to(&job.udid, &job.path, MAX_MEDIA_READ_BYTES);
-            ScreenshotOutcome(result)
-        }) {
+        if BlockingTaskSpawned::from((
+            &*runtime,
+            wake.as_deref(),
+            &mut commands,
+            entity,
+            Lane::Process,
+            move |_| {
+                let result =
+                    AxeScreenshot(&job.axe).capture_to(&job.udid, &job.path, MAX_MEDIA_READ_BYTES);
+                ScreenshotOutcome(result)
+            },
+        ))
+        .0
+        {
             commands
                 .entity(entity)
                 .try_remove::<PendingScreenshot>()
@@ -200,7 +225,8 @@ fn submit_visual_diff(
             Without<BlockingTaskRunning<VisualDiffTaskOutcome>>,
         ),
     >,
-    mut submit: BlockingSubmit,
+    runtime: Res<BlockingRuntime>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, job, state) in &pending {
@@ -208,44 +234,57 @@ fn submit_visual_diff(
             continue;
         }
         let job = job.clone();
-        if submit.spawn(entity, Lane::Process, move || {
-            let result = (|| -> Result<VisualDiffSaved, String> {
-                let baseline =
-                    vmux_path::BoundedFile::read_regular(&job.baseline_path, MAX_MEDIA_READ_BYTES)
-                        .map_err(|error| {
-                            format!("could not read {}: {error}", job.baseline_path.display())
-                        })?;
-                let current_bytes = if let Some(path) = job.current_path {
-                    vmux_path::BoundedFile::read_regular(&path, MAX_MEDIA_READ_BYTES)
-                        .map_err(|error| format!("could not read {}: {error}", path.display()))?
-                } else if let Some((axe, udid)) = job.capture {
-                    let temp = PathBuf::from(TempMediaPath("diff-current", "png"));
-                    AxeScreenshot(&axe).capture_temp(&udid, &temp, MAX_MEDIA_READ_BYTES)?
-                } else {
-                    return Err("no current screenshot source available".to_string());
-                };
-                let outcome = PngVisualDiff {
-                    baseline: &baseline,
-                    current: &current_bytes,
-                    channel_threshold: 4,
-                }
-                .compare()?;
-                let diff_path = job
-                    .diff_output
-                    .unwrap_or_else(|| PathBuf::from(TempMediaPath("diff", "png")));
-                vmux_path::AtomicFile::write(&diff_path, &outcome.diff_png)
-                    .map_err(|error| format!("could not write {}: {error}", diff_path.display()))?;
-                Ok(VisualDiffSaved {
-                    width: outcome.width,
-                    height: outcome.height,
-                    mismatched_pixels: outcome.mismatched_pixels,
-                    total_pixels: outcome.total_pixels,
-                    diff_ratio_bps: outcome.diff_ratio_bps,
-                    diff_path,
-                })
-            })();
-            VisualDiffTaskOutcome(result)
-        }) {
+        if BlockingTaskSpawned::from((
+            &*runtime,
+            wake.as_deref(),
+            &mut commands,
+            entity,
+            Lane::Process,
+            move |_| {
+                let result = (|| -> Result<VisualDiffSaved, String> {
+                    let baseline = vmux_path::BoundedFile::read_regular(
+                        &job.baseline_path,
+                        MAX_MEDIA_READ_BYTES,
+                    )
+                    .map_err(|error| {
+                        format!("could not read {}: {error}", job.baseline_path.display())
+                    })?;
+                    let current_bytes = if let Some(path) = job.current_path {
+                        vmux_path::BoundedFile::read_regular(&path, MAX_MEDIA_READ_BYTES).map_err(
+                            |error| format!("could not read {}: {error}", path.display()),
+                        )?
+                    } else if let Some((axe, udid)) = job.capture {
+                        let temp = PathBuf::from(TempMediaPath("diff-current", "png"));
+                        AxeScreenshot(&axe).capture_temp(&udid, &temp, MAX_MEDIA_READ_BYTES)?
+                    } else {
+                        return Err("no current screenshot source available".to_string());
+                    };
+                    let outcome = PngVisualDiff {
+                        baseline: &baseline,
+                        current: &current_bytes,
+                        channel_threshold: 4,
+                    }
+                    .compare()?;
+                    let diff_path = job
+                        .diff_output
+                        .unwrap_or_else(|| PathBuf::from(TempMediaPath("diff", "png")));
+                    vmux_path::AtomicFile::write(&diff_path, &outcome.diff_png).map_err(
+                        |error| format!("could not write {}: {error}", diff_path.display()),
+                    )?;
+                    Ok(VisualDiffSaved {
+                        width: outcome.width,
+                        height: outcome.height,
+                        mismatched_pixels: outcome.mismatched_pixels,
+                        total_pixels: outcome.total_pixels,
+                        diff_ratio_bps: outcome.diff_ratio_bps,
+                        diff_path,
+                    })
+                })();
+                VisualDiffTaskOutcome(result)
+            },
+        ))
+        .0
+        {
             commands
                 .entity(entity)
                 .try_remove::<PendingVisualDiff>()
@@ -262,7 +301,8 @@ fn submit_bounded_command(
             Without<BlockingTaskRunning<BoundedCommandOutcome>>,
         ),
     >,
-    mut submit: BlockingSubmit,
+    runtime: Res<BlockingRuntime>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, job, state) in &pending {
@@ -270,72 +310,82 @@ fn submit_bounded_command(
             continue;
         }
         let job = job.clone();
-        if submit.spawn(entity, Lane::Process, move || {
-            let result = (|| -> Result<(Vec<u8>, Vec<u8>, bool), String> {
-                let mut child = BoundedProcess {
-                    program: &job.program,
-                    args: &job.args,
-                }
-                .spawn_piped()?;
-                let mut stdout = child.stdout.take();
-                let mut stderr = child.stderr.take();
-                let max_stdout = job.max_stdout;
-                let timeout = job.timeout;
-                std::thread::scope(|scope| {
-                    let stdout_reader = scope.spawn(move || {
-                        let mut buf = Vec::new();
-                        if let Some(mut pipe) = stdout.take() {
-                            let _ = (&mut pipe).take(max_stdout + 1).read_to_end(&mut buf);
-                            let _ = std::io::copy(&mut pipe, &mut std::io::sink());
-                        }
-                        buf
-                    });
-                    let stderr_reader = scope.spawn(move || {
-                        let mut buf = Vec::new();
-                        if let Some(mut pipe) = stderr.take() {
-                            let _ = (&mut pipe).take(MAX_LOG_STDERR_BYTES).read_to_end(&mut buf);
-                            let _ = std::io::copy(&mut pipe, &mut std::io::sink());
-                        }
-                        buf
-                    });
-                    let deadline = Clock::real().now() + timeout;
-                    let status = loop {
-                        match child.try_wait() {
-                            Ok(Some(status)) => break status,
-                            Ok(None) if Clock::real().now() >= deadline => {
-                                let _ = ProcessGroupKilled::from(&child);
-                                let _ = child.kill();
-                                let _ = child.wait();
-                                let _ = stdout_reader.join();
-                                let _ = stderr_reader.join();
-                                return Err(format!(
-                                    "simulator console logs timed out after {}s",
-                                    timeout.as_secs()
-                                ));
-                            }
-                            Ok(None) => std::thread::sleep(Duration::from_millis(25)),
-                            Err(error) => {
-                                let _ = ProcessGroupKilled::from(&child);
-                                let _ = child.kill();
-                                let _ = child.wait();
-                                let _ = stdout_reader.join();
-                                let _ = stderr_reader.join();
-                                return Err(format!(
-                                    "could not wait for simulator console logs: {error}"
-                                ));
-                            }
-                        }
-                    };
-                    let mut out = stdout_reader.join().unwrap_or_default();
-                    if out.len() as u64 > max_stdout {
-                        out.truncate(max_stdout as usize);
+        if BlockingTaskSpawned::from((
+            &*runtime,
+            wake.as_deref(),
+            &mut commands,
+            entity,
+            Lane::Process,
+            move |_| {
+                let result = (|| -> Result<(Vec<u8>, Vec<u8>, bool), String> {
+                    let mut child = BoundedProcess {
+                        program: &job.program,
+                        args: &job.args,
                     }
-                    let err = stderr_reader.join().unwrap_or_default();
-                    Ok((out, err, status.success()))
-                })
-            })();
-            BoundedCommandOutcome(result)
-        }) {
+                    .spawn_piped()?;
+                    let mut stdout = child.stdout.take();
+                    let mut stderr = child.stderr.take();
+                    let max_stdout = job.max_stdout;
+                    let timeout = job.timeout;
+                    std::thread::scope(|scope| {
+                        let stdout_reader = scope.spawn(move || {
+                            let mut buf = Vec::new();
+                            if let Some(mut pipe) = stdout.take() {
+                                let _ = (&mut pipe).take(max_stdout + 1).read_to_end(&mut buf);
+                                let _ = std::io::copy(&mut pipe, &mut std::io::sink());
+                            }
+                            buf
+                        });
+                        let stderr_reader = scope.spawn(move || {
+                            let mut buf = Vec::new();
+                            if let Some(mut pipe) = stderr.take() {
+                                let _ =
+                                    (&mut pipe).take(MAX_LOG_STDERR_BYTES).read_to_end(&mut buf);
+                                let _ = std::io::copy(&mut pipe, &mut std::io::sink());
+                            }
+                            buf
+                        });
+                        let deadline = Clock::real().now() + timeout;
+                        let status = loop {
+                            match child.try_wait() {
+                                Ok(Some(status)) => break status,
+                                Ok(None) if Clock::real().now() >= deadline => {
+                                    let _ = ProcessGroupKilled::from(&child);
+                                    let _ = child.kill();
+                                    let _ = child.wait();
+                                    let _ = stdout_reader.join();
+                                    let _ = stderr_reader.join();
+                                    return Err(format!(
+                                        "simulator console logs timed out after {}s",
+                                        timeout.as_secs()
+                                    ));
+                                }
+                                Ok(None) => std::thread::sleep(Duration::from_millis(25)),
+                                Err(error) => {
+                                    let _ = ProcessGroupKilled::from(&child);
+                                    let _ = child.kill();
+                                    let _ = child.wait();
+                                    let _ = stdout_reader.join();
+                                    let _ = stderr_reader.join();
+                                    return Err(format!(
+                                        "could not wait for simulator console logs: {error}"
+                                    ));
+                                }
+                            }
+                        };
+                        let mut out = stdout_reader.join().unwrap_or_default();
+                        if out.len() as u64 > max_stdout {
+                            out.truncate(max_stdout as usize);
+                        }
+                        let err = stderr_reader.join().unwrap_or_default();
+                        Ok((out, err, status.success()))
+                    })
+                })();
+                BoundedCommandOutcome(result)
+            },
+        ))
+        .0
+        {
             commands
                 .entity(entity)
                 .try_remove::<PendingBoundedCommand>()

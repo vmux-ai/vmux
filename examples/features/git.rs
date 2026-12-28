@@ -101,7 +101,12 @@ fn GitInspectorPageView() -> Element {
     }
 }
 
-fn spawn_inspect(repo: &mut GitDemoRepo, submit: &mut BlockingSubmit, commands: &mut Commands) {
+fn spawn_inspect(
+    repo: &mut GitDemoRepo,
+    runtime: &BlockingRuntime,
+    wake: Option<&JobWake>,
+    commands: &mut Commands,
+) {
     repo.next_sequence += 1;
     let sequence = repo.next_sequence;
     let root = repo.root.clone();
@@ -112,24 +117,28 @@ fn spawn_inspect(repo: &mut GitDemoRepo, submit: &mut BlockingSubmit, commands: 
                 .running(),
         )
         .id();
-    let _ = submit.spawn(entity, Lane::Short, move || inspect_git(root, sequence));
+    let _ = BlockingTaskSpawned::from((runtime, wake, commands, entity, Lane::Short, move |_| {
+        inspect_git(root, sequence)
+    }));
 }
 
 fn request_initial_refresh(
     mut repo: ResMut<GitDemoRepo>,
+    runtime: Res<BlockingRuntime>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
-    mut submit: BlockingSubmit,
 ) {
-    spawn_inspect(&mut repo, &mut submit, &mut commands);
+    spawn_inspect(&mut repo, &runtime, wake.as_deref(), &mut commands);
 }
 
 fn handle_refresh(
     _trigger: On<UiEvent<RefreshGitEvent>>,
     mut repo: ResMut<GitDemoRepo>,
+    runtime: Res<BlockingRuntime>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
-    mut submit: BlockingSubmit,
 ) {
-    spawn_inspect(&mut repo, &mut submit, &mut commands);
+    spawn_inspect(&mut repo, &runtime, wake.as_deref(), &mut commands);
 }
 
 fn apply_snapshot(

@@ -19,8 +19,8 @@ use vmux_ecs::{CreatedAt, Cwd, JobWake, OperationBundle, OperationPlugin, Operat
 use vmux_feature::RegistryPlugin;
 use vmux_feature::manifest::FeaturePlugin;
 use vmux_job::{
-    BlockingSubmit, BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskRunning, CancelToken,
-    JobSet, JobsPlugin, Lane,
+    BlockingRuntime, BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskRunning,
+    BlockingTaskSpawned, CancelToken, JobSet, JobsPlugin, Lane,
 };
 
 use crate::Settings;
@@ -323,7 +323,8 @@ fn submit<J, V, const PROCESS: bool>(
         ),
         Without<BlockingTaskRunning<Outcome<J, V>>>,
     >,
-    mut submit: BlockingSubmit,
+    runtime: Res<BlockingRuntime>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) where
     J: Component + Clone,
@@ -338,18 +339,27 @@ fn submit<J, V, const PROCESS: bool>(
         }
         let job = job.clone();
         let guard = guard.0.clone();
-        if submit.spawn_with_cancel(entity, lane, move |cancel| {
-            let result = if cancel.is_canceled() {
-                Err("CI operation canceled".into())
-            } else {
-                Payload::<V>::try_from((job, cancel)).map(|value| value.0)
-            };
-            Outcome::<J, V> {
-                result,
-                _guard: guard,
-                _job: PhantomData,
-            }
-        }) {
+        if BlockingTaskSpawned::from((
+            &*runtime,
+            wake.as_deref(),
+            &mut commands,
+            entity,
+            lane,
+            move |cancel: CancelToken| {
+                let result = if cancel.is_canceled() {
+                    Err("CI operation canceled".into())
+                } else {
+                    Payload::<V>::try_from((job, cancel)).map(|value| value.0)
+                };
+                Outcome::<J, V> {
+                    result,
+                    _guard: guard,
+                    _job: PhantomData,
+                }
+            },
+        ))
+        .0
+        {
             commands.entity(entity).try_remove::<(J, PendingGuard)>();
         }
     }

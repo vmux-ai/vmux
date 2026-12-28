@@ -4,14 +4,16 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use bevy_app::{App, Plugin, PostUpdate, Update};
 use bevy_ecs::lifecycle::HookContext;
-use bevy_ecs::prelude::{Commands, Component as EcsComponent, IntoScheduleConfigs, Query};
+use bevy_ecs::prelude::{Commands, Component as EcsComponent, IntoScheduleConfigs, Query, Res};
 use bevy_ecs::world::DeferredWorld;
 use directory::{
     DisplacedEntry, NativeDirectory, OwnedDirectory, PrivateCleanup, UnverifiedDirectory,
 };
 use paths::{LinkMatch, LinkPaths, RelativeLink};
 use vmux_ecs::{JobWake, OperationPolicy, OperationState};
-use vmux_job::{BlockingSubmit, BlockingTaskPlugin, JobSet, Lane};
+use vmux_job::{
+    BlockingRuntime, BlockingTaskPlugin, BlockingTaskSpawned, CancelToken, JobSet, Lane,
+};
 
 use super::{CleanupIoData, CleanupIoFilter, PendingIoData, PendingIoFilter};
 
@@ -260,7 +262,8 @@ pub struct CleanupPathOutcome(pub Result<PathChanged, String>);
 
 fn submit_cleanup(
     pending: Query<PendingIoData<CleanupPath>, PendingIoFilter<CleanupPathOutcome>>,
-    mut submit: BlockingSubmit,
+    runtime: Res<BlockingRuntime>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, job, state, policy, admitted) in &pending {
@@ -272,13 +275,22 @@ fn submit_cleanup(
             continue;
         }
         let receipt = job.receipt.clone();
-        if submit.spawn(entity, Lane::Short, move || {
-            CleanupPathOutcome(
-                PathReceiptOps(&receipt)
-                    .reconcile()
-                    .map(|()| PathChanged(false)),
-            )
-        }) {
+        if BlockingTaskSpawned::from((
+            &*runtime,
+            wake.as_deref(),
+            &mut commands,
+            entity,
+            Lane::Short,
+            move |_| {
+                CleanupPathOutcome(
+                    PathReceiptOps(&receipt)
+                        .reconcile()
+                        .map(|()| PathChanged(false)),
+                )
+            },
+        ))
+        .0
+        {
             commands
                 .entity(entity)
                 .try_remove::<CleanupPath>()
@@ -302,7 +314,8 @@ pub struct LinkPathOutcome(pub Result<PathChanged, String>);
 
 fn submit_create(
     pending: Query<PendingIoData<LinkPath>, PendingIoFilter<LinkPathOutcome>>,
-    mut submit: BlockingSubmit,
+    runtime: Res<BlockingRuntime>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, job, state, policy, admitted) in &pending {
@@ -314,76 +327,85 @@ fn submit_create(
             continue;
         }
         let job = job.clone();
-        if submit.spawn_with_cancel(entity, Lane::Short, move |cancel| {
-            let result = (|| {
-                if cancel.is_canceled() {
-                    return Err("link creation canceled".into());
-                }
-                let source = if job.boundary.is_some() && !job.source_may_be_missing {
-                    job.source
-                        .canonicalize()
-                        .map_err(|error| error.to_string())?
-                } else {
-                    job.source
-                };
-                let pair = LinkPaths::new(source, job.target, job.boundary)?;
-                let parent = pair
-                    .parent(true, &job.receipt, &cancel)
-                    .map_err(|error| error.to_string())?;
-                let name = pair.name()?;
-                match parent.entry(&name) {
-                    Ok(entry) => {
-                        if entry
-                            .metadata()
+        if BlockingTaskSpawned::from((
+            &*runtime,
+            wake.as_deref(),
+            &mut commands,
+            entity,
+            Lane::Short,
+            move |cancel: CancelToken| {
+                let result = (|| {
+                    if cancel.is_canceled() {
+                        return Err("link creation canceled".into());
+                    }
+                    let source = if job.boundary.is_some() && !job.source_may_be_missing {
+                        job.source
+                            .canonicalize()
                             .map_err(|error| error.to_string())?
-                            .file_type()
-                            .is_symlink()
-                            && bool::try_from(LinkMatch {
-                                directory: &parent,
-                                name: &name,
-                                original_parent: &parent,
-                                source: &pair.source,
-                            })?
-                        {
-                            return Ok(PathChanged(false));
+                    } else {
+                        job.source
+                    };
+                    let pair = LinkPaths::new(source, job.target, job.boundary)?;
+                    let parent = pair
+                        .parent(true, &job.receipt, &cancel)
+                        .map_err(|error| error.to_string())?;
+                    let name = pair.name()?;
+                    match parent.entry(&name) {
+                        Ok(entry) => {
+                            if entry
+                                .metadata()
+                                .map_err(|error| error.to_string())?
+                                .file_type()
+                                .is_symlink()
+                                && bool::try_from(LinkMatch {
+                                    directory: &parent,
+                                    name: &name,
+                                    original_parent: &parent,
+                                    source: &pair.source,
+                                })?
+                            {
+                                return Ok(PathChanged(false));
+                            }
+                            return Err(format!(
+                                "link target is occupied: {}",
+                                pair.target.display()
+                            ));
                         }
-                        return Err(format!(
-                            "link target is occupied: {}",
-                            pair.target.display()
-                        ));
+                        Err(error) if error.kind() == ErrorKind::NotFound => {}
+                        Err(error) => return Err(error.to_string()),
                     }
-                    Err(error) if error.kind() == ErrorKind::NotFound => {}
-                    Err(error) => return Err(error.to_string()),
-                }
-                if cancel.is_canceled() {
-                    return Err("link creation canceled".into());
-                }
-                let location = parent.location().map_err(|error| error.to_string())?;
-                let relative = PathBuf::from(RelativeLink {
-                    from: &location,
-                    to: &pair.source,
-                });
-                match parent.link(&relative, &name) {
-                    Ok(()) => {
-                        PathReceiptOps(&job.receipt).record();
-                        Ok(PathChanged(true))
+                    if cancel.is_canceled() {
+                        return Err("link creation canceled".into());
                     }
-                    Err(error)
-                        if error.kind() == ErrorKind::AlreadyExists
-                            && bool::try_from(LinkMatch {
-                                directory: &parent,
-                                name: &name,
-                                original_parent: &parent,
-                                source: &pair.source,
-                            })? =>
-                    {
-                        Ok(PathChanged(false))
+                    let location = parent.location().map_err(|error| error.to_string())?;
+                    let relative = PathBuf::from(RelativeLink {
+                        from: &location,
+                        to: &pair.source,
+                    });
+                    match parent.link(&relative, &name) {
+                        Ok(()) => {
+                            PathReceiptOps(&job.receipt).record();
+                            Ok(PathChanged(true))
+                        }
+                        Err(error)
+                            if error.kind() == ErrorKind::AlreadyExists
+                                && bool::try_from(LinkMatch {
+                                    directory: &parent,
+                                    name: &name,
+                                    original_parent: &parent,
+                                    source: &pair.source,
+                                })? =>
+                        {
+                            Ok(PathChanged(false))
+                        }
+                        Err(error) => Err(error.to_string()),
                     }
-                    Err(error) => Err(error.to_string()),
-                }
-            })();
-            LinkPathOutcome(result)
-        }) {
+                })();
+                LinkPathOutcome(result)
+            },
+        ))
+        .0
+        {
             commands
                 .entity(entity)
                 .try_remove::<LinkPath>()
@@ -406,7 +428,8 @@ pub struct UnlinkPathOutcome(pub Result<PathChanged, String>);
 
 fn submit_remove(
     pending: Query<PendingIoData<UnlinkPath>, PendingIoFilter<UnlinkPathOutcome>>,
-    mut submit: BlockingSubmit,
+    runtime: Res<BlockingRuntime>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, job, state, policy, admitted) in &pending {
@@ -418,52 +441,61 @@ fn submit_remove(
             continue;
         }
         let job = job.clone();
-        if submit.spawn_with_cancel(entity, Lane::Short, move |cancel| {
-            let result = (|| {
-                if cancel.is_canceled() {
-                    return Err("link removal canceled".into());
-                }
-                let pair = LinkPaths::new(job.source, job.target, job.boundary)?;
-                let parent = match pair.parent(false, &job.receipt, &cancel) {
-                    Ok(parent) => parent,
-                    Err(error) if error.kind() == ErrorKind::NotFound => {
+        if BlockingTaskSpawned::from((
+            &*runtime,
+            wake.as_deref(),
+            &mut commands,
+            entity,
+            Lane::Short,
+            move |cancel: CancelToken| {
+                let result = (|| {
+                    if cancel.is_canceled() {
+                        return Err("link removal canceled".into());
+                    }
+                    let pair = LinkPaths::new(job.source, job.target, job.boundary)?;
+                    let parent = match pair.parent(false, &job.receipt, &cancel) {
+                        Ok(parent) => parent,
+                        Err(error) if error.kind() == ErrorKind::NotFound => {
+                            return Ok(PathChanged(false));
+                        }
+                        Err(error) => return Err(error.to_string()),
+                    };
+                    let name = pair.name()?;
+                    let original = match parent.entry(&name) {
+                        Ok(entry) => entry,
+                        Err(error) if error.kind() == ErrorKind::NotFound => {
+                            return Ok(PathChanged(false));
+                        }
+                        Err(error) => return Err(error.to_string()),
+                    };
+                    if !original
+                        .metadata()
+                        .map_err(|error| error.to_string())?
+                        .file_type()
+                        .is_symlink()
+                        || !bool::try_from(LinkMatch {
+                            directory: &parent,
+                            name: &name,
+                            original_parent: &parent,
+                            source: &pair.source,
+                        })?
+                    {
                         return Ok(PathChanged(false));
                     }
-                    Err(error) => return Err(error.to_string()),
-                };
-                let name = pair.name()?;
-                let original = match parent.entry(&name) {
-                    Ok(entry) => entry,
-                    Err(error) if error.kind() == ErrorKind::NotFound => {
-                        return Ok(PathChanged(false));
-                    }
-                    Err(error) => return Err(error.to_string()),
-                };
-                if !original
-                    .metadata()
-                    .map_err(|error| error.to_string())?
-                    .file_type()
-                    .is_symlink()
-                    || !bool::try_from(LinkMatch {
-                        directory: &parent,
-                        name: &name,
-                        original_parent: &parent,
-                        source: &pair.source,
-                    })?
-                {
-                    return Ok(PathChanged(false));
-                }
-                DisplacedEntry::remove_verified(
-                    &job.receipt,
-                    &pair,
-                    parent,
-                    name,
-                    original,
-                    &cancel,
-                )
-            })();
-            UnlinkPathOutcome(result)
-        }) {
+                    DisplacedEntry::remove_verified(
+                        &job.receipt,
+                        &pair,
+                        parent,
+                        name,
+                        original,
+                        &cancel,
+                    )
+                })();
+                UnlinkPathOutcome(result)
+            },
+        ))
+        .0
+        {
             commands
                 .entity(entity)
                 .try_remove::<UnlinkPath>()

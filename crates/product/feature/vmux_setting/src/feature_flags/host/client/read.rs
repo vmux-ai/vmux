@@ -3,7 +3,7 @@ use bevy_ecs::prelude::*;
 use vmux_ecs::{Operation, OperationState};
 use vmux_flag::snapshot::Document;
 use vmux_http::Method;
-use vmux_job::{BlockingSubmit, BlockingTaskRunning, JobSet, Lane};
+use vmux_job::{BlockingRuntime, BlockingTaskRunning, BlockingTaskSpawned, JobSet, JobWake, Lane};
 
 use crate::feature_flags::administration::{self, Snapshot};
 
@@ -35,7 +35,8 @@ fn submit_inspect(
             Without<InspectOutcome>,
         ),
     >,
-    mut submit: BlockingSubmit,
+    runtime: Res<BlockingRuntime>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, job, parent, state, owner) in &pending {
@@ -48,14 +49,23 @@ fn submit_inspect(
             continue;
         }
         let client = job.0.clone();
-        if submit.spawn(entity, Lane::Long, move || {
-            let result = (|| {
-                let path = format!("/v1/flags/snapshot?environment={}", client.environment);
-                let bytes = client.request(Method::GET, &path, None)?;
-                Document::try_from(bytes.as_slice())
-            })();
-            InspectOutcome(Some(result))
-        }) {
+        if BlockingTaskSpawned::from((
+            &*runtime,
+            wake.as_deref(),
+            &mut commands,
+            entity,
+            Lane::Long,
+            move |_| {
+                let result = (|| {
+                    let path = format!("/v1/flags/snapshot?environment={}", client.environment);
+                    let bytes = client.request(Method::GET, &path, None)?;
+                    Document::try_from(bytes.as_slice())
+                })();
+                InspectOutcome(Some(result))
+            },
+        ))
+        .0
+        {
             commands
                 .entity(entity)
                 .try_remove::<Inspect>()
@@ -79,7 +89,8 @@ fn submit_load(
             Without<SnapshotOutcome>,
         ),
     >,
-    mut submit: BlockingSubmit,
+    runtime: Res<BlockingRuntime>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, job, parent, state, owner) in &pending {
@@ -92,14 +103,23 @@ fn submit_load(
             continue;
         }
         let client = job.0.clone();
-        if submit.spawn(entity, Lane::Long, move || {
-            let result = (|| {
-                let path = client.path("/v1/flags/administration", "");
-                let bytes = client.request(Method::GET, &path, None)?;
-                Snapshot::try_from((bytes.as_slice(), client.environment.as_str()))
-            })();
-            SnapshotOutcome(Some(result))
-        }) {
+        if BlockingTaskSpawned::from((
+            &*runtime,
+            wake.as_deref(),
+            &mut commands,
+            entity,
+            Lane::Long,
+            move |_| {
+                let result = (|| {
+                    let path = client.path("/v1/flags/administration", "");
+                    let bytes = client.request(Method::GET, &path, None)?;
+                    Snapshot::try_from((bytes.as_slice(), client.environment.as_str()))
+                })();
+                SnapshotOutcome(Some(result))
+            },
+        ))
+        .0
+        {
             commands
                 .entity(entity)
                 .try_remove::<Load>()
@@ -124,7 +144,8 @@ fn submit_audit(
             Without<AuditOutcome>,
         ),
     >,
-    mut submit: BlockingSubmit,
+    runtime: Res<BlockingRuntime>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, job, request, parent, state, owner) in &pending {
@@ -138,22 +159,31 @@ fn submit_audit(
         }
         let client = job.0.clone();
         let request = request.clone();
-        if submit.spawn(entity, Lane::Long, move || {
-            let result = (|| {
-                let mut path = client.path("/v1/flags/audit", "/audit");
-                path.push_str(&format!("?limit={}", request.limit));
-                if let Some(before) = request.before {
-                    path.push_str(&format!("&before={before}"));
-                }
-                let bytes = client.request(Method::GET, &path, None)?;
-                administration::AuditPage::try_from((
-                    bytes.as_slice(),
-                    client.environment.as_str(),
-                    &request,
-                ))
-            })();
-            AuditOutcome(Some(result))
-        }) {
+        if BlockingTaskSpawned::from((
+            &*runtime,
+            wake.as_deref(),
+            &mut commands,
+            entity,
+            Lane::Long,
+            move |_| {
+                let result = (|| {
+                    let mut path = client.path("/v1/flags/audit", "/audit");
+                    path.push_str(&format!("?limit={}", request.limit));
+                    if let Some(before) = request.before {
+                        path.push_str(&format!("&before={before}"));
+                    }
+                    let bytes = client.request(Method::GET, &path, None)?;
+                    administration::AuditPage::try_from((
+                        bytes.as_slice(),
+                        client.environment.as_str(),
+                        &request,
+                    ))
+                })();
+                AuditOutcome(Some(result))
+            },
+        ))
+        .0
+        {
             commands
                 .entity(entity)
                 .try_remove::<Audit>()

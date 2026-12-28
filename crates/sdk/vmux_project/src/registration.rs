@@ -3,7 +3,8 @@ use std::path::{Path, PathBuf};
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::entity_disabling::Disabled;
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::{Commands as WorldCommands, SystemParam};
+use bevy_ecs::query::{QueryData, QueryFilter};
+use bevy_ecs::system::Commands as WorldCommands;
 use vmux_ecs::{Cwd, EntityTarget, IdentityIndexPlugin, Ready, Revision, StatusPlugin};
 
 #[cfg(feature = "contracts")]
@@ -97,113 +98,223 @@ impl Plugin for ProjectPlugin {
     }
 }
 
-#[derive(SystemParam)]
-pub struct Registrations<'w, 's> {
-    roots: Query<
-        'w,
-        's,
-        (
-            Entity,
-            &'static Root,
-            Has<Ready>,
-            Option<&'static LoadError>,
-        ),
-    >,
-    records: Query<
-        'w,
-        's,
-        (
-            Entity,
-            &'static ChildOf,
-            &'static ProjectId,
-            &'static Name,
-            &'static Cwd,
-            &'static Repository,
-            &'static Revision,
-        ),
-        (With<Registered>, Allow<Disabled>),
-    >,
-    projects: Query<
-        'w,
-        's,
-        (Entity, &'static ChildOf, &'static ProjectId),
-        (With<Project>, Allow<Disabled>),
-    >,
-    hidden: Query<'w, 's, (&'static ChildOf, &'static ProjectId), (With<Hidden>, Allow<Disabled>)>,
-    archived:
-        Query<'w, 's, (&'static ChildOf, &'static ProjectId), (With<Archived>, Allow<Disabled>)>,
-    unused: Query<'w, 's, Entity, UnusedProjects>,
+#[derive(QueryData)]
+pub struct RegistrationData {
+    pub entity: Entity,
+    pub root: Option<&'static Root>,
+    pub ready: Has<Ready>,
+    pub load_error: Option<&'static LoadError>,
+    pub parent: Option<&'static ChildOf>,
+    pub id: Option<&'static ProjectId>,
+    pub name: Option<&'static Name>,
+    pub cwd: Option<&'static Cwd>,
+    pub repository: Option<&'static Repository>,
+    pub revision: Option<&'static Revision>,
+    pub project: Has<Project>,
+    pub registered: Has<Registered>,
+    pub hidden: Has<Hidden>,
+    pub archived: Has<Archived>,
 }
 
-type UnusedProjects = (With<Project>, Without<Registered>);
+#[derive(QueryFilter)]
+pub struct RegistrationFilter {
+    _entity: Or<(With<Root>, With<Project>)>,
+    _disabled: Allow<Disabled>,
+}
 
-impl Registrations<'_, '_> {
-    pub fn ready(&self, root: &Path) -> Result<bool, Error> {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RootReady(pub bool);
+
+impl TryFrom<(&Query<'_, '_, RegistrationData, RegistrationFilter>, &Path)> for RootReady {
+    type Error = Error;
+
+    fn try_from(
+        (registrations, root): (&Query<'_, '_, RegistrationData, RegistrationFilter>, &Path),
+    ) -> Result<Self, Self::Error> {
         let mut found = None;
-        for (_, directory, loaded, error) in &self.roots {
+        for item in registrations {
+            let Some(directory) = item.root else {
+                continue;
+            };
             if directory.0 != root {
                 continue;
             }
             if found.is_some() {
                 return Err(Error::Duplicate);
             }
-            if let Some(error) = error {
+            if let Some(error) = item.load_error {
                 return Err(error.0.clone());
             }
-            found = Some(loaded);
+            found = Some(item.ready);
         }
-        Ok(found.unwrap_or(false))
+        Ok(Self(found.unwrap_or(false)))
     }
+}
 
-    pub fn snapshot(&self, root: &Path) -> Snapshot {
-        let mut snapshot = Snapshot::default();
-        for (_, parent, id, name, directory, repository, revision) in &self.records {
-            if !self.owns(parent.parent(), root) {
+impl From<(&Query<'_, '_, RegistrationData, RegistrationFilter>, &Path)> for Snapshot {
+    fn from(
+        (registrations, root): (&Query<'_, '_, RegistrationData, RegistrationFilter>, &Path),
+    ) -> Self {
+        let mut snapshot = Self::default();
+        for item in registrations {
+            let (Some(parent), Some(id)) = (item.parent, item.id) else {
+                continue;
+            };
+            let owns = registrations
+                .get(parent.parent())
+                .ok()
+                .and_then(|owner| owner.root)
+                .is_some_and(|dir| dir.0 == root);
+            if !owns {
                 continue;
             }
-            snapshot.projects.insert(
-                id.0.clone(),
-                Record::capture(name, directory, repository, revision),
-            );
-        }
-        for (parent, id) in &self.hidden {
-            if self.owns(parent.parent(), root) {
+            if item.registered
+                && let (Some(name), Some(directory), Some(repository), Some(revision)) =
+                    (item.name, item.cwd, item.repository, item.revision)
+            {
+                snapshot.projects.insert(
+                    id.0.clone(),
+                    Record::capture(name, directory, repository, revision),
+                );
+            }
+            if item.hidden {
                 snapshot.hidden.insert(id.0.clone());
             }
-        }
-        for (parent, id) in &self.archived {
-            if self.owns(parent.parent(), root) {
+            if item.archived {
                 snapshot.archived.insert(id.0.clone());
             }
         }
         snapshot
     }
+}
 
-    pub fn get(&self, root: &Path, url: &str) -> Option<(&Name, &Cwd, &Repository, &Revision)> {
-        for (_, parent, id, name, directory, repository, revision) in &self.records {
-            if id.0 == url && self.owns(parent.parent(), root) {
-                return Some((name, directory, repository, revision));
+#[derive(Clone)]
+pub struct RecordLookup(pub Option<Record>);
+
+impl
+    From<(
+        &Query<'_, '_, RegistrationData, RegistrationFilter>,
+        &Path,
+        &str,
+    )> for RecordLookup
+{
+    fn from(
+        (registrations, root, url): (
+            &Query<'_, '_, RegistrationData, RegistrationFilter>,
+            &Path,
+            &str,
+        ),
+    ) -> Self {
+        for item in registrations {
+            if !item.registered {
+                continue;
+            }
+            let (
+                Some(parent),
+                Some(id),
+                Some(name),
+                Some(directory),
+                Some(repository),
+                Some(revision),
+            ) = (
+                item.parent,
+                item.id,
+                item.name,
+                item.cwd,
+                item.repository,
+                item.revision,
+            )
+            else {
+                continue;
+            };
+            let owns = registrations
+                .get(parent.parent())
+                .ok()
+                .and_then(|owner| owner.root)
+                .is_some_and(|dir| dir.0 == root);
+            if id.0 == url && owns {
+                return Self(Some(Record::capture(name, directory, repository, revision)));
             }
         }
-        None
+        Self(None)
     }
+}
 
-    pub fn directory(&self, root: &Path, url: &str) -> Result<Option<PathBuf>, Error> {
-        self.ready(root)?;
-        for (parent, id) in &self.hidden {
-            if id.0 == url && self.owns(parent.parent(), root) {
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DirectoryLookup(pub Option<PathBuf>);
+
+impl
+    TryFrom<(
+        &Query<'_, '_, RegistrationData, RegistrationFilter>,
+        &Path,
+        &str,
+    )> for DirectoryLookup
+{
+    type Error = Error;
+
+    fn try_from(
+        (registrations, root, url): (
+            &Query<'_, '_, RegistrationData, RegistrationFilter>,
+            &Path,
+            &str,
+        ),
+    ) -> Result<Self, Self::Error> {
+        RootReady::try_from((registrations, root))?;
+        for item in registrations {
+            if !item.hidden {
+                continue;
+            }
+            let (Some(parent), Some(id)) = (item.parent, item.id) else {
+                continue;
+            };
+            let owns = registrations
+                .get(parent.parent())
+                .ok()
+                .and_then(|owner| owner.root)
+                .is_some_and(|dir| dir.0 == root);
+            if id.0 == url && owns {
                 return Err(Error::NotFound);
             }
         }
-        Ok(self
-            .get(root, url)
-            .map(|(_, directory, _, _)| directory.0.clone()))
+        Ok(Self(
+            RecordLookup::from((registrations, root, url))
+                .0
+                .map(|record| record.directory),
+        ))
     }
+}
 
-    pub fn url_for_directory(&self, root: &Path, directory: &Path) -> Option<String> {
-        let mut selected = None;
-        for (_, parent, id, _, cwd, _, _) in &self.records {
-            if !self.owns(parent.parent(), root) || !directory.starts_with(&cwd.0) {
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct UrlLookup(pub Option<String>);
+
+impl
+    From<(
+        &Query<'_, '_, RegistrationData, RegistrationFilter>,
+        &Path,
+        &Path,
+    )> for UrlLookup
+{
+    fn from(
+        (registrations, root, directory): (
+            &Query<'_, '_, RegistrationData, RegistrationFilter>,
+            &Path,
+            &Path,
+        ),
+    ) -> Self {
+        let mut selected: Option<(String, usize)> = None;
+        for item in registrations {
+            if !item.registered {
+                continue;
+            }
+            let (Some(parent), Some(id), Some(cwd)) = (item.parent, item.id, item.cwd) else {
+                continue;
+            };
+            let owns = registrations
+                .get(parent.parent())
+                .ok()
+                .and_then(|owner| owner.root)
+                .is_some_and(|dir| dir.0 == root);
+            if !owns || !directory.starts_with(&cwd.0) {
                 continue;
             }
             let depth = cwd.0.components().count();
@@ -214,86 +325,153 @@ impl Registrations<'_, '_> {
                 selected = Some((id.0.clone(), depth));
             }
         }
-        selected.map(|(url, _)| url)
+        Self(selected.map(|(url, _)| url))
     }
+}
 
-    fn entity(&self, owner: Entity, url: &str) -> Result<Option<Entity>, Error> {
+#[derive(Clone, Copy)]
+pub(super) struct ValidatedEntity(pub(super) Option<Entity>);
+
+impl
+    TryFrom<(
+        &Query<'_, '_, RegistrationData, RegistrationFilter>,
+        Entity,
+        &Path,
+        &str,
+    )> for ValidatedEntity
+{
+    type Error = Error;
+
+    fn try_from(
+        (registrations, owner, root, url): (
+            &Query<'_, '_, RegistrationData, RegistrationFilter>,
+            Entity,
+            &Path,
+            &str,
+        ),
+    ) -> Result<Self, Self::Error> {
+        RootReady::try_from((registrations, root))?;
         let mut selected = None;
-        for (entity, parent, id) in &self.projects {
+        for item in registrations {
+            if !item.project {
+                continue;
+            }
+            let (Some(parent), Some(id)) = (item.parent, item.id) else {
+                continue;
+            };
             if parent.parent() != owner || id.0 != url {
                 continue;
             }
             if selected.is_some() {
                 return Err(Error::Duplicate);
             }
-            selected = Some(entity);
+            selected = Some(item.entity);
         }
-        Ok(selected)
+        Ok(Self(selected))
     }
+}
 
-    fn save_target(
-        &self,
-        owner: Entity,
-        project: &ProjectSaved,
-        expected: u64,
-    ) -> Result<(Option<Entity>, Revision), Error> {
-        let target = self.entity(owner, &project.id.0)?;
-        let (_, root, _, _) = self.roots.get(owner).map_err(|_| Error::NotFound)?;
+#[derive(Clone, Copy)]
+pub(super) struct ValidatedSave {
+    pub(super) target: Option<Entity>,
+    pub(super) revision: Revision,
+}
+
+impl
+    TryFrom<(
+        &Query<'_, '_, RegistrationData, RegistrationFilter>,
+        Entity,
+        &Path,
+        &PendingProjectSave,
+    )> for ValidatedSave
+{
+    type Error = Error;
+
+    fn try_from(
+        (registrations, owner, root_path, request): (
+            &Query<'_, '_, RegistrationData, RegistrationFilter>,
+            Entity,
+            &Path,
+            &PendingProjectSave,
+        ),
+    ) -> Result<Self, Self::Error> {
+        let project = &request.project;
+        let target =
+            ValidatedEntity::try_from((registrations, owner, root_path, project.id.0.as_str()))?.0;
+        let owner_root = registrations
+            .get(owner)
+            .ok()
+            .and_then(|item| item.root)
+            .ok_or(Error::NotFound)?;
         let name = project.name.trim();
         if name.is_empty() || name.len() > 256 || name.contains(['\0', '\n', '\r']) {
             return Err(Error::InvalidName);
         }
-        let current = self
-            .get(&root.0, &project.id.0)
-            .map_or(Revision(0), |(_, _, _, revision)| *revision);
+        let current =
+            RecordLookup::from((registrations, owner_root.0.as_path(), project.id.0.as_str()))
+                .0
+                .map_or(Revision(0), |record| Revision(record.revision));
         let Some(next) = current.next() else {
             return Err(Error::Conflict);
         };
-        if project.root != root.0 || current.0 != expected {
+        if project.root != owner_root.0 || current.0 != request.expected {
             return Err(Error::Conflict);
         }
-        if self.duplicate_directory(owner, &project.id.0, &project.directory) {
+        let duplicate_dir = registrations.iter().any(|item| {
+            item.registered
+                && item.parent.is_some_and(|p| p.parent() == owner)
+                && item.id.is_some_and(|id| id.0 != project.id.0)
+                && item.cwd.is_some_and(|dir| dir.0 == project.directory)
+        });
+        if duplicate_dir {
             return Err(Error::Duplicate);
         }
-        Ok((target, next))
+        Ok(Self {
+            target,
+            revision: next,
+        })
     }
+}
 
-    fn duplicate_directory(&self, owner: Entity, url: &str, directory: &Path) -> bool {
-        self.records
-            .iter()
-            .any(|(_, p, id, _, dir, ..)| p.parent() == owner && id.0 != url && dir.0 == directory)
-    }
+#[derive(Clone, Copy)]
+pub(super) struct SpawnedProposal(pub(super) Option<Entity>);
 
-    fn validate_save(
-        &self,
-        owner: Entity,
-        root: &Path,
-        request: &PendingProjectSave,
-    ) -> Result<(Option<Entity>, Revision), Error> {
-        self.ready(root)?;
-        self.save_target(owner, &request.project, request.expected)
-    }
-
-    fn validate_entity(
-        &self,
-        owner: Entity,
-        root: &Path,
-        url: &str,
-    ) -> Result<Option<Entity>, Error> {
-        self.ready(root)?;
-        self.entity(owner, url)
-    }
-
-    fn spawn_proposal_base(
-        &self,
-        owner: Entity,
-        requester: Entity,
-        operation: Entity,
-        ticket: Ticket,
-        target: Option<Entity>,
-        id: ProjectId,
-        commands: &mut WorldCommands,
-    ) -> Entity {
+impl
+    From<(
+        &Query<'_, '_, RegistrationData, RegistrationFilter>,
+        (Entity, Entity, Entity, Ticket, Option<Entity>),
+        &Path,
+        (
+            Option<(&PendingProjectSave, Revision)>,
+            Option<&PendingProjectRemoval>,
+            Option<&PendingProjectArchive>,
+        ),
+        &mut WorldCommands<'_, '_>,
+    )> for SpawnedProposal
+{
+    fn from(
+        (registrations, (owner, requester, operation, ticket, target), root, intents, commands): (
+            &Query<'_, '_, RegistrationData, RegistrationFilter>,
+            (Entity, Entity, Entity, Ticket, Option<Entity>),
+            &Path,
+            (
+                Option<(&PendingProjectSave, Revision)>,
+                Option<&PendingProjectRemoval>,
+                Option<&PendingProjectArchive>,
+            ),
+            &mut WorldCommands<'_, '_>,
+        ),
+    ) -> Self {
+        let (save, remove, archive) = intents;
+        let id = if let Some((save, _)) = save {
+            save.project.id.clone()
+        } else if let Some(remove) = remove {
+            ProjectId(remove.url.clone())
+        } else if let Some(archive) = archive {
+            ProjectId(archive.url.clone())
+        } else {
+            return Self(None);
+        };
         let mut proposal = commands.spawn((
             Prepared {
                 ticket,
@@ -307,119 +485,23 @@ impl Registrations<'_, '_> {
         if let Some(target) = target {
             proposal.insert(EntityTarget::<Project>::new(target));
         }
-        proposal.id()
-    }
-
-    fn spawn_save_proposal(
-        &self,
-        (owner, requester, operation, ticket, target): (
-            Entity,
-            Entity,
-            Entity,
-            Ticket,
-            Option<Entity>,
-        ),
-        request: &PendingProjectSave,
-        revision: Revision,
-        commands: &mut WorldCommands,
-    ) -> Entity {
-        let lease = self.spawn_proposal_base(
-            owner,
-            requester,
-            operation,
-            ticket,
-            target,
-            request.project.id.clone(),
-            commands,
-        );
-        commands.entity(lease).insert((
-            SaveIntent,
-            Name::new(request.project.name.trim().to_string()),
-            Cwd(request.project.directory.clone()),
-            Repository(request.project.repository.clone()),
-            revision,
-        ));
-        lease
-    }
-
-    fn spawn_remove_proposal(
-        &self,
-        (owner, requester, operation, ticket, target): (
-            Entity,
-            Entity,
-            Entity,
-            Ticket,
-            Option<Entity>,
-        ),
-        root: &Path,
-        url: &str,
-        commands: &mut WorldCommands,
-    ) -> Entity {
-        let lease = self.spawn_proposal_base(
-            owner,
-            requester,
-            operation,
-            ticket,
-            target,
-            ProjectId(url.to_string()),
-            commands,
-        );
-        commands.entity(lease).insert(RemoveIntent);
-        if let Some((_, directory, _, _)) = self.get(root, url) {
-            commands.entity(lease).insert(directory.clone());
-        }
-        lease
-    }
-
-    fn spawn_archive_proposal(
-        &self,
-        (owner, requester, operation, ticket, target): (
-            Entity,
-            Entity,
-            Entity,
-            Ticket,
-            Option<Entity>,
-        ),
-        request: &PendingProjectArchive,
-        commands: &mut WorldCommands,
-    ) -> Entity {
-        let lease = self.spawn_proposal_base(
-            owner,
-            requester,
-            operation,
-            ticket,
-            target,
-            ProjectId(request.url.clone()),
-            commands,
-        );
-        commands.entity(lease).insert(Archive(request.archived));
-        lease
-    }
-
-    fn spawn_write_proposal(
-        &self,
-        context: (Entity, Entity, Entity, Ticket, Option<Entity>),
-        root: &Path,
-        intents: (
-            Option<(&PendingProjectSave, Revision)>,
-            Option<&PendingProjectRemoval>,
-            Option<&PendingProjectArchive>,
-        ),
-        commands: &mut WorldCommands,
-    ) -> Option<Entity> {
-        let (save, remove, archive) = intents;
+        let lease = proposal.id();
         if let Some((save, revision)) = save {
-            Some(self.spawn_save_proposal(context, save, revision, commands))
+            commands.entity(lease).insert((
+                SaveIntent,
+                Name::new(save.project.name.trim().to_string()),
+                Cwd(save.project.directory.clone()),
+                Repository(save.project.repository.clone()),
+                revision,
+            ));
         } else if let Some(remove) = remove {
-            Some(self.spawn_remove_proposal(context, root, &remove.url, commands))
-        } else {
-            archive.map(|archive| self.spawn_archive_proposal(context, archive, commands))
+            commands.entity(lease).insert(RemoveIntent);
+            if let Some(record) = RecordLookup::from((registrations, root, remove.url.as_str())).0 {
+                commands.entity(lease).insert(Cwd(record.directory));
+            }
+        } else if let Some(archive) = archive {
+            commands.entity(lease).insert(Archive(archive.archived));
         }
-    }
-
-    fn owns(&self, entity: Entity, root: &Path) -> bool {
-        self.roots
-            .get(entity)
-            .is_ok_and(|(_, dir, ..)| dir.0 == root)
+        Self(Some(lease))
     }
 }

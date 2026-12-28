@@ -11,7 +11,9 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::world::DeferredWorld;
 use vmux_ecs::{JobWake, OperationState};
 use vmux_job::process::{BoundedOutput, BoundedProcess, BoundedProcessOptions, ProcessError};
-use vmux_job::{BlockingSubmit, BlockingTaskPlugin, JobSet, Lane};
+use vmux_job::{
+    BlockingRuntime, BlockingTaskPlugin, BlockingTaskSpawned, CancelToken, JobSet, Lane,
+};
 
 use crate::storage::CheckoutStorage;
 
@@ -122,7 +124,8 @@ pub(in crate::worktree::checkout) struct RemoveJournalOutcome(pub Result<(), Str
 
 fn submit_references(
     pending: Query<PendingIoData<References>, PendingIoFilter<ReferencesOutcome>>,
-    mut submit: BlockingSubmit,
+    runtime: Res<BlockingRuntime>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, job, state) in &pending {
@@ -130,22 +133,33 @@ fn submit_references(
             continue;
         }
         let job = job.clone();
-        if submit.spawn_with_cancel(entity, Lane::Process, move |cancel| {
-            let command = CheckoutStorage::lsof_command(&job.directory, &job.arguments);
-            let options = BoundedProcessOptions::new(Duration::from_secs(5), 2 * 1024 * 1024)
-                .with_grace(Duration::ZERO);
-            let output = BoundedProcess::run(command, options, cancel.checker())
-                .map(BoundedOutput::into_std_output)
-                .map_err(|error| match error {
-                    ProcessError::OutputLimitExceeded(_) => {
-                        "native reference output exceeded its limit".to_string()
-                    }
-                    ProcessError::TimedOut => "native reference inspection timed out".to_string(),
-                    other => other.to_string(),
-                });
-            drop(job.guard);
-            ReferencesOutcome(output)
-        }) {
+        if BlockingTaskSpawned::from((
+            &*runtime,
+            wake.as_deref(),
+            &mut commands,
+            entity,
+            Lane::Process,
+            move |cancel: CancelToken| {
+                let command = CheckoutStorage::lsof_command(&job.directory, &job.arguments);
+                let options = BoundedProcessOptions::new(Duration::from_secs(5), 2 * 1024 * 1024)
+                    .with_grace(Duration::ZERO);
+                let output = BoundedProcess::run(command, options, cancel.checker())
+                    .map(BoundedOutput::into_std_output)
+                    .map_err(|error| match error {
+                        ProcessError::OutputLimitExceeded(_) => {
+                            "native reference output exceeded its limit".to_string()
+                        }
+                        ProcessError::TimedOut => {
+                            "native reference inspection timed out".to_string()
+                        }
+                        other => other.to_string(),
+                    });
+                drop(job.guard);
+                ReferencesOutcome(output)
+            },
+        ))
+        .0
+        {
             commands
                 .entity(entity)
                 .try_remove::<References>()
@@ -156,7 +170,8 @@ fn submit_references(
 
 fn submit_identify(
     pending: Query<PendingIoData<Identify>, PendingIoFilter<IdentifyOutcome>>,
-    mut submit: BlockingSubmit,
+    runtime: Res<BlockingRuntime>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, job, state) in &pending {
@@ -164,9 +179,18 @@ fn submit_identify(
             continue;
         }
         let path = job.0.clone();
-        if submit.spawn(entity, Lane::Process, move || {
-            IdentifyOutcome(CheckoutInfo::try_from(path.as_path()).map_err(|error| error.0))
-        }) {
+        if BlockingTaskSpawned::from((
+            &*runtime,
+            wake.as_deref(),
+            &mut commands,
+            entity,
+            Lane::Process,
+            move |_| {
+                IdentifyOutcome(CheckoutInfo::try_from(path.as_path()).map_err(|error| error.0))
+            },
+        ))
+        .0
+        {
             commands
                 .entity(entity)
                 .try_remove::<Identify>()
@@ -177,7 +201,8 @@ fn submit_identify(
 
 fn submit_run_command(
     pending: Query<PendingIoData<RunCommand>, PendingIoFilter<RunCommandOutcome>>,
-    mut submit: BlockingSubmit,
+    runtime: Res<BlockingRuntime>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, job, state) in &pending {
@@ -185,9 +210,16 @@ fn submit_run_command(
             continue;
         }
         let command = job.0.clone();
-        if submit.spawn(entity, Lane::Process, move || {
-            RunCommandOutcome(command.run())
-        }) {
+        if BlockingTaskSpawned::from((
+            &*runtime,
+            wake.as_deref(),
+            &mut commands,
+            entity,
+            Lane::Process,
+            move |_| RunCommandOutcome(command.run()),
+        ))
+        .0
+        {
             commands
                 .entity(entity)
                 .try_remove::<RunCommand>()
@@ -198,7 +230,8 @@ fn submit_run_command(
 
 fn submit_create(
     pending: Query<PendingIoData<Create>, PendingIoFilter<CreateOutcome>>,
-    mut submit: BlockingSubmit,
+    runtime: Res<BlockingRuntime>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, job, state) in &pending {
@@ -206,13 +239,22 @@ fn submit_create(
             continue;
         }
         let job = job.clone();
-        if submit.spawn(entity, Lane::Process, move || {
-            let guard = job.command.guard.clone();
-            let command = job.command.run().map_err(|error| error.0);
-            let directory = CheckoutStorage::open_directory(&job.destination);
-            drop(guard);
-            CreateOutcome(Created { command, directory })
-        }) {
+        if BlockingTaskSpawned::from((
+            &*runtime,
+            wake.as_deref(),
+            &mut commands,
+            entity,
+            Lane::Process,
+            move |_| {
+                let guard = job.command.guard.clone();
+                let command = job.command.run().map_err(|error| error.0);
+                let directory = CheckoutStorage::open_directory(&job.destination);
+                drop(guard);
+                CreateOutcome(Created { command, directory })
+            },
+        ))
+        .0
+        {
             commands
                 .entity(entity)
                 .try_remove::<Create>()
@@ -223,7 +265,8 @@ fn submit_create(
 
 fn submit_acquire(
     pending: Query<PendingIoData<Acquire>, PendingIoFilter<AcquireOutcome>>,
-    mut submit: BlockingSubmit,
+    runtime: Res<BlockingRuntime>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, job, state) in &pending {
@@ -231,9 +274,16 @@ fn submit_acquire(
             continue;
         }
         let path = job.0.clone();
-        if submit.spawn(entity, Lane::Short, move || {
-            AcquireOutcome(CheckoutStorage::acquire_lock(&path))
-        }) {
+        if BlockingTaskSpawned::from((
+            &*runtime,
+            wake.as_deref(),
+            &mut commands,
+            entity,
+            Lane::Short,
+            move |_| AcquireOutcome(CheckoutStorage::acquire_lock(&path)),
+        ))
+        .0
+        {
             commands
                 .entity(entity)
                 .try_remove::<Acquire>()
@@ -244,7 +294,8 @@ fn submit_acquire(
 
 fn submit_write_journal(
     pending: Query<PendingIoData<WriteJournal>, PendingIoFilter<WriteJournalOutcome>>,
-    mut submit: BlockingSubmit,
+    runtime: Res<BlockingRuntime>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, job, state) in &pending {
@@ -252,11 +303,20 @@ fn submit_write_journal(
             continue;
         }
         let job = job.clone();
-        if submit.spawn(entity, Lane::Short, move || {
-            let result = CheckoutStorage::write_journal(&job.path, &job.staging, &job.bytes);
-            drop(job.guard);
-            WriteJournalOutcome(result)
-        }) {
+        if BlockingTaskSpawned::from((
+            &*runtime,
+            wake.as_deref(),
+            &mut commands,
+            entity,
+            Lane::Short,
+            move |_| {
+                let result = CheckoutStorage::write_journal(&job.path, &job.staging, &job.bytes);
+                drop(job.guard);
+                WriteJournalOutcome(result)
+            },
+        ))
+        .0
+        {
             commands
                 .entity(entity)
                 .try_remove::<WriteJournal>()
@@ -267,7 +327,8 @@ fn submit_write_journal(
 
 fn submit_remove_journal(
     pending: Query<PendingIoData<RemoveJournal>, PendingIoFilter<RemoveJournalOutcome>>,
-    mut submit: BlockingSubmit,
+    runtime: Res<BlockingRuntime>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, job, state) in &pending {
@@ -275,9 +336,16 @@ fn submit_remove_journal(
             continue;
         }
         let path = job.0.clone();
-        if submit.spawn(entity, Lane::Short, move || {
-            RemoveJournalOutcome(CheckoutStorage::remove_file_if_exists(&path))
-        }) {
+        if BlockingTaskSpawned::from((
+            &*runtime,
+            wake.as_deref(),
+            &mut commands,
+            entity,
+            Lane::Short,
+            move |_| RemoveJournalOutcome(CheckoutStorage::remove_file_if_exists(&path)),
+        ))
+        .0
+        {
             commands
                 .entity(entity)
                 .try_remove::<RemoveJournal>()

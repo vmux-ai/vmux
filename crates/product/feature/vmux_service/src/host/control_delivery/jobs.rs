@@ -11,7 +11,9 @@ use vmux_api::control::{
 };
 use vmux_api::protocol::{ClientMessage, ServiceMessage};
 use vmux_ecs::{JobWake, Operation, OperationState};
-use vmux_job::{BlockingSubmit, BlockingTaskPlugin, BlockingTaskRunning, JobSet, Lane};
+use vmux_job::{
+    BlockingRuntime, BlockingTaskPlugin, BlockingTaskRunning, BlockingTaskSpawned, JobSet, Lane,
+};
 use vmux_transport::SingleWorkerRuntime;
 use vmux_transport::service::ServiceConnection;
 use vmux_transport::service_peer::CodeRequirement;
@@ -118,7 +120,8 @@ fn submit_connect(
             Without<BlockingTaskRunning<ConnectOutcome>>,
         ),
     >,
-    mut submit: BlockingSubmit,
+    runtime: Res<BlockingRuntime>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, job, state) in &pending {
@@ -126,22 +129,35 @@ fn submit_connect(
             continue;
         }
         let job = job.clone();
-        if submit.spawn(entity, Lane::Long, move || {
-            let result = (|| -> Result<Arc<Connection>, String> {
-                let runtime = SingleWorkerRuntime::new().map_err(|error| error.to_string())?;
-                let service = runtime.block_on(async {
-                    tokio::time::timeout(
-                        job.timeout,
-                        ServiceConnection::connect_checked(&job.socket, &job.requirement, job.uid),
-                    )
-                    .await
-                    .map_err(|_| "Control connect timed out".to_string())?
-                    .map_err(|error| error.to_string())
-                })?;
-                Ok(Arc::new(Connection { service, runtime }))
-            })();
-            ConnectOutcome(result)
-        }) {
+        if BlockingTaskSpawned::from((
+            &*runtime,
+            wake.as_deref(),
+            &mut commands,
+            entity,
+            Lane::Long,
+            move |_| {
+                let result = (|| -> Result<Arc<Connection>, String> {
+                    let runtime = SingleWorkerRuntime::new().map_err(|error| error.to_string())?;
+                    let service = runtime.block_on(async {
+                        tokio::time::timeout(
+                            job.timeout,
+                            ServiceConnection::connect_checked(
+                                &job.socket,
+                                &job.requirement,
+                                job.uid,
+                            ),
+                        )
+                        .await
+                        .map_err(|_| "Control connect timed out".to_string())?
+                        .map_err(|error| error.to_string())
+                    })?;
+                    Ok(Arc::new(Connection { service, runtime }))
+                })();
+                ConnectOutcome(result)
+            },
+        ))
+        .0
+        {
             commands
                 .entity(entity)
                 .try_remove::<Connect>()
@@ -155,7 +171,8 @@ fn submit_hello(
         (Entity, &Hello, &OperationState),
         (With<Operation>, Without<BlockingTaskRunning<HelloOutcome>>),
     >,
-    mut submit: BlockingSubmit,
+    runtime: Res<BlockingRuntime>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, job, state) in &pending {
@@ -163,17 +180,26 @@ fn submit_hello(
             continue;
         }
         let job = job.clone();
-        if submit.spawn(entity, Lane::Long, move || {
-            let result = match job.connection.exchange(
-                ClientMessage::ControlHello(Box::new(job.request)),
-                job.timeout,
-            ) {
-                Ok(ServiceMessage::ControlReady(reply)) => Ok(reply),
-                Ok(_) => Err("unexpected Control hello response".into()),
-                Err(error) => Err(error),
-            };
-            HelloOutcome(result)
-        }) {
+        if BlockingTaskSpawned::from((
+            &*runtime,
+            wake.as_deref(),
+            &mut commands,
+            entity,
+            Lane::Long,
+            move |_| {
+                let result = match job.connection.exchange(
+                    ClientMessage::ControlHello(Box::new(job.request)),
+                    job.timeout,
+                ) {
+                    Ok(ServiceMessage::ControlReady(reply)) => Ok(reply),
+                    Ok(_) => Err("unexpected Control hello response".into()),
+                    Err(error) => Err(error),
+                };
+                HelloOutcome(result)
+            },
+        ))
+        .0
+        {
             commands
                 .entity(entity)
                 .try_remove::<Hello>()
@@ -187,7 +213,8 @@ fn submit_offer(
         (Entity, &Offer, &OperationState),
         (With<Operation>, Without<BlockingTaskRunning<OfferOutcome>>),
     >,
-    mut submit: BlockingSubmit,
+    runtime: Res<BlockingRuntime>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, job, state) in &pending {
@@ -195,17 +222,26 @@ fn submit_offer(
             continue;
         }
         let job = job.clone();
-        if submit.spawn(entity, Lane::Long, move || {
-            let result = match job.connection.exchange(
-                ClientMessage::CredentialOffer(Box::new(job.request)),
-                job.timeout,
-            ) {
-                Ok(ServiceMessage::CredentialReply(reply)) => Ok(reply),
-                Ok(_) => Err("unexpected Control credential response".into()),
-                Err(error) => Err(error),
-            };
-            OfferOutcome(result)
-        }) {
+        if BlockingTaskSpawned::from((
+            &*runtime,
+            wake.as_deref(),
+            &mut commands,
+            entity,
+            Lane::Long,
+            move |_| {
+                let result = match job.connection.exchange(
+                    ClientMessage::CredentialOffer(Box::new(job.request)),
+                    job.timeout,
+                ) {
+                    Ok(ServiceMessage::CredentialReply(reply)) => Ok(reply),
+                    Ok(_) => Err("unexpected Control credential response".into()),
+                    Err(error) => Err(error),
+                };
+                OfferOutcome(result)
+            },
+        ))
+        .0
+        {
             commands
                 .entity(entity)
                 .try_remove::<Offer>()
@@ -222,7 +258,8 @@ fn submit_withdraw(
             Without<BlockingTaskRunning<WithdrawOutcome>>,
         ),
     >,
-    mut submit: BlockingSubmit,
+    runtime: Res<BlockingRuntime>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, job, state) in &pending {
@@ -230,17 +267,26 @@ fn submit_withdraw(
             continue;
         }
         let job = job.clone();
-        if submit.spawn(entity, Lane::Long, move || {
-            let result = match job.connection.exchange(
-                ClientMessage::CredentialWithdraw(Box::new(job.request)),
-                job.timeout,
-            ) {
-                Ok(ServiceMessage::CredentialReply(reply)) => Ok(reply),
-                Ok(_) => Err("unexpected Control withdrawal response".into()),
-                Err(error) => Err(error),
-            };
-            WithdrawOutcome(result)
-        }) {
+        if BlockingTaskSpawned::from((
+            &*runtime,
+            wake.as_deref(),
+            &mut commands,
+            entity,
+            Lane::Long,
+            move |_| {
+                let result = match job.connection.exchange(
+                    ClientMessage::CredentialWithdraw(Box::new(job.request)),
+                    job.timeout,
+                ) {
+                    Ok(ServiceMessage::CredentialReply(reply)) => Ok(reply),
+                    Ok(_) => Err("unexpected Control withdrawal response".into()),
+                    Err(error) => Err(error),
+                };
+                WithdrawOutcome(result)
+            },
+        ))
+        .0
+        {
             commands
                 .entity(entity)
                 .try_remove::<Withdraw>()

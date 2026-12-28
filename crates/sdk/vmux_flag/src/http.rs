@@ -12,7 +12,9 @@ use vmux_api::control::{ControlLease, ControlToken};
 use vmux_ecs::{JobWake, Operation, OperationState, Revision};
 use vmux_http::HeaderValue;
 use vmux_http::client::{Client, ClientConfig, ClientRequest, RedirectPolicy};
-use vmux_job::{BlockingSubmit, BlockingTaskPlugin, BlockingTaskRunning, JobSet, Lane};
+use vmux_job::{
+    BlockingRuntime, BlockingTaskPlugin, BlockingTaskRunning, BlockingTaskSpawned, JobSet, Lane,
+};
 use zeroize::Zeroizing;
 
 pub use admin_endpoint::{
@@ -275,7 +277,8 @@ fn submit_fetch(
             Without<FetchOutcome>,
         ),
     >,
-    mut submit: BlockingSubmit,
+    runtime: Res<BlockingRuntime>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, job, parent, state, owner) in &pending {
@@ -288,61 +291,71 @@ fn submit_fetch(
             continue;
         }
         let job = job.clone();
-        if submit.spawn(entity, Lane::Long, move || {
-            let mut entropy_bytes = [0u8; 8];
-            let entropy = if getrandom::fill(&mut entropy_bytes).is_ok() {
-                u64::from_be_bytes(entropy_bytes)
-            } else {
-                0
-            };
-            let result = (|| {
-                let mut url = job.url;
-                url.query_pairs_mut()
-                    .append_pair("environment", &job.environment);
-                let client = Client::new(ClientConfig {
-                    redirect: RedirectPolicy::None,
-                    connect_timeout: Duration::from_secs(3),
-                    timeout: Duration::from_secs(5),
-                    ..Default::default()
-                })
-                .map_err(|error| error.to_string())?;
-                let mut request = ClientRequest::get(url);
-                if let Some(credential) = job.credential {
-                    let mut header = HeaderValue::from_str(credential.as_str())
-                        .map_err(|_| "invalid Control credential header")?;
-                    header.set_sensitive(true);
-                    request =
-                        request.header(vmux_http::HeaderName::from_static("authorization"), header);
-                }
-                if let Some(etag) = job.etag {
-                    let header = HeaderValue::from_str(&etag).map_err(|_| "invalid ETag header")?;
-                    request =
-                        request.header(vmux_http::HeaderName::from_static("if-none-match"), header);
-                }
-                let response = client.send(request).map_err(|error| error.to_string())?;
-                let status = response.status().as_u16();
-                let mut etag = None;
-                if let Some(header) = response.headers().get("etag") {
-                    let header = header.to_str().map_err(|error| error.to_string())?;
-                    if header.len() > 128 {
-                        return Err("feature ETag exceeds 128 bytes".into());
-                    }
-                    etag = Some(header.to_string());
-                }
-                let bytes = response
-                    .read_bounded(65536, "feature response")
+        if BlockingTaskSpawned::from((
+            &*runtime,
+            wake.as_deref(),
+            &mut commands,
+            entity,
+            Lane::Long,
+            move |_| {
+                let mut entropy_bytes = [0u8; 8];
+                let entropy = if getrandom::fill(&mut entropy_bytes).is_ok() {
+                    u64::from_be_bytes(entropy_bytes)
+                } else {
+                    0
+                };
+                let result = (|| {
+                    let mut url = job.url;
+                    url.query_pairs_mut()
+                        .append_pair("environment", &job.environment);
+                    let client = Client::new(ClientConfig {
+                        redirect: RedirectPolicy::None,
+                        connect_timeout: Duration::from_secs(3),
+                        timeout: Duration::from_secs(5),
+                        ..Default::default()
+                    })
                     .map_err(|error| error.to_string())?;
-                Ok(Response {
-                    status,
-                    etag,
-                    bytes,
-                })
-            })();
-            FetchOutcome {
-                entropy,
-                result: Some(result),
-            }
-        }) {
+                    let mut request = ClientRequest::get(url);
+                    if let Some(credential) = job.credential {
+                        let mut header = HeaderValue::from_str(credential.as_str())
+                            .map_err(|_| "invalid Control credential header")?;
+                        header.set_sensitive(true);
+                        request = request
+                            .header(vmux_http::HeaderName::from_static("authorization"), header);
+                    }
+                    if let Some(etag) = job.etag {
+                        let header =
+                            HeaderValue::from_str(&etag).map_err(|_| "invalid ETag header")?;
+                        request = request
+                            .header(vmux_http::HeaderName::from_static("if-none-match"), header);
+                    }
+                    let response = client.send(request).map_err(|error| error.to_string())?;
+                    let status = response.status().as_u16();
+                    let mut etag = None;
+                    if let Some(header) = response.headers().get("etag") {
+                        let header = header.to_str().map_err(|error| error.to_string())?;
+                        if header.len() > 128 {
+                            return Err("feature ETag exceeds 128 bytes".into());
+                        }
+                        etag = Some(header.to_string());
+                    }
+                    let bytes = response
+                        .read_bounded(65536, "feature response")
+                        .map_err(|error| error.to_string())?;
+                    Ok(Response {
+                        status,
+                        etag,
+                        bytes,
+                    })
+                })();
+                FetchOutcome {
+                    entropy,
+                    result: Some(result),
+                }
+            },
+        ))
+        .0
+        {
             commands
                 .entity(entity)
                 .try_remove::<Fetch>()

@@ -146,7 +146,7 @@ fn finish_deletes(
     >,
     pages: Query<(&vmux_ecs::PageMetadata, &ProjectPageRevision)>,
     wake: Option<Res<JobWake>>,
-    registrations: vmux_project::Registrations,
+    registrations: Query<vmux_project::RegistrationData, vmux_project::RegistrationFilter>,
     mut commands: Commands,
 ) {
     for (entity, operation, target, captured, state, result) in &pending {
@@ -228,7 +228,7 @@ fn start_imports(
     dialogs: Query<(&OperationState, Option<&FolderPickOutcome>)>,
     pages: Query<(&vmux_ecs::PageMetadata, &ProjectPageRevision)>,
     wake: Option<Res<JobWake>>,
-    registrations: vmux_project::Registrations,
+    registrations: Query<vmux_project::RegistrationData, vmux_project::RegistrationFilter>,
     mut commands: Commands,
 ) {
     for (entity, operation, target, captured, dialog, state) in &pending {
@@ -296,7 +296,7 @@ fn finish_imports(
     )>,
     pages: Query<(&vmux_ecs::PageMetadata, &ProjectPageRevision)>,
     wake: Option<Res<JobWake>>,
-    registrations: vmux_project::Registrations,
+    registrations: Query<vmux_project::RegistrationData, vmux_project::RegistrationFilter>,
     mut commands: Commands,
 ) {
     let poll = TaskPoll(wake.as_deref());
@@ -385,7 +385,7 @@ fn finish_repository_operations(
     )>,
     pages: Query<(&vmux_ecs::PageMetadata, &ProjectPageRevision)>,
     wake: Option<Res<JobWake>>,
-    registrations: vmux_project::Registrations,
+    registrations: Query<vmux_project::RegistrationData, vmux_project::RegistrationFilter>,
     mut commands: Commands,
 ) {
     for completed in completed.read() {

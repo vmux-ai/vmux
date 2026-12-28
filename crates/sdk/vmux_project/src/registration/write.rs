@@ -8,12 +8,14 @@ use vmux_ecs::{
     Operation, OperationBundle, OperationCompleted, OperationState, OperationTarget, Ready,
 };
 
-use super::Registrations;
 use super::model::{
     Accepted, AliasCompleted, AliasRequest, AliasesReady, Aliasing, Clock, Dispatched, HideAlias,
     LoadError, PendingProjectArchive, PendingProjectRemoval, PendingProjectSave, Persisting,
     Prepared, Proposal, ProposalData, RequestedProject, Root, WriteCompleted, WriteResult,
     WriteTaskRequest, Writing,
+};
+use super::{
+    RegistrationData, RegistrationFilter, SpawnedProposal, ValidatedEntity, ValidatedSave,
 };
 use crate::{ProjectId, Record, Snapshot};
 
@@ -43,7 +45,7 @@ fn write(
             With<PendingProjectArchive>,
         )>,
     >,
-    registrations: Registrations,
+    registrations: Query<RegistrationData, RegistrationFilter>,
     mut clock: ResMut<Clock>,
     mut completed: MessageWriter<WriteCompleted>,
     mut commands: WorldCommands,
@@ -70,17 +72,14 @@ fn write(
                 PendingProjectArchive,
             )>();
             let validated = if let Some(save) = save {
-                registrations
-                    .validate_save(owner, &root.0, save)
-                    .map(|(target, revision)| (target, Some((save, revision))))
-            } else if let Some(remove) = remove {
-                registrations
-                    .validate_entity(owner, &root.0, &remove.url)
-                    .map(|target| (target, None))
-            } else if let Some(archive) = archive {
-                registrations
-                    .validate_entity(owner, &root.0, &archive.url)
-                    .map(|target| (target, None))
+                ValidatedSave::try_from((&registrations, owner, root.0.as_path(), save))
+                    .map(|valid| (valid.target, Some((save, valid.revision))))
+            } else if let Some(url) = remove
+                .map(|r| r.url.as_str())
+                .or_else(|| archive.map(|a| a.url.as_str()))
+            {
+                ValidatedEntity::try_from((&registrations, owner, root.0.as_path(), url))
+                    .map(|valid| (valid.0, None))
             } else {
                 continue;
             };
@@ -114,12 +113,15 @@ fn write(
                     ChildOf(owner),
                 ))
                 .id();
-            let Some(lease) = registrations.spawn_write_proposal(
+            let Some(lease) = SpawnedProposal::from((
+                &registrations,
                 (owner, requester, accepted, ticket.clone(), target),
-                &root.0,
+                root.0.as_path(),
                 (save, remove, archive),
                 &mut commands,
-            ) else {
+            ))
+            .0
+            else {
                 commands.entity(accepted).despawn();
                 continue;
             };
@@ -145,7 +147,7 @@ fn aliases(
     mut results: MessageReader<AliasCompleted>,
     roots: Query<(&Root, &Writing)>,
     pending: Query<(&Prepared, &RequestedProject), With<Aliasing>>,
-    registrations: Registrations,
+    registrations: Query<RegistrationData, RegistrationFilter>,
     mut failed: MessageWriter<WriteResult>,
     mut commands: WorldCommands,
 ) {
@@ -177,8 +179,13 @@ fn aliases(
             }
         };
         let mut registered = HashSet::new();
-        for (_, parent, id, ..) in &registrations.records {
-            if parent.parent() == result.ticket.owner {
+        for item in &registrations {
+            if item.registered
+                && item
+                    .parent
+                    .is_some_and(|p| p.parent() == result.ticket.owner)
+                && let Some(id) = item.id
+            {
                 registered.insert(id.0.as_str());
             }
         }
@@ -232,7 +239,7 @@ fn dispatch(
     hide_aliases: Query<(&RequestedProject, &ChildOf), With<HideAlias>>,
     states: Query<&OperationState>,
     roots: Query<(&Root, &Writing)>,
-    registrations: Registrations,
+    registrations: Query<RegistrationData, RegistrationFilter>,
     mut io: MessageWriter<WriteTaskRequest>,
     mut aliases: MessageWriter<AliasRequest>,
     mut commands: WorldCommands,
@@ -271,24 +278,27 @@ fn dispatch(
         }
         let id = &proposal_data.requested.0;
         let mut snapshot = Snapshot::default();
-        for (_, parent, current, name, directory, repository, revision) in &registrations.records {
-            if parent.parent() != owner
-                || ((proposal_data.save || proposal_data.remove) && *current == *id)
-            {
+        for item in &registrations {
+            let (Some(parent), Some(current)) = (item.parent, item.id) else {
+                continue;
+            };
+            if parent.parent() != owner {
                 continue;
             }
-            snapshot.projects.insert(
-                current.0.clone(),
-                Record::capture(name, directory, repository, revision),
-            );
-        }
-        for (parent, current) in &registrations.hidden {
-            if parent.parent() == owner && (!proposal_data.save || *current != *id) {
+            if item.registered
+                && !((proposal_data.save || proposal_data.remove) && *current == *id)
+                && let (Some(name), Some(directory), Some(repository), Some(revision)) =
+                    (item.name, item.cwd, item.repository, item.revision)
+            {
+                snapshot.projects.insert(
+                    current.0.clone(),
+                    Record::capture(name, directory, repository, revision),
+                );
+            }
+            if item.hidden && (!proposal_data.save || *current != *id) {
                 snapshot.hidden.insert(current.0.clone());
             }
-        }
-        for (parent, current) in &registrations.archived {
-            if parent.parent() == owner
+            if item.archived
                 && ((proposal_data.archive.is_none() && !proposal_data.remove) || *current != *id)
             {
                 snapshot.archived.insert(current.0.clone());

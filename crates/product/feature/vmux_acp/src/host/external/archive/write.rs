@@ -7,7 +7,9 @@ use vmux_contract::session::{
 };
 use vmux_ecs::EntityTarget;
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
-use vmux_job::{BlockingSubmit, BlockingTaskFailed, BlockingTaskPlugin, Lane};
+use vmux_job::{
+    BlockingRuntime, BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskSpawned, JobWake, Lane,
+};
 
 use super::RefreshRequested;
 use crate::host::acp::environment::{AcpEnvConfig, ProcessAcpEnv};
@@ -142,8 +144,9 @@ fn start_queued(
             Without<Deadline<ArchiveRetryDeadline>>,
         ),
     >,
+    runtime: Res<BlockingRuntime>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
-    mut submit: BlockingSubmit,
 ) {
     if !tasks.is_empty() {
         return;
@@ -167,9 +170,16 @@ fn start_queued(
     let root = item.root.0.clone();
     let sid = item.id.0.clone();
     let archived = item.request.archived;
-    if submit.spawn(entity, Lane::Short, move || {
-        ArchiveWriteOutcome(Some(codex::Reader::at(&root).set_archive(&sid, archived)))
-    }) {
+    if BlockingTaskSpawned::from((
+        &*runtime,
+        wake.as_deref(),
+        &mut commands,
+        entity,
+        Lane::Short,
+        move |_| ArchiveWriteOutcome(Some(codex::Reader::at(&root).set_archive(&sid, archived))),
+    ))
+    .0
+    {
         commands.entity(entity).insert((
             vmux_ecs::OperationState::Running,
             WriteInFlight,

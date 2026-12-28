@@ -7,7 +7,8 @@ use bevy_ecs::prelude::*;
 use vmux_ecs::time::DeadlinePlugin;
 use vmux_ecs::{Operation, OperationState};
 use vmux_job::{
-    BlockingSubmit, BlockingTaskPlugin, BlockingTaskRunning, CancelToken, JobSet, Lane,
+    BlockingRuntime, BlockingTaskPlugin, BlockingTaskRunning, BlockingTaskSpawned, CancelToken,
+    JobSet, JobWake, Lane,
 };
 use vmux_transport::SingleWorkerRuntime;
 use vmux_transport::framing::{FrameStream, RoundTripError};
@@ -132,7 +133,8 @@ fn submit_open(
         (Entity, &Open, Option<&ChildOf>, &OperationState),
         (With<Operation>, Without<BlockingTaskRunning<OpenOutcome>>),
     >,
-    mut submit: BlockingSubmit,
+    runtime: Res<BlockingRuntime>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, job, parent, state) in &pending {
@@ -141,7 +143,7 @@ fn submit_open(
             continue;
         }
         let job = job.clone();
-        if submit.spawn_with_cancel(entity, Lane::Long, move |cancel| {
+        if BlockingTaskSpawned::from((&*runtime, wake.as_deref(), &mut commands, entity, Lane::Long, move |cancel: CancelToken| {
             let result = (|| -> Result<Transport, String> {
                 let runtime =
                     Arc::new(SingleWorkerRuntime::new().map_err(|error| error.to_string())?);
@@ -174,7 +176,7 @@ fn submit_open(
                 })
             })();
             OpenOutcome(Some(result))
-        }) {
+        })).0 {
             commands
                 .entity(entity)
                 .try_remove::<Open>()
@@ -194,7 +196,8 @@ fn submit_round_trip(
             Without<BlockingTaskRunning<RoundTripOutcome>>,
         ),
     >,
-    mut submit: BlockingSubmit,
+    runtime: Res<BlockingRuntime>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, job, parent, state) in &pending {
@@ -203,38 +206,47 @@ fn submit_round_trip(
             continue;
         }
         let job = job.clone();
-        if submit.spawn_with_cancel(entity, Lane::Long, move |cancel| {
-            let result = job.runtime.block_on(async {
-                let canceled = Cancellation(&cancel).wait();
-                tokio::select! {
-                    _ = canceled => Err("account request canceled".to_string()),
-                    result = tokio::time::timeout(Duration::from_secs(10), async {
-                        let response: Response = FrameStream::SETUP
-                            .round_trip_json(
-                                &job.connection,
-                                MessageType::ACCOUNT_REQUEST,
-                                &job.request,
-                                MessageType::ACCOUNT_RESPONSE,
-                            )
-                            .await
-                            .map_err(|error| match error {
-                                RoundTripError::FrameTooLarge { .. } => {
-                                    "account request exceeds frame limit".to_string()
-                                }
-                                RoundTripError::Receive(inner) => {
-                                    format!("invalid account frame: {inner:?}")
-                                }
-                                other => other.to_string(),
-                            })?;
-                        if !job.request.accepts(&response) {
-                            return Err("unexpected account response".into());
-                        }
-                        Ok(response)
-                    }) => result.map_err(|_| "account request timed out".to_string())?,
-                }
-            });
-            RoundTripOutcome(Some(result))
-        }) {
+        if BlockingTaskSpawned::from((
+            &*runtime,
+            wake.as_deref(),
+            &mut commands,
+            entity,
+            Lane::Long,
+            move |cancel: CancelToken| {
+                let result = job.runtime.block_on(async {
+                    let canceled = Cancellation(&cancel).wait();
+                    tokio::select! {
+                        _ = canceled => Err("account request canceled".to_string()),
+                        result = tokio::time::timeout(Duration::from_secs(10), async {
+                            let response: Response = FrameStream::SETUP
+                                .round_trip_json(
+                                    &job.connection,
+                                    MessageType::ACCOUNT_REQUEST,
+                                    &job.request,
+                                    MessageType::ACCOUNT_RESPONSE,
+                                )
+                                .await
+                                .map_err(|error| match error {
+                                    RoundTripError::FrameTooLarge { .. } => {
+                                        "account request exceeds frame limit".to_string()
+                                    }
+                                    RoundTripError::Receive(inner) => {
+                                        format!("invalid account frame: {inner:?}")
+                                    }
+                                    other => other.to_string(),
+                                })?;
+                            if !job.request.accepts(&response) {
+                                return Err("unexpected account response".into());
+                            }
+                            Ok(response)
+                        }) => result.map_err(|_| "account request timed out".to_string())?,
+                    }
+                });
+                RoundTripOutcome(Some(result))
+            },
+        ))
+        .0
+        {
             commands
                 .entity(entity)
                 .try_remove::<RoundTrip>()

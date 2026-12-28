@@ -5,7 +5,7 @@ use bevy_ecs::error::{ContextExt, Result as EcsResult, ResultSeverityExt};
 use bevy_ecs::prelude::*;
 use serde_json::Map;
 use tracing::warn;
-use vmux_ecs::time::{DeadlinePlugin, DeadlineReached, Debounce, Pacer};
+use vmux_ecs::time::{Clock, DeadlinePlugin, DeadlineReached, Debounce, Instant};
 use vmux_ecs::watch::SuppressWatchPath;
 use vmux_feature::settings::SettingsRegistry;
 
@@ -43,10 +43,22 @@ impl Plugin for SettingsSavePlugin {
 fn request(
     mut reader: PopulatedMessageReader<SettingsSaveRequest>,
     runtime: Single<Entity, With<LastSelfWriteHash>>,
-    mut pacer: Pacer<SettingsSaveDebounce>,
+    clock: Option<Res<Clock>>,
+    mut debounces: Query<&mut Debounce<SettingsSaveDebounce>>,
+    mut commands: Commands,
 ) {
     reader.clear();
-    pacer.debounce(*runtime, SAVE_DEBOUNCE_WINDOW);
+    let now = clock.as_deref().map_or_else(Instant::now, |c| c.now());
+    let due = now.checked_add(SAVE_DEBOUNCE_WINDOW).unwrap_or(now);
+    if let Ok(mut state) = debounces.get_mut(*runtime) {
+        let first = state.first_at.unwrap_or(now);
+        (state.window, state.max_wait, state.first_at, state.due_at) =
+            (SAVE_DEBOUNCE_WINDOW, None, Some(first), Some(due));
+    } else {
+        let mut state = Debounce::<SettingsSaveDebounce>::new(SAVE_DEBOUNCE_WINDOW);
+        (state.first_at, state.due_at) = (Some(now), Some(due));
+        commands.entity(*runtime).try_insert(state);
+    }
 }
 
 fn flush(

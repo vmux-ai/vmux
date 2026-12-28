@@ -1,7 +1,10 @@
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::{Cwd, Operation, OperationBundle, OperationState};
-use vmux_job::{BlockingSubmit, BlockingTaskPlugin, BlockingTaskRunning, JobSet, Lane};
+use vmux_job::{
+    BlockingRuntime, BlockingTaskPlugin, BlockingTaskRunning, BlockingTaskSpawned, JobSet, JobWake,
+    Lane,
+};
 
 use crate::core::{CleanupRequest, LoadRequest, Ticket, WriteTaskRequest};
 use crate::snapshot::{ExtEntry, Index};
@@ -103,7 +106,8 @@ fn submit_reads(
             Without<BlockingTaskRunning<ReadOutcome>>,
         ),
     >,
-    mut submit: BlockingSubmit,
+    runtime: Res<BlockingRuntime>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, job, state) in &pending {
@@ -111,9 +115,16 @@ fn submit_reads(
             continue;
         }
         let directory = job.directory.clone();
-        if submit.spawn(entity, Lane::Short, move || {
-            ReadOutcome(FileStore(&directory).read())
-        }) {
+        if BlockingTaskSpawned::from((
+            &*runtime,
+            wake.as_deref(),
+            &mut commands,
+            entity,
+            Lane::Short,
+            move |_| ReadOutcome(FileStore(&directory).read()),
+        ))
+        .0
+        {
             commands
                 .entity(entity)
                 .try_remove::<PendingSubmission>()
@@ -132,7 +143,8 @@ fn submit_writes(
             Without<BlockingTaskRunning<WriteOutcome>>,
         ),
     >,
-    mut submit: BlockingSubmit,
+    runtime: Res<BlockingRuntime>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, job, state) in &pending {
@@ -141,9 +153,16 @@ fn submit_writes(
         }
         let directory = job.directory.clone();
         let snapshot = job.request.snapshot.clone();
-        if submit.spawn(entity, Lane::Short, move || {
-            WriteOutcome(FileStore(&directory).write(&snapshot))
-        }) {
+        if BlockingTaskSpawned::from((
+            &*runtime,
+            wake.as_deref(),
+            &mut commands,
+            entity,
+            Lane::Short,
+            move |_| WriteOutcome(FileStore(&directory).write(&snapshot)),
+        ))
+        .0
+        {
             commands
                 .entity(entity)
                 .try_remove::<PendingSubmission>()
@@ -162,7 +181,8 @@ fn submit_cleanups(
             Without<BlockingTaskRunning<CleanupOutcome>>,
         ),
     >,
-    mut submit: BlockingSubmit,
+    runtime: Res<BlockingRuntime>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, job, state) in &pending {
@@ -171,9 +191,16 @@ fn submit_cleanups(
         }
         let directory = job.directory.clone();
         let request = job.request.clone();
-        if submit.spawn(entity, Lane::Short, move || {
-            CleanupOutcome(super::ExtensionMaintenance(&directory).cleanup(&request))
-        }) {
+        if BlockingTaskSpawned::from((
+            &*runtime,
+            wake.as_deref(),
+            &mut commands,
+            entity,
+            Lane::Short,
+            move |_| CleanupOutcome(super::ExtensionMaintenance(&directory).cleanup(&request)),
+        ))
+        .0
+        {
             commands
                 .entity(entity)
                 .try_remove::<PendingSubmission>()
@@ -192,7 +219,8 @@ fn submit_materializations(
             Without<BlockingTaskRunning<MaterializeOutcome>>,
         ),
     >,
-    mut submit: BlockingSubmit,
+    runtime: Res<BlockingRuntime>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, job, state) in &pending {
@@ -201,9 +229,18 @@ fn submit_materializations(
         }
         let directory = job.directory.clone();
         let request = job.request.clone();
-        if submit.spawn(entity, Lane::Short, move || {
-            MaterializeOutcome(super::ExtensionMaintenance(&directory).materialize(&request))
-        }) {
+        if BlockingTaskSpawned::from((
+            &*runtime,
+            wake.as_deref(),
+            &mut commands,
+            entity,
+            Lane::Short,
+            move |_| {
+                MaterializeOutcome(super::ExtensionMaintenance(&directory).materialize(&request))
+            },
+        ))
+        .0
+        {
             commands
                 .entity(entity)
                 .try_remove::<PendingSubmission>()

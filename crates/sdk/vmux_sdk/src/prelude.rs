@@ -16,7 +16,7 @@ pub use crate::api::{
     BinEvent, HostEvent, UiEvent as UiEventContract, UiEventPermissions, UiStateFrame, UiStatePatch,
 };
 #[cfg(feature = "http")]
-pub use crate::{WebPlugin, WebRequest, WebResponder};
+pub use crate::{WebConfig, WebDocument, WebPlugin, WebRequest};
 #[cfg(feature = "db")]
 pub use vmux_db::{DbPlugin, Location as DbLocation, State as DbState};
 #[cfg(feature = "deeplink")]
@@ -57,9 +57,12 @@ pub use vmux_ecs::{
     UiStateEmitSet, UiStateFlushSet, UiStateWrite, UiStateWriter,
 };
 #[cfg(feature = "http")]
-pub use vmux_http::WebSession;
+pub use vmux_http::{Responder, Response, WebSession};
 #[cfg(feature = "jobs")]
-pub use vmux_job::{BlockingSubmit, BlockingTaskPlugin, CancelToken, JobSet, JobsPlugin, Lane};
+pub use vmux_job::{
+    BlockingRuntime, BlockingTaskAttempt, BlockingTaskPlugin, BlockingTaskSpawned, CancelToken,
+    JobSet, JobWake, JobsPlugin, Lane,
+};
 #[cfg(feature = "window")]
 pub use vmux_macro::menu;
 #[cfg(feature = "page")]

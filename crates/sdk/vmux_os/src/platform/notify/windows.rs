@@ -3,7 +3,7 @@ use std::process::Command;
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::{Operation, OperationState};
-use vmux_job::{BlockingSubmit, BlockingTaskRunning, JobSet, Lane};
+use vmux_job::{BlockingRuntime, BlockingTaskRunning, BlockingTaskSpawned, JobSet, JobWake, Lane};
 
 use crate::notify::dispatch::{DeliverNotificationJob, DeliveryOutcome};
 use crate::notify::model::NotificationUrgency;
@@ -61,7 +61,8 @@ fn submit(
             Without<BlockingTaskRunning<DeliveryOutcome>>,
         ),
     >,
-    mut submit: BlockingSubmit,
+    runtime: Res<BlockingRuntime>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, job, state) in &pending {
@@ -69,46 +70,55 @@ fn submit(
             continue;
         }
         let job = job.clone();
-        if submit.spawn(entity, Lane::Short, move || {
-            let scenario = match job.urgency {
-                NotificationUrgency::Critical => "urgent",
-                NotificationUrgency::Low | NotificationUrgency::Normal => "",
-            };
-            let mut command = Command::new("powershell.exe");
-            command
-                .args([
-                    "-NoProfile",
-                    "-NonInteractive",
-                    "-WindowStyle",
-                    "Hidden",
-                    "-Command",
-                    TOAST_SCRIPT,
-                ])
-                .env("VMUX_NOTIFY_TITLE", &job.title)
-                .env("VMUX_NOTIFY_BODY", &job.body)
-                .env(
-                    "VMUX_NOTIFY_SUBTITLE",
-                    job.subtitle.as_deref().unwrap_or(""),
-                )
-                .env("VMUX_NOTIFY_SCENARIO", scenario)
-                .env("VMUX_NOTIFY_SILENT", if job.silent { "1" } else { "0" });
-            let result = match command.output() {
-                Ok(output) if output.status.success() => Ok(()),
-                Ok(output) => {
-                    let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
-                    if stderr.is_empty() {
-                        Err(format!(
-                            "powershell.exe exited with status {}",
-                            output.status
-                        ))
-                    } else {
-                        Err(format!("powershell.exe failed: {stderr}"))
+        if BlockingTaskSpawned::from((
+            &*runtime,
+            wake.as_deref(),
+            &mut commands,
+            entity,
+            Lane::Short,
+            move |_| {
+                let scenario = match job.urgency {
+                    NotificationUrgency::Critical => "urgent",
+                    NotificationUrgency::Low | NotificationUrgency::Normal => "",
+                };
+                let mut command = Command::new("powershell.exe");
+                command
+                    .args([
+                        "-NoProfile",
+                        "-NonInteractive",
+                        "-WindowStyle",
+                        "Hidden",
+                        "-Command",
+                        TOAST_SCRIPT,
+                    ])
+                    .env("VMUX_NOTIFY_TITLE", &job.title)
+                    .env("VMUX_NOTIFY_BODY", &job.body)
+                    .env(
+                        "VMUX_NOTIFY_SUBTITLE",
+                        job.subtitle.as_deref().unwrap_or(""),
+                    )
+                    .env("VMUX_NOTIFY_SCENARIO", scenario)
+                    .env("VMUX_NOTIFY_SILENT", if job.silent { "1" } else { "0" });
+                let result = match command.output() {
+                    Ok(output) if output.status.success() => Ok(()),
+                    Ok(output) => {
+                        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+                        if stderr.is_empty() {
+                            Err(format!(
+                                "powershell.exe exited with status {}",
+                                output.status
+                            ))
+                        } else {
+                            Err(format!("powershell.exe failed: {stderr}"))
+                        }
                     }
-                }
-                Err(error) => Err(format!("failed to invoke powershell.exe: {error}")),
-            };
-            DeliveryOutcome(result)
-        }) {
+                    Err(error) => Err(format!("failed to invoke powershell.exe: {error}")),
+                };
+                DeliveryOutcome(result)
+            },
+        ))
+        .0
+        {
             commands
                 .entity(entity)
                 .try_remove::<DeliverNotificationJob>()

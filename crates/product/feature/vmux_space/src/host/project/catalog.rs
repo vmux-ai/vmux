@@ -12,7 +12,7 @@ use vmux_feature::settings::SettingsSaveRequest;
 use vmux_profile::{ProjectsRootFilter, ProjectsRootQuery};
 use vmux_project::{
     PendingProjectRemoval, PendingProjectSave, ProjectChanged, ProjectId, ProjectSaved,
-    Registrations, StoreSet,
+    RecordLookup, RegistrationData, RegistrationFilter, RootReady, StoreSet, UrlLookup,
 };
 
 use crate::settings::{SpaceConfig, SpaceProject};
@@ -45,7 +45,7 @@ fn rename(
     trigger: On<vmux_ecs::UiEvent<ProjectRenameRequest>>,
     scope: WindowScope,
     projects: Query<ProjectsRootQuery, ProjectsRootFilter>,
-    registrations: Registrations,
+    registrations: Query<RegistrationData, RegistrationFilter>,
     mut commands: Commands,
 ) {
     if scope.current_space(trigger.event().page).is_none() {
@@ -59,20 +59,20 @@ fn rename(
     else {
         return;
     };
-    let Some((_, cwd, repository, revision)) = registrations.get(root, &request.id) else {
+    let Some(record) = RecordLookup::from((&registrations, root, request.id.as_str())).0 else {
         return;
     };
     commands.spawn((
         OperationBundle::named("project.save").running(),
         PendingProjectSave {
             root: root.to_path_buf(),
-            expected: revision.0,
+            expected: record.revision,
             project: ProjectSaved {
                 root: root.to_path_buf(),
                 id: ProjectId(request.id.clone()),
-                directory: cwd.0.clone(),
+                directory: record.directory,
                 name: request.name.clone(),
-                repository: repository.0.clone(),
+                repository: record.repository,
                 revision: 0,
             },
         },
@@ -83,7 +83,7 @@ fn remove(
     trigger: On<vmux_ecs::UiEvent<ProjectRemoveRequest>>,
     scope: WindowScope,
     projects: Query<ProjectsRootQuery, ProjectsRootFilter>,
-    registrations: Registrations,
+    registrations: Query<RegistrationData, RegistrationFilter>,
     mut commands: Commands,
 ) {
     if scope.current_space(trigger.event().page).is_none() {
@@ -97,7 +97,10 @@ fn remove(
         return;
     };
     let id = &trigger.event().payload.id;
-    if registrations.get(root, id).is_none() {
+    if RecordLookup::from((&registrations, root, id.as_str()))
+        .0
+        .is_none()
+    {
         return;
     }
     commands.spawn((
@@ -111,7 +114,7 @@ fn remove(
 
 fn associate(
     projects: Query<ProjectsRootQuery, ProjectsRootFilter>,
-    registrations: Registrations,
+    registrations: Query<RegistrationData, RegistrationFilter>,
     mut changed: MessageReader<ProjectChanged>,
     mut config: Query<&mut SpaceConfig>,
     mut saves: MessageWriter<SettingsSaveRequest>,
@@ -131,7 +134,7 @@ fn associate(
     else {
         return;
     };
-    if registrations.ready(root) != Ok(true) {
+    if RootReady::try_from((&registrations, root)) != Ok(RootReady(true)) {
         return;
     }
     let root = root.to_path_buf();
@@ -149,7 +152,7 @@ fn associate(
     let inner = config.bypass_change_detection();
     for project in candidates.into_values() {
         let directory = Path::new(&project.path);
-        let Some(id) = registrations.url_for_directory(&root, directory) else {
+        let Some(id) = UrlLookup::from((&registrations, root.as_path(), directory)).0 else {
             continue;
         };
         for entry in inner
@@ -233,7 +236,7 @@ fn finish_picks(
         &OperationState,
     )>,
     projects: Query<ProjectsRootQuery, ProjectsRootFilter>,
-    registrations: Registrations,
+    registrations: Query<RegistrationData, RegistrationFilter>,
     mut config: Query<&mut SpaceConfig>,
     mut saves: MessageWriter<SettingsSaveRequest>,
     mut commands: Commands,
@@ -256,9 +259,9 @@ fn finish_picks(
                 .single()
                 .map_err(vmux_profile::ProjectsRootError::from)
                 .and_then(|item| item.path())
-                && registrations.ready(root) == Ok(true)
+                && RootReady::try_from((&registrations, root)) == Ok(RootReady(true))
             {
-                let id = registrations.url_for_directory(root, &path);
+                let id = UrlLookup::from((&registrations, root, path.as_path())).0;
                 let id = if let Some(id) = id {
                     id
                 } else {

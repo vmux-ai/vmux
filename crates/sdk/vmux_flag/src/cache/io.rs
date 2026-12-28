@@ -11,7 +11,9 @@ use bevy_ecs::world::DeferredWorld;
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 use vmux_ecs::{JobWake, Operation, OperationState};
-use vmux_job::{BlockingSubmit, BlockingTaskPlugin, BlockingTaskRunning, JobSet, Lane};
+use vmux_job::{
+    BlockingRuntime, BlockingTaskPlugin, BlockingTaskRunning, BlockingTaskSpawned, JobSet, Lane,
+};
 use vmux_path::{
     BoundedFile, CreatedNewFile, DirectoryEntries, EntryRenamed, FileLock, FileRemoved,
 };
@@ -109,7 +111,8 @@ fn submit_open(
             Without<OpenOutcome>,
         ),
     >,
-    mut submit: BlockingSubmit,
+    runtime: Res<BlockingRuntime>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, job, parent, state, owner) in &pending {
@@ -122,57 +125,66 @@ fn submit_open(
             continue;
         }
         let path = job.path.clone();
-        if submit.spawn(entity, Lane::Short, move || {
-            let result = (|| -> std::io::Result<Opened> {
-                let parent = path
-                    .parent()
-                    .ok_or_else(|| std::io::Error::other("feature cache needs a parent"))?;
-                let lock = FileLock::open_regular(path.with_extension("lock"))?;
-                FileLock::try_lock_exclusive(&lock)
-                    .map_err(|error| std::io::Error::other(error.to_string()))?;
-                let stem = path
-                    .file_stem()
-                    .and_then(|name| name.to_str())
-                    .ok_or_else(|| std::io::Error::other("feature cache needs a file name"))?;
-                let prefix = format!("{stem}.");
-                let mut removed = false;
-                for entry in DirectoryEntries::try_from(parent)?.0 {
-                    let entry = entry?;
-                    let name = entry.file_name();
-                    let Some(name) = name.to_str() else { continue };
-                    let Some(identifier) = name
-                        .strip_prefix(&prefix)
-                        .and_then(|name| name.strip_suffix(".tmp"))
-                    else {
-                        continue;
-                    };
-                    let Ok(operation) = Uuid::parse_str(identifier) else {
-                        continue;
-                    };
-                    if operation.to_string() != identifier || !entry.file_type()?.is_file() {
-                        continue;
+        if BlockingTaskSpawned::from((
+            &*runtime,
+            wake.as_deref(),
+            &mut commands,
+            entity,
+            Lane::Short,
+            move |_| {
+                let result = (|| -> std::io::Result<Opened> {
+                    let parent = path
+                        .parent()
+                        .ok_or_else(|| std::io::Error::other("feature cache needs a parent"))?;
+                    let lock = FileLock::open_regular(path.with_extension("lock"))?;
+                    FileLock::try_lock_exclusive(&lock)
+                        .map_err(|error| std::io::Error::other(error.to_string()))?;
+                    let stem = path
+                        .file_stem()
+                        .and_then(|name| name.to_str())
+                        .ok_or_else(|| std::io::Error::other("feature cache needs a file name"))?;
+                    let prefix = format!("{stem}.");
+                    let mut removed = false;
+                    for entry in DirectoryEntries::try_from(parent)?.0 {
+                        let entry = entry?;
+                        let name = entry.file_name();
+                        let Some(name) = name.to_str() else { continue };
+                        let Some(identifier) = name
+                            .strip_prefix(&prefix)
+                            .and_then(|name| name.strip_suffix(".tmp"))
+                        else {
+                            continue;
+                        };
+                        let Ok(operation) = Uuid::parse_str(identifier) else {
+                            continue;
+                        };
+                        if operation.to_string() != identifier || !entry.file_type()?.is_file() {
+                            continue;
+                        }
+                        FileRemoved::try_from(entry.path().as_path())?;
+                        removed = true;
                     }
-                    FileRemoved::try_from(entry.path().as_path())?;
-                    removed = true;
-                }
-                if removed {
-                    BoundedFile::sync_directory(parent)?;
-                }
-                let bytes = BoundedFile::read_optional_regular(&path, 16 * 1024 * 1024)?;
-                if bytes.is_some() {
-                    BoundedFile::sync_regular(&path)?;
-                }
-                Ok(Opened {
-                    writer: Arc::new(Writer {
-                        path,
-                        lock: Mutex::new(lock),
-                    }),
-                    bytes,
-                })
-            })()
-            .map_err(|error| error.to_string());
-            OpenOutcome(Some(result))
-        }) {
+                    if removed {
+                        BoundedFile::sync_directory(parent)?;
+                    }
+                    let bytes = BoundedFile::read_optional_regular(&path, 16 * 1024 * 1024)?;
+                    if bytes.is_some() {
+                        BoundedFile::sync_regular(&path)?;
+                    }
+                    Ok(Opened {
+                        writer: Arc::new(Writer {
+                            path,
+                            lock: Mutex::new(lock),
+                        }),
+                        bytes,
+                    })
+                })()
+                .map_err(|error| error.to_string());
+                OpenOutcome(Some(result))
+            },
+        ))
+        .0
+        {
             commands
                 .entity(entity)
                 .try_remove::<Open>()
@@ -225,7 +237,8 @@ fn submit_write(
             Without<WriteOutcome>,
         ),
     >,
-    mut submit: BlockingSubmit,
+    runtime: Res<BlockingRuntime>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, job, parent, state, owner) in &pending {
@@ -238,62 +251,67 @@ fn submit_write(
             continue;
         }
         let job = job.clone();
-        if submit.spawn(entity, Lane::Short, move || {
-            let mut stage = Stage::NotInstalled;
-            let mut created = false;
-            let result = (|| -> std::io::Result<()> {
-                if job.bytes.len() > 16 * 1024 * 1024 {
-                    return Err(std::io::Error::other("feature cache exceeds 16 MiB"));
-                }
-                let _owner = job
-                    .writer
-                    .lock
-                    .lock()
-                    .map_err(|_| std::io::Error::other("feature writer lock is poisoned"))?;
-                let temporary = job.writer.temporary(job.operation);
-                let mut file = CreatedNewFile::try_from(temporary.as_path())?.0;
-                created = true;
-                file.write_all(&job.bytes)?;
-                file.sync_all()?;
-                drop(file);
-                if job
-                    .permit
-                    .as_ref()
-                    .is_some_and(|permit| !permit.load(Ordering::Acquire))
-                {
-                    return Err(std::io::Error::other(
-                        "feature cache transaction was canceled",
-                    ));
-                }
-                #[cfg(test)]
-                if job.fail_before_replacement {
-                    return Err(std::io::Error::other("injected pre-replacement failure"));
-                }
-                EntryRenamed::try_from((temporary.as_path(), job.writer.path.as_path()))?;
-                stage = Stage::Replaced;
-                #[cfg(test)]
-                if job.fail_directory_sync {
-                    return Err(std::io::Error::other("injected directory sync failure"));
-                }
-                BoundedFile::sync_directory(
-                    job.writer
-                        .path
-                        .parent()
-                        .ok_or_else(|| std::io::Error::other("feature cache needs a parent"))?,
-                )?;
-                stage = Stage::Durable;
-                Ok(())
-            })();
-            WriteOutcome(Some(Written {
-                stage,
-                temporary: if created && stage == Stage::NotInstalled {
-                    Some(job.writer.temporary(job.operation))
-                } else {
-                    None
-                },
-                error: result.err().map(|error| error.to_string()),
-            }))
-        }) {
+        if BlockingTaskSpawned::from((
+            &*runtime,
+            wake.as_deref(),
+            &mut commands,
+            entity,
+            Lane::Short,
+            move |_| {
+                let mut stage = Stage::NotInstalled;
+                let mut created = false;
+                let result =
+                    (|| -> std::io::Result<()> {
+                        if job.bytes.len() > 16 * 1024 * 1024 {
+                            return Err(std::io::Error::other("feature cache exceeds 16 MiB"));
+                        }
+                        let _owner = job.writer.lock.lock().map_err(|_| {
+                            std::io::Error::other("feature writer lock is poisoned")
+                        })?;
+                        let temporary = job.writer.temporary(job.operation);
+                        let mut file = CreatedNewFile::try_from(temporary.as_path())?.0;
+                        created = true;
+                        file.write_all(&job.bytes)?;
+                        file.sync_all()?;
+                        drop(file);
+                        if job
+                            .permit
+                            .as_ref()
+                            .is_some_and(|permit| !permit.load(Ordering::Acquire))
+                        {
+                            return Err(std::io::Error::other(
+                                "feature cache transaction was canceled",
+                            ));
+                        }
+                        #[cfg(test)]
+                        if job.fail_before_replacement {
+                            return Err(std::io::Error::other("injected pre-replacement failure"));
+                        }
+                        EntryRenamed::try_from((temporary.as_path(), job.writer.path.as_path()))?;
+                        stage = Stage::Replaced;
+                        #[cfg(test)]
+                        if job.fail_directory_sync {
+                            return Err(std::io::Error::other("injected directory sync failure"));
+                        }
+                        BoundedFile::sync_directory(job.writer.path.parent().ok_or_else(
+                            || std::io::Error::other("feature cache needs a parent"),
+                        )?)?;
+                        stage = Stage::Durable;
+                        Ok(())
+                    })();
+                WriteOutcome(Some(Written {
+                    stage,
+                    temporary: if created && stage == Stage::NotInstalled {
+                        Some(job.writer.temporary(job.operation))
+                    } else {
+                        None
+                    },
+                    error: result.err().map(|error| error.to_string()),
+                }))
+            },
+        ))
+        .0
+        {
             commands
                 .entity(entity)
                 .try_remove::<Write>()
@@ -327,7 +345,8 @@ fn submit_confirm(
             Without<ConfirmOutcome>,
         ),
     >,
-    mut submit: BlockingSubmit,
+    runtime: Res<BlockingRuntime>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, job, parent, state, owner) in &pending {
@@ -340,25 +359,33 @@ fn submit_confirm(
             continue;
         }
         let job = job.clone();
-        if submit.spawn(entity, Lane::Short, move || {
-            let result = (|| -> std::io::Result<()> {
-                let _owner = job
-                    .writer
-                    .lock
-                    .lock()
-                    .map_err(|_| std::io::Error::other("feature writer lock is poisoned"))?;
-                let bytes = BoundedFile::read_regular(&job.writer.path, 16 * 1024 * 1024)?;
-                if <[u8; 32]>::from(Sha256::digest(&bytes)) != job.fingerprint {
-                    return Err(std::io::Error::other(
-                        "feature cache differs from its uncertain transaction",
-                    ));
-                }
-                BoundedFile::sync_regular(&job.writer.path)?;
-                Ok(())
-            })()
-            .map_err(|error| error.to_string());
-            ConfirmOutcome(Some(result))
-        }) {
+        if BlockingTaskSpawned::from((
+            &*runtime,
+            wake.as_deref(),
+            &mut commands,
+            entity,
+            Lane::Short,
+            move |_| {
+                let result = (|| -> std::io::Result<()> {
+                    let _owner =
+                        job.writer.lock.lock().map_err(|_| {
+                            std::io::Error::other("feature writer lock is poisoned")
+                        })?;
+                    let bytes = BoundedFile::read_regular(&job.writer.path, 16 * 1024 * 1024)?;
+                    if <[u8; 32]>::from(Sha256::digest(&bytes)) != job.fingerprint {
+                        return Err(std::io::Error::other(
+                            "feature cache differs from its uncertain transaction",
+                        ));
+                    }
+                    BoundedFile::sync_regular(&job.writer.path)?;
+                    Ok(())
+                })()
+                .map_err(|error| error.to_string());
+                ConfirmOutcome(Some(result))
+            },
+        ))
+        .0
+        {
             commands
                 .entity(entity)
                 .try_remove::<Confirm>()
@@ -392,7 +419,8 @@ fn submit_cleanup(
             Without<CleanupOutcome>,
         ),
     >,
-    mut submit: BlockingSubmit,
+    runtime: Res<BlockingRuntime>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, job, parent, state, owner) in &pending {
@@ -405,25 +433,33 @@ fn submit_cleanup(
             continue;
         }
         let job = job.clone();
-        if submit.spawn(entity, Lane::Short, move || {
-            let result = (|| -> std::io::Result<()> {
-                let _owner = job
-                    .writer
-                    .lock
-                    .lock()
-                    .map_err(|_| std::io::Error::other("feature writer lock is poisoned"))?;
-                let temporary = job.writer.temporary(job.operation);
-                match FileRemoved::try_from(temporary.as_path()) {
-                    Ok(_) => BoundedFile::sync_directory(
-                        job.writer.path.parent().unwrap_or(Path::new(".")),
-                    ),
-                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
-                    Err(error) => Err(error),
-                }
-            })()
-            .map_err(|error| error.to_string());
-            CleanupOutcome(Some(result))
-        }) {
+        if BlockingTaskSpawned::from((
+            &*runtime,
+            wake.as_deref(),
+            &mut commands,
+            entity,
+            Lane::Short,
+            move |_| {
+                let result = (|| -> std::io::Result<()> {
+                    let _owner =
+                        job.writer.lock.lock().map_err(|_| {
+                            std::io::Error::other("feature writer lock is poisoned")
+                        })?;
+                    let temporary = job.writer.temporary(job.operation);
+                    match FileRemoved::try_from(temporary.as_path()) {
+                        Ok(_) => BoundedFile::sync_directory(
+                            job.writer.path.parent().unwrap_or(Path::new(".")),
+                        ),
+                        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+                        Err(error) => Err(error),
+                    }
+                })()
+                .map_err(|error| error.to_string());
+                CleanupOutcome(Some(result))
+            },
+        ))
+        .0
+        {
             commands
                 .entity(entity)
                 .try_remove::<Cleanup>()

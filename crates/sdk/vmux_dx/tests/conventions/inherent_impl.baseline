@@ -2033,7 +2033,6 @@ crates/sdk/vmux_flag/src/snapshot.rs|WireDocument|1
 crates/sdk/vmux_flex/src/computed.rs|ComputedNode|1
 crates/sdk/vmux_flex/src/computed.rs|NodeRect|9
 crates/sdk/vmux_flex/src/node.rs|UiRect|1
-crates/sdk/vmux_flex/src/tree.rs|TaffyCell|1
 crates/sdk/vmux_flex/src/visibility.rs|Visibility|1
 crates/sdk/vmux_git/src/core/command.rs|GitCommand|14
 crates/sdk/vmux_git/src/core/command.rs|GitProcess|7

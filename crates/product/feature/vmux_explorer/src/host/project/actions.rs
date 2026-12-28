@@ -13,7 +13,7 @@ use vmux_project::contract::{
     ProjectArchiveRequest, ProjectCatalogView, ProjectCloneRequest, ProjectCreateRequest,
     ProjectDeleteRequest, ProjectImportRequest, ProjectUiState, ProjectView,
 };
-use vmux_project::{ProjectRoute, Registrations};
+use vmux_project::{ProjectRoute, RegistrationData, RegistrationFilter};
 use vmux_window::dialog::FolderPickSpec;
 
 use super::{
@@ -289,7 +289,7 @@ fn clone(
 fn archive(
     trigger: On<UiEvent<ProjectArchiveRequest>>,
     projects: Query<ProjectsRootQuery, ProjectsRootFilter>,
-    registrations: Registrations,
+    registrations: Query<RegistrationData, RegistrationFilter>,
     mut commands: Commands,
 ) {
     let request = &trigger.event().payload;
@@ -326,7 +326,7 @@ fn delete(
     projects: Query<ProjectsRootQuery, ProjectsRootFilter>,
     pages: Query<(&PageMetadata, &ProjectPageRevision)>,
     pending_ops: Query<&OperationTarget, With<PendingProjectOperation>>,
-    registrations: Registrations,
+    registrations: Query<RegistrationData, RegistrationFilter>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {

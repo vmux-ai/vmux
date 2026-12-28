@@ -11,7 +11,7 @@ use vmux_contract::store::WorkspaceStoredPlugin;
 use vmux_git::Runtime;
 use vmux_path::{DisplayPath, PathIdentity};
 use vmux_profile::{ProjectsRootFilter, ProjectsRootQuery};
-use vmux_project::{Registrations, Snapshot};
+use vmux_project::{RegistrationData, RegistrationFilter, RootReady, Snapshot};
 
 use super::project_projection::SpaceProjectProjectionPlugin;
 use crate::settings::{SpaceConfig, SpaceKey, SpaceOverrides, SpaceProject};
@@ -209,11 +209,12 @@ fn sync_catalog(
     settings: Query<&SpaceConfig>,
     repository_facts: Query<&ProjectRepositoryFact>,
     project_roots: Query<ProjectsRootQuery, ProjectsRootFilter>,
-    registrations: Registrations,
+    registrations: Query<RegistrationData, RegistrationFilter>,
     mut commands: Commands,
 ) {
     let root = project_roots.single().ok().and_then(|p| p.path().ok());
-    let ready_root = root.filter(|root| registrations.ready(root) == Ok(true));
+    let ready_root =
+        root.filter(|root| RootReady::try_from((&registrations, *root)) == Ok(RootReady(true)));
     let mut observed = BTreeMap::new();
     for fact in &repository_facts {
         if let Some(checkout) = &fact.checkout {
@@ -224,7 +225,7 @@ fn sync_catalog(
     for (entity, space_id, current_base, current_selector, current_catalog) in &spaces {
         let base_rows = match ready_root {
             Some(root) => {
-                let snapshot = registrations.snapshot(root);
+                let snapshot = Snapshot::from((&registrations, root));
                 let space = cfg.and_then(|s| SpaceKey(space_id.0.clone()).find_in(&s.spaces));
                 let active = space.and_then(SpaceOverrides::active_dir);
                 let known = active

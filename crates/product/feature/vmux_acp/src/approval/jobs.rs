@@ -9,7 +9,8 @@ use bevy_ecs::prelude::*;
 use vmux_ecs::time::Clock;
 use vmux_ecs::{EntityTarget, Operation, OperationBundle, OperationState};
 use vmux_job::{
-    BlockingSubmit, BlockingTaskPlugin, BlockingTaskRunning, CancelToken, JobSet, Lane,
+    BlockingRuntime, BlockingTaskPlugin, BlockingTaskRunning, BlockingTaskSpawned, CancelToken,
+    JobSet, JobWake, Lane,
 };
 use vmux_path::{AtomicFile, BoundedFile, CanonicalPath, EntryRenamed, FileLock};
 
@@ -53,7 +54,8 @@ fn submit_file_io(
         (Entity, &PendingFileIo, &OperationState),
         (With<Operation>, Without<BlockingTaskRunning<FileIoOutcome>>),
     >,
-    mut submit: BlockingSubmit,
+    runtime: Res<BlockingRuntime>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, request, state) in &pending {
@@ -61,13 +63,22 @@ fn submit_file_io(
             continue;
         }
         let job = request.0.clone();
-        if submit.spawn_with_cancel(entity, Lane::Short, move |cancel| {
-            FileIoOutcome(Some(Content::try_from((
-                &job,
-                Clock::real().now() + Duration::from_secs(2),
-                &cancel,
-            ))))
-        }) {
+        if BlockingTaskSpawned::from((
+            &*runtime,
+            wake.as_deref(),
+            &mut commands,
+            entity,
+            Lane::Short,
+            move |cancel: CancelToken| {
+                FileIoOutcome(Some(Content::try_from((
+                    &job,
+                    Clock::real().now() + Duration::from_secs(2),
+                    &cancel,
+                ))))
+            },
+        ))
+        .0
+        {
             commands
                 .entity(entity)
                 .try_remove::<PendingFileIo>()
@@ -84,7 +95,8 @@ fn submit_scope_resolve(
             Without<BlockingTaskRunning<ScopeResolveOutcome>>,
         ),
     >,
-    mut submit: BlockingSubmit,
+    runtime: Res<BlockingRuntime>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, request, state) in &pending {
@@ -92,9 +104,18 @@ fn submit_scope_resolve(
             continue;
         }
         let job = ScopeJob(request.0.clone());
-        if submit.spawn_with_cancel(entity, Lane::Short, move |cancel| {
-            ScopeResolveOutcome(Some(ResolvedScope::try_from((&job, &cancel))))
-        }) {
+        if BlockingTaskSpawned::from((
+            &*runtime,
+            wake.as_deref(),
+            &mut commands,
+            entity,
+            Lane::Short,
+            move |cancel: CancelToken| {
+                ScopeResolveOutcome(Some(ResolvedScope::try_from((&job, &cancel))))
+            },
+        ))
+        .0
+        {
             commands
                 .entity(entity)
                 .try_remove::<PendingScopeResolve>()

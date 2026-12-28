@@ -2,7 +2,6 @@ use bevy_app::{App, Plugin};
 use bevy_ecs::hierarchy::{ChildOf, Children};
 use bevy_ecs::prelude::{Add, Commands, Component, Entity, EntityEvent, On, Query, Remove, With};
 use bevy_ecs::query::QueryData;
-use bevy_ecs::system::SystemParam;
 use vmux_flex::{ComputedNode, Display, Node, Visibility};
 
 use crate::tui::terminal_plugin::TuiSession;
@@ -104,105 +103,142 @@ struct FocusNode {
     computed: Option<&'static ComputedNode>,
 }
 
-#[derive(SystemParam)]
-struct RingAccess<'w, 's> {
-    parents: Query<'w, 's, &'static ChildOf>,
-    rings: Query<'w, 's, (Entity, &'static mut FocusRing)>,
-    commands: Commands<'w, 's>,
-}
+struct FocusTransition;
 
-impl RingAccess<'_, '_> {
-    fn resolve(&self, target: Entity) -> Option<Entity> {
-        for ancestor in self.parents.iter_ancestors(target) {
-            if self.rings.contains(ancestor) {
-                return Some(ancestor);
-            }
-        }
-        let mut iter = self.rings.iter();
-        let (first, _) = iter.next()?;
-        if iter.next().is_some() {
-            return None;
-        }
-        Some(first)
-    }
-
-    fn set_for_target(&mut self, target: Entity, cause: FocusCause, visible: bool) {
-        let Some(ring_entity) = self.resolve(target) else {
-            return;
-        };
-        self.transition(ring_entity, Some(target), cause, visible);
-    }
-
-    fn transition(
-        &mut self,
-        ring_entity: Entity,
-        next: Option<Entity>,
-        cause: FocusCause,
-        visible: bool,
-    ) {
-        let Ok((_, mut ring)) = self.rings.get_mut(ring_entity) else {
-            return;
+impl
+    From<(
+        &mut Query<'_, '_, (Entity, &mut FocusRing)>,
+        &mut Commands<'_, '_>,
+        Entity,
+        Option<Entity>,
+        FocusCause,
+        bool,
+    )> for FocusTransition
+{
+    fn from(
+        (rings, commands, ring_entity, next, cause, visible): (
+            &mut Query<'_, '_, (Entity, &mut FocusRing)>,
+            &mut Commands<'_, '_>,
+            Entity,
+            Option<Entity>,
+            FocusCause,
+            bool,
+        ),
+    ) -> Self {
+        let Ok((_, mut ring)) = rings.get_mut(ring_entity) else {
+            return Self;
         };
         ring.visible = visible;
         if ring.current == next {
-            return;
+            return Self;
         }
         let previous = std::mem::replace(&mut ring.current, next);
         if let Some(old) = previous {
-            self.commands.trigger(FocusLost { entity: old });
+            commands.trigger(FocusLost { entity: old });
         }
         if let Some(entity) = next {
-            self.commands.trigger(FocusGained { entity, cause });
+            commands.trigger(FocusGained { entity, cause });
         }
+        Self
     }
 }
 
-#[derive(SystemParam)]
-struct FocusGraph<'w, 's> {
-    parents: Query<'w, 's, &'static ChildOf>,
-    groups: Query<'w, 's, (Entity, &'static TabGroup, Option<&'static Children>)>,
-    nodes: Query<'w, 's, FocusNode>,
+struct SetTargetFocus;
+
+impl
+    From<(
+        &Query<'_, '_, &ChildOf>,
+        &mut Query<'_, '_, (Entity, &mut FocusRing)>,
+        &mut Commands<'_, '_>,
+        Entity,
+        FocusCause,
+        bool,
+    )> for SetTargetFocus
+{
+    fn from(
+        (parents, rings, commands, target, cause, visible): (
+            &Query<'_, '_, &ChildOf>,
+            &mut Query<'_, '_, (Entity, &mut FocusRing)>,
+            &mut Commands<'_, '_>,
+            Entity,
+            FocusCause,
+            bool,
+        ),
+    ) -> Self {
+        let mut resolved = None;
+        for ancestor in parents.iter_ancestors(target) {
+            if rings.contains(ancestor) {
+                resolved = Some(ancestor);
+                break;
+            }
+        }
+        let ring = resolved.or_else(|| {
+            let mut iter = rings.iter();
+            let (first, _) = iter.next()?;
+            iter.next().is_none().then_some(first)
+        });
+        if let Some(ring_entity) = ring {
+            let _ =
+                FocusTransition::from((rings, commands, ring_entity, Some(target), cause, visible));
+        }
+        Self
+    }
 }
 
-impl FocusGraph<'_, '_> {
-    fn candidates(
-        &self,
-        ring_entity: Entity,
-        current: Option<Entity>,
-    ) -> Vec<(usize, i32, usize, Entity)> {
+struct FocusCandidates;
+
+impl
+    From<(
+        &mut Vec<(usize, i32, usize, Entity)>,
+        &Query<'_, '_, &ChildOf>,
+        &Query<'_, '_, (Entity, &TabGroup, Option<&Children>)>,
+        &Query<'_, '_, FocusNode>,
+        Entity,
+        Option<Entity>,
+    )> for FocusCandidates
+{
+    fn from(
+        (out, parents, groups, nodes, ring_entity, current): (
+            &mut Vec<(usize, i32, usize, Entity)>,
+            &Query<'_, '_, &ChildOf>,
+            &Query<'_, '_, (Entity, &TabGroup, Option<&Children>)>,
+            &Query<'_, '_, FocusNode>,
+            Entity,
+            Option<Entity>,
+        ),
+    ) -> Self {
         let active_modal = current.and_then(|focused| {
-            self.parents.iter_ancestors(focused).find_map(|ancestor| {
-                self.groups
+            parents.iter_ancestors(focused).find_map(|ancestor| {
+                groups
                     .get(ancestor)
                     .ok()
                     .filter(|(_, group, _)| group.modal)
                     .map(|(entity, _, _)| entity)
             })
         });
-        let mut out = Vec::new();
         let mut order = 0usize;
+        let mut stack = Vec::new();
         if let Some(modal) = active_modal {
-            if let Ok((_, _, Some(children))) = self.groups.get(modal) {
-                for &child in children.iter() {
-                    self.gather(child, 0, &mut order, &mut out);
+            if let Ok((_, _, Some(children))) = groups.get(modal) {
+                for &child in children.iter().rev() {
+                    stack.push((child, 0usize));
                 }
             }
         } else {
-            let mut non_modal: Vec<(i32, Entity)> = self
-                .groups
+            let mut non_modal: Vec<(i32, Entity)> = groups
                 .iter()
                 .filter(|(_, group, _)| !group.modal)
                 .map(|(entity, group, _)| (group.order, entity))
                 .collect();
             if non_modal.is_empty() {
-                if let Ok(ring_node) = self.nodes.get(ring_entity)
+                if let Ok(ring_node) = nodes.get(ring_entity)
                     && let Some(children) = ring_node.children
                 {
-                    for &child in children.iter() {
-                        self.gather(child, 0, &mut order, &mut out);
+                    for &child in children.iter().rev() {
+                        stack.push((child, 0usize));
                     }
                 } else {
-                    for item in self.nodes.iter() {
+                    for item in nodes.iter() {
                         let visible = item.visibility.is_none_or(|v| *v == Visibility::Visible)
                             && item.node.is_none_or(|n| n.display != Display::None);
                         if visible
@@ -216,48 +252,41 @@ impl FocusGraph<'_, '_> {
                 }
             } else {
                 non_modal.sort_by_key(|(group_order, entity)| (*group_order, entity.to_bits()));
-                for (rank, (_, group_entity)) in non_modal.into_iter().enumerate() {
-                    if let Ok((_, _, Some(children))) = self.groups.get(group_entity) {
-                        for &child in children.iter() {
-                            self.gather(child, rank, &mut order, &mut out);
+                for (rank, (_, group_entity)) in non_modal.into_iter().enumerate().rev() {
+                    if let Ok((_, _, Some(children))) = groups.get(group_entity) {
+                        for &child in children.iter().rev() {
+                            stack.push((child, rank));
                         }
                     }
                 }
             }
         }
-        out.sort_by_key(|&(rank, tab, seq, entity)| (rank, tab, seq, entity.to_bits()));
-        out
-    }
-
-    fn gather(
-        &self,
-        entity: Entity,
-        rank: usize,
-        order: &mut usize,
-        out: &mut Vec<(usize, i32, usize, Entity)>,
-    ) {
-        if self.groups.contains(entity) {
-            return;
-        }
-        let Ok(item) = self.nodes.get(entity) else {
-            return;
-        };
-        let visible = item.visibility.is_none_or(|v| *v == Visibility::Visible)
-            && item.node.is_none_or(|n| n.display != Display::None);
-        if !visible {
-            return;
-        }
-        if let Some(tab) = item.tab_index
-            && tab.0 >= 0
-        {
-            out.push((rank, tab.0, *order, item.entity));
-            *order += 1;
-        }
-        if let Some(children) = item.children {
-            for &child in children.iter() {
-                self.gather(child, rank, order, out);
+        while let Some((entity, rank)) = stack.pop() {
+            if groups.contains(entity) {
+                continue;
+            }
+            let Ok(item) = nodes.get(entity) else {
+                continue;
+            };
+            let visible = item.visibility.is_none_or(|v| *v == Visibility::Visible)
+                && item.node.is_none_or(|n| n.display != Display::None);
+            if !visible {
+                continue;
+            }
+            if let Some(tab) = item.tab_index
+                && tab.0 >= 0
+            {
+                out.push((rank, tab.0, order, item.entity));
+                order += 1;
+            }
+            if let Some(children) = item.children {
+                for &child in children.iter().rev() {
+                    stack.push((child, rank));
+                }
             }
         }
+        out.sort_by_key(|&(rank, tab, seq, entity)| (rank, tab, seq, entity.to_bits()));
+        Self
     }
 }
 
@@ -272,8 +301,20 @@ fn attach_session_ring(
     }
 }
 
-fn on_auto_added(trigger: On<Add<AutoFocus>>, mut access: RingAccess) {
-    access.set_for_target(trigger.event_target(), FocusCause::Auto, false);
+fn on_auto_added(
+    trigger: On<Add<AutoFocus>>,
+    parents: Query<&ChildOf>,
+    mut rings: Query<(Entity, &mut FocusRing)>,
+    mut commands: Commands,
+) {
+    let _ = SetTargetFocus::from((
+        &parents,
+        &mut rings,
+        &mut commands,
+        trigger.event_target(),
+        FocusCause::Auto,
+        false,
+    ));
 }
 
 fn on_remove_tab_index(
@@ -293,25 +334,60 @@ fn on_remove_tab_index(
 fn on_request(
     trigger: On<FocusRequest>,
     focusable: Query<(), With<TabIndex>>,
-    mut access: RingAccess,
+    parents: Query<&ChildOf>,
+    mut rings: Query<(Entity, &mut FocusRing)>,
+    mut commands: Commands,
 ) {
     if !focusable.contains(trigger.target) {
         return;
     }
-    let visible = matches!(trigger.cause, FocusCause::Navigated);
-    access.set_for_target(trigger.target, trigger.cause, visible);
+    let _ = SetTargetFocus::from((
+        &parents,
+        &mut rings,
+        &mut commands,
+        trigger.target,
+        trigger.cause,
+        matches!(trigger.cause, FocusCause::Navigated),
+    ));
 }
 
-fn on_clear(trigger: On<FocusClear>, mut access: RingAccess) {
-    access.transition(trigger.ring, None, FocusCause::Navigated, false);
+fn on_clear(
+    trigger: On<FocusClear>,
+    mut rings: Query<(Entity, &mut FocusRing)>,
+    mut commands: Commands,
+) {
+    let _ = FocusTransition::from((
+        &mut rings,
+        &mut commands,
+        trigger.ring,
+        None,
+        FocusCause::Navigated,
+        false,
+    ));
 }
 
-fn on_navigate(trigger: On<FocusNavigate>, graph: FocusGraph, mut access: RingAccess) {
-    let Ok((_, ring)) = access.rings.get(trigger.ring) else {
+fn on_navigate(
+    trigger: On<FocusNavigate>,
+    parents: Query<&ChildOf>,
+    groups: Query<(Entity, &TabGroup, Option<&Children>)>,
+    nodes: Query<FocusNode>,
+    mut rings: Query<(Entity, &mut FocusRing)>,
+    mut commands: Commands,
+) {
+    let Ok((_, ring)) = rings.get(trigger.ring) else {
         return;
     };
     let current = ring.current;
-    let candidates = graph.candidates(trigger.ring, current);
+    let mut candidates = Vec::new();
+    let args = (
+        &mut candidates,
+        &parents,
+        &groups,
+        &nodes,
+        trigger.ring,
+        current,
+    );
+    let _ = FocusCandidates::from(args);
     if candidates.is_empty() {
         return;
     }
@@ -342,16 +418,14 @@ fn on_navigate(trigger: On<FocusNavigate>, graph: FocusGraph, mut access: RingAc
             None => candidates
                 .iter()
                 .find_map(|&(_, _, _, entity)| {
-                    graph
-                        .nodes
+                    nodes
                         .get(entity)
                         .ok()
                         .and_then(|item| item.computed.map(|_| entity))
                 })
                 .or_else(|| candidates.first().map(|&(_, _, _, entity)| entity)),
             Some(origin) => {
-                let Some(origin_center) = graph
-                    .nodes
+                let Some(origin_center) = nodes
                     .get(origin)
                     .ok()
                     .and_then(|item| item.computed)
@@ -364,8 +438,7 @@ fn on_navigate(trigger: On<FocusNavigate>, graph: FocusGraph, mut access: RingAc
                     if entity == origin {
                         continue;
                     }
-                    let Some(computed) = graph.nodes.get(entity).ok().and_then(|i| i.computed)
-                    else {
+                    let Some(computed) = nodes.get(entity).ok().and_then(|i| i.computed) else {
                         continue;
                     };
                     let delta = computed.center - origin_center;
@@ -381,13 +454,7 @@ fn on_navigate(trigger: On<FocusNavigate>, graph: FocusGraph, mut access: RingAc
                         continue;
                     }
                     let bits = entity.to_bits();
-                    let replace = match best {
-                        None => true,
-                        Some((best_score, best_bits, _)) => {
-                            score < best_score || (score == best_score && bits < best_bits)
-                        }
-                    };
-                    if replace {
+                    if best.is_none_or(|(s, b, _)| score < s || (score == s && bits < b)) {
                         best = Some((score, bits, entity));
                     }
                 }
@@ -396,6 +463,13 @@ fn on_navigate(trigger: On<FocusNavigate>, graph: FocusGraph, mut access: RingAc
         },
     };
     if let Some(target) = next {
-        access.transition(trigger.ring, Some(target), FocusCause::Navigated, true);
+        let _ = FocusTransition::from((
+            &mut rings,
+            &mut commands,
+            trigger.ring,
+            Some(target),
+            FocusCause::Navigated,
+            true,
+        ));
     }
 }

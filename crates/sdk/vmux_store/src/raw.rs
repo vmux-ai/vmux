@@ -7,6 +7,6 @@ pub use crate::schema::{Schema, SchemaPlugin, StoreDomain, Types};
 pub use crate::ticket::{StoreScope, StoreTicket, StoreTicketClock};
 pub use crate::track::TrackDomainPlugin;
 pub use crate::validate::{
-    ReflectStoreValidator, RestoreValidationError, RestoreValidator, RestoreValidatorKind,
-    StoreValidator, StoreValidatorPlugin, StoreValidators, ValidatedRestore,
+    ReflectStoreValidator, RejectedValidator, RestoreValidationError, RestoreValidator,
+    RestoreValidatorKind, StoreValidator, StoreValidatorPlugin, ValidatedRestore,
 };

@@ -20,8 +20,8 @@ pub use retry::{
 };
 pub use schedule::JobSet;
 pub use task_plugin::{
-    BlockingSubmit, BlockingTaskError, BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskRunning,
-    CancelBlockingGroup, CancellationGroup,
+    BlockingTaskAttempt, BlockingTaskError, BlockingTaskFailed, BlockingTaskPlugin,
+    BlockingTaskRunning, BlockingTaskSpawned, CancelBlockingGroup, CancellationGroup,
 };
 pub use vmux_ecs::JobWake;
 

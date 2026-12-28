@@ -2,6 +2,7 @@ use std::collections::HashMap;
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
+use bevy_ecs::query::QueryData;
 
 use vmux_ecs::{Disabled, Order};
 
@@ -109,13 +110,14 @@ pub struct ComboboxStepHighlightRequest {
     pub direction: ComboboxStepDirection,
 }
 
-type ComboboxOptionRow<'a> = (
-    Entity,
-    &'a ComboboxOption,
-    Option<&'a Order>,
-    Has<ComboboxSelected>,
-    Has<Disabled>,
-);
+#[derive(QueryData)]
+struct ComboboxOptionQuery {
+    entity: Entity,
+    option: &'static ComboboxOption,
+    order: Option<&'static Order>,
+    selected: Has<ComboboxSelected>,
+    disabled: Has<Disabled>,
+}
 
 fn set_open(
     mut requests: MessageReader<ComboboxSetOpenRequest>,
@@ -136,21 +138,21 @@ fn set_open(
 fn set_query(
     mut requests: MessageReader<ComboboxSetQueryRequest>,
     mut boxes: Query<&mut ComboboxEntry>,
-    options: Query<ComboboxOptionRow>,
+    options: Query<ComboboxOptionQuery>,
 ) {
     for request in requests.read() {
         let needle = request.query.trim().to_lowercase();
         let mut matching: Vec<(u32, Entity, String)> = options
             .iter()
-            .filter_map(|(entity, opt, order, _, disabled)| {
-                if disabled || opt.combobox_id != request.id {
+            .filter_map(|item| {
+                if item.disabled || item.option.combobox_id != request.id {
                     return None;
                 }
-                if needle.is_empty() || opt.label.to_lowercase().contains(&needle) {
+                if needle.is_empty() || item.option.label.to_lowercase().contains(&needle) {
                     Some((
-                        order.map_or(u32::MAX, |value| value.0),
-                        entity,
-                        opt.value.clone(),
+                        item.order.map_or(u32::MAX, |value| value.0),
+                        item.entity,
+                        item.option.value.clone(),
                     ))
                 } else {
                     None
@@ -172,7 +174,7 @@ fn set_query(
 fn toggle_select(
     mut requests: MessageReader<ComboboxToggleSelectRequest>,
     mut boxes: Query<&mut ComboboxEntry>,
-    options: Query<ComboboxOptionRow>,
+    options: Query<ComboboxOptionQuery>,
     mut commands: Commands,
 ) {
     let modes: HashMap<String, ComboboxMode> = boxes
@@ -181,7 +183,7 @@ fn toggle_select(
         .collect();
     let mut selected_state: HashMap<Entity, bool> = options
         .iter()
-        .map(|(entity, _, _, selected, _)| (entity, selected))
+        .map(|item| (item.entity, item.selected))
         .collect();
     let initial_state = selected_state.clone();
 
@@ -190,20 +192,20 @@ fn toggle_select(
             .get(&request.id)
             .copied()
             .unwrap_or(ComboboxMode::Single);
-        let Some((target_entity, _, _, _, disabled)) = options
-            .iter()
-            .find(|(_, opt, _, _, _)| opt.combobox_id == request.id && opt.value == request.value)
-        else {
+        let Some(target) = options.iter().find(|item| {
+            item.option.combobox_id == request.id && item.option.value == request.value
+        }) else {
             continue;
         };
-        if disabled {
+        if target.disabled {
             continue;
         }
+        let target_entity = target.entity;
         match mode {
             ComboboxMode::Single => {
-                for (entity, opt, _, _, _) in &options {
-                    if opt.combobox_id == request.id {
-                        selected_state.insert(entity, entity == target_entity);
+                for item in &options {
+                    if item.option.combobox_id == request.id {
+                        selected_state.insert(item.entity, item.entity == target_entity);
                     }
                 }
                 for mut entry in &mut boxes {
@@ -248,7 +250,7 @@ fn clear_selection(
 fn step_highlight(
     mut requests: MessageReader<ComboboxStepHighlightRequest>,
     mut boxes: Query<&mut ComboboxEntry>,
-    options: Query<ComboboxOptionRow>,
+    options: Query<ComboboxOptionQuery>,
 ) {
     for request in requests.read() {
         for mut entry in &mut boxes {
@@ -258,15 +260,15 @@ fn step_highlight(
             let needle = entry.query.trim().to_lowercase();
             let mut matching: Vec<(u32, Entity, String)> = options
                 .iter()
-                .filter_map(|(entity, opt, order, _, disabled)| {
-                    if disabled || opt.combobox_id != request.id {
+                .filter_map(|item| {
+                    if item.disabled || item.option.combobox_id != request.id {
                         return None;
                     }
-                    if needle.is_empty() || opt.label.to_lowercase().contains(&needle) {
+                    if needle.is_empty() || item.option.label.to_lowercase().contains(&needle) {
                         Some((
-                            order.map_or(u32::MAX, |value| value.0),
-                            entity,
-                            opt.value.clone(),
+                            item.order.map_or(u32::MAX, |value| value.0),
+                            item.entity,
+                            item.option.value.clone(),
                         ))
                     } else {
                         None

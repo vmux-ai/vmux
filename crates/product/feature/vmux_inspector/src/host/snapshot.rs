@@ -4,18 +4,19 @@ use bevy_app::prelude::{App, Plugin, Update};
 use bevy_ecs::lifecycle::HookContext;
 use bevy_ecs::prelude::{
     Commands, Component, Entity, EntityEvent, IntoScheduleConfigs, MessageWriter, On, Or,
-    Populated, PopulatedMessageReader, Query, ResMut, With, Without,
+    Populated, PopulatedMessageReader, Query, Res, ResMut, With, Without,
 };
 use bevy_ecs::world::DeferredWorld;
 use vmux_api::inspect::{InspectorEffect, InspectorEffectKind, SnapshotData, SnapshotDiff};
 use vmux_ecs::{JobWake, Operation, OperationBundle, OperationState, OperationTarget, UiEvent};
 use vmux_inspect::{
-    DiffPrepareRequest, DiffPrepared, InspectProbeUpdateSet, SnapshotCaptureRequest,
-    SnapshotCaptured, SnapshotDeleteRequest, SnapshotDeleted, SnapshotPinRequest, SnapshotPinned,
-    diff,
+    DiffPrepareRequest, DiffPrepared, InspectProbeUpdateSet, RuntimeIdentity,
+    SnapshotCaptureRequest, SnapshotCaptured, SnapshotDeleteRequest, SnapshotDeleted,
+    SnapshotPinRequest, SnapshotPinned, diff,
 };
 use vmux_job::{
-    BlockingSubmit, BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskRunning, JobSet, Lane,
+    BlockingRuntime, BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskRunning,
+    BlockingTaskSpawned, JobSet, Lane,
 };
 
 use super::socket_bridge::RuntimeTarget;
@@ -109,7 +110,8 @@ fn submit_diff_jobs(
             Without<BlockingTaskRunning<SnapshotDiffOutcome>>,
         ),
     >,
-    mut submit: BlockingSubmit,
+    runtime: Res<BlockingRuntime>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, request, state) in &pending {
@@ -118,15 +120,23 @@ fn submit_diff_jobs(
         }
         let before = Arc::clone(&request.before);
         let after = Arc::clone(&request.after);
-        if submit.spawn(entity, Lane::Short, move || {
-            SnapshotDiffOutcome(
-                diff::SnapshotDiffer {
-                    before: &before,
-                    after: &after,
-                }
-                .compute(),
-            )
-        }) {
+        let task = move |_| {
+            let differ = diff::SnapshotDiffer {
+                before: &before,
+                after: &after,
+            };
+            SnapshotDiffOutcome(differ.compute())
+        };
+        if BlockingTaskSpawned::from((
+            &*runtime,
+            wake.as_deref(),
+            &mut commands,
+            entity,
+            Lane::Short,
+            task,
+        ))
+        .0
+        {
             commands
                 .entity(entity)
                 .try_remove::<PendingSnapshotDiff>()
@@ -135,10 +145,12 @@ fn submit_diff_jobs(
     }
 }
 
+const LOCAL_ONLY_ERROR: &str = "Snapshots are only supported for the local runtime";
+
 fn on_capture(
     event: On<UiEvent<UiSnapshotCaptureRequest>>,
     targets: Query<&RuntimeTarget>,
-    local: Query<&vmux_inspect::RuntimeIdentity>,
+    local: Query<&RuntimeIdentity>,
     mut sessions: Query<&mut InspectorSession>,
     mut seq: ResMut<InspectCorrelationSeq>,
     mut commands: Commands,
@@ -150,27 +162,25 @@ fn on_capture(
         && (targets.iter().any(|t| t.0.id == session.active_runtime)
             || (!local.is_empty() && !local.iter().any(|id| id.id == session.active_runtime)))
     {
-        let message = "Snapshots are only supported for the local runtime";
-        session.status_error = Some(message.to_string());
+        session.status_error = Some(LOCAL_ONLY_ERROR.into());
         session.effect = InspectorEffect {
             revision: session.effect.revision.wrapping_add(1),
             kind: InspectorEffectKind::Error,
-            message: message.to_string(),
+            message: LOCAL_ONLY_ERROR.into(),
         };
         session.dirty = true;
         return;
     }
     seq.0 = seq.0.wrapping_add(1);
-    let correlation_id = seq.0;
     commands.spawn((
         PendingPageCapture,
         PendingPageSnapshot {
-            correlation_id,
+            correlation_id: seq.0,
             page,
         },
     ));
     writer.write(SnapshotCaptureRequest {
-        correlation_id,
+        correlation_id: seq.0,
         label: Some(event.payload.label.clone()),
     });
 }
@@ -178,7 +188,7 @@ fn on_capture(
 fn on_delete(
     event: On<UiEvent<UiSnapshotDeleteRequest>>,
     targets: Query<&RuntimeTarget>,
-    local: Query<&vmux_inspect::RuntimeIdentity>,
+    local: Query<&RuntimeIdentity>,
     mut sessions: Query<&mut InspectorSession>,
     mut seq: ResMut<InspectCorrelationSeq>,
     mut commands: Commands,
@@ -190,27 +200,25 @@ fn on_delete(
         && (targets.iter().any(|t| t.0.id == session.active_runtime)
             || (!local.is_empty() && !local.iter().any(|id| id.id == session.active_runtime)))
     {
-        let message = "Snapshots are only supported for the local runtime";
-        session.status_error = Some(message.to_string());
+        session.status_error = Some(LOCAL_ONLY_ERROR.into());
         session.effect = InspectorEffect {
             revision: session.effect.revision.wrapping_add(1),
             kind: InspectorEffectKind::Error,
-            message: message.to_string(),
+            message: LOCAL_ONLY_ERROR.into(),
         };
         session.dirty = true;
         return;
     }
     seq.0 = seq.0.wrapping_add(1);
-    let correlation_id = seq.0;
     commands.spawn((
         PendingPageDelete,
         PendingPageSnapshot {
-            correlation_id,
+            correlation_id: seq.0,
             page,
         },
     ));
     writer.write(SnapshotDeleteRequest {
-        correlation_id,
+        correlation_id: seq.0,
         id: event.payload.id.clone(),
     });
 }
@@ -218,7 +226,7 @@ fn on_delete(
 fn on_pin(
     event: On<UiEvent<UiSnapshotPinRequest>>,
     targets: Query<&RuntimeTarget>,
-    local: Query<&vmux_inspect::RuntimeIdentity>,
+    local: Query<&RuntimeIdentity>,
     mut sessions: Query<&mut InspectorSession>,
     mut seq: ResMut<InspectCorrelationSeq>,
     mut commands: Commands,
@@ -230,27 +238,25 @@ fn on_pin(
         && (targets.iter().any(|t| t.0.id == session.active_runtime)
             || (!local.is_empty() && !local.iter().any(|id| id.id == session.active_runtime)))
     {
-        let message = "Snapshots are only supported for the local runtime";
-        session.status_error = Some(message.to_string());
+        session.status_error = Some(LOCAL_ONLY_ERROR.into());
         session.effect = InspectorEffect {
             revision: session.effect.revision.wrapping_add(1),
             kind: InspectorEffectKind::Error,
-            message: message.to_string(),
+            message: LOCAL_ONLY_ERROR.into(),
         };
         session.dirty = true;
         return;
     }
     seq.0 = seq.0.wrapping_add(1);
-    let correlation_id = seq.0;
     commands.spawn((
         PendingPagePin,
         PendingPageSnapshot {
-            correlation_id,
+            correlation_id: seq.0,
             page,
         },
     ));
     writer.write(SnapshotPinRequest {
-        correlation_id,
+        correlation_id: seq.0,
         id: event.payload.id.clone(),
         pinned: event.payload.pinned,
     });
@@ -259,26 +265,24 @@ fn on_pin(
 fn on_diff(
     event: On<UiEvent<UiSnapshotDiffRequest>>,
     targets: Query<&RuntimeTarget>,
-    local: Query<&vmux_inspect::RuntimeIdentity>,
+    local: Query<&RuntimeIdentity>,
     mut sessions: Query<&mut InspectorSession>,
     mut seq: ResMut<InspectCorrelationSeq>,
     mut commands: Commands,
     mut writer: MessageWriter<DiffPrepareRequest>,
 ) {
     let page = event.event_target();
-    let mut runtime_generation = 0;
-    let mut diff_generation = 0;
+    let (mut runtime_generation, mut diff_generation) = (0, 0);
     if let Ok(mut session) = sessions.get_mut(page) {
         if !session.active_runtime.is_empty()
             && (targets.iter().any(|t| t.0.id == session.active_runtime)
                 || (!local.is_empty() && !local.iter().any(|id| id.id == session.active_runtime)))
         {
-            let message = "Snapshots are only supported for the local runtime";
-            session.status_error = Some(message.to_string());
+            session.status_error = Some(LOCAL_ONLY_ERROR.into());
             session.effect = InspectorEffect {
                 revision: session.effect.revision.wrapping_add(1),
                 kind: InspectorEffectKind::Error,
-                message: message.to_string(),
+                message: LOCAL_ONLY_ERROR.into(),
             };
             session.dirty = true;
             return;
@@ -288,9 +292,8 @@ fn on_diff(
         diff_generation = session.diff_generation;
     }
     seq.0 = seq.0.wrapping_add(1);
-    let correlation_id = seq.0;
     commands.spawn(PendingPageDiff {
-        correlation_id,
+        correlation_id: seq.0,
         page,
         runtime_generation,
         diff_generation,
@@ -299,7 +302,7 @@ fn on_diff(
         live: event.payload.live,
     });
     writer.write(DiffPrepareRequest {
-        correlation_id,
+        correlation_id: seq.0,
         before_id: event.payload.before_id.clone(),
         after_id: event.payload.after_id.clone(),
         live: event.payload.live,
@@ -427,12 +430,13 @@ fn collect_prepared_diffs(
         else {
             continue;
         };
-        let page = item.page;
-        let runtime_generation = item.runtime_generation;
-        let diff_generation = item.diff_generation;
-        let before_id = item.before_id.clone();
-        let after_id = item.after_id.clone();
-        let live = item.live;
+        let (page, runtime_generation, diff_generation, live) = (
+            item.page,
+            item.runtime_generation,
+            item.diff_generation,
+            item.live,
+        );
+        let (before_id, after_id) = (item.before_id.clone(), item.after_id.clone());
         commands.entity(pending_entity).try_despawn();
         let Ok(mut session) = sessions.get_mut(page) else {
             continue;

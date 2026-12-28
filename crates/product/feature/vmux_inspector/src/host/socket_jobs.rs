@@ -12,7 +12,9 @@ use vmux_api::inspect::{
 };
 use vmux_ecs::{JobWake, Operation, OperationState};
 use vmux_inspect::{MAX_POST_MORTEM_BYTES, PostMortemArchive};
-use vmux_job::{BlockingSubmit, BlockingTaskPlugin, BlockingTaskRunning, JobSet, Lane};
+use vmux_job::{
+    BlockingRuntime, BlockingTaskPlugin, BlockingTaskRunning, BlockingTaskSpawned, JobSet, Lane,
+};
 
 use crate::platform::{LiveInspectSockets, SocketQueryReply};
 
@@ -100,7 +102,8 @@ fn submit_discovery(
             Without<BlockingTaskRunning<SocketDiscoveryOutcome>>,
         ),
     >,
-    mut submit: BlockingSubmit,
+    runtime: Res<BlockingRuntime>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, job, state) in &pending {
@@ -108,47 +111,56 @@ fn submit_discovery(
             continue;
         }
         let dir = job.dir.clone();
-        if submit.spawn(entity, Lane::Short, move || {
-            let discovered = LiveInspectSockets::from(dir.as_path()).0;
-            let mut updated = BTreeMap::new();
-            for (stem, path) in discovered {
-                let row = match SocketQueryReply::try_from((
-                    path.as_path(),
-                    &InspectRemoteRequest::Runtimes,
-                ))
-                .map(|reply| reply.0)
-                {
-                    Ok(InspectRemoteResponse::Runtimes(mut rows)) if !rows.is_empty() => {
-                        rows.remove(0)
-                    }
-                    _ => {
-                        let (kind, label, profile) = if stem.starts_with("mcp-") {
-                            (RuntimeKind::Mcp, "MCP", "mcp")
-                        } else if stem.starts_with("mobile-") {
-                            (RuntimeKind::Mobile, "Mobile", "mobile")
-                        } else {
-                            (RuntimeKind::Cli, "CLI", "cli")
-                        };
-                        let pid = stem
-                            .rsplit_once('-')
-                            .and_then(|(_, raw)| raw.parse::<u32>().ok())
-                            .unwrap_or(0);
-                        RuntimeTargetRow {
-                            id: stem,
-                            kind,
-                            label: label.to_string(),
-                            target_profile: profile.to_string(),
-                            sdk_revision: env!("CARGO_PKG_VERSION").to_string(),
-                            pid,
-                            status: ConnectionStatus::Connected,
-                            read_only: true,
+        if BlockingTaskSpawned::from((
+            &*runtime,
+            wake.as_deref(),
+            &mut commands,
+            entity,
+            Lane::Short,
+            move |_| {
+                let discovered = LiveInspectSockets::from(dir.as_path()).0;
+                let mut updated = BTreeMap::new();
+                for (stem, path) in discovered {
+                    let row = match SocketQueryReply::try_from((
+                        path.as_path(),
+                        &InspectRemoteRequest::Runtimes,
+                    ))
+                    .map(|reply| reply.0)
+                    {
+                        Ok(InspectRemoteResponse::Runtimes(mut rows)) if !rows.is_empty() => {
+                            rows.remove(0)
                         }
-                    }
-                };
-                updated.insert(row.id.clone(), (row, path));
-            }
-            SocketDiscoveryOutcome(updated)
-        }) {
+                        _ => {
+                            let (kind, label, profile) = if stem.starts_with("mcp-") {
+                                (RuntimeKind::Mcp, "MCP", "mcp")
+                            } else if stem.starts_with("mobile-") {
+                                (RuntimeKind::Mobile, "Mobile", "mobile")
+                            } else {
+                                (RuntimeKind::Cli, "CLI", "cli")
+                            };
+                            let pid = stem
+                                .rsplit_once('-')
+                                .and_then(|(_, raw)| raw.parse::<u32>().ok())
+                                .unwrap_or(0);
+                            RuntimeTargetRow {
+                                id: stem,
+                                kind,
+                                label: label.to_string(),
+                                target_profile: profile.to_string(),
+                                sdk_revision: env!("CARGO_PKG_VERSION").to_string(),
+                                pid,
+                                status: ConnectionStatus::Connected,
+                                read_only: true,
+                            }
+                        }
+                    };
+                    updated.insert(row.id.clone(), (row, path));
+                }
+                SocketDiscoveryOutcome(updated)
+            },
+        ))
+        .0
+        {
             commands
                 .entity(entity)
                 .try_remove::<PendingSocketDiscovery>()
@@ -165,7 +177,8 @@ fn submit_query(
             Without<BlockingTaskRunning<SocketQueryOutcome>>,
         ),
     >,
-    mut submit: BlockingSubmit,
+    runtime: Res<BlockingRuntime>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, job, state) in &pending {
@@ -173,37 +186,42 @@ fn submit_query(
             continue;
         }
         let job = job.clone();
-        if submit.spawn(entity, Lane::Short, move || {
-            let graph = match SocketQueryReply::try_from((
-                job.path.as_path(),
-                &InspectRemoteRequest::Graph,
-            ))
-            .map(|reply| reply.0)
-            {
-                Ok(InspectRemoteResponse::Graph(graph)) => Some(graph),
-                _ => None,
-            };
-            let world = match SocketQueryReply::try_from((
-                job.path.as_path(),
-                &InspectRemoteRequest::World(job.world_query),
-            ))
-            .map(|reply| reply.0)
-            {
-                Ok(InspectRemoteResponse::World(world)) => Ok(world),
-                Ok(_) => Err("unexpected world inspect response".to_string()),
-                Err(error) => Err(error),
-            };
-            let trace = match SocketQueryReply::try_from((
-                job.path.as_path(),
-                &InspectRemoteRequest::Trace(job.trace_query),
-            ))
-            .map(|reply| reply.0)
-            {
-                Ok(InspectRemoteResponse::Trace(trace)) => Some(trace),
-                _ => None,
-            };
-            let entity_detail =
-                job.selected_entity.map(|selected| {
+        if BlockingTaskSpawned::from((
+            &*runtime,
+            wake.as_deref(),
+            &mut commands,
+            entity,
+            Lane::Short,
+            move |_| {
+                let graph = match SocketQueryReply::try_from((
+                    job.path.as_path(),
+                    &InspectRemoteRequest::Graph,
+                ))
+                .map(|reply| reply.0)
+                {
+                    Ok(InspectRemoteResponse::Graph(graph)) => Some(graph),
+                    _ => None,
+                };
+                let world = match SocketQueryReply::try_from((
+                    job.path.as_path(),
+                    &InspectRemoteRequest::World(job.world_query),
+                ))
+                .map(|reply| reply.0)
+                {
+                    Ok(InspectRemoteResponse::World(world)) => Ok(world),
+                    Ok(_) => Err("unexpected world inspect response".to_string()),
+                    Err(error) => Err(error),
+                };
+                let trace = match SocketQueryReply::try_from((
+                    job.path.as_path(),
+                    &InspectRemoteRequest::Trace(job.trace_query),
+                ))
+                .map(|reply| reply.0)
+                {
+                    Ok(InspectRemoteResponse::Trace(trace)) => Some(trace),
+                    _ => None,
+                };
+                let entity_detail = job.selected_entity.map(|selected| {
                     match SocketQueryReply::try_from((
                         job.path.as_path(),
                         &InspectRemoteRequest::Entity(selected),
@@ -214,8 +232,7 @@ fn submit_query(
                         _ => None,
                     }
                 });
-            let resource_detail =
-                job.selected_resource.map(|name| {
+                let resource_detail = job.selected_resource.map(|name| {
                     match SocketQueryReply::try_from((
                         job.path.as_path(),
                         &InspectRemoteRequest::Resource(name),
@@ -226,14 +243,17 @@ fn submit_query(
                         _ => None,
                     }
                 });
-            SocketQueryOutcome(SocketQueryOutput {
-                graph,
-                world,
-                trace,
-                entity_detail,
-                resource_detail,
-            })
-        }) {
+                SocketQueryOutcome(SocketQueryOutput {
+                    graph,
+                    world,
+                    trace,
+                    entity_detail,
+                    resource_detail,
+                })
+            },
+        ))
+        .0
+        {
             commands
                 .entity(entity)
                 .try_remove::<PendingSocketQuery>()
@@ -250,7 +270,8 @@ fn submit_load_snapshot_file(
             Without<BlockingTaskRunning<LoadSnapshotFileOutcome>>,
         ),
     >,
-    mut submit: BlockingSubmit,
+    runtime: Res<BlockingRuntime>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, job, state) in &pending {
@@ -258,9 +279,16 @@ fn submit_load_snapshot_file(
             continue;
         }
         let job = job.clone();
-        if submit.spawn(entity, Lane::Short, move || {
-            LoadSnapshotFileOutcome::from(job)
-        }) {
+        if BlockingTaskSpawned::from((
+            &*runtime,
+            wake.as_deref(),
+            &mut commands,
+            entity,
+            Lane::Short,
+            move |_| LoadSnapshotFileOutcome::from(job),
+        ))
+        .0
+        {
             commands
                 .entity(entity)
                 .try_remove::<PendingLoadSnapshotFile>()

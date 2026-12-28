@@ -5,7 +5,7 @@ use bevy_ecs::system::RunSystemOnce;
 use vmux_contract::session::provider::{ArchiveRead, ArchiveWrite, Source};
 use vmux_contract::session::{ArchiveState, ProviderKind, ProviderSessionId};
 use vmux_ecs::EntityTarget;
-use vmux_job::{BlockingSubmit, BlockingTaskRunning, Lane};
+use vmux_job::{BlockingRuntime, BlockingTaskRunning, BlockingTaskSpawned, JobWake, Lane};
 use vmux_test::{Driver, TempDir};
 
 use super::refresh::ArchiveRefreshOutcome;
@@ -129,12 +129,24 @@ fn source_despawn_retains_running_native_write_until_drain_and_reports_once() {
                 std::sync::mpsc::Sender<()>,
                 std::sync::mpsc::Receiver<()>,
             )>,
-                  mut submit: BlockingSubmit| {
-                assert!(submit.spawn(operation, Lane::Short, move || {
-                    started_send.send(()).unwrap();
-                    released.recv().unwrap();
-                    ArchiveWriteOutcome(Some(Ok(ArchiveState::Archived(500))))
-                }));
+                  runtime: Res<BlockingRuntime>,
+                  wake: Option<Res<JobWake>>,
+                  mut commands: Commands| {
+                assert!(
+                    BlockingTaskSpawned::from((
+                        &*runtime,
+                        wake.as_deref(),
+                        &mut commands,
+                        operation,
+                        Lane::Short,
+                        move |_| {
+                            started_send.send(()).unwrap();
+                            released.recv().unwrap();
+                            ArchiveWriteOutcome(Some(Ok(ArchiveState::Archived(500))))
+                        }
+                    ))
+                    .0
+                );
             },
             (started_send, released),
         )
@@ -204,14 +216,27 @@ fn source_despawn_retains_native_archive_read_until_receipt_drain() {
         .id();
     app.world_mut()
         .run_system_once_with(
-            move |In(released): In<std::sync::mpsc::Receiver<()>>, mut submit: BlockingSubmit| {
-                assert!(submit.spawn(operation, Lane::Short, move || {
-                    released.recv().unwrap();
-                    ArchiveRefreshOutcome(Some(Ok(Some(HashMap::from([(
-                        "held".to_string(),
-                        ArchiveState::Archived(10),
-                    )])))))
-                }));
+            move |In(released): In<std::sync::mpsc::Receiver<()>>,
+                  runtime: Res<BlockingRuntime>,
+                  wake: Option<Res<JobWake>>,
+                  mut commands: Commands| {
+                assert!(
+                    BlockingTaskSpawned::from((
+                        &*runtime,
+                        wake.as_deref(),
+                        &mut commands,
+                        operation,
+                        Lane::Short,
+                        move |_| {
+                            released.recv().unwrap();
+                            ArchiveRefreshOutcome(Some(Ok(Some(HashMap::from([(
+                                "held".to_string(),
+                                ArchiveState::Archived(10),
+                            )])))))
+                        }
+                    ))
+                    .0
+                );
             },
             released,
         )

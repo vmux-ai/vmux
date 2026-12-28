@@ -78,9 +78,21 @@ fn completing_a_blocking_task_inserts_output_and_cleans_up_terminal_operation() 
         .id();
     let spawned = app
         .world_mut()
-        .run_system_once(move |mut submit: BlockingSubmit| {
-            submit.spawn(entity, Lane::Short, || Computed(42))
-        })
+        .run_system_once(
+            move |runtime: Res<BlockingRuntime>,
+                  wake: Option<Res<JobWake>>,
+                  mut commands: Commands| {
+                BlockingTaskSpawned::from((
+                    &*runtime,
+                    wake.as_deref(),
+                    &mut commands,
+                    entity,
+                    Lane::Short,
+                    |_| Computed(42),
+                ))
+                .0
+            },
+        )
         .unwrap();
     assert!(spawned);
 
@@ -133,25 +145,41 @@ fn cancellation_group_cancels_matching_tasks_and_preserves_other_groups() {
                 (entity_a, started_a_tx, release_a_rx, canceled_a_worker),
                 (entity_b, started_b_tx, release_b_rx, canceled_b_worker),
             )): In<(GateInput, GateInput)>,
-             mut submit: BlockingSubmit| {
-                assert!(submit.spawn_in_group(
-                    entity_a,
-                    Lane::Short,
-                    Some(CancellationGroup(1)),
-                    move |cancel| {
-                        started_a_tx.send(()).unwrap();
-                        release_a_rx.recv_timeout(Duration::from_secs(3)).unwrap();
-                        canceled_a_worker.store(cancel.is_canceled(), Ordering::Release);
-                        Computed(1)
-                    },
-                ));
+             runtime: Res<BlockingRuntime>,
+             wake: Option<Res<JobWake>>,
+             mut commands: Commands| {
                 assert!(
-                    submit.spawn_with_cancel(entity_b, Lane::Short, move |cancel| {
-                        started_b_tx.send(()).unwrap();
-                        release_b_rx.recv_timeout(Duration::from_secs(3)).unwrap();
-                        canceled_b_worker.store(cancel.is_canceled(), Ordering::Release);
-                        Computed(2)
-                    })
+                    BlockingTaskSpawned::from((
+                        &*runtime,
+                        wake.as_deref(),
+                        &mut commands,
+                        entity_a,
+                        Lane::Short,
+                        Some(CancellationGroup(1)),
+                        move |cancel: CancelToken| {
+                            started_a_tx.send(()).unwrap();
+                            release_a_rx.recv_timeout(Duration::from_secs(3)).unwrap();
+                            canceled_a_worker.store(cancel.is_canceled(), Ordering::Release);
+                            Computed(1)
+                        },
+                    ))
+                    .0
+                );
+                assert!(
+                    BlockingTaskSpawned::from((
+                        &*runtime,
+                        wake.as_deref(),
+                        &mut commands,
+                        entity_b,
+                        Lane::Short,
+                        move |cancel: CancelToken| {
+                            started_b_tx.send(()).unwrap();
+                            release_b_rx.recv_timeout(Duration::from_secs(3)).unwrap();
+                            canceled_b_worker.store(cancel.is_canceled(), Ordering::Release);
+                            Computed(2)
+                        },
+                    ))
+                    .0
                 );
             },
             input,
@@ -204,14 +232,24 @@ fn cancellation_group_component_cancels_task_spawned_without_explicit_group() {
     app.world_mut()
         .run_system_once_with(
             |In((entity, started_tx, release_rx, worker_flag)): In<GateInput>,
-             mut submit: BlockingSubmit| {
+             runtime: Res<BlockingRuntime>,
+             wake: Option<Res<JobWake>>,
+             mut commands: Commands| {
                 assert!(
-                    submit.spawn_with_cancel(entity, Lane::Short, move |cancel| {
-                        started_tx.send(()).unwrap();
-                        release_rx.recv_timeout(Duration::from_secs(3)).unwrap();
-                        worker_flag.store(cancel.is_canceled(), Ordering::Release);
-                        Computed(99)
-                    })
+                    BlockingTaskSpawned::from((
+                        &*runtime,
+                        wake.as_deref(),
+                        &mut commands,
+                        entity,
+                        Lane::Short,
+                        move |cancel: CancelToken| {
+                            started_tx.send(()).unwrap();
+                            release_rx.recv_timeout(Duration::from_secs(3)).unwrap();
+                            worker_flag.store(cancel.is_canceled(), Ordering::Release);
+                            Computed(99)
+                        },
+                    ))
+                    .0
                 );
             },
             (entity, started_tx, release_rx, worker_flag),
@@ -250,14 +288,24 @@ fn despawning_entity_signals_cancel_token_immediately() {
     app.world_mut()
         .run_system_once_with(
             |In((entity, started_tx, release_rx, worker_flag)): In<GateInput>,
-             mut submit: BlockingSubmit| {
+             runtime: Res<BlockingRuntime>,
+             wake: Option<Res<JobWake>>,
+             mut commands: Commands| {
                 assert!(
-                    submit.spawn_with_cancel(entity, Lane::Short, move |cancel| {
-                        started_tx.send(()).unwrap();
-                        release_rx.recv_timeout(Duration::from_secs(3)).unwrap();
-                        worker_flag.store(cancel.is_canceled(), Ordering::Release);
-                        Computed(7)
-                    })
+                    BlockingTaskSpawned::from((
+                        &*runtime,
+                        wake.as_deref(),
+                        &mut commands,
+                        entity,
+                        Lane::Short,
+                        move |cancel: CancelToken| {
+                            started_tx.send(()).unwrap();
+                            release_rx.recv_timeout(Duration::from_secs(3)).unwrap();
+                            worker_flag.store(cancel.is_canceled(), Ordering::Release);
+                            Computed(7)
+                        },
+                    ))
+                    .0
                 );
             },
             (entity, started_tx, release_rx, worker_flag),
@@ -280,11 +328,25 @@ fn worker_panic_inserts_blocking_task_failed_and_retry_clears_it() {
     let mut app = test_app();
     let entity = app.world_mut().spawn_empty().id();
     app.world_mut()
-        .run_system_once(move |mut submit: BlockingSubmit| {
-            assert!(submit.spawn(entity, Lane::Short, || -> Computed {
-                panic!("worker exploded");
-            }));
-        })
+        .run_system_once(
+            move |runtime: Res<BlockingRuntime>,
+                  wake: Option<Res<JobWake>>,
+                  mut commands: Commands| {
+                assert!(
+                    BlockingTaskSpawned::from((
+                        &*runtime,
+                        wake.as_deref(),
+                        &mut commands,
+                        entity,
+                        Lane::Short,
+                        |_| -> Computed {
+                            panic!("worker exploded");
+                        },
+                    ))
+                    .0
+                );
+            },
+        )
         .unwrap();
 
     wait_until(&mut app, |world| {
@@ -306,9 +368,23 @@ fn worker_panic_inserts_blocking_task_failed_and_retry_clears_it() {
     );
 
     app.world_mut()
-        .run_system_once(move |mut submit: BlockingSubmit| {
-            assert!(submit.spawn(entity, Lane::Short, || Computed(10)));
-        })
+        .run_system_once(
+            move |runtime: Res<BlockingRuntime>,
+                  wake: Option<Res<JobWake>>,
+                  mut commands: Commands| {
+                assert!(
+                    BlockingTaskSpawned::from((
+                        &*runtime,
+                        wake.as_deref(),
+                        &mut commands,
+                        entity,
+                        Lane::Short,
+                        |_| Computed(10),
+                    ))
+                    .0
+                );
+            },
+        )
         .unwrap();
     assert!(
         app.world()
@@ -323,12 +399,22 @@ fn worker_panic_inserts_blocking_task_failed_and_retry_clears_it() {
 fn lane_backpressure_defers_submission_until_capacity_wakes_and_retry_succeeds() {
     fn submit_pending(
         pending: Query<(Entity, &PendingCompute), Without<BlockingTaskRunning<Computed>>>,
-        mut submit: BlockingSubmit,
+        runtime: Res<BlockingRuntime>,
+        wake: Option<Res<JobWake>>,
         mut commands: Commands,
     ) {
         for (entity, request) in &pending {
             let value = request.0;
-            if submit.spawn(entity, Lane::Short, move || Computed(value * 2)) {
+            if BlockingTaskSpawned::from((
+                &*runtime,
+                wake.as_deref(),
+                &mut commands,
+                entity,
+                Lane::Short,
+                move |_| Computed(value * 2),
+            ))
+            .0
+            {
                 commands.entity(entity).remove::<PendingCompute>();
             }
         }
@@ -397,11 +483,30 @@ fn unavailable_lane_reports_error_on_try_spawn_and_marks_failed_on_spawn() {
     let second = app.world_mut().spawn_empty().id();
     let try_result = app
         .world_mut()
-        .run_system_once(move |mut submit: BlockingSubmit| {
-            let err = submit.try_spawn(first, Lane::Long, || Computed(1));
-            let handled = submit.spawn(second, Lane::Process, || Computed(2));
-            (err, handled)
-        })
+        .run_system_once(
+            move |runtime: Res<BlockingRuntime>,
+                  wake: Option<Res<JobWake>>,
+                  mut commands: Commands| {
+                let err = BlockingTaskAttempt::try_from((
+                    &*runtime,
+                    wake.as_deref(),
+                    &mut commands,
+                    first,
+                    Lane::Long,
+                    |_| Computed(1),
+                ));
+                let handled = BlockingTaskSpawned::from((
+                    &*runtime,
+                    wake.as_deref(),
+                    &mut commands,
+                    second,
+                    Lane::Process,
+                    |_| Computed(2),
+                ))
+                .0;
+                (err, handled)
+            },
+        )
         .unwrap();
 
     assert_eq!(try_result, (Err(SpawnError::Unavailable), true));
@@ -426,14 +531,24 @@ fn unavailable_lane_reports_error_on_try_spawn_and_marks_failed_on_spawn() {
     app.world_mut()
         .run_system_once_with(
             |In((entity, started_tx, release_rx, worker_flag)): In<GateInput>,
-             mut submit: BlockingSubmit| {
+             runtime: Res<BlockingRuntime>,
+             wake: Option<Res<JobWake>>,
+             mut commands: Commands| {
                 assert!(
-                    submit.spawn_with_cancel(entity, Lane::Short, move |cancel| {
-                        started_tx.send(()).unwrap();
-                        release_rx.recv_timeout(Duration::from_secs(3)).unwrap();
-                        worker_flag.store(cancel.is_canceled(), Ordering::Release);
-                        Computed(99)
-                    })
+                    BlockingTaskSpawned::from((
+                        &*runtime,
+                        wake.as_deref(),
+                        &mut commands,
+                        entity,
+                        Lane::Short,
+                        move |cancel: CancelToken| {
+                            started_tx.send(()).unwrap();
+                            release_rx.recv_timeout(Duration::from_secs(3)).unwrap();
+                            worker_flag.store(cancel.is_canceled(), Ordering::Release);
+                            Computed(99)
+                        },
+                    ))
+                    .0
                 );
             },
             (replacing, started_tx, release_rx, worker_flag),
@@ -441,9 +556,23 @@ fn unavailable_lane_reports_error_on_try_spawn_and_marks_failed_on_spawn() {
         .unwrap();
     started_rx.recv_timeout(Duration::from_secs(3)).unwrap();
     app.world_mut()
-        .run_system_once(move |mut submit: BlockingSubmit| {
-            assert!(submit.spawn(replacing, Lane::Process, || Computed(100)));
-        })
+        .run_system_once(
+            move |runtime: Res<BlockingRuntime>,
+                  wake: Option<Res<JobWake>>,
+                  mut commands: Commands| {
+                assert!(
+                    BlockingTaskSpawned::from((
+                        &*runtime,
+                        wake.as_deref(),
+                        &mut commands,
+                        replacing,
+                        Lane::Process,
+                        |_| Computed(100),
+                    ))
+                    .0
+                );
+            },
+        )
         .unwrap();
     assert!(
         app.world()
@@ -474,12 +603,24 @@ fn job_wake_fires_on_submit_worker_completion_and_collection() {
     app.world_mut()
         .run_system_once_with(
             move |In((started_tx, release_rx)): In<(mpsc::SyncSender<()>, mpsc::Receiver<()>)>,
-                  mut submit: BlockingSubmit| {
-                assert!(submit.spawn(entity, Lane::Short, move || {
-                    started_tx.send(()).unwrap();
-                    release_rx.recv_timeout(Duration::from_secs(3)).unwrap();
-                    Computed(5)
-                }));
+                  runtime: Res<BlockingRuntime>,
+                  wake: Option<Res<JobWake>>,
+                  mut commands: Commands| {
+                assert!(
+                    BlockingTaskSpawned::from((
+                        &*runtime,
+                        wake.as_deref(),
+                        &mut commands,
+                        entity,
+                        Lane::Short,
+                        move |_| {
+                            started_tx.send(()).unwrap();
+                            release_rx.recv_timeout(Duration::from_secs(3)).unwrap();
+                            Computed(5)
+                        },
+                    ))
+                    .0
+                );
             },
             (started_tx, release_rx),
         )
@@ -514,7 +655,8 @@ fn serialize_per_target_admits_blocking_tasks_in_fifo_order() {
 
     fn submit_serial(
         pending: PendingSerialQuery,
-        mut submit: BlockingSubmit,
+        runtime: Res<BlockingRuntime>,
+        wake: Option<Res<JobWake>>,
         mut commands: Commands,
     ) {
         for (entity, request, policy, admitted) in &pending {
@@ -524,15 +666,24 @@ fn serialize_per_target_admits_blocking_tasks_in_fifo_order() {
             let id = request.id;
             let started = request.started.clone();
             let release = Arc::clone(&request.release);
-            if submit.spawn(entity, Lane::Short, move || {
-                started.send(id).unwrap();
-                release
-                    .lock()
-                    .unwrap()
-                    .recv_timeout(Duration::from_secs(3))
-                    .unwrap();
-                SerialOutput(id)
-            }) {
+            if BlockingTaskSpawned::from((
+                &*runtime,
+                wake.as_deref(),
+                &mut commands,
+                entity,
+                Lane::Short,
+                move |_| {
+                    started.send(id).unwrap();
+                    release
+                        .lock()
+                        .unwrap()
+                        .recv_timeout(Duration::from_secs(3))
+                        .unwrap();
+                    SerialOutput(id)
+                },
+            ))
+            .0
+            {
                 commands
                     .entity(entity)
                     .remove::<PendingSerial>()
@@ -627,18 +778,32 @@ fn active_job_captures_tracks_in_flight_blocking_tasks() {
         .id();
     let rx = Arc::clone(&release_rx);
     app.world_mut()
-        .run_system_once(move |mut submit: BlockingSubmit| {
-            let started = started_tx.clone();
-            let rx = Arc::clone(&rx);
-            assert!(submit.spawn(op, Lane::Short, move || {
-                started.send(()).unwrap();
-                rx.lock()
-                    .unwrap()
-                    .recv_timeout(Duration::from_secs(3))
-                    .unwrap();
-                Computed(9)
-            }));
-        })
+        .run_system_once(
+            move |runtime: Res<BlockingRuntime>,
+                  wake: Option<Res<JobWake>>,
+                  mut commands: Commands| {
+                let started = started_tx.clone();
+                let rx = Arc::clone(&rx);
+                assert!(
+                    BlockingTaskSpawned::from((
+                        &*runtime,
+                        wake.as_deref(),
+                        &mut commands,
+                        op,
+                        Lane::Short,
+                        move |_| {
+                            started.send(()).unwrap();
+                            rx.lock()
+                                .unwrap()
+                                .recv_timeout(Duration::from_secs(3))
+                                .unwrap();
+                            Computed(9)
+                        },
+                    ))
+                    .0
+                );
+            },
+        )
         .unwrap();
     app.update();
     started_rx.recv_timeout(Duration::from_secs(3)).unwrap();

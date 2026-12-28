@@ -8,7 +8,6 @@ use std::marker::PhantomData;
 use bevy_app::{App, Plugin};
 use bevy_ecs::prelude::*;
 use bevy_ecs::reflect::AppTypeRegistry;
-use bevy_ecs::system::SystemParam;
 use bevy_reflect::{
     FromReflect, GetTypeRegistration, PartialReflect, Reflect, ReflectFromReflect, ReflectRef,
     TypePath, TypeRegistry,
@@ -359,16 +358,15 @@ impl<'a> RestoreEntity<'a> {
     }
 }
 
-#[derive(SystemParam)]
-pub struct StoreValidators<'w, 's> {
-    validators: Query<'w, 's, &'static StoreValidator>,
-    registry: Res<'w, AppTypeRegistry>,
-}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RejectedValidator(pub Option<&'static str>);
 
-impl StoreValidators<'_, '_> {
-    pub fn rejected_by(&self, body: &str) -> Option<&'static str> {
-        let registry = self.registry.read();
-        for validator in &self.validators {
+impl<'a, I> From<(I, &TypeRegistry, &str)> for RejectedValidator
+where
+    I: IntoIterator<Item = &'a StoreValidator>,
+{
+    fn from((validators, registry, body): (I, &TypeRegistry, &str)) -> Self {
+        for validator in validators {
             let Some(registration) = registry.get(validator.rule) else {
                 continue;
             };
@@ -376,9 +374,9 @@ impl StoreValidators<'_, '_> {
                 continue;
             };
             if (reflect.rejects)(body) {
-                return Some(validator.name);
+                return Self(Some(validator.name));
             }
         }
-        None
+        Self(None)
     }
 }

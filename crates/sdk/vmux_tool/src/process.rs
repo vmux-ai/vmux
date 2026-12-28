@@ -7,7 +7,9 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::world::DeferredWorld;
 use vmux_ecs::{JobWake, OperationPolicy, OperationState};
 use vmux_job::process::{BoundedProcess, BoundedProcessOptions};
-use vmux_job::{BlockingSubmit, BlockingTaskPlugin, JobSet, Lane};
+use vmux_job::{
+    BlockingRuntime, BlockingTaskPlugin, BlockingTaskSpawned, CancelToken, JobSet, Lane,
+};
 use vmux_path::Executable;
 
 use crate::io::{CleanupIoData, CleanupIoFilter, PendingIoData, PendingIoFilter};
@@ -68,7 +70,8 @@ pub struct ExecuteOutcome(pub Result<Option<ProcessOutput>, String>);
 
 fn submit_execute(
     pending: Query<PendingIoData<Execute>, PendingIoFilter<ExecuteOutcome>>,
-    mut submit: BlockingSubmit,
+    runtime: Res<BlockingRuntime>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, job, state, policy, admitted) in &pending {
@@ -80,32 +83,41 @@ fn submit_execute(
             continue;
         }
         let job = job.clone();
-        if submit.spawn_with_cancel(entity, Lane::Process, move |cancel| {
-            let result = (|| {
-                if cancel.is_canceled() {
-                    return Err("process execution canceled".into());
-                }
-                let Some(program) = ResolvedExecutable::from(job.program.as_str()).0 else {
-                    return Ok(None);
-                };
-                let mut command =
-                    PreparedCommand::from((program.as_path(), job.arguments.as_slice())).0;
-                command
-                    .envs(job.environment)
-                    .env("PATH", Executable::path_env());
-                let options = BoundedProcessOptions::new(
-                    job.timeout.min(Duration::from_secs(1200)),
-                    1024 * 1024,
-                )
-                .with_grace(Duration::ZERO)
-                .with_drain_timeout(Duration::from_millis(250));
-                BoundedProcess::run(command, options, cancel.checker())
-                    .map(Output::from)
-                    .map(|output| Some(ProcessOutput(output)))
-                    .map_err(|error| error.to_string())
-            })();
-            ExecuteOutcome(result)
-        }) {
+        if BlockingTaskSpawned::from((
+            &*runtime,
+            wake.as_deref(),
+            &mut commands,
+            entity,
+            Lane::Process,
+            move |cancel: CancelToken| {
+                let result = (|| {
+                    if cancel.is_canceled() {
+                        return Err("process execution canceled".into());
+                    }
+                    let Some(program) = ResolvedExecutable::from(job.program.as_str()).0 else {
+                        return Ok(None);
+                    };
+                    let mut command =
+                        PreparedCommand::from((program.as_path(), job.arguments.as_slice())).0;
+                    command
+                        .envs(job.environment)
+                        .env("PATH", Executable::path_env());
+                    let options = BoundedProcessOptions::new(
+                        job.timeout.min(Duration::from_secs(1200)),
+                        1024 * 1024,
+                    )
+                    .with_grace(Duration::ZERO)
+                    .with_drain_timeout(Duration::from_millis(250));
+                    BoundedProcess::run(command, options, cancel.checker())
+                        .map(Output::from)
+                        .map(|output| Some(ProcessOutput(output)))
+                        .map_err(|error| error.to_string())
+                })();
+                ExecuteOutcome(result)
+            },
+        ))
+        .0
+        {
             commands
                 .entity(entity)
                 .try_remove::<Execute>()

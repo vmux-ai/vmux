@@ -1,5 +1,6 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
+use bevy_ecs::query::{QueryData, QueryFilter};
 use vmux_ecs::{EntityTarget, OperationBundle, OperationRetained, OperationState};
 use vmux_job::BlockingTaskFailed;
 
@@ -46,10 +47,15 @@ impl Plugin for PlanPlugin {
     }
 }
 
-type SelectPackageFilter<K> = (With<CapturedKind<K>>, With<Loaded>, Without<Names>);
+#[derive(QueryFilter)]
+struct UnselectedPackage<K: Component> {
+    _kind: With<CapturedKind<K>>,
+    _loaded: With<Loaded>,
+    _names: Without<Names>,
+}
 
 fn select_inspect(
-    work: Query<(Entity, &CapturedPackage), SelectPackageFilter<PlanDotfilePackage>>,
+    work: Query<(Entity, &CapturedPackage), UnselectedPackage<PlanDotfilePackage>>,
     mut commands: Commands,
 ) {
     for (entity, request) in &work {
@@ -60,7 +66,7 @@ fn select_inspect(
 }
 
 fn select_link(
-    work: Query<(Entity, &CapturedPackage), SelectPackageFilter<LinkDotfilePackage>>,
+    work: Query<(Entity, &CapturedPackage), UnselectedPackage<LinkDotfilePackage>>,
     mut commands: Commands,
 ) {
     for (entity, request) in &work {
@@ -71,7 +77,7 @@ fn select_link(
 }
 
 fn select_disable(
-    work: Query<(Entity, &CapturedPackage), SelectPackageFilter<DisableDotfilePackage>>,
+    work: Query<(Entity, &CapturedPackage), UnselectedPackage<DisableDotfilePackage>>,
     mut commands: Commands,
 ) {
     for (entity, request) in &work {
@@ -85,7 +91,7 @@ fn select_disable(
 }
 
 fn select_unlink(
-    work: Query<(Entity, &CapturedPackage), SelectPackageFilter<UnlinkDotfilePackage>>,
+    work: Query<(Entity, &CapturedPackage), UnselectedPackage<UnlinkDotfilePackage>>,
     mut commands: Commands,
 ) {
     for (entity, request) in &work {
@@ -196,32 +202,34 @@ fn discover(
     }
 }
 
-type OutcomeData<D, Out> = (
-    D,
-    Option<&'static Out>,
-    Option<&'static BlockingTaskFailed<Out>>,
-);
+#[derive(QueryData)]
+struct TaskOutcome<Out: Component> {
+    outcome: Option<&'static Out>,
+    failed: Option<&'static BlockingTaskFailed<Out>>,
+}
 
-type OutcomeFilter<Out, F> = (F, Or<(With<Out>, With<BlockingTaskFailed<Out>>)>);
+#[derive(QueryFilter)]
+struct TaskDone<Out: Component> {
+    _done: Or<(With<Out>, With<BlockingTaskFailed<Out>>)>,
+}
 
 fn directories(
     directories: Query<
-        OutcomeData<
-            (
-                Entity,
-                &'static ChildOf,
-                &'static EntityTarget<Package>,
-                &'static Directory,
-            ),
-            ReadDirectoryOutcome,
-        >,
-        OutcomeFilter<ReadDirectoryOutcome, Without<DirectoryDone>>,
+        (
+            Entity,
+            &ChildOf,
+            &EntityTarget<Package>,
+            &Directory,
+            TaskOutcome<ReadDirectoryOutcome>,
+        ),
+        (Without<DirectoryDone>, TaskDone<ReadDirectoryOutcome>),
     >,
     packages: Query<(&Name, &PackageRoot), With<Package>>,
     mut work: Query<(&NativePaths, &OperationState, &mut EntryCount, Has<Disable>)>,
     mut commands: Commands,
 ) {
-    for ((entity, owner, package, directory), outcome, failed) in &directories {
+    for (entity, owner, package, directory, task) in &directories {
+        let (outcome, failed) = (task.outcome, task.failed);
         commands.entity(entity).insert(DirectoryDone).remove::<(
             ReadDirectoryOutcome,
             BlockingTaskFailed<ReadDirectoryOutcome>,
@@ -310,12 +318,13 @@ fn directories(
 
 fn inspected(
     files: Query<
-        OutcomeData<(Entity, &'static ChildOf), InspectLinkOutcome>,
-        OutcomeFilter<InspectLinkOutcome, (With<File>, Without<LinkState>)>,
+        (Entity, &ChildOf, TaskOutcome<InspectLinkOutcome>),
+        (With<File>, Without<LinkState>, TaskDone<InspectLinkOutcome>),
     >,
     mut commands: Commands,
 ) {
-    for ((entity, owner), outcome, failed) in &files {
+    for (entity, owner, task) in &files {
+        let (outcome, failed) = (task.outcome, task.failed);
         commands
             .entity(entity)
             .remove::<(InspectLinkOutcome, BlockingTaskFailed<InspectLinkOutcome>)>();
@@ -421,12 +430,13 @@ fn finalize(
 
 fn discovered(
     work: Query<
-        OutcomeData<(Entity, &'static OperationState), ReadDirectoryOutcome>,
-        OutcomeFilter<ReadDirectoryOutcome, With<Discovery>>,
+        (Entity, &OperationState, TaskOutcome<ReadDirectoryOutcome>),
+        (With<Discovery>, TaskDone<ReadDirectoryOutcome>),
     >,
     mut commands: Commands,
 ) {
-    for ((entity, state), outcome, failed) in &work {
+    for (entity, state, task) in &work {
+        let (outcome, failed) = (task.outcome, task.failed);
         commands.entity(entity).remove::<(
             ReadDirectoryOutcome,
             BlockingTaskFailed<ReadDirectoryOutcome>,

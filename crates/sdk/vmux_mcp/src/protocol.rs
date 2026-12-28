@@ -4,10 +4,12 @@ use base64::Engine;
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::name::Name;
 use bevy_ecs::prelude::*;
+use bevy_ecs::schedule::ApplyDeferred;
 use bevy_state::condition::in_state;
 use serde_json::{Value, json};
 use vmux_api::protocol::{AgentCommandResult, ServiceMessage};
 use vmux_ecs::ProcessAnchor;
+use vmux_ecs::cli::CliWake;
 use vmux_tool::{
     AsyncToolExecution, Call, Catalog, CatalogQuery, CommandCall, CommandOutput, DispatchFlush,
     ExecutionContext, Executor, Invocation, QueryCall, ToolDispatchError, ToolDispatchSet,
@@ -19,8 +21,9 @@ use crate::disclosure::{
     DescribeToolsQuery, DisclosurePlugin, ExternalCatalog, ListToolsQuery, ToolDisclosureMode,
 };
 pub(crate) use crate::request::{
-    McpConfig, McpInput, McpMethod, McpOutcome, McpOutput, McpParams, McpProtocolError,
-    McpRequestId, McpRequestSequence, McpRouted, McpRuntime, RequestRouter,
+    AttachCatalog, AttachInvocation, McpConfig, McpInput, McpMethod, McpOutcome, McpOutput,
+    McpParams, McpProtocolError, McpRequestId, McpRequestSequence, McpRouted, McpRuntime,
+    ParsedCallTool,
 };
 pub use vmux_tool::{
     AsyncToolExecution as McpExecution, ExecutionContext as McpRequest,
@@ -103,11 +106,7 @@ impl Plugin for McpPlugin {
             .add_systems(
                 Update,
                 (
-                    (
-                        receive_requests,
-                        bevy_ecs::schedule::ApplyDeferred,
-                        route_request,
-                    )
+                    (receive_requests, ApplyDeferred, route_request)
                         .chain()
                         .in_set(McpSet::Route),
                     (
@@ -119,11 +118,7 @@ impl Plugin for McpPlugin {
                         start_tool_queries,
                     )
                         .in_set(McpSet::PrepareTasks),
-                    (
-                        bevy_ecs::schedule::ApplyDeferred,
-                        poll_tool_tasks,
-                        bevy_ecs::schedule::ApplyDeferred,
-                    )
+                    (ApplyDeferred, poll_tool_tasks, ApplyDeferred)
                         .chain()
                         .in_set(McpSet::RunTasks),
                     (build_result_responses, build_error_responses).in_set(McpSet::BuildResponses),
@@ -180,95 +175,94 @@ fn receive_requests(
 }
 
 fn route_request(
-    mut router: RequestRouter,
+    mut commands: Commands,
+    configs: Query<&McpConfig>,
+    executor: Executor,
     requests: Populated<
         (Entity, &McpMethod, &McpParams, &McpRequestSequence),
         (With<ExecutionContext>, Without<McpRouted>),
     >,
-    wake: Option<Res<vmux_ecs::cli::CliWake>>,
+    wake: Option<Res<CliWake>>,
 ) {
-    let Ok(config) = router.configs.single().cloned() else {
+    let Ok(config) = configs.single().cloned() else {
         return;
     };
-    let pending_count = requests.iter().count();
     let Some((entity, method, params, _)) =
         requests.iter().min_by_key(|(_, _, _, sequence)| sequence.0)
     else {
         return;
     };
-    if pending_count > 1
+    if requests.iter().count() > 1
         && let Some(wake) = wake
     {
         wake.0.unpark();
     }
-    router.commands.entity(entity).insert(McpRouted);
-
+    commands.entity(entity).insert(McpRouted);
     match method.0.as_str() {
         "initialize" => {
-            let protocol_version = params
+            let version = params
                 .0
                 .get("protocolVersion")
                 .and_then(Value::as_str)
                 .unwrap_or("2025-11-25");
-            let response = json!({
-                "protocolVersion": protocol_version,
+            commands.entity(entity).insert(McpOutcome(Ok(json!({
+                "protocolVersion": version,
                 "capabilities": { "tools": {} },
                 "serverInfo": { "name": "vmux", "version": env!("CARGO_PKG_VERSION") }
-            });
-            router
-                .commands
-                .entity(entity)
-                .insert(McpOutcome(Ok(response)));
+            }))));
         }
-        "tools/list" => {
-            router.attach_catalog(entity, &config);
-        }
+        "tools/list" => commands.queue(AttachCatalog { entity, config }),
         "tools/call" => {
-            let Some(name) = params.0.get("name").and_then(Value::as_str) else {
-                router
-                    .commands
-                    .entity(entity)
-                    .insert(McpOutcome(Err("tools/call missing name".to_string())));
+            let (mut name, mut arguments) = (String::new(), Value::Null);
+            if let Err(error) = ParsedCallTool::try_from((&params.0, &mut name, &mut arguments)) {
+                commands.entity(entity).insert(McpOutcome(Err(error)));
                 return;
-            };
-            let arguments = match params.0.get("arguments") {
-                None | Some(Value::Null) => json!({}),
-                Some(value) => value.clone(),
-            };
-            let dispatch = match name {
-                ToolDisclosureMode::LIST_TOOLS => match ListToolsQuery::parse(&arguments) {
-                    Ok(query) => {
-                        router.commands.entity(entity).insert(query);
-                        router.attach_catalog(entity, &config);
-                        Ok(())
+            }
+            let error = match name.as_str() {
+                ToolDisclosureMode::LIST_TOOLS => ListToolsQuery::parse(&arguments)
+                    .map(|q| {
+                        commands.entity(entity).insert(q);
+                        commands.queue(AttachCatalog { entity, config });
+                    })
+                    .err(),
+                ToolDisclosureMode::DESCRIBE_TOOLS => DescribeToolsQuery::parse(&arguments)
+                    .map(|q| {
+                        commands.entity(entity).insert(q);
+                        commands.queue(AttachCatalog { entity, config });
+                    })
+                    .err(),
+                qualified if crate::Gateway::split_qualified_name(qualified).is_some() => {
+                    if let Some(gateway) = config.gateway.clone() {
+                        commands.entity(entity).insert(executor.spawn(async move {
+                            tokio::task::spawn_blocking(move || gateway.call_tool(name, arguments))
+                                .await
+                                .map_err(|error| error.to_string())?
+                                .map_err(|error| error.to_string())
+                        }));
+                        None
+                    } else {
+                        Some(format!("external MCP gateway unavailable for tool: {name}"))
                     }
-                    Err(error) => Err(error),
-                },
-                ToolDisclosureMode::DESCRIBE_TOOLS => match DescribeToolsQuery::parse(&arguments) {
-                    Ok(query) => {
-                        router.commands.entity(entity).insert(query);
-                        router.attach_catalog(entity, &config);
-                        Ok(())
-                    }
-                    Err(error) => Err(error),
-                },
-                ToolDisclosureMode::CALL_TOOL => match RequestRouter::parse_call_tool(&arguments) {
-                    Ok((target_name, target_arguments)) => {
-                        router.dispatch_call(entity, &config, target_name, target_arguments)
-                    }
-                    Err(error) => Err(error),
-                },
-                _ => router.dispatch_call(entity, &config, name.to_string(), arguments),
+                }
+                _ if config.external_only => Some(format!(
+                    "built-in Vmux tools are disabled in external-only mode: {name}"
+                )),
+                _ => {
+                    commands.queue(AttachInvocation {
+                        entity,
+                        config,
+                        name,
+                        arguments,
+                    });
+                    None
+                }
             };
-            if let Err(error) = dispatch {
-                router
-                    .commands
-                    .entity(entity)
-                    .insert(McpOutcome(Err(error)));
+            if let Some(error) = error {
+                commands.entity(entity).insert(McpOutcome(Err(error)));
             }
         }
         method => {
-            router.commands.entity(entity).insert(McpProtocolError {
+            commands.entity(entity).insert(McpProtocolError {
                 code: -32601,
                 message: format!("method not found: {method}"),
             });

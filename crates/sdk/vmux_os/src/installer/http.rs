@@ -12,7 +12,9 @@ use url::{Host, Origin, Url};
 use vmux_ecs::{JobWake, Operation, OperationPolicy, OperationState};
 use vmux_http::client::{Client, ClientConfig, ClientRequest, RedirectPolicy};
 use vmux_http::{HeaderName, HeaderValue};
-use vmux_job::{BlockingSubmit, BlockingTaskPlugin, JobSet, Lane};
+use vmux_job::{
+    BlockingRuntime, BlockingTaskPlugin, BlockingTaskSpawned, CancelToken, JobSet, Lane,
+};
 use vmux_path::EnvText;
 use zeroize::Zeroizing;
 
@@ -233,7 +235,8 @@ impl TryFrom<&Get> for ClientRequest {
 
 fn submit_get(
     pending: Query<PendingJobData<Get>, PendingJobFilter<GetOutcome>>,
-    mut submit: BlockingSubmit,
+    runtime: Res<BlockingRuntime>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for item in &pending {
@@ -249,46 +252,55 @@ fn submit_get(
             continue;
         }
         let job = item.job.clone();
-        if submit.spawn_with_cancel(entity, Lane::Long, move |cancel| {
-            let result = (|| {
-                if cancel.is_canceled() {
-                    return Err("HTTP request canceled".into());
-                }
-                let client = Client::new(ClientConfig::try_from(&job)?)
-                    .map_err(|error| error.to_string())?;
-                let mut response = client
-                    .send(ClientRequest::try_from(&job)?)
-                    .map_err(|error| error.to_string())?
-                    .error_for_status()
-                    .map_err(|error| error.to_string())?;
-                let limit = job.limit.min(64 * 1024 * 1024);
-                if response
-                    .content_length()
-                    .is_some_and(|length| length > limit as u64)
-                {
-                    return Err(format!("HTTP response exceeds {limit} bytes"));
-                }
-                let mut bytes = Vec::new();
-                let mut buffer = [0; 65536];
-                loop {
+        if BlockingTaskSpawned::from((
+            &*runtime,
+            wake.as_deref(),
+            &mut commands,
+            entity,
+            Lane::Long,
+            move |cancel: CancelToken| {
+                let result = (|| {
                     if cancel.is_canceled() {
                         return Err("HTTP request canceled".into());
                     }
-                    let read = response
-                        .read(&mut buffer)
+                    let client = Client::new(ClientConfig::try_from(&job)?)
                         .map_err(|error| error.to_string())?;
-                    if read == 0 {
-                        break;
-                    }
-                    if bytes.len().saturating_add(read) > limit {
+                    let mut response = client
+                        .send(ClientRequest::try_from(&job)?)
+                        .map_err(|error| error.to_string())?
+                        .error_for_status()
+                        .map_err(|error| error.to_string())?;
+                    let limit = job.limit.min(64 * 1024 * 1024);
+                    if response
+                        .content_length()
+                        .is_some_and(|length| length > limit as u64)
+                    {
                         return Err(format!("HTTP response exceeds {limit} bytes"));
                     }
-                    bytes.extend_from_slice(&buffer[..read]);
-                }
-                Ok(HttpBytes(Some(bytes)))
-            })();
-            GetOutcome(result)
-        }) {
+                    let mut bytes = Vec::new();
+                    let mut buffer = [0; 65536];
+                    loop {
+                        if cancel.is_canceled() {
+                            return Err("HTTP request canceled".into());
+                        }
+                        let read = response
+                            .read(&mut buffer)
+                            .map_err(|error| error.to_string())?;
+                        if read == 0 {
+                            break;
+                        }
+                        if bytes.len().saturating_add(read) > limit {
+                            return Err(format!("HTTP response exceeds {limit} bytes"));
+                        }
+                        bytes.extend_from_slice(&buffer[..read]);
+                    }
+                    Ok(HttpBytes(Some(bytes)))
+                })();
+                GetOutcome(result)
+            },
+        ))
+        .0
+        {
             commands
                 .entity(entity)
                 .try_remove::<Get>()
@@ -330,7 +342,8 @@ impl TryFrom<&LoopbackGet> for Url {
 
 fn submit_loopback_get(
     pending: Query<PendingJobData<LoopbackGet>, PendingJobFilter<LoopbackGetOutcome>>,
-    mut submit: BlockingSubmit,
+    runtime: Res<BlockingRuntime>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for item in &pending {
@@ -346,52 +359,61 @@ fn submit_loopback_get(
             continue;
         }
         let job = item.job.clone();
-        if submit.spawn_with_cancel(entity, Lane::Short, move |cancel| {
-            let result = (|| {
-                if cancel.is_canceled() {
-                    return Err("HTTP request canceled".into());
-                }
-                let url = Url::try_from(&job)?;
-                let client = Client::new(ClientConfig {
-                    user_agent: Some("vmux".into()),
-                    redirect: RedirectPolicy::None,
-                    timeout: Duration::from_secs(3),
-                    ..Default::default()
-                })
-                .map_err(|error| error.to_string())?;
-                let mut response = client
-                    .send(ClientRequest::get(url))
-                    .map_err(|error| error.to_string())?
-                    .error_for_status()
-                    .map_err(|error| error.to_string())?;
-                let limit = job.limit.min(64 * 1024 * 1024);
-                if response
-                    .content_length()
-                    .is_some_and(|length| length > limit as u64)
-                {
-                    return Err(format!("HTTP response exceeds {limit} bytes"));
-                }
-                let mut bytes = Vec::new();
-                let mut buffer = [0; 16384];
-                loop {
+        if BlockingTaskSpawned::from((
+            &*runtime,
+            wake.as_deref(),
+            &mut commands,
+            entity,
+            Lane::Short,
+            move |cancel: CancelToken| {
+                let result = (|| {
                     if cancel.is_canceled() {
                         return Err("HTTP request canceled".into());
                     }
-                    let read = response
-                        .read(&mut buffer)
+                    let url = Url::try_from(&job)?;
+                    let client = Client::new(ClientConfig {
+                        user_agent: Some("vmux".into()),
+                        redirect: RedirectPolicy::None,
+                        timeout: Duration::from_secs(3),
+                        ..Default::default()
+                    })
+                    .map_err(|error| error.to_string())?;
+                    let mut response = client
+                        .send(ClientRequest::get(url))
+                        .map_err(|error| error.to_string())?
+                        .error_for_status()
                         .map_err(|error| error.to_string())?;
-                    if read == 0 {
-                        break;
-                    }
-                    if bytes.len().saturating_add(read) > limit {
+                    let limit = job.limit.min(64 * 1024 * 1024);
+                    if response
+                        .content_length()
+                        .is_some_and(|length| length > limit as u64)
+                    {
                         return Err(format!("HTTP response exceeds {limit} bytes"));
                     }
-                    bytes.extend_from_slice(&buffer[..read]);
-                }
-                Ok(HttpBytes(Some(bytes)))
-            })();
-            LoopbackGetOutcome(result)
-        }) {
+                    let mut bytes = Vec::new();
+                    let mut buffer = [0; 16384];
+                    loop {
+                        if cancel.is_canceled() {
+                            return Err("HTTP request canceled".into());
+                        }
+                        let read = response
+                            .read(&mut buffer)
+                            .map_err(|error| error.to_string())?;
+                        if read == 0 {
+                            break;
+                        }
+                        if bytes.len().saturating_add(read) > limit {
+                            return Err(format!("HTTP response exceeds {limit} bytes"));
+                        }
+                        bytes.extend_from_slice(&buffer[..read]);
+                    }
+                    Ok(HttpBytes(Some(bytes)))
+                })();
+                LoopbackGetOutcome(result)
+            },
+        ))
+        .0
+        {
             commands
                 .entity(entity)
                 .try_remove::<LoopbackGet>()

@@ -3,7 +3,7 @@ use std::os::unix::process::ExitStatusExt;
 use bevy_app::prelude::{App, Update};
 use bevy_ecs::prelude::{Commands, Entity, Query, Res, Resource};
 use vmux_ecs::OperationBundle;
-use vmux_job::{BlockingSubmit, Lane};
+use vmux_job::{BlockingRuntime, BlockingTaskSpawned, JobWake, Lane};
 
 use super::*;
 use crate::OperationSucceeded;
@@ -198,36 +198,46 @@ struct ProbeDirectory(std::path::PathBuf);
 fn capture(
     operations: Query<(Entity, &Execute)>,
     root: Res<ProbeDirectory>,
-    mut submit: BlockingSubmit,
+    runtime: Res<BlockingRuntime>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, command) in &operations {
         let root = root.0.clone();
         let command = command.clone();
-        if submit.spawn(entity, Lane::Short, move || {
-            let invocation = serde_json::to_vec(&(command.program, command.arguments)).unwrap();
-            std::fs::write(root.join("invocation.json"), invocation).unwrap();
-            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-            while root.join("hold").exists() {
-                assert!(
-                    std::time::Instant::now() < deadline,
-                    "package probe was not released"
-                );
-                std::thread::sleep(std::time::Duration::from_millis(2));
-            }
-            let failed = root.join("fail").exists();
-            ExecuteOutcome(Ok(Some(crate::process::ProcessOutput(
-                std::process::Output {
-                    status: std::process::ExitStatus::from_raw(if failed { 256 } else { 0 }),
-                    stdout: Vec::new(),
-                    stderr: if failed {
-                        b"package manager refused the operation".to_vec()
-                    } else {
-                        Vec::new()
+        if BlockingTaskSpawned::from((
+            &*runtime,
+            wake.as_deref(),
+            &mut commands,
+            entity,
+            Lane::Short,
+            move |_| {
+                let invocation = serde_json::to_vec(&(command.program, command.arguments)).unwrap();
+                std::fs::write(root.join("invocation.json"), invocation).unwrap();
+                let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+                while root.join("hold").exists() {
+                    assert!(
+                        std::time::Instant::now() < deadline,
+                        "package probe was not released"
+                    );
+                    std::thread::sleep(std::time::Duration::from_millis(2));
+                }
+                let failed = root.join("fail").exists();
+                ExecuteOutcome(Ok(Some(crate::process::ProcessOutput(
+                    std::process::Output {
+                        status: std::process::ExitStatus::from_raw(if failed { 256 } else { 0 }),
+                        stdout: Vec::new(),
+                        stderr: if failed {
+                            b"package manager refused the operation".to_vec()
+                        } else {
+                            Vec::new()
+                        },
                     },
-                },
-            ))))
-        }) {
+                ))))
+            },
+        ))
+        .0
+        {
             commands
                 .entity(entity)
                 .remove::<Execute>()

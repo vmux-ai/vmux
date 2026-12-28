@@ -6,7 +6,7 @@ use vmux_contract::session::{
     ProviderKind, ProviderSessionId, RunState, Session, SessionDuplicate, SessionId, Transcripts,
 };
 use vmux_ecs::{CreatedAt, EntityTarget, Loading};
-use vmux_job::{BlockingSubmit, Lane};
+use vmux_job::{BlockingRuntime, BlockingTaskAttempt, JobWake, Lane};
 
 use super::{ConversationReadJob, HistoryPhase};
 use crate::host::acp::environment::{AcpEnvConfig, ProcessAcpEnv};
@@ -60,7 +60,10 @@ fn clear_loaded(
 }
 
 fn initial(
-    paths: Single<&SourcePaths>,
+    sources: Query<
+        (Option<&SourcePaths>, Option<&NativeReaders>),
+        Or<(With<SourcePaths>, With<NativeReaders>)>,
+    >,
     entries: ProviderEntries,
     sessions: Query<
         (
@@ -80,12 +83,16 @@ fn initial(
             Without<SessionDuplicate>,
         ),
     >,
-    native: Option<Single<&NativeReaders>>,
     env: Option<Res<AcpEnvConfig>>,
     versions: HistoryVersions,
+    runtime: Res<BlockingRuntime>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
-    mut submit: BlockingSubmit,
 ) {
+    let Some(paths) = sources.iter().find_map(|(paths, _)| paths) else {
+        return;
+    };
+    let native_readers = sources.iter().find_map(|(_, native)| native);
     let vibe_session_root = env
         .as_deref()
         .and_then(|env| env.mistral_vibe_session_root.clone());
@@ -105,10 +112,7 @@ fn initial(
             |requested| requested.0,
         );
         let cursor = cursor.map(|cursor| cursor.0);
-        let native = native
-            .as_deref()
-            .map(|native| (*native).clone())
-            .unwrap_or_default();
+        let native = native_readers.cloned().unwrap_or_default();
         let hint = file.map(|file| file.0.clone());
         let known = versions.file(session);
         let paths = paths.clone();
@@ -117,8 +121,13 @@ fn initial(
             continue;
         };
         let operation = commands.spawn_empty().id();
-        if submit
-            .try_spawn(operation, Lane::Long, move || {
+        if BlockingTaskAttempt::try_from((
+            &*runtime,
+            wake.as_deref(),
+            &mut commands,
+            operation,
+            Lane::Long,
+            move |_| {
                 ConversationReadOutcome(Some(
                     crate::host::external::conversation::ReadResult::try_from(
                         ConversationReadJob {
@@ -132,8 +141,9 @@ fn initial(
                         },
                     ),
                 ))
-            })
-            .is_err()
+            },
+        ))
+        .is_err()
         {
             commands.entity(operation).despawn();
             continue;
@@ -176,8 +186,9 @@ fn failed(
     native: Option<Single<&NativeReaders>>,
     env: Option<Res<AcpEnvConfig>>,
     versions: HistoryVersions,
+    runtime: Res<BlockingRuntime>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
-    mut submit: BlockingSubmit,
 ) {
     let resolved_env = env
         .as_deref()
@@ -214,8 +225,13 @@ fn failed(
             continue;
         };
         let operation = commands.spawn_empty().id();
-        if submit
-            .try_spawn(operation, Lane::Long, move || {
+        if BlockingTaskAttempt::try_from((
+            &*runtime,
+            wake.as_deref(),
+            &mut commands,
+            operation,
+            Lane::Long,
+            move |_| {
                 ConversationReadOutcome(Some(
                     crate::host::external::conversation::ReadResult::try_from(
                         ConversationReadJob {
@@ -229,8 +245,9 @@ fn failed(
                         },
                     ),
                 ))
-            })
-            .is_err()
+            },
+        ))
+        .is_err()
         {
             commands.entity(operation).despawn();
             commands.entity(session).insert(FailedReadRequested);
@@ -275,8 +292,9 @@ fn refreshes(
     native: Option<Single<&NativeReaders>>,
     env: Option<Res<AcpEnvConfig>>,
     versions: HistoryVersions,
+    runtime: Res<BlockingRuntime>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
-    mut submit: BlockingSubmit,
 ) {
     let vibe_session_root = env
         .as_deref()
@@ -302,8 +320,13 @@ fn refreshes(
             continue;
         };
         let operation = commands.spawn_empty().id();
-        if submit
-            .try_spawn(operation, Lane::Long, move || {
+        if BlockingTaskAttempt::try_from((
+            &*runtime,
+            wake.as_deref(),
+            &mut commands,
+            operation,
+            Lane::Long,
+            move |_| {
                 ConversationReadOutcome(Some(
                     crate::host::external::conversation::ReadResult::try_from(
                         ConversationReadJob {
@@ -317,8 +340,9 @@ fn refreshes(
                         },
                     ),
                 ))
-            })
-            .is_err()
+            },
+        ))
+        .is_err()
         {
             commands.entity(operation).despawn();
             continue;

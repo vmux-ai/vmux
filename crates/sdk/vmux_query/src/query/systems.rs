@@ -7,7 +7,8 @@ use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::{Active, Operation, OperationBundle, OperationState};
 use vmux_job::{
-    BlockingSubmit, BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskRunning, JobSet,
+    BlockingRuntime, BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskRunning,
+    BlockingTaskSpawned, JobSet, JobWake,
 };
 use vmux_time::{Clock, Deadline};
 
@@ -53,34 +54,31 @@ where
         Self::new(fetch)
     }
 
-    pub fn with_policy(mut self, policy: Policy) -> Self {
-        self.policy = policy;
-        self
+    pub fn with_policy(self, policy: Policy) -> Self {
+        Self { policy, ..self }
     }
 
-    pub fn with_tags(mut self, tags: fn(&K) -> Vec<String>) -> Self {
-        self.tags = Some(tags);
-        self
+    pub fn with_tags(self, tags: fn(&K) -> Vec<String>) -> Self {
+        Self {
+            tags: Some(tags),
+            ..self
+        }
     }
 
     fn configure(&self, app: &mut App) {
-        if app
+        let mut existing = app
             .world_mut()
-            .query_filtered::<Entity, With<QueryDefaults<Q>>>()
-            .iter(app.world())
-            .next()
-            .is_some()
-        {
+            .query_filtered::<Entity, With<QueryDefaults<Q>>>();
+        if existing.iter(app.world()).next().is_some() {
             return;
         }
         let fetch = self.fetch;
-        app.world_mut().spawn((
-            Name::new("Query defaults"),
-            QueryDefaults::<Q> {
-                policy: self.policy,
-                marker: PhantomData,
-            },
-        ));
+        let defaults = QueryDefaults::<Q> {
+            policy: self.policy,
+            marker: PhantomData,
+        };
+        app.world_mut()
+            .spawn((Name::new("Query defaults"), defaults));
         app.add_plugins((
             BlockingTaskPlugin::<QueryTaskOutcome<Q, V, E>>::default(),
             QuerySubscriptionPlugin::<Q, K>::default(),
@@ -89,41 +87,42 @@ where
         .add_message::<FetchRequest<Q, K>>()
         .add_systems(
             Update,
-            (dispatch::<Q, K, V, E>, retry_due::<Q, K, V, E>)
-                .chain()
-                .in_set(QuerySet::Dispatch),
-        )
-        .add_systems(
-            Update,
-            (move |pending: Query<
-                (Entity, &PendingQueryFetch<Q, K>, &OperationState),
-                (
-                    With<Operation>,
-                    Without<BlockingTaskRunning<QueryTaskOutcome<Q, V, E>>>,
-                ),
-            >,
-                   mut submit: BlockingSubmit,
-                   mut commands: Commands| {
-                for (entity, request, state) in &pending {
-                    if !matches!(state, OperationState::Pending | OperationState::Running) {
-                        continue;
+            (
+                (dispatch::<Q, K, V, E>, retry_due::<Q, K, V, E>)
+                    .chain()
+                    .in_set(QuerySet::Dispatch),
+                collect::<Q, V, E>.in_set(QuerySet::Collect),
+                evict::<Q, K>.in_set(QuerySet::Evict),
+                (move |pending: Query<
+                    (Entity, &PendingQueryFetch<Q, K>, &OperationState),
+                    (
+                        With<Operation>,
+                        Without<BlockingTaskRunning<QueryTaskOutcome<Q, V, E>>>,
+                    ),
+                >,
+                       rt: Res<BlockingRuntime>,
+                       wake: Option<Res<JobWake>>,
+                       mut cmd: Commands| {
+                    for (entity, req, state) in &pending {
+                        if !matches!(state, OperationState::Pending | OperationState::Running) {
+                            continue;
+                        }
+                        let key = req.key.clone();
+                        let work = move |_| QueryTaskOutcome::<Q, V, E> {
+                            result: fetch(key),
+                            marker: PhantomData,
+                        };
+                        let args = (&*rt, wake.as_deref(), &mut cmd, entity, req.lane, work);
+                        if BlockingTaskSpawned::from(args).0 {
+                            cmd.entity(entity)
+                                .try_remove::<PendingQueryFetch<Q, K>>()
+                                .try_insert(OperationState::Running);
+                        }
                     }
-                    let key = request.key.clone();
-                    if submit.spawn(entity, request.lane, move || QueryTaskOutcome::<Q, V, E> {
-                        result: fetch(key),
-                        marker: PhantomData,
-                    }) {
-                        commands
-                            .entity(entity)
-                            .try_remove::<PendingQueryFetch<Q, K>>()
-                            .try_insert(OperationState::Running);
-                    }
-                }
-            })
-            .in_set(JobSet::Submit),
-        )
-        .add_systems(Update, collect::<Q, V, E>.in_set(QuerySet::Collect))
-        .add_systems(Update, evict::<Q, K>.in_set(QuerySet::Evict));
+                })
+                .in_set(JobSet::Submit),
+            ),
+        );
         if let Some(extract_tags) = self.tags {
             app.add_systems(
                 Update,

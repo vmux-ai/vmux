@@ -8,7 +8,9 @@ use vmux_contract::session::provider::{
     ArchiveRead, ArchivesReceived, Generation, NativeContext, Source, Started,
 };
 use vmux_ecs::EntityTarget;
-use vmux_job::{BlockingSubmit, BlockingTaskFailed, BlockingTaskPlugin, Lane};
+use vmux_job::{
+    BlockingRuntime, BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskSpawned, JobWake, Lane,
+};
 
 use super::RefreshRequested;
 use crate::host::acp::environment::{AcpEnvConfig, ProcessAcpEnv};
@@ -47,7 +49,8 @@ fn refresh(
         (With<Source>, With<RefreshRequested>),
     >,
     mut commands: Commands,
-    mut submit: BlockingSubmit,
+    runtime: Res<BlockingRuntime>,
+    wake: Option<Res<JobWake>>,
 ) {
     let Some((source, _, generation, target)) = sources
         .iter()
@@ -87,9 +90,16 @@ fn refresh(
                     .running(),
             ))
             .id();
-        if !submit.spawn(operation, Lane::Short, move || {
-            ArchiveRefreshOutcome(Some(codex::Reader::at(&root).archives()))
-        }) {
+        if !BlockingTaskSpawned::from((
+            &*runtime,
+            wake.as_deref(),
+            &mut commands,
+            operation,
+            Lane::Short,
+            move |_| ArchiveRefreshOutcome(Some(codex::Reader::at(&root).archives())),
+        ))
+        .0
+        {
             commands.entity(operation).despawn();
             return;
         }

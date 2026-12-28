@@ -8,7 +8,8 @@ use uuid::Uuid;
 use vmux_ecs::record::{Deleted, Record};
 use vmux_ecs::{JobWake, Operation, OperationState, Revision, Uuid as Id, WakeOnAddPlugin};
 use vmux_job::{
-    BlockingSubmit, BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskRunning, JobSet, Lane,
+    BlockingRuntime, BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskRunning,
+    BlockingTaskSpawned, JobSet, Lane,
 };
 
 use super::store::{SyncDb, SyncTx};
@@ -68,7 +69,8 @@ fn submit_replace(
             Without<BlockingTaskRunning<ReplaceOutcome>>,
         ),
     >,
-    mut submit: BlockingSubmit,
+    runtime: Res<BlockingRuntime>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, job, parent, state) in &pending {
@@ -77,7 +79,7 @@ fn submit_replace(
             continue;
         }
         let job = job.clone();
-        if submit.spawn(entity, Lane::Short, move || {
+        if BlockingTaskSpawned::from((&*runtime, wake.as_deref(), &mut commands, entity, Lane::Short, move |_| {
             let result = (|| -> Result<(), String> {
                 let mut db = SyncDb(
                     Connection::open(job.data.join("accounts.sqlite"))
@@ -143,7 +145,7 @@ fn submit_replace(
                 transaction.commit().map_err(|error| error.to_string())
             })();
             ReplaceOutcome(Some(result))
-        }) {
+        })).0 {
             commands
                 .entity(entity)
                 .try_remove::<Replace>()
