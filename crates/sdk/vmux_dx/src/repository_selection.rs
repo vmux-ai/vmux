@@ -10,6 +10,7 @@ use vmux_job::{BlockingTaskPlugin, JobSet};
 
 use crate::Completed;
 use crate::debug::jobs::{Flight, FlightPending};
+use crate::doctor::{DoctorProbeSnapshot, StandaloneDoctor};
 use crate::project_config::ProjectConfigLoader;
 use crate::project_kind::ProjectKind;
 use crate::repository::Checkout;
@@ -102,7 +103,13 @@ pub(super) struct Choice(pub(super) Entity);
 fn request(
     requests: Query<
         (Entity, &CliInvocation),
-        (Without<Input>, Without<Checkout>, Without<CliOutcome>),
+        (
+            Without<Input>,
+            Without<Checkout>,
+            Without<DoctorProbeSnapshot>,
+            Without<StandaloneDoctor>,
+            Without<CliOutcome>,
+        ),
     >,
     mut commands: Commands,
 ) {
@@ -119,15 +126,8 @@ fn request(
             continue;
         }
         if !invocation.command.starts_with("dx.")
-            || [
-                "dx.help",
-                "dx.update",
-                "dx.tui",
-                "dx.new",
-                "dx.init",
-                "dx.doctor",
-            ]
-            .contains(&invocation.command.as_str())
+            || ["dx.help", "dx.update", "dx.tui", "dx.new", "dx.init"]
+                .contains(&invocation.command.as_str())
         {
             continue;
         }
@@ -197,11 +197,19 @@ fn seed(
 }
 
 fn locate(
-    requests: Query<(Entity, &Input), (With<Seeded>, Without<Location>, Without<CliOutcome>)>,
+    requests: Query<
+        (Entity, &Input, Option<&CliInvocation>),
+        (
+            With<Seeded>,
+            Without<Location>,
+            Without<StandaloneDoctor>,
+            Without<CliOutcome>,
+        ),
+    >,
     directories: Query<(Entity, &Directory, &Order, &ChildOf)>,
     mut commands: Commands,
 ) {
-    for (request, input) in &requests {
+    for (request, input, invocation) in &requests {
         let mut nearest = None;
         for (entity, directory, order, parent) in &directories {
             let eligible =
@@ -218,6 +226,10 @@ fn locate(
                 commands.entity(request).insert(Location(entity));
             }
             None => {
+                if invocation.is_some_and(|item| item.command == "dx.doctor") {
+                    commands.entity(request).insert(StandaloneDoctor);
+                    continue;
+                }
                 let message = if input.allow_external {
                     "Not inside a Vmux project or repository; use --root PATH"
                 } else {

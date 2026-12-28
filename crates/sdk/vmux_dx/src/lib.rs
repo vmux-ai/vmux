@@ -423,6 +423,8 @@ pub(crate) type IncomingFilter = (
     Without<tooling::Waiting>,
     Without<Admitting>,
     Without<intake::Preparing>,
+    Without<doctor::DoctorProbeSnapshot>,
+    Without<doctor::StandaloneDoctor>,
 );
 
 #[cfg(feature = "development")]

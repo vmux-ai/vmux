@@ -7,6 +7,7 @@ use bevy_ecs::prelude::*;
 use vmux_ecs::cli::CliOutcome;
 
 use super::{BrowserRuntimeProbe, BrowserRuntimeState, DoctorProbeSnapshot, DoctorSet, DoctorSpec};
+use crate::Settings;
 use crate::environment::{Environment, ProcessEnvironment};
 use crate::platform::CefSdkCacheDir;
 
@@ -111,12 +112,16 @@ impl From<(&Path, &Environment)> for DoctorProbeSnapshot {
 }
 
 fn probe(
-    requests: Query<(Entity, &DoctorSpec), (Without<DoctorProbeSnapshot>, Without<CliOutcome>)>,
+    requests: Query<
+        (Entity, &DoctorSpec, Option<&Settings>),
+        (Without<DoctorProbeSnapshot>, Without<CliOutcome>),
+    >,
     process_env: Res<ProcessEnvironment>,
     mut commands: Commands,
 ) {
-    for (entity, spec) in &requests {
-        let snapshot = DoctorProbeSnapshot::from((spec.root.as_path(), &process_env.0));
+    for (entity, spec, settings) in &requests {
+        let env = settings.map_or(&process_env.0, |item| &item.0);
+        let snapshot = DoctorProbeSnapshot::from((spec.root.as_path(), env));
         commands.entity(entity).insert(snapshot);
     }
 }

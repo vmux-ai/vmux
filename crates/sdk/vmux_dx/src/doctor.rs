@@ -7,8 +7,9 @@ use serde::{Deserialize, Serialize};
 use vmux_ecs::Order;
 use vmux_ecs::cli::{CliArgOsValue, CliFlag, CliInvocation, CliOutcome};
 
-use crate::Stage;
 use crate::environment::ProcessEnvironment;
+use crate::intake::{PrepareSet, ToolsPrepared};
+use crate::repository::Checkout;
 
 mod evaluate;
 mod probe;
@@ -33,7 +34,7 @@ impl Plugin for DoctorPlugin {
                     DoctorSet::Report,
                 )
                     .chain()
-                    .before(Stage::Initialize),
+                    .in_set(PrepareSet::Onboard),
             )
             .add_systems(Update, parse.in_set(DoctorSet::Parse))
             .add_systems(Update, report.in_set(DoctorSet::Report));
@@ -147,6 +148,9 @@ pub struct DoctorSpec {
     pub disk_fail_gib: u64,
 }
 
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct StandaloneDoctor;
+
 #[derive(Component, Clone, Debug, Default, PartialEq, Eq)]
 pub struct DoctorParsed;
 
@@ -200,8 +204,13 @@ pub struct DoctorReportOutput(pub String);
 
 fn parse(
     requests: Query<
-        (Entity, &CliInvocation),
+        (Entity, &CliInvocation, Option<&Checkout>),
         (
+            Or<(
+                With<ToolsPrepared>,
+                With<StandaloneDoctor>,
+                With<DoctorProbeSnapshot>,
+            )>,
             Without<DoctorParsed>,
             Without<DoctorSpec>,
             Without<CliOutcome>,
@@ -209,22 +218,25 @@ fn parse(
     >,
     mut commands: Commands,
 ) {
-    for (entity, invocation) in &requests {
+    for (entity, invocation, checkout) in &requests {
         if invocation.command != "dx.doctor" {
             continue;
         }
-        let root = match CliArgOsValue::from((invocation, "root"))
-            .0
-            .map(PathBuf::from)
-            .map_or_else(env::current_dir, Ok)
-        {
-            Ok(path) => path,
-            Err(error) => {
-                commands
-                    .entity(entity)
-                    .insert((DoctorParsed, CliOutcome(Err(error.to_string()))));
-                continue;
-            }
+        let root = match checkout.map(|item| item.root.clone()) {
+            Some(path) => path,
+            None => match CliArgOsValue::from((invocation, "root"))
+                .0
+                .map(PathBuf::from)
+                .map_or_else(env::current_dir, Ok)
+            {
+                Ok(path) => path,
+                Err(error) => {
+                    commands
+                        .entity(entity)
+                        .insert((DoctorParsed, CliOutcome(Err(error.to_string()))));
+                    continue;
+                }
+            },
         };
         let format = if CliFlag::from((invocation, "json")).0 {
             DoctorFormat::Json
