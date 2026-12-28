@@ -127,7 +127,6 @@ crates/product/feature/vmux_account/src/profile_binding.rs|1
 crates/product/feature/vmux_account/src/relay.rs|10
 crates/product/feature/vmux_account/src/storage/identity.rs|6
 crates/product/feature/vmux_account/src/storage/local.rs|14
-crates/product/feature/vmux_account/src/sync_runtime/projection.rs|9
 crates/product/feature/vmux_account/src/sync_runtime/settlement.rs|3
 crates/product/feature/vmux_account/src/sync_runtime/settlement_jobs.rs|1
 crates/product/feature/vmux_account/src/sync_runtime/store.rs|1
@@ -528,7 +527,6 @@ crates/product/feature/vmux_input/src/platform/linux.rs|1
 crates/product/feature/vmux_input/src/platform/macos.rs|3
 crates/product/feature/vmux_input/src/pointer.rs|1
 crates/product/feature/vmux_input/src/pointer/tests.rs|1
-crates/product/feature/vmux_input/src/wheel.rs|1
 crates/product/feature/vmux_inspector/src/host/socket_bridge.rs|5
 crates/product/feature/vmux_inspector/src/host/tests.rs|12
 crates/product/feature/vmux_inspector/src/lib.rs|7
@@ -779,7 +777,6 @@ crates/product/feature/vmux_session/src/host/transcript/ready.rs|4
 crates/product/feature/vmux_session/src/host/transcript/tests.rs|13
 crates/product/feature/vmux_session/src/host/workflow.rs|4
 crates/product/feature/vmux_session/src/model.rs|1
-crates/product/feature/vmux_session/src/model/client.rs|1
 crates/product/feature/vmux_session/src/model/tests.rs|1
 crates/product/feature/vmux_session/src/mutation.rs|2
 crates/product/feature/vmux_session/src/plan/tests.rs|8

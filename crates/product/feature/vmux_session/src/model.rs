@@ -17,8 +17,6 @@ use vmux_ecs::{
 
 #[cfg(host)]
 use canonicalize::{CanonicalizationChanges, ProviderSessionCandidate};
-#[cfg(all(host, feature = "app"))]
-pub(crate) use client::MetadataClientPlugin;
 #[cfg(host)]
 pub(crate) use metadata::MetadataPlugin;
 #[cfg(all(host, feature = "app"))]
@@ -47,8 +45,6 @@ use crate::{AgentConversationTitle, TitlePending};
 
 #[cfg(host)]
 mod canonicalize;
-#[cfg(all(host, feature = "app"))]
-mod client;
 #[cfg(host)]
 mod metadata;
 #[cfg(host)]

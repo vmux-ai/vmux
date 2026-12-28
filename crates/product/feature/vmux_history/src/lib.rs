@@ -1,4 +1,4 @@
-pub use host::{HistoryCorePlugin, HistoryPrunePlugin, HistorySpawnPlugin};
+pub use host::{HistoryCorePlugin, HistorySpawnPlugin};
 #[cfg(feature = "host")]
 pub use host::{HistoryOpenIntent, HistoryPlugin};
 pub use vmux_contract::event::RecordVisitRequest;

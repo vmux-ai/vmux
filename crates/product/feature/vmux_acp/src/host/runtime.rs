@@ -34,9 +34,6 @@ impl Plugin for RuntimePlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
             FeaturePlugin::new(crate::Feature::MANIFEST),
-            crate::policy::PolicyPlugin,
-        ));
-        app.add_plugins((
             crate::host::acp::registry::RegistryPlugin,
             crate::host::acp::AgentProviderPlugin,
         ));

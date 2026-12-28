@@ -20,7 +20,6 @@ use crate::tty_session::{TerminalColorProfile, TtySessionProfile};
 #[cfg(test)]
 use crate::world::{LayoutProjection, Rect, SplitAxis};
 
-pub(crate) use input::SessionInputSet;
 use input::TuiSessionInputPlugin;
 use sync::TuiSessionSyncPlugin;
 use types::TuiPendingKey;

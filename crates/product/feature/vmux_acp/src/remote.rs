@@ -8,20 +8,20 @@ use vmux_api::protocol::{
 use vmux_contract::session::SessionId;
 use vmux_ecs::{
     EntityTarget, OperationBundle, OperationCompleted, OperationRetained, OperationState,
-    OperationTarget, TokioTask, Uuid,
+    OperationTarget, TokioTask, TokioTaskOutcome, Uuid,
 };
 use vmux_ecs::{Shutdown, ShutdownComplete, ShutdownPending};
 
 use super::remote_broker::{Broker, NeedsClaim, RemoteBrokerPlugin};
 use super::remote_media::{Approve, Attach, Cancel, Media, Prompt, RemoteMediaPlugin, Sessions};
 use super::service::runtime::AcpService;
-use super::service::task::{Accepted, Joined, Loan, RemoteTaskPlugin};
+use super::service::task::{Accepted, CompletionWake, Joined, Loan};
 
 pub(super) struct RemoteRequestPlugin;
 
 impl Plugin for RemoteRequestPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins((RemoteTaskPlugin, RemoteBrokerPlugin, RemoteMediaPlugin))
+        app.add_plugins((RemoteBrokerPlugin, RemoteMediaPlugin))
             .configure_sets(
                 Update,
                 (
@@ -47,6 +47,7 @@ impl Plugin for RemoteRequestPlugin {
                     .chain()
                     .in_set(RemoteSet::Finish),
             )
+            .add_systems(Update, collect.in_set(RemoteSet::Poll))
             .add_systems(Shutdown, stop)
             .add_systems(ShutdownComplete, drain);
     }
@@ -398,5 +399,22 @@ fn drain(
     });
     for entity in &replies {
         commands.entity(entity).despawn();
+    }
+}
+
+fn collect(
+    mut tasks: Populated<(Entity, &mut TokioTask, &CompletionWake), Without<Joined>>,
+    mut commands: Commands,
+) {
+    for (entity, mut task, notify) in &mut tasks {
+        let Some(outcome) = task.poll_outcome(&notify.0) else {
+            continue;
+        };
+        let result = match outcome {
+            TokioTaskOutcome::Completed => Ok(()),
+            TokioTaskOutcome::Canceled | TokioTaskOutcome::Panicked => Err(outcome.to_string()),
+        };
+        commands.entity(entity).insert(Joined(result));
+        notify.0.wake_by_ref();
     }
 }

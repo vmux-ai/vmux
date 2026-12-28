@@ -1,14 +1,6 @@
 crates/product/app/vmux_cli/src/product_dx.rs|ProductDxPlugin
 crates/product/app/vmux_desktop/src/disabled_features/screenshots.rs|ScreenshotsDisabledPlugin
-crates/product/app/vmux_tui/src/input/mouse.rs|TuiMousePlugin
-crates/product/feature/vmux_account/src/sync_runtime/projection.rs|ProjectionPlugin
-crates/product/feature/vmux_acp/src/host/attach.rs|AttachPlugin
-crates/product/feature/vmux_acp/src/host/plan.rs|PlanPlugin
-crates/product/feature/vmux_acp/src/policy.rs|PolicyPlugin
-crates/product/feature/vmux_acp/src/service/task.rs|RemoteTaskPlugin
 crates/product/feature/vmux_extension/src/host/access.rs|AccessPlugin
-crates/product/feature/vmux_history/src/host/prune.rs|HistoryPrunePlugin
-crates/product/feature/vmux_input/src/wheel.rs|WheelPlugin
 crates/product/feature/vmux_layout/src/host/archive/restore/allocation.rs|AllocationPlugin
 crates/product/feature/vmux_layout/src/host/contract.rs|LayoutContractPlugin
 crates/product/feature/vmux_layout/src/host/pane/arrangement.rs|ArrangementPlugin
@@ -19,7 +11,6 @@ crates/product/feature/vmux_layout/src/host/state_source/stacks.rs|StacksPlugin
 crates/product/feature/vmux_layout/src/host/state_source/tabs.rs|TabsPlugin
 crates/product/feature/vmux_layout/src/host/warm_page/open.rs|OpenPlugin
 crates/product/feature/vmux_layout/src/host/window/spawn.rs|LayoutSpawnPlugin
-crates/product/feature/vmux_session/src/model/client.rs|MetadataClientPlugin
 crates/product/feature/vmux_setting/src/feature_flags/access.rs|AdministrationAccessPlugin
 crates/product/feature/vmux_terminal/src/host/contract.rs|TerminalContractPlugin
 crates/product/feature/vmux_terminal/src/host/focus.rs|FocusReportingPlugin

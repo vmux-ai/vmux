@@ -6,12 +6,15 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::query::QueryData;
 use bevy_ecs::system::SystemParam;
 use uuid::Uuid;
+use vmux_contract::account::{
+    ProfileSyncActivity, ProfileSyncAvailable, ProfileSyncConflict, RemoteProfileVisible,
+};
 use vmux_ecs::record::{Deleted, Record};
 use vmux_ecs::{Operation, Revision, Uuid as Id};
 use vmux_flag::{FlagSet, Flags};
 use vmux_job::BlockingTaskFailed;
 
-use crate::mutations::Target;
+use crate::mutations::{Proposal, Target};
 use crate::sync::{ExpectedScope, Origin};
 use crate::wire::ProfileChange;
 use crate::{
@@ -61,8 +64,8 @@ impl bevy_app::Plugin for ProfileSyncPlugin {
                 inventory::InventoryPlugin,
                 discovery::DiscoveryPlugin,
                 transfer::TransferPlugin,
-                projection::ProjectionPlugin,
-            ));
+            ))
+            .add_systems(Update, publish.in_set(SyncPhase::Project));
     }
 
     fn finish(&self, app: &mut App) {
@@ -164,7 +167,7 @@ pub(crate) struct Context<'w, 's> {
         ),
     >,
     flags: Flags<'w, 's>,
-    profiles: Query<'w, 's, ProfileContext, (With<Profile>, Without<crate::mutations::Proposal>)>,
+    profiles: Query<'w, 's, ProfileContext, (With<Profile>, Without<Proposal>)>,
     dispatches: Query<'w, 's, DispatchContext, With<Outbound>>,
     selections:
         Query<'w, 's, (&'static ChildOf, &'static Target, &'static SyncEnabled), With<Operation>>,
@@ -406,3 +409,58 @@ impl RemoteProfileRecord<'_> {
 struct TaskOwner<Out: Component>(Option<Entity>, PhantomData<fn() -> Out>);
 
 type TaskResultFilter<Out> = Or<(With<Out>, With<BlockingTaskFailed<Out>>)>;
+
+fn publish(
+    projection: SyncProjection,
+    roots: Query<(Entity, Has<ProfileSyncAvailable>), With<Root>>,
+    accounts: Query<&ChildOf, With<Account>>,
+    profiles: Query<
+        (Entity, &Id, &Owner, Option<&ProfileSyncActivity>),
+        (With<Profile>, Without<Proposal>),
+    >,
+    remotes: Query<(Entity, &ChildOf, &Id, Has<RemoteProfileVisible>), With<RemoteProfile>>,
+    mut commands: Commands,
+) {
+    for (root, has_available) in &roots {
+        let available = projection.available(root);
+        if available && !has_available {
+            commands.entity(root).insert(ProfileSyncAvailable);
+        } else if !available && has_available {
+            commands.entity(root).remove::<ProfileSyncAvailable>();
+        }
+    }
+    for (entity, parent, id, has_visible) in &remotes {
+        let visible = projection.visible(parent.parent(), &id.0);
+        if visible && !has_visible {
+            commands.entity(entity).insert(RemoteProfileVisible);
+        } else if !visible && has_visible {
+            commands.entity(entity).remove::<RemoteProfileVisible>();
+        }
+    }
+    for (entity, id, owner, existing) in &profiles {
+        let root = accounts.get(owner.0).ok().map(ChildOf::parent);
+        let next = root
+            .zip(id.0.parse::<Uuid>().ok())
+            .map(|(root, profile_id)| {
+                let (pending, active, _) = projection.activity(root, profile_id);
+                let conflict = projection.conflict(root, profile_id).map(
+                    |(id, remote_revision, remote_deleted, remote_name)| ProfileSyncConflict {
+                        id,
+                        remote_revision,
+                        remote_deleted,
+                        remote_name,
+                    },
+                );
+                ProfileSyncActivity {
+                    pending,
+                    active,
+                    conflict,
+                }
+            })
+            .unwrap_or_default();
+        if existing.is_some_and(|current| *current == next) {
+            continue;
+        }
+        commands.entity(entity).insert(next);
+    }
+}
