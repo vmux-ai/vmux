@@ -1,4 +1,5 @@
 use std::collections::HashSet;
+use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -10,7 +11,7 @@ impl AgentConfigPaths {
         if !SUPPORTS_SYMLINKS {
             return Ok(());
         }
-        match std::fs::symlink_metadata(path) {
+        match fs::symlink_metadata(path) {
             Ok(metadata) => {
                 if metadata.file_type().is_symlink() {
                     if Self::symlink_points_to(path, canonical)? {
@@ -40,7 +41,7 @@ impl AgentConfigPaths {
                     return Ok(());
                 }
                 if let Some(parent) = path.parent() {
-                    std::fs::create_dir_all(parent)?;
+                    fs::create_dir_all(parent)?;
                 }
             }
             Err(error) => return Err(error),
@@ -53,13 +54,13 @@ impl AgentConfigPaths {
             return Ok(());
         }
         if let Some(parent) = canonical.parent() {
-            std::fs::create_dir_all(parent)?;
+            fs::create_dir_all(parent)?;
         }
         vmux_path::AtomicFile::write(canonical, b"")
     }
 
     fn symlink_points_to(path: &Path, canonical: &Path) -> io::Result<bool> {
-        let target = std::fs::read_link(path)?;
+        let target = fs::read_link(path)?;
         let target = if target.is_absolute() {
             target
         } else {
@@ -84,7 +85,7 @@ impl AgentConfigPaths {
     fn back_up(path: &Path) -> io::Result<()> {
         let mut backup = path.as_os_str().to_owned();
         backup.push(".bak");
-        std::fs::rename(path, backup)
+        fs::rename(path, backup)
     }
 
     pub(super) fn merge_managed_section(
@@ -139,16 +140,13 @@ impl AgentConfigPaths {
         if !SUPPORTS_SYMLINKS {
             return Ok(());
         }
-        std::fs::create_dir_all(destination)?;
+        fs::create_dir_all(destination)?;
         let desired = skills.iter().cloned().collect::<HashSet<_>>();
-        for entry in std::fs::read_dir(destination)?.flatten() {
-            let Ok(file_type) = entry.file_type() else {
-                continue;
-            };
-            if !file_type.is_symlink() {
+        for entry in fs::read_dir(destination)?.flatten() {
+            if !entry.file_type().is_ok_and(|kind| kind.is_symlink()) {
                 continue;
             }
-            let Ok(target) = std::fs::read_link(entry.path()) else {
+            let Ok(target) = fs::read_link(entry.path()) else {
                 continue;
             };
             let target = if target.is_absolute() {
@@ -157,7 +155,7 @@ impl AgentConfigPaths {
                 destination.join(target)
             };
             if target.starts_with(skills_root) && !desired.contains(&target) {
-                std::fs::remove_file(entry.path())?;
+                fs::remove_file(entry.path())?;
             }
         }
         for skill in skills {
@@ -165,7 +163,7 @@ impl AgentConfigPaths {
                 continue;
             };
             let link = destination.join(name);
-            match std::fs::symlink_metadata(&link) {
+            match fs::symlink_metadata(&link) {
                 Ok(_) => {}
                 Err(error) if error.kind() == io::ErrorKind::NotFound => {
                     let _ = CreatedSymlink::try_from((skill.as_path(), link.as_path()))?;
@@ -180,10 +178,10 @@ impl AgentConfigPaths {
         if !SUPPORTS_SYMLINKS {
             return Ok(());
         }
-        std::fs::create_dir_all(target)?;
-        match std::fs::symlink_metadata(path) {
+        fs::create_dir_all(target)?;
+        match fs::symlink_metadata(path) {
             Ok(metadata) if metadata.file_type().is_symlink() => {
-                let link = std::fs::read_link(path)?;
+                let link = fs::read_link(path)?;
                 let link = if link.is_absolute() {
                     link
                 } else {
@@ -198,17 +196,17 @@ impl AgentConfigPaths {
                 ));
             }
             Ok(metadata) if metadata.is_dir() => {
-                if std::fs::read_dir(path)?.next().is_some() {
+                if fs::read_dir(path)?.next().is_some() {
                     return Ok(());
                 }
-                std::fs::remove_dir(path)?;
+                fs::remove_dir(path)?;
             }
             Ok(_) => return Ok(()),
             Err(error) if error.kind() == io::ErrorKind::NotFound => {}
             Err(error) => return Err(error),
         }
         if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent)?;
+            fs::create_dir_all(parent)?;
         }
         CreatedSymlink::try_from((target, path)).map(|_| ())
     }

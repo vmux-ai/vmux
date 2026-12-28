@@ -1,5 +1,6 @@
 #[cfg(feature = "host")]
 pub use host::InspectorPlugin;
+use vmux_api::address::{AddressCrumb, AddressIntent, AddressOption, PageAddress};
 use vmux_api::inspect::{
     AgentPromptKind, EcsSection, EntityDetail, InspectorEffect, InspectorView, MutationActor,
     MutationRecord, PluginGraphSnapshot, ResourceDetail, RuntimeTargetRow, SnapshotDiff,
@@ -56,7 +57,7 @@ impl DebugRoute {
         }
     }
 
-    pub(crate) fn page_address(self, url: &str) -> vmux_api::address::PageAddress {
+    pub(crate) fn page_address(self, url: &str) -> PageAddress {
         let options = [
             InspectorView::Plugins,
             InspectorView::Ecs,
@@ -66,29 +67,29 @@ impl DebugRoute {
         .into_iter()
         .map(|view| {
             let route = Self { view };
-            vmux_api::address::AddressOption {
+            AddressOption {
                 label_key: route.title_key().into(),
-                intent: Some(vmux_api::address::AddressIntent::Navigate {
+                intent: Some(AddressIntent::Navigate {
                     url: route.url().into(),
                 }),
                 ..Default::default()
             }
         })
         .collect();
-        vmux_api::address::PageAddress {
+        PageAddress {
             url: url.to_string(),
-            current: vmux_api::address::AddressOption {
+            current: AddressOption {
                 label_key: "inspector-title".into(),
                 icon: Some(vmux_api::BuiltinIcon::Activity),
-                intent: Some(vmux_api::address::AddressIntent::Navigate {
+                intent: Some(AddressIntent::Navigate {
                     url: "vmux://debug/".into(),
                 }),
                 ..Default::default()
             },
-            fixed: vec![vmux_api::address::AddressCrumb {
-                entry: vmux_api::address::AddressOption {
+            fixed: vec![AddressCrumb {
+                entry: AddressOption {
                     label_key: self.title_key().into(),
-                    intent: Some(vmux_api::address::AddressIntent::Navigate {
+                    intent: Some(AddressIntent::Navigate {
                         url: self.url().into(),
                     }),
                     ..Default::default()
@@ -104,7 +105,7 @@ impl DebugRoute {
 
 #[vmux_api::ui_state(Default)]
 pub struct InspectorUiState {
-    pub address: vmux_api::address::PageAddress,
+    pub address: PageAddress,
     pub runtimes: Vec<RuntimeTargetRow>,
     pub active_runtime: String,
     pub view: InspectorView,

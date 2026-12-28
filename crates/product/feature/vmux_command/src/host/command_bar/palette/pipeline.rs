@@ -9,33 +9,57 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use std::time::Instant;
 use vmux_api::command_bar::{
-    CommandBarPicker, CommandBarResultItem, CommandBarUiState, CommandPaletteProjection,
-    CommandPaletteUiState, OpenId,
+    CommandBarPicker, CommandBarResultItem, CommandBarUiState, CommandPaletteComposer,
+    CommandPaletteProjection, CommandPaletteUiState, OpenId,
 };
 use vmux_api::open_target::OpenTarget;
 use vmux_contract::launcher::{CommandBarContribution, CommandBarQueryChanged};
 use vmux_ecs::UiStateWrite;
 use vmux_ecs::time::Clock;
+use vmux_ui::i18n::translate;
 
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(super) struct PaletteProjection;
+
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum PipelinePhase {
+    Query,
+    Rows,
+    Project,
+    Publish,
+}
 
 pub(super) struct PalettePipelinePlugin;
 
 impl Plugin for PalettePipelinePlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
+        app.configure_sets(
             PostUpdate,
             (
-                query,
-                queue_results,
-                rows,
-                match_contributions,
-                project.in_set(PaletteProjection),
-                publish,
+                PipelinePhase::Query,
+                PipelinePhase::Rows,
+                PipelinePhase::Project,
+                PipelinePhase::Publish,
             )
                 .chain(),
-        );
+        )
+        .add_systems(
+            PostUpdate,
+            (query, queue_results).chain().in_set(PipelinePhase::Query),
+        )
+        .add_systems(
+            PostUpdate,
+            (rows, match_contributions)
+                .chain()
+                .in_set(PipelinePhase::Rows),
+        )
+        .add_systems(
+            PostUpdate,
+            project
+                .in_set(PipelinePhase::Project)
+                .in_set(PaletteProjection),
+        )
+        .add_systems(PostUpdate, publish.in_set(PipelinePhase::Publish));
     }
 }
 
@@ -222,13 +246,13 @@ fn match_contributions(
             let mut row = contribution.row.clone();
             if !contribution.title_message_id.is_empty() {
                 row.title = locale.map_or_else(
-                    || vmux_ui::i18n::translate(&contribution.title_message_id),
+                    || translate(&contribution.title_message_id),
                     |locale| locale.0.translate(&contribution.title_message_id),
                 );
             }
             if !contribution.subtitle_message_id.is_empty() {
                 row.subtitle = locale.map_or_else(
-                    || vmux_ui::i18n::translate(&contribution.subtitle_message_id),
+                    || translate(&contribution.subtitle_message_id),
                     |locale| locale.0.translate(&contribution.subtitle_message_id),
                 );
             }
@@ -283,23 +307,21 @@ fn project(
         if input.open_id != opened.0.open_id || current.open_id != opened.0.open_id {
             continue;
         }
-        let (mut projection, composer) = <(
-            CommandPaletteProjection,
-            vmux_api::command_bar::CommandPaletteComposer,
-        )>::from(PaletteProjectionInput {
-            items: &projected_rows.items,
-            prompt_targets: &projected_rows.prompt_targets,
-            default_target: projected_rows.default_target.as_ref(),
-            ghost: &projected_rows.ghost,
-            start_prompt_mode: projected_rows.start_prompt_mode,
-            numbered: projected_rows.numbered,
-            mode: &projected_rows.mode,
-            state: &opened.0,
-            query: &input.query,
-            selected: input.selected,
-            navigating: input.navigating,
-            surface: input.surface,
-        });
+        let (mut projection, composer) =
+            <(CommandPaletteProjection, CommandPaletteComposer)>::from(PaletteProjectionInput {
+                items: &projected_rows.items,
+                prompt_targets: &projected_rows.prompt_targets,
+                default_target: projected_rows.default_target.as_ref(),
+                ghost: &projected_rows.ghost,
+                start_prompt_mode: projected_rows.start_prompt_mode,
+                numbered: projected_rows.numbered,
+                mode: &projected_rows.mode,
+                state: &opened.0,
+                query: &input.query,
+                selected: input.selected,
+                navigating: input.navigating,
+                surface: input.surface,
+            });
         projection.history_recalling = input.history_cursor.is_some();
 
         let base_len = projection.rows.len();

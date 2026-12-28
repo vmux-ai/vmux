@@ -2,6 +2,7 @@ use std::time::{Duration, Instant};
 
 use bevy_ecs::prelude::{Component, Entity};
 use vmux_api::command_bar::OpenId;
+use vmux_ecs::time::Clock;
 
 #[derive(Clone, Copy, Default)]
 pub(super) struct OpenVersion {
@@ -71,7 +72,7 @@ impl RequestDelay {
         target: Entity,
         generation: u64,
         query: String,
-        clock: Option<&vmux_ecs::time::Clock>,
+        clock: Option<&Clock>,
         delay: Duration,
     ) -> Self {
         let now = clock.map_or_else(Instant::now, |clock| clock.now());
@@ -83,7 +84,7 @@ impl RequestDelay {
         }
     }
 
-    pub(super) fn remaining(&self, clock: Option<&vmux_ecs::time::Clock>) -> Option<Duration> {
+    pub(super) fn remaining(&self, clock: Option<&Clock>) -> Option<Duration> {
         let now = clock.map_or_else(Instant::now, |clock| clock.now());
         (now < self.due).then(|| self.due.saturating_duration_since(now))
     }

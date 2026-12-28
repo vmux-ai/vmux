@@ -527,7 +527,7 @@ fn offline_space_prefers_local_provider_and_projects_health_metadata() {
         keywords: vec!["ollama".into(), "local".into()],
         prompt_target: true,
         is_local: true,
-        health: vmux_api::command_bar::ProviderHealth::Healthy,
+        health: ProviderHealth::Healthy,
         detail: "2 models · 127.0.0.1:11434".into(),
         ..Default::default()
     });
@@ -563,9 +563,6 @@ fn offline_space_prefers_local_provider_and_projects_health_metadata() {
         .find(|agent| agent.title == "Ollama")
         .expect("ollama agent projected");
     assert!(ollama.is_local);
-    assert_eq!(
-        ollama.health,
-        vmux_api::command_bar::ProviderHealth::Healthy
-    );
+    assert_eq!(ollama.health, ProviderHealth::Healthy);
     assert_eq!(ollama.detail, "2 models · 127.0.0.1:11434");
 }

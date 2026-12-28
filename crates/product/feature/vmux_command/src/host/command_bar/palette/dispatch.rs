@@ -1,9 +1,11 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
+use std::path::Path;
 use vmux_api::command_bar::{
     CommandBarPick, CommandPaletteActivateRequest, CommandPaletteSubmitRequest, ExRequest,
     InvokeRequest, OpenRequest, PaletteMode, PickRequest, PromptRequest, SwitchTabRequest,
 };
+use vmux_api::open_target::OpenTarget;
 use vmux_api::prompt_media::{ChatAttachPaths, ChatSubmitAttachment};
 use vmux_contract::launcher::{CommandBarContribution, ContributionActivated};
 
@@ -33,7 +35,7 @@ struct DispatchPaletteRow {
     #[event_target]
     target: Entity,
     row: PaletteRow,
-    open_target: Option<vmux_api::open_target::OpenTarget>,
+    open_target: Option<OpenTarget>,
 }
 
 #[derive(EntityEvent)]
@@ -147,12 +149,8 @@ fn apply_row(trigger: On<DispatchPaletteRow>, mut commands: Commands) {
     let open_target = event.open_target;
     match row.kind {
         PaletteRowKind::File => {
-            let value = vmux_path::FileUrl::from_path(
-                std::path::Path::new(&row.display.file_path),
-                None,
-                None,
-                None,
-            );
+            let value =
+                vmux_path::FileUrl::from_path(Path::new(&row.display.file_path), None, None, None);
             commands.trigger(vmux_ecs::UiEvent {
                 page: target,
                 payload: OpenRequest {

@@ -2,10 +2,12 @@ use bevy_app::{App, Plugin, PostStartup, Startup};
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::Command;
 use bevy_reflect::Reflect;
+use std::io;
 use std::path::Path;
 use std::time::Duration;
 use tracing::{error, warn};
 use vmux_api::bookmark::{BookmarkFolderSettings, SmartBookmarkFolder};
+use vmux_api::icon::StoredPageIcons;
 use vmux_contract::LayoutStartupSet;
 use vmux_contract::{Bookmark, BookmarkOrder, Folder, Pin};
 use vmux_ecs::time::BackoffPolicy;
@@ -97,7 +99,7 @@ pub(super) struct BookmarkStore;
 struct BookmarkFile<'a>(&'a Path);
 
 impl BookmarkFile<'_> {
-    fn load(&self) -> std::io::Result<LoadWorldSnapshot<BookmarkFilter>> {
+    fn load(&self) -> io::Result<LoadWorldSnapshot<BookmarkFilter>> {
         let mut source = vmux_path::BoundedFile::read_regular_to_string(self.0, 16 * 1024 * 1024)?;
         for (legacy, current) in [
             (
@@ -114,7 +116,7 @@ impl BookmarkFile<'_> {
             source = source.replace(legacy, current);
         }
         source = String::from(LegacyBookmarkScene(source));
-        if let Some((normalized, unknown)) = vmux_api::icon::StoredPageIcons(&source).normalize() {
+        if let Some((normalized, unknown)) = StoredPageIcons(&source).normalize() {
             warn!(
                 ?unknown,
                 "Replacing unavailable bookmark icons while loading"

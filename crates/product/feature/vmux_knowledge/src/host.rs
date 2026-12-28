@@ -2,6 +2,7 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_reflect::Reflect;
 use vmux_contract::store::WorkspaceStoredPlugin;
+use vmux_ecs::page::PageManifestPlugin;
 use vmux_store::snapshot::SaveEntity;
 
 pub(crate) use agent::{
@@ -18,7 +19,7 @@ pub struct KnowledgePlugin;
 
 impl Plugin for KnowledgePlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(vmux_ecs::page::PageManifestPlugin::new(Self::manifest()))
+        app.add_plugins(PageManifestPlugin::new(Self::manifest()))
             .add_plugins((
                 crate::KnowledgeGraphPlugin,
                 crate::KnowledgeToolPlugin,

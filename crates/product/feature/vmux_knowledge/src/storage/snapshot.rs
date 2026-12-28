@@ -1,3 +1,4 @@
+use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -19,7 +20,7 @@ impl RawSnapshot {
     const MAX_DEPTH: usize = 16;
 
     pub fn capture(root: &Path) -> io::Result<Self> {
-        std::fs::create_dir_all(root)?;
+        fs::create_dir_all(root)?;
         let root = root.canonicalize()?;
         let mut paths = Vec::new();
         Self::collect_files(&root, 0, &mut paths)?;
@@ -39,7 +40,7 @@ impl RawSnapshot {
         if depth > Self::MAX_DEPTH || paths.len() >= Self::MAX_NOTES {
             return Ok(());
         }
-        let mut entries = std::fs::read_dir(directory)?.flatten().collect::<Vec<_>>();
+        let mut entries = fs::read_dir(directory)?.flatten().collect::<Vec<_>>();
         entries.sort_by_key(|entry| entry.file_name().to_string_lossy().to_lowercase());
         for entry in entries {
             if paths.len() >= Self::MAX_NOTES {

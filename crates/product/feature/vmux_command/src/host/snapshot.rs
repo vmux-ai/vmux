@@ -1,7 +1,7 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::Commands;
 use bevy_ecs::prelude::*;
-use vmux_api::command_bar::CommandBarPage;
+use vmux_api::command_bar::{CommandBarPage, CommandBarResultItem, CommandBarUiState};
 use vmux_contract::CommandBarContribution;
 use vmux_contract::launcher::RendersLauncherPanel;
 use vmux_ecs::page::PageManifest;
@@ -19,9 +19,7 @@ pub(super) struct UiStatePlugin;
 impl Plugin for UiStatePlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(Startup, (spawn, ApplyDeferred, update, contribute).chain())
-            .add_plugins(vmux_ecs::UiStatePlugin::<
-                vmux_api::command_bar::CommandBarUiState,
-            >::default())
+            .add_plugins(vmux_ecs::UiStatePlugin::<CommandBarUiState>::default())
             .add_systems(PreUpdate, attach);
     }
 }
@@ -48,7 +46,7 @@ fn contribute(features: Populated<&FeatureManifest>, mut commands: Commands) {
         commands.spawn((
             Name::new(entry.title.clone()),
             CommandBarContribution {
-                row: vmux_api::command_bar::CommandBarResultItem {
+                row: CommandBarResultItem {
                     key: entry.id,
                     leading: entry.leading,
                     title: entry.title,
@@ -116,6 +114,7 @@ fn attach(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use vmux_ecs::page::PagePlacement;
 
     #[test]
     fn pages_snapshot_collects_only_command_bar_pages() {
@@ -135,7 +134,7 @@ mod tests {
             command_bar: true,
             startup: false,
             reports_title: false,
-            placement: vmux_ecs::page::PagePlacement::DEFAULT,
+            placement: PagePlacement::DEFAULT,
         });
         app.world_mut().spawn(PageManifest {
             route: "vmux://layout/",
@@ -150,7 +149,7 @@ mod tests {
             command_bar: false,
             startup: false,
             reports_title: false,
-            placement: vmux_ecs::page::PagePlacement::DEFAULT,
+            placement: PagePlacement::DEFAULT,
         });
 
         app.update();

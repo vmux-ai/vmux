@@ -23,7 +23,6 @@ crates/product/feature/vmux_acp/src/host/acp/registry_catalog.rs|1
 crates/product/feature/vmux_acp/src/host/ingress.rs|1
 crates/product/feature/vmux_bookmark/src/host/entry.rs|1
 crates/product/feature/vmux_bookmark/src/host/folder.rs|1
-crates/product/feature/vmux_command/src/host/command_bar/palette/pipeline.rs|1
 crates/product/feature/vmux_container/src/inventory.rs|1
 crates/product/feature/vmux_editor/src/host/file_loading.rs|1
 crates/product/feature/vmux_explorer/src/host/explorer/panel.rs|1

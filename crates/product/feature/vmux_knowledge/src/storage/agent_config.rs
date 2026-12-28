@@ -1,3 +1,5 @@
+use std::env;
+use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -22,7 +24,7 @@ pub(crate) struct ProcessKnowledgeEnv;
 impl From<ProcessKnowledgeEnv> for KnowledgeEnvConfig {
     fn from(_: ProcessKnowledgeEnv) -> Self {
         let mut config = Self::default();
-        for (key, value) in std::env::vars_os() {
+        for (key, value) in env::vars_os() {
             if key == "CLAUDE_CONFIG_DIR" {
                 config.claude_config_dir = Some(PathBuf::from(value));
             } else if key == "CODEX_HOME" {
@@ -79,58 +81,35 @@ impl AgentConfigPaths {
         let io = VaultIo(&vault.root);
         io.memories().import_external_with(env)?;
         let (skills, memories) = (io.skills().into_path(), io.memories().into_path());
-        std::fs::create_dir_all(&skills)?;
-        std::fs::create_dir_all(&memories)?;
+        fs::create_dir_all(&skills)?;
+        fs::create_dir_all(&memories)?;
         Self::from(env).sync(&skills, &memories, &vault.root.join("AGENTS.md"))
     }
 
     fn sync(&self, skills_root: &Path, memories_root: &Path, canonical: &Path) -> io::Result<()> {
         let skills = SkillsDir::at(skills_root).skills();
-        let mut error = None;
-        Self::keep_first_error(
-            &mut error,
-            Self::link_instructions(&self.claude_instructions, canonical),
-        );
         let claude_memories = memories_root.join("claude").join("auto");
-        Self::keep_first_error(
-            &mut error,
-            std::fs::create_dir_all(&claude_memories)
+        let mut error = None;
+        for result in [
+            Self::link_instructions(&self.claude_instructions, canonical),
+            fs::create_dir_all(&claude_memories)
                 .and_then(|_| Self::sync_claude_settings(&self.claude_settings, &claude_memories)),
-        );
-        Self::keep_first_error(
-            &mut error,
             Self::sync_claude_skills(&self.claude_skills, skills_root, &skills),
-        );
-        Self::keep_first_error(
-            &mut error,
             Self::link_instructions(&self.codex_instructions, canonical),
-        );
-        Self::keep_first_error(
-            &mut error,
             Self::sync_codex_config(&self.codex_config, &skills, 0),
-        );
-        Self::keep_first_error(
-            &mut error,
             Self::redirect_empty_directory(
                 &self.codex_memories,
                 &memories_root.join("codex").join("local"),
             ),
-        );
-        Self::keep_first_error(
-            &mut error,
             Self::redirect_empty_directory(
                 &self.codex_extension_memories,
                 &memories_root.join("codex").join("extensions"),
             ),
-        );
-        Self::keep_first_error(
-            &mut error,
             Self::link_instructions(&self.vibe_instructions, canonical),
-        );
-        Self::keep_first_error(
-            &mut error,
             Self::sync_vibe_config(&self.vibe_config, skills_root),
-        );
+        ] {
+            Self::keep_first_error(&mut error, result);
+        }
         error.map_or(Ok(()), Err)
     }
 
@@ -176,9 +155,9 @@ impl AgentConfigPaths {
         if existing == updated {
             return Ok(());
         }
-        let target = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+        let target = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
         if let Some(parent) = target.parent() {
-            std::fs::create_dir_all(parent)?;
+            fs::create_dir_all(parent)?;
         }
         vmux_path::AtomicFile::write(&target, updated.as_bytes())
     }

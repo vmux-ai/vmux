@@ -15,6 +15,7 @@ use contributions::{
 use dispatch::{BookmarkMenuDispatchPlugin, BookmarkMenuMessage};
 use prompt::{BookmarkMenuInputPlugin, NewFolderInputRequest, RenameInputRequest};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+use std::ffi::c_void;
 use vmux_contract::{Bookmark, Folder, OpenPolicy, OpenRequest, Pin};
 use vmux_ecs::{Active, Collapsed, PageMetadata, Uuid};
 use vmux_feature::command::{ResolvedMenuItem, ResolvedMenuItemKind};
@@ -173,7 +174,7 @@ fn show(
         let handle = wrapper.window_handle().ok()?;
         match handle.as_raw() {
             RawWindowHandle::AppKit(handle) => Some(handle.ns_view.as_ptr()),
-            RawWindowHandle::Win32(handle) => Some(handle.hwnd.get() as *mut std::ffi::c_void),
+            RawWindowHandle::Win32(handle) => Some(handle.hwnd.get() as *mut c_void),
             _ => None,
         }
     });

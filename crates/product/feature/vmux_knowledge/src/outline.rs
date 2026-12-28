@@ -1,3 +1,5 @@
+use vmux_api::knowledge::KnowledgePropertyKind;
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HeadingSpan {
     pub level: u8,
@@ -50,7 +52,7 @@ impl NoteOutline<'_> {
         let lines: Vec<&str> = self.0.lines().collect();
         let mut tags = Vec::new();
         for property in crate::MarkdownMetadata::parse(self.0).properties {
-            if property.kind != vmux_api::knowledge::KnowledgePropertyKind::Tags {
+            if property.kind != KnowledgePropertyKind::Tags {
                 continue;
             }
             for raw in property.values {

@@ -175,6 +175,7 @@ pub mod ui;
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rkyv::rancor;
 
     #[test]
     fn ui_state_round_trips_projected_shortcuts() {
@@ -196,8 +197,8 @@ mod tests {
             ..Default::default()
         };
 
-        let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&state).unwrap();
-        let decoded = rkyv::from_bytes::<ShortcutUiState, rkyv::rancor::Error>(&bytes).unwrap();
+        let bytes = rkyv::to_bytes::<rancor::Error>(&state).unwrap();
+        let decoded = rkyv::from_bytes::<ShortcutUiState, rancor::Error>(&bytes).unwrap();
 
         assert_eq!(decoded.shortcut_count, 3);
         assert_eq!(decoded.customized_count, 1);

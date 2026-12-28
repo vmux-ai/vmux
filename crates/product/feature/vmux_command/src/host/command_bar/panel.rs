@@ -62,6 +62,7 @@ fn active(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use vmux_api::command_bar::OpenId;
 
     #[test]
     fn active_event_round_trips_the_marker() {
@@ -73,7 +74,7 @@ mod tests {
             .trigger(UiStateWrite::<CommandBarUiState>::from_event(
                 webview,
                 &CommandBarOpenEvent {
-                    open_id: vmux_api::command_bar::OpenId(1),
+                    open_id: OpenId(1),
                     ..Default::default()
                 },
             ));
@@ -99,7 +100,7 @@ mod tests {
             .trigger(UiStateWrite::<CommandBarUiState>::from_event(
                 webview,
                 &CommandBarOpenEvent {
-                    open_id: vmux_api::command_bar::OpenId(1),
+                    open_id: OpenId(1),
                     ..Default::default()
                 },
             ));
