@@ -62,6 +62,13 @@ pub use components::toast_host::{ToastHost, ToastItem, ToastPosition, ToastStack
 #[cfg(feature = "dioxus")]
 pub use language_icon::LanguageIconPath;
 #[cfg(feature = "dioxus")]
+pub use nav::{NavLink, Outlet};
+pub use nav::{
+    NavRouteState, NavigateBackRequest, NavigateForwardRequest, NavigateRequest, RouteChanged,
+    RouteMatch, RouteMatchError, RouteMatchInput, RouteOutletStatus, RoutePattern,
+    RoutePreloadRequest, RoutePreloaded, RouteSegment, RouterPlugin, RouterSet,
+};
+#[cfg(feature = "dioxus")]
 pub use runtime as platform;
 #[cfg(feature = "dioxus")]
 pub use vmux_i18n as i18n;
