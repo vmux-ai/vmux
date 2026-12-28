@@ -7,7 +7,7 @@ use bevy_ecs::system::SystemParam;
 use bevy_tasks::Task;
 use vmux_api::avatar::IdenticonSpec;
 use vmux_contract::workspace::{ProjectSessionActivity, ScopeProjectionRequest};
-use vmux_ecs::UiIpcEventPlugin;
+use vmux_ecs::UiEventPlugin;
 use vmux_project::contract::{
     ProjectArchiveRequest, ProjectCatalogView, ProjectCloneRequest, ProjectCollectionViewRequest,
     ProjectCreateRequest, ProjectDeleteRequest, ProjectDetailView, ProjectEntry,
@@ -56,14 +56,14 @@ impl Plugin for ProjectPagePlugin {
         ))
         .add_message::<vmux_contract::NewTabRequest>()
         .add_message::<vmux_contract::OpenRequest>()
-        .add_plugins(UiIpcEventPlugin::<(
-            ProjectCreateRequest,
-            ProjectImportRequest,
-            ProjectCloneRequest,
-            ProjectArchiveRequest,
-            ProjectDeleteRequest,
-            ProjectCollectionViewRequest,
-        )>::default())
+        .add_plugins((
+            UiEventPlugin::<ProjectCreateRequest>::default(),
+            UiEventPlugin::<ProjectImportRequest>::default(),
+            UiEventPlugin::<ProjectCloneRequest>::default(),
+            UiEventPlugin::<ProjectArchiveRequest>::default(),
+            UiEventPlugin::<ProjectDeleteRequest>::default(),
+            UiEventPlugin::<ProjectCollectionViewRequest>::default(),
+        ))
         .configure_sets(
             Update,
             (ProjectUpdateSet::Catalog, ProjectUpdateSet::Operations)

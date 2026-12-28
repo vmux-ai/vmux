@@ -1,3 +1,6 @@
+use bevy_ecs::prelude::Message;
+use vmux_api::{BinEvent, UiEvent};
+
 use crate::ProjectId;
 
 #[vmux_api::contract(Default, Eq)]
@@ -114,34 +117,88 @@ impl ProjectUiState {
     }
 }
 
-#[vmux_api::ui_event(Eq)]
+#[vmux_api::contract(Eq)]
+#[derive(Message)]
 pub struct ProjectCreateRequest {
     pub name: String,
 }
 
-#[vmux_api::ui_event]
+impl BinEvent for ProjectCreateRequest {
+    const ID: &'static str = "project_create@1";
+    const NAME: &'static str = "project_create";
+    const PERMISSION: &'static str = "ProjectCreateRequest";
+}
+
+impl UiEvent for ProjectCreateRequest {}
+
+#[vmux_api::contract]
+#[derive(Message)]
 pub struct ProjectImportRequest;
 
-#[vmux_api::ui_event(Eq)]
+impl BinEvent for ProjectImportRequest {
+    const ID: &'static str = "project_import@1";
+    const NAME: &'static str = "project_import";
+    const PERMISSION: &'static str = "ProjectImportRequest";
+}
+
+impl UiEvent for ProjectImportRequest {}
+
+#[vmux_api::contract(Eq)]
+#[derive(Message)]
 pub struct ProjectCloneRequest {
     pub repository: String,
 }
 
-#[vmux_api::ui_event(Eq)]
+impl BinEvent for ProjectCloneRequest {
+    const ID: &'static str = "project_clone@1";
+    const NAME: &'static str = "project_clone";
+    const PERMISSION: &'static str = "ProjectCloneRequest";
+}
+
+impl UiEvent for ProjectCloneRequest {}
+
+#[vmux_api::contract(Eq)]
+#[derive(Message)]
 pub struct ProjectArchiveRequest {
     pub url: String,
     pub archived: bool,
 }
 
-#[vmux_api::ui_event(Eq)]
+impl BinEvent for ProjectArchiveRequest {
+    const ID: &'static str = "project_archive@1";
+    const NAME: &'static str = "project_archive";
+    const PERMISSION: &'static str = "ProjectArchiveRequest";
+}
+
+impl UiEvent for ProjectArchiveRequest {}
+
+#[vmux_api::contract(Eq)]
+#[derive(Message)]
 pub struct ProjectDeleteRequest {
     pub url: String,
 }
 
-#[vmux_api::ui_event(Copy, Eq)]
+impl BinEvent for ProjectDeleteRequest {
+    const ID: &'static str = "project_delete@1";
+    const NAME: &'static str = "project_delete";
+    const PERMISSION: &'static str = "ProjectDeleteRequest";
+}
+
+impl UiEvent for ProjectDeleteRequest {}
+
+#[vmux_api::contract(Copy, Eq)]
+#[derive(Message)]
 pub struct ProjectCollectionViewRequest {
     pub view: vmux_ecs::CollectionView,
 }
+
+impl BinEvent for ProjectCollectionViewRequest {
+    const ID: &'static str = "project_collection_view@1";
+    const NAME: &'static str = "project_collection_view";
+    const PERMISSION: &'static str = "ProjectCollectionViewRequest";
+}
+
+impl UiEvent for ProjectCollectionViewRequest {}
 
 #[vmux_api::contract(Copy, Default, Eq)]
 pub enum ProjectSourceKind {
@@ -158,45 +215,118 @@ pub enum ProjectSource {
     Github(String),
 }
 
-#[vmux_api::ui_event(Eq)]
+#[vmux_api::contract(Eq)]
+#[derive(Message)]
 pub struct ProjectFormOpenRequest {
     pub project: Option<ProjectEntry>,
 }
 
-#[vmux_api::ui_event]
+impl BinEvent for ProjectFormOpenRequest {
+    const ID: &'static str = "project_form_open@1";
+    const NAME: &'static str = "project_form_open";
+    const PERMISSION: &'static str = "ProjectFormOpenRequest";
+}
+
+impl UiEvent for ProjectFormOpenRequest {}
+
+#[vmux_api::contract]
+#[derive(Message)]
 pub struct ProjectFormCloseRequest;
 
-#[vmux_api::ui_event(Eq)]
+impl BinEvent for ProjectFormCloseRequest {
+    const ID: &'static str = "project_form_close@1";
+    const NAME: &'static str = "project_form_close";
+    const PERMISSION: &'static str = "ProjectFormCloseRequest";
+}
+
+impl UiEvent for ProjectFormCloseRequest {}
+
+#[vmux_api::contract(Eq)]
+#[derive(Message)]
 pub struct ProjectFormNameRequest {
     pub name: String,
 }
 
-#[vmux_api::ui_event(Copy, Eq)]
+impl BinEvent for ProjectFormNameRequest {
+    const ID: &'static str = "project_form_name@1";
+    const NAME: &'static str = "project_form_name";
+    const PERMISSION: &'static str = "ProjectFormNameRequest";
+}
+
+impl UiEvent for ProjectFormNameRequest {}
+
+#[vmux_api::contract(Copy, Eq)]
+#[derive(Message)]
 pub struct ProjectFormSourceRequest {
     pub source: ProjectSourceKind,
 }
 
-#[vmux_api::ui_event(Eq)]
+impl BinEvent for ProjectFormSourceRequest {
+    const ID: &'static str = "project_form_source@1";
+    const NAME: &'static str = "project_form_source";
+    const PERMISSION: &'static str = "ProjectFormSourceRequest";
+}
+
+impl UiEvent for ProjectFormSourceRequest {}
+
+#[vmux_api::contract(Eq)]
+#[derive(Message)]
 pub struct ProjectFormRepositoryRequest {
     pub repository: String,
 }
 
-#[vmux_api::ui_event(Eq)]
+impl BinEvent for ProjectFormRepositoryRequest {
+    const ID: &'static str = "project_form_repository@1";
+    const NAME: &'static str = "project_form_repository";
+    const PERMISSION: &'static str = "ProjectFormRepositoryRequest";
+}
+
+impl UiEvent for ProjectFormRepositoryRequest {}
+
+#[vmux_api::contract(Eq)]
+#[derive(Message)]
 pub struct ProjectActionMenuRequest {
     pub url: Option<String>,
 }
 
-#[vmux_api::ui_event(Eq)]
+impl BinEvent for ProjectActionMenuRequest {
+    const ID: &'static str = "project_action_menu@1";
+    const NAME: &'static str = "project_action_menu";
+    const PERMISSION: &'static str = "ProjectActionMenuRequest";
+}
+
+impl UiEvent for ProjectActionMenuRequest {}
+
+#[vmux_api::contract(Eq)]
+#[derive(Message)]
 pub struct ProjectDeleteConfirmRequest {
     pub url: Option<String>,
 }
 
-#[vmux_api::ui_event(Copy, Eq)]
+impl BinEvent for ProjectDeleteConfirmRequest {
+    const ID: &'static str = "project_delete_confirm@1";
+    const NAME: &'static str = "project_delete_confirm";
+    const PERMISSION: &'static str = "ProjectDeleteConfirmRequest";
+}
+
+impl UiEvent for ProjectDeleteConfirmRequest {}
+
+#[vmux_api::contract(Copy, Eq)]
+#[derive(Message)]
 pub struct ProjectSessionsViewRequest {
     pub view: vmux_ecs::CollectionView,
 }
 
-#[vmux_api::ui_event(Eq)]
+impl BinEvent for ProjectSessionsViewRequest {
+    const ID: &'static str = "project_sessions_view@1";
+    const NAME: &'static str = "project_sessions_view";
+    const PERMISSION: &'static str = "ProjectSessionsViewRequest";
+}
+
+impl UiEvent for ProjectSessionsViewRequest {}
+
+#[vmux_api::contract(Eq)]
+#[derive(Message)]
 pub struct ProjectSaveRequest {
     pub request_id: String,
     pub project: Option<ProjectId>,
@@ -205,11 +335,28 @@ pub struct ProjectSaveRequest {
     pub source: ProjectSource,
 }
 
-#[vmux_api::ui_event(Eq)]
+impl BinEvent for ProjectSaveRequest {
+    const ID: &'static str = "project_save@1";
+    const NAME: &'static str = "project_save";
+    const PERMISSION: &'static str = "ProjectSaveRequest";
+}
+
+impl UiEvent for ProjectSaveRequest {}
+
+#[vmux_api::contract(Eq)]
+#[derive(Message)]
 pub struct ProjectFolderPickRequest {
     pub request_id: String,
     pub directory: String,
 }
+
+impl BinEvent for ProjectFolderPickRequest {
+    const ID: &'static str = "project_folder_pick@1";
+    const NAME: &'static str = "project_folder_pick";
+    const PERMISSION: &'static str = "ProjectFolderPickRequest";
+}
+
+impl UiEvent for ProjectFolderPickRequest {}
 
 #[vmux_api::ui_state(Default, Eq)]
 pub struct ProjectFormUiState {

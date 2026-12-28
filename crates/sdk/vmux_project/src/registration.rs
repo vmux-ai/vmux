@@ -6,6 +6,14 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::system::{Commands as WorldCommands, SystemParam};
 use vmux_ecs::{Cwd, EntityTarget, IdentityIndexPlugin, Ready, Revision, StatusPlugin};
 
+#[cfg(feature = "contracts")]
+use crate::contract::{
+    ProjectActionMenuRequest, ProjectArchiveRequest, ProjectCloneRequest,
+    ProjectCollectionViewRequest, ProjectCreateRequest, ProjectDeleteConfirmRequest,
+    ProjectDeleteRequest, ProjectFolderPickRequest, ProjectFormCloseRequest,
+    ProjectFormNameRequest, ProjectFormOpenRequest, ProjectFormRepositoryRequest,
+    ProjectFormSourceRequest, ProjectImportRequest, ProjectSaveRequest, ProjectSessionsViewRequest,
+};
 use crate::{ProjectId, Record, Snapshot};
 use commit::RegistrationCommitPlugin;
 use lifecycle::RegistrationLoadPlugin;
@@ -69,6 +77,23 @@ impl Plugin for ProjectPlugin {
                 .chain()
                 .in_set(StoreSet::Write),
         );
+        #[cfg(feature = "contracts")]
+        app.add_message::<ProjectCreateRequest>()
+            .add_message::<ProjectImportRequest>()
+            .add_message::<ProjectCloneRequest>()
+            .add_message::<ProjectArchiveRequest>()
+            .add_message::<ProjectDeleteRequest>()
+            .add_message::<ProjectCollectionViewRequest>()
+            .add_message::<ProjectFormOpenRequest>()
+            .add_message::<ProjectFormCloseRequest>()
+            .add_message::<ProjectFormNameRequest>()
+            .add_message::<ProjectFormSourceRequest>()
+            .add_message::<ProjectFormRepositoryRequest>()
+            .add_message::<ProjectActionMenuRequest>()
+            .add_message::<ProjectDeleteConfirmRequest>()
+            .add_message::<ProjectSessionsViewRequest>()
+            .add_message::<ProjectSaveRequest>()
+            .add_message::<ProjectFolderPickRequest>();
     }
 }
 
