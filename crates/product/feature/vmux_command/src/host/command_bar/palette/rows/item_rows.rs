@@ -361,7 +361,7 @@ impl From<&SlashCommandEntry> for PaletteRow {
 impl From<(&SearchEngine, &str)> for PaletteRow {
     fn from((engine, query): (&SearchEngine, &str)) -> Self {
         let url = engine.query_url(query);
-        let favicon_url = FaviconSource::resolve("", &url).unwrap_or_default();
+        let favicon_url = FaviconSource::resolve("", &url, "vmux").unwrap_or_default();
         let display = CommandBarResultItem {
             title: format!("Search with {}", engine.name),
             url,

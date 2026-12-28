@@ -472,6 +472,7 @@ fn build_client_handler(
             senders.popup,
             senders.renderer_terminated,
             senders.network,
+            Rc::clone(&browsers.embedded_config),
             control_wake.clone(),
         ))
         .with_permission_handler(PermissionHandlerBuilder::build(

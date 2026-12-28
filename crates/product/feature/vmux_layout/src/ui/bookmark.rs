@@ -302,6 +302,7 @@ fn BookmarkPageForm(
                     url: draft().metadata.url.clone(),
                     img_class: "size-3.5 shrink-0 rounded-sm object-contain".to_string(),
                     icon_class: "size-3.5 shrink-0 text-muted-foreground".to_string(),
+                    app_scheme: Some("vmux".to_string()),
                 }
                 input {
                     id: title_id,

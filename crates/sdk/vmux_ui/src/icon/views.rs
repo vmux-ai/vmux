@@ -2,7 +2,7 @@ use dioxus::prelude::*;
 use vmux_api::icon::{BuiltinIcon, PageIcon};
 
 use super::brands::{BrandGlyph, HomebrewIcon, McpIcon, NpmIcon, ProtocolIcon};
-use super::{GIT_ICON_URL, GitSymbol, LineIcon};
+use super::{GitSymbol, LineIcon};
 use crate::components::avatar::ProviderThumbnail;
 use crate::components::icon::Icon;
 use crate::favicon::Favicon;
@@ -39,11 +39,15 @@ pub fn GitSymbolView(symbol: GitSymbol, class: String) -> Element {
 #[component]
 pub fn GitIconView(class: String) -> Element {
     rsx! {
-        Favicon {
-            favicon_url: GIT_ICON_URL.to_string(),
-            url: "git:///".to_string(),
-            class: class.clone(),
-            globe_class: class,
+        svg {
+            class: "{class}",
+            view_box: "0 0 24 24",
+            "aria-hidden": "true",
+            xmlns: "http://www.w3.org/2000/svg",
+            path {
+                fill: "#a1a1aa",
+                d: "M23.546 10.93 13.067.452a1.548 1.548 0 0 0-2.188 0L8.708 2.627l2.76 2.76a1.84 1.84 0 0 1 2.327 2.341l2.658 2.66a1.84 1.84 0 1 1-1.107 1.04L12.87 8.952v6.517a1.84 1.84 0 1 1-1.513-.052V8.835a1.84 1.84 0 0 1-1.004-2.41L7.633 3.703.452 10.881a1.548 1.548 0 0 0 0 2.188l10.48 10.477a1.548 1.548 0 0 0 2.186 0l10.428-10.43a1.548 1.548 0 0 0 0-2.186Z",
+            }
         }
     }
 }
@@ -209,7 +213,13 @@ pub fn BuiltinIconView(icon: BuiltinIcon, class: String) -> Element {
 }
 
 #[component]
-pub fn PageIconView(icon: PageIcon, url: String, img_class: String, icon_class: String) -> Element {
+pub fn PageIconView(
+    icon: PageIcon,
+    url: String,
+    img_class: String,
+    icon_class: String,
+    #[props(default)] app_scheme: Option<String>,
+) -> Element {
     let file_entry = url.split(['?', '#']).next() == Some("file://");
     if file_entry && let PageIcon::Builtin(builtin) = &icon {
         return rsx! { BuiltinIconView { icon: *builtin, class: icon_class } };
@@ -223,7 +233,15 @@ pub fn PageIconView(icon: PageIcon, url: String, img_class: String, icon_class: 
     }
     let favicon_url = icon.favicon_url().to_string();
     let session_detail = url
-        .strip_prefix("vmux://sessions/")
+        .split_once("://")
+        .filter(|(scheme, _)| {
+            !scheme.is_empty()
+                && !matches!(
+                    scheme.to_ascii_lowercase().as_str(),
+                    "http" | "https" | "ftp" | "file" | "ws" | "wss"
+                )
+        })
+        .and_then(|(_, rest)| rest.strip_prefix("sessions/"))
         .and_then(|path| path.split(['?', '#']).next())
         .is_some_and(|path| !path.trim_matches('/').is_empty());
     if session_detail && !favicon_url.is_empty() {
@@ -245,6 +263,7 @@ pub fn PageIconView(icon: PageIcon, url: String, img_class: String, icon_class: 
             url,
             class: img_class,
             globe_class: icon_class,
+            app_scheme,
         }
     }
 }

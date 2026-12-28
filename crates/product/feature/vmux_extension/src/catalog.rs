@@ -2,6 +2,7 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use bevy_log::prelude::*;
+use vmux_api::VmuxRoute;
 use vmux_api::extension::{
     ExtFilterRequest, ExtInstallPhase, ExtInstallProgress, ExtOpenManagerRequest, ExtPinRequest,
     ExtToggleRequest, ExtUninstallRequest, ExtensionsUiState,
@@ -98,10 +99,11 @@ fn page_ready(
         return;
     };
     let extension = metadata.is_some_and(|metadata| {
-        let Some(route) = vmux_api::VmuxRoute::parse(&metadata.url) else {
+        let Some(route) = VmuxRoute::parse(&metadata.url) else {
             return false;
         };
-        let Some(expected) = vmux_api::VmuxRoute::parse(vmux_tool::EXTENSIONS_URL) else {
+        let extensions_url = format!("{}{}", VmuxRoute::TOOLS_ROOT, vmux_tool::EXTENSIONS_ROUTE);
+        let Some(expected) = VmuxRoute::parse(&extensions_url) else {
             return false;
         };
         route.same_page(&expected)
@@ -277,7 +279,11 @@ fn open_page(
 ) {
     for _ in requests.read() {
         pages.write(vmux_contract::OpenRequest {
-            url: Some(vmux_tool::EXTENSIONS_URL.to_string()),
+            url: Some(format!(
+                "{}{}",
+                VmuxRoute::TOOLS_ROOT,
+                vmux_tool::EXTENSIONS_ROUTE
+            )),
             policy: vmux_contract::OpenPolicy::FocusReusable,
         });
     }
@@ -491,7 +497,7 @@ mod tests {
         let extension = app
             .world_mut()
             .spawn(PageMetadata {
-                url: vmux_tool::EXTENSIONS_URL.to_string(),
+                url: format!("{}{}", VmuxRoute::TOOLS_ROOT, vmux_tool::EXTENSIONS_ROUTE),
                 ..Default::default()
             })
             .id();

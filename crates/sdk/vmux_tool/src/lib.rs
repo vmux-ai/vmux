@@ -49,9 +49,9 @@ pub use vmux_macro::input;
 
 extern crate self as vmux_tool;
 
-pub const CONNECTORS_URL: &str = "vmux://tools/connectors";
+pub const CONNECTORS_ROUTE: &str = "connectors";
 
-pub const EXTENSIONS_URL: &str = "vmux://tools/extensions";
+pub const EXTENSIONS_ROUTE: &str = "extensions";
 
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct ConnectionSet;

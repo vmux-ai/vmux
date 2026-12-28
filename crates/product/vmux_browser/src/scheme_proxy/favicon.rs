@@ -381,6 +381,7 @@ mod tests {
         let proxy_url = FaviconSource::resolve(
             "https://en.wikipedia.org/static/favicon/wikipedia.ico",
             "https://en.wikipedia.org/wiki/Kyoto",
+            "vmux",
         )
         .unwrap();
         let req = FaviconProxyEnvelope::parse(&proxy_url).unwrap().unwrap();

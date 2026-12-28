@@ -457,7 +457,7 @@ fn AgentRow(presentation: TeamAgentPresentation) -> Element {
 
 #[component]
 fn AgentAvatar(member: TeamMemberRow) -> Element {
-    let src = FaviconSource::resolve(&member.icon, &member.url);
+    let src = FaviconSource::resolve(&member.icon, &member.url, "vmux");
 
     rsx! {
         div { class: "relative shrink-0",

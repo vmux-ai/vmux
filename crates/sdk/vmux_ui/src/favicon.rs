@@ -7,6 +7,23 @@ use crate::agent_logo::Logo;
 
 const MAX_EXTERNAL_FAVICON_URL_BYTES: usize = 2048;
 const MAX_ENCODED_FAVICON_URL_BYTES: usize = 2736;
+const NON_CUSTOM_SCHEMES: &[&str] = &[
+    "http",
+    "https",
+    "ftp",
+    "file",
+    "ws",
+    "wss",
+    "data",
+    "blob",
+    "about",
+    "javascript",
+    "mailto",
+    "tel",
+];
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct FaviconScheme(pub String);
 
 pub struct FaviconSource(());
 
@@ -96,10 +113,18 @@ impl<'a> FaviconUrl<'a> {
 
     fn vmux(&self) -> Option<String> {
         let trimmed = self.0.trim();
-        let rest = trimmed
-            .split_at_checked(7)
-            .filter(|(prefix, _)| prefix.eq_ignore_ascii_case("vmux://"))
-            .map(|(_, rest)| rest)?;
+        let (scheme, rest) = trimmed.split_once("://")?;
+        let scheme_lower = scheme.to_ascii_lowercase();
+        let mut scheme_bytes = scheme_lower.bytes();
+        let valid_scheme = scheme_bytes
+            .next()
+            .is_some_and(|byte| byte.is_ascii_alphabetic())
+            && scheme_bytes
+                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'+' | b'-' | b'.'))
+            && !NON_CUSTOM_SCHEMES.contains(&scheme_lower.as_str());
+        if !valid_scheme {
+            return None;
+        }
         let host = rest
             .split(['/', '?', '#'])
             .next()
@@ -110,7 +135,9 @@ impl<'a> FaviconUrl<'a> {
                         .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
             })?
             .to_ascii_lowercase();
-        Some(format!("vmux://{host}/assets/favicons/{host}.svg"))
+        Some(format!(
+            "{scheme_lower}://{host}/assets/favicons/{host}.svg"
+        ))
     }
 
     fn is_public_dns_host(host: &str) -> bool {
@@ -131,8 +158,16 @@ impl<'a> FaviconUrl<'a> {
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.'))
     }
 
-    fn proxy_external_url(trimmed: &str) -> Option<String> {
-        if trimmed.len() > MAX_EXTERNAL_FAVICON_URL_BYTES {
+    fn proxy_external_url(trimmed: &str, app_scheme: &str) -> Option<String> {
+        let scheme = app_scheme.trim().to_ascii_lowercase();
+        let mut scheme_bytes = scheme.bytes();
+        let valid_scheme = scheme_bytes
+            .next()
+            .is_some_and(|byte| byte.is_ascii_alphabetic())
+            && scheme_bytes
+                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'+' | b'-' | b'.'))
+            && !NON_CUSTOM_SCHEMES.contains(&scheme.as_str());
+        if !valid_scheme || trimmed.len() > MAX_EXTERNAL_FAVICON_URL_BYTES {
             return None;
         }
         let host = FaviconUrl(trimmed).host()?.to_ascii_lowercase();
@@ -140,23 +175,51 @@ impl<'a> FaviconUrl<'a> {
             return None;
         }
         Some(format!(
-            "vmux://favicon/url/{}",
+            "{scheme}://favicon/url/{}",
             URL_SAFE_NO_PAD.encode(trimmed.as_bytes())
         ))
     }
 
-    fn resolve(&self, favicon_url: &str) -> Option<String> {
+    fn resolve(&self, favicon_url: &str, app_scheme: &str) -> Option<String> {
+        let effective_scheme = if !app_scheme.trim().is_empty() {
+            app_scheme.trim().to_ascii_lowercase()
+        } else {
+            self.0
+                .trim()
+                .split_once("://")
+                .map(|(scheme, _)| scheme.to_ascii_lowercase())
+                .filter(|scheme| {
+                    let mut bytes = scheme.bytes();
+                    bytes.next().is_some_and(|byte| byte.is_ascii_alphabetic())
+                        && bytes.all(|byte| {
+                            byte.is_ascii_alphanumeric() || matches!(byte, b'+' | b'-' | b'.')
+                        })
+                        && !NON_CUSTOM_SCHEMES.contains(&scheme.as_str())
+                })
+                .unwrap_or_default()
+        };
         let trimmed = favicon_url.trim();
         if !trimmed.is_empty() && !trimmed.chars().any(char::is_control) {
             if let Some(logo) = Logo::from_registry(trimmed) {
                 return Some(logo.source());
             }
             let lower = trimmed.to_ascii_lowercase();
-            if lower.starts_with("vmux://") || lower.starts_with("data:image/") {
+            let custom_icon_scheme = lower
+                .split_once("://")
+                .map(|(scheme, _)| scheme)
+                .is_some_and(|scheme| {
+                    let mut bytes = scheme.bytes();
+                    bytes.next().is_some_and(|byte| byte.is_ascii_alphabetic())
+                        && bytes.all(|byte| {
+                            byte.is_ascii_alphanumeric() || matches!(byte, b'+' | b'-' | b'.')
+                        })
+                        && !NON_CUSTOM_SCHEMES.contains(&scheme)
+                });
+            if custom_icon_scheme || lower.starts_with("data:image/") {
                 return Some(trimmed.to_string());
             }
             if (lower.starts_with("https://") || lower.starts_with("http://"))
-                && let Some(proxied) = Self::proxy_external_url(trimmed)
+                && let Some(proxied) = Self::proxy_external_url(trimmed, &effective_scheme)
             {
                 return Some(proxied);
             }
@@ -164,9 +227,17 @@ impl<'a> FaviconUrl<'a> {
         if let Some(favicon) = self.vmux() {
             return Some(favicon);
         }
+        if effective_scheme.is_empty() {
+            return None;
+        }
         self.host()
             .filter(|host| Self::is_public_dns_host(&host.to_ascii_lowercase()))
-            .map(|host| format!("vmux://favicon/host/{}.png", host.to_ascii_lowercase()))
+            .map(|host| {
+                format!(
+                    "{effective_scheme}://favicon/host/{}.png",
+                    host.to_ascii_lowercase()
+                )
+            })
     }
 }
 
@@ -232,13 +303,13 @@ impl FaviconSource {
         FaviconUrl(url).vmux()
     }
 
-    pub fn resolve(favicon_url: &str, url: &str) -> Option<String> {
-        FaviconUrl(url).resolve(favicon_url)
+    pub fn resolve(favicon_url: &str, url: &str, app_scheme: &str) -> Option<String> {
+        FaviconUrl(url).resolve(favicon_url, app_scheme)
     }
 }
 
 mod components {
-    use super::FaviconSource;
+    use super::{FaviconScheme, FaviconSource};
     use crate::components::icon::Icon;
     use crate::platform::Platform;
     #[cfg(feature = "tui")]
@@ -255,14 +326,19 @@ mod components {
         url: String,
         class: Option<String>,
         globe_class: Option<String>,
+        #[props(default)] app_scheme: Option<String>,
     ) -> Element {
         #[cfg(feature = "tui")]
         if use_renderer() == Renderer::Tui {
             return VNode::empty();
         }
+        let scheme = app_scheme
+            .filter(|value| !value.trim().is_empty())
+            .or_else(|| try_consume_context::<FaviconScheme>().map(|value| value.0))
+            .unwrap_or_default();
         let img_class = class.unwrap_or_else(|| DEFAULT_FAVICON_CLASS.to_string());
         let globe_class = globe_class.unwrap_or_else(|| DEFAULT_GLOBE_CLASS.to_string());
-        let src = FaviconSource::resolve(&favicon_url, &url);
+        let src = FaviconSource::resolve(&favicon_url, &url, &scheme);
         let is_theme_icon = FaviconSource::is_theme_icon(&favicon_url)
             || src.as_deref().is_some_and(FaviconSource::is_theme_icon);
         let img_class = if is_theme_icon {
@@ -274,8 +350,8 @@ mod components {
         let mut fallback_for = use_signal(|| None::<String>);
         let mut failed_for = use_signal(|| None::<String>);
         let mut generation = use_signal(|| 0_u32);
-        use_effect(use_reactive!(|(favicon_url, url)| {
-            let source = FaviconSource::resolve(&favicon_url, &url);
+        use_effect(use_reactive!(|(favicon_url, url, scheme)| {
+            let source = FaviconSource::resolve(&favicon_url, &url, &scheme);
             let key = source.clone().unwrap_or_default();
             let next = generation.peek().wrapping_add(1);
             generation.set(next);
@@ -425,12 +501,12 @@ mod tests {
     fn official_icons_resolve_offline_and_explicit_external_icons_proxy_safely() {
         let official = "https://cdn.agentclientprotocol.com/registry/v1/latest/claude-acp.svg";
         assert!(
-            FaviconSource::resolve(official, "vmux://sessions/")
+            FaviconSource::resolve(official, "vmux://sessions/", "")
                 .unwrap()
                 .starts_with("data:image/svg+xml;base64,")
         );
         let external = "https://provider.example/custom-logo.svg";
-        let resolved_external = FaviconSource::resolve(external, "vmux://sessions/").unwrap();
+        let resolved_external = FaviconSource::resolve(external, "vmux://sessions/", "").unwrap();
         let encoded_external = resolved_external
             .strip_prefix("vmux://favicon/url/")
             .unwrap();
@@ -438,8 +514,14 @@ mod tests {
             FaviconSource::parse_proxy_url(encoded_external).as_deref(),
             Some(external)
         );
+        let resolved_custom = FaviconSource::resolve(external, "app://sessions/", "").unwrap();
+        let encoded_custom = resolved_custom.strip_prefix("app://favicon/url/").unwrap();
+        assert_eq!(
+            FaviconSource::parse_proxy_url(encoded_custom).as_deref(),
+            Some(external)
+        );
         let unknown = "https://cdn.agentclientprotocol.com/registry/v1/latest/new-agent.svg";
-        let resolved_unknown = FaviconSource::resolve(unknown, "vmux://sessions/").unwrap();
+        let resolved_unknown = FaviconSource::resolve(unknown, "vmux://sessions/", "").unwrap();
         let encoded_unknown = resolved_unknown
             .strip_prefix("vmux://favicon/url/")
             .unwrap();
@@ -451,20 +533,31 @@ mod tests {
 
     #[test]
     fn favicon_src_proxies_original_url_and_rejects_private_hosts() {
-        let resolved =
-            FaviconSource::resolve("https://cdn.example.com/icon.png", "https://example.com/")
-                .unwrap();
+        let resolved = FaviconSource::resolve(
+            "https://cdn.example.com/icon.png",
+            "https://example.com/",
+            "vmux",
+        )
+        .unwrap();
         let encoded = resolved.strip_prefix("vmux://favicon/url/").unwrap();
         assert_eq!(
             FaviconSource::parse_proxy_url(encoded).as_deref(),
             Some("https://cdn.example.com/icon.png")
         );
         assert_eq!(
-            FaviconSource::resolve("http://127.0.0.1/icon.ico", "https://example.com/"),
+            FaviconSource::resolve("http://127.0.0.1/icon.ico", "https://example.com/", "vmux"),
             Some("vmux://favicon/host/example.com.png".to_string())
         );
         assert_eq!(
-            FaviconSource::resolve("https://localhost/icon.ico", "https://localhost/"),
+            FaviconSource::resolve("https://localhost/icon.ico", "https://localhost/", "vmux"),
+            None
+        );
+        assert_eq!(
+            FaviconSource::resolve(
+                "https://cdn.example.com/icon.png",
+                "https://example.com/",
+                ""
+            ),
             None
         );
     }
@@ -472,15 +565,19 @@ mod tests {
     #[test]
     fn favicon_src_falls_back_to_vmux_proxy_for_http_url() {
         assert_eq!(
-            FaviconSource::resolve("", "https://mistral.ai/"),
+            FaviconSource::resolve("", "https://mistral.ai/", "vmux"),
             Some("vmux://favicon/host/mistral.ai.png".to_string())
+        );
+        assert_eq!(
+            FaviconSource::resolve("", "https://mistral.ai/", "app"),
+            Some("app://favicon/host/mistral.ai.png".to_string())
         );
     }
 
     #[test]
     fn favicon_src_falls_back_to_vmux_proxy_for_google_search() {
         assert_eq!(
-            FaviconSource::resolve("", "https://www.google.com/search?q=mistral.ai"),
+            FaviconSource::resolve("", "https://www.google.com/search?q=mistral.ai", "vmux"),
             Some("vmux://favicon/host/www.google.com.png".to_string())
         );
     }
@@ -488,14 +585,18 @@ mod tests {
     #[test]
     fn favicon_src_uses_the_page_host_for_vmux_pages() {
         assert_eq!(
-            FaviconSource::resolve("", "vmux://history/"),
+            FaviconSource::resolve("", "vmux://history/", ""),
             Some("vmux://history/assets/favicons/history.svg".to_string())
+        );
+        assert_eq!(
+            FaviconSource::resolve("", "app://history/", ""),
+            Some("app://history/assets/favicons/history.svg".to_string())
         );
     }
 
     #[test]
     fn favicon_src_none_for_an_empty_url() {
-        assert_eq!(FaviconSource::resolve("", ""), None);
+        assert_eq!(FaviconSource::resolve("", "", "vmux"), None);
     }
 
     #[test]
@@ -530,7 +631,7 @@ mod tests {
             Some("[::1]")
         );
         assert_eq!(
-            FaviconSource::resolve("", "https://user:pass@example.com:8443/path"),
+            FaviconSource::resolve("", "https://user:pass@example.com:8443/path", "vmux"),
             Some("vmux://favicon/host/example.com.png".to_string())
         );
     }
@@ -539,7 +640,7 @@ mod tests {
     fn host_rejects_query_injection_and_malformed_authorities() {
         assert_eq!(FaviconSource::host("https://evil.com&sz=128/path"), None);
         assert_eq!(
-            FaviconSource::resolve("", "https://evil.com&sz=128/path"),
+            FaviconSource::resolve("", "https://evil.com&sz=128/path", "vmux"),
             None
         );
         assert_eq!(FaviconSource::host("https://evil.com%26x=1/path"), None);

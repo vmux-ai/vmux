@@ -189,6 +189,7 @@ pub(super) fn StackIcon(
             url,
             img_class: "h-4 w-4 shrink-0 rounded-sm object-contain".to_string(),
             icon_class: "h-4 w-4 shrink-0 text-muted-foreground".to_string(),
+            app_scheme: Some("vmux".to_string()),
         }
     }
 }

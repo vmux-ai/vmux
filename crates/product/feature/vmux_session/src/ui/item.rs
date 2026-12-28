@@ -388,6 +388,7 @@ fn RichUrlChip(url: String) -> Element {
                 url: url.clone(),
                 class: Some("chat-url-favicon".to_string()),
                 globe_class: Some("chat-url-favicon text-muted-foreground".to_string()),
+                app_scheme: Some("vmux".to_string()),
             }
             span { class: "chat-url-label", "{label}" }
         }

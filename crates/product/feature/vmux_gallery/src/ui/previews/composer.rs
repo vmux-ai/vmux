@@ -338,7 +338,9 @@ fn MenuPopup(state: GalleryUiState) -> Element {
             on_choose_another: move |_| { let _ = send(&GalleryClickRequest { revision, label: "ProjectPicker.choose_another".into() }); },
         } },
         Story::McpMenu => rsx! { McpMenu {
-            entries: state.examples.mcp.servers.clone(), state: state.examples.mcp, selected: state.cursor, on_hover: hover, on_dismiss: dismiss,
+            entries: state.examples.mcp.servers.clone(), state: state.examples.mcp, selected: state.cursor,
+            connectors_url: Some("vmux://tools/connectors".to_string()),
+            on_hover: hover, on_dismiss: dismiss,
             on_select: move |index| { let _ = send(&GalleryClickRequest { revision, label: format!("McpMenu:{index}") }); },
         } },
         _ => rsx! {},

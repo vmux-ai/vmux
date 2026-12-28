@@ -79,6 +79,7 @@ pub(super) fn PinTile(row: BookmarkRow, index: usize, active: bool) -> Element {
                             url: row.metadata.url.clone(),
                             img_class: "pointer-events-none h-4 w-4 shrink-0 rounded-sm object-contain".to_string(),
                             icon_class: "pointer-events-none h-4 w-4 shrink-0 text-muted-foreground".to_string(),
+                            app_scheme: Some("vmux".to_string()),
                         }
                     }
                 },

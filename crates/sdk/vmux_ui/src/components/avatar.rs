@@ -141,7 +141,14 @@ impl ProviderThumbnailSource<'_> {
             if source.trim().is_empty() {
                 return FaviconSource::agent(self.seed);
             }
-            if source == "vmux://acp/assets/favicons/acp.svg" {
+            if source.split_once("://").is_some_and(|(scheme, rest)| {
+                !scheme.is_empty()
+                    && !matches!(
+                        scheme.to_ascii_lowercase().as_str(),
+                        "http" | "https" | "ftp" | "file" | "ws" | "wss"
+                    )
+                    && rest.ends_with("/assets/favicons/acp.svg")
+            }) {
                 return FaviconSource::agent(self.seed).or(Some(source));
             }
             return FaviconSource::registry(&source).or(Some(source));
@@ -331,6 +338,14 @@ mod tests {
         assert_eq!(
             ProviderThumbnailSource {
                 src: Some("vmux://acp/assets/favicons/acp.svg".into()),
+                seed: "codex",
+            }
+            .resolve(),
+            Some(AgentIcon::Codex.data_uri(AgentIconVariant::Color))
+        );
+        assert_eq!(
+            ProviderThumbnailSource {
+                src: Some("app://acp/assets/favicons/acp.svg".into()),
                 seed: "codex",
             }
             .resolve(),

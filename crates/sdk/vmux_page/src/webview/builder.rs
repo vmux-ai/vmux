@@ -2,6 +2,7 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::task::Waker;
 
+use vmux_ui::favicon::FaviconScheme;
 use wry::raw_window_handle::HasWindowHandle;
 
 use crate::page::Page;
@@ -109,9 +110,19 @@ impl WryWebViewBuilder {
         let blocked = Rc::new(Cell::new(!self.interactive));
         let ipc_epoch = self.embed.ipc_epoch.clone();
         let initial_epoch = ipc_epoch.get();
+        let mut instance = self.instance;
+        if let Some((scheme, _)) = self.page.document_url().split_once("://")
+            && !scheme.is_empty()
+            && !matches!(
+                scheme.to_ascii_lowercase().as_str(),
+                "http" | "https" | "ftp" | "file" | "ws" | "wss"
+            )
+        {
+            instance = instance.with_context(FaviconScheme(scheme.to_ascii_lowercase()));
+        }
         let dom = Dom::mount(
             self.page.component,
-            self.instance,
+            instance,
             &self.embed,
             blocked.clone(),
             runtime,
