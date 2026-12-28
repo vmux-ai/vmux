@@ -39,6 +39,8 @@ mod driver_purity;
 mod drop_handle_purity;
 #[path = "conventions/dx_isolation.rs"]
 mod dx_isolation;
+#[path = "conventions/ecs_product_purity.rs"]
+mod ecs_product_purity;
 #[path = "conventions/entity_relationships.rs"]
 mod entity_relationships;
 #[path = "conventions/env_var.rs"]
