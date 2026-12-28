@@ -93,6 +93,74 @@
             ],
         ),
     ],
+    menu_bar: [
+        App(
+            items: [
+                Predefined(About),
+                Separator,
+                Command("open_settings"),
+                Separator,
+                Predefined(Services),
+                Predefined(Hide),
+                Predefined(HideOthers),
+                Predefined(ShowAll),
+                Separator,
+                CloseApp,
+                QuitApp,
+            ],
+        ),
+        Submenu(
+            label: "File",
+            label_id: "menu-file",
+            items: [
+                Command("open_in_new_tab"),
+                Command("new_window"),
+                Command("command_bar_open"),
+                Separator,
+                Command("stack_close"),
+                Command("close_tab"),
+                Command("close_window"),
+            ],
+        ),
+        StandardEdit(
+            label: "Edit",
+            label_id: "menu-edit",
+        ),
+        Submenu(
+            label: "View",
+            label_id: "menu-view",
+            items: [
+                Command("browser_reload"),
+                Command("browser_prev_page"),
+                Command("browser_next_page"),
+                Separator,
+                Command("toggle_layout"),
+                Separator,
+                Command("browser_zoom_in"),
+                Command("browser_zoom_out"),
+                Command("browser_zoom_reset"),
+                Separator,
+                Predefined(FullScreen),
+            ],
+        ),
+        Submenu(
+            label: "Window",
+            label_id: "menu-window",
+            items: [
+                Predefined(Minimize),
+                Predefined(Zoom),
+                Separator,
+                Predefined(BringAllToFront),
+            ],
+        ),
+        Submenu(
+            label: "Help",
+            label_id: "menu-help",
+            items: [
+                Command("open_shortcuts"),
+            ],
+        ),
+    ],
     demos: [
         (
             slug: "slash-workflows",

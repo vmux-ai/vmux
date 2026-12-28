@@ -96,7 +96,7 @@ impl ProjectPage {
             .non_send_mut::<Browsers>()
             .set_externally_hosted(view);
         app.world_mut().spawn(vmux_api::UiEventPermissions {
-            url: ProjectRoute::ROOT,
+            url: crate::PROJECTS_ROOT,
             owns_subtree: true,
             permissions: &["ProjectUiState"],
         });

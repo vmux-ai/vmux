@@ -63,7 +63,7 @@ impl CommandDefinition {
             group_message_ids: Vec::new(),
             accelerator: None,
             hidden: false,
-            native_menu: true,
+            native_menu: false,
             shortcut_label: None,
             shortcuts: Vec::new(),
             toolbar: None,

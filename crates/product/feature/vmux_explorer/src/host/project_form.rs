@@ -9,13 +9,13 @@ use vmux_ecs::UiIpcEventPlugin;
 use vmux_git::{
     RepositoryProvisionCompleted, RepositoryProvisionOperation, RepositoryProvisionRequest,
 };
+use vmux_project::ProjectId;
 use vmux_project::contract::{
     ProjectActionMenuRequest, ProjectDeleteConfirmRequest, ProjectFolderPickRequest,
     ProjectFormCloseRequest, ProjectFormNameRequest, ProjectFormOpenRequest,
     ProjectFormRepositoryRequest, ProjectFormSourceRequest, ProjectFormUiState, ProjectSaveRequest,
     ProjectSessionsViewRequest, ProjectSource,
 };
-use vmux_project::{ProjectId, ProjectRoute};
 use vmux_window::dialog::NativeDialogPlugin;
 
 use super::project::{GitHubRepository, ProjectImport, ProjectName};
@@ -160,7 +160,7 @@ impl SavePlan {
         };
         let id = match &request.project {
             Some(id) => id.clone(),
-            None => ProjectId(format!("{}{}", ProjectRoute::ROOT, uuid::Uuid::new_v4())),
+            None => ProjectId(format!("{}{}", crate::PROJECTS_ROOT, uuid::Uuid::new_v4())),
         };
         Ok(Self {
             root,
@@ -291,7 +291,7 @@ mod tests {
                 .non_send_mut::<Browsers>()
                 .set_externally_hosted(view);
             app.world_mut().spawn(vmux_api::UiEventPermissions {
-                url: ProjectRoute::ROOT,
+                url: crate::PROJECTS_ROOT,
                 owns_subtree: true,
                 permissions: &["ProjectUiState", "ProjectFormUiState"],
             });
@@ -388,7 +388,7 @@ mod tests {
     #[test]
     fn accepted_save_completes_after_its_webview_is_removed() {
         let root = vmux_test::TestTempDir::new("vmux-exp-src-host-project-form").unwrap();
-        let mut form = Form::at(root.path(), ProjectRoute::ROOT);
+        let mut form = Form::at(root.path(), crate::PROJECTS_ROOT);
         form.submit(None, ProjectSource::Github("example/repository".into()));
         let request = form.next_provision();
         let operation = request.requester;
@@ -424,7 +424,7 @@ mod tests {
     #[test]
     fn github_clone_registers_only_after_provisioning_succeeds() {
         let root = vmux_test::TestTempDir::new("vmux-exp-src-host-project-form").unwrap();
-        let mut form = Form::at(root.path(), ProjectRoute::ROOT);
+        let mut form = Form::at(root.path(), crate::PROJECTS_ROOT);
         form.submit(None, ProjectSource::Github("example/repository".into()));
         let request = form.next_provision();
         let RepositoryProvisionOperation::Clone {
@@ -463,7 +463,7 @@ mod tests {
         std::fs::create_dir_all(old.join(".git")).unwrap();
         std::fs::write(old.join("work.txt"), "keep").unwrap();
         let id = ProjectId("vmux://projects/old".into());
-        let mut form = Form::at(root.path(), ProjectRoute::ROOT);
+        let mut form = Form::at(root.path(), crate::PROJECTS_ROOT);
         form.submit(
             Some(id.clone()),
             ProjectSource::Github("example/repository".into()),

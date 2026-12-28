@@ -58,7 +58,7 @@ pub struct Command {
 
 impl Command {
     fn native_menu() -> bool {
-        true
+        false
     }
 }
 

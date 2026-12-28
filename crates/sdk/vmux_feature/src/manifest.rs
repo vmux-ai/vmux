@@ -30,11 +30,13 @@ pub use declarations::{
 };
 pub use demos::{DemoCategory, DemoChapterManifest, DemoManifest};
 pub use error::ManifestError;
+pub use menu_bar::{MenuBarItem, MenuBarLeaf, MenuBarPredefined, MenuBarSection};
 pub use pages::{Page, PagePlacement, PageReuse, PageSplitAxis, PageSplitPreference};
 
 mod declarations;
 mod demos;
 mod error;
+mod menu_bar;
 mod pages;
 
 #[derive(Clone, Deserialize)]
@@ -58,6 +60,8 @@ pub struct FeatureManifest {
     pub pages: Vec<Page>,
     #[serde(default)]
     pub commands: Vec<Command>,
+    #[serde(default)]
+    pub menu_bar: Vec<MenuBarSection>,
     #[serde(default)]
     pub command_bar: Vec<CommandBarEntry>,
     #[serde(default)]
@@ -254,6 +258,9 @@ impl TryFrom<&FeatureManifest> for ValidFeatureManifest {
                     .validate()
                     .map_err(|error| fail(format!("invalid command input schema: {error}")))?;
             }
+        }
+        for section in &manifest.menu_bar {
+            menu_bar::ValidMenuBarSection::try_from(section)?;
         }
         for tool in &manifest.tools {
             tool.validate()?;

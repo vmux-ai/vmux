@@ -334,7 +334,7 @@ pub(super) fn StreamingMarkdown(text: String, streaming: bool) -> Element {
     let copy_label = translate("agent-copy");
     let map_title = translate("knowledge-map-title");
     let map_open = translate("knowledge-map-open");
-    let rich = RichHtml::new(&text, &copy_label).with_map_labels(&map_title, &map_open);
+    let rich = RichHtml::new(&text, &copy_label, "vmux").with_map_labels(&map_title, &map_open);
     let html = if streaming {
         let previous_text = previous.borrow().clone();
         if HtmlRenderer::plain_text(&text).len() <= HtmlRenderer::plain_text(&previous_text).len() {

@@ -140,7 +140,7 @@ impl From<(&Path, &Path, Option<String>)> for PendingSource {
     fn from((root, directory, repository): (&Path, &Path, Option<String>)) -> Self {
         Self(ProjectSaved {
             root: root.to_path_buf(),
-            id: ProjectId(format!("{}{}", ProjectRoute::ROOT, uuid::Uuid::new_v4())),
+            id: ProjectId(format!("{}{}", crate::PROJECTS_ROOT, uuid::Uuid::new_v4())),
             directory: directory.to_path_buf(),
             name: directory
                 .file_name()

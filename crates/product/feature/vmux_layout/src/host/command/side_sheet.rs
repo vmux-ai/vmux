@@ -206,7 +206,7 @@ fn open_project_page(
     let Some(project) = &request.project else {
         requests.write(PageOpenRequest {
             target: PageOpenTarget::ActiveStackInPane(target_pane),
-            url: vmux_project::ProjectRoute::ROOT.to_string(),
+            url: "vmux://projects/".to_string(),
             request_id: None,
         });
         return;

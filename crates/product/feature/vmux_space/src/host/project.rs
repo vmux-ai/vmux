@@ -17,6 +17,8 @@ mod outline;
 #[cfg(test)]
 mod tests;
 
+const PROJECTS_ROOT: &str = "vmux://projects/";
+
 pub struct SpaceProjectPlugin;
 
 impl Plugin for SpaceProjectPlugin {
@@ -148,7 +150,7 @@ impl SpaceProjects<'_, '_> {
         let candidates = Self::project_candidates(rows, scan);
         let mut projected = Vec::<(Option<std::path::PathBuf>, ProjectRow)>::new();
         for (identity, row) in &candidates {
-            if !row.identity.starts_with(vmux_project::ProjectRoute::ROOT)
+            if !row.identity.starts_with(PROJECTS_ROOT)
                 && identity.as_ref().is_some_and(|identity| {
                     candidates.iter().any(|(other, _)| {
                         other.as_ref().is_some_and(|other| {
@@ -160,10 +162,8 @@ impl SpaceProjects<'_, '_> {
                 continue;
             }
             if let Some((_, held)) = projected.iter_mut().find(|(held, held_row)| {
-                if row.identity.starts_with(vmux_project::ProjectRoute::ROOT)
-                    && held_row
-                        .identity
-                        .starts_with(vmux_project::ProjectRoute::ROOT)
+                if row.identity.starts_with(PROJECTS_ROOT)
+                    && held_row.identity.starts_with(PROJECTS_ROOT)
                 {
                     return held_row.identity == row.identity;
                 }

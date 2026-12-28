@@ -193,6 +193,7 @@ fn section_ordering_and_item_ordering_are_deterministic_and_deduplicate_by_speci
 #[test]
 fn keymap_overrides_attach_accelerators_and_shortcut_labels_and_respect_when() {
     let mut def = CommandDefinition::new("browser_reload", "Reload", "Browser")
+        .native_menu(true)
         .accelerator("super+r")
         .direct("Super+r");
     def.toolbar = Some(crate::command::CommandToolbar {

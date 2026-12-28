@@ -330,7 +330,7 @@ pub(super) fn UserAttachment(attachment: ChatAttachment, onload: EventHandler<()
 #[component]
 fn UserMessageText(text: String) -> Element {
     let segments: Vec<(bool, String)> = TextUrlParts(&text)
-        .split()
+        .split("vmux")
         .into_iter()
         .map(|(is_url, part)| (is_url, part.to_string()))
         .collect();
@@ -351,7 +351,7 @@ fn UserMessageText(text: String) -> Element {
 fn RichUrlChip(url: String) -> Element {
     let menu = try_consume_context::<FileMenu>();
     let label = RichLinkLabel(&url)
-        .compact_title()
+        .compact_title("vmux")
         .unwrap_or_else(|| url.clone());
     let clicked_url = url.clone();
     let context_url = url.clone();
