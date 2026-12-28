@@ -1,11 +1,38 @@
+use crate::HostedPageLifecycle;
 use bevy_ecs::prelude::*;
+use bevy_ecs::query::QueryData;
 use bevy_math::prelude::*;
-use vmux_cef::prelude::{Browsers, set_windowed_interactive};
-use vmux_contract::layout::LayoutSettings;
+use vmux_cef::prelude::{BinIpcSurfaceGeneration, Browsers, set_windowed_interactive};
 use vmux_contract::layout::stack::ActiveStack;
+use vmux_contract::layout::surface::{SurfaceBlocked, SurfacePaintReady, SurfacePresentationReady};
 use vmux_contract::layout::tab::Layer;
+use vmux_contract::layout::{LayoutSettings, PendingWebviewReveal};
+use vmux_ecs::page::PageReady;
+use vmux_ecs::{PageMetadata, PageTransition};
 use vmux_flex::prelude::{ComputedNode, Visibility};
 pub(crate) use vmux_page::webview::WindowedFrameRect;
+
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(super) struct KeyboardTargetSet;
+
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum NativeSyncSet {
+    Keyboard,
+    LayoutChildren,
+    WindowedFrames,
+}
+
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum NativeSurfaceSet {
+    Place,
+    Finalize,
+}
+
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct RepaintSet;
+
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct LayoutChildrenSet;
 
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct RaisedWindowedFrame(pub(super) (i32, i32, i32, i32, u32));
@@ -249,6 +276,53 @@ impl Command for RecordWindowedVisibility {
         }
         if !self.was_tracked {
             entity.insert(WindowedFrameTracked);
+        }
+    }
+}
+
+#[derive(QueryData)]
+pub(super) struct WindowedBrowser {
+    pub(super) entity: Entity,
+    pub(super) computed: &'static ComputedNode,
+    pub(super) child_of: &'static ChildOf,
+    pub(super) visibility: Option<&'static Visibility>,
+    pub(super) pending_reveal: Has<PendingWebviewReveal>,
+    pub(super) surface_blocked: Has<SurfaceBlocked>,
+    pub(super) transitioning: Has<PageTransition>,
+    pub(super) ready: Has<PageReady>,
+    pub(super) paint_ready: Has<SurfacePaintReady>,
+    pub(super) presentation_ready: Has<SurfacePresentationReady>,
+    pub(super) hosted: Has<HostedPageLifecycle>,
+    pub(super) raised: Option<&'static RaisedWindowedFrame>,
+    pub(super) interactivity: Option<&'static WindowedInteractivity>,
+    pub(super) was_visible: Has<WindowedFrameVisible>,
+    pub(super) was_tracked: Has<WindowedFrameTracked>,
+    pub(super) generation: Option<&'static BinIpcSurfaceGeneration>,
+    pub(super) page_meta: Option<&'static PageMetadata>,
+}
+
+impl From<(&WindowedBrowserItem<'_, '_>, bool)> for SyncWindowedInteractivity {
+    fn from((item, interactive): (&WindowedBrowserItem<'_, '_>, bool)) -> Self {
+        Self {
+            entity: item.entity,
+            current: item.interactivity.copied(),
+            generation: item.generation.map_or(0, |generation| generation.0),
+            interactive,
+        }
+    }
+}
+
+impl From<(&WindowedBrowserItem<'_, '_>, bool, bool, bool)> for RecordWindowedVisibility {
+    fn from(
+        (item, shown, was_raised, clear_frame): (&WindowedBrowserItem<'_, '_>, bool, bool, bool),
+    ) -> Self {
+        Self {
+            entity: item.entity,
+            shown,
+            was_visible: item.was_visible,
+            was_raised,
+            was_tracked: item.was_tracked,
+            clear_frame,
         }
     }
 }

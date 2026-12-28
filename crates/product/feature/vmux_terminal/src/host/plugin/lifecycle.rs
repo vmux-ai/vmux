@@ -32,6 +32,7 @@ pub(super) struct TerminalServicePlugin;
 impl Plugin for TerminalServicePlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((PipelinePlugin, TerminalUpdatePlugin))
+            .add_message::<PaneRestartRequest>()
             .add_systems(
                 Update,
                 respond_stack_spawn

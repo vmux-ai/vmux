@@ -49,7 +49,6 @@ impl Plugin for TerminalUpdatePlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
             PipelinePlugin,
-            crate::contract::TerminalContractPlugin,
             ServiceIngressPlugin,
             DirectoryPlugin,
             TerminalOpeningPlugin,

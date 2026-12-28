@@ -16,7 +16,9 @@ pub struct TerminalThemePlugin;
 
 impl Plugin for TerminalThemePlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins((PipelinePlugin, crate::contract::TerminalContractPlugin))
+        app.add_plugins(PipelinePlugin)
+            .add_message::<TerminalFontSizeCommand>()
+            .add_message::<PaneFontZoomRequest>()
             .add_systems(
                 PostUpdate,
                 (font_size, sync).chain().in_set(PresentSet::ProjectUi),

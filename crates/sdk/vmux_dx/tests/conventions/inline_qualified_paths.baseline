@@ -521,7 +521,7 @@ crates/product/feature/vmux_history/src/host/query.rs|4
 crates/product/feature/vmux_history/src/host/spawn.rs|10
 crates/product/feature/vmux_history/src/state.rs|2
 crates/product/feature/vmux_history/src/ui.rs|4
-crates/product/feature/vmux_input/src/lib.rs|4
+crates/product/feature/vmux_input/src/lib.rs|3
 crates/product/feature/vmux_input/src/platform/codec.rs|1
 crates/product/feature/vmux_input/src/platform/linux.rs|1
 crates/product/feature/vmux_input/src/platform/macos.rs|3
@@ -1030,7 +1030,6 @@ crates/product/vmux_browser/src/platform/windows.rs|1
 crates/product/vmux_browser/src/platform/windows/host_focus.rs|1
 crates/product/vmux_browser/src/platform/windows/presentation.rs|1
 crates/product/vmux_browser/src/present.rs|14
-crates/product/vmux_browser/src/present/command_bar.rs|2
 crates/product/vmux_browser/src/present/frame.rs|6
 crates/product/vmux_browser/src/present/layout.rs|12
 crates/product/vmux_browser/src/present/tests.rs|3

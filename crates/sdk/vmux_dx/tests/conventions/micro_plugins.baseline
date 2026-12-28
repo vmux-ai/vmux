@@ -1,6 +1,3 @@
-crates/product/app/vmux_cli/src/product_dx.rs|ProductDxPlugin
-crates/product/app/vmux_desktop/src/disabled_features/screenshots.rs|ScreenshotsDisabledPlugin
-crates/product/feature/vmux_extension/src/host/access.rs|AccessPlugin
 crates/product/feature/vmux_layout/src/host/archive/restore/allocation.rs|AllocationPlugin
 crates/product/feature/vmux_layout/src/host/contract.rs|LayoutContractPlugin
 crates/product/feature/vmux_layout/src/host/pane/arrangement.rs|ArrangementPlugin
@@ -11,12 +8,6 @@ crates/product/feature/vmux_layout/src/host/state_source/stacks.rs|StacksPlugin
 crates/product/feature/vmux_layout/src/host/state_source/tabs.rs|TabsPlugin
 crates/product/feature/vmux_layout/src/host/warm_page/open.rs|OpenPlugin
 crates/product/feature/vmux_layout/src/host/window/spawn.rs|LayoutSpawnPlugin
-crates/product/feature/vmux_setting/src/feature_flags/access.rs|AdministrationAccessPlugin
-crates/product/feature/vmux_terminal/src/host/contract.rs|TerminalContractPlugin
-crates/product/feature/vmux_terminal/src/host/focus.rs|FocusReportingPlugin
-crates/product/vmux_browser/src/page_console.rs|PageConsolePlugin
-crates/product/vmux_browser/src/page_network.rs|PageNetworkPlugin
-crates/product/vmux_browser/src/present/command_bar.rs|CommandBarPresentationPlugin
 crates/product/vmux_contract/src/layout/contract.rs|LayoutContractPlugin
 crates/product/vmux_contract/src/store_schedule.rs|StoreSchedulePlugin
 crates/sdk/vmux_capture/src/demo.rs|DemoChapterPlugin
@@ -28,9 +19,7 @@ crates/sdk/vmux_ecs/src/watch_runtime/normalize.rs|WatchNormalizePlugin
 crates/sdk/vmux_flag/src/clock.rs|ClockPlugin
 crates/sdk/vmux_flex/src/lib.rs|FlexPlugin
 crates/sdk/vmux_git/src/host/catalog/collect.rs|CatalogCollectPlugin
-crates/sdk/vmux_os/src/update/verify.rs|VerifyPlugin
 crates/sdk/vmux_page/src/bridge/device.rs|DevicePlugin
-crates/sdk/vmux_query/src/tag_invalidation.rs|TagInvalidationPlugin
 crates/sdk/vmux_sdk/src/store_schedule.rs|StoreSchedulePlugin
 crates/sdk/vmux_time/src/lib.rs|TimePlugin
 crates/sdk/vmux_tool/src/storage/file.rs|FileReadPlugin

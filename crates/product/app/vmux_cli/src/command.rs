@@ -6,6 +6,8 @@ use std::time::Duration;
 use bevy_app::{App, AppExit, Last, Plugin, PreUpdate, Startup};
 use bevy_ecs::prelude::*;
 use clap::error::ErrorKind;
+#[cfg(feature = "dx")]
+use vmux_dx::{PackagingHookOutcome, VerifyBundleHook};
 use vmux_ecs::cli::{CliInvocation, CliOutcome, CliSet, CliWake};
 use vmux_feature::manifest::FeatureManifest;
 
@@ -59,6 +61,8 @@ impl Plugin for CliRuntimePlugin {
                     std::thread::park_timeout(Duration::from_secs(1));
                 }
             });
+        #[cfg(feature = "dx")]
+        app.add_observer(verify_desktop_bundle);
         #[cfg(feature = "runtime")]
         app.add_plugins(post_mortem::PostMortemPlugin);
         #[cfg(not(feature = "runtime"))]
@@ -181,5 +185,27 @@ fn exit_with_result(
 fn emit_exit(mut requests: MessageReader<CliExitRequest>, mut exits: MessageWriter<AppExit>) {
     for request in requests.read() {
         exits.write(request.0.clone());
+    }
+}
+
+#[cfg(feature = "dx")]
+fn verify_desktop_bundle(
+    trigger: On<VerifyBundleHook>,
+    mut outcomes: Query<&mut PackagingHookOutcome>,
+) {
+    let event = trigger.event();
+    if event.context.config.targets.uses_macos_app_bundle()
+        && event
+            .context
+            .config
+            .packaging
+            .as_ref()
+            .and_then(|pkg| pkg.cef.as_ref())
+            .is_none()
+        && let Ok(mut outcome) = outcomes.get_mut(event.entity)
+    {
+        outcome
+            .errors
+            .push("Vmux desktop macOS app bundle requires [packaging.cef] in vmux.toml".into());
     }
 }

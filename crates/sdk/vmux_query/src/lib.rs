@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use bevy_ecs::prelude::*;
 use vmux_job::{JobsPlugin, Lane};
 use vmux_time::{DeadlinePlugin, TimePlugin};
@@ -31,9 +33,6 @@ pub use query::{
     QuerySubscriptionManaged,
 };
 pub use schedule::QuerySet;
-pub use tag_invalidation::{
-    CacheTagInvalidated, CacheTagRegistry, InvalidateTagRequest, TagInvalidationPlugin,
-};
 
 pub mod cache;
 mod infinite;
@@ -42,7 +41,6 @@ mod offline;
 mod optimistic;
 mod query;
 mod schedule;
-mod tag_invalidation;
 
 pub(crate) struct QueryRetryTimer;
 
@@ -115,4 +113,22 @@ impl From<&str> for QueryInvalidateTag {
             tag: tag.to_string(),
         }
     }
+}
+
+#[derive(Component, Clone, Debug, Default, PartialEq, Eq)]
+pub struct CacheTagRegistry {
+    pub generations: BTreeMap<String, u64>,
+}
+
+#[derive(Message, Clone, Debug, PartialEq, Eq)]
+pub struct InvalidateTagRequest {
+    pub registry: Entity,
+    pub tag: String,
+}
+
+#[derive(Message, Clone, Debug, PartialEq, Eq)]
+pub struct CacheTagInvalidated {
+    pub registry: Entity,
+    pub tag: String,
+    pub generation: u64,
 }

@@ -30,24 +30,18 @@ impl PluginGroup for DesktopPluginGroup {
             builder = builder.add(crate::capture::CapturePlugin);
         }
 
-        #[cfg(not(feature = "screenshots"))]
-        {
-            builder = builder.add(crate::disabled_features::ScreenshotsDisabledPlugin);
-        }
-
-        #[cfg(not(feature = "recording"))]
-        {
-            builder = builder.add(crate::disabled_features::RecordingDisabledPlugin);
-        }
-
         #[cfg(feature = "updater")]
         {
             builder = builder.add(crate::updater::UpdatePlugin::default());
         }
 
-        #[cfg(not(feature = "updater"))]
+        #[cfg(any(
+            not(feature = "recording"),
+            not(feature = "screenshots"),
+            not(feature = "updater")
+        ))]
         {
-            builder = builder.add(crate::disabled_features::UpdaterDisabledPlugin);
+            builder = builder.add(crate::disabled_features::DisabledFeaturesPlugin);
         }
 
         #[cfg(feature = "tray")]

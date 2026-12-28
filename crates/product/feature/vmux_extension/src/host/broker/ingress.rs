@@ -9,7 +9,7 @@ use crate::protocol::{
     ApiRequest, ApiResponse, BridgeClientMessage, BridgeServerMessage, ExtensionApiError,
 };
 
-use super::super::access::BridgeAuthorizationRevoked;
+use super::super::BridgeAuthorizationRevoked;
 use super::super::bridge::{BridgeInbound, ExtensionBridgeServer};
 use super::super::method::{ExtensionApiSet, ExtensionCall};
 use super::super::model::ExtensionModel;

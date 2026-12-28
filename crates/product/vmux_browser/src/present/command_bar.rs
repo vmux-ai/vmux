@@ -1,38 +1,13 @@
 use super::frame::{CommandBarWindowedOpen, WindowedFrameRect};
 use crate::host::CommandBarRoute;
-use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemParam;
 use bevy_math::prelude::*;
 use bevy_window::prelude::*;
-use vmux_cef::prelude::{
-    Browsers, HostWindow, WebviewWindowed, set_windowed_corner_radius, set_windowed_frame,
-};
-use vmux_contract::command_bar::{CommandBar, CommandBarNativeSize};
-use vmux_contract::layout::window::FocusedWindow;
-use vmux_contract::overlay::{OverlayState, WindowOverlay};
-use vmux_ecs::KeyboardOwner;
-use vmux_flex::prelude::{Display, Node, Visibility};
+use vmux_cef::prelude::{Browsers, set_windowed_corner_radius, set_windowed_frame};
+use vmux_contract::command_bar::CommandBarNativeSize;
+use vmux_flex::prelude::{Display, Visibility};
 use vmux_page::webview::WindowedPageFrames;
-
-pub(super) struct CommandBarPresentationPlugin;
-
-impl Plugin for CommandBarPresentationPlugin {
-    fn build(&self, app: &mut App) {
-        app.add_systems(
-            PostUpdate,
-            sync_windowed.in_set(crate::BrowserSystemSet::SyncWindowedCommandBar),
-        );
-        let world = app.world_mut();
-        if world
-            .query::<&CommandBarRoute>()
-            .iter(world)
-            .next()
-            .is_none()
-        {
-            world.spawn((Name::new("Command bar route"), CommandBarRoute::default()));
-        }
-    }
-}
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct CommandBarWindowedFrame {
@@ -118,16 +93,16 @@ impl CommandBarWindowedFrame {
     }
 }
 
-#[derive(bevy_ecs::system::SystemParam)]
-struct CommandBarWindowedSync<'w, 's> {
-    browsers: NonSend<'w, Browsers>,
+#[derive(SystemParam)]
+pub(super) struct CommandBarWindowedSync<'w, 's> {
+    pub(super) browsers: NonSend<'w, Browsers>,
     frames: Query<'w, 's, &'static WindowedPageFrames>,
     route: Query<'w, 's, &'static mut CommandBarRoute>,
     commands: Commands<'w, 's>,
 }
 
 impl CommandBarWindowedSync<'_, '_> {
-    fn publish_route(
+    pub(super) fn publish_route(
         &mut self,
         owns_input: bool,
         frame: Option<CommandBarWindowedFrame>,
@@ -138,7 +113,7 @@ impl CommandBarWindowedSync<'_, '_> {
         }
     }
 
-    fn set_open(&mut self, entity: Entity, was_open: bool, open: bool) {
+    pub(super) fn set_open(&mut self, entity: Entity, was_open: bool, open: bool) {
         if open && !was_open {
             self.commands.entity(entity).insert(CommandBarWindowedOpen);
         } else if !open && was_open {
@@ -148,7 +123,7 @@ impl CommandBarWindowedSync<'_, '_> {
         }
     }
 
-    fn sync_view(
+    pub(super) fn sync_view(
         &mut self,
         entity: Entity,
         window: &Window,
@@ -226,102 +201,4 @@ impl CommandBarWindowedSync<'_, '_> {
             self.set_open(entity, was_open, true);
         }
     }
-}
-
-fn sync_windowed(
-    mut sync: CommandBarWindowedSync,
-    modal_q: Query<
-        (
-            Entity,
-            &Node,
-            &Visibility,
-            Has<KeyboardOwner>,
-            Has<WebviewWindowed>,
-            Has<vmux_contract::overlay::OverlayShownInline>,
-            Has<CommandBarWindowedOpen>,
-            Option<&HostWindow>,
-            Option<&CommandBarNativeSize>,
-        ),
-        (With<WindowOverlay>, With<CommandBar>),
-    >,
-    native_size_changed: Query<(), Changed<CommandBarNativeSize>>,
-    windows: Query<&Window>,
-    focused_window: FocusedWindow,
-) {
-    let Ok((
-        entity,
-        node,
-        visibility,
-        has_keyboard_target,
-        is_windowed,
-        shown_inline,
-        was_open,
-        host_window,
-        native_size,
-    )) = modal_q.single()
-    else {
-        sync.publish_route(false, None, 1.0);
-        return;
-    };
-    if shown_inline {
-        sync.publish_route(false, None, 1.0);
-        if is_windowed {
-            sync.browsers.set_windowed_focus(&entity, false);
-            sync.browsers.set_windowed_hidden(&entity, true);
-        }
-        sync.set_open(entity, was_open, false);
-        return;
-    }
-    let state = OverlayState::resolve(node.display, *visibility, has_keyboard_target, shown_inline);
-    let open = state.is_shown();
-    let owns_input = state.owns_input();
-    let render_hidden = CommandBarWindowedFrame::should_render_hidden(node.display, *visibility);
-    if !open && !render_hidden {
-        sync.publish_route(owns_input, None, 1.0);
-        if is_windowed {
-            sync.browsers.set_windowed_focus(&entity, false);
-            sync.browsers.set_windowed_hidden(&entity, true);
-        }
-        sync.set_open(entity, was_open, false);
-        return;
-    }
-    if !sync.browsers.has_browser(entity) {
-        sync.publish_route(owns_input, None, 1.0);
-        return;
-    }
-    let window_entity = host_window.map(|h| h.0).or(focused_window.entity());
-    let Some(window) = window_entity.and_then(|entity| windows.get(entity).ok()) else {
-        sync.publish_route(owns_input, None, 1.0);
-        if is_windowed {
-            sync.browsers.set_windowed_hidden(&entity, true);
-        }
-        return;
-    };
-    let scale = window.resolution.scale_factor();
-    if !is_windowed {
-        let frame = open
-            .then_some(native_size)
-            .flatten()
-            .map(|size| CommandBarWindowedFrame {
-                left_px: size.shell_left * scale,
-                top_px: size.shell_top * scale,
-                width_px: size.shell_width * scale,
-                height_px: size.shell_height * scale,
-            });
-        sync.publish_route(owns_input, frame, scale);
-        sync.set_open(entity, was_open, open);
-        return;
-    }
-    sync.sync_view(
-        entity,
-        window,
-        scale,
-        (
-            owns_input,
-            render_hidden,
-            was_open,
-            native_size_changed.contains(entity),
-        ),
-        native_size,
-    );
 }

@@ -8,7 +8,7 @@ use tungstenite::{
 };
 use vmux_contract::layout::stack::CloseStackRequest;
 
-use crate::host::access::BridgeAuthorizationRevoked;
+use crate::host::BridgeAuthorizationRevoked;
 use crate::host::bridge::{BridgeAuthorization, BridgeRegistration, ExtensionBridgeServer};
 use crate::host::manager_page::popup;
 use crate::host::method::{ExtensionCall, ExtensionResponse};

@@ -51,7 +51,6 @@ fn main() -> AppExit {
                 vmux_dx::DxPlugin,
                 PackageWorkflowPlugin,
                 CiWorkflowPlugin,
-                vmux_cli::ProductDxPlugin,
                 vmux_cli::CliRuntimePlugin,
             ));
             #[cfg(feature = "demo")]
@@ -77,7 +76,6 @@ fn main() -> AppExit {
             vmux_dx::DxPlugin,
             PackageWorkflowPlugin,
             CiWorkflowPlugin,
-            vmux_cli::ProductDxPlugin,
             vmux_cli::CliRuntimePlugin,
         ));
         #[cfg(feature = "demo")]

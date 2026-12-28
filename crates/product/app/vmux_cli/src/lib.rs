@@ -5,8 +5,6 @@ pub use command::CliRuntimePlugin;
 pub use demo_dx::DemoDxPlugin;
 #[cfg(feature = "runtime")]
 pub use plugin::CliPlugin;
-#[cfg(feature = "dx")]
-pub use product_dx::ProductDxPlugin;
 
 #[cfg(feature = "runtime")]
 mod agent;
@@ -19,7 +17,5 @@ mod flags;
 mod platform;
 #[cfg(feature = "runtime")]
 mod plugin;
-#[cfg(feature = "dx")]
-mod product_dx;
 #[cfg(feature = "runtime")]
 mod storage;

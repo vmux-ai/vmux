@@ -1,8 +1,14 @@
 use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::relationship::Relationship;
 use bevy_input::keyboard::Key;
 use bevy_input::prelude::*;
-use vmux_api::protocol::CopyModeKey;
+use bevy_window::{PrimaryWindow, Window};
+use vmux_api::protocol::{ClientMessage, CopyModeKey, ProcessId};
+use vmux_contract::ComputeFocusSet;
 use vmux_contract::event::TerminalUiState;
+use vmux_contract::layout::stack::FocusedStack;
+use vmux_contract::page::{PaneFontZoomRequest, PaneRestartRequest};
 use vmux_contract::store::WorkspaceStoredPlugin;
 use vmux_contract::terminal::TerminalSpawnRequest;
 use vmux_transport::ServiceRequest;
@@ -18,9 +24,12 @@ pub use bundles::{
 pub(crate) use input_codec::BracketedPaste;
 pub(crate) use update::ServiceSyncSet;
 
-use super::state::{CopyModeInputState, CopyModePendingKey, CopyModePrompt, CopyModePromptKind};
+use super::state::{
+    CopyModeInputState, CopyModePendingKey, CopyModePrompt, CopyModePromptKind, TerminalMode,
+};
 use crate::launch::TerminalLaunch;
-use crate::pid;
+use crate::theme::TerminalFontSizeCommand;
+use crate::{LiveTerminal, RunShellRequest, TerminalSendRequest, pid};
 use CopyModeKey as K;
 use attach::PresentationPlugin;
 use command_bar::TerminalCommandBarPlugin;
@@ -77,8 +86,13 @@ impl Plugin for TerminalPlugin {
                 ],
             },
         ))
+        .add_message::<RunShellRequest>()
+        .add_message::<TerminalFontSizeCommand>()
+        .add_message::<PaneFontZoomRequest>()
+        .add_message::<PaneRestartRequest>()
+        .add_message::<TerminalReinputRequest>()
+        .add_message::<TerminalSendRequest>()
         .add_plugins((
-            crate::contract::TerminalContractPlugin,
             TerminalCommandBarPlugin,
             WorkspaceStoredPlugin::<TerminalLaunch>::default(),
             WorkspaceStoredPlugin::<SavedTerminalProcess>::default(),
@@ -94,7 +108,6 @@ impl Plugin for TerminalPlugin {
             TerminalInputPlugin,
             super::pipe_pane::PipePanePlugin,
             super::paste_buffer::PasteBufferPlugin,
-            super::focus::FocusReportingPlugin,
             super::monitor::TerminalMonitorPlugin,
             crate::process_monitor::ProcessMonitorPlugin,
             super::loading::LoadingPlugin,
@@ -102,7 +115,8 @@ impl Plugin for TerminalPlugin {
             crate::snapshot::SnapshotPlugin,
             crate::theme::TerminalThemePlugin,
             crate::grid::TerminalGridPlugin,
-        ));
+        ))
+        .add_systems(Update, report_focus.after(ComputeFocusSet));
     }
 }
 
@@ -350,5 +364,47 @@ impl CopyModeInputState {
             1
         };
         vec![key; repeat as usize]
+    }
+}
+
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct FocusReportState(bool);
+
+fn report_focus(
+    focus: FocusedStack,
+    windows: Query<&Window, With<PrimaryWindow>>,
+    mut terminals: Query<
+        (
+            Entity,
+            &ProcessId,
+            &ChildOf,
+            &TerminalMode,
+            Option<&mut FocusReportState>,
+        ),
+        LiveTerminal,
+    >,
+    mut service_requests: MessageWriter<ServiceRequest>,
+    mut commands: Commands,
+) {
+    let window_focused = windows.iter().next().is_none_or(|window| window.focused);
+    for (entity, process_id, parent, mode, state) in &mut terminals {
+        let is_focused = window_focused && focus.stack == Some(parent.get());
+        match state {
+            Some(mut reported) => {
+                if reported.0 != is_focused {
+                    reported.0 = is_focused;
+                    if mode.focus_reporting {
+                        let seq: &[u8] = if is_focused { b"\x1b[I" } else { b"\x1b[O" };
+                        service_requests.write(ServiceRequest(ClientMessage::ProcessInput {
+                            process_id: *process_id,
+                            data: seq.to_vec(),
+                        }));
+                    }
+                }
+            }
+            None => {
+                commands.entity(entity).insert(FocusReportState(is_focused));
+            }
+        }
     }
 }

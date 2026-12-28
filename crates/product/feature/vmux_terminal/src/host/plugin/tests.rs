@@ -1,8 +1,14 @@
-use crate::settings::TerminalSettings;
+use bevy_app::{App, TaskPoolPlugin, Update};
+use bevy_ecs::hierarchy::ChildOf;
+use bevy_ecs::message::Messages;
 use bevy_input::keyboard::Key;
 use bevy_input::prelude::KeyCode;
 use vmux_api::input::{KeyModifiers, KeyStroke};
-use vmux_api::protocol::{CopyModeKey as K, ProcessId};
+use vmux_api::protocol::{ClientMessage, CopyModeKey as K, ProcessId};
+use vmux_contract::layout::stack::{ActiveStack, LocalActiveStackBundle, Stack};
+use vmux_transport::ServiceRequest;
+
+use crate::settings::TerminalSettings;
 
 use super::CopyModeBinding;
 use super::input::CopyModeKeyInput;
@@ -290,4 +296,69 @@ fn copy_mode_maps_block_selection_search_prompt_and_goto_line() {
         map_key_with_state(&mut copy_mode.input, &Key::Enter, false),
         Some(K::GotoLine(9))
     );
+}
+
+#[test]
+fn focus_reporting_sends_csi_i_and_csi_o_on_focus_transitions() {
+    let mut app = App::new();
+    app.add_plugins((TaskPoolPlugin::default(), bevy_time::TimePlugin))
+        .add_message::<ServiceRequest>()
+        .add_systems(Update, super::report_focus);
+    let stack_a = app.world_mut().spawn(Stack::default()).id();
+    let stack_b = app.world_mut().spawn(Stack::default()).id();
+    let pid_a = ProcessId::new();
+    let pid_b = ProcessId::new();
+    app.world_mut()
+        .spawn(LocalActiveStackBundle::from(ActiveStack {
+            stack: Some(stack_a),
+            ..Default::default()
+        }));
+    app.world_mut().spawn((
+        crate::Terminal,
+        pid_a,
+        TerminalMode {
+            mouse_capture: false,
+            copy_mode: false,
+            focus_reporting: true,
+        },
+        ChildOf(stack_a),
+    ));
+    app.world_mut().spawn((
+        crate::Terminal,
+        pid_b,
+        TerminalMode {
+            mouse_capture: false,
+            copy_mode: false,
+            focus_reporting: true,
+        },
+        ChildOf(stack_b),
+    ));
+    app.update();
+    let initial: Vec<_> = app
+        .world_mut()
+        .resource_mut::<Messages<ServiceRequest>>()
+        .drain()
+        .collect();
+    assert!(initial.is_empty());
+
+    let mut active = app.world_mut().query::<&mut ActiveStack>();
+    active.single_mut(app.world_mut()).unwrap().stack = Some(stack_b);
+    app.update();
+
+    let sent: Vec<_> = app
+        .world_mut()
+        .resource_mut::<Messages<ServiceRequest>>()
+        .drain()
+        .collect();
+    assert_eq!(sent.len(), 2);
+    assert!(sent.iter().any(|req| matches!(
+        &req.0,
+        ClientMessage::ProcessInput { process_id, data }
+        if *process_id == pid_a && data == b"\x1b[O"
+    )));
+    assert!(sent.iter().any(|req| matches!(
+        &req.0,
+        ClientMessage::ProcessInput { process_id, data }
+        if *process_id == pid_b && data == b"\x1b[I"
+    )));
 }

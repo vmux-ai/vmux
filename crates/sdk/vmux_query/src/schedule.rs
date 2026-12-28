@@ -3,11 +3,15 @@ use bevy_ecs::prelude::*;
 use vmux_ecs::{FrameSchedulePlugin, FrameSet};
 use vmux_job::JobSet;
 
+use crate::{CacheTagInvalidated, CacheTagRegistry, InvalidateTagRequest};
+
 pub(crate) struct QuerySchedulePlugin;
 
 impl Plugin for QuerySchedulePlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(FrameSchedulePlugin)
+            .add_message::<InvalidateTagRequest>()
+            .add_message::<CacheTagInvalidated>()
             .configure_sets(
                 Update,
                 (QuerySet::Invalidate, QuerySet::Dispatch)
@@ -21,7 +25,8 @@ impl Plugin for QuerySchedulePlugin {
                     .chain()
                     .in_set(FrameSet::Reconcile)
                     .after(JobSet::Collect),
-            );
+            )
+            .add_systems(Update, invalidate_tags.in_set(QuerySet::Invalidate));
     }
 }
 
@@ -32,6 +37,26 @@ pub enum QuerySet {
     Collect,
     Reconcile,
     Evict,
+}
+
+fn invalidate_tags(
+    mut requests: MessageReader<InvalidateTagRequest>,
+    mut registries: Query<&mut CacheTagRegistry>,
+    mut invalidated: MessageWriter<CacheTagInvalidated>,
+) {
+    for request in requests.read() {
+        let Ok(mut registry) = registries.get_mut(request.registry) else {
+            continue;
+        };
+        let entry = registry.generations.entry(request.tag.clone()).or_insert(0);
+        *entry = entry.saturating_add(1);
+        let generation = *entry;
+        invalidated.write(CacheTagInvalidated {
+            registry: request.registry,
+            tag: request.tag.clone(),
+            generation,
+        });
+    }
 }
 
 #[cfg(test)]
