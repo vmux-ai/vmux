@@ -5,12 +5,12 @@ use std::task::Waker;
 use bevy_app::{App, Plugin, PreUpdate, Update};
 use bevy_ecs::prelude::*;
 use vmux_channel::{ChannelReceiver, ChannelSender};
+use vmux_ecs::JobWake;
 
 pub use action::{MenuActionPlugin, Selected};
 #[cfg(feature = "menu-native")]
 pub use native::NativeMenuPlugin;
 pub use vmux_macro::menu;
-pub use wake::MenuWakePlugin;
 
 #[doc(hidden)]
 pub mod macro_support {
@@ -22,7 +22,6 @@ pub(crate) mod accelerator;
 mod action;
 #[cfg(feature = "menu-native")]
 pub(crate) mod native;
-mod wake;
 
 pub struct MenuPlugin;
 
@@ -39,7 +38,7 @@ impl Plugin for MenuPlugin {
                 Update,
                 (MenuSet::Forward, MenuSet::Dispatch, MenuSet::Cleanup).chain(),
             )
-            .add_systems(PreUpdate, sync_wake)
+            .add_systems(PreUpdate, (sync_job_wake, sync_wake))
             .add_systems(
                 Update,
                 (
@@ -232,6 +231,23 @@ impl Selection {
     pub fn new(entity: Entity) -> Self {
         Self(entity)
     }
+}
+
+fn sync_job_wake(
+    job_wake: Option<Res<JobWake>>,
+    menu_wake: Option<Res<MenuWake>>,
+    mut commands: Commands,
+) {
+    let Some(job_wake) = job_wake else {
+        return;
+    };
+    if menu_wake
+        .as_ref()
+        .is_some_and(|current| current.0.will_wake(&job_wake.0))
+    {
+        return;
+    }
+    commands.insert_resource(MenuWake(job_wake.0.clone()));
 }
 
 fn sync_wake(wake: Option<Res<MenuWake>>, sender: Res<EventSender>) {
@@ -430,5 +446,26 @@ mod tests {
             app.world().resource::<RecordedActions>().0,
             vec![SampleMenu::Open, SampleMenu::Quit]
         );
+    }
+
+    #[test]
+    fn mirrors_job_wake_into_menu_wake_and_updates_when_replaced() {
+        let mut app = App::new();
+        app.add_plugins(MenuPlugin);
+        app.update();
+        assert!(app.world().get_resource::<MenuWake>().is_none());
+
+        let first = WakeCounter::new();
+        app.insert_resource(JobWake(Waker::from(Arc::clone(&first))));
+        app.update();
+        app.world().resource::<MenuWake>().0.wake_by_ref();
+        assert_eq!(first.count(), 1);
+
+        let second = WakeCounter::new();
+        app.insert_resource(JobWake(Waker::from(Arc::clone(&second))));
+        app.update();
+        app.world().resource::<MenuWake>().0.wake_by_ref();
+        assert_eq!(first.count(), 1);
+        assert_eq!(second.count(), 1);
     }
 }

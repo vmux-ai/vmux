@@ -5,7 +5,8 @@ use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::{Commands, Entity, EntityEvent, IntoScheduleConfigs, Res};
 use serde::de::DeserializeOwned;
 
-use super::js_raw::{IpcEventRawChannel, drain_ipc_events};
+use super::IpcDrainSet;
+use super::js_raw::IpcEventRawChannel;
 
 #[derive(Debug, EntityEvent)]
 pub struct Receive<M: Sync + Send + 'static> {
@@ -39,7 +40,7 @@ pub struct JsEmitEventPlugin<E: DeserializeOwned>(PhantomData<E>);
 impl<E: DeserializeOwned + Send + Sync + 'static> Plugin for JsEmitEventPlugin<E> {
     fn build(&self, app: &mut App) {
         app.init_resource::<IpcEventRawChannel>()
-            .add_systems(Update, receive_events::<E>.after(drain_ipc_events));
+            .add_systems(Update, receive_events::<E>.after(IpcDrainSet));
     }
 }
 

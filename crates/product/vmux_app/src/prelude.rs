@@ -95,8 +95,6 @@ pub use vmux_store::{
 pub use vmux_terminal::TerminalPlugin;
 #[cfg(feature = "ui")]
 pub use vmux_ui::hooks::{send as send_ui_event, use_ui_state};
-#[cfg(all(feature = "window-native", not(target_os = "ios")))]
-pub use vmux_window::ReactiveWakePlugin;
 #[cfg(feature = "menu-native")]
 pub use vmux_window::menu::NativeMenuPlugin;
 #[cfg(feature = "menu")]
@@ -106,7 +104,6 @@ pub use vmux_window::menu::{
 };
 #[cfg(feature = "window")]
 pub use vmux_window::{
-    CloseWindowRequest, DisplayRelocationPlugin, HideAllWindowsRequest, HostWindow,
-    OpenWindowRequest, ReactiveWakePolicy, ShowAllWindowsRequest, WindowAppearance,
-    WindowHostConfig, WindowHostPlugin,
+    CloseWindowRequest, HideAllWindowsRequest, HostWindow, OpenWindowRequest, ReactiveWakePolicy,
+    ShowAllWindowsRequest, WindowAppearance, WindowHostConfig, WindowHostPlugin,
 };

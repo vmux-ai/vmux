@@ -252,7 +252,7 @@ fn desktop_preset_composes_window_ui_menu_query_store_clipboard_and_watch() {
 
     assert!(app.is_plugin_added::<DesktopPlugin>());
     assert!(app.is_plugin_added::<MenuPlugin>());
-    assert!(app.is_plugin_added::<vmux_sdk::window::DisplayRelocationPlugin>());
+    assert!(app.is_plugin_added::<WindowHostPlugin>());
     assert_eq!(
         app.world_mut()
             .query::<&WindowHostConfig>()

@@ -1,24 +1,12 @@
 use std::io;
 use std::path::Path;
 
-use bevy_app::{App, Plugin};
 use bevy_asset::io::Reader;
-use bevy_asset::{AssetApp, AssetLoader, Handle, LoadContext};
+use bevy_asset::{AssetLoader, Handle, LoadContext};
 use bevy_ecs::prelude::Component;
 use bevy_reflect::{Reflect, TypePath};
 
 use crate::core::prelude::CefResponse;
-
-pub(super) struct LocalSchemeAssetLoaderPlugin;
-
-impl Plugin for LocalSchemeAssetLoaderPlugin {
-    fn build(&self, app: &mut App) {
-        app.register_type::<CefResponse>()
-            .register_type::<CefResponseHandle>()
-            .init_asset::<CefResponse>()
-            .init_asset_loader::<CefResponseAssetLoader>();
-    }
-}
 
 #[derive(Component, Reflect, Debug, Clone)]
 #[reflect(Debug)]

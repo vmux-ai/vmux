@@ -87,16 +87,16 @@ pub(crate) struct NotificationBatch<'a, F> {
 pub(crate) struct PostedNotifications(pub(crate) ());
 
 #[cfg(feature = "relaunch")]
-pub(crate) struct RelaunchRequest<'a> {
-    pub(crate) exe: &'a Path,
-    pub(crate) profile: &'a str,
-    pub(crate) data_dir: Option<&'a str>,
-    pub(crate) dyld_library_path: Option<&'a str>,
+pub struct RelaunchRequest<'a> {
+    pub exe: &'a Path,
+    pub profile: &'a str,
+    pub data_dir: Option<&'a str>,
+    pub dyld_library_path: Option<&'a str>,
 }
 
 #[cfg(feature = "relaunch")]
 #[derive(Clone, Copy)]
-pub(crate) struct SpawnedRelaunch(pub(crate) ());
+pub struct SpawnedRelaunch(pub(crate) ());
 
 #[cfg(feature = "shutdown-signal")]
 pub(crate) struct ShutdownSignalRequest<F> {

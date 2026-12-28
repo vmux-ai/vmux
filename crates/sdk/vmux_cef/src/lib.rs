@@ -1,51 +1,5 @@
 #[cfg(feature = "browser-process")]
-use bevy_app::{App, AppExit, Last, Plugin, Update};
-#[cfg(feature = "browser-process")]
-use bevy_ecs::message::MessageReader;
-#[cfg(feature = "browser-process")]
-use bevy_ecs::prelude::{Changed, IntoScheduleConfigs, NonSend, NonSendMut, Query, Res};
-#[cfg(feature = "browser-process")]
-use bevy_ecs::schedule::common_conditions::{on_message, resource_changed};
-
-#[cfg(feature = "browser-process")]
-use crate::browser_process::browser_process_handler::EmbeddedConfigSync;
-#[cfg(feature = "browser-process")]
-use crate::browser_process::browsers::{
-    set_accept_language_list, set_color_scheme, update_browsers_embedded_config,
-};
-#[cfg(feature = "browser-process")]
-use crate::browser_process::permission_handler::{
-    PendingMediaPermissions, expire_pending_permissions_in, revoke_all_permissions_in,
-};
-#[cfg(feature = "browser-process")]
-use crate::cef_state::WebviewCefStatePlugin;
-#[cfg(feature = "browser-process")]
-use crate::common::{CustomSchemePlugin, MessageLoopPlugin, WebviewCoreComponentsPlugin};
-#[cfg(feature = "browser-process")]
-use crate::core::prelude::{
-    Browsers, CefAcceptLanguageList, CefColorScheme, CefDiskProfileEnvConfig, CefEmbeddedHosts,
-    CefEmbeddedPageEnvConfig, CefExtensions, CefSchemeRoute, CommandLineConfig,
-    compile_time_cef_embedded_scheme,
-};
-#[cfg(feature = "browser-process")]
-use crate::cursor_icon::SystemCursorIconPlugin;
-#[cfg(feature = "browser-process")]
-use crate::loading_state::WebviewLoadingStatePlugin;
-#[cfg(feature = "browser-process")]
-use crate::mute::AudioMutePlugin;
-#[cfg(feature = "browser-process")]
-use crate::navigation::NavigationPlugin;
-#[cfg(feature = "browser-process")]
-use crate::popup_state::WebviewPopupPlugin;
-#[cfg(feature = "browser-process")]
-use crate::prelude::{CefSystems, IpcPlugin, WebviewPlugin};
-#[cfg(feature = "browser-process")]
-use crate::renderer_state::WebviewRendererStatePlugin;
-#[cfg(feature = "browser-process")]
-use vmux_channel::ChannelSender;
-
-#[cfg(feature = "browser-process")]
-use crate::zoom::ZoomPlugin;
+pub use plugin::CefPlugin;
 
 #[cfg(feature = "browser-process")]
 mod browser_process;
@@ -61,10 +15,10 @@ mod embedded_page;
 mod loading_state;
 mod media_raw;
 #[cfg(feature = "browser-process")]
-mod mute;
-#[cfg(feature = "browser-process")]
 mod navigation;
 mod platform;
+#[cfg(feature = "browser-process")]
+mod plugin;
 #[cfg(feature = "browser-process")]
 mod popup_state;
 mod render_process;
@@ -77,8 +31,6 @@ mod v8;
 mod webview;
 #[cfg(feature = "browser-process")]
 mod webview_wake;
-#[cfg(feature = "browser-process")]
-mod zoom;
 
 pub mod core {
     pub mod prelude {
@@ -291,145 +243,3 @@ impl CefOsCryptKey {
 
 #[cfg(feature = "browser-process")]
 pub type CefOsCryptKeyProvider = fn() -> Result<CefOsCryptKey, String>;
-
-#[cfg(feature = "browser-process")]
-#[derive(Debug, Clone)]
-pub struct CefPlugin {
-    pub command_line_config: CommandLineConfig,
-    pub extensions: CefExtensions,
-    pub root_cache_path: Option<String>,
-    pub locale: String,
-    pub accept_language_list: String,
-    pub embedded_scheme: String,
-    pub embedded_hosts: CefEmbeddedHosts,
-    pub scheme_routes: Vec<CefSchemeRoute>,
-    pub bridge_origins: Vec<String>,
-    pub os_crypt_key_provider: Option<CefOsCryptKeyProvider>,
-}
-
-#[cfg(feature = "browser-process")]
-impl Default for CefPlugin {
-    fn default() -> Self {
-        Self {
-            command_line_config: CommandLineConfig::default(),
-            extensions: CefExtensions::default(),
-            root_cache_path: None,
-            locale: "en-US".to_string(),
-            accept_language_list: "en-US,en;q=0.9".to_string(),
-            embedded_scheme: compile_time_cef_embedded_scheme().to_string(),
-            embedded_hosts: CefEmbeddedHosts::default(),
-            scheme_routes: Vec::new(),
-            bridge_origins: Vec::new(),
-            os_crypt_key_provider: None,
-        }
-    }
-}
-
-#[cfg(feature = "browser-process")]
-impl Plugin for CefPlugin {
-    fn build(&self, app: &mut App) {
-        let embedded_config = CefEmbeddedPageEnvConfig::new(
-            self.embedded_scheme.clone(),
-            self.embedded_hosts.clone(),
-        )
-        .with_scheme_routes(self.scheme_routes.clone())
-        .with_bridge_origins(self.bridge_origins.clone());
-        let (embedded_config_tx, embedded_config_sync) =
-            EmbeddedConfigSync::pair(embedded_config.clone());
-        let permissions = PendingMediaPermissions::default();
-        app.insert_resource(embedded_config.clone())
-            .insert_non_send(embedded_config_tx)
-            .insert_non_send(permissions)
-            .insert_resource(CefDiskProfileEnvConfig(self.root_cache_path.clone()))
-            .add_plugins((
-                CustomSchemePlugin,
-                MessageLoopPlugin {
-                    config: self.command_line_config.clone(),
-                    extensions: self.extensions.clone(),
-                    root_cache_path: self.root_cache_path.clone(),
-                    locale: self.locale.clone(),
-                    accept_language_list: self.accept_language_list.clone(),
-                    os_crypt_key_provider: self.os_crypt_key_provider,
-                    embedded_page_config: embedded_config,
-                    embedded_config_sync,
-                },
-                WebviewCoreComponentsPlugin,
-                WebviewPlugin,
-                IpcPlugin,
-                SystemCursorIconPlugin,
-                WebviewLoadingStatePlugin,
-                WebviewCefStatePlugin,
-                WebviewPopupPlugin,
-                WebviewRendererStatePlugin,
-                NavigationPlugin,
-                ZoomPlugin,
-                AudioMutePlugin,
-            ))
-            .add_systems(
-                Update,
-                (
-                    sync_color_scheme.before(CefSystems::CreateAndResize),
-                    sync_accept_language.before(CefSystems::CreateAndResize),
-                    sync_embedded_page_config
-                        .before(CefSystems::CreateAndResize)
-                        .run_if(resource_changed::<CefEmbeddedPageEnvConfig>),
-                    expire_media_permissions,
-                ),
-            )
-            .add_systems(
-                Last,
-                revoke_permissions_on_exit
-                    .before(CefSystems::Shutdown)
-                    .run_if(on_message::<AppExit>),
-            );
-        app.world_mut().spawn((
-            CefAcceptLanguageList(self.accept_language_list.clone()),
-            CefColorScheme::default(),
-        ));
-    }
-}
-
-#[cfg(feature = "browser-process")]
-fn expire_media_permissions(permissions: NonSend<PendingMediaPermissions>) {
-    expire_pending_permissions_in(&permissions);
-}
-
-#[cfg(feature = "browser-process")]
-fn revoke_permissions_on_exit(
-    mut exits: MessageReader<AppExit>,
-    permissions: NonSend<PendingMediaPermissions>,
-) {
-    if exits.read().next().is_some() {
-        revoke_all_permissions_in(&permissions);
-    }
-}
-
-#[cfg(feature = "browser-process")]
-fn sync_color_scheme(
-    mut browsers: NonSendMut<Browsers>,
-    schemes: Query<&CefColorScheme, Changed<CefColorScheme>>,
-) {
-    if let Some(scheme) = schemes.iter().next() {
-        set_color_scheme(&mut browsers, scheme.0);
-    }
-}
-
-#[cfg(feature = "browser-process")]
-fn sync_accept_language(
-    mut browsers: NonSendMut<Browsers>,
-    languages: Query<&CefAcceptLanguageList, Changed<CefAcceptLanguageList>>,
-) {
-    if let Some(language) = languages.iter().next() {
-        set_accept_language_list(&mut browsers, &language.0);
-    }
-}
-
-#[cfg(feature = "browser-process")]
-fn sync_embedded_page_config(
-    browsers: NonSend<Browsers>,
-    sync_tx: NonSend<ChannelSender<CefEmbeddedPageEnvConfig>>,
-    config: Res<CefEmbeddedPageEnvConfig>,
-) {
-    update_browsers_embedded_config(&browsers, config.clone());
-    let _ = sync_tx.send(config.clone());
-}

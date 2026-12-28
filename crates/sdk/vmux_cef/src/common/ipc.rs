@@ -1,15 +1,21 @@
-use bevy_app::{App, Plugin};
+use bevy_app::{App, Plugin, Update};
+use bevy_ecs::message::MessageWriter;
+use bevy_ecs::prelude::{IntoScheduleConfigs, NonSend, On, Query, Res, ResMut, SystemSet, With};
+use bevy_log::warn;
+use vmux_api::UiEventPermissions;
+use vmux_api::page::UiPermissionQuery;
+use vmux_channel::ChannelSender;
 
-use bin_host_emit::BinHostEmitPlugin;
+use crate::core::prelude::{
+    BinIpcBlocked, BinIpcEpoch, BinIpcNavigationRevision, BinIpcSurfaceGeneration, Browsers,
+    emit_event_bytes, emit_event_raw_json,
+};
+
 pub use bin_host_emit::*;
-use dom_snapshot::DomSnapshotPlugin;
 pub use dom_snapshot::*;
-use history_swipe::HistorySwipeIpcPlugin;
 pub use history_swipe::*;
-use host_emit::HostEmitPlugin;
 pub use host_emit::*;
 pub use js_emit::*;
-use js_raw::IpcRawEventPlugin;
 pub use js_raw::*;
 use ui_event::BinIpcRawEventPlugin;
 pub use ui_event::*;
@@ -22,17 +28,103 @@ mod js_emit;
 mod js_raw;
 mod ui_event;
 
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct IpcDrainSet;
+
 pub struct IpcPlugin;
 
 impl Plugin for IpcPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins((
-            IpcRawEventPlugin,
-            HistorySwipeIpcPlugin,
-            HostEmitPlugin,
-            BinHostEmitPlugin,
-            BinIpcRawEventPlugin,
-            DomSnapshotPlugin,
-        ));
+        let (ipc_tx, ipc_rx) = ChannelSender::unbounded();
+        let (swipe_tx, swipe_rx) = ChannelSender::bounded(32);
+        let (snapshot_tx, snapshot_rx) = ChannelSender::unbounded();
+        app.insert_resource(IpcEventRawSender(ipc_tx))
+            .insert_resource(IpcEventRawReceiver(ipc_rx.0))
+            .init_resource::<IpcEventRawChannel>()
+            .insert_resource(HistorySwipeEventSender(swipe_tx))
+            .insert_resource(HistorySwipeEventReceiver(swipe_rx.0))
+            .insert_resource(SnapshotResultSender(snapshot_tx))
+            .insert_resource(SnapshotResultReceiver(snapshot_rx.0))
+            .register_type::<HostEmitEvent>()
+            .register_type::<BinHostEmitEvent>()
+            .add_message::<SnapshotResult>()
+            .add_plugins(BinIpcRawEventPlugin)
+            .add_observer(host_emit)
+            .add_observer(bin_host_emit)
+            .add_systems(
+                Update,
+                (drain_ipc_events.in_set(IpcDrainSet), drain_snapshot_results),
+            );
+    }
+}
+
+fn drain_ipc_events(receiver: ResMut<IpcEventRawReceiver>, mut buffer: ResMut<IpcEventRawChannel>) {
+    buffer.0.clear();
+    while let Some(event) = receiver.0.try_recv() {
+        buffer.0.push(event);
+    }
+}
+
+fn drain_snapshot_results(
+    receiver: Res<SnapshotResultReceiver>,
+    mut writer: MessageWriter<SnapshotResult>,
+) {
+    while let Some(raw) = receiver.0.try_recv() {
+        writer.write(SnapshotResult {
+            webview: raw.webview,
+            request_id: raw.request_id,
+            json: raw.json,
+        });
+    }
+}
+
+fn host_emit(trigger: On<HostEmitEvent>, browsers: NonSend<Browsers>) {
+    emit_event_raw_json(
+        &browsers,
+        &trigger.webview,
+        trigger.id.clone(),
+        &trigger.payload,
+    );
+}
+
+fn bin_host_emit(
+    trigger: On<BinHostEmitEvent>,
+    browsers: NonSend<Browsers>,
+    blocked: Query<(), With<BinIpcBlocked>>,
+    authority: Query<(
+        &BinIpcSurfaceGeneration,
+        &BinIpcNavigationRevision,
+        &BinIpcEpoch,
+    )>,
+    permissions: Query<&UiEventPermissions>,
+) {
+    if blocked.contains(trigger.webview()) {
+        return;
+    }
+    let Ok((surface_generation, navigation_revision, ipc_epoch)) = authority.get(trigger.webview())
+    else {
+        return;
+    };
+    if !trigger.matches_authority(surface_generation.0, navigation_revision.0, ipc_epoch.0) {
+        return;
+    }
+    let Some(page_url) = browsers.page_url(&trigger.webview()) else {
+        return;
+    };
+    if !UiPermissionQuery::new(&page_url, trigger.permission()).allowed_by(permissions.iter()) {
+        warn!(
+            "blocked binary host event {} for unexpected page URL {page_url}",
+            trigger.id()
+        );
+        return;
+    }
+    if emit_event_bytes(
+        &browsers,
+        &trigger.webview(),
+        trigger.id(),
+        trigger.payload(),
+        trigger.authority(),
+    ) {
+        trigger.mark_delivered();
     }
 }

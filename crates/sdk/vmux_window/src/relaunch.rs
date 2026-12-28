@@ -2,13 +2,9 @@ use std::env;
 use std::ffi::OsString;
 use std::path::Path;
 
-use bevy_app::{App, Plugin, Update};
-use bevy_ecs::error::{ContextExt, Result as EcsResult, ResultSeverityExt};
-use bevy_ecs::prelude::{
-    IntoScheduleConfigs, Message, MessageReader, MessageWriter, Res, Resource,
-};
+use bevy_ecs::prelude::{Message, Resource};
 
-use crate::platform::{RelaunchRequest, SpawnedRelaunch};
+pub use crate::platform::{RelaunchRequest, SpawnedRelaunch};
 
 #[derive(Resource, Clone, Debug, Default, PartialEq, Eq)]
 pub struct RelaunchEnvConfig {
@@ -16,7 +12,7 @@ pub struct RelaunchEnvConfig {
     pub dyld_library_path: Option<String>,
 }
 
-struct ProcessRelaunchEnv;
+pub struct ProcessRelaunchEnv;
 
 impl From<ProcessRelaunchEnv> for RelaunchEnvConfig {
     fn from(_: ProcessRelaunchEnv) -> Self {
@@ -29,20 +25,6 @@ impl From<ProcessRelaunchEnv> for RelaunchEnvConfig {
             }
         }
         config
-    }
-}
-
-#[derive(Default, Clone, Copy, Debug)]
-pub struct RelaunchPlugin;
-
-impl Plugin for RelaunchPlugin {
-    fn build(&self, app: &mut App) {
-        if !app.world().contains_resource::<RelaunchEnvConfig>() {
-            app.insert_resource(RelaunchEnvConfig::from(ProcessRelaunchEnv));
-        }
-        app.add_message::<RelaunchExeRequest>()
-            .add_message::<RelaunchExeSpawned>()
-            .add_systems(Update, spawn.in_set(RelaunchSet::Spawn));
     }
 }
 
@@ -146,40 +128,11 @@ impl From<UnixRelaunchSpec<'_>> for Vec<OsString> {
     }
 }
 
-fn spawn(
-    mut requests: MessageReader<RelaunchExeRequest>,
-    env_config: Res<RelaunchEnvConfig>,
-    mut spawned: MessageWriter<RelaunchExeSpawned>,
-) -> EcsResult {
-    let Some(request) = requests.read().last().cloned() else {
-        return Ok(());
-    };
-    let exe = env::current_exe()
-        .context("failed to spawn relauncher: current_exe() is unavailable")
-        .error()?;
-    SpawnedRelaunch::try_from(RelaunchRequest {
-        exe: &exe,
-        profile: &request.profile,
-        data_dir: env_config.data_dir.as_deref(),
-        dyld_library_path: env_config.dyld_library_path.as_deref(),
-    })
-    .with_context(|| {
-        format!(
-            "failed to spawn relauncher for profile '{}'",
-            request.profile
-        )
-    })
-    .error()?;
-    spawned.write(RelaunchExeSpawned {
-        profile: request.profile,
-        restarting: request.restarting,
-    });
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bevy_app::App;
+    use vmux_test::TestCorePlugins;
 
     fn plan(
         exe: &Path,
@@ -300,8 +253,10 @@ mod tests {
             dyld_library_path: Some("/tmp/injected-libs".to_string()),
         };
         let mut app = App::new();
-        app.insert_resource(expected.clone())
-            .add_plugins(RelaunchPlugin);
+        app.insert_resource(expected.clone()).add_plugins((
+            TestCorePlugins,
+            crate::WindowHostPlugin::headless("Relaunch"),
+        ));
         assert_eq!(app.world().resource::<RelaunchEnvConfig>(), &expected);
     }
 }

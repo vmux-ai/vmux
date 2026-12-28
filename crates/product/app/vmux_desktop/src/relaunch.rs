@@ -1,31 +1,38 @@
+use std::env;
+
 use bevy_app::prelude::*;
+use bevy_ecs::error::{ContextExt, Result as EcsResult, ResultSeverityExt};
 use bevy_ecs::prelude::*;
 use vmux_api::service::RelaunchRequest;
 use vmux_ecs::{UiEvent, UiIpcEventPlugin};
 use vmux_profile::ProfileSwitchRequested;
 use vmux_window::relaunch::{
-    RelaunchExeRequest, RelaunchExeSpawned, RelaunchPlugin as WindowRelaunchPlugin, RelaunchSet,
+    ProcessRelaunchEnv, RelaunchEnvConfig, RelaunchExeRequest, RelaunchExeSpawned,
+    RelaunchRequest as WindowRelaunchRequest, RelaunchSet, SpawnedRelaunch,
 };
 
 pub struct RelaunchPlugin;
 
 impl Plugin for RelaunchPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins((
-            WindowRelaunchPlugin,
-            UiIpcEventPlugin::<(RelaunchRequest,)>::default(),
-        ))
-        .add_message::<ProfileSwitchRequested>()
-        .add_message::<RelaunchApplication>()
-        .add_message::<LaunchProfile>()
-        .add_observer(restart_request)
-        .add_systems(
-            Update,
-            (request_profile_launch, relaunch, launch_profiles)
-                .chain()
-                .before(RelaunchSet::Spawn),
-        )
-        .add_systems(Update, complete.after(RelaunchSet::Spawn));
+        if !app.world().contains_resource::<RelaunchEnvConfig>() {
+            app.insert_resource(RelaunchEnvConfig::from(ProcessRelaunchEnv));
+        }
+        app.add_plugins(UiIpcEventPlugin::<(RelaunchRequest,)>::default())
+            .add_message::<RelaunchExeRequest>()
+            .add_message::<RelaunchExeSpawned>()
+            .add_message::<ProfileSwitchRequested>()
+            .add_message::<RelaunchApplication>()
+            .add_message::<LaunchProfile>()
+            .add_observer(restart_request)
+            .add_systems(
+                Update,
+                (request_profile_launch, relaunch, launch_profiles)
+                    .chain()
+                    .before(RelaunchSet::Spawn),
+            )
+            .add_systems(Update, spawn.in_set(RelaunchSet::Spawn))
+            .add_systems(Update, complete.after(RelaunchSet::Spawn));
     }
 }
 
@@ -60,6 +67,37 @@ fn launch_profiles(
         profile: profile.clone(),
         restarting: false,
     });
+}
+
+fn spawn(
+    mut requests: MessageReader<RelaunchExeRequest>,
+    env_config: Res<RelaunchEnvConfig>,
+    mut spawned: MessageWriter<RelaunchExeSpawned>,
+) -> EcsResult {
+    let Some(request) = requests.read().last().cloned() else {
+        return Ok(());
+    };
+    let exe = env::current_exe()
+        .context("failed to spawn relauncher: current_exe() is unavailable")
+        .error()?;
+    SpawnedRelaunch::try_from(WindowRelaunchRequest {
+        exe: &exe,
+        profile: &request.profile,
+        data_dir: env_config.data_dir.as_deref(),
+        dyld_library_path: env_config.dyld_library_path.as_deref(),
+    })
+    .with_context(|| {
+        format!(
+            "failed to spawn relauncher for profile '{}'",
+            request.profile
+        )
+    })
+    .error()?;
+    spawned.write(RelaunchExeSpawned {
+        profile: request.profile,
+        restarting: request.restarting,
+    });
+    Ok(())
 }
 
 fn complete(

@@ -1,19 +1,21 @@
 extern crate self as vmux_window;
 
 use std::collections::HashSet;
+#[cfg(feature = "relaunch")]
+use std::env;
 
 use bevy_app::{App, AppExit, Plugin, Startup, Update};
-use bevy_ecs::prelude::{
-    Commands, Component, Entity, IntoScheduleConfigs, Message, MessageReader, MessageWriter, Name,
-    Query, Single, With,
-};
-#[cfg(all(feature = "native", feature = "menu-native"))]
-use bevy_ecs::prelude::{Populated, Without};
+#[cfg(feature = "relaunch")]
+use bevy_ecs::error::{ContextExt, Result as EcsResult, ResultSeverityExt};
+use bevy_ecs::prelude::*;
 use bevy_ecs::schedule::ApplyDeferred;
+use bevy_math::{IRect, IVec2};
 use bevy_window::{
-    CompositeAlphaMode, ExitCondition, MonitorSelection, PrimaryWindow, Window, WindowPlugin,
-    WindowPosition, WindowResolution,
+    CompositeAlphaMode, ExitCondition, Monitor, MonitorSelection, PrimaryWindow, Window,
+    WindowPlugin, WindowPosition, WindowResolution,
 };
+#[cfg(feature = "winit")]
+use bevy_winit::WinitSettings;
 use vmux_ecs::{ShutdownPlugin, ShutdownRequest};
 
 #[cfg(feature = "native")]
@@ -38,15 +40,19 @@ pub use persistence::{
 };
 #[cfg(feature = "macos-glass")]
 pub use platform::macos_glass;
-pub use relocation::DisplayRelocationPlugin;
 #[cfg(feature = "shutdown-signal")]
 pub use shutdown_signal::ShutdownSignalPlugin;
-#[cfg(feature = "winit")]
-pub use wake::ReactiveWakePlugin;
 pub use wake::{ReactiveWakeMode, ReactiveWakePolicy, ReactiveWakeRequest};
 
 #[cfg(all(feature = "native", feature = "menu-native"))]
 use platform::{NativeMenuWindowHandle, NeedsNativeMenuWindow, PlatformQuery};
+#[cfg(feature = "relaunch")]
+use relaunch::{
+    ProcessRelaunchEnv, RelaunchEnvConfig, RelaunchExeRequest, RelaunchExeSpawned, RelaunchRequest,
+    RelaunchSet, SpawnedRelaunch,
+};
+#[cfg(feature = "winit")]
+use wake::ReactivePowerState;
 
 pub mod backdrop;
 #[cfg(feature = "diagnostics")]
@@ -80,7 +86,6 @@ pub mod persistence;
 mod platform;
 #[cfg(feature = "relaunch")]
 pub mod relaunch;
-mod relocation;
 #[cfg(feature = "shutdown-signal")]
 mod shutdown_signal;
 #[cfg(feature = "tray")]
@@ -220,46 +225,84 @@ impl WindowHostPlugin {
 impl Plugin for WindowHostPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(self.window_plugin());
+        #[cfg(feature = "winit")]
+        {
+            let initial = app
+                .world_mut()
+                .query::<&ReactiveWakePolicy>()
+                .iter(app.world())
+                .next()
+                .copied();
+            let initial = initial.unwrap_or_else(|| {
+                let policy = ReactiveWakePolicy::default();
+                app.world_mut()
+                    .spawn((Name::new("Reactive wake policy"), policy));
+                policy
+            });
+            if app
+                .world_mut()
+                .query::<&ReactivePowerState>()
+                .iter(app.world())
+                .next()
+                .is_none()
+            {
+                app.world_mut().spawn((
+                    Name::new("Reactive power state"),
+                    ReactivePowerState::default(),
+                ));
+            }
+            app.insert_resource(WinitSettings::from(ReactiveWakeRequest {
+                policy: initial,
+                mode: ReactiveWakeMode::FOREGROUND,
+            }))
+            .add_systems(Update, sync_power_mode);
+        }
         #[cfg(feature = "native")]
         if !self.config.headless {
             app.add_plugins((
-                ReactiveWakePlugin,
                 bevy_input::InputPlugin,
                 bevy_winit::WinitPlugin::default(),
                 vmux_runner::WinitWakePlugin,
             ));
         }
-        app.add_plugins(DisplayRelocationPlugin)
-            .add_message::<OpenWindowRequest>()
+        #[cfg(feature = "relaunch")]
+        {
+            if !app.world().contains_resource::<RelaunchEnvConfig>() {
+                app.insert_resource(RelaunchEnvConfig::from(ProcessRelaunchEnv));
+            }
+            app.add_message::<RelaunchExeRequest>()
+                .add_message::<RelaunchExeSpawned>()
+                .add_systems(Update, spawn_relaunch.in_set(RelaunchSet::Spawn));
+        }
+        app.add_message::<OpenWindowRequest>()
             .add_message::<CloseWindowRequest>()
             .add_message::<HideAllWindowsRequest>()
             .add_message::<ShowAllWindowsRequest>()
             .add_systems(Startup, mark_primary)
             .add_systems(
                 Update,
-                (open, close, ApplyDeferred, check_exit, hide_all, show_all).chain(),
+                (
+                    relocate,
+                    (open, close, ApplyDeferred, check_exit, hide_all, show_all).chain(),
+                ),
             );
-        let existing_config = app
-            .world_mut()
-            .query_filtered::<Entity, With<WindowHostConfig>>()
-            .iter(app.world())
-            .next();
-        if let Some(entity) = existing_config {
-            if let Some(mut config) = app.world_mut().get_mut::<WindowHostConfig>(entity) {
-                *config = self.config.clone();
-            }
+        let world = app.world_mut();
+        if let Some(mut config) = world
+            .query::<&mut WindowHostConfig>()
+            .iter_mut(world)
+            .next()
+        {
+            *config = self.config.clone();
         } else {
-            app.world_mut()
-                .spawn((Name::new("Window host config"), self.config.clone()));
+            world.spawn((Name::new("Window host config"), self.config.clone()));
         }
-        if app
-            .world_mut()
-            .query_filtered::<Entity, With<ClosedWindowsThisFrame>>()
-            .iter(app.world())
+        if world
+            .query::<&ClosedWindowsThisFrame>()
+            .iter(world)
             .next()
             .is_none()
         {
-            app.world_mut().spawn((
+            world.spawn((
                 Name::new("Closed windows this frame"),
                 ClosedWindowsThisFrame::default(),
             ));
@@ -386,6 +429,94 @@ fn show_all(mut requests: MessageReader<ShowAllWindowsRequest>, mut windows: Que
     for mut window in &mut windows {
         window.visible = true;
     }
+}
+
+fn relocate(
+    monitors_added: Query<(), Added<Monitor>>,
+    mut monitors_removed: RemovedComponents<Monitor>,
+    monitors: Query<&Monitor>,
+    mut windows: Query<&mut Window>,
+) {
+    let removed = !monitors_removed.is_empty();
+    monitors_removed.clear();
+    if (monitors_added.is_empty() && !removed) || monitors.is_empty() {
+        return;
+    }
+    let rects: Vec<IRect> = monitors
+        .iter()
+        .map(|m| {
+            let size = IVec2::new(m.physical_width as i32, m.physical_height as i32);
+            IRect::from_corners(m.physical_position, m.physical_position + size)
+        })
+        .collect();
+    for mut window in &mut windows {
+        let WindowPosition::At(pos) = window.position else {
+            continue;
+        };
+        let rect = IRect::from_corners(pos, pos + window.resolution.physical_size().as_ivec2());
+        if rects.iter().all(|m| m.intersect(rect).is_empty()) {
+            window.position = WindowPosition::Centered(MonitorSelection::Primary);
+        }
+    }
+}
+
+#[cfg(feature = "winit")]
+fn sync_power_mode(
+    policy: Single<Ref<ReactiveWakePolicy>>,
+    mut state: Single<&mut ReactivePowerState>,
+    mut settings: ResMut<WinitSettings>,
+    windows: Query<&Window>,
+) {
+    let mode = if windows.iter().all(|window| !window.visible) {
+        ReactiveWakeMode::Hidden
+    } else {
+        ReactiveWakeMode::FOREGROUND
+    };
+    if state.mode == Some(mode) && !policy.is_changed() {
+        return;
+    }
+    state.mode = Some(mode);
+    let next = WinitSettings::from(ReactiveWakeRequest {
+        policy: **policy,
+        mode,
+    });
+    if settings.focused_mode != next.focused_mode || settings.unfocused_mode != next.unfocused_mode
+    {
+        *settings = next;
+    }
+}
+
+#[cfg(feature = "relaunch")]
+fn spawn_relaunch(
+    mut requests: MessageReader<RelaunchExeRequest>,
+    env_config: Res<RelaunchEnvConfig>,
+    mut spawned: MessageWriter<RelaunchExeSpawned>,
+) -> EcsResult {
+    let Some(request) = requests.read().last().cloned() else {
+        return Ok(());
+    };
+    let exe = env::current_exe()
+        .context("failed to spawn relauncher: current_exe() is unavailable")
+        .error()?;
+    let req = RelaunchRequest {
+        exe: &exe,
+        profile: &request.profile,
+        data_dir: env_config.data_dir.as_deref(),
+        dyld_library_path: env_config.dyld_library_path.as_deref(),
+    };
+    SpawnedRelaunch::try_from(req)
+        .with_context(|| {
+            format!(
+                "failed to spawn relauncher for profile '{}'",
+                request.profile
+            )
+        })
+        .error()?;
+    spawned.write(RelaunchExeSpawned {
+        profile: request.profile,
+        restarting: request.restarting,
+    });
+    Ok(())
 }
 
 #[cfg(all(feature = "native", feature = "menu-native"))]
@@ -559,30 +690,71 @@ mod tests {
         assert!(!app.world().resource::<Messages<AppExit>>().is_empty());
     }
 
+    #[test]
+    fn relocates_offscreen_window_and_preserves_visible_window() {
+        let mut app = App::new();
+        app.add_plugins((TestCorePlugins, WindowHostPlugin::headless("Relocate")));
+        app.world_mut().spawn(Monitor {
+            name: None,
+            physical_position: IVec2::new(0, 0),
+            physical_width: 1920,
+            physical_height: 1080,
+            refresh_rate_millihertz: Some(60_000),
+            scale_factor: 1.0,
+            video_modes: Vec::new(),
+        });
+        let offscreen = app
+            .world_mut()
+            .spawn(Window {
+                position: WindowPosition::At(IVec2::new(3000, 100)),
+                resolution: (800, 600).into(),
+                ..Default::default()
+            })
+            .id();
+        let visible = app
+            .world_mut()
+            .spawn(Window {
+                position: WindowPosition::At(IVec2::new(100, 100)),
+                resolution: (800, 600).into(),
+                ..Default::default()
+            })
+            .id();
+        app.update();
+
+        assert_eq!(
+            app.world().get::<Window>(offscreen).unwrap().position,
+            WindowPosition::Centered(MonitorSelection::Primary)
+        );
+        assert_eq!(
+            app.world().get::<Window>(visible).unwrap().position,
+            WindowPosition::At(IVec2::new(100, 100))
+        );
+    }
+
     #[cfg(feature = "native")]
     #[test]
     fn window_host_never_uses_continuous_update_mode() {
         let policy = ReactiveWakePolicy::default();
         for settings in [
-            bevy_winit::WinitSettings::from(ReactiveWakeRequest {
+            WinitSettings::from(ReactiveWakeRequest {
                 policy,
                 mode: ReactiveWakeMode::FOREGROUND,
             }),
-            bevy_winit::WinitSettings::from(ReactiveWakeRequest {
+            WinitSettings::from(ReactiveWakeRequest {
                 policy,
                 mode: ReactiveWakeMode::Foreground {
                     live_resize: true,
                     pointer_inside_windowed_page: false,
                 },
             }),
-            bevy_winit::WinitSettings::from(ReactiveWakeRequest {
+            WinitSettings::from(ReactiveWakeRequest {
                 policy,
                 mode: ReactiveWakeMode::Foreground {
                     live_resize: false,
                     pointer_inside_windowed_page: true,
                 },
             }),
-            bevy_winit::WinitSettings::from(ReactiveWakeRequest {
+            WinitSettings::from(ReactiveWakeRequest {
                 policy,
                 mode: ReactiveWakeMode::Hidden,
             }),
