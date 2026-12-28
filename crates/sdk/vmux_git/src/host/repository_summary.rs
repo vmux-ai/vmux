@@ -9,7 +9,7 @@ use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, TimePlugin};
 use vmux_ecs::{JobWake, UiEvent, UiPlugin};
 
 use super::repository::RepositorySnapshot;
-use super::runtime::{GitRuntime, GitTask};
+use super::runtime::{GitTask, Runtime};
 use crate::event::{
     RepositorySummary, RepositorySummaryRequest, RepositorySummaryResult, RepositorySummaryUiState,
 };
@@ -22,7 +22,7 @@ pub(super) struct SummaryPlugin;
 
 impl Plugin for SummaryPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<GitRuntime>()
+        app.init_resource::<Runtime>()
             .add_plugins(DeadlinePlugin::<SummaryRefreshDeadline>::default())
             .add_plugins(vmux_ecs::UiStatePlugin::<RepositorySummaryUiState>::default())
             .add_plugins(UiPlugin::events::<RepositorySummaryRequest>())
@@ -111,7 +111,7 @@ fn start(
         Has<SummaryTask>,
         Has<Deadline<SummaryRefreshDeadline>>,
     )>,
-    runtime: Res<GitRuntime>,
+    runtime: Res<Runtime>,
     clock: Option<Res<Clock>>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,

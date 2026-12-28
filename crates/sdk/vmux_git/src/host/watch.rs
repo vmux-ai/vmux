@@ -10,7 +10,7 @@ use vmux_ecs::watch::{FileWatchPlugin, FileWatchSet};
 use vmux_path::PathIdentity;
 
 use super::GitUpdateSet;
-use super::runtime::GitRuntime;
+use super::runtime::Runtime;
 use deadline::{RepoInfoMaintenanceDeadline, SubscriptionDeadline, SubscriptionRetryDeadline};
 pub use info::RepoInfoCache;
 use info_maintenance::RepoInfoPlugin;
@@ -40,7 +40,7 @@ impl Plugin for WatchPlugin {
             DeadlinePlugin::<SubscriptionRetryDeadline>::default(),
             DeadlinePlugin::<RepoInfoMaintenanceDeadline>::default(),
         ))
-        .init_resource::<GitRuntime>()
+        .init_resource::<Runtime>()
         .add_systems(Startup, (initialize, spawn_repo_info_cache))
         .add_systems(Update, sync_wake.before(WatchPhaseSet::Events))
         .configure_sets(
@@ -265,7 +265,7 @@ impl GitWatch {
         entity: Entity,
         path: &Path,
     ) -> Result<PathBuf, super::repository::GitError> {
-        let repository = super::repository::GitRepository::discover(path)?;
+        let repository = super::repository::Repository::discover(path)?;
         let prepared = GitWatchSubscription::read(&repository.0)?;
         self.subscribe_file(entity, path, prepared)
     }

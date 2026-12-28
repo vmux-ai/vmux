@@ -2,7 +2,7 @@ use std::path::Path;
 
 use serde_json::Value;
 
-use crate::review::GitReviewRemoteComment;
+use crate::review::ReviewRemoteComment;
 
 use vmux_job::blocking::CancelToken;
 
@@ -13,7 +13,7 @@ pub(super) struct SyncedGitHubPr {
     pub(super) title: String,
     pub(super) url: String,
     pub(super) state: String,
-    pub(super) comments: Vec<GitReviewRemoteComment>,
+    pub(super) comments: Vec<ReviewRemoteComment>,
 }
 
 pub(super) struct GitHubPrSync<'a>(pub(super) &'a Path);
@@ -59,9 +59,7 @@ impl GitHubPrSync<'_> {
         ))
     }
 
-    pub(super) fn parse_review_comments(
-        bytes: &[u8],
-    ) -> Result<Vec<GitReviewRemoteComment>, String> {
+    pub(super) fn parse_review_comments(bytes: &[u8]) -> Result<Vec<ReviewRemoteComment>, String> {
         if bytes.iter().all(u8::is_ascii_whitespace) {
             return Ok(Vec::new());
         }
@@ -89,7 +87,7 @@ impl GitHubPrSync<'_> {
                 } else {
                     "RIGHT"
                 };
-                out.push(GitReviewRemoteComment {
+                out.push(ReviewRemoteComment {
                     id: entry.get("id").and_then(Value::as_u64).unwrap_or(0),
                     author: entry
                         .get("user")

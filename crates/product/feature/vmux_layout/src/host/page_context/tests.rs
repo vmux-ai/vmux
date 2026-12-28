@@ -8,7 +8,7 @@ use vmux_git::worktree;
 
 use vmux_ecs::page::{PageActivated, PageReady};
 use vmux_ecs::{OperationError, PageMetadata, UiStateWrite};
-use vmux_git::state::{GitPageContext, GitUiState};
+use vmux_git::state::{PageContext, RepositoryUiState};
 use vmux_git::worktree::CheckoutInfo;
 use vmux_test::{TestCorePlugins, TestDriver, TestTempDir};
 
@@ -22,18 +22,24 @@ use super::*;
 use crate::tab::{TabWorkspace, TabWorktree};
 
 #[derive(Resource, Default)]
-struct ContextWrites(Vec<GitPageContext>);
+struct ContextWrites(Vec<PageContext>);
 
 #[derive(Resource, Default)]
 struct WorkspaceWrites(Vec<Entity>, Vec<String>);
 
-fn capture_context(trigger: On<UiStateWrite<GitUiState>>, mut writes: ResMut<ContextWrites>) {
+fn capture_context(
+    trigger: On<UiStateWrite<RepositoryUiState>>,
+    mut writes: ResMut<ContextWrites>,
+) {
     if let Some(context) = &trigger.event().update.context {
         writes.0.push(context.clone());
     }
 }
 
-fn capture_workspace(trigger: On<UiStateWrite<GitUiState>>, mut writes: ResMut<WorkspaceWrites>) {
+fn capture_workspace(
+    trigger: On<UiStateWrite<RepositoryUiState>>,
+    mut writes: ResMut<WorkspaceWrites>,
+) {
     if let Some(workspace) = &trigger.event().update.workspace {
         writes.0.push(trigger.event().webview);
         writes.1.push(workspace.error.clone());

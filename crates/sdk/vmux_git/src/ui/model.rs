@@ -2,7 +2,7 @@ use std::path::Path;
 
 use vmux_ui::i18n::translate;
 
-use crate::event::{FileStatus, GitBranchFileEntry, GitFileEntry, GitPathChange};
+use crate::event::{FileStatus, PathChange};
 
 pub(super) struct FileStatusBadge {
     pub(super) label: String,
@@ -52,26 +52,31 @@ impl From<FileStatus> for FileStatusBadge {
     }
 }
 
-impl GitFileEntry {
-    pub(super) fn absolute_path(&self, root: &str) -> String {
-        if root.is_empty() || self.path.is_empty() {
-            return String::new();
+pub(super) struct FileEntryPath<'a> {
+    pub(super) name: &'a str,
+    pub(super) parent: &'a str,
+}
+
+impl<'a> From<&'a str> for FileEntryPath<'a> {
+    fn from(path: &'a str) -> Self {
+        match path.rsplit_once('/') {
+            Some((parent, name)) => Self { name, parent },
+            None => Self {
+                name: path,
+                parent: "",
+            },
         }
-        Path::new(root)
-            .join(&self.path)
-            .to_string_lossy()
-            .to_string()
     }
+}
 
-    pub(super) fn name(&self) -> &str {
-        self.path.rsplit('/').next().unwrap_or(&self.path)
-    }
+pub(super) struct AbsoluteEntryPath(pub(super) String);
 
-    pub(super) fn parent(&self) -> &str {
-        self.path
-            .rsplit_once('/')
-            .map(|(parent, _)| parent)
-            .unwrap_or("")
+impl From<(&str, &str)> for AbsoluteEntryPath {
+    fn from((root, path): (&str, &str)) -> Self {
+        if root.is_empty() || path.is_empty() {
+            return Self(String::new());
+        }
+        Self(Path::new(root).join(path).to_string_lossy().into_owned())
     }
 }
 
@@ -80,43 +85,37 @@ pub(super) struct PathChangeBadge {
     pub(super) class: &'static str,
 }
 
-impl From<GitPathChange> for PathChangeBadge {
-    fn from(change: GitPathChange) -> Self {
+impl From<PathChange> for PathChangeBadge {
+    fn from(change: PathChange) -> Self {
         match change {
-            GitPathChange::Added => Self {
+            PathChange::Added => Self {
                 code: "A",
                 class: "text-success",
             },
-            GitPathChange::Modified => Self {
+            PathChange::Modified => Self {
                 code: "M",
                 class: "text-warning",
             },
-            GitPathChange::Deleted => Self {
+            PathChange::Deleted => Self {
                 code: "D",
                 class: "text-destructive",
             },
-            GitPathChange::Renamed => Self {
+            PathChange::Renamed => Self {
                 code: "R",
                 class: "text-warning",
             },
-            GitPathChange::Copied => Self {
+            PathChange::Copied => Self {
                 code: "C",
                 class: "text-success",
             },
-            GitPathChange::TypeChanged => Self {
+            PathChange::TypeChanged => Self {
                 code: "T",
                 class: "text-warning",
             },
-            GitPathChange::Unmerged => Self {
+            PathChange::Unmerged => Self {
                 code: "!",
                 class: "text-destructive",
             },
         }
-    }
-}
-
-impl GitBranchFileEntry {
-    pub(super) fn name(&self) -> &str {
-        self.path.rsplit('/').next().unwrap_or(&self.path)
     }
 }

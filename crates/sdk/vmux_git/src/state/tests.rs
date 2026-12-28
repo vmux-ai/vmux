@@ -3,14 +3,14 @@ use vmux_api::ProjectRow;
 
 #[test]
 fn repository_selection_replaces_stale_content_immediately() {
-    let mut state = GitUiState::default();
+    let mut state = RepositoryUiState::default();
     state.snapshot.repository = Some(repository_with_branches());
-    state.snapshot.branch_files = vec![GitBranchFileEntry {
+    state.snapshot.branch_files = vec![BranchFileEntry {
         path: "old.rs".into(),
         path_bytes: b"old.rs".to_vec(),
         previous_path: None,
         previous_path_bytes: None,
-        change: crate::event::GitPathChange::Modified,
+        change: crate::event::PathChange::Modified,
     }];
     state.snapshot.diff_viewport = Some(GitDiffViewport {
         generation: 1,
@@ -22,7 +22,7 @@ fn repository_selection_replaces_stale_content_immediately() {
         markers: Vec::new(),
         error: String::new(),
     });
-    let mut request = crate::event::GitRepositoryRequest::project(
+    let mut request = crate::event::RepositoryRequest::project(
         "/tmp/next".into(),
         "next".into(),
         "feature".into(),
@@ -30,7 +30,7 @@ fn repository_selection_replaces_stale_content_immediately() {
     request.request_id = 7;
 
     state.snapshot.begin_repository(&request);
-    state.controller = GitPageControllerState::for_repository(request.branch.clone());
+    state.controller = PageControllerState::for_repository(request.branch.clone());
     state.diff_updates.clear();
 
     let repository = state.snapshot.repository.as_ref().unwrap();
@@ -46,10 +46,10 @@ fn repository_selection_replaces_stale_content_immediately() {
 
 #[test]
 fn repository_projection_discards_stale_diff_updates() {
-    let mut state = GitUiState::default();
+    let mut state = RepositoryUiState::default();
     state.snapshot.workspace = "/tmp/old".into();
     state.snapshot.repository_request_id = 4;
-    state.diff_updates.push(GitDiffAppend {
+    state.diff_updates.push(DiffAppend {
         viewport: GitDiffViewport {
             generation: 1,
             revision: 1,
@@ -63,11 +63,11 @@ fn repository_projection_discards_stale_diff_updates() {
         rows_from: 0,
         rows: vec![GitDiffRow::Line(0)],
     });
-    state.selection_reveal = Some(GitSelectionReveal {
+    state.selection_reveal = Some(SelectionReveal {
         id: "old.rs".into(),
         revision: 2,
     });
-    let snapshot = GitPageSnapshot {
+    let snapshot = PageSnapshot {
         workspace: "/tmp/next".into(),
         repository_request_id: 5,
         ..Default::default()
@@ -75,7 +75,7 @@ fn repository_projection_discards_stale_diff_updates() {
 
     vmux_api::UiStateProjection::apply(
         &mut state,
-        GitUiStatePatch {
+        RepositoryUiStatePatch {
             snapshot: Some(Box::new(snapshot)),
             ..Default::default()
         },
@@ -87,19 +87,19 @@ fn repository_projection_discards_stale_diff_updates() {
 
 #[test]
 fn catalog_patch_appends_without_replacing_the_snapshot() {
-    let mut state = GitUiState::default();
+    let mut state = RepositoryUiState::default();
     state.snapshot.repository = Some(repository_with_branches());
     state.snapshot.diff_loading = true;
     let mut branch = state.snapshot.repository.as_ref().unwrap().branches[1].clone();
     branch.name = "release".to_string();
     vmux_api::UiStateProjection::apply(
         &mut state,
-        GitUiStatePatch {
-            catalog: Some(Box::new(GitCatalogPatch {
+        RepositoryUiStatePatch {
+            catalog: Some(Box::new(CatalogPatch {
                 catalog: GitCatalog::LocalBranches,
                 offset: 2,
-                entries: Some(GitCatalogEntries::LocalBranches(vec![branch])),
-                progress: GitCatalogProgress {
+                entries: Some(CatalogEntries::LocalBranches(vec![branch])),
+                progress: CatalogProgress {
                     initialized: true,
                     loaded: true,
                     ..Default::default()
@@ -127,20 +127,20 @@ fn catalog_patch_appends_without_replacing_the_snapshot() {
 
 #[test]
 fn branch_file_patch_replaces_then_appends_pages() {
-    let mut state = GitUiState::default();
-    let file = |path: &str| GitBranchFileEntry {
+    let mut state = RepositoryUiState::default();
+    let file = |path: &str| BranchFileEntry {
         path: path.to_string(),
         path_bytes: path.as_bytes().to_vec(),
         previous_path: None,
         previous_path_bytes: None,
-        change: crate::event::GitPathChange::Modified,
+        change: crate::event::PathChange::Modified,
     };
     for patch in [
-        GitBranchFilesPatch {
+        BranchFilesPatch {
             reference: "feature".to_string(),
             base_ref: Some("main".to_string()),
             diff_paths: Some(vec!["a.rs".to_string(), "b.rs".to_string()]),
-            page: Some(GitBranchFilesPagePatch {
+            page: Some(BranchFilesPagePatch {
                 offset: 0,
                 files: vec![file("a.rs")],
                 total: 2,
@@ -150,11 +150,11 @@ fn branch_file_patch_replaces_then_appends_pages() {
             loading: false,
             error: String::new(),
         },
-        GitBranchFilesPatch {
+        BranchFilesPatch {
             reference: "feature".to_string(),
             base_ref: None,
             diff_paths: None,
-            page: Some(GitBranchFilesPagePatch {
+            page: Some(BranchFilesPagePatch {
                 offset: 1,
                 files: vec![file("b.rs")],
                 total: 2,
@@ -167,7 +167,7 @@ fn branch_file_patch_replaces_then_appends_pages() {
     ] {
         vmux_api::UiStateProjection::apply(
             &mut state,
-            GitUiStatePatch {
+            RepositoryUiStatePatch {
                 branch_files: Some(Box::new(patch)),
                 ..Default::default()
             },
@@ -188,8 +188,8 @@ fn branch_file_patch_replaces_then_appends_pages() {
     assert!(state.snapshot.diff_loading);
 }
 
-fn repository_with_branches() -> GitRepositorySnapshot {
-    GitRepositorySnapshot {
+fn repository_with_branches() -> RepositorySnapshot {
+    RepositorySnapshot {
         path: "/tmp/repo".to_string(),
         repo_root: "/tmp/repo".to_string(),
         repo_name: "repo".to_string(),
@@ -202,7 +202,7 @@ fn repository_with_branches() -> GitRepositorySnapshot {
         files: Vec::new(),
         commits: Vec::new(),
         branches: vec![
-            crate::event::GitBranchEntry {
+            crate::event::BranchEntry {
                 name: "main".to_string(),
                 current: true,
                 upstream: "origin/main".to_string(),
@@ -214,7 +214,7 @@ fn repository_with_branches() -> GitRepositorySnapshot {
                 insertions: 0,
                 deletions: 0,
             },
-            crate::event::GitBranchEntry {
+            crate::event::BranchEntry {
                 name: "feature".to_string(),
                 current: false,
                 upstream: "origin/feature".to_string(),
@@ -245,20 +245,20 @@ fn diff_line(number: u32) -> crate::event::DiffLine {
 
 #[test]
 fn snapshot_round_trips_through_ui_state() {
-    let event = <GitUiState as vmux_api::UiState>::from_updates(
+    let event = <RepositoryUiState as vmux_api::UiState>::from_updates(
         None,
         vec![
-            GitPageContext {
+            PageContext {
                 working_directory: "/tmp".to_string(),
                 page_url: "repo://tmp/repo".to_string(),
             }
             .into(),
-            GitPageSnapshot {
+            PageSnapshot {
                 workspace: "/tmp/repo".to_string(),
                 ..Default::default()
             }
             .into(),
-            GitProjects {
+            Projects {
                 rows: vec![ProjectRow {
                     path: "/tmp/repo".to_string(),
                     label: "repo".to_string(),
@@ -269,7 +269,7 @@ fn snapshot_round_trips_through_ui_state() {
         ],
     );
     let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&event).unwrap();
-    let decoded = rkyv::from_bytes::<GitUiState, rkyv::rancor::Error>(&bytes).unwrap();
+    let decoded = rkyv::from_bytes::<RepositoryUiState, rkyv::rancor::Error>(&bytes).unwrap();
 
     assert_eq!(
         decoded
@@ -284,7 +284,7 @@ fn snapshot_round_trips_through_ui_state() {
 
 #[test]
 fn diff_pages_append_without_discarding_loaded_lines() {
-    let mut snapshot = GitPageSnapshot {
+    let mut snapshot = PageSnapshot {
         diff_viewport: Some(GitDiffViewport {
             generation: 3,
             revision: 1,
@@ -320,7 +320,7 @@ fn incremental_diff_projection_matches_full_projection() {
     lines[20].kind = DiffKind::Add;
     lines[68].kind = DiffKind::Remove;
     lines[94].kind = DiffKind::Add;
-    let mut snapshot = GitPageSnapshot {
+    let mut snapshot = PageSnapshot {
         diff_viewport: Some(GitDiffViewport {
             generation: 5,
             revision: 1,
@@ -333,7 +333,7 @@ fn incremental_diff_projection_matches_full_projection() {
         }),
         ..Default::default()
     };
-    snapshot.project_diff_rows(&[], GitPageSnapshot::DIFF_CONTEXT_LINES);
+    snapshot.project_diff_rows(&[], PageSnapshot::DIFF_CONTEXT_LINES);
 
     let update = snapshot
         .append_diff_patch(
@@ -350,11 +350,11 @@ fn incremental_diff_projection_matches_full_projection() {
             &[],
         )
         .unwrap();
-    let mut expected = GitPageSnapshot {
+    let mut expected = PageSnapshot {
         diff_viewport: snapshot.diff_viewport.clone(),
         ..Default::default()
     };
-    expected.project_diff_rows(&[], GitPageSnapshot::DIFF_CONTEXT_LINES);
+    expected.project_diff_rows(&[], PageSnapshot::DIFF_CONTEXT_LINES);
 
     assert_eq!(snapshot.diff_rows, expected.diff_rows);
     assert!(update.rows.len() < expected.diff_rows.len());
@@ -362,7 +362,7 @@ fn incremental_diff_projection_matches_full_projection() {
 
 #[test]
 fn diff_append_update_stays_bounded() {
-    let first = GitPageSnapshot {
+    let first = PageSnapshot {
         diff_loading: true,
         diff_viewport: Some(GitDiffViewport {
             generation: 3,
@@ -376,11 +376,11 @@ fn diff_append_update_stays_bounded() {
         }),
         ..Default::default()
     };
-    let event = <GitUiState as vmux_api::UiState>::from_updates(
+    let event = <RepositoryUiState as vmux_api::UiState>::from_updates(
         None,
         vec![
             first.into(),
-            GitDiffAppend {
+            DiffAppend {
                 viewport: GitDiffViewport {
                     generation: 3,
                     revision: 2,
@@ -398,7 +398,7 @@ fn diff_append_update_stays_bounded() {
         ],
     );
     let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&event).unwrap();
-    let decoded = rkyv::from_bytes::<GitUiState, rkyv::rancor::Error>(&bytes).unwrap();
+    let decoded = rkyv::from_bytes::<RepositoryUiState, rkyv::rancor::Error>(&bytes).unwrap();
 
     assert!(decoded.snapshot.diff_loading);
     assert_eq!(decoded.snapshot.diff_viewport.unwrap().lines.len(), 2);
@@ -410,7 +410,7 @@ fn diff_append_update_stays_bounded() {
 
 #[test]
 fn diff_append_batch_preserves_every_update() {
-    let first = GitPageSnapshot {
+    let first = PageSnapshot {
         diff_loading: true,
         diff_viewport: Some(GitDiffViewport {
             generation: 4,
@@ -425,11 +425,11 @@ fn diff_append_batch_preserves_every_update() {
         diff_rows: vec![GitDiffRow::Line(0)],
         ..Default::default()
     };
-    let event = <GitUiState as vmux_api::UiState>::from_updates(
+    let event = <RepositoryUiState as vmux_api::UiState>::from_updates(
         None,
         vec![
             first.into(),
-            GitDiffAppend {
+            DiffAppend {
                 viewport: GitDiffViewport {
                     generation: 3,
                     revision: 2,
@@ -444,7 +444,7 @@ fn diff_append_batch_preserves_every_update() {
                 rows: vec![GitDiffRow::Line(3)],
             }
             .into(),
-            GitDiffAppend {
+            DiffAppend {
                 viewport: GitDiffViewport {
                     generation: 4,
                     revision: 2,
@@ -462,7 +462,7 @@ fn diff_append_batch_preserves_every_update() {
         ],
     );
     let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&event).unwrap();
-    let decoded = rkyv::from_bytes::<GitUiState, rkyv::rancor::Error>(&bytes).unwrap();
+    let decoded = rkyv::from_bytes::<RepositoryUiState, rkyv::rancor::Error>(&bytes).unwrap();
 
     assert!(decoded.snapshot.diff_loading);
     assert_eq!(decoded.snapshot.diff_viewport.unwrap().lines.len(), 2);

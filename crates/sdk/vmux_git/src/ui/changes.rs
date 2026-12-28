@@ -11,9 +11,9 @@ use vmux_ui::i18n::{TranslationValue, translate, translate_with};
 use vmux_ui::icon::{LineIcon, LineIconView};
 
 use crate::event::*;
-use crate::state::{GitOperationEligibility, GitPanel};
+use crate::state::{OperationEligibility, Panel};
 
-use super::model::FileStatusBadge;
+use super::model::{AbsoluteEntryPath, FileEntryPath, FileStatusBadge};
 use super::operation::HeaderOperationButton;
 
 const SECTION_HEADER_HEIGHT: f64 = 32.0;
@@ -28,7 +28,7 @@ enum ChangeListRow {
     },
     File {
         row_index: usize,
-        entry: GitFileEntry,
+        entry: FileEntry,
         staged_view: bool,
     },
 }
@@ -42,8 +42,8 @@ struct ChangeListModel {
     has_unstaged: bool,
 }
 
-impl From<(&[GitFileEntry], &[u8])> for ChangeListModel {
-    fn from((files, selected_path_bytes): (&[GitFileEntry], &[u8])) -> Self {
+impl From<(&[FileEntry], &[u8])> for ChangeListModel {
+    fn from((files, selected_path_bytes): (&[FileEntry], &[u8])) -> Self {
         let mut staged = Vec::new();
         let mut unstaged = Vec::new();
         for (index, entry) in files.iter().enumerate() {
@@ -78,7 +78,7 @@ impl From<(&[GitFileEntry], &[u8])> for ChangeListModel {
                 if entry.path_bytes == selected_path_bytes && pinned_indices.is_empty() {
                     pinned_indices.push(rows.len());
                 }
-                let height = if entry.parent().is_empty() {
+                let height = if FileEntryPath::from(entry.path.as_str()).parent.is_empty() {
                     FILE_ROW_COMPACT_HEIGHT
                 } else {
                     FILE_ROW_SUBTITLE_HEIGHT
@@ -104,12 +104,12 @@ impl From<(&[GitFileEntry], &[u8])> for ChangeListModel {
 
 #[component]
 pub(super) fn ChangesCard(
-    repository: GitRepositorySnapshot,
+    repository: RepositorySnapshot,
     selected_path_bytes: Vec<u8>,
     confirm_discard: Vec<u8>,
     commit_message: String,
     commit_pending: String,
-    operations: GitOperationEligibility,
+    operations: OperationEligibility,
 ) -> Element {
     let ChangeListModel {
         rows,
@@ -206,7 +206,7 @@ fn FileSectionHeader(title: String, total: usize) -> Element {
 fn FileOperationsBar(
     repo_root: String,
     has_unstaged: bool,
-    operations: GitOperationEligibility,
+    operations: OperationEligibility,
 ) -> Element {
     rsx! {
         div { class: "flex shrink-0 items-center gap-0.5",
@@ -220,7 +220,7 @@ fn FileOperationsBar(
                     onpress: {
                         let repo_root = repo_root.clone();
                         move |_| {
-                            let _ = send(&GitStageAllRequest { path: repo_root.clone() });
+                            let _ = send(&StageAllRequest { path: repo_root.clone() });
                         }
                     },
                 }
@@ -233,7 +233,7 @@ fn FileOperationsBar(
                 danger: false,
                 onpress: {
                     let repo_root = repo_root.clone();
-                    move |_| GitOperation::StashPush.send(repo_root.clone())
+                    move |_| Operation::StashPush.send(repo_root.clone())
                 },
             }
             HeaderOperationButton {
@@ -244,7 +244,7 @@ fn FileOperationsBar(
                 danger: false,
                 onpress: {
                     let repo_root = repo_root.clone();
-                    move |_| GitOperation::Amend.send(repo_root.clone())
+                    move |_| Operation::Amend.send(repo_root.clone())
                 },
             }
         }
@@ -254,17 +254,18 @@ fn FileOperationsBar(
 #[component]
 fn FileRow(
     row_index: usize,
-    entry: GitFileEntry,
+    entry: FileEntry,
     repo_root: String,
     staged_view: bool,
     selected_path_bytes: Vec<u8>,
     confirm_discard: Vec<u8>,
 ) -> Element {
-    let absolute = entry.absolute_path(&repo_root);
+    let absolute = AbsoluteEntryPath::from((repo_root.as_str(), entry.path.as_str())).0;
     let selected = selected_path_bytes == entry.path_bytes;
     let file_path_bytes = entry.path_bytes.clone();
-    let file_name = entry.name().to_string();
-    let parent = entry.parent().to_string();
+    let entry_path = FileEntryPath::from(entry.path.as_str());
+    let file_name = entry_path.name.to_string();
+    let parent = entry_path.parent.to_string();
     let status = FileStatusBadge::from(entry.status);
     let status_label = status.label;
     let status_code = status.code;
@@ -285,7 +286,7 @@ fn FileRow(
             onclick: {
                 let file_path_bytes = file_path_bytes.clone();
                 move |_| {
-                    let _ = send(&GitFileSelectRequest {
+                    let _ = send(&FileSelectRequest {
                         path_bytes: file_path_bytes.clone(),
                     });
                 }
@@ -310,11 +311,11 @@ fn FileRow(
                         let repo_root = repo_root.clone();
                         move |event: Event<MouseData>| {
                             event.stop_propagation();
-                            let _ = send(&GitPanelSelectRequest { panel: GitPanel::Files });
+                            let _ = send(&PanelSelectRequest { panel: Panel::Files });
                             if staged_view {
-                                let _ = send(&GitUnstageRequest { repo_root: repo_root.clone(), path: absolute.clone(), path_bytes: path_bytes.clone() });
+                                let _ = send(&UnstageRequest { repo_root: repo_root.clone(), path: absolute.clone(), path_bytes: path_bytes.clone() });
                             } else {
-                                let _ = send(&GitStageRequest { repo_root: repo_root.clone(), path: absolute.clone(), path_bytes: path_bytes.clone() });
+                                let _ = send(&StageRequest { repo_root: repo_root.clone(), path: absolute.clone(), path_bytes: path_bytes.clone() });
                             }
                         }
                     },
@@ -334,7 +335,7 @@ fn FileRow(
                             let path_bytes = file_path_bytes.clone();
                             move |event: Event<MouseData>| {
                                 event.stop_propagation();
-                                let _ = send(&GitDiscardFileRequest {
+                                let _ = send(&DiscardFileRequest {
                                     path_bytes: path_bytes.clone(),
                                 });
                             }
@@ -364,7 +365,7 @@ fn CommitPanel(
                 placeholder: translate("git-commit-message"),
                 value: "{commit_message}",
                 oninput: move |event: Event<FormData>| {
-                    let _ = send(&GitCommitDraftRequest {
+                    let _ = send(&CommitDraftRequest {
                         message: event.value(),
                     });
                 },
@@ -377,7 +378,7 @@ fn CommitPanel(
                     class: "ml-auto h-6 shrink-0 rounded-md px-2 text-[10px] font-medium shadow-sm disabled:opacity-40",
                     disabled: !can_commit,
                     onclick: move |_| {
-                        let _ = send(&GitCommitSubmitRequest);
+                        let _ = send(&CommitSubmitRequest);
                     },
                     {translate_with("git-commit", &[("count", TranslationValue::Number(staged_count as i64))])}
                 }

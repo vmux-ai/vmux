@@ -3,8 +3,8 @@ use bevy_ecs::prelude::*;
 use vmux_ecs::{UiEvent, UiStateWrite};
 
 use crate::CommandInvocation;
-use crate::event::{GitFetchRequest, GitPullRequest, GitPushRequest, GitRepositoryRequest};
-use crate::state::{GitPageControllerState, GitPanel, GitSelectionReveal, GitUiState};
+use crate::event::{FetchRequest, PullRequest, PushRequest, RepositoryRequest};
+use crate::state::{PageControllerState, Panel, RepositoryUiState, SelectionReveal};
 
 use super::super::state::GitState;
 use super::SelectionRevealRevision;
@@ -60,7 +60,7 @@ fn apply_navigation(
     mut invocations: MessageReader<CommandInvocation>,
     mut pages: Query<(
         Option<&GitState>,
-        Option<&mut GitPageControllerState>,
+        Option<&mut PageControllerState>,
         Option<&mut SelectionRevealRevision>,
     )>,
     mut commands: Commands,
@@ -78,13 +78,14 @@ fn apply_navigation(
                     } else {
                         SelectionDirection::Previous
                     };
-                    if let Ok(effect) = GitSelectionReveal::try_from((
+                    if let Ok(effect) = SelectionReveal::try_from((
                         &mut *controller,
                         direction,
                         state,
                         &mut *revision,
                     )) {
-                        commands.trigger(UiStateWrite::<GitUiState>::from_event(page, &effect));
+                        commands
+                            .trigger(UiStateWrite::<RepositoryUiState>::from_event(page, &effect));
                     }
                 }
             }
@@ -92,7 +93,7 @@ fn apply_navigation(
                 if let Ok((_, Some(mut controller), _)) = pages.get_mut(page) {
                     let next = controller.focused_panel.next(id == "git_previous_panel");
                     controller.focused_panel = next;
-                    if next != GitPanel::Commits {
+                    if next != Panel::Commits {
                         controller.selected_commit.clear();
                     }
                 }
@@ -100,13 +101,13 @@ fn apply_navigation(
             "git_panel_files" | "git_panel_branches" | "git_panel_commits" | "git_panel_stash" => {
                 if let Ok((_, Some(mut controller), _)) = pages.get_mut(page) {
                     let panel = match id {
-                        "git_panel_branches" => GitPanel::Branches,
-                        "git_panel_commits" => GitPanel::Commits,
-                        "git_panel_stash" => GitPanel::Stash,
-                        _ => GitPanel::Files,
+                        "git_panel_branches" => Panel::Branches,
+                        "git_panel_commits" => Panel::Commits,
+                        "git_panel_stash" => Panel::Stash,
+                        _ => Panel::Files,
                     };
                     controller.focused_panel = panel;
-                    if panel != GitPanel::Commits {
+                    if panel != Panel::Commits {
                         controller.selected_commit.clear();
                     }
                 }
@@ -129,7 +130,7 @@ fn apply_navigation(
 
 fn apply_repository(
     mut invocations: MessageReader<CommandInvocation>,
-    pages: Query<(Option<&GitState>, Option<&GitPageControllerState>)>,
+    pages: Query<(Option<&GitState>, Option<&PageControllerState>)>,
     mut commands: Commands,
 ) {
     for invocation in invocations.read() {
@@ -148,21 +149,21 @@ fn apply_repository(
         match id {
             "git_fetch" => commands.trigger(UiEvent {
                 page,
-                payload: GitFetchRequest { path },
+                payload: FetchRequest { path },
             }),
             "git_pull" => commands.trigger(UiEvent {
                 page,
-                payload: GitPullRequest { path },
+                payload: PullRequest { path },
             }),
             "git_push" if controller.is_some_and(|ctrl| ctrl.operations.push) => {
                 commands.trigger(UiEvent {
                     page,
-                    payload: GitPushRequest { path },
+                    payload: PushRequest { path },
                 });
             }
             "git_refresh" => commands.trigger(UiEvent {
                 page,
-                payload: GitRepositoryRequest::at(path),
+                payload: RepositoryRequest::at(path),
             }),
             _ => {}
         }

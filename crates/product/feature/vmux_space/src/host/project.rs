@@ -23,7 +23,7 @@ pub struct SpaceProjectPlugin;
 
 impl Plugin for SpaceProjectPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<vmux_git::GitRuntime>()
+        app.init_resource::<vmux_git::Runtime>()
             .add_plugins((
                 WorkspaceStoredPlugin::<ExpandedProjectDirs>::default(),
                 SpaceProjectProjectionPlugin,

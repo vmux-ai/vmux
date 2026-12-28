@@ -6,11 +6,11 @@ use crate::core::command::GitCommand;
 use crate::core::parse;
 use crate::core::worktree::{BaseRef, RepoInfo};
 use crate::event::{
-    GitBranchEntry, GitCommitEntry, GitRepositorySnapshot, GitStashEntry, GitTagEntry,
+    BranchEntry, CommitEntry, RepositorySnapshot as SnapshotData, StashEntry, TagEntry,
 };
 
 use super::catalog::{CatalogPage, RepositorySummary};
-use super::{GitError, GitRepository, RepositoryQuery};
+use super::{GitError, Repository, RepositoryQuery};
 
 #[cfg(any(feature = "ui", test))]
 pub(crate) struct RequestPath<'a> {
@@ -32,7 +32,7 @@ impl<'a> RequestPath<'a> {
     }
 }
 
-impl GitCommitEntry {
+impl CommitEntry {
     fn recent(root: &Path) -> Result<Vec<Self>, GitError> {
         Ok(Self::page(root, 0, 50)?.entries)
     }
@@ -92,7 +92,7 @@ impl GitCommitEntry {
     }
 }
 
-impl GitBranchEntry {
+impl BranchEntry {
     pub(super) fn remote(root: &Path) -> Result<Vec<Self>, GitError> {
         let (_, _, has_head) = GitCommand::read(root, &["rev-parse", "--verify", "HEAD"])?;
         let format = if has_head {
@@ -136,7 +136,7 @@ impl GitBranchEntry {
     }
 }
 
-impl GitTagEntry {
+impl TagEntry {
     pub(super) fn list(root: &Path) -> Result<Vec<Self>, GitError> {
         let (stdout, stderr, ok) = GitCommand::read(
             root,
@@ -167,7 +167,7 @@ impl GitTagEntry {
     }
 }
 
-impl GitStashEntry {
+impl StashEntry {
     pub(super) fn list(root: &Path) -> Result<Vec<Self>, GitError> {
         let (stdout, stderr, ok) =
             GitCommand::read(root, &["stash", "list", "--format=%gd%x00%gs"])?;
@@ -198,18 +198,18 @@ impl GitStashEntry {
 pub struct RepositorySnapshot<'a>(pub &'a Path);
 
 impl RepositorySnapshot<'_> {
-    pub fn summary(self) -> Result<GitRepositorySnapshot, GitError> {
+    pub fn summary(self) -> Result<SnapshotData, GitError> {
         Ok(self.load_summary()?.snapshot)
     }
 
-    pub fn load(self) -> Result<GitRepositorySnapshot, GitError> {
+    pub fn load(self) -> Result<SnapshotData, GitError> {
         let mut snapshot = self.load_summary()?.snapshot;
         let root = Path::new(&snapshot.repo_root);
-        snapshot.commits = GitCommitEntry::recent(root)?;
-        snapshot.branches = GitBranchEntry::local(root, &snapshot.branch)?;
-        snapshot.remote_branches = GitBranchEntry::remote(root)?;
-        snapshot.tags = GitTagEntry::list(root)?;
-        snapshot.stashes = GitStashEntry::list(root)?;
+        snapshot.commits = CommitEntry::recent(root)?;
+        snapshot.branches = BranchEntry::local(root, &snapshot.branch)?;
+        snapshot.remote_branches = BranchEntry::remote(root)?;
+        snapshot.tags = TagEntry::list(root)?;
+        snapshot.stashes = StashEntry::list(root)?;
         Ok(snapshot)
     }
 
@@ -220,7 +220,7 @@ impl RepositorySnapshot<'_> {
 
     pub(crate) fn load_discovered_summary(
         self,
-        repository: &GitRepository,
+        repository: &Repository,
         is_worktree: bool,
     ) -> Result<RepositorySummary, GitError> {
         let repo_root = repository.0.as_path();
@@ -252,7 +252,7 @@ impl RepositorySnapshot<'_> {
         #[cfg(feature = "ui")]
         let watch = crate::host::watch::GitWatchSubscription::read(repo_root)?;
         Ok(RepositorySummary {
-            snapshot: GitRepositorySnapshot {
+            snapshot: SnapshotData {
                 path: self.0.to_string_lossy().into_owned(),
                 repo_root: repo_root.to_string_lossy().to_string(),
                 repo_name,

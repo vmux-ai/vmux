@@ -9,7 +9,7 @@ use super::super::super::job::{
     BranchFilesJob, CommitJob, DiffJob, DiscardJob, FetchJob, HunkJob, PullJob, PushJob,
     StageAllJob, StageJob, UnstageJob,
 };
-use super::super::super::repository::GitRepository;
+use super::super::super::repository::Repository;
 use super::super::{BranchFilesOutput, DiffOutput, JobPhaseSet, OperationOutput};
 use super::{BranchFilesTask, DiffTask, GitTaskSpawner, OperationTask, PendingGitJobs};
 
@@ -113,7 +113,7 @@ fn stage_all(jobs: PendingGitJobs<StageAllJob>, mut spawner: GitTaskSpawner) {
             entity,
             Lane::Short,
             OperationTask,
-            move || match GitRepository::discover(&job.path) {
+            move || match Repository::discover(&job.path) {
                 Ok(repository) => match WorkingTreeOperations(&repository.0).stage_all() {
                     Ok(()) => OperationOutput::success_with_status(
                         &repository,
@@ -156,7 +156,7 @@ fn commit(jobs: PendingGitJobs<CommitJob>, mut spawner: GitTaskSpawner) {
             entity,
             Lane::Process,
             OperationTask,
-            move || match GitRepository::discover(&job.path) {
+            move || match Repository::discover(&job.path) {
                 Ok(repository) => match WorkingTreeOperations(&repository.0).commit(&job.message) {
                     Ok(()) => OperationOutput::success_with_status(
                         &repository,
@@ -178,7 +178,7 @@ fn fetch(jobs: PendingGitJobs<FetchJob>, mut spawner: GitTaskSpawner) {
             entity,
             Lane::Process,
             OperationTask,
-            move || match GitRepository::discover(&job.path) {
+            move || match Repository::discover(&job.path) {
                 Ok(repository) => match WorkingTreeOperations(&repository.0).fetch() {
                     Ok(()) => OperationOutput::success_with_status(
                         &repository,
@@ -200,7 +200,7 @@ fn pull(jobs: PendingGitJobs<PullJob>, mut spawner: GitTaskSpawner) {
             entity,
             Lane::Process,
             OperationTask,
-            move || match GitRepository::discover(&job.path) {
+            move || match Repository::discover(&job.path) {
                 Ok(repository) => match WorkingTreeOperations(&repository.0).pull() {
                     Ok(()) => OperationOutput::success_with_status(
                         &repository,
@@ -222,7 +222,7 @@ fn push(jobs: PendingGitJobs<PushJob>, mut spawner: GitTaskSpawner) {
             entity,
             Lane::Process,
             OperationTask,
-            move || match GitRepository::discover(&job.path) {
+            move || match Repository::discover(&job.path) {
                 Ok(repository) => match WorkingTreeOperations(&repository.0).push() {
                     Ok(()) => OperationOutput::success_with_status(
                         &repository,

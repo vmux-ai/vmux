@@ -10,13 +10,13 @@ use vmux_ui::icon::{LineIcon, LineIconView};
 use vmux_ui::scroll::Target;
 
 use crate::event::GitDiffRow;
-use crate::event::{GitBranchFileEntry, GitDiffViewport, GitRepositorySnapshot};
+use crate::event::{BranchFileEntry, GitDiffViewport, RepositorySnapshot};
 use crate::ui::DiffView;
 
 #[component]
 pub(super) fn BranchDiffCard(
     base_ref: String,
-    files: Vec<GitBranchFileEntry>,
+    files: Vec<BranchFileEntry>,
     expected_paths: Vec<String>,
     onactivefile: EventHandler<String>,
     repo_root: ReadSignal<String>,
@@ -67,7 +67,7 @@ pub(super) fn BranchDiffCard(
 
 #[component]
 pub(super) fn CommitDiffCard(
-    repository: GitRepositorySnapshot,
+    repository: RepositorySnapshot,
     repo_root: ReadSignal<String>,
     selected_commit: ReadSignal<String>,
     diff_viewport: ReadSignal<Option<GitDiffViewport>>,
@@ -110,7 +110,7 @@ pub(super) fn CommitDiffCard(
 
 #[component]
 pub(super) fn StashDiffCard(
-    repository: GitRepositorySnapshot,
+    repository: RepositorySnapshot,
     repo_root: ReadSignal<String>,
     selected_stash: ReadSignal<String>,
     diff_viewport: ReadSignal<Option<GitDiffViewport>>,
@@ -194,7 +194,7 @@ fn RevisionDiffCard(
                     class: "flex-1".to_string(),
                     message: error,
                     on_retry: move |_| {
-                        let _ = send(&crate::event::GitBranchFilesRetryRequest);
+                        let _ = send(&crate::event::BranchFilesRetryRequest);
                     },
                 }
             } else if available {

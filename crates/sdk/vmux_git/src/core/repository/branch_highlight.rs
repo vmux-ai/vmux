@@ -5,7 +5,7 @@ use crate::core::worktree::{CheckoutInfo, SubmoduleCheckout};
 use crate::platform::RegularFileBytes;
 
 use super::review_diff::DiffFileContent;
-use super::{GitError, GitRepository};
+use super::{GitError, Repository};
 
 #[derive(Clone, Copy)]
 pub(super) struct BranchCheckout<'a>(pub(super) &'a Path);
@@ -46,20 +46,20 @@ impl BranchCheckout<'_> {
             })
     }
 
-    pub(super) fn submodules(self) -> Vec<(PathBuf, GitRepository, String)> {
+    pub(super) fn submodules(self) -> Vec<(PathBuf, Repository, String)> {
         SubmoduleCheckout::list(self.0)
             .into_iter()
             .map(|submodule| {
                 (
                     submodule.relative().to_path_buf(),
-                    GitRepository::at(submodule.root()),
+                    Repository::at(submodule.root()),
                     submodule.branch().to_string(),
                 )
             })
             .collect()
     }
 
-    pub(super) fn worktree_for(self, reference: &str) -> Option<GitRepository> {
+    pub(super) fn worktree_for(self, reference: &str) -> Option<Repository> {
         let checkout = CheckoutInfo::try_from(self.0).ok()?;
         let root = self.0.canonicalize().ok()?;
         let holder = checkout
@@ -68,6 +68,6 @@ impl BranchCheckout<'_> {
             .into_iter()
             .find(|holder| holder.branch == reference)?;
         let path = holder.checkout?.canonicalize().ok()?;
-        (path != root).then(|| GitRepository::at(path))
+        (path != root).then(|| Repository::at(path))
     }
 }

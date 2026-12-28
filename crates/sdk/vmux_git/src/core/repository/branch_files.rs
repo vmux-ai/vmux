@@ -2,12 +2,12 @@ use std::path::Path;
 use std::sync::Arc;
 
 use crate::core::command::GitCommand;
-use crate::event::{GitBranchFileEntry, GitPathChange};
+use crate::event::{BranchFileEntry, PathChange};
 
 use super::branch_diff::BranchDiff;
 use super::branch_highlight::BranchCheckout;
 use super::catalog::{BranchFilesCatalog, BranchFilesCatalogData};
-use super::{GitBranchFileEntries, GitError, GitRepository, GitRepositoryCmd};
+use super::{GitBranchFileEntries, GitError, GitRepositoryCmd, Repository};
 
 #[derive(Clone, Copy)]
 pub(crate) struct BranchFiles<'a>(pub(crate) &'a Path);
@@ -16,7 +16,7 @@ impl BranchFiles<'_> {
     pub(crate) fn catalog(self, reference: &str) -> Result<BranchFilesCatalog, GitError> {
         let repository = BranchCheckout(self.0)
             .worktree_for(reference)
-            .unwrap_or_else(|| GitRepository::at(self.0));
+            .unwrap_or_else(|| Repository::at(self.0));
         let base = BranchDiff(&repository.0).base(reference)?;
         let mut files = BranchFiles(&repository.0).entries_against(
             reference,
@@ -41,7 +41,7 @@ impl BranchFiles<'_> {
         reference: &str,
         prefix: &Path,
         merge_base: &str,
-    ) -> Result<Vec<GitBranchFileEntry>, GitError> {
+    ) -> Result<Vec<BranchFileEntry>, GitError> {
         let current = GitRepositoryCmd(self.0).branch_is_current(reference);
         let submodules = if current {
             BranchCheckout(self.0).submodules()
@@ -90,7 +90,7 @@ impl BranchFiles<'_> {
                 .split(|byte| *byte == 0)
                 .filter(|path| !path.is_empty())
             {
-                files.push(GitBranchFileEntries(prefix).entry(path, None, GitPathChange::Added));
+                files.push(GitBranchFileEntries(prefix).entry(path, None, PathChange::Added));
             }
             for (path, repository, branch) in submodules {
                 files.extend(BranchDiff(&repository.0).files(&branch, &prefix.join(path))?);

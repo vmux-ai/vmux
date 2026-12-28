@@ -6,11 +6,11 @@ use bevy_ecs::prelude::*;
 use vmux_ecs::UiEvent;
 
 use crate::event::{
-    DiffKind, DiffLine, GitDiffNextRequest, GitDiffSeekRequest, GitDiffViewport, StyledSpan,
+    DiffKind, DiffLine, DiffNextRequest, DiffSeekRequest, GitDiffViewport, StyledSpan,
 };
 use crate::host::job::{DiffJob, DiffScope};
 use crate::host::repository::{BranchFilesCatalog, DiffSource};
-use crate::state::{GitPageControllerState, GitUiState};
+use crate::state::{PageControllerState, RepositoryUiState};
 
 use super::branch_files::GitBranchFilesQuery;
 use super::requests::{GitDiffQuery, PrefetchBudget};
@@ -57,7 +57,7 @@ impl BranchReads {
         query.target.scope = DiffScope::branch("feature".to_string());
         query.page_revision = Some(1);
         query.revision = 4;
-        let request = crate::event::GitRepositoryRequest::project(
+        let request = crate::event::RepositoryRequest::project(
             "/repo".to_string(),
             "repo".to_string(),
             "feature".to_string(),
@@ -65,7 +65,7 @@ impl BranchReads {
         let mut app = App::new();
         app.add_plugins((
             vmux_ecs::UiIpcPlugin,
-            vmux_ecs::UiStatePlugin::<GitUiState>::default(),
+            vmux_ecs::UiStatePlugin::<RepositoryUiState>::default(),
             DiffPlugin,
         ));
         let page = app
@@ -76,9 +76,9 @@ impl BranchReads {
                     ..Default::default()
                 },
                 crate::host::state::GitState {
-                    snapshot: crate::state::GitPageSnapshot {
+                    snapshot: crate::state::PageSnapshot {
                         workspace: "/repo".to_string(),
-                        repository: Some(crate::event::GitRepositorySnapshot::loading(&request)),
+                        repository: Some(crate::event::RepositorySnapshot::loading(&request)),
                         nonce: 1,
                         diff_viewport: Some(GitDiffViewport {
                             generation: 1,
@@ -108,7 +108,7 @@ impl BranchReads {
             ))
             .id();
         app.world_mut()
-            .get_mut::<GitPageControllerState>(page)
+            .get_mut::<PageControllerState>(page)
             .unwrap()
             .selected_branch = "feature".to_string();
         let mut reads = Self { app, page };
@@ -187,7 +187,7 @@ impl BranchReads {
     fn seek(&mut self, generation: u64, revision: u64, path: &str) {
         self.app.world_mut().trigger(UiEvent {
             page: self.page,
-            payload: GitDiffSeekRequest {
+            payload: DiffSeekRequest {
                 generation,
                 revision,
                 path: path.to_string(),
@@ -199,7 +199,7 @@ impl BranchReads {
     fn next(&mut self) {
         self.app.world_mut().trigger(UiEvent {
             page: self.page,
-            payload: GitDiffNextRequest {
+            payload: DiffNextRequest {
                 generation: 1,
                 revision: 4,
             },

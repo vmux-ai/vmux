@@ -14,7 +14,7 @@ pub use repository_provision::{
 };
 #[cfg(feature = "ui")]
 pub use review_plugin::GitReviewPlugin;
-pub use runtime::{GitRuntime, GitTask};
+pub use runtime::{GitTask, Runtime};
 pub use watch::RepoInfoCache;
 
 #[cfg(feature = "ui")]
@@ -52,7 +52,7 @@ pub struct GitPlugin;
 
 impl Plugin for GitPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<GitRuntime>()
+        app.init_resource::<Runtime>()
             .configure_sets(
                 Update,
                 (

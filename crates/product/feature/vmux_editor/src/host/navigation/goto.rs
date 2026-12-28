@@ -113,8 +113,7 @@ fn apply_file(
         {
             return;
         }
-        let previous =
-            document.take::<(crate::host::editor::EditorBundle, vmux_git::GitDiffSource)>();
+        let previous = document.take::<(crate::host::editor::EditorBundle, vmux_git::DiffSource)>();
         let previous = previous.map(|(edit, diff)| world.spawn((edit, diff, ChildOf(entity))).id());
         let keymap = world.spawn((resumed_keymap, ChildOf(entity))).id();
         world.trigger(Navigated {

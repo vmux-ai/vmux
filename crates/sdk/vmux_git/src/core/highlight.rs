@@ -276,7 +276,7 @@ mod tests {
 
     #[test]
     fn canceled_file_highlighting_stops_before_the_next_requested_line() {
-        let runtime = crate::GitRuntime::default();
+        let runtime = crate::Runtime::default();
         let (ready_tx, ready_rx) = std::sync::mpsc::sync_channel(1);
         let (resume_tx, resume_rx) = std::sync::mpsc::sync_channel(1);
         let (done_tx, done_rx) = std::sync::mpsc::sync_channel(1);

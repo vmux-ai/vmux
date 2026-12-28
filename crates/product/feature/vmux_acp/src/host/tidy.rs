@@ -55,7 +55,7 @@ struct TidyFiles<'w, 's> {
     layout: AgentFileLayout<'w, 's>,
     last_activated: Query<'w, 's, &'static LastActivatedAt>,
     file_git: Query<'w, 's, &'static vmux_git::FileGit>,
-    diff_sources: Query<'w, 's, &'static vmux_git::GitDiffSource>,
+    diff_sources: Query<'w, 's, &'static vmux_git::DiffSource>,
     pending: Query<'w, 's, (), With<PendingTidy>>,
     close: MessageWriter<'w, CloseStackRequest>,
     commands: Commands<'w, 's>,

@@ -4,7 +4,7 @@ use vmux_api::{FileDirEntry, ProjectRow};
 use crate::event::GitCatalog;
 
 #[vmux_api::contract(Copy, Eq, Default)]
-pub enum GitPanel {
+pub enum Panel {
     Files,
     #[default]
     Branches,
@@ -21,7 +21,7 @@ pub struct RepositoryName(pub String);
 #[derive(Component, Clone, Debug, Default, PartialEq, Eq)]
 pub struct CheckedOutBranch(pub String);
 
-impl GitPanel {
+impl Panel {
     pub fn icon(self) -> vmux_api::BuiltinIcon {
         match self {
             Self::Files => vmux_api::BuiltinIcon::Files,
@@ -75,7 +75,7 @@ impl GitPanel {
 }
 
 #[vmux_api::contract(Copy, Eq, Default)]
-pub enum GitBranchCollection {
+pub enum BranchCollection {
     #[default]
     Local,
     Remote,
@@ -83,30 +83,30 @@ pub enum GitBranchCollection {
 }
 
 #[vmux_api::contract(Eq)]
-pub struct GitBranchCheckout {
+pub struct BranchCheckout {
     pub branch: String,
     pub checkout: String,
     pub start_point: String,
 }
 
-impl From<GitBranchCollection> for GitCatalog {
-    fn from(collection: GitBranchCollection) -> Self {
+impl From<BranchCollection> for GitCatalog {
+    fn from(collection: BranchCollection) -> Self {
         match collection {
-            GitBranchCollection::Local => Self::LocalBranches,
-            GitBranchCollection::Remote => Self::RemoteBranches,
-            GitBranchCollection::Tags => Self::Tags,
+            BranchCollection::Local => Self::LocalBranches,
+            BranchCollection::Remote => Self::RemoteBranches,
+            BranchCollection::Tags => Self::Tags,
         }
     }
 }
 
 #[vmux_api::contract(Eq)]
-pub enum GitBranchPrompt {
+pub enum BranchPrompt {
     Create { base: String },
     Delete { branch: String },
 }
 
 #[vmux_api::contract(Default, Eq)]
-pub struct GitOperationEligibility {
+pub struct OperationEligibility {
     pub stage_all: bool,
     pub stash: bool,
     pub amend: bool,
@@ -115,7 +115,7 @@ pub struct GitOperationEligibility {
     pub commit: bool,
     pub push: bool,
     pub checkout_branch: bool,
-    pub branch_checkout: Option<GitBranchCheckout>,
+    pub branch_checkout: Option<BranchCheckout>,
     pub create_branch: bool,
     pub delete_branch: bool,
     pub rebase: bool,
@@ -130,7 +130,7 @@ pub struct GitOperationEligibility {
 
 #[derive(Component)]
 #[vmux_api::contract(Default, Eq)]
-pub struct GitPageControllerState {
+pub struct PageControllerState {
     pub selected_path: String,
     pub selected_path_bytes: Vec<u8>,
     pub selected_abs_path: String,
@@ -138,67 +138,67 @@ pub struct GitPageControllerState {
     pub selected_branch: String,
     pub selected_branch_path: String,
     pub selected_branch_path_bytes: Vec<u8>,
-    pub branch_collection: GitBranchCollection,
-    pub selected_branch_collection: GitBranchCollection,
+    pub branch_collection: BranchCollection,
+    pub selected_branch_collection: BranchCollection,
     pub selected_stash: String,
     pub confirm_discard: Vec<u8>,
-    pub focused_panel: GitPanel,
+    pub focused_panel: Panel,
     pub shortcut_help_visible: bool,
-    pub branch_prompt: Option<GitBranchPrompt>,
+    pub branch_prompt: Option<BranchPrompt>,
     pub branch_draft: String,
     pub commit_message: String,
     pub commit_pending: String,
-    pub operations: GitOperationEligibility,
+    pub operations: OperationEligibility,
 }
 
-impl GitPageControllerState {
+impl PageControllerState {
     pub fn for_repository(branch: String) -> Self {
         Self {
             selected_branch: branch,
-            selected_branch_collection: GitBranchCollection::Local,
+            selected_branch_collection: BranchCollection::Local,
             ..Default::default()
         }
     }
 }
 
 #[vmux_api::contract(Eq)]
-pub struct GitSelectionReveal {
+pub struct SelectionReveal {
     pub id: String,
     pub revision: u64,
 }
 
 #[vmux_api::contract]
-pub struct GitPageContext {
+pub struct PageContext {
     pub working_directory: String,
     pub page_url: String,
 }
 
 #[vmux_api::contract]
-pub struct GitRepositoryPicked {
+pub struct RepositoryPicked {
     pub path: String,
 }
 
 #[vmux_api::contract]
-pub struct GitWorkspaceChanged {
+pub struct WorkspaceChanged {
     pub path: String,
     pub branch: String,
     pub error: String,
 }
 
 #[vmux_api::contract(Default, Eq)]
-pub struct GitProjects {
+pub struct Projects {
     pub rows: Vec<ProjectRow>,
 }
 
 #[vmux_api::contract]
-pub struct GitCommandLogEntry {
+pub struct CommandLogEntry {
     pub operation: String,
     pub message: String,
     pub ok: bool,
 }
 
 #[vmux_api::contract(Eq)]
-pub struct GitDirectoryState {
+pub struct DirectoryState {
     pub path: String,
     pub parent_entries: Vec<FileDirEntry>,
     pub entries: Vec<FileDirEntry>,
@@ -207,7 +207,7 @@ pub struct GitDirectoryState {
     pub show_hidden: bool,
 }
 
-impl Default for GitDirectoryState {
+impl Default for DirectoryState {
     fn default() -> Self {
         Self {
             path: String::new(),

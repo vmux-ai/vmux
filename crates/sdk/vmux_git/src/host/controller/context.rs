@@ -5,8 +5,8 @@ use bevy_ecs::prelude::*;
 use vmux_ecs::UiEvent;
 use vmux_ecs::UiStateWrite;
 
-use crate::event::{GitDirectoryOpenRequest, GitOperationError, GitRepositoryRequest};
-use crate::state::{GitPageControllerState, GitRepositoryPicked, GitUiState, GitWorkspaceChanged};
+use crate::event::{DirectoryOpenRequest, GitOperationError, RepositoryRequest};
+use crate::state::{PageControllerState, RepositoryPicked, RepositoryUiState, WorkspaceChanged};
 
 use super::super::diff::{
     BranchDiffCursor, BranchDiffPriority, BranchDiffs, GitBranchFilesQuery, GitDiffQuery,
@@ -17,7 +17,7 @@ use super::super::job::{GitForegroundRead, RepositoryJob};
 use super::super::job_runner::GitJob;
 use super::super::read::{PageRepositorySource, RepositoryRequestIdentity, SourceIdentity};
 use super::super::repository::RepositoryQuery;
-use super::super::runtime::{GitRuntime, GitTask};
+use super::super::runtime::{GitTask, Runtime};
 use super::super::state::{
     GitDiffRevealRanges, GitRepositoryLoadRevision, GitState, GitStates, RetainedPageData,
     RetainedPages,
@@ -70,7 +70,7 @@ pub(super) struct RepositoryProbeTask(pub(super) GitTask<bool>);
 #[derive(Component)]
 struct RepositoryPresence(bool);
 
-fn ui_state_write(trigger: On<UiStateWrite<GitUiState>>, mut commands: Commands) {
+fn ui_state_write(trigger: On<UiStateWrite<RepositoryUiState>>, mut commands: Commands) {
     let webview = trigger.event().webview;
     let patch = &trigger.event().update;
     if let Some(context) = &patch.context {
@@ -81,7 +81,7 @@ fn ui_state_write(trigger: On<UiStateWrite<GitUiState>>, mut commands: Commands)
             source: SourceIdentity::capture(Path::new(&context.working_directory)),
         });
     }
-    if let Some(GitRepositoryPicked { path }) = &patch.repository_picked
+    if let Some(RepositoryPicked { path }) = &patch.repository_picked
         && !path.is_empty()
     {
         commands.trigger(DirectoryReceived {
@@ -101,13 +101,13 @@ fn ui_state_write(trigger: On<UiStateWrite<GitUiState>>, mut commands: Commands)
 struct WorkspaceReceived {
     #[event_target]
     webview: Entity,
-    workspace: GitWorkspaceChanged,
+    workspace: WorkspaceChanged,
 }
 
 fn workspace_changed(
     trigger: On<WorkspaceReceived>,
     mut pages: Query<(
-        &mut GitPageControllerState,
+        &mut PageControllerState,
         &mut GitDirectoryNavigation,
         &mut PendingBranchCheckout,
         &mut SelectionRevealRevision,
@@ -137,7 +137,7 @@ fn workspace_changed(
     else {
         return;
     };
-    let GitWorkspaceChanged {
+    let WorkspaceChanged {
         path,
         branch,
         error,
@@ -154,7 +154,7 @@ fn workspace_changed(
     }
     states.reset(webview, path.clone());
     commands.entity(webview).remove::<PageRepositorySource>();
-    *controller = GitPageControllerState::for_repository(branch.clone());
+    *controller = PageControllerState::for_repository(branch.clone());
     pending.0.clear();
     revision.0 = 0;
     commit_result.0 = 0;
@@ -162,7 +162,7 @@ fn workspace_changed(
     *directory = GitDirectoryNavigation::default();
     commands.trigger(UiEvent {
         page: webview,
-        payload: GitRepositoryRequest::project(path.clone(), String::new(), branch.clone()),
+        payload: RepositoryRequest::project(path.clone(), String::new(), branch.clone()),
     });
 }
 
@@ -178,7 +178,7 @@ struct RepositoryContextReceived {
 fn repository_received(
     trigger: On<RepositoryContextReceived>,
     mut pages: Query<(
-        &mut GitPageControllerState,
+        &mut PageControllerState,
         &mut GitDirectoryNavigation,
         &mut PendingBranchCheckout,
         &mut SelectionRevealRevision,
@@ -273,7 +273,7 @@ fn repository_received(
                 return;
             };
             commands.entity(webview).remove::<PageRepositorySource>();
-            *controller = GitPageControllerState::for_repository(String::new());
+            *controller = PageControllerState::for_repository(String::new());
             let _ =
                 super::AppliedControllerUrl::from((&mut *controller, page_url.as_str(), routes));
             commands.entity(webview).insert(PendingRepositoryProbe {
@@ -326,7 +326,7 @@ fn directory_received(
     *directory = GitDirectoryNavigation::default();
     commands.trigger(UiEvent {
         page: event.webview,
-        payload: GitDirectoryOpenRequest {
+        payload: DirectoryOpenRequest {
             path: event.path.clone(),
         },
     });
@@ -335,7 +335,7 @@ fn directory_received(
 fn start_repository_probes(
     pending: Query<(Entity, &PendingRepositoryProbe)>,
     mut states: GitStates,
-    runtime: Res<GitRuntime>,
+    runtime: Res<Runtime>,
     wake: Option<Res<vmux_ecs::JobWake>>,
     mut commands: Commands,
 ) {
@@ -430,11 +430,7 @@ fn poll_repository_probes(
 
 fn deliver_repository_probes(
     probes: Query<(Entity, &RepositoryProbe, &RepositoryPresence)>,
-    states: Query<(
-        &GitState,
-        &GitPageControllerState,
-        &GitRepositoryLoadRevision,
-    )>,
+    states: Query<(&GitState, &PageControllerState, &GitRepositoryLoadRevision)>,
     mut commands: Commands,
 ) {
     for (entity, probe, present) in &probes {
@@ -454,12 +450,12 @@ fn deliver_repository_probes(
                 .then(|| controller.selected_commit.clone());
             commands.trigger(UiEvent {
                 page: probe.owner,
-                payload: GitRepositoryRequest::at(probe.path.clone()).with_commit(selected_commit),
+                payload: RepositoryRequest::at(probe.path.clone()).with_commit(selected_commit),
             });
         } else {
             commands.trigger(UiEvent {
                 page: probe.owner,
-                payload: GitDirectoryOpenRequest {
+                payload: DirectoryOpenRequest {
                     path: probe.path.clone(),
                 },
             });

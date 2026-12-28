@@ -124,11 +124,11 @@ fn git_route_derives_title_and_least_privilege_permissions_from_feature_manifest
         query.iter(world).copied().collect()
     };
     assert!(
-        vmux_api::page::UiPermissionQuery::new(url, vmux_git::state::GitUiState::PERMISSION)
+        vmux_api::page::UiPermissionQuery::new(url, vmux_git::state::RepositoryUiState::PERMISSION)
             .allowed_by(&permissions)
     );
     assert!(
-        vmux_api::page::UiPermissionQuery::new(url, vmux_git::event::GitStageRequest::PERMISSION)
+        vmux_api::page::UiPermissionQuery::new(url, vmux_git::event::StageRequest::PERMISSION)
             .allowed_by(&permissions)
     );
     assert!(
@@ -189,7 +189,7 @@ fn workspace_route_scopes_permissions_to_its_own_plugin() {
     assert!(
         !vmux_api::page::UiPermissionQuery::new(
             EDITOR_PAGE_URL,
-            vmux_git::event::GitStageRequest::PERMISSION,
+            vmux_git::event::StageRequest::PERMISSION,
         )
         .allowed_by(&permissions),
         "editor page must not receive git permissions"

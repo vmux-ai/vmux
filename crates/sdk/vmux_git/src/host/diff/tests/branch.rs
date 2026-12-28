@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use crate::event::DiffKind;
 use crate::host::repository::DiffSource;
-use crate::state::GitPageControllerState;
+use crate::state::PageControllerState;
 
 use super::super::BranchDiffCursor;
 use super::super::requests::{GitDiffQuery, PendingGitDiffSeek};
@@ -21,7 +21,7 @@ fn visible_file_seek_wins_over_background_prefetch_without_changing_selection() 
         reads
             .app
             .world()
-            .get::<GitPageControllerState>(reads.page)
+            .get::<PageControllerState>(reads.page)
             .unwrap()
             .selected_branch_path_bytes
             .is_empty()

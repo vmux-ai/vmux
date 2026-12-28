@@ -6,7 +6,7 @@ use vmux_contract::event::FileDirtyEvent;
 use vmux_ecs::Dirty;
 use vmux_ecs::clipboard::Clipboard;
 use vmux_ecs::scroll::{EDITOR_OVERSCAN_K, OVERSCAN_CAP, OVERSCAN_FLOOR, Overscan};
-use vmux_git::GitDiffSource;
+use vmux_git::DiffSource;
 
 use super::document::Edited;
 use super::{document, effects, input};
@@ -57,7 +57,7 @@ impl Plugin for EditExecutionPlugin {
 
 fn project(
     trigger: On<Edited>,
-    mut views: Query<(Edit, &mut FileViewport, &mut GitDiffSource), With<FileView>>,
+    mut views: Query<(Edit, &mut FileViewport, &mut DiffSource), With<FileView>>,
     clipboard: Query<&ClipboardHandle>,
     browsers: Option<NonSend<Browsers>>,
     mut commands: Commands,

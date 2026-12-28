@@ -25,7 +25,7 @@ fn page_watch_subscription_exists_only_while_the_page_is_active() {
         .world_mut()
         .spawn((
             GitState {
-                snapshot: crate::state::GitPageSnapshot {
+                snapshot: crate::state::PageSnapshot {
                     workspace: file.to_string_lossy().into_owned(),
                     ..Default::default()
                 },
@@ -69,7 +69,7 @@ fn activating_an_already_subscribed_page_does_not_reload_repository() {
         .world_mut()
         .spawn((
             GitState {
-                snapshot: crate::state::GitPageSnapshot {
+                snapshot: crate::state::PageSnapshot {
                     workspace: file.to_string_lossy().into_owned(),
                     ..Default::default()
                 },
@@ -99,7 +99,7 @@ fn presenting_a_page_with_a_pending_repository_load_does_not_queue_another() {
         .world_mut()
         .spawn((
             GitState {
-                snapshot: crate::state::GitPageSnapshot {
+                snapshot: crate::state::PageSnapshot {
                     workspace: repo.path().to_string_lossy().into_owned(),
                     ..Default::default()
                 },

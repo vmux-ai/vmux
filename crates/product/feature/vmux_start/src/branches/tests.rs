@@ -82,7 +82,7 @@ struct BlockedWorkers {
 }
 
 impl BlockedWorkers {
-    fn new(runtime: &GitRuntime) -> Self {
+    fn new(runtime: &Runtime) -> Self {
         let mut releases = Vec::new();
         let mut tasks = Vec::new();
         for _ in 0..2 {
@@ -167,7 +167,7 @@ impl BranchPages {
     }
 
     fn blocked(&self) -> BlockedWorkers {
-        BlockedWorkers::new(self.0.world().resource::<GitRuntime>())
+        BlockedWorkers::new(self.0.world().resource::<Runtime>())
     }
 
     fn operation(&mut self, owner: Entity) -> Entity {

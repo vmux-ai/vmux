@@ -3,7 +3,7 @@ use bevy_ecs::prelude::*;
 
 use crate::host::repository::GitCatalogPage;
 use crate::host::state::{GitCatalogRevision, GitState};
-use crate::state::{GitCatalogEntries, GitCatalogPatch, GitCatalogProgress, GitUiState};
+use crate::state::{CatalogEntries, CatalogPatch, CatalogProgress, RepositoryUiState};
 
 use super::{CatalogFetchTask, CatalogSet, CatalogSlot, CatalogSyncState};
 
@@ -15,25 +15,25 @@ impl Plugin for CatalogCollectPlugin {
     }
 }
 
-struct UnpackedCatalogPage(GitCatalogEntries, bool);
+struct UnpackedCatalogPage(CatalogEntries, bool);
 
 impl From<GitCatalogPage> for UnpackedCatalogPage {
     fn from(page: GitCatalogPage) -> Self {
         match page {
             GitCatalogPage::LocalBranches(entries, has_more) => {
-                Self(GitCatalogEntries::LocalBranches(entries), has_more)
+                Self(CatalogEntries::LocalBranches(entries), has_more)
             }
             GitCatalogPage::RemoteBranches(entries, has_more) => {
-                Self(GitCatalogEntries::RemoteBranches(entries), has_more)
+                Self(CatalogEntries::RemoteBranches(entries), has_more)
             }
             GitCatalogPage::Tags(entries, has_more) => {
-                Self(GitCatalogEntries::Tags(entries), has_more)
+                Self(CatalogEntries::Tags(entries), has_more)
             }
             GitCatalogPage::Commits(entries, has_more) => {
-                Self(GitCatalogEntries::Commits(entries), has_more)
+                Self(CatalogEntries::Commits(entries), has_more)
             }
             GitCatalogPage::Stashes(entries, has_more) => {
-                Self(GitCatalogEntries::Stashes(entries), has_more)
+                Self(CatalogEntries::Stashes(entries), has_more)
             }
         }
     }
@@ -67,7 +67,7 @@ fn poll_pages(
         let (entries, progress, message) = match result {
             Ok(Ok(page)) => {
                 let UnpackedCatalogPage(entries, has_more) = UnpackedCatalogPage::from(page);
-                let progress = GitCatalogProgress {
+                let progress = CatalogProgress {
                     initialized: true,
                     loaded: true,
                     loading: false,
@@ -78,7 +78,7 @@ fn poll_pages(
                 (Some(entries), progress, clear_msg.then(String::new))
             }
             Ok(Err(error)) => {
-                let progress = GitCatalogProgress {
+                let progress = CatalogProgress {
                     initialized: current.initialized,
                     loaded: current.loaded,
                     loading: false,
@@ -88,7 +88,7 @@ fn poll_pages(
                 (None, progress, Some(error))
             }
             Err(_) => {
-                let progress = GitCatalogProgress {
+                let progress = CatalogProgress {
                     initialized: current.initialized,
                     loaded: current.loaded,
                     loading: false,
@@ -102,7 +102,7 @@ fn poll_pages(
         sync_state.has_more[slot] = progress.has_more;
         sync_state.failed[slot] = progress.failed;
         sync_state.initialized[slot] = true;
-        let patch = GitCatalogPatch {
+        let patch = CatalogPatch {
             catalog: fetch.catalog,
             offset: u32::try_from(fetch.offset).unwrap_or(u32::MAX),
             entries,
@@ -117,7 +117,7 @@ fn poll_pages(
             state.bypass_change_detection().snapshot.message.clear();
         }
         revision.sequence = revision.sequence.wrapping_add(1).max(1);
-        commands.trigger(vmux_ecs::UiStateWrite::<GitUiState>::from_event(
+        commands.trigger(vmux_ecs::UiStateWrite::<RepositoryUiState>::from_event(
             fetch.page, &patch,
         ));
     }

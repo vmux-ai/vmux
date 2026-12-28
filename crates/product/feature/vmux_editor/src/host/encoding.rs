@@ -43,7 +43,7 @@ fn reopen_with(
             encoding,
         })
         .remove::<crate::host::editor::EditorBundle>()
-        .remove::<vmux_git::GitDiffSource>()
+        .remove::<vmux_git::DiffSource>()
         .remove::<FileBuffer>()
         .remove::<FileLoadTask>()
         .remove::<FileInitialMetaSent>()

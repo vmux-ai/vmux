@@ -5,7 +5,7 @@ use url::{Url, form_urlencoded};
 #[cfg(not(target_arch = "wasm32"))]
 use vmux_path::UserHome;
 
-use crate::state::GitPanel;
+use crate::state::Panel;
 
 pub const DEFAULT_ROUTE_SCHEME: &str = "repo";
 pub const DEFAULT_ROUTE_PREFIX: &str = "repo://";
@@ -89,7 +89,7 @@ impl From<(RouteCodec, &str)> for AttachedRouteMatch {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ParsedRoute {
     pub path: Option<PathBuf>,
-    pub panel: Option<GitPanel>,
+    pub panel: Option<Panel>,
     pub selection: Option<String>,
     pub commit: Option<String>,
 }
@@ -99,7 +99,7 @@ impl From<(RouteCodec, &str)> for ParsedRoute {
         let path = RoutePath::from((routes, url)).0;
         let panel = RoutePanel::from((routes, url)).0;
         let selection = RouteSelection::from((routes, url, panel)).0;
-        let commit = if panel == Some(GitPanel::Commits) {
+        let commit = if panel == Some(Panel::Commits) {
             selection
                 .clone()
                 .or_else(|| QueryParam::from((url, "commit")).0)
@@ -120,12 +120,12 @@ pub struct BuiltRoute(pub Option<String>);
 
 impl From<(&str, &Path)> for BuiltRoute {
     fn from((scheme, path): (&str, &Path)) -> Self {
-        Self::from((scheme, path, GitPanel::Files, None))
+        Self::from((scheme, path, Panel::Files, None))
     }
 }
 
-impl From<(&str, &Path, GitPanel, Option<&str>)> for BuiltRoute {
-    fn from((scheme, path, panel, selection): (&str, &Path, GitPanel, Option<&str>)) -> Self {
+impl From<(&str, &Path, Panel, Option<&str>)> for BuiltRoute {
+    fn from((scheme, path, panel, selection): (&str, &Path, Panel, Option<&str>)) -> Self {
         #[cfg(not(target_arch = "wasm32"))]
         let Ok(locator) = Url::from_file_path(path) else {
             return Self(None);
@@ -144,11 +144,11 @@ impl From<(&str, &Path, GitPanel, Option<&str>)> for BuiltRoute {
         {
             let mut query = page.query_pairs_mut();
             query.append_pair("view", panel.route());
-            if matches!(panel, GitPanel::Commits | GitPanel::Stash)
+            if matches!(panel, Panel::Commits | Panel::Stash)
                 && let Some(selection) = selection.filter(|value| !value.is_empty())
             {
                 query.append_pair(
-                    if panel == GitPanel::Commits {
+                    if panel == Panel::Commits {
                         "commit"
                     } else {
                         "stash"
@@ -163,12 +163,12 @@ impl From<(&str, &Path, GitPanel, Option<&str>)> for BuiltRoute {
 
 impl From<(RouteCodec, &Path)> for BuiltRoute {
     fn from((routes, path): (RouteCodec, &Path)) -> Self {
-        Self::from((routes.scheme, path, GitPanel::Files, None))
+        Self::from((routes.scheme, path, Panel::Files, None))
     }
 }
 
-impl From<(RouteCodec, &Path, GitPanel, Option<&str>)> for BuiltRoute {
-    fn from((routes, path, panel, selection): (RouteCodec, &Path, GitPanel, Option<&str>)) -> Self {
+impl From<(RouteCodec, &Path, Panel, Option<&str>)> for BuiltRoute {
+    fn from((routes, path, panel, selection): (RouteCodec, &Path, Panel, Option<&str>)) -> Self {
         Self::from((routes.scheme, path, panel, selection))
     }
 }
@@ -192,12 +192,12 @@ impl From<(RouteCodec, &Path, &str)> for BuiltRoute {
 
 impl From<(UiRoutes, &Path)> for BuiltRoute {
     fn from((routes, path): (UiRoutes, &Path)) -> Self {
-        Self::from((routes.scheme, path, GitPanel::Files, None))
+        Self::from((routes.scheme, path, Panel::Files, None))
     }
 }
 
-impl From<(UiRoutes, &Path, GitPanel, Option<&str>)> for BuiltRoute {
-    fn from((routes, path, panel, selection): (UiRoutes, &Path, GitPanel, Option<&str>)) -> Self {
+impl From<(UiRoutes, &Path, Panel, Option<&str>)> for BuiltRoute {
+    fn from((routes, path, panel, selection): (UiRoutes, &Path, Panel, Option<&str>)) -> Self {
         Self::from((routes.scheme, path, panel, selection))
     }
 }
@@ -305,7 +305,7 @@ impl From<(RouteCodec, &str)> for RoutePath {
             let Some(first) = segments.next() else {
                 return Self(None);
             };
-            if GitPanel::from_route(first).is_none() {
+            if Panel::from_route(first).is_none() {
                 return Self(None);
             }
             let Some(encoded) = segments.next() else {
@@ -357,7 +357,7 @@ impl From<(RouteCodec, &str)> for RoutePath {
     }
 }
 
-struct RoutePanel(Option<GitPanel>);
+struct RoutePanel(Option<Panel>);
 
 impl From<(RouteCodec, &str)> for RoutePanel {
     fn from((routes, url): (RouteCodec, &str)) -> Self {
@@ -367,14 +367,10 @@ impl From<(RouteCodec, &str)> for RoutePanel {
         if parsed.scheme().eq_ignore_ascii_case(routes.scheme) {
             for (key, value) in parsed.query_pairs() {
                 if key == "view" {
-                    return Self(GitPanel::from_route(&value));
+                    return Self(Panel::from_route(&value));
                 }
             }
-            return Self(
-                QueryParam::from((url, "commit"))
-                    .0
-                    .map(|_| GitPanel::Commits),
-            );
+            return Self(QueryParam::from((url, "commit")).0.map(|_| Panel::Commits));
         }
         if routes
             .legacy_prefix
@@ -382,27 +378,23 @@ impl From<(RouteCodec, &str)> for RoutePanel {
             && let Some(segment) = parsed
                 .path_segments()
                 .and_then(|mut segments| segments.next())
-            && let Some(panel) = GitPanel::from_route(segment)
+            && let Some(panel) = Panel::from_route(segment)
         {
             return Self(Some(panel));
         }
-        Self(
-            QueryParam::from((url, "commit"))
-                .0
-                .map(|_| GitPanel::Commits),
-        )
+        Self(QueryParam::from((url, "commit")).0.map(|_| Panel::Commits))
     }
 }
 
 struct RouteSelection(Option<String>);
 
-impl From<(RouteCodec, &str, Option<GitPanel>)> for RouteSelection {
-    fn from((routes, url, panel): (RouteCodec, &str, Option<GitPanel>)) -> Self {
+impl From<(RouteCodec, &str, Option<Panel>)> for RouteSelection {
+    fn from((routes, url, panel): (RouteCodec, &str, Option<Panel>)) -> Self {
         if routes
             .legacy_prefix
             .is_some_and(|legacy| url.starts_with(legacy))
         {
-            if panel == Some(GitPanel::Branches) {
+            if panel == Some(Panel::Branches) {
                 return Self(None);
             }
             let Ok(parsed) = Url::parse(url) else {
@@ -432,8 +424,8 @@ impl From<(RouteCodec, &str, Option<GitPanel>)> for RouteSelection {
             return Self(None);
         }
         let key = match panel {
-            Some(GitPanel::Commits) => "commit",
-            Some(GitPanel::Stash) => "stash",
+            Some(Panel::Commits) => "commit",
+            Some(Panel::Stash) => "stash",
             _ => return Self(None),
         };
         Self(parsed.query_pairs().find_map(|(name, value)| {

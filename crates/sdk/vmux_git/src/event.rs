@@ -8,17 +8,17 @@ pub use vmux_api::git::{
 use vmux_api::input::KeyModifiers;
 pub use vmux_api::page_location::PageLocationUiState;
 
-use crate::state::{GitBranchCollection, GitBranchPrompt, GitPanel};
+use crate::state::{BranchCollection, BranchPrompt, Panel};
 
 #[vmux_api::ui_event(Eq)]
-pub struct GitKeyRequest {
+pub struct KeyRequest {
     pub key: String,
     pub code: String,
     pub modifiers: KeyModifiers,
     pub repeat: bool,
 }
 
-impl GitKeyRequest {
+impl KeyRequest {
     pub fn captures_browser_default(&self, repository_loaded: bool) -> bool {
         if self.navigation_key() {
             return repository_loaded;
@@ -26,7 +26,7 @@ impl GitKeyRequest {
         if self.repeat || self.modifiers.ctrl || self.modifiers.alt || self.modifiers.super_key {
             return false;
         }
-        if self.key == "?" || self.key == "Tab" || GitPanel::from_key(&self.key).is_some() {
+        if self.key == "?" || self.key == "Tab" || Panel::from_key(&self.key).is_some() {
             return true;
         }
         if !repository_loaded {
@@ -68,12 +68,12 @@ impl GitKeyRequest {
 }
 
 #[vmux_api::ui_event(Eq)]
-pub struct GitPanelSelectRequest {
-    pub panel: GitPanel,
+pub struct PanelSelectRequest {
+    pub panel: Panel,
 }
 
 #[vmux_api::ui_event(Copy, Eq)]
-pub struct GitShortcutHelpRequest {
+pub struct ShortcutHelpRequest {
     pub visible: bool,
 }
 
@@ -81,33 +81,33 @@ pub struct GitShortcutHelpRequest {
 pub struct FileGitBranchesRequest;
 
 #[vmux_api::ui_event(Eq)]
-pub struct GitFileSelectRequest {
+pub struct FileSelectRequest {
     pub path_bytes: Vec<u8>,
 }
 
 #[vmux_api::ui_event(Eq)]
-pub struct GitBranchFileSelectRequest {
+pub struct BranchFileSelectRequest {
     pub path_bytes: Vec<u8>,
 }
 
 #[vmux_api::ui_event]
-pub struct GitBranchFilesNextRequest;
+pub struct BranchFilesNextRequest;
 
 #[vmux_api::ui_event]
-pub struct GitBranchFilesRetryRequest;
+pub struct BranchFilesRetryRequest;
 
 #[vmux_api::ui_event(Copy, Eq)]
-pub struct GitCatalogNextRequest {
+pub struct CatalogNextRequest {
     pub catalog: GitCatalog,
 }
 
 #[vmux_api::ui_event(Copy, Eq)]
-pub struct GitCatalogRetryRequest {
+pub struct CatalogRetryRequest {
     pub catalog: GitCatalog,
 }
 
 #[vmux_api::ui_event(Copy, Eq)]
-pub struct GitDiffRevealRequest {
+pub struct DiffRevealRequest {
     pub generation: u64,
     pub revision: u64,
     pub start: u32,
@@ -115,79 +115,79 @@ pub struct GitDiffRevealRequest {
 }
 
 #[vmux_api::ui_event(Copy, Eq)]
-pub struct GitDiffNextRequest {
+pub struct DiffNextRequest {
     pub generation: u64,
     pub revision: u64,
 }
 
 #[vmux_api::ui_event(Eq)]
-pub struct GitDiffSeekRequest {
+pub struct DiffSeekRequest {
     pub generation: u64,
     pub revision: u64,
     pub path: String,
 }
 
 #[vmux_api::ui_event]
-pub struct GitDiffRetryRequest;
+pub struct DiffRetryRequest;
 
-impl GitDiffRevealRequest {
+impl DiffRevealRequest {
     pub const CHUNK: u32 = 20;
 }
 
 #[vmux_api::ui_event(Eq)]
-pub struct GitBranchCollectionSelectRequest {
-    pub collection: GitBranchCollection,
+pub struct BranchCollectionSelectRequest {
+    pub collection: BranchCollection,
 }
 
 #[vmux_api::ui_event(Eq)]
-pub struct GitBranchSelectRequest {
+pub struct BranchSelectRequest {
     pub reference: String,
 }
 
 #[vmux_api::ui_event(Eq)]
-pub struct GitCommitSelectRequest {
+pub struct CommitSelectRequest {
     pub commit: String,
 }
 
 #[vmux_api::ui_event]
-pub struct GitBranchDiffSelectRequest;
+pub struct BranchDiffSelectRequest;
 
 #[vmux_api::ui_event(Eq)]
-pub struct GitStashSelectRequest {
+pub struct StashSelectRequest {
     pub reference: String,
 }
 
 #[vmux_api::ui_event(Eq)]
-pub struct GitDiscardFileRequest {
+pub struct DiscardFileRequest {
     pub path_bytes: Vec<u8>,
 }
 
 #[vmux_api::ui_event(Eq)]
-pub struct GitBranchPromptOpenRequest {
-    pub prompt: GitBranchPrompt,
+pub struct BranchPromptOpenRequest {
+    pub prompt: BranchPrompt,
 }
 
 #[vmux_api::ui_event]
-pub struct GitBranchPromptCloseRequest;
+pub struct BranchPromptCloseRequest;
 
 #[vmux_api::ui_event(Default, Eq)]
-pub struct GitBranchDraftRequest {
+pub struct BranchDraftRequest {
     pub draft: String,
 }
 
 #[vmux_api::ui_event]
-pub struct GitBranchSubmitRequest;
+pub struct BranchSubmitRequest;
 
 #[vmux_api::ui_event(Default, Eq)]
-pub struct GitCommitDraftRequest {
+pub struct CommitDraftRequest {
     pub message: String,
 }
 
 #[vmux_api::ui_event]
-pub struct GitCommitSubmitRequest;
+pub struct CommitSubmitRequest;
 
 #[vmux_api::ui_event(Eq)]
-pub struct GitRepositoryRequest {
+pub struct RepositoryRequest {
     pub path: String,
     pub label: String,
     pub branch: String,
@@ -195,7 +195,7 @@ pub struct GitRepositoryRequest {
     pub request_id: u64,
 }
 
-impl GitRepositoryRequest {
+impl RepositoryRequest {
     pub fn at(path: impl Into<String>) -> Self {
         Self {
             path: path.into(),
@@ -222,82 +222,82 @@ impl GitRepositoryRequest {
     }
 }
 #[vmux_api::ui_event(Eq)]
-pub struct GitRepositoryPickerRequest {
+pub struct RepositoryPickerRequest {
     pub path: String,
 }
 #[vmux_api::ui_event(Eq)]
-pub struct GitConfigEditRequest {
+pub struct ConfigEditRequest {
     pub repo_root: String,
 }
 #[vmux_api::ui_event]
-pub struct GitUpdateCheckRequest;
+pub struct UpdateCheckRequest;
 #[vmux_api::ui_event(Eq)]
-pub struct GitDirectoryOpenRequest {
+pub struct DirectoryOpenRequest {
     pub path: String,
 }
 #[vmux_api::ui_event(Eq)]
-pub struct GitDirectorySelectRequest {
+pub struct DirectorySelectRequest {
     pub index: u32,
 }
 #[vmux_api::ui_event]
-pub struct GitDirectoryNextRequest;
+pub struct DirectoryNextRequest;
 #[vmux_api::ui_event]
-pub struct GitDirectoryPreviousRequest;
+pub struct DirectoryPreviousRequest;
 #[vmux_api::ui_event(Eq)]
-pub struct GitDirectoryAscendRequest {
+pub struct DirectoryAscendRequest {
     pub target: String,
 }
 #[vmux_api::ui_event(Eq)]
-pub struct GitDirectoryDescendRequest {
+pub struct DirectoryDescendRequest {
     pub target: String,
 }
 #[vmux_api::ui_event]
-pub struct GitDirectoryActivateRequest;
+pub struct DirectoryActivateRequest;
 #[vmux_api::ui_event]
-pub struct GitDirectoryParentRequest;
+pub struct DirectoryParentRequest;
 #[vmux_api::ui_event]
-pub struct GitDirectoryToggleHiddenRequest;
+pub struct DirectoryToggleHiddenRequest;
 #[vmux_api::ui_event(Eq)]
-pub struct GitStageRequest {
+pub struct StageRequest {
     pub repo_root: String,
     pub path: String,
     pub path_bytes: Vec<u8>,
 }
 #[vmux_api::ui_event(Eq)]
-pub struct GitUnstageRequest {
+pub struct UnstageRequest {
     pub repo_root: String,
     pub path: String,
     pub path_bytes: Vec<u8>,
 }
 #[vmux_api::ui_event(Eq)]
-pub struct GitDiscardRequest {
+pub struct DiscardRequest {
     pub repo_root: String,
     pub path: String,
     pub path_bytes: Vec<u8>,
 }
 #[vmux_api::ui_event(Eq)]
-pub struct GitCommitRequest {
+pub struct CommitRequest {
     pub path: String,
     pub message: String,
 }
 #[vmux_api::ui_event(Eq)]
-pub struct GitFetchRequest {
+pub struct FetchRequest {
     pub path: String,
 }
 #[vmux_api::ui_event(Eq)]
-pub struct GitPullRequest {
+pub struct PullRequest {
     pub path: String,
 }
 #[vmux_api::ui_event(Eq)]
-pub struct GitPushRequest {
+pub struct PushRequest {
     pub path: String,
 }
 #[vmux_api::ui_event(Eq)]
-pub struct GitStageAllRequest {
+pub struct StageAllRequest {
     pub path: String,
 }
 #[vmux_api::ui_event(Eq)]
-pub struct GitHunkRequest {
+pub struct HunkRequest {
     pub repo_root: String,
     pub path: String,
     pub path_bytes: Vec<u8>,
@@ -306,7 +306,7 @@ pub struct GitHunkRequest {
 }
 
 #[vmux_api::contract(Eq)]
-pub struct GitFileEntry {
+pub struct FileEntry {
     pub path: String,
     pub path_bytes: Vec<u8>,
     pub previous_path: Option<String>,
@@ -317,7 +317,7 @@ pub struct GitFileEntry {
 }
 
 #[vmux_api::contract(Copy, Eq)]
-pub enum GitPathChange {
+pub enum PathChange {
     Added,
     Modified,
     Deleted,
@@ -328,15 +328,15 @@ pub enum GitPathChange {
 }
 
 #[vmux_api::contract(Eq)]
-pub struct GitBranchFileEntry {
+pub struct BranchFileEntry {
     pub path: String,
     pub path_bytes: Vec<u8>,
     pub previous_path: Option<String>,
     pub previous_path_bytes: Option<Vec<u8>>,
-    pub change: GitPathChange,
+    pub change: PathChange,
 }
 
-impl GitBranchFileEntry {
+impl BranchFileEntry {
     pub fn row_id(&self) -> String {
         let mut id = String::from("git-branch-file-row-");
         for byte in &self.path_bytes {
@@ -346,14 +346,14 @@ impl GitBranchFileEntry {
     }
 }
 
-impl GitFileEntry {
+impl FileEntry {
     pub fn can_discard(&self) -> bool {
         self.unstaged && self.status != FileStatus::Untracked
     }
 }
 
 #[vmux_api::contract(Eq)]
-pub struct GitCommitEntry {
+pub struct CommitEntry {
     pub sha: String,
     pub short_sha: String,
     pub author: String,
@@ -364,7 +364,7 @@ pub struct GitCommitEntry {
 }
 
 #[vmux_api::contract(Eq)]
-pub struct GitBranchEntry {
+pub struct BranchEntry {
     pub name: String,
     pub current: bool,
     pub upstream: String,
@@ -378,7 +378,7 @@ pub struct GitBranchEntry {
 }
 
 #[vmux_api::contract(Eq)]
-pub struct GitTagEntry {
+pub struct TagEntry {
     pub name: String,
     pub short_sha: String,
     pub date: String,
@@ -386,14 +386,14 @@ pub struct GitTagEntry {
 }
 
 #[vmux_api::contract(Eq)]
-pub struct GitStashEntry {
+pub struct StashEntry {
     pub index: u32,
     pub reference: String,
     pub message: String,
 }
 
 #[vmux_api::contract(Eq)]
-pub struct GitRepositorySnapshot {
+pub struct RepositorySnapshot {
     pub path: String,
     pub repo_root: String,
     pub repo_name: String,
@@ -403,12 +403,12 @@ pub struct GitRepositorySnapshot {
     pub upstream: String,
     pub ahead: u32,
     pub behind: u32,
-    pub files: Vec<GitFileEntry>,
-    pub commits: Vec<GitCommitEntry>,
-    pub branches: Vec<GitBranchEntry>,
-    pub remote_branches: Vec<GitBranchEntry>,
-    pub tags: Vec<GitTagEntry>,
-    pub stashes: Vec<GitStashEntry>,
+    pub files: Vec<FileEntry>,
+    pub commits: Vec<CommitEntry>,
+    pub branches: Vec<BranchEntry>,
+    pub remote_branches: Vec<BranchEntry>,
+    pub tags: Vec<TagEntry>,
+    pub stashes: Vec<StashEntry>,
 }
 
 #[vmux_api::contract(Default, Eq)]
@@ -440,8 +440,8 @@ pub struct RepositorySummaryRequest {
 }
 
 #[cfg(any(feature = "ui", test))]
-impl GitRepositorySnapshot {
-    pub(crate) fn loading(request: &GitRepositoryRequest) -> Self {
+impl RepositorySnapshot {
+    pub(crate) fn loading(request: &RepositoryRequest) -> Self {
         let repo_name = if request.label.trim().is_empty() {
             std::path::Path::new(&request.path)
                 .file_name()
@@ -482,7 +482,7 @@ impl GitRepositorySnapshot {
 }
 
 #[vmux_api::ui_event_variants(Eq, shared(repo_root: String))]
-pub enum GitOperation {
+pub enum Operation {
     Amend,
     CheckoutCommit { commit: String },
     CherryPick { commit: String },

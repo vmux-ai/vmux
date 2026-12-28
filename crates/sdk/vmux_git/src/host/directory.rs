@@ -5,9 +5,9 @@ use bevy_ecs::prelude::*;
 use vmux_api::FileDirEntry;
 
 use crate::platform::DirectoryEntries;
-use crate::state::GitDirectoryState;
+use crate::state::DirectoryState;
 
-use super::runtime::GitRuntime;
+use super::runtime::Runtime;
 use input::DirectoryInputPlugin;
 use tasks::DirectoryTasksPlugin;
 
@@ -18,7 +18,7 @@ pub(super) struct DirectoryPlugin;
 
 impl Plugin for DirectoryPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<GitRuntime>()
+        app.init_resource::<Runtime>()
             .add_plugins((DirectoryInputPlugin, DirectoryTasksPlugin));
     }
 }
@@ -46,7 +46,7 @@ impl Default for GitDirectoryNavigation {
     }
 }
 
-impl From<&GitDirectoryNavigation> for GitDirectoryState {
+impl From<&GitDirectoryNavigation> for DirectoryState {
     fn from(navigation: &GitDirectoryNavigation) -> Self {
         let Some(current) = navigation.current.as_ref() else {
             return Self::default();
@@ -82,7 +82,7 @@ impl DirectoryListing {
             .as_deref()
             .map(Self::read_entries)
             .unwrap_or_default();
-        let repo_root = super::repository::GitRepository::discover(&path)
+        let repo_root = super::repository::Repository::discover(&path)
             .ok()
             .map(|repository| repository.0);
         Self {
@@ -193,7 +193,7 @@ mod tests {
             preview_revision: 0,
         };
 
-        let state = GitDirectoryState::from(&navigation);
+        let state = DirectoryState::from(&navigation);
 
         assert_eq!(
             state.entries,

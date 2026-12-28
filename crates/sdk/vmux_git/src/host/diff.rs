@@ -6,8 +6,8 @@ use bevy_ecs::system::SystemParam;
 
 use super::GitUpdateSet;
 use super::job::DiffJob;
-use super::repository::{BranchFilesCatalog, DiffSource};
-pub use crate::file_git::GitDiffSource;
+use super::repository::{BranchFilesCatalog, DiffSource as CachedDiffSource};
+pub use crate::file_git::DiffSource;
 use branch_files::BranchFilesPlugin;
 pub(super) use branch_files::GitBranchFilesQuery;
 use requests::DiffRequestsPlugin;
@@ -65,7 +65,7 @@ pub(super) struct BranchDiffContinuation {
     order: u64,
     paths: Vec<Vec<u8>>,
     top_line: u32,
-    document: Option<DiffSource>,
+    document: Option<CachedDiffSource>,
 }
 
 impl BranchDiffCursor {
@@ -180,7 +180,7 @@ impl
         &GitDiffQuery,
         &BranchDiffCursor,
         Vec<Vec<u8>>,
-        Option<DiffSource>,
+        Option<CachedDiffSource>,
         u32,
         bool,
         u32,
@@ -201,7 +201,7 @@ impl
             &GitDiffQuery,
             &BranchDiffCursor,
             Vec<Vec<u8>>,
-            Option<DiffSource>,
+            Option<CachedDiffSource>,
             u32,
             bool,
             u32,
@@ -380,7 +380,7 @@ impl BranchDiffs<'_, '_> {
         owner: Entity,
         paths: &[Vec<u8>],
         (top_line, loaded_lines, page_complete, succeeded): (u32, u32, bool, bool),
-        document: Option<DiffSource>,
+        document: Option<CachedDiffSource>,
         commands: &mut Commands,
     ) -> bool {
         let queued = !succeeded || !page_complete;
@@ -406,18 +406,13 @@ impl BranchDiffs<'_, '_> {
             }
             if queued {
                 cursor.next_continuation = cursor.next_continuation.wrapping_add(1).max(1);
-                let order = cursor.next_continuation;
                 commands.spawn((
                     Name::new("git.branch.diff.continuation"),
                     BranchDiffContinuationOf(owner),
                     BranchDiffContinuation {
-                        order,
+                        order: cursor.next_continuation,
                         paths: paths.to_vec(),
-                        top_line: if succeeded {
-                            top_line.saturating_add(loaded_lines)
-                        } else {
-                            top_line
-                        },
+                        top_line: top_line.saturating_add(if succeeded { loaded_lines } else { 0 }),
                         document,
                     },
                 ));

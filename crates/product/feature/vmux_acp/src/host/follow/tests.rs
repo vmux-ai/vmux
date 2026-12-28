@@ -9,7 +9,7 @@ use vmux_contract::layout::pane::{Pane, PaneSplit, PaneSplitDirection};
 use vmux_contract::layout::stack::StackBundle;
 use vmux_contract::layout::tab::Tab;
 use vmux_ecs::PageMetadata;
-use vmux_git::GitDiffSource;
+use vmux_git::DiffSource;
 
 #[test]
 fn workspace_prerequisites_compose_with_command_dispatch_and_file_follow() {
@@ -94,7 +94,7 @@ pub(crate) fn spawn_file_touch_layout(
             url: old_url.to_string(),
             ..Default::default()
         },
-        GitDiffSource {
+        DiffSource {
             dirty,
             ..Default::default()
         },
@@ -201,7 +201,7 @@ fn file_read_replaces_clean_follow_stack_across_nested_split() {
             url: "file:///repo/old.rs".into(),
             ..Default::default()
         },
-        GitDiffSource::default(),
+        DiffSource::default(),
         ChildOf(file_stack),
     ));
     send_file_read(&mut app, anchor, "/repo/new.rs");

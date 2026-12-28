@@ -247,7 +247,7 @@ fn finish_initialize_prompts(
 fn initialize_git(
     trigger: On<InitializeGitRequested>,
     pages: Query<(&PageMetadata, Option<&PickerRevision>), With<HostsLauncher>>,
-    runtime: Res<vmux_git::GitRuntime>,
+    runtime: Res<vmux_git::Runtime>,
     wake: Option<Res<vmux_ecs::JobWake>>,
     mut commands: Commands,
 ) {

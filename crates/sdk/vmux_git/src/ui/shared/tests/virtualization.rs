@@ -4,10 +4,10 @@ use dioxus::core::{AttributeValue, Mutation, VirtualDom};
 use dioxus::prelude::*;
 
 use crate::event::{
-    DiffKind, DiffLine, FileStatus, GitBranchFileEntry, GitCommitEntry, GitDiffRow,
-    GitDiffViewport, GitFileEntry, GitPathChange, GitRepositorySnapshot, GitStashEntry, StyledSpan,
+    BranchFileEntry, CommitEntry, DiffKind, DiffLine, FileEntry, FileStatus, GitDiffRow,
+    GitDiffViewport, PathChange, RepositorySnapshot, StashEntry, StyledSpan,
 };
-use crate::state::{GitCatalogProgress, GitOperationEligibility};
+use crate::state::{CatalogProgress, OperationEligibility};
 use crate::ui::branches::BranchesCard;
 use crate::ui::changes::ChangesCard;
 use crate::ui::history::{HistoryCard, StashCard};
@@ -43,8 +43,8 @@ fn has_attr(mutations: &dioxus::core::Mutations, attr: &str, expected: &str) -> 
     })
 }
 
-fn empty_repo() -> GitRepositorySnapshot {
-    GitRepositorySnapshot {
+fn empty_repo() -> RepositorySnapshot {
+    RepositorySnapshot {
         path: "/repo".to_string(),
         repo_root: "/repo".to_string(),
         repo_name: "repo".to_string(),
@@ -69,7 +69,7 @@ fn HugeCommitHistory() -> Element {
     repository.commits = (0..10_500)
         .map(|index| {
             let sha = format!("{index:040x}");
-            GitCommitEntry {
+            CommitEntry {
                 short_sha: sha.get(..7).unwrap_or(&sha).to_string(),
                 sha,
                 author: "dev".to_string(),
@@ -85,8 +85,8 @@ fn HugeCommitHistory() -> Element {
         HistoryCard {
             repository,
             selected_commit,
-            operations: GitOperationEligibility::default(),
-            progress: GitCatalogProgress {
+            operations: OperationEligibility::default(),
+            progress: CatalogProgress {
                 initialized: true,
                 loaded: true,
                 loading: false,
@@ -118,7 +118,7 @@ fn HugeChangesList() -> Element {
     repository.files = (0..5_000)
         .map(|index| {
             let path = format!("crates/pkg/src/file_{index}.rs");
-            GitFileEntry {
+            FileEntry {
                 path_bytes: path.as_bytes().to_vec(),
                 path,
                 previous_path: None,
@@ -137,7 +137,7 @@ fn HugeChangesList() -> Element {
             confirm_discard: Vec::new(),
             commit_message: String::new(),
             commit_pending: String::new(),
-            operations: GitOperationEligibility::default(),
+            operations: OperationEligibility::default(),
         }
     }
 }
@@ -162,12 +162,12 @@ fn HugeBranchFilesList() -> Element {
     let files = (0..3_000)
         .map(|index| {
             let path = format!("src/mod_{}/file_{index}.rs", index / 50);
-            GitBranchFileEntry {
+            BranchFileEntry {
                 path_bytes: path.as_bytes().to_vec(),
                 path,
                 previous_path: None,
                 previous_path_bytes: None,
-                change: GitPathChange::Modified,
+                change: PathChange::Modified,
             }
         })
         .collect::<Vec<_>>();
@@ -205,7 +205,7 @@ fn three_thousand_branch_files_render_bounded_virtual_tree_rows() {
 fn HugeStashesList() -> Element {
     let mut repository = empty_repo();
     repository.stashes = (0..1_000)
-        .map(|index| GitStashEntry {
+        .map(|index| StashEntry {
             index: index as u32,
             reference: format!("stash@{{{index}}}"),
             message: format!("WIP stash {index}"),
@@ -215,8 +215,8 @@ fn HugeStashesList() -> Element {
         StashCard {
             repository,
             selected_stash: "stash@{750}".to_string(),
-            operations: GitOperationEligibility::default(),
-            progress: GitCatalogProgress {
+            operations: OperationEligibility::default(),
+            progress: CatalogProgress {
                 initialized: true,
                 loaded: true,
                 loading: false,

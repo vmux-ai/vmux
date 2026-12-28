@@ -4,9 +4,9 @@ use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::UiEvent;
 
-use crate::event::GitRepositoryRequest;
+use crate::event::RepositoryRequest;
 
-use super::super::runtime::{GitRuntime, GitTask};
+use super::super::runtime::{GitTask, Runtime};
 use super::super::state::{GitState, GitStates};
 use super::{DirectoryListing, DirectoryLoad, GitDirectoryNavigation};
 
@@ -137,7 +137,7 @@ fn load(
 
 fn start_loads(
     pending: Query<(Entity, &PendingDirectoryLoad), Without<DirectoryLoadTask>>,
-    runtime: Res<GitRuntime>,
+    runtime: Res<Runtime>,
     wake: Option<Res<vmux_ecs::JobWake>>,
     mut commands: Commands,
 ) {
@@ -208,14 +208,14 @@ fn poll_loads(
         let repo_root = repo_root.to_string_lossy().into_owned();
         commands.trigger(UiEvent {
             page: entity,
-            payload: GitRepositoryRequest::at(repo_root),
+            payload: RepositoryRequest::at(repo_root),
         });
     }
 }
 
 fn start_previews(
     pending: Query<(Entity, &PendingDirectoryPreview), Without<DirectoryPreviewTask>>,
-    runtime: Res<GitRuntime>,
+    runtime: Res<Runtime>,
     wake: Option<Res<vmux_ecs::JobWake>>,
     mut commands: Commands,
 ) {

@@ -7,7 +7,7 @@ use bevy_ecs::prelude::*;
 use vmux_ecs::PagePresented;
 use vmux_ecs::time::Deadline;
 
-use super::super::runtime::GitRuntime;
+use super::super::runtime::Runtime;
 use super::super::worktree::RepoInfo;
 use super::deadline::RepoInfoMaintenanceDeadline;
 use super::info::RepoInfoCache;
@@ -45,7 +45,7 @@ fn maintenance_needed(
         || removed_focused.read().next().is_some()
 }
 
-fn start_loads(mut repo_info: Single<&mut RepoInfoCache>, runtime: Res<GitRuntime>) {
+fn start_loads(mut repo_info: Single<&mut RepoInfoCache>, runtime: Res<Runtime>) {
     let repo_info = repo_info.bypass_change_detection();
     let wake = repo_info.wake.clone();
     let paths = repo_info

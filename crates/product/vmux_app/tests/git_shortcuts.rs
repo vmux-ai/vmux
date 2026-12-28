@@ -7,7 +7,7 @@ use vmux_feature::command::{
     Binding, CommandDefinition, CommandInvocation, CommandRuntimePlugin, KeyCombo, KeyContext,
     Keymap, Shortcut, Source, When,
 };
-use vmux_git::state::{GitOperationEligibility, GitPageControllerState, GitPanel};
+use vmux_git::state::{OperationEligibility, PageControllerState, Panel};
 
 fn git_command_app() -> App {
     let mut app = App::new();
@@ -125,9 +125,9 @@ fn git_commands_dispatch_panel_help_and_rebound_shortcuts() {
     let mut app = git_command_app();
     let page = app
         .world_mut()
-        .spawn(GitPageControllerState {
-            focused_panel: GitPanel::Files,
-            operations: GitOperationEligibility {
+        .spawn(PageControllerState {
+            focused_panel: Panel::Files,
+            operations: OperationEligibility {
                 stage_all: true,
                 push: true,
                 ..Default::default()
@@ -142,8 +142,8 @@ fn git_commands_dispatch_panel_help_and_rebound_shortcuts() {
         .write_message(CommandInvocation::new(page, "git_toggle_shortcut_help"));
     app.update();
 
-    let controller = app.world().get::<GitPageControllerState>(page).unwrap();
-    assert_eq!(controller.focused_panel, GitPanel::Branches);
+    let controller = app.world().get::<PageControllerState>(page).unwrap();
+    assert_eq!(controller.focused_panel, Panel::Branches);
     assert!(controller.shortcut_help_visible);
 
     app.world_mut()
@@ -152,8 +152,8 @@ fn git_commands_dispatch_panel_help_and_rebound_shortcuts() {
         .write_message(CommandInvocation::new(page, "git_previous_panel"));
     app.update();
 
-    let controller = app.world().get::<GitPageControllerState>(page).unwrap();
-    assert_eq!(controller.focused_panel, GitPanel::Files);
+    let controller = app.world().get::<PageControllerState>(page).unwrap();
+    assert_eq!(controller.focused_panel, Panel::Files);
     assert!(!controller.shortcut_help_visible);
 
     let mut keymap = build_keymap(&mut app);

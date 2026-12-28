@@ -7,9 +7,7 @@ use bevy_ecs::schedule::ApplyDeferred;
 use crate::event::GitCatalog;
 use crate::host::controller::CommitObjectId;
 use crate::host::state::{GitCatalogRevision, GitState};
-use crate::state::{
-    GitCatalogPatch, GitCatalogProgress, GitPageControllerState, GitPanel, GitUiState,
-};
+use crate::state::{CatalogPatch, CatalogProgress, PageControllerState, Panel, RepositoryUiState};
 
 use super::{
     ALL_CATALOGS, AUTO_COMMIT_LIMIT, CatalogContext, CatalogFetchTask, CatalogSet, CatalogSlot,
@@ -38,13 +36,13 @@ fn retry_focused(
         (
             Entity,
             &mut GitState,
-            Ref<GitPageControllerState>,
+            Ref<PageControllerState>,
             &mut CatalogSyncState,
             Option<&CatalogContext>,
         ),
         Or<(
             Changed<GitState>,
-            Changed<GitPageControllerState>,
+            Changed<PageControllerState>,
             Changed<GitCatalogRevision>,
         )>,
     >,
@@ -65,10 +63,10 @@ fn retry_focused(
         }
         let mut catalogs = vec![GitCatalog::LocalBranches];
         match controller.focused_panel {
-            GitPanel::Branches => catalogs.push(controller.branch_collection.into()),
-            GitPanel::Commits => catalogs.push(GitCatalog::Commits),
-            GitPanel::Stash => catalogs.push(GitCatalog::Stashes),
-            GitPanel::Files => {}
+            Panel::Branches => catalogs.push(controller.branch_collection.into()),
+            Panel::Commits => catalogs.push(GitCatalog::Commits),
+            Panel::Stash => catalogs.push(GitCatalog::Stashes),
+            Panel::Files => {}
         }
         catalogs.dedup();
         let mut patches = Vec::new();
@@ -80,7 +78,7 @@ fn retry_focused(
             }
             let slot = CatalogSlot::from(catalog).0;
             let active = sync_state.active[slot];
-            let progress = GitCatalogProgress {
+            let progress = CatalogProgress {
                 initialized: current.initialized,
                 loaded: current.loaded,
                 loading: active,
@@ -108,7 +106,7 @@ fn retry_focused(
                     offset,
                 });
             }
-            patches.push(GitCatalogPatch {
+            patches.push(CatalogPatch {
                 catalog,
                 offset: 0,
                 entries: None,
@@ -125,7 +123,7 @@ fn retry_focused(
         }
         commands.entity(entity).insert(next_context);
         for patch in patches {
-            commands.trigger(vmux_ecs::UiStateWrite::<GitUiState>::from_event(
+            commands.trigger(vmux_ecs::UiStateWrite::<RepositoryUiState>::from_event(
                 entity, &patch,
             ));
         }
@@ -134,14 +132,10 @@ fn retry_focused(
 
 fn update_active(
     mut pages: Query<
-        (
-            &GitState,
-            Ref<GitPageControllerState>,
-            &mut CatalogSyncState,
-        ),
+        (&GitState, Ref<PageControllerState>, &mut CatalogSyncState),
         Or<(
             Changed<GitState>,
-            Changed<GitPageControllerState>,
+            Changed<PageControllerState>,
             Changed<GitCatalogRevision>,
         )>,
     >,
@@ -159,7 +153,7 @@ fn update_active(
             sync_state.active = [false; 5];
             continue;
         };
-        let branch_files_pending = controller.focused_panel == GitPanel::Branches
+        let branch_files_pending = controller.focused_panel == Panel::Branches
             && !controller.selected_branch.is_empty()
             && state.snapshot.branch_files_error.is_empty()
             && state.snapshot.branch_files_reference != controller.selected_branch;
@@ -171,10 +165,10 @@ fn update_active(
             requested.push(GitCatalog::Commits);
         }
         match controller.focused_panel {
-            GitPanel::Branches => requested.push(controller.branch_collection.into()),
-            GitPanel::Commits => requested.push(GitCatalog::Commits),
-            GitPanel::Stash => requested.push(GitCatalog::Stashes),
-            GitPanel::Files => {}
+            Panel::Branches => requested.push(controller.branch_collection.into()),
+            Panel::Commits => requested.push(GitCatalog::Commits),
+            Panel::Stash => requested.push(GitCatalog::Stashes),
+            Panel::Files => {}
         }
         requested.dedup();
         if sync_state.repo_root != repo_root || sync_state.branch != current_branch {
@@ -218,12 +212,12 @@ fn enqueue_missing(
         (
             Entity,
             &mut GitState,
-            Ref<GitPageControllerState>,
+            Ref<PageControllerState>,
             &mut CatalogSyncState,
         ),
         Or<(
             Changed<GitState>,
-            Changed<GitPageControllerState>,
+            Changed<PageControllerState>,
             Changed<GitCatalogRevision>,
         )>,
     >,
@@ -238,7 +232,7 @@ fn enqueue_missing(
         else {
             continue;
         };
-        let branch_files_pending = controller.focused_panel == GitPanel::Branches
+        let branch_files_pending = controller.focused_panel == Panel::Branches
             && !controller.selected_branch.is_empty()
             && state.snapshot.branch_files_error.is_empty()
             && state.snapshot.branch_files_reference != controller.selected_branch;
@@ -252,7 +246,7 @@ fn enqueue_missing(
             }
             let progress = state.snapshot.catalog(catalog);
             if !progress.loaded && !progress.loading && !progress.failed {
-                let next_progress = GitCatalogProgress {
+                let next_progress = CatalogProgress {
                     loading: true,
                     ..progress
                 };
@@ -262,14 +256,14 @@ fn enqueue_missing(
                     .catalog_mut(catalog) = next_progress;
                 sync_state.initialized[slot] = true;
                 sync_state.loading[slot] = true;
-                let patch = GitCatalogPatch {
+                let patch = CatalogPatch {
                     catalog,
                     offset: 0,
                     entries: None,
                     progress: next_progress,
                     message: None,
                 };
-                commands.trigger(vmux_ecs::UiStateWrite::<GitUiState>::from_event(
+                commands.trigger(vmux_ecs::UiStateWrite::<RepositoryUiState>::from_event(
                     entity, &patch,
                 ));
                 commands.queue(SpawnCatalogFetch {
@@ -306,12 +300,12 @@ fn autoload_selected_commit(
         (
             Entity,
             &mut GitState,
-            Ref<GitPageControllerState>,
+            Ref<PageControllerState>,
             &mut CatalogSyncState,
         ),
         Or<(
             Changed<GitState>,
-            Changed<GitPageControllerState>,
+            Changed<PageControllerState>,
             Changed<GitCatalogRevision>,
         )>,
     >,
@@ -335,7 +329,7 @@ fn autoload_selected_commit(
         else {
             continue;
         };
-        let branch_files_pending = controller.focused_panel == GitPanel::Branches
+        let branch_files_pending = controller.focused_panel == Panel::Branches
             && !controller.selected_branch.is_empty()
             && state.snapshot.branch_files_error.is_empty()
             && state.snapshot.branch_files_reference != controller.selected_branch;
@@ -353,20 +347,20 @@ fn autoload_selected_commit(
             && !commits.failed
             && sync_state.active[slot]
         {
-            let next_progress = GitCatalogProgress {
+            let next_progress = CatalogProgress {
                 loading: true,
                 ..commits
             };
             state.bypass_change_detection().snapshot.commits = next_progress;
             sync_state.loading[slot] = true;
-            let patch = GitCatalogPatch {
+            let patch = CatalogPatch {
                 catalog: GitCatalog::Commits,
                 offset: u32::try_from(commit_offset).unwrap_or(u32::MAX),
                 entries: None,
                 progress: next_progress,
                 message: None,
             };
-            commands.trigger(vmux_ecs::UiStateWrite::<GitUiState>::from_event(
+            commands.trigger(vmux_ecs::UiStateWrite::<RepositoryUiState>::from_event(
                 entity, &patch,
             ));
             commands.queue(SpawnCatalogFetch {

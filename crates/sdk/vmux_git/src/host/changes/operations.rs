@@ -3,10 +3,9 @@ use bevy_ecs::prelude::*;
 use vmux_ecs::{UiEvent, UiPlugin};
 
 use crate::event::{
-    GitAmendRequest, GitCheckoutCommitRequest, GitCherryPickRequest, GitCreateBranchRequest,
-    GitDeleteBranchRequest, GitFastForwardRequest, GitMergeRequest, GitOperationRequests,
-    GitRebaseRequest, GitRevertRequest, GitStashDropRequest, GitStashPopRequest,
-    GitStashPushRequest,
+    AmendRequest, CheckoutCommitRequest, CherryPickRequest, CreateBranchRequest,
+    DeleteBranchRequest, FastForwardRequest, MergeRequest, OperationRequests, RebaseRequest,
+    RevertRequest, StashDropRequest, StashPopRequest, StashPushRequest,
 };
 
 use super::super::controller::PendingBranchCheckout;
@@ -15,15 +14,15 @@ use super::super::job::{
     MergeJob, RebaseJob, RevertJob, StashDropJob, StashPopJob, StashPushJob,
 };
 use super::super::job_runner::GitJob;
-use super::super::repository::GitRepository;
+use super::super::repository::Repository;
 use super::super::state::GitState;
-use crate::state::GitPageControllerState;
+use crate::state::PageControllerState;
 
 pub(super) struct OperationChangesPlugin;
 
 impl Plugin for OperationChangesPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(UiPlugin::events::<GitOperationRequests>())
+        app.add_plugins(UiPlugin::events::<OperationRequests>())
             .add_observer(amend_request)
             .add_observer(checkout_commit_request)
             .add_observer(cherry_pick_request)
@@ -40,8 +39,8 @@ impl Plugin for OperationChangesPlugin {
 }
 
 fn amend_request(
-    trigger: On<UiEvent<GitAmendRequest>>,
-    pages: Query<(&GitState, &GitPageControllerState)>,
+    trigger: On<UiEvent<AmendRequest>>,
+    pages: Query<(&GitState, &PageControllerState)>,
     mut commands: Commands,
 ) {
     let entity = trigger.event().page;
@@ -61,14 +60,14 @@ fn amend_request(
     };
     commands.spawn((
         GitJob::new(entity),
-        GitRepository::at(repository.repo_root.clone()),
+        Repository::at(repository.repo_root.clone()),
         AmendJob,
     ));
 }
 
 fn checkout_commit_request(
-    trigger: On<UiEvent<GitCheckoutCommitRequest>>,
-    pages: Query<(&GitState, &GitPageControllerState)>,
+    trigger: On<UiEvent<CheckoutCommitRequest>>,
+    pages: Query<(&GitState, &PageControllerState)>,
     mut commands: Commands,
 ) {
     let request = &trigger.event().payload;
@@ -87,7 +86,7 @@ fn checkout_commit_request(
     }
     commands.spawn((
         GitJob::new(entity),
-        GitRepository::at(repository.repo_root.clone()),
+        Repository::at(repository.repo_root.clone()),
         CheckoutCommitJob {
             commit: request.commit.clone(),
         },
@@ -95,8 +94,8 @@ fn checkout_commit_request(
 }
 
 fn cherry_pick_request(
-    trigger: On<UiEvent<GitCherryPickRequest>>,
-    pages: Query<(&GitState, &GitPageControllerState)>,
+    trigger: On<UiEvent<CherryPickRequest>>,
+    pages: Query<(&GitState, &PageControllerState)>,
     mut commands: Commands,
 ) {
     let request = &trigger.event().payload;
@@ -115,7 +114,7 @@ fn cherry_pick_request(
     }
     commands.spawn((
         GitJob::new(entity),
-        GitRepository::at(repository.repo_root.clone()),
+        Repository::at(repository.repo_root.clone()),
         CherryPickJob {
             commit: request.commit.clone(),
         },
@@ -123,8 +122,8 @@ fn cherry_pick_request(
 }
 
 fn create_branch_request(
-    trigger: On<UiEvent<GitCreateBranchRequest>>,
-    pages: Query<(&GitState, &GitPageControllerState)>,
+    trigger: On<UiEvent<CreateBranchRequest>>,
+    pages: Query<(&GitState, &PageControllerState)>,
     mut pending: Query<&mut PendingBranchCheckout>,
     mut commands: Commands,
 ) {
@@ -162,7 +161,7 @@ fn create_branch_request(
     }
     commands.spawn((
         GitJob::new(entity),
-        GitRepository::at(repository.repo_root.clone()),
+        Repository::at(repository.repo_root.clone()),
         CreateBranchJob {
             branch: branch.to_string(),
             start_point: request.start_point.clone(),
@@ -171,8 +170,8 @@ fn create_branch_request(
 }
 
 fn delete_branch_request(
-    trigger: On<UiEvent<GitDeleteBranchRequest>>,
-    pages: Query<(&GitState, &GitPageControllerState)>,
+    trigger: On<UiEvent<DeleteBranchRequest>>,
+    pages: Query<(&GitState, &PageControllerState)>,
     mut commands: Commands,
 ) {
     let request = &trigger.event().payload;
@@ -191,7 +190,7 @@ fn delete_branch_request(
     }
     commands.spawn((
         GitJob::new(entity),
-        GitRepository::at(repository.repo_root.clone()),
+        Repository::at(repository.repo_root.clone()),
         DeleteBranchJob {
             branch: request.branch.clone(),
         },
@@ -199,8 +198,8 @@ fn delete_branch_request(
 }
 
 fn fast_forward_request(
-    trigger: On<UiEvent<GitFastForwardRequest>>,
-    pages: Query<(&GitState, &GitPageControllerState)>,
+    trigger: On<UiEvent<FastForwardRequest>>,
+    pages: Query<(&GitState, &PageControllerState)>,
     mut commands: Commands,
 ) {
     let request = &trigger.event().payload;
@@ -219,7 +218,7 @@ fn fast_forward_request(
     }
     commands.spawn((
         GitJob::new(entity),
-        GitRepository::at(repository.repo_root.clone()),
+        Repository::at(repository.repo_root.clone()),
         FastForwardJob {
             branch: request.branch.clone(),
         },
@@ -227,8 +226,8 @@ fn fast_forward_request(
 }
 
 fn merge_request(
-    trigger: On<UiEvent<GitMergeRequest>>,
-    pages: Query<(&GitState, &GitPageControllerState)>,
+    trigger: On<UiEvent<MergeRequest>>,
+    pages: Query<(&GitState, &PageControllerState)>,
     mut commands: Commands,
 ) {
     let request = &trigger.event().payload;
@@ -247,7 +246,7 @@ fn merge_request(
     }
     commands.spawn((
         GitJob::new(entity),
-        GitRepository::at(repository.repo_root.clone()),
+        Repository::at(repository.repo_root.clone()),
         MergeJob {
             branch: request.branch.clone(),
         },
@@ -255,8 +254,8 @@ fn merge_request(
 }
 
 fn rebase_request(
-    trigger: On<UiEvent<GitRebaseRequest>>,
-    pages: Query<(&GitState, &GitPageControllerState)>,
+    trigger: On<UiEvent<RebaseRequest>>,
+    pages: Query<(&GitState, &PageControllerState)>,
     mut commands: Commands,
 ) {
     let request = &trigger.event().payload;
@@ -275,7 +274,7 @@ fn rebase_request(
     }
     commands.spawn((
         GitJob::new(entity),
-        GitRepository::at(repository.repo_root.clone()),
+        Repository::at(repository.repo_root.clone()),
         RebaseJob {
             branch: request.branch.clone(),
         },
@@ -283,8 +282,8 @@ fn rebase_request(
 }
 
 fn revert_request(
-    trigger: On<UiEvent<GitRevertRequest>>,
-    pages: Query<(&GitState, &GitPageControllerState)>,
+    trigger: On<UiEvent<RevertRequest>>,
+    pages: Query<(&GitState, &PageControllerState)>,
     mut commands: Commands,
 ) {
     let request = &trigger.event().payload;
@@ -303,7 +302,7 @@ fn revert_request(
     }
     commands.spawn((
         GitJob::new(entity),
-        GitRepository::at(repository.repo_root.clone()),
+        Repository::at(repository.repo_root.clone()),
         RevertJob {
             commit: request.commit.clone(),
         },
@@ -311,8 +310,8 @@ fn revert_request(
 }
 
 fn stash_drop_request(
-    trigger: On<UiEvent<GitStashDropRequest>>,
-    pages: Query<(&GitState, &GitPageControllerState)>,
+    trigger: On<UiEvent<StashDropRequest>>,
+    pages: Query<(&GitState, &PageControllerState)>,
     mut commands: Commands,
 ) {
     let request = &trigger.event().payload;
@@ -331,7 +330,7 @@ fn stash_drop_request(
     }
     commands.spawn((
         GitJob::new(entity),
-        GitRepository::at(repository.repo_root.clone()),
+        Repository::at(repository.repo_root.clone()),
         StashDropJob {
             reference: request.reference.clone(),
         },
@@ -339,8 +338,8 @@ fn stash_drop_request(
 }
 
 fn stash_pop_request(
-    trigger: On<UiEvent<GitStashPopRequest>>,
-    pages: Query<(&GitState, &GitPageControllerState)>,
+    trigger: On<UiEvent<StashPopRequest>>,
+    pages: Query<(&GitState, &PageControllerState)>,
     mut commands: Commands,
 ) {
     let request = &trigger.event().payload;
@@ -359,7 +358,7 @@ fn stash_pop_request(
     }
     commands.spawn((
         GitJob::new(entity),
-        GitRepository::at(repository.repo_root.clone()),
+        Repository::at(repository.repo_root.clone()),
         StashPopJob {
             reference: request.reference.clone(),
         },
@@ -367,8 +366,8 @@ fn stash_pop_request(
 }
 
 fn stash_push_request(
-    trigger: On<UiEvent<GitStashPushRequest>>,
-    pages: Query<(&GitState, &GitPageControllerState)>,
+    trigger: On<UiEvent<StashPushRequest>>,
+    pages: Query<(&GitState, &PageControllerState)>,
     mut commands: Commands,
 ) {
     let entity = trigger.event().page;
@@ -388,7 +387,7 @@ fn stash_push_request(
     };
     commands.spawn((
         GitJob::new(entity),
-        GitRepository::at(repository.repo_root.clone()),
+        Repository::at(repository.repo_root.clone()),
         StashPushJob,
     ));
 }
@@ -396,16 +395,15 @@ fn stash_push_request(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::event::{GitBranchEntry, GitBranchSubmitRequest, GitRepositorySnapshot};
+    use crate::event::{BranchEntry, BranchSubmitRequest, RepositorySnapshot};
     use crate::host::controller::ControllerPlugin;
     use crate::host::state::GitState;
     use crate::state::{
-        GitBranchCollection, GitBranchPrompt, GitCatalogProgress, GitPageControllerState,
-        GitPageSnapshot, GitPanel,
+        BranchCollection, BranchPrompt, CatalogProgress, PageControllerState, PageSnapshot, Panel,
     };
 
-    fn sample_repository() -> GitRepositorySnapshot {
-        GitRepositorySnapshot {
+    fn sample_repository() -> RepositorySnapshot {
+        RepositorySnapshot {
             path: "/tmp/repo".to_string(),
             repo_root: "/tmp/repo".to_string(),
             repo_name: "repo".to_string(),
@@ -417,7 +415,7 @@ mod tests {
             behind: 0,
             files: Vec::new(),
             commits: Vec::new(),
-            branches: vec![GitBranchEntry {
+            branches: vec![BranchEntry {
                 name: "main".to_string(),
                 current: true,
                 upstream: String::new(),
@@ -429,7 +427,7 @@ mod tests {
                 insertions: 0,
                 deletions: 0,
             }],
-            remote_branches: vec![GitBranchEntry {
+            remote_branches: vec![BranchEntry {
                 name: "origin/topic".to_string(),
                 current: false,
                 upstream: String::new(),
@@ -459,27 +457,27 @@ mod tests {
             .world_mut()
             .spawn((
                 GitState {
-                    snapshot: GitPageSnapshot {
+                    snapshot: PageSnapshot {
                         workspace: "/tmp/repo".to_string(),
                         repository: Some(sample_repository()),
                         loading: false,
-                        local_branches: GitCatalogProgress {
+                        local_branches: CatalogProgress {
                             loaded: true,
                             ..Default::default()
                         },
-                        remote_branches: GitCatalogProgress {
+                        remote_branches: CatalogProgress {
                             loaded: true,
                             ..Default::default()
                         },
                         ..Default::default()
                     },
                 },
-                GitPageControllerState {
-                    focused_panel: GitPanel::Branches,
-                    branch_collection: GitBranchCollection::Local,
-                    selected_branch_collection: GitBranchCollection::Local,
+                PageControllerState {
+                    focused_panel: Panel::Branches,
+                    branch_collection: BranchCollection::Local,
+                    selected_branch_collection: BranchCollection::Local,
                     selected_branch: "main".to_string(),
-                    branch_prompt: Some(GitBranchPrompt::Create {
+                    branch_prompt: Some(BranchPrompt::Create {
                         base: "main".to_string(),
                     }),
                     branch_draft: "feat/new-branch".to_string(),
@@ -492,7 +490,7 @@ mod tests {
 
         app.world_mut().trigger(UiEvent {
             page,
-            payload: GitBranchSubmitRequest,
+            payload: BranchSubmitRequest,
         });
         app.update();
 
@@ -508,7 +506,7 @@ mod tests {
         );
         assert!(
             app.world()
-                .get::<GitPageControllerState>(page)
+                .get::<PageControllerState>(page)
                 .unwrap()
                 .branch_prompt
                 .is_none()
@@ -516,16 +514,16 @@ mod tests {
 
         let mut controller = app
             .world_mut()
-            .get_mut::<GitPageControllerState>(page)
+            .get_mut::<PageControllerState>(page)
             .unwrap();
-        controller.branch_collection = GitBranchCollection::Remote;
-        controller.selected_branch_collection = GitBranchCollection::Remote;
+        controller.branch_collection = BranchCollection::Remote;
+        controller.selected_branch_collection = BranchCollection::Remote;
         controller.selected_branch = "origin/topic".to_string();
         app.update();
 
         app.world_mut().trigger(UiEvent {
             page,
-            payload: GitCreateBranchRequest {
+            payload: CreateBranchRequest {
                 repo_root: "/tmp/repo".to_string(),
                 branch: "topic".to_string(),
                 start_point: "origin/topic".to_string(),

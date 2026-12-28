@@ -11,7 +11,7 @@ use vmux_ui::hooks::send;
 use vmux_ui::i18n::translate;
 use vmux_ui::icon::{LineIcon, LineIconView};
 
-use crate::review::GitReviewRemoteComment;
+use crate::review::ReviewRemoteComment;
 
 #[component]
 pub(super) fn DiffInlineDraftComposer(draft: AnnotationDraft) -> Element {
@@ -70,7 +70,7 @@ pub(super) fn DiffInlineDraftComposer(draft: AnnotationDraft) -> Element {
 
 #[component]
 pub(super) fn DiffRowRemoteComments(
-    comments: Vec<GitReviewRemoteComment>,
+    comments: Vec<ReviewRemoteComment>,
     repo_root: String,
 ) -> Element {
     rsx! {

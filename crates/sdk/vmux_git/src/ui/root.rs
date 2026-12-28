@@ -10,19 +10,19 @@ use vmux_ui::i18n::translate;
 use super::branches::BranchPromptDialog;
 use super::dashboard::GitDashboard;
 use super::empty::EmptyRepository;
-use super::state::GitPageState;
-use crate::state::GitPanel;
+use super::state::PageState;
+use crate::state::Panel;
 
 #[component]
 pub fn Page(#[props(default)] routes: crate::UiRoutes) -> Element {
     use_context_provider(|| routes);
     use_theme();
-    use_ui_state::<crate::state::GitUiState>();
-    use_ui_state::<crate::review::GitReviewUiState>();
+    use_ui_state::<crate::state::RepositoryUiState>();
+    use_ui_state::<crate::review::ReviewUiState>();
     use_ui_state::<vmux_api::annotation::AnnotationUiState>();
     use_ui_state::<vmux_api::page_location::PageLocationUiState>();
     use_ui_state::<vmux_api::address::PageAddressUiState>();
-    let state = GitPageState::use_state();
+    let state = PageState::use_state();
     use_context_provider(|| state);
     let snapshot = state.snapshot;
     let controller = state.controller;
@@ -36,10 +36,10 @@ pub fn Page(#[props(default)] routes: crate::UiRoutes) -> Element {
         let mut context = vec!["page == git".to_string()];
         if repository_loaded() {
             let panel = match focused_panel() {
-                GitPanel::Files => "git.files",
-                GitPanel::Branches => "git.branches",
-                GitPanel::Commits => "git.commits",
-                GitPanel::Stash => "git.stash",
+                Panel::Files => "git.files",
+                Panel::Branches => "git.branches",
+                Panel::Commits => "git.commits",
+                Panel::Stash => "git.stash",
             };
             context.push(panel.to_string());
         }
@@ -104,23 +104,23 @@ pub fn Page(#[props(default)] routes: crate::UiRoutes) -> Element {
 
 #[cfg(test)]
 mod tests {
-    use crate::state::GitPanel;
+    use crate::state::Panel;
 
     #[test]
     fn number_keys_select_panels() {
-        assert_eq!(GitPanel::from_key("0"), Some(GitPanel::Files));
-        assert_eq!(GitPanel::from_key("1"), Some(GitPanel::Files));
-        assert_eq!(GitPanel::from_key("2"), Some(GitPanel::Branches));
-        assert_eq!(GitPanel::from_key("3"), Some(GitPanel::Commits));
-        assert_eq!(GitPanel::from_key("4"), Some(GitPanel::Stash));
-        assert_eq!(GitPanel::from_key("5"), None);
+        assert_eq!(Panel::from_key("0"), Some(Panel::Files));
+        assert_eq!(Panel::from_key("1"), Some(Panel::Files));
+        assert_eq!(Panel::from_key("2"), Some(Panel::Branches));
+        assert_eq!(Panel::from_key("3"), Some(Panel::Commits));
+        assert_eq!(Panel::from_key("4"), Some(Panel::Stash));
+        assert_eq!(Panel::from_key("5"), None);
     }
 
     #[test]
     fn tab_cycles_panels_in_both_directions() {
-        assert_eq!(GitPanel::Commits.next(false), GitPanel::Stash);
-        assert_eq!(GitPanel::Stash.next(false), GitPanel::Files);
-        assert_eq!(GitPanel::Stash.next(true), GitPanel::Commits);
-        assert_eq!(GitPanel::Files.next(true), GitPanel::Stash);
+        assert_eq!(Panel::Commits.next(false), Panel::Stash);
+        assert_eq!(Panel::Stash.next(false), Panel::Files);
+        assert_eq!(Panel::Stash.next(true), Panel::Commits);
+        assert_eq!(Panel::Files.next(true), Panel::Stash);
     }
 }

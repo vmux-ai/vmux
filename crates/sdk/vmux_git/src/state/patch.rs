@@ -1,45 +1,45 @@
 use crate::event::{
-    GitBranchEntry, GitBranchFileEntry, GitCatalog, GitCommitEntry, GitDiffRow, GitDiffViewport,
-    GitRepositorySnapshot, GitStashEntry, GitTagEntry,
+    BranchEntry, BranchFileEntry, CommitEntry, GitCatalog, GitDiffRow, GitDiffViewport,
+    RepositorySnapshot, StashEntry, TagEntry,
 };
 
 use super::controller::{
-    GitDirectoryState, GitPageContext, GitPageControllerState, GitProjects, GitRepositoryPicked,
-    GitSelectionReveal, GitWorkspaceChanged,
+    DirectoryState, PageContext, PageControllerState, Projects, RepositoryPicked, SelectionReveal,
+    WorkspaceChanged,
 };
-use super::{GitCatalogProgress, GitPageSnapshot};
+use super::{CatalogProgress, PageSnapshot};
 
 #[vmux_api::contract]
-pub struct GitDiffAppend {
+pub struct DiffAppend {
     pub viewport: GitDiffViewport,
     pub rows_from: u32,
     pub rows: Vec<GitDiffRow>,
 }
 
 #[vmux_api::contract]
-pub struct GitDiffRowsPatch {
+pub struct DiffRowsPatch {
     pub generation: u64,
     pub revision: u64,
     pub rows: Vec<GitDiffRow>,
 }
 
 #[vmux_api::contract]
-pub struct GitRepositoryPatch {
+pub struct RepositoryPatch {
     pub workspace: String,
     pub repository_request_id: u64,
-    pub repository: Option<GitRepositorySnapshot>,
-    pub local_branches: GitCatalogProgress,
-    pub remote_branches: GitCatalogProgress,
-    pub tags: GitCatalogProgress,
-    pub commits: GitCatalogProgress,
-    pub stashes: GitCatalogProgress,
+    pub repository: Option<RepositorySnapshot>,
+    pub local_branches: CatalogProgress,
+    pub remote_branches: CatalogProgress,
+    pub tags: CatalogProgress,
+    pub commits: CatalogProgress,
+    pub stashes: CatalogProgress,
     pub loading: bool,
     pub message: String,
 }
 
 #[cfg(feature = "ui")]
-impl GitRepositoryPatch {
-    pub(crate) fn from_snapshot(snapshot: &GitPageSnapshot) -> Self {
+impl RepositoryPatch {
+    pub(crate) fn from_snapshot(snapshot: &PageSnapshot) -> Self {
         Self {
             workspace: snapshot.workspace.clone(),
             repository_request_id: snapshot.repository_request_id,
@@ -56,74 +56,74 @@ impl GitRepositoryPatch {
 }
 
 #[vmux_api::contract]
-pub enum GitCatalogEntries {
-    LocalBranches(Vec<GitBranchEntry>),
-    RemoteBranches(Vec<GitBranchEntry>),
-    Tags(Vec<GitTagEntry>),
-    Commits(Vec<GitCommitEntry>),
-    Stashes(Vec<GitStashEntry>),
+pub enum CatalogEntries {
+    LocalBranches(Vec<BranchEntry>),
+    RemoteBranches(Vec<BranchEntry>),
+    Tags(Vec<TagEntry>),
+    Commits(Vec<CommitEntry>),
+    Stashes(Vec<StashEntry>),
 }
 
 #[vmux_api::contract]
-pub struct GitCatalogPatch {
+pub struct CatalogPatch {
     pub catalog: GitCatalog,
     pub offset: u32,
-    pub entries: Option<GitCatalogEntries>,
-    pub progress: GitCatalogProgress,
+    pub entries: Option<CatalogEntries>,
+    pub progress: CatalogProgress,
     pub message: Option<String>,
 }
 
 #[vmux_api::contract]
-pub struct GitBranchFilesPagePatch {
+pub struct BranchFilesPagePatch {
     pub offset: u32,
-    pub files: Vec<GitBranchFileEntry>,
+    pub files: Vec<BranchFileEntry>,
     pub total: u32,
     pub has_more: bool,
 }
 
 #[vmux_api::contract]
-pub struct GitBranchFilesPatch {
+pub struct BranchFilesPatch {
     pub reference: String,
     pub base_ref: Option<String>,
     pub diff_paths: Option<Vec<String>>,
-    pub page: Option<GitBranchFilesPagePatch>,
+    pub page: Option<BranchFilesPagePatch>,
     pub diff_loading: Option<bool>,
     pub loading: bool,
     pub error: String,
 }
 
 #[vmux_api::ui_state_patch(Default)]
-pub struct GitUiStatePatch {
-    pub context: Option<GitPageContext>,
-    pub repository_picked: Option<GitRepositoryPicked>,
-    pub workspace: Option<GitWorkspaceChanged>,
-    pub projects: Option<Box<GitProjects>>,
-    pub snapshot: Option<Box<GitPageSnapshot>>,
-    pub diff_append: Option<Box<GitDiffAppend>>,
-    pub diff_rows: Option<Box<GitDiffRowsPatch>>,
-    pub repository: Option<Box<GitRepositoryPatch>>,
-    pub catalog: Option<Box<GitCatalogPatch>>,
-    pub branch_files: Option<Box<GitBranchFilesPatch>>,
-    pub directory: Option<Box<GitDirectoryState>>,
-    pub controller: Option<Box<GitPageControllerState>>,
-    pub selection_reveal: Option<GitSelectionReveal>,
+pub struct RepositoryUiStatePatch {
+    pub context: Option<PageContext>,
+    pub repository_picked: Option<RepositoryPicked>,
+    pub workspace: Option<WorkspaceChanged>,
+    pub projects: Option<Box<Projects>>,
+    pub snapshot: Option<Box<PageSnapshot>>,
+    pub diff_append: Option<Box<DiffAppend>>,
+    pub diff_rows: Option<Box<DiffRowsPatch>>,
+    pub repository: Option<Box<RepositoryPatch>>,
+    pub catalog: Option<Box<CatalogPatch>>,
+    pub branch_files: Option<Box<BranchFilesPatch>>,
+    pub directory: Option<Box<DirectoryState>>,
+    pub controller: Option<Box<PageControllerState>>,
+    pub selection_reveal: Option<SelectionReveal>,
 }
 
-#[vmux_api::ui_state(Default, patch = GitUiStatePatch, version = 17)]
-pub struct GitUiState {
-    pub context: Option<GitPageContext>,
-    pub repository_picked: Option<GitRepositoryPicked>,
-    pub workspace: Option<GitWorkspaceChanged>,
-    pub projects: GitProjects,
-    pub snapshot: GitPageSnapshot,
-    pub directory: GitDirectoryState,
-    pub controller: GitPageControllerState,
-    pub selection_reveal: Option<GitSelectionReveal>,
-    pub diff_updates: Vec<GitDiffAppend>,
+#[vmux_api::ui_state(Default, patch = RepositoryUiStatePatch, version = 17)]
+pub struct RepositoryUiState {
+    pub context: Option<PageContext>,
+    pub repository_picked: Option<RepositoryPicked>,
+    pub workspace: Option<WorkspaceChanged>,
+    pub projects: Projects,
+    pub snapshot: PageSnapshot,
+    pub directory: DirectoryState,
+    pub controller: PageControllerState,
+    pub selection_reveal: Option<SelectionReveal>,
+    pub diff_updates: Vec<DiffAppend>,
 }
 
-impl vmux_api::UiStateProjection<GitUiStatePatch> for GitUiState {
-    fn apply(&mut self, patch: GitUiStatePatch) {
+impl vmux_api::UiStateProjection<RepositoryUiStatePatch> for RepositoryUiState {
+    fn apply(&mut self, patch: RepositoryUiStatePatch) {
         if let Some(context) = patch.context {
             self.context = Some(context);
         }

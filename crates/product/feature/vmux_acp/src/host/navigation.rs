@@ -56,7 +56,7 @@ pub(super) struct NavigationPlugin;
 
 impl Plugin for NavigationPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<vmux_git::GitRuntime>()
+        app.init_resource::<vmux_git::Runtime>()
             .add_message::<vmux_contract::session::preferences::RetryPreferences>()
             .add_observer(cleanup)
             .add_plugins((
@@ -240,7 +240,7 @@ impl TabWorkspacePrep<'_, '_> {
 
 fn start_workspace_checks(
     requests: Query<(Entity, &PendingWorkspaceCheck), Without<WorkspaceCheckTask>>,
-    runtime: Res<vmux_git::GitRuntime>,
+    runtime: Res<vmux_git::Runtime>,
     wake: Option<Res<vmux_ecs::JobWake>>,
     mut commands: Commands,
 ) {

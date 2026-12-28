@@ -6,8 +6,8 @@ use vmux_ecs::JobWake;
 
 use crate::event::GitCatalog;
 use crate::host::repository::GitCatalogPage;
-use crate::host::runtime::{GitRuntime, GitTask};
-use crate::state::{GitPageControllerState, GitPanel};
+use crate::host::runtime::{GitTask, Runtime};
+use crate::state::{PageControllerState, Panel};
 
 use collect::CatalogCollectPlugin;
 use requests::CatalogRequestsPlugin;
@@ -35,13 +35,13 @@ pub(super) struct CatalogPlugin;
 
 #[derive(Component, Clone, PartialEq, Eq)]
 pub(super) struct CatalogContext {
-    panel: GitPanel,
-    branch_collection: crate::state::GitBranchCollection,
+    panel: Panel,
+    branch_collection: crate::state::BranchCollection,
     selected_commit: String,
 }
 
-impl From<&GitPageControllerState> for CatalogContext {
-    fn from(controller: &GitPageControllerState) -> Self {
+impl From<&PageControllerState> for CatalogContext {
+    fn from(controller: &PageControllerState) -> Self {
         Self {
             panel: controller.focused_panel,
             branch_collection: controller.branch_collection,
@@ -97,7 +97,7 @@ pub(in crate::host) type CatalogPageCleanup = (CatalogSyncState, CatalogContext)
 
 impl Plugin for CatalogPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<GitRuntime>()
+        app.init_resource::<Runtime>()
             .configure_sets(
                 Update,
                 (CatalogSet::Collect, CatalogSet::Sync)
@@ -138,7 +138,7 @@ impl Command for SpawnCatalogFetch {
         let catalog = self.catalog;
         let offset = self.offset;
         let Ok(task) = world
-            .resource::<GitRuntime>()
+            .resource::<Runtime>()
             .interactive
             .try_spawn(wake, move || {
                 #[cfg(test)]

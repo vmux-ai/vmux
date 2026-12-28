@@ -4,14 +4,14 @@ use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::{UiEvent, UiPlugin};
 
-use crate::event::{GitBranchFilesNextRequest, GitBranchFilesRetryRequest};
+use crate::event::{BranchFilesNextRequest, BranchFilesRetryRequest};
 use crate::state::{
-    GitBranchFilesPagePatch, GitBranchFilesPatch, GitPageControllerState, GitPanel, GitUiState,
+    BranchFilesPagePatch, BranchFilesPatch, PageControllerState, Panel, RepositoryUiState,
 };
 
 use super::super::job::{BranchFilesJob, GitForegroundRead};
 use super::super::job_runner::{CancelQueuedGitJobs, GitJob};
-use super::super::repository::{BranchFilesCatalog, GitRepository};
+use super::super::repository::{BranchFilesCatalog, Repository};
 use super::super::state::GitState;
 use super::{BranchDiffContinuationOf, BranchDiffCursor, DiffPhaseSet};
 
@@ -20,8 +20,8 @@ pub(super) struct BranchFilesPlugin;
 impl Plugin for BranchFilesPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(UiPlugin::events::<(
-            GitBranchFilesNextRequest,
-            GitBranchFilesRetryRequest,
+            BranchFilesNextRequest,
+            BranchFilesRetryRequest,
         )>())
         .add_observer(cleanup_continuations)
         .add_observer(load_next)
@@ -73,13 +73,13 @@ fn sync(
     mut pages: Query<(
         Entity,
         &mut GitState,
-        &GitPageControllerState,
+        &PageControllerState,
         Option<&GitBranchFilesQuery>,
     )>,
     mut commands: Commands,
 ) {
     for (entity, mut state, controller, current) in &mut pages {
-        if controller.focused_panel != GitPanel::Branches || controller.selected_branch.is_empty() {
+        if controller.focused_panel != Panel::Branches || controller.selected_branch.is_empty() {
             continue;
         }
         let repo_root = PathBuf::from(&state.snapshot.workspace);
@@ -99,7 +99,7 @@ fn sync(
             .unwrap_or_default()
             .wrapping_add(1)
             .max(1);
-        let patch = GitBranchFilesPatch {
+        let patch = BranchFilesPatch {
             reference: controller.selected_branch.clone(),
             base_ref: None,
             diff_paths: None,
@@ -112,7 +112,7 @@ fn sync(
             .bypass_change_detection()
             .snapshot
             .apply_branch_files_patch(&patch);
-        commands.trigger(vmux_ecs::UiStateWrite::<GitUiState>::from_event(
+        commands.trigger(vmux_ecs::UiStateWrite::<RepositoryUiState>::from_event(
             entity, &patch,
         ));
         commands.queue(CancelQueuedGitJobs::<BranchFilesJob>::from(entity));
@@ -127,7 +127,7 @@ fn sync(
         commands.spawn((
             GitJob::new(entity),
             GitForegroundRead,
-            GitRepository::at(repo_root),
+            Repository::at(repo_root),
             BranchFilesJob {
                 reference: controller.selected_branch.clone(),
                 generation,
@@ -137,10 +137,10 @@ fn sync(
 }
 
 fn load_next(
-    trigger: On<UiEvent<GitBranchFilesNextRequest>>,
+    trigger: On<UiEvent<BranchFilesNextRequest>>,
     mut pages: Query<(
         &mut GitState,
-        &GitPageControllerState,
+        &PageControllerState,
         &mut GitBranchFilesQuery,
     )>,
     mut commands: Commands,
@@ -157,11 +157,11 @@ fn load_next(
     }
     let offset = state.snapshot.branch_files.len();
     let page = query.catalog.page(offset, GitBranchFilesQuery::PAGE_SIZE);
-    let patch = GitBranchFilesPatch {
+    let patch = BranchFilesPatch {
         reference: query.reference.clone(),
         base_ref: None,
         diff_paths: None,
-        page: Some(GitBranchFilesPagePatch {
+        page: Some(BranchFilesPagePatch {
             offset: u32::try_from(offset).unwrap_or(u32::MAX),
             files: page.files,
             total: page.total,
@@ -175,13 +175,13 @@ fn load_next(
         .bypass_change_detection()
         .snapshot
         .apply_branch_files_patch(&patch);
-    commands.trigger(vmux_ecs::UiStateWrite::<GitUiState>::from_event(
+    commands.trigger(vmux_ecs::UiStateWrite::<RepositoryUiState>::from_event(
         entity, &patch,
     ));
 }
 
 fn retry(
-    trigger: On<UiEvent<GitBranchFilesRetryRequest>>,
+    trigger: On<UiEvent<BranchFilesRetryRequest>>,
     mut states: Query<&mut GitState>,
     mut commands: Commands,
 ) {
@@ -192,7 +192,7 @@ fn retry(
     if state.snapshot.branch_files_error.is_empty() {
         return;
     }
-    let patch = GitBranchFilesPatch {
+    let patch = BranchFilesPatch {
         reference: state.snapshot.branch_files_reference.clone(),
         base_ref: None,
         diff_paths: None,
@@ -205,7 +205,7 @@ fn retry(
         .bypass_change_detection()
         .snapshot
         .apply_branch_files_patch(&patch);
-    commands.trigger(vmux_ecs::UiStateWrite::<GitUiState>::from_event(
+    commands.trigger(vmux_ecs::UiStateWrite::<RepositoryUiState>::from_event(
         entity, &patch,
     ));
     commands.entity(entity).remove::<GitBranchFilesQuery>();

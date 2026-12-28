@@ -5,12 +5,11 @@ use bevy_ecs::prelude::*;
 use vmux_ecs::UiEvent;
 
 use crate::event::{
-    GitBranchSelectRequest, GitPanelSelectRequest, GitRepositoryRequest, GitRepositorySnapshot,
+    BranchSelectRequest, PanelSelectRequest, RepositoryRequest, RepositorySnapshot,
 };
 use crate::host::state::{GitCatalogRevision, GitState};
 use crate::state::{
-    GitBranchCheckout, GitBranchCollection, GitOperationEligibility, GitPageControllerState,
-    GitPanel,
+    BranchCheckout, BranchCollection, OperationEligibility, PageControllerState, Panel,
 };
 
 use super::super::reconcile::ReconcilePlugin;
@@ -21,8 +20,8 @@ use super::super::{ControllerPlugin, LocationCursor};
 fn a_location_waits_for_the_catalog_and_applies_only_once() {
     let mut cursor = LocationCursor::default();
     let mut state = GitState::default();
-    let mut controller = GitPageControllerState {
-        focused_panel: GitPanel::Branches,
+    let mut controller = PageControllerState {
+        focused_panel: Panel::Branches,
         selected_branch: "feature".to_string(),
         ..Default::default()
     };
@@ -64,28 +63,28 @@ struct CommitSelectionFixture {
 }
 
 impl CommitSelectionFixture {
-    fn new(panel: GitPanel, selected: Option<&str>) -> Self {
+    fn new(panel: Panel, selected: Option<&str>) -> Self {
         let path = "/tmp/commit-selection";
-        let request = GitRepositoryRequest::at(path);
+        let request = RepositoryRequest::at(path);
         let mut app = App::new();
         app.add_plugins((vmux_ecs::UiIpcPlugin, ControllerPlugin));
         let page = app
             .world_mut()
             .spawn((
                 GitState {
-                    snapshot: crate::state::GitPageSnapshot {
+                    snapshot: crate::state::PageSnapshot {
                         workspace: path.to_string(),
-                        repository: Some(GitRepositorySnapshot {
+                        repository: Some(RepositorySnapshot {
                             path: path.to_string(),
                             repo_root: path.to_string(),
                             branch: "main".to_string(),
-                            ..GitRepositorySnapshot::loading(&request)
+                            ..RepositorySnapshot::loading(&request)
                         }),
                         loading: false,
                         ..Default::default()
                     },
                 },
-                GitPageControllerState {
+                PageControllerState {
                     focused_panel: panel,
                     selected_commit: selected.unwrap_or_default().to_string(),
                     ..Default::default()
@@ -112,7 +111,7 @@ impl CommitSelectionFixture {
     fn catalog(&mut self, shas: &[&str], loaded: bool) {
         let mut commits = Vec::new();
         for sha in shas {
-            commits.push(crate::event::GitCommitEntry {
+            commits.push(crate::event::CommitEntry {
                 sha: sha.to_string(),
                 short_sha: sha.chars().take(7).collect(),
                 summary: "commit".to_string(),
@@ -135,10 +134,10 @@ impl CommitSelectionFixture {
         self.app.update();
     }
 
-    fn select_panel(&mut self, panel: GitPanel) {
+    fn select_panel(&mut self, panel: Panel) {
         self.app.world_mut().trigger(UiEvent {
             page: self.page,
-            payload: GitPanelSelectRequest { panel },
+            payload: PanelSelectRequest { panel },
         });
         self.app.update();
     }
@@ -147,7 +146,7 @@ impl CommitSelectionFixture {
         let controller = self
             .app
             .world()
-            .get::<GitPageControllerState>(self.page)
+            .get::<PageControllerState>(self.page)
             .unwrap();
         assert_eq!(controller.selected_commit, selected);
         let metadata = self
@@ -170,7 +169,7 @@ impl CommitSelectionFixture {
 fn commit_catalog_arrival_selects_latest_and_updates_the_url() {
     let old = "a".repeat(40);
     let latest = "b".repeat(40);
-    let mut fixture = CommitSelectionFixture::new(GitPanel::Commits, None);
+    let mut fixture = CommitSelectionFixture::new(Panel::Commits, None);
     fixture.catalog(&[&old], false);
     fixture.assert_commit("");
     fixture.catalog(&[&latest, &old], true);
@@ -181,10 +180,10 @@ fn commit_catalog_arrival_selects_latest_and_updates_the_url() {
 fn switching_to_commits_selects_latest_from_an_existing_catalog() {
     let latest = "a".repeat(40);
     let old = "b".repeat(40);
-    let mut fixture = CommitSelectionFixture::new(GitPanel::Files, None);
+    let mut fixture = CommitSelectionFixture::new(Panel::Files, None);
     fixture.catalog(&[&latest, &old], true);
     fixture.assert_commit("");
-    fixture.select_panel(GitPanel::Commits);
+    fixture.select_panel(Panel::Commits);
     fixture.assert_commit(&latest);
 }
 
@@ -192,7 +191,7 @@ fn switching_to_commits_selects_latest_from_an_existing_catalog() {
 fn explicit_commit_outside_head_history_survives_catalog_completion() {
     let head = "a".repeat(40);
     let selected = "b".repeat(40);
-    let mut fixture = CommitSelectionFixture::new(GitPanel::Commits, Some(&selected));
+    let mut fixture = CommitSelectionFixture::new(Panel::Commits, Some(&selected));
     fixture.catalog(&[&head], true);
     fixture.assert_commit(&selected);
     fixture
@@ -207,23 +206,23 @@ fn explicit_commit_outside_head_history_survives_catalog_completion() {
 
 #[test]
 fn url_commit_selects_a_commit_without_locking_other_panels() {
-    let mut controller = GitPageControllerState::default();
+    let mut controller = PageControllerState::default();
     let commit = "a".repeat(40);
 
     let _ = super::super::AppliedUrlCommit::from((&mut controller, Some(commit.clone())));
-    assert_eq!(controller.focused_panel, GitPanel::Commits);
+    assert_eq!(controller.focused_panel, Panel::Commits);
     assert_eq!(controller.selected_commit, commit);
 
-    controller.focused_panel = GitPanel::Files;
+    controller.focused_panel = Panel::Files;
     controller.selected_commit.clear();
     let _ = super::super::AppliedUrlCommit::from((&mut controller, None));
-    assert_eq!(controller.focused_panel, GitPanel::Files);
+    assert_eq!(controller.focused_panel, Panel::Files);
     assert!(controller.selected_commit.is_empty());
 }
 
 #[test]
 fn automatic_commit_lookup_requires_a_complete_object_id() {
-    let mut controller = GitPageControllerState::default();
+    let mut controller = PageControllerState::default();
 
     let _ = super::super::AppliedUrlCommit::from((&mut controller, Some("abc123".to_string())));
     assert!(controller.selected_commit.is_empty());
@@ -237,21 +236,21 @@ fn automatic_commit_lookup_requires_a_complete_object_id() {
 
 #[test]
 fn repository_operations_are_disabled_during_revalidation() {
-    let request = GitRepositoryRequest::at("/tmp/repository");
+    let request = RepositoryRequest::at("/tmp/repository");
     let mut app = App::new();
     app.add_plugins(ReconcilePlugin);
     let page = app
         .world_mut()
         .spawn((
             GitState {
-                snapshot: crate::state::GitPageSnapshot {
-                    repository: Some(GitRepositorySnapshot::loading(&request)),
+                snapshot: crate::state::PageSnapshot {
+                    repository: Some(RepositorySnapshot::loading(&request)),
                     loading: true,
                     ..Default::default()
                 },
             },
-            GitPageControllerState {
-                operations: GitOperationEligibility {
+            PageControllerState {
+                operations: OperationEligibility {
                     stage_all: true,
                     push: true,
                     ..Default::default()
@@ -265,10 +264,10 @@ fn repository_operations_are_disabled_during_revalidation() {
 
     assert_eq!(
         app.world()
-            .get::<GitPageControllerState>(page)
+            .get::<PageControllerState>(page)
             .unwrap()
             .operations,
-        GitOperationEligibility::default()
+        OperationEligibility::default()
     );
 }
 
@@ -278,7 +277,7 @@ fn browsing_branch_collections_preserves_the_selected_reference() {
     app.add_plugins((vmux_ecs::UiIpcPlugin, SelectionPlugin));
     let page = app
         .world_mut()
-        .spawn(GitPageControllerState {
+        .spawn(PageControllerState {
             selected_branch: "vmx-226-session-management".to_string(),
             selected_branch_path: "crates/feature/vmux_session/src/ui.rs".to_string(),
             selected_branch_path_bytes: b"crates/feature/vmux_session/src/ui.rs".to_vec(),
@@ -288,17 +287,17 @@ fn browsing_branch_collections_preserves_the_selected_reference() {
 
     app.world_mut().trigger(UiEvent {
         page,
-        payload: crate::event::GitBranchCollectionSelectRequest {
-            collection: GitBranchCollection::Tags,
+        payload: crate::event::BranchCollectionSelectRequest {
+            collection: BranchCollection::Tags,
         },
     });
     app.update();
 
-    let controller = app.world().get::<GitPageControllerState>(page).unwrap();
-    assert_eq!(controller.branch_collection, GitBranchCollection::Tags);
+    let controller = app.world().get::<PageControllerState>(page).unwrap();
+    assert_eq!(controller.branch_collection, BranchCollection::Tags);
     assert_eq!(
         controller.selected_branch_collection,
-        GitBranchCollection::Local
+        BranchCollection::Local
     );
     assert_eq!(controller.selected_branch, "vmx-226-session-management");
     assert_eq!(
@@ -315,8 +314,8 @@ fn selecting_a_local_branch_only_changes_the_viewed_reference() {
         .world_mut()
         .spawn((
             GitState {
-                snapshot: crate::state::GitPageSnapshot {
-                    repository: Some(GitRepositorySnapshot {
+                snapshot: crate::state::PageSnapshot {
+                    repository: Some(RepositorySnapshot {
                         path: "/repo".to_string(),
                         repo_root: "/repo".to_string(),
                         repo_name: "repo".to_string(),
@@ -328,7 +327,7 @@ fn selecting_a_local_branch_only_changes_the_viewed_reference() {
                         behind: 0,
                         files: Vec::new(),
                         commits: Vec::new(),
-                        branches: vec![crate::event::GitBranchEntry {
+                        branches: vec![crate::event::BranchEntry {
                             name: "feature".to_string(),
                             current: false,
                             upstream: String::new(),
@@ -347,24 +346,24 @@ fn selecting_a_local_branch_only_changes_the_viewed_reference() {
                     ..Default::default()
                 },
             },
-            GitPageControllerState::default(),
+            PageControllerState::default(),
         ))
         .id();
 
     app.world_mut().trigger(UiEvent {
         page,
-        payload: GitBranchSelectRequest {
+        payload: BranchSelectRequest {
             reference: "feature".to_string(),
         },
     });
     app.update();
 
-    let controller = app.world().get::<GitPageControllerState>(page).unwrap();
-    assert_eq!(controller.focused_panel, GitPanel::Branches);
+    let controller = app.world().get::<PageControllerState>(page).unwrap();
+    assert_eq!(controller.focused_panel, Panel::Branches);
     assert_eq!(controller.selected_branch, "feature");
     assert_eq!(
         controller.selected_branch_collection,
-        GitBranchCollection::Local
+        BranchCollection::Local
     );
 }
 
@@ -376,8 +375,8 @@ fn repository_summary_preserves_url_commit_until_catalog_loads() {
         .world_mut()
         .spawn((
             GitState {
-                snapshot: crate::state::GitPageSnapshot {
-                    repository: Some(GitRepositorySnapshot {
+                snapshot: crate::state::PageSnapshot {
+                    repository: Some(RepositorySnapshot {
                         path: "/tmp/repository".to_string(),
                         repo_root: "/tmp/repository".to_string(),
                         repo_name: "repository".to_string(),
@@ -397,9 +396,9 @@ fn repository_summary_preserves_url_commit_until_catalog_loads() {
                     ..Default::default()
                 },
             },
-            GitPageControllerState {
+            PageControllerState {
                 selected_commit: "abc123".to_string(),
-                focused_panel: GitPanel::Commits,
+                focused_panel: Panel::Commits,
                 ..Default::default()
             },
         ))
@@ -409,7 +408,7 @@ fn repository_summary_preserves_url_commit_until_catalog_loads() {
 
     assert_eq!(
         app.world()
-            .get::<GitPageControllerState>(entity)
+            .get::<PageControllerState>(entity)
             .unwrap()
             .selected_commit,
         "abc123"
@@ -420,7 +419,7 @@ fn repository_summary_preserves_url_commit_until_catalog_loads() {
 fn remote_checkout_eligibility_reuses_tracking_branch_or_creates_missing_branch() {
     let mut app = App::new();
     app.add_plugins((vmux_ecs::UiIpcPlugin, ControllerPlugin));
-    let repository = GitRepositorySnapshot {
+    let repository = RepositorySnapshot {
         path: "/tmp/repo".to_string(),
         repo_root: "/tmp/repo".to_string(),
         repo_name: "repo".to_string(),
@@ -433,7 +432,7 @@ fn remote_checkout_eligibility_reuses_tracking_branch_or_creates_missing_branch(
         files: Vec::new(),
         commits: Vec::new(),
         branches: vec![
-            crate::event::GitBranchEntry {
+            crate::event::BranchEntry {
                 name: "main".to_string(),
                 current: true,
                 upstream: "origin/main".to_string(),
@@ -445,7 +444,7 @@ fn remote_checkout_eligibility_reuses_tracking_branch_or_creates_missing_branch(
                 insertions: 0,
                 deletions: 0,
             },
-            crate::event::GitBranchEntry {
+            crate::event::BranchEntry {
                 name: "feature".to_string(),
                 current: false,
                 upstream: "origin/feature".to_string(),
@@ -459,7 +458,7 @@ fn remote_checkout_eligibility_reuses_tracking_branch_or_creates_missing_branch(
             },
         ],
         remote_branches: vec![
-            crate::event::GitBranchEntry {
+            crate::event::BranchEntry {
                 name: "origin/main".to_string(),
                 current: false,
                 upstream: String::new(),
@@ -471,7 +470,7 @@ fn remote_checkout_eligibility_reuses_tracking_branch_or_creates_missing_branch(
                 insertions: 0,
                 deletions: 0,
             },
-            crate::event::GitBranchEntry {
+            crate::event::BranchEntry {
                 name: "origin/feature".to_string(),
                 current: false,
                 upstream: String::new(),
@@ -483,7 +482,7 @@ fn remote_checkout_eligibility_reuses_tracking_branch_or_creates_missing_branch(
                 insertions: 0,
                 deletions: 0,
             },
-            crate::event::GitBranchEntry {
+            crate::event::BranchEntry {
                 name: "upstream/topic/nested".to_string(),
                 current: false,
                 upstream: String::new(),
@@ -503,25 +502,25 @@ fn remote_checkout_eligibility_reuses_tracking_branch_or_creates_missing_branch(
         .world_mut()
         .spawn((
             GitState {
-                snapshot: crate::state::GitPageSnapshot {
+                snapshot: crate::state::PageSnapshot {
                     workspace: "/tmp/repo".to_string(),
                     repository: Some(repository),
                     loading: false,
-                    local_branches: crate::state::GitCatalogProgress {
+                    local_branches: crate::state::CatalogProgress {
                         loaded: true,
                         ..Default::default()
                     },
-                    remote_branches: crate::state::GitCatalogProgress {
+                    remote_branches: crate::state::CatalogProgress {
                         loaded: true,
                         ..Default::default()
                     },
                     ..Default::default()
                 },
             },
-            GitPageControllerState {
-                focused_panel: GitPanel::Branches,
-                branch_collection: GitBranchCollection::Remote,
-                selected_branch_collection: GitBranchCollection::Remote,
+            PageControllerState {
+                focused_panel: Panel::Branches,
+                branch_collection: BranchCollection::Remote,
+                selected_branch_collection: BranchCollection::Remote,
                 selected_branch: "origin/feature".to_string(),
                 ..Default::default()
             },
@@ -531,13 +530,13 @@ fn remote_checkout_eligibility_reuses_tracking_branch_or_creates_missing_branch(
     app.update();
     let ops = &app
         .world()
-        .get::<GitPageControllerState>(page)
+        .get::<PageControllerState>(page)
         .unwrap()
         .operations;
     assert!(ops.checkout_branch);
     assert_eq!(
         ops.branch_checkout,
-        Some(GitBranchCheckout {
+        Some(BranchCheckout {
             branch: "feature".to_string(),
             checkout: String::new(),
             start_point: String::new(),
@@ -545,32 +544,32 @@ fn remote_checkout_eligibility_reuses_tracking_branch_or_creates_missing_branch(
     );
 
     app.world_mut()
-        .get_mut::<GitPageControllerState>(page)
+        .get_mut::<PageControllerState>(page)
         .unwrap()
         .selected_branch = "origin/main".to_string();
     app.update();
     let ops = &app
         .world()
-        .get::<GitPageControllerState>(page)
+        .get::<PageControllerState>(page)
         .unwrap()
         .operations;
     assert!(!ops.checkout_branch);
     assert_eq!(ops.branch_checkout, None);
 
     app.world_mut()
-        .get_mut::<GitPageControllerState>(page)
+        .get_mut::<PageControllerState>(page)
         .unwrap()
         .selected_branch = "upstream/topic/nested".to_string();
     app.update();
     let ops = &app
         .world()
-        .get::<GitPageControllerState>(page)
+        .get::<PageControllerState>(page)
         .unwrap()
         .operations;
     assert!(ops.checkout_branch);
     assert_eq!(
         ops.branch_checkout,
-        Some(GitBranchCheckout {
+        Some(BranchCheckout {
             branch: "topic/nested".to_string(),
             checkout: String::new(),
             start_point: "upstream/topic/nested".to_string(),

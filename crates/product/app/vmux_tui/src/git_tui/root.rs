@@ -7,11 +7,11 @@ use vmux_ui::tui::prelude::*;
 use vmux_api::address::PageAddressUiState;
 use vmux_api::page_location::PageLocationUiState;
 use vmux_git::event::{
-    GitBranchFilesRetryRequest, GitDiffRetryRequest, GitFetchRequest, GitKeyRequest,
-    GitPullRequest, GitPushRequest, GitRepositoryRequest, GitShortcutHelpRequest,
+    BranchFilesRetryRequest, DiffRetryRequest, FetchRequest, KeyRequest, PullRequest, PushRequest,
+    RepositoryRequest, ShortcutHelpRequest,
 };
-use vmux_git::state::{GitPanel, GitUiState};
-use vmux_git::ui::state::GitPageState;
+use vmux_git::state::{Panel, RepositoryUiState};
+use vmux_git::ui::state::PageState;
 
 use super::dashboard::GitDashboard;
 use super::modals::{
@@ -21,10 +21,10 @@ use super::modals::{
 #[component]
 pub fn Page() -> Element {
     use_theme();
-    use_ui_state::<GitUiState>();
+    use_ui_state::<RepositoryUiState>();
     use_ui_state::<PageLocationUiState>();
     use_ui_state::<PageAddressUiState>();
-    let state = GitPageState::use_state();
+    let state = PageState::use_state();
     use_context_provider(|| state);
     let mut commit_modal_open = use_signal(|| false);
     let snapshot = state.snapshot;
@@ -44,7 +44,7 @@ pub fn Page() -> Element {
             height: Val::Percent(100.0),
             on_key: move |key: TuiKeyEvent| {
                 if key.code == TuiKeyCode::Esc && shortcut_help_visible() {
-                    let _ = send(&GitShortcutHelpRequest { visible: false });
+                    let _ = send(&ShortcutHelpRequest { visible: false });
                     return;
                 }
                 if !key.modifiers.ctrl && !key.modifiers.alt && !key.modifiers.super_key {
@@ -56,40 +56,40 @@ pub fn Page() -> Element {
                         .unwrap_or_default();
                     let handled = match key.code {
                         TuiKeyCode::Char('c')
-                            if state.controller.read().focused_panel == GitPanel::Files
+                            if state.controller.read().focused_panel == Panel::Files
                                 && !repo_root.is_empty() =>
                         {
                             commit_modal_open.set(true);
                             true
                         }
                         TuiKeyCode::Char('f')
-                            if state.controller.read().focused_panel == GitPanel::Files
+                            if state.controller.read().focused_panel == Panel::Files
                                 && !repo_root.is_empty() =>
                         {
-                            let _ = send(&GitFetchRequest { path: repo_root });
+                            let _ = send(&FetchRequest { path: repo_root });
                             true
                         }
                         TuiKeyCode::Char('p') if !repo_root.is_empty() => {
-                            let _ = send(&GitPullRequest { path: repo_root });
+                            let _ = send(&PullRequest { path: repo_root });
                             true
                         }
                         TuiKeyCode::Char('P') if !repo_root.is_empty() => {
-                            let _ = send(&GitPushRequest { path: repo_root });
+                            let _ = send(&PushRequest { path: repo_root });
                             true
                         }
                         TuiKeyCode::Char('r')
-                            if state.controller.read().focused_panel == GitPanel::Files =>
+                            if state.controller.read().focused_panel == Panel::Files =>
                         {
                             if !snap.branch_files_error.is_empty() {
-                                let _ = send(&GitBranchFilesRetryRequest);
+                                let _ = send(&BranchFilesRetryRequest);
                             } else if snap
                                 .diff_viewport
                                 .as_ref()
                                 .is_some_and(|view| !view.error.is_empty())
                             {
-                                let _ = send(&GitDiffRetryRequest);
+                                let _ = send(&DiffRetryRequest);
                             } else if !repo_root.is_empty() {
-                                state.request_repository(GitRepositoryRequest::at(repo_root));
+                                state.request_repository(RepositoryRequest::at(repo_root));
                             }
                             true
                         }
@@ -99,7 +99,7 @@ pub fn Page() -> Element {
                         return;
                     }
                 }
-                let request = GitKeyRequest {
+                let request = KeyRequest {
                     key: key.web_key(),
                     code: key.web_code(),
                     modifiers: key.effective_modifiers(),

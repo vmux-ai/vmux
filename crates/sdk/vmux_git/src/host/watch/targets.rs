@@ -6,7 +6,7 @@ use bevy_ecs::prelude::Entity;
 use vmux_path::PathIdentity;
 
 #[cfg(test)]
-use super::super::repository::GitRepository;
+use super::super::repository::Repository;
 #[cfg(any(feature = "ui", test))]
 use super::super::repository::{GitCommand, GitError};
 use super::super::worktree::RepoInfo;
@@ -34,7 +34,7 @@ pub(crate) struct GitWatchSubscription {
 impl GitWatchTarget {
     #[cfg(test)]
     pub(super) fn for_checkout(file: &Path) -> Result<(PathBuf, Vec<Self>), GitError> {
-        let repository = GitRepository::discover(file)?;
+        let repository = Repository::discover(file)?;
         let subscription = GitWatchSubscription::read(&repository.0)?;
         Ok((subscription.repo_root, subscription.targets))
     }

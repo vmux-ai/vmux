@@ -6,9 +6,9 @@ use bevy_ecs::prelude::Component;
 pub(crate) use crate::core::command::GitCommand;
 use crate::core::parse;
 use crate::core::worktree::CheckoutInfo;
-use crate::event::{FileGitBranch, FileStatus, GitFileStatus};
 #[cfg(any(feature = "ui", test))]
-use crate::event::{GitBranchFileEntry, GitPathChange};
+use crate::event::{BranchFileEntry, PathChange};
+use crate::event::{FileGitBranch, FileStatus, GitFileStatus};
 use crate::platform::IndexPathSpec;
 
 #[cfg(any(feature = "ui", test))]
@@ -50,9 +50,9 @@ mod snapshot;
 pub struct GitError(pub String);
 
 #[derive(Clone, Component, Debug)]
-pub struct GitRepository(pub PathBuf);
+pub struct Repository(pub PathBuf);
 
-impl GitRepository {
+impl Repository {
     pub fn at(root: impl Into<PathBuf>) -> Self {
         Self(root.into())
     }
@@ -64,7 +64,7 @@ impl GitRepository {
     }
 }
 
-impl AsRef<Path> for GitRepository {
+impl AsRef<Path> for Repository {
     fn as_ref(&self) -> &Path {
         &self.0
     }
@@ -74,7 +74,7 @@ impl AsRef<Path> for GitRepository {
 pub struct RepositoryQuery<'a>(pub &'a Path);
 
 impl RepositoryQuery<'_> {
-    pub fn discover_with_worktree(self) -> Result<(GitRepository, bool), GitError> {
+    pub fn discover_with_worktree(self) -> Result<(Repository, bool), GitError> {
         let (stdout, stderr, ok) = GitCommand::run(
             &StartDir(self.0).path(),
             &[
@@ -98,7 +98,7 @@ impl RepositoryQuery<'_> {
         let Some(common_dir) = paths.next() else {
             return Err(GitError("missing common git directory".into()));
         };
-        Ok((GitRepository(repo_root), git_dir != common_dir))
+        Ok((Repository(repo_root), git_dir != common_dir))
     }
 
     pub fn has_repository(self) -> bool {
@@ -274,7 +274,7 @@ struct GitBranchFileEntries<'a>(&'a Path);
 
 #[cfg(any(feature = "ui", test))]
 impl GitBranchFileEntries<'_> {
-    fn parse(&self, output: &[u8]) -> Vec<GitBranchFileEntry> {
+    fn parse(&self, output: &[u8]) -> Vec<BranchFileEntry> {
         let fields = output
             .split(|byte| *byte == 0)
             .filter(|field| !field.is_empty())
@@ -287,7 +287,7 @@ impl GitBranchFileEntries<'_> {
                 index += 1;
                 continue;
             };
-            let moved = matches!(change, GitPathChange::Renamed | GitPathChange::Copied);
+            let moved = matches!(change, PathChange::Renamed | PathChange::Copied);
             let needed = if moved { 3 } else { 2 };
             if index + needed > fields.len() {
                 break;
@@ -300,29 +300,24 @@ impl GitBranchFileEntries<'_> {
         entries
     }
 
-    fn change(status: Option<u8>) -> Option<GitPathChange> {
+    fn change(status: Option<u8>) -> Option<PathChange> {
         match status? {
-            b'A' => Some(GitPathChange::Added),
-            b'M' => Some(GitPathChange::Modified),
-            b'D' => Some(GitPathChange::Deleted),
-            b'R' => Some(GitPathChange::Renamed),
-            b'C' => Some(GitPathChange::Copied),
-            b'T' => Some(GitPathChange::TypeChanged),
-            b'U' => Some(GitPathChange::Unmerged),
+            b'A' => Some(PathChange::Added),
+            b'M' => Some(PathChange::Modified),
+            b'D' => Some(PathChange::Deleted),
+            b'R' => Some(PathChange::Renamed),
+            b'C' => Some(PathChange::Copied),
+            b'T' => Some(PathChange::TypeChanged),
+            b'U' => Some(PathChange::Unmerged),
             _ => None,
         }
     }
 
-    fn entry(
-        &self,
-        path: &[u8],
-        previous: Option<&[u8]>,
-        change: GitPathChange,
-    ) -> GitBranchFileEntry {
+    fn entry(&self, path: &[u8], previous: Option<&[u8]>, change: PathChange) -> BranchFileEntry {
         let path = self.0.join(GitCommand::path_from_bytes(path));
         let encoded_path = GitCommand::path_bytes(&path);
         let previous = previous.map(|previous| self.0.join(GitCommand::path_from_bytes(previous)));
-        GitBranchFileEntry {
+        BranchFileEntry {
             path: path.to_string_lossy().into_owned(),
             path_bytes: encoded_path,
             previous_path: previous

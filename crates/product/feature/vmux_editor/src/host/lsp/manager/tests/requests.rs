@@ -117,7 +117,7 @@ fn queued_completion_guards_recheck_buffer_and_transport_before_delivery() {
                 word_wrap_column: 80,
                 scroll_revision: 0,
             },
-            vmux_git::GitDiffSource {
+            vmux_git::DiffSource {
                 content: "fn x() {}\n".into(),
                 dirty: false,
             },

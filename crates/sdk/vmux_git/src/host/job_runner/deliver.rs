@@ -5,9 +5,9 @@ use bevy_ecs::prelude::*;
 use vmux_ecs::OperationCompleted;
 use vmux_path::PathIdentity;
 
-use crate::event::{GitDiffNextRequest, GitDiffViewport, GitOperationError};
+use crate::event::{DiffNextRequest, GitDiffViewport, GitOperationError};
 use crate::state::{
-    GitBranchFilesPagePatch, GitBranchFilesPatch, GitPageControllerState, GitPanel, GitUiState,
+    BranchFilesPagePatch, BranchFilesPatch, PageControllerState, Panel, RepositoryUiState,
 };
 
 use super::super::controller::PendingBranchCheckout;
@@ -16,7 +16,7 @@ use super::super::diff::{
 };
 use super::super::job::{BranchFilesJob, CommitJob, DiffJob, FetchJob, RepositoryJob};
 use super::super::read::{PageRepositorySource, RepositoryRequestIdentity};
-use super::super::repository::GitRepository;
+use super::super::repository::Repository;
 #[cfg(test)]
 use super::super::repository::RepositorySnapshot;
 use super::super::state::{
@@ -135,7 +135,8 @@ fn repository_outputs(
                 if let Some(patch) =
                     states.set_repository(webview, snapshot, request.refresh_catalogs)
                 {
-                    let write = vmux_ecs::UiStateWrite::<GitUiState>::from_event(webview, &patch);
+                    let write =
+                        vmux_ecs::UiStateWrite::<RepositoryUiState>::from_event(webview, &patch);
                     commands.trigger(write);
                 }
             }
@@ -203,7 +204,8 @@ fn diff_outputs(
                     .append_diff_patch(event, &revealed.0)
                     .expect("appendability was checked");
                 *projection = GitDiffProjectionState::from((&*snapshot, revealed.0.as_slice()));
-                let write = vmux_ecs::UiStateWrite::<GitUiState>::from_event(webview, &append);
+                let write =
+                    vmux_ecs::UiStateWrite::<RepositoryUiState>::from_event(webview, &append);
                 commands.trigger(write);
             } else {
                 view.snapshot.diff_loading = false;
@@ -219,7 +221,7 @@ fn diff_outputs(
                     budget.batches > 0 && budget.rows > 0
                 })
             {
-                let payload = GitDiffNextRequest {
+                let payload = DiffNextRequest {
                     generation: query.generation,
                     revision: query.revision,
                 };
@@ -245,11 +247,7 @@ fn diff_outputs(
 fn branch_files_outputs(
     mut outputs: Query<(Entity, &GitJob, &mut BranchFilesOutput)>,
     mut queries: Query<&mut GitBranchFilesQuery>,
-    mut states: Query<(
-        &mut GitState,
-        &GitPageControllerState,
-        &mut GitCatalogRevision,
-    )>,
+    mut states: Query<(&mut GitState, &PageControllerState, &mut GitCatalogRevision)>,
     mut commands: Commands,
 ) {
     for (entity, job, mut output) in &mut outputs {
@@ -273,11 +271,11 @@ fn branch_files_outputs(
                 query.catalog = std::mem::take(catalog);
                 query.ready = true;
                 let page = query.catalog.page(0, GitBranchFilesQuery::PAGE_SIZE);
-                GitBranchFilesPatch {
+                BranchFilesPatch {
                     reference: reference.clone(),
                     base_ref: Some(base_ref),
                     diff_paths: Some(diff_paths),
-                    page: Some(GitBranchFilesPagePatch {
+                    page: Some(BranchFilesPagePatch {
                         offset: 0,
                         files: page.files,
                         total: page.total,
@@ -288,12 +286,12 @@ fn branch_files_outputs(
                     error: String::new(),
                 }
             }
-            Err(error) => GitBranchFilesPatch {
+            Err(error) => BranchFilesPatch {
                 reference: reference.clone(),
                 base_ref: None,
                 diff_paths: None,
                 page: None,
-                diff_loading: (controller.focused_panel == GitPanel::Branches
+                diff_loading: (controller.focused_panel == Panel::Branches
                     && controller.selected_branch == reference)
                     .then_some(false),
                 loading: false,
@@ -305,7 +303,7 @@ fn branch_files_outputs(
             .snapshot
             .apply_branch_files_patch(&patch);
         revision.sequence = revision.sequence.wrapping_add(1).max(1);
-        let write = vmux_ecs::UiStateWrite::<GitUiState>::from_event(job.webview, &patch);
+        let write = vmux_ecs::UiStateWrite::<RepositoryUiState>::from_event(job.webview, &patch);
         commands.trigger(write);
         commands.entity(entity).despawn();
     }
@@ -314,7 +312,7 @@ fn branch_files_outputs(
 fn operation_outputs(
     outputs: Query<(Entity, &GitJob, &OperationOutput)>,
     mut pending_branches: Query<&mut PendingBranchCheckout>,
-    mut controllers: Query<&mut GitPageControllerState>,
+    mut controllers: Query<&mut PageControllerState>,
     mut states: GitStates,
     mut files: Query<&mut FileGit>,
     wake: Option<Res<vmux_ecs::JobWake>>,
@@ -330,7 +328,7 @@ fn operation_outputs(
         commands.trigger(OperationCompleted { entity, result });
         commands
             .entity(entity)
-            .remove::<(GitJob, OperationOutput, GitRepository)>();
+            .remove::<(GitJob, OperationOutput, Repository)>();
         let webview = job.webview;
         if states.contains(webview) {
             if !states.repository_matches(webview, &output.repository) {
@@ -412,14 +410,14 @@ struct FailedJobOutput {
     diff: Option<&'static DiffJob>,
     commit: Option<&'static CommitJob>,
     fetch: Option<&'static FetchJob>,
-    authority: Option<&'static GitRepository>,
+    authority: Option<&'static Repository>,
 }
 
 fn failure_outputs(
     outputs: Query<FailedJobOutput>,
     branch_queries: Query<&GitBranchFilesQuery>,
     mut diff_queries: Query<&mut GitDiffQuery>,
-    mut controllers: Query<&mut GitPageControllerState>,
+    mut controllers: Query<&mut PageControllerState>,
     mut states: GitStates,
     mut files: Query<&mut FileGit>,
     operations: Query<(), With<GitMutation>>,
@@ -433,7 +431,7 @@ fn failure_outputs(
             commands.trigger(OperationCompleted { entity, result });
             commands
                 .entity(entity)
-                .remove::<(GitJob, FailureOutput, GitRepository)>();
+                .remove::<(GitJob, FailureOutput, Repository)>();
         }
         if item.fetch.is_some() {
             commands.entity(job.webview).try_insert(ClearFetching);
@@ -535,7 +533,7 @@ mod tests {
             .world_mut()
             .spawn((
                 state,
-                GitPageControllerState {
+                PageControllerState {
                     commit_pending: "feat: wip".to_string(),
                     ..Default::default()
                 },
@@ -544,7 +542,7 @@ mod tests {
             .id();
         app.world_mut().spawn((
             GitJob::new(page),
-            GitRepository::at(repo_root.clone()),
+            Repository::at(repo_root.clone()),
             DiffJob {
                 path: repo_root.join("file.rs"),
                 scope: DiffScope::file(),
@@ -565,7 +563,7 @@ mod tests {
         ));
         app.world_mut().spawn((
             GitJob::new(page),
-            GitRepository::at(PathBuf::from("/tmp/other-repo")),
+            Repository::at(PathBuf::from("/tmp/other-repo")),
             CommitJob {
                 path: PathBuf::from("/tmp/other-repo"),
                 message: "feat: wip".to_string(),
@@ -580,7 +578,7 @@ mod tests {
         assert!(!app.world().get::<GitDiffQuery>(page).unwrap().loading);
         assert!(
             app.world()
-                .get::<GitPageControllerState>(page)
+                .get::<PageControllerState>(page)
                 .unwrap()
                 .commit_pending
                 .is_empty()

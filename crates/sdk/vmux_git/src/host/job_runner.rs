@@ -16,10 +16,10 @@ use super::GitUpdateSet;
 use super::job::DiffJob;
 use super::read::{ReadPlugin, ReadSet};
 use super::repository::{
-    BranchFilesCatalog, BranchPaths, ContentDiff, DiffSource, GitError, GitRepository,
+    BranchFilesCatalog, BranchPaths, ContentDiff, DiffSource, GitError, Repository,
     RepositoryQuery, RepositorySummary, ReviewWindow,
 };
-use super::runtime::GitRuntime;
+use super::runtime::Runtime;
 use deliver::DeliverPlugin;
 use lifecycle::LifecyclePlugin;
 use start::StartPlugin;
@@ -42,7 +42,7 @@ pub(super) struct JobPlugin;
 
 impl Plugin for JobPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<GitRuntime>()
+        app.init_resource::<Runtime>()
             .configure_sets(
                 Update,
                 (
@@ -197,10 +197,10 @@ impl From<&mut DiffOutput> for GitDiffViewport {
     }
 }
 
-impl TryFrom<(&GitRepository, &DiffJob)> for DiffSource {
+impl TryFrom<(&Repository, &DiffJob)> for DiffSource {
     type Error = GitError;
 
-    fn try_from((repository, job): (&GitRepository, &DiffJob)) -> Result<Self, Self::Error> {
+    fn try_from((repository, job): (&Repository, &DiffJob)) -> Result<Self, Self::Error> {
         match job.scope.kind {
             super::job::DiffScopeKind::File => match job.content.as_deref() {
                 Some(content) => ContentDiff(&repository.0).source_with_content(&job.path, content),
@@ -227,8 +227,8 @@ impl TryFrom<(&GitRepository, &DiffJob)> for DiffSource {
     }
 }
 
-impl From<(&GitRepository, DiffJob)> for DiffOutput {
-    fn from((repository, job): (&GitRepository, DiffJob)) -> Self {
+impl From<(&Repository, DiffJob)> for DiffOutput {
+    fn from((repository, job): (&Repository, DiffJob)) -> Self {
         if !RepositoryQuery(&repository.0).has_repository() {
             return Self {
                 viewport: GitDiffViewport {
@@ -439,7 +439,7 @@ struct OperationOutput {
 
 impl OperationOutput {
     fn success_with_status(
-        repository: &GitRepository,
+        repository: &Repository,
         path: &Path,
         operation: &str,
         message: &str,
@@ -460,7 +460,7 @@ impl OperationOutput {
     }
 
     fn from_result(
-        repository: &GitRepository,
+        repository: &Repository,
         operation: &str,
         result: Result<String, GitError>,
     ) -> Self {

@@ -7,7 +7,7 @@ use vmux_contract::layout::stack::Stack;
 use vmux_contract::layout::tab::Tab;
 use vmux_ecs::PageMetadata;
 use vmux_ecs::page::{PageManifest, PagePlacement};
-use vmux_git::GitDiffSource;
+use vmux_git::DiffSource;
 
 #[cfg(test)]
 use std::path::Path;
@@ -23,7 +23,7 @@ pub(super) struct AgentFileLayout<'w, 's> {
             Entity,
             &'static ChildOf,
             &'static PageMetadata,
-            Option<&'static GitDiffSource>,
+            Option<&'static DiffSource>,
         ),
     >,
     pane_children: Query<'w, 's, &'static Children, With<Pane>>,

@@ -17,9 +17,8 @@ use vmux_ui::i18n::translate;
 use vmux_ui::icon::{LineIcon, LineIconView};
 
 use crate::review::{
-    GitReviewDraftAddRequest, GitReviewDraftClearRequest, GitReviewDraftComment,
-    GitReviewDraftRemoveRequest, GitReviewSubmitRequest, GitReviewSyncRequest,
-    GitReviewToggleRequest, GitReviewUiState,
+    ReviewDraftAddRequest, ReviewDraftClearRequest, ReviewDraftComment, ReviewDraftRemoveRequest,
+    ReviewSubmitRequest, ReviewSyncRequest, ReviewToggleRequest, ReviewUiState,
 };
 
 const REVIEW_EVENTS: [(&str, &str); 3] = [
@@ -30,7 +29,7 @@ const REVIEW_EVENTS: [(&str, &str); 3] = [
 
 #[component]
 pub(super) fn GitReviewToggleButton() -> Element {
-    let review = use_ui_state::<GitReviewUiState>().state;
+    let review = use_ui_state::<ReviewUiState>().state;
     let annotations = use_ui_state::<AnnotationUiState>().state;
     let state = review.read();
     let ann_count = annotations
@@ -49,7 +48,7 @@ pub(super) fn GitReviewToggleButton() -> Element {
             variant: if open { ButtonVariant::Primary } else { ButtonVariant::Secondary },
             size: ButtonSize::Xs,
             onclick: move |_| {
-                let _ = send(&GitReviewToggleRequest);
+                let _ = send(&ReviewToggleRequest);
             },
             LineIconView { icon: LineIcon::GitPullRequest, class: "size-3" }
             span { {translate("git-review-title")} }
@@ -62,11 +61,11 @@ pub(super) fn GitReviewToggleButton() -> Element {
 
 #[component]
 pub(super) fn GitReviewDrawer(repo_root: String, default_path: String) -> Element {
-    let review = use_ui_state::<GitReviewUiState>().state;
+    let review = use_ui_state::<ReviewUiState>().state;
     let state = review.read().clone();
     let annotations_state = use_ui_state::<AnnotationUiState>().state;
     let normalized_repo = repo_root.trim_end_matches('/');
-    let diff_annotations: Vec<(String, GitReviewDraftComment)> = annotations_state
+    let diff_annotations: Vec<(String, ReviewDraftComment)> = annotations_state
         .read()
         .items
         .iter()
@@ -90,7 +89,7 @@ pub(super) fn GitReviewDrawer(repo_root: String, default_path: String) -> Elemen
                 };
                 Some((
                     item.id.clone(),
-                    GitReviewDraftComment {
+                    ReviewDraftComment {
                         id: u64::from(item.number),
                         path: file_path.clone(),
                         line: *start_line,
@@ -104,7 +103,7 @@ pub(super) fn GitReviewDrawer(repo_root: String, default_path: String) -> Elemen
         .collect();
     let diff_annotation_ids: Vec<String> =
         diff_annotations.iter().map(|(id, _)| id.clone()).collect();
-    let diff_draft_comments: Vec<GitReviewDraftComment> =
+    let diff_draft_comments: Vec<ReviewDraftComment> =
         diff_annotations.iter().map(|(_, c)| c.clone()).collect();
     let inline_count = diff_draft_comments.len();
     let mut path_input = use_signal(String::new);
@@ -176,7 +175,7 @@ pub(super) fn GitReviewDrawer(repo_root: String, default_path: String) -> Elemen
                         size: ButtonSize::Xs,
                         disabled: state.syncing,
                         onclick: move |_| {
-                            let _ = send(&GitReviewSyncRequest {
+                            let _ = send(&ReviewSyncRequest {
                                 repo_root: sync_repo.clone(),
                                 pr_number: pr_input.read().clone(),
                             });
@@ -204,7 +203,7 @@ pub(super) fn GitReviewDrawer(repo_root: String, default_path: String) -> Elemen
                         variant: ButtonVariant::Ghost,
                         size: ButtonSize::Xs,
                         onclick: move |_| {
-                            let _ = send(&GitReviewToggleRequest);
+                            let _ = send(&ReviewToggleRequest);
                         },
                         "×"
                     }
@@ -257,7 +256,7 @@ pub(super) fn GitReviewDrawer(repo_root: String, default_path: String) -> Elemen
                         size: ButtonSize::Sm,
                         disabled: !can_add,
                         onclick: move |_| {
-                            let _ = send(&GitReviewDraftAddRequest {
+                            let _ = send(&ReviewDraftAddRequest {
                                 path: effective_path.trim().to_string(),
                                 line: parsed_line,
                                 side: side_input.read().clone(),
@@ -272,7 +271,7 @@ pub(super) fn GitReviewDrawer(repo_root: String, default_path: String) -> Elemen
                             variant: ButtonVariant::Ghost,
                             size: ButtonSize::Xs,
                             onclick: move |_| {
-                                let _ = send(&GitReviewDraftClearRequest);
+                                let _ = send(&ReviewDraftClearRequest);
                             },
                             {translate("git-review-clear")}
                         }
@@ -316,7 +315,7 @@ pub(super) fn GitReviewDrawer(repo_root: String, default_path: String) -> Elemen
                                                 variant: ButtonVariant::Ghost,
                                                 size: ButtonSize::Xs,
                                                 onclick: move |_| {
-                                                    let _ = send(&GitReviewDraftRemoveRequest { id: comment_id });
+                                                    let _ = send(&ReviewDraftRemoveRequest { id: comment_id });
                                                 },
                                                 "×"
                                             }
@@ -408,7 +407,7 @@ pub(super) fn GitReviewDrawer(repo_root: String, default_path: String) -> Elemen
                         size: ButtonSize::Sm,
                         disabled: !can_submit,
                         onclick: move |_| {
-                            let _ = send(&GitReviewSubmitRequest {
+                            let _ = send(&ReviewSubmitRequest {
                                 repo_root: submit_repo.clone(),
                                 pr_number: effective_pr.clone(),
                                 event: event_input.read().clone(),

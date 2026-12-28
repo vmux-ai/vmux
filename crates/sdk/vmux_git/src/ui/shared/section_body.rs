@@ -8,8 +8,8 @@ use vmux_api::annotation::{
 };
 use vmux_ui::hooks::{send, use_ui_state};
 
-use crate::event::{DiffLine, GitDiffNextRequest, GitDiffRow, GitDiffSeekRequest, GitDiffViewport};
-use crate::review::{GitReviewRemoteComment, GitReviewUiState};
+use crate::event::{self, DiffLine, DiffSeekRequest, GitDiffRow, GitDiffViewport};
+use crate::review::{ReviewRemoteComment, ReviewUiState};
 
 use super::DiffViewState;
 use super::diff_comments::{DiffInlineDraftComposer, DiffRowAnnotations, DiffRowRemoteComments};
@@ -135,8 +135,8 @@ fn DiffAnnotatedLine(
     let active_repo = repo_root.read().clone();
     let normalized_repo = active_repo.trim_end_matches('/');
     let ann_snapshot = use_ui_state::<AnnotationUiState>().state.read().clone();
-    let review_state = use_ui_state::<GitReviewUiState>().state;
-    let row_remote: Vec<GitReviewRemoteComment> = review_state
+    let review_state = use_ui_state::<ReviewUiState>().state;
+    let row_remote: Vec<ReviewRemoteComment> = review_state
         .read()
         .remote_comments
         .iter()
@@ -250,7 +250,7 @@ impl DiffNextRequest {
         if !self.claim(key) {
             return;
         }
-        if send(&GitDiffNextRequest {
+        if send(&event::DiffNextRequest {
             generation: key.generation,
             revision: key.revision,
         })
@@ -277,7 +277,7 @@ impl DiffNextRequest {
             return;
         }
         self.seek.borrow_mut().replace(current);
-        if send(&GitDiffSeekRequest {
+        if send(&DiffSeekRequest {
             generation: key.generation,
             revision: key.revision,
             path,

@@ -106,7 +106,7 @@ impl ApplyEdit {
                             word_wrap_column: 80,
                             scroll_revision: 0,
                         },
-                        vmux_git::GitDiffSource {
+                        vmux_git::DiffSource {
                             content: Self::BEFORE.to_string(),
                             dirty: false,
                         },

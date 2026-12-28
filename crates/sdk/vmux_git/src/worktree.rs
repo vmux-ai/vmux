@@ -28,7 +28,7 @@ pub struct CheckoutRecoveryPlugin;
 
 impl Plugin for CheckoutRecoveryPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<crate::GitRuntime>()
+        app.init_resource::<crate::Runtime>()
             .add_plugins(CheckoutPlugin)
             .add_systems(Startup, recover_checkouts);
         if app

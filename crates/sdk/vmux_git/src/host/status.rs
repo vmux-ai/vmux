@@ -4,13 +4,13 @@ use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 
 use crate::event::{
-    DiffKind, FileStatus, GitDiffRevealRequest, GitDiffRow, GitDiffViewport, GitFileStatus,
+    DiffKind, DiffRevealRequest, FileStatus, GitDiffRow, GitDiffViewport, GitFileStatus,
     GitOperationResult,
 };
 pub use crate::file_git::FileGit;
 
 use super::GitUpdateSet;
-use super::runtime::GitRuntime;
+use super::runtime::Runtime;
 use editor::FileEditorPlugin;
 pub(super) use scheduler::GitStatusRefresh;
 use scheduler::StatusSchedulerPlugin;
@@ -30,7 +30,7 @@ pub(super) struct StatusPlugin;
 
 impl Plugin for StatusPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<GitRuntime>()
+        app.init_resource::<Runtime>()
             .configure_sets(
                 Update,
                 (StatusSet::Refresh, StatusSet::Branches, StatusSet::Dispatch)
@@ -218,7 +218,7 @@ impl From<&mut FileGit> for FileGitDiffProjected {
                 index += 1;
             }
             let hidden = index - start;
-            let chunk = GitDiffRevealRequest::CHUNK as usize;
+            let chunk = DiffRevealRequest::CHUNK as usize;
             let (reveal_start, reveal_end) = if hidden <= chunk {
                 (start, index)
             } else if start == 0 {
@@ -241,7 +241,7 @@ impl From<&mut FileGit> for FileGitDiffProjected {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::GitDiffSource;
+    use crate::DiffSource;
     use crate::host::repository::test_repo;
     use bevy_ecs::system::RunSystemOnce;
 
@@ -269,7 +269,7 @@ mod tests {
             let Ok(mut file) = files.get_mut(request.entity) else {
                 continue;
             };
-            let reveal = GitDiffRevealRequest {
+            let reveal = DiffRevealRequest {
                 generation: 1,
                 revision: 1,
                 start: request.start,
@@ -300,7 +300,7 @@ mod tests {
             .world_mut()
             .spawn((
                 FileGit::from((&first, 3)),
-                GitDiffSource {
+                DiffSource {
                     content: String::new(),
                     dirty: true,
                 },
@@ -308,7 +308,7 @@ mod tests {
             .id();
         let second_webview = app
             .world_mut()
-            .spawn((FileGit::from((&second, 5)), GitDiffSource::default()))
+            .spawn((FileGit::from((&second, 5)), DiffSource::default()))
             .id();
 
         let deadline = Instant::now() + Duration::from_secs(5);
@@ -423,7 +423,7 @@ mod tests {
             .world_mut()
             .spawn((
                 FileGit::from((&file, 1)),
-                GitDiffSource::default(),
+                DiffSource::default(),
                 vmux_ecs::PageMetadata {
                     url: format!("file://{}", file.to_string_lossy()),
                     ..Default::default()

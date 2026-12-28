@@ -10,7 +10,7 @@ use vmux_ecs::page::{HostHistory, PageReady};
 use vmux_ecs::ui::UiIpcReady;
 use vmux_ecs::{Active, CascadeRemovePlugin, Collapsed, PageIdentity, PageMetadata, Uuid};
 use vmux_flex::prelude::*;
-use vmux_git::{GitDiffSource, RepoInfoCache};
+use vmux_git::{DiffSource, RepoInfoCache};
 
 use crate::cef::{Browser, LayoutCef};
 use crate::page_slot::Current;
@@ -62,7 +62,7 @@ type PageProjectionChanged = Or<(
     Changed<NavigationState>,
     Changed<HostHistory>,
     Changed<Loading>,
-    Changed<GitDiffSource>,
+    Changed<DiffSource>,
     Changed<AgentDoneUnseen>,
 )>;
 
@@ -216,7 +216,7 @@ fn detect_page_removals(
 
 fn detect_page_activity_removals(
     mut loading: RemovedComponents<Loading>,
-    mut git_diff: RemovedComponents<GitDiffSource>,
+    mut git_diff: RemovedComponents<DiffSource>,
     mut done: RemovedComponents<AgentDoneUnseen>,
     mut active: RemovedComponents<Active>,
     mut layout_cef: RemovedComponents<LayoutCef>,

@@ -4,12 +4,12 @@ use std::sync::mpsc;
 use std::time::Duration;
 
 use super::*;
-use crate::event::{GitRepositoryRequest, GitRepositorySnapshot};
+use crate::event::{RepositoryRequest, RepositorySnapshot};
 use crate::host::controller::ControllerPlugin;
 use crate::host::job_runner::JobPlugin;
-use crate::host::repository::test_repo;
+use crate::host::repository::{RepositorySnapshot as SnapshotLoader, test_repo};
 use crate::host::state::{GitState, StatePlugin};
-use crate::state::GitUiState;
+use crate::state::RepositoryUiState;
 use vmux_ecs::UiEvent;
 
 struct ReadPages(App);
@@ -48,14 +48,14 @@ impl ReadPages {
             + 1;
         self.0.world_mut().trigger(UiEvent {
             page,
-            payload: GitRepositoryRequest {
+            payload: RepositoryRequest {
                 request_id,
-                ..GitRepositoryRequest::at(path.to_string_lossy().into_owned())
+                ..RepositoryRequest::at(path.to_string_lossy().into_owned())
             },
         });
     }
 
-    fn wait(&mut self, page: Entity) -> GitRepositorySnapshot {
+    fn wait(&mut self, page: Entity) -> RepositorySnapshot {
         let deadline = Instant::now() + Duration::from_secs(5);
         loop {
             self.0.update();
@@ -83,13 +83,13 @@ impl ReadPages {
         let task = self
             .0
             .world()
-            .resource::<GitRuntime>()
+            .resource::<Runtime>()
             .interactive
             .try_spawn(None, move || {
                 started_tx.send(()).unwrap();
                 release_rx.recv().unwrap();
                 RepositoryOutput(
-                    RepositorySnapshot(&path)
+                    SnapshotLoader(&path)
                         .load_summary()
                         .map(Arc::new)
                         .map_err(|error| GitOperationError { message: error.0 }),
@@ -265,9 +265,9 @@ fn a_loaded_page_context_refuses_a_retargeted_repository_alias() {
     pages
         .0
         .world_mut()
-        .trigger(vmux_ecs::UiStateWrite::<GitUiState>::from_event(
+        .trigger(vmux_ecs::UiStateWrite::<RepositoryUiState>::from_event(
             page,
-            &crate::state::GitPageContext {
+            &crate::state::PageContext {
                 working_directory: alias.to_string_lossy().into_owned(),
                 page_url: crate::DEFAULT_ROUTE_PREFIX.into(),
             },
@@ -402,9 +402,9 @@ fn a_changed_context_source_is_refused_before_probe_admission() {
     pages
         .0
         .world_mut()
-        .trigger(vmux_ecs::UiStateWrite::<GitUiState>::from_event(
+        .trigger(vmux_ecs::UiStateWrite::<RepositoryUiState>::from_event(
             page,
-            &crate::state::GitPageContext {
+            &crate::state::PageContext {
                 working_directory: alias.to_string_lossy().into_owned(),
                 page_url: crate::DEFAULT_ROUTE_PREFIX.into(),
             },

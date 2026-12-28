@@ -13,7 +13,7 @@ use vmux_ui::hooks::send;
 use vmux_ui::i18n::translate;
 use vmux_ui::scroll::{ScrollIntoView, ScrollPreload, Target};
 
-use crate::event::{GitDiffRetryRequest, GitDiffRow, GitDiffViewport};
+use crate::event::{DiffRetryRequest, GitDiffRow, GitDiffViewport};
 
 use geometry::{DIFF_LINE_HEIGHT, DIFF_OVERSCAN, DiffVirtualModelCache, ScrollAnchor};
 use layout::{DiffLayoutCache, DiffLayoutRevision};
@@ -357,7 +357,7 @@ pub fn DiffView(
                 class: "min-h-64 font-sans".to_string(),
                 message: error.to_string(),
                 on_retry: move |_| {
-                    let _ = send(&GitDiffRetryRequest);
+                    let _ = send(&DiffRetryRequest);
                 },
             }
         })

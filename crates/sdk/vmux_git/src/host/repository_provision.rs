@@ -10,13 +10,13 @@ use vmux_ecs::JobWake;
 use crate::platform::{ExclusiveRename, StagingDir};
 
 use super::repository::GitCommand;
-use super::runtime::{GitRuntime, GitTask};
+use super::runtime::{GitTask, Runtime};
 
 pub(super) struct RepositoryProvisionPlugin;
 
 impl Plugin for RepositoryProvisionPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<GitRuntime>()
+        app.init_resource::<Runtime>()
             .add_message::<RepositoryProvisionRequest>()
             .add_message::<RepositoryProvisionCompleted>()
             .add_systems(Update, (finish, queue, start).chain());
@@ -235,7 +235,7 @@ fn queue(
 
 fn start(
     pending: Populated<(Entity, &PendingRepositoryProvision)>,
-    runtime: Res<GitRuntime>,
+    runtime: Res<Runtime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {

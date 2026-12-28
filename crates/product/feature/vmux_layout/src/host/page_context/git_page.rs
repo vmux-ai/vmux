@@ -3,7 +3,7 @@ use bevy_ecs::prelude::*;
 use vmux_contract::git_url::{IsGitPageUrl, ParsedGitUrl};
 use vmux_ecs::page::{PageActivated, PageReady};
 use vmux_ecs::{PageMetadata, UiPageReady, UiState, UiStateWrite};
-use vmux_git::state::{GitPageContext, GitUiState};
+use vmux_git::state::{PageContext, RepositoryUiState};
 
 use crate::cef::Browser;
 use crate::page_slot::{Current, Transition};
@@ -24,7 +24,10 @@ impl Plugin for GitPagePlugin {
 }
 
 fn bootstrap(
-    pages: Populated<(Entity, Option<&UiState<GitUiState>>), (With<Browser>, With<PageReady>)>,
+    pages: Populated<
+        (Entity, Option<&UiState<RepositoryUiState>>),
+        (With<Browser>, With<PageReady>),
+    >,
     owners: Query<(Entity, Option<&Current>, Option<&Transition>), With<Stack>>,
     workspace: Context,
     spares: Query<(), With<WarmPageSpare>>,
@@ -54,7 +57,7 @@ fn bootstrap(
         else {
             continue;
         };
-        let expected = GitPageContext {
+        let expected = PageContext {
             working_directory: path.to_string_lossy().to_string(),
             page_url: page.url.clone(),
         };
@@ -67,7 +70,9 @@ fn bootstrap(
         }) {
             continue;
         }
-        commands.trigger(UiStateWrite::<GitUiState>::from_event(webview, &expected));
+        commands.trigger(UiStateWrite::<RepositoryUiState>::from_event(
+            webview, &expected,
+        ));
     }
 }
 
@@ -102,11 +107,13 @@ fn on_ready(
     else {
         return;
     };
-    let context = GitPageContext {
+    let context = PageContext {
         working_directory: path.to_string_lossy().to_string(),
         page_url: page.url.clone(),
     };
-    commands.trigger(UiStateWrite::<GitUiState>::from_event(webview, &context));
+    commands.trigger(UiStateWrite::<RepositoryUiState>::from_event(
+        webview, &context,
+    ));
 }
 
 fn on_activated(
@@ -137,11 +144,13 @@ fn on_activated(
     else {
         return;
     };
-    let context = GitPageContext {
+    let context = PageContext {
         working_directory: path.to_string_lossy().to_string(),
         page_url: page.url.clone(),
     };
-    commands.trigger(UiStateWrite::<GitUiState>::from_event(webview, &context));
+    commands.trigger(UiStateWrite::<RepositoryUiState>::from_event(
+        webview, &context,
+    ));
 }
 
 fn sync(
@@ -175,10 +184,12 @@ fn sync(
         else {
             continue;
         };
-        let context = GitPageContext {
+        let context = PageContext {
             working_directory: path.to_string_lossy().to_string(),
             page_url: page.url.clone(),
         };
-        commands.trigger(UiStateWrite::<GitUiState>::from_event(webview, &context));
+        commands.trigger(UiStateWrite::<RepositoryUiState>::from_event(
+            webview, &context,
+        ));
     }
 }

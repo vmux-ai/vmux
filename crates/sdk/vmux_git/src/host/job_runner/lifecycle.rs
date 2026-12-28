@@ -7,7 +7,7 @@ use vmux_path::PathIdentity;
 
 use super::super::job::{GitReadJob, RepositoryJob};
 use super::super::read::RepositoryRequestIdentity;
-use super::super::repository::GitRepository;
+use super::super::repository::Repository;
 use super::super::state::{GitRepositoryLoadRevision, GitState};
 use super::super::status::FileGit;
 use super::{GitJob, GitJobRetired, GitJobRunning, GitMutation, RetirementSet};
@@ -89,7 +89,7 @@ fn cancel(
     if running {
         entity.try_insert(GitJobRetired);
         if !is_repository {
-            entity.try_remove::<(GitJobRunning, GitRepository, OperationRetained)>();
+            entity.try_remove::<(GitJobRunning, Repository, OperationRetained)>();
         }
     }
     if state.is_some() {

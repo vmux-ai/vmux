@@ -12,7 +12,7 @@ use vmux_ui::i18n::translate;
 use vmux_ui::icon::{LineIcon, LineIconView};
 use vmux_ui::navigation::PageNavigation;
 
-use crate::event::{FileGitState, GitPushRequest};
+use crate::event::{FileGitState, PushRequest};
 
 use super::DiffViewState;
 use super::layout_update::DiffFingerprint;
@@ -72,7 +72,7 @@ pub fn GitFooter(
                     variant: ButtonVariant::Ghost,
                     class: "h-auto shrink-0 gap-1 px-2 py-0.5 text-xs hover:bg-foreground/10",
                     onclick: move |_| {
-                        let _ = send(&GitPushRequest { path: git_state().path });
+                        let _ = send(&PushRequest { path: git_state().path });
                     },
                     LineIconView { icon: LineIcon::Upload, class: "h-3 w-3" }
                     {translate("git-push")}

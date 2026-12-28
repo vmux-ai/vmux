@@ -4,9 +4,9 @@ use bevy_app::{App, Plugin};
 use bevy_ecs::prelude::*;
 use vmux_ecs::{UiEvent, UiPlugin};
 
-use crate::event::{GitCatalogNextRequest, GitCatalogRetryRequest};
+use crate::event::{CatalogNextRequest, CatalogRetryRequest};
 use crate::host::state::GitState;
-use crate::state::{GitCatalogPatch, GitCatalogProgress, GitUiState};
+use crate::state::{CatalogPatch, CatalogProgress, RepositoryUiState};
 
 use super::{CatalogSlot, CatalogSyncState, SpawnCatalogFetch};
 
@@ -14,17 +14,14 @@ pub(super) struct CatalogRequestsPlugin;
 
 impl Plugin for CatalogRequestsPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(UiPlugin::events::<(
-            GitCatalogNextRequest,
-            GitCatalogRetryRequest,
-        )>())
-        .add_observer(load_next)
-        .add_observer(retry);
+        app.add_plugins(UiPlugin::events::<(CatalogNextRequest, CatalogRetryRequest)>())
+            .add_observer(load_next)
+            .add_observer(retry);
     }
 }
 
 fn load_next(
-    trigger: On<UiEvent<GitCatalogNextRequest>>,
+    trigger: On<UiEvent<CatalogNextRequest>>,
     mut pages: Query<(&mut GitState, &mut CatalogSyncState)>,
     mut commands: Commands,
 ) {
@@ -46,7 +43,7 @@ fn load_next(
     else {
         return;
     };
-    let next_progress = GitCatalogProgress {
+    let next_progress = CatalogProgress {
         loading: true,
         failed: false,
         ..progress
@@ -62,14 +59,14 @@ fn load_next(
         .repository
         .as_ref()
         .map_or(0, |repo| repo.catalog_len(catalog));
-    let patch = GitCatalogPatch {
+    let patch = CatalogPatch {
         catalog,
         offset: u32::try_from(offset).unwrap_or(u32::MAX),
         entries: None,
         progress: next_progress,
         message: None,
     };
-    commands.trigger(vmux_ecs::UiStateWrite::<GitUiState>::from_event(
+    commands.trigger(vmux_ecs::UiStateWrite::<RepositoryUiState>::from_event(
         webview, &patch,
     ));
     commands.queue(SpawnCatalogFetch {
@@ -83,7 +80,7 @@ fn load_next(
 }
 
 fn retry(
-    trigger: On<UiEvent<GitCatalogRetryRequest>>,
+    trigger: On<UiEvent<CatalogRetryRequest>>,
     mut pages: Query<(&mut GitState, &mut CatalogSyncState)>,
     mut commands: Commands,
 ) {
@@ -105,7 +102,7 @@ fn retry(
     else {
         return;
     };
-    let next_progress = GitCatalogProgress {
+    let next_progress = CatalogProgress {
         loading: true,
         failed: false,
         ..progress
@@ -125,14 +122,14 @@ fn retry(
         .repository
         .as_ref()
         .map_or(0, |repo| repo.catalog_len(catalog));
-    let patch = GitCatalogPatch {
+    let patch = CatalogPatch {
         catalog,
         offset: u32::try_from(offset).unwrap_or(u32::MAX),
         entries: None,
         progress: next_progress,
         message: clear_message.then(String::new),
     };
-    commands.trigger(vmux_ecs::UiStateWrite::<GitUiState>::from_event(
+    commands.trigger(vmux_ecs::UiStateWrite::<RepositoryUiState>::from_event(
         webview, &patch,
     ));
     commands.queue(SpawnCatalogFetch {

@@ -1,6 +1,6 @@
 use super::*;
 use crate::event::{DiffKind, DiffLine, GitDiffRow, GitDiffViewport};
-use crate::state::{GitDiffAppend, GitPageControllerState, GitPageSnapshot, GitUiState};
+use crate::state::{DiffAppend, PageControllerState, PageSnapshot, RepositoryUiState};
 use std::{
     cell::RefCell,
     future::Future,
@@ -18,7 +18,7 @@ impl PreviewHost {
         let host = Rc::clone(self);
         HostBinding::new(PageHost {
             listen: Box::new(move |id, listener| {
-                if id == GitUiState::id() {
+                if id == RepositoryUiState::id() {
                     host.0.borrow_mut().push(listener);
                 }
                 Ok(())
@@ -44,16 +44,16 @@ impl DiffPreview {
         preview
     }
 
-    fn publish(&mut self, state: GitUiState) -> String {
+    fn publish(&mut self, state: RepositoryUiState) -> String {
         let frame =
-            vmux_api::UiStateFrame::<GitUiState, crate::state::GitUiStatePatch>::Snapshot(state);
+            vmux_api::UiStateFrame::<RepositoryUiState, crate::state::RepositoryUiStatePatch>::Snapshot(state);
         self.receive(frame);
         self.render()
     }
 
     fn receive(
         &mut self,
-        frame: vmux_api::UiStateFrame<GitUiState, crate::state::GitUiStatePatch>,
+        frame: vmux_api::UiStateFrame<RepositoryUiState, crate::state::RepositoryUiStatePatch>,
     ) {
         let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&frame).unwrap();
         for listener in self.host.0.borrow_mut().iter_mut() {
@@ -134,9 +134,9 @@ fn visit_template_node(node: &dioxus::core::TemplateNode, out: &mut String) {
 
 #[component]
 fn CachedDiffPreview() -> Element {
-    vmux_ui::hooks::use_ui_state::<GitUiState>();
+    vmux_ui::hooks::use_ui_state::<RepositoryUiState>();
     vmux_ui::hooks::use_ui_state::<vmux_api::page_location::PageLocationUiState>();
-    let state = GitPageState::use_state();
+    let state = PageState::use_state();
     let viewport = (state.diff.viewport)();
     let rows = (state.diff.rows)();
     rsx! { div {
@@ -149,13 +149,13 @@ fn CachedDiffPreview() -> Element {
 #[test]
 fn diff_chunks_survive_other_updates_before_the_next_document_frame() {
     let mut preview = DiffPreview::new();
-    let controller = GitPageControllerState {
-        focused_panel: crate::state::GitPanel::Branches,
+    let controller = PageControllerState {
+        focused_panel: crate::state::Panel::Branches,
         selected_branch: "feature".to_string(),
         ..Default::default()
     };
-    preview.publish(GitUiState {
-        snapshot: GitPageSnapshot {
+    preview.publish(RepositoryUiState {
+        snapshot: PageSnapshot {
             workspace: "/repo".to_string(),
             diff_viewport: Some(GitDiffViewport {
                 generation: 1,
@@ -175,7 +175,7 @@ fn diff_chunks_survive_other_updates_before_the_next_document_frame() {
     });
     for revision in 2..=3 {
         preview.receive(vmux_api::UiStateFrame::Updates(vec![
-            GitDiffAppend {
+            DiffAppend {
                 viewport: GitDiffViewport {
                     generation: 1,
                     revision,
@@ -203,8 +203,8 @@ fn diff_chunks_survive_other_updates_before_the_next_document_frame() {
 #[test]
 fn a_loaded_diff_is_present_in_the_first_recovered_document_frame() {
     let mut preview = DiffPreview::new();
-    let state = GitUiState {
-        snapshot: GitPageSnapshot {
+    let state = RepositoryUiState {
+        snapshot: PageSnapshot {
             workspace: "/repo".to_string(),
             diff_viewport: Some(GitDiffViewport {
                 generation: 1,
@@ -229,8 +229,8 @@ fn a_loaded_diff_is_present_in_the_first_recovered_document_frame() {
 #[test]
 fn host_diff_snapshots_control_whether_the_mounted_diff_stays_visible_or_clears() {
     let mut preview = DiffPreview::new();
-    let loaded = GitUiState {
-        snapshot: GitPageSnapshot {
+    let loaded = RepositoryUiState {
+        snapshot: PageSnapshot {
             workspace: "/repo".to_string(),
             diff_viewport: Some(GitDiffViewport {
                 generation: 1,
@@ -245,8 +245,8 @@ fn host_diff_snapshots_control_whether_the_mounted_diff_stays_visible_or_clears(
             diff_rows: vec![GitDiffRow::Line(0)],
             ..Default::default()
         },
-        controller: GitPageControllerState {
-            focused_panel: crate::state::GitPanel::Branches,
+        controller: PageControllerState {
+            focused_panel: crate::state::Panel::Branches,
             selected_branch: "feature".to_string(),
             ..Default::default()
         },
@@ -279,8 +279,8 @@ fn line(number: u32) -> DiffLine {
     }
 }
 
-fn append(generation: u64, revision: u64) -> GitDiffAppend {
-    GitDiffAppend {
+fn append(generation: u64, revision: u64) -> DiffAppend {
+    DiffAppend {
         viewport: GitDiffViewport {
             generation,
             revision,
@@ -325,7 +325,7 @@ fn diff_updates_append_without_replacing_the_loaded_buffer() {
         error: String::new(),
     });
     let mut rows = vec![GitDiffRow::Line(0), GitDiffRow::Line(1)];
-    let update = GitDiffAppend {
+    let update = DiffAppend {
         viewport: GitDiffViewport {
             generation: 7,
             revision: 2,
@@ -345,7 +345,7 @@ fn diff_updates_append_without_replacing_the_loaded_buffer() {
     };
 
     assert_eq!(
-        GitDiffState::append_to(&mut viewport, &mut rows, &update),
+        DiffState::append_to(&mut viewport, &mut rows, &update),
         Some(1)
     );
     let viewport = viewport.unwrap();
@@ -375,7 +375,7 @@ fn stale_diff_updates_are_ignored() {
         error: String::new(),
     });
     let mut rows = vec![GitDiffRow::Line(0)];
-    let update = GitDiffAppend {
+    let update = DiffAppend {
         viewport: GitDiffViewport {
             generation: 7,
             revision: 2,
@@ -391,7 +391,7 @@ fn stale_diff_updates_are_ignored() {
     };
 
     assert_eq!(
-        GitDiffState::append_to(&mut viewport, &mut rows, &update),
+        DiffState::append_to(&mut viewport, &mut rows, &update),
         None
     );
     assert_eq!(viewport.unwrap().lines.len(), 1);
@@ -412,7 +412,7 @@ fn stale_diff_update_does_not_block_a_following_current_update() {
     });
     let mut rows = vec![GitDiffRow::Line(0)];
     let updates = [
-        GitDiffAppend {
+        DiffAppend {
             viewport: GitDiffViewport {
                 generation: 7,
                 revision: 2,
@@ -426,7 +426,7 @@ fn stale_diff_update_does_not_block_a_following_current_update() {
             rows_from: 0,
             rows: vec![GitDiffRow::Line(1)],
         },
-        GitDiffAppend {
+        DiffAppend {
             viewport: GitDiffViewport {
                 generation: 8,
                 revision: 2,
@@ -447,7 +447,7 @@ fn stale_diff_update_does_not_block_a_following_current_update() {
     ];
 
     assert_eq!(
-        GitDiffState::append_all_to(&mut viewport, &mut rows, &updates),
+        DiffState::append_all_to(&mut viewport, &mut rows, &updates),
         Some(0)
     );
     let viewport = viewport.unwrap();
@@ -475,13 +475,13 @@ fn a_full_projection_replaces_rows_for_the_same_loaded_lines() {
         markers: Vec::new(),
         error: String::new(),
     };
-    let snapshot = GitPageSnapshot {
+    let snapshot = PageSnapshot {
         diff_viewport: Some(viewport.clone()),
         diff_rows: vec![GitDiffRow::Line(0), GitDiffRow::Line(1)],
         ..Default::default()
     };
 
-    assert!(GitDiffState::replaces(
+    assert!(DiffState::replaces(
         Some(&viewport),
         &[GitDiffRow::Line(0)],
         &snapshot,
@@ -504,13 +504,13 @@ fn a_full_projection_replaces_same_sized_stale_content() {
     incoming.revision = 2;
     incoming.has_more = true;
     incoming.lines[1] = line(3);
-    let snapshot = GitPageSnapshot {
+    let snapshot = PageSnapshot {
         diff_viewport: Some(incoming),
         diff_rows: vec![GitDiffRow::Line(0), GitDiffRow::Line(1)],
         ..Default::default()
     };
 
-    assert!(GitDiffState::replaces(
+    assert!(DiffState::replaces(
         Some(&current),
         &[GitDiffRow::Line(0), GitDiffRow::Line(1)],
         &snapshot,
@@ -529,7 +529,7 @@ fn an_older_base_projection_does_not_rewind_appended_diff() {
         markers: Vec::new(),
         error: String::new(),
     };
-    let snapshot = GitPageSnapshot {
+    let snapshot = PageSnapshot {
         diff_viewport: Some(GitDiffViewport {
             generation: 9,
             revision: 1,
@@ -544,7 +544,7 @@ fn an_older_base_projection_does_not_rewind_appended_diff() {
         ..Default::default()
     };
 
-    assert!(!GitDiffState::replaces(
+    assert!(!DiffState::replaces(
         Some(&current),
         &[
             GitDiffRow::Line(0),

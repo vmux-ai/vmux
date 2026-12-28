@@ -3,7 +3,7 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use vmux_api::PageIcon;
 use vmux_ecs::{PageIdentity, PageMetadata, UiStateWrite};
-use vmux_git::GitDiffSource;
+use vmux_git::DiffSource;
 
 use crate::Loading;
 use crate::cef::Browser;
@@ -46,7 +46,7 @@ struct PaneRows<'w, 's> {
             &'static PageMetadata,
             Has<Loading>,
             Option<&'static PageIdentity>,
-            Option<&'static GitDiffSource>,
+            Option<&'static DiffSource>,
             Has<vmux_contract::team::Agent>,
         ),
         With<Browser>,

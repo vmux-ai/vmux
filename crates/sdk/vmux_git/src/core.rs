@@ -1,5 +1,5 @@
 pub use repository::{
-    GitError, GitRepository, RepositoryDiff, RepositoryQuery, RepositorySnapshot,
+    GitError, Repository, RepositoryDiff, RepositoryQuery, RepositorySnapshot,
     WorkingTreeOperations,
 };
 

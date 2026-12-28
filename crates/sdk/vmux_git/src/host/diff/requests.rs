@@ -4,27 +4,25 @@ use bevy_app::{App, Plugin};
 use bevy_ecs::prelude::*;
 use vmux_ecs::{UiEvent, UiPlugin};
 
-use crate::event::{
-    GitDiffNextRequest, GitDiffRetryRequest, GitDiffRevealRequest, GitDiffSeekRequest,
-};
-use crate::state::{GitPageControllerState, GitPanel};
+use crate::event::{DiffNextRequest, DiffRetryRequest, DiffRevealRequest, DiffSeekRequest};
+use crate::state::{PageControllerState, Panel};
 
 use super::super::job::{DiffJob, DiffScope, GitForegroundRead};
 use super::super::job_runner::GitJob;
-use super::super::repository::{DiffSource, GitRepository};
+use super::super::repository::{DiffSource as CachedDiffSource, Repository};
 use super::super::state::{GitDiffRevealRanges, GitState};
 use super::super::status::{FileGit, FileGitDiffProjected};
-use super::{BranchDiffCursor, BranchDiffs, GitDiffSource};
+use super::{BranchDiffCursor, BranchDiffs, DiffSource};
 
 pub(super) struct DiffRequestsPlugin;
 
 impl Plugin for DiffRequestsPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(UiPlugin::events::<(
-            GitDiffRevealRequest,
-            GitDiffNextRequest,
-            GitDiffSeekRequest,
-            GitDiffRetryRequest,
+            DiffRevealRequest,
+            DiffNextRequest,
+            DiffSeekRequest,
+            DiffRetryRequest,
         )>())
         .add_observer(seed)
         .add_observer(file_refresh)
@@ -44,32 +42,32 @@ pub(in crate::host) struct GitDiffTarget {
 }
 
 impl GitDiffTarget {
-    pub(super) fn for_page(state: &GitState, controller: &GitPageControllerState) -> Option<Self> {
+    pub(super) fn for_page(state: &GitState, controller: &PageControllerState) -> Option<Self> {
         state.snapshot.repository.as_ref()?;
         let repo_root = PathBuf::from(&state.snapshot.workspace);
         if repo_root.as_os_str().is_empty() {
             return None;
         }
         match controller.focused_panel {
-            GitPanel::Branches if !controller.selected_branch.is_empty() => Some(Self {
+            Panel::Branches if !controller.selected_branch.is_empty() => Some(Self {
                 repo_root,
                 path: PathBuf::new(),
                 path_bytes: Vec::new(),
                 scope: DiffScope::branch(controller.selected_branch.clone()),
             }),
-            GitPanel::Commits if !controller.selected_commit.is_empty() => Some(Self {
+            Panel::Commits if !controller.selected_commit.is_empty() => Some(Self {
                 repo_root,
                 path: PathBuf::new(),
                 path_bytes: Vec::new(),
                 scope: DiffScope::commit(controller.selected_commit.clone()),
             }),
-            GitPanel::Stash if !controller.selected_stash.is_empty() => Some(Self {
+            Panel::Stash if !controller.selected_stash.is_empty() => Some(Self {
                 repo_root,
                 path: PathBuf::new(),
                 path_bytes: Vec::new(),
                 scope: DiffScope::stash(controller.selected_stash.clone()),
             }),
-            GitPanel::Files if !controller.selected_abs_path.is_empty() => Some(Self {
+            Panel::Files if !controller.selected_abs_path.is_empty() => Some(Self {
                 repo_root,
                 path: PathBuf::from(&controller.selected_abs_path),
                 path_bytes: controller.selected_path_bytes.clone(),
@@ -117,7 +115,7 @@ pub(in crate::host) struct GitDiffQuery {
     pub(in crate::host) revision: u64,
     pub(in crate::host) file: Option<FileDiffIdentity>,
     pub(in crate::host) page_revision: Option<u32>,
-    pub(in crate::host) cached_source: Option<DiffSource>,
+    pub(in crate::host) cached_source: Option<CachedDiffSource>,
     pub(in crate::host) loading: bool,
 }
 
@@ -210,7 +208,7 @@ fn seed(
 }
 
 fn reveal(
-    trigger: On<UiEvent<GitDiffRevealRequest>>,
+    trigger: On<UiEvent<DiffRevealRequest>>,
     mut states: Query<(&mut GitState, &mut GitDiffRevealRanges)>,
     mut files: Query<&mut FileGit>,
 ) {
@@ -242,14 +240,14 @@ fn reveal(
 }
 
 fn load_next(
-    trigger: On<UiEvent<GitDiffNextRequest>>,
+    trigger: On<UiEvent<DiffNextRequest>>,
     mut pages: Query<(
         &GitState,
         &mut GitDiffQuery,
         Option<&mut PrefetchBudget>,
         Option<&PendingGitDiffSeek>,
     )>,
-    sources: Query<&GitDiffSource>,
+    sources: Query<&DiffSource>,
     mut branch_diffs: BranchDiffs,
     mut commands: Commands,
 ) {
@@ -293,13 +291,13 @@ fn load_next(
     commands.spawn((
         GitJob::new(entity),
         GitForegroundRead,
-        GitRepository::at(query.target.repo_root.clone()),
+        Repository::at(query.target.repo_root.clone()),
         job,
     ));
 }
 
 fn seek(
-    trigger: On<UiEvent<GitDiffSeekRequest>>,
+    trigger: On<UiEvent<DiffSeekRequest>>,
     pages: Query<(&GitState, &GitDiffQuery, &BranchDiffCursor)>,
     mut commands: Commands,
 ) {
@@ -340,7 +338,7 @@ fn seek(
 }
 
 fn retry(
-    trigger: On<UiEvent<GitDiffRetryRequest>>,
+    trigger: On<UiEvent<DiffRetryRequest>>,
     mut pages: Query<(&mut GitState, &GitDiffQuery, &mut GitDiffRevealRanges)>,
     mut commands: Commands,
 ) {
