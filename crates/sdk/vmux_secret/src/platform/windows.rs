@@ -1,27 +1,72 @@
+#[cfg(feature = "ecs")]
 use core::ffi::c_void;
+#[cfg(feature = "ecs")]
 use std::io;
+#[cfg(feature = "ecs")]
 use std::ptr;
+#[cfg(feature = "ecs")]
 use std::slice;
 
+#[cfg(feature = "ecs")]
 use bevy_app::{App, Plugin, Update};
+#[cfg(feature = "ecs")]
 use bevy_ecs::prelude::*;
-use vmux_ecs::IoTask;
+#[cfg(feature = "ecs")]
+use vmux_task::IoTask;
+#[cfg(feature = "ecs")]
 use zeroize::Zeroizing;
 
+#[cfg(feature = "ecs")]
 use super::ScopedService;
+use super::{KeychainBytes, KeychainExists, KeychainStored};
+#[cfg(feature = "ecs")]
 use crate::SecretSet;
+use crate::model::SecretError;
+#[cfg(feature = "ecs")]
 use crate::model::{
     Backend, BackendKind, DeleteRequest, GetRequest, Key, KeychainTaskOutput, Operation,
-    OperationKind, OutcomeKind, SecretError, SetRequest, Value,
+    OperationKind, OutcomeKind, SetRequest, Value,
 };
 
+impl TryFrom<(&str, &str, Option<&str>, bool)> for KeychainBytes {
+    type Error = SecretError;
+
+    fn try_from(
+        (_service, _account, _label, _silent): (&str, &str, Option<&str>, bool),
+    ) -> Result<Self, Self::Error> {
+        Err(SecretError::BackendUnavailable)
+    }
+}
+
+impl TryFrom<(&str, &str, Option<&str>, &[u8])> for KeychainStored {
+    type Error = SecretError;
+
+    fn try_from(
+        (_service, _account, _label, _payload): (&str, &str, Option<&str>, &[u8]),
+    ) -> Result<Self, Self::Error> {
+        Err(SecretError::BackendUnavailable)
+    }
+}
+
+impl From<(&str, &str)> for KeychainExists {
+    fn from((_service, _account): (&str, &str)) -> Self {
+        Self(false)
+    }
+}
+
+#[cfg(feature = "ecs")]
 const CRED_TYPE_GENERIC: u32 = 1;
+#[cfg(feature = "ecs")]
 const CRED_PERSIST_LOCAL_MACHINE: u32 = 2;
+#[cfg(feature = "ecs")]
 const ERROR_ACCESS_DENIED: i32 = 5;
+#[cfg(feature = "ecs")]
 const ERROR_NOT_FOUND: i32 = 1168;
 
+#[cfg(feature = "ecs")]
 pub(crate) struct PlatformSecretPlugin;
 
+#[cfg(feature = "ecs")]
 impl Plugin for PlatformSecretPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(
@@ -33,12 +78,14 @@ impl Plugin for PlatformSecretPlugin {
     }
 }
 
+#[cfg(feature = "ecs")]
 #[repr(C)]
 struct FileTime {
     dw_low_date_time: u32,
     dw_high_date_time: u32,
 }
 
+#[cfg(feature = "ecs")]
 #[repr(C)]
 struct CredentialW {
     flags: u32,
@@ -55,6 +102,7 @@ struct CredentialW {
     user_name: *mut u16,
 }
 
+#[cfg(feature = "ecs")]
 #[link(name = "advapi32")]
 unsafe extern "system" {
     fn CredReadW(
@@ -71,8 +119,10 @@ unsafe extern "system" {
     fn CredFree(buffer: *mut c_void);
 }
 
+#[cfg(feature = "ecs")]
 struct CredHandle(*mut CredentialW);
 
+#[cfg(feature = "ecs")]
 impl Drop for CredHandle {
     fn drop(&mut self) {
         if !self.0.is_null() {
@@ -83,8 +133,10 @@ impl Drop for CredHandle {
     }
 }
 
+#[cfg(feature = "ecs")]
 struct WideNullString(Vec<u16>);
 
+#[cfg(feature = "ecs")]
 impl TryFrom<&str> for WideNullString {
     type Error = SecretError;
 
@@ -98,8 +150,10 @@ impl TryFrom<&str> for WideNullString {
     }
 }
 
+#[cfg(feature = "ecs")]
 struct Win32Error(io::Error);
 
+#[cfg(feature = "ecs")]
 impl From<Win32Error> for SecretError {
     fn from(Win32Error(error): Win32Error) -> Self {
         if error.raw_os_error() == Some(ERROR_ACCESS_DENIED) {
@@ -110,6 +164,7 @@ impl From<Win32Error> for SecretError {
     }
 }
 
+#[cfg(feature = "ecs")]
 fn admit_set(
     mut requests: MessageReader<SetRequest>,
     stores: Query<&Backend>,
@@ -176,6 +231,7 @@ fn admit_set(
     }
 }
 
+#[cfg(feature = "ecs")]
 fn admit_get(
     mut requests: MessageReader<GetRequest>,
     stores: Query<&Backend>,
@@ -247,6 +303,7 @@ fn admit_get(
     }
 }
 
+#[cfg(feature = "ecs")]
 fn admit_delete(
     mut requests: MessageReader<DeleteRequest>,
     stores: Query<&Backend>,

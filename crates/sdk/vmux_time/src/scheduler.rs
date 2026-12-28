@@ -5,11 +5,12 @@ use std::ops::Deref;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::{Arc, Condvar, Mutex};
 use std::task::Waker;
+#[cfg(not(target_family = "wasm"))]
+use std::time::Duration;
 
 use bevy_ecs::prelude::*;
-#[cfg(not(target_family = "wasm"))]
-use web_time::Duration;
-use web_time::Instant;
+
+use crate::Instant;
 
 #[cfg(not(target_family = "wasm"))]
 const COALESCE_WINDOW: Duration = Duration::from_millis(1);

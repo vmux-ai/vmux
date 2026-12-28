@@ -284,13 +284,6 @@ in_sdk_closure = true
 
 
 [[publish.crates]]
-name = "vmux_profile"
-dir = "crates/sdk/vmux_profile"
-tier = "sdk"
-in_sdk_closure = true
-
-
-[[publish.crates]]
 name = "vmux_cef"
 dir = "crates/sdk/vmux_cef"
 tier = "sdk"
@@ -317,6 +310,12 @@ in_sdk_closure = true
 [[publish.crates]]
 name = "vmux_secret"
 dir = "crates/sdk/vmux_secret"
+tier = "sdk"
+in_sdk_closure = true
+
+[[publish.crates]]
+name = "vmux_profile"
+dir = "crates/sdk/vmux_profile"
 tier = "sdk"
 in_sdk_closure = true
 

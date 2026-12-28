@@ -1,8 +1,10 @@
 use std::ops::Deref;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use bevy_ecs::prelude::Resource;
-use web_time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+use crate::{Instant, SystemTime, UNIX_EPOCH};
 
 #[derive(Resource, Clone, Default)]
 pub struct Clock(pub ClockHandle);

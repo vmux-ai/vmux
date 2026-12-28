@@ -710,7 +710,7 @@ crates/product/feature/vmux_extension/src/manifest.rs|ManifestJson|2
 crates/product/feature/vmux_extension/src/manifest.rs|ManifestPermissions|2
 crates/product/feature/vmux_extension/src/match_pattern.rs|ExtensionMatchPattern|4
 crates/product/feature/vmux_extension/src/platform.rs|BridgeListener|2
-crates/product/feature/vmux_extension/src/platform.rs|BridgeStream|4
+crates/product/feature/vmux_extension/src/platform.rs|BridgeStream|3
 crates/product/feature/vmux_extension/src/platform/unix.rs|UnixProcess|2
 crates/product/feature/vmux_extension/src/protocol.rs|ApiRequest|1
 crates/product/feature/vmux_extension/src/protocol.rs|ApiResponse|3
@@ -2933,7 +2933,6 @@ crates/sdk/vmux_profile/src/override_paths.rs|ResolvedProfileData|5
 crates/sdk/vmux_profile/src/platform/linux.rs|LinuxKeyringClient|4
 crates/sdk/vmux_profile/src/platform/linux.rs|LinuxKeyringProcess|1
 crates/sdk/vmux_profile/src/platform/linux.rs|LinuxXdgDataHome|1
-crates/sdk/vmux_profile/src/platform/macos.rs|MacosKeychain|2
 crates/sdk/vmux_profile/src/platform/other.rs|OtherXdgDataHome|1
 crates/sdk/vmux_profile/src/platform/unix.rs|DirectoryAnchor|3
 crates/sdk/vmux_profile/src/platform/unix.rs|UnixAccountFile|3

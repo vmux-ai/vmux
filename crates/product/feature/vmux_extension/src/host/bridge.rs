@@ -1,14 +1,14 @@
 use std::collections::{HashMap, HashSet};
-use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
-use std::thread::JoinHandle;
 use std::time::Duration;
 
 use bevy_app::prelude::{App, Plugin, Startup};
-use bevy_ecs::prelude::{Commands, Component, Entity, Name, Single};
-use polling::{Event, Poller};
-use vmux_ecs::JobWake;
+use bevy_ecs::prelude::{Commands, Component, Entity, Name, Res, Single};
+use tokio::sync::{mpsc, watch};
+use tokio::task::JoinHandle;
 use vmux_ecs::channel::{AsyncChannel, ChannelSender};
+use vmux_ecs::{JobWake, TokioRuntime};
 
 use crate::match_pattern::ExtensionMatchPattern;
 use crate::platform::BridgeListener;
@@ -85,10 +85,9 @@ pub struct BridgeInbound {
 #[derive(Clone)]
 struct BridgeSession {
     session_id: u64,
-    outbound_tx: crossbeam_channel::Sender<QueuedServerMessage>,
+    outbound_tx: mpsc::Sender<QueuedServerMessage>,
     queued_bytes: Arc<AtomicUsize>,
-    poller: Arc<Poller>,
-    cancelled: Arc<AtomicBool>,
+    cancel_tx: watch::Sender<bool>,
 }
 
 impl BridgeSession {
@@ -112,7 +111,7 @@ impl BridgeSession {
             self.queued_bytes.fetch_sub(bytes, Ordering::AcqRel);
             return Err(error.to_string());
         }
-        self.poller.notify().map_err(|error| error.to_string())
+        Ok(())
     }
 }
 
@@ -166,8 +165,7 @@ impl BridgeSessions {
     fn cancel_all(&self) {
         let sessions = self.0.lock().unwrap_or_else(|error| error.into_inner());
         for session in sessions.values() {
-            session.cancelled.store(true, Ordering::Release);
-            let _ = session.poller.notify();
+            let _ = session.cancel_tx.send(true);
         }
     }
 }
@@ -181,9 +179,9 @@ pub struct ExtensionBridgeServer {
     pub(super) inbound_queue: BridgeInboundQueue,
     pub(super) inbound_rx: AsyncChannel<BridgeInbound>,
     pub(super) sessions: BridgeSessions,
-    shutdown: Arc<AtomicBool>,
-    accept_poller: Arc<Poller>,
-    accept_worker: Option<JoinHandle<()>>,
+    shutdown_tx: watch::Sender<bool>,
+    accept_task: Option<JoinHandle<()>>,
+    _runtime: TokioRuntime,
 }
 
 pub(super) struct ExtensionBridgePlugin {
@@ -219,10 +217,18 @@ struct ExtensionBridgeStartup {
     registrations: Vec<BridgeRegistration>,
 }
 
-fn start(mut commands: Commands, startup: Single<(Entity, &ExtensionBridgeStartup)>) {
+fn start(
+    mut commands: Commands,
+    startup: Single<(Entity, &ExtensionBridgeStartup)>,
+    runtime: Option<Res<TokioRuntime>>,
+) {
     let (entity, startup) = startup.into_inner();
     commands.entity(entity).remove::<ExtensionBridgeStartup>();
-    match ExtensionBridgeServer::new(&startup.profile, startup.registrations.clone()) {
+    match ExtensionBridgeServer::new(
+        &startup.profile,
+        startup.registrations.clone(),
+        runtime.as_deref().cloned(),
+    ) {
         Ok(server) => {
             commands.entity(entity).insert(server);
         }
@@ -236,7 +242,6 @@ impl ExtensionBridgeServer {
     const HEARTBEAT_INTERVAL: Duration = Duration::from_secs(20);
     const AUTHENTICATION_TIMEOUT: Duration = Duration::from_secs(5);
     const IO_TIMEOUT: Duration = Duration::from_secs(5);
-    const READ_DRAIN_TIMEOUT: Duration = Duration::from_millis(1);
     const READ_BUFFER_SIZE: usize = 4 * 1024;
     const WRITE_BUFFER_SIZE: usize = 4 * 1024;
     const MAX_WRITE_BUFFER_SIZE: usize = 1024 * 1024;
@@ -245,9 +250,12 @@ impl ExtensionBridgeServer {
     const MAX_OUTBOUND_BYTES: usize = 4 * 1024 * 1024;
     const MAX_CONNECTIONS: usize = 64;
     const MAX_UNAUTHENTICATED_CONNECTIONS: usize = 8;
-    const SOCKET_EVENT_KEY: usize = 1;
 
-    fn new(profile: &str, registrations: Vec<BridgeRegistration>) -> Result<Self, String> {
+    fn new(
+        profile: &str,
+        registrations: Vec<BridgeRegistration>,
+        runtime: Option<TokioRuntime>,
+    ) -> Result<Self, String> {
         let identities = registrations
             .iter()
             .map(|registration| {
@@ -272,45 +280,34 @@ impl ExtensionBridgeServer {
             .into_iter()
             .map(|registration| (registration.extension_id, registration.authorization))
             .collect::<HashMap<_, _>>();
-        let (listener, endpoint) = BridgeListener::bind_loopback()?;
-        let accept_poller = Arc::new(Poller::new().map_err(|error| error.to_string())?);
-        unsafe {
-            accept_poller
-                .add(
-                    &listener.0,
-                    Event::readable(ExtensionBridgeServer::SOCKET_EVENT_KEY),
-                )
-                .map_err(|error| error.to_string())?;
-        }
+        let runtime = runtime.unwrap_or_default();
+        let (listener, endpoint) = {
+            let _guard = runtime.handle.enter();
+            BridgeListener::bind_loopback()?
+        };
         let (inbound_tx, inbound_rx) =
             ChannelSender::bounded(ExtensionBridgeServer::MAX_INBOUND_MESSAGES);
         let inbound_tx = BridgeInboundQueue::from(inbound_tx);
         let inbound_queue = inbound_tx.clone();
         let sessions = BridgeSessions::default();
-        let shutdown = Arc::new(AtomicBool::new(false));
+        let (shutdown_tx, shutdown_rx) = watch::channel(false);
         let active_connections = Arc::new(AtomicUsize::new(0));
         let unauthenticated_connections = Arc::new(AtomicUsize::new(0));
         let next_session_id = Arc::new(AtomicU64::new(1));
-        let thread_identities = identities.clone();
-        let thread_sessions = sessions.inner();
-        let thread_shutdown = Arc::clone(&shutdown);
-        let thread_accept_poller = Arc::clone(&accept_poller);
-        let accept_worker = std::thread::Builder::new()
-            .name("extension-bridge-accept".into())
-            .spawn(move || {
-                BridgeAcceptLoop {
-                    identities: thread_identities,
-                    inbound_tx,
-                    sessions: thread_sessions,
-                    shutdown: thread_shutdown,
-                    active_connections,
-                    unauthenticated_connections,
-                    poller: thread_accept_poller,
-                    next_session_id,
-                }
-                .run(listener);
-            })
-            .map_err(|error| error.to_string())?;
+        let task_identities = identities.clone();
+        let task_sessions = sessions.inner();
+        let accept_task = runtime.handle.spawn(
+            BridgeAcceptLoop {
+                identities: task_identities,
+                inbound_tx,
+                sessions: task_sessions,
+                shutdown_rx,
+                active_connections,
+                unauthenticated_connections,
+                next_session_id,
+            }
+            .run(listener),
+        );
         Ok(Self {
             endpoint,
             identities,
@@ -319,9 +316,9 @@ impl ExtensionBridgeServer {
             inbound_queue,
             inbound_rx,
             sessions,
-            shutdown,
-            accept_poller,
-            accept_worker: Some(accept_worker),
+            shutdown_tx,
+            accept_task: Some(accept_task),
+            _runtime: runtime,
         })
     }
 
@@ -348,17 +345,16 @@ impl ExtensionBridgeServer {
         I: IntoIterator<Item = BridgeRegistration>,
     {
         let profile = profile.into();
-        Self::new(&profile, registrations.into_iter().collect())
+        Self::new(&profile, registrations.into_iter().collect(), None)
     }
 }
 
 impl Drop for ExtensionBridgeServer {
     fn drop(&mut self) {
-        self.shutdown.store(true, Ordering::Release);
-        let _ = self.accept_poller.notify();
+        let _ = self.shutdown_tx.send(true);
         self.sessions.cancel_all();
-        if let Some(worker) = self.accept_worker.take() {
-            let _ = worker.join();
+        if let Some(task) = self.accept_task.take() {
+            task.abort();
         }
     }
 }

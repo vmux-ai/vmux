@@ -1,8 +1,7 @@
 use std::collections::HashMap;
-use std::net::TcpStream;
-use std::sync::{Arc, Condvar, Mutex};
-use std::time::Instant;
 
+use tokio::time::{Instant, timeout_at};
+use tungstenite::handshake::HandshakeError;
 use tungstenite::handshake::server::{Callback, ErrorResponse, Request, Response};
 use tungstenite::http::StatusCode;
 use tungstenite::{WebSocket, protocol::WebSocketConfig};
@@ -15,57 +14,44 @@ use super::{BridgeIdentity, ExtensionBridgeServer};
 pub(super) struct BridgeHandshake<'a>(pub(super) &'a HashMap<String, BridgeIdentity>);
 
 impl BridgeHandshake<'_> {
-    pub(super) fn accept_websocket(
+    pub(super) async fn accept_websocket(
         &self,
-        stream: TcpStream,
+        stream: BridgeStream,
         deadline: Instant,
-    ) -> Result<(WebSocket<TcpStream>, String), String> {
+    ) -> Result<(WebSocket<BridgeStream>, String), String> {
         let config = WebSocketConfig::default()
             .read_buffer_size(ExtensionBridgeServer::READ_BUFFER_SIZE)
             .write_buffer_size(ExtensionBridgeServer::WRITE_BUFFER_SIZE)
             .max_write_buffer_size(ExtensionBridgeServer::MAX_WRITE_BUFFER_SIZE)
             .max_frame_size(Some(BRIDGE_MAX_FRAME_SIZE))
             .max_message_size(Some(BRIDGE_MAX_MESSAGE_SIZE));
-        let state = Arc::new((Mutex::new(false), Condvar::new()));
-        let watchdog_state = Arc::clone(&state);
-        let watchdog_stream = BridgeStream(&stream).clone_stream()?;
-        let handle = std::thread::Builder::new()
-            .name("extension-bridge-handshake-timeout".into())
-            .spawn(move || {
-                let (lock, cvar) = &*watchdog_state;
-                let mut completed = lock.lock().unwrap_or_else(|poison| poison.into_inner());
-                while !*completed {
-                    let remaining = deadline.saturating_duration_since(Instant::now());
-                    if remaining.is_zero() {
-                        BridgeStream(&watchdog_stream).shutdown_both();
-                        return;
-                    }
-                    let (guard, result) = cvar
-                        .wait_timeout(completed, remaining)
-                        .unwrap_or_else(|poison| poison.into_inner());
-                    completed = guard;
-                    if result.timed_out() && !*completed {
-                        BridgeStream(&watchdog_stream).shutdown_both();
-                        return;
-                    }
-                }
-            })
-            .map_err(|error| error.to_string())?;
-        let watchdog = WatchdogGuard {
-            state,
-            handle: Some(handle),
-        };
         let mut origin_extension_id = None;
-        let socket = tungstenite::accept_hdr_with_config(
-            stream,
-            OriginValidator {
-                identities: self.0,
-                origin: &mut origin_extension_id,
-            },
-            Some(config),
-        );
-        drop(watchdog);
-        let socket = socket.map_err(|error| error.to_string())?;
+        let socket = timeout_at(deadline, async {
+            let mut result = tungstenite::accept_hdr_with_config(
+                stream,
+                OriginValidator {
+                    identities: self.0,
+                    origin: &mut origin_extension_id,
+                },
+                Some(config),
+            );
+            loop {
+                match result {
+                    Ok(socket) => return Ok(socket),
+                    Err(HandshakeError::Interrupted(mid)) => {
+                        mid.get_ref()
+                            .get_ref()
+                            .ready_for_handshake()
+                            .await
+                            .map_err(|error| error.to_string())?;
+                        result = mid.handshake();
+                    }
+                    Err(HandshakeError::Failure(error)) => return Err(error.to_string()),
+                }
+            }
+        })
+        .await
+        .map_err(|_| "bridge handshake timed out".to_string())??;
         origin_extension_id
             .map(|origin| (socket, origin))
             .ok_or_else(|| "bridge handshake did not record an extension origin".into())
@@ -84,24 +70,6 @@ impl BridgeHandshake<'_> {
         let mut response = ErrorResponse::new(Some("forbidden bridge origin".into()));
         *response.status_mut() = StatusCode::FORBIDDEN;
         response
-    }
-}
-
-struct WatchdogGuard {
-    state: Arc<(Mutex<bool>, Condvar)>,
-    handle: Option<std::thread::JoinHandle<()>>,
-}
-
-impl Drop for WatchdogGuard {
-    fn drop(&mut self) {
-        let (lock, cvar) = &*self.state;
-        let mut completed = lock.lock().unwrap_or_else(|poison| poison.into_inner());
-        *completed = true;
-        cvar.notify_all();
-        drop(completed);
-        if let Some(handle) = self.handle.take() {
-            let _ = handle.join();
-        }
     }
 }
 

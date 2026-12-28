@@ -4,12 +4,7 @@ use std::fs::OpenOptions;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use security_framework::item::{ItemClass, ItemSearchOptions, SearchResult};
-use security_framework::passwords::{
-    PasswordOptions, generic_password, set_generic_password_options,
-};
-use security_framework_sys::base::errSecItemNotFound;
-use zeroize::Zeroizing;
+use vmux_secret::{KeychainBytes, KeychainExists, KeychainStored};
 
 #[cfg(feature = "logging")]
 use super::NofollowNonblockApplied;
@@ -28,45 +23,6 @@ use crate::{Product, RemoteAppPaths};
 const ROOT_SERVICE: &str = Product::keychain_service();
 const ROOT_ACCOUNT: &str = "root";
 const ROOT_LABEL: &str = Product::keychain_label();
-
-struct MacosKeychain {
-    service: &'static str,
-    account: &'static str,
-    label: &'static str,
-}
-
-impl MacosKeychain {
-    const ROOT: Self = Self {
-        service: ROOT_SERVICE,
-        account: ROOT_ACCOUNT,
-        label: ROOT_LABEL,
-    };
-
-    fn options(&self) -> PasswordOptions {
-        let mut options = PasswordOptions::new_generic_password(self.service, self.account);
-        options.set_access_synchronized(Some(false));
-        options.set_label(self.label);
-        options
-    }
-
-    fn read_silent(&self) -> Result<Option<Zeroizing<Vec<u8>>>, SafeStorageError> {
-        let mut search = ItemSearchOptions::new();
-        let results = search
-            .class(ItemClass::generic_password())
-            .service(self.service)
-            .account(self.account)
-            .load_data(true)
-            .skip_authenticated_items(true)
-            .search();
-        let Ok(results) = results else {
-            return Ok(None);
-        };
-        Ok(results.into_iter().find_map(|result| match result {
-            SearchResult::Data(payload) => Some(Zeroizing::new(payload)),
-            _ => None,
-        }))
-    }
-}
 
 impl From<()> for NativeHome {
     fn from((): ()) -> Self {
@@ -165,16 +121,13 @@ impl TryFrom<(&SafeStorageContext, bool)> for SafeStorageRootData {
 
     fn try_from((context, silent): (&SafeStorageContext, bool)) -> Result<Self, Self::Error> {
         context.require_desktop_process()?;
-        if silent {
-            return MacosKeychain::ROOT.read_silent().map(Self);
-        }
-        match generic_password(MacosKeychain::ROOT.options()) {
-            Ok(payload) => Ok(Self(Some(Zeroizing::new(payload)))),
-            Err(error) if error.code() == errSecItemNotFound => Ok(Self(None)),
-            Err(error) => Err(SafeStorageError::KeychainDenied(format!(
-                "failed to unlock Vmux Safe Storage: {error}"
-            ))),
-        }
+        KeychainBytes::try_from((ROOT_SERVICE, ROOT_ACCOUNT, Some(ROOT_LABEL), silent))
+            .map(|loaded| Self(loaded.0))
+            .map_err(|error| {
+                SafeStorageError::KeychainDenied(format!(
+                    "failed to unlock Vmux Safe Storage: {error}"
+                ))
+            })
     }
 }
 
@@ -183,7 +136,8 @@ impl TryFrom<(&SafeStorageContext, &[u8])> for SafeStorageRootWritten {
 
     fn try_from((context, payload): (&SafeStorageContext, &[u8])) -> Result<Self, Self::Error> {
         context.require_desktop_process()?;
-        set_generic_password_options(payload, MacosKeychain::ROOT.options()).map_err(|error| {
+        let _ = KeychainStored::try_from((ROOT_SERVICE, ROOT_ACCOUNT, Some(ROOT_LABEL), payload))
+            .map_err(|error| {
             SafeStorageError::KeychainDenied(format!(
                 "failed to store Vmux Safe Storage root key: {error}"
             ))
@@ -194,17 +148,6 @@ impl TryFrom<(&SafeStorageContext, &[u8])> for SafeStorageRootWritten {
 
 impl From<()> for SafeStorageRootExistsSilently {
     fn from((): ()) -> Self {
-        let mut search = ItemSearchOptions::new();
-        let exists = match search
-            .class(ItemClass::generic_password())
-            .service(ROOT_SERVICE)
-            .account(ROOT_ACCOUNT)
-            .load_attributes(true)
-            .search()
-        {
-            Ok(results) => !results.is_empty(),
-            Err(error) => error.code() != errSecItemNotFound,
-        };
-        Self(exists)
+        Self(KeychainExists::from((ROOT_SERVICE, ROOT_ACCOUNT)).0)
     }
 }

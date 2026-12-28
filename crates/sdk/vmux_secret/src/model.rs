@@ -1,6 +1,8 @@
+#[cfg(feature = "ecs")]
 use std::collections::BTreeMap;
 use std::fmt;
 
+#[cfg(feature = "ecs")]
 use bevy_ecs::prelude::*;
 use thiserror::Error;
 use zeroize::Zeroize;
@@ -115,6 +117,7 @@ impl TryFrom<&Key> for Key {
     }
 }
 
+#[cfg(feature = "ecs")]
 impl TryFrom<(&Backend, &Key)> for Key {
     type Error = SecretError;
 
@@ -140,9 +143,11 @@ pub enum SecretError {
     Platform(String),
 }
 
+#[cfg(feature = "ecs")]
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct DefaultStore;
 
+#[cfg(feature = "ecs")]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum BackendKind {
     #[default]
@@ -150,6 +155,7 @@ pub enum BackendKind {
     Memory,
 }
 
+#[cfg(feature = "ecs")]
 #[derive(Component, Clone, Debug, PartialEq, Eq)]
 #[require(MemoryEntries)]
 pub struct Backend {
@@ -157,6 +163,7 @@ pub struct Backend {
     pub namespace: String,
 }
 
+#[cfg(feature = "ecs")]
 impl Default for Backend {
     fn default() -> Self {
         Self {
@@ -166,6 +173,7 @@ impl Default for Backend {
     }
 }
 
+#[cfg(feature = "ecs")]
 impl From<BackendKind> for Backend {
     fn from(kind: BackendKind) -> Self {
         match kind {
@@ -178,9 +186,11 @@ impl From<BackendKind> for Backend {
     }
 }
 
+#[cfg(feature = "ecs")]
 #[derive(Component, Clone, Debug, Default, PartialEq, Eq)]
 pub struct MemoryEntries(pub BTreeMap<(String, String), Value>);
 
+#[cfg(feature = "ecs")]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum OperationKind {
     Set,
@@ -188,6 +198,7 @@ pub enum OperationKind {
     Delete,
 }
 
+#[cfg(feature = "ecs")]
 #[derive(Component, Clone, Debug, PartialEq, Eq)]
 pub struct Operation {
     pub store: Entity,
@@ -195,6 +206,7 @@ pub struct Operation {
     pub kind: OperationKind,
 }
 
+#[cfg(feature = "ecs")]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum OutcomeKind {
     Stored,
@@ -203,6 +215,7 @@ pub enum OutcomeKind {
     Failed,
 }
 
+#[cfg(feature = "ecs")]
 #[derive(Component, Clone, Debug, PartialEq, Eq)]
 #[component(storage = "SparseSet")]
 pub struct Outcome {
@@ -211,12 +224,14 @@ pub struct Outcome {
     pub error: Option<SecretError>,
 }
 
+#[cfg(feature = "ecs")]
 #[derive(Component, Debug)]
 pub(crate) struct KeychainTaskOutput {
     pub(crate) kind: OutcomeKind,
     pub(crate) value: Option<Value>,
 }
 
+#[cfg(feature = "ecs")]
 #[derive(Message, Clone, Debug, PartialEq, Eq)]
 pub struct SetRequest {
     pub store: Entity,
@@ -224,24 +239,28 @@ pub struct SetRequest {
     pub value: Value,
 }
 
+#[cfg(feature = "ecs")]
 #[derive(Message, Clone, Debug, PartialEq, Eq)]
 pub struct GetRequest {
     pub store: Entity,
     pub key: Key,
 }
 
+#[cfg(feature = "ecs")]
 #[derive(Message, Clone, Debug, PartialEq, Eq)]
 pub struct DeleteRequest {
     pub store: Entity,
     pub key: Key,
 }
 
+#[cfg(feature = "ecs")]
 #[derive(Message, Clone, Debug, PartialEq, Eq)]
 pub struct Stored {
     pub store: Entity,
     pub key: Key,
 }
 
+#[cfg(feature = "ecs")]
 #[derive(Message, Clone, Debug, PartialEq, Eq)]
 pub struct Loaded {
     pub store: Entity,
@@ -249,12 +268,14 @@ pub struct Loaded {
     pub value: Option<Value>,
 }
 
+#[cfg(feature = "ecs")]
 #[derive(Message, Clone, Debug, PartialEq, Eq)]
 pub struct Deleted {
     pub store: Entity,
     pub key: Key,
 }
 
+#[cfg(feature = "ecs")]
 #[derive(Message, Clone, Debug, PartialEq, Eq)]
 pub struct Failed {
     pub store: Entity,

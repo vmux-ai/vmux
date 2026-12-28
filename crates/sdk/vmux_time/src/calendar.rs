@@ -1,7 +1,7 @@
 use std::fmt::{self, Display, Formatter};
 use std::ops::Add;
 
-use web_time::{SystemTime, UNIX_EPOCH};
+use crate::{SystemTime, UNIX_EPOCH};
 
 pub use format::{
     CompactMillisStamp, CompactNanosStamp, FileTimestamp, HourMinute, UtcDateTimeLabel,
