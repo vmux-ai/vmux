@@ -4501,7 +4501,6 @@ dependencies = [
  "bevy_reflect",
  "rkyv",
  "serde",
- "serde_json",
  "url",
  "uuid",
 ]

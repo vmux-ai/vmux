@@ -232,7 +232,7 @@ fn opening_session_rebinds_the_ancestor_tab_workspace() {
         Name::new("Rebind"),
         Cwd(new_dir.path().to_path_buf()),
         AgentId("claude-acp".into()),
-        vmux_ecs::ProcessAnchor(vmux_ecs::ProcessId::new()),
+        vmux_ecs::ProcessAnchor(vmux_ecs::ProcessId::default()),
     ));
     let tab = app
         .world_mut()

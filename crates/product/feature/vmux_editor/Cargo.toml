@@ -17,6 +17,7 @@ tool = [
     "dep:url",
     "dep:vmux_ecs",
     "dep:vmux_contract",
+    "dep:vmux_profile",
     "dep:vmux_tool",
     "dep:vmux_transport",
 ]

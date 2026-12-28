@@ -1593,7 +1593,6 @@ version = "0.0.35"
 dependencies = [
  "rkyv",
  "serde",
- "serde_json",
  "url",
  "uuid",
 ]

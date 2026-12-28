@@ -1,8 +1,8 @@
 use bevy_ecs::message::Message;
-use HighSerializer;
+use rkyv::api::high::HighSerializer;
 use rkyv::rancor;
-use ArenaHandle;
-use AlignedVec;
+use rkyv::ser::allocator::ArenaHandle;
+use rkyv::util::AlignedVec;
 pub use vmux_channel::wire::page::UiEventPermissions;
 use vmux_channel::wire::page::UiPermissionAllowed;
 
@@ -39,13 +39,8 @@ impl UiStateEmit {
     pub fn from_state<T>(state: &T) -> Option<Self>
     where
         T: crate::UiState,
-        crate::UiStateFrame<T, T::Update>: for<'a> rkyv::Serialize<
-                HighSerializer<
-                    AlignedVec,
-                    ArenaHandle<'a>,
-                    rancor::Error,
-                >,
-            >,
+        crate::UiStateFrame<T, T::Update>:
+            for<'a> rkyv::Serialize<HighSerializer<AlignedVec, ArenaHandle<'a>, rancor::Error>>,
     {
         let frame = crate::UiStateFrame::<T, T::Update>::Snapshot(state.clone());
         let bytes = rkyv::to_bytes::<rancor::Error>(&frame).ok()?;
@@ -68,10 +63,9 @@ mod tests {
     #[test]
     fn ui_state_emit_uses_the_shared_frame_contract() {
         let emit = UiStateEmit::from_state(&TestState { value: 7 }).unwrap();
-        let frame = rkyv::from_bytes::<
-            crate::UiStateFrame<TestState, TestState>,
-            rancor::Error,
-        >(&emit.bytes)
+        let frame = rkyv::from_bytes::<crate::UiStateFrame<TestState, TestState>, rancor::Error>(
+            &emit.bytes,
+        )
         .unwrap();
 
         assert_eq!(frame, crate::UiStateFrame::Snapshot(TestState { value: 7 }));

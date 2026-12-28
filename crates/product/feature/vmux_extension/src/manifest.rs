@@ -417,7 +417,7 @@ mod tests {
         )
         .unwrap();
         assert!(m.popup.is_none());
-        assert!(m.icon == vmux_api::PageIcon::None);
+        assert!(m.icon.is_none());
     }
 
     #[test]
