@@ -23,8 +23,8 @@ use vmux_ecs::page::PageReady;
 use vmux_ecs::time::Clock;
 use vmux_page::{
     LayoutOverlayRenderers, PageCatalog, PageInteractiveState, PageNavigationCommitted,
-    PagePlacement, PageRegistration, PageRegistrationOps, PageRouteState, PageSurfaceAppearance,
-    PlatformWebView, WryWebViewBuilder, WryWebViews,
+    PagePlacement, PageRegistration, PageRouteState, PageSurfaceAppearance, PlatformWebView,
+    WryWebViewBuilder, WryWebViews,
 };
 
 use super::MacosUpdateSet;
@@ -262,11 +262,13 @@ fn resolve_wanted(
                     .map(|lifecycle| lifecycle.navigation_revision)
                     .unwrap_or_default(),
                 instance_changed: claim_changed
-                    || PageRegistrationOps(registration).instance_changed(
-                        candidate,
-                        open.ticks.last_run(),
-                        open.ticks.this_run(),
-                    ),
+                    || (registration.instance_reactive
+                        && registration
+                            .instance_component
+                            .and_then(|component| candidate.get_change_ticks_by_id(component))
+                            .is_some_and(|ticks| {
+                                ticks.is_changed(open.ticks.last_run(), open.ticks.this_run())
+                            })),
                 url: candidate
                     .get::<PageMetadata>()
                     .map(|metadata| metadata.url.clone())

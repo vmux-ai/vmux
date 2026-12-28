@@ -8,5 +8,5 @@ pub use crate::ticket::{StoreScope, StoreTicket, StoreTicketClock};
 pub use crate::track::TrackDomainPlugin;
 pub use crate::validate::{
     ReflectStoreValidator, RestoreValidationError, RestoreValidator, RestoreValidatorKind,
-    RestoreValidatorOps, StoreValidator, StoreValidatorPlugin, StoreValidators,
+    StoreValidator, StoreValidatorPlugin, StoreValidators, ValidatedRestore,
 };

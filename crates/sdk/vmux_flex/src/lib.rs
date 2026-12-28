@@ -10,7 +10,7 @@ pub use node::{
 };
 use tree::FlexLayoutTree;
 pub use tree::{FlexTree, LayoutContext};
-pub use visibility::{Visibility, VisibilityOps};
+pub use visibility::Visibility;
 #[cfg(feature = "window")]
 pub use window::WindowViewportPlugin;
 use write::FlexGeometry;

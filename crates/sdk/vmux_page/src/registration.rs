@@ -7,9 +7,7 @@ use vmux_ui::page::{PageComponentCatalog, PageRegistration as UiPageRegistration
 pub use dependency::PageClaimDirty;
 use dependency::{PageDependencyPlugin, ReactivePageDependency};
 use entry::ReadInstance;
-pub use entry::{
-    PageCatalog, PagePlacement, PageRegistration, PageRegistrationId, PageRegistrationOps,
-};
+pub use entry::{PageCatalog, PagePlacement, PageRegistration, PageRegistrationId};
 
 use crate::{Instance, Page, PageScope};
 
@@ -219,7 +217,32 @@ impl PagePlugin {
 
 #[cfg(test)]
 mod tests {
+    use bevy_ecs::change_detection::Tick;
+
     use super::*;
+
+    fn instance_changed(
+        registration: PageRegistration,
+        entity: EntityRef<'_>,
+        last_run: Tick,
+        this_run: Tick,
+    ) -> bool {
+        registration.instance_reactive
+            && registration
+                .instance_component
+                .and_then(|component| entity.get_change_ticks_by_id(component))
+                .is_some_and(|ticks| ticks.is_changed(last_run, this_run))
+    }
+
+    fn instance_present(registration: PageRegistration, entity: EntityRef<'_>) -> bool {
+        registration
+            .instance_component
+            .is_some_and(|component| entity.contains_id(component))
+    }
+
+    fn archetype_sensitive(registration: PageRegistration) -> bool {
+        registration.instance_component.is_some() || registration.claim.is_some()
+    }
 
     #[derive(Component, Clone)]
     struct Context(u8);
@@ -251,16 +274,18 @@ mod tests {
 
         let last_run = world.last_change_tick();
         let this_run = world.read_change_tick();
-        assert!(PageRegistrationOps(registration).instance_changed(
+        assert!(instance_changed(
+            registration,
             world.entity(entity),
             last_run,
             this_run
         ));
-        assert!(PageRegistrationOps(registration).instance_present(world.entity(entity)));
+        assert!(instance_present(registration, world.entity(entity)));
         world.clear_trackers();
         let last_run = world.last_change_tick();
         let this_run = world.read_change_tick();
-        assert!(!PageRegistrationOps(registration).instance_changed(
+        assert!(!instance_changed(
+            registration,
             world.entity(entity),
             last_run,
             this_run
@@ -269,25 +294,27 @@ mod tests {
         world.entity_mut(entity).insert(Context(2));
         let last_run = world.last_change_tick();
         let this_run = world.read_change_tick();
-        assert!(PageRegistrationOps(registration).instance_changed(
+        assert!(instance_changed(
+            registration,
             world.entity(entity),
             last_run,
             this_run
         ));
-        assert!(PageRegistrationOps(registration).instance_present(world.entity(entity)));
+        assert!(instance_present(registration, world.entity(entity)));
         assert_eq!(world.get::<Context>(entity).unwrap().0, 2);
         world.clear_trackers();
         world.entity_mut(entity).insert(Unrelated);
         let last_run = world.last_change_tick();
         let this_run = world.read_change_tick();
-        assert!(!PageRegistrationOps(registration).instance_changed(
+        assert!(!instance_changed(
+            registration,
             world.entity(entity),
             last_run,
             this_run
         ));
-        assert!(PageRegistrationOps(registration).instance_present(world.entity(entity)));
+        assert!(instance_present(registration, world.entity(entity)));
         world.entity_mut(entity).remove::<Context>();
-        assert!(!PageRegistrationOps(registration).instance_present(world.entity(entity)));
+        assert!(!instance_present(registration, world.entity(entity)));
     }
 
     #[test]
@@ -301,22 +328,15 @@ mod tests {
                 .single(app.world())
                 .unwrap()
         };
-        assert!(
-            !PageRegistrationOps(registration_of(PagePlugin::in_pane(&TEST_PAGE)))
-                .archetype_sensitive()
-        );
-        assert!(
-            PageRegistrationOps(registration_of(
-                PagePlugin::in_pane(&TEST_PAGE).takes::<Context>()
-            ))
-            .archetype_sensitive()
-        );
-        assert!(
-            PageRegistrationOps(registration_of(
-                PagePlugin::in_pane(&TEST_PAGE).claims::<Claimed>()
-            ))
-            .archetype_sensitive()
-        );
+        assert!(!archetype_sensitive(registration_of(PagePlugin::in_pane(
+            &TEST_PAGE
+        ))));
+        assert!(archetype_sensitive(registration_of(
+            PagePlugin::in_pane(&TEST_PAGE).takes::<Context>()
+        )));
+        assert!(archetype_sensitive(registration_of(
+            PagePlugin::in_pane(&TEST_PAGE).claims::<Claimed>()
+        )));
     }
 
     #[test]
@@ -374,11 +394,7 @@ mod tests {
         assert_eq!(registrations.len(), 2);
         assert!(registrations.iter().any(|reg| reg.url == TEST_PAGE.url));
         assert!(registrations.iter().any(|reg| reg.url == ALIAS_PAGE.url));
-        assert!(
-            registrations
-                .iter()
-                .all(|reg| PageRegistrationOps(*reg).archetype_sensitive())
-        );
+        assert!(registrations.iter().copied().all(archetype_sensitive));
     }
 
     #[test]

@@ -9,7 +9,7 @@ use vmux_ecs::time::Clock;
 use vmux_ecs::{UiEvent, UiPlugin, UiStateWriter, UiSurface};
 
 use super::ops::TOKEN_HEADER;
-use super::{WebSessionConfig, WebSessionOps, WebSessionOutbox, WebSessionPlugin};
+use super::{WebSession, WebSessionConfig, WebSessionOutbox, WebSessionPlugin};
 use crate::{
     HeaderName, HeaderValue, HttpCall, HttpRequest, HttpResponder, HttpResponse, HttpServer,
     HttpServerPlugin, Method, StatusCode, TokioRuntimePlugin,
@@ -114,7 +114,7 @@ fn http_bridge_enforces_token_host_origin_and_round_trips_events() {
             .json(),
         )
         .id();
-    let mut bridge = WebSessionOps::create(page, "http://127.0.0.1:3030/");
+    let mut bridge = WebSession::from((page, "http://127.0.0.1:3030/"));
     bridge.allowed_origins.push("http://localhost:5173".into());
     let token = bridge.token.clone();
     app.world_mut().spawn((bridge, WebSessionOutbox::default()));
@@ -281,7 +281,7 @@ fn http_bridge_long_poll_wakes_on_emit_and_times_out_on_deadline() {
             .json(),
         )
         .id();
-    let bridge = WebSessionOps::create(page, "http://127.0.0.1:3030/");
+    let bridge = WebSession::from((page, "http://127.0.0.1:3030/"));
     let token = bridge.token.clone();
     app.world_mut().spawn((bridge, WebSessionOutbox::default()));
 
@@ -353,7 +353,7 @@ fn http_bridge_enforces_strict_host_remote_cors_waiter_cap_and_shutdown_drain() 
             .json(),
         )
         .id();
-    let bridge = WebSessionOps::create(page, "http://127.0.0.1:3030/");
+    let bridge = WebSession::from((page, "http://127.0.0.1:3030/"));
     let token = bridge.token.clone();
     let bridge_entity = app
         .world_mut()
@@ -404,7 +404,7 @@ fn http_bridge_enforces_strict_host_remote_cors_waiter_cap_and_shutdown_drain() 
 
     let mut bridge_mut = app
         .world_mut()
-        .get_mut::<super::WebSession>(bridge_entity)
+        .get_mut::<WebSession>(bridge_entity)
         .unwrap();
     bridge_mut.allow_remote = true;
     bridge_mut
@@ -448,7 +448,7 @@ fn declarative_bind_spawns_page_and_auto_grants_ui_plugin_permissions() {
     app.update();
 
     let token = {
-        let mut q = app.world_mut().query::<&super::WebSession>();
+        let mut q = app.world_mut().query::<&WebSession>();
         q.single(app.world())
             .expect("bridge spawned by plugin")
             .token

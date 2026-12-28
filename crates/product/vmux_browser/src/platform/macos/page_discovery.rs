@@ -4,12 +4,13 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::relationship::Relationship;
 use bevy_ecs::world::EntityRef;
 use bevy_time::prelude::*;
+use vmux_api::RoutePattern;
 use vmux_cef::prelude::HostWindow;
 use vmux_ecs::PageMetadata;
 use vmux_ecs::layout::surface::{LayoutCef, SurfaceHandoff};
 use vmux_ecs::layout::tab::Layer as PresentationLayer;
 use vmux_ecs::page::HostsPage;
-use vmux_page::{PageClaimDirty, PagePlacement, PageRegistration, PageRegistrationOps};
+use vmux_page::{PageClaimDirty, PagePlacement, PageRegistration};
 
 use super::native_focus::HostedSurface;
 use crate::present::WindowFrameQueries;
@@ -60,7 +61,19 @@ impl PageClaim {
                     return None;
                 }
                 let metadata = entity.get::<PageMetadata>()?;
-                if !PageRegistrationOps(registration).answers_for(entity, &metadata.url) {
+                let answered = match registration.claim {
+                    Some(claim) => entity.contains_id(claim),
+                    None => {
+                        RoutePattern::new(registration.url, registration.owns_subtree)
+                            .matches(&metadata.url)
+                            || RoutePattern::new(
+                                registration.document_url,
+                                registration.owns_subtree,
+                            )
+                            .matches(&metadata.url)
+                    }
+                };
+                if !answered {
                     return None;
                 }
             }
@@ -74,7 +87,9 @@ impl PageClaim {
         if url == registration.url {
             return Some((2, registration.url.len()));
         }
-        if PageRegistrationOps(registration).matches_url(url) {
+        if RoutePattern::new(registration.url, registration.owns_subtree).matches(url)
+            || RoutePattern::new(registration.document_url, registration.owns_subtree).matches(url)
+        {
             return Some((1, registration.url.len()));
         }
         Some((3, registration.url.len()))
@@ -124,8 +139,12 @@ impl PageDiscovery {
             && !handoff_changed
             && let Some(claim) = self.claims.get(&entity)
             && claim.archetype == archetype
-            && !PageRegistrationOps(claim.registration)
-                .instance_changed(candidate, last_run, this_run)
+            && !(claim.registration.instance_reactive
+                && claim
+                    .registration
+                    .instance_component
+                    .and_then(|component| candidate.get_change_ticks_by_id(component))
+                    .is_some_and(|ticks| ticks.is_changed(last_run, this_run)))
         {
             return None;
         }
@@ -144,10 +163,12 @@ impl PageDiscovery {
         }
         match selected {
             Some((registration, priority)) => {
-                let instance_present =
-                    PageRegistrationOps(registration).instance_present(candidate);
+                let instance_present = registration
+                    .instance_component
+                    .is_some_and(|component| candidate.contains_id(component));
                 let changed = previous.is_none_or(|claim| {
-                    !PageRegistrationOps(claim.registration).same_as(registration)
+                    (claim.registration.id, claim.registration.placement)
+                        != (registration.id, registration.placement)
                         || claim.instance_present != instance_present
                         || claim.host_window != host_window
                 });

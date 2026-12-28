@@ -15,7 +15,7 @@ use serde::de::DeserializeSeed;
 use vmux_contract::store::{WorkspaceRestore, WorkspaceRestoreValidator, WorkspaceStore};
 use vmux_ecs::EntityTarget;
 use vmux_path::AtomicFile;
-use vmux_store::{AutoSave, RestoreValidatorOps, State};
+use vmux_store::{AutoSave, State, ValidatedRestore};
 
 use super::super::restored::Snapshot;
 use super::recovery::{Warning, WorkspaceLoadRefused};
@@ -126,7 +126,7 @@ fn decoded_snapshot(
     };
     let registry = registry.read();
     for validator in &validators {
-        if let Err(error) = RestoreValidatorOps(*validator).validate(&snapshot, &registry) {
+        if let Err(error) = ValidatedRestore::try_from((*validator, &snapshot, &*registry)) {
             commands.trigger(WorkspaceRestoreFailed {
                 store: vmux_ecs::EntityTargetOps(request.target).entity(),
                 path: request.path.clone(),

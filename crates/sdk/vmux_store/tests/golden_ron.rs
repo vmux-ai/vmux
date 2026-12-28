@@ -14,7 +14,7 @@ use tempfile::tempdir;
 use vmux_store::{
     DocumentFlushRequest, DocumentFormat, DocumentLoaded, DocumentPlugin, DocumentRecovered,
     DocumentSaved, DocumentStoreConfig, DocumentStoreError, DocumentStorePhase, DocumentStoreSet,
-    DocumentStoreState, RestoreValidator, RestoreValidatorOps, Save, SchemaPlugin, Types,
+    DocumentStoreState, RestoreValidator, Save, SchemaPlugin, Types, ValidatedRestore,
 };
 use vmux_time::Clock;
 
@@ -318,14 +318,20 @@ fn frozen_v1_workspace_ron_hydrates_canonical_ecs_entities_and_round_trips_lossl
         .extract_entities(entities.into_iter())
         .build();
     assert!(
-        RestoreValidatorOps(RestoreValidator::ownership::<WorkspaceRoot>())
-            .validate(&snapshot, &registry)
-            .is_ok()
+        ValidatedRestore::try_from((
+            RestoreValidator::ownership::<WorkspaceRoot>(),
+            &snapshot,
+            &*registry,
+        ))
+        .is_ok()
     );
     assert!(
-        RestoreValidatorOps(RestoreValidator::unique::<PaneKey>("PaneKey"))
-            .validate(&snapshot, &registry)
-            .is_ok()
+        ValidatedRestore::try_from((
+            RestoreValidator::unique::<PaneKey>("PaneKey"),
+            &snapshot,
+            &*registry,
+        ))
+        .is_ok()
     );
     let world_ron = snapshot.serialize(&registry).expect("serialize world ron");
     assert!(world_ron.contains("pane-terminal-1"));

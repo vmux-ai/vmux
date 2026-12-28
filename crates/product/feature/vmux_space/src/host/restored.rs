@@ -135,7 +135,7 @@ mod tests {
     use bevy_ecs::relationship::RelationshipTarget;
     use vmux_contract::session::{Session, SessionId};
     use vmux_contract::store::WorkspaceRestoreValidator;
-    use vmux_store::RestoreValidatorOps;
+    use vmux_store::ValidatedRestore;
 
     #[test]
     fn recovery_refuses_duplicate_identities_before_discarding_orphaned_scaffolds() {
@@ -221,10 +221,11 @@ mod tests {
             HashSet::from([retained, saved_child]),
         );
         assert!(
-            RestoreValidatorOps(WorkspaceRestoreValidator::ownership::<
-                vmux_ecs::layout::space::Space,
-            >())
-            .validate(&recovered, &vmux_store::TypeRegistry::default())
+            ValidatedRestore::try_from((
+                WorkspaceRestoreValidator::ownership::<vmux_ecs::layout::space::Space>(),
+                &recovered,
+                &vmux_store::TypeRegistry::default(),
+            ))
             .is_err()
         );
     }
@@ -269,10 +270,11 @@ mod tests {
         let recovered = Snapshot(snapshot).recover().unwrap();
         assert_eq!(recovered.entities.len(), 2);
         assert!(
-            RestoreValidatorOps(WorkspaceRestoreValidator::ownership::<
-                vmux_ecs::layout::space::Space,
-            >())
-            .validate(&recovered, &vmux_store::TypeRegistry::default())
+            ValidatedRestore::try_from((
+                WorkspaceRestoreValidator::ownership::<vmux_ecs::layout::space::Space>(),
+                &recovered,
+                &vmux_store::TypeRegistry::default(),
+            ))
             .is_ok()
         );
         let saved = recovered
@@ -325,10 +327,11 @@ mod tests {
         let recovered = Snapshot(snapshot).recover().unwrap();
         assert_eq!(recovered.entities.len(), 3);
         assert!(
-            RestoreValidatorOps(WorkspaceRestoreValidator::ownership::<
-                vmux_ecs::layout::space::Space,
-            >())
-            .validate(&recovered, &vmux_store::TypeRegistry::default())
+            ValidatedRestore::try_from((
+                WorkspaceRestoreValidator::ownership::<vmux_ecs::layout::space::Space>(),
+                &recovered,
+                &vmux_store::TypeRegistry::default(),
+            ))
             .is_err()
         );
     }

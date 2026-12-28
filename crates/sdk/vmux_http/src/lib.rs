@@ -56,7 +56,7 @@ use tokio::runtime::Handle;
 use tokio::sync::watch;
 #[cfg(feature = "ui-bridge")]
 pub use ui_bridge::{
-    WebSession, WebSessionConfig, WebSessionOps, WebSessionOutbox, WebSessionPlugin, WebSessionSet,
+    AllowedWebHost, WebSession, WebSessionConfig, WebSessionOutbox, WebSessionPlugin, WebSessionSet,
 };
 #[cfg(feature = "server")]
 use vmux_channel::{AsyncChannelPlugin, ChannelWake, SpawnReceiver};

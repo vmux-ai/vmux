@@ -49,7 +49,7 @@ pub use vmux_hotkey as hotkey;
 pub use vmux_http as http;
 #[cfg(feature = "ui-bridge")]
 pub use vmux_http::{
-    WebSession, WebSessionConfig, WebSessionOps, WebSessionOutbox, WebSessionPlugin, WebSessionSet,
+    AllowedWebHost, WebSession, WebSessionConfig, WebSessionOutbox, WebSessionPlugin, WebSessionSet,
 };
 #[cfg(feature = "inspect")]
 pub use vmux_inspect as inspect;

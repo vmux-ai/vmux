@@ -15,8 +15,8 @@ use serde::{Deserialize, Serialize};
 use tempfile::tempdir;
 use vmux_store::{
     DocumentFlushRequest, DocumentFormat, DocumentLoaded, DocumentPlugin, DocumentSaved,
-    DocumentStoreConfig, DocumentStoreSet, RestoreValidator, RestoreValidatorOps, Save,
-    SaveWorldSnapshot, SchemaPlugin, Types,
+    DocumentStoreConfig, DocumentStoreSet, RestoreValidator, Save, SaveWorldSnapshot, SchemaPlugin,
+    Types, ValidatedRestore,
 };
 use vmux_time::Clock;
 
@@ -319,14 +319,20 @@ fn frozen_v1_bookmark_snapshot_ron_forward_loads_hydrates_schema_and_round_trips
         .extract_entities(entities.into_iter())
         .build();
     assert!(
-        RestoreValidatorOps(RestoreValidator::ownership::<BookmarkRoot>())
-            .validate(&snapshot, &registry)
-            .is_ok()
+        ValidatedRestore::try_from((
+            RestoreValidator::ownership::<BookmarkRoot>(),
+            &snapshot,
+            &*registry,
+        ))
+        .is_ok()
     );
     assert!(
-        RestoreValidatorOps(RestoreValidator::unique::<BookmarkId>("BookmarkId"))
-            .validate(&snapshot, &registry)
-            .is_ok()
+        ValidatedRestore::try_from((
+            RestoreValidator::unique::<BookmarkId>("BookmarkId"),
+            &snapshot,
+            &*registry,
+        ))
+        .is_ok()
     );
     drop(registry);
 

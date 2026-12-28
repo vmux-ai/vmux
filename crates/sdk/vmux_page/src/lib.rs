@@ -23,7 +23,6 @@ pub use page::Page;
 pub use page_dom::{PageComponent, PageDom};
 pub use registration::{
     PageCatalog, PageClaimDirty, PagePlacement, PagePlugin, PageRegistration, PageRegistrationId,
-    PageRegistrationOps,
 };
 pub use shell::InterpreterShell;
 pub use vmux_macro::page;

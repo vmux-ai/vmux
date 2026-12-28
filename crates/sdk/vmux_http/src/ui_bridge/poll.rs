@@ -20,54 +20,64 @@ impl Default for WebSessionOutbox {
     }
 }
 
-pub(super) struct PollPayload<'a>(pub(super) &'a WebSessionOutbox);
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct PollQuery {
+    pub(super) since: u64,
+    pub(super) wait_ms: u64,
+}
 
-impl PollPayload<'_> {
-    pub(super) fn parse_since(uri: &http::Uri) -> u64 {
-        uri.query()
+impl From<&http::Uri> for PollQuery {
+    fn from(uri: &http::Uri) -> Self {
+        let since = uri
+            .query()
             .and_then(|q| q.split('&').find_map(|p| p.strip_prefix("since=")))
             .and_then(|raw| raw.parse::<u64>().ok())
-            .unwrap_or(0)
-    }
-
-    pub(super) fn parse_wait_ms(uri: &http::Uri) -> u64 {
-        uri.query()
+            .unwrap_or(0);
+        let wait_ms = uri
+            .query()
             .and_then(|q| q.split('&').find_map(|p| p.strip_prefix("wait_ms=")))
             .and_then(|raw| raw.parse::<u64>().ok())
-            .map_or(0, |ms| ms.min(MAX_LONG_POLL_MS))
+            .map_or(0, |ms| ms.min(MAX_LONG_POLL_MS));
+        Self { since, wait_ms }
     }
+}
 
-    pub(super) fn has_pending(self, since: u64) -> bool {
-        let reset = since > self.0.next_cursor
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct PollPending(pub(super) bool);
+
+impl From<(&WebSessionOutbox, u64)> for PollPending {
+    fn from((outbox, since): (&WebSessionOutbox, u64)) -> Self {
+        let reset = since > outbox.next_cursor
             || (since > 0
-                && self
-                    .0
+                && outbox
                     .frames
                     .first()
                     .is_some_and(|(oldest, _)| *oldest > since.saturating_add(1)));
-        reset || self.0.frames.iter().any(|(cursor, _)| *cursor > since)
+        Self(reset || outbox.frames.iter().any(|(cursor, _)| *cursor > since))
     }
+}
 
-    pub(super) fn encode_since(self, since: u64) -> serde_json::Value {
-        let reset = since > self.0.next_cursor
+pub(super) struct PollResponseJson(pub(super) serde_json::Value);
+
+impl From<(&WebSessionOutbox, u64)> for PollResponseJson {
+    fn from((outbox, since): (&WebSessionOutbox, u64)) -> Self {
+        let reset = since > outbox.next_cursor
             || (since > 0
-                && self
-                    .0
+                && outbox
                     .frames
                     .first()
                     .is_some_and(|(oldest, _)| *oldest > since.saturating_add(1)));
-        let values: Vec<serde_json::Value> = self
-            .0
+        let values: Vec<serde_json::Value> = outbox
             .frames
             .iter()
             .filter(|(cursor, _)| *cursor > since)
             .filter_map(|(_, json)| serde_json::from_str::<serde_json::Value>(json).ok())
             .collect();
-        serde_json::json!({
-            "cursor": self.0.next_cursor,
-            "epoch": self.0.epoch,
+        Self(serde_json::json!({
+            "cursor": outbox.next_cursor,
+            "epoch": outbox.epoch,
             "reset": reset,
             "frames": values,
-        })
+        }))
     }
 }
