@@ -1,7 +1,6 @@
 #[cfg(feature = "host")]
 use bevy_app::{App, Plugin};
 pub use core::HistoryCorePlugin;
-pub use prune::HistoryPrunePlugin;
 pub use spawn::HistorySpawnPlugin;
 #[cfg(feature = "host")]
 pub use vmux_contract::event::HistoryOpenIntent;
@@ -17,7 +16,6 @@ use vmux_ecs::page::HostedPage;
 use vmux_feature::manifest::FeaturePlugin;
 
 mod core;
-pub mod prune;
 #[cfg(feature = "host")]
 pub mod query;
 pub mod spawn;

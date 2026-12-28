@@ -13,7 +13,6 @@ crates/product/feature/vmux_acp/src/host/external/archive/refresh.rs|1
 crates/product/feature/vmux_acp/src/host/external/archive/write.rs|2
 crates/product/feature/vmux_acp/src/host/external/catalog/prepare.rs|2
 crates/product/feature/vmux_acp/src/host/external/scan.rs|1
-crates/product/feature/vmux_acp/src/policy.rs|1
 crates/product/feature/vmux_container/src/host.rs|1
 crates/product/feature/vmux_container/src/inventory.rs|1
 crates/product/feature/vmux_container/src/ui/navigation.rs|2

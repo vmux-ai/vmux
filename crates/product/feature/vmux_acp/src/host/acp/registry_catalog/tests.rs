@@ -5,10 +5,12 @@ use crate::host::acp::{
     AcpInstallJob, AcpInstallKey, AcpInstallOutcome, AcpInstallTaskOutcome, AcpInstallWaiter,
     AcpLaunchStarted, InstallState, PendingAcpInstall,
 };
+use crate::policy::AcpWorkspacePolicy;
 use bevy_app::prelude::App;
 use bevy_ecs::prelude::{Entity, Name};
 use vmux_contract::session::{AgentId, RunState, Session, SessionId};
 use vmux_ecs::{Cwd, ProcessAnchor, ProcessId};
+use vmux_feature::manifest::FeaturePlugin;
 use vmux_profile::{ActiveProfile, Profile};
 use vmux_transport::ServiceRequest;
 
@@ -486,4 +488,33 @@ fn cached_registry_roundtrips_and_corrupt_cache_settles_without_panicking() {
             .count(),
         0
     );
+}
+
+struct ForeignFeature;
+
+impl ForeignFeature {
+    const SOURCE: &'static str = "(policies: Some((unrelated: true)))";
+}
+
+#[test]
+fn acp_feature_manifest_attaches_typed_sections_to_one_entity() {
+    let mut app = App::new();
+    app.add_plugins((
+        bevy_app::TaskPoolPlugin::default(),
+        FeaturePlugin::new(crate::Feature::MANIFEST),
+        FeaturePlugin::<ForeignFeature>::from_source(ForeignFeature::SOURCE),
+    ))
+    .configure_sets(Startup, PolicyLoaded)
+    .add_systems(Startup, load_policy.in_set(PolicyLoaded));
+    app.update();
+
+    let entries = app
+        .world_mut()
+        .query::<(&FeatureManifest, &AcpRegistryPolicy, &AcpWorkspacePolicy)>()
+        .iter(app.world())
+        .collect::<Vec<_>>();
+    assert_eq!(entries.len(), 1);
+    assert!(entries[0].1.url.starts_with("https://"));
+    assert!(entries[0].2.cli_index.contains("vmux"));
+    assert!(entries[0].2.unbound.contains("vmux project select"));
 }

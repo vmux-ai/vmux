@@ -8,6 +8,7 @@ use vmux_contract::space::{SpaceKey, SpaceWorkspaces};
 use vmux_ecs::{
     DomainSet, OperationBundle, OperationRetained, OperationState, OperationTarget, PipelinePlugin,
 };
+use vmux_feature::manifest::{FeatureManifest, FeatureManifestOwner};
 use vmux_job::BlockingTaskFailed;
 use vmux_os::installer::http::{Get, GetOutcome};
 use vmux_profile::{ActiveProfile, ProfileDirectories, ProfilePaths};
@@ -17,7 +18,7 @@ use vmux_store::{
 };
 
 use super::registry::{Registry, RegistryAgent};
-use crate::policy::{AcpRegistryPolicy, PolicyLoaded};
+use crate::policy::{AcpRegistryPolicy, AgentPolicies, PolicyLoaded};
 
 const MAX_REGISTRY_BYTES: u64 = 8 * 1024 * 1024;
 
@@ -45,6 +46,8 @@ impl Plugin for RegistryPlugin {
         .add_message::<RefreshRequest>()
         .add_systems(PostUpdate, wake)
         .add_systems(PostUpdate, restart.after(vmux_job::JobSet::Cleanup))
+        .configure_sets(Startup, PolicyLoaded)
+        .add_systems(Startup, load_policy.in_set(PolicyLoaded))
         .add_systems(Startup, spawn.after(PolicyLoaded))
         .add_systems(
             Update,
@@ -383,6 +386,28 @@ fn publish(
             .entity(entity)
             .remove::<Received>()
             .insert(OperationState::Succeeded);
+    }
+}
+
+fn load_policy(
+    manifests: Populated<
+        (Entity, &FeatureManifest),
+        (
+            Added<FeatureManifest>,
+            With<FeatureManifestOwner<crate::Feature>>,
+        ),
+    >,
+    mut commands: Commands,
+) {
+    for (entity, manifest) in &manifests {
+        let Ok(policies) = manifest.policies.parse::<AgentPolicies>() else {
+            tracing::error!("agent feature manifest contains invalid policies");
+            continue;
+        };
+        let mut entity = commands.entity(entity);
+        if let Some(policies) = policies {
+            entity.insert((policies.acp_registry, policies.acp_workspace));
+        }
     }
 }
 

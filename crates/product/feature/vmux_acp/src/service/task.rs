@@ -2,20 +2,11 @@ use std::future::Future;
 use std::sync::Arc;
 use std::task::{Wake as TaskWake, Waker};
 
-use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use tokio::runtime::Handle;
 use tokio::sync::{mpsc, oneshot};
-use vmux_ecs::{TokioTask, TokioTaskOutcome, Uuid};
+use vmux_ecs::{TokioTask, Uuid};
 use vmux_transport::Wake;
-
-pub(crate) struct RemoteTaskPlugin;
-
-impl Plugin for RemoteTaskPlugin {
-    fn build(&self, app: &mut App) {
-        app.add_systems(Update, collect.in_set(crate::remote::RemoteSet::Poll));
-    }
-}
 
 #[derive(Component, Clone)]
 pub(crate) struct Loan {
@@ -93,7 +84,7 @@ impl<T: Send + Sync + 'static> From<(&mut Output<T>, &Joined)> for JoinedResult<
 }
 
 #[derive(Component)]
-struct CompletionWake(Waker);
+pub(crate) struct CompletionWake(pub(crate) Waker);
 
 struct Notify(mpsc::UnboundedSender<()>);
 
@@ -104,22 +95,5 @@ impl TaskWake for Notify {
 
     fn wake_by_ref(self: &Arc<Self>) {
         let _ = self.0.send(());
-    }
-}
-
-fn collect(
-    mut tasks: Populated<(Entity, &mut TokioTask, &CompletionWake), Without<Joined>>,
-    mut commands: Commands,
-) {
-    for (entity, mut task, notify) in &mut tasks {
-        let Some(outcome) = task.poll_outcome(&notify.0) else {
-            continue;
-        };
-        let result = match outcome {
-            TokioTaskOutcome::Completed => Ok(()),
-            TokioTaskOutcome::Canceled | TokioTaskOutcome::Panicked => Err(outcome.to_string()),
-        };
-        commands.entity(entity).insert(Joined(result));
-        notify.0.wake_by_ref();
     }
 }

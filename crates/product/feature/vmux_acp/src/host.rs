@@ -24,7 +24,6 @@ mod model_selection;
 mod navigation;
 mod onboarding;
 mod page_opener;
-mod plan;
 mod prompt_workspace;
 mod runtime;
 mod toast;

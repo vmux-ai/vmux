@@ -636,45 +636,6 @@ fn activating_a_session_view_updates_the_session_timestamp() {
     assert!(app.world().get::<LastActivatedAt>(session).unwrap().0 > 1);
 }
 
-#[cfg(feature = "app")]
-#[test]
-fn renamed_session_updates_view_metadata() {
-    let mut app = App::new();
-    app.add_plugins((crate::SessionDomainPlugin, MetadataClientPlugin));
-    let session = app
-        .world_mut()
-        .spawn((Session, SessionId("session-1".into()), Name::new("Before")))
-        .id();
-    let stack = app
-        .world_mut()
-        .spawn((
-            EntityTarget::<Session>::new(session),
-            PageMetadata {
-                url: String::new(),
-                title: String::new(),
-                icon: Default::default(),
-                bg_color: None,
-            },
-        ))
-        .id();
-    app.update();
-
-    app.world_mut()
-        .resource_mut::<Messages<RenameRequest>>()
-        .write(RenameRequest {
-            id: SessionId("session-1".into()),
-            name: "After".into(),
-        });
-    app.update();
-
-    let metadata = app.world().get::<PageMetadata>(stack).unwrap();
-    assert_eq!(metadata.title, "After");
-    assert_eq!(metadata.url, "vmux://sessions/session-1");
-    assert_eq!(
-        app.world().get::<AgentConversationTitle>(session),
-        Some(&AgentConversationTitle("After".into()))
-    );
-}
 #[test]
 fn domain_rename_preserves_unrelated_page_projection() {
     let mut app = App::new();
@@ -707,63 +668,4 @@ fn domain_rename_preserves_unrelated_page_projection() {
     let metadata = app.world().get::<PageMetadata>(page).unwrap();
     assert_eq!(metadata.title, "Owned by client");
     assert_eq!(metadata.url, "vmux://client/");
-}
-
-#[cfg(feature = "app")]
-#[test]
-fn binding_and_renaming_a_setup_session_preserves_its_topic_and_guide_title() {
-    let mut app = App::new();
-    app.add_plugins((
-        crate::mutation::MutationPlugin,
-        EntityPlugin,
-        MetadataPlugin,
-        MetadataClientPlugin,
-        StagePlugin,
-    ));
-    let session = app
-        .world_mut()
-        .spawn((
-            Session,
-            SessionId("setup-session".into()),
-            Name::new("New conversation"),
-            SetupPending,
-        ))
-        .id();
-    let stack = app
-        .world_mut()
-        .spawn((
-            EntityTarget::<Session>::new(session),
-            PageMetadata {
-                url: crate::Route::Setup.url(),
-                title: "Setup Agent".into(),
-                ..Default::default()
-            },
-        ))
-        .id();
-    let view = app
-        .world_mut()
-        .spawn((
-            ChildOf(stack),
-            PageMetadata {
-                url: crate::Route::Setup.url(),
-                title: "Setup Agent".into(),
-                ..Default::default()
-            },
-        ))
-        .id();
-    app.update();
-    app.world_mut().write_message(RenameRequest {
-        id: SessionId("setup-session".into()),
-        name: "Connected agent".into(),
-    });
-    app.update();
-    for entity in [stack, view] {
-        let page = app.world().get::<PageMetadata>(entity).unwrap();
-        assert_eq!(page.url, "vmux://start/onboarding/agent");
-        assert_eq!(page.title, "Setup Agent");
-    }
-    assert_eq!(
-        app.world().get::<Name>(session).unwrap().as_str(),
-        "Connected agent"
-    );
 }

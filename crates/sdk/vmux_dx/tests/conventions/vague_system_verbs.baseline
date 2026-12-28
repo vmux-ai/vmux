@@ -3,7 +3,6 @@ crates/product/app/vmux_desktop/src/os_menu.rs|dispatch_command_selection
 crates/product/app/vmux_tui/src/cli.rs|handle_interactive
 crates/product/app/vmux_tui/src/cli.rs|handle_pages
 crates/product/app/vmux_tui/src/cli.rs|handle_start
-crates/product/app/vmux_tui/src/input/mouse.rs|dispatch_events
 crates/product/feature/vmux_acp/src/acp/projection/observers.rs|dispatch_transcript
 crates/product/feature/vmux_acp/src/host/attention.rs|handle_turn_ended
 crates/product/feature/vmux_acp/src/host/command/tool_call.rs|handle_tool_calls

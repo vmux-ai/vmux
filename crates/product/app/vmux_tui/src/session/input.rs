@@ -13,17 +13,19 @@ use vmux_terminal::{DeletePasteBufferRequest, PasteBufferEntityRequest};
 use vmux_transport::ServiceRequest;
 
 use crate::input::{
-    CsiInput, DecodedKey, MouseEvent, PowerModalInput, PromptExecContext, RawKeyInput,
-    TuiBufferPicker, TuiCopyModeState, TuiMousePlugin,
+    CsiInput, DecodedKey, MouseEvent, MouseWindow, PowerModalInput, PromptExecContext, RawKeyInput,
+    TuiBufferPicker, TuiCopyModeState, TuiMouseRouter,
 };
 use crate::terminal::TerminalDriver;
-use crate::world::{BootConfig, CommandTracker, LayoutProjection, PowerOverlayState};
+use crate::world::{
+    BootConfig, CommandTracker, LayoutProjection, PowerOverlayState, TerminalProcessLookup,
+};
 
 use super::SessionSet;
 use super::types::{PendingKey, TuiDisplay, TuiInputQueue, TuiModals, TuiPendingKey};
 
 #[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub(crate) enum SessionInputSet {
+enum SessionInputSet {
     Stage,
     Mouse,
     Modal,
@@ -35,28 +37,28 @@ pub(super) struct TuiSessionInputPlugin;
 
 impl Plugin for TuiSessionInputPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(TuiMousePlugin)
-            .configure_sets(
-                PreUpdate,
-                (
-                    SessionInputSet::Stage,
-                    SessionInputSet::Mouse,
-                    SessionInputSet::Modal,
-                    SessionInputSet::CopyMode,
-                    SessionInputSet::Keyboard,
-                )
-                    .chain()
-                    .in_set(SessionSet::Input),
+        app.configure_sets(
+            PreUpdate,
+            (
+                SessionInputSet::Stage,
+                SessionInputSet::Mouse,
+                SessionInputSet::Modal,
+                SessionInputSet::CopyMode,
+                SessionInputSet::Keyboard,
             )
-            .add_systems(
-                PreUpdate,
-                (
-                    pop_chunk.in_set(SessionInputSet::Stage),
-                    consume_modal_keys.in_set(SessionInputSet::Modal),
-                    consume_copy_mode.in_set(SessionInputSet::CopyMode),
-                    consume_keyboard.in_set(SessionInputSet::Keyboard),
-                ),
-            );
+                .chain()
+                .in_set(SessionSet::Input),
+        )
+        .add_systems(
+            PreUpdate,
+            (
+                pop_chunk.in_set(SessionInputSet::Stage),
+                consume_mouse.in_set(SessionInputSet::Mouse),
+                consume_modal_keys.in_set(SessionInputSet::Modal),
+                consume_copy_mode.in_set(SessionInputSet::CopyMode),
+                consume_keyboard.in_set(SessionInputSet::Keyboard),
+            ),
+        );
     }
 }
 
@@ -200,6 +202,97 @@ fn pop_chunk(
         return;
     }
     queue.active = queue.chunks.pop_front();
+}
+
+fn consume_mouse(
+    mut windows: Query<MouseWindow, With<PrimaryWindow>>,
+    mut drivers: Query<&mut TerminalDriver>,
+    mut router: TuiMouseRouter,
+) {
+    let Ok(mut win) = windows.single_mut() else {
+        return;
+    };
+    let Some((mut bytes, flush)) = win.queue.active.take() else {
+        return;
+    };
+    let mut idx = 0usize;
+    while idx < bytes.len() {
+        if win.display.modal_closed {
+            win.queue.chunks.push_front((bytes[idx..].to_vec(), flush));
+            return;
+        }
+        let rest = &bytes[idx..];
+        let incomplete = !flush
+            && (CsiInput(rest).is_incomplete_escape() || RawKeyInput(rest).is_incomplete_utf8());
+        if incomplete {
+            if let Ok(mut driver) = drivers.single_mut() {
+                driver.pending_input.extend_from_slice(rest);
+            }
+            return;
+        }
+        let Some(mouse) = MouseEvent::parse(rest) else {
+            break;
+        };
+        idx += mouse.consumed;
+        if router.try_modal_or_drag(&mouse, &mut win) {
+            continue;
+        }
+        if let Some(anchor) = win.text_drag.active {
+            let in_copy = router.projection.focused_terminal_copy_mode();
+            let (next, handled, msgs) = anchor.step(&mouse, in_copy);
+            win.text_drag.active = next;
+            router
+                .service_requests
+                .write_batch(msgs.into_iter().map(ServiceRequest));
+            if handled {
+                continue;
+            }
+        }
+        if mouse.button == 64 || mouse.button == 65 {
+            if let Some((_, pane)) = router.modals.pane_at(mouse.col, mouse.row)
+                && let Some(terminal) = pane.terminal
+            {
+                let pane_gap = router
+                    .layout_settings
+                    .iter()
+                    .next()
+                    .is_some_and(|settings| settings.pane.gap > 0.0);
+                let lookup = TerminalProcessLookup(&router.projection);
+                let up = mouse.button == 64;
+                if lookup.forwards_mouse_wheel(terminal)
+                    && let Some(process_id) = lookup.process_id(terminal)
+                {
+                    let inset = u16::from(pane_gap);
+                    let col = mouse.col.saturating_sub(pane.rect.x.saturating_add(inset));
+                    let row = mouse.row.saturating_sub(pane.rect.y.saturating_add(inset));
+                    router
+                        .modals
+                        .clear_terminal_scroll(terminal, &router.projection);
+                    router
+                        .service_requests
+                        .write(ServiceRequest(ClientMessage::MouseWheel {
+                            process_id,
+                            up,
+                            col,
+                            row,
+                            modifiers: 0,
+                        }));
+                } else {
+                    let delta = if up { -3 } else { 3 };
+                    let pane_rows = pane.rect.pty_size(pane_gap).1;
+                    router
+                        .modals
+                        .scroll_terminal(terminal, delta, pane_rows, &router.projection);
+                }
+            }
+            continue;
+        }
+        router.route(&mouse, &mut win);
+    }
+    if idx < bytes.len() {
+        bytes.drain(..idx);
+        win.queue.active = Some((bytes, flush));
+    }
 }
 
 fn consume_modal_keys(
