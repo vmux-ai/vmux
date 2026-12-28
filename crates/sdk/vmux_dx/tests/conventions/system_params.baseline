@@ -254,17 +254,6 @@ crates/product/feature/vmux_start/src/tab_gather.rs|TabGather
 crates/product/feature/vmux_team/src/cloud.rs|Projection
 crates/product/feature/vmux_team/src/host.rs|AccountBinding
 crates/product/feature/vmux_team/src/host/projection.rs|TeamProjector
-crates/product/feature/vmux_terminal/src/host/agent.rs|TabStartupDir
-crates/product/feature/vmux_terminal/src/host/agent_run/allocation.rs|PlacementLookup
-crates/product/feature/vmux_terminal/src/host/agent_run/dispatch.rs|RunDispatcher
-crates/product/feature/vmux_terminal/src/host/agent_run/targeting.rs|AgentPanes
-crates/product/feature/vmux_terminal/src/host/agent_run/targeting.rs|AgentRunContext
-crates/product/feature/vmux_terminal/src/host/agent_run/targeting.rs|RunTerminals
-crates/product/feature/vmux_terminal/src/host/monitor.rs|MonitorContext
-crates/product/feature/vmux_terminal/src/host/plugin/controls.rs|TerminalInputTargets
-crates/product/feature/vmux_terminal/src/host/plugin/input.rs|SynchronizedInput
-crates/product/feature/vmux_terminal/src/host/plugin/opening.rs|PageOpenDirectory
-crates/product/feature/vmux_terminal/src/host/process_monitor/polling.rs|ProcessRows
 crates/product/feature/vmux_vault/src/host/key.rs|KeyAuthority
 crates/product/feature/vmux_vault/src/host/operation.rs|OperationSubscribers
 crates/product/feature/vmux_vault/src/host/operation/ingress.rs|VaultOperationQueue

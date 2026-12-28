@@ -330,7 +330,11 @@ fn apply_viewport_updates(
     mut updates: PopulatedMessageReader<TerminalViewportUpdate>,
     terminals: Query<
         (Has<vmux_ecs::ui::UiIpcReady>, Option<&vmux_ecs::Cwd>),
-        ServiceTerminalFilter,
+        (
+            With<Terminal>,
+            Or<(Without<ProcessExited>, With<RetainOnProcessExit>)>,
+            Without<AwaitingProcessCreated>,
+        ),
     >,
     process_index: Single<&TerminalProcessIndex>,
     output_seen: Query<(), With<ShellOutputSeen>>,
@@ -382,7 +386,11 @@ fn apply_process_exits(
     mut exited: PopulatedMessageReader<ProcessExitedEvent>,
     terminals: Query<
         (Entity, &ProcessId, &ChildOf, Has<RetainOnProcessExit>),
-        ServiceTerminalFilter,
+        (
+            With<Terminal>,
+            Or<(Without<ProcessExited>, With<RetainOnProcessExit>)>,
+            Without<AwaitingProcessCreated>,
+        ),
     >,
     mut terminal_states: Query<
         (
@@ -440,7 +448,11 @@ fn apply_service_errors(
             Option<&TerminalLaunch>,
             Option<&TerminalGridSize>,
         ),
-        ServiceTerminalFilter,
+        (
+            With<Terminal>,
+            Or<(Without<ProcessExited>, With<RetainOnProcessExit>)>,
+            Without<AwaitingProcessCreated>,
+        ),
     >,
     process_index: Single<&TerminalProcessIndex>,
     persistent_service: Query<(), With<ServicePersistent>>,
@@ -498,12 +510,6 @@ fn apply_service_errors(
         warn!("Service error: {}", error.message);
     }
 }
-
-type ServiceTerminalFilter = (
-    With<Terminal>,
-    Or<(Without<ProcessExited>, With<RetainOnProcessExit>)>,
-    Without<AwaitingProcessCreated>,
-);
 
 #[cfg(test)]
 mod tests {
@@ -646,7 +652,11 @@ mod tests {
         let entity = world
             .spawn((Terminal, ProcessExited, RetainOnProcessExit))
             .id();
-        let mut query = world.query_filtered::<Entity, ServiceTerminalFilter>();
+        let mut query = world.query_filtered::<Entity, (
+            With<Terminal>,
+            Or<(Without<ProcessExited>, With<RetainOnProcessExit>)>,
+            Without<AwaitingProcessCreated>,
+        )>();
 
         assert!(query.get(&world, entity).is_ok());
     }

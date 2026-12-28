@@ -2,30 +2,41 @@ use std::path::PathBuf;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
+use bevy_ecs::relationship::Relationship;
 use vmux_api::open_target::PaneDirection;
 use vmux_api::protocol::{AgentCommandResult, ProcessId};
 use vmux_contract::agent::{AgentCommandResponse, AgentReply};
 use vmux_contract::layout::pane::{Pane, PlaceStackRequest, PlacementStarting, StackPlaced};
 use vmux_contract::layout::stack::StackBundle;
+use vmux_contract::layout::tab::TabHierarchy;
 use vmux_ecs::{LastActivatedAt, OperationState, PageMetadata, UnixMillis};
 
 use super::super::plugin::SpawnPlacedTerminal;
 use super::dispatch::{AllocateRun, PendingRunReply, PreparedRun};
-use super::targeting::{AgentRunContext, AgentTerminalRegion, RunTerminalCandidate};
+use super::targeting::{
+    AgentTerminalRegion, CollectBucketPanes, CollectRunCandidates, RunBucketPanes, RunCandidates,
+    RunTerminalCandidate,
+};
 use super::{AgentRunShell, PlacementMode};
-use crate::TerminalStackSpawnRequest;
 use crate::settings::TerminalSettings;
+use crate::{Terminal, TerminalStackSpawnRequest};
 
 pub(super) struct AgentRunAllocationPlugin;
 
 impl Plugin for AgentRunAllocationPlugin {
     fn build(&self, app: &mut App) {
-        app.add_observer(plan_placement)
+        app.add_observer(prepare_placement)
+            .add_observer(plan_placement)
             .add_observer(commit_placement)
             .add_observer(validate_owner)
             .add_observer(placed);
     }
+}
+
+#[derive(EntityEvent)]
+struct PlanPlacement {
+    #[event_target]
+    operation: Entity,
 }
 
 #[derive(Component)]
@@ -64,41 +75,47 @@ pub(super) struct PendingAgentPlacement {
     pub(super) update_latest: bool,
 }
 
-#[derive(SystemParam)]
-struct PlacementLookup<'w, 's> {
-    sources: Query<'w, 's, (&'static ProcessId, &'static ChildOf)>,
-    panes: Query<'w, 's, (), With<Pane>>,
-    children: Query<'w, 's, &'static Children>,
-    parents: Query<'w, 's, &'static ChildOf>,
-}
-
-impl PlacementLookup<'_, '_> {
-    fn is_owner_valid(&self, pending: &PendingAgentPlacement) -> bool {
-        self.sources.get(pending.owner).is_ok_and(|(pid, parent)| {
-            *pid == pending.anchor && parent.parent() == pending.source_stack
-        })
+fn prepare_placement(
+    event: On<AllocateRun>,
+    ready: Query<(&PreparedRun, Has<RunCandidates>)>,
+    mut commands: Commands,
+) {
+    let operation = event.operation;
+    let Ok((ready, has_candidates)) = ready.get(operation) else {
+        return;
+    };
+    if !has_candidates {
+        commands.queue(CollectRunCandidates {
+            operation,
+            agent_pane: ready.pane,
+            desired_cwd: ready.cwd.clone(),
+        });
     }
-
-    fn is_orphan_stack(&self, stack: Entity) -> bool {
-        !self.parents.contains(stack)
-            && self
-                .children
-                .get(stack)
-                .map_or(true, |children| children.is_empty())
+    if ready.run.mode == PlacementMode::Split && ready.run.beside.is_none() {
+        commands.queue(CollectBucketPanes {
+            operation,
+            agent_pane: ready.pane,
+        });
     }
+    commands.trigger(PlanPlacement { operation });
 }
 
 fn plan_placement(
-    event: On<AllocateRun>,
-    ready: Query<&PreparedRun>,
-    context: AgentRunContext,
+    event: On<PlanPlacement>,
+    ready: Query<(
+        &PreparedRun,
+        Option<&RunCandidates>,
+        Option<&RunBucketPanes>,
+    )>,
     settings: Query<&TerminalSettings>,
     regions: Query<&AgentTerminalRegion>,
+    nodes: Query<(Entity, Option<&ProcessId>, Option<&ChildOf>, Has<Terminal>)>,
+    tabs: TabHierarchy,
     mut commands: Commands,
     mut responses: MessageWriter<AgentCommandResponse>,
 ) {
     let operation = event.operation;
-    let Ok(ready) = ready.get(operation) else {
+    let Ok((ready, candidates, buckets)) = ready.get(operation) else {
         return;
     };
     let Ok(settings) = settings.single() else {
@@ -106,23 +123,46 @@ fn plan_placement(
     };
     let (run, owner, pane, reply) = (&ready.run, ready.owner, ready.pane, ready.reply);
     let cwd = ready.cwd.clone();
-    let candidates = context.terminals.candidates(pane, &context.panes, &cwd);
+    let candidates = candidates.map_or(&[][..], |found| found.0.as_slice());
     let result = 'run: {
         let Ok(region) = regions.get(owner) else {
             break 'run AgentCommandResult::Error(
                 "agent terminal placement owner is unavailable".into(),
             );
         };
-        if context.resolve_pane(ready.anchor) != Some((owner, pane)) {
+        let Some(source_stack) = nodes
+            .get(owner)
+            .ok()
+            .filter(|(_, pid, _, _)| *pid == Some(&ready.anchor))
+            .and_then(|(_, _, parent, _)| parent.map(Relationship::get))
+            .filter(|stack| {
+                nodes
+                    .get(*stack)
+                    .ok()
+                    .and_then(|(_, _, parent, _)| parent.map(Relationship::get))
+                    == Some(pane)
+            })
+        else {
             break 'run AgentCommandResult::Error("agent terminal placement source changed".into());
-        }
+        };
         let (shell, data) =
             AgentRunShell::for_new_terminal(settings, &run.command, run.done_marker.as_deref());
         if let Err(error) = AgentRunShell(&shell).validate() {
             break 'run AgentCommandResult::Error(error);
         }
         let explicit = if let Some(pid) = run.beside {
-            let Some(target) = context.terminals.same_tab_pane(pid, pane, &context.panes) else {
+            let target = nodes
+                .iter()
+                .find(|(_, candidate, _, is_terminal)| *is_terminal && *candidate == Some(&pid))
+                .and_then(|(_, _, parent, _)| parent.map(Relationship::get))
+                .and_then(|stack| {
+                    nodes
+                        .get(stack)
+                        .ok()
+                        .and_then(|(_, _, parent, _)| parent.map(Relationship::get))
+                })
+                .filter(|target_pane| tabs.entity(*target_pane) == tabs.entity(pane));
+            let Some(target) = target else {
                 break 'run AgentCommandResult::Error(format!("run.beside page not found: {pid}"));
             };
             Some(target)
@@ -130,16 +170,17 @@ fn plan_placement(
             None
         };
         let is_split = run.mode == PlacementMode::Split;
-        let bucket = (is_split && explicit.is_none()).then(|| {
-            RunTerminalCandidate::choose_bucket_pane(region, pane, &candidates)
-                .filter(|target| context.panes.bucket(pane, *target))
-                .or_else(|| context.panes.newest_bucket(pane))
-        });
-        let bucket = bucket.flatten();
+        let bucket = (is_split && explicit.is_none())
+            .then(|| {
+                let buckets = buckets?;
+                RunTerminalCandidate::choose_bucket_pane(region, pane, candidates)
+                    .filter(|target| buckets.panes.contains(target))
+                    .or(buckets.newest)
+            })
+            .flatten();
         let target_pane = explicit.or(bucket).unwrap_or(pane);
         let direction =
             (is_split && bucket.is_none()).then_some(PaneDirection::from(run.direction));
-        let source_stack = context.panes.parents.get(owner).unwrap().parent();
         commands.entity(operation).insert(PlannedPlacement {
             reply,
             owner,
@@ -216,7 +257,12 @@ fn commit_placement(
 fn placed(
     event: On<StackPlaced>,
     pending: Query<&PendingAgentPlacement>,
-    lookup: PlacementLookup,
+    nodes: Query<(
+        Option<&ProcessId>,
+        Option<&ChildOf>,
+        Has<Pane>,
+        Option<&Children>,
+    )>,
     mut regions: Query<&mut AgentTerminalRegion>,
     replies: Query<(Entity, &PendingRunReply)>,
     mut commands: Commands,
@@ -225,9 +271,13 @@ fn placed(
     let Ok(pending) = pending.get(event.operation) else {
         return;
     };
-    let valid = event.stack == pending.stack
-        && lookup.panes.contains(pending.source_pane)
-        && lookup.is_owner_valid(pending);
+    let owner_valid = nodes.get(pending.owner).is_ok_and(|(pid, parent, _, _)| {
+        pid == Some(&pending.anchor) && parent.is_some_and(|p| p.parent() == pending.source_stack)
+    });
+    let source_pane_valid = nodes
+        .get(pending.source_pane)
+        .is_ok_and(|(_, _, is_pane, _)| is_pane);
+    let valid = event.stack == pending.stack && source_pane_valid && owner_valid;
     let result = match &event.result {
         Ok(pane) if valid => {
             let mut request = pending.request.clone();
@@ -242,12 +292,22 @@ fn placed(
                     region.run_terminal = pending.request.process_id;
                 }
             }
-            AgentCommandResult::Text(pending.request.process_id.unwrap().to_string())
+            match pending.request.process_id {
+                Some(process_id) => AgentCommandResult::Text(process_id.to_string()),
+                None => {
+                    AgentCommandResult::Error("agent terminal placement missing process".into())
+                }
+            }
         }
         Err(error) => AgentCommandResult::Error(error.clone()),
         _ => AgentCommandResult::Error("agent terminal placement source changed".into()),
     };
-    if matches!(result, AgentCommandResult::Error(_)) && lookup.is_orphan_stack(pending.stack) {
+    let is_orphan_stack = nodes
+        .get(pending.stack)
+        .map_or(true, |(_, parent, _, children)| {
+            parent.is_none() && children.is_none_or(|children| children.is_empty())
+        });
+    if matches!(result, AgentCommandResult::Error(_)) && is_orphan_stack {
         commands.entity(pending.stack).try_despawn();
     }
     responses.write(pending.reply.response(result.clone()));
@@ -263,13 +323,16 @@ fn placed(
 fn validate_owner(
     event: On<PlacementStarting>,
     pending: Query<&PendingAgentPlacement>,
-    lookup: PlacementLookup,
+    sources: Query<(&ProcessId, &ChildOf)>,
     mut commands: Commands,
 ) {
     let Ok(pending) = pending.get(event.operation) else {
         return;
     };
-    if !lookup.is_owner_valid(pending) {
+    let owner_valid = sources.get(pending.owner).is_ok_and(|(pid, parent)| {
+        *pid == pending.anchor && parent.parent() == pending.source_stack
+    });
+    if !owner_valid {
         commands
             .entity(event.operation)
             .insert(OperationState::Canceled);

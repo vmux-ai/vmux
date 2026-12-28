@@ -2,7 +2,6 @@ use std::time::{Duration, Instant};
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 use bevy_input::keyboard::Key;
 use bevy_input::prelude::*;
 use bevy_window::prelude::*;
@@ -10,8 +9,9 @@ use vmux_api::input::KeyStroke;
 use vmux_api::protocol::{ClientMessage, CopyModeKey, ProcessId};
 use vmux_contract::layout::pane::SynchronizePanes;
 use vmux_contract::layout::tab::TabHierarchy;
+use vmux_contract::team::User;
 use vmux_ecs::time::Clock;
-use vmux_ecs::{JobWake, PageMetadata};
+use vmux_ecs::{JobWake, PageMetadata, UiEvent};
 use vmux_feature::command::{ChordLookup, CommandInvocation, Keymap};
 use vmux_transport::ServiceRequest;
 
@@ -238,55 +238,8 @@ impl
     }
 }
 
-#[derive(SystemParam)]
-struct SynchronizedInput<'w, 's> {
-    tabs: TabHierarchy<'w, 's>,
-    synced_tabs: Query<'w, 's, (), With<SynchronizePanes>>,
-    service_requests: MessageWriter<'w, ServiceRequest>,
-}
-
-impl SynchronizedInput<'_, '_> {
-    fn write_bytes(
-        &mut self,
-        target: Entity,
-        primary_pid: ProcessId,
-        data: Vec<u8>,
-        terminals: &Query<
-            (
-                Entity,
-                &ProcessId,
-                &mut TerminalMode,
-                &mut TerminalCopyMode,
-                &mut TerminalShortcutState,
-                Has<ProcessExited>,
-            ),
-            With<Terminal>,
-        >,
-    ) {
-        if let Some(tab) = self.tabs.entity(target)
-            && self.synced_tabs.contains(tab)
-        {
-            for (term_entity, pid, _, _, _, exited) in terminals {
-                if !exited && self.tabs.entity(term_entity) == Some(tab) {
-                    self.service_requests
-                        .write(ServiceRequest(ClientMessage::ProcessInput {
-                            process_id: *pid,
-                            data: data.clone(),
-                        }));
-                }
-            }
-            return;
-        }
-        self.service_requests
-            .write(ServiceRequest(ClientMessage::ProcessInput {
-                process_id: primary_pid,
-                data,
-            }));
-    }
-}
-
 fn term_key(
-    trigger: On<vmux_ecs::UiEvent<KeyStroke>>,
+    trigger: On<UiEvent<KeyStroke>>,
     mut terminals: Query<
         (
             Entity,
@@ -298,13 +251,19 @@ fn term_key(
         ),
         With<Terminal>,
     >,
-    keymap: Single<&Keymap>,
+    context: Query<
+        (Entity, Option<&Keymap>, Has<User>, Has<SynchronizePanes>),
+        Or<(With<Keymap>, With<User>, With<SynchronizePanes>)>,
+    >,
+    tabs: TabHierarchy,
     clock: Option<Res<Clock>>,
-    mut command_invocations: MessageWriter<CommandInvocation>,
-    user_q: Query<Entity, With<vmux_contract::team::User>>,
     wake: Option<Res<JobWake>>,
-    mut input: SynchronizedInput,
+    mut command_invocations: MessageWriter<CommandInvocation>,
+    mut service_requests: MessageWriter<ServiceRequest>,
 ) {
+    let Some(keymap) = context.iter().find_map(|(_, keymap, _, _)| keymap) else {
+        return;
+    };
     let entity = trigger.event_target();
     let event = &trigger.payload;
     let Ok((_, pid, mut mode, mut copy_mode, mut shortcuts, _)) = terminals.get_mut(entity) else {
@@ -312,45 +271,42 @@ fn term_key(
     };
     let now = clock.as_deref().map(|clock| clock.now());
     let ShortcutResolution { consumed, command } =
-        ShortcutResolution::from((&mut *shortcuts, event, *keymap, now));
+        ShortcutResolution::from((&mut *shortcuts, event, keymap, now));
     if let Some(id) = command {
-        let caller = user_q.single().unwrap_or(Entity::PLACEHOLDER);
+        let caller = context
+            .iter()
+            .find_map(|(user, _, is_user, _)| is_user.then_some(user))
+            .unwrap_or(Entity::PLACEHOLDER);
         command_invocations.write(CommandInvocation::new(caller, id));
         if let Some(wake) = wake.as_deref() {
             wake.0.wake_by_ref();
         }
         return;
     }
-    if consumed {
-        return;
-    }
-    if event.is_modifier_key() {
+    if consumed || event.is_modifier_key() {
         return;
     }
     let process_id = *pid;
-    let super_key = event.mods.super_key;
-    if super_key {
+    let data = if event.mods.super_key {
         match event.code.as_str() {
             "KeyV" => {
-                let can_paste = !(mode.copy_mode || copy_mode.active);
-                if can_paste && let Some(data) = BracketedPaste::from_clipboard() {
-                    input.write_bytes(entity, process_id, data, &terminals);
+                if mode.copy_mode || copy_mode.active {
+                    return;
                 }
-                return;
+                let Some(data) = BracketedPaste::from_clipboard() else {
+                    return;
+                };
+                data
             }
             "KeyC" => {
-                input
-                    .service_requests
-                    .write(ServiceRequest(ClientMessage::GetSelectionText {
-                        process_id,
-                    }));
+                service_requests.write(ServiceRequest(ClientMessage::GetSelectionText {
+                    process_id,
+                }));
                 return;
             }
             _ => return,
         }
-    }
-
-    if mode.copy_mode || copy_mode.active {
+    } else if mode.copy_mode || copy_mode.active {
         let key = KeyStrokeCodec(event).key();
         let mapped = copy_mode.input.map_keys(CopyModeKeyInput {
             key: &key,
@@ -363,20 +319,36 @@ fn term_key(
                 *copy_mode = TerminalCopyMode::default();
                 mode.copy_mode = false;
             }
-            input
-                .service_requests
-                .write(ServiceRequest(ClientMessage::CopyModeKey {
-                    process_id,
-                    key: k,
+            service_requests.write(ServiceRequest(ClientMessage::CopyModeKey {
+                process_id,
+                key: k,
+            }));
+        }
+        return;
+    } else {
+        let data = KeyStrokeCodec(event).bytes();
+        if data.is_empty() {
+            return;
+        }
+        data
+    };
+    if let Some(tab) = tabs.entity(entity)
+        && context.get(tab).is_ok_and(|(_, _, _, synced)| synced)
+    {
+        for (term_entity, term_pid, _, _, _, exited) in &terminals {
+            if !exited && tabs.entity(term_entity) == Some(tab) {
+                service_requests.write(ServiceRequest(ClientMessage::ProcessInput {
+                    process_id: *term_pid,
+                    data: data.clone(),
                 }));
+            }
         }
         return;
     }
-
-    let data = KeyStrokeCodec(event).bytes();
-    if !data.is_empty() {
-        input.write_bytes(entity, process_id, data, &terminals);
-    }
+    service_requests.write(ServiceRequest(ClientMessage::ProcessInput {
+        process_id,
+        data,
+    }));
 }
 
 #[cfg(test)]
@@ -643,7 +615,7 @@ mod tests {
             ChildOf(stack_exited),
         ));
 
-        app.world_mut().trigger(vmux_ecs::UiEvent {
+        app.world_mut().trigger(UiEvent {
             page: term_a,
             payload: KeyStroke {
                 key: "a".to_string(),

@@ -1,7 +1,6 @@
 use crate::settings::TerminalSettings;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 use bevy_time::Real;
 use bevy_time::prelude::*;
 use vmux_contract::ComputeFocusSet;
@@ -41,39 +40,16 @@ struct TerminalActivityState {
     silence_triggered: bool,
 }
 
-#[derive(SystemParam)]
-struct MonitorContext<'w, 's> {
-    active_tab: ActiveTabParam<'w, 's>,
-    tabs: TabHierarchy<'w, 's>,
-    real_time: Option<Res<'w, Time<Real>>>,
-    virtual_time: Option<Res<'w, Time>>,
-}
-
-impl MonitorContext<'_, '_> {
-    fn current(&self) -> Option<Entity> {
-        self.active_tab.get()
-    }
-
-    fn is_background(&self, entity: Entity, current_tab: Option<Entity>) -> bool {
-        self.tabs
-            .entity(entity)
-            .is_some_and(|tab| Some(tab) != current_tab)
-    }
-
-    fn elapsed_secs_f64(&self) -> f64 {
-        self.real_time
-            .as_deref()
-            .map(Time::elapsed_secs_f64)
-            .or_else(|| self.virtual_time.as_deref().map(Time::elapsed_secs_f64))
-            .unwrap_or(0.0)
-    }
-}
-
 fn track_activity(
     mut viewport_updates: PopulatedMessageReader<TerminalViewportUpdate>,
-    process_index: Single<&TerminalProcessIndex>,
-    settings: Query<&TerminalSettings>,
-    context: MonitorContext,
+    monitor_config: Query<
+        (Option<&TerminalProcessIndex>, Option<&TerminalSettings>),
+        Or<(With<TerminalProcessIndex>, With<TerminalSettings>)>,
+    >,
+    active_tab: ActiveTabParam,
+    tabs: TabHierarchy,
+    real_time: Option<Res<Time<Real>>>,
+    virtual_time: Option<Res<Time>>,
     mut states: Query<
         (
             Option<&mut TerminalActivityState>,
@@ -83,9 +59,19 @@ fn track_activity(
     >,
     mut commands: Commands,
 ) {
-    let now = context.elapsed_secs_f64();
-    let monitor_activity = settings.iter().next().is_some_and(|t| t.monitor_activity);
-    let current_tab = context.current();
+    let Some(process_index) = monitor_config.iter().find_map(|(index, _)| index) else {
+        return;
+    };
+    let now = real_time
+        .as_deref()
+        .map(Time::elapsed_secs_f64)
+        .or_else(|| virtual_time.as_deref().map(Time::elapsed_secs_f64))
+        .unwrap_or(0.0);
+    let monitor_activity = monitor_config
+        .iter()
+        .find_map(|(_, settings)| settings)
+        .is_some_and(|t| t.monitor_activity);
+    let current_tab = active_tab.get();
 
     for update in viewport_updates.read() {
         if update.patch.changed_lines.is_empty() {
@@ -109,7 +95,11 @@ fn track_activity(
                 });
             }
         }
-        if monitor_activity && context.is_background(entity, current_tab) {
+        if monitor_activity
+            && tabs
+                .entity(entity)
+                .is_some_and(|tab| Some(tab) != current_tab)
+        {
             match existing_alert {
                 Some(mut alert) => alert.activity = true,
                 None => {
@@ -158,7 +148,10 @@ fn track_bell(
 
 fn check_silence(
     settings: Query<&TerminalSettings>,
-    context: MonitorContext,
+    active_tab: ActiveTabParam,
+    tabs: TabHierarchy,
+    real_time: Option<Res<Time<Real>>>,
+    virtual_time: Option<Res<Time>>,
     mut terminals: Query<
         (
             Entity,
@@ -173,14 +166,21 @@ fn check_silence(
     if silence_secs == 0 {
         return;
     }
-    let now = context.elapsed_secs_f64();
-    let current_tab = context.current();
+    let now = real_time
+        .as_deref()
+        .map(Time::elapsed_secs_f64)
+        .or_else(|| virtual_time.as_deref().map(Time::elapsed_secs_f64))
+        .unwrap_or(0.0);
+    let current_tab = active_tab.get();
     for (entity, mut state, alert) in &mut terminals {
         if state.silence_triggered || now - state.last_output_secs < silence_secs as f64 {
             continue;
         }
         state.silence_triggered = true;
-        if context.is_background(entity, current_tab) {
+        if tabs
+            .entity(entity)
+            .is_some_and(|tab| Some(tab) != current_tab)
+        {
             match alert {
                 Some(mut alert) => alert.silence = true,
                 None => {

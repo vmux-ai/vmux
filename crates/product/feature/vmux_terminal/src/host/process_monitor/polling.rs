@@ -3,7 +3,6 @@ use std::time::Duration;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 use bevy_time::prelude::*;
 use vmux_api::protocol::{ClientMessage, ProcessId};
 use vmux_api::service::{ProcessEntry, ProcessUsageUiState, ProcessesUiState};
@@ -34,6 +33,7 @@ impl Plugin for MonitorPollingPlugin {
                 (
                     request_process_list,
                     sample_process_usage,
+                    collect_service_rows,
                     broadcast_to_monitors,
                 )
                     .chain()
@@ -160,118 +160,94 @@ fn sample_process_usage(
     commands.entity(runtime_entity).insert(ProcessMonitorDirty);
 }
 
-#[derive(SystemParam)]
-pub(super) struct ProcessRows<'w, 's> {
-    service_processes: Query<
-        'w,
-        's,
-        (
-            &'static ProcessId,
-            &'static ProcessPid,
-            &'static ServiceProcess,
-            &'static Usage,
-            &'static Order,
-        ),
-    >,
-    local_processes: Query<
-        'w,
-        's,
-        (
-            &'static ProcessPid,
-            &'static LocalVmuxProcess,
-            &'static Usage,
-        ),
-    >,
-    terminal_pids: Query<'w, 's, &'static ProcessId, With<Terminal>>,
+#[derive(Component, Default)]
+pub(super) struct ServiceProcessRows {
+    entries: Vec<ProcessEntry>,
+    managed_pids: HashSet<u32>,
 }
 
-impl ProcessRows<'_, '_> {
-    pub(super) fn collect(&self, locale: &Locale) -> Vec<ProcessEntry> {
-        let attached_ids: HashSet<ProcessId> = self.terminal_pids.iter().copied().collect();
-        let mut managed_pids = HashSet::new();
-        let mut ordered = Vec::new();
-        for (id, pid, process, usage, order) in &self.service_processes {
-            managed_pids.insert(pid.0);
-            ordered.push((
-                order.0,
-                ProcessEntry {
-                    id: id.to_string(),
-                    managed: true,
-                    shell: process.shell.clone(),
-                    shell_label: process
-                        .shell
-                        .rsplit('/')
-                        .next()
-                        .unwrap_or(&process.shell)
-                        .to_string(),
-                    cwd: process.cwd.clone(),
-                    cwd_label: match process.cwd.as_str() {
-                        "" | "/" => None,
-                        cwd => Some(cwd.to_string()),
-                    },
-                    cols: process.cols,
-                    rows: process.rows,
-                    pid: pid.0,
-                    uptime_secs: process.uptime_secs,
-                    uptime_label: ProcessUptime(process.uptime_secs).label(locale),
-                    cpu_percent: usage.cpu_percent,
-                    cpu_label: format!("{:.1}", usage.cpu_percent),
-                    mem_bytes: usage.mem_bytes,
-                    memory_label: ProcessMemory(usage.mem_bytes).label(),
-                    attached: attached_ids.contains(id),
-                    preview_lines: Vec::new(),
-                },
-            ));
-        }
-        ordered.sort_by_key(|(order, _)| *order);
-        let mut processes = Vec::with_capacity(
-            self.service_processes.iter().len() + self.local_processes.iter().len(),
-        );
-        for (_, process) in ordered {
-            processes.push(process);
-        }
-        let mut local = Vec::new();
-        for (pid, process, usage) in &self.local_processes {
-            if !managed_pids.contains(&pid.0) {
-                let info = &process.0;
-                local.push((
-                    pid.0,
-                    ProcessEntry {
-                        id: format!("system:{}", pid.0),
-                        managed: false,
-                        shell: info.shell.clone(),
-                        shell_label: info
-                            .shell
-                            .rsplit('/')
-                            .next()
-                            .unwrap_or(&info.shell)
-                            .to_string(),
-                        cwd: info.cwd.clone(),
-                        cwd_label: match info.cwd.as_str() {
-                            "" | "/" => None,
-                            cwd => Some(cwd.to_string()),
-                        },
-                        cols: 0,
-                        rows: 0,
-                        pid: pid.0,
-                        uptime_secs: info.uptime_secs,
-                        uptime_label: ProcessUptime(info.uptime_secs).label(locale),
-                        cpu_percent: usage.cpu_percent,
-                        cpu_label: format!("{:.1}", usage.cpu_percent),
-                        mem_bytes: usage.mem_bytes,
-                        memory_label: ProcessMemory(usage.mem_bytes).label(),
-                        attached: false,
-                        preview_lines: Vec::new(),
-                    },
-                ));
+fn collect_service_rows(
+    mut runtime: Query<(
+        &ProcessMonitor,
+        &mut ServiceProcessRows,
+        Has<ProcessMonitorDirty>,
+    )>,
+    service_processes: Query<(&ProcessId, &ProcessPid, &ServiceProcess, &Usage, &Order)>,
+    terminal_pids: Query<&ProcessId, With<Terminal>>,
+    locales: Query<&ResolvedLocale>,
+    monitors: Query<
+        (
+            Has<ProcessMonitorViewDirty>,
+            Has<PageReady>,
+            Option<Ref<KeyboardOwner>>,
+        ),
+        With<ProcessMonitorView>,
+    >,
+) {
+    let mut has_ready = false;
+    let mut needs_refresh = false;
+    for (view_dirty, ready, owner) in &monitors {
+        if let Some(owner) = owner {
+            if owner.is_added() {
+                needs_refresh = true;
+            }
+            if ready {
+                has_ready = true;
+                if view_dirty {
+                    needs_refresh = true;
+                }
             }
         }
-        local.sort_by_key(|(pid, _)| *pid);
-        for (_, process) in local {
-            processes.push(process);
-        }
-        processes
     }
+    let Ok((_, mut rows, dirty)) = runtime.single_mut() else {
+        return;
+    };
+    if !has_ready || (!dirty && !needs_refresh) {
+        return;
+    }
+    let locale = locales
+        .iter()
+        .next()
+        .map(|resolved| resolved.0.clone())
+        .unwrap_or_else(Locale::preferred);
+    let attached_ids: HashSet<ProcessId> = terminal_pids.iter().copied().collect();
+    rows.managed_pids.clear();
+    let mut ordered = Vec::new();
+    for (id, pid, process, usage, order) in &service_processes {
+        rows.managed_pids.insert(pid.0);
+        ordered.push((
+            order.0,
+            ProcessEntry {
+                id: id.to_string(),
+                managed: true,
+                shell: process.shell.clone(),
+                shell_label: process
+                    .shell
+                    .rsplit('/')
+                    .next()
+                    .unwrap_or(&process.shell)
+                    .to_string(),
+                cwd: process.cwd.clone(),
+                cwd_label: match process.cwd.as_str() {
+                    "" | "/" => None,
+                    cwd => Some(cwd.to_string()),
+                },
+                cols: process.cols,
+                rows: process.rows,
+                pid: pid.0,
+                uptime_secs: process.uptime_secs,
+                uptime_label: ProcessUptime(process.uptime_secs).label(&locale),
+                cpu_percent: usage.cpu_percent,
+                cpu_label: format!("{:.1}", usage.cpu_percent),
+                mem_bytes: usage.mem_bytes,
+                memory_label: ProcessMemory(usage.mem_bytes).label(),
+                attached: attached_ids.contains(id),
+                preview_lines: Vec::new(),
+            },
+        ));
+    }
+    ordered.sort_by_key(|(order, _)| *order);
+    rows.entries = ordered.into_iter().map(|(_, entry)| entry).collect();
 }
 
 const MONITOR_HISTORY_LIMIT: usize = 72;
@@ -375,28 +351,45 @@ impl Command for BroadcastMonitorState {
 }
 
 fn broadcast_to_monitors(
-    runtime: Query<(Entity, &ProcessMonitor, Has<ProcessMonitorDirty>)>,
-    rows: ProcessRows,
+    runtime: Query<(
+        Entity,
+        &ProcessMonitor,
+        &ServiceProcessRows,
+        Has<ProcessMonitorDirty>,
+    )>,
+    local_processes: Query<(&ProcessPid, &LocalVmuxProcess, &Usage)>,
     connected: Option<Single<(), With<ServiceConnected>>>,
-    monitors: Query<
-        (Entity, Has<ProcessMonitorViewDirty>),
-        (
-            With<ProcessMonitorView>,
-            With<PageReady>,
-            With<KeyboardOwner>,
-        ),
-    >,
-    claimed: Query<(), (With<ProcessMonitorView>, Added<KeyboardOwner>)>,
     locales: Query<&ResolvedLocale>,
+    monitors: Query<
+        (
+            Entity,
+            Has<ProcessMonitorViewDirty>,
+            Has<PageReady>,
+            Option<Ref<KeyboardOwner>>,
+        ),
+        With<ProcessMonitorView>,
+    >,
     mut commands: Commands,
 ) {
-    if monitors.is_empty() {
+    let mut active_monitors = Vec::new();
+    let mut claimed = false;
+    for (entity, view_dirty, ready, owner) in &monitors {
+        if let Some(owner) = owner {
+            if owner.is_added() {
+                claimed = true;
+            }
+            if ready {
+                active_monitors.push((entity, view_dirty));
+            }
+        }
+    }
+    if active_monitors.is_empty() {
         return;
     }
-    let Ok((runtime_entity, runtime, dirty)) = runtime.single() else {
+    let Ok((runtime_entity, runtime, service_rows, dirty)) = runtime.single() else {
         return;
     };
-    if !dirty && claimed.is_empty() && monitors.iter().all(|(_, view_dirty)| !view_dirty) {
+    if !dirty && !claimed && active_monitors.iter().all(|(_, view_dirty)| !view_dirty) {
         return;
     }
 
@@ -406,13 +399,55 @@ fn broadcast_to_monitors(
         .next()
         .map(|resolved| resolved.0.clone())
         .unwrap_or_else(Locale::preferred);
-    let mut processes = rows.collect(&locale);
+    let mut processes =
+        Vec::with_capacity(service_rows.entries.len() + local_processes.iter().len());
+    processes.extend(service_rows.entries.iter().cloned());
+    let mut local = Vec::new();
+    for (pid, process, usage) in &local_processes {
+        if !service_rows.managed_pids.contains(&pid.0) {
+            let info = &process.0;
+            local.push((
+                pid.0,
+                ProcessEntry {
+                    id: format!("system:{}", pid.0),
+                    managed: false,
+                    shell: info.shell.clone(),
+                    shell_label: info
+                        .shell
+                        .rsplit('/')
+                        .next()
+                        .unwrap_or(&info.shell)
+                        .to_string(),
+                    cwd: info.cwd.clone(),
+                    cwd_label: match info.cwd.as_str() {
+                        "" | "/" => None,
+                        cwd => Some(cwd.to_string()),
+                    },
+                    cols: 0,
+                    rows: 0,
+                    pid: pid.0,
+                    uptime_secs: info.uptime_secs,
+                    uptime_label: ProcessUptime(info.uptime_secs).label(&locale),
+                    cpu_percent: usage.cpu_percent,
+                    cpu_label: format!("{:.1}", usage.cpu_percent),
+                    mem_bytes: usage.mem_bytes,
+                    memory_label: ProcessMemory(usage.mem_bytes).label(),
+                    attached: false,
+                    preview_lines: Vec::new(),
+                },
+            ));
+        }
+    }
+    local.sort_by_key(|(pid, _)| *pid);
+    for (_, process) in local {
+        processes.push(process);
+    }
     if !runtime.cpu_ready {
         for process in &mut processes {
             process.cpu_label.clear();
         }
     }
-    for (entity, view_dirty) in &monitors {
+    for (entity, view_dirty) in active_monitors {
         commands.queue(BroadcastMonitorState {
             entity,
             dirty,
@@ -426,4 +461,112 @@ fn broadcast_to_monitors(
     commands
         .entity(runtime_entity)
         .remove::<ProcessMonitorDirty>();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::host::process_sampler::LocalProcess;
+    use vmux_api::protocol::ProcessInfo;
+
+    #[derive(Resource, Default)]
+    struct CapturedProcesses(Vec<ProcessEntry>);
+
+    fn process_id(byte: u8) -> ProcessId {
+        ProcessId([byte; 16])
+    }
+
+    fn process_info(id: ProcessId) -> ProcessInfo {
+        ProcessInfo {
+            id,
+            shell: "/bin/sh".to_string(),
+            cwd: String::new(),
+            cols: 80,
+            rows: 24,
+            pid: 42,
+            created_at_secs: 0,
+        }
+    }
+
+    fn broadcast_rows(app: &mut App) -> Vec<ProcessEntry> {
+        app.init_resource::<CapturedProcesses>()
+            .add_observer(
+                |event: On<UiStateWrite<ProcessesUiState>>, mut out: ResMut<CapturedProcesses>| {
+                    out.0 = event.update.processes.clone().unwrap_or_default();
+                },
+            )
+            .add_systems(
+                Update,
+                (collect_service_rows, broadcast_to_monitors).chain(),
+            );
+        app.world_mut()
+            .spawn((ProcessMonitor::default(), ProcessMonitorDirty));
+        app.world_mut().spawn(ResolvedLocale(Locale::from("en-US")));
+        app.world_mut()
+            .spawn((ProcessMonitorView::default(), PageReady, KeyboardOwner));
+        app.update();
+        app.world().resource::<CapturedProcesses>().0.clone()
+    }
+
+    #[test]
+    fn service_process_entry_attaches_usage() {
+        let id = process_id(1);
+        let mut app = App::new();
+        app.world_mut().spawn((
+            id,
+            ProcessPid(42),
+            ServiceProcess::from(&process_info(id)),
+            Usage {
+                cpu_percent: 12.5,
+                mem_bytes: 332 * 1024 * 1024,
+            },
+            Order(0),
+        ));
+        let rows = broadcast_rows(&mut app);
+        let entry = &rows[0];
+        assert_eq!(entry.pid, 42);
+        assert_eq!(entry.cpu_percent, 12.5);
+        assert_eq!(entry.mem_bytes, 332 * 1024 * 1024);
+        assert!(!entry.attached);
+    }
+
+    #[test]
+    fn service_process_entry_defaults_usage() {
+        let id = process_id(1);
+        let mut app = App::new();
+        app.world_mut().spawn((
+            id,
+            ProcessPid(42),
+            ServiceProcess::from(&process_info(id)),
+            Usage::default(),
+            Order(0),
+        ));
+        let rows = broadcast_rows(&mut app);
+        let entry = &rows[0];
+        assert_eq!(entry.cpu_percent, 0.0);
+        assert_eq!(entry.mem_bytes, 0);
+    }
+
+    #[test]
+    fn local_vmux_process_entry_is_unmanaged() {
+        let mut app = App::new();
+        app.world_mut().spawn((
+            ProcessPid(42),
+            LocalVmuxProcess(LocalProcess {
+                shell: "/Applications/Vmux.app/Contents/MacOS/vmux_desktop".to_string(),
+                cwd: "/tmp".to_string(),
+                uptime_secs: 10,
+            }),
+            Usage {
+                cpu_percent: 3.0,
+                mem_bytes: 1024,
+            },
+        ));
+        let rows = broadcast_rows(&mut app);
+        let entry = &rows[0];
+        assert!(!entry.managed);
+        assert_eq!(entry.pid, 42);
+        assert_eq!(entry.cpu_percent, 3.0);
+        assert_eq!(entry.mem_bytes, 1024);
+    }
 }

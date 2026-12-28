@@ -9,6 +9,7 @@ use vmux_contract::agent::{
     AgentCommandResponse, AgentRequestMessage, AgentRequestRoutePlugin, AgentRequestRouteSet,
 };
 use vmux_contract::layout::pane::{Pane, PaneSplit};
+use vmux_contract::layout::space::FocusedSpace;
 use vmux_contract::layout::stack::FocusedStack;
 use vmux_contract::layout::target::LayoutTargets;
 use vmux_contract::space::{SpaceWorkspaces, WorkspaceCwd};
@@ -75,34 +76,21 @@ struct ProcessStackSpawnRequest {
     activate: bool,
 }
 
-#[derive(bevy_ecs::system::SystemParam)]
-struct TabStartupDir<'w, 's> {
-    active_space: vmux_contract::layout::space::FocusedSpace<'w, 's>,
-    space_workspaces: Query<'w, 's, &'static SpaceWorkspaces>,
-    global_startup_dir: Query<'w, 's, &'static GlobalStartupDir>,
-}
-
-impl TabStartupDir<'_, '_> {
-    fn resolve(&self) -> Option<PathBuf> {
-        self.active_space.id().and_then(|space_id| {
-            WorkspaceCwd::startup_dir(
-                self.space_workspaces.iter().next(),
-                self.global_startup_dir.iter().next(),
-                space_id,
-            )
-        })
-    }
-}
-
 fn open_tab(
     mut requests: PopulatedMessageReader<AgentRequestMessage<AgentNewTerminalTab>>,
     focus: FocusedStack,
     panes: Query<Entity, (With<Pane>, Without<PaneSplit>)>,
-    startup_dir: TabStartupDir,
+    active_space: FocusedSpace,
+    startup_dirs: Query<
+        (Option<&SpaceWorkspaces>, Option<&GlobalStartupDir>),
+        Or<(With<SpaceWorkspaces>, With<GlobalStartupDir>)>,
+    >,
     mut terminal_spawn: MessageWriter<super::TerminalStackSpawnRequest>,
     mut process_spawn: MessageWriter<ProcessStackSpawnRequest>,
     mut responses: MessageWriter<AgentCommandResponse>,
 ) {
+    let space_workspaces = startup_dirs.iter().find_map(|(ws, _)| ws);
+    let global_startup_dir = startup_dirs.iter().find_map(|(_, dir)| dir);
     for request in requests.read() {
         let activate = !request.origin.is_agent();
         let result = match focus.pane.filter(|pane| panes.contains(*pane)) {
@@ -110,7 +98,15 @@ fn open_tab(
             Some(pane) => match WorkspaceCwd::try_from(request.payload.cwd.as_str()) {
                 Err(message) => AgentCommandResult::Error(message.to_string()),
                 Ok(cwd) => {
-                    let cwd = Option::from(cwd).or_else(|| startup_dir.resolve());
+                    let cwd = Option::from(cwd).or_else(|| {
+                        active_space.id().and_then(|space_id| {
+                            WorkspaceCwd::startup_dir(
+                                space_workspaces,
+                                global_startup_dir,
+                                space_id,
+                            )
+                        })
+                    });
                     if request.payload.command.trim().is_empty() {
                         terminal_spawn.write(super::TerminalStackSpawnRequest {
                             pane,
