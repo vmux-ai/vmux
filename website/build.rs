@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 mod build_highlight;
 mod build_sdk_catalog;
 mod build_sdk_parse;
+mod build_sdk_toml;
 
 fn main() {
     let manifest_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR"));

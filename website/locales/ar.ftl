@@ -1104,6 +1104,7 @@ sdk-crates-used-by-none = حزمة عليا (لا توجد حزم SDK داخلي
 sdk-crates-api-title = واجهة ECS العامة
 sdk-crates-api-plugins = الإضافات
 sdk-crates-api-components = المكونات
+sdk-crates-api-resources = الموارد
 sdk-crates-api-messages = الرسائل
 sdk-crates-api-events = الأحداث
 sdk-crates-api-ui-states = حالات UI

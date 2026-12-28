@@ -1,0 +1,312 @@
+use std::collections::{BTreeMap, BTreeSet};
+
+pub(crate) fn parse_publish_sdk_crates(raw: &str) -> Vec<(String, String, bool)> {
+    let mut out = Vec::new();
+    let mut in_block = false;
+    let mut name = String::new();
+    let mut dir = String::new();
+    let mut tier = String::new();
+    let mut in_sdk_closure = false;
+
+    for line in raw.lines() {
+        let trimmed = strip_toml_comment(line).trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        if trimmed == "[[publish.crates]]" || trimmed.starts_with('[') {
+            if in_block && tier == "sdk" && !name.is_empty() && !dir.is_empty() {
+                out.push((name.clone(), dir.clone(), in_sdk_closure));
+            }
+            in_block = trimmed == "[[publish.crates]]";
+            name.clear();
+            dir.clear();
+            tier.clear();
+            in_sdk_closure = false;
+            continue;
+        }
+        if !in_block {
+            continue;
+        }
+        if let Some((k, v)) = trimmed.split_once('=') {
+            match k.trim() {
+                "name" => name = unquote_toml(v),
+                "dir" => dir = unquote_toml(v),
+                "tier" => tier = unquote_toml(v),
+                "in_sdk_closure" => in_sdk_closure = v.trim() == "true",
+                _ => {}
+            }
+        }
+    }
+    if in_block && tier == "sdk" && !name.is_empty() && !dir.is_empty() {
+        out.push((name, dir, in_sdk_closure));
+    }
+    out
+}
+
+pub(crate) fn parse_package_meta(raw: &str) -> (String, String) {
+    let mut section = String::new();
+    let mut description = String::new();
+    let mut license = "MIT OR Apache-2.0".to_string();
+    for line in raw.lines() {
+        let trimmed = strip_toml_comment(line).trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        if let Some(sec) = parse_section_header(trimmed) {
+            section = sec;
+            continue;
+        }
+        if section != "package" {
+            continue;
+        }
+        if let Some((k, v)) = trimmed.split_once('=') {
+            match k.trim() {
+                "description" => description = unquote_toml(v),
+                "license" => {
+                    let parsed = unquote_toml(v);
+                    if !parsed.is_empty() {
+                        license = parsed;
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    (description, license)
+}
+
+pub(crate) fn parse_cargo_features(raw: &str) -> Vec<(String, Vec<String>)> {
+    let mut section = String::new();
+    let mut features = Vec::new();
+    let mut pending_key: Option<String> = None;
+    let mut pending_buf = String::new();
+
+    for line in raw.lines() {
+        let trimmed = strip_toml_comment(line).trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        if let Some(sec) = parse_section_header(trimmed) {
+            if let Some(key) = pending_key.take() {
+                features.push((key, parse_toml_string_array(&pending_buf)));
+                pending_buf.clear();
+            }
+            section = sec;
+            continue;
+        }
+        if section != "features" {
+            continue;
+        }
+        if let Some(key) = pending_key.clone() {
+            pending_buf.push(' ');
+            pending_buf.push_str(trimmed);
+            if pending_buf.contains(']') {
+                features.push((key, parse_toml_string_array(&pending_buf)));
+                pending_key = None;
+                pending_buf.clear();
+            }
+            continue;
+        }
+        if let Some((k, v)) = trimmed.split_once('=') {
+            let key = unquote_toml(k.trim());
+            let val = v.trim();
+            if val.starts_with('[') && !val.contains(']') {
+                pending_key = Some(key);
+                pending_buf.clear();
+                pending_buf.push_str(val);
+            } else {
+                features.push((key, parse_toml_string_array(val)));
+            }
+        }
+    }
+    if let Some(key) = pending_key {
+        features.push((key, parse_toml_string_array(&pending_buf)));
+    }
+    features
+}
+
+pub(crate) fn parse_cargo_deps(raw: &str) -> (BTreeSet<String>, bool) {
+    let mut section = String::new();
+    let mut deps = BTreeSet::new();
+    let mut has_os_target = false;
+    let mut brace_depth = 0usize;
+
+    for line in raw.lines() {
+        let trimmed = strip_toml_comment(line).trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        if brace_depth == 0
+            && let Some(sec) = parse_section_header(trimmed)
+        {
+            if sec.starts_with("target.")
+                && sec.contains("target_os")
+                && sec.ends_with(".dependencies")
+            {
+                has_os_target = true;
+            }
+            if let Some(sub) = sec.strip_prefix("dependencies.")
+                && let Some(dep_name) = sub.split('.').next()
+            {
+                deps.insert(unquote_toml(dep_name));
+            }
+            section = sec;
+            continue;
+        }
+        let is_dep_section = section == "dependencies"
+            || (section.starts_with("target.") && section.ends_with(".dependencies"));
+        if !is_dep_section {
+            continue;
+        }
+        if brace_depth == 0
+            && let Some((k, v)) = trimmed.split_once('=')
+        {
+            let dep_key = unquote_toml(k.trim());
+            if !dep_key.is_empty() {
+                deps.insert(dep_key);
+            }
+            brace_depth = update_brace_depth(brace_depth, v);
+        } else {
+            brace_depth = update_brace_depth(brace_depth, trimmed);
+        }
+    }
+    (deps, has_os_target)
+}
+
+pub(crate) fn build_sdk_feature_map(
+    features: &[(String, Vec<String>)],
+) -> BTreeMap<String, String> {
+    let mut map: BTreeMap<String, String> = BTreeMap::new();
+    for (feat, items) in features {
+        for item in items {
+            if let Some(crate_name) = item.strip_prefix("dep:") {
+                if !crate_name.starts_with("vmux_") {
+                    continue;
+                }
+                let domain = crate_name
+                    .strip_prefix("vmux_")
+                    .unwrap_or(crate_name)
+                    .replace('_', "-");
+                let replace = match map.get(crate_name) {
+                    None => true,
+                    Some(prev) => {
+                        if feat == &domain {
+                            true
+                        } else if prev == &domain {
+                            false
+                        } else {
+                            feat.len() < prev.len()
+                        }
+                    }
+                };
+                if replace {
+                    map.insert(crate_name.to_string(), feat.clone());
+                }
+            }
+        }
+    }
+    map
+}
+
+fn update_brace_depth(mut depth: usize, s: &str) -> usize {
+    let mut in_quote = false;
+    let mut prev_escape = false;
+    for ch in s.chars() {
+        if prev_escape {
+            prev_escape = false;
+            continue;
+        }
+        if ch == '\\' && in_quote {
+            prev_escape = true;
+            continue;
+        }
+        if ch == '"' {
+            in_quote = !in_quote;
+            continue;
+        }
+        if !in_quote {
+            if ch == '{' || ch == '[' {
+                depth += 1;
+            } else if (ch == '}' || ch == ']') && depth > 0 {
+                depth -= 1;
+            }
+        }
+    }
+    depth
+}
+
+fn strip_toml_comment(line: &str) -> &str {
+    let mut in_quote = None;
+    let mut prev_escape = false;
+    for (idx, ch) in line.char_indices() {
+        if prev_escape {
+            prev_escape = false;
+            continue;
+        }
+        if ch == '\\' && in_quote == Some('"') {
+            prev_escape = true;
+            continue;
+        }
+        match in_quote {
+            Some(q) if ch == q => in_quote = None,
+            Some(_) => {}
+            None if ch == '"' || ch == '\'' => in_quote = Some(ch),
+            None if ch == '#' => return &line[..idx],
+            None => {}
+        }
+    }
+    line
+}
+
+fn parse_section_header(trimmed: &str) -> Option<String> {
+    if trimmed.starts_with("[[") || !trimmed.starts_with('[') || !trimmed.ends_with(']') {
+        return None;
+    }
+    Some(trimmed[1..trimmed.len() - 1].trim().to_string())
+}
+
+fn unquote_toml(val: &str) -> String {
+    let trimmed = val.trim();
+    if trimmed.len() >= 2
+        && ((trimmed.starts_with('"') && trimmed.ends_with('"'))
+            || (trimmed.starts_with('\'') && trimmed.ends_with('\'')))
+    {
+        trimmed[1..trimmed.len() - 1]
+            .replace("\\\"", "\"")
+            .replace("\\\\", "\\")
+    } else {
+        trimmed.to_string()
+    }
+}
+
+fn parse_toml_string_array(raw: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let Some(start) = raw.find('[') else {
+        return out;
+    };
+    let rest = &raw[start + 1..];
+    let slice = rest.split(']').next().unwrap_or(rest);
+    let mut chars = slice.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if ch == '"' || ch == '\'' {
+            let quote = ch;
+            let mut item = String::new();
+            while let Some(c) = chars.next() {
+                if c == '\\' && quote == '"' {
+                    if let Some(escaped) = chars.next() {
+                        item.push(escaped);
+                    }
+                    continue;
+                }
+                if c == quote {
+                    break;
+                }
+                item.push(c);
+            }
+            if !item.is_empty() {
+                out.push(item);
+            }
+        }
+    }
+    out
+}

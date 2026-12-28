@@ -1104,6 +1104,7 @@ sdk-crates-used-by-none = Crate di livello superiore (nessun dipendente interno 
 sdk-crates-api-title = Superficie API ECS pubblica
 sdk-crates-api-plugins = Plugin
 sdk-crates-api-components = Componenti
+sdk-crates-api-resources = Risorse
 sdk-crates-api-messages = Messaggi
 sdk-crates-api-events = Eventi
 sdk-crates-api-ui-states = Stati UI

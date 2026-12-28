@@ -1104,6 +1104,7 @@ sdk-crates-used-by-none = 最上位クレート（他の内部SDKからの参照
 sdk-crates-api-title = 公開ECS APIサーフェス
 sdk-crates-api-plugins = プラグイン
 sdk-crates-api-components = コンポーネント
+sdk-crates-api-resources = リソース
 sdk-crates-api-messages = メッセージ
 sdk-crates-api-events = イベント
 sdk-crates-api-ui-states = UIステート

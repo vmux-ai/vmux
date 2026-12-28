@@ -522,11 +522,73 @@ fn sdk_catalog_covers_all_vmux_toml_sdk_crates_and_validates_dag() {
         "vmux_db runnable example must be pre-highlighted at build time"
     );
 
+    let time = find_crate("vmux_time").expect("vmux_time");
+    assert!(
+        time.resources.contains(&"Clock"),
+        "vmux_time should extract public Resource Clock"
+    );
+    let (time_ex_path, time_ex_src) = time
+        .example
+        .expect("vmux_time should include examples/primitives/deadline.rs");
+    assert_eq!(time_ex_path, "examples/primitives/deadline.rs");
+    assert!(lookup_prehighlighted("rust", time_ex_src).is_some());
+
+    let http = find_crate("vmux_http").expect("vmux_http");
+    assert!(
+        http.resources.contains(&"HttpRuntime"),
+        "vmux_http should extract public Resource HttpRuntime"
+    );
+
+    let os = find_crate("vmux_os").expect("vmux_os");
+    assert!(
+        os.resources.contains(&"PowerState"),
+        "vmux_os should extract public Resource PowerState from pub mod"
+    );
+
+    let secret = find_crate("vmux_secret").expect("vmux_secret");
+    assert_eq!(secret.category, SdkCategory::StorageSecurity);
+    assert!(!secret.wasm);
+    assert_eq!(
+        secret.example.map(|(p, _)| p),
+        Some("examples/primitives/secret.rs")
+    );
+
+    let deeplink = find_crate("vmux_deeplink").expect("vmux_deeplink");
+    assert_eq!(deeplink.category, SdkCategory::AppPlatform);
+    assert!(!deeplink.wasm);
+    assert_eq!(
+        deeplink.example.map(|(p, _)| p),
+        Some("examples/primitives/deeplink.rs")
+    );
+
+    for (crate_name, expected_path) in [
+        ("vmux_window", "examples/primitives/tray.rs"),
+        ("vmux_ui", "examples/primitives/ui_state_plugins.rs"),
+        ("vmux_ecs", "examples/primitives/vocabulary.rs"),
+        ("vmux_page", "examples/primitives/manifest_web_host.rs"),
+    ] {
+        let entry = find_crate(crate_name).unwrap_or_else(|| panic!("missing {crate_name}"));
+        let (path, src) = entry
+            .example
+            .unwrap_or_else(|| panic!("{crate_name} missing expected example {expected_path}"));
+        assert_eq!(path, expected_path);
+        assert!(
+            lookup_prehighlighted("rust", src).is_some(),
+            "{crate_name} example {expected_path} must be pre-highlighted"
+        );
+    }
+
     assert!(
         filter_crates("DbPlugin", None, SdkCapabilityFilter::All)
             .iter()
             .any(|c| c.name == "vmux_db"),
         "search must match public API symbols"
+    );
+    assert!(
+        filter_crates("HttpRuntime", None, SdkCapabilityFilter::All)
+            .iter()
+            .any(|c| c.name == "vmux_http"),
+        "search must match public Resource symbols"
     );
     assert!(
         filter_crates(
@@ -605,6 +667,12 @@ fn sdk_crates_routes_round_trip_and_render_default_and_localized() {
     assert!(ui_crate_html.contains("data-sdk-crate-detail=\"vmux_ui\""));
     assert!(ui_crate_html.contains("href=\"/ui\""));
 
+    let time_html = render_router_path("/sdk/crates/vmux_time");
+    assert!(time_html.contains("data-sdk-crate-detail=\"vmux_time\""));
+    assert!(time_html.contains(Locale::EnUs.lookup("sdk-crates-api-resources")));
+    assert!(time_html.contains("Clock"));
+    assert!(time_html.contains("examples/primitives/deadline.rs"));
+
     let ja_detail_html = render_router_path("/ja/sdk/crates/vmux_db");
     assert!(ja_detail_html.contains(Locale::Ja.lookup("sdk-crates-install-title")));
     assert!(ja_detail_html.contains("href=\"/ja/sdk/crates/vmux_ecs\""));
@@ -640,6 +708,7 @@ fn sdk_crates_i18n_keys_have_full_15_locale_parity() {
                 "sdk-crates-search-placeholder",
                 "sdk-crates-empty-title",
                 "sdk-crates-deps-title",
+                "sdk-crates-api-resources",
                 "sdk-crates-example-title",
             ] {
                 assert_ne!(
