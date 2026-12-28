@@ -5,7 +5,6 @@ pub use component::{
     AgentRunTerminal, LiveTerminal, ProcessExited, PtyExited, RetainOnProcessExit, Terminal,
     TerminalUiStateUpdates,
 };
-pub use contract::TerminalContractPlugin;
 pub use paste_buffer::{
     BufferPickerOpenRequested, ChooseBufferRequest, DeleteBufferRequest, DeletePasteBufferRequest,
     ListBuffersRequest, MAX_PASTE_BUFFERS, PasteBuffer, PasteBufferContent,
@@ -30,10 +29,8 @@ mod blocking_run;
 pub(crate) mod cli;
 mod command;
 pub(crate) mod component;
-pub(crate) mod contract;
 mod daemon_send;
 mod directory;
-mod focus;
 mod highlight;
 pub(crate) mod host_quote;
 mod input_queue;

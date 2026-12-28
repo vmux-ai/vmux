@@ -1,35 +1,41 @@
-use crate::host::LayoutPointerCapture;
+use crate::host::{CommandBarRoute, LayoutPointerCapture};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::relationship::Relationship;
-use command_bar::CommandBarPresentationPlugin;
+use bevy_window::Window;
 pub(crate) use command_bar::CommandBarWindowedFrame;
-pub(crate) use frame::{AllCorners, FocusRing, PaneFrame, WindowedFrameRect};
+use command_bar::CommandBarWindowedSync;
+pub(crate) use frame::{
+    AllCorners, FocusRing, LayoutChildrenSet, NativeSurfaceSet, NativeSyncSet, PaneFrame,
+    RepaintSet, WindowedFrameRect,
+};
 use frame::{
-    HiddenWebviewSizing, RaisedWindowedFrame, RecordWindowedVisibility, SyncWindowedInteractivity,
+    CommandBarWindowedOpen, HiddenWebviewSizing, KeyboardTargetSet, RaisedWindowedFrame,
+    RecordWindowedVisibility, SyncWindowedInteractivity, WindowedBrowser, WindowedBrowserItem,
     WindowedFrameTracked, WindowedFrameVisible, WindowedInteractivity,
 };
 use layout::LayoutPresentationPlugin;
 pub(crate) use layout::WindowFrameQueries;
 use vmux_cef::prelude::{
-    BinIpcSurfaceGeneration, Browsers, HostWindow, WebviewSource, WebviewWindowed, set_agent_badge,
-    set_osr_hidden, set_osr_not_hidden, set_windowed_corner_cover, set_windowed_corner_radius,
+    Browsers, HostWindow, WebviewSource, WebviewWindowed, set_agent_badge, set_osr_hidden,
+    set_osr_not_hidden, set_windowed_corner_cover, set_windowed_corner_radius,
     set_windowed_focus_ring, set_windowed_frame, set_windowed_z_position,
 };
 use vmux_contract::bookmark::{BookmarkContextMenuActive, BookmarkTextInputActive};
-use vmux_contract::command_bar::CommandBarPanelActive;
+use vmux_contract::command_bar::{CommandBar, CommandBarNativeSize, CommandBarPanelActive};
 use vmux_contract::layout::stack::FocusedStack;
 use vmux_contract::layout::surface::{
-    Browser, LayoutCef, SurfaceBlocked, SurfacePaintReady, SurfacePresentationReady,
+    Browser, LayoutCef, SurfacePaintReady, SurfacePresentationReady,
 };
 use vmux_contract::layout::tab::Layer as PresentationLayer;
 use vmux_contract::layout::window::FocusedWindow;
 use vmux_contract::layout::{
-    LayoutHidden, LayoutSettings, NativeSelectionCommitted, PendingWebviewReveal, WindowBackground,
+    LayoutHidden, LayoutSettings, NativeSelectionCommitted, WindowBackground,
 };
-use vmux_contract::overlay::WindowOverlay;
+use vmux_contract::overlay::{OverlayShownInline, OverlayState, WindowOverlay};
+use vmux_ecs::KeyboardOwner;
 use vmux_ecs::page::PageReady;
-use vmux_flex::prelude::{ComputedNode, LayoutSystems, Visibility};
+use vmux_flex::prelude::{ComputedNode, LayoutSystems, Node, Visibility};
 use vmux_page::webview::{WindowedPageFrames, WindowedPageRectInput};
 
 mod command_bar;
@@ -45,7 +51,6 @@ impl Plugin for PresentPlugin {
             .add_plugins((
                 crate::layout_placement::LayoutPlacementPlugin,
                 LayoutPresentationPlugin,
-                CommandBarPresentationPlugin,
             ))
             .configure_sets(
                 PostUpdate,
@@ -84,6 +89,10 @@ impl Plugin for PresentPlugin {
                 (sync_windowed_frames, cleanup_untracked_windowed_frames)
                     .in_set(crate::BrowserSystemSet::SyncWindowedFrames),
             )
+            .add_systems(
+                PostUpdate,
+                sync_command_bar.in_set(crate::BrowserSystemSet::SyncWindowedCommandBar),
+            )
             .add_systems(PostUpdate, apply_repaint_nudge.in_set(RepaintSet))
             .add_systems(
                 PostUpdate,
@@ -113,30 +122,17 @@ impl Plugin for PresentPlugin {
                 WindowedPageFrames::default(),
             ));
         }
+        let world = app.world_mut();
+        if world
+            .query::<&CommandBarRoute>()
+            .iter(world)
+            .next()
+            .is_none()
+        {
+            world.spawn((Name::new("Command bar route"), CommandBarRoute::default()));
+        }
     }
 }
-
-#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub(super) struct KeyboardTargetSet;
-
-#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub(crate) enum NativeSyncSet {
-    Keyboard,
-    LayoutChildren,
-    WindowedFrames,
-}
-
-#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub(crate) enum NativeSurfaceSet {
-    Place,
-    Finalize,
-}
-
-#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub(crate) struct RepaintSet;
-
-#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub(crate) struct LayoutChildrenSet;
 
 type LayoutKeyboardCapture = Or<(
     With<BookmarkTextInputActive>,
@@ -145,32 +141,6 @@ type LayoutKeyboardCapture = Or<(
 )>;
 
 pub(crate) type LayoutKeyboardHost = (With<LayoutCef>, LayoutKeyboardCapture);
-
-impl From<(&WindowedBrowserItem<'_, '_>, bool)> for SyncWindowedInteractivity {
-    fn from((item, interactive): (&WindowedBrowserItem<'_, '_>, bool)) -> Self {
-        Self {
-            entity: item.entity,
-            current: item.interactivity.copied(),
-            generation: item.generation.map_or(0, |generation| generation.0),
-            interactive,
-        }
-    }
-}
-
-impl From<(&WindowedBrowserItem<'_, '_>, bool, bool, bool)> for RecordWindowedVisibility {
-    fn from(
-        (item, shown, was_raised, clear_frame): (&WindowedBrowserItem<'_, '_>, bool, bool, bool),
-    ) -> Self {
-        Self {
-            entity: item.entity,
-            shown,
-            was_visible: item.was_visible,
-            was_raised,
-            was_tracked: item.was_tracked,
-            clear_frame,
-        }
-    }
-}
 
 #[derive(bevy_ecs::system::SystemParam)]
 struct VisibleWindowedFrameApplier<'w, 's> {
@@ -278,27 +248,6 @@ impl VisibleWindowedFrameApplier<'_, '_> {
             visible_frames.push(frame);
         }
     }
-}
-
-#[derive(bevy_ecs::query::QueryData)]
-struct WindowedBrowser {
-    entity: Entity,
-    computed: &'static ComputedNode,
-    child_of: &'static ChildOf,
-    visibility: Option<&'static Visibility>,
-    pending_reveal: Has<PendingWebviewReveal>,
-    surface_blocked: Has<SurfaceBlocked>,
-    transitioning: Has<vmux_ecs::PageTransition>,
-    ready: Has<PageReady>,
-    paint_ready: Has<SurfacePaintReady>,
-    presentation_ready: Has<SurfacePresentationReady>,
-    hosted: Has<crate::HostedPageLifecycle>,
-    raised: Option<&'static RaisedWindowedFrame>,
-    interactivity: Option<&'static WindowedInteractivity>,
-    was_visible: Has<WindowedFrameVisible>,
-    was_tracked: Has<WindowedFrameTracked>,
-    generation: Option<&'static BinIpcSurfaceGeneration>,
-    page_meta: Option<&'static vmux_ecs::PageMetadata>,
 }
 
 fn sync_windowed_frames(
@@ -467,6 +416,90 @@ fn show_infrastructure(
             set_osr_not_hidden(&browsers, &entity);
         }
     }
+}
+
+fn sync_command_bar(
+    mut sync: CommandBarWindowedSync,
+    modal_q: Query<
+        (
+            Entity,
+            &Node,
+            &Visibility,
+            Has<KeyboardOwner>,
+            Has<WebviewWindowed>,
+            Has<OverlayShownInline>,
+            Has<CommandBarWindowedOpen>,
+            Option<&HostWindow>,
+            Option<&CommandBarNativeSize>,
+        ),
+        (With<WindowOverlay>, With<CommandBar>),
+    >,
+    native_size_changed: Query<(), Changed<CommandBarNativeSize>>,
+    windows: Query<&Window>,
+    focused_window: FocusedWindow,
+) {
+    let Ok((
+        entity,
+        node,
+        visibility,
+        has_keyboard_target,
+        is_windowed,
+        shown_inline,
+        was_open,
+        host_window,
+        native_size,
+    )) = modal_q.single()
+    else {
+        sync.publish_route(false, None, 1.0);
+        return;
+    };
+    let state = OverlayState::resolve(node.display, *visibility, has_keyboard_target, shown_inline);
+    let (open, owns_input) = (state.is_shown(), !shown_inline && state.owns_input());
+    let render_hidden =
+        !shown_inline && CommandBarWindowedFrame::should_render_hidden(node.display, *visibility);
+    if shown_inline || (!open && !render_hidden) {
+        sync.publish_route(owns_input, None, 1.0);
+        if is_windowed {
+            sync.browsers.set_windowed_focus(&entity, false);
+            sync.browsers.set_windowed_hidden(&entity, true);
+        }
+        sync.set_open(entity, was_open, false);
+        return;
+    }
+    if !sync.browsers.has_browser(entity) {
+        sync.publish_route(owns_input, None, 1.0);
+        return;
+    }
+    let window_entity = host_window.map(|h| h.0).or(focused_window.entity());
+    let Some(window) = window_entity.and_then(|entity| windows.get(entity).ok()) else {
+        sync.publish_route(owns_input, None, 1.0);
+        if is_windowed {
+            sync.browsers.set_windowed_hidden(&entity, true);
+        }
+        return;
+    };
+    let scale = window.resolution.scale_factor();
+    if !is_windowed {
+        let frame = open
+            .then_some(native_size)
+            .flatten()
+            .map(|s| CommandBarWindowedFrame {
+                left_px: s.shell_left * scale,
+                top_px: s.shell_top * scale,
+                width_px: s.shell_width * scale,
+                height_px: s.shell_height * scale,
+            });
+        sync.publish_route(owns_input, frame, scale);
+        sync.set_open(entity, was_open, open);
+        return;
+    }
+    let flags = (
+        owns_input,
+        render_hidden,
+        was_open,
+        native_size_changed.contains(entity),
+    );
+    sync.sync_view(entity, window, scale, flags, native_size);
 }
 
 #[cfg(test)]

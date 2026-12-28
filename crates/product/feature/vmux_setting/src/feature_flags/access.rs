@@ -1,23 +1,10 @@
-use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 
 use super::host::client::Endpoint;
 use vmux_ecs::Revision;
 use vmux_flag::Now;
-use vmux_flag::http::{AdminEndpointSchema, Credential, CredentialSource};
-use vmux_job::JobSet;
-
-pub(crate) struct AdministrationAccessPlugin;
-
-impl Plugin for AdministrationAccessPlugin {
-    fn build(&self, app: &mut App) {
-        app.add_systems(
-            Update,
-            bind.after(vmux_flag::Set::Clock).before(JobSet::Apply),
-        );
-    }
-}
+use vmux_flag::http::{Credential, CredentialSource};
 
 #[derive(SystemParam)]
 pub(crate) struct Access<'w, 's> {
@@ -67,35 +54,5 @@ impl Access<'_, '_> {
 
     pub(crate) fn current(&self, provider: Entity, endpoint: &Endpoint) -> bool {
         self.credential(provider, endpoint).is_ok()
-    }
-}
-
-fn bind(
-    endpoints: Query<(Entity, &Endpoint, Option<&CredentialSource>)>,
-    credentials: Query<(&Credential, &Revision)>,
-    now: Query<&Now>,
-    mut commands: Commands,
-) {
-    let now = now.single().map_or(0, |now| now.0);
-    for (provider, endpoint, source) in &endpoints {
-        let mut current = None;
-        if let Some(source) = source
-            && let Ok((credential, revision)) = credentials.get(source.0)
-            && credential.as_ref().environment == endpoint.environment
-            && credential.as_ref().expires_at > now
-        {
-            current = Some((source.0, revision.0));
-        }
-        if endpoint.source == current {
-            continue;
-        }
-        let mut next = if current.is_some() {
-            Endpoint::try_from(AdminEndpointSchema(endpoint.clone(), 2))
-                .expect("supported administration schema")
-        } else {
-            endpoint.clone()
-        };
-        next.source = current;
-        commands.entity(provider).insert(next);
     }
 }

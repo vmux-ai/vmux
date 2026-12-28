@@ -6,12 +6,13 @@ use bevy_ecs::system::SystemParam;
 use vmux_ecs::{OperationBundle, Revision, UiIpcEventPlugin, UiStatePlugin};
 use vmux_job::JobSet;
 
-use super::access::AdministrationAccessPlugin;
 use super::administration::{AuditPage, Capabilities, Publication, Publish, Rollback, Snapshot};
 use super::state::*;
 use client::{Endpoint, EndpointSummary};
 use vmux_feature::manifest::FeatureManifest;
+use vmux_flag::Now;
 use vmux_flag::flag::Configuration;
+use vmux_flag::http::{AdminEndpointSchema, Credential, CredentialSource};
 
 pub(crate) mod client;
 mod drafts;
@@ -29,7 +30,6 @@ impl Plugin for FeatureHostPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
             overrides::OverridesPlugin,
-            AdministrationAccessPlugin,
             client::ClientPlugin,
             UiStatePlugin::<FeaturesUiState>::default(),
             UiIpcEventPlugin::<(
@@ -66,7 +66,13 @@ impl Plugin for FeatureHostPlugin {
             history::HistoryPlugin,
             receipts::ReceiptsPlugin,
             projection::ProjectionPlugin,
-        ));
+        ))
+        .add_systems(
+            Update,
+            bind_access
+                .after(vmux_flag::Set::Clock)
+                .before(JobSet::Apply),
+        );
     }
 
     fn finish(&self, app: &mut App) {
@@ -308,5 +314,37 @@ impl Declarations<'_, '_> {
             }
         }
         values
+    }
+}
+
+fn bind_access(
+    endpoints: Query<(Entity, &Endpoint, Option<&CredentialSource>)>,
+    credentials: Query<(&Credential, &Revision)>,
+    now: Query<&Now>,
+    mut commands: Commands,
+) {
+    let now = now.single().map_or(0, |now| now.0);
+    for (provider, endpoint, source) in &endpoints {
+        let mut current = None;
+        if let Some(source) = source
+            && let Ok((credential, revision)) = credentials.get(source.0)
+            && credential.as_ref().environment == endpoint.environment
+            && credential.as_ref().expires_at > now
+        {
+            current = Some((source.0, revision.0));
+        }
+        if endpoint.source == current {
+            continue;
+        }
+        let mut next = if current.is_some() {
+            let Ok(upgraded) = Endpoint::try_from(AdminEndpointSchema(endpoint.clone(), 2)) else {
+                continue;
+            };
+            upgraded
+        } else {
+            endpoint.clone()
+        };
+        next.source = current;
+        commands.entity(provider).insert(next);
     }
 }

@@ -6,8 +6,8 @@ use vmux_query::{
     ApplyOptimisticRequest, CacheTagInvalidated, CacheTagRegistry, CommitOptimisticRequest,
     ConnectivityState, EnqueueMutationRequest, FlushMutation, InvalidateTagRequest,
     OfflineMutationQueue, OfflineQueueOverflow, OfflineQueuePlugin, OptimisticCommitted,
-    OptimisticMutationPlugin, OptimisticRolledBack, OptimisticState, RollbackOptimisticRequest,
-    TagInvalidationPlugin,
+    OptimisticMutationPlugin, OptimisticRolledBack, OptimisticState, QueryRuntimePlugin,
+    RollbackOptimisticRequest,
 };
 
 #[derive(Resource)]
@@ -28,7 +28,7 @@ fn collect<M: Message + Clone>(mut reader: MessageReader<M>, mut out: ResMut<Rec
 #[test]
 fn tag_invalidation_increments_monotonic_generations_across_tags_and_registries() {
     let mut app = App::new();
-    app.add_plugins(TagInvalidationPlugin)
+    app.add_plugins(QueryRuntimePlugin)
         .init_resource::<Recorded<CacheTagInvalidated>>()
         .add_systems(PostUpdate, collect::<CacheTagInvalidated>);
 

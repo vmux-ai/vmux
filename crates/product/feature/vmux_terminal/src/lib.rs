@@ -19,14 +19,13 @@ pub use host::{
     PasteBufferRequest, PasteBufferStack, PendingServiceCreate, PipePaneRequest, PipePaneState,
     PlacementMode, ProcessExited, ProcessExitedEvent, PtyExited, PushPasteBuffer,
     ReattachedTerminalBundle, RestartPty, RetainOnProcessExit, RunShellRequest,
-    SavedTerminalProcess, ShellMode, Terminal, TerminalBundle, TerminalContractPlugin,
-    TerminalFontSizeChange, TerminalFontSizeCommand, TerminalGridSize, TerminalPlugin,
-    TerminalReinputRequest, TerminalRequestPlugin, TerminalRestartRequest, TerminalSendRequest,
-    TerminalStackSpawnRequest, TerminalStackSpawnSet, TerminalThemePlugin, TerminalToolPlugin,
-    TerminalUiStateUpdates,
+    SavedTerminalProcess, ShellMode, Terminal, TerminalBundle, TerminalFontSizeChange,
+    TerminalFontSizeCommand, TerminalGridSize, TerminalPlugin, TerminalReinputRequest,
+    TerminalRequestPlugin, TerminalRestartRequest, TerminalSendRequest, TerminalStackSpawnRequest,
+    TerminalStackSpawnSet, TerminalThemePlugin, TerminalToolPlugin, TerminalUiStateUpdates,
 };
 #[cfg(feature = "host")]
-pub(crate) use host::{contract, launch, pid, plugin, process_monitor, snapshot, theme};
+pub(crate) use host::{launch, pid, plugin, process_monitor, snapshot, theme};
 #[cfg(feature = "host")]
 pub use settings::{TerminalSettings, TerminalSettingsPlugin, TerminalTheme};
 #[cfg(feature = "host")]

@@ -23,7 +23,7 @@ use super::super::{
 };
 use super::{NativeSpawns, PlacementFixture, test_settings};
 use crate::launch::TerminalLaunch;
-use crate::{Terminal, TerminalContractPlugin, TerminalReinputRequest, TerminalStackSpawnRequest};
+use crate::{Terminal, TerminalReinputRequest, TerminalStackSpawnRequest};
 use vmux_test::{TestDriver, TestTempDir};
 
 #[test]
@@ -509,10 +509,8 @@ fn explicit_run_terminal_errors_distinguish_missing_page_and_launch() {
 fn existing_agent_run_terminal_routes_input_through_terminal_queue() {
     let process_id = ProcessId::new();
     let mut app = App::new();
-    app.add_plugins((
-        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
-        TerminalContractPlugin,
-    ));
+    app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
+        .add_message::<TerminalReinputRequest>();
     let launch = TerminalLaunch {
         command: "/usr/local/bin/fish".to_string(),
         args: vec![],

@@ -17,9 +17,7 @@ use super::{
     PageDocRevision, PageEvalCompleted, PageEvalDispatch, PageNetworkRecorded, PageScriptDispatch,
     PageSnapshotCompleted, PageSnapshotDispatch, WebviewAutomationPlugin,
 };
-use crate::page_console::PageConsolePlugin;
 use crate::page_eval::PageEvalPlugin;
-use crate::page_network::PageNetworkPlugin;
 use crate::page_wait::PageWaitPlugin;
 use crate::scroll::{ScrollPlugin, SensitivePaneMask};
 use crate::snapshot::{LastSnapshotRefs, SnapshotPlugin};
@@ -162,10 +160,16 @@ fn automation_app() -> (App, Entity) {
         SnapshotPlugin,
         ScrollPlugin,
         PageWaitPlugin,
-        PageConsolePlugin,
-        PageNetworkPlugin,
         PageEvalPlugin,
     ))
+    .add_message::<BrowserConsoleMessagesRequest>()
+    .add_message::<ConsoleMessagesReply>()
+    .add_message::<BrowserNetworkRequestsRequest>()
+    .add_message::<NetworkRequestsReply>()
+    .add_systems(
+        PostUpdate,
+        (super::query_console, super::query_network).in_set(PageAutomationSet::Complete),
+    )
     .add_message::<crate::WebviewLoadCompleted>()
     .add_message::<vmux_transport::ServiceRequest>()
     .insert_resource(vmux_ecs::time::Clock::fake(0));

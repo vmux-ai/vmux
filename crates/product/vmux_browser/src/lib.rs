@@ -95,13 +95,9 @@ mod page_backend;
 #[cfg(feature = "host")]
 mod page_backend_cef;
 #[cfg(feature = "host")]
-mod page_console;
-#[cfg(feature = "host")]
 mod page_eval;
 #[cfg(feature = "host")]
 mod page_life;
-#[cfg(feature = "host")]
-mod page_network;
 #[cfg(feature = "host")]
 mod page_read;
 #[cfg(feature = "host")]

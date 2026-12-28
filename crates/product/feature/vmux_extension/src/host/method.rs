@@ -4,7 +4,7 @@ use serde_json::Value;
 
 use crate::protocol::{ApiRequest, ExtensionApiError};
 
-use super::access::AccessSet;
+use super::AccessSet;
 use super::bridge::BridgeAuthorization;
 use super::capability::CapabilityMatrix;
 pub use super::method_plugin::ExtensionMethodPlugin;
