@@ -18,8 +18,8 @@ pub use net::{
     PeerConnectRequested, PeerListSynced, PeerPathDegraded, PeerPresence, PeerPublicKey,
     PeerRevokeRequested, PeerRevoked, ProbeOutcome, ProbeSampleRecorded, ProbeState, RawLinkEvent,
     RegionRtt, RelayProbeRecorded, RelayRegion, RelayRegionId, ReprobeRequested, Revoked,
-    RttSample, SwitchCooldown, SyncedCandidateDescriptor, SyncedPeerDescriptor, Tcp443Frame,
-    Tcp443FrameError, TrustedDevice,
+    RttSample, SwitchCooldown, SyncedCandidateDescriptor, SyncedDeviceDescriptor,
+    SyncedPeerDescriptor, Tcp443Frame, Tcp443FrameError, TrustedDevice,
 };
 pub use pairing::{PairingDeepLink, PairingLink, PairingLinkError, PairingWebUrl};
 pub use quic::{
