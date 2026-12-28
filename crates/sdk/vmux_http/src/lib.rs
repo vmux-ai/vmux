@@ -28,6 +28,11 @@ pub use seo::{
     PageSeoMetadata, RobotsPolicy, RobotsTxt, SeoPlugin, SeoSet, SitemapEntry, SitemapXml,
 };
 use server::ServerLauncher;
+pub use ssg::{
+    AssetEntry, AssetInput, AssetManifest, AssetManifestLookup, HtmlDocumentInput, IslandHydration,
+    IslandMarker, PrerenderCompleted, PrerenderHtml, PrerenderRequest, PrerenderRoute,
+    PrerenderedDocument, RenderedIsland, SsgPlugin, SsgSet,
+};
 use tokio::runtime::Handle;
 use tokio::sync::watch;
 #[cfg(feature = "ui-bridge")]
@@ -46,6 +51,7 @@ mod message;
 pub mod middleware;
 pub mod seo;
 mod server;
+pub mod ssg;
 #[cfg(test)]
 mod tests;
 #[cfg(feature = "ui-bridge")]
