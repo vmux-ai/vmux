@@ -1,9 +1,14 @@
 use crate::{
-    LayoutStartupSet, TabLayoutSpawnContent, TabLayoutSpawnRequest,
+    LauncherDismissRequest, LayoutStartupSet, TabLayoutSpawnContent, TabLayoutSpawnRequest,
+    event::PANE_GAP_PX,
+    pane::{Pane, PaneBundle, PaneSplit, PaneSplitDirection, PaneSplitGaps},
     platform::DEFAULT_WINDOW_BACKGROUND,
+    presentation::Transition,
     settings::LayoutSettings,
     side_sheet::{SideSheet, SideSheetPosition},
-    tab::Tab,
+    space::Space,
+    stack::{OpenStartupPageSet, StackBundle},
+    tab::{Tab, TabBundle},
 };
 use bevy_app::prelude::*;
 use bevy_asset::{Asset, Assets};
@@ -16,7 +21,7 @@ use bevy_window::{PrimaryWindow, Window};
 use bevy_winit::WINIT_WINDOWS;
 pub use shell::NewWindowWorkspace;
 use shell::WindowShellPlugin;
-pub(crate) use spawn::{LayoutSpawnPlugin, TabLayoutSpawnSet};
+pub(crate) use spawn::TabLayoutSpawnSet;
 use vmux_cef::prelude::*;
 pub use vmux_contract::layout::window::{
     FocusedWindow, Main, MainColumn, VmuxWindow, WindowGeometry, WindowHierarchy, WindowHost,
@@ -26,7 +31,8 @@ pub use vmux_contract::layout::{
     WINDOW_BACKGROUND_DARK_SRGB, WINDOW_BACKGROUND_LIGHT_SRGB, WindowBackground,
 };
 use vmux_contract::store::WorkspaceStoredPlugin;
-use vmux_ecs::Active;
+use vmux_contract::{EffectiveStartupUrl, PendingPrompt};
+use vmux_ecs::{Active, CreatedAt, LastActivatedAt, PageOpenRequest, PageOpenSet, PageOpenTarget};
 #[cfg(test)]
 use vmux_feature::manifest::FeaturePlugin;
 use vmux_flex::prelude::*;
@@ -45,7 +51,6 @@ impl Plugin for WindowLayoutPlugin {
         #[cfg(test)]
         app.add_plugins(FeaturePlugin::new(crate::Feature::MANIFEST));
         app.add_plugins((
-            LayoutSpawnPlugin,
             WindowShellPlugin,
             vmux_feature::command::CommandMessagePlugin {
                 registrations: &[
@@ -56,6 +61,9 @@ impl Plugin for WindowLayoutPlugin {
                 ],
             },
         ))
+        .add_message::<LauncherDismissRequest>()
+        .add_message::<TabLayoutSpawnRequest>()
+        .add_message::<PageOpenRequest>()
         .add_message::<MinimizeWindowRequest>()
         .add_message::<NewWindowRequest>()
         .add_message::<CloseFocusedWindowRequest>()
@@ -81,7 +89,7 @@ impl Plugin for WindowLayoutPlugin {
             Startup,
             fit_to_screen
                 .in_set(LayoutStartupSet::Post)
-                .after(crate::stack::OpenStartupPageSet),
+                .after(OpenStartupPageSet),
         )
         .add_systems(
             PostUpdate,
@@ -90,6 +98,15 @@ impl Plugin for WindowLayoutPlugin {
         .add_systems(
             Update,
             (focused, ApplyDeferred).chain().in_set(WindowFocusSet),
+        )
+        .add_systems(
+            Update,
+            spawn
+                .in_set(TabLayoutSpawnSet)
+                .after(LayoutRequestSet::Handle)
+                .after(WindowShellSet)
+                .before(OpenStartupPageSet)
+                .before(PageOpenSet::ResolveTarget),
         )
         .add_observer(sync_host_on_insert)
         .add_observer(clear_host_on_remove)
@@ -345,11 +362,7 @@ fn gap(
             })
             .map(|tab| layout_focus.leaves(tab).len())
             .unwrap_or(0);
-        let target = if pane_count > 1 {
-            crate::event::PANE_GAP_PX
-        } else {
-            0.0
-        };
+        let target = if pane_count > 1 { PANE_GAP_PX } else { 0.0 };
         let current = match node.row_gap {
             Val::Px(v) => v,
             _ => f32::NAN,
@@ -378,5 +391,101 @@ fn fit_to_screen(
         }
         transform.translation = translation;
         transform.scale = scale;
+    }
+}
+
+fn spawn(
+    mut reader: PopulatedMessageReader<TabLayoutSpawnRequest>,
+    mut page_open_requests: MessageWriter<PageOpenRequest>,
+    spaces: Query<&EffectiveStartupUrl, With<Space>>,
+    active_tabs: Query<(Entity, &ChildOf), (With<Tab>, With<Active>)>,
+    transitions: Query<&Transition>,
+    settings: Query<&LayoutSettings>,
+    mut commands: Commands,
+) {
+    let gap_px = settings.iter().next().map_or(PANE_GAP_PX, |s| s.pane.gap);
+    let gap = PaneSplitGaps::from((PaneSplitDirection::Row, gap_px));
+    let split_node = Node {
+        flex_grow: 1.0,
+        flex_basis: Val::Px(0.0),
+        min_height: Val::Px(0.0),
+        column_gap: gap.column_gap,
+        row_gap: gap.row_gap,
+        ..Default::default()
+    };
+    for request in reader.read() {
+        let Ok(startup_url) = spaces.get(request.space) else {
+            continue;
+        };
+        let startup_dir = request
+            .startup_dir
+            .as_deref()
+            .and_then(|d| d.canonicalize().ok().filter(|p| p.is_dir()))
+            .and_then(|d| d.to_str().map(str::to_string));
+        let now = CreatedAt::now();
+        let activated = if request.focus {
+            LastActivatedAt::now()
+        } else {
+            LastActivatedAt(0)
+        };
+        let tab = Tab {
+            name: request.name.clone().unwrap_or_default(),
+            startup_dir,
+        };
+        let tab_e = commands
+            .spawn((TabBundle::default(), activated, now, ChildOf(request.space)))
+            .insert(tab)
+            .id();
+        let split_root = commands
+            .spawn((
+                Pane,
+                PaneSplit {
+                    direction: PaneSplitDirection::Row,
+                },
+                HostWindow(request.primary_window),
+                WindowHost(request.primary_window),
+                Transform::default(),
+                split_node.clone(),
+                ChildOf(tab_e),
+            ))
+            .id();
+        let leaf = commands
+            .spawn((PaneBundle::default(), activated, ChildOf(split_root)))
+            .id();
+        let stack = commands
+            .spawn((StackBundle::default(), activated, now, ChildOf(leaf)))
+            .id();
+        if let Some(retired) = request.retire_tab {
+            let (mut visible, mut visited) = (retired, Vec::new());
+            while !visited.contains(&visible) && visited.len() < 32 {
+                visited.push(visible);
+                let Ok(t) = transitions.get(visible) else {
+                    break;
+                };
+                visible = t.outgoing;
+            }
+            let transition = Transition::from((visible, retired, transitions.get(retired).ok()));
+            commands.entity(tab_e).insert(transition);
+        } else if request.focus
+            && let Some((prev, _)) = active_tabs
+                .iter()
+                .find(|(_, p)| p.parent() == request.space)
+        {
+            commands.entity(tab_e).insert(Transition::from(prev));
+        }
+        if let Some(prompt) = &request.content.pending_prompt {
+            commands.entity(stack).insert(PendingPrompt(prompt.clone()));
+        }
+        let url = request
+            .content
+            .url
+            .as_ref()
+            .unwrap_or(&startup_url.0)
+            .clone();
+        page_open_requests.write(PageOpenRequest {
+            target: PageOpenTarget::Stack(stack),
+            url,
+            request_id: None,
+        });
     }
 }

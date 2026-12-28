@@ -1,6 +1,7 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::RunSystemOnce;
+use vmux_contract::layout::LayoutContractPlugin;
 use vmux_ecs::LastActivatedAt;
 use vmux_ecs::{Active, PageOpenRequest, PageOpenTarget};
 use vmux_feature::command::CommandInvocation;
@@ -31,7 +32,7 @@ impl StackNavigationFixture {
             (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
             vmux_ecs::PrimitivesPlugin,
             vmux_feature::command::CommandRuntimePlugin,
-            crate::contract::LayoutContractPlugin,
+            LayoutContractPlugin,
             crate::host::command::LayoutRequestPlugin,
             crate::space::SpaceLayoutPlugin,
             StackPlugin,

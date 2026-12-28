@@ -10,6 +10,14 @@ use vmux_feature::command::CommandBarDismiss;
 use header::HeaderCommandPlugin;
 use side_sheet::SideSheetCommandPlugin;
 
+use crate::event::{
+    HeaderAddressFocusRequest, HeaderBackRequest, HeaderForwardRequest,
+    HeaderPrivacyMaskToggleRequest, HeaderReloadRequest, HeaderStopRequest, RemoteCopyEvent,
+    RemotePairingDismissRequest, RemotePairingShowRequest, RemoteRequest, RemoteRevokeRequest,
+    SideSheetProjectOpenRequest, SideSheetProjectPageOpenRequest, SideSheetResizeEvent,
+    SideSheetSectionRequest, SideSheetStackActivateRequest, SideSheetStackCloseRequest,
+    SideSheetStackCreateRequest,
+};
 use crate::{
     pane::LeafPane,
     stack::{CloseStackReason, CloseStackRequest, Stack},
@@ -45,6 +53,28 @@ impl Plugin for LayoutRequestPlugin {
             HeaderCommandPlugin,
             SideSheetCommandPlugin,
             vmux_ecs::UiIpcEventPlugin::<(SwitchTabRequest,)>::default(),
+            vmux_ecs::UiIpcEventPlugin::<(
+                HeaderBackRequest,
+                HeaderForwardRequest,
+                HeaderReloadRequest,
+                HeaderStopRequest,
+                HeaderAddressFocusRequest,
+                HeaderPrivacyMaskToggleRequest,
+                SideSheetStackActivateRequest,
+                SideSheetStackCloseRequest,
+                SideSheetStackCreateRequest,
+                SideSheetProjectOpenRequest,
+                SideSheetProjectPageOpenRequest,
+            )>::default(),
+            vmux_ecs::UiIpcEventPlugin::<(
+                SideSheetSectionRequest,
+                SideSheetResizeEvent,
+                RemoteRequest,
+                RemotePairingShowRequest,
+                RemotePairingDismissRequest,
+                RemoteCopyEvent,
+                RemoteRevokeRequest,
+            )>::default(),
         ))
         .add_observer(switch_tab);
     }

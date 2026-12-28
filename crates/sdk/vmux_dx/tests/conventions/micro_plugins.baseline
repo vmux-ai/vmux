@@ -1,13 +1,3 @@
-crates/product/feature/vmux_layout/src/host/archive/restore/allocation.rs|AllocationPlugin
-crates/product/feature/vmux_layout/src/host/contract.rs|LayoutContractPlugin
-crates/product/feature/vmux_layout/src/host/pane/arrangement.rs|ArrangementPlugin
-crates/product/feature/vmux_layout/src/host/pane/resize/command.rs|CommandResizePlugin
-crates/product/feature/vmux_layout/src/host/state_source/bookmarks.rs|BookmarksPlugin
-crates/product/feature/vmux_layout/src/host/state_source/panes.rs|PanesPlugin
-crates/product/feature/vmux_layout/src/host/state_source/stacks.rs|StacksPlugin
-crates/product/feature/vmux_layout/src/host/state_source/tabs.rs|TabsPlugin
-crates/product/feature/vmux_layout/src/host/warm_page/open.rs|OpenPlugin
-crates/product/feature/vmux_layout/src/host/window/spawn.rs|LayoutSpawnPlugin
 crates/product/vmux_contract/src/layout/contract.rs|LayoutContractPlugin
 crates/product/vmux_contract/src/store_schedule.rs|StoreSchedulePlugin
 crates/sdk/vmux_capture/src/demo.rs|DemoChapterPlugin

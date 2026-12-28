@@ -1,30 +1,19 @@
 use std::collections::{HashMap, HashSet};
 
-use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use vmux_contract::notify::{AgentDoneUnseen, TerminalAlertUnseen};
 use vmux_ecs::LastActivatedAt;
-use vmux_ecs::{PageIdentity, PageMetadata, UiStateWrite};
+use vmux_ecs::{PageIdentity, PageMetadata};
 
 use crate::cef::Browser;
-use crate::event::{TabListState, TabRow};
+use crate::event::TabRow;
 use crate::hosted_page::StackSurface;
 use crate::presentation::Retiring;
-use crate::projection::LayoutUiProjectionSet;
 use crate::stack::{ActiveTabParam, LayoutFocus, LiveStack, Stack};
-use crate::state::LayoutUiState;
 use crate::tab::{Tab, TabCustomName, TabHierarchy};
 
-use super::{LayoutProjection, PagePresentation};
-
-pub(super) struct TabsPlugin;
-
-impl Plugin for TabsPlugin {
-    fn build(&self, app: &mut App) {
-        app.add_systems(PostUpdate, push.in_set(LayoutUiProjectionSet::Source));
-    }
-}
+use super::PagePresentation;
 
 #[derive(SystemParam)]
 pub struct TabProjectionData<'w, 's> {
@@ -154,24 +143,10 @@ impl TabProjectionData<'_, '_> {
     }
 }
 
-fn push(mut projection: LayoutProjection<TabListState>, tabs: TabProjectionData) {
-    let Some(target) = projection.target() else {
-        return;
-    };
-    let cef_e = target.entity;
-    let payload = TabListState { tabs: tabs.rows() };
-    let body = ron::ser::to_string(&payload).unwrap_or_default();
-    if !projection.should_emit(target, body) {
-        return;
-    }
-    projection
-        .commands
-        .trigger(UiStateWrite::<LayoutUiState>::from_event(cef_e, &payload));
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bevy_app::prelude::App;
     use bevy_ecs::system::RunSystemOnce;
 
     use crate::pane::Pane;

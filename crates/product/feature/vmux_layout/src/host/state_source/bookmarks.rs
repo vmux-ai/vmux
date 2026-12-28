@@ -1,6 +1,5 @@
 use std::collections::HashSet;
 
-use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::relationship::Relationship;
 use bevy_ecs::system::SystemParam;
@@ -9,20 +8,7 @@ use vmux_api::bookmark::{
     SmartBookmarkFolder,
 };
 use vmux_contract::{Bookmark, BookmarkOrder, Folder, Pin};
-use vmux_ecs::{Collapsed, PageMetadata, UiStateWrite, Uuid};
-
-use crate::projection::{BookmarkProjection, LayoutUiProjectionSet};
-use crate::state::LayoutUiState;
-
-use super::LayoutProjection;
-
-pub(super) struct BookmarksPlugin;
-
-impl Plugin for BookmarksPlugin {
-    fn build(&self, app: &mut App) {
-        app.add_systems(PostUpdate, push.in_set(LayoutUiProjectionSet::Source));
-    }
-}
+use vmux_ecs::{Collapsed, PageMetadata, Uuid};
 
 #[derive(serde::Serialize, serde::Deserialize)]
 struct BookmarkFolders(Vec<BookmarkFolderChoice>);
@@ -80,7 +66,7 @@ impl BookmarkFolders {
 }
 
 #[derive(SystemParam)]
-struct BookmarkRows<'w, 's> {
+pub(super) struct BookmarkRows<'w, 's> {
     pins: Query<
         'w,
         's,
@@ -141,7 +127,7 @@ impl BookmarkRows<'_, '_> {
         }
     }
 
-    fn snapshot(&self) -> BookmarkStateEvent {
+    pub(super) fn snapshot(&self) -> BookmarkStateEvent {
         let mut pins = Vec::new();
         for (uuid, metadata, order, bookmarked) in &self.pins {
             pins.push((order.0, Self::row(uuid, metadata, bookmarked, true)));
@@ -204,25 +190,4 @@ impl BookmarkRows<'_, '_> {
             folders,
         }
     }
-}
-
-fn push(mut projection: LayoutProjection<BookmarkStateEvent>, rows: BookmarkRows) {
-    let Some(target) = projection.target() else {
-        return;
-    };
-    let payload = rows.snapshot();
-    let body = ron::ser::to_string(&payload).unwrap_or_default();
-    if !projection.should_emit(target, body) {
-        return;
-    }
-    projection
-        .commands
-        .entity(target.entity)
-        .insert(BookmarkProjection(payload.clone()));
-    projection
-        .commands
-        .trigger(UiStateWrite::<LayoutUiState>::from_event(
-            target.entity,
-            &payload,
-        ));
 }

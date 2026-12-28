@@ -25,7 +25,7 @@ fn closing_last_stack_keeps_tab_workspace_without_hiding_the_current_page() {
         StackPlugin,
         crate::archive::ArchivePlugin,
         crate::presentation::PresentationPlugin,
-        crate::window::LayoutSpawnPlugin,
+        crate::window::WindowLayoutPlugin,
     ))
     .add_message::<PageOpenRequest>()
     .add_message::<LauncherDismissRequest>();

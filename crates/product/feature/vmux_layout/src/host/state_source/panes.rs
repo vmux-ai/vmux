@@ -1,8 +1,7 @@
-use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use vmux_api::PageIcon;
-use vmux_ecs::{PageIdentity, PageMetadata, UiStateWrite};
+use vmux_ecs::{PageIdentity, PageMetadata};
 use vmux_git::DiffSource;
 
 use crate::Loading;
@@ -10,25 +9,15 @@ use crate::cef::Browser;
 use crate::event::{PaneNode, PaneTreeState, StackNode};
 use crate::hosted_page::StackSurface;
 use crate::pane::SideSheetCardCollapsed;
-use crate::projection::{LayoutUiProjectionSet, PaneTreeProjection};
 use crate::side_sheet::SideSheetSectionsExpanded;
 use crate::space::{Space, SpaceHierarchy};
 use crate::stack::{FocusedStack, LayoutFocus, LiveStack};
-use crate::state::LayoutUiState;
 use crate::tab::Tab;
 
-use super::{LayoutProjection, PagePresentation};
-
-pub(super) struct PanesPlugin;
-
-impl Plugin for PanesPlugin {
-    fn build(&self, app: &mut App) {
-        app.add_systems(PostUpdate, push.in_set(LayoutUiProjectionSet::Source));
-    }
-}
+use super::PagePresentation;
 
 #[derive(SystemParam)]
-struct PaneRows<'w, 's> {
+pub(super) struct PaneRows<'w, 's> {
     focus: FocusedStack<'w, 's>,
     layout: LayoutFocus<'w, 's>,
     tabs: Query<'w, 's, (), With<Tab>>,
@@ -54,7 +43,7 @@ struct PaneRows<'w, 's> {
 }
 
 impl PaneRows<'_, '_> {
-    fn snapshot(&self) -> Option<PaneTreeState> {
+    pub(super) fn snapshot(&self) -> Option<PaneTreeState> {
         let tab = self.focus.tab?;
         if !self.tabs.contains(tab) {
             return None;
@@ -141,27 +130,4 @@ impl PaneRows<'_, '_> {
             },
         }
     }
-}
-
-fn push(mut projection: LayoutProjection<PaneTreeState>, rows: PaneRows) {
-    let Some(target) = projection.target() else {
-        return;
-    };
-    let Some(payload) = rows.snapshot() else {
-        return;
-    };
-    let body = ron::ser::to_string(&payload).unwrap_or_default();
-    if !projection.should_emit(target, body) {
-        return;
-    }
-    projection
-        .commands
-        .entity(target.entity)
-        .insert(PaneTreeProjection(payload.clone()));
-    projection
-        .commands
-        .trigger(UiStateWrite::<LayoutUiState>::from_event(
-            target.entity,
-            &payload,
-        ));
 }

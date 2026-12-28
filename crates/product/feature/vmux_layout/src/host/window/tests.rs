@@ -158,8 +158,9 @@ fn scaffold_builds_tab_pane_stack_under_space() {
     let mut app = App::new();
     app.add_plugins((
         (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
-        LayoutSpawnPlugin,
+        WindowLayoutPlugin,
     ));
+    app.update();
     let space = app
         .world_mut()
         .spawn((
@@ -593,11 +594,8 @@ fn default_tab_opens_the_start_page() {
     let mut app = App::new();
     app.add_plugins((
         (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
-        LayoutSpawnPlugin,
-    ))
-    .add_message::<crate::LauncherDismissRequest>()
-    .add_message::<PageOpenRequest>()
-    .add_systems(Update, request_default.before(TabLayoutSpawnSet));
+        WindowLayoutPlugin,
+    ));
     app.world_mut().spawn(LayoutSettings {
         radius: 0.0,
         window: crate::settings::WindowSettings { padding: 0.0 },
@@ -638,11 +636,8 @@ fn default_tab_stores_workspace_directory() {
     let mut app = App::new();
     app.add_plugins((
         (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
-        LayoutSpawnPlugin,
-    ))
-    .add_message::<crate::LauncherDismissRequest>()
-    .add_message::<PageOpenRequest>()
-    .add_systems(Update, request_default.before(TabLayoutSpawnSet));
+        WindowLayoutPlugin,
+    ));
     app.world_mut().spawn(test_settings(0.0));
 
     app.world_mut().spawn(PrimaryWindow);
@@ -672,11 +667,8 @@ fn default_tab_without_configured_startup_dir_has_no_workspace() {
     let mut app = App::new();
     app.add_plugins((
         (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
-        LayoutSpawnPlugin,
-    ))
-    .add_message::<crate::LauncherDismissRequest>()
-    .add_message::<PageOpenRequest>()
-    .add_systems(Update, request_default.before(TabLayoutSpawnSet));
+        WindowLayoutPlugin,
+    ));
     app.world_mut().spawn(test_settings(0.0));
 
     app.world_mut().spawn(PrimaryWindow);
@@ -701,11 +693,10 @@ fn tab_request_with_missing_startup_dir_spawns_without_workspace() {
     let mut app = App::new();
     app.add_plugins((
         (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
-        LayoutSpawnPlugin,
-    ))
-    .add_message::<crate::LauncherDismissRequest>()
-    .add_message::<PageOpenRequest>();
+        WindowLayoutPlugin,
+    ));
     app.world_mut().spawn(test_settings(0.0));
+    app.update();
     let window = app.world_mut().spawn(PrimaryWindow).id();
     let main = app.world_mut().spawn(Main).id();
     let space = app
@@ -737,11 +728,10 @@ fn tab_request_keeps_space_active_when_request_was_created() {
     let mut app = App::new();
     app.add_plugins((
         (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
-        LayoutSpawnPlugin,
-    ))
-    .add_message::<crate::LauncherDismissRequest>()
-    .add_message::<PageOpenRequest>();
+        WindowLayoutPlugin,
+    ));
     app.world_mut().spawn(test_settings(0.0));
+    app.update();
     let window = app.world_mut().spawn(PrimaryWindow).id();
     let main = app.world_mut().spawn(Main).id();
     let requested_space = app
@@ -791,11 +781,8 @@ fn cold_start_seeds_exactly_one_default_tab() {
     let mut app = App::new();
     app.add_plugins((
         (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
-        LayoutSpawnPlugin,
-    ))
-    .add_message::<crate::LauncherDismissRequest>()
-    .add_message::<PageOpenRequest>()
-    .add_systems(Startup, request_default);
+        WindowLayoutPlugin,
+    ));
     app.world_mut().spawn(LayoutSettings {
         radius: 0.0,
         window: crate::settings::WindowSettings { padding: 0.0 },
@@ -832,11 +819,8 @@ fn default_tab_adopts_existing_space_when_none_active() {
     let mut app = App::new();
     app.add_plugins((
         (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
-        LayoutSpawnPlugin,
-    ))
-    .add_message::<crate::LauncherDismissRequest>()
-    .add_message::<PageOpenRequest>()
-    .add_systems(Startup, request_default);
+        WindowLayoutPlugin,
+    ));
     app.world_mut().spawn(LayoutSettings {
         radius: 0.0,
         window: crate::settings::WindowSettings { padding: 0.0 },

@@ -238,7 +238,7 @@ fn build_app() -> App {
     let mut app = App::new();
     app.add_plugins((
         (TaskPoolPlugin::default(), TimePlugin),
-        crate::window::LayoutSpawnPlugin,
+        crate::window::WindowLayoutPlugin,
     ))
     .add_message::<OpenRequest>()
     .add_message::<CreateRequest>()

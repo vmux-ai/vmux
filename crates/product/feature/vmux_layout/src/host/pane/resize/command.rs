@@ -1,25 +1,10 @@
-use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use bevy_ecs::relationship::Relationship;
 use bevy_ecs::system::SystemParam;
 use bevy_math::prelude::*;
-use vmux_api::open_target::PaneDirection;
 use vmux_flex::prelude::*;
 
-use super::super::{PaneSplit, PaneSplitDirection, ResizeRequest};
+use super::super::PaneSplitDirection;
 use super::{PaneSize, RESIZE_STEP};
-use crate::{
-    host::command::LayoutRequestSet,
-    stack::{ActiveTabParam, LayoutFocus},
-};
-
-pub(super) struct CommandResizePlugin;
-
-impl Plugin for CommandResizePlugin {
-    fn build(&self, app: &mut App) {
-        app.add_systems(Update, apply.in_set(LayoutRequestSet::Handle));
-    }
-}
 
 #[derive(SystemParam)]
 pub(super) struct PaneSizer<'w, 's> {
@@ -48,7 +33,7 @@ impl PaneSizer<'_, '_> {
         (pane, sibling)
     }
 
-    fn equalize(&mut self, children: &[Entity]) {
+    pub(super) fn equalize(&mut self, children: &[Entity]) {
         for child in children {
             if let Ok(mut node) = self.nodes.get_mut(*child) {
                 node.flex_grow = 1.0;
@@ -59,7 +44,7 @@ impl PaneSizer<'_, '_> {
         }
     }
 
-    fn resize_pair(
+    pub(super) fn resize_pair(
         &mut self,
         parent: Entity,
         child: Entity,
@@ -95,76 +80,6 @@ impl PaneSizer<'_, '_> {
         }
         if let Ok(mut size) = self.pane_sizes.get_mut(sibling) {
             size.flex_grow = sibling_grow;
-        }
-    }
-}
-
-fn apply(
-    mut reader: PopulatedMessageReader<ResizeRequest>,
-    active_tab: ActiveTabParam,
-    focus: LayoutFocus,
-    parents: Query<&ChildOf>,
-    splits: Query<&PaneSplit>,
-    all_children: Query<&Children>,
-    mut sizer: PaneSizer,
-) {
-    for request in reader.read() {
-        let (_, Some(active), _) = focus.resolve(active_tab.get()) else {
-            continue;
-        };
-
-        match request.direction {
-            None => {
-                if let Ok(parent) = parents.get(active).map(Relationship::get)
-                    && splits.contains(parent)
-                    && let Ok(children) = all_children.get(parent)
-                {
-                    let list: Vec<Entity> = children.iter().collect();
-                    sizer.equalize(&list);
-                }
-            }
-            Some(direction) => {
-                let axis = match direction {
-                    PaneDirection::Left | PaneDirection::Right => PaneSplitDirection::Row,
-                    PaneDirection::Top | PaneDirection::Bottom => PaneSplitDirection::Column,
-                };
-                let after = matches!(direction, PaneDirection::Right | PaneDirection::Bottom);
-                let mut child = active;
-                let mut parent = None;
-                for _ in 0..10 {
-                    let Ok(candidate) = parents.get(child).map(Relationship::get) else {
-                        break;
-                    };
-                    if splits
-                        .get(candidate)
-                        .is_ok_and(|split| split.direction == axis)
-                    {
-                        parent = Some(candidate);
-                        break;
-                    }
-                    child = candidate;
-                }
-                let Some(parent) = parent else {
-                    continue;
-                };
-                let Ok(siblings) = all_children.get(parent) else {
-                    continue;
-                };
-                let siblings: Vec<Entity> = siblings.iter().collect();
-                let Some(index) = siblings.iter().position(|entity| *entity == child) else {
-                    continue;
-                };
-                let sibling = if after {
-                    siblings.get(index + 1).copied()
-                } else {
-                    index
-                        .checked_sub(1)
-                        .and_then(|idx| siblings.get(idx).copied())
-                };
-                if let Some(sibling) = sibling {
-                    sizer.resize_pair(parent, child, sibling, axis);
-                }
-            }
         }
     }
 }

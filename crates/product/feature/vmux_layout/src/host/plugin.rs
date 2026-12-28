@@ -1,7 +1,7 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
+use vmux_contract::NewTabRequest;
 use vmux_contract::store::WorkspaceStoredPlugin;
-use vmux_ecs::UiIpcEventPlugin;
 use vmux_flex::prelude::*;
 
 use super::agent::LayoutAgentPlugin;
@@ -10,33 +10,32 @@ use super::command::LayoutRequestPlugin;
 use super::projection::LayoutUiProjectionPlugin;
 use super::state_source::LayoutStateSourcePlugin;
 use super::store::LayoutStorePlugin;
-use crate::active_pane::ActivePanePlugin;
+use crate::active_pane::{ActivatePane, ActivePanePlugin};
+use crate::apply::{
+    LayoutApplyCancelRequest, LayoutApplyRequest, LayoutApplyResponse, LayoutSnapshotRequest,
+    LayoutSnapshotResponse,
+};
 use crate::archive::ArchivePlugin;
 use crate::cef::LayoutCefPlugin;
-use crate::contract::LayoutContractPlugin;
-use crate::event::{
-    HeaderAddressFocusRequest, HeaderBackRequest, HeaderForwardRequest,
-    HeaderPrivacyMaskToggleRequest, HeaderReloadRequest, HeaderStopRequest, RemoteCopyEvent,
-    RemotePairingDismissRequest, RemotePairingShowRequest, RemoteRequest, RemoteRevokeRequest,
-    SideSheetProjectOpenRequest, SideSheetProjectPageOpenRequest, SideSheetResizeEvent,
-    SideSheetSectionRequest, SideSheetStackActivateRequest, SideSheetStackCloseRequest,
-    SideSheetStackCreateRequest,
-};
 use crate::host::webview_reveal::WebviewRevealPlugin;
 use crate::hosted_page::HostedPagePlugin;
 use crate::overlay::LayoutOverlayPlugin;
 use crate::page_context::PageContextPlugin;
-use crate::pane::PanePlugin;
+use crate::pane::{OpenBesideRequest, PanePlugin};
 use crate::presentation::PresentationPlugin;
 use crate::side_sheet::SideSheetLayoutPlugin;
 use crate::space::SpaceLayoutPlugin;
-use crate::stack::StackPlugin;
+use crate::stack::{CloseStackRequest, StackPlugin};
 use crate::tab::TabPlugin;
 use crate::toggle::TogglePlugin;
 use crate::warm_page::PrewarmPagesPlugin;
 use crate::window::WindowLayoutPlugin;
-use crate::worktree::WorktreePlugin;
-use crate::{Header, LayoutStartupSet, Open, TerminalLayoutSpawnRequest, apply, settings};
+use crate::worktree::{TabDirectoryObserved, WorktreePlugin};
+use crate::{
+    BrowserGoBackRequest, BrowserGoForwardRequest, BrowserNavigateRequest,
+    ContributedCommandChosen, Header, LauncherDismissRequest, LayoutStartupSet, Open,
+    OpenInNewStackRequest, TerminalLayoutSpawnRequest, apply, settings,
+};
 
 #[vmux_page::page]
 pub struct LayoutRuntimePlugin;
@@ -53,43 +52,34 @@ impl Plugin for LayoutRuntimePlugin {
         app.add_observer(on_header_open_added)
             .add_observer(on_header_open_removed)
             .add_systems(PreUpdate, (sync_annotation_space, sync_overlays))
+            .add_message::<LauncherDismissRequest>()
+            .add_message::<ActivatePane>()
+            .add_message::<BrowserGoBackRequest>()
+            .add_message::<BrowserGoForwardRequest>()
+            .add_message::<BrowserNavigateRequest>()
+            .add_message::<CloseStackRequest>()
+            .add_message::<ContributedCommandChosen>()
+            .add_message::<LayoutApplyCancelRequest>()
+            .add_message::<LayoutApplyRequest>()
+            .add_message::<LayoutApplyResponse>()
+            .add_message::<LayoutSnapshotRequest>()
+            .add_message::<LayoutSnapshotResponse>()
+            .add_message::<NewTabRequest>()
+            .add_message::<OpenBesideRequest>()
+            .add_message::<OpenInNewStackRequest>()
+            .add_message::<TabDirectoryObserved>()
+            .add_message::<TerminalLayoutSpawnRequest>()
+            .add_message::<vmux_ecs::PageOpenRequest>()
             .add_plugins((
-                LayoutContractPlugin,
                 LayoutCefPlugin,
                 LayoutRequestPlugin,
                 LayoutAgentPlugin,
                 vmux_ecs::feedback::FeedbackPlugin,
                 vmux_feature::settings::SettingsSectionPlugin::<settings::LayoutSettings>::default(
                 ),
-                UiIpcEventPlugin::<(
-                    HeaderBackRequest,
-                    HeaderForwardRequest,
-                    HeaderReloadRequest,
-                    HeaderStopRequest,
-                    HeaderAddressFocusRequest,
-                    HeaderPrivacyMaskToggleRequest,
-                    SideSheetStackActivateRequest,
-                    SideSheetStackCloseRequest,
-                    SideSheetStackCreateRequest,
-                    SideSheetProjectOpenRequest,
-                    SideSheetProjectPageOpenRequest,
-                )>::default(),
-                UiIpcEventPlugin::<(
-                    SideSheetSectionRequest,
-                    SideSheetResizeEvent,
-                    RemoteRequest,
-                    RemotePairingShowRequest,
-                    RemotePairingDismissRequest,
-                    RemoteCopyEvent,
-                    RemoteRevokeRequest,
-                )>::default(),
-            ))
-            .add_plugins((
                 WorkspaceStoredPlugin::<Open>::default(),
                 WorkspaceStoredPlugin::<crate::profile::Profile>::default(),
             ))
-            .add_message::<TerminalLayoutSpawnRequest>()
-            .add_message::<vmux_ecs::PageOpenRequest>()
             .configure_sets(
                 Startup,
                 (
