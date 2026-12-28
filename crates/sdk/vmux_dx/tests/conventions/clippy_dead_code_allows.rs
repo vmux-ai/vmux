@@ -13,10 +13,6 @@ use super::support::ast::{
     cfg_requires_test, expr_attrs, fn_arg_attrs, foreign_item_attrs, has_test_attr,
     impl_item_attrs, is_test_only_cfg, item_attrs, stmt_attrs, trait_item_attrs,
 };
-use super::support::ratchet::{
-    assert_count_baseline_not_grown_vs_merge_base, evaluate_count_ratchet, parse_sorted_counts,
-    read_baseline_file,
-};
 use super::support::workspace_index;
 
 static WORKSPACE_ALLOWS: OnceLock<WorkspaceAllowCounts> = OnceLock::new();
@@ -65,45 +61,43 @@ fn production_sources_do_not_add_or_retain_stale_clippy_allows() {
 
 #[test]
 fn production_sources_do_not_add_or_retain_stale_dead_code_allows() {
-    let baseline = parse_sorted_counts(
-        &read_baseline_file(DEAD_CODE_BASELINE_REL_PATH),
-        true,
-        validate_src_path,
-    )
-    .expect("valid dead_code_allows.baseline");
-    let current = &collect_workspace_allows().dead_code;
-    let violations = evaluate_count_ratchet(
-        current,
-        &baseline,
-        "production `dead_code` / `unused*` suppression(s)",
-        DEAD_CODE_BASELINE_REL_PATH,
+    let baseline_path = workspace_index().root().join(DEAD_CODE_BASELINE_REL_PATH);
+    assert!(
+        !baseline_path.exists(),
+        "{} must remain deleted; production sources are permanently locked at 0 `dead_code` / `unused*` suppressions (VMX-1012)",
+        baseline_path.display()
     );
+    let current = &collect_workspace_allows().dead_code;
+    let violations: Vec<String> = current
+        .iter()
+        .map(|(rel, count)| {
+            format!(
+                "{rel}: found {count} production `#[allow(dead_code)]` / `#[allow(unused*)]` / `#[expect(...)]` suppression(s)"
+            )
+        })
+        .collect();
 
     assert!(
-        violations.is_empty(),
-        "production sources in crates/**/src/ must not add new `dead_code` / `unused*` suppressions or retain stale entries in {DEAD_CODE_BASELINE_REL_PATH} (VMX-1012):\n{}",
+        current.is_empty(),
+        "production sources in crates/**/src/ are permanently locked at 0 `dead_code` / `unused*` suppressions (VMX-1012):\n{}",
         violations.join("\n")
     );
 }
 
 #[test]
 fn clippy_and_dead_code_baselines_are_sorted_valid_and_do_not_grow() {
-    let clippy_baseline_path = workspace_index().root().join(CLIPPY_BASELINE_REL_PATH);
+    let root = workspace_index().root();
+    let clippy_baseline_path = root.join(CLIPPY_BASELINE_REL_PATH);
     assert!(
         !clippy_baseline_path.exists(),
         "{} must remain deleted; clippy allows are permanently locked at 0 (VMX-1012)",
         clippy_baseline_path.display()
     );
-
-    let current = assert_count_baseline_not_grown_vs_merge_base(
-        DEAD_CODE_BASELINE_REL_PATH,
-        true,
-        true,
-        validate_src_path,
-    );
+    let dead_code_baseline_path = root.join(DEAD_CODE_BASELINE_REL_PATH);
     assert!(
-        current.is_empty(),
-        "{DEAD_CODE_BASELINE_REL_PATH} is drained and permanently locked at 0; do not re-add entries (VMX-1012)"
+        !dead_code_baseline_path.exists(),
+        "{} must remain deleted; dead_code/unused* allows are permanently locked at 0 (VMX-1012)",
+        dead_code_baseline_path.display()
     );
 }
 
@@ -170,15 +164,6 @@ fn clippy_and_dead_code_allows_detect_production_suppressions_and_ignore_tests_a
     )
     .expect("parse test-only file");
     assert_eq!(count_file_allows(&test_only), FileAllowCounts::default());
-}
-
-fn validate_src_path(path: &str) -> Result<(), String> {
-    if !path.starts_with("crates/") || !path.contains("/src/") || !path.ends_with(".rs") {
-        return Err(format!(
-            "invalid baseline path `{path}` (expected `<crates/.../src/.../*.rs>`)"
-        ));
-    }
-    Ok(())
 }
 
 fn collect_workspace_allows() -> &'static WorkspaceAllowCounts {

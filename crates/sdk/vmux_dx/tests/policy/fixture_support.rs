@@ -85,9 +85,7 @@ fn compiled_inputs() {
 
 impl Repository {
     pub(super) fn new() -> Self {
-        let repository = Self(tempfile::tempdir().unwrap());
-        repository.write("ecs-policy.ron", "()");
-        repository
+        Self(tempfile::tempdir().unwrap())
     }
 
     pub(super) fn write(&self, path: &str, source: &str) {

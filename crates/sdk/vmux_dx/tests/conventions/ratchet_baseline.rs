@@ -1,7 +1,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+
+use super::support::{git, ratchet, workspace_index};
 
 pub(super) fn sdk_crate_dirs(root: &Path) -> Vec<(String, PathBuf)> {
     let mut crates = Vec::new();
@@ -41,55 +42,16 @@ pub(super) fn read_set_baseline(path: &Path) -> BTreeSet<String> {
 }
 
 pub(super) fn parse_sorted_counts(content: &str) -> Result<BTreeMap<String, usize>, String> {
-    let mut entries = BTreeMap::new();
-    let mut previous: Option<&str> = None;
-    for (index, raw_line) in content.lines().enumerate() {
-        let line = raw_line.trim();
-        if line.is_empty() {
-            continue;
+    ratchet::parse_sorted_counts(content, false, |key| {
+        if key.contains('|') {
+            return Err(format!("invalid baseline key `{key}`"));
         }
-        let line_no = index + 1;
-        let Some((key, count_str)) = line.split_once('|') else {
-            return Err(format!("line {line_no}: invalid baseline entry `{line}`"));
-        };
-        if key.is_empty() || count_str.contains('|') {
-            return Err(format!("line {line_no}: invalid baseline entry `{line}`"));
-        }
-        let count: usize = count_str
-            .parse()
-            .map_err(|_| format!("line {line_no}: invalid count `{count_str}`"))?;
-        if count == 0 {
-            return Err(format!("line {line_no}: count must be > 0 for `{key}`"));
-        }
-        if let Some(prev) = previous
-            && key <= prev
-        {
-            return Err(format!("line {line_no}: unsorted `{key}` after `{prev}`"));
-        }
-        previous = Some(key);
-        entries.insert(key.to_string(), count);
-    }
-    Ok(entries)
+        Ok(())
+    })
 }
 
 pub(super) fn parse_sorted_set(content: &str) -> Result<BTreeSet<String>, String> {
-    let mut entries = BTreeSet::new();
-    let mut previous: Option<&str> = None;
-    for (index, raw_line) in content.lines().enumerate() {
-        let line = raw_line.trim();
-        if line.is_empty() {
-            continue;
-        }
-        let line_no = index + 1;
-        if let Some(prev) = previous
-            && line <= prev
-        {
-            return Err(format!("line {line_no}: unsorted `{line}` after `{prev}`"));
-        }
-        previous = Some(line);
-        entries.insert(line.to_string());
-    }
-    Ok(entries)
+    ratchet::parse_sorted_entries(content, false, |_| Ok(()))
 }
 
 pub(super) fn evaluate_count_ratchet(
@@ -125,50 +87,23 @@ pub(super) fn evaluate_counts_baseline_growth(
     current: &BTreeMap<String, usize>,
     base: &BTreeMap<String, usize>,
 ) -> Vec<String> {
-    let mut violations = Vec::new();
-    for (key, &count) in current {
-        match base.get(key).copied() {
-            None => violations.push(format!("{key}: new baseline entry (count {count})")),
-            Some(base_count) if count > base_count => violations.push(format!(
-                "{key}: baseline count increased from {base_count} to {count}"
-            )),
-            Some(_) => {}
-        }
-    }
-    violations
+    ratchet::evaluate_count_baseline_growth(current, base, false)
 }
 
 pub(super) fn evaluate_set_baseline_growth(
     current: &BTreeSet<String>,
     base: &BTreeSet<String>,
 ) -> Vec<String> {
-    current
-        .difference(base)
-        .map(|entry| format!("{entry}: new baseline entry"))
-        .collect()
+    ratchet::evaluate_set_baseline_growth(current, base, false)
 }
 
 pub(super) fn load_base_file(root: &Path, rel: &str) -> Option<String> {
-    let base_ref = Command::new("git")
-        .args(["merge-base", "origin/main", "HEAD"])
-        .current_dir(root)
-        .output()
-        .ok()
-        .filter(|out| out.status.success())
-        .and_then(|out| String::from_utf8(out.stdout).ok())
-        .map(|value| value.trim().to_string())
-        .filter(|value| !value.is_empty())
-        .unwrap_or_else(|| String::from("origin/main"));
-    let output = Command::new("git")
-        .args(["show", &format!("{base_ref}:{rel}")])
-        .current_dir(root)
-        .output()
-        .ok()?;
-    output
-        .status
-        .success()
-        .then(|| String::from_utf8(output.stdout).ok())
-        .flatten()
+    let index = workspace_index();
+    if root == index.root() {
+        return index.load_base_file(rel);
+    }
+    let base_ref = git::resolve_merge_base(root);
+    git::read_git_blob(root, &base_ref, rel)
 }
 
 pub(super) fn assert_counts_baseline_shrink_only(root: &Path, rel: &str) {

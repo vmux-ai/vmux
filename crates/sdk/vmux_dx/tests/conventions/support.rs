@@ -6,7 +6,7 @@ pub(super) use workspace_index::workspace_index;
 #[path = "support/ast.rs"]
 pub(super) mod ast;
 #[path = "support/git.rs"]
-mod git;
+pub(super) mod git;
 #[path = "support/ratchet.rs"]
 pub(super) mod ratchet;
 #[path = "support/workspace_index.rs"]
@@ -52,7 +52,7 @@ fn collect_empty_baselines(dir: &Path, root: &Path, out: &mut Vec<String>) {
         }
         let content = fs::read_to_string(&path)
             .unwrap_or_else(|error| panic!("failed to read {}: {error}", path.display()));
-        if !content.lines().any(|line| !line.trim().is_empty()) {
+        if !has_active_baseline_entry(&content) {
             let rel = path
                 .strip_prefix(root)
                 .unwrap_or(&path)
@@ -61,4 +61,23 @@ fn collect_empty_baselines(dir: &Path, root: &Path, out: &mut Vec<String>) {
             out.push(rel);
         }
     }
+}
+
+fn has_active_baseline_entry(content: &str) -> bool {
+    content.lines().any(|line| {
+        let trimmed = line.trim();
+        !trimmed.is_empty() && !trimmed.starts_with('#')
+    })
+}
+
+#[test]
+fn no_empty_baseline_files_ignores_comments_and_blank_lines() {
+    assert!(!has_active_baseline_entry(""));
+    assert!(!has_active_baseline_entry("   \n\t\n"));
+    assert!(!has_active_baseline_entry(
+        "# header comment\n  # indented comment\n\n"
+    ));
+    assert!(has_active_baseline_entry(
+        "# header comment\ncrates/sdk/vmux_a/src/lib.rs|1\n"
+    ));
 }

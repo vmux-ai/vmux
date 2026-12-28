@@ -2,9 +2,10 @@ use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::Path;
 use std::process::{Command, Stdio};
+use std::str;
 use std::thread;
 
-pub(super) fn resolve_merge_base(root: &Path) -> String {
+pub(crate) fn resolve_merge_base(root: &Path) -> String {
     Command::new("git")
         .args(["merge-base", "origin/main", "HEAD"])
         .current_dir(root)
@@ -42,7 +43,7 @@ pub(super) fn list_base_crate_tree(root: &Path, base_ref: &str) -> Vec<String> {
         .unwrap_or_default()
 }
 
-pub(super) fn read_git_blob(root: &Path, base_ref: &str, rel: &str) -> Option<String> {
+pub(crate) fn read_git_blob(root: &Path, base_ref: &str, rel: &str) -> Option<String> {
     Command::new("git")
         .args(["show", &format!("{base_ref}:{rel}")])
         .current_dir(root)
@@ -50,6 +51,73 @@ pub(super) fn read_git_blob(root: &Path, base_ref: &str, rel: &str) -> Option<St
         .ok()
         .filter(|out| out.status.success())
         .and_then(|out| String::from_utf8(out.stdout).ok())
+}
+
+pub(super) fn list_renames_since_base(root: &Path, base_ref: &str) -> BTreeMap<String, String> {
+    let Ok(out) = Command::new("git")
+        .args([
+            "-c",
+            "core.quotepath=false",
+            "diff",
+            "--find-renames=50%",
+            "--diff-filter=R",
+            "--name-status",
+            "-z",
+            base_ref,
+        ])
+        .current_dir(root)
+        .output()
+    else {
+        return BTreeMap::new();
+    };
+    if !out.status.success() {
+        return BTreeMap::new();
+    }
+    parse_git_renames_z(&out.stdout)
+}
+
+fn parse_git_renames_z(bytes: &[u8]) -> BTreeMap<String, String> {
+    let mut renames = BTreeMap::new();
+    let mut fields = bytes.split(|&byte| byte == 0);
+    while let Some(status) = fields.next() {
+        if status.is_empty() {
+            continue;
+        }
+        let Ok(status_str) = str::from_utf8(status) else {
+            break;
+        };
+        if !status_str.starts_with('R') {
+            continue;
+        }
+        let (Some(old_bytes), Some(new_bytes)) = (fields.next(), fields.next()) else {
+            break;
+        };
+        if let (Ok(old_path), Ok(new_path)) = (str::from_utf8(old_bytes), str::from_utf8(new_bytes))
+        {
+            renames.insert(new_path.to_string(), old_path.to_string());
+        }
+    }
+    renames
+}
+
+#[test]
+fn parse_git_renames_z_maps_new_paths_to_old_paths() {
+    let raw = b"R100\0crates/sdk/vmux_old/src/a.rs\0crates/sdk/vmux_new/src/a.rs\0R075\0crates/product/foo/src/b.rs\0crates/sdk/foo/src/b.rs\0";
+    let parsed = parse_git_renames_z(raw);
+    assert_eq!(
+        parsed,
+        BTreeMap::from([
+            (
+                "crates/sdk/vmux_new/src/a.rs".to_string(),
+                "crates/sdk/vmux_old/src/a.rs".to_string(),
+            ),
+            (
+                "crates/sdk/foo/src/b.rs".to_string(),
+                "crates/product/foo/src/b.rs".to_string(),
+            ),
+        ])
+    );
+    assert!(parse_git_renames_z(b"").is_empty());
 }
 
 pub(super) fn read_git_blobs_batch(

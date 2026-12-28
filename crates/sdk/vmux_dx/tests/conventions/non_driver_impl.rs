@@ -347,79 +347,44 @@ fn legacy_path_candidates(path: &str) -> Vec<String> {
 }
 
 fn list_base_crate_paths(crate_dir: &str) -> Vec<(String, String)> {
-    let tree = workspace_index().base_crate_tree();
+    resolve_base_crate_paths(
+        crate_dir,
+        workspace_index().base_crate_tree(),
+        workspace_index().git_renames(),
+    )
+}
+
+fn resolve_base_crate_paths(
+    crate_dir: &str,
+    tree: &[String],
+    renames: &BTreeMap<String, String>,
+) -> Vec<(String, String)> {
+    let mut pairs = Vec::new();
+    let mut seen_git_paths = BTreeSet::new();
     for candidate in legacy_path_candidates(crate_dir) {
         let prefix = format!("{candidate}/");
-        let mut pairs = Vec::new();
         for git_path in tree {
             if let Some(rest) = git_path.strip_prefix(&prefix)
                 && is_production_source_path(Path::new(git_path))
+                && seen_git_paths.insert(git_path.clone())
             {
                 pairs.push((git_path.clone(), format!("{crate_dir}/{rest}")));
             }
         }
-        if crate_dir == "crates/sdk/vmux_dx" {
-            for (old_crate, sub_mod, inner_rename) in [
-                ("crates/sdk/vmux_ci", "ci", Some(("ci", "runtime"))),
-                (
-                    "crates/sdk/vmux_package",
-                    "package",
-                    Some(("package", "workflow")),
-                ),
-                ("crates/sdk/vmux_demo", "demo", Some(("demo", "run"))),
-                ("crates/sdk/vmux_typegen", "typegen", None),
-            ] {
-                let src_prefix = format!("{old_crate}/src/");
-                for git_path in tree {
-                    let Some(rest) = git_path.strip_prefix(&src_prefix) else {
-                        continue;
-                    };
-                    if !is_production_source_path(Path::new(git_path)) {
-                        continue;
-                    }
-                    let mapped = if rest == "lib.rs" {
-                        format!("crates/sdk/vmux_dx/src/{sub_mod}.rs")
-                    } else if old_crate == "crates/sdk/vmux_ci" && rest == "ci_main.rs" {
-                        "crates/sdk/vmux_dx/src/ci_main.rs".to_string()
-                    } else if let Some((old_inner, new_inner)) = inner_rename
-                        && (rest == format!("{old_inner}.rs")
-                            || rest.starts_with(&format!("{old_inner}/")))
-                    {
-                        let tail = rest.strip_prefix(old_inner).expect("inner prefix matches");
-                        format!("crates/sdk/vmux_dx/src/{sub_mod}/{new_inner}{tail}")
-                    } else {
-                        format!("crates/sdk/vmux_dx/src/{sub_mod}/{rest}")
-                    };
-                    pairs.push((git_path.clone(), mapped));
-                }
-            }
-        }
-        if crate_dir == "crates/sdk/vmux_ui" {
-            let src_prefix = "crates/sdk/vmux_tui_dom/src/";
-            for git_path in tree {
-                let Some(rest) = git_path.strip_prefix(src_prefix) else {
-                    continue;
-                };
-                if !is_production_source_path(Path::new(git_path)) {
-                    continue;
-                }
-                let mapped = if rest == "lib.rs" {
-                    "crates/sdk/vmux_ui/src/tui.rs".to_string()
-                } else if rest == "platform.rs" {
-                    "crates/sdk/vmux_ui/src/ffi.rs".to_string()
-                } else if let Some(tail) = rest.strip_prefix("platform/") {
-                    format!("crates/sdk/vmux_ui/src/ffi/{tail}")
-                } else {
-                    format!("crates/sdk/vmux_ui/src/tui/{rest}")
-                };
-                pairs.push((git_path.clone(), mapped));
-            }
-        }
         if !pairs.is_empty() {
-            return pairs;
+            break;
         }
     }
-    Vec::new()
+    let crate_prefix = format!("{crate_dir}/");
+    for (new_rel, old_rel) in renames {
+        if new_rel.starts_with(&crate_prefix)
+            && is_production_source_path(Path::new(old_rel))
+            && seen_git_paths.insert(old_rel.clone())
+        {
+            pairs.push((old_rel.clone(), new_rel.clone()));
+        }
+    }
+    pairs
 }
 
 fn load_base_crates_files(
@@ -936,4 +901,37 @@ fn is_test_cfg(attrs: &[Attribute]) -> bool {
             || (attr.path().is_ident("cfg")
                 && attr.meta.to_token_stream().to_string().contains("test"))
     })
+}
+
+#[test]
+fn resolve_base_crate_paths_maps_dynamic_renames_into_target_crate() {
+    let tree = vec![
+        "crates/sdk/vmux_target/src/lib.rs".to_string(),
+        "crates/sdk/vmux_absorbed/src/lib.rs".to_string(),
+        "crates/sdk/vmux_absorbed/tests/integration.rs".to_string(),
+    ];
+    let renames = BTreeMap::from([
+        (
+            "crates/sdk/vmux_target/src/sub.rs".to_string(),
+            "crates/sdk/vmux_absorbed/src/lib.rs".to_string(),
+        ),
+        (
+            "crates/sdk/vmux_target/tests/sub.rs".to_string(),
+            "crates/sdk/vmux_absorbed/tests/integration.rs".to_string(),
+        ),
+    ]);
+    let pairs = resolve_base_crate_paths("crates/sdk/vmux_target", &tree, &renames);
+    assert_eq!(
+        pairs,
+        vec![
+            (
+                "crates/sdk/vmux_target/src/lib.rs".to_string(),
+                "crates/sdk/vmux_target/src/lib.rs".to_string(),
+            ),
+            (
+                "crates/sdk/vmux_absorbed/src/lib.rs".to_string(),
+                "crates/sdk/vmux_target/src/sub.rs".to_string(),
+            ),
+        ]
+    );
 }
