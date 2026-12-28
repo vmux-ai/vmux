@@ -2,7 +2,7 @@ use super::super::key::{
     AcceptedStorage, KeyAdmission, KeyCanceled, KeyNamespace, KeyOrigin, KeyPermissions, KeyPortIo,
     VaultKey, VaultNamespace,
 };
-use super::super::process::{ActiveVaultOperation, VaultOperationOutcome, VaultWake};
+use super::super::process::{VaultOperationOutcome, VaultWake};
 use super::super::{
     KeyNamespaceRegistry, ReadyVaultOperation, VaultKeyNamespace, VaultOperationSpec,
     VaultStatusProjection,
@@ -23,7 +23,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::task::Waker;
 use vmux_ecs::{
-    Generation, JobWake, OperationBundle, OperationRetained, OperationTarget,
+    Active, Generation, JobWake, OperationBundle, OperationRetained, OperationTarget,
     OperationTargetRevision,
 };
 use vmux_window::dialog::FolderPickSpec;
@@ -97,7 +97,7 @@ fn admit_create(
                 OperationRetained,
                 OperationTarget::new(namespace),
                 OperationTargetRevision(generation.value),
-                ActiveVaultOperation,
+                Active,
                 ConnectActive,
                 AcceptedStorage(storage),
                 keys,
@@ -160,7 +160,7 @@ fn admit_remote(
                 OperationRetained,
                 OperationTarget::new(namespace),
                 OperationTargetRevision(generation.value),
-                ActiveVaultOperation,
+                Active,
                 ConnectActive,
                 AcceptedStorage(storage),
                 keys,
@@ -239,7 +239,7 @@ fn admit_folder(
                 OperationRetained,
                 OperationTarget::new(namespace),
                 OperationTargetRevision(generation.value),
-                ActiveVaultOperation,
+                Active,
                 ConnectActive,
                 AcceptedStorage(storage),
                 keys,
@@ -319,7 +319,7 @@ fn admit_create_cloud_folder(
                 OperationRetained,
                 OperationTarget::new(namespace),
                 OperationTargetRevision(generation.value),
-                ActiveVaultOperation,
+                Active,
                 ConnectActive,
                 AcceptedStorage(storage),
                 keys,
@@ -392,7 +392,7 @@ fn admit_choose_cloud_folder(
                 OperationRetained,
                 OperationTarget::new(namespace),
                 OperationTargetRevision(generation.value),
-                ActiveVaultOperation,
+                Active,
                 ConnectActive,
                 AcceptedStorage(storage),
                 keys,

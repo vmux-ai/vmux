@@ -1,7 +1,7 @@
 use std::fmt;
 use std::path::{Path, PathBuf};
 
-use crate::storage::LocalFs;
+use vmux_path::DirectoryEntries;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PathExtList(Vec<String>);
@@ -70,7 +70,7 @@ struct DirectoryExecutableFiles(Vec<(String, PathBuf)>);
 
 impl From<&Path> for DirectoryExecutableFiles {
     fn from(dir: &Path) -> Self {
-        let Ok(read_dir) = LocalFs::read_dir(dir) else {
+        let Ok(DirectoryEntries(read_dir)) = DirectoryEntries::try_from(dir) else {
             return Self(Vec::new());
         };
         let mut files = Vec::new();

@@ -10,7 +10,7 @@ use vmux_api::service::{
 };
 use vmux_contract::{OpenPolicy, OpenRequest};
 use vmux_ecs::page::HostedUiPlugin;
-use vmux_ecs::{Order, UiIpcEventPlugin, UiState, UiStatePlugin};
+use vmux_ecs::{Dirty, Order, UiIpcEventPlugin, UiState, UiStatePlugin};
 #[cfg(test)]
 use vmux_feature::manifest::FeaturePlugin;
 use vmux_transport::ServiceMessageSet;
@@ -83,9 +83,6 @@ pub struct ProcessMonitorView {
     memory_history_mb: VecDeque<f32>,
 }
 
-#[derive(Component)]
-struct ProcessMonitorViewDirty;
-
 #[vmux_feature::command::command("service_open")]
 #[derive(Message)]
 struct OpenServicesRequest;
@@ -122,9 +119,6 @@ impl Default for ProcessMonitor {
         }
     }
 }
-
-#[derive(Component)]
-struct ProcessMonitorDirty;
 
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 struct ProcessPid(u32);
@@ -164,7 +158,9 @@ fn reconcile_service_processes(
         commands.entity(entity).despawn();
     }
     if let Ok(entity) = runtime.single() {
-        commands.entity(entity).insert(ProcessMonitorDirty);
+        commands
+            .entity(entity)
+            .insert(Dirty::<ProcessMonitor>::new());
     }
 }
 

@@ -3,10 +3,12 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::prelude::{Added, Changed, Commands};
 use std::cmp::Reverse;
+use std::path::Path;
 use vmux_api::command_bar::{CommandBarRecentFile, CommandBarWorkDir, SearchEngine};
 use vmux_contract::{Url, VisitCount};
 use vmux_ecs::{LastActivatedAt, LastVisitedAt, PageMetadata, UnixMillis};
 use vmux_feature::manifest::FeatureManifest;
+use vmux_path::DirectoryEntries;
 
 pub(super) struct WorkSnapshotPlugin;
 
@@ -68,7 +70,7 @@ fn directories(
 
     let mut entries = Vec::new();
     for cwd in &cwds {
-        let Ok(read) = crate::storage::LocalFs::read_dir(cwd) else {
+        let Ok(DirectoryEntries(read)) = DirectoryEntries::try_from(Path::new(cwd)) else {
             continue;
         };
         let mut rows = Vec::new();

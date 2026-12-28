@@ -1,24 +1,30 @@
 use std::fs::{self, File, Metadata, OpenOptions};
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 #[cfg(native_webview)]
 use crate::platform::RegularReadFlags;
 
-pub(crate) struct LocalFs(PathBuf);
+pub(crate) struct LinkMetadata(pub(crate) Metadata);
 
-impl LocalFs {
-    pub(crate) fn symlink_metadata(path: impl AsRef<Path>) -> io::Result<Metadata> {
-        let target = Self(path.as_ref().to_path_buf());
-        fs::symlink_metadata(&target.0)
+impl TryFrom<&Path> for LinkMetadata {
+    type Error = io::Error;
+
+    fn try_from(path: &Path) -> io::Result<Self> {
+        fs::symlink_metadata(path).map(Self)
     }
+}
 
-    pub(crate) fn open_regular_read(path: impl AsRef<Path>) -> io::Result<File> {
-        let target = Self(path.as_ref().to_path_buf());
+pub(crate) struct RegularReadFile(pub(crate) File);
+
+impl TryFrom<&Path> for RegularReadFile {
+    type Error = io::Error;
+
+    fn try_from(path: &Path) -> io::Result<Self> {
         let mut options = OpenOptions::new();
         options.read(true);
         #[cfg(native_webview)]
         let _ = RegularReadFlags::from(&mut options);
-        options.open(&target.0)
+        options.open(path).map(Self)
     }
 }

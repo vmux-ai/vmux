@@ -7,7 +7,7 @@ use vmux_api::command_bar::StartGoToBranch;
 use vmux_contract::launcher::{HostsLauncher, WorkspaceSelectionError, WorkspaceSelectionState};
 use vmux_ecs::{
     OperationBundle, OperationRetained, OperationState, OperationTarget, OperationTargetRevision,
-    PageMetadata, UiEvent,
+    PageMetadata, Pin, UiEvent,
 };
 use vmux_feature::command::CommandBarWorkDirectory;
 use vmux_git::worktree::{
@@ -18,7 +18,7 @@ use vmux_git::worktree::{
 use vmux_i18n::translate;
 
 use super::WorkspacePhase;
-use super::{Applied, Chosen, LauncherCheckout, PickerRevision, Pinned, Selection};
+use super::{Applied, Chosen, LauncherCheckout, PickerRevision, Selection};
 
 pub(super) struct WorkspaceCheckoutPlugin;
 
@@ -147,7 +147,7 @@ fn apply(
             commands
                 .entity(request.webview)
                 .insert((
-                    Pinned,
+                    Pin,
                     CommandBarWorkDirectory(directory.clone()),
                     CheckoutWorkDirectory(directory),
                 ))
@@ -237,7 +237,7 @@ fn finish(
             .to_string_lossy()
             .into_owned();
         commands.entity(page).insert((
-            Pinned,
+            Pin,
             Applied,
             CommandBarWorkDirectory(directory.clone()),
             CheckoutWorkDirectory(directory),

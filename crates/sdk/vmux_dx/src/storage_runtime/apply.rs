@@ -15,9 +15,9 @@ use super::RequestKind;
 use super::Root;
 use super::Seed;
 use super::SeedChecked;
-use super::Selected;
 use super::Stage;
 use super::StorageIoJob;
+use super::StorageRuntimePlugin;
 use super::Submitted;
 use super::Usage;
 use super::queries::Candidates;
@@ -38,6 +38,7 @@ use vmux_ecs::Cwd;
 use vmux_ecs::JobWake;
 use vmux_ecs::OperationAdmitted;
 use vmux_ecs::OperationState;
+use vmux_ecs::Selected;
 
 pub(super) struct ApplyPlugin;
 
@@ -108,7 +109,7 @@ fn collect_removals(
                 && metadata.is_dir()
             {
                 commands.spawn((
-                    Selected,
+                    Selected::<StorageRuntimePlugin>::new(),
                     Seed,
                     Root(entity),
                     Cwd(checkout.target.join(".vmux-seed")),

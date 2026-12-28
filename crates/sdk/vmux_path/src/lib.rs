@@ -7,8 +7,8 @@ pub use storage::bounded::{BoundedFile, FileLock};
 pub use storage::codec::FileCodecError;
 pub use storage::executable::Executable;
 pub use storage::fs::{
-    CanonicalPath, CreatedNewFile, DirectoryEntries, DirectoryTreeCreated, DirectoryTreeRemoved,
-    EntryRenamed, FileRemoved, LinkMetadata,
+    AppendFile, CanonicalPath, CreatedNewFile, DirectoryEntries, DirectoryTreeCreated,
+    DirectoryTreeRemoved, EntryMetadata, EntryRenamed, FileRemoved, LinkMetadata, ReadOnlyFile,
 };
 pub use storage::git_worktree::GitCheckoutRoot;
 pub use storage::secure::SecurePath;

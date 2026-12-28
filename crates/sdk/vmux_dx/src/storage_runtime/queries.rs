@@ -30,8 +30,8 @@ use super::Root;
 use super::Search;
 use super::Seed;
 use super::SeedChecked;
-use super::Selected;
 use super::Spec;
+use super::StorageRuntimePlugin;
 use super::Tagged;
 use super::Usage;
 use crate::Settings;
@@ -49,6 +49,7 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use vmux_ecs::Cwd;
 use vmux_ecs::OperationState;
+use vmux_ecs::Selected;
 
 pub(super) type RequestRow = (Entity, &'static Spec, &'static Captured, &'static mut Phase);
 
@@ -202,7 +203,7 @@ pub(super) struct Candidates<'w, 's> {
             Has<DepFile>,
         ),
         (
-            With<Selected>,
+            With<Selected<StorageRuntimePlugin>>,
             Without<Protected>,
             Without<Removed>,
             Without<Queued>,

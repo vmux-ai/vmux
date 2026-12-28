@@ -17,5 +17,3 @@ mod flags;
 mod platform;
 #[cfg(feature = "runtime")]
 mod plugin;
-#[cfg(feature = "runtime")]
-mod storage;

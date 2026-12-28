@@ -10,6 +10,7 @@ use vmux_api::protocol::ProcessId;
 use vmux_contract::layout::stack::FocusedStack;
 use vmux_contract::notify::OsNotify;
 use vmux_ecs::{DomainSet, IoTask, IoTaskPlugin, PipelinePlugin, TaskError};
+use vmux_path::AppendFile;
 use vmux_transport::ServiceMessageSet;
 
 use super::command::PipePaneRequest;
@@ -103,8 +104,9 @@ fn toggle(
         let (sender, mut receiver) = unbounded_channel::<Vec<u8>>();
         let sink_path = path.clone();
         let task = IoTask::<PipePaneDone>::spawn(async move {
-            let mut file =
-                crate::storage::LocalFs::open_append(&sink_path).map_err(|err| err.to_string())?;
+            let mut file = AppendFile::try_from(sink_path.as_path())
+                .map_err(|err| err.to_string())?
+                .0;
             while let Some(chunk) = receiver.recv().await {
                 file.write_all(&chunk).map_err(|err| err.to_string())?;
                 file.flush().map_err(|err| err.to_string())?;

@@ -8,9 +8,9 @@ use vmux_api::RoutePattern;
 use vmux_cef::prelude::HostWindow;
 use vmux_contract::layout::surface::{LayoutCef, SurfaceHandoff};
 use vmux_contract::layout::tab::Layer as PresentationLayer;
-use vmux_ecs::PageMetadata;
 use vmux_ecs::page::HostsPage;
-use vmux_page::{PageClaimDirty, PagePlacement, PageRegistration};
+use vmux_ecs::{Dirty, PageMetadata};
+use vmux_page::{PagePlacement, PageRegistration};
 
 use super::native_focus::HostedSurface;
 use crate::present::WindowFrameQueries;
@@ -210,7 +210,7 @@ struct OpenChanges<'w, 's> {
     registrations: Query<'w, 's, Ref<'static, PageRegistration>>,
     host_tree: Query<'w, 's, Entity, Or<(Changed<HostWindow>, Changed<ChildOf>)>>,
     presentations: Query<'w, 's, (), Changed<PresentationLayer>>,
-    dirty: Query<'w, 's, Entity, With<PageClaimDirty>>,
+    dirty: Query<'w, 's, Entity, With<Dirty<PageRegistration>>>,
     removed_registrations: RemovedComponents<'w, 's, PageRegistration>,
     removed_host_windows: RemovedComponents<'w, 's, HostWindow>,
     removed_parents: RemovedComponents<'w, 's, ChildOf>,
@@ -220,11 +220,15 @@ struct OpenChanges<'w, 's> {
 }
 
 fn mark_candidate_added<C: Component>(event: On<Add<C>>, mut commands: Commands) {
-    commands.entity(event.entity).try_insert(PageClaimDirty);
+    commands
+        .entity(event.entity)
+        .try_insert(Dirty::<PageRegistration>::new());
 }
 
 fn mark_candidate_removed<C: Component>(event: On<Remove<C>>, mut commands: Commands) {
-    commands.entity(event.entity).try_insert(PageClaimDirty);
+    commands
+        .entity(event.entity)
+        .try_insert(Dirty::<PageRegistration>::new());
 }
 
 fn discover_claims(
@@ -442,7 +446,7 @@ impl OpenChanges<'_, '_> {
         page_candidates.extend(self.removed_layout.read());
         for entity in self.dirty.iter() {
             if let Ok(mut entity) = commands.get_entity(entity) {
-                entity.try_remove::<PageClaimDirty>();
+                entity.try_remove::<Dirty<PageRegistration>>();
             }
         }
         full_scan

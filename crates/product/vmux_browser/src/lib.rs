@@ -119,8 +119,6 @@ mod settings;
 #[cfg(feature = "host")]
 mod snapshot;
 #[cfg(feature = "host")]
-mod storage;
-#[cfg(feature = "host")]
 mod targets;
 #[cfg(feature = "tool")]
 mod tool;

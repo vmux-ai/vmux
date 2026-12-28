@@ -7,6 +7,7 @@ use bevy_ecs::prelude::*;
 use vmux_api::protocol::SharedResponse;
 use vmux_api::session::RemoteMediaEntry;
 use vmux_ecs::{EntityTarget, OperationTarget, Uuid};
+use vmux_path::DirectoryEntries;
 
 use super::files::{Directory, DirectoryBatch, FileFacts, Home};
 use super::{
@@ -16,7 +17,6 @@ use super::{
 use crate::remote::{Live, Response, Waiting};
 use crate::service::runtime::AcpService;
 use crate::service::task::{Accepted, Joined, JoinedResult, Loan, Output};
-use crate::storage::LocalFs;
 
 pub(super) struct BrowsePlugin;
 
@@ -159,8 +159,9 @@ fn submit_directory(
                         let path = directory
                             .canonicalize()
                             .map_err(|error| error.to_string())?;
-                        let entries =
-                            LocalFs::read_dir(&path).map_err(|error| error.to_string())?;
+                        let entries = DirectoryEntries::try_from(path.as_path())
+                            .map_err(|error| error.to_string())?
+                            .0;
                         Ok(Directory::new(path, entries))
                     },
                 ),

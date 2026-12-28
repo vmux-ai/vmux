@@ -11,12 +11,11 @@ use vmux_api::service::{
 use vmux_contract::layout::stack::{
     ActiveTabParam, CloseStackReason, CloseStackRequest, LayoutFocus, Stack, StackBundle,
 };
-use vmux_ecs::LastActivatedAt;
-use vmux_ecs::UiEvent;
+use vmux_ecs::{Dirty, LastActivatedAt, UiEvent};
 use vmux_transport::ServiceRequest;
 
 use super::process::ServiceProcess;
-use super::{ProcessMonitor, ProcessMonitorDirty, ProcessMonitorView, ProcessMonitorViewDirty};
+use super::{ProcessMonitor, ProcessMonitorView};
 use crate::Terminal;
 use crate::host::input_queue::TerminalProcessIndex;
 use crate::plugin::ReattachedTerminalBundle;
@@ -46,7 +45,9 @@ fn search(
         return;
     }
     monitor.query = query;
-    commands.entity(target).insert(ProcessMonitorViewDirty);
+    commands
+        .entity(target)
+        .insert(Dirty::<ProcessMonitorView>::new());
 }
 
 fn process_navigate(
@@ -108,7 +109,9 @@ fn process_kill(
             }
         }
         if let Ok(entity) = runtime.single() {
-            commands.entity(entity).insert(ProcessMonitorDirty);
+            commands
+                .entity(entity)
+                .insert(Dirty::<ProcessMonitor>::new());
         }
         service_requests.write(ServiceRequest(ClientMessage::ListProcesses));
 
@@ -157,7 +160,9 @@ fn process_kill_all(
     }
     if !process_ids.is_empty() {
         if let Ok(entity) = runtime.single() {
-            commands.entity(entity).insert(ProcessMonitorDirty);
+            commands
+                .entity(entity)
+                .insert(Dirty::<ProcessMonitor>::new());
         }
         service_requests.write(ServiceRequest(ClientMessage::ListProcesses));
     }

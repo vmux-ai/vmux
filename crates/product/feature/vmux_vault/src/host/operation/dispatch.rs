@@ -6,8 +6,8 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_tasks::IoTaskPool;
 use vmux_ecs::{
-    Generation, JobWake, OperationBundle, OperationRetained, OperationState, OperationTarget,
-    OperationTargetRevision,
+    Active, Generation, JobWake, OperationBundle, OperationRetained, OperationState,
+    OperationTarget, OperationTargetRevision,
 };
 use vmux_window::dialog::{FolderPickOutcome, FolderPickSpec};
 
@@ -22,7 +22,7 @@ use super::super::key::{
     AcceptedStorage, KeyAdmission, KeyCanceled, KeyNamespace, KeyOrigin, KeyPermissions, KeyPortIo,
     VaultNamespace,
 };
-use super::super::process::{ActiveVaultOperation, VaultOperationOutcome};
+use super::super::process::VaultOperationOutcome;
 use super::super::{
     KeyNamespaceRegistry, ReadyVaultOperation, VaultKeyNamespace, VaultOperationOutput,
     VaultOperationSpec, VaultOperationTask, VaultRecoveryState, VaultStatusProjection,
@@ -348,7 +348,7 @@ fn connect_cloud(
                     ))
                     .id();
                 commands.entity(entity).insert((
-                    ActiveVaultOperation,
+                    Active,
                     OperationTarget::new(namespace),
                     OperationTargetRevision(generation.value),
                     CloudFolderPick {
@@ -371,7 +371,7 @@ fn finish_cloud_folder_pick(
         let Ok((state, result)) = dialogs.get(pick.dialog) else {
             commands
                 .entity(entity)
-                .remove::<(ActiveVaultOperation, CloudFolderPick)>()
+                .remove::<(Active, CloudFolderPick)>()
                 .insert(VaultOperationOutcome(Err(String::new())));
             continue;
         };
@@ -399,7 +399,7 @@ fn finish_cloud_folder_pick(
         };
         commands
             .entity(entity)
-            .remove::<(ActiveVaultOperation, CloudFolderPick)>()
+            .remove::<(Active, CloudFolderPick)>()
             .insert(VaultOperationOutcome(outcome));
     }
 }

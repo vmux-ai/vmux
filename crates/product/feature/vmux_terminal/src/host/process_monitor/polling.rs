@@ -8,17 +8,14 @@ use vmux_api::protocol::{ClientMessage, ProcessId};
 use vmux_api::service::{ProcessEntry, ProcessUsageUiState, ProcessesUiState};
 use vmux_ecs::page::{Activity, PageReady};
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, Pacer};
-use vmux_ecs::{KeyboardOwner, Order, UiStateWrite};
+use vmux_ecs::{Dirty, KeyboardOwner, Order, UiStateWrite};
 use vmux_feature::command::ResolvedLocale;
 use vmux_transport::{ServiceConnected, ServiceMessageSet, ServiceRequest};
 use vmux_ui::i18n::Locale;
 
 use super::formatting::{ProcessMemory, ProcessUptime, Sparkline};
 use super::process::{LocalVmuxProcess, ServiceProcess, Usage};
-use super::{
-    MonitorReconcileSet, ProcessMonitor, ProcessMonitorDirty, ProcessMonitorView,
-    ProcessMonitorViewDirty, ProcessPid,
-};
+use super::{MonitorReconcileSet, ProcessMonitor, ProcessMonitorView, ProcessPid};
 use crate::Terminal;
 
 struct ProcessMonitorPoll;
@@ -157,7 +154,9 @@ fn sample_process_usage(
     for entity in existing.into_values() {
         commands.entity(entity).despawn();
     }
-    commands.entity(runtime_entity).insert(ProcessMonitorDirty);
+    commands
+        .entity(runtime_entity)
+        .insert(Dirty::<ProcessMonitor>::new());
 }
 
 #[derive(Component, Default)]
@@ -170,14 +169,14 @@ fn collect_service_rows(
     mut runtime: Query<(
         &ProcessMonitor,
         &mut ServiceProcessRows,
-        Has<ProcessMonitorDirty>,
+        Has<Dirty<ProcessMonitor>>,
     )>,
     service_processes: Query<(&ProcessId, &ProcessPid, &ServiceProcess, &Usage, &Order)>,
     terminal_pids: Query<&ProcessId, With<Terminal>>,
     locales: Query<&ResolvedLocale>,
     monitors: Query<
         (
-            Has<ProcessMonitorViewDirty>,
+            Has<Dirty<ProcessMonitorView>>,
             Has<PageReady>,
             Option<Ref<KeyboardOwner>>,
         ),
@@ -345,7 +344,7 @@ impl Command for BroadcastMonitorState {
         if self.view_dirty
             && let Ok(mut entity) = world.get_entity_mut(self.entity)
         {
-            entity.remove::<ProcessMonitorViewDirty>();
+            entity.remove::<Dirty<ProcessMonitorView>>();
         }
     }
 }
@@ -355,7 +354,7 @@ fn broadcast_to_monitors(
         Entity,
         &ProcessMonitor,
         &ServiceProcessRows,
-        Has<ProcessMonitorDirty>,
+        Has<Dirty<ProcessMonitor>>,
     )>,
     local_processes: Query<(&ProcessPid, &LocalVmuxProcess, &Usage)>,
     connected: Option<Single<(), With<ServiceConnected>>>,
@@ -363,7 +362,7 @@ fn broadcast_to_monitors(
     monitors: Query<
         (
             Entity,
-            Has<ProcessMonitorViewDirty>,
+            Has<Dirty<ProcessMonitorView>>,
             Has<PageReady>,
             Option<Ref<KeyboardOwner>>,
         ),
@@ -460,7 +459,7 @@ fn broadcast_to_monitors(
     }
     commands
         .entity(runtime_entity)
-        .remove::<ProcessMonitorDirty>();
+        .remove::<Dirty<ProcessMonitor>>();
 }
 
 #[cfg(test)]
@@ -499,8 +498,10 @@ mod tests {
                 Update,
                 (collect_service_rows, broadcast_to_monitors).chain(),
             );
-        app.world_mut()
-            .spawn((ProcessMonitor::default(), ProcessMonitorDirty));
+        app.world_mut().spawn((
+            ProcessMonitor::default(),
+            Dirty::<ProcessMonitor>::default(),
+        ));
         app.world_mut().spawn(ResolvedLocale(Locale::from("en-US")));
         app.world_mut()
             .spawn((ProcessMonitorView::default(), PageReady, KeyboardOwner));

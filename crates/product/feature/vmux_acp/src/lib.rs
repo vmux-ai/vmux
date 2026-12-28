@@ -37,7 +37,7 @@ mod service;
 mod session;
 #[cfg(any(feature = "host", feature = "service"))]
 pub mod settings;
-#[cfg(any(feature = "host", feature = "service"))]
+#[cfg(feature = "host")]
 pub(crate) mod storage;
 
 #[cfg(all(

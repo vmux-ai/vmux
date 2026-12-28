@@ -6,7 +6,7 @@ use serde::Deserialize;
 use vmux_contract::session::ProviderSession;
 
 use super::{BoundedLines, PromptText};
-use crate::storage::LocalFs;
+use crate::storage::RegularReadonlyFile;
 
 pub(super) struct Reader {
     history: PathBuf,
@@ -24,7 +24,7 @@ impl TryFrom<&Reader> for Vec<ProviderSession> {
     type Error = String;
 
     fn try_from(reader: &Reader) -> Result<Self, Self::Error> {
-        let Some(file) = LocalFs::open_regular_readonly(&reader.history)? else {
+        let Some(file) = RegularReadonlyFile::try_from(reader.history.as_path())?.0 else {
             return Ok(Vec::new());
         };
         let mut indexed = BTreeMap::<String, ClaudeIndexed>::new();

@@ -13,8 +13,8 @@ use super::PurposeKind;
 use super::RequestKind;
 use super::Root;
 use super::ScanBatch;
-use super::Selected;
 use super::StorageIoJob;
+use super::StorageRuntimePlugin;
 use super::queries::Candidates;
 use super::queries::Profiles;
 use super::queries::Receipts;
@@ -28,6 +28,7 @@ use bevy_app::Update;
 use bevy_ecs::prelude::*;
 use std::ffi::OsStr;
 use vmux_ecs::Cwd;
+use vmux_ecs::Selected;
 
 pub(super) struct CleanupPlugin;
 
@@ -95,7 +96,9 @@ fn evict(
                 if total <= storage.policy.incremental_limit {
                     break;
                 }
-                commands.entity(row).insert(Selected);
+                commands
+                    .entity(row)
+                    .insert(Selected::<StorageRuntimePlugin>::new());
                 total = total.saturating_sub(size);
             }
             if total > storage.policy.incremental_limit {
@@ -214,7 +217,7 @@ fn collect_deps(
             if retention.pruning.contains(entity) {
                 for (path, metadata) in storage.policy.prunable_deps(&batch.entries) {
                     commands.spawn((
-                        Selected,
+                        Selected::<StorageRuntimePlugin>::new(),
                         DepFile,
                         Root(entity),
                         Cwd(path),
@@ -255,7 +258,7 @@ fn collect_deps(
                     commands.entity(entity).insert(DepsUsage(remaining));
                     for (path, metadata) in stale {
                         commands.spawn((
-                            Selected,
+                            Selected::<StorageRuntimePlugin>::new(),
                             DepFile,
                             Root(entity),
                             Cwd(path),
@@ -316,7 +319,9 @@ fn select_caches(
                         purpose: Purpose::targeted(PurposeKind::CacheEntries, cache),
                     });
                 } else {
-                    commands.entity(cache).insert(Selected);
+                    commands
+                        .entity(cache)
+                        .insert(Selected::<StorageRuntimePlugin>::new());
                 }
             }
         } else if retention
@@ -417,7 +422,9 @@ fn retain_apps(
             }
             for (_, _, artifact, _) in ordered {
                 if !retained.contains(&artifact) {
-                    commands.entity(artifact).insert(Selected);
+                    commands
+                        .entity(artifact)
+                        .insert(Selected::<StorageRuntimePlugin>::new());
                 }
             }
         }

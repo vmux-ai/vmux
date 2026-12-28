@@ -33,6 +33,40 @@ impl TryFrom<&Path> for LinkMetadata {
     }
 }
 
+pub struct EntryMetadata(pub Metadata);
+
+impl TryFrom<&Path> for EntryMetadata {
+    type Error = io::Error;
+
+    fn try_from(path: &Path) -> io::Result<Self> {
+        fs::metadata(path).map(Self)
+    }
+}
+
+pub struct ReadOnlyFile(pub File);
+
+impl TryFrom<&Path> for ReadOnlyFile {
+    type Error = io::Error;
+
+    fn try_from(path: &Path) -> io::Result<Self> {
+        OpenOptions::new().read(true).open(path).map(Self)
+    }
+}
+
+pub struct AppendFile(pub File);
+
+impl TryFrom<&Path> for AppendFile {
+    type Error = io::Error;
+
+    fn try_from(path: &Path) -> io::Result<Self> {
+        OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(path)
+            .map(Self)
+    }
+}
+
 pub struct CanonicalPath(pub PathBuf);
 
 impl TryFrom<&Path> for CanonicalPath {

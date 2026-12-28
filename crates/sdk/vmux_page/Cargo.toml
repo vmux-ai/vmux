@@ -14,12 +14,14 @@ default = []
 host = [
     "dep:bevy_window",
     "dep:crossbeam-channel",
-    "dep:vmux_ecs",
+    "vmux_ecs/clipboard",
+    "vmux_ecs/ui",
     "dep:vmux_flex",
 ]
 webview = [
     "dep:bevy_math",
-    "dep:vmux_ecs",
+    "vmux_ecs/clipboard",
+    "vmux_ecs/ui",
     "vmux_ecs/headless-host",
     "tokio/sync",
 ]
@@ -40,7 +42,8 @@ native = [
     "dep:vmux_runner",
 ]
 bridge = [
-    "dep:vmux_ecs",
+    "vmux_ecs/clipboard",
+    "vmux_ecs/ui",
 ]
 hot-reload = ["host", "vmux_ecs/watch"]
 mobile = ["host", "dep:dioxus"]
@@ -67,7 +70,7 @@ tokio = { workspace = true, features = ["rt-multi-thread", "time"] }
 tracing = { workspace = true }
 uuid = { workspace = true }
 vmux_api = { version = "=0.0.35", path = "../vmux_api", features = ["bevy"] }
-vmux_ecs = { version = "=0.0.35", path = "../vmux_ecs", features = ["clipboard", "ui"], optional = true }
+vmux_ecs = { version = "=0.0.35", path = "../vmux_ecs" }
 vmux_flex = { version = "=0.0.35", path = "../vmux_flex", features = ["window"], optional = true }
 vmux_macro = { version = "=0.0.35", path = "../vmux_macro" }
 vmux_runner = { version = "=0.0.35", path = "../vmux_runner", features = ["winit"], optional = true }

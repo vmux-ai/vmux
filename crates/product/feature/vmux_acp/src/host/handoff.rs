@@ -13,10 +13,9 @@ use vmux_ecs::{CascadeRemovePlugin, Operation, OperationBundle, OperationState};
 use vmux_job::{
     BlockingSubmit, BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskRunning, JobSet, Lane,
 };
-use vmux_path::BoundedFile;
+use vmux_path::{BoundedFile, DirectoryTreeCreated};
 
 use crate::AcpSessionId;
-use crate::storage::LocalFs;
 
 pub(super) struct HandoffPlugin;
 
@@ -189,7 +188,7 @@ fn submit_save(
                     let parent = path
                         .parent()
                         .ok_or_else(|| format!("invalid handoff path {}", path.display()))?;
-                    LocalFs::create_dir_all(parent).map_err(|error| {
+                    DirectoryTreeCreated::try_from(parent).map_err(|error| {
                         format!("create handoff directory {}: {error}", parent.display())
                     })?;
                     vmux_path::AtomicFile::write(&path, &bytes).map_err(|error| {

@@ -6,11 +6,11 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_window::PrimaryWindow;
 use bevy_window::prelude::*;
+use vmux_path::{DirectoryTreeCreated, DirectoryTreeRemoved};
 
 use crate::grid::TuiGrid;
 use crate::render::RenderedFrame;
 use crate::session::{TuiDisplay, TuiInputQueue, TuiSessionPlugin};
-use crate::storage::LocalFs;
 use crate::theme::{Rgb, Theme, ThemePreset, ThemeStore};
 use crate::world::{DesktopConfig, TuiRuntimePlugin};
 
@@ -20,14 +20,14 @@ struct StoreDirGuard(PathBuf);
 
 impl From<PathBuf> for StoreDirGuard {
     fn from(path: PathBuf) -> Self {
-        let _ = LocalFs::create_dir_all(&path);
+        let _ = DirectoryTreeCreated::try_from(path.as_path());
         Self(path)
     }
 }
 
 impl Drop for StoreDirGuard {
     fn drop(&mut self) {
-        let _ = LocalFs::remove_dir_all(&self.0);
+        let _ = DirectoryTreeRemoved::try_from(self.0.as_path());
     }
 }
 

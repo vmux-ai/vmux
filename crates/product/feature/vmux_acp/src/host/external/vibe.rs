@@ -4,9 +4,9 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, UNIX_EPOCH};
 
 use vmux_contract::session::{ProviderSession, history::Received};
+use vmux_path::{DirectoryEntries, ReadOnlyFile};
 
 use super::{BoundedLines, PromptText, Timestamp};
-use crate::storage::LocalFs;
 
 pub(super) struct Reader {
     sessions: PathBuf,
@@ -123,8 +123,8 @@ impl TryFrom<&Reader> for Vec<ProviderSession> {
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
             Err(error) => return Err(error.to_string()),
         };
-        let entries = match LocalFs::read_dir(&root) {
-            Ok(entries) => entries,
+        let entries = match DirectoryEntries::try_from(root.as_path()) {
+            Ok(DirectoryEntries(entries)) => entries,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
             Err(error) => return Err(error.to_string()),
         };
@@ -147,7 +147,7 @@ impl TryFrom<&Reader> for Vec<ProviderSession> {
             {
                 continue;
             }
-            let Ok(file) = LocalFs::open_read(&path) else {
+            let Ok(ReadOnlyFile(file)) = ReadOnlyFile::try_from(path.as_path()) else {
                 continue;
             };
             let Some(meta) = VibeMeta::read_file(file, &path) else {

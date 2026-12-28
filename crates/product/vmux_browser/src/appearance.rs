@@ -10,7 +10,7 @@ use vmux_contract::overlay::WindowOverlay;
 use vmux_contract::{AppearanceState, ColorScheme, ResolvedColorScheme, ResolvedScheme};
 use vmux_ecs::page::PageReady;
 use vmux_ecs::{UiPageReady, UiStatePlugin, UiStateWrite};
-use vmux_path::BoundedFile;
+use vmux_path::{BoundedFile, EntryMetadata};
 use vmux_profile::Paths;
 use vmux_ui::i18n::Locale;
 use vmux_ui::theme::{ThemePreset, ThemeScheme, ThemeUiState};
@@ -74,7 +74,7 @@ impl BrowserTheme<'_, '_> {
         let directory = Paths::current().config().join("locales");
         for candidate in [tag, tag.split('-').next().unwrap_or(tag)] {
             let path = directory.join(format!("{candidate}.ftl"));
-            if crate::storage::LocalFs::is_file(&path)
+            if EntryMetadata::try_from(path.as_path()).is_ok_and(|meta| meta.0.is_file())
                 && let Ok(content) = BoundedFile::read_regular_to_string(&path, MAX_CATALOG_BYTES)
             {
                 return Some(content);

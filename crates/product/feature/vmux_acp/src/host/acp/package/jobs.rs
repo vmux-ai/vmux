@@ -14,7 +14,7 @@ pub(crate) use vmux_os::installer::temporary::{
     TemporaryDirectory as Staging, TemporaryTransfer as StagingTransfer,
 };
 
-use crate::storage::LocalFs;
+use vmux_path::EntryMetadata;
 
 pub(crate) struct PackageJobsPlugin;
 
@@ -56,8 +56,8 @@ fn submit_exists(
             let outcome = if cancel.is_canceled() {
                 Err("ACP file observation canceled".into())
             } else {
-                match LocalFs::metadata(path) {
-                    Ok(metadata) => Ok(FileExists(metadata.is_file())),
+                match EntryMetadata::try_from(path.as_path()) {
+                    Ok(EntryMetadata(metadata)) => Ok(FileExists(metadata.is_file())),
                     Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
                         Ok(FileExists(false))
                     }

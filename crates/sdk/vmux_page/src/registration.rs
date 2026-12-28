@@ -4,7 +4,6 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::world::EntityRef;
 use vmux_ui::page::{PageComponentCatalog, PageRegistration as UiPageRegistration};
 
-pub use dependency::PageClaimDirty;
 use dependency::{PageDependencyPlugin, ReactivePageDependency};
 use entry::ReadInstance;
 pub use entry::{PageCatalog, PagePlacement, PageRegistration, PageRegistrationId};
@@ -346,15 +345,23 @@ mod tests {
         let entity = app.world_mut().spawn(Context(1)).id();
 
         app.update();
-        assert!(app.world().get::<PageClaimDirty>(entity).is_some());
+        assert!(
+            app.world()
+                .get::<vmux_ecs::Dirty<PageRegistration>>(entity)
+                .is_some()
+        );
         app.world_mut()
             .entity_mut(entity)
-            .remove::<PageClaimDirty>();
+            .remove::<vmux_ecs::Dirty<PageRegistration>>();
         app.world_mut().get_mut::<Context>(entity).unwrap().0 = 2;
 
         app.update();
 
-        assert!(app.world().get::<PageClaimDirty>(entity).is_some());
+        assert!(
+            app.world()
+                .get::<vmux_ecs::Dirty<PageRegistration>>(entity)
+                .is_some()
+        );
     }
 
     #[test]
