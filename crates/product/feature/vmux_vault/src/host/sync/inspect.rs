@@ -18,26 +18,49 @@ use vmux_ecs::{JobWake, TaskPoll};
 
 pub(super) struct InspectPlugin;
 
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum Step {
+    Fetch,
+    Refs,
+    Validate,
+}
+
 impl Plugin for InspectPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
+        app.configure_sets(
             Update,
-            (
-                submit_fetch,
-                drain_fetch,
-                submit_remote_head,
-                drain_remote_head,
-                submit_verify_remote_ref,
-                drain_verify_remote_ref,
-                submit_list_remote_refs,
-                drain_list_remote_refs,
-                submit_validate_log,
-                drain_validate_log,
-                submit_validate_manifest,
-                drain_validate_manifest,
-            )
+            (Step::Fetch, Step::Refs, Step::Validate)
                 .chain()
                 .in_set(SyncPhase::Inspect),
+        )
+        .add_systems(
+            Update,
+            (
+                (
+                    submit_fetch,
+                    drain_fetch,
+                    submit_remote_head,
+                    drain_remote_head,
+                )
+                    .chain()
+                    .in_set(Step::Fetch),
+                (
+                    submit_verify_remote_ref,
+                    drain_verify_remote_ref,
+                    submit_list_remote_refs,
+                    drain_list_remote_refs,
+                )
+                    .chain()
+                    .in_set(Step::Refs),
+                (
+                    submit_validate_log,
+                    drain_validate_log,
+                    submit_validate_manifest,
+                    drain_validate_manifest,
+                )
+                    .chain()
+                    .in_set(Step::Validate),
+            ),
         );
     }
 }

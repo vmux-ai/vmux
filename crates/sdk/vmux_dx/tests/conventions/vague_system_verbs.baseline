@@ -22,9 +22,6 @@ crates/product/feature/vmux_layout/src/host/pane/display_panes.rs|handle_keyboar
 crates/product/feature/vmux_remote/src/client/connection/lifecycle.rs|handle_unauthorized
 crates/product/feature/vmux_remote/src/client/stream/adopt.rs|dispatch_read_events
 crates/product/feature/vmux_service/src/host/server.rs|dispatch_clients
-crates/product/feature/vmux_service/src/remote/authorization.rs|process_authentications
-crates/product/feature/vmux_service/src/remote/authorization.rs|process_pairings
-crates/product/feature/vmux_service/src/remote/authorization.rs|process_revalidations
 crates/product/feature/vmux_session/src/host/workflow.rs|handle_command_bar_choice
 crates/product/feature/vmux_setting/src/host/flag_tool.rs|dispatch_list
 crates/product/feature/vmux_setting/src/host/flag_tool.rs|dispatch_reset

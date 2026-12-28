@@ -20,21 +20,36 @@ use crate::wake::ServiceWake;
 
 pub struct RemoteAuthorizationPlugin;
 
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum Phase {
+    Sync,
+    Authenticate,
+    Pair,
+    Revalidate,
+}
+
 impl Plugin for RemoteAuthorizationPlugin {
     fn build(&self, app: &mut App) {
         RemoteAuthorizations::add_channels(app);
         app.add_plugins(GenerationPlugin::<AuthorizationAuthority>::default())
+            .configure_sets(
+                Update,
+                (
+                    Phase::Sync,
+                    Phase::Authenticate,
+                    Phase::Pair,
+                    Phase::Revalidate,
+                )
+                    .chain(),
+            )
             .add_systems(
                 Update,
                 (
-                    sync_authority,
-                    ApplyDeferred,
-                    process_authentications,
-                    process_pairings,
-                    ApplyDeferred,
-                    process_revalidations,
-                )
-                    .chain(),
+                    sync_authority.in_set(Phase::Sync),
+                    authenticate_devices.in_set(Phase::Authenticate),
+                    pair_devices.in_set(Phase::Pair),
+                    revalidate_authorizations.in_set(Phase::Revalidate),
+                ),
             );
     }
 }
@@ -201,7 +216,7 @@ fn sync_authority(
     }
 }
 
-fn process_authentications(
+fn authenticate_devices(
     authority: Single<(Entity, &AuthorizationAuthority)>,
     devices: Query<(&ChildOf, &AuthorizedDeviceId, &DeviceTokenHash), With<AuthorizedDeviceEntity>>,
     mut device_auths: Populated<(Entity, &mut AuthenticateDevice)>,
@@ -226,7 +241,7 @@ fn process_authentications(
     }
 }
 
-fn process_pairings(
+fn pair_devices(
     mut authorities: Single<(
         Entity,
         &mut AuthorizationAuthority,
@@ -337,7 +352,7 @@ fn process_pairings(
     }
 }
 
-fn process_revalidations(
+fn revalidate_authorizations(
     authority: Single<(Entity, &AuthorizationAuthority)>,
     devices: Query<(&ChildOf, &AuthorizedDeviceId, &DeviceTokenHash), With<AuthorizedDeviceEntity>>,
     mut revalidations: Populated<(Entity, &mut RevalidateAuthorization)>,

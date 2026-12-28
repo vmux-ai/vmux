@@ -16,26 +16,44 @@ use vmux_ecs::{JobWake, TaskPoll};
 
 pub(super) struct TransportPlugin;
 
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum Step {
+    Origin,
+    Fetch,
+    RemoteHead,
+}
+
 impl Plugin for TransportPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
+        app.configure_sets(
             Update,
-            (
-                submit_read_previous_origin,
-                drain_read_previous_origin,
-                submit_install_origin,
-                drain_install_origin,
-                submit_fetch,
-                drain_fetch,
-                submit_set_head,
-                drain_set_head,
-                submit_remote_head,
-                drain_remote_head,
-                submit_verify_remote_ref,
-                drain_verify_remote_ref,
-            )
+            (Step::Origin, Step::Fetch, Step::RemoteHead)
                 .chain()
                 .in_set(ConnectPhase::Transport),
+        )
+        .add_systems(
+            Update,
+            (
+                (
+                    submit_read_previous_origin,
+                    drain_read_previous_origin,
+                    submit_install_origin,
+                    drain_install_origin,
+                )
+                    .chain()
+                    .in_set(Step::Origin),
+                (submit_fetch, drain_fetch, submit_set_head, drain_set_head)
+                    .chain()
+                    .in_set(Step::Fetch),
+                (
+                    submit_remote_head,
+                    drain_remote_head,
+                    submit_verify_remote_ref,
+                    drain_verify_remote_ref,
+                )
+                    .chain()
+                    .in_set(Step::RemoteHead),
+            ),
         );
     }
 }

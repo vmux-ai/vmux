@@ -23,24 +23,44 @@ use super::{
 
 pub(super) struct PreparePlugin;
 
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum Step {
+    Folder,
+    Repository,
+    Url,
+}
+
 impl Plugin for PreparePlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
+        app.configure_sets(
             Update,
-            (
-                claim_repo,
-                drain_folder_dialog,
-                submit_folder_bare_check,
-                drain_folder_bare_check,
-                submit_folder_init_bare,
-                drain_folder_init_bare,
-                submit_ensure_repo,
-                drain_ensure_repo,
-                submit_resolve_url,
-                drain_resolve_url,
-            )
+            (Step::Folder, Step::Repository, Step::Url)
                 .chain()
                 .in_set(ConnectPhase::Prepare),
+        )
+        .add_systems(
+            Update,
+            (
+                (
+                    claim_repo,
+                    drain_folder_dialog,
+                    submit_folder_bare_check,
+                    drain_folder_bare_check,
+                )
+                    .chain()
+                    .in_set(Step::Folder),
+                (
+                    submit_folder_init_bare,
+                    drain_folder_init_bare,
+                    submit_ensure_repo,
+                    drain_ensure_repo,
+                )
+                    .chain()
+                    .in_set(Step::Repository),
+                (submit_resolve_url, drain_resolve_url)
+                    .chain()
+                    .in_set(Step::Url),
+            ),
         );
     }
 }
@@ -79,12 +99,10 @@ fn claim_repo(
             continue;
         }
         newly_claimed.push(claim.clone());
-        commands
-            .entity(entity)
-            .remove::<ConnectPendingClaim>()
-            .insert(claim);
+        let mut op = commands.entity(entity);
+        op.remove::<ConnectPendingClaim>().insert(claim);
         if init_only {
-            commands.entity(entity).insert((
+            op.insert((
                 ConnectCommitMessage("Initialize vmux Vault".to_string()),
                 ConnectEnsureRepo,
             ));
@@ -95,37 +113,29 @@ fn claim_repo(
                 folder_mode.folder.join("vmux-vault.git")
             };
             if folder_mode.require_existing && !remote.exists() {
-                let err = "selected folder does not contain a Vault".to_string();
-                commands
-                    .entity(entity)
-                    .remove::<(ConnectActive, RepoClaim)>()
-                    .insert(VaultOperationOutcome(Err(err)));
+                op.remove::<(ConnectActive, RepoClaim)>()
+                    .insert(VaultOperationOutcome(Err(
+                        "selected folder does not contain a Vault".to_string(),
+                    )));
             } else if remote.exists() {
-                commands
-                    .entity(entity)
-                    .insert((ConnectFolderTarget(remote), ConnectFolderCheckBare));
+                op.insert((ConnectFolderTarget(remote), ConnectFolderCheckBare));
             } else {
-                commands
-                    .entity(entity)
-                    .insert((ConnectFolderTarget(remote), ConnectFolderInitBare));
+                op.insert((ConnectFolderTarget(remote), ConnectFolderInitBare));
             }
         } else if create_mode.is_some() {
-            commands.entity(entity).insert((
+            op.insert((
                 ConnectAfterInitGhCreate,
                 ConnectCommitMessage("Initialize vmux Vault".to_string()),
                 ConnectEnsureRepo,
             ));
         } else if let Some(remote_mode) = remote_mode {
-            let trimmed = remote_mode.0.trim();
-            if trimmed.is_empty() {
-                commands
-                    .entity(entity)
-                    .remove::<(ConnectActive, RepoClaim)>()
+            if remote_mode.0.trim().is_empty() {
+                op.remove::<(ConnectActive, RepoClaim)>()
                     .insert(VaultOperationOutcome(Err(
                         "repository is required".to_string()
                     )));
             } else {
-                commands.entity(entity).insert(ConnectEnsureRepo);
+                op.insert(ConnectEnsureRepo);
             }
         }
         wake.0.as_ref().unwrap_or(Waker::noop()).wake_by_ref();
@@ -169,10 +179,11 @@ fn drain_folder_dialog(
             continue;
         };
         commands.entity(dialog.0).try_despawn();
-        commands.entity(entity).remove::<FolderDialogTask>();
+        let mut op = commands.entity(entity);
+        op.remove::<FolderDialogTask>();
         match picked {
             Some(folder) => {
-                commands.entity(entity).insert((
+                op.insert((
                     ConnectFolderMode {
                         folder,
                         require_existing,
@@ -181,9 +192,7 @@ fn drain_folder_dialog(
                 ));
             }
             None => {
-                commands
-                    .entity(entity)
-                    .remove::<ConnectActive>()
+                op.remove::<ConnectActive>()
                     .insert(VaultOperationOutcome(Err(String::new())));
             }
         }
@@ -211,9 +220,11 @@ fn submit_folder_bare_check(
         ]
         .map(str::to_string)
         .to_vec();
-        let exec = VaultGitExec { dir: None, args };
-        let task = GitProcessTask::from((wake, job_wake.as_deref(), exec));
-        commands.entity(entity).insert(task);
+        commands.entity(entity).insert(GitProcessTask::from((
+            wake,
+            job_wake.as_deref(),
+            VaultGitExec { dir: None, args },
+        )));
     }
 }
 
@@ -235,9 +246,8 @@ fn drain_folder_bare_check(
         let Some(result) = TaskPoll(job_wake.as_deref()).poll(&mut task.0) else {
             continue;
         };
-        commands
-            .entity(entity)
-            .remove::<(GitProcessTask, ConnectFolderCheckBare)>();
+        let mut op = commands.entity(entity);
+        op.remove::<(GitProcessTask, ConnectFolderCheckBare)>();
         if canceling {
             wake.0.as_ref().unwrap_or(Waker::noop()).wake_by_ref();
             continue;
@@ -245,23 +255,20 @@ fn drain_folder_bare_check(
         match result.and_then(ProcessOutcome::text) {
             Ok(bare) if bare == "true" => {
                 let remote_str = remote.0.to_string_lossy().into_owned();
-                commands.entity(entity).insert((
+                op.insert((
                     ConnectRemoteMode(remote_str.clone()),
                     ConnectResultMessage(remote_str),
                     ConnectEnsureRepo,
                 ));
             }
             Ok(_) => {
-                let err = "selected folder is not a Vault repository".to_string();
-                commands
-                    .entity(entity)
-                    .remove::<(ConnectActive, RepoClaim)>()
-                    .insert(VaultOperationOutcome(Err(err)));
+                op.remove::<(ConnectActive, RepoClaim)>()
+                    .insert(VaultOperationOutcome(Err(
+                        "selected folder is not a Vault repository".to_string(),
+                    )));
             }
             Err(error) => {
-                commands
-                    .entity(entity)
-                    .remove::<(ConnectActive, RepoClaim)>()
+                op.remove::<(ConnectActive, RepoClaim)>()
                     .insert(VaultOperationOutcome(Err(error)));
             }
         }
@@ -321,27 +328,22 @@ fn drain_folder_init_bare(
         let Some(result) = TaskPoll(job_wake.as_deref()).poll(&mut task.0) else {
             continue;
         };
-        commands
-            .entity(entity)
-            .remove::<(GitProcessTask, ConnectFolderInitBare)>();
-        if canceling {
-            wake.0.as_ref().unwrap_or(Waker::noop()).wake_by_ref();
-            continue;
-        }
-        match result.and_then(ProcessOutcome::text) {
-            Ok(_) => {
-                let remote_str = remote.0.to_string_lossy().into_owned();
-                commands.entity(entity).insert((
-                    ConnectRemoteMode(remote_str.clone()),
-                    ConnectResultMessage(remote_str),
-                    ConnectEnsureRepo,
-                ));
-            }
-            Err(error) => {
-                commands
-                    .entity(entity)
-                    .remove::<(ConnectActive, RepoClaim)>()
-                    .insert(VaultOperationOutcome(Err(error)));
+        let mut op = commands.entity(entity);
+        op.remove::<(GitProcessTask, ConnectFolderInitBare)>();
+        if !canceling {
+            match result.and_then(ProcessOutcome::text) {
+                Ok(_) => {
+                    let remote_str = remote.0.to_string_lossy().into_owned();
+                    op.insert((
+                        ConnectRemoteMode(remote_str.clone()),
+                        ConnectResultMessage(remote_str),
+                        ConnectEnsureRepo,
+                    ));
+                }
+                Err(error) => {
+                    op.remove::<(ConnectActive, RepoClaim)>()
+                        .insert(VaultOperationOutcome(Err(error)));
+                }
             }
         }
         wake.0.as_ref().unwrap_or(Waker::noop()).wake_by_ref();
@@ -361,12 +363,12 @@ fn submit_ensure_repo(
     mut commands: Commands,
 ) {
     for op in &ops {
-        let (entity, storage, wake) = (op.entity, op.storage, op.wake);
-        let repository = storage.0.repository().to_path_buf();
-        let task = FsUnitTask::from((wake, job_wake.as_deref(), move || {
-            VaultRepositoryPath::at(&repository).ensure()
-        }));
-        commands.entity(entity).insert(task);
+        let repository = op.storage.0.repository().to_path_buf();
+        commands.entity(op.entity).insert(FsUnitTask::from((
+            op.wake,
+            job_wake.as_deref(),
+            move || VaultRepositoryPath::at(&repository).ensure(),
+        )));
     }
 }
 
@@ -389,26 +391,20 @@ fn drain_ensure_repo(
         let Some(result) = TaskPoll(job_wake.as_deref()).poll(&mut task.0) else {
             continue;
         };
-        commands
-            .entity(entity)
-            .remove::<(FsUnitTask, ConnectEnsureRepo)>();
-        if canceling {
-            wake.0.as_ref().unwrap_or(Waker::noop()).wake_by_ref();
-            continue;
-        }
-        match result {
-            Ok(()) => {
-                if is_create || init_only {
-                    commands.entity(entity).insert(ConnectInitCheck);
-                } else {
-                    commands.entity(entity).insert(ConnectResolveUrl);
+        let mut op = commands.entity(entity);
+        op.remove::<(FsUnitTask, ConnectEnsureRepo)>();
+        if !canceling {
+            match result {
+                Ok(()) if is_create || init_only => {
+                    op.insert(ConnectInitCheck);
                 }
-            }
-            Err(error) => {
-                commands
-                    .entity(entity)
-                    .remove::<(ConnectActive, RepoClaim)>()
-                    .insert(VaultOperationOutcome(Err(error)));
+                Ok(()) => {
+                    op.insert(ConnectResolveUrl);
+                }
+                Err(error) => {
+                    op.remove::<(ConnectActive, RepoClaim)>()
+                        .insert(VaultOperationOutcome(Err(error)));
+                }
             }
         }
         wake.0.as_ref().unwrap_or(Waker::noop()).wake_by_ref();
@@ -430,17 +426,19 @@ fn submit_resolve_url(
     for (entity, mode, wake) in &ops {
         let repository = mode.0.trim();
         let spec = RemoteRepositorySpec(repository);
+        let waker = wake
+            .0
+            .as_ref()
+            .or(job_wake.as_deref().map(|w| &w.0))
+            .unwrap_or(Waker::noop());
         if !spec.is_valid() {
-            let err = "invalid Vault repository specification".to_string();
             commands
                 .entity(entity)
                 .remove::<(ConnectResolveUrl, ConnectActive, RepoClaim)>()
-                .insert(VaultOperationOutcome(Err(err)));
-            wake.0
-                .as_ref()
-                .or(job_wake.as_deref().map(|w| &w.0))
-                .unwrap_or(Waker::noop())
-                .wake_by_ref();
+                .insert(VaultOperationOutcome(Err(
+                    "invalid Vault repository specification".to_string(),
+                )));
+            waker.wake_by_ref();
             continue;
         }
         if spec.is_direct_url() {
@@ -451,11 +449,7 @@ fn submit_resolve_url(
                     ConnectRemoteUrl(repository.into()),
                     ConnectReadPreviousOrigin,
                 ));
-            wake.0
-                .as_ref()
-                .or(job_wake.as_deref().map(|w| &w.0))
-                .unwrap_or(Waker::noop())
-                .wake_by_ref();
+            waker.wake_by_ref();
             continue;
         }
         let args = [
@@ -463,9 +457,11 @@ fn submit_resolve_url(
         ]
         .map(str::to_string)
         .to_vec();
-        let exec = VaultGhExec { dir: None, args };
-        let task = GitProcessTask::from((wake, job_wake.as_deref(), exec));
-        commands.entity(entity).insert(task);
+        commands.entity(entity).insert(GitProcessTask::from((
+            wake,
+            job_wake.as_deref(),
+            VaultGhExec { dir: None, args },
+        )));
     }
 }
 
@@ -475,37 +471,29 @@ fn drain_resolve_url(
     job_wake: Option<Res<JobWake>>,
 ) {
     for mut op in &mut ops {
-        let (entity, wake, canceling, task) = (op.entity, op.wake, op.canceling, &mut op.task);
-        let Some(result) = TaskPoll(job_wake.as_deref()).poll(&mut task.0) else {
+        let Some(result) = TaskPoll(job_wake.as_deref()).poll(&mut op.task.0) else {
             continue;
         };
-        commands
-            .entity(entity)
-            .remove::<(GitProcessTask, ConnectResolveUrl)>();
-        if canceling {
-            wake.0.as_ref().unwrap_or(Waker::noop()).wake_by_ref();
-            continue;
-        }
-        let resolved = result.and_then(ProcessOutcome::text).and_then(|url| {
-            let trimmed = url.trim();
-            let spec = RemoteRepositorySpec(trimmed);
-            (spec.is_valid() && spec.is_direct_url())
-                .then(|| trimmed.to_string())
-                .ok_or_else(|| "invalid Vault repository specification".to_string())
-        });
-        match resolved {
-            Ok(url) => {
-                commands
-                    .entity(entity)
-                    .insert((ConnectRemoteUrl(url), ConnectReadPreviousOrigin));
-            }
-            Err(error) => {
-                commands
-                    .entity(entity)
-                    .remove::<(ConnectActive, RepoClaim)>()
-                    .insert(VaultOperationOutcome(Err(error)));
+        let mut cmd = commands.entity(op.entity);
+        cmd.remove::<(GitProcessTask, ConnectResolveUrl)>();
+        if !op.canceling {
+            let resolved = result.and_then(ProcessOutcome::text).and_then(|url| {
+                let trimmed = url.trim();
+                let spec = RemoteRepositorySpec(trimmed);
+                (spec.is_valid() && spec.is_direct_url())
+                    .then(|| trimmed.to_string())
+                    .ok_or_else(|| "invalid Vault repository specification".to_string())
+            });
+            match resolved {
+                Ok(url) => {
+                    cmd.insert((ConnectRemoteUrl(url), ConnectReadPreviousOrigin));
+                }
+                Err(error) => {
+                    cmd.remove::<(ConnectActive, RepoClaim)>()
+                        .insert(VaultOperationOutcome(Err(error)));
+                }
             }
         }
-        wake.0.as_ref().unwrap_or(Waker::noop()).wake_by_ref();
+        op.wake.0.as_ref().unwrap_or(Waker::noop()).wake_by_ref();
     }
 }

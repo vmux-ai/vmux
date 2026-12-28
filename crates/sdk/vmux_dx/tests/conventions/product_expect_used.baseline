@@ -1,10 +1,8 @@
 crates/product/app/vmux_cli/src/command/parser.rs|2
 crates/product/app/vmux_tui/src/service.rs|1
-crates/product/feature/vmux_account/src/availability.rs|1
 crates/product/feature/vmux_account/src/control/session.rs|1
 crates/product/feature/vmux_account/src/flags.rs|1
 crates/product/feature/vmux_account/src/flags/identity.rs|3
-crates/product/feature/vmux_account/src/platform/macos.rs|2
 crates/product/feature/vmux_account/src/relay.rs|1
 crates/product/feature/vmux_account/src/sync_runtime/settlement.rs|1
 crates/product/feature/vmux_acp/src/acp/transport.rs|2

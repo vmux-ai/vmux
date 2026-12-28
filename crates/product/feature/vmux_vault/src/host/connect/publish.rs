@@ -18,26 +18,49 @@ use vmux_ecs::{JobWake, TaskPoll};
 
 pub(super) struct PublishPlugin;
 
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum Step {
+    Stage,
+    Commit,
+    Remote,
+}
+
 impl Plugin for PublishPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
+        app.configure_sets(
             Update,
-            (
-                submit_git_add,
-                drain_git_add,
-                submit_git_status,
-                drain_git_status,
-                submit_git_commit,
-                drain_git_commit,
-                submit_check_create_origin,
-                drain_check_create_origin,
-                submit_gh_repo_create,
-                drain_gh_repo_create,
-                submit_read_current_branch,
-                drain_read_current_branch,
-            )
+            (Step::Stage, Step::Commit, Step::Remote)
                 .chain()
                 .in_set(ConnectPhase::Publish),
+        )
+        .add_systems(
+            Update,
+            (
+                (
+                    submit_git_add,
+                    drain_git_add,
+                    submit_git_status,
+                    drain_git_status,
+                )
+                    .chain()
+                    .in_set(Step::Stage),
+                (
+                    submit_git_commit,
+                    drain_git_commit,
+                    submit_check_create_origin,
+                    drain_check_create_origin,
+                )
+                    .chain()
+                    .in_set(Step::Commit),
+                (
+                    submit_gh_repo_create,
+                    drain_gh_repo_create,
+                    submit_read_current_branch,
+                    drain_read_current_branch,
+                )
+                    .chain()
+                    .in_set(Step::Remote),
+            ),
         );
     }
 }

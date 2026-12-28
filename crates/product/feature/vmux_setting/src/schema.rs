@@ -145,8 +145,8 @@ impl From<&str> for SettingsPath {
                 continue;
             }
             let mut digits = String::new();
-            while chars.peek().is_some_and(char::is_ascii_digit) {
-                digits.push(chars.next().unwrap());
+            while let Some(digit) = chars.next_if(char::is_ascii_digit) {
+                digits.push(digit);
             }
             if !digits.is_empty() && chars.next_if_eq(&']').is_some() {
                 normalized.push_str("[]");

@@ -18,23 +18,43 @@ use zeroize::Zeroizing;
 
 pub(super) struct BootstrapPlugin;
 
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum Step {
+    Check,
+    Key,
+    LoadPrevious,
+    WriteSnapshot,
+}
+
 impl Plugin for BootstrapPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
+        app.configure_sets(
             Update,
             (
-                submit_init_check,
-                drain_init_check,
-                submit_init_key,
-                drain_init_key,
-                drain_init_recovery_check,
-                submit_init_load_previous,
-                drain_init_load_previous,
-                submit_write_snapshot,
-                drain_write_snapshot,
+                Step::Check,
+                Step::Key,
+                Step::LoadPrevious,
+                Step::WriteSnapshot,
             )
                 .chain()
                 .in_set(ConnectPhase::Bootstrap),
+        )
+        .add_systems(
+            Update,
+            (
+                (submit_init_check, drain_init_check)
+                    .chain()
+                    .in_set(Step::Check),
+                (submit_init_key, drain_init_key, drain_init_recovery_check)
+                    .chain()
+                    .in_set(Step::Key),
+                (submit_init_load_previous, drain_init_load_previous)
+                    .chain()
+                    .in_set(Step::LoadPrevious),
+                (submit_write_snapshot, drain_write_snapshot)
+                    .chain()
+                    .in_set(Step::WriteSnapshot),
+            ),
         );
     }
 }
@@ -143,9 +163,7 @@ fn submit_init_key(
         let request = if creating {
             commands
                 .spawn((
-                    OperationBundle::try_new("vault.key.create")
-                        .unwrap()
-                        .running(),
+                    OperationBundle::named("vault.key.create").running(),
                     OperationRetained,
                     KeyRequester(port.origin),
                     VaultId(vault_id.0.clone()),
@@ -156,9 +174,7 @@ fn submit_init_key(
         } else {
             commands
                 .spawn((
-                    OperationBundle::try_new("vault.key.load")
-                        .unwrap()
-                        .running(),
+                    OperationBundle::named("vault.key.load").running(),
                     OperationRetained,
                     KeyRequester(port.origin),
                     VaultId(vault_id.0.clone()),

@@ -23,25 +23,39 @@ use vmux_ecs::{Generation, JobWake, OperationTarget, OperationTargetRevision, Ta
 
 pub(super) struct PublishPlugin;
 
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum Step {
+    Stage,
+    Push,
+    Finalize,
+}
+
 impl Plugin for PublishPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
+        app.configure_sets(
             Update,
-            (
-                submit_git_add,
-                drain_git_add,
-                submit_git_status,
-                drain_git_status,
-                submit_git_commit,
-                drain_git_commit,
-                submit_push,
-                drain_push,
-                submit_local_state,
-                drain_local_state,
-                finish_canceled,
-            )
+            (Step::Stage, Step::Push, Step::Finalize)
                 .chain()
                 .in_set(SyncPhase::Publish),
+        )
+        .add_systems(
+            Update,
+            (
+                (
+                    submit_git_add,
+                    drain_git_add,
+                    submit_git_status,
+                    drain_git_status,
+                )
+                    .chain()
+                    .in_set(Step::Stage),
+                (submit_git_commit, drain_git_commit, submit_push, drain_push)
+                    .chain()
+                    .in_set(Step::Push),
+                (submit_local_state, drain_local_state, finish_canceled)
+                    .chain()
+                    .in_set(Step::Finalize),
+            ),
         );
     }
 }
@@ -59,16 +73,14 @@ fn submit_git_add(
     mut commands: Commands,
 ) {
     for op in &ops {
-        let (entity, storage, wake) = (op.entity, op.storage, op.wake);
-        let task = GitProcessTask::from((
-            wake,
+        commands.entity(op.entity).insert(GitProcessTask::from((
+            op.wake,
             job_wake.as_deref(),
             VaultGitExec {
-                dir: Some(storage.0.repository().to_path_buf()),
+                dir: Some(op.storage.0.repository().to_path_buf()),
                 args: vec!["add".into(), "--all".into()],
             },
-        ));
-        commands.entity(entity).insert(task);
+        )));
     }
 }
 
@@ -119,16 +131,14 @@ fn submit_git_status(
     mut commands: Commands,
 ) {
     for op in &ops {
-        let (entity, storage, wake) = (op.entity, op.storage, op.wake);
-        let task = GitProcessTask::from((
-            wake,
+        commands.entity(op.entity).insert(GitProcessTask::from((
+            op.wake,
             job_wake.as_deref(),
             VaultGitExec {
-                dir: Some(storage.0.repository().to_path_buf()),
+                dir: Some(op.storage.0.repository().to_path_buf()),
                 args: vec!["status".into(), "--porcelain".into()],
             },
-        ));
-        commands.entity(entity).insert(task);
+        )));
     }
 }
 
@@ -180,12 +190,11 @@ fn submit_git_commit(
     mut commands: Commands,
 ) {
     for op in &ops {
-        let (entity, storage, wake) = (op.entity, op.storage, op.wake);
-        let task = GitProcessTask::from((
-            wake,
+        commands.entity(op.entity).insert(GitProcessTask::from((
+            op.wake,
             job_wake.as_deref(),
             VaultGitExec {
-                dir: Some(storage.0.repository().to_path_buf()),
+                dir: Some(op.storage.0.repository().to_path_buf()),
                 args: vec![
                     "-c".into(),
                     "commit.gpgSign=false".into(),
@@ -194,8 +203,7 @@ fn submit_git_commit(
                     "Sync vmux Vault".into(),
                 ],
             },
-        ));
-        commands.entity(entity).insert(task);
+        )));
     }
 }
 
@@ -361,13 +369,15 @@ fn submit_local_state(
     mut commands: Commands,
 ) {
     for op in &ops {
-        let (entity, storage, wake) = (op.entity, op.storage, op.wake);
-        let root = storage.0.root().to_path_buf();
-        let repository = storage.0.repository().to_path_buf();
-        let task = LocalStateWriteTask::from((wake, job_wake.as_deref(), move || {
-            VaultLocalState(&repository).write(&root)
-        }));
-        commands.entity(entity).insert(task);
+        let root = op.storage.0.root().to_path_buf();
+        let repository = op.storage.0.repository().to_path_buf();
+        commands
+            .entity(op.entity)
+            .insert(LocalStateWriteTask::from((
+                op.wake,
+                job_wake.as_deref(),
+                move || VaultLocalState(&repository).write(&root),
+            )));
     }
 }
 
