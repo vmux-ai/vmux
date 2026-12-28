@@ -7,7 +7,7 @@ use bevy_ecs::prelude::*;
 use vmux_git::event::DiffKind;
 use vmux_git::worktree::CheckoutInfo;
 use vmux_git::{
-    GitPlugin, GitRepository, RepoInfoCache, RepositoryDiff, RepositoryProvisionCompleted,
+    GitPlugin, RepoInfoCache, Repository, RepositoryDiff, RepositoryProvisionCompleted,
     RepositoryProvisionOperation, RepositoryProvisionRequest,
 };
 
@@ -80,7 +80,7 @@ fn headless_git_host_provisions_watches_and_diffs_without_ui() {
         std::thread::sleep(Duration::from_millis(5));
     }
 
-    let discovered = GitRepository::discover(&repo_dir).expect("discover provisioned repo");
+    let discovered = Repository::discover(&repo_dir).expect("discover provisioned repo");
     assert_eq!(
         discovered.0.canonicalize().expect("canonical discovered"),
         repo_dir.canonicalize().expect("canonical target")

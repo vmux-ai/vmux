@@ -11,9 +11,7 @@ use vmux_ui::i18n::translate;
 use vmux_ui::scroll::Target;
 use vmux_ui::transport::{HostBinding, HostEffect, PageHost};
 
-use crate::event::{
-    DiffKind, DiffLine, GitDiffRow, GitDiffSeekRequest, GitDiffViewport, StyledSpan,
-};
+use crate::event::{DiffKind, DiffLine, DiffSeekRequest, GitDiffRow, GitDiffViewport, StyledSpan};
 
 use super::super::DiffView;
 
@@ -586,10 +584,9 @@ fn scrolling_to_a_pending_file_requests_that_file_without_navigation() {
 
     let sent = requests.0.borrow();
     assert_eq!(sent.len(), 1);
-    assert_eq!(sent[0].0, GitDiffSeekRequest::id());
+    assert_eq!(sent[0].0, DiffSeekRequest::id());
     let vmux_ui::transport::HostPayload(request) =
-        vmux_ui::transport::HostPayload::<GitDiffSeekRequest>::try_from(sent[0].1.as_slice())
-            .unwrap();
+        vmux_ui::transport::HostPayload::<DiffSeekRequest>::try_from(sent[0].1.as_slice()).unwrap();
     assert_eq!(request.path, "second.rs");
     assert_eq!((request.generation, request.revision), (1, 1));
 }

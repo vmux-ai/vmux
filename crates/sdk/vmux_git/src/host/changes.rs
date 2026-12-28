@@ -47,20 +47,20 @@ impl Plugin for ChangesPlugin {
 mod tests {
     use super::*;
     use crate::event::{
-        FileStatus, GitFileEntry, GitRepositoryRequest, GitRepositorySnapshot, GitStageRequest,
+        FileEntry, FileStatus, RepositoryRequest, RepositorySnapshot, StageRequest,
     };
     use crate::host::job::StageJob;
     use crate::host::job_runner::GitJob;
-    use crate::host::repository::{GitRepository, test_repo};
-    use crate::state::GitPageControllerState;
+    use crate::host::repository::{Repository, test_repo};
+    use crate::state::PageControllerState;
     use vmux_ecs::UiEvent;
 
     fn page(app: &mut App, root: &std::path::Path, file: &std::path::Path) -> Entity {
-        let request = GitRepositoryRequest::at(root.to_string_lossy().into_owned());
-        let mut repository = GitRepositorySnapshot::loading(&request);
+        let request = RepositoryRequest::at(root.to_string_lossy().into_owned());
+        let mut repository = RepositorySnapshot::loading(&request);
         repository.repo_root = root.to_string_lossy().into_owned();
         repository.path.clone_from(&repository.repo_root);
-        repository.files.push(GitFileEntry {
+        repository.files.push(FileEntry {
             path: file.to_string_lossy().into_owned(),
             path_bytes: Vec::new(),
             previous_path: None,
@@ -72,16 +72,16 @@ mod tests {
         app.world_mut()
             .spawn((
                 super::super::state::GitState {
-                    snapshot: crate::state::GitPageSnapshot {
+                    snapshot: crate::state::PageSnapshot {
                         workspace: repository.repo_root.clone(),
                         repository: Some(repository),
                         loading: false,
                         ..Default::default()
                     },
                 },
-                GitPageControllerState {
+                PageControllerState {
                     selected_abs_path: file.to_string_lossy().into_owned(),
-                    operations: crate::state::GitOperationEligibility {
+                    operations: crate::state::OperationEligibility {
                         toggle_stage: true,
                         discard: true,
                         ..Default::default()
@@ -103,7 +103,7 @@ mod tests {
 
         app.world_mut().trigger(UiEvent {
             page: webview,
-            payload: GitStageRequest {
+            payload: StageRequest {
                 repo_root: "/tmp/untrusted".to_string(),
                 path: file.to_string_lossy().into_owned(),
                 path_bytes: Vec::new(),
@@ -113,7 +113,7 @@ mod tests {
 
         let mut jobs = app
             .world_mut()
-            .query_filtered::<(&GitRepository, &StageJob), With<GitJob>>();
+            .query_filtered::<(&Repository, &StageJob), With<GitJob>>();
         let (job_repository, job) = jobs.single(app.world()).unwrap();
         assert_eq!(
             PathIdentity::resolve(&job_repository.0),
@@ -136,7 +136,7 @@ mod tests {
 
         app.world_mut().trigger(UiEvent {
             page: webview,
-            payload: GitStageRequest {
+            payload: StageRequest {
                 repo_root: repository.path().to_string_lossy().into_owned(),
                 path: outside.path().to_string_lossy().into_owned(),
                 path_bytes: Vec::new(),
@@ -163,7 +163,7 @@ mod tests {
 
         app.world_mut().trigger(UiEvent {
             page: webview,
-            payload: GitStageRequest {
+            payload: StageRequest {
                 repo_root: repository.path().to_string_lossy().into_owned(),
                 path: file.to_string_lossy().into_owned(),
                 path_bytes: Vec::new(),

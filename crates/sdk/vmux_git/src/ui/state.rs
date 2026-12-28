@@ -2,18 +2,16 @@ use dioxus::prelude::*;
 use vmux_ui::hooks::{UiStateBinding, send, use_versioned_effect};
 use vmux_ui::scroll::{ScrollIntoView, ScrollRetention};
 
-use crate::event::{GitDiffRow, GitDiffViewport, GitRepositoryRequest};
-use crate::state::{
-    GitDiffAppend, GitPageControllerState, GitPageSnapshot, GitProjects, GitUiState,
-};
+use crate::event::{GitDiffRow, GitDiffViewport, RepositoryRequest};
+use crate::state::{DiffAppend, PageControllerState, PageSnapshot, Projects, RepositoryUiState};
 
 #[derive(Clone, Copy)]
-pub struct GitPageState {
-    root: Signal<GitUiState>,
-    pub snapshot: Memo<GitPageSnapshot>,
-    pub controller: Memo<GitPageControllerState>,
-    pub projects: Memo<GitProjects>,
-    pub diff: GitDiffState,
+pub struct PageState {
+    root: Signal<RepositoryUiState>,
+    pub snapshot: Memo<PageSnapshot>,
+    pub controller: Memo<PageControllerState>,
+    pub projects: Memo<Projects>,
+    pub diff: DiffState,
     #[cfg(feature = "ui")]
     pub location: Signal<vmux_api::page_location::PageLocationUiState>,
     #[cfg(feature = "ui")]
@@ -21,16 +19,16 @@ pub struct GitPageState {
     repository_request_sequence: Signal<u64>,
 }
 
-impl GitPageState {
+impl PageState {
     pub fn use_state() -> Self {
-        let binding = UiStateBinding::<GitUiState>::use_context();
+        let binding = UiStateBinding::<RepositoryUiState>::use_context();
         let root = binding.state;
         let state = Self {
             root,
             snapshot: binding.use_selector(|state| state.snapshot.clone()),
             controller: binding.use_selector(|state| state.controller.clone()),
             projects: binding.use_selector(|state| state.projects.clone()),
-            diff: GitDiffState::new(root),
+            diff: DiffState::new(root),
             #[cfg(feature = "ui")]
             location: UiStateBinding::<vmux_api::page_location::PageLocationUiState>::use_context()
                 .state,
@@ -42,7 +40,7 @@ impl GitPageState {
         state
     }
 
-    pub fn request_repository(mut self, mut request: GitRepositoryRequest) {
+    pub fn request_repository(mut self, mut request: RepositoryRequest) {
         let retained = self.root.peek().snapshot.repository_request_id;
         let request_id = (*self.repository_request_sequence.peek())
             .max(retained)
@@ -53,7 +51,7 @@ impl GitPageState {
         let _ = send(&request);
     }
 
-    fn subscribe(self, mut root: Signal<GitUiState>) {
+    fn subscribe(self, mut root: Signal<RepositoryUiState>) {
         use_effect(move || {
             let snapshot = root.read().snapshot.clone();
             self.diff.synchronize(&snapshot);
@@ -78,7 +76,7 @@ impl GitPageState {
 }
 
 #[derive(Clone, Copy)]
-pub struct GitDiffState {
+pub struct DiffState {
     pub viewport: Signal<Option<GitDiffViewport>>,
     pub rows: Signal<Vec<GitDiffRow>>,
     pub rows_from: Signal<Option<u32>>,
@@ -94,7 +92,7 @@ pub(crate) struct DiffUpdateCursor {
 }
 
 impl DiffUpdateCursor {
-    pub(crate) fn start(self, updates: &[GitDiffAppend]) -> usize {
+    pub(crate) fn start(self, updates: &[DiffAppend]) -> usize {
         if self.consumed == 0 || self.consumed > updates.len() {
             return 0;
         }
@@ -105,7 +103,7 @@ impl DiffUpdateCursor {
         0
     }
 
-    pub(crate) fn capture(&mut self, updates: &[GitDiffAppend]) {
+    pub(crate) fn capture(&mut self, updates: &[DiffAppend]) {
         let Some(last) = updates.last() else {
             *self = Self::default();
             return;
@@ -116,8 +114,8 @@ impl DiffUpdateCursor {
     }
 }
 
-impl GitDiffState {
-    fn new(root: Signal<GitUiState>) -> Self {
+impl DiffState {
+    fn new(root: Signal<RepositoryUiState>) -> Self {
         Self {
             viewport: use_signal(move || root.peek().snapshot.diff_viewport.clone()),
             rows: use_signal(move || root.peek().snapshot.diff_rows.clone()),
@@ -127,7 +125,7 @@ impl GitDiffState {
         }
     }
 
-    fn synchronize(mut self, snapshot: &GitPageSnapshot) {
+    fn synchronize(mut self, snapshot: &PageSnapshot) {
         if *self.loading.peek() != snapshot.diff_loading {
             self.loading.set(snapshot.diff_loading);
         }
@@ -154,7 +152,7 @@ impl GitDiffState {
     pub(crate) fn replaces(
         current: Option<&GitDiffViewport>,
         current_rows: &[GitDiffRow],
-        snapshot: &GitPageSnapshot,
+        snapshot: &PageSnapshot,
     ) -> bool {
         match (current, snapshot.diff_viewport.as_ref()) {
             (None, None) => false,
@@ -168,7 +166,7 @@ impl GitDiffState {
         }
     }
 
-    fn append_new(mut self, updates: &[GitDiffAppend]) {
+    fn append_new(mut self, updates: &[DiffAppend]) {
         let start = self.update_cursor.peek().start(updates);
         if start >= updates.len() {
             return;
@@ -189,7 +187,7 @@ impl GitDiffState {
     pub(crate) fn append_all_to(
         viewport: &mut Option<GitDiffViewport>,
         rows: &mut Vec<GitDiffRow>,
-        updates: &[GitDiffAppend],
+        updates: &[DiffAppend],
     ) -> Option<u32> {
         let mut rows_from = None;
         for update in updates {
@@ -203,7 +201,7 @@ impl GitDiffState {
     pub(crate) fn append_to(
         viewport: &mut Option<GitDiffViewport>,
         rows: &mut Vec<GitDiffRow>,
-        update: &GitDiffAppend,
+        update: &DiffAppend,
     ) -> Option<u32> {
         if !viewport.as_mut()?.append(&update.viewport) {
             return None;

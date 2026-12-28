@@ -6,11 +6,10 @@ use bevy_ecs::system::SystemParam;
 use vmux_path::PathIdentity;
 
 use crate::event::{
-    GitDiffViewport, GitOperationError, GitOperationResult, GitRepositoryRequest,
-    GitRepositorySnapshot,
+    GitDiffViewport, GitOperationError, GitOperationResult, RepositoryRequest, RepositorySnapshot,
 };
 use crate::state::{
-    GitCommandLogEntry, GitPageControllerState, GitPageSnapshot, GitRepositoryPatch, GitUiState,
+    CommandLogEntry, PageControllerState, PageSnapshot, RepositoryPatch, RepositoryUiState,
 };
 
 use super::controller::{GitCommitResultSequence, PendingBranchCheckout, SelectionRevealRevision};
@@ -34,7 +33,7 @@ pub(super) struct StatePlugin;
 impl Plugin for StatePlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
-            vmux_ecs::UiStatePlugin::<GitUiState>::default(),
+            vmux_ecs::UiStatePlugin::<RepositoryUiState>::default(),
             RetentionPlugin,
             ProjectionPlugin,
         ));
@@ -43,9 +42,9 @@ impl Plugin for StatePlugin {
 
 #[derive(Component, Default)]
 #[require(
-    vmux_ecs::UiState<GitUiState>,
+    vmux_ecs::UiState<RepositoryUiState>,
     vmux_ecs::UiState<vmux_api::annotation::AnnotationUiState>,
-    GitPageControllerState,
+    PageControllerState,
     GitDirectoryNavigation,
     PendingBranchCheckout,
     SelectionRevealRevision,
@@ -59,13 +58,13 @@ impl Plugin for StatePlugin {
     super::controller::LocationCursor
 )]
 pub(super) struct GitState {
-    pub(super) snapshot: GitPageSnapshot,
+    pub(super) snapshot: PageSnapshot,
 }
 
 impl From<(String, u32)> for GitState {
     fn from((workspace, nonce): (String, u32)) -> Self {
         Self {
-            snapshot: GitPageSnapshot {
+            snapshot: PageSnapshot {
                 workspace,
                 nonce,
                 loading: true,
@@ -78,8 +77,8 @@ impl From<(String, u32)> for GitState {
 #[derive(Clone, Copy)]
 pub(super) struct WorkspaceMatch(pub(super) bool);
 
-impl From<(&GitPageSnapshot, &str)> for WorkspaceMatch {
-    fn from((snapshot, path): (&GitPageSnapshot, &str)) -> Self {
+impl From<(&PageSnapshot, &str)> for WorkspaceMatch {
+    fn from((snapshot, path): (&PageSnapshot, &str)) -> Self {
         if path.is_empty() {
             return Self(false);
         }
@@ -101,13 +100,9 @@ impl From<(&GitPageSnapshot, &str)> for WorkspaceMatch {
     }
 }
 
-impl From<(&mut GitPageSnapshot, GitRepositorySnapshot, bool)> for GitRepositoryPatch {
+impl From<(&mut PageSnapshot, RepositorySnapshot, bool)> for RepositoryPatch {
     fn from(
-        (snapshot, mut repository, refresh_catalogs): (
-            &mut GitPageSnapshot,
-            GitRepositorySnapshot,
-            bool,
-        ),
+        (snapshot, mut repository, refresh_catalogs): (&mut PageSnapshot, RepositorySnapshot, bool),
     ) -> Self {
         let repository_request_id = snapshot.repository_request_id;
         let mut same_repository = false;
@@ -162,13 +157,12 @@ impl GitStates<'_, '_> {
         let Ok(state) = self.states.get(entity) else {
             return false;
         };
-        if state.snapshot.loading || state.snapshot.repository.is_none() {
-            return false;
-        }
-        match self.sources.get(entity) {
-            Ok(source) => SourceMatch::from((source, path)).0,
-            Err(_) => WorkspaceMatch::from((&state.snapshot, path)).0,
-        }
+        !state.snapshot.loading
+            && state.snapshot.repository.is_some()
+            && match self.sources.get(entity) {
+                Ok(source) => SourceMatch::from((source, path)).0,
+                Err(_) => WorkspaceMatch::from((&state.snapshot, path)).0,
+            }
     }
 
     pub(super) fn repository_matches(&self, entity: Entity, path: &Path) -> bool {
@@ -191,7 +185,7 @@ impl GitStates<'_, '_> {
     pub(super) fn repository_loading_request(
         &self,
         entity: Entity,
-        request: &GitRepositoryRequest,
+        request: &RepositoryRequest,
     ) -> bool {
         self.states.get(entity).is_ok_and(|state| {
             state.snapshot.loading
@@ -228,7 +222,7 @@ impl GitStates<'_, '_> {
         self.advance_load_revision(entity);
     }
 
-    pub(super) fn restore(&mut self, entity: Entity, snapshot: GitPageSnapshot) -> bool {
+    pub(super) fn restore(&mut self, entity: Entity, snapshot: PageSnapshot) -> bool {
         let Ok(mut state) = self.states.get_mut(entity) else {
             return false;
         };
@@ -246,7 +240,7 @@ impl GitStates<'_, '_> {
     pub(super) fn start_repository(
         &mut self,
         entity: Entity,
-        request: &GitRepositoryRequest,
+        request: &RepositoryRequest,
     ) -> Option<u64> {
         let mut state = self.states.get_mut(entity).ok()?;
         let current = state.snapshot.repository_request_id;
@@ -260,11 +254,11 @@ impl GitStates<'_, '_> {
     pub(super) fn set_repository(
         &mut self,
         entity: Entity,
-        repository: GitRepositorySnapshot,
+        repository: RepositorySnapshot,
         refresh_catalogs: bool,
-    ) -> Option<GitRepositoryPatch> {
+    ) -> Option<RepositoryPatch> {
         let mut state = self.states.get_mut(entity).ok()?;
-        let patch = GitRepositoryPatch::from((
+        let patch = RepositoryPatch::from((
             &mut state.bypass_change_detection().snapshot,
             repository,
             refresh_catalogs,
@@ -278,7 +272,7 @@ impl GitStates<'_, '_> {
         Some(patch)
     }
 
-    pub(super) fn prime_repository(&mut self, entity: Entity, repository: GitRepositorySnapshot) {
+    pub(super) fn prime_repository(&mut self, entity: Entity, repository: RepositorySnapshot) {
         if let Ok(mut state) = self.states.get_mut(entity) {
             state.snapshot.repository = Some(repository);
             state.snapshot.loading = true;
@@ -422,7 +416,7 @@ impl GitStates<'_, '_> {
         if state.snapshot.command_log.len() >= 24 {
             state.snapshot.command_log.remove(0);
         }
-        state.snapshot.command_log.push(GitCommandLogEntry {
+        state.snapshot.command_log.push(CommandLogEntry {
             operation,
             message,
             ok,

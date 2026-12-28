@@ -214,7 +214,7 @@ fn workspace_check_runs_once_before_releasing_page_open() {
     vmux_git::worktree::CheckoutInfo::initialize(repository.path()).unwrap();
     let path = repository.path().to_string_lossy().into_owned();
     let mut app = App::new();
-    app.init_resource::<vmux_git::GitRuntime>().add_systems(
+    app.init_resource::<vmux_git::Runtime>().add_systems(
         Update,
         (poll_workspace_checks, start_workspace_checks).chain(),
     );

@@ -7,11 +7,11 @@ use vmux_ecs::OperationState;
 
 use crate::event::{
     DiffKind, DiffLine, FileStatus, GitDiffViewport, GitLineMarker, GitLineStatus,
-    GitOperationError, GitOperationResult, GitRepositorySnapshot,
+    GitOperationError, GitOperationResult, RepositorySnapshot,
 };
 use crate::host::job::{DiffJob, DiffScope, RepositoryJob, StageJob};
-use crate::host::repository::{GitRepository, RepositorySnapshot, test_repo};
-use crate::state::GitUiState;
+use crate::host::repository::{Repository, RepositorySnapshot as SnapshotLoader, test_repo};
+use crate::state::RepositoryUiState;
 
 use super::{
     DiffLineMarkers, DiffOutput, FailureOutput, GitJob, GitJobRunning, GitJobs, JobPhaseSet,
@@ -43,7 +43,7 @@ fn app() -> App {
         .add_plugins((
             vmux_ecs::UiIpcPlugin,
             vmux_job::JobsPlugin,
-            vmux_ecs::UiStatePlugin::<GitUiState>::default(),
+            vmux_ecs::UiStatePlugin::<RepositoryUiState>::default(),
             JobPlugin,
         ))
         .add_systems(
@@ -251,7 +251,7 @@ fn hidden_reads_do_not_block_an_accepted_mutation() {
         .world_mut()
         .spawn((
             GitJob::new(webview),
-            GitRepository::at(repo.path()),
+            Repository::at(repo.path()),
             StageJob { path: file },
         ))
         .id();
@@ -364,7 +364,7 @@ fn stale_repository_output_does_not_replace_a_newer_request() {
         .unwrap();
     state.snapshot.workspace = first.path().to_string_lossy().into_owned();
     state.snapshot.nonce = 2;
-    let output = RepositorySnapshot(first.path())
+    let output = SnapshotLoader(first.path())
         .load_summary()
         .map(Arc::new)
         .map_err(|error| GitOperationError { message: error.0 });
@@ -397,9 +397,8 @@ fn failed_diff_job_clears_loading_with_visible_error() {
     let mut app = app();
     let webview = owner(&mut app);
     let repo = test_repo::init();
-    let request =
-        crate::event::GitRepositoryRequest::at(repo.path().to_string_lossy().into_owned());
-    let mut repository = GitRepositorySnapshot::loading(&request);
+    let request = crate::event::RepositoryRequest::at(repo.path().to_string_lossy().into_owned());
+    let mut repository = RepositorySnapshot::loading(&request);
     repository.repo_root = repo.path().to_string_lossy().into_owned();
     repository.path.clone_from(&repository.repo_root);
     {
@@ -419,7 +418,7 @@ fn failed_diff_job_clears_loading_with_visible_error() {
         .world_mut()
         .spawn((
             GitJob::new(webview),
-            GitRepository::at(repo.path()),
+            Repository::at(repo.path()),
             DiffJob {
                 path: PathBuf::new(),
                 scope: DiffScope::file(),
@@ -459,15 +458,14 @@ fn stale_operation_output_does_not_mutate_a_different_repository() {
     let second = test_repo::init();
     let mut app = App::new();
     app.add_plugins((vmux_job::JobsPlugin, JobPlugin));
-    let request =
-        crate::event::GitRepositoryRequest::at(second.path().to_string_lossy().into_owned());
-    let mut repository = GitRepositorySnapshot::loading(&request);
+    let request = crate::event::RepositoryRequest::at(second.path().to_string_lossy().into_owned());
+    let mut repository = RepositorySnapshot::loading(&request);
     repository.path = second.path().to_string_lossy().into_owned();
     repository.repo_root = repository.path.clone();
     let webview = app
         .world_mut()
         .spawn(super::super::state::GitState {
-            snapshot: crate::state::GitPageSnapshot {
+            snapshot: crate::state::PageSnapshot {
                 workspace: repository.repo_root.clone(),
                 repository: Some(repository),
                 ..Default::default()
@@ -511,15 +509,14 @@ fn stale_operation_failure_does_not_mutate_a_different_repository() {
     let second = test_repo::init();
     let mut app = App::new();
     app.add_plugins((vmux_job::JobsPlugin, JobPlugin));
-    let request =
-        crate::event::GitRepositoryRequest::at(second.path().to_string_lossy().into_owned());
-    let mut repository = GitRepositorySnapshot::loading(&request);
+    let request = crate::event::RepositoryRequest::at(second.path().to_string_lossy().into_owned());
+    let mut repository = RepositorySnapshot::loading(&request);
     repository.path = second.path().to_string_lossy().into_owned();
     repository.repo_root = repository.path.clone();
     let webview = app
         .world_mut()
         .spawn(super::super::state::GitState {
-            snapshot: crate::state::GitPageSnapshot {
+            snapshot: crate::state::PageSnapshot {
                 workspace: repository.repo_root.clone(),
                 repository: Some(repository),
                 loading: false,
@@ -531,7 +528,7 @@ fn stale_operation_failure_does_not_mutate_a_different_repository() {
         .world_mut()
         .spawn((
             GitJob::new(webview),
-            GitRepository::at(first.path()),
+            Repository::at(first.path()),
             FailureOutput(GitOperationError {
                 message: "worker failed".to_string(),
             }),
@@ -610,7 +607,7 @@ fn running_diff_job_keeps_its_cancel_marker() {
         .world_mut()
         .spawn((
             GitJob::new(webview),
-            GitRepository::at(repo.path()),
+            Repository::at(repo.path()),
             DiffJob {
                 path: file,
                 scope: DiffScope::file(),
@@ -641,7 +638,7 @@ fn diff_job_emits_projected_viewport() {
     let webview = owner(&mut app);
     app.world_mut().spawn((
         GitJob::new(webview),
-        GitRepository::at(repo.path()),
+        Repository::at(repo.path()),
         DiffJob {
             path: file,
             scope: DiffScope::file(),
@@ -671,7 +668,7 @@ fn stage_job_emits_result_then_fresh_status() {
     let webview = owner(&mut app);
     app.world_mut().spawn((
         GitJob::new(webview),
-        GitRepository::at(repo.path()),
+        Repository::at(repo.path()),
         StageJob { path: file },
     ));
 
@@ -694,7 +691,7 @@ fn diff_on_non_repo_emits_empty_viewport() {
     let webview = owner(&mut app);
     app.world_mut().spawn((
         GitJob::new(webview),
-        GitRepository::at(dir.path()),
+        Repository::at(dir.path()),
         DiffJob {
             path: file,
             scope: DiffScope::file(),

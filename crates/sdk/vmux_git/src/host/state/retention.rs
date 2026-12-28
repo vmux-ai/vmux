@@ -5,7 +5,7 @@ use bevy_app::{App, Plugin, PostUpdate};
 use bevy_ecs::prelude::*;
 use vmux_path::PathIdentity;
 
-use crate::state::{GitPageControllerState, GitPageSnapshot};
+use crate::state::{PageControllerState, PageSnapshot};
 
 use super::super::controller::{
     GitCommitResultSequence, LocationCursor, PendingBranchCheckout, SelectionRevealRevision,
@@ -33,8 +33,8 @@ impl Plugin for RetentionPlugin {
 #[derive(Component)]
 pub(in crate::host) struct CachedGitPage {
     aliases: Vec<(PathBuf, SourceIdentity)>,
-    pub(in crate::host) snapshot: GitPageSnapshot,
-    pub(in crate::host) controller: GitPageControllerState,
+    pub(in crate::host) snapshot: PageSnapshot,
+    pub(in crate::host) controller: PageControllerState,
     pub(in crate::host) watch: Option<GitWatchSubscription>,
 }
 
@@ -43,7 +43,7 @@ impl CachedGitPage {
 
     fn capture(
         state: &mut GitState,
-        controller: &GitPageControllerState,
+        controller: &PageControllerState,
         watch: Option<GitWatchSubscription>,
         source: Option<&PageRepositorySource>,
     ) -> Option<Self> {
@@ -207,7 +207,7 @@ fn cache_removed_page(
     trigger: On<Remove<GitState>>,
     mut pages: Query<(
         &mut GitState,
-        &GitPageControllerState,
+        &PageControllerState,
         Option<&PageRepositorySource>,
     )>,
     queries: Query<(
@@ -273,7 +273,7 @@ fn cache_removed_page(
         )>()
         .try_remove::<(
             GitDiffProjectionState,
-            GitPageControllerState,
+            PageControllerState,
             GitDirectoryNavigation,
             PendingBranchCheckout,
             SelectionRevealRevision,

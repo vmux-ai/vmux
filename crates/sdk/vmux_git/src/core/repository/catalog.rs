@@ -7,40 +7,40 @@ use crate::core::command::GitCommand;
 use crate::core::parse;
 use crate::core::worktree::{BranchChange, CheckoutInfo};
 #[cfg(any(feature = "ui", test))]
-use crate::event::GitBranchFileEntry;
+use crate::event::BranchFileEntry;
 #[cfg(all(feature = "ui", test))]
-use crate::event::GitPathChange;
-use crate::event::{GitBranchEntry, GitFileStatus, GitRepositorySnapshot};
+use crate::event::PathChange;
+use crate::event::{BranchEntry, GitFileStatus, RepositorySnapshot};
 #[cfg(feature = "ui")]
-use crate::event::{GitCatalog, GitCommitEntry, GitStashEntry, GitTagEntry};
+use crate::event::{CommitEntry, GitCatalog, StashEntry, TagEntry};
 
 use super::{GitError, RepoRelativePath};
 
 #[cfg(any(feature = "ui", test))]
 pub(crate) struct BranchFilesPage {
-    pub(crate) files: Vec<GitBranchFileEntry>,
+    pub(crate) files: Vec<BranchFileEntry>,
     pub(crate) total: u32,
     pub(crate) has_more: bool,
 }
 
 #[derive(Clone)]
 pub(crate) struct RepositorySummary {
-    pub(crate) snapshot: GitRepositorySnapshot,
+    pub(crate) snapshot: RepositorySnapshot,
     #[cfg(feature = "ui")]
     pub(crate) watch: crate::host::watch::GitWatchSubscription,
 }
 
 pub(crate) enum GitCatalogPage {
     #[cfg(feature = "ui")]
-    LocalBranches(Vec<GitBranchEntry>, bool),
+    LocalBranches(Vec<BranchEntry>, bool),
     #[cfg(feature = "ui")]
-    RemoteBranches(Vec<GitBranchEntry>, bool),
+    RemoteBranches(Vec<BranchEntry>, bool),
     #[cfg(feature = "ui")]
-    Tags(Vec<GitTagEntry>, bool),
+    Tags(Vec<TagEntry>, bool),
     #[cfg(feature = "ui")]
-    Commits(Vec<GitCommitEntry>, bool),
+    Commits(Vec<CommitEntry>, bool),
     #[cfg(feature = "ui")]
-    Stashes(Vec<GitStashEntry>, bool),
+    Stashes(Vec<StashEntry>, bool),
 }
 
 impl GitCatalogPage {
@@ -54,27 +54,24 @@ impl GitCatalogPage {
     ) -> Result<Self, GitError> {
         match catalog {
             GitCatalog::LocalBranches => {
-                let page = CatalogPage::from_all(
-                    GitBranchEntry::local(path, current_branch)?,
-                    offset,
-                    limit,
-                );
+                let page =
+                    CatalogPage::from_all(BranchEntry::local(path, current_branch)?, offset, limit);
                 Ok(Self::LocalBranches(page.entries, page.has_more))
             }
             GitCatalog::RemoteBranches => {
-                let page = CatalogPage::from_all(GitBranchEntry::remote(path)?, offset, limit);
+                let page = CatalogPage::from_all(BranchEntry::remote(path)?, offset, limit);
                 Ok(Self::RemoteBranches(page.entries, page.has_more))
             }
             GitCatalog::Tags => {
-                let page = CatalogPage::from_all(GitTagEntry::list(path)?, offset, limit);
+                let page = CatalogPage::from_all(TagEntry::list(path)?, offset, limit);
                 Ok(Self::Tags(page.entries, page.has_more))
             }
             GitCatalog::Commits => {
-                let page = GitCommitEntry::page(path, offset, limit)?;
+                let page = CommitEntry::page(path, offset, limit)?;
                 Ok(Self::Commits(page.entries, page.has_more))
             }
             GitCatalog::Stashes => {
-                let page = CatalogPage::from_all(GitStashEntry::list(path)?, offset, limit);
+                let page = CatalogPage::from_all(StashEntry::list(path)?, offset, limit);
                 Ok(Self::Stashes(page.entries, page.has_more))
             }
         }
@@ -137,7 +134,7 @@ pub(crate) struct BranchFilesCatalog(pub(super) Arc<BranchFilesCatalogData>);
 #[cfg(any(feature = "ui", test))]
 #[derive(Default)]
 pub(super) struct BranchFilesCatalogData {
-    pub(super) files: Vec<GitBranchFileEntry>,
+    pub(super) files: Vec<BranchFileEntry>,
     #[cfg(feature = "ui")]
     pub(super) source: PathBuf,
     #[cfg(feature = "ui")]
@@ -214,12 +211,12 @@ impl BranchFilesCatalog {
         Self(Arc::new(BranchFilesCatalogData {
             files: paths
                 .into_iter()
-                .map(|path_bytes| GitBranchFileEntry {
+                .map(|path_bytes| BranchFileEntry {
                     path: String::from_utf8_lossy(&path_bytes).into_owned(),
                     path_bytes,
                     previous_path: None,
                     previous_path_bytes: None,
-                    change: GitPathChange::Modified,
+                    change: PathChange::Modified,
                 })
                 .collect(),
             ..Default::default()
@@ -227,7 +224,7 @@ impl BranchFilesCatalog {
     }
 }
 
-impl GitBranchEntry {
+impl BranchEntry {
     pub(super) fn local(root: &Path, current: &str) -> Result<Vec<Self>, GitError> {
         let checkout = CheckoutInfo::try_from(root)?;
         let mut holders = checkout.branch_holders()?;

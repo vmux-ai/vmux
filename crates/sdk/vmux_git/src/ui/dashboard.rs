@@ -12,10 +12,10 @@ use super::empty::{RepositoryEmpty, RepositoryEmptyView};
 use super::history::{HistoryCard, StashCard};
 use super::review::{GitReviewDrawer, GitReviewToggleButton};
 use super::shortcuts::GitShortcutHelp;
-use super::state::GitPageState;
+use super::state::PageState;
 use super::status::{RepositoryHeader, RepositoryStatusBar};
-use crate::event::{GitBranchFileEntry, GitRepositorySnapshot};
-use crate::state::{GitCatalogProgress, GitOperationEligibility, GitPanel};
+use crate::event::{BranchFileEntry, RepositorySnapshot};
+use crate::state::{CatalogProgress, OperationEligibility, Panel};
 
 pub(super) const GIT_SIDEBAR_DEFAULT_WIDTH: u32 = vmux_api::editor::TreeWidth::DEFAULT;
 pub(super) const GIT_SIDEBAR_MIN_WIDTH: f64 = vmux_api::editor::TreeWidth::MIN as f64;
@@ -25,7 +25,7 @@ pub(super) const GIT_SIDEBAR_SQUEEZE_TOLERANCE_PX: f64 = 160.0;
 
 #[component]
 pub(super) fn GitDashboard() -> Element {
-    let state = use_context::<GitPageState>();
+    let state = use_context::<PageState>();
     let snapshot = state.snapshot;
     let repository_loaded = use_memo(move || snapshot.read().repository.is_some());
     let navigation = SectionNavigation::with_active(state.active_branch_file);
@@ -93,7 +93,7 @@ pub(super) fn GitDashboard() -> Element {
 
 #[component]
 fn GitStatusBar() -> Element {
-    let state = use_context::<GitPageState>();
+    let state = use_context::<PageState>();
     let snapshot = state.snapshot;
     let controller = state.controller;
     let status = use_memo(move || {
@@ -125,19 +125,19 @@ fn GitStatusBar() -> Element {
 
 #[derive(Clone, PartialEq)]
 struct HeaderState {
-    repository: Option<GitRepositorySnapshot>,
-    focused_panel: GitPanel,
+    repository: Option<RepositorySnapshot>,
+    focused_panel: Panel,
     selected_branch: String,
     selected_commit: String,
     can_push: bool,
-    branch_checkout: Option<crate::state::GitBranchCheckout>,
-    commits_progress: GitCatalogProgress,
+    branch_checkout: Option<crate::state::BranchCheckout>,
+    commits_progress: CatalogProgress,
     viewed_total: u32,
 }
 
 #[component]
 fn GitHeader(viewed_count: ReadSignal<usize>) -> Element {
-    let state = use_context::<GitPageState>();
+    let state = use_context::<PageState>();
     let snapshot = state.snapshot;
     let controller = state.controller;
     let header = use_memo(move || {
@@ -175,8 +175,8 @@ fn GitHeader(viewed_count: ReadSignal<usize>) -> Element {
 
 #[derive(Clone, PartialEq)]
 struct ListState {
-    repository: Option<GitRepositorySnapshot>,
-    panel: GitPanel,
+    repository: Option<RepositorySnapshot>,
+    panel: Panel,
     selected_path_bytes: Vec<u8>,
     selected_branch: String,
     selected_branch_path_bytes: Vec<u8>,
@@ -185,21 +185,21 @@ struct ListState {
     confirm_discard: Vec<u8>,
     commit_message: String,
     commit_pending: String,
-    operations: GitOperationEligibility,
-    branch_files: Vec<GitBranchFileEntry>,
+    operations: OperationEligibility,
+    branch_files: Vec<BranchFileEntry>,
     branch_diff_paths: Vec<String>,
     branch_files_reference: String,
     branch_files_total: u32,
     branch_files_loading: bool,
     branch_files_has_more: bool,
     branch_files_error: String,
-    commits: GitCatalogProgress,
-    stashes: GitCatalogProgress,
+    commits: CatalogProgress,
+    stashes: CatalogProgress,
 }
 
 #[component]
 fn GitListPane(navigation: SectionNavigation, file_query: Signal<String>) -> Element {
-    let state = use_context::<GitPageState>();
+    let state = use_context::<PageState>();
     let snapshot = state.snapshot;
     let controller = state.controller;
     let list = use_memo(move || {
@@ -235,7 +235,7 @@ fn GitListPane(navigation: SectionNavigation, file_query: Signal<String>) -> Ele
     rsx! {
         aside { class: "relative z-20 flex min-h-0 flex-1 flex-col overflow-hidden bg-transparent",
             div { class: "flex min-h-0 flex-1 flex-col overflow-hidden",
-                if list.panel == GitPanel::Files {
+                if list.panel == Panel::Files {
                     ChangesCard {
                         repository,
                         selected_path_bytes: list.selected_path_bytes,
@@ -244,7 +244,7 @@ fn GitListPane(navigation: SectionNavigation, file_query: Signal<String>) -> Ele
                         commit_pending: list.commit_pending,
                         operations: list.operations,
                     }
-                } else if list.panel == GitPanel::Branches {
+                } else if list.panel == Panel::Branches {
                     BranchesCard {
                         files: list.branch_files,
                         files_ready: list.branch_files_reference == list.selected_branch,
@@ -263,7 +263,7 @@ fn GitListPane(navigation: SectionNavigation, file_query: Signal<String>) -> Ele
                             navigation.select(path, fragment);
                         },
                     }
-                } else if list.panel == GitPanel::Commits {
+                } else if list.panel == Panel::Commits {
                     HistoryCard {
                         repository,
                         selected_commit: list.selected_commit,
@@ -285,8 +285,8 @@ fn GitListPane(navigation: SectionNavigation, file_query: Signal<String>) -> Ele
 
 #[derive(Clone, PartialEq)]
 struct DiffState {
-    repository: Option<GitRepositorySnapshot>,
-    panel: GitPanel,
+    repository: Option<RepositorySnapshot>,
+    panel: Panel,
     workspace: String,
     selected_path: String,
     selected_path_bytes: Vec<u8>,
@@ -295,7 +295,7 @@ struct DiffState {
     selected_branch: String,
     selected_branch_base: String,
     selected_stash: String,
-    branch_files: Vec<GitBranchFileEntry>,
+    branch_files: Vec<BranchFileEntry>,
     branch_diff_paths: Vec<String>,
     branch_files_error: String,
     branch_loading: bool,
@@ -303,7 +303,7 @@ struct DiffState {
 
 #[component]
 fn GitDiffPane(navigation: SectionNavigation, viewed_count: Signal<usize>) -> Element {
-    let state = use_context::<GitPageState>();
+    let state = use_context::<PageState>();
     let snapshot = state.snapshot;
     let controller = state.controller;
     let selected = use_memo(move || {
@@ -358,7 +358,7 @@ fn GitDiffPane(navigation: SectionNavigation, viewed_count: Signal<usize>) -> El
         if *handled_fragment.peek() == key {
             return;
         }
-        if controller.focused_panel != GitPanel::Branches
+        if controller.focused_panel != Panel::Branches
             || controller.selected_branch.is_empty()
             || snapshot.branch_files_reference != controller.selected_branch
         {
@@ -386,7 +386,7 @@ fn GitDiffPane(navigation: SectionNavigation, viewed_count: Signal<usize>) -> El
         if !navigation.receive(&fragment, path) {
             return;
         }
-        let _ = vmux_ui::hooks::send(&crate::event::GitBranchFileSelectRequest { path_bytes });
+        let _ = vmux_ui::hooks::send(&crate::event::BranchFileSelectRequest { path_bytes });
     });
     let selected_state = selected();
     let Some(repository) = selected_state.repository else {
@@ -394,7 +394,7 @@ fn GitDiffPane(navigation: SectionNavigation, viewed_count: Signal<usize>) -> El
     };
     rsx! {
         section { class: "min-h-0 min-w-0 flex-1 overflow-hidden bg-transparent px-2.5 pb-2.5",
-            if selected_state.panel == GitPanel::Branches {
+            if selected_state.panel == Panel::Branches {
                 BranchDiffCard {
                     base_ref: selected_state.selected_branch_base,
                     files: selected_state.branch_files,
@@ -422,7 +422,7 @@ fn GitDiffPane(navigation: SectionNavigation, viewed_count: Signal<usize>) -> El
                         viewed_count.set(count);
                     })),
                 }
-            } else if selected_state.panel == GitPanel::Commits {
+            } else if selected_state.panel == Panel::Commits {
                 CommitDiffCard {
                     repository,
                     repo_root,
@@ -432,7 +432,7 @@ fn GitDiffPane(navigation: SectionNavigation, viewed_count: Signal<usize>) -> El
                     rows_from: diff.rows_from,
                     loading: (diff.loading)(),
                 }
-            } else if selected_state.panel == GitPanel::Stash {
+            } else if selected_state.panel == Panel::Stash {
                 StashDiffCard {
                     repository,
                     repo_root,
@@ -460,7 +460,7 @@ fn GitDiffPane(navigation: SectionNavigation, viewed_count: Signal<usize>) -> El
 
 #[component]
 fn GitShortcutOverlay() -> Element {
-    let state = use_context::<GitPageState>();
+    let state = use_context::<PageState>();
     let controller = state.controller;
     let visible = use_memo(move || controller.read().shortcut_help_visible);
     rsx! {

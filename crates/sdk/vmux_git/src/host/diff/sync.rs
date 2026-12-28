@@ -1,11 +1,11 @@
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 
-use crate::state::GitPageControllerState;
+use crate::state::PageControllerState;
 
 use super::super::job::{DiffJob, GitForegroundRead};
 use super::super::job_runner::{CancelQueuedGitJobs, GitJob};
-use super::super::repository::GitRepository;
+use super::super::repository::Repository;
 use super::super::state::{GitDiffRevealRanges, GitRepositoryRevision, GitState};
 use super::super::status::{FileGit, FileGitDiffStarted};
 use super::branch_files::GitBranchFilesQuery;
@@ -13,8 +13,7 @@ use super::requests::{
     Generation, GitDiffQuery, GitDiffTarget, PendingGitDiff, PendingGitDiffSeek, PrefetchBudget,
 };
 use super::{
-    BranchDiffCursor, BranchDiffPriority, BranchDiffs, CursorBatchReady, DiffPhaseSet,
-    GitDiffSource,
+    BranchDiffCursor, BranchDiffPriority, BranchDiffs, CursorBatchReady, DiffPhaseSet, DiffSource,
 };
 
 pub(super) struct DiffSyncPlugin;
@@ -35,7 +34,7 @@ fn page_targets(
         Entity,
         &vmux_ecs::PageMetadata,
         Mut<GitState>,
-        Ref<GitPageControllerState>,
+        Ref<PageControllerState>,
         &mut GitDiffRevealRanges,
         Ref<GitRepositoryRevision>,
         Option<Ref<GitBranchFilesQuery>>,
@@ -140,10 +139,10 @@ fn start_requests(
         Entity,
         &PendingGitDiff,
         Option<&GitDiffQuery>,
-        Option<&GitDiffSource>,
+        Option<&DiffSource>,
         Option<&GitBranchFilesQuery>,
     )>,
-    controllers: Query<&GitPageControllerState>,
+    controllers: Query<&PageControllerState>,
     generations: Query<&Generation>,
     mut pages: Query<(&mut GitState, &mut GitDiffRevealRanges)>,
     mut files: Query<&mut FileGit>,
@@ -214,7 +213,7 @@ fn start_requests(
         commands.spawn((
             GitJob::new(entity),
             GitForegroundRead,
-            GitRepository::at(target.repo_root),
+            Repository::at(target.repo_root),
             job,
         ));
     }
@@ -273,7 +272,7 @@ fn start_pending_seek(
         commands.spawn((
             GitJob::new(entity),
             GitForegroundRead,
-            GitRepository::at(query.target.repo_root.clone()),
+            Repository::at(query.target.repo_root.clone()),
             job,
         ));
     }

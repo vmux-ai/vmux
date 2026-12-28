@@ -20,7 +20,7 @@ use vmux_ecs::IdentityIndexPlugin;
 use vmux_ecs::page::PageReady;
 use vmux_ecs::{Cwd, EntityTarget, IdentityIndex, IdentityIndexSet, KeyboardOwner, ProcessAnchor};
 use vmux_git::worktree::RepoInfo;
-use vmux_git::{GitRuntime, GitTask, RepoInfoCache};
+use vmux_git::{GitTask, RepoInfoCache, Runtime};
 
 pub(super) struct SpaceComposerPlugin;
 
@@ -29,7 +29,7 @@ impl Plugin for SpaceComposerPlugin {
         let index = IdentityIndexSet::of::<SessionId, Session>();
         app.configure_sets(Update, index.after(ServiceMessageSet))
             .add_message::<AgentRequestInput>()
-            .init_resource::<GitRuntime>()
+            .init_resource::<Runtime>()
             .add_plugins(UiIpcEventPlugin::<(
                 ChatSelectWorkspace,
                 ChatBranchesRequest,
@@ -274,7 +274,7 @@ struct BranchRead {
 fn chat_branches_request(
     trigger: On<vmux_ecs::UiEvent<ChatBranchesRequest>>,
     wake: Option<Res<vmux_ecs::JobWake>>,
-    runtime: Res<GitRuntime>,
+    runtime: Res<Runtime>,
     mut projections: Query<(&ChatComposerContext, &mut ChatBranchesProjection), With<SessionView>>,
     mut commands: Commands,
 ) {

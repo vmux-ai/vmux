@@ -13,18 +13,18 @@ use vmux_ui::i18n::{TranslationValue, translate, translate_with};
 use vmux_ui::icon::LineIcon;
 
 use crate::event::*;
-use crate::state::{GitBranchCheckout, GitBranchCollection, GitCatalogProgress, GitPanel};
+use crate::state::{BranchCheckout, BranchCollection, CatalogProgress, Panel};
 use crate::{BuiltRoute, UiRoutes};
 
 #[component]
 pub(super) fn RepositoryHeader(
-    repository: GitRepositorySnapshot,
-    focused_panel: GitPanel,
+    repository: RepositorySnapshot,
+    focused_panel: Panel,
     selected_branch: String,
     selected_commit: String,
     can_push: bool,
-    branch_checkout: Option<GitBranchCheckout>,
-    commits_progress: GitCatalogProgress,
+    branch_checkout: Option<BranchCheckout>,
+    commits_progress: CatalogProgress,
     viewed_count: usize,
     viewed_total: u32,
 ) -> Element {
@@ -57,50 +57,50 @@ pub(super) fn RepositoryHeader(
             state: address,
             onintent: move |intent| match intent {
                 AddressIntent::GitBranch { reference } => {
-                    let _ = send(&GitBranchSelectRequest { reference });
+                    let _ = send(&BranchSelectRequest { reference });
                 }
                 AddressIntent::GitCommit { commit } => {
-                    let _ = send(&GitCommitSelectRequest { commit });
+                    let _ = send(&CommitSelectRequest { commit });
                 }
                 AddressIntent::GitCatalogNext { catalog } => {
-                    let _ = send(&GitCatalogNextRequest { catalog });
+                    let _ = send(&CatalogNextRequest { catalog });
                 }
                 AddressIntent::Section { id } => match id.as_str() {
                     "changes" => {
-                        let _ = send(&GitPanelSelectRequest {
-                            panel: GitPanel::Files,
+                        let _ = send(&PanelSelectRequest {
+                            panel: Panel::Files,
                         });
                     }
                     "branches" => {
-                        let _ = send(&GitBranchDiffSelectRequest);
+                        let _ = send(&BranchDiffSelectRequest);
                     }
                     "commits" if !first_commit.is_empty() => {
-                        let _ = send(&GitCommitSelectRequest {
+                        let _ = send(&CommitSelectRequest {
                             commit: first_commit.clone(),
                         });
                     }
                     "commits" => {
-                        let _ = send(&GitPanelSelectRequest {
-                            panel: GitPanel::Commits,
+                        let _ = send(&PanelSelectRequest {
+                            panel: Panel::Commits,
                         });
                     }
                     "stash" => {
-                        let _ = send(&GitPanelSelectRequest {
-                            panel: GitPanel::Stash,
+                        let _ = send(&PanelSelectRequest {
+                            panel: Panel::Stash,
                         });
                     }
                     "browse-project" => {
-                        let _ = send(&GitRepositoryPickerRequest {
+                        let _ = send(&RepositoryPickerRequest {
                             path: picker_root.clone(),
                         });
                     }
                     "local" | "remote" | "tags" => {
                         let collection = match id.as_str() {
-                            "remote" => GitBranchCollection::Remote,
-                            "tags" => GitBranchCollection::Tags,
-                            _ => GitBranchCollection::Local,
+                            "remote" => BranchCollection::Remote,
+                            "tags" => BranchCollection::Tags,
+                            _ => BranchCollection::Local,
                         };
-                        let _ = send(&GitBranchCollectionSelectRequest { collection });
+                        let _ = send(&BranchCollectionSelectRequest { collection });
                     }
                     _ => {}
                 },
@@ -112,11 +112,11 @@ pub(super) fn RepositoryHeader(
 }
 
 struct HeaderAddress<'a> {
-    repository: &'a GitRepositorySnapshot,
-    focused_panel: GitPanel,
+    repository: &'a RepositorySnapshot,
+    focused_panel: Panel,
     selected_branch: &'a str,
     selected_commit: &'a str,
-    commits_progress: GitCatalogProgress,
+    commits_progress: CatalogProgress,
     routes: UiRoutes,
 }
 
@@ -124,30 +124,30 @@ impl From<&HeaderAddress<'_>> for AddressCrumb {
     fn from(header: &HeaderAddress<'_>) -> Self {
         let root = Path::new(&header.repository.repo_root);
         let panel_label = match header.focused_panel {
-            GitPanel::Files => "git-changes",
-            GitPanel::Branches => "git-branch-changes",
-            GitPanel::Commits => "git-commits",
-            GitPanel::Stash => "git-stashes",
+            Panel::Files => "git-changes",
+            Panel::Branches => "git-branch-changes",
+            Panel::Commits => "git-commits",
+            Panel::Stash => "git-stashes",
         };
         let selection = match header.focused_panel {
-            GitPanel::Branches => Some(header.selected_branch),
-            GitPanel::Commits => Some(header.selected_commit),
-            GitPanel::Stash | GitPanel::Files => None,
+            Panel::Branches => Some(header.selected_branch),
+            Panel::Commits => Some(header.selected_commit),
+            Panel::Stash | Panel::Files => None,
         };
         let mut views = Vec::new();
         for (panel, label) in [
-            (GitPanel::Files, "git-changes"),
-            (GitPanel::Branches, "git-branch-changes"),
-            (GitPanel::Commits, "git-commits"),
-            (GitPanel::Stash, "git-stashes"),
+            (Panel::Files, "git-changes"),
+            (Panel::Branches, "git-branch-changes"),
+            (Panel::Commits, "git-commits"),
+            (Panel::Stash, "git-stashes"),
         ] {
             let choice = match panel {
-                GitPanel::Branches => Some(if header.selected_branch.is_empty() {
+                Panel::Branches => Some(if header.selected_branch.is_empty() {
                     header.repository.branch.as_str()
                 } else {
                     header.selected_branch
                 }),
-                GitPanel::Commits if !header.selected_commit.is_empty() => {
+                Panel::Commits if !header.selected_commit.is_empty() => {
                     Some(header.selected_commit)
                 }
                 _ => None,
@@ -204,7 +204,7 @@ impl From<&HeaderAddress<'_>> for PageAddress {
             fixed: vec![AddressCrumb::from(header)],
             ..Default::default()
         };
-        if header.focused_panel != GitPanel::Commits {
+        if header.focused_panel != Panel::Commits {
             return address;
         }
         let mut commits = Vec::new();
@@ -217,7 +217,7 @@ impl From<&HeaderAddress<'_>> for PageAddress {
                 intent: BuiltRoute::from((
                     header.routes,
                     root,
-                    GitPanel::Commits,
+                    Panel::Commits,
                     Some(commit.sha.as_str()),
                 ))
                 .0
@@ -237,7 +237,7 @@ impl From<&HeaderAddress<'_>> for PageAddress {
                 intent: BuiltRoute::from((
                     header.routes,
                     root,
-                    GitPanel::Commits,
+                    Panel::Commits,
                     Some(header.selected_commit),
                 ))
                 .0
@@ -267,9 +267,9 @@ impl From<&HeaderAddress<'_>> for PageAddress {
 
 struct HeaderToolbar<'a> {
     repo_root: &'a str,
-    focused_panel: GitPanel,
+    focused_panel: Panel,
     can_push: bool,
-    branch_checkout: Option<GitBranchCheckout>,
+    branch_checkout: Option<BranchCheckout>,
     viewed_count: usize,
     viewed_total: u32,
 }
@@ -277,7 +277,7 @@ struct HeaderToolbar<'a> {
 impl HeaderToolbar<'_> {
     fn build(self) -> Vec<ToolbarControl> {
         let mut toolbar = Vec::new();
-        if self.focused_panel == GitPanel::Branches && self.viewed_total > 0 {
+        if self.focused_panel == Panel::Branches && self.viewed_total > 0 {
             toolbar.push(ToolbarControl::badge(format!(
                 "{} / {} {}",
                 self.viewed_count,
@@ -286,7 +286,7 @@ impl HeaderToolbar<'_> {
             )));
         }
         let root = self.repo_root.to_string();
-        if self.focused_panel == GitPanel::Branches
+        if self.focused_panel == Panel::Branches
             && let Some(checkout) = self.branch_checkout
         {
             toolbar.push(
@@ -299,7 +299,7 @@ impl HeaderToolbar<'_> {
                             pane_id: None,
                         });
                     } else {
-                        let _ = send(&GitCreateBranchRequest {
+                        let _ = send(&CreateBranchRequest {
                             repo_root: root.clone(),
                             branch: checkout.branch.clone(),
                             start_point: checkout.start_point.clone(),
@@ -312,7 +312,7 @@ impl HeaderToolbar<'_> {
         } else {
             toolbar.push(
                 ToolbarControl::button(translate("git-push-label"), move |_| {
-                    let _ = send(&GitPushRequest { path: root.clone() });
+                    let _ = send(&PushRequest { path: root.clone() });
                 })
                 .icon(LineIcon::Upload)
                 .primary()
@@ -329,13 +329,13 @@ pub(super) fn RepositoryStatusBar(
     changed_files: usize,
     ahead: u32,
     behind: u32,
-    focused_panel: GitPanel,
+    focused_panel: Panel,
 ) -> Element {
     let panel_label = translate(match focused_panel {
-        GitPanel::Files => "git-changes",
-        GitPanel::Branches => "git-branch-changes",
-        GitPanel::Commits => "git-commits",
-        GitPanel::Stash => "git-stashes",
+        Panel::Files => "git-changes",
+        Panel::Branches => "git-branch-changes",
+        Panel::Commits => "git-commits",
+        Panel::Stash => "git-stashes",
     });
     let sync_summary = match (ahead, behind) {
         (0, 0) => String::new(),

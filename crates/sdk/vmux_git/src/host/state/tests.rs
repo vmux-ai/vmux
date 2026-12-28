@@ -4,9 +4,9 @@ use std::os::unix::fs::symlink;
 use super::*;
 use crate::event::{DiffKind, DiffLine};
 use crate::host::job_runner::GitJob;
-use crate::host::repository::{RepositorySnapshot, test_repo};
+use crate::host::repository::{RepositorySnapshot as SnapshotLoader, test_repo};
 use crate::host::watch::{GitWatch, GitWatchSubscription};
-use crate::state::GitCatalogProgress;
+use crate::state::CatalogProgress;
 
 fn line(kind: DiffKind, number: u32) -> DiffLine {
     DiffLine {
@@ -28,9 +28,9 @@ impl CachedPages {
     }
 
     fn state(path: &Path) -> GitState {
-        let repository = RepositorySnapshot(path).load_summary().unwrap().snapshot;
+        let repository = SnapshotLoader(path).load_summary().unwrap().snapshot;
         GitState {
-            snapshot: GitPageSnapshot {
+            snapshot: PageSnapshot {
                 workspace: path.to_string_lossy().into_owned(),
                 repository: Some(repository),
                 loading: false,
@@ -39,7 +39,7 @@ impl CachedPages {
         }
     }
 
-    fn park(&mut self, state: GitState, controller: GitPageControllerState) -> Entity {
+    fn park(&mut self, state: GitState, controller: PageControllerState) -> Entity {
         let page = self.0.world_mut().spawn((state, controller)).id();
         self.0.world_mut().entity_mut(page).remove::<GitState>();
         self.0.update();
@@ -74,7 +74,7 @@ fn removed_git_page_is_restored_by_repository_alias() {
     state.snapshot.repository.as_mut().unwrap().path = child.to_string_lossy().into_owned();
     pages.park(
         state,
-        GitPageControllerState {
+        PageControllerState {
             selected_branch: "main".into(),
             ..Default::default()
         },
@@ -149,9 +149,9 @@ fn retained_page_drops_transient_work_and_incomplete_queries() {
         .world_mut()
         .spawn((
             state,
-            GitPageControllerState {
+            PageControllerState {
                 confirm_discard: b"file.txt".to_vec(),
-                branch_prompt: Some(crate::state::GitBranchPrompt::Create {
+                branch_prompt: Some(crate::state::BranchPrompt::Create {
                     base: "main".into(),
                 }),
                 commit_pending: "pending".into(),
@@ -194,7 +194,7 @@ fn repeated_reopens_keep_the_cached_diff() {
         error: String::new(),
     };
     state.snapshot.diff_viewport = Some(viewport.clone());
-    pages.park(state, GitPageControllerState::default());
+    pages.park(state, PageControllerState::default());
     assert_eq!(
         pages.restore(repo.path()).unwrap().0.snapshot.diff_viewport,
         Some(viewport.clone())
@@ -216,7 +216,7 @@ fn retained_page_rejects_a_retargeted_symlink() {
     let mut pages = CachedPages::new();
     let mut state = CachedPages::state(&alias);
     state.snapshot.workspace = alias.to_string_lossy().into_owned();
-    pages.park(state, GitPageControllerState::default());
+    pages.park(state, PageControllerState::default());
     std::fs::remove_file(&alias).unwrap();
     symlink(second.path(), &alias).unwrap();
     assert!(pages.restore(&alias).is_none());
@@ -235,13 +235,13 @@ fn retained_pages_evict_the_least_recently_used_repository() {
     for repository in &repositories[..4] {
         pages.park(
             CachedPages::state(repository.path()),
-            GitPageControllerState::default(),
+            PageControllerState::default(),
         );
     }
     assert!(pages.restore(repositories[0].path()).is_some());
     pages.park(
         CachedPages::state(repositories[4].path()),
-        GitPageControllerState::default(),
+        PageControllerState::default(),
     );
     assert!(pages.restore(repositories[1].path()).is_none());
     assert!(pages.restore(repositories[0].path()).is_some());
@@ -250,15 +250,15 @@ fn retained_pages_evict_the_least_recently_used_repository() {
 
 #[test]
 fn repository_matches_requested_path_and_discovered_root_only() {
-    let request = GitRepositoryRequest::project(
+    let request = RepositoryRequest::project(
         "/tmp/repository/project".into(),
         "project".into(),
         "main".into(),
     );
-    let mut repository = GitRepositorySnapshot::loading(&request);
+    let mut repository = RepositorySnapshot::loading(&request);
     repository.repo_root = "/tmp/repository".into();
     let state = GitState {
-        snapshot: GitPageSnapshot {
+        snapshot: PageSnapshot {
             workspace: "/tmp/repository".into(),
             repository: Some(repository),
             loading: false,
@@ -276,7 +276,7 @@ fn workspace_reset_preserves_the_repository_epoch() {
     let mut state = GitState::from(("/tmp/repository".to_string(), 7));
     state
         .snapshot
-        .begin_repository(&GitRepositoryRequest::at("/tmp/repository"));
+        .begin_repository(&RepositoryRequest::at("/tmp/repository"));
 
     assert_eq!(state.snapshot.nonce, 8);
 }
@@ -299,20 +299,20 @@ fn workspace_reset_does_not_coalesce_the_first_repository_request() {
     let mut system = bevy_ecs::system::SystemState::<GitStates>::new(app.world_mut());
     let mut states = system.get_mut(app.world_mut()).unwrap();
     states.reset(page, "/tmp/repository".to_string());
-    let request = GitRepositoryRequest::at("/tmp/repository");
+    let request = RepositoryRequest::at("/tmp/repository");
 
     assert!(!states.repository_loading_request(page, &request));
 }
 
 #[test]
 fn cached_repository_keeps_the_page_renderable_while_refreshing() {
-    let request = GitRepositoryRequest::at("/tmp/repository");
+    let request = RepositoryRequest::at("/tmp/repository");
     let mut app = App::new();
     let mut state = GitState::default();
     state.snapshot.begin_repository(&request);
     let nonce = state.snapshot.nonce;
     let page = app.world_mut().spawn(state).id();
-    let mut repository = GitRepositorySnapshot::loading(&request);
+    let mut repository = RepositorySnapshot::loading(&request);
     repository.branch = "main".to_string();
 
     let mut system = bevy_ecs::system::SystemState::<GitStates>::new(app.world_mut());
@@ -340,24 +340,21 @@ fn repository_status_refresh_advances_diff_epoch_and_preserves_loaded_catalogs()
     test_repo::write(repo.path(), "file.txt", "content\n");
     test_repo::run(repo.path(), &["add", "."]);
     test_repo::run(repo.path(), &["commit", "-qm", "base"]);
-    let repository = RepositorySnapshot(repo.path())
-        .load_summary()
-        .unwrap()
-        .snapshot;
+    let repository = SnapshotLoader(repo.path()).load_summary().unwrap().snapshot;
     let mut state = GitState {
-        snapshot: GitPageSnapshot {
+        snapshot: PageSnapshot {
             nonce: 7,
             repository: Some(repository),
-            local_branches: GitCatalogProgress {
+            local_branches: CatalogProgress {
                 loaded: true,
                 ..Default::default()
             },
             ..Default::default()
         },
     };
-    let next = RepositorySnapshot(repo.path()).load_summary().unwrap();
+    let next = SnapshotLoader(repo.path()).load_summary().unwrap();
 
-    let _ = GitRepositoryPatch::from((&mut state.snapshot, next.snapshot, false));
+    let _ = RepositoryPatch::from((&mut state.snapshot, next.snapshot, false));
 
     assert_eq!(state.snapshot.nonce, 8);
     assert!(state.snapshot.local_branches.loaded);
@@ -369,14 +366,11 @@ fn repository_ref_refresh_preserves_initialized_catalogs() {
     test_repo::write(repo.path(), "file.txt", "content\n");
     test_repo::run(repo.path(), &["add", "."]);
     test_repo::run(repo.path(), &["commit", "-qm", "base"]);
-    let repository = RepositorySnapshot(repo.path())
-        .load_summary()
-        .unwrap()
-        .snapshot;
+    let repository = SnapshotLoader(repo.path()).load_summary().unwrap().snapshot;
     let mut state = GitState {
-        snapshot: GitPageSnapshot {
+        snapshot: PageSnapshot {
             repository: Some(repository),
-            local_branches: GitCatalogProgress {
+            local_branches: CatalogProgress {
                 initialized: true,
                 loaded: true,
                 ..Default::default()
@@ -384,9 +378,9 @@ fn repository_ref_refresh_preserves_initialized_catalogs() {
             ..Default::default()
         },
     };
-    let next = RepositorySnapshot(repo.path()).load_summary().unwrap();
+    let next = SnapshotLoader(repo.path()).load_summary().unwrap();
 
-    let _ = GitRepositoryPatch::from((&mut state.snapshot, next.snapshot, true));
+    let _ = RepositoryPatch::from((&mut state.snapshot, next.snapshot, true));
 
     assert!(!state.snapshot.local_branches.loaded);
     assert!(state.snapshot.local_branches.initialized);

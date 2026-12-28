@@ -4,13 +4,13 @@ use vmux_job::blocking::BlockingPool;
 pub use vmux_job::blocking::BlockingTask as GitTask;
 
 #[derive(Resource)]
-pub struct GitRuntime {
+pub struct Runtime {
     pub interactive: BlockingPool,
     pub background: BlockingPool,
     pub operations: BlockingPool,
 }
 
-impl Default for GitRuntime {
+impl Default for Runtime {
     fn default() -> Self {
         Self {
             interactive: BlockingPool::new(
@@ -32,7 +32,7 @@ impl Default for GitRuntime {
     }
 }
 
-impl GitRuntime {
+impl Runtime {
     const INTERACTIVE_WORKER_COUNT: usize = 4;
     const INTERACTIVE_QUEUE_CAPACITY: usize = 64;
     const BACKGROUND_WORKER_COUNT: usize = 2;
@@ -51,7 +51,7 @@ mod tests {
 
     #[test]
     fn runtime_bounds_concurrent_work() {
-        let runtime = GitRuntime::default();
+        let runtime = Runtime::default();
         let active = Arc::new(AtomicUsize::new(0));
         let maximum = Arc::new(AtomicUsize::new(0));
         let mut tasks = Vec::new();
@@ -85,13 +85,13 @@ mod tests {
         }
         assert_eq!(
             maximum.load(Ordering::SeqCst),
-            GitRuntime::INTERACTIVE_WORKER_COUNT
+            Runtime::INTERACTIVE_WORKER_COUNT
         );
     }
 
     #[test]
     fn dropping_a_task_terminates_its_git_process() {
-        let runtime = GitRuntime::default();
+        let runtime = Runtime::default();
         let directory = tempfile::tempdir().unwrap();
         let marker = directory.path().join("started");
         let alias = format!("alias.vmux-wait=!touch {}; sleep 10", marker.display());
@@ -123,7 +123,7 @@ mod tests {
 
     #[test]
     fn operations_do_not_block_interactive_work() {
-        let runtime = GitRuntime::default();
+        let runtime = Runtime::default();
         let (release_tx, release_rx) = mpsc::sync_channel(0);
         let (started_tx, started_rx) = mpsc::sync_channel(0);
         let operation = runtime
@@ -151,7 +151,7 @@ mod tests {
 
     #[test]
     fn background_work_does_not_block_interactive_work() {
-        let runtime = GitRuntime::default();
+        let runtime = Runtime::default();
         let (release_tx, release_rx) = mpsc::sync_channel(0);
         let (started_tx, started_rx) = mpsc::sync_channel(0);
         let background = runtime

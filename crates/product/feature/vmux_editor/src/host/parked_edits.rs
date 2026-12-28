@@ -31,7 +31,7 @@ impl Command for RestoreParkedBuffer {
             return;
         };
         let Some((edit, diff)) =
-            entry.take::<(crate::host::editor::EditorBundle, vmux_git::GitDiffSource)>()
+            entry.take::<(crate::host::editor::EditorBundle, vmux_git::DiffSource)>()
         else {
             return;
         };
@@ -94,7 +94,7 @@ impl Command for EvictDeletedBuffers {
             .get::<TextBuffer>(self.owner)
             .is_some_and(|buffer| buffer.path.starts_with(&self.path));
         if active_deleted && let Ok(mut entity_mut) = world.get_entity_mut(self.owner) {
-            entity_mut.remove::<(crate::host::editor::EditorBundle, vmux_git::GitDiffSource)>();
+            entity_mut.remove::<(crate::host::editor::EditorBundle, vmux_git::DiffSource)>();
         }
         let parked_children: Vec<Entity> = world
             .get::<Children>(self.owner)
@@ -120,7 +120,7 @@ pub(super) struct Buffers<'w, 's> {
     owners: Query<'w, 's, ()>,
     children: Query<'w, 's, &'static Children>,
     parked: Query<'w, 's, (), With<Parked>>,
-    incoming: Query<'w, 's, (EditReadOnly, Option<&'static vmux_git::GitDiffSource>)>,
+    incoming: Query<'w, 's, (EditReadOnly, Option<&'static vmux_git::DiffSource>)>,
     keymaps: Query<'w, 's, (), With<super::keymap::EditorKeymap>>,
     buffers: Query<
         'w,
@@ -164,7 +164,6 @@ impl Buffers<'_, '_> {
         if let Some(existing) = existing {
             self.commands.entity(existing).despawn();
         }
-        let content = diff.is_none().then(|| edit.core.buffer.rope.to_string());
         self.commands.entity(incoming).insert((
             Name::new("Parked editor"),
             FileId(path),
@@ -173,14 +172,15 @@ impl Buffers<'_, '_> {
             Modified(modified),
             Parked,
         ));
-        if let Some(content) = content {
+        if diff.is_none() {
+            let content = edit.core.buffer.rope.to_string();
             self.commands
                 .entity(incoming)
-                .insert(vmux_git::GitDiffSource { content, dirty });
+                .insert(vmux_git::DiffSource { content, dirty });
         }
         entries.push((incoming, entries.len() as u32, dirty));
-        for (order, (entity, _, _)) in entries.iter().enumerate() {
-            self.commands.entity(*entity).insert(Order(order as u32));
+        for (order, &(entity, _, _)) in entries.iter().enumerate() {
+            self.commands.entity(entity).insert(Order(order as u32));
         }
         while entries.len() > 8
             && let Some(index) = entries.iter().position(|(_, _, dirty)| !dirty)
@@ -259,17 +259,13 @@ impl Buffers<'_, '_> {
             return;
         }
         if let Ok(children) = self.children.get(target) {
-            for entity in children.iter() {
-                if self.parked.contains(entity) {
-                    self.commands.entity(entity).despawn();
-                }
+            for entity in children.iter().filter(|e| self.parked.contains(*e)) {
+                self.commands.entity(entity).despawn();
             }
         }
         if let Ok(children) = self.children.get(source) {
-            for entity in children.iter() {
-                if self.parked.contains(entity) {
-                    self.commands.entity(entity).insert(ChildOf(target));
-                }
+            for entity in children.iter().filter(|e| self.parked.contains(*e)) {
+                self.commands.entity(entity).insert(ChildOf(target));
             }
         }
     }

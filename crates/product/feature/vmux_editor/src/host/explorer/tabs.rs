@@ -263,7 +263,7 @@ fn capture(
         };
         let editor = document.take::<crate::host::editor::EditorBundle>();
         let diff = if editor.is_some() {
-            document.take::<vmux_git::GitDiffSource>()
+            document.take::<vmux_git::DiffSource>()
         } else {
             None
         };

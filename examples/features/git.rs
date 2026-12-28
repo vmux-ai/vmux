@@ -2,7 +2,7 @@ use std::path::PathBuf;
 
 use bevy_ecs::prelude::*;
 use dioxus::prelude::*;
-use vmux_app::git::GitRepository;
+use vmux_app::git::Repository;
 use vmux_app::git::worktree::{CheckoutInfo, RepoInfo};
 use vmux_app::prelude::*;
 use vmux_sdk::{DefaultPlugins, DesktopConfig, DesktopPlugin};
@@ -215,7 +215,7 @@ fn inspect_git(root: PathBuf, sequence: u64) -> InspectGitOutcome {
     let snapshot = (|| -> std::result::Result<GitSnapshot, String> {
         let checkout = CheckoutInfo::try_from(root.as_path())
             .map_err(|error| format!("Not a git repository: {}", error.0))?;
-        let repo = GitRepository::at(root.clone());
+        let repo = Repository::at(root.clone());
         let repo_name = RepoInfo::name_at(&root);
         let head_ref = checkout.head_ref().map_err(|error| error.0)?;
         let mut branches = checkout.local_branches().map_err(|error| error.0)?;

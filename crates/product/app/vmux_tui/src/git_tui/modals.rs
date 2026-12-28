@@ -8,17 +8,17 @@ use vmux_ui::i18n::translate;
 use vmux_ui::tui::prelude::*;
 
 use vmux_git::event::{
-    GitBranchDraftRequest, GitBranchPromptCloseRequest, GitBranchSubmitRequest,
-    GitCommitDraftRequest, GitCommitSubmitRequest, GitDirectoryActivateRequest,
-    GitDirectoryParentRequest, GitDirectoryToggleHiddenRequest, GitDiscardRequest, GitKeyRequest,
-    GitRepositoryRequest, GitShortcutHelpRequest,
+    BranchDraftRequest, BranchPromptCloseRequest, BranchSubmitRequest, CommitDraftRequest,
+    CommitSubmitRequest, DirectoryActivateRequest, DirectoryParentRequest,
+    DirectoryToggleHiddenRequest, DiscardRequest, KeyRequest, RepositoryRequest,
+    ShortcutHelpRequest,
 };
-use vmux_git::state::GitBranchPrompt;
-use vmux_git::ui::state::GitPageState;
+use vmux_git::state::BranchPrompt;
+use vmux_git::ui::state::PageState;
 
 #[component]
 pub(super) fn CommitComposerModal(on_close: EventHandler<()>) -> Element {
-    let state = use_context::<GitPageState>();
+    let state = use_context::<PageState>();
     let message = state.controller.read().commit_message.clone();
     let pending = !state.controller.read().commit_pending.is_empty();
 
@@ -45,13 +45,13 @@ pub(super) fn CommitComposerModal(on_close: EventHandler<()>) -> Element {
                     border: BorderStyle::Single,
                     border_color: Color::Ansi(8),
                     on_change: move |event: TextChangeEvent| {
-                        let _ = send(&GitCommitDraftRequest {
+                        let _ = send(&CommitDraftRequest {
                             message: event.value,
                         });
                     },
                     on_submit: move |_| {
                         if !pending {
-                            let _ = send(&GitCommitSubmitRequest);
+                            let _ = send(&CommitSubmitRequest);
                             on_close.call(());
                         }
                     },
@@ -74,7 +74,7 @@ pub(super) fn CommitComposerModal(on_close: EventHandler<()>) -> Element {
 
 #[component]
 pub(super) fn BranchPromptModal() -> Element {
-    let state = use_context::<GitPageState>();
+    let state = use_context::<PageState>();
     let controller = state.controller.read();
     let Some(prompt) = controller.branch_prompt.clone() else {
         return rsx! {};
@@ -82,13 +82,13 @@ pub(super) fn BranchPromptModal() -> Element {
     let draft = controller.branch_draft.clone();
 
     match prompt {
-        GitBranchPrompt::Create { base } => rsx! {
+        BranchPrompt::Create { base } => rsx! {
             Modal {
                 border_color: Color::Rgb(110, 180, 255),
                 bg: Color::Rgb(22, 26, 36),
                 on_key: move |key: TuiKeyEvent| {
                     if key.code == TuiKeyCode::Esc {
-                        let _ = send(&GitBranchPromptCloseRequest);
+                        let _ = send(&BranchPromptCloseRequest);
                     }
                 },
                 View {
@@ -101,30 +101,30 @@ pub(super) fn BranchPromptModal() -> Element {
                         focused: true,
                         border: BorderStyle::Single,
                         on_change: move |event: TextChangeEvent| {
-                            let _ = send(&GitBranchDraftRequest { draft: event.value });
+                            let _ = send(&BranchDraftRequest { draft: event.value });
                         },
                         on_submit: move |_| {
-                            let _ = send(&GitBranchSubmitRequest);
+                            let _ = send(&BranchSubmitRequest);
                         },
                         on_key: move |key: TuiKeyEvent| {
                             if key.code == TuiKeyCode::Esc {
-                                let _ = send(&GitBranchPromptCloseRequest);
+                                let _ = send(&BranchPromptCloseRequest);
                             }
                         },
                     }
                 }
             }
         },
-        GitBranchPrompt::Delete { branch } => rsx! {
+        BranchPrompt::Delete { branch } => rsx! {
             Modal {
                 border_color: Color::Rgb(240, 110, 110),
                 bg: Color::Rgb(34, 20, 24),
                 on_key: move |key: TuiKeyEvent| match key.code {
                     TuiKeyCode::Enter | TuiKeyCode::Char('y' | 'Y') => {
-                        let _ = send(&GitBranchSubmitRequest);
+                        let _ = send(&BranchSubmitRequest);
                     }
                     TuiKeyCode::Esc | TuiKeyCode::Char('n' | 'N') => {
-                        let _ = send(&GitBranchPromptCloseRequest);
+                        let _ = send(&BranchPromptCloseRequest);
                     }
                     _ => {}
                 },
@@ -150,7 +150,7 @@ pub(super) fn BranchPromptModal() -> Element {
 
 #[component]
 pub(super) fn DiscardConfirmModal() -> Element {
-    let state = use_context::<GitPageState>();
+    let state = use_context::<PageState>();
     let controller = state.controller.read();
     let snap = state.snapshot.read();
     let target_bytes = controller.confirm_discard.clone();
@@ -175,14 +175,14 @@ pub(super) fn DiscardConfirmModal() -> Element {
             bg: Color::Rgb(34, 20, 24),
             on_key: move |key: TuiKeyEvent| match key.code {
                 TuiKeyCode::Enter | TuiKeyCode::Char('y' | 'Y' | 'x') => {
-                    let _ = send(&GitDiscardRequest {
+                    let _ = send(&DiscardRequest {
                         repo_root: repo_root.clone(),
                         path: abs_path.clone(),
                         path_bytes: target_bytes.clone(),
                     });
                 }
                 TuiKeyCode::Esc | TuiKeyCode::Char('n' | 'N') => {
-                    let _ = send(&GitKeyRequest {
+                    let _ = send(&KeyRequest {
                         key: "Escape".to_string(),
                         code: "Escape".to_string(),
                         modifiers: Default::default(),
@@ -229,7 +229,7 @@ pub(super) fn ShortcutHelpModal() -> Element {
             bg: Color::Rgb(22, 26, 36),
             on_key: move |key: TuiKeyEvent| {
                 if matches!(key.code, TuiKeyCode::Esc | TuiKeyCode::Char('?' | 'q')) {
-                    let _ = send(&GitShortcutHelpRequest { visible: false });
+                    let _ = send(&ShortcutHelpRequest { visible: false });
                 }
             },
             View {
@@ -251,7 +251,7 @@ pub(super) fn ShortcutHelpModal() -> Element {
 
 #[component]
 pub(super) fn EmptyRepository() -> Element {
-    let state = use_context::<GitPageState>();
+    let state = use_context::<PageState>();
     let snap = state.snapshot.read();
     let workspace = snap.workspace.clone();
     let projects = state.projects.read().rows.clone();
@@ -276,7 +276,7 @@ pub(super) fn EmptyRepository() -> Element {
                 View {
                     on_mouse: move |mouse: TuiMouseEvent| {
                         if matches!(mouse.kind, TuiMouseKind::Down(TuiMouseButton::Left)) {
-                            let _ = send(&GitDirectoryParentRequest);
+                            let _ = send(&DirectoryParentRequest);
                         }
                     },
                     Text { text: "[..]".to_string(), fg: Color::Ansi(6), bold: true }
@@ -284,7 +284,7 @@ pub(super) fn EmptyRepository() -> Element {
                 View {
                     on_mouse: move |mouse: TuiMouseEvent| {
                         if matches!(mouse.kind, TuiMouseKind::Down(TuiMouseButton::Left)) {
-                            let _ = send(&GitDirectoryToggleHiddenRequest);
+                            let _ = send(&DirectoryToggleHiddenRequest);
                         }
                     },
                     Text { text: "[hidden]".to_string(), fg: Color::Ansi(8) }
@@ -292,7 +292,7 @@ pub(super) fn EmptyRepository() -> Element {
                 View {
                     on_mouse: move |mouse: TuiMouseEvent| {
                         if matches!(mouse.kind, TuiMouseKind::Down(TuiMouseButton::Left)) {
-                            let _ = send(&GitDirectoryActivateRequest);
+                            let _ = send(&DirectoryActivateRequest);
                         }
                     },
                     Text { text: "[open]".to_string(), fg: Color::Rgb(120, 220, 140), bold: true }
@@ -308,7 +308,7 @@ pub(super) fn EmptyRepository() -> Element {
                         View {
                             on_mouse: move |mouse: TuiMouseEvent| {
                                 if matches!(mouse.kind, TuiMouseKind::Down(TuiMouseButton::Left)) {
-                                    let request = GitRepositoryRequest::project(
+                                    let request = RepositoryRequest::project(
                                         path.clone(),
                                         label.clone(),
                                         branch.clone(),

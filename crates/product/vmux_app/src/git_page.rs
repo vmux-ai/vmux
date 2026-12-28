@@ -17,8 +17,8 @@ use vmux_git::{CommandInvocation, GIT_COMMAND_IDS, GitReviewPlugin, RouteCodec, 
     states = [
         vmux_api::address::PageAddressUiState,
         vmux_ui::theme::ThemeUiState,
-        vmux_git::state::GitUiState,
-        vmux_git::review::GitReviewUiState,
+        vmux_git::state::RepositoryUiState,
+        vmux_git::review::ReviewUiState,
         vmux_api::annotation::AnnotationUiState,
         vmux_api::input::KeyClaimsUiState,
         vmux_api::page_location::PageLocationUiState

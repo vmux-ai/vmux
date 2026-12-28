@@ -5,16 +5,16 @@ use vmux_ui::hooks::send;
 use vmux_ui::i18n::{TranslationValue, translate, translate_with};
 use vmux_ui::tui::prelude::*;
 
-use vmux_git::event::GitPanelSelectRequest;
-use vmux_git::state::GitPanel;
-use vmux_git::ui::state::GitPageState;
+use vmux_git::event::PanelSelectRequest;
+use vmux_git::state::Panel;
+use vmux_git::ui::state::PageState;
 
 use super::diff::DiffPane;
 use super::panels::{BranchesPanel, ChangesPanel, CommitsPanel, StashPanel};
 
 #[component]
 pub(super) fn GitDashboard(on_open_commit: EventHandler<()>) -> Element {
-    let state = use_context::<GitPageState>();
+    let state = use_context::<PageState>();
     let mut sidebar_cols = use_signal(|| 28u16);
     let mut dragging = use_signal(|| false);
     let p = use_tui_palette();
@@ -42,10 +42,10 @@ pub(super) fn GitDashboard(on_open_commit: EventHandler<()>) -> Element {
                     min_width: Val::Px(16.0),
                     height: Val::Percent(100.0),
                     match panel {
-                        GitPanel::Files => rsx! { ChangesPanel {} },
-                        GitPanel::Branches => rsx! { BranchesPanel {} },
-                        GitPanel::Commits => rsx! { CommitsPanel {} },
-                        GitPanel::Stash => rsx! { StashPanel {} },
+                        Panel::Files => rsx! { ChangesPanel {} },
+                        Panel::Branches => rsx! { BranchesPanel {} },
+                        Panel::Commits => rsx! { CommitsPanel {} },
+                        Panel::Stash => rsx! { StashPanel {} },
                     }
                 }
                 Rule {
@@ -70,7 +70,7 @@ pub(super) fn GitDashboard(on_open_commit: EventHandler<()>) -> Element {
 
 #[component]
 fn GitHeader(on_open_commit: EventHandler<()>) -> Element {
-    let state = use_context::<GitPageState>();
+    let state = use_context::<PageState>();
     let snap = state.snapshot.read();
     let controller = state.controller.read();
     let repo_name = snap
@@ -126,10 +126,10 @@ fn GitHeader(on_open_commit: EventHandler<()>) -> Element {
                     fg: Color::Rgb(235, 195, 110),
                 }
             }
-            PanelTab { panel: GitPanel::Files, index: 1, label: translate("git-files"), active }
-            PanelTab { panel: GitPanel::Branches, index: 2, label: translate("git-branches"), active }
-            PanelTab { panel: GitPanel::Commits, index: 3, label: translate("git-commits"), active }
-            PanelTab { panel: GitPanel::Stash, index: 4, label: translate("git-stashes"), active }
+            PanelTab { panel: Panel::Files, index: 1, label: translate("git-files"), active }
+            PanelTab { panel: Panel::Branches, index: 2, label: translate("git-branches"), active }
+            PanelTab { panel: Panel::Commits, index: 3, label: translate("git-commits"), active }
+            PanelTab { panel: Panel::Stash, index: 4, label: translate("git-stashes"), active }
             if can_commit {
                 View {
                     on_mouse: move |mouse: TuiMouseEvent| {
@@ -156,7 +156,7 @@ fn GitHeader(on_open_commit: EventHandler<()>) -> Element {
 }
 
 #[component]
-fn PanelTab(panel: GitPanel, index: u8, label: String, active: GitPanel) -> Element {
+fn PanelTab(panel: Panel, index: u8, label: String, active: Panel) -> Element {
     let selected = panel == active;
     let p = use_tui_palette();
     let active_fg = if p.is_light() {
@@ -170,7 +170,7 @@ fn PanelTab(panel: GitPanel, index: u8, label: String, active: GitPanel) -> Elem
         View {
             on_mouse: move |mouse: TuiMouseEvent| {
                 if matches!(mouse.kind, TuiMouseKind::Down(TuiMouseButton::Left)) {
-                    let _ = send(&GitPanelSelectRequest { panel });
+                    let _ = send(&PanelSelectRequest { panel });
                 }
             },
             Text {

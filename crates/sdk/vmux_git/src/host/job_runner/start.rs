@@ -8,7 +8,7 @@ use crate::event::GitOperationError;
 
 use super::super::job::{GitReadJob, RepositoryJob};
 use super::super::read::RepositoryReadRequest;
-use super::super::repository::GitRepository;
+use super::super::repository::Repository;
 use super::{
     BranchFilesOutput, DiffOutput, FailureOutput, GitJob, GitJobRetired, GitJobRunning, GitJobs,
     GitMutation, JobPhaseSet, OperationOutput,
@@ -45,7 +45,7 @@ pub(super) struct OperationTask(pub(super) BlockingTask<OperationOutput>);
 pub(super) struct PendingGitJobs<'w, 's, J: Component> {
     queues: Query<'w, 's, (Entity, &'static GitJobs)>,
     pending: Query<'w, 's, &'static J, Without<FailureOutput>>,
-    repositories: Query<'w, 's, &'static GitRepository>,
+    repositories: Query<'w, 's, &'static Repository>,
     running: Query<'w, 's, (), With<GitJobRunning>>,
     reads: Query<'w, 's, (), With<GitReadJob>>,
     presented: Query<'w, 's, (), With<vmux_ecs::PagePresented>>,
@@ -90,7 +90,7 @@ impl<J: Component + Clone> PendingGitJobs<'_, '_, J> {
         ready
     }
 
-    pub(super) fn ready_with_repository(&self) -> Vec<(Entity, J, GitRepository)> {
+    pub(super) fn ready_with_repository(&self) -> Vec<(Entity, J, Repository)> {
         let mut ready = Vec::new();
         for (owner, queue) in &self.queues {
             if ready.len() >= 8 {
@@ -238,7 +238,7 @@ fn poll_operations(
                 commands.entity(entity).remove::<(
                     GitJobRunning,
                     GitJobRetired,
-                    GitRepository,
+                    Repository,
                     OperationRetained,
                     OperationTask,
                 )>();

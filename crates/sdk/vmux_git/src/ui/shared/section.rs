@@ -9,7 +9,7 @@ use vmux_ui::hooks::send;
 use vmux_ui::i18n::{TranslationValue, translate, translate_with};
 use vmux_ui::icon::{LineIcon, LineIconView};
 
-use crate::event::{DiffKind, DiffLine, GitDiffRevealRequest, GitHunkRequest, StyledSpan};
+use crate::event::{DiffKind, DiffLine, DiffRevealRequest, HunkRequest, StyledSpan};
 
 pub(super) struct DiffPresentation(DiffKind);
 
@@ -203,7 +203,7 @@ fn DiffHunkActions(
                 variant: ButtonVariant::Ghost,
                 class: "h-6 gap-1 rounded-md bg-success/15 px-2 text-[11px] text-success hover:bg-success/25 hover:text-success",
                 onclick: move |_| {
-                    let _ = send(&GitHunkRequest {
+                    let _ = send(&HunkRequest {
                         repo_root: repo_root(),
                         path: path(),
                         path_bytes: accept_path_bytes.clone(),
@@ -218,7 +218,7 @@ fn DiffHunkActions(
                 variant: ButtonVariant::Ghost,
                 class: "h-6 gap-1 rounded-md border border-foreground/[0.16] bg-transparent px-2 text-[11px] text-muted-foreground hover:border-destructive/35 hover:bg-transparent hover:text-destructive",
                 onclick: move |_| {
-                    let _ = send(&GitHunkRequest {
+                    let _ = send(&HunkRequest {
                         repo_root: repo_root(),
                         path: path(),
                         path_bytes: reject_path_bytes.clone(),
@@ -256,7 +256,7 @@ impl DiffGapRange {
     }
 
     fn chunk(&self) -> u32 {
-        self.hidden().min(GitDiffRevealRequest::CHUNK)
+        self.hidden().min(DiffRevealRequest::CHUNK)
     }
 
     pub(super) fn previous(&self) -> Option<(u32, u32)> {
@@ -323,7 +323,7 @@ pub(super) fn DiffGap(
                 aria_label: show_all.clone(),
                 title: show_all.clone(),
                 onclick: move |_| {
-                    let _ = send(&GitDiffRevealRequest { generation, revision, start, end });
+                    let _ = send(&DiffRevealRequest { generation, revision, start, end });
                 },
                 span { class: "shrink-0 opacity-70", "⋯" }
                 span { "{show_all}" }
@@ -348,7 +348,7 @@ fn DiffGapButton(
             aria_label: label.clone(),
             title: label,
             onclick: move |_| {
-                let _ = send(&GitDiffRevealRequest { generation, revision, start, end });
+                let _ = send(&DiffRevealRequest { generation, revision, start, end });
             },
             if icon == LineIcon::ArrowDown {
                 span { class: "h-1 text-[8px] leading-none", "⋯" }

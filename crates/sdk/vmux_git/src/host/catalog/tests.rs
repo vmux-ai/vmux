@@ -7,14 +7,12 @@ use bevy_ecs::prelude::DetectChangesMut;
 use vmux_ecs::UiEvent;
 
 use crate::event::{
-    GitCatalog, GitCatalogNextRequest, GitCatalogRetryRequest, GitCommitEntry,
-    GitRepositorySnapshot,
+    CatalogNextRequest, CatalogRetryRequest, CommitEntry, GitCatalog, RepositorySnapshot,
 };
 use crate::host::repository::{GitCatalogPage, test_repo};
 use crate::host::state::{GitCatalogRevision, GitState};
 use crate::state::{
-    GitBranchFilesPatch, GitCatalogProgress, GitPageControllerState, GitPageSnapshot, GitPanel,
-    GitUiState,
+    BranchFilesPatch, CatalogProgress, PageControllerState, PageSnapshot, Panel, RepositoryUiState,
 };
 
 use super::{
@@ -22,8 +20,8 @@ use super::{
     CatalogSyncState,
 };
 
-fn repository_at(path: &str) -> GitRepositorySnapshot {
-    GitRepositorySnapshot {
+fn repository_at(path: &str) -> RepositorySnapshot {
+    RepositorySnapshot {
         path: path.to_string(),
         repo_root: path.to_string(),
         repo_name: "repository".to_string(),
@@ -42,9 +40,9 @@ fn repository_at(path: &str) -> GitRepositorySnapshot {
     }
 }
 
-fn commit(index: usize) -> GitCommitEntry {
+fn commit(index: usize) -> CommitEntry {
     let sha = format!("{index:040x}");
-    GitCommitEntry {
+    CommitEntry {
         short_sha: sha.get(..7).unwrap_or(&sha).to_string(),
         sha,
         author: "dev".to_string(),
@@ -61,7 +59,7 @@ fn catalog_app() -> App {
         vmux_ecs::time::TimePlugin,
         vmux_ecs::UiIpcPlugin,
         vmux_job::JobsPlugin,
-        vmux_ecs::UiStatePlugin::<GitUiState>::default(),
+        vmux_ecs::UiStatePlugin::<RepositoryUiState>::default(),
         CatalogPlugin,
     ));
     app.finish();
@@ -107,17 +105,17 @@ fn commit_message_edits_do_not_retry_failed_catalogs() {
         .world_mut()
         .spawn((
             GitState {
-                snapshot: GitPageSnapshot {
+                snapshot: PageSnapshot {
                     repository: Some(repository_at("/tmp/repository")),
-                    local_branches: GitCatalogProgress {
+                    local_branches: CatalogProgress {
                         loaded: true,
                         ..Default::default()
                     },
                     ..Default::default()
                 },
             },
-            GitPageControllerState {
-                focused_panel: GitPanel::Files,
+            PageControllerState {
+                focused_panel: Panel::Files,
                 ..Default::default()
             },
         ))
@@ -127,13 +125,13 @@ fn commit_message_edits_do_not_retry_failed_catalogs() {
     app.world_mut()
         .get_mut::<GitState>(page)
         .expect("git state")
-        .snapshot = GitPageSnapshot {
+        .snapshot = PageSnapshot {
         repository: Some(repository_at("/tmp/repository")),
-        local_branches: GitCatalogProgress {
+        local_branches: CatalogProgress {
             loaded: true,
             ..Default::default()
         },
-        commits: GitCatalogProgress {
+        commits: CatalogProgress {
             failed: true,
             ..Default::default()
         },
@@ -141,7 +139,7 @@ fn commit_message_edits_do_not_retry_failed_catalogs() {
         ..Default::default()
     };
     app.world_mut()
-        .get_mut::<GitPageControllerState>(page)
+        .get_mut::<PageControllerState>(page)
         .expect("controller")
         .commit_message = "message".to_string();
     app.update();
@@ -164,9 +162,9 @@ fn commit_message_edits_do_not_retry_failed_catalogs() {
     );
 
     app.world_mut()
-        .get_mut::<GitPageControllerState>(page)
+        .get_mut::<PageControllerState>(page)
         .expect("controller")
-        .focused_panel = GitPanel::Commits;
+        .focused_panel = Panel::Commits;
     app.update();
 
     let progress = app
@@ -195,22 +193,22 @@ fn automatic_commit_lookup_stops_at_the_bounded_limit() {
     });
     let mut repository = repository_at("/tmp/repository");
     repository.commits = (0..AUTO_COMMIT_LIMIT).map(commit).collect();
-    let controller = GitPageControllerState {
+    let controller = PageControllerState {
         selected_commit: "f".repeat(40),
-        focused_panel: GitPanel::Commits,
+        focused_panel: Panel::Commits,
         ..Default::default()
     };
     let page = app
         .world_mut()
         .spawn((
             GitState {
-                snapshot: GitPageSnapshot {
+                snapshot: PageSnapshot {
                     repository: Some(repository),
-                    local_branches: GitCatalogProgress {
+                    local_branches: CatalogProgress {
                         loaded: true,
                         ..Default::default()
                     },
-                    commits: GitCatalogProgress {
+                    commits: CatalogProgress {
                         loaded: true,
                         has_more: true,
                         ..Default::default()
@@ -244,22 +242,22 @@ fn catalog_revision_continues_automatic_commit_lookup() {
     });
     let mut repository = repository_at("/tmp/repository");
     repository.commits.push(commit(0));
-    let controller = GitPageControllerState {
+    let controller = PageControllerState {
         selected_commit: "f".repeat(40),
-        focused_panel: GitPanel::Commits,
+        focused_panel: Panel::Commits,
         ..Default::default()
     };
     let page = app
         .world_mut()
         .spawn((
             GitState {
-                snapshot: GitPageSnapshot {
+                snapshot: PageSnapshot {
                     repository: Some(repository),
-                    local_branches: GitCatalogProgress {
+                    local_branches: CatalogProgress {
                         loaded: true,
                         ..Default::default()
                     },
-                    commits: GitCatalogProgress {
+                    commits: CatalogProgress {
                         loaded: true,
                         loading: true,
                         has_more: true,
@@ -303,16 +301,16 @@ fn catalog_revision_continues_automatic_commit_lookup() {
 fn branch_files_load_before_branch_catalogs() {
     let mut app =
         custom_catalog_app(|_, _, _, _, _| Ok(GitCatalogPage::LocalBranches(Vec::new(), false)));
-    let controller = GitPageControllerState {
+    let controller = PageControllerState {
         selected_branch: "feature".to_string(),
-        focused_panel: GitPanel::Branches,
+        focused_panel: Panel::Branches,
         ..Default::default()
     };
     let page = app
         .world_mut()
         .spawn((
             GitState {
-                snapshot: GitPageSnapshot {
+                snapshot: PageSnapshot {
                     repository: Some(repository_at("/tmp/repository")),
                     ..Default::default()
                 },
@@ -332,7 +330,7 @@ fn branch_files_load_before_branch_catalogs() {
             .active[slot]
     );
 
-    let patch = GitBranchFilesPatch {
+    let patch = BranchFilesPatch {
         reference: "feature".to_string(),
         base_ref: Some("main".to_string()),
         diff_paths: Some(Vec::new()),
@@ -392,17 +390,17 @@ fn inline_retry_recovers_failed_page_without_dropping_loaded_commits() {
         .world_mut()
         .spawn((
             GitState {
-                snapshot: GitPageSnapshot {
+                snapshot: PageSnapshot {
                     repository: Some(repository_at("/tmp/flaky")),
-                    local_branches: GitCatalogProgress {
+                    local_branches: CatalogProgress {
                         loaded: true,
                         ..Default::default()
                     },
                     ..Default::default()
                 },
             },
-            GitPageControllerState {
-                focused_panel: GitPanel::Commits,
+            PageControllerState {
+                focused_panel: Panel::Commits,
                 ..Default::default()
             },
         ))
@@ -427,13 +425,13 @@ fn inline_retry_recovers_failed_page_without_dropping_loaded_commits() {
 
     app.world_mut().trigger(UiEvent {
         page,
-        payload: GitCatalogNextRequest {
+        payload: CatalogNextRequest {
             catalog: GitCatalog::Commits,
         },
     });
     app.world_mut().trigger(UiEvent {
         page,
-        payload: GitCatalogNextRequest {
+        payload: CatalogNextRequest {
             catalog: GitCatalog::Commits,
         },
     });
@@ -462,7 +460,7 @@ fn inline_retry_recovers_failed_page_without_dropping_loaded_commits() {
 
     app.world_mut().trigger(UiEvent {
         page,
-        payload: GitCatalogRetryRequest {
+        payload: CatalogRetryRequest {
             catalog: GitCatalog::Commits,
         },
     });
@@ -514,17 +512,17 @@ fn switching_repository_cancels_in_flight_catalog_page_and_projects_new_key() {
         .world_mut()
         .spawn((
             GitState {
-                snapshot: GitPageSnapshot {
+                snapshot: PageSnapshot {
                     repository: Some(repository_at("/tmp/slow-repo")),
-                    local_branches: GitCatalogProgress {
+                    local_branches: CatalogProgress {
                         loaded: true,
                         ..Default::default()
                     },
                     ..Default::default()
                 },
             },
-            GitPageControllerState {
-                focused_panel: GitPanel::Commits,
+            PageControllerState {
+                focused_panel: Panel::Commits,
                 ..Default::default()
             },
         ))
@@ -543,7 +541,7 @@ fn switching_repository_cancels_in_flight_catalog_page_and_projects_new_key() {
     {
         let mut state = app.world_mut().get_mut::<GitState>(page).expect("state");
         state.snapshot.repository = Some(repository_at("/tmp/fast-repo"));
-        state.snapshot.commits = GitCatalogProgress::default();
+        state.snapshot.commits = CatalogProgress::default();
     }
     app.update();
 
@@ -588,14 +586,14 @@ fn real_git_repository_paginates_commits_via_catalog_tasks() {
         .world_mut()
         .spawn((
             GitState {
-                snapshot: GitPageSnapshot {
+                snapshot: PageSnapshot {
                     workspace: root.clone(),
                     repository: Some(repository_at(&root)),
                     ..Default::default()
                 },
             },
-            GitPageControllerState {
-                focused_panel: GitPanel::Commits,
+            PageControllerState {
+                focused_panel: Panel::Commits,
                 ..Default::default()
             },
         ))
@@ -622,7 +620,7 @@ fn real_git_repository_paginates_commits_via_catalog_tasks() {
 
     app.world_mut().trigger(UiEvent {
         page,
-        payload: GitCatalogNextRequest {
+        payload: CatalogNextRequest {
             catalog: GitCatalog::Commits,
         },
     });

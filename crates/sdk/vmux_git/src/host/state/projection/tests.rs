@@ -1,5 +1,5 @@
 use super::*;
-use crate::event::{DiffKind, DiffLine, GitDiffRevealRequest, GitDiffRow};
+use crate::event::{DiffKind, DiffLine, DiffRevealRequest, GitDiffRow};
 use crate::host::repository::test_repo;
 
 fn line(kind: DiffKind, number: u32) -> DiffLine {
@@ -37,7 +37,7 @@ fn diff_reveal_rejects_stale_or_non_gap_ranges() {
             &revealed,
             Some(&viewport),
             rows.as_slice(),
-            &GitDiffRevealRequest {
+            &DiffRevealRequest {
                 generation: 2,
                 revision: 5,
                 start: 2,
@@ -51,7 +51,7 @@ fn diff_reveal_rejects_stale_or_non_gap_ranges() {
             &revealed,
             Some(&viewport),
             rows.as_slice(),
-            &GitDiffRevealRequest {
+            &DiffRevealRequest {
                 generation: 3,
                 revision: 5,
                 start: 0,
@@ -82,7 +82,7 @@ fn diff_reveal_merges_adjacent_ranges() {
         reveal_end: 8,
     }];
     let mut revealed = GitDiffRevealRanges::default();
-    let request = |start, end| GitDiffRevealRequest {
+    let request = |start, end| DiffRevealRequest {
         generation: 3,
         revision: 5,
         start,
@@ -120,7 +120,7 @@ fn repository_load_revision_is_not_reused_after_state_recreation() {
     let mut app = App::new();
     app.add_observer(repository_request);
     let page = app.world_mut().spawn(GitState::default()).id();
-    let request = GitRepositoryRequest::at("/tmp/repository");
+    let request = RepositoryRequest::at("/tmp/repository");
 
     app.world_mut().trigger(UiEvent {
         page,
@@ -161,14 +161,14 @@ fn app_with_change(line_count: u32, changed: usize) -> (App, Entity) {
     let mut app = App::new();
     app.add_plugins((
         vmux_ecs::UiIpcPlugin,
-        vmux_ecs::UiStatePlugin::<GitUiState>::default(),
+        vmux_ecs::UiStatePlugin::<RepositoryUiState>::default(),
     ))
     .add_systems(Update, project_diff);
     let entity = app
         .world_mut()
         .spawn((
             GitState {
-                snapshot: GitPageSnapshot {
+                snapshot: PageSnapshot {
                     diff_viewport: Some(GitDiffViewport {
                         generation: 1,
                         revision: 1,
@@ -213,16 +213,16 @@ fn diff_projection_reveals_only_the_requested_chunk() {
         .get_mut::<GitDiffRevealRanges>(entity)
         .unwrap()
         .0
-        .push((0, GitDiffRevealRequest::CHUNK as usize));
+        .push((0, DiffRevealRequest::CHUNK as usize));
     app.update();
     let state = app.world().get::<GitState>(entity).unwrap();
 
     assert!(state.snapshot.diff_rows.contains(&GitDiffRow::Line(0)));
     assert!(state.snapshot.diff_rows.contains(&GitDiffRow::Gap {
-        start: GitDiffRevealRequest::CHUNK,
+        start: DiffRevealRequest::CHUNK,
         end: 46,
-        reveal_start: GitDiffRevealRequest::CHUNK,
-        reveal_end: GitDiffRevealRequest::CHUNK * 2,
+        reveal_start: DiffRevealRequest::CHUNK,
+        reveal_end: DiffRevealRequest::CHUNK * 2,
     }));
 }
 
@@ -238,7 +238,7 @@ fn page_ready_preserves_repository_loading_state() {
                 ..Default::default()
             },
             GitState {
-                snapshot: GitPageSnapshot {
+                snapshot: PageSnapshot {
                     workspace: "/workspace".to_string(),
                     loading: true,
                     ..Default::default()
@@ -272,7 +272,7 @@ fn repository_switch_keeps_invalidated_diff_epochs() {
 
     app.world_mut().trigger(UiEvent {
         page,
-        payload: GitRepositoryRequest::at("/tmp/repository").with_commit(Some(commit.clone())),
+        payload: RepositoryRequest::at("/tmp/repository").with_commit(Some(commit.clone())),
     });
     app.update();
 
@@ -280,9 +280,9 @@ fn repository_switch_keeps_invalidated_diff_epochs() {
     let branch = app.world().get::<GitBranchFilesQuery>(page).unwrap();
     assert_ne!(diff.generation, 7);
     assert!(branch.generation != 11 || branch.reference != "main");
-    let controller = app.world().get::<GitPageControllerState>(page).unwrap();
+    let controller = app.world().get::<PageControllerState>(page).unwrap();
     assert_eq!(controller.selected_commit, commit);
-    assert_eq!(controller.focused_panel, crate::state::GitPanel::Commits);
+    assert_eq!(controller.focused_panel, crate::state::Panel::Commits);
 }
 
 #[test]
@@ -307,7 +307,7 @@ fn repository_switch_cancels_read_and_mutation_jobs() {
 
     app.world_mut().trigger(UiEvent {
         page,
-        payload: GitRepositoryRequest::at("/tmp/repository"),
+        payload: RepositoryRequest::at("/tmp/repository"),
     });
     app.update();
 
@@ -324,9 +324,9 @@ fn duplicate_repository_request_queues_one_load() {
     let mut app = App::new();
     app.add_observer(repository_request);
     let page = app.world_mut().spawn(GitState::default()).id();
-    let request = GitRepositoryRequest {
+    let request = RepositoryRequest {
         request_id: 7,
-        ..GitRepositoryRequest::at("/tmp/repository")
+        ..RepositoryRequest::at("/tmp/repository")
     };
 
     app.world_mut().trigger(UiEvent {
@@ -354,9 +354,9 @@ fn stale_repository_request_is_rejected() {
 
     app.world_mut().trigger(UiEvent {
         page,
-        payload: GitRepositoryRequest {
+        payload: RepositoryRequest {
             request_id: 6,
-            ..GitRepositoryRequest::at("/tmp/stale")
+            ..RepositoryRequest::at("/tmp/stale")
         },
     });
     app.update();
@@ -412,7 +412,7 @@ fn inactive_git_page_queues_repository_work_until_activation() {
 
     app.world_mut().trigger(UiEvent {
         page,
-        payload: GitRepositoryRequest::at(repo.path().to_string_lossy().into_owned()),
+        payload: RepositoryRequest::at(repo.path().to_string_lossy().into_owned()),
     });
     app.update();
 

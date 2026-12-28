@@ -6,11 +6,11 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use crate::core::worktree::{CheckoutInfo, SubmoduleCheckout};
-use crate::event::{DiffKind, DiffLine, FileStatus, GitPathChange};
+use crate::event::{DiffKind, DiffLine, FileStatus, PathChange};
 
 use super::super::branch_diff::BranchDiff;
 use super::super::{
-    BranchFiles, GitBranchFileEntries, GitCommand, GitRepository, RepositoryDiff, RepositoryQuery,
+    BranchFiles, GitBranchFileEntries, GitCommand, Repository, RepositoryDiff, RepositoryQuery,
     RepositorySnapshot, ReviewWindow, test_repo,
 };
 
@@ -59,7 +59,7 @@ fn excessive_git_output_is_terminated_at_the_shared_limit() {
 fn repo_root_resolves_toplevel() {
     let repo = test_repo::init();
     let file = test_repo::write(repo.path(), "a.txt", "hi");
-    let repository = GitRepository::discover(&file).unwrap();
+    let repository = Repository::discover(&file).unwrap();
     assert_eq!(
         repository.0.canonicalize().unwrap(),
         repo.path().canonicalize().unwrap()
@@ -70,7 +70,7 @@ fn repo_root_resolves_toplevel() {
 fn repo_root_errors_outside_repo() {
     let dir = tempfile::tempdir().unwrap();
     let file = test_repo::write(dir.path(), "loose.txt", "x");
-    assert!(GitRepository::discover(&file).is_err());
+    assert!(Repository::discover(&file).is_err());
 }
 
 #[test]
@@ -95,7 +95,7 @@ fn dirty_set_lists_modified_and_untracked_not_clean() {
     test_repo::write(repo.path(), "mod.txt", "two\n");
     test_repo::write(repo.path(), "new.txt", "n\n");
 
-    let repository = GitRepository::discover(&modified).unwrap();
+    let repository = Repository::discover(&modified).unwrap();
     let set = RepositoryQuery(&repository.0).dirty_paths().unwrap();
     assert_eq!(
         repository.0.canonicalize().unwrap(),
@@ -291,7 +291,7 @@ fn diff_window_uses_the_file_selected_before_its_first_visible_line() {
     test_repo::write(repo.path(), "lib.rs", "pub fn answer() -> u32 { 42 }\n");
     test_repo::run(repo.path(), &["add", "."]);
     test_repo::run(repo.path(), &["commit", "-qm", "initial"]);
-    let repository = GitRepository::at(repo.path());
+    let repository = Repository::at(repo.path());
     let source = ReviewWindow(repo.path()).commit_source("HEAD").unwrap();
     let (_, all) = source.window(&repository, 0, u32::MAX).unwrap();
     let header = all
@@ -504,7 +504,7 @@ fn branch_file_entries_preserve_rename_paths() {
         GitBranchFileEntries(Path::new("client")).parse(b"R100\0src/old.rs\0src/new.rs\0");
 
     assert_eq!(entries.len(), 1);
-    assert_eq!(entries[0].change, GitPathChange::Renamed);
+    assert_eq!(entries[0].change, PathChange::Renamed);
     assert_eq!(entries[0].path, "client/src/new.rs");
     assert_eq!(
         entries[0].previous_path.as_deref(),
@@ -602,7 +602,7 @@ fn current_branch_diff_expands_submodule_branch_changes() {
     test_repo::run(&checkout, &["add", "."]);
     test_repo::run(&checkout, &["commit", "-qm", "feature"]);
 
-    let repository = GitRepository::at(parent.path());
+    let repository = Repository::at(parent.path());
     let branch_lines = RepositoryDiff(parent.path())
         .branch_lines("feature")
         .unwrap();

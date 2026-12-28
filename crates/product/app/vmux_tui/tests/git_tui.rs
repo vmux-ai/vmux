@@ -15,15 +15,15 @@ use vmux_contract::git_url::{BuiltGitPageUrl, GIT_PAGE_URL};
 use vmux_ecs::time::TimePlugin;
 use vmux_ecs::{PagePresented, UiReceiveRaw, UiSurface};
 use vmux_git::event::{
-    GitBranchCollectionSelectRequest, GitBranchDraftRequest, GitBranchFileSelectRequest,
-    GitBranchPromptCloseRequest, GitBranchPromptOpenRequest, GitBranchSelectRequest,
-    GitBranchSubmitRequest, GitCatalogNextRequest, GitCatalogRetryRequest, GitCommitDraftRequest,
-    GitCommitRequest, GitCommitSelectRequest, GitCommitSubmitRequest, GitDiffNextRequest,
-    GitDiffRetryRequest, GitDiscardFileRequest, GitDiscardRequest, GitFileSelectRequest,
-    GitHunkRequest, GitKeyRequest, GitPanelSelectRequest, GitRepositoryRequest,
-    GitShortcutHelpRequest, GitStageRequest, GitStashSelectRequest, GitUnstageRequest,
+    BranchCollectionSelectRequest, BranchDraftRequest, BranchFileSelectRequest,
+    BranchPromptCloseRequest, BranchPromptOpenRequest, BranchSelectRequest, BranchSubmitRequest,
+    CatalogNextRequest, CatalogRetryRequest, CommitDraftRequest, CommitRequest,
+    CommitSelectRequest, CommitSubmitRequest, DiffNextRequest, DiffRetryRequest,
+    DiscardFileRequest, DiscardRequest, FileSelectRequest, HunkRequest, KeyRequest,
+    PanelSelectRequest, RepositoryRequest, ShortcutHelpRequest, StageRequest, StashSelectRequest,
+    UnstageRequest,
 };
-use vmux_git::state::GitUiState;
+use vmux_git::state::RepositoryUiState;
 use vmux_tui::git_tui::{GitTuiPlugin, Page as GitTuiPage};
 use vmux_ui::tui::prelude::*;
 use vmux_ui::tui::{CellGrid, GridLayout, TuiSession, TuiTerminalInput};
@@ -82,35 +82,35 @@ fn wait_for_text(app: &mut App, needle: &str) -> String {
 
 const PERMISSIONS: &[&str] = &[
     PageReady::PERMISSION,
-    GitUiState::PERMISSION,
+    RepositoryUiState::PERMISSION,
     PageLocationUiState::PERMISSION,
     PageAddressUiState::PERMISSION,
-    GitRepositoryRequest::PERMISSION,
-    GitKeyRequest::PERMISSION,
-    GitPanelSelectRequest::PERMISSION,
-    GitShortcutHelpRequest::PERMISSION,
-    GitFileSelectRequest::PERMISSION,
-    GitBranchFileSelectRequest::PERMISSION,
-    GitBranchCollectionSelectRequest::PERMISSION,
-    GitBranchSelectRequest::PERMISSION,
-    GitCommitSelectRequest::PERMISSION,
-    GitStashSelectRequest::PERMISSION,
-    GitCatalogNextRequest::PERMISSION,
-    GitCatalogRetryRequest::PERMISSION,
-    GitDiffNextRequest::PERMISSION,
-    GitDiffRetryRequest::PERMISSION,
-    GitStageRequest::PERMISSION,
-    GitUnstageRequest::PERMISSION,
-    GitDiscardRequest::PERMISSION,
-    GitDiscardFileRequest::PERMISSION,
-    GitCommitRequest::PERMISSION,
-    GitCommitDraftRequest::PERMISSION,
-    GitCommitSubmitRequest::PERMISSION,
-    GitBranchPromptOpenRequest::PERMISSION,
-    GitBranchPromptCloseRequest::PERMISSION,
-    GitBranchDraftRequest::PERMISSION,
-    GitBranchSubmitRequest::PERMISSION,
-    GitHunkRequest::PERMISSION,
+    RepositoryRequest::PERMISSION,
+    KeyRequest::PERMISSION,
+    PanelSelectRequest::PERMISSION,
+    ShortcutHelpRequest::PERMISSION,
+    FileSelectRequest::PERMISSION,
+    BranchFileSelectRequest::PERMISSION,
+    BranchCollectionSelectRequest::PERMISSION,
+    BranchSelectRequest::PERMISSION,
+    CommitSelectRequest::PERMISSION,
+    StashSelectRequest::PERMISSION,
+    CatalogNextRequest::PERMISSION,
+    CatalogRetryRequest::PERMISSION,
+    DiffNextRequest::PERMISSION,
+    DiffRetryRequest::PERMISSION,
+    StageRequest::PERMISSION,
+    UnstageRequest::PERMISSION,
+    DiscardRequest::PERMISSION,
+    DiscardFileRequest::PERMISSION,
+    CommitRequest::PERMISSION,
+    CommitDraftRequest::PERMISSION,
+    CommitSubmitRequest::PERMISSION,
+    BranchPromptOpenRequest::PERMISSION,
+    BranchPromptCloseRequest::PERMISSION,
+    BranchDraftRequest::PERMISSION,
+    BranchSubmitRequest::PERMISSION,
+    HunkRequest::PERMISSION,
 ];
 
 #[test]
@@ -137,7 +137,7 @@ fn git_tui_loads_switches_panels_stages_commits_confirms_discard_and_resizes() {
         page,
         &page_url,
         (1, 1, 1),
-        &GitRepositoryRequest::at(repo.path().to_string_lossy().into_owned()),
+        &RepositoryRequest::at(repo.path().to_string_lossy().into_owned()),
     ));
 
     let loaded = wait_for_text(&mut app, "tracked.txt");
@@ -216,7 +216,7 @@ fn git_tui_loads_switches_panels_stages_commits_confirms_discard_and_resizes() {
         page,
         &page_url,
         (1, 1, 1),
-        &GitRepositoryRequest::at(repo.path().to_string_lossy().into_owned()),
+        &RepositoryRequest::at(repo.path().to_string_lossy().into_owned()),
     ));
     wait_for_text(&mut app, "dirty change");
 

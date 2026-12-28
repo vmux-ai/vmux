@@ -4,7 +4,7 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use vmux_contract::git_url::IsGitPageUrl;
 use vmux_ecs::{OperationBundle, PageMetadata, UiStateWrite};
-use vmux_git::state::{GitUiState, GitWorkspaceChanged};
+use vmux_git::state::{RepositoryUiState, WorkspaceChanged};
 use vmux_git::worktree::CheckoutInfo;
 
 use crate::presentation::Retiring;
@@ -228,14 +228,16 @@ impl ProjectActivationContext<'_, '_> {
         webview: Entity,
         tab: Option<Entity>,
     ) {
-        let event = GitWorkspaceChanged {
+        let event = WorkspaceChanged {
             path: outcome.path,
             branch: outcome.branch,
             error: outcome.error,
         };
         let Some(tab) = tab else {
             self.commands
-                .trigger(UiStateWrite::<GitUiState>::from_event(webview, &event));
+                .trigger(UiStateWrite::<RepositoryUiState>::from_event(
+                    webview, &event,
+                ));
             return;
         };
         for (page, metadata) in &self.pages {
@@ -246,7 +248,7 @@ impl ProjectActivationContext<'_, '_> {
             loop {
                 if current == tab {
                     self.commands
-                        .trigger(UiStateWrite::<GitUiState>::from_event(page, &event));
+                        .trigger(UiStateWrite::<RepositoryUiState>::from_event(page, &event));
                     break;
                 }
                 let Ok(parent) = self.child_of.get(current) else {

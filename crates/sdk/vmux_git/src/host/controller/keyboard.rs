@@ -7,15 +7,12 @@ use vmux_ecs::UiStateWrite;
 use vmux_ecs::{UiEvent, UiPlugin};
 
 use crate::event::{
-    GitAmendRequest, GitCheckoutCommitRequest, GitCherryPickRequest, GitCreateBranchRequest,
-    GitDiscardRequest, GitFastForwardRequest, GitKeyRequest, GitMergeRequest,
-    GitPanelSelectRequest, GitRebaseRequest, GitRevertRequest, GitShortcutHelpRequest,
-    GitStageAllRequest, GitStageRequest, GitStashDropRequest, GitStashPopRequest,
-    GitStashPushRequest, GitUnstageRequest,
+    AmendRequest, CheckoutCommitRequest, CherryPickRequest, CreateBranchRequest, DiscardRequest,
+    FastForwardRequest, KeyRequest, MergeRequest, PanelSelectRequest, RebaseRequest, RevertRequest,
+    ShortcutHelpRequest, StageAllRequest, StageRequest, StashDropRequest, StashPopRequest,
+    StashPushRequest, UnstageRequest,
 };
-use crate::state::{
-    GitBranchPrompt, GitPageControllerState, GitPanel, GitSelectionReveal, GitUiState,
-};
+use crate::state::{BranchPrompt, PageControllerState, Panel, RepositoryUiState, SelectionReveal};
 
 use super::super::state::GitState;
 use super::{GitPageController, GitPageControllerReadOnly, SelectionRevealRevision};
@@ -25,9 +22,9 @@ pub(super) struct KeyboardPlugin;
 impl Plugin for KeyboardPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(UiPlugin::events::<(
-            GitKeyRequest,
-            GitPanelSelectRequest,
-            GitShortcutHelpRequest,
+            KeyRequest,
+            PanelSelectRequest,
+            ShortcutHelpRequest,
         )>())
         .add_observer(key_request)
         .add_observer(dispatch_file_key)
@@ -45,7 +42,7 @@ pub(super) enum SelectionDirection {
 }
 
 impl SelectionDirection {
-    fn from_key(request: &GitKeyRequest) -> Option<Self> {
+    fn from_key(request: &KeyRequest) -> Option<Self> {
         if request.modifiers.alt || request.modifiers.super_key || request.modifiers.shift {
             return None;
         }
@@ -80,17 +77,17 @@ impl SelectionDirection {
 
 impl
     TryFrom<(
-        &mut GitPageControllerState,
+        &mut PageControllerState,
         SelectionDirection,
         &GitState,
         &mut SelectionRevealRevision,
-    )> for GitSelectionReveal
+    )> for SelectionReveal
 {
     type Error = ();
 
     fn try_from(
         (controller, direction, state, revision): (
-            &mut GitPageControllerState,
+            &mut PageControllerState,
             SelectionDirection,
             &GitState,
             &mut SelectionRevealRevision,
@@ -98,7 +95,7 @@ impl
     ) -> Result<Self, Self::Error> {
         let repository = state.snapshot.repository.as_ref().ok_or(())?;
         let id = match controller.focused_panel {
-            GitPanel::Files => {
+            Panel::Files => {
                 let len = repository.files.len();
                 if len == 0 {
                     return Err(());
@@ -119,7 +116,7 @@ impl
                 let section = if entry.staged { "staged" } else { "unstaged" };
                 format!("git-file-{section}-row-{index}")
             }
-            GitPanel::Branches => {
+            Panel::Branches => {
                 let files = &state.snapshot.branch_files;
                 let len = files.len();
                 if len == 0 {
@@ -138,7 +135,7 @@ impl
                     .clone_from(&files[index].path_bytes);
                 files[index].row_id()
             }
-            GitPanel::Commits | GitPanel::Stash => {
+            Panel::Commits | Panel::Stash => {
                 return Self::try_from((controller, direction, repository, revision));
             }
         };
@@ -188,19 +185,19 @@ fn dispatch_file_key(
     match trigger.event().key.as_str() {
         "a" if current.operations.stage_all => commands.trigger(UiEvent {
             page: webview,
-            payload: GitStageAllRequest {
+            payload: StageAllRequest {
                 path: repository.repo_root.clone(),
             },
         }),
         "s" if current.operations.stash => commands.trigger(UiEvent {
             page: webview,
-            payload: GitStashPushRequest {
+            payload: StashPushRequest {
                 repo_root: repository.repo_root.clone(),
             },
         }),
         "A" if current.operations.amend => commands.trigger(UiEvent {
             page: webview,
-            payload: GitAmendRequest {
+            payload: AmendRequest {
                 repo_root: repository.repo_root.clone(),
             },
         }),
@@ -219,7 +216,7 @@ fn dispatch_file_key(
             if entry.unstaged {
                 commands.trigger(UiEvent {
                     page: webview,
-                    payload: GitStageRequest {
+                    payload: StageRequest {
                         repo_root: repository.repo_root.clone(),
                         path,
                         path_bytes: entry.path_bytes.clone(),
@@ -228,7 +225,7 @@ fn dispatch_file_key(
             } else if entry.staged {
                 commands.trigger(UiEvent {
                     page: webview,
-                    payload: GitUnstageRequest {
+                    payload: UnstageRequest {
                         repo_root: repository.repo_root.clone(),
                         path,
                         path_bytes: entry.path_bytes.clone(),
@@ -242,12 +239,12 @@ fn dispatch_file_key(
             }) else {
                 return;
             };
-            current.focused_panel = GitPanel::Files;
+            current.focused_panel = Panel::Files;
             if current.confirm_discard == entry.path_bytes {
                 current.confirm_discard.clear();
                 commands.trigger(UiEvent {
                     page: webview,
-                    payload: GitDiscardRequest {
+                    payload: DiscardRequest {
                         repo_root: repository.repo_root.clone(),
                         path: Path::new(&repository.repo_root)
                             .join(&entry.path)
@@ -299,7 +296,7 @@ fn dispatch_branch_key(
             } else {
                 commands.trigger(UiEvent {
                     page: webview,
-                    payload: GitCreateBranchRequest {
+                    payload: CreateBranchRequest {
                         repo_root: repository.repo_root.clone(),
                         branch: checkout.branch,
                         start_point: checkout.start_point,
@@ -309,33 +306,33 @@ fn dispatch_branch_key(
         }
         "r" if current.operations.rebase => commands.trigger(UiEvent {
             page: webview,
-            payload: GitRebaseRequest {
+            payload: RebaseRequest {
                 repo_root: repository.repo_root.clone(),
                 branch: current.selected_branch.clone(),
             },
         }),
         "M" if current.operations.merge => commands.trigger(UiEvent {
             page: webview,
-            payload: GitMergeRequest {
+            payload: MergeRequest {
                 repo_root: repository.repo_root.clone(),
                 branch: current.selected_branch.clone(),
             },
         }),
         "f" if current.operations.fast_forward => commands.trigger(UiEvent {
             page: webview,
-            payload: GitFastForwardRequest {
+            payload: FastForwardRequest {
                 repo_root: repository.repo_root.clone(),
                 branch: current.selected_branch.clone(),
             },
         }),
         "n" if current.operations.create_branch => {
             let base = current.selected_branch.clone();
-            current.branch_prompt = Some(GitBranchPrompt::Create { base });
+            current.branch_prompt = Some(BranchPrompt::Create { base });
             current.branch_draft.clear();
         }
         "d" if current.operations.delete_branch => {
             let branch = current.selected_branch.clone();
-            current.branch_prompt = Some(GitBranchPrompt::Delete { branch });
+            current.branch_prompt = Some(BranchPrompt::Delete { branch });
             current.branch_draft.clear();
         }
         _ => {}
@@ -358,46 +355,46 @@ fn dispatch_history_key(
         return;
     };
     match (page.controller.focused_panel, trigger.event().key.as_str()) {
-        (GitPanel::Commits, " " | "Space") if page.controller.operations.checkout_commit => {
+        (Panel::Commits, " " | "Space") if page.controller.operations.checkout_commit => {
             commands.trigger(UiEvent {
                 page: webview,
-                payload: GitCheckoutCommitRequest {
+                payload: CheckoutCommitRequest {
                     repo_root: repository.repo_root.clone(),
                     commit: page.controller.selected_commit.clone(),
                 },
             });
         }
-        (GitPanel::Commits, "C" | "V") if page.controller.operations.cherry_pick => {
+        (Panel::Commits, "C" | "V") if page.controller.operations.cherry_pick => {
             commands.trigger(UiEvent {
                 page: webview,
-                payload: GitCherryPickRequest {
+                payload: CherryPickRequest {
                     repo_root: repository.repo_root.clone(),
                     commit: page.controller.selected_commit.clone(),
                 },
             });
         }
-        (GitPanel::Commits, "t") if page.controller.operations.revert_commit => {
+        (Panel::Commits, "t") if page.controller.operations.revert_commit => {
             commands.trigger(UiEvent {
                 page: webview,
-                payload: GitRevertRequest {
+                payload: RevertRequest {
                     repo_root: repository.repo_root.clone(),
                     commit: page.controller.selected_commit.clone(),
                 },
             });
         }
-        (GitPanel::Stash, "g") if page.controller.operations.stash_pop => {
+        (Panel::Stash, "g") if page.controller.operations.stash_pop => {
             commands.trigger(UiEvent {
                 page: webview,
-                payload: GitStashPopRequest {
+                payload: StashPopRequest {
                     repo_root: repository.repo_root.clone(),
                     reference: page.controller.selected_stash.clone(),
                 },
             });
         }
-        (GitPanel::Stash, "d") if page.controller.operations.stash_drop => {
+        (Panel::Stash, "d") if page.controller.operations.stash_drop => {
             commands.trigger(UiEvent {
                 page: webview,
-                payload: GitStashDropRequest {
+                payload: StashDropRequest {
                     repo_root: repository.repo_root.clone(),
                     reference: page.controller.selected_stash.clone(),
                 },
@@ -408,10 +405,10 @@ fn dispatch_history_key(
 }
 
 fn key_request(
-    trigger: On<UiEvent<GitKeyRequest>>,
+    trigger: On<UiEvent<KeyRequest>>,
     mut pages: Query<(
         &GitState,
-        &mut GitPageControllerState,
+        &mut PageControllerState,
         &mut SelectionRevealRevision,
     )>,
     mut commands: Commands,
@@ -424,10 +421,10 @@ fn key_request(
     let previous = controller.clone();
     let current = controller.bypass_change_detection();
     if let Some(direction) = SelectionDirection::from_key(request) {
-        if let Ok(effect) =
-            GitSelectionReveal::try_from((current, direction, state, &mut *revision))
-        {
-            commands.trigger(UiStateWrite::<GitUiState>::from_event(webview, &effect));
+        if let Ok(effect) = SelectionReveal::try_from((current, direction, state, &mut *revision)) {
+            commands.trigger(UiStateWrite::<RepositoryUiState>::from_event(
+                webview, &effect,
+            ));
         }
         if *controller != previous {
             controller.set_changed();
@@ -449,20 +446,20 @@ fn key_request(
     } else if request.key == "Tab" {
         let next = current.focused_panel.next(request.modifiers.shift);
         current.focused_panel = next;
-        if next != GitPanel::Commits {
+        if next != Panel::Commits {
             current.selected_commit.clear();
         }
-    } else if let Some(panel) = GitPanel::from_key(&request.key) {
+    } else if let Some(panel) = Panel::from_key(&request.key) {
         current.focused_panel = panel;
-        if panel != GitPanel::Commits {
+        if panel != Panel::Commits {
             current.selected_commit.clear();
         }
     } else if state.snapshot.repository.is_some() {
         let key = request.key.clone();
         match current.focused_panel {
-            GitPanel::Files => commands.trigger(DispatchFileKey { page: webview, key }),
-            GitPanel::Branches => commands.trigger(DispatchBranchKey { page: webview, key }),
-            GitPanel::Commits | GitPanel::Stash => {
+            Panel::Files => commands.trigger(DispatchFileKey { page: webview, key }),
+            Panel::Branches => commands.trigger(DispatchBranchKey { page: webview, key }),
+            Panel::Commits | Panel::Stash => {
                 commands.trigger(DispatchHistoryKey { page: webview, key });
             }
         }
@@ -473,22 +470,22 @@ fn key_request(
 }
 
 fn panel_select_request(
-    trigger: On<UiEvent<GitPanelSelectRequest>>,
-    mut pages: Query<&mut GitPageControllerState>,
+    trigger: On<UiEvent<PanelSelectRequest>>,
+    mut pages: Query<&mut PageControllerState>,
 ) {
     let Ok(mut controller) = pages.get_mut(trigger.event().page) else {
         return;
     };
     let panel = trigger.event().payload.panel;
     controller.focused_panel = panel;
-    if panel != GitPanel::Commits {
+    if panel != Panel::Commits {
         controller.selected_commit.clear();
     }
 }
 
 fn shortcut_help_request(
-    trigger: On<UiEvent<GitShortcutHelpRequest>>,
-    mut pages: Query<&mut GitPageControllerState>,
+    trigger: On<UiEvent<ShortcutHelpRequest>>,
+    mut pages: Query<&mut PageControllerState>,
 ) {
     let Ok(mut controller) = pages.get_mut(trigger.event().page) else {
         return;

@@ -1,17 +1,17 @@
 use sha2::Digest;
 
 pub use core::{
-    GitError, GitRepository, RepositoryDiff, RepositoryQuery, RepositorySnapshot,
+    GitError, Repository, RepositoryDiff, RepositoryQuery, RepositorySnapshot,
     WorkingTreeOperations,
 };
-pub use file_git::{FileGit, GitDiffSource};
+pub use file_git::{DiffSource, FileGit};
 #[cfg(feature = "ui")]
 pub use host::{
     GIT_COMMAND_IDS, GitReviewPlugin, RepositoryDirectoryPickRequest, RepositoryDirectoryPicked,
 };
 pub use host::{
-    GitPlugin, GitRuntime, GitTask, RepoInfoCache, RepositoryProvisionCompleted,
-    RepositoryProvisionOperation, RepositoryProvisionRequest, RepositorySource,
+    GitPlugin, GitTask, RepoInfoCache, RepositoryProvisionCompleted, RepositoryProvisionOperation,
+    RepositoryProvisionRequest, RepositorySource, Runtime,
 };
 pub use routes::{
     AttachedRouteMatch, BuiltRoute, CommandInvocation, DEFAULT_ROUTE_PREFIX, DEFAULT_ROUTE_SCHEME,

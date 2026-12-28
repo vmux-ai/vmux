@@ -9,8 +9,8 @@ use vmux_contract::git_url::{BuiltGitPageUrl, ParsedGitUrl};
 use vmux_ecs::cli::{CliInvocation, CliOutcome};
 use vmux_ecs::{PagePresented, RegisteredUiPermissions, UiReceiveRaw, UiSurface};
 use vmux_feature::manifest::{FeatureManifest, Page as ManifestPage};
-use vmux_git::event::GitRepositoryRequest;
-use vmux_git::state::GitPanel;
+use vmux_git::event::RepositoryRequest;
+use vmux_git::state::Panel;
 use vmux_ui::tui::{
     ColorProfile, TerminalOptions, TuiDomPlugin, TuiDomStore, TuiPage, TuiPageComponent,
     TuiPageRegistration, TuiRunner,
@@ -91,10 +91,10 @@ impl PageLaunch {
         let commit = vmux_ecs::cli::CliArgValue::from((invocation, "commit")).0;
         let panel = match vmux_ecs::cli::CliArgValue::from((invocation, "view")).0 {
             Some(route) => {
-                GitPanel::from_route(route).ok_or_else(|| format!("unknown git view `{route}`"))?
+                Panel::from_route(route).ok_or_else(|| format!("unknown git view `{route}`"))?
             }
-            None if commit.is_some() => GitPanel::Commits,
-            None => GitPanel::Files,
+            None if commit.is_some() => Panel::Commits,
+            None => Panel::Files,
         };
         let url = BuiltGitPageUrl::from((path.as_path(), panel.route(), commit))
             .0
@@ -391,7 +391,7 @@ impl WorkspacePageInit {
             ));
         } else if self.dispatch_workspace(app, url, &cwd) {
         } else if let Some(repo_path) = ParsedGitUrl::from(url).path {
-            let mut request = GitRepositoryRequest::at(repo_path.to_string_lossy().into_owned());
+            let mut request = RepositoryRequest::at(repo_path.to_string_lossy().into_owned());
             if let Some(commit) = ParsedGitUrl::from(url).commit {
                 request = request.with_commit(Some(commit));
             }

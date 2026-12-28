@@ -9,7 +9,7 @@ use vmux_ecs::{
     UiEvent,
 };
 use vmux_git::worktree::CheckoutInfo;
-use vmux_git::{GitRuntime, RepositorySource};
+use vmux_git::{RepositorySource, Runtime};
 
 use super::BranchPhase;
 use super::bridge::{
@@ -237,7 +237,7 @@ fn read_refs(
             Without<BranchTask<RefsOutput>>,
         ),
     >,
-    runtime: Res<GitRuntime>,
+    runtime: Res<Runtime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -267,7 +267,7 @@ fn read_registrations(
             Without<BranchTask<RegistrationsOutput>>,
         ),
     >,
-    runtime: Res<GitRuntime>,
+    runtime: Res<Runtime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -298,7 +298,7 @@ fn start(
         Has<RefsComplete>,
         Has<RegistrationsComplete>,
     )>,
-    runtime: Res<GitRuntime>,
+    runtime: Res<Runtime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {

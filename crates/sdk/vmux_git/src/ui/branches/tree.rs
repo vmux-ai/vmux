@@ -7,9 +7,9 @@ use vmux_ui::components::tree_row::{FileTreeRow, FileTreeRowGroup};
 use vmux_ui::components::virtual_list::{VirtualList, VirtualListRow, VirtualScrollAlign};
 use vmux_ui::hooks::send;
 
-use crate::event::{GitBranchFileEntry, GitBranchFileSelectRequest, GitBranchFilesNextRequest};
+use crate::event::{BranchFileEntry, BranchFileSelectRequest, BranchFilesNextRequest};
 
-use super::super::model::PathChangeBadge;
+use super::super::model::{FileEntryPath, PathChangeBadge};
 
 const BRANCH_TREE_ROW_HEIGHT: f64 = 28.0;
 
@@ -22,7 +22,7 @@ enum FlatBranchRow {
         expanded: bool,
     },
     File {
-        entry: GitBranchFileEntry,
+        entry: BranchFileEntry,
         depth: u32,
     },
 }
@@ -114,7 +114,7 @@ pub(super) fn BranchFileTreeView(
             loading_more: files_loading,
             skeleton_tail_count: 4,
             on_load_more: move |_| {
-                let _ = send(&GitBranchFilesNextRequest);
+                let _ = send(&BranchFilesNextRequest);
             },
             empty,
             footer,
@@ -167,7 +167,7 @@ pub(super) fn BranchFileTreeView(
 
 #[component]
 fn BranchFileRow(
-    entry: GitBranchFileEntry,
+    entry: BranchFileEntry,
     depth: u32,
     selected_path_bytes: Vec<u8>,
     active_path: Signal<String>,
@@ -189,7 +189,7 @@ fn BranchFileRow(
             FileTreeRowGroup {
                 FileTreeRow {
                     path: entry.path.clone(),
-                    label: entry.name().to_string(),
+                    label: FileEntryPath::from(entry.path.as_str()).name.to_string(),
                     is_dir: false,
                     active: selected,
                     depth,
@@ -199,7 +199,7 @@ fn BranchFileRow(
                     },
                     on_activate: move |_| {
                         onfileselect.call(path.clone());
-                        let _ = send(&GitBranchFileSelectRequest {
+                        let _ = send(&BranchFileSelectRequest {
                             path_bytes: path_bytes.clone(),
                         });
                     },
@@ -215,7 +215,7 @@ pub(super) struct BranchFileTree {
 }
 
 impl BranchFileTree {
-    pub(super) fn from_files(files: Vec<GitBranchFileEntry>) -> Self {
+    pub(super) fn from_files(files: Vec<BranchFileEntry>) -> Self {
         let mut root = BranchDirectoryBuilder::default();
         for file in files {
             root.insert(file);
@@ -239,7 +239,7 @@ impl BranchFileTree {
 #[derive(Clone, PartialEq)]
 enum BranchFileNode {
     Directory(BranchDirectoryNode),
-    File(GitBranchFileEntry),
+    File(BranchFileEntry),
 }
 
 impl BranchFileNode {
@@ -292,11 +292,11 @@ struct BranchDirectoryNode {
 #[derive(Default)]
 struct BranchDirectoryBuilder {
     directories: BTreeMap<String, BranchDirectoryBuilder>,
-    files: Vec<GitBranchFileEntry>,
+    files: Vec<BranchFileEntry>,
 }
 
 impl BranchDirectoryBuilder {
-    fn insert(&mut self, file: GitBranchFileEntry) {
+    fn insert(&mut self, file: BranchFileEntry) {
         let segments = file.path.split('/').collect::<Vec<_>>();
         let mut directory = self;
         for segment in segments.iter().take(segments.len().saturating_sub(1)) {
@@ -352,18 +352,18 @@ impl BranchDirectoryBuilder {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::event::GitPathChange;
+    use crate::event::PathChange;
 
     struct Fixture;
 
     impl Fixture {
-        fn file(path: &str) -> GitBranchFileEntry {
-            GitBranchFileEntry {
+        fn file(path: &str) -> BranchFileEntry {
+            BranchFileEntry {
                 path: path.to_string(),
                 path_bytes: path.as_bytes().to_vec(),
                 previous_path: None,
                 previous_path_bytes: None,
-                change: GitPathChange::Modified,
+                change: PathChange::Modified,
             }
         }
 
@@ -395,7 +395,7 @@ mod tests {
         let BranchFileNode::File(root) = &tree.roots[1] else {
             panic!("second node must be the root file");
         };
-        assert_eq!(root.name(), "Cargo.toml");
+        assert_eq!(FileEntryPath::from(root.path.as_str()).name, "Cargo.toml");
         let BranchFileNode::Directory(source) = &tree.roots[2] else {
             panic!("last node must be the source directory");
         };
@@ -404,7 +404,7 @@ mod tests {
         let BranchFileNode::File(first) = &source.children[0] else {
             panic!("source child must be a file");
         };
-        assert_eq!(first.name(), "lib.rs");
+        assert_eq!(FileEntryPath::from(first.path.as_str()).name, "lib.rs");
         let mut paths = Vec::new();
         Fixture::paths(&tree.roots, &mut paths);
         assert_eq!(

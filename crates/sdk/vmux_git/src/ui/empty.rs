@@ -11,9 +11,9 @@ use vmux_ui::hooks::send;
 use vmux_ui::i18n::translate;
 use vmux_ui::icon::{BuiltinIconView, LineIcon, LineIconView};
 
-use super::state::GitPageState;
-use crate::event::{GitRepositoryPickerRequest, GitRepositoryRequest};
-use crate::state::{GitPageControllerState, GitPageSnapshot, GitPanel};
+use super::state::PageState;
+use crate::event::{RepositoryPickerRequest, RepositoryRequest};
+use crate::state::{PageControllerState, PageSnapshot, Panel};
 
 #[derive(Clone, PartialEq)]
 pub(super) enum RepositoryEmpty {
@@ -24,18 +24,15 @@ pub(super) enum RepositoryEmpty {
 }
 
 impl RepositoryEmpty {
-    pub(super) fn of(
-        snapshot: &GitPageSnapshot,
-        controller: &GitPageControllerState,
-    ) -> Option<Self> {
+    pub(super) fn of(snapshot: &PageSnapshot, controller: &PageControllerState) -> Option<Self> {
         let repository = snapshot.repository.as_ref()?;
         if snapshot.loading || !snapshot.message.is_empty() || !controller.commit_pending.is_empty()
         {
             return None;
         }
         match controller.focused_panel {
-            GitPanel::Files if repository.files.is_empty() => Some(Self::WorkingTree),
-            GitPanel::Branches
+            Panel::Files if repository.files.is_empty() => Some(Self::WorkingTree),
+            Panel::Branches
                 if !snapshot.branch_files_loading
                     && snapshot.branch_files_error.is_empty()
                     && !controller.selected_branch.is_empty()
@@ -55,7 +52,7 @@ impl RepositoryEmpty {
                 };
                 Some(Self::Branch { comparison })
             }
-            GitPanel::Commits
+            Panel::Commits
                 if repository.commits.is_empty()
                     && snapshot.commits.loaded
                     && !snapshot.commits.loading
@@ -63,7 +60,7 @@ impl RepositoryEmpty {
             {
                 Some(Self::Commits)
             }
-            GitPanel::Stash
+            Panel::Stash
                 if repository.stashes.is_empty()
                     && snapshot.stashes.loaded
                     && !snapshot.stashes.loading
@@ -118,14 +115,14 @@ mod repository_empty_tests {
 
     #[test]
     fn empty_branch_waits_for_the_requested_comparison_to_finish() {
-        let mut snapshot = GitPageSnapshot {
-            repository: Some(crate::event::GitRepositorySnapshot::loading(
-                &GitRepositoryRequest::at("/repo"),
+        let mut snapshot = PageSnapshot {
+            repository: Some(crate::event::RepositorySnapshot::loading(
+                &RepositoryRequest::at("/repo"),
             )),
             ..Default::default()
         };
-        let controller = GitPageControllerState {
-            focused_panel: GitPanel::Branches,
+        let controller = PageControllerState {
+            focused_panel: Panel::Branches,
             selected_branch: "topic".into(),
             ..Default::default()
         };
@@ -146,7 +143,7 @@ mod repository_empty_tests {
 
 #[component]
 pub(super) fn EmptyRepository() -> Element {
-    let page = use_context::<GitPageState>();
+    let page = use_context::<PageState>();
     let snapshot = page.snapshot;
     let projects = page.projects;
     let ui = snapshot();
@@ -198,7 +195,7 @@ pub(super) fn EmptyRepository() -> Element {
                             empty_label: Some(translate("agent-project-none")),
                             on_pick: move |project: vmux_api::ProjectRow| {
                                 open.set(false);
-                                let request = GitRepositoryRequest::project(
+                                let request = RepositoryRequest::project(
                                     project.path.clone(),
                                     project.label,
                                     project.branch,
@@ -213,7 +210,7 @@ pub(super) fn EmptyRepository() -> Element {
                             },
                             on_add: move |_| {
                                 open.set(false);
-                                let _ = send(&GitRepositoryPickerRequest { path: workspace.clone() });
+                                let _ = send(&RepositoryPickerRequest { path: workspace.clone() });
                             },
                         }
                     }

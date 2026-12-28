@@ -1,5 +1,5 @@
 #[vmux_api::contract(Default, Eq)]
-pub struct GitReviewDraftComment {
+pub struct ReviewDraftComment {
     pub id: u64,
     pub path: String,
     pub line: u32,
@@ -8,7 +8,7 @@ pub struct GitReviewDraftComment {
 }
 
 #[vmux_api::contract(Default, Eq)]
-pub struct GitReviewRemoteComment {
+pub struct ReviewRemoteComment {
     pub id: u64,
     pub author: String,
     pub path: String,
@@ -20,7 +20,7 @@ pub struct GitReviewRemoteComment {
 }
 
 #[vmux_api::ui_state(Default, Eq)]
-pub struct GitReviewUiState {
+pub struct ReviewUiState {
     pub open: bool,
     pub pr_number: String,
     pub pr_title: String,
@@ -28,8 +28,8 @@ pub struct GitReviewUiState {
     pub pr_state: String,
     pub event: String,
     pub summary: String,
-    pub comments: Vec<GitReviewDraftComment>,
-    pub remote_comments: Vec<GitReviewRemoteComment>,
+    pub comments: Vec<ReviewDraftComment>,
+    pub remote_comments: Vec<ReviewRemoteComment>,
     pub syncing: bool,
     pub submitting: bool,
     pub status: String,
@@ -37,16 +37,16 @@ pub struct GitReviewUiState {
 }
 
 #[vmux_api::ui_event]
-pub struct GitReviewToggleRequest;
+pub struct ReviewToggleRequest;
 
 #[vmux_api::ui_event(Default, Eq)]
-pub struct GitReviewSyncRequest {
+pub struct ReviewSyncRequest {
     pub repo_root: String,
     pub pr_number: String,
 }
 
 #[vmux_api::ui_event(Default, Eq)]
-pub struct GitReviewDraftAddRequest {
+pub struct ReviewDraftAddRequest {
     pub path: String,
     pub line: u32,
     pub side: String,
@@ -54,18 +54,18 @@ pub struct GitReviewDraftAddRequest {
 }
 
 #[vmux_api::ui_event(Copy, Eq)]
-pub struct GitReviewDraftRemoveRequest {
+pub struct ReviewDraftRemoveRequest {
     pub id: u64,
 }
 
 #[vmux_api::ui_event]
-pub struct GitReviewDraftClearRequest;
+pub struct ReviewDraftClearRequest;
 
 #[vmux_api::ui_event(Default, Eq)]
-pub struct GitReviewSubmitRequest {
+pub struct ReviewSubmitRequest {
     pub repo_root: String,
     pub pr_number: String,
     pub event: String,
     pub summary: String,
-    pub extra_comments: Vec<GitReviewDraftComment>,
+    pub extra_comments: Vec<ReviewDraftComment>,
 }

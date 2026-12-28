@@ -5,7 +5,7 @@ use bevy_ecs::prelude::Component;
 use crate::event::FileGitState;
 
 #[derive(Component, Clone, Debug, Default)]
-pub struct GitDiffSource {
+pub struct DiffSource {
     pub content: String,
     pub dirty: bool,
 }

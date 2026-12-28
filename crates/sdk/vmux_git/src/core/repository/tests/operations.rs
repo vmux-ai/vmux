@@ -8,10 +8,10 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
 use crate::core::worktree::CheckoutInfo;
-use crate::event::{DiffKind, FileStatus, GitBranchEntry};
+use crate::event::{BranchEntry, DiffKind, FileStatus};
 
 use super::super::{
-    GitCommand, GitRepository, RepositoryDiff, RepositoryQuery, RepositorySnapshot, RequestPath,
+    GitCommand, Repository, RepositoryDiff, RepositoryQuery, RepositorySnapshot, RequestPath,
     ReviewWindow, WorkingTreeOperations, test_repo,
 };
 
@@ -39,7 +39,7 @@ fn branch_operations_create_and_delete_a_branch() {
         .create_branch("feature", "main")
         .unwrap();
     assert!(
-        GitBranchEntry::local(repo.path(), "main")
+        BranchEntry::local(repo.path(), "main")
             .unwrap()
             .iter()
             .any(|branch| branch.name == "feature")
@@ -49,7 +49,7 @@ fn branch_operations_create_and_delete_a_branch() {
         .delete_branch("feature")
         .unwrap();
     assert!(
-        GitBranchEntry::local(repo.path(), "main")
+        BranchEntry::local(repo.path(), "main")
             .unwrap()
             .iter()
             .all(|branch| branch.name != "feature")
@@ -68,7 +68,7 @@ fn local_branches_put_current_and_checked_out_branches_first() {
         .unwrap();
     test_repo::run(repo.path(), &["branch", "loose", "main"]);
 
-    let branches = GitBranchEntry::local(repo.path(), "main").unwrap();
+    let branches = BranchEntry::local(repo.path(), "main").unwrap();
     let names = branches
         .iter()
         .map(|branch| branch.name.as_str())
@@ -701,7 +701,7 @@ fn diff_lines_fully_staged_shows_code_without_signs() {
 fn file_diff_windows_defer_highlighting_and_preserve_staged_hunks_and_line_numbers() {
     for staged_only in [false, true] {
         let repo = test_repo::init();
-        let repository = GitRepository::at(repo.path());
+        let repository = Repository::at(repo.path());
         let body = "line\n".repeat(2_000);
         let file = test_repo::write(repo.path(), "large.txt", &body);
         test_repo::run(repo.path(), &["add", "large.txt"]);

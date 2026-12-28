@@ -9,12 +9,12 @@ use vmux_path::PathIdentity;
 use crate::event::{FileStatus, GitFileStatus};
 
 use super::super::diff::FileDiffRefresh;
-use super::super::repository::{GitRepository, RepositoryQuery};
-use super::super::runtime::{GitRuntime, GitTask};
+use super::super::repository::{Repository, RepositoryQuery};
+use super::super::runtime::{GitTask, Runtime};
 use super::super::watch::{GitWatch, GitWatchSubscription};
 use super::debounce::{GitStatusScheduler, ScheduledGitStatusWake};
 use super::{FileGit, FileGitStatusApplied, STATUS_DEBOUNCE, StatusSet};
-use crate::GitDiffSource;
+use crate::DiffSource;
 
 pub(super) struct StatusSchedulerPlugin;
 
@@ -134,12 +134,11 @@ struct GitStatusResults {
 impl GitStatusResults {
     fn read(requests: Vec<GitStatusRequestInput>) -> Self {
         let mut values = Vec::new();
-        let mut repositories =
-            HashMap::<PathBuf, (GitRepository, Vec<GitStatusRequestInput>)>::new();
+        let mut repositories = HashMap::<PathBuf, (Repository, Vec<GitStatusRequestInput>)>::new();
         for request in requests {
             let repository = match request.repo_root.as_ref() {
-                Some(root) => Ok(GitRepository::at(root.clone())),
-                None => GitRepository::discover(&request.path),
+                Some(root) => Ok(Repository::at(root.clone())),
+                None => Repository::discover(&request.path),
             };
             match repository {
                 Ok(repository) => {
@@ -163,7 +162,7 @@ impl GitStatusResults {
     }
 
     fn read_repository(
-        repository: GitRepository,
+        repository: Repository,
         requests: Vec<GitStatusRequestInput>,
     ) -> Vec<GitStatusResult> {
         let prepare_watch = requests.iter().any(|request| request.prepare_watch);
@@ -228,7 +227,7 @@ fn file_added(
 }
 
 fn refresh_changed_sources(
-    sources: Populated<(Entity, Ref<GitDiffSource>), (Changed<GitDiffSource>, With<FileGit>)>,
+    sources: Populated<(Entity, Ref<DiffSource>), (Changed<DiffSource>, With<FileGit>)>,
     mut files: Query<&mut FileGit>,
     wake: Option<Res<vmux_ecs::JobWake>>,
     mut commands: Commands,
@@ -272,7 +271,7 @@ fn start_refreshes(
 }
 
 fn poll_refreshes(
-    refreshes: Populated<(Entity, &GitStatusRefresh, Option<&GitDiffSource>), With<FileGit>>,
+    refreshes: Populated<(Entity, &GitStatusRefresh, Option<&DiffSource>), With<FileGit>>,
     mut files: Query<&mut FileGit>,
     mut commands: Commands,
 ) {
@@ -404,7 +403,7 @@ fn dispatch_requests(
     pending: Query<(Entity, &PendingGitStatus)>,
     tasks: Query<&GitStatusTask>,
     wake: Option<Res<vmux_ecs::JobWake>>,
-    runtime: Res<GitRuntime>,
+    runtime: Res<Runtime>,
     mut commands: Commands,
 ) {
     let active: HashSet<Option<PathBuf>> = tasks.iter().map(|task| task.key.clone()).collect();
@@ -483,7 +482,7 @@ mod tests {
             .world_mut()
             .spawn((
                 FileGit::from((&file, 1)),
-                GitDiffSource {
+                DiffSource {
                     content: "fn main() {}\n".into(),
                     dirty: false,
                 },
@@ -491,10 +490,7 @@ mod tests {
             .id();
         app.update();
         while rx.try_recv().is_ok() {}
-        app.world_mut()
-            .get_mut::<GitDiffSource>(entity)
-            .unwrap()
-            .dirty = true;
+        app.world_mut().get_mut::<DiffSource>(entity).unwrap().dirty = true;
         app.update();
         rx.recv_timeout(STATUS_DEBOUNCE + Duration::from_secs(2))
             .expect("debounced status wake must fire without an extra frame");

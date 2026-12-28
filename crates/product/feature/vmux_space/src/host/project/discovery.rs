@@ -12,7 +12,7 @@ use vmux_ecs::Cwd;
 use vmux_feature::command::CommandBarProjectRoots;
 use vmux_feature::settings::SettingsSaveRequest;
 use vmux_git::worktree::{CheckoutInfo, LinkedRepoRoot};
-use vmux_git::{GitRuntime, GitTask};
+use vmux_git::{GitTask, Runtime};
 use vmux_project::Registered;
 
 use super::super::plugin::SpaceStartupSyncSet;
@@ -97,7 +97,7 @@ fn start_repository_scans(
         (With<Space>, Without<ProjectRepositoryScan>),
     >,
     settings: Query<&SpaceConfig>,
-    runtime: Res<GitRuntime>,
+    runtime: Res<Runtime>,
     wake: Option<Res<vmux_ecs::JobWake>>,
     mut commands: Commands,
 ) {
@@ -292,7 +292,7 @@ fn remember(
 
 fn start_repo_root_resolutions(
     pending: Query<(Entity, &PendingRepoRoot), Without<RepoRootTask>>,
-    runtime: Res<GitRuntime>,
+    runtime: Res<Runtime>,
     wake: Option<Res<vmux_ecs::JobWake>>,
     mut commands: Commands,
 ) {

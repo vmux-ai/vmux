@@ -5,7 +5,7 @@ pub(crate) use vmux_diff::GitDiffPath as DiffHeaderPath;
 pub(crate) use vmux_diff::{HunkRange, PatchSplit as HunkPatches};
 use vmux_diff::{UnifiedDiff, UnifiedLineKind};
 
-use crate::event::{DiffKind, DiffLine, FileStatus, GitFileEntry, StyledSpan};
+use crate::event::{DiffKind, DiffLine, FileEntry, FileStatus, StyledSpan};
 
 #[cfg(test)]
 pub struct ParsedStatus {
@@ -17,6 +17,7 @@ pub struct ParsedStatus {
     pub staged_count: u32,
 }
 
+#[derive(Default)]
 pub struct ParsedStatuses {
     pub branch: String,
     pub upstream: String,
@@ -25,7 +26,7 @@ pub struct ParsedStatuses {
     pub has_upstream: bool,
     pub staged_count: u32,
     file_statuses: HashMap<Vec<u8>, FileStatus>,
-    file_entries: Vec<GitFileEntry>,
+    file_entries: Vec<FileEntry>,
 }
 
 impl ParsedStatuses {
@@ -78,7 +79,7 @@ impl ParsedStatuses {
             return;
         }
         self.file_statuses.insert(path.to_vec(), status);
-        self.file_entries.push(GitFileEntry {
+        self.file_entries.push(FileEntry {
             path: Self::display_path(path),
             path_bytes: path.to_vec(),
             previous_path: previous_path.map(Self::display_path),
@@ -110,16 +111,7 @@ impl ParsedStatuses {
     }
 
     pub fn parse(out: &[u8]) -> Self {
-        let mut parsed = Self {
-            branch: String::new(),
-            upstream: String::new(),
-            ahead: 0,
-            behind: 0,
-            has_upstream: false,
-            staged_count: 0,
-            file_statuses: HashMap::new(),
-            file_entries: Vec::new(),
-        };
+        let mut parsed = Self::default();
         let mut records = out.split(|byte| *byte == 0);
         while let Some(record) = records.next() {
             if let Some(rest) = record.strip_prefix(b"# branch.head ") {
@@ -271,7 +263,7 @@ impl From<ParsedStatuses> for HashMap<String, FileStatus> {
     }
 }
 
-impl From<ParsedStatuses> for Vec<GitFileEntry> {
+impl From<ParsedStatuses> for Vec<FileEntry> {
     fn from(value: ParsedStatuses) -> Self {
         value.file_entries
     }
@@ -440,7 +432,7 @@ u UU N... 100644 100644 100644 100644 ggg hhh iii conflict.rs\0\
         let path = "dir/tab\tline\nquote\"slash\\name ";
         let previous = "old\tname\n";
         let out = format!("2 R. N... 100644 100644 100644 aaa bbb R100 {path}\0{previous}\0");
-        let entries = Vec::<GitFileEntry>::from(ParsedStatuses::parse(out.as_bytes()));
+        let entries = Vec::<FileEntry>::from(ParsedStatuses::parse(out.as_bytes()));
 
         assert_eq!(entries.len(), 1);
         assert_eq!(entries[0].path, path);
@@ -459,7 +451,7 @@ u UU N... 100644 100644 100644 100644 ggg hhh iii conflict.rs\0\
         out.extend_from_slice(path);
         out.push(0);
 
-        let entries = Vec::<GitFileEntry>::from(ParsedStatuses::parse(&out));
+        let entries = Vec::<FileEntry>::from(ParsedStatuses::parse(&out));
 
         assert_eq!(entries.len(), 1);
         assert_eq!(entries[0].path_bytes, path);

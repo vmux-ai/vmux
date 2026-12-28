@@ -6,7 +6,7 @@ use vmux_ui::components::kbd::Kbd;
 use vmux_ui::hooks::send;
 use vmux_ui::i18n::translate;
 
-use crate::event::GitShortcutHelpRequest;
+use crate::event::ShortcutHelpRequest;
 
 #[component]
 pub(super) fn GitShortcutHelp() -> Element {
@@ -14,7 +14,7 @@ pub(super) fn GitShortcutHelp() -> Element {
         div {
             class: "absolute inset-0 z-50 flex items-center justify-center bg-background/70 p-4 backdrop-blur-sm",
             onclick: move |_| {
-                let _ = send(&GitShortcutHelpRequest { visible: false });
+                let _ = send(&ShortcutHelpRequest { visible: false });
             },
             FocusTrap {
                 active: true,
@@ -23,7 +23,7 @@ pub(super) fn GitShortcutHelp() -> Element {
                 aria_modal: Some(true),
                 class: "w-full max-w-2xl".to_string(),
                 on_escape: move |_| {
-                    let _ = send(&GitShortcutHelpRequest { visible: false });
+                    let _ = send(&ShortcutHelpRequest { visible: false });
                 },
                 div {
                     class: "max-h-[min(42rem,calc(100vh-2rem))] w-full overflow-y-auto rounded-2xl border border-foreground/10 bg-card p-4 shadow-2xl sm:p-5",
@@ -37,7 +37,7 @@ pub(super) fn GitShortcutHelp() -> Element {
                         r#type: "button",
                         class: "rounded-lg border border-foreground/10 bg-foreground/[0.04] px-2 py-1 font-mono text-[10px] text-muted-foreground hover:text-foreground",
                         onclick: move |_| {
-                            let _ = send(&GitShortcutHelpRequest { visible: false });
+                            let _ = send(&ShortcutHelpRequest { visible: false });
                         },
                         "esc"
                     }

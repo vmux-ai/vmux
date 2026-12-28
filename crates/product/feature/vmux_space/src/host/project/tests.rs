@@ -944,7 +944,7 @@ fn pending_repo_root_links_to_space_and_clears_when_space_despawns() {
     let task = fixture
         .app
         .world()
-        .resource::<vmux_git::GitRuntime>()
+        .resource::<vmux_git::Runtime>()
         .interactive
         .try_spawn(None, move || {
             let _ = rx.recv();

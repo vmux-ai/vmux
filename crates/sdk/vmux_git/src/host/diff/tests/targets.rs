@@ -4,13 +4,13 @@ use bevy_app::App;
 use bevy_ecs::prelude::*;
 use vmux_ecs::UiEvent;
 
-use crate::event::{DiffKind, GitDiffNextRequest, GitDiffViewport};
+use crate::event::{DiffKind, DiffNextRequest, GitDiffViewport};
 use crate::host::job::{BranchFilesJob, DiffJob, DiffScope, GitForegroundRead};
 use crate::host::job_runner::GitJob;
-use crate::host::repository::{GitRepository, test_repo};
-use crate::host::runtime::GitRuntime;
+use crate::host::repository::{Repository, test_repo};
+use crate::host::runtime::Runtime;
 use crate::host::state::{GitDiffRevealRanges, GitState};
-use crate::state::{GitPageControllerState, GitPanel, GitUiState};
+use crate::state::{PageControllerState, Panel, RepositoryUiState};
 
 use super::super::DiffPlugin;
 use super::super::branch_files::GitBranchFilesQuery;
@@ -29,14 +29,14 @@ fn a_new_diff_request_replaces_the_queued_request() {
     let mut app = App::new();
     app.add_plugins((
         vmux_ecs::UiIpcPlugin,
-        vmux_ecs::UiStatePlugin::<GitUiState>::default(),
+        vmux_ecs::UiStatePlugin::<RepositoryUiState>::default(),
         DiffPlugin,
     ));
     let page = app
         .world_mut()
         .spawn((
             GitState {
-                snapshot: crate::state::GitPageSnapshot {
+                snapshot: crate::state::PageSnapshot {
                     diff_viewport: Some(GitDiffViewport {
                         generation: 1,
                         revision: 1,
@@ -62,7 +62,7 @@ fn a_new_diff_request_replaces_the_queued_request() {
         .world_mut()
         .spawn((
             GitJob::new(page),
-            GitRepository::at(repo.path()),
+            Repository::at(repo.path()),
             DiffJob {
                 path: PathBuf::new(),
                 scope: target.scope,
@@ -96,18 +96,17 @@ fn a_new_diff_request_replaces_the_queued_request() {
 fn branch_change_clears_and_cancels_the_previous_diff_before_files_are_ready() {
     let repo = test_repo::init();
     let repo_root = repo.path().to_path_buf();
-    let request =
-        crate::event::GitRepositoryRequest::at(repo.path().to_string_lossy().into_owned());
-    let mut repository = crate::event::GitRepositorySnapshot::loading(&request);
+    let request = crate::event::RepositoryRequest::at(repo.path().to_string_lossy().into_owned());
+    let mut repository = crate::event::RepositorySnapshot::loading(&request);
     repository.repo_root = repo.path().to_string_lossy().into_owned();
     repository.path.clone_from(&repository.repo_root);
     let mut app = App::new();
     app.add_plugins((
         vmux_ecs::UiIpcPlugin,
-        vmux_ecs::UiStatePlugin::<GitUiState>::default(),
+        vmux_ecs::UiStatePlugin::<RepositoryUiState>::default(),
         DiffPlugin,
     ))
-    .init_resource::<GitRuntime>();
+    .init_resource::<Runtime>();
     let page = app
         .world_mut()
         .spawn((
@@ -118,7 +117,7 @@ fn branch_change_clears_and_cancels_the_previous_diff_before_files_are_ready() {
                 ..Default::default()
             },
             GitState {
-                snapshot: crate::state::GitPageSnapshot {
+                snapshot: crate::state::PageSnapshot {
                     workspace: repository.repo_root.clone(),
                     repository: Some(repository),
                     diff_viewport: Some(GitDiffViewport {
@@ -136,8 +135,8 @@ fn branch_change_clears_and_cancels_the_previous_diff_before_files_are_ready() {
                     ..Default::default()
                 },
             },
-            GitPageControllerState {
-                focused_panel: GitPanel::Branches,
+            PageControllerState {
+                focused_panel: Panel::Branches,
                 selected_branch: "new".to_string(),
                 ..Default::default()
             },
@@ -162,7 +161,7 @@ fn branch_change_clears_and_cancels_the_previous_diff_before_files_are_ready() {
         .world_mut()
         .spawn((
             GitJob::new(page),
-            GitRepository::at(repo_root),
+            Repository::at(repo_root),
             DiffJob {
                 path: PathBuf::new(),
                 scope: DiffScope::branch("old".to_string()),
@@ -194,9 +193,8 @@ fn branch_change_clears_and_cancels_the_previous_diff_before_files_are_ready() {
 fn repository_refresh_keeps_the_same_target_visible_until_replacement_starts() {
     let repo = test_repo::init();
     let file = test_repo::write(repo.path(), "file.rs", "fn main() {}\n");
-    let request =
-        crate::event::GitRepositoryRequest::at(repo.path().to_string_lossy().into_owned());
-    let mut repository = crate::event::GitRepositorySnapshot::loading(&request);
+    let request = crate::event::RepositoryRequest::at(repo.path().to_string_lossy().into_owned());
+    let mut repository = crate::event::RepositorySnapshot::loading(&request);
     repository.repo_root = repo.path().to_string_lossy().into_owned();
     repository.path.clone_from(&repository.repo_root);
     let target = GitDiffTarget {
@@ -208,10 +206,10 @@ fn repository_refresh_keeps_the_same_target_visible_until_replacement_starts() {
     let mut app = App::new();
     app.add_plugins((
         vmux_ecs::UiIpcPlugin,
-        vmux_ecs::UiStatePlugin::<GitUiState>::default(),
+        vmux_ecs::UiStatePlugin::<RepositoryUiState>::default(),
         DiffPlugin,
     ))
-    .init_resource::<GitRuntime>();
+    .init_resource::<Runtime>();
     let page = app
         .world_mut()
         .spawn((
@@ -222,7 +220,7 @@ fn repository_refresh_keeps_the_same_target_visible_until_replacement_starts() {
                 ..Default::default()
             },
             GitState {
-                snapshot: crate::state::GitPageSnapshot {
+                snapshot: crate::state::PageSnapshot {
                     workspace: repository.repo_root.clone(),
                     repository: Some(repository),
                     diff_viewport: Some(GitDiffViewport {
@@ -240,8 +238,8 @@ fn repository_refresh_keeps_the_same_target_visible_until_replacement_starts() {
                     ..Default::default()
                 },
             },
-            GitPageControllerState {
-                focused_panel: GitPanel::Files,
+            PageControllerState {
+                focused_panel: Panel::Files,
                 selected_abs_path: file.to_string_lossy().into_owned(),
                 selected_path_bytes: b"file.rs".to_vec(),
                 ..Default::default()
@@ -273,24 +271,24 @@ fn repository_refresh_keeps_the_same_target_visible_until_replacement_starts() {
 #[test]
 fn branch_files_reload_when_the_repository_revision_changes() {
     let repo = tempfile::tempdir().unwrap();
-    let existing = crate::event::GitBranchFileEntry {
+    let existing = crate::event::BranchFileEntry {
         path: "src/lib.rs".to_string(),
         path_bytes: b"src/lib.rs".to_vec(),
         previous_path: None,
         previous_path_bytes: None,
-        change: crate::event::GitPathChange::Modified,
+        change: crate::event::PathChange::Modified,
     };
     let mut app = App::new();
     app.add_plugins((
         vmux_ecs::UiIpcPlugin,
-        vmux_ecs::UiStatePlugin::<GitUiState>::default(),
+        vmux_ecs::UiStatePlugin::<RepositoryUiState>::default(),
         DiffPlugin,
     ));
     let page = app
         .world_mut()
         .spawn((
             GitState {
-                snapshot: crate::state::GitPageSnapshot {
+                snapshot: crate::state::PageSnapshot {
                     workspace: repo.path().to_string_lossy().into_owned(),
                     nonce: 1,
                     branch_files: vec![existing.clone()],
@@ -299,8 +297,8 @@ fn branch_files_reload_when_the_repository_revision_changes() {
                     ..Default::default()
                 },
             },
-            GitPageControllerState {
-                focused_panel: GitPanel::Branches,
+            PageControllerState {
+                focused_panel: Panel::Branches,
                 selected_branch: "feature".to_string(),
                 ..Default::default()
             },
@@ -361,7 +359,7 @@ fn a_new_target_supersedes_the_previous_diff_generation() {
             let mut app = App::new();
             app.add_plugins((
                 vmux_ecs::UiIpcPlugin,
-                vmux_ecs::UiStatePlugin::<GitUiState>::default(),
+                vmux_ecs::UiStatePlugin::<RepositoryUiState>::default(),
                 DiffPlugin,
             ));
             let mut entity = app
@@ -420,14 +418,14 @@ fn restored_viewport_generation_is_not_reused_by_a_fresh_query() {
     let mut app = App::new();
     app.add_plugins((
         vmux_ecs::UiIpcPlugin,
-        vmux_ecs::UiStatePlugin::<GitUiState>::default(),
+        vmux_ecs::UiStatePlugin::<RepositoryUiState>::default(),
         DiffPlugin,
     ));
     let entity = app
         .world_mut()
         .spawn((
             GitState {
-                snapshot: crate::state::GitPageSnapshot {
+                snapshot: crate::state::PageSnapshot {
                     diff_viewport: Some(GitDiffViewport {
                         generation: 7,
                         revision: 3,
@@ -468,14 +466,14 @@ fn stale_next_request_cannot_prefetch_a_replaced_diff() {
     let mut app = App::new();
     app.add_plugins((
         vmux_ecs::UiIpcPlugin,
-        vmux_ecs::UiStatePlugin::<GitUiState>::default(),
+        vmux_ecs::UiStatePlugin::<RepositoryUiState>::default(),
         DiffPlugin,
     ));
     let page = app
         .world_mut()
         .spawn((
             GitState {
-                snapshot: crate::state::GitPageSnapshot {
+                snapshot: crate::state::PageSnapshot {
                     diff_viewport: Some(GitDiffViewport {
                         generation: 2,
                         revision: 4,
@@ -495,7 +493,7 @@ fn stale_next_request_cannot_prefetch_a_replaced_diff() {
 
     app.world_mut().trigger(UiEvent {
         page,
-        payload: GitDiffNextRequest {
+        payload: DiffNextRequest {
             generation: 1,
             revision: 4,
         },
@@ -511,7 +509,7 @@ fn stale_next_request_cannot_prefetch_a_replaced_diff() {
 
     app.world_mut().trigger(UiEvent {
         page,
-        payload: GitDiffNextRequest {
+        payload: DiffNextRequest {
             generation: 2,
             revision: 4,
         },

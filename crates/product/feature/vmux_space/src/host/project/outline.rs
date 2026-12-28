@@ -11,7 +11,7 @@ use vmux_contract::layout::window::WindowScope;
 use vmux_ecs::page::PageReady;
 use vmux_ecs::{DomainSet, PageMetadata, PipelinePlugin, UiStateWrite};
 use vmux_feature::command::CommandBarProjectRoots;
-use vmux_git::state::{GitProjects, GitUiState};
+use vmux_git::state::{Projects, RepositoryUiState};
 use vmux_store::Save;
 
 use super::SpaceProjects;
@@ -149,9 +149,9 @@ fn publish_git_projects(
         commands
             .entity(entity)
             .insert(GitProjectsProjection(rows.0.clone()));
-        commands.trigger(UiStateWrite::<GitUiState>::from_event(
+        commands.trigger(UiStateWrite::<RepositoryUiState>::from_event(
             entity,
-            &GitProjects {
+            &Projects {
                 rows: rows.0.clone(),
             },
         ));

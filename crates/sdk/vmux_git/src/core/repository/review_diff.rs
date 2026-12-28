@@ -10,7 +10,7 @@ use crate::event::{DiffKind, DiffLine};
 use super::branch_highlight::BranchCheckout;
 use super::diff_spool::DiffSpool;
 use super::review_index::{ContentDiff, ReviewDiffIndex};
-use super::{GitError, GitRepository};
+use super::{GitError, Repository};
 
 pub(super) struct DiffFileContent {
     pub(super) text: Option<String>,
@@ -95,7 +95,7 @@ impl DiffSource {
 
     pub(crate) fn window(
         &self,
-        repository: &GitRepository,
+        repository: &Repository,
         top_line: u32,
         rows: u32,
     ) -> Result<(u32, Vec<DiffLine>), GitError> {

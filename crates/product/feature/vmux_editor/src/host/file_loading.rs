@@ -504,7 +504,7 @@ fn loaded(
             .insert((
                 EditorBundle::new(core, highlight, folds),
                 editor_keymap,
-                vmux_git::GitDiffSource {
+                vmux_git::DiffSource {
                     content: text.0.text.clone(),
                     dirty: false,
                 },

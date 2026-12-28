@@ -2,22 +2,22 @@ use std::path::{Path, PathBuf};
 
 use crate::core::command::GitCommand;
 use crate::core::worktree::BaseRef;
+#[cfg(any(feature = "ui", test))]
+use crate::event::BranchFileEntry;
 #[cfg(test)]
 use crate::event::DiffLine;
-#[cfg(any(feature = "ui", test))]
-use crate::event::GitBranchFileEntry;
 
 #[cfg(any(feature = "ui", test))]
 use super::branch_files::BranchFiles;
 use super::branch_highlight::BranchCheckout;
 use super::branch_paths::BranchPaths;
 use super::branch_spool::BranchSpool;
-use super::{GitError, GitRepository, GitRepositoryCmd};
+use super::{GitError, GitRepositoryCmd, Repository};
 
 pub(super) struct BranchDiffContext {
     pub(super) merge_base: String,
     pub(super) selected: Option<String>,
-    pub(super) submodules: Vec<(PathBuf, GitRepository, String)>,
+    pub(super) submodules: Vec<(PathBuf, Repository, String)>,
 }
 
 pub(super) struct BranchBase {
@@ -38,7 +38,7 @@ impl BranchDiff<'_> {
     ) -> Result<Vec<DiffLine>, GitError> {
         let source = BranchPaths(self.0).diff_source(reference, paths)?;
         source
-            .window(&GitRepository::at(self.0), 0, u32::MAX)
+            .window(&Repository::at(self.0), 0, u32::MAX)
             .map(|(_, lines)| lines)
     }
 
@@ -47,10 +47,10 @@ impl BranchDiff<'_> {
         self,
         reference: &str,
         prefix: &Path,
-    ) -> Result<Vec<GitBranchFileEntry>, GitError> {
+    ) -> Result<Vec<BranchFileEntry>, GitError> {
         let repository = BranchCheckout(self.0)
             .worktree_for(reference)
-            .unwrap_or_else(|| GitRepository::at(self.0));
+            .unwrap_or_else(|| Repository::at(self.0));
         let base = BranchDiff(&repository.0).base(reference)?;
         BranchFiles(&repository.0).entries_against(reference, prefix, &base.merge_base)
     }

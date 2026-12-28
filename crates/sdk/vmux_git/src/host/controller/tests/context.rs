@@ -5,16 +5,14 @@ use bevy_ecs::prelude::*;
 use vmux_ecs::UiEvent;
 use vmux_ecs::UiStateWrite;
 
-use crate::event::{GitDirectoryOpenRequest, GitRepositoryRequest, GitRepositorySnapshot};
+use crate::event::{DirectoryOpenRequest, RepositoryRequest, RepositorySnapshot};
 use crate::host::job::RepositoryJob;
 use crate::host::read::SourceIdentity;
 use crate::host::repository::{RepositoryQuery, test_repo};
-use crate::host::runtime::GitRuntime;
+use crate::host::runtime::Runtime;
 use crate::host::state::{GitState, StatePlugin};
 use crate::host::watch::{GitWatch, GitWatchSubscription};
-use crate::state::{
-    GitPageContext, GitPageControllerState, GitPanel, GitUiState, GitWorkspaceChanged,
-};
+use crate::state::{PageContext, PageControllerState, Panel, RepositoryUiState, WorkspaceChanged};
 
 use super::super::ControllerPlugin;
 use super::super::context::{RepositoryProbe, RepositoryProbeTask};
@@ -22,7 +20,7 @@ use super::super::reconcile::ReconcilePlugin;
 
 #[derive(Resource, Default)]
 struct InitialRequests {
-    repositories: Vec<GitRepositoryRequest>,
+    repositories: Vec<RepositoryRequest>,
     directories: Vec<String>,
 }
 
@@ -40,11 +38,11 @@ impl InitialRequests {
         }
     }
 
-    fn repository(trigger: On<UiEvent<GitRepositoryRequest>>, mut requests: ResMut<Self>) {
+    fn repository(trigger: On<UiEvent<RepositoryRequest>>, mut requests: ResMut<Self>) {
         requests.repositories.push(trigger.event().payload.clone());
     }
 
-    fn directory(trigger: On<UiEvent<GitDirectoryOpenRequest>>, mut requests: ResMut<Self>) {
+    fn directory(trigger: On<UiEvent<DirectoryOpenRequest>>, mut requests: ResMut<Self>) {
         requests
             .directories
             .push(trigger.event().payload.path.clone());
@@ -63,7 +61,7 @@ fn retiring_a_repository_presence_probe_retains_its_native_drain() {
     let page = app
         .world_mut()
         .spawn(GitState {
-            snapshot: crate::state::GitPageSnapshot {
+            snapshot: crate::state::PageSnapshot {
                 workspace: path.clone(),
                 loading: true,
                 ..Default::default()
@@ -75,7 +73,7 @@ fn retiring_a_repository_presence_probe_retains_its_native_drain() {
     let input = path.clone();
     let task = app
         .world()
-        .resource::<GitRuntime>()
+        .resource::<Runtime>()
         .interactive
         .try_spawn(None, move || {
             started_tx.send(()).unwrap();
@@ -121,9 +119,9 @@ fn context_received_before_page_state_is_replayed_after_initialization() {
     let webview = app.world_mut().spawn_empty().id();
 
     app.world_mut()
-        .trigger(UiStateWrite::<GitUiState>::from_event(
+        .trigger(UiStateWrite::<RepositoryUiState>::from_event(
             webview,
-            &GitPageContext {
+            &PageContext {
                 working_directory: "/tmp/repository".to_string(),
                 page_url: String::new(),
             },
@@ -148,9 +146,9 @@ fn bare_git_page_opens_repository_from_working_directory() {
     let webview = app.world_mut().spawn_empty().id();
 
     app.world_mut()
-        .trigger(UiStateWrite::<GitUiState>::from_event(
+        .trigger(UiStateWrite::<RepositoryUiState>::from_event(
             webview,
-            &GitPageContext {
+            &PageContext {
                 working_directory: path.clone(),
                 page_url: format!("repo://?commit={commit}"),
             },
@@ -176,9 +174,9 @@ fn bare_git_page_opens_directory_when_working_directory_is_not_a_repository() {
     let webview = app.world_mut().spawn_empty().id();
 
     app.world_mut()
-        .trigger(UiStateWrite::<GitUiState>::from_event(
+        .trigger(UiStateWrite::<RepositoryUiState>::from_event(
             webview,
-            &GitPageContext {
+            &PageContext {
                 working_directory: path.clone(),
                 page_url: "repo://".to_string(),
             },
@@ -194,7 +192,7 @@ fn bare_git_page_opens_directory_when_working_directory_is_not_a_repository() {
 fn matching_workspace_update_does_not_supersede_an_explicit_repository_load() {
     let mut app = App::new();
     app.add_plugins((vmux_ecs::UiIpcPlugin, ControllerPlugin));
-    let mut request = GitRepositoryRequest::project(
+    let mut request = RepositoryRequest::project(
         "/tmp/repository/project".into(),
         "project".into(),
         "main".into(),
@@ -203,14 +201,14 @@ fn matching_workspace_update_does_not_supersede_an_explicit_repository_load() {
     let webview = app
         .world_mut()
         .spawn(GitState {
-            snapshot: crate::state::GitPageSnapshot::loading(&request, 1),
+            snapshot: crate::state::PageSnapshot::loading(&request, 1),
         })
         .id();
 
     app.world_mut()
-        .trigger(UiStateWrite::<GitUiState>::from_event(
+        .trigger(UiStateWrite::<RepositoryUiState>::from_event(
             webview,
-            &GitWorkspaceChanged {
+            &WorkspaceChanged {
                 path: "/tmp/repository/./project".into(),
                 branch: "main".into(),
                 error: String::new(),
@@ -228,7 +226,7 @@ fn matching_workspace_update_does_not_supersede_an_explicit_repository_load() {
 fn different_workspace_update_supersedes_an_explicit_repository_load() {
     let mut app = App::new();
     app.add_plugins((vmux_ecs::UiIpcPlugin, ControllerPlugin));
-    let mut request = GitRepositoryRequest::project(
+    let mut request = RepositoryRequest::project(
         "/tmp/repository/project".into(),
         "project".into(),
         "main".into(),
@@ -237,14 +235,14 @@ fn different_workspace_update_supersedes_an_explicit_repository_load() {
     let webview = app
         .world_mut()
         .spawn(GitState {
-            snapshot: crate::state::GitPageSnapshot::loading(&request, 1),
+            snapshot: crate::state::PageSnapshot::loading(&request, 1),
         })
         .id();
 
     app.world_mut()
-        .trigger(UiStateWrite::<GitUiState>::from_event(
+        .trigger(UiStateWrite::<RepositoryUiState>::from_event(
             webview,
-            &GitWorkspaceChanged {
+            &WorkspaceChanged {
                 path: "/tmp/other".into(),
                 branch: "other".into(),
                 error: String::new(),
@@ -262,39 +260,39 @@ fn different_workspace_update_supersedes_an_explicit_repository_load() {
 fn cache_restore_does_not_skip_a_workspace_update_in_the_same_patch() {
     let mut app = App::new();
     app.add_plugins((vmux_ecs::UiIpcPlugin, StatePlugin, ControllerPlugin));
-    let request = GitRepositoryRequest::at("/tmp/cached");
+    let request = RepositoryRequest::at("/tmp/cached");
     let source = app
         .world_mut()
         .spawn((
             GitState {
-                snapshot: crate::state::GitPageSnapshot {
+                snapshot: crate::state::PageSnapshot {
                     workspace: "/tmp/cached".to_string(),
-                    repository: Some(GitRepositorySnapshot {
+                    repository: Some(RepositorySnapshot {
                         path: "/tmp/cached".to_string(),
                         repo_root: "/tmp/cached".to_string(),
                         repo_name: "cached".to_string(),
                         branch: "main".to_string(),
-                        ..GitRepositorySnapshot::loading(&request)
+                        ..RepositorySnapshot::loading(&request)
                     }),
                     loading: false,
                     ..Default::default()
                 },
             },
-            GitPageControllerState::for_repository("main".to_string()),
+            PageControllerState::for_repository("main".to_string()),
         ))
         .id();
     app.world_mut().entity_mut(source).remove::<GitState>();
     let target = app.world_mut().spawn(GitState::default()).id();
 
     app.world_mut()
-        .trigger(UiStateWrite::<GitUiState>::from_event(
+        .trigger(UiStateWrite::<RepositoryUiState>::from_event(
             target,
-            &crate::state::GitUiStatePatch {
-                context: Some(GitPageContext {
+            &crate::state::RepositoryUiStatePatch {
+                context: Some(PageContext {
                     working_directory: "/tmp/cached".to_string(),
                     page_url: String::new(),
                 }),
-                workspace: Some(GitWorkspaceChanged {
+                workspace: Some(WorkspaceChanged {
                     path: "/tmp/other".to_string(),
                     branch: "other".to_string(),
                     error: String::new(),
@@ -309,7 +307,7 @@ fn cache_restore_does_not_skip_a_workspace_update_in_the_same_patch() {
     assert!(state.snapshot.loading);
     assert_eq!(
         app.world()
-            .get::<GitPageControllerState>(target)
+            .get::<PageControllerState>(target)
             .unwrap()
             .selected_branch,
         "other"
@@ -322,20 +320,20 @@ fn cached_repository_keeps_the_checkout_when_a_legacy_url_names_another_branch()
         let mut app = App::new();
         app.add_plugins((vmux_ecs::UiIpcPlugin, StatePlugin, ControllerPlugin));
         let path = "/tmp/cached";
-        let request = GitRepositoryRequest::at(path);
-        let mut controller = GitPageControllerState::for_repository("main".into());
-        controller.focused_panel = GitPanel::Branches;
+        let request = RepositoryRequest::at(path);
+        let mut controller = PageControllerState::for_repository("main".into());
+        controller.focused_panel = Panel::Branches;
         let source = app
             .world_mut()
             .spawn((
                 GitState {
-                    snapshot: crate::state::GitPageSnapshot {
+                    snapshot: crate::state::PageSnapshot {
                         workspace: path.into(),
-                        repository: Some(GitRepositorySnapshot {
+                        repository: Some(RepositorySnapshot {
                             path: path.into(),
                             repo_root: path.into(),
                             branch: "main".into(),
-                            ..GitRepositorySnapshot::loading(&request)
+                            ..RepositorySnapshot::loading(&request)
                         }),
                         branch_files_reference: "main".into(),
                         branch_diff_paths: vec!["old.txt".into()],
@@ -352,23 +350,23 @@ fn cached_repository_keeps_the_checkout_when_a_legacy_url_names_another_branch()
         let url = crate::BuiltRoute::from((
             crate::RouteCodec::default(),
             Path::new("/tmp/cached"),
-            GitPanel::Branches,
+            Panel::Branches,
             Some(branch),
         ))
         .0
         .unwrap();
         app.world_mut()
-            .trigger(UiStateWrite::<GitUiState>::from_event(
+            .trigger(UiStateWrite::<RepositoryUiState>::from_event(
                 target,
-                &GitPageContext {
+                &PageContext {
                     working_directory: path.into(),
                     page_url: url.to_string(),
                 },
             ));
 
         app.world_mut().flush();
-        let restored = app.world().get::<GitPageControllerState>(target).unwrap();
-        assert_eq!(restored.focused_panel, GitPanel::Branches);
+        let restored = app.world().get::<PageControllerState>(target).unwrap();
+        assert_eq!(restored.focused_panel, Panel::Branches);
         assert_eq!(restored.selected_branch, "main");
         let state = app.world().get::<GitState>(target).unwrap();
         assert_eq!(state.snapshot.branch_diff_paths, ["old.txt"]);
@@ -380,17 +378,17 @@ fn navigation_context_restores_each_git_view_including_back_to_changes() {
     let mut app = App::new();
     app.add_plugins((vmux_ecs::UiIpcPlugin, ControllerPlugin));
     let path = "/tmp/repository";
-    let request = GitRepositoryRequest::at(path);
+    let request = RepositoryRequest::at(path);
     let webview = app
         .world_mut()
         .spawn(GitState {
-            snapshot: crate::state::GitPageSnapshot {
+            snapshot: crate::state::PageSnapshot {
                 workspace: path.into(),
-                repository: Some(GitRepositorySnapshot {
+                repository: Some(RepositorySnapshot {
                     path: path.into(),
                     repo_root: path.into(),
                     branch: "main".into(),
-                    ..GitRepositorySnapshot::loading(&request)
+                    ..RepositorySnapshot::loading(&request)
                 }),
                 loading: false,
                 ..Default::default()
@@ -399,10 +397,10 @@ fn navigation_context_restores_each_git_view_including_back_to_changes() {
         .id();
     let commit = "a".repeat(40);
     for (panel, selection) in [
-        (GitPanel::Branches, "feature/ui"),
-        (GitPanel::Commits, commit.as_str()),
-        (GitPanel::Stash, "stash@{1}"),
-        (GitPanel::Files, ""),
+        (Panel::Branches, "feature/ui"),
+        (Panel::Commits, commit.as_str()),
+        (Panel::Stash, "stash@{1}"),
+        (Panel::Files, ""),
     ] {
         let url = crate::BuiltRoute::from((
             crate::RouteCodec::default(),
@@ -413,24 +411,24 @@ fn navigation_context_restores_each_git_view_including_back_to_changes() {
         .0
         .unwrap();
         app.world_mut()
-            .trigger(UiStateWrite::<GitUiState>::from_event(
+            .trigger(UiStateWrite::<RepositoryUiState>::from_event(
                 webview,
-                &GitPageContext {
+                &PageContext {
                     working_directory: path.into(),
                     page_url: url,
                 },
             ));
         app.update();
-        let controller = app.world().get::<GitPageControllerState>(webview).unwrap();
+        let controller = app.world().get::<PageControllerState>(webview).unwrap();
         assert_eq!(controller.focused_panel, panel);
         match panel {
-            GitPanel::Branches => assert_eq!(controller.selected_branch, "main"),
-            GitPanel::Commits => assert_eq!(controller.selected_commit, selection),
-            GitPanel::Stash => assert_eq!(controller.selected_stash, selection),
-            GitPanel::Files => assert!(controller.selected_commit.is_empty()),
+            Panel::Branches => assert_eq!(controller.selected_branch, "main"),
+            Panel::Commits => assert_eq!(controller.selected_commit, selection),
+            Panel::Stash => assert_eq!(controller.selected_stash, selection),
+            Panel::Files => assert!(controller.selected_commit.is_empty()),
         }
     }
-    let complete = crate::state::GitCatalogProgress {
+    let complete = crate::state::CatalogProgress {
         loaded: true,
         ..Default::default()
     };
@@ -443,7 +441,7 @@ fn navigation_context_restores_each_git_view_including_back_to_changes() {
     app.update();
     assert_eq!(
         app.world()
-            .get::<GitPageControllerState>(webview)
+            .get::<PageControllerState>(webview)
             .unwrap()
             .selected_branch,
         "main"
@@ -457,25 +455,25 @@ fn cache_restore_reuses_the_watch_and_revalidates_in_background() {
     let mut app = App::new();
     app.add_plugins((vmux_ecs::UiIpcPlugin, StatePlugin, ControllerPlugin))
         .insert_non_send(GitWatch::test());
-    let request = GitRepositoryRequest::at(path.clone());
+    let request = RepositoryRequest::at(path.clone());
     let source = app
         .world_mut()
         .spawn((
             GitState {
-                snapshot: crate::state::GitPageSnapshot {
+                snapshot: crate::state::PageSnapshot {
                     workspace: path.clone(),
-                    repository: Some(GitRepositorySnapshot {
+                    repository: Some(RepositorySnapshot {
                         path: path.clone(),
                         repo_root: path.clone(),
                         repo_name: "cached".to_string(),
                         branch: "main".to_string(),
-                        ..GitRepositorySnapshot::loading(&request)
+                        ..RepositorySnapshot::loading(&request)
                     }),
                     loading: false,
                     ..Default::default()
                 },
             },
-            GitPageControllerState::for_repository("main".to_string()),
+            PageControllerState::for_repository("main".to_string()),
         ))
         .id();
     let prepared = GitWatchSubscription::read(repo.path()).unwrap();
@@ -490,10 +488,10 @@ fn cache_restore_reuses_the_watch_and_revalidates_in_background() {
         .id();
 
     app.world_mut()
-        .trigger(UiStateWrite::<GitUiState>::from_event(
+        .trigger(UiStateWrite::<RepositoryUiState>::from_event(
             target,
-            &crate::state::GitUiStatePatch {
-                context: Some(GitPageContext {
+            &crate::state::RepositoryUiStatePatch {
+                context: Some(PageContext {
                     working_directory: path.clone(),
                     page_url: String::new(),
                 }),
@@ -529,8 +527,8 @@ fn repository_state_does_not_turn_a_project_page_into_git() {
         .world_mut()
         .spawn((
             GitState {
-                snapshot: crate::state::GitPageSnapshot {
-                    repository: Some(GitRepositorySnapshot {
+                snapshot: crate::state::PageSnapshot {
+                    repository: Some(RepositorySnapshot {
                         path: "/tmp/repository".to_string(),
                         repo_root: "/tmp/repository".to_string(),
                         repo_name: "repository".to_string(),
@@ -550,7 +548,7 @@ fn repository_state_does_not_turn_a_project_page_into_git() {
                     ..Default::default()
                 },
             },
-            GitPageControllerState::default(),
+            PageControllerState::default(),
             vmux_ecs::PageMetadata {
                 url: "projects://".to_string(),
                 ..Default::default()

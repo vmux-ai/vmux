@@ -20,7 +20,7 @@ use super::super::job::RepositoryJob;
 use super::super::job_runner::GitJob;
 #[cfg(feature = "ui")]
 use super::super::read::RepositoryRequestIdentity;
-use super::super::runtime::{GitRuntime, GitTask};
+use super::super::runtime::{GitTask, Runtime};
 #[cfg(feature = "ui")]
 use super::super::state::{GitRepositoryLoadRevision, GitState, GitStates};
 #[cfg(feature = "ui")]
@@ -416,7 +416,7 @@ fn drain(
 
 fn start_relevance_tasks(
     pending: Populated<(Entity, &PendingGitWatchRelevance), Without<GitWatchRelevanceTask>>,
-    runtime: Res<GitRuntime>,
+    runtime: Res<Runtime>,
     wake: Option<Res<vmux_ecs::JobWake>>,
     mut commands: Commands,
 ) {

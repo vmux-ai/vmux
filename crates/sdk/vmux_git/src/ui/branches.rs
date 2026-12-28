@@ -12,10 +12,10 @@ use vmux_ui::i18n::translate;
 use vmux_ui::icon::LineIcon;
 
 use crate::event::{
-    GitBranchDraftRequest, GitBranchFileEntry, GitBranchFilesNextRequest,
-    GitBranchFilesRetryRequest, GitBranchPromptCloseRequest, GitBranchSubmitRequest,
+    BranchDraftRequest, BranchFileEntry, BranchFilesNextRequest, BranchFilesRetryRequest,
+    BranchPromptCloseRequest, BranchSubmitRequest,
 };
-use crate::state::GitBranchPrompt;
+use crate::state::BranchPrompt;
 
 use tree::{BranchFileTree, BranchFileTreeView};
 
@@ -24,14 +24,14 @@ mod tree;
 
 #[component]
 pub(super) fn BranchPromptDialog() -> Element {
-    let state = use_context::<super::state::GitPageState>();
+    let state = use_context::<super::state::PageState>();
     let controller = (state.controller)();
     let draft = controller.branch_draft;
     let Some(prompt) = controller.branch_prompt else {
         return rsx! {};
     };
     match prompt {
-        GitBranchPrompt::Create { .. } => {
+        BranchPrompt::Create { .. } => {
             let submit_disabled = draft.trim().is_empty();
             rsx! {
                 PromptDialog {
@@ -41,26 +41,26 @@ pub(super) fn BranchPromptDialog() -> Element {
                     placeholder: translate("git-new-branch"),
                     submit_disabled,
                     on_input: move |draft| {
-                        let _ = send(&GitBranchDraftRequest { draft });
+                        let _ = send(&BranchDraftRequest { draft });
                     },
                     on_submit: move |_| {
-                        let _ = send(&GitBranchSubmitRequest);
+                        let _ = send(&BranchSubmitRequest);
                     },
                     on_dismiss: move |_| {
-                        let _ = send(&GitBranchPromptCloseRequest);
+                        let _ = send(&BranchPromptCloseRequest);
                     },
                 }
             }
         }
-        GitBranchPrompt::Delete { branch } => rsx! {
+        BranchPrompt::Delete { branch } => rsx! {
             ConfirmDialog {
                 open: true,
                 title: translate("git-delete-branch"),
                 on_confirm: move |_| {
-                    let _ = send(&GitBranchSubmitRequest);
+                    let _ = send(&BranchSubmitRequest);
                 },
                 on_cancel: move |_| {
-                    let _ = send(&GitBranchPromptCloseRequest);
+                    let _ = send(&BranchPromptCloseRequest);
                 },
                 code { class: "rounded-md bg-foreground/[0.05] px-2 py-1 text-sm text-foreground", "{branch}" }
             }
@@ -70,7 +70,7 @@ pub(super) fn BranchPromptDialog() -> Element {
 
 #[component]
 pub(super) fn BranchesCard(
-    files: Vec<GitBranchFileEntry>,
+    files: Vec<BranchFileEntry>,
     files_ready: bool,
     files_total: u32,
     files_loading: bool,
@@ -96,7 +96,7 @@ pub(super) fn BranchesCard(
                 class: "min-h-40".to_string(),
                 message: files_error.clone(),
                 on_retry: move |_| {
-                    let _ = send(&GitBranchFilesRetryRequest);
+                    let _ = send(&BranchFilesRetryRequest);
                 },
             }
         })
@@ -108,7 +108,7 @@ pub(super) fn BranchesCard(
                 action_label: files_has_more.then(|| translate("common-expand")),
                 on_action: files_has_more.then(|| {
                     EventHandler::new(move |_| {
-                        let _ = send(&GitBranchFilesNextRequest);
+                        let _ = send(&BranchFilesNextRequest);
                     })
                 }),
                 class: "min-h-24 py-6".to_string(),
@@ -123,7 +123,7 @@ pub(super) fn BranchesCard(
                 class: "min-h-24".to_string(),
                 message: files_error,
                 on_retry: move |_| {
-                    let _ = send(&GitBranchFilesRetryRequest);
+                    let _ = send(&BranchFilesRetryRequest);
                 },
             }
         }

@@ -6,16 +6,16 @@ use vmux_ui::i18n::translate;
 use vmux_ui::tui::prelude::*;
 
 use vmux_git::event::{
-    FileStatus, GitBranchCollectionSelectRequest, GitBranchFileSelectRequest,
-    GitBranchSelectRequest, GitCatalog, GitCatalogNextRequest, GitCommitSelectRequest,
-    GitFileSelectRequest, GitPathChange, GitStashSelectRequest,
+    BranchCollectionSelectRequest, BranchFileSelectRequest, BranchSelectRequest,
+    CatalogNextRequest, CommitSelectRequest, FileSelectRequest, FileStatus, GitCatalog, PathChange,
+    StashSelectRequest,
 };
-use vmux_git::state::{CatalogProgressLookup, GitBranchCollection};
-use vmux_git::ui::state::GitPageState;
+use vmux_git::state::{BranchCollection, CatalogProgressLookup};
+use vmux_git::ui::state::PageState;
 
 #[component]
 pub(super) fn ChangesPanel() -> Element {
-    let state = use_context::<GitPageState>();
+    let state = use_context::<PageState>();
     let snap = state.snapshot.read();
     let controller = state.controller.read();
     let files = snap
@@ -78,7 +78,7 @@ pub(super) fn ChangesPanel() -> Element {
                         bg: if is_selected { sel_bg } else { Color::Reset },
                         on_mouse: move |mouse: TuiMouseEvent| {
                             if matches!(mouse.kind, TuiMouseKind::Down(TuiMouseButton::Left)) {
-                                let _ = send(&GitFileSelectRequest {
+                                let _ = send(&FileSelectRequest {
                                     path_bytes: click_bytes.clone(),
                                 });
                             }
@@ -99,7 +99,7 @@ pub(super) fn ChangesPanel() -> Element {
 
 #[component]
 pub(super) fn BranchesPanel() -> Element {
-    let state = use_context::<GitPageState>();
+    let state = use_context::<PageState>();
     let snap = state.snapshot.read();
     let controller = state.controller.read();
     let active_collection = controller.branch_collection;
@@ -108,7 +108,7 @@ pub(super) fn BranchesPanel() -> Element {
     let repo = snap.repository.as_ref();
     let branch_files = snap.branch_files.clone();
     let items: Vec<(String, String, bool)> = match active_collection {
-        GitBranchCollection::Local => repo
+        BranchCollection::Local => repo
             .map(|repo| {
                 repo.branches
                     .iter()
@@ -122,7 +122,7 @@ pub(super) fn BranchesPanel() -> Element {
                     .collect()
             })
             .unwrap_or_default(),
-        GitBranchCollection::Remote => repo
+        BranchCollection::Remote => repo
             .map(|repo| {
                 repo.remote_branches
                     .iter()
@@ -130,7 +130,7 @@ pub(super) fn BranchesPanel() -> Element {
                     .collect()
             })
             .unwrap_or_default(),
-        GitBranchCollection::Tags => repo
+        BranchCollection::Tags => repo
             .map(|repo| {
                 repo.tags
                     .iter()
@@ -143,7 +143,7 @@ pub(super) fn BranchesPanel() -> Element {
         .0
         .has_more;
     let catalog: GitCatalog = active_collection.into();
-    let mut scroll = use_signal(|| (GitBranchCollection::Local, 0usize));
+    let mut scroll = use_signal(|| (BranchCollection::Local, 0usize));
     let total = items.len();
     let (saved_col, saved_offset) = scroll();
     let offset = if saved_col == active_collection {
@@ -160,9 +160,9 @@ pub(super) fn BranchesPanel() -> Element {
             View {
                 direction: Direction::Row,
                 column_gap: 1,
-                CollectionTab { collection: GitBranchCollection::Local, label: "Local".to_string(), active: active_collection }
-                CollectionTab { collection: GitBranchCollection::Remote, label: "Remote".to_string(), active: active_collection }
-                CollectionTab { collection: GitBranchCollection::Tags, label: "Tags".to_string(), active: active_collection }
+                CollectionTab { collection: BranchCollection::Local, label: "Local".to_string(), active: active_collection }
+                CollectionTab { collection: BranchCollection::Remote, label: "Remote".to_string(), active: active_collection }
+                CollectionTab { collection: BranchCollection::Tags, label: "Tags".to_string(), active: active_collection }
             }
             Rule { fg: Color::Ansi(8) }
             VirtualList {
@@ -180,7 +180,7 @@ pub(super) fn BranchesPanel() -> Element {
                         let next = (current + 2).min(total.saturating_sub(1));
                         scroll.set((active_collection, next));
                         if has_more && next + 4 >= total {
-                            let _ = send(&GitCatalogNextRequest { catalog });
+                            let _ = send(&CatalogNextRequest { catalog });
                         }
                     } else {
                         scroll.set((active_collection, current.saturating_sub(2)));
@@ -202,7 +202,7 @@ pub(super) fn BranchesPanel() -> Element {
                             bg: if is_selected { sel_bg } else { Color::Reset },
                             on_mouse: move |mouse: TuiMouseEvent| {
                                 if matches!(mouse.kind, TuiMouseKind::Down(TuiMouseButton::Left)) {
-                                    let _ = send(&GitBranchSelectRequest {
+                                    let _ = send(&BranchSelectRequest {
                                         reference: click_name.clone(),
                                     });
                                 }
@@ -237,17 +237,13 @@ pub(super) fn BranchesPanel() -> Element {
 }
 
 #[component]
-fn CollectionTab(
-    collection: GitBranchCollection,
-    label: String,
-    active: GitBranchCollection,
-) -> Element {
+fn CollectionTab(collection: BranchCollection, label: String, active: BranchCollection) -> Element {
     let selected = collection == active;
     rsx! {
         View {
             on_mouse: move |mouse: TuiMouseEvent| {
                 if matches!(mouse.kind, TuiMouseKind::Down(TuiMouseButton::Left)) {
-                    let _ = send(&GitBranchCollectionSelectRequest { collection });
+                    let _ = send(&BranchCollectionSelectRequest { collection });
                 }
             },
             Text {
@@ -261,16 +257,11 @@ fn CollectionTab(
 }
 
 #[component]
-fn BranchFileRow(
-    path: String,
-    path_bytes: Vec<u8>,
-    change: GitPathChange,
-    selected: bool,
-) -> Element {
+fn BranchFileRow(path: String, path_bytes: Vec<u8>, change: PathChange, selected: bool) -> Element {
     let (code, fg) = match change {
-        GitPathChange::Added | GitPathChange::Copied => ("A", Color::Rgb(120, 210, 130)),
-        GitPathChange::Deleted | GitPathChange::Unmerged => ("D", Color::Rgb(235, 110, 110)),
-        GitPathChange::Modified | GitPathChange::Renamed | GitPathChange::TypeChanged => {
+        PathChange::Added | PathChange::Copied => ("A", Color::Rgb(120, 210, 130)),
+        PathChange::Deleted | PathChange::Unmerged => ("D", Color::Rgb(235, 110, 110)),
+        PathChange::Modified | PathChange::Renamed | PathChange::TypeChanged => {
             ("M", Color::Rgb(235, 195, 110))
         }
     };
@@ -285,7 +276,7 @@ fn BranchFileRow(
             bg: if selected { sel_bg } else { Color::Reset },
             on_mouse: move |mouse: TuiMouseEvent| {
                 if matches!(mouse.kind, TuiMouseKind::Down(TuiMouseButton::Left)) {
-                    let _ = send(&GitBranchFileSelectRequest {
+                    let _ = send(&BranchFileSelectRequest {
                         path_bytes: click_bytes.clone(),
                     });
                 }
@@ -303,7 +294,7 @@ fn BranchFileRow(
 
 #[component]
 pub(super) fn CommitsPanel() -> Element {
-    let state = use_context::<GitPageState>();
+    let state = use_context::<PageState>();
     let snap = state.snapshot.read();
     let selected = state.controller.read().selected_commit.clone();
     let commits = snap
@@ -327,7 +318,7 @@ pub(super) fn CommitsPanel() -> Element {
                     let next = (current + 2).min(total.saturating_sub(1));
                     scroll.set(next);
                     if has_more && next + 6 >= total {
-                        let _ = send(&GitCatalogNextRequest {
+                        let _ = send(&CatalogNextRequest {
                             catalog: GitCatalog::Commits,
                         });
                     }
@@ -349,7 +340,7 @@ pub(super) fn CommitsPanel() -> Element {
                         bg: if is_selected { sel_bg } else { Color::Reset },
                         on_mouse: move |mouse: TuiMouseEvent| {
                             if matches!(mouse.kind, TuiMouseKind::Down(TuiMouseButton::Left)) {
-                                let _ = send(&GitCommitSelectRequest {
+                                let _ = send(&CommitSelectRequest {
                                     commit: click_sha.clone(),
                                 });
                             }
@@ -370,7 +361,7 @@ pub(super) fn CommitsPanel() -> Element {
 
 #[component]
 pub(super) fn StashPanel() -> Element {
-    let state = use_context::<GitPageState>();
+    let state = use_context::<PageState>();
     let snap = state.snapshot.read();
     let selected = state.controller.read().selected_stash.clone();
     let stashes = snap
@@ -419,7 +410,7 @@ pub(super) fn StashPanel() -> Element {
                         bg: if is_selected { sel_bg } else { Color::Reset },
                         on_mouse: move |mouse: TuiMouseEvent| {
                             if matches!(mouse.kind, TuiMouseKind::Down(TuiMouseButton::Left)) {
-                                let _ = send(&GitStashSelectRequest {
+                                let _ = send(&StashSelectRequest {
                                     reference: click_ref.clone(),
                                 });
                             }

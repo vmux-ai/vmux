@@ -7,18 +7,18 @@ use vmux_ui::hooks::send;
 use vmux_ui::i18n::translate;
 use vmux_ui::icon::{LineIcon, LineIconView};
 
-use crate::event::{GitBranchEntry, GitBranchSelectRequest, GitTagEntry};
-use crate::state::GitBranchCollection;
+use crate::event::{BranchEntry, BranchSelectRequest, TagEntry};
+use crate::state::BranchCollection;
 
 #[component]
 pub(super) fn BranchCollectionTabs(
-    branch_collection: GitBranchCollection,
-    onselect: EventHandler<GitBranchCollection>,
+    branch_collection: BranchCollection,
+    onselect: EventHandler<BranchCollection>,
 ) -> Element {
     let active = match branch_collection {
-        GitBranchCollection::Local => "local",
-        GitBranchCollection::Remote => "remote",
-        GitBranchCollection::Tags => "tags",
+        BranchCollection::Local => "local",
+        BranchCollection::Remote => "remote",
+        BranchCollection::Tags => "tags",
     };
     let items = vec![
         SegmentedControlItem::new("local", translate("git-local")),
@@ -31,9 +31,9 @@ pub(super) fn BranchCollectionTabs(
             items,
             onselect: move |id: String| {
                 let collection = match id.as_str() {
-                    "remote" => GitBranchCollection::Remote,
-                    "tags" => GitBranchCollection::Tags,
-                    _ => GitBranchCollection::Local,
+                    "remote" => BranchCollection::Remote,
+                    "tags" => BranchCollection::Tags,
+                    _ => BranchCollection::Local,
                 };
                 onselect.call(collection);
             },
@@ -43,7 +43,7 @@ pub(super) fn BranchCollectionTabs(
 
 #[component]
 pub(super) fn BranchRow(
-    branch: GitBranchEntry,
+    branch: BranchEntry,
     index: usize,
     remote: bool,
     selected_branch: String,
@@ -71,7 +71,7 @@ pub(super) fn BranchRow(
                 "flex h-9 w-full items-center justify-start gap-2 rounded-md px-2.5 text-left text-foreground hover:bg-foreground/[0.045]"
             },
             onclick: move |_| {
-                let _ = send(&GitBranchSelectRequest {
+                let _ = send(&BranchSelectRequest {
                     reference: name.clone(),
                 });
                 onselected.call(());
@@ -116,7 +116,7 @@ pub(super) fn BranchRow(
 
 #[component]
 pub(super) fn TagRow(
-    tag: GitTagEntry,
+    tag: TagEntry,
     index: usize,
     selected_branch: String,
     onselected: EventHandler<()>,
@@ -133,7 +133,7 @@ pub(super) fn TagRow(
                 "flex h-9 w-full items-center justify-start gap-2 rounded-md px-2.5 text-left text-foreground hover:bg-foreground/[0.045]"
             },
             onclick: move |_| {
-                let _ = send(&GitBranchSelectRequest {
+                let _ = send(&BranchSelectRequest {
                     reference: name.clone(),
                 });
                 onselected.call(());

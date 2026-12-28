@@ -11,7 +11,7 @@ use vmux_ecs::PagePresented;
 use vmux_path::PathIdentity;
 
 use crate::host::repository::test_repo;
-use crate::host::runtime::GitRuntime;
+use crate::host::runtime::Runtime;
 use crate::host::worktree::RepoInfo;
 
 use super::super::info::{RepoInfoCache, RepoInfoEntryState, RepoInfoStore};
@@ -346,7 +346,7 @@ fn repo_info_cache_refreshes_only_after_invalidation() {
     let path = PathBuf::from(PathIdentity::resolve(repo.path()));
     let cache = RepoInfoCache::new(None);
     let mut app = App::new();
-    app.init_resource::<GitRuntime>()
+    app.init_resource::<Runtime>()
         .add_systems(Update, (start_loads, poll_loads).chain());
     let cache = app.world_mut().spawn(cache).id();
     let wait_for = |app: &mut App, expected| {
@@ -400,7 +400,7 @@ fn snapshot_requests_do_not_register_watch_targets() {
     let path = PathBuf::from(PathIdentity::resolve(repo.path()));
     let cache = RepoInfoCache::new(None);
     let mut app = App::new();
-    app.init_resource::<GitRuntime>()
+    app.init_resource::<Runtime>()
         .add_systems(Update, (start_loads, poll_loads).chain())
         .add_systems(PostUpdate, sync_leases);
     app.insert_non_send(GitWatch::test());
@@ -446,7 +446,7 @@ fn repo_info_cache_keeps_changes_that_arrive_during_refresh() {
     let path = PathBuf::from(PathIdentity::resolve(repo.path()));
     let stale = RepoInfo::read(&path);
     test_repo::write(repo.path(), "a.txt", "two\n");
-    let runtime = GitRuntime::default();
+    let runtime = Runtime::default();
     let pending = runtime.interactive.try_spawn(None, move || stale).unwrap();
     let cache = RepoInfoCache {
         store: RepoInfoStore {

@@ -9,7 +9,7 @@ use vmux_ui::i18n::translate;
 use vmux_ui::icon::{LineIcon, LineIconView};
 
 use crate::event::*;
-use crate::state::{GitCatalogProgress, GitOperationEligibility};
+use crate::state::{CatalogProgress, OperationEligibility};
 
 use super::operation::HeaderOperationButton;
 
@@ -17,10 +17,10 @@ const HISTORY_ROW_HEIGHT: f64 = 36.0;
 
 #[component]
 pub(super) fn HistoryCard(
-    repository: GitRepositorySnapshot,
+    repository: RepositorySnapshot,
     selected_commit: String,
-    operations: GitOperationEligibility,
-    progress: GitCatalogProgress,
+    operations: OperationEligibility,
+    progress: CatalogProgress,
 ) -> Element {
     let commits = repository.commits;
     let commit_count = commits.len();
@@ -70,7 +70,7 @@ pub(super) fn HistoryCard(
                 loading_more: progress.loading,
                 skeleton_tail_count: if commits_empty { 4 } else { 3 },
                 on_load_more: move |_| {
-                    let _ = send(&GitCatalogNextRequest {
+                    let _ = send(&CatalogNextRequest {
                         catalog: GitCatalog::Commits,
                     });
                 },
@@ -94,7 +94,7 @@ pub(super) fn HistoryCard(
                                 "h-9 w-full justify-start gap-2 rounded-md px-2.5 py-0 text-left text-foreground hover:bg-foreground/[0.04]"
                             },
                             onclick: move |_| {
-                                let _ = send(&GitCommitSelectRequest {
+                                let _ = send(&CommitSelectRequest {
                                     commit: sha.clone(),
                                 });
                             },
@@ -119,7 +119,7 @@ fn CatalogRetryFooter(catalog: GitCatalog) -> Element {
                 size: ButtonSize::Xs,
                 class: "w-full gap-1.5 text-destructive hover:bg-destructive/10 hover:text-destructive".to_string(),
                 onclick: move |_| {
-                    let _ = send(&GitCatalogRetryRequest { catalog });
+                    let _ = send(&CatalogRetryRequest { catalog });
                 },
                 LineIconView { icon: LineIcon::RotateCcw, class: "h-3 w-3" }
                 {translate("common-retry")}
@@ -132,7 +132,7 @@ fn CatalogRetryFooter(catalog: GitCatalog) -> Element {
 fn CommitOperationsBar(
     repo_root: String,
     commit: String,
-    operations: GitOperationEligibility,
+    operations: OperationEligibility,
 ) -> Element {
     rsx! {
         div { class: "flex shrink-0 items-center gap-0.5",
@@ -145,7 +145,7 @@ fn CommitOperationsBar(
                 onpress: {
                     let repo_root = repo_root.clone();
                     let commit = commit.clone();
-                    move |_| GitOperation::CheckoutCommit { commit: commit.clone() }.send(repo_root.clone())
+                    move |_| Operation::CheckoutCommit { commit: commit.clone() }.send(repo_root.clone())
                 },
             }
             HeaderOperationButton {
@@ -157,7 +157,7 @@ fn CommitOperationsBar(
                 onpress: {
                     let repo_root = repo_root.clone();
                     let commit = commit.clone();
-                    move |_| GitOperation::CherryPick { commit: commit.clone() }.send(repo_root.clone())
+                    move |_| Operation::CherryPick { commit: commit.clone() }.send(repo_root.clone())
                 },
             }
             HeaderOperationButton {
@@ -169,7 +169,7 @@ fn CommitOperationsBar(
                 onpress: {
                     let repo_root = repo_root.clone();
                     let commit = commit.clone();
-                    move |_| GitOperation::Revert { commit: commit.clone() }.send(repo_root.clone())
+                    move |_| Operation::Revert { commit: commit.clone() }.send(repo_root.clone())
                 },
             }
         }
@@ -180,7 +180,7 @@ fn CommitOperationsBar(
 fn StashOperationsBar(
     repo_root: String,
     reference: String,
-    operations: GitOperationEligibility,
+    operations: OperationEligibility,
 ) -> Element {
     rsx! {
         div { class: "flex shrink-0 items-center gap-0.5",
@@ -193,7 +193,7 @@ fn StashOperationsBar(
                 onpress: {
                     let repo_root = repo_root.clone();
                     let reference = reference.clone();
-                    move |_| GitOperation::StashPop { reference: reference.clone() }.send(repo_root.clone())
+                    move |_| Operation::StashPop { reference: reference.clone() }.send(repo_root.clone())
                 },
             }
             HeaderOperationButton {
@@ -205,7 +205,7 @@ fn StashOperationsBar(
                 onpress: {
                     let repo_root = repo_root.clone();
                     let reference = reference.clone();
-                    move |_| GitOperation::StashDrop { reference: reference.clone() }.send(repo_root.clone())
+                    move |_| Operation::StashDrop { reference: reference.clone() }.send(repo_root.clone())
                 },
             }
         }
@@ -214,10 +214,10 @@ fn StashOperationsBar(
 
 #[component]
 pub(super) fn StashCard(
-    repository: GitRepositorySnapshot,
+    repository: RepositorySnapshot,
     selected_stash: String,
-    operations: GitOperationEligibility,
-    progress: GitCatalogProgress,
+    operations: OperationEligibility,
+    progress: CatalogProgress,
 ) -> Element {
     let stashes = repository.stashes;
     let stash_count = stashes.len();
@@ -259,7 +259,7 @@ pub(super) fn StashCard(
                     loading_more: progress.loading,
                     skeleton_tail_count: if stashes_empty { 4 } else { 3 },
                     on_load_more: move |_| {
-                        let _ = send(&GitCatalogNextRequest {
+                        let _ = send(&CatalogNextRequest {
                             catalog: GitCatalog::Stashes,
                         });
                     },
@@ -282,7 +282,7 @@ pub(super) fn StashCard(
                                     "h-9 w-full justify-start gap-2 rounded-md px-2.5 py-0 text-left text-foreground hover:bg-foreground/[0.04]"
                                 },
                                 onclick: move |_| {
-                                    let _ = send(&GitStashSelectRequest {
+                                    let _ = send(&StashSelectRequest {
                                         reference: reference.clone(),
                                     });
                                 },

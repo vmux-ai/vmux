@@ -21,7 +21,7 @@ use vmux_ui::icon::LineIcon;
         vmux_project::contract::ProjectFormUiState,
         vmux_session::state::SessionScopeUiState,
         vmux_git::event::RepositorySummaryUiState,
-        vmux_git::state::GitUiState,
+        vmux_git::state::RepositoryUiState,
         vmux_api::input::KeyClaimsUiState,
         vmux_api::page_location::PageLocationUiState
     ],

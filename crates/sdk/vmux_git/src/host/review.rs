@@ -4,11 +4,11 @@ use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::{JobWake, UiEvent, UiPlugin, UiState, UiStatePlugin, UiStateWrite};
 
-use crate::host::runtime::{GitRuntime, GitTask};
+use crate::host::runtime::{GitTask, Runtime};
 use crate::review::{
-    GitReviewDraftAddRequest, GitReviewDraftClearRequest, GitReviewDraftComment,
-    GitReviewDraftRemoveRequest, GitReviewRemoteComment, GitReviewSubmitRequest,
-    GitReviewSyncRequest, GitReviewToggleRequest, GitReviewUiState,
+    ReviewDraftAddRequest, ReviewDraftClearRequest, ReviewDraftComment, ReviewDraftRemoveRequest,
+    ReviewRemoteComment, ReviewSubmitRequest, ReviewSyncRequest, ReviewToggleRequest,
+    ReviewUiState,
 };
 
 use cli::GitHubCli;
@@ -23,14 +23,14 @@ pub(super) struct ReviewPlugin;
 
 impl Plugin for ReviewPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(UiStatePlugin::<GitReviewUiState>::default())
+        app.add_plugins(UiStatePlugin::<ReviewUiState>::default())
             .add_plugins(UiPlugin::events::<(
-                GitReviewToggleRequest,
-                GitReviewSyncRequest,
-                GitReviewDraftAddRequest,
-                GitReviewDraftRemoveRequest,
-                GitReviewDraftClearRequest,
-                GitReviewSubmitRequest,
+                ReviewToggleRequest,
+                ReviewSyncRequest,
+                ReviewDraftAddRequest,
+                ReviewDraftRemoveRequest,
+                ReviewDraftClearRequest,
+                ReviewSubmitRequest,
             )>())
             .add_observer(on_toggle)
             .add_observer(on_sync)
@@ -55,8 +55,8 @@ pub(super) struct GitReviewState {
     pub(super) pr_state: String,
     pub(super) event: String,
     pub(super) summary: String,
-    pub(super) comments: Vec<GitReviewDraftComment>,
-    pub(super) remote_comments: Vec<GitReviewRemoteComment>,
+    pub(super) comments: Vec<ReviewDraftComment>,
+    pub(super) remote_comments: Vec<ReviewRemoteComment>,
     pub(super) syncing: bool,
     pub(super) submitting: bool,
     pub(super) status: String,
@@ -120,10 +120,10 @@ impl CanonicalRepoRoot<'_> {
 }
 
 fn on_toggle(
-    trigger: On<UiEvent<GitReviewToggleRequest>>,
+    trigger: On<UiEvent<ReviewToggleRequest>>,
     mut states: Query<&mut GitReviewState>,
     git_states: Query<&crate::host::state::GitState>,
-    runtime: Res<GitRuntime>,
+    runtime: Res<Runtime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -170,10 +170,10 @@ fn on_toggle(
 }
 
 fn on_sync(
-    trigger: On<UiEvent<GitReviewSyncRequest>>,
+    trigger: On<UiEvent<ReviewSyncRequest>>,
     mut states: Query<&mut GitReviewState>,
     git_states: Query<&crate::host::state::GitState>,
-    runtime: Res<GitRuntime>,
+    runtime: Res<Runtime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -225,7 +225,7 @@ fn on_sync(
 }
 
 fn on_add_draft(
-    trigger: On<UiEvent<GitReviewDraftAddRequest>>,
+    trigger: On<UiEvent<ReviewDraftAddRequest>>,
     mut states: Query<&mut GitReviewState>,
     mut commands: Commands,
 ) {
@@ -246,7 +246,7 @@ fn on_add_draft(
         state.next_id = state.next_id.saturating_add(1);
         state.open = true;
         state.error.clear();
-        state.comments.push(GitReviewDraftComment {
+        state.comments.push(ReviewDraftComment {
             id,
             path: path.to_string(),
             line: payload.line,
@@ -257,7 +257,7 @@ fn on_add_draft(
         commands.entity(page).try_insert(GitReviewState {
             open: true,
             next_id: 2,
-            comments: vec![GitReviewDraftComment {
+            comments: vec![ReviewDraftComment {
                 id: 1,
                 path: path.to_string(),
                 line: payload.line,
@@ -270,7 +270,7 @@ fn on_add_draft(
 }
 
 fn on_remove_draft(
-    trigger: On<UiEvent<GitReviewDraftRemoveRequest>>,
+    trigger: On<UiEvent<ReviewDraftRemoveRequest>>,
     mut states: Query<&mut GitReviewState>,
 ) {
     if let Ok(mut state) = states.get_mut(trigger.event().page) {
@@ -280,7 +280,7 @@ fn on_remove_draft(
 }
 
 fn on_clear_drafts(
-    trigger: On<UiEvent<GitReviewDraftClearRequest>>,
+    trigger: On<UiEvent<ReviewDraftClearRequest>>,
     mut states: Query<&mut GitReviewState>,
 ) {
     if let Ok(mut state) = states.get_mut(trigger.event().page) {
@@ -291,10 +291,10 @@ fn on_clear_drafts(
 }
 
 fn on_submit(
-    trigger: On<UiEvent<GitReviewSubmitRequest>>,
+    trigger: On<UiEvent<ReviewSubmitRequest>>,
     mut states: Query<&mut GitReviewState>,
     git_states: Query<&crate::host::state::GitState>,
-    runtime: Res<GitRuntime>,
+    runtime: Res<Runtime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -367,7 +367,7 @@ fn on_submit(
 fn poll_submit_tasks(
     mut tasks: Query<(Entity, &mut GitReviewSubmitTask)>,
     mut states: Query<&mut GitReviewState>,
-    runtime: Res<GitRuntime>,
+    runtime: Res<Runtime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -448,13 +448,13 @@ fn poll_sync_tasks(
 
 fn project_ui(
     pages: Query<
-        (Entity, &GitReviewState, Option<&UiState<GitReviewUiState>>),
+        (Entity, &GitReviewState, Option<&UiState<ReviewUiState>>),
         Changed<GitReviewState>,
     >,
     mut commands: Commands,
 ) {
     for (entity, state, current) in &pages {
-        let snapshot = GitReviewUiState {
+        let snapshot = ReviewUiState {
             open: state.open,
             pr_number: state.pr_number.clone(),
             pr_title: state.pr_title.clone(),
@@ -472,9 +472,7 @@ fn project_ui(
         if current.is_some_and(|existing| existing.retained.as_ref() == Some(&snapshot)) {
             continue;
         }
-        commands.trigger(UiStateWrite::<GitReviewUiState>::from_event(
-            entity, &snapshot,
-        ));
+        commands.trigger(UiStateWrite::<ReviewUiState>::from_event(entity, &snapshot));
     }
 }
 
@@ -484,7 +482,7 @@ mod tests {
 
     #[test]
     fn github_review_payload_validates_pr_event_and_comments() {
-        let comments = vec![GitReviewDraftComment {
+        let comments = vec![ReviewDraftComment {
             id: 1,
             path: "src/lib.rs".to_string(),
             line: 42,
@@ -532,12 +530,12 @@ mod tests {
     #[test]
     fn review_ui_events_manage_inline_draft_queue_and_project_state() {
         let mut app = App::new();
-        app.init_resource::<GitRuntime>()
+        app.init_resource::<Runtime>()
             .add_plugins((vmux_ecs::UiIpcPlugin, ReviewPlugin));
         let page = app.world_mut().spawn_empty().id();
         app.world_mut().trigger(UiEvent {
             page,
-            payload: GitReviewDraftAddRequest {
+            payload: ReviewDraftAddRequest {
                 path: "crates/sdk/vmux_git/src/lib.rs".to_string(),
                 line: 18,
                 side: "RIGHT".to_string(),
@@ -552,7 +550,7 @@ mod tests {
 
         app.world_mut().trigger(UiEvent {
             page,
-            payload: GitReviewDraftRemoveRequest { id: 1 },
+            payload: ReviewDraftRemoveRequest { id: 1 },
         });
         app.update();
         assert!(
@@ -567,7 +565,7 @@ mod tests {
     #[test]
     fn duplicate_submit_is_ignored_while_submitting() {
         let mut app = App::new();
-        app.init_resource::<GitRuntime>()
+        app.init_resource::<Runtime>()
             .add_plugins((vmux_ecs::UiIpcPlugin, ReviewPlugin));
         let page = app
             .world_mut()
@@ -580,7 +578,7 @@ mod tests {
             .id();
         app.world_mut().trigger(UiEvent {
             page,
-            payload: GitReviewSubmitRequest {
+            payload: ReviewSubmitRequest {
                 repo_root: "/tmp".to_string(),
                 pr_number: "99".to_string(),
                 event: "APPROVE".to_string(),

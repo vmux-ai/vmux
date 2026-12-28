@@ -5,12 +5,11 @@ use bevy_ecs::prelude::*;
 use vmux_ecs::{UiEvent, UiPlugin};
 
 use crate::event::{
-    FileGitBranch, FileGitBranchesRequest, GitCommitDraftRequest, GitCommitRequest,
-    GitCommitSubmitRequest,
+    CommitDraftRequest, CommitRequest, CommitSubmitRequest, FileGitBranch, FileGitBranchesRequest,
 };
 
 use super::super::repository::RepositoryQuery;
-use super::super::runtime::{GitRuntime, GitTask};
+use super::super::runtime::{GitTask, Runtime};
 use super::{FileGit, StatusSet};
 
 pub(super) struct FileEditorPlugin;
@@ -59,7 +58,7 @@ fn load_branches(
 
 fn start_branch_tasks(
     mut files: Query<(Entity, &mut FileGit), With<PendingFileBranches>>,
-    runtime: Res<GitRuntime>,
+    runtime: Res<Runtime>,
     wake: Option<Res<vmux_ecs::JobWake>>,
     mut commands: Commands,
 ) {
@@ -124,7 +123,7 @@ fn poll_branch_tasks(
     }
 }
 
-fn edit_commit(trigger: On<UiEvent<GitCommitDraftRequest>>, mut files: Query<&mut FileGit>) {
+fn edit_commit(trigger: On<UiEvent<CommitDraftRequest>>, mut files: Query<&mut FileGit>) {
     let Ok(mut file) = files.get_mut(trigger.event().page) else {
         return;
     };
@@ -134,7 +133,7 @@ fn edit_commit(trigger: On<UiEvent<GitCommitDraftRequest>>, mut files: Query<&mu
 }
 
 fn submit_commit(
-    trigger: On<UiEvent<GitCommitSubmitRequest>>,
+    trigger: On<UiEvent<CommitSubmitRequest>>,
     mut files: Query<&mut FileGit>,
     mut commands: Commands,
 ) {
@@ -153,6 +152,6 @@ fn submit_commit(
     file.state.commit_pending.clone_from(&message);
     commands.trigger(UiEvent {
         page: webview,
-        payload: GitCommitRequest { path, message },
+        payload: CommitRequest { path, message },
     });
 }

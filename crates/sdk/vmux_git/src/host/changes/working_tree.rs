@@ -6,17 +6,17 @@ use bevy_ecs::system::SystemParam;
 use vmux_ecs::{UiEvent, UiPlugin};
 
 use crate::event::{
-    GitCommitRequest, GitDiscardRequest, GitFetchRequest, GitHunkRequest, GitPullRequest,
-    GitPushRequest, GitStageAllRequest, GitStageRequest, GitUnstageRequest,
+    CommitRequest, DiscardRequest, FetchRequest, HunkRequest, PullRequest, PushRequest,
+    StageAllRequest, StageRequest, UnstageRequest,
 };
-use crate::state::GitPageControllerState;
+use crate::state::PageControllerState;
 
 use super::super::controller::GitPageController;
 use super::super::job::{
     CommitJob, DiscardJob, FetchJob, HunkJob, PullJob, PushJob, StageAllJob, StageJob, UnstageJob,
 };
 use super::super::job_runner::GitJob;
-use super::super::repository::{GitRepository, RequestPath};
+use super::super::repository::{Repository, RequestPath};
 use super::super::state::GitState;
 use super::super::status::FileGit;
 use super::RepoEntryPath;
@@ -26,15 +26,15 @@ pub(super) struct WorkingTreeChangesPlugin;
 impl Plugin for WorkingTreeChangesPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(UiPlugin::events::<(
-            GitStageRequest,
-            GitUnstageRequest,
-            GitDiscardRequest,
-            GitCommitRequest,
-            GitFetchRequest,
-            GitPullRequest,
-            GitPushRequest,
-            GitStageAllRequest,
-            GitHunkRequest,
+            StageRequest,
+            UnstageRequest,
+            DiscardRequest,
+            CommitRequest,
+            FetchRequest,
+            PullRequest,
+            PushRequest,
+            StageAllRequest,
+            HunkRequest,
         )>())
         .add_observer(stage_request)
         .add_observer(unstage_request)
@@ -50,7 +50,7 @@ impl Plugin for WorkingTreeChangesPlugin {
 
 #[derive(SystemParam)]
 struct WorkingTreeAuthority<'w, 's> {
-    pages: Query<'w, 's, (&'static GitState, &'static GitPageControllerState)>,
+    pages: Query<'w, 's, (&'static GitState, &'static PageControllerState)>,
     files: Query<'w, 's, &'static FileGit>,
     commands: Commands<'w, 's>,
 }
@@ -71,7 +71,7 @@ impl WorkingTreeAuthority<'_, '_> {
         (!file.state.repo_root.is_empty()).then(|| PathBuf::from(&file.state.repo_root))
     }
 
-    fn page(&self, entity: Entity) -> Option<(&GitState, &GitPageControllerState)> {
+    fn page(&self, entity: Entity) -> Option<(&GitState, &PageControllerState)> {
         let (state, controller) = self.pages.get(entity).ok()?;
         (!state.snapshot.loading).then_some((state, controller))
     }
@@ -111,8 +111,8 @@ impl WorkingTreeAuthority<'_, '_> {
         entity: Entity,
         display: &str,
         bytes: &[u8],
-        entry_eligible: impl FnOnce(&crate::event::GitFileEntry) -> bool,
-        selected_eligible: impl FnOnce(&GitPageControllerState) -> bool,
+        entry_eligible: impl FnOnce(&crate::event::FileEntry) -> bool,
+        selected_eligible: impl FnOnce(&PageControllerState) -> bool,
     ) -> Option<(PathBuf, PathBuf)> {
         let root = self.root(entity)?;
         let requested = RequestPath::new(display, bytes).resolve(&root);
@@ -141,7 +141,7 @@ impl WorkingTreeAuthority<'_, '_> {
     }
 }
 
-fn stage_request(trigger: On<UiEvent<GitStageRequest>>, mut authority: WorkingTreeAuthority) {
+fn stage_request(trigger: On<UiEvent<StageRequest>>, mut authority: WorkingTreeAuthority) {
     let request = &trigger.event().payload;
     let Some((repo_root, path)) =
         authority.stage_file(trigger.event().page, &request.path, &request.path_bytes)
@@ -150,12 +150,12 @@ fn stage_request(trigger: On<UiEvent<GitStageRequest>>, mut authority: WorkingTr
     };
     authority.commands.spawn((
         GitJob::new(trigger.event().page),
-        GitRepository::at(repo_root),
+        Repository::at(repo_root),
         StageJob { path },
     ));
 }
 
-fn unstage_request(trigger: On<UiEvent<GitUnstageRequest>>, mut authority: WorkingTreeAuthority) {
+fn unstage_request(trigger: On<UiEvent<UnstageRequest>>, mut authority: WorkingTreeAuthority) {
     let request = &trigger.event().payload;
     let Some((repo_root, path)) =
         authority.stage_file(trigger.event().page, &request.path, &request.path_bytes)
@@ -164,12 +164,12 @@ fn unstage_request(trigger: On<UiEvent<GitUnstageRequest>>, mut authority: Worki
     };
     authority.commands.spawn((
         GitJob::new(trigger.event().page),
-        GitRepository::at(repo_root),
+        Repository::at(repo_root),
         UnstageJob { path },
     ));
 }
 
-fn discard_request(trigger: On<UiEvent<GitDiscardRequest>>, mut authority: WorkingTreeAuthority) {
+fn discard_request(trigger: On<UiEvent<DiscardRequest>>, mut authority: WorkingTreeAuthority) {
     let request = &trigger.event().payload;
     let Some((repo_root, path)) =
         authority.discard_file(trigger.event().page, &request.path, &request.path_bytes)
@@ -178,13 +178,13 @@ fn discard_request(trigger: On<UiEvent<GitDiscardRequest>>, mut authority: Worki
     };
     authority.commands.spawn((
         GitJob::new(trigger.event().page),
-        GitRepository::at(repo_root),
+        Repository::at(repo_root),
         DiscardJob { path },
     ));
 }
 
 fn commit_request(
-    trigger: On<UiEvent<GitCommitRequest>>,
+    trigger: On<UiEvent<CommitRequest>>,
     mut pages: Query<GitPageController>,
     mut files: Query<&mut FileGit>,
     mut commands: Commands,
@@ -221,7 +221,7 @@ fn commit_request(
     };
     commands.spawn((
         GitJob::new(entity),
-        GitRepository::at(path.clone()),
+        Repository::at(path.clone()),
         CommitJob {
             path,
             message: request.message.clone(),
@@ -230,7 +230,7 @@ fn commit_request(
 }
 
 fn fetch_request(
-    trigger: On<UiEvent<GitFetchRequest>>,
+    trigger: On<UiEvent<FetchRequest>>,
     mut pages: Query<&mut GitState>,
     files: Query<&FileGit>,
     mut commands: Commands,
@@ -253,24 +253,24 @@ fn fetch_request(
     };
     commands.spawn((
         GitJob::new(entity),
-        GitRepository::at(path.clone()),
+        Repository::at(path.clone()),
         FetchJob { path },
     ));
 }
 
-fn pull_request(trigger: On<UiEvent<GitPullRequest>>, mut authority: WorkingTreeAuthority) {
+fn pull_request(trigger: On<UiEvent<PullRequest>>, mut authority: WorkingTreeAuthority) {
     let entity = trigger.event().page;
     let Some(path) = authority.root(entity) else {
         return;
     };
     authority.commands.spawn((
         GitJob::new(entity),
-        GitRepository::at(path.clone()),
+        Repository::at(path.clone()),
         PullJob { path },
     ));
 }
 
-fn push_request(trigger: On<UiEvent<GitPushRequest>>, mut authority: WorkingTreeAuthority) {
+fn push_request(trigger: On<UiEvent<PushRequest>>, mut authority: WorkingTreeAuthority) {
     let entity = trigger.event().page;
     let Some(path) = authority.root(entity) else {
         return;
@@ -283,15 +283,12 @@ fn push_request(trigger: On<UiEvent<GitPushRequest>>, mut authority: WorkingTree
     }
     authority.commands.spawn((
         GitJob::new(entity),
-        GitRepository::at(path.clone()),
+        Repository::at(path.clone()),
         PushJob { path },
     ));
 }
 
-fn stage_all_request(
-    trigger: On<UiEvent<GitStageAllRequest>>,
-    mut authority: WorkingTreeAuthority,
-) {
+fn stage_all_request(trigger: On<UiEvent<StageAllRequest>>, mut authority: WorkingTreeAuthority) {
     let entity = trigger.event().page;
     let Some(path) = authority.root(entity) else {
         return;
@@ -304,12 +301,12 @@ fn stage_all_request(
     }
     authority.commands.spawn((
         GitJob::new(entity),
-        GitRepository::at(path.clone()),
+        Repository::at(path.clone()),
         StageAllJob { path },
     ));
 }
 
-fn hunk_request(trigger: On<UiEvent<GitHunkRequest>>, mut authority: WorkingTreeAuthority) {
+fn hunk_request(trigger: On<UiEvent<HunkRequest>>, mut authority: WorkingTreeAuthority) {
     let request = &trigger.event().payload;
     let target = if request.accept {
         authority.stage_file(trigger.event().page, &request.path, &request.path_bytes)
@@ -321,7 +318,7 @@ fn hunk_request(trigger: On<UiEvent<GitHunkRequest>>, mut authority: WorkingTree
     };
     authority.commands.spawn((
         GitJob::new(trigger.event().page),
-        GitRepository::at(repo_root),
+        Repository::at(repo_root),
         HunkJob {
             path,
             hunk: request.hunk,

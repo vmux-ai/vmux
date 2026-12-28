@@ -1,12 +1,12 @@
 use std::fmt::Write as _;
 
-use crate::review::GitReviewDraftComment;
+use crate::review::ReviewDraftComment;
 
 pub(super) struct GitHubReviewPayload<'a> {
     pub(super) pr_number: &'a str,
     pub(super) event: &'a str,
     pub(super) summary: &'a str,
-    pub(super) comments: &'a [GitReviewDraftComment],
+    pub(super) comments: &'a [ReviewDraftComment],
 }
 
 impl GitHubReviewPayload<'_> {

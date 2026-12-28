@@ -30,7 +30,7 @@ enum WorkspacePhase {
 
 impl bevy_app::Plugin for WorkspacePlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<vmux_git::GitRuntime>()
+        app.init_resource::<vmux_git::Runtime>()
             .add_plugins((
                 UiIpcEventPlugin::<(StartSelectWorkspace, StartGoToBranch)>::default(),
                 WorkspaceCheckoutPlugin,

@@ -10,9 +10,8 @@ use vmux_ecs::{
 use crate::core::command::GitCommand;
 use crate::core::repository::GitError;
 use crate::event::{
-    GitBranchDraftRequest, GitBranchPromptCloseRequest, GitBranchPromptOpenRequest,
-    GitBranchSubmitRequest, GitCommitDraftRequest, GitCommitSubmitRequest, GitConfigEditRequest,
-    GitUpdateCheckRequest,
+    BranchDraftRequest, BranchPromptCloseRequest, BranchPromptOpenRequest, BranchSubmitRequest,
+    CommitDraftRequest, CommitSubmitRequest, ConfigEditRequest, UpdateCheckRequest,
 };
 use crate::{NormalizedLegacyRoute, RouteCodec};
 
@@ -26,7 +25,7 @@ use super::job_runner::JobPlugin;
 use super::repository_picker::RepositoryPickerPlugin;
 use super::repository_summary::SummaryPlugin;
 use super::review::ReviewPlugin;
-use super::runtime::{GitRuntime, GitTask};
+use super::runtime::{GitTask, Runtime};
 use super::state::StatePlugin;
 use super::status::StatusPlugin;
 
@@ -47,14 +46,14 @@ impl Plugin for GitReviewPlugin {
             .add_plugins((
                 GitPlugin,
                 UiPlugin::events::<(
-                    GitConfigEditRequest,
-                    GitUpdateCheckRequest,
-                    GitBranchPromptOpenRequest,
-                    GitBranchPromptCloseRequest,
-                    GitBranchDraftRequest,
-                    GitBranchSubmitRequest,
-                    GitCommitDraftRequest,
-                    GitCommitSubmitRequest,
+                    ConfigEditRequest,
+                    UpdateCheckRequest,
+                    BranchPromptOpenRequest,
+                    BranchPromptCloseRequest,
+                    BranchDraftRequest,
+                    BranchSubmitRequest,
+                    CommitDraftRequest,
+                    CommitSubmitRequest,
                 )>(),
                 RepositoryPickerPlugin,
                 StatusPlugin,
@@ -86,9 +85,9 @@ fn normalize_route(
 }
 
 fn config_edit_request(
-    trigger: On<UiEvent<GitConfigEditRequest>>,
+    trigger: On<UiEvent<ConfigEditRequest>>,
     child_of: Query<&ChildOf>,
-    runtime: Res<GitRuntime>,
+    runtime: Res<Runtime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -155,7 +154,7 @@ fn poll_config_edits(
 }
 
 fn update_check_request(
-    _trigger: On<UiEvent<GitUpdateCheckRequest>>,
+    _trigger: On<UiEvent<UpdateCheckRequest>>,
     mut requests: MessageWriter<CheckUpdatesRequest>,
 ) {
     requests.write(CheckUpdatesRequest::default());
@@ -179,13 +178,13 @@ mod tests {
 
     use super::*;
     use crate::core::repository::test_repo;
-    use crate::event::{GitRepositoryRequest, GitStageRequest};
+    use crate::event::{RepositoryRequest, StageRequest};
     use crate::host::watch;
-    use crate::state::GitUiState;
+    use crate::state::RepositoryUiState;
 
     #[derive(Resource, Default)]
     struct RecordedGitState {
-        current: Option<GitUiState>,
+        current: Option<RepositoryUiState>,
     }
 
     struct CounterWake(Arc<AtomicUsize>);
@@ -202,21 +201,21 @@ mod tests {
 
     fn record_emit(trigger: On<UiEmitEvent>, mut recorded: ResMut<RecordedGitState>) {
         let event = trigger.event();
-        if event.id != GitUiState::id() {
+        if event.id != RepositoryUiState::id() {
             return;
         }
         event.receipt.mark_delivered();
         let mut aligned = AlignedVec::<16>::new();
         aligned.extend_from_slice(event.payload.bytes());
         let frame = rkyv::from_bytes::<
-            UiStateFrame<GitUiState, <GitUiState as UiState>::Update>,
+            UiStateFrame<RepositoryUiState, <RepositoryUiState as UiState>::Update>,
             RkyvError,
         >(&aligned)
         .expect("git ui state frame");
         let previous = recorded.current.take();
         recorded.current = Some(match frame {
             UiStateFrame::Snapshot(state) => state,
-            UiStateFrame::Updates(updates) => GitUiState::from_updates(previous, updates),
+            UiStateFrame::Updates(updates) => RepositoryUiState::from_updates(previous, updates),
         });
     }
 
@@ -256,9 +255,9 @@ mod tests {
             "Git",
             &[
                 PageReady::PERMISSION,
-                GitUiState::PERMISSION,
-                GitRepositoryRequest::PERMISSION,
-                GitStageRequest::PERMISSION,
+                RepositoryUiState::PERMISSION,
+                RepositoryRequest::PERMISSION,
+                StageRequest::PERMISSION,
             ],
         )
         .owning_subtree();
@@ -275,7 +274,7 @@ mod tests {
             page,
             &page_url,
             (1, 1, 1),
-            &GitRepositoryRequest::at(repo.path().to_string_lossy().into_owned()),
+            &RepositoryRequest::at(repo.path().to_string_lossy().into_owned()),
         ));
 
         let deadline = Instant::now() + Duration::from_secs(5);
@@ -298,7 +297,7 @@ mod tests {
         };
         assert!(wakes.load(Ordering::SeqCst) > 0);
 
-        let stage_request = GitStageRequest {
+        let stage_request = StageRequest {
             repo_root,
             path: file.to_string_lossy().into_owned(),
             path_bytes,

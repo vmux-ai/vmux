@@ -17,9 +17,9 @@ use super::job::RepositoryJob;
 #[cfg(feature = "ui")]
 use super::job_runner::{GitJob, GitJobRunning, RepositoryOutput, RetirementSet};
 #[cfg(feature = "ui")]
-use super::repository::{GitRepository, RepositoryQuery, RepositorySnapshot};
+use super::repository::{Repository, RepositoryQuery, RepositorySnapshot};
 #[cfg(feature = "ui")]
-use super::runtime::{GitRuntime, GitTask};
+use super::runtime::{GitTask, Runtime};
 #[cfg(feature = "ui")]
 use crate::event::GitOperationError;
 #[cfg(feature = "ui")]
@@ -77,7 +77,7 @@ struct DiscoveryTask(GitTask<Result<RepositoryDiscovery, GitOperationError>>);
 #[cfg(feature = "ui")]
 #[derive(Component)]
 struct RepositoryDiscovery {
-    repository: GitRepository,
+    repository: Repository,
     is_worktree: bool,
     source: SourceIdentity,
 }
@@ -94,7 +94,7 @@ struct RepositorySubscriber(Entity);
 fn request(
     trigger: On<RepositoryReadRequest>,
     jobs: Query<(&RepositoryJob, &RepositoryRequestIdentity)>,
-    runtime: Res<GitRuntime>,
+    runtime: Res<Runtime>,
     wake: Option<Res<vmux_ecs::JobWake>>,
     mut commands: Commands,
 ) {
@@ -194,7 +194,7 @@ fn join(
         (With<GitJob>, Without<RepositorySubscriber>),
     >,
     reads: Query<(Entity, &RepositoryRead, Has<ReadTask>)>,
-    runtime: Res<GitRuntime>,
+    runtime: Res<Runtime>,
     wake: Option<Res<vmux_ecs::JobWake>>,
     mut commands: Commands,
 ) {
@@ -237,7 +237,7 @@ fn join(
             continue;
         }
         let source = discovery.source.clone();
-        let repository = GitRepository::at(std::path::PathBuf::from(source.path.clone()));
+        let repository = Repository::at(std::path::PathBuf::from(source.path.clone()));
         let started = Instant::now();
         let is_worktree = discovery.is_worktree;
         let Some(task) = runtime

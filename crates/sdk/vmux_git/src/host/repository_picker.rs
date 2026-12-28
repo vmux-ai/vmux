@@ -5,8 +5,8 @@ use bevy_ecs::prelude::*;
 use vmux_ecs::{UiEvent, UiPlugin, UiStateWrite};
 use vmux_path::UserHome;
 
-use crate::event::GitRepositoryPickerRequest;
-use crate::state::{GitRepositoryPicked, GitUiState};
+use crate::event::RepositoryPickerRequest;
+use crate::state::{RepositoryPicked, RepositoryUiState};
 
 #[derive(Message, Clone, Debug, PartialEq, Eq)]
 pub struct RepositoryDirectoryPickRequest {
@@ -24,7 +24,7 @@ pub(super) struct RepositoryPickerPlugin;
 
 impl Plugin for RepositoryPickerPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(UiPlugin::events::<GitRepositoryPickerRequest>())
+        app.add_plugins(UiPlugin::events::<RepositoryPickerRequest>())
             .add_message::<RepositoryDirectoryPickRequest>()
             .add_message::<RepositoryDirectoryPicked>()
             .add_observer(request)
@@ -33,7 +33,7 @@ impl Plugin for RepositoryPickerPlugin {
 }
 
 fn request(
-    trigger: On<UiEvent<GitRepositoryPickerRequest>>,
+    trigger: On<UiEvent<RepositoryPickerRequest>>,
     mut pick_requests: MessageWriter<RepositoryDirectoryPickRequest>,
 ) {
     let webview = trigger.event().page;
@@ -55,9 +55,9 @@ fn request(
 
 fn publish_picked(mut picked: MessageReader<RepositoryDirectoryPicked>, mut commands: Commands) {
     for event in picked.read() {
-        commands.trigger(UiStateWrite::<GitUiState>::from_event(
+        commands.trigger(UiStateWrite::<RepositoryUiState>::from_event(
             event.webview,
-            &GitRepositoryPicked {
+            &RepositoryPicked {
                 path: event.path.to_string_lossy().into_owned(),
             },
         ));
@@ -85,7 +85,7 @@ mod tests {
         let webview = app.world_mut().spawn_empty().id();
         app.world_mut().trigger(UiEvent {
             page: webview,
-            payload: GitRepositoryPickerRequest {
+            payload: RepositoryPickerRequest {
                 path: missing.to_string_lossy().into_owned(),
             },
         });
@@ -106,7 +106,7 @@ mod tests {
             TimePlugin,
             UiIpcPlugin,
             RepositoryPickerPlugin,
-            UiStateRecorderPlugin::<GitUiState>::default(),
+            UiStateRecorderPlugin::<RepositoryUiState>::default(),
         ));
         let webview = app.world_mut().spawn_empty().id();
         app.world_mut().write_message(RepositoryDirectoryPicked {
@@ -118,7 +118,7 @@ mod tests {
 
         let world = app.world_mut();
         let recorded = world
-            .query::<&RecordedUiState<GitUiState>>()
+            .query::<&RecordedUiState<RepositoryUiState>>()
             .single(world)
             .unwrap();
         assert_eq!(recorded.writes.len(), 1);

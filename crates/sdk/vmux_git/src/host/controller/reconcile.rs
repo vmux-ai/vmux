@@ -3,9 +3,7 @@ use std::path::Path;
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 
-use crate::state::{
-    GitBranchCollection, GitOperationEligibility, GitPageControllerState, GitPanel,
-};
+use crate::state::{BranchCollection, OperationEligibility, PageControllerState, Panel};
 
 use super::super::state::{GitCatalogRevision, GitRepositoryRevision, GitState};
 use super::{ControllerSet, GitCommitResultSequence, GitPageController, LocationCursor};
@@ -36,7 +34,7 @@ fn apply_location(
         &vmux_ecs::PageMetadata,
         &GitState,
         &mut LocationCursor,
-        &mut GitPageControllerState,
+        &mut PageControllerState,
     )>,
 ) {
     for (metadata, state, mut cursor, mut controller) in &mut pages {
@@ -70,7 +68,7 @@ fn reset_location(event: On<Add<GitState>>, mut commands: Commands) {
 type ChangedOperationPage = Or<(
     Changed<GitState>,
     Changed<GitRepositoryRevision>,
-    Changed<GitPageControllerState>,
+    Changed<PageControllerState>,
 )>;
 
 fn reconcile(
@@ -78,7 +76,7 @@ fn reconcile(
         (
             &GitState,
             Ref<GitRepositoryRevision>,
-            &mut GitPageControllerState,
+            &mut PageControllerState,
         ),
         Or<(Changed<GitState>, Changed<GitRepositoryRevision>)>,
     >,
@@ -147,7 +145,7 @@ fn select_default(
             Changed<GitState>,
             Changed<GitRepositoryRevision>,
             Changed<GitCatalogRevision>,
-            Changed<GitPageControllerState>,
+            Changed<PageControllerState>,
         )>,
     >,
 ) {
@@ -155,7 +153,7 @@ fn select_default(
         if page.state.snapshot.loading || !page.state.snapshot.commits.loaded {
             continue;
         }
-        if page.controller.focused_panel != GitPanel::Commits
+        if page.controller.focused_panel != Panel::Commits
             || !page.controller.selected_commit.is_empty()
         {
             continue;
@@ -174,7 +172,7 @@ fn settle_commit(
     mut pages: Query<
         (
             &GitState,
-            &mut GitPageControllerState,
+            &mut PageControllerState,
             &mut GitCommitResultSequence,
         ),
         Changed<GitState>,
@@ -204,21 +202,21 @@ fn operations(
         (
             &GitState,
             Ref<GitRepositoryRevision>,
-            &mut GitPageControllerState,
+            &mut PageControllerState,
         ),
         ChangedOperationPage,
     >,
 ) {
     for (state, _, mut controller) in &mut pages {
         if state.snapshot.loading {
-            if controller.operations != GitOperationEligibility::default() {
-                controller.operations = GitOperationEligibility::default();
+            if controller.operations != OperationEligibility::default() {
+                controller.operations = OperationEligibility::default();
             }
             continue;
         }
         let Some(repository) = state.snapshot.repository.as_ref() else {
-            if controller.operations != GitOperationEligibility::default() {
-                controller.operations = GitOperationEligibility::default();
+            if controller.operations != OperationEligibility::default() {
+                controller.operations = OperationEligibility::default();
             }
             continue;
         };
@@ -226,7 +224,7 @@ fn operations(
             .files
             .iter()
             .find(|entry| entry.path_bytes == controller.selected_path_bytes);
-        let branch = if controller.selected_branch_collection == GitBranchCollection::Local
+        let branch = if controller.selected_branch_collection == BranchCollection::Local
             && state.snapshot.local_branches.loaded
         {
             repository
@@ -253,7 +251,7 @@ fn operations(
         );
         let branch_selected = branch.is_some();
         let branch_mutable = branch.is_some_and(|branch| !branch.current);
-        let next = GitOperationEligibility {
+        let next = OperationEligibility {
             stage_all: true,
             stash: !repository.files.is_empty(),
             amend: staged && !repository.commits.is_empty(),
@@ -283,12 +281,8 @@ fn operations(
 
 fn sync_url(
     mut pages: Query<
-        (
-            &GitState,
-            &GitPageControllerState,
-            &mut vmux_ecs::PageMetadata,
-        ),
-        Changed<GitPageControllerState>,
+        (&GitState, &PageControllerState, &mut vmux_ecs::PageMetadata),
+        Changed<PageControllerState>,
     >,
     routes: Query<&crate::RouteCodec>,
 ) {
@@ -301,10 +295,10 @@ fn sync_url(
             continue;
         };
         let selection = match controller.focused_panel {
-            GitPanel::Branches => Some(controller.selected_branch.as_str()),
-            GitPanel::Commits => Some(controller.selected_commit.as_str()),
-            GitPanel::Stash => Some(controller.selected_stash.as_str()),
-            GitPanel::Files => None,
+            Panel::Branches => Some(controller.selected_branch.as_str()),
+            Panel::Commits => Some(controller.selected_commit.as_str()),
+            Panel::Stash => Some(controller.selected_stash.as_str()),
+            Panel::Files => None,
         };
         let Some(url) = crate::BuiltRoute::from((
             routes,

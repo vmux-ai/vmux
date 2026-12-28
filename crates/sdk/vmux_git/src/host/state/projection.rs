@@ -7,12 +7,12 @@ use vmux_ecs::{UiEvent, UiPlugin};
 use vmux_path::PathIdentity;
 
 use crate::event::{
-    GitDiffRevealRequest, GitDiffRow, GitDiffViewport, GitRepositoryRequest, GitRepositorySnapshot,
+    DiffRevealRequest, GitDiffRow, GitDiffViewport, RepositoryRequest, RepositorySnapshot,
 };
 pub(in crate::host) use crate::file_git::GitDiffRevealRanges;
 use crate::state::{
-    CheckedOutBranch, GitDiffRowsPatch, GitDirectoryState, GitPageControllerState, GitPageSnapshot,
-    GitUiState, RepositoryName, RepositoryPath,
+    CheckedOutBranch, DiffRowsPatch, DirectoryState, PageControllerState, PageSnapshot,
+    RepositoryName, RepositoryPath, RepositoryUiState,
 };
 
 use super::super::controller::{
@@ -37,7 +37,7 @@ pub(super) struct ProjectionPlugin;
 
 impl Plugin for ProjectionPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(UiPlugin::events::<GitRepositoryRequest>())
+        app.add_plugins(UiPlugin::events::<RepositoryRequest>())
             .add_observer(page_ready)
             .add_observer(repository_request)
             .add_systems(
@@ -70,7 +70,7 @@ impl
         &GitDiffRevealRanges,
         Option<&GitDiffViewport>,
         &[GitDiffRow],
-        &GitDiffRevealRequest,
+        &DiffRevealRequest,
     )> for GitDiffRevealRanges
 {
     type Error = ();
@@ -80,7 +80,7 @@ impl
             &GitDiffRevealRanges,
             Option<&GitDiffViewport>,
             &[GitDiffRow],
-            &GitDiffRevealRequest,
+            &DiffRevealRequest,
         ),
     ) -> Result<Self, Self::Error> {
         let viewport = viewport.ok_or(())?;
@@ -131,8 +131,8 @@ pub(in crate::host) struct GitDiffProjectionState {
     revealed: Vec<(usize, usize)>,
 }
 
-impl From<(&GitPageSnapshot, &[(usize, usize)])> for GitDiffProjectionState {
-    fn from((snapshot, revealed): (&GitPageSnapshot, &[(usize, usize)])) -> Self {
+impl From<(&PageSnapshot, &[(usize, usize)])> for GitDiffProjectionState {
+    fn from((snapshot, revealed): (&PageSnapshot, &[(usize, usize)])) -> Self {
         let generation = snapshot
             .diff_viewport
             .as_ref()
@@ -158,7 +158,7 @@ fn project_diff(
         Ref<GitDiffRevealRanges>,
         &mut GitDiffProjectionState,
     )>,
-    mut ui_state: vmux_ecs::UiStateWriter<GitUiState>,
+    mut ui_state: vmux_ecs::UiStateWriter<RepositoryUiState>,
 ) {
     for (entity, mut state, revealed, mut projection) in &mut pages {
         if !state.is_changed() && !revealed.is_changed() {
@@ -171,12 +171,12 @@ fn project_diff(
         state
             .bypass_change_detection()
             .snapshot
-            .project_diff_rows(&revealed.0, GitPageSnapshot::DIFF_CONTEXT_LINES);
+            .project_diff_rows(&revealed.0, PageSnapshot::DIFF_CONTEXT_LINES);
         *projection = next;
         if let Some(viewport) = state.snapshot.diff_viewport.as_ref() {
             ui_state.push(
                 entity,
-                GitDiffRowsPatch {
+                DiffRowsPatch {
                     generation: viewport.generation,
                     revision: viewport.revision,
                     rows: state.snapshot.diff_rows.clone(),
@@ -202,7 +202,7 @@ fn page_ready(
         return;
     }
     if let Ok(state) = states.get(entity) {
-        commands.trigger(vmux_ecs::UiStateWrite::<GitUiState>::from_event(
+        commands.trigger(vmux_ecs::UiStateWrite::<RepositoryUiState>::from_event(
             entity,
             &state.snapshot,
         ));
@@ -272,7 +272,7 @@ struct RepositoryViews<'w, 's> {
         'w,
         's,
         (
-            &'static mut GitPageControllerState,
+            &'static mut PageControllerState,
             &'static mut PendingBranchCheckout,
             &'static mut GitCommitResultSequence,
             &'static mut GitDiffRevealRanges,
@@ -285,7 +285,7 @@ struct RepositoryViews<'w, 's> {
 }
 
 impl RepositoryViews<'_, '_> {
-    fn cached(&self, path: &Path) -> Option<GitRepositorySnapshot> {
+    fn cached(&self, path: &Path) -> Option<RepositorySnapshot> {
         let requested = PathBuf::from(PathIdentity::lexical(path));
         let mut latest = None;
         for alias in &self.aliases {
@@ -323,7 +323,7 @@ impl RepositoryViews<'_, '_> {
 }
 
 fn repository_request(
-    trigger: On<UiEvent<GitRepositoryRequest>>,
+    trigger: On<UiEvent<RepositoryRequest>>,
     mut views: RepositoryViews,
     watch: Option<NonSendMut<GitWatch>>,
     mut states: GitStates,
@@ -346,7 +346,7 @@ fn repository_request(
         views.selections.get_mut(webview)
     {
         let previous_panel = controller.focused_panel;
-        *controller = GitPageControllerState::for_repository(request.branch.clone());
+        *controller = PageControllerState::for_repository(request.branch.clone());
         controller.focused_panel = previous_panel;
         let _ = AppliedUrlCommit::from((
             &mut *controller,
@@ -393,28 +393,28 @@ fn publish(
     views: Query<(
         Entity,
         Ref<GitState>,
-        Ref<GitPageControllerState>,
+        Ref<PageControllerState>,
         Ref<GitDirectoryNavigation>,
     )>,
     mut commands: Commands,
 ) {
     for (entity, view, controller, directory) in &views {
         if view.is_changed() {
-            commands.trigger(vmux_ecs::UiStateWrite::<GitUiState>::from_event(
+            commands.trigger(vmux_ecs::UiStateWrite::<RepositoryUiState>::from_event(
                 entity,
                 &view.snapshot,
             ));
         }
         if controller.is_changed() {
-            commands.trigger(vmux_ecs::UiStateWrite::<GitUiState>::from_event(
+            commands.trigger(vmux_ecs::UiStateWrite::<RepositoryUiState>::from_event(
                 entity,
                 &*controller,
             ));
         }
         if directory.is_changed() {
-            commands.trigger(vmux_ecs::UiStateWrite::<GitUiState>::from_event(
+            commands.trigger(vmux_ecs::UiStateWrite::<RepositoryUiState>::from_event(
                 entity,
-                &GitDirectoryState::from(&*directory),
+                &DirectoryState::from(&*directory),
             ));
         }
     }

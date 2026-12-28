@@ -12,7 +12,7 @@ use super::branch_highlight::BranchCheckout;
 use super::diff_spool::DiffSpool;
 use super::review_diff::{DiffFileContent, DiffSource, ReviewDiffDocument};
 use super::review_index::ContentDiff;
-use super::{GitError, GitRepository, GitRepositoryCmd, RepositoryQuery};
+use super::{GitError, GitRepositoryCmd, Repository, RepositoryQuery};
 
 impl ReviewDiffDocument {
     pub(super) fn window(
@@ -98,7 +98,7 @@ impl RepositoryDiff<'_> {
     pub fn file_lines(self, file: &Path) -> Result<Vec<DiffLine>, GitError> {
         let source = ReviewWindow(self.0).file_source(file)?;
         source
-            .window(&GitRepository::at(self.0), 0, u32::MAX)
+            .window(&Repository::at(self.0), 0, u32::MAX)
             .map(|(_, lines)| lines)
     }
 
@@ -109,21 +109,21 @@ impl RepositoryDiff<'_> {
     ) -> Result<Vec<DiffLine>, GitError> {
         let source = ContentDiff(self.0).source_with_content(file, content)?;
         source
-            .window(&GitRepository::at(self.0), 0, u32::MAX)
+            .window(&Repository::at(self.0), 0, u32::MAX)
             .map(|(_, lines)| lines)
     }
 
     pub fn commit_lines(self, reference: &str) -> Result<Vec<DiffLine>, GitError> {
         let source = ReviewWindow(self.0).commit_source(reference)?;
         source
-            .window(&GitRepository::at(self.0), 0, u32::MAX)
+            .window(&Repository::at(self.0), 0, u32::MAX)
             .map(|(_, lines)| lines)
     }
 
     pub fn stash_lines(self, reference: &str) -> Result<Vec<DiffLine>, GitError> {
         let source = ReviewWindow(self.0).stash_source(reference)?;
         source
-            .window(&GitRepository::at(self.0), 0, u32::MAX)
+            .window(&Repository::at(self.0), 0, u32::MAX)
             .map(|(_, lines)| lines)
     }
 }

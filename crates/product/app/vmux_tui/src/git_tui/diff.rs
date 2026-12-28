@@ -4,13 +4,13 @@ use dioxus::prelude::*;
 use vmux_ui::hooks::send;
 use vmux_ui::tui::prelude::*;
 
-use vmux_git::event::{DiffKind, DiffLine, GitDiffNextRequest, GitHunkRequest};
-use vmux_git::state::GitPanel;
-use vmux_git::ui::state::GitPageState;
+use vmux_git::event::{DiffKind, DiffLine, DiffNextRequest, HunkRequest};
+use vmux_git::state::Panel;
+use vmux_git::ui::state::PageState;
 
 #[component]
 pub(super) fn DiffPane() -> Element {
-    let state = use_context::<GitPageState>();
+    let state = use_context::<PageState>();
     let viewport = state.diff.viewport.read().clone();
     let loading = *state.diff.loading.read();
     let controller = state.controller.read();
@@ -22,7 +22,7 @@ pub(super) fn DiffPane() -> Element {
         .unwrap_or_default();
     let selected_path = controller.selected_abs_path.clone();
     let selected_bytes = controller.selected_path_bytes.clone();
-    let editable_hunks = controller.focused_panel == GitPanel::Files && !selected_path.is_empty();
+    let editable_hunks = controller.focused_panel == Panel::Files && !selected_path.is_empty();
     let mut scroll = use_signal(|| (0u64, 0usize));
 
     if loading && viewport.is_none() {
@@ -85,7 +85,7 @@ pub(super) fn DiffPane() -> Element {
                     let next = (current + 3).min(total.saturating_sub(1));
                     scroll.set((generation, next));
                     if has_more && next + 10 >= total {
-                        let _ = send(&GitDiffNextRequest { generation, revision });
+                        let _ = send(&DiffNextRequest { generation, revision });
                     }
                 } else {
                     scroll.set((generation, current.saturating_sub(3)));
@@ -202,7 +202,7 @@ fn HunkControls(repo_root: String, path: String, path_bytes: Vec<u8>, hunk: u32)
             View {
                 on_mouse: move |mouse: TuiMouseEvent| {
                     if matches!(mouse.kind, TuiMouseKind::Down(TuiMouseButton::Left)) {
-                        let _ = send(&GitHunkRequest {
+                        let _ = send(&HunkRequest {
                             repo_root: accept_root.clone(),
                             path: accept_path.clone(),
                             path_bytes: accept_bytes.clone(),
@@ -216,7 +216,7 @@ fn HunkControls(repo_root: String, path: String, path_bytes: Vec<u8>, hunk: u32)
             View {
                 on_mouse: move |mouse: TuiMouseEvent| {
                     if matches!(mouse.kind, TuiMouseKind::Down(TuiMouseButton::Left)) {
-                        let _ = send(&GitHunkRequest {
+                        let _ = send(&HunkRequest {
                             repo_root: repo_root.clone(),
                             path: path.clone(),
                             path_bytes: path_bytes.clone(),
