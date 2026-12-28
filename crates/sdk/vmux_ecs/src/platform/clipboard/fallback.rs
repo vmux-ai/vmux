@@ -1,41 +1,56 @@
 use tracing::warn;
 
-use super::ClipboardPlatform;
+use super::{
+    ClipboardHasImage, ClipboardHtmlRead, ClipboardHtmlWrite, ClipboardImageFilePath,
+    ClipboardImagePng, ClipboardImageTiff, ClipboardQuery, ClipboardTextRead, ClipboardTextWrite,
+};
 
-pub(crate) struct Host;
-
-impl ClipboardPlatform for Host {
-    fn write_blocking(_text: &str) -> bool {
+impl From<&str> for ClipboardTextWrite {
+    fn from(_text: &str) -> Self {
         warn!("clipboard write not implemented on this platform");
-        false
+        Self(false)
     }
+}
 
-    fn read_text() -> Option<String> {
-        None
+impl From<ClipboardQuery> for ClipboardTextRead {
+    fn from(_: ClipboardQuery) -> Self {
+        Self(None)
     }
+}
 
-    fn write_html_blocking(_html: &str) -> bool {
+impl From<&str> for ClipboardHtmlWrite {
+    fn from(_html: &str) -> Self {
         warn!("clipboard html write not implemented on this platform");
-        false
+        Self(false)
     }
+}
 
-    fn read_html() -> Option<String> {
-        None
+impl From<ClipboardQuery> for ClipboardHtmlRead {
+    fn from(_: ClipboardQuery) -> Self {
+        Self(None)
     }
+}
 
-    fn has_image() -> bool {
-        false
+impl From<ClipboardQuery> for ClipboardHasImage {
+    fn from(_: ClipboardQuery) -> Self {
+        Self(false)
     }
+}
 
-    fn read_image_png() -> Option<Vec<u8>> {
-        None
+impl From<ClipboardQuery> for ClipboardImagePng {
+    fn from(_: ClipboardQuery) -> Self {
+        Self(None)
     }
+}
 
-    fn read_image_tiff() -> Option<Vec<u8>> {
-        None
+impl From<ClipboardQuery> for ClipboardImageTiff {
+    fn from(_: ClipboardQuery) -> Self {
+        Self(None)
     }
+}
 
-    fn image_file_path() -> Option<String> {
-        None
+impl From<ClipboardQuery> for ClipboardImageFilePath {
+    fn from(_: ClipboardQuery) -> Self {
+        Self(None)
     }
 }

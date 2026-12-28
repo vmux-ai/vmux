@@ -9,7 +9,9 @@ use bevy_ecs::prelude::Component;
 use url::Url;
 use vmux_ecs::time::Clock;
 
-use crate::platform::{McpPlatform, Platform};
+use crate::platform::{
+    BoundOauthCallback, OauthCallbackBind, OauthCallbackExchange, OauthCallbackOutcome,
+};
 
 const MAX_REQUEST_LINE_BYTES: u64 = 16 * 1024;
 const READ_TIMEOUT: Duration = Duration::from_secs(5);
@@ -46,16 +48,17 @@ impl From<OauthCallback> for OauthCallbackPoller {
 
 impl OauthCallbackPoller {
     pub(crate) fn bind() -> Result<OauthCallback, String> {
-        let (listener, redirect) = Platform::bind_oauth_callback()?;
+        let BoundOauthCallback(listener, redirect) =
+            BoundOauthCallback::try_from(OauthCallbackBind(()))?;
         Ok(OauthCallback { listener, redirect })
     }
 
     pub(crate) fn receive_once(&self, expected_state: &str) -> Result<Option<String>, String> {
-        Platform::handle_oauth_callback(
-            &self.callback.listener,
-            READ_TIMEOUT,
-            MAX_REQUEST_LINE_BYTES,
-            |request| {
+        let outcome = OauthCallbackOutcome::try_from(OauthCallbackExchange {
+            listener: &self.callback.listener,
+            read_timeout: READ_TIMEOUT,
+            max_bytes: MAX_REQUEST_LINE_BYTES,
+            handle: |request: &str| {
                 let bad = b"HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n".as_slice();
                 let Some(target) = request
                     .lines()
@@ -84,7 +87,8 @@ impl OauthCallbackPoller {
                 };
                 (result.map(Some), response)
             },
-        )
+        })?;
+        Ok(outcome.0)
     }
 
     pub(crate) fn wait(self, expected_state: &str) -> Result<String, String> {

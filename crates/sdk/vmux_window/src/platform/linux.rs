@@ -2,44 +2,38 @@
 use std::env;
 #[cfg(all(target_os = "linux", feature = "native"))]
 use std::fs::OpenOptions;
-#[cfg(all(target_os = "linux", feature = "shutdown-signal"))]
-use std::future::Future;
 #[cfg(all(target_os = "linux", feature = "native"))]
 use std::io::Read;
 #[cfg(all(target_os = "linux", feature = "native"))]
 use std::os::unix::fs::OpenOptionsExt;
-#[cfg(all(target_os = "linux", any(feature = "native", feature = "relaunch")))]
-use std::path::Path;
 #[cfg(all(target_os = "linux", feature = "native"))]
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
-#[cfg(all(target_os = "linux", feature = "native"))]
+#[cfg(all(target_os = "linux", feature = "native", feature = "menu-native"))]
 use bevy_ecs::entity::Entity;
 #[cfg(all(target_os = "linux", feature = "native"))]
 use bevy_winit::WINIT_WINDOWS;
-#[cfg(all(target_os = "linux", feature = "shutdown-signal"))]
-use vmux_ecs::channel::MessageSender;
-#[cfg(all(target_os = "linux", feature = "notify"))]
-use vmux_ecs::notify::OsNotify;
+#[cfg(all(target_os = "linux", feature = "native"))]
+use vmux_path::UserHome;
 
-#[cfg(all(
-    target_os = "linux",
-    any(
-        feature = "native",
-        feature = "notify",
-        feature = "relaunch",
-        feature = "shutdown-signal",
-    )
-))]
-use super::WindowPlatform;
+#[cfg(all(target_os = "linux", any(feature = "native", feature = "notify")))]
+use super::PlatformQuery;
+#[cfg(all(target_os = "linux", feature = "native"))]
+use super::WindowBackdropApply;
 #[cfg(all(target_os = "linux", feature = "relaunch"))]
 use super::unix::UnixRelaunch;
 #[cfg(all(target_os = "linux", feature = "shutdown-signal"))]
 use super::unix::UnixShutdownSignal;
-#[cfg(all(target_os = "linux", feature = "native"))]
-use crate::backdrop::{BackdropEnvConfig, BackdropOutcome, SystemAppearance, WindowBackdropConfig};
+#[cfg(all(target_os = "linux", feature = "native", feature = "menu-native"))]
+use super::{NativeMenuWindowHandle, NeedsNativeMenuWindow};
+#[cfg(all(target_os = "linux", feature = "notify"))]
+use super::{NotificationAuthRequested, NotificationBatch, PostedNotifications};
+#[cfg(all(target_os = "linux", feature = "relaunch"))]
+use super::{RelaunchRequest, SpawnedRelaunch};
 #[cfg(all(target_os = "linux", feature = "shutdown-signal"))]
-use crate::shutdown_signal::ShutdownRequested;
+use super::{ShutdownSignalFuture, ShutdownSignalRequest};
+#[cfg(all(target_os = "linux", feature = "native"))]
+use crate::backdrop::{BackdropEnvConfig, BackdropOutcome, SystemAppearance};
 #[cfg(all(target_os = "linux", feature = "native"))]
 use appearance::{GtkSettingsIni, KdeGlobalsIni};
 #[cfg(all(target_os = "linux", feature = "native"))]
@@ -111,74 +105,76 @@ impl<'a> From<&'a BackdropEnvConfig> for LinuxEnvSnapshot<'a> {
     }
 }
 
-#[cfg(all(
-    target_os = "linux",
-    any(
-        feature = "native",
-        feature = "notify",
-        feature = "relaunch",
-        feature = "shutdown-signal",
-    )
-))]
-pub(crate) struct Platform;
-
-#[cfg(all(
-    target_os = "linux",
-    any(
-        feature = "native",
-        feature = "notify",
-        feature = "relaunch",
-        feature = "shutdown-signal",
-    )
-))]
-impl WindowPlatform for Platform {
-    #[cfg(feature = "notify")]
-    fn request_notification_auth() {}
-
-    #[cfg(feature = "notify")]
-    fn post_notifications(events: &[OsNotify], mut next_id: impl FnMut() -> String) {
-        for _ in events {
-            let _ = next_id();
-        }
+#[cfg(all(target_os = "linux", feature = "notify"))]
+impl From<PlatformQuery> for NotificationAuthRequested {
+    fn from(_: PlatformQuery) -> Self {
+        Self(())
     }
+}
 
-    #[cfg(feature = "relaunch")]
-    fn spawn_relaunch(
-        exe: &Path,
-        profile: &str,
-        data_dir: Option<&str>,
-        dyld_library_path: Option<&str>,
-    ) -> Result<(), String> {
+#[cfg(all(target_os = "linux", feature = "notify"))]
+impl<F> From<NotificationBatch<'_, F>> for PostedNotifications
+where
+    F: FnMut() -> String,
+{
+    fn from(mut batch: NotificationBatch<'_, F>) -> Self {
+        for _ in batch.events {
+            let _ = (batch.next_id)();
+        }
+        Self(())
+    }
+}
+
+#[cfg(all(target_os = "linux", feature = "relaunch"))]
+impl TryFrom<RelaunchRequest<'_>> for SpawnedRelaunch {
+    type Error = String;
+
+    fn try_from(request: RelaunchRequest<'_>) -> Result<Self, Self::Error> {
         UnixRelaunch {
-            exe,
-            profile,
-            data_dir,
-            dyld_library_path,
+            exe: request.exe,
+            profile: request.profile,
+            data_dir: request.data_dir,
+            dyld_library_path: request.dyld_library_path,
         }
-        .spawn()
+        .spawn()?;
+        Ok(Self(()))
     }
+}
 
-    #[cfg(feature = "shutdown-signal")]
-    fn run_shutdown_signal_loop(
-        sender: MessageSender<ShutdownRequested>,
-        wake: impl FnOnce() + Send,
-    ) -> impl Future<Output = ()> + Send {
-        UnixShutdownSignal { sender, wake }.run()
+#[cfg(all(target_os = "linux", feature = "shutdown-signal"))]
+impl<F> From<ShutdownSignalRequest<F>> for ShutdownSignalFuture
+where
+    F: FnOnce() + Send + 'static,
+{
+    fn from(request: ShutdownSignalRequest<F>) -> Self {
+        Self(Box::pin(
+            UnixShutdownSignal {
+                sender: request.sender,
+                wake: request.wake,
+            }
+            .run(),
+        ))
     }
+}
 
-    #[cfg(all(feature = "native", feature = "menu-native"))]
-    fn needs_native_menu_window() -> bool {
-        false
+#[cfg(all(target_os = "linux", feature = "native", feature = "menu-native"))]
+impl From<PlatformQuery> for NeedsNativeMenuWindow {
+    fn from(_: PlatformQuery) -> Self {
+        Self(false)
     }
+}
 
-    #[cfg(all(feature = "native", feature = "menu-native"))]
-    fn native_menu_window_handle(_window_entity: Entity) -> Option<isize> {
-        None
+#[cfg(all(target_os = "linux", feature = "native", feature = "menu-native"))]
+impl From<Entity> for NativeMenuWindowHandle {
+    fn from(_window_entity: Entity) -> Self {
+        Self(None)
     }
+}
 
-    #[cfg(feature = "native")]
-    fn read_backdrop_env() -> BackdropEnvConfig {
-        let mut config = BackdropEnvConfig::default();
+#[cfg(all(target_os = "linux", feature = "native"))]
+impl From<PlatformQuery> for BackdropEnvConfig {
+    fn from(_: PlatformQuery) -> Self {
+        let mut config = Self::default();
         let mut xdg_config_home = None;
         for (key, value) in env::vars() {
             match key.as_str() {
@@ -201,9 +197,8 @@ impl WindowPlatform for Platform {
                 _ => {}
             }
         }
-        let config_dir = xdg_config_home.or_else(|| {
-            vmux_path::UserHome::current().map(|home| PathBuf::from(home).join(".config"))
-        });
+        let config_dir = xdg_config_home
+            .or_else(|| UserHome::current().map(|home| PathBuf::from(home).join(".config")));
         config.config_appearance = config_dir.map_or(SystemAppearance::Unknown, |dir| {
             let gtk_path = dir.join("gtk-3.0").join("settings.ini");
             let gtk_appearance = LinuxConfigFile(&gtk_path)
@@ -223,32 +218,32 @@ impl WindowPlatform for Platform {
         });
         config
     }
+}
 
-    #[cfg(feature = "native")]
-    fn detect_system_appearance(env: &BackdropEnvConfig) -> SystemAppearance {
+#[cfg(all(target_os = "linux", feature = "native"))]
+impl From<&BackdropEnvConfig> for SystemAppearance {
+    fn from(env: &BackdropEnvConfig) -> Self {
         let snapshot = LinuxEnvSnapshot::from(env);
-        let env_appearance = SystemAppearance::from(&snapshot);
-        if env_appearance != SystemAppearance::Unknown {
+        let env_appearance = Self::from(&snapshot);
+        if env_appearance != Self::Unknown {
             env_appearance
         } else {
             env.config_appearance
         }
     }
+}
 
-    #[cfg(feature = "native")]
-    fn apply_window_backdrop(
-        window_entity: Entity,
-        config: WindowBackdropConfig,
-        env: &BackdropEnvConfig,
-    ) -> BackdropOutcome {
+#[cfg(all(target_os = "linux", feature = "native"))]
+impl From<WindowBackdropApply<'_>> for BackdropOutcome {
+    fn from(request: WindowBackdropApply<'_>) -> Self {
         let plan = LinuxBackdropPlan::from(LinuxBackdropInput {
-            config,
-            env: LinuxEnvSnapshot::from(env),
-            config_appearance: env.config_appearance,
+            config: request.config,
+            env: LinuxEnvSnapshot::from(request.env),
+            config_appearance: request.env.config_appearance,
         });
         WINIT_WINDOWS.with_borrow(|windows| {
-            let Some(window) = windows.get_window(window_entity) else {
-                return BackdropOutcome::Unsupported;
+            let Some(window) = windows.get_window(request.window_entity) else {
+                return Self::Unsupported;
             };
             window.set_transparent(plan.transparent_surface);
             window.set_blur(plan.blur_region_requested);

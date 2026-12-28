@@ -1,21 +1,22 @@
-#[cfg(target_os = "linux")]
-use std::env;
-#[cfg(target_os = "linux")]
-use std::ffi::OsStr;
-#[cfg(target_os = "linux")]
-use std::io::{ErrorKind, Write};
 use std::path::Path;
 #[cfg(target_os = "linux")]
-use std::path::PathBuf;
-#[cfg(target_os = "linux")]
-use std::process::{Command, Stdio};
+use std::{
+    env,
+    ffi::OsStr,
+    io::{ErrorKind, Write},
+    path::PathBuf,
+    process::{Command, Stdio},
+};
 
 #[cfg(target_os = "linux")]
 use tracing::{debug, warn};
 
 use super::Clipboard;
 #[cfg(target_os = "linux")]
-use super::ClipboardPlatform;
+use super::{
+    ClipboardHasImage, ClipboardHtmlRead, ClipboardHtmlWrite, ClipboardImageFilePath,
+    ClipboardImagePng, ClipboardImageTiff, ClipboardQuery, ClipboardTextRead, ClipboardTextWrite,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum DisplaySession {
@@ -301,21 +302,11 @@ pub(super) struct CommandPlan {
 }
 
 impl CommandPlan {
-    pub(super) fn from_env(
-        env: SessionEnv<'_>,
-        tools: AvailableTools,
-        operation: ClipboardOperation,
-    ) -> Self {
+    pub(super) fn from_env(env: SessionEnv<'_>, tools: AvailableTools, operation: Op) -> Self {
         let session = DisplaySession::from(env);
         let mut commands = Vec::new();
-        let is_write = matches!(
-            operation,
-            ClipboardOperation::WriteText | ClipboardOperation::WriteHtml
-        );
-        let is_text = matches!(
-            operation,
-            ClipboardOperation::WriteText | ClipboardOperation::ReadText
-        );
+        let is_write = matches!(operation, Op::WriteText | Op::WriteHtml);
+        let is_text = matches!(operation, Op::WriteText | Op::ReadText);
         let allow_wayland = matches!(
             session,
             DisplaySession::Wayland | DisplaySession::WaylandWithX11
@@ -326,13 +317,13 @@ impl CommandPlan {
         );
 
         if allow_wayland && ((is_write && tools.wl_copy) || (!is_write && tools.wl_paste)) {
-            ClipboardTool::WlClipboard.push_specs(operation, &mut commands);
+            WL.push_specs(operation, &mut commands);
         }
         if allow_x11 && tools.xclip {
-            ClipboardTool::Xclip.push_specs(operation, &mut commands);
+            XC.push_specs(operation, &mut commands);
         }
         if allow_x11 && tools.xsel && is_text {
-            ClipboardTool::Xsel.push_specs(operation, &mut commands);
+            XS.push_specs(operation, &mut commands);
         }
 
         let diagnostic = commands.is_empty().then_some(match (session, is_text) {
@@ -472,49 +463,82 @@ impl TryFrom<&str> for UriListImagePath {
 }
 
 #[cfg(target_os = "linux")]
-pub(crate) struct Host;
+impl From<&str> for ClipboardTextWrite {
+    fn from(text: &str) -> Self {
+        Self(CommandPlan::detect(Op::WriteText).write_bytes(text.as_bytes()))
+    }
+}
 
 #[cfg(target_os = "linux")]
-impl ClipboardPlatform for Host {
-    fn write_blocking(text: &str) -> bool {
-        CommandPlan::detect(ClipboardOperation::WriteText).write_bytes(text.as_bytes())
+impl From<ClipboardQuery> for ClipboardTextRead {
+    fn from(_: ClipboardQuery) -> Self {
+        Self(
+            CommandPlan::detect(Op::ReadText)
+                .read_bytes()
+                .map(|bytes| String::from_utf8_lossy(&bytes).into_owned()),
+        )
     }
+}
 
-    fn read_text() -> Option<String> {
-        let bytes = CommandPlan::detect(ClipboardOperation::ReadText).read_bytes()?;
-        Some(String::from_utf8_lossy(&bytes).into_owned())
+#[cfg(target_os = "linux")]
+impl From<&str> for ClipboardHtmlWrite {
+    fn from(html: &str) -> Self {
+        Self(CommandPlan::detect(Op::WriteHtml).write_bytes(html.as_bytes()))
     }
+}
 
-    fn write_html_blocking(html: &str) -> bool {
-        CommandPlan::detect(ClipboardOperation::WriteHtml).write_bytes(html.as_bytes())
+#[cfg(target_os = "linux")]
+impl From<ClipboardQuery> for ClipboardHtmlRead {
+    fn from(_: ClipboardQuery) -> Self {
+        Self(
+            CommandPlan::detect(Op::ReadHtml)
+                .read_bytes()
+                .map(|bytes| String::from_utf8_lossy(&bytes).into_owned()),
+        )
     }
+}
 
-    fn read_html() -> Option<String> {
-        let bytes = CommandPlan::detect(ClipboardOperation::ReadHtml).read_bytes()?;
-        Some(String::from_utf8_lossy(&bytes).into_owned())
+#[cfg(target_os = "linux")]
+impl From<ClipboardQuery> for ClipboardHasImage {
+    fn from(_: ClipboardQuery) -> Self {
+        Self(
+            CommandPlan::detect(Op::ListTypes)
+                .read_bytes()
+                .is_some_and(|bytes| MimeOfferings::from(bytes).has_mime("image/png")),
+        )
     }
+}
 
-    fn has_image() -> bool {
-        CommandPlan::detect(ClipboardOperation::ListTypes)
-            .read_bytes()
-            .is_some_and(|bytes| MimeOfferings::from(bytes).has_mime("image/png"))
+#[cfg(target_os = "linux")]
+impl From<ClipboardQuery> for ClipboardImagePng {
+    fn from(_: ClipboardQuery) -> Self {
+        Self(
+            CommandPlan::detect(Op::ReadImagePng)
+                .read_bytes()
+                .filter(|bytes| !bytes.is_empty()),
+        )
     }
+}
 
-    fn read_image_png() -> Option<Vec<u8>> {
-        let bytes = CommandPlan::detect(ClipboardOperation::ReadImagePng).read_bytes()?;
-        (!bytes.is_empty()).then_some(bytes)
+#[cfg(target_os = "linux")]
+impl From<ClipboardQuery> for ClipboardImageTiff {
+    fn from(_: ClipboardQuery) -> Self {
+        Self(None)
     }
+}
 
-    fn read_image_tiff() -> Option<Vec<u8>> {
-        None
-    }
-
-    fn image_file_path() -> Option<String> {
-        let bytes = CommandPlan::detect(ClipboardOperation::ReadUriList).read_bytes()?;
-        let text = String::from_utf8_lossy(&bytes);
-        UriListImagePath::try_from(text.as_ref())
-            .ok()
-            .map(|path| path.0)
+#[cfg(target_os = "linux")]
+impl From<ClipboardQuery> for ClipboardImageFilePath {
+    fn from(_: ClipboardQuery) -> Self {
+        Self(
+            CommandPlan::detect(Op::ReadUriList)
+                .read_bytes()
+                .and_then(|bytes| {
+                    UriListImagePath::try_from(String::from_utf8_lossy(&bytes).as_ref())
+                        .ok()
+                        .map(|path| path.0)
+                }),
+        )
     }
 }
 

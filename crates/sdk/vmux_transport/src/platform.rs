@@ -1,15 +1,6 @@
 use std::future::Future;
 use std::io;
-use std::path::Path;
-
-#[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
-pub(crate) use fallback::Host;
-#[cfg(target_os = "linux")]
-pub(crate) use linux::Host;
-#[cfg(target_os = "macos")]
-pub(crate) use macos::Host;
-#[cfg(target_os = "windows")]
-pub(crate) use windows::Host;
+use std::pin::Pin;
 
 use crate::local_endpoint::PeerCredentials;
 
@@ -45,18 +36,23 @@ pub(crate) type LocalReadHalf = tokio::io::ReadHalf<tokio::io::DuplexStream>;
 #[cfg(not(any(unix, target_os = "windows")))]
 pub(crate) type LocalWriteHalf = tokio::io::WriteHalf<tokio::io::DuplexStream>;
 
-pub(crate) trait TransportPlatform {
-    fn code_requirement(path: &Path) -> io::Result<String>;
+#[derive(Clone, Copy)]
+pub(crate) struct PlatformQuery(pub(crate) ());
 
-    fn verify_peer_code(stream: &LocalStream, requirement: &str) -> io::Result<bool>;
+pub(crate) struct CodeRequirementText(pub(crate) String);
 
-    fn current_euid() -> Option<u32>;
+#[derive(Clone, Copy)]
+pub(crate) struct PeerCodeVerification(pub(crate) bool);
 
-    fn host_name() -> Option<String>;
+#[derive(Clone, Copy)]
+pub(crate) struct CurrentEuid(pub(crate) Option<u32>);
 
-    fn connect_socket(path: &Path) -> impl Future<Output = io::Result<LocalStream>> + Send;
+pub(crate) struct LocalHostName(pub(crate) Option<String>);
 
-    fn split_socket(stream: LocalStream) -> (LocalReadHalf, LocalWriteHalf);
+pub(crate) struct SocketConnectFuture(
+    pub(crate) Pin<Box<dyn Future<Output = io::Result<LocalStream>> + Send>>,
+);
 
-    fn peer_cred(stream: &LocalStream) -> io::Result<PeerCredentials>;
-}
+pub(crate) struct SplitLocalSocket(pub(crate) LocalReadHalf, pub(crate) LocalWriteHalf);
+
+pub(crate) struct LocalPeerCredentials(pub(crate) PeerCredentials);

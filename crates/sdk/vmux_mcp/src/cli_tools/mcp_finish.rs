@@ -6,7 +6,7 @@ use super::{
     McpCliTarget, Stage, WaitingMcpAuth, WaitingMcpDoctor, WaitingMcpList, WaitingMcpMutation,
     WaitingMcpSync, WaitingMcpTrust,
 };
-use crate::platform::{McpPlatform, Platform};
+use crate::platform::OpenedExternalUrl;
 
 pub(super) struct McpFinishPlugin;
 
@@ -134,7 +134,7 @@ fn complete_auth(
             .and_then(|flow| {
                 flow.authorize_resolved(&servers.0, &auth.id, |authorize_url| {
                     println!("Open to authenticate {}: {authorize_url}", auth.id);
-                    let _ = Platform::open_external_url(authorize_url);
+                    let _ = OpenedExternalUrl::try_from(authorize_url);
                     Ok(())
                 })
             })

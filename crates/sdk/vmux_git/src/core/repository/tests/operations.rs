@@ -4,17 +4,29 @@ use std::ffi::OsString;
 use std::fs::{FileTimes, OpenOptions};
 #[cfg(target_os = "linux")]
 use std::os::unix::ffi::OsStringExt;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
 use crate::core::worktree::CheckoutInfo;
 use crate::event::{DiffKind, FileStatus, GitBranchEntry};
 
-#[cfg(target_os = "linux")]
-use super::super::RequestPath;
 use super::super::{
-    GitCommand, GitRepository, RepositoryDiff, RepositoryQuery, RepositorySnapshot, ReviewWindow,
-    WorkingTreeOperations, test_repo,
+    GitCommand, GitRepository, RepositoryDiff, RepositoryQuery, RepositorySnapshot, RequestPath,
+    ReviewWindow, WorkingTreeOperations, test_repo,
 };
+
+#[test]
+fn request_path_resolves_display_fallback_and_raw_bytes() {
+    let root = Path::new("/tmp/repo");
+    assert_eq!(
+        RequestPath::new("src/lib.rs", &[]).resolve(root),
+        PathBuf::from("src/lib.rs")
+    );
+    assert_eq!(
+        RequestPath::new("ignored", b"src/main.rs").resolve(root),
+        root.join("src/main.rs")
+    );
+}
 
 #[test]
 fn branch_operations_create_and_delete_a_branch() {

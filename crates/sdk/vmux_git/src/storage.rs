@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Arc;
 
-use crate::platform::{GitPlatform, Host};
+use crate::platform::{ExclusiveLockAttempt, RegularReadFlags};
 
 pub(crate) struct LocalCommand(Command);
 
@@ -27,7 +27,7 @@ impl TryFrom<(&Path, usize)> for CheckoutRegularFile {
         }
         let mut options = OpenOptions::new();
         options.read(true);
-        Host::apply_regular_read_flags(&mut options);
+        let _ = RegularReadFlags::from(&mut options);
         let file = options.open(path).map_err(|error| error.to_string())?;
         let opened = file.metadata().map_err(|error| error.to_string())?;
         if !opened.file_type().is_file() {
@@ -69,7 +69,10 @@ impl CheckoutStorage {
             .truncate(false)
             .open(&target.0)
             .map_err(|error| error.to_string())?;
-        if Host::try_lock_exclusive(&file).map_err(|error| error.to_string())? {
+        if ExclusiveLockAttempt::try_from(&file)
+            .map_err(|error| error.to_string())?
+            .0
+        {
             Ok(Some(Arc::new(file)))
         } else {
             Ok(None)

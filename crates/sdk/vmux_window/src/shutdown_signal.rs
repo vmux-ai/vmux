@@ -3,7 +3,7 @@ use bevy_ecs::prelude::{Commands, Message, MessageReader, MessageWriter, Res, Re
 use vmux_ecs::channel::{AsyncChannelPlugin, MessageSender};
 use vmux_task::{TokioRuntime, TokioRuntimePlugin, TokioTask};
 
-use crate::platform::{Host, WindowPlatform};
+use crate::platform::{ShutdownSignalFuture, ShutdownSignalRequest};
 
 #[derive(Default, Clone, Copy, Debug)]
 pub struct ShutdownSignalPlugin;
@@ -42,18 +42,22 @@ fn install(
     let winit_wake = winit_wake.map(|proxy| (**proxy).clone());
     let job_wake = job_wake.map(|wake| wake.0.clone());
     let sender = sender.clone();
-    let task = TokioTask::spawn(&runtime.handle, async move {
-        Host::run_shutdown_signal_loop(sender, move || {
-            #[cfg(not(target_os = "ios"))]
-            if let Some(wake) = winit_wake {
-                let _ = wake.send_event(bevy_winit::WinitUserEvent::WakeUp);
-            }
-            if let Some(wake) = job_wake {
-                wake.wake_by_ref();
-            }
+    let task = TokioTask::spawn(
+        &runtime.handle,
+        ShutdownSignalFuture::from(ShutdownSignalRequest {
+            sender,
+            wake: move || {
+                #[cfg(not(target_os = "ios"))]
+                if let Some(wake) = winit_wake {
+                    let _ = wake.send_event(bevy_winit::WinitUserEvent::WakeUp);
+                }
+                if let Some(wake) = job_wake {
+                    wake.wake_by_ref();
+                }
+            },
         })
-        .await;
-    });
+        .0,
+    );
     commands.insert_resource(ShutdownSignal { _task: task });
 }
 

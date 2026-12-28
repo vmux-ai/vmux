@@ -1,5 +1,5 @@
 use std::path::Path;
-#[cfg(feature = "ui")]
+#[cfg(any(feature = "ui", test))]
 use std::path::PathBuf;
 
 use crate::core::command::GitCommand;
@@ -12,13 +12,13 @@ use crate::event::{
 use super::catalog::{CatalogPage, RepositorySummary};
 use super::{GitError, GitRepository, RepositoryQuery};
 
-#[cfg(feature = "ui")]
+#[cfg(any(feature = "ui", test))]
 pub(crate) struct RequestPath<'a> {
     display: &'a str,
     bytes: &'a [u8],
 }
 
-#[cfg(feature = "ui")]
+#[cfg(any(feature = "ui", test))]
 impl<'a> RequestPath<'a> {
     pub(crate) fn new(display: &'a str, bytes: &'a [u8]) -> Self {
         Self { display, bytes }

@@ -8,10 +8,6 @@ use crate::support::ast::{
     expr_attrs, has_test_attr, impl_item_attrs, is_platform_path, is_test_only_cfg, item_attrs,
     stmt_attrs, trait_item_attrs,
 };
-use crate::support::ratchet::{
-    assert_set_baseline_not_grown_vs_merge_base, evaluate_set_baseline_growth,
-    parse_sorted_entries, read_baseline_file,
-};
 use crate::support::workspace_index;
 
 const BASELINE_REL_PATH: &str = "crates/sdk/vmux_dx/tests/conventions/trait_policy.baseline";
@@ -74,35 +70,22 @@ fn production_sources_have_zero_non_allowlisted_traits() {
 }
 
 #[test]
-fn platform_trait_bags_do_not_exceed_baseline() {
-    let baseline = parse_sorted_entries(
-        &read_baseline_file(PLATFORM_TRAIT_BAGS_BASELINE_REL_PATH),
-        false,
-        validate_platform_trait_entry,
-    )
-    .expect("valid platform_trait_bags.baseline");
+fn production_sources_have_zero_platform_trait_bags() {
+    let baseline_path = workspace_index()
+        .root()
+        .join(PLATFORM_TRAIT_BAGS_BASELINE_REL_PATH);
+    assert!(
+        !baseline_path.exists(),
+        "{} must remain deleted; platform trait bags are permanently locked at 0 (VMX-1062)",
+        baseline_path.display()
+    );
     let current = collect_workspace_platform_traits();
-    let (added, stale) = evaluate_platform_trait_ratchet(&current, &baseline);
+    let violations: Vec<String> = current.into_iter().collect();
 
     assert!(
-        added.is_empty(),
-        "new production `trait` declarations inside src/platform.rs or src/platform/** are banned; replace `trait *Platform` + `struct Platform;` bags with OS-gated `Platform*Plugin` + private Bevy systems (shrink-only baseline in {PLATFORM_TRAIT_BAGS_BASELINE_REL_PATH}):\n{}",
-        added.join("\n")
-    );
-    assert!(
-        stale.is_empty(),
-        "stale entries in {PLATFORM_TRAIT_BAGS_BASELINE_REL_PATH}; remove deleted/migrated platform traits so the shrink-only baseline strictly shrinks:\n{}",
-        stale.join("\n")
-    );
-}
-
-#[test]
-fn platform_trait_bags_baseline_is_sorted_valid_and_does_not_grow() {
-    assert_set_baseline_not_grown_vs_merge_base(
-        PLATFORM_TRAIT_BAGS_BASELINE_REL_PATH,
-        false,
-        true,
-        validate_platform_trait_entry,
+        violations.is_empty(),
+        "production `trait` declarations inside src/platform.rs or src/platform/** are permanently locked at 0 (VMX-1062); use OS-gated `Platform*Plugin` or `From`/`TryFrom` conversions instead:\n{}",
+        violations.join("\n")
     );
 }
 
@@ -272,7 +255,7 @@ fn trait_policy_allows_metadata_codecs_and_rejects_other_non_platform_traits() {
 }
 
 #[test]
-fn platform_trait_bags_reject_new_platform_traits_flag_stale_entries_and_allow_plugins() {
+fn platform_trait_bags_detect_platform_traits_and_allow_plugins() {
     let new_platform_trait = syn::parse_file(
         r#"
         #[cfg(target_os = "macos")]
@@ -291,41 +274,6 @@ fn platform_trait_bags_reject_new_platform_traits_flag_stale_entries_and_allow_p
     assert_eq!(
         found_new,
         BTreeSet::from(["crates/sdk/vmux_demo/src/platform.rs|FooPlatform".to_string()])
-    );
-
-    let baseline = parse_sorted_entries(
-        "crates/sdk/vmux_demo/src/platform.rs|LegacyPlatform\n",
-        false,
-        validate_platform_trait_entry,
-    )
-    .expect("valid baseline");
-    let (added, stale) = evaluate_platform_trait_ratchet(&found_new, &baseline);
-    assert_eq!(
-        added,
-        vec!["crates/sdk/vmux_demo/src/platform.rs|FooPlatform".to_string()]
-    );
-    assert_eq!(
-        stale,
-        vec!["crates/sdk/vmux_demo/src/platform.rs|LegacyPlatform".to_string()]
-    );
-
-    let shrunk_current = BTreeSet::new();
-    let shrunk_baseline = BTreeSet::new();
-    let (shrunk_added, shrunk_stale) =
-        evaluate_platform_trait_ratchet(&shrunk_current, &shrunk_baseline);
-    assert!(shrunk_added.is_empty());
-    assert!(shrunk_stale.is_empty());
-    assert!(evaluate_set_baseline_growth(&shrunk_baseline, &baseline, true).is_empty());
-
-    let grown_baseline = parse_sorted_entries(
-        "crates/sdk/vmux_demo/src/platform.rs|FooPlatform\ncrates/sdk/vmux_demo/src/platform.rs|LegacyPlatform\n",
-        false,
-        validate_platform_trait_entry,
-    )
-    .expect("valid grown baseline");
-    assert_eq!(
-        evaluate_set_baseline_growth(&grown_baseline, &baseline, true),
-        vec!["crates/sdk/vmux_demo/src/platform.rs|FooPlatform: new baseline entry".to_string()]
     );
 
     let platform_plugin = syn::parse_file(
@@ -408,35 +356,6 @@ fn collect_file_traits(file: &File) -> BTreeSet<String> {
     let mut visitor = TraitDeclVisitor::default();
     visitor.visit_file(file);
     visitor.traits
-}
-
-fn evaluate_platform_trait_ratchet(
-    current: &BTreeSet<String>,
-    baseline: &BTreeSet<String>,
-) -> (Vec<String>, Vec<String>) {
-    let added = current.difference(baseline).cloned().collect();
-    let stale = baseline.difference(current).cloned().collect();
-    (added, stale)
-}
-
-fn validate_platform_trait_entry(entry: &str) -> Result<(), String> {
-    let Some((rel, trait_name)) = entry.split_once('|') else {
-        return Err(format!(
-            "invalid platform trait entry `{entry}` (expected `<rel_path>|<TraitName>`)"
-        ));
-    };
-    if !rel.starts_with("crates/") || !rel.ends_with(".rs") || !is_platform_path(Path::new(rel)) {
-        return Err(format!(
-            "invalid platform trait path `{rel}` (expected `crates/**/src/platform*.rs`)"
-        ));
-    }
-    if trait_name.is_empty()
-        || trait_name.contains('|')
-        || trait_name.chars().any(char::is_whitespace)
-    {
-        return Err(format!("invalid trait name `{trait_name}` in `{entry}`"));
-    }
-    Ok(())
 }
 
 fn is_allowlisted_trait(rel: &str, trait_name: &str) -> bool {

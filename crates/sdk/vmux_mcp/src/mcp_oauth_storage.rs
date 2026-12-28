@@ -6,7 +6,7 @@ use vmux_profile::mcp_credentials::{
 use vmux_profile::safe_storage::{SafeStorageError, SafeStorageName};
 use vmux_profile::{Profile, ProfilePaths};
 
-use crate::platform::{McpPlatform, Platform};
+use crate::platform::ClearedFallbackOauthCredentials;
 
 pub(crate) struct McpOauthStorage {
     profile: Profile,
@@ -65,7 +65,8 @@ impl McpOauthStorage {
     ) -> Result<(), String> {
         match self.storage.store(server_id, credentials) {
             Ok(()) => {
-                Platform::clear_fallback_oauth_credentials(&self.fallback_path(server_id));
+                let _ =
+                    ClearedFallbackOauthCredentials::from(self.fallback_path(server_id).as_path());
                 Ok(())
             }
             Err(error) if Self::is_desktop_only_error(&error) => {

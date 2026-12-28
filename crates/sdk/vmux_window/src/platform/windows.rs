@@ -1,27 +1,30 @@
-#[cfg(all(target_os = "windows", feature = "shutdown-signal"))]
-use std::future::Future;
-#[cfg(all(target_os = "windows", feature = "relaunch"))]
-use std::path::Path;
-
-#[cfg(all(target_os = "windows", feature = "native"))]
-use bevy_ecs::entity::Entity;
-#[cfg(all(target_os = "windows", feature = "shutdown-signal"))]
-use vmux_ecs::channel::MessageSender;
-#[cfg(all(target_os = "windows", feature = "notify"))]
-use vmux_ecs::notify::OsNotify;
-
 #[cfg(all(
     target_os = "windows",
-    any(
-        feature = "native",
-        feature = "notify",
-        feature = "relaunch",
-        feature = "shutdown-signal",
-    )
+    any(feature = "relaunch", feature = "shutdown-signal")
 ))]
-use super::WindowPlatform;
+use std::process;
+#[cfg(all(target_os = "windows", feature = "relaunch"))]
+use std::process::Command;
+
+#[cfg(all(target_os = "windows", feature = "native", feature = "menu-native"))]
+use bevy_ecs::entity::Entity;
+#[cfg(all(target_os = "windows", feature = "shutdown-signal"))]
+use tokio::signal;
+
+#[cfg(all(target_os = "windows", any(feature = "native", feature = "notify")))]
+use super::PlatformQuery;
 #[cfg(all(target_os = "windows", feature = "native"))]
-use crate::backdrop::{BackdropEnvConfig, BackdropOutcome, SystemAppearance, WindowBackdropConfig};
+use super::WindowBackdropApply;
+#[cfg(all(target_os = "windows", feature = "native", feature = "menu-native"))]
+use super::{NativeMenuWindowHandle, NeedsNativeMenuWindow};
+#[cfg(all(target_os = "windows", feature = "notify"))]
+use super::{NotificationAuthRequested, NotificationBatch, PostedNotifications};
+#[cfg(all(target_os = "windows", feature = "relaunch"))]
+use super::{RelaunchRequest, SpawnedRelaunch};
+#[cfg(all(target_os = "windows", feature = "shutdown-signal"))]
+use super::{ShutdownSignalFuture, ShutdownSignalRequest};
+#[cfg(all(target_os = "windows", feature = "native"))]
+use crate::backdrop::{BackdropEnvConfig, BackdropOutcome, SystemAppearance};
 #[cfg(all(target_os = "windows", feature = "shutdown-signal"))]
 use crate::shutdown_signal::ShutdownRequested;
 #[cfg(all(target_os = "windows", feature = "native"))]
@@ -34,45 +37,39 @@ pub(crate) mod backdrop;
 #[cfg(all(target_os = "windows", feature = "native"))]
 mod dwm;
 
-#[cfg(all(
-    target_os = "windows",
-    any(
-        feature = "native",
-        feature = "notify",
-        feature = "relaunch",
-        feature = "shutdown-signal",
-    )
-))]
-pub(crate) struct Platform;
-
-#[cfg(all(
-    target_os = "windows",
-    any(
-        feature = "native",
-        feature = "notify",
-        feature = "relaunch",
-        feature = "shutdown-signal",
-    )
-))]
-impl WindowPlatform for Platform {
-    #[cfg(feature = "notify")]
-    fn request_notification_auth() {}
-
-    #[cfg(feature = "notify")]
-    fn post_notifications(events: &[OsNotify], mut next_id: impl FnMut() -> String) {
-        for _ in events {
-            let _ = next_id();
-        }
+#[cfg(all(target_os = "windows", feature = "notify"))]
+impl From<PlatformQuery> for NotificationAuthRequested {
+    fn from(_: PlatformQuery) -> Self {
+        Self(())
     }
+}
 
-    #[cfg(feature = "relaunch")]
-    fn spawn_relaunch(
-        exe: &Path,
-        profile: &str,
-        data_dir: Option<&str>,
-        _dyld_library_path: Option<&str>,
-    ) -> Result<(), String> {
-        let mut command = std::process::Command::new("powershell.exe");
+#[cfg(all(target_os = "windows", feature = "notify"))]
+impl<F> From<NotificationBatch<'_, F>> for PostedNotifications
+where
+    F: FnMut() -> String,
+{
+    fn from(mut batch: NotificationBatch<'_, F>) -> Self {
+        for _ in batch.events {
+            let _ = (batch.next_id)();
+        }
+        Self(())
+    }
+}
+
+#[cfg(all(target_os = "windows", feature = "relaunch"))]
+impl TryFrom<RelaunchRequest<'_>> for SpawnedRelaunch {
+    type Error = String;
+
+    fn try_from(request: RelaunchRequest<'_>) -> Result<Self, Self::Error> {
+        let RelaunchRequest {
+            exe,
+            profile,
+            data_dir,
+            dyld_library_path,
+        } = request;
+        let _ = dyld_library_path;
+        let mut command = Command::new("powershell.exe");
         command
             .args([
                 "-NoProfile",
@@ -82,64 +79,72 @@ impl WindowPlatform for Platform {
                 "-Command",
                 "try { Wait-Process -Id ([int]$env:VMUX_RELAUNCH_PID) -ErrorAction SilentlyContinue } catch {}; Start-Process -FilePath $env:VMUX_RELAUNCH_EXE",
             ])
-            .env("VMUX_RELAUNCH_PID", std::process::id().to_string())
+            .env("VMUX_RELAUNCH_PID", process::id().to_string())
             .env("VMUX_RELAUNCH_EXE", exe)
             .env("VMUX_PROFILE", profile);
         if let Some(data_dir) = data_dir {
             command.env("VMUX_DATA_DIR", data_dir);
         }
         command.spawn().map_err(|error| error.to_string())?;
-        Ok(())
+        Ok(Self(()))
     }
+}
 
-    #[cfg(feature = "shutdown-signal")]
-    fn run_shutdown_signal_loop(
-        sender: MessageSender<ShutdownRequested>,
-        wake: impl FnOnce() + Send,
-    ) -> impl Future<Output = ()> + Send {
-        async move {
-            let _ = tokio::signal::ctrl_c().await;
-            let _ = sender.send(ShutdownRequested);
-            wake();
-            let _ = tokio::signal::ctrl_c().await;
-            std::process::exit(130);
-        }
+#[cfg(all(target_os = "windows", feature = "shutdown-signal"))]
+impl<F> From<ShutdownSignalRequest<F>> for ShutdownSignalFuture
+where
+    F: FnOnce() + Send + 'static,
+{
+    fn from(request: ShutdownSignalRequest<F>) -> Self {
+        Self(Box::pin(async move {
+            let _ = signal::ctrl_c().await;
+            let _ = request.sender.send(ShutdownRequested);
+            (request.wake)();
+            let _ = signal::ctrl_c().await;
+            process::exit(130);
+        }))
     }
+}
 
-    #[cfg(all(feature = "native", feature = "menu-native"))]
-    fn needs_native_menu_window() -> bool {
-        true
+#[cfg(all(target_os = "windows", feature = "native", feature = "menu-native"))]
+impl From<PlatformQuery> for NeedsNativeMenuWindow {
+    fn from(_: PlatformQuery) -> Self {
+        Self(true)
     }
+}
 
-    #[cfg(all(feature = "native", feature = "menu-native"))]
-    fn native_menu_window_handle(window_entity: Entity) -> Option<isize> {
-        Win32Window::from_entity(window_entity).map(|window| window.raw_hwnd())
+#[cfg(all(target_os = "windows", feature = "native", feature = "menu-native"))]
+impl From<Entity> for NativeMenuWindowHandle {
+    fn from(window_entity: Entity) -> Self {
+        Self(Win32Window::from_entity(window_entity).map(|window| window.raw_hwnd()))
     }
+}
 
-    #[cfg(feature = "native")]
-    fn read_backdrop_env() -> BackdropEnvConfig {
-        BackdropEnvConfig::default()
+#[cfg(all(target_os = "windows", feature = "native"))]
+impl From<PlatformQuery> for BackdropEnvConfig {
+    fn from(_: PlatformQuery) -> Self {
+        Self::default()
     }
+}
 
-    #[cfg(feature = "native")]
-    fn detect_system_appearance(_env: &BackdropEnvConfig) -> SystemAppearance {
+#[cfg(all(target_os = "windows", feature = "native"))]
+impl From<&BackdropEnvConfig> for SystemAppearance {
+    fn from(_env: &BackdropEnvConfig) -> Self {
         PersonalizeRegistry::current_user().read_appearance()
     }
+}
 
-    #[cfg(feature = "native")]
-    fn apply_window_backdrop(
-        window_entity: Entity,
-        config: WindowBackdropConfig,
-        env: &BackdropEnvConfig,
-    ) -> BackdropOutcome {
-        let Some(window) = Win32Window::from_entity(window_entity) else {
-            return BackdropOutcome::Unsupported;
+#[cfg(all(target_os = "windows", feature = "native"))]
+impl From<WindowBackdropApply<'_>> for BackdropOutcome {
+    fn from(request: WindowBackdropApply<'_>) -> Self {
+        let Some(window) = Win32Window::from_entity(request.window_entity) else {
+            return Self::Unsupported;
         };
         let plan = DwmBackdropPlan::from(WindowsBackdropInput {
-            config,
+            config: request.config,
             build: OsVersionInfoW::current_build(),
-            system_appearance: Self::detect_system_appearance(env),
+            system_appearance: SystemAppearance::from(request.env),
         });
-        window.apply_backdrop(plan, ColorRef::from(config.fallback_background))
+        window.apply_backdrop(plan, ColorRef::from(request.config.fallback_background))
     }
 }

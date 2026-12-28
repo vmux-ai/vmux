@@ -10,7 +10,7 @@ use bevy_ecs::prelude::{Component, Resource};
 use bevy_ecs::system::NonSendMarker;
 
 #[cfg(feature = "native")]
-use crate::platform::{Host, WindowPlatform};
+use crate::platform::{PlatformQuery, WindowBackdropApply};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum WindowGlassStyle {
@@ -122,7 +122,7 @@ pub struct WindowBackdropPlugin;
 impl Plugin for WindowBackdropPlugin {
     fn build(&self, app: &mut App) {
         if !app.world().contains_resource::<BackdropEnvConfig>() {
-            app.insert_resource(Host::read_backdrop_env());
+            app.insert_resource(BackdropEnvConfig::from(PlatformQuery(())));
         }
         if app
             .world_mut()
@@ -146,7 +146,7 @@ fn detect_appearance(
     env: Res<BackdropEnvConfig>,
     mut detected: Single<&mut DetectedSystemAppearance>,
 ) {
-    detected.0 = Host::detect_system_appearance(&env);
+    detected.0 = SystemAppearance::from(&*env);
 }
 
 #[cfg(feature = "native")]
@@ -161,7 +161,11 @@ fn apply(
     let Ok(config) = windows.get(entity) else {
         return;
     };
-    let outcome = Host::apply_window_backdrop(entity, *config, &env);
+    let outcome = BackdropOutcome::from(WindowBackdropApply {
+        window_entity: entity,
+        config: *config,
+        env: &env,
+    });
     commands
         .entity(entity)
         .try_insert(WindowBackdropState(outcome));
@@ -175,7 +179,11 @@ fn apply_initial(
     mut commands: Commands,
 ) {
     for (entity, config) in &windows {
-        let outcome = Host::apply_window_backdrop(entity, *config, &env);
+        let outcome = BackdropOutcome::from(WindowBackdropApply {
+            window_entity: entity,
+            config: *config,
+            env: &env,
+        });
         commands
             .entity(entity)
             .try_insert(WindowBackdropState(outcome));

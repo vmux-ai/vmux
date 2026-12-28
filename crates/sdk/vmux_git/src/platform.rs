@@ -1,21 +1,12 @@
 use std::ffi::OsString;
-use std::fs::{self, File, Metadata, OpenOptions};
-use std::io;
+use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 #[cfg(feature = "ui")]
 use vmux_api::FileDirEntry;
 
 use crate::core::repository::GitError;
-
-#[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
-pub(crate) use fallback::Host;
-#[cfg(any(target_os = "macos", target_os = "linux"))]
-pub(crate) use unix::Host;
-#[cfg(target_os = "windows")]
-pub(crate) use windows::Host;
 
 #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
 mod fallback;
@@ -26,52 +17,57 @@ mod windows;
 
 const MAX_GIT_POINTER_BYTES: u64 = 64 * 1024;
 
-pub(crate) trait GitPlatform {
-    fn configure_command(command: &mut Command);
+#[derive(Clone, Copy)]
+pub(crate) struct PlatformQuery(pub(crate) ());
 
-    fn git_executable() -> OsString;
+#[derive(Clone, Copy)]
+pub(crate) struct ConfiguredCommand(pub(crate) ());
 
-    #[cfg(feature = "ui")]
-    fn gh_executable() -> OsString;
+pub(crate) struct GitExecutable(pub(crate) OsString);
 
-    fn metadata_identity(metadata: &Metadata) -> (u64, u64);
+#[cfg(feature = "ui")]
+pub(crate) struct GhExecutable(pub(crate) OsString);
 
-    fn file_identity(metadata: &Metadata) -> Option<(u64, u64)>;
+#[derive(Clone, Copy)]
+pub(crate) struct MetadataIdentity(pub(crate) (u64, u64));
 
-    fn metadata_marker(metadata: &Metadata) -> (u64, u64, u64, i64, i64);
+#[derive(Clone, Copy)]
+pub(crate) struct FileIdentity(pub(crate) Option<(u64, u64)>);
 
-    fn lock_worktree_file(file: &File) -> Result<(), GitError>;
+#[derive(Clone, Copy)]
+pub(crate) struct MetadataMarker(pub(crate) (u64, u64, u64, i64, i64));
 
-    fn unlock_worktree_file(file: &File);
+#[derive(Clone, Copy)]
+pub(super) struct WorktreeFileLocked(pub(super) ());
 
-    fn try_lock_exclusive(file: &File) -> io::Result<bool>;
+#[derive(Clone, Copy)]
+pub(crate) struct WorktreeFileUnlocked(pub(crate) ());
 
-    fn file_descriptor_id(file: &File) -> Option<String>;
+#[derive(Clone, Copy)]
+pub(crate) struct ExclusiveLockAttempt(pub(crate) bool);
 
-    fn apply_regular_read_flags(options: &mut OpenOptions);
+pub(crate) struct FileDescriptorId(pub(crate) Option<String>);
 
-    fn path_bytes(path: &Path) -> Vec<u8>;
+#[derive(Clone, Copy)]
+pub(crate) struct RegularReadFlags(pub(crate) ());
 
-    fn path_from_bytes(bytes: &[u8]) -> PathBuf;
+pub(crate) struct PlatformPathBytes(pub(crate) Vec<u8>);
 
-    fn index_path_spec(target: &Path) -> OsString;
+pub(crate) struct PlatformPath(pub(crate) PathBuf);
 
-    fn rename_exclusive(source: &Path, destination: &Path) -> io::Result<()>;
+pub(crate) struct IndexPathSpec(pub(crate) OsString);
 
-    fn source_metadata(path: &Path) -> Option<(u64, u64)> {
-        let metadata = fs::metadata(path).ok()?;
-        Some(Self::metadata_identity(&metadata))
-    }
+#[derive(Clone, Copy)]
+pub(crate) struct ExclusiveRename(pub(crate) ());
 
-    fn source_marker(path: &Path) -> Option<(u64, u64, u64, i64, i64)> {
-        let metadata = fs::metadata(path).ok()?;
-        Some(Self::metadata_marker(&metadata))
-    }
+#[cfg(feature = "ui")]
+pub(crate) struct DirectoryEntries(pub(crate) Vec<FileDirEntry>);
 
-    #[cfg(feature = "ui")]
-    fn read_dir_entries(path: &Path) -> Vec<FileDirEntry> {
+#[cfg(feature = "ui")]
+impl From<&Path> for DirectoryEntries {
+    fn from(path: &Path) -> Self {
         let Ok(read) = fs::read_dir(path) else {
-            return Vec::new();
+            return Self(Vec::new());
         };
         let mut entries = Vec::new();
         for entry in read.flatten() {
@@ -98,18 +94,31 @@ pub(crate) trait GitPlatform {
                 .cmp(&left.is_dir)
                 .then(left.name.to_lowercase().cmp(&right.name.to_lowercase()))
         });
-        entries
+        Self(entries)
     }
+}
 
-    fn create_staging_dir(parent: &Path) -> Result<tempfile::TempDir, String> {
+pub(crate) struct StagingDir(pub(crate) tempfile::TempDir);
+
+impl TryFrom<&Path> for StagingDir {
+    type Error = String;
+
+    fn try_from(parent: &Path) -> Result<Self, Self::Error> {
         fs::create_dir_all(parent).map_err(|error| error.to_string())?;
         tempfile::Builder::new()
             .prefix(".vmux-project-")
             .tempdir_in(parent)
+            .map(Self)
             .map_err(|error| error.to_string())
     }
+}
 
-    fn open_worktree_lock(path: &Path) -> Result<File, GitError> {
+pub(crate) struct OpenedWorktreeLock(pub(crate) File);
+
+impl TryFrom<&Path> for OpenedWorktreeLock {
+    type Error = GitError;
+
+    fn try_from(path: &Path) -> Result<Self, Self::Error> {
         let file = OpenOptions::new()
             .create(true)
             .read(true)
@@ -117,25 +126,28 @@ pub(crate) trait GitPlatform {
             .truncate(false)
             .open(path)
             .map_err(|error| GitError(format!("failed to open worktree lock: {error}")))?;
-        Self::lock_worktree_file(&file)?;
-        Ok(file)
+        let _ = WorktreeFileLocked::try_from(&file)?;
+        Ok(Self(file))
     }
+}
 
-    fn read_regular_file(
-        absolute: &Path,
-        max_bytes: u64,
-    ) -> Result<Result<Vec<u8>, u64>, GitError> {
+pub(crate) struct RegularFileBytes(pub(crate) Result<Vec<u8>, u64>);
+
+impl TryFrom<(&Path, u64)> for RegularFileBytes {
+    type Error = GitError;
+
+    fn try_from((absolute, max_bytes): (&Path, u64)) -> Result<Self, Self::Error> {
         let metadata = fs::symlink_metadata(absolute)
             .map_err(|error| GitError(format!("failed to inspect diff file: {error}")))?;
         if metadata.file_type().is_symlink() || !metadata.file_type().is_file() {
             return Err(GitError("branch diff only reads regular files".to_string()));
         }
         if metadata.len() > max_bytes {
-            return Ok(Err(metadata.len()));
+            return Ok(Self(Err(metadata.len())));
         }
         let mut options = OpenOptions::new();
         options.read(true);
-        Self::apply_regular_read_flags(&mut options);
+        let _ = RegularReadFlags::from(&mut options);
         let mut file = options
             .open(absolute)
             .map_err(|error| GitError(format!("failed to open diff file: {error}")))?;
@@ -146,7 +158,7 @@ pub(crate) trait GitPlatform {
             return Err(GitError("branch diff only reads regular files".to_string()));
         }
         if opened.len() > max_bytes {
-            return Ok(Err(opened.len()));
+            return Ok(Self(Err(opened.len())));
         }
         let mut bytes = Vec::with_capacity(opened.len() as usize);
         Read::by_ref(&mut file)
@@ -154,68 +166,100 @@ pub(crate) trait GitPlatform {
             .read_to_end(&mut bytes)
             .map_err(|error| GitError(format!("failed to read diff file: {error}")))?;
         if bytes.len() as u64 > max_bytes {
-            return Ok(Err(bytes.len() as u64));
+            return Ok(Self(Err(bytes.len() as u64)));
         }
-        Ok(Ok(bytes))
+        Ok(Self(Ok(bytes)))
     }
+}
 
-    fn git_dir_of(dir: &Path) -> Option<PathBuf> {
+pub(crate) struct GitDirPath(pub(crate) Option<PathBuf>);
+
+impl From<&Path> for GitDirPath {
+    fn from(dir: &Path) -> Self {
         for base in dir.ancestors() {
             let dot = base.join(".git");
             let Ok(meta) = fs::symlink_metadata(&dot) else {
                 continue;
             };
             if meta.is_dir() {
-                return Some(dot);
+                return Self(Some(dot));
             }
             if !meta.is_file() {
                 continue;
             }
-            let bytes = Self::read_regular_file(&dot, MAX_GIT_POINTER_BYTES)
-                .ok()?
-                .ok()?;
-            let text = String::from_utf8(bytes).ok()?;
-            let named = text.lines().find_map(|line| line.strip_prefix("gitdir:"))?;
+            let Ok(RegularFileBytes(Ok(bytes))) =
+                RegularFileBytes::try_from((dot.as_path(), MAX_GIT_POINTER_BYTES))
+            else {
+                return Self(None);
+            };
+            let Ok(text) = String::from_utf8(bytes) else {
+                return Self(None);
+            };
+            let Some(named) = text.lines().find_map(|line| line.strip_prefix("gitdir:")) else {
+                return Self(None);
+            };
             let named = PathBuf::from(named.trim());
             if named.is_absolute() {
-                return Some(named);
+                return Self(Some(named));
             }
-            return Some(base.join(named));
+            return Self(Some(base.join(named)));
         }
-        None
+        Self(None)
     }
+}
 
-    fn common_dir_of(git_dir: &Path) -> PathBuf {
-        let Ok(Ok(bytes)) =
-            Self::read_regular_file(&git_dir.join("commondir"), MAX_GIT_POINTER_BYTES)
-        else {
-            return git_dir.to_path_buf();
+pub(crate) struct CommonDirPath(pub(crate) PathBuf);
+
+impl From<&Path> for CommonDirPath {
+    fn from(git_dir: &Path) -> Self {
+        let Ok(RegularFileBytes(Ok(bytes))) = RegularFileBytes::try_from((
+            git_dir.join("commondir").as_path(),
+            MAX_GIT_POINTER_BYTES,
+        )) else {
+            return Self(git_dir.to_path_buf());
         };
         let Ok(text) = String::from_utf8(bytes) else {
-            return git_dir.to_path_buf();
+            return Self(git_dir.to_path_buf());
         };
         let named = PathBuf::from(text.trim());
         if named.is_absolute() {
-            return named;
+            return Self(named);
         }
         let joined = git_dir.join(named);
-        fs::canonicalize(&joined).unwrap_or(joined)
+        Self(fs::canonicalize(&joined).unwrap_or(joined))
     }
+}
 
-    fn branch_in(git_dir: &Path) -> Option<String> {
+pub(crate) struct HeadBranchName(pub(crate) Option<String>);
+
+impl From<&Path> for HeadBranchName {
+    fn from(git_dir: &Path) -> Self {
         let path = git_dir.join("HEAD");
         if !fs::symlink_metadata(&path).is_ok_and(|meta| meta.is_file()) {
-            return None;
+            return Self(None);
         }
-        let bytes = Self::read_regular_file(&path, MAX_GIT_POINTER_BYTES)
-            .ok()?
-            .ok()?;
-        let head = String::from_utf8(bytes).ok()?;
-        let named = head.trim().strip_prefix("ref: refs/heads/")?;
-        (!named.is_empty()).then(|| named.to_string())
+        let Ok(RegularFileBytes(Ok(bytes))) =
+            RegularFileBytes::try_from((path.as_path(), MAX_GIT_POINTER_BYTES))
+        else {
+            return Self(None);
+        };
+        let Ok(head) = String::from_utf8(bytes) else {
+            return Self(None);
+        };
+        let Some(named) = head.trim().strip_prefix("ref: refs/heads/") else {
+            return Self(None);
+        };
+        Self((!named.is_empty()).then(|| named.to_string()))
     }
+}
 
-    fn separate_diff_spool(output: &mut File) -> Result<(), GitError> {
+#[derive(Clone, Copy)]
+pub(crate) struct SeparatedDiffSpool(pub(crate) ());
+
+impl TryFrom<&mut File> for SeparatedDiffSpool {
+    type Error = GitError;
+
+    fn try_from(output: &mut File) -> Result<Self, Self::Error> {
         let len = output
             .metadata()
             .map_err(|error| GitError(format!("failed to inspect diff spool: {error}")))?
@@ -237,22 +281,37 @@ pub(crate) trait GitPlatform {
                 .write_all(b"\n")
                 .map_err(|error| GitError(format!("failed to append diff spool: {error}")))?;
         }
-        Ok(())
+        Ok(Self(()))
     }
+}
 
-    fn append_diff_spool(
-        file: &mut File,
-        limit: usize,
-        produce: impl FnOnce(usize) -> Result<Vec<u8>, GitError>,
-    ) -> Result<(), GitError> {
-        let existing = file.metadata().map(|meta| meta.len()).unwrap_or(0);
-        if existing > limit as u64 {
+pub(crate) struct DiffSpoolAppend<'a, F> {
+    pub(crate) file: &'a mut File,
+    pub(crate) limit: usize,
+    pub(crate) produce: F,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct AppendedDiffSpool(pub(crate) ());
+
+impl<F> TryFrom<DiffSpoolAppend<'_, F>> for AppendedDiffSpool
+where
+    F: FnOnce(usize) -> Result<Vec<u8>, GitError>,
+{
+    type Error = GitError;
+
+    fn try_from(input: DiffSpoolAppend<'_, F>) -> Result<Self, Self::Error> {
+        let existing = input.file.metadata().map(|meta| meta.len()).unwrap_or(0);
+        if existing > input.limit as u64 {
             return Err(GitError("git command output exceeded 32 MiB".to_string()));
         }
-        let remaining = limit.saturating_sub(existing as usize);
-        let stdout = produce(remaining)?;
-        file.seek(SeekFrom::End(0))
-            .and_then(|_| file.write_all(&stdout))
-            .map_err(|error| GitError(format!("failed to append diff spool: {error}")))
+        let remaining = input.limit.saturating_sub(existing as usize);
+        let stdout = (input.produce)(remaining)?;
+        input
+            .file
+            .seek(SeekFrom::End(0))
+            .and_then(|_| input.file.write_all(&stdout))
+            .map_err(|error| GitError(format!("failed to append diff spool: {error}")))?;
+        Ok(Self(()))
     }
 }

@@ -8,7 +8,7 @@ use bevy_ecs::prelude::{
     IntoScheduleConfigs, Message, MessageReader, MessageWriter, Res, Resource,
 };
 
-use crate::platform::{Host, WindowPlatform};
+use crate::platform::{RelaunchRequest, SpawnedRelaunch};
 
 #[derive(Resource, Clone, Debug, Default, PartialEq, Eq)]
 pub struct RelaunchEnvConfig {
@@ -157,12 +157,12 @@ fn spawn(
     let exe = env::current_exe()
         .context("failed to spawn relauncher: current_exe() is unavailable")
         .error()?;
-    Host::spawn_relaunch(
-        &exe,
-        &request.profile,
-        env_config.data_dir.as_deref(),
-        env_config.dyld_library_path.as_deref(),
-    )
+    SpawnedRelaunch::try_from(RelaunchRequest {
+        exe: &exe,
+        profile: &request.profile,
+        data_dir: env_config.data_dir.as_deref(),
+        dyld_library_path: env_config.dyld_library_path.as_deref(),
+    })
     .with_context(|| {
         format!(
             "failed to spawn relauncher for profile '{}'",

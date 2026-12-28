@@ -4,7 +4,7 @@ use bevy_app::{App, Plugin};
 use bevy_ecs::prelude::*;
 use vmux_api::FileDirEntry;
 
-use crate::platform::{GitPlatform, Host};
+use crate::platform::DirectoryEntries;
 use crate::state::GitDirectoryState;
 
 use super::runtime::GitRuntime;
@@ -107,7 +107,7 @@ impl DirectoryListing {
     }
 
     fn read_entries(path: &Path) -> Vec<FileDirEntry> {
-        Host::read_dir_entries(path)
+        DirectoryEntries::from(path).0
     }
 
     fn visible_entries(&self, show_hidden: bool) -> Vec<FileDirEntry> {

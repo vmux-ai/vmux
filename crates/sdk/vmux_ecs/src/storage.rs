@@ -2,7 +2,7 @@ use std::fs::{self, File, Metadata, OpenOptions, ReadDir};
 use std::io;
 use std::path::{Path, PathBuf};
 
-use crate::platform::{EcsPlatform, Host};
+use crate::platform::NofollowNonblockFlags;
 
 pub(crate) struct LocalFs(PathBuf);
 
@@ -21,7 +21,7 @@ impl LocalFs {
         let target = Self(path.as_ref().to_path_buf());
         let mut options = OpenOptions::new();
         options.read(true);
-        Host::apply_nofollow_nonblock_flags(&mut options);
+        let _ = NofollowNonblockFlags::from(&mut options);
         options.open(&target.0)
     }
 }

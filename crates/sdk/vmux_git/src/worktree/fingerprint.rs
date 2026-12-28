@@ -3,7 +3,7 @@ use std::time::SystemTime;
 
 use vmux_path::{BoundedFile, CanonicalPath, LinkMetadata};
 
-use crate::platform::{GitPlatform, Host};
+use crate::platform::FileIdentity;
 
 use super::CheckoutInfo;
 
@@ -40,7 +40,7 @@ impl TryFrom<&Path> for PathFingerprint {
         Ok(Self {
             len: metadata.len(),
             modified: metadata.modified().ok(),
-            identity: Host::file_identity(&metadata),
+            identity: FileIdentity::from(&metadata).0,
         })
     }
 }

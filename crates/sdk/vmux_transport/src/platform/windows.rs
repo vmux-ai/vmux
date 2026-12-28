@@ -1,16 +1,20 @@
 use std::ffi::c_void;
-use std::future::Future;
+use std::fs;
 use std::io;
 use std::os::windows::io::AsRawHandle;
 use std::path::Path;
 use std::time::Duration;
 
-use tokio::io::{ReadHalf, WriteHalf};
+use tokio::io as tokio_io;
 use tokio::net::windows::named_pipe::{ClientOptions, NamedPipeClient};
+use tokio::time;
 
 use crate::local_endpoint::{HostName, NamedPipeAddress, PeerCredentials, WindowsImageRequirement};
 
-use super::TransportPlatform;
+use super::{
+    CodeRequirementText, CurrentEuid, LocalHostName, LocalPeerCredentials, PeerCodeVerification,
+    PlatformQuery, SocketConnectFuture, SplitLocalSocket,
+};
 
 const COMPUTER_NAME_DNS_HOSTNAME: u32 = 1;
 const ERROR_MORE_DATA: i32 = 234;
@@ -19,12 +23,12 @@ const PROCESS_QUERY_LIMITED_INFORMATION: u32 = 0x1000;
 const PIPE_BUSY_RETRIES: usize = 50;
 const PIPE_BUSY_RETRY_DELAY: Duration = Duration::from_millis(10);
 
-pub(crate) struct Host;
+impl TryFrom<&Path> for CodeRequirementText {
+    type Error = io::Error;
 
-impl TransportPlatform for Host {
-    fn code_requirement(path: &Path) -> io::Result<String> {
-        let canonical = std::fs::canonicalize(path)?;
-        let metadata = std::fs::metadata(&canonical)?;
+    fn try_from(path: &Path) -> io::Result<Self> {
+        let canonical = fs::canonicalize(path)?;
+        let metadata = fs::metadata(&canonical)?;
         if !metadata.is_file() {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
@@ -32,18 +36,22 @@ impl TransportPlatform for Host {
             ));
         }
         let requirement = WindowsImageRequirement::try_from(canonical.as_path())?;
-        Ok(requirement.to_string())
+        Ok(Self(requirement.to_string()))
     }
+}
 
-    fn verify_peer_code(stream: &NamedPipeClient, requirement: &str) -> io::Result<bool> {
+impl TryFrom<(&NamedPipeClient, &str)> for PeerCodeVerification {
+    type Error = io::Error;
+
+    fn try_from((stream, requirement): (&NamedPipeClient, &str)) -> io::Result<Self> {
         let expected = WindowsImageRequirement::try_from(requirement)?;
-        let credentials = Self::peer_cred(stream)?;
+        let credentials = LocalPeerCredentials::try_from(stream)?.0;
         let Some(pid) = credentials.pid else {
-            return Ok(false);
+            return Ok(Self(false));
         };
         let raw = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
         if raw.is_null() {
-            return Ok(false);
+            return Ok(Self(false));
         }
         let handle = ProcessHandle(raw);
         let mut capacity = 512u32;
@@ -67,19 +75,23 @@ impl TransportPlatform for Host {
             break None;
         };
         let Some(image_path) = image_path else {
-            return Ok(false);
+            return Ok(Self(false));
         };
         let Ok(candidate) = WindowsImageRequirement::from_image_path(&image_path) else {
-            return Ok(false);
+            return Ok(Self(false));
         };
-        Ok(expected.matches(&candidate))
+        Ok(Self(expected.matches(&candidate)))
     }
+}
 
-    fn current_euid() -> Option<u32> {
-        None
+impl From<PlatformQuery> for CurrentEuid {
+    fn from(_: PlatformQuery) -> Self {
+        Self(None)
     }
+}
 
-    fn host_name() -> Option<String> {
+impl From<PlatformQuery> for LocalHostName {
+    fn from(_: PlatformQuery) -> Self {
         let mut size = 256u32;
         let mut buffer = vec![0u16; size as usize];
         let ok = unsafe {
@@ -87,7 +99,7 @@ impl TransportPlatform for Host {
         };
         if ok != 0 {
             let count = (size as usize).min(buffer.len());
-            return HostName::try_from(&buffer[..count]).ok().map(String::from);
+            return Self(HostName::try_from(&buffer[..count]).ok().map(String::from));
         }
         if io::Error::last_os_error().raw_os_error() == Some(ERROR_MORE_DATA) && size > 0 {
             buffer.resize(size as usize, 0);
@@ -96,15 +108,17 @@ impl TransportPlatform for Host {
             };
             if retry_ok != 0 {
                 let count = (size as usize).min(buffer.len());
-                return HostName::try_from(&buffer[..count]).ok().map(String::from);
+                return Self(HostName::try_from(&buffer[..count]).ok().map(String::from));
             }
         }
-        None
+        Self(None)
     }
+}
 
-    fn connect_socket(path: &Path) -> impl Future<Output = io::Result<NamedPipeClient>> + Send {
+impl From<&Path> for SocketConnectFuture {
+    fn from(path: &Path) -> Self {
         let address = NamedPipeAddress::try_from(path);
-        async move {
+        Self(Box::pin(async move {
             let pipe = address?;
             let mut attempts = 0;
             loop {
@@ -115,21 +129,26 @@ impl TransportPlatform for Host {
                             && attempts < PIPE_BUSY_RETRIES =>
                     {
                         attempts += 1;
-                        tokio::time::sleep(PIPE_BUSY_RETRY_DELAY).await;
+                        time::sleep(PIPE_BUSY_RETRY_DELAY).await;
                     }
                     Err(error) => return Err(error),
                 }
             }
-        }
+        }))
     }
+}
 
-    fn split_socket(
-        stream: NamedPipeClient,
-    ) -> (ReadHalf<NamedPipeClient>, WriteHalf<NamedPipeClient>) {
-        tokio::io::split(stream)
+impl From<NamedPipeClient> for SplitLocalSocket {
+    fn from(stream: NamedPipeClient) -> Self {
+        let (read, write) = tokio_io::split(stream);
+        Self(read, write)
     }
+}
 
-    fn peer_cred(stream: &NamedPipeClient) -> io::Result<PeerCredentials> {
+impl TryFrom<&NamedPipeClient> for LocalPeerCredentials {
+    type Error = io::Error;
+
+    fn try_from(stream: &NamedPipeClient) -> io::Result<Self> {
         let handle = stream.as_raw_handle();
         let mut pid = 0u32;
         let resolved = if unsafe { GetNamedPipeServerProcessId(handle, &mut pid) } != 0 && pid != 0
@@ -140,11 +159,11 @@ impl TransportPlatform for Host {
         } else {
             return Err(io::Error::last_os_error());
         };
-        Ok(PeerCredentials {
+        Ok(Self(PeerCredentials {
             uid: 0,
             gid: None,
             pid: Some(resolved),
-        })
+        }))
     }
 }
 
