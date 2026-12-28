@@ -3,7 +3,8 @@ use bevy_ecs::prelude::{IntoScheduleConfigs, Resource, SystemSet};
 
 pub use device_sync::{
     DeviceKeyRotateRequest, DeviceKeyRotated, DeviceListApplied, DeviceListApplyRequest,
-    DeviceSyncPlugin, DeviceSyncRejected, DeviceSyncRejection, DeviceSyncState, TrustedDevice,
+    DeviceSyncPlugin, DeviceSyncRejected, DeviceSyncRejection, DeviceSyncState,
+    SyncedDeviceDescriptor, TrustedDevice,
 };
 pub use link_watcher::{LinkWatcherConfig, LinkWatcherPlugin, LinkWatcherState, RawLinkEvent};
 use model::NextSessionSeq;
