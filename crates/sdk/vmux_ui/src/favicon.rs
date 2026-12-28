@@ -93,6 +93,47 @@ impl<'a> ParsedAuthority<'a> {
     }
 }
 
+struct CustomScheme<'a>(&'a str);
+
+impl TryFrom<CustomScheme<'_>> for String {
+    type Error = ();
+
+    fn try_from(value: CustomScheme<'_>) -> Result<Self, Self::Error> {
+        let scheme = value.0.trim().to_ascii_lowercase();
+        let mut bytes = scheme.bytes();
+        let valid = bytes.next().is_some_and(|byte| byte.is_ascii_alphabetic())
+            && bytes.all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'+' | b'-' | b'.'))
+            && !NON_CUSTOM_SCHEMES.contains(&scheme.as_str());
+        valid.then_some(scheme).ok_or(())
+    }
+}
+
+struct PublicDnsHost<'a>(&'a str);
+
+impl TryFrom<PublicDnsHost<'_>> for String {
+    type Error = ();
+
+    fn try_from(value: PublicDnsHost<'_>) -> Result<Self, Self::Error> {
+        let host = value.0.to_ascii_lowercase();
+        let invalid = host.is_empty()
+            || host.len() > 253
+            || !host.contains('.')
+            || host.contains("..")
+            || host.starts_with('.')
+            || host.ends_with('.')
+            || matches!(
+                host.rsplit_once('.').map(|(_, tld)| tld),
+                Some("local" | "internal" | "localhost")
+            )
+            || host.parse::<std::net::Ipv4Addr>().is_ok();
+        let valid = !invalid
+            && host
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.'));
+        valid.then_some(host).ok_or(())
+    }
+}
+
 struct FaviconUrl<'a>(&'a str);
 
 impl<'a> FaviconUrl<'a> {
@@ -112,19 +153,8 @@ impl<'a> FaviconUrl<'a> {
     }
 
     fn vmux(&self) -> Option<String> {
-        let trimmed = self.0.trim();
-        let (scheme, rest) = trimmed.split_once("://")?;
-        let scheme_lower = scheme.to_ascii_lowercase();
-        let mut scheme_bytes = scheme_lower.bytes();
-        let valid_scheme = scheme_bytes
-            .next()
-            .is_some_and(|byte| byte.is_ascii_alphabetic())
-            && scheme_bytes
-                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'+' | b'-' | b'.'))
-            && !NON_CUSTOM_SCHEMES.contains(&scheme_lower.as_str());
-        if !valid_scheme {
-            return None;
-        }
+        let (scheme, rest) = self.0.trim().split_once("://")?;
+        let scheme_lower = String::try_from(CustomScheme(scheme)).ok()?;
         let host = rest
             .split(['/', '?', '#'])
             .next()
@@ -140,40 +170,11 @@ impl<'a> FaviconUrl<'a> {
         ))
     }
 
-    fn is_public_dns_host(host: &str) -> bool {
-        if host.is_empty()
-            || host.len() > 253
-            || !host.contains('.')
-            || host.contains("..")
-            || host.starts_with('.')
-            || host.ends_with('.')
-            || host.ends_with(".local")
-            || host.ends_with(".internal")
-            || host.ends_with(".localhost")
-            || host.parse::<std::net::Ipv4Addr>().is_ok()
-        {
-            return false;
-        }
-        host.bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.'))
-    }
-
     fn proxy_external_url(trimmed: &str, app_scheme: &str) -> Option<String> {
-        let scheme = app_scheme.trim().to_ascii_lowercase();
-        let mut scheme_bytes = scheme.bytes();
-        let valid_scheme = scheme_bytes
-            .next()
-            .is_some_and(|byte| byte.is_ascii_alphabetic())
-            && scheme_bytes
-                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'+' | b'-' | b'.'))
-            && !NON_CUSTOM_SCHEMES.contains(&scheme.as_str());
-        if !valid_scheme || trimmed.len() > MAX_EXTERNAL_FAVICON_URL_BYTES {
-            return None;
-        }
-        let host = FaviconUrl(trimmed).host()?.to_ascii_lowercase();
-        if !Self::is_public_dns_host(&host) {
-            return None;
-        }
+        let scheme = String::try_from(CustomScheme(app_scheme)).ok()?;
+        let raw_host = (trimmed.len() <= MAX_EXTERNAL_FAVICON_URL_BYTES)
+            .then(|| FaviconUrl(trimmed).host())??;
+        let _ = String::try_from(PublicDnsHost(raw_host)).ok()?;
         Some(format!(
             "{scheme}://favicon/url/{}",
             URL_SAFE_NO_PAD.encode(trimmed.as_bytes())
@@ -181,23 +182,13 @@ impl<'a> FaviconUrl<'a> {
     }
 
     fn resolve(&self, favicon_url: &str, app_scheme: &str) -> Option<String> {
-        let effective_scheme = if !app_scheme.trim().is_empty() {
-            app_scheme.trim().to_ascii_lowercase()
-        } else {
-            self.0
-                .trim()
-                .split_once("://")
-                .map(|(scheme, _)| scheme.to_ascii_lowercase())
-                .filter(|scheme| {
-                    let mut bytes = scheme.bytes();
-                    bytes.next().is_some_and(|byte| byte.is_ascii_alphabetic())
-                        && bytes.all(|byte| {
-                            byte.is_ascii_alphanumeric() || matches!(byte, b'+' | b'-' | b'.')
-                        })
-                        && !NON_CUSTOM_SCHEMES.contains(&scheme.as_str())
-                })
-                .unwrap_or_default()
-        };
+        let effective_scheme = String::try_from(CustomScheme(app_scheme))
+            .ok()
+            .or_else(|| {
+                let (scheme, _) = self.0.trim().split_once("://")?;
+                String::try_from(CustomScheme(scheme)).ok()
+            })
+            .unwrap_or_default();
         let trimmed = favicon_url.trim();
         if !trimmed.is_empty() && !trimmed.chars().any(char::is_control) {
             if let Some(logo) = Logo::from_registry(trimmed) {
@@ -206,15 +197,7 @@ impl<'a> FaviconUrl<'a> {
             let lower = trimmed.to_ascii_lowercase();
             let custom_icon_scheme = lower
                 .split_once("://")
-                .map(|(scheme, _)| scheme)
-                .is_some_and(|scheme| {
-                    let mut bytes = scheme.bytes();
-                    bytes.next().is_some_and(|byte| byte.is_ascii_alphabetic())
-                        && bytes.all(|byte| {
-                            byte.is_ascii_alphanumeric() || matches!(byte, b'+' | b'-' | b'.')
-                        })
-                        && !NON_CUSTOM_SCHEMES.contains(&scheme)
-                });
+                .is_some_and(|(scheme, _)| String::try_from(CustomScheme(scheme)).is_ok());
             if custom_icon_scheme || lower.starts_with("data:image/") {
                 return Some(trimmed.to_string());
             }
@@ -230,14 +213,8 @@ impl<'a> FaviconUrl<'a> {
         if effective_scheme.is_empty() {
             return None;
         }
-        self.host()
-            .filter(|host| Self::is_public_dns_host(&host.to_ascii_lowercase()))
-            .map(|host| {
-                format!(
-                    "{effective_scheme}://favicon/host/{}.png",
-                    host.to_ascii_lowercase()
-                )
-            })
+        let host = String::try_from(PublicDnsHost(self.host()?)).ok()?;
+        Some(format!("{effective_scheme}://favicon/host/{host}.png"))
     }
 }
 
@@ -267,7 +244,7 @@ impl FaviconSource {
             return None;
         }
         let host = FaviconUrl(&raw).host()?.to_ascii_lowercase();
-        if !FaviconUrl::is_public_dns_host(&host) {
+        if String::try_from(PublicDnsHost(&host)).is_err() {
             return None;
         }
         Some(raw)
