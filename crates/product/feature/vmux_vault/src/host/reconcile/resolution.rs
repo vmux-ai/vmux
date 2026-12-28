@@ -1,10 +1,11 @@
 use super::super::process::VaultWake;
 use super::{
     AutomaticMerge, BaselineFile, CapturedLocal, ConflictCopyEntry, ConflictLabel, HostnameTask,
-    MergeProgress, MergingReconcileSession, OpaqueConflict, PendingLocalTextMerge,
-    PendingUnionTextMerge, ProposedMutation, ReconcileCanceling, ReconcileDone, ReconcileEntry,
-    ReconcileMerging, ReconcilePhase, ReconcileSession, RelativePath, RemoteFile, RequireValidRon,
-    TextMergeTask,
+    JsonField, MergingReconcileSession, OpaqueConflict, PendingJsonMerge, PendingLocalTextMerge,
+    PendingRonMerge, PendingTomlMerge, PendingUnionTextMerge, ProposedMutation, ReconcileCanceling,
+    ReconcileDone, ReconcileEntry, ReconcileMergeReady, ReconcileMerging, ReconcilePhase,
+    ReconcileSession, RelativePath, RemoteFile, RequireValidRon, RonField, TextMergeTask,
+    TomlField, UnclassifiedEntry,
 };
 use crate::platform::HostDeviceName;
 use crate::storage::{EntryKind, LocalEntry, SnapshotPath, VaultTextMerge};
@@ -31,6 +32,13 @@ impl Plugin for ResolutionPlugin {
             )
                 .chain()
                 .in_set(ReconcilePhase::Resolution),
+        )
+        .add_systems(
+            Update,
+            sync_merge_readiness
+                .in_set(ReconcilePhase::Resolution)
+                .after(drain_conflict_label)
+                .before(allocate_conflict_copies),
         );
     }
 }
@@ -209,13 +217,63 @@ fn drain_conflict_label(
     }
 }
 
+fn sync_merge_readiness(
+    sessions: Populated<
+        (Entity, Has<ReconcileMergeReady>),
+        (
+            With<ReconcileSession>,
+            With<ReconcileMerging>,
+            Without<ReconcileCanceling>,
+        ),
+    >,
+    pending_entries: Query<
+        &OperationTarget,
+        (
+            With<ReconcileEntry>,
+            Or<(
+                With<UnclassifiedEntry>,
+                With<PendingRonMerge>,
+                With<PendingTomlMerge>,
+                With<PendingJsonMerge>,
+                With<PendingUnionTextMerge>,
+                With<PendingLocalTextMerge>,
+                With<TextMergeTask>,
+            )>,
+        ),
+    >,
+    entries: Query<(Entity, &OperationTarget), With<ReconcileEntry>>,
+    fields: Query<&OperationTarget, Or<(With<RonField>, With<TomlField>, With<JsonField>)>>,
+    mut commands: Commands,
+) {
+    for (session, is_ready) in &sessions {
+        let mut has_pending = pending_entries
+            .iter()
+            .any(|target| target.entity() == session);
+        if !has_pending {
+            let session_entries: BTreeSet<Entity> = entries
+                .iter()
+                .filter(|(_, target)| target.entity() == session)
+                .map(|(entity, _)| entity)
+                .collect();
+            has_pending = fields
+                .iter()
+                .any(|target| session_entries.contains(&target.entity()));
+        }
+        if !has_pending && !is_ready {
+            commands.entity(session).insert(ReconcileMergeReady);
+        } else if has_pending && is_ready {
+            commands.entity(session).remove::<ReconcileMergeReady>();
+        }
+    }
+}
+
 fn allocate_conflict_copies(
-    progress: MergeProgress,
     sessions: Populated<
         (Entity, &ConflictLabel, &VaultWake),
         (
             With<ReconcileSession>,
             With<ReconcileMerging>,
+            With<ReconcileMergeReady>,
             Without<ReconcileCanceling>,
         ),
     >,
@@ -233,9 +291,6 @@ fn allocate_conflict_copies(
     mut commands: Commands,
 ) {
     for (session, label, wake) in &sessions {
-        if progress.has_pending(session) {
-            continue;
-        }
         let mut occupied: BTreeSet<String> = all_paths
             .iter()
             .filter(|(target, _)| target.entity() == session)

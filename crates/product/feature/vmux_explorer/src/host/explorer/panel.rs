@@ -31,6 +31,9 @@ impl Plugin for PanelPlugin {
                 (load_defaults, ApplyDeferred, mark_document, reflow, emit).chain(),
             )
             .add_observer(reset_sent)
+            .add_observer(apply_visibility)
+            .add_observer(apply_search_view)
+            .add_observer(mark_scope_unsent)
             .add_observer(toggle)
             .add_observer(reveal_in)
             .add_observer(open_find_in_files)
@@ -98,12 +101,6 @@ impl Default for StackExplorerView {
     }
 }
 
-type PanelUnsentReady = (
-    With<ExplorerDocument>,
-    Without<ExplorerPanelSent>,
-    With<PageReady>,
-);
-
 fn reset_sent(
     trigger: On<UiPageReady>,
     views: Query<(), With<ExplorerDocument>>,
@@ -139,7 +136,14 @@ fn load_defaults(
 }
 
 fn emit(
-    views: Populated<(Entity, Option<&ChildOf>, Option<&ExplorerPanelViewport>), PanelUnsentReady>,
+    views: Populated<
+        (Entity, Option<&ChildOf>, Option<&ExplorerPanelViewport>),
+        (
+            With<ExplorerDocument>,
+            Without<ExplorerPanelSent>,
+            With<PageReady>,
+        ),
+    >,
     visibility: Query<&StackExplorerVisibility>,
     panel_views: Query<&StackExplorerView>,
     panel: Single<&ExplorerPanelDefaults>,
@@ -175,145 +179,131 @@ fn emit(
     }
 }
 
-#[derive(bevy_ecs::system::SystemParam)]
-struct ExplorerPanelMutation<'w, 's> {
-    child_of: Query<'w, 's, &'static ChildOf>,
-    visibility: Query<'w, 's, &'static mut StackExplorerVisibility>,
-    panel_views: Query<'w, 's, &'static mut StackExplorerView>,
-    viewports: Query<'w, 's, &'static mut ExplorerPanelViewport>,
-    editors: Query<'w, 's, (Entity, Option<&'static ChildOf>), With<ExplorerDocument>>,
-    commands: Commands<'w, 's>,
+#[derive(EntityEvent)]
+struct SetPanelVisibility {
+    #[event_target]
+    scope: Entity,
+    visible: bool,
 }
 
-impl ExplorerPanelMutation<'_, '_> {
-    fn scope(&self, entity: Entity) -> Entity {
-        self.child_of
-            .get(entity)
-            .map(ChildOf::parent)
-            .unwrap_or(entity)
-    }
+#[derive(EntityEvent)]
+struct SetPanelSearchView {
+    #[event_target]
+    scope: Entity,
+    search: bool,
+}
 
-    fn visible(&self, scope: Entity, fallback: bool) -> bool {
-        self.visibility
-            .get(scope)
-            .map(|state| state.visible)
-            .unwrap_or(fallback)
+fn apply_visibility(
+    trigger: On<SetPanelVisibility>,
+    mut visibility: Query<&mut StackExplorerVisibility>,
+    mut viewports: Query<&mut ExplorerPanelViewport>,
+    editors: Query<(Entity, Option<&ChildOf>), With<ExplorerDocument>>,
+    mut commands: Commands,
+) {
+    let event = trigger.event();
+    let next = StackExplorerVisibility {
+        visible: event.visible,
+    };
+    if let Ok(mut state) = visibility.get_mut(event.scope) {
+        *state = next;
+    } else {
+        commands.entity(event.scope).insert(next);
     }
-
-    fn effective(&self, entity: Entity, scope: Entity, fallback: bool) -> bool {
-        self.viewports
-            .get(entity)
-            .map(|viewport| viewport.visible)
-            .unwrap_or_else(|_| self.visible(scope, fallback))
+    for (entity, parent) in &editors {
+        if parent.map(ChildOf::parent).unwrap_or(entity) != event.scope {
+            continue;
+        }
+        if let Ok(mut viewport) = viewports.get_mut(entity) {
+            viewport.visible = event.visible;
+            viewport.user_chose = true;
+        }
+        commands
+            .entity(entity)
+            .remove::<(ExplorerPanelAutoShow, ExplorerPanelSent)>();
     }
+}
 
-    fn set_panel(&mut self, scope: Entity, visibility: StackExplorerVisibility) {
-        if let Ok(mut state) = self.visibility.get_mut(scope) {
-            *state = visibility;
-        } else {
-            self.commands.entity(scope).insert(visibility);
+#[derive(EntityEvent)]
+struct MarkScopeUnsent {
+    #[event_target]
+    scope: Entity,
+}
+
+fn mark_scope_unsent(
+    trigger: On<MarkScopeUnsent>,
+    editors: Query<(Entity, Option<&ChildOf>), With<ExplorerDocument>>,
+    mut commands: Commands,
+) {
+    let scope = trigger.event().scope;
+    for (editor, parent) in &editors {
+        if parent.map(ChildOf::parent).unwrap_or(editor) == scope {
+            commands.entity(editor).remove::<ExplorerPanelSent>();
         }
     }
+}
 
-    fn set_view(&mut self, scope: Entity, search: bool) {
-        if let Ok(mut view) = self.panel_views.get_mut(scope) {
-            view.search = search;
-            if search {
-                view.search_focus_revision = view.search_focus_revision.wrapping_add(1).max(1);
-            }
-        } else {
-            self.commands.entity(scope).insert(StackExplorerView {
-                search,
-                search_focus_revision: u64::from(search),
-                ..Default::default()
-            });
+fn apply_search_view(
+    trigger: On<SetPanelSearchView>,
+    mut panel_views: Query<&mut StackExplorerView>,
+    mut commands: Commands,
+) {
+    let event = trigger.event();
+    if let Ok(mut view) = panel_views.get_mut(event.scope) {
+        view.search = event.search;
+        if event.search {
+            view.search_focus_revision = view.search_focus_revision.wrapping_add(1).max(1);
         }
+    } else {
+        commands.entity(event.scope).insert(StackExplorerView {
+            search: event.search,
+            search_focus_revision: u64::from(event.search),
+            ..Default::default()
+        });
     }
-
-    fn set_effective(&mut self, scope: Entity, visible: bool, user_chose: bool) {
-        for (entity, parent) in &self.editors {
-            let view_scope = parent.map(ChildOf::parent).unwrap_or(entity);
-            if view_scope != scope {
-                continue;
-            }
-            if let Ok(mut viewport) = self.viewports.get_mut(entity) {
-                viewport.visible = visible;
-                viewport.user_chose = user_chose;
-            }
-            self.commands
-                .entity(entity)
-                .remove::<(ExplorerPanelAutoShow, ExplorerPanelSent)>();
-        }
-    }
-
-    fn toggle_open_editors(&mut self, scope: Entity) {
-        if let Ok(mut view) = self.panel_views.get_mut(scope) {
-            view.open_editors = !view.open_editors;
-        } else {
-            self.commands.entity(scope).insert(StackExplorerView {
-                open_editors: false,
-                ..Default::default()
-            });
-        }
-    }
-
-    fn toggle_files(&mut self, scope: Entity) {
-        if let Ok(mut view) = self.panel_views.get_mut(scope) {
-            view.files = !view.files;
-        } else {
-            self.commands.entity(scope).insert(StackExplorerView {
-                files: false,
-                ..Default::default()
-            });
-        }
-    }
-
-    fn toggle_outline(&mut self, scope: Entity) {
-        if let Ok(mut view) = self.panel_views.get_mut(scope) {
-            view.outline = !view.outline;
-        } else {
-            self.commands.entity(scope).insert(StackExplorerView {
-                outline: false,
-                ..Default::default()
-            });
-        }
-    }
-
-    fn mark_unsent(&mut self) {
-        for (entity, _) in &self.editors {
-            self.commands.entity(entity).remove::<ExplorerPanelSent>();
-        }
-    }
-
-    fn mark_scope_unsent(&mut self, scope: Entity) {
-        for (entity, parent) in &self.editors {
-            let view_scope = parent.map(ChildOf::parent).unwrap_or(entity);
-            if view_scope == scope {
-                self.commands.entity(entity).remove::<ExplorerPanelSent>();
-            }
-        }
-    }
+    commands.trigger(MarkScopeUnsent { scope: event.scope });
 }
 
 fn toggle(
     trigger: On<ExplorerToggleRequest>,
     panel: Single<&ExplorerPanelDefaults>,
-    mut mutation: ExplorerPanelMutation,
+    child_of: Query<&ChildOf>,
+    visibility: Query<&StackExplorerVisibility>,
+    viewports: Query<&ExplorerPanelViewport>,
+    mut commands: Commands,
 ) {
     let entity = trigger.event_target();
-    let scope = mutation.scope(entity);
-    let visible = mutation.effective(entity, scope, panel.default_visible);
-    mutation.set_panel(scope, StackExplorerVisibility { visible: !visible });
-    mutation.set_effective(scope, !visible, true);
+    let scope = child_of.get(entity).map(ChildOf::parent).unwrap_or(entity);
+    let visible = viewports
+        .get(entity)
+        .map(|viewport| viewport.visible)
+        .unwrap_or_else(|_| {
+            visibility
+                .get(scope)
+                .map(|state| state.visible)
+                .unwrap_or(panel.default_visible)
+        });
+    commands.trigger(SetPanelVisibility {
+        scope,
+        visible: !visible,
+    });
 }
 
-fn reveal_in(trigger: On<ExplorerRevealRequest>, mut mutation: ExplorerPanelMutation) {
+fn reveal_in(
+    trigger: On<ExplorerRevealRequest>,
+    child_of: Query<&ChildOf>,
+    mut commands: Commands,
+) {
     let entity = trigger.event_target();
-    let scope = mutation.scope(entity);
-    mutation.set_panel(scope, StackExplorerVisibility { visible: true });
-    mutation.set_effective(scope, true, true);
-    mutation.set_view(scope, false);
-    mutation.commands.trigger(RevealCurrent {
+    let scope = child_of.get(entity).map(ChildOf::parent).unwrap_or(entity);
+    commands.trigger(SetPanelVisibility {
+        scope,
+        visible: true,
+    });
+    commands.trigger(SetPanelSearchView {
+        scope,
+        search: false,
+    });
+    commands.trigger(RevealCurrent {
         entity,
         reveal: ExplorerReveal::Requested,
     });
@@ -321,57 +311,106 @@ fn reveal_in(trigger: On<ExplorerRevealRequest>, mut mutation: ExplorerPanelMuta
 
 fn open_find_in_files(
     trigger: On<ExplorerFindInFilesRequest>,
-    mut mutation: ExplorerPanelMutation,
+    child_of: Query<&ChildOf>,
+    mut commands: Commands,
 ) {
     let entity = trigger.event_target();
-    let scope = mutation.scope(entity);
-    mutation.set_panel(scope, StackExplorerVisibility { visible: true });
-    mutation.set_effective(scope, true, true);
-    mutation.set_view(scope, true);
+    let scope = child_of.get(entity).map(ChildOf::parent).unwrap_or(entity);
+    commands.trigger(SetPanelVisibility {
+        scope,
+        visible: true,
+    });
+    commands.trigger(SetPanelSearchView {
+        scope,
+        search: true,
+    });
 }
 
-fn set_visible(trigger: On<UiEvent<ExplorerPanelSetVisible>>, mut mutation: ExplorerPanelMutation) {
+fn set_visible(
+    trigger: On<UiEvent<ExplorerPanelSetVisible>>,
+    child_of: Query<&ChildOf>,
+    mut commands: Commands,
+) {
     let entity = trigger.event().page;
-    let scope = mutation.scope(entity);
-    let next_visibility = StackExplorerVisibility {
-        visible: trigger.event().payload.visible,
-    };
-    mutation.set_panel(scope, next_visibility);
-    mutation.set_effective(scope, next_visibility.visible, true);
-    if next_visibility.visible {
-        mutation.commands.trigger(RevealCurrent {
+    let scope = child_of.get(entity).map(ChildOf::parent).unwrap_or(entity);
+    let visible = trigger.event().payload.visible;
+    commands.trigger(SetPanelVisibility { scope, visible });
+    if visible {
+        commands.trigger(RevealCurrent {
             entity,
             reveal: ExplorerReveal::Followed,
         });
     }
 }
 
-fn view_set(trigger: On<UiEvent<ExplorerPanelViewSet>>, mut mutation: ExplorerPanelMutation) {
+fn view_set(
+    trigger: On<UiEvent<ExplorerPanelViewSet>>,
+    child_of: Query<&ChildOf>,
+    mut commands: Commands,
+) {
     let entity = trigger.event().page;
-    let scope = mutation.scope(entity);
-    mutation.set_view(scope, trigger.event().payload.search);
-    mutation.mark_scope_unsent(scope);
+    let scope = child_of.get(entity).map(ChildOf::parent).unwrap_or(entity);
+    commands.trigger(SetPanelSearchView {
+        scope,
+        search: trigger.event().payload.search,
+    });
 }
 
 fn open_editors(
     trigger: On<UiEvent<ExplorerOpenEditorsToggle>>,
-    mut mutation: ExplorerPanelMutation,
+    child_of: Query<&ChildOf>,
+    mut panel_views: Query<&mut StackExplorerView>,
+    mut commands: Commands,
 ) {
-    let scope = mutation.scope(trigger.event().page);
-    mutation.toggle_open_editors(scope);
-    mutation.mark_scope_unsent(scope);
+    let entity = trigger.event().page;
+    let scope = child_of.get(entity).map(ChildOf::parent).unwrap_or(entity);
+    if let Ok(mut view) = panel_views.get_mut(scope) {
+        view.open_editors = !view.open_editors;
+    } else {
+        commands.entity(scope).insert(StackExplorerView {
+            open_editors: false,
+            ..Default::default()
+        });
+    }
+    commands.trigger(MarkScopeUnsent { scope });
 }
 
-fn files(trigger: On<UiEvent<ExplorerFilesToggle>>, mut mutation: ExplorerPanelMutation) {
-    let scope = mutation.scope(trigger.event().page);
-    mutation.toggle_files(scope);
-    mutation.mark_scope_unsent(scope);
+fn files(
+    trigger: On<UiEvent<ExplorerFilesToggle>>,
+    child_of: Query<&ChildOf>,
+    mut panel_views: Query<&mut StackExplorerView>,
+    mut commands: Commands,
+) {
+    let entity = trigger.event().page;
+    let scope = child_of.get(entity).map(ChildOf::parent).unwrap_or(entity);
+    if let Ok(mut view) = panel_views.get_mut(scope) {
+        view.files = !view.files;
+    } else {
+        commands.entity(scope).insert(StackExplorerView {
+            files: false,
+            ..Default::default()
+        });
+    }
+    commands.trigger(MarkScopeUnsent { scope });
 }
 
-fn outline(trigger: On<UiEvent<ExplorerOutlineToggle>>, mut mutation: ExplorerPanelMutation) {
-    let scope = mutation.scope(trigger.event().page);
-    mutation.toggle_outline(scope);
-    mutation.mark_scope_unsent(scope);
+fn outline(
+    trigger: On<UiEvent<ExplorerOutlineToggle>>,
+    child_of: Query<&ChildOf>,
+    mut panel_views: Query<&mut StackExplorerView>,
+    mut commands: Commands,
+) {
+    let entity = trigger.event().page;
+    let scope = child_of.get(entity).map(ChildOf::parent).unwrap_or(entity);
+    if let Ok(mut view) = panel_views.get_mut(scope) {
+        view.outline = !view.outline;
+    } else {
+        commands.entity(scope).insert(StackExplorerView {
+            outline: false,
+            ..Default::default()
+        });
+    }
+    commands.trigger(MarkScopeUnsent { scope });
 }
 
 fn viewport_width(
@@ -460,20 +499,21 @@ fn reflow(
 fn width(
     trigger: On<UiEvent<ExplorerPanelWidth>>,
     mut panel: Single<&mut ExplorerPanelDefaults>,
-    mut mutation: ExplorerPanelMutation,
+    editors: Query<Entity, With<ExplorerDocument>>,
+    mut commands: Commands,
 ) {
     panel.width = trigger
         .event()
         .payload
         .px
         .clamp(TreeWidth::MIN, TreeWidth::MAX);
-    mutation
-        .commands
-        .trigger(ExplorerPanelWidthSaved { width: panel.width });
-    for (entity, _) in &mutation.editors {
-        mutation.commands.entity(entity).insert(ExplorerPanelReflow);
+    commands.trigger(ExplorerPanelWidthSaved { width: panel.width });
+    for entity in &editors {
+        commands
+            .entity(entity)
+            .insert(ExplorerPanelReflow)
+            .remove::<ExplorerPanelSent>();
     }
-    mutation.mark_unsent();
 }
 
 #[cfg(test)]

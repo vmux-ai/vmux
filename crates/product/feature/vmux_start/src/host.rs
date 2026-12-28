@@ -1,29 +1,16 @@
-use std::path::Path;
-
 use bevy_app::prelude::*;
-use bevy_app::prelude::{App, Plugin};
-use bevy_ecs::prelude::Commands;
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
-use vmux_api::chat::SlashCommand;
-use vmux_api::command_bar::{CommandBarOpenEvent, CommandBarPromptContext, OpenId};
-use vmux_api::open_target::OpenTarget;
-use vmux_ecs::PageMetadata;
-use vmux_ecs::{KeyboardOwner, PagePresented, UiPageReady};
-use vmux_feature::command::{
-    ClaimedUrl, CommandBarContextSnapshot, CommandBarPagesSnapshot, CommandBarProjectRoots,
-    CommandBarWorkSnapshot, ContributedAgentModels, ContributedAgentModes, ContributedCommand,
-    ContributedPage,
-};
-use vmux_feature::command::{CommandBarOpenProjection, CommandBarProjector};
-use vmux_feature::manifest::FeaturePlugin;
-use vmux_i18n::Locale;
-
+use vmux_api::command_bar::{CommandBarFocusEffect, CommandBarUiState};
 use vmux_contract::launcher::{HostsLauncher, InlineTransitionRequested};
-use vmux_contract::layout::tab::{Tab, TabWorkspace, TabWorktree};
-use vmux_feature::command::ResolvedLocale;
+use vmux_contract::layout::surface::{SurfaceBlocked, SurfacePresentationReady};
+use vmux_ecs::page::{HostsPage, PageManifestPlugin, PrewarmPage};
+use vmux_ecs::{JobWake, KeyboardOwner, PageMetadata, PagePresented, UiPageReady, UiStateWrite};
+use vmux_feature::command::CommandBarState;
+use vmux_feature::manifest::FeaturePlugin;
 
-use crate::tab_gather::TabGather;
+use crate::sync::{
+    GatheredLauncherTabs, LauncherSyncInput, PendingLauncherSync, StartSyncPlugin, StartSyncSet,
+};
 
 #[vmux_page::page]
 pub struct StartPlugin;
@@ -33,10 +20,11 @@ impl Plugin for StartPlugin {
         app.add_plugins(FeaturePlugin::new(crate::Feature::MANIFEST));
         #[cfg(feature = "ui")]
         app.add_plugins(crate::ui::StartPage::plugin());
-        app.add_plugins(
-            vmux_ecs::page::PageManifestPlugin::new(Self::manifest())
+        app.add_plugins((
+            PageManifestPlugin::new(Self::manifest())
                 .hosted(vmux_ecs::page::HostedPage::page(Self::url(), "Start")),
-        )
+            StartSyncPlugin,
+        ))
         .add_message::<InlineTransitionRequested>()
         .add_systems(Startup, prewarm)
         .add_systems(
@@ -44,10 +32,14 @@ impl Plugin for StartPlugin {
             (
                 mark_launcher.before(crate::workspace::Binding),
                 begin_inline,
-                ApplyDeferred,
-                sync_pages.after(crate::workspace::Binding),
             )
                 .chain(),
+        )
+        .configure_sets(
+            Update,
+            StartSyncSet
+                .after(begin_inline)
+                .after(crate::workspace::Binding),
         );
         app.add_plugins((
             crate::workspace::WorkspacePlugin,
@@ -60,322 +52,25 @@ impl Plugin for StartPlugin {
 }
 
 fn prewarm(mut commands: Commands) {
-    commands.spawn(vmux_ecs::page::PrewarmPage::exact(
-        StartPlugin::url(),
-        "Start",
-        2,
-    ));
+    commands.spawn(PrewarmPage::exact(StartPlugin::url(), "Start", 2));
 }
 
 #[derive(Component)]
-struct StartWorkSynced;
+pub(crate) struct StartWorkSynced;
 
 #[derive(Component)]
-struct GitProjection(Option<vmux_git::worktree::RepoInfo>);
+pub(crate) struct GitProjection(pub(crate) Option<vmux_git::worktree::RepoInfo>);
 
 #[derive(Component)]
-struct ProjectRowsProjection(Vec<vmux_api::space::ProjectRow>);
+pub(crate) struct ProjectRowsProjection(pub(crate) Vec<vmux_api::space::ProjectRow>);
 
 #[derive(Component, Default)]
 struct CommandBarFocusRevision(u64);
 
 #[derive(EntityEvent)]
-struct CommandBarFocusRequested {
+pub(crate) struct CommandBarFocusRequested {
     #[event_target]
-    webview: Entity,
-}
-
-#[derive(SystemParam)]
-struct LauncherTabContext<'w, 's> {
-    directories: Query<'w, 's, Ref<'static, vmux_feature::command::CommandBarWorkDirectory>>,
-    parents: Query<'w, 's, &'static ChildOf>,
-    tabs: Query<
-        'w,
-        's,
-        (
-            Ref<'static, Tab>,
-            Option<Ref<'static, TabWorkspace>>,
-            Option<Ref<'static, TabWorktree>>,
-        ),
-    >,
-}
-
-impl LauncherTabContext<'_, '_> {
-    fn tab(&self, webview: Entity) -> Option<Entity> {
-        let mut current = webview;
-        for _ in 0..32 {
-            if self.tabs.contains(current) {
-                return Some(current);
-            }
-            current = self.parents.get(current).ok()?.parent();
-        }
-        None
-    }
-
-    fn changed(&self, webview: Entity, tab: Option<Entity>) -> bool {
-        if self
-            .directories
-            .get(webview)
-            .is_ok_and(|cwd| cwd.is_changed())
-        {
-            return true;
-        }
-        tab.is_some_and(|tab| {
-            self.tabs.get(tab).is_ok_and(|(tab, ws, wt)| {
-                tab.is_changed()
-                    || ws.as_ref().is_some_and(Ref::is_changed)
-                    || wt.as_ref().is_some_and(Ref::is_changed)
-            })
-        })
-    }
-
-    fn cwd(&self, webview: Entity, tab: Option<Entity>) -> String {
-        if let Ok(cwd) = self.directories.get(webview) {
-            return cwd.0.clone();
-        }
-        tab.and_then(|tab| self.tabs.get(tab).ok())
-            .and_then(|(tab, ws, _)| {
-                tab.startup_dir
-                    .clone()
-                    .or_else(|| ws.as_ref().map(|ws| ws.project_dir.clone()))
-            })
-            .unwrap_or_default()
-    }
-}
-
-#[derive(SystemParam)]
-struct StartPromptProjector<'w, 's> {
-    spaces: vmux_contract::layout::space::SpaceHierarchy<'w, 's>,
-    context: Single<'w, 's, Ref<'static, CommandBarContextSnapshot>>,
-    pages: Single<'w, 's, Ref<'static, CommandBarPagesSnapshot>>,
-    projects: Single<'w, 's, Ref<'static, CommandBarProjectRoots>>,
-    work: Single<'w, 's, Ref<'static, CommandBarWorkSnapshot>>,
-    tab_gather: TabGather<'w, 's>,
-    projector: CommandBarProjector<'w, 's>,
-    locales: Query<'w, 's, Ref<'static, ResolvedLocale>>,
-}
-
-impl StartPromptProjector<'_, '_> {
-    fn is_changed(&self) -> bool {
-        self.context.is_changed()
-            || self.pages.is_changed()
-            || self.projects.is_changed()
-            || self.work.is_changed()
-            || self
-                .locales
-                .iter()
-                .next()
-                .is_some_and(|locale| locale.is_changed())
-    }
-
-    fn project(
-        &self,
-        active_tab: Option<Entity>,
-        webview: Entity,
-        cwd: String,
-        git: Option<&vmux_git::worktree::RepoInfo>,
-        mut projects: Vec<vmux_api::space::ProjectRow>,
-    ) -> CommandBarOpenEvent {
-        let locale = self
-            .locales
-            .iter()
-            .next()
-            .map(|locale| locale.0.clone())
-            .unwrap_or_else(Locale::preferred);
-        let context_label = self.context.label.clone();
-        let mut payload = self.projector.project(CommandBarOpenProjection {
-            open_id: OpenId::NONE,
-            native_windowed: false,
-            context: (**self.context).clone(),
-            url: String::new(),
-            pages: (**self.pages).clone(),
-            projects: (**self.projects).clone(),
-            work: (**self.work).clone(),
-            locale: locale.clone(),
-            tabs: self.tab_gather.tabs(active_tab, &context_label, &locale),
-            target: Some(OpenTarget::InPlace),
-        });
-        let base = CommandBarPromptContext {
-            slash_commands: SlashCommand::entries(false, |key| locale.translate(key)),
-            space_id: self.spaces.id(webview).unwrap_or_default(),
-            offline_only: self.spaces.offline_only(webview),
-            ..Default::default()
-        };
-        payload.prompt_context = if cwd.is_empty() {
-            base
-        } else {
-            let path = Path::new(&cwd);
-            let is_git_repo = git.is_some() || path.join(".git").exists();
-            let workspace_name = git
-                .map(vmux_git::worktree::RepoInfo::main_worktree_name)
-                .or_else(|| {
-                    path.file_name()
-                        .map(|n| n.to_string_lossy().into_owned())
-                        .filter(|n| !n.is_empty())
-                })
-                .unwrap_or_else(|| cwd.clone());
-            CommandBarPromptContext {
-                workspace_name,
-                cwd,
-                is_git_repo,
-                is_worktree: git.is_some_and(|i| i.is_worktree),
-                branch: git.map(|i| i.branch.clone()).unwrap_or_default(),
-                base_ref: git.map(|i| i.base_ref.clone()).unwrap_or_default(),
-                uncommitted: git.map(|i| i.uncommitted).unwrap_or(0),
-                ahead: git.map(|i| i.ahead).unwrap_or(0),
-                ..base
-            }
-        };
-        let directory = git
-            .map(|info| info.main_worktree_root().to_string_lossy().into_owned())
-            .unwrap_or_else(|| payload.prompt_context.cwd.clone());
-        let selected = vmux_api::space::ProjectRow::for_directory(&projects, &directory)
-            .map(|project| project.path.clone());
-        for project in &mut projects {
-            project.is_active = selected.as_ref() == Some(&project.path);
-        }
-        payload.prompt_context.projects = projects;
-        payload
-    }
-}
-
-#[derive(SystemParam)]
-struct ContributionChanges<'w, 's> {
-    changed: Query<
-        'w,
-        's,
-        (),
-        Or<(
-            Changed<ContributedPage>,
-            Changed<ContributedCommand>,
-            Changed<ClaimedUrl>,
-            Changed<ContributedAgentModels>,
-            Changed<ContributedAgentModes>,
-            Changed<vmux_contract::layout::space::SpaceOfflineMode>,
-        )>,
-    >,
-    removed_pages: RemovedComponents<'w, 's, ContributedPage>,
-    removed_commands: RemovedComponents<'w, 's, ContributedCommand>,
-    removed_claims: RemovedComponents<'w, 's, ClaimedUrl>,
-    removed_models: RemovedComponents<'w, 's, ContributedAgentModels>,
-    removed_modes: RemovedComponents<'w, 's, ContributedAgentModes>,
-}
-
-impl ContributionChanges<'_, '_> {
-    fn is_changed(&mut self) -> bool {
-        let page = self.removed_pages.read().count() > 0;
-        let command = self.removed_commands.read().count() > 0;
-        let claim = self.removed_claims.read().count() > 0;
-        let model = self.removed_models.read().count() > 0;
-        let mode = self.removed_modes.read().count() > 0;
-        !self.changed.is_empty() || page || command || claim || model || mode
-    }
-}
-
-#[derive(SystemParam)]
-struct SpaceSelectorProjectRows<'w, 's> {
-    active_space: vmux_contract::layout::space::FocusedSpace<'w, 's>,
-    hierarchy: vmux_contract::layout::space::SpaceHierarchy<'w, 's>,
-    rows: Query<'w, 's, &'static vmux_contract::space::SpaceSelectorProjects>,
-}
-
-impl SpaceSelectorProjectRows<'_, '_> {
-    fn selector_rows(&self, entity: Entity) -> Vec<vmux_api::space::ProjectRow> {
-        let space = self
-            .hierarchy
-            .get(entity)
-            .or_else(|| self.active_space.entity());
-        space
-            .and_then(|space| self.rows.get(space).ok())
-            .map(|projects| projects.0.clone())
-            .unwrap_or_default()
-    }
-}
-
-fn sync_pages(
-    tab_context: LauncherTabContext,
-    prompt_projector: StartPromptProjector,
-    mut contributions: ContributionChanges,
-    focused: vmux_contract::layout::stack::FocusedStack,
-    starts: Populated<
-        (
-            Entity,
-            &PageMetadata,
-            Has<StartWorkSynced>,
-            Option<Ref<KeyboardOwner>>,
-            Option<&GitProjection>,
-            Option<&ProjectRowsProjection>,
-        ),
-        (
-            With<HostsLauncher>,
-            Without<crate::StartInlineTransitionView>,
-        ),
-    >,
-    mut repo_info: Option<Single<&mut vmux_git::RepoInfoCache>>,
-    space_projects: SpaceSelectorProjectRows,
-    mut commands: Commands,
-) {
-    let focus_changed = focused.is_changed();
-    let changed = contributions.is_changed() || focus_changed || prompt_projector.is_changed();
-    for (e, meta, synced, keyboard, last_git, last_projects) in &starts {
-        if !meta.url.starts_with(StartPlugin::url()) {
-            continue;
-        }
-        let keyboard_target = keyboard.is_some();
-        let keyboard_added = keyboard.is_some_and(|owner| owner.is_added());
-        let tab = tab_context.tab(e);
-        let projected_rows = space_projects.selector_rows(e);
-        let projects_changed =
-            last_projects.is_none_or(|projection| projection.0 != projected_rows);
-        if !keyboard_target
-            && synced
-            && !changed
-            && !projects_changed
-            && !tab_context.changed(e, tab)
-        {
-            if let Some(cache) = repo_info.as_mut() {
-                cache.bypass_change_detection().store.release(e);
-            }
-            continue;
-        }
-        let cwd = tab_context.cwd(e, tab);
-        let git_info = repo_info.as_mut().and_then(|cache| {
-            let cache = cache.bypass_change_detection();
-            if cwd.is_empty() {
-                cache.store.release(e);
-                return None;
-            }
-            if keyboard_target {
-                cache.store.observe_active(e, Path::new(&cwd))
-            } else {
-                cache.store.release(e);
-                cache.store.snapshot(Path::new(&cwd))
-            }
-        });
-        let git_changed = last_git.is_none_or(|projection| projection.0 != git_info);
-        let focus_requested = keyboard_target && (!synced || keyboard_added || focus_changed);
-        if !changed
-            && synced
-            && !focus_requested
-            && !git_changed
-            && !projects_changed
-            && !tab_context.changed(e, tab)
-        {
-            continue;
-        }
-        commands.entity(e).insert((
-            GitProjection(git_info.clone()),
-            ProjectRowsProjection(projected_rows.clone()),
-        ));
-        let payload = prompt_projector.project(tab, e, cwd, git_info.as_ref(), projected_rows);
-        commands.trigger(vmux_ecs::UiStateWrite::<
-            vmux_api::command_bar::CommandBarUiState,
-        >::from_event(e, &payload));
-        if focus_requested {
-            commands.trigger(CommandBarFocusRequested { webview: e });
-        }
-        commands.entity(e).try_insert(StartWorkSynced);
-    }
+    pub(crate) webview: Entity,
 }
 
 fn focus_ready(
@@ -400,28 +95,33 @@ fn focus_ready(
     }
 }
 
-type PresentedLauncher = (
-    With<HostsLauncher>,
-    With<KeyboardOwner>,
-    With<PagePresented>,
-    Without<crate::StartInlineTransitionView>,
-    Without<vmux_contract::layout::surface::SurfaceBlocked>,
-);
-
 fn focus_presented(
     starts: Query<
         (Entity, &PageMetadata),
         (
-            PresentedLauncher,
+            With<HostsLauncher>,
+            With<KeyboardOwner>,
+            With<PagePresented>,
+            Without<crate::StartInlineTransitionView>,
+            Without<SurfaceBlocked>,
             Or<(
                 Added<KeyboardOwner>,
                 Added<PagePresented>,
-                Added<vmux_contract::layout::surface::SurfacePresentationReady>,
+                Added<SurfacePresentationReady>,
             )>,
         ),
     >,
-    ready_starts: Query<&PageMetadata, PresentedLauncher>,
-    mut unblocked: RemovedComponents<vmux_contract::layout::surface::SurfaceBlocked>,
+    ready_starts: Query<
+        &PageMetadata,
+        (
+            With<HostsLauncher>,
+            With<KeyboardOwner>,
+            With<PagePresented>,
+            Without<crate::StartInlineTransitionView>,
+            Without<SurfaceBlocked>,
+        ),
+    >,
+    mut unblocked: RemovedComponents<SurfaceBlocked>,
     mut commands: Commands,
 ) {
     let mut seen = Vec::new();
@@ -460,17 +160,17 @@ fn focus_command_bar(
             1
         }
     };
-    let effect = vmux_api::command_bar::CommandBarFocusEffect { revision: next };
-    commands.trigger(vmux_ecs::UiStateWrite::<
-        vmux_api::command_bar::CommandBarUiState,
-    >::from_event(webview, &effect));
+    let effect = CommandBarFocusEffect { revision: next };
+    commands.trigger(UiStateWrite::<CommandBarUiState>::from_event(
+        webview, &effect,
+    ));
 }
 
 fn mark_launcher(
     starts: Populated<(
         Entity,
         &PageMetadata,
-        Has<vmux_ecs::page::HostsPage>,
+        Has<HostsPage>,
         Has<HostsLauncher>,
         Has<StartWorkSynced>,
         Has<crate::StartInlineTransitionView>,
@@ -479,20 +179,22 @@ fn mark_launcher(
 ) {
     for (entity, meta, hosts_page, launcher, synced, transitioning) in starts.iter() {
         if hosts_page && meta.url.starts_with(StartPlugin::url()) && !launcher {
-            commands.entity(entity).try_insert((
-                HostsLauncher,
-                vmux_feature::command::CommandBarState::default(),
-            ));
+            commands
+                .entity(entity)
+                .try_insert((HostsLauncher, CommandBarState::default()));
         } else if !meta.url.starts_with(StartPlugin::url())
             && (launcher || synced)
             && !transitioning
         {
             commands.entity(entity).remove::<(
                 HostsLauncher,
-                vmux_feature::command::CommandBarState,
+                CommandBarState,
                 StartWorkSynced,
                 GitProjection,
                 ProjectRowsProjection,
+                LauncherSyncInput,
+                PendingLauncherSync,
+                GatheredLauncherTabs,
             )>();
         }
     }
@@ -500,7 +202,7 @@ fn mark_launcher(
 
 fn begin_inline(
     mut requests: PopulatedMessageReader<InlineTransitionRequested>,
-    wake: Option<Res<vmux_ecs::JobWake>>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     let mut changed = false;

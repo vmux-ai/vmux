@@ -5,8 +5,8 @@ use std::sync::atomic::Ordering;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_ecs::{
-    AtGeneration, Cwd, EntityTarget, Generation, OperationBundle, OperationRetained,
-    OperationTarget,
+    AtGeneration, Cwd, EntityTarget, EntityTargetOps, Generation, OperationBundle,
+    OperationRetained, OperationTarget,
 };
 use zeroize::Zeroizing;
 
@@ -14,13 +14,11 @@ use super::call::GenerateTask;
 use crate::storage::keys::LOCKED;
 use crate::storage::keys::port::KeyIngress;
 
-use super::super::{VaultRegistry, VaultStatusProjection};
 use super::{
-    CreateKey, GenerateReady, KeyAdmission, KeyAuthority, KeyCanceled, KeyLoading, KeyManifest,
-    KeyNamespace, KeyOutcome, KeyPhase, KeyPort, KeyReply, KeyRequester, KeyWaiting, LoadKey,
-    LockCutoff, LockVault, Locked, ObserveKey, ObserveReady, PendingKeyOutcome, ReadReady,
-    RepositoryDirectory, StoreBuffer, StoreKey, StoreReady, UnlockedKey, VaultId, VaultKey,
-    VaultNamespace,
+    CreateKey, GenerateReady, KeyCanceled, KeyIo, KeyLoading, KeyNamespace, KeyPermissions,
+    KeyPhase, KeyPort, KeyReply, KeyRequester, KeyWaiting, LoadKey, LockCutoff, Locked, ObserveKey,
+    ObserveReady, PendingKeyOutcome, ReadReady, RepositoryDirectory, StoreBuffer, StoreKey,
+    StoreKeyPending, StoreReady, UnlockedKey, VaultId, VaultKey, VaultNamespace,
 };
 
 pub(super) struct AdmitPlugin;
@@ -30,9 +28,6 @@ impl Plugin for AdmitPlugin {
         app.add_systems(
             Update,
             (
-                lock,
-                retire_namespaces,
-                retire_requests,
                 receive_load,
                 receive_observe,
                 materialize.run_if(any_with_component::<KeyRequester>),
@@ -45,121 +40,6 @@ impl Plugin for AdmitPlugin {
                 .chain()
                 .in_set(KeyPhase::Admit),
         );
-    }
-}
-
-fn lock(
-    mut requests: PopulatedMessageReader<LockVault>,
-    mut owners: Query<
-        (
-            &EntityTarget<KeyNamespace>,
-            &mut Generation<VaultKey>,
-            Option<&LockCutoff>,
-        ),
-        With<VaultKey>,
-    >,
-    mut namespaces: Query<(&KeyAdmission, Option<&mut VaultRegistry>), With<KeyNamespace>>,
-    mut commands: Commands,
-) {
-    for LockVault(owner) in requests.read() {
-        let Ok((target, mut generation, existing_cutoff)) = owners.get_mut(*owner) else {
-            continue;
-        };
-        let namespace = vmux_ecs::EntityTargetOps(*target).entity();
-        let admission = if let Ok((admission, registry)) = namespaces.get_mut(namespace) {
-            if let Some(mut registry) = registry {
-                registry.dirty = true;
-                registry.loaded = false;
-                registry.generation = registry.generation.wrapping_add(1);
-            }
-            commands.entity(namespace).remove::<VaultStatusProjection>();
-            admission.0
-        } else {
-            0
-        };
-        let cutoff = existing_cutoff.map_or(admission, |existing| existing.0.max(admission));
-        {
-            let g = &mut generation;
-            g.value = g.value.saturating_add(1);
-            g.value
-        };
-        commands
-            .entity(*owner)
-            .remove::<UnlockedKey>()
-            .insert((Locked, LockCutoff(cutoff)));
-    }
-}
-
-fn retire_namespaces(
-    mut namespaces: Query<(Entity, Ref<KeyNamespace>, &mut Generation<VaultNamespace>)>,
-    manifests: Query<(Entity, Ref<KeyManifest>)>,
-    keys: Query<
-        (
-            Entity,
-            &EntityTarget<KeyNamespace>,
-            &VaultId,
-            &AtGeneration<VaultNamespace>,
-        ),
-        With<VaultKey>,
-    >,
-    mut commands: Commands,
-) {
-    for (_, access, mut generation) in &mut namespaces {
-        if access.is_changed() && !access.is_added() {
-            {
-                let g = &mut generation;
-                g.value = g.value.saturating_add(1);
-                g.value
-            };
-        }
-    }
-    for (namespace, manifest) in &manifests {
-        if !manifest.is_changed() {
-            continue;
-        }
-        for (entity, target, vault_id, _) in &keys {
-            if vmux_ecs::EntityTargetOps(*target).entity() == namespace && vault_id.0 != manifest.0
-            {
-                commands.entity(entity).despawn();
-            }
-        }
-    }
-    for (entity, target, _, accepted) in &keys {
-        let alive = namespaces
-            .get(vmux_ecs::EntityTargetOps(*target).entity())
-            .is_ok_and(|(_, _, generation)| {
-                vmux_ecs::AtGenerationOps(*accepted).matches(*generation)
-            });
-        if !alive {
-            commands.entity(entity).despawn();
-        }
-    }
-}
-
-fn retire_requests(
-    authority: KeyAuthority,
-    ports: Query<(&KeyPort, &KeyCanceled)>,
-    requests: Query<
-        Entity,
-        (
-            With<KeyRequester>,
-            Without<PendingKeyOutcome>,
-            Without<KeyOutcome>,
-        ),
-    >,
-    mut commands: Commands,
-) {
-    for (port, canceled) in &ports {
-        if !authority.origin_valid(port.origin) {
-            canceled.0.store(true, Ordering::Release);
-        }
-    }
-    for entity in &requests {
-        if !authority.request_valid(entity) {
-            commands.entity(entity).insert(PendingKeyOutcome(Err(
-                "Vault key operation retired".to_string()
-            )));
-        }
     }
 }
 
@@ -198,10 +78,26 @@ fn receive_observe(ingress: Populated<&KeyIngress>, mut commands: Commands) {
 }
 
 fn materialize(
-    authority: KeyAuthority,
     requests: Query<
-        (Entity, &KeyRequester, &VaultId),
+        (
+            Entity,
+            &KeyRequester,
+            &VaultId,
+            Has<LoadKey>,
+            Has<ObserveKey>,
+            Has<CreateKey>,
+            Has<StoreKeyPending>,
+        ),
         (Without<EntityTarget<VaultKey>>, Without<PendingKeyOutcome>),
+    >,
+    ports: Query<(&KeyPort, &KeyPermissions, Option<&KeyCanceled>)>,
+    namespaces: Query<
+        (
+            &Generation<VaultNamespace>,
+            Option<&Cwd>,
+            Option<&RepositoryDirectory>,
+        ),
+        With<KeyNamespace>,
     >,
     existing_owners: Query<
         (
@@ -212,20 +108,33 @@ fn materialize(
         ),
         With<VaultKey>,
     >,
-    namespace_dirs: Query<(Option<&Cwd>, Option<&RepositoryDirectory>), With<KeyNamespace>>,
     mut commands: Commands,
 ) {
     let mut created: BTreeMap<(Entity, String), Entity> = BTreeMap::new();
-    for (entity, requester, vault_id) in &requests {
+    for (entity, requester, vault_id, is_load, is_observe, is_create, is_store) in &requests {
         let origin = requester.0;
-        if vault_id.0.is_empty() || !authority.request_valid(entity) {
+        let valid = !vault_id.0.is_empty()
+            && ports
+                .get(origin.operation)
+                .is_ok_and(|(port, permissions, canceled)| {
+                    port.origin == origin
+                        && !canceled.is_some_and(|c| c.0.load(Ordering::Acquire))
+                        && namespaces
+                            .get(origin.namespace)
+                            .is_ok_and(|(generation, ..)| generation.value == origin.generation)
+                        && ((is_load && permissions.load)
+                            || (is_observe && permissions.observe)
+                            || (is_create && permissions.create)
+                            || (is_store && permissions.store))
+                });
+        if !valid {
             commands.entity(entity).insert(PendingKeyOutcome(Err(
                 "Vault key request refused".to_string()
             )));
             continue;
         }
         let existing = existing_owners.iter().find(|(_, id, target, _)| {
-            id.0 == vault_id.0 && vmux_ecs::EntityTargetOps(**target).entity() == origin.namespace
+            id.0 == vault_id.0 && EntityTargetOps(**target).entity() == origin.namespace
         });
         let (owner, cutoff) = match existing {
             Some((owner, _, _, cutoff)) => (owner, cutoff.map(|c| c.0)),
@@ -234,9 +143,9 @@ fn materialize(
                 let owner = match created.get(&key) {
                     Some(&owner) => owner,
                     None => {
-                        let (cwd, repository) = namespace_dirs
+                        let (cwd, repository) = namespaces
                             .get(origin.namespace)
-                            .map(|(cwd, repository)| {
+                            .map(|(_, cwd, repository)| {
                                 (
                                     cwd.map(|c| c.0.clone()).unwrap_or_default(),
                                     repository.map(|r| r.0.clone()).unwrap_or_default(),
@@ -275,7 +184,6 @@ fn materialize(
 }
 
 fn reads(
-    authority: KeyAuthority,
     requests: Query<
         (
             Entity,
@@ -289,14 +197,26 @@ fn reads(
             Without<PendingKeyOutcome>,
         ),
     >,
-    owners: Query<(Option<&UnlockedKey>, Has<Locked>, Option<&KeyLoading>), With<VaultKey>>,
+    owners: Query<
+        (
+            &VaultId,
+            &Generation<VaultKey>,
+            Option<&UnlockedKey>,
+            Has<Locked>,
+            Option<&KeyLoading>,
+        ),
+        With<VaultKey>,
+    >,
+    namespaces: Query<(&KeyNamespace, &Generation<VaultNamespace>)>,
+    ports: Query<&KeyPort>,
+    ios: Query<&KeyIo>,
     mut commands: Commands,
 ) {
     let mut spawned_jobs: BTreeMap<Entity, Entity> = BTreeMap::new();
     let mut claimed_paths: BTreeSet<PathBuf> = BTreeSet::new();
     for (entity, requester, target, observing) in &requests {
-        let owner = vmux_ecs::EntityTargetOps(*target).entity();
-        let Ok((unlocked, locked, loading)) = owners.get(owner) else {
+        let owner = EntityTargetOps(*target).entity();
+        let Ok((vault_id, generation, unlocked, locked, loading)) = owners.get(owner) else {
             continue;
         };
         if let Some(key) = unlocked {
@@ -315,19 +235,37 @@ fn reads(
         }
         if let Some(loading) = loading {
             let job = loading.0;
-            if authority
-                .ios
-                .get(job)
-                .is_ok_and(|io| authority.io_current(io))
-            {
+            let current = ios.get(job).is_ok_and(|io| {
+                namespaces
+                    .get(io.namespace)
+                    .is_ok_and(|(_, ns_gen)| ns_gen.value == io.namespace_generation)
+                    && owners
+                        .get(io.owner)
+                        .is_ok_and(|(_, owner_gen, ..)| owner_gen.value == io.generation)
+            });
+            if current {
                 commands.entity(entity).insert(KeyWaiting(job));
             }
             continue;
         }
-        let Some(io) = authority.io_capture(requester.0, owner) else {
+        let origin = requester.0;
+        let Ok((access, _)) = namespaces.get(origin.namespace) else {
             continue;
         };
-        if authority.io_claimed(&io.path) || claimed_paths.contains(&io.path) {
+        let Ok(port) = ports.get(origin.operation) else {
+            continue;
+        };
+        let io = KeyIo {
+            namespace: origin.namespace,
+            namespace_generation: origin.generation,
+            owner,
+            generation: generation.value,
+            path: access.0.path(&vault_id.0),
+            vault_id: vault_id.0.clone(),
+            access: access.0.clone(),
+            wake: port.wake.clone(),
+        };
+        if ios.iter().any(|existing| existing.path == io.path) || claimed_paths.contains(&io.path) {
             continue;
         }
         claimed_paths.insert(io.path.clone());
@@ -353,7 +291,6 @@ fn reads(
 }
 
 fn creates(
-    authority: KeyAuthority,
     requests: Query<
         (Entity, &KeyRequester, &EntityTarget<VaultKey>),
         (
@@ -362,33 +299,57 @@ fn creates(
             Without<PendingKeyOutcome>,
         ),
     >,
-    owners: Query<Option<&KeyLoading>, With<VaultKey>>,
+    owners: Query<(&VaultId, &Generation<VaultKey>, Option<&KeyLoading>), With<VaultKey>>,
     create_jobs: Query<(), Or<(With<GenerateReady>, With<GenerateTask>, With<StoreBuffer>)>>,
+    namespaces: Query<(&KeyNamespace, &Generation<VaultNamespace>)>,
+    ports: Query<&KeyPort>,
+    ios: Query<&KeyIo>,
     mut commands: Commands,
 ) {
     let mut spawned_jobs: BTreeMap<Entity, Entity> = BTreeMap::new();
     let mut claimed_paths: BTreeSet<PathBuf> = BTreeSet::new();
     for (entity, requester, target) in &requests {
-        let owner = vmux_ecs::EntityTargetOps(*target).entity();
+        let owner = EntityTargetOps(*target).entity();
         if let Some(&job) = spawned_jobs.get(&owner) {
             commands.entity(entity).insert(KeyWaiting(job));
             continue;
         }
-        if let Ok(Some(loading)) = owners.get(owner) {
-            if create_jobs.get(loading.0).is_ok()
-                && authority
-                    .ios
-                    .get(loading.0)
-                    .is_ok_and(|io| authority.io_current(io))
-            {
+        let Ok((vault_id, generation, loading)) = owners.get(owner) else {
+            continue;
+        };
+        if let Some(loading) = loading {
+            let current = create_jobs.get(loading.0).is_ok()
+                && ios.get(loading.0).is_ok_and(|io| {
+                    namespaces
+                        .get(io.namespace)
+                        .is_ok_and(|(_, ns_gen)| ns_gen.value == io.namespace_generation)
+                        && owners
+                            .get(io.owner)
+                            .is_ok_and(|(_, owner_gen, _)| owner_gen.value == io.generation)
+                });
+            if current {
                 commands.entity(entity).insert(KeyWaiting(loading.0));
             }
             continue;
         }
-        let Some(mut io) = authority.io_capture(requester.0, owner) else {
+        let origin = requester.0;
+        let Ok((access, _)) = namespaces.get(origin.namespace) else {
             continue;
         };
-        if authority.io_claimed(&io.path) || claimed_paths.contains(&io.path) {
+        let Ok(port) = ports.get(origin.operation) else {
+            continue;
+        };
+        let mut io = KeyIo {
+            namespace: origin.namespace,
+            namespace_generation: origin.generation,
+            owner,
+            generation: generation.value,
+            path: access.0.path(&vault_id.0),
+            vault_id: vault_id.0.clone(),
+            access: access.0.clone(),
+            wake: port.wake.clone(),
+        };
+        if ios.iter().any(|existing| existing.path == io.path) || claimed_paths.contains(&io.path) {
             continue;
         }
         claimed_paths.insert(io.path.clone());
@@ -415,20 +376,40 @@ fn creates(
 }
 
 fn stores(
-    authority: KeyAuthority,
     requests: Query<
         (Entity, &KeyRequester, &EntityTarget<VaultKey>, &StoreKey),
         (Without<KeyWaiting>, Without<PendingKeyOutcome>),
     >,
+    owners: Query<(&VaultId, &Generation<VaultKey>), With<VaultKey>>,
+    namespaces: Query<&KeyNamespace>,
+    ports: Query<&KeyPort>,
+    ios: Query<&KeyIo>,
     mut commands: Commands,
 ) {
     let mut claimed_paths: BTreeSet<PathBuf> = BTreeSet::new();
     for (entity, requester, target, store_key) in &requests {
-        let owner = vmux_ecs::EntityTargetOps(*target).entity();
-        let Some(mut io) = authority.io_capture(requester.0, owner) else {
+        let owner = EntityTargetOps(*target).entity();
+        let origin = requester.0;
+        let Ok(access) = namespaces.get(origin.namespace) else {
             continue;
         };
-        if authority.io_claimed(&io.path) || claimed_paths.contains(&io.path) {
+        let Ok((vault_id, generation)) = owners.get(owner) else {
+            continue;
+        };
+        let Ok(port) = ports.get(origin.operation) else {
+            continue;
+        };
+        let mut io = KeyIo {
+            namespace: origin.namespace,
+            namespace_generation: origin.generation,
+            owner,
+            generation: generation.value,
+            path: access.0.path(&vault_id.0),
+            vault_id: vault_id.0.clone(),
+            access: access.0.clone(),
+            wake: port.wake.clone(),
+        };
+        if ios.iter().any(|existing| existing.path == io.path) || claimed_paths.contains(&io.path) {
             continue;
         }
         claimed_paths.insert(io.path.clone());

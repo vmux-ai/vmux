@@ -66,8 +66,9 @@ fn general_settings_update_and_sparse_save_roundtrip() {
     .unwrap();
     assert!(doc.pending_push);
     let encoded =
-        SettingsSparseCodec::encode_from(&registry, &doc.values, &defaults, &BTreeMap::new())
-            .unwrap();
+        SettingsWriteRequest::try_from((&registry, &doc.values, &defaults, &BTreeMap::new()))
+            .unwrap()
+            .ron_bytes;
     assert!(encoded.contains("update_channel: preview"), "{encoded}");
     assert!(!encoded.contains("auto_update"), "{encoded}");
     let reloaded = SettingsLoadOutcome::parse(&registry, &defaults, &encoded).unwrap();
@@ -134,8 +135,9 @@ fn unregistered_sections_are_preserved_across_load_and_sparse_save() {
     let outcome = SettingsLoadOutcome::parse(&registry, &defaults, source).unwrap();
     assert!(outcome.extra_ron.contains_key("browser"));
     let encoded =
-        SettingsSparseCodec::encode_from(&registry, &outcome.values, &defaults, &outcome.extra_ron)
-            .unwrap();
+        SettingsWriteRequest::try_from((&registry, &outcome.values, &defaults, &outcome.extra_ron))
+            .unwrap()
+            .ron_bytes;
     assert!(encoded.contains("appearance"), "{encoded}");
     assert!(
         encoded.contains("browser: (search_engine: \"duckduckgo\")"),

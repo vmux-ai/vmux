@@ -1,15 +1,11 @@
 use bevy_app::Plugin;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 use intent::IntentPlugin;
 use projection::ProjectionPlugin;
-use uuid::Uuid;
-use vmux_contract::ProfileId;
 use vmux_contract::agent::AgentRequestRoutePlugin;
 use vmux_contract::event::team::TeamProfileForm;
 use vmux_contract::team::{Profile, Tester, User};
-use vmux_ecs::Active;
 use vmux_ecs::page::HostedUiPlugin;
 pub use vmux_profile::ProfileSwitchRequested;
 use vmux_profile::SessionEnvironment;
@@ -54,80 +50,20 @@ fn spawn_user_profile(mut commands: Commands) {
     }
 }
 
-#[derive(SystemParam)]
-pub(super) struct AccountBinding<'w, 's> {
-    roots: Query<
-        'w,
-        's,
-        Entity,
-        (
-            With<vmux_contract::account::Root>,
-            With<Active>,
-            With<vmux_ecs::Ready>,
-        ),
-    >,
-    accounts: Query<'w, 's, &'static ChildOf, With<vmux_contract::account::Account>>,
-    profiles: Query<
-        'w,
-        's,
-        (
-            &'static vmux_ecs::Uuid,
-            &'static ProfileId,
-            &'static Name,
-            &'static vmux_contract::account::Owner,
-        ),
-        With<vmux_contract::account::Profile>,
-    >,
-}
-
-impl AccountBinding<'_, '_> {
-    pub(super) fn root(&self) -> Option<Entity> {
-        self.roots.single().ok()
-    }
-
-    pub(super) fn profile(&self, directory: &str) -> Option<(Entity, Uuid)> {
-        let root = self.root()?;
-        for (id, profile_id, _, owner) in &self.profiles {
-            if profile_id.0 != directory {
-                continue;
-            }
-            let Ok(parent) = self.accounts.get(owner.0) else {
-                continue;
-            };
-            if parent.parent() == root
-                && let Ok(uuid) = id.0.parse()
-            {
-                return Some((root, uuid));
-            }
-        }
-        None
-    }
-
-    pub(super) fn label(&self, root: Entity, directory: &str) -> Option<&str> {
-        if self.root()? != root {
-            return None;
-        }
-        for (_, profile_id, name, owner) in &self.profiles {
-            if profile_id.0 != directory {
-                continue;
-            }
-            let Ok(parent) = self.accounts.get(owner.0) else {
-                continue;
-            };
-            if parent.parent() == root {
-                return Some(name.as_str());
-            }
-        }
-        None
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use uuid::Uuid;
+    use vmux_contract::ProfileId;
+    use vmux_contract::account::{
+        Account, MutationCompleted, Owner, Profile as AccountProfile, RenameRequest, Root,
+    };
+    use vmux_contract::event::team::TeamProfileUpdateRequest;
+    use vmux_contract::layout::space::{Space, SpaceProfile};
     use vmux_contract::layout::stack::Stack;
-    use vmux_ecs::PageMetadata;
     use vmux_ecs::page::HostedPage;
+    use vmux_ecs::{Active, PageMetadata, Ready, UiEvent};
+    use vmux_profile::{ActiveProfile, Profile as StoredProfile};
 
     #[test]
     fn team_page_open_titles_webview_profiles() {
@@ -172,41 +108,78 @@ mod tests {
 
     #[test]
     fn account_binding_skips_orphaned_profile_entities_and_resolves_live_profile() {
-        let mut world = World::new();
-        let root = world
-            .spawn((vmux_contract::account::Root, Active, vmux_ecs::Ready))
-            .id();
-        let live_account = world
-            .spawn((vmux_contract::account::Account, ChildOf(root)))
-            .id();
-        let orphan_parent = world.spawn_empty().id();
+        let mut app = App::new();
+        app.add_message::<RenameRequest>()
+            .add_message::<MutationCompleted>()
+            .add_plugins((
+                vmux_contract::agent::AgentRequestDispatchPlugin,
+                AgentRequestRoutePlugin::<AgentRenameProfile>::default(),
+                IntentPlugin,
+                ProjectionPlugin,
+            ));
+        let root = app.world_mut().spawn((Root, Active, Ready)).id();
+        let live_account = app.world_mut().spawn((Account, ChildOf(root))).id();
+        let orphan_parent = app.world_mut().spawn_empty().id();
         let valid_uuid = Uuid::new_v4();
 
-        world.spawn((
-            vmux_contract::account::Profile,
+        app.world_mut().spawn((
+            AccountProfile,
             vmux_ecs::Uuid("not-a-uuid".into()),
             ProfileId("personal".into()),
             Name::new("Orphan"),
-            vmux_contract::account::Owner(orphan_parent),
+            Owner(orphan_parent),
         ));
-        world.spawn((
-            vmux_contract::account::Profile,
+        app.world_mut().spawn((
+            AccountProfile,
             vmux_ecs::Uuid("invalid-uuid".into()),
             ProfileId("personal".into()),
             Name::new("BadUuid"),
-            vmux_contract::account::Owner(live_account),
+            Owner(live_account),
         ));
-        world.spawn((
-            vmux_contract::account::Profile,
+        app.world_mut().spawn((
+            AccountProfile,
             vmux_ecs::Uuid(valid_uuid.to_string()),
             ProfileId("personal".into()),
             Name::new("LiveProfile"),
-            vmux_contract::account::Owner(live_account),
+            Owner(live_account),
         ));
+        app.world_mut()
+            .spawn(ActiveProfile(StoredProfile::named("personal")));
+        let space = app
+            .world_mut()
+            .spawn((
+                Space,
+                SpaceProfile {
+                    name: String::new(),
+                },
+            ))
+            .id();
+        let view = app.world_mut().spawn(Team).id();
+        app.update();
 
-        let mut state = bevy_ecs::system::SystemState::<AccountBinding>::new(&mut world);
-        let binding = state.get(&world).unwrap();
-        assert_eq!(binding.profile("personal"), Some((root, valid_uuid)));
-        assert!(binding.label(root, "personal").is_some());
+        assert!(
+            !app.world()
+                .get::<SpaceProfile>(space)
+                .unwrap()
+                .name
+                .is_empty()
+        );
+
+        app.world_mut().trigger(UiEvent {
+            page: view,
+            payload: TeamProfileUpdateRequest {
+                profile_id: "personal".into(),
+                name: "Renamed".into(),
+            },
+        });
+        app.world_mut().flush();
+        let messages: Vec<_> = app
+            .world_mut()
+            .resource_mut::<Messages<RenameRequest>>()
+            .drain()
+            .collect();
+        assert_eq!(messages.len(), 1);
+        assert_eq!(messages[0].root, root);
+        assert_eq!(messages[0].profile_id, valid_uuid);
     }
 }

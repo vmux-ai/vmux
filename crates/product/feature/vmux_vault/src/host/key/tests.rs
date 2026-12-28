@@ -1,8 +1,8 @@
-use std::sync::atomic::AtomicUsize;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, mpsc};
 use std::time::Duration;
 
-use vmux_ecs::{Cwd, OperationBundle, OperationRetained};
+use vmux_ecs::{Cwd, Generation, OperationBundle, OperationRetained};
 use vmux_test::{TestDriver, TestTempDir};
 
 use crate::storage::keys::{KeyWriteReceipt, NativeKeyFixture};

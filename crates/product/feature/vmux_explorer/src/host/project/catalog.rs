@@ -1,16 +1,24 @@
+use std::path::PathBuf;
+
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_api::avatar::IdenticonSpec;
+use vmux_api::{BuiltinIcon, PageIcon};
+use vmux_contract::AppearanceState;
+use vmux_contract::layout::space::{Space, SpaceHierarchy};
 use vmux_contract::workspace::{ProjectSessionActivity, ScopeProjectionRequest};
-use vmux_ecs::{JobWake, TaskPoll};
-use vmux_project::contract::{ProjectUiState, ProjectView};
-use vmux_project::{ProjectId, ProjectRoute};
+use vmux_ecs::page::PrewarmedPage;
+use vmux_ecs::{
+    CollectionView, JobWake, PageMetadata, TaskPoll, UiIpcEpoch, UiState, UiStateWrite,
+};
+use vmux_profile::{ProjectsRootError, ProjectsRootFilter, ProjectsRootQuery};
+use vmux_project::contract::{ProjectDetailView, ProjectUiState, ProjectView};
+use vmux_project::{ProjectId, ProjectRoute, Registrations};
 
 use super::{
-    Choices, Details, ProjectCatalogTask, ProjectPageCatalog, ProjectPageQueries,
-    ProjectPageRevision, ProjectPostSet, ProjectUpdateSet,
+    Choices, ProjectCatalogTask, ProjectPageCatalog, ProjectPageRevision, ProjectUpdateSet,
 };
-use crate::host::project_store::{ProjectRegistrations, ProjectSaved};
+use crate::host::project_store::ProjectRegistrations;
 
 pub(super) struct CatalogPlugin;
 
@@ -18,40 +26,41 @@ impl Plugin for CatalogPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(
             Update,
-            (queue, sync_icons, finish_catalogs)
+            (
+                queue.pipe(apply_queued_pages),
+                sync_icons,
+                finish_catalogs.pipe(publish_finished),
+            )
                 .chain()
                 .in_set(ProjectUpdateSet::Catalog),
-        )
-        .add_systems(
-            PostUpdate,
-            (sync_session_counts, saved, refresh)
-                .chain()
-                .in_set(ProjectPostSet::Catalog),
         );
     }
 }
 
 fn queue(
-    mut queries: ProjectPageQueries,
-    settings_q: Query<&vmux_contract::AppearanceState>,
-    projects: Query<vmux_profile::ProjectsRootQuery, vmux_profile::ProjectsRootFilter>,
-    registrations: vmux_project::Registrations,
-    wake: Option<Res<JobWake>>,
+    mut pages: Query<
+        (Entity, &PageMetadata, Option<&mut ProjectPageRevision>),
+        (
+            Or<(Changed<PageMetadata>, Without<ProjectPageRevision>)>,
+            Without<PrewarmedPage>,
+        ),
+    >,
+    hierarchy: SpaceHierarchy,
+    collection_views: Query<&CollectionView, With<Space>>,
+    projects: Query<ProjectsRootQuery, ProjectsRootFilter>,
+    registrations: Registrations,
     mut commands: Commands,
-) {
-    let default_settings = vmux_contract::AppearanceState::default();
-    let settings = settings_q.iter().next().unwrap_or(&default_settings);
+) -> Vec<(Entity, String, PathBuf, u64, CollectionView)> {
     let mut ready = Vec::new();
-    for (entity, mut page) in &mut queries.pages {
+    for (entity, page, revision) in &mut pages {
         let url = page.url.clone();
-        let collection_view = queries
-            .hierarchy
+        let collection_view = hierarchy
             .get(entity)
-            .and_then(|space| queries.collection_views.get(space).ok())
+            .and_then(|space| collection_views.get(space).ok())
             .copied()
             .unwrap_or_default();
         if !ProjectRoute(&url).is_page() {
-            let Ok(mut revision) = queries.revisions.get_mut(entity) else {
+            let Some(mut revision) = revision else {
                 continue;
             };
             if revision.url == url {
@@ -71,7 +80,7 @@ fn queue(
                 Ok(false) => continue,
                 Ok(true) => {}
                 Err(error) => {
-                    commands.trigger(vmux_ecs::UiStateWrite::<ProjectUiState>::from_event(
+                    commands.trigger(UiStateWrite::<ProjectUiState>::from_event(
                         entity,
                         &ProjectUiState {
                             view: ProjectView::Error(error),
@@ -82,8 +91,8 @@ fn queue(
                 }
             }
         }
-        let revision = match queries.revisions.get_mut(entity) {
-            Ok(mut revision) => {
+        let revision = match revision {
+            Some(mut revision) => {
                 if revision.url == url {
                     continue;
                 }
@@ -91,7 +100,7 @@ fn queue(
                 revision.value = revision.value.wrapping_add(1).max(1);
                 revision.value
             }
-            Err(_) => {
+            None => {
                 commands
                     .entity(entity)
                     .insert(ProjectPageRevision::from(url.as_str()));
@@ -100,12 +109,12 @@ fn queue(
         };
         let root = match projects
             .single()
-            .map_err(vmux_profile::ProjectsRootError::from)
+            .map_err(ProjectsRootError::from)
             .and_then(|item| item.path())
         {
             Ok(root) => root.to_path_buf(),
             Err(error) => {
-                commands.trigger(vmux_ecs::UiStateWrite::<ProjectUiState>::from_event(
+                commands.trigger(UiStateWrite::<ProjectUiState>::from_event(
                     entity,
                     &ProjectUiState {
                         view: ProjectView::Error(error.to_string()),
@@ -116,14 +125,93 @@ fn queue(
             }
         };
         ready.push((entity, url, root, revision, collection_view));
-        let _ = &mut page;
     }
+    ready
+}
+
+fn apply_queued_pages(
+    In(ready): In<Vec<(Entity, String, PathBuf, u64, CollectionView)>>,
+    mut pages: Query<(&mut PageMetadata, Option<&Choices>, Has<ProjectPageCatalog>)>,
+    settings_q: Query<&AppearanceState>,
+    registrations: Registrations,
+    wake: Option<Res<JobWake>>,
+    mut commands: Commands,
+) {
+    let default_settings = AppearanceState::default();
+    let settings = settings_q.iter().next().unwrap_or(&default_settings);
     let registrations = ProjectRegistrations(&registrations);
     for (entity, url, root, revision, collection_view) in ready {
+        let Ok((mut page, page_choices, has_catalog)) = pages.get_mut(entity) else {
+            continue;
+        };
         let should_spawn = if ProjectRoute(&url).is_root() {
-            queries.queue_root(entity, collection_view, &mut commands)
+            page.title = vmux_i18n::translate("layout-projects");
+            page.icon = PageIcon::Builtin(BuiltinIcon::Project);
+            commands.trigger(ScopeProjectionRequest {
+                webview: entity,
+                cwd: None,
+            });
+            if !has_catalog {
+                commands.trigger(UiStateWrite::<ProjectUiState>::from_event(
+                    entity,
+                    &ProjectUiState {
+                        view: ProjectView::Loading,
+                        collection_view,
+                    },
+                ));
+            }
+            true
         } else {
-            queries.queue_detail(entity, &url, &root, settings, registrations, &mut commands)
+            let choices = page_choices.map_or_else(Vec::new, |c| c.0.clone());
+            let (state, cwd) = match registrations.detail_view(&url, &root, choices) {
+                Some(Ok((detail, path))) => {
+                    commands.entity(entity).insert(detail.id.clone());
+                    (
+                        ProjectUiState {
+                            view: ProjectView::Detail(detail),
+                            collection_view,
+                        },
+                        Some(path),
+                    )
+                }
+                Some(Err(error)) => (
+                    ProjectUiState {
+                        view: ProjectView::Error(error),
+                        collection_view,
+                    },
+                    None,
+                ),
+                None => continue,
+            };
+            let state = state.identified();
+            commands
+                .entity(entity)
+                .remove::<(ProjectPageCatalog, ProjectCatalogTask)>()
+                .insert(Choices(state.choices()));
+            let seed = match &state.view {
+                ProjectView::Detail(detail) => {
+                    page.title.clone_from(&detail.name);
+                    if detail.identity.is_empty() {
+                        detail.path.as_str()
+                    } else {
+                        detail.identity.as_str()
+                    }
+                }
+                _ => {
+                    commands.entity(entity).remove::<ProjectId>();
+                    url.as_str()
+                }
+            };
+            page.icon = PageIcon::favicon(IdenticonSpec::favicon_with_variant(
+                seed,
+                settings.project_icon,
+            ));
+            commands.trigger(ScopeProjectionRequest {
+                webview: entity,
+                cwd,
+            });
+            commands.trigger(UiStateWrite::<ProjectUiState>::from_event(entity, &state));
+            matches!(state.view, ProjectView::Detail(_))
         };
         if should_spawn {
             let snapshot = registrations.snapshot(&root);
@@ -138,12 +226,8 @@ fn queue(
 }
 
 fn sync_icons(
-    settings_q: Query<Ref<vmux_contract::AppearanceState>>,
-    mut pages: Query<(
-        Entity,
-        &mut vmux_ecs::PageMetadata,
-        &vmux_ecs::UiState<ProjectUiState>,
-    )>,
+    settings_q: Query<Ref<AppearanceState>>,
+    mut pages: Query<(Entity, &mut PageMetadata, &UiState<ProjectUiState>)>,
     mut commands: Commands,
 ) {
     let Some(settings) = settings_q.iter().next() else {
@@ -167,15 +251,13 @@ fn sync_icons(
             } else {
                 &detail.identity
             };
-            page.icon = vmux_api::PageIcon::favicon(IdenticonSpec::favicon_with_variant(
+            page.icon = PageIcon::favicon(IdenticonSpec::favicon_with_variant(
                 seed,
                 settings.project_icon,
             ));
         }
         if next != *current {
-            commands.trigger(vmux_ecs::UiStateWrite::<ProjectUiState>::from_event(
-                entity, &next,
-            ));
+            commands.trigger(UiStateWrite::<ProjectUiState>::from_event(entity, &next));
         }
     }
 }
@@ -184,28 +266,30 @@ fn finish_catalogs(
     mut tasks: Query<(
         Entity,
         &mut ProjectCatalogTask,
-        &vmux_ecs::PageMetadata,
+        &PageMetadata,
         &ProjectPageRevision,
         Option<&ProjectId>,
-        Option<&vmux_ecs::UiIpcEpoch>,
+        Option<&UiIpcEpoch>,
     )>,
     sessions: Query<&ProjectSessionActivity>,
-    projects: Query<vmux_profile::ProjectsRootQuery, vmux_profile::ProjectsRootFilter>,
-    registrations: vmux_project::Registrations,
-    details: Details,
+    projects: Query<ProjectsRootQuery, ProjectsRootFilter>,
+    registrations: Registrations,
+    hierarchy: SpaceHierarchy,
+    collection_views: Query<&CollectionView, With<Space>>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
-) {
+) -> Vec<(Entity, ProjectUiState)> {
     let Ok(root) = projects
         .single()
-        .map_err(vmux_profile::ProjectsRootError::from)
+        .map_err(ProjectsRootError::from)
         .and_then(|item| item.path())
     else {
-        return;
+        return Vec::new();
     };
     let registrations = ProjectRegistrations(&registrations);
-    let archived = registrations.snapshot(root).archived;
+    let snapshot = registrations.snapshot(root);
     let poll = TaskPoll(wake.as_deref());
+    let mut finished = Vec::new();
     for (entity, mut task, page, revision, id, epoch) in &mut tasks {
         if !ProjectRoute(&page.url).is_page() || revision.value != task.revision {
             commands.entity(entity).remove::<ProjectCatalogTask>();
@@ -226,39 +310,61 @@ fn finish_catalogs(
             continue;
         };
         commands.entity(entity).remove::<ProjectCatalogTask>();
-        let state = Details::catalog(&registrations.snapshot(root), &branches);
+        let catalog = ProjectPageCatalog::from((&snapshot, &branches));
+        let collection_view = hierarchy
+            .get(entity)
+            .and_then(|space| collection_views.get(space).ok())
+            .copied()
+            .unwrap_or_default();
         let mut state = if ProjectRoute(&page.url).is_root() {
-            Details::with_session_counts(state, sessions.iter())
+            let mut state =
+                ProjectUiState::from(ProjectPageCatalog::from((catalog, sessions.iter())));
+            state.collection_view = collection_view;
+            state
         } else {
             let Some(id) = id else {
                 continue;
             };
-            let choices = state.choices();
-            let Some(projected) = details.snapshot(entity, id, page, Some(choices)) else {
-                continue;
+            let registered = registrations.get(root, &id.0);
+            let path = match registered {
+                Some((_, cwd, _, _)) => cwd.0.clone(),
+                None => match registrations.resolve(&id.0, root) {
+                    Some(Ok(path)) => path,
+                    _ => continue,
+                },
             };
-            projected
+            let mut choices = catalog.entries;
+            for choice in &mut choices {
+                choice.archived = snapshot.archived.contains(&choice.url);
+            }
+            let name =
+                registered.map_or_else(|| page.title.clone(), |(n, _, _, _)| n.as_str().into());
+            ProjectUiState {
+                view: ProjectView::Detail(ProjectDetailView {
+                    id: id.clone(),
+                    identity: id.0.clone(),
+                    name,
+                    path: path.to_string_lossy().into_owned(),
+                    repository: registered.and_then(|(_, _, r, _)| r.0.clone()),
+                    revision: registered.map_or(0, |(_, _, _, r)| r.0),
+                    choices,
+                    choices_pending: false,
+                }),
+                collection_view,
+            }
         };
-        match &mut state.view {
-            ProjectView::Catalog(catalog) => {
-                for entry in &mut catalog.entries {
-                    entry.archived = archived.contains(&entry.url);
-                }
+        if let ProjectView::Catalog(catalog) = &mut state.view {
+            for entry in &mut catalog.entries {
+                entry.archived = snapshot.archived.contains(&entry.url);
             }
-            ProjectView::Detail(detail) => {
-                for entry in &mut detail.choices {
-                    entry.archived = archived.contains(&entry.url);
-                }
-            }
-            ProjectView::Loading | ProjectView::Error(_) => {}
         }
-        state.collection_view = details
-            .hierarchy
-            .get(entity)
-            .and_then(|space| details.collection_views.get(space).ok())
-            .copied()
-            .unwrap_or_default();
-        let state = state.identified();
+        finished.push((entity, state.identified()));
+    }
+    finished
+}
+
+fn publish_finished(In(finished): In<Vec<(Entity, ProjectUiState)>>, mut commands: Commands) {
+    for (entity, state) in finished {
         if let ProjectView::Catalog(catalog) = &state.view {
             commands.entity(entity).insert(ProjectPageCatalog {
                 entries: catalog.entries.clone(),
@@ -268,134 +374,6 @@ fn finish_catalogs(
             commands.entity(entity).remove::<ProjectPageCatalog>();
         }
         commands.entity(entity).insert(Choices(state.choices()));
-        commands.trigger(vmux_ecs::UiStateWrite::<ProjectUiState>::from_event(
-            entity, &state,
-        ));
-    }
-}
-
-fn sync_session_counts(
-    sessions: Query<&ProjectSessionActivity>,
-    changed: Query<(), Changed<ProjectSessionActivity>>,
-    mut removed: RemovedComponents<ProjectSessionActivity>,
-    pages: Query<(
-        Entity,
-        &vmux_ecs::PageMetadata,
-        &vmux_ecs::UiState<ProjectUiState>,
-    )>,
-    mut commands: Commands,
-) {
-    if changed.is_empty() && removed.read().next().is_none() {
-        return;
-    }
-    for (entity, page, state) in &pages {
-        if !ProjectRoute(&page.url).is_root() {
-            continue;
-        }
-        let Some(current) = state.retained.as_ref() else {
-            continue;
-        };
-        let next = Details::with_session_counts(current.clone(), sessions.iter());
-        if next == *current {
-            continue;
-        }
-        commands.trigger(vmux_ecs::UiStateWrite::<ProjectUiState>::from_event(
-            entity, &next,
-        ));
-    }
-}
-
-fn saved(
-    mut events: PopulatedMessageReader<ProjectSaved>,
-    mut pages: Query<(
-        Entity,
-        &mut vmux_ecs::PageMetadata,
-        &ProjectPageRevision,
-        &ProjectId,
-    )>,
-    details: Details,
-    mut commands: Commands,
-) {
-    let Ok(root) = details
-        .projects
-        .single()
-        .map_err(vmux_profile::ProjectsRootError::from)
-        .and_then(|item| item.path())
-    else {
-        return;
-    };
-    for event in events.read() {
-        if vmux_path::PathIdentity::resolve(root) != vmux_path::PathIdentity::resolve(&event.root) {
-            continue;
-        }
-        for (entity, mut page, _, id) in &mut pages {
-            if !ProjectRoute(&page.url).is_page()
-                || ProjectRoute(&page.url).is_root()
-                || *id != event.id
-                || ProjectRegistrations(&details.registrations)
-                    .canonical_id(root, &page.url)
-                    .as_ref()
-                    != Some(id)
-            {
-                continue;
-            }
-            page.title.clone_from(&event.name);
-            commands.trigger(ScopeProjectionRequest {
-                webview: entity,
-                cwd: Some(event.directory.clone()),
-            });
-            if let Some(state) = details.snapshot(entity, id, &page, None) {
-                commands.trigger(vmux_ecs::UiStateWrite::<ProjectUiState>::from_event(
-                    entity, &state,
-                ));
-            }
-        }
-    }
-}
-
-fn refresh(
-    mut changed: PopulatedMessageReader<vmux_project::ProjectChanged>,
-    projects: Query<vmux_profile::ProjectsRootQuery, vmux_profile::ProjectsRootFilter>,
-    registrations: vmux_project::Registrations,
-    pages: Query<(Entity, &vmux_ecs::PageMetadata, &ProjectPageRevision)>,
-    wake: Option<Res<JobWake>>,
-    mut commands: Commands,
-) {
-    let Ok(root) = projects
-        .single()
-        .map_err(vmux_profile::ProjectsRootError::from)
-        .and_then(|item| item.path())
-    else {
-        return;
-    };
-    if !changed.read().any(|change| change.root == root) {
-        return;
-    }
-    let registrations = ProjectRegistrations(&registrations);
-    let snapshot = registrations.snapshot(root);
-    for (entity, page, revision) in &pages {
-        if !ProjectRoute(&page.url).is_page() {
-            continue;
-        }
-        if !ProjectRoute(&page.url).is_root()
-            && registrations.canonical_id(root, &page.url).is_none()
-        {
-            commands.entity(entity).remove::<ProjectCatalogTask>();
-            commands.trigger(vmux_ecs::UiStateWrite::<ProjectUiState>::from_event(
-                entity,
-                &ProjectUiState {
-                    view: ProjectView::Error(vmux_i18n::translate("error-page-not-found")),
-                    ..Default::default()
-                },
-            ));
-            continue;
-        }
-        let wake = wake.as_deref().map(|wake: &JobWake| wake.0.clone());
-        commands.entity(entity).insert(ProjectCatalogTask::from((
-            root.to_path_buf(),
-            revision.value,
-            wake,
-            snapshot.clone(),
-        )));
+        commands.trigger(UiStateWrite::<ProjectUiState>::from_event(entity, &state));
     }
 }

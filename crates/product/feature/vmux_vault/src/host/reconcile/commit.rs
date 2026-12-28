@@ -1,10 +1,11 @@
 use super::super::process::VaultWake;
 use super::{
     AppliedMutation, ApplyMutationTask, AutomaticMerge, CapturedLocal, ConflictCopyEntry,
-    HostnameTask, JsonField, MergeProgress, OpaqueConflict, ProposedMutation, ReconcileApplying,
-    ReconcileCanceling, ReconcileCounts, ReconcileDone, ReconcileEntry, ReconcileMerging,
-    ReconcilePhase, ReconcileRetire, ReconcileRoot, ReconcileSession, ReconcileValidating,
-    ReconcileVerifying, RelativePath, RonField, TextMergeTask, TomlField, VerifyFingerprintsTask,
+    HostnameTask, JsonField, OpaqueConflict, ProposedMutation, ReconcileApplying,
+    ReconcileCanceling, ReconcileCounts, ReconcileDone, ReconcileEntry, ReconcileMergeReady,
+    ReconcileMerging, ReconcilePhase, ReconcileRetire, ReconcileRoot, ReconcileSession,
+    ReconcileValidating, ReconcileVerifying, RelativePath, RonField, TextMergeTask, TomlField,
+    VerifyFingerprintsTask,
 };
 use crate::storage::{
     LocalEntry, LocalFingerprint, SnapshotPath, VaultFingerprintVerifier, VaultRoot,
@@ -39,12 +40,12 @@ impl Plugin for CommitPlugin {
 }
 
 fn advance_to_validate(
-    progress: MergeProgress,
     mut sessions: Populated<
         (Entity, &mut ReconcileCounts, &VaultWake),
         (
             With<ReconcileSession>,
             With<ReconcileMerging>,
+            With<ReconcileMergeReady>,
             Without<HostnameTask>,
             Without<ReconcileCanceling>,
             Without<ReconcileDone>,
@@ -56,9 +57,7 @@ fn advance_to_validate(
     mut commands: Commands,
 ) {
     for (session, mut counts, wake) in &mut sessions {
-        if progress.has_pending(session)
-            || conflicts.iter().any(|target| target.entity() == session)
-        {
+        if conflicts.iter().any(|target| target.entity() == session) {
             continue;
         }
         counts.automatic_merges = merges
@@ -72,7 +71,7 @@ fn advance_to_validate(
         wake.0.as_ref().unwrap_or(Waker::noop()).wake_by_ref();
         commands
             .entity(session)
-            .remove::<ReconcileMerging>()
+            .remove::<(ReconcileMerging, ReconcileMergeReady)>()
             .insert(ReconcileValidating);
     }
 }

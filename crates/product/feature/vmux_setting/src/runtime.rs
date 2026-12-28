@@ -3,7 +3,6 @@ use std::collections::BTreeMap;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::schedule::common_conditions::{any_with_component, not};
-use bevy_ecs::system::SystemParam;
 use serde_json::{Map, Value};
 use tracing::warn;
 use vmux_ecs::watch::FileWatchPlugin;
@@ -185,36 +184,24 @@ impl SettingsPatch {
     }
 }
 
-#[derive(SystemParam)]
-pub struct SettingsSparseCodec<'w, 's> {
-    registries: Query<'w, 's, &'static SettingsRegistry>,
-    documents: Query<'w, 's, &'static SettingsDocument>,
-    defaults: Query<'w, 's, &'static SettingsDefaults>,
-}
+impl
+    TryFrom<(
+        &SettingsRegistry,
+        &Map<String, Value>,
+        &Map<String, Value>,
+        &BTreeMap<String, String>,
+    )> for SettingsWriteRequest
+{
+    type Error = String;
 
-impl SettingsSparseCodec<'_, '_> {
-    pub fn encode(&self) -> Result<String, String> {
-        let Some(registry) = self.registries.iter().next() else {
-            return Err("settings registry unavailable".to_string());
-        };
-        let Some(document) = self.documents.iter().next() else {
-            return Err("settings document unavailable".to_string());
-        };
-        let empty = Map::new();
-        let defaults = self
-            .defaults
-            .iter()
-            .next()
-            .map_or(&empty, |defaults| &defaults.values);
-        Self::encode_from(registry, &document.values, defaults, &document.extra_ron)
-    }
-
-    pub fn encode_from(
-        registry: &SettingsRegistry,
-        values: &Map<String, Value>,
-        defaults: &Map<String, Value>,
-        extra_ron: &BTreeMap<String, String>,
-    ) -> Result<String, String> {
+    fn try_from(
+        (registry, values, defaults, extra_ron): (
+            &SettingsRegistry,
+            &Map<String, Value>,
+            &Map<String, Value>,
+            &BTreeMap<String, String>,
+        ),
+    ) -> Result<Self, Self::Error> {
         let mut parts = Vec::new();
         for entry in &registry.entries {
             for (key, encoded) in
@@ -228,10 +215,12 @@ impl SettingsSparseCodec<'_, '_> {
                 parts.push(format!("    {key}: {raw},"));
             }
         }
-        if parts.is_empty() {
-            return Ok("()\n".to_string());
-        }
-        Ok(format!("(\n{}\n)\n", parts.join("\n")))
+        let ron_bytes = if parts.is_empty() {
+            "()\n".to_string()
+        } else {
+            format!("(\n{}\n)\n", parts.join("\n"))
+        };
+        Ok(Self { ron_bytes })
     }
 }
 

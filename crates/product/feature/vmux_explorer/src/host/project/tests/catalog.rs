@@ -315,7 +315,7 @@ fn catalog_marks_archived_projects_without_removing_their_files() {
     };
     snapshot.archived.insert(url.to_string());
 
-    let state = Details::catalog(&snapshot, &HashMap::new());
+    let state = ProjectUiState::from(ProjectPageCatalog::from((&snapshot, &HashMap::new())));
 
     let ProjectView::Catalog(catalog) = state.view else {
         panic!("expected project catalog");
@@ -343,7 +343,7 @@ fn project_identity_survives_directory_changes() {
         )]),
         ..Default::default()
     };
-    let initial = Details::catalog(&snapshot, &HashMap::new());
+    let initial = ProjectUiState::from(ProjectPageCatalog::from((&snapshot, &HashMap::new())));
     let ProjectView::Catalog(initial) = initial.view else {
         panic!("expected project catalog");
     };
@@ -355,7 +355,7 @@ fn project_identity_survives_directory_changes() {
 
     let id = initial.entries[0].id.0.clone();
     snapshot.projects.get_mut(&id).unwrap().directory = linked.canonicalize().unwrap();
-    let moved = Details::catalog(&snapshot, &HashMap::new());
+    let moved = ProjectUiState::from(ProjectPageCatalog::from((&snapshot, &HashMap::new())));
     let ProjectView::Catalog(moved) = moved.view else {
         panic!("expected project catalog");
     };
@@ -372,15 +372,12 @@ fn catalog_counts_current_and_stale_sessions_separately() {
     let root = vmux_test::TestTempDir::new("vmux-exp-project-tests-catalog").unwrap();
     let project = root.path().join("github.com/vmux-ai/vmux");
     std::fs::create_dir_all(&project).unwrap();
-    let state = ProjectUiState {
-        view: ProjectView::Catalog(ProjectCatalogView {
-            entries: vec![ProjectEntry {
-                path: project.display().to_string(),
-                ..Default::default()
-            }],
-            operation_pending: false,
-        }),
-        ..Default::default()
+    let catalog = ProjectPageCatalog {
+        entries: vec![ProjectEntry {
+            path: project.display().to_string(),
+            ..Default::default()
+        }],
+        operation_pending: false,
     };
     let sessions = [
         ProjectSessionActivity {
@@ -403,7 +400,9 @@ fn catalog_counts_current_and_stale_sessions_separately() {
         },
     ];
 
-    let ProjectView::Catalog(view) = Details::with_session_counts(state, &sessions).view else {
+    let ProjectView::Catalog(view) =
+        ProjectUiState::from(ProjectPageCatalog::from((catalog, &sessions))).view
+    else {
         panic!("expected project catalog");
     };
     assert_eq!(view.entries[0].ongoing_sessions, 1);
@@ -512,7 +511,10 @@ fn catalog_excludes_unmanaged_external_symlinks() {
     std::fs::create_dir(external.path().join(".git")).unwrap();
     std::os::unix::fs::symlink(external.path(), root.path().join("external")).unwrap();
 
-    let state = Details::catalog(&FileStore(root.path()).read().unwrap(), &HashMap::new());
+    let state = ProjectUiState::from(ProjectPageCatalog::from((
+        &FileStore(root.path()).read().unwrap(),
+        &HashMap::new(),
+    )));
     let ProjectView::Catalog(catalog) = state.view else {
         panic!("expected project catalog");
     };

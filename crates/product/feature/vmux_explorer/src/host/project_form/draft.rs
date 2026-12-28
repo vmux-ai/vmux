@@ -1,7 +1,6 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
-use vmux_ecs::{UiEvent, UiStateWrite};
+use vmux_ecs::{PageMetadata, UiEvent, UiStateWrite};
 use vmux_project::ProjectRoute;
 use vmux_project::contract::{
     ProjectActionMenuRequest, ProjectDeleteConfirmRequest, ProjectFormCloseRequest,
@@ -27,156 +26,310 @@ impl Plugin for DraftPlugin {
     }
 }
 
-#[derive(SystemParam)]
-struct DraftSession<'w, 's> {
-    pages: Query<'w, 's, &'static vmux_ecs::PageMetadata>,
-    sessions: Query<'w, 's, &'static mut ProjectFormSession>,
-    commands: Commands<'w, 's>,
-}
-
-impl DraftSession<'_, '_> {
-    fn mutate(
-        &mut self,
-        webview: Entity,
-        require_project_page: bool,
-        update: impl FnOnce(&mut ProjectFormUiState),
-    ) {
-        let Ok(page) = self.pages.get(webview) else {
-            return;
-        };
-        if require_project_page && !ProjectRoute(&page.url).is_page() {
-            return;
-        }
-        let url = page.url.clone();
-        if let Ok(mut session) = self.sessions.get_mut(webview) {
-            session.url = url;
-            update(&mut session.state);
-            let state = session.state.clone();
-            self.commands
-                .trigger(UiStateWrite::<ProjectFormUiState>::from_event(
-                    webview, &state,
-                ));
-            return;
-        }
-        let mut state = ProjectFormUiState::default();
-        update(&mut state);
-        let published = state.clone();
-        self.commands
-            .entity(webview)
-            .insert(ProjectFormSession { url, state });
-        self.commands
-            .trigger(UiStateWrite::<ProjectFormUiState>::from_event(
-                webview, &published,
-            ));
+fn open_form(
+    trigger: On<UiEvent<ProjectFormOpenRequest>>,
+    pages: Query<&PageMetadata>,
+    mut sessions: Query<&mut ProjectFormSession>,
+    mut commands: Commands,
+) {
+    let event = trigger.event();
+    let webview = event.page;
+    let Ok(page) = pages.get(webview) else {
+        return;
+    };
+    if !ProjectRoute(&page.url).is_page() {
+        return;
     }
-}
-
-fn open_form(trigger: On<UiEvent<ProjectFormOpenRequest>>, mut draft: DraftSession) {
-    let event = trigger.event();
-    let entry = event.payload.project.clone();
-    draft.mutate(event.page, true, |state| {
-        state.request_id = uuid::Uuid::new_v4().to_string();
-        state.folder = None;
-        state.pending = false;
-        state.error = None;
-        state.saved = None;
-        state.open = true;
-        state.menu_open = None;
-        state.confirm_delete = None;
-        match entry {
-            Some(entry) => {
-                state.editing = Some(entry.id);
-                state.revision = entry.revision;
-                state.name = entry.name;
-                state.directory = entry.path;
-                state.source = if entry.repository.is_some() {
-                    ProjectSourceKind::Github
-                } else {
-                    ProjectSourceKind::Local
-                };
-                state.repository = entry.repository.unwrap_or_default();
-                state.name_edited = true;
-            }
-            None => {
-                state.editing = None;
-                state.revision = 0;
-                state.name.clear();
-                state.directory.clear();
-                state.repository.clear();
-                state.source = ProjectSourceKind::New;
-                state.name_edited = false;
-            }
+    let url = page.url.clone();
+    let mut state = sessions
+        .get(webview)
+        .map_or_else(|_| ProjectFormUiState::default(), |s| s.state.clone());
+    state.request_id = uuid::Uuid::new_v4().to_string();
+    state.folder = None;
+    state.pending = false;
+    state.error = None;
+    state.saved = None;
+    state.open = true;
+    state.menu_open = None;
+    state.confirm_delete = None;
+    match event.payload.project.clone() {
+        Some(entry) => {
+            state.editing = Some(entry.id);
+            state.revision = entry.revision;
+            state.name = entry.name;
+            state.directory = entry.path;
+            state.source = if entry.repository.is_some() {
+                ProjectSourceKind::Github
+            } else {
+                ProjectSourceKind::Local
+            };
+            state.repository = entry.repository.unwrap_or_default();
+            state.name_edited = true;
         }
-    });
+        None => {
+            state.editing = None;
+            state.revision = 0;
+            state.name.clear();
+            state.directory.clear();
+            state.repository.clear();
+            state.source = ProjectSourceKind::New;
+            state.name_edited = false;
+        }
+    }
+    if let Ok(mut session) = sessions.get_mut(webview) {
+        session.url = url;
+        session.state = state.clone();
+    } else {
+        commands.entity(webview).insert(ProjectFormSession {
+            url,
+            state: state.clone(),
+        });
+    }
+    commands.trigger(UiStateWrite::<ProjectFormUiState>::from_event(
+        webview, &state,
+    ));
 }
 
-fn close_form(trigger: On<UiEvent<ProjectFormCloseRequest>>, mut draft: DraftSession) {
-    draft.mutate(trigger.event().page, false, |state| {
-        state.open = false;
-        state.error = None;
-    });
+fn close_form(
+    trigger: On<UiEvent<ProjectFormCloseRequest>>,
+    pages: Query<&PageMetadata>,
+    mut sessions: Query<&mut ProjectFormSession>,
+    mut commands: Commands,
+) {
+    let webview = trigger.event().page;
+    let Ok(page) = pages.get(webview) else {
+        return;
+    };
+    let url = page.url.clone();
+    let state = if let Ok(mut session) = sessions.get_mut(webview) {
+        session.url = url;
+        session.state.open = false;
+        session.state.error = None;
+        session.state.clone()
+    } else {
+        let state = ProjectFormUiState {
+            open: false,
+            error: None,
+            ..Default::default()
+        };
+        commands.entity(webview).insert(ProjectFormSession {
+            url,
+            state: state.clone(),
+        });
+        state
+    };
+    commands.trigger(UiStateWrite::<ProjectFormUiState>::from_event(
+        webview, &state,
+    ));
 }
 
-fn set_name(trigger: On<UiEvent<ProjectFormNameRequest>>, mut draft: DraftSession) {
+fn set_name(
+    trigger: On<UiEvent<ProjectFormNameRequest>>,
+    pages: Query<&PageMetadata>,
+    mut sessions: Query<&mut ProjectFormSession>,
+    mut commands: Commands,
+) {
     let event = trigger.event();
+    let webview = event.page;
+    let Ok(page) = pages.get(webview) else {
+        return;
+    };
+    let url = page.url.clone();
     let name = event.payload.name.clone();
-    draft.mutate(event.page, false, |state| {
-        state.name = name;
-        state.name_edited = true;
-    });
+    let state = if let Ok(mut session) = sessions.get_mut(webview) {
+        session.url = url;
+        session.state.name = name;
+        session.state.name_edited = true;
+        session.state.clone()
+    } else {
+        let state = ProjectFormUiState {
+            name,
+            name_edited: true,
+            ..Default::default()
+        };
+        commands.entity(webview).insert(ProjectFormSession {
+            url,
+            state: state.clone(),
+        });
+        state
+    };
+    commands.trigger(UiStateWrite::<ProjectFormUiState>::from_event(
+        webview, &state,
+    ));
 }
 
-fn set_source(trigger: On<UiEvent<ProjectFormSourceRequest>>, mut draft: DraftSession) {
+fn set_source(
+    trigger: On<UiEvent<ProjectFormSourceRequest>>,
+    pages: Query<&PageMetadata>,
+    mut sessions: Query<&mut ProjectFormSession>,
+    mut commands: Commands,
+) {
     let event = trigger.event();
+    let webview = event.page;
+    let Ok(page) = pages.get(webview) else {
+        return;
+    };
+    let url = page.url.clone();
     let source = event.payload.source;
-    draft.mutate(event.page, false, |state| {
-        state.source = source;
-    });
+    let state = if let Ok(mut session) = sessions.get_mut(webview) {
+        session.url = url;
+        session.state.source = source;
+        session.state.clone()
+    } else {
+        let state = ProjectFormUiState {
+            source,
+            ..Default::default()
+        };
+        commands.entity(webview).insert(ProjectFormSession {
+            url,
+            state: state.clone(),
+        });
+        state
+    };
+    commands.trigger(UiStateWrite::<ProjectFormUiState>::from_event(
+        webview, &state,
+    ));
 }
 
-fn set_repository(trigger: On<UiEvent<ProjectFormRepositoryRequest>>, mut draft: DraftSession) {
+fn set_repository(
+    trigger: On<UiEvent<ProjectFormRepositoryRequest>>,
+    pages: Query<&PageMetadata>,
+    mut sessions: Query<&mut ProjectFormSession>,
+    mut commands: Commands,
+) {
     let event = trigger.event();
+    let webview = event.page;
+    let Ok(page) = pages.get(webview) else {
+        return;
+    };
+    let url = page.url.clone();
     let repository = event.payload.repository.clone();
-    draft.mutate(event.page, false, |state| {
-        if !state.name_edited
-            && let Some(label) = repository.trim().trim_end_matches('/').rsplit('/').next()
-        {
-            state.name = label.trim_end_matches(".git").to_string();
-        }
-        state.repository = repository;
-    });
+    let mut state = sessions
+        .get(webview)
+        .map_or_else(|_| ProjectFormUiState::default(), |s| s.state.clone());
+    if !state.name_edited
+        && let Some(label) = repository.trim().trim_end_matches('/').rsplit('/').next()
+    {
+        state.name = label.trim_end_matches(".git").to_string();
+    }
+    state.repository = repository;
+    if let Ok(mut session) = sessions.get_mut(webview) {
+        session.url = url;
+        session.state = state.clone();
+    } else {
+        commands.entity(webview).insert(ProjectFormSession {
+            url,
+            state: state.clone(),
+        });
+    }
+    commands.trigger(UiStateWrite::<ProjectFormUiState>::from_event(
+        webview, &state,
+    ));
 }
 
-fn set_action_menu(trigger: On<UiEvent<ProjectActionMenuRequest>>, mut draft: DraftSession) {
+fn set_action_menu(
+    trigger: On<UiEvent<ProjectActionMenuRequest>>,
+    pages: Query<&PageMetadata>,
+    mut sessions: Query<&mut ProjectFormSession>,
+    mut commands: Commands,
+) {
     let event = trigger.event();
-    let url = event.payload.url.clone();
-    draft.mutate(event.page, false, |state| {
-        state.menu_open = url;
-    });
+    let webview = event.page;
+    let Ok(page) = pages.get(webview) else {
+        return;
+    };
+    let url = page.url.clone();
+    let menu_open = event.payload.url.clone();
+    let state = if let Ok(mut session) = sessions.get_mut(webview) {
+        session.url = url;
+        session.state.menu_open = menu_open;
+        session.state.clone()
+    } else {
+        let state = ProjectFormUiState {
+            menu_open,
+            ..Default::default()
+        };
+        commands.entity(webview).insert(ProjectFormSession {
+            url,
+            state: state.clone(),
+        });
+        state
+    };
+    commands.trigger(UiStateWrite::<ProjectFormUiState>::from_event(
+        webview, &state,
+    ));
 }
 
-fn set_delete_confirm(trigger: On<UiEvent<ProjectDeleteConfirmRequest>>, mut draft: DraftSession) {
+fn set_delete_confirm(
+    trigger: On<UiEvent<ProjectDeleteConfirmRequest>>,
+    pages: Query<&PageMetadata>,
+    mut sessions: Query<&mut ProjectFormSession>,
+    mut commands: Commands,
+) {
     let event = trigger.event();
-    let url = event.payload.url.clone();
-    draft.mutate(event.page, false, |state| {
-        state.menu_open = None;
-        state.confirm_delete = url;
-    });
+    let webview = event.page;
+    let Ok(page) = pages.get(webview) else {
+        return;
+    };
+    let url = page.url.clone();
+    let confirm_delete = event.payload.url.clone();
+    let state = if let Ok(mut session) = sessions.get_mut(webview) {
+        session.url = url;
+        session.state.menu_open = None;
+        session.state.confirm_delete = confirm_delete;
+        session.state.clone()
+    } else {
+        let state = ProjectFormUiState {
+            menu_open: None,
+            confirm_delete,
+            ..Default::default()
+        };
+        commands.entity(webview).insert(ProjectFormSession {
+            url,
+            state: state.clone(),
+        });
+        state
+    };
+    commands.trigger(UiStateWrite::<ProjectFormUiState>::from_event(
+        webview, &state,
+    ));
 }
 
-fn set_sessions_view(trigger: On<UiEvent<ProjectSessionsViewRequest>>, mut draft: DraftSession) {
+fn set_sessions_view(
+    trigger: On<UiEvent<ProjectSessionsViewRequest>>,
+    pages: Query<&PageMetadata>,
+    mut sessions: Query<&mut ProjectFormSession>,
+    mut commands: Commands,
+) {
     let event = trigger.event();
+    let webview = event.page;
+    let Ok(page) = pages.get(webview) else {
+        return;
+    };
+    let url = page.url.clone();
     let view = event.payload.view;
-    draft.mutate(event.page, false, |state| {
-        state.sessions_view = view;
-    });
+    let state = if let Ok(mut session) = sessions.get_mut(webview) {
+        session.url = url;
+        session.state.sessions_view = view;
+        session.state.clone()
+    } else {
+        let state = ProjectFormUiState {
+            sessions_view: view,
+            ..Default::default()
+        };
+        commands.entity(webview).insert(ProjectFormSession {
+            url,
+            state: state.clone(),
+        });
+        state
+    };
+    commands.trigger(UiStateWrite::<ProjectFormUiState>::from_event(
+        webview, &state,
+    ));
 }
 
 fn reset_on_navigate(
-    mut pages: Populated<
-        (Entity, &vmux_ecs::PageMetadata, &mut ProjectFormSession),
-        Changed<vmux_ecs::PageMetadata>,
-    >,
+    mut pages: Populated<(Entity, &PageMetadata, &mut ProjectFormSession), Changed<PageMetadata>>,
     mut commands: Commands,
 ) {
     for (entity, page, mut session) in &mut pages {

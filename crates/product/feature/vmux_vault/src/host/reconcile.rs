@@ -3,11 +3,10 @@ use crate::storage::{LocalEntry, RonMap};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::query::QueryFilter;
-use bevy_ecs::system::SystemParam;
 use bevy_tasks::{IoTaskPool, Task};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::path::PathBuf;
-use vmux_ecs::{JobWake, OperationTarget};
+use vmux_ecs::JobWake;
 
 mod commit;
 mod intake;
@@ -108,6 +107,9 @@ pub(super) struct ReconcileSpawning;
 
 #[derive(Component)]
 struct ReconcileMerging;
+
+#[derive(Component)]
+struct ReconcileMergeReady;
 
 #[derive(QueryFilter)]
 struct MergingReconcileSession {
@@ -346,59 +348,5 @@ impl<F: FnOnce() -> Result<(), String> + Send + 'static> From<(&VaultWake, Optio
             }
             result
         }))
-    }
-}
-
-#[derive(SystemParam)]
-struct MergeProgress<'w, 's> {
-    pending_entries: Query<
-        'w,
-        's,
-        &'static OperationTarget,
-        (
-            With<ReconcileEntry>,
-            Or<(
-                With<UnclassifiedEntry>,
-                With<PendingRonMerge>,
-                With<PendingTomlMerge>,
-                With<PendingJsonMerge>,
-                With<PendingUnionTextMerge>,
-                With<PendingLocalTextMerge>,
-                With<TextMergeTask>,
-            )>,
-        ),
-    >,
-    entries: Query<'w, 's, (Entity, &'static OperationTarget), With<ReconcileEntry>>,
-    ron_fields: Query<'w, 's, &'static OperationTarget, With<RonField>>,
-    toml_fields: Query<'w, 's, &'static OperationTarget, With<TomlField>>,
-    json_fields: Query<'w, 's, &'static OperationTarget, With<JsonField>>,
-}
-
-impl MergeProgress<'_, '_> {
-    fn has_pending(&self, session: Entity) -> bool {
-        if self
-            .pending_entries
-            .iter()
-            .any(|target| target.entity() == session)
-        {
-            return true;
-        }
-        let entries: BTreeSet<Entity> = self
-            .entries
-            .iter()
-            .filter(|(_, target)| target.entity() == session)
-            .map(|(entity, _)| entity)
-            .collect();
-        self.ron_fields
-            .iter()
-            .any(|target| entries.contains(&target.entity()))
-            || self
-                .toml_fields
-                .iter()
-                .any(|target| entries.contains(&target.entity()))
-            || self
-                .json_fields
-                .iter()
-                .any(|target| entries.contains(&target.entity()))
     }
 }

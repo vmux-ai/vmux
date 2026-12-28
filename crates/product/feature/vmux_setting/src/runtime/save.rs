@@ -3,6 +3,7 @@ use std::time::Duration;
 use bevy_app::{App, AppExit, Last, Plugin, Update};
 use bevy_ecs::error::{ContextExt, Result as EcsResult, ResultSeverityExt};
 use bevy_ecs::prelude::*;
+use serde_json::Map;
 use tracing::warn;
 use vmux_ecs::time::{DeadlinePlugin, DeadlineReached, Debounce, Pacer};
 use vmux_ecs::watch::SuppressWatchPath;
@@ -12,7 +13,7 @@ use super::persistence::{
     LastSelfWriteHash, SettingsFileLocation, SettingsPersistenceSet, SettingsSaveRequest,
     SettingsWriteRequest,
 };
-use super::{SettingsDefaults, SettingsDocument, SettingsSparseCodec};
+use super::{SettingsDefaults, SettingsDocument};
 
 pub(super) const SAVE_DEBOUNCE_WINDOW: Duration = Duration::from_millis(400);
 
@@ -50,14 +51,33 @@ fn request(
 
 fn flush(
     _trigger: On<DeadlineReached<SettingsSaveDebounce>>,
-    codec: SettingsSparseCodec,
+    registries: Query<&SettingsRegistry>,
+    documents: Query<&SettingsDocument>,
+    defaults: Query<&SettingsDefaults>,
     mut writes: MessageWriter<SettingsWriteRequest>,
 ) -> EcsResult {
-    let ron_bytes = codec
-        .encode()
+    let registry = registries
+        .iter()
+        .next()
+        .ok_or_else(|| "settings registry unavailable".to_string())
         .context("settings: debounced save serialize failed")
         .warn()?;
-    writes.write(SettingsWriteRequest { ron_bytes });
+    let document = documents
+        .iter()
+        .next()
+        .ok_or_else(|| "settings document unavailable".to_string())
+        .context("settings: debounced save serialize failed")
+        .warn()?;
+    let empty = Map::new();
+    let defaults = defaults
+        .iter()
+        .next()
+        .map_or(&empty, |defaults| &defaults.values);
+    let write =
+        SettingsWriteRequest::try_from((registry, &document.values, defaults, &document.extra_ron))
+            .context("settings: debounced save serialize failed")
+            .warn()?;
+    writes.write(write);
     Ok(())
 }
 
@@ -94,9 +114,10 @@ fn flush_on_exit(world: &mut World) -> EcsResult {
         .next()
         .map(|d| d.values.clone())
         .unwrap_or_default();
-    let ron_bytes = SettingsSparseCodec::encode_from(&registry, &values, &defaults, &extra_ron)
+    let ron_bytes = SettingsWriteRequest::try_from((&registry, &values, &defaults, &extra_ron))
         .context("settings: exit save serialize failed")
-        .warn()?;
+        .warn()?
+        .ron_bytes;
     let path = world
         .query::<&SettingsFileLocation>()
         .iter(world)

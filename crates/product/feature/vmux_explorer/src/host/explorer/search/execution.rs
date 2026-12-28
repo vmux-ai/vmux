@@ -5,6 +5,7 @@ use vmux_contract::event::{
     ExplorerDocument, ExplorerFindInFilesRequest, ExplorerGoto, ExplorerGotoLineRequest,
     ExplorerSearchCompleted, ExplorerSearchEvent,
 };
+use vmux_ecs::page::PageReady;
 use vmux_ecs::{Dirty, UiEvent};
 
 use super::{ExplorerSearchQuery, ExplorerSearchResults, GlobalSearchRequest, PendingGlobalSearch};
@@ -20,12 +21,6 @@ impl Plugin for ExecutionPlugin {
             .add_observer(adopt_completed);
     }
 }
-
-type GlobalSearchDirtyReady = (
-    With<ExplorerSearchQuery>,
-    With<Dirty<ExplorerSearchQuery>>,
-    With<vmux_ecs::page::PageReady>,
-);
 
 fn goto(
     trigger: On<UiEvent<ExplorerGoto>>,
@@ -186,7 +181,11 @@ fn adopt_completed(
 fn emit(
     query: Populated<
         (Entity, &ExplorerSearchQuery, Option<&ExplorerSearchResults>),
-        GlobalSearchDirtyReady,
+        (
+            With<ExplorerSearchQuery>,
+            With<Dirty<ExplorerSearchQuery>>,
+            With<PageReady>,
+        ),
     >,
     If(browsers): If<NonSend<Browsers>>,
     documents: Query<(), With<ExplorerDocument>>,

@@ -1,15 +1,18 @@
+use std::sync::atomic::Ordering;
+
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_ecs::EntityTarget;
+use vmux_ecs::{EntityTarget, EntityTargetOps, Generation};
 use zeroize::Zeroizing;
 
-use super::call::{GenerateTask, NativeCall, ObserveTask, ReadTask, StoreTask};
+use super::call::{GenerateTask, ObserveTask, ReadTask, StoreTask};
 use crate::storage::keys::LOCKED;
 
 use super::{
-    EcsKeyCall, GenerateReady, KeyAuthority, KeyIo, KeyLoading, KeyOutcome, KeyPhase, KeyReply,
-    KeyRequester, KeyWaiting, LoadKey, Locked, ObserveReady, PendingKeyOutcome, ReadReady,
-    StoreBuffer, StoreReady, UnlockedKey, VaultKey,
+    CreateKey, EcsKeyCall, KeyCanceled, KeyIo, KeyLoading, KeyNamespace, KeyOutcome,
+    KeyPermissions, KeyPhase, KeyPort, KeyReply, KeyRequester, KeyWaiting, LoadKey, LockCutoff,
+    Locked, ObserveKey, PendingKeyOutcome, StoreBuffer, StoreKeyPending, StoreReady, UnlockedKey,
+    VaultKey, VaultNamespace,
 };
 
 pub(super) struct ExecutePlugin;
@@ -19,10 +22,6 @@ impl Plugin for ExecutePlugin {
         app.add_systems(
             Update,
             (
-                submit_read.run_if(any_with_component::<ReadReady>),
-                submit_observe.run_if(any_with_component::<ObserveReady>),
-                submit_generate.run_if(any_with_component::<GenerateReady>),
-                submit_store.run_if(any_with_component::<StoreReady>),
                 drain_read.run_if(any_with_component::<ReadTask>),
                 drain_observe.run_if(any_with_component::<ObserveTask>),
                 drain_generate.run_if(any_with_component::<GenerateTask>),
@@ -34,90 +33,6 @@ impl Plugin for ExecutePlugin {
                 .chain()
                 .in_set(KeyPhase::Execute),
         );
-    }
-}
-
-fn submit_read(
-    authority: KeyAuthority,
-    jobs: Populated<(Entity, &KeyIo), With<ReadReady>>,
-    mut commands: Commands,
-) {
-    for (entity, io) in &jobs {
-        commands.entity(entity).remove::<ReadReady>();
-        if !authority.io_accepted(io, entity) {
-            commands.entity(entity).insert(PendingKeyOutcome(Err(
-                "Vault key operation retired".to_string()
-            )));
-            continue;
-        }
-        let io = io.clone();
-        let wake = io.wake.clone();
-        let call = NativeCall::new(wake, move || io.access.read(&io.vault_id));
-        commands.entity(entity).insert(ReadTask(call));
-    }
-}
-
-fn submit_observe(
-    authority: KeyAuthority,
-    jobs: Populated<(Entity, &KeyIo), With<ObserveReady>>,
-    mut commands: Commands,
-) {
-    for (entity, io) in &jobs {
-        commands.entity(entity).remove::<ObserveReady>();
-        if !authority.io_accepted(io, entity) {
-            commands.entity(entity).insert(PendingKeyOutcome(Err(
-                "Vault key operation retired".to_string()
-            )));
-            continue;
-        }
-        let io = io.clone();
-        let wake = io.wake.clone();
-        let call = NativeCall::new(wake, move || io.access.observe(&io.vault_id));
-        commands.entity(entity).insert(ObserveTask(call));
-    }
-}
-
-fn submit_generate(
-    authority: KeyAuthority,
-    jobs: Populated<(Entity, &KeyIo), With<GenerateReady>>,
-    mut commands: Commands,
-) {
-    for (entity, io) in &jobs {
-        commands.entity(entity).remove::<GenerateReady>();
-        if !authority.io_accepted_write(io, entity) {
-            commands.entity(entity).insert(PendingKeyOutcome(Err(
-                "Vault key operation retired".to_string()
-            )));
-            continue;
-        }
-        let io = io.clone();
-        let wake = io.wake.clone();
-        let call = NativeCall::new(wake, move || io.access.generate());
-        commands.entity(entity).insert(GenerateTask(call));
-    }
-}
-
-fn submit_store(
-    authority: KeyAuthority,
-    jobs: Populated<(Entity, &KeyIo, Option<&StoreBuffer>), With<StoreReady>>,
-    mut commands: Commands,
-) {
-    for (entity, io, buffer) in &jobs {
-        commands.entity(entity).remove::<StoreReady>();
-        if !authority.io_accepted_write(io, entity) {
-            commands.entity(entity).insert(PendingKeyOutcome(Err(
-                "Vault key operation retired".to_string()
-            )));
-            continue;
-        }
-        let Some(buffer) = buffer else {
-            continue;
-        };
-        let key = Zeroizing::new(buffer.0.to_vec());
-        let io = io.clone();
-        let wake = io.wake.clone();
-        let call = NativeCall::new(wake, move || io.access.write(&io.vault_id, &key));
-        commands.entity(entity).insert(StoreTask(call));
     }
 }
 
@@ -190,8 +105,9 @@ fn drain_generate(
 }
 
 fn drain_store(
-    authority: KeyAuthority,
     mut jobs: Populated<(Entity, &KeyIo, Option<&StoreBuffer>, &mut StoreTask)>,
+    namespaces: Query<&Generation<VaultNamespace>, With<KeyNamespace>>,
+    owners: Query<&Generation<VaultKey>, With<VaultKey>>,
     mut commands: Commands,
 ) {
     for (entity, io, buffer, mut task) in &mut jobs {
@@ -199,9 +115,13 @@ fn drain_store(
             continue;
         };
         commands.entity(entity).remove::<(StoreTask, StoreBuffer)>();
+        let current = namespaces
+            .get(io.namespace)
+            .is_ok_and(|g| g.value == io.namespace_generation)
+            && owners.get(io.owner).is_ok_and(|g| g.value == io.generation);
         let result = match result {
             Ok(receipt) => {
-                if receipt.created && !authority.io_current(io) {
+                if receipt.created && !current {
                     tracing::warn!("Retired Vault key creation retained its durable file");
                 }
                 match buffer {
@@ -216,23 +136,66 @@ fn drain_store(
 }
 
 fn adopt_jobs(
-    authority: KeyAuthority,
     jobs: Populated<(Entity, &KeyIo, &PendingKeyOutcome)>,
-    owners: Query<Option<&KeyLoading>, With<VaultKey>>,
-    waiting: Query<(Entity, &KeyWaiting)>,
-    pending: Query<
-        (),
+    ports: Query<(&KeyPort, &KeyPermissions, Option<&KeyCanceled>)>,
+    namespaces: Query<&Generation<VaultNamespace>, With<KeyNamespace>>,
+    owners: Query<
         (
-            With<KeyRequester>,
-            Without<KeyWaiting>,
-            Without<PendingKeyOutcome>,
+            &Generation<VaultKey>,
+            Option<&LockCutoff>,
+            Option<&KeyLoading>,
         ),
+        With<VaultKey>,
     >,
+    requests: Query<(
+        Entity,
+        &KeyRequester,
+        Option<&EntityTarget<VaultKey>>,
+        Option<&KeyWaiting>,
+        Has<LoadKey>,
+        Has<ObserveKey>,
+        Has<CreateKey>,
+        Has<StoreKeyPending>,
+        Has<PendingKeyOutcome>,
+    )>,
     mut commands: Commands,
 ) {
-    let has_pending = !pending.is_empty();
+    let has_pending = requests
+        .iter()
+        .any(|(_, _, _, waiting, _, _, _, _, has_outcome)| waiting.is_none() && !has_outcome);
     for (job, io, result) in &jobs {
-        let active = authority.io_accepted(io, job);
+        let current = namespaces
+            .get(io.namespace)
+            .is_ok_and(|g| g.value == io.namespace_generation)
+            && owners
+                .get(io.owner)
+                .is_ok_and(|(g, ..)| g.value == io.generation);
+        let active = current
+            && requests.iter().any(
+                |(_, req, target, waiting, is_load, is_observe, is_create, is_store, _)| {
+                    waiting.is_some_and(|w| w.0 == job)
+                        && ports
+                            .get(req.0.operation)
+                            .is_ok_and(|(port, perms, canceled)| {
+                                port.origin == req.0
+                                    && !canceled.is_some_and(|c| c.0.load(Ordering::Acquire))
+                                    && namespaces
+                                        .get(req.0.namespace)
+                                        .is_ok_and(|g| g.value == req.0.generation)
+                                    && ((is_load && perms.load)
+                                        || (is_observe && perms.observe)
+                                        || (is_create && perms.create)
+                                        || (is_store && perms.store))
+                            })
+                        && target.is_none_or(|t| {
+                            owners
+                                .get(EntityTargetOps(*t).entity())
+                                .is_ok_and(|(_, c, _)| {
+                                    !c.is_some_and(|cutoff| req.0.admission <= cutoff.0)
+                                })
+                        })
+                },
+            );
         let outcome = if active {
             match &result.0 {
                 Ok(key) => Ok(Zeroizing::new(key.to_vec())),
@@ -250,13 +213,13 @@ fn adopt_jobs(
         if owners
             .get(io.owner)
             .ok()
-            .flatten()
+            .and_then(|(_, _, loading)| loading)
             .is_some_and(|loading| loading.0 == job)
         {
             commands.entity(io.owner).remove::<KeyLoading>();
         }
-        for (entity, link) in &waiting {
-            if link.0 != job {
+        for (entity, _, _, link, ..) in &requests {
+            if link.is_none_or(|link| link.0 != job) {
                 continue;
             }
             let reply = match &outcome {
@@ -273,21 +236,58 @@ fn adopt_jobs(
 }
 
 fn deliver_replies(
-    authority: KeyAuthority,
     finished: Populated<
         (
             Entity,
+            &KeyRequester,
             &PendingKeyOutcome,
             Option<&EntityTarget<VaultKey>>,
             Option<&KeyReply>,
             Has<EcsKeyCall>,
+            Has<LoadKey>,
+            Has<ObserveKey>,
+            Has<CreateKey>,
+            Has<StoreKeyPending>,
         ),
         (Without<KeyIo>, Without<KeyOutcome>),
     >,
+    ports: Query<(&KeyPort, &KeyPermissions, Option<&KeyCanceled>)>,
+    namespaces: Query<&Generation<VaultNamespace>, With<KeyNamespace>>,
+    owners: Query<(&Generation<VaultKey>, Option<&LockCutoff>), With<VaultKey>>,
     mut commands: Commands,
 ) {
-    for (entity, result, target, key_reply, ecs_request) in &finished {
-        let valid = authority.request_valid(entity);
+    for (
+        entity,
+        requester,
+        result,
+        target,
+        key_reply,
+        ecs_request,
+        is_load,
+        is_observe,
+        is_create,
+        is_store,
+    ) in &finished
+    {
+        let origin = requester.0;
+        let valid = ports
+            .get(origin.operation)
+            .is_ok_and(|(port, perms, canceled)| {
+                port.origin == origin
+                    && !canceled.is_some_and(|c| c.0.load(Ordering::Acquire))
+                    && namespaces
+                        .get(origin.namespace)
+                        .is_ok_and(|g| g.value == origin.generation)
+                    && ((is_load && perms.load)
+                        || (is_observe && perms.observe)
+                        || (is_create && perms.create)
+                        || (is_store && perms.store))
+            })
+            && target.is_none_or(|t| {
+                owners
+                    .get(EntityTargetOps(*t).entity())
+                    .is_ok_and(|(_, cutoff)| !cutoff.is_some_and(|c| origin.admission <= c.0))
+            });
         let outcome = if valid {
             match &result.0 {
                 Ok(key) => Ok(Zeroizing::new(key.to_vec())),
@@ -300,9 +300,8 @@ fn deliver_replies(
             let _ = reply.0.send(outcome);
             commands.entity(entity).despawn();
         } else if ecs_request {
-            let owner = target.map(|t| vmux_ecs::EntityTargetOps(*t).entity());
-            let generation =
-                owner.and_then(|o| authority.owners.get(o).ok().map(|(_, g, _)| g.value));
+            let owner = target.map(|t| EntityTargetOps(*t).entity());
+            let generation = owner.and_then(|o| owners.get(o).ok().map(|(g, _)| g.value));
             commands
                 .entity(entity)
                 .remove::<PendingKeyOutcome>()

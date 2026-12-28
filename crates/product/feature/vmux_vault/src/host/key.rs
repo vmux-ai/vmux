@@ -1,15 +1,13 @@
 use std::future::Future;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::pin::Pin;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::AtomicBool;
 use std::task::{Context, Poll, Waker};
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 use vmux_ecs::channel::ChannelSender;
-use vmux_ecs::{EntityTarget, Generation};
 use zeroize::Zeroizing;
 
 use crate::storage::VaultStorage;
@@ -21,6 +19,8 @@ use call::NativeCall;
 mod admit;
 mod call;
 mod execute;
+mod retire;
+mod submit;
 #[cfg(test)]
 mod tests;
 
@@ -31,7 +31,9 @@ pub(super) struct KeyAuthoritySet;
 
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum KeyPhase {
+    Retire,
     Admit,
+    Submit,
     Execute,
 }
 
@@ -40,13 +42,23 @@ impl Plugin for KeyAuthorityPlugin {
         app.add_message::<LockVault>()
             .configure_sets(
                 Update,
-                (KeyPhase::Admit, KeyPhase::Execute)
+                (
+                    KeyPhase::Retire,
+                    KeyPhase::Admit,
+                    KeyPhase::Submit,
+                    KeyPhase::Execute,
+                )
                     .chain()
                     .in_set(KeyAuthoritySet)
                     .after(super::RuntimeSet)
                     .before(super::OperationSet),
             )
-            .add_plugins((admit::AdmitPlugin, execute::ExecutePlugin));
+            .add_plugins((
+                retire::RetirePlugin,
+                admit::AdmitPlugin,
+                submit::SubmitPlugin,
+                execute::ExecutePlugin,
+            ));
     }
 }
 
@@ -187,146 +199,3 @@ struct StoreReady;
 
 #[derive(Component)]
 struct StoreBuffer(Zeroizing<Vec<u8>>);
-
-#[derive(SystemParam)]
-struct KeyAuthority<'w, 's> {
-    ports: Query<
-        'w,
-        's,
-        (
-            &'static KeyPort,
-            &'static KeyPermissions,
-            Option<&'static KeyCanceled>,
-        ),
-    >,
-    namespaces: Query<'w, 's, (&'static KeyNamespace, &'static Generation<VaultNamespace>)>,
-    owners: Query<
-        'w,
-        's,
-        (
-            &'static VaultId,
-            &'static Generation<VaultKey>,
-            Option<&'static LockCutoff>,
-        ),
-        With<VaultKey>,
-    >,
-    requests: Query<
-        'w,
-        's,
-        (
-            Entity,
-            &'static KeyRequester,
-            Option<&'static EntityTarget<VaultKey>>,
-            Option<&'static KeyWaiting>,
-            Has<LoadKey>,
-            Has<ObserveKey>,
-            Has<CreateKey>,
-            Has<StoreKeyPending>,
-        ),
-    >,
-    ios: Query<'w, 's, &'static KeyIo>,
-}
-
-impl KeyAuthority<'_, '_> {
-    fn origin_valid(&self, origin: KeyOrigin) -> bool {
-        let Ok((port, _, canceled)) = self.ports.get(origin.operation) else {
-            return false;
-        };
-        if port.origin != origin || canceled.is_some_and(|c| c.0.load(Ordering::Acquire)) {
-            return false;
-        }
-        self.namespaces
-            .get(origin.namespace)
-            .is_ok_and(|(_, generation)| generation.value == origin.generation)
-    }
-
-    fn request_valid(&self, request: Entity) -> bool {
-        let Ok((_, requester, target, _, is_load, is_observe, is_create, is_store)) =
-            self.requests.get(request)
-        else {
-            return false;
-        };
-        if !self.origin_valid(requester.0) {
-            return false;
-        }
-        let Ok((_, permissions, _)) = self.ports.get(requester.0.operation) else {
-            return false;
-        };
-        let allowed = (is_load && permissions.load)
-            || (is_observe && permissions.observe)
-            || (is_create && permissions.create)
-            || (is_store && permissions.store);
-        if !allowed {
-            return false;
-        }
-        if let Some(target) = target {
-            let Ok((_, _, cutoff)) = self.owners.get(vmux_ecs::EntityTargetOps(*target).entity())
-            else {
-                return false;
-            };
-            if cutoff.is_some_and(|cutoff| requester.0.admission <= cutoff.0) {
-                return false;
-            }
-        }
-        true
-    }
-
-    fn io_current(&self, io: &KeyIo) -> bool {
-        self.namespaces
-            .get(io.namespace)
-            .is_ok_and(|(_, generation)| generation.value == io.namespace_generation)
-            && self
-                .owners
-                .get(io.owner)
-                .is_ok_and(|(_, generation, _)| generation.value == io.generation)
-    }
-
-    fn io_accepted(&self, io: &KeyIo, job: Entity) -> bool {
-        if !self.io_current(io) {
-            return false;
-        }
-        self.requests
-            .iter()
-            .any(|(entity, _, _, waiting, _, _, _, _)| {
-                waiting.is_some_and(|w| w.0 == job) && self.request_valid(entity)
-            })
-    }
-
-    fn io_accepted_write(&self, io: &KeyIo, job: Entity) -> bool {
-        if !self.io_current(io) {
-            return false;
-        }
-        for (entity, requester, _, waiting, _, _, is_create, is_store) in &self.requests {
-            if waiting.is_none_or(|w| w.0 != job) || !self.request_valid(entity) {
-                continue;
-            }
-            let Ok((_, permissions, _)) = self.ports.get(requester.0.operation) else {
-                continue;
-            };
-            if (is_create && permissions.create) || (is_store && permissions.store) {
-                return true;
-            }
-        }
-        false
-    }
-
-    fn io_capture(&self, origin: KeyOrigin, owner: Entity) -> Option<KeyIo> {
-        let (access, _) = self.namespaces.get(origin.namespace).ok()?;
-        let (vault_id, generation, _) = self.owners.get(owner).ok()?;
-        let (port, _, _) = self.ports.get(origin.operation).ok()?;
-        Some(KeyIo {
-            namespace: origin.namespace,
-            namespace_generation: origin.generation,
-            owner,
-            generation: generation.value,
-            path: access.0.path(&vault_id.0),
-            vault_id: vault_id.0.clone(),
-            access: access.0.clone(),
-            wake: port.wake.clone(),
-        })
-    }
-
-    fn io_claimed(&self, path: &Path) -> bool {
-        self.ios.iter().any(|io| io.path == path)
-    }
-}
