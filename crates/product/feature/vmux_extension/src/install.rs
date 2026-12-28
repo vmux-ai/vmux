@@ -1,6 +1,7 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_api::extension::{ExtInstallPhase, ExtInstallProgress};
+use vmux_ecs::channel::ChannelSender;
 use vmux_ecs::{
     JobWake, OperationBundle, OperationCompleted, OperationError, OperationState, OperationTarget,
 };
@@ -192,9 +193,9 @@ fn download(
         if !matches!(state, OperationState::Pending | OperationState::Running) {
             continue;
         }
-        let (progress, receiver) = crossbeam_channel::bounded(16);
+        let (progress, receiver) = ChannelSender::bounded(16);
         commands.entity(entity).remove::<Resolved>().insert((
-            DownloadProgressChannel(receiver),
+            DownloadProgressChannel(receiver.0),
             PendingDownload {
                 install: resolved.0.clone(),
                 progress,
@@ -231,7 +232,7 @@ fn unpack(
             continue;
         }
         let mut latest = None;
-        for progress in progress.0.try_iter() {
+        for progress in progress.0.drain() {
             latest = Some(progress)
         }
         if let Some(progress) = latest {

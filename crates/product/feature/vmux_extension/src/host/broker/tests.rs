@@ -1,3 +1,5 @@
+use std::sync::Mutex;
+use std::sync::mpsc::{self, TryRecvError};
 use std::time::{Duration, Instant};
 
 use tungstenite::{
@@ -702,12 +704,12 @@ fn duplicate_subscription_schedules_one_wake() {
         })
     };
     Fixture::send(&mut socket, &subscribe());
-    let (scheduler, scheduled) = crossbeam_channel::unbounded();
+    let (scheduler, scheduled) = mpsc::channel();
     let mut fixture = Fixture::new(
         server,
         Some(ConformanceWakeScheduler {
             delay: Duration::from_secs(35),
-            scheduler: Some(scheduler),
+            scheduler: Some(Mutex::new(scheduler)),
             worker: None,
         }),
     );
@@ -733,10 +735,7 @@ fn duplicate_subscription_schedules_one_wake() {
         .map(|(_, wake)| wake.deadline)
         .collect::<Vec<_>>();
     assert_eq!(wakes, vec![Some(first_deadline)]);
-    assert_eq!(
-        scheduled.try_recv(),
-        Err(crossbeam_channel::TryRecvError::Empty)
-    );
+    assert_eq!(scheduled.try_recv(), Err(TryRecvError::Empty));
 }
 
 #[test]
