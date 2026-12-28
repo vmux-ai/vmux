@@ -422,7 +422,6 @@ mod tests {
         let entity = app
             .world_mut()
             .spawn((
-                FileUiStateUpdates::default(),
                 FileGit::from((&file, 1)),
                 GitDiffSource::default(),
                 vmux_ecs::PageMetadata {
