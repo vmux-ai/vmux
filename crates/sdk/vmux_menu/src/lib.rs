@@ -236,22 +236,13 @@ impl Selection {
     }
 }
 
-fn sync_wake(
-    wake: Option<Res<MenuWake>>,
-    sender: Res<EventSender>,
-    mut bound: Local<Option<Waker>>,
-) {
+fn sync_wake(wake: Option<Res<MenuWake>>, sender: Res<EventSender>) {
     let Some(wake) = wake else {
         return;
     };
-    if bound
-        .as_ref()
-        .is_some_and(|current| current.will_wake(&wake.0))
-    {
-        return;
+    if wake.is_changed() || sender.is_changed() {
+        sender.bind_waker(&wake.0);
     }
-    sender.bind_waker(&wake.0);
-    *bound = Some(wake.0.clone());
 }
 
 fn forward_events(
