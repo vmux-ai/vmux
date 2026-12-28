@@ -1,3 +1,5 @@
+use std::time::Instant;
+
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_contract::session::AgentId;
@@ -6,15 +8,15 @@ use vmux_contract::session::provider::{
     Read as CatalogRead, Received as CatalogReceived, Source as CatalogSource,
 };
 use vmux_ecs::EntityTarget;
-use vmux_ecs::time::Deadline;
-use vmux_transport::{ServiceMessageSet, ServiceRequest};
+use vmux_ecs::time::{Clock, Deadline};
+use vmux_profile::ActiveProfileQuery;
+use vmux_transport::{ServiceConnected, ServiceMessageSet, ServiceRequest};
 
 use super::{
     AcpCatalogRead, AcpCatalogReceived, CATALOG_CONCURRENCY, CATALOG_REQUEST_TIMEOUT,
-    CatalogBinding, CatalogContext, CatalogPhase, CatalogQueued, CatalogStarted, CatalogTimeout,
-    RetiringCatalog,
+    CatalogBinding, CatalogPhase, CatalogQueued, CatalogStarted, CatalogTimeout, RetiringCatalog,
 };
-use crate::host::acp::installed::Checked;
+use crate::host::acp::installed::{Checked, InstalledAgent};
 
 pub(super) struct DeliveryPlugin;
 
@@ -49,13 +51,17 @@ fn send(
         With<AcpCatalogRead>,
     >,
     sources: Query<&EntityTarget<CatalogRead>, (With<CatalogSource>, Without<RetiringCatalog>)>,
-    context: CatalogContext,
+    installed: Query<&Checked, With<InstalledAgent>>,
+    profiles: Query<ActiveProfileQuery>,
+    connected: Query<(), With<ServiceConnected>>,
+    clock: Option<Res<Clock>>,
     mut requests: MessageWriter<ServiceRequest>,
     mut commands: Commands,
 ) {
-    if !context.online() {
+    if connected.is_empty() {
         return;
     }
+    let active_profile = profiles.single().ok();
     let mut running = 0;
     let mut queued = Vec::new();
     for (entity, _, read, state, started, _, _) in &operations {
@@ -82,7 +88,11 @@ fn send(
         let Some(wire) = wire else {
             break;
         };
-        if binding.is_some_and(|(binding, source)| !context.accepts(binding, source)) {
+        if binding.is_some_and(|(binding, source)| {
+            !active_profile.as_ref().is_some_and(|profile| {
+                profile.entity == source.profile && profile.directories.0.agents() == source.path
+            }) || installed.get(binding.agent).ok() != Some(source)
+        }) {
             continue;
         }
         if !sources
@@ -91,13 +101,15 @@ fn send(
         {
             continue;
         }
-        let now = context.now();
+        let now = clock
+            .as_deref()
+            .map_or_else(Instant::now, |clock| clock.now());
         requests.write(ServiceRequest(wire.0.clone()));
         let mut target = commands.entity(operation);
         target
             .insert((vmux_ecs::OperationState::Running, CatalogStarted(now)))
             .remove::<CatalogQueued>();
-        if let Some(clock) = context.clock() {
+        if let Some(clock) = clock.as_deref() {
             target.insert(Deadline::<CatalogTimeout>::after(
                 clock,
                 CATALOG_REQUEST_TIMEOUT,
@@ -131,10 +143,12 @@ fn receive(
         ),
         (With<CatalogSource>, Without<RetiringCatalog>),
     >,
-    context: CatalogContext,
+    installed: Query<&Checked, With<InstalledAgent>>,
+    profiles: Query<ActiveProfileQuery>,
     mut canonical: MessageWriter<CatalogReceived>,
     mut commands: Commands,
 ) {
+    let active_profile = profiles.single().ok();
     for received in received.read() {
         let Some((operation, parent, read, status, binding)) = operations
             .iter()
@@ -142,7 +156,11 @@ fn receive(
         else {
             continue;
         };
-        if binding.is_some_and(|(binding, source)| !context.accepts(binding, source)) {
+        if binding.is_some_and(|(binding, source)| {
+            !active_profile.as_ref().is_some_and(|profile| {
+                profile.entity == source.profile && profile.directories.0.agents() == source.path
+            }) || installed.get(binding.agent).ok() != Some(source)
+        }) {
             continue;
         }
         let Ok((agent, generation, target, origin)) = sources.get(parent.parent()) else {

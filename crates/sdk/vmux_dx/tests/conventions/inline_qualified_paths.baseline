@@ -134,8 +134,6 @@ crates/product/feature/vmux_acp/src/acp.rs|6
 crates/product/feature/vmux_acp/src/acp/projection/blocks.rs|1
 crates/product/feature/vmux_acp/src/acp/projection/observers.rs|1
 crates/product/feature/vmux_acp/src/acp/projection/tests.rs|2
-crates/product/feature/vmux_acp/src/acp/projection/tool_content.rs|1
-crates/product/feature/vmux_acp/src/acp/projection/tool_update.rs|11
 crates/product/feature/vmux_acp/src/acp/query.rs|5
 crates/product/feature/vmux_acp/src/acp/route.rs|5
 crates/product/feature/vmux_acp/src/acp/session.rs|1
@@ -205,7 +203,6 @@ crates/product/feature/vmux_acp/src/host/external/vibe.rs|6
 crates/product/feature/vmux_acp/src/host/external/watch.rs|2
 crates/product/feature/vmux_acp/src/host/follow.rs|5
 crates/product/feature/vmux_acp/src/host/follow/tests.rs|13
-crates/product/feature/vmux_acp/src/host/follow_layout.rs|2
 crates/product/feature/vmux_acp/src/host/handoff.rs|19
 crates/product/feature/vmux_acp/src/host/ingress.rs|37
 crates/product/feature/vmux_acp/src/host/local_models.rs|4
@@ -213,7 +210,6 @@ crates/product/feature/vmux_acp/src/host/navigation.rs|26
 crates/product/feature/vmux_acp/src/host/navigation/open.rs|14
 crates/product/feature/vmux_acp/src/host/navigation/tests.rs|33
 crates/product/feature/vmux_acp/src/host/navigation/transition.rs|6
-crates/product/feature/vmux_acp/src/host/page_opener/workspace.rs|1
 crates/product/feature/vmux_acp/src/host/plugin.rs|3
 crates/product/feature/vmux_acp/src/host/prompt_workspace.rs|4
 crates/product/feature/vmux_acp/src/host/runtime.rs|21

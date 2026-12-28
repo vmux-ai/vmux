@@ -2,7 +2,6 @@ use std::path::PathBuf;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 use vmux_ecs::{OperationBundle, OperationRetained, OperationState, OperationTarget};
 use vmux_job::BlockingTaskFailed;
 use vmux_os::installer::package_path::PackageName;
@@ -117,45 +116,53 @@ struct Ready(bool);
 #[component(storage = "SparseSet")]
 struct Finished;
 
-#[derive(SystemParam)]
-struct Context<'w, 's> {
-    profiles: Query<'w, 's, ActiveProfileQuery>,
-    catalogs: Query<'w, 's, (Entity, &'static Catalog, &'static CatalogSource)>,
-    policy: Query<'w, 's, &'static crate::policy::AcpRegistryPolicy>,
-}
+impl
+    TryFrom<(
+        Entity,
+        &vmux_profile::Paths,
+        (Entity, &Catalog, &CatalogSource),
+        &crate::policy::AcpRegistryPolicy,
+    )> for Checked
+{
+    type Error = ();
 
-impl Context<'_, '_> {
-    fn source(&self) -> Option<Checked> {
-        let current = self.profiles.single().ok()?;
-        let profile = current.entity;
-        let paths = &current.directories.0;
-        let (catalog, state, source) = self.catalogs.single().ok()?;
-        let policy = self.policy.single().ok()?;
+    fn try_from(
+        (profile, paths, (catalog, state, source), policy): (
+            Entity,
+            &vmux_profile::Paths,
+            (Entity, &Catalog, &CatalogSource),
+            &crate::policy::AcpRegistryPolicy,
+        ),
+    ) -> Result<Self, Self::Error> {
         if !state.ready
             || source.profile != Some(profile)
             || source.cache != paths.agents().join("registry.json")
             || source.url != policy.url
         {
-            return None;
+            return Err(());
         }
-        Some(Checked::new(
-            profile,
-            paths.agents(),
-            catalog,
-            state.revision,
-        ))
+        Ok(Self::new(profile, paths.agents(), catalog, state.revision))
     }
 }
 
 fn invalidate_packages(
-    context: Context,
+    profiles: Query<ActiveProfileQuery>,
+    catalogs: Query<(Entity, &Catalog, &CatalogSource)>,
+    policy: Query<&crate::policy::AcpRegistryPolicy>,
     definitions: Query<(Entity, &RegistryAgent, Has<Checked>)>,
     probes: Query<(Entity, &Selected, &OperationState), With<Probe>>,
     mut packages: MessageReader<AcpPackageChanged>,
     mut inspections: MessageReader<InspectRequest>,
     mut commands: Commands,
 ) {
-    let source = context.source();
+    let source = profiles
+        .single()
+        .ok()
+        .zip(catalogs.single().ok())
+        .zip(policy.single().ok())
+        .and_then(|((current, catalog), policy)| {
+            Checked::try_from((current.entity, &current.directories.0, catalog, policy)).ok()
+        });
     let mut changed = std::collections::BTreeSet::new();
     for package in packages.read() {
         changed.insert(package.agent_id.clone());
@@ -203,13 +210,22 @@ fn invalidate_packages(
 }
 
 fn invalidate_stale(
-    context: Context,
+    profiles: Query<ActiveProfileQuery>,
+    catalogs: Query<(Entity, &Catalog, &CatalogSource)>,
+    policy: Query<&crate::policy::AcpRegistryPolicy>,
     definitions: Query<(Entity, Ref<RegistryAgent>, &ChildOf, Option<&Checked>)>,
     probes: Query<(Entity, &Checked, Option<&OperationTarget>, &OperationState), With<Probe>>,
     mut tools: MessageReader<InventoryChanged>,
     mut commands: Commands,
 ) {
-    let source = context.source();
+    let source = profiles
+        .single()
+        .ok()
+        .zip(catalogs.single().ok())
+        .zip(policy.single().ok())
+        .and_then(|((current, catalog), policy)| {
+            Checked::try_from((current.entity, &current.directories.0, catalog, policy)).ok()
+        });
     let mut refresh_all = false;
     for tool in tools.read() {
         refresh_all |= tool.0.is("acp");
@@ -246,12 +262,22 @@ fn invalidate_stale(
 }
 
 fn queue(
-    context: Context,
+    profiles: Query<ActiveProfileQuery>,
+    catalogs: Query<(Entity, &Catalog, &CatalogSource)>,
+    policy: Query<&crate::policy::AcpRegistryPolicy>,
     definitions: Query<(Entity, &RegistryAgent, &ChildOf), Without<Checked>>,
     probes: Query<&OperationTarget, With<Probe>>,
     mut commands: Commands,
 ) {
-    let Some(source) = context.source() else {
+    let Some(source) = profiles
+        .single()
+        .ok()
+        .zip(catalogs.single().ok())
+        .zip(policy.single().ok())
+        .and_then(|((current, catalog), policy)| {
+            Checked::try_from((current.entity, &current.directories.0, catalog, policy)).ok()
+        })
+    else {
         return;
     };
     let store = PackageStore::from(source.path.clone());

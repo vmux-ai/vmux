@@ -1,4 +1,5 @@
 use std::fs::TryLockError;
+use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -6,12 +7,13 @@ use std::time::{Duration, Instant};
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::time::Clock;
-use vmux_ecs::{Operation, OperationState};
+use vmux_ecs::{EntityTarget, Operation, OperationBundle, OperationState};
 use vmux_job::{
     BlockingSubmit, BlockingTaskPlugin, BlockingTaskRunning, CancelToken, JobSet, Lane,
 };
 use vmux_path::{AtomicFile, BoundedFile, FileLock};
 
+use super::{File, Loaded, Reconcile};
 use crate::approval::codec::{Codec, Content};
 use crate::storage::LocalFs;
 
@@ -228,6 +230,61 @@ impl TryFrom<(&ScopeJob, &CancelToken)> for ResolvedScope {
             repository,
             directory,
         })
+    }
+}
+
+pub(super) struct FlushRead {
+    pub(super) file: Entity,
+    pub(super) path: PathBuf,
+    pub(super) deadline: Instant,
+}
+
+impl Command for FlushRead {
+    type Out = Result<(), io::Error>;
+
+    fn apply(self, world: &mut World) -> Result<(), io::Error> {
+        let Self {
+            file,
+            path,
+            deadline,
+        } = self;
+        let bundle = OperationBundle::try_new("approval.exit-read")
+            .map_err(|error| io::Error::other(error.to_string()))?
+            .running();
+        let operation = world.spawn((bundle, EntityTarget::<File>::new(file))).id();
+        let Some(mut state) = world.get_mut::<File>(file) else {
+            world.despawn(operation);
+            return Err(io::Error::other("approval file entity missing"));
+        };
+        state.read = Some(operation);
+        match Content::try_from((&FileJob::read(path), deadline, &CancelToken::none())) {
+            Ok(Content::Read {
+                records,
+                fingerprint,
+            }) => {
+                world.write_message(Loaded {
+                    file,
+                    operation,
+                    fingerprint,
+                    result: Ok(records),
+                });
+                world.run_schedule(Reconcile);
+                world.despawn(operation);
+                Ok(())
+            }
+            Err(error) => {
+                world.write_message(Loaded {
+                    file,
+                    operation,
+                    fingerprint: None,
+                    result: Err(error.clone()),
+                });
+                world.run_schedule(Reconcile);
+                tracing::warn!("approval exit read failed: {error}");
+                Err(io::Error::other(error))
+            }
+            _ => Err(io::Error::other("unexpected approval read content")),
+        }
     }
 }
 

@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 use bevy_ecs::system::RunSystemOnce;
-use vmux_contract::session::provider::{ArchiveRead, ArchiveWrite};
+use vmux_contract::session::provider::{ArchiveRead, ArchiveWrite, Source};
 use vmux_contract::session::{ArchiveState, ProviderKind, ProviderSessionId};
 use vmux_ecs::EntityTarget;
 use vmux_job::{BlockingSubmit, BlockingTaskRunning, Lane};
@@ -11,6 +11,7 @@ use vmux_test::{TestDriver, TestTempDir};
 use super::refresh::ArchiveRefreshOutcome;
 use super::write::{ArchiveRetryDeadline, ArchiveWriteOutcome, WriteAttempt, WriteInFlight};
 use super::*;
+use crate::host::external::{SourceKind, SourcePaths};
 
 fn archive_app() -> App {
     let mut app = App::new();

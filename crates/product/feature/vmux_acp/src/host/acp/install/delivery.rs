@@ -1,36 +1,56 @@
 use bevy_app::prelude::{App, Plugin, Update};
 use bevy_ecs::prelude::{
-    Commands, Entity, IntoScheduleConfigs, MessageWriter, Populated, Query, RelationshipTarget,
-    Res, Single, With, Without,
+    Commands, Component, Entity, IntoScheduleConfigs, MessageWriter, Populated, Query,
+    RelationshipTarget, Res, Single, SystemSet, With, Without,
 };
-use bevy_ecs::system::SystemParam;
 use vmux_contract::session::{AgentId, RunState, Session, SessionId, SessionMcpScope};
 use vmux_ecs::{Cwd, ProcessAnchor};
 use vmux_feature::settings::DefaultShell;
 use vmux_profile::ActiveProfileQuery;
 use vmux_transport::{ServiceConnected, ServiceRequest};
 
-use super::{InstallContext, InstallPhase};
+use super::{ActiveInstallCatalog, InstallPhase};
 use crate::AcpSessionId;
 use crate::host::acp::environment::AcpEnvironment;
 use crate::host::acp::environment::{AcpEnvConfig, ProcessAcpEnv};
 use crate::host::acp::installer::SpawnMessage;
+use crate::host::acp::registry::{Catalog, CatalogSource};
 use crate::host::acp::{
     AcpInstallJob, AcpInstallKey, AcpInstallOutcome, AcpInstallTaskOutcome, AcpInstallWaiter,
     AcpInstallWaiters, AcpLaunch, AcpPackageChanged, AcpSpawnQueued,
 };
+use crate::host::page_opener::RetryRequested;
+use crate::policy::AcpRegistryPolicy;
 
 pub(super) struct DeliveryPlugin;
 
 impl Plugin for DeliveryPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
+        app.configure_sets(
             Update,
-            (resolve, prepare_mcp, deliver_failures, deliver)
+            (DeliveryPhase::Prepare, DeliveryPhase::Emit)
                 .chain()
                 .in_set(InstallPhase::Delivery),
+        )
+        .add_systems(
+            Update,
+            (resolve, prepare_mcp, deliver_failures)
+                .chain()
+                .in_set(DeliveryPhase::Prepare),
+        )
+        .add_systems(
+            Update,
+            (mark_ready_deliveries, deliver)
+                .chain()
+                .in_set(DeliveryPhase::Emit),
         );
     }
+}
+
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum DeliveryPhase {
+    Prepare,
+    Emit,
 }
 
 fn resolve(
@@ -40,13 +60,37 @@ fn resolve(
         &AcpInstallTaskOutcome,
         &mut AcpInstallJob,
     )>,
-    context: InstallContext,
+    profiles: Query<ActiveProfileQuery>,
+    catalogs: Query<(Entity, &Catalog, &CatalogSource)>,
+    policies: Query<&AcpRegistryPolicy>,
     mut package_changes: MessageWriter<AcpPackageChanged>,
     mut commands: Commands,
 ) {
+    let active = profiles
+        .single()
+        .ok()
+        .zip(catalogs.single().ok())
+        .zip(policies.single().ok())
+        .and_then(|((current, catalog), policy)| {
+            ActiveInstallCatalog::try_from((
+                current.entity,
+                &current.directories.0,
+                catalog,
+                policy,
+            ))
+            .ok()
+        });
     for (entity, key, result, mut job) in &mut jobs {
         commands.entity(entity).remove::<AcpInstallTaskOutcome>();
-        if !context.accepts(key) {
+        let accepted = key.profile.is_none_or(|expected_profile| {
+            active.as_ref().is_some_and(|active| {
+                active.profile == expected_profile
+                    && active.agents == key.agents
+                    && Some(active.catalog) == key.catalog
+                    && active.revision == key.catalog_revision
+            })
+        });
+        if !accepted {
             job.outcome = Some(AcpInstallOutcome {
                 launch: Err("agent installation canceled".into()),
             });
@@ -89,7 +133,7 @@ fn prepare_mcp(
         (Entity, &SessionId, &AgentId, &Cwd, &AcpInstallWaiter),
         (
             With<Session>,
-            Without<crate::host::page_opener::RetryRequested>,
+            Without<RetryRequested>,
             Without<vmux_tool::PendingMcpResolve>,
             Without<vmux_tool::McpResolveOutcome>,
         ),
@@ -139,10 +183,7 @@ fn deliver_failures(
             &AcpInstallWaiter,
             &mut RunState,
         ),
-        (
-            With<Session>,
-            Without<crate::host::page_opener::RetryRequested>,
-        ),
+        (With<Session>, Without<RetryRequested>),
     >,
     mut commands: Commands,
 ) {
@@ -192,25 +233,64 @@ fn deliver_failures(
     }
 }
 
-#[derive(SystemParam)]
-struct DeliveryRuntime<'w, 's> {
-    default_shells: Query<'w, 's, &'static DefaultShell>,
-    env_config: Option<Res<'w, AcpEnvConfig>>,
-    wake: Option<Res<'w, vmux_ecs::JobWake>>,
-    profiles: Query<'w, 's, ActiveProfileQuery>,
-    mcp_registry: Option<Res<'w, vmux_tool::McpRegistryInstalled>>,
-}
+#[derive(Component)]
+#[component(storage = "SparseSet")]
+struct ReadyForDelivery;
 
-impl DeliveryRuntime<'_, '_> {
-    fn mcp_enabled(&self) -> bool {
-        self.mcp_registry.is_some() && self.profiles.single().is_ok()
+fn mark_ready_deliveries(
+    connected: Option<Single<(), With<ServiceConnected>>>,
+    profiles: Query<ActiveProfileQuery>,
+    mcp_registry: Option<Res<vmux_tool::McpRegistryInstalled>>,
+    jobs: Query<(Entity, &AcpInstallJob, Option<&AcpInstallWaiters>), Without<ReadyForDelivery>>,
+    waiters: Query<
+        (
+            &SessionId,
+            &AgentId,
+            &AcpInstallWaiter,
+            Option<&vmux_tool::McpResolveOutcome>,
+        ),
+        (With<Session>, Without<RetryRequested>),
+    >,
+    mut commands: Commands,
+) {
+    let has_profile = mcp_registry.is_some() && profiles.single().is_ok();
+    for (job_entity, job, related) in &jobs {
+        if !job
+            .outcome
+            .as_ref()
+            .is_some_and(|outcome| outcome.launch.is_ok())
+        {
+            continue;
+        }
+        let mut has_waiters = false;
+        let mut waiting_mcp = false;
+        if let Some(related) = related {
+            for entity in related.iter() {
+                let Ok((sid, agent, waiter, resolved)) = waiters.get(entity) else {
+                    continue;
+                };
+                if waiter.sid != sid.0 || waiter.agent_id != agent.0 {
+                    continue;
+                }
+                has_waiters = true;
+                waiting_mcp |= has_profile && resolved.is_none();
+            }
+        }
+        if (has_waiters && connected.is_none()) || waiting_mcp {
+            continue;
+        }
+        commands.entity(job_entity).insert(ReadyForDelivery);
     }
 }
 
 fn deliver(
-    connected: Option<Single<(), With<ServiceConnected>>>,
-    runtime: DeliveryRuntime,
-    mut jobs: Query<(Entity, &mut AcpInstallJob, Option<&AcpInstallWaiters>)>,
+    default_shells: Query<&DefaultShell>,
+    env_config: Option<Res<AcpEnvConfig>>,
+    wake: Option<Res<vmux_ecs::JobWake>>,
+    mut jobs: Populated<
+        (Entity, &mut AcpInstallJob, Option<&AcpInstallWaiters>),
+        With<ReadyForDelivery>,
+    >,
     mut waiters: Query<
         (
             &SessionId,
@@ -223,44 +303,18 @@ fn deliver(
             Option<&SessionMcpScope>,
             &mut RunState,
         ),
-        (
-            With<Session>,
-            Without<crate::host::page_opener::RetryRequested>,
-        ),
+        (With<Session>, Without<RetryRequested>),
     >,
     mut commands: Commands,
     mut service_requests: MessageWriter<ServiceRequest>,
 ) {
-    let has_profile = runtime.mcp_enabled();
     for (job_entity, mut job, related) in &mut jobs {
-        if !job
-            .outcome
-            .as_ref()
-            .is_some_and(|outcome| outcome.launch.is_ok())
-        {
-            continue;
-        }
-        let related = related
-            .map(|related| related.iter().collect::<Vec<_>>())
-            .unwrap_or_default();
-        let mut has_waiters = false;
-        let mut waiting_mcp = false;
-        for entity in &related {
-            let Ok((sid, agent, _, _, _, waiter, resolved, _, _)) = waiters.get(*entity) else {
-                continue;
-            };
-            if waiter.sid != sid.0 || waiter.agent_id != agent.0 {
-                continue;
-            }
-            has_waiters = true;
-            waiting_mcp |= has_profile && resolved.is_none();
-        }
-        if (has_waiters && connected.is_none()) || waiting_mcp {
-            continue;
-        }
         let Some(AcpInstallOutcome { launch: Ok(launch) }) = job.outcome.take() else {
             continue;
         };
+        let related = related
+            .map(|related| related.iter().collect::<Vec<_>>())
+            .unwrap_or_default();
         for entity in related {
             let Ok((sid, agent, cwd, anchor, resume, waiter, resolved, mcp_scope, mut state)) =
                 waiters.get_mut(entity)
@@ -271,18 +325,13 @@ fn deliver(
                 continue;
             }
             let managed_mcp_servers = ManagedMcpList::from_resolved(resolved, mcp_scope).0;
-            let resolved_env = runtime
-                .env_config
+            let resolved_env = env_config
                 .as_deref()
                 .cloned()
                 .unwrap_or_else(|| AcpEnvConfig::from(ProcessAcpEnv));
             let spawn = SpawnMessage {
                 launch: launch.clone(),
-                default_shell: runtime
-                    .default_shells
-                    .iter()
-                    .next()
-                    .map(|shell| shell.0.clone()),
+                default_shell: default_shells.iter().next().map(|shell| shell.0.clone()),
                 env_config: resolved_env,
             };
             let msg = spawn.build(sid, agent, cwd, anchor, resume, managed_mcp_servers);
@@ -300,7 +349,7 @@ fn deliver(
                 .remove::<(AcpInstallWaiter, vmux_tool::McpResolveOutcome)>();
         }
         commands.entity(job_entity).despawn();
-        if let Some(wake) = &runtime.wake {
+        if let Some(wake) = &wake {
             wake.0.wake_by_ref();
         }
     }

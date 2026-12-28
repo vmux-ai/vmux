@@ -3,34 +3,27 @@ use std::path::Path;
 use crate::AgentSettings;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 use vmux_contract::agent::SwapStackSession;
 use vmux_contract::launcher::{StartInlineTransition, StartInlineTransitionView};
-use vmux_contract::layout::space::FocusedSpace;
-use vmux_contract::layout::tab::{
-    Tab, TabDirDecided, TabWorkspace, TabWorktree, TabWorktreeUnavailable,
-};
+use vmux_contract::layout::tab::{Tab, TabDirDecided, TabWorkspace, TabWorktree};
 use vmux_contract::session::event::ChatRetrySession;
 use vmux_contract::session::state::{ChatUiState, SessionDetailUiState};
 use vmux_contract::session::surface::{ImportedConversation, SessionManagerView, SessionView};
 use vmux_contract::session::{AgentId, Cleanup, PromptQueue, Route, Session, SessionId};
-use vmux_contract::space::{RepositoryNeedsWorktree, SpaceWorkspaces, WorkspaceCwd};
-use vmux_contract::{
-    GlobalStartupDir, PageOpenDeferred, PageOpenError, PageOpenHandled, PageOpenTask,
-};
+use vmux_contract::space::RepositoryNeedsWorktree;
+use vmux_contract::{PageOpenDeferred, PageOpenError, PageOpenHandled};
 use vmux_ecs::{
     Cwd, EntityTarget, PageMetadata, PageOpenSet, UiIpcEventPlugin, UiState, UiStateWriter,
 };
-use vmux_git::worktree::{
-    PageOpenWaitForWorktree, TabWorktreeCurrent, TabWorktreePending, TabWorktreeReady,
-};
 
 pub(super) use self::transition::InlineTransitionSnapshot;
+use super::acp::registry::RegistryAgent;
 use super::attach::AcpAgentAttachment;
-use super::page_opener::AcpCatalog;
 use crate::AcpSessionId;
 
 mod open;
+mod resolve;
+mod surface;
 mod transition;
 
 type PendingPageOpen = (Without<PageOpenHandled>, Without<PageOpenError>);
@@ -50,6 +43,13 @@ enum NavigationPhase {
 }
 
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum OpenPhase {
+    Static,
+    Resolve,
+    Session,
+}
+
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(super) struct SwapSet;
 
 pub(super) struct NavigationPlugin;
@@ -61,6 +61,7 @@ impl Plugin for NavigationPlugin {
             .add_observer(cleanup)
             .add_plugins((
                 UiIpcEventPlugin::<(ChatRetrySession,)>::default(),
+                resolve::ResolvePlugin,
                 open::OpenPlugin,
             ))
             .add_systems(Update, swap.in_set(SwapSet))
@@ -77,6 +78,12 @@ impl Plugin for NavigationPlugin {
                     .in_set(PageOpenSet::HandleKnownPages)
                     .after(super::acp::installed::InstalledSet)
                     .after(vmux_ecs::LayoutSet::PrewarmPageOpen),
+            )
+            .configure_sets(
+                Update,
+                (OpenPhase::Static, OpenPhase::Resolve, OpenPhase::Session)
+                    .chain()
+                    .in_set(NavigationPhase::Open),
             )
             .add_systems(
                 Update,
@@ -110,133 +117,6 @@ struct PendingWorkspaceCheck {
 #[derive(Component)]
 #[component(storage = "SparseSet")]
 struct WorkspaceCheckTask(vmux_git::GitTask<bool>);
-
-#[derive(SystemParam)]
-struct TabWorkspacePrep<'w, 's> {
-    pending: Query<'w, 's, (), With<TabWorktreePending>>,
-    workspace_checks:
-        Query<'w, 's, (), Or<(With<PendingWorkspaceCheck>, With<WorkspaceCheckTask>)>>,
-    child_of: Query<'w, 's, &'static ChildOf>,
-    space_hierarchy: vmux_contract::layout::space::SpaceHierarchy<'w, 's>,
-    tabs: Query<
-        'w,
-        's,
-        (
-            Entity,
-            &'static mut Tab,
-            Option<&'static TabWorkspace>,
-            Option<&'static TabWorktree>,
-            Option<&'static TabWorktreeReady>,
-            Option<&'static TabDirDecided>,
-        ),
-    >,
-    space_workspaces: Query<'w, 's, &'static SpaceWorkspaces>,
-    global_startup_dir: Query<'w, 's, &'static GlobalStartupDir>,
-    active_space: FocusedSpace<'w, 's>,
-}
-
-impl TabWorkspacePrep<'_, '_> {
-    fn ancestor_tab(&self, entity: Entity) -> Option<Entity> {
-        let mut current = entity;
-        loop {
-            if self.tabs.contains(current) {
-                return Some(current);
-            }
-            current = self.child_of.get(current).ok()?.parent();
-        }
-    }
-
-    fn prepare_task(&mut self, task_entity: Entity, task: &PageOpenTask, commands: &mut Commands) {
-        if self.workspace_checks.contains(task_entity) {
-            return;
-        }
-        let Some(tab_entity) = self.ancestor_tab(task.stack) else {
-            return;
-        };
-        if self.pending.contains(tab_entity) {
-            commands.entity(task_entity).insert((
-                PageOpenDeferred,
-                PageOpenWaitForWorktree { tab: tab_entity },
-            ));
-            return;
-        }
-        let (ws, global) = (
-            self.space_workspaces.iter().next(),
-            self.global_startup_dir.iter().next(),
-        );
-        let configured_project_dir = self
-            .space_hierarchy
-            .id(task.stack)
-            .or_else(|| self.active_space.id().map(str::to_string))
-            .and_then(|id| WorkspaceCwd::startup_dir(ws, global, &id))
-            .map(|path| path.to_string_lossy().into_owned());
-        let Ok((_, mut tab, workspace, metadata, ready, decided)) = self.tabs.get_mut(tab_entity)
-        else {
-            return;
-        };
-        let has_workspace = workspace.is_some();
-        let workspace = workspace.cloned().unwrap_or_else(|| {
-            let project_dir = metadata
-                .map(|metadata| metadata.repo_root.clone())
-                .filter(|path| !path.is_empty())
-                .or_else(|| tab.startup_dir.clone())
-                .or_else(|| configured_project_dir.clone())
-                .unwrap_or_default();
-            TabWorkspace { project_dir }
-        });
-        if workspace.project_dir.is_empty() {
-            return;
-        }
-        if metadata.is_none()
-            && WorkspaceCwd::from_tab(tab.startup_dir.as_deref())
-                .ok()
-                .flatten()
-                .is_none()
-            && WorkspaceCwd::from_tab(Some(&workspace.project_dir))
-                .ok()
-                .flatten()
-                .is_none()
-        {
-            tab.startup_dir = None;
-            commands.entity(tab_entity).remove::<(
-                TabWorkspace,
-                TabDirDecided,
-                TabWorktreeUnavailable,
-                RepositoryNeedsWorktree,
-            )>();
-            return;
-        }
-        let mut tab_commands = commands.entity(tab_entity);
-        if !has_workspace {
-            tab_commands.insert(workspace.clone());
-        }
-        if let Some(metadata) = metadata {
-            tab_commands.remove::<RepositoryNeedsWorktree>();
-            if ready.is_some_and(|r| {
-                TabWorktreeCurrent::from((r, tab.startup_dir.as_deref(), &workspace, metadata)).0
-            }) {
-                tab_commands.remove::<TabWorktreeUnavailable>();
-                return;
-            }
-            tab_commands
-                .remove::<(TabWorktreeReady, TabWorktreeUnavailable)>()
-                .insert(TabWorktreePending);
-            commands.entity(task_entity).insert((
-                PageOpenDeferred,
-                PageOpenWaitForWorktree { tab: tab_entity },
-            ));
-        } else if decided.is_none() {
-            commands.entity(task_entity).insert((
-                PageOpenDeferred,
-                PendingWorkspaceCheck {
-                    tab: tab_entity,
-                    project_dir: workspace.project_dir,
-                    startup_dir: tab.startup_dir.clone(),
-                },
-            ));
-        }
-    }
-}
 
 fn start_workspace_checks(
     requests: Query<(Entity, &PendingWorkspaceCheck), Without<WorkspaceCheckTask>>,
@@ -356,7 +236,7 @@ fn discard_stale_inline_transitions(
 fn swap(
     mut reader: PopulatedMessageReader<SwapStackSession>,
     settings: Query<&AgentSettings>,
-    catalog: AcpCatalog,
+    registry_agents: Query<&RegistryAgent>,
     targets: Query<&EntityTarget<Session>>,
     sessions: Query<(&SessionId, &Name, &Cwd), With<Session>>,
     mut commands: Commands,
@@ -366,7 +246,8 @@ fn swap(
     };
     for ev in reader.read() {
         let id = ev.target_agent.as_str();
-        if !settings.acp.iter().any(|cfg| cfg.id == id) && catalog.agent(id).is_none() {
+        let registry_agent = registry_agents.iter().find(|agent| agent.id == id);
+        if !settings.acp.iter().any(|cfg| cfg.id == id) && registry_agent.is_none() {
             tracing::warn!("swap: ACP agent unavailable for '{id}'");
             continue;
         };
@@ -405,8 +286,16 @@ fn swap(
             .entity(session_entity)
             .insert((AgentId(id.to_string()), Cwd(cwd.clone())));
         let cfg = settings.acp.iter().find(|cfg| cfg.id == id);
-        let icon = catalog.icon(id);
-        let agent_name = catalog.profile_name(id, cfg);
+        let icon = registry_agent.and_then(|agent| agent.icon.clone());
+        let agent_name = registry_agent
+            .map(|agent| agent.name.trim())
+            .filter(|name| !name.is_empty())
+            .or_else(|| {
+                let name = cfg?.name.trim();
+                (!name.is_empty()).then_some(name)
+            })
+            .unwrap_or(id)
+            .to_string();
         let navigation = vmux_ecs::PageOpenId::new();
         commands
             .entity(ev.stack)

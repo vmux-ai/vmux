@@ -1,6 +1,8 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_api::protocol::{AcpSessionConfig, ClientMessage, SharedMessage};
+#[cfg(test)]
+use vmux_api::protocol::SharedMessage;
+use vmux_api::protocol::{AcpSessionConfig, ClientMessage};
 use vmux_contract::layout::tab::{
     Tab, TabDirDecided, TabWorkspace, TabWorktree, TabWorktreeUnavailable,
 };
@@ -11,19 +13,21 @@ use vmux_git::worktree::TabWorktreeReady;
 use vmux_git::worktree::ValidatedLinkedWorkspace;
 use vmux_transport::{ServiceMessageSet, ServiceRequest};
 
-use super::handoff::PendingHandoff;
-use super::prompt_workspace::PromptWorkspace;
+pub(super) use super::prompt_workspace::PreferencesBlocked;
+use super::prompt_workspace::PromptInputPlugin;
+#[cfg(test)]
+use super::prompt_workspace::{PromptContext, SessionWorkspaceState};
 use crate::AcpSessionId;
+#[cfg(test)]
 use crate::host::acp::AcpSpawnQueued;
 use crate::host::event::{
     AcpAgentInfo, AcpSessionConfigSelectionResult, AcpSessionConfigSnapshot, AcpSessionCreated,
     AcpSessionTitleUpdated, AcpWorkspaceChanged,
 };
-use crate::policy::AcpWorkspacePolicy;
-use vmux_contract::session::surface::{ImportedConversation, SessionView};
-use vmux_contract::session::{
-    AgentId, QueuedPrompts, Route, RunState, Session, SessionId, TitlePending,
-};
+use vmux_contract::session::surface::SessionView;
+use vmux_contract::session::{AgentId, Route, Session, SessionId, TitlePending};
+#[cfg(test)]
+use vmux_contract::session::{QueuedPrompts, RunState};
 
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(super) struct AcpSessionConfigSet;
@@ -36,6 +40,7 @@ impl Plugin for RuntimePlugin {
             FeaturePlugin::new(crate::Feature::MANIFEST),
             crate::host::acp::registry::RegistryPlugin,
             crate::host::acp::AgentProviderPlugin,
+            PromptInputPlugin,
         ));
         app.add_message::<ServiceRequest>()
             .add_message::<AcpAgentInfo>()
@@ -54,13 +59,6 @@ impl Plugin for RuntimePlugin {
                     session_title,
                 )
                     .after(ServiceMessageSet),
-            )
-            .add_systems(
-                Update,
-                input
-                    .after(ServiceMessageSet)
-                    .after(vmux_ecs::SessionSet::ModelSelection)
-                    .before(vmux_ecs::SessionSet::TranscriptReady),
             )
             .add_observer(close_on_remove);
     }
@@ -341,10 +339,6 @@ fn session(
     }
 }
 
-#[derive(Component)]
-#[component(storage = "SparseSet")]
-struct CliContextSent;
-
 fn session_title(
     mut reader: PopulatedMessageReader<AcpSessionTitleUpdated>,
     sessions: Query<&SessionId, (With<Session>, With<TitlePending>)>,
@@ -364,136 +358,6 @@ fn session_title(
                 vmux_contract::session::mutation::Mutation::rename(title.0.clone()),
             ));
         }
-    }
-}
-
-#[derive(Component)]
-#[component(storage = "SparseSet")]
-pub(super) struct PreferencesBlocked {
-    file: Entity,
-    error: String,
-}
-
-fn input(
-    mut q: Query<(
-        Entity,
-        &SessionId,
-        &AgentId,
-        &mut RunState,
-        Option<&vmux_contract::session::RunError>,
-        Has<AcpSpawnQueued>,
-        Has<CliContextSent>,
-        Option<&mut PendingHandoff>,
-        Option<&mut ImportedConversation>,
-        Option<&PreferencesBlocked>,
-        Option<&vmux_contract::session::LiveViewPolicy>,
-        Option<&vmux_contract::session::Preparation>,
-        Option<&vmux_contract::session::Authentication>,
-    )>,
-    workspace: PromptWorkspace,
-    local_policy: crate::host::local_models::LocalAgentPolicy,
-    policy: Single<&AcpWorkspacePolicy>,
-    modes: crate::host::model_selection::AgentPreferences,
-    mut service_requests: MessageWriter<ServiceRequest>,
-    mut queues: QueuedPrompts,
-    mut commands: Commands,
-) {
-    for (
-        entity,
-        session_id,
-        agent_id,
-        mut state,
-        run_error,
-        spawn_queued,
-        cli_context_sent,
-        mut pending,
-        mut imported,
-        blocked,
-        live_view,
-        preparation,
-        authentication,
-    ) in &mut q
-    {
-        if preparation
-            .is_some_and(|p| p.phase != vmux_contract::session::PreparationPhase::Inactive)
-            || authentication.is_some_and(|auth| auth.active)
-        {
-            continue;
-        }
-        let kind = crate::host::model_selection::Kind::Modes;
-        if let Some(blocked) = blocked {
-            if modes.file(kind) != Some(blocked.file) {
-                continue;
-            }
-            if modes.ready(kind) {
-                if matches!(*state, RunState::Errored)
-                    && run_error.is_some_and(|error| error.0 == blocked.error)
-                {
-                    *state = RunState::Idle;
-                    commands
-                        .entity(entity)
-                        .remove::<vmux_contract::session::RunError>();
-                }
-                commands.entity(entity).remove::<PreferencesBlocked>();
-            }
-        }
-        if !modes.ready(kind) {
-            if spawn_queued
-                && queues.ready(entity, matches!(*state, RunState::Idle))
-                && let Some((file, error)) = modes.load_error(kind)
-            {
-                *state = RunState::Errored;
-                let error = error.to_string();
-                commands.entity(entity).insert((
-                    vmux_contract::session::RunError(error.clone()),
-                    PreferencesBlocked { file, error },
-                ));
-            }
-            continue;
-        }
-        if !spawn_queued || !queues.ready(entity, matches!(*state, RunState::Idle)) {
-            continue;
-        }
-        if local_policy.reject_if_blocked(entity, &agent_id.0, &mut state, &mut commands) {
-            continue;
-        }
-        let Some((_, text, attachments)) = queues.take_next(entity) else {
-            continue;
-        };
-        let handoff = pending.as_deref_mut().filter(|p| !p.sent).map(|p| {
-            p.sent = true;
-            p.context.clone()
-        });
-        if handoff.is_some()
-            && let Some(imported) = imported.as_deref_mut()
-            && imported.first_prompt.is_none()
-        {
-            imported.first_prompt = Some(text.clone());
-        }
-        let include_cli_index = !cli_context_sent;
-        if include_cli_index {
-            commands.entity(entity).insert(CliContextSent);
-        }
-        let context = PromptWorkspace::compose(
-            &policy,
-            handoff,
-            workspace.state(entity),
-            include_cli_index,
-            live_view.copied(),
-        );
-        let preferred_mode = modes
-            .mode(&agent_id.0)
-            .filter(|m| !m.is_empty())
-            .map(str::to_string);
-        let msg = SharedMessage::AgentInput {
-            sid: session_id.0.clone(),
-            text,
-            context,
-            attachments,
-            preferred_mode,
-        };
-        service_requests.write(ServiceRequest(msg.into()));
-        *state = RunState::Streaming;
     }
 }
 

@@ -7,16 +7,18 @@ use vmux_ecs::{
 };
 use vmux_os::installer::package_path::PackageName;
 use vmux_os::installer::store::PackageStore;
+use vmux_profile::ActiveProfileQuery;
 use vmux_tool::state::{
     InstallRequest, OperationKey, OperationKind, UninstallRequest, UpdateRequest,
 };
 use vmux_tool::{
-    OperationFailed, OperationFinished, OperationSpec, StoreOperation, ToolProviderTarget,
-    ToolStoreTarget,
+    OperationFailed, OperationFinished, OperationSpec, ProviderId, Store, StoreOperation,
+    ToolProviderTarget, ToolStoreTarget,
 };
 
-use super::{Accepted, Context, Preparation, Removal, Selection};
+use super::{Accepted, Preparation, REGISTRY_CACHE_FILE, Removal, Selection};
 use crate::host::acp::package;
+use crate::host::acp::registry::{Catalog, CatalogSource, RegistryAgent};
 
 pub(super) struct RoutePlugin;
 
@@ -46,15 +48,34 @@ fn install<R: Clone + Send + Sync + 'static>(
         ),
         (Without<Selection>, Without<OperationFinished>),
     >,
-    context: Context,
+    profiles: Query<ActiveProfileQuery>,
+    stores: Query<&Store>,
+    providers: Query<&ProviderId>,
+    catalogs: Query<(Entity, &Catalog, &CatalogSource)>,
+    policy: Query<&crate::policy::AcpRegistryPolicy>,
+    agents: Query<(&RegistryAgent, &ChildOf)>,
     mut commands: Commands,
 ) where
     OperationKey: From<R>,
 {
+    let active_catalog = profiles
+        .single()
+        .ok()
+        .zip(catalogs.single().ok())
+        .zip(policy.single().ok())
+        .and_then(|((current, (entity, catalog, source)), policy)| {
+            let profile = current.entity;
+            let agents_dir = current.directories.0.agents();
+            (!catalog.loading
+                && catalog.ready
+                && source.profile == Some(profile)
+                && source.cache == agents_dir.join(REGISTRY_CACHE_FILE)
+                && source.url == policy.url)
+                .then_some((profile, agents_dir, entity, catalog.revision))
+        });
     for (entity, request, store, provider, state, retained) in &requests {
         if !matches!(state, OperationState::Pending | OperationState::Running)
-            || !context
-                .providers
+            || !providers
                 .get(vmux_ecs::EntityTargetOps(*provider).entity())
                 .is_ok_and(|provider| provider.0.id() == "acp")
         {
@@ -73,11 +94,11 @@ fn install<R: Clone + Send + Sync + 'static>(
             continue;
         }
         let id = key.item_id.trim();
-        let Some((profile, agents, catalog_entity, catalog)) = context.catalog() else {
+        let Some((profile, agents_dir, catalog_entity, catalog_revision)) = active_catalog.clone()
+        else {
             continue;
         };
-        let agent = context
-            .agents
+        let agent = agents
             .iter()
             .find(|(agent, parent)| parent.parent() == catalog_entity && agent.id == id)
             .map(|(agent, _)| agent.clone());
@@ -89,10 +110,7 @@ fn install<R: Clone + Send + Sync + 'static>(
             ));
             continue;
         };
-        let Ok(current) = context
-            .stores
-            .get(vmux_ecs::EntityTargetOps(*store).entity())
-        else {
+        let Ok(current) = stores.get(vmux_ecs::EntityTargetOps(*store).entity()) else {
             continue;
         };
         let native = commands
@@ -105,7 +123,7 @@ fn install<R: Clone + Send + Sync + 'static>(
                 package::PendingInstall {
                     agent,
                     version: None,
-                    store: PackageStore::from(agents.clone()),
+                    store: PackageStore::from(agents_dir.clone()),
                 },
             ))
             .id();
@@ -128,8 +146,8 @@ fn install<R: Clone + Send + Sync + 'static>(
                     store: current.clone(),
                     provider: vmux_ecs::EntityTargetOps(*provider).entity(),
                     profile,
-                    agents,
-                    catalog: Some((catalog_entity, catalog.revision)),
+                    agents: agents_dir,
+                    catalog: Some((catalog_entity, catalog_revision)),
                     id: id.into(),
                     message,
                     release: !retained,
@@ -150,13 +168,14 @@ fn uninstall(
         ),
         (Without<Selection>, Without<OperationFinished>),
     >,
-    context: Context,
+    profiles: Query<ActiveProfileQuery>,
+    stores: Query<&Store>,
+    providers: Query<&ProviderId>,
     mut commands: Commands,
 ) {
     for (entity, request, store, provider, state, retained) in &requests {
         if !matches!(state, OperationState::Pending | OperationState::Running)
-            || !context
-                .providers
+            || !providers
                 .get(vmux_ecs::EntityTargetOps(*provider).entity())
                 .is_ok_and(|provider| provider.0.id() == "acp")
         {
@@ -184,15 +203,12 @@ fn uninstall(
                 continue;
             }
         };
-        let Ok(current_profile) = context.profiles.single() else {
+        let Ok(current_profile) = profiles.single() else {
             continue;
         };
         let profile = current_profile.entity;
         let agents = current_profile.directories.0.agents();
-        let Ok(current) = context
-            .stores
-            .get(vmux_ecs::EntityTargetOps(*store).entity())
-        else {
+        let Ok(current) = stores.get(vmux_ecs::EntityTargetOps(*store).entity()) else {
             continue;
         };
         let native = commands

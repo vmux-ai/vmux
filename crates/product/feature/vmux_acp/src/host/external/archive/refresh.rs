@@ -5,13 +5,14 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_contract::session::ArchiveState;
 use vmux_contract::session::provider::{
-    ArchiveRead, ArchivesReceived, Generation, Source, Started,
+    ArchiveRead, ArchivesReceived, Generation, NativeContext, Source, Started,
 };
 use vmux_ecs::EntityTarget;
 use vmux_job::{BlockingSubmit, BlockingTaskFailed, BlockingTaskPlugin, Lane};
 
-use super::{RefreshRequested, StorageReads};
-use crate::host::external::{ExternalPhase, SourceKind, codex};
+use super::RefreshRequested;
+use crate::host::acp::environment::{AcpEnvConfig, ProcessAcpEnv};
+use crate::host::external::{ExternalPhase, SourceKind, SourcePaths, codex};
 
 pub(super) struct RefreshPlugin;
 
@@ -33,7 +34,9 @@ pub(super) struct ArchiveRefreshOutcome(
 );
 
 fn refresh(
-    storage: StorageReads,
+    paths: Option<Single<&SourcePaths>>,
+    env: Option<Res<AcpEnvConfig>>,
+    profiles: Query<vmux_profile::ActiveProfileQuery>,
     sources: Query<
         (
             Entity,
@@ -55,7 +58,20 @@ fn refresh(
     if target.is_some() {
         return;
     }
-    if let Some(paths) = storage.paths() {
+    let resolved_paths = paths.as_ref().map(|paths| (***paths).clone()).or_else(|| {
+        let env = env
+            .as_deref()
+            .cloned()
+            .unwrap_or_else(|| AcpEnvConfig::from(ProcessAcpEnv));
+        SourcePaths::try_from(&env).ok()
+    });
+    if let Some(paths) = resolved_paths {
+        let current = profiles.single().ok();
+        let context = NativeContext::capture(
+            current.as_ref().map(|profile| profile.entity),
+            current.as_ref().map(|profile| &profile.profile.0),
+            current.as_ref().map(|profile| &profile.directories.0),
+        );
         let root = paths.codex.clone();
         let operation = commands
             .spawn((
@@ -65,7 +81,7 @@ fn refresh(
                 Started(Instant::now()),
                 EntityTarget::<Source>::new(source),
                 vmux_ecs::OperationRetained,
-                storage.context(),
+                context,
                 vmux_ecs::OperationBundle::try_new("provider archive read")
                     .expect("archive read operation kind")
                     .running(),

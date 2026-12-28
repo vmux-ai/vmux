@@ -1,108 +1,204 @@
-use agent_client_protocol::schema::v1::{Plan, PlanEntryStatus};
-use bevy_ecs::prelude::Entity;
+use agent_client_protocol::schema::v1::{ContentBlock, PlanEntryStatus, SessionUpdate};
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use vmux_api::protocol::{ServiceMessage, SharedEvent};
 use vmux_api::session::{AssistantBlock, Message, PlanStep};
+use vmux_ecs::Order;
 
-use super::TranscriptWriter;
+use super::{
+    AcpMessage, AcpProjectionOrder, AcpTranscriptEntry, ApplySessionUpdate, EmitTranscriptSnapshot,
+};
+use crate::acp::{AcpHistoryReplay, AcpSessionShared, SessionId};
 
-impl TranscriptWriter<'_, '_> {
-    pub(super) fn append_user_chunk(&mut self, session: Entity, text: &str) {
-        if let Some(last) = self.last_entry(session)
-            && let Ok((_, _, _, mut entry)) = self.entries.get_mut(last)
-            && let Message::User { text: existing, .. } = &mut entry.0
-        {
-            existing.push_str(text);
-            return;
-        }
-        self.spawn_entry(session, Message::user(text.to_string()));
+pub(super) struct BlocksPlugin;
+
+impl Plugin for BlocksPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_observer(apply_text_chunks)
+            .add_observer(apply_plan_update);
     }
+}
 
-    pub(super) fn upsert_plan(&mut self, session: Entity, plan: Plan) {
-        let mut steps = Vec::with_capacity(plan.entries.len());
-        for entry in &plan.entries {
-            let status = match entry.status {
-                PlanEntryStatus::InProgress => "in_progress",
-                PlanEntryStatus::Completed => "completed",
-                _ => "pending",
-            };
-            steps.push(PlanStep {
-                content: entry.content.clone(),
-                status: status.to_string(),
-            });
-        }
-        let latest_user = self
-            .entries
-            .iter()
-            .filter(|(_, p, _, e)| p.parent() == session && matches!(e.0, Message::User { .. }))
-            .map(|(_, _, o, _)| o.0)
-            .max();
-        let target = self
-            .entries
-            .iter()
-            .filter(|(_, p, o, e)| {
-                p.parent() == session
-                    && latest_user.is_none_or(|u| o.0 > u)
-                    && matches!(&e.0, Message::Assistant { blocks } if blocks.iter().any(|b| matches!(b, AssistantBlock::Plan { .. })))
-            })
-            .max_by_key(|(_, _, o, _)| o.0)
-            .map(|(entity, _, _, _)| entity);
-        if let Some(entity) = target
-            && let Ok((_, _, _, mut entry)) = self.entries.get_mut(entity)
-            && let Message::Assistant { blocks } = &mut entry.0
-            && let Some(AssistantBlock::Plan { steps: existing }) = blocks
-                .iter_mut()
-                .find(|b| matches!(b, AssistantBlock::Plan { .. }))
-        {
-            *existing = steps;
-            return;
-        }
-        self.push_assistant_block(session, AssistantBlock::Plan { steps });
-    }
-
-    pub(super) fn upsert_tool_use(
-        &mut self,
-        session: Entity,
-        call_id: &str,
-        name: &str,
-        args: &str,
-        kind: Option<vmux_api::session::ToolKind>,
-        pending: &mut Vec<AssistantBlock>,
-    ) {
-        for (_, parent, _, mut entry) in &mut self.entries {
-            if parent.parent() != session {
-                continue;
+fn apply_text_chunks(
+    trigger: On<ApplySessionUpdate>,
+    sessions: Query<(&SessionId, &AcpSessionShared, &AcpHistoryReplay)>,
+    mut entries: Query<(Entity, &ChildOf, &Order, &mut AcpMessage), With<AcpTranscriptEntry>>,
+    mut orders: Query<&mut AcpProjectionOrder>,
+    mut commands: Commands,
+) {
+    let session = trigger.event().session;
+    let Ok((sid, shared, replay)) = sessions.get(session) else {
+        return;
+    };
+    let latest = entries
+        .iter()
+        .filter(|(_, parent, _, _)| parent.parent() == session)
+        .max_by_key(|(_, _, order, _)| order.0)
+        .map(|(entity, ..)| entity);
+    let mut spawn_entry = |message: Message| {
+        let order = match orders.get_mut(session) {
+            Ok(mut counter) => {
+                let current = counter.0;
+                counter.0 = counter.0.saturating_add(1);
+                Order(current)
             }
-            let Message::Assistant { blocks } = &mut entry.0 else {
-                continue;
-            };
-            for block in blocks.iter_mut() {
-                if let AssistantBlock::ToolUse {
-                    call_id: existing,
-                    name: existing_name,
-                    args: existing_args,
-                    kind: existing_kind,
-                    ..
-                } = block
-                    && existing == call_id
+            Err(_) => Order(0),
+        };
+        commands.spawn((
+            AcpTranscriptEntry,
+            AcpMessage(message),
+            order,
+            ChildOf(session),
+        ));
+    };
+    match trigger.event().update.as_ref() {
+        SessionUpdate::AgentMessageChunk(chunk) => {
+            if let ContentBlock::Text(text) = &chunk.content {
+                if let Some(last) = latest
+                    && let Ok((_, _, _, mut entry)) = entries.get_mut(last)
+                    && let Message::Assistant { blocks } = &mut entry.0
                 {
-                    if !name.is_empty() {
-                        *existing_name = name.to_string();
+                    if let Some(AssistantBlock::Text(existing)) = blocks.last_mut() {
+                        existing.push_str(&text.text);
+                    } else {
+                        blocks.push(AssistantBlock::Text(text.text.clone()));
                     }
-                    if args != "{}" {
-                        *existing_args = args.to_string();
-                    }
-                    if kind.is_some() {
-                        *existing_kind = kind;
-                    }
-                    return;
+                } else {
+                    spawn_entry(Message::Assistant {
+                        blocks: vec![AssistantBlock::Text(text.text.clone())],
+                    });
+                }
+                if !replay.active {
+                    shared
+                        .0
+                        .emit(ServiceMessage::Shared(SharedEvent::AgentDelta {
+                            sid: sid.0.clone(),
+                            text: text.text.clone(),
+                        }));
+                    commands.trigger(EmitTranscriptSnapshot { session });
                 }
             }
         }
-        pending.push(AssistantBlock::ToolUse {
-            call_id: call_id.to_string(),
-            name: name.to_string(),
-            args: args.to_string(),
-            parent_call_id: None,
-            kind,
+        SessionUpdate::UserMessageChunk(chunk) => {
+            if let ContentBlock::Text(text) = &chunk.content {
+                if let Some(last) = latest
+                    && let Ok((_, _, _, mut entry)) = entries.get_mut(last)
+                    && let Message::User { text: existing, .. } = &mut entry.0
+                {
+                    existing.push_str(&text.text);
+                } else {
+                    spawn_entry(Message::user(text.text.clone()));
+                }
+                if !replay.active {
+                    commands.trigger(EmitTranscriptSnapshot { session });
+                }
+            }
+        }
+        SessionUpdate::AgentThoughtChunk(chunk) => {
+            if let ContentBlock::Text(text) = &chunk.content {
+                if let Some(last) = latest
+                    && let Ok((_, _, _, mut entry)) = entries.get_mut(last)
+                    && let Message::Assistant { blocks } = &mut entry.0
+                {
+                    if let Some(AssistantBlock::Thinking(existing)) = blocks.last_mut() {
+                        existing.push_str(&text.text);
+                    } else {
+                        blocks.push(AssistantBlock::Thinking(text.text.clone()));
+                    }
+                } else {
+                    spawn_entry(Message::Assistant {
+                        blocks: vec![AssistantBlock::Thinking(text.text.clone())],
+                    });
+                }
+                if !replay.active {
+                    commands.trigger(EmitTranscriptSnapshot { session });
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+fn apply_plan_update(
+    trigger: On<ApplySessionUpdate>,
+    sessions: Query<(&AcpSessionShared, &AcpHistoryReplay)>,
+    mut entries: Query<(Entity, &ChildOf, &Order, &mut AcpMessage), With<AcpTranscriptEntry>>,
+    mut orders: Query<&mut AcpProjectionOrder>,
+    mut commands: Commands,
+) {
+    let SessionUpdate::Plan(plan) = trigger.event().update.as_ref() else {
+        return;
+    };
+    let session = trigger.event().session;
+    let Ok((shared, replay)) = sessions.get(session) else {
+        return;
+    };
+    let mut steps = Vec::with_capacity(plan.entries.len());
+    for entry in &plan.entries {
+        let status = match entry.status {
+            PlanEntryStatus::InProgress => "in_progress",
+            PlanEntryStatus::Completed => "completed",
+            _ => "pending",
+        };
+        steps.push(PlanStep {
+            content: entry.content.clone(),
+            status: status.to_string(),
         });
+    }
+    let latest_user = entries
+        .iter()
+        .filter(|(_, p, _, e)| p.parent() == session && matches!(e.0, Message::User { .. }))
+        .map(|(_, _, o, _)| o.0)
+        .max();
+    let target = entries
+        .iter()
+        .filter(|(_, p, o, e)| {
+            p.parent() == session
+                && latest_user.is_none_or(|u| o.0 > u)
+                && matches!(&e.0, Message::Assistant { blocks } if blocks.iter().any(|b| matches!(b, AssistantBlock::Plan { .. })))
+        })
+        .max_by_key(|(_, _, o, _)| o.0)
+        .map(|(entity, ..)| entity);
+    if let Some(entity) = target
+        && let Ok((_, _, _, mut entry)) = entries.get_mut(entity)
+        && let Message::Assistant { blocks } = &mut entry.0
+        && let Some(AssistantBlock::Plan { steps: existing }) = blocks
+            .iter_mut()
+            .find(|b| matches!(b, AssistantBlock::Plan { .. }))
+    {
+        *existing = steps;
+    } else {
+        let latest = entries
+            .iter()
+            .filter(|(_, parent, _, _)| parent.parent() == session)
+            .max_by_key(|(_, _, order, _)| order.0)
+            .map(|(entity, ..)| entity);
+        if let Some(last) = latest
+            && let Ok((_, _, _, mut entry)) = entries.get_mut(last)
+            && let Message::Assistant { blocks } = &mut entry.0
+        {
+            blocks.push(AssistantBlock::Plan { steps });
+        } else {
+            let order = match orders.get_mut(session) {
+                Ok(mut counter) => {
+                    let current = counter.0;
+                    counter.0 = counter.0.saturating_add(1);
+                    Order(current)
+                }
+                Err(_) => Order(0),
+            };
+            commands.spawn((
+                AcpTranscriptEntry,
+                AcpMessage(Message::Assistant {
+                    blocks: vec![AssistantBlock::Plan { steps }],
+                }),
+                order,
+                ChildOf(session),
+            ));
+        }
+    }
+    shared.0.publish_session_plan(plan);
+    if !replay.active {
+        commands.trigger(EmitTranscriptSnapshot { session });
     }
 }

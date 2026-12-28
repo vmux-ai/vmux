@@ -3,7 +3,6 @@ use bevy_ecs::prelude::*;
 use vmux_contract::session::{AgentId, Session};
 use vmux_ecs::{Active, BaseRevision, Cwd, EntityTarget, OperationError, OperationState, Revision};
 
-use super::grants::GrantCatalog;
 use super::{
     Agent, Binding, Explicit, File, Grant, Loaded, Pending, PendingScope, PreparedGrant, Saved,
     Scope, Scoped,
@@ -198,7 +197,9 @@ fn scope(
 
 fn apply(
     grant: On<PreparedGrant>,
-    catalog: GrantCatalog,
+    agents: Query<(Entity, &ChildOf, &AgentId), With<Agent>>,
+    scopes: Query<(Entity, &ChildOf, &Scope, &Name)>,
+    rules: Query<(Entity, &ChildOf, &Name), With<Grant>>,
     sessions: Query<Option<&Pending>, With<Session>>,
     mut revisions: Query<&mut Revision, With<File>>,
     mut commands: Commands,
@@ -210,33 +211,39 @@ fn apply(
         .binding
         .as_ref()
         .is_some_and(|(session, _, _)| sessions.contains(*session));
-    if grant.binding.is_some() && !bind && (!grant.explicit || grant.transient.is_some()) {
-        return;
-    }
-    if grant
-        .transient
-        .is_some_and(|session| !sessions.contains(session))
+    if (grant.binding.is_some() && !bind && (!grant.explicit || grant.transient.is_some()))
+        || grant
+            .transient
+            .is_some_and(|session| !sessions.contains(session))
     {
         return;
     }
-    let agent = match catalog.agent(grant.file, &grant.actor) {
-        Some(agent) => agent,
-        None => commands
-            .spawn((Agent, AgentId(grant.actor.clone()), ChildOf(grant.file)))
-            .id(),
-    };
-    let scope = match catalog.scope(agent, &grant.directory, grant.transient) {
-        Some(scope) => scope,
-        None => commands
-            .spawn((
-                Scope {
-                    session: grant.transient,
-                },
-                Name::new(grant.directory.clone()),
-                ChildOf(agent),
-            ))
-            .id(),
-    };
+    let agent = agents
+        .iter()
+        .find(|(_, p, a)| p.parent() == grant.file && a.0 == grant.actor)
+        .map(|(entity, ..)| entity)
+        .unwrap_or_else(|| {
+            commands
+                .spawn((Agent, AgentId(grant.actor.clone()), ChildOf(grant.file)))
+                .id()
+        });
+    let scope = scopes
+        .iter()
+        .find(|(_, p, s, name)| {
+            p.parent() == agent && name.as_str() == grant.directory && s.session == grant.transient
+        })
+        .map(|(entity, ..)| entity)
+        .unwrap_or_else(|| {
+            commands
+                .spawn((
+                    Scope {
+                        session: grant.transient,
+                    },
+                    Name::new(grant.directory.clone()),
+                    ChildOf(agent),
+                ))
+                .id()
+        });
     if bind && let Some((session, actor, cwd)) = &grant.binding {
         if let Ok(Some(pending)) = sessions.get(*session) {
             commands.entity(pending.0).try_despawn();
@@ -252,7 +259,10 @@ fn apply(
     let Some(tool) = &grant.tool else {
         return;
     };
-    let existing = catalog.rule(scope, tool);
+    let existing = rules
+        .iter()
+        .find(|(_, p, name)| p.parent() == scope && name.as_str() == tool)
+        .map(|(entity, ..)| entity);
     if existing.is_some() && !grant.explicit {
         return;
     }
@@ -268,17 +278,16 @@ fn apply(
     } else {
         0
     };
-    let entity = match existing {
-        Some(entity) => entity,
-        None => commands
+    let entity = existing.unwrap_or_else(|| {
+        commands
             .spawn((
                 Grant,
                 Name::new(tool.clone()),
                 Revision(revision),
                 ChildOf(scope),
             ))
-            .id(),
-    };
+            .id()
+    });
     if grant.explicit {
         commands
             .entity(entity)

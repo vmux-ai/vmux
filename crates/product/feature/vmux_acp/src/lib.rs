@@ -1,5 +1,5 @@
 #[cfg(feature = "approvals")]
-pub use approval::{ApprovalPlugin, Grant, Grants, PendingScope, Remember, Scoped};
+pub use approval::{ApprovalPlugin, Grant, PendingScope, Remember, Scoped};
 #[cfg(feature = "host")]
 pub use host::AcpPlugin;
 #[cfg(feature = "service")]

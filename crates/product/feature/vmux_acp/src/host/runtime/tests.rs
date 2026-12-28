@@ -444,7 +444,9 @@ fn queued_prompts_wait_for_stored_modes_and_use_current_agent_preferences_once()
 fn unbound_workspace_context_requires_project_selection_before_file_access() {
     let policy = crate::policy::AcpWorkspacePolicy::bundled();
     let context =
-        PromptWorkspace::prompt(&policy, None, Some(AcpWorkspaceState::Unbound), false).unwrap();
+        PromptContext::from((&policy, None, Some(AcpWorkspaceState::Unbound), false, None))
+            .0
+            .unwrap();
 
     assert!(context.contains("Before accessing project files"));
     assert!(context.contains("vmux project select"));
@@ -461,12 +463,14 @@ fn unbound_workspace_context_requires_project_selection_before_file_access() {
 #[test]
 fn repository_context_defers_worktree_until_mutation() {
     let policy = crate::policy::AcpWorkspacePolicy::bundled();
-    let context = PromptWorkspace::prompt(
+    let context = PromptContext::from((
         &policy,
         None,
         Some(AcpWorkspaceState::RepositoryNeedsWorktree),
         false,
-    )
+        None,
+    ))
+    .0
     .unwrap();
 
     assert!(context.contains("Reading and inspection are allowed"));
@@ -480,12 +484,14 @@ fn repository_context_defers_worktree_until_mutation() {
 #[test]
 fn pending_worktree_context_requires_waiting_for_activation() {
     let policy = crate::policy::AcpWorkspacePolicy::bundled();
-    let context = PromptWorkspace::prompt(
+    let context = PromptContext::from((
         &policy,
         Some("prior conversation".into()),
         Some(AcpWorkspaceState::PendingWorktree),
         false,
-    )
+        None,
+    ))
+    .0
     .unwrap();
 
     assert!(context.starts_with("prior conversation\n\n"));
@@ -498,12 +504,14 @@ fn pending_worktree_context_requires_waiting_for_activation() {
 fn bound_workspace_keeps_only_handoff_context() {
     let policy = crate::policy::AcpWorkspacePolicy::bundled();
     assert_eq!(
-        PromptWorkspace::prompt(
+        PromptContext::from((
             &policy,
             Some("prior conversation".into()),
             Some(AcpWorkspaceState::Bound),
             false,
-        )
+            None,
+        ))
+        .0
         .as_deref(),
         Some("prior conversation")
     );
@@ -512,8 +520,9 @@ fn bound_workspace_keeps_only_handoff_context() {
 #[test]
 fn first_turn_injects_concise_cli_index_and_session_title_instruction() {
     let policy = crate::policy::AcpWorkspacePolicy::bundled();
-    let context =
-        PromptWorkspace::prompt(&policy, None, Some(AcpWorkspaceState::Bound), true).unwrap();
+    let context = PromptContext::from((&policy, None, Some(AcpWorkspaceState::Bound), true, None))
+        .0
+        .unwrap();
 
     assert!(context.contains("VMUX CLI:"));
     assert!(context.contains("VMUX_ANCHOR"));
@@ -525,6 +534,10 @@ fn first_turn_injects_concise_cli_index_and_session_title_instruction() {
 #[test]
 fn ancestor_workspace_state_tracks_pending_and_bound_tab() {
     let mut app = App::new();
+    app.add_message::<ServiceRequest>()
+        .add_plugins(PromptInputPlugin);
+    app.world_mut()
+        .spawn(crate::policy::AcpWorkspacePolicy::bundled());
     let tab = app
         .world_mut()
         .spawn(Tab {
@@ -535,20 +548,18 @@ fn ancestor_workspace_state_tracks_pending_and_bound_tab() {
     let session = app.world_mut().spawn(Session).id();
     app.world_mut()
         .spawn((EntityTarget::<Session>::new(session), ChildOf(tab)));
-    let state = |world: &mut World| {
-        world
-            .run_system_once(move |workspace: PromptWorkspace| workspace.state(session))
-            .unwrap()
+    let state = |app: &mut App| {
+        app.update();
+        app.world()
+            .get::<SessionWorkspaceState>(session)
+            .and_then(|state| state.0)
     };
 
-    assert_eq!(state(app.world_mut()), Some(AcpWorkspaceState::Unbound));
+    assert_eq!(state(&mut app), Some(AcpWorkspaceState::Unbound));
     app.world_mut()
         .entity_mut(tab)
         .insert(vmux_contract::space::PendingProject("/repo".into()));
-    assert_eq!(
-        state(app.world_mut()),
-        Some(AcpWorkspaceState::PendingWorktree)
-    );
+    assert_eq!(state(&mut app), Some(AcpWorkspaceState::PendingWorktree));
     app.world_mut().entity_mut(tab).insert((
         Tab {
             name: "Tab 1".into(),
@@ -557,7 +568,7 @@ fn ancestor_workspace_state_tracks_pending_and_bound_tab() {
         vmux_contract::space::RepositoryNeedsWorktree,
     ));
     assert_eq!(
-        state(app.world_mut()),
+        state(&mut app),
         Some(AcpWorkspaceState::RepositoryNeedsWorktree)
     );
     app.world_mut()
@@ -566,7 +577,7 @@ fn ancestor_workspace_state_tracks_pending_and_bound_tab() {
             project_dir: "/repo".into(),
         })
         .remove::<vmux_contract::space::RepositoryNeedsWorktree>();
-    assert_eq!(state(app.world_mut()), Some(AcpWorkspaceState::Bound));
+    assert_eq!(state(&mut app), Some(AcpWorkspaceState::Bound));
 }
 
 #[test]

@@ -1,18 +1,15 @@
 use std::time::Duration;
 
+use crate::AcpAgentConfig;
 use crate::host::acp::environment::{AcpEnvConfig, LoopbackEndpoint, ProcessAcpEnv};
-use crate::{AcpAgentConfig, AgentSettings};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 use vmux_api::command_bar::{AgentModels, CommandBarPage, ProviderHealth};
 use vmux_api::session::ModelOptionEntry;
-use vmux_contract::layout::space::{FocusedSpace, SpaceHierarchy};
-use vmux_contract::session::{Route as SessionRoute, Session};
+use vmux_contract::session::Route as SessionRoute;
 use vmux_ecs::time::{DeadlinePlugin, Pacer, ThrottlePolicy};
 use vmux_ecs::{
-    DomainSet, EntityTarget, OperationBundle, OperationRetained, OperationState, OperationTarget,
-    PipelinePlugin,
+    DomainSet, OperationBundle, OperationRetained, OperationState, OperationTarget, PipelinePlugin,
 };
 use vmux_feature::command::{ContributedAgentModels, ContributedPage};
 use vmux_i18n::{TranslationValue, translate, translate_with};
@@ -78,58 +75,12 @@ pub(crate) struct LocalProviderStatus {
 #[derive(Component)]
 struct LocalModelProbe;
 
-#[derive(SystemParam)]
-pub(crate) struct LocalAgentPolicy<'w, 's> {
-    targets: Query<'w, 's, (Entity, &'static EntityTarget<Session>)>,
-    spaces: SpaceHierarchy<'w, 's>,
-    focused_space: FocusedSpace<'w, 's>,
-    settings: Query<'w, 's, &'static AgentSettings>,
-    env: Option<Res<'w, AcpEnvConfig>>,
-}
+pub(in crate::host) struct LocalAgentAllowed(pub(in crate::host) bool);
 
-impl LocalAgentPolicy<'_, '_> {
-    pub(crate) fn blocks_session(&self, session: Entity, agent_id: &str) -> bool {
-        let offline = self
-            .targets
-            .iter()
-            .find(|(_, target)| vmux_ecs::EntityTargetOps(**target).entity() == session)
-            .map(|(stack, _)| self.spaces.offline_only(stack))
-            .unwrap_or_else(|| self.focused_space.offline_only());
-        if !offline {
-            return false;
-        }
-        let config = self
-            .settings
-            .iter()
-            .next()
-            .and_then(|settings| settings.acp.iter().find(|cfg| cfg.id == agent_id));
-        !Self::is_local_config(agent_id, config, self.env.as_deref())
-    }
-
-    pub(crate) fn reject_if_blocked(
-        &self,
-        session: Entity,
-        agent_id: &str,
-        state: &mut vmux_contract::session::RunState,
-        commands: &mut Commands,
-    ) -> bool {
-        if !self.blocks_session(session, agent_id) {
-            return false;
-        }
-        *state = vmux_contract::session::RunState::Errored;
-        commands
-            .entity(session)
-            .insert(vmux_contract::session::RunError(translate(
-                "space-offline-blocked-error",
-            )));
-        true
-    }
-
-    pub(in crate::host) fn is_local_config(
-        agent_id: &str,
-        config: Option<&AcpAgentConfig>,
-        env: Option<&AcpEnvConfig>,
-    ) -> bool {
+impl From<(&str, Option<&AcpAgentConfig>, Option<&AcpEnvConfig>)> for LocalAgentAllowed {
+    fn from(
+        (agent_id, config, env): (&str, Option<&AcpAgentConfig>, Option<&AcpEnvConfig>),
+    ) -> Self {
         let lower = agent_id.trim().to_ascii_lowercase();
         let is_ollama = lower == "ollama" || lower.starts_with("ollama:");
         let is_lmstudio =
@@ -137,20 +88,20 @@ impl LocalAgentPolicy<'_, '_> {
         if is_ollama
             && !LoopbackEndpoint::env_allows(&["VMUX_OLLAMA_URL", "OLLAMA_HOST"], config, env)
         {
-            return false;
+            return Self(false);
         }
         if is_lmstudio && !LoopbackEndpoint::env_allows(&["VMUX_LMSTUDIO_URL"], config, env) {
-            return false;
+            return Self(false);
         }
         if is_ollama
             || is_lmstudio
             || matches!(lower.as_str(), "llama-cpp" | "llamacpp" | "local")
             || lower.starts_with("local-")
         {
-            return true;
+            return Self(true);
         }
         let Some(config) = config else {
-            return false;
+            return Self(false);
         };
         let has_remote_llm_env = config.env.iter().any(|(key, value)| {
             LoopbackEndpoint::is_llm_base_url_key(key)
@@ -158,7 +109,7 @@ impl LocalAgentPolicy<'_, '_> {
                 && !LoopbackEndpoint(value).is_valid()
         });
         if has_remote_llm_env {
-            return false;
+            return Self(false);
         }
         let command = std::path::Path::new(&config.command)
             .file_name()
@@ -166,19 +117,21 @@ impl LocalAgentPolicy<'_, '_> {
             .unwrap_or(config.command.as_str())
             .to_ascii_lowercase();
         if matches!(command.as_str(), "ollama" | "lms" | "llama-server") {
-            return LoopbackEndpoint::env_allows(
+            return Self(LoopbackEndpoint::env_allows(
                 &["VMUX_OLLAMA_URL", "OLLAMA_HOST", "VMUX_LMSTUDIO_URL"],
                 Some(config),
                 env,
-            );
+            ));
         }
-        config
-            .args
-            .iter()
-            .any(|arg| LoopbackEndpoint(arg).is_valid())
-            || config.env.iter().any(|(key, value)| {
-                LoopbackEndpoint::is_llm_base_url_key(key) && LoopbackEndpoint(value).is_valid()
-            })
+        Self(
+            config
+                .args
+                .iter()
+                .any(|arg| LoopbackEndpoint(arg).is_valid())
+                || config.env.iter().any(|(key, value)| {
+                    LoopbackEndpoint::is_llm_base_url_key(key) && LoopbackEndpoint(value).is_valid()
+                }),
+        )
     }
 }
 
@@ -459,11 +412,11 @@ mod tests {
 
     #[test]
     fn local_provider_detection_allows_local_and_blocks_cloud() {
-        assert!(LocalAgentPolicy::is_local_config("ollama", None, None));
-        assert!(LocalAgentPolicy::is_local_config("lmstudio", None, None));
-        assert!(!LocalAgentPolicy::is_local_config("claude", None, None));
-        assert!(!LocalAgentPolicy::is_local_config("codex", None, None));
-        assert!(!LocalAgentPolicy::is_local_config("gemini", None, None));
+        assert!(LocalAgentAllowed::from(("ollama", None, None)).0);
+        assert!(LocalAgentAllowed::from(("lmstudio", None, None)).0);
+        assert!(!LocalAgentAllowed::from(("claude", None, None)).0);
+        assert!(!LocalAgentAllowed::from(("codex", None, None)).0);
+        assert!(!LocalAgentAllowed::from(("gemini", None, None)).0);
 
         let custom_local = AcpAgentConfig {
             id: "custom-vibe".into(),
@@ -474,11 +427,7 @@ mod tests {
             cwd: None,
             version: None,
         };
-        assert!(LocalAgentPolicy::is_local_config(
-            "custom-vibe",
-            Some(&custom_local),
-            None,
-        ));
+        assert!(LocalAgentAllowed::from(("custom-vibe", Some(&custom_local), None)).0);
 
         let spoofed_url = AcpAgentConfig {
             id: "spoofed".into(),
@@ -496,11 +445,7 @@ mod tests {
             cwd: None,
             version: None,
         };
-        assert!(!LocalAgentPolicy::is_local_config(
-            "spoofed",
-            Some(&spoofed_url),
-            None,
-        ));
+        assert!(!LocalAgentAllowed::from(("spoofed", Some(&spoofed_url), None)).0);
 
         let remote_ollama = AcpAgentConfig {
             id: "ollama".into(),
@@ -511,11 +456,7 @@ mod tests {
             cwd: None,
             version: None,
         };
-        assert!(!LocalAgentPolicy::is_local_config(
-            "ollama",
-            Some(&remote_ollama),
-            None,
-        ));
+        assert!(!LocalAgentAllowed::from(("ollama", Some(&remote_ollama), None)).0);
     }
 
     #[test]

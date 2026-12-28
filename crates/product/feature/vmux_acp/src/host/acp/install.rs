@@ -2,7 +2,6 @@ use super::*;
 use crate::host::acp::registry::{Catalog, CatalogSource};
 use bevy_app::prelude::{App, Plugin, Update};
 use bevy_ecs::prelude::{Commands, Entity, On, Query, Remove, Res, SystemSet, With, Without};
-use bevy_ecs::system::SystemParam;
 use vmux_profile::ActiveProfileQuery;
 
 mod delivery;
@@ -44,41 +43,47 @@ enum InstallPhase {
     Delivery,
 }
 
-#[derive(SystemParam)]
-struct InstallContext<'w, 's> {
-    profiles: Query<'w, 's, ActiveProfileQuery>,
-    catalogs: Query<'w, 's, (Entity, &'static Catalog, &'static CatalogSource)>,
-    policies: Query<'w, 's, &'static crate::policy::AcpRegistryPolicy>,
+#[derive(Component, Clone, PartialEq, Eq)]
+struct ActiveInstallCatalog {
+    profile: Entity,
+    agents: PathBuf,
+    catalog: Entity,
+    revision: u64,
+    loading: bool,
 }
 
-impl InstallContext<'_, '_> {
-    fn current(&self) -> Option<(Entity, &vmux_profile::Paths, Entity, &Catalog)> {
-        let current = self.profiles.single().ok()?;
-        let profile = current.entity;
-        let paths = &current.directories.0;
-        let (entity, catalog, source) = self.catalogs.single().ok()?;
-        let policy = self.policies.single().ok()?;
-        if !catalog.ready
+impl
+    TryFrom<(
+        Entity,
+        &vmux_profile::Paths,
+        (Entity, &Catalog, &CatalogSource),
+        &crate::policy::AcpRegistryPolicy,
+    )> for ActiveInstallCatalog
+{
+    type Error = ();
+
+    fn try_from(
+        (profile, paths, (catalog, state, source), policy): (
+            Entity,
+            &vmux_profile::Paths,
+            (Entity, &Catalog, &CatalogSource),
+            &crate::policy::AcpRegistryPolicy,
+        ),
+    ) -> Result<Self, Self::Error> {
+        if !state.ready
             || source.profile != Some(profile)
             || source.cache != paths.agents().join("registry.json")
             || source.url != policy.url
         {
-            return None;
+            return Err(());
         }
-        Some((profile, paths, entity, catalog))
-    }
-
-    fn accepts(&self, key: &AcpInstallKey) -> bool {
-        let Some(expected_profile) = key.profile else {
-            return true;
-        };
-        let Some((profile, paths, entity, catalog)) = self.current() else {
-            return false;
-        };
-        profile == expected_profile
-            && paths.agents() == key.agents
-            && Some(entity) == key.catalog
-            && catalog.revision == key.catalog_revision
+        Ok(Self {
+            profile,
+            agents: paths.agents(),
+            catalog,
+            revision: state.revision,
+            loading: state.loading,
+        })
     }
 }
 
@@ -218,11 +223,35 @@ fn poll(
         ),
         Without<crate::host::page_opener::RetryRequested>,
     >,
-    context: InstallContext,
+    profiles: Query<ActiveProfileQuery>,
+    catalogs: Query<(Entity, &Catalog, &CatalogSource)>,
+    policies: Query<&crate::policy::AcpRegistryPolicy>,
     mut commands: Commands,
 ) {
+    let active = profiles
+        .single()
+        .ok()
+        .zip(catalogs.single().ok())
+        .zip(policies.single().ok())
+        .and_then(|((current, catalog), policy)| {
+            ActiveInstallCatalog::try_from((
+                current.entity,
+                &current.directories.0,
+                catalog,
+                policy,
+            ))
+            .ok()
+        });
     for (entity, key, mut job, mut state, waiters) in &mut jobs {
-        if !context.accepts(key) || waiters.is_none_or(|waiters| waiters.iter().next().is_none()) {
+        let accepted = key.profile.is_none_or(|expected_profile| {
+            active.as_ref().is_some_and(|active| {
+                active.profile == expected_profile
+                    && active.agents == key.agents
+                    && Some(active.catalog) == key.catalog
+                    && active.revision == key.catalog_revision
+            })
+        });
+        if !accepted || waiters.is_none_or(|waiters| waiters.iter().next().is_none()) {
             commands.entity(entity).insert(Retiring);
             if let Some(package) = job.package {
                 commands

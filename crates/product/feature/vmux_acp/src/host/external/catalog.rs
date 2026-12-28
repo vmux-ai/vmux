@@ -5,7 +5,6 @@ use std::time::{Duration, Instant};
 use crate::AgentSettings;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 use vmux_api::protocol::AcpProviderSession;
 use vmux_contract::session::provider::{
     Capability as CatalogCapability, Discovery as CatalogDiscovery,
@@ -49,6 +48,7 @@ impl Plugin for CatalogPlugin {
             Update,
             (
                 CatalogPhase::Register,
+                CatalogPhase::Cancel,
                 CatalogPhase::Begin,
                 CatalogPhase::Configure.before(installed_launch::PreparationSet),
                 CatalogPhase::Prepared.after(installed_launch::PreparationSet),
@@ -60,9 +60,13 @@ impl Plugin for CatalogPlugin {
         )
         .add_systems(
             Update,
-            (register, refresh, fail_unavailable, cancel)
+            (register, refresh, fail_unavailable)
                 .chain()
                 .in_set(CatalogPhase::Register),
+        )
+        .add_systems(
+            Update,
+            (mark_revoked, cancel).chain().in_set(CatalogPhase::Cancel),
         );
         app.world_mut()
             .spawn((CatalogControl::default(), CatalogDiscovery::default()));
@@ -72,6 +76,7 @@ impl Plugin for CatalogPlugin {
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum CatalogPhase {
     Register,
+    Cancel,
     Begin,
     Configure,
     Prepared,
@@ -115,35 +120,9 @@ pub(super) struct CatalogBinding {
     pub(super) agent: Entity,
 }
 
-#[derive(SystemParam)]
-pub(super) struct CatalogContext<'w, 's> {
-    pub(super) installed: Query<'w, 's, &'static Checked, With<InstalledAgent>>,
-    pub(super) profiles: Query<'w, 's, ActiveProfileQuery>,
-    connected: Query<'w, 's, (), With<ServiceConnected>>,
-    clock: Option<Res<'w, Clock>>,
-}
-
-impl CatalogContext<'_, '_> {
-    pub(super) fn accepts(&self, binding: &CatalogBinding, source: &Checked) -> bool {
-        self.profiles.single().ok().is_some_and(|profile| {
-            profile.entity == source.profile && profile.directories.0.agents() == source.path
-        }) && self.installed.get(binding.agent).ok() == Some(source)
-    }
-
-    pub(super) fn online(&self) -> bool {
-        !self.connected.is_empty()
-    }
-
-    pub(super) fn clock(&self) -> Option<&Clock> {
-        self.clock.as_deref()
-    }
-
-    pub(super) fn now(&self) -> Instant {
-        self.clock
-            .as_deref()
-            .map_or_else(Instant::now, |clock| clock.now())
-    }
-}
+#[derive(Component)]
+#[component(storage = "SparseSet")]
+struct CatalogRevoked;
 
 #[derive(Component)]
 #[component(storage = "SparseSet")]
@@ -333,8 +312,35 @@ fn fail_unavailable(
     state.refresh = true;
 }
 
+fn mark_revoked(
+    installed: Query<&Checked, With<InstalledAgent>>,
+    profiles: Query<ActiveProfileQuery>,
+    operations: Query<
+        (Entity, &vmux_ecs::OperationState, &CatalogBinding, &Checked),
+        (With<AcpCatalogRead>, Without<CatalogRevoked>),
+    >,
+    mut commands: Commands,
+) {
+    let active_profile = profiles.single().ok();
+    for (entity, status, binding, source) in &operations {
+        if !matches!(
+            status,
+            vmux_ecs::OperationState::Pending | vmux_ecs::OperationState::Running
+        ) {
+            continue;
+        }
+        let accepted = active_profile.as_ref().is_some_and(|profile| {
+            profile.entity == source.profile && profile.directories.0.agents() == source.path
+        }) && installed.get(binding.agent).ok() == Some(source);
+        if !accepted {
+            commands.entity(entity).insert(CatalogRevoked);
+        }
+    }
+}
+
 fn cancel(
-    context: CatalogContext,
+    connected: Query<(), With<ServiceConnected>>,
+    clock: Option<Res<Clock>>,
     mut state: Single<&mut CatalogControl>,
     mut requests: MessageWriter<ServiceRequest>,
     sources: Query<(Option<&EntityTarget<CatalogRead>>, Has<RetiringCatalog>), With<CatalogSource>>,
@@ -345,16 +351,18 @@ fn cancel(
             &CatalogRead,
             &vmux_ecs::OperationState,
             Option<&CatalogStarted>,
-            Option<(&CatalogBinding, &Checked)>,
+            Has<CatalogRevoked>,
             Has<Deadline<CatalogTimeout>>,
         ),
         With<AcpCatalogRead>,
     >,
     mut commands: Commands,
 ) {
-    let now = context.now();
-    let online = context.online();
-    for (entity, parent, read, status, started, binding, has_deadline) in &operations {
+    let now = clock
+        .as_deref()
+        .map_or_else(Instant::now, |clock| clock.now());
+    let online = !connected.is_empty();
+    for (entity, parent, read, status, started, revoked, has_deadline) in &operations {
         if !matches!(
             status,
             vmux_ecs::OperationState::Pending | vmux_ecs::OperationState::Running
@@ -366,11 +374,10 @@ fn cancel(
         let retiring = sources
             .get(parent.parent())
             .is_ok_and(|(_, retiring)| retiring);
-        let revoked = binding.is_some_and(|(binding, source)| !context.accepts(binding, source));
         if state.active && online && !timeout && !retiring && !revoked {
             if let Some(elapsed) = elapsed
                 && !has_deadline
-                && let Some(clock) = context.clock()
+                && let Some(clock) = clock.as_deref()
             {
                 commands
                     .entity(entity)

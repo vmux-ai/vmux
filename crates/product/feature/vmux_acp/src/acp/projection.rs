@@ -1,9 +1,12 @@
-use agent_client_protocol::schema::v1::SessionUpdate;
+use std::collections::HashSet;
+
+use agent_client_protocol::schema::v1::{
+    ContentBlock, SessionUpdate, ToolCallContent, ToolCallLocation, ToolKind,
+};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 use vmux_api::protocol::{AgentAttachment, FileTouchKind};
-use vmux_api::session::{AssistantBlock, Message};
+use vmux_api::session::{Message, ToolKind as SessionToolKind};
 use vmux_ecs::Order;
 
 pub(crate) use self::config::{ApprovalDetailsQuery, ApprovalDetailsRequest};
@@ -11,12 +14,9 @@ use crate::acp::transport::AcpProjectionSenders;
 
 mod blocks;
 mod config;
-mod diff;
 mod file_touch;
 mod observers;
 mod tool_call;
-mod tool_content;
-mod tool_update;
 
 pub(super) struct AcpProjectionPlugin;
 
@@ -46,6 +46,75 @@ impl From<AcpToolInput<'_>> for String {
         raw.0
             .map(serde_json::Value::to_string)
             .unwrap_or_else(|| "{}".to_string())
+    }
+}
+
+struct MappedToolKind(SessionToolKind);
+
+impl From<ToolKind> for MappedToolKind {
+    fn from(kind: ToolKind) -> Self {
+        Self(match kind {
+            ToolKind::Read => SessionToolKind::Read,
+            ToolKind::Edit => SessionToolKind::Edit,
+            ToolKind::Delete => SessionToolKind::Delete,
+            ToolKind::Move => SessionToolKind::Move,
+            ToolKind::Search => SessionToolKind::Search,
+            ToolKind::Execute => SessionToolKind::Execute,
+            ToolKind::Think => SessionToolKind::Think,
+            ToolKind::Fetch => SessionToolKind::Fetch,
+            ToolKind::SwitchMode => SessionToolKind::SwitchMode,
+            _ => SessionToolKind::Other,
+        })
+    }
+}
+
+struct ParsedToolContent {
+    diffs: Vec<(String, Option<String>, String)>,
+    diff_locations: Vec<ToolCallLocation>,
+    output: String,
+    has_terminal: bool,
+    has_text: bool,
+}
+
+impl From<&[ToolCallContent]> for ParsedToolContent {
+    fn from(content: &[ToolCallContent]) -> Self {
+        let mut diffs = Vec::new();
+        let mut diff_locations = Vec::new();
+        let mut seen_paths = HashSet::new();
+        let mut output = String::new();
+        let mut has_terminal = false;
+        let mut has_text = false;
+        for item in content {
+            match item {
+                ToolCallContent::Diff(diff) => {
+                    if seen_paths.insert(diff.path.clone()) {
+                        diff_locations.push(ToolCallLocation::new(diff.path.clone()));
+                    }
+                    let path = diff.path.to_string_lossy().into_owned();
+                    diffs.push((path, diff.old_text.clone(), diff.new_text.clone()));
+                }
+                ToolCallContent::Terminal(_) => has_terminal = true,
+                ToolCallContent::Content(inner) => {
+                    if let ContentBlock::Text(text) = &inner.content {
+                        if !text.text.is_empty() {
+                            has_text = true;
+                        }
+                        if !output.is_empty() {
+                            output.push('\n');
+                        }
+                        output.push_str(&text.text);
+                    }
+                }
+                _ => {}
+            }
+        }
+        Self {
+            diffs,
+            diff_locations,
+            output,
+            has_terminal,
+            has_text,
+        }
     }
 }
 
@@ -127,111 +196,6 @@ impl AcpTranscripts<'_, '_, '_, '_, '_, '_> {
             messages.push(message.clone());
         }
         messages
-    }
-}
-
-#[derive(SystemParam)]
-struct TranscriptWriter<'w, 's> {
-    entries: Query<
-        'w,
-        's,
-        (
-            Entity,
-            &'static ChildOf,
-            &'static Order,
-            &'static mut AcpMessage,
-        ),
-        With<AcpTranscriptEntry>,
-    >,
-    orders: Query<'w, 's, &'static mut AcpProjectionOrder>,
-    commands: Commands<'w, 's>,
-}
-
-impl TranscriptWriter<'_, '_> {
-    fn next_order(&mut self, session: Entity) -> Order {
-        match self.orders.get_mut(session) {
-            Ok(mut counter) => {
-                let current = counter.0;
-                counter.0 = counter.0.saturating_add(1);
-                Order(current)
-            }
-            Err(_) => Order(0),
-        }
-    }
-
-    fn last_entry(&self, session: Entity) -> Option<Entity> {
-        let mut latest: Option<(u32, Entity)> = None;
-        for (entity, parent, order, _) in &self.entries {
-            if parent.parent() != session {
-                continue;
-            }
-            if latest.is_none_or(|(best, _)| order.0 >= best) {
-                latest = Some((order.0, entity));
-            }
-        }
-        latest.map(|(_, entity)| entity)
-    }
-
-    fn spawn_entry(&mut self, session: Entity, message: Message) {
-        let order = self.next_order(session);
-        self.commands.spawn((
-            AcpTranscriptEntry,
-            AcpMessage(message),
-            order,
-            ChildOf(session),
-        ));
-    }
-
-    fn push_assistant_blocks(&mut self, session: Entity, new_blocks: Vec<AssistantBlock>) {
-        if new_blocks.is_empty() {
-            return;
-        }
-        if let Some(last) = self.last_entry(session)
-            && let Ok((_, _, _, mut entry)) = self.entries.get_mut(last)
-            && let Message::Assistant { blocks } = &mut entry.0
-        {
-            blocks.extend(new_blocks);
-            return;
-        }
-        self.spawn_entry(session, Message::Assistant { blocks: new_blocks });
-    }
-
-    fn push_assistant_block(&mut self, session: Entity, block: AssistantBlock) {
-        self.push_assistant_blocks(session, vec![block]);
-    }
-
-    fn append_assistant_chunk(&mut self, session: Entity, text: &str, thinking: bool) {
-        if let Some(last) = self.last_entry(session)
-            && let Ok((_, _, _, mut entry)) = self.entries.get_mut(last)
-            && let Message::Assistant { blocks } = &mut entry.0
-        {
-            match (thinking, blocks.last_mut()) {
-                (false, Some(AssistantBlock::Text(existing)))
-                | (true, Some(AssistantBlock::Thinking(existing))) => existing.push_str(text),
-                (false, _) => blocks.push(AssistantBlock::Text(text.to_string())),
-                (true, _) => blocks.push(AssistantBlock::Thinking(text.to_string())),
-            }
-            return;
-        }
-        let block = if thinking {
-            AssistantBlock::Thinking(text.to_string())
-        } else {
-            AssistantBlock::Text(text.to_string())
-        };
-        self.spawn_entry(
-            session,
-            Message::Assistant {
-                blocks: vec![block],
-            },
-        );
-    }
-
-    fn clear(&mut self, session: Entity) {
-        for (entity, parent, _, _) in &self.entries {
-            if parent.parent() == session {
-                self.commands.entity(entity).despawn();
-            }
-        }
     }
 }
 
