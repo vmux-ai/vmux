@@ -3,10 +3,10 @@ use bevy_ecs::prelude::*;
 use vmux_ecs::{PageMetadata, UiEvent};
 
 use crate::presentation::State as ToolPageState;
-use vmux_tool::ToolStore;
+use vmux_tool::Store;
 use vmux_tool::state::{
-    McpDraftState, McpRegisterRequest, ToolForgetRequest, ToolOperationKey, ToolOperationKind,
-    ToolOperationNotice, ToolProvider,
+    ForgetRequest, McpDraftState, McpRegisterRequest, OperationKey, OperationKind, OperationNotice,
+    Provider,
 };
 use vmux_tool::tool_inventory::{Registry as ToolRegistry, Sequence as OperationRequestSequence};
 
@@ -29,9 +29,9 @@ struct McpPageMutation {
     target: Entity,
     generation: u64,
     registry: Entity,
-    store: ToolStore,
+    store: Store,
     id: String,
-    kind: ToolOperationKind,
+    kind: OperationKind,
 }
 
 impl From<&McpRegisterRequest> for ServerSpec {
@@ -85,7 +85,7 @@ impl From<&McpRegisterRequest> for ServerSpec {
 
 fn register(
     trigger: On<UiEvent<McpRegisterRequest>>,
-    mut registries: Single<(Entity, &ToolStore, &mut OperationRequestSequence), With<ToolRegistry>>,
+    mut registries: Single<(Entity, &Store, &mut OperationRequestSequence), With<ToolRegistry>>,
     mut states: Query<&mut ToolPageState>,
     metadata: Query<&PageMetadata>,
     mut commands: Commands,
@@ -147,7 +147,7 @@ fn register(
             registry,
             store: store.clone(),
             id: id.clone(),
-            kind: ToolOperationKind::Adopt,
+            kind: OperationKind::Adopt,
         },
         SaveEntry {
             path: store.paths.config_dir().join("mcp.ron"),
@@ -159,8 +159,8 @@ fn register(
 }
 
 fn forget_config(
-    trigger: On<UiEvent<ToolForgetRequest>>,
-    store: Single<&ToolStore, With<ToolRegistry>>,
+    trigger: On<UiEvent<ForgetRequest>>,
+    store: Single<&Store, With<ToolRegistry>>,
     metadata: Query<&PageMetadata>,
     mut commands: Commands,
 ) {
@@ -184,7 +184,7 @@ fn forget_config(
 
 fn drain_mutations(
     mutations: Populated<(Entity, Option<&McpPageMutation>, &MutationOutcome)>,
-    mut registry: Query<(Entity, &ToolStore, &mut ToolRegistry)>,
+    mut registry: Query<(Entity, &Store, &mut ToolRegistry)>,
     mut states: Query<&mut ToolPageState>,
     wake: Option<Res<vmux_ecs::JobWake>>,
     mut commands: Commands,
@@ -211,9 +211,9 @@ fn drain_mutations(
                     *source == mutation.registry && captured == &mutation.store
                 })
             {
-                page.notice = Some(ToolOperationNotice {
-                    operation: ToolOperationKey::new(
-                        ToolProvider::new("mcp"),
+                page.notice = Some(OperationNotice {
+                    operation: OperationKey::new(
+                        Provider::new("mcp"),
                         mutation.kind,
                         mutation.id.clone(),
                     ),

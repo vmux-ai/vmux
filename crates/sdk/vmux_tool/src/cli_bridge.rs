@@ -8,7 +8,7 @@ use vmux_api::protocol::{AgentImage, ProcessId};
 use vmux_ecs::cli::{CliInvocation, CliOutcome};
 use vmux_ecs::{JsonArguments, ProcessAnchor};
 
-use crate::ToolInvocation;
+use crate::Invocation;
 
 pub use vmux_ecs::cli::CliToolSet;
 
@@ -112,7 +112,7 @@ impl CliResponder<'_, '_> {
             },
             Name::new(tool.to_string()),
             JsonArguments(arguments),
-            ToolInvocation,
+            Invocation,
         ));
         if let Some(anchor) = anchor {
             request.insert(ProcessAnchor(anchor));

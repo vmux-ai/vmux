@@ -11,7 +11,7 @@ use super::{
 };
 use crate::mcp_config::{McpConfigLoaded, McpConfigStore};
 use crate::oauth::{AuthorizationServer, ClientRegistration, TokenResponse};
-use vmux_tool::ToolStore;
+use vmux_tool::Store;
 use vmux_tool::storage::StoreLease;
 
 pub(super) struct AcquirePlugin;
@@ -38,7 +38,7 @@ fn store_lock(
         (
             Entity,
             &PhaseState,
-            &ToolStore,
+            &Store,
             Option<&StoreLease>,
             Option<&TaskError<StoreLease>>,
         ),
@@ -114,7 +114,7 @@ fn original_manifest(
         (
             Entity,
             &PhaseState,
-            &ToolStore,
+            &Store,
             Option<&McpConfigLoaded>,
             Option<&TaskError<McpConfigLoaded>>,
         ),

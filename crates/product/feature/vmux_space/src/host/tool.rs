@@ -12,9 +12,7 @@ use vmux_contract::layout::window::WindowHost;
 use vmux_contract::layout::window::{FocusedWindow, WindowHierarchy};
 use vmux_ecs::{Active, Order, ProcessAnchor, ToolCallSet, ToolQuerySet};
 use vmux_feature::manifest::FeaturePlugin;
-use vmux_tool::{
-    AddedTool, ToolCommand, ToolInputPlugin, ToolQuery, ToolQueryHandled, ToolQueryRequest,
-};
+use vmux_tool::{AddedTool, CommandCall, QueryCall, QueryHandled, QueryRequest, ToolInputPlugin};
 use vmux_transport::{ServiceMessageSet, ServiceRequest};
 
 use super::cli::SpaceCliPlugin;
@@ -36,8 +34,8 @@ impl Plugin for SpaceToolPlugin {
             ToolInputPlugin::<SelectProjectTool>::default(),
             ToolInputPlugin::<CreateWorktreeTool>::default(),
         ))
-        .add_message::<ToolQueryRequest>()
-        .add_message::<ToolQueryHandled>()
+        .add_message::<QueryRequest>()
+        .add_message::<QueryHandled>()
         .add_message::<ServiceRequest>()
         .add_systems(
             Update,
@@ -61,19 +59,19 @@ impl Plugin for SpaceToolPlugin {
 }
 
 fn answer_queries(
-    mut queries: PopulatedMessageReader<ToolQueryRequest>,
+    mut queries: PopulatedMessageReader<QueryRequest>,
     spaces: Query<(Entity, &SpaceId, &Name, Has<Active>, Option<&Order>), With<Space>>,
     profiles: Query<vmux_profile::ActiveProfileQuery>,
     focused_window: FocusedWindow,
     hierarchy: WindowHierarchy,
-    mut handled: MessageWriter<ToolQueryHandled>,
+    mut handled: MessageWriter<QueryHandled>,
     mut service_requests: MessageWriter<ServiceRequest>,
 ) {
     for request in queries.read() {
         if request.query.id != AgentListSpaces::ID {
             continue;
         }
-        handled.write(ToolQueryHandled(request.request_id));
+        handled.write(QueryHandled(request.request_id));
         let query = match serde_json::from_slice::<Option<AgentListSpaces>>(&request.query.body) {
             Ok(query) => query.unwrap_or_default(),
             Err(error) => {
@@ -219,7 +217,7 @@ fn list_spaces(
             Some(Err(error)) => Err(error.to_string()),
             _ => AgentRequest::try_from(AgentPayload(&AgentListSpaces { target })),
         };
-        commands.entity(request).insert(ToolQuery(query));
+        commands.entity(request).insert(QueryCall(query));
     }
 }
 
@@ -230,7 +228,7 @@ fn create(
     for (entity, args) in &requests {
         commands
             .entity(entity)
-            .insert(ToolCommand(AgentRequest::try_from(AgentPayload(
+            .insert(CommandCall(AgentRequest::try_from(AgentPayload(
                 &AgentSpaceCreate {
                     name: args.name.clone().filter(|name| !name.trim().is_empty()),
                 },
@@ -268,7 +266,7 @@ fn rename(
                 name: args.name.clone(),
             }))
         };
-        commands.entity(entity).insert(ToolCommand(command));
+        commands.entity(entity).insert(CommandCall(command));
     }
 }
 
@@ -296,7 +294,7 @@ fn delete(
         } else {
             AgentRequest::try_from(AgentPayload(&AgentSpaceDelete { space_id, target }))
         };
-        commands.entity(entity).insert(ToolCommand(command));
+        commands.entity(entity).insert(CommandCall(command));
     }
 }
 
@@ -327,7 +325,7 @@ fn select_project(
                     None => AgentRequest::try_from(AgentPayload(&AgentChooseWorkspace { anchor })),
                 }
             });
-        commands.entity(entity).insert(ToolCommand(command));
+        commands.entity(entity).insert(CommandCall(command));
     }
 }
 
@@ -374,7 +372,7 @@ fn create_worktree(
                     }))
                 }
             });
-        commands.entity(entity).insert(ToolCommand(command));
+        commands.entity(entity).insert(CommandCall(command));
     }
 }
 
@@ -385,8 +383,8 @@ mod tests {
     #[test]
     fn listed_spaces_are_global_but_active_state_is_window_local() {
         let mut app = App::new();
-        app.add_message::<ToolQueryRequest>()
-            .add_message::<ToolQueryHandled>()
+        app.add_message::<QueryRequest>()
+            .add_message::<QueryHandled>()
             .add_message::<ServiceRequest>()
             .add_systems(Update, answer_queries);
         let first_window = app.world_mut().spawn(Window::default()).id();
@@ -414,7 +412,7 @@ mod tests {
             ChildOf(second_root),
         ));
         let request_id = vmux_api::protocol::AgentRequestId([1; 16]);
-        app.world_mut().write_message(ToolQueryRequest {
+        app.world_mut().write_message(QueryRequest {
             request_id,
             query: AgentRequest::try_from(AgentPayload(&AgentListSpaces::default())).unwrap(),
         });
@@ -442,22 +440,22 @@ mod tests {
     #[test]
     fn list_spaces_filters_by_target_and_rejects_missing_target() {
         let mut app = App::new();
-        app.add_message::<ToolQueryRequest>()
-            .add_message::<ToolQueryHandled>()
+        app.add_message::<QueryRequest>()
+            .add_message::<QueryHandled>()
             .add_message::<ServiceRequest>()
             .add_systems(Update, answer_queries);
         app.world_mut()
             .spawn((Space, SpaceId("work".into()), Name::new("Work"), Active));
         let ok_id = vmux_api::protocol::AgentRequestId([2; 16]);
         let bad_id = vmux_api::protocol::AgentRequestId([3; 16]);
-        app.world_mut().write_message(ToolQueryRequest {
+        app.world_mut().write_message(QueryRequest {
             request_id: ok_id,
             query: AgentRequest::try_from(AgentPayload(&AgentListSpaces {
                 target: Some("Work".into()),
             }))
             .unwrap(),
         });
-        app.world_mut().write_message(ToolQueryRequest {
+        app.world_mut().write_message(QueryRequest {
             request_id: bad_id,
             query: AgentRequest::try_from(AgentPayload(&AgentListSpaces {
                 target: Some("missing".into()),

@@ -3,19 +3,19 @@ use crate::dotfiles::ImportedDotfiles;
 use std::time::{Duration, Instant};
 use vmux_ecs::OperationBundle;
 use vmux_ecs::cli::{CliInvocation, CliOutcome};
-use vmux_tool::ToolOperationSucceeded;
+use vmux_tool::OperationSucceeded;
 
 struct Fixture {
     app: App,
     directory: tempfile::TempDir,
-    store: ToolStore,
+    store: Store,
     source: Entity,
 }
 
 impl Fixture {
     fn new() -> Self {
         let directory = tempfile::tempdir().unwrap();
-        let store = ToolStore::new(
+        let store = Store::new(
             directory.path().join("config"),
             directory.path().join("home"),
         );
@@ -72,11 +72,7 @@ impl Fixture {
                 .any(|work| work.requester == request);
             if !pending
                 && (self.app.world().get_entity(request).is_err()
-                    || self
-                        .app
-                        .world()
-                        .get::<ToolOperationFinished>(request)
-                        .is_some())
+                    || self.app.world().get::<OperationFinished>(request).is_some())
             {
                 return;
             }
@@ -104,10 +100,10 @@ fn physical_import_copies_all_packages_before_committing_and_cleans_staging() {
         fixture
             .app
             .world()
-            .get::<ToolOperationSucceeded>(request)
+            .get::<OperationSucceeded>(request)
             .is_some(),
         "{:?}",
-        fixture.app.world().get::<ToolOperationFailed>(request)
+        fixture.app.world().get::<OperationFailed>(request)
     );
     assert_eq!(
         fixture
@@ -186,7 +182,7 @@ fn cancellation_after_activation_rolls_back_packages_and_releases_the_store() {
                     .app
                     .world_mut()
                     .entity_mut(fixture.source)
-                    .insert(ToolStore::new(
+                    .insert(Store::new(
                         fixture.directory.path().join("replacement"),
                         fixture.store.paths.home(),
                     ));
@@ -241,7 +237,7 @@ fn unsupported_tree_entries_refuse_before_staging_or_persistence() {
         fixture
             .app
             .world()
-            .get::<ToolOperationFailed>(request)
+            .get::<OperationFailed>(request)
             .is_some()
     );
     assert_eq!(
@@ -266,7 +262,7 @@ fn physical_import_refuses_occupied_targets_without_partial_copy_or_configuratio
         fixture
             .app
             .world()
-            .get::<ToolOperationFailed>(request)
+            .get::<OperationFailed>(request)
             .is_some()
     );
     assert_eq!(std::fs::read(foreign.join("keep")).unwrap(), b"foreign");
@@ -332,7 +328,7 @@ fn failed_save_before_publication_returns_packages_without_configuration_retry()
         fixture
             .app
             .world()
-            .get::<ToolOperationFailed>(request)
+            .get::<OperationFailed>(request)
             .is_some()
     );
     assert!(
@@ -399,7 +395,7 @@ fn cli_waits_for_published_configuration_recovery_after_packages_return() {
             && fixture
                 .app
                 .world()
-                .get::<ToolOperationFailed>(request)
+                .get::<OperationFailed>(request)
                 .is_some()
         {
             break;
@@ -474,7 +470,7 @@ fn owner_changes_after_commit_refuse_delivery_and_preserve_the_committed_import(
                     .app
                     .world_mut()
                     .entity_mut(fixture.source)
-                    .insert(ToolStore::new(
+                    .insert(Store::new(
                         fixture.directory.path().join("replacement"),
                         fixture.store.paths.home(),
                     ));

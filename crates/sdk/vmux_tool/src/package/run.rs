@@ -4,9 +4,9 @@ use vmux_ecs::OperationState;
 use vmux_job::BlockingTaskFailed;
 
 use super::{
-    Change, Executing, Manifest, Outcome, Process, Ready, Stage, Started, ToolPackageRequester,
+    Change, Executing, Manifest, Outcome, PackageRequester, Process, Ready, Stage, Started,
 };
-use crate::ToolStore;
+use crate::Store;
 use crate::io::{Execute, ExecuteOutcome};
 use crate::storage::{ReadOutcome, ReadSpec, StoreLease, WriteOutcome, WriteSpec};
 
@@ -25,7 +25,7 @@ impl Plugin for RunPlugin {
 
 fn begin(
     operations: Query<
-        (Entity, &ToolPackageRequester, &ToolStore, &OperationState),
+        (Entity, &PackageRequester, &Store, &OperationState),
         (With<Change>, Without<Started>),
     >,
     wake: Option<Res<vmux_ecs::JobWake>>,

@@ -15,7 +15,7 @@ use crate::dotfiles::ImportedDotfiles;
 use vmux_os::installer::temporary::{CloseTemporary, CloseTemporaryOutcome};
 use vmux_tool::io::{FileIdentity, MovePath, MovePathOutcome, PathReceipt};
 use vmux_tool::storage::{ManifestOnly, ReadSpec, WriteOutcome, WriteSpec};
-use vmux_tool::{ToolOperationFailed, ToolOperationFinished, ToolOperationSucceeded};
+use vmux_tool::{OperationFailed, OperationFinished, OperationSucceeded};
 
 pub(super) struct RecoveryPlugin;
 
@@ -377,8 +377,8 @@ fn cleanup_failed(
     };
     if let Ok(mut requester) = commands.get_entity(work.requester) {
         requester.insert((
-            ToolOperationFailed(format!("dotfile import cleanup failed: {}", failure.0)),
-            ToolOperationFinished,
+            OperationFailed(format!("dotfile import cleanup failed: {}", failure.0)),
+            OperationFinished,
             OperationState::Failed,
         ));
     }
@@ -394,11 +394,11 @@ fn configuration_failed(
     };
     if let Ok(mut requester) = commands.get_entity(work.requester) {
         requester.insert((
-            ToolOperationFailed(format!(
+            OperationFailed(format!(
                 "dotfile import configuration recovery failed: {}",
                 failure.0
             )),
-            ToolOperationFinished,
+            OperationFinished,
             OperationState::Failed,
         ));
     }
@@ -429,14 +429,11 @@ fn finish(
         }
         if let Ok(mut requester) = commands.get_entity(work.requester) {
             if let Some(failure) = failure {
-                requester.insert((
-                    ToolOperationFailed(failure.0.clone()),
-                    ToolOperationFinished,
-                ));
+                requester.insert((OperationFailed(failure.0.clone()), OperationFinished));
             } else if refused {
                 requester.insert((
-                    ToolOperationFailed("import result owner changed after commit".into()),
-                    ToolOperationFinished,
+                    OperationFailed("import result owner changed after commit".into()),
+                    OperationFinished,
                 ));
             } else {
                 let count = packages
@@ -445,8 +442,8 @@ fn finish(
                     .count();
                 requester.insert((
                     ImportedDotfiles { packages: count },
-                    ToolOperationSucceeded(format!("imported {count} dotfile package(s)")),
-                    ToolOperationFinished,
+                    OperationSucceeded(format!("imported {count} dotfile package(s)")),
+                    OperationFinished,
                     OperationState::Succeeded,
                 ));
             }

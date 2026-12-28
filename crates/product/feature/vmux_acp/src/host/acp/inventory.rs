@@ -7,12 +7,12 @@ use vmux_job::BlockingTaskFailed;
 use vmux_os::installer::package_path::PackageName;
 use vmux_os::installer::store::Receipt;
 use vmux_profile::{ActiveProfileQuery, Paths};
-use vmux_tool::ToolProviderId;
+use vmux_tool::ProviderId;
 use vmux_tool::io::{ReadDirectory, ReadDirectoryOutcome, ReadFile, ReadFileOutcome};
 use vmux_tool::observation::{
     Accepted, Finished, Observation, ObserveProviderRequest, ObservedPackage, ObservedTool,
 };
-use vmux_tool::state::ToolStatus;
+use vmux_tool::state::Status;
 
 use super::registry::{Catalog, RefreshRequest, RegistryAgent};
 
@@ -54,7 +54,7 @@ struct WaitingCatalog(u64);
 
 fn observe(
     trigger: On<ObserveProviderRequest>,
-    providers: Query<&ToolProviderId>,
+    providers: Query<&ProviderId>,
     observations: Query<&OperationState, With<Observation>>,
     catalogs: Query<&Catalog>,
     profiles: Query<ActiveProfileQuery>,
@@ -249,9 +249,9 @@ fn publish_receipts(
                 && latest.is_some()
                 && receipt.version.as_ref() != latest
             {
-                ToolStatus::Outdated
+                Status::Outdated
             } else {
-                ToolStatus::Installed
+                Status::Installed
             };
             let name = agent
                 .map(|agent| agent.name.as_str())
@@ -329,7 +329,7 @@ fn publish(
                         agent.version.clone(),
                         agent.icon.clone(),
                         detail,
-                        ToolStatus::Available,
+                        Status::Available,
                         Vec::new(),
                     ),
                     false,
@@ -346,8 +346,10 @@ mod tests {
     use super::*;
     use crate::host::acp::registry::{Distribution, PackageDist};
     use vmux_tool::io::{DirectoryEntries, DirectoryEntry, FileBytes};
-    use vmux_tool::observation::{Detail, Icon, Id, Item, Removable, Status, Version};
-    use vmux_tool::state::ToolProvider;
+    use vmux_tool::observation::{
+        Detail, Icon, Id, Item, Removable, Status as ObservedStatus, Version,
+    };
+    use vmux_tool::state::Provider;
 
     #[derive(Resource)]
     struct FixtureInputs {
@@ -473,10 +475,7 @@ mod tests {
             ChildOf(catalog_entity),
         ));
 
-        let provider = app
-            .world_mut()
-            .spawn(ToolProviderId(ToolProvider::new("acp")))
-            .id();
+        let provider = app.world_mut().spawn(ProviderId(Provider::new("acp"))).id();
         let observation = app
             .world_mut()
             .spawn((
@@ -512,7 +511,7 @@ mod tests {
                 &Version,
                 &Icon,
                 &Detail,
-                &Status,
+                &ObservedStatus,
                 &Removable,
             ), With<Item>>()
             .iter(app.world())
@@ -539,7 +538,7 @@ mod tests {
                     Some("0.63.0".to_string()),
                     Some("https://cdn.example/gemini.svg".to_string()),
                     "Google's official CLI for Gemini".to_string(),
-                    ToolStatus::Outdated,
+                    Status::Outdated,
                     true,
                 ),
                 (
@@ -548,7 +547,7 @@ mod tests {
                     Some("1.2.0".to_string()),
                     Some("https://cdn.example/goose.svg".to_string()),
                     "Open-source coding agent".to_string(),
-                    ToolStatus::Available,
+                    Status::Available,
                     false,
                 ),
             ]

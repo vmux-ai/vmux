@@ -8,7 +8,7 @@ use bevy_tasks::Task;
 
 use crate::dotfiles::DotfileLinkState;
 use vmux_tool::io::PathReceipt;
-use vmux_tool::{ToolStore, ToolTaskSet};
+use vmux_tool::{Store, ToolTaskSet};
 
 mod admit;
 mod adopt;
@@ -80,7 +80,7 @@ pub(crate) struct Work {
 
 #[derive(Component, Clone)]
 pub(crate) struct SharedReadLease {
-    pub(crate) store: ToolStore,
+    pub(crate) store: Store,
 }
 
 #[derive(Component)]
@@ -147,7 +147,7 @@ struct NativePaths {
 }
 
 impl NativePaths {
-    fn capture(store: &ToolStore) -> Result<Self, String> {
+    fn capture(store: &Store) -> Result<Self, String> {
         let cwd = std::env::current_dir().map_err(|error| error.to_string())?;
         let packages = if store.paths.dotfiles_dir().is_absolute() {
             store.paths.dotfiles_dir()

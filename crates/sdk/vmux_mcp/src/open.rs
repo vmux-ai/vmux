@@ -15,9 +15,9 @@ use vmux_job::{
 
 use crate::presentation::State;
 use crate::route::ToolRoute;
-use vmux_tool::ToolStore;
+use vmux_tool::Store;
 use vmux_tool::io::PathChanged;
-use vmux_tool::state::ToolOpenRequest;
+use vmux_tool::state::OpenRequest;
 use vmux_tool::tool_inventory::Registry;
 
 pub(crate) struct ToolOpenPlugin;
@@ -47,14 +47,14 @@ struct Work {
     page: Entity,
     generation: u64,
     registry: Entity,
-    store: ToolStore,
+    store: Store,
     path: PathBuf,
 }
 
 fn accept(
-    trigger: On<UiEvent<ToolOpenRequest>>,
+    trigger: On<UiEvent<OpenRequest>>,
     pages: Query<(&State, &PageMetadata)>,
-    store: Single<(Entity, &ToolStore), With<Registry>>,
+    store: Single<(Entity, &Store), With<Registry>>,
     mut requests: MessageWriter<PageOpenRequest>,
     mut commands: Commands,
 ) {
@@ -110,7 +110,7 @@ fn accept(
 fn cancel(
     work: Query<(Entity, &Work)>,
     pages: Query<(&State, &PageMetadata)>,
-    stores: Query<&ToolStore, With<Registry>>,
+    stores: Query<&Store, With<Registry>>,
     mut commands: Commands,
 ) {
     for (entity, work) in &work {
@@ -138,7 +138,7 @@ fn finish(
     )>,
     captures: Query<&OperationTarget, With<vmux_job::Capture>>,
     pages: Query<(&State, &PageMetadata)>,
-    stores: Query<&ToolStore, With<Registry>>,
+    stores: Query<&Store, With<Registry>>,
     mut requests: MessageWriter<PageOpenRequest>,
     mut commands: Commands,
 ) {
@@ -276,7 +276,7 @@ mod tests {
             }
             fixture.app.world_mut().trigger(UiEvent {
                 page,
-                payload: ToolOpenRequest {
+                payload: OpenRequest {
                     path: path.to_string_lossy().into_owned(),
                 },
             });
@@ -331,7 +331,7 @@ mod tests {
             let path = fixture.store.paths.brewfile_path();
             fixture.app.world_mut().trigger(UiEvent {
                 page,
-                payload: ToolOpenRequest {
+                payload: OpenRequest {
                     path: path.to_string_lossy().into_owned(),
                 },
             });
@@ -347,7 +347,7 @@ mod tests {
                     .app
                     .world_mut()
                     .entity_mut(fixture.registry)
-                    .insert(ToolStore::new(
+                    .insert(Store::new(
                         fixture.directory.path().join("replacement"),
                         fixture.store.paths.home(),
                     ));

@@ -13,7 +13,7 @@ use crate::dotfiles::{
     LinkedDotfilePackage, UnlinkedDotfilePackage,
 };
 use vmux_tool::storage::ReadSpec;
-use vmux_tool::{ToolOperationFailed, ToolOperationFinished, ToolOperationSucceeded};
+use vmux_tool::{OperationFailed, OperationFinished, OperationSucceeded};
 
 pub(super) struct FinishPlugin;
 
@@ -69,19 +69,19 @@ fn read_only(
         if let Ok(mut requester) = commands.get_entity(original.requester) {
             if failure.is_some() || *state == OperationState::Canceled {
                 requester.insert((
-                    ToolOperationFailed(
+                    OperationFailed(
                         failure
                             .map(|failure| failure.0.clone())
                             .unwrap_or_else(|| "dotfile operation canceled".into()),
                     ),
-                    ToolOperationFinished,
+                    OperationFinished,
                 ));
             } else if let Some(plan) = plan {
                 requester.insert((
                     plan.clone(),
                     OperationState::Succeeded,
-                    ToolOperationSucceeded(String::new()),
-                    ToolOperationFinished,
+                    OperationSucceeded(String::new()),
+                    OperationFinished,
                 ));
             } else if let Some(discovery) = discovery {
                 requester.insert((
@@ -89,8 +89,8 @@ fn read_only(
                         packages: discovery.0.clone(),
                     },
                     OperationState::Succeeded,
-                    ToolOperationSucceeded(String::new()),
-                    ToolOperationFinished,
+                    OperationSucceeded(String::new()),
+                    OperationFinished,
                 ));
             }
             if !original.retained {
@@ -128,36 +128,33 @@ fn mutations(
     for (entity, original, count, failure, enabling, disabling, removing) in &work {
         if let Ok(mut requester) = commands.get_entity(original.requester) {
             if let Some(failure) = failure {
-                requester.insert((
-                    ToolOperationFailed(failure.0.clone()),
-                    ToolOperationFinished,
-                ));
+                requester.insert((OperationFailed(failure.0.clone()), OperationFinished));
             } else if enabling {
                 requester.insert((
                     LinkedDotfilePackage { files: count.0 },
-                    ToolOperationSucceeded(format!("linked {} file(s)", count.0)),
-                    ToolOperationFinished,
+                    OperationSucceeded(format!("linked {} file(s)", count.0)),
+                    OperationFinished,
                     OperationState::Succeeded,
                 ));
             } else if disabling {
                 requester.insert((
                     DisabledDotfilePackage { files: count.0 },
-                    ToolOperationSucceeded(format!("unlinked {} file(s)", count.0)),
-                    ToolOperationFinished,
+                    OperationSucceeded(format!("unlinked {} file(s)", count.0)),
+                    OperationFinished,
                     OperationState::Succeeded,
                 ));
             } else if removing {
                 requester.insert((
                     UnlinkedDotfilePackage { files: count.0 },
-                    ToolOperationSucceeded(format!("unlinked {} file(s)", count.0)),
-                    ToolOperationFinished,
+                    OperationSucceeded(format!("unlinked {} file(s)", count.0)),
+                    OperationFinished,
                     OperationState::Succeeded,
                 ));
             } else {
                 requester.insert((
                     AppliedEnabledDotfiles { files: count.0 },
-                    ToolOperationSucceeded(String::new()),
-                    ToolOperationFinished,
+                    OperationSucceeded(String::new()),
+                    OperationFinished,
                     OperationState::Succeeded,
                 ));
             }
@@ -215,15 +212,12 @@ fn adoption(
         }
         if let Ok(mut requester) = commands.get_entity(original.requester) {
             if let Some(failure) = failure {
-                requester.insert((
-                    ToolOperationFailed(failure.0.clone()),
-                    ToolOperationFinished,
-                ));
+                requester.insert((OperationFailed(failure.0.clone()), OperationFinished));
             } else if let Some(path) = destination {
                 requester.insert((
                     AdoptedDotfile { path: path.clone() },
-                    ToolOperationSucceeded(path.display().to_string()),
-                    ToolOperationFinished,
+                    OperationSucceeded(path.display().to_string()),
+                    OperationFinished,
                     OperationState::Succeeded,
                 ));
             }
@@ -253,17 +247,14 @@ fn available(
     for (entity, original, imported, failure) in &work {
         if let Ok(mut requester) = commands.get_entity(original.requester) {
             if let Some(failure) = failure {
-                requester.insert((
-                    ToolOperationFailed(failure.0.clone()),
-                    ToolOperationFinished,
-                ));
+                requester.insert((OperationFailed(failure.0.clone()), OperationFinished));
             } else {
                 requester.insert((
                     ImportedAvailableDotfiles {
                         packages: imported.0,
                     },
-                    ToolOperationSucceeded(format!("imported {} dotfile package(s)", imported.0)),
-                    ToolOperationFinished,
+                    OperationSucceeded(format!("imported {} dotfile package(s)", imported.0)),
+                    OperationFinished,
                     OperationState::Succeeded,
                 ));
             }

@@ -5,7 +5,7 @@ use bevy_ecs::prelude::*;
 
 use super::local_fs::LocalFs;
 use super::write::{ManifestReceipt, ManifestReceiptOps};
-use crate::{BrewPackageNames, ToolStore};
+use crate::{BrewPackageNames, Store};
 
 #[derive(Component, Clone)]
 pub(super) struct Paths {
@@ -14,7 +14,7 @@ pub(super) struct Paths {
 }
 
 impl Paths {
-    pub(super) fn from_store(store: &ToolStore) -> Self {
+    pub(super) fn from_store(store: &Store) -> Self {
         Self {
             config_dir: store.paths.config_dir().to_path_buf(),
             root: store.paths.root(),

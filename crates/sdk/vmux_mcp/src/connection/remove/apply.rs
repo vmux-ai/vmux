@@ -9,9 +9,9 @@ use super::{
     Failure, Manifest, Phase, PhaseState, Stage,
 };
 use crate::mcp_config::{McpConfigStore, McpConfigWritten};
-use vmux_tool::state::ToolProvider;
+use vmux_tool::state::Provider;
 use vmux_tool::storage::StoreLease;
-use vmux_tool::{ToolInventoryChanged, ToolStore};
+use vmux_tool::{InventoryChanged, Store};
 
 pub(super) struct ApplyPlugin;
 
@@ -32,14 +32,14 @@ fn write_manifest(
             Entity,
             &PhaseState,
             &Source,
-            &ToolStore,
+            &Store,
             &Manifest,
             Option<&McpConfigWritten>,
             Option<&TaskError<McpConfigWritten>>,
         ),
         ActiveIdle,
     >,
-    mut changed: MessageWriter<ToolInventoryChanged>,
+    mut changed: MessageWriter<InventoryChanged>,
     mut commands: Commands,
 ) {
     for (entity, phase, source, store, original, written, failure) in &requests {
@@ -59,7 +59,7 @@ fn write_manifest(
                 .entity(entity)
                 .remove::<McpConfigWritten>()
                 .insert(PhaseState(Phase::RemoveCredential));
-            changed.write(ToolInventoryChanged(ToolProvider::new("mcp")));
+            changed.write(InventoryChanged(Provider::new("mcp")));
         } else {
             let _ = original;
             let id = source.id.clone();
@@ -117,7 +117,7 @@ fn rollback(
             Entity,
             &PhaseState,
             &Source,
-            &ToolStore,
+            &Store,
             &Credentials,
             &Manifest,
             &Credential,
@@ -129,7 +129,7 @@ fn rollback(
         ActiveIdle,
     >,
     mut failures: Query<&mut Failure>,
-    mut changed: MessageWriter<ToolInventoryChanged>,
+    mut changed: MessageWriter<InventoryChanged>,
     wake: Option<Res<vmux_ecs::JobWake>>,
     mut commands: Commands,
 ) {
@@ -159,7 +159,7 @@ fn rollback(
                         .0
                         .push_str(&format!("; manifest rollback failed: {error}"));
                 } else {
-                    changed.write(ToolInventoryChanged(ToolProvider::new("mcp")));
+                    changed.write(InventoryChanged(Provider::new("mcp")));
                 }
                 commands
                     .entity(entity)
@@ -226,7 +226,7 @@ fn finish(
                 success,
                 message: message.clone(),
             })
-            .remove::<(Active, PhaseState, ToolStore, Credentials, McpCatalogServer)>();
+            .remove::<(Active, PhaseState, Store, Credentials, McpCatalogServer)>();
         commands
             .entity(entity)
             .remove::<(Manifest, Credential, StoreLease, CredentialLease)>();

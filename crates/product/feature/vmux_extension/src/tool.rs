@@ -5,7 +5,7 @@ use serde::Deserialize;
 use vmux_api::protocol::{AgentPayload, AgentRequest};
 use vmux_ecs::ToolCallSet;
 use vmux_feature::manifest::FeaturePlugin;
-use vmux_tool::{AddedTool, ToolCommand, ToolInputPlugin};
+use vmux_tool::{AddedTool, CommandCall, ToolInputPlugin};
 
 pub struct ExtensionToolPlugin;
 
@@ -59,6 +59,6 @@ fn apply_invocations(
     mut commands: Commands,
 ) {
     for (entity, command) in outcomes {
-        commands.entity(entity).insert(ToolCommand(command));
+        commands.entity(entity).insert(CommandCall(command));
     }
 }

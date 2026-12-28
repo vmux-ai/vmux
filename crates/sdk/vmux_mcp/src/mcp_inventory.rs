@@ -10,9 +10,9 @@ use vmux_tool::io::{ReadFile, ReadFileOutcome};
 use vmux_tool::observation::{
     Accepted, Diagnostics, Finished, Observation, ObserveProviderRequest, ObservedTool,
 };
-use vmux_tool::state::{ToolOperationKind, ToolStatus};
+use vmux_tool::state::{OperationKind, Status};
 use vmux_tool::tool_inventory::{Manifest, Scan};
-use vmux_tool::{ToolProviderId, ToolStore, ToolTaskSet};
+use vmux_tool::{ProviderId, Store, ToolTaskSet};
 
 use crate::mcp_config::{ConfigFile, LayerInput, ResolvedServer};
 use crate::{ConfigDocument, ServerManifest};
@@ -51,9 +51,9 @@ struct ParsedDocument(ConfigDocument);
 
 fn observe(
     trigger: On<ObserveProviderRequest>,
-    providers: Query<&ToolProviderId>,
+    providers: Query<&ProviderId>,
     observations: Query<(&ChildOf, &OperationState), With<Observation>>,
-    scans: Query<&ToolStore, With<Scan>>,
+    scans: Query<&Store, With<Scan>>,
     mut commands: Commands,
 ) {
     let request = trigger.event();
@@ -327,15 +327,15 @@ fn publish(
             let (subtitle, detail, status, operations, managed) =
                 if let Some(resolved) = managed_servers.get(&name) {
                     let status = match (conflict, resolved.enabled) {
-                        (true, _) => ToolStatus::Conflict,
-                        (false, true) => ToolStatus::Installed,
-                        (false, false) => ToolStatus::Available,
+                        (true, _) => Status::Conflict,
+                        (false, true) => Status::Installed,
+                        (false, false) => Status::Available,
                     };
                     (
                         Some(resolved.summary()),
                         resolved.detail(&sources_text, conflict),
                         status,
-                        vec![ToolOperationKind::Forget],
+                        vec![OperationKind::Forget],
                         true,
                     )
                 } else if let Some(definition) = external {
@@ -346,9 +346,9 @@ fn publish(
                         format!("{transport} · configured in {sources_text}")
                     };
                     let status = if conflict {
-                        ToolStatus::Conflict
+                        Status::Conflict
                     } else {
-                        ToolStatus::Installed
+                        Status::Installed
                     };
                     (None, detail, status, Vec::new(), false)
                 } else {
@@ -401,7 +401,7 @@ mod tests {
             r#"{"mcpServers":{"a-partial":{"command":"server"},"z-invalid":{"type":"http"}}}"#,
         )
         .unwrap();
-        let store = ToolStore::new(directory.path().join("config"), home);
+        let store = Store::new(directory.path().join("config"), home);
         std::fs::create_dir_all(store.paths.root()).unwrap();
         let original = "(\n  version: 1,\n  servers: {\n    \"managed\": Define(Http(\n      url: \"https://example.com/managed\",\n    )),\n  },\n)\n";
         std::fs::write(store.paths.config_dir().join("mcp.ron"), original).unwrap();
@@ -423,7 +423,7 @@ mod tests {
             ))
             .id();
         app.world_mut().spawn((
-            ToolProviderId(vmux_tool::state::ToolProvider::new("mcp")),
+            ProviderId(vmux_tool::state::Provider::new("mcp")),
             vmux_tool::observation::Handler,
         ));
         app.world_mut()
@@ -448,14 +448,14 @@ mod tests {
         let mut query = app
             .world_mut()
             .query_filtered::<vmux_tool::catalog::ItemData, With<vmux_tool::catalog::Item>>();
-        let collected: Vec<(u32, vmux_tool::state::ToolItem)> = query
+        let collected: Vec<(u32, vmux_tool::state::Item)> = query
             .iter(app.world())
             .filter(|row| row.11.parent() == registry)
             .map(
                 |(_, p, id, name, order, version, icon, detail, status, ops, managed, _)| {
                     (
                         order.0,
-                        vmux_tool::state::ToolItem::from((
+                        vmux_tool::state::Item::from((
                             p, id, name, version, icon, detail, status, ops, managed,
                         )),
                     )
@@ -478,8 +478,8 @@ mod tests {
         assert!(!items[1].managed);
         assert!(items[1].operations.is_empty());
         assert!(items[4].managed);
-        assert_eq!(items[4].operations, [ToolOperationKind::Forget]);
-        assert_eq!(items[5].status, ToolStatus::Conflict);
+        assert_eq!(items[4].operations, [OperationKind::Forget]);
+        assert_eq!(items[5].status, Status::Conflict);
         assert_eq!(snapshot.conflicts, 1);
         assert!(snapshot.error.contains(".mcp.json"));
         assert_eq!(

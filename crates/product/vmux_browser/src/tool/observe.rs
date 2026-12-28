@@ -3,7 +3,7 @@ use bevy_ecs::prelude::{Added, Commands, Component, Entity, IntoScheduleConfigs,
 use serde::Deserialize;
 use vmux_api::protocol::{AgentPayload, AgentRequest};
 use vmux_ecs::{ProcessAnchor, ToolCallSet};
-use vmux_tool::{ToolInputPlugin, ToolQuery};
+use vmux_tool::{QueryCall, ToolInputPlugin};
 
 pub(super) struct ObserveToolPlugin;
 
@@ -141,7 +141,7 @@ fn snapshot(
     for (entity, anchor, args) in &requests {
         commands
             .entity(entity)
-            .insert(ToolQuery(AgentRequest::try_from(AgentPayload(
+            .insert(QueryCall(AgentRequest::try_from(AgentPayload(
                 &AgentBrowserSnapshot {
                     pane: args
                         .target
@@ -165,7 +165,7 @@ fn read_page(
     for (entity, anchor, args) in &requests {
         commands
             .entity(entity)
-            .insert(ToolQuery(AgentRequest::try_from(AgentPayload(
+            .insert(QueryCall(AgentRequest::try_from(AgentPayload(
                 &AgentBrowserReadPage {
                     pane: args
                         .target
@@ -204,7 +204,7 @@ fn wait_for(
             timeout_ms: args.timeout_ms.unwrap_or(5_000).clamp(100, 30_000),
             anchor: anchor.map(|anchor| anchor.0),
         }));
-        commands.entity(entity).insert(ToolQuery(query));
+        commands.entity(entity).insert(QueryCall(query));
     }
 }
 
@@ -232,7 +232,7 @@ fn console_messages(
             clear: args.clear,
             anchor: anchor.map(|anchor| anchor.0),
         }));
-        commands.entity(entity).insert(ToolQuery(query));
+        commands.entity(entity).insert(QueryCall(query));
     }
 }
 
@@ -261,7 +261,7 @@ fn network_requests(
             clear: args.clear,
             anchor: anchor.map(|anchor| anchor.0),
         }));
-        commands.entity(entity).insert(ToolQuery(query));
+        commands.entity(entity).insert(QueryCall(query));
     }
 }
 
@@ -288,6 +288,6 @@ fn evaluate(
                 anchor: anchor.map(|anchor| anchor.0),
             }))
         };
-        commands.entity(entity).insert(ToolQuery(query));
+        commands.entity(entity).insert(QueryCall(query));
     }
 }

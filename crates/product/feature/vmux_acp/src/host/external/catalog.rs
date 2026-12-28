@@ -18,7 +18,7 @@ use vmux_ecs::page::{Activity, PageReady};
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
 use vmux_ecs::{EntityTarget, SessionSet};
 use vmux_profile::ActiveProfileQuery;
-use vmux_tool::ToolInventoryChanged;
+use vmux_tool::InventoryChanged;
 use vmux_transport::{ServiceConnected, ServiceMessagePlugin, ServiceRequest};
 
 use super::text::Timestamp;
@@ -42,7 +42,7 @@ impl Plugin for CatalogPlugin {
             delivery::DeliveryPlugin,
         ))
         .add_message::<AcpPackageChanged>()
-        .add_message::<ToolInventoryChanged>()
+        .add_message::<InventoryChanged>()
         .add_message::<ServiceRequest>()
         .add_plugins(ServiceMessagePlugin::<AcpCatalogReceived>::default())
         .configure_sets(
@@ -293,7 +293,7 @@ fn refresh(
     connected: Query<Ref<ServiceConnected>>,
     agents: Query<(Ref<RegistryAgent>, Option<Ref<Checked>>)>,
     mut packages: MessageReader<AcpPackageChanged>,
-    mut tools: MessageReader<ToolInventoryChanged>,
+    mut tools: MessageReader<InventoryChanged>,
     mut state: Single<&mut CatalogControl>,
 ) {
     let present = Activity::present(activity)

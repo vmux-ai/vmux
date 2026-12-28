@@ -6,7 +6,7 @@ pub use cli_bridge::{
     CompletedCliTool,
 };
 pub use execution::{
-    AsyncToolExecution, ToolCommandOutput, ToolExecutionContext, ToolExecutionFuture, ToolExecutor,
+    AsyncToolExecution, CommandOutput, ExecutionContext, Executor, ToolExecutionFuture,
 };
 #[cfg(feature = "host")]
 pub use homebrew::{BrewfileImport, HomebrewToolPlugin, ImportBrewfile, ImportedBrewfile};
@@ -15,8 +15,7 @@ pub use input::ToolInputPlugin;
 pub(crate) use manifest::BrewPackageNames;
 #[cfg(feature = "host")]
 pub use manifest::{
-    DotfilesManifest, Lease, ToolStore, ToolStoreExecution, ToolStorePaths, ToolsManifest,
-    ToolsManifestError,
+    DotfilesManifest, Lease, Store, StoreExecution, StorePaths, ToolsManifest, ToolsManifestError,
 };
 #[cfg(feature = "host")]
 pub use npm::{
@@ -24,26 +23,26 @@ pub use npm::{
     NpmToolPlugin,
 };
 #[cfg(feature = "host")]
-pub use package::{Published as ToolPackagePublished, ToolPackageRequester};
-pub use provider::{ToolProviderBinding, ToolProviderId};
+pub use package::{PackageRequester, Published as ToolPackagePublished};
+pub use provider::{ProviderBinding, ProviderId};
 #[cfg(feature = "host")]
 pub use query::{
-    AgentWorkingDirectory, ToolQueryHandled, ToolQueryMessage, ToolQueryRequest, ToolQueryRouteSet,
+    AgentWorkingDirectory, QueryHandled, QueryMessage, QueryRequest, ToolQueryRouteSet,
     ToolQueryRuntimePlugin,
 };
 #[cfg(feature = "host")]
 pub use query_plugin::ToolQueryPlugin;
 pub use registry::{
-    AcpSessionContext, AcpTerminalContext, AddedTool, ToolCall, ToolCatalog, ToolCatalogQuery,
-    ToolCommand, ToolCommandFallback, ToolDefinition, ToolDispatchError, ToolDispatchFlush,
-    ToolDispatchSet, ToolInput, ToolInputRegistration, ToolInvocation, ToolQuery,
-    ToolRegistryError, ToolRegistryPlugin, ToolRequestSet, ToolResolveSet, UnclaimedToolInvocation,
+    AcpSessionContext, AcpTerminalContext, AddedTool, Call, Catalog, CatalogQuery, CommandCall,
+    CommandFallback, Definition, DispatchFlush, Input, InputRegistration, Invocation, QueryCall,
+    ToolDispatchError, ToolDispatchSet, ToolRegistryError, ToolRegistryPlugin, ToolRequestSet,
+    ToolResolveSet, UnclaimedToolInvocation,
 };
 #[cfg(feature = "host")]
 pub use runtime::{
-    ExternalToolOperation, ToolInventoryChanged, ToolOperationCancelSet, ToolOperationFailed,
-    ToolOperationFinished, ToolOperationRouteSet, ToolOperationSpec, ToolOperationSucceeded,
-    ToolProviderTarget, ToolRuntimePlugin, ToolStoreOperation, ToolStoreTarget, ToolTaskSet,
+    ExternalToolOperation, InventoryChanged, OperationFailed, OperationFinished, OperationSpec,
+    OperationSucceeded, StoreOperation, ToolOperationCancelSet, ToolOperationRouteSet,
+    ToolProviderTarget, ToolRuntimePlugin, ToolStoreTarget, ToolTaskSet,
 };
 pub use vmux_macro::input;
 

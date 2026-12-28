@@ -12,7 +12,7 @@ use vmux_api::protocol::{
 };
 use vmux_ecs::ToolCallSet;
 use vmux_feature::manifest::FeaturePlugin;
-use vmux_tool::{AddedTool, ToolInputPlugin, ToolQuery, ToolQueryMessage, ToolQueryPlugin};
+use vmux_tool::{AddedTool, QueryCall, QueryMessage, ToolInputPlugin, ToolQueryPlugin};
 use vmux_transport::ServiceRequest;
 
 use super::store::{AnnotationRecord, AnnotationRecords, AnnotationState, WallTimestamp};
@@ -149,12 +149,12 @@ fn apply_queries(
     mut commands: Commands,
 ) {
     for (entity, query) in outcomes {
-        commands.entity(entity).insert(ToolQuery(query));
+        commands.entity(entity).insert(QueryCall(query));
     }
 }
 
 fn answer_list(
-    mut queries: PopulatedMessageReader<ToolQueryMessage<AgentAnnotationList>>,
+    mut queries: PopulatedMessageReader<QueryMessage<AgentAnnotationList>>,
     records: Query<&AnnotationRecord>,
     state: Option<Single<&AnnotationState>>,
 ) -> Vec<(AgentRequestId, Result<String, String>)> {
@@ -182,7 +182,7 @@ fn answer_list(
 }
 
 fn answer_add(
-    mut queries: PopulatedMessageReader<ToolQueryMessage<AgentAnnotationAdd>>,
+    mut queries: PopulatedMessageReader<QueryMessage<AgentAnnotationAdd>>,
     mut state: Option<Single<&mut AnnotationState>>,
     mut commands: Commands,
     mut capture_writer: MessageWriter<super::capture::AnnotationCaptureRequest>,
@@ -226,7 +226,7 @@ fn answer_add(
 }
 
 fn answer_resolve(
-    mut queries: PopulatedMessageReader<ToolQueryMessage<AgentAnnotationResolve>>,
+    mut queries: PopulatedMessageReader<QueryMessage<AgentAnnotationResolve>>,
     mut records: Query<&mut AnnotationRecord>,
     mut state: Option<Single<&mut AnnotationState>>,
 ) -> Vec<(AgentRequestId, Result<String, String>)> {
@@ -273,7 +273,7 @@ mod tests {
     use super::*;
     use vmux_api::protocol::AgentRequestId;
     use vmux_test::TestDriver;
-    use vmux_tool::ToolQueryRequest;
+    use vmux_tool::QueryRequest;
 
     fn drain_result(app: &mut App, request_id: AgentRequestId) -> Result<String, String> {
         TestDriver(app)
@@ -298,7 +298,7 @@ mod tests {
         app.update();
 
         let add_id = AgentRequestId([1; 16]);
-        app.world_mut().write_message(ToolQueryRequest {
+        app.world_mut().write_message(QueryRequest {
             request_id: add_id,
             query: AgentRequest::try_from(AgentPayload(&AgentAnnotationAdd {
                 url: "https://vmux.ai/".into(),
@@ -319,7 +319,7 @@ mod tests {
         assert_eq!(added.status, AnnotationStatus::Open);
 
         let resolve_id = AgentRequestId([2; 16]);
-        app.world_mut().write_message(ToolQueryRequest {
+        app.world_mut().write_message(QueryRequest {
             request_id: resolve_id,
             query: AgentRequest::try_from(AgentPayload(&AgentAnnotationResolve {
                 id: added.id.clone(),
@@ -332,7 +332,7 @@ mod tests {
         assert_eq!(resolved.status, AnnotationStatus::Resolved);
 
         let list_id = AgentRequestId([3; 16]);
-        app.world_mut().write_message(ToolQueryRequest {
+        app.world_mut().write_message(QueryRequest {
             request_id: list_id,
             query: AgentRequest::try_from(AgentPayload(&AgentAnnotationList)).unwrap(),
         });

@@ -11,8 +11,8 @@ use vmux_api::{BuiltinIcon, VmuxRoute};
 use vmux_ecs::PageMetadata;
 use vmux_tool::EXTENSIONS_ROUTE;
 use vmux_tool::state::{
-    ToolApplyRequest, ToolItem, ToolOperationKey, ToolOperationKind, ToolProviderMetadata,
-    ToolsFilterRequest, ToolsUiState, ToolsViewModeRequest,
+    ApplyRequest, Item, OperationKey, OperationKind, ProviderMetadata, ToolsFilterRequest,
+    ToolsUiState, ToolsViewModeRequest,
 };
 use vmux_ui::components::avatar::ProviderThumbnail;
 use vmux_ui::components::breadcrumb::BreadcrumbOption;
@@ -96,14 +96,14 @@ pub fn Page() -> Element {
     } else if route != "extensions"
         && let Some(provider) = state.view.apply_provider.clone()
     {
-        let pending = state.pending.contains(&ToolOperationKey::new(
+        let pending = state.pending.contains(&OperationKey::new(
             provider.clone(),
-            ToolOperationKind::Apply,
+            OperationKind::Apply,
             "",
         ));
         toolbar.push(
             ToolbarControl::button(translate("tools-apply"), move |_| {
-                let _ = send(&ToolApplyRequest {
+                let _ = send(&ApplyRequest {
                     provider: provider.clone(),
                 });
             })
@@ -141,8 +141,8 @@ pub fn Page() -> Element {
 
 #[derive(Clone, PartialEq)]
 pub(super) struct ToolEntry {
-    pub(super) item: ToolItem,
-    pub(super) provider: ToolProviderMetadata,
+    pub(super) item: Item,
+    pub(super) provider: ProviderMetadata,
 }
 
 #[derive(Clone, PartialEq)]
@@ -211,8 +211,8 @@ impl From<FallbackToolRoute> for ToolRouteOption {
 
 struct ToolRouteOptions(Vec<ToolRouteOption>);
 
-impl From<Vec<ToolProviderMetadata>> for ToolRouteOptions {
-    fn from(providers: Vec<ToolProviderMetadata>) -> Self {
+impl From<Vec<ProviderMetadata>> for ToolRouteOptions {
+    fn from(providers: Vec<ProviderMetadata>) -> Self {
         let mut options = Vec::new();
         let mut seen = BTreeSet::new();
         for provider in providers {
@@ -253,7 +253,7 @@ impl From<Vec<ToolProviderMetadata>> for ToolRouteOptions {
     }
 }
 
-struct ToolsAddress<'a>(&'a str, Vec<ToolProviderMetadata>);
+struct ToolsAddress<'a>(&'a str, Vec<ProviderMetadata>);
 
 impl From<ToolsAddress<'_>> for PageAddress {
     fn from(address: ToolsAddress<'_>) -> Self {
@@ -287,7 +287,7 @@ impl From<ToolsAddress<'_>> for PageAddress {
 }
 
 #[component]
-fn ToolsHeader(active: String, providers: Vec<ToolProviderMetadata>) -> Element {
+fn ToolsHeader(active: String, providers: Vec<ProviderMetadata>) -> Element {
     rsx! { PageBreadcrumbs { state: PageAddress::from(ToolsAddress(&active, providers)) } }
 }
 
@@ -361,11 +361,7 @@ fn ToolsSidebar(
 }
 
 #[component]
-pub(super) fn ToolThumbnail(
-    item: ToolItem,
-    provider: ToolProviderMetadata,
-    class: String,
-) -> Element {
+pub(super) fn ToolThumbnail(item: Item, provider: ProviderMetadata, class: String) -> Element {
     if provider.provider.is("acp") {
         return rsx! {
             ProviderThumbnail {

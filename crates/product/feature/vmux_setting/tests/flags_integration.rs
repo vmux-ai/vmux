@@ -23,7 +23,7 @@ use vmux_setting::event::{
 use vmux_setting::state::{FlagRowSnapshot, FlagRowSource, FlagRowValue, SettingsFlagsUiState};
 use vmux_setting::{SettingPlugin, SettingToolPlugin, Settings, SettingsFlagsPlugin};
 use vmux_test::{TestCorePlugins, TestDriver, TestPageHandle};
-use vmux_tool::{ToolInvocation, ToolQuery, ToolQueryRequest, ToolRegistryPlugin};
+use vmux_tool::{Invocation, QueryCall, QueryRequest, ToolRegistryPlugin};
 use vmux_transport::ServiceRequest;
 use vmux_ui::transport::{BytesListener, HostBinding, PageHost};
 
@@ -129,7 +129,7 @@ fn invoke_mcp_tool(
     let invocation = app
         .world_mut()
         .spawn((
-            ToolInvocation,
+            Invocation,
             Name::new(tool_name.to_string()),
             JsonArguments(args),
         ))
@@ -137,13 +137,13 @@ fn invoke_mcp_tool(
     app.update();
     let agent_request = app
         .world()
-        .get::<ToolQuery>(invocation)
+        .get::<QueryCall>(invocation)
         .expect("ToolQuery inserted by FlagToolPlugin")
         .0
         .clone()
         .expect("valid AgentRequest");
     let request_id = AgentRequestId([id_byte; 16]);
-    app.world_mut().write_message(ToolQueryRequest {
+    app.world_mut().write_message(QueryRequest {
         request_id,
         query: agent_request,
     });

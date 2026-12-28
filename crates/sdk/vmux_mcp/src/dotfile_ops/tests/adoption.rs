@@ -10,7 +10,7 @@ use crate::dotfiles::{
     DisabledDotfilePackage, DotfilePlan, ImportAvailableDotfiles, ImportedAvailableDotfiles,
     LinkDotfilePackage, LinkedDotfilePackage,
 };
-use vmux_tool::{ToolOperationFailed, ToolOperationSucceeded, ToolStore, ToolStoreTarget};
+use vmux_tool::{OperationFailed, OperationSucceeded, Store, ToolStoreTarget};
 
 #[test]
 fn adoption_moves_and_links_before_committing_configuration() {
@@ -32,10 +32,10 @@ fn adoption_moves_and_links_before_committing_configuration() {
         fixture
             .app
             .world()
-            .get::<ToolOperationSucceeded>(request)
+            .get::<OperationSucceeded>(request)
             .is_some(),
         "adoption failed: {:?}",
-        fixture.app.world().get::<ToolOperationFailed>(request)
+        fixture.app.world().get::<OperationFailed>(request)
     );
     assert_eq!(std::fs::read(&destination).unwrap(), b"original content");
     assert!(source.symlink_metadata().unwrap().file_type().is_symlink());
@@ -97,7 +97,7 @@ fn adoption_cancellation_after_move_restores_the_original_file_and_configuration
                     .app
                     .world_mut()
                     .entity_mut(fixture.source)
-                    .insert(ToolStore::new(
+                    .insert(Store::new(
                         fixture.directory.path().join("replacement"),
                         fixture.store.paths.home(),
                     ));
@@ -227,7 +227,7 @@ fn adoption_refuses_an_occupied_destination_without_replacing_either_file() {
         fixture
             .app
             .world()
-            .get::<ToolOperationFailed>(request)
+            .get::<OperationFailed>(request)
             .is_some()
     );
     assert_eq!(std::fs::read(source).unwrap(), b"original");
@@ -310,7 +310,7 @@ fn queued_available_import_refuses_retired_owners_without_changing_configuration
                     .app
                     .world_mut()
                     .entity_mut(fixture.source)
-                    .insert(ToolStore::new(
+                    .insert(Store::new(
                         fixture.directory.path().join("replacement"),
                         fixture.store.paths.home(),
                     ));
@@ -448,7 +448,7 @@ fn interrupted_linking_rolls_back_owned_paths_before_releasing_the_store() {
                     .app
                     .world_mut()
                     .entity_mut(fixture.source)
-                    .insert(ToolStore::new(
+                    .insert(Store::new(
                         fixture.directory.path().join("replacement"),
                         fixture.store.paths.home(),
                     ));
@@ -512,7 +512,7 @@ fn conflicting_link_plans_preserve_configuration_and_foreign_targets() {
         fixture
             .app
             .world()
-            .get::<ToolOperationFailed>(request)
+            .get::<OperationFailed>(request)
             .is_some()
     );
     assert_eq!(
@@ -614,7 +614,7 @@ fn enabled_packages_are_all_preflighted_before_any_link_is_created() {
         fixture
             .app
             .world()
-            .get::<ToolOperationFailed>(request)
+            .get::<OperationFailed>(request)
             .is_some()
     );
     assert!(
@@ -641,7 +641,7 @@ fn enabled_packages_are_all_preflighted_before_any_link_is_created() {
 fn overridden_data_root_keeps_configuration_and_link_effects_in_the_copy() {
     if let Some(root) = std::env::var_os("VMUX_QA_PATHS_CHILD") {
         let root = std::path::PathBuf::from(root);
-        let store = ToolStore::current();
+        let store = Store::current();
         assert!(
             store.paths.root().starts_with(&root),
             "refuse live configuration writes"
@@ -676,19 +676,19 @@ fn overridden_data_root_keeps_configuration_and_link_effects_in_the_copy() {
         let deadline = Instant::now() + Duration::from_secs(5);
         while app
             .world()
-            .get::<vmux_tool::ToolOperationFinished>(request)
+            .get::<vmux_tool::OperationFinished>(request)
             .is_none()
         {
             app.update();
             assert!(Instant::now() < deadline, "copied operation did not drain");
             std::thread::sleep(Duration::from_millis(1));
         }
-        assert!(app.world().get::<ToolOperationSucceeded>(request).is_some());
+        assert!(app.world().get::<OperationSucceeded>(request).is_some());
         assert!(store.execution.lease().is_some());
         return;
     }
     let directory = tempfile::tempdir().unwrap();
-    let live = ToolStore::current().paths.manifest_path();
+    let live = Store::current().paths.manifest_path();
     let before = std::fs::read(&live).ok();
     let status = std::process::Command::new(std::env::current_exe().unwrap())
         .args([

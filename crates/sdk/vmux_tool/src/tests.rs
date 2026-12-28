@@ -3,7 +3,7 @@ use bevy_ecs::prelude::Entity;
 use vmux_ecs::{AsyncTask, OperationState, TaskOutcome};
 
 use super::*;
-use crate::state::{ToolImportRequest, ToolProvider};
+use crate::state::{ImportRequest, Provider};
 
 struct TaskFixture {
     app: App,
@@ -25,7 +25,7 @@ impl TaskFixture {
         app.update();
         let store = app
             .world_mut()
-            .spawn(ToolStore::new(directory.path(), directory.path()))
+            .spawn(Store::new(directory.path(), directory.path()))
             .id();
         Self {
             app,
@@ -43,8 +43,8 @@ impl TaskFixture {
             .app
             .world_mut()
             .spawn((
-                ToolOperationSpec(ToolImportRequest {
-                    provider: ToolProvider::new("npm"),
+                OperationSpec(ImportRequest {
+                    provider: Provider::new("npm"),
                     value: String::new(),
                 }),
                 ToolStoreTarget::new(self.store),
@@ -65,13 +65,13 @@ impl TaskFixture {
         let provider = self
             .app
             .world_mut()
-            .query::<(Entity, &ToolProviderBinding)>()
+            .query::<(Entity, &ProviderBinding)>()
             .iter(self.app.world())
             .find_map(|(entity, binding)| (binding.index == 2).then_some(entity))
             .unwrap();
         let mut operation = self.app.world_mut().spawn((
-            ToolOperationSpec(ToolImportRequest {
-                provider: ToolProvider::new("npm"),
+            OperationSpec(ImportRequest {
+                provider: Provider::new("npm"),
                 value: path.to_string_lossy().into_owned(),
             }),
             ToolStoreTarget::new(self.store),
@@ -92,12 +92,7 @@ impl TaskFixture {
         std::sync::mpsc::SyncSender<()>,
         std::sync::mpsc::Receiver<()>,
     ) {
-        let store = self
-            .app
-            .world()
-            .get::<ToolStore>(self.store)
-            .unwrap()
-            .clone();
+        let store = self.app.world().get::<Store>(self.store).unwrap().clone();
         let lease = store.execution.lease().unwrap();
         let path = store.paths.manifest_path();
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -119,8 +114,8 @@ impl TaskFixture {
             .app
             .world_mut()
             .spawn((
-                ToolOperationSpec(ToolImportRequest {
-                    provider: ToolProvider::new("npm"),
+                OperationSpec(ImportRequest {
+                    provider: Provider::new("npm"),
                     value: String::new(),
                 }),
                 ToolStoreTarget::new(self.store),
@@ -135,12 +130,7 @@ impl TaskFixture {
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
         loop {
             self.app.update();
-            if self
-                .app
-                .world()
-                .get::<ToolOperationSucceeded>(entity)
-                .is_some()
-            {
+            if self.app.world().get::<OperationSucceeded>(entity).is_some() {
                 return;
             }
             assert!(std::time::Instant::now() < deadline);
@@ -156,7 +146,7 @@ fn canceled_requests_never_start_adapter_writes() {
     std::fs::write(&path, r#"{"dependencies":{"typescript":"^5"}}"#).unwrap();
     let entity = fixture.import(&path, true);
     fixture.settle();
-    let store = fixture.app.world().get::<ToolStore>(fixture.store).unwrap();
+    let store = fixture.app.world().get::<Store>(fixture.store).unwrap();
     assert!(!store.paths.manifest_path().exists());
     assert!(!store.execution.is_busy());
     assert_eq!(
@@ -180,7 +170,7 @@ fn canceled_blocking_writers_keep_the_store_lease_until_they_finish() {
         .entity_mut(first)
         .insert(OperationState::Canceled);
     fixture.settle();
-    let fresh_store = ToolStore::new(fixture._directory.path(), fixture._directory.path());
+    let fresh_store = Store::new(fixture._directory.path(), fixture._directory.path());
     fixture.store = fixture.app.world_mut().spawn(fresh_store).id();
     let second = fixture.import(&path, false);
     fixture.settle();
@@ -191,12 +181,12 @@ fn canceled_blocking_writers_keep_the_store_lease_until_they_finish() {
             .get::<AsyncTask<Result<ImportedNpmManifest, String>>>(second)
             .is_none()
     );
-    let store = fixture.app.world().get::<ToolStore>(fixture.store).unwrap();
+    let store = fixture.app.world().get::<Store>(fixture.store).unwrap();
     assert!(store.execution.is_busy());
     assert!(!store.paths.manifest_path().exists());
     release.send(()).unwrap();
     fixture.finish(second);
-    let store = fixture.app.world().get::<ToolStore>(fixture.store).unwrap();
+    let store = fixture.app.world().get::<Store>(fixture.store).unwrap();
     assert_eq!(
         ToolsManifest::read(&store.paths.manifest_path())
             .unwrap()
@@ -208,13 +198,7 @@ fn canceled_blocking_writers_keep_the_store_lease_until_they_finish() {
         fixture.app.world().get::<OperationState>(first),
         Some(&OperationState::Canceled)
     );
-    assert!(
-        fixture
-            .app
-            .world()
-            .get::<ToolOperationFailed>(first)
-            .is_none()
-    );
+    assert!(fixture.app.world().get::<OperationFailed>(first).is_none());
 }
 
 #[test]
@@ -227,12 +211,12 @@ fn helper_imports_complete_without_operation_state() {
         .world_mut()
         .spawn((
             npm::ImportNpmManifest::new(path),
-            ToolStoreOperation,
+            StoreOperation,
             ToolStoreTarget::new(fixture.store),
         ))
         .id();
     fixture.finish(entity);
-    let store = fixture.app.world().get::<ToolStore>(fixture.store).unwrap();
+    let store = fixture.app.world().get::<Store>(fixture.store).unwrap();
     assert_eq!(
         ToolsManifest::read(&store.paths.manifest_path())
             .unwrap()
@@ -256,18 +240,12 @@ fn canceled_tool_work_cannot_publish_a_late_failure_or_hold_the_store_slot() {
         fixture.app.world().get::<OperationState>(entity),
         Some(&OperationState::Canceled)
     );
+    assert!(fixture.app.world().get::<OperationFailed>(entity).is_none());
     assert!(
         fixture
             .app
             .world()
-            .get::<ToolOperationFailed>(entity)
-            .is_none()
-    );
-    assert!(
-        fixture
-            .app
-            .world()
-            .get::<ToolOperationSucceeded>(entity)
+            .get::<OperationSucceeded>(entity)
             .is_none()
     );
     assert!(fixture.app.world().get::<ToolStoreTarget>(entity).is_none());
@@ -297,13 +275,7 @@ fn losing_the_target_store_cancels_work_before_its_result_is_adopted() {
         fixture.app.world().get::<OperationState>(entity),
         Some(&OperationState::Canceled)
     );
-    assert!(
-        fixture
-            .app
-            .world()
-            .get::<ToolOperationFailed>(entity)
-            .is_none()
-    );
+    assert!(fixture.app.world().get::<OperationFailed>(entity).is_none());
     assert!(fixture.app.world().get::<ToolStoreTarget>(entity).is_none());
     assert!(
         fixture
@@ -468,7 +440,7 @@ fn npm_provider_routes_request_and_updates_the_target_store() {
     let temp = tempfile::tempdir().unwrap();
     let package_json = temp.path().join("package.json");
     std::fs::write(&package_json, r#"{"dependencies":{"typescript":"^5"}}"#).unwrap();
-    let store = ToolStore::new(temp.path(), temp.path());
+    let store = Store::new(temp.path(), temp.path());
     let mut app = App::new();
     app.add_plugins((
         bevy_app::TaskPoolPlugin::default(),
@@ -478,7 +450,7 @@ fn npm_provider_routes_request_and_updates_the_target_store() {
     ));
     app.update();
     let provider = {
-        let mut providers = app.world_mut().query::<(Entity, &ToolProviderBinding)>();
+        let mut providers = app.world_mut().query::<(Entity, &ProviderBinding)>();
         providers
             .iter(app.world())
             .find_map(|(entity, binding)| (binding.index == 2).then_some(entity))
@@ -488,8 +460,8 @@ fn npm_provider_routes_request_and_updates_the_target_store() {
     let operation = app
         .world_mut()
         .spawn((
-            ToolOperationSpec(ToolImportRequest {
-                provider: ToolProvider::new("npm"),
+            OperationSpec(ImportRequest {
+                provider: Provider::new("npm"),
                 value: package_json.to_string_lossy().into_owned(),
             }),
             ToolStoreTarget::new(store_entity),
@@ -500,11 +472,7 @@ fn npm_provider_routes_request_and_updates_the_target_store() {
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
     while std::time::Instant::now() < deadline {
         app.update();
-        if app
-            .world()
-            .get::<ToolOperationSucceeded>(operation)
-            .is_some()
-        {
+        if app.world().get::<OperationSucceeded>(operation).is_some() {
             break;
         }
         std::thread::sleep(std::time::Duration::from_millis(1));
@@ -516,10 +484,8 @@ fn npm_provider_routes_request_and_updates_the_target_store() {
         .expect("NPM import did not complete before the deadline");
     assert_eq!(output.packages(), 1);
     assert_eq!(
-        app.world().get::<ToolOperationSucceeded>(operation),
-        Some(&ToolOperationSucceeded(
-            "imported 1 NPM package(s)".to_string()
-        )),
+        app.world().get::<OperationSucceeded>(operation),
+        Some(&OperationSucceeded("imported 1 NPM package(s)".to_string())),
     );
     assert!(
         app.world()
@@ -541,7 +507,7 @@ fn npm_provider_routes_request_and_updates_the_target_store() {
 #[test]
 fn package_imports_merge_without_removing_existing_desired_state() {
     let temp = tempfile::tempdir().unwrap();
-    let store = ToolStore::new(temp.path(), temp.path());
+    let store = Store::new(temp.path(), temp.path());
     let manifest_path = store.paths.manifest_path();
     let brewfile = temp.path().join("Brewfile");
     let package_json = temp.path().join("package.json");
@@ -569,12 +535,12 @@ fn package_imports_merge_without_removing_existing_desired_state() {
         .world_mut()
         .spawn((
             homebrew::ImportBrewfile::new(brewfile),
-            ToolStoreOperation,
+            StoreOperation,
             ToolStoreTarget::new(source),
         ))
         .id();
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
-    while app.world().get::<ToolOperationFinished>(brew).is_none() {
+    while app.world().get::<OperationFinished>(brew).is_none() {
         app.update();
         assert!(
             std::time::Instant::now() < deadline,
@@ -582,7 +548,7 @@ fn package_imports_merge_without_removing_existing_desired_state() {
         );
         std::thread::sleep(std::time::Duration::from_millis(2));
     }
-    assert!(app.world().get::<ToolOperationFailed>(brew).is_none());
+    assert!(app.world().get::<OperationFailed>(brew).is_none());
     assert_eq!(
         std::fs::read_to_string(store.paths.brewfile_path()).unwrap(),
         "tap \"homebrew/cask-fonts\"\n# retained\nbrew \"ripgrep\", link: false\ncask \"ghostty\"\n"
@@ -592,12 +558,12 @@ fn package_imports_merge_without_removing_existing_desired_state() {
         .world_mut()
         .spawn((
             npm::ImportNpmManifest::new(package_json),
-            ToolStoreOperation,
+            StoreOperation,
             ToolStoreTarget::new(source),
         ))
         .id();
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
-    while app.world().get::<ToolOperationFinished>(npm).is_none() {
+    while app.world().get::<OperationFinished>(npm).is_none() {
         app.update();
         assert!(
             std::time::Instant::now() < deadline,
@@ -605,7 +571,7 @@ fn package_imports_merge_without_removing_existing_desired_state() {
         );
         std::thread::sleep(std::time::Duration::from_millis(2));
     }
-    assert!(app.world().get::<ToolOperationFailed>(npm).is_none());
+    assert!(app.world().get::<OperationFailed>(npm).is_none());
     let loaded = ToolsManifest::read(&manifest_path).unwrap();
     assert_eq!(loaded.packages["npm"], ["eslint", "existing"]);
     assert_eq!(loaded.packages["homebrew-formula"], ["ripgrep"]);

@@ -4,17 +4,16 @@ use vmux_ecs::{EntityTarget, OperationState, PageMetadata, UiEvent};
 
 use crate::presentation::{Context as ToolOperationContext, State as ToolPageState};
 use vmux_tool::state::{
-    ToolAdoptRequest, ToolApplyRequest, ToolForgetRequest, ToolImportRequest, ToolInstallRequest,
-    ToolLinkRequest, ToolOperationKey, ToolOperationNotice, ToolUninstallRequest,
-    ToolUnlinkRequest, ToolUpdateRequest,
+    AdoptRequest, ApplyRequest, ForgetRequest, ImportRequest, InstallRequest, LinkRequest,
+    OperationKey, OperationNotice, UninstallRequest, UnlinkRequest, UpdateRequest,
 };
 use vmux_tool::tool_inventory::{
     PendingToolOperation, Registry as ToolRegistry, Scan, Sequence as OperationRequestSequence,
 };
 use vmux_tool::{
-    ExternalToolOperation, ToolInventoryChanged, ToolOperationCancelSet, ToolOperationFailed,
-    ToolOperationFinished, ToolOperationSpec, ToolOperationSucceeded, ToolProviderBinding,
-    ToolProviderId, ToolProviderTarget, ToolStore, ToolStoreTarget,
+    ExternalToolOperation, InventoryChanged, OperationFailed, OperationFinished, OperationSpec,
+    OperationSucceeded, ProviderBinding, ProviderId, Store, ToolOperationCancelSet,
+    ToolProviderTarget, ToolStoreTarget,
 };
 
 use super::DrainSet;
@@ -23,28 +22,28 @@ pub(super) struct OperationHostPlugin;
 
 impl Plugin for OperationHostPlugin {
     fn build(&self, app: &mut App) {
-        app.add_observer(request::<ToolInstallRequest>)
-            .add_observer(request::<ToolUpdateRequest>)
-            .add_observer(request::<ToolUninstallRequest>)
-            .add_observer(request::<ToolForgetRequest>)
-            .add_observer(request::<ToolAdoptRequest>)
-            .add_observer(request::<ToolLinkRequest>)
-            .add_observer(request::<ToolUnlinkRequest>)
-            .add_observer(request::<ToolApplyRequest>)
-            .add_observer(request::<ToolImportRequest>)
+        app.add_observer(request::<InstallRequest>)
+            .add_observer(request::<UpdateRequest>)
+            .add_observer(request::<UninstallRequest>)
+            .add_observer(request::<ForgetRequest>)
+            .add_observer(request::<AdoptRequest>)
+            .add_observer(request::<LinkRequest>)
+            .add_observer(request::<UnlinkRequest>)
+            .add_observer(request::<ApplyRequest>)
+            .add_observer(request::<ImportRequest>)
             .add_systems(Update, cancel.in_set(ToolOperationCancelSet))
             .add_systems(
                 Update,
                 (
-                    refuse_unsupported::<ToolInstallRequest>,
-                    refuse_unsupported::<ToolUpdateRequest>,
-                    refuse_unsupported::<ToolUninstallRequest>,
-                    refuse_unsupported::<ToolForgetRequest>,
-                    refuse_unsupported::<ToolAdoptRequest>,
-                    refuse_unsupported::<ToolLinkRequest>,
-                    refuse_unsupported::<ToolUnlinkRequest>,
-                    refuse_unsupported::<ToolApplyRequest>,
-                    refuse_unsupported::<ToolImportRequest>,
+                    refuse_unsupported::<InstallRequest>,
+                    refuse_unsupported::<UpdateRequest>,
+                    refuse_unsupported::<UninstallRequest>,
+                    refuse_unsupported::<ForgetRequest>,
+                    refuse_unsupported::<AdoptRequest>,
+                    refuse_unsupported::<LinkRequest>,
+                    refuse_unsupported::<UnlinkRequest>,
+                    refuse_unsupported::<ApplyRequest>,
+                    refuse_unsupported::<ImportRequest>,
                 )
                     .in_set(DrainSet::Refuse),
             )
@@ -60,13 +59,13 @@ impl Plugin for OperationHostPlugin {
 
 fn request<R>(
     trigger: On<UiEvent<R>>,
-    mut registries: Query<(Entity, &ToolStore, &mut OperationRequestSequence), With<ToolRegistry>>,
+    mut registries: Query<(Entity, &Store, &mut OperationRequestSequence), With<ToolRegistry>>,
     mut states: Query<&mut ToolPageState>,
     metadata: Query<&PageMetadata>,
     mut commands: Commands,
 ) where
     R: Clone + Send + Sync + 'static,
-    ToolOperationKey: From<R>,
+    OperationKey: From<R>,
 {
     let target = trigger.event_target();
     let Ok(metadata) = metadata.get(target) else {
@@ -79,7 +78,7 @@ fn request<R>(
         return;
     };
     let request = trigger.event().payload.clone();
-    let operation = ToolOperationKey::from(request.clone());
+    let operation = OperationKey::from(request.clone());
     let operation_id = sequence.0;
     sequence.0 = sequence.0.wrapping_add(1);
     let generation = match states.get_mut(target) {
@@ -120,13 +119,13 @@ fn request<R>(
             registry,
             store: store.clone(),
         },
-        ToolOperationSpec(request),
+        OperationSpec(request),
     ));
 }
 
 fn cancel(
     operations: Query<(Entity, &ToolOperationContext, &OperationState)>,
-    stores: Query<&ToolStore, With<ToolRegistry>>,
+    stores: Query<&Store, With<ToolRegistry>>,
     mut commands: Commands,
 ) {
     for (entity, context, state) in &operations {
@@ -142,12 +141,12 @@ fn cancel(
 fn start(
     pending: Populated<
         (Entity, &ToolOperationContext, &OperationState),
-        (With<PendingToolOperation>, Without<ToolOperationFinished>),
+        (With<PendingToolOperation>, Without<OperationFinished>),
     >,
-    active: Query<&OperationState, With<EntityTarget<ToolStore>>>,
+    active: Query<&OperationState, With<EntityTarget<Store>>>,
     scans: Query<(), With<Scan>>,
-    stores: Query<&ToolStore, With<ToolRegistry>>,
-    providers: Query<(Entity, &ToolProviderId), With<ToolProviderBinding>>,
+    stores: Query<&Store, With<ToolRegistry>>,
+    providers: Query<(Entity, &ProviderId), With<ProviderBinding>>,
     wake: Option<Res<vmux_ecs::JobWake>>,
     mut commands: Commands,
 ) {
@@ -196,16 +195,16 @@ fn refuse_unsupported<R: Clone + Send + Sync + 'static>(
     operations: Populated<
         (
             Entity,
-            &ToolOperationSpec<R>,
+            &OperationSpec<R>,
             &ToolStoreTarget,
             Option<&OperationState>,
         ),
-        (With<ExternalToolOperation>, Without<ToolOperationFinished>),
+        (With<ExternalToolOperation>, Without<OperationFinished>),
     >,
-    stores: Query<(), With<ToolStore>>,
+    stores: Query<(), With<Store>>,
     mut commands: Commands,
 ) where
-    ToolOperationKey: From<R>,
+    OperationKey: From<R>,
 {
     for (entity, request, target, state) in &operations {
         if !state
@@ -213,7 +212,7 @@ fn refuse_unsupported<R: Clone + Send + Sync + 'static>(
         {
             continue;
         }
-        let operation = ToolOperationKey::from(request.0.clone());
+        let operation = OperationKey::from(request.0.clone());
         let message = if stores.contains(vmux_ecs::EntityTargetOps(*target).entity()) {
             format!(
                 "{} does not support this operation",
@@ -225,7 +224,7 @@ fn refuse_unsupported<R: Clone + Send + Sync + 'static>(
         commands
             .entity(entity)
             .remove::<ExternalToolOperation>()
-            .insert((ToolOperationFinished, ToolOperationFailed(message)));
+            .insert((OperationFinished, OperationFailed(message)));
     }
 }
 
@@ -234,14 +233,14 @@ fn drain_succeeded(
         (
             Entity,
             &ToolOperationContext,
-            &ToolOperationSucceeded,
+            &OperationSucceeded,
             Has<vmux_tool::ToolPackagePublished>,
         ),
-        With<ToolOperationFinished>,
+        With<OperationFinished>,
     >,
-    mut registry: Single<(Entity, &ToolStore, &mut ToolRegistry)>,
+    mut registry: Single<(Entity, &Store, &mut ToolRegistry)>,
     mut states: Query<&mut ToolPageState>,
-    mut changed: MessageWriter<ToolInventoryChanged>,
+    mut changed: MessageWriter<InventoryChanged>,
     wake: Option<Res<vmux_ecs::JobWake>>,
     mut commands: Commands,
 ) {
@@ -253,7 +252,7 @@ fn drain_succeeded(
                 *source == operation.registry && captured == &operation.store
             })
         {
-            page.notice = Some(ToolOperationNotice {
+            page.notice = Some(OperationNotice {
                 operation: operation.operation.clone(),
                 success: true,
                 message: completion.0.clone(),
@@ -263,7 +262,7 @@ fn drain_succeeded(
         if !published && operation.registry == registry && &operation.store == store {
             state.dirty = true;
             state.generation = state.generation.wrapping_add(1);
-            changed.write(ToolInventoryChanged(operation.operation.provider.clone()));
+            changed.write(InventoryChanged(operation.operation.provider.clone()));
             if let Some(wake) = wake.as_deref() {
                 wake.0.wake_by_ref();
             }
@@ -273,10 +272,7 @@ fn drain_succeeded(
 }
 
 fn drain_failed(
-    operations: Query<
-        (Entity, &ToolOperationContext, &ToolOperationFailed),
-        With<ToolOperationFinished>,
-    >,
+    operations: Query<(Entity, &ToolOperationContext, &OperationFailed), With<OperationFinished>>,
     mut states: Query<&mut ToolPageState>,
     mut commands: Commands,
 ) {
@@ -287,7 +283,7 @@ fn drain_failed(
                 *source == operation.registry && captured == &operation.store
             })
         {
-            page.notice = Some(ToolOperationNotice {
+            page.notice = Some(OperationNotice {
                 operation: operation.operation.clone(),
                 success: false,
                 message: failure.0.clone(),

@@ -8,9 +8,9 @@ use bevy_ecs::prelude::{
 };
 use vmux_ecs::RegistrationOrder;
 
-use crate::ToolProviderId;
+use crate::ProviderId;
 use crate::state::{
-    ToolCategory, ToolItem, ToolOperationKind, ToolProvider, ToolProviderMetadata, ToolStatus,
+    Category, Item as StateItem, OperationKind, Provider, ProviderMetadata, Status as StateStatus,
     ToolsSnapshot, ToolsView,
 };
 
@@ -32,8 +32,8 @@ pub struct Catalog {
     pub revision: u64,
     pub loaded: bool,
     pub root: String,
-    pub providers: Vec<ToolProviderMetadata>,
-    categories: Vec<ToolProvider>,
+    pub providers: Vec<ProviderMetadata>,
+    categories: Vec<Provider>,
     error: String,
 }
 
@@ -61,17 +61,17 @@ pub struct Icon(pub Option<String>);
 pub struct Detail(pub String);
 
 #[derive(Component)]
-pub struct Status(pub ToolStatus);
+pub struct Status(pub StateStatus);
 
 #[derive(Component)]
 pub struct Managed;
 
 #[derive(Component)]
-pub struct Operations(pub Vec<ToolOperationKind>);
+pub struct Operations(pub Vec<OperationKind>);
 
 pub type ItemData = (
     Entity,
-    &'static ToolProviderId,
+    &'static ProviderId,
     &'static Id,
     &'static Name,
     &'static RegistrationOrder,
@@ -86,7 +86,7 @@ pub type ItemData = (
 
 impl
     From<(
-        &ToolProviderId,
+        &ProviderId,
         &Id,
         &Name,
         &Version,
@@ -95,11 +95,11 @@ impl
         &Status,
         &Operations,
         bool,
-    )> for ToolItem
+    )> for StateItem
 {
     fn from(
         (provider, id, name, version, icon, detail, status, operations, managed): (
-            &ToolProviderId,
+            &ProviderId,
             &Id,
             &Name,
             &Version,
@@ -124,8 +124,8 @@ impl
     }
 }
 
-impl From<(&Catalog, &str, &str, &[(u32, ToolItem)])> for ToolsView {
-    fn from((catalog, route, query, items): (&Catalog, &str, &str, &[(u32, ToolItem)])) -> Self {
+impl From<(&Catalog, &str, &str, &[(u32, StateItem)])> for ToolsView {
+    fn from((catalog, route, query, items): (&Catalog, &str, &str, &[(u32, StateItem)])) -> Self {
         let route = if route.is_empty() {
             catalog
                 .providers
@@ -186,7 +186,7 @@ impl From<(&Catalog, &str, &str, &[(u32, ToolItem)])> for ToolsView {
             }
             entries.sort_by(|left, right| left.0.cmp(&right.0));
             view.visible_count += entries.len() as u32;
-            view.categories.push(ToolCategory {
+            view.categories.push(Category {
                 provider: id.clone(),
                 items: entries.into_iter().map(|(_, item)| item).collect(),
             });
@@ -195,8 +195,8 @@ impl From<(&Catalog, &str, &str, &[(u32, ToolItem)])> for ToolsView {
     }
 }
 
-impl From<(&Catalog, &[(u32, ToolItem)])> for ToolsSnapshot {
-    fn from((catalog, items): (&Catalog, &[(u32, ToolItem)])) -> Self {
+impl From<(&Catalog, &[(u32, StateItem)])> for ToolsSnapshot {
+    fn from((catalog, items): (&Catalog, &[(u32, StateItem)])) -> Self {
         let mut snapshot = Self {
             loaded: catalog.loaded,
             root: catalog.root.clone(),
@@ -204,15 +204,15 @@ impl From<(&Catalog, &[(u32, ToolItem)])> for ToolsSnapshot {
             error: catalog.error.clone(),
             ..Default::default()
         };
-        let mut categories = BTreeMap::<ToolProvider, Vec<(u32, ToolItem)>>::new();
+        let mut categories = BTreeMap::<Provider, Vec<(u32, StateItem)>>::new();
         for (order, item) in items {
             match item.status {
-                ToolStatus::Installed => snapshot.installed += 1,
-                ToolStatus::Outdated => {
+                StateStatus::Installed => snapshot.installed += 1,
+                StateStatus::Outdated => {
                     snapshot.installed += 1;
                     snapshot.updates += 1;
                 }
-                ToolStatus::Conflict => snapshot.conflicts += 1,
+                StateStatus::Conflict => snapshot.conflicts += 1,
                 _ => {}
             }
             categories
@@ -223,7 +223,7 @@ impl From<(&Catalog, &[(u32, ToolItem)])> for ToolsSnapshot {
         for provider in &catalog.categories {
             let mut entries = categories.remove(provider).unwrap_or_default();
             entries.sort_by_key(|(order, _)| *order);
-            snapshot.categories.push(ToolCategory {
+            snapshot.categories.push(Category {
                 provider: provider.clone(),
                 items: entries.into_iter().map(|(_, item)| item).collect(),
             });
@@ -235,7 +235,7 @@ impl From<(&Catalog, &[(u32, ToolItem)])> for ToolsSnapshot {
 fn replace(
     trigger: On<Received>,
     mut catalogs: Query<&mut Catalog>,
-    items: Query<(Entity, &ToolProviderId, &Id, &ChildOf), With<Item>>,
+    items: Query<(Entity, &ProviderId, &Id, &ChildOf), With<Item>>,
     mut commands: Commands,
 ) {
     let event = trigger.event();
@@ -259,7 +259,7 @@ fn replace(
             }
             let fields = (
                 Name::new(item.name.clone()),
-                ToolProviderId(item.provider.clone()),
+                ProviderId(item.provider.clone()),
                 Id(item.id.clone()),
                 RegistrationOrder(order as u32),
                 Version(item.version.clone()),
@@ -306,7 +306,7 @@ fn track(
             With<Item>,
             Or<(
                 Added<Item>,
-                Changed<ToolProviderId>,
+                Changed<ProviderId>,
                 Changed<Id>,
                 Changed<Name>,
                 Changed<RegistrationOrder>,
@@ -364,14 +364,14 @@ mod tests {
                 .app
                 .world_mut()
                 .query_filtered::<ItemData, With<Item>>();
-            let items: Vec<(u32, ToolItem)> = query
+            let items: Vec<(u32, StateItem)> = query
                 .iter(self.app.world())
                 .filter(|row| row.11.parent() == self.root)
                 .map(
                     |(_, p, id, name, order, version, icon, detail, status, ops, managed, _)| {
                         (
                             order.0,
-                            ToolItem::from((
+                            StateItem::from((
                                 p, id, name, version, icon, detail, status, ops, managed,
                             )),
                         )
@@ -382,7 +382,7 @@ mod tests {
             ToolsSnapshot::from((catalog, items.as_slice()))
         }
 
-        fn replace(&mut self, categories: Vec<ToolCategory>) -> ToolsSnapshot {
+        fn replace(&mut self, categories: Vec<Category>) -> ToolsSnapshot {
             self.app.world_mut().trigger(Received {
                 entity: self.root,
                 snapshot: ToolsSnapshot {
@@ -395,11 +395,11 @@ mod tests {
             self.snapshot()
         }
 
-        fn entity(&mut self, provider: &ToolProvider, id: &str) -> Entity {
+        fn entity(&mut self, provider: &Provider, id: &str) -> Entity {
             for (entity, held_provider, held_id) in self
                 .app
                 .world_mut()
-                .query_filtered::<(Entity, &ToolProviderId, &Id), With<Item>>()
+                .query_filtered::<(Entity, &ProviderId, &Id), With<Item>>()
                 .iter(self.app.world())
             {
                 if &held_provider.0 == provider && held_id.0 == id {
@@ -412,36 +412,36 @@ mod tests {
 
     #[test]
     fn refresh_preserves_identity_and_projects_order_status_and_removed_items() {
-        let provider = ToolProvider::new("npm");
-        let other = ToolProvider::new("brew");
-        let first = ToolItem {
+        let provider = Provider::new("npm");
+        let other = Provider::new("brew");
+        let first = StateItem {
             provider: provider.clone(),
             id: "shared".into(),
             name: "First".into(),
             icon: None,
             version: Some("1".into()),
             detail: String::new(),
-            status: ToolStatus::Installed,
+            status: StateStatus::Installed,
             managed: true,
-            operations: vec![ToolOperationKind::Update],
+            operations: vec![OperationKind::Update],
         };
-        let second = ToolItem {
+        let second = StateItem {
             id: "second".into(),
             name: "Second".into(),
             ..first.clone()
         };
-        let external = ToolItem {
+        let external = StateItem {
             provider: other.clone(),
             name: "Other provider".into(),
             ..first.clone()
         };
         let mut fixture = Fixture::new();
         fixture.replace(vec![
-            ToolCategory {
+            Category {
                 provider: provider.clone(),
                 items: vec![first.clone(), second.clone()],
             },
-            ToolCategory {
+            Category {
                 provider: other.clone(),
                 items: vec![external],
             },
@@ -452,14 +452,14 @@ mod tests {
         let mut refreshed = first;
         refreshed.name = "Updated".into();
         refreshed.version = Some("2".into());
-        refreshed.status = ToolStatus::Outdated;
+        refreshed.status = StateStatus::Outdated;
         refreshed.managed = false;
         let reordered = fixture.replace(vec![
-            ToolCategory {
+            Category {
                 provider: provider.clone(),
                 items: vec![second.clone(), refreshed.clone()],
             },
-            ToolCategory {
+            Category {
                 provider: other.clone(),
                 items: Vec::new(),
             },
@@ -471,11 +471,11 @@ mod tests {
         assert_eq!(fixture.entity(&provider, "shared"), original);
         assert_eq!(fixture.entity(&provider, "second"), removed);
         let snapshot = fixture.replace(vec![
-            ToolCategory {
+            Category {
                 provider: provider.clone(),
                 items: vec![refreshed.clone()],
             },
-            ToolCategory {
+            Category {
                 provider: other.clone(),
                 items: Vec::new(),
             },
@@ -492,7 +492,7 @@ mod tests {
             .app
             .world_mut()
             .entity_mut(original)
-            .insert(Status(ToolStatus::Conflict));
+            .insert(Status(StateStatus::Conflict));
         fixture.app.update();
         let updated = fixture.snapshot();
         assert_eq!(updated.installed, 0);

@@ -5,9 +5,9 @@ use bevy_ecs::prelude::*;
 use vmux_ecs::{OperationBundle, OperationRetained};
 use vmux_job::BlockingTaskFailed;
 
-use vmux_tool::ToolInventoryChanged;
+use vmux_tool::InventoryChanged;
 use vmux_tool::io::{ReadFile, ReadFileOutcome, WriteFile, WriteFileOutcome};
-use vmux_tool::state::ToolProvider;
+use vmux_tool::state::Provider;
 
 use super::{ApproveTrust, DeleteEntry, MCP_FILE_LIMIT, MutationOutcome, SaveEntry, Stage};
 use crate::mcp_config::{ConfigFile, ServerOverride, TrustStore};
@@ -471,7 +471,7 @@ fn finish_write(
             With<BlockingTaskFailed<WriteFileOutcome>>,
         )>,
     >,
-    mut changed: MessageWriter<ToolInventoryChanged>,
+    mut changed: MessageWriter<InventoryChanged>,
     mut commands: Commands,
 ) {
     for (job, parent, write, outcome, failed) in &jobs {
@@ -479,7 +479,7 @@ fn finish_write(
         let owner = parent.parent();
         let outcome = match (outcome, failed) {
             (Some(WriteFileOutcome(Ok(()))), _) => {
-                changed.write(ToolInventoryChanged(ToolProvider::new("mcp")));
+                changed.write(InventoryChanged(Provider::new("mcp")));
                 Ok(write.summary.clone())
             }
             (Some(WriteFileOutcome(Err(error))), _) => Err(error.clone()),

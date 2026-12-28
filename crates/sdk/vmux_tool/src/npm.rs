@@ -1,17 +1,16 @@
 use std::fmt;
 use std::path::PathBuf;
 
-use crate::state::ToolImportRequest;
+use crate::state::ImportRequest;
 use bevy_app::{App, Plugin, Startup, Update};
 use bevy_ecs::prelude::*;
 
 use vmux_ecs::OperationState;
 
-use crate::manifest::{ToolStore, ToolsManifest};
+use crate::manifest::{Store, ToolsManifest};
 use crate::{
-    ToolOperationFailed, ToolOperationFinished, ToolOperationRouteSet, ToolOperationSpec,
-    ToolOperationSucceeded, ToolProviderBinding, ToolProviderTarget, ToolStoreOperation,
-    ToolStoreTarget, ToolTaskSet,
+    OperationFailed, OperationFinished, OperationSpec, OperationSucceeded, ProviderBinding,
+    StoreOperation, ToolOperationRouteSet, ToolProviderTarget, ToolStoreTarget, ToolTaskSet,
 };
 
 pub struct NpmToolPlugin;
@@ -37,7 +36,7 @@ pub struct NpmProvider;
 
 fn spawn(mut commands: Commands) {
     let provider = commands
-        .spawn((ToolProviderBinding::new::<crate::Feature>(2), NpmProvider))
+        .spawn((ProviderBinding::new::<crate::Feature>(2), NpmProvider))
         .id();
     commands.entity(provider).insert((
         crate::observation::Handler,
@@ -47,11 +46,7 @@ fn spawn(mut commands: Commands) {
 
 fn route(
     requests: Query<
-        (
-            Entity,
-            &ToolOperationSpec<ToolImportRequest>,
-            &ToolProviderTarget,
-        ),
+        (Entity, &OperationSpec<ImportRequest>, &ToolProviderTarget),
         Added<ToolStoreTarget>,
     >,
     providers: Query<(), With<NpmProvider>>,
@@ -68,21 +63,21 @@ fn route(
         }
         commands
             .entity(entity)
-            .insert((ToolStoreOperation, ImportNpmManifest::new(path)));
+            .insert((StoreOperation, ImportNpmManifest::new(path)));
     }
 }
 
 fn finish(
     operations: Query<
         (Entity, &ImportedNpmManifest),
-        (With<ToolStoreOperation>, Without<ToolOperationFinished>),
+        (With<StoreOperation>, Without<OperationFinished>),
     >,
     mut commands: Commands,
 ) {
     for (entity, output) in &operations {
         commands.entity(entity).insert((
-            ToolOperationFinished,
-            ToolOperationSucceeded(format!("imported {} NPM package(s)", output.packages)),
+            OperationFinished,
+            OperationSucceeded(format!("imported {} NPM package(s)", output.packages)),
         ));
     }
 }
@@ -123,12 +118,12 @@ fn import(
         (
             Entity,
             &ImportNpmManifest,
-            &vmux_ecs::EntityTarget<ToolStore>,
+            &vmux_ecs::EntityTarget<Store>,
             Option<&OperationState>,
         ),
-        (Without<Importing>, Without<ToolOperationFinished>),
+        (Without<Importing>, Without<OperationFinished>),
     >,
-    stores: Query<&ToolStore>,
+    stores: Query<&Store>,
     mut commands: Commands,
 ) {
     for (entity, _, target, state) in &operations {
@@ -139,8 +134,8 @@ fn import(
         }
         let Ok(store) = stores.get(vmux_ecs::EntityTargetOps(*target).entity()) else {
             commands.entity(entity).insert((
-                ToolOperationFinished,
-                ToolOperationFailed("tool store entity is unavailable".into()),
+                OperationFinished,
+                OperationFailed("tool store entity is unavailable".into()),
             ));
             continue;
         };
@@ -158,10 +153,10 @@ fn read(
         (
             Entity,
             &ImportNpmManifest,
-            &ToolStore,
+            &Store,
             &crate::storage::ReadOutcome,
         ),
-        (With<Importing>, Without<ToolOperationFinished>),
+        (With<Importing>, Without<OperationFinished>),
     >,
     mut commands: Commands,
 ) {
@@ -174,17 +169,16 @@ fn read(
             Err(error) => {
                 commands
                     .entity(entity)
-                    .insert((ToolOperationFinished, ToolOperationFailed(error.clone())));
+                    .insert((OperationFinished, OperationFailed(error.clone())));
                 continue;
             }
         };
         let path = match store.paths.expand_user_path(&input.path) {
             Ok(path) => path,
             Err(error) => {
-                commands.entity(entity).insert((
-                    ToolOperationFinished,
-                    ToolOperationFailed(error.to_string()),
-                ));
+                commands
+                    .entity(entity)
+                    .insert((OperationFinished, OperationFailed(error.to_string())));
                 continue;
             }
         };
@@ -202,7 +196,7 @@ fn commit(
             &crate::storage::FileReadOutcome,
             &mut ToolsManifest,
         ),
-        (With<Importing>, Without<ToolOperationFinished>),
+        (With<Importing>, Without<OperationFinished>),
     >,
     mut commands: Commands,
 ) {
@@ -215,24 +209,23 @@ fn commit(
             Err(error) => {
                 commands
                     .entity(entity)
-                    .insert((ToolOperationFinished, ToolOperationFailed(error.clone())));
+                    .insert((OperationFinished, OperationFailed(error.clone())));
                 continue;
             }
         };
         let document = match NpmManifest::parse(source) {
             Ok(document) => document,
             Err(error) => {
-                commands.entity(entity).insert((
-                    ToolOperationFinished,
-                    ToolOperationFailed(error.to_string()),
-                ));
+                commands
+                    .entity(entity)
+                    .insert((OperationFinished, OperationFailed(error.to_string())));
                 continue;
             }
         };
         if document.packages.is_empty() {
             commands.entity(entity).insert((
-                ToolOperationFinished,
-                ToolOperationFailed(format!("no dependencies found in {}", input.path.display())),
+                OperationFinished,
+                OperationFailed(format!("no dependencies found in {}", input.path.display())),
             ));
             continue;
         }
@@ -250,7 +243,7 @@ fn commit(
 fn save(
     operations: Query<
         (Entity, &NpmPlan, &crate::storage::WriteOutcome),
-        (With<Importing>, Without<ToolOperationFinished>),
+        (With<Importing>, Without<OperationFinished>),
     >,
     mut commands: Commands,
 ) {
@@ -267,13 +260,13 @@ fn save(
             Err(error) => {
                 commands
                     .entity(entity)
-                    .insert((ToolOperationFinished, ToolOperationFailed(error.clone())));
+                    .insert((OperationFinished, OperationFailed(error.clone())));
             }
         }
         commands.entity(entity).remove::<(
             Importing,
             NpmPlan,
-            ToolStore,
+            Store,
             ToolsManifest,
             crate::storage::StoreLease,
             vmux_ecs::OperationRetained,
@@ -286,7 +279,7 @@ fn drain(
         Entity,
         (
             With<Importing>,
-            With<ToolOperationFinished>,
+            With<OperationFinished>,
             Without<crate::storage::ReadSpec>,
             Without<crate::storage::WriteSpec>,
             Without<crate::storage::PendingFileRead>,
@@ -298,7 +291,7 @@ fn drain(
         commands.entity(entity).remove::<(
             Importing,
             NpmPlan,
-            ToolStore,
+            Store,
             ToolsManifest,
             crate::storage::StoreLease,
             vmux_ecs::OperationRetained,

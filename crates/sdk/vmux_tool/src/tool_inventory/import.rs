@@ -8,7 +8,7 @@ use super::{
 };
 use crate::state::ToolsSnapshot;
 use crate::storage::{ReadSpec, WriteOutcome, WriteSpec};
-use crate::{ToolProviderId, ToolStore, ToolsManifest};
+use crate::{ProviderId, Store, ToolsManifest};
 
 pub(super) struct ImportPlugin;
 
@@ -29,10 +29,10 @@ fn route(
     requests: Query<
         (
             Entity,
-            &crate::ToolOperationSpec<crate::state::ToolImportRequest>,
-            &EntityTarget<ToolProviderId>,
+            &crate::OperationSpec<crate::state::ImportRequest>,
+            &EntityTarget<ProviderId>,
         ),
-        Added<EntityTarget<ToolStore>>,
+        Added<EntityTarget<Store>>,
     >,
     providers: Query<
         (),
@@ -49,7 +49,7 @@ fn route(
         {
             commands
                 .entity(entity)
-                .insert((crate::ToolStoreOperation, PendingImport))
+                .insert((crate::StoreOperation, PendingImport))
                 .remove::<crate::ExternalToolOperation>();
         }
     }
@@ -59,19 +59,19 @@ fn start(
     requests: Query<
         (
             Entity,
-            Option<&EntityTarget<ToolStore>>,
-            Option<&EntityTarget<ToolProviderId>>,
+            Option<&EntityTarget<Store>>,
+            Option<&EntityTarget<ProviderId>>,
             &OperationState,
         ),
         (
             With<PendingImport>,
             Without<ImportWaiting>,
-            Without<crate::ToolOperationFinished>,
+            Without<crate::OperationFinished>,
         ),
     >,
-    stores: Query<&ToolStore>,
+    stores: Query<&Store>,
     providers: Query<
-        &ToolProviderId,
+        &ProviderId,
         (
             With<crate::observation::Handler>,
             With<crate::observation::PackageProvider>,
@@ -104,8 +104,8 @@ fn start(
             commands
                 .entity(requester)
                 .insert((
-                    crate::ToolOperationFailed("tool import owner is unavailable".into()),
-                    crate::ToolOperationFinished,
+                    crate::OperationFailed("tool import owner is unavailable".into()),
+                    crate::OperationFinished,
                 ))
                 .remove::<PendingImport>();
             continue;
@@ -142,7 +142,7 @@ fn start(
         commands.spawn((
             Name::new("Observe installed tools"),
             ChildOf(scan),
-            EntityTarget::<ToolProviderId>::new(provider_entity),
+            EntityTarget::<ProviderId>::new(provider_entity),
             ScanProvider { id: id.0.clone() },
         ));
         commands.entity(requester).insert((
@@ -158,7 +158,7 @@ fn retire(
         (
             Entity,
             &ImportSink,
-            &ToolStore,
+            &Store,
             Option<&OperationTarget>,
             &mut OperationState,
         ),
@@ -185,7 +185,7 @@ fn commit(
             &Manifest,
             &OperationState,
             Option<&OperationTarget>,
-            &ToolStore,
+            &Store,
             &ScanSnapshot,
         ),
         (
@@ -253,7 +253,7 @@ fn drain(
     scans: Query<(
         Entity,
         &ImportSink,
-        &ToolStore,
+        &Store,
         Option<&OperationTarget>,
         &OperationState,
         Option<&Manifest>,
@@ -266,8 +266,8 @@ fn drain(
     native: Query<&OperationTarget>,
     owners: Query<&EntityTarget<crate::observation::Observation>>,
     witness: ImportWitness,
-    mut registry: Query<(&mut Registry, &ToolStore, &mut ToolsManifest)>,
-    mut changed: MessageWriter<crate::ToolInventoryChanged>,
+    mut registry: Query<(&mut Registry, &Store, &mut ToolsManifest)>,
+    mut changed: MessageWriter<crate::InventoryChanged>,
     mut commands: Commands,
 ) {
     for (entity, sink, store, target, state, manifest, outcome, rejection, reading, writing) in
@@ -327,15 +327,15 @@ fn drain(
                 Ok(message) => {
                     requester.insert((
                         crate::package::Published,
-                        crate::ToolOperationSucceeded(message),
+                        crate::OperationSucceeded(message),
                     ));
-                    changed.write(crate::ToolInventoryChanged(sink.id.clone()));
+                    changed.write(crate::InventoryChanged(sink.id.clone()));
                 }
                 Err(error) => {
-                    requester.insert(crate::ToolOperationFailed(error));
+                    requester.insert(crate::OperationFailed(error));
                 }
             }
-            requester.insert(crate::ToolOperationFinished);
+            requester.insert(crate::OperationFinished);
         }
         commands.entity(entity).despawn();
     }

@@ -13,7 +13,7 @@ use vmux_profile::McpCredentials;
 use vmux_transport::ServiceRequest;
 
 use vmux_tool::{
-    AddedTool, ConnectorAccess, ToolDispatchSet, ToolInputPlugin, ToolQuery, ToolQueryMessage,
+    AddedTool, ConnectorAccess, QueryCall, QueryMessage, ToolDispatchSet, ToolInputPlugin,
     ToolQueryPlugin, ToolQueryRouteSet,
 };
 
@@ -83,7 +83,7 @@ fn tools(
                     connector: input.connector.clone(),
                 }))
             });
-        commands.entity(entity).insert(ToolQuery(request));
+        commands.entity(entity).insert(QueryCall(request));
     }
 }
 
@@ -110,7 +110,7 @@ fn call(
                     arguments: JsonValue::from(input.arguments.clone()),
                 }))
             });
-        commands.entity(entity).insert(ToolQuery(request));
+        commands.entity(entity).insert(QueryCall(request));
     }
 }
 
@@ -121,7 +121,7 @@ struct RequestTask {
 }
 
 fn list(
-    mut requests: PopulatedMessageReader<ToolQueryMessage<AgentConnectorTools>>,
+    mut requests: PopulatedMessageReader<QueryMessage<AgentConnectorTools>>,
     contexts: Query<(&ProcessId, &ConnectorAccess)>,
     credentials: Query<&McpCredentials>,
     proxy: Option<Res<bevy_winit::EventLoopProxyWrapper>>,
@@ -188,7 +188,7 @@ fn list(
 }
 
 fn invoke(
-    mut requests: PopulatedMessageReader<ToolQueryMessage<AgentConnectorCall>>,
+    mut requests: PopulatedMessageReader<QueryMessage<AgentConnectorCall>>,
     contexts: Query<(&ProcessId, &ConnectorAccess)>,
     credentials: Query<&McpCredentials>,
     proxy: Option<Res<bevy_winit::EventLoopProxyWrapper>>,
@@ -287,7 +287,7 @@ mod tests {
         app.world_mut()
             .spawn((anchor, ConnectorAccess(vec!["linear".into()])));
         for id in [None, Some("github".to_string())] {
-            app.world_mut().write_message(vmux_tool::ToolQueryRequest {
+            app.world_mut().write_message(vmux_tool::QueryRequest {
                 request_id: AgentRequestId::new(),
                 query: AgentRequest::try_from(AgentPayload(&AgentConnectorTools {
                     anchor,

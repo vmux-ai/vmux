@@ -9,7 +9,7 @@ use vmux_ecs::{IoTask, TaskError};
 use super::io::{Brewfile, BrewfileMerge, BrewfileWritten, ManifestWritten, Paths, StorageIo};
 use super::migration::{MigrationOutcome, PendingMigration};
 use super::{
-    AcquiredLease, Failure, Idle, RetainedHere, StoreLease, ToolStore, ToolsManifest, Writing,
+    AcquiredLease, Failure, Idle, RetainedHere, Store, StoreLease, ToolsManifest, Writing,
 };
 
 pub(super) struct WritePlugin;
@@ -104,7 +104,7 @@ fn cancel(
 
 fn begin(
     requests: Query<
-        (Entity, &ToolStore, Has<vmux_ecs::OperationRetained>),
+        (Entity, &Store, Has<vmux_ecs::OperationRetained>),
         (With<WriteSpec>, Without<Active>, Without<super::ReadSpec>),
     >,
     mut commands: Commands,
@@ -132,7 +132,7 @@ fn lease(
     requests: Query<
         (
             Entity,
-            Option<&ToolStore>,
+            Option<&Store>,
             Option<&StoreLease>,
             Option<&TaskError<StoreLease>>,
         ),

@@ -6,12 +6,9 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use vmux_ecs::OperationState;
 use vmux_profile::ActiveProfileQuery;
-use vmux_tool::state::{
-    ToolInstallRequest, ToolOperationKey, ToolUninstallRequest, ToolUpdateRequest,
-};
+use vmux_tool::state::{InstallRequest, OperationKey, UninstallRequest, UpdateRequest};
 use vmux_tool::{
-    ToolOperationFinished, ToolOperationSpec, ToolProviderId, ToolProviderTarget, ToolStore,
-    ToolStoreTarget,
+    OperationFinished, OperationSpec, ProviderId, Store, ToolProviderTarget, ToolStoreTarget,
 };
 
 use super::registry::{Catalog, CatalogSource, RegistryAgent};
@@ -35,9 +32,9 @@ impl Plugin for AcpToolPlugin {
                 Update,
                 (
                     (
-                        cancel::<ToolInstallRequest>,
-                        cancel::<ToolUpdateRequest>,
-                        cancel::<ToolUninstallRequest>,
+                        cancel::<InstallRequest>,
+                        cancel::<UpdateRequest>,
+                        cancel::<UninstallRequest>,
                     )
                         .in_set(vmux_ecs::ToolOperationSet::Cancel),
                     cancel_configuration.in_set(vmux_ecs::ToolOperationSet::Cancel),
@@ -61,7 +58,7 @@ struct Accepted<R: Send + Sync + 'static>(PhantomData<R>);
 #[derive(Component)]
 struct Selection {
     store_entity: Entity,
-    store: ToolStore,
+    store: Store,
     provider: Entity,
     profile: Entity,
     agents: PathBuf,
@@ -90,8 +87,8 @@ struct Done;
 #[derive(SystemParam)]
 struct Context<'w, 's> {
     profiles: Query<'w, 's, ActiveProfileQuery>,
-    stores: Query<'w, 's, &'static ToolStore>,
-    providers: Query<'w, 's, &'static ToolProviderId>,
+    stores: Query<'w, 's, &'static Store>,
+    providers: Query<'w, 's, &'static ProviderId>,
     catalogs: Query<'w, 's, (Entity, &'static Catalog, &'static CatalogSource)>,
     policy: Query<'w, 's, &'static crate::policy::AcpRegistryPolicy>,
     agents: Query<'w, 's, (&'static RegistryAgent, &'static ChildOf)>,
@@ -163,7 +160,7 @@ fn cancel<R: Clone + Send + Sync + 'static>(
     mut operations: Query<
         (
             &Selection,
-            Option<&ToolOperationSpec<R>>,
+            Option<&OperationSpec<R>>,
             Option<&ToolStoreTarget>,
             Option<&ToolProviderTarget>,
             &mut OperationState,
@@ -175,11 +172,11 @@ fn cancel<R: Clone + Send + Sync + 'static>(
     context: Context,
     mut commands: Commands,
 ) where
-    ToolOperationKey: From<R>,
+    OperationKey: From<R>,
 {
     for (selection, request, store, provider, mut state, preparation, removal) in &mut operations {
         let valid_request = request.is_some_and(|request| {
-            let key = ToolOperationKey::from(request.0.clone());
+            let key = OperationKey::from(request.0.clone());
             key.item_id.trim() == selection.id && key.provider.id() == "acp"
         });
         if !context.accepts(selection, store, provider) || !valid_request {
@@ -198,7 +195,7 @@ fn cancel<R: Clone + Send + Sync + 'static>(
 
 fn cancel_configuration(
     configurations: Populated<(Entity, &ConfigurationFor, &OperationState)>,
-    owners: Query<(&Configuration, &OperationState, Has<ToolOperationFinished>), With<Selection>>,
+    owners: Query<(&Configuration, &OperationState, Has<OperationFinished>), With<Selection>>,
     mut commands: Commands,
 ) {
     for (entity, owner, state) in &configurations {

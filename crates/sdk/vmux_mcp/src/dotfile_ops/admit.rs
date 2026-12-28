@@ -15,8 +15,8 @@ use crate::dotfiles::{
 };
 use vmux_tool::storage::{ReadOutcome, ReadSpec, StoreLease};
 use vmux_tool::{
-    ExternalToolOperation, ToolOperationFailed, ToolOperationFinished, ToolStore,
-    ToolStoreOperation, ToolStoreTarget,
+    ExternalToolOperation, OperationFailed, OperationFinished, Store, StoreOperation,
+    ToolStoreTarget,
 };
 
 pub(super) struct AdmitPlugin;
@@ -55,13 +55,13 @@ impl Plugin for AdmitPlugin {
     }
 }
 
-type PendingRequestFilter<R> = (Without<Accepted<R>>, Without<ToolOperationFinished>);
+type PendingRequestFilter<R> = (Without<Accepted<R>>, Without<OperationFinished>);
 
 type ActiveWorkData<C = ()> = (
     Entity,
     &'static Work,
     C,
-    &'static ToolStore,
+    &'static Store,
     &'static OperationState,
     Has<Saving>,
     Has<Rollback>,
@@ -88,7 +88,7 @@ impl<R: Component, B: Bundle> Command for AdmitDotfile<R, B> {
             return;
         }
         let target = entity_ref.get::<ToolStoreTarget>().copied();
-        let direct = entity_ref.get::<ToolStore>().cloned();
+        let direct = entity_ref.get::<Store>().cloned();
         let retained = entity_ref.contains::<OperationRetained>();
         let shared = entity_ref
             .get::<SharedReadLease>()
@@ -96,14 +96,14 @@ impl<R: Component, B: Bundle> Command for AdmitDotfile<R, B> {
             .map(|(shared, lease)| (shared.store.clone(), lease.clone()));
         let store = match target {
             Some(target) => world
-                .get::<ToolStore>(vmux_ecs::EntityTargetOps(target).entity())
+                .get::<Store>(vmux_ecs::EntityTargetOps(target).entity())
                 .cloned(),
             None => direct,
         };
         let Some(store) = store else {
             world.entity_mut(self.entity).insert((
-                ToolOperationFailed("tool store is unavailable".into()),
-                ToolOperationFinished,
+                OperationFailed("tool store is unavailable".into()),
+                OperationFinished,
             ));
             return;
         };
@@ -113,10 +113,8 @@ impl<R: Component, B: Bundle> Command for AdmitDotfile<R, B> {
                 || !store.execution.owns_lease(&lease._lease))
         {
             world.entity_mut(self.entity).insert((
-                ToolOperationFailed(
-                    "dotfile read lease does not match the accepted request".into(),
-                ),
-                ToolOperationFinished,
+                OperationFailed("dotfile read lease does not match the accepted request".into()),
+                OperationFinished,
             ));
             return;
         }
@@ -125,7 +123,7 @@ impl<R: Component, B: Bundle> Command for AdmitDotfile<R, B> {
             Err(error) => {
                 world
                     .entity_mut(self.entity)
-                    .insert((ToolOperationFailed(error), ToolOperationFinished));
+                    .insert((OperationFailed(error), OperationFinished));
                 return;
             }
         };
@@ -152,7 +150,7 @@ impl<R: Component, B: Bundle> Command for AdmitDotfile<R, B> {
             .entity_mut(self.entity)
             .insert((
                 Accepted::<R>(PhantomData),
-                ToolStoreOperation,
+                StoreOperation,
                 OperationRetained,
             ))
             .remove::<ExternalToolOperation>();
@@ -163,7 +161,7 @@ struct CancelDotfile {
     entity: Entity,
     requester: Entity,
     expected_store: Option<Entity>,
-    store: ToolStore,
+    store: Store,
     request_matches: bool,
     saving: bool,
 }
@@ -180,11 +178,11 @@ impl Command for CancelDotfile {
                     Some(expected) => {
                         source.get::<ToolStoreTarget>().is_some_and(|target| {
                             vmux_ecs::EntityTargetOps(*target).entity() == expected
-                        }) && world.get::<ToolStore>(expected) == Some(&self.store)
+                        }) && world.get::<Store>(expected) == Some(&self.store)
                     }
                     None => {
                         source.get::<ToolStoreTarget>().is_none()
-                            && source.get::<ToolStore>() == Some(&self.store)
+                            && source.get::<Store>() == Some(&self.store)
                     }
                 }
             });
@@ -444,13 +442,7 @@ fn cancel_adopt(
 
 fn begin(
     work: Query<
-        (
-            Entity,
-            &Work,
-            &ToolStore,
-            &OperationState,
-            Option<&StoreLease>,
-        ),
+        (Entity, &Work, &Store, &OperationState, Option<&StoreLease>),
         (Without<Loading>, Without<Loaded>, Without<Failure>),
     >,
     wake: Option<Res<vmux_ecs::JobWake>>,

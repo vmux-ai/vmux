@@ -9,8 +9,8 @@ use vmux_ecs::ToolCallSet;
 use vmux_ecs::cli::{CliInvocation, CliToolSet};
 use vmux_feature::manifest::FeaturePlugin;
 use vmux_tool::{
-    AddedTool, CliRenderedOutput, CliToolCall, CliToolCompleted, CompletedCliTool, ToolCommand,
-    ToolInputPlugin, ToolQuery, ToolQueryMessage, ToolQueryPlugin,
+    AddedTool, CliRenderedOutput, CliToolCall, CliToolCompleted, CommandCall, CompletedCliTool,
+    QueryCall, QueryMessage, ToolInputPlugin, ToolQueryPlugin,
 };
 use vmux_transport::ServiceRequest;
 
@@ -46,7 +46,7 @@ impl Plugin for SettingToolPlugin {
 }
 
 fn answer_settings_queries(
-    mut queries: PopulatedMessageReader<ToolQueryMessage<AgentGetSettings>>,
+    mut queries: PopulatedMessageReader<QueryMessage<AgentGetSettings>>,
     documents: Query<&crate::SettingsDocument>,
 ) -> Vec<(AgentRequestId, Result<String, String>)> {
     let mut replies = Vec::new();
@@ -123,7 +123,7 @@ fn apply_queries(
     mut commands: Commands,
 ) {
     for (entity, query) in outcomes {
-        commands.entity(entity).insert(ToolQuery(query));
+        commands.entity(entity).insert(QueryCall(query));
     }
 }
 
@@ -132,7 +132,7 @@ fn apply_invocations(
     mut commands: Commands,
 ) {
     for (entity, command) in outcomes {
-        commands.entity(entity).insert(ToolCommand(command));
+        commands.entity(entity).insert(CommandCall(command));
     }
 }
 

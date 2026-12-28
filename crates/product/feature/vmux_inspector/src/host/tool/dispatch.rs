@@ -9,7 +9,7 @@ use vmux_inspect::{
     InspectRuntimesRequest, InspectSnapshotCaptureRequest, InspectSnapshotsListRequest,
     InspectTraceControlRequest, InspectTraceQueryRequest, InspectWorldRequest,
 };
-use vmux_tool::{AddedTool, ToolInputPlugin, ToolQuery, ToolQueryMessage, ToolQueryPlugin};
+use vmux_tool::{AddedTool, QueryCall, QueryMessage, ToolInputPlugin, ToolQueryPlugin};
 use vmux_transport::ServiceRequest;
 
 use super::super::InspectCorrelationSeq;
@@ -162,7 +162,7 @@ fn runtimes(mut commands: Commands, calls: Populated<Entity, AddedTool<InspectRu
     for entity in &calls {
         commands
             .entity(entity)
-            .insert(ToolQuery(AgentRequest::try_from(AgentPayload(
+            .insert(QueryCall(AgentRequest::try_from(AgentPayload(
                 &AgentInspectRuntimes,
             ))));
     }
@@ -172,7 +172,7 @@ fn graph(mut commands: Commands, calls: Populated<Entity, AddedTool<InspectGraph
     for entity in &calls {
         commands
             .entity(entity)
-            .insert(ToolQuery(AgentRequest::try_from(AgentPayload(
+            .insert(QueryCall(AgentRequest::try_from(AgentPayload(
                 &AgentInspectGraph,
             ))));
     }
@@ -185,7 +185,7 @@ fn world(
     for (entity, args) in &calls {
         commands
             .entity(entity)
-            .insert(ToolQuery(AgentRequest::try_from(AgentPayload(
+            .insert(QueryCall(AgentRequest::try_from(AgentPayload(
                 &AgentInspectWorld {
                     search: args.search.clone().unwrap_or_default(),
                     component: args.component.clone(),
@@ -204,7 +204,7 @@ fn entity(
     for (entity, args) in &calls {
         commands
             .entity(entity)
-            .insert(ToolQuery(AgentRequest::try_from(AgentPayload(
+            .insert(QueryCall(AgentRequest::try_from(AgentPayload(
                 &AgentInspectEntity {
                     entity: args.entity,
                     resource: args.resource.clone(),
@@ -220,7 +220,7 @@ fn snapshot(
     for (entity, args) in &calls {
         commands
             .entity(entity)
-            .insert(ToolQuery(AgentRequest::try_from(AgentPayload(
+            .insert(QueryCall(AgentRequest::try_from(AgentPayload(
                 &AgentInspectSnapshot {
                     capture: args.capture.unwrap_or(false),
                     label: args.label.clone(),
@@ -236,7 +236,7 @@ fn diff(
     for (entity, args) in &calls {
         commands
             .entity(entity)
-            .insert(ToolQuery(AgentRequest::try_from(AgentPayload(
+            .insert(QueryCall(AgentRequest::try_from(AgentPayload(
                 &AgentInspectDiff {
                     before: args.before.clone(),
                     after: args.after.clone(),
@@ -252,7 +252,7 @@ fn trace(
     for (entity, args) in &calls {
         commands
             .entity(entity)
-            .insert(ToolQuery(AgentRequest::try_from(AgentPayload(
+            .insert(QueryCall(AgentRequest::try_from(AgentPayload(
                 &AgentInspectTrace {
                     recording: args.recording,
                     clear: args.clear.unwrap_or(false),
@@ -268,7 +268,7 @@ fn trace(
 }
 
 fn route_runtimes_query(
-    mut requests: PopulatedMessageReader<ToolQueryMessage<AgentInspectRuntimes>>,
+    mut requests: PopulatedMessageReader<QueryMessage<AgentInspectRuntimes>>,
     mut seq: ResMut<InspectCorrelationSeq>,
     mut commands: Commands,
     mut runtimes: MessageWriter<InspectRuntimesRequest>,
@@ -285,7 +285,7 @@ fn route_runtimes_query(
 }
 
 fn route_graph_query(
-    mut requests: PopulatedMessageReader<ToolQueryMessage<AgentInspectGraph>>,
+    mut requests: PopulatedMessageReader<QueryMessage<AgentInspectGraph>>,
     mut seq: ResMut<InspectCorrelationSeq>,
     mut commands: Commands,
     mut graphs: MessageWriter<InspectGraphRequest>,
@@ -302,7 +302,7 @@ fn route_graph_query(
 }
 
 fn route_world_query(
-    mut requests: PopulatedMessageReader<ToolQueryMessage<AgentInspectWorld>>,
+    mut requests: PopulatedMessageReader<QueryMessage<AgentInspectWorld>>,
     mut seq: ResMut<InspectCorrelationSeq>,
     mut commands: Commands,
     mut worlds: MessageWriter<InspectWorldRequest>,
@@ -328,7 +328,7 @@ fn route_world_query(
 }
 
 fn route_entity_query(
-    mut requests: PopulatedMessageReader<ToolQueryMessage<AgentInspectEntity>>,
+    mut requests: PopulatedMessageReader<QueryMessage<AgentInspectEntity>>,
     mut seq: ResMut<InspectCorrelationSeq>,
     mut commands: Commands,
     mut entities: MessageWriter<InspectEntityRequest>,
@@ -370,7 +370,7 @@ fn route_entity_query(
 }
 
 fn route_snapshot_query(
-    mut requests: PopulatedMessageReader<ToolQueryMessage<AgentInspectSnapshot>>,
+    mut requests: PopulatedMessageReader<QueryMessage<AgentInspectSnapshot>>,
     mut seq: ResMut<InspectCorrelationSeq>,
     mut commands: Commands,
     mut captures: MessageWriter<InspectSnapshotCaptureRequest>,
@@ -395,7 +395,7 @@ fn route_snapshot_query(
 }
 
 fn route_diff_query(
-    mut requests: PopulatedMessageReader<ToolQueryMessage<AgentInspectDiff>>,
+    mut requests: PopulatedMessageReader<QueryMessage<AgentInspectDiff>>,
     mut seq: ResMut<InspectCorrelationSeq>,
     mut commands: Commands,
     mut diffs: MessageWriter<InspectDiffPrepareRequest>,
@@ -417,7 +417,7 @@ fn route_diff_query(
 }
 
 fn route_trace_query(
-    mut requests: PopulatedMessageReader<ToolQueryMessage<AgentInspectTrace>>,
+    mut requests: PopulatedMessageReader<QueryMessage<AgentInspectTrace>>,
     mut seq: ResMut<InspectCorrelationSeq>,
     mut commands: Commands,
     mut trace_controls: MessageWriter<InspectTraceControlRequest>,

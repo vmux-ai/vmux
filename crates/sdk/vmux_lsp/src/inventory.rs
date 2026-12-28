@@ -8,7 +8,7 @@ use vmux_ecs::{
 };
 use vmux_job::BlockingTaskFailed;
 use vmux_profile::ActiveProfileQuery;
-use vmux_tool::ToolProviderId;
+use vmux_tool::ProviderId;
 use vmux_tool::io::{
     FindExecutable, FindExecutableOutcome, ReadDirectory, ReadDirectoryOutcome, ReadFile,
     ReadFileOutcome,
@@ -16,7 +16,7 @@ use vmux_tool::io::{
 use vmux_tool::observation::{
     Accepted, Finished, Observation, ObserveProviderRequest, ObservedPackage, ObservedTool,
 };
-use vmux_tool::state::ToolStatus;
+use vmux_tool::state::Status;
 
 use super::catalog::Package;
 use super::catalog_runtime::{Catalog, RefreshRequest};
@@ -69,7 +69,7 @@ struct ExecutableFound(bool);
 
 fn observe(
     trigger: On<ObserveProviderRequest>,
-    providers: Query<&ToolProviderId>,
+    providers: Query<&ProviderId>,
     observations: Query<&OperationState, With<Observation>>,
     catalogs: Query<&Catalog>,
     profiles: Query<ActiveProfileQuery>,
@@ -359,9 +359,9 @@ fn publish_receipts(
                 .and_then(|source| source.version);
             let status =
                 if receipt.version.is_some() && latest.is_some() && receipt.version != latest {
-                    ToolStatus::Outdated
+                    Status::Outdated
                 } else {
-                    ToolStatus::Installed
+                    Status::Installed
                 };
             let detail = package
                 .map(|package| package.description.clone())
@@ -445,9 +445,9 @@ fn publish(
                 package.description.clone()
             };
             let status = if on_path {
-                ToolStatus::Installed
+                Status::Installed
             } else {
-                ToolStatus::Available
+                Status::Available
             };
             commands.spawn((
                 ObservedPackage::new(
@@ -621,7 +621,7 @@ mod tests {
                 .spawn(vmux_profile::ProfileDirectories(paths));
             let provider = app
                 .world_mut()
-                .spawn(ToolProviderId(vmux_tool::state::ToolProvider::new("lsp")))
+                .spawn(ProviderId(vmux_tool::state::Provider::new("lsp")))
                 .id();
             Self {
                 app,
@@ -661,7 +661,7 @@ mod tests {
         fn items(
             &mut self,
             observation: Entity,
-        ) -> std::collections::BTreeMap<String, (ToolStatus, Option<String>)> {
+        ) -> std::collections::BTreeMap<String, (Status, Option<String>)> {
             let mut items = std::collections::BTreeMap::new();
             for (parent, id, status, version) in self
                 .app
@@ -689,12 +689,12 @@ mod tests {
             fixture.app.update();
             let observation = fixture.observe();
             let items = fixture.items(observation);
-            assert_eq!(items["github-tool"].0, ToolStatus::Available);
+            assert_eq!(items["github-tool"].0, Status::Available);
             assert_eq!(items.contains_key("npm-tool"), npm);
             assert!(!items.contains_key("unknown-tool"));
             assert_eq!(
                 items["installed-tool"],
-                (ToolStatus::Outdated, Some("1".into()))
+                (Status::Outdated, Some("1".into()))
             );
         }
     }
@@ -737,7 +737,7 @@ mod tests {
         let observation = fixture.observe();
         assert_eq!(
             fixture.items(observation)["installed-tool"].0,
-            ToolStatus::Outdated
+            Status::Outdated
         );
         fixture
             .app
@@ -776,7 +776,7 @@ mod tests {
         let observation = fixture.observe();
         assert_eq!(
             fixture.items(observation)["installed-tool"].0,
-            ToolStatus::Installed
+            Status::Installed
         );
     }
 }

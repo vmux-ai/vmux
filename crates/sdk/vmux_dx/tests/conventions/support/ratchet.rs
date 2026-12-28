@@ -256,8 +256,14 @@ fn renamed_entry_key(entry: &str, renames: &BTreeMap<String, String>) -> Option<
 }
 
 pub(crate) fn restored_sdk_domain_prefix_key(entry: &str) -> Option<String> {
-    let (path, type_name) = entry.split_once('|')?;
-    if type_name.is_empty() || type_name.contains('|') {
+    let (path, sep, type_name) = if let Some((path, type_name)) = entry.split_once('|') {
+        (path, "|", type_name)
+    } else if let Some((path, type_name)) = entry.split_once("::") {
+        (path, "::", type_name)
+    } else {
+        return None;
+    };
+    if type_name.is_empty() || type_name.contains('|') || type_name.contains("::") {
         return None;
     }
     let after_sdk = path.strip_prefix("crates/sdk/vmux_")?;
@@ -276,7 +282,7 @@ pub(crate) fn restored_sdk_domain_prefix_key(entry: &str) -> Option<String> {
     if prefix.is_empty() {
         return None;
     }
-    Some(format!("{path}|{prefix}{type_name}"))
+    Some(format!("{path}{sep}{prefix}{type_name}"))
 }
 
 fn lookup_base_count_with_promotion(

@@ -9,7 +9,7 @@ use vmux_ecs::cli::{CliInvocation, CliOutcome, CliToolSet};
 use vmux_ecs::{ProcessAnchor, ToolCallSet};
 use vmux_feature::manifest::FeaturePlugin;
 use vmux_tool::{
-    AddedTool, CliRenderedOutput, CliToolCall, CompletedCliTool, ToolCommand, ToolInputPlugin,
+    AddedTool, CliRenderedOutput, CliToolCall, CommandCall, CompletedCliTool, ToolInputPlugin,
 };
 
 use crate::cli_commands::BrowserOpen;
@@ -181,7 +181,7 @@ fn navigate(
                     .map(str::to_string),
             }))
         };
-        commands.entity(entity).insert(ToolCommand(command));
+        commands.entity(entity).insert(CommandCall(command));
     }
 }
 
@@ -192,7 +192,7 @@ fn go_back(
     for (entity, args) in &requests {
         commands
             .entity(entity)
-            .insert(ToolCommand(AgentRequest::try_from(AgentPayload(
+            .insert(CommandCall(AgentRequest::try_from(AgentPayload(
                 &AgentBrowserGoBack {
                     pane: args
                         .target
@@ -212,7 +212,7 @@ fn go_forward(
     for (entity, args) in &requests {
         commands
             .entity(entity)
-            .insert(ToolCommand(AgentRequest::try_from(AgentPayload(
+            .insert(CommandCall(AgentRequest::try_from(AgentPayload(
                 &AgentBrowserGoForward {
                     pane: args
                         .target
@@ -238,7 +238,7 @@ fn history_search(
                 limit: args.limit.unwrap_or(20).min(100),
             }))
         };
-        commands.entity(entity).insert(ToolCommand(command));
+        commands.entity(entity).insert(CommandCall(command));
     }
 }
 
@@ -283,7 +283,7 @@ fn route_open(
                 profile: None,
                 out_path: None,
             },
-            ToolCommand(AgentRequest::try_from(AgentPayload(&AgentOpenBrowser {
+            CommandCall(AgentRequest::try_from(AgentPayload(&AgentOpenBrowser {
                 url: url.as_str().to_string(),
                 source: command.source.clone(),
             }))),
@@ -350,7 +350,7 @@ mod tests {
                     "url": "vmux://projects/",
                     "target": "pane:9"
                 })),
-                vmux_tool::ToolInvocation,
+                vmux_tool::Invocation,
             ))
             .id();
         let legacy_pane = app
@@ -361,12 +361,12 @@ mod tests {
                     "url": "vmux://projects/",
                     "pane": "pane:9"
                 })),
-                vmux_tool::ToolInvocation,
+                vmux_tool::Invocation,
             ))
             .id();
         app.update();
 
-        let command = app.world().get::<ToolCommand>(nav).unwrap();
+        let command = app.world().get::<CommandCall>(nav).unwrap();
         let encoded = command.0.as_ref().unwrap();
         let decoded = AgentPayload::<Option<AgentBrowserNavigate>>::try_from(encoded)
             .unwrap()
@@ -424,7 +424,7 @@ mod tests {
 
         let mut query = app
             .world_mut()
-            .query::<(&CliToolCall, &ToolCommand, Option<&ProcessAnchor>)>();
+            .query::<(&CliToolCall, &CommandCall, Option<&ProcessAnchor>)>();
         let (request, command, routed_anchor) = query.single(app.world()).unwrap();
         assert_eq!(request.invocation, inv);
         assert_eq!(routed_anchor.map(|value| value.0), Some(anchor));

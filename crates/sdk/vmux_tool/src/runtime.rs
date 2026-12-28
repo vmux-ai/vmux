@@ -9,13 +9,12 @@ use vmux_ecs::{
 };
 
 use crate::state::{
-    McpDraftUpdateRequest, McpRegisterRequest, ToolAdoptRequest, ToolApplyRequest,
-    ToolForgetRequest, ToolImportRequest, ToolInstallRequest, ToolLinkRequest, ToolOpenRequest,
-    ToolProvider, ToolUninstallRequest, ToolUnlinkRequest, ToolUpdateRequest,
-    ToolsConfirmExtensionRequest, ToolsFilterRequest, ToolsNavigateRequest, ToolsRefreshRequest,
-    ToolsSelectRequest, ToolsViewModeRequest,
+    AdoptRequest, ApplyRequest, ForgetRequest, ImportRequest, InstallRequest, LinkRequest,
+    McpDraftUpdateRequest, McpRegisterRequest, OpenRequest, Provider, ToolsConfirmExtensionRequest,
+    ToolsFilterRequest, ToolsNavigateRequest, ToolsRefreshRequest, ToolsSelectRequest,
+    ToolsViewModeRequest, UninstallRequest, UnlinkRequest, UpdateRequest,
 };
-use crate::{ToolProviderId, ToolRegistryPlugin, ToolStore, homebrew, npm, state, storage};
+use crate::{ProviderId, Store, ToolRegistryPlugin, homebrew, npm, state, storage};
 use crate::{io, package, tool_inventory};
 
 pub struct ToolRuntimePlugin;
@@ -62,35 +61,35 @@ impl Plugin for ToolRuntimePlugin {
             )
                 .in_set(ToolTaskSet::Collect),
         )
-        .add_observer(accept::<ToolInstallRequest>)
-        .add_observer(accept::<ToolUpdateRequest>)
-        .add_observer(accept::<ToolUninstallRequest>)
-        .add_observer(accept::<ToolForgetRequest>)
-        .add_observer(accept::<ToolAdoptRequest>)
-        .add_observer(accept::<ToolLinkRequest>)
-        .add_observer(accept::<ToolUnlinkRequest>)
-        .add_observer(accept::<ToolApplyRequest>)
-        .add_observer(accept::<ToolImportRequest>)
+        .add_observer(accept::<InstallRequest>)
+        .add_observer(accept::<UpdateRequest>)
+        .add_observer(accept::<UninstallRequest>)
+        .add_observer(accept::<ForgetRequest>)
+        .add_observer(accept::<AdoptRequest>)
+        .add_observer(accept::<LinkRequest>)
+        .add_observer(accept::<UnlinkRequest>)
+        .add_observer(accept::<ApplyRequest>)
+        .add_observer(accept::<ImportRequest>)
         .add_observer(completed)
         .add_observer(store::<homebrew::ImportedBrewfile>)
         .add_observer(store::<npm::ImportedNpmManifest>)
-        .add_message::<ToolInventoryChanged>()
+        .add_message::<InventoryChanged>()
         .add_message::<ToolsRefreshRequest>()
-        .add_message::<ToolOpenRequest>()
+        .add_message::<OpenRequest>()
         .add_message::<ToolsNavigateRequest>()
         .add_message::<ToolsFilterRequest>()
         .add_message::<ToolsViewModeRequest>()
         .add_message::<ToolsSelectRequest>()
         .add_message::<ToolsConfirmExtensionRequest>()
-        .add_message::<ToolInstallRequest>()
-        .add_message::<ToolUpdateRequest>()
-        .add_message::<ToolUninstallRequest>()
-        .add_message::<ToolForgetRequest>()
-        .add_message::<ToolAdoptRequest>()
-        .add_message::<ToolLinkRequest>()
-        .add_message::<ToolUnlinkRequest>()
-        .add_message::<ToolApplyRequest>()
-        .add_message::<ToolImportRequest>()
+        .add_message::<InstallRequest>()
+        .add_message::<UpdateRequest>()
+        .add_message::<UninstallRequest>()
+        .add_message::<ForgetRequest>()
+        .add_message::<AdoptRequest>()
+        .add_message::<LinkRequest>()
+        .add_message::<UnlinkRequest>()
+        .add_message::<ApplyRequest>()
+        .add_message::<ImportRequest>()
         .add_message::<McpDraftUpdateRequest>()
         .add_message::<McpRegisterRequest>()
         .configure_sets(
@@ -108,15 +107,15 @@ impl Plugin for ToolRuntimePlugin {
         .add_systems(
             Update,
             (
-                route_external_operation::<ToolInstallRequest>,
-                route_external_operation::<ToolUpdateRequest>,
-                route_external_operation::<ToolUninstallRequest>,
-                route_external_operation::<ToolForgetRequest>,
-                route_external_operation::<ToolAdoptRequest>,
-                route_external_operation::<ToolLinkRequest>,
-                route_external_operation::<ToolUnlinkRequest>,
-                route_external_operation::<ToolApplyRequest>,
-                route_external_operation::<ToolImportRequest>,
+                route_external_operation::<InstallRequest>,
+                route_external_operation::<UpdateRequest>,
+                route_external_operation::<UninstallRequest>,
+                route_external_operation::<ForgetRequest>,
+                route_external_operation::<AdoptRequest>,
+                route_external_operation::<LinkRequest>,
+                route_external_operation::<UnlinkRequest>,
+                route_external_operation::<ApplyRequest>,
+                route_external_operation::<ImportRequest>,
             )
                 .after(ToolOperationRouteFlush),
         )
@@ -141,28 +140,28 @@ pub struct ToolOperationCancelSet;
 struct ToolOperationRouteFlush;
 
 #[derive(Component, Clone)]
-pub struct ToolOperationSpec<R: Send + Sync + 'static>(pub R);
+pub struct OperationSpec<R: Send + Sync + 'static>(pub R);
 
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ExternalToolOperation;
 
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct ToolStoreOperation;
+pub struct StoreOperation;
 
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct ToolOperationFinished;
+pub struct OperationFinished;
 
 #[derive(Component, Clone, Debug, PartialEq, Eq)]
-pub struct ToolOperationSucceeded(pub String);
+pub struct OperationSucceeded(pub String);
 
 #[derive(Message, Clone, Debug, PartialEq, Eq)]
-pub struct ToolInventoryChanged(pub ToolProvider);
+pub struct InventoryChanged(pub Provider);
 
-pub type ToolStoreTarget = vmux_ecs::EntityTarget<ToolStore>;
-pub type ToolProviderTarget = vmux_ecs::EntityTarget<ToolProviderId>;
+pub type ToolStoreTarget = vmux_ecs::EntityTarget<Store>;
+pub type ToolProviderTarget = vmux_ecs::EntityTarget<ProviderId>;
 
 #[derive(Component, Clone, Debug, PartialEq, Eq)]
-pub struct ToolOperationFailed(pub String);
+pub struct OperationFailed(pub String);
 
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ToolTaskSet {
@@ -183,7 +182,7 @@ fn cancel(
         ),
         With<Operation>,
     >,
-    stores: Query<(), With<ToolStore>>,
+    stores: Query<(), With<Store>>,
     mut commands: Commands,
 ) {
     for (entity, mut state, token, target) in &mut operations {
@@ -200,16 +199,13 @@ fn cancel(
             if let Some(token) = token {
                 token.cancel();
             }
-            commands
-                .entity(entity)
-                .insert(ToolOperationFinished)
-                .remove::<(
-                    ToolStoreTarget,
-                    ToolProviderTarget,
-                    ExternalToolOperation,
-                    ToolOperationSucceeded,
-                    ToolOperationFailed,
-                )>();
+            commands.entity(entity).insert(OperationFinished).remove::<(
+                ToolStoreTarget,
+                ToolProviderTarget,
+                ExternalToolOperation,
+                OperationSucceeded,
+                OperationFailed,
+            )>();
         } else if *state == OperationState::Pending && token.is_some_and(|token| token.is_active())
         {
             *state = OperationState::Running;
@@ -218,15 +214,15 @@ fn cancel(
 }
 
 fn accept<R: Clone + Send + Sync + 'static>(
-    trigger: On<Add<ToolOperationSpec<R>>>,
+    trigger: On<Add<OperationSpec<R>>>,
     requests: Query<(
-        &ToolOperationSpec<R>,
+        &OperationSpec<R>,
         Option<&ToolStoreTarget>,
         Option<&OperationState>,
     )>,
     mut commands: Commands,
 ) where
-    state::ToolOperationKey: From<R>,
+    state::OperationKey: From<R>,
 {
     let entity = trigger.event_target();
     let Ok((request, target, state)) = requests.get(entity) else {
@@ -237,7 +233,7 @@ fn accept<R: Clone + Send + Sync + 'static>(
     {
         return;
     }
-    let operation = state::ToolOperationKey::from(request.0.clone());
+    let operation = state::OperationKey::from(request.0.clone());
     let mut entity = commands.entity(entity);
     entity.insert(OperationBundle::named(operation.kind.operation_kind()));
     if let Some(target) = target {
@@ -248,8 +244,8 @@ fn accept<R: Clone + Send + Sync + 'static>(
 }
 
 fn completed(
-    trigger: On<Add<ToolOperationFinished>>,
-    outcomes: Query<(Option<&ToolOperationFailed>, Option<&OperationState>)>,
+    trigger: On<Add<OperationFinished>>,
+    outcomes: Query<(Option<&OperationFailed>, Option<&OperationState>)>,
     mut commands: Commands,
 ) {
     let entity = trigger.event_target();
@@ -262,7 +258,7 @@ fn completed(
     if state == Some(&OperationState::Canceled) {
         commands
             .entity(entity)
-            .remove::<(ToolOperationSucceeded, ToolOperationFailed)>();
+            .remove::<(OperationSucceeded, OperationFailed)>();
         return;
     }
     let result = match failure {
@@ -313,9 +309,9 @@ fn store<T: Component>(
     mut receipt: On<StoreCompletion<T>>,
     operations: Query<(
         Option<&OperationState>,
-        Option<&vmux_ecs::EntityTarget<ToolStore>>,
+        Option<&vmux_ecs::EntityTarget<Store>>,
     )>,
-    stores: Query<(), With<ToolStore>>,
+    stores: Query<(), With<Store>>,
     mut commands: Commands,
 ) {
     let receipt = receipt.event_mut();
@@ -343,7 +339,7 @@ fn store<T: Component>(
         Err(error) => {
             commands
                 .entity(receipt.entity)
-                .insert((ToolOperationFinished, ToolOperationFailed(error)));
+                .insert((OperationFinished, OperationFailed(error)));
         }
     }
 }
@@ -353,8 +349,8 @@ fn route_external_operation<R: Clone + Send + Sync + 'static>(
         (Entity, Option<&OperationState>),
         (
             Added<ToolStoreTarget>,
-            With<ToolOperationSpec<R>>,
-            Without<ToolStoreOperation>,
+            With<OperationSpec<R>>,
+            Without<StoreOperation>,
         ),
     >,
     mut commands: Commands,

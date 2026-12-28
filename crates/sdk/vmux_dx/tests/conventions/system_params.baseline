@@ -409,7 +409,7 @@ crates/sdk/vmux_time/src/deadline.rs|DeadlineSync
 crates/sdk/vmux_time/src/rate_limit.rs|RateLimiters
 crates/sdk/vmux_time/src/throttle.rs|Pacer
 crates/sdk/vmux_tool/src/cli_bridge.rs|CliResponder
-crates/sdk/vmux_tool/src/execution.rs|ToolExecutor
+crates/sdk/vmux_tool/src/execution.rs|Executor
 crates/sdk/vmux_tool/src/package.rs|PackageCompletion
 crates/sdk/vmux_tool/src/tool_inventory.rs|ImportWitness
 crates/sdk/vmux_ui/src/tui/focus.rs|FocusGraph

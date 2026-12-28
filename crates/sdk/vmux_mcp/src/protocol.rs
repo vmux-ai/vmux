@@ -9,9 +9,9 @@ use serde_json::{Value, json};
 use vmux_api::protocol::{AgentCommandResult, ServiceMessage};
 use vmux_ecs::ProcessAnchor;
 use vmux_tool::{
-    AsyncToolExecution, ToolCall, ToolCatalog, ToolCatalogQuery, ToolCommand, ToolCommandOutput,
-    ToolDispatchError, ToolDispatchFlush, ToolDispatchSet, ToolExecutionContext, ToolExecutor,
-    ToolInvocation, ToolQuery, ToolRequestSet, ToolResolveSet, UnclaimedToolInvocation,
+    AsyncToolExecution, Call, Catalog, CatalogQuery, CommandCall, CommandOutput, DispatchFlush,
+    ExecutionContext, Executor, Invocation, QueryCall, ToolDispatchError, ToolDispatchSet,
+    ToolRequestSet, ToolResolveSet, UnclaimedToolInvocation,
 };
 
 use crate::bridge::AgentBridge;
@@ -23,7 +23,7 @@ pub(crate) use crate::request::{
     McpRequestId, McpRequestSequence, McpRouted, McpRuntime, RequestRouter,
 };
 pub use vmux_tool::{
-    AsyncToolExecution as McpExecution, ToolExecutionContext as McpRequest,
+    AsyncToolExecution as McpExecution, ExecutionContext as McpRequest,
     ToolExecutionFuture as McpFuture,
 };
 
@@ -54,7 +54,7 @@ impl TryFrom<AgentCommandResult> for Response {
     type Error = McpCommandError;
 
     fn try_from(result: AgentCommandResult) -> Result<Self, Self::Error> {
-        Value::try_from(ToolCommandOutput(result))
+        Value::try_from(CommandOutput(result))
             .map(Self)
             .map_err(McpCommandError::Failed)
     }
@@ -92,7 +92,7 @@ impl Plugin for McpPlugin {
                     ToolResolveSet,
                     ToolRequestSet,
                     ToolDispatchSet,
-                    ToolDispatchFlush,
+                    DispatchFlush,
                     McpSet::PrepareTasks,
                     McpSet::RunTasks,
                     McpSet::BuildResponses,
@@ -166,7 +166,7 @@ fn receive_requests(
         let sequence = server.next_request_sequence;
         server.next_request_sequence += 1;
         commands.spawn((
-            ToolExecutionContext {
+            ExecutionContext {
                 run_block_timeout: config.run_block_timeout,
                 profile: config.profile.clone(),
             },
@@ -183,7 +183,7 @@ fn route_request(
     mut router: RequestRouter,
     requests: Populated<
         (Entity, &McpMethod, &McpParams, &McpRequestSequence),
-        (With<ToolExecutionContext>, Without<McpRouted>),
+        (With<ExecutionContext>, Without<McpRouted>),
     >,
     wake: Option<Res<vmux_ecs::cli::CliWake>>,
 ) {
@@ -283,8 +283,8 @@ fn finish_tool_errors(
     for (entity, error) in &errors {
         commands
             .entity(entity)
-            .remove::<ToolInvocation>()
-            .remove::<ToolCall>()
+            .remove::<Invocation>()
+            .remove::<Call>()
             .remove::<ToolDispatchError>()
             .insert(McpOutcome(Err(error.0.clone())));
     }
@@ -297,8 +297,8 @@ fn finish_unclaimed_tools(
         (
             Added<UnclaimedToolInvocation>,
             With<McpRequestId>,
-            Without<ToolCommand>,
-            Without<ToolQuery>,
+            Without<CommandCall>,
+            Without<QueryCall>,
             Without<ToolDispatchError>,
             Without<AsyncToolExecution>,
         ),
@@ -307,8 +307,8 @@ fn finish_unclaimed_tools(
     for (entity, name) in &unclaimed {
         commands
             .entity(entity)
-            .remove::<ToolInvocation>()
-            .remove::<ToolCall>()
+            .remove::<Invocation>()
+            .remove::<Call>()
             .remove::<UnclaimedToolInvocation>()
             .insert(McpOutcome(Err(format!("unknown tool: {}", name.as_str()))));
     }
@@ -318,9 +318,9 @@ fn start_list_tools_compact(
     mut commands: Commands,
     configs: Query<&McpConfig>,
     requests: Populated<
-        (Entity, &ToolCatalog),
+        (Entity, &Catalog),
         (
-            Added<ToolCatalog>,
+            Added<Catalog>,
             With<McpRequestId>,
             Without<ListToolsQuery>,
             Without<DescribeToolsQuery>,
@@ -336,20 +336,20 @@ fn start_list_tools_compact(
         };
         commands
             .entity(entity)
-            .remove::<ToolCatalogQuery>()
-            .remove::<ToolCatalog>()
+            .remove::<CatalogQuery>()
+            .remove::<Catalog>()
             .insert(McpOutcome(Ok(json!({ "tools": tools }))));
     }
 }
 
 fn start_list_tools_full(
     mut commands: Commands,
-    executor: ToolExecutor,
+    executor: Executor,
     configs: Query<&McpConfig>,
     requests: Populated<
-        (Entity, &ToolCatalog),
+        (Entity, &Catalog),
         (
-            Added<ToolCatalog>,
+            Added<Catalog>,
             With<McpRequestId>,
             Without<ListToolsQuery>,
             Without<DescribeToolsQuery>,
@@ -364,8 +364,8 @@ fn start_list_tools_full(
         let gateway = config.as_ref().and_then(|cfg| cfg.gateway.clone());
         commands
             .entity(entity)
-            .remove::<ToolCatalogQuery>()
-            .remove::<ToolCatalog>()
+            .remove::<CatalogQuery>()
+            .remove::<Catalog>()
             .insert((
                 ListToolsResponse,
                 executor.spawn(async move {
@@ -393,20 +393,20 @@ fn start_list_tools_full(
 
 fn start_tool_commands(
     mut commands: Commands,
-    executor: ToolExecutor,
+    executor: Executor,
     requests: Query<
         (
             Entity,
-            &ToolExecutionContext,
+            &ExecutionContext,
             Option<&ProcessAnchor>,
-            &ToolCommand,
+            &CommandCall,
         ),
-        (Added<ToolCommand>, With<McpRequestId>),
+        (Added<CommandCall>, With<McpRequestId>),
     >,
 ) {
     for (entity, execution_context, anchor, result) in &requests {
         let mut request = commands.entity(entity);
-        request.remove::<(ToolInvocation, ToolCall, ToolCommand)>();
+        request.remove::<(Invocation, Call, CommandCall)>();
         match result.0.clone() {
             Ok(command) => {
                 request.insert(
@@ -425,15 +425,15 @@ fn start_tool_commands(
 
 fn start_tool_queries(
     mut commands: Commands,
-    executor: ToolExecutor,
+    executor: Executor,
     requests: Query<
-        (Entity, &ToolExecutionContext, &ToolQuery),
-        (Added<ToolQuery>, With<McpRequestId>),
+        (Entity, &ExecutionContext, &QueryCall),
+        (Added<QueryCall>, With<McpRequestId>),
     >,
 ) {
     for (entity, execution_context, result) in &requests {
         let mut request = commands.entity(entity);
-        request.remove::<(ToolInvocation, ToolCall, ToolQuery)>();
+        request.remove::<(Invocation, Call, QueryCall)>();
         match result.0.clone() {
             Ok(query) => {
                 request.insert(

@@ -6,7 +6,7 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use vmux_profile::ActiveProfileQuery;
-use vmux_tool::{ToolProviderId, ToolStore};
+use vmux_tool::{ProviderId, Store};
 
 use super::catalog::Package;
 use super::catalog_runtime::{Catalog, Source as CatalogSource};
@@ -36,7 +36,7 @@ struct Accepted<R: Send + Sync + 'static>(PhantomData<R>);
 #[derive(Component)]
 struct Selection {
     store_entity: Entity,
-    store: ToolStore,
+    store: Store,
     provider: Entity,
     profile: Entity,
     packages: PathBuf,
@@ -64,8 +64,8 @@ struct Done;
 #[derive(SystemParam)]
 struct Context<'w, 's> {
     profiles: Query<'w, 's, ActiveProfileQuery>,
-    stores: Query<'w, 's, &'static ToolStore>,
-    providers: Query<'w, 's, &'static ToolProviderId>,
+    stores: Query<'w, 's, &'static Store>,
+    providers: Query<'w, 's, &'static ProviderId>,
     catalogs: Query<'w, 's, (Entity, &'static Catalog, &'static CatalogSource)>,
     packages: Query<'w, 's, (Entity, &'static Package, &'static ChildOf)>,
 }

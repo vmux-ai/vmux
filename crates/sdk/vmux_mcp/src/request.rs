@@ -8,8 +8,7 @@ use serde_json::{Value, json};
 use vmux_api::protocol::ProcessId;
 use vmux_ecs::{HostShell, JsonArguments, ProcessAnchor};
 use vmux_tool::{
-    AcpSessionContext, AcpTerminalContext, ToolCatalogQuery, ToolCommandFallback, ToolExecutor,
-    ToolInvocation,
+    AcpSessionContext, AcpTerminalContext, CatalogQuery, CommandFallback, Executor, Invocation,
 };
 
 use crate::disclosure::ToolDisclosureMode;
@@ -30,13 +29,13 @@ pub(crate) struct McpConfig {
 pub(crate) struct RequestRouter<'w, 's> {
     pub(crate) commands: Commands<'w, 's>,
     pub(crate) configs: Query<'w, 's, &'static McpConfig>,
-    pub(crate) executor: ToolExecutor<'w>,
+    pub(crate) executor: Executor<'w>,
 }
 
 impl RequestRouter<'_, '_> {
     pub(crate) fn attach_catalog(&mut self, entity: Entity, config: &McpConfig) {
         let mut request = self.commands.entity(entity);
-        request.insert((ToolCatalogQuery, HostShell(config.shell.clone())));
+        request.insert((CatalogQuery, HostShell(config.shell.clone())));
         if config.acp_session {
             request.insert(AcpSessionContext);
         }
@@ -87,8 +86,8 @@ impl RequestRouter<'_, '_> {
             Name::new(name),
             JsonArguments(arguments),
             HostShell(config.shell.clone()),
-            ToolInvocation,
-            ToolCommandFallback,
+            Invocation,
+            CommandFallback,
         ));
         if let Some(anchor) = config.anchor {
             request.insert(ProcessAnchor(anchor));

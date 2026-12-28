@@ -298,7 +298,7 @@ fn retained_credentials_do_not_replace_the_profile_during_commit() {
             },
             Credentials(credentials),
             server,
-            ToolStore::new(
+            Store::new(
                 directory.path().join("config"),
                 directory.path().join("home"),
             ),
@@ -576,7 +576,7 @@ fn missing_native_issuer_refuses_authentication_before_http_registration() {
 fn failed_manifest_write_restores_the_original_before_releasing_the_transaction() {
     IoTaskPool::get_or_init(|| TaskPoolBuilder::new().num_threads(2).build());
     let directory = tempfile::tempdir().unwrap();
-    let store = ToolStore::new(
+    let store = Store::new(
         directory.path().join("config"),
         directory.path().join("home"),
     );
@@ -708,7 +708,7 @@ fn cancellation_during_acquire_completes_without_writing_credentials() {
         super::super::McpConnectionPlugin,
     ));
     let temp = tempfile::tempdir().unwrap();
-    let store = ToolStore::new(temp.path().join("config"), temp.path().join("home"));
+    let store = Store::new(temp.path().join("config"), temp.path().join("home"));
     let access = McpCredentialAccess::default();
     let profile = vmux_profile::Profile::named("cancel-acquire-contract");
     let credentials = McpCredentials {

@@ -2,7 +2,7 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_api::protocol::{AgentQueryResult, AgentRequestId, ClientMessage};
 use vmux_ecs::{AtGeneration, Generation, GenerationSet, OperationTarget, Stale};
-use vmux_tool::{ToolQueryMessage, ToolQueryPlugin};
+use vmux_tool::{QueryMessage, ToolQueryPlugin};
 use vmux_transport::ServiceRequest;
 
 use crate::host::key::VaultNamespace;
@@ -32,7 +32,7 @@ impl Plugin for VaultAgentPlugin {
 struct PendingVaultStatus(AgentRequestId);
 
 fn collect_queries(
-    mut requests: PopulatedMessageReader<ToolQueryMessage<AgentVaultStatus>>,
+    mut requests: PopulatedMessageReader<QueryMessage<AgentVaultStatus>>,
     registry: Query<(Entity, &Generation<VaultNamespace>), With<crate::host::VaultRegistry>>,
     mut commands: Commands,
 ) -> Vec<(AgentRequestId, Result<String, String>)> {
@@ -133,7 +133,7 @@ mod tests {
         }
 
         fn query(&mut self, id: u8) {
-            self.app.world_mut().write_message(ToolQueryMessage {
+            self.app.world_mut().write_message(QueryMessage {
                 request_id: AgentRequestId([id; 16]),
                 payload: AgentVaultStatus,
             });

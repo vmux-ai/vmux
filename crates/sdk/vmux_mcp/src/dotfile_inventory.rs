@@ -10,9 +10,9 @@ use vmux_tool::io::{InspectLink, InspectLinkOutcome, ReadDirectory, ReadDirector
 use vmux_tool::observation::{
     Accepted, Finished, Observation, ObserveProviderRequest, ObservedTool,
 };
-use vmux_tool::state::{ToolOperationKind, ToolStatus};
+use vmux_tool::state::{OperationKind, Status};
 use vmux_tool::tool_inventory::{Manifest, Scan};
-use vmux_tool::{ToolProviderId, ToolStore, ToolTaskSet};
+use vmux_tool::{ProviderId, Store, ToolTaskSet};
 
 pub(crate) struct DotfileInventoryPlugin;
 
@@ -71,9 +71,9 @@ struct Link;
 
 fn observe(
     trigger: On<ObserveProviderRequest>,
-    providers: Query<&ToolProviderId>,
+    providers: Query<&ProviderId>,
     observations: Query<(&ChildOf, &OperationState), With<Observation>>,
-    scans: Query<&ToolStore, With<Scan>>,
+    scans: Query<&Store, With<Scan>>,
     mut commands: Commands,
 ) {
     let request = trigger.event();
@@ -352,17 +352,15 @@ fn links(
             continue;
         }
         let status = match outcome {
-            Some(InspectLinkOutcome(Ok(facts))) if facts.target_type.is_none() => {
-                ToolStatus::Missing
-            }
+            Some(InspectLinkOutcome(Ok(facts))) if facts.target_type.is_none() => Status::Missing,
             Some(InspectLinkOutcome(Ok(facts)))
                 if facts.target_type.is_some_and(|kind| kind.is_symlink())
                     && facts.target.as_ref() == Some(&facts.source) =>
             {
-                ToolStatus::Installed
+                Status::Installed
             }
-            Some(InspectLinkOutcome(Ok(_))) => ToolStatus::Conflict,
-            _ => ToolStatus::Missing,
+            Some(InspectLinkOutcome(Ok(_))) => Status::Conflict,
+            _ => Status::Missing,
         };
         commands
             .entity(entity)
@@ -423,40 +421,40 @@ fn publish_packages(
                 continue;
             };
             match status.0 {
-                ToolStatus::Installed => linked += 1,
-                ToolStatus::Missing => missing += 1,
+                Status::Installed => linked += 1,
+                Status::Missing => missing += 1,
                 _ => conflicts += 1,
             }
         }
         let (status, detail, operations) = if let Some(error) = error {
             (
-                ToolStatus::Missing,
+                Status::Missing,
                 error.0.clone(),
                 if managed {
-                    vec![ToolOperationKind::Unlink]
+                    vec![OperationKind::Unlink]
                 } else {
                     Vec::new()
                 },
             )
         } else {
             let status = if conflicts > 0 {
-                ToolStatus::Conflict
+                Status::Conflict
             } else if missing > 0 {
                 if managed {
-                    ToolStatus::Missing
+                    Status::Missing
                 } else {
-                    ToolStatus::Available
+                    Status::Available
                 }
             } else {
-                ToolStatus::Installed
+                Status::Installed
             };
             (
                 status,
                 format!("{linked} linked · {missing} missing · {conflicts} conflicts"),
                 if managed {
-                    vec![ToolOperationKind::Link, ToolOperationKind::Unlink]
+                    vec![OperationKind::Link, OperationKind::Unlink]
                 } else {
-                    vec![ToolOperationKind::Link]
+                    vec![OperationKind::Link]
                 },
             )
         };
@@ -505,7 +503,7 @@ mod tests {
     fn directory_and_link_observations_preserve_home_files_and_adopt_discovered_packages() {
         let directory = tempfile::tempdir().unwrap();
         let home = directory.path().join("home");
-        let store = ToolStore::new(directory.path().join("config"), home.clone());
+        let store = Store::new(directory.path().join("config"), home.clone());
         let package = store.paths.dotfiles_dir().join("shell");
         std::fs::create_dir_all(package.join("config")).unwrap();
         std::fs::create_dir_all(home.join("config")).unwrap();
@@ -535,7 +533,7 @@ mod tests {
             ))
             .id();
         app.world_mut().spawn((
-            ToolProviderId(vmux_tool::state::ToolProvider::new("dotfiles")),
+            ProviderId(vmux_tool::state::Provider::new("dotfiles")),
             vmux_tool::observation::Handler,
         ));
         app.world_mut()
@@ -560,14 +558,14 @@ mod tests {
         let mut query = app
             .world_mut()
             .query_filtered::<vmux_tool::catalog::ItemData, With<vmux_tool::catalog::Item>>();
-        let collected: Vec<(u32, vmux_tool::state::ToolItem)> = query
+        let collected: Vec<(u32, vmux_tool::state::Item)> = query
             .iter(app.world())
             .filter(|row| row.11.parent() == registry)
             .map(
                 |(_, p, id, name, order, version, icon, detail, status, ops, managed, _)| {
                     (
                         order.0,
-                        vmux_tool::state::ToolItem::from((
+                        vmux_tool::state::Item::from((
                             p, id, name, version, icon, detail, status, ops, managed,
                         )),
                     )
@@ -581,12 +579,12 @@ mod tests {
         let snapshot = vmux_tool::state::ToolsSnapshot::from((catalog, collected.as_slice()));
         let items = &snapshot.categories[0].items;
         let shell = items.iter().find(|item| item.id == "shell").unwrap();
-        assert_eq!(shell.status, ToolStatus::Conflict);
+        assert_eq!(shell.status, Status::Conflict);
         assert!(shell.managed);
         assert_eq!(shell.detail, "1 linked · 1 missing · 1 conflicts");
         assert_eq!(
             shell.operations,
-            [ToolOperationKind::Link, ToolOperationKind::Unlink]
+            [OperationKind::Link, OperationKind::Unlink]
         );
         assert_eq!(
             items
@@ -594,7 +592,7 @@ mod tests {
                 .find(|item| item.id == "missing-declared")
                 .unwrap()
                 .status,
-            ToolStatus::Missing
+            Status::Missing
         );
         assert_eq!(
             std::fs::read_to_string(home.join("config/settings")).unwrap(),

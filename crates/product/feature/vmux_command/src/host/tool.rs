@@ -10,9 +10,9 @@ use vmux_ecs::cli::{CliInvocation, CliToolSet};
 use vmux_ecs::{JsonArguments, ProcessAnchor, ToolCallSet};
 use vmux_feature::manifest::FeaturePlugin;
 use vmux_tool::{
-    AddedTool, CliRenderedOutput, CliResponder, CliToolCall, CliToolCompleted, CompletedCliTool,
-    ToolCommand, ToolCommandFallback, ToolInputPlugin, ToolQuery, ToolQueryMessage,
-    ToolQueryPlugin, UnclaimedToolInvocation,
+    AddedTool, CliRenderedOutput, CliResponder, CliToolCall, CliToolCompleted, CommandCall,
+    CommandFallback, CompletedCliTool, QueryCall, QueryMessage, ToolInputPlugin, ToolQueryPlugin,
+    UnclaimedToolInvocation,
 };
 use vmux_transport::ServiceRequest;
 
@@ -72,7 +72,7 @@ fn dispatch(
 }
 
 fn answer(
-    mut queries: PopulatedMessageReader<ToolQueryMessage<AgentListCommands>>,
+    mut queries: PopulatedMessageReader<QueryMessage<AgentListCommands>>,
     commands: Query<&crate::CommandDefinition>,
 ) -> Vec<(AgentRequestId, Result<String, String>)> {
     let mut replies = Vec::new();
@@ -159,7 +159,7 @@ fn apply_invocations(
     mut commands: Commands,
 ) {
     for (entity, command) in outcomes {
-        commands.entity(entity).insert(ToolCommand(command));
+        commands.entity(entity).insert(CommandCall(command));
     }
 }
 
@@ -179,7 +179,7 @@ fn list_ui(
                 profile,
                 out_path: None,
             },
-            ToolQuery(AgentRequest::try_from(AgentPayload(&AgentListCommands))),
+            QueryCall(AgentRequest::try_from(AgentPayload(&AgentListCommands))),
         ));
         if let Some(anchor) = anchor {
             request.insert(ProcessAnchor(anchor));
@@ -224,10 +224,7 @@ fn invoke_ui(
                     command_id,
                     arguments,
                 );
-                responder
-                    .commands
-                    .entity(request)
-                    .insert(ToolCommandFallback);
+                responder.commands.entity(request).insert(CommandFallback);
             }
             Err(error) => responder.fail(entity, json, error),
         }
@@ -281,9 +278,7 @@ fn apply_rendered_outputs(
 mod tests {
     use super::*;
     use vmux_ecs::JsonArguments;
-    use vmux_tool::{
-        ToolCatalog, ToolCatalogQuery, ToolDispatchError, ToolInvocation, ToolRegistryPlugin,
-    };
+    use vmux_tool::{Catalog, CatalogQuery, Invocation, ToolDispatchError, ToolRegistryPlugin};
 
     struct CommandToolFixture;
 
@@ -297,11 +292,11 @@ mod tests {
 
         fn definitions() -> Vec<String> {
             let mut app = Self::app();
-            let request = app.world_mut().spawn(ToolCatalogQuery).id();
+            let request = app.world_mut().spawn(CatalogQuery).id();
             app.update();
             app.world_mut()
                 .entity_mut(request)
-                .take::<ToolCatalog>()
+                .take::<Catalog>()
                 .unwrap()
                 .0
                 .into_iter()
@@ -316,11 +311,11 @@ mod tests {
                 .spawn((
                     Name::new(name.to_string()),
                     JsonArguments(arguments),
-                    ToolInvocation,
+                    Invocation,
                 ))
                 .id();
             app.update();
-            if let Some(command) = app.world_mut().entity_mut(request).take::<ToolCommand>() {
+            if let Some(command) = app.world_mut().entity_mut(request).take::<CommandCall>() {
                 return command.0;
             }
             let error = app

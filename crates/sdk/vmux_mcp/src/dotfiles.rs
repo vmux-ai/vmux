@@ -5,14 +5,14 @@ use bevy_ecs::prelude::{Added, Commands, Component as EcsComponent, Entity, Quer
 use bevy_ecs::schedule::IntoScheduleConfigs;
 use serde::{Deserialize, Serialize};
 use vmux_tool::state::{
-    ToolAdoptRequest, ToolImportRequest, ToolInstallRequest, ToolLinkRequest, ToolUninstallRequest,
-    ToolUnlinkRequest, ToolUpdateRequest,
+    AdoptRequest, ImportRequest, InstallRequest, LinkRequest, UninstallRequest, UnlinkRequest,
+    UpdateRequest,
 };
 
 pub use vmux_tool::DotfilesManifest;
 use vmux_tool::{
-    ToolOperationFinished, ToolOperationRouteSet, ToolOperationSpec, ToolOperationSucceeded,
-    ToolProviderBinding, ToolProviderTarget, ToolStoreOperation, ToolStoreTarget, ToolTaskSet,
+    OperationFinished, OperationSpec, OperationSucceeded, ProviderBinding, StoreOperation,
+    ToolOperationRouteSet, ToolProviderTarget, ToolStoreTarget, ToolTaskSet,
 };
 
 pub struct DotfileToolPlugin;
@@ -58,10 +58,7 @@ impl Plugin for DotfileToolPlugin {
 
 fn spawn_provider(mut commands: Commands) {
     let provider = commands
-        .spawn((
-            ToolProviderBinding::new::<crate::Feature>(1),
-            DotfileProvider,
-        ))
+        .spawn((ProviderBinding::new::<crate::Feature>(1), DotfileProvider))
         .id();
     #[cfg(feature = "host")]
     commands
@@ -73,11 +70,7 @@ fn spawn_provider(mut commands: Commands) {
 
 fn route_import(
     requests: Query<
-        (
-            Entity,
-            &ToolOperationSpec<ToolImportRequest>,
-            &ToolProviderTarget,
-        ),
+        (Entity, &OperationSpec<ImportRequest>, &ToolProviderTarget),
         Added<ToolStoreTarget>,
     >,
     providers: Query<(), With<DotfileProvider>>,
@@ -91,20 +84,16 @@ fn route_import(
         let value = request.value.trim();
         let mut entity = commands.entity(entity);
         if value.is_empty() {
-            entity.insert((ToolStoreOperation, ImportAvailableDotfiles));
+            entity.insert((StoreOperation, ImportAvailableDotfiles));
         } else {
-            entity.insert((ToolStoreOperation, ImportDotfiles::new(value)));
+            entity.insert((StoreOperation, ImportDotfiles::new(value)));
         }
     }
 }
 
 fn route_adopt(
     requests: Query<
-        (
-            Entity,
-            &ToolOperationSpec<ToolAdoptRequest>,
-            &ToolProviderTarget,
-        ),
+        (Entity, &OperationSpec<AdoptRequest>, &ToolProviderTarget),
         Added<ToolStoreTarget>,
     >,
     providers: Query<(), With<DotfileProvider>>,
@@ -119,7 +108,7 @@ fn route_adopt(
             continue;
         }
         commands.entity(entity).insert((
-            ToolStoreOperation,
+            StoreOperation,
             AdoptDotfile::new(request.value.trim(), request.id.trim()),
         ));
     }
@@ -127,11 +116,7 @@ fn route_adopt(
 
 fn route_install(
     requests: Query<
-        (
-            Entity,
-            &ToolOperationSpec<ToolInstallRequest>,
-            &ToolProviderTarget,
-        ),
+        (Entity, &OperationSpec<InstallRequest>, &ToolProviderTarget),
         Added<ToolStoreTarget>,
     >,
     providers: Query<(), With<DotfileProvider>>,
@@ -143,21 +128,16 @@ fn route_install(
         }
         let request = &operation.0;
         if !request.id.trim().is_empty() {
-            commands.entity(entity).insert((
-                ToolStoreOperation,
-                LinkDotfilePackage::new(request.id.trim()),
-            ));
+            commands
+                .entity(entity)
+                .insert((StoreOperation, LinkDotfilePackage::new(request.id.trim())));
         }
     }
 }
 
 fn route_update(
     requests: Query<
-        (
-            Entity,
-            &ToolOperationSpec<ToolUpdateRequest>,
-            &ToolProviderTarget,
-        ),
+        (Entity, &OperationSpec<UpdateRequest>, &ToolProviderTarget),
         Added<ToolStoreTarget>,
     >,
     providers: Query<(), With<DotfileProvider>>,
@@ -169,21 +149,16 @@ fn route_update(
         }
         let request = &operation.0;
         if !request.id.trim().is_empty() {
-            commands.entity(entity).insert((
-                ToolStoreOperation,
-                LinkDotfilePackage::new(request.id.trim()),
-            ));
+            commands
+                .entity(entity)
+                .insert((StoreOperation, LinkDotfilePackage::new(request.id.trim())));
         }
     }
 }
 
 fn route_link(
     requests: Query<
-        (
-            Entity,
-            &ToolOperationSpec<ToolLinkRequest>,
-            &ToolProviderTarget,
-        ),
+        (Entity, &OperationSpec<LinkRequest>, &ToolProviderTarget),
         Added<ToolStoreTarget>,
     >,
     providers: Query<(), With<DotfileProvider>>,
@@ -195,10 +170,9 @@ fn route_link(
         }
         let request = &operation.0;
         if !request.id.trim().is_empty() {
-            commands.entity(entity).insert((
-                ToolStoreOperation,
-                LinkDotfilePackage::new(request.id.trim()),
-            ));
+            commands
+                .entity(entity)
+                .insert((StoreOperation, LinkDotfilePackage::new(request.id.trim())));
         }
     }
 }
@@ -207,7 +181,7 @@ fn route_uninstall(
     requests: Query<
         (
             Entity,
-            &ToolOperationSpec<ToolUninstallRequest>,
+            &OperationSpec<UninstallRequest>,
             &ToolProviderTarget,
         ),
         Added<ToolStoreTarget>,
@@ -222,7 +196,7 @@ fn route_uninstall(
         let request = &operation.0;
         if !request.id.trim().is_empty() {
             commands.entity(entity).insert((
-                ToolStoreOperation,
+                StoreOperation,
                 DisableDotfilePackage::new(request.id.trim()),
             ));
         }
@@ -231,11 +205,7 @@ fn route_uninstall(
 
 fn route_unlink(
     requests: Query<
-        (
-            Entity,
-            &ToolOperationSpec<ToolUnlinkRequest>,
-            &ToolProviderTarget,
-        ),
+        (Entity, &OperationSpec<UnlinkRequest>, &ToolProviderTarget),
         Added<ToolStoreTarget>,
     >,
     providers: Query<(), With<DotfileProvider>>,
@@ -248,7 +218,7 @@ fn route_unlink(
         let request = &operation.0;
         if !request.id.trim().is_empty() {
             commands.entity(entity).insert((
-                ToolStoreOperation,
+                StoreOperation,
                 DisableDotfilePackage::new(request.id.trim()),
             ));
         }
@@ -258,14 +228,14 @@ fn route_unlink(
 fn complete_import(
     operations: Query<
         (Entity, &ImportedDotfiles),
-        (With<ToolStoreOperation>, Without<ToolOperationFinished>),
+        (With<StoreOperation>, Without<OperationFinished>),
     >,
     mut commands: Commands,
 ) {
     for (entity, output) in &operations {
         commands.entity(entity).insert((
-            ToolOperationFinished,
-            ToolOperationSucceeded(format!("imported {} dotfile package(s)", output.packages)),
+            OperationFinished,
+            OperationSucceeded(format!("imported {} dotfile package(s)", output.packages)),
         ));
     }
 }
@@ -273,14 +243,14 @@ fn complete_import(
 fn complete_available_import(
     operations: Query<
         (Entity, &ImportedAvailableDotfiles),
-        (With<ToolStoreOperation>, Without<ToolOperationFinished>),
+        (With<StoreOperation>, Without<OperationFinished>),
     >,
     mut commands: Commands,
 ) {
     for (entity, output) in &operations {
         commands.entity(entity).insert((
-            ToolOperationFinished,
-            ToolOperationSucceeded(format!("imported {} dotfile package(s)", output.packages)),
+            OperationFinished,
+            OperationSucceeded(format!("imported {} dotfile package(s)", output.packages)),
         ));
     }
 }
@@ -288,14 +258,14 @@ fn complete_available_import(
 fn complete_link(
     operations: Query<
         (Entity, &LinkedDotfilePackage),
-        (With<ToolStoreOperation>, Without<ToolOperationFinished>),
+        (With<StoreOperation>, Without<OperationFinished>),
     >,
     mut commands: Commands,
 ) {
     for (entity, output) in &operations {
         commands.entity(entity).insert((
-            ToolOperationFinished,
-            ToolOperationSucceeded(format!("linked {} file(s)", output.files)),
+            OperationFinished,
+            OperationSucceeded(format!("linked {} file(s)", output.files)),
         ));
     }
 }
@@ -303,14 +273,14 @@ fn complete_link(
 fn complete_disable(
     operations: Query<
         (Entity, &DisabledDotfilePackage),
-        (With<ToolStoreOperation>, Without<ToolOperationFinished>),
+        (With<StoreOperation>, Without<OperationFinished>),
     >,
     mut commands: Commands,
 ) {
     for (entity, output) in &operations {
         commands.entity(entity).insert((
-            ToolOperationFinished,
-            ToolOperationSucceeded(format!("unlinked {} file(s)", output.files)),
+            OperationFinished,
+            OperationSucceeded(format!("unlinked {} file(s)", output.files)),
         ));
     }
 }
@@ -318,14 +288,14 @@ fn complete_disable(
 fn complete_adoption(
     operations: Query<
         (Entity, &AdoptedDotfile),
-        (With<ToolStoreOperation>, Without<ToolOperationFinished>),
+        (With<StoreOperation>, Without<OperationFinished>),
     >,
     mut commands: Commands,
 ) {
     for (entity, output) in &operations {
         commands.entity(entity).insert((
-            ToolOperationFinished,
-            ToolOperationSucceeded(format!("adopted {}", output.path.display())),
+            OperationFinished,
+            OperationSucceeded(format!("adopted {}", output.path.display())),
         ));
     }
 }

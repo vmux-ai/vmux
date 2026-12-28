@@ -199,12 +199,12 @@ impl BrewPackageNames<'_> {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ToolStorePaths {
+pub struct StorePaths {
     config_dir: PathBuf,
     home: PathBuf,
 }
 
-impl ToolStorePaths {
+impl StorePaths {
     pub fn config_dir(&self) -> &Path {
         &self.config_dir
     }
@@ -250,9 +250,9 @@ impl ToolStorePaths {
 }
 
 #[derive(Clone, Debug)]
-pub struct ToolStoreExecution(Arc<Execution>);
+pub struct StoreExecution(Arc<Execution>);
 
-impl ToolStoreExecution {
+impl StoreExecution {
     #[cfg(any(not(target_os = "ios"), test))]
     pub fn is_busy(&self) -> bool {
         self.0.permit.try_acquire().is_err()
@@ -301,18 +301,18 @@ impl ToolStoreExecution {
 }
 
 #[derive(Component, Clone, Debug)]
-pub struct ToolStore {
-    pub paths: ToolStorePaths,
-    pub execution: ToolStoreExecution,
+pub struct Store {
+    pub paths: StorePaths,
+    pub execution: StoreExecution,
 }
 
-impl PartialEq for ToolStore {
+impl PartialEq for Store {
     fn eq(&self, other: &Self) -> bool {
         self.paths == other.paths
     }
 }
 
-impl Eq for ToolStore {}
+impl Eq for Store {}
 
 #[derive(Clone)]
 pub struct Lease {
@@ -367,13 +367,13 @@ impl Execution {
     }
 }
 
-impl Default for ToolStore {
+impl Default for Store {
     fn default() -> Self {
         Self::current()
     }
 }
 
-impl ToolStore {
+impl Store {
     pub fn current() -> Self {
         let paths = vmux_profile::Paths::current();
         Self::new(paths.config(), paths.tool_home())
@@ -381,9 +381,9 @@ impl ToolStore {
 
     pub fn new(config_dir: impl Into<PathBuf>, home: impl Into<PathBuf>) -> Self {
         let config_dir = config_dir.into();
-        let execution = ToolStoreExecution(Execution::for_root(&config_dir.join("tools")));
+        let execution = StoreExecution(Execution::for_root(&config_dir.join("tools")));
         Self {
-            paths: ToolStorePaths {
+            paths: StorePaths {
                 config_dir,
                 home: home.into(),
             },
@@ -402,7 +402,7 @@ mod tests {
     }
 
     impl Notify {
-        fn waker(store: &ToolStore, sender: std::sync::mpsc::SyncSender<bool>) -> Waker {
+        fn waker(store: &Store, sender: std::sync::mpsc::SyncSender<bool>) -> Waker {
             Waker::from(Arc::new(Self {
                 execution: Arc::downgrade(&store.execution.0),
                 sender,
@@ -423,8 +423,8 @@ mod tests {
     #[test]
     fn releasing_a_store_lease_notifies_after_the_store_is_available() {
         let root = tempfile::tempdir().unwrap();
-        let store = ToolStore::new(root.path(), root.path());
-        let other = ToolStore::new(root.path(), root.path());
+        let store = Store::new(root.path(), root.path());
+        let other = Store::new(root.path(), root.path());
         let lease = store.execution.lease().unwrap();
         let (sender, receiver) = std::sync::mpsc::sync_channel(8);
         let waker = Notify::waker(&other, sender);
@@ -443,7 +443,7 @@ mod tests {
     #[test]
     fn registering_after_lease_release_does_not_lose_the_available_notification() {
         let root = tempfile::tempdir().unwrap();
-        let store = ToolStore::new(root.path(), root.path());
+        let store = Store::new(root.path(), root.path());
         drop(store.execution.lease().unwrap());
         let (sender, receiver) = std::sync::mpsc::sync_channel(1);
         store.execution.bind_waker(Notify::waker(&store, sender));
@@ -457,8 +457,8 @@ mod tests {
     #[test]
     fn waiting_for_the_same_store_from_a_fresh_instance_does_not_block_the_worker_pool() {
         let root = tempfile::tempdir().unwrap();
-        let store = ToolStore::new(root.path(), root.path());
-        let other = ToolStore::new(root.path(), root.path());
+        let store = Store::new(root.path(), root.path());
+        let other = Store::new(root.path(), root.path());
         let held = store.execution.lease().unwrap();
         let pool = bevy_tasks::TaskPoolBuilder::new().num_threads(1).build();
         let (started_tx, started_rx) = std::sync::mpsc::sync_channel(1);

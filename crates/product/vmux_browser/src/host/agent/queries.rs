@@ -9,7 +9,7 @@ use vmux_contract::browser::{
 };
 use vmux_contract::layout::{stack::ActivatePane, target::LayoutTargets};
 use vmux_profile::{ProjectsRootFilter, ProjectsRootQuery};
-use vmux_tool::{AgentWorkingDirectory, ToolQueryMessage};
+use vmux_tool::{AgentWorkingDirectory, QueryMessage};
 use vmux_transport::ServiceRequest;
 
 use super::super::agent_pane::AgentBrowserResolve;
@@ -55,7 +55,7 @@ impl Plugin for QueriesPlugin {
 }
 
 fn route_snapshot(
-    mut queries: PopulatedMessageReader<ToolQueryMessage<AgentBrowserSnapshot>>,
+    mut queries: PopulatedMessageReader<QueryMessage<AgentBrowserSnapshot>>,
     mut snapshots: MessageWriter<BrowserSnapshotRequest>,
     mut activate: MessageWriter<ActivatePane>,
     browse: AgentBrowserResolve,
@@ -84,7 +84,7 @@ fn route_snapshot(
 }
 
 fn route_page_read(
-    mut queries: PopulatedMessageReader<ToolQueryMessage<AgentBrowserReadPage>>,
+    mut queries: PopulatedMessageReader<QueryMessage<AgentBrowserReadPage>>,
     mut page_reads: MessageWriter<crate::page_read::PageReadRequest>,
     mut activate: MessageWriter<ActivatePane>,
     browse: AgentBrowserResolve,
@@ -113,7 +113,7 @@ fn route_page_read(
 }
 
 fn route_scroll(
-    mut queries: PopulatedMessageReader<ToolQueryMessage<AgentBrowserScroll>>,
+    mut queries: PopulatedMessageReader<QueryMessage<AgentBrowserScroll>>,
     mut scrolls: MessageWriter<BrowserScrollRequest>,
     mut activate: MessageWriter<ActivatePane>,
     browse: AgentBrowserResolve,
@@ -144,7 +144,7 @@ fn route_scroll(
 }
 
 fn route_click(
-    mut queries: PopulatedMessageReader<ToolQueryMessage<AgentBrowserClick>>,
+    mut queries: PopulatedMessageReader<QueryMessage<AgentBrowserClick>>,
     mut clicks: MessageWriter<BrowserClickRequest>,
     mut activate: MessageWriter<ActivatePane>,
     browse: AgentBrowserResolve,
@@ -173,7 +173,7 @@ fn route_click(
 }
 
 fn route_fill(
-    mut queries: PopulatedMessageReader<ToolQueryMessage<AgentBrowserFill>>,
+    mut queries: PopulatedMessageReader<QueryMessage<AgentBrowserFill>>,
     mut fills: MessageWriter<BrowserFillRequest>,
     mut activate: MessageWriter<ActivatePane>,
     browse: AgentBrowserResolve,
@@ -204,7 +204,7 @@ fn route_fill(
 }
 
 fn route_press_key(
-    mut queries: PopulatedMessageReader<ToolQueryMessage<AgentBrowserPressKey>>,
+    mut queries: PopulatedMessageReader<QueryMessage<AgentBrowserPressKey>>,
     mut press_keys: MessageWriter<BrowserPressKeyRequest>,
     mut activate: MessageWriter<ActivatePane>,
     browse: AgentBrowserResolve,
@@ -234,7 +234,7 @@ fn route_press_key(
 }
 
 fn route_hover(
-    mut queries: PopulatedMessageReader<ToolQueryMessage<AgentBrowserHover>>,
+    mut queries: PopulatedMessageReader<QueryMessage<AgentBrowserHover>>,
     mut hovers: MessageWriter<BrowserHoverRequest>,
     mut activate: MessageWriter<ActivatePane>,
     browse: AgentBrowserResolve,
@@ -263,7 +263,7 @@ fn route_hover(
 }
 
 fn route_select(
-    mut queries: PopulatedMessageReader<ToolQueryMessage<AgentBrowserSelect>>,
+    mut queries: PopulatedMessageReader<QueryMessage<AgentBrowserSelect>>,
     mut selects: MessageWriter<BrowserSelectRequest>,
     mut activate: MessageWriter<ActivatePane>,
     browse: AgentBrowserResolve,
@@ -293,7 +293,7 @@ fn route_select(
 }
 
 fn route_wait_for(
-    mut queries: PopulatedMessageReader<ToolQueryMessage<AgentBrowserWaitFor>>,
+    mut queries: PopulatedMessageReader<QueryMessage<AgentBrowserWaitFor>>,
     mut waits: MessageWriter<BrowserWaitForRequest>,
     mut activate: MessageWriter<ActivatePane>,
     browse: AgentBrowserResolve,
@@ -323,7 +323,7 @@ fn route_wait_for(
 }
 
 fn route_console_messages(
-    mut queries: PopulatedMessageReader<ToolQueryMessage<AgentBrowserConsoleMessages>>,
+    mut queries: PopulatedMessageReader<QueryMessage<AgentBrowserConsoleMessages>>,
     mut console: MessageWriter<BrowserConsoleMessagesRequest>,
     mut activate: MessageWriter<ActivatePane>,
     browse: AgentBrowserResolve,
@@ -353,7 +353,7 @@ fn route_console_messages(
 }
 
 fn answer_working_directory(
-    mut requests: PopulatedMessageReader<ToolQueryMessage<AgentWorkingDirectory>>,
+    mut requests: PopulatedMessageReader<QueryMessage<AgentWorkingDirectory>>,
     browse: AgentBrowserResolve,
     targets: LayoutTargets,
     projects: Query<ProjectsRootQuery, ProjectsRootFilter>,

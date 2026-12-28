@@ -9,7 +9,7 @@ use vmux_api::protocol::{
 };
 use vmux_ecs::ToolCallSet;
 use vmux_feature::manifest::FeaturePlugin;
-use vmux_tool::{AddedTool, ToolInputPlugin, ToolQuery, ToolQueryMessage, ToolQueryPlugin};
+use vmux_tool::{AddedTool, QueryCall, QueryMessage, ToolInputPlugin, ToolQueryPlugin};
 use vmux_transport::ServiceRequest;
 
 #[vmux_api::agent(Eq)]
@@ -174,7 +174,7 @@ fn screenshot(
         };
         commands
             .entity(entity)
-            .insert(ToolQuery(AgentRequest::try_from(AgentPayload(
+            .insert(QueryCall(AgentRequest::try_from(AgentPayload(
                 &AgentScreenshot { pane },
             ))));
     }
@@ -198,7 +198,7 @@ fn record_start(
         };
         commands
             .entity(entity)
-            .insert(ToolQuery(AgentRequest::try_from(AgentPayload(
+            .insert(QueryCall(AgentRequest::try_from(AgentPayload(
                 &AgentRecordStart {
                     gif: args.gif,
                     max_secs: args.max_secs.unwrap_or(600),
@@ -238,14 +238,14 @@ fn record_stop(
         };
         commands
             .entity(entity)
-            .insert(ToolQuery(AgentRequest::try_from(AgentPayload(
+            .insert(QueryCall(AgentRequest::try_from(AgentPayload(
                 &AgentRecordStop { dir, name },
             ))));
     }
 }
 
 fn route_screenshot_queries(
-    mut requests: PopulatedMessageReader<ToolQueryMessage<AgentScreenshot>>,
+    mut requests: PopulatedMessageReader<QueryMessage<AgentScreenshot>>,
     mut writer: MessageWriter<ScreenshotRequest>,
 ) {
     for request in requests.read() {
@@ -257,7 +257,7 @@ fn route_screenshot_queries(
 }
 
 fn route_record_start_queries(
-    mut requests: PopulatedMessageReader<ToolQueryMessage<AgentRecordStart>>,
+    mut requests: PopulatedMessageReader<QueryMessage<AgentRecordStart>>,
     mut writer: MessageWriter<RecordStartRequest>,
 ) {
     for request in requests.read() {
@@ -272,7 +272,7 @@ fn route_record_start_queries(
 }
 
 fn route_record_stop_queries(
-    mut requests: PopulatedMessageReader<ToolQueryMessage<AgentRecordStop>>,
+    mut requests: PopulatedMessageReader<QueryMessage<AgentRecordStop>>,
     mut writer: MessageWriter<RecordStopRequest>,
 ) {
     for request in requests.read() {
@@ -356,9 +356,7 @@ fn forward_record_stop_responses(
 mod tests {
     use super::*;
     use vmux_ecs::JsonArguments;
-    use vmux_tool::{
-        ToolCatalog, ToolCatalogQuery, ToolDispatchError, ToolInvocation, ToolRegistryPlugin,
-    };
+    use vmux_tool::{Catalog, CatalogQuery, Invocation, ToolDispatchError, ToolRegistryPlugin};
 
     struct CaptureFixture;
 
@@ -372,11 +370,11 @@ mod tests {
 
         fn definitions() -> Vec<String> {
             let mut app = Self::app();
-            let request = app.world_mut().spawn(ToolCatalogQuery).id();
+            let request = app.world_mut().spawn(CatalogQuery).id();
             app.update();
             app.world_mut()
                 .entity_mut(request)
-                .take::<ToolCatalog>()
+                .take::<Catalog>()
                 .unwrap()
                 .0
                 .into_iter()
@@ -391,11 +389,11 @@ mod tests {
                 .spawn((
                     Name::new(name.to_string()),
                     JsonArguments(arguments),
-                    ToolInvocation,
+                    Invocation,
                 ))
                 .id();
             app.update();
-            if let Some(query) = app.world_mut().entity_mut(request).take::<ToolQuery>() {
+            if let Some(query) = app.world_mut().entity_mut(request).take::<QueryCall>() {
                 return query.0;
             }
             let error = app

@@ -8,12 +8,11 @@ use vmux_ecs::{
     OperationBundle, OperationRetained, OperationState, OperationTarget, ToolOperationSet,
 };
 use vmux_tool::state::{
-    ToolInstallRequest, ToolOperationKey, ToolOperationKind, ToolUninstallRequest,
-    ToolUpdateRequest,
+    InstallRequest, OperationKey, OperationKind, UninstallRequest, UpdateRequest,
 };
 use vmux_tool::{
-    ToolOperationFailed, ToolOperationFinished, ToolOperationSpec, ToolProviderTarget,
-    ToolStoreOperation, ToolStoreTarget,
+    OperationFailed, OperationFinished, OperationSpec, StoreOperation, ToolProviderTarget,
+    ToolStoreTarget,
 };
 
 use super::{Accepted, Configuration, Context, Done, Preparation, Removal, Selection};
@@ -28,8 +27,8 @@ impl Plugin for RoutingPlugin {
         app.add_systems(
             Update,
             (
-                install::<ToolInstallRequest>,
-                install::<ToolUpdateRequest>,
+                install::<InstallRequest>,
+                install::<UpdateRequest>,
                 uninstall,
             )
                 .in_set(ToolOperationSet::Route),
@@ -37,9 +36,9 @@ impl Plugin for RoutingPlugin {
         .add_systems(
             PostUpdate,
             (
-                release::<ToolInstallRequest>,
-                release::<ToolUpdateRequest>,
-                release::<ToolUninstallRequest>,
+                release::<InstallRequest>,
+                release::<UpdateRequest>,
+                release::<UninstallRequest>,
                 orphaned,
                 wake,
             )
@@ -52,18 +51,18 @@ fn install<R: Clone + Send + Sync + 'static>(
     requests: Query<
         (
             Entity,
-            &ToolOperationSpec<R>,
+            &OperationSpec<R>,
             &ToolStoreTarget,
             &ToolProviderTarget,
             &OperationState,
             Has<OperationRetained>,
         ),
-        (Without<Selection>, Without<ToolOperationFinished>),
+        (Without<Selection>, Without<OperationFinished>),
     >,
     context: Context,
     mut commands: Commands,
 ) where
-    ToolOperationKey: From<R>,
+    OperationKey: From<R>,
 {
     for (entity, request, store, provider, state, retained) in &requests {
         if !matches!(state, OperationState::Pending | OperationState::Running)
@@ -77,12 +76,12 @@ fn install<R: Clone + Send + Sync + 'static>(
         commands
             .entity(entity)
             .remove::<vmux_tool::ExternalToolOperation>()
-            .insert(ToolStoreOperation);
-        let key = ToolOperationKey::from(request.0.clone());
+            .insert(StoreOperation);
+        let key = OperationKey::from(request.0.clone());
         if key.provider.id() != "lsp" {
             commands.entity(entity).insert((
-                ToolOperationFailed("tool provider does not match request".into()),
-                ToolOperationFinished,
+                OperationFailed("tool provider does not match request".into()),
+                OperationFinished,
             ));
             continue;
         }
@@ -99,9 +98,9 @@ fn install<R: Clone + Send + Sync + 'static>(
             .map(|(entity, _, _)| entity);
         let Some(package_entity) = package else {
             commands.entity(entity).insert((
-                ToolStoreOperation,
-                ToolOperationFinished,
-                ToolOperationFailed(format!("package not in LSP catalog: {id}")),
+                StoreOperation,
+                OperationFinished,
+                OperationFailed(format!("package not in LSP catalog: {id}")),
             ));
             continue;
         };
@@ -124,7 +123,7 @@ fn install<R: Clone + Send + Sync + 'static>(
                 },
             ))
             .id();
-        let message = if key.kind == ToolOperationKind::Update {
+        let message = if key.kind == OperationKind::Update {
             format!("{id} updated")
         } else {
             format!("{id} installed")
@@ -133,7 +132,7 @@ fn install<R: Clone + Send + Sync + 'static>(
             .entity(entity)
             .remove::<vmux_tool::ExternalToolOperation>()
             .insert((
-                ToolStoreOperation,
+                StoreOperation,
                 OperationRetained,
                 OperationState::Running,
                 Accepted::<R>(PhantomData),
@@ -159,13 +158,13 @@ fn uninstall(
         '_,
         (
             Entity,
-            &'static ToolOperationSpec<ToolUninstallRequest>,
+            &'static OperationSpec<UninstallRequest>,
             &'static ToolStoreTarget,
             &'static ToolProviderTarget,
             &'static OperationState,
             Has<OperationRetained>,
         ),
-        (Without<Selection>, Without<ToolOperationFinished>),
+        (Without<Selection>, Without<OperationFinished>),
     >,
     context: Context,
     mut commands: Commands,
@@ -182,11 +181,11 @@ fn uninstall(
         commands
             .entity(entity)
             .remove::<vmux_tool::ExternalToolOperation>()
-            .insert(ToolStoreOperation);
+            .insert(StoreOperation);
         if request.0.provider.id() != "lsp" {
             commands.entity(entity).insert((
-                ToolOperationFailed("tool provider does not match request".into()),
-                ToolOperationFinished,
+                OperationFailed("tool provider does not match request".into()),
+                OperationFinished,
             ));
             continue;
         }
@@ -194,9 +193,9 @@ fn uninstall(
             Ok(name) => name,
             Err(error) => {
                 commands.entity(entity).insert((
-                    ToolStoreOperation,
-                    ToolOperationFinished,
-                    ToolOperationFailed(error.to_string()),
+                    StoreOperation,
+                    OperationFinished,
+                    OperationFailed(error.to_string()),
                 ));
                 continue;
             }
@@ -229,10 +228,10 @@ fn uninstall(
             .entity(entity)
             .remove::<vmux_tool::ExternalToolOperation>()
             .insert((
-                ToolStoreOperation,
+                StoreOperation,
                 OperationRetained,
                 OperationState::Running,
-                Accepted::<ToolUninstallRequest>(PhantomData),
+                Accepted::<UninstallRequest>(PhantomData),
                 Removal(native),
                 Selection {
                     store_entity: vmux_ecs::EntityTargetOps(*store).entity(),
@@ -279,7 +278,7 @@ fn release<R: Send + Sync + 'static>(
 }
 
 fn orphaned(
-    configurations: Query<(Entity, &ConfigurationFor), With<ToolOperationFinished>>,
+    configurations: Query<(Entity, &ConfigurationFor), With<OperationFinished>>,
     owners: Query<(), With<Selection>>,
     native: Query<
         '_,
@@ -287,7 +286,7 @@ fn orphaned(
         (Entity, &'static OperationTarget, Has<package::Released>),
         Or<(With<package::PendingInstall>, With<removal::PendingRemoval>)>,
     >,
-    package_changes: Query<&vmux_tool::ToolPackageRequester>,
+    package_changes: Query<&vmux_tool::PackageRequester>,
     mut commands: Commands,
 ) {
     for (entity, owner, released) in &native {

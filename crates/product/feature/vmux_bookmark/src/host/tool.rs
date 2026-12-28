@@ -14,7 +14,7 @@ use vmux_contract::{Bookmark, BookmarkOrder, Folder, Pin};
 use vmux_ecs::{Collapsed, PageMetadata, ToolCallSet, Uuid};
 use vmux_feature::manifest::FeaturePlugin;
 use vmux_tool::{
-    AddedTool, ToolCommand, ToolInputPlugin, ToolQuery, ToolQueryMessage, ToolQueryPlugin,
+    AddedTool, CommandCall, QueryCall, QueryMessage, ToolInputPlugin, ToolQueryPlugin,
 };
 use vmux_transport::ServiceRequest;
 
@@ -115,7 +115,7 @@ fn list(mut commands: Commands, calls: Populated<Entity, AddedTool<BookmarkListT
     for request in &calls {
         commands
             .entity(request)
-            .insert(ToolQuery(AgentRequest::try_from(AgentPayload(
+            .insert(QueryCall(AgentRequest::try_from(AgentPayload(
                 &AgentBookmarkList,
             ))));
     }
@@ -143,7 +143,7 @@ fn apply_commands(
     mut commands: Commands,
 ) {
     for (entity, command) in outcomes {
-        commands.entity(entity).insert(ToolCommand(command));
+        commands.entity(entity).insert(CommandCall(command));
     }
 }
 
@@ -379,7 +379,7 @@ impl BookmarkTree<'_, '_> {
 }
 
 fn answer_queries(
-    mut requests: PopulatedMessageReader<ToolQueryMessage<AgentBookmarkList>>,
+    mut requests: PopulatedMessageReader<QueryMessage<AgentBookmarkList>>,
     tree: BookmarkTree,
     mut service_requests: MessageWriter<ServiceRequest>,
 ) {
@@ -435,7 +435,7 @@ mod tests {
             ChildOf(sub),
         ));
         let request_id = AgentRequestId([7; 16]);
-        app.world_mut().write_message(ToolQueryMessage {
+        app.world_mut().write_message(QueryMessage {
             request_id,
             payload: AgentBookmarkList,
         });

@@ -6,7 +6,7 @@ use vmux_contract::browser::{
     NetworkRequestsReply,
 };
 use vmux_contract::layout::stack::ActivatePane;
-use vmux_tool::ToolQueryMessage;
+use vmux_tool::QueryMessage;
 use vmux_transport::ServiceRequest;
 
 use super::super::agent_pane::AgentBrowserResolve;
@@ -28,7 +28,7 @@ impl Plugin for DevToolsQueriesPlugin {
 }
 
 fn route_network_requests(
-    mut queries: PopulatedMessageReader<ToolQueryMessage<AgentBrowserNetworkRequests>>,
+    mut queries: PopulatedMessageReader<QueryMessage<AgentBrowserNetworkRequests>>,
     mut network_requests: MessageWriter<BrowserNetworkRequestsRequest>,
     mut activate: MessageWriter<ActivatePane>,
     browse: AgentBrowserResolve,
@@ -59,7 +59,7 @@ fn route_network_requests(
 }
 
 fn route_evaluate(
-    mut queries: PopulatedMessageReader<ToolQueryMessage<AgentBrowserEvaluate>>,
+    mut queries: PopulatedMessageReader<QueryMessage<AgentBrowserEvaluate>>,
     mut evaluates: MessageWriter<BrowserEvaluateRequest>,
     mut activate: MessageWriter<ActivatePane>,
     browse: AgentBrowserResolve,

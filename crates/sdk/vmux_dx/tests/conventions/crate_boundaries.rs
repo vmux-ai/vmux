@@ -434,8 +434,8 @@ vmux_i18n = { path = "../vmux_i18n", optional = true }
 #[test]
 fn disclosure_guard_rejects_inline_tool_definition_json_schemas() {
     let bad_vec = r#"
-fn meta_tools() -> Vec<ToolDefinition> {
-    vec![ToolDefinition {
+fn meta_tools() -> Vec<Definition> {
+    vec![Definition {
         name: "vmux_list_tools".into(),
         description: "List".into(),
         input_schema: JsonSchema::try_from(json!({ "type": "object", "properties": {} })).unwrap(),
@@ -448,7 +448,7 @@ fn meta_tools() -> Vec<ToolDefinition> {
 
     let bad_helper = r#"
 impl DisclosureCatalog<'_, '_> {
-    fn meta_tools() -> Vec<ToolDefinition> {
+    fn meta_tools() -> Vec<Definition> {
         vec![Self::meta_tool("vmux_list_tools", "List", json!({ "type": "object" }))]
     }
 }
@@ -456,11 +456,11 @@ impl DisclosureCatalog<'_, '_> {
     assert!(!audit_declarative_disclosure_source(bad_helper).is_empty());
 
     let good = r#"
-fn meta_tools() -> Vec<ToolDefinition> {
+fn meta_tools() -> Vec<Definition> {
     crate::Feature::MANIFEST.manifest()
         .tools
         .iter()
-        .map(ToolDefinition::from)
+        .map(Definition::from)
         .collect()
 }
 "#;
@@ -793,18 +793,18 @@ impl<'ast> Visit<'ast> for InlineToolSchemaAudit {
             .path
             .segments
             .last()
-            .is_some_and(|segment| segment.ident == "ToolDefinition");
+            .is_some_and(|segment| segment.ident == "Definition");
         if is_tool_def {
             if self.in_meta_fn {
                 self.violations.push(
-                    "hardcoded ToolDefinition literal inside meta_tools; load definitions from vmux.ron".to_string(),
+                    "hardcoded Definition literal inside meta_tools; load definitions from vmux.ron".to_string(),
                 );
             }
             let mut finder = InlineJsonSchemaFinder::default();
             finder.visit_expr_struct(expr);
             if finder.found_json_macro {
                 self.violations.push(
-                    "hardcoded ToolDefinition literal with inline json! schema found; declare tool schemas in vmux.ron".to_string(),
+                    "hardcoded Definition literal with inline json! schema found; declare tool schemas in vmux.ron".to_string(),
                 );
             }
         }
@@ -826,17 +826,17 @@ impl<'ast> Visit<'ast> for InlineToolSchemaAudit {
                         .to_string(),
                 );
             }
-            if tokens.contains("ToolDefinition") {
+            if tokens.contains("Definition") {
                 self.violations.push(
-                    "hardcoded ToolDefinition literal inside meta_tools; load definitions from vmux.ron"
+                    "hardcoded Definition literal inside meta_tools; load definitions from vmux.ron"
                         .to_string(),
                 );
             }
-        } else if tokens.contains("ToolDefinition")
+        } else if tokens.contains("Definition")
             && (tokens.contains("json !") || tokens.contains("json!"))
         {
             self.violations.push(
-                "hardcoded ToolDefinition literal with inline json! schema found; declare tool schemas in vmux.ron"
+                "hardcoded Definition literal with inline json! schema found; declare tool schemas in vmux.ron"
                     .to_string(),
             );
         }

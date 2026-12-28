@@ -12,7 +12,7 @@ use std::time::Instant;
 use vmux_ecs::{EntityTarget, IoTask, IoTaskPlugin, IoTaskSet, OperationCompleted};
 use vmux_profile::McpCredentials;
 use vmux_profile::mcp_credentials::{McpCredentialTransaction, McpOauthCredentials};
-use vmux_tool::ToolStore;
+use vmux_tool::Store;
 use vmux_tool::storage::StoreLease;
 
 mod acquire;
@@ -201,8 +201,8 @@ fn begin(
             }
         };
         let store = match directories {
-            Some(paths) => ToolStore::new(paths.0.config(), paths.0.home()),
-            None => ToolStore::current(),
+            Some(paths) => Store::new(paths.0.config(), paths.0.home()),
+            None => Store::current(),
         };
         commands
             .entity(entity)

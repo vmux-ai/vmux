@@ -2,12 +2,11 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_ecs::{OperationRetained, OperationState};
 use vmux_tool::state::{
-    ToolAdoptRequest, ToolForgetRequest, ToolInstallRequest, ToolUninstallRequest,
-    ToolUpdateRequest,
+    AdoptRequest, ForgetRequest, InstallRequest, UninstallRequest, UpdateRequest,
 };
 use vmux_tool::{
-    ToolOperationFailed, ToolOperationFinished, ToolOperationSpec, ToolOperationSucceeded,
-    ToolProviderTarget, ToolStoreTarget,
+    OperationFailed, OperationFinished, OperationSpec, OperationSucceeded, ToolProviderTarget,
+    ToolStoreTarget,
 };
 
 use super::{
@@ -29,9 +28,9 @@ impl Plugin for CompletionPlugin {
         .add_systems(
             PostUpdate,
             (
-                release::<ToolInstallRequest>,
-                release::<ToolUpdateRequest>,
-                release::<ToolUninstallRequest>,
+                release::<InstallRequest>,
+                release::<UpdateRequest>,
+                release::<UninstallRequest>,
                 orphaned,
             )
                 .after(vmux_job::JobSet::Cleanup),
@@ -68,8 +67,8 @@ fn prepared(
             commands.entity(entity).insert((
                 Done,
                 OperationState::Failed,
-                ToolOperationFailed(error.clone()),
-                ToolOperationFinished,
+                OperationFailed(error.clone()),
+                OperationFinished,
             ));
             continue;
         }
@@ -87,7 +86,7 @@ fn prepared(
                 ConfigurationFor(entity),
                 ToolStoreTarget::new(selection.store_entity),
                 ToolProviderTarget::new(selection.provider),
-                ToolOperationSpec(ToolAdoptRequest {
+                OperationSpec(AdoptRequest {
                     provider,
                     id: selection.id.clone(),
                     value: String::new(),
@@ -130,8 +129,8 @@ fn removed(
             commands.entity(entity).insert((
                 Done,
                 OperationState::Failed,
-                ToolOperationFailed(error.clone()),
-                ToolOperationFinished,
+                OperationFailed(error.clone()),
+                OperationFinished,
             ));
             continue;
         }
@@ -149,7 +148,7 @@ fn removed(
                 ConfigurationFor(entity),
                 ToolStoreTarget::new(selection.store_entity),
                 ToolProviderTarget::new(selection.provider),
-                ToolOperationSpec(ToolForgetRequest {
+                OperationSpec(ForgetRequest {
                     provider,
                     id: selection.id.clone(),
                 }),
@@ -172,14 +171,11 @@ fn configured(
         Option<&ToolProviderTarget>,
     )>,
     configured: Query<
-        (
-            Option<&ToolOperationSucceeded>,
-            Option<&ToolOperationFailed>,
-        ),
-        With<ToolOperationFinished>,
+        (Option<&OperationSucceeded>, Option<&OperationFailed>),
+        With<OperationFinished>,
     >,
     context: Context,
-    package_changes: Query<&vmux_tool::ToolPackageRequester>,
+    package_changes: Query<&vmux_tool::PackageRequester>,
     mut commands: Commands,
 ) {
     for (entity, selection, configuration, state, store, provider) in &operations {
@@ -205,19 +201,19 @@ fn configured(
         if success.is_some() {
             operation.insert((
                 OperationState::Succeeded,
-                ToolOperationSucceeded(selection.message.clone()),
+                OperationSucceeded(selection.message.clone()),
             ));
         } else {
             operation.insert((
                 OperationState::Failed,
-                ToolOperationFailed(
+                OperationFailed(
                     failure
                         .map(|failure| failure.0.clone())
                         .unwrap_or_else(|| "ACP package configuration canceled".into()),
                 ),
             ));
         }
-        operation.insert(ToolOperationFinished);
+        operation.insert(OperationFinished);
     }
 }
 
@@ -251,9 +247,9 @@ fn release<R: Send + Sync + 'static>(
 }
 
 fn orphaned(
-    configurations: Populated<(Entity, &ConfigurationFor), With<ToolOperationFinished>>,
+    configurations: Populated<(Entity, &ConfigurationFor), With<OperationFinished>>,
     owners: Query<(), With<Selection>>,
-    package_changes: Query<&vmux_tool::ToolPackageRequester>,
+    package_changes: Query<&vmux_tool::PackageRequester>,
     mut commands: Commands,
 ) {
     for (entity, owner) in &configurations {

@@ -13,7 +13,7 @@ use vmux_ecs::watch::{
     FileWatch, FileWatchEventKind, FileWatchPlugin, FileWatchSet, WatchCoalesce, WatchMode,
 };
 use vmux_path::PathIdentity;
-use vmux_tool::ToolInventoryChanged;
+use vmux_tool::InventoryChanged;
 
 use self::state::{
     ActivationDirty, ConversationRefreshRequested, ConversationRevision, NativeReaders, Runtime,
@@ -54,7 +54,7 @@ impl Plugin for ExternalPlugin {
             watch::WatchPlugin,
             scan::ScanPlugin,
         ))
-        .add_message::<ToolInventoryChanged>()
+        .add_message::<InventoryChanged>()
         .add_message::<ProviderConversationChanged>()
         .add_message::<vmux_contract::session::OperationReceived>()
         .add_systems(

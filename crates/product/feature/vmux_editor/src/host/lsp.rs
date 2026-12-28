@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::{Commands, Component};
 use vmux_feature::manifest::FeaturePlugin;
-use vmux_tool::ToolProviderBinding;
+use vmux_tool::ProviderBinding;
 
 pub use vmux_lsp::{
     DiagnosticsInbox as LspDiagnosticsInbox, DiagnosticsSender as LspDiagnosticsSender,
@@ -40,7 +40,7 @@ impl Plugin for LspPlugin {
 
 fn spawn_tool_provider(mut commands: Commands) {
     let provider = commands
-        .spawn(ToolProviderBinding::new::<crate::Feature>(0))
+        .spawn(ProviderBinding::new::<crate::Feature>(0))
         .id();
     commands.entity(provider).insert((
         vmux_tool::observation::Handler,

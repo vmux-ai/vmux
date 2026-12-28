@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use vmux_job::JobSet;
-use vmux_tool::{McpRegistryInstalled, ToolInventoryChanged};
+use vmux_tool::{InventoryChanged, McpRegistryInstalled};
 
 use crate::mcp_config::{ResolvedServer, ServerOverride};
 
@@ -18,7 +18,7 @@ impl Plugin for McpRegistryPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<McpRegistryInstalled>()
             .add_plugins((resolve::ResolvePlugin, mutate::MutatePlugin))
-            .add_message::<ToolInventoryChanged>()
+            .add_message::<InventoryChanged>()
             .configure_sets(
                 Update,
                 (Stage::Resolve, Stage::Mutate)

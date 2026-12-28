@@ -11,7 +11,7 @@ use vmux_tool::storage::StoreLease;
 
 struct Fixture {
     app: App,
-    store: ToolStore,
+    store: Store,
     owner: Entity,
     page: Entity,
     server: Entity,
@@ -23,7 +23,7 @@ impl Fixture {
     fn new() -> Self {
         IoTaskPool::get_or_init(|| TaskPoolBuilder::new().num_threads(2).build());
         let directory = tempfile::tempdir().unwrap();
-        let store = ToolStore::new(
+        let store = Store::new(
             directory.path().join("config"),
             directory.path().join("home"),
         );

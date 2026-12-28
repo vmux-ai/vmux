@@ -13,7 +13,7 @@ use vmux_api::protocol::{AgentNotify, AgentPayload, AgentRequest, ProcessId};
 use vmux_ecs::ProcessAnchor;
 use vmux_ecs::cli::CliWake;
 use vmux_feature::manifest::{FeatureManifest, FeaturePlugin};
-use vmux_tool::{AddedTool, ToolCommand, ToolDispatchSet};
+use vmux_tool::{AddedTool, CommandCall, ToolDispatchSet};
 
 use crate::disclosure::ToolDisclosureMode;
 use crate::protocol::{McpConfig, McpInput, McpOutput, McpPlugin, McpRuntime, McpSet, Server};
@@ -114,14 +114,14 @@ fn dispatch_simulator_tap(
             title: Some(format!("tap:{},{}", args.x, args.y)),
             body: None,
         }));
-        commands.entity(entity).insert(ToolCommand(encoded));
+        commands.entity(entity).insert(CommandCall(encoded));
     }
 }
 
 fn intercept_tool_command(
     mut commands: Commands,
     mut captured: ResMut<CapturedCommands>,
-    requests: Query<(Entity, Option<&ProcessAnchor>, &ToolCommand), Added<ToolCommand>>,
+    requests: Query<(Entity, Option<&ProcessAnchor>, &CommandCall), Added<CommandCall>>,
 ) {
     for (entity, anchor, command) in &requests {
         if let Ok(request) = &command.0 {
@@ -129,7 +129,7 @@ fn intercept_tool_command(
                 .0
                 .push((request.clone(), anchor.map(|anchor| anchor.0)));
         }
-        commands.entity(entity).remove::<ToolCommand>();
+        commands.entity(entity).remove::<CommandCall>();
     }
 }
 
@@ -212,7 +212,7 @@ impl McpHarness {
     }
 }
 
-fn bundled_tool_definitions() -> Vec<vmux_tool::ToolDefinition> {
+fn bundled_tool_definitions() -> Vec<vmux_tool::Definition> {
     let crates_dir = Path::new(env!("CARGO_MANIFEST_DIR"))
         .ancestors()
         .nth(2)
@@ -237,7 +237,7 @@ fn bundled_tool_definitions() -> Vec<vmux_tool::ToolDefinition> {
     for manifest in manifests {
         for tool in manifest.tools {
             let group = tool.resolved_group();
-            definitions.push(vmux_tool::ToolDefinition {
+            definitions.push(vmux_tool::Definition {
                 name: tool.name,
                 description: tool.description,
                 input_schema: tool.input_schema,

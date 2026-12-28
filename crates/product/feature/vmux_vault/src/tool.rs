@@ -5,9 +5,7 @@ use vmux_api::protocol::{AgentPayload, AgentRequest};
 use vmux_contract::AgentOpenBeside;
 use vmux_ecs::{ProcessAnchor, ToolCallSet};
 use vmux_feature::manifest::FeaturePlugin;
-use vmux_tool::{
-    AddedTool, ToolCommand, ToolInputPlugin, ToolQuery, ToolQueryHandled, ToolQueryRequest,
-};
+use vmux_tool::{AddedTool, CommandCall, QueryCall, QueryHandled, QueryRequest, ToolInputPlugin};
 use vmux_transport::ServiceRequest;
 
 #[vmux_api::agent(Copy, Eq)]
@@ -22,8 +20,8 @@ impl Plugin for VaultToolPlugin {
             ToolInputPlugin::<VaultStatusTool>::default(),
             ToolInputPlugin::<OpenVaultTool>::default(),
         ))
-        .add_message::<ToolQueryRequest>()
-        .add_message::<ToolQueryHandled>()
+        .add_message::<QueryRequest>()
+        .add_message::<QueryHandled>()
         .add_message::<ServiceRequest>()
         .add_systems(Update, (status, open).in_set(ToolCallSet::Dispatch));
     }
@@ -53,7 +51,7 @@ fn status(mut commands: Commands, calls: Populated<Entity, AddedTool<VaultStatus
     for request in &calls {
         commands
             .entity(request)
-            .insert(ToolQuery(AgentRequest::try_from(AgentPayload(
+            .insert(QueryCall(AgentRequest::try_from(AgentPayload(
                 &AgentVaultStatus,
             ))));
     }
@@ -93,6 +91,6 @@ fn open(
                     focus: true,
                 }))
             });
-        commands.entity(entity).insert(ToolCommand(command));
+        commands.entity(entity).insert(CommandCall(command));
     }
 }

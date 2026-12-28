@@ -1,16 +1,16 @@
 use std::path::PathBuf;
 
-use crate::state::ToolImportRequest;
+use crate::state::ImportRequest;
 use bevy_app::{App, Plugin, Startup, Update};
 use bevy_ecs::prelude::*;
 
 use vmux_ecs::OperationState;
 
-use crate::manifest::{ToolStore, ToolsManifest};
+use crate::manifest::{Store, ToolsManifest};
 use crate::{
-    ToolOperationFailed, ToolOperationFinished, ToolOperationRouteSet, ToolOperationSpec,
-    ToolOperationSucceeded, ToolProviderBinding, ToolProviderId, ToolProviderTarget,
-    ToolStoreOperation, ToolStoreTarget, ToolTaskSet,
+    OperationFailed, OperationFinished, OperationSpec, OperationSucceeded, ProviderBinding,
+    ProviderId, StoreOperation, ToolOperationRouteSet, ToolProviderTarget, ToolStoreTarget,
+    ToolTaskSet,
 };
 
 pub struct HomebrewToolPlugin;
@@ -33,10 +33,10 @@ impl Plugin for HomebrewToolPlugin {
 
 fn spawn(mut commands: Commands) {
     let formula = commands
-        .spawn((ToolProviderBinding::new::<crate::Feature>(0),))
+        .spawn((ProviderBinding::new::<crate::Feature>(0),))
         .id();
     let cask = commands
-        .spawn((ToolProviderBinding::new::<crate::Feature>(1),))
+        .spawn((ProviderBinding::new::<crate::Feature>(1),))
         .id();
     commands.entity(formula).insert((
         crate::observation::Handler,
@@ -50,14 +50,10 @@ fn spawn(mut commands: Commands) {
 
 fn route(
     requests: Query<
-        (
-            Entity,
-            &ToolOperationSpec<ToolImportRequest>,
-            &ToolProviderTarget,
-        ),
+        (Entity, &OperationSpec<ImportRequest>, &ToolProviderTarget),
         Added<ToolStoreTarget>,
     >,
-    providers: Query<&ToolProviderId>,
+    providers: Query<&ProviderId>,
     mut commands: Commands,
 ) {
     for (entity, operation, provider) in &requests {
@@ -74,21 +70,21 @@ fn route(
         }
         commands
             .entity(entity)
-            .insert((ToolStoreOperation, ImportBrewfile::new(path)));
+            .insert((StoreOperation, ImportBrewfile::new(path)));
     }
 }
 
 fn finish(
     operations: Query<
         (Entity, &ImportedBrewfile),
-        (With<ToolStoreOperation>, Without<ToolOperationFinished>),
+        (With<StoreOperation>, Without<OperationFinished>),
     >,
     mut commands: Commands,
 ) {
     for (entity, output) in &operations {
         commands.entity(entity).insert((
-            ToolOperationFinished,
-            ToolOperationSucceeded(format!(
+            OperationFinished,
+            OperationSucceeded(format!(
                 "imported {} formulae and {} casks",
                 output.formulae, output.casks
             )),
@@ -127,12 +123,12 @@ fn import(
         (
             Entity,
             &ImportBrewfile,
-            &vmux_ecs::EntityTarget<ToolStore>,
+            &vmux_ecs::EntityTarget<Store>,
             Option<&OperationState>,
         ),
-        (Without<Importing>, Without<ToolOperationFinished>),
+        (Without<Importing>, Without<OperationFinished>),
     >,
-    stores: Query<&ToolStore>,
+    stores: Query<&Store>,
     mut commands: Commands,
 ) {
     for (entity, _, target, state) in &operations {
@@ -143,8 +139,8 @@ fn import(
         }
         let Ok(store) = stores.get(vmux_ecs::EntityTargetOps(*target).entity()) else {
             commands.entity(entity).insert((
-                ToolOperationFinished,
-                ToolOperationFailed("tool store entity is unavailable".into()),
+                OperationFinished,
+                OperationFailed("tool store entity is unavailable".into()),
             ));
             continue;
         };
@@ -162,10 +158,10 @@ fn read(
         (
             Entity,
             &ImportBrewfile,
-            &ToolStore,
+            &Store,
             &crate::storage::ReadOutcome,
         ),
-        (With<Importing>, Without<ToolOperationFinished>),
+        (With<Importing>, Without<OperationFinished>),
     >,
     mut commands: Commands,
 ) {
@@ -178,17 +174,16 @@ fn read(
             Err(error) => {
                 commands
                     .entity(entity)
-                    .insert((ToolOperationFinished, ToolOperationFailed(error.clone())));
+                    .insert((OperationFinished, OperationFailed(error.clone())));
                 continue;
             }
         };
         let path = match store.paths.expand_user_path(&input.path) {
             Ok(path) => path,
             Err(error) => {
-                commands.entity(entity).insert((
-                    ToolOperationFinished,
-                    ToolOperationFailed(error.to_string()),
-                ));
+                commands
+                    .entity(entity)
+                    .insert((OperationFinished, OperationFailed(error.to_string())));
                 continue;
             }
         };
@@ -206,7 +201,7 @@ fn commit(
             &crate::storage::FileReadOutcome,
             &mut ToolsManifest,
         ),
-        (With<Importing>, Without<ToolOperationFinished>),
+        (With<Importing>, Without<OperationFinished>),
     >,
     mut commands: Commands,
 ) {
@@ -219,15 +214,15 @@ fn commit(
             Err(error) => {
                 commands
                     .entity(entity)
-                    .insert((ToolOperationFinished, ToolOperationFailed(error.clone())));
+                    .insert((OperationFinished, OperationFailed(error.clone())));
                 continue;
             }
         };
         let document = BrewfileImport::parse(source);
         if document.formulae.is_empty() && document.casks.is_empty() {
             commands.entity(entity).insert((
-                ToolOperationFinished,
-                ToolOperationFailed(format!(
+                OperationFinished,
+                OperationFailed(format!(
                     "no formulae or casks found in {}",
                     input.path.display()
                 )),
@@ -249,7 +244,7 @@ fn commit(
 fn save(
     operations: Query<
         (Entity, &BrewPlan, &crate::storage::WriteOutcome),
-        (With<Importing>, Without<ToolOperationFinished>),
+        (With<Importing>, Without<OperationFinished>),
     >,
     mut commands: Commands,
 ) {
@@ -267,13 +262,13 @@ fn save(
             Err(error) => {
                 commands
                     .entity(entity)
-                    .insert((ToolOperationFinished, ToolOperationFailed(error.clone())));
+                    .insert((OperationFinished, OperationFailed(error.clone())));
             }
         }
         commands.entity(entity).remove::<(
             Importing,
             BrewPlan,
-            ToolStore,
+            Store,
             ToolsManifest,
             crate::storage::StoreLease,
             vmux_ecs::OperationRetained,
@@ -286,7 +281,7 @@ fn drain(
         Entity,
         (
             With<Importing>,
-            With<ToolOperationFinished>,
+            With<OperationFinished>,
             Without<crate::storage::ReadSpec>,
             Without<crate::storage::WriteSpec>,
             Without<crate::storage::PendingFileRead>,
@@ -298,7 +293,7 @@ fn drain(
         commands.entity(entity).remove::<(
             Importing,
             BrewPlan,
-            ToolStore,
+            Store,
             ToolsManifest,
             crate::storage::StoreLease,
             vmux_ecs::OperationRetained,

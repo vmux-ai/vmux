@@ -8,7 +8,7 @@ use vmux_job::BlockingTaskFailed;
 use vmux_os::installer::package_path::PackageName;
 use vmux_os::installer::store::{PackageDir, PackageStore, Receipt};
 use vmux_profile::ActiveProfileQuery;
-use vmux_tool::ToolInventoryChanged;
+use vmux_tool::InventoryChanged;
 use vmux_tool::io::{ReadFile, ReadFileOutcome};
 
 use super::AcpPackageChanged;
@@ -25,7 +25,7 @@ impl Plugin for InstalledPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((resolve::ResolvePlugin, finalize::FinalizePlugin))
             .add_message::<AcpPackageChanged>()
-            .add_message::<ToolInventoryChanged>()
+            .add_message::<InventoryChanged>()
             .add_message::<InspectRequest>()
             .configure_sets(
                 Update,
@@ -206,7 +206,7 @@ fn invalidate_stale(
     context: Context,
     definitions: Query<(Entity, Ref<RegistryAgent>, &ChildOf, Option<&Checked>)>,
     probes: Query<(Entity, &Checked, Option<&OperationTarget>, &OperationState), With<Probe>>,
-    mut tools: MessageReader<ToolInventoryChanged>,
+    mut tools: MessageReader<InventoryChanged>,
     mut commands: Commands,
 ) {
     let source = context.source();

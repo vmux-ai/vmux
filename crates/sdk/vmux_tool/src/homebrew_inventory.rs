@@ -9,8 +9,8 @@ use crate::io::{Execute, ExecuteOutcome};
 use crate::observation::{
     Accepted, Finished, Observation, ObserveProviderRequest, ObservedPackage, ObservedTool,
 };
-use crate::state::ToolStatus;
-use crate::{ToolProviderId, ToolTaskSet};
+use crate::state::Status;
+use crate::{ProviderId, ToolTaskSet};
 
 pub(crate) struct HomebrewInventoryPlugin;
 
@@ -43,7 +43,7 @@ struct Ready;
 
 fn observe(
     trigger: On<ObserveProviderRequest>,
-    providers: Query<&ToolProviderId>,
+    providers: Query<&ProviderId>,
     observations: Query<&OperationState, With<Observation>>,
     mut commands: Commands,
 ) {
@@ -85,7 +85,7 @@ fn list(
             Option<&BlockingTaskFailed<ExecuteOutcome>>,
             &OperationState,
             Has<Refresh>,
-            &EntityTarget<ToolProviderId>,
+            &EntityTarget<ProviderId>,
         ),
         (
             With<Listing>,
@@ -95,7 +95,7 @@ fn list(
             )>,
         ),
     >,
-    providers: Query<&ToolProviderId>,
+    providers: Query<&ProviderId>,
     mut commands: Commands,
 ) {
     for (entity, outcome, failed, state, refresh, target) in &requests {
@@ -206,11 +206,11 @@ fn publish(
             &Listed,
             Option<&OutdatedNames>,
             &OperationState,
-            &EntityTarget<ToolProviderId>,
+            &EntityTarget<ProviderId>,
         ),
         (With<Ready>, Without<Finished>),
     >,
-    providers: Query<&ToolProviderId>,
+    providers: Query<&ProviderId>,
     mut commands: Commands,
 ) {
     for (entity, listed, outdated, state, target) in &requests {
@@ -236,9 +236,9 @@ fn publish(
             };
             let version = fields.collect::<Vec<_>>().join(" ");
             let status = if outdated_names.contains(name) {
-                ToolStatus::Outdated
+                Status::Outdated
             } else {
-                ToolStatus::Installed
+                Status::Installed
             };
             let detail = if cask {
                 "Homebrew cask"
@@ -323,7 +323,7 @@ mod tests {
     #[test]
     fn brew_observations_keep_formula_cask_identity_and_protect_the_vmux_cask() {
         let directory = tempfile::tempdir().unwrap();
-        let store = crate::ToolStore::new(directory.path(), directory.path());
+        let store = crate::Store::new(directory.path(), directory.path());
         let mut original = crate::ToolsManifest::default();
         original =
             std::mem::take(&mut original).with_package("homebrew-cask", "missing-cask", true);
@@ -348,7 +348,7 @@ mod tests {
             .id();
         for provider in ["homebrew-cask", "homebrew-formula"] {
             app.world_mut().spawn((
-                ToolProviderId(crate::state::ToolProvider::new(provider)),
+                ProviderId(crate::state::Provider::new(provider)),
                 crate::observation::Handler,
                 crate::observation::PackageProvider,
             ));
@@ -375,14 +375,14 @@ mod tests {
         let mut query = app
             .world_mut()
             .query_filtered::<crate::catalog::ItemData, With<crate::catalog::Item>>();
-        let items: Vec<(u32, crate::state::ToolItem)> = query
+        let items: Vec<(u32, crate::state::Item)> = query
             .iter(app.world())
             .filter(|row| row.11.parent() == registry)
             .map(
                 |(_, p, id, name, order, version, icon, detail, status, ops, managed, _)| {
                     (
                         order.0,
-                        crate::state::ToolItem::from((
+                        crate::state::Item::from((
                             p, id, name, version, icon, detail, status, ops, managed,
                         )),
                     )
@@ -405,7 +405,7 @@ mod tests {
         assert!(
             !vmux
                 .operations
-                .contains(&crate::state::ToolOperationKind::Uninstall)
+                .contains(&crate::state::OperationKind::Uninstall)
         );
         assert_eq!(
             casks
@@ -414,7 +414,7 @@ mod tests {
                 .find(|item| item.id == "missing-cask")
                 .unwrap()
                 .status,
-            ToolStatus::Missing
+            Status::Missing
         );
         let saved = crate::ToolsManifest::read(&store.paths.manifest_path()).unwrap();
         assert_eq!(saved.packages["homebrew-formula"], ["openssl@3", "ripgrep"]);

@@ -2,7 +2,7 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_ecs::{IoTask, IoTaskPlugin, IoTaskSet, JobWake};
 
-use crate::{ToolStore, ToolsManifest};
+use crate::{Store, ToolsManifest};
 pub use file::{FileReadOutcome, PendingFileRead};
 pub use legacy::{LegacyMigrationError, LegacyToolsMigration};
 pub(crate) use local_fs::IoFs;
@@ -86,7 +86,7 @@ fn admit(
         Option<&WriteSpec>,
         Has<Reading>,
         Has<Writing>,
-        Has<ToolStore>,
+        Has<Store>,
     )>,
     mut commands: Commands,
 ) {

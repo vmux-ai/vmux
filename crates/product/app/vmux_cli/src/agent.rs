@@ -10,9 +10,8 @@ use vmux_ecs::ProcessAnchor;
 use vmux_ecs::cli::{CliOutcome, CliWake};
 use vmux_mcp::protocol::McpExecution;
 use vmux_tool::{
-    CliEnvAnchor, CliRenderedOutput, CliResponder, CliToolCall, CliToolCompleted, CliToolSet,
-    ToolCall, ToolCommand, ToolDispatchError, ToolDispatchFlush, ToolInvocation, ToolQuery,
-    ToolResolveSet,
+    Call, CliEnvAnchor, CliRenderedOutput, CliResponder, CliToolCall, CliToolCompleted, CliToolSet,
+    CommandCall, DispatchFlush, Invocation, QueryCall, ToolDispatchError, ToolResolveSet,
 };
 use vmux_transport::service::ServiceRpc;
 
@@ -42,7 +41,7 @@ impl Plugin for AgentCliPlugin {
         .configure_sets(
             Update,
             (
-                ToolDispatchFlush,
+                DispatchFlush,
                 CliToolSet::Start,
                 CliToolSet::Poll,
                 CliToolSet::PollFlush,
@@ -159,8 +158,8 @@ fn start_commands(
     runtimes: Query<&CliToolRuntime>,
     wake: Res<CliWake>,
     requests: Query<
-        (Entity, &CliToolCall, Option<&ProcessAnchor>, &ToolCommand),
-        Added<ToolCommand>,
+        (Entity, &CliToolCall, Option<&ProcessAnchor>, &CommandCall),
+        Added<CommandCall>,
     >,
     mut responder: CliResponder,
 ) {
@@ -171,7 +170,7 @@ fn start_commands(
         responder
             .commands
             .entity(entity)
-            .remove::<(ToolInvocation, ToolCall, ToolCommand)>();
+            .remove::<(Invocation, Call, CommandCall)>();
         let command = match result.0.clone() {
             Ok(command) => command,
             Err(message) => {
@@ -210,7 +209,7 @@ fn start_commands(
 fn start_queries(
     runtimes: Query<&CliToolRuntime>,
     wake: Res<CliWake>,
-    requests: Query<(Entity, &CliToolCall, &ToolQuery), Added<ToolQuery>>,
+    requests: Query<(Entity, &CliToolCall, &QueryCall), Added<QueryCall>>,
     mut responder: CliResponder,
 ) {
     let Ok(runtime) = runtimes.single() else {
@@ -220,7 +219,7 @@ fn start_queries(
         responder
             .commands
             .entity(entity)
-            .remove::<(ToolInvocation, ToolCall, ToolQuery)>();
+            .remove::<(Invocation, Call, QueryCall)>();
         let query = match result.0.clone() {
             Ok(query) => query,
             Err(message) => {
@@ -293,7 +292,7 @@ fn poll_executions(
         responder
             .commands
             .entity(entity)
-            .remove::<(ToolInvocation, ToolCall, McpExecution)>();
+            .remove::<(Invocation, Call, McpExecution)>();
         match outcome {
             Ok(outcome) => {
                 responder.commands.entity(entity).insert(CliToolCompleted {

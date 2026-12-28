@@ -1,7 +1,7 @@
 use bevy_ecs::prelude::Message;
 use vmux_api::{BinEvent, UiEvent};
 
-use crate::state::{ToolOperationKey, ToolOperationKind, ToolProvider, ToolSelectionKey};
+use crate::state::{OperationKey, OperationKind, Provider, SelectionKey};
 
 #[vmux_api::contract(Default, Eq)]
 #[derive(Message)]
@@ -19,17 +19,17 @@ impl UiEvent for ToolsRefreshRequest {}
 
 #[vmux_api::contract(Eq)]
 #[derive(Message)]
-pub struct ToolOpenRequest {
+pub struct OpenRequest {
     pub path: String,
 }
 
-impl BinEvent for ToolOpenRequest {
+impl BinEvent for OpenRequest {
     const ID: &'static str = "tool_open@1";
     const NAME: &'static str = "tool_open";
     const PERMISSION: &'static str = "ToolOpenRequest";
 }
 
-impl UiEvent for ToolOpenRequest {}
+impl UiEvent for OpenRequest {}
 
 #[vmux_api::contract(Eq)]
 #[derive(Message)]
@@ -76,7 +76,7 @@ impl UiEvent for ToolsViewModeRequest {}
 #[vmux_api::contract(Default, Eq)]
 #[derive(Message)]
 pub struct ToolsSelectRequest {
-    pub selection: Option<ToolSelectionKey>,
+    pub selection: Option<SelectionKey>,
 }
 
 impl BinEvent for ToolsSelectRequest {
@@ -103,139 +103,139 @@ impl UiEvent for ToolsConfirmExtensionRequest {}
 
 #[vmux_api::contract(Eq)]
 #[derive(Message)]
-pub struct ToolInstallRequest {
-    pub provider: ToolProvider,
+pub struct InstallRequest {
+    pub provider: Provider,
     pub id: String,
 }
 
-impl BinEvent for ToolInstallRequest {
+impl BinEvent for InstallRequest {
     const ID: &'static str = "tool_install@1";
     const NAME: &'static str = "tool_install";
     const PERMISSION: &'static str = "ToolInstallRequest";
 }
 
-impl UiEvent for ToolInstallRequest {}
+impl UiEvent for InstallRequest {}
 
 #[vmux_api::contract(Eq)]
 #[derive(Message)]
-pub struct ToolUpdateRequest {
-    pub provider: ToolProvider,
+pub struct UpdateRequest {
+    pub provider: Provider,
     pub id: String,
 }
 
-impl BinEvent for ToolUpdateRequest {
+impl BinEvent for UpdateRequest {
     const ID: &'static str = "tool_update@1";
     const NAME: &'static str = "tool_update";
     const PERMISSION: &'static str = "ToolUpdateRequest";
 }
 
-impl UiEvent for ToolUpdateRequest {}
+impl UiEvent for UpdateRequest {}
 
 #[vmux_api::contract(Eq)]
 #[derive(Message)]
-pub struct ToolUninstallRequest {
-    pub provider: ToolProvider,
+pub struct UninstallRequest {
+    pub provider: Provider,
     pub id: String,
 }
 
-impl BinEvent for ToolUninstallRequest {
+impl BinEvent for UninstallRequest {
     const ID: &'static str = "tool_uninstall@1";
     const NAME: &'static str = "tool_uninstall";
     const PERMISSION: &'static str = "ToolUninstallRequest";
 }
 
-impl UiEvent for ToolUninstallRequest {}
+impl UiEvent for UninstallRequest {}
 
 #[vmux_api::contract(Eq)]
 #[derive(Message)]
-pub struct ToolForgetRequest {
-    pub provider: ToolProvider,
+pub struct ForgetRequest {
+    pub provider: Provider,
     pub id: String,
 }
 
-impl BinEvent for ToolForgetRequest {
+impl BinEvent for ForgetRequest {
     const ID: &'static str = "tool_forget@1";
     const NAME: &'static str = "tool_forget";
     const PERMISSION: &'static str = "ToolForgetRequest";
 }
 
-impl UiEvent for ToolForgetRequest {}
+impl UiEvent for ForgetRequest {}
 
 #[vmux_api::contract(Eq)]
 #[derive(Message)]
-pub struct ToolAdoptRequest {
-    pub provider: ToolProvider,
+pub struct AdoptRequest {
+    pub provider: Provider,
     pub id: String,
     pub value: String,
 }
 
-impl BinEvent for ToolAdoptRequest {
+impl BinEvent for AdoptRequest {
     const ID: &'static str = "tool_adopt@1";
     const NAME: &'static str = "tool_adopt";
     const PERMISSION: &'static str = "ToolAdoptRequest";
 }
 
-impl UiEvent for ToolAdoptRequest {}
+impl UiEvent for AdoptRequest {}
 
 #[vmux_api::contract(Eq)]
 #[derive(Message)]
-pub struct ToolLinkRequest {
-    pub provider: ToolProvider,
+pub struct LinkRequest {
+    pub provider: Provider,
     pub id: String,
 }
 
-impl BinEvent for ToolLinkRequest {
+impl BinEvent for LinkRequest {
     const ID: &'static str = "tool_link@1";
     const NAME: &'static str = "tool_link";
     const PERMISSION: &'static str = "ToolLinkRequest";
 }
 
-impl UiEvent for ToolLinkRequest {}
+impl UiEvent for LinkRequest {}
 
 #[vmux_api::contract(Eq)]
 #[derive(Message)]
-pub struct ToolUnlinkRequest {
-    pub provider: ToolProvider,
+pub struct UnlinkRequest {
+    pub provider: Provider,
     pub id: String,
 }
 
-impl BinEvent for ToolUnlinkRequest {
+impl BinEvent for UnlinkRequest {
     const ID: &'static str = "tool_unlink@1";
     const NAME: &'static str = "tool_unlink";
     const PERMISSION: &'static str = "ToolUnlinkRequest";
 }
 
-impl UiEvent for ToolUnlinkRequest {}
+impl UiEvent for UnlinkRequest {}
 
 #[vmux_api::contract]
 #[derive(Message)]
-pub struct ToolApplyRequest {
-    pub provider: ToolProvider,
+pub struct ApplyRequest {
+    pub provider: Provider,
 }
 
-impl BinEvent for ToolApplyRequest {
+impl BinEvent for ApplyRequest {
     const ID: &'static str = "tool_apply@2";
     const NAME: &'static str = "tool_apply";
     const PERMISSION: &'static str = "ToolApplyRequest";
     const VERSION: u16 = 2;
 }
 
-impl UiEvent for ToolApplyRequest {}
+impl UiEvent for ApplyRequest {}
 
 #[vmux_api::contract(Eq)]
 #[derive(Message)]
-pub struct ToolImportRequest {
-    pub provider: ToolProvider,
+pub struct ImportRequest {
+    pub provider: Provider,
     pub value: String,
 }
 
-impl BinEvent for ToolImportRequest {
+impl BinEvent for ImportRequest {
     const ID: &'static str = "tool_import@1";
     const NAME: &'static str = "tool_import";
     const PERMISSION: &'static str = "ToolImportRequest";
 }
 
-impl UiEvent for ToolImportRequest {}
+impl UiEvent for ImportRequest {}
 
 #[vmux_api::contract(Default, Eq)]
 #[derive(Message)]
@@ -277,56 +277,56 @@ impl BinEvent for McpRegisterRequest {
 
 impl UiEvent for McpRegisterRequest {}
 
-impl From<ToolInstallRequest> for ToolOperationKey {
-    fn from(request: ToolInstallRequest) -> Self {
-        Self::new(request.provider, ToolOperationKind::Install, request.id)
+impl From<InstallRequest> for OperationKey {
+    fn from(request: InstallRequest) -> Self {
+        Self::new(request.provider, OperationKind::Install, request.id)
     }
 }
 
-impl From<ToolUpdateRequest> for ToolOperationKey {
-    fn from(request: ToolUpdateRequest) -> Self {
-        Self::new(request.provider, ToolOperationKind::Update, request.id)
+impl From<UpdateRequest> for OperationKey {
+    fn from(request: UpdateRequest) -> Self {
+        Self::new(request.provider, OperationKind::Update, request.id)
     }
 }
 
-impl From<ToolUninstallRequest> for ToolOperationKey {
-    fn from(request: ToolUninstallRequest) -> Self {
-        Self::new(request.provider, ToolOperationKind::Uninstall, request.id)
+impl From<UninstallRequest> for OperationKey {
+    fn from(request: UninstallRequest) -> Self {
+        Self::new(request.provider, OperationKind::Uninstall, request.id)
     }
 }
 
-impl From<ToolForgetRequest> for ToolOperationKey {
-    fn from(request: ToolForgetRequest) -> Self {
-        Self::new(request.provider, ToolOperationKind::Forget, request.id)
+impl From<ForgetRequest> for OperationKey {
+    fn from(request: ForgetRequest) -> Self {
+        Self::new(request.provider, OperationKind::Forget, request.id)
     }
 }
 
-impl From<ToolAdoptRequest> for ToolOperationKey {
-    fn from(request: ToolAdoptRequest) -> Self {
-        Self::new(request.provider, ToolOperationKind::Adopt, request.id)
+impl From<AdoptRequest> for OperationKey {
+    fn from(request: AdoptRequest) -> Self {
+        Self::new(request.provider, OperationKind::Adopt, request.id)
     }
 }
 
-impl From<ToolLinkRequest> for ToolOperationKey {
-    fn from(request: ToolLinkRequest) -> Self {
-        Self::new(request.provider, ToolOperationKind::Link, request.id)
+impl From<LinkRequest> for OperationKey {
+    fn from(request: LinkRequest) -> Self {
+        Self::new(request.provider, OperationKind::Link, request.id)
     }
 }
 
-impl From<ToolUnlinkRequest> for ToolOperationKey {
-    fn from(request: ToolUnlinkRequest) -> Self {
-        Self::new(request.provider, ToolOperationKind::Unlink, request.id)
+impl From<UnlinkRequest> for OperationKey {
+    fn from(request: UnlinkRequest) -> Self {
+        Self::new(request.provider, OperationKind::Unlink, request.id)
     }
 }
 
-impl From<ToolApplyRequest> for ToolOperationKey {
-    fn from(request: ToolApplyRequest) -> Self {
-        Self::new(request.provider, ToolOperationKind::Apply, "")
+impl From<ApplyRequest> for OperationKey {
+    fn from(request: ApplyRequest) -> Self {
+        Self::new(request.provider, OperationKind::Apply, "")
     }
 }
 
-impl From<ToolImportRequest> for ToolOperationKey {
-    fn from(request: ToolImportRequest) -> Self {
-        Self::new(request.provider, ToolOperationKind::Import, "")
+impl From<ImportRequest> for OperationKey {
+    fn from(request: ImportRequest) -> Self {
+        Self::new(request.provider, OperationKind::Import, "")
     }
 }

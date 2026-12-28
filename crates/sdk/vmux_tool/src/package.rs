@@ -5,13 +5,13 @@ use bevy_ecs::prelude::*;
 use vmux_ecs::{OperationBundle, OperationRetained, OperationState, OperationTarget};
 
 use crate::state::{
-    ToolAdoptRequest, ToolForgetRequest, ToolInstallRequest, ToolOperationKey, ToolOperationKind,
-    ToolProvider, ToolUninstallRequest, ToolUpdateRequest,
+    AdoptRequest, ForgetRequest, InstallRequest, OperationKey, OperationKind, Provider,
+    UninstallRequest, UpdateRequest,
 };
 use crate::{
-    ToolInventoryChanged, ToolOperationFailed, ToolOperationFinished, ToolOperationRouteSet,
-    ToolOperationSpec, ToolProviderId, ToolProviderTarget, ToolStore, ToolStoreOperation,
-    ToolStoreTarget, ToolTaskSet, ToolsManifest,
+    InventoryChanged, OperationFailed, OperationFinished, OperationSpec, ProviderId, Store,
+    StoreOperation, ToolOperationRouteSet, ToolProviderTarget, ToolStoreTarget, ToolTaskSet,
+    ToolsManifest,
 };
 
 mod lifecycle;
@@ -33,11 +33,11 @@ impl Plugin for PackageChangePlugin {
             .add_systems(
                 Update,
                 (
-                    route::<ToolInstallRequest>,
-                    route::<ToolUpdateRequest>,
-                    route::<ToolUninstallRequest>,
-                    route::<ToolAdoptRequest>,
-                    route::<ToolForgetRequest>,
+                    route::<InstallRequest>,
+                    route::<UpdateRequest>,
+                    route::<UninstallRequest>,
+                    route::<AdoptRequest>,
+                    route::<ForgetRequest>,
                 )
                     .in_set(ToolOperationRouteSet),
             );
@@ -56,14 +56,14 @@ struct Change {
     release_requester: bool,
     store: Entity,
     provider: Entity,
-    id: ToolProvider,
+    id: Provider,
     item: String,
     enabled: bool,
     message: String,
 }
 
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ToolPackageRequester(pub Entity);
+pub struct PackageRequester(pub Entity);
 
 #[derive(Component)]
 struct Accepted<R: Send + Sync + 'static>(PhantomData<R>);
@@ -101,7 +101,7 @@ pub struct Published;
 
 #[derive(bevy_ecs::system::SystemParam)]
 struct PackageCompletion<'w, 's> {
-    changed: MessageWriter<'w, ToolInventoryChanged>,
+    changed: MessageWriter<'w, InventoryChanged>,
     wake: Option<Res<'w, vmux_ecs::JobWake>>,
     commands: Commands<'w, 's>,
 }
@@ -110,7 +110,7 @@ fn route<R: Clone + Send + Sync + 'static>(
     requests: Query<
         (
             Entity,
-            &ToolOperationSpec<R>,
+            &OperationSpec<R>,
             &ToolStoreTarget,
             &ToolProviderTarget,
             &OperationState,
@@ -119,26 +119,26 @@ fn route<R: Clone + Send + Sync + 'static>(
         (
             Added<ToolStoreTarget>,
             Without<Waiting>,
-            Without<ToolOperationFinished>,
+            Without<OperationFinished>,
         ),
     >,
-    stores: Query<&ToolStore>,
-    providers: Query<&ToolProviderId, With<crate::observation::ManifestProvider>>,
+    stores: Query<&Store>,
+    providers: Query<&ProviderId, With<crate::observation::ManifestProvider>>,
     mut commands: Commands,
 ) where
-    ToolOperationKey: From<R>,
+    OperationKey: From<R>,
 {
     for (entity, request, store, provider, state, retained) in &requests {
         if !matches!(state, OperationState::Pending | OperationState::Running) {
             continue;
         }
-        let key = ToolOperationKey::from(request.0.clone());
+        let key = OperationKey::from(request.0.clone());
         let Ok(id) = providers.get(vmux_ecs::EntityTargetOps(*provider).entity()) else {
             continue;
         };
         let native = matches!(
             key.kind,
-            ToolOperationKind::Install | ToolOperationKind::Update | ToolOperationKind::Uninstall
+            OperationKind::Install | OperationKind::Update | OperationKind::Uninstall
         );
         if key.provider != id.0
             || id.0.is("mcp")
@@ -157,33 +157,30 @@ fn route<R: Clone + Send + Sync + 'static>(
             || !id.0.is("mcp") && (item.starts_with('-') || item.contains('\0'))
         {
             commands.entity(entity).insert((
-                ToolStoreOperation,
-                ToolOperationFailed("package name is required".into()),
-                ToolOperationFinished,
+                StoreOperation,
+                OperationFailed("package name is required".into()),
+                OperationFinished,
             ));
             continue;
         }
-        if id.0.id() == "homebrew-cask"
-            && item == "vmux"
-            && key.kind == ToolOperationKind::Uninstall
-        {
+        if id.0.id() == "homebrew-cask" && item == "vmux" && key.kind == OperationKind::Uninstall {
             commands.entity(entity).insert((
-                ToolStoreOperation,
-                ToolOperationFailed("the Vmux cask cannot be removed".into()),
-                ToolOperationFinished,
+                StoreOperation,
+                OperationFailed("the Vmux cask cannot be removed".into()),
+                OperationFinished,
             ));
             continue;
         }
         let enabled = matches!(
             key.kind,
-            ToolOperationKind::Install | ToolOperationKind::Update | ToolOperationKind::Adopt
+            OperationKind::Install | OperationKind::Update | OperationKind::Adopt
         );
         let message = match key.kind {
-            ToolOperationKind::Install => format!("{item} installed"),
-            ToolOperationKind::Update => format!("{item} updated"),
-            ToolOperationKind::Uninstall => format!("{item} removed"),
-            ToolOperationKind::Adopt => format!("{item} is now managed"),
-            ToolOperationKind::Forget => format!("{item} removed from tools.ron"),
+            OperationKind::Install => format!("{item} installed"),
+            OperationKind::Update => format!("{item} updated"),
+            OperationKind::Uninstall => format!("{item} removed"),
+            OperationKind::Adopt => format!("{item} is now managed"),
+            OperationKind::Forget => format!("{item} removed from tools.ron"),
             _ => continue,
         };
         let work = commands
@@ -194,7 +191,7 @@ fn route<R: Clone + Send + Sync + 'static>(
                 OperationTarget::new(vmux_ecs::EntityTargetOps(*store).entity()),
                 captured.clone(),
                 Accepted::<R>(PhantomData),
-                ToolPackageRequester(entity),
+                PackageRequester(entity),
                 Change {
                     release_requester: !retained,
                     store: vmux_ecs::EntityTargetOps(*store).entity(),
@@ -213,7 +210,7 @@ fn route<R: Clone + Send + Sync + 'static>(
         }
         let mut requester = commands.entity(entity);
         requester
-            .insert((ToolStoreOperation, Waiting { work }))
+            .insert((StoreOperation, Waiting { work }))
             .remove::<crate::ExternalToolOperation>();
         if !retained {
             requester.insert(OperationRetained);
@@ -222,7 +219,7 @@ fn route<R: Clone + Send + Sync + 'static>(
 }
 
 impl Process {
-    fn new(provider: &ToolProvider, kind: ToolOperationKind, item: &str) -> Self {
+    fn new(provider: &Provider, kind: OperationKind, item: &str) -> Self {
         let mut arguments = Vec::new();
         let program = if provider.id() == "npm" {
             "npm"
@@ -230,10 +227,10 @@ impl Process {
             "brew"
         };
         let verb = match kind {
-            ToolOperationKind::Install => "install",
-            ToolOperationKind::Update if program == "brew" => "upgrade",
-            ToolOperationKind::Update => "update",
-            ToolOperationKind::Uninstall => "uninstall",
+            OperationKind::Install => "install",
+            OperationKind::Update if program == "brew" => "upgrade",
+            OperationKind::Update => "update",
+            OperationKind::Uninstall => "uninstall",
             _ => unreachable!(),
         };
         arguments.push(verb.into());

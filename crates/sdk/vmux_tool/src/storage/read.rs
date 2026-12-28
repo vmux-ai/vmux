@@ -5,7 +5,7 @@ use vmux_ecs::{IoTask, TaskError};
 use super::io::{Brewfile, BrewfileMerge, BrewfileWritten, ManifestBytes, Paths, StorageIo};
 use super::migration::{MigrationOutcome, PendingMigration};
 use super::{
-    AcquiredLease, Failure, Idle, Reading, RetainedHere, StoreLease, ToolStore, ToolsManifest,
+    AcquiredLease, Failure, Idle, Reading, RetainedHere, Store, StoreLease, ToolsManifest,
 };
 
 pub(super) struct ReadPlugin;
@@ -80,7 +80,7 @@ fn cancel(
 
 fn begin(
     requests: Query<
-        (Entity, &ToolStore, Has<vmux_ecs::OperationRetained>),
+        (Entity, &Store, Has<vmux_ecs::OperationRetained>),
         (With<ReadSpec>, Without<Active>, Without<super::WriteSpec>),
     >,
     mut commands: Commands,
@@ -102,7 +102,7 @@ fn lease(
     requests: Query<
         (
             Entity,
-            Option<&ToolStore>,
+            Option<&Store>,
             Option<&StoreLease>,
             Option<&TaskError<StoreLease>>,
         ),

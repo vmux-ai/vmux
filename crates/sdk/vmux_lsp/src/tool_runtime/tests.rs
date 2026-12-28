@@ -12,12 +12,11 @@ use vmux_ecs::OperationState;
 use vmux_ecs::{OperationBundle, OperationRetained};
 use vmux_profile::{ActiveProfile, Paths, Profile, ProfileDirectories};
 use vmux_tool::io::Execute;
-use vmux_tool::state::ToolProvider;
+use vmux_tool::state::Provider;
 use vmux_tool::state::{
-    ToolAdoptRequest, ToolForgetRequest, ToolInstallRequest, ToolUninstallRequest,
-    ToolUpdateRequest,
+    AdoptRequest, ForgetRequest, InstallRequest, UninstallRequest, UpdateRequest,
 };
-use vmux_tool::{ToolOperationSpec, ToolOperationSucceeded};
+use vmux_tool::{OperationSpec, OperationSucceeded};
 
 #[derive(Resource)]
 struct NpmEndpoint(PathBuf);
@@ -37,7 +36,7 @@ impl Plugin for NativeFixturePlugin {
 }
 
 fn defer_adopt(
-    trigger: On<Add<ToolOperationSpec<ToolAdoptRequest>>>,
+    trigger: On<Add<OperationSpec<AdoptRequest>>>,
     requests: Query<&ToolStoreTarget, With<ConfigurationFor>>,
     mut delivery: ResMut<Delivery>,
     mut commands: Commands,
@@ -52,7 +51,7 @@ fn defer_adopt(
 }
 
 fn defer_forget(
-    trigger: On<Add<ToolOperationSpec<ToolForgetRequest>>>,
+    trigger: On<Add<OperationSpec<ForgetRequest>>>,
     requests: Query<&ToolStoreTarget, With<ConfigurationFor>>,
     mut delivery: ResMut<Delivery>,
     mut commands: Commands,
@@ -86,7 +85,7 @@ fn npm_endpoint(
 struct Fixture {
     app: App,
     directory: vmux_test::TestTempDir,
-    store: ToolStore,
+    store: Store,
     source: Entity,
     provider: Entity,
     profile: Entity,
@@ -160,7 +159,7 @@ binary.write_text("#!/bin/sh\nprintf language-ready")
             },
             ChildOf(catalog),
         ));
-        let store = ToolStore::new(
+        let store = Store::new(
             directory.path().join("config"),
             directory.path().join("home"),
         );
@@ -171,7 +170,7 @@ binary.write_text("#!/bin/sh\nprintf language-ready")
         let provider = app
             .world_mut()
             .spawn((
-                ToolProviderId(ToolProvider::new("lsp")),
+                ProviderId(Provider::new("lsp")),
                 vmux_tool::observation::PackageProvider,
             ))
             .id();
@@ -192,7 +191,7 @@ binary.write_text("#!/bin/sh\nprintf language-ready")
             .world_mut()
             .spawn((
                 OperationBundle::try_new("lsp.tool.fixture").unwrap(),
-                ToolOperationSpec(request),
+                OperationSpec(request),
                 ToolStoreTarget::new(self.source),
                 ToolProviderTarget::new(self.provider),
             ))
@@ -247,13 +246,13 @@ fn install_and_update_succeed_only_after_the_managed_manifest_commits() {
         let mut fixture = Fixture::new();
         let before = std::fs::read(fixture.store.paths.manifest_path()).unwrap();
         let operation = if update {
-            fixture.request(ToolUpdateRequest {
-                provider: ToolProvider::new("lsp"),
+            fixture.request(UpdateRequest {
+                provider: Provider::new("lsp"),
                 id: "server".into(),
             })
         } else {
-            fixture.request(ToolInstallRequest {
-                provider: ToolProvider::new("lsp"),
+            fixture.request(InstallRequest {
+                provider: Provider::new("lsp"),
                 id: "server".into(),
             })
         };
@@ -266,7 +265,7 @@ fn install_and_update_succeed_only_after_the_managed_manifest_commits() {
             fixture
                 .app
                 .world()
-                .get::<ToolOperationSucceeded>(operation)
+                .get::<OperationSucceeded>(operation)
                 .is_none()
         );
         assert!(
@@ -281,7 +280,7 @@ fn install_and_update_succeed_only_after_the_managed_manifest_commits() {
             fixture
                 .app
                 .world()
-                .get::<ToolOperationSucceeded>(operation)
+                .get::<OperationSucceeded>(operation)
                 .is_some()
         );
         let saved = vmux_tool::ToolsManifest::read(&fixture.store.paths.manifest_path()).unwrap();
@@ -312,8 +311,8 @@ fn canceled_or_replaced_configuration_preserves_committed_declarations() {
     for interruption in ["cancel", "profile", "catalog", "provider", "requester"] {
         let mut fixture = Fixture::new();
         let before = std::fs::read(fixture.store.paths.manifest_path()).unwrap();
-        let operation = fixture.request(ToolInstallRequest {
-            provider: ToolProvider::new("lsp"),
+        let operation = fixture.request(InstallRequest {
+            provider: Provider::new("lsp"),
             id: "server".into(),
         });
         fixture.configured(operation);
@@ -363,7 +362,7 @@ fn canceled_or_replaced_configuration_preserves_committed_declarations() {
             fixture
                 .app
                 .world()
-                .get::<ToolOperationSucceeded>(operation)
+                .get::<OperationSucceeded>(operation)
                 .is_none(),
             "{interruption}"
         );
@@ -407,8 +406,8 @@ fn uninstall_preserves_replaced_bin_entries_and_commits_forget_after_native_remo
         vmux_tool::ToolsManifest::read(&fixture.store.paths.manifest_path()).unwrap();
     manifest = std::mem::take(&mut manifest).with_package("lsp", "server", true);
     fixture.store.paths.write_manifest(&manifest).unwrap();
-    let operation = fixture.request(ToolUninstallRequest {
-        provider: ToolProvider::new("lsp"),
+    let operation = fixture.request(UninstallRequest {
+        provider: Provider::new("lsp"),
         id: "server".into(),
     });
     fixture.configured(operation);
@@ -417,7 +416,7 @@ fn uninstall_preserves_replaced_bin_entries_and_commits_forget_after_native_remo
         fixture
             .app
             .world()
-            .get::<ToolOperationSucceeded>(operation)
+            .get::<OperationSucceeded>(operation)
             .is_some()
     );
     assert!(!package_dir.exists());
@@ -443,8 +442,8 @@ fn uninstall_preserves_replaced_bin_entries_and_commits_forget_after_native_remo
 #[test]
 fn a_pending_configuration_holds_the_package_scope_against_another_native_mutation() {
     let mut fixture = Fixture::new();
-    let operation = fixture.request(ToolInstallRequest {
-        provider: ToolProvider::new("lsp"),
+    let operation = fixture.request(InstallRequest {
+        provider: Provider::new("lsp"),
         id: "server".into(),
     });
     fixture.configured(operation);
@@ -486,7 +485,7 @@ fn a_pending_configuration_holds_the_package_scope_against_another_native_mutati
         fixture
             .app
             .world()
-            .get::<ToolOperationSucceeded>(operation)
+            .get::<OperationSucceeded>(operation)
             .is_some()
     );
     assert!(
@@ -525,8 +524,8 @@ fn a_replaced_catalog_after_backup_restores_the_previous_package_before_commit()
     std::fs::create_dir_all(&previous).unwrap();
     std::fs::write(previous.join("sentinel"), b"previous package").unwrap();
     let before = std::fs::read(fixture.store.paths.manifest_path()).unwrap();
-    let operation = fixture.request(ToolInstallRequest {
-        provider: ToolProvider::new("lsp"),
+    let operation = fixture.request(InstallRequest {
+        provider: Provider::new("lsp"),
         id: "server".into(),
     });
     let deadline = Instant::now() + Duration::from_secs(5);
@@ -554,7 +553,7 @@ fn a_replaced_catalog_after_backup_restores_the_previous_package_before_commit()
         fixture
             .app
             .world()
-            .get::<ToolOperationSucceeded>(operation)
+            .get::<OperationSucceeded>(operation)
             .is_none()
     );
 }

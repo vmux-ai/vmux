@@ -25,7 +25,7 @@ use vmux_inspect::{
 };
 use vmux_job::JobsPlugin;
 use vmux_test::{TestCorePlugins, TestDriver, TestTempDir};
-use vmux_tool::ToolQueryRequest;
+use vmux_tool::QueryRequest;
 use vmux_transport::ServiceRequest;
 
 use crate::{
@@ -228,7 +228,7 @@ fn snapshot_capture_and_tool_queries_work_through_shared_contracts() {
     struct AgentInspectGraph;
 
     let request_id = AgentRequestId::new();
-    app.world_mut().write_message(ToolQueryRequest {
+    app.world_mut().write_message(QueryRequest {
         request_id,
         query: AgentRequest::try_from(AgentPayload(&AgentInspectGraph)).expect("encode"),
     });
@@ -661,7 +661,7 @@ fn diff_jobs_despawn_and_respect_runtime_generation_and_correlation_ids_are_dist
             label: "ui-capture".into(),
         },
     });
-    app.world_mut().write_message(ToolQueryRequest {
+    app.world_mut().write_message(QueryRequest {
         request_id: AgentRequestId([7; 16]),
         query: AgentRequest::try_from(AgentPayload(&super::tool::dispatch::AgentInspectSnapshot {
             capture: true,
