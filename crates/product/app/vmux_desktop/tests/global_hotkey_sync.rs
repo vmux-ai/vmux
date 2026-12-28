@@ -4,11 +4,11 @@ use bevy_ecs::prelude::*;
 use vmux_desktop::{DesktopSdkHostPlugin, INSPECT_OVERLAY_HOTKEY_ID};
 use vmux_feature::command::{Binding, CommandDefinition, KeyCombo, Keymap, Shortcut, Source, When};
 use vmux_flag::FlagPlugin;
-use vmux_hotkey::{
+use vmux_inspect::InspectOverlayState;
+use vmux_window::hotkey::{
     HotkeyBackend, HotkeyBindingSpec, HotkeyChord, HotkeyId, HotkeyRegistration, HotkeyTriggered,
     InjectHotkeyPress, SyncHotkeysRequest,
 };
-use vmux_inspect::InspectOverlayState;
 
 fn build_hotkey_sync_app(keymap: Keymap) -> App {
     let mut app = App::new();

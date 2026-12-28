@@ -6,8 +6,8 @@ use vmux_command::{CommandDefinition, CommandInvocation, WriteCommandRequests};
 use vmux_contract::team::User;
 use vmux_i18n::Locale;
 use vmux_layout::stack::CloseRequest;
-use vmux_menu::{MenuSet, MenuWake, Selection};
 use vmux_runner::WinitWake;
+use vmux_window::menu::{MenuSet, MenuWake, Selection};
 
 use entries::OsMenuEntriesPlugin;
 use lifecycle::OsMenuLifecyclePlugin;

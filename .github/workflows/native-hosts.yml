@@ -7,7 +7,6 @@ on:
       - "Cargo.lock"
       - "crates/sdk/vmux_page/**"
       - "crates/sdk/vmux_window/**"
-      - "crates/sdk/vmux_menu/**"
       - "crates/sdk/vmux_ui/**"
       - "crates/sdk/vmux_sdk/**"
       - "crates/sdk/vmux_runner/**"
@@ -21,7 +20,6 @@ on:
       - "Cargo.lock"
       - "crates/sdk/vmux_page/**"
       - "crates/sdk/vmux_window/**"
-      - "crates/sdk/vmux_menu/**"
       - "crates/sdk/vmux_ui/**"
       - "crates/sdk/vmux_sdk/**"
       - ".github/workflows/native-hosts.yml"
@@ -54,8 +52,7 @@ jobs:
       - name: Test native page, menu, window, and SDK crates on Linux
         run: |
           cargo test --locked -p vmux_page --features native --lib
-          cargo test --locked -p vmux_menu --features native --lib
-          cargo test --locked -p vmux_window --features native,menu-native --lib
+          cargo test --locked -p vmux_window --features native,menu-native,dialog,display,hotkey,tray --lib
           cargo test --locked -p vmux_sdk --no-default-features --features window-native,menu-native,ui --lib
 
   windows-webview2:
@@ -74,9 +71,7 @@ jobs:
         run: |
           cargo test --locked -p vmux_page --features native --lib
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          cargo test --locked -p vmux_menu --features native --lib
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          cargo test --locked -p vmux_window --features native,menu-native --lib
+          cargo test --locked -p vmux_window --features native,menu-native,dialog,display,hotkey,tray --lib
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo test --locked -p vmux_sdk --no-default-features --features window-native,menu-native,ui --lib
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

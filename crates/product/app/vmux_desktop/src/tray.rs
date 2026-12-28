@@ -8,9 +8,10 @@ use vmux_command::CommandRuntimePlugin;
 use vmux_command::{CommandDefinition, CommandInvocation, ReadCommandRequests, ResolvedLocale};
 use vmux_contract::team::User;
 use vmux_i18n::Locale;
-use vmux_menu::MenuSet;
+use vmux_window::menu::MenuSet;
 use vmux_window::tray::{
-    TrayConfig, TrayIconData, TrayItem, TrayItemSelected, TrayItemUpdate, TraySet,
+    TrayConfig, TrayIconData, TrayItem, TrayItemSelected, TrayItemUpdate, WindowTrayPlugin,
+    WindowTraySet,
 };
 
 const ITEM_BUILD_INFO: &str = "tray_build_info";
@@ -21,26 +22,26 @@ pub(crate) struct TrayPlugin;
 
 impl Plugin for TrayPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(vmux_window::tray::TrayPlugin::default())
+        app.add_plugins(WindowTrayPlugin::default())
             .add_message::<ToggleWindowsRequest>()
             .add_systems(
                 Startup,
                 configure
                     .after(vmux_setting::SettingsLoadSet)
-                    .before(TraySet::Setup),
+                    .before(WindowTraySet::Setup),
             )
             .add_systems(
                 Update,
                 forward_selection
                     .in_set(MenuSet::Dispatch)
-                    .after(TraySet::Dispatch),
+                    .after(WindowTraySet::Dispatch),
             )
             .add_systems(Update, toggle_windows.in_set(ReadCommandRequests))
             .add_systems(
                 Update,
                 sync_menu_state
                     .after(crate::runtime::ShowAllWindowsSet)
-                    .before(TraySet::Apply),
+                    .before(WindowTraySet::Apply),
             );
     }
 }

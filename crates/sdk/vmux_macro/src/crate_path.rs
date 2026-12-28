@@ -40,11 +40,11 @@ impl CallerDeps {
         resolve_first(
             self,
             &[
-                ("vmux_menu", ""),
+                ("vmux_window", "::menu"),
                 ("vmux_app", "::menu"),
                 ("vmux_sdk", "::menu"),
             ],
-            "::vmux_menu",
+            "::vmux_window::menu",
         )
     }
 
@@ -515,7 +515,7 @@ rkyv = { workspace = true }
 vmux_api = { path = "../vmux_api" }
 vmux_channel = { path = "../vmux_channel" }
 vmux_ecs = { path = "../vmux_ecs" }
-vmux_menu = { path = "../vmux_menu" }
+vmux_window = { path = "../vmux_window", features = ["menu"] }
 vmux_page = { path = "../vmux_page" }
 vmux_store = { path = "../vmux_store" }
 vmux_sdk = { path = "../vmux_sdk" }
@@ -525,7 +525,7 @@ vmux_sdk = { path = "../vmux_sdk" }
             Some("demo_feature".into()),
             manifest,
         );
-        assert_eq!(deps.menu_crate(), "::vmux_menu");
+        assert_eq!(deps.menu_crate(), "::vmux_window::menu");
         assert_eq!(deps.channel_crate(), "::vmux_channel");
         assert_eq!(deps.store_crate(), "::vmux_store");
         assert_eq!(deps.api_crate(), "::vmux_api");
@@ -615,16 +615,16 @@ my-sdk = {
     features = ["ecs", "contracts"],
 }
 
-[target.'cfg(unix)'.dependencies.custom-menu]
-package = "vmux_menu"
-path = "../vmux_menu"
+[target.'cfg(unix)'.dependencies.custom-window]
+package = "vmux_window"
+path = "../vmux_window"
 "#;
         let deps = from_manifest(
             Some("renamed_app".into()),
             Some("renamed_app".into()),
             manifest,
         );
-        assert_eq!(deps.menu_crate(), "::custom_menu");
+        assert_eq!(deps.menu_crate(), "::custom_window::menu");
         assert_eq!(deps.store_crate(), "::my_sdk::store");
         assert_eq!(deps.channel_crate(), "::my_sdk::channel");
         assert_eq!(deps.api_crate(), "::my_sdk::api");

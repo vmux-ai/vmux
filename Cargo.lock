@@ -8907,7 +8907,6 @@ dependencies = [
  "vmux_lsp",
  "vmux_macro",
  "vmux_mcp",
- "vmux_menu",
  "vmux_page",
  "vmux_path",
  "vmux_profile",
@@ -8957,13 +8956,13 @@ dependencies = [
  "vmux_ecs",
  "vmux_feature",
  "vmux_i18n",
- "vmux_menu",
  "vmux_path",
  "vmux_profile",
  "vmux_store",
  "vmux_test",
  "vmux_tool",
  "vmux_transport",
+ "vmux_window",
 ]
 
 [[package]]
@@ -9266,21 +9265,17 @@ dependencies = [
  "vmux_cef",
  "vmux_command",
  "vmux_contract",
- "vmux_dialog",
- "vmux_display",
  "vmux_ecs",
  "vmux_editor",
  "vmux_feature",
  "vmux_flag",
  "vmux_flex",
- "vmux_hotkey",
  "vmux_i18n",
  "vmux_input",
  "vmux_inspect",
  "vmux_job",
  "vmux_layout",
  "vmux_mcp",
- "vmux_menu",
  "vmux_os",
  "vmux_path",
  "vmux_profile",
@@ -9292,21 +9287,8 @@ dependencies = [
  "vmux_test",
  "vmux_tool",
  "vmux_transport",
- "vmux_tray",
  "vmux_tui",
  "vmux_window",
-]
-
-[[package]]
-name = "vmux_dialog"
-version = "0.0.35"
-dependencies = [
- "bevy_app",
- "bevy_ecs",
- "objc2-app-kit 0.3.2",
- "objc2-foundation 0.3.2",
- "serde",
- "thiserror 2.0.22",
 ]
 
 [[package]]
@@ -9314,15 +9296,6 @@ name = "vmux_diff"
 version = "0.0.35"
 dependencies = [
  "similar",
-]
-
-[[package]]
-name = "vmux_display"
-version = "0.0.35"
-dependencies = [
- "bevy_app",
- "bevy_ecs",
- "serde",
 ]
 
 [[package]]
@@ -9654,7 +9627,6 @@ dependencies = [
  "url",
  "uuid",
  "vmux_api",
- "vmux_dialog",
  "vmux_diff",
  "vmux_ecs",
  "vmux_job",
@@ -9685,16 +9657,6 @@ dependencies = [
  "vmux_page",
  "vmux_query",
  "vmux_ui",
-]
-
-[[package]]
-name = "vmux_hotkey"
-version = "0.0.35"
-dependencies = [
- "bevy_app",
- "bevy_ecs",
- "serde",
- "vmux_ecs",
 ]
 
 [[package]]
@@ -9984,20 +9946,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "vmux_menu"
-version = "0.0.35"
-dependencies = [
- "bevy_app",
- "bevy_ecs",
- "objc2 0.6.4",
- "objc2-app-kit 0.3.2",
- "objc2-foundation 0.3.2",
- "vmux_channel",
- "vmux_macro",
- "windows-sys 0.61.2",
-]
-
-[[package]]
 name = "vmux_mobile"
 version = "0.0.35"
 dependencies = [
@@ -10233,7 +10181,6 @@ dependencies = [
  "tracing",
  "vmux_ecs",
  "vmux_job",
- "vmux_menu",
  "vmux_task",
 ]
 
@@ -10252,23 +10199,19 @@ dependencies = [
  "vmux_channel",
  "vmux_db",
  "vmux_deeplink",
- "vmux_dialog",
  "vmux_diff",
- "vmux_display",
  "vmux_dx",
  "vmux_ecs",
  "vmux_feature",
  "vmux_flag",
  "vmux_flex",
  "vmux_git",
- "vmux_hotkey",
  "vmux_http",
  "vmux_inspect",
  "vmux_job",
  "vmux_lsp",
  "vmux_macro",
  "vmux_markdown",
- "vmux_menu",
  "vmux_os",
  "vmux_page",
  "vmux_path",
@@ -10283,7 +10226,6 @@ dependencies = [
  "vmux_test",
  "vmux_time",
  "vmux_transport",
- "vmux_tray",
  "vmux_ui",
  "vmux_window",
  "vmux_workflow",
@@ -10758,19 +10700,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "vmux_tray"
-version = "0.0.35"
-dependencies = [
- "bevy_app",
- "bevy_ecs",
- "objc2 0.6.4",
- "objc2-app-kit 0.3.2",
- "objc2-foundation 0.3.2",
- "serde",
- "vmux_ecs",
-]
-
-[[package]]
 name = "vmux_tui"
 version = "0.0.35"
 dependencies = [
@@ -10933,22 +10862,23 @@ dependencies = [
  "serde",
  "serde_json",
  "tar",
+ "thiserror 2.0.22",
  "tokio",
  "tracing",
  "tracing-appender",
  "tracing-subscriber",
  "url",
- "vmux_dialog",
+ "vmux_channel",
  "vmux_ecs",
  "vmux_http",
- "vmux_menu",
+ "vmux_macro",
  "vmux_path",
  "vmux_profile",
  "vmux_runner",
  "vmux_store",
  "vmux_task",
  "vmux_test",
- "vmux_tray",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

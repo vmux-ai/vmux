@@ -2,15 +2,10 @@ use std::collections::BTreeSet;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_dialog::DialogPlugin;
-use vmux_display::{DisplayPlugin, DisplaySet, DisplayWorkArea, PrimaryDisplay};
-use vmux_ecs::DomainSet;
+use vmux_app::git::{RepositoryDirectoryPickRequest, RepositoryDirectoryPicked};
+use vmux_ecs::{DomainSet, OperationBundle, OperationState, OperationTarget};
 use vmux_feature::command::{Keymap, Shortcut};
 use vmux_flag::{CONTEXT_APP_VERSION, CONTEXT_BUILD_PROFILE, FlagContext, FlagPlugin};
-use vmux_hotkey::{
-    HotkeyBindingSpec, HotkeyChord, HotkeyId, HotkeyKey, HotkeyModifiers, HotkeyPlugin, HotkeySet,
-    HotkeyTriggered, SyncHotkeysRequest,
-};
 use vmux_inspect::{
     InspectOverlayPlugin, InspectOverlaySet, RefreshInspectSnapshotRequest,
     ToggleInspectOverlayRequest,
@@ -23,7 +18,15 @@ use vmux_os::power::PowerPlugin;
 use vmux_os::shell::{DeepLinkReceived as ShellDeepLinkReceived, ShellPlugin, ShellSet};
 use vmux_os::update::{UpdateConfig, UpdatePlugin};
 use vmux_profile::ActiveProfileQuery;
-use vmux_tray::TrayPlugin;
+use vmux_window::dialog::{
+    DialogId, DialogPlugin, DialogSet, FileDialogCompleted, OpenFileDialogRequest,
+};
+use vmux_window::display::{DisplayPlugin, DisplaySet, DisplayWorkArea, PrimaryDisplay};
+use vmux_window::hotkey::{
+    HotkeyBindingSpec, HotkeyChord, HotkeyId, HotkeyKey, HotkeyModifiers, HotkeyPlugin, HotkeySet,
+    HotkeyTriggered, SyncHotkeysRequest,
+};
+use vmux_window::tray::TrayPlugin;
 use vmux_window::{
     DisplayWorkArea as WindowDisplayWorkArea, WindowFileDropPlugin, WindowStatePlugin,
     WindowStateSet, WindowStateStore,
@@ -49,6 +52,12 @@ struct DesktopDisplayWorkArea;
 #[derive(Component, Default)]
 struct SyncedGlobalHotkeys(Option<Vec<HotkeyBindingSpec>>);
 
+#[derive(Component)]
+struct PendingGitRepositoryDialog {
+    webview: Entity,
+    dialog_id: DialogId,
+}
+
 impl Plugin for DesktopSdkHostPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
@@ -68,6 +77,8 @@ impl Plugin for DesktopSdkHostPlugin {
             TrayPlugin,
         ))
         .add_message::<ExternalUrlOpened>()
+        .add_message::<RepositoryDirectoryPickRequest>()
+        .add_message::<RepositoryDirectoryPicked>()
         .add_systems(
             Startup,
             (seed_flag_context, seed_host_configs).in_set(DesktopSdkHostSet::Configure),
@@ -98,6 +109,12 @@ impl Plugin for DesktopSdkHostPlugin {
                     .in_set(DesktopSdkHostSet::Bridge)
                     .after(HotkeySet::Dispatch)
                     .before(InspectOverlaySet::Control),
+                open_git_repository_picker
+                    .in_set(DesktopSdkHostSet::Bridge)
+                    .before(DialogSet::Admit),
+                finish_git_repository_picker
+                    .in_set(DesktopSdkHostSet::Bridge)
+                    .after(DialogSet::Execute),
             ),
         );
         app.world_mut().spawn((
@@ -294,6 +311,71 @@ fn toggle_inspect_overlay_hotkey(
         if event.id.0 == INSPECT_OVERLAY_HOTKEY_ID {
             toggle.write(ToggleInspectOverlayRequest);
             refresh.write(RefreshInspectSnapshotRequest);
+        }
+    }
+}
+
+fn open_git_repository_picker(
+    mut requests: MessageReader<RepositoryDirectoryPickRequest>,
+    pending: Query<&PendingGitRepositoryDialog>,
+    mut open_requests: MessageWriter<OpenFileDialogRequest>,
+    mut commands: Commands,
+) {
+    for request in requests.read() {
+        if pending
+            .iter()
+            .any(|picker| picker.webview == request.webview)
+        {
+            continue;
+        }
+        let entity = commands
+            .spawn((
+                OperationBundle::named("git.repository_picker"),
+                OperationTarget::new(request.webview),
+            ))
+            .id();
+        let dialog_id = DialogId(entity.to_bits());
+        commands.entity(entity).insert(PendingGitRepositoryDialog {
+            webview: request.webview,
+            dialog_id,
+        });
+        open_requests.write(OpenFileDialogRequest {
+            id: dialog_id,
+            title: Some("Choose Git repository".to_string()),
+            directory: Some(request.initial_directory.clone()),
+            filters: Vec::new(),
+            multiple: false,
+            pick_directories: true,
+        });
+    }
+}
+
+fn finish_git_repository_picker(
+    pending: Query<(Entity, &PendingGitRepositoryDialog, &OperationState)>,
+    mut completed: MessageReader<FileDialogCompleted>,
+    mut picked: MessageWriter<RepositoryDirectoryPicked>,
+    mut commands: Commands,
+) {
+    for event in completed.read() {
+        for (entity, picker, _) in &pending {
+            if picker.dialog_id != event.id {
+                continue;
+            }
+            if !event.cancelled
+                && event.error.is_none()
+                && let Some(path) = event.paths.first()
+            {
+                picked.write(RepositoryDirectoryPicked {
+                    webview: picker.webview,
+                    path: path.clone(),
+                });
+            }
+            commands.entity(entity).despawn();
+        }
+    }
+    for (entity, _, state) in &pending {
+        if !matches!(state, OperationState::Pending | OperationState::Running) {
+            commands.entity(entity).despawn();
         }
     }
 }

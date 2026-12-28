@@ -69,7 +69,6 @@ crates/sdk/vmux_db/src/lib.rs|AnchorlessMemory
 crates/sdk/vmux_db/src/lib.rs|CompletedOpFilter
 crates/sdk/vmux_db/src/lib.rs|CompletedOpQuery
 crates/sdk/vmux_db/src/lib.rs|LocationAnchorQuery
-crates/sdk/vmux_display/src/lib.rs|DisplayWriteQuery
 crates/sdk/vmux_dx/src/cargo.rs|OutputFilter
 crates/sdk/vmux_dx/src/cargo.rs|OutputRow
 crates/sdk/vmux_dx/src/cargo.rs|RequestFilter

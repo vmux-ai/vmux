@@ -7,22 +7,10 @@ use bevy_ecs::message::Messages;
 use vmux_desktop::{
     DESKTOP_APP_ID, DesktopSdkHostPlugin, ExternalUrlOpened, INSPECT_OVERLAY_HOTKEY_ID,
 };
-use vmux_dialog::{
-    DialogBackend, DialogId, DialogPlugin, DialogTestBackend, FileDialogCompleted,
-    FileDialogOutcome, OpenFileDialogRequest,
-};
-use vmux_display::{
-    DisplayBackend, DisplayBounds, DisplayId, DisplayName, DisplayPlugin, DisplayRefreshRate,
-    DisplayScaleFactor, DisplaySnapshot, DisplayWorkArea, RefreshDisplaysRequest,
-};
 use vmux_flag::{
     CONTEXT_APP_VERSION, CONTEXT_BUILD_PROFILE, FlagChanged, FlagContext, FlagDefinition, FlagKey,
     FlagKind, FlagPlugin, FlagSource, FlagState, FlagValue, RegisterFlagRequest,
     SetLocalFlagOverrideRequest,
-};
-use vmux_hotkey::{
-    HotkeyBackend, HotkeyChord, HotkeyId, HotkeyPlugin, HotkeyTriggered, InjectHotkeyPress,
-    RegisterHotkeyRequest,
 };
 use vmux_inspect::{InspectOverlayPlugin, InspectOverlayState, InspectSnapshot};
 use vmux_os::acl::{
@@ -59,7 +47,19 @@ use vmux_os::update::{
     UpdateConfig, UpdateManifest, UpdateManifestReceived, UpdatePhase, UpdatePlugin, UpdateState,
     UpdateTarget, VerifyStagedArtifactRequest,
 };
-use vmux_tray::{
+use vmux_window::dialog::{
+    DialogBackend, DialogId, DialogPlugin, DialogTestBackend, FileDialogCompleted,
+    FileDialogOutcome, OpenFileDialogRequest,
+};
+use vmux_window::display::{
+    DisplayBackend, DisplayBounds, DisplayId, DisplayName, DisplayPlugin, DisplayRefreshRate,
+    DisplayScaleFactor, DisplaySnapshot, DisplayWorkArea, RefreshDisplaysRequest,
+};
+use vmux_window::hotkey::{
+    HotkeyBackend, HotkeyChord, HotkeyId, HotkeyPlugin, HotkeyTriggered, InjectHotkeyPress,
+    RegisterHotkeyRequest,
+};
+use vmux_window::tray::{
     CreateTrayRequest, InjectTrayIconClick, InjectTrayMenuClick, RemoveTrayRequest, TrayBackend,
     TrayIcon, TrayIconClicked, TrayId, TrayMenuItemClicked, TrayMenuItemId, TrayMenuItemKind,
     TrayPlugin, TrayRecordedAction, TrayRecordedActions, UpdateTrayRequest,

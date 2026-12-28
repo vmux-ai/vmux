@@ -70,9 +70,6 @@ jobs:
             -p vmux_markdown `
             -p vmux_i18n `
             -p vmux_store `
-            -p vmux_dialog `
-            -p vmux_display `
-            -p vmux_hotkey `
             -p vmux_inspect `
             -p vmux_job `
             -p vmux_query `
@@ -104,9 +101,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo test --locked -p vmux_page --features native --lib
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          cargo test --locked -p vmux_menu --features native --lib
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          cargo test --locked -p vmux_window --features native,menu-native --lib
+          cargo test --locked -p vmux_window --features native,menu-native,dialog,display,hotkey,tray
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo test --locked -p vmux_os --all-features
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

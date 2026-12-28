@@ -3,7 +3,8 @@ use dioxus::prelude::component;
 use dioxus::prelude::*;
 use vmux_sdk::prelude::*;
 use vmux_sdk::window::tray::{
-    TrayConfig, TrayIconData, TrayItem, TrayItemSelected, TrayItemUpdate, TrayPlugin, TraySet,
+    TrayConfig, TrayIconData, TrayItem, TrayItemSelected, TrayItemUpdate, WindowTrayPlugin,
+    WindowTraySet,
 };
 
 fn main() {
@@ -18,7 +19,7 @@ fn main() {
     App::new()
         .add_plugins((
             DefaultPlugins.set(DesktopPlugin::new(config)),
-            TrayPlugin::new(TrayConfig::new("Vmux SDK Tray Demo").with_icon(icon, true)),
+            WindowTrayPlugin::new(TrayConfig::new("Vmux SDK Tray Demo").with_icon(icon, true)),
             TrayExamplePlugin,
         ))
         .run();
@@ -41,7 +42,7 @@ impl Plugin for TrayExamplePlugin {
             (ToggleEnabledEvent, RenameLabelEvent),
         >::default())
             .init_resource::<SelectionLog>()
-            .add_systems(Startup, seed_items.before(TraySet::Setup))
+            .add_systems(Startup, seed_items.before(WindowTraySet::Setup))
             .add_observer(on_toggle_enabled)
             .add_observer(on_rename_label)
             .add_systems(Update, (record_selections, publish_state).chain());
@@ -55,7 +56,7 @@ fn TrayView() -> Element {
     rsx! {
         div { class: "min-h-screen bg-zinc-950 text-zinc-100 font-sans p-6 space-y-5",
             div { class: "space-y-1",
-                h1 { class: "text-xl font-semibold tracking-tight", "vmux_tray::TrayPlugin" }
+                h1 { class: "text-xl font-semibold tracking-tight", "vmux_window::tray::WindowTrayPlugin" }
                 p { class: "text-xs text-zinc-400",
                     "Canonical TrayItem entities bound to native OS tray menu entries via TrayItemUpdate and TrayItemSelected."
                 }

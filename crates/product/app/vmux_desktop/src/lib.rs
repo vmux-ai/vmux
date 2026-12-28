@@ -238,9 +238,9 @@ mod tests {
             assert!(app.is_plugin_added::<vmux_mcp::McpPlugin>());
             assert!(app.is_plugin_added::<vmux_mcp::McpRegistryPlugin>());
             assert!(app.is_plugin_added::<DesktopSdkHostPlugin>());
-            assert!(app.is_plugin_added::<vmux_dialog::DialogPlugin>());
-            assert!(app.is_plugin_added::<vmux_display::DisplayPlugin>());
-            assert!(app.is_plugin_added::<vmux_hotkey::HotkeyPlugin>());
+            assert!(app.is_plugin_added::<vmux_window::dialog::DialogPlugin>());
+            assert!(app.is_plugin_added::<vmux_window::display::DisplayPlugin>());
+            assert!(app.is_plugin_added::<vmux_window::hotkey::HotkeyPlugin>());
             assert!(app.is_plugin_added::<vmux_os::shell::ShellPlugin>());
             assert!(app.is_plugin_added::<vmux_flag::FlagPlugin>());
             assert!(app.is_plugin_added::<vmux_inspect::InspectOverlayPlugin>());
@@ -252,7 +252,7 @@ mod tests {
             assert!(app.is_plugin_added::<vmux_os::autostart::AutostartPlugin>());
             assert!(app.is_plugin_added::<vmux_os::update::UpdatePlugin>());
             assert!(app.is_plugin_added::<vmux_os::notify::NotifyPlugin>());
-            assert!(app.is_plugin_added::<vmux_tray::TrayPlugin>());
+            assert!(app.is_plugin_added::<vmux_window::tray::TrayPlugin>());
             let mut schedules = app.world_mut().remove_resource::<Schedules>().unwrap();
             for label in [
                 PreStartup.intern(),

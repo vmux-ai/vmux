@@ -16,6 +16,8 @@ use vmux_page::{Page, PageAppearance};
 use vmux_transport::quic::server::QuicServerPlugin;
 #[cfg(all(feature = "quic-server", not(feature = "http-server")))]
 use vmux_transport::quic::server::TokioRuntimePlugin;
+#[cfg(all(feature = "window", feature = "menu"))]
+use vmux_window::menu::MenuPlugin;
 
 #[cfg(feature = "ecs")]
 pub struct MinimalPlugins;
@@ -50,7 +52,7 @@ impl PluginGroup for DefaultPlugins {
             .add(vmux_ecs::UiIpcPlugin)
             .add(vmux_flex::FlexPlugin);
         #[cfg(feature = "menu")]
-        let builder = builder.add(vmux_menu::MenuPlugin);
+        let builder = builder.add(MenuPlugin);
         builder.add(DesktopPlugin::default())
     }
 }

@@ -13,6 +13,8 @@ use bevy_app::{PluginGroup, PluginGroupBuilder};
 use vmux_contract::store::StoreSchedulePlugin;
 #[cfg(feature = "desktop")]
 use vmux_feature::manifest::FeaturePlugin;
+#[cfg(feature = "desktop")]
+use vmux_window::menu::{MenuPlugin, NativeMenuPlugin};
 
 #[cfg(test)]
 mod tests;
@@ -33,8 +35,8 @@ impl PluginGroup for DesktopAppPlugins {
             .add(vmux_project::ProjectPlugin)
             .add(vmux_lsp::LspPlugin)
             .add(vmux_flex::FlexPlugin)
-            .add(vmux_menu::MenuPlugin)
-            .add(vmux_menu::NativeMenuPlugin);
+            .add(MenuPlugin)
+            .add(NativeMenuPlugin);
         #[cfg(not(target_os = "ios"))]
         let builder = builder.add(VmuxRuntimePlugin);
         builder

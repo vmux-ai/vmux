@@ -5,8 +5,8 @@ use vmux_command::{
     ResolvedLocale, ResolvedMenuItemKind,
 };
 use vmux_i18n::{Locale, TranslationValue};
-use vmux_menu::{About, Entry, MenuBar, Predefined, Separator, Submenu};
 use vmux_setting::SettingsLoadSet;
+use vmux_window::menu::{About, Entry, MenuBar, Predefined, Separator, Submenu};
 
 #[cfg(feature = "tray")]
 use super::QuitAppMenuEntry;

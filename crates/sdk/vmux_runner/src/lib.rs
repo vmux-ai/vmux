@@ -17,15 +17,11 @@ use vmux_ecs::{
 use vmux_task::TokioTask;
 pub use vmux_task::{TokioRuntime, TokioRuntimePlugin};
 
-#[cfg(feature = "menu")]
-pub use menu_wake::MenuWakePlugin;
 use platform::RunnerPlatformPlugin;
 pub use plugin::HeadlessRunnerPlugin;
 #[cfg(feature = "winit")]
 pub use winit::{WinitWake, WinitWakePlugin};
 
-#[cfg(feature = "menu")]
-mod menu_wake;
 mod platform;
 mod plugin;
 #[cfg(test)]

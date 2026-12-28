@@ -1,3 +1,5 @@
+extern crate self as vmux_window;
+
 use std::collections::HashSet;
 
 use bevy_app::{App, AppExit, Plugin, Startup, Update};
@@ -23,7 +25,6 @@ pub use backdrop::{
 };
 #[cfg(feature = "diagnostics")]
 pub use diagnostics::{DiagnosticsConfig, DiagnosticsPlugin};
-pub use display::DisplayRelocationPlugin;
 pub use file_drop::{
     FileDragCancelled, FileDragDropped, FileDragHovered, FileDragOutCompleted,
     FileDragOutDispatched, FileDropPosition, PendingFileDragOut, StartFileDragOutRequest,
@@ -37,6 +38,7 @@ pub use persistence::{
 };
 #[cfg(feature = "macos-glass")]
 pub use platform::macos_glass;
+pub use relocation::DisplayRelocationPlugin;
 #[cfg(feature = "shutdown-signal")]
 pub use shutdown_signal::ShutdownSignalPlugin;
 #[cfg(feature = "winit")]
@@ -51,23 +53,34 @@ pub mod backdrop;
 pub mod diagnostics;
 #[cfg(feature = "dialog")]
 pub mod dialog;
-mod display;
+#[cfg(feature = "display")]
+pub mod display;
 pub mod file_drop;
+#[cfg(feature = "hotkey")]
+pub mod hotkey;
+#[cfg(feature = "menu")]
+pub mod menu;
 #[cfg(feature = "notify")]
 pub mod notify;
 pub mod persistence;
 #[cfg(any(
     feature = "diagnostics",
+    feature = "dialog",
+    feature = "display",
+    feature = "hotkey",
     feature = "macos-glass",
+    feature = "menu-native",
     feature = "native",
     feature = "notify",
     feature = "relaunch",
     feature = "shutdown-signal",
+    feature = "tray",
     test,
 ))]
 mod platform;
 #[cfg(feature = "relaunch")]
 pub mod relaunch;
+mod relocation;
 #[cfg(feature = "shutdown-signal")]
 mod shutdown_signal;
 #[cfg(feature = "tray")]
@@ -379,13 +392,7 @@ fn show_all(mut requests: MessageReader<ShowAllWindowsRequest>, mut windows: Que
 fn attach_native_menu(
     _main_thread: bevy_ecs::system::NonSendMarker,
     primary: Query<Entity, With<PrimaryWindow>>,
-    bars: Populated<
-        Entity,
-        (
-            With<vmux_menu::MenuBar>,
-            Without<vmux_menu::NativeMenuWindow>,
-        ),
-    >,
+    bars: Populated<Entity, (With<menu::MenuBar>, Without<menu::NativeMenuWindow>)>,
     mut commands: Commands,
 ) {
     let Ok(window_entity) = primary.single() else {
@@ -397,7 +404,7 @@ fn attach_native_menu(
     for bar in &bars {
         commands
             .entity(bar)
-            .try_insert(vmux_menu::NativeMenuWindow(hwnd));
+            .try_insert(menu::NativeMenuWindow(hwnd));
     }
 }
 

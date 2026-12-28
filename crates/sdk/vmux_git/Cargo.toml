@@ -23,7 +23,6 @@ ui = [
     "vmux_ecs/ui",
     "vmux_ecs/host",
     "dep:dioxus",
-    "dep:vmux_dialog",
     "dep:vmux_ui",
 ]
 
@@ -46,7 +45,6 @@ tracing = { workspace = true }
 url = { workspace = true }
 uuid = { workspace = true }
 vmux_api = { version = "=0.0.35", path = "../vmux_api" }
-vmux_dialog = { version = "=0.0.35", path = "../vmux_dialog", optional = true }
 vmux_diff = { version = "=0.0.35", path = "../vmux_diff" }
 vmux_ecs = { version = "=0.0.35", path = "../vmux_ecs", features = ["contracts", "headless-host"] }
 vmux_job = { version = "=0.0.35", path = "../vmux_job" }

@@ -1,20 +1,37 @@
+#[cfg(feature = "menu")]
 use bevy_app::{App, Plugin, Startup, Update};
+#[cfg(feature = "menu")]
 use bevy_ecs::error::{ContextExt, Result as EcsResult, ResultSeverityExt};
+#[cfg(feature = "menu")]
 use bevy_ecs::prelude::*;
-use vmux_menu::{Entry, MenuPlugin, MenuSet, Selection};
-use vmux_tray::{
-    CreateTrayRequest, IconImage, SetIconImageRequest, TrayId, TrayMenuItemClicked, TrayMenuItemId,
-    TrayMenuItemKind, TrayPlugin as NativeTrayPlugin, TraySet as NativeTraySet, UpdateTrayRequest,
-};
 
+#[cfg(feature = "menu")]
+use crate::menu::{Entry, MenuPlugin, MenuSet, Selection};
+
+pub use model::{
+    CreateTrayRequest, IconImage, InjectTrayIconClick, InjectTrayMenuClick, RemoveTrayRequest,
+    SetIconImageRequest, TrayBackend, TrayHandleGuard, TrayIcon, TrayIconClicked, TrayId,
+    TrayMenuItemClicked, TrayMenuItemId, TrayMenuItemKind, TrayRecordedAction, TrayRecordedActions,
+    UpdateTrayRequest,
+};
+pub use plugin::{TrayPlugin, TraySet};
+
+mod dispatch;
+mod lifecycle;
+pub(crate) mod model;
+mod plugin;
+
+#[cfg(feature = "menu")]
 const WINDOW_TRAY_ID: &str = "vmux_window_primary";
 
+#[cfg(feature = "menu")]
 #[derive(Clone, Debug, Default)]
-pub struct TrayPlugin {
+pub struct WindowTrayPlugin {
     pub config: Option<TrayConfig>,
 }
 
-impl TrayPlugin {
+#[cfg(feature = "menu")]
+impl WindowTrayPlugin {
     pub fn new(config: TrayConfig) -> Self {
         Self {
             config: Some(config),
@@ -22,7 +39,8 @@ impl TrayPlugin {
     }
 }
 
-impl Plugin for TrayPlugin {
+#[cfg(feature = "menu")]
+impl Plugin for WindowTrayPlugin {
     fn build(&self, app: &mut App) {
         if let Some(config) = &self.config {
             let existing = app
@@ -39,36 +57,38 @@ impl Plugin for TrayPlugin {
                     .spawn((Name::new("Tray config"), config.clone()));
             }
         }
-        app.add_plugins(NativeTrayPlugin)
+        app.add_plugins(TrayPlugin)
             .add_message::<TrayItemUpdate>()
             .add_message::<TrayIconUpdate>()
             .add_message::<TrayItemSelected>()
-            .add_systems(Startup, setup.in_set(TraySet::Setup))
+            .add_systems(Startup, setup.in_set(WindowTraySet::Setup))
             .add_systems(
                 Update,
                 dispatch_selections
                     .in_set(MenuSet::Dispatch)
-                    .in_set(TraySet::Dispatch)
-                    .after(NativeTraySet::Dispatch),
+                    .in_set(WindowTraySet::Dispatch)
+                    .after(TraySet::Dispatch),
             )
-            .add_systems(Update, apply_updates.in_set(TraySet::Apply));
+            .add_systems(Update, apply_updates.in_set(WindowTraySet::Apply));
     }
 
     fn finish(&self, app: &mut App) {
         assert!(
             app.is_plugin_added::<MenuPlugin>(),
-            "TrayPlugin requires MenuPlugin"
+            "WindowTrayPlugin requires MenuPlugin"
         );
     }
 }
 
+#[cfg(feature = "menu")]
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum TraySet {
+pub enum WindowTraySet {
     Setup,
     Dispatch,
     Apply,
 }
 
+#[cfg(feature = "menu")]
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct TrayIconData {
     pub png: Vec<u8>,
@@ -77,6 +97,7 @@ pub struct TrayIconData {
     pub height: u32,
 }
 
+#[cfg(feature = "menu")]
 impl TrayIconData {
     pub fn from_png(bytes: impl Into<Vec<u8>>) -> Self {
         Self {
@@ -101,6 +122,7 @@ impl TrayIconData {
     }
 }
 
+#[cfg(feature = "menu")]
 #[derive(Component, Clone, Debug, Default, PartialEq, Eq)]
 pub struct TrayConfig {
     pub tooltip: String,
@@ -109,6 +131,7 @@ pub struct TrayConfig {
     pub icon_as_template: bool,
 }
 
+#[cfg(feature = "menu")]
 impl TrayConfig {
     pub fn new(tooltip: impl Into<String>) -> Self {
         Self {
@@ -129,6 +152,7 @@ impl TrayConfig {
     }
 }
 
+#[cfg(feature = "menu")]
 #[derive(Component, Clone, Debug, PartialEq, Eq)]
 pub struct TrayItem {
     pub id: String,
@@ -138,6 +162,7 @@ pub struct TrayItem {
     pub order: u32,
 }
 
+#[cfg(feature = "menu")]
 impl TrayItem {
     pub fn new(id: impl Into<String>, label: impl Into<String>, enabled: bool, order: u32) -> Self {
         Self {
@@ -155,6 +180,7 @@ impl TrayItem {
     }
 }
 
+#[cfg(feature = "menu")]
 #[derive(Message, Clone, Debug, PartialEq, Eq)]
 pub struct TrayItemUpdate {
     pub id: String,
@@ -162,6 +188,7 @@ pub struct TrayItemUpdate {
     pub enabled: Option<bool>,
 }
 
+#[cfg(feature = "menu")]
 impl TrayItemUpdate {
     pub fn label(id: impl Into<String>, label: impl Into<String>) -> Self {
         Self {
@@ -180,23 +207,27 @@ impl TrayItemUpdate {
     }
 }
 
+#[cfg(feature = "menu")]
 #[derive(Message, Clone, Debug, PartialEq, Eq)]
 pub struct TrayIconUpdate {
     pub icon: TrayIconData,
     pub as_template: bool,
 }
 
+#[cfg(feature = "menu")]
 impl TrayIconUpdate {
     pub fn new(icon: TrayIconData, as_template: bool) -> Self {
         Self { icon, as_template }
     }
 }
 
+#[cfg(feature = "menu")]
 #[derive(Message, Clone, Debug, PartialEq, Eq)]
 pub struct TrayItemSelected {
     pub id: String,
 }
 
+#[cfg(feature = "menu")]
 fn setup(
     configs: Query<&TrayConfig>,
     items: Query<(Entity, &TrayItem)>,
@@ -255,6 +286,7 @@ fn setup(
     Ok(())
 }
 
+#[cfg(feature = "menu")]
 fn dispatch_selections(
     mut menu_selections: MessageReader<Selection>,
     mut tray_clicks: MessageReader<TrayMenuItemClicked>,
@@ -277,6 +309,7 @@ fn dispatch_selections(
     }
 }
 
+#[cfg(feature = "menu")]
 fn apply_updates(
     mut items: Query<&mut TrayItem>,
     mut item_updates: MessageReader<TrayItemUpdate>,
@@ -341,11 +374,10 @@ fn apply_updates(
     Ok(())
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "menu"))]
 mod tests {
     use super::*;
-    use vmux_menu::EventSender;
-    use vmux_tray::{InjectTrayMenuClick, TrayBackend, TrayIcon};
+    use crate::menu::EventSender;
 
     #[derive(Resource, Default)]
     struct RecordedSelections(Vec<String>);
@@ -423,7 +455,7 @@ mod tests {
 
         let mut app = App::new();
         app.insert_resource(TrayBackend::Headless)
-            .add_plugins((MenuPlugin, TrayPlugin::new(config)))
+            .add_plugins((MenuPlugin, WindowTrayPlugin::new(config)))
             .init_resource::<RecordedSelections>()
             .add_systems(
                 Startup,
@@ -431,13 +463,13 @@ mod tests {
                     commands.spawn(TrayItem::new("toggle", "Close Window", true, 0));
                     commands.spawn(TrayItem::new("quit", "Quit", true, 1).with_separator_before());
                 })
-                .before(TraySet::Setup),
+                .before(WindowTraySet::Setup),
             )
             .add_systems(
                 Update,
                 record_selections
                     .in_set(MenuSet::Dispatch)
-                    .after(TraySet::Dispatch),
+                    .after(WindowTraySet::Dispatch),
             );
 
         app.update();

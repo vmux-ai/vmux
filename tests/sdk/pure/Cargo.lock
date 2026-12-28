@@ -4033,16 +4033,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "vmux_menu"
-version = "0.0.35"
-dependencies = [
- "bevy_app",
- "bevy_ecs",
- "vmux_channel",
- "vmux_macro",
-]
-
-[[package]]
 name = "vmux_os"
 version = "0.0.35"
 dependencies = [
@@ -4141,7 +4131,6 @@ dependencies = [
  "vmux_http",
  "vmux_job",
  "vmux_macro",
- "vmux_menu",
  "vmux_os",
  "vmux_page",
  "vmux_project",
@@ -4235,7 +4224,9 @@ dependencies = [
  "bevy_window",
  "serde",
  "tracing",
+ "vmux_channel",
  "vmux_ecs",
+ "vmux_macro",
  "vmux_path",
  "vmux_runner",
  "vmux_store",

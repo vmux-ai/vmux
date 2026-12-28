@@ -135,8 +135,8 @@ runner = ["ecs", "dep:vmux_runner", "vmux_sdk/runner"]
 store = ["ecs", "dep:vmux_store", "vmux_contract/store"]
 watch = ["ecs", "vmux_ecs/watch"]
 flex = ["ecs", "dep:vmux_flex", "vmux_sdk/flex"]
-menu = ["ecs", "dep:vmux_menu", "vmux_sdk/menu", "vmux_runner?/menu"]
-menu-native = ["menu", "vmux_menu/native"]
+menu = ["ecs", "dep:vmux_window", "vmux_window/menu", "vmux_sdk/menu"]
+menu-native = ["menu", "vmux_window/menu-native", "vmux_sdk/menu-native"]
 runtime = ["flex", "jobs", "runner", "host", "vmux_flex/window", "vmux_contract/host", "vmux_ecs/host", "vmux_contract/product", "vmux_ecs/product", "vmux_runner/winit"]
 command-core = ["ecs", "dep:vmux_command"]
 command = ["command-core", "runtime", "vmux_command/host"]
@@ -233,7 +233,6 @@ vmux_layout = { version = "=0.0.35", path = "../feature/vmux_layout", optional =
 vmux_lsp = { version = "=0.0.35", path = "../../sdk/vmux_lsp", optional = true }
 vmux_mcp = { version = "=0.0.35", path = "../../sdk/vmux_mcp", default-features = false, optional = true }
 vmux_macro = { version = "=0.0.35", path = "../../sdk/vmux_macro" }
-vmux_menu = { version = "=0.0.35", path = "../../sdk/vmux_menu", optional = true }
 vmux_remote = { version = "=0.0.35", path = "../feature/vmux_remote", optional = true, default-features = false }
 vmux_runner = { version = "=0.0.35", path = "../../sdk/vmux_runner", optional = true }
 vmux_sdk = { version = "=0.0.35", path = "../../sdk/vmux_sdk", default-features = false, optional = true }

@@ -37,20 +37,6 @@ pub use vmux_db::{
     DbOperation, DbOperationKind, DbOutcome, DbParam, DbPlugin, DbQueryCompleted, DbQueryRequest,
     DbRow, DbSet, DbState, DbValue,
 };
-#[cfg(feature = "dialog")]
-pub use vmux_dialog::{
-    AlertDialogCompleted, AlertDialogOutcome, AlertDialogRequest, AlertKind, CancelDialogRequest,
-    DialogBackend, DialogError, DialogId, DialogKind, DialogOperation, DialogPhase, DialogPlugin,
-    DialogSet, DialogTestBackend, FileDialogCompleted, FileDialogOutcome, FileFilter,
-    OpenFileDialogRequest, SaveFileDialogRequest,
-};
-#[cfg(feature = "display")]
-pub use vmux_display::{
-    DisplayBackend, DisplayBounds, DisplayChanged, DisplayConnected, DisplayDisconnected,
-    DisplayId, DisplayInfo, DisplayName, DisplayPlugin, DisplayPointHit, DisplayQuery,
-    DisplayRefreshRate, DisplayScaleFactor, DisplaySet, DisplaySnapshot, DisplayWorkArea,
-    PrimaryDisplay, RefreshDisplaysRequest, SortedDisplays,
-};
 #[cfg(feature = "typegen")]
 pub use vmux_dx::typegen::{
     CaseConvention, ContractSchema, ContractType, EnumTagging, FieldDef, SourceBatch, SourceUnit,
@@ -104,12 +90,6 @@ pub use vmux_flag::{
 };
 #[cfg(feature = "flex")]
 pub use vmux_flex::{ComputedNode, FlexPlugin, FlexViewport, LayoutContext, Node, PrimaryViewport};
-#[cfg(feature = "hotkey")]
-pub use vmux_hotkey::{
-    HotkeyBackend, HotkeyChord, HotkeyChordParseError, HotkeyHandleGuard, HotkeyId, HotkeyKey,
-    HotkeyModifiers, HotkeyPlugin, HotkeyRegistration, HotkeyRegistrationFailed, HotkeySet,
-    HotkeyTriggered, InjectHotkeyPress, RegisterHotkeyRequest, UnregisterHotkeyRequest,
-};
 #[cfg(feature = "ui-bridge")]
 pub use vmux_http::WebSession;
 #[cfg(feature = "inspect")]
@@ -133,13 +113,6 @@ pub use vmux_macro::store;
 pub use vmux_macro::{channels, component, phantom_default, plugin, system_set};
 #[cfg(feature = "contracts")]
 pub use vmux_macro::{contract, host_event, string_id, ui_event, ui_state, ui_state_patch};
-#[cfg(feature = "menu-native")]
-pub use vmux_menu::NativeMenuPlugin;
-#[cfg(feature = "menu")]
-pub use vmux_menu::{
-    Entry as MenuEntry, MenuActionPlugin, MenuBar, MenuPlugin, MenuSet,
-    Selected as MenuActionSelected, Selection as MenuSelection, Submenu,
-};
 #[cfg(any(
     feature = "os",
     feature = "acl",
@@ -263,13 +236,6 @@ pub use vmux_store::{
 pub use vmux_test::{
     RecordedUiState, TestApp, TestDriver, TestPageHandle, TestPagePlugin, UiStateRecorderPlugin,
 };
-#[cfg(feature = "tray")]
-pub use vmux_tray::{
-    CreateTrayRequest, InjectTrayIconClick, InjectTrayMenuClick, RemoveTrayRequest, TrayBackend,
-    TrayHandleGuard, TrayIcon, TrayIconClicked, TrayId, TrayMenuItemClicked, TrayMenuItemId,
-    TrayMenuItemKind, TrayPlugin, TrayRecordedAction, TrayRecordedActions, TraySet,
-    UpdateTrayRequest,
-};
 #[cfg(feature = "ui")]
 pub use vmux_ui::hooks::{
     DeferredSend, EventListenerError, UiStateBinding, send as send_ui_event,
@@ -283,6 +249,40 @@ pub use vmux_ui::nav::{
 };
 #[cfg(all(feature = "window-native", not(target_os = "ios")))]
 pub use vmux_window::ReactiveWakePlugin;
+#[cfg(feature = "dialog")]
+pub use vmux_window::dialog::{
+    AlertDialogCompleted, AlertDialogOutcome, AlertDialogRequest, AlertKind, CancelDialogRequest,
+    DialogBackend, DialogError, DialogId, DialogKind, DialogOperation, DialogPhase, DialogPlugin,
+    DialogSet, DialogTestBackend, FileDialogCompleted, FileDialogOutcome, FileFilter,
+    OpenFileDialogRequest, SaveFileDialogRequest,
+};
+#[cfg(feature = "display")]
+pub use vmux_window::display::{
+    DisplayBackend, DisplayBounds, DisplayChanged, DisplayConnected, DisplayDisconnected,
+    DisplayId, DisplayInfo, DisplayName, DisplayPlugin, DisplayPointHit, DisplayQuery,
+    DisplayRefreshRate, DisplayScaleFactor, DisplaySet, DisplaySnapshot, DisplayWorkArea,
+    PrimaryDisplay, RefreshDisplaysRequest, SortedDisplays,
+};
+#[cfg(feature = "hotkey")]
+pub use vmux_window::hotkey::{
+    HotkeyBackend, HotkeyChord, HotkeyChordParseError, HotkeyHandleGuard, HotkeyId, HotkeyKey,
+    HotkeyModifiers, HotkeyPlugin, HotkeyRegistration, HotkeyRegistrationFailed, HotkeySet,
+    HotkeyTriggered, InjectHotkeyPress, RegisterHotkeyRequest, UnregisterHotkeyRequest,
+};
+#[cfg(feature = "menu-native")]
+pub use vmux_window::menu::NativeMenuPlugin;
+#[cfg(feature = "menu")]
+pub use vmux_window::menu::{
+    Entry as MenuEntry, MenuActionPlugin, MenuBar, MenuPlugin, MenuSet,
+    Selected as MenuActionSelected, Selection as MenuSelection, Submenu,
+};
+#[cfg(feature = "tray")]
+pub use vmux_window::tray::{
+    CreateTrayRequest, InjectTrayIconClick, InjectTrayMenuClick, RemoveTrayRequest, TrayBackend,
+    TrayHandleGuard, TrayIcon, TrayIconClicked, TrayId, TrayMenuItemClicked, TrayMenuItemId,
+    TrayMenuItemKind, TrayPlugin, TrayRecordedAction, TrayRecordedActions, TraySet,
+    UpdateTrayRequest,
+};
 #[cfg(feature = "window")]
 pub use vmux_window::{
     CloseWindowRequest, FileDragCancelled, FileDragDropped, FileDragHovered, FileDragOutCompleted,

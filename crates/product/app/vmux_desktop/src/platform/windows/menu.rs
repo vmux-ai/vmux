@@ -4,7 +4,7 @@ use bevy_ecs::system::NonSendMarker;
 use bevy_window::PrimaryWindow;
 use bevy_winit::WINIT_WINDOWS;
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-use vmux_menu::{MenuBar, NativeMenuWindow};
+use vmux_window::menu::{MenuBar, NativeMenuWindow};
 
 pub(crate) struct WindowsMenuPlugin;
 

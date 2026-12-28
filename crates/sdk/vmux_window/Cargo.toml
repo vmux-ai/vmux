@@ -1,6 +1,6 @@
 [package]
 name = "vmux_window"
-description = "Reusable reactive desktop window host shell for Vmux Framework applications"
+description = "Cross-platform desktop window host shell, multi-display discovery, native dialogs, global hotkeys, menus, and system tray for Bevy ECS"
 version.workspace = true
 edition.workspace = true
 license = "MIT OR Apache-2.0"
@@ -9,18 +9,35 @@ repository.workspace = true
 readme = "README.md"
 keywords = ["bevy", "winit", "window", "gui", "desktop"]
 categories = ["gui", "os"]
+
 [features]
 default = []
 winit = ["dep:bevy_winit"]
 native = ["winit", "dep:bevy_input", "dep:raw-window-handle", "vmux_runner/winit"]
-menu = ["dep:vmux_menu"]
-menu-native = ["menu", "vmux_menu/native"]
+display = []
+dialog = [
+    "dep:objc2-app-kit",
+    "dep:objc2-foundation",
+    "dep:thiserror",
+]
+hotkey = []
+menu = ["dep:vmux_channel", "dep:vmux_macro"]
+menu-native = [
+    "menu",
+    "dep:objc2",
+    "dep:objc2-app-kit",
+    "dep:objc2-foundation",
+    "dep:windows-sys",
+]
+tray = [
+    "dep:objc2",
+    "dep:objc2-app-kit",
+    "dep:objc2-foundation",
+]
 notify = ["dep:bevy_tasks", "dep:block2", "dep:objc2", "dep:objc2-foundation", "dep:objc2-user-notifications"]
 diagnostics = ["dep:bevy_log", "dep:tracing-appender", "dep:tracing-subscriber", "dep:vmux_profile", "vmux_profile?/logging"]
 relaunch = []
-dialog = ["dep:vmux_dialog"]
 shutdown-signal = ["dep:tokio", "winit", "dep:vmux_task"]
-tray = ["menu", "dep:vmux_tray"]
 update = ["dep:base64", "dep:bevy_tasks", "dep:flate2", "dep:ring", "dep:semver", "dep:serde_json", "dep:tar", "dep:url", "dep:vmux_http"]
 macos-glass = [
     "winit",
@@ -30,6 +47,20 @@ macos-glass = [
     "dep:objc2-foundation",
     "dep:objc2-quartz-core",
     "dep:raw-window-handle",
+]
+all = [
+    "native",
+    "display",
+    "dialog",
+    "hotkey",
+    "menu-native",
+    "tray",
+    "notify",
+    "diagnostics",
+    "relaunch",
+    "shutdown-signal",
+    "update",
+    "macos-glass",
 ]
 
 [dependencies]
@@ -48,21 +79,21 @@ semver = { workspace = true, optional = true }
 serde = { workspace = true }
 serde_json = { workspace = true, optional = true }
 tar = { workspace = true, optional = true }
+thiserror = { workspace = true, optional = true }
 tokio = { workspace = true, optional = true }
 tracing = { workspace = true }
 tracing-appender = { workspace = true, optional = true }
 tracing-subscriber = { workspace = true, optional = true }
 url = { workspace = true, optional = true }
-vmux_dialog = { version = "=0.0.35", path = "../vmux_dialog", optional = true }
+vmux_channel = { version = "=0.0.35", path = "../vmux_channel", optional = true }
 vmux_ecs = { version = "=0.0.35", path = "../vmux_ecs" }
 vmux_store = { version = "=0.0.35", path = "../vmux_store" }
 vmux_http = { version = "=0.0.35", path = "../vmux_http", default-features = false, features = ["client"], optional = true }
-vmux_menu = { version = "=0.0.35", path = "../vmux_menu", optional = true }
+vmux_macro = { version = "=0.0.35", path = "../vmux_macro", optional = true }
 vmux_path = { version = "=0.0.35", path = "../vmux_path" }
 vmux_profile = { version = "=0.0.35", path = "../vmux_profile", optional = true }
 vmux_runner = { version = "=0.0.35", path = "../vmux_runner" }
 vmux_task = { version = "=0.0.35", path = "../vmux_task", features = ["tokio"], optional = true }
-vmux_tray = { version = "=0.0.35", path = "../vmux_tray", optional = true }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 block2 = { workspace = true, optional = true }
@@ -70,22 +101,36 @@ objc2 = { workspace = true, optional = true }
 objc2-app-kit = { workspace = true, features = [
     "std",
     "block2",
+    "objc2-core-foundation",
     "objc2-core-graphics",
     "objc2-quartz-core",
+    "NSAlert",
     "NSAnimation",
+    "NSApplication",
+    "NSBitmapImageRep",
+    "NSButton",
     "NSCell",
     "NSColor",
     "NSControl",
+    "NSEvent",
     "NSFont",
     "NSGlassEffectView",
     "NSGraphics",
     "NSImage",
     "NSImageCell",
+    "NSImageRep",
     "NSImageView",
+    "NSMenu",
+    "NSMenuItem",
+    "NSOpenPanel",
     "NSPanel",
     "NSProgressIndicator",
     "NSResponder",
+    "NSSavePanel",
     "NSScreen",
+    "NSStatusBar",
+    "NSStatusBarButton",
+    "NSStatusItem",
     "NSText",
     "NSTextField",
     "NSView",
@@ -95,12 +140,19 @@ objc2-app-kit = { workspace = true, features = [
 objc2-foundation = { workspace = true, features = [
     "std",
     "block2",
+    "NSArray",
+    "NSAttributedString",
     "NSBundle",
+    "NSData",
+    "NSDictionary",
+    "NSEnumerator",
     "NSError",
     "NSGeometry",
     "NSNotification",
+    "NSObject",
     "NSOperation",
     "NSString",
+    "NSURL",
 ], optional = true }
 objc2-quartz-core = { workspace = true, features = [
     "std",
@@ -117,6 +169,14 @@ objc2-user-notifications = { workspace = true, features = [
     "UNUserNotificationCenter",
     "block2",
 ], optional = true }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+windows-sys = { workspace = true, optional = true, features = [
+    "Win32_Foundation",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }
 
 [target.'cfg(any(target_os = "macos", target_os = "windows"))'.dependencies]
 raw-window-handle = { workspace = true, optional = true }
