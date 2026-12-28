@@ -56,6 +56,12 @@ pub struct DbFtsHit {
     pub fields: Vec<String>,
 }
 
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Statement {
+    pub sql: String,
+    pub params: Vec<DbParam>,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Error)]
 pub enum DbError {
     #[error("sqlite error: {0}")]
@@ -76,6 +82,8 @@ pub enum DbOperationKind {
     Execute,
     Query,
     FtsSearch,
+    Transaction,
+    Backup,
     Checkpoint,
 }
 
@@ -103,6 +111,15 @@ pub enum DbOutcome {
     },
     FtsSearched {
         hits: Vec<DbFtsHit>,
+        wal_enabled: bool,
+    },
+    Transaction {
+        total_rows_affected: usize,
+        wal_enabled: bool,
+    },
+    Backup {
+        destination: PathBuf,
+        byte_len: u64,
         wal_enabled: bool,
     },
     Checkpointed,
@@ -139,6 +156,20 @@ pub struct DbFtsSearchRequest {
     pub limit: usize,
 }
 
+#[derive(Message, Clone, Debug, PartialEq)]
+pub struct TransactionRequest {
+    pub db: Entity,
+    pub tag: String,
+    pub statements: Vec<Statement>,
+}
+
+#[derive(Message, Clone, Debug, PartialEq, Eq)]
+pub struct BackupRequest {
+    pub db: Entity,
+    pub tag: String,
+    pub destination: PathBuf,
+}
+
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DbMigrationCompleted {
     pub db: Entity,
@@ -165,6 +196,21 @@ pub struct DbFtsSearchCompleted {
     pub db: Entity,
     pub tag: String,
     pub hits: Vec<DbFtsHit>,
+}
+
+#[derive(Message, Clone, Debug, PartialEq, Eq)]
+pub struct TransactionCompleted {
+    pub db: Entity,
+    pub tag: String,
+    pub total_rows_affected: usize,
+}
+
+#[derive(Message, Clone, Debug, PartialEq, Eq)]
+pub struct BackupCompleted {
+    pub db: Entity,
+    pub tag: String,
+    pub destination: PathBuf,
+    pub byte_len: u64,
 }
 
 #[derive(Message, Clone, Debug, PartialEq, Eq)]
@@ -200,4 +246,16 @@ pub(crate) struct PendingFtsSearch {
     pub(crate) table: String,
     pub(crate) query: String,
     pub(crate) limit: usize,
+}
+
+#[derive(Component)]
+#[component(storage = "SparseSet")]
+pub(crate) struct PendingTransaction {
+    pub(crate) statements: Vec<Statement>,
+}
+
+#[derive(Component)]
+#[component(storage = "SparseSet")]
+pub(crate) struct PendingBackup {
+    pub(crate) destination: PathBuf,
 }
