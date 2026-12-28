@@ -21,7 +21,7 @@ mod tests;
 
 #[cfg(feature = "desktop")]
 #[vmux_feature::manifest("vmux.ron")]
-pub(crate) struct Feature;
+pub struct Feature;
 
 #[cfg(feature = "desktop")]
 pub struct DesktopAppPlugins;

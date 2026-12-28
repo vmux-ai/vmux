@@ -9,15 +9,20 @@ use vmux_cef::core::prelude::MessageLoopWake;
 use vmux_command::CommandPlugin;
 use vmux_command::ResolvedLocale;
 use vmux_ecs::time::TimePlugin;
+use vmux_feature::manifest::FeaturePlugin;
 use vmux_layout::tab::TabClosed;
 use vmux_test::{TestDriver, TestJobWake, TestTempDir};
-use vmux_window::menu::{Entry, EventSender, MenuPlugin, NativeMenuPlugin, Submenu};
+use vmux_window::menu::{
+    About, Entry, EventSender, MenuBar, MenuPlugin, NativeMenuPlugin, Predefined, Separator,
+    Submenu,
+};
 
 fn os_menu_app() -> App {
     let mut app = App::new();
     app.add_plugins((
         (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
         vmux_app::VmuxEcsPlugin,
+        FeaturePlugin::new(vmux_app::AppFeature::MANIFEST),
         vmux_ecs::UiIpcPlugin,
         vmux_contract::agent::AgentRequestDispatchPlugin,
         MenuPlugin,
@@ -26,6 +31,28 @@ fn os_menu_app() -> App {
         OsMenuPlugin,
     ));
     app
+}
+
+fn top_level_titles(world: &mut World) -> Vec<String> {
+    let bar = world
+        .query_filtered::<Entity, With<MenuBar>>()
+        .single(world)
+        .expect("single MenuBar");
+    let children: Vec<Entity> = world
+        .get::<Children>(bar)
+        .expect("menu bar children")
+        .iter()
+        .collect();
+    children
+        .into_iter()
+        .map(|entity| {
+            world
+                .get::<Submenu>(entity)
+                .expect("top-level submenu")
+                .title
+                .clone()
+        })
+        .collect()
 }
 
 #[cfg(target_os = "macos")]
@@ -50,19 +77,116 @@ fn only_a_pane_that_binds_the_chords_takes_the_menu_away_from_the_platform() {
 }
 
 #[test]
+fn menu_bar_has_exact_curated_top_level_menus_and_excludes_feature_groups() {
+    let mut app = os_menu_app();
+    app.world_mut().spawn(ResolvedLocale(Locale::from("en-US")));
+    app.world_mut().run_schedule(PreStartup);
+    for (id, label, group) in [
+        ("open_settings", "Settings", "Layout > Window"),
+        ("open_in_new_tab", "Open in New Tab", "Browser > Open"),
+        ("command_bar_open", "Command Bar", "Command Bar"),
+        ("browser_reload", "Reload", "Browser > Navigation"),
+        ("open_shortcuts", "Keyboard Shortcuts", "Help"),
+        ("git_pull", "Pull", "Git"),
+        ("editor_save", "Save File", "Editor"),
+        ("terminal_next", "Next Terminal", "Terminal"),
+        ("toggle_pane", "Next Pane", "Layout > Pane"),
+        ("tasks_new", "New Task", "Tasks"),
+        ("sessions_new", "New Session", "Sessions"),
+        ("vault_sync", "Sync Vault", "Vault"),
+        ("service_open", "Open Service Monitor", "Service"),
+        ("bookmark_new_folder", "New Folder", "Bookmark"),
+        ("annotate_toggle", "Toggle Annotate Mode", "Workspace"),
+        ("meta_probe", "Meta Probe", "meta"),
+    ] {
+        app.world_mut()
+            .spawn(CommandDefinition::new(id, label, group));
+    }
+    app.world_mut().run_schedule(Startup);
+
+    let titles = top_level_titles(app.world_mut());
+    assert_eq!(titles.len(), 6);
+    assert!(
+        titles[0].starts_with(vmux_profile::Product::name()),
+        "app menu title should start with product name, got {}",
+        titles[0]
+    );
+    let branch = env!("VMUX_GIT_BRANCH");
+    if !branch.is_empty() {
+        assert!(
+            !titles[0].contains(branch),
+            "app menu title must stay compact without git branch, got {}",
+            titles[0]
+        );
+    }
+    assert_eq!(&titles[1..], ["File", "Edit", "View", "Window", "Help"]);
+
+    for forbidden in [
+        "Git",
+        "Editor",
+        "Terminal",
+        "Layout",
+        "Tasks",
+        "Sessions",
+        "Vault",
+        "Service",
+        "Bookmark",
+        "Command Bar",
+        "Workspace",
+        "meta",
+    ] {
+        assert!(
+            !titles.iter().any(|title| title == forbidden),
+            "feature group {forbidden} must not appear in top-level menu bar"
+        );
+    }
+
+    let world = app.world_mut();
+    let about = world.query::<&About>().single(world).expect("single About");
+    let version = about.version.as_deref().expect("about version");
+    assert!(version.contains(env!("CARGO_PKG_VERSION")));
+    if matches!(env!("VMUX_BUILD_PROFILE"), "local" | "dev") {
+        assert!(version.contains(env!("VMUX_GIT_HASH")));
+        if !branch.is_empty() {
+            assert!(version.contains(branch));
+        }
+    }
+
+    let predefined: Vec<Predefined> = world.query::<&Predefined>().iter(world).copied().collect();
+    for expected in [
+        Predefined::About,
+        Predefined::Services,
+        Predefined::Hide,
+        Predefined::HideOthers,
+        Predefined::ShowAll,
+        Predefined::Undo,
+        Predefined::Redo,
+        Predefined::Cut,
+        Predefined::Copy,
+        Predefined::Paste,
+        Predefined::SelectAll,
+        Predefined::Minimize,
+        Predefined::Maximize,
+        Predefined::Fullscreen,
+        Predefined::BringAllToFront,
+    ] {
+        assert!(
+            predefined.contains(&expected),
+            "missing predefined item {expected:?}"
+        );
+    }
+}
+
+#[test]
 fn root_menu_titles_use_requested_locale() {
     let mut app = os_menu_app();
     app.world_mut().spawn(ResolvedLocale(Locale::from("en-US")));
     app.world_mut().run_schedule(PreStartup);
-    for (id, group) in [
-        ("layout_cmd", "Layout"),
-        ("terminal_cmd", "Terminal"),
-        ("browser_cmd", "Browser"),
-        ("service_cmd", "Service"),
-        ("bookmark_cmd", "Bookmark"),
-    ] {
-        app.world_mut().spawn(CommandDefinition::new(id, id, group));
-    }
+    app.world_mut().spawn(CommandDefinition::new(
+        "open_settings",
+        "Settings",
+        "Layout > Window",
+    ));
     app.world_mut().run_schedule(Startup);
 
     app.world_mut()
@@ -72,23 +196,19 @@ fn root_menu_titles_use_requested_locale() {
         .0 = Locale::from("ja");
     app.world_mut().run_schedule(Update);
 
+    let titles = top_level_titles(app.world_mut());
+    assert_eq!(
+        &titles[1..],
+        ["ファイル", "編集", "表示", "ウインドウ", "ヘルプ"]
+    );
+
     let world = app.world_mut();
-    let mut titles = world
-        .query_filtered::<&Submenu, With<LocalizedSubmenu>>()
+    let settings_label = world
+        .query_filtered::<&Entry, With<CommandMenuEntry>>()
         .iter(world)
-        .map(|submenu| submenu.title.clone())
-        .collect::<Vec<_>>();
-    titles.sort();
-    let mut expected = vec![
-        "レイアウト".to_string(),
-        "ターミナル".to_string(),
-        "ブラウザ".to_string(),
-        "サービス".to_string(),
-        "ブックマーク".to_string(),
-        "編集".to_string(),
-    ];
-    expected.sort();
-    assert_eq!(titles, expected);
+        .find(|entry| entry.id.as_deref() == Some("open_settings"))
+        .map(|entry| entry.label.clone());
+    assert_eq!(settings_label.as_deref(), Some("設定"));
 }
 
 #[test]
@@ -96,7 +216,7 @@ fn os_menu_applies_custom_ftl_overrides_from_resolved_locale() {
     let dir = TestTempDir::new("vmux-desktop-menu").unwrap();
     dir.write_file(
         "en-AU.ftl",
-        "menu-edit = Custom Edit\nmenu-layout = Custom Layout\n",
+        "menu-file = Custom File\nmenu-edit = Custom Edit\nmenu-view = Custom View\nmenu-window = Custom Window\nmenu-help = Custom Help\n",
     )
     .unwrap();
     let locale = Locale::from("en-AU");
@@ -105,8 +225,6 @@ fn os_menu_applies_custom_ftl_overrides_from_resolved_locale() {
     let mut app = os_menu_app();
     app.world_mut().spawn(ResolvedLocale(locale));
     app.world_mut().run_schedule(PreStartup);
-    app.world_mut()
-        .spawn(CommandDefinition::new("layout_cmd", "Layout Cmd", "Layout"));
     app.world_mut().run_schedule(Startup);
 
     let world = app.world_mut();
@@ -116,7 +234,52 @@ fn os_menu_applies_custom_ftl_overrides_from_resolved_locale() {
         .map(|submenu| submenu.title.clone())
         .collect::<Vec<_>>();
     titles.sort();
-    assert_eq!(titles, vec!["Custom Edit", "Custom Layout"]);
+    assert_eq!(
+        titles,
+        vec![
+            "Custom Edit",
+            "Custom File",
+            "Custom Help",
+            "Custom View",
+            "Custom Window",
+        ]
+    );
+}
+
+#[test]
+fn missing_commands_are_skipped_and_redundant_separators_collapse() {
+    let mut app = os_menu_app();
+    app.world_mut().spawn(ResolvedLocale(Locale::from("en-US")));
+    app.world_mut().run_schedule(PreStartup);
+    app.world_mut().run_schedule(Startup);
+
+    let world = app.world_mut();
+    let bar = world
+        .query_filtered::<Entity, With<MenuBar>>()
+        .single(world)
+        .unwrap();
+    let top_menus: Vec<Entity> = world.get::<Children>(bar).unwrap().iter().collect();
+    for menu in top_menus {
+        let Some(children) = world.get::<Children>(menu) else {
+            continue;
+        };
+        let is_sep: Vec<bool> = children
+            .iter()
+            .map(|child| world.get::<Separator>(child).is_some())
+            .collect();
+        assert!(
+            is_sep.first() != Some(&true),
+            "menu must not start with separator"
+        );
+        assert!(
+            is_sep.last() != Some(&true),
+            "menu must not end with separator"
+        );
+        assert!(
+            !is_sep.windows(2).any(|pair| pair == [true, true]),
+            "menu must not contain consecutive separators"
+        );
+    }
 }
 
 #[test]
@@ -153,23 +316,26 @@ fn startup_menu_bar_routes_command_events_and_wakes_job_wake() {
     app.insert_resource(job_wake);
     app.world_mut().run_schedule(PreStartup);
     app.world_mut().spawn(CommandDefinition::new(
-        "terminal_next",
-        "Next Terminal",
-        "Terminal",
+        "browser_reload",
+        "Reload",
+        "Browser > Navigation",
     ));
     app.world_mut().run_schedule(Startup);
     app.world_mut().run_schedule(PreUpdate);
     app.world_mut().run_schedule(PreUpdate);
 
     let sender = app.world().resource::<EventSender>().clone();
-    sender.send("terminal_next");
+    sender.send("browser_reload");
     assert_eq!(wakes.try_iter().count(), 1);
 
     app.world_mut().run_schedule(Update);
     let invocations = TestDriver(&mut app).drain_messages::<CommandInvocation>();
     assert_eq!(
         invocations,
-        vec![CommandInvocation::new(Entity::PLACEHOLDER, "terminal_next")]
+        vec![CommandInvocation::new(
+            Entity::PLACEHOLDER,
+            "browser_reload"
+        )]
     );
     let world = app.world_mut();
     let state = world.query::<&OsMenuState>().single(world).unwrap();

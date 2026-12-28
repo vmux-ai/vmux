@@ -7,11 +7,12 @@ use vmux_ecs::input::NativeKeyInput;
 use vmux_ecs::layout::space::{Space, SpaceHierarchy};
 use vmux_ecs::layout::stack::CloseStackRequest;
 use vmux_ecs::page::HostedUiPlugin;
+use vmux_ecs::page_open::{OpenPolicy, OpenRequest};
 use vmux_ecs::{
     CollectionView, PageOpenSet, PageOpenTask, UiEvent, UiIpcEventPlugin, UiPageReady, UiState,
     UiStatePlugin, UiStateWrite,
 };
-use vmux_feature::command::KeyContext;
+use vmux_feature::command::{CommandBindingPlugin, CommandDispatch, KeyContext};
 use vmux_feature::manifest::FeaturePlugin;
 
 use crate::{
@@ -42,6 +43,9 @@ impl Plugin for ShortcutPlugin {
             crate::input::ShortcutInputPlugin,
             ShortcutProbePlugin,
             ShortcutInterceptPlugin,
+            CommandBindingPlugin {
+                registrations: &[OpenShortcutsBinding::COMMAND_BINDING],
+            },
             HostedUiPlugin::<Shortcuts>::new(Self::manifest()),
             UiIpcEventPlugin::<(
                 ShortcutProbePressRequest,
@@ -51,8 +55,10 @@ impl Plugin for ShortcutPlugin {
             )>::default(),
             UiStatePlugin::<ShortcutUiState>::default(),
         ))
+        .add_message::<OpenRequest>()
         .add_message::<NativeKeyInput>()
         .add_message::<CloseStackRequest>()
+        .add_observer(issue_open_shortcuts)
         .add_observer(sync_ready)
         .add_observer(collection_view)
         .add_observer(set_rebind_target)
@@ -88,6 +94,22 @@ pub(super) struct RebindCapture(pub(super) Option<ShortcutRebindTarget>);
     RebindCapture
 )]
 struct Shortcuts;
+
+#[vmux_feature::command::command]
+struct OpenShortcutsBinding;
+
+fn issue_open_shortcuts(
+    trigger: On<CommandDispatch>,
+    registered: Query<(), With<OpenShortcutsBinding>>,
+    mut requests: MessageWriter<OpenRequest>,
+) {
+    if registered.contains(trigger.event().command) {
+        requests.write(OpenRequest {
+            url: Some(ShortcutPlugin::url().to_string()),
+            policy: OpenPolicy::FocusReusable,
+        });
+    }
+}
 
 fn sync_ready(
     trigger: On<UiPageReady>,
