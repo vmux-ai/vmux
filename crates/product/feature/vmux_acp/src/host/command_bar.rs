@@ -102,7 +102,7 @@ fn publish(
                 id: agent.id.clone(),
                 rank: 0,
                 page: CommandBarPage {
-                    url: SessionRoute::manager_for_agent(&agent.id),
+                    url: SessionRoute::manager_for_agent("vmux", &agent.id),
                     title: agent.name.clone(),
                     keywords: vec![agent.id.clone(), "acp".to_string(), "agent".to_string()],
                     icon: agent

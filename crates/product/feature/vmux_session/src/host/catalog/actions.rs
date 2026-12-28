@@ -46,7 +46,7 @@ fn open(
     if let Some(session) = entities.local(&trigger.event().payload.id) {
         opens.write(PageOpenRequest {
             target: PageOpenTarget::Stack(parent.parent()),
-            url: Route::Session(session.id.clone()).url(),
+            url: Route::Session(session.id.clone()).url("vmux"),
             request_id: None,
         });
         return;

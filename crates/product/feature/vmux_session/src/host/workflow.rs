@@ -255,7 +255,7 @@ fn run(
     };
     let session_id = request.create.id.clone();
     let run_id = session_id.0.clone();
-    let session_url = Route::Session(session_id.clone()).url();
+    let session_url = Route::Session(session_id.clone()).url("vmux");
     starts.write(request);
     commands.spawn((
         Name::new(format!("Workflow run {workflow_id}")),

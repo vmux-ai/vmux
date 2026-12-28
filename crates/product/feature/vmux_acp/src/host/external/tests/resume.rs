@@ -24,7 +24,7 @@ fn retained_session_opens_after_its_provider_entry_disappears() {
     fixture.open(origin, None);
     let pages = fixture.pages();
     assert_eq!(pages.len(), 1);
-    assert_eq!(pages[0].url, Route::Session(id).url());
+    assert_eq!(pages[0].url, Route::Session(id).url("vmux"));
     assert_eq!(fixture.created.lock().unwrap().len(), 1);
 }
 
@@ -53,7 +53,7 @@ fn provider_resume_opens_the_pending_session_before_materialization() {
         .clone();
     let pages = fixture.pages();
     assert_eq!(pages.len(), 1);
-    assert_eq!(pages[0].url, Route::Session(id).url());
+    assert_eq!(pages[0].url, Route::Session(id).url("vmux"));
     assert!(matches!(pages[0].target, PageOpenTarget::Stack(entity) if entity == stack));
 }
 
@@ -75,7 +75,7 @@ fn provider_resume_defers_new_stack_navigation_until_materialization() {
         .clone();
     let pages = fixture.pages();
     assert_eq!(pages.len(), 1);
-    assert_eq!(pages[0].url, Route::Session(id).url());
+    assert_eq!(pages[0].url, Route::Session(id).url("vmux"));
     assert!(matches!(pages[0].target, PageOpenTarget::NewStack));
 }
 
@@ -99,7 +99,7 @@ fn repeated_import_uses_one_session_and_the_latest_destination() {
         .clone();
     let pages = fixture.pages();
     assert_eq!(pages.len(), 1);
-    assert_eq!(pages[0].url, Route::Session(id).url());
+    assert_eq!(pages[0].url, Route::Session(id).url("vmux"));
     assert!(matches!(pages[0].target, PageOpenTarget::Stack(entity) if entity == stack));
 }
 
@@ -255,7 +255,7 @@ fn provider_resume_reuses_the_canonical_session_after_resume_identity_changes() 
     assert!(fixture.created.lock().unwrap().is_empty());
     let pages = fixture.pages();
     assert_eq!(pages.len(), 1);
-    assert_eq!(pages[0].url, Route::Session(id).url());
+    assert_eq!(pages[0].url, Route::Session(id).url("vmux"));
 }
 
 #[test]

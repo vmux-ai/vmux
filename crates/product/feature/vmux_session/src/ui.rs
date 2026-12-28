@@ -91,7 +91,7 @@ fn PendingSession(kind: String, sid: String) -> Element {
                         tone: vmux_ui::components::notice_banner::NoticeTone::Warning,
                         title: vmux_ui::i18n::translate("sessions-history-unavailable"),
                         action_label: Some(vmux_ui::i18n::translate("sessions-title")),
-                        on_action: move |_| vmux_ui::navigation::PageNavigation::replace(vmux_session::Route::Manager.url()),
+                        on_action: move |_| vmux_ui::navigation::PageNavigation::replace(vmux_session::Route::Manager.url("vmux")),
                     }
                 } else {
                     transcript::TranscriptSkeleton {}

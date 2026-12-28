@@ -6,6 +6,7 @@ use vmux_api::mcp::{
     ConnectorSetupRoute, McpServerCancelRequest, McpServerEntry, McpServerRequest, McpServerStatus,
     McpServersUiState,
 };
+use vmux_ecs::PageMetadata;
 use vmux_tool::CONNECTORS_ROUTE;
 use vmux_ui::components::button::{Button, ButtonSize, ButtonVariant};
 use vmux_ui::components::composer::ComposerFrame;
@@ -64,6 +65,20 @@ fn Account(server: McpServerEntry, view: ManagerView, pending: bool) -> Element 
     let connected = server.status == McpServerStatus::Connected;
     let configured = server.status == McpServerStatus::Configured;
     let id = server.id.clone();
+    let scheme = try_consume_context::<PageMetadata>()
+        .and_then(|metadata| {
+            metadata
+                .url
+                .split_once("://")
+                .map(|(scheme, _)| scheme.to_string())
+        })
+        .filter(|scheme| !scheme.is_empty())
+        .unwrap_or_else(|| {
+            VmuxRoute::TOOLS_ROOT
+                .split_once("://")
+                .map(|(scheme, _)| scheme.to_string())
+                .unwrap_or_default()
+        });
     rsx! {
         ManagerItem {
             view,
@@ -91,7 +106,7 @@ fn Account(server: McpServerEntry, view: ManagerView, pending: bool) -> Element 
                         disabled: pending,
                         onclick: move |_| {
                             if connected { let _ = send(&McpServerRequest { id: id.clone() }); }
-                            else { PageNavigation::stack(ConnectorSetupRoute(id.clone()).url()); }
+                            else { PageNavigation::stack(ConnectorSetupRoute(id.clone()).url(&scheme)); }
                         },
                         {translate(if connected { "mobile-pair-disconnect" } else { "vault-connect" })}
                     }

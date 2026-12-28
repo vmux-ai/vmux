@@ -287,7 +287,7 @@ fn restore(event: On<Loaded>, mut writes: Writes) {
             for (agent, record) in records {
                 let entity = writes.agent(event.file, agent);
                 let url = if !record.url.is_empty() && Route::parse(&record.url).is_none() {
-                    Route::manager_for_agent(agent)
+                    Route::manager_for_agent("vmux", agent)
                 } else {
                     record.url.clone()
                 };

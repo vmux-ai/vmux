@@ -314,7 +314,7 @@ fn open_created(
     };
     opens.write(PageOpenRequest {
         target: PageOpenTarget::Stack(stack),
-        url: Route::Session(event.id.clone()).url(),
+        url: Route::Session(event.id.clone()).url("vmux"),
         request_id: None,
     });
 }

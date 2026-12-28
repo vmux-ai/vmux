@@ -32,7 +32,7 @@ impl CalendarEntry {
         if trimmed.starts_with("vmux://") {
             return (
                 None,
-                DeepLinkIntent::parse(trimmed)
+                DeepLinkIntent::parse(trimmed, "vmux")
                     .is_ok()
                     .then(|| trimmed.to_string()),
             );

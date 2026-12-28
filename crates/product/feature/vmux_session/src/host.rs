@@ -147,7 +147,7 @@ fn prewarm(mut commands: Commands) {
         1,
     ));
     commands.spawn(PrewarmPage::renderer(
-        crate::Route::SETUP_URL,
+        crate::route::SETUP_URL,
         vmux_ui::i18n::translate("onboarding-setup"),
         1,
     ));
@@ -167,7 +167,7 @@ fn spawn_store_validator(mut commands: Commands) {
 #[cfg(host)]
 fn register_route(mut commands: Commands) {
     commands.spawn(HostSpawnRoute::subtree(vmux_api::VmuxRoute::SESSIONS_ROOT));
-    commands.spawn(HostSpawnRoute::page(crate::Route::SETUP_URL));
+    commands.spawn(HostSpawnRoute::page(crate::route::SETUP_URL));
 }
 
 #[cfg(host)]
@@ -183,7 +183,7 @@ fn project_views(
         if !target.is_added() && !target.is_changed() && !name.is_changed() {
             continue;
         }
-        let url = crate::Route::Session(id.clone()).url();
+        let url = crate::Route::Session(id.clone()).url("vmux");
         for entity in
             iter::once(view).chain(children.into_iter().flat_map(|children| children.iter()))
         {
@@ -273,7 +273,7 @@ mod tests {
             .spawn((
                 EntityTarget::<Session>::new(session),
                 PageMetadata {
-                    url: crate::Route::Setup.url(),
+                    url: crate::Route::Setup.url("vmux"),
                     title: "Setup Agent".into(),
                     ..Default::default()
                 },
@@ -284,7 +284,7 @@ mod tests {
             .spawn((
                 ChildOf(stack),
                 PageMetadata {
-                    url: crate::Route::Setup.url(),
+                    url: crate::Route::Setup.url("vmux"),
                     title: "Setup Agent".into(),
                     ..Default::default()
                 },

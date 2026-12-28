@@ -1,6 +1,3 @@
-crates/sdk/vmux_api/src/deep_link.rs|10
-crates/sdk/vmux_api/src/mcp.rs|1
-crates/sdk/vmux_api/src/session/route.rs|7
 crates/sdk/vmux_dx/src/tui_render/layout.rs|3
 crates/sdk/vmux_dx/src/tui_render/live_panes.rs|1
 crates/sdk/vmux_dx/src/vmux.ron|1

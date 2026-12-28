@@ -514,7 +514,7 @@ fn cleanup(
         if vmux_ecs::EntityTargetOps(*target).entity() == session {
             opens.write(vmux_ecs::PageOpenRequest {
                 target: vmux_ecs::PageOpenTarget::Stack(stack),
-                url: Route::Manager.url(),
+                url: Route::Manager.url("vmux"),
                 request_id: None,
             });
         }

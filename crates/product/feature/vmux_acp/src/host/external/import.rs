@@ -161,7 +161,7 @@ fn open(
                         || resume.is_some_and(|resume| resume.0 == request.sid))
             })
     {
-        dispatch.open(destination, Route::Session(id.clone()).url());
+        dispatch.open(destination, Route::Session(id.clone()).url("vmux"));
         return;
     }
     let Some(source) = catalog.resolve(&request.kind, &request.sid) else {
@@ -327,7 +327,7 @@ fn opening(
         state,
         vmux_ecs::OperationState::Pending | vmux_ecs::OperationState::Running
     ) {
-        dispatch.open(*destination, Route::Session(id.clone()).url());
+        dispatch.open(*destination, Route::Session(id.clone()).url("vmux"));
     }
 }
 
@@ -359,7 +359,7 @@ fn imported(
         .entity(event.entity)
         .insert(AcpSessionId(sid.0.clone()));
     if opened.is_none() {
-        dispatch.open(*destination, Route::Session(id.clone()).url());
+        dispatch.open(*destination, Route::Session(id.clone()).url("vmux"));
     }
 }
 

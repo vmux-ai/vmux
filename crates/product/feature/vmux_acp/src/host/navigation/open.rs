@@ -76,9 +76,9 @@ fn retry(
     opens.write(vmux_ecs::PageOpenRequest {
         target: vmux_ecs::PageOpenTarget::Stack(parent.parent()),
         url: if setup_target || setup_views.contains(trigger.event_target()) {
-            Route::Setup.url()
+            Route::Setup.url("vmux")
         } else {
-            Route::Session(id.clone()).url()
+            Route::Session(id.clone()).url("vmux")
         },
         request_id: None,
     });
@@ -172,7 +172,7 @@ fn static_pages(
         };
         let (url, title, pool_task) = match &route {
             Route::Manager => (
-                Route::manager_url(&task.url).unwrap_or_else(|| Route::Manager.url()),
+                Route::manager_url(&task.url).unwrap_or_else(|| Route::Manager.url("vmux")),
                 translate("sessions-title"),
                 Some(entity),
             ),
@@ -189,7 +189,7 @@ fn static_pages(
                     .entity(task.stack)
                     .remove::<(EntityTarget<Session>, SetupTarget)>();
                 (
-                    Route::Setup.url(),
+                    Route::Setup.url("vmux"),
                     translate("onboarding-setup"),
                     Some(entity),
                 )
@@ -306,11 +306,11 @@ fn active_sessions(
         let (url, title) = if setup {
             let args = [("agent", TranslationValue::String(&agent_name))];
             (
-                Route::Setup.url(),
+                Route::Setup.url("vmux"),
                 translate_with("onboarding-setup-agent", &args),
             )
         } else {
-            (Route::Session(id).url(), session_name)
+            (Route::Session(id).url("vmux"), session_name)
         };
         let icon = icon.map(PageIcon::favicon).unwrap_or_default();
         surfaces.open_session_view(
@@ -476,7 +476,7 @@ mod tests {
         app.world_mut().spawn(PageOpenTask {
             id: nav,
             stack,
-            url: Route::Session(SessionId("s1".into())).url(),
+            url: Route::Session(SessionId("s1".into())).url("vmux"),
             request_id: None,
         });
 

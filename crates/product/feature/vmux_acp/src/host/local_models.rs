@@ -380,7 +380,7 @@ fn publish_providers(
         if current_page.is_some() && !status.is_changed() {
             continue;
         }
-        let url = SessionRoute::manager_for_agent(&endpoint.id);
+        let url = SessionRoute::manager_for_agent("vmux", &endpoint.id);
         let host = endpoint
             .base_url
             .trim_start_matches("http://")

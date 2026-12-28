@@ -150,7 +150,6 @@ impl ResumeCatalog<'_, '_> {
                 .map(vmux_git::worktree::RepoInfo::main_worktree_name)
                 .filter(|p| !p.is_empty())
                 .unwrap_or_else(|| subtitle.clone());
-            let branch = info.map_or_else(String::new, |i| i.branch);
             let agent_name = agent
                 .map(|a| {
                     AgentFamily::of(&a.0).name(profile.map_or(a.0.as_str(), |p| p.name.as_str()))
@@ -158,6 +157,7 @@ impl ResumeCatalog<'_, '_> {
                 .filter(|agent| !agent.is_empty())
                 .unwrap_or_else(|| vmux_ui::i18n::translate("sessions-title"));
             let cwd = cwd.0.to_string_lossy().into_owned();
+            let branch = info.map_or_else(String::new, |i| i.branch);
             if !query_lower.is_empty()
                 && ![
                     name.as_str(),
@@ -172,22 +172,20 @@ impl ResumeCatalog<'_, '_> {
             {
                 continue;
             }
-            let age_seconds = now.saturating_sub(activated.0.max(0)).max(0) as u64 / 1_000;
-            let updated_at = CivilDateTime::try_from(Local(EpochMillis(activated.0)))
-                .map(|t| CivilDate::from(t).to_string())
-                .unwrap_or_default();
             sessions.push((
                 activated.0,
                 ResumableSessionEntry {
                     kind: "session".to_string(),
                     sid: id.0.clone(),
                     cwd,
-                    url: Route::Session(id.clone()).url(),
+                    url: Route::Session(id.clone()).url("vmux"),
                     title: name.as_str().to_string(),
                     latest: description.0.clone(),
                     subtitle,
-                    age_seconds,
-                    updated_at,
+                    age_seconds: now.saturating_sub(activated.0.max(0)).max(0) as u64 / 1_000,
+                    updated_at: CivilDateTime::try_from(Local(EpochMillis(activated.0)))
+                        .map(|t| CivilDate::from(t).to_string())
+                        .unwrap_or_default(),
                     agent_name,
                     project,
                     branch,
@@ -371,7 +369,7 @@ fn open(
     };
     opens.write(PageOpenRequest {
         target: PageOpenTarget::Stack(parent.parent()),
-        url: Route::Session(SessionId(request.sid.clone())).url(),
+        url: Route::Session(SessionId(request.sid.clone())).url("vmux"),
         request_id: None,
     });
 }

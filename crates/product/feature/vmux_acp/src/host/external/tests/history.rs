@@ -257,7 +257,7 @@ impl PagingFixture {
                 PageReady,
                 ChildOf(stack),
                 PageMetadata {
-                    url: Route::Session(id).url(),
+                    url: Route::Session(id).url("vmux"),
                     ..Default::default()
                 },
             ))

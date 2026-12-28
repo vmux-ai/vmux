@@ -1,7 +1,23 @@
 use std::fmt;
 
+use url::Url;
+
 pub const MAX_DEEP_LINK_PROMPT_BYTES: usize = 4096;
 pub const MAX_DEEP_LINK_URL_BYTES: usize = 2048;
+
+const RESERVED_SCHEMES: &[&str] = &[
+    "http",
+    "https",
+    "ws",
+    "wss",
+    "ftp",
+    "file",
+    "data",
+    "mailto",
+    "about",
+    "blob",
+    "javascript",
+];
 
 const ALLOWED_INTERNAL_HOSTS: &[&str] = &[
     "debug",
@@ -44,6 +60,12 @@ pub enum DeepLinkIntent {
     },
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DeepLinkUrl<'a> {
+    pub intent: &'a DeepLinkIntent,
+    pub scheme: &'a str,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum DeepLinkError {
     InvalidScheme,
@@ -58,14 +80,16 @@ pub enum DeepLinkError {
 impl fmt::Display for DeepLinkError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::InvalidScheme => f.write_str("expected vmux:// URL scheme"),
-            Self::UnsupportedRoute => f.write_str("unsupported vmux:// deep-link route"),
-            Self::MissingPrompt => f.write_str("vmux://run requires a non-empty prompt parameter"),
+            Self::InvalidScheme => f.write_str("unexpected deep-link URL scheme"),
+            Self::UnsupportedRoute => f.write_str("unsupported deep-link route"),
+            Self::MissingPrompt => {
+                f.write_str("deep-link run route requires a non-empty prompt parameter")
+            }
             Self::PromptTooLong => f.write_str("deep-link prompt exceeds 4 KB limit"),
             Self::InvalidControlChar => {
                 f.write_str("deep-link parameter contains control characters")
             }
-            Self::MissingUrl => f.write_str("vmux://open requires a url parameter"),
+            Self::MissingUrl => f.write_str("deep-link open route requires a url parameter"),
             Self::InvalidTargetUrl => {
                 f.write_str("deep-link target URL must be http:// or https://")
             }
@@ -76,10 +100,12 @@ impl fmt::Display for DeepLinkError {
 impl std::error::Error for DeepLinkError {}
 
 impl DeepLinkIntent {
-    pub fn parse(raw: &str) -> Result<Self, DeepLinkError> {
+    pub fn parse(raw: &str, scheme: &str) -> Result<Self, DeepLinkError> {
+        let scheme =
+            String::try_from(CustomScheme(scheme)).map_err(|_| DeepLinkError::InvalidScheme)?;
         let trimmed = raw.trim();
         let rest = DeepLinkParser(trimmed)
-            .strip_vmux_scheme()
+            .strip_scheme(&scheme)
             .ok_or(DeepLinkError::InvalidScheme)?;
         let (path_part, query_part) = match rest.split_once('?') {
             Some((path, query)) => (path, Some(query)),
@@ -120,14 +146,14 @@ impl DeepLinkIntent {
                 Ok(Self::OpenUrl { url })
             }
             _ => {
-                let url = DeepLinkParser(rest).validate_internal_page()?;
+                let url = DeepLinkParser(rest).validate_internal_page(&scheme)?;
                 Ok(Self::OpenPage { url })
             }
         }
     }
 }
 
-impl fmt::Display for DeepLinkIntent {
+impl fmt::Display for DeepLinkUrl<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let write_encoded = |f: &mut fmt::Formatter<'_>, raw: &str| -> fmt::Result {
             const DIGITS: &[u8; 16] = b"0123456789ABCDEF";
@@ -145,14 +171,15 @@ impl fmt::Display for DeepLinkIntent {
             }
             Ok(())
         };
-        match self {
-            Self::RunPrompt {
+        let scheme = self.scheme.trim().to_ascii_lowercase();
+        match self.intent {
+            DeepLinkIntent::RunPrompt {
                 prompt,
                 url,
                 workflow,
                 agent,
             } => {
-                f.write_str("vmux://run?prompt=")?;
+                write!(f, "{scheme}://run?prompt=")?;
                 write_encoded(f, prompt)?;
                 if let Some(url) = url {
                     f.write_str("&url=")?;
@@ -168,25 +195,36 @@ impl fmt::Display for DeepLinkIntent {
                 }
                 Ok(())
             }
-            Self::OpenUrl { url } => {
-                f.write_str("vmux://open?url=")?;
+            DeepLinkIntent::OpenUrl { url } => {
+                write!(f, "{scheme}://open?url=")?;
                 write_encoded(f, url)
             }
-            Self::OpenPage { url } => f.write_str(url),
+            DeepLinkIntent::OpenPage { url } => f.write_str(url),
         }
+    }
+}
+
+struct CustomScheme<'a>(&'a str);
+
+impl TryFrom<CustomScheme<'_>> for String {
+    type Error = ();
+
+    fn try_from(value: CustomScheme<'_>) -> Result<Self, Self::Error> {
+        let scheme = value.0.trim().to_ascii_lowercase();
+        let mut bytes = scheme.bytes();
+        let valid = bytes.next().is_some_and(|byte| byte.is_ascii_alphabetic())
+            && bytes.all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'+' | b'-' | b'.'))
+            && !RESERVED_SCHEMES.contains(&scheme.as_str());
+        valid.then_some(scheme).ok_or(())
     }
 }
 
 struct DeepLinkParser<'a>(&'a str);
 
 impl<'a> DeepLinkParser<'a> {
-    fn strip_vmux_scheme(&self) -> Option<&'a str> {
-        let prefix = self.0.get(..7)?;
-        if prefix.eq_ignore_ascii_case("vmux://") {
-            self.0.get(7..)
-        } else {
-            None
-        }
+    fn strip_scheme(&self, expected: &str) -> Option<&'a str> {
+        let (scheme, rest) = self.0.split_once("://")?;
+        scheme.eq_ignore_ascii_case(expected).then_some(rest)
     }
 
     fn find_param(params: &[(String, String)], name: &str) -> Option<String> {
@@ -222,8 +260,8 @@ impl<'a> DeepLinkParser<'a> {
         DeepLinkTarget(self.0).validate_http_url()
     }
 
-    fn validate_internal_page(&self) -> Result<String, DeepLinkError> {
-        DeepLinkTarget(self.0).validate_internal_page()
+    fn validate_internal_page(&self, scheme: &str) -> Result<String, DeepLinkError> {
+        DeepLinkTarget(self.0).validate_internal_page(scheme)
     }
 
     fn parse_query(&self) -> Vec<(String, String)> {
@@ -270,7 +308,7 @@ impl DeepLinkTarget<'_> {
         {
             return Err(DeepLinkError::InvalidTargetUrl);
         }
-        let parsed = url::Url::parse(self.0).map_err(|_| DeepLinkError::InvalidTargetUrl)?;
+        let parsed = Url::parse(self.0).map_err(|_| DeepLinkError::InvalidTargetUrl)?;
         if !matches!(parsed.scheme(), "http" | "https")
             || !parsed.has_host()
             || !parsed.username().is_empty()
@@ -281,8 +319,8 @@ impl DeepLinkTarget<'_> {
         Ok(self.0.to_string())
     }
 
-    fn validate_internal_page(&self) -> Result<String, DeepLinkError> {
-        if self.0.len() + 7 > MAX_DEEP_LINK_URL_BYTES {
+    fn validate_internal_page(&self, scheme: &str) -> Result<String, DeepLinkError> {
+        if self.0.len() + scheme.len() + 3 > MAX_DEEP_LINK_URL_BYTES {
             return Err(DeepLinkError::InvalidTargetUrl);
         }
         if self.0.chars().any(char::is_control) {
@@ -327,14 +365,21 @@ impl DeepLinkTarget<'_> {
             return Err(DeepLinkError::InvalidControlChar);
         }
         let normalized = if suffix.is_empty() {
-            format!("vmux://{host}/")
+            format!("{scheme}://{host}/")
         } else if suffix.starts_with('?') || suffix.starts_with('#') {
-            format!("vmux://{host}/{suffix}")
+            format!("{scheme}://{host}/{suffix}")
         } else {
-            format!("vmux://{host}{suffix}")
+            format!("{scheme}://{host}{suffix}")
         };
-        crate::VmuxRoute::try_from(normalized.as_str())
-            .map_err(|_| DeepLinkError::InvalidTargetUrl)?;
+        let parsed = Url::parse(&normalized).map_err(|_| DeepLinkError::InvalidTargetUrl)?;
+        if !parsed.scheme().eq_ignore_ascii_case(scheme)
+            || parsed.host_str().is_none()
+            || !parsed.username().is_empty()
+            || parsed.password().is_some()
+            || parsed.port().is_some()
+        {
+            return Err(DeepLinkError::InvalidTargetUrl);
+        }
         Ok(normalized)
     }
 }
@@ -386,25 +431,31 @@ mod tests {
             workflow: Some("page-note".to_string()),
             agent: Some("claude".to_string()),
         };
-        let encoded = intent.to_string();
-        assert!(encoded.starts_with("vmux://run?prompt="));
-        assert_eq!(DeepLinkIntent::parse(&encoded), Ok(intent));
+        for scheme in ["vmux", "myapp"] {
+            let encoded = DeepLinkUrl {
+                intent: &intent,
+                scheme,
+            }
+            .to_string();
+            assert!(encoded.starts_with(&format!("{scheme}://run?prompt=")));
+            assert_eq!(DeepLinkIntent::parse(&encoded, scheme), Ok(intent.clone()));
+        }
     }
 
     #[test]
     fn open_url_accepts_http_and_rejects_unsafe_schemes() {
         assert_eq!(
-            DeepLinkIntent::parse("vmux://open?url=https%3A%2F%2Fvmux.ai%2Fdocs"),
+            DeepLinkIntent::parse("vmux://open?url=https%3A%2F%2Fvmux.ai%2Fdocs", "vmux"),
             Ok(DeepLinkIntent::OpenUrl {
                 url: "https://vmux.ai/docs".to_string()
             })
         );
         assert_eq!(
-            DeepLinkIntent::parse("vmux://open?url=file%3A%2F%2F%2Fetc%2Fpasswd"),
+            DeepLinkIntent::parse("vmux://open?url=file%3A%2F%2F%2Fetc%2Fpasswd", "vmux"),
             Err(DeepLinkError::InvalidTargetUrl)
         );
         assert_eq!(
-            DeepLinkIntent::parse("vmux://open?url=javascript%3Aalert(1)"),
+            DeepLinkIntent::parse("vmux://open?url=javascript%3Aalert(1)", "vmux"),
             Err(DeepLinkError::InvalidTargetUrl)
         );
     }
@@ -412,11 +463,19 @@ mod tests {
     #[test]
     fn rejects_invalid_scheme_missing_prompt_oversized_and_control_chars() {
         assert_eq!(
-            DeepLinkIntent::parse("https://vmux.ai/run?prompt=hi"),
+            DeepLinkIntent::parse("https://vmux.ai/run?prompt=hi", "vmux"),
             Err(DeepLinkError::InvalidScheme)
         );
         assert_eq!(
-            DeepLinkIntent::parse("vmux://run?prompt=%20%20"),
+            DeepLinkIntent::parse("other://debug/", "myapp"),
+            Err(DeepLinkError::InvalidScheme)
+        );
+        assert_eq!(
+            DeepLinkIntent::parse("https://run?prompt=hi", "https"),
+            Err(DeepLinkError::InvalidScheme)
+        );
+        assert_eq!(
+            DeepLinkIntent::parse("vmux://run?prompt=%20%20", "vmux"),
             Err(DeepLinkError::MissingPrompt)
         );
         let huge = format!(
@@ -424,15 +483,15 @@ mod tests {
             "a".repeat(MAX_DEEP_LINK_PROMPT_BYTES + 1)
         );
         assert_eq!(
-            DeepLinkIntent::parse(&huge),
+            DeepLinkIntent::parse(&huge, "vmux"),
             Err(DeepLinkError::PromptTooLong)
         );
         assert_eq!(
-            DeepLinkIntent::parse("vmux://run?prompt=hello%00world"),
+            DeepLinkIntent::parse("vmux://run?prompt=hello%00world", "vmux"),
             Err(DeepLinkError::InvalidControlChar)
         );
         assert_eq!(
-            DeepLinkIntent::parse("vmux://exec?cmd=rm"),
+            DeepLinkIntent::parse("vmux://exec?cmd=rm", "vmux"),
             Err(DeepLinkError::UnsupportedRoute)
         );
     }
@@ -440,19 +499,25 @@ mod tests {
     #[test]
     fn open_page_accepts_allowlisted_internal_routes_and_rejects_traversal() {
         assert_eq!(
-            DeepLinkIntent::parse("vmux://debug/"),
+            DeepLinkIntent::parse("vmux://debug/", "vmux"),
             Ok(DeepLinkIntent::OpenPage {
                 url: "vmux://debug/".to_string()
             })
         );
         assert_eq!(
-            DeepLinkIntent::parse("VMUX://UI"),
+            DeepLinkIntent::parse("MYAPP://UI", "myapp"),
+            Ok(DeepLinkIntent::OpenPage {
+                url: "myapp://ui/".to_string()
+            })
+        );
+        assert_eq!(
+            DeepLinkIntent::parse("VMUX://UI", "vmux"),
             Ok(DeepLinkIntent::OpenPage {
                 url: "vmux://ui/".to_string()
             })
         );
         assert_eq!(
-            DeepLinkIntent::parse("vmux://vm/docker/containers"),
+            DeepLinkIntent::parse("vmux://vm/docker/containers", "vmux"),
             Ok(DeepLinkIntent::OpenPage {
                 url: "vmux://vm/docker/containers".to_string()
             })
@@ -465,40 +530,43 @@ mod tests {
             "vmux://tasks/",
         ] {
             assert_eq!(
-                DeepLinkIntent::parse(route),
+                DeepLinkIntent::parse(route, "vmux"),
                 Ok(DeepLinkIntent::OpenPage {
                     url: route.to_string()
                 })
             );
         }
         assert_eq!(
-            DeepLinkIntent::parse("vmux://debug/../secret"),
+            DeepLinkIntent::parse("vmux://debug/../secret", "vmux"),
             Err(DeepLinkError::InvalidTargetUrl)
         );
         assert_eq!(
-            DeepLinkIntent::parse("vmux://debug/%2e%2e/secret"),
+            DeepLinkIntent::parse("vmux://debug/%2e%2e/secret", "vmux"),
             Err(DeepLinkError::InvalidTargetUrl)
         );
         assert_eq!(
-            DeepLinkIntent::parse("vmux://debug/..\\secret"),
+            DeepLinkIntent::parse("vmux://debug/..\\secret", "vmux"),
             Err(DeepLinkError::InvalidTargetUrl)
         );
         assert_eq!(
-            DeepLinkIntent::parse("vmux://settings?x=1"),
+            DeepLinkIntent::parse("vmux://settings?x=1", "vmux"),
             Ok(DeepLinkIntent::OpenPage {
                 url: "vmux://settings/?x=1".to_string()
             })
         );
         assert_eq!(
-            DeepLinkIntent::parse("vmux://open?url=https%3A%2F%2Fuser%3Apass%40example.com"),
+            DeepLinkIntent::parse(
+                "vmux://open?url=https%3A%2F%2Fuser%3Apass%40example.com",
+                "vmux"
+            ),
             Err(DeepLinkError::InvalidTargetUrl)
         );
         assert_eq!(
-            DeepLinkIntent::parse("vmux://open?url=https%3A%2F%2F%20%20"),
+            DeepLinkIntent::parse("vmux://open?url=https%3A%2F%2F%20%20", "vmux"),
             Err(DeepLinkError::InvalidTargetUrl)
         );
         assert_eq!(
-            DeepLinkIntent::parse("vmux://unknown/"),
+            DeepLinkIntent::parse("vmux://unknown/", "vmux"),
             Err(DeepLinkError::UnsupportedRoute)
         );
     }

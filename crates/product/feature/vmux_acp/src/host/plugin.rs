@@ -125,9 +125,9 @@ fn attach(
             .and_then(|id| world.open_tasks.get(id).ok())
             .is_some_and(|task| Route::parse(&task.url) == Some(Route::Setup));
         let url = if setup {
-            Route::Setup.url()
+            Route::Setup.url("vmux")
         } else {
-            Route::Session(SessionId(sid.to_string())).url()
+            Route::Session(SessionId(sid.to_string())).url("vmux")
         };
         let title = if setup {
             let args = [("agent", TranslationValue::String(agent_name))];

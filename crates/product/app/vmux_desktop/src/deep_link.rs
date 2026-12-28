@@ -116,7 +116,7 @@ fn receive_bridge(
 
 fn enqueue(mut reader: MessageReader<ExternalUrlOpened>, mut commands: Commands) {
     for ExternalUrlOpened(raw) in reader.read() {
-        match DeepLinkIntent::parse(raw) {
+        match DeepLinkIntent::parse(raw, "vmux") {
             Ok(intent) => {
                 commands.spawn((Name::new("Pending deep link"), PendingDeepLink(intent)));
             }

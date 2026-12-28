@@ -167,7 +167,7 @@ fn page_open_finishes_only_after_attachment_succeeds() {
             PageOpenTask {
                 id: PageOpenId::new(),
                 stack,
-                url: Route::Session(SessionId("sid-1".into())).url(),
+                url: Route::Session(SessionId("sid-1".into())).url("vmux"),
                 request_id: None,
             },
             PageOpenDeferred,
@@ -401,7 +401,7 @@ impl SetupRouting {
         app.world_mut().spawn(AgentSettings::default());
         let setup_url = pools
             .iter()
-            .find(|pool| pool.url == Route::Setup.url())
+            .find(|pool| pool.url == Route::Setup.url("vmux"))
             .expect("setup prewarm pool")
             .url;
         for pool in pools {
@@ -438,7 +438,7 @@ impl SetupRouting {
             .spawn(PageOpenTask {
                 id,
                 stack: self.stack,
-                url: Route::Setup.url(),
+                url: Route::Setup.url("vmux"),
                 request_id: None,
             })
             .id();
@@ -453,7 +453,7 @@ impl SetupRouting {
             .query::<(Entity, &ChildOf, &PageMetadata)>()
             .iter(self.app.world())
             .find(|(_, parent, metadata)| {
-                parent.parent() == self.stack && metadata.url == Route::Setup.url()
+                parent.parent() == self.stack && metadata.url == Route::Setup.url("vmux")
             })
             .unwrap()
             .0

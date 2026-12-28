@@ -64,6 +64,8 @@ pub mod summary;
 #[cfg(feature = "headless-host")]
 pub mod surface;
 
+pub const SETUP_URL: &str = "vmux://start/onboarding/agent";
+
 #[derive(Component, Clone, Debug, Default, PartialEq, Eq, Reflect, Serialize, Deserialize)]
 #[component(immutable)]
 #[reflect(Component)]

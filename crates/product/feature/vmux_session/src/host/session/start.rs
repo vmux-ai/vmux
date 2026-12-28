@@ -106,9 +106,9 @@ impl SessionStarter<'_, '_> {
         self.page_opens.write(PageOpenRequest {
             target: target.clone(),
             url: if setup {
-                Route::Setup.url()
+                Route::Setup.url("vmux")
             } else {
-                Route::Session(id.clone()).url()
+                Route::Session(id.clone()).url("vmux")
             },
             request_id: None,
         });

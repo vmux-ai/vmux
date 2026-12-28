@@ -309,7 +309,7 @@ fn remember_model_lists(
             .map(|(_, e)| e.value.as_str())
             .unwrap_or(&model.current_value)
             .to_string();
-        let url = SessionRoute::manager_for_agent(agent_id);
+        let url = SessionRoute::manager_for_agent("vmux", agent_id);
         remembered.write(RememberModels {
             agent_id: agent_id.0.clone(),
             url,
@@ -350,7 +350,7 @@ fn remember_mode_lists(
             .map(|(_, e)| e.value.as_str())
             .unwrap_or(&mode.current_value)
             .to_string();
-        let url = SessionRoute::manager_for_agent(agent_id);
+        let url = SessionRoute::manager_for_agent("vmux", agent_id);
         remembered.write(RememberModes {
             agent_id: agent_id.0.clone(),
             url,

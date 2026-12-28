@@ -323,7 +323,7 @@ fn session(
             commands
                 .entity(session_entity)
                 .insert(AcpSessionId(ev.acp_session_id.clone()));
-            let url = Route::Session(session_id.clone()).url();
+            let url = Route::Session(session_id.clone()).url("vmux");
             for (target, kids) in &stacks {
                 if vmux_ecs::EntityTargetOps(*target).entity() != session_entity {
                     continue;

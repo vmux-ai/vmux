@@ -1,4 +1,4 @@
-pub use vmux_contract::session::{Route, SessionManagerRoute};
+pub use vmux_contract::session::{Route, SETUP_URL, SessionManagerRoute};
 
 #[cfg(test)]
 mod tests {
@@ -7,7 +7,7 @@ mod tests {
 
     #[test]
     fn setup_is_a_dedicated_route_without_collection_filters() {
-        let url = Route::Setup.url();
+        let url = Route::Setup.url("vmux");
         assert_eq!(Route::parse(&url), Some(Route::Setup));
         assert_eq!(SessionManagerRoute(&url).canonical_url(), None);
         assert_eq!(Route::requested_agent_id(&url), None);
@@ -35,7 +35,7 @@ mod tests {
     #[test]
     fn project_session_links_round_trip_paths_and_activity_filters() {
         let path = "/work/a project/#draft+one";
-        let url = Route::manager_for_project(path, "current");
+        let url = Route::manager_for_project("vmux", path, "current");
         assert_eq!(Route::parse(&url), Some(Route::Manager));
         assert_eq!(
             SessionManagerRoute(&url).filter("project").as_deref(),
@@ -67,7 +67,7 @@ mod tests {
         for url in ["vmux://start/onboarding/agent", "vmux://sessions/setup"] {
             let route = Route::parse(url).expect("agent setup route");
             assert_eq!(route, Route::Setup);
-            assert_eq!(route.url(), "vmux://start/onboarding/agent");
+            assert_eq!(route.url("vmux"), "vmux://start/onboarding/agent");
             assert_eq!(Route::requested_agent_id(url), None);
         }
         for url in [
@@ -88,7 +88,7 @@ mod tests {
             kind: "acp:codex test".into(),
             sid: "thread/name?part#one".into(),
         };
-        assert_eq!(Route::parse(&route.url()), Some(route));
+        assert_eq!(Route::parse(&route.url("vmux")), Some(route));
         assert_eq!(Route::parse("vmux://sessions/resume/acp:/thread"), None);
         assert_eq!(Route::parse("vmux://sessions/resume/codex/thread"), None);
         assert_eq!(Route::parse("vmux://sessions/resume/acp:codex/"), None);
@@ -96,7 +96,7 @@ mod tests {
 
     #[test]
     fn manager_agent_is_transient_creation_context() {
-        let url = Route::manager_for_agent(AgentId("claude acp".into()));
+        let url = Route::manager_for_agent("vmux", AgentId("claude acp".into()));
 
         assert_eq!(url, "vmux://sessions/inbox?agent=claude+acp");
         assert_eq!(
@@ -117,7 +117,7 @@ mod tests {
     #[test]
     fn session_ids_round_trip_as_one_encoded_segment() {
         let id = SessionId("task/name?draft#1".into());
-        let url = Route::Session(id.clone()).url();
+        let url = Route::Session(id.clone()).url("vmux");
 
         assert_eq!(Route::parse(&url), Some(Route::Session(id)));
         assert!(!url.contains("?draft"));
