@@ -1,11 +1,42 @@
-use std::ffi::OsString;
+use std::fs::Metadata;
+use std::marker::PhantomData;
 use std::path::PathBuf;
+use std::process::Output;
+use std::str;
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
-use vmux_job::JobSet;
+use bevy_ecs::system::SystemParam;
+use vmux_ecs::{CreatedAt, JobWake, OperationState};
+use vmux_job::{
+    BlockingSubmit, BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskRunning, CancelToken,
+    JobSet, Lane,
+};
 
-use state::Phase;
+use crate::PendingDrain;
+use crate::debug::jobs::{Flight, Guard};
+use crate::execution::Failure;
+use crate::package::storage::Payload;
+use crate::package::storage::cli_jobs::{CreateTemporary, Directory as TemporaryDirectory};
+use crate::package::storage::package_jobs::{Copy, Fingerprint, Hash, Write};
+use crate::storage_runtime::jobs::{
+    Capture, DirectoryEntries, Done, FileBytes, Inspect, PathMetadata, ReadDirectory, ReadFile,
+    ToolOutput,
+};
+use crate::temporary::Temporary;
+use crate::tooling::jobs::CreateDirectory;
+use queries::Loans;
+use state::{AcceptedIo, Failed, Io, Optional, Owner, Received, Submitted};
+
+pub(crate) use model::{Before, Binaries, Desktop, Requested, Verify, Web};
+use model::{
+    Bundle, CertificateDirectory, CleanupPhase, Fast, Framework, GuardIo, GuardRef, Identifier,
+    Keychain, KeychainScope, Mach, Manifest, Observation, OriginalKeychain, PackagerConfig,
+    Password, Published, ReleaseKeychain, Scope, SignTarget, Signed, Signing, SigningDirectory,
+    Staging, Title, Version, Witness,
+};
 
 mod assemble;
 mod build_binaries;
@@ -14,10 +45,10 @@ mod codesign;
 mod deliver;
 mod frontend;
 mod helper_app;
-mod io;
 mod keyring;
 mod leases;
 mod lifecycle;
+mod model;
 mod notary;
 mod provisioning;
 mod queries;
@@ -29,7 +60,17 @@ pub(crate) struct PackagePlugin;
 impl bevy_app::Plugin for PackagePlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
-            io::PackageIoPlugin,
+            (
+                BlockingTaskPlugin::<Outcome<Capture, Output>>::default(),
+                BlockingTaskPlugin::<Outcome<Inspect, Option<Metadata>>>::default(),
+                BlockingTaskPlugin::<Outcome<ReadFile, Vec<u8>>>::default(),
+                BlockingTaskPlugin::<Outcome<ReadDirectory, Vec<(PathBuf, Metadata)>>>::default(),
+                BlockingTaskPlugin::<Outcome<Hash, String>>::default(),
+                BlockingTaskPlugin::<Outcome<Copy, ()>>::default(),
+                BlockingTaskPlugin::<Outcome<Write, ()>>::default(),
+                BlockingTaskPlugin::<Outcome<CreateDirectory, ()>>::default(),
+                BlockingTaskPlugin::<Outcome<CreateTemporary, Arc<Temporary>>>::default(),
+            ),
             (
                 lifecycle::LifecyclePlugin,
                 build_binaries::BuildBinariesPlugin,
@@ -81,6 +122,36 @@ impl bevy_app::Plugin for PackagePlugin {
             )
                 .chain()
                 .in_set(Stage::Decide),
+        )
+        .add_systems(
+            Update,
+            (
+                collect::<Capture, Output, ToolOutput>,
+                collect::<Inspect, Option<Metadata>, PathMetadata>,
+                collect::<ReadFile, Vec<u8>, FileBytes>,
+                collect::<ReadDirectory, Vec<(PathBuf, Metadata)>, DirectoryEntries>,
+                collect::<Hash, String, Fingerprint>,
+                collect::<Copy, (), Done>,
+                collect::<Write, (), Done>,
+                collect::<CreateDirectory, (), Done>,
+                collect::<CreateTemporary, Arc<Temporary>, TemporaryDirectory>,
+            )
+                .in_set(Stage::Collect),
+        )
+        .add_systems(
+            Update,
+            (
+                submit::<Capture, Output>,
+                submit::<Inspect, Option<Metadata>>,
+                submit::<ReadFile, Vec<u8>>,
+                submit::<ReadDirectory, Vec<(PathBuf, Metadata)>>,
+                submit::<Hash, String>,
+                submit::<Copy, ()>,
+                submit::<Write, ()>,
+                submit::<CreateDirectory, ()>,
+                submit::<CreateTemporary, Arc<Temporary>>,
+            )
+                .in_set(Stage::Submit),
         );
     }
 }
@@ -111,166 +182,33 @@ pub(super) enum Stage {
     Finish,
 }
 
-#[derive(EntityEvent)]
-pub(crate) struct Requested<T: Component> {
-    pub entity: Entity,
-    pub context: Entity,
-    pub attempt: u64,
-    pub input: T,
-}
-
-#[derive(Component, Clone)]
-pub(crate) struct Binaries;
-
-#[derive(Component, Clone)]
-pub(crate) struct Before {
-    pub app: PathBuf,
-    pub format: OsString,
-    pub force: bool,
-}
-
-#[derive(Component, Clone)]
-pub(crate) struct Desktop {
-    pub profile: String,
-}
-
-#[derive(Component)]
-pub(super) struct Fast(pub(super) bool);
-
-#[derive(Component)]
-pub(super) struct Manifest(pub(super) toml::Table);
-
-pub(super) struct PackagerConfig(pub(super) serde_json::Value);
-
-impl TryFrom<(&Manifest, &crate::product::ProductMetadata)> for PackagerConfig {
-    type Error = Box<dyn std::error::Error + Send + Sync>;
-
-    fn try_from(
-        (manifest, product): (&Manifest, &crate::product::ProductMetadata),
-    ) -> crate::Result<Self> {
-        let metadata = manifest
-            .0
-            .get("package")
-            .and_then(|value| value.get("metadata"))
-            .and_then(|value| value.get("packager"))
-            .ok_or("Missing packaging configuration")?;
-        let mut config = serde_json::to_value(metadata)?;
-        config["icons"] = serde_json::json!([product.value("VMUX_HOST_ICON")]);
-        config["dmg"]["background"] = product.value("VMUX_HOST_DMG_BACKGROUND").into();
-        config["macos"]["entitlements"] = product.value("VMUX_HOST_ENTITLEMENTS").into();
-        config["macos"]["info-plist-path"] = product.value("VMUX_HOST_USAGE_DESCRIPTIONS").into();
-        for binary in config["binaries"]
-            .as_array_mut()
-            .ok_or("Missing packaging binaries")?
-        {
-            if binary["path"] == "Vmux Service" {
-                binary["path"] = product.value("VMUX_HOST_SERVICE_NAME").into();
-            }
-        }
-        config["before-packaging-command"] = "\"$VMUX_DX_BIN\" internal package-binaries".into();
-        config["before-each-package-command"] = "\"$VMUX_DX_BIN\" internal before-package".into();
-        Ok(Self(config))
-    }
-}
-
-#[derive(Component)]
-pub(super) struct Version(pub(super) String);
-
-#[derive(Component)]
-pub(super) struct Title(pub(super) String);
-
-#[derive(Component)]
-pub(super) struct Staging(pub(super) std::sync::Arc<crate::temporary::Temporary>);
-
-#[derive(Component)]
-pub(super) struct SigningDirectory(pub(super) std::sync::Arc<crate::temporary::Temporary>);
-
-#[derive(Component)]
-pub(super) struct Keychain(pub(super) PathBuf);
-
-#[derive(Component)]
-pub(super) struct OriginalKeychain(pub(super) OsString);
-
-#[derive(Component)]
-pub(super) struct GuardRef(pub(super) Entity);
-
-#[derive(Component)]
-#[require(CleanupPhase)]
-pub(super) struct KeychainScope {
-    pub(super) owner: Entity,
-    pub(super) context: Entity,
-    pub(super) attempt: u64,
-    pub(super) directory: PathBuf,
-    pub(super) environment: crate::environment::Environment,
-    pub(super) lease: Option<std::sync::Arc<crate::target_lock::TargetLock>>,
-}
-
-#[derive(Component)]
-pub(super) struct ReleaseKeychain;
-
-#[derive(Component)]
-pub(super) struct GuardIo(pub(super) Entity);
-
-#[derive(Component)]
-pub(super) struct Witness {
-    pub(super) owner: Entity,
-    pub(super) context: Entity,
-}
-
-#[derive(bevy_ecs::system::SystemParam)]
-pub(super) struct Keys<'w, 's> {
-    pub(super) references: Query<'w, 's, &'static GuardRef>,
-    pub(super) directories: Query<'w, 's, &'static SigningDirectory>,
-    pub(super) keychains: Query<'w, 's, &'static Keychain>,
+#[derive(SystemParam)]
+struct Keys<'w, 's> {
+    references: Query<'w, 's, &'static GuardRef>,
+    directories: Query<'w, 's, &'static SigningDirectory>,
+    keychains: Query<'w, 's, &'static Keychain>,
 }
 
 impl Keys<'_, '_> {
-    pub(super) fn entity(&self, owner: Entity) -> Option<Entity> {
+    fn entity(&self, owner: Entity) -> Option<Entity> {
         self.references.get(owner).ok().map(|reference| reference.0)
     }
 
-    pub(super) fn directory(&self, owner: Entity) -> Option<&SigningDirectory> {
+    fn directory(&self, owner: Entity) -> Option<&SigningDirectory> {
         self.directories.get(self.entity(owner)?).ok()
     }
 
-    pub(super) fn keychain(&self, owner: Entity) -> Option<&Keychain> {
+    fn keychain(&self, owner: Entity) -> Option<&Keychain> {
         self.keychains.get(self.entity(owner)?).ok()
     }
 }
-
-#[derive(Component)]
-pub(super) struct Password(pub(super) String);
-
-#[derive(Component, Default, Clone, Copy, PartialEq, Eq)]
-pub(super) enum CleanupPhase {
-    #[default]
-    Start,
-    Restore,
-    Delete,
-    Done,
-}
-
-#[derive(Component)]
-pub(super) struct Published(pub(super) Entity);
-
-#[derive(Component)]
-pub(super) struct Observation(pub(super) Entity);
-
-#[derive(Component)]
-pub(super) struct CertificateDirectory(pub(super) std::sync::Arc<crate::temporary::Temporary>);
-
-#[derive(Component)]
-pub(super) struct Bundle(pub(super) PathBuf);
-
-#[derive(Component)]
-pub(super) struct Framework(pub(super) PathBuf);
 
 #[derive(Component)]
 pub(super) struct CefVersion(pub(super) String);
 
 impl CefVersion {
     pub(super) fn from_manifest(bytes: &[u8]) -> Option<Self> {
-        let text = std::str::from_utf8(bytes).ok()?;
+        let text = str::from_utf8(bytes).ok()?;
         let table = text.parse::<toml::Table>().ok()?;
         let mut parts = table.get("cef_version")?.as_str()?.split('.');
         let major = parts.next()?.parse::<u64>().ok()?;
@@ -285,35 +223,154 @@ impl CefVersion {
 }
 
 #[derive(Component)]
-pub(super) struct SignTarget;
+struct SubmittedParent(Entity);
 
 #[derive(Component)]
-pub(super) struct Signed;
-
-#[derive(Component)]
-pub(super) struct Mach;
-
-#[derive(Component)]
-pub(super) struct Signing;
-
-#[derive(Component)]
-pub(super) struct Identifier(pub(super) Option<String>);
-
-#[derive(Component, Clone)]
-pub(crate) struct Verify {
-    pub app: PathBuf,
+struct Outcome<J, V> {
+    result: Result<V, Failure>,
+    _guard: Arc<Guard>,
+    _job: PhantomData<fn() -> J>,
 }
 
-#[derive(Component, Clone)]
-pub(crate) struct Web {
-    pub directory: PathBuf,
+fn collect<J, V, D>(
+    results: Query<
+        (
+            Entity,
+            &Owner,
+            &ChildOf,
+            &SubmittedParent,
+            Option<&Outcome<J, V>>,
+            Option<&BlockingTaskFailed<Outcome<J, V>>>,
+        ),
+        (
+            Or<(With<Outcome<J, V>>, With<BlockingTaskFailed<Outcome<J, V>>>)>,
+            Without<Received>,
+        ),
+    >,
+    inputs: Query<&AcceptedIo>,
+    scopes: Query<&Scope>,
+    failures: Query<(), With<Failed>>,
+    optional: Query<(), With<Optional>>,
+    mut commands: Commands,
+) where
+    J: Component,
+    V: Send + Sync + 'static + Clone,
+    D: Component + From<V>,
+{
+    for (entity, owner, parent, submitted_parent, outcome, failed) in &results {
+        let current = inputs.get(entity).is_ok_and(|input| {
+            scopes
+                .get(owner.0)
+                .is_ok_and(|scope| scope.context == input.context && scope.attempt == input.attempt)
+        });
+        if !current || parent.parent() != owner.0 || submitted_parent.0 != parent.parent() {
+            commands
+                .entity(entity)
+                .insert((Received, OperationState::Canceled))
+                .try_remove::<(Outcome<J, V>, BlockingTaskFailed<Outcome<J, V>>)>();
+            continue;
+        }
+        let result = match (outcome, failed) {
+            (Some(outcome), _) => outcome.result.clone(),
+            (None, Some(failed)) => Err(Failure::message(failed.error.to_string())),
+            (None, None) => continue,
+        };
+        match result {
+            Ok(value) => {
+                commands.entity(entity).insert(D::from(value));
+            }
+            Err(error) => {
+                if !optional.contains(entity) && !failures.contains(owner.0) {
+                    commands.entity(owner.0).insert(Failed(error));
+                }
+            }
+        }
+        commands
+            .entity(entity)
+            .insert((Received, OperationState::Succeeded))
+            .try_remove::<(Outcome<J, V>, BlockingTaskFailed<Outcome<J, V>>)>();
+    }
 }
 
-#[derive(Component)]
-#[require(Phase)]
-pub(super) struct Scope {
-    pub(super) context: Entity,
-    pub(super) attempt: u64,
+fn submit<J, V>(
+    pending: Query<
+        (Entity, &Owner, &ChildOf, &J),
+        (
+            With<Io>,
+            Without<Submitted>,
+            Without<BlockingTaskRunning<Outcome<J, V>>>,
+        ),
+    >,
+    loans: Loans,
+    scopes: Query<&Scope>,
+    failures: Query<(), With<Failed>>,
+    wake: Res<JobWake>,
+    mut submit: BlockingSubmit,
+    mut commands: Commands,
+) where
+    J: Component + Clone,
+    V: Send + Sync + 'static,
+    Payload<V>: TryFrom<(J, CancelToken), Error = Failure>,
+{
+    let Loans {
+        staging,
+        keys,
+        certificates,
+        targets: loans,
+        ..
+    } = loans;
+    for (entity, owner, parent, job) in &pending {
+        let Ok(scope) = scopes.get(owner.0) else {
+            continue;
+        };
+        if failures.contains(owner.0) {
+            continue;
+        };
+        let loan = loans.get(scope.context).ok().map(|lease| lease.0.clone());
+        let mut temporary = Vec::new();
+        if let Ok(value) = staging.get(owner.0) {
+            temporary.push(value.0.clone());
+        }
+        if let Some(value) = keys.directory(owner.0) {
+            temporary.push(value.0.clone());
+        }
+        if let Ok(value) = certificates.get(owner.0) {
+            temporary.push(value.0.clone());
+        }
+        let complete = Arc::new(AtomicBool::new(false));
+        let flight = Flight(complete.clone());
+        let guard = Arc::new(Guard::new(loan, temporary, complete, wake.0.clone(), None));
+        let job = job.clone();
+        if !submit.spawn_with_cancel(entity, Lane::Process, move |cancel| Outcome::<J, V> {
+            result: Payload::<V>::try_from((job, cancel)).map(|value| value.0),
+            _guard: guard,
+            _job: PhantomData,
+        }) {
+            continue;
+        }
+        commands.spawn((
+            Witness {
+                owner: owner.0,
+                context: scope.context,
+            },
+            PendingDrain {
+                context: scope.context,
+            },
+            flight.clone(),
+            Name::new("Native package IO"),
+            CreatedAt::now(),
+        ));
+        commands.entity(entity).insert((
+            Submitted,
+            SubmittedParent(parent.parent()),
+            AcceptedIo {
+                context: scope.context,
+                attempt: scope.attempt,
+            },
+            flight,
+            OperationState::Running,
+        ));
+    }
 }
 
 #[cfg(test)]

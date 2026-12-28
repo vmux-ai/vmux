@@ -1,47 +1,13 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use bevy_app::{App, Plugin, Update};
-use bevy_ecs::prelude::*;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use vmux_ecs::cli::{CliInvocation, CliOutcome};
+use vmux_ecs::cli::CliInvocation;
 
+use crate::Result;
 use crate::fs_jobs::CreateDirAll;
 use crate::ts_codegen_rust::RustContractScanner;
-use crate::{Result, Stage};
-
-pub struct TsCodegenPlugin;
-
-impl Plugin for TsCodegenPlugin {
-    fn build(&self, app: &mut App) {
-        app.add_systems(Update, generate.before(Stage::Initialize));
-    }
-}
-
-fn generate(
-    requests: Query<(Entity, &CliInvocation), Without<CliOutcome>>,
-    mut commands: Commands,
-) {
-    for (entity, invocation) in &requests {
-        if !(invocation.command == "dx.checks.codegen") {
-            continue;
-        }
-        let root = vmux_ecs::cli::CliArgOsValue::from((invocation, "root"))
-            .0
-            .map(PathBuf::from)
-            .map_or_else(std::env::current_dir, Ok);
-        let result = match root {
-            Ok(root) => TsCodegenPlan::from((invocation, root.as_path())).execute(),
-            Err(error) => Err(error.into()),
-        };
-        let outcome = match result {
-            Ok(()) => Ok(0),
-            Err(error) => Err(error.to_string()),
-        };
-        commands.entity(entity).insert(CliOutcome(outcome));
-    }
-}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -130,7 +96,7 @@ impl TsRustSync<'_> {
     }
 }
 
-struct TsCodegenPlan {
+pub(crate) struct TsCodegenPlan {
     from_rust: Option<PathBuf>,
     input: Option<PathBuf>,
     out: Option<PathBuf>,
@@ -176,7 +142,7 @@ impl TsCodegenPlan {
         Ok(Self::default_sample_contracts())
     }
 
-    fn execute(&self) -> Result<()> {
+    pub(crate) fn execute(&self) -> Result<()> {
         if self.watch {
             return TsCodegenWatcher(self).run();
         }

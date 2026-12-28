@@ -1,6 +1,6 @@
 pub use run::review::{
     ChapterKeyframe, ChecklistItem, DemoReviewCompleted, DemoReviewEntry, DemoReviewError,
-    DemoReviewOutcome, DemoReviewPack, DemoReviewPlugin, DemoReviewSpec, REVIEW_PACK_FILE_NAME,
+    DemoReviewOutcome, DemoReviewPack, DemoReviewSpec, REVIEW_PACK_FILE_NAME,
     ScreenshotReviewEntry,
 };
 pub use run::{

@@ -1,25 +1,39 @@
+use std::env;
+use std::ffi::OsString;
 use std::result;
 use std::sync::mpsc;
 use std::thread;
 
-use bevy_app::App;
+use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use bevy_ecs::query::{QueryData, QueryFilter};
 use bevy_ecs::system::SystemParam;
 use vmux_ecs::OperationState;
 use vmux_ecs::cli::CliOutcome;
 
+use crate::consumer::Consumer;
 use crate::debug;
 use crate::environment::Environment;
+use crate::example::{Catalog, LaunchPlan};
 use crate::execution::Failure;
+use crate::native::dependencies::Doctor;
+use crate::native::integration::IntegrationDispatcher;
+use crate::native::ios::resources::IosVerifier;
+use crate::native::{Native, NativeWeb};
+use crate::platform::SignalChecked;
 use crate::repository::Checkout;
-use crate::steps::{ConfiguredToolPath, ProducedArtifacts};
-use crate::{
-    Assigned, Attempt, Completion, InputRow, Lease, Mailbox, NativeSubmitted, Result, Running,
-    Settings,
+use crate::serve::{ServePlan, ServePlatform};
+use crate::steps::{
+    ConfiguredToolPath, ConsumerStep, CssStep, DemoCommandStep, DoctorStep, ExampleStep,
+    FlattenWebStep, InternalStep, ProducedArtifacts, ScreenshotCommandStep, ServeStep,
+    SimulatorStep, VerifyIosStep,
 };
+use crate::{
+    Assigned, Attempt, Completion, ExecutionSet, InputRow, Lease, Mailbox, NativeSubmitted, Result,
+    Running, Settings,
+};
+use simulator::Simulator;
 
-mod commands;
 mod setup;
 mod simulator;
 
@@ -27,7 +41,22 @@ pub(crate) struct HostStepsPlugin;
 
 impl bevy_app::Plugin for HostStepsPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins((setup::SetupPlugin, commands::CommandsPlugin));
+        app.add_plugins(setup::SetupPlugin).add_systems(
+            Update,
+            (
+                run_verify_ios,
+                run_css,
+                run_flatten_web,
+                run_simulator,
+                run_doctor,
+                run_example,
+                run_serve,
+                run_sdk_consumer,
+                run_internal,
+                run_demo_delegate,
+            )
+                .in_set(ExecutionSet::RunNative),
+        );
     }
 }
 
@@ -120,7 +149,7 @@ impl NativeRunner<'_, '_> {
         thread::spawn(move || {
             let _lease = lease;
             let result = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                crate::platform::SignalChecked::try_from(()).map(|value| value.0)?;
+                SignalChecked::try_from(()).map(|value| value.0)?;
                 execute(&checkout, environment, &tool_path_tx, &artifacts_tx, entity)
             })) {
                 Ok(Ok(())) => Ok(()),
@@ -156,5 +185,171 @@ impl NativeRunner<'_, '_> {
             result: result.map_err(Failure::message),
         });
         self.mailbox.wake.unpark();
+    }
+}
+
+fn run_verify_ios(
+    steps: Query<(&VerifyIosStep, NativeStep), ReadyNativeStep>,
+    mut runner: NativeRunner,
+) {
+    for (step, target) in &steps {
+        let signed = step.0;
+        if runner.spawn(
+            &target,
+            "Verify iOS bundle",
+            move |checkout, env, _, _, _| IosVerifier(Native::new(checkout, env)).verify(signed),
+        ) {
+            break;
+        }
+    }
+}
+
+fn run_css(steps: Query<NativeStep, (With<CssStep>, ReadyNativeStep)>, mut runner: NativeRunner) {
+    for target in &steps {
+        if runner.spawn(&target, "Build stylesheet", |checkout, env, _, _, _| {
+            NativeWeb(Native::new(checkout, env)).css()
+        }) {
+            break;
+        }
+    }
+}
+
+fn run_flatten_web(
+    steps: Query<NativeStep, (With<FlattenWebStep>, ReadyNativeStep)>,
+    mut runner: NativeRunner,
+) {
+    for target in &steps {
+        if runner.spawn(&target, "Publish web artifact", |checkout, env, _, _, _| {
+            NativeWeb(Native::new(checkout, env)).flatten_web()
+        }) {
+            break;
+        }
+    }
+}
+
+fn run_simulator(
+    steps: Query<NativeStep, (With<SimulatorStep>, ReadyNativeStep)>,
+    mut runner: NativeRunner,
+) {
+    for target in &steps {
+        if runner.spawn(&target, "Prepare simulator", |checkout, env, _, _, _| {
+            Simulator::new(checkout, env).prepare()
+        }) {
+            break;
+        }
+    }
+}
+
+fn run_doctor(
+    steps: Query<NativeStep, (With<DoctorStep>, ReadyNativeStep)>,
+    mut runner: NativeRunner,
+) {
+    for target in &steps {
+        if runner.spawn(&target, "Inspect tools", |checkout, env, _, _, _| {
+            Doctor(Native::new(checkout, env)).run()
+        }) {
+            break;
+        }
+    }
+}
+
+fn run_example(
+    steps: Query<(&ExampleStep, NativeStep), ReadyNativeStep>,
+    mut runner: NativeRunner,
+) {
+    for (step, target) in &steps {
+        let step = step.clone();
+        if runner.spawn(&target, "Run example", move |checkout, env, _, _, _| {
+            let catalog = Catalog::load(&checkout.root)?;
+            if step.list || step.name.is_none() {
+                print!("{catalog}");
+                return Ok(());
+            }
+            let query = step.name.as_deref().unwrap_or_default();
+            let entry = catalog.resolve(query)?;
+            let plan = LaunchPlan::from_entry(entry, step.headless, &step.forward);
+            plan.execute(checkout, env)
+        }) {
+            break;
+        }
+    }
+}
+
+fn run_serve(steps: Query<(&ServeStep, NativeStep), ReadyNativeStep>, mut runner: NativeRunner) {
+    for (step, target) in &steps {
+        let step = step.clone();
+        if runner.spawn(&target, "Serve app", move |checkout, env, _, _, _| {
+            let platform = step
+                .platform
+                .as_deref()
+                .map(ServePlatform::parse)
+                .transpose()?;
+            let plan =
+                ServePlan::resolve(&checkout.root, platform, step.release, &step.forward, &env)?;
+            plan.execute(checkout, env)
+        }) {
+            break;
+        }
+    }
+}
+
+fn run_sdk_consumer(
+    steps: Query<(&ConsumerStep, NativeStep), ReadyNativeStep>,
+    mut runner: NativeRunner,
+) {
+    for (step, target) in &steps {
+        let args = step.0.clone();
+        if runner.spawn(
+            &target,
+            "Validate public SDK",
+            move |checkout, env, _, _, _| {
+                Consumer::new(checkout.root.clone(), Some(checkout.target.clone()), env)?.run(&args)
+            },
+        ) {
+            break;
+        }
+    }
+}
+
+fn run_internal(
+    steps: Query<(&InternalStep, NativeStep), ReadyNativeStep>,
+    mut runner: NativeRunner,
+) {
+    for (step, target) in &steps {
+        let task = step.task.clone();
+        let args = step.arguments.clone();
+        if runner.spawn(
+            &target,
+            "Run external integration",
+            move |checkout, env, _, _, _| {
+                IntegrationDispatcher(Native::new(checkout, env)).run(&task, &args)
+            },
+        ) {
+            break;
+        }
+    }
+}
+
+fn run_demo_delegate(
+    steps: Query<
+        NativeStep,
+        (
+            Or<(With<DemoCommandStep>, With<ScreenshotCommandStep>)>,
+            ReadyNativeStep,
+        ),
+    >,
+    mut runner: NativeRunner,
+) {
+    for target in &steps {
+        let args: Vec<OsString> = env::args_os().skip(1).collect();
+        if runner.spawn(
+            &target,
+            "Run demo tooling via vmux_dx::demo",
+            move |checkout, env, _, _, _| {
+                NativeWeb(Native::new(checkout, env)).run_demo_delegate(&args)
+            },
+        ) {
+            break;
+        }
     }
 }

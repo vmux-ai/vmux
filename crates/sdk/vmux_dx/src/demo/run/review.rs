@@ -2,7 +2,6 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::path::{Path, PathBuf};
 
-use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use serde::{Deserialize, Serialize};
 use vmux_path::{AtomicFile, BoundedFile};
@@ -22,15 +21,6 @@ const CRITIC_RUBRIC: &[&str] = &[
     "4. Cross-Client 1:1 Parity (Desktop <-> TUI/CLI shared Space & workflow where applicable)",
     "5. Product UX Friction (surface real Vmux rough edges to file as VMX-* issues)",
 ];
-
-pub struct DemoReviewPlugin;
-
-impl Plugin for DemoReviewPlugin {
-    fn build(&self, app: &mut App) {
-        app.add_message::<DemoReviewCompleted>()
-            .add_systems(Update, execute);
-    }
-}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum DemoReviewError {
@@ -479,25 +469,17 @@ impl TryFrom<&DemoReviewSpec> for DemoReviewPack {
     }
 }
 
-fn execute(
-    requests: Query<(Entity, &DemoReviewSpec), Without<DemoReviewOutcome>>,
-    mut completed: MessageWriter<DemoReviewCompleted>,
-    mut commands: Commands,
-) {
-    for (entity, request) in &requests {
-        let result = DemoReviewPack::try_from(request);
-        commands
-            .entity(entity)
-            .insert(DemoReviewOutcome(result.clone()));
-        completed.write(DemoReviewCompleted { entity, result });
-    }
-}
-
 #[cfg(test)]
 mod tests {
+    use super::super::DemoPlugin;
     use super::*;
+    use bevy_app::App;
     use std::fs;
     use std::os::unix::fs::PermissionsExt;
+    use std::sync::Arc;
+    use vmux_ecs::JobWake;
+    use vmux_ecs::cli::CliWake;
+    use vmux_job::JobsPlugin;
 
     #[test]
     fn demo_review_extracts_keyframes_and_checklist() {
@@ -578,7 +560,8 @@ mod tests {
 
         let out_dir = root.join("review-out");
         let mut app = App::new();
-        app.add_plugins(DemoReviewPlugin);
+        app.insert_resource(JobWake(Arc::new(CliWake::current()).into()))
+            .add_plugins((JobsPlugin, DemoPlugin));
         let entity = app
             .world_mut()
             .spawn(DemoReviewSpec {

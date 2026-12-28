@@ -11,6 +11,10 @@ pub use vmux_job::JobsPlugin;
 pub use workspace::Host as DxSelection;
 
 #[cfg(feature = "development")]
+use std::env;
+#[cfg(feature = "development")]
+use std::path::PathBuf;
+#[cfg(feature = "development")]
 use std::sync::{Arc, Mutex, mpsc};
 #[cfg(feature = "development")]
 use std::thread;
@@ -22,7 +26,7 @@ use bevy_ecs::prelude::*;
 #[cfg(feature = "development")]
 use vmux_ecs::OperationState;
 #[cfg(feature = "development")]
-use vmux_ecs::cli::{CliInvocation, CliOutcome};
+use vmux_ecs::cli::{CliArgOsValue, CliInvocation, CliOutcome};
 #[cfg(feature = "development")]
 use vmux_feature::manifest::FeaturePlugin;
 
@@ -53,8 +57,6 @@ pub mod debug;
 pub mod demo;
 #[cfg(feature = "development")]
 pub mod demo_cli;
-#[cfg(feature = "development")]
-mod demo_delegate;
 #[cfg(feature = "development")]
 pub mod doctor;
 #[cfg(feature = "ci-runtime")]
@@ -217,7 +219,6 @@ impl bevy_app::Plugin for DxPlugin {
                     tooling::ToolingPlugin,
                     tui::TuiPlugin,
                 ),
-                ts_codegen::TsCodegenPlugin,
                 demo_cli::DemoCliPlugin,
                 doctor::DoctorPlugin,
                 wt::WorktreePlugin,
@@ -228,9 +229,9 @@ impl bevy_app::Plugin for DxPlugin {
                 launch::LaunchPlugin,
                 host_steps::HostStepsPlugin,
                 setup::SetupPlugin,
-                demo_delegate::DemoPlugin,
                 lifecycle::LifecyclePlugin,
             ))
+            .add_systems(Update, generate_ts_codegen.before(Stage::Initialize))
             .configure_sets(
                 Update,
                 (
@@ -293,7 +294,7 @@ pub(crate) struct Admitting;
 pub(crate) struct Admission;
 #[derive(Component)]
 #[cfg(feature = "development")]
-pub(crate) struct Validated(pub(crate) std::path::PathBuf);
+pub(crate) struct Validated(pub(crate) PathBuf);
 #[derive(Component)]
 #[component(immutable)]
 #[cfg(feature = "development")]
@@ -363,7 +364,7 @@ pub struct Completed;
 
 #[derive(Component)]
 #[cfg(feature = "development")]
-pub struct Artifact(pub std::path::PathBuf);
+pub struct Artifact(pub PathBuf);
 
 #[derive(Component)]
 #[cfg(feature = "development")]
@@ -436,3 +437,28 @@ pub(crate) type InputRow = (
     Option<&'static workspace::Executable>,
     &'static OperationState,
 );
+
+#[cfg(feature = "development")]
+fn generate_ts_codegen(
+    requests: Query<(Entity, &CliInvocation), Without<CliOutcome>>,
+    mut commands: Commands,
+) {
+    for (entity, invocation) in &requests {
+        if invocation.command != "dx.checks.codegen" {
+            continue;
+        }
+        let root = CliArgOsValue::from((invocation, "root"))
+            .0
+            .map(PathBuf::from)
+            .map_or_else(env::current_dir, Ok);
+        let result = match root {
+            Ok(root) => ts_codegen::TsCodegenPlan::from((invocation, root.as_path())).execute(),
+            Err(error) => Err(error.into()),
+        };
+        let outcome = match result {
+            Ok(()) => Ok(0),
+            Err(error) => Err(error.to_string()),
+        };
+        commands.entity(entity).insert(CliOutcome(outcome));
+    }
+}

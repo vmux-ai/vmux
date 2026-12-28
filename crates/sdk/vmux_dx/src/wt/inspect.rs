@@ -1,29 +1,11 @@
+use std::env;
+use std::error::Error;
+use std::mem;
 use std::path::{Path, PathBuf};
 
-use bevy_app::{App, Plugin, Update};
-use bevy_ecs::prelude::*;
-use vmux_ecs::Order;
-use vmux_ecs::cli::CliOutcome;
-
-use super::{
-    BranchName, CleanDisposition, DirtyState, HeadCommit, ManagedWorktree, MergeStatus,
-    WorktreeCleanPlanned, WorktreeCleanSpec, WorktreeDiscovered, WorktreeListSpec,
-    WorktreeLockState, WorktreePath, WorktreeSet,
-};
+use super::{BranchName, DirtyState, HeadCommit, MergeStatus, WorktreeLockState, WorktreePath};
 use crate::Result;
 use crate::environment::Environment;
-
-pub(super) struct InspectPlugin;
-
-impl Plugin for InspectPlugin {
-    fn build(&self, app: &mut App) {
-        app.add_systems(
-            Update,
-            (discover_list, discover_clean).in_set(WorktreeSet::Discover),
-        )
-        .add_systems(Update, plan_clean.in_set(WorktreeSet::Plan));
-    }
-}
 
 struct PorcelainEntry {
     path: PathBuf,
@@ -36,7 +18,7 @@ struct PorcelainEntry {
 struct PorcelainWorktrees(Vec<PorcelainEntry>);
 
 impl TryFrom<(&Path, &Environment)> for PorcelainWorktrees {
-    type Error = Box<dyn std::error::Error + Send + Sync>;
+    type Error = Box<dyn Error + Send + Sync>;
 
     fn try_from((root, env): (&Path, &Environment)) -> Result<Self> {
         let mut command = env.command("git", root);
@@ -68,7 +50,7 @@ impl TryFrom<(&Path, &Environment)> for PorcelainWorktrees {
                 let primary = items.is_empty() || wt_path.join(".git").is_dir();
                 items.push(PorcelainEntry {
                     path: wt_path,
-                    head: std::mem::take(&mut head),
+                    head: mem::take(&mut head),
                     branch: branch.take(),
                     locked,
                     primary,
@@ -152,8 +134,8 @@ impl From<(&Path, &Environment, &str, bool, Option<&str>, bool)> for ProbedMerge
     }
 }
 
-struct DiscoveredSpawn {
-    entries: Vec<(
+pub(super) struct DiscoveredSpawn {
+    pub(super) entries: Vec<(
         WorktreePath,
         BranchName,
         HeadCommit,
@@ -164,13 +146,13 @@ struct DiscoveredSpawn {
 }
 
 impl TryFrom<(&Path, &str)> for DiscoveredSpawn {
-    type Error = Box<dyn std::error::Error + Send + Sync>;
+    type Error = Box<dyn Error + Send + Sync>;
 
     fn try_from((root, base_ref): (&Path, &str)) -> Result<Self> {
         let env = Environment::current();
         let porcelain = PorcelainWorktrees::try_from((root, &env))?.0;
         let base_present = BaseCommitPresent::from((root, &env, base_ref)).0;
-        let current_dir = std::env::current_dir()
+        let current_dir = env::current_dir()
             .ok()
             .and_then(|path| path.canonicalize().ok());
         let mut entries = Vec::with_capacity(porcelain.len());
@@ -206,135 +188,5 @@ impl TryFrom<(&Path, &str)> for DiscoveredSpawn {
             ));
         }
         Ok(Self { entries })
-    }
-}
-
-fn discover_list(
-    requests: Query<
-        '_,
-        '_,
-        (Entity, &'static WorktreeListSpec),
-        (Without<WorktreeDiscovered>, Without<CliOutcome>),
-    >,
-    mut commands: Commands,
-) {
-    for (entity, request) in &requests {
-        match DiscoveredSpawn::try_from((request.root.as_path(), request.base_ref.as_str())) {
-            Ok(discovered) => {
-                for (index, item) in discovered.entries.into_iter().enumerate() {
-                    commands.spawn((
-                        ManagedWorktree,
-                        ChildOf(entity),
-                        Order(index as u32),
-                        item.0,
-                        item.1,
-                        item.2,
-                        item.3,
-                        item.4,
-                        item.5,
-                    ));
-                }
-                commands.entity(entity).insert(WorktreeDiscovered);
-            }
-            Err(error) => {
-                commands
-                    .entity(entity)
-                    .insert(CliOutcome(Err(error.to_string())));
-            }
-        }
-    }
-}
-
-fn discover_clean(
-    requests: Query<
-        '_,
-        '_,
-        (Entity, &'static WorktreeCleanSpec),
-        (Without<WorktreeDiscovered>, Without<CliOutcome>),
-    >,
-    mut commands: Commands,
-) {
-    for (entity, request) in &requests {
-        match DiscoveredSpawn::try_from((request.root.as_path(), request.base_ref.as_str())) {
-            Ok(discovered) => {
-                for (index, item) in discovered.entries.into_iter().enumerate() {
-                    commands.spawn((
-                        ManagedWorktree,
-                        ChildOf(entity),
-                        Order(index as u32),
-                        item.0,
-                        item.1,
-                        item.2,
-                        item.3,
-                        item.4,
-                        item.5,
-                    ));
-                }
-                commands.entity(entity).insert(WorktreeDiscovered);
-            }
-            Err(error) => {
-                commands
-                    .entity(entity)
-                    .insert(CliOutcome(Err(error.to_string())));
-            }
-        }
-    }
-}
-
-fn plan_clean(
-    requests: Query<
-        '_,
-        '_,
-        Entity,
-        (
-            With<WorktreeCleanSpec>,
-            With<WorktreeDiscovered>,
-            Without<WorktreeCleanPlanned>,
-            Without<CliOutcome>,
-        ),
-    >,
-    worktrees: Query<
-        '_,
-        '_,
-        (
-            Entity,
-            &'static ChildOf,
-            &'static DirtyState,
-            &'static MergeStatus,
-            &'static WorktreeLockState,
-        ),
-        (With<ManagedWorktree>, Without<CleanDisposition>),
-    >,
-    mut commands: Commands,
-) {
-    for request_entity in &requests {
-        for (wt_entity, parent, dirty, merge, lock) in &worktrees {
-            if parent.parent() != request_entity {
-                continue;
-            }
-            let (eligible, reason) = if lock.primary || *merge == MergeStatus::Primary {
-                (false, "primary checkout")
-            } else if lock.current {
-                (false, "active current worktree")
-            } else if lock.locked {
-                (false, "locked worktree")
-            } else if *dirty == DirtyState::Dirty {
-                (false, "dirty working tree")
-            } else {
-                match merge {
-                    MergeStatus::Merged => (true, "clean and merged"),
-                    MergeStatus::Unmerged => (false, "unmerged branch"),
-                    MergeStatus::Detached => (false, "detached HEAD"),
-                    MergeStatus::Unknown => (false, "unknown merge status"),
-                    MergeStatus::Primary => (false, "primary checkout"),
-                }
-            };
-            commands.entity(wt_entity).insert(CleanDisposition {
-                eligible,
-                removed: false,
-                reason: reason.to_owned(),
-            });
-        }
-        commands.entity(request_entity).insert(WorktreeCleanPlanned);
     }
 }
