@@ -9,8 +9,11 @@ use vmux_ecs::{
 };
 
 use crate::state::{
-    ToolAdoptRequest, ToolApplyRequest, ToolForgetRequest, ToolImportRequest, ToolInstallRequest,
-    ToolLinkRequest, ToolProvider, ToolUninstallRequest, ToolUnlinkRequest, ToolUpdateRequest,
+    McpDraftUpdateRequest, McpRegisterRequest, ToolAdoptRequest, ToolApplyRequest,
+    ToolForgetRequest, ToolImportRequest, ToolInstallRequest, ToolLinkRequest, ToolOpenRequest,
+    ToolProvider, ToolUninstallRequest, ToolUnlinkRequest, ToolUpdateRequest,
+    ToolsConfirmExtensionRequest, ToolsFilterRequest, ToolsNavigateRequest, ToolsRefreshRequest,
+    ToolsSelectRequest, ToolsViewModeRequest,
 };
 use crate::{ToolProviderId, ToolRegistryPlugin, ToolStore, homebrew, npm, state, storage};
 use crate::{io, package, tool_inventory};
@@ -72,6 +75,24 @@ impl Plugin for ToolRuntimePlugin {
         .add_observer(store::<homebrew::ImportedBrewfile>)
         .add_observer(store::<npm::ImportedNpmManifest>)
         .add_message::<ToolInventoryChanged>()
+        .add_message::<ToolsRefreshRequest>()
+        .add_message::<ToolOpenRequest>()
+        .add_message::<ToolsNavigateRequest>()
+        .add_message::<ToolsFilterRequest>()
+        .add_message::<ToolsViewModeRequest>()
+        .add_message::<ToolsSelectRequest>()
+        .add_message::<ToolsConfirmExtensionRequest>()
+        .add_message::<ToolInstallRequest>()
+        .add_message::<ToolUpdateRequest>()
+        .add_message::<ToolUninstallRequest>()
+        .add_message::<ToolForgetRequest>()
+        .add_message::<ToolAdoptRequest>()
+        .add_message::<ToolLinkRequest>()
+        .add_message::<ToolUnlinkRequest>()
+        .add_message::<ToolApplyRequest>()
+        .add_message::<ToolImportRequest>()
+        .add_message::<McpDraftUpdateRequest>()
+        .add_message::<McpRegisterRequest>()
         .configure_sets(
             Update,
             (ToolOperationSet::Route, ToolOperationRouteFlush).chain(),

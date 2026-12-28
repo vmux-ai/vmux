@@ -1,6 +1,6 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_ecs::{TaskWaker, UiIpcEventPlugin, UiStatePlugin};
+use vmux_ecs::{TaskWaker, UiEventPlugin, UiStatePlugin};
 
 use vmux_tool::catalog::ProjectionSet;
 use vmux_tool::state::{
@@ -30,30 +30,26 @@ impl Plugin for ToolHostPlugin {
             operation::OperationHostPlugin,
         ))
         .add_plugins((
-            UiIpcEventPlugin::<(
-                ToolsRefreshRequest,
-                ToolInstallRequest,
-                ToolUpdateRequest,
-                ToolUninstallRequest,
-                ToolForgetRequest,
-                ToolAdoptRequest,
-                ToolLinkRequest,
-            )>::default(),
-            UiIpcEventPlugin::<(
-                ToolUnlinkRequest,
-                ToolApplyRequest,
-                ToolImportRequest,
-                ToolOpenRequest,
-                ToolsFilterRequest,
-                ToolsViewModeRequest,
-                ToolsSelectRequest,
-                ToolsConfirmExtensionRequest,
-            )>::default(),
-            UiIpcEventPlugin::<(
-                ToolsNavigateRequest,
-                McpDraftUpdateRequest,
-                McpRegisterRequest,
-            )>::default(),
+            UiEventPlugin::<ToolsRefreshRequest>::default(),
+            UiEventPlugin::<ToolInstallRequest>::default(),
+            UiEventPlugin::<ToolUpdateRequest>::default(),
+            UiEventPlugin::<ToolUninstallRequest>::default(),
+            UiEventPlugin::<ToolForgetRequest>::default(),
+            UiEventPlugin::<ToolAdoptRequest>::default(),
+            UiEventPlugin::<ToolLinkRequest>::default(),
+            UiEventPlugin::<ToolUnlinkRequest>::default(),
+            UiEventPlugin::<ToolApplyRequest>::default(),
+        ))
+        .add_plugins((
+            UiEventPlugin::<ToolImportRequest>::default(),
+            UiEventPlugin::<ToolOpenRequest>::default(),
+            UiEventPlugin::<ToolsFilterRequest>::default(),
+            UiEventPlugin::<ToolsViewModeRequest>::default(),
+            UiEventPlugin::<ToolsSelectRequest>::default(),
+            UiEventPlugin::<ToolsConfirmExtensionRequest>::default(),
+            UiEventPlugin::<ToolsNavigateRequest>::default(),
+            UiEventPlugin::<McpDraftUpdateRequest>::default(),
+            UiEventPlugin::<McpRegisterRequest>::default(),
         ))
         .configure_sets(Update, ProjectionSet)
         .configure_sets(
