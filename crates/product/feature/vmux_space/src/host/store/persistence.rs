@@ -1,8 +1,7 @@
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 use vmux_contract::store::{WorkspaceSaveRequest, WorkspaceStore};
 use vmux_ecs::{EntityTarget, OperationBundle, Uuid};
 use vmux_profile::SessionEnvironment;
@@ -89,55 +88,43 @@ pub(super) struct OrphanWrite;
 #[derive(Event)]
 pub(super) struct Written;
 
-#[derive(SystemParam)]
-pub(super) struct SaveAdmission<'w, 's> {
-    refused: Option<Res<'w, WorkspaceLoadRefused>>,
-    stores: Query<'w, 's, (&'static StorePath, &'static State)>,
-    failures: Query<'w, 's, (&'static StorePath, &'static RestoreFailure)>,
-}
-
-impl SaveAdmission<'_, '_> {
-    pub(super) fn accepts(&self, path: &Path) -> bool {
-        if SessionEnvironment::is_test() || self.refused.is_some() {
-            return false;
-        }
-        for (store, state) in &self.stores {
-            if store.0 == path && state.phase != Phase::Ready {
-                return false;
-            }
-        }
-        for (store, failure) in &self.failures {
-            if store.0 == path && failure.backup.is_none() {
-                tracing::warn!(
-                    "Workspace save blocked until the failed restore can be backed up: {:?}",
-                    store.0
-                );
-                return false;
-            }
-        }
-        true
-    }
-}
-
 fn begin_auto(
     mut request: On<AutoSnapshot>,
-    mut state: ParamSet<(
-        SaveAdmission,
-        Query<(&mut State, Has<PendingWrite>), With<AutoSave<WorkspaceStore>>>,
+    refused: Option<Res<WorkspaceLoadRefused>>,
+    failures: Query<(&StorePath, &RestoreFailure)>,
+    mut stores: Query<(
+        &StorePath,
+        &mut State,
+        Has<PendingWrite>,
+        Has<AutoSave<WorkspaceStore>>,
     )>,
     mut commands: Commands,
 ) {
     let request = request.event_mut();
-    if request.save.is_none() || !state.p0().accepts(&request.path) {
+    if request.save.is_none() || SessionEnvironment::is_test() || refused.is_some() {
         return;
     }
-    let mut stores = state.p1();
-    let Ok((mut state, pending)) =
+    if stores
+        .iter()
+        .any(|(store, state, _, _)| store.0 == request.path && state.phase != Phase::Ready)
+    {
+        return;
+    }
+    for (store, failure) in &failures {
+        if store.0 == request.path && failure.backup.is_none() {
+            tracing::warn!(
+                "Workspace save blocked until the failed restore can be backed up: {:?}",
+                store.0
+            );
+            return;
+        }
+    }
+    let Ok((_, mut state, pending, is_auto_save)) =
         stores.get_mut(vmux_ecs::EntityTargetOps(request.target).entity())
     else {
         return;
     };
-    if pending {
+    if !is_auto_save || pending {
         return;
     }
     if state.phase != Phase::Ready || state.saving.is_some() {
@@ -162,7 +149,9 @@ fn begin_auto(
 
 fn begin_direct(
     mut request: On<ImmediateSave>,
-    admission: SaveAdmission,
+    refused: Option<Res<WorkspaceLoadRefused>>,
+    stores: Query<(&StorePath, &State)>,
+    failures: Query<(&StorePath, &RestoreFailure)>,
     mut pending: Query<(
         Entity,
         Option<&EntityTarget<AutoSave<WorkspaceStore>>>,
@@ -172,8 +161,23 @@ fn begin_direct(
     mut commands: Commands,
 ) {
     let request = request.event_mut();
-    if request.save.is_none() || !admission.accepts(&request.request.path) {
+    if request.save.is_none() || SessionEnvironment::is_test() || refused.is_some() {
         return;
+    }
+    if stores
+        .iter()
+        .any(|(store, state)| store.0 == request.request.path && state.phase != Phase::Ready)
+    {
+        return;
+    }
+    for (store, failure) in &failures {
+        if store.0 == request.request.path && failure.backup.is_none() {
+            tracing::warn!(
+                "Workspace save blocked until the failed restore can be backed up: {:?}",
+                store.0
+            );
+            return;
+        }
     }
     for (entity, target, orphan, mut write) in &mut pending {
         if write.path != request.request.path {

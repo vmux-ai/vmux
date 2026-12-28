@@ -5,7 +5,7 @@ pub use host::{
     AgentSpaceDelete, AgentSpaceRename, ExpandedProjectDirs, LastActiveSpace, PendingProject,
     RepositoryNeedsWorktree, SpaceAttachRequest, SpaceCreateRequest, SpaceDeleteRequest,
     SpaceOfflineModeRequest, SpaceOpenPageRequest, SpacePlugin, SpaceProjectProjectionPlugin,
-    SpaceProjects, SpaceRenameRequest, SpaceToolPlugin, Spaces, WorkspaceCwd,
+    SpaceRenameRequest, SpaceToolPlugin, Spaces, WorkspaceCwd,
 };
 #[cfg(feature = "host")]
 pub use settings::{
@@ -13,9 +13,9 @@ pub use settings::{
     KnownProject, KnownProjectCheckout, KnownProjectId, KnownProjectLabel, KnownProjectOrder,
     KnownProjectPath, RememberSpaceProject, RenameKnownProject, SpaceActiveProject,
     SpaceBindingCheckout, SpaceBindingOrder, SpaceBindingProject, SpaceBindingTarget, SpaceConfig,
-    SpaceConfigRead, SpaceKey, SpaceOverrides, SpaceProject, SpaceProjectBinding,
-    SpaceProjectRecord, SpaceSetting, SpaceSettingKey, SpaceSettings, SpaceSettingsPolicyPlugin,
-    SpaceSettingsPolicySet, SpaceStartupUrl, StartupDir,
+    SpaceKey, SpaceOverrides, SpaceProject, SpaceProjectBinding, SpaceProjectRecord, SpaceSetting,
+    SpaceSettingKey, SpaceSettingsPolicyPlugin, SpaceSettingsPolicySet, SpaceStartupUrl,
+    StartupDir,
 };
 pub use vmux_api::space as event;
 

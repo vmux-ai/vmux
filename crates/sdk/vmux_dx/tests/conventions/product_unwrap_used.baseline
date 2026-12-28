@@ -88,7 +88,6 @@ crates/product/feature/vmux_simulator/src/host/attachment.rs|1
 crates/product/feature/vmux_simulator/src/host/core_simulator.rs|1
 crates/product/feature/vmux_simulator/src/host/media_tools.rs|5
 crates/product/feature/vmux_space/src/host/project.rs|1
-crates/product/feature/vmux_space/src/host/store/commit.rs|3
 crates/product/feature/vmux_space/src/host/store/persistence.rs|1
 crates/product/feature/vmux_space/src/host/store/recovery.rs|1
 crates/product/feature/vmux_space/src/host/store/snapshot.rs|2

@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, HashMap};
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
+#[cfg(test)]
 use vmux_contract::event::{ProjectRow, ProjectRowKind};
 use vmux_feature::settings::SettingsSaveRequest;
 
@@ -26,7 +26,6 @@ impl Plugin for SpaceSettingsPolicyPlugin {
                     apply_rename_known_project,
                     apply_associate_known_project,
                     sync_entities,
-                    verify_index,
                 )
                     .chain()
                     .in_set(SpaceSettingsPolicySet),
@@ -112,152 +111,6 @@ pub struct RenameKnownProject {
 pub struct AssociateKnownProject {
     pub path: String,
     pub id: String,
-}
-
-#[derive(SystemParam)]
-pub struct SpaceSettings<'w, 's> {
-    spaces: Query<
-        'w,
-        's,
-        (
-            Entity,
-            &'static SpaceSettingKey,
-            &'static SpaceStartupUrl,
-            &'static SpaceActiveProject,
-        ),
-        With<SpaceSetting>,
-    >,
-    projects: Query<
-        'w,
-        's,
-        (
-            Entity,
-            &'static KnownProjectId,
-            &'static KnownProjectPath,
-            &'static KnownProjectCheckout,
-            &'static KnownProjectLabel,
-            &'static KnownProjectOrder,
-        ),
-        With<KnownProject>,
-    >,
-    bindings: Query<
-        'w,
-        's,
-        (
-            &'static SpaceBindingTarget,
-            &'static SpaceBindingProject,
-            &'static SpaceBindingCheckout,
-            &'static SpaceBindingOrder,
-        ),
-        With<SpaceProjectBinding>,
-    >,
-}
-
-impl SpaceSettings<'_, '_> {
-    pub fn space_count(&self) -> usize {
-        self.spaces.iter().count()
-    }
-
-    pub fn space_entity(&self, space_id: &str) -> Option<Entity> {
-        let target = SpaceKey(space_id.to_string()).normalized();
-        self.spaces
-            .iter()
-            .find(|(_, key, _, _)| {
-                key.0 == space_id || SpaceKey(key.0.clone()).normalized() == target
-            })
-            .map(|(entity, _, _, _)| entity)
-    }
-
-    pub fn startup_url(&self, space_id: &str) -> Option<&str> {
-        let (_, _, url, _) = self.spaces.get(self.space_entity(space_id)?).ok()?;
-        url.0.as_deref().map(str::trim).filter(|s| !s.is_empty())
-    }
-
-    pub fn active_dir(&self, space_id: &str) -> Option<String> {
-        let space = self.space_entity(space_id)?;
-        let (_, _, _, active) = self.spaces.get(space).ok()?;
-        let rows = self.bound_projects(space);
-        active
-            .0
-            .as_deref()
-            .filter(|a| rows.iter().any(|(_, in_use, _, _)| in_use == a))
-            .map(str::to_string)
-            .or_else(|| rows.first().map(|(_, in_use, _, _)| in_use.clone()))
-    }
-
-    pub fn project_rows(&self, space_id: &str) -> Vec<ProjectRow> {
-        let mut rows = Vec::new();
-        if let Some(space) = self.space_entity(space_id) {
-            let active = self.active_dir(space_id);
-            for (_, in_use, project, checkout) in self.bound_projects(space) {
-                if rows.iter().any(|row: &ProjectRow| row.path == in_use) {
-                    continue;
-                }
-                rows.push(ProjectRow {
-                    is_active: active.as_deref() == Some(in_use.as_str()),
-                    is_worktree: checkout.is_some(),
-                    missing: !std::path::Path::new(&in_use).is_dir(),
-                    path: in_use,
-                    identity: project.identity().to_string(),
-                    label: project.display_label().to_string(),
-                    display_path: project.path,
-                    depth: 0,
-                    branch: String::new(),
-                    kind: ProjectRowKind::Project,
-                    expanded: false,
-                });
-            }
-        }
-        let mut known: Vec<_> = self.projects.iter().collect();
-        known.sort_by_key(|(_, _, _, _, _, order)| order.0);
-        for (_, id, path, checkout, label, _) in known {
-            let project = SpaceProject::from_parts(
-                id.0.clone(),
-                path.0.clone(),
-                checkout.0.clone(),
-                label.0.clone(),
-            );
-            let in_use = project.in_use().to_string();
-            if rows.iter().any(|row| row.path == in_use) {
-                continue;
-            }
-            rows.push(ProjectRow {
-                is_active: false,
-                is_worktree: project.checkout.is_some(),
-                missing: !std::path::Path::new(&in_use).is_dir(),
-                path: in_use,
-                identity: project.identity().to_string(),
-                label: project.display_label().to_string(),
-                display_path: project.path,
-                depth: 0,
-                branch: String::new(),
-                kind: ProjectRowKind::Project,
-                expanded: false,
-            });
-        }
-        rows
-    }
-
-    fn bound_projects(&self, space: Entity) -> Vec<(usize, String, SpaceProject, Option<String>)> {
-        let mut items = Vec::new();
-        for (_, project_ref, checkout, order) in
-            self.bindings.iter().filter(|(t, _, _, _)| t.0 == space)
-        {
-            let Ok((_, id, path, _, label, _)) = self.projects.get(project_ref.0) else {
-                continue;
-            };
-            let project = SpaceProject::from_parts(
-                id.0.clone(),
-                path.0.clone(),
-                checkout.0.clone(),
-                label.0.clone(),
-            );
-            let in_use = project.in_use().to_string();
-            items.push((order.0, in_use, project, checkout.0.clone()));
-        }
-        items.sort_by_key(|(order, _, _, _)| *order);
-        items
-    }
 }
 
 fn remember_project(
@@ -494,15 +347,10 @@ fn sync_entities(
     }
 }
 
-fn verify_index(spaces: SpaceSettings) {
-    let _ = spaces.space_count();
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use bevy_ecs::message::Messages;
-    use bevy_ecs::system::RunSystemOnce;
 
     struct PolicyFixture {
         app: App,
@@ -525,20 +373,137 @@ mod tests {
                 .count()
         }
 
+        fn space_entity(&mut self, space_id: &str) -> Option<Entity> {
+            let target = SpaceKey(space_id.to_string()).normalized();
+            let world = self.app.world_mut();
+            world
+                .query_filtered::<(Entity, &SpaceSettingKey), With<SpaceSetting>>()
+                .iter(world)
+                .find(|(_, key)| {
+                    key.0 == space_id || SpaceKey(key.0.clone()).normalized() == target
+                })
+                .map(|(entity, _)| entity)
+        }
+
+        fn bound_projects(
+            &mut self,
+            space: Entity,
+        ) -> Vec<(usize, String, SpaceProject, Option<String>)> {
+            let world = self.app.world_mut();
+            let bindings: Vec<(Entity, Option<String>, usize)> = world
+                .query_filtered::<(
+                    &SpaceBindingTarget,
+                    &SpaceBindingProject,
+                    &SpaceBindingCheckout,
+                    &SpaceBindingOrder,
+                ), With<SpaceProjectBinding>>()
+                .iter(world)
+                .filter(|(target, _, _, _)| target.0 == space)
+                .map(|(_, project_ref, checkout, order)| {
+                    (project_ref.0, checkout.0.clone(), order.0)
+                })
+                .collect();
+            let mut items = Vec::new();
+            for (project_entity, checkout, order) in bindings {
+                let Some(id) = world.get::<KnownProjectId>(project_entity) else {
+                    continue;
+                };
+                let Some(path) = world.get::<KnownProjectPath>(project_entity) else {
+                    continue;
+                };
+                let Some(label) = world.get::<KnownProjectLabel>(project_entity) else {
+                    continue;
+                };
+                let project = SpaceProject::from_parts(
+                    id.0.clone(),
+                    path.0.clone(),
+                    checkout.clone(),
+                    label.0.clone(),
+                );
+                let in_use = project.in_use().to_string();
+                items.push((order, in_use, project, checkout));
+            }
+            items.sort_by_key(|(order, _, _, _)| *order);
+            items
+        }
+
         fn rows(&mut self, space_id: &str) -> Vec<ProjectRow> {
-            let space_id = space_id.to_string();
-            self.app
-                .world_mut()
-                .run_system_once(move |spaces: SpaceSettings| spaces.project_rows(&space_id))
-                .unwrap()
+            let mut rows = Vec::new();
+            if let Some(space) = self.space_entity(space_id) {
+                let active = self.active_dir(space_id);
+                for (_, in_use, project, checkout) in self.bound_projects(space) {
+                    if rows.iter().any(|row: &ProjectRow| row.path == in_use) {
+                        continue;
+                    }
+                    rows.push(ProjectRow {
+                        is_active: active.as_deref() == Some(in_use.as_str()),
+                        is_worktree: checkout.is_some(),
+                        missing: !std::path::Path::new(&in_use).is_dir(),
+                        path: in_use,
+                        identity: project.identity().to_string(),
+                        label: project.display_label().to_string(),
+                        display_path: project.path,
+                        depth: 0,
+                        branch: String::new(),
+                        kind: ProjectRowKind::Project,
+                        expanded: false,
+                    });
+                }
+            }
+            let world = self.app.world_mut();
+            let mut known: Vec<(usize, SpaceProject)> = world
+                .query_filtered::<(
+                    &KnownProjectId,
+                    &KnownProjectPath,
+                    &KnownProjectCheckout,
+                    &KnownProjectLabel,
+                    &KnownProjectOrder,
+                ), With<KnownProject>>()
+                .iter(world)
+                .map(|(id, path, checkout, label, order)| {
+                    (
+                        order.0,
+                        SpaceProject::from_parts(
+                            id.0.clone(),
+                            path.0.clone(),
+                            checkout.0.clone(),
+                            label.0.clone(),
+                        ),
+                    )
+                })
+                .collect();
+            known.sort_by_key(|(order, _)| *order);
+            for (_, project) in known {
+                let in_use = project.in_use().to_string();
+                if rows.iter().any(|row| row.path == in_use) {
+                    continue;
+                }
+                rows.push(ProjectRow {
+                    is_active: false,
+                    is_worktree: project.checkout.is_some(),
+                    missing: !std::path::Path::new(&in_use).is_dir(),
+                    path: in_use,
+                    identity: project.identity().to_string(),
+                    label: project.display_label().to_string(),
+                    display_path: project.path,
+                    depth: 0,
+                    branch: String::new(),
+                    kind: ProjectRowKind::Project,
+                    expanded: false,
+                });
+            }
+            rows
         }
 
         fn active_dir(&mut self, space_id: &str) -> Option<String> {
-            let space_id = space_id.to_string();
-            self.app
-                .world_mut()
-                .run_system_once(move |spaces: SpaceSettings| spaces.active_dir(&space_id))
-                .unwrap()
+            let space = self.space_entity(space_id)?;
+            let active = self.app.world().get::<SpaceActiveProject>(space)?.0.clone();
+            let rows = self.bound_projects(space);
+            active
+                .as_deref()
+                .filter(|a| rows.iter().any(|(_, in_use, _, _)| in_use == a))
+                .map(str::to_string)
+                .or_else(|| rows.first().map(|(_, in_use, _, _)| in_use.clone()))
         }
     }
 

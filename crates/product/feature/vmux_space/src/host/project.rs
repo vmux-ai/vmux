@@ -1,15 +1,24 @@
-use crate::settings::{SpaceConfig, SpaceKey, SpaceOverrides, SpaceProject};
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
+use bevy_ecs::schedule::ApplyDeferred;
 use vmux_contract::event::{ProjectRow, ProjectRowKind};
-use vmux_contract::layout::space::{FocusedSpace, Space, SpaceHierarchy, SpaceId};
+use vmux_contract::layout::space::{Space, SpaceId};
+use vmux_contract::space::SpaceSelectorProjects;
 use vmux_contract::store::WorkspaceStoredPlugin;
+use vmux_git::Runtime;
+use vmux_path::{DisplayPath, PathIdentity};
+use vmux_profile::{ProjectsRootFilter, ProjectsRootQuery};
+use vmux_project::{Registrations, Snapshot};
 
 use super::project_projection::SpaceProjectProjectionPlugin;
+use crate::settings::{SpaceConfig, SpaceKey, SpaceOverrides, SpaceProject};
 use catalog::ProjectCatalogPlugin;
-use discovery::{ProjectDiscoveryPlugin, ProjectRepositoryFact, RepositoryRoots};
+use discovery::{ProjectDiscoveryPlugin, ProjectRepositoryFact, ProjectScanSet, RepositoryRoots};
 pub use outline::ExpandedProjectDirs;
-use outline::ProjectOutlinePlugin;
+use outline::{ProjectOutline, ProjectOutlinePlugin};
 
 mod catalog;
 mod discovery;
@@ -21,9 +30,12 @@ const PROJECTS_ROOT: &str = "vmux://projects/";
 
 pub struct SpaceProjectPlugin;
 
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(super) struct ProjectCatalogSet;
+
 impl Plugin for SpaceProjectPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<vmux_git::Runtime>()
+        app.init_resource::<Runtime>()
             .add_plugins((
                 WorkspaceStoredPlugin::<ExpandedProjectDirs>::default(),
                 SpaceProjectProjectionPlugin,
@@ -31,83 +43,33 @@ impl Plugin for SpaceProjectPlugin {
                 ProjectOutlinePlugin,
                 ProjectDiscoveryPlugin,
             ))
-            .add_systems(Update, sync_selector_projects);
+            .add_systems(
+                Update,
+                (sync_catalog, ApplyDeferred, sync_layout)
+                    .chain()
+                    .after(ProjectScanSet)
+                    .in_set(ProjectCatalogSet),
+            );
     }
 }
 
-fn sync_selector_projects(
-    spaces: Query<(Entity, Option<&vmux_contract::space::SpaceSelectorProjects>), With<Space>>,
-    space_projects: SpaceProjects,
-    mut commands: Commands,
-) {
-    for (entity, existing) in &spaces {
-        let rows = space_projects.selector_rows(entity);
-        if existing.is_some_and(|current| current.0 == rows) {
-            continue;
-        }
-        commands
-            .entity(entity)
-            .insert(vmux_contract::space::SpaceSelectorProjects(rows));
-    }
+#[derive(Component, Default, Clone, Debug, PartialEq, Eq)]
+struct SpaceBaseProjects(Vec<ProjectRow>);
+
+#[derive(Component, Default, Clone, Debug, PartialEq, Eq)]
+pub(super) struct SpaceProjectCatalog {
+    pub(super) selector: Vec<ProjectRow>,
+    pub(super) repositories: Vec<ProjectRow>,
 }
 
-#[derive(bevy_ecs::system::SystemParam)]
-pub struct SpaceProjects<'w, 's> {
-    settings: Query<'w, 's, &'static SpaceConfig>,
-    active_space: FocusedSpace<'w, 's>,
-    hierarchy: SpaceHierarchy<'w, 's>,
-    space_ids: Query<'w, 's, &'static SpaceId>,
-    expanded: Query<'w, 's, &'static ExpandedProjectDirs, With<Space>>,
-    repository_facts: Query<'w, 's, &'static ProjectRepositoryFact>,
-    project_roots: Query<'w, 's, vmux_profile::ProjectsRootQuery, vmux_profile::ProjectsRootFilter>,
-    registrations: vmux_project::Registrations<'w, 's>,
-}
+#[derive(Component, Default, Clone, Debug, PartialEq, Eq)]
+pub(super) struct SpaceLayoutProjects(pub(super) Vec<ProjectRow>);
 
-impl SpaceProjects<'_, '_> {
-    pub fn rows(&self, entity: Entity) -> Vec<ProjectRow> {
-        let Some(space) = self.hierarchy.get(entity) else {
-            return self.active_rows();
-        };
-        let Ok(space_id) = self.space_ids.get(space) else {
-            return self.active_rows();
-        };
-        self.rows_of(&space_id.0, Some(space))
-    }
-
-    pub fn active_rows(&self) -> Vec<ProjectRow> {
-        match (self.active_space.entity(), self.active_space.id()) {
-            (Some(space), Some(space_id)) => self.rows_of(space_id, Some(space)),
-            _ => Vec::new(),
-        }
-    }
-
-    pub fn active_space_id(&self) -> Option<&str> {
-        self.active_space.id()
-    }
-
-    pub fn active_projects(&self) -> Vec<ProjectRow> {
-        self.active_space
-            .id()
-            .map_or_else(Vec::new, |space_id| self.projects_of(space_id))
-    }
-
-    fn observed_repositories(&self) -> RepositoryRoots {
-        let mut roots = std::collections::BTreeMap::new();
-        for fact in &self.repository_facts {
-            if let Some(checkout) = &fact.checkout {
-                roots.insert(fact.source.to_string_lossy().into_owned(), checkout.clone());
-            }
-        }
-        roots
-    }
-
-    fn project_candidates(
-        rows: &[ProjectRow],
-        scan: &RepositoryRoots,
-    ) -> Vec<(Option<std::path::PathBuf>, ProjectRow)> {
-        let mut candidates = Vec::new();
+impl From<(&[ProjectRow], &RepositoryRoots)> for SpaceProjectCatalog {
+    fn from((rows, scan): (&[ProjectRow], &RepositoryRoots)) -> Self {
+        let mut candidates = Vec::<(Option<PathBuf>, ProjectRow)>::new();
         for row in rows {
-            let path = std::path::Path::new(&row.path);
+            let path = Path::new(&row.path);
             if row.depth != 0
                 || row.kind != ProjectRowKind::Project
                 || row.missing
@@ -131,30 +93,22 @@ impl SpaceProjects<'_, '_> {
                 }
                 projected.path = checkout.to_string_lossy().into_owned();
             } else {
-                projected.path = vmux_path::PathIdentity::resolve(&row.path)
+                projected.path = PathIdentity::resolve(&row.path)
                     .as_path()
                     .to_string_lossy()
                     .into_owned();
             }
-            projected.display_path = vmux_path::DisplayPath::project(identity);
+            projected.display_path = DisplayPath::project(identity);
             projected.is_worktree = checkout != identity;
             candidates.push((Some(identity.clone()), projected));
         }
-        candidates
-    }
-
-    fn project_catalog(
-        rows: &[ProjectRow],
-        scan: &RepositoryRoots,
-    ) -> (Vec<ProjectRow>, Vec<ProjectRow>) {
-        let candidates = Self::project_candidates(rows, scan);
-        let mut projected = Vec::<(Option<std::path::PathBuf>, ProjectRow)>::new();
+        let mut projected = Vec::<(Option<PathBuf>, ProjectRow)>::new();
         for (identity, row) in &candidates {
             if !row.identity.starts_with(PROJECTS_ROOT)
                 && identity.as_ref().is_some_and(|identity| {
                     candidates.iter().any(|(other, _)| {
                         other.as_ref().is_some_and(|other| {
-                            identity != other && std::path::Path::new(&row.path).starts_with(other)
+                            identity != other && Path::new(&row.path).starts_with(other)
                         })
                     })
                 })
@@ -180,44 +134,55 @@ impl SpaceProjects<'_, '_> {
             }
             projected.push((identity.clone(), row.clone()));
         }
-        let mut out_rows = Vec::new();
+        let mut selector = Vec::new();
         let mut repositories = Vec::new();
         for (identity, row) in projected {
             if identity.is_some() {
                 repositories.push(row.clone());
             }
-            out_rows.push(row);
+            selector.push(row);
         }
-        (out_rows, repositories)
+        Self {
+            selector,
+            repositories,
+        }
     }
+}
 
-    fn expand_layout_rows(roots: &[ProjectRow], source: &[ProjectRow]) -> Vec<ProjectRow> {
+impl From<(&[ProjectRow], &[ProjectRow])> for SpaceLayoutProjects {
+    fn from((roots, source): (&[ProjectRow], &[ProjectRow])) -> Self {
         if roots.is_empty() {
             let Some(index) = source
                 .iter()
                 .position(|row| row.depth == 0 && row.is_active)
             else {
-                return Vec::new();
+                return Self(Vec::new());
             };
-            return source
-                .iter()
-                .skip(index)
-                .take_while(|row| row.depth > 0 || row.is_active)
-                .cloned()
-                .collect();
+            return Self(
+                source
+                    .iter()
+                    .skip(index)
+                    .take_while(|row| row.depth > 0 || row.is_active)
+                    .cloned()
+                    .collect(),
+            );
         }
         let mut rows = Vec::new();
         for root in roots {
-            rows.push(root.clone());
+            let root_path = PathIdentity::resolve(&root.path);
+            let Some(index) = source
+                .iter()
+                .position(|row| row.depth == 0 && PathIdentity::resolve(&row.path) == root_path)
+            else {
+                rows.push(root.clone());
+                continue;
+            };
+            let mut root_row = root.clone();
+            root_row.expanded = source[index].expanded;
+            rows.push(root_row);
             if !root.is_active {
                 continue;
             }
-            let root_path = vmux_path::PathIdentity::resolve(&root.path);
-            let Some(index) = source.iter().position(|row| {
-                row.depth == 0 && vmux_path::PathIdentity::resolve(&row.path) == root_path
-            }) else {
-                continue;
-            };
             rows.extend(
                 source
                     .iter()
@@ -226,60 +191,91 @@ impl SpaceProjects<'_, '_> {
                     .cloned(),
             );
         }
-        rows
+        Self(rows)
     }
+}
 
-    pub fn active_selector_rows(&self) -> Vec<ProjectRow> {
-        Self::project_catalog(&self.active_projects(), &self.observed_repositories()).0
-    }
-
-    pub fn active_repository_rows(&self) -> Vec<ProjectRow> {
-        Self::project_catalog(&self.active_projects(), &self.observed_repositories()).1
-    }
-
-    pub fn selector_rows(&self, entity: Entity) -> Vec<ProjectRow> {
-        let source = match self
-            .hierarchy
-            .get(entity)
-            .and_then(|space| self.space_ids.get(space).ok())
-        {
-            Some(space_id) => self.projects_of(&space_id.0),
-            None => self.active_projects(),
-        };
-        Self::project_catalog(&source, &self.observed_repositories()).0
-    }
-
-    pub fn layout_rows(&self) -> Vec<ProjectRow> {
-        Self::expand_layout_rows(&self.active_selector_rows(), &self.active_rows())
-    }
-
-    fn projects_of(&self, space_id: &str) -> Vec<ProjectRow> {
-        let Some(root) = self.project_roots.single().ok().and_then(|p| p.path().ok()) else {
-            return Vec::new();
-        };
-        if self.registrations.ready(root) != Ok(true) {
-            return Vec::new();
+fn sync_catalog(
+    spaces: Query<
+        (
+            Entity,
+            &SpaceId,
+            Option<&SpaceBaseProjects>,
+            Option<&SpaceSelectorProjects>,
+            Option<&SpaceProjectCatalog>,
+        ),
+        With<Space>,
+    >,
+    settings: Query<&SpaceConfig>,
+    repository_facts: Query<&ProjectRepositoryFact>,
+    project_roots: Query<ProjectsRootQuery, ProjectsRootFilter>,
+    registrations: Registrations,
+    mut commands: Commands,
+) {
+    let root = project_roots.single().ok().and_then(|p| p.path().ok());
+    let ready_root = root.filter(|root| registrations.ready(root) == Ok(true));
+    let mut observed = BTreeMap::new();
+    for fact in &repository_facts {
+        if let Some(checkout) = &fact.checkout {
+            observed.insert(fact.source.to_string_lossy().into_owned(), checkout.clone());
         }
-        let snapshot = self.registrations.snapshot(root);
-        let cfg = self.settings.iter().next();
-        let space = cfg.and_then(|s| SpaceKey(space_id.to_string()).find_in(&s.spaces));
-        let active = space.and_then(SpaceOverrides::active_dir);
-        let known = active
-            .zip(cfg)
-            .and_then(|(d, s)| SpaceProject::find_in(&s.spaces, &s.projects, d));
-        SpaceProjectFilter::from_space(space, &snapshot).build_rows(snapshot, active, known)
     }
+    let cfg = settings.iter().next();
+    for (entity, space_id, current_base, current_selector, current_catalog) in &spaces {
+        let base_rows = match ready_root {
+            Some(root) => {
+                let snapshot = registrations.snapshot(root);
+                let space = cfg.and_then(|s| SpaceKey(space_id.0.clone()).find_in(&s.spaces));
+                let active = space.and_then(SpaceOverrides::active_dir);
+                let known = active
+                    .zip(cfg)
+                    .and_then(|(d, s)| SpaceProject::find_in(&s.spaces, &s.projects, d));
+                SpaceProjectFilter::from_space(space, &snapshot).build_rows(snapshot, active, known)
+            }
+            None => Vec::new(),
+        };
+        let catalog = SpaceProjectCatalog::from((base_rows.as_slice(), &observed));
+        if !current_base.is_some_and(|current| current.0 == base_rows) {
+            commands.entity(entity).insert(SpaceBaseProjects(base_rows));
+        }
+        if !current_selector.is_some_and(|current| current.0 == catalog.selector) {
+            commands
+                .entity(entity)
+                .insert(SpaceSelectorProjects(catalog.selector.clone()));
+        }
+        if !current_catalog.is_some_and(|current| current == &catalog) {
+            commands.entity(entity).insert(catalog);
+        }
+    }
+}
 
-    fn rows_of(&self, space_id: &str, space: Option<Entity>) -> Vec<ProjectRow> {
-        outline::ProjectOutline(space.and_then(|s| self.expanded.get(s).ok()))
-            .expand_rows(self.projects_of(space_id))
+fn sync_layout(
+    spaces: Query<
+        (
+            Entity,
+            &SpaceBaseProjects,
+            &SpaceProjectCatalog,
+            Option<&ExpandedProjectDirs>,
+            Option<&SpaceLayoutProjects>,
+        ),
+        With<Space>,
+    >,
+    mut commands: Commands,
+) {
+    for (entity, base, catalog, expanded, current_layout) in &spaces {
+        let expanded_rows = ProjectOutline(expanded).expand_rows(base.0.clone());
+        let layout =
+            SpaceLayoutProjects::from((catalog.selector.as_slice(), expanded_rows.as_slice()));
+        if !current_layout.is_some_and(|current| current == &layout) {
+            commands.entity(entity).insert(layout);
+        }
     }
 }
 
 struct SpaceProjectFilter<'a>(Option<&'a [SpaceProject]>);
 
 impl<'a> SpaceProjectFilter<'a> {
-    fn from_space(space: Option<&'a SpaceOverrides>, snapshot: &vmux_project::Snapshot) -> Self {
+    fn from_space(space: Option<&'a SpaceOverrides>, snapshot: &Snapshot) -> Self {
         let projects = space
             .map(|s| s.projects.as_slice())
             .filter(|p| !p.is_empty())
@@ -291,16 +287,16 @@ impl<'a> SpaceProjectFilter<'a> {
         Self(projects)
     }
 
-    fn matches(projects: &[SpaceProject], id: &str, directory: &std::path::Path) -> bool {
-        let resolved_dir = vmux_path::PathIdentity::resolve(directory);
+    fn matches(projects: &[SpaceProject], id: &str, directory: &Path) -> bool {
+        let resolved_dir = PathIdentity::resolve(directory);
         projects.iter().any(|project| {
             (!project.id.is_empty() && project.id == id)
-                || std::path::Path::new(&project.path) == directory
-                || vmux_path::PathIdentity::resolve(&project.path) == resolved_dir
+                || Path::new(&project.path) == directory
+                || PathIdentity::resolve(&project.path) == resolved_dir
         })
     }
 
-    fn allows(&self, id: &str, directory: &std::path::Path) -> bool {
+    fn allows(&self, id: &str, directory: &Path) -> bool {
         let Some(projects) = self.0 else {
             return true;
         };
@@ -309,20 +305,19 @@ impl<'a> SpaceProjectFilter<'a> {
 
     fn build_rows(
         &self,
-        snapshot: vmux_project::Snapshot,
+        snapshot: Snapshot,
         active: Option<&str>,
         known: Option<&SpaceProject>,
     ) -> Vec<ProjectRow> {
         let mut selected = None;
         if let Some(active) = active {
-            let path = std::path::Path::new(active);
+            let path = Path::new(active);
             for (id, record) in &snapshot.projects {
                 if !self.allows(id, &record.directory) {
                     continue;
                 }
                 if path.starts_with(&record.directory)
-                    || known
-                        .is_some_and(|known| std::path::Path::new(&known.path) == record.directory)
+                    || known.is_some_and(|known| Path::new(&known.path) == record.directory)
                 {
                     let depth = record.directory.components().count();
                     if selected
@@ -353,7 +348,7 @@ impl<'a> SpaceProjectFilter<'a> {
                 label: record.name,
                 display_path: record
                     .repository
-                    .unwrap_or_else(|| vmux_path::DisplayPath::project(&record.directory)),
+                    .unwrap_or_else(|| DisplayPath::project(&record.directory)),
                 is_active,
                 kind: ProjectRowKind::Project,
                 ..Default::default()

@@ -1,10 +1,9 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_contract::layout::space::{Space, SpaceId};
-use vmux_contract::layout::window::Main;
+use vmux_contract::layout::window::{FocusedWindow, Main, WindowHierarchy};
 use vmux_ecs::{Active, DomainSet, Order, PipelinePlugin, UiEvent};
 
-use super::SpaceWindow;
 use crate::event::SpaceAttachRequest;
 
 pub(super) struct SpaceNavigationPlugin;
@@ -94,16 +93,20 @@ fn track_last_active(
 
 fn select_last(
     mut reader: PopulatedMessageReader<SpaceLastRequest>,
-    space_window: SpaceWindow,
-    histories: Query<&LastActiveSpace, With<Main>>,
+    focused: FocusedWindow,
+    hierarchy: WindowHierarchy,
+    histories: Query<(Entity, Option<&LastActiveSpace>), With<Main>>,
     spaces: Query<(&SpaceId, Has<Active>, &ChildOf), With<Space>>,
     mut commands: Commands,
 ) {
     for _ in reader.read() {
-        let Some((_, main)) = space_window.focused() else {
+        let Some(window) = focused.entity() else {
             continue;
         };
-        let Ok(history) = histories.get(main) else {
+        let Some((main, Some(history))) = histories
+            .iter()
+            .find(|(main, _)| hierarchy.get(*main) == Some(window))
+        else {
             continue;
         };
         let Some(previous) = history.previous.as_deref() else {
@@ -131,7 +134,9 @@ fn select_last(
 fn cycle(
     mut prev_reader: MessageReader<SpaceCyclePrevRequest>,
     mut next_reader: MessageReader<SpaceCycleNextRequest>,
-    space_window: SpaceWindow,
+    mains: Query<Entity, With<Main>>,
+    focused: FocusedWindow,
+    hierarchy: WindowHierarchy,
     spaces: Query<(&SpaceId, Has<Active>, Option<&Order>, &ChildOf), With<Space>>,
     mut commands: Commands,
 ) {
@@ -140,7 +145,13 @@ fn cycle(
     if prev_count == 0 && next_count == 0 {
         return;
     }
-    let Some((_, main)) = space_window.focused() else {
+    let Some(window) = focused.entity() else {
+        return;
+    };
+    let Some(main) = mains
+        .iter()
+        .find(|main| hierarchy.get(*main) == Some(window))
+    else {
         return;
     };
     let mut ordered = spaces

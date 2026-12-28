@@ -193,35 +193,6 @@ struct BranchIntent {
 #[component(storage = "SparseSet")]
 struct WorkspaceOutcome(AgentCommandResult);
 
-#[derive(bevy_ecs::system::SystemParam)]
-struct Actors<'w, 's> {
-    terms: Query<'w, 's, (Entity, &'static ProcessId, &'static ChildOf)>,
-    parents: Query<'w, 's, &'static ChildOf>,
-    tabs: Query<'w, 's, Entity, With<vmux_contract::layout::tab::Tab>>,
-}
-
-impl Actors<'_, '_> {
-    fn resolve(&self, anchor: ProcessId) -> Result<(Entity, Entity), String> {
-        for (agent, process, parent) in &self.terms {
-            if *process != anchor {
-                continue;
-            }
-            let mut current = parent.parent();
-            loop {
-                if self.tabs.contains(current) {
-                    return Ok((agent, current));
-                }
-                current = self
-                    .parents
-                    .get(current)
-                    .map_err(|_| "no tab for agent".to_string())?
-                    .parent();
-            }
-        }
-        Err("agent pane not found".into())
-    }
-}
-
 fn accept(
     mut requests: PopulatedMessageReader<AgentRequestAvailable>,
     pending: Query<&PendingAgentInput>,

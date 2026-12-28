@@ -1,18 +1,17 @@
 #[cfg(test)]
 use bevy_app::prelude::App;
 use bevy_window::Window;
-use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, mpsc};
 
 use bevy_ecs::lifecycle::HookContext;
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::{Command, SystemParam};
+use bevy_ecs::system::Command;
 use bevy_ecs::world::DeferredWorld;
 use bevy_tasks::IoTaskPool;
 use bevy_window::PrimaryWindow;
 use bevy_world_serialization::{DynamicWorld, DynamicWorldBuilder, WorldFilter};
-use vmux_contract::layout::window::WindowHierarchy;
+use vmux_contract::layout::window::WindowHost;
 #[cfg(test)]
 use vmux_contract::store::WorkspaceStored;
 use vmux_contract::store::{WorkspaceSaveRequest, WorkspaceStore};
@@ -27,33 +26,6 @@ use super::persistence::{Captured, DirectCompleted, Orphaned};
 use super::persistence::{ImmediateSave, WorkspacePersistencePlugin};
 use super::schema::STORE_SCHEMA_VERSION;
 use crate::platform::WrittenStoreFile;
-
-#[derive(SystemParam)]
-pub(super) struct SpaceSaveEntities<'w, 's> {
-    saved: Query<'w, 's, Entity, With<Save>>,
-    hierarchy: WindowHierarchy<'w, 's>,
-    windows: Query<'w, 's, (), With<Window>>,
-    primary_window: Query<'w, 's, Entity, With<PrimaryWindow>>,
-}
-
-impl SpaceSaveEntities<'_, '_> {
-    pub(super) fn excluded(&self) -> Vec<Entity> {
-        let Ok(primary_window) = self.primary_window.single() else {
-            return Vec::new();
-        };
-        self.saved
-            .iter()
-            .filter(|entity| {
-                if self.windows.contains(*entity) {
-                    return *entity != primary_window;
-                }
-                self.hierarchy
-                    .get(*entity)
-                    .is_some_and(|window| window != primary_window)
-            })
-            .collect()
-    }
-}
 
 fn preserve_pending(mut world: DeferredWorld, context: HookContext) {
     let target = world
@@ -90,7 +62,7 @@ pub(super) struct PendingWrite {
 }
 
 pub(super) struct WorkspaceSavePlan {
-    pub(super) excluded: HashSet<Entity>,
+    pub(super) exclude_secondary_windows: bool,
     pub(super) components: WorldFilter,
 }
 
@@ -102,16 +74,6 @@ pub(super) struct SnapshotWriter {
 }
 
 impl SnapshotWriter {
-    pub(super) fn snapshot(
-        excluded: impl IntoIterator<Item = Entity>,
-        components: WorldFilter,
-    ) -> WorkspaceSavePlan {
-        WorkspaceSavePlan {
-            excluded: excluded.into_iter().collect(),
-            components,
-        }
-    }
-
     pub(super) fn poll_pending_write(write: &mut PendingWrite) -> Option<Result<(), String>> {
         let result = write.result.as_mut()?.get_mut().unwrap().try_recv();
         match result {
@@ -171,11 +133,42 @@ impl Command for CaptureSnapshot {
     type Out = ();
 
     fn apply(self, world: &mut World) {
-        let entities: Vec<Entity> = world
+        let primary_window = self
+            .save
+            .exclude_secondary_windows
+            .then(|| {
+                world
+                    .query_filtered::<Entity, With<PrimaryWindow>>()
+                    .single(world)
+                    .ok()
+            })
+            .flatten();
+        let saved: Vec<Entity> = world
             .query_filtered::<Entity, With<Save>>()
             .iter(world)
-            .filter(|entity| !self.save.excluded.contains(entity))
             .collect();
+        let entities: Vec<Entity> = match primary_window {
+            Some(primary) => saved
+                .into_iter()
+                .filter(|&entity| {
+                    if world.get::<Window>(entity).is_some() {
+                        return entity == primary;
+                    }
+                    let mut current = entity;
+                    let window = loop {
+                        if let Some(host) = world.get::<WindowHost>(current) {
+                            break Some(host.0);
+                        }
+                        let Some(parent) = world.get::<ChildOf>(current) else {
+                            break None;
+                        };
+                        current = parent.parent();
+                    };
+                    !window.is_some_and(|window| window != primary)
+                })
+                .collect(),
+            None => saved,
+        };
         let registry = world.resource::<AppTypeRegistry>().clone();
         let filter = self.save.components;
         let snapshot = {
@@ -246,11 +239,42 @@ impl Command for SnapshotSave {
     type Out = ();
 
     fn apply(self, world: &mut World) {
-        let entities: Vec<Entity> = world
+        let primary_window = self
+            .save
+            .exclude_secondary_windows
+            .then(|| {
+                world
+                    .query_filtered::<Entity, With<PrimaryWindow>>()
+                    .single(world)
+                    .ok()
+            })
+            .flatten();
+        let saved: Vec<Entity> = world
             .query_filtered::<Entity, With<Save>>()
             .iter(world)
-            .filter(|entity| !self.save.excluded.contains(entity))
             .collect();
+        let entities: Vec<Entity> = match primary_window {
+            Some(primary) => saved
+                .into_iter()
+                .filter(|&entity| {
+                    if world.get::<Window>(entity).is_some() {
+                        return entity == primary;
+                    }
+                    let mut current = entity;
+                    let window = loop {
+                        if let Some(host) = world.get::<WindowHost>(current) {
+                            break Some(host.0);
+                        }
+                        let Some(parent) = world.get::<ChildOf>(current) else {
+                            break None;
+                        };
+                        current = parent.parent();
+                    };
+                    !window.is_some_and(|window| window != primary)
+                })
+                .collect(),
+            None => saved,
+        };
         let registry = world.resource::<AppTypeRegistry>().clone();
         let filter = self.save.components;
         let snapshot = {
@@ -283,7 +307,10 @@ pub(super) fn save_space_to_path(app: &mut App, path: PathBuf) {
         .allow::<ChildOf>()
         .allow::<Children>()
         .allow::<Name>();
-    let save = SnapshotWriter::snapshot(std::iter::empty(), components);
+    let save = WorkspaceSavePlan {
+        exclude_secondary_windows: false,
+        components,
+    };
     world.trigger(ImmediateSave {
         request: WorkspaceSaveRequest { path },
         save: Some(save),

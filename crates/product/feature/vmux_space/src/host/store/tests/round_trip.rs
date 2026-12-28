@@ -3,7 +3,7 @@ use bevy_math::{IVec2, Vec2};
 use bevy_window::Window;
 use std::path::PathBuf;
 
-use bevy_ecs::system::{Command, RunSystemOnce};
+use bevy_ecs::system::Command;
 use bevy_reflect::TypePath;
 use bevy_window::PrimaryWindow;
 use vmux_api::{BuiltinIcon, PageIcon};
@@ -18,8 +18,9 @@ use vmux_ecs::{CreatedAt, LastVisitedAt};
 use vmux_store::LoadWorldSnapshot;
 use vmux_test::{TestCorePlugins, TestTempDir};
 
+use super::super::commit::SnapshotCaptured;
 use super::super::schema::WorkspaceStoreSource;
-use super::super::snapshot::save_space_to_path;
+use super::super::snapshot::{CaptureSnapshot, WorkspaceSavePlan, save_space_to_path};
 use super::super::*;
 use super::{HomeEnvGuard, registry_app, store_body_with_key};
 
@@ -323,16 +324,40 @@ fn secondary_window_views_are_excluded_from_store() {
         .id();
     let global = app.world_mut().spawn(Save).id();
 
-    let excluded = app
-        .world_mut()
-        .run_system_once(|entities: SpaceSaveEntities| entities.excluded())
-        .unwrap();
+    #[derive(Resource, Default)]
+    struct CapturedEntities(Vec<Entity>);
 
-    assert!(excluded.contains(&secondary_window));
-    assert!(excluded.contains(&secondary_space));
-    assert!(!excluded.contains(&primary_window));
-    assert!(!excluded.contains(&primary_space));
-    assert!(!excluded.contains(&global));
+    app.init_resource::<CapturedEntities>().add_observer(
+        |captured: On<SnapshotCaptured>, mut out: ResMut<CapturedEntities>| {
+            if let Some(writer) = &captured.writer {
+                out.0 = writer.world.entities.iter().map(|e| e.entity).collect();
+            }
+        },
+    );
+    let components = WorkspaceStored::filter(&app.world().resource::<AppTypeRegistry>().read())
+        .allow::<Save>()
+        .allow::<ChildOf>()
+        .allow::<Children>()
+        .allow::<Name>();
+    CaptureSnapshot {
+        capture: Uuid("test-capture".into()),
+        target: EntityTarget::new(Entity::PLACEHOLDER),
+        revision: 1,
+        path: PathBuf::from("test.ron"),
+        save: WorkspaceSavePlan {
+            exclude_secondary_windows: true,
+            components,
+        },
+        commit: false,
+    }
+    .apply(app.world_mut());
+
+    let included = &app.world().resource::<CapturedEntities>().0;
+    assert!(!included.contains(&secondary_window));
+    assert!(!included.contains(&secondary_space));
+    assert!(included.contains(&primary_window));
+    assert!(included.contains(&primary_space));
+    assert!(included.contains(&global));
 }
 
 #[test]

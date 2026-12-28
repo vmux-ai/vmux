@@ -3,22 +3,27 @@ use bevy_ecs::prelude::*;
 use vmux_cef::prelude::Browsers;
 use vmux_ecs::UiIpcEventPlugin;
 
-use super::project::SpaceProjects;
 use super::{AgentChooseWorkspace, AgentChooseWorkspaceAtPath, AgentCreateWorktreeOnBranch};
 use vmux_api::protocol::{AgentPayload, AgentRequest, AgentRequestId};
 use vmux_api::service::ServiceMessageSet;
 use vmux_contract::agent::{AgentRequestInput, CommandOrigin};
 use vmux_contract::event::ProjectRow;
+use vmux_contract::layout::space::FocusedSpace;
 use vmux_contract::layout::tab::{Tab, TabWorkspace, TabWorktree};
 use vmux_contract::session::event::{
     ChatBranch, ChatBranchesRequest, ChatGoToBranch, ChatSelectWorkspace, ComposerContext,
 };
+use vmux_contract::session::state::ChatUiState;
 use vmux_contract::session::surface::{ChatBranchesProjection, ChatComposerContext, SessionView};
 use vmux_contract::session::{ApprovalCount, Route, Session, SessionId};
+use vmux_contract::space::SpaceSelectorProjects;
 #[cfg(test)]
 use vmux_ecs::IdentityIndexPlugin;
 use vmux_ecs::page::PageReady;
-use vmux_ecs::{Cwd, EntityTarget, IdentityIndex, IdentityIndexSet, KeyboardOwner, ProcessAnchor};
+use vmux_ecs::{
+    Cwd, EntityTarget, EntityTargetOps, IdentityIndex, IdentityIndexSet, KeyboardOwner,
+    PageMetadata, ProcessAnchor, UiState, UiStateWrite,
+};
 use vmux_git::worktree::RepoInfo;
 use vmux_git::{GitTask, RepoInfoCache, Runtime};
 
@@ -60,132 +65,35 @@ struct ComposerContextInput<'a> {
     info: Option<&'a RepoInfo>,
 }
 
-#[derive(bevy_ecs::system::SystemParam)]
-struct ComposerProjection<'w, 's> {
-    identities: Option<Res<'w, IdentityIndex<SessionId, Session>>>,
-    sessions: Query<
-        'w,
-        's,
-        (
-            Entity,
-            &'static SessionId,
-            Option<&'static Cwd>,
-            Option<&'static ApprovalCount>,
-        ),
-        With<Session>,
-    >,
-    pages: Query<'w, 's, &'static vmux_ecs::PageMetadata>,
-    targets: Query<'w, 's, &'static EntityTarget<Session>>,
-    child_of: Query<'w, 's, &'static ChildOf>,
-    tabs: Query<
-        'w,
-        's,
-        (
-            &'static Tab,
-            Option<&'static TabWorkspace>,
-            Option<&'static TabWorktree>,
-        ),
-    >,
-    repo_info: Option<Single<'w, 's, &'static mut RepoInfoCache>>,
-    space_projects: SpaceProjects<'w, 's>,
-}
-
-impl ComposerProjection<'_, '_> {
-    fn context(&mut self, stack: Entity, webview: Entity, active: bool) -> Option<ComposerContext> {
-        let route = self
-            .pages
-            .get(webview)
-            .ok()
-            .and_then(|page| Route::parse(&page.url));
-        let session = match route {
-            Some(Route::Session(id)) => {
-                let identities = self.identities.as_deref()?;
-                let Ok(Some(session)) = identities.identities.entity(&id) else {
-                    return None;
-                };
-                session
-            }
-            _ => vmux_ecs::EntityTargetOps(*self.targets.get(stack).ok()?).entity(),
-        };
-        let (_, _, cwd, policy) = self.sessions.get(session).ok()?;
-        let observer = active.then_some(webview);
-        let (cwd_path, workspace_selected, worktree) = self.tab_workspace(stack, cwd);
-        let projects = self.space_projects.selector_rows(stack);
-        let info = if cwd_path.as_os_str().is_empty() {
-            if let Some(observer) = observer
-                && let Some(cache) = self.repo_info.as_mut()
-            {
-                cache.bypass_change_detection().store.release(observer);
-            }
-            None
-        } else {
-            self.repo_info.as_mut().and_then(|cache| {
-                let cache = cache.bypass_change_detection();
-                match observer {
-                    Some(observer) => cache.store.observe_active(observer, &cwd_path),
-                    None => cache.store.snapshot(&cwd_path),
-                }
-            })
-        };
-        Some(ComposerContext::from(ComposerContextInput {
-            cwd: cwd_path,
-            workspace_selected: workspace_selected || cwd.is_some(),
-            worktree,
-            can_manage_workspace: cwd.is_some(),
-            auto_allow_count: policy.map(|policy| policy.0).unwrap_or_default(),
-            projects,
-            info: info.as_ref(),
-        }))
-    }
-
-    fn tab_workspace(
-        &self,
-        stack: Entity,
-        cwd: Option<&Cwd>,
-    ) -> (std::path::PathBuf, bool, Option<TabWorktree>) {
-        let mut current = stack;
-        let mut tab_dir = None;
-        let mut workspace_selected = false;
-        let mut worktree = None;
-        loop {
-            if let Ok((tab, workspace, managed)) = self.tabs.get(current) {
-                tab_dir = tab.startup_dir.as_ref().map(std::path::PathBuf::from);
-                workspace_selected = workspace.is_some() || tab.startup_dir.is_some();
-                if cwd.is_none_or(|cwd| tab_dir.as_ref() == Some(&cwd.0)) {
-                    worktree = managed.cloned();
-                }
-                break;
-            }
-            let Ok(parent) = self.child_of.get(current) else {
-                break;
-            };
-            current = parent.parent();
-        }
-        (
-            cwd.map(|cwd| cwd.0.clone()).or(tab_dir).unwrap_or_default(),
-            workspace_selected,
-            worktree,
-        )
-    }
-}
-
 fn push_context_to_page(
     mut views: Populated<
         (
             Entity,
             &ChildOf,
+            Option<&PageMetadata>,
             Ref<PageReady>,
             Has<KeyboardOwner>,
             &mut ChatComposerContext,
-            Option<&vmux_ecs::UiState<vmux_contract::session::state::ChatUiState>>,
+            Option<&UiState<ChatUiState>>,
         ),
         With<SessionView>,
     >,
     If(browsers): If<NonSend<Browsers>>,
-    mut projection: ComposerProjection,
+    identities: Option<Res<IdentityIndex<SessionId, Session>>>,
+    sessions: Query<(Option<&Cwd>, Option<&ApprovalCount>), With<Session>>,
+    ancestors: Query<(
+        Option<&ChildOf>,
+        Option<&EntityTarget<Session>>,
+        Option<&Tab>,
+        Option<&TabWorkspace>,
+        Option<&TabWorktree>,
+        Option<&SpaceSelectorProjects>,
+    )>,
+    focused_space: FocusedSpace,
+    mut repo_info: Option<Single<&mut RepoInfoCache>>,
     mut commands: Commands,
 ) {
-    for (webview, parent, ready, active, mut current, ui) in &mut views {
+    for (webview, parent, page, ready, active, mut current, ui) in &mut views {
         if !browsers.can_emit_to(&webview) {
             continue;
         }
@@ -196,19 +104,91 @@ fn push_context_to_page(
             continue;
         }
         let stack = parent.parent();
-        let context = projection.context(stack, webview, active);
-
-        let Some(context) = context else {
+        let route = page.and_then(|page| Route::parse(&page.url));
+        let session = match route {
+            Some(Route::Session(id)) => {
+                let Some(identities) = identities.as_deref() else {
+                    continue;
+                };
+                let Ok(Some(session)) = identities.identities.entity(&id) else {
+                    continue;
+                };
+                session
+            }
+            _ => {
+                let Ok((_, Some(target), ..)) = ancestors.get(stack) else {
+                    continue;
+                };
+                EntityTargetOps(*target).entity()
+            }
+        };
+        let Ok((cwd, policy)) = sessions.get(session) else {
             continue;
         };
+        let mut cursor = stack;
+        let mut tab_dir = None;
+        let mut workspace_selected = false;
+        let mut worktree = None;
+        let mut projects = None;
+        while let Ok((parent, _, tab, workspace, managed, selector)) = ancestors.get(cursor) {
+            if tab_dir.is_none()
+                && !workspace_selected
+                && let Some(tab) = tab
+            {
+                tab_dir = tab.startup_dir.as_ref().map(std::path::PathBuf::from);
+                workspace_selected = workspace.is_some() || tab.startup_dir.is_some();
+                if cwd.is_none_or(|cwd| tab_dir.as_ref() == Some(&cwd.0)) {
+                    worktree = managed.cloned();
+                }
+            }
+            if projects.is_none()
+                && let Some(selector) = selector
+            {
+                projects = Some(selector.0.clone());
+            }
+            let Some(parent) = parent else { break };
+            cursor = parent.parent();
+        }
+        let projects = projects.unwrap_or_else(|| {
+            focused_space
+                .entity()
+                .and_then(|space| ancestors.get(space).ok())
+                .and_then(|(_, _, _, _, _, selector)| selector.map(|s| s.0.clone()))
+                .unwrap_or_default()
+        });
+        let cwd_path = cwd.map(|cwd| cwd.0.clone()).or(tab_dir).unwrap_or_default();
+        let observer = active.then_some(webview);
+        let info = if cwd_path.as_os_str().is_empty() {
+            if let Some(observer) = observer
+                && let Some(cache) = repo_info.as_mut()
+            {
+                cache.bypass_change_detection().store.release(observer);
+            }
+            None
+        } else {
+            repo_info.as_mut().and_then(|cache| {
+                let cache = cache.bypass_change_detection();
+                match observer {
+                    Some(observer) => cache.store.observe_active(observer, &cwd_path),
+                    None => cache.store.snapshot(&cwd_path),
+                }
+            })
+        };
+        let context = ComposerContext::from(ComposerContextInput {
+            cwd: cwd_path,
+            workspace_selected: workspace_selected || cwd.is_some(),
+            worktree,
+            can_manage_workspace: cwd.is_some(),
+            auto_allow_count: policy.map(|policy| policy.0).unwrap_or_default(),
+            projects,
+            info: info.as_ref(),
+        });
         let changed = current.0 != context;
         if changed {
             current.0.clone_from(&context);
         }
         if changed || ready.is_changed() || pending {
-            commands.trigger(vmux_ecs::UiStateWrite::<
-                vmux_contract::session::state::ChatUiState,
-            >::from_event(webview, &context));
+            commands.trigger(UiStateWrite::<ChatUiState>::from_event(webview, &context));
         }
     }
 }
@@ -291,9 +271,10 @@ fn chat_branches_request(
     projection.0.branches.clear();
     projection.0.loading = true;
     let request_id = projection.0.request_id;
-    commands.trigger(vmux_ecs::UiStateWrite::<
-        vmux_contract::session::state::ChatUiState,
-    >::from_event(webview, &projection.0));
+    commands.trigger(UiStateWrite::<ChatUiState>::from_event(
+        webview,
+        &projection.0,
+    ));
     let root = std::path::PathBuf::from(&project);
     let wake = wake.as_deref().map(|wake| wake.0.clone());
     let Some(task) = runtime
@@ -325,9 +306,10 @@ fn chat_branches_request(
             projection.0.branches.clear();
             projection.0.loading = false;
         }
-        commands.trigger(vmux_ecs::UiStateWrite::<
-            vmux_contract::session::state::ChatUiState,
-        >::from_event(webview, &projection.0));
+        commands.trigger(UiStateWrite::<ChatUiState>::from_event(
+            webview,
+            &projection.0,
+        ));
         return;
     };
     commands.spawn(BranchRead {
@@ -363,9 +345,10 @@ fn drain_branch_reads(
         }
         projection.0.branches = branches.unwrap_or_default();
         projection.0.loading = false;
-        commands.trigger(vmux_ecs::UiStateWrite::<
-            vmux_contract::session::state::ChatUiState,
-        >::from_event(read.webview, &projection.0));
+        commands.trigger(UiStateWrite::<ChatUiState>::from_event(
+            read.webview,
+            &projection.0,
+        ));
     }
 }
 
@@ -383,7 +366,7 @@ fn chat_go_to_branch(
     let Ok(target) = targets.get(parent.parent()) else {
         return;
     };
-    let Ok(anchor) = sessions.get(vmux_ecs::EntityTargetOps(*target).entity()) else {
+    let Ok(anchor) = sessions.get(EntityTargetOps(*target).entity()) else {
         return;
     };
     let checkout = evt.checkout.trim();
@@ -428,7 +411,7 @@ fn chat_select_workspace(
     let Ok(target) = targets.get(parent.parent()) else {
         return;
     };
-    let Ok(anchor) = sessions.get(vmux_ecs::EntityTargetOps(*target).entity()) else {
+    let Ok(anchor) = sessions.get(EntityTargetOps(*target).entity()) else {
         return;
     };
     let Ok(request) =
@@ -451,10 +434,7 @@ mod tests {
     struct ContextWrites(usize);
 
     impl ContextWrites {
-        fn record(
-            event: On<vmux_ecs::UiStateWrite<vmux_contract::session::state::ChatUiState>>,
-            mut writes: ResMut<Self>,
-        ) {
+        fn record(event: On<UiStateWrite<ChatUiState>>, mut writes: ResMut<Self>) {
             if event.update.composer.is_some() {
                 writes.0 += 1;
             }
@@ -473,7 +453,7 @@ mod tests {
                 (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
                 IdentityIndexPlugin::<SessionId, Session>::default(),
                 SpaceComposerPlugin,
-                vmux_ecs::UiStatePlugin::<vmux_contract::session::state::ChatUiState>::default(),
+                vmux_ecs::UiStatePlugin::<ChatUiState>::default(),
             ))
             .init_resource::<ContextWrites>()
             .add_observer(ContextWrites::record)
@@ -485,7 +465,7 @@ mod tests {
                     SessionView,
                     ChildOf(stack),
                     PageReady {},
-                    vmux_ecs::PageMetadata {
+                    PageMetadata {
                         url: "vmux://sessions/late-session".to_string(),
                         ..Default::default()
                     },
@@ -525,7 +505,7 @@ mod tests {
             let state = (self
                 .app
                 .world()
-                .get::<vmux_ecs::UiState<vmux_contract::session::state::ChatUiState>>(self.view)
+                .get::<UiState<ChatUiState>>(self.view)
                 .unwrap())
             .retained
             .as_ref()
@@ -582,7 +562,7 @@ mod tests {
         page.app
             .world_mut()
             .entity_mut(page.view)
-            .remove::<vmux_ecs::UiState<vmux_contract::session::state::ChatUiState>>();
+            .remove::<UiState<ChatUiState>>();
         page.app.update();
         assert_eq!(page.context().cwd, root.path().to_string_lossy());
         assert_eq!(page.app.world().resource::<ContextWrites>().0, 2);

@@ -1,84 +1,193 @@
-use std::path::Path;
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
 
-use crate::settings::SpaceConfigRead;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_api::protocol::AgentCommandResult;
-use vmux_contract::agent::AgentRequestGate;
-use vmux_contract::layout::space::FocusedSpace;
-use vmux_contract::session::surface::USER_CHOICE_REQUESTED;
-use vmux_git::worktree::CheckoutInfo;
-use vmux_git::worktree::WorktreeName;
+use bevy_ecs::schedule::ApplyDeferred;
+use vmux_api::protocol::{AgentCommandResult, ProcessId};
+use vmux_contract::agent::{AgentRequestGate, AgentSessionRoot};
+use vmux_contract::layout::tab::Tab;
+use vmux_contract::session::surface::{PendingAgentChoice, USER_CHOICE_REQUESTED};
+use vmux_ecs::{JobWake, OperationBundle, OperationTarget};
+use vmux_path::UserHome;
+use vmux_profile::{ProjectsRootError, ProjectsRootFilter, ProjectsRootQuery};
+use vmux_window::dialog::{FolderPickOutcome, FolderPickSpec};
 
-use super::super::cwd::WorkspaceCwd;
-use super::super::workspace::{
-    AgentWorkspacePicker, AgentWorkspaceState, ExistingWorktreeCandidates, PendingWorkspacePicker,
-};
-use super::{
-    Actors, BranchIntent, CandidateIntent, ChoiceInput, CreateInput, CreateIntent, IntakeSet,
-    NamedInput, PendingDirectory, PlainReply, PrepareInput, WorkspaceOutcome,
-};
+use super::super::workspace::PendingWorkspacePicker;
+use super::{ChoiceInput, IntakeSet, WorkspaceOutcome};
+use prepare::PrepareIntakePlugin;
+use worktree::WorktreeIntakePlugin;
+
+mod prepare;
+mod worktree;
 
 pub(super) struct WorkspaceIntakePlugin;
 
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum IntakePhase {
+    Choose,
+    Prepare,
+    Worktree,
+}
+
 impl Plugin for WorkspaceIntakePlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
+        app.configure_sets(
             Update,
-            (choose, prepare, prepare_candidate, create, named)
+            (
+                IntakePhase::Choose,
+                IntakePhase::Prepare,
+                IntakePhase::Worktree,
+            )
                 .chain()
                 .in_set(IntakeSet),
+        )
+        .add_plugins((PrepareIntakePlugin, WorktreeIntakePlugin))
+        .add_systems(
+            Update,
+            (resolve_choice, ApplyDeferred, open_choice)
+                .chain()
+                .in_set(IntakePhase::Choose),
         );
     }
 }
 
-fn choose(
+#[derive(Component)]
+#[component(storage = "SparseSet")]
+struct ResolvedChoice {
+    agent: Entity,
+    tab: Entity,
+    session: Entity,
+    path: Option<String>,
+}
+
+fn resolve_choice(
     requests: Query<(Entity, &AgentRequestGate, &ChoiceInput)>,
-    actors: Actors,
-    picker: AgentWorkspacePicker,
+    terms: Query<(Entity, &ProcessId, &ChildOf)>,
+    ancestors: Query<(Option<&ChildOf>, Has<Tab>, Has<AgentSessionRoot>)>,
     mut commands: Commands,
 ) {
-    let mut pending = picker.pending_tabs();
     for (operation, gate, input) in &requests {
         if !gate.active {
             continue;
         }
-        let (agent, tab) = match actors.resolve(input.0.anchor) {
-            Ok(target) => target,
+        let mut resolved = Err("agent pane not found".to_string());
+        for (agent, process, parent) in &terms {
+            if *process != input.0.anchor {
+                continue;
+            }
+            let mut current = parent.parent();
+            resolved = loop {
+                match ancestors.get(current) {
+                    Ok((_, true, _)) => break Ok((agent, current)),
+                    Ok((Some(parent), false, _)) => current = parent.parent(),
+                    _ => break Err("no tab for agent".to_string()),
+                }
+            };
+            break;
+        }
+        let target = resolved.and_then(|(agent, tab)| {
+            let mut current = agent;
+            let session = loop {
+                match ancestors.get(current) {
+                    Ok((_, _, true)) => break Some(current),
+                    Ok((Some(parent), _, false)) => current = parent.parent(),
+                    _ => break None,
+                }
+            };
+            session
+                .map(|session| (agent, tab, session))
+                .ok_or_else(|| "agent session not found".to_string())
+        });
+        match target {
+            Ok((agent, tab, session)) => {
+                commands
+                    .entity(operation)
+                    .insert(ResolvedChoice {
+                        agent,
+                        tab,
+                        session,
+                        path: input.0.path.clone(),
+                    })
+                    .remove::<ChoiceInput>();
+            }
             Err(error) => {
                 commands
                     .entity(operation)
                     .insert(WorkspaceOutcome(AgentCommandResult::Error(error)))
                     .remove::<ChoiceInput>();
-                continue;
             }
-        };
-        let Some(session) = picker.session(agent, &actors.parents) else {
-            commands
-                .entity(operation)
-                .insert(WorkspaceOutcome(AgentCommandResult::Error(
-                    "agent session not found".into(),
-                )))
-                .remove::<ChoiceInput>();
-            continue;
-        };
-        let result = if picker.choice_pending(agent) {
+        }
+    }
+}
+
+fn open_choice(
+    requests: Populated<(Entity, &ResolvedChoice)>,
+    pickers: Query<&PendingWorkspacePicker>,
+    choices: Query<(), With<PendingAgentChoice>>,
+    projects: Query<ProjectsRootQuery, ProjectsRootFilter>,
+    wake: Option<Res<JobWake>>,
+    mut commands: Commands,
+) {
+    let mut pending: HashSet<Entity> = pickers.iter().map(|picker| picker.tab_entity).collect();
+    for (operation, choice) in &requests {
+        let result = if choices.contains(choice.agent) {
             AgentCommandResult::Text(USER_CHOICE_REQUESTED.into())
-        } else if !pending.insert(tab) {
+        } else if !pending.insert(choice.tab) {
             AgentCommandResult::Text(PendingWorkspacePicker::SELECTION_PENDING.into())
         } else {
-            let selected = input
-                .0
+            let selected = choice
                 .path
                 .as_ref()
                 .and_then(|path| Path::new(path).canonicalize().ok())
                 .filter(|path| path.is_dir());
+            let trusted = selected
+                .as_ref()
+                .is_some_and(|path| projects.single().is_ok_and(|item| item.contains(path)));
+            let picker = PendingWorkspacePicker {
+                tab_entity: choice.tab,
+                agent_entity: choice.agent,
+                session_entity: choice.session,
+            };
             match selected {
-                Some(path) if picker.trusted(&path) => {
-                    picker.spawn_accept(tab, agent, session, path, &mut commands);
+                Some(path) if trusted => {
+                    commands.spawn((
+                        OperationBundle::named("space.workspace_accept").running(),
+                        OperationTarget::new(choice.tab),
+                        picker,
+                        FolderPickOutcome(Some(path)),
+                    ));
+                    if let Some(wake) = wake.as_deref() {
+                        wake.0.wake_by_ref();
+                    }
                 }
                 path => {
-                    picker.spawn_choose(tab, agent, session, path, &mut commands);
+                    let initial_dir = path
+                        .filter(|path| path.is_dir())
+                        .or_else(|| {
+                            projects
+                                .single()
+                                .map_err(ProjectsRootError::from)
+                                .and_then(|item| item.path())
+                                .ok()
+                                .map(Path::to_path_buf)
+                                .filter(|path| path.is_dir())
+                        })
+                        .or_else(|| std::env::current_dir().ok().filter(|path| path.is_dir()))
+                        .or_else(|| {
+                            UserHome::current()
+                                .map(PathBuf::from)
+                                .filter(|p| p.is_dir())
+                        })
+                        .unwrap_or_else(|| PathBuf::from("/"));
+                    commands.spawn((
+                        OperationBundle::named("space.workspace_picker"),
+                        OperationTarget::new(choice.tab),
+                        picker,
+                        FolderPickSpec::default()
+                            .titled("Choose existing project")
+                            .in_directory(initial_dir),
+                    ));
                 }
             }
             AgentCommandResult::Text(PendingWorkspacePicker::SELECTION_REQUESTED.into())
@@ -86,326 +195,6 @@ fn choose(
         commands
             .entity(operation)
             .insert(WorkspaceOutcome(result))
-            .remove::<ChoiceInput>();
-    }
-}
-
-fn prepare(
-    requests: Query<(Entity, &AgentRequestGate, &PrepareInput), Without<CandidateIntent>>,
-    actors: Actors,
-    workspace: AgentWorkspaceState,
-    mut commands: Commands,
-) {
-    for (operation, gate, input) in &requests {
-        if !gate.active {
-            continue;
-        }
-        let (agent, tab) = match actors.resolve(input.0.anchor) {
-            Ok(target) => target,
-            Err(error) => {
-                commands
-                    .entity(operation)
-                    .insert(WorkspaceOutcome(AgentCommandResult::Error(error)))
-                    .remove::<PrepareInput>();
-                continue;
-            }
-        };
-        let current = workspace.tabs.get(tab).ok().and_then(|tab| {
-            WorkspaceCwd::from_tab(tab.startup_dir.as_deref())
-                .ok()
-                .flatten()
-        });
-        if let Some(current) = &current
-            && CheckoutInfo::is_linked(current)
-        {
-            commands
-                .entity(operation)
-                .insert(WorkspaceOutcome(AgentCommandResult::Text(
-                    current.to_string_lossy().into_owned(),
-                )))
-                .remove::<PrepareInput>();
-            continue;
-        }
-        let project = workspace
-            .workspaces
-            .get(tab)
-            .ok()
-            .and_then(|workspace| {
-                WorkspaceCwd::from_tab(Some(&workspace.project_dir))
-                    .ok()
-                    .flatten()
-            })
-            .or_else(|| {
-                workspace
-                    .pending_projects
-                    .get(tab)
-                    .ok()
-                    .map(|project| project.0.clone())
-            })
-            .or(current);
-        let Some(project) = project else {
-            commands
-                .entity(operation)
-                .insert(WorkspaceOutcome(AgentCommandResult::Error(
-                    "No Git project selected. Complete select_project and initialize Git first."
-                        .into(),
-                )))
-                .remove::<PrepareInput>();
-            continue;
-        };
-        if CheckoutInfo::try_from(project.as_path()).is_err() {
-            commands
-                .entity(operation)
-                .insert(WorkspaceOutcome(AgentCommandResult::Text(
-                    project.to_string_lossy().into_owned(),
-                )))
-                .remove::<PrepareInput>();
-            continue;
-        }
-        commands.entity(operation).insert(CandidateIntent {
-            agent,
-            tab,
-            project,
-        });
-    }
-}
-
-fn prepare_candidate(
-    requests: Query<(Entity, &PrepareInput, &CandidateIntent)>,
-    workspace: AgentWorkspaceState,
-    mut commands: Commands,
-) {
-    for (operation, input, candidate) in &requests {
-        let agent = candidate.agent;
-        let tab = candidate.tab;
-        let project = candidate.project.clone();
-        let candidate = if input.0.create {
-            Ok(None)
-        } else {
-            match input.0.path.as_deref() {
-                Some(path) => {
-                    ExistingWorktreeCandidates::resolve(&project, Path::new(path)).map(Some)
-                }
-                None => ExistingWorktreeCandidates::for_project(&project)
-                    .and_then(ExistingWorktreeCandidates::automatic),
-            }
-        };
-        match candidate {
-            Ok(Some(candidate)) => {
-                commands.entity(operation).insert(PendingDirectory {
-                    agent,
-                    tab,
-                    project,
-                    directory: candidate.execution_dir,
-                    previous_startup: workspace
-                        .tabs
-                        .get(tab)
-                        .ok()
-                        .and_then(|tab| tab.startup_dir.clone()),
-                });
-            }
-            Ok(None) => {
-                let name = input
-                    .0
-                    .task
-                    .as_deref()
-                    .filter(|task| !task.trim().is_empty())
-                    .map(str::to_string)
-                    .or_else(|| workspace.tabs.get(tab).ok().map(|tab| tab.name.clone()))
-                    .unwrap_or_else(|| "task".into());
-                let hint = WorktreeName::hint(&name, &project).0;
-                commands.entity(operation).insert(CreateIntent {
-                    tab,
-                    agent,
-                    project,
-                    hint,
-                });
-            }
-            Err(error) => {
-                commands
-                    .entity(operation)
-                    .insert(WorkspaceOutcome(AgentCommandResult::Error(error)));
-            }
-        }
-        commands
-            .entity(operation)
-            .remove::<(PrepareInput, CandidateIntent)>();
-    }
-}
-
-fn create(
-    requests: Query<(Entity, &AgentRequestGate, &CreateInput)>,
-    actors: Actors,
-    workspace: AgentWorkspaceState,
-    active: FocusedSpace,
-    hierarchy: vmux_contract::layout::space::SpaceHierarchy,
-    settings: SpaceConfigRead,
-    mut commands: Commands,
-) {
-    for (operation, gate, input) in &requests {
-        if !gate.active {
-            continue;
-        }
-        let (agent, tab) = match actors.resolve(input.0.anchor) {
-            Ok(target) => target,
-            Err(error) => {
-                commands
-                    .entity(operation)
-                    .insert(WorkspaceOutcome(AgentCommandResult::Error(error)))
-                    .remove::<CreateInput>();
-                continue;
-            }
-        };
-        let current = workspace.tabs.get(tab).ok().and_then(|tab| {
-            WorkspaceCwd::from_tab(tab.startup_dir.as_deref())
-                .ok()
-                .flatten()
-        });
-        if workspace.worktrees.get(tab).is_ok()
-            || current
-                .as_ref()
-                .is_some_and(|current| CheckoutInfo::is_linked(current))
-        {
-            let result = current
-                .map(|path| AgentCommandResult::Text(path.to_string_lossy().into_owned()))
-                .unwrap_or_else(|| {
-                    AgentCommandResult::Error("tab worktree directory is missing".into())
-                });
-            commands
-                .entity(operation)
-                .insert(WorkspaceOutcome(result))
-                .remove::<CreateInput>();
-            continue;
-        }
-        let space_id = hierarchy
-            .id(tab)
-            .or_else(|| active.id().map(str::to_string));
-        let configured = space_id
-            .as_deref()
-            .and_then(|space| settings.startup_dir(space));
-        let selected = workspace.workspaces.get(tab).ok().and_then(|workspace| {
-            WorkspaceCwd::from_tab(Some(&workspace.project_dir))
-                .ok()
-                .flatten()
-        });
-        let Some(current) = current.or(configured).or_else(|| selected.clone()) else {
-            commands
-                .entity(operation)
-                .insert(WorkspaceOutcome(AgentCommandResult::Error(
-                    "tab project directory is missing".into(),
-                )))
-                .remove::<CreateInput>();
-            continue;
-        };
-        let project = selected.unwrap_or(current);
-        let name = workspace
-            .tabs
-            .get(tab)
-            .map(|tab| tab.name.clone())
-            .unwrap_or_default();
-        let hint = WorktreeName::hint(&name, &project).0;
-        commands
-            .entity(operation)
-            .insert((
-                PlainReply,
-                CreateIntent {
-                    tab,
-                    agent,
-                    project,
-                    hint,
-                },
-            ))
-            .remove::<CreateInput>();
-    }
-}
-
-fn named(
-    requests: Query<(Entity, &AgentRequestGate, &NamedInput)>,
-    actors: Actors,
-    workspace: AgentWorkspaceState,
-    mut commands: Commands,
-) {
-    for (operation, gate, input) in &requests {
-        if !gate.active {
-            continue;
-        }
-        let (agent, tab) = match actors.resolve(input.0.anchor) {
-            Ok(target) => target,
-            Err(error) => {
-                commands
-                    .entity(operation)
-                    .insert(WorkspaceOutcome(AgentCommandResult::Error(error)))
-                    .remove::<NamedInput>();
-                continue;
-            }
-        };
-        let branch = input.0.branch.trim();
-        if let Ok(worktree) = workspace.worktrees.get(tab) {
-            let result = if worktree.branch != branch {
-                AgentCommandResult::Error(format!(
-                    "Tab already has a worktree on branch {}; requested {branch}",
-                    worktree.branch
-                ))
-            } else {
-                workspace
-                    .tabs
-                    .get(tab)
-                    .ok()
-                    .and_then(|tab| tab.startup_dir.clone())
-                    .map(AgentCommandResult::Text)
-                    .unwrap_or_else(|| {
-                        AgentCommandResult::Error("tab worktree directory is missing".into())
-                    })
-            };
-            commands
-                .entity(operation)
-                .insert(WorkspaceOutcome(result))
-                .remove::<NamedInput>();
-            continue;
-        }
-        let project = input
-            .0
-            .project
-            .as_deref()
-            .and_then(|path| WorkspaceCwd::from_tab(Some(path)).ok().flatten())
-            .or_else(|| {
-                workspace
-                    .pending_projects
-                    .get(tab)
-                    .ok()
-                    .map(|project| project.0.clone())
-            })
-            .or_else(|| {
-                workspace.workspaces.get(tab).ok().and_then(|workspace| {
-                    WorkspaceCwd::from_tab(Some(&workspace.project_dir))
-                        .ok()
-                        .flatten()
-                })
-            })
-            .or_else(|| {
-                workspace.tabs.get(tab).ok().and_then(|tab| {
-                    WorkspaceCwd::from_tab(tab.startup_dir.as_deref())
-                        .ok()
-                        .flatten()
-                })
-            });
-        match project {
-            Some(project) => {
-                commands.entity(operation).insert(BranchIntent {
-                    tab,
-                    agent,
-                    project,
-                    branch: branch.into(),
-                });
-            }
-            None => {
-                commands
-                    .entity(operation)
-                    .insert(WorkspaceOutcome(AgentCommandResult::Error(
-                        "No project selected. Call select_project first.".into(),
-                    )));
-            }
-        }
-        commands.entity(operation).remove::<NamedInput>();
+            .remove::<ResolvedChoice>();
     }
 }

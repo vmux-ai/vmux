@@ -2,7 +2,6 @@ use std::path::{Path, PathBuf};
 use vmux_ecs::time::TimePlugin;
 
 use bevy_ecs::relationship::RelationshipTarget;
-use bevy_ecs::system::RunSystemOnce;
 use vmux_api::avatar::IdenticonSpec;
 use vmux_contract::event::ProjectTreeToggle;
 use vmux_contract::layout::pane::Pane;
@@ -268,8 +267,9 @@ fn git_projects_show_top_level_repositories_once() {
         fixture.row(&non_repository, false),
     ];
 
-    let (_, projection) =
-        SpaceProjects::project_catalog(&rows, &discovery::read_repository_roots(&rows));
+    let projection =
+        SpaceProjectCatalog::from((rows.as_slice(), &discovery::read_repository_roots(&rows)))
+            .repositories;
 
     assert_eq!(
         projection
@@ -305,8 +305,9 @@ fn repository_discovery_preserves_project_identity_and_custom_name() {
     row.identity = "project-identity".into();
     row.label = "Product workspace".into();
     let rows = [row];
-    let (projected, _) =
-        SpaceProjects::project_catalog(&rows, &discovery::read_repository_roots(&rows));
+    let projected =
+        SpaceProjectCatalog::from((rows.as_slice(), &discovery::read_repository_roots(&rows)))
+            .selector;
     assert_eq!(projected[0].identity, "project-identity");
     assert_eq!(projected[0].label, "Product workspace");
     assert_eq!(
@@ -334,8 +335,9 @@ fn distinct_project_ids_keep_their_names_and_working_directories_in_one_reposito
     second.label = "Product API".to_string();
 
     let rows = [first, second];
-    let (projected, _) =
-        SpaceProjects::project_catalog(&rows, &discovery::read_repository_roots(&rows));
+    let projected =
+        SpaceProjectCatalog::from((rows.as_slice(), &discovery::read_repository_roots(&rows)))
+            .selector;
     assert_eq!(projected.len(), 2);
     assert_eq!(projected[0].label, "Product UI");
     assert_eq!(
@@ -363,8 +365,9 @@ fn project_catalog_collapses_internal_and_linked_repository_paths() {
         fixture.row(&notes, false),
     ];
 
-    let (projected, _) =
-        SpaceProjects::project_catalog(&rows, &discovery::read_repository_roots(&rows));
+    let projected =
+        SpaceProjectCatalog::from((rows.as_slice(), &discovery::read_repository_roots(&rows)))
+            .selector;
 
     assert_eq!(
         projected
@@ -397,10 +400,13 @@ fn layout_rows_keep_only_catalog_roots_and_the_active_tree() {
     child.depth = 1;
     child.kind = ProjectRowKind::Directory;
     source.insert(1, child.clone());
-    let (roots, _) =
-        SpaceProjects::project_catalog(&source, &discovery::read_repository_roots(&source));
+    let roots = SpaceProjectCatalog::from((
+        source.as_slice(),
+        &discovery::read_repository_roots(&source),
+    ))
+    .selector;
 
-    let rows = SpaceProjects::expand_layout_rows(&roots, &source);
+    let rows = SpaceLayoutProjects::from((roots.as_slice(), source.as_slice())).0;
 
     assert_eq!(
         rows.iter()
@@ -496,9 +502,10 @@ fn directory_history_never_registers_a_project_or_supplies_selector_entries() {
     );
     let rows = fixture
         .app
-        .world_mut()
-        .run_system_once(move |projects: SpaceProjects| projects.rows(fixture.pane))
-        .unwrap();
+        .world()
+        .get::<SpaceLayoutProjects>(fixture.space)
+        .map(|rows| rows.0.clone())
+        .unwrap_or_default();
     assert!(rows.is_empty());
 
     fixture.app.world_mut().spawn((
@@ -517,9 +524,10 @@ fn directory_history_never_registers_a_project_or_supplies_selector_entries() {
     fixture.app.update();
     let rows = fixture
         .app
-        .world_mut()
-        .run_system_once(move |projects: SpaceProjects| projects.rows(fixture.pane))
-        .unwrap();
+        .world()
+        .get::<SpaceLayoutProjects>(fixture.space)
+        .map(|rows| rows.0.clone())
+        .unwrap_or_default();
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].label, "Official project");
     assert_eq!(rows[0].identity, "vmux://projects/official");
@@ -542,6 +550,8 @@ fn active_project_tree_is_visible_without_a_persisted_toggle() {
         },
     );
     let mut app = App::new();
+    app.add_plugins((TimePlugin, vmux_ecs::OperationPlugin, SpaceProjectPlugin))
+        .add_message::<SettingsSaveRequest>();
     app.world_mut().spawn(settings);
     let directory = ProjectsDirectory::ensure_at(root.path().to_path_buf()).unwrap();
     let owner = app
@@ -574,15 +584,20 @@ fn active_project_tree_is_visible_without_a_persisted_toggle() {
         .world_mut()
         .spawn((Space, SpaceId("work".to_string())))
         .id();
-    let expanded_pane = app.world_mut().spawn(ChildOf(expanded_space)).id();
-    let fresh_pane = app.world_mut().spawn(ChildOf(fresh_space)).id();
+    app.update();
 
-    let (expanded, fresh) = app
-        .world_mut()
-        .run_system_once(move |projects: SpaceProjects| {
-            (projects.rows(expanded_pane), projects.rows(fresh_pane))
-        })
-        .unwrap();
+    let expanded = app
+        .world()
+        .get::<SpaceLayoutProjects>(expanded_space)
+        .unwrap()
+        .0
+        .clone();
+    let fresh = app
+        .world()
+        .get::<SpaceLayoutProjects>(fresh_space)
+        .unwrap()
+        .0
+        .clone();
 
     assert!(expanded[0].expanded);
     assert!(expanded.len() > 1);
@@ -778,16 +793,13 @@ fn canonical_project_entities_scan_git_facts_and_project_rows_without_cached_reg
     }
     fixture.app.update();
 
-    let (selector, repositories) = fixture
+    let catalog = fixture
         .app
-        .world_mut()
-        .run_system_once(move |projects: SpaceProjects| {
-            (
-                projects.selector_rows(fixture.pane),
-                projects.active_repository_rows(),
-            )
-        })
+        .world()
+        .get::<SpaceProjectCatalog>(fixture.space)
         .unwrap();
+    let selector = catalog.selector.clone();
+    let repositories = catalog.repositories.clone();
     assert_eq!(selector.len(), 1);
     assert_eq!(selector[0].label, "Cloud");
     assert!(selector[0].is_worktree);
@@ -846,6 +858,8 @@ fn configured_space_projects_filter_visible_projects_per_space() {
     );
 
     let mut app = App::new();
+    app.add_plugins((TimePlugin, vmux_ecs::OperationPlugin, SpaceProjectPlugin))
+        .add_message::<SettingsSaveRequest>();
     app.world_mut().spawn(settings);
     let directory = ProjectsDirectory::ensure_at(root.path().to_path_buf()).unwrap();
     let owner = app
@@ -878,36 +892,23 @@ fn configured_space_projects_filter_visible_projects_per_space() {
         .spawn((Space, SpaceId("mistral".into())))
         .id();
     let fresh_space = app.world_mut().spawn((Space, SpaceId("fresh".into()))).id();
-    let vmux_pane = app.world_mut().spawn(ChildOf(vmux_space)).id();
-    let mistral_pane = app.world_mut().spawn(ChildOf(mistral_space)).id();
-    let fresh_pane = app.world_mut().spawn(ChildOf(fresh_space)).id();
+    app.update();
 
-    let (vmux_labels, mistral_labels, fresh_labels): (Vec<String>, Vec<String>, Vec<String>) = app
-        .world_mut()
-        .run_system_once(move |projects: SpaceProjects| {
-            (
-                projects
-                    .selector_rows(vmux_pane)
-                    .into_iter()
-                    .map(|r| r.label)
-                    .collect(),
-                projects
-                    .selector_rows(mistral_pane)
-                    .into_iter()
-                    .map(|r| r.label)
-                    .collect(),
-                projects
-                    .selector_rows(fresh_pane)
-                    .into_iter()
-                    .map(|r| r.label)
-                    .collect(),
-            )
-        })
-        .unwrap();
-
-    assert_eq!(vmux_labels, vec!["Alpha", "Beta"]);
-    assert_eq!(mistral_labels, vec!["Gamma"]);
-    assert_eq!(fresh_labels, vec!["Alpha", "Beta", "Gamma"]);
+    for (space, expected) in [
+        (vmux_space, &["Alpha", "Beta"][..]),
+        (mistral_space, &["Gamma"]),
+        (fresh_space, &["Alpha", "Beta", "Gamma"]),
+    ] {
+        let labels: Vec<&str> = app
+            .world()
+            .get::<SpaceSelectorProjects>(space)
+            .unwrap()
+            .0
+            .iter()
+            .map(|r| r.label.as_str())
+            .collect();
+        assert_eq!(labels, expected);
+    }
 }
 
 #[test]

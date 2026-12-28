@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::Command;
@@ -5,7 +7,7 @@ use vmux_contract::event::ProjectNavigation;
 use vmux_contract::layout::space::{
     EffectiveStartupDir, Space, SpaceBundle, SpaceId, SpaceOfflineMode, SpaceProfile as Profile,
 };
-use vmux_contract::layout::window::{FocusedWindow, Main, WindowHierarchy, WindowHost};
+use vmux_contract::layout::window::Main;
 use vmux_contract::layout::{LayoutContractPlugin, LayoutRestoreRequest};
 use vmux_contract::page::SpacesPageSpawnRequest;
 use vmux_contract::store::WorkspaceRestore;
@@ -20,10 +22,12 @@ use vmux_ecs::{
 };
 #[cfg(test)]
 use vmux_feature::command::CommandInvocation;
-use vmux_feature::settings::SettingsSectionPlugin;
+use vmux_feature::settings::{SettingsDocument, SettingsSectionPlugin};
 use vmux_profile::ActiveProfileQuery;
 
-use crate::settings::{GlobalStartupUrl, SpaceConfig, SpaceConfigRead, SpaceSettingsPolicyPlugin};
+use crate::settings::{
+    GlobalStartupUrl, SpaceConfig, SpaceKey, SpaceSettingsPolicyPlugin, StartupDir,
+};
 
 use super::SpaceToolPlugin;
 use super::agent::SpaceAgentPlugin;
@@ -328,7 +332,9 @@ struct CommandBarSpaceOpenRequest;
 pub(super) struct ToggleOfflineRequest;
 
 fn update_effective_startup(
-    settings: SpaceConfigRead,
+    config: Query<Ref<SpaceConfig>>,
+    settings_document: Query<Ref<SettingsDocument>>,
+    global_url: Query<Ref<GlobalStartupUrl>>,
     startup_pages: Query<&PageManifest, With<StartupPage>>,
     mut spaces: Query<
         (
@@ -340,15 +346,32 @@ fn update_effective_startup(
         With<Space>,
     >,
 ) {
-    let settings_changed = settings.is_changed();
+    let config = config.iter().next();
+    let doc = settings_document.iter().next();
+    let global_startup_url = global_url.iter().next();
+    let settings_changed = config.as_ref().is_some_and(|c| c.is_changed())
+        || doc.as_ref().is_some_and(|d| d.is_changed())
+        || global_startup_url.as_ref().is_some_and(|u| u.is_changed());
+    let empty = BTreeMap::new();
+    let configured_spaces = config.as_ref().map_or(&empty, |c| &c.spaces);
+    let global_dir = doc
+        .as_ref()
+        .and_then(|doc| doc.values.get("terminal"))
+        .and_then(|terminal| terminal.get("startup_dir"))
+        .and_then(serde_json::Value::as_str);
+    let global_url_str = global_startup_url.as_ref().map_or("", |url| url.0.as_str());
     let default_startup = startup_pages.single().ok().map_or("", |page| page.url);
     for (id, mut effective_url, mut effective_dir, mut offline_mode) in &mut spaces {
-        let next_url = settings.startup_url(&id.0, default_startup);
+        let next_url = SpaceKey(id.0.clone()).resolve_startup_url(
+            configured_spaces,
+            global_url_str,
+            default_startup,
+        );
         if effective_url.0 != next_url {
             effective_url.0 = next_url;
         }
-        let next_offline = settings
-            .space(&id.0)
+        let next_offline = SpaceKey(id.0.clone())
+            .find_in(configured_spaces)
             .is_some_and(|overrides| overrides.offline_only);
         if (settings_changed || id.is_changed() || offline_mode.is_added())
             && offline_mode.0 != next_offline
@@ -362,7 +385,8 @@ fn update_effective_startup(
         {
             continue;
         }
-        let next = settings.startup_dir(&id.0);
+        let next =
+            StartupDir::resolve(configured_spaces, global_dir, &id.0, None).map(|dir| dir.path);
         if effective_dir.0 != next {
             effective_dir.0 = next;
         }
@@ -391,41 +415,6 @@ pub(super) struct SpaceListRow {
     pub(super) children: Option<&'static Children>,
     pub(super) parent: &'static ChildOf,
     pub(super) offline_mode: Option<&'static SpaceOfflineMode>,
-}
-
-#[derive(bevy_ecs::system::SystemParam)]
-struct SpaceWindow<'w, 's> {
-    mains: Query<'w, 's, Entity, With<Main>>,
-    host_windows: Query<'w, 's, &'static WindowHost>,
-    focused: FocusedWindow<'w, 's>,
-    hierarchy: WindowHierarchy<'w, 's>,
-}
-
-impl SpaceWindow<'_, '_> {
-    fn for_webview(&self, webview: Entity) -> Option<(Entity, Entity)> {
-        let window = self
-            .host_windows
-            .get(webview)
-            .ok()
-            .map(|host| host.0)
-            .or_else(|| self.focused.entity())?;
-        Some((window, self.main(window)?))
-    }
-
-    fn focused(&self) -> Option<(Entity, Entity)> {
-        let window = self.focused.entity()?;
-        Some((window, self.main(window)?))
-    }
-
-    fn main(&self, window: Entity) -> Option<Entity> {
-        self.mains
-            .iter()
-            .find(|main| self.hierarchy.get(*main) == Some(window))
-    }
-
-    fn window_of(&self, entity: Entity) -> Option<Entity> {
-        self.hierarchy.get(entity)
-    }
 }
 
 fn respond_spaces_spawn(

@@ -1,28 +1,28 @@
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 use vmux_contract::layout::space::{FocusedSpace, Space, SpaceBundle, SpaceId, SpaceOfflineMode};
 use vmux_contract::layout::stack::{FocusedStack, Stack, StackBundle};
 use vmux_contract::layout::tab::Tab;
+use vmux_contract::layout::window::{FocusedWindow, Main, WindowHierarchy, WindowHost};
 use vmux_contract::layout::{TabLayoutSpawnContent, TabLayoutSpawnRequest};
 use vmux_ecs::page::{PageManifest, StartupPage};
 use vmux_ecs::{
     ActivateRequest, Active, DomainSet, LastActivatedAt, Order, PageMetadata, PageOpenRequest,
     PageOpenTarget, PipelinePlugin, RenameRequest, UiEvent,
 };
-use vmux_feature::settings::SettingsSaveRequest;
+use vmux_feature::settings::{SettingsDocument, SettingsSaveRequest};
 
-use crate::settings::{SpaceConfig, SpaceConfigRead};
-
-use super::spawn::SpawnSpace;
-use super::surface::OpenSpaceForm;
-use super::{OpenRequest, SpaceListRow, SpacePlugin, SpaceWindow, ToggleOfflineRequest};
 use crate::event::{
     SpaceAttachRequest, SpaceCreateRequest, SpaceDeleteRequest, SpaceOfflineModeRequest,
     SpaceOpenPageRequest, SpaceRenameRequest,
 };
+use crate::settings::{GlobalStartupUrl, SpaceConfig, SpaceKey, StartupDir};
+
+use super::spawn::SpawnSpace;
+use super::surface::OpenSpaceForm;
+use super::{OpenRequest, SpaceListRow, SpacePlugin, ToggleOfflineRequest};
 
 pub(super) struct SpaceLifecyclePlugin;
 
@@ -38,6 +38,7 @@ impl Plugin for SpaceLifecyclePlugin {
             .add_observer(delete)
             .add_observer(prune_deleted_settings)
             .add_observer(rehome_deleted_mains)
+            .add_observer(spawn_startup_tab)
             .add_observer(open_page)
             .add_observer(rename)
             .add_observer(set_offline_mode)
@@ -48,101 +49,6 @@ impl Plugin for SpaceLifecyclePlugin {
     }
 }
 
-#[derive(SystemParam)]
-struct SpaceGraph<'w, 's> {
-    spaces: Query<
-        'w,
-        's,
-        (
-            Entity,
-            &'static SpaceId,
-            Has<Active>,
-            Option<&'static Order>,
-            &'static ChildOf,
-        ),
-        With<Space>,
-    >,
-    rows: Query<'w, 's, SpaceListRow, With<Space>>,
-    tabs: Query<'w, 's, (Entity, Option<&'static LastActivatedAt>, &'static ChildOf), With<Tab>>,
-}
-
-impl SpaceGraph<'_, '_> {
-    fn view_template(&self, id: &str, matching: bool) -> Option<(String, String, u32)> {
-        let mut selected: Option<(String, String, u32)> = None;
-        for row in &self.rows {
-            if (row.id.0 == id) != matching {
-                continue;
-            }
-            let order = row.order.map(|order| order.0).unwrap_or(u32::MAX);
-            if selected.as_ref().is_some_and(|current| current.2 <= order) {
-                continue;
-            }
-            selected = Some((row.id.0.clone(), row.name.to_string(), order));
-        }
-        selected
-    }
-
-    fn template_bundle(&self, template: &(String, String, u32), main: Entity) -> impl Bundle {
-        (
-            SpaceId(template.0.clone()),
-            Name::new(template.1.clone()),
-            Order(template.2),
-            Active,
-            LastActivatedAt::now(),
-            SpaceBundle::default(),
-            ChildOf(main),
-        )
-    }
-
-    fn template_layout_request(
-        &self,
-        space_id: &str,
-        space: Entity,
-        window: Entity,
-        settings: &SpaceConfigRead,
-        startup_page: &str,
-    ) -> TabLayoutSpawnRequest {
-        let startup_dir = settings.startup_dir(space_id);
-        let url = settings.startup_url(space_id, startup_page);
-        let content = if url.is_empty() {
-            TabLayoutSpawnContent::default()
-        } else {
-            TabLayoutSpawnContent::from((url, None))
-        };
-        TabLayoutSpawnRequest {
-            space,
-            primary_window: window,
-            name: None,
-            startup_dir,
-            content,
-            clear_pending_stack: true,
-            focus: true,
-            retire_tab: None,
-        }
-    }
-
-    fn bump_tab(&self, space: Entity, commands: &mut Commands) -> bool {
-        if let Some((tab, _, _)) = self
-            .tabs
-            .iter()
-            .filter(|(_, _, parent)| parent.parent() == space)
-            .max_by_key(|(_, timestamp, _)| timestamp.map_or(0, |ts| ts.0))
-        {
-            commands.entity(tab).insert(LastActivatedAt::now());
-            return true;
-        }
-        false
-    }
-
-    fn deactivate_in_main(&self, main: Entity, skip_id: Option<&str>, commands: &mut Commands) {
-        for (entity, space_id, active, _, parent) in &self.spaces {
-            if parent.parent() == main && active && skip_id != Some(space_id.0.as_str()) {
-                commands.entity(entity).remove::<Active>();
-            }
-        }
-    }
-}
-
 #[derive(Event)]
 struct SpaceDeleted {
     space_id: String,
@@ -150,9 +56,60 @@ struct SpaceDeleted {
     affected_mains: Vec<Entity>,
 }
 
-fn rename(trigger: On<UiEvent<SpaceRenameRequest>>, graph: SpaceGraph, mut commands: Commands) {
+#[derive(Event)]
+struct SpawnSpaceStartupTab {
+    space_id: String,
+    space: Entity,
+    window: Entity,
+}
+
+fn spawn_startup_tab(
+    trigger: On<SpawnSpaceStartupTab>,
+    config: Query<&SpaceConfig>,
+    settings_document: Query<&SettingsDocument>,
+    global_url: Query<&GlobalStartupUrl>,
+    startup_pages: Query<&PageManifest, With<StartupPage>>,
+    mut layout_requests: MessageWriter<TabLayoutSpawnRequest>,
+) {
+    let event = trigger.event();
+    let empty = BTreeMap::new();
+    let spaces = config.iter().next().map_or(&empty, |c| &c.spaces);
+    let global_dir = settings_document
+        .iter()
+        .next()
+        .and_then(|doc| doc.values.get("terminal"))
+        .and_then(|terminal| terminal.get("startup_dir"))
+        .and_then(serde_json::Value::as_str);
+    let global_url_str = global_url.iter().next().map_or("", |u| u.0.as_str());
+    let startup_page = startup_pages.single().ok().map_or("", |page| page.url);
+    let startup_dir =
+        StartupDir::resolve(spaces, global_dir, &event.space_id, None).map(|dir| dir.path);
+    let url =
+        SpaceKey(event.space_id.clone()).resolve_startup_url(spaces, global_url_str, startup_page);
+    let content = if url.is_empty() {
+        TabLayoutSpawnContent::default()
+    } else {
+        TabLayoutSpawnContent::from((url, None))
+    };
+    layout_requests.write(TabLayoutSpawnRequest {
+        space: event.space,
+        primary_window: event.window,
+        name: None,
+        startup_dir,
+        content,
+        clear_pending_stack: true,
+        focus: true,
+        retire_tab: None,
+    });
+}
+
+fn rename(
+    trigger: On<UiEvent<SpaceRenameRequest>>,
+    spaces: Query<(Entity, &SpaceId), With<Space>>,
+    mut commands: Commands,
+) {
     let request = &trigger.event().payload;
-    for (entity, id, _, _, _) in &graph.spaces {
+    for (entity, id) in &spaces {
         if id.0 != request.space_id {
             continue;
         }
@@ -206,18 +163,30 @@ fn handle_toggle_offline(
 
 fn open_page(
     trigger: On<UiEvent<SpaceOpenPageRequest>>,
-    space_window: SpaceWindow,
+    mains_and_hosts: Query<(Entity, Has<Main>, Option<&WindowHost>)>,
+    focused: FocusedWindow,
+    hierarchy: WindowHierarchy,
     focus: FocusedStack,
     mut spawn_requests: Option<MessageWriter<PageOpenRequest>>,
     stacks: Query<(Entity, &PageMetadata), With<Stack>>,
     mut commands: Commands,
 ) {
-    let Some((window, _)) = space_window.for_webview(trigger.event().page) else {
+    let Some(window) = mains_and_hosts
+        .get(trigger.event().page)
+        .ok()
+        .and_then(|(_, _, host)| host.map(|host| host.0))
+        .or_else(|| focused.entity())
+    else {
         return;
     };
+    if !mains_and_hosts
+        .iter()
+        .any(|(entity, is_main, _)| is_main && hierarchy.get(entity) == Some(window))
+    {
+        return;
+    }
     if let Some((existing, _)) = stacks.iter().find(|(stack, metadata)| {
-        metadata.url == SpacePlugin::manifest().url
-            && space_window.window_of(*stack) == Some(window)
+        metadata.url == SpacePlugin::manifest().url && hierarchy.get(*stack) == Some(window)
     }) {
         if trigger.event().payload.create {
             commands.entity(existing).insert(OpenSpaceForm);
@@ -249,34 +218,55 @@ fn open_page(
 
 fn delete(
     trigger: On<UiEvent<SpaceDeleteRequest>>,
-    graph: SpaceGraph,
-    space_window: SpaceWindow,
+    spaces: Query<SpaceListRow, With<Space>>,
+    mains: Query<Entity, With<Main>>,
+    host_windows: Query<&WindowHost>,
+    focused: FocusedWindow,
+    hierarchy: WindowHierarchy,
     mut commands: Commands,
 ) {
-    if space_window.for_webview(trigger.event().page).is_none() {
+    let Some(window) = host_windows
+        .get(trigger.event().page)
+        .ok()
+        .map(|host| host.0)
+        .or_else(|| focused.entity())
+        .filter(|window| {
+            mains
+                .iter()
+                .any(|main| hierarchy.get(main) == Some(*window))
+        })
+    else {
         return;
-    }
+    };
+    let _ = window;
     let id = trigger.event().payload.space_id.as_str();
-    let logical_ids: HashSet<&str> = graph
-        .spaces
-        .iter()
-        .map(|(_, id, _, _, _)| id.0.as_str())
-        .collect();
+    let logical_ids: HashSet<&str> = spaces.iter().map(|row| row.id.0.as_str()).collect();
     if logical_ids.len() <= 1 {
         return;
     }
-    let Some(fallback) = graph.view_template(id, false) else {
+    let Some(fallback) = spaces
+        .iter()
+        .filter(|row| row.id.0 != id)
+        .min_by_key(|row| row.order.map_or(u32::MAX, |order| order.0))
+        .map(|row| {
+            (
+                row.id.0.clone(),
+                row.name.to_string(),
+                row.order.map_or(u32::MAX, |order| order.0),
+            )
+        })
+    else {
         return;
     };
     let mut affected_mains = Vec::new();
-    for (entity, space_id, _, _, parent) in &graph.spaces {
-        if space_id.0 != id {
+    for row in &spaces {
+        if row.id.0 != id {
             continue;
         }
-        if !affected_mains.contains(&parent.parent()) {
-            affected_mains.push(parent.parent());
+        if !affected_mains.contains(&row.parent.parent()) {
+            affected_mains.push(row.parent.parent());
         }
-        commands.entity(entity).despawn();
+        commands.entity(row.entity).despawn();
     }
     if affected_mains.is_empty() {
         return;
@@ -310,115 +300,173 @@ fn prune_deleted_settings(
 
 fn rehome_deleted_mains(
     trigger: On<SpaceDeleted>,
-    graph: SpaceGraph,
-    space_window: SpaceWindow,
-    mut layout_requests: MessageWriter<TabLayoutSpawnRequest>,
-    settings: SpaceConfigRead,
-    startup_pages: Query<&PageManifest, With<StartupPage>>,
+    spaces: Query<SpaceListRow, With<Space>>,
+    tabs: Query<(Entity, Option<&LastActivatedAt>, &ChildOf), With<Tab>>,
+    hierarchy: WindowHierarchy,
     mut commands: Commands,
 ) {
     let deleted = trigger.event();
     let id = deleted.space_id.as_str();
-    let startup_page = startup_pages.single().ok().map_or("", |page| page.url);
     for &affected_main in &deleted.affected_mains {
-        graph.deactivate_in_main(affected_main, Some(id), &mut commands);
-        if let Some((target_entity, target_id, _, _, _)) = graph
-            .spaces
+        for row in &spaces {
+            if row.parent.parent() == affected_main && row.active && row.id.0 != id {
+                commands.entity(row.entity).remove::<Active>();
+            }
+        }
+        if let Some(target) = spaces
             .iter()
-            .filter(|(_, space_id, _, _, parent)| {
-                space_id.0 != id && parent.parent() == affected_main
-            })
-            .min_by_key(|(_, _, _, order, _)| order.map(|order| order.0).unwrap_or(u32::MAX))
+            .filter(|row| row.id.0 != id && row.parent.parent() == affected_main)
+            .min_by_key(|row| row.order.map(|order| order.0).unwrap_or(u32::MAX))
         {
             commands
-                .entity(target_entity)
+                .entity(target.entity)
                 .insert((Active, LastActivatedAt::now()));
-            if !graph.bump_tab(target_entity, &mut commands)
-                && let Some(affected_window) = space_window.window_of(affected_main)
+            if let Some((tab, _, _)) = tabs
+                .iter()
+                .filter(|(_, _, parent)| parent.parent() == target.entity)
+                .max_by_key(|(_, timestamp, _)| timestamp.map_or(0, |ts| ts.0))
             {
-                layout_requests.write(graph.template_layout_request(
-                    &target_id.0,
-                    target_entity,
-                    affected_window,
-                    &settings,
-                    startup_page,
-                ));
+                commands.entity(tab).insert(LastActivatedAt::now());
+            } else if let Some(affected_window) = hierarchy.get(affected_main) {
+                commands.trigger(SpawnSpaceStartupTab {
+                    space_id: target.id.0.clone(),
+                    space: target.entity,
+                    window: affected_window,
+                });
             }
             continue;
         }
-        let Some(affected_window) = space_window.window_of(affected_main) else {
+        let Some(affected_window) = hierarchy.get(affected_main) else {
             continue;
         };
         let space = commands
-            .spawn(graph.template_bundle(&deleted.fallback, affected_main))
+            .spawn((
+                SpaceId(deleted.fallback.0.clone()),
+                Name::new(deleted.fallback.1.clone()),
+                Order(deleted.fallback.2),
+                Active,
+                LastActivatedAt::now(),
+                SpaceBundle::default(),
+                ChildOf(affected_main),
+            ))
             .id();
-        layout_requests.write(graph.template_layout_request(
-            &deleted.fallback.0,
+        commands.trigger(SpawnSpaceStartupTab {
+            space_id: deleted.fallback.0.clone(),
             space,
-            affected_window,
-            &settings,
-            startup_page,
-        ));
+            window: affected_window,
+        });
     }
 }
 
 fn attach(
     trigger: On<UiEvent<SpaceAttachRequest>>,
-    graph: SpaceGraph,
-    space_window: SpaceWindow,
-    mut layout_requests: MessageWriter<TabLayoutSpawnRequest>,
-    settings: SpaceConfigRead,
-    startup_pages: Query<&PageManifest, With<StartupPage>>,
+    spaces: Query<SpaceListRow, With<Space>>,
+    tabs: Query<(Entity, Option<&LastActivatedAt>, &ChildOf), With<Tab>>,
+    mains: Query<Entity, With<Main>>,
+    host_windows: Query<&WindowHost>,
+    focused: FocusedWindow,
+    hierarchy: WindowHierarchy,
     mut commands: Commands,
 ) {
-    let Some((window, main)) = space_window.for_webview(trigger.event().page) else {
+    let Some(window) = host_windows
+        .get(trigger.event().page)
+        .ok()
+        .map(|host| host.0)
+        .or_else(|| focused.entity())
+    else {
         return;
     };
-    let default_startup = startup_pages.single().ok().map_or("", |page| page.url);
-    let id = trigger.event().payload.space_id.as_str();
-    let local = graph
-        .spaces
+    let Some(main) = mains
         .iter()
-        .find(|(_, space_id, _, _, parent)| space_id.0 == id && parent.parent() == main);
-    let Some((entity, _, is_active, _, _)) = local else {
-        let Some(template) = graph.view_template(id, true) else {
+        .find(|main| hierarchy.get(*main) == Some(window))
+    else {
+        return;
+    };
+    let id = trigger.event().payload.space_id.as_str();
+    let local = spaces
+        .iter()
+        .find(|row| row.id.0 == id && row.parent.parent() == main);
+    let Some(local) = local else {
+        let Some(template) = spaces
+            .iter()
+            .filter(|row| row.id.0 == id)
+            .min_by_key(|row| row.order.map_or(u32::MAX, |order| order.0))
+            .map(|row| {
+                (
+                    row.id.0.clone(),
+                    row.name.to_string(),
+                    row.order.map_or(u32::MAX, |order| order.0),
+                )
+            })
+        else {
             return;
         };
-        graph.deactivate_in_main(main, None, &mut commands);
-        let space = commands.spawn(graph.template_bundle(&template, main)).id();
-        layout_requests.write(graph.template_layout_request(
-            &template.0,
+        for row in &spaces {
+            if row.parent.parent() == main && row.active {
+                commands.entity(row.entity).remove::<Active>();
+            }
+        }
+        let space = commands
+            .spawn((
+                SpaceId(template.0.clone()),
+                Name::new(template.1),
+                Order(template.2),
+                Active,
+                LastActivatedAt::now(),
+                SpaceBundle::default(),
+                ChildOf(main),
+            ))
+            .id();
+        commands.trigger(SpawnSpaceStartupTab {
+            space_id: template.0,
             space,
             window,
-            &settings,
-            default_startup,
-        ));
+        });
         return;
     };
-    if is_active {
+    if local.active {
         return;
     }
-    graph.deactivate_in_main(main, None, &mut commands);
+    for row in &spaces {
+        if row.parent.parent() == main && row.active {
+            commands.entity(row.entity).remove::<Active>();
+        }
+    }
     commands
-        .entity(entity)
+        .entity(local.entity)
         .insert((Active, LastActivatedAt::now()));
-    if !graph.bump_tab(entity, &mut commands) {
-        layout_requests.write(graph.template_layout_request(
-            id,
-            entity,
+    if let Some((tab, _, _)) = tabs
+        .iter()
+        .filter(|(_, _, parent)| parent.parent() == local.entity)
+        .max_by_key(|(_, timestamp, _)| timestamp.map_or(0, |ts| ts.0))
+    {
+        commands.entity(tab).insert(LastActivatedAt::now());
+    } else {
+        commands.trigger(SpawnSpaceStartupTab {
+            space_id: id.to_owned(),
+            space: local.entity,
             window,
-            &settings,
-            default_startup,
-        ));
+        });
     }
 }
 
 fn create(
     trigger: On<UiEvent<SpaceCreateRequest>>,
-    space_window: SpaceWindow,
+    mains: Query<Entity, With<Main>>,
+    host_windows: Query<&WindowHost>,
+    focused: FocusedWindow,
+    hierarchy: WindowHierarchy,
     mut commands: Commands,
 ) {
-    let Some((window, main)) = space_window.for_webview(trigger.event().page) else {
+    let Some(window) = host_windows
+        .get(trigger.event().page)
+        .ok()
+        .map(|h| h.0)
+        .or_else(|| focused.entity())
+    else {
+        return;
+    };
+    let Some(main) = mains.iter().find(|m| hierarchy.get(*m) == Some(window)) else {
         return;
     };
     commands.queue(SpawnSpace {
@@ -432,13 +480,18 @@ fn create(
 
 fn handle_open_in_new(
     mut reader: PopulatedMessageReader<OpenRequest>,
-    space_window: SpaceWindow,
+    mains: Query<Entity, With<Main>>,
+    focused: FocusedWindow,
+    hierarchy: WindowHierarchy,
     startup_pages: Query<&PageManifest, With<StartupPage>>,
     mut commands: Commands,
 ) {
     let default_startup = startup_pages.single().ok().map_or("", |page| page.url);
     for request in reader.read() {
-        let Some((window, main)) = space_window.focused() else {
+        let Some(window) = focused.entity() else {
+            continue;
+        };
+        let Some(main) = mains.iter().find(|m| hierarchy.get(*m) == Some(window)) else {
             continue;
         };
         commands.queue(SpawnSpace {

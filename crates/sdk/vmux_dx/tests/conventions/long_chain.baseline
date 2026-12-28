@@ -63,10 +63,7 @@ crates/product/feature/vmux_session/src/preferences.rs|1
 crates/product/feature/vmux_simulator/src/host/attachment/provision.rs|1
 crates/product/feature/vmux_simulator/src/host/attachment/session.rs|1
 crates/product/feature/vmux_simulator/src/host/input/control.rs|1
-crates/product/feature/vmux_space/src/host/agent_workspace/activation.rs|1
 crates/product/feature/vmux_space/src/host/agent_workspace/checkout.rs|1
-crates/product/feature/vmux_space/src/host/agent_workspace/intake.rs|1
-crates/product/feature/vmux_space/src/host/store/commit.rs|1
 crates/product/feature/vmux_space/src/settings/policy.rs|1
 crates/product/feature/vmux_terminal/src/host/loading.rs|1
 crates/product/feature/vmux_terminal/src/host/monitor.rs|1

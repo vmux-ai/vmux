@@ -17,18 +17,17 @@ use vmux_ecs::{EntityTarget, PageMetadata, Uuid};
 use vmux_profile::Paths;
 use vmux_profile::{ActiveProfile, ActiveProfileQuery, SessionEnvironment};
 use vmux_store::{
-    AutoSave, AutoSavePaused, AutoSavePlugin, AutoSavePolicy, AutoSaveSet, Dirty, Save, StorePath,
-    StoreWriteRequest, StoreWriteResult,
+    AutoSave, AutoSavePaused, AutoSavePlugin, AutoSavePolicy, AutoSaveSet, Dirty, Phase, Save,
+    State, StorePath, StoreWriteRequest, StoreWriteResult,
 };
 
 use hydration::{RestoreFailure, WorkspaceHydrationPlugin};
-use persistence::{ImmediateSave, SaveAdmission, WorkspacePersistencePlugin};
+use persistence::{ImmediateSave, WorkspacePersistencePlugin};
 use recovery::{WorkspaceLoadRefused, WorkspaceRecoveryPlugin};
 use schema::{SchemaPlugin, SnapshotFilter};
-use snapshot::{CaptureSnapshot, PendingWrite, SnapshotWriter, SpaceSaveEntities};
+use snapshot::{CaptureSnapshot, PendingWrite, WorkspaceSavePlan};
 
 mod commit;
-mod commit_validation;
 mod hydration;
 mod persistence;
 mod recovery;
@@ -189,12 +188,29 @@ fn sync_gate(
 
 fn write_autosave(
     request: On<StoreWriteRequest<WorkspaceStore>>,
-    admission: SaveAdmission,
+    refused: Option<Res<WorkspaceLoadRefused>>,
+    store_states: Query<(&StorePath, &State)>,
+    failures: Query<(&StorePath, &RestoreFailure)>,
     stores: Query<(&SnapshotFilter, Has<PendingWrite>), With<AutoSave<WorkspaceStore>>>,
-    save_entities: SpaceSaveEntities,
     mut commands: Commands,
 ) {
-    if !admission.accepts(&request.path) {
+    let blocked = SessionEnvironment::is_test()
+        || refused.is_some()
+        || store_states
+            .iter()
+            .any(|(store, state)| store.0 == request.path && state.phase != Phase::Ready)
+        || failures.iter().any(|(store, failure)| {
+            if store.0 == request.path && failure.backup.is_none() {
+                tracing::warn!(
+                    "Workspace save blocked until the failed restore can be backed up: {:?}",
+                    store.0
+                );
+                true
+            } else {
+                false
+            }
+        });
+    if blocked {
         commands.trigger(StoreWriteResult::<WorkspaceStore>::err(
             request.entity,
             request.revision,
@@ -206,7 +222,10 @@ fn write_autosave(
         return;
     };
     if request.flush {
-        let save = SnapshotWriter::snapshot(save_entities.excluded(), filter.components.clone());
+        let save = WorkspaceSavePlan {
+            exclude_secondary_windows: true,
+            components: filter.components.clone(),
+        };
         commands.trigger(ImmediateSave {
             request: WorkspaceSaveRequest {
                 path: request.path.clone(),
@@ -227,7 +246,10 @@ fn write_autosave(
         ));
         return;
     }
-    let save = SnapshotWriter::snapshot(save_entities.excluded(), filter.components.clone());
+    let save = WorkspaceSavePlan {
+        exclude_secondary_windows: true,
+        components: filter.components.clone(),
+    };
     commands.queue(CaptureSnapshot {
         capture: Uuid(uuid::Uuid::new_v4().to_string()),
         target: EntityTarget::new(request.entity),
@@ -240,12 +262,14 @@ fn write_autosave(
 
 fn handle_save_requests(
     mut requests: PopulatedMessageReader<WorkspaceSaveRequest>,
-    save_entities: SpaceSaveEntities,
     store: Single<&SnapshotFilter, With<AutoSave<WorkspaceStore>>>,
     mut commands: Commands,
 ) {
     for request in requests.read() {
-        let save = SnapshotWriter::snapshot(save_entities.excluded(), store.components.clone());
+        let save = WorkspaceSavePlan {
+            exclude_secondary_windows: true,
+            components: store.components.clone(),
+        };
         commands.trigger(ImmediateSave {
             request: WorkspaceSaveRequest {
                 path: request.path.clone(),
