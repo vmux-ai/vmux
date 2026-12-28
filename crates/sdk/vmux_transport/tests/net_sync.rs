@@ -9,8 +9,8 @@ use vmux_transport::{
     LocalNode, MAX_TCP443_FRAME_BYTES, NearestRelay, NetClockMs, NetPlugin, NetworkGeneration,
     NetworkLinkChanged, NodeDeviceId, PathKind, Peer, PeerConnectRequested, PeerListSynced,
     PeerPresence, PeerPublicKey, PeerRevoked, ProbeOutcome, ProbeSampleRecorded, RawLinkEvent,
-    ReprobeRequested, Revoked, SwitchCooldown, SyncedCandidateDescriptor, SyncedPeerDescriptor,
-    Tcp443Frame, Tcp443FrameError, TrustedDevice,
+    ReprobeRequested, Revoked, SwitchCooldown, SyncedCandidateDescriptor, SyncedDeviceDescriptor,
+    SyncedPeerDescriptor, Tcp443Frame, Tcp443FrameError,
 };
 
 fn build_app(debounce_ms: u64, initial_ms: u64) -> App {
@@ -210,13 +210,13 @@ fn device_sync_enforces_monotonic_sequence_rotation_and_revocation_propagation()
         sequence: 1,
         signer_device_id: "local-phone".to_string(),
         devices: vec![
-            TrustedDevice {
+            SyncedDeviceDescriptor {
                 device_id: "local-phone".to_string(),
                 public_key: phone_key,
                 key_epoch: 1,
                 revoked: false,
             },
-            TrustedDevice {
+            SyncedDeviceDescriptor {
                 device_id: "desk-1".to_string(),
                 public_key: key_v1,
                 key_epoch: 1,
@@ -313,7 +313,7 @@ fn device_sync_enforces_monotonic_sequence_rotation_and_revocation_propagation()
     app.world_mut().write_message(DeviceListApplyRequest {
         sequence: 2,
         signer_device_id: "local-phone".to_string(),
-        devices: vec![TrustedDevice {
+        devices: vec![SyncedDeviceDescriptor {
             device_id: "desk-1".to_string(),
             public_key: key_v1,
             key_epoch: 1,
@@ -338,7 +338,7 @@ fn device_sync_enforces_monotonic_sequence_rotation_and_revocation_propagation()
     app.world_mut().write_message(DeviceListApplyRequest {
         sequence: 2,
         signer_device_id: "local-phone".to_string(),
-        devices: vec![TrustedDevice {
+        devices: vec![SyncedDeviceDescriptor {
             device_id: "desk-1".to_string(),
             public_key: key_v2,
             key_epoch: 2,
@@ -367,7 +367,7 @@ fn device_sync_enforces_monotonic_sequence_rotation_and_revocation_propagation()
     app.world_mut().write_message(DeviceListApplyRequest {
         sequence: 3,
         signer_device_id: "desk-1".to_string(),
-        devices: vec![TrustedDevice {
+        devices: vec![SyncedDeviceDescriptor {
             device_id: "rogue-1".to_string(),
             public_key: [0x99; 32],
             key_epoch: 1,

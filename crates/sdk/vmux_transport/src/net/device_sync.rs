@@ -5,6 +5,7 @@ use bevy_ecs::prelude::{
     Changed, ChildOf, Commands, Component, Entity, IntoScheduleConfigs, Message, MessageReader,
     MessageWriter, Query, Resource, With,
 };
+use serde::{Deserialize, Serialize};
 
 use super::NetSet;
 use super::model::{
@@ -29,6 +30,25 @@ pub struct TrustedDevice {
     pub revoked: bool,
 }
 
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct SyncedDeviceDescriptor {
+    pub device_id: String,
+    pub public_key: [u8; 32],
+    pub key_epoch: u32,
+    pub revoked: bool,
+}
+
+impl From<SyncedDeviceDescriptor> for TrustedDevice {
+    fn from(descriptor: SyncedDeviceDescriptor) -> Self {
+        Self {
+            device_id: descriptor.device_id,
+            public_key: descriptor.public_key,
+            key_epoch: descriptor.key_epoch,
+            revoked: descriptor.revoked,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum DeviceSyncRejection {
     StaleSequence,
@@ -44,7 +64,7 @@ pub enum DeviceSyncRejection {
 pub struct DeviceListApplyRequest {
     pub sequence: u64,
     pub signer_device_id: String,
-    pub devices: Vec<TrustedDevice>,
+    pub devices: Vec<SyncedDeviceDescriptor>,
 }
 
 #[derive(Message, Clone, Debug, Eq, PartialEq)]
@@ -176,7 +196,8 @@ fn apply_device_lists(
             continue;
         }
         state.last_sequence = request.sequence;
-        for device in request.devices {
+        for descriptor in request.devices {
+            let device = TrustedDevice::from(descriptor);
             if let Some((entity, current)) = by_id.get_mut(&device.device_id) {
                 *current = device.clone();
                 if let Ok((_, mut stored)) = trusted.get_mut(*entity) {
