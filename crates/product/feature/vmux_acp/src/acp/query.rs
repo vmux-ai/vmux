@@ -1,5 +1,7 @@
 use bevy_app::{App, Plugin, Update};
-use bevy_ecs::prelude::{ChildOf, Commands, Entity, IntoScheduleConfigs, Query, Single, With};
+use bevy_ecs::prelude::{
+    ChildOf, Commands, Entity, IntoScheduleConfigs, Query, Single, SystemSet, With,
+};
 use vmux_api::protocol::{ServiceMessage, SharedEvent};
 use vmux_api::session::{RemoteSession, RemoteStatus};
 use vmux_contract::session::SessionId;
@@ -21,15 +23,23 @@ pub(super) struct QueryPlugin;
 
 impl Plugin for QueryPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
+        app.configure_sets(
             Update,
-            (subscribe, read, list, rebind, close, reap)
+            (Phase::Read, Phase::Manage)
                 .chain()
                 .in_set(RuntimePhase::Query),
         )
+        .add_systems(Update, (subscribe, read, list).chain().in_set(Phase::Read))
+        .add_systems(Update, (rebind, close, reap).chain().in_set(Phase::Manage))
         .add_systems(Shutdown, begin_shutdown)
         .add_systems(ShutdownComplete, shutdown);
     }
+}
+
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum Phase {
+    Read,
+    Manage,
 }
 
 fn subscribe(

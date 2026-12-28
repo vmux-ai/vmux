@@ -16,13 +16,26 @@ pub(super) struct CleanupPlugin;
 
 impl Plugin for CleanupPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
+        app.configure_sets(
             PostUpdate,
-            (adopt, retire_staging, close_staging, closed, release)
+            (Phase::Staging, Phase::Release)
                 .chain()
                 .after(vmux_job::JobSet::Cleanup),
-        );
+        )
+        .add_systems(
+            PostUpdate,
+            (adopt, retire_staging, close_staging, closed)
+                .chain()
+                .in_set(Phase::Staging),
+        )
+        .add_systems(PostUpdate, release.in_set(Phase::Release));
     }
+}
+
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum Phase {
+    Staging,
+    Release,
 }
 
 fn adopt(
@@ -35,9 +48,7 @@ fn adopt(
         if let Ok(staging) = transfer.receiver.try_recv() {
             commands.spawn((
                 Name::new("ACP staging custody"),
-                OperationBundle::try_new("acp.package.staging")
-                    .unwrap()
-                    .running(),
+                OperationBundle::named("acp.package.staging").running(),
                 OperationRetained,
                 staging.clone(),
                 StagingFor(entity),
@@ -139,10 +150,7 @@ fn closed(
                     .insert((
                         CleanupFailure,
                         OperationState::Failed,
-                        vmux_ecs::OperationError::new(format!(
-                            "ACP staging cleanup failed: {error}"
-                        ))
-                        .unwrap(),
+                        vmux_ecs::OperationError(format!("ACP staging cleanup failed: {error}")),
                     ));
                 if let Ok(state) = owners.get(owner.0)
                     && let Ok(mut parent) = commands.get_entity(owner.0)
@@ -167,10 +175,7 @@ fn closed(
                     .insert((
                         CleanupFailure,
                         OperationState::Failed,
-                        vmux_ecs::OperationError::new(format!(
-                            "ACP staging cleanup failed: {error}"
-                        ))
-                        .unwrap(),
+                        vmux_ecs::OperationError(format!("ACP staging cleanup failed: {error}")),
                     ));
                 if let Ok(state) = owners.get(owner.0)
                     && let Ok(mut parent) = commands.get_entity(owner.0)

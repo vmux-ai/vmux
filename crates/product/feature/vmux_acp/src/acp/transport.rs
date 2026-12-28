@@ -80,13 +80,18 @@ impl AcpTransport {
                 return;
             }
         };
-        let stdin = child
-            .child
-            .stdin
-            .take()
-            .expect("piped stdin")
-            .compat_write();
-        let stdout = child.child.stdout.take().expect("piped stdout").compat();
+        let (Some(stdin), Some(stdout)) = (child.child.stdin.take(), child.child.stdout.take())
+        else {
+            self.shared.startup.fail(
+                &self.shared.projection,
+                "acp spawn missing piped stdio".to_string(),
+            );
+            let _ = child.group.kill();
+            let _ = child.child.kill().await;
+            return;
+        };
+        let stdin = stdin.compat_write();
+        let stdout = stdout.compat();
         if let Some(stderr) = child.child.stderr.take() {
             let drain = AcpStderrDrain {
                 shared: self.shared.clone(),

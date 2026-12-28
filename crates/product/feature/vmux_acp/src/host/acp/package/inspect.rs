@@ -61,9 +61,7 @@ fn observe(
             ChildOf(entity),
             OperationRetained,
             OperationTarget::new(entity),
-            OperationBundle::try_new("acp.package.receipt.read")
-                .unwrap()
-                .running(),
+            OperationBundle::named("acp.package.receipt.read").running(),
             ReadFile {
                 path: PackageDir::from((&request.store, &agent))
                     .0
@@ -77,9 +75,7 @@ fn observe(
                 ChildOf(entity),
                 OperationRetained,
                 OperationTarget::new(entity),
-                OperationBundle::try_new("acp.package.file.observe")
-                    .unwrap()
-                    .running(),
+                OperationBundle::named("acp.package.file.observe").running(),
                 Exists {
                     path: PackageDir::from((&request.store, &plan.name))
                         .0

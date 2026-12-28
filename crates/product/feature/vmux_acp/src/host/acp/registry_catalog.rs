@@ -49,17 +49,33 @@ impl Plugin for RegistryPlugin {
         .configure_sets(Startup, PolicyLoaded)
         .add_systems(Startup, load_policy.in_set(PolicyLoaded))
         .add_systems(Startup, spawn.after(PolicyLoaded))
-        .add_systems(
+        .configure_sets(
             Update,
-            (request, retire, start, downloaded, cached, written, publish)
+            (Phase::Prepare, Phase::Finish)
                 .chain()
                 .after(DocumentStoreSet::Collect)
                 .before(DocumentStoreSet::Sync)
                 .after(DomainSet::Command)
                 .after(vmux_ecs::ToolOperationSet::Observe)
                 .before(vmux_job::JobSet::Submit),
+        )
+        .add_systems(
+            Update,
+            (request, retire, start).chain().in_set(Phase::Prepare),
+        )
+        .add_systems(
+            Update,
+            (downloaded, cached, written, publish)
+                .chain()
+                .in_set(Phase::Finish),
         );
     }
+}
+
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum Phase {
+    Prepare,
+    Finish,
 }
 
 #[derive(Message)]
@@ -127,7 +143,7 @@ fn spawn(existing: Query<Entity, With<Catalog>>, mut commands: Commands) {
     commands.spawn((
         Name::new("ACP registry"),
         Catalog::new(),
-        OperationBundle::try_new("acp.registry").unwrap(),
+        OperationBundle::named("acp.registry"),
         OperationRetained,
     ));
 }

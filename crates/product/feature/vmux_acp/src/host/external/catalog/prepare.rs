@@ -134,8 +134,7 @@ fn installed(
                     generation: batch.generation,
                     wire_id,
                 },
-                vmux_ecs::OperationBundle::try_new("provider catalog")
-                    .expect("catalog operation kind"),
+                vmux_ecs::OperationBundle::named("provider catalog"),
                 ChildOf(source),
             ))
             .id();
@@ -149,7 +148,7 @@ fn installed(
         let preparation = commands
             .spawn((
                 Name::new(format!("Prepare installed ACP catalog {}", agent.id)),
-                vmux_ecs::OperationBundle::try_new("acp.catalog.prepare").unwrap(),
+                vmux_ecs::OperationBundle::named("acp.catalog.prepare"),
                 vmux_ecs::OperationRetained,
                 vmux_ecs::OperationTarget::new(operation),
                 installed_launch::Preparation {
@@ -233,8 +232,7 @@ fn configured(
                     generation: batch.generation,
                     wire_id,
                 },
-                vmux_ecs::OperationBundle::try_new("provider catalog")
-                    .expect("catalog operation kind"),
+                vmux_ecs::OperationBundle::named("provider catalog"),
                 ChildOf(source),
             ))
             .id();

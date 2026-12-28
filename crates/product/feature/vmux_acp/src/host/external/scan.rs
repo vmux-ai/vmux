@@ -161,9 +161,7 @@ fn scan(
                 },
                 CatalogReadStarted(started_at),
                 ScanTask { task },
-                vmux_ecs::OperationBundle::try_new("provider catalog")
-                    .expect("catalog operation kind")
-                    .running(),
+                vmux_ecs::OperationBundle::named("provider catalog").running(),
                 EntityTarget::<Runtime>::new(runtime_entity),
                 ChildOf(source),
             ))

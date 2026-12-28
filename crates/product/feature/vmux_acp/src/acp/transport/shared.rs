@@ -48,7 +48,10 @@ impl AcpStartupState {
     }
 
     pub(super) fn fail(&self, projection: &AcpProjectionSenders, error: String) {
-        let mut failure = self.error.lock().unwrap();
+        let mut failure = self
+            .error
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         *failure = Some(error.clone());
         projection.startup_failed();
         projection.status(AgentRunStatus::Errored(error));
@@ -58,7 +61,10 @@ impl AcpStartupState {
         if self.is_ready() {
             return;
         }
-        let mut failure = self.error.lock().unwrap();
+        let mut failure = self
+            .error
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         if failure.is_some() {
             return;
         }
@@ -127,19 +133,31 @@ impl AcpEnvState {
     }
 
     pub(super) fn cwd(&self) -> PathBuf {
-        self.cwd.lock().unwrap().clone()
+        self.cwd
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone()
     }
 
     pub(super) fn set_cwd(&self, cwd: PathBuf) {
-        *self.cwd.lock().unwrap() = cwd;
+        *self
+            .cwd
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = cwd;
     }
 
     pub(super) fn set_profile(&self, profile: Option<String>) {
-        *self.profile.lock().unwrap() = profile;
+        *self
+            .profile
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = profile;
     }
 
     pub(super) fn set_sidecar_dir(&self, dir: Option<PathBuf>) {
-        *self.sidecar_dir.lock().unwrap() = dir;
+        *self
+            .sidecar_dir
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = dir;
     }
 
     pub(super) fn terminal_env(&self, requested: Vec<EnvVariable>) -> Vec<(String, String)> {
@@ -164,11 +182,20 @@ impl AcpEnvState {
             .map(|var| (var.name, var.value))
             .collect();
         env.push(("VMUX_ANCHOR".to_string(), self.anchor.to_string()));
-        if let Some(profile) = self.profile.lock().unwrap().clone() {
+        if let Some(profile) = self
+            .profile
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone()
+        {
             env.push(("VMUX_PROFILE".to_string(), profile));
         }
         if !env.iter().any(|(key, _)| key.eq_ignore_ascii_case("PATH"))
-            && let Some(dir) = self.sidecar_dir.lock().unwrap().clone()
+            && let Some(dir) = self
+                .sidecar_dir
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .clone()
         {
             let sep = PathSeparator::from(()).0;
             let dir_text = dir.to_string_lossy().into_owned();

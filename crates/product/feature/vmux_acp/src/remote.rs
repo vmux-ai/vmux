@@ -202,7 +202,7 @@ fn receive(
             };
             let mut entity = commands.spawn((
                 Name::new("Accepted remote request"),
-                OperationBundle::try_new(kind).unwrap().running(),
+                OperationBundle::named(kind).running(),
                 OperationRetained,
                 EntityTarget::<AcpService>::new(owner),
                 Loan {
