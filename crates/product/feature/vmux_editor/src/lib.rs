@@ -14,6 +14,8 @@ pub use tool::FileToolPlugin;
 #[vmux_feature::manifest("vmux.ron")]
 pub(crate) struct Feature;
 
+#[cfg(any(feature = "tool", feature = "host"))]
+pub mod display_map;
 #[cfg(feature = "host")]
 pub(crate) mod event;
 #[cfg(feature = "host")]
