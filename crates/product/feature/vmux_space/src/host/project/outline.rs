@@ -5,6 +5,7 @@ use std::path::Path;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use moonshine_save::prelude::Save;
+use vmux_contract::git_url::IsGitPageUrl;
 use vmux_ecs::event::{ProjectNavigation, ProjectRow, ProjectRowKind, ProjectTreeToggle};
 use vmux_ecs::layout::space::SpaceOfPane;
 use vmux_ecs::layout::window::WindowScope;
@@ -12,7 +13,6 @@ use vmux_ecs::page::PageReady;
 use vmux_ecs::{DomainSet, PageMetadata, PipelinePlugin, UiStateWrite};
 use vmux_feature::command::CommandBarProjectRoots;
 use vmux_git::state::{GitProjects, GitUiState};
-use vmux_git::{GIT_PAGE_URL, GitPlugin};
 
 use super::SpaceProjects;
 use super::discovery::ProjectScanSet;
@@ -137,7 +137,7 @@ fn publish_git_projects(
 ) {
     let mut projection = None;
     for (entity, page, current) in &views {
-        if !page.url.starts_with(GIT_PAGE_URL) && page.url != GitPlugin::manifest().url {
+        if !IsGitPageUrl::from(page.url.as_str()).0 {
             continue;
         }
         let rows = projection.get_or_insert_with(|| {

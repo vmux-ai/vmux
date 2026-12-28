@@ -532,6 +532,7 @@ mod tests {
     use vmux_api::{BinEvent, UiEventPermissions};
     use vmux_ecs::UiStateWrite;
     use vmux_ecs::page::PageManifest;
+    use vmux_git::worktree;
 
     #[derive(Resource, Default)]
     struct EmittedIds(Vec<(&'static str, u64)>);
@@ -561,9 +562,9 @@ mod tests {
                 vmux_ecs::time::TimePlugin,
                 vmux_ecs::OperationPlugin,
                 vmux_ecs::UiIpcPlugin,
-                vmux_worktree::JobsPlugin,
+                worktree::JobsPlugin,
                 vmux_feature::RegistryPlugin,
-                vmux_worktree::CheckoutPlugin,
+                worktree::CheckoutPlugin,
                 StartPlugin,
             ))
             .init_resource::<EmittedIds>()
@@ -586,9 +587,9 @@ mod tests {
             vmux_ecs::time::TimePlugin,
             vmux_ecs::OperationPlugin,
             vmux_ecs::UiIpcPlugin,
-            vmux_worktree::JobsPlugin,
+            worktree::JobsPlugin,
             vmux_feature::RegistryPlugin,
-            vmux_worktree::CheckoutPlugin,
+            worktree::CheckoutPlugin,
             StartPlugin,
         ));
         let mut q = app.world_mut().query::<&PageManifest>();
@@ -603,9 +604,9 @@ mod tests {
             vmux_ecs::time::TimePlugin,
             vmux_ecs::OperationPlugin,
             vmux_ecs::UiIpcPlugin,
-            vmux_worktree::JobsPlugin,
+            worktree::JobsPlugin,
             vmux_feature::RegistryPlugin,
-            vmux_worktree::CheckoutPlugin,
+            worktree::CheckoutPlugin,
             StartPlugin,
         ));
         let page = app
@@ -650,9 +651,9 @@ mod tests {
             vmux_ecs::time::TimePlugin,
             vmux_ecs::OperationPlugin,
             vmux_ecs::UiIpcPlugin,
-            vmux_worktree::JobsPlugin,
+            worktree::JobsPlugin,
             vmux_feature::RegistryPlugin,
-            vmux_worktree::CheckoutPlugin,
+            worktree::CheckoutPlugin,
             StartPlugin,
         ));
         app.world_mut().run_schedule(PreStartup);
@@ -703,9 +704,9 @@ mod tests {
             vmux_ecs::time::TimePlugin,
             vmux_ecs::OperationPlugin,
             vmux_ecs::UiIpcPlugin,
-            vmux_worktree::JobsPlugin,
+            worktree::JobsPlugin,
             vmux_feature::RegistryPlugin,
-            vmux_worktree::CheckoutPlugin,
+            worktree::CheckoutPlugin,
             StartPlugin,
         ))
         .init_resource::<EmittedIds>()

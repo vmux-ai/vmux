@@ -19,7 +19,7 @@ use vmux_ecs::{
     Cwd, EntityTarget, GlobalStartupDir, PageMetadata, PageOpenDeferred, PageOpenError,
     PageOpenHandled, PageOpenSet, PageOpenTask, UiIpcEventPlugin, UiState, UiStateWriter,
 };
-use vmux_worktree::{
+use vmux_git::worktree::{
     PageOpenWaitForWorktree, TabWorktreeCurrent, TabWorktreePending, TabWorktreeReady,
 };
 

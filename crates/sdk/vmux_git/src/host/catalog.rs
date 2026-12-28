@@ -1,48 +1,42 @@
 use std::path::PathBuf;
 
-use bevy_app::{App, Plugin};
+use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
-use vmux_query::{InfiniteQueryPlugin, InfiniteQuerySubscription, QueryRuntimePlugin};
+use vmux_ecs::JobWake;
 
-use crate::event::{GitBranchEntry, GitCatalog, GitCommitEntry, GitStashEntry, GitTagEntry};
-use crate::state::{GitBranchCollection, GitPageControllerState, GitPanel};
+use crate::event::GitCatalog;
+use crate::host::repository::GitCatalogPage;
+use crate::host::runtime::{GitRuntime, GitTask};
+use crate::state::{GitPageControllerState, GitPanel};
 
-use fetch::{CommitsPage, LocalBranchesPage, RemoteBranchesPage, StashesPage, TagsPage};
-use project::CatalogProjectionPlugin;
+use collect::CatalogCollectPlugin;
 use requests::CatalogRequestsPlugin;
 use sync::CatalogSyncPlugin;
 
-mod fetch;
-mod project;
+mod collect;
 mod requests;
 mod sync;
 
 #[cfg(test)]
 mod tests;
 
+pub(super) const CATALOG_PAGE_SIZE: usize = 40;
+pub(super) const AUTO_COMMIT_LIMIT: usize = 400;
+
+pub(super) const ALL_CATALOGS: [GitCatalog; 5] = [
+    GitCatalog::LocalBranches,
+    GitCatalog::RemoteBranches,
+    GitCatalog::Tags,
+    GitCatalog::Commits,
+    GitCatalog::Stashes,
+];
+
 pub(super) struct CatalogPlugin;
-
-pub(super) struct LocalBranchesCatalog;
-
-pub(super) struct RemoteBranchesCatalog;
-
-pub(super) struct TagsCatalog;
-
-pub(super) struct CommitsCatalog;
-
-pub(super) struct StashesCatalog;
-
-#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
-pub(super) struct GitCatalogKey {
-    pub(super) repo_root: PathBuf,
-    pub(super) current_branch: String,
-    pub(super) epoch: u64,
-}
 
 #[derive(Component, Clone, PartialEq, Eq)]
 pub(super) struct CatalogContext {
     panel: GitPanel,
-    branch_collection: GitBranchCollection,
+    branch_collection: crate::state::GitBranchCollection,
     selected_commit: String,
 }
 
@@ -61,11 +55,22 @@ pub(in crate::host) struct CatalogSyncState {
     pub(super) repo_root: String,
     pub(super) branch: String,
     pub(super) epochs: [u64; 5],
-    pub(super) revisions: [u64; 5],
     pub(super) loading: [bool; 5],
     pub(super) has_more: [bool; 5],
     pub(super) failed: [bool; 5],
     pub(super) initialized: [bool; 5],
+    pub(super) active: [bool; 5],
+}
+
+#[derive(Component)]
+pub(super) struct CatalogFetchTask {
+    pub(super) page: Entity,
+    pub(super) catalog: GitCatalog,
+    #[cfg(test)]
+    pub(super) repo_root: PathBuf,
+    pub(super) epoch: u64,
+    pub(super) offset: usize,
+    pub(super) task: GitTask<Result<GitCatalogPage, String>>,
 }
 
 pub(super) struct CatalogSlot(pub(super) usize);
@@ -82,49 +87,78 @@ impl From<GitCatalog> for CatalogSlot {
     }
 }
 
-pub(in crate::host) type CatalogPageCleanup = (
-    CatalogSyncState,
-    CatalogContext,
-    InfiniteQuerySubscription<LocalBranchesCatalog, GitCatalogKey>,
-    InfiniteQuerySubscription<RemoteBranchesCatalog, GitCatalogKey>,
-    InfiniteQuerySubscription<TagsCatalog, GitCatalogKey>,
-    InfiniteQuerySubscription<CommitsCatalog, GitCatalogKey>,
-    InfiniteQuerySubscription<StashesCatalog, GitCatalogKey>,
-);
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub(super) enum CatalogSet {
+    Collect,
+    Sync,
+}
+
+pub(in crate::host) type CatalogPageCleanup = (CatalogSyncState, CatalogContext);
 
 impl Plugin for CatalogPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins((
-            QueryRuntimePlugin,
-            InfiniteQueryPlugin::<
-                LocalBranchesCatalog,
-                GitCatalogKey,
-                usize,
-                Vec<GitBranchEntry>,
-            >::new(|key, cursor| LocalBranchesPage::try_from((key, cursor)).map(|page| page.0))
-            .with_policy(fetch::CATALOG_POLICY),
-            InfiniteQueryPlugin::<
-                RemoteBranchesCatalog,
-                GitCatalogKey,
-                usize,
-                Vec<GitBranchEntry>,
-            >::new(|key, cursor| RemoteBranchesPage::try_from((key, cursor)).map(|page| page.0))
-            .with_policy(fetch::CATALOG_POLICY),
-            InfiniteQueryPlugin::<TagsCatalog, GitCatalogKey, usize, Vec<GitTagEntry>>::new(
-                |key, cursor| TagsPage::try_from((key, cursor)).map(|page| page.0),
+        app.init_resource::<GitRuntime>()
+            .configure_sets(
+                Update,
+                (CatalogSet::Collect, CatalogSet::Sync)
+                    .chain()
+                    .in_set(crate::host::GitUpdateSet::Catalog),
             )
-            .with_policy(fetch::CATALOG_POLICY),
-            InfiniteQueryPlugin::<CommitsCatalog, GitCatalogKey, usize, Vec<GitCommitEntry>>::new(
-                |key, cursor| CommitsPage::try_from((key, cursor)).map(|page| page.0),
-            )
-            .with_policy(fetch::CATALOG_POLICY),
-            InfiniteQueryPlugin::<StashesCatalog, GitCatalogKey, usize, Vec<GitStashEntry>>::new(
-                |key, cursor| StashesPage::try_from((key, cursor)).map(|page| page.0),
-            )
-            .with_policy(fetch::CATALOG_POLICY),
-            CatalogRequestsPlugin,
-            CatalogSyncPlugin,
-            CatalogProjectionPlugin,
-        ));
+            .add_plugins((
+                CatalogRequestsPlugin,
+                CatalogSyncPlugin,
+                CatalogCollectPlugin,
+            ));
+    }
+}
+
+pub(super) struct SpawnCatalogFetch {
+    pub(super) page: Entity,
+    pub(super) catalog: GitCatalog,
+    pub(super) repo_root: PathBuf,
+    pub(super) branch: String,
+    pub(super) epoch: u64,
+    pub(super) offset: usize,
+}
+
+impl Command for SpawnCatalogFetch {
+    type Out = ();
+
+    fn apply(self, world: &mut World) {
+        #[cfg(test)]
+        let loader = world
+            .query::<&tests::CatalogLoader>()
+            .iter(world)
+            .next()
+            .copied()
+            .map(|entry| entry.0);
+        let wake = world.get_resource::<JobWake>().map(|wake| wake.0.clone());
+        let repo_root = self.repo_root.clone();
+        let branch = self.branch;
+        let catalog = self.catalog;
+        let offset = self.offset;
+        let Ok(task) = world
+            .resource::<GitRuntime>()
+            .interactive
+            .try_spawn(wake, move || {
+                #[cfg(test)]
+                if let Some(loader) = loader {
+                    return loader(&repo_root, catalog, &branch, offset, CATALOG_PAGE_SIZE);
+                }
+                GitCatalogPage::load(&repo_root, catalog, &branch, offset, CATALOG_PAGE_SIZE)
+                    .map_err(|error| error.0)
+            })
+        else {
+            return;
+        };
+        world.spawn(CatalogFetchTask {
+            page: self.page,
+            catalog,
+            #[cfg(test)]
+            repo_root: self.repo_root,
+            epoch: self.epoch,
+            offset,
+            task,
+        });
     }
 }

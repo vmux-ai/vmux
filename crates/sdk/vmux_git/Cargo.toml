@@ -1,75 +1,58 @@
 [package]
 name = "vmux_git"
-description = "Git repository inspection, diff review, and branch workflows for Vmux"
+description = "Git repository inspection, worktrees, diff review, and branch workflows for Vmux"
 version.workspace = true
 edition.workspace = true
 license = "MIT OR Apache-2.0"
 homepage.workspace = true
 repository.workspace = true
 readme = "README.md"
-keywords = ["git", "diff", "bevy", "ecs", "vmux"]
+keywords = ["git", "diff", "worktree", "bevy", "ecs"]
 categories = ["development-tools", "gui"]
+
 [features]
-default = ["host", "ui"]
-host = [
-    "vmux_ecs/headless-host",
-    "dep:bevy_app",
-    "dep:bevy_tasks",
-    "dep:tempfile",
-    "dep:tracing",
-    "dep:vmux_diff",
-]
+default = []
+host = []
 syntaxes = [
     "dep:syntect",
     "dep:vmux_syntax",
     "vmux_syntax/syntaxes",
 ]
 ui = [
-    "host",
     "syntaxes",
     "vmux_ecs/ui",
     "vmux_ecs/host",
-    "vmux_feature/command",
-    "vmux_feature/page-binding",
     "dep:dioxus",
-    "dep:vmux_page",
-    "dep:vmux_query",
+    "dep:vmux_dialog",
     "dep:vmux_ui",
-    "dep:vmux_window",
-]
-tui = [
-    "ui",
-    "vmux_ui/tui",
 ]
 
 [lib]
 path = "src/lib.rs"
 
 [dependencies]
-bevy_app = { workspace = true, optional = true }
+bevy_app = { workspace = true }
 bevy_ecs = { workspace = true }
-bevy_tasks = { workspace = true, optional = true }
+bevy_reflect = { workspace = true }
+bevy_tasks = { workspace = true }
 dioxus = { workspace = true, optional = true }
-percent-encoding = { workspace = true }
 rkyv = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 sha2 = { workspace = true }
 syntect = { workspace = true, features = ["parsing", "dump-load", "regex-fancy"], optional = true }
-tempfile = { workspace = true, optional = true }
-tracing = { workspace = true, optional = true }
+tempfile = { workspace = true }
+tracing = { workspace = true }
 url = { workspace = true }
+uuid = { workspace = true }
 vmux_api = { version = "=0.0.35", path = "../vmux_api" }
-vmux_diff = { version = "=0.0.35", path = "../vmux_diff", optional = true }
-vmux_ecs = { version = "=0.0.35", path = "../vmux_ecs", features = ["contracts"] }
-vmux_feature = { version = "=0.0.35", path = "../vmux_feature", default-features = false, features = ["ecs"] }
+vmux_dialog = { version = "=0.0.35", path = "../vmux_dialog", optional = true }
+vmux_diff = { version = "=0.0.35", path = "../vmux_diff" }
+vmux_ecs = { version = "=0.0.35", path = "../vmux_ecs", features = ["contracts", "headless-host"] }
 vmux_job = { version = "=0.0.35", path = "../vmux_job" }
-vmux_page = { version = "=0.0.35", path = "../vmux_page", optional = true }
 vmux_path = { version = "=0.0.35", path = "../vmux_path" }
-vmux_query = { version = "=0.0.35", path = "../vmux_query", optional = true }
 vmux_syntax = { version = "=0.0.35", path = "../vmux_syntax", optional = true }
 vmux_ui = { version = "=0.0.35", path = "../vmux_ui", default-features = false, features = ["dioxus"], optional = true }
-vmux_window = { version = "=0.0.35", path = "../vmux_window", features = ["dialog"], optional = true }
 
 [target.'cfg(unix)'.dependencies]
 libc = { workspace = true }
@@ -79,4 +62,5 @@ workspace = true
 
 [dev-dependencies]
 bevy_tasks = { workspace = true }
+dioxus-html = { version = "=0.7.9", features = ["serialize"] }
 vmux_test = { version = "=0.0.35", path = "../vmux_test" }

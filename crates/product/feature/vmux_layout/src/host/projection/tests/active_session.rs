@@ -1,6 +1,7 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::RunSystemOnce;
+use vmux_contract::git_url::GIT_PAGE_URL;
 use vmux_ecs::event::team::TeamMemberRow;
 use vmux_ecs::page::ActiveTaskProjection;
 
@@ -414,7 +415,7 @@ fn git_selection_keeps_a_nested_projects_pending_branch() {
             id: 1,
             agent_id: None,
             title: String::new(),
-            url: vmux_git::GIT_PAGE_URL.to_string(),
+            url: GIT_PAGE_URL.to_string(),
             icon: Default::default(),
             is_active: true,
             is_loading: false,

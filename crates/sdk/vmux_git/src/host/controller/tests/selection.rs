@@ -27,7 +27,7 @@ fn a_location_waits_for_the_catalog_and_applies_only_once() {
         ..Default::default()
     };
     let url = format!(
-        "git://repository#{}",
+        "repo://repository#{}",
         crate::DiffAnchor::from(b"late.rs".as_slice()).0
     );
     let _ =
@@ -49,7 +49,7 @@ fn a_location_waits_for_the_catalog_and_applies_only_once() {
     assert_eq!(controller.selected_branch_path_bytes, b"manual.rs");
     let _ = super::super::AppliedLocation::from((
         &mut cursor,
-        "git://repository",
+        "repo://repository",
         &state,
         &mut controller,
     ));
@@ -91,9 +91,14 @@ impl CommitSelectionFixture {
                     ..Default::default()
                 },
                 vmux_ecs::PageMetadata {
-                    url: crate::GitPageUrl::from_view(Path::new(path), panel, selected)
-                        .build()
-                        .unwrap(),
+                    url: crate::BuiltRoute::from((
+                        crate::RouteCodec::default(),
+                        Path::new(path),
+                        panel,
+                        selected,
+                    ))
+                    .0
+                    .unwrap(),
                     ..Default::default()
                 },
             ))

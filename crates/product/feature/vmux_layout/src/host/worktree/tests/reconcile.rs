@@ -2,6 +2,7 @@ use bevy_ecs::prelude::*;
 #[cfg(unix)]
 use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
+use vmux_git::worktree;
 
 use vmux_ecs::{PageOpenDeferred, PageOpenError};
 use vmux_git::worktree::CheckoutInfo;
@@ -197,7 +198,7 @@ fn an_interrupted_restore_with_a_ready_checkout_releases_deferred_page_open() {
             (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
             vmux_ecs::time::TimePlugin,
             vmux_ecs::OperationPlugin,
-            vmux_worktree::JobsPlugin,
+            worktree::JobsPlugin,
             WorktreePlugin,
         ));
         let tab = app
@@ -275,7 +276,7 @@ fn reconcile_recovers_missing_worktree_without_dropping_metadata() {
     app.add_plugins((
         vmux_ecs::time::TimePlugin,
         vmux_ecs::OperationPlugin,
-        vmux_worktree::JobsPlugin,
+        worktree::JobsPlugin,
         WorktreePlugin,
     ));
     let tab = app
@@ -348,7 +349,7 @@ fn reconcile_keeps_metadata_when_recovery_fails() {
     app.add_plugins((
         vmux_ecs::time::TimePlugin,
         vmux_ecs::OperationPlugin,
-        vmux_worktree::JobsPlugin,
+        worktree::JobsPlugin,
         WorktreePlugin,
     ));
     let tab = app
@@ -460,7 +461,7 @@ fn restore_reconciles_at_most_one_worktree_per_frame() {
     app.add_plugins((
         vmux_ecs::time::TimePlugin,
         vmux_ecs::OperationPlugin,
-        vmux_worktree::JobsPlugin,
+        worktree::JobsPlugin,
         WorktreePlugin,
     ));
     for activation in [first, second] {

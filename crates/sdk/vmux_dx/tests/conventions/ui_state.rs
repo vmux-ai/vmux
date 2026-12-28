@@ -26,6 +26,9 @@ fn product_ui_sources_do_not_introduce_new_non_ecs_signals() {
     let mut candidate_paths = BTreeSet::new();
     for rel in current.keys() {
         candidate_paths.insert(rel.clone());
+        if let Some(rest) = rel.strip_prefix("crates/product/app/vmux_tui/src/git_tui/") {
+            candidate_paths.insert(format!("crates/sdk/vmux_git/src/tui/{rest}"));
+        }
         if let Some(rest) = rel.strip_prefix("crates/product/app/") {
             candidate_paths.insert(format!("crates/product/{rest}"));
         }
@@ -34,10 +37,16 @@ fn product_ui_sources_do_not_introduce_new_non_ecs_signals() {
     let base_blobs = workspace_index().load_base_files_batch(&keys);
     let mut regressions = Vec::new();
     for (rel, count) in &current {
-        let base_src = base_blobs.get(rel).or_else(|| {
-            rel.strip_prefix("crates/product/app/")
-                .and_then(|rest| base_blobs.get(&format!("crates/product/{rest}")))
-        });
+        let base_src = base_blobs
+            .get(rel)
+            .or_else(|| {
+                rel.strip_prefix("crates/product/app/vmux_tui/src/git_tui/")
+                    .and_then(|rest| base_blobs.get(&format!("crates/sdk/vmux_git/src/tui/{rest}")))
+            })
+            .or_else(|| {
+                rel.strip_prefix("crates/product/app/")
+                    .and_then(|rest| base_blobs.get(&format!("crates/product/{rest}")))
+            });
         let base_count = base_src
             .map(|src| {
                 let prod = src.split("#[cfg(test)]").next().unwrap_or(src);

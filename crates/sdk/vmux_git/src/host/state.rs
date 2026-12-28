@@ -21,8 +21,10 @@ pub(super) use projection::{
     GitCatalogRevision, GitDiffProjectionState, GitDiffRevealRanges, GitRepositoryLoadRevision,
     GitRepositoryRevision,
 };
+#[cfg(test)]
+pub(super) use retention::CachedGitPage;
 use retention::RetentionPlugin;
-pub(super) use retention::{CachedGitPage, RetainedPageData, RetainedPages};
+pub(super) use retention::{RetainedPageData, RetainedPages};
 
 mod projection;
 mod retention;

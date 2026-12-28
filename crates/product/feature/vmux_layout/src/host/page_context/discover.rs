@@ -6,7 +6,7 @@ use vmux_ecs::{Cwd, OperationBundle, OperationTarget, OperationTargetRevision};
 
 use crate::tab::LiveTab;
 use crate::worktree::{CancelCheckout, ManagedWorktreeRoot, SelectBranchCheckout};
-use vmux_worktree::io::{
+use vmux_git::worktree::io::{
     BlockingResultData, BlockingResultFilter, Canonicalize, CanonicalizeOutcome, Identify,
     IdentifyOutcome, Inspect, InspectOutcome,
 };

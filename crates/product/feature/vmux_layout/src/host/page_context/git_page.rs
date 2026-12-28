@@ -1,8 +1,8 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
+use vmux_contract::git_url::{IsGitPageUrl, ParsedGitUrl};
 use vmux_ecs::page::{PageActivated, PageReady};
 use vmux_ecs::{PageMetadata, UiPageReady, UiState, UiStateWrite};
-use vmux_git::GitUrl;
 use vmux_git::state::{GitPageContext, GitUiState};
 
 use crate::cef::Browser;
@@ -45,11 +45,11 @@ fn bootstrap(
         let Ok(page) = metadata.get(webview) else {
             continue;
         };
-        if !GitUrl(&page.url).is_page() {
+        if !IsGitPageUrl::from(page.url.as_str()).0 {
             continue;
         }
-        let Some(path) = GitUrl(&page.url)
-            .parse()
+        let Some(path) = ParsedGitUrl::from(page.url.as_str())
+            .path
             .or_else(|| workspace.directory(owner.unwrap_or(webview)))
         else {
             continue;
@@ -93,11 +93,11 @@ fn on_ready(
     let Ok(page) = metadata.get(webview) else {
         return;
     };
-    if !GitUrl(&page.url).is_page() {
+    if !IsGitPageUrl::from(page.url.as_str()).0 {
         return;
     }
-    let Some(path) = GitUrl(&page.url)
-        .parse()
+    let Some(path) = ParsedGitUrl::from(page.url.as_str())
+        .path
         .or_else(|| workspace.directory(owner.unwrap_or(webview)))
     else {
         return;
@@ -128,11 +128,11 @@ fn on_activated(
     let Ok(page) = metadata.get(webview) else {
         return;
     };
-    if !GitUrl(&page.url).is_page() {
+    if !IsGitPageUrl::from(page.url.as_str()).0 {
         return;
     }
-    let Some(path) = GitUrl(&page.url)
-        .parse()
+    let Some(path) = ParsedGitUrl::from(page.url.as_str())
+        .path
         .or_else(|| workspace.directory(owner.unwrap_or(webview)))
     else {
         return;
@@ -166,11 +166,11 @@ fn sync(
         let Ok(page) = metadata.get(webview) else {
             continue;
         };
-        if !GitUrl(&page.url).is_page() {
+        if !IsGitPageUrl::from(page.url.as_str()).0 {
             continue;
         }
-        let Some(path) = GitUrl(&page.url)
-            .parse()
+        let Some(path) = ParsedGitUrl::from(page.url.as_str())
+            .path
             .or_else(|| workspace.directory(owner.unwrap_or(webview)))
         else {
             continue;

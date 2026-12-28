@@ -1,6 +1,8 @@
 use std::collections::{HashMap, HashSet};
 
-pub(crate) use vmux_diff::{GitDiffPath as DiffHeaderPath, HunkRange, PatchSplit as HunkPatches};
+#[cfg(any(feature = "ui", test))]
+pub(crate) use vmux_diff::GitDiffPath as DiffHeaderPath;
+pub(crate) use vmux_diff::{HunkRange, PatchSplit as HunkPatches};
 use vmux_diff::{UnifiedDiff, UnifiedLineKind};
 
 use crate::event::{DiffKind, DiffLine, FileStatus, GitFileEntry, StyledSpan};

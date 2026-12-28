@@ -5,7 +5,7 @@ use bevy_ecs::prelude::*;
 use vmux_ecs::Cwd;
 use vmux_git::worktree::WorktreeCommand;
 
-use vmux_worktree::io::{
+use vmux_git::worktree::io::{
     BlockingResultData, BlockingResultFilter, Canonicalize, CanonicalizeOutcome, Identify,
     IdentifyOutcome, RunCommand, RunCommandOutcome,
 };

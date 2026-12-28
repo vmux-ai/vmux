@@ -19,8 +19,8 @@ use super::super::read::{PageRepositorySource, RepositoryRequestIdentity, Source
 use super::super::repository::RepositoryQuery;
 use super::super::runtime::{GitRuntime, GitTask};
 use super::super::state::{
-    CachedGitPage, GitDiffRevealRanges, GitRepositoryLoadRevision, GitState, GitStates,
-    RetainedPageData, RetainedPages,
+    GitDiffRevealRanges, GitRepositoryLoadRevision, GitState, GitStates, RetainedPageData,
+    RetainedPages,
 };
 use super::super::watch::GitWatch;
 use super::{
@@ -189,16 +189,16 @@ fn repository_received(
     mut cache: Query<RetainedPageData>,
     branch_diffs: BranchDiffs,
     mut watch: Option<NonSendMut<GitWatch>>,
+    routes: Query<&crate::RouteCodec>,
     mut commands: Commands,
 ) {
     let request = trigger.event();
     let webview = request.webview;
     if !states.contains(webview) {
-        let Ok(mut entity) = commands.get_entity(webview) else {
-            return;
-        };
-        entity.try_insert(GitState::default());
-        commands.trigger(request.clone());
+        if let Ok(mut entity) = commands.get_entity(webview) {
+            entity.try_insert(GitState::default());
+            commands.trigger(request.clone());
+        }
         return;
     }
     let Ok((
@@ -212,10 +212,11 @@ fn repository_received(
     else {
         return;
     };
+    let routes = routes.iter().next().copied().unwrap_or_default();
     let path = &request.working_directory;
     let page_url = &request.page_url;
     if states.repository_loaded_at(webview, path) || states.repository_loading_at(webview, path) {
-        if super::AppliedControllerUrl::from((&mut *controller, page_url.as_str())).0 {
+        if super::AppliedControllerUrl::from((&mut *controller, page_url.as_str(), routes)).0 {
             states.clear_diff(webview);
             commands.entity(webview).remove::<RepositoryDiffClear>();
         }
@@ -223,21 +224,19 @@ fn repository_received(
     }
     match RetainedPages(&mut cache).restore(path) {
         Some((cached_entity, mut cached, source, diff, branch_files)) => {
-            let changed_selection =
-                super::AppliedControllerUrl::from((&mut cached.controller, page_url.as_str())).0;
+            let changed_selection = super::AppliedControllerUrl::from((
+                &mut cached.controller,
+                page_url.as_str(),
+                routes,
+            ))
+            .0;
             if changed_selection {
                 cached.snapshot.clear_diff();
             }
-            let CachedGitPage {
-                snapshot,
-                controller: cached_controller,
-                watch: cached_watch,
-                ..
-            } = cached;
-            if !states.restore(webview, snapshot) {
+            if !states.restore(webview, cached.snapshot) {
                 return;
             }
-            *controller = cached_controller;
+            *controller = cached.controller;
             let mut page = commands.entity(webview);
             if let Some(source) = source {
                 page.insert(source);
@@ -252,14 +251,13 @@ fn repository_received(
                 }
             }
             if let Some((workspace, refresh_revision)) = states.refresh_repository(webview) {
-                if let (Some(watch), Some(subscription)) = (watch.as_deref_mut(), cached_watch) {
+                if let (Some(watch), Some(subscription)) = (watch.as_deref_mut(), cached.watch) {
                     let _ = watch.subscribe_page(webview, Path::new(&workspace), subscription);
                 }
-                let path = Path::new(&workspace);
                 commands.spawn((
                     GitJob::new(webview),
                     GitForegroundRead,
-                    RepositoryRequestIdentity::capture(path),
+                    RepositoryRequestIdentity::capture(Path::new(&workspace)),
                     RepositoryJob {
                         path: workspace.into(),
                         refresh_catalogs: true,
@@ -276,7 +274,8 @@ fn repository_received(
             };
             commands.entity(webview).remove::<PageRepositorySource>();
             *controller = GitPageControllerState::for_repository(String::new());
-            let _ = super::AppliedControllerUrl::from((&mut *controller, page_url.as_str()));
+            let _ =
+                super::AppliedControllerUrl::from((&mut *controller, page_url.as_str(), routes));
             commands.entity(webview).insert(PendingRepositoryProbe {
                 path: path.clone(),
                 source: request.source.clone(),

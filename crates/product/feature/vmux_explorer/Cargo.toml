@@ -11,7 +11,7 @@ categories = ["gui"]
 
 [features]
 default = ["host", "ui"]
-ui = ["dep:dioxus", "dep:url", "dep:vmux_ui"]
+ui = ["dep:dioxus", "dep:url", "dep:vmux_contract", "dep:vmux_ui"]
 host = [
     "vmux_feature/page-binding",
     "dep:bevy_app",

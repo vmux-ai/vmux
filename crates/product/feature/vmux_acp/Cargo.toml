@@ -67,7 +67,6 @@ host = [
     "dep:vmux_path",
     "dep:vmux_process",
     "dep:vmux_tool",
-    "dep:vmux_worktree",
     "dep:vmux_i18n",
 ]
 app = ["host"]
@@ -115,7 +114,6 @@ vmux_profile = { version = "=0.0.35", path = "../../../sdk/vmux_profile", option
 vmux_store = { version = "=0.0.35", path = "../../../sdk/vmux_store", optional = true }
 vmux_transport = { version = "=0.0.35", path = "../../../sdk/vmux_transport", optional = true }
 vmux_tool = { version = "=0.0.35", path = "../../../sdk/vmux_tool", optional = true }
-vmux_worktree = { version = "=0.0.35", path = "../../../sdk/vmux_worktree", optional = true }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

@@ -2,8 +2,8 @@ use std::path::{Path, PathBuf};
 
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
+use vmux_contract::git_url::IsGitPageUrl;
 use vmux_ecs::{OperationBundle, PageMetadata, UiStateWrite};
-use vmux_git::GitUrl;
 use vmux_git::state::{GitUiState, GitWorkspaceChanged};
 use vmux_git::worktree::CheckoutInfo;
 
@@ -239,7 +239,7 @@ impl ProjectActivationContext<'_, '_> {
             return;
         };
         for (page, metadata) in &self.pages {
-            if !GitUrl(&metadata.url).is_page() {
+            if !IsGitPageUrl::from(metadata.url.as_str()).0 {
                 continue;
             }
             let mut current = page;

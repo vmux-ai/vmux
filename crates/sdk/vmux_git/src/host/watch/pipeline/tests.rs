@@ -129,7 +129,7 @@ fn page_cleanup_preserves_editor_file_subscriptions() {
     let mut app = App::new();
     app.add_systems(Update, sync_page_subscriptions);
     app.insert_non_send(GitWatch::test());
-    let editor = app.world_mut().spawn(FileGit::new(&file, 1)).id();
+    let editor = app.world_mut().spawn(FileGit::from((&file, 1))).id();
     app.world_mut()
         .non_send_mut::<GitWatch>()
         .subscribe_file_now(editor, &file)
@@ -154,7 +154,7 @@ fn file_cleanup_releases_editor_subscription() {
     let mut app = App::new();
     app.add_systems(Update, sync_page_subscriptions);
     app.insert_non_send(GitWatch::test());
-    let editor = app.world_mut().spawn(FileGit::new(&file, 1)).id();
+    let editor = app.world_mut().spawn(FileGit::from((&file, 1))).id();
     app.world_mut()
         .non_send_mut::<GitWatch>()
         .subscribe_file_now(editor, &file)
@@ -174,7 +174,7 @@ fn file_replacement_keeps_editor_subscription() {
     let mut app = App::new();
     app.add_systems(Update, sync_page_subscriptions);
     app.insert_non_send(GitWatch::test());
-    let editor = app.world_mut().spawn(FileGit::new(&file, 1)).id();
+    let editor = app.world_mut().spawn(FileGit::from((&file, 1))).id();
     app.world_mut()
         .non_send_mut::<GitWatch>()
         .subscribe_file_now(editor, &file)
@@ -184,7 +184,7 @@ fn file_replacement_keeps_editor_subscription() {
     app.world_mut()
         .entity_mut(editor)
         .remove::<FileGit>()
-        .insert(FileGit::new(&file, 2));
+        .insert(FileGit::from((&file, 2)));
     app.update();
 
     assert!(app.world().non_send::<GitWatch>().has_subscription(editor));

@@ -31,6 +31,8 @@ pub mod bookmark;
 pub mod browser;
 #[cfg(feature = "host")]
 pub mod command_bar;
+#[cfg(feature = "contracts")]
+pub mod git_url;
 pub mod knowledge;
 pub mod layout;
 #[cfg(feature = "host")]

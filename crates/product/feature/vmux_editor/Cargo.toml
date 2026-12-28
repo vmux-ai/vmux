@@ -11,7 +11,7 @@ categories = ["text-editors", "gui"]
 
 [features]
 default = ["host", "ui"]
-ui = ["dep:dioxus", "dep:vmux_ui"]
+ui = ["dep:dioxus", "dep:vmux_ui", "dep:vmux_git", "vmux_git/ui"]
 tool = [
     "dep:bevy_app",
     "dep:bevy_ecs",

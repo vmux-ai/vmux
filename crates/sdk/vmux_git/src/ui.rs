@@ -27,15 +27,6 @@ mod root;
 mod shared;
 #[cfg(feature = "ui")]
 mod shortcuts;
-pub(crate) mod state;
+pub mod state;
 #[cfg(feature = "ui")]
 mod status;
-
-#[cfg(feature = "ui")]
-#[vmux_page::page(
-    component = Page,
-    document_url = "git://git/",
-    states = [vmux_api::address::PageAddressUiState, vmux_ui::theme::ThemeUiState, crate::state::GitUiState, crate::review::GitReviewUiState, vmux_api::annotation::AnnotationUiState, vmux_api::input::KeyClaimsUiState, vmux_api::page_location::PageLocationUiState],
-    subtree
-)]
-pub(crate) struct GitPage;

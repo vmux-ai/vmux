@@ -234,7 +234,7 @@ fn page_ready_preserves_repository_loading_state() {
         .world_mut()
         .spawn((
             vmux_ecs::PageMetadata {
-                url: crate::GIT_PAGE_URL.to_string(),
+                url: crate::DEFAULT_ROUTE_PREFIX.to_string(),
                 ..Default::default()
             },
             GitState {
@@ -373,10 +373,14 @@ fn project_detail_page_owns_git_state() {
     let mut app = App::new();
     app.add_observer(page_ready)
         .add_systems(Update, cleanup_inactive_views);
+    app.world_mut().spawn(crate::RouteCodec {
+        attached_prefixes: &["projects://"],
+        ..crate::RouteCodec::default()
+    });
     let entity = app
         .world_mut()
         .spawn(vmux_ecs::PageMetadata {
-            url: "vmux://projects/github.com/vmux-ai/vmux".into(),
+            url: "projects://github.com/vmux-ai/vmux".into(),
             ..Default::default()
         })
         .id();

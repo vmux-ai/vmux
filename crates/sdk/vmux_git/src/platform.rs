@@ -1,6 +1,5 @@
 use std::ffi::OsString;
 use std::fs::{self, File, Metadata, OpenOptions};
-#[cfg(feature = "host")]
 use std::io;
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
@@ -37,11 +36,17 @@ pub(crate) trait GitPlatform {
 
     fn metadata_identity(metadata: &Metadata) -> (u64, u64);
 
+    fn file_identity(metadata: &Metadata) -> Option<(u64, u64)>;
+
     fn metadata_marker(metadata: &Metadata) -> (u64, u64, u64, i64, i64);
 
     fn lock_worktree_file(file: &File) -> Result<(), GitError>;
 
     fn unlock_worktree_file(file: &File);
+
+    fn try_lock_exclusive(file: &File) -> io::Result<bool>;
+
+    fn file_descriptor_id(file: &File) -> Option<String>;
 
     fn apply_regular_read_flags(options: &mut OpenOptions);
 
@@ -51,16 +56,13 @@ pub(crate) trait GitPlatform {
 
     fn index_path_spec(target: &Path) -> OsString;
 
-    #[cfg(feature = "host")]
     fn rename_exclusive(source: &Path, destination: &Path) -> io::Result<()>;
 
-    #[cfg(feature = "host")]
     fn source_metadata(path: &Path) -> Option<(u64, u64)> {
         let metadata = fs::metadata(path).ok()?;
         Some(Self::metadata_identity(&metadata))
     }
 
-    #[cfg(feature = "host")]
     fn source_marker(path: &Path) -> Option<(u64, u64, u64, i64, i64)> {
         let metadata = fs::metadata(path).ok()?;
         Some(Self::metadata_marker(&metadata))
@@ -99,7 +101,6 @@ pub(crate) trait GitPlatform {
         entries
     }
 
-    #[cfg(feature = "host")]
     fn create_staging_dir(parent: &Path) -> Result<tempfile::TempDir, String> {
         fs::create_dir_all(parent).map_err(|error| error.to_string())?;
         tempfile::Builder::new()

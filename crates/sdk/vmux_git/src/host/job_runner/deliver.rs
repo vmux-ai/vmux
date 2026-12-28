@@ -83,8 +83,10 @@ fn repository_outputs(
     mut watch: Option<NonSendMut<GitWatch>>,
     mut pages: Query<&mut vmux_ecs::PageMetadata>,
     mut states: GitStates,
+    routes: Query<&crate::RouteCodec>,
     mut commands: Commands,
 ) {
+    let routes = routes.iter().next().copied().unwrap_or_default();
     for (entity, owner, request, output, source) in &outputs {
         let webview = owner.webview;
         if !states.repository_requested_at(webview, &request.path, request.revision) {
@@ -113,13 +115,14 @@ fn repository_outputs(
                     states.apply_error(webview, &GitOperationError { message: error.0 });
                 }
                 if let Ok(mut page) = pages.get_mut(webview)
-                    && crate::GitUrl(&page.url).is_page()
+                    && crate::RouteMatch::from((routes, page.url.as_str())).0
                 {
-                    if let Some(url) = crate::GitPageUrl::from_path_preserving_commit(
+                    if let Some(url) = crate::BuiltRoute::from((
+                        routes,
                         Path::new(&snapshot.repo_root),
-                        &page.url,
-                    )
-                    .build()
+                        page.url.as_str(),
+                    ))
+                    .0
                     {
                         page.url = url;
                     }
@@ -592,7 +595,7 @@ mod tests {
         let entity = app
             .world_mut()
             .spawn((
-                FileGit::new("/repo/a.rs", 7),
+                FileGit::from(("/repo/a.rs", 7)),
                 GitDiffQuery {
                     target: crate::host::diff::GitDiffTarget {
                         repo_root: "/repo".into(),

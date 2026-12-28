@@ -12,6 +12,7 @@ pub use definition::{
 };
 pub use descriptor::LocalizedCommandName;
 pub use locale::ResolvedLocale;
+pub use mapped_plugin::MappedCommandPlugin;
 pub use menu::{
     CommandContext, CommandMenuPlugin, MenuCommandSelected, MenuContribution, MenuResolveInput,
     MenuResolver, MenuSection, MenuSurface, MenuTarget, ResolvedMenu, ResolvedMenuItem,
@@ -41,6 +42,7 @@ mod binding_plugin;
 mod definition;
 mod descriptor;
 mod locale;
+mod mapped_plugin;
 mod menu;
 mod message_plugin;
 mod projector;

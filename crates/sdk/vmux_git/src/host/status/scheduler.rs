@@ -9,13 +9,13 @@ use vmux_path::PathIdentity;
 
 use crate::event::{FileStatus, GitFileStatus};
 
-use super::super::GitDiffSource;
 use super::super::diff::FileDiffRefresh;
 use super::super::repository::{GitRepository, RepositoryQuery};
 use super::super::runtime::{GitRuntime, GitTask};
 use super::super::watch::{GitWatch, GitWatchSubscription};
 use super::debounce::{GitStatusScheduler, ScheduledGitStatusWake};
 use super::{FileGit, FileGitStatusApplied, STATUS_DEBOUNCE, StatusSet};
+use crate::GitDiffSource;
 
 pub(super) struct StatusSchedulerPlugin;
 
@@ -500,7 +500,7 @@ mod tests {
         let entity = app
             .world_mut()
             .spawn((
-                FileGit::new(&file, 1),
+                FileGit::from((&file, 1)),
                 GitDiffSource {
                     content: "fn main() {}\n".into(),
                     dirty: false,

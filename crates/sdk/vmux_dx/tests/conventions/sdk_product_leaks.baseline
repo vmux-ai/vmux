@@ -7,9 +7,6 @@ crates/sdk/vmux_dx/src/tui_render/live_panes.rs|1
 crates/sdk/vmux_dx/src/vmux.ron|1
 crates/sdk/vmux_ecs/src/address.rs|2
 crates/sdk/vmux_feature/src/manifest/declarations.rs|9
-crates/sdk/vmux_git/src/host/state/projection.rs|4
-crates/sdk/vmux_git/src/lib.rs|1
-crates/sdk/vmux_git/src/vmux.ron|1
 crates/sdk/vmux_markdown/src/map.rs|2
 crates/sdk/vmux_markdown/src/url.rs|5
 crates/sdk/vmux_page/src/webview/route.rs|2

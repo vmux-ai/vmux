@@ -8,7 +8,7 @@ use vmux_contract::agent::AgentRequestGate;
 use vmux_contract::session::surface::USER_CHOICE_REQUESTED;
 use vmux_ecs::layout::space::FocusedSpace;
 use vmux_git::worktree::CheckoutInfo;
-use vmux_worktree::WorktreeName;
+use vmux_git::worktree::WorktreeName;
 
 use super::super::cwd::WorkspaceCwd;
 use super::super::workspace::{

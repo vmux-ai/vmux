@@ -11,6 +11,8 @@ use super::runtime::GitRuntime;
 use super::state::GitState;
 #[cfg(feature = "ui")]
 use commands::CommandsPlugin;
+#[cfg(feature = "ui")]
+pub use commands::GIT_COMMAND_IDS;
 use context::ContextPlugin;
 use keyboard::{KeyboardPlugin, SelectionDirection};
 use reconcile::ReconcilePlugin;
@@ -175,9 +177,12 @@ impl From<(&mut GitPageControllerState, Option<String>)> for AppliedUrlCommit {
 
 pub(in crate::host) struct AppliedControllerUrl(pub(in crate::host) bool);
 
-impl From<(&mut GitPageControllerState, &str)> for AppliedControllerUrl {
-    fn from((controller, value): (&mut GitPageControllerState, &str)) -> Self {
-        let Some(panel) = crate::GitUrl(value).panel() else {
+impl From<(&mut GitPageControllerState, &str, crate::RouteCodec)> for AppliedControllerUrl {
+    fn from(
+        (controller, value, routes): (&mut GitPageControllerState, &str, crate::RouteCodec),
+    ) -> Self {
+        let parsed = crate::ParsedRoute::from((routes, value));
+        let Some(panel) = parsed.panel else {
             return Self(false);
         };
         let previous = (
@@ -191,7 +196,7 @@ impl From<(&mut GitPageControllerState, &str)> for AppliedControllerUrl {
         if panel != GitPanel::Commits {
             controller.selected_commit.clear();
         }
-        let selection = crate::GitUrl(value).selection().unwrap_or_default();
+        let selection = parsed.selection.unwrap_or_default();
         match panel {
             GitPanel::Branches => {
                 if !selection.is_empty() && controller.selected_branch != selection {

@@ -7,9 +7,9 @@ use vmux_ecs::layout::tab::{
 };
 use vmux_ecs::{EntityTarget, PageMetadata, ProcessAnchor};
 use vmux_feature::manifest::FeaturePlugin;
+use vmux_git::worktree::TabWorktreeReady;
 use vmux_git::worktree::ValidatedLinkedWorkspace;
 use vmux_transport::{ServiceMessageSet, ServiceRequest};
-use vmux_worktree::TabWorktreeReady;
 
 use super::handoff::PendingHandoff;
 use super::prompt_workspace::PromptWorkspace;

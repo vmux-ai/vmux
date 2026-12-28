@@ -1,5 +1,7 @@
 use std::path::Path;
 
+use vmux_contract::git_url::BuiltGitPageUrl;
+
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_api::address::{
@@ -189,9 +191,7 @@ impl AddressHeaderDraft<'_> {
             intent: Some(AddressIntent::Navigate { url: file_url }),
             ..Default::default()
         });
-        if let Some(url) =
-            vmux_git::GitPageUrl::from_path(Path::new(&self.source.repo_root)).build()
-        {
+        if let Some(url) = BuiltGitPageUrl::from(Path::new(&self.source.repo_root)).0 {
             result.contextual.push(AddressOption {
                 label_key: "git-title".to_string(),
                 icon: Some(vmux_api::BuiltinIcon::GitBranch),

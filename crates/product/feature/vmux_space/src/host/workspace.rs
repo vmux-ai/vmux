@@ -10,8 +10,8 @@ use vmux_ecs::layout::tab::{
 };
 use vmux_ecs::{Cwd, EntityTarget};
 use vmux_git::worktree::CheckoutInfo;
+use vmux_git::worktree::{GeneratedTabName, TabWorktreeActivation, TabWorktreeReady};
 use vmux_transport::ServiceRequest;
-use vmux_worktree::{GeneratedTabName, TabWorktreeActivation, TabWorktreeReady};
 
 pub(super) use candidates::ExistingWorktreeCandidates;
 pub(super) use selection::AgentWorkspacePicker;

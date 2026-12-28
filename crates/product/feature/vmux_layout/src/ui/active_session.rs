@@ -1,6 +1,7 @@
 #![allow(non_snake_case)]
 
 use dioxus::prelude::*;
+use vmux_contract::git_url::ParsedGitUrl;
 use vmux_ecs::event::{ProjectPickerRequest, ProjectRow, ProjectRowKind};
 use vmux_ui::components::avatar::IdentityOrb;
 use vmux_ui::components::dropdown::{DropdownPlacement, DropdownPopup};
@@ -154,7 +155,7 @@ fn CurrentPagePath(url: String) -> Element {
         return rsx! {};
     }
     let file_path = vmux_path::FileUrl::parse(&url).and_then(|file| file.path());
-    let git_path = vmux_git::GitUrl(&url).parse();
+    let git_path = ParsedGitUrl::from(url.as_str()).path;
     let label = if let Some(path) = file_path {
         let normalized = path.to_string_lossy();
         if let Some((_, relative)) = normalized.split_once("/config/knowledge/") {

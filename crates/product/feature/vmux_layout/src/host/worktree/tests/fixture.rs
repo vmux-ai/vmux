@@ -1,6 +1,7 @@
 use bevy_ecs::prelude::*;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use vmux_git::worktree;
 
 use super::super::*;
 use crate::tab::{Tab, TabWorktree};
@@ -57,7 +58,7 @@ impl CheckoutFixture {
         app.add_plugins((
             (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
             TestCorePlugins,
-            vmux_worktree::JobsPlugin,
+            worktree::JobsPlugin,
             CheckoutPlugin,
         ));
         let target = app.world_mut().spawn(Tab::default()).id();

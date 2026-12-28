@@ -4,7 +4,7 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_ecs::CascadeRemovePlugin;
 use vmux_git::worktree::CheckoutInfo;
-use vmux_worktree::fingerprint::CheckoutFingerprint;
+use vmux_git::worktree::fingerprint::CheckoutFingerprint;
 
 use super::reconcile::ReconcileFinishSet;
 use super::{

@@ -1,4 +1,5 @@
 use std::path::Path;
+use vmux_git::worktree;
 
 use crate::settings::SpaceConfig;
 use bevy_ecs::message::MessageCursor;
@@ -7,9 +8,9 @@ use vmux_contract::agent::{AgentCommandResponse, AgentRequestReady};
 use vmux_contract::session::{Session, SessionId};
 use vmux_ecs::layout::tab::{Tab, TabWorkspace, TabWorktree};
 use vmux_ecs::{Cwd, EntityTarget};
+use vmux_git::worktree::ManagedWorktreeRoot;
 use vmux_test::{TestCorePlugins, TestTempDir};
 use vmux_transport::ServiceConnected;
-use vmux_worktree::ManagedWorktreeRoot;
 
 use super::*;
 
@@ -61,10 +62,10 @@ impl WorkspaceFixture {
                 bevy_app::TaskPoolPlugin::default(),
                 bevy_time::TimePlugin,
                 TestCorePlugins,
-                vmux_worktree::JobsPlugin,
+                worktree::JobsPlugin,
             ),
             vmux_contract::agent::AgentRequestDispatchPlugin,
-            vmux_worktree::CheckoutPlugin,
+            worktree::CheckoutPlugin,
             AgentWorkspaceRequestPlugin,
         ));
         app.world_mut().spawn(SpaceConfig::default());

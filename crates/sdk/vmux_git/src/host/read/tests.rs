@@ -269,7 +269,7 @@ fn a_loaded_page_context_refuses_a_retargeted_repository_alias() {
             page,
             &crate::state::GitPageContext {
                 working_directory: alias.to_string_lossy().into_owned(),
-                page_url: crate::GIT_PAGE_URL.into(),
+                page_url: crate::DEFAULT_ROUTE_PREFIX.into(),
             },
         ));
     let repository = pages.wait(page);
@@ -406,7 +406,7 @@ fn a_changed_context_source_is_refused_before_probe_admission() {
             page,
             &crate::state::GitPageContext {
                 working_directory: alias.to_string_lossy().into_owned(),
-                page_url: crate::GIT_PAGE_URL.into(),
+                page_url: crate::DEFAULT_ROUTE_PREFIX.into(),
             },
         ));
     pages.0.world_mut().flush();

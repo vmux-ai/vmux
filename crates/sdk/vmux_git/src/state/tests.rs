@@ -250,7 +250,7 @@ fn snapshot_round_trips_through_ui_state() {
         vec![
             GitPageContext {
                 working_directory: "/tmp".to_string(),
-                page_url: "git://tmp/repo".to_string(),
+                page_url: "repo://tmp/repo".to_string(),
             }
             .into(),
             GitPageSnapshot {

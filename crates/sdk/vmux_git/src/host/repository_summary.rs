@@ -275,7 +275,7 @@ mod tests {
             app.add_plugins((TimePlugin, vmux_ecs::UiIpcPlugin, SummaryPlugin))
                 .add_observer(Self::deliver);
             app.world_mut().spawn(vmux_api::UiEventPermissions {
-                url: "vmux://projects/",
+                url: "projects://",
                 owns_subtree: true,
                 permissions: &["RepositorySummaryUiState"],
             });
@@ -292,7 +292,7 @@ mod tests {
                 .world_mut()
                 .spawn((
                     vmux_ecs::UiSurface::new(
-                        "vmux://projects/example",
+                        "projects://example",
                         "Projects",
                         &["RepositorySummaryUiState"],
                     ),

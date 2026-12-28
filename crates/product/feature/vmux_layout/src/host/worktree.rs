@@ -1,7 +1,7 @@
 use bevy_app::prelude::*;
 
 pub(crate) use observation::CheckoutObservation;
-pub use vmux_worktree::{
+pub use vmux_git::worktree::{
     CancelCheckout, CheckoutFailed, CheckoutPlugin, CheckoutPrepared, CheckoutRecoveryComplete,
     CheckoutRecoveryPlugin, CheckoutTargetRevision, CheckoutWorkDirectory, CommitCheckout,
     CreateBranchCheckout, CreateCheckout, GeneratedTabName, HoldCheckout, JobsPlugin,

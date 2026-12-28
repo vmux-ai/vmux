@@ -396,6 +396,7 @@ pub struct PageManifestPlugin {
     hosted: Option<HostedPage>,
     route: Option<crate::host_spawn::HostSpawnRoute>,
     alias: Option<HostedPage>,
+    prewarm: Option<PrewarmPage>,
 }
 
 impl PageManifestPlugin {
@@ -405,6 +406,7 @@ impl PageManifestPlugin {
             hosted: None,
             route: None,
             alias: None,
+            prewarm: None,
         }
     }
 
@@ -423,6 +425,11 @@ impl PageManifestPlugin {
         self.alias = Some(hosted);
         self
     }
+
+    pub fn prewarm(mut self, prewarm: PrewarmPage) -> Self {
+        self.prewarm = Some(prewarm);
+        self
+    }
 }
 
 impl Plugin for PageManifestPlugin {
@@ -430,6 +437,9 @@ impl Plugin for PageManifestPlugin {
         let world = app.world_mut();
         if let Some(alias) = self.alias {
             world.spawn(alias);
+        }
+        if let Some(prewarm) = &self.prewarm {
+            world.spawn(prewarm.clone());
         }
         let mut registration = world.spawn(self.manifest);
         if self.manifest.startup {

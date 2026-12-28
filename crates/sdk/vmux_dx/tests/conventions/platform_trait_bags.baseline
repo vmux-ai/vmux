@@ -4,4 +4,3 @@ crates/sdk/vmux_git/src/platform.rs|GitPlatform
 crates/sdk/vmux_mcp/src/platform.rs|McpPlatform
 crates/sdk/vmux_transport/src/platform.rs|TransportPlatform
 crates/sdk/vmux_window/src/platform.rs|WindowPlatform
-crates/sdk/vmux_worktree/src/platform.rs|WorktreePlatform

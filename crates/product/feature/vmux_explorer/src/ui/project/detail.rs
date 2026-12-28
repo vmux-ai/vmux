@@ -1,5 +1,7 @@
 use std::path::Path;
 
+use vmux_contract::git_url::BuiltGitPageUrl;
+
 use dioxus::prelude::*;
 use vmux_api::address::{AddressCrumb, AddressIntent, AddressOption, PageAddress};
 use vmux_git::event::{RepositorySummary, RepositorySummaryRequest, RepositorySummaryUiState};
@@ -144,7 +146,7 @@ fn ProjectGitPanel(root: String) -> Element {
 
 #[component]
 fn ProjectGit(root: String, repository: Option<RepositorySummary>, loading: bool) -> Element {
-    let git_url = vmux_git::GitPageUrl::from_path(Path::new(&root)).build();
+    let git_url = BuiltGitPageUrl::from(Path::new(&root)).0;
     rsx! {
         ProjectSection { title: translate("git-title"), count: repository.as_ref().map(|repository| repository.changed_files as usize).unwrap_or_default(),
             if let Some(repository) = repository {

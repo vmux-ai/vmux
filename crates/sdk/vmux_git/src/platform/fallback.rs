@@ -1,6 +1,5 @@
 use std::ffi::OsString;
 use std::fs::{File, Metadata, OpenOptions};
-#[cfg(feature = "host")]
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -27,6 +26,10 @@ impl GitPlatform for Host {
         (0, 0)
     }
 
+    fn file_identity(_metadata: &Metadata) -> Option<(u64, u64)> {
+        None
+    }
+
     fn metadata_marker(metadata: &Metadata) -> (u64, u64, u64, i64, i64) {
         if metadata.is_file() {
             let (secs, nanos) = metadata
@@ -50,6 +53,17 @@ impl GitPlatform for Host {
 
     fn unlock_worktree_file(_file: &File) {}
 
+    fn try_lock_exclusive(_file: &File) -> io::Result<bool> {
+        Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "file locking unsupported on this platform",
+        ))
+    }
+
+    fn file_descriptor_id(_file: &File) -> Option<String> {
+        None
+    }
+
     fn apply_regular_read_flags(_options: &mut OpenOptions) {}
 
     fn path_bytes(path: &Path) -> Vec<u8> {
@@ -64,7 +78,6 @@ impl GitPlatform for Host {
         OsString::from(format!(":{}", target.to_string_lossy()))
     }
 
-    #[cfg(feature = "host")]
     fn rename_exclusive(_source: &Path, _destination: &Path) -> io::Result<()> {
         Err(io::Error::new(
             io::ErrorKind::Unsupported,

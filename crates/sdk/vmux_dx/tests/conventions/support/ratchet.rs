@@ -304,6 +304,30 @@ fn lookup_base_count_with_promotion(
             return Some(count);
         }
     }
+    if let Some(rest) = rel.strip_prefix("crates/sdk/vmux_git/src/storage.rs|") {
+        let old_key = format!("crates/sdk/vmux_worktree/src/storage.rs|{rest}");
+        if !current.contains_key(&old_key)
+            && let Some(&count) = base.get(&old_key)
+        {
+            return Some(count);
+        }
+    }
+    if let Some(rest) = rel.strip_prefix("crates/sdk/vmux_git/src/worktree.rs") {
+        let old_key = format!("crates/sdk/vmux_worktree/src/lib.rs{rest}");
+        if !current.contains_key(&old_key)
+            && let Some(&count) = base.get(&old_key)
+        {
+            return Some(count);
+        }
+    }
+    if let Some(rest) = rel.strip_prefix("crates/sdk/vmux_git/src/worktree/") {
+        let old_key = format!("crates/sdk/vmux_worktree/src/{rest}");
+        if !current.contains_key(&old_key)
+            && let Some(&count) = base.get(&old_key)
+        {
+            return Some(count);
+        }
+    }
     None
 }
 
@@ -333,6 +357,24 @@ fn entry_exists_in_base_with_promotion(
     }
     if let Some(rest) = entry.strip_prefix("crates/product/app/") {
         let old_entry = format!("crates/product/{rest}");
+        if !current.contains(&old_entry) && base.contains(&old_entry) {
+            return true;
+        }
+    }
+    if let Some(rest) = entry.strip_prefix("crates/sdk/vmux_git/src/storage.rs|") {
+        let old_entry = format!("crates/sdk/vmux_worktree/src/storage.rs|{rest}");
+        if !current.contains(&old_entry) && base.contains(&old_entry) {
+            return true;
+        }
+    }
+    if let Some(rest) = entry.strip_prefix("crates/sdk/vmux_git/src/worktree.rs") {
+        let old_entry = format!("crates/sdk/vmux_worktree/src/lib.rs{rest}");
+        if !current.contains(&old_entry) && base.contains(&old_entry) {
+            return true;
+        }
+    }
+    if let Some(rest) = entry.strip_prefix("crates/sdk/vmux_git/src/worktree/") {
+        let old_entry = format!("crates/sdk/vmux_worktree/src/{rest}");
         if !current.contains(&old_entry) && base.contains(&old_entry) {
             return true;
         }
