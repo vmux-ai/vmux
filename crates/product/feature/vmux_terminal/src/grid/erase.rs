@@ -1,5 +1,3 @@
-use std::mem;
-
 use super::buffer::{DirtyAll, DirtyRow};
 use super::cell::{
     CellFlags, ScreenBuffer, TerminalCell, TerminalColor, TerminalGrid, TerminalModes, TerminalRow,
@@ -204,13 +202,22 @@ impl From<(&mut TerminalGrid, &mut TerminalModes, bool)> for SwapAltScreen {
             grid.alternate
                 .rows
                 .resize_with(rows, || TerminalRow::from((cols, bg)));
+            grid.alternate.kitty_keyboard_stack.clear();
         }
-        mem::swap(
-            &mut modes.kitty_keyboard_stack,
-            &mut modes.alt_kitty_keyboard_stack,
-        );
-        modes.kitty_keyboard_flags = modes.kitty_keyboard_stack.last().copied().unwrap_or(0);
         modes.alt_screen = enter_alt;
+        modes.kitty_keyboard_flags = if enter_alt {
+            grid.alternate
+                .kitty_keyboard_stack
+                .last()
+                .copied()
+                .unwrap_or(0)
+        } else {
+            grid.primary
+                .kitty_keyboard_stack
+                .last()
+                .copied()
+                .unwrap_or(0)
+        };
         let _ = DirtyAll::from(grid);
         Self
     }

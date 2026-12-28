@@ -3,6 +3,7 @@ use std::mem;
 use vmux_ecs::time::Instant;
 use vte::{Params, Perform};
 
+use super::apc::AdvanceWithApc;
 use super::buffer::{DirtyAll, DirtyRow, LineFeed, PrintChar, ReverseIndex, WrapLine};
 use super::cell::{
     MAX_SYNC_BUFFER_BYTES, TerminalCell, TerminalGrid, TerminalModes, TerminalParser,
@@ -11,12 +12,14 @@ use super::csi::{CsiCursorOp, CsiEditOp, CsiKittyOp, CsiModeOp, CsiQueryOp, CsiT
 use super::erase::ResetGrid;
 use super::osc::OscDispatch;
 use super::sgr::CsiSgrOp;
+use super::sixel::{SixelDecoderState, SixelHook, SixelPut, SixelUnhook};
 
 const END_SYNC_SEQ: &[u8] = b"\x1b[?2026l";
 
 pub(super) struct TerminalPerformer<'a> {
     pub(super) grid: &'a mut TerminalGrid,
     pub(super) modes: &'a mut TerminalModes,
+    pub(super) sixel: &'a mut SixelDecoderState,
     pub(super) now: Instant,
 }
 
@@ -110,6 +113,20 @@ impl Perform for TerminalPerformer<'_> {
         }
     }
 
+    fn hook(&mut self, _params: &Params, intermediates: &[u8], ignore: bool, action: char) {
+        if !ignore && intermediates.is_empty() && action == 'q' {
+            let _ = SixelHook::from(&mut *self.sixel);
+        }
+    }
+
+    fn put(&mut self, byte: u8) {
+        let _ = SixelPut::from((&mut *self.sixel, byte));
+    }
+
+    fn unhook(&mut self) {
+        let _ = SixelUnhook::from((&mut *self.sixel, &mut *self.grid, self.modes.alt_screen));
+    }
+
     fn osc_dispatch(&mut self, params: &[&[u8]], _bell_terminated: bool) {
         let _ = OscDispatch::from((&mut *self.grid, self.modes.alt_screen, params));
     }
@@ -160,8 +177,13 @@ impl
                     let frame = mem::take(&mut grid.sync_pending_bytes);
                     modes.sync_output_2026 = false;
                     grid.sync_started_at = None;
-                    let mut performer = TerminalPerformer { grid, modes, now };
-                    parser.0.advance(&mut performer, &frame);
+                    let _ = AdvanceWithApc::from((
+                        &mut *parser,
+                        &mut *grid,
+                        &mut *modes,
+                        now,
+                        frame.as_slice(),
+                    ));
                     if !trailing.is_empty() {
                         owned = trailing;
                         offset = 0;
@@ -171,17 +193,21 @@ impl
                     let frame = mem::take(&mut grid.sync_pending_bytes);
                     modes.sync_output_2026 = false;
                     grid.sync_started_at = None;
-                    let mut performer = TerminalPerformer { grid, modes, now };
-                    parser.0.advance(&mut performer, &frame);
+                    let _ = AdvanceWithApc::from((
+                        &mut *parser,
+                        &mut *grid,
+                        &mut *modes,
+                        now,
+                        frame.as_slice(),
+                    ));
                 }
             } else if let Some(rel) = remaining.iter().position(|&b| b == b'h') {
                 let chunk = &remaining[..=rel];
-                let mut performer = TerminalPerformer { grid, modes, now };
-                parser.0.advance(&mut performer, chunk);
+                let _ = AdvanceWithApc::from((&mut *parser, &mut *grid, &mut *modes, now, chunk));
                 offset += rel + 1;
             } else {
-                let mut performer = TerminalPerformer { grid, modes, now };
-                parser.0.advance(&mut performer, remaining);
+                let _ =
+                    AdvanceWithApc::from((&mut *parser, &mut *grid, &mut *modes, now, remaining));
                 offset += remaining.len();
             }
         }
