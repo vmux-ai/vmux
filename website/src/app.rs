@@ -19,7 +19,6 @@ const FRAMEWORK_TITLE: &str = "Vmux Framework — Cross-platform Rust, made easy
 const FRAMEWORK_DESCRIPTION: &str = "Build Desktop, Web, TUI, Mobile, and Service apps on one progressive Bevy ECS + Dioxus architecture with vmux-ship and MIT / Apache-2.0 SDK crates.";
 const UI_TITLE: &str = "Vmux UI — Dioxus Component Library & Design System";
 const UI_DESCRIPTION: &str = "Explore vmux_ui setup, Tailwind CSS v4 semantic tokens, 6 live theme presets, interactive Dioxus components, and 56+ built-in icons.";
-const OG_IMAGE: &str = "https://vmux.ai/og-v2.jpg";
 
 #[component]
 pub fn App() -> Element {
@@ -355,36 +354,50 @@ fn Metadata(
     base_path: String,
     locale: Locale,
 ) -> Element {
-    let url = locale.canonical_url(&base_path);
-    let default_url = Locale::EnUs.canonical_url(&base_path);
+    let seo = vmux_http::seo::PageSeoMetadata::from(crate::seo::RouteSeoInput {
+        title: &title,
+        description: &description,
+        base_path: &base_path,
+        locale,
+    });
+    let page_title = seo.title.as_deref().unwrap_or_default();
+    let canonical = seo.canonical_url.as_deref().unwrap_or_default();
+    let page_desc = seo.description.as_deref().unwrap_or_default();
+    let og_title = seo.og_title.as_deref().unwrap_or(page_title);
+    let og_desc = seo.og_description.as_deref().unwrap_or(page_desc);
+    let og_image = seo.og_image.as_deref().unwrap_or(crate::seo::OG_IMAGE);
+    let og_locale = seo.locale.as_deref().unwrap_or_default();
+    let twitter_card = seo.twitter_card.as_deref().unwrap_or("summary_large_image");
+    let robots = seo.robots.as_deref().unwrap_or("index, follow");
     rsx! {
-        document::Title { "{title}" }
-        document::Link { rel: "canonical", href: "{url}" }
-        document::Link { rel: "alternate", hreflang: "x-default", href: "{default_url}" }
-        for alt_locale in Locale::ALL {
+        document::Title { "{page_title}" }
+        document::Link { rel: "canonical", href: "{canonical}" }
+        for (hreflang, href) in &seo.alternates {
             document::Link {
                 rel: "alternate",
-                hreflang: "{alt_locale.code()}",
-                href: "{alt_locale.canonical_url(&base_path)}",
+                hreflang: "{hreflang}",
+                href: "{href}",
             }
         }
-        document::Meta { name: "description", content: "{description}" }
+        document::Meta { name: "description", content: "{page_desc}" }
         document::Meta { name: "keywords", content: "{keywords}" }
+        document::Meta { name: "robots", content: "{robots}" }
         document::Meta { property: "og:type", content: "website" }
         document::Meta { property: "og:site_name", content: "Vmux" }
-        document::Meta { property: "og:url", content: "{url}" }
-        document::Meta { property: "og:title", content: "{title}" }
-        document::Meta { property: "og:description", content: "{description}" }
-        document::Meta { property: "og:image", content: OG_IMAGE }
+        document::Meta { property: "og:url", content: "{canonical}" }
+        document::Meta { property: "og:title", content: "{og_title}" }
+        document::Meta { property: "og:description", content: "{og_desc}" }
+        document::Meta { property: "og:locale", content: "{og_locale}" }
+        document::Meta { property: "og:image", content: "{og_image}" }
         document::Meta { property: "og:image:type", content: "image/jpeg" }
         document::Meta { property: "og:image:width", content: "1200" }
         document::Meta { property: "og:image:height", content: "630" }
-        document::Meta { property: "og:image:alt", content: "{title}" }
-        document::Meta { name: "twitter:card", content: "summary_large_image" }
-        document::Meta { name: "twitter:title", content: "{title}" }
-        document::Meta { name: "twitter:description", content: "{description}" }
-        document::Meta { name: "twitter:image", content: OG_IMAGE }
-        document::Meta { name: "twitter:image:alt", content: "{title}" }
+        document::Meta { property: "og:image:alt", content: "{og_title}" }
+        document::Meta { name: "twitter:card", content: "{twitter_card}" }
+        document::Meta { name: "twitter:title", content: "{og_title}" }
+        document::Meta { name: "twitter:description", content: "{og_desc}" }
+        document::Meta { name: "twitter:image", content: "{og_image}" }
+        document::Meta { name: "twitter:image:alt", content: "{og_title}" }
     }
 }
 

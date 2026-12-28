@@ -19,6 +19,7 @@ pub mod markdown;
 pub mod mdx;
 pub mod products;
 pub mod sdk;
+pub mod seo;
 pub mod sidebar;
 pub mod site;
 pub mod theme;

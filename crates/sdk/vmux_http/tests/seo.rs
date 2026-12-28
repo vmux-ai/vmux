@@ -1,14 +1,21 @@
+#[cfg(feature = "server")]
 use bevy_app::{App, Update};
+#[cfg(feature = "server")]
 use bevy_ecs::prelude::*;
+#[cfg(feature = "server")]
 use http::header::CONTENT_TYPE;
+#[cfg(feature = "server")]
 use http::{HeaderMap, HeaderValue, Method, StatusCode, Uri};
+#[cfg(feature = "server")]
 use tokio::sync::oneshot::Receiver;
+#[cfg(feature = "server")]
 use vmux_http::{
     HttpCall, HttpReplyChannel, HttpRequest, HttpResponder, HttpResponse, HttpServerSet,
-    MiddlewarePlugin, OutboundResponse, PageSeoMetadata, RobotsPolicy, RobotsTxt, RouteScope,
-    SeoPlugin, SitemapEntry, SitemapXml,
+    MiddlewarePlugin, OutboundResponse, RouteScope, SeoPlugin,
 };
+use vmux_http::{PageSeoMetadata, RobotsPolicy, RobotsTxt, SitemapEntry, SitemapXml};
 
+#[cfg(feature = "server")]
 fn spawn_request(
     app: &mut App,
     server: Entity,
@@ -28,6 +35,7 @@ fn spawn_request(
     channel.receiver
 }
 
+#[cfg(feature = "server")]
 fn page_handler(
     requests: Query<(Entity, &HttpCall, &HttpResponder), Without<OutboundResponse>>,
     mut commands: Commands,
@@ -102,12 +110,14 @@ fn sitemap_xml_and_robots_txt_conversions() {
             lastmod: Some(String::from("2026-12-27")),
             changefreq: Some(String::from("weekly")),
             priority: Some(1.5),
+            alternates: Vec::new(),
         },
         SitemapEntry {
             loc: String::from("https://vmux.ai/features"),
             lastmod: None,
             changefreq: None,
             priority: Some(-0.2),
+            alternates: Vec::new(),
         },
     ];
     let xml = SitemapXml::from(entries.as_slice());
@@ -121,6 +131,30 @@ fn sitemap_xml_and_robots_txt_conversions() {
     assert!(text.contains("<priority>0.0</priority>"));
     assert!(text.trim_end().ends_with("</urlset>"));
 
+    let alt_entries = vec![SitemapEntry {
+        loc: String::from("https://vmux.ai/"),
+        priority: Some(1.0),
+        alternates: vec![
+            (String::from("x-default"), String::from("https://vmux.ai/")),
+            (
+                String::from("ja"),
+                String::from("https://vmux.ai/ja?a=1&b=2"),
+            ),
+        ],
+        ..Default::default()
+    }];
+    let alt_xml = SitemapXml::from(alt_entries.as_slice());
+    let alt_text = alt_xml.as_ref();
+    assert!(alt_text.contains(
+        "<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\" xmlns:xhtml=\"http://www.w3.org/1999/xhtml\">"
+    ));
+    assert!(alt_text.contains(
+        "<xhtml:link rel=\"alternate\" hreflang=\"x-default\" href=\"https://vmux.ai/\" />"
+    ));
+    assert!(alt_text.contains(
+        "<xhtml:link rel=\"alternate\" hreflang=\"ja\" href=\"https://vmux.ai/ja?a=1&amp;b=2\" />"
+    ));
+
     let robots = RobotsTxt::from(&RobotsPolicy {
         user_agent: Some(String::from("Googlebot\r\nEvil")),
         allow: vec![String::from("/")],
@@ -133,6 +167,7 @@ fn sitemap_xml_and_robots_txt_conversions() {
     );
 }
 
+#[cfg(feature = "server")]
 #[test]
 fn seo_plugin_serves_sitemap_robots_and_injects_html_metadata() {
     let mut app = App::new();
@@ -156,6 +191,7 @@ fn seo_plugin_serves_sitemap_robots_and_injects_html_metadata() {
             lastmod: None,
             changefreq: Some(String::from("monthly")),
             priority: Some(0.5),
+            alternates: Vec::new(),
         },
     ));
     app.world_mut().spawn((
@@ -165,6 +201,7 @@ fn seo_plugin_serves_sitemap_robots_and_injects_html_metadata() {
             lastmod: Some(String::from("2026-12-27")),
             changefreq: Some(String::from("daily")),
             priority: Some(0.9),
+            alternates: Vec::new(),
         },
     ));
     app.world_mut().spawn((

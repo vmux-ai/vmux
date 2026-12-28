@@ -1,3 +1,5 @@
+#![cfg(feature = "server")]
+
 use std::net::SocketAddr;
 use std::time::Duration;
 
