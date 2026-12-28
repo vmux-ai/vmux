@@ -9,6 +9,7 @@ pub use vmux_contract::layout::SideSheet;
 pub use vmux_contract::layout::space::SideSheetSectionsExpanded;
 use vmux_contract::store::WorkspaceStoredPlugin;
 use vmux_flex::prelude::*;
+use vmux_store::Save;
 
 impl Plugin for SideSheetLayoutPlugin {
     fn build(&self, app: &mut App) {
@@ -28,7 +29,7 @@ pub(crate) struct SideSheetLayoutPlugin;
 #[component(storage = "SparseSet")]
 #[reflect(Component)]
 #[type_path = "vmux_desktop::layout::side_sheet"]
-#[require(moonshine_save::prelude::Save)]
+#[require(Save)]
 pub struct SideSheetPaneExpanded;
 
 #[derive(Component, PartialEq, Eq)]

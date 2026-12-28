@@ -4,7 +4,6 @@ use std::time::Duration;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::schedule::ApplyDeferred;
-use moonshine_save::prelude::*;
 use vmux_contract::LayoutStartupSet;
 use vmux_contract::layout::space::Space;
 use vmux_contract::layout::stack::Stack;
@@ -18,7 +17,7 @@ use vmux_ecs::{EntityTarget, PageMetadata, Uuid};
 use vmux_profile::ProfilePaths;
 use vmux_profile::{ActiveProfile, ActiveProfileQuery, SessionEnvironment};
 use vmux_store::{
-    AutoSave, AutoSavePaused, AutoSavePlugin, AutoSavePolicy, AutoSaveSet, Dirty, StorePath,
+    AutoSave, AutoSavePaused, AutoSavePlugin, AutoSavePolicy, AutoSaveSet, Dirty, Save, StorePath,
     StoreWriteRequest, StoreWriteResult,
 };
 
@@ -64,8 +63,6 @@ impl Plugin for WorkspaceStorePlugin {
         .add_message::<WorkspaceSaveRequest>()
         .add_message::<LayoutRestoreRequest>()
         .add_message::<LayoutRestoreCommitted>()
-        .add_observer(save_on_default_event)
-        .add_observer(load_on_default_event)
         .configure_sets(
             Startup,
             (SpawnStoreSet, LoadStoreSet)
@@ -209,11 +206,7 @@ fn write_autosave(
         return;
     };
     if request.flush {
-        let save = SnapshotWriter::snapshot(
-            request.path.clone(),
-            save_entities.excluded(),
-            filter.components.clone(),
-        );
+        let save = SnapshotWriter::snapshot(save_entities.excluded(), filter.components.clone());
         commands.trigger(ImmediateSave {
             request: WorkspaceSaveRequest {
                 path: request.path.clone(),
@@ -234,11 +227,7 @@ fn write_autosave(
         ));
         return;
     }
-    let save = SnapshotWriter::snapshot(
-        request.path.clone(),
-        save_entities.excluded(),
-        filter.components.clone(),
-    );
+    let save = SnapshotWriter::snapshot(save_entities.excluded(), filter.components.clone());
     commands.queue(CaptureSnapshot {
         capture: Uuid(uuid::Uuid::new_v4().to_string()),
         target: EntityTarget::new(request.entity),
@@ -256,11 +245,7 @@ fn handle_save_requests(
     mut commands: Commands,
 ) {
     for request in requests.read() {
-        let save = SnapshotWriter::snapshot(
-            request.path.clone(),
-            save_entities.excluded(),
-            store.components.clone(),
-        );
+        let save = SnapshotWriter::snapshot(save_entities.excluded(), store.components.clone());
         commands.trigger(ImmediateSave {
             request: WorkspaceSaveRequest {
                 path: request.path.clone(),

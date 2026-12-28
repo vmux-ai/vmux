@@ -56,7 +56,6 @@ bevy_time = { workspace = true, optional = true }
 dioxus = { workspace = true, optional = true }
 image = { workspace = true, features = ["png", "jpeg", "gif", "webp", "tiff"], optional = true }
 vmux_markdown = { version = "=0.0.35", path = "../../../sdk/vmux_markdown", features = ["html"], optional = true }
-moonshine-save = { workspace = true }
 percent-encoding = { workspace = true }
 ron = { workspace = true }
 rkyv = { workspace = true }

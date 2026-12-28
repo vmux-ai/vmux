@@ -13,6 +13,7 @@ use vmux_contract::store::{WorkspaceRestoreValidator, WorkspaceStoredPlugin};
 use vmux_ecs::{CreatedAt, PrimitivesPlugin};
 use vmux_path::AtomicFile;
 
+use super::super::hydration::WorkspaceLoaded;
 use super::super::recovery::WorkspaceLoad;
 use super::super::schema::STORE_SCHEMA_VERSION;
 use super::super::snapshot::SnapshotWriter;
@@ -77,7 +78,7 @@ impl WorkspaceRestoreFixture {
         AtomicFile::write(&self.path, body.as_bytes()).unwrap();
         SnapshotWriter::write_schema_version(&self.path).unwrap();
         self.app.world_mut().commands().queue(WorkspaceLoad {
-            load: Some(LoadWorld::default_from_file(self.path.clone())),
+            source: None,
             store: self.store,
             path: self.path.clone(),
         });
@@ -274,7 +275,7 @@ fn restored_timestamp_only_session_children_are_removed_without_losing_conversat
         .world_mut()
         .spawn((CreatedAt(5), ChildOf(other)))
         .id();
-    fixture.app.world_mut().trigger(Loaded {
+    fixture.app.world_mut().trigger(WorkspaceLoaded {
         entity_map: [empty, live, content, unrelated]
             .into_iter()
             .map(|entity| (entity, entity))

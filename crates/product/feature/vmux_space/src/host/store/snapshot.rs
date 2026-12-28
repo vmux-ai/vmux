@@ -1,6 +1,7 @@
 #[cfg(test)]
 use bevy_app::prelude::App;
 use bevy_window::Window;
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, mpsc};
 
@@ -10,16 +11,14 @@ use bevy_ecs::system::{Command, SystemParam};
 use bevy_ecs::world::DeferredWorld;
 use bevy_tasks::IoTaskPool;
 use bevy_window::PrimaryWindow;
-use bevy_world_serialization::{DynamicWorldBuilder, WorldFilter};
-use moonshine_save::prelude::*;
-use moonshine_save::save::{EntityFilter, SaveEvent};
+use bevy_world_serialization::{DynamicWorld, DynamicWorldBuilder, WorldFilter};
 use vmux_contract::layout::window::WindowHierarchy;
 #[cfg(test)]
 use vmux_contract::store::WorkspaceStored;
 use vmux_contract::store::{WorkspaceSaveRequest, WorkspaceStore};
 use vmux_ecs::{EntityTarget, JobWake, Uuid};
 use vmux_path::AtomicFile;
-use vmux_store::AutoSave;
+use vmux_store::{AutoSave, Save};
 
 use super::commit::SnapshotCaptured;
 use super::hydration::StoreFiles;
@@ -90,8 +89,13 @@ pub(super) struct PendingWrite {
     pub(super) result: Option<Mutex<mpsc::Receiver<Result<(), String>>>>,
 }
 
+pub(super) struct WorkspaceSavePlan {
+    pub(super) excluded: HashSet<Entity>,
+    pub(super) components: WorldFilter,
+}
+
 pub(super) struct SnapshotWriter {
-    pub(super) saved: Saved,
+    pub(super) world: DynamicWorld,
     registry: AppTypeRegistry,
     pub(super) path: PathBuf,
     pub(super) filter: WorldFilter,
@@ -99,14 +103,13 @@ pub(super) struct SnapshotWriter {
 
 impl SnapshotWriter {
     pub(super) fn snapshot(
-        path: PathBuf,
         excluded: impl IntoIterator<Item = Entity>,
         components: WorldFilter,
-    ) -> SaveWorld {
-        let mut save = SaveWorld::default_into_file(path);
-        save.entities = EntityFilter::block(excluded);
-        save.components = components;
-        save
+    ) -> WorkspaceSavePlan {
+        WorkspaceSavePlan {
+            excluded: excluded.into_iter().collect(),
+            components,
+        }
     }
 
     pub(super) fn poll_pending_write(write: &mut PendingWrite) -> Option<Result<(), String>> {
@@ -136,7 +139,6 @@ impl SnapshotWriter {
     }
     fn write(self) -> Result<(), String> {
         let data = self
-            .saved
             .world
             .serialize(&self.registry.read())
             .map_err(|error| error.to_string())?;
@@ -161,44 +163,31 @@ pub(super) struct CaptureSnapshot {
     pub(super) target: EntityTarget<AutoSave<WorkspaceStore>>,
     pub(super) revision: u64,
     pub(super) path: PathBuf,
-    pub(super) save: SaveWorld,
+    pub(super) save: WorkspaceSavePlan,
     pub(super) commit: bool,
 }
 
 impl Command for CaptureSnapshot {
     type Out = ();
 
-    fn apply(mut self, world: &mut World) {
-        let mut entities = Vec::new();
-        for entity in world.query_filtered::<Entity, With<Save>>().iter(world) {
-            let included = match &self.save.entities {
-                EntityFilter::Allow(allowed) => allowed.contains(&entity),
-                EntityFilter::Block(blocked) => !blocked.contains(&entity),
-            };
-            if included {
-                entities.push(entity);
-            }
-        }
-        self.save.before_save(world);
-        self.save.before_serialize(world, &entities);
+    fn apply(self, world: &mut World) {
+        let entities: Vec<Entity> = world
+            .query_filtered::<Entity, With<Save>>()
+            .iter(world)
+            .filter(|entity| !self.save.excluded.contains(entity))
+            .collect();
         let registry = world.resource::<AppTypeRegistry>().clone();
-        let filter = self.save.component_filter();
+        let filter = self.save.components;
         let snapshot = {
             let registry = registry.read();
             DynamicWorldBuilder::from_world(world, &registry)
                 .with_component_filter(filter.clone())
-                .with_resource_filter(self.save.resource_filter())
-                .extract_resources()
+                .with_resource_filter(WorldFilter::deny_all())
                 .extract_entities(entities.iter().copied())
                 .build()
         };
-        let captured = Ok(Saved { world: snapshot });
-        self.save.after_save(world, &captured);
-        let Ok(saved) = captured else {
-            return;
-        };
         let writer = SnapshotWriter {
-            saved,
+            world: snapshot,
             registry,
             path: self.path,
             filter,
@@ -250,51 +239,35 @@ impl Command for SubmitSnapshot {
 
 pub(super) struct SnapshotSave {
     pub(super) request: WorkspaceSaveRequest,
-    pub(super) save: SaveWorld,
+    pub(super) save: WorkspaceSavePlan,
 }
 
 impl Command for SnapshotSave {
     type Out = ();
 
-    fn apply(mut self, world: &mut World) {
-        let mut entities = Vec::new();
-        for entity in world.query_filtered::<Entity, With<Save>>().iter(world) {
-            let included = match &self.save.entities {
-                EntityFilter::Allow(allowed) => allowed.contains(&entity),
-                EntityFilter::Block(blocked) => !blocked.contains(&entity),
-            };
-            if included {
-                entities.push(entity);
-            }
-        }
-        self.save.before_save(world);
-        self.save.before_serialize(world, &entities);
+    fn apply(self, world: &mut World) {
+        let entities: Vec<Entity> = world
+            .query_filtered::<Entity, With<Save>>()
+            .iter(world)
+            .filter(|entity| !self.save.excluded.contains(entity))
+            .collect();
         let registry = world.resource::<AppTypeRegistry>().clone();
-        let filter = self.save.component_filter();
+        let filter = self.save.components;
         let snapshot = {
             let registry = registry.read();
             DynamicWorldBuilder::from_world(world, &registry)
                 .with_component_filter(filter.clone())
-                .with_resource_filter(self.save.resource_filter())
-                .extract_resources()
+                .with_resource_filter(WorldFilter::deny_all())
                 .extract_entities(entities.iter().copied())
                 .build()
         };
-        let captured = Ok(Saved { world: snapshot });
-        self.save.after_save(world, &captured);
-        let result = match captured {
-            Ok(saved) => SnapshotWriter {
-                saved,
-                registry,
-                path: self.request.path.clone(),
-                filter,
-            }
-            .write(),
-            Err(error) => Err(format!(
-                "Workspace save failed for {:?}: {error}",
-                self.request.path
-            )),
-        };
+        let result = SnapshotWriter {
+            world: snapshot,
+            registry,
+            path: self.request.path.clone(),
+            filter,
+        }
+        .write();
         world.trigger(DirectCompleted { result });
     }
 }
@@ -310,7 +283,7 @@ pub(super) fn save_space_to_path(app: &mut App, path: PathBuf) {
         .allow::<ChildOf>()
         .allow::<Children>()
         .allow::<Name>();
-    let save = SnapshotWriter::snapshot(path.clone(), std::iter::empty(), components);
+    let save = SnapshotWriter::snapshot(std::iter::empty(), components);
     world.trigger(ImmediateSave {
         request: WorkspaceSaveRequest { path },
         save: Some(save),

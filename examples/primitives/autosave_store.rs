@@ -4,17 +4,14 @@ use std::time::Duration;
 use bevy_ecs::prelude::*;
 use bevy_reflect::Reflect;
 use dioxus::prelude::*;
-use moonshine_save::prelude::Save;
 use vmux_app::ecs::time::BackoffPolicy;
 use vmux_app::prelude::*;
 use vmux_app::store::{
-    AutoSave, AutoSavePlugin, AutoSavePolicy, SchemaPlugin, State, StorePath, StoreWriteRequest,
-    StoreWriteResult,
+    AutoSave, AutoSavePlugin, AutoSavePolicy, Save, SchemaPlugin, State, StorePath,
+    StoreWriteRequest, StoreWriteResult,
 };
 use vmux_sdk::{DefaultPlugins, DesktopConfig, DesktopPlugin};
 
-// Solves persistence boilerplate by auto-detecting mutations on tracked components and
-// flushing debounced disk writes without manual dirty flags.
 fn main() {
     let temp_dir = tempfile::tempdir().unwrap();
     let store_path = temp_dir.path().join("notes.txt");
@@ -148,7 +145,6 @@ fn seed_store(bootstrap: Res<StoreBootstrap>, mut commands: Commands) {
     commands.spawn((Note, Title("Initial draft".into())));
 }
 
-// Writes tracked entities on StoreWriteRequest and reports completion to AutoSavePlugin.
 fn handle_write(
     request: On<StoreWriteRequest<NoteStore>>,
     notes: Query<&Title, With<Note>>,

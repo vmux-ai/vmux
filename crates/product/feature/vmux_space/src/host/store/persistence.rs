@@ -3,7 +3,6 @@ use std::path::{Path, PathBuf};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
-use moonshine_save::prelude::SaveWorld;
 use vmux_contract::store::{WorkspaceSaveRequest, WorkspaceStore};
 use vmux_ecs::{EntityTarget, OperationBundle, Uuid};
 use vmux_profile::SessionEnvironment;
@@ -13,7 +12,7 @@ use vmux_transport::ShutdownSet;
 use super::commit::WorkspaceCommitPlugin;
 use super::hydration::RestoreFailure;
 use super::recovery::WorkspaceLoadRefused;
-use super::snapshot::{CaptureSnapshot, PendingWrite, SnapshotSave};
+use super::snapshot::{CaptureSnapshot, PendingWrite, SnapshotSave, WorkspaceSavePlan};
 use super::{DrainOrphansSet, DrainWritesSet};
 
 pub(super) struct WorkspacePersistencePlugin;
@@ -48,14 +47,14 @@ impl Plugin for WorkspacePersistencePlugin {
 pub(super) struct AutoSnapshot {
     pub(super) target: EntityTarget<AutoSave<WorkspaceStore>>,
     pub(super) path: PathBuf,
-    pub(super) save: Option<SaveWorld>,
+    pub(super) save: Option<WorkspaceSavePlan>,
     pub(super) commit: bool,
 }
 
 #[derive(Event)]
 pub(super) struct ImmediateSave {
     pub(super) request: WorkspaceSaveRequest,
-    pub(super) save: Option<SaveWorld>,
+    pub(super) save: Option<WorkspaceSavePlan>,
 }
 
 #[derive(Event)]

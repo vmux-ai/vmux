@@ -6,10 +6,10 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::Changed;
 use bevy_ecs::prelude::*;
 use bevy_transform::prelude::*;
-use moonshine_save::prelude::*;
 pub use vmux_contract::layout::SplitEntrance;
 use vmux_contract::store::WorkspaceStoredPlugin;
 use vmux_flex::prelude::*;
+use vmux_store::Save;
 
 pub(super) struct TreePlugin;
 

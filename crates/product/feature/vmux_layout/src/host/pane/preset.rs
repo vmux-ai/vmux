@@ -3,10 +3,10 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use bevy_reflect::prelude::*;
 use bevy_transform::prelude::*;
-use moonshine_save::prelude::*;
 use vmux_contract::store::WorkspaceStoredPlugin;
 use vmux_ecs::LastActivatedAt;
 use vmux_flex::prelude::*;
+use vmux_store::Save;
 
 use crate::host::command::LayoutRequestSet;
 use crate::stack::{ActiveTabParam, LayoutFocus};

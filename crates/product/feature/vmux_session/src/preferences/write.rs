@@ -1,7 +1,7 @@
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
-use moonshine_save::prelude::Save;
 use vmux_ecs::{Description, Order, Revision};
+use vmux_store::Save;
 
 use super::state::{
     Choice, Described, File, Kind, OptionId, Preference, Root, Selection, SourceUrl,

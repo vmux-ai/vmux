@@ -3,14 +3,13 @@ pub mod counter;
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use bevy_reflect::Reflect;
-use moonshine_save::prelude::*;
 use std::collections::HashSet;
 use vmux_app::VmuxEcsPlugin;
-use vmux_app::store::SchemaPlugin;
 use vmux_app::ecs::{
     Cwd, IdentityIndex, IdentityIndexPlugin, IdentityIndexSet, OperationCompleted, OperationState,
     Revision,
 };
+use vmux_app::store::{Save, SchemaPlugin};
 
 pub struct DocumentsPlugin;
 
@@ -110,9 +109,7 @@ impl Plugin for DocumentStorePlugin {
                 bevy_app::TaskPoolPlugin::default(),
                 bevy_asset::AssetPlugin::default(),
                 SchemaPlugin::<DocumentStore>::default(),
-            ))
-            .add_observer(save_on::<SaveWorld<With<Document>>>)
-            .add_observer(load_on::<LoadWorld>);
+            ));
     }
 }
 
@@ -122,8 +119,9 @@ struct DocumentStore;
 #[cfg(test)]
 mod tests {
     use super::*;
-    use vmux_app::store::Types;
+    use bevy_ecs::system::Command;
     use vmux_app::ecs::{IdentityLookupError, OperationBundle};
+    use vmux_app::store::{LoadWorldSnapshot, SaveWorldSnapshot, Types};
 
     #[test]
     fn independent_roots_share_components_and_complete_operations_without_a_ui() {
@@ -162,7 +160,11 @@ mod tests {
             .id();
         let operation = app
             .world_mut()
-            .spawn(OperationBundle::try_new("document.rename").unwrap().running())
+            .spawn(
+                OperationBundle::try_new("document.rename")
+                    .unwrap()
+                    .running(),
+            )
             .id();
         app.world_mut().write_message(RenameRequest {
             operation,
@@ -237,7 +239,6 @@ mod tests {
             Cwd("/saved".into()),
             Revision(4),
         ));
-        let mut save = SaveWorld::<With<Document>>::into_file(path.clone());
         let filter = app
             .world()
             .iter_entities()
@@ -245,15 +246,15 @@ mod tests {
             .unwrap()
             .filter
             .clone();
-        save.components = filter.clone();
-        save.resources = filter;
-        app.world_mut().trigger_save(save);
+        SaveWorldSnapshot::<With<Document>>::from((path.clone(), filter))
+            .apply(app.world_mut())
+            .unwrap();
         app.update();
         let mut restored = App::new();
         restored.add_plugins((DocumentsPlugin, DocumentStorePlugin));
-        restored
-            .world_mut()
-            .trigger_load(LoadWorld::default_from_file(path));
+        LoadWorldSnapshot::<With<Save>>::from(path)
+            .apply(restored.world_mut())
+            .unwrap();
         restored.update();
         let mut documents = restored
             .world_mut()

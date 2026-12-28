@@ -3,19 +3,18 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use bevy_app::prelude::*;
+use bevy_ecs::entity::EntityHashMap;
 use bevy_ecs::prelude::*;
 use bevy_ecs::resource::IsResource;
 use bevy_ecs::system::Command;
 use bevy_reflect::TypeRegistry;
 use bevy_world_serialization::DynamicWorld;
 use bevy_world_serialization::serde::WorldDeserializer;
-use moonshine_save::load::{LoadCommand, LoadInput};
-use moonshine_save::prelude::*;
 use serde::de::DeserializeSeed;
 use vmux_contract::store::{WorkspaceRestore, WorkspaceRestoreValidator, WorkspaceStore};
 use vmux_ecs::EntityTarget;
 use vmux_path::AtomicFile;
-use vmux_store::{AutoSave, State, ValidatedRestore};
+use vmux_store::{AutoSave, Save, State, ValidatedRestore};
 
 use super::super::restored::Snapshot;
 use super::recovery::{Warning, WorkspaceLoadRefused};
@@ -32,10 +31,15 @@ impl Plugin for WorkspaceHydrationPlugin {
     }
 }
 
+#[derive(Event)]
+pub(super) struct WorkspaceLoaded {
+    pub(super) entity_map: EntityHashMap<Entity>,
+}
+
 pub(super) struct DecodeSnapshot {
     pub(super) target: EntityTarget<AutoSave<WorkspaceStore>>,
     pub(super) path: PathBuf,
-    pub(super) load: LoadWorld,
+    pub(super) source: Option<String>,
 }
 
 impl Command for DecodeSnapshot {
@@ -50,7 +54,6 @@ impl Command for DecodeSnapshot {
         world.trigger(DecodedSnapshot {
             target: self.target,
             path: self.path,
-            load: Some(self.load),
             snapshot: Some(snapshot),
         });
     }
@@ -62,23 +65,12 @@ impl DecodeSnapshot {
         registry: &TypeRegistry,
         assets: &mut AssetServer,
     ) -> Result<DynamicWorld, String> {
-        let mut bytes = Vec::new();
-        match self.load.input.consume() {
-            Some(LoadInput::World(snapshot)) => {
-                return Snapshot(snapshot).recover();
-            }
-            Some(LoadInput::File(path)) => {
-                bytes = StoreBytes::try_from(path.as_path())
-                    .map(|bytes| bytes.0)
-                    .map_err(|error| error.to_string())?;
-            }
-            Some(LoadInput::Stream(mut stream)) => {
-                stream
-                    .read_to_end(&mut bytes)
-                    .map_err(|error| error.to_string())?;
-            }
-            _ => return Err("workspace load input is unavailable".to_string()),
-        }
+        let bytes = match self.source.take() {
+            Some(source) => source.into_bytes(),
+            None => StoreBytes::try_from(self.path.as_path())
+                .map(|bytes| bytes.0)
+                .map_err(|error| error.to_string())?,
+        };
         let mut deserializer =
             ron::Deserializer::from_bytes(&bytes).map_err(|error| error.to_string())?;
         let snapshot = WorldDeserializer {
@@ -95,7 +87,6 @@ impl DecodeSnapshot {
 struct DecodedSnapshot {
     target: EntityTarget<AutoSave<WorkspaceStore>>,
     path: PathBuf,
-    load: Option<LoadWorld>,
     snapshot: Option<Result<DynamicWorld, String>>,
 }
 
@@ -135,21 +126,17 @@ fn decoded_snapshot(
             return;
         }
     }
-    let Some(mut load) = request.load.take() else {
-        return;
-    };
-    load.input = LoadInput::World(snapshot);
     commands.queue(MaterializeSnapshot {
         target: request.target,
         path: request.path.clone(),
-        load,
+        snapshot,
     });
 }
 
 struct MaterializeSnapshot {
     target: EntityTarget<AutoSave<WorkspaceStore>>,
     path: PathBuf,
-    load: LoadWorld,
+    snapshot: DynamicWorld,
 }
 
 impl Command for MaterializeSnapshot {
@@ -162,9 +149,23 @@ impl Command for MaterializeSnapshot {
                 baseline.insert(entity.id());
             }
         }
-        let result = LoadCommand(self.load)
-            .apply(world)
-            .map_err(|error| error.to_string());
+        let unload: Vec<Entity> = world
+            .query_filtered::<Entity, With<Save>>()
+            .iter(world)
+            .collect();
+        for entity in unload {
+            if let Ok(entity) = world.get_entity_mut(entity) {
+                entity.despawn();
+            }
+        }
+        let mut entity_map = EntityHashMap::default();
+        let result = {
+            let registry = world.resource::<AppTypeRegistry>().clone();
+            let registry = registry.read();
+            self.snapshot
+                .write_to_world_with(world, &mut entity_map, &registry)
+                .map_err(|error| error.to_string())
+        };
         if result.is_err() {
             let mut resources = Vec::new();
             for (_, entity) in world.resource_entities().iter() {
@@ -187,6 +188,8 @@ impl Command for MaterializeSnapshot {
             for entity in discarded {
                 world.despawn(entity);
             }
+        } else {
+            world.trigger(WorkspaceLoaded { entity_map });
         }
         world.trigger(Materialized {
             target: self.target,

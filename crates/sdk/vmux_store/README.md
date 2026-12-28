@@ -2,7 +2,7 @@
 
 Schema-driven pure Data-Oriented Bevy ECS persistence, automatic component change tracking, debounced auto-save, and typed RON/JSON document stores.
 
-Part of [`vmux_sdk`](https://crates.io/crates/vmux_sdk) (`MIT OR Apache-2.0`). Built on `bevy_ecs`, `bevy_reflect`, `moonshine-save`, `vmux_time`, and `vmux_path`, `vmux_store` supports both reflected ECS world snapshots (`StorePlugin`) and single-document persistence (`DocumentPlugin`).
+Part of [`vmux_sdk`](https://crates.io/crates/vmux_sdk) (`MIT OR Apache-2.0`). Built on `bevy_ecs`, `bevy_reflect`, `bevy_world_serialization`, `vmux_time`, and `vmux_path`, `vmux_store` supports both reflected ECS world snapshots (`StorePlugin`) and single-document persistence (`DocumentPlugin`).
 
 ## Quickstart
 

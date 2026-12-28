@@ -24,7 +24,6 @@ use identity::IdentityPlugin;
 pub use identity::{PaneId, SpawnCounter, SpawnSeq};
 use join_pane::JoinPanePlugin;
 pub use join_pane::{JoinPaneRequest, MovePaneRequest};
-use moonshine_save::prelude::*;
 pub use open::OpenBesideRequest;
 use open::OpenPlugin;
 use preset::PresetPlugin;
@@ -43,6 +42,7 @@ pub use tree::{
     Pane, PaneBundle, PaneSplit, PaneSplitApplied, PaneSplitBundle, PaneSplitDirection,
     PaneSplitGapsApplied, PaneSplitNode, SplitEntrance,
 };
+use vmux_store::Save;
 
 mod arrangement;
 mod break_pane;

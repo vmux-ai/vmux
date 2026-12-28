@@ -4,7 +4,7 @@ pub use bevy_app::App;
 pub use bevy_ecs::prelude::With;
 pub use bevy_reflect::TypeRegistry;
 pub use bevy_world_serialization::WorldFilter;
-pub use moonshine_save::prelude::Save;
+pub use snapshot::SaveEntity as Save;
 pub use vmux_macro::store;
 
 pub use autosave::{

@@ -141,7 +141,6 @@ bevy_reflect = { workspace = true }
 bevy_tasks = { workspace = true }
 dioxus = { workspace = true, optional = true }
 dioxus-ssr = { version = "=0.7.9", optional = true }
-moonshine-save = { workspace = true }
 rkyv = { workspace = true, optional = true }
 serde = { workspace = true, optional = true }
 serde_json = { workspace = true, optional = true }

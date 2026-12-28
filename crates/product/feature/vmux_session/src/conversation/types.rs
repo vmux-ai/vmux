@@ -3,7 +3,6 @@ use std::collections::HashMap;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use bevy_reflect::{Reflect, ReflectDeserialize, ReflectSerialize};
-use moonshine_save::prelude::Save;
 use serde::{Deserialize, Serialize};
 use vmux_api::session::{
     AssistantBlock, ClientOpId, ConversationEvent as SerializedEvent, EventId, Message,
@@ -13,6 +12,7 @@ pub use vmux_contract::session::conversation::{
     FileHistory, MaterializedEvent, Member, MessageContent, MessageDelivery, OperationCommitted,
     OperationReceived, Retired, SnapshotReceived, TranscriptReadySet,
 };
+use vmux_store::Save;
 
 use super::index::EventIndex;
 use crate::history::{FileFacts, HistoryDiff, Page, Read};

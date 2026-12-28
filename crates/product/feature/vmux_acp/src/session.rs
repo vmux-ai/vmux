@@ -1,6 +1,6 @@
 use bevy_ecs::prelude::*;
 use bevy_reflect::Reflect;
-use moonshine_save::prelude::Save;
+use vmux_store::Save;
 
 #[derive(Component, Default, Reflect)]
 #[reflect(Component)]

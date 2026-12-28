@@ -3,14 +3,16 @@ use crate::{CreateRequest, DomainPlugin, RenameRequest, SnapshotReceived};
 use bevy_app::App;
 #[cfg(feature = "app")]
 use bevy_asset::AssetPlugin;
+#[cfg(feature = "app")]
+use bevy_ecs::system::Command;
 use bevy_ecs::system::RunSystemOnce;
 #[cfg(feature = "app")]
 use bevy_time::TimePlugin;
 #[cfg(feature = "app")]
-use moonshine_save::load::TriggerLoad;
-#[cfg(feature = "app")]
-use moonshine_save::prelude::{LoadWorld, load_on_default_event};
+use std::path::PathBuf;
 use vmux_api::session::{AssistantBlock, Message};
+#[cfg(feature = "app")]
+use vmux_store::{LoadWorldSnapshot, UnloadEntity};
 
 fn snapshot(app: &mut App) -> CatalogSnapshot {
     app.world_mut()
@@ -517,14 +519,11 @@ fn legacy_session_without_task_components_remains_in_catalog() {
             vmux_ecs::PrimitivesPlugin,
             vmux_ecs::OperationPlugin,
             DomainPlugin,
-        ))
-        .add_observer(load_on_default_event);
+        ));
     app.update();
-    app.world_mut()
-        .commands()
-        .trigger_load(LoadWorld::default_from_stream(std::io::Cursor::new(
-            store.as_bytes().to_vec(),
-        )));
+    LoadWorldSnapshot::<With<UnloadEntity>>::from((PathBuf::from("legacy.ron"), store.to_string()))
+        .apply(app.world_mut())
+        .unwrap();
 
     app.update();
 

@@ -4,7 +4,6 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_reflect::TypeRegistry;
 use bevy_world_serialization::WorldFilter;
-use moonshine_save::prelude::Save;
 use vmux_contract::layout::{
     SideSheetSectionsExpanded, Space, SpaceId, SpaceProfile, Stack, SynchronizePanes, Tab,
     TabCustomName, TabDirDecided, WindowGeometry,
@@ -12,7 +11,7 @@ use vmux_contract::layout::{
 use vmux_contract::store::WorkspaceStore;
 use vmux_contract::workspace::{TabWorkspace, TabWorktree};
 use vmux_ecs::{CreatedAt, PageMetadata};
-use vmux_store::{TrackDomainPlugin, With};
+use vmux_store::{Save, TrackDomainPlugin, With};
 
 use crate::platform::{StoreText, WrittenStoreFile};
 
@@ -34,7 +33,7 @@ impl Plugin for SchemaPlugin {
         let _ = app.try_register_required_components::<WindowGeometry, Save>();
         let _ = app.try_register_required_components::<TabWorkspace, Save>();
         let _ = app.try_register_required_components::<TabWorktree, Save>();
-        app.add_plugins((
+        app.register_type::<Save>().add_plugins((
             vmux_store::SchemaPlugin::<PageStore>::default(),
             TrackDomainPlugin::<WorkspaceStore, With<Save>, Save>::default(),
         ));

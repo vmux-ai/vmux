@@ -4,7 +4,6 @@ use std::path::Path;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use moonshine_save::prelude::Save;
 use vmux_contract::event::{ProjectNavigation, ProjectRow, ProjectRowKind, ProjectTreeToggle};
 use vmux_contract::git_url::IsGitPageUrl;
 use vmux_contract::layout::space::SpaceHierarchy;
@@ -13,6 +12,7 @@ use vmux_ecs::page::PageReady;
 use vmux_ecs::{DomainSet, PageMetadata, PipelinePlugin, UiStateWrite};
 use vmux_feature::command::CommandBarProjectRoots;
 use vmux_git::state::{GitProjects, GitUiState};
+use vmux_store::Save;
 
 use super::SpaceProjects;
 use super::discovery::ProjectScanSet;

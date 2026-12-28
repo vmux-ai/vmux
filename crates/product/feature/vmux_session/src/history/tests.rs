@@ -3,14 +3,13 @@ use crate::{
     ConversationAppendReceived, ConversationEvent, EventIdentity, MessageContent, RunState,
     SnapshotReceived, Transcripts,
 };
-use bevy_ecs::system::RunSystemOnce;
+use bevy_ecs::system::{Command, RunSystemOnce};
 use vmux_ecs::{CreatedAt, Order};
 
 use bevy_app::TaskPoolPlugin;
 use bevy_asset::AssetPlugin;
-use moonshine_save::prelude::Save;
-use moonshine_save::prelude::{LoadWorld, SaveWorld, TriggerLoad, TriggerSave};
 use vmux_contract::store::WorkspaceStoredPlugin;
+use vmux_store::{LoadWorldSnapshot, Save, SaveWorldSnapshot};
 
 struct Fixture {
     app: App,
@@ -145,16 +144,14 @@ impl Fixture {
     fn roundtrip(&mut self) {
         let directory = vmux_test::TestTempDir::new("vmux-session-history").unwrap();
         let path = directory.path().join("history.ron");
-        self.app
-            .add_plugins((
-                TaskPoolPlugin::default(),
-                AssetPlugin::default(),
-                vmux_ecs::PrimitivesPlugin,
-                WorkspaceStoredPlugin::<Session>::default(),
-                WorkspaceStoredPlugin::<SessionId>::default(),
-                WorkspaceStoredPlugin::<CreatedAt>::default(),
-            ))
-            .add_observer(moonshine_save::save::save_on_default_event);
+        self.app.add_plugins((
+            TaskPoolPlugin::default(),
+            AssetPlugin::default(),
+            vmux_ecs::PrimitivesPlugin,
+            WorkspaceStoredPlugin::<Session>::default(),
+            WorkspaceStoredPlugin::<SessionId>::default(),
+            WorkspaceStoredPlugin::<CreatedAt>::default(),
+        ));
         let registry = self
             .app
             .world()
@@ -166,28 +163,25 @@ impl Fixture {
             .allow::<Children>()
             .allow::<Name>();
         drop(registry);
-        let mut save = SaveWorld::default_into_file(path.clone());
-        save.components = filter;
-        self.app.world_mut().commands().trigger_save(save);
+        SaveWorldSnapshot::<With<Save>>::from((path.clone(), filter))
+            .apply(self.app.world_mut())
+            .unwrap();
         self.app.update();
         assert!(path.exists());
         let mut restored = App::new();
-        restored
-            .add_plugins((
-                TaskPoolPlugin::default(),
-                AssetPlugin::default(),
-                vmux_ecs::PrimitivesPlugin,
-                HistoryPlugin,
-                WorkspaceStoredPlugin::<Session>::default(),
-                WorkspaceStoredPlugin::<SessionId>::default(),
-                WorkspaceStoredPlugin::<CreatedAt>::default(),
-            ))
-            .add_observer(moonshine_save::load::load_on_default_event);
+        restored.add_plugins((
+            TaskPoolPlugin::default(),
+            AssetPlugin::default(),
+            vmux_ecs::PrimitivesPlugin,
+            HistoryPlugin,
+            WorkspaceStoredPlugin::<Session>::default(),
+            WorkspaceStoredPlugin::<SessionId>::default(),
+            WorkspaceStoredPlugin::<CreatedAt>::default(),
+        ));
         restored.update();
-        restored
-            .world_mut()
-            .commands()
-            .trigger_load(LoadWorld::default_from_file(path));
+        LoadWorldSnapshot::<With<Save>>::from(path)
+            .apply(restored.world_mut())
+            .unwrap();
         restored.update();
         self.session = restored
             .world_mut()

@@ -124,7 +124,7 @@ fn inline_prelude_path_detection_ignores_use_and_attributes() {
         use crate::prelude::Widget;
 
         #[derive(bevy_ecs::prelude::Component)]
-        #[require(moonshine_save::prelude::Save)]
+        #[require(vmux_sdk::prelude::Save)]
         struct Thing;
 
         fn ok() {
