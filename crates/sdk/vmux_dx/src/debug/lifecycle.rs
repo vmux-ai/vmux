@@ -11,7 +11,7 @@ use super::requests::{
     Tool, ToolPhase,
 };
 use super::{
-    Complete, DecideStage, DecideStep, Failed, Io, IoWriter, Owner, Publish, Requested, Root,
+    Complete, DecideStage, DecideStep, Failed, Io, IoRequest, Owner, Publish, Requested, Root,
     Sequence, Work,
 };
 use crate::Settings;
@@ -102,7 +102,7 @@ fn acquire(
     facts: Facts,
     locks: Query<(Entity, &AcquiredLock, &ChildOf)>,
     wake: Res<JobWake>,
-    mut io: IoWriter,
+    mut commands: Commands,
 ) {
     for (entity, request, checkout, mut phase, mut sequence) in &mut requests {
         let previous = *phase;
@@ -111,20 +111,19 @@ fn acquire(
                 if request.inherit
                     && super::requests::InheritedLockMatch::from((*inheritance, checkout)).0
                 {
-                    io.commands.entity(entity).insert(Complete);
+                    commands.entity(entity).insert(Complete);
                     continue;
                 }
-                io.request(
-                    &mut sequence,
+                commands.spawn(IoRequest::from((
+                    &mut *sequence,
                     entity,
-                    &mut None,
+                    None,
                     AcquireTarget {
                         root: checkout.root.clone(),
                         target: checkout.target.clone(),
                     },
                     (),
-                    false,
-                );
+                )));
                 *phase = AcquirePhase::Wait;
             }
             AcquirePhase::Wait => {
@@ -135,16 +134,14 @@ fn acquire(
                     if parent.parent() != entity {
                         continue;
                     }
-                    io.commands
-                        .entity(entity)
-                        .insert(crate::Lease(lock.0.clone()));
-                    io.commands.entity(receipt).remove::<AcquiredLock>();
+                    commands.entity(entity).insert(crate::Lease(lock.0.clone()));
+                    commands.entity(receipt).remove::<AcquiredLock>();
                     *phase = AcquirePhase::Done;
                     break;
                 }
             }
             AcquirePhase::Done => {
-                io.commands.entity(entity).insert(Complete);
+                commands.entity(entity).insert(Complete);
             }
         }
         if *phase != previous {
@@ -166,7 +163,7 @@ fn tool(
         (With<Root>, Without<Io>, Without<Complete>, Without<Failed>),
     >,
     facts: Facts,
-    mut io: IoWriter,
+    mut commands: Commands,
     wake: Res<JobWake>,
 ) {
     for (entity, request, checkout, settings, mut phase, mut sequence) in &mut requests {
@@ -192,19 +189,18 @@ fn tool(
                 } else {
                     checkout.root.clone()
                 };
-                io.request(
-                    &mut sequence,
+                commands.spawn(IoRequest::from((
+                    &mut *sequence,
                     entity,
-                    &mut None,
+                    None,
                     RunProcess::new(&settings.0, &cwd, program, request.arguments.clone()),
                     (),
-                    false,
-                );
+                )));
                 *phase = ToolPhase::Done;
             }
             ToolPhase::Done => {
                 if !facts.pending(entity) {
-                    io.commands.entity(entity).insert(Complete);
+                    commands.entity(entity).insert(Complete);
                 }
             }
         }

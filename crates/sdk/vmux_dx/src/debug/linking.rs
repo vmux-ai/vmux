@@ -1,14 +1,15 @@
 use super::Complete;
 use super::DecideStep;
 use super::Failed;
-use super::IoWriter;
-use super::fingerprint::SignatureData;
+use super::IoRequest;
 use super::queries::Facts;
 use super::requests::Signature;
 use super::requests::SignaturePhase;
 use super::state::Binding;
 use super::state::ForLibrary;
 use super::state::LibrariesSlot;
+use super::state::Linking;
+use super::state::Rpath;
 use super::state::RpathsSlot;
 use crate::debug::jobs::CaptureOutput;
 use crate::debug::jobs::InspectPath;
@@ -46,7 +47,7 @@ fn signature_done(
     >,
     facts: Facts,
     wake: Res<JobWake>,
-    mut io: IoWriter,
+    mut commands: Commands,
 ) {
     for (entity, _request, checkout, settings, phase, _sequence) in &mut requests {
         if !matches!(*phase, SignaturePhase::Done) {
@@ -60,14 +61,14 @@ fn signature_done(
         let _product = match settings.0.product(&checkout.root) {
             Ok(product) => product,
             Err(error) => {
-                io.commands
+                commands
                     .entity(entity)
                     .insert(Failed(Failure::message(error.to_string())));
                 continue;
             }
         };
 
-        io.commands.entity(entity).insert(Complete);
+        commands.entity(entity).insert(Complete);
 
         if *phase != previous_phase {
             wake.0.wake_by_ref();
@@ -81,9 +82,9 @@ fn signature_rpaths(
         super::queries::ActiveRequest,
     >,
     facts: Facts,
-    spec: SignatureData,
+    rpaths_query: Query<(&Rpath, &ChildOf)>,
     wake: Res<JobWake>,
-    mut io: IoWriter,
+    mut commands: Commands,
 ) {
     for (entity, request, checkout, settings, mut phase, mut sequence) in &mut requests {
         if !matches!(*phase, SignaturePhase::Rpaths) {
@@ -98,7 +99,7 @@ fn signature_rpaths(
         let _product = match settings.0.product(&checkout.root) {
             Ok(product) => product,
             Err(error) => {
-                io.commands
+                commands
                     .entity(entity)
                     .insert(Failed(Failure::message(error.to_string())));
                 continue;
@@ -109,31 +110,31 @@ fn signature_rpaths(
         let Some(rpaths) = facts.text::<RpathsSlot>(entity) else {
             continue;
         };
-        for (_, rpath, _, _, parent) in &spec.links {
-            let Some(rpath) = rpath else {
-                continue;
-            };
+        for (rpath, parent) in &rpaths_query {
             if parent.parent() != entity
                 || rpaths.contains(&format!("path {} (", rpath.0.display()))
             {
                 continue;
             }
-            io.request(
-                &mut sequence,
-                entity,
-                &mut previous,
-                CaptureOutput::new(
-                    &settings.0,
-                    &checkout.root,
-                    "install_name_tool".into(),
-                    vec![
-                        "-add_rpath".into(),
-                        rpath.0.as_os_str().into(),
-                        binary.as_os_str().into(),
-                    ],
-                ),
-                (),
-                false,
+            previous = Some(
+                commands
+                    .spawn(IoRequest::from((
+                        &mut *sequence,
+                        entity,
+                        previous,
+                        CaptureOutput::new(
+                            &settings.0,
+                            &checkout.root,
+                            "install_name_tool".into(),
+                            vec![
+                                "-add_rpath".into(),
+                                rpath.0.as_os_str().into(),
+                                binary.as_os_str().into(),
+                            ],
+                        ),
+                        (),
+                    )))
+                    .id(),
             );
         }
         *phase = SignaturePhase::Libraries;
@@ -150,9 +151,9 @@ fn signature_libraries(
         super::queries::ActiveRequest,
     >,
     facts: Facts,
-    spec: SignatureData,
+    linking_query: Query<&Linking>,
     wake: Res<JobWake>,
-    mut io: IoWriter,
+    mut commands: Commands,
 ) {
     for (entity, _request, checkout, settings, mut phase, mut sequence) in &mut requests {
         if !matches!(*phase, SignaturePhase::Libraries) {
@@ -166,7 +167,7 @@ fn signature_libraries(
         let _product = match settings.0.product(&checkout.root) {
             Ok(product) => product,
             Err(error) => {
-                io.commands
+                commands
                     .entity(entity)
                     .insert(Failed(Failure::message(error.to_string())));
                 continue;
@@ -177,7 +178,7 @@ fn signature_libraries(
         let Some(libraries) = facts.text::<LibrariesSlot>(entity) else {
             continue;
         };
-        let Ok((_, _, Some(linking))) = spec.preparation.get(entity) else {
+        let Ok(linking) = linking_query.get(entity) else {
             continue;
         };
         let directory = &linking.0;
@@ -187,21 +188,20 @@ fn signature_libraries(
                 continue;
             }
             let Some(original) = line.trim().split(" (compatibility").next() else {
-                io.commands
+                commands
                     .entity(entity)
                     .insert(Failed(Failure::message("Malformed library path")));
                 break;
             };
             let Some(name) = Path::new(original).file_name() else {
-                io.commands
+                commands
                     .entity(entity)
                     .insert(Failed(Failure::message("Missing library name")));
                 break;
             };
             let replacement = format!("@rpath/{}", name.to_string_lossy());
             let path = directory.join(name);
-            let source = io
-                .commands
+            let source = commands
                 .spawn((
                     Binding {
                         original: original.into(),
@@ -211,13 +211,16 @@ fn signature_libraries(
                     ChildOf(entity),
                 ))
                 .id();
-            io.request(
-                &mut sequence,
-                entity,
-                &mut previous,
-                InspectPath(path),
-                ForLibrary(source),
-                false,
+            previous = Some(
+                commands
+                    .spawn(IoRequest::from((
+                        &mut *sequence,
+                        entity,
+                        previous,
+                        InspectPath(path),
+                        ForLibrary(source),
+                    )))
+                    .id(),
             );
             order += 1;
         }
@@ -235,9 +238,9 @@ fn signature_bindings(
         super::queries::ActiveRequest,
     >,
     facts: Facts,
-    spec: SignatureData,
+    bindings: Query<(Entity, &Binding, &ChildOf)>,
     wake: Res<JobWake>,
-    mut io: IoWriter,
+    mut commands: Commands,
 ) {
     for (entity, request, checkout, settings, mut phase, mut sequence) in &mut requests {
         if !matches!(*phase, SignaturePhase::Bindings) {
@@ -252,7 +255,7 @@ fn signature_bindings(
         let _product = match settings.0.product(&checkout.root) {
             Ok(product) => product,
             Err(error) => {
-                io.commands
+                commands
                     .entity(entity)
                     .insert(Failed(Failure::message(error.to_string())));
                 continue;
@@ -260,38 +263,38 @@ fn signature_bindings(
         };
         let mut previous = None;
 
-        for (source, _, binding, _, parent) in &spec.links {
-            let Some(binding) = binding else {
-                continue;
-            };
+        for (source, binding, parent) in &bindings {
             if parent.parent() != entity {
                 continue;
             }
             if !matches!(facts.related::<PathMetadata, ForLibrary>(entity, source), Some(PathMetadata(Some(metadata))) if metadata.is_file())
             {
-                io.commands
+                commands
                     .entity(entity)
                     .insert(Failed(Failure::message("Missing shared Bevy library")));
                 break;
             }
             if binding.original != binding.replacement {
-                io.request(
-                    &mut sequence,
-                    entity,
-                    &mut previous,
-                    CaptureOutput::new(
-                        &settings.0,
-                        &checkout.root,
-                        "install_name_tool".into(),
-                        vec![
-                            "-change".into(),
-                            binding.original.as_str().into(),
-                            binding.replacement.as_str().into(),
-                            binary.as_os_str().into(),
-                        ],
-                    ),
-                    (),
-                    false,
+                previous = Some(
+                    commands
+                        .spawn(IoRequest::from((
+                            &mut *sequence,
+                            entity,
+                            previous,
+                            CaptureOutput::new(
+                                &settings.0,
+                                &checkout.root,
+                                "install_name_tool".into(),
+                                vec![
+                                    "-change".into(),
+                                    binding.original.as_str().into(),
+                                    binding.replacement.as_str().into(),
+                                    binary.as_os_str().into(),
+                                ],
+                            ),
+                            (),
+                        )))
+                        .id(),
                 );
             }
         }

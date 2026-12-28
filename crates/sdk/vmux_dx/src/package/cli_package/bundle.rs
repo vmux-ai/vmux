@@ -3,11 +3,11 @@ use std::ffi::OsStr;
 use base64::{Engine, engine::general_purpose::STANDARD};
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
-use vmux_ecs::{Cwd, JobWake, Order};
+use vmux_ecs::{Cwd, JobWake, Order, Ready};
 
 use super::{
-    Artifacts, Complete, DecideStep, Failed, Io, IoBundle, Owner, Package, Phase, Published,
-    Purpose, Receipts, Received, Scope,
+    Complete, DecideStep, Failed, Io, IoBundle, Owner, Package, Phase, Published, Purpose,
+    Received, Scope,
 };
 use crate::execution::Failure;
 use crate::package::publication;
@@ -16,7 +16,7 @@ use crate::package::storage::minisign::{
     MinisignPublicKey, MinisignSignature, MinisignVerification, VerifiedMinisign,
 };
 use crate::repository::Checkout;
-use crate::storage_runtime::jobs::{Capture, FileBytes, ReadFile};
+use crate::storage_runtime::jobs::{Capture, Done, FileBytes, ReadFile, ToolOutput};
 use crate::{CheckoutSettings, CheckoutSettingsItem};
 use crate::{Lease, Settings};
 
@@ -46,27 +46,19 @@ impl bevy_app::Plugin for BundlePlugin {
 
 fn archive(
     mut requests: Query<
-        (Entity, &Scope, &Package, &mut Phase),
+        (Entity, &Scope, &Package, &mut Phase, &Directory, &Name),
         (Without<Failed>, Without<Complete>),
     >,
     contexts: Query<CheckoutSettings>,
-    staging: Query<&Directory>,
-    names: Query<&Name>,
-    receipts: Receipts,
+    outputs: Query<(Entity, &Owner, &Io, &ToolOutput), With<Received>>,
     mut commands: Commands,
 ) {
-    for (entity, scope, _, mut phase) in &mut requests {
+    for (entity, scope, _, mut phase, directory, name) in &mut requests {
         let Ok(CheckoutSettingsItem { checkout, .. }) = contexts.get(scope.context) else {
             continue;
         };
-        let Ok(directory) = staging.get(entity) else {
-            continue;
-        };
-        let Ok(name) = names.get(entity) else {
-            continue;
-        };
         let archive = directory.0.path().join(name.as_str());
-        for (receipt, owner, purpose, output) in &receipts.outputs {
+        for (receipt, owner, purpose, output) in &outputs {
             if owner.0 != entity {
                 continue;
             }
@@ -111,27 +103,19 @@ fn archive(
 
 fn sign_archive(
     mut requests: Query<
-        (Entity, &Scope, &Package, &mut Phase),
+        (Entity, &Scope, &Package, &mut Phase, &Directory, &Name),
         (Without<Failed>, Without<Complete>),
     >,
     contexts: Query<CheckoutSettings>,
-    staging: Query<&Directory>,
-    names: Query<&Name>,
-    receipts: Receipts,
+    done: Query<(Entity, &Owner, &Io, &Done), With<Received>>,
     mut commands: Commands,
 ) {
-    for (entity, scope, _, mut phase) in &mut requests {
+    for (entity, scope, _, mut phase, directory, name) in &mut requests {
         let Ok(CheckoutSettingsItem { checkout, settings }) = contexts.get(scope.context) else {
             continue;
         };
-        let Ok(directory) = staging.get(entity) else {
-            continue;
-        };
-        let Ok(name) = names.get(entity) else {
-            continue;
-        };
         let archive = directory.0.path().join(name.as_str());
-        for (receipt, owner, purpose, _) in &receipts.done {
+        for (receipt, owner, purpose, _) in &done {
             if owner.0 != entity || !matches!(purpose.purpose, Purpose::Archive) {
                 continue;
             }
@@ -179,27 +163,19 @@ fn sign_archive(
 
 fn sign_binary(
     mut requests: Query<
-        (Entity, &Scope, &Package, &mut Phase),
+        (Entity, &Scope, &Package, &mut Phase, &Directory, &Name),
         (Without<Failed>, Without<Complete>),
     >,
     contexts: Query<CheckoutSettings>,
-    staging: Query<&Directory>,
-    names: Query<&Name>,
-    receipts: Receipts,
+    pending: Query<&Owner, (With<Io>, Without<Received>)>,
     mut commands: Commands,
 ) {
-    for (entity, scope, _, phase) in &mut requests {
+    for (entity, scope, _, phase, directory, name) in &mut requests {
         let Ok(CheckoutSettingsItem { checkout, settings }) = contexts.get(scope.context) else {
             continue;
         };
-        let Ok(directory) = staging.get(entity) else {
-            continue;
-        };
-        let Ok(name) = names.get(entity) else {
-            continue;
-        };
         let _archive = directory.0.path().join(name.as_str());
-        if *phase != Phase::SignBinary || receipts.pending.iter().any(|owner| owner.0 == entity) {
+        if *phase != Phase::SignBinary || pending.iter().any(|owner| owner.0 == entity) {
             continue;
         }
         let identity = match settings.0.required("APPLE_SIGNING_IDENTITY") {
@@ -325,21 +301,28 @@ fn verify(
 
 fn publish(
     mut requests: Query<
-        (Entity, &Scope, &Package, &mut Phase),
+        (
+            Entity,
+            &Scope,
+            &Package,
+            &mut Phase,
+            Option<&Directory>,
+            Option<&Name>,
+            Option<&Published>,
+        ),
         (Without<Failed>, Without<Complete>),
     >,
-    loans: Query<&Lease>,
-    contexts: Query<&Checkout>,
-    artifacts: Artifacts,
+    contexts: Query<(&Checkout, Option<&Lease>)>,
+    results: Query<(Has<Ready>, Option<&publication::Failed>), With<publication::Drained>>,
     wake: Res<JobWake>,
     mut commands: Commands,
 ) {
-    for (entity, scope, _, mut phase) in &mut requests {
+    for (entity, scope, _, mut phase, staging, name, published) in &mut requests {
         if *phase != Phase::Publication {
             continue;
         }
-        if let Ok(publication) = artifacts.published.get(entity) {
-            if let Ok((ready, error)) = artifacts.results.get(publication.0) {
+        if let Some(publication) = published {
+            if let Ok((ready, error)) = results.get(publication.0) {
                 if let Some(error) = error {
                     commands.entity(entity).insert(Failed(error.0.clone()));
                 } else if ready {
@@ -349,18 +332,16 @@ fn publish(
             }
             continue;
         }
-        let (Ok(checkout), Ok(directory), Ok(name)) = (
-            contexts.get(scope.context),
-            artifacts.staging.get(entity),
-            artifacts.names.get(entity),
-        ) else {
+        let (Ok((checkout, lease)), Some(directory), Some(name)) =
+            (contexts.get(scope.context), staging, name)
+        else {
             continue;
         };
         let publication = commands
             .spawn((
                 publication::Publication {
                     owner: entity,
-                    lease: loans.get(scope.context).ok().map(|lease| lease.0.clone()),
+                    lease: lease.map(|lease| lease.0.clone()),
                     context: scope.context,
                     attempt: scope.attempt,
                     staging: directory.0.clone(),

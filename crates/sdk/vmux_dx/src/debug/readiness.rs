@@ -14,7 +14,7 @@ use crate::repository::Checkout;
 
 use super::requests::{Run, RunPhase};
 use super::state::{CommitSlot, Expected, File, ForInput, ForLibrary, PathSlot, StampSlot, Target};
-use super::{DecideStage, Facts, Failed, IoWriter};
+use super::{DecideStage, Facts, Failed, IoRequest};
 
 pub(super) struct ReadinessPlugin;
 
@@ -196,7 +196,7 @@ fn inspect(
     mut requests: Query<super::queries::RequestRow<Run, RunPhase>, super::queries::ActiveRequest>,
     facts: Facts,
     wake: Res<JobWake>,
-    mut io: IoWriter,
+    mut commands: Commands,
 ) {
     for (entity, request, checkout, settings, mut phase, mut sequence) in &mut requests {
         if !matches!(*phase, RunPhase::Inspect) {
@@ -212,11 +212,10 @@ fn inspect(
             continue;
         }
         let previous_phase = *phase;
-        let mut previous = None;
         let config = match DxProjectConfig::load(&checkout.root) {
             Ok(config) => config,
             Err(error) => {
-                io.commands
+                commands
                     .entity(entity)
                     .insert(Failed(Failure::message(error.to_string())));
                 continue;
@@ -225,7 +224,7 @@ fn inspect(
         if config.targets.uses_macos_app_bundle()
             && let Err(error) = settings.0.product(&checkout.root)
         {
-            io.commands
+            commands
                 .entity(entity)
                 .insert(Failed(Failure::message(error.to_string())));
             continue;
@@ -233,24 +232,23 @@ fn inspect(
         match facts.get::<_, PathSlot>(entity) {
             Some(PathMetadata(None)) => *phase = RunPhase::Missing,
             Some(PathMetadata(Some(metadata))) if !metadata.is_file() => {
-                io.commands.entity(entity).insert(Failed(Failure::message(
+                commands.entity(entity).insert(Failed(Failure::message(
                     "Debug input must be a regular file",
                 )));
                 continue;
             }
             Some(PathMetadata(Some(_))) => {
-                io.request(
-                    &mut sequence,
+                commands.spawn(IoRequest::from((
+                    &mut *sequence,
                     entity,
-                    &mut previous,
+                    None,
                     ReadFile(
                         crate::repository::CheckoutDirectory::from((checkout, "debug"))
                             .0
                             .join(".vmux-dev-ready"),
                     ),
                     StampSlot,
-                    false,
-                );
+                )));
                 *phase = RunPhase::ReadStamp;
             }
             None => continue,
@@ -265,7 +263,7 @@ fn read(
     mut requests: Query<super::queries::RequestRow<Run, RunPhase>, super::queries::ActiveRequest>,
     facts: Facts,
     wake: Res<JobWake>,
-    mut io: IoWriter,
+    mut commands: Commands,
 ) {
     for (entity, request, checkout, settings, mut phase, mut sequence) in &mut requests {
         if !matches!(*phase, RunPhase::ReadStamp) {
@@ -288,7 +286,7 @@ fn read(
         let target = match ReadinessTarget::load_for(checkout, &settings.0) {
             Ok(target) => target,
             Err(error) => {
-                io.commands.entity(entity).insert(Failed(error));
+                commands.entity(entity).insert(Failed(error));
                 continue;
             }
         };
@@ -298,35 +296,36 @@ fn read(
         } = match ParsedStamp::try_from((&target, stamp.as_str(), checkout.root.as_path())) {
             Ok(parsed) => parsed,
             Err(error) => {
-                io.commands.entity(entity).insert(Failed(error));
+                commands.entity(entity).insert(Failed(error));
                 continue;
             }
         };
         let current_head = facts.command_output::<CommitSlot>(entity);
         if current_head.is_some() && recorded_head != current_head {
-            io.commands.entity(entity).insert(StaleArtifact);
+            commands.entity(entity).insert(StaleArtifact);
         }
         for (order, directory) in target.directories.iter().enumerate() {
-            let source = io
-                .commands
+            let source = commands
                 .spawn((
                     ExpectedDirectory(directory.clone()),
                     Order(order as u32),
                     ChildOf(entity),
                 ))
                 .id();
-            io.request(
-                &mut sequence,
-                entity,
-                &mut previous,
-                InspectPath(directory.clone()),
-                ForLibrary(source),
-                false,
+            previous = Some(
+                commands
+                    .spawn(IoRequest::from((
+                        &mut *sequence,
+                        entity,
+                        previous,
+                        InspectPath(directory.clone()),
+                        ForLibrary(source),
+                    )))
+                    .id(),
             );
         }
         for (order, (path, checksum)) in rows.into_iter().enumerate() {
-            let source = io
-                .commands
+            let source = commands
                 .spawn((
                     File(path.clone()),
                     Expected(checksum),
@@ -334,24 +333,30 @@ fn read(
                     ChildOf(entity),
                 ))
                 .id();
-            io.request(
-                &mut sequence,
-                entity,
-                &mut previous,
-                InspectPath(path.clone()),
-                ForLibrary(source),
-                false,
+            previous = Some(
+                commands
+                    .spawn(IoRequest::from((
+                        &mut *sequence,
+                        entity,
+                        previous,
+                        InspectPath(path.clone()),
+                        ForLibrary(source),
+                    )))
+                    .id(),
             );
-            io.request(
-                &mut sequence,
-                entity,
-                &mut previous,
-                HashFile(path),
-                ForInput(source),
-                false,
+            previous = Some(
+                commands
+                    .spawn(IoRequest::from((
+                        &mut *sequence,
+                        entity,
+                        previous,
+                        HashFile(path),
+                        ForInput(source),
+                    )))
+                    .id(),
             );
         }
-        io.commands.entity(entity).insert(target);
+        commands.entity(entity).insert(target);
         *phase = RunPhase::Inputs;
         if *phase != previous_phase {
             wake.0.wake_by_ref();
@@ -367,7 +372,7 @@ fn verify(
     files: Query<(Entity, &File, &Expected, &ChildOf)>,
     stale: Query<(), With<StaleArtifact>>,
     wake: Res<JobWake>,
-    mut io: IoWriter,
+    mut commands: Commands,
 ) {
     for (entity, request, _, _, mut phase, _) in &mut requests {
         if !matches!(*phase, RunPhase::Inputs) {
@@ -384,7 +389,7 @@ fn verify(
         }
         let previous_phase = *phase;
         let Ok(target) = targets.get(entity) else {
-            io.commands
+            commands
                 .entity(entity)
                 .insert(Failed(Failure::message("Incomplete readiness stamp")));
             continue;
@@ -445,7 +450,7 @@ fn verify(
             failure = Some("Incomplete readiness stamp");
         }
         if let Some(message) = failure {
-            io.commands
+            commands
                 .entity(entity)
                 .insert(Failed(Failure::message(message)));
             continue;
@@ -455,7 +460,7 @@ fn verify(
             wake.0.wake_by_ref();
             continue;
         }
-        io.commands
+        commands
             .entity(entity)
             .insert(Target(target.launch.clone()));
         *phase = if Host::IS_MACOS && target.macos_bundle {

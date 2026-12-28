@@ -30,17 +30,6 @@ impl bevy_app::Plugin for PlanPlugin {
     }
 }
 
-#[derive(bevy_ecs::system::SystemParam)]
-struct Results<'w, 's> {
-    facts_slot_captured_sources: Query<'w, 's, ReadRow<CapturedSources>, ReadFilter<FactsSlot>>,
-    workspace_manifest_slot_bytes: Query<'w, 's, ReadRow<Bytes>, ReadFilter<WorkspaceManifestSlot>>,
-    configuration_slot_written: Query<'w, 's, ReadRow<Written>, ReadFilter<ConfigurationSlot>>,
-    print_slot_written: Query<'w, 's, ReadRow<Written>, ReadFilter<PrintSlot>>,
-    listed_slot_captured: Query<'w, 's, ReadRow<Captured>, ReadFilter<ListedSlot>>,
-    metadata_slot_captured: Query<'w, 's, ReadRow<Captured>, ReadFilter<MetadataSlot>>,
-    compiler_slot_captured: Query<'w, 's, ReadRow<Captured>, ReadFilter<CompilerSlot>>,
-}
-
 #[derive(Component, Default, Clone, Copy, PartialEq, Eq)]
 pub(super) enum InputPhase {
     #[default]
@@ -162,13 +151,14 @@ fn inputs_capture(
         ActiveRoot,
     >,
     mut commands: Commands,
-    results: Results,
+    listed_slot_captured: Query<'_, '_, ReadRow<Captured>, ReadFilter<ListedSlot>>,
+    metadata_slot_captured: Query<'_, '_, ReadRow<Captured>, ReadFilter<MetadataSlot>>,
 ) {
     for (entity, inputs, mut phase, mut sequence) in &mut requests {
         if *phase != InputPhase::Probes {
             continue;
         }
-        let Some(listed) = LatestRead::from((&results.listed_slot_captured, entity))
+        let Some(listed) = LatestRead::from((&listed_slot_captured, entity))
             .0
             .map(|c| CapturedText::try_from(c).map(|text| text.0))
         else {
@@ -181,7 +171,7 @@ fn inputs_capture(
                 continue;
             }
         };
-        let Some(metadata) = LatestRead::from((&results.metadata_slot_captured, entity))
+        let Some(metadata) = LatestRead::from((&metadata_slot_captured, entity))
             .0
             .map(|c| CapturedText::try_from(c).map(|text| text.0))
         else {
@@ -237,20 +227,22 @@ fn inputs_encode(
         ActiveRoot,
     >,
     mut commands: Commands,
-    results: Results,
+    facts_slot_captured_sources: Query<'_, '_, ReadRow<CapturedSources>, ReadFilter<FactsSlot>>,
+    metadata_slot_captured: Query<'_, '_, ReadRow<Captured>, ReadFilter<MetadataSlot>>,
+    workspace_manifest_slot_bytes: Query<'_, '_, ReadRow<Bytes>, ReadFilter<WorkspaceManifestSlot>>,
+    compiler_slot_captured: Query<'_, '_, ReadRow<Captured>, ReadFilter<CompilerSlot>>,
 ) {
     for (entity, inputs, settings, mut phase, mut sequence) in &mut requests {
         if *phase != InputPhase::Facts {
             continue;
         }
-        let Some(facts) = LatestRead::from((&results.facts_slot_captured_sources, entity)).0 else {
+        let Some(facts) = LatestRead::from((&facts_slot_captured_sources, entity)).0 else {
             continue;
         };
-        let Some(metadata) = LatestRead::from((&results.metadata_slot_captured, entity)).0 else {
+        let Some(metadata) = LatestRead::from((&metadata_slot_captured, entity)).0 else {
             continue;
         };
-        let Some(manifest) = LatestRead::from((&results.workspace_manifest_slot_bytes, entity)).0
-        else {
+        let Some(manifest) = LatestRead::from((&workspace_manifest_slot_bytes, entity)).0 else {
             continue;
         };
         let metadata: Value = match CapturedText::try_from(metadata)
@@ -262,7 +254,7 @@ fn inputs_encode(
                 continue;
             }
         };
-        let Some(compiler) = LatestRead::from((&results.compiler_slot_captured, entity))
+        let Some(compiler) = LatestRead::from((&compiler_slot_captured, entity))
             .0
             .map(|c| CapturedText::try_from(c).map(|text| text.0))
         else {
@@ -328,16 +320,15 @@ fn inputs_encode(
 fn inputs_finish(
     mut requests: Query<'_, '_, (Entity, &'static mut InputPhase), (ActiveRoot, With<Inputs>)>,
     mut commands: Commands,
-    results: Results,
+    configuration_slot_written: Query<'_, '_, ReadRow<Written>, ReadFilter<ConfigurationSlot>>,
+    print_slot_written: Query<'_, '_, ReadRow<Written>, ReadFilter<PrintSlot>>,
 ) {
     for (entity, mut phase) in &mut requests {
         if *phase == InputPhase::Publish
-            && LatestRead::from((&results.configuration_slot_written, entity))
+            && LatestRead::from((&configuration_slot_written, entity))
                 .0
                 .is_some()
-            && LatestRead::from((&results.print_slot_written, entity))
-                .0
-                .is_some()
+            && LatestRead::from((&print_slot_written, entity)).0.is_some()
         {
             *phase = InputPhase::Printed;
             commands.entity(entity).insert(Completed(Ok(0)));

@@ -2,9 +2,13 @@ use super::Bundle;
 use super::DecideStep;
 use super::Desktop;
 use super::Fast;
-use super::Keys;
+use super::GuardRef;
+use super::Keychain;
+use super::Manifest;
+use super::Scope;
+use super::Staging;
 use super::Title;
-use super::queries::Inputs;
+use super::Version;
 use super::queries::{CaptureRequest, IoRequest, WriteRequest};
 use super::state::Arguments;
 use super::state::Phase;
@@ -43,45 +47,44 @@ impl bevy_app::Plugin for AssemblePlugin {
 }
 
 fn execute_packager(
-    mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
-    inputs: Inputs,
-    prepared: Query<(), With<Arguments>>,
-    keys: Keys,
+    requests: Query<
+        (
+            Entity,
+            &Scope,
+            &Phase,
+            &Desktop,
+            Option<&Fast>,
+            &Manifest,
+            &Version,
+            &Name,
+            &Staging,
+            &Bundle,
+            Option<&GuardRef>,
+        ),
+        (super::queries::ActiveRequest, Without<Arguments>),
+    >,
+    keychains: Query<&Keychain>,
     mut contexts: Query<(&Checkout, &mut Settings)>,
     mut commands: Commands,
 ) {
-    let Inputs {
-        desktops,
+    for (
+        entity,
+        scope,
+        phase,
+        desktop,
         fast,
-        manifests,
-        versions,
-        names,
+        manifest,
+        version,
+        name,
         staging,
-        bundles,
-        ..
-    } = inputs;
-    for (entity, scope, phase) in &mut requests {
-        if *phase != Phase::Packager || prepared.contains(entity) {
+        bundle,
+        guard_ref,
+    ) in &requests
+    {
+        if *phase != Phase::Packager {
             continue;
         };
-        let (
-            Ok(desktop),
-            Ok(manifest),
-            Ok(version),
-            Ok(name),
-            Ok(staging),
-            Ok(bundle),
-            Ok((checkout, mut settings)),
-        ) = (
-            desktops.get(entity),
-            manifests.get(entity),
-            versions.get(entity),
-            names.get(entity),
-            staging.get(entity),
-            bundles.get(entity),
-            contexts.get_mut(scope.context),
-        )
-        else {
+        let Ok((checkout, mut settings)) = contexts.get_mut(scope.context) else {
             continue;
         };
         let result = (|| -> crate::Result<Vec<OsString>> {
@@ -109,7 +112,8 @@ fn execute_packager(
                     .into();
             settings.0.set("VMUX_APP_BUNDLE", bundle.0.as_os_str());
             settings.0.set("APP_BUNDLE", bundle.0.as_os_str());
-            if let Some(keychain) = keys.keychain(entity) {
+            if let Some(keychain) = guard_ref.and_then(|reference| keychains.get(reference.0).ok())
+            {
                 settings.0.set("CODESIGN_KEYCHAIN", keychain.0.as_os_str());
             }
             let mut arguments = vec![
@@ -120,7 +124,7 @@ fn execute_packager(
             if let Some(target) = settings.0.get("CARGO_BUILD_TARGET") {
                 arguments.extend(["--target".into(), target.to_owned()]);
             }
-            if desktop.profile == "local" || fast.get(entity).is_ok_and(|fast| fast.0) {
+            if desktop.profile == "local" || fast.is_some_and(|fast| fast.0) {
                 arguments.extend(["--formats".into(), "app".into()]);
             }
             Ok(arguments)

@@ -64,7 +64,6 @@ crates/sdk/vmux_dx/src/cargo.rs|RequestFilter
 crates/sdk/vmux_dx/src/cargo.rs|RequestRow
 crates/sdk/vmux_dx/src/ci/check/execute.rs|ExecPending
 crates/sdk/vmux_dx/src/ci/check/execute.rs|GateRow
-crates/sdk/vmux_dx/src/ci/compiler_lint.rs|FileRow
 crates/sdk/vmux_dx/src/ci/compiler_lint.rs|RequestFilter
 crates/sdk/vmux_dx/src/ci/compiler_lint.rs|RequestRow
 crates/sdk/vmux_dx/src/ci/runtime.rs|ReadFilter

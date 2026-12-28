@@ -5,10 +5,10 @@ use bevy_ecs::prelude::*;
 use vmux_ecs::{JobWake, OperationBundle, OperationState};
 
 use super::{
-    AdvanceRequestFilter, AdvanceRequestRow, AdvanceResultRow, Compiling, Complete, DecideStep,
-    Failed, Guard, Io, Owner, Phase, Received, Scope,
+    AdvanceRequestFilter, AdvanceRequestRow, AdvanceResultRow, Bootstrap, Compiling, Complete,
+    DecideStep, Failed, Guard, Io, Owner, Phase, Received,
 };
-use crate::debug::jobs::FlightPending;
+use crate::debug::jobs::{Flight, FlightPending};
 use crate::execution::Failure;
 use crate::storage_runtime::jobs::{Capture, Inspect};
 use crate::tooling::jobs::{Acquire, CreateDirectory, Handoff, Lock, SourceKey};
@@ -35,14 +35,12 @@ impl bevy_app::Plugin for StepsPlugin {
 
 fn observe_input(
     mut requests: Query<AdvanceRequestRow, AdvanceRequestFilter>,
-    scope: Scope,
+    blocking: Query<&Owner, Or<((With<Io>, Without<Received>), With<Guard>)>>,
     results: Query<AdvanceResultRow, With<Received>>,
     mut commands: Commands,
 ) {
     for (entity, _checkout, settings, _arguments, mut phase) in &mut requests {
-        if scope.pending.iter().any(|owner| owner.0 == entity)
-            || scope.guards.iter().any(|owner| owner.0 == entity)
-        {
+        if blocking.iter().any(|owner| owner.0 == entity) {
             continue;
         }
         let mut _settled = false;
@@ -103,14 +101,12 @@ fn observe_input(
 
 fn observe_compiler(
     mut requests: Query<AdvanceRequestRow, AdvanceRequestFilter>,
-    scope: Scope,
+    blocking: Query<&Owner, Or<((With<Io>, Without<Received>), With<Guard>)>>,
     results: Query<AdvanceResultRow, With<Received>>,
     mut commands: Commands,
 ) {
     for (entity, _checkout, _settings, _arguments, mut phase) in &mut requests {
-        if scope.pending.iter().any(|owner| owner.0 == entity)
-            || scope.guards.iter().any(|owner| owner.0 == entity)
-        {
+        if blocking.iter().any(|owner| owner.0 == entity) {
             continue;
         }
         let mut _settled = false;
@@ -163,13 +159,11 @@ fn observe_compiler(
 
 fn prepare_input(
     mut requests: Query<AdvanceRequestRow, AdvanceRequestFilter>,
-    scope: Scope,
+    blocking: Query<&Owner, Or<((With<Io>, Without<Received>), With<Guard>)>>,
     mut commands: Commands,
 ) {
     for (entity, checkout, _settings, _arguments, phase) in &mut requests {
-        if scope.pending.iter().any(|owner| owner.0 == entity)
-            || scope.guards.iter().any(|owner| owner.0 == entity)
-        {
+        if blocking.iter().any(|owner| owner.0 == entity) {
             continue;
         }
         match *phase {
@@ -231,19 +225,18 @@ fn prepare_input(
 
 fn check(
     mut requests: Query<AdvanceRequestRow, AdvanceRequestFilter>,
-    scope: Scope,
+    blocking: Query<&Owner, Or<((With<Io>, Without<Received>), With<Guard>)>>,
+    loans: Query<&Lock, With<Bootstrap>>,
     wake: Res<JobWake>,
     mut commands: Commands,
 ) {
     for (entity, _checkout, _settings, _arguments, phase) in &mut requests {
-        if scope.pending.iter().any(|owner| owner.0 == entity)
-            || scope.guards.iter().any(|owner| owner.0 == entity)
-        {
+        if blocking.iter().any(|owner| owner.0 == entity) {
             continue;
         }
         match *phase {
             Phase::Guard | Phase::Recheck => {
-                let loan = scope.loans.get(entity).ok().map(|lock| lock.0.clone());
+                let loan = loans.get(entity).ok().map(|lock| lock.0.clone());
                 commands.spawn((
                     Guard,
                     Owner(entity),
@@ -271,13 +264,11 @@ fn check(
 
 fn compile(
     mut requests: Query<AdvanceRequestRow, AdvanceRequestFilter>,
-    scope: Scope,
+    blocking: Query<&Owner, Or<((With<Io>, Without<Received>), With<Guard>)>>,
     mut commands: Commands,
 ) {
     for (entity, checkout, settings, _arguments, phase) in &mut requests {
-        if scope.pending.iter().any(|owner| owner.0 == entity)
-            || scope.guards.iter().any(|owner| owner.0 == entity)
-        {
+        if blocking.iter().any(|owner| owner.0 == entity) {
             continue;
         }
         match *phase {
@@ -349,23 +340,20 @@ fn compile(
 
 fn handoff(
     mut requests: Query<AdvanceRequestRow, AdvanceRequestFilter>,
-    scope: Scope,
+    blocking: Query<&Owner, Or<((With<Io>, Without<Received>), With<Guard>)>>,
+    flights: Query<(&Owner, &Flight)>,
     headers: Query<(), With<crate::tui::HeaderShown>>,
-    mut hud: Query<&mut crate::tui::Hud>,
-    mut terminal: Query<&mut crate::tui::TerminalSession>,
+    mut tui: Query<(&mut crate::tui::Hud, &mut crate::tui::TerminalSession)>,
     wake: Res<JobWake>,
     mut commands: Commands,
 ) {
     for (entity, checkout, _settings, arguments, mut phase) in &mut requests {
-        if scope.pending.iter().any(|owner| owner.0 == entity)
-            || scope.guards.iter().any(|owner| owner.0 == entity)
-        {
+        if blocking.iter().any(|owner| owner.0 == entity) {
             continue;
         }
         match *phase {
             Phase::Release => {
-                if scope
-                    .flights
+                if flights
                     .iter()
                     .any(|(owner, flight)| owner.0 == entity && FlightPending::from(flight).0)
                 {
@@ -376,14 +364,13 @@ fn handoff(
                 wake.0.wake_by_ref();
             }
             Phase::Handoff => {
-                let mut hud = hud.iter_mut().next();
-                let mut terminal = terminal.iter_mut().next();
-                let expanded = hud.as_deref().is_some_and(|hud| hud.expanded);
-                if let (Some(hud), Some(terminal)) = (hud.as_deref_mut(), terminal.as_deref_mut())
-                    && hud.live_session_active
-                {
-                    *terminal = crate::tui::TerminalSession::default();
-                    hud.live_session_active = false;
+                let mut expanded = false;
+                if let Some((mut hud, mut terminal)) = tui.iter_mut().next() {
+                    expanded = hud.expanded;
+                    if hud.live_session_active {
+                        *terminal = crate::tui::TerminalSession::default();
+                        hud.live_session_active = false;
+                    }
                 }
                 commands.spawn((
                     Io,

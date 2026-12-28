@@ -1,15 +1,19 @@
 use super::DecideStep;
+use super::GuardRef;
 use super::Keychain;
-use super::Keys;
 use super::OriginalKeychain;
 use super::Password;
-use super::queries::Receipts;
-use super::queries::{CaptureRequest, IoRequest};
+use super::Scope;
+use super::SigningDirectory;
+use super::queries::{ActiveRequest, CaptureRequest, IoRequest, PendingFilter, ReplyRow};
+use super::state::Owner;
 use super::state::Phase;
 use super::state::Purpose;
 use super::state::PurposeKind;
+use super::state::Received;
 use crate::execution::Failure;
 use crate::package::storage::package_jobs::Write;
+use crate::storage_runtime::jobs::ToolOutput;
 use crate::{CheckoutSettings, CheckoutSettingsItem};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use bevy_app::App;
@@ -38,29 +42,21 @@ impl bevy_app::Plugin for KeyringPlugin {
 }
 
 fn create_keychain(
-    mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
-    receipts: Receipts,
+    mut requests: Query<(Entity, &Scope, &mut Phase, &GuardRef, &Password), ActiveRequest>,
+    pending: Query<&Owner, PendingFilter>,
     contexts: Query<CheckoutSettings>,
-    keys: Keys,
-    passwords: Query<&Password>,
+    directories: Query<&SigningDirectory>,
     mut commands: Commands,
 ) {
-    let Receipts {
-        outputs: _outputs,
-        pending,
-        ..
-    } = receipts;
-    for (entity, scope, mut phase) in &mut requests {
+    for (entity, scope, mut phase, guard_ref, password) in &mut requests {
         if !matches!(*phase, Phase::KeychainCreate | Phase::KeychainConfigure)
             || pending.iter().any(|owner| owner.0 == entity)
         {
             continue;
         };
-        let (Ok(CheckoutSettingsItem { checkout, settings }), Ok(directory), Ok(password)) = (
-            contexts.get(scope.context),
-            keys.directory(entity).ok_or(()),
-            passwords.get(entity),
-        ) else {
+        let (Ok(CheckoutSettingsItem { checkout, settings }), Ok(directory)) =
+            (contexts.get(scope.context), directories.get(guard_ref.0))
+        else {
             continue;
         };
         let path = directory.0.path().join("signing.keychain-db");
@@ -80,10 +76,7 @@ fn create_keychain(
                             mode: 0o600,
                         },
                     )));
-                    let key_entity = keys
-                        .entity(entity)
-                        .ok_or("Missing signing keychain entity")?;
-                    commands.entity(key_entity).insert(Keychain(path.clone()));
+                    commands.entity(guard_ref.0).insert(Keychain(path.clone()));
                     *phase = Phase::KeychainConfigure;
                     Ok(vec![
                         "create-keychain".into(),
@@ -129,19 +122,13 @@ fn create_keychain(
 }
 
 fn configure_keychain(
-    mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
-    receipts: Receipts,
+    mut requests: Query<(Entity, &Scope, &mut Phase, &GuardRef, &Password), ActiveRequest>,
+    pending: Query<&Owner, PendingFilter>,
     contexts: Query<CheckoutSettings>,
-    keys: Keys,
-    passwords: Query<&Password>,
+    directories: Query<&SigningDirectory>,
     mut commands: Commands,
 ) {
-    let Receipts {
-        outputs: _outputs,
-        pending,
-        ..
-    } = receipts;
-    for (entity, scope, mut phase) in &mut requests {
+    for (entity, scope, mut phase, guard_ref, password) in &mut requests {
         if !matches!(
             *phase,
             Phase::KeychainUnlock | Phase::KeychainImport | Phase::KeychainPartition
@@ -149,11 +136,9 @@ fn configure_keychain(
         {
             continue;
         };
-        let (Ok(CheckoutSettingsItem { checkout, settings }), Ok(directory), Ok(password)) = (
-            contexts.get(scope.context),
-            keys.directory(entity).ok_or(()),
-            passwords.get(entity),
-        ) else {
+        let (Ok(CheckoutSettingsItem { checkout, settings }), Ok(directory)) =
+            (contexts.get(scope.context), directories.get(guard_ref.0))
+        else {
             continue;
         };
         let path = directory.0.path().join("signing.keychain-db");
@@ -224,30 +209,22 @@ fn configure_keychain(
 }
 
 fn activate_keychain(
-    mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
-    receipts: Receipts,
+    mut requests: Query<(Entity, &Scope, &mut Phase, &GuardRef), (ActiveRequest, With<Password>)>,
+    pending: Query<&Owner, PendingFilter>,
     contexts: Query<CheckoutSettings>,
-    keys: Keys,
-    passwords: Query<&Password>,
+    directories: Query<&SigningDirectory>,
     originals: Query<(&OriginalKeychain, &Order, &ChildOf)>,
     mut commands: Commands,
 ) {
-    let Receipts {
-        outputs: _outputs,
-        pending,
-        ..
-    } = receipts;
-    for (entity, scope, mut phase) in &mut requests {
+    for (entity, scope, mut phase, guard_ref) in &mut requests {
         if !matches!(*phase, Phase::KeychainActivate)
             || pending.iter().any(|owner| owner.0 == entity)
         {
             continue;
         };
-        let (Ok(CheckoutSettingsItem { checkout, settings }), Ok(directory), Ok(_password)) = (
-            contexts.get(scope.context),
-            keys.directory(entity).ok_or(()),
-            passwords.get(entity),
-        ) else {
+        let (Ok(CheckoutSettingsItem { checkout, settings }), Ok(directory)) =
+            (contexts.get(scope.context), directories.get(guard_ref.0))
+        else {
             continue;
         };
         let path = directory.0.path().join("signing.keychain-db");
@@ -264,7 +241,7 @@ fn activate_keychain(
                     ];
                     let mut original = Vec::new();
                     for (keychain, order, parent) in &originals {
-                        if Some(parent.parent()) == keys.entity(entity) {
+                        if parent.parent() == guard_ref.0 {
                             original.push((order.0, keychain.0.clone()));
                         }
                     }
@@ -302,27 +279,22 @@ fn activate_keychain(
 }
 
 fn confirm_keychain(
-    mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
-    receipts: Receipts,
+    mut requests: Query<(Entity, &Scope, &mut Phase, &GuardRef), (ActiveRequest, With<Password>)>,
+    outputs: Query<ReplyRow<ToolOutput>, With<Received>>,
+    pending: Query<&Owner, PendingFilter>,
     contexts: Query<CheckoutSettings>,
-    keys: Keys,
-    passwords: Query<&Password>,
+    directories: Query<&SigningDirectory>,
     mut commands: Commands,
 ) {
-    let Receipts {
-        outputs, pending, ..
-    } = receipts;
-    for (entity, scope, mut phase) in &mut requests {
+    for (entity, scope, mut phase, guard_ref) in &mut requests {
         if !matches!(*phase, Phase::KeychainIdentity | Phase::KeychainConfirm)
             || pending.iter().any(|owner| owner.0 == entity)
         {
             continue;
         };
-        let (Ok(CheckoutSettingsItem { checkout, settings }), Ok(directory), Ok(_password)) = (
-            contexts.get(scope.context),
-            keys.directory(entity).ok_or(()),
-            passwords.get(entity),
-        ) else {
+        let (Ok(CheckoutSettingsItem { checkout, settings }), Ok(directory)) =
+            (contexts.get(scope.context), directories.get(guard_ref.0))
+        else {
             continue;
         };
         let path = directory.0.path().join("signing.keychain-db");

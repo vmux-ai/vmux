@@ -1,18 +1,17 @@
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
-use vmux_ecs::{Cwd, JobWake, Order};
+use vmux_ecs::{Cwd, JobWake, Order, Ready};
 
 use super::{
-    Candidate, Complete, DecideStep, Development, Enumerated, Failed, Io, IoBundle, Layout,
-    Observation, Owner, PendingReset, Phase, Purpose, PurposeKind, Receipts, Received, Session,
-    Store, Submitted, Suffix,
+    Candidate, Complete, DecideStep, Development, Enumerated, Failed, Io, IoBundle, Observation,
+    Owner, PendingReset, Phase, Purpose, PurposeKind, Received, Session, Store, Submitted, Suffix,
 };
 use crate::execution::Failure;
 use crate::process_observation;
 use crate::reset::jobs::Rename;
 use crate::storage_runtime::jobs::{
-    CanonicalPath, Canonicalize, Capture, Done, Inspect, PathMetadata, ReadDirectory, Remove,
-    ToolOutput,
+    CanonicalPath, Canonicalize, Capture, DirectoryEntries, Done, Inspect, PathMetadata,
+    ReadDirectory, Remove, ToolOutput,
 };
 use crate::{CheckoutSettings, CheckoutSettingsItem};
 
@@ -87,30 +86,59 @@ fn resolve(
 }
 
 fn observe(
-    mut requests: Query<(Entity, &PendingReset, &mut Phase), (Without<Failed>, Without<Complete>)>,
-    paths: Query<&Cwd>,
-    observations: Query<&Observation>,
-    facts: process_observation::Facts,
+    mut requests: Query<
+        (
+            Entity,
+            &PendingReset,
+            &mut Phase,
+            Option<&Cwd>,
+            Option<&Observation>,
+        ),
+        (Without<Failed>, Without<Complete>),
+    >,
+    obs_state: Query<
+        (
+            Has<Ready>,
+            Has<process_observation::Drained>,
+            Option<&process_observation::Failed>,
+        ),
+        With<process_observation::Spec>,
+    >,
+    obs_uses: Query<
+        (&process_observation::Owner, Option<&Name>, Option<&Cwd>),
+        Or<(
+            With<process_observation::Pid>,
+            With<process_observation::Opened>,
+        )>,
+    >,
     wake: Res<JobWake>,
     mut commands: Commands,
 ) {
-    for (entity, request, mut phase) in &mut requests {
+    for (entity, request, mut phase, path, observation) in &mut requests {
         if *phase != Phase::Observe {
             continue;
         }
-        if let Ok(observation) = observations.get(entity) {
-            if let Some(error) = facts.error(observation.0) {
-                commands.entity(entity).insert(Failed(error.clone()));
-            } else if facts.ready(observation.0) {
-                let Ok(path) = paths.get(entity) else {
-                    continue;
-                };
-                if facts.uses(observation.0, &path.0) {
-                    commands.entity(entity).insert(Failed(Failure::message(
-                        "Layout files are in use; quit that build before resetting",
-                    )));
-                } else {
-                    *phase = Phase::Timestamp;
+        if let Some(observation) = observation {
+            if let Ok((ready, drained, error)) = obs_state.get(observation.0) {
+                if let Some(error) = error {
+                    commands.entity(entity).insert(Failed(error.0.clone()));
+                } else if ready && drained {
+                    let Some(path) = path else {
+                        continue;
+                    };
+                    let text = path.0.to_string_lossy();
+                    let in_use = obs_uses.iter().any(|(owner, command, opened)| {
+                        owner.0 == observation.0
+                            && (command.is_some_and(|c| c.as_str().contains(text.as_ref()))
+                                || opened.is_some_and(|o| o.0.starts_with(&path.0)))
+                    });
+                    if in_use {
+                        commands.entity(entity).insert(Failed(Failure::message(
+                            "Layout files are in use; quit that build before resetting",
+                        )));
+                    } else {
+                        *phase = Phase::Timestamp;
+                    }
                 }
             }
             continue;
@@ -190,19 +218,30 @@ fn timestamp(
 }
 
 fn stores(
-    mut requests: Query<(Entity, &PendingReset, &mut Phase), (Without<Failed>, Without<Complete>)>,
-    layout: Layout,
-    receipts: Receipts,
+    mut requests: Query<
+        (
+            Entity,
+            &PendingReset,
+            &mut Phase,
+            &Cwd,
+            Has<Enumerated>,
+            Has<Development>,
+            Option<&Suffix>,
+        ),
+        (Without<Failed>, Without<Complete>),
+    >,
+    files: Query<(Entity, &Owner, &Cwd), (With<Candidate>, Without<Submitted>)>,
+    paths: Query<&Cwd>,
+    metadata_receipts: Query<(Entity, &Owner, &Purpose, &PathMetadata)>,
+    done_receipts: Query<(Entity, &Owner, &Purpose, &Done)>,
+    pending: Query<&Owner, (With<Io>, Without<Received>)>,
     mut commands: Commands,
 ) {
-    for (entity, _, mut phase) in &mut requests {
+    for (entity, _, mut phase, path, enumerated, development, suffix) in &mut requests {
         if *phase != Phase::Stores {
             continue;
         }
-        let Ok(path) = layout.paths.get(entity) else {
-            continue;
-        };
-        if !layout.enumerated.contains(entity) {
+        if !enumerated {
             commands.entity(entity).insert(Enumerated);
             for (order, name) in ["store.ron", "store.version"].into_iter().enumerate() {
                 let file = commands
@@ -224,7 +263,7 @@ fn stores(
             }
             continue;
         }
-        for (receipt, owner, purpose, metadata) in &receipts.metadata {
+        for (receipt, owner, purpose, metadata) in &metadata_receipts {
             if owner.0 != entity {
                 continue;
             }
@@ -232,7 +271,7 @@ fn stores(
                 continue;
             }
             let Some(file) = purpose.entity else { continue };
-            let Ok(path) = layout.paths.get(file) else {
+            let Ok(path) = paths.get(file) else {
                 continue;
             };
             if metadata
@@ -241,7 +280,7 @@ fn stores(
                 .is_some_and(|value| value.is_file() || value.is_symlink())
             {
                 commands.entity(file).insert(Submitted);
-                if layout.development.contains(entity) {
+                if development {
                     commands.spawn(IoBundle::from((
                         entity,
                         Purpose::targeted(PurposeKind::Store, file),
@@ -251,7 +290,7 @@ fn stores(
                             lock: None,
                         },
                     )));
-                } else if let Ok(suffix) = layout.suffixes.get(entity)
+                } else if let Some(suffix) = suffix
                     && let Some(file_name) = path.0.file_name()
                 {
                     let name = file_name.to_string_lossy();
@@ -271,7 +310,7 @@ fn stores(
             }
             commands.entity(receipt).despawn();
         }
-        for (receipt, owner, purpose, _) in &receipts.done {
+        for (receipt, owner, purpose, _) in &done_receipts {
             if owner.0 == entity
                 && purpose.kind == PurposeKind::Store
                 && let Some(file) = purpose.entity
@@ -280,8 +319,8 @@ fn stores(
                 commands.entity(receipt).despawn();
             }
         }
-        if !receipts.pending.iter().any(|owner| owner.0 == entity)
-            && !layout.files.iter().any(|(_, owner, _)| owner.0 == entity)
+        if !pending.iter().any(|owner| owner.0 == entity)
+            && !files.iter().any(|(_, owner, _)| owner.0 == entity)
         {
             *phase = Phase::Sessions;
             commands.entity(entity).remove::<Enumerated>();
@@ -290,19 +329,22 @@ fn stores(
 }
 
 fn sessions(
-    mut requests: Query<(Entity, &PendingReset, &mut Phase), (Without<Failed>, Without<Complete>)>,
-    layout: Layout,
-    receipts: Receipts,
+    mut requests: Query<
+        (Entity, &PendingReset, &mut Phase, &Cwd, Has<Enumerated>),
+        (Without<Failed>, Without<Complete>),
+    >,
+    sessions_query: Query<(&Owner, &Cwd), With<Session>>,
+    metadata_receipts: Query<(Entity, &Owner, &Purpose, &PathMetadata)>,
+    entries_receipts: Query<(Entity, &Owner, &Purpose, &DirectoryEntries)>,
+    done_receipts: Query<(Entity, &Owner, &Purpose, &Done)>,
+    pending: Query<&Owner, (With<Io>, Without<Received>)>,
     mut commands: Commands,
 ) {
-    for (entity, _, mut phase) in &mut requests {
+    for (entity, _, mut phase, path, enumerated) in &mut requests {
         if *phase != Phase::Sessions {
             continue;
         }
-        let Ok(path) = layout.paths.get(entity) else {
-            continue;
-        };
-        if !layout.enumerated.contains(entity) {
+        if !enumerated {
             commands.entity(entity).insert(Enumerated);
             commands.spawn(IoBundle::from((
                 entity,
@@ -312,7 +354,7 @@ fn sessions(
             continue;
         }
         let mut scheduled = false;
-        for (receipt, owner, purpose, metadata) in &receipts.metadata {
+        for (receipt, owner, purpose, metadata) in &metadata_receipts {
             if owner.0 != entity {
                 continue;
             }
@@ -328,7 +370,7 @@ fn sessions(
                 scheduled = true;
             } else if purpose.kind == PurposeKind::Session
                 && let Some(file) = purpose.entity
-                && let Ok(path) = layout.paths.get(file)
+                && let Ok((_, path)) = sessions_query.get(file)
             {
                 if metadata
                     .0
@@ -351,7 +393,7 @@ fn sessions(
             }
             commands.entity(receipt).despawn();
         }
-        for (receipt, owner, purpose, entries) in &receipts.entries {
+        for (receipt, owner, purpose, entries) in &entries_receipts {
             if owner.0 != entity
                 || purpose.kind != PurposeKind::Profiles
                 || purpose.entity.is_some()
@@ -375,7 +417,7 @@ fn sessions(
             }
             commands.entity(receipt).despawn();
         }
-        for (receipt, owner, purpose, _) in &receipts.done {
+        for (receipt, owner, purpose, _) in &done_receipts {
             if owner.0 == entity
                 && purpose.kind == PurposeKind::Session
                 && let Some(file) = purpose.entity
@@ -385,8 +427,8 @@ fn sessions(
             }
         }
         if !scheduled
-            && !receipts.pending.iter().any(|owner| owner.0 == entity)
-            && !layout.sessions.iter().any(|owner| owner.0 == entity)
+            && !pending.iter().any(|owner| owner.0 == entity)
+            && !sessions_query.iter().any(|(owner, _)| owner.0 == entity)
         {
             *phase = Phase::Logs;
         }

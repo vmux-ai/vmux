@@ -1,5 +1,6 @@
 use super::Anchor;
 use super::Capacity;
+use super::Captured;
 use super::Checked;
 use super::Complete;
 use super::DecideStep;
@@ -8,10 +9,11 @@ use super::Missing;
 use super::Phase;
 use super::Purpose;
 use super::PurposeKind;
+use super::Received;
 use super::RequestKind;
 use super::Root;
+use super::Spec;
 use super::StorageIoJob;
-use super::queries::Receipts;
 use crate::execution::Failure;
 use crate::policy::GIB;
 use crate::storage_runtime::jobs::CanonicalPath;
@@ -45,7 +47,7 @@ impl bevy_app::Plugin for PreparePlugin {
 }
 
 fn initialize(
-    incoming: Query<(Entity, &super::Captured), (With<super::Spec>, Without<Cwd>)>,
+    incoming: Query<(Entity, &Captured), (With<Spec>, Without<Cwd>)>,
     facts: Query<super::queries::FactRow>,
     mut commands: Commands,
 ) {
@@ -88,17 +90,20 @@ fn status(
 }
 
 fn validate(
-    mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
+    mut requests: Query<
+        (Entity, &Spec, &Captured, &mut Phase, Has<Missing>),
+        super::queries::ActiveRequest,
+    >,
     facts: Query<super::queries::FactRow>,
-    receipts: Receipts,
-    missing: Query<(), With<Missing>>,
+    metadata_receipts: Query<(Entity, &Root, &Purpose, &PathMetadata)>,
+    canonical_receipts: Query<(Entity, &Root, &Purpose, &CanonicalPath)>,
     mut commands: Commands,
 ) {
-    for (entity, request, captured, mut phase) in &mut requests {
+    for (entity, request, captured, mut phase, is_missing) in &mut requests {
         let Ok((checkout, _, _, _)) = facts.get(captured.root) else {
             continue;
         };
-        for (receipt, root, purpose, PathMetadata(metadata)) in &receipts.metadata {
+        for (receipt, root, purpose, PathMetadata(metadata)) in &metadata_receipts {
             if root.0 != entity
                 || *phase != Phase::Target
                 || !(purpose.kind == PurposeKind::Target && purpose.entity.is_none())
@@ -138,7 +143,7 @@ fn validate(
             *phase = Phase::Canonical;
             commands.entity(receipt).despawn();
         }
-        for (receipt, root, purpose, CanonicalPath(path)) in &receipts.canonical {
+        for (receipt, root, purpose, CanonicalPath(path)) in &canonical_receipts {
             if root.0 != entity
                 || *phase != Phase::Canonical
                 || !(purpose.kind == PurposeKind::Canonical && purpose.entity.is_none())
@@ -146,7 +151,7 @@ fn validate(
                 continue;
             }
 
-            let canonical = if missing.contains(entity) {
+            let canonical = if is_missing {
                 let Some(name) = checkout.target.file_name() else {
                     commands
                         .entity(entity)
@@ -173,14 +178,17 @@ fn validate(
 }
 
 fn capacity(
-    mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
+    mut requests: Query<
+        (Entity, &Spec, &Captured, &mut Phase, Option<&Anchor>),
+        super::queries::ActiveRequest,
+    >,
     facts: Query<super::queries::FactRow>,
-    anchors: Query<&Anchor>,
-    receipts: Receipts,
+    output_receipts: Query<(Entity, &Root, &Purpose, &ToolOutput)>,
+    pending: Query<(&Root, &Purpose), (With<Io>, Without<Received>)>,
     mut reports: MessageWriter<crate::tui::StorageReported>,
     mut commands: Commands,
 ) {
-    for (entity, request, captured, mut phase) in &mut requests {
+    for (entity, request, captured, mut phase, anchor) in &mut requests {
         if !matches!(*phase, Phase::Capacity | Phase::FinalCapacity) {
             continue;
         }
@@ -188,7 +196,7 @@ fn capacity(
             continue;
         };
         let mut value = None;
-        for (receipt, root, purpose, ToolOutput(output)) in &receipts.output {
+        for (receipt, root, purpose, ToolOutput(output)) in &output_receipts {
             if root.0 != entity
                 || !(purpose.kind == PurposeKind::Capacity && purpose.entity.is_none())
             {
@@ -255,12 +263,12 @@ fn capacity(
             }
             continue;
         }
-        if receipts.pending.iter().any(|(root, purpose)| {
+        if pending.iter().any(|(root, purpose)| {
             root.0 == entity && (purpose.kind == PurposeKind::Capacity && purpose.entity.is_none())
         }) {
             continue;
         }
-        let Ok(anchor) = anchors.get(entity) else {
+        let Some(anchor) = anchor else {
             continue;
         };
         commands.queue(StorageIoJob {
@@ -277,7 +285,7 @@ fn capacity(
 }
 
 fn cancel(
-    requests: Query<(Entity, &super::Captured), (With<super::Spec>, Without<super::Sent>)>,
+    requests: Query<(Entity, &Captured), (With<Spec>, Without<super::Sent>)>,
     parents: Query<&ChildOf>,
     attempts: Query<&crate::Attempt>,
     states: Query<&OperationState>,

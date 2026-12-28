@@ -18,17 +18,31 @@ use crate::steps::ProducedArtifacts;
 
 use super::readiness::ReadinessTarget;
 use super::state::{CommitSlot, File, ForInput, ForLibrary, PathSlot, StagingPath};
-use super::{Captured, Complete, DecideStage, Facts, Failed, Io, IoWriter, Root, Sequence, Work};
+use super::{Captured, Complete, DecideStage, Facts, Failed, Io, IoRequest, Root, Sequence, Work};
 
 pub(super) struct PublishPlugin;
 
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+enum PublishStep {
+    Prepare,
+    Commit,
+}
+
 impl bevy_app::Plugin for PublishPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
+        app.configure_sets(
             Update,
-            (start, check, write, done)
+            (PublishStep::Prepare, PublishStep::Commit)
                 .chain()
                 .in_set(DecideStage::Start),
+        )
+        .add_systems(
+            Update,
+            (start, queue_inputs).chain().in_set(PublishStep::Prepare),
+        )
+        .add_systems(
+            Update,
+            (check, write, done).chain().in_set(PublishStep::Commit),
         );
     }
 }
@@ -41,6 +55,7 @@ pub struct Publish;
 pub(super) enum PublishPhase {
     #[default]
     Start,
+    Queue,
     Check,
     Write,
     Done,
@@ -63,18 +78,16 @@ fn start(
     >,
     facts: Facts,
     wake: Res<JobWake>,
-    mut io: IoWriter,
+    mut commands: Commands,
 ) {
     for (entity, _, checkout, settings, mut phase, mut sequence) in &mut requests {
         if !matches!(*phase, PublishPhase::Start) || facts.pending(entity) {
             continue;
         }
-        let previous_phase = *phase;
-        let mut previous = None;
         let config = match crate::project_config::DxProjectConfig::load(&checkout.root) {
             Ok(config) => config,
             Err(error) => {
-                io.commands
+                commands
                     .entity(entity)
                     .insert(Failed(Failure::message(error.to_string())));
                 continue;
@@ -84,7 +97,7 @@ fn start(
             match settings.0.product(&checkout.root) {
                 Ok(product) => Some(product),
                 Err(error) => {
-                    io.commands
+                    commands
                         .entity(entity)
                         .insert(Failed(Failure::message(error.to_string())));
                     continue;
@@ -96,7 +109,7 @@ fn start(
         let target = match ReadinessTarget::for_checkout(checkout, &config, product.as_ref()) {
             Ok(target) => target,
             Err(error) => {
-                io.commands.entity(entity).insert(Failed(error));
+                commands.entity(entity).insert(Failed(error));
                 continue;
             }
         };
@@ -104,45 +117,76 @@ fn start(
             && let Some(product) = &product
         {
             let name = format!("{} Dev.app", product.value("VMUX_HOST_NAME"));
-            io.request(
-                &mut sequence,
+            let path = crate::repository::CheckoutDirectory::from((checkout, "release"))
+                .0
+                .join(name);
+            commands.spawn(IoRequest::from((
+                &mut *sequence,
                 entity,
-                &mut previous,
-                InspectPath(
-                    crate::repository::CheckoutDirectory::from((checkout, "release"))
-                        .0
-                        .join(name),
-                ),
+                None,
+                InspectPath(path),
                 PathSlot,
-                false,
-            );
+            )));
         }
+        commands.entity(entity).insert(target);
+        *phase = PublishPhase::Queue;
+        wake.0.wake_by_ref();
+    }
+}
+
+fn queue_inputs(
+    mut requests: Query<
+        (
+            Entity,
+            &Publish,
+            &Checkout,
+            &Settings,
+            &ReadinessTarget,
+            &mut PublishPhase,
+            &mut Sequence,
+        ),
+        (With<Root>, Without<Io>, Without<Complete>, Without<Failed>),
+    >,
+    facts: Facts,
+    wake: Res<JobWake>,
+    mut commands: Commands,
+) {
+    for (entity, _, checkout, settings, target, mut phase, mut sequence) in &mut requests {
+        if !matches!(*phase, PublishPhase::Queue) || facts.pending(entity) {
+            continue;
+        }
+        let mut previous = None;
         for (order, path) in target.executables.iter().enumerate() {
-            let source = io
-                .commands
+            let source = commands
                 .spawn((File(path.clone()), Order(order as u32), ChildOf(entity)))
                 .id();
-            io.request(
-                &mut sequence,
-                entity,
-                &mut previous,
-                InspectPath(path.clone()),
-                ForLibrary(source),
-                false,
+            previous = Some(
+                commands
+                    .spawn(IoRequest::from((
+                        &mut *sequence,
+                        entity,
+                        previous,
+                        InspectPath(path.clone()),
+                        ForLibrary(source),
+                    )))
+                    .id(),
             );
-            io.request(
-                &mut sequence,
-                entity,
-                &mut previous,
-                HashFile(path.clone()),
-                ForInput(source),
-                false,
+            previous = Some(
+                commands
+                    .spawn(IoRequest::from((
+                        &mut *sequence,
+                        entity,
+                        previous,
+                        HashFile(path.clone()),
+                        ForInput(source),
+                    )))
+                    .id(),
             );
         }
-        io.request(
-            &mut sequence,
+        commands.spawn(IoRequest::from((
+            &mut *sequence,
             entity,
-            &mut previous,
+            previous,
             CaptureOutput::new(
                 &settings.0,
                 &checkout.root,
@@ -153,12 +197,9 @@ fn start(
             ),
             CommitSlot,
             true,
-        );
-        io.commands.entity(entity).insert(target);
+        )));
         *phase = PublishPhase::Check;
-        if *phase != previous_phase {
-            wake.0.wake_by_ref();
-        }
+        wake.0.wake_by_ref();
     }
 }
 
@@ -178,14 +219,14 @@ fn check(
     targets: Query<&ReadinessTarget>,
     files: Query<(Entity, &File, &Order, &ChildOf)>,
     wake: Res<JobWake>,
-    mut io: IoWriter,
+    mut commands: Commands,
 ) {
     for (entity, _, checkout, _, mut phase, _) in &mut requests {
         if !matches!(*phase, PublishPhase::Check) || facts.pending(entity) {
             continue;
         }
         let Ok(target) = targets.get(entity) else {
-            io.commands
+            commands
                 .entity(entity)
                 .insert(Failed(Failure::message("Incomplete readiness stamp")));
             continue;
@@ -204,7 +245,7 @@ fn check(
         let mut failed = false;
         for (source, file, _, _) in sources {
             if !remaining.remove(file.0.as_path()) {
-                io.commands
+                commands
                     .entity(entity)
                     .insert(Failed(Failure::message("Duplicate readiness stamp entry")));
                 failed = true;
@@ -215,7 +256,7 @@ fn check(
                 Some(PathMetadata(Some(metadata))) if metadata.is_file() && crate::platform::ExecutableFile::from(metadata).0
             );
             if !valid {
-                io.commands
+                commands
                     .entity(entity)
                     .insert(Failed(Failure::message(format!(
                         "Missing executable: {}",
@@ -234,12 +275,12 @@ fn check(
             continue;
         }
         if !remaining.is_empty() {
-            io.commands
+            commands
                 .entity(entity)
                 .insert(Failed(Failure::message("Incomplete readiness stamp")));
             continue;
         }
-        io.commands.entity(entity).insert(Stamp(stamp.into_bytes()));
+        commands.entity(entity).insert(Stamp(stamp.into_bytes()));
         *phase = PublishPhase::Write;
         wake.0.wake_by_ref();
     }
@@ -260,7 +301,7 @@ fn write(
     facts: Facts,
     stamps: Query<&Stamp>,
     wake: Res<JobWake>,
-    mut io: IoWriter,
+    mut commands: Commands,
 ) {
     for (entity, _, checkout, settings, mut phase, mut sequence) in &mut requests {
         if !matches!(*phase, PublishPhase::Write) || facts.pending(entity) {
@@ -275,7 +316,7 @@ fn write(
             .is_ok_and(|config| config.targets.uses_macos_app_bundle());
         if Host::IS_MACOS && macos_bundle {
             if !matches!(facts.get::<_, PathSlot>(entity), Some(PathMetadata(None))) {
-                io.commands.entity(entity).insert(Failed(Failure::message(
+                commands.entity(entity).insert(Failed(Failure::message(
                     "Cannot publish debug app over existing artifact",
                 )));
                 continue;
@@ -283,55 +324,63 @@ fn write(
             let product = match settings.0.product(&checkout.root) {
                 Ok(product) => product,
                 Err(error) => {
-                    io.commands
+                    commands
                         .entity(entity)
                         .insert(Failed(Failure::message(error.to_string())));
                     continue;
                 }
             };
             let name = format!("{} Dev.app", product.value("VMUX_HOST_NAME"));
-            io.request(
-                &mut sequence,
-                entity,
-                &mut previous,
-                CreateDirectory(
-                    crate::repository::CheckoutDirectory::from((checkout, "release")).0,
-                ),
-                (),
-                false,
+            previous = Some(
+                commands
+                    .spawn(IoRequest::from((
+                        &mut *sequence,
+                        entity,
+                        previous,
+                        CreateDirectory(
+                            crate::repository::CheckoutDirectory::from((checkout, "release")).0,
+                        ),
+                        (),
+                    )))
+                    .id(),
             );
-            io.request(
-                &mut sequence,
-                entity,
-                &mut previous,
-                LinkPath(
-                    debug.join(&name),
-                    crate::repository::CheckoutDirectory::from((checkout, "release"))
-                        .0
-                        .join(name),
-                ),
-                (),
-                false,
+            previous = Some(
+                commands
+                    .spawn(IoRequest::from((
+                        &mut *sequence,
+                        entity,
+                        previous,
+                        LinkPath(
+                            debug.join(&name),
+                            crate::repository::CheckoutDirectory::from((checkout, "release"))
+                                .0
+                                .join(name),
+                        ),
+                        (),
+                    )))
+                    .id(),
             );
         }
         let ready = debug.join(".vmux-dev-ready");
         let temporary = StagingPath(&ready).unique();
-        io.request(
-            &mut sequence,
-            entity,
-            &mut previous,
-            WriteFile(temporary.clone(), stamp.0.clone()),
-            (),
-            false,
+        previous = Some(
+            commands
+                .spawn(IoRequest::from((
+                    &mut *sequence,
+                    entity,
+                    previous,
+                    WriteFile(temporary.clone(), stamp.0.clone()),
+                    (),
+                )))
+                .id(),
         );
-        io.request(
-            &mut sequence,
+        commands.spawn(IoRequest::from((
+            &mut *sequence,
             entity,
-            &mut previous,
+            previous,
             RenamePath(temporary, ready),
             (),
-            false,
-        );
+        )));
         *phase = PublishPhase::Done;
         wake.0.wake_by_ref();
     }
@@ -353,7 +402,7 @@ fn done(
     targets: Query<&ReadinessTarget>,
     captured: Query<&Captured>,
     wake: Res<JobWake>,
-    mut io: IoWriter,
+    mut commands: Commands,
 ) {
     for (entity, _, checkout, _, phase, _) in &mut requests {
         if !matches!(*phase, PublishPhase::Done) || facts.pending(entity) {
@@ -362,24 +411,22 @@ fn done(
         let previous_phase = *phase;
         let debug = crate::repository::CheckoutDirectory::from((checkout, "debug")).0;
         let root = captured.get(entity).ok().map(|value| value.root);
-        io.commands.write_message(crate::tui::Notice::stdout(
+        commands.write_message(crate::tui::Notice::stdout(
             root,
             format!("Debug build ready: {}", debug.display()),
         ));
-        io.commands
-            .write_message(crate::tui::Notice::stdout(root, "Run: vmux run"));
+        commands.write_message(crate::tui::Notice::stdout(root, "Run: vmux run"));
         let Ok(target) = targets.get(entity) else {
-            io.commands
+            commands
                 .entity(entity)
                 .insert(Failed(Failure::message("Incomplete readiness stamp")));
             continue;
         };
         let path = target.launch.clone();
         if let Some(root) = root {
-            io.commands
-                .write_message(crate::tui::ArtifactObserved::new(root, path.clone(), None));
+            commands.write_message(crate::tui::ArtifactObserved::new(root, path.clone(), None));
         }
-        io.commands
+        commands
             .entity(entity)
             .insert((Complete, ProducedArtifacts(vec![path])));
         if *phase != previous_phase {

@@ -4,20 +4,22 @@ use super::Desktop;
 use super::Fast;
 use super::Identifier;
 use super::Manifest;
+use super::Scope;
 use super::Title;
 use super::Version;
-use super::queries::Receipts;
-use super::queries::{CaptureRequest, IoRequest};
+use super::queries::{ActiveRequest, CaptureRequest, IoRequest, PendingFilter, ReplyRow};
 use super::state::CargoPhase;
 use super::state::Optional;
+use super::state::Owner;
 use super::state::Phase;
 use super::state::Purpose;
 use super::state::PurposeKind;
+use super::state::Received;
 use crate::Settings;
 use crate::execution::Failure;
 use crate::platform::Host;
 use crate::repository::Checkout;
-use crate::storage_runtime::jobs::ReadFile;
+use crate::storage_runtime::jobs::{FileBytes, ReadFile, ToolOutput};
 use crate::tooling::jobs::CreateDirectory;
 use crate::{CheckoutSettings, CheckoutSettingsItem};
 use bevy_app::App;
@@ -39,7 +41,7 @@ impl bevy_app::Plugin for SetupPlugin {
 }
 
 fn prepare_desktop(
-    mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
+    mut requests: Query<super::queries::RequestRow, ActiveRequest>,
     cargo: Query<&CargoPhase>,
     desktops: Query<&Desktop>,
     contexts: Query<CheckoutSettings>,
@@ -136,25 +138,23 @@ fn prepare_desktop(
 }
 
 fn configure_desktop(
-    mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
-    receipts: Receipts,
-    desktops: Query<&Desktop>,
-    fast: Query<&Fast>,
+    mut requests: Query<(Entity, &Scope, &mut Phase, &Desktop, Option<&Fast>), ActiveRequest>,
+    outputs: Query<ReplyRow<ToolOutput>, With<Received>>,
+    files: Query<ReplyRow<FileBytes>, With<Received>>,
+    pending: Query<&Owner, PendingFilter>,
     mut contexts: Query<(&Checkout, &mut Settings)>,
     mut commands: Commands,
 ) {
-    for (entity, scope, mut phase) in &mut requests {
-        if *phase != Phase::Metadata || receipts.pending.iter().any(|owner| owner.0 == entity) {
+    for (entity, scope, mut phase, desktop, fast) in &mut requests {
+        if *phase != Phase::Metadata || pending.iter().any(|owner| owner.0 == entity) {
             continue;
         };
-        let (Ok(desktop), Ok((checkout, mut settings))) =
-            (desktops.get(entity), contexts.get_mut(scope.context))
-        else {
+        let Ok((checkout, mut settings)) = contexts.get_mut(scope.context) else {
             continue;
         };
         let result = (|| -> crate::Result<()> {
             let (mut revision, mut branch) = (None, None);
-            for (receipt, owner, purpose, output) in &receipts.outputs {
+            for (receipt, owner, purpose, output) in &outputs {
                 if owner.0 != entity {
                     continue;
                 };
@@ -174,7 +174,7 @@ fn configure_desktop(
             if revision.len() != 7 || !revision.bytes().all(|byte| byte.is_ascii_hexdigit()) {
                 return Err("Invalid Git revision".into());
             };
-            for (receipt, owner, purpose, bytes) in &receipts.files {
+            for (receipt, owner, purpose, bytes) in &files {
                 if owner.0 != entity {
                     continue;
                 };
@@ -194,7 +194,7 @@ fn configure_desktop(
                 }
                 commands.entity(receipt).despawn();
             }
-            let is_fast = fast.get(entity).is_ok_and(|fast| fast.0);
+            let is_fast = fast.is_some_and(|fast| fast.0);
             let labels = ConfiguredDesktopLabels::try_from((
                 checkout,
                 desktop,

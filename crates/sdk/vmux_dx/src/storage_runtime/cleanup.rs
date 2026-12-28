@@ -1,3 +1,6 @@
+use super::Artifact;
+use super::Cache;
+use super::Captured;
 use super::Choosing;
 use super::Current;
 use super::DecideStep;
@@ -6,22 +9,30 @@ use super::DepsBuffer;
 use super::DepsUsage;
 use super::Expanded;
 use super::Failed;
+use super::Increment;
+use super::IncrementalUsage;
+use super::Lock;
 use super::Metadata;
 use super::Phase;
+use super::Profile;
+use super::Protected;
+use super::Pruning;
 use super::Purpose;
 use super::PurposeKind;
+use super::Received;
 use super::RequestKind;
 use super::Root;
 use super::ScanBatch;
+use super::Spec;
 use super::StorageIoJob;
 use super::StorageRuntimePlugin;
-use super::queries::Candidates;
-use super::queries::Profiles;
-use super::queries::Receipts;
-use super::queries::Retention;
+use super::Tagged;
+use super::Usage;
 use crate::execution::Failure;
 use crate::policy::Policy;
 use crate::storage_runtime::jobs::Capture;
+use crate::storage_runtime::jobs::DirectoryBatch;
+use crate::storage_runtime::jobs::Io;
 use crate::storage_runtime::jobs::ToolOutput;
 use bevy_app::App;
 use bevy_app::Update;
@@ -48,38 +59,46 @@ impl bevy_app::Plugin for CleanupPlugin {
 
 fn evict(
     requests: Query<
-        (Entity, &super::Captured, &Phase),
-        (With<super::Spec>, Without<Failed>, Without<super::Complete>),
+        (
+            Entity,
+            &Captured,
+            &Phase,
+            Has<Pruning>,
+            Option<&IncrementalUsage>,
+        ),
+        (With<Spec>, Without<Failed>, Without<super::Complete>),
     >,
     facts: Query<super::queries::FactRow>,
-    retention: Retention,
-    candidates: Candidates,
-    profiles: Profiles,
+    increments: Query<(Entity, &Root, &Cwd, &Metadata, &ChildOf, &Usage), With<Increment>>,
+    nodes: Query<(Option<&ChildOf>, Option<&Lock>, Has<Protected>)>,
     mut commands: Commands,
 ) {
-    for (entity, captured, phase) in &requests {
+    for (entity, captured, phase, pruning, incremental) in &requests {
         if *phase != Phase::Select {
             continue;
         }
         let Ok((_, _, storage, _)) = facts.get(captured.root) else {
             continue;
         };
-        if !retention.pruning.contains(entity)
-            && let Ok(usage) = retention.incremental.get(entity)
-        {
+        if !pruning && let Some(usage) = incremental {
             let mut total = usage.0;
             let mut ordered = Vec::new();
-            for (row, root, _, metadata, parent, size) in &candidates.increments {
+            for (row, root, _, metadata, parent, size) in &increments {
                 if root.0 != entity
-                    || profiles.active.contains(row)
-                    || profiles.active.contains(parent.parent())
+                    || nodes.get(row).is_ok_and(|(_, _, active)| active)
+                    || nodes
+                        .get(parent.parent())
+                        .is_ok_and(|(_, _, active)| active)
                 {
                     continue;
                 }
-                let Ok(profile) = profiles.parents.get(parent.parent()) else {
+                let Ok((Some(profile), _, _)) = nodes.get(parent.parent()) else {
                     continue;
                 };
-                if profiles.locks.get(profile.parent()).is_err() {
+                if !nodes
+                    .get(profile.parent())
+                    .is_ok_and(|(_, lock, _)| lock.is_some())
+                {
                     continue;
                 }
                 match metadata.0.modified() {
@@ -111,23 +130,32 @@ fn evict(
 }
 
 fn select(
-    mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
+    mut requests: Query<
+        (
+            Entity,
+            &Spec,
+            &Captured,
+            &mut Phase,
+            Has<Choosing>,
+            Has<Tagged>,
+        ),
+        super::queries::ActiveRequest,
+    >,
     facts: Query<super::queries::FactRow>,
-    retention: Retention,
-    receipts: Receipts,
+    output_receipts: Query<(Entity, &Root, &Purpose, &ToolOutput)>,
     mut commands: Commands,
 ) {
-    for (entity, request, captured, phase) in &mut requests {
+    for (entity, request, captured, phase, choosing, tagged) in &mut requests {
         if *phase != Phase::Select {
             continue;
         }
         let Ok((checkout, settings, _storage, _)) = facts.get(captured.root) else {
             continue;
         };
-        if !retention.choosing.contains(entity) {
+        if !choosing {
             commands.entity(entity).insert(Choosing);
             if matches!(request.kind, RequestKind::Finish if request.profile.as_deref() == Some("local"))
-                && retention.tagged.contains(entity)
+                && tagged
             {
                 commands.queue(StorageIoJob {
                     job: Capture {
@@ -143,7 +171,7 @@ fn select(
                 commands.entity(entity).insert(Current(String::new()));
             }
         }
-        for (receipt, root, purpose, ToolOutput(output)) in &receipts.output {
+        for (receipt, root, purpose, ToolOutput(output)) in &output_receipts {
             if root.0 != entity
                 || !(purpose.kind == PurposeKind::Revision && purpose.entity.is_none())
             {
@@ -184,26 +212,34 @@ fn select(
 }
 
 fn collect_deps(
-    mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
+    mut requests: Query<
+        (
+            Entity,
+            &Spec,
+            &Captured,
+            &mut Phase,
+            Has<Pruning>,
+            Option<&DepsUsage>,
+            Option<&ScanBatch>,
+        ),
+        super::queries::ActiveRequest,
+    >,
     facts: Query<super::queries::FactRow>,
-    retention: Retention,
-    receipts: Receipts,
-    batches: Query<&ScanBatch>,
+    entries_receipts: Query<(Entity, &Root, &Purpose, &DirectoryBatch)>,
     mut deps: Query<&mut DepsBuffer>,
     mut commands: Commands,
 ) {
-    for (entity, _request, captured, phase) in &mut requests {
+    for (entity, _request, captured, phase, pruning, deps_usage, batch) in &mut requests {
         if *phase != Phase::Select {
             continue;
         }
         let Ok((_checkout, _settings, storage, _)) = facts.get(captured.root) else {
             continue;
         };
-        let batch_size = batches
-            .get(entity)
+        let batch_size = batch
             .map(|batch| batch.0)
             .unwrap_or(super::jobs::DEFAULT_DIRECTORY_BATCH);
-        for (receipt, root, purpose, batch) in &receipts.entries {
+        for (receipt, root, purpose, batch) in &entries_receipts {
             if root.0 != entity {
                 continue;
             }
@@ -214,7 +250,7 @@ fn collect_deps(
             else {
                 continue;
             };
-            if retention.pruning.contains(entity) {
+            if pruning {
                 for (path, metadata) in storage.policy.prunable_deps(&batch.entries) {
                     commands.spawn((
                         Selected::<StorageRuntimePlugin>::new(),
@@ -253,7 +289,7 @@ fn collect_deps(
                         purpose: *purpose,
                     });
                 } else {
-                    let current = retention.deps.get(entity).map(|usage| usage.0).unwrap_or(0);
+                    let current = deps_usage.map(|usage| usage.0).unwrap_or(0);
                     let (stale, remaining) = storage.policy.stale_deps(&buffer.0, current);
                     commands.entity(entity).insert(DepsUsage(remaining));
                     for (path, metadata) in stale {
@@ -275,35 +311,47 @@ fn collect_deps(
 }
 
 fn select_caches(
-    mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
+    mut requests: Query<
+        (
+            Entity,
+            &Spec,
+            &Captured,
+            &mut Phase,
+            Has<Pruning>,
+            Option<&DepsUsage>,
+            Option<&ScanBatch>,
+        ),
+        super::queries::ActiveRequest,
+    >,
     facts: Query<super::queries::FactRow>,
-    retention: Retention,
-    candidates: Candidates,
-    profiles: Profiles,
-    batches: Query<&ScanBatch>,
+    caches: Query<(Entity, &Root, &Cwd, &ChildOf), (With<Cache>, Without<Expanded>)>,
+    nodes: Query<(Option<&Lock>, Has<Protected>)>,
     mut commands: Commands,
 ) {
-    for (entity, _request, captured, phase) in &mut requests {
+    for (entity, _request, captured, phase, pruning, deps_usage, batch) in &mut requests {
         if *phase != Phase::Select {
             continue;
         }
         let Ok((_checkout, _settings, storage, _)) = facts.get(captured.root) else {
             continue;
         };
-        let batch_size = batches
-            .get(entity)
+        let batch_size = batch
             .map(|batch| batch.0)
             .unwrap_or(super::jobs::DEFAULT_DIRECTORY_BATCH);
-        if retention.pruning.contains(entity) {
-            for (cache, root, path, parent) in &candidates.caches {
+        if pruning {
+            for (cache, root, path, parent) in &caches {
                 if root.0 != entity {
                     continue;
                 }
                 commands.entity(cache).insert(Expanded);
-                if profiles.locks.get(parent.parent()).is_err() || profiles.active.contains(cache) {
+                if !nodes
+                    .get(parent.parent())
+                    .is_ok_and(|(lock, _)| lock.is_some())
+                    || nodes.get(cache).is_ok_and(|(_, active)| active)
+                {
                     continue;
                 }
-                if profiles.active.contains(parent.parent())
+                if nodes.get(parent.parent()).is_ok_and(|(_, active)| active)
                     && path.0.file_name() != Some(OsStr::new("incremental"))
                 {
                     continue;
@@ -324,17 +372,17 @@ fn select_caches(
                         .insert(Selected::<StorageRuntimePlugin>::new());
                 }
             }
-        } else if retention
-            .deps
-            .get(entity)
-            .is_ok_and(|usage| usage.0 > storage.policy.deps_limit)
-        {
-            for (cache, root, path, parent) in &candidates.caches {
+        } else if deps_usage.is_some_and(|usage| usage.0 > storage.policy.deps_limit) {
+            for (cache, root, path, parent) in &caches {
                 if root.0 != entity || path.0.file_name() != Some(OsStr::new("deps")) {
                     continue;
                 }
                 commands.entity(cache).insert(Expanded);
-                if profiles.locks.get(parent.parent()).is_err() || profiles.active.contains(cache) {
+                if !nodes
+                    .get(parent.parent())
+                    .is_ok_and(|(lock, _)| lock.is_some())
+                    || nodes.get(cache).is_ok_and(|(_, active)| active)
+                {
                     continue;
                 }
                 commands.entity(cache).insert(DepsBuffer::default());
@@ -353,33 +401,32 @@ fn select_caches(
 }
 
 fn retain_apps(
-    mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
+    mut requests: Query<
+        (Entity, &Spec, &Captured, &mut Phase, &Current, Has<Tagged>),
+        super::queries::ActiveRequest,
+    >,
     facts: Query<super::queries::FactRow>,
-    retention: Retention,
-    candidates: Candidates,
-    profiles: Profiles,
-    receipts: Receipts,
+    artifacts: Query<(Entity, &Root, &Name, &Metadata, &ChildOf), With<Artifact>>,
+    profile_paths: Query<&Cwd, With<Profile>>,
+    pending: Query<(&Root, &Purpose), (With<Io>, Without<Received>)>,
     mut commands: Commands,
 ) {
-    for (entity, request, captured, mut phase) in &mut requests {
+    for (entity, request, captured, mut phase, current, tagged) in &mut requests {
         if *phase != Phase::Select {
             continue;
         }
         let Ok((_checkout, _settings, storage, _)) = facts.get(captured.root) else {
             continue;
         };
-        let Ok(current) = retention.currents.get(entity) else {
-            continue;
-        };
         if matches!(request.kind, RequestKind::Finish if request.profile.as_deref() == Some("local"))
-            && retention.tagged.contains(entity)
+            && tagged
         {
             let mut ordered = Vec::new();
-            for (artifact, root, name, metadata, parent) in &candidates.artifacts {
+            for (artifact, root, name, metadata, parent) in &artifacts {
                 if root.0 != entity {
                     continue;
                 }
-                let Ok(path) = profiles.paths.get(parent.parent()) else {
+                let Ok(path) = profile_paths.get(parent.parent()) else {
                     continue;
                 };
                 let modified = match metadata.0.modified() {
@@ -428,7 +475,7 @@ fn retain_apps(
                 }
             }
         }
-        if !receipts.pending.iter().any(|(root, _)| root.0 == entity) {
+        if !pending.iter().any(|(root, _)| root.0 == entity) {
             *phase = Phase::Removing;
         }
     }

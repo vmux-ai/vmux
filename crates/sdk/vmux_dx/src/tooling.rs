@@ -7,7 +7,6 @@ use std::sync::atomic::AtomicBool;
 
 use bevy_app::{App, PreUpdate, Update};
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 use vmux_ecs::cli::CliOutcome;
 use vmux_ecs::{JobWake, OperationBundle, OperationState};
 use vmux_job::{
@@ -106,14 +105,6 @@ pub(crate) enum Stage {
     Decide,
     Submit,
     Finish,
-}
-
-#[derive(SystemParam)]
-struct Scope<'w, 's> {
-    pending: Query<'w, 's, &'static Owner, (With<Io>, Without<Received>)>,
-    guards: Query<'w, 's, &'static Owner, With<Guard>>,
-    loans: Query<'w, 's, &'static Lock, With<Bootstrap>>,
-    flights: Query<'w, 's, (&'static Owner, &'static Flight)>,
 }
 
 type AdvanceRequestRow = (

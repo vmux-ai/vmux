@@ -1,16 +1,16 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::ffi::OsString;
 
 use bevy_app::{App, AppExit, PreStartup, PreUpdate};
 use bevy_ecs::prelude::*;
 use vmux_ecs::cli::{CliInvocation, CliOutcome, CliSet};
 use vmux_ecs::{Active, Order};
-use vmux_feature::cli::CliManifest;
+use vmux_feature::cli::{CliCommandManifest, CliManifest};
 use vmux_feature::manifest::FeatureManifest;
 
 use super::{
-    Argument, Catalog, Command, DefaultCommand, Dispatch, Failure, Probe, Provider, RawFeature,
-    Step, Validated,
+    Argument, Command, DefaultCommand, Dispatch, Failure, Probe, Provider, RawFeature, Step,
+    Validated,
 };
 
 pub(super) struct ProjectionPlugin;
@@ -162,12 +162,18 @@ fn validate(
     }
 }
 
-fn project(providers: Query<Entity, With<Validated>>, catalog: Catalog, mut commands: Commands) {
+fn project(
+    providers: Query<Entity, With<Validated>>,
+    children_query: Query<&Children>,
+    commands_query: Query<(Entity, &Command, &Name, &Order, &ChildOf)>,
+    arguments_query: Query<(&Argument, &Order, &ChildOf)>,
+    mut commands: Commands,
+) {
     for provider in &providers {
         let mut roots = Vec::new();
-        if let Ok(children) = catalog.children.get(provider) {
+        if let Ok(children) = children_query.get(provider) {
             for child in children.iter() {
-                if let Ok(command) = catalog.commands.get(child) {
+                if let Ok(command) = commands_query.get(child) {
                     roots.push(command);
                 }
             }
@@ -181,7 +187,58 @@ fn project(providers: Query<Entity, With<Validated>>, catalog: Catalog, mut comm
             continue;
         };
         for (root, _, _, _, _) in roots {
-            if let Some(command) = catalog.command(root) {
+            let mut stack = vec![(root, false)];
+            let mut built: HashMap<Entity, CliCommandManifest> = HashMap::new();
+            while let Some((entity, ready)) = stack.pop() {
+                let Ok((_, command, name, _, _)) = commands_query.get(entity) else {
+                    continue;
+                };
+                let mut child_cmds = Vec::new();
+                let mut declarations = Vec::new();
+                if let Ok(owned) = children_query.get(entity) {
+                    for child in owned.iter() {
+                        if let Ok(cmd) = commands_query.get(child) {
+                            child_cmds.push(cmd);
+                        }
+                        if let Ok(arg) = arguments_query.get(child) {
+                            declarations.push(arg);
+                        }
+                    }
+                }
+                child_cmds.sort_by_key(|(_, _, _, order, _)| order.0);
+                if !ready {
+                    stack.push((entity, true));
+                    for (child, _, _, _, _) in child_cmds.iter().rev() {
+                        stack.push((*child, false));
+                    }
+                    continue;
+                }
+                declarations.sort_by_key(|(_, order, _)| order.0);
+                let arguments = declarations
+                    .into_iter()
+                    .map(|(a, _, _)| a.0.clone())
+                    .collect();
+                let subcommands = child_cmds
+                    .into_iter()
+                    .filter_map(|(child, _, _, _, _)| built.remove(&child))
+                    .collect();
+                built.insert(
+                    entity,
+                    CliCommandManifest {
+                        id: command.id.clone(),
+                        name: name.as_str().into(),
+                        about: command.about.clone(),
+                        hidden: command.hidden,
+                        subcommand_required: command.required,
+                        tool: None,
+                        default_timeout_secs: None,
+                        command_fallback: false,
+                        arguments,
+                        commands: subcommands,
+                    },
+                );
+            }
+            if let Some(command) = built.remove(&root) {
                 cli.commands.push(command);
             }
         }
@@ -203,12 +260,14 @@ fn report(probe: Option<Res<Probe>>, failure: Single<&Failure>, mut exits: Messa
 fn route(
     requests: Query<(Entity, &CliInvocation), (Without<Dispatch>, Without<CliOutcome>)>,
     providers: Query<Entity, With<Validated>>,
-    catalog: Catalog,
+    children_query: Query<&Children>,
+    commands_query: Query<(Entity, &Command, &Name, &Order, &ChildOf)>,
+    arguments_query: Query<(&Argument, &Order, &ChildOf)>,
     mut commands: Commands,
 ) {
     for (entity, invocation) in &requests {
         let Some((selected, declaration, _, _, _)) =
-            catalog.commands.iter().find(|(_, command, _, _, _)| {
+            commands_query.iter().find(|(_, command, _, _, _)| {
                 command.id == invocation.command && providers.contains(command.provider)
             })
         else {
@@ -217,7 +276,7 @@ fn route(
         let provider = declaration.provider;
         let mut path = vec![selected];
         let mut current = selected;
-        while let Ok((_, _, _, _, parent)) = catalog.commands.get(current) {
+        while let Ok((_, _, _, _, parent)) = commands_query.get(current) {
             if parent.parent() == provider {
                 break;
             }
@@ -229,14 +288,14 @@ fn route(
         let mut trailing = Vec::new();
         let mut known = BTreeSet::new();
         for command in path {
-            let Ok((_, _, name, _, _)) = catalog.commands.get(command) else {
+            let Ok((_, _, name, _, _)) = commands_query.get(command) else {
                 continue;
             };
             arguments.push(OsString::from(name.as_str()));
             let mut declarations = Vec::new();
-            if let Ok(children) = catalog.children.get(command) {
+            if let Ok(children) = children_query.get(command) {
                 for child in children.iter() {
-                    if let Ok(argument) = catalog.arguments.get(child) {
+                    if let Ok(argument) = arguments_query.get(child) {
                         declarations.push(argument);
                     }
                 }

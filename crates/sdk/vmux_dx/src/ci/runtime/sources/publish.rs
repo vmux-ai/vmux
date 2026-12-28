@@ -40,21 +40,6 @@ impl bevy_app::Plugin for PublishPlugin {
     }
 }
 
-#[derive(bevy_ecs::system::SystemParam)]
-struct Results<'w, 's> {
-    validation: Query<'w, 's, ReadRow<DirectoryFact>, ReadFilter<ValidationSlot>>,
-    facts_slot_captured_sources: Query<'w, 's, ReadRow<CapturedSources>, ReadFilter<FactsSlot>>,
-    print_slot_written: Query<'w, 's, ReadRow<Written>, ReadFilter<PrintSlot>>,
-    checkpoint_configuration_slot_bytes:
-        Query<'w, 's, ReadRow<Bytes>, ReadFilter<CheckpointConfigurationSlot>>,
-    checkpoint_receipt_slot_optional_bytes:
-        Query<'w, 's, ReadRow<OptionalBytes>, ReadFilter<CheckpointReceiptSlot>>,
-    checkpoint_write_slot_written: Query<'w, 's, ReadRow<Written>, ReadFilter<CheckpointWriteSlot>>,
-    checkpoint_remove_slot_written:
-        Query<'w, 's, ReadRow<Written>, ReadFilter<CheckpointRemoveSlot>>,
-    listed_slot_captured: Query<'w, 's, ReadRow<Captured>, ReadFilter<ListedSlot>>,
-}
-
 #[derive(Component)]
 #[require(CheckpointPhase)]
 struct Checkpoint {
@@ -185,12 +170,17 @@ fn checkpoint_capture(
         ActiveRoot,
     >,
     mut commands: Commands,
-    results: Results,
+    checkpoint_configuration_slot_bytes: Query<
+        '_,
+        '_,
+        ReadRow<Bytes>,
+        ReadFilter<CheckpointConfigurationSlot>,
+    >,
+    listed_slot_captured: Query<'_, '_, ReadRow<Captured>, ReadFilter<ListedSlot>>,
 ) {
     for (entity, settings, mut checkpoint, mut phase, mut sequence) in &mut requests {
         if *phase == CheckpointPhase::Configuration {
-            let Some(bytes) =
-                LatestRead::from((&results.checkpoint_configuration_slot_bytes, entity)).0
+            let Some(bytes) = LatestRead::from((&checkpoint_configuration_slot_bytes, entity)).0
             else {
                 continue;
             };
@@ -235,7 +225,7 @@ fn checkpoint_capture(
             checkpoint.configuration = Some(configuration);
             *phase = CheckpointPhase::Listed;
         } else if *phase == CheckpointPhase::Listed {
-            let Some(listed) = LatestRead::from((&results.listed_slot_captured, entity))
+            let Some(listed) = LatestRead::from((&listed_slot_captured, entity))
                 .0
                 .map(|c| CapturedText::try_from(c).map(|text| text.0))
             else {
@@ -281,17 +271,22 @@ fn checkpoint_write(
         ActiveRoot,
     >,
     mut commands: Commands,
-    results: Results,
+    facts_slot_captured_sources: Query<'_, '_, ReadRow<CapturedSources>, ReadFilter<FactsSlot>>,
+    checkpoint_receipt_slot_optional_bytes: Query<
+        '_,
+        '_,
+        ReadRow<OptionalBytes>,
+        ReadFilter<CheckpointReceiptSlot>,
+    >,
 ) {
     for (entity, checkpoint, mut phase, mut sequence) in &mut requests {
         if *phase != CheckpointPhase::Facts {
             continue;
         }
-        let Some(facts) = LatestRead::from((&results.facts_slot_captured_sources, entity)).0 else {
+        let Some(facts) = LatestRead::from((&facts_slot_captured_sources, entity)).0 else {
             continue;
         };
-        let Some(receipt) =
-            LatestRead::from((&results.checkpoint_receipt_slot_optional_bytes, entity)).0
+        let Some(receipt) = LatestRead::from((&checkpoint_receipt_slot_optional_bytes, entity)).0
         else {
             continue;
         };
@@ -365,16 +360,21 @@ fn checkpoint_finish(
         ActiveRoot,
     >,
     mut commands: Commands,
-    results: Results,
+    checkpoint_write_slot_written: Query<'_, '_, ReadRow<Written>, ReadFilter<CheckpointWriteSlot>>,
+    print_slot_written: Query<'_, '_, ReadRow<Written>, ReadFilter<PrintSlot>>,
+    checkpoint_remove_slot_written: Query<
+        '_,
+        '_,
+        ReadRow<Written>,
+        ReadFilter<CheckpointRemoveSlot>,
+    >,
 ) {
     for (entity, checkpoint, mut phase, mut sequence) in &mut requests {
         if *phase == CheckpointPhase::Publish
-            && LatestRead::from((&results.checkpoint_write_slot_written, entity))
+            && LatestRead::from((&checkpoint_write_slot_written, entity))
                 .0
                 .is_some()
-            && LatestRead::from((&results.print_slot_written, entity))
-                .0
-                .is_some()
+            && LatestRead::from((&print_slot_written, entity)).0.is_some()
         {
             let Some(configuration) = checkpoint.configuration.as_ref() else {
                 commands
@@ -393,13 +393,11 @@ fn checkpoint_finish(
             )));
             *phase = CheckpointPhase::Remove;
         } else if *phase == CheckpointPhase::Remove
-            && LatestRead::from((&results.checkpoint_remove_slot_written, entity))
+            && LatestRead::from((&checkpoint_remove_slot_written, entity))
                 .0
                 .is_some()
             || *phase == CheckpointPhase::Done
-                && LatestRead::from((&results.print_slot_written, entity))
-                    .0
-                    .is_some()
+                && LatestRead::from((&print_slot_written, entity)).0.is_some()
         {
             commands.entity(entity).insert(Completed(Ok(0)));
         }
@@ -450,14 +448,14 @@ fn validate(
 fn validated(
     requests: Query<'_, '_, Entity, (ActiveRoot, With<Validating>)>,
     mut commands: Commands,
-    results: Results,
+    validation: Query<'_, '_, ReadRow<DirectoryFact>, ReadFilter<ValidationSlot>>,
 ) {
     for entity in &requests {
-        if PendingRead::from((&results.validation, entity)).0 {
+        if PendingRead::from((&validation, entity)).0 {
             continue;
         }
         let mut valid = true;
-        for (owner, _, _, _, data) in &results.validation {
+        for (owner, _, _, _, data) in &validation {
             if owner.0 != entity {
                 continue;
             }

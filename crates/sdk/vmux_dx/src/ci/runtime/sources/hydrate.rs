@@ -35,15 +35,6 @@ impl bevy_app::Plugin for HydratePlugin {
     }
 }
 
-#[derive(bevy_ecs::system::SystemParam)]
-struct Results<'w, 's> {
-    timestamps: Query<'w, 's, ReadRow<Written>, ReadFilter<TimestampSlot>>,
-    facts_slot_captured_sources: Query<'w, 's, ReadRow<CapturedSources>, ReadFilter<FactsSlot>>,
-    snapshot_slot_optional_bytes: Query<'w, 's, ReadRow<OptionalBytes>, ReadFilter<SnapshotSlot>>,
-    receipt_slot_written: Query<'w, 's, ReadRow<Written>, ReadFilter<ReceiptSlot>>,
-    listed_slot_captured: Query<'w, 's, ReadRow<Captured>, ReadFilter<ListedSlot>>,
-}
-
 #[derive(Clone, Copy)]
 struct TimeParser<'a>(&'a str);
 
@@ -174,13 +165,13 @@ fn restore_capture(
         ActiveRoot,
     >,
     mut commands: Commands,
-    results: Results,
+    listed_slot_captured: Query<'_, '_, ReadRow<Captured>, ReadFilter<ListedSlot>>,
 ) {
     for (entity, restore, mut phase, mut sequence) in &mut requests {
         if *phase != RestorePhase::Listed {
             continue;
         }
-        let Some(listed) = LatestRead::from((&results.listed_slot_captured, entity))
+        let Some(listed) = LatestRead::from((&listed_slot_captured, entity))
             .0
             .map(|c| CapturedText::try_from(c).map(|text| text.0))
         else {
@@ -248,15 +239,16 @@ fn restore_apply(
         ActiveRoot,
     >,
     mut commands: Commands,
-    results: Results,
+    facts_slot_captured_sources: Query<'_, '_, ReadRow<CapturedSources>, ReadFilter<FactsSlot>>,
+    snapshot_slot_optional_bytes: Query<'_, '_, ReadRow<OptionalBytes>, ReadFilter<SnapshotSlot>>,
 ) {
     for (entity, restore, mut phase, mut sequence) in &mut requests {
         if *phase != RestorePhase::Facts {
             continue;
         }
         let (Some(facts), Some(saved)) = (
-            LatestRead::from((&results.facts_slot_captured_sources, entity)).0,
-            LatestRead::from((&results.snapshot_slot_optional_bytes, entity)).0,
+            LatestRead::from((&facts_slot_captured_sources, entity)).0,
+            LatestRead::from((&snapshot_slot_optional_bytes, entity)).0,
         ) else {
             continue;
         };
@@ -363,13 +355,13 @@ fn restore_record(
         ActiveRoot,
     >,
     mut commands: Commands,
-    results: Results,
+    timestamps: Query<'_, '_, ReadRow<Written>, ReadFilter<TimestampSlot>>,
 ) {
     for (entity, restore, restored, mut phase, mut sequence) in &mut requests {
         if *phase != RestorePhase::Applying {
             continue;
         }
-        if PendingRead::from((&results.timestamps, entity)).0 {
+        if PendingRead::from((&timestamps, entity)).0 {
             continue;
         }
         if restore.save {
@@ -427,11 +419,11 @@ fn restore_record(
 fn restore_finish(
     mut requests: Query<'_, '_, (Entity, &'static mut RestorePhase), (ActiveRoot, With<Restore>)>,
     mut commands: Commands,
-    results: Results,
+    receipt_slot_written: Query<'_, '_, ReadRow<Written>, ReadFilter<ReceiptSlot>>,
 ) {
     for (entity, mut phase) in &mut requests {
         if *phase == RestorePhase::Recording
-            && LatestRead::from((&results.receipt_slot_written, entity))
+            && LatestRead::from((&receipt_slot_written, entity))
                 .0
                 .is_some()
         {

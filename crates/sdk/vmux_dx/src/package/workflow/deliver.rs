@@ -3,22 +3,23 @@ use super::CertificateDirectory;
 use super::CleanupPhase;
 use super::DecideStep;
 use super::Desktop;
+use super::GuardRef;
 use super::KeychainScope;
-use super::Keys;
 use super::Observation;
 use super::Published;
 use super::ReleaseKeychain;
 use super::Scope;
+use super::Staging;
 use super::Verify;
 use super::Witness;
-use super::queries::PublicationInputs;
-use super::queries::Receipts;
-use super::queries::{CaptureRequest, IoRequest};
+use super::queries::{ActiveRequest, CaptureRequest, IoRequest, PendingFilter, ReplyRow};
 use super::state::Complete;
 use super::state::Failed;
+use super::state::Owner;
 use super::state::Phase;
 use super::state::Purpose;
 use super::state::PurposeKind;
+use super::state::Received;
 use super::state::RecoveryFailure;
 use crate::Lease;
 use crate::debug::jobs::{Flight, FlightPending};
@@ -26,15 +27,20 @@ use crate::execution::Failure;
 use crate::package::publication;
 use crate::package::storage::cli_jobs::CreateTemporary;
 use crate::package::storage::cli_jobs::Directory as TemporaryDirectory;
+use crate::package::storage::package_jobs::Fingerprint;
+use crate::process_observation;
+use crate::repository::Checkout;
 use crate::storage_runtime::jobs::Capture;
+use crate::storage_runtime::jobs::DirectoryEntries;
+use crate::storage_runtime::jobs::FileBytes;
 use crate::storage_runtime::jobs::Inspect;
+use crate::storage_runtime::jobs::PathMetadata;
 use crate::storage_runtime::jobs::ReadDirectory;
 use crate::{CheckoutSettings, CheckoutSettingsItem};
 use bevy_app::App;
 use bevy_app::Update;
 use bevy_ecs::prelude::*;
-use vmux_ecs::Cwd;
-use vmux_ecs::Order;
+use vmux_ecs::{Cwd, Order, Ready};
 
 pub(super) struct DeliverPlugin;
 
@@ -54,27 +60,19 @@ impl bevy_app::Plugin for DeliverPlugin {
 }
 
 fn verify_desktop(
-    mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
-    receipts: Receipts,
-    verifications: Query<(), With<Verify>>,
+    mut requests: Query<(Entity, &Scope, &mut Phase, &Bundle, Has<Verify>), ActiveRequest>,
+    paths: Query<ReplyRow<PathMetadata>, With<Received>>,
+    files: Query<ReplyRow<FileBytes>, With<Received>>,
+    hashes: Query<ReplyRow<Fingerprint>, With<Received>>,
+    pending: Query<&Owner, PendingFilter>,
     contexts: Query<CheckoutSettings>,
-    bundles: Query<&Bundle>,
     mut commands: Commands,
 ) {
-    let Receipts {
-        paths,
-        files,
-        hashes,
-        pending,
-        ..
-    } = receipts;
-    for (entity, scope, mut phase) in &mut requests {
+    for (entity, scope, mut phase, bundle, verify) in &mut requests {
         if *phase != Phase::VerifyBundle || pending.iter().any(|owner| owner.0 == entity) {
             continue;
         };
-        let (Ok(CheckoutSettingsItem { checkout, settings }), Ok(bundle)) =
-            (contexts.get(scope.context), bundles.get(entity))
-        else {
+        let Ok(CheckoutSettingsItem { checkout, settings }) = contexts.get(scope.context) else {
             continue;
         };
         let mut valid = true;
@@ -117,7 +115,7 @@ fn verify_desktop(
             )));
             continue;
         };
-        if verifications.contains(entity) {
+        if verify {
             commands.entity(entity).insert(Complete);
             continue;
         };
@@ -147,11 +145,11 @@ fn verify_desktop(
 }
 
 fn extract_certificate(
-    mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
+    mut requests: Query<super::queries::RequestRow, ActiveRequest>,
     contexts: Query<CheckoutSettings>,
     bundles: Query<&Bundle>,
-    directories: Query<super::queries::ReplyRow<TemporaryDirectory>, With<super::state::Received>>,
-    pending: Query<&super::state::Owner, super::queries::PendingFilter>,
+    directories: Query<ReplyRow<TemporaryDirectory>, With<Received>>,
+    pending: Query<&Owner, PendingFilter>,
     mut commands: Commands,
 ) {
     for (entity, scope, mut phase) in &mut requests {
@@ -193,17 +191,24 @@ fn extract_certificate(
 }
 
 fn cleanup_keychain(
-    requests: Query<(Entity, &Scope, Option<&Failed>, &Phase), With<Desktop>>,
-    keys: Keys,
-    guard_phases: Query<&CleanupPhase, With<KeychainScope>>,
-    failures: Query<&RecoveryFailure>,
-    certificates: Query<&CertificateDirectory>,
-    receipts: Receipts,
+    requests: Query<
+        (
+            Entity,
+            &Scope,
+            Option<&Failed>,
+            &Phase,
+            Option<&GuardRef>,
+            Option<&CertificateDirectory>,
+        ),
+        With<Desktop>,
+    >,
+    guards: Query<(&CleanupPhase, Option<&RecoveryFailure>), With<KeychainScope>>,
+    paths: Query<ReplyRow<PathMetadata>, With<Received>>,
+    pending: Query<&Owner, PendingFilter>,
     flights: Query<(&Witness, &Flight)>,
     mut commands: Commands,
 ) {
-    let Receipts { paths, pending, .. } = receipts;
-    for (entity, _, failure, phase) in &requests {
+    for (entity, _, failure, phase, guard_ref, certificate) in &requests {
         if failure.is_none() && *phase != Phase::Extracted {
             continue;
         };
@@ -217,7 +222,7 @@ fn cleanup_keychain(
             continue;
         };
         if *phase == Phase::Extracted && failure.is_none() {
-            let Ok(directory) = certificates.get(entity) else {
+            let Some(directory) = certificate else {
                 continue;
             };
             let mut checked = false;
@@ -240,10 +245,10 @@ fn cleanup_keychain(
                 commands.entity(receipt).despawn();
             }
             if !checked
-                && !keys.entity(entity).is_some_and(|guard| {
-                    guard_phases
-                        .get(guard)
-                        .is_ok_and(|phase| *phase != CleanupPhase::Start)
+                && !guard_ref.is_some_and(|guard| {
+                    guards
+                        .get(guard.0)
+                        .is_ok_and(|(phase, _)| *phase != CleanupPhase::Start)
                 })
             {
                 commands.spawn(IoRequest::from((
@@ -254,15 +259,14 @@ fn cleanup_keychain(
                 continue;
             }
         }
-        let Some(guard) = keys.entity(entity) else {
+        let Some(guard) = guard_ref.map(|reference| reference.0) else {
             commands.entity(entity).insert(CleanupPhase::Done);
             continue;
         };
-        if guard_phases
-            .get(guard)
-            .is_ok_and(|phase| *phase == CleanupPhase::Done)
+        if let Ok((guard_phase, guard_failure)) = guards.get(guard)
+            && *guard_phase == CleanupPhase::Done
         {
-            if let Ok(error) = failures.get(guard) {
+            if let Some(error) = guard_failure {
                 commands
                     .entity(entity)
                     .insert(RecoveryFailure(error.0.clone()));
@@ -280,38 +284,47 @@ fn cleanup_keychain(
 }
 
 fn observe_publication(
-    mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
-    artifacts: PublicationInputs,
-    pending: Query<&super::state::Owner, super::queries::PendingFilter>,
-    desktops: Query<(), With<Desktop>>,
+    requests: Query<
+        (
+            Entity,
+            &Scope,
+            &Phase,
+            Option<&Observation>,
+            Option<&Published>,
+        ),
+        (ActiveRequest, With<Desktop>),
+    >,
+    obs_state: Query<
+        (
+            Has<Ready>,
+            Has<process_observation::Drained>,
+            Option<&process_observation::Failed>,
+        ),
+        With<process_observation::Spec>,
+    >,
+    results: Query<(Has<Ready>, Option<&publication::Failed>), With<publication::Drained>>,
+    pending: Query<&Owner, PendingFilter>,
     mut commands: Commands,
 ) {
-    let PublicationInputs {
-        observations,
-        processes,
-        publications,
-        results,
-        ..
-    } = artifacts;
-    for (entity, scope, phase) in &mut requests {
-        if *phase != Phase::Publication
-            || !desktops.contains(entity)
-            || pending.iter().any(|owner| owner.0 == entity)
-        {
+    for (entity, scope, phase, observation, published) in &requests {
+        if *phase != Phase::Publication || pending.iter().any(|owner| owner.0 == entity) {
             continue;
         };
-        if let Ok(observation) = observations.get(entity) {
-            if let Some(error) = processes.error(observation.0) {
-                commands.entity(entity).insert(Failed(error.clone()));
+        if let Some(observation) = observation {
+            let Ok((ready, drained, error)) = obs_state.get(observation.0) else {
                 continue;
             };
-            if !processes.ready(observation.0) {
+            if let Some(error) = error {
+                commands.entity(entity).insert(Failed(error.0.clone()));
+                continue;
+            };
+            if !(ready && drained) {
                 continue;
             };
         } else {
             let observation = commands
                 .spawn((
-                    crate::process_observation::Spec {
+                    process_observation::Spec {
                         context: scope.context,
                         attempt: scope.attempt,
                     },
@@ -321,7 +334,7 @@ fn observe_publication(
             commands.entity(entity).insert(Observation(observation));
             continue;
         }
-        if let Ok(publication) = publications.get(entity)
+        if let Some(publication) = published
             && let Ok((ready, failure)) = results.get(publication.0)
         {
             if let Some(failure) = failure {
@@ -334,39 +347,39 @@ fn observe_publication(
 }
 
 fn publish_desktop(
-    mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
-    artifacts: PublicationInputs,
-    receipts: Receipts,
-    loans: Query<&Lease>,
-    desktops: Query<(), With<Desktop>>,
+    requests: Query<
+        (Entity, &Scope, &Phase, &Observation, &Staging),
+        (ActiveRequest, With<Desktop>, Without<Published>),
+    >,
+    obs_ready: Query<
+        (),
+        (
+            With<process_observation::Spec>,
+            With<Ready>,
+            With<process_observation::Drained>,
+            Without<process_observation::Failed>,
+        ),
+    >,
+    obs_uses: Query<
+        (&process_observation::Owner, Option<&Name>, Option<&Cwd>),
+        Or<(
+            With<process_observation::Pid>,
+            With<process_observation::Opened>,
+        )>,
+    >,
+    contexts: Query<(&Checkout, Option<&Lease>)>,
+    entries: Query<ReplyRow<DirectoryEntries>, With<Received>>,
+    pending: Query<&Owner, PendingFilter>,
     mut commands: Commands,
 ) {
-    let PublicationInputs {
-        observations,
-        processes,
-        contexts,
-        staging,
-        publications,
-        ..
-    } = artifacts;
-    let Receipts {
-        entries, pending, ..
-    } = receipts;
-    for (entity, scope, phase) in &mut requests {
+    for (entity, scope, phase, observation, staging) in &requests {
         if *phase != Phase::Publication
-            || !desktops.contains(entity)
-            || publications.contains(entity)
             || pending.iter().any(|owner| owner.0 == entity)
+            || !obs_ready.contains(observation.0)
         {
             continue;
         }
-        let Ok(observation) = observations.get(entity) else {
-            continue;
-        };
-        if !processes.ready(observation.0) {
-            continue;
-        }
-        let (Ok(checkout), Ok(staging)) = (contexts.get(scope.context), staging.get(entity)) else {
+        let Ok((checkout, lease)) = contexts.get(scope.context) else {
             continue;
         };
         let release_dir = crate::repository::CheckoutDirectory::from((checkout, "release")).0;
@@ -379,8 +392,15 @@ fn publish_desktop(
             };
             listed = true;
             if entries.0.iter().any(|(path, _)| {
-                path.file_name()
-                    .is_some_and(|name| processes.uses(observation.0, &release_dir.join(name)))
+                path.file_name().is_some_and(|name| {
+                    let target = release_dir.join(name);
+                    let text = target.to_string_lossy();
+                    obs_uses.iter().any(|(obs_owner, command, opened)| {
+                        obs_owner.0 == observation.0
+                            && (command.is_some_and(|c| c.as_str().contains(text.as_ref()))
+                                || opened.is_some_and(|o| o.0.starts_with(&target)))
+                    })
+                })
             }) {
                 commands.entity(entity).insert(Failed(Failure::message(
                     "An artifact being replaced is running; quit that build first",
@@ -391,7 +411,7 @@ fn publish_desktop(
                 .spawn((
                     publication::Publication {
                         owner: entity,
-                        lease: loans.get(scope.context).ok().map(|lease| lease.0.clone()),
+                        lease: lease.map(|lease| lease.0.clone()),
                         context: scope.context,
                         attempt: scope.attempt,
                         staging: staging.0.clone(),

@@ -2,20 +2,24 @@ use super::Bundle;
 use super::CefVersion;
 use super::DecideStep;
 use super::Framework;
-use super::queries::Receipts;
-use super::queries::{CaptureRequest, IoRequest};
+use super::Scope;
+use super::queries::{CaptureRequest, IoRequest, PendingFilter, ReplyRow};
 use super::state::Failed;
+use super::state::Owner;
 use super::state::Phase;
 use super::state::Purpose;
 use super::state::PurposeKind;
+use super::state::Received;
 use crate::Settings;
 use crate::execution::Failure;
 use crate::repository::Checkout;
 use crate::storage_runtime::jobs::DirectoryEntries;
+use crate::storage_runtime::jobs::FileBytes;
 use crate::storage_runtime::jobs::Inspect;
 use crate::storage_runtime::jobs::PathMetadata;
 use crate::storage_runtime::jobs::ReadDirectory;
 use crate::storage_runtime::jobs::ReadFile;
+use crate::storage_runtime::jobs::ToolOutput;
 use crate::{CheckoutSettings, CheckoutSettingsItem};
 use bevy_app::App;
 use bevy_app::Update;
@@ -47,7 +51,7 @@ fn prepare_cef(
     contexts: Query<CheckoutSettings>,
     bundles: Query<&Bundle>,
     frameworks: Query<&Framework>,
-    pending: Query<&super::state::Owner, super::queries::PendingFilter>,
+    pending: Query<&Owner, PendingFilter>,
     mut commands: Commands,
 ) {
     for (entity, scope, mut phase) in &mut requests {
@@ -115,26 +119,29 @@ fn prepare_cef(
 }
 
 fn validate_cef(
-    mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
-    receipts: Receipts,
-    versions: Query<&CefVersion>,
-    bundles: Query<&Bundle>,
+    mut requests: Query<
+        (
+            Entity,
+            &Scope,
+            &mut Phase,
+            Option<&CefVersion>,
+            Option<&Bundle>,
+        ),
+        super::queries::ActiveRequest,
+    >,
+    manifests: Query<ReplyRow<FileBytes>, With<Received>>,
+    metadata: Query<ReplyRow<PathMetadata>, With<Received>>,
+    outputs: Query<ReplyRow<ToolOutput>, With<Received>>,
+    pending: Query<&Owner, PendingFilter>,
     mut commands: Commands,
 ) {
-    let Receipts {
-        files: manifests,
-        paths: metadata,
-        outputs,
-        pending,
-        ..
-    } = receipts;
-    for (entity, _, mut phase) in &mut requests {
+    for (entity, _, mut phase, version, bundle) in &mut requests {
         if !matches!(*phase, Phase::ValidateSource | Phase::ValidateEmbedded)
             || pending.iter().any(|owner| owner.0 == entity)
         {
             continue;
         };
-        let mut expected = versions.get(entity).ok().map(|version| version.0.clone());
+        let mut expected = version.map(|version| version.0.clone());
         if *phase == Phase::ValidateSource {
             for (receipt, owner, purpose, bytes) in &manifests {
                 if owner.0 != entity
@@ -201,7 +208,7 @@ fn validate_cef(
         if *phase == Phase::ValidateSource {
             *phase = Phase::InjectWeb;
         } else {
-            let Ok(bundle) = bundles.get(entity) else {
+            let Some(bundle) = bundle else {
                 continue;
             };
             commands.spawn(IoRequest::from((
@@ -222,7 +229,7 @@ fn inject_web(
     mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
     contexts: Query<CheckoutSettings>,
     bundles: Query<&Bundle>,
-    pending: Query<&super::state::Owner, super::queries::PendingFilter>,
+    pending: Query<&Owner, PendingFilter>,
     mut commands: Commands,
 ) {
     for (entity, scope, mut phase) in &mut requests {
@@ -252,7 +259,7 @@ fn bundle_cef(
     contexts: Query<CheckoutSettings>,
     bundles: Query<&Bundle>,
     frameworks: Query<&Framework>,
-    pending: Query<&super::state::Owner, super::queries::PendingFilter>,
+    pending: Query<&Owner, PendingFilter>,
     mut commands: Commands,
 ) {
     for (entity, scope, mut phase) in &mut requests {
@@ -323,8 +330,8 @@ fn collect_cef(
     contexts: Query<CheckoutSettings>,
     bundles: Query<&Bundle>,
     frameworks: Query<&Framework>,
-    metadata: Query<super::queries::ReplyRow<PathMetadata>, With<super::state::Received>>,
-    pending: Query<&super::state::Owner, super::queries::PendingFilter>,
+    metadata: Query<ReplyRow<PathMetadata>, With<Received>>,
+    pending: Query<&Owner, PendingFilter>,
     mut commands: Commands,
 ) {
     for (entity, scope, mut phase) in &mut requests {
@@ -453,8 +460,8 @@ fn trim_cef(
     mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
     contexts: Query<CheckoutSettings>,
     bundles: Query<&Bundle>,
-    entries: Query<super::queries::ReplyRow<DirectoryEntries>, With<super::state::Received>>,
-    pending: Query<&super::state::Owner, super::queries::PendingFilter>,
+    entries: Query<ReplyRow<DirectoryEntries>, With<Received>>,
+    pending: Query<&Owner, PendingFilter>,
     mut commands: Commands,
 ) {
     for (entity, scope, mut phase) in &mut requests {

@@ -28,16 +28,16 @@ pub(super) enum Phase {
 pub(crate) struct Drained;
 
 #[derive(Component)]
-pub(super) struct Failed(pub(super) Failure);
+pub(crate) struct Failed(pub(crate) Failure);
 
 #[derive(Component)]
-pub(super) struct Owner(pub(super) Entity);
+pub(crate) struct Owner(pub(crate) Entity);
 
 #[derive(Component)]
-pub(super) struct Pid(pub(super) u32);
+pub(crate) struct Pid(pub(super) u32);
 
 #[derive(Component)]
-pub(super) struct Opened;
+pub(crate) struct Opened;
 
 #[derive(Component)]
 pub(super) struct User(pub(super) String);

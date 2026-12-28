@@ -1,6 +1,6 @@
 use super::DecideStep;
 use super::Failed;
-use super::IoWriter;
+use super::IoRequest;
 use super::queries::Facts;
 use super::queries::Layout;
 use super::requests::BundlePhase;
@@ -49,7 +49,7 @@ fn bundle_start(
     >,
     facts: Facts,
     wake: Res<JobWake>,
-    mut io: IoWriter,
+    mut commands: Commands,
 ) {
     for (entity, _, checkout, settings, mut phase, mut sequence) in &mut requests {
         if !matches!(*phase, BundlePhase::Start) {
@@ -63,27 +63,29 @@ fn bundle_start(
         let _product = match settings.0.product(&checkout.root) {
             Ok(product) => product,
             Err(error) => {
-                io.commands
+                commands
                     .entity(entity)
                     .insert(Failed(Failure::message(error.to_string())));
                 continue;
             }
         };
         let _debug = crate::repository::CheckoutDirectory::from((checkout, "debug")).0;
-        let mut previous = None;
 
-        io.request(
-            &mut sequence,
-            entity,
-            &mut previous,
-            ReadFile(checkout.root.join("Cargo.toml")),
-            ManifestSlot,
-            false,
+        let previous = Some(
+            commands
+                .spawn(IoRequest::from((
+                    &mut *sequence,
+                    entity,
+                    None,
+                    ReadFile(checkout.root.join("Cargo.toml")),
+                    ManifestSlot,
+                )))
+                .id(),
         );
-        io.request(
-            &mut sequence,
+        commands.spawn(IoRequest::from((
+            &mut *sequence,
             entity,
-            &mut previous,
+            previous,
             CaptureOutput::new(
                 &settings.0,
                 &checkout.root,
@@ -94,7 +96,7 @@ fn bundle_start(
             ),
             BranchSlot,
             true,
-        );
+        )));
         *phase = BundlePhase::Branch;
 
         if *phase != previous_phase {
@@ -110,7 +112,7 @@ fn bundle_branch(
     >,
     facts: Facts,
     wake: Res<JobWake>,
-    mut io: IoWriter,
+    mut commands: Commands,
 ) {
     for (entity, _, checkout, settings, mut phase, mut sequence) in &mut requests {
         if !matches!(*phase, BundlePhase::Branch) {
@@ -124,24 +126,23 @@ fn bundle_branch(
         let _product = match settings.0.product(&checkout.root) {
             Ok(product) => product,
             Err(error) => {
-                io.commands
+                commands
                     .entity(entity)
                     .insert(Failed(Failure::message(error.to_string())));
                 continue;
             }
         };
         let _debug = crate::repository::CheckoutDirectory::from((checkout, "debug")).0;
-        let mut previous = None;
 
         let Some(ToolOutput(output)) = facts.get::<_, BranchSlot>(entity) else {
             continue;
         };
         let branch = facts.text::<BranchSlot>(entity).unwrap_or_default();
         if !output.status.success() || branch.trim().is_empty() {
-            io.request(
-                &mut sequence,
+            commands.spawn(IoRequest::from((
+                &mut *sequence,
                 entity,
-                &mut previous,
+                None,
                 CaptureOutput::new(
                     &settings.0,
                     &checkout.root,
@@ -152,7 +153,7 @@ fn bundle_branch(
                 ),
                 CommitSlot,
                 true,
-            );
+            )));
         }
         *phase = BundlePhase::Plan;
 
@@ -169,7 +170,7 @@ fn bundle_plan(
     >,
     facts: Facts,
     wake: Res<JobWake>,
-    mut io: IoWriter,
+    mut commands: Commands,
 ) {
     for (entity, _, checkout, settings, mut phase, _sequence) in &mut requests {
         if !matches!(*phase, BundlePhase::Plan) {
@@ -183,7 +184,7 @@ fn bundle_plan(
         let product = match settings.0.product(&checkout.root) {
             Ok(product) => product,
             Err(error) => {
-                io.commands
+                commands
                     .entity(entity)
                     .insert(Failed(Failure::message(error.to_string())));
                 continue;
@@ -197,7 +198,7 @@ fn bundle_plan(
         let manifest: toml::Table = match manifest.parse() {
             Ok(manifest) => manifest,
             Err(error) => {
-                io.commands
+                commands
                     .entity(entity)
                     .insert(Failed(Failure::message(error.to_string())));
                 continue;
@@ -209,7 +210,7 @@ fn bundle_plan(
             .and_then(|value| value.get("version"))
             .and_then(toml::Value::as_str)
         else {
-            io.commands
+            commands
                 .entity(entity)
                 .insert(Failed(Failure::message("Missing workspace version")));
             continue;
@@ -235,8 +236,7 @@ fn bundle_plan(
         let binary = service_contents
             .join("MacOS")
             .join(product.value("VMUX_HOST_SERVICE_NAME"));
-        let draft = io
-            .commands
+        let draft = commands
             .spawn((
                 Draft,
                 Name::new(title),
@@ -250,7 +250,7 @@ fn bundle_plan(
                 ChildOf(entity),
             ))
             .id();
-        io.commands.entity(entity).insert(Destination(draft));
+        commands.entity(entity).insert(Destination(draft));
         *phase = BundlePhase::Directories;
 
         if *phase != previous_phase {
@@ -268,7 +268,7 @@ fn bundle_directories(
     destinations: Query<&Destination>,
     drafts: Query<&Layout, With<Draft>>,
     wake: Res<JobWake>,
-    mut io: IoWriter,
+    mut commands: Commands,
 ) {
     for (entity, _, checkout, settings, mut phase, mut sequence) in &mut requests {
         if !matches!(*phase, BundlePhase::Directories) {
@@ -282,7 +282,7 @@ fn bundle_directories(
         let _product = match settings.0.product(&checkout.root) {
             Ok(product) => product,
             Err(error) => {
-                io.commands
+                commands
                     .entity(entity)
                     .insert(Failed(Failure::message(error.to_string())));
                 continue;
@@ -306,26 +306,28 @@ fn bundle_directories(
             contents.join("Frameworks"),
             service_contents.join("MacOS"),
         ] {
-            io.request(
-                &mut sequence,
-                entity,
-                &mut previous,
-                CreateDirectory(directory),
-                (),
-                false,
+            previous = Some(
+                commands
+                    .spawn(IoRequest::from((
+                        &mut *sequence,
+                        entity,
+                        previous,
+                        CreateDirectory(directory),
+                        (),
+                    )))
+                    .id(),
             );
         }
-        io.request(
-            &mut sequence,
+        commands.spawn(IoRequest::from((
+            &mut *sequence,
             entity,
-            &mut previous,
+            previous,
             CopyFile(
                 checkout.root.join("packaging/macos/Info.plist"),
                 plist.clone(),
             ),
             (),
-            false,
-        );
+        )));
         *phase = BundlePhase::AppPlist;
 
         if *phase != previous_phase {
@@ -343,7 +345,7 @@ fn configure_app(
     destinations: Query<&Destination>,
     drafts: Query<(&Layout, &Name, &Version), With<Draft>>,
     wake: Res<JobWake>,
-    mut io: IoWriter,
+    mut commands: Commands,
 ) {
     for (entity, _, checkout, settings, mut phase, mut sequence) in &mut requests {
         if !matches!(*phase, BundlePhase::AppPlist) {
@@ -357,7 +359,7 @@ fn configure_app(
         let product = match settings.0.product(&checkout.root) {
             Ok(product) => product,
             Err(error) => {
-                io.commands
+                commands
                     .entity(entity)
                     .insert(Failed(Failure::message(error.to_string())));
                 continue;
@@ -376,7 +378,7 @@ fn configure_app(
         let title = match serde_json::to_string(name.as_str()) {
             Ok(title) => title,
             Err(error) => {
-                io.commands
+                commands
                     .entity(entity)
                     .insert(Failed(Failure::message(error.to_string())));
                 continue;
@@ -385,7 +387,7 @@ fn configure_app(
         let usage = match serde_json::to_string(product.value("VMUX_HOST_USAGE_DESCRIPTIONS")) {
             Ok(usage) => usage,
             Err(error) => {
-                io.commands
+                commands
                     .entity(entity)
                     .insert(Failed(Failure::message(error.to_string())));
                 continue;
@@ -404,22 +406,25 @@ fn configure_app(
             format!("Set :CFBundleVersion {version}"),
         ];
         for update in updates.drain(..) {
-            io.request(
-                &mut sequence,
-                entity,
-                &mut previous,
-                CaptureOutput::new(
-                    &settings.0,
-                    &checkout.root,
-                    settings
-                        .0
-                        .get("PLIST_BUDDY")
-                        .unwrap_or(OsStr::new("/usr/libexec/PlistBuddy"))
-                        .to_owned(),
-                    vec!["-c".into(), update.into(), plist.as_os_str().into()],
-                ),
-                (),
-                false,
+            previous = Some(
+                commands
+                    .spawn(IoRequest::from((
+                        &mut *sequence,
+                        entity,
+                        previous,
+                        CaptureOutput::new(
+                            &settings.0,
+                            &checkout.root,
+                            settings
+                                .0
+                                .get("PLIST_BUDDY")
+                                .unwrap_or(OsStr::new("/usr/libexec/PlistBuddy"))
+                                .to_owned(),
+                            vec!["-c".into(), update.into(), plist.as_os_str().into()],
+                        ),
+                        (),
+                    )))
+                    .id(),
             );
         }
         *phase = BundlePhase::Resources;

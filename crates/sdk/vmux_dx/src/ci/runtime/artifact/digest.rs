@@ -27,20 +27,6 @@ impl bevy_app::Plugin for DigestPlugin {
     }
 }
 
-#[derive(bevy_ecs::system::SystemParam)]
-struct Results<'w, 's> {
-    toolchain_slot_bytes: Query<'w, 's, ReadRow<Bytes>, ReadFilter<ToolchainSlot>>,
-    print_slot_written: Query<'w, 's, ReadRow<Written>, ReadFilter<PrintSlot>>,
-    key_facts_slot_captured_sources:
-        Query<'w, 's, ReadRow<CapturedSources>, ReadFilter<KeyFactsSlot>>,
-    key_write_slot_written: Query<'w, 's, ReadRow<Written>, ReadFilter<KeyWriteSlot>>,
-    tree_slot_captured: Query<'w, 's, ReadRow<Captured>, ReadFilter<TreeSlot>>,
-    compiler_slot_captured: Query<'w, 's, ReadRow<Captured>, ReadFilter<CompilerSlot>>,
-    files_slot_captured: Query<'w, 's, ReadRow<Captured>, ReadFilter<FilesSlot>>,
-    cargo_slot_captured: Query<'w, 's, ReadRow<Captured>, ReadFilter<CargoSlot>>,
-    graph_slot_captured: Query<'w, 's, ReadRow<Captured>, ReadFilter<GraphSlot>>,
-}
-
 #[derive(Component, Default, Clone, Copy, PartialEq, Eq)]
 pub(super) enum KeyPhase {
     #[default]
@@ -140,11 +126,13 @@ fn key_capture(
         ActiveRoot,
     >,
     mut commands: Commands,
-    results: Results,
+    compiler_slot_captured: Query<'_, '_, ReadRow<Captured>, ReadFilter<CompilerSlot>>,
+    files_slot_captured: Query<'_, '_, ReadRow<Captured>, ReadFilter<FilesSlot>>,
+    graph_slot_captured: Query<'_, '_, ReadRow<Captured>, ReadFilter<GraphSlot>>,
 ) {
     for (entity, context, settings, mut phase, mut sequence) in &mut requests {
         if *phase == KeyPhase::Compiler {
-            let Some(compiler) = LatestRead::from((&results.compiler_slot_captured, entity))
+            let Some(compiler) = LatestRead::from((&compiler_slot_captured, entity))
                 .0
                 .map(|c| CapturedText::try_from(c).map(|text| text.0))
             else {
@@ -207,10 +195,10 @@ fn key_capture(
         if *phase != KeyPhase::Probes {
             continue;
         }
-        let Some(listed) = LatestRead::from((&results.files_slot_captured, entity)).0 else {
+        let Some(listed) = LatestRead::from((&files_slot_captured, entity)).0 else {
             continue;
         };
-        let Some(graph) = LatestRead::from((&results.graph_slot_captured, entity)).0 else {
+        let Some(graph) = LatestRead::from((&graph_slot_captured, entity)).0 else {
             continue;
         };
         let listed = CapturedText::try_from(listed).map(|text| text.0);
@@ -257,41 +245,50 @@ fn key_encode(
         ActiveRoot,
     >,
     mut commands: Commands,
-    results: Results,
+    key_facts_slot_captured_sources: Query<
+        '_,
+        '_,
+        ReadRow<CapturedSources>,
+        ReadFilter<KeyFactsSlot>,
+    >,
+    compiler_slot_captured: Query<'_, '_, ReadRow<Captured>, ReadFilter<CompilerSlot>>,
+    cargo_slot_captured: Query<'_, '_, ReadRow<Captured>, ReadFilter<CargoSlot>>,
+    graph_slot_captured: Query<'_, '_, ReadRow<Captured>, ReadFilter<GraphSlot>>,
+    tree_slot_captured: Query<'_, '_, ReadRow<Captured>, ReadFilter<TreeSlot>>,
+    toolchain_slot_bytes: Query<'_, '_, ReadRow<Bytes>, ReadFilter<ToolchainSlot>>,
 ) {
     for (entity, context, settings, mut key, mut phase, mut sequence) in &mut requests {
         if *phase != KeyPhase::Capture {
             continue;
         }
-        let Some(facts) = LatestRead::from((&results.key_facts_slot_captured_sources, entity)).0
-        else {
+        let Some(facts) = LatestRead::from((&key_facts_slot_captured_sources, entity)).0 else {
             continue;
         };
-        let Some(compiler) = LatestRead::from((&results.compiler_slot_captured, entity))
+        let Some(compiler) = LatestRead::from((&compiler_slot_captured, entity))
             .0
             .map(|c| CapturedText::try_from(c).map(|text| text.0))
         else {
             continue;
         };
-        let Some(cargo) = LatestRead::from((&results.cargo_slot_captured, entity))
+        let Some(cargo) = LatestRead::from((&cargo_slot_captured, entity))
             .0
             .map(|c| CapturedText::try_from(c).map(|text| text.0))
         else {
             continue;
         };
-        let Some(graph) = LatestRead::from((&results.graph_slot_captured, entity))
+        let Some(graph) = LatestRead::from((&graph_slot_captured, entity))
             .0
             .map(|c| CapturedText::try_from(c).map(|text| text.0))
         else {
             continue;
         };
-        let Some(tree) = LatestRead::from((&results.tree_slot_captured, entity))
+        let Some(tree) = LatestRead::from((&tree_slot_captured, entity))
             .0
             .map(|c| CapturedText::try_from(c).map(|text| text.0))
         else {
             continue;
         };
-        let Some(toolchain) = LatestRead::from((&results.toolchain_slot_bytes, entity)).0 else {
+        let Some(toolchain) = LatestRead::from((&toolchain_slot_bytes, entity)).0 else {
             continue;
         };
         let current =
@@ -354,16 +351,15 @@ fn key_encode(
 fn key_finish(
     mut requests: Query<'_, '_, (Entity, &'static mut KeyPhase), (ActiveRoot, With<Key>)>,
     mut commands: Commands,
-    results: Results,
+    key_write_slot_written: Query<'_, '_, ReadRow<Written>, ReadFilter<KeyWriteSlot>>,
+    print_slot_written: Query<'_, '_, ReadRow<Written>, ReadFilter<PrintSlot>>,
 ) {
     for (entity, mut phase) in &mut requests {
         if *phase == KeyPhase::Publish
-            && LatestRead::from((&results.key_write_slot_written, entity))
+            && LatestRead::from((&key_write_slot_written, entity))
                 .0
                 .is_some()
-            && LatestRead::from((&results.print_slot_written, entity))
-                .0
-                .is_some()
+            && LatestRead::from((&print_slot_written, entity)).0.is_some()
         {
             *phase = KeyPhase::Done;
             commands.entity(entity).insert(Completed(Ok(0)));

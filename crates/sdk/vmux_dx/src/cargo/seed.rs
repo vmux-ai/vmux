@@ -14,7 +14,7 @@ use crate::debug::jobs::{
     CaptureOutput, CreateDirectory, DirectoryEntries, HashInput, InspectPath, PathMetadata,
     ReadDirectory, RemoveDirectory, RenamePath, WriteFile,
 };
-use crate::debug::{Complete, Facts, Failed, Io, IoWriter};
+use crate::debug::{Complete, Facts, Failed, Io, IoRequest};
 use crate::execution::Failure;
 
 pub(super) struct SeedPlugin;
@@ -40,7 +40,7 @@ fn scan(
     >,
     readbacks: Query<(&DirectoryEntries, &ForDirectory, &OperationState), With<Slot>>,
     facts: Facts,
-    mut io: IoWriter,
+    mut commands: Commands,
     wake: Res<JobWake>,
 ) {
     for (entity, _, _, _, mut phase, mut sequence) in &mut requests {
@@ -55,15 +55,18 @@ fn scan(
             }
             remaining = true;
             if !listed {
-                io.request(
-                    &mut sequence,
-                    entity,
-                    &mut previous,
-                    ReadDirectory(path.0.clone()),
-                    (Slot, ForDirectory(directory)),
-                    false,
+                previous = Some(
+                    commands
+                        .spawn(IoRequest::from((
+                            &mut *sequence,
+                            entity,
+                            previous,
+                            ReadDirectory(path.0.clone()),
+                            (Slot, ForDirectory(directory)),
+                        )))
+                        .id(),
                 );
-                io.commands.entity(directory).insert(Listed);
+                commands.entity(directory).insert(Listed);
                 wake.0.wake_by_ref();
                 continue;
             }
@@ -91,7 +94,7 @@ fn scan(
                     continue;
                 }
                 if metadata.is_dir() {
-                    io.commands.spawn((
+                    commands.spawn((
                         Name::new(path.display().to_string()),
                         Cwd(path.clone()),
                         Directory,
@@ -111,7 +114,7 @@ fn scan(
                             Some("config" | "config.toml")
                         ))
                 {
-                    io.commands.spawn((
+                    commands.spawn((
                         Name::new(path.display().to_string()),
                         Cwd(path.clone()),
                         Input,
@@ -119,7 +122,7 @@ fn scan(
                     ));
                 }
             }
-            io.commands.entity(directory).insert(Scanned);
+            commands.entity(directory).insert(Scanned);
             wake.0.wake_by_ref();
         }
         if !remaining {
@@ -129,33 +132,39 @@ fn scan(
     }
 }
 
-fn versions(mut requests: Query<RequestRow, RequestFilter>, mut io: IoWriter, wake: Res<JobWake>) {
+fn versions(
+    mut requests: Query<RequestRow, RequestFilter>,
+    mut commands: Commands,
+    wake: Res<JobWake>,
+) {
     for (entity, _, checkout, settings, mut phase, mut sequence) in &mut requests {
         if *phase != Phase::Versions {
             continue;
         }
-        let mut previous = None;
-        io.request(
-            &mut sequence,
-            entity,
-            &mut previous,
-            CaptureOutput::new(
-                &settings.0,
-                &checkout.root,
-                settings
-                    .0
-                    .get("CARGO_BIN")
-                    .unwrap_or(OsStr::new("cargo"))
-                    .to_owned(),
-                vec!["-V".into()],
-            ),
-            (Slot, CargoVersionSlot),
-            false,
+        let previous = Some(
+            commands
+                .spawn(IoRequest::from((
+                    &mut *sequence,
+                    entity,
+                    None,
+                    CaptureOutput::new(
+                        &settings.0,
+                        &checkout.root,
+                        settings
+                            .0
+                            .get("CARGO_BIN")
+                            .unwrap_or(OsStr::new("cargo"))
+                            .to_owned(),
+                        vec!["-V".into()],
+                    ),
+                    (Slot, CargoVersionSlot),
+                )))
+                .id(),
         );
-        io.request(
-            &mut sequence,
+        commands.spawn(IoRequest::from((
+            &mut *sequence,
             entity,
-            &mut previous,
+            previous,
             CaptureOutput::new(
                 &settings.0,
                 &checkout.root,
@@ -167,8 +176,7 @@ fn versions(mut requests: Query<RequestRow, RequestFilter>, mut io: IoWriter, wa
                 vec!["-vV".into()],
             ),
             (Slot, RustcVersionSlot),
-            false,
-        );
+        )));
         *phase = Phase::Hashes;
         wake.0.wake_by_ref();
     }
@@ -179,7 +187,7 @@ fn hashes(
     files: Query<(&Cwd, &ChildOf), With<Input>>,
     facts: Facts,
     outputs: Query<OutputRow, OutputFilter>,
-    mut io: IoWriter,
+    mut commands: Commands,
     wake: Res<JobWake>,
 ) {
     for (entity, _, checkout, settings, mut phase, mut sequence) in &mut requests {
@@ -230,29 +238,27 @@ fn hashes(
             arguments.push(path.into_os_string());
         }
         if arguments.len() == 1 {
-            io.request(
-                &mut sequence,
+            commands.spawn(IoRequest::from((
+                &mut *sequence,
                 entity,
-                &mut None,
+                None,
                 HashInput {
                     environment: settings.0.clone(),
                     cwd: checkout.root.clone(),
                     bytes: bytes.into_bytes(),
                 },
                 (Slot, KeySlot),
-                false,
-            );
+            )));
             *phase = Phase::Inspect;
         } else {
-            io.commands.entity(entity).insert(Bytes(bytes.into_bytes()));
-            io.request(
-                &mut sequence,
+            commands.entity(entity).insert(Bytes(bytes.into_bytes()));
+            commands.spawn(IoRequest::from((
+                &mut *sequence,
                 entity,
-                &mut None,
+                None,
                 CaptureOutput::new(&settings.0, &checkout.root, "git".into(), arguments),
                 (Slot, HashesSlot),
-                false,
-            );
+            )));
             *phase = Phase::Key;
         }
         wake.0.wake_by_ref();
@@ -264,7 +270,7 @@ fn key(
     inputs: Query<&Bytes>,
     facts: Facts,
     outputs: Query<OutputRow, OutputFilter>,
-    mut io: IoWriter,
+    mut commands: Commands,
     wake: Res<JobWake>,
 ) {
     for (entity, _, checkout, settings, mut phase, mut sequence) in &mut requests {
@@ -279,18 +285,17 @@ fn key(
         };
         let mut bytes = input.0.clone();
         bytes.extend_from_slice(hashes.as_bytes());
-        io.request(
-            &mut sequence,
+        commands.spawn(IoRequest::from((
+            &mut *sequence,
             entity,
-            &mut None,
+            None,
             HashInput {
                 environment: settings.0.clone(),
                 cwd: checkout.root.clone(),
                 bytes,
             },
             (Slot, KeySlot),
-            false,
-        );
+        )));
         *phase = Phase::Inspect;
         wake.0.wake_by_ref();
     }
@@ -300,7 +305,7 @@ fn inspect(
     mut requests: Query<RequestRow, RequestFilter>,
     facts: Facts,
     outputs: Query<OutputRow, OutputFilter>,
-    mut io: IoWriter,
+    mut commands: Commands,
     wake: Res<JobWake>,
 ) {
     for (entity, _, checkout, _, mut phase, mut sequence) in &mut requests {
@@ -312,19 +317,18 @@ fn inspect(
         };
         let key = key.trim();
         if !matches!(key.len(), 40 | 64) || !key.bytes().all(|byte| byte.is_ascii_hexdigit()) {
-            io.commands
+            commands
                 .entity(entity)
                 .insert(Failed(Failure::message("Git returned an invalid seed key")));
             continue;
         }
-        io.request(
-            &mut sequence,
+        commands.spawn(IoRequest::from((
+            &mut *sequence,
             entity,
-            &mut None,
+            None,
             InspectPath(checkout.target.join(".vmux-seed")),
             (Slot, MarkerSlot),
-            false,
-        );
+        )));
         *phase = Phase::Record;
         wake.0.wake_by_ref();
     }
@@ -338,7 +342,7 @@ fn record(
         (With<Io>, With<Slot>, With<MarkerSlot>),
     >,
     outputs: Query<OutputRow, OutputFilter>,
-    mut io: IoWriter,
+    mut commands: Commands,
     wake: Res<JobWake>,
 ) {
     for (entity, _, checkout, _, mut phase, mut sequence) in &mut requests {
@@ -356,7 +360,7 @@ fn record(
             continue;
         };
         if metadata.as_ref().is_some_and(|metadata| !metadata.is_dir()) {
-            io.commands
+            commands
                 .entity(entity)
                 .insert(Failed(Failure::message("Seed marker must be a directory")));
             continue;
@@ -368,48 +372,56 @@ fn record(
         let staging = marker.join(format!(".pending-{}", entity.to_bits()));
         let mut previous = None;
         if metadata.is_some() {
-            io.request(
-                &mut sequence,
-                entity,
-                &mut previous,
-                RemoveDirectory(marker.clone()),
-                (),
-                false,
+            previous = Some(
+                commands
+                    .spawn(IoRequest::from((
+                        &mut *sequence,
+                        entity,
+                        previous,
+                        RemoveDirectory(marker.clone()),
+                        (),
+                    )))
+                    .id(),
             );
         }
-        io.request(
-            &mut sequence,
-            entity,
-            &mut previous,
-            CreateDirectory(marker.clone()),
-            (),
-            false,
+        previous = Some(
+            commands
+                .spawn(IoRequest::from((
+                    &mut *sequence,
+                    entity,
+                    previous,
+                    CreateDirectory(marker.clone()),
+                    (),
+                )))
+                .id(),
         );
-        io.request(
-            &mut sequence,
-            entity,
-            &mut previous,
-            WriteFile(staging.clone(), Vec::new()),
-            (),
-            false,
+        previous = Some(
+            commands
+                .spawn(IoRequest::from((
+                    &mut *sequence,
+                    entity,
+                    previous,
+                    WriteFile(staging.clone(), Vec::new()),
+                    (),
+                )))
+                .id(),
         );
-        io.request(
-            &mut sequence,
+        commands.spawn(IoRequest::from((
+            &mut *sequence,
             entity,
-            &mut previous,
+            previous,
             RenamePath(staging, marker.join(key.trim())),
             (),
-            false,
-        );
+        )));
         *phase = Phase::Done;
         wake.0.wake_by_ref();
     }
 }
 
-fn finish(mut requests: Query<RequestRow, RequestFilter>, facts: Facts, mut io: IoWriter) {
+fn finish(mut requests: Query<RequestRow, RequestFilter>, facts: Facts, mut commands: Commands) {
     for (entity, _, _, _, phase, _) in &mut requests {
         if *phase == Phase::Done && !facts.pending(entity) {
-            io.commands.entity(entity).insert(Complete);
+            commands.entity(entity).insert(Complete);
         }
     }
 }

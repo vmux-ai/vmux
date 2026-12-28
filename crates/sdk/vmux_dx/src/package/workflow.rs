@@ -8,14 +8,12 @@ use std::sync::atomic::AtomicBool;
 
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 use vmux_ecs::{CreatedAt, JobWake, OperationState};
 use vmux_job::{
     BlockingSubmit, BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskRunning, CancelToken,
     JobSet, Lane,
 };
 
-use crate::PendingDrain;
 use crate::debug::jobs::{Flight, Guard};
 use crate::execution::Failure;
 use crate::package::storage::Payload;
@@ -27,7 +25,7 @@ use crate::storage_runtime::jobs::{
 };
 use crate::temporary::Temporary;
 use crate::tooling::jobs::CreateDirectory;
-use queries::Loans;
+use crate::{Lease, PendingDrain};
 use state::{AcceptedIo, Failed, Io, Optional, Owner, Received, Submitted};
 
 pub(crate) use model::{Before, Binaries, Desktop, Requested, Verify, Web};
@@ -182,27 +180,6 @@ pub(super) enum Stage {
     Finish,
 }
 
-#[derive(SystemParam)]
-struct Keys<'w, 's> {
-    references: Query<'w, 's, &'static GuardRef>,
-    directories: Query<'w, 's, &'static SigningDirectory>,
-    keychains: Query<'w, 's, &'static Keychain>,
-}
-
-impl Keys<'_, '_> {
-    fn entity(&self, owner: Entity) -> Option<Entity> {
-        self.references.get(owner).ok().map(|reference| reference.0)
-    }
-
-    fn directory(&self, owner: Entity) -> Option<&SigningDirectory> {
-        self.directories.get(self.entity(owner)?).ok()
-    }
-
-    fn keychain(&self, owner: Entity) -> Option<&Keychain> {
-        self.keychains.get(self.entity(owner)?).ok()
-    }
-}
-
 #[derive(Component)]
 pub(super) struct CefVersion(pub(super) String);
 
@@ -301,9 +278,17 @@ fn submit<J, V>(
             Without<BlockingTaskRunning<Outcome<J, V>>>,
         ),
     >,
-    loans: Loans,
-    scopes: Query<&Scope>,
-    failures: Query<(), With<Failed>>,
+    scopes: Query<
+        (
+            &Scope,
+            Option<&Staging>,
+            Option<&GuardRef>,
+            Option<&CertificateDirectory>,
+        ),
+        Without<Failed>,
+    >,
+    directories: Query<&SigningDirectory>,
+    loans: Query<&Lease>,
     wake: Res<JobWake>,
     mut submit: BlockingSubmit,
     mut commands: Commands,
@@ -312,29 +297,19 @@ fn submit<J, V>(
     V: Send + Sync + 'static,
     Payload<V>: TryFrom<(J, CancelToken), Error = Failure>,
 {
-    let Loans {
-        staging,
-        keys,
-        certificates,
-        targets: loans,
-        ..
-    } = loans;
     for (entity, owner, parent, job) in &pending {
-        let Ok(scope) = scopes.get(owner.0) else {
-            continue;
-        };
-        if failures.contains(owner.0) {
+        let Ok((scope, staging, guard_ref, certificate)) = scopes.get(owner.0) else {
             continue;
         };
         let loan = loans.get(scope.context).ok().map(|lease| lease.0.clone());
         let mut temporary = Vec::new();
-        if let Ok(value) = staging.get(owner.0) {
+        if let Some(value) = staging {
             temporary.push(value.0.clone());
         }
-        if let Some(value) = keys.directory(owner.0) {
+        if let Some(value) = guard_ref.and_then(|reference| directories.get(reference.0).ok()) {
             temporary.push(value.0.clone());
         }
-        if let Ok(value) = certificates.get(owner.0) {
+        if let Some(value) = certificate {
             temporary.push(value.0.clone());
         }
         let complete = Arc::new(AtomicBool::new(false));

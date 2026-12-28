@@ -1,12 +1,10 @@
-use std::path::Path;
 use std::process::Output;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
 use bevy_app::{App, PreUpdate, Update};
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
-use vmux_ecs::{Cwd, JobWake, OperationBundle, OperationState, Ready};
+use vmux_ecs::{JobWake, OperationBundle, OperationState, Ready};
 use vmux_job::JobSet;
 use vmux_job::{BlockingSubmit, BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskRunning, Lane};
 
@@ -16,12 +14,9 @@ use crate::platform::SignalPending;
 use crate::storage_runtime::jobs::{Capture, Payload, ToolOutput};
 use crate::{Attempt, Lease};
 
-pub(crate) use state::Drained;
 pub use state::Spec;
-use state::{
-    Failed, Opened, Owner, Phase, Pid, Read, ReadOutcome, Received, Submitted, SubmittedParent,
-    User,
-};
+pub(crate) use state::{Drained, Failed, Opened, Owner, Pid};
+use state::{Phase, Read, ReadOutcome, Received, Submitted, SubmittedParent, User};
 
 mod observe;
 mod state;
@@ -61,44 +56,6 @@ pub(super) enum Step {
     Prepare,
     Observe,
     Finalize,
-}
-
-#[derive(SystemParam)]
-pub struct Facts<'w, 's> {
-    ready: Query<'w, 's, (), (With<Spec>, With<Ready>, With<Drained>, Without<Failed>)>,
-    errors: Query<'w, 's, &'static Failed>,
-    drained: Query<'w, 's, (), With<Drained>>,
-    commands: Query<'w, 's, (&'static Owner, &'static Name), With<Pid>>,
-    paths: Query<'w, 's, (&'static Owner, &'static Cwd), With<Opened>>,
-}
-
-impl Facts<'_, '_> {
-    pub fn ready(&self, entity: Entity) -> bool {
-        self.ready.contains(entity)
-    }
-
-    pub fn error(&self, entity: Entity) -> Option<&Failure> {
-        self.errors.get(entity).ok().map(|error| &error.0)
-    }
-
-    pub fn drained(&self, entity: Entity) -> bool {
-        self.drained.contains(entity)
-    }
-
-    pub fn uses(&self, entity: Entity, path: &Path) -> bool {
-        let text = path.to_string_lossy();
-        for (owner, command) in &self.commands {
-            if owner.0 == entity && command.as_str().contains(text.as_ref()) {
-                return true;
-            }
-        }
-        for (owner, opened) in &self.paths {
-            if owner.0 == entity && opened.0.starts_with(path) {
-                return true;
-            }
-        }
-        false
-    }
 }
 
 fn initialize(

@@ -1,7 +1,7 @@
 use super::Complete;
 use super::DecideStep;
 use super::Failed;
-use super::IoWriter;
+use super::IoRequest;
 use super::queries::Facts;
 use super::requests::Compile;
 use super::requests::CompilePhase;
@@ -49,20 +49,19 @@ fn stop(
     >,
     facts: Facts,
     wake: Res<JobWake>,
-    mut io: IoWriter,
+    mut commands: Commands,
 ) {
     for (entity, _, checkout, settings, mut phase, mut sequence) in &mut requests {
         if facts.pending(entity) {
             continue;
         }
         let previous_phase = *phase;
-        let mut previous = None;
         match *phase {
             StopPhase::Start => {
-                io.request(
-                    &mut sequence,
+                commands.spawn(IoRequest::from((
+                    &mut *sequence,
                     entity,
-                    &mut previous,
+                    None,
                     CaptureOutput::new(
                         &settings.0,
                         &checkout.root,
@@ -74,8 +73,7 @@ fn stop(
                         ["--print", "target-libdir"].map(OsString::from).into(),
                     ),
                     StdlibSlot,
-                    false,
-                );
+                )));
                 *phase = StopPhase::Execute;
             }
             StopPhase::Execute => {
@@ -98,10 +96,10 @@ fn stop(
                             .to_string_lossy()
                     ),
                 );
-                io.request(
-                    &mut sequence,
+                commands.spawn(IoRequest::from((
+                    &mut *sequence,
                     entity,
-                    &mut previous,
+                    None,
                     RunProcess::new(
                         &environment,
                         &checkout.root,
@@ -109,12 +107,11 @@ fn stop(
                         ["service", "stop"].map(OsString::from).into(),
                     ),
                     (),
-                    false,
-                );
+                )));
                 *phase = StopPhase::Done;
             }
             StopPhase::Done => {
-                io.commands.entity(entity).insert(Complete);
+                commands.entity(entity).insert(Complete);
             }
         }
 
@@ -131,7 +128,7 @@ fn compile(
     >,
     facts: Facts,
     wake: Res<JobWake>,
-    mut io: IoWriter,
+    mut commands: Commands,
 ) {
     for (entity, request, checkout, settings, mut phase, mut sequence) in &mut requests {
         let Compile {
@@ -143,7 +140,6 @@ fn compile(
             continue;
         }
         let previous_phase = *phase;
-        let mut previous = None;
 
         if *phase == CompilePhase::Start {
             let mut environment = settings.0.clone();
@@ -162,17 +158,16 @@ fn compile(
                 "--target-dir".into(),
                 checkout.target.as_os_str().into(),
             ];
-            io.request(
-                &mut sequence,
+            commands.spawn(IoRequest::from((
+                &mut *sequence,
                 entity,
-                &mut previous,
+                None,
                 RunProcess::new(&environment, &checkout.root, "cargo".into(), arguments),
                 (),
-                false,
-            );
+            )));
             *phase = CompilePhase::Done;
         } else {
-            io.commands.entity(entity).insert(Complete);
+            commands.entity(entity).insert(Complete);
         }
 
         if *phase != previous_phase {
@@ -185,7 +180,7 @@ fn snapshot(
     mut requests: Query<super::queries::SnapshotRequestRow, super::queries::ActiveRequest>,
     facts: Facts,
     wake: Res<JobWake>,
-    mut io: IoWriter,
+    mut commands: Commands,
 ) {
     for (entity, request, checkout, mut phase, mut sequence) in &mut requests {
         let Snapshot { binary } = request;
@@ -193,39 +188,36 @@ fn snapshot(
             continue;
         }
         let previous_phase = *phase;
-        let mut previous = None;
 
         let source = crate::repository::CheckoutDirectory::from((checkout, "debug"))
             .0
             .join(binary);
         match *phase {
             SnapshotPhase::Start => {
-                io.request(
-                    &mut sequence,
+                commands.spawn(IoRequest::from((
+                    &mut *sequence,
                     entity,
-                    &mut previous,
+                    None,
                     InspectPath(source),
                     PathSlot,
-                    false,
-                );
+                )));
                 *phase = SnapshotPhase::Inspect;
             }
             SnapshotPhase::Inspect => {
                 let valid = matches!(facts.get::<_, PathSlot>(entity), Some(PathMetadata(Some(metadata))) if metadata.is_file() && metadata.len() <= 64 * 1024 * 1024 && crate::platform::ExecutableFile::from(metadata).0);
                 if !valid {
-                    io.commands.entity(entity).insert(Failed(Failure::message(
+                    commands.entity(entity).insert(Failed(Failure::message(
                         "Workspace provider build produced no bounded executable",
                     )));
                     continue;
                 }
-                io.request(
-                    &mut sequence,
+                commands.spawn(IoRequest::from((
+                    &mut *sequence,
                     entity,
-                    &mut previous,
+                    None,
                     CreateTemporary,
                     TemporarySlot,
-                    false,
-                );
+                )));
                 *phase = SnapshotPhase::Copy;
             }
             SnapshotPhase::Copy => {
@@ -233,28 +225,30 @@ fn snapshot(
                     continue;
                 };
                 let path = temporary.path().join("provider");
-                io.request(
-                    &mut sequence,
-                    entity,
-                    &mut previous,
-                    CloneExecutable(source, path.clone()),
-                    (),
-                    false,
+                let previous = Some(
+                    commands
+                        .spawn(IoRequest::from((
+                            &mut *sequence,
+                            entity,
+                            None,
+                            CloneExecutable(source, path.clone()),
+                            (),
+                        )))
+                        .id(),
                 );
-                io.request(
-                    &mut sequence,
+                commands.spawn(IoRequest::from((
+                    &mut *sequence,
                     entity,
-                    &mut previous,
+                    previous,
                     InspectPath(path),
                     PathSlot,
-                    false,
-                );
+                )));
                 *phase = SnapshotPhase::Check;
             }
             SnapshotPhase::Check => {
                 let valid = matches!(facts.get::<_, PathSlot>(entity), Some(PathMetadata(Some(metadata))) if metadata.is_file() && metadata.len() <= 64 * 1024 * 1024 && crate::platform::ExecutableFile::from(metadata).0);
                 if !valid {
-                    io.commands.entity(entity).insert(Failed(Failure::message(
+                    commands.entity(entity).insert(Failed(Failure::message(
                         "Workspace executable snapshot is incomplete",
                     )));
                     continue;
@@ -266,7 +260,7 @@ fn snapshot(
                     temporary.path().join("provider"),
                     temporary.clone(),
                 );
-                io.commands.entity(entity).insert((Complete, executable));
+                commands.entity(entity).insert((Complete, executable));
             }
         }
 
@@ -283,7 +277,7 @@ fn invoke(
     >,
     facts: Facts,
     wake: Res<JobWake>,
-    mut io: IoWriter,
+    mut commands: Commands,
 ) {
     for (entity, request, checkout, settings, mut phase, mut sequence) in &mut requests {
         let Invoke { arguments } = request;
@@ -291,21 +285,20 @@ fn invoke(
             continue;
         }
         let previous_phase = *phase;
-        let mut previous = None;
 
         if *phase == InvokePhase::Start {
             let Some(program) = settings.0.get("VMUX_DX_PROVIDER_EXECUTABLE") else {
-                io.commands.entity(entity).insert(Failed(Failure::message(
+                commands.entity(entity).insert(Failed(Failure::message(
                     "Workspace executable snapshot is missing",
                 )));
                 continue;
             };
             let mut environment = settings.0.clone();
             environment.set("VMUX_DX_PROVIDER_CHILD", "1");
-            io.request(
-                &mut sequence,
+            commands.spawn(IoRequest::from((
+                &mut *sequence,
                 entity,
-                &mut previous,
+                None,
                 RunProcess::new(
                     &environment,
                     &checkout.root,
@@ -313,11 +306,10 @@ fn invoke(
                     arguments.clone(),
                 ),
                 (),
-                false,
-            );
+            )));
             *phase = InvokePhase::Done;
         } else {
-            io.commands.entity(entity).insert(Complete);
+            commands.entity(entity).insert(Complete);
         }
 
         if *phase != previous_phase {

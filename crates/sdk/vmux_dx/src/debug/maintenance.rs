@@ -1,7 +1,7 @@
 use super::Complete;
 use super::DecideStep;
 use super::Failed;
-use super::IoWriter;
+use super::IoRequest;
 use super::Owner;
 use super::Root;
 use super::Sequence;
@@ -53,28 +53,26 @@ fn capacity(
     >,
     facts: Facts,
     targets: Query<&Target>,
-    mut io: IoWriter,
+    mut commands: Commands,
 ) {
     for (entity, request, checkout, settings, mut phase, mut sequence) in &mut requests {
         let Capacity { minimum } = request;
         if facts.pending(entity) {
             continue;
         }
-        let mut previous = None;
         match *phase {
             CapacityPhase::Start => {
-                io.commands
+                commands
                     .entity(entity)
                     .insert(Target(checkout.target.clone()));
                 *phase = CapacityPhase::Inspect;
-                io.request(
-                    &mut sequence,
+                commands.spawn(IoRequest::from((
+                    &mut *sequence,
                     entity,
-                    &mut previous,
+                    None,
                     InspectPath(checkout.target.clone()),
                     PathSlot,
-                    false,
-                );
+                )));
             }
             CapacityPhase::Inspect => {
                 let Some(PathMetadata(metadata)) = facts.get::<_, PathSlot>(entity) else {
@@ -85,10 +83,10 @@ fn capacity(
                 };
                 if metadata.is_some() {
                     *phase = CapacityPhase::Read;
-                    io.request(
-                        &mut sequence,
+                    commands.spawn(IoRequest::from((
+                        &mut *sequence,
                         entity,
-                        &mut previous,
+                        None,
                         CaptureOutput::new(
                             &settings.0,
                             &checkout.root,
@@ -96,21 +94,19 @@ fn capacity(
                             vec!["-Pk".into(), target.0.clone().into_os_string()],
                         ),
                         CapacitySlot,
-                        false,
-                    );
+                    )));
                 } else if let Some(parent) = target.0.parent() {
                     let parent = parent.to_owned();
-                    io.commands.entity(entity).insert(Target(parent.clone()));
-                    io.request(
-                        &mut sequence,
+                    commands.entity(entity).insert(Target(parent.clone()));
+                    commands.spawn(IoRequest::from((
+                        &mut *sequence,
                         entity,
-                        &mut previous,
+                        None,
                         InspectPath(parent),
                         PathSlot,
-                        false,
-                    );
+                    )));
                 } else {
-                    io.commands
+                    commands
                         .entity(entity)
                         .insert(Failed(Failure::message("Cannot find target filesystem")));
                 }
@@ -131,16 +127,16 @@ fn capacity(
                 };
                 match free {
                     Some(free) if free >= *minimum => {
-                        io.commands.entity(entity).insert(Complete);
+                        commands.entity(entity).insert(Complete);
                     }
                     Some(_) => {
-                        io.commands.entity(entity).insert(Failed(Failure::message(format!(
+                        commands.entity(entity).insert(Failed(Failure::message(format!(
                             "Insufficient build space: need {} GiB free; stop unused apps/builds and run vmux cache clean --apply",
                             *minimum as f64 / crate::policy::GIB as f64,
                         ))));
                     }
                     None => {
-                        io.commands
+                        commands
                             .entity(entity)
                             .insert(Failed(Failure::message("Invalid filesystem capacity")));
                     }
@@ -156,16 +152,15 @@ fn clear_start(
         super::queries::ActiveRequest,
     >,
     facts: Facts,
-    mut io: IoWriter,
+    mut commands: Commands,
 ) {
     for (entity, _, checkout, settings, mut phase, mut sequence) in &mut requests {
         if *phase != ClearPhase::Start || facts.pending(entity) {
             continue;
         }
-        let mut previous = None;
         let Ok(config) =
             crate::project_config::DxProjectConfig::load(&checkout.root).map_err(|error| {
-                io.commands
+                commands
                     .entity(entity)
                     .insert(Failed(Failure::message(error.to_string())));
             })
@@ -180,7 +175,7 @@ fn clear_start(
                         .join(format!("{} Dev.app", product.value("VMUX_HOST_NAME"))),
                 ),
                 Err(error) => {
-                    io.commands
+                    commands
                         .entity(entity)
                         .insert(Failed(Failure::message(error.to_string())));
                     continue;
@@ -190,39 +185,47 @@ fn clear_start(
             None
         };
         let debug = crate::repository::CheckoutDirectory::from((checkout, "debug")).0;
-        io.request(
-            &mut sequence,
-            entity,
-            &mut previous,
-            CreateDirectory(debug.clone()),
-            (),
-            false,
+        let previous = Some(
+            commands
+                .spawn(IoRequest::from((
+                    &mut *sequence,
+                    entity,
+                    None,
+                    CreateDirectory(debug.clone()),
+                    (),
+                )))
+                .id(),
         );
-        io.request(
-            &mut sequence,
-            entity,
-            &mut previous,
-            InspectPath(debug.join(".vmux-dev-ready")),
-            StampSlot,
-            false,
+        let previous = Some(
+            commands
+                .spawn(IoRequest::from((
+                    &mut *sequence,
+                    entity,
+                    previous,
+                    InspectPath(debug.join(".vmux-dev-ready")),
+                    StampSlot,
+                )))
+                .id(),
         );
-        io.request(
-            &mut sequence,
-            entity,
-            &mut previous,
-            ReadDirectory(debug),
-            EntriesSlot,
-            false,
+        let previous = Some(
+            commands
+                .spawn(IoRequest::from((
+                    &mut *sequence,
+                    entity,
+                    previous,
+                    ReadDirectory(debug),
+                    EntriesSlot,
+                )))
+                .id(),
         );
         if let Some(alias) = alias {
-            io.request(
-                &mut sequence,
+            commands.spawn(IoRequest::from((
+                &mut *sequence,
                 entity,
-                &mut previous,
+                previous,
                 InspectPath(alias),
                 PathSlot,
-                false,
-            );
+            )));
         }
         *phase = ClearPhase::Inspect;
     }
@@ -234,20 +237,20 @@ fn clear_finish(
         super::queries::ActiveRequest,
     >,
     facts: Facts,
-    mut io: IoWriter,
+    mut commands: Commands,
 ) {
     for (entity, _, checkout, settings, mut phase, mut sequence) in &mut requests {
         if *phase == ClearPhase::Start || facts.pending(entity) {
             continue;
         }
         if *phase == ClearPhase::Finish {
-            io.commands.entity(entity).insert(Complete);
+            commands.entity(entity).insert(Complete);
             continue;
         }
         let mut previous = None;
         let Ok(config) =
             crate::project_config::DxProjectConfig::load(&checkout.root).map_err(|error| {
-                io.commands
+                commands
                     .entity(entity)
                     .insert(Failed(Failure::message(error.to_string())));
             })
@@ -262,7 +265,7 @@ fn clear_finish(
                         .join(format!("{} Dev.app", product.value("VMUX_HOST_NAME"))),
                 ),
                 Err(error) => {
-                    io.commands
+                    commands
                         .entity(entity)
                         .insert(Failed(Failure::message(error.to_string())));
                     continue;
@@ -272,17 +275,20 @@ fn clear_finish(
             None
         };
         if let Some(PathMetadata(Some(_))) = facts.get::<_, StampSlot>(entity) {
-            io.request(
-                &mut sequence,
-                entity,
-                &mut previous,
-                RemoveFile(
-                    crate::repository::CheckoutDirectory::from((checkout, "debug"))
-                        .0
-                        .join(".vmux-dev-ready"),
-                ),
-                (),
-                false,
+            previous = Some(
+                commands
+                    .spawn(IoRequest::from((
+                        &mut *sequence,
+                        entity,
+                        previous,
+                        RemoveFile(
+                            crate::repository::CheckoutDirectory::from((checkout, "debug"))
+                                .0
+                                .join(".vmux-dev-ready"),
+                        ),
+                        (),
+                    )))
+                    .id(),
             );
         }
         if let Some(DirectoryEntries(entries)) = facts.get::<_, EntriesSlot>(entity) {
@@ -291,13 +297,16 @@ fn clear_finish(
                     && !metadata.file_type().is_symlink()
                     && StagingPath(path).is_stale_tmp()
                 {
-                    io.request(
-                        &mut sequence,
-                        entity,
-                        &mut previous,
-                        RemoveFile(path.clone()),
-                        (),
-                        false,
+                    previous = Some(
+                        commands
+                            .spawn(IoRequest::from((
+                                &mut *sequence,
+                                entity,
+                                previous,
+                                RemoveFile(path.clone()),
+                                (),
+                            )))
+                            .id(),
                     );
                 }
             }
@@ -306,14 +315,13 @@ fn clear_finish(
             && let Some(PathMetadata(Some(metadata))) = facts.get::<_, PathSlot>(entity)
             && metadata.file_type().is_symlink()
         {
-            io.request(
-                &mut sequence,
+            commands.spawn(IoRequest::from((
+                &mut *sequence,
                 entity,
-                &mut previous,
+                previous,
                 RemoveFile(alias),
                 (),
-                false,
-            );
+            )));
         }
         *phase = ClearPhase::Finish;
     }

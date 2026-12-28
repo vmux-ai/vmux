@@ -607,7 +607,7 @@ fn typed_io_preserves_dependency_order_and_releases_temporary_files_before_compl
             (),
             Order(1),
             ChildOf(owner),
-            After(write),
+            After(Some(write)),
         ))
         .id();
     let hash = world
@@ -618,7 +618,7 @@ fn typed_io_preserves_dependency_order_and_releases_temporary_files_before_compl
             BinarySlot,
             Order(2),
             ChildOf(owner),
-            After(read),
+            After(Some(read)),
         ))
         .id();
     fixture.settle_io(owner);

@@ -70,11 +70,14 @@ fn admit(
         if !facts.live(parent.parent()) || failed.is_some() || complete.is_some() {
             continue;
         }
-        if predecessor.is_some_and(|previous| {
-            !states
-                .get(previous.0)
-                .is_ok_and(|state| *state == OperationState::Succeeded)
-        }) {
+        if predecessor
+            .and_then(|previous| previous.0)
+            .is_some_and(|previous| {
+                !states
+                    .get(previous)
+                    .is_ok_and(|state| *state == OperationState::Succeeded)
+            })
+        {
             continue;
         }
         commands

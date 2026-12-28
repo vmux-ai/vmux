@@ -1,34 +1,45 @@
+use super::Cache;
+use super::Capacity;
+use super::Captured;
 use super::DecideStep;
+use super::Deps;
 use super::DepsUsage;
 use super::Failed;
+use super::Increment;
+use super::Incremental;
 use super::IncrementalUsage;
 use super::Lock;
 use super::Observation;
 use super::Opening;
 use super::Phase;
+use super::Processed;
+use super::Profile;
 use super::Protected;
 use super::Pruning;
 use super::Purpose;
 use super::PurposeKind;
+use super::Received;
+use super::Removed;
 use super::RequestKind;
 use super::Root;
+use super::Spec;
 use super::StorageIoJob;
+use super::Tagged;
 use super::Usage;
-use super::queries::Metering;
-use super::queries::Profiles;
-use super::queries::Receipts;
-use super::queries::Retention;
 use crate::execution::Failure;
+use crate::process_observation;
 use crate::storage_runtime::jobs::Capture;
+use crate::storage_runtime::jobs::Io;
 use crate::storage_runtime::jobs::Open;
 use crate::storage_runtime::jobs::OpenedFile;
+use crate::storage_runtime::jobs::ToolOutput;
 use bevy_app::App;
 use bevy_app::Update;
 use bevy_ecs::prelude::*;
 use std::ffi::OsString;
 use std::fs::OpenOptions;
 use std::path::PathBuf;
-use vmux_ecs::JobWake;
+use vmux_ecs::{Cwd, JobWake, Ready};
 
 pub(super) struct MeasurePlugin;
 
@@ -44,27 +55,38 @@ impl bevy_app::Plugin for MeasurePlugin {
 }
 
 fn processes(
-    mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
-    observations: Query<&Observation>,
-    facts: crate::process_observation::Facts,
+    mut requests: Query<
+        (Entity, &Spec, &Captured, &mut Phase, Option<&Observation>),
+        super::queries::ActiveRequest,
+    >,
+    obs_state: Query<
+        (
+            Has<Ready>,
+            Has<process_observation::Drained>,
+            Option<&process_observation::Failed>,
+        ),
+        With<process_observation::Spec>,
+    >,
     wake: Res<JobWake>,
     mut commands: Commands,
 ) {
-    for (entity, _, captured, mut phase) in &mut requests {
+    for (entity, _, captured, mut phase, observation) in &mut requests {
         if *phase != Phase::Processes {
             continue;
         }
-        if let Ok(observation) = observations.get(entity) {
-            if let Some(error) = facts.error(observation.0) {
-                commands.entity(entity).insert(Failed(error.clone()));
-            } else if facts.ready(observation.0) {
-                *phase = Phase::Protection;
+        if let Some(observation) = observation {
+            if let Ok((ready, drained, error)) = obs_state.get(observation.0) {
+                if let Some(error) = error {
+                    commands.entity(entity).insert(Failed(error.0.clone()));
+                } else if ready && drained {
+                    *phase = Phase::Protection;
+                }
             }
             continue;
         }
         let observation = commands
             .spawn((
-                crate::process_observation::Spec {
+                process_observation::Spec {
                     context: captured.root,
                     attempt: captured.attempt,
                 },
@@ -80,8 +102,8 @@ fn processes(
 fn collect_usage(
     mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
     facts: Query<super::queries::FactRow>,
-    receipts: Receipts,
-    metering: Metering,
+    output_receipts: Query<(Entity, &Root, &Purpose, &ToolOutput)>,
+    paths: Query<(Entity, &Root, &Cwd, Has<Removed>), Or<(With<Cache>, With<Increment>)>>,
     captures: Query<&Capture>,
     mut commands: Commands,
 ) {
@@ -93,7 +115,7 @@ fn collect_usage(
             continue;
         };
         let _received = false;
-        for (receipt, owner, purpose, output) in &receipts.output {
+        for (receipt, owner, purpose, output) in &output_receipts {
             if owner.0 != entity
                 || !(purpose.kind == PurposeKind::Usage && purpose.entity.is_none())
             {
@@ -134,9 +156,9 @@ fn collect_usage(
                     break;
                 };
                 let mut found = false;
-                for (row, root, cwd, _, _, _, _) in &metering.paths {
+                for (row, root, cwd, removed) in &paths {
                     if root.0 != entity
-                        || metering.removed.contains(row)
+                        || removed
                         || !expected_paths.contains(&cwd.0)
                         || cwd.0 != std::path::Path::new(path)
                     {
@@ -167,27 +189,50 @@ fn collect_usage(
 }
 
 fn usage(
-    mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
+    mut requests: Query<
+        (
+            Entity,
+            &Spec,
+            &Captured,
+            &mut Phase,
+            Option<&Capacity>,
+            Has<Tagged>,
+            Has<Processed>,
+        ),
+        super::queries::ActiveRequest,
+    >,
     facts: Query<super::queries::FactRow>,
-    receipts: Receipts,
-    metering: Metering,
+    pending: Query<(&Root, &Purpose), (With<Io>, Without<Received>)>,
+    paths: Query<
+        (
+            Entity,
+            &Root,
+            &Cwd,
+            Has<Cache>,
+            Has<Incremental>,
+            Has<Deps>,
+            Option<&Usage>,
+            Has<Removed>,
+        ),
+        Or<(With<Cache>, With<Increment>)>,
+    >,
     mut commands: Commands,
 ) {
-    for (entity, request, captured, mut phase) in &mut requests {
+    for (entity, request, captured, mut phase, capacity, tagged, processed) in &mut requests {
         if *phase != Phase::Usage {
             continue;
         }
         let Ok((checkout, settings, storage, _)) = facts.get(captured.root) else {
             continue;
         };
-        if receipts.pending.iter().any(|(root, _)| root.0 == entity) {
+        if pending.iter().any(|(root, _)| root.0 == entity) {
             continue;
         }
         let (mut total, mut incremental, mut deps) = (0u64, 0u64, 0u64);
         let mut arguments = vec![OsString::from("-skl")];
         let (mut measured, mut overflow) = (true, false);
-        for (row, root, path, cache, is_incremental, is_deps, size) in &metering.paths {
-            if root.0 != entity || metering.removed.contains(row) {
+        for (_, root, path, cache, is_incremental, is_deps, size, removed) in &paths {
+            if root.0 != entity || removed {
                 continue;
             }
             let Some(size) = size else {
@@ -242,21 +287,18 @@ fn usage(
             IncrementalUsage(incremental),
             DepsUsage(deps),
         ));
-        if metering.processed.contains(entity) {
+        if processed {
             *phase = Phase::FinalCapacity;
             continue;
         }
-        let low = metering
-            .capacities
-            .get(entity)
-            .is_ok_and(|capacity| capacity.0 < storage.policy.minimum);
+        let low = capacity.is_some_and(|capacity| capacity.0 < storage.policy.minimum);
         match request.kind {
             RequestKind::Report => *phase = Phase::Reporting,
-            RequestKind::Clean if metering.tagged.contains(entity) => {
+            RequestKind::Clean if tagged => {
                 commands.entity(entity).insert(Pruning);
                 *phase = Phase::Processes;
             }
-            RequestKind::Preflight | RequestKind::Finish if metering.tagged.contains(entity) => {
+            RequestKind::Preflight | RequestKind::Finish if tagged => {
                 if low
                     || matches!(request.kind, RequestKind::Finish)
                         && total > storage.policy.cache_limit
@@ -271,29 +313,43 @@ fn usage(
 }
 
 fn protect(
-    mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
+    mut requests: Query<
+        (Entity, &Spec, &Captured, &mut Phase, &Observation),
+        super::queries::ActiveRequest,
+    >,
     candidates: Query<
-        (Entity, &Root, &vmux_ecs::Cwd),
+        (Entity, &Root, &Cwd),
         Or<(
-            With<super::Profile>,
+            With<Profile>,
             With<super::Artifact>,
-            With<super::Cache>,
-            With<super::Increment>,
+            With<Cache>,
+            With<Increment>,
         )>,
     >,
-    observations: Query<&Observation>,
-    facts: crate::process_observation::Facts,
+    obs_uses: Query<
+        (&process_observation::Owner, Option<&Name>, Option<&Cwd>),
+        Or<(
+            With<process_observation::Pid>,
+            With<process_observation::Opened>,
+        )>,
+    >,
     mut commands: Commands,
 ) {
-    for (entity, _, _, mut phase) in &mut requests {
+    for (entity, _, _, mut phase, observation) in &mut requests {
         if *phase != Phase::Protection {
             continue;
         }
-        let Ok(observation) = observations.get(entity) else {
-            continue;
-        };
         for (candidate, root, path) in &candidates {
-            if root.0 == entity && facts.uses(observation.0, &path.0) {
+            if root.0 != entity {
+                continue;
+            }
+            let text = path.0.to_string_lossy();
+            let in_use = obs_uses.iter().any(|(owner, command, opened)| {
+                owner.0 == observation.0
+                    && (command.is_some_and(|c| c.as_str().contains(text.as_ref()))
+                        || opened.is_some_and(|o| o.0.starts_with(&path.0)))
+            });
+            if in_use {
                 commands.entity(candidate).insert(Protected);
             }
         }
@@ -302,35 +358,40 @@ fn protect(
 }
 
 fn locks(
-    mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
-    retention: Retention,
+    mut requests: Query<
+        (
+            Entity,
+            &Spec,
+            &Captured,
+            &mut Phase,
+            Has<Pruning>,
+            Option<&IncrementalUsage>,
+            Option<&DepsUsage>,
+        ),
+        super::queries::ActiveRequest,
+    >,
     facts: Query<super::queries::FactRow>,
-    profiles: Profiles,
-    receipts: Receipts,
+    available: Query<(Entity, &Root, &Cwd), (With<Profile>, Without<Lock>, Without<Opening>)>,
+    file_receipts: Query<(Entity, &Root, &Purpose, &OpenedFile)>,
+    pending: Query<(&Root, &Purpose), (With<Io>, Without<Received>)>,
     mut commands: Commands,
 ) {
-    for (entity, _, captured, mut phase) in &mut requests {
+    for (entity, _, captured, mut phase, pruning, incremental, deps) in &mut requests {
         if *phase != Phase::Locks {
             continue;
         }
         let Ok((_, _, storage, _)) = facts.get(captured.root) else {
             continue;
         };
-        if !retention.pruning.contains(entity)
-            && !retention
-                .incremental
-                .get(entity)
-                .is_ok_and(|usage| usage.0 > storage.policy.incremental_limit)
-            && !retention
-                .deps
-                .get(entity)
-                .is_ok_and(|usage| usage.0 > storage.policy.deps_limit)
+        if !pruning
+            && !incremental.is_some_and(|usage| usage.0 > storage.policy.incremental_limit)
+            && !deps.is_some_and(|usage| usage.0 > storage.policy.deps_limit)
         {
             *phase = Phase::Select;
             continue;
         }
         let mut planned = false;
-        for (profile, root, path) in &profiles.available {
+        for (profile, root, path) in &available {
             if root.0 != entity {
                 continue;
             }
@@ -345,7 +406,7 @@ fn locks(
                 purpose: Purpose::targeted(PurposeKind::Lock, profile),
             });
         }
-        for (receipt, root, purpose, OpenedFile(file)) in &receipts.file {
+        for (receipt, root, purpose, OpenedFile(file)) in &file_receipts {
             if root.0 != entity {
                 continue;
             }
@@ -369,7 +430,7 @@ fn locks(
             }
             commands.entity(receipt).despawn();
         }
-        if !planned && !receipts.pending.iter().any(|(root, _)| root.0 == entity) {
+        if !planned && !pending.iter().any(|(root, _)| root.0 == entity) {
             *phase = Phase::Select;
         }
     }

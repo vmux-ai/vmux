@@ -1,31 +1,38 @@
+use super::Artifact;
+use super::Cache;
+use super::Captured;
 use super::DecideSet;
 use super::DecideStep;
+use super::DepFile;
 use super::Failed;
+use super::Increment;
 use super::Loan;
+use super::Lock;
 use super::Metadata;
 use super::Observation;
 use super::Phase;
 use super::Processed;
+use super::Protected;
 use super::Purpose;
 use super::PurposeKind;
 use super::Queued;
+use super::Received;
 use super::ReleaseSet;
 use super::Removed;
 use super::RequestKind;
 use super::Root;
 use super::Seed;
 use super::SeedChecked;
+use super::Spec;
 use super::Stage;
 use super::StorageIoJob;
 use super::StorageRuntimePlugin;
 use super::Submitted;
 use super::Usage;
-use super::queries::Candidates;
-use super::queries::Profiles;
-use super::queries::Receipts;
-use super::queries::Retention;
 use crate::debug::jobs::{Flight, FlightPending};
 use crate::execution::Failure;
+use crate::process_observation;
+use crate::storage_runtime::jobs::Done;
 use crate::storage_runtime::jobs::Inspect;
 use crate::storage_runtime::jobs::Io;
 use crate::storage_runtime::jobs::PathMetadata;
@@ -46,7 +53,9 @@ impl bevy_app::Plugin for ApplyPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(
             Update,
-            (collect_removals, remove).chain().in_set(DecideStep::Apply),
+            (collect_removals, finish_removals, remove)
+                .chain()
+                .in_set(DecideStep::Apply),
         )
         .add_systems(Update, wake.in_set(DecideSet::Wake))
         .add_systems(Update, prune.in_set(Stage::Admit))
@@ -57,9 +66,9 @@ impl bevy_app::Plugin for ApplyPlugin {
 fn collect_removals(
     mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
     facts: Query<super::queries::FactRow>,
-    candidates: Candidates,
-    profiles: Profiles,
-    receipts: Receipts,
+    measured: Query<(Entity, &Root, &ChildOf), Or<(With<Cache>, With<Increment>)>>,
+    done_receipts: Query<(Entity, &Root, &Purpose, &Done)>,
+    metadata_receipts: Query<(Entity, &Root, &Purpose, &PathMetadata)>,
     mut commands: Commands,
 ) {
     for (entity, _, captured, phase) in &mut requests {
@@ -69,7 +78,7 @@ fn collect_removals(
         let Ok((checkout, _, _, _)) = facts.get(captured.root) else {
             continue;
         };
-        for (receipt, root, purpose, _) in &receipts.done {
+        for (receipt, root, purpose, _) in &done_receipts {
             if root.0 != entity {
                 continue;
             }
@@ -82,19 +91,14 @@ fn collect_removals(
             };
 
             commands.entity(*target).insert(Removed);
-            for (row, root) in &candidates.measured {
-                if root.0 == entity
-                    && profiles
-                        .parents
-                        .get(row)
-                        .is_ok_and(|parent| parent.parent() == *target)
-                {
+            for (row, root, parent) in &measured {
+                if root.0 == entity && parent.parent() == *target {
                     commands.entity(row).insert(Removed);
                 }
             }
             commands.entity(receipt).despawn();
         }
-        for (receipt, root, purpose, PathMetadata(metadata)) in &receipts.metadata {
+        for (receipt, root, purpose, PathMetadata(metadata)) in &metadata_receipts {
             if root.0 != entity {
                 continue;
             }
@@ -122,17 +126,70 @@ fn collect_removals(
     }
 }
 
-fn remove(
-    mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
-    facts: Query<super::queries::FactRow>,
-    candidates: Candidates,
-    profiles: Profiles,
-    receipts: Receipts,
-    retention: Retention,
+fn finish_removals(
+    mut requests: Query<(Entity, &Spec, &mut Phase), super::queries::ActiveRequest>,
+    selected: Query<
+        &Root,
+        (
+            With<Selected<StorageRuntimePlugin>>,
+            Without<Protected>,
+            Without<Removed>,
+            Without<Queued>,
+        ),
+    >,
+    measured: Query<(Entity, &Root), Or<(With<Cache>, With<Increment>)>>,
+    pending: Query<&Root, (With<Io>, Without<Received>)>,
     mut commands: Commands,
 ) {
-    for (entity, request, captured, mut phase) in &mut requests {
-        if *phase != Phase::Removing {
+    for (entity, request, mut phase) in &mut requests {
+        if *phase != Phase::Removing || pending.iter().any(|root| root.0 == entity) {
+            continue;
+        }
+        if selected.iter().any(|owner| owner.0 == entity) {
+            continue;
+        }
+        commands.entity(entity).insert(Processed).remove::<Usage>();
+        for (row, root) in &measured {
+            if root.0 == entity {
+                commands.entity(row).remove::<Usage>();
+            }
+        }
+        *phase = match request.kind {
+            RequestKind::Preflight => Phase::FinalCapacity,
+            _ => Phase::Usage,
+        };
+    }
+}
+
+fn remove(
+    requests: Query<
+        (Entity, &Spec, &Captured, &Phase, Has<SeedChecked>),
+        super::queries::ActiveRequest,
+    >,
+    facts: Query<super::queries::FactRow>,
+    selected: Query<
+        (
+            Entity,
+            &Root,
+            &Cwd,
+            &Metadata,
+            Has<Seed>,
+            Has<Artifact>,
+            Has<DepFile>,
+        ),
+        (
+            With<Selected<StorageRuntimePlugin>>,
+            Without<Protected>,
+            Without<Removed>,
+            Without<Queued>,
+        ),
+    >,
+    hierarchy: Query<(Option<&ChildOf>, Option<&Lock>)>,
+    pending: Query<&Root, (With<Io>, Without<Received>)>,
+    mut commands: Commands,
+) {
+    for (entity, request, captured, phase, seed_checked) in &requests {
+        if *phase != Phase::Removing || pending.iter().any(|root| root.0 == entity) {
             continue;
         }
         let Ok((checkout, _, _, _)) = facts.get(captured.root) else {
@@ -143,24 +200,23 @@ fn remove(
             RequestKind::Preflight | RequestKind::Finish => true,
             _ => false,
         };
-        if receipts.pending.iter().any(|(root, _)| root.0 == entity) {
-            continue;
-        }
-        let Some(target) = candidates.next(entity) else {
-            commands.entity(entity).insert(Processed).remove::<Usage>();
-            for (row, root) in &candidates.measured {
-                if root.0 == entity {
-                    commands.entity(row).remove::<Usage>();
-                }
+        let mut chosen = None;
+        for (row, owner, _, _, seed, _, _) in &selected {
+            if owner.0 != entity {
+                continue;
             }
-            *phase = match request.kind {
-                RequestKind::Preflight => Phase::FinalCapacity,
-                _ => Phase::Usage,
-            };
+            if seed {
+                chosen = Some(row);
+                break;
+            }
+            if chosen.is_none() {
+                chosen = Some(row);
+            }
+        }
+        let Some(target) = chosen else {
             continue;
         };
-        let Ok((_, _, path, metadata, seed, artifact, dep_file)) = candidates.selected.get(target)
-        else {
+        let Ok((_, _, path, metadata, seed, artifact, dep_file)) = selected.get(target) else {
             continue;
         };
         if !path.0.starts_with(&checkout.target) || path.0 == checkout.target {
@@ -173,18 +229,24 @@ fn remove(
                 .insert(Failed(Failure::message(msg)));
             continue;
         }
-        let (profile, lock) = profiles
-            .lock_ancestor(target, entity)
-            .map_or((None, None), |(p, l)| (Some(p), Some(l)));
-        if !artifact && !seed && apply && !retention.seed_checked.contains(entity) {
+        let (mut profile, mut lock, mut cursor) = (None, None, target);
+        while let Ok((Some(parent), _)) = hierarchy.get(cursor) {
+            cursor = parent.parent();
+            if let Ok((_, Some(value))) = hierarchy.get(cursor) {
+                (profile, lock) = (Some(cursor), Some(value.0.clone()));
+                break;
+            }
+            if cursor == entity {
+                break;
+            }
+        }
+        if !artifact && !seed && apply && !seed_checked {
             commands.entity(entity).insert(SeedChecked);
             if let Some(profile) = profile {
-                let job = Inspect(checkout.target.join(".vmux-seed"));
-                let purpose = Purpose::targeted(PurposeKind::Seed, profile);
                 commands.queue(StorageIoJob {
-                    job,
+                    job: Inspect(checkout.target.join(".vmux-seed")),
                     root: entity,
-                    purpose,
+                    purpose: Purpose::targeted(PurposeKind::Seed, profile),
                 });
                 continue;
             }
@@ -211,26 +273,23 @@ fn remove(
             commands.write_message(Notice::stdout(Some(captured.root), text));
         }
         commands.entity(target).insert(Queued);
-        if !apply {
-            continue;
+        if apply {
+            commands.queue(StorageIoJob {
+                job: Remove {
+                    path: path.0.clone(),
+                    directory: metadata.0.is_dir(),
+                    lock,
+                },
+                root: entity,
+                purpose: Purpose::targeted(PurposeKind::Delete, target),
+            });
         }
-        let job = Remove {
-            path: path.0.clone(),
-            directory: metadata.0.is_dir(),
-            lock,
-        };
-        let purpose = Purpose::targeted(PurposeKind::Delete, target);
-        commands.queue(StorageIoJob {
-            job,
-            root: entity,
-            purpose,
-        });
     }
 }
 
 fn prune(
     pending: Query<(Entity, &Root, &ChildOf), (With<Io>, Without<Submitted>)>,
-    requests: Query<(&super::Captured, &ChildOf, Option<&Failed>)>,
+    requests: Query<(&Captured, &ChildOf, Option<&Failed>)>,
     attempts: Query<&crate::Attempt>,
     states: Query<&OperationState>,
     mut commands: Commands,
@@ -258,17 +317,16 @@ fn prune(
 }
 
 fn wake(
-    requests: Query<Entity, (With<super::Spec>, Without<super::Complete>, Without<Failed>)>,
+    requests: Query<
+        (Entity, Option<&Observation>),
+        (With<Spec>, Without<super::Complete>, Without<Failed>),
+    >,
     io: Query<(&Root, &OperationState), With<Io>>,
-    observations: Query<&Observation>,
-    facts: crate::process_observation::Facts,
+    drained: Query<(), With<process_observation::Drained>>,
     wake: Res<JobWake>,
 ) {
-    for entity in &requests {
-        if observations
-            .get(entity)
-            .is_ok_and(|observation| !facts.drained(observation.0))
-        {
+    for (entity, observation) in &requests {
+        if observation.is_some_and(|observation| !drained.contains(observation.0)) {
             continue;
         }
         if !io
@@ -281,18 +339,17 @@ fn wake(
 }
 
 fn release(
-    requests: Query<Entity, (With<super::Spec>, Or<(With<Failed>, With<super::Complete>)>)>,
+    requests: Query<
+        (Entity, Option<&Observation>),
+        (With<Spec>, Or<(With<Failed>, With<super::Complete>)>),
+    >,
     flights: Query<(&Root, &Flight)>,
-    observations: Query<&Observation>,
-    facts: crate::process_observation::Facts,
+    drained: Query<(), With<process_observation::Drained>>,
     rows: Query<(Entity, &Root, &ChildOf)>,
     mut commands: Commands,
 ) {
-    for entity in &requests {
-        if observations
-            .get(entity)
-            .is_ok_and(|observation| !facts.drained(observation.0))
-        {
+    for (entity, observation) in &requests {
+        if observation.is_some_and(|observation| !drained.contains(observation.0)) {
             continue;
         }
         if flights

@@ -1,13 +1,14 @@
 use super::DecideStep;
 use super::Failed;
-use super::IoWriter;
-use super::fingerprint::SignatureData;
+use super::IoRequest;
 use super::queries::Facts;
 use super::requests::Signature;
 use super::requests::SignaturePhase;
 use super::state::Copied;
+use super::state::CopyFrom;
 use super::state::FormatSlot;
 use super::state::LibrariesSlot;
+use super::state::Linking;
 use super::state::RpathsSlot;
 use crate::debug::jobs::CaptureOutput;
 use crate::debug::jobs::CopyFile;
@@ -43,9 +44,9 @@ fn prepare_signature(
         super::queries::ActiveRequest,
     >,
     facts: Facts,
-    spec: SignatureData,
+    preparation: Query<(Option<&CopyFrom>, Option<&Copied>)>,
     wake: Res<JobWake>,
-    mut io: IoWriter,
+    mut commands: Commands,
 ) {
     for (entity, request, checkout, settings, mut phase, _sequence) in &mut requests {
         if !matches!(*phase, SignaturePhase::Prepare) {
@@ -60,14 +61,14 @@ fn prepare_signature(
         let _product = match settings.0.product(&checkout.root) {
             Ok(product) => product,
             Err(error) => {
-                io.commands
+                commands
                     .entity(entity)
                     .insert(Failed(Failure::message(error.to_string())));
                 continue;
             }
         };
 
-        let Ok((copy, copied, _)) = spec.preparation.get(entity) else {
+        let Ok((copy, copied)) = preparation.get(entity) else {
             continue;
         };
         *phase = if copy.is_some() && copied.is_none() {
@@ -90,9 +91,9 @@ fn copy_binary(
         super::queries::ActiveRequest,
     >,
     facts: Facts,
-    spec: SignatureData,
+    preparation: Query<(Option<&CopyFrom>, Option<&Linking>)>,
     wake: Res<JobWake>,
-    mut io: IoWriter,
+    mut commands: Commands,
 ) {
     for (entity, request, checkout, settings, mut phase, mut sequence) in &mut requests {
         if !matches!(*phase, SignaturePhase::Copy) {
@@ -107,7 +108,7 @@ fn copy_binary(
         let _product = match settings.0.product(&checkout.root) {
             Ok(product) => product,
             Err(error) => {
-                io.commands
+                commands
                     .entity(entity)
                     .insert(Failed(Failure::message(error.to_string())));
                 continue;
@@ -115,7 +116,7 @@ fn copy_binary(
         };
         let mut previous = None;
 
-        let Ok((copy, _, linking)) = spec.preparation.get(entity) else {
+        let Ok((copy, linking)) = preparation.get(entity) else {
             continue;
         };
         let Some(copy) = copy else {
@@ -123,42 +124,51 @@ fn copy_binary(
             continue;
         };
         if let Some(parent) = binary.parent() {
-            io.request(
-                &mut sequence,
-                entity,
-                &mut previous,
-                CreateDirectory(parent.to_owned()),
-                (),
-                false,
+            previous = Some(
+                commands
+                    .spawn(IoRequest::from((
+                        &mut *sequence,
+                        entity,
+                        previous,
+                        CreateDirectory(parent.to_owned()),
+                        (),
+                    )))
+                    .id(),
             );
         }
-        io.request(
-            &mut sequence,
-            entity,
-            &mut previous,
-            CopyFile(copy.0.clone(), binary.clone()),
-            (),
-            false,
+        previous = Some(
+            commands
+                .spawn(IoRequest::from((
+                    &mut *sequence,
+                    entity,
+                    previous,
+                    CopyFile(copy.0.clone(), binary.clone()),
+                    (),
+                )))
+                .id(),
         );
-        io.commands.entity(entity).insert(Copied);
+        commands.entity(entity).insert(Copied);
         if linking.is_some() {
-            io.request(
-                &mut sequence,
-                entity,
-                &mut previous,
-                CaptureOutput::new(
-                    &settings.0,
-                    &checkout.root,
-                    "otool".into(),
-                    vec!["-l".into(), binary.as_os_str().into()],
-                ),
-                RpathsSlot,
-                false,
+            previous = Some(
+                commands
+                    .spawn(IoRequest::from((
+                        &mut *sequence,
+                        entity,
+                        previous,
+                        CaptureOutput::new(
+                            &settings.0,
+                            &checkout.root,
+                            "otool".into(),
+                            vec!["-l".into(), binary.as_os_str().into()],
+                        ),
+                        RpathsSlot,
+                    )))
+                    .id(),
             );
-            io.request(
-                &mut sequence,
+            commands.spawn(IoRequest::from((
+                &mut *sequence,
                 entity,
-                &mut previous,
+                previous,
                 CaptureOutput::new(
                     &settings.0,
                     &checkout.root,
@@ -166,8 +176,7 @@ fn copy_binary(
                     vec!["-L".into(), binary.as_os_str().into()],
                 ),
                 LibrariesSlot,
-                false,
-            );
+            )));
             *phase = SignaturePhase::Rpaths;
         } else {
             *phase = SignaturePhase::Prepare;
@@ -186,7 +195,7 @@ fn inspect_format(
     >,
     facts: Facts,
     wake: Res<JobWake>,
-    mut io: IoWriter,
+    mut commands: Commands,
 ) {
     for (entity, request, checkout, settings, mut phase, mut sequence) in &mut requests {
         if !matches!(*phase, SignaturePhase::InspectFormat) {
@@ -201,18 +210,17 @@ fn inspect_format(
         let _product = match settings.0.product(&checkout.root) {
             Ok(product) => product,
             Err(error) => {
-                io.commands
+                commands
                     .entity(entity)
                     .insert(Failed(Failure::message(error.to_string())));
                 continue;
             }
         };
-        let mut previous = None;
 
-        io.request(
-            &mut sequence,
+        commands.spawn(IoRequest::from((
+            &mut *sequence,
             entity,
-            &mut previous,
+            None,
             CaptureOutput::new(
                 &settings.0,
                 &checkout.root,
@@ -220,8 +228,7 @@ fn inspect_format(
                 vec![binary.as_os_str().into()],
             ),
             FormatSlot,
-            false,
-        );
+        )));
         *phase = SignaturePhase::Format;
 
         if *phase != previous_phase {
@@ -237,7 +244,7 @@ fn sign_bundle(
     >,
     facts: Facts,
     wake: Res<JobWake>,
-    mut io: IoWriter,
+    mut commands: Commands,
 ) {
     for (entity, request, checkout, settings, mut phase, mut sequence) in &mut requests {
         if !matches!(*phase, SignaturePhase::Sign) {
@@ -252,17 +259,16 @@ fn sign_bundle(
         let product = match settings.0.product(&checkout.root) {
             Ok(product) => product,
             Err(error) => {
-                io.commands
+                commands
                     .entity(entity)
                     .insert(Failed(Failure::message(error.to_string())));
                 continue;
             }
         };
-        let mut previous = None;
         let identity = match settings.0.required("APPLE_SIGNING_IDENTITY") {
             Ok(identity) => identity,
             Err(error) => {
-                io.commands
+                commands
                     .entity(entity)
                     .insert(Failed(Failure::message(error.to_string())));
                 continue;
@@ -283,18 +289,21 @@ fn sign_bundle(
             arguments.extend(["--keychain".into(), keychain.to_owned()]);
         }
         arguments.push(path.as_os_str().into());
-        io.request(
-            &mut sequence,
-            entity,
-            &mut previous,
-            CaptureOutput::new(&settings.0, &checkout.root, "codesign".into(), arguments),
-            (),
-            false,
+        let previous = Some(
+            commands
+                .spawn(IoRequest::from((
+                    &mut *sequence,
+                    entity,
+                    None,
+                    CaptureOutput::new(&settings.0, &checkout.root, "codesign".into(), arguments),
+                    (),
+                )))
+                .id(),
         );
-        io.request(
-            &mut sequence,
+        commands.spawn(IoRequest::from((
+            &mut *sequence,
             entity,
-            &mut previous,
+            previous,
             CaptureOutput::new(
                 &settings.0,
                 &checkout.root,
@@ -306,8 +315,7 @@ fn sign_bundle(
                 ],
             ),
             (),
-            false,
-        );
+        )));
         *phase = SignaturePhase::Refresh;
 
         if *phase != previous_phase {
@@ -323,7 +331,7 @@ fn signature_format(
     >,
     facts: Facts,
     wake: Res<JobWake>,
-    mut io: IoWriter,
+    mut commands: Commands,
 ) {
     for (entity, request, checkout, settings, mut phase, mut sequence) in &mut requests {
         if !matches!(*phase, SignaturePhase::Format) {
@@ -340,19 +348,18 @@ fn signature_format(
         let product = match settings.0.product(&checkout.root) {
             Ok(product) => product,
             Err(error) => {
-                io.commands
+                commands
                     .entity(entity)
                     .insert(Failed(Failure::message(error.to_string())));
                 continue;
             }
         };
-        let mut previous = None;
 
         let Some(format) = facts.text::<FormatSlot>(entity) else {
             continue;
         };
         if !format.contains("Mach-O") {
-            io.commands.entity(entity).insert(Failed(Failure::message(
+            commands.entity(entity).insert(Failed(Failure::message(
                 "Cannot sign a non-Mach-O development binary",
             )));
             continue;
@@ -360,7 +367,7 @@ fn signature_format(
         let identity = match settings.0.required("APPLE_SIGNING_IDENTITY") {
             Ok(identity) => identity,
             Err(error) => {
-                io.commands
+                commands
                     .entity(entity)
                     .insert(Failed(Failure::message(error.to_string())));
                 continue;
@@ -381,7 +388,7 @@ fn signature_format(
             arguments.extend(["--keychain".into(), keychain.to_owned()]);
         }
         let Some(identifier) = identifier.as_ref() else {
-            io.commands.entity(entity).insert(Failed(Failure::message(
+            commands.entity(entity).insert(Failed(Failure::message(
                 "Missing signing identifier for development binary",
             )));
             continue;
@@ -391,18 +398,21 @@ fn signature_format(
             identifier.as_str().into(),
             path.as_os_str().into(),
         ]);
-        io.request(
-            &mut sequence,
-            entity,
-            &mut previous,
-            CaptureOutput::new(&settings.0, &checkout.root, "codesign".into(), arguments),
-            (),
-            false,
+        let previous = Some(
+            commands
+                .spawn(IoRequest::from((
+                    &mut *sequence,
+                    entity,
+                    None,
+                    CaptureOutput::new(&settings.0, &checkout.root, "codesign".into(), arguments),
+                    (),
+                )))
+                .id(),
         );
-        io.request(
-            &mut sequence,
+        commands.spawn(IoRequest::from((
+            &mut *sequence,
             entity,
-            &mut previous,
+            previous,
             CaptureOutput::new(
                 &settings.0,
                 &checkout.root,
@@ -414,8 +424,7 @@ fn signature_format(
                 ],
             ),
             (),
-            false,
-        );
+        )));
         *phase = SignaturePhase::Refresh;
 
         if *phase != previous_phase {
