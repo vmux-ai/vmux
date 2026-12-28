@@ -83,7 +83,6 @@ impl TryFrom<(&PairingLink, &str)> for PairingDeepLink {
                     | "mailto"
                     | "about"
                     | "blob"
-                    | "chrome"
                     | "javascript"
             );
         if !valid_scheme {
