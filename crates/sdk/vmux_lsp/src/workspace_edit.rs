@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use crate::uri::LspFilePath;
+use crate::uri::FilePath;
 
 #[derive(Debug)]
 pub struct WorkspaceEditPlan {
@@ -27,7 +27,7 @@ impl WorkspaceEditPlan {
             None => {
                 let changes = edit.changes.iter().flatten();
                 for (uri, edits) in changes {
-                    let Some(path) = LspFilePath::try_from(uri.as_str()).ok().map(|path| path.0)
+                    let Some(path) = FilePath::try_from(uri.as_str()).ok().map(|path| path.0)
                     else {
                         return Err(PlanRefusal::UnsupportedUri);
                     };
@@ -55,7 +55,7 @@ pub struct PlannedDocument {
 
 impl PlannedDocument {
     fn within(root: &Path, doc: &lsp_types::TextDocumentEdit) -> Result<Self, PlanRefusal> {
-        let Some(path) = LspFilePath::try_from(doc.text_document.uri.as_str())
+        let Some(path) = FilePath::try_from(doc.text_document.uri.as_str())
             .ok()
             .map(|path| path.0)
         else {

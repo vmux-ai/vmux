@@ -5,7 +5,7 @@ use std::sync::Arc;
 use http::{Method, StatusCode};
 use url::Url;
 
-use super::{HttpClient, HttpClientConfig, HttpClientError, HttpClientRequest, RedirectPolicy};
+use super::{Client, ClientConfig, ClientRequest, HttpClientError, RedirectPolicy};
 
 fn serve_responses(responses: Vec<&'static [u8]>) -> String {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -28,9 +28,9 @@ fn get_and_chunked_transfer_round_trip() {
     let base = serve_responses(vec![
         b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nETag: \"v1\"\r\n\r\n5\r\nhello\r\n6\r\n world\r\n0\r\n\r\n",
     ]);
-    let client = HttpClient::new(HttpClientConfig::default()).unwrap();
+    let client = Client::new(ClientConfig::default()).unwrap();
     let response = client
-        .send(HttpClientRequest::get(
+        .send(ClientRequest::get(
             Url::parse(&format!("{base}/ping")).unwrap(),
         ))
         .unwrap();
@@ -49,7 +49,7 @@ fn redirects_respect_policy_and_bounded_read_rejects_overflow() {
         b"HTTP/1.1 302 Found\r\nLocation: /final\r\nContent-Length: 0\r\n\r\n",
         b"HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\n0123456789",
     ]);
-    let client = HttpClient::new(HttpClientConfig {
+    let client = Client::new(ClientConfig {
         redirect: RedirectPolicy::Custom(Arc::new(|history, next| {
             assert_eq!(history.len(), 1);
             assert_eq!(next.path(), "/final");
@@ -59,7 +59,7 @@ fn redirects_respect_policy_and_bounded_read_rejects_overflow() {
     })
     .unwrap();
     let response = client
-        .send(HttpClientRequest::get(
+        .send(ClientRequest::get(
             Url::parse(&format!("{base}/start")).unwrap(),
         ))
         .unwrap();
@@ -76,13 +76,13 @@ fn redirects_respect_policy_and_bounded_read_rejects_overflow() {
     let no_redir_base = serve_responses(vec![
         b"HTTP/1.1 302 Found\r\nLocation: /other\r\nContent-Length: 0\r\n\r\n",
     ]);
-    let no_redir = HttpClient::new(HttpClientConfig {
+    let no_redir = Client::new(ClientConfig {
         redirect: RedirectPolicy::None,
         ..Default::default()
     })
     .unwrap();
     let resp = no_redir
-        .send(HttpClientRequest::new(
+        .send(ClientRequest::new(
             Method::GET,
             Url::parse(&format!("{no_redir_base}/start")).unwrap(),
         ))

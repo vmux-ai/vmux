@@ -11,8 +11,8 @@ use vmux_ecs::{UiEvent, UiPlugin, UiStateWriter, UiSurface};
 use super::ops::TOKEN_HEADER;
 use super::{WebSession, WebSessionConfig, WebSessionOutbox, WebSessionPlugin};
 use crate::{
-    HeaderName, HeaderValue, HttpCall, HttpRequest, HttpResponder, HttpResponse, HttpServer,
-    HttpServerPlugin, Method, StatusCode, TokioRuntimePlugin,
+    Call, HeaderName, HeaderValue, HttpServerPlugin, Method, Request, Responder, Response, Server,
+    StatusCode, TokioRuntimePlugin,
 };
 
 #[vmux_api::ui_state(Default, Eq)]
@@ -43,17 +43,17 @@ fn spawn_http(
     uri: &str,
     headers: http::HeaderMap,
     body: Vec<u8>,
-) -> oneshot::Receiver<HttpResponse> {
+) -> oneshot::Receiver<Response> {
     let (tx, rx) = oneshot::channel();
     app.world_mut().spawn((
-        HttpCall(HttpRequest {
+        Call(Request {
             method,
             uri: uri.parse().unwrap(),
             headers,
             body,
             remote_addr: Some("127.0.0.1:42424".parse().unwrap()),
         }),
-        HttpResponder { tx: Some(tx) },
+        Responder { tx: Some(tx) },
     ));
     rx
 }
@@ -64,7 +64,7 @@ fn send_http(
     uri: &str,
     headers: http::HeaderMap,
     body: Vec<u8>,
-) -> HttpResponse {
+) -> Response {
     let mut rx = spawn_http(app, method, uri, headers, body);
     app.update();
     rx.try_recv().expect("bridge must answer request")
@@ -240,7 +240,7 @@ fn http_bridge_enforces_token_host_origin_and_round_trips_events() {
     let (other_tx, mut other_rx) = oneshot::channel();
     app.world_mut().spawn((
         ChildOf(other_server),
-        HttpCall(HttpRequest {
+        Call(Request {
             method: Method::POST,
             uri: "/__vmux/ui/event".parse().unwrap(),
             headers: authed_headers(&token, None),
@@ -251,7 +251,7 @@ fn http_bridge_enforces_token_host_origin_and_round_trips_events() {
             .unwrap(),
             remote_addr: Some("127.0.0.1:42424".parse().unwrap()),
         }),
-        HttpResponder { tx: Some(other_tx) },
+        Responder { tx: Some(other_tx) },
     ));
     app.update();
     assert!(other_rx.try_recv().is_err());
@@ -439,7 +439,7 @@ fn declarative_bind_spawns_page_and_auto_grants_ui_plugin_permissions() {
         ))
         .add_observer(on_bump);
     app.world_mut().spawn((
-        HttpServer::bind("127.0.0.1:0".parse().unwrap()),
+        Server::bind("127.0.0.1:0".parse().unwrap()),
         WebSessionConfig {
             title: String::from("Counter"),
             ..Default::default()

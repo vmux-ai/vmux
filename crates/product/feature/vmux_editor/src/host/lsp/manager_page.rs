@@ -9,7 +9,7 @@ use vmux_contract::event::{
 use crate::host::editor::FileView;
 use crate::lsp::catalog::{CatalogReady, Package};
 use crate::lsp::manager::{LspOpened, LspStatusSent};
-use crate::lsp::registry::{LspRegistry, ResolvedPackage};
+use crate::lsp::registry::{Registry, ResolvedPackage};
 use crate::lsp::{install_runtime, store};
 use vmux_contract::FileUiStateWrite;
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, DeadlineReached};
@@ -275,7 +275,7 @@ fn poll_install_jobs(
 fn deliver_progress_outputs(
     outputs: Populated<(Entity, &PackageProgressOutput)>,
     views: Query<(Entity, &FileView)>,
-    registry: Single<&LspRegistry>,
+    registry: Single<&Registry>,
     mut commands: Commands,
 ) {
     for (output_entity, output) in &outputs {
@@ -313,7 +313,7 @@ fn deliver_progress_outputs(
 fn deliver_status_outputs(
     outputs: Populated<(Entity, &PackageStatusOutput)>,
     views: Query<(Entity, &FileView)>,
-    registry: Single<&LspRegistry>,
+    registry: Single<&Registry>,
     mut commands: Commands,
 ) {
     for (output_entity, output) in &outputs {

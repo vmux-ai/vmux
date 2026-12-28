@@ -10,7 +10,7 @@ use agent_client_protocol::schema::v1::{
 use tokio::sync::{broadcast, watch};
 use vmux_api::protocol::ServiceMessage;
 use vmux_ecs::ProcessId;
-use vmux_process::{ProcessLaunch, ProcessUpdate};
+use vmux_process::{Launch, Update};
 
 use super::protocol::AcpFsScope;
 use super::sandbox::{SandboxFailure, TerminalSandbox};
@@ -212,7 +212,7 @@ impl AcpTerminalLauncher {
         let created = self
             .shared
             .processes
-            .create(ProcessLaunch {
+            .create(Launch {
                 id: ProcessId::new(),
                 command: wrapped.command,
                 args: wrapped.args,
@@ -254,19 +254,19 @@ impl AcpTerminalLauncher {
 
 struct TerminalExitWatcher {
     id: ProcessId,
-    processes: vmux_process::ProcessRuntime,
+    processes: vmux_process::Runtime,
 }
 
 impl TerminalExitWatcher {
     fn spawn(
         self,
-        mut exit_stream: broadcast::Receiver<ProcessUpdate>,
+        mut exit_stream: broadcast::Receiver<Update>,
     ) -> watch::Receiver<AcpTerminalExit> {
         let (exit_tx, exit_rx) = watch::channel(AcpTerminalExit::Pending);
         tokio::spawn(async move {
             loop {
                 match exit_stream.recv().await {
-                    Ok(ProcessUpdate::Exited { exit_code }) => {
+                    Ok(Update::Exited { exit_code }) => {
                         let _ = exit_tx.send(AcpTerminalExit::Exited(exit_code));
                         break;
                     }

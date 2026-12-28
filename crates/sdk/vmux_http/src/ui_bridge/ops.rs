@@ -5,7 +5,7 @@ use http::header::{
 };
 use serde::Deserialize;
 
-use crate::{HeaderName, HeaderValue, HttpCall, HttpRequest, HttpResponse, Method, StatusCode};
+use crate::{Call, HeaderName, HeaderValue, Method, Request, Response, StatusCode};
 
 use super::WebSessionOutbox;
 use super::poll::PollResponseJson;
@@ -51,19 +51,19 @@ pub(super) struct DecodedEventBody {
     pub(super) payload: Vec<u8>,
 }
 
-impl TryFrom<(&HttpRequest, usize)> for DecodedEventBody {
-    type Error = Box<HttpResponse>;
+impl TryFrom<(&Request, usize)> for DecodedEventBody {
+    type Error = Box<Response>;
 
-    fn try_from((request, max_bytes): (&HttpRequest, usize)) -> Result<Self, Self::Error> {
+    fn try_from((request, max_bytes): (&Request, usize)) -> Result<Self, Self::Error> {
         if request.body.len() > max_bytes {
-            return Err(Box::new(HttpResponse::text(
+            return Err(Box::new(Response::text(
                 StatusCode::PAYLOAD_TOO_LARGE,
                 "event body too large",
             )));
         }
         let parsed =
             serde_json::from_slice::<IncomingUiEventBody>(&request.body).map_err(|_| {
-                Box::new(HttpResponse::text(
+                Box::new(Response::text(
                     StatusCode::BAD_REQUEST,
                     "invalid event json",
                 ))
@@ -73,12 +73,8 @@ impl TryFrom<(&HttpRequest, usize)> for DecodedEventBody {
         } else {
             parsed.payload
         };
-        let payload = serde_json::to_vec(&value).map_err(|_| {
-            Box::new(HttpResponse::text(
-                StatusCode::BAD_REQUEST,
-                "invalid payload",
-            ))
-        })?;
+        let payload = serde_json::to_vec(&value)
+            .map_err(|_| Box::new(Response::text(StatusCode::BAD_REQUEST, "invalid payload")))?;
         Ok(Self {
             id: parsed.id,
             payload,
@@ -151,10 +147,10 @@ impl From<(Entity, &str)> for WebSession {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AllowedWebHost;
 
-impl TryFrom<(&WebSession, &HttpRequest)> for AllowedWebHost {
+impl TryFrom<(&WebSession, &Request)> for AllowedWebHost {
     type Error = &'static str;
 
-    fn try_from((session, request): (&WebSession, &HttpRequest)) -> Result<Self, Self::Error> {
+    fn try_from((session, request): (&WebSession, &Request)) -> Result<Self, Self::Error> {
         if session.allow_remote {
             return Ok(Self);
         }
@@ -183,10 +179,10 @@ impl TryFrom<(&WebSession, &HttpRequest)> for AllowedWebHost {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct VerifiedToken;
 
-impl TryFrom<(&WebSession, &HttpRequest)> for VerifiedToken {
+impl TryFrom<(&WebSession, &Request)> for VerifiedToken {
     type Error = &'static str;
 
-    fn try_from((session, request): (&WebSession, &HttpRequest)) -> Result<Self, Self::Error> {
+    fn try_from((session, request): (&WebSession, &Request)) -> Result<Self, Self::Error> {
         if session.token.is_empty() {
             return Err("unauthorized");
         }
@@ -211,10 +207,10 @@ impl TryFrom<(&WebSession, &HttpRequest)> for VerifiedToken {
 
 pub(super) struct ResolvedOrigin(pub(super) Option<String>);
 
-impl TryFrom<(&WebSession, &HttpRequest)> for ResolvedOrigin {
+impl TryFrom<(&WebSession, &Request)> for ResolvedOrigin {
     type Error = &'static str;
 
-    fn try_from((session, request): (&WebSession, &HttpRequest)) -> Result<Self, Self::Error> {
+    fn try_from((session, request): (&WebSession, &Request)) -> Result<Self, Self::Error> {
         let mut origins = request.headers.get_all(http::header::ORIGIN).iter();
         let Some(first) = origins.next() else {
             return Ok(Self(None));
@@ -252,10 +248,10 @@ impl TryFrom<(&WebSession, &HttpRequest)> for ResolvedOrigin {
     }
 }
 
-pub(super) struct BridgeResponse(pub(super) HttpResponse);
+pub(super) struct BridgeResponse(pub(super) Response);
 
-impl From<(Option<&str>, HttpResponse)> for BridgeResponse {
-    fn from((origin, response): (Option<&str>, HttpResponse)) -> Self {
+impl From<(Option<&str>, Response)> for BridgeResponse {
+    fn from((origin, response): (Option<&str>, Response)) -> Self {
         let mut response = response
             .with_header(CACHE_CONTROL, HeaderValue::from_static("no-store"))
             .with_header(
@@ -281,8 +277,8 @@ impl From<(Option<&str>, HttpResponse)> for BridgeResponse {
 
 impl From<Option<&str>> for BridgeResponse {
     fn from(origin: Option<&str>) -> Self {
-        let body = HttpResponse::json(StatusCode::OK, &serde_json::json!({ "ok": true }))
-            .unwrap_or_else(|_| HttpResponse::internal_error("encode failed"));
+        let body = Response::json(StatusCode::OK, &serde_json::json!({ "ok": true }))
+            .unwrap_or_else(|_| Response::internal_error("encode failed"));
         Self::from((origin, body))
     }
 }
@@ -290,40 +286,40 @@ impl From<Option<&str>> for BridgeResponse {
 impl From<(Option<&str>, u64, &WebSessionOutbox)> for BridgeResponse {
     fn from((origin, since, outbox): (Option<&str>, u64, &WebSessionOutbox)) -> Self {
         let PollResponseJson(payload) = PollResponseJson::from((outbox, since));
-        let body = HttpResponse::json(StatusCode::OK, &payload)
-            .unwrap_or_else(|_| HttpResponse::internal_error("encode failed"));
+        let body = Response::json(StatusCode::OK, &payload)
+            .unwrap_or_else(|_| Response::internal_error("encode failed"));
         Self::from((origin, body))
     }
 }
 
 pub(super) struct AuthorizedOrigin(pub(super) Option<String>);
 
-impl TryFrom<(&WebSession, &HttpCall)> for AuthorizedOrigin {
+impl TryFrom<(&WebSession, &Call)> for AuthorizedOrigin {
     type Error = BridgeResponse;
 
-    fn try_from((bridge, request): (&WebSession, &HttpCall)) -> Result<Self, BridgeResponse> {
+    fn try_from((bridge, request): (&WebSession, &Call)) -> Result<Self, BridgeResponse> {
         if AllowedWebHost::try_from((bridge, &request.0)).is_err() {
             return Err(BridgeResponse::from((
                 None,
-                HttpResponse::text(StatusCode::FORBIDDEN, "forbidden host"),
+                Response::text(StatusCode::FORBIDDEN, "forbidden host"),
             )));
         }
         let Ok(ResolvedOrigin(origin)) = ResolvedOrigin::try_from((bridge, &request.0)) else {
             return Err(BridgeResponse::from((
                 None,
-                HttpResponse::text(StatusCode::FORBIDDEN, "forbidden origin"),
+                Response::text(StatusCode::FORBIDDEN, "forbidden origin"),
             )));
         };
         if request.method == Method::OPTIONS {
             return Err(BridgeResponse::from((
                 origin.as_deref(),
-                HttpResponse::new(StatusCode::NO_CONTENT),
+                Response::new(StatusCode::NO_CONTENT),
             )));
         }
         if VerifiedToken::try_from((bridge, &request.0)).is_err() {
             return Err(BridgeResponse::from((
                 origin.as_deref(),
-                HttpResponse::text(StatusCode::UNAUTHORIZED, "unauthorized"),
+                Response::text(StatusCode::UNAUTHORIZED, "unauthorized"),
             )));
         }
         Ok(Self(origin))

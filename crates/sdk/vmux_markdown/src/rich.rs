@@ -1,7 +1,7 @@
 use pulldown_cmark::{CodeBlockKind, CowStr, Event, Parser, Tag, TagEnd, html};
 
 use crate::map::{MapHtmlRenderer, MapStop};
-use crate::{HtmlRenderer, MarkdownParser, MarkdownUrl, RichLinkLabel, TextUrlParts};
+use crate::{HtmlRenderer, Parser as MarkdownParser, RichLinkLabel, TextUrlParts, Url};
 
 pub struct RichHtml<'a> {
     source: &'a str,
@@ -30,7 +30,7 @@ impl<'a> RichHtml<'a> {
 
     pub fn render(self) -> String {
         let events: Vec<Event<'_>> = Parser::new_ext(self.source, MarkdownParser::base_options())
-            .filter_map(MarkdownUrl::filter_event)
+            .filter_map(Url::filter_event)
             .collect();
         let decorated = RichEventDecorator {
             copy_label: self.copy_label,
@@ -71,8 +71,8 @@ impl<'a> RichStream<'a> {
         let mut word_index = 0;
         let mut metadata_depth = 0usize;
         let mut events = Vec::new();
-        for event in Parser::new_ext(self.0, MarkdownParser::base_options())
-            .filter_map(MarkdownUrl::filter_event)
+        for event in
+            Parser::new_ext(self.0, MarkdownParser::base_options()).filter_map(Url::filter_event)
         {
             match event {
                 Event::Start(Tag::MetadataBlock(_)) => {
@@ -218,7 +218,7 @@ impl RichAttr<'_> {
     fn push_text_chips<'e>(self, app_scheme: &str, out: &mut Vec<Event<'e>>) {
         for (is_url, part) in TextUrlParts(self.0).split(app_scheme) {
             if is_url
-                && let Some(safe) = MarkdownUrl(part).sanitize_link()
+                && let Some(safe) = Url(part).sanitize_link()
                 && let (Some(fav), Some(compact)) = (
                     RichLinkLabel(safe).favicon_url(app_scheme),
                     RichLinkLabel(safe).compact_title(app_scheme),

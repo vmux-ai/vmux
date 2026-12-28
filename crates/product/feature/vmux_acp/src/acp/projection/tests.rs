@@ -12,7 +12,7 @@ use tokio::sync::{broadcast, mpsc, oneshot};
 use vmux_api::protocol::{AgentFileTouched, AgentPayload, ServiceMessage, SharedEvent};
 use vmux_api::session::AssistantBlock;
 use vmux_ecs::ProcessId;
-use vmux_process::ProcessRuntime;
+use vmux_process::Runtime;
 
 use super::file_touch::{AcpFileTouch, AcpFinalizedFileTouch};
 use super::*;
@@ -34,7 +34,7 @@ impl ProjectionFixture {
     fn with_cwd(cwd: PathBuf) -> Self {
         let (stream_tx, stream) = broadcast::channel(64);
         let (wake, _) = mpsc::unbounded_channel();
-        let (processes, _process_runtime) = ProcessRuntime::new(wake.clone());
+        let (processes, _process_runtime) = Runtime::new(wake.clone());
         let (projection, projection_inboxes) =
             AcpProjectionSenders::open_with_waker(super::super::AcpWake::waker(wake));
         let shared = Arc::new(AcpShared::new(

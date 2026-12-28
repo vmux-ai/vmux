@@ -15,7 +15,7 @@ use super::{
     SpawnedPtyReader,
 };
 use crate::login_shell::{CurrentProcessEnv, ProcessEnvConfig};
-use crate::signal::{ProcessLiveness, ProcessSignalError, SignalDelivery, SignalKind};
+use crate::signal::{Liveness, ProcessSignalError, SignalDelivery, SignalKind};
 
 const CAPTURE_MAX_BYTES: usize = 1024 * 1024;
 const CAPTURE_POLL_ATTEMPTS: usize = 1000;
@@ -24,9 +24,9 @@ const READ_DRAIN_ATTEMPTS: usize = 40;
 impl From<u32> for PidLivenessProbe {
     fn from(pid: u32) -> Self {
         if pid <= 1 {
-            Self(ProcessLiveness::InvalidPid)
+            Self(Liveness::InvalidPid)
         } else {
-            Self(ProcessLiveness::Unsupported)
+            Self(Liveness::Unsupported)
         }
     }
 }

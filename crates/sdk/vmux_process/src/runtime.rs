@@ -11,13 +11,13 @@ pub use error::ProcessRuntimeError;
 pub(crate) use requests::*;
 
 use crate::capture::CaptureOptions;
-use crate::{ProcessSnapshot, ProcessUpdate};
+use crate::{Snapshot, Update};
 
 mod channels;
 mod error;
 mod requests;
 
-pub struct ProcessLaunch {
+pub struct Launch {
     pub id: ProcessId,
     pub command: String,
     pub args: Vec<String>,
@@ -29,35 +29,35 @@ pub struct ProcessLaunch {
     pub history_limit: Option<usize>,
 }
 
-pub struct ProcessCreated {
+pub struct Created {
     pub id: ProcessId,
     pub pid: u32,
-    pub updates: broadcast::Receiver<ProcessUpdate>,
+    pub updates: broadcast::Receiver<Update>,
 }
 
 #[derive(Component, Clone)]
-pub struct ProcessRuntimeHandle(pub ProcessRuntime);
+pub struct RuntimeHandle(pub Runtime);
 
 #[derive(Clone)]
-pub struct ProcessRuntime {
+pub struct Runtime {
     requests: Arc<ProcessRequestSenders>,
-    control: ProcessRuntimeControl,
+    control: RuntimeControl,
 }
 
 #[derive(Clone)]
-pub struct ProcessRuntimeControl {
+pub struct RuntimeControl {
     requests: Arc<ProcessRequestSenders>,
-    selection: ProcessRuntimeSelection,
+    selection: RuntimeSelection,
 }
 
 #[derive(Clone)]
-pub struct ProcessRuntimeSelection {
+pub struct RuntimeSelection {
     requests: Arc<ProcessRequestSenders>,
-    queries: ProcessRuntimeQueries,
+    queries: RuntimeQueries,
 }
 
 #[derive(Clone)]
-pub struct ProcessRuntimeQueries {
+pub struct RuntimeQueries {
     senders: Arc<ProcessQuerySenders>,
     wake: mpsc::UnboundedSender<()>,
 }
@@ -83,44 +83,44 @@ impl<R> RequestChannel<'_, R> {
     }
 }
 
-impl Deref for ProcessRuntime {
-    type Target = ProcessRuntimeControl;
+impl Deref for Runtime {
+    type Target = RuntimeControl;
 
     fn deref(&self) -> &Self::Target {
         &self.control
     }
 }
 
-impl Deref for ProcessRuntimeControl {
-    type Target = ProcessRuntimeSelection;
+impl Deref for RuntimeControl {
+    type Target = RuntimeSelection;
 
     fn deref(&self) -> &Self::Target {
         &self.selection
     }
 }
 
-impl Deref for ProcessRuntimeSelection {
-    type Target = ProcessRuntimeQueries;
+impl Deref for RuntimeSelection {
+    type Target = RuntimeQueries;
 
     fn deref(&self) -> &Self::Target {
         &self.queries
     }
 }
 
-impl ProcessRuntime {
+impl Runtime {
     pub fn new(wake: mpsc::UnboundedSender<()>) -> (Self, impl Bundle) {
         let (requests, request_inboxes) = ProcessRequestSenders::open();
         let (queries, query_inboxes) = ProcessQuerySenders::open();
         let requests = Arc::new(requests);
-        let queries = ProcessRuntimeQueries {
+        let queries = RuntimeQueries {
             senders: Arc::new(queries),
             wake: wake.clone(),
         };
-        let selection = ProcessRuntimeSelection {
+        let selection = RuntimeSelection {
             requests: Arc::clone(&requests),
             queries,
         };
-        let control = ProcessRuntimeControl {
+        let control = RuntimeControl {
             requests: Arc::clone(&requests),
             selection,
         };
@@ -130,10 +130,7 @@ impl ProcessRuntime {
         )
     }
 
-    pub async fn create(
-        &self,
-        launch: ProcessLaunch,
-    ) -> Result<ProcessCreated, ProcessRuntimeError> {
+    pub async fn create(&self, launch: Launch) -> Result<Created, ProcessRuntimeError> {
         self.channel(&self.requests.create)
             .call(|reply| CreateRequest { launch, reply })
             .await?
@@ -142,7 +139,7 @@ impl ProcessRuntime {
     pub async fn subscribe(
         &self,
         process_id: ProcessId,
-    ) -> Result<broadcast::Receiver<ProcessUpdate>, ProcessRuntimeError> {
+    ) -> Result<broadcast::Receiver<Update>, ProcessRuntimeError> {
         self.channel(&self.requests.subscribe)
             .call(|reply| SubscribeRequest { process_id, reply })
             .await?
@@ -195,7 +192,7 @@ impl ProcessRuntime {
     }
 }
 
-impl ProcessRuntimeControl {
+impl RuntimeControl {
     pub async fn mouse_wheel(
         &self,
         process_id: ProcessId,
@@ -266,10 +263,7 @@ impl ProcessRuntimeControl {
             .await?
     }
 
-    pub async fn snapshot(
-        &self,
-        process_id: ProcessId,
-    ) -> Result<ProcessSnapshot, ProcessRuntimeError> {
+    pub async fn snapshot(&self, process_id: ProcessId) -> Result<Snapshot, ProcessRuntimeError> {
         self.channel(&self.requests.snapshot)
             .call(|reply| SnapshotRequest { process_id, reply })
             .await?
@@ -283,7 +277,7 @@ impl ProcessRuntimeControl {
     }
 }
 
-impl ProcessRuntimeSelection {
+impl RuntimeSelection {
     pub async fn set_selection(
         &self,
         process_id: ProcessId,
@@ -387,7 +381,7 @@ impl ProcessRuntimeSelection {
     }
 }
 
-impl ProcessRuntimeQueries {
+impl RuntimeQueries {
     pub async fn shutdown(&self) -> Result<(), ProcessRuntimeError> {
         self.channel(&self.senders.shutdown)
             .call(|reply| ShutdownRequest { reply })

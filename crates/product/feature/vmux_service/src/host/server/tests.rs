@@ -4,7 +4,7 @@ use crate::platform::{
     ProcessKilled, TestProcessAlive, TestProcessIdentity, TestProcessStateLabel,
 };
 use vmux_api::protocol::{ClientMessage, ProcessId, ServiceMessage};
-use vmux_process::ProcessService;
+use vmux_process::Service;
 use vmux_test::TestTempDir;
 use vmux_transport::service::{ServiceCodec, ServiceProtocolHandle};
 
@@ -133,8 +133,8 @@ struct ProcessAppThread {
 
 #[cfg(test)]
 impl ProcessAppThread {
-    fn start(wake: mpsc::UnboundedSender<()>) -> (Self, ProcessRuntime) {
-        let (processes, runtime) = ProcessRuntime::new(wake);
+    fn start(wake: mpsc::UnboundedSender<()>) -> (Self, Runtime) {
+        let (processes, runtime) = Runtime::new(wake);
         let (stop, stopped) = std::sync::mpsc::channel();
         let handle = std::thread::spawn(move || {
             let mut app = App::new();
@@ -178,7 +178,7 @@ async fn run_test_server(listener: UnixListener, wake: mpsc::UnboundedSender<()>
     let (connections, mut connection_inbox) = mpsc::unbounded_channel();
     let (shutdown, shutdown_inbox) = mpsc::channel(1);
     let (exit, mut exit_inbox) = mpsc::channel(1);
-    let process = ServiceProtocolHandle::from(ProcessService::new(processes.clone()));
+    let process = ServiceProtocolHandle::from(Service::new(processes.clone()));
     let runtime = ConnectionRuntime::new(processes, vec![process], shutdown, Instant::now());
     let listener = tokio::spawn(
         ListenerDriver::new(listener, connections, wake, shutdown_inbox, exit).into_future(),

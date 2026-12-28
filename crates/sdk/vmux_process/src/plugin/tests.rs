@@ -9,7 +9,7 @@ pub use vmux_api::protocol::CopyModeKey;
 pub(super) use super::*;
 use crate::platform::PtyReaderDrained;
 pub(super) use crate::viewport::ViewportPace;
-pub(super) use crate::{ProcessLaunch, ProcessRuntime, ProcessSnapshot};
+pub(super) use crate::{Launch, Runtime, Snapshot};
 
 mod lifecycle;
 mod viewport;
@@ -30,7 +30,7 @@ impl Write for CapturingWriter {
 
 struct ProcessFixture {
     app: App,
-    runtime: ProcessRuntime,
+    runtime: Runtime,
     rt: tokio::runtime::Runtime,
     wake_rx: mpsc::UnboundedReceiver<()>,
 }
@@ -42,7 +42,7 @@ impl ProcessFixture {
             .build()
             .expect("tokio test runtime");
         let (wake, wake_rx) = mpsc::unbounded_channel();
-        let (runtime, inboxes) = ProcessRuntime::new(wake);
+        let (runtime, inboxes) = Runtime::new(wake);
         let mut app = App::new();
         app.add_plugins((
             (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
@@ -81,7 +81,7 @@ impl ProcessFixture {
         self.rt.block_on(handle).unwrap()
     }
 
-    fn spawn(&mut self, launch: ProcessLaunch) -> Result<ProcessCreated, ProcessRuntimeError> {
+    fn spawn(&mut self, launch: Launch) -> Result<Created, ProcessRuntimeError> {
         let runtime = self.runtime.clone();
         self.run(async move { runtime.create(launch).await })
     }
@@ -97,7 +97,7 @@ impl ProcessFixture {
     ) {
         let id = ProcessId::new();
         let created = self
-            .spawn(ProcessLaunch {
+            .spawn(Launch {
                 id,
                 command: "/bin/sh".into(),
                 args: vec!["-c".into(), "sleep 60".into()],
@@ -152,7 +152,7 @@ impl ProcessFixture {
         }
     }
 
-    fn snapshot_text(snapshot: ProcessSnapshot) -> String {
+    fn snapshot_text(snapshot: Snapshot) -> String {
         snapshot
             .lines
             .iter()
@@ -197,7 +197,7 @@ impl DirectoryFixture {
         let mut fixture = ProcessFixture::new();
         let id = ProcessId::new();
         fixture
-            .spawn(ProcessLaunch {
+            .spawn(Launch {
                 id,
                 command: "/bin/bash".into(),
                 args: vec!["--noprofile".into(), "-i".into()],

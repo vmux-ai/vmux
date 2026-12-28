@@ -23,7 +23,7 @@ use super::{
     LintRan, LspDiagnostics, LspInitialized, LspLine, LspOpened, LspStatusSent, OfferedCodeActions,
 };
 use crate::host::editor::{EditReadOnly, FileView};
-use crate::lsp::registry::{LspRegistry, ResolvedLinter, ResolvedPackage, ResolvedServer};
+use crate::lsp::registry::{Registry, ResolvedLinter, ResolvedPackage, ResolvedServer};
 use crate::lsp::{LintDiagnosticsInbox, LintDiagnosticsSender};
 
 pub(super) struct DiagnosticsPlugin;
@@ -221,7 +221,7 @@ fn drain_lint(
 fn lint_on_open(
     q: Populated<(Entity, &FileView, EditReadOnly), Without<LintRan>>,
     outbox: Single<&LintDiagnosticsSender>,
-    registry: Single<&LspRegistry>,
+    registry: Single<&Registry>,
     wake: Option<Res<vmux_ecs::JobWake>>,
     mut commands: Commands,
 ) {
@@ -263,7 +263,7 @@ fn lint_on_open(
 
 fn publish_status(
     q: Populated<(Entity, &FileView, Option<&LspStatusSent>), With<PageReady>>,
-    registry: Single<&LspRegistry>,
+    registry: Single<&Registry>,
     If(settings): If<Single<&EditorSettings>>,
     lookup: Lookup,
     browsers: NonSend<Browsers>,

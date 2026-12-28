@@ -18,12 +18,12 @@ impl From<ChangeTag> for ChangeKind {
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub struct DiffStats {
+pub struct Stats {
     pub added: u32,
     pub removed: u32,
 }
 
-impl DiffStats {
+impl Stats {
     pub fn compute(old: &str, new: &str) -> Self {
         let mut stats = Self::default();
         for change in TextDiff::from_lines(old, new).iter_all_changes() {
@@ -56,13 +56,13 @@ pub struct LineChange {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct LineDiff {
     pub lines: Vec<LineChange>,
-    pub stats: DiffStats,
+    pub stats: Stats,
 }
 
 impl LineDiff {
     pub fn compute(old: &str, new: &str) -> Self {
         let mut lines = Vec::new();
-        let mut stats = DiffStats::default();
+        let mut stats = Stats::default();
         for change in TextDiff::from_lines(old, new).iter_all_changes() {
             let kind = ChangeKind::from(change.tag());
             match kind {
@@ -102,7 +102,7 @@ mod tests {
         let diff = LineDiff::compute("a\nb\nc\n", "a\nx\nc\nd\n");
         assert_eq!(
             diff.stats,
-            DiffStats {
+            Stats {
                 added: 2,
                 removed: 1
             }
@@ -131,7 +131,7 @@ mod tests {
 
     #[test]
     fn identical_inputs_report_empty_stats() {
-        let stats = DiffStats::compute("same\n", "same\n");
+        let stats = Stats::compute("same\n", "same\n");
         assert!(stats.is_empty());
         assert_eq!(stats.total(), 0);
     }

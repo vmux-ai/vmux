@@ -2,7 +2,7 @@ use std::path::Path;
 use std::process::Command;
 
 use bevy_app::{App, Plugin};
-use vmux_lsp::LspEnvConfig;
+use vmux_lsp::EnvConfig;
 
 use super::{ExternalOpenCommand, NativeVideoSupport, VimDesktopShortcut, VscodePlatformChord};
 use crate::host::edit::command::{EditCommand, Motion};
@@ -12,8 +12,8 @@ pub(crate) struct PlatformEditorPlugin;
 
 impl Plugin for PlatformEditorPlugin {
     fn build(&self, app: &mut App) {
-        if !app.world().contains_resource::<LspEnvConfig>() {
-            app.insert_resource(LspEnvConfig {
+        if !app.world().contains_resource::<EnvConfig>() {
+            app.insert_resource(EnvConfig {
                 pathext: std::env::var("PATHEXT").ok(),
             });
         }

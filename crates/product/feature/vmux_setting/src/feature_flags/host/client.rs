@@ -9,7 +9,7 @@ use url::Url;
 use vmux_ecs::{JobWake, Operation, OperationState};
 pub(crate) use vmux_flag::http::AdminEndpoint as Endpoint;
 use vmux_flag::snapshot::Document;
-use vmux_http::client::{HttpClient, HttpClientConfig, HttpClientRequest, RedirectPolicy};
+use vmux_http::client::{Client, ClientConfig, ClientRequest, RedirectPolicy};
 use vmux_http::{HeaderName, HeaderValue, Method};
 use vmux_job::{BlockingTaskPlugin, JobSet};
 
@@ -168,14 +168,14 @@ impl AdminHttpClient {
         url: Url,
         body: Option<Vec<u8>>,
     ) -> Result<Vec<u8>, String> {
-        let client = HttpClient::new(HttpClientConfig {
+        let client = Client::new(ClientConfig {
             redirect: RedirectPolicy::None,
             connect_timeout: Duration::from_secs(3),
             timeout: Duration::from_secs(8),
             ..Default::default()
         })
         .map_err(|error| error.to_string())?;
-        let mut request = HttpClientRequest::new(method, url);
+        let mut request = ClientRequest::new(method, url);
         if let Some(credential) = &self.bearer {
             request = request
                 .bearer_auth(credential)

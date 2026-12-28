@@ -15,26 +15,26 @@ use crate::pty::PtyInputWriter;
 use crate::selection::{ProcessCopyMode, ProcessSelection, SelectionBounds};
 
 #[derive(Clone, Debug)]
-pub enum ProcessUpdate {
+pub enum Update {
     Viewport(TermViewportPatch),
     Exited { exit_code: Option<i32> },
     Title(String),
     Directory { cwd: String, ready: bool },
     Bell,
     ClipboardWrite(String),
-    CommandLifecycle(ProcessCommandLifecycle),
-    Mode(ProcessMode),
+    CommandLifecycle(CommandLifecycle),
+    Mode(Mode),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ProcessMode {
+pub struct Mode {
     pub mouse_capture: bool,
     pub copy_mode: bool,
     pub alt_screen: bool,
     pub focus_reporting: bool,
 }
 
-impl From<(TerminalModes, bool)> for ProcessMode {
+impl From<(TerminalModes, bool)> for Mode {
     fn from((mode, copy_mode): (TerminalModes, bool)) -> Self {
         Self {
             mouse_capture: mode.mouse_report_click || mode.mouse_drag || mode.mouse_motion,
@@ -45,15 +45,15 @@ impl From<(TerminalModes, bool)> for ProcessMode {
     }
 }
 
-impl ProcessMode {
+impl Mode {
     pub(crate) fn broadcast(
         self,
         state: &mut ProcessTerminalMode,
-        updates: &broadcast::Sender<ProcessUpdate>,
+        updates: &broadcast::Sender<Update>,
     ) {
         if state.0 != Some(self) {
             state.0 = Some(self);
-            let _ = updates.send(ProcessUpdate::Mode(self));
+            let _ = updates.send(Update::Mode(self));
         }
     }
 
@@ -77,20 +77,20 @@ impl ProcessMode {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ProcessCommandLifecycle {
+pub enum CommandLifecycle {
     Started,
     Ended { exit_code: Option<i32> },
 }
 
 #[derive(Clone, Debug)]
-pub struct ProcessSnapshot {
+pub struct Snapshot {
     pub lines: Vec<TermLine>,
     pub cursor: TermCursor,
     pub cols: u16,
     pub rows: u16,
 }
 
-impl From<&TerminalEmulator> for ProcessSnapshot {
+impl From<&TerminalEmulator> for Snapshot {
     fn from(emulator: &TerminalEmulator) -> Self {
         let (num_cols, num_lines, _) = emulator.dimensions();
         let offset = emulator.display_offset();
@@ -127,7 +127,7 @@ impl From<&TerminalEmulator> for ProcessSnapshot {
 }
 
 #[derive(Component, Default)]
-pub(crate) struct ProcessTerminalMode(pub(crate) Option<ProcessMode>);
+pub(crate) struct ProcessTerminalMode(pub(crate) Option<Mode>);
 
 #[derive(Default)]
 pub(crate) struct ViewportPace {
@@ -236,7 +236,7 @@ impl ViewportFrame {
         emulator: &TerminalEmulator,
         selection: &mut ProcessSelection,
         copy_mode: &ProcessCopyMode,
-        updates: &broadcast::Sender<ProcessUpdate>,
+        updates: &broadcast::Sender<Update>,
     ) -> Option<Duration> {
         if !viewport.output_dirty {
             return None;
@@ -258,7 +258,7 @@ impl ViewportFrame {
         emulator: &TerminalEmulator,
         selection: &mut ProcessSelection,
         copy_mode: &ProcessCopyMode,
-        updates: &broadcast::Sender<ProcessUpdate>,
+        updates: &broadcast::Sender<Update>,
     ) -> usize {
         Self::from((emulator, copy_mode)).sync(viewport, emulator, selection, copy_mode, updates)
     }
@@ -269,7 +269,7 @@ impl ViewportFrame {
         emulator: &TerminalEmulator,
         selection: &mut ProcessSelection,
         copy_mode: &ProcessCopyMode,
-        updates: &broadcast::Sender<ProcessUpdate>,
+        updates: &broadcast::Sender<Update>,
     ) -> usize {
         if self.passthrough != viewport.last_passthrough {
             viewport.line_hashes.clear();
@@ -309,7 +309,7 @@ impl ScreenViewport {
         emulator: &TerminalEmulator,
         selection: &mut ProcessSelection,
         copy_mode: &ProcessCopyMode,
-        updates: &broadcast::Sender<ProcessUpdate>,
+        updates: &broadcast::Sender<Update>,
     ) -> usize {
         let mode = emulator.mode();
         let full = viewport.line_hashes.len() != self.num_lines;
@@ -366,7 +366,7 @@ impl ScreenViewport {
             mouse: mode.mouse_report_click || mode.mouse_drag || mode.mouse_motion,
             evicted_total: 0,
         };
-        let _ = updates.send(ProcessUpdate::Viewport(patch));
+        let _ = updates.send(Update::Viewport(patch));
         changed_rows
     }
 
@@ -397,7 +397,7 @@ impl DocumentViewport {
         viewport: &mut ProcessViewport,
         emulator: &TerminalEmulator,
         selection: &ProcessSelection,
-        updates: &broadcast::Sender<ProcessUpdate>,
+        updates: &broadcast::Sender<Update>,
     ) -> usize {
         let history = self.total_rows.saturating_sub(self.screen as u32);
         let visible = self.screen as u16;
@@ -475,7 +475,7 @@ impl DocumentViewport {
             mouse: false,
             evicted_total: 0,
         };
-        let _ = updates.send(ProcessUpdate::Viewport(patch));
+        let _ = updates.send(Update::Viewport(patch));
         changed_rows
     }
 }

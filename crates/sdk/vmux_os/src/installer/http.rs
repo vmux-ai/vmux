@@ -10,7 +10,7 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::world::DeferredWorld;
 use url::{Host, Origin, Url};
 use vmux_ecs::{JobWake, Operation, OperationPolicy, OperationState};
-use vmux_http::client::{HttpClient, HttpClientConfig, HttpClientRequest, RedirectPolicy};
+use vmux_http::client::{Client, ClientConfig, ClientRequest, RedirectPolicy};
 use vmux_http::{HeaderName, HeaderValue};
 use vmux_job::{BlockingSubmit, BlockingTaskPlugin, JobSet, Lane};
 use vmux_path::EnvText;
@@ -154,13 +154,13 @@ impl TryFrom<EnvAuthorizationRequest<'_>> for Option<Authorization> {
     }
 }
 
-struct AuthorizedRequest(HttpClientRequest);
+struct AuthorizedRequest(ClientRequest);
 
-impl TryFrom<(&Authorization, HttpClientRequest, &Url)> for AuthorizedRequest {
+impl TryFrom<(&Authorization, ClientRequest, &Url)> for AuthorizedRequest {
     type Error = ArtifactHttpError;
 
     fn try_from(
-        (authorization, request, url): (&Authorization, HttpClientRequest, &Url),
+        (authorization, request, url): (&Authorization, ClientRequest, &Url),
     ) -> Result<Self, Self::Error> {
         if url.origin() != authorization.origin {
             return Err(ArtifactHttpError::OriginChanged);
@@ -186,7 +186,7 @@ pub struct Get {
 #[derive(Component)]
 pub struct GetOutcome(pub Result<HttpBytes, String>);
 
-impl TryFrom<&Get> for HttpClientConfig {
+impl TryFrom<&Get> for ClientConfig {
     type Error = String;
 
     fn try_from(input: &Get) -> Result<Self, Self::Error> {
@@ -216,7 +216,7 @@ impl TryFrom<&Get> for HttpClientConfig {
     }
 }
 
-impl TryFrom<&Get> for HttpClientRequest {
+impl TryFrom<&Get> for ClientRequest {
     type Error = String;
 
     fn try_from(input: &Get) -> Result<Self, Self::Error> {
@@ -254,10 +254,10 @@ fn submit_get(
                 if cancel.is_canceled() {
                     return Err("HTTP request canceled".into());
                 }
-                let client = HttpClient::new(HttpClientConfig::try_from(&job)?)
+                let client = Client::new(ClientConfig::try_from(&job)?)
                     .map_err(|error| error.to_string())?;
                 let mut response = client
-                    .send(HttpClientRequest::try_from(&job)?)
+                    .send(ClientRequest::try_from(&job)?)
                     .map_err(|error| error.to_string())?
                     .error_for_status()
                     .map_err(|error| error.to_string())?;
@@ -352,7 +352,7 @@ fn submit_loopback_get(
                     return Err("HTTP request canceled".into());
                 }
                 let url = Url::try_from(&job)?;
-                let client = HttpClient::new(HttpClientConfig {
+                let client = Client::new(ClientConfig {
                     user_agent: Some("vmux".into()),
                     redirect: RedirectPolicy::None,
                     timeout: Duration::from_secs(3),
@@ -360,7 +360,7 @@ fn submit_loopback_get(
                 })
                 .map_err(|error| error.to_string())?;
                 let mut response = client
-                    .send(HttpClientRequest::get(url))
+                    .send(ClientRequest::get(url))
                     .map_err(|error| error.to_string())?
                     .error_for_status()
                     .map_err(|error| error.to_string())?;

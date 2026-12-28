@@ -2,7 +2,7 @@ use serde_json::{Value, json};
 use std::fs::OpenOptions;
 use std::io::{self, BufReader, Write};
 use vmux_contract::event::DiagSeverity;
-use vmux_lsp::framing::LspFrame;
+use vmux_lsp::framing::Frame;
 
 struct MockLsp {
     probe_uri: String,
@@ -52,7 +52,7 @@ impl MockLsp {
                     "id": id,
                     "result": {"capabilities": capabilities}
                 });
-                let _ = LspFrame::new(resp).write(stdout);
+                let _ = Frame::new(resp).write(stdout);
             }
             "textDocument/foldingRange" => {
                 let resp = json!({
@@ -60,13 +60,13 @@ impl MockLsp {
                     "id": id,
                     "result": if self.recording { json!([]) } else { json!([{"startLine": 0, "endLine": 2}]) }
                 });
-                let _ = LspFrame::new(resp).write(stdout);
+                let _ = Frame::new(resp).write(stdout);
             }
             "textDocument/documentSymbol" => {
-                let _ = LspFrame::new(json!({"jsonrpc":"2.0", "id":id, "result":[]})).write(stdout);
+                let _ = Frame::new(json!({"jsonrpc":"2.0", "id":id, "result":[]})).write(stdout);
             }
             "textDocument/semanticTokens/full" => {
-                let _ = LspFrame::new(json!({"jsonrpc":"2.0", "id":id, "result":{"data":[]}}))
+                let _ = Frame::new(json!({"jsonrpc":"2.0", "id":id, "result":{"data":[]}}))
                     .write(stdout);
             }
             "textDocument/didOpen" if !self.recording => {
@@ -75,11 +75,10 @@ impl MockLsp {
                     .and_then(Value::as_str)
                     .unwrap_or("")
                     .to_string();
-                let _ =
-                    LspFrame::new(self.diagnostic(&uri, "mock diagnostic".into())).write(stdout);
+                let _ = Frame::new(self.diagnostic(&uri, "mock diagnostic".into())).write(stdout);
                 if uri.contains("probe-requests") {
                     self.probe_uri = uri;
-                    let _ = LspFrame::new(json!({
+                    let _ = Frame::new(json!({
                         "jsonrpc": "2.0",
                         "id": 1000,
                         "method": "window/showDocument",
@@ -90,7 +89,7 @@ impl MockLsp {
             }
             "shutdown" => {
                 let resp = json!({"jsonrpc": "2.0", "id": id, "result": null});
-                let _ = LspFrame::new(resp).write(stdout);
+                let _ = Frame::new(resp).write(stdout);
             }
             "exit" => return false,
             "" if id.is_some() => {
@@ -99,7 +98,7 @@ impl MockLsp {
                     .and_then(Value::as_i64)
                     .map(|c| c.to_string())
                     .unwrap_or_else(|| "ok".to_string());
-                let _ = LspFrame::new(self.diagnostic(&self.probe_uri, format!("answered {code}")))
+                let _ = Frame::new(self.diagnostic(&self.probe_uri, format!("answered {code}")))
                     .write(stdout);
             }
             _ => {}
@@ -129,7 +128,7 @@ fn main() {
         recording,
         severity: DiagSeverity::Error,
     };
-    while let Ok(Some(frame)) = LspFrame::read(&mut reader) {
+    while let Ok(Some(frame)) = Frame::read(&mut reader) {
         let msg = Value::from(frame);
         if let Some(record) = &mut record {
             let mut line = serde_json::to_vec(&msg).expect("encode LSP recording line");

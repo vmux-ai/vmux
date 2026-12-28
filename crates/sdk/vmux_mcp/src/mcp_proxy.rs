@@ -2,7 +2,7 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use vmux_http::client::{HttpClient as Client, HttpClientConfig, RedirectPolicy};
+use vmux_http::client::{Client, ClientConfig, RedirectPolicy};
 use vmux_profile::{Paths, Profile};
 
 use crate::mcp_config::{ResolvedServer, ServerSpec};
@@ -63,7 +63,7 @@ impl Proxy {
         paths: Paths,
         workspace_root: Option<PathBuf>,
     ) -> Result<Self, McpProxyError> {
-        let client = Client::new(HttpClientConfig {
+        let client = Client::new(ClientConfig {
             timeout: Duration::from_secs(120),
             redirect: RedirectPolicy::None,
             ..Default::default()
@@ -217,7 +217,7 @@ mod tests {
 
         let relay = HttpRelay::new(
             ProxyHeaderBuilder::new("linear-vmx".into(), Some(oauth)),
-            Client::new(HttpClientConfig::default()).unwrap(),
+            Client::new(ClientConfig::default()).unwrap(),
         );
         let mut input = Cursor::new(b"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\"}\n");
         let mut output = Vec::new();
@@ -334,7 +334,7 @@ mod tests {
 
         let relay = HttpRelay::new(
             ProxyHeaderBuilder::new("sse-srv".into(), Some(oauth)),
-            Client::new(HttpClientConfig::default()).unwrap(),
+            Client::new(ClientConfig::default()).unwrap(),
         );
         let output = Arc::new(Mutex::new(Vec::<u8>::new()));
         let watcher_out = Arc::clone(&output);

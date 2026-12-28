@@ -1,5 +1,5 @@
 use super::*;
-use crate::viewport::ProcessSnapshot;
+use crate::viewport::Snapshot;
 
 #[test]
 fn mouse_wheel_in_mouse_mode_forwards_sgr() {
@@ -168,7 +168,7 @@ fn terminal_mode_broadcasts_alt_screen_toggle() {
     let mut fixture = ProcessFixture::new();
     let id = ProcessId::new();
     let mut rx = fixture
-        .spawn(ProcessLaunch {
+        .spawn(Launch {
             id,
             command: "/bin/sh".into(),
             args: Vec::new(),
@@ -212,7 +212,7 @@ fn create_process_returns_real_pid() {
     let mut fixture = ProcessFixture::new();
     let id = ProcessId::new();
     let created = fixture
-        .spawn(ProcessLaunch {
+        .spawn(Launch {
             id,
             command: "/bin/sh".into(),
             args: Vec::new(),
@@ -261,7 +261,7 @@ fn keep_after_exit_retains_process_and_exit_code() {
     let mut fixture = ProcessFixture::new();
     let id = ProcessId::new();
     let mut rx = fixture
-        .spawn(ProcessLaunch {
+        .spawn(Launch {
             id,
             command: "/bin/sh".into(),
             args: vec!["-c".into(), "exit 5".into()],
@@ -316,7 +316,7 @@ fn process_exit_drains_all_queued_pty_output() {
     let mut fixture = ProcessFixture::new();
     let id = ProcessId::new();
     fixture
-        .spawn(ProcessLaunch {
+        .spawn(Launch {
             id,
             command: "/bin/sh".into(),
             args: vec![
@@ -362,7 +362,7 @@ fn process_exit_is_reported_after_queued_pty_output_is_drained() {
     let mut fixture = ProcessFixture::new();
     let id = ProcessId::new();
     let mut rx = fixture
-        .spawn(ProcessLaunch {
+        .spawn(Launch {
             id,
             command: "/bin/sh".into(),
             args: vec![
@@ -412,7 +412,7 @@ fn process_exit_waits_for_pty_reader_catch_up() {
     let mut fixture = ProcessFixture::with_reader_delay(Duration::from_millis(100));
     let id = ProcessId::new();
     let mut rx = fixture
-        .spawn(ProcessLaunch {
+        .spawn(Launch {
             id,
             command: "/bin/sh".into(),
             args: vec!["-c".into(), "printf READER-TAIL".into()],
@@ -457,7 +457,7 @@ fn process_exit_is_reported_before_background_descendant_closes_pty() {
     let mut fixture = ProcessFixture::new();
     let id = ProcessId::new();
     let mut rx = fixture
-        .spawn(ProcessLaunch {
+        .spawn(Launch {
             id,
             command: "/bin/sh".into(),
             args: vec!["-c".into(), "read dummy; exit 0".into()],
@@ -579,12 +579,12 @@ fn zero_dimension_create_and_resize_clamp_to_minimum_one() {
         let (cols, rows, _) = emu.dimensions();
         assert_eq!((cols, rows), (usize::from(exp_cols), usize::from(exp_rows)));
         let _ = emu.cursor_point();
-        let snap = ProcessSnapshot::from(&emu);
+        let snap = Snapshot::from(&emu);
         assert_eq!((snap.cols, snap.rows), (exp_cols, exp_rows));
         emu.resize(0, 0);
         assert_eq!(emu.dimensions().0, 1);
         assert_eq!(emu.dimensions().1, 1);
-        let snap = ProcessSnapshot::from(&emu);
+        let snap = Snapshot::from(&emu);
         assert_eq!((snap.cols, snap.rows), (1, 1));
     }
 }
@@ -668,11 +668,11 @@ fn copy_mode_mouse_wheel_clamps_cursor_and_updates_visual_selection() {
 #[test]
 fn sgr_mouse_wheel_bytes_saturates_max_coordinates() {
     assert_eq!(
-        crate::viewport::ProcessMode::sgr_mouse_wheel_bytes(true, u16::MAX, u16::MAX, 0),
+        crate::viewport::Mode::sgr_mouse_wheel_bytes(true, u16::MAX, u16::MAX, 0),
         b"\x1b[<64;65535;65535M".to_vec()
     );
     assert_eq!(
-        crate::viewport::ProcessMode::sgr_mouse_wheel_bytes(false, u16::MAX, 0, 0),
+        crate::viewport::Mode::sgr_mouse_wheel_bytes(false, u16::MAX, 0, 0),
         b"\x1b[<65;65535;1M".to_vec()
     );
 }

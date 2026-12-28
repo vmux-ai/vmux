@@ -1,15 +1,15 @@
 use tokio::sync::{broadcast, mpsc};
 use vmux_api::protocol::{CommandLifecycleKind, ProcessId, ServiceMessage};
 
-use crate::ProcessRuntime;
-use crate::viewport::{ProcessCommandLifecycle, ProcessUpdate};
+use crate::Runtime;
+use crate::viewport::{CommandLifecycle, Update};
 
-struct ServiceUpdate(ProcessId, ProcessUpdate);
+struct ServiceUpdate(ProcessId, Update);
 
 impl From<ServiceUpdate> for ServiceMessage {
     fn from(ServiceUpdate(process_id, update): ServiceUpdate) -> Self {
         match update {
-            ProcessUpdate::Viewport(patch) => Self::ViewportPatch {
+            Update::Viewport(patch) => Self::ViewportPatch {
                 process_id,
                 changed_lines: patch.changed_lines,
                 cursor: patch.cursor,
@@ -24,28 +24,28 @@ impl From<ServiceUpdate> for ServiceMessage {
                 mouse: patch.mouse,
                 evicted_total: patch.evicted_total,
             },
-            ProcessUpdate::Exited { exit_code } => Self::ProcessExited {
+            Update::Exited { exit_code } => Self::ProcessExited {
                 process_id,
                 exit_code,
             },
-            ProcessUpdate::Title(title) => Self::ProcessTitle { process_id, title },
-            ProcessUpdate::Directory { cwd, ready } => Self::ProcessDirectory {
+            Update::Title(title) => Self::ProcessTitle { process_id, title },
+            Update::Directory { cwd, ready } => Self::ProcessDirectory {
                 process_id,
                 cwd,
                 ready,
             },
-            ProcessUpdate::Bell => Self::Bell { process_id },
-            ProcessUpdate::ClipboardWrite(text) => Self::ClipboardWrite { process_id, text },
-            ProcessUpdate::CommandLifecycle(lifecycle) => Self::CommandLifecycle {
+            Update::Bell => Self::Bell { process_id },
+            Update::ClipboardWrite(text) => Self::ClipboardWrite { process_id, text },
+            Update::CommandLifecycle(lifecycle) => Self::CommandLifecycle {
                 process_id,
                 kind: match lifecycle {
-                    ProcessCommandLifecycle::Started => CommandLifecycleKind::Started,
-                    ProcessCommandLifecycle::Ended { exit_code } => {
+                    CommandLifecycle::Started => CommandLifecycleKind::Started,
+                    CommandLifecycle::Ended { exit_code } => {
                         CommandLifecycleKind::Ended { exit_code }
                     }
                 },
             },
-            ProcessUpdate::Mode(mode) => Self::TerminalMode {
+            Update::Mode(mode) => Self::TerminalMode {
                 process_id,
                 mouse_capture: mode.mouse_capture,
                 copy_mode: mode.copy_mode,
@@ -57,7 +57,7 @@ impl From<ServiceUpdate> for ServiceMessage {
 }
 
 pub(super) struct StreamBridge {
-    pub(super) processes: ProcessRuntime,
+    pub(super) processes: Runtime,
     pub(super) outbound: mpsc::UnboundedSender<ServiceMessage>,
 }
 

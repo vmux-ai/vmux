@@ -7,24 +7,24 @@ use bevy_ecs::prelude::Name;
 use tokio::sync::{broadcast, mpsc};
 use vmux_api::protocol::{CopyModeKey, ProcessId};
 use vmux_contract::event::{TermCursor, TermSelectionRange};
-use vmux_process::{ProcessLaunch, ProcessPlugin, ProcessRuntime, ProcessUpdate};
+use vmux_process::{Launch, ProcessPlugin, Runtime, Update};
 
 struct ProcessHarness {
     id: ProcessId,
-    runtime: ProcessRuntime,
+    runtime: Runtime,
     rt: tokio::runtime::Runtime,
     stop: Option<std_mpsc::Sender<()>>,
     thread: Option<JoinHandle<()>>,
 }
 
 impl ProcessHarness {
-    fn start(cols: u16, rows: u16) -> (Self, broadcast::Receiver<ProcessUpdate>) {
+    fn start(cols: u16, rows: u16) -> (Self, broadcast::Receiver<Update>) {
         let rt = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
             .expect("tokio test runtime");
         let (wake_tx, wake_rx) = mpsc::unbounded_channel();
-        let (runtime, inboxes) = ProcessRuntime::new(wake_tx);
+        let (runtime, inboxes) = Runtime::new(wake_tx);
         let (stop_tx, stop_rx) = std_mpsc::channel();
         let thread = std::thread::spawn(move || {
             let mut wake_rx = wake_rx;
@@ -48,7 +48,7 @@ impl ProcessHarness {
         });
         let id = ProcessId::new();
         let created = rt
-            .block_on(runtime.create(ProcessLaunch {
+            .block_on(runtime.create(Launch {
                 id,
                 command: "/bin/sh".into(),
                 args: vec!["-c".into(), "exec sleep 60".into()],
@@ -72,7 +72,7 @@ impl ProcessHarness {
         )
     }
 
-    fn start_default() -> (Self, broadcast::Receiver<ProcessUpdate>) {
+    fn start_default() -> (Self, broadcast::Receiver<Update>) {
         Self::start(80, 24)
     }
 
@@ -101,12 +101,10 @@ impl ProcessHarness {
             .expect("is_copy_mode")
     }
 
-    fn latest_viewport_patch(
-        rx: &mut broadcast::Receiver<ProcessUpdate>,
-    ) -> Option<(TermCursor, bool)> {
+    fn latest_viewport_patch(rx: &mut broadcast::Receiver<Update>) -> Option<(TermCursor, bool)> {
         let mut latest = None;
         while let Ok(msg) = rx.try_recv() {
-            if let ProcessUpdate::Viewport(patch) = msg {
+            if let Update::Viewport(patch) = msg {
                 latest = Some((patch.cursor, patch.copy_mode));
             }
         }

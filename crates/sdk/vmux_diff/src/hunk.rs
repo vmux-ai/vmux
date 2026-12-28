@@ -52,12 +52,12 @@ impl HunkRange {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct DiffHunk {
+pub struct Hunk {
     pub range: HunkRange,
     pub lines: Vec<LineChange>,
 }
 
-impl DiffHunk {
+impl Hunk {
     pub fn compute(old: &str, new: &str, context_radius: usize) -> Vec<Self> {
         let diff = TextDiff::from_lines(old, new);
         let mut hunks = Vec::new();
@@ -140,7 +140,7 @@ mod tests {
     fn groups_hunks_with_requested_context_radius() {
         let old = "1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n";
         let new = "1\n2b\n3\n4\n5\n6\n7\n8\n9b\n10\n";
-        let hunks = DiffHunk::compute(old, new, 1);
+        let hunks = Hunk::compute(old, new, 1);
         assert_eq!(hunks.len(), 2);
         assert_eq!(
             hunks[0].range,

@@ -14,7 +14,7 @@ use super::{
     CorsOriginMatch, CorsPolicy, CsrfPolicy, MiddlewareSet, RateLimitBucket, RateLimitPolicy,
     RateLimitQuota, RouteMatch, RouteScope,
 };
-use crate::{HttpCall, HttpResponder, HttpResponse};
+use crate::{Call, Responder, Response};
 
 const RATE_LIMIT_LIMIT: HeaderName = HeaderName::from_static("x-ratelimit-limit");
 const RATE_LIMIT_REMAINING: HeaderName = HeaderName::from_static("x-ratelimit-remaining");
@@ -41,7 +41,7 @@ impl Plugin for IngressPlugin {
 fn check_cors_preflight(
     servers: Query<&CorsPolicy, Without<RouteScope>>,
     routes: Query<(Option<&ChildOf>, &RouteScope, &CorsPolicy)>,
-    mut requests: Populated<(&ChildOf, &HttpCall, &mut HttpResponder)>,
+    mut requests: Populated<(&ChildOf, &Call, &mut Responder)>,
 ) {
     for (child_of, call, mut responder) in &mut requests {
         if responder.tx.is_none() || call.method != Method::OPTIONS {
@@ -73,7 +73,7 @@ fn check_cors_preflight(
         let Some(policy) = policy else {
             continue;
         };
-        let response = HttpResponse::from(CorsPreflight(policy, origin, req_method, &call.headers));
+        let response = Response::from(CorsPreflight(policy, origin, req_method, &call.headers));
         if let Some(tx) = responder.tx.take() {
             let _ = tx.send(response);
         }
@@ -83,7 +83,7 @@ fn check_cors_preflight(
 fn verify_csrf(
     servers: Query<&CsrfPolicy, Without<RouteScope>>,
     routes: Query<(Option<&ChildOf>, &RouteScope, &CsrfPolicy)>,
-    mut requests: Populated<(&ChildOf, &HttpCall, &mut HttpResponder)>,
+    mut requests: Populated<(&ChildOf, &Call, &mut Responder)>,
 ) {
     for (child_of, call, mut responder) in &mut requests {
         if responder.tx.is_none()
@@ -119,7 +119,7 @@ fn verify_csrf(
         if !bool::from(CsrfCheck(policy, &call.headers))
             && let Some(tx) = responder.tx.take()
         {
-            let _ = tx.send(HttpResponse::text(
+            let _ = tx.send(Response::text(
                 StatusCode::FORBIDDEN,
                 "csrf verification failed",
             ));
@@ -132,7 +132,7 @@ fn enforce_rate_limits(
     servers: Query<&RateLimitPolicy, Without<RouteScope>>,
     routes: Query<(Option<&ChildOf>, &RouteScope, &RateLimitPolicy)>,
     mut buckets: Query<&mut RateLimitBucket>,
-    mut requests: Populated<(Entity, &ChildOf, &HttpCall, &mut HttpResponder)>,
+    mut requests: Populated<(Entity, &ChildOf, &Call, &mut Responder)>,
     mut commands: Commands,
 ) {
     let now = clock.now();
@@ -214,7 +214,7 @@ fn enforce_rate_limits(
             }
             Err(retry_after) => {
                 if let Some(tx) = responder.tx.take() {
-                    let _ = tx.send(HttpResponse::from(RateLimitRejected(
+                    let _ = tx.send(Response::from(RateLimitRejected(
                         policy.max_requests,
                         retry_after,
                     )));
@@ -264,7 +264,7 @@ fn prune_buckets(
 #[derive(Clone, Copy)]
 struct CorsPreflight<'a>(&'a CorsPolicy, &'a str, &'a str, &'a HeaderMap);
 
-impl From<CorsPreflight<'_>> for HttpResponse {
+impl From<CorsPreflight<'_>> for Response {
     fn from(CorsPreflight(policy, origin, req_method, headers): CorsPreflight<'_>) -> Self {
         let Some(allow_origin) = Option::<String>::from(CorsOriginMatch(policy, origin)) else {
             return Self::text(StatusCode::FORBIDDEN, "origin not allowed");
@@ -344,7 +344,7 @@ impl From<CorsPreflight<'_>> for HttpResponse {
 #[derive(Clone, Copy)]
 struct RateLimitRejected(u32, u64);
 
-impl From<RateLimitRejected> for HttpResponse {
+impl From<RateLimitRejected> for Response {
     fn from(RateLimitRejected(limit, retry_after): RateLimitRejected) -> Self {
         Self::text(StatusCode::TOO_MANY_REQUESTS, "rate limit exceeded")
             .with_header(RETRY_AFTER, retry_after.to_string())
@@ -370,7 +370,7 @@ impl From<CeilingSeconds> for u64 {
 }
 
 #[derive(Clone, Copy)]
-struct RateLimitKey<'a>(&'a RateLimitPolicy, &'a HttpCall);
+struct RateLimitKey<'a>(&'a RateLimitPolicy, &'a Call);
 
 impl From<RateLimitKey<'_>> for String {
     fn from(RateLimitKey(policy, call): RateLimitKey<'_>) -> Self {

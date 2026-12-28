@@ -162,7 +162,7 @@ fn pty_reader_notifies_when_output_arrives() {
     let mut fixture = ProcessFixture::new();
     let id = ProcessId::new();
     fixture
-        .spawn(ProcessLaunch {
+        .spawn(Launch {
             id,
             command: "sh".into(),
             args: Vec::new(),
@@ -201,7 +201,7 @@ fn process_starts_in_requested_cwd_without_typing_cd() {
     let mut fixture = ProcessFixture::new();
     let id = ProcessId::new();
     fixture
-        .spawn(ProcessLaunch {
+        .spawn(Launch {
             id,
             command: "/bin/sh".into(),
             args: Vec::new(),
@@ -240,7 +240,7 @@ fn process_rejects_invalid_cwd_at_spawn() {
         std::process::id(),
         ProcessId::new()
     ));
-    let result = fixture.spawn(ProcessLaunch {
+    let result = fixture.spawn(Launch {
         id: ProcessId::new(),
         command: "/bin/sh".into(),
         args: vec!["-c".into(), "exit 0".into()],
@@ -261,7 +261,7 @@ fn process_rejects_invalid_cwd_at_spawn() {
         ProcessId::new()
     ));
     std::fs::write(&file, b"not a directory").expect("write cwd file");
-    let result = fixture.spawn(ProcessLaunch {
+    let result = fixture.spawn(Launch {
         id: ProcessId::new(),
         command: "/bin/sh".into(),
         args: vec!["-c".into(), "exit 0".into()],
@@ -288,7 +288,7 @@ fn process_with_cwd_rejects_missing_executable_at_spawn() {
     ));
     std::fs::create_dir_all(&cwd).expect("create cwd");
 
-    let result = fixture.spawn(ProcessLaunch {
+    let result = fixture.spawn(Launch {
         id: ProcessId::new(),
         command: "/definitely/missing/vmux-command".into(),
         args: Vec::new(),
@@ -305,7 +305,7 @@ fn process_with_cwd_rejects_missing_executable_at_spawn() {
 
     let command = cwd.join("not-executable");
     std::fs::write(&command, b"#!/bin/sh\nexit 0\n").expect("write command");
-    let result = fixture.spawn(ProcessLaunch {
+    let result = fixture.spawn(Launch {
         id: ProcessId::new(),
         command: command.to_string_lossy().into_owned(),
         args: Vec::new(),
@@ -327,7 +327,7 @@ fn full_text_includes_scrolled_off_history() {
     let mut fixture = ProcessFixture::new();
     let id = ProcessId::new();
     fixture
-        .spawn(ProcessLaunch {
+        .spawn(Launch {
             id,
             command: "/bin/sh".into(),
             args: Vec::new(),
@@ -386,7 +386,7 @@ fn poll_broadcasts_command_lifecycle_from_osc133() {
     let mut fixture = ProcessFixture::new();
     let id = ProcessId::new();
     let mut rx = fixture
-        .spawn(ProcessLaunch {
+        .spawn(Launch {
             id,
             command: "/bin/sh".into(),
             args: vec!["-c".into(), "printf '\\033]133;D;0\\007'".into()],
@@ -404,7 +404,7 @@ fn poll_broadcasts_command_lifecycle_from_osc133() {
 
     let mut saw_end = false;
     while let Ok(msg) = rx.try_recv() {
-        if let ProcessUpdate::CommandLifecycle(ProcessCommandLifecycle::Ended { exit_code }) = msg {
+        if let ProcessUpdate::CommandLifecycle(CommandLifecycle::Ended { exit_code }) = msg {
             assert_eq!(exit_code, Some(0));
             saw_end = true;
         }
@@ -476,7 +476,7 @@ fn pty_eof_before_process_exit_schedules_retry_wake_and_reaps() {
     let mut fixture = ProcessFixture::new();
     let id = ProcessId::new();
     fixture
-        .spawn(ProcessLaunch {
+        .spawn(Launch {
             id,
             command: "/bin/sh".into(),
             args: vec![
@@ -522,7 +522,7 @@ fn subscribe_replays_current_terminal_mode_immediately() {
     let mut fixture = ProcessFixture::new();
     let id = ProcessId::new();
     fixture
-        .spawn(ProcessLaunch {
+        .spawn(Launch {
             id,
             command: "/bin/sh".into(),
             args: vec![

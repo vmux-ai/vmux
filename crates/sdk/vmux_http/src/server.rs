@@ -24,13 +24,13 @@ use vmux_ecs::{ShutdownPhase, ShutdownState};
 use vmux_task::{TokioRuntime, TokioTask};
 
 use crate::{
-    HttpCall, HttpReplyChannel, HttpRequest, HttpResponse, HttpRuntime, HttpServer,
-    HttpServerBound, HttpServerError, IncomingRequest, ServerRuntime,
+    Call, HttpServerError, IncomingRequest, ReplyChannel, Request, Response, Runtime, Server,
+    ServerBound, ServerRuntime,
 };
 
 #[derive(SystemParam)]
 pub(crate) struct ServerLauncher<'w, 's> {
-    default_runtime: Option<Res<'w, HttpRuntime>>,
+    default_runtime: Option<Res<'w, Runtime>>,
     shared_runtime: Option<Res<'w, TokioRuntime>>,
     wake: Option<Res<'w, ChannelWake>>,
     shutdown: Option<Res<'w, ShutdownState>>,
@@ -44,7 +44,7 @@ impl ServerLauncher<'_, '_> {
             .is_some_and(|state| state.phase != ShutdownPhase::Running)
     }
 
-    pub(crate) fn launch(&mut self, entity: Entity, server: &mut HttpServer) {
+    pub(crate) fn launch(&mut self, entity: Entity, server: &mut Server) {
         let bound = (|| -> Result<(Handle, TokioTcpListener, SocketAddr), String> {
             let handle = if let Some(handle) = &server.runtime {
                 handle.clone()
@@ -85,7 +85,7 @@ impl ServerLauncher<'_, '_> {
             }
         };
         let (sender, receiver) =
-            SpawnQueue::<IncomingRequest>::bounded(HttpServer::DEFAULT_REQUEST_QUEUE_CAPACITY);
+            SpawnQueue::<IncomingRequest>::bounded(Server::DEFAULT_REQUEST_QUEUE_CAPACITY);
         let drain_waker = Arc::new(Mutex::new(self.wake.as_ref().map(|wake| wake.0.clone())));
         let (shutdown_tx, shutdown_rx) = watch::channel(false);
         let active_connections = Arc::new(AtomicUsize::new(0));
@@ -107,7 +107,7 @@ impl ServerLauncher<'_, '_> {
         };
         let accept_task = TokioTask::spawn(&handle, accept.into_future());
         self.commands.entity(entity).insert((
-            HttpServerBound(local_addr),
+            ServerBound(local_addr),
             receiver,
             ServerRuntime {
                 accept_task: Some(accept_task),
@@ -296,11 +296,8 @@ impl RequestTask {
             Some(deadline) => match tokio::time::timeout_at(deadline, read_body).await {
                 Ok(result) => result,
                 Err(_) => {
-                    return HttpResponse::text(
-                        StatusCode::REQUEST_TIMEOUT,
-                        "request body timed out",
-                    )
-                    .into();
+                    return Response::text(StatusCode::REQUEST_TIMEOUT, "request body timed out")
+                        .into();
                 }
             },
             None => read_body.await,
@@ -309,48 +306,43 @@ impl RequestTask {
             Ok(collected) => collected.to_bytes().to_vec(),
             Err(error) => {
                 if error.downcast_ref::<LengthLimitError>().is_some() {
-                    return HttpResponse::text(
-                        StatusCode::PAYLOAD_TOO_LARGE,
-                        "request body too large",
-                    )
-                    .into();
+                    return Response::text(StatusCode::PAYLOAD_TOO_LARGE, "request body too large")
+                        .into();
                 }
-                return HttpResponse::text(StatusCode::BAD_REQUEST, "failed to read request body")
+                return Response::text(StatusCode::BAD_REQUEST, "failed to read request body")
                     .into();
             }
         };
-        let http_request = HttpCall(HttpRequest {
+        let http_request = Call(Request {
             method: parts.method,
             uri: parts.uri,
             headers: parts.headers,
             body: collected,
             remote_addr: Some(self.peer_addr),
         });
-        let HttpReplyChannel {
+        let ReplyChannel {
             responder,
             receiver: rx,
-        } = HttpReplyChannel::default();
+        } = ReplyChannel::default();
         if self
             .sender
             .send((ChildOf(self.server_entity), http_request, responder))
             .is_err()
         {
-            return HttpResponse::text(StatusCode::SERVICE_UNAVAILABLE, "server shutting down")
-                .into();
+            return Response::text(StatusCode::SERVICE_UNAVAILABLE, "server shutting down").into();
         }
         let response = match deadline {
             Some(deadline) => match tokio::time::timeout_at(deadline, rx).await {
                 Ok(result) => result,
                 Err(_) => {
-                    return HttpResponse::text(StatusCode::GATEWAY_TIMEOUT, "request timed out")
-                        .into();
+                    return Response::text(StatusCode::GATEWAY_TIMEOUT, "request timed out").into();
                 }
             },
             None => rx.await,
         };
         match response {
             Ok(response) => response.into(),
-            Err(_) => HttpResponse::internal_error("request dropped without response").into(),
+            Err(_) => Response::internal_error("request dropped without response").into(),
         }
     }
 }

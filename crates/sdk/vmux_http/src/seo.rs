@@ -18,8 +18,8 @@ use http::{HeaderValue, Method, StatusCode};
 use crate::middleware::RouteMatch;
 #[cfg(feature = "server")]
 use crate::{
-    HttpCall, HttpResponder, HttpResponse, HttpServerSet, MiddlewareSet, OutboundResponse,
-    ResponseCacheSet, RouteScope,
+    Call, HttpServerSet, MiddlewareSet, OutboundResponse, Responder, Response, ResponseCacheSet,
+    RouteScope,
 };
 
 #[cfg(feature = "server")]
@@ -302,7 +302,7 @@ impl AsRef<str> for RobotsTxt {
 fn serve_sitemap(
     overrides: Query<&SitemapXml>,
     entries: Query<(Option<&ChildOf>, &SitemapEntry)>,
-    mut requests: Populated<(&ChildOf, &HttpCall, &mut HttpResponder)>,
+    mut requests: Populated<(&ChildOf, &Call, &mut Responder)>,
 ) {
     for (child_of, call, mut responder) in &mut requests {
         if responder.tx.is_none()
@@ -323,7 +323,7 @@ fn serve_sitemap(
             collected.sort_by(|a, b| a.loc.cmp(&b.loc));
             SitemapXml::from(collected.as_slice()).0
         };
-        let mut response = HttpResponse::new(StatusCode::OK).with_header(
+        let mut response = Response::new(StatusCode::OK).with_header(
             CONTENT_TYPE,
             HeaderValue::from_static("application/xml; charset=utf-8"),
         );
@@ -340,7 +340,7 @@ fn serve_sitemap(
 fn serve_robots(
     overrides: Query<&RobotsTxt>,
     policies: Query<(Entity, Option<&ChildOf>, &RobotsPolicy)>,
-    mut requests: Populated<(&ChildOf, &HttpCall, &mut HttpResponder)>,
+    mut requests: Populated<(&ChildOf, &Call, &mut Responder)>,
 ) {
     for (child_of, call, mut responder) in &mut requests {
         if responder.tx.is_none()
@@ -373,7 +373,7 @@ fn serve_robots(
                 RobotsTxt::from(matched.as_slice()).0
             }
         };
-        let mut response = HttpResponse::new(StatusCode::OK).with_header(
+        let mut response = Response::new(StatusCode::OK).with_header(
             CONTENT_TYPE,
             HeaderValue::from_static("text/plain; charset=utf-8"),
         );
@@ -391,7 +391,7 @@ fn inject_page_metadata(
     routes: Query<(Option<&ChildOf>, &RouteScope, &PageSeoMetadata)>,
     mut responses: Populated<(
         &ChildOf,
-        &HttpCall,
+        &Call,
         Option<&PageSeoMetadata>,
         &mut OutboundResponse,
     )>,

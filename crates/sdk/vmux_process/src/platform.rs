@@ -26,7 +26,7 @@ pub(crate) use unix::UnixPtyReaderState as PlatformPtyReaderState;
 
 use crate::LoginShellEnvironment;
 use crate::pty::NativePty;
-use crate::signal::{ProcessLiveness, SignalDelivery};
+use crate::signal::{Liveness, SignalDelivery};
 
 #[cfg(not(unix))]
 mod other;
@@ -37,7 +37,7 @@ mod unix;
 pub(crate) type PlatformPtyReaderState = ();
 
 #[derive(Clone, Copy)]
-pub(crate) struct PidLivenessProbe(pub(crate) ProcessLiveness);
+pub(crate) struct PidLivenessProbe(pub(crate) Liveness);
 
 #[derive(Clone, Copy)]
 pub(crate) struct SentProcessSignal(pub(crate) SignalDelivery);

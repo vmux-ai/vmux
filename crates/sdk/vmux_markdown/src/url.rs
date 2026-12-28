@@ -1,9 +1,9 @@
 #[cfg(feature = "html")]
 use pulldown_cmark::{CowStr, Event, Tag};
 
-pub struct MarkdownUrl<'a>(pub &'a str);
+pub struct Url<'a>(pub &'a str);
 
-impl<'a> MarkdownUrl<'a> {
+impl<'a> Url<'a> {
     fn has_protocol_relative_prefix(trimmed: &str) -> bool {
         matches!(trimmed.as_bytes(), [b'/' | b'\\', b'/' | b'\\', ..])
     }
@@ -68,7 +68,7 @@ impl<'a> MarkdownUrl<'a> {
                 title,
                 id,
             }) => {
-                let dest_url = match MarkdownUrl(&dest_url).sanitize_link() {
+                let dest_url = match Url(&dest_url).sanitize_link() {
                     Some(sanitized) if sanitized.len() == dest_url.len() => dest_url,
                     Some(sanitized) => CowStr::Boxed(sanitized.to_string().into_boxed_str()),
                     None => CowStr::Borrowed(""),
@@ -86,7 +86,7 @@ impl<'a> MarkdownUrl<'a> {
                 title,
                 id,
             }) => {
-                let dest_url = match MarkdownUrl(&dest_url).sanitize_image() {
+                let dest_url = match Url(&dest_url).sanitize_image() {
                     Some(sanitized) if sanitized.len() == dest_url.len() => dest_url,
                     Some(sanitized) => CowStr::Boxed(sanitized.to_string().into_boxed_str()),
                     None => CowStr::Borrowed(""),
@@ -309,15 +309,12 @@ mod tests {
             "\\\\evil.com/a",
             "  /\\evil.com/a  ",
         ] {
-            assert_eq!(MarkdownUrl(raw).sanitize_link(), None, "{raw}");
-            assert_eq!(MarkdownUrl(raw).sanitize_image(), None, "{raw}");
+            assert_eq!(Url(raw).sanitize_link(), None, "{raw}");
+            assert_eq!(Url(raw).sanitize_image(), None, "{raw}");
         }
+        assert_eq!(Url("/docs/guide").sanitize_link(), Some("/docs/guide"));
         assert_eq!(
-            MarkdownUrl("/docs/guide").sanitize_link(),
-            Some("/docs/guide")
-        );
-        assert_eq!(
-            MarkdownUrl(" https://vmux.ai ").sanitize_link(),
+            Url(" https://vmux.ai ").sanitize_link(),
             Some("https://vmux.ai")
         );
     }

@@ -15,8 +15,7 @@ use crate::pty::{NativePty, ProcessPty};
 use crate::selection::{ProcessCopyMode, ProcessSelection};
 use crate::shell_events::ShellEvent;
 use crate::viewport::{
-    ProcessCommandLifecycle, ProcessMode, ProcessTerminalMode, ProcessUpdate, ProcessViewport,
-    ViewportFrame,
+    CommandLifecycle, Mode, ProcessTerminalMode, ProcessViewport, Update, ViewportFrame,
 };
 
 #[derive(QueryData)]
@@ -120,20 +119,22 @@ impl
                     ShellEvent::Directory(cwd) => directory.0 = cwd,
                     ShellEvent::CommandStart => {
                         input.0.notify_command_start();
-                        let _ = updates.0.send(ProcessUpdate::CommandLifecycle(
-                            ProcessCommandLifecycle::Started,
-                        ));
+                        let _ = updates
+                            .0
+                            .send(Update::CommandLifecycle(CommandLifecycle::Started));
                     }
                     ShellEvent::CommandEnd(exit_code) => {
                         input.0.notify_command_end();
                         command_status.ended_seq = command_status.ended_seq.wrapping_add(1);
                         command_status.last_exit = exit_code;
-                        let _ = updates.0.send(ProcessUpdate::CommandLifecycle(
-                            ProcessCommandLifecycle::Ended { exit_code },
-                        ));
+                        let _ = updates
+                            .0
+                            .send(Update::CommandLifecycle(CommandLifecycle::Ended {
+                                exit_code,
+                            }));
                     }
                 }
-                let _ = updates.0.send(ProcessUpdate::Directory {
+                let _ = updates.0.send(Update::Directory {
                     cwd: directory.0.clone(),
                     ready: input.0.is_prompt_ready(),
                 });
@@ -211,7 +212,7 @@ impl ProcessPoll<'_, '_> {
                     &process.updates.0,
                 )
             });
-        ProcessMode::from((emulator.mode(), in_copy_mode))
+        Mode::from((emulator.mode(), in_copy_mode))
             .broadcast(&mut process.terminal_mode, &process.updates.0);
         let exit_delay =
             Self::maybe_report_exit(&mut process.exit, pty_closed, pty, process.updates);
@@ -249,7 +250,7 @@ impl ProcessPoll<'_, '_> {
             let elapsed = now.saturating_duration_since(quiet_since);
             if pty_closed || elapsed >= Self::PTY_EXIT_QUIET_INTERVAL {
                 exit.reported = true;
-                let _ = updates.0.send(ProcessUpdate::Exited {
+                let _ = updates.0.send(Update::Exited {
                     exit_code: Some(code),
                 });
                 None

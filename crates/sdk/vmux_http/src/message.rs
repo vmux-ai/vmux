@@ -8,7 +8,7 @@ use serde::Serialize;
 use tokio::sync::oneshot;
 
 #[derive(Clone, Debug)]
-pub struct HttpRequest {
+pub struct Request {
     pub method: Method,
     pub uri: Uri,
     pub headers: HeaderMap,
@@ -17,10 +17,10 @@ pub struct HttpRequest {
 }
 
 #[derive(Component, Clone, Debug)]
-pub struct HttpCall(pub HttpRequest);
+pub struct Call(pub Request);
 
-impl std::ops::Deref for HttpCall {
-    type Target = HttpRequest;
+impl std::ops::Deref for Call {
+    type Target = Request;
 
     fn deref(&self) -> &Self::Target {
         &self.0
@@ -28,16 +28,16 @@ impl std::ops::Deref for HttpCall {
 }
 
 #[derive(Clone, Debug)]
-pub struct HttpResponse {
+pub struct Response {
     pub(crate) status: StatusCode,
     pub(crate) headers: HeaderMap,
     pub(crate) body: Bytes,
 }
 
 #[derive(Component, Clone, Debug)]
-pub struct OutboundResponse(pub HttpResponse);
+pub struct OutboundResponse(pub Response);
 
-impl HttpResponse {
+impl Response {
     pub fn new(status: StatusCode) -> Self {
         Self {
             status,
@@ -120,8 +120,8 @@ impl HttpResponse {
     }
 }
 
-impl From<HttpResponse> for hyper::Response<Full<Bytes>> {
-    fn from(value: HttpResponse) -> Self {
+impl From<Response> for hyper::Response<Full<Bytes>> {
+    fn from(value: Response) -> Self {
         let mut response = Self::new(Full::new(value.body));
         *response.status_mut() = value.status;
         *response.headers_mut() = value.headers;
@@ -130,35 +130,35 @@ impl From<HttpResponse> for hyper::Response<Full<Bytes>> {
 }
 
 #[derive(Component)]
-pub struct HttpResponder {
-    pub tx: Option<oneshot::Sender<HttpResponse>>,
+pub struct Responder {
+    pub tx: Option<oneshot::Sender<Response>>,
 }
 
-impl HttpResponder {
-    pub(crate) fn new(tx: oneshot::Sender<HttpResponse>) -> Self {
+impl Responder {
+    pub(crate) fn new(tx: oneshot::Sender<Response>) -> Self {
         Self { tx: Some(tx) }
     }
 }
 
-pub struct HttpReplyChannel {
-    pub responder: HttpResponder,
-    pub receiver: oneshot::Receiver<HttpResponse>,
+pub struct ReplyChannel {
+    pub responder: Responder,
+    pub receiver: oneshot::Receiver<Response>,
 }
 
-impl Default for HttpReplyChannel {
+impl Default for ReplyChannel {
     fn default() -> Self {
         let (tx, receiver) = oneshot::channel();
         Self {
-            responder: HttpResponder::new(tx),
+            responder: Responder::new(tx),
             receiver,
         }
     }
 }
 
-impl Drop for HttpResponder {
+impl Drop for Responder {
     fn drop(&mut self) {
         if let Some(tx) = self.tx.take() {
-            let _ = tx.send(HttpResponse::internal_error("unhandled request"));
+            let _ = tx.send(Response::internal_error("unhandled request"));
         }
     }
 }

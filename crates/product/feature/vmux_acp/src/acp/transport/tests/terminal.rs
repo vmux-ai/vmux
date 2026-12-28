@@ -5,7 +5,7 @@ use super::*;
 use agent_client_protocol::schema::v1::EnvVariable;
 
 struct ProcessHarness {
-    runtime: ProcessRuntime,
+    runtime: Runtime,
     rt: tokio::runtime::Runtime,
     stop: Option<std::sync::mpsc::Sender<()>>,
     thread: Option<std::thread::JoinHandle<()>>,
@@ -18,7 +18,7 @@ impl ProcessHarness {
             .build()
             .expect("tokio test runtime");
         let (wake, wake_rx) = mpsc::unbounded_channel();
-        let (runtime, inboxes) = ProcessRuntime::new(wake);
+        let (runtime, inboxes) = Runtime::new(wake);
         let (stop, stop_rx) = std::sync::mpsc::channel();
         let thread = std::thread::spawn(move || {
             let mut wake_rx = wake_rx;
@@ -49,9 +49,9 @@ impl ProcessHarness {
         self.rt.block_on(future)
     }
 
-    fn inactive() -> ProcessRuntime {
+    fn inactive() -> Runtime {
         let (wake, _) = mpsc::unbounded_channel();
-        ProcessRuntime::new(wake).0
+        Runtime::new(wake).0
     }
 
     fn shared_at(&self, cwd: PathBuf) -> (Arc<AcpShared>, broadcast::Receiver<ServiceMessage>) {

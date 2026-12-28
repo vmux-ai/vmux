@@ -3,9 +3,7 @@ use std::time::Duration;
 
 use serde::Deserialize;
 use serde_json::{Value, json};
-use vmux_http::client::{
-    HttpClient, HttpClientConfig, HttpClientRequest, HttpClientResponse, RedirectPolicy,
-};
+use vmux_http::client::{Client, ClientConfig, ClientRequest, ClientResponse, RedirectPolicy};
 use vmux_profile::McpCredentials;
 
 pub(crate) struct ConnectorRemote {
@@ -51,7 +49,7 @@ impl ConnectorRemote {
     }
 
     fn connect(&self) -> Result<ConnectorRpcSession, String> {
-        let client = HttpClient::new(HttpClientConfig {
+        let client = Client::new(ClientConfig {
             timeout: Duration::from_secs(30),
             redirect: RedirectPolicy::None,
             user_agent: Some("Vmux".into()),
@@ -79,7 +77,7 @@ impl ConnectorRemote {
 struct ConnectorAuth {
     id: String,
     credentials: McpCredentials,
-    client: HttpClient,
+    client: Client,
 }
 
 impl ConnectorAuth {
@@ -165,7 +163,7 @@ impl ConnectorAuth {
 
 struct ConnectorOauthRefresh {
     id: String,
-    client: HttpClient,
+    client: Client,
 }
 
 impl ConnectorOauthRefresh {
@@ -189,7 +187,7 @@ impl ConnectorOauthRefresh {
         if let Some(secret) = &oauth.client_secret {
             form.push(("client_secret", secret));
         }
-        let req = HttpClientRequest::post(endpoint)
+        let req = ClientRequest::post(endpoint)
             .header_str("Accept", "application/json")
             .map_err(|error| error.to_string())?
             .form(&form);
@@ -216,7 +214,7 @@ impl ConnectorOauthRefresh {
 }
 
 struct ConnectorRpcSession {
-    client: HttpClient,
+    client: Client,
     url: String,
     token: String,
     session: Option<String>,
@@ -243,9 +241,9 @@ impl ConnectorRpcSession {
         Ok(())
     }
 
-    fn post(&self, body: &Value) -> Result<HttpClientResponse, String> {
+    fn post(&self, body: &Value) -> Result<ClientResponse, String> {
         let parsed = url::Url::parse(&self.url).map_err(|error| error.to_string())?;
-        let mut request = HttpClientRequest::post(parsed)
+        let mut request = ClientRequest::post(parsed)
             .bearer_auth(&self.token)
             .map_err(|error| error.to_string())?
             .header_str("Accept", "application/json, text/event-stream")
@@ -425,7 +423,7 @@ mod tests {
             stream.flush().unwrap();
             wait.recv_timeout(Duration::from_secs(2)).unwrap();
         });
-        let client = HttpClient::new(HttpClientConfig {
+        let client = Client::new(ClientConfig {
             timeout: Duration::from_secs(3),
             ..Default::default()
         })

@@ -8,8 +8,8 @@ use bevy_ecs::prelude::{Entity, IntoScheduleConfigs, On, Query, ResMut, Resource
 use dioxus::prelude::*;
 use serde::Serialize;
 use vmux_http::{
-    HttpCall, HttpResponder, HttpResponse, HttpServer, HttpServerBound, HttpServerPlugin,
-    HttpServerSet, Method, StatusCode, TokioRuntimePlugin,
+    Call, HttpServerPlugin, HttpServerSet, Method, Responder, Response, Server, ServerBound,
+    StatusCode, TokioRuntimePlugin,
 };
 
 use super::{WebDocument, WebPlugin, WebRequest, WebResponder, WebServer, WebSet};
@@ -64,7 +64,7 @@ fn exchange_http(app: &mut App, addr: SocketAddr, request: &str) -> String {
 fn bound_web_server(app: &mut App) -> (Entity, SocketAddr) {
     let world = app.world_mut();
     let (entity, bound) = world
-        .query_filtered::<(Entity, &HttpServerBound), With<WebServer>>()
+        .query_filtered::<(Entity, &ServerBound), With<WebServer>>()
         .single(world)
         .expect("bound web server");
     (entity, bound.0)
@@ -199,7 +199,7 @@ fn serves_ssr_html_post_mutations_json_and_404_fallback() {
     app.update();
     assert_eq!(
         app.world_mut()
-            .query_filtered::<Entity, With<HttpCall>>()
+            .query_filtered::<Entity, With<Call>>()
             .iter(app.world())
             .count(),
         0
@@ -250,7 +250,7 @@ fn handle_second_observer(
     }
 }
 
-fn serve_custom_route(requests: Query<(Entity, &HttpCall)>, mut web: WebResponder) {
+fn serve_custom_route(requests: Query<(Entity, &Call)>, mut web: WebResponder) {
     for (entity, request) in &requests {
         if request.uri.path() == "/first" {
             assert!(web.is_responded(entity));
@@ -327,12 +327,12 @@ fn multiple_observers_and_route_systems_compose_without_clobbering() {
     app.world_mut().despawn(server);
 }
 
-fn handle_manual_http_server(mut requests: Query<(&HttpCall, &mut HttpResponder)>) {
+fn handle_manual_http_server(mut requests: Query<(&Call, &mut Responder)>) {
     for (request, mut responder) in &mut requests {
         if request.uri.path() == "/manual"
             && let Some(tx) = responder.tx.take()
         {
-            let _ = tx.send(HttpResponse::text(StatusCode::OK, "manual-ok"));
+            let _ = tx.send(Response::text(StatusCode::OK, "manual-ok"));
         }
     }
 }
@@ -354,14 +354,14 @@ fn non_web_http_servers_are_not_intercepted_by_web_fallback() {
 
     let manual_server = app
         .world_mut()
-        .spawn(HttpServer::bind("127.0.0.1:0".parse().unwrap()))
+        .spawn(Server::bind("127.0.0.1:0".parse().unwrap()))
         .id();
     app.update();
 
     let (web_server, web_addr) = bound_web_server(&mut app);
     let manual_addr = app
         .world()
-        .get::<HttpServerBound>(manual_server)
+        .get::<ServerBound>(manual_server)
         .expect("bound manual server")
         .0;
 

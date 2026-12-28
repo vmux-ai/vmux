@@ -6,13 +6,13 @@ use std::time::Instant;
 use tokio::sync::{mpsc, watch};
 use vmux_api::protocol::{ClientMessage, ServiceMessage};
 use vmux_ecs::time::Clock;
-use vmux_process::ProcessRuntime;
+use vmux_process::Runtime;
 use vmux_transport::service::{ServiceCodec, ServiceProtocolConnection, ServiceProtocolHandle};
 use vmux_transport::service_peer::LocalPeer;
 
 #[derive(Clone)]
 pub(crate) struct ConnectionRuntime {
-    processes: ProcessRuntime,
+    processes: Runtime,
     protocols: Vec<ServiceProtocolHandle>,
     shutdown: mpsc::Sender<()>,
     started_at: Instant,
@@ -35,7 +35,7 @@ impl ConnectionRuntime {
     }
 
     pub(crate) fn new(
-        processes: ProcessRuntime,
+        processes: Runtime,
         protocols: Vec<ServiceProtocolHandle>,
         shutdown: mpsc::Sender<()>,
         started_at: Instant,
@@ -268,7 +268,7 @@ mod tests {
     async fn failed_status_write_releases_the_observation_stream_before_returning() {
         let (mut client, stream) = tokio::net::UnixStream::pair().unwrap();
         let (wake, _) = mpsc::unbounded_channel();
-        let (processes, owner) = ProcessRuntime::new(wake);
+        let (processes, owner) = Runtime::new(wake);
         let mut app = bevy_app::App::new();
         app.add_plugins(vmux_process::ProcessPlugin);
         app.world_mut().spawn(owner);
@@ -316,7 +316,7 @@ mod tests {
     async fn unadmitted_peer_cannot_subscribe_to_remote_observations() {
         let (mut client, stream) = tokio::net::UnixStream::pair().unwrap();
         let (wake, _) = mpsc::unbounded_channel();
-        let (processes, owner) = ProcessRuntime::new(wake);
+        let (processes, owner) = Runtime::new(wake);
         let mut app = bevy_app::App::new();
         app.add_plugins(vmux_process::ProcessPlugin);
         app.world_mut().spawn(owner);

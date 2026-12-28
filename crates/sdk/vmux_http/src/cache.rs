@@ -7,7 +7,7 @@ use http::header::{CONTENT_LENGTH, CONTENT_TYPE, ETAG, IF_NONE_MATCH};
 use http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode};
 use vmux_ecs::time::{Clock, Instant};
 
-use crate::{HttpCall, HttpRequest, HttpResponder, HttpResponse, HttpServerSet, MiddlewareSet};
+use crate::{Call, HttpServerSet, MiddlewareSet, Request, Responder, Response};
 
 const X_CACHE: HeaderName = HeaderName::from_static("x-cache");
 
@@ -61,8 +61,8 @@ pub struct ResponseCacheKey {
     pub vary: Option<String>,
 }
 
-impl From<&HttpRequest> for ResponseCacheKey {
-    fn from(request: &HttpRequest) -> Self {
+impl From<&Request> for ResponseCacheKey {
+    fn from(request: &Request) -> Self {
         let method = if request.method == Method::HEAD {
             Method::GET
         } else {
@@ -105,8 +105,8 @@ pub struct CachedResponse {
     pub body: Bytes,
 }
 
-impl From<&HttpResponse> for CachedResponse {
-    fn from(response: &HttpResponse) -> Self {
+impl From<&Response> for CachedResponse {
+    fn from(response: &Response) -> Self {
         Self {
             status: response.status,
             headers: response.headers.clone(),
@@ -115,7 +115,7 @@ impl From<&HttpResponse> for CachedResponse {
     }
 }
 
-impl From<&CachedResponse> for HttpResponse {
+impl From<&CachedResponse> for Response {
     fn from(cached: &CachedResponse) -> Self {
         Self {
             status: cached.status,
@@ -151,7 +151,7 @@ pub enum CacheInvalidationMode {
 pub struct CacheStoreResponse {
     pub key: ResponseCacheKey,
     pub tags: Vec<String>,
-    pub response: HttpResponse,
+    pub response: Response,
     pub etag: Option<ResponseEtag>,
     pub max_age: Duration,
     pub stale_while_revalidate: Duration,
@@ -302,7 +302,7 @@ fn serve_entries(
         &mut CacheEntryState,
         &CacheTtl,
     )>,
-    mut requests: Populated<(&HttpCall, &mut HttpResponder)>,
+    mut requests: Populated<(&Call, &mut Responder)>,
     mut revalidations: MessageWriter<CacheRevalidationRequested>,
 ) {
     let now = clock.now();
@@ -334,7 +334,7 @@ fn serve_entries(
             }
             CacheEntryState::Revalidating => HeaderValue::from_static("REVALIDATING"),
         };
-        let mut response = HttpResponse::from(cached);
+        let mut response = Response::from(cached);
         if let Ok(etag_val) = HeaderValue::from_str(&etag.0) {
             response.headers.insert(ETAG, etag_val);
         }

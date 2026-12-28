@@ -63,7 +63,7 @@ impl RemoteFixture {
             crate::service::AcpServicePlugin,
         ));
         let (wake, wake_rx) = mpsc::unbounded_channel();
-        let (processes, _process_runtime) = ProcessRuntime::new(wake.clone());
+        let (processes, _process_runtime) = Runtime::new(wake.clone());
         let (service, native) =
             crate::service::runtime::AcpService::new(Handle::current(), wake.clone(), processes);
         let (driver, inbox) =
@@ -183,7 +183,7 @@ impl RemoteFixture {
     fn session(&mut self) {
         let (stream, _stream_rx) = broadcast::channel(4);
         let (wake, _wake_rx) = mpsc::unbounded_channel();
-        let (processes, _process_runtime) = ProcessRuntime::new(wake);
+        let (processes, _process_runtime) = Runtime::new(wake);
         let shared = Arc::new(AcpShared::new(
             "remote-session".into(),
             PathBuf::from("/tmp"),
@@ -493,7 +493,7 @@ fn subscriptions_receive_no_empty_snapshot_while_history_is_replaying() {
     let mut app = App::new();
     app.add_plugins(crate::service::AcpServicePlugin);
     let (wake, _wake_rx) = mpsc::unbounded_channel();
-    let (processes, _process_runtime) = ProcessRuntime::new(wake.clone());
+    let (processes, _process_runtime) = Runtime::new(wake.clone());
     let (_sessions, runtime) = AcpSessions::new(Handle::current(), wake);
     app.world_mut().spawn(runtime);
     let (stream, _receiver) = broadcast::channel(4);
@@ -550,7 +550,7 @@ fn accepted_user_input_is_projected_before_agent_startup() {
     let (prompt_tx, mut prompt_rx) = mpsc::unbounded_channel();
     let (stream_tx, mut stream_rx) = broadcast::channel(4);
     let (wake, _wake_rx) = mpsc::unbounded_channel();
-    let (processes, _process_runtime) = ProcessRuntime::new(wake);
+    let (processes, _process_runtime) = Runtime::new(wake);
     let shared = Arc::new(AcpShared::new(
         "s1".into(),
         PathBuf::from("/tmp"),

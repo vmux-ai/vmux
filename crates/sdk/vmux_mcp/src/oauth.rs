@@ -11,8 +11,7 @@ use ring::digest::{SHA256, digest};
 use serde::{Deserialize, Serialize};
 use url::Url;
 use vmux_http::client::{
-    HttpClient as Client, HttpClientConfig, HttpClientRequest, HttpClientResponse as Response,
-    RedirectPolicy,
+    Client, ClientConfig, ClientRequest, ClientResponse as Response, RedirectPolicy,
 };
 use vmux_profile::mcp_credentials::McpOauthCredentials;
 
@@ -117,7 +116,7 @@ pub(crate) struct OauthClient {
 
 impl OauthClient {
     pub(crate) fn new() -> Result<Self, String> {
-        let client = Client::new(HttpClientConfig {
+        let client = Client::new(ClientConfig {
             timeout: Duration::from_secs(30),
             user_agent: Some("Vmux".into()),
             redirect: RedirectPolicy::None,
@@ -176,10 +175,7 @@ impl OauthClient {
         Ok(url)
     }
 
-    fn send_json<T: for<'de> Deserialize<'de>>(
-        &self,
-        request: HttpClientRequest,
-    ) -> Result<T, String> {
+    fn send_json<T: for<'de> Deserialize<'de>>(&self, request: ClientRequest) -> Result<T, String> {
         let response = self
             .client
             .send(request)
@@ -233,7 +229,7 @@ impl OauthDiscovery {
         let endpoint = self
             .client
             .endpoint_url(endpoint, "OAuth registration endpoint")?;
-        let req = HttpClientRequest::post(endpoint)
+        let req = ClientRequest::post(endpoint)
             .json(&RegistrationRequest {
                 client_name: "vmux",
                 redirect_uris: [redirect_uri],
@@ -281,12 +277,12 @@ impl OauthDiscovery {
         metadata: &str,
     ) -> Result<T, String> {
         let suffixed = self.client.well_known_url(value, label, metadata, true)?;
-        match self.client.send_json(HttpClientRequest::get(suffixed)) {
+        match self.client.send_json(ClientRequest::get(suffixed)) {
             Ok(parsed) => Ok(parsed),
             Err(first_error) => {
                 let root = self.client.well_known_url(value, label, metadata, false)?;
                 self.client
-                    .send_json(HttpClientRequest::get(root))
+                    .send_json(ClientRequest::get(root))
                     .map_err(|_| first_error)
             }
         }
@@ -320,7 +316,7 @@ impl OauthTokenClient {
         }
         let endpoint = self.client.endpoint_url(endpoint, "OAuth token endpoint")?;
         self.client
-            .send_json(HttpClientRequest::post(endpoint).form(&form))
+            .send_json(ClientRequest::post(endpoint).form(&form))
     }
 
     pub(crate) fn refresh(&self, credentials: &mut McpOauthCredentials) -> Result<(), String> {
@@ -347,7 +343,7 @@ impl OauthTokenClient {
             .endpoint_url(&credentials.token_endpoint, "OAuth token endpoint")?;
         let token: TokenResponse = self
             .client
-            .send_json(HttpClientRequest::post(endpoint).form(&form))?;
+            .send_json(ClientRequest::post(endpoint).form(&form))?;
         if token.access_token.is_empty() {
             return Err("OAuth refresh response returned an empty access token".to_string());
         }
@@ -378,7 +374,7 @@ impl OauthDeviceClient {
             .client
             .endpoint_url(endpoint, "device authorization endpoint")?;
         let scope = scopes.join(" ");
-        let req = HttpClientRequest::post(endpoint)
+        let req = ClientRequest::post(endpoint)
             .header_str("Accept", "application/json")
             .map_err(|error| error.to_string())?
             .form(&[("client_id", client_id), ("scope", scope.as_str())]);
@@ -392,7 +388,7 @@ impl OauthDeviceClient {
         device_code: &str,
     ) -> Result<DeviceToken, String> {
         let endpoint = self.client.endpoint_url(endpoint, "token endpoint")?;
-        let req = HttpClientRequest::post(endpoint)
+        let req = ClientRequest::post(endpoint)
             .header_str("Accept", "application/json")
             .map_err(|error| error.to_string())?
             .form(&[
@@ -415,7 +411,7 @@ impl OauthDeviceClient {
         access_token: &str,
     ) -> Result<Option<String>, String> {
         let endpoint = self.client.endpoint_url(endpoint, "account endpoint")?;
-        let req = HttpClientRequest::get(endpoint)
+        let req = ClientRequest::get(endpoint)
             .bearer_auth(access_token)
             .map_err(|error| error.to_string())?;
         let value: serde_json::Value = self.client.send_json(req)?;

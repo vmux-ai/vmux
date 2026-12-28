@@ -62,15 +62,15 @@ pub(crate) struct LintDiagnosticsInbox(
 mod tests {
     use serde::Deserialize;
     use vmux_lsp::registry::{
-        LintFormat, LspRegistry, ResolvedLinter, ResolvedPackage, ResolvedServer,
+        LintFormat, Registry, ResolvedLinter, ResolvedPackage, ResolvedServer,
     };
 
     #[derive(Deserialize)]
     struct EditorPolicies {
-        lsp: LspRegistry,
+        lsp: Registry,
     }
 
-    fn editor_registry() -> LspRegistry {
+    fn editor_registry() -> Registry {
         crate::Feature::MANIFEST
             .manifest()
             .policies

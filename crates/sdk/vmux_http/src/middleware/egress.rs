@@ -14,7 +14,7 @@ use super::{
     RouteScope, SessionCookieHeader, SessionCookiePolicy, SessionCookieValue,
 };
 use crate::cache::{EtagMatches, ResponseEtag};
-use crate::{HttpCall, HttpResponder, HttpResponse, OutboundResponse};
+use crate::{Call, OutboundResponse, Responder, Response};
 
 const RATE_LIMIT_LIMIT: HeaderName = HeaderName::from_static("x-ratelimit-limit");
 const RATE_LIMIT_REMAINING: HeaderName = HeaderName::from_static("x-ratelimit-remaining");
@@ -42,7 +42,7 @@ impl Plugin for EgressPlugin {
 fn apply_cors_headers(
     servers: Query<&CorsPolicy, Without<RouteScope>>,
     routes: Query<(Option<&ChildOf>, &RouteScope, &CorsPolicy)>,
-    mut responses: Populated<(&ChildOf, &HttpCall, &mut OutboundResponse)>,
+    mut responses: Populated<(&ChildOf, &Call, &mut OutboundResponse)>,
 ) {
     for (child_of, call, mut outbound) in &mut responses {
         let Some(origin) = call.headers.get(ORIGIN).and_then(|v| v.to_str().ok()) else {
@@ -96,12 +96,7 @@ fn apply_cors_headers(
 fn attach_session_cookie(
     servers: Query<&SessionCookiePolicy, Without<RouteScope>>,
     routes: Query<(Option<&ChildOf>, &RouteScope, &SessionCookiePolicy)>,
-    mut responses: Populated<(
-        &ChildOf,
-        &HttpCall,
-        &SessionCookieValue,
-        &mut OutboundResponse,
-    )>,
+    mut responses: Populated<(&ChildOf, &Call, &SessionCookieValue, &mut OutboundResponse)>,
 ) {
     for (child_of, call, cookie_value, mut outbound) in &mut responses {
         let server = child_of.parent();
@@ -145,7 +140,7 @@ fn attach_rate_limit_headers(mut responses: Populated<(&RateLimitQuota, &mut Out
 fn apply_cache_control(
     servers: Query<&CacheControlPolicy, Without<RouteScope>>,
     routes: Query<(Option<&ChildOf>, &RouteScope, &CacheControlPolicy)>,
-    mut responses: Populated<(&ChildOf, &HttpCall, &mut OutboundResponse)>,
+    mut responses: Populated<(&ChildOf, &Call, &mut OutboundResponse)>,
 ) {
     for (child_of, call, mut outbound) in &mut responses {
         let server = child_of.parent();
@@ -202,12 +197,12 @@ fn apply_cache_control(
 }
 
 fn flush_outbound(
-    mut responses: Populated<(Entity, &mut OutboundResponse, &mut HttpResponder)>,
+    mut responses: Populated<(Entity, &mut OutboundResponse, &mut Responder)>,
     mut commands: Commands,
 ) {
     for (entity, mut outbound, mut responder) in &mut responses {
         if let Some(tx) = responder.tx.take() {
-            let response = mem::replace(&mut outbound.0, HttpResponse::new(StatusCode::OK));
+            let response = mem::replace(&mut outbound.0, Response::new(StatusCode::OK));
             let _ = tx.send(response);
         }
         commands.entity(entity).remove::<OutboundResponse>();

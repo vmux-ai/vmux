@@ -1,6 +1,6 @@
 use pulldown_cmark::{CowStr, Event, Options, Parser, Tag, TagEnd, html};
 
-use crate::{MarkdownParser, MarkdownUrl};
+use crate::{Parser as MarkdownParser, Url};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct HtmlRenderer {
@@ -17,8 +17,7 @@ impl Default for HtmlRenderer {
 
 impl HtmlRenderer {
     pub fn render(source: &str) -> String {
-        let parser =
-            Parser::new_ext(source, Self::default().options).filter_map(MarkdownUrl::filter_event);
+        let parser = Parser::new_ext(source, Self::default().options).filter_map(Url::filter_event);
         let mut out = String::new();
         html::push_html(&mut out, parser);
         out
@@ -45,8 +44,8 @@ impl HtmlSource<'_> {
         let mut word_index = 0;
         let mut metadata_depth = 0usize;
         let mut events = Vec::new();
-        for event in Parser::new_ext(self.0, MarkdownParser::base_options())
-            .filter_map(MarkdownUrl::filter_event)
+        for event in
+            Parser::new_ext(self.0, MarkdownParser::base_options()).filter_map(Url::filter_event)
         {
             match event {
                 Event::Start(Tag::MetadataBlock(_)) => {
@@ -93,7 +92,7 @@ impl HtmlSource<'_> {
         let mut visible = String::new();
         let mut metadata_depth = 0usize;
         let opts = MarkdownParser::base_options();
-        for event in Parser::new_ext(self.0, opts).filter_map(MarkdownUrl::filter_event) {
+        for event in Parser::new_ext(self.0, opts).filter_map(Url::filter_event) {
             match event {
                 Event::Start(Tag::MetadataBlock(_)) => metadata_depth += 1,
                 Event::End(TagEnd::MetadataBlock(_)) => {

@@ -7,20 +7,20 @@ use vmux_transport::service::{ServiceProtocolConnection, ServiceProtocolHandle};
 
 use super::dispatch::{DirectoryListing, InputDispatch};
 use super::streams::StreamBridge;
-use crate::{ProcessLaunch, ProcessRuntime};
+use crate::{Launch, Runtime};
 
-pub struct ProcessService {
-    processes: ProcessRuntime,
+pub struct Service {
+    processes: Runtime,
 }
 
-impl ProcessService {
-    pub fn new(processes: ProcessRuntime) -> Self {
+impl Service {
+    pub fn new(processes: Runtime) -> Self {
         Self { processes }
     }
 }
 
-impl From<ProcessService> for ServiceProtocolHandle {
-    fn from(service: ProcessService) -> Self {
+impl From<Service> for ServiceProtocolHandle {
+    fn from(service: Service) -> Self {
         let processes = service.processes;
         Self::new(move |_local, outbound| {
             let (dispatch_tx, mut dispatch_rx) = mpsc::unbounded_channel::<(
@@ -99,7 +99,7 @@ impl ProcessSubscriptions {
 
     fn list_directories(
         &mut self,
-        processes: &ProcessRuntime,
+        processes: &Runtime,
         outbound: &mpsc::UnboundedSender<ServiceMessage>,
         process_id: ProcessId,
         cwd: String,
@@ -118,9 +118,9 @@ impl ProcessSubscriptions {
     }
     async fn create_process(
         &mut self,
-        processes: &ProcessRuntime,
+        processes: &Runtime,
         outbound: &mpsc::UnboundedSender<ServiceMessage>,
-        launch: ProcessLaunch,
+        launch: Launch,
         persistent: bool,
     ) {
         let process_id = launch.id;
@@ -144,7 +144,7 @@ impl ProcessSubscriptions {
 
     async fn attach(
         &mut self,
-        processes: &ProcessRuntime,
+        processes: &Runtime,
         outbound: &mpsc::UnboundedSender<ServiceMessage>,
         process_id: ProcessId,
     ) {
@@ -160,7 +160,7 @@ impl ProcessSubscriptions {
 
     async fn subscribe_output(
         &mut self,
-        processes: &ProcessRuntime,
+        processes: &Runtime,
         outbound: &mpsc::UnboundedSender<ServiceMessage>,
         process_id: ProcessId,
         enabled: bool,
@@ -179,13 +179,13 @@ impl ProcessSubscriptions {
 }
 
 struct ProcessConnection {
-    processes: ProcessRuntime,
+    processes: Runtime,
     outbound: mpsc::UnboundedSender<ServiceMessage>,
     subs: ProcessSubscriptions,
 }
 
 impl ProcessConnection {
-    fn new(processes: ProcessRuntime, outbound: mpsc::UnboundedSender<ServiceMessage>) -> Self {
+    fn new(processes: Runtime, outbound: mpsc::UnboundedSender<ServiceMessage>) -> Self {
         Self {
             processes,
             outbound,
@@ -206,7 +206,7 @@ impl ProcessConnection {
                 persistent,
                 history_limit,
             } => {
-                let launch = ProcessLaunch {
+                let launch = Launch {
                     id: process_id,
                     command,
                     args,

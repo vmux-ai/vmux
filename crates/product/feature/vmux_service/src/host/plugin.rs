@@ -545,7 +545,7 @@ mod tests {
                 ClientMessage::Shutdown
             ));
             assert_eq!(
-                vmux_process::ProcessSignal::terminate(pid).unwrap(),
+                vmux_process::Signal::terminate(pid).unwrap(),
                 vmux_process::SignalDelivery::Delivered
             );
         });
@@ -561,8 +561,8 @@ mod tests {
                 .is_none()
         );
         assert_eq!(
-            vmux_process::ProcessSignal::liveness(pid),
-            vmux_process::ProcessLiveness::NotFound
+            vmux_process::Signal::liveness(pid),
+            vmux_process::Liveness::NotFound
         );
     }
 

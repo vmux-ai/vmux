@@ -5,7 +5,7 @@ use tokio::runtime::Handle;
 use tokio::sync::{mpsc, oneshot};
 use vmux_api::protocol::{AgentAttachment, ApprovalDecision};
 use vmux_api::session::RemoteSession;
-use vmux_process::ProcessRuntime;
+use vmux_process::Runtime as ProcessRuntime;
 
 use super::{
     AcpSessionRuntime, AcpSessionWake, AcpSessions, AcpWake, ApproveAcpTool, CancelAcpSession,

@@ -17,8 +17,7 @@ use crate::runtime::{self, ProcessRuntimeError, RuntimeInbox};
 use crate::selection::{CopyModeScrollOp, ProcessCopyMode, ProcessSelection, SelectionBounds};
 use crate::shell_integration::ShellDirectory;
 use crate::viewport::{
-    ProcessMode, ProcessSnapshot, ProcessTerminalMode, ProcessUpdate, ProcessViewport,
-    ViewportFrame,
+    Mode, ProcessTerminalMode, ProcessViewport, Snapshot, Update as ProcessUpdate, ViewportFrame,
 };
 
 pub(super) struct InteractPlugin;
@@ -71,8 +70,7 @@ fn subscribe(
                     cwd: directory.0.clone(),
                     ready: input.0.is_prompt_ready(),
                 });
-                let current =
-                    ProcessMode::from((emulator.0.get().mode(), copy_mode.state.is_some()));
+                let current = Mode::from((emulator.0.get().mode(), copy_mode.state.is_some()));
                 terminal_mode.0 = Some(current);
                 let _ = updates.0.send(ProcessUpdate::Mode(current));
                 Ok(receiver)
@@ -212,7 +210,7 @@ fn mouse_wheel(
                     let mouse_capture =
                         mode.mouse_report_click || mode.mouse_drag || mode.mouse_motion;
                     if mouse_capture {
-                        let bytes = ProcessMode::sgr_mouse_wheel_bytes(
+                        let bytes = Mode::sgr_mouse_wheel_bytes(
                             request.up,
                             request.col,
                             request.row,
@@ -220,8 +218,7 @@ fn mouse_wheel(
                         );
                         input.0.write_bytes(&bytes);
                     } else if mode.alt_screen && mode.alternate_scroll {
-                        let bytes =
-                            ProcessMode::alternate_scroll_bytes(request.up, mode.app_cursor_keys);
+                        let bytes = Mode::alternate_scroll_bytes(request.up, mode.app_cursor_keys);
                         input.0.write_bytes(bytes);
                     }
                 }
@@ -368,7 +365,7 @@ fn snapshot(
         let result = processes
             .iter_mut()
             .find(|(id, _)| **id == request.process_id)
-            .map(|(_, mut emulator)| ProcessSnapshot::from(&*emulator.0.get()))
+            .map(|(_, mut emulator)| Snapshot::from(&*emulator.0.get()))
             .ok_or(ProcessRuntimeError::NotFound(request.process_id));
         let _ = request.reply.send(result);
     }

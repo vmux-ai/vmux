@@ -25,10 +25,10 @@ impl fmt::Display for LspUriError {
 impl std::error::Error for LspUriError {}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct LspFilePath(pub PathBuf);
+pub struct FilePath(pub PathBuf);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct LspFileUri(pub String);
+pub struct FileUri(pub String);
 
 struct PercentDecoded(String);
 
@@ -110,7 +110,7 @@ impl From<&str> for EncodedUriPath {
     }
 }
 
-impl TryFrom<&str> for LspFilePath {
+impl TryFrom<&str> for FilePath {
     type Error = LspUriError;
 
     fn try_from(raw: &str) -> Result<Self, Self::Error> {
@@ -153,7 +153,7 @@ impl TryFrom<&str> for LspFilePath {
     }
 }
 
-impl TryFrom<&str> for LspFileUri {
+impl TryFrom<&str> for FileUri {
     type Error = LspUriError;
 
     fn try_from(raw: &str) -> Result<Self, Self::Error> {
@@ -203,7 +203,7 @@ impl TryFrom<&str> for LspFileUri {
     }
 }
 
-impl TryFrom<&Path> for LspFileUri {
+impl TryFrom<&Path> for FileUri {
     type Error = LspUriError;
 
     fn try_from(path: &Path) -> Result<Self, Self::Error> {
@@ -230,121 +230,118 @@ mod tests {
             "file://localhost/C:/Users/foo/bar.rs",
             "file:///C:%5CUsers%5Cfoo%5Cbar.rs",
         ] {
-            let path = LspFilePath::try_from(uri).unwrap().0;
+            let path = FilePath::try_from(uri).unwrap().0;
             assert_eq!(path, PathBuf::from(r"C:\Users\foo\bar.rs"), "{uri}");
             assert_eq!(
-                LspFileUri::try_from(path.as_path()).unwrap().0,
+                FileUri::try_from(path.as_path()).unwrap().0,
                 "file:///C:/Users/foo/bar.rs"
             );
         }
 
         for root_uri in ["file:///C:/", "file:///C:", "file:///c%3A/"] {
-            let root = LspFilePath::try_from(root_uri).unwrap().0;
+            let root = FilePath::try_from(root_uri).unwrap().0;
             assert_eq!(root, PathBuf::from(r"C:\"), "{root_uri}");
-            assert_eq!(
-                LspFileUri::try_from(root.as_path()).unwrap().0,
-                "file:///C:/"
-            );
+            assert_eq!(FileUri::try_from(root.as_path()).unwrap().0, "file:///C:/");
         }
     }
 
     #[test]
     fn windows_paths_with_slashes_spaces_utf8_and_verbatim_prefixes_convert_cleanly() {
         assert_eq!(
-            LspFileUri::try_from(Path::new("c:/Users/dev/project/main.rs"))
+            FileUri::try_from(Path::new("c:/Users/dev/project/main.rs"))
                 .unwrap()
                 .0,
             "file:///C:/Users/dev/project/main.rs"
         );
         assert_eq!(
-            LspFileUri::try_from(Path::new(r"\\?\C:\Users\dev\my file #1.rs"))
+            FileUri::try_from(Path::new(r"\\?\C:\Users\dev\my file #1.rs"))
                 .unwrap()
                 .0,
             "file:///C:/Users/dev/my%20file%20%231.rs"
         );
-        let decoded = LspFilePath::try_from("file:///C:/Users/dev/my%20file%20%231.rs")
+        let decoded = FilePath::try_from("file:///C:/Users/dev/my%20file%20%231.rs")
             .unwrap()
             .0;
         assert_eq!(decoded, PathBuf::from(r"C:\Users\dev\my file #1.rs"));
 
-        let utf8_uri = LspFileUri::try_from(Path::new(r"C:\Users\dev\café.rs"))
+        let utf8_uri = FileUri::try_from(Path::new(r"C:\Users\dev\café.rs"))
             .unwrap()
             .0;
         assert_eq!(utf8_uri, "file:///C:/Users/dev/caf%C3%A9.rs");
         assert_eq!(
-            LspFilePath::try_from(utf8_uri.as_str()).unwrap().0,
+            FilePath::try_from(utf8_uri.as_str()).unwrap().0,
             PathBuf::from(r"C:\Users\dev\café.rs")
         );
     }
 
     #[test]
     fn unc_paths_roundtrip_including_verbatim_unc_and_spaces() {
-        let path = LspFilePath::try_from("file://server/share/dir/file.rs")
+        let path = FilePath::try_from("file://server/share/dir/file.rs")
             .unwrap()
             .0;
         assert_eq!(path, PathBuf::from(r"\\server\share\dir\file.rs"));
         assert_eq!(
-            LspFileUri::try_from(path.as_path()).unwrap().0,
+            FileUri::try_from(path.as_path()).unwrap().0,
             "file://server/share/dir/file.rs"
         );
 
-        let spaced_uri = LspFileUri::try_from(Path::new(r"\\?\UNC\server\share\my dir\a.rs"))
+        let spaced_uri = FileUri::try_from(Path::new(r"\\?\UNC\server\share\my dir\a.rs"))
             .unwrap()
             .0;
         assert_eq!(spaced_uri, "file://server/share/my%20dir/a.rs");
         assert_eq!(
-            LspFilePath::try_from(spaced_uri.as_str()).unwrap().0,
+            FilePath::try_from(spaced_uri.as_str()).unwrap().0,
             PathBuf::from(r"\\server\share\my dir\a.rs")
         );
     }
 
     #[test]
     fn posix_paths_roundtrip_and_invalid_inputs_are_rejected() {
-        let posix = LspFilePath::try_from("file:///tmp/my%20proj/main.rs")
+        let posix = FilePath::try_from("file:///tmp/my%20proj/main.rs")
             .unwrap()
             .0;
         assert_eq!(posix, PathBuf::from("/tmp/my proj/main.rs"));
         assert_eq!(
-            LspFileUri::try_from(posix.as_path()).unwrap().0,
+            FileUri::try_from(posix.as_path()).unwrap().0,
             "file:///tmp/my%20proj/main.rs"
         );
         assert_eq!(
-            LspFilePath::try_from("file://localhost/tmp/main.rs")
+            FilePath::try_from("file://localhost/tmp/main.rs")
                 .unwrap()
                 .0,
             PathBuf::from("/tmp/main.rs")
         );
 
         assert_eq!(
-            LspFilePath::try_from("https://example.com/a.rs"),
+            FilePath::try_from("https://example.com/a.rs"),
             Err(LspUriError::UnsupportedScheme)
         );
         assert_eq!(
-            LspFilePath::try_from("not a uri"),
+            FilePath::try_from("not a uri"),
             Err(LspUriError::InvalidUri)
         );
         assert_eq!(
-            LspFilePath::try_from("file:///tmp/bad%00.rs"),
+            FilePath::try_from("file:///tmp/bad%00.rs"),
             Err(LspUriError::InvalidPath)
         );
         assert_eq!(
-            LspFilePath::try_from("file:///tmp/bad%FF.rs"),
+            FilePath::try_from("file:///tmp/bad%FF.rs"),
             Err(LspUriError::InvalidPath)
         );
         assert_eq!(
-            LspFilePath::try_from("file://server/"),
+            FilePath::try_from("file://server/"),
             Err(LspUriError::InvalidPath)
         );
         assert_eq!(
-            LspFileUri::try_from(Path::new("relative/file.rs")),
+            FileUri::try_from(Path::new("relative/file.rs")),
             Err(LspUriError::RelativePath)
         );
         assert_eq!(
-            LspFileUri::try_from(Path::new("C:relative.rs")),
+            FileUri::try_from(Path::new("C:relative.rs")),
             Err(LspUriError::RelativePath)
         );
         assert_eq!(
-            LspFileUri::try_from(Path::new(r"\\server\")),
+            FileUri::try_from(Path::new(r"\\server\")),
             Err(LspUriError::InvalidPath)
         );
     }

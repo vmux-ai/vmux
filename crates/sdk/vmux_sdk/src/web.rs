@@ -11,9 +11,8 @@ use bevy_ecs::system::SystemParam;
 use dioxus::prelude::Element;
 use serde::Serialize;
 use vmux_http::{
-    HeaderName, HttpCall, HttpRequest, HttpResponder, HttpResponse, HttpServer, HttpServerPlugin,
-    HttpServerSet, Method, StatusCode, TokioRuntimePlugin, WebSessionConfig, WebSessionPlugin,
-    WebSessionSet,
+    Call, HeaderName, HttpServerPlugin, HttpServerSet, Method, Request, Responder, Response,
+    Server, StatusCode, TokioRuntimePlugin, WebSessionConfig, WebSessionPlugin, WebSessionSet,
 };
 
 #[cfg(all(test, feature = "web"))]
@@ -238,10 +237,10 @@ impl From<WebDocument> for String {
     }
 }
 
-impl From<WebDocument> for HttpResponse {
+impl From<WebDocument> for Response {
     fn from(document: WebDocument) -> Self {
         let status = document.status;
-        HttpResponse::html(status, String::from(document))
+        Response::html(status, String::from(document))
             .with_header(HeaderName::from_static("x-content-type-options"), "nosniff")
             .with_header(HeaderName::from_static("x-frame-options"), "DENY")
     }
@@ -259,12 +258,12 @@ pub struct WebRequest {
 #[derive(SystemParam)]
 pub struct WebResponder<'w, 's> {
     config: Single<'w, 's, &'static WebConfig>,
-    requests: Query<'w, 's, &'static HttpCall>,
-    responders: Query<'w, 's, &'static mut HttpResponder>,
+    requests: Query<'w, 's, &'static Call>,
+    responders: Query<'w, 's, &'static mut Responder>,
 }
 
 impl WebResponder<'_, '_> {
-    pub fn request(&self, entity: Entity) -> Option<&HttpRequest> {
+    pub fn request(&self, entity: Entity) -> Option<&Request> {
         self.requests.get(entity).ok().map(|call| &call.0)
     }
 
@@ -274,7 +273,7 @@ impl WebResponder<'_, '_> {
             .map_or(true, |responder| responder.tx.is_none())
     }
 
-    pub fn respond(&mut self, entity: Entity, response: HttpResponse) -> bool {
+    pub fn respond(&mut self, entity: Entity, response: Response) -> bool {
         let Ok(mut responder) = self.responders.get_mut(entity) else {
             return false;
         };
@@ -302,7 +301,7 @@ impl WebResponder<'_, '_> {
         let body = dioxus_ssr::render_element(element);
         let mut document = WebDocument::from((*self.config, body));
         document.status = status;
-        self.respond(entity, HttpResponse::from(document))
+        self.respond(entity, Response::from(document))
     }
 
     pub fn html(&mut self, entity: Entity, body: impl AsRef<str>) -> bool {
@@ -310,14 +309,14 @@ impl WebResponder<'_, '_> {
             return false;
         }
         let document = WebDocument::from((*self.config, body.as_ref()));
-        self.respond(entity, HttpResponse::from(document))
+        self.respond(entity, Response::from(document))
     }
 
     pub fn document(&mut self, entity: Entity, document: WebDocument) -> bool {
         if self.is_responded(entity) {
             return false;
         }
-        self.respond(entity, HttpResponse::from(document))
+        self.respond(entity, Response::from(document))
     }
 
     pub fn json<T: Serialize>(&mut self, entity: Entity, value: &T) -> bool {
@@ -333,8 +332,8 @@ impl WebResponder<'_, '_> {
         if self.is_responded(entity) {
             return false;
         }
-        let response = HttpResponse::json(status, value)
-            .unwrap_or_else(|error| HttpResponse::internal_error(error.to_string()));
+        let response = Response::json(status, value)
+            .unwrap_or_else(|error| Response::internal_error(error.to_string()));
         self.respond(entity, response)
     }
 
@@ -342,14 +341,14 @@ impl WebResponder<'_, '_> {
         if self.is_responded(entity) {
             return false;
         }
-        self.respond(entity, HttpResponse::text(StatusCode::OK, text))
+        self.respond(entity, Response::text(StatusCode::OK, text))
     }
 
     pub fn redirect(&mut self, entity: Entity, location: impl AsRef<str>) -> bool {
         if self.is_responded(entity) {
             return false;
         }
-        let response = HttpResponse::new(StatusCode::SEE_OTHER)
+        let response = Response::new(StatusCode::SEE_OTHER)
             .with_header(HeaderName::from_static("location"), location.as_ref());
         self.respond(entity, response)
     }
@@ -361,7 +360,7 @@ struct Dispatched;
 fn bind_server(config: Single<&WebConfig>, mut commands: Commands) {
     commands.spawn((
         Name::new(config.title.clone()),
-        HttpServer::bind(config.addr),
+        Server::bind(config.addr),
         WebServer,
         WebSessionConfig {
             title: config.title.clone(),
@@ -377,7 +376,7 @@ fn bind_server(config: Single<&WebConfig>, mut commands: Commands) {
 
 fn dispatch(
     servers: Query<(), With<WebServer>>,
-    requests: Query<(Entity, &ChildOf, &HttpCall, &HttpResponder), Without<Dispatched>>,
+    requests: Query<(Entity, &ChildOf, &Call, &Responder), Without<Dispatched>>,
     mut commands: Commands,
 ) {
     for (entity, child_of, request, responder) in &requests {
@@ -399,13 +398,13 @@ fn dispatch(
 
 fn fallback(
     servers: Query<(), With<WebServer>>,
-    mut requests: Query<(&ChildOf, &mut HttpResponder), With<Dispatched>>,
+    mut requests: Query<(&ChildOf, &mut Responder), With<Dispatched>>,
 ) {
     for (child_of, mut responder) in &mut requests {
         if servers.contains(child_of.parent())
             && let Some(tx) = responder.tx.take()
         {
-            let _ = tx.send(HttpResponse::not_found());
+            let _ = tx.send(Response::not_found());
         }
     }
 }

@@ -3,7 +3,7 @@ use std::net::SocketAddr;
 use bevy_ecs::prelude::*;
 use dioxus::prelude::{component, *};
 use serde::Serialize;
-use vmux_sdk::http::{HttpServerBound, Method};
+use vmux_sdk::http::{Method, ServerBound};
 use vmux_sdk::prelude::*;
 
 fn main() {
@@ -106,7 +106,7 @@ fn WebAppPage(count: i64, requests: u64) -> Element {
 }
 
 fn log_or_exit_on_bind(
-    servers: Query<&HttpServerBound, Added<HttpServerBound>>,
+    servers: Query<&ServerBound, Added<ServerBound>>,
     headless: Res<HeadlessMode>,
     mut shutdown: MessageWriter<ShutdownRequest>,
 ) {

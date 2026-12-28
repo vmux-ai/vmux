@@ -12,7 +12,7 @@ use std::time::Duration;
 use vmux_api::inspect::{InspectRemoteRequest, InspectRemoteResponse};
 #[cfg(test)]
 use vmux_path::SecurePath;
-use vmux_process::ProcessSignal;
+use vmux_process::Signal;
 
 use super::{LiveInspectSockets, SocketQueryReply};
 
@@ -39,7 +39,7 @@ impl From<&Path> for LiveInspectSockets {
             else {
                 continue;
             };
-            if !ProcessSignal::is_alive(pid) {
+            if !Signal::is_alive(pid) {
                 let _ = fs::remove_file(&path);
                 continue;
             }

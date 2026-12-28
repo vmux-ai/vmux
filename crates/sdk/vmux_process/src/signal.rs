@@ -11,7 +11,7 @@ pub(crate) enum SignalKind {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ProcessLiveness {
+pub enum Liveness {
     Alive,
     NotFound,
     InvalidPid,
@@ -65,9 +65,9 @@ impl std::error::Error for ProcessSignalError {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct ProcessSignal(u32);
+pub struct Signal(u32);
 
-impl ProcessSignal {
+impl Signal {
     pub const fn new(pid: u32) -> Self {
         Self(pid)
     }
@@ -76,12 +76,12 @@ impl ProcessSignal {
         self.0
     }
 
-    pub fn liveness(pid: u32) -> ProcessLiveness {
+    pub fn liveness(pid: u32) -> Liveness {
         PidLivenessProbe::from(pid).0
     }
 
     pub fn is_alive(pid: u32) -> bool {
-        Self::liveness(pid) == ProcessLiveness::Alive
+        Self::liveness(pid) == Liveness::Alive
     }
 
     pub fn interrupt(pid: u32) -> Result<SignalDelivery, ProcessSignalError> {
@@ -119,25 +119,22 @@ mod tests {
     #[test]
     fn rejects_invalid_pids_for_liveness_and_signals() {
         for invalid in [0, 1] {
-            assert_eq!(
-                ProcessSignal::liveness(invalid),
-                ProcessLiveness::InvalidPid
-            );
-            assert!(!ProcessSignal::is_alive(invalid));
+            assert_eq!(Signal::liveness(invalid), Liveness::InvalidPid);
+            assert!(!Signal::is_alive(invalid));
             assert!(matches!(
-                ProcessSignal::terminate(invalid),
+                Signal::terminate(invalid),
                 Err(ProcessSignalError::InvalidPid(pid)) if pid == invalid
             ));
             assert!(matches!(
-                ProcessSignal::kill(invalid),
+                Signal::kill(invalid),
                 Err(ProcessSignalError::InvalidPid(pid)) if pid == invalid
             ));
             assert!(matches!(
-                ProcessSignal::terminate_group(invalid),
+                Signal::terminate_group(invalid),
                 Err(ProcessSignalError::InvalidPid(pid)) if pid == invalid
             ));
             assert!(matches!(
-                ProcessSignal::kill_group(invalid),
+                Signal::kill_group(invalid),
                 Err(ProcessSignalError::InvalidPid(pid)) if pid == invalid
             ));
         }
@@ -147,31 +144,25 @@ mod tests {
     #[test]
     fn probes_current_process_and_terminates_spawned_child() {
         let current = std::process::id();
-        assert_eq!(ProcessSignal::liveness(current), ProcessLiveness::Alive);
-        assert!(ProcessSignal::is_alive(current));
+        assert_eq!(Signal::liveness(current), Liveness::Alive);
+        assert!(Signal::is_alive(current));
 
         let mut child = std::process::Command::new("/bin/sh")
             .args(["-c", "sleep 30"])
             .spawn()
             .unwrap();
         let pid = child.id();
-        assert!(ProcessSignal::is_alive(pid));
-        assert_eq!(
-            ProcessSignal::terminate(pid).unwrap(),
-            SignalDelivery::Delivered
-        );
+        assert!(Signal::is_alive(pid));
+        assert_eq!(Signal::terminate(pid).unwrap(), SignalDelivery::Delivered);
         let _ = child.wait().unwrap();
 
-        assert_eq!(ProcessSignal::liveness(pid), ProcessLiveness::NotFound);
-        assert!(!ProcessSignal::is_alive(pid));
+        assert_eq!(Signal::liveness(pid), Liveness::NotFound);
+        assert!(!Signal::is_alive(pid));
         assert_eq!(
-            ProcessSignal::terminate(pid).unwrap(),
+            Signal::terminate(pid).unwrap(),
             SignalDelivery::AlreadyExited
         );
-        assert_eq!(
-            ProcessSignal::kill(pid).unwrap(),
-            SignalDelivery::AlreadyExited
-        );
+        assert_eq!(Signal::kill(pid).unwrap(), SignalDelivery::AlreadyExited);
     }
 
     #[cfg(unix)]
@@ -183,15 +174,12 @@ mod tests {
             .spawn()
             .unwrap();
         let pid = child.id();
-        assert!(ProcessSignal::is_alive(pid));
-        assert_eq!(
-            ProcessSignal::kill_group(pid).unwrap(),
-            SignalDelivery::Delivered
-        );
+        assert!(Signal::is_alive(pid));
+        assert_eq!(Signal::kill_group(pid).unwrap(), SignalDelivery::Delivered);
         let _ = child.wait().unwrap();
-        assert!(!ProcessSignal::is_alive(pid));
+        assert!(!Signal::is_alive(pid));
         assert_eq!(
-            ProcessSignal::kill_group(pid).unwrap(),
+            Signal::kill_group(pid).unwrap(),
             SignalDelivery::AlreadyExited
         );
     }

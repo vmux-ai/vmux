@@ -7,7 +7,7 @@ use vmux_api::protocol::{
     AgentResolveTarget, ClientMessage, ProcessId, ResolvedTarget, ServiceMessage,
 };
 use vmux_api::target::TargetSpec;
-use vmux_process::{CaptureOptions, ProcessRuntime};
+use vmux_process::{CaptureOptions, Runtime};
 use vmux_transport::service::{ServiceProtocolConnection, ServiceProtocolHandle};
 
 use super::broker::AgentBroker;
@@ -18,7 +18,7 @@ use crate::acp::AcpSessions;
 pub(crate) struct AcpService {
     pub(crate) sessions: AcpSessions,
     pub(crate) broker: AgentBroker,
-    pub(super) processes: ProcessRuntime,
+    pub(super) processes: Runtime,
     pub(super) outbound: broadcast::Sender<ServiceMessage>,
 }
 
@@ -26,7 +26,7 @@ impl AcpService {
     pub(crate) fn new(
         runtime: Handle,
         wake: mpsc::UnboundedSender<()>,
-        processes: ProcessRuntime,
+        processes: Runtime,
     ) -> (Self, impl Bundle) {
         let (sessions, session_runtime) = AcpSessions::new(runtime, wake);
         let (outbound, _) = broadcast::channel(128);
@@ -78,7 +78,7 @@ impl From<AcpService> for ServiceProtocolHandle {
 
 struct TargetResolver {
     broker: AgentBroker,
-    processes: ProcessRuntime,
+    processes: Runtime,
 }
 
 impl TargetResolver {
@@ -133,11 +133,11 @@ impl TargetResolver {
 
 pub(super) struct ProcessQuery {
     broker: AgentBroker,
-    processes: ProcessRuntime,
+    processes: Runtime,
 }
 
 impl ProcessQuery {
-    pub(super) fn new(broker: AgentBroker, processes: ProcessRuntime) -> Self {
+    pub(super) fn new(broker: AgentBroker, processes: Runtime) -> Self {
         Self { broker, processes }
     }
 
@@ -241,7 +241,7 @@ mod tests {
     #[tokio::test]
     async fn checked_rebind_reports_a_correlated_failure_from_the_native_runtime() {
         let (wake, _wake_receiver) = mpsc::unbounded_channel();
-        let (processes, _process_runtime) = ProcessRuntime::new(wake.clone());
+        let (processes, _process_runtime) = Runtime::new(wake.clone());
         let (service, native) = AcpService::new(Handle::current(), wake, processes);
         let mut app = App::new();
         app.add_plugins((TaskPoolPlugin::default(), crate::service::AcpServicePlugin));

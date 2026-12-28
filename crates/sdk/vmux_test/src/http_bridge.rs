@@ -1,8 +1,8 @@
 use bevy_ecs::prelude::{ChildOf, Entity};
 use vmux_ecs::UiSurface;
 use vmux_http::{
-    HeaderMap, HeaderName, HeaderValue, HttpCall, HttpReplyChannel, HttpRequest, HttpResponse,
-    HttpServerPlugin, Method, TokioRuntimePlugin, WebSession, WebSessionOutbox, WebSessionPlugin,
+    Call, HeaderMap, HeaderName, HeaderValue, HttpServerPlugin, Method, ReplyChannel, Request,
+    Response, TokioRuntimePlugin, WebSession, WebSessionOutbox, WebSessionPlugin,
 };
 
 use crate::TestApp;
@@ -14,7 +14,7 @@ pub struct TestHttpBridge {
 }
 
 impl TestHttpBridge {
-    fn request(method: Method, uri: &str, token: Option<&str>, body: Vec<u8>) -> HttpCall {
+    fn request(method: Method, uri: &str, token: Option<&str>, body: Vec<u8>) -> Call {
         let mut headers = HeaderMap::new();
         headers.insert(
             http::header::HOST,
@@ -24,7 +24,7 @@ impl TestHttpBridge {
             let value = HeaderValue::from_str(token).expect("valid token header");
             headers.insert(HeaderName::from_static("x-vmux-token"), value);
         }
-        HttpCall(HttpRequest {
+        Call(Request {
             method,
             uri: uri.parse().expect("valid uri"),
             headers,
@@ -71,7 +71,7 @@ impl TestHttpApp<'_> {
         uri: &str,
         token: Option<&str>,
         body: Vec<u8>,
-    ) -> HttpResponse {
+    ) -> Response {
         self.send_inner(None, method, uri, token, body)
     }
 
@@ -82,7 +82,7 @@ impl TestHttpApp<'_> {
         uri: &str,
         token: Option<&str>,
         body: Vec<u8>,
-    ) -> HttpResponse {
+    ) -> Response {
         self.send_inner(Some(bridge.bridge), method, uri, token, body)
     }
 
@@ -93,11 +93,11 @@ impl TestHttpApp<'_> {
         uri: &str,
         token: Option<&str>,
         body: Vec<u8>,
-    ) -> HttpResponse {
-        let HttpReplyChannel {
+    ) -> Response {
+        let ReplyChannel {
             responder,
             receiver: mut rx,
-        } = HttpReplyChannel::default();
+        } = ReplyChannel::default();
         let request = TestHttpBridge::request(method, uri, token, body);
         let mut entity = self.0.app.world_mut().spawn((request, responder));
         if let Some(parent) = bridge {
@@ -118,7 +118,7 @@ impl TestHttpApp<'_> {
         bridge: &TestHttpBridge,
         id: &str,
         payload: serde_json::Value,
-    ) -> HttpResponse {
+    ) -> Response {
         let body = serde_json::to_vec(&serde_json::json!({ "id": id, "payload": payload }))
             .expect("encode event json");
         self.send_to(

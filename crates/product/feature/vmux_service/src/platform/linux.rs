@@ -4,7 +4,7 @@ use std::io;
 #[cfg(target_os = "linux")]
 use vmux_job::process::Reaper;
 #[cfg(all(target_os = "linux", test))]
-use vmux_process::ProcessSignal;
+use vmux_process::Signal;
 #[cfg(target_os = "linux")]
 use vmux_profile::{ServicePaths, SessionEnvironment};
 
@@ -194,7 +194,7 @@ impl From<u32> for TestProcessIdentity {
 #[cfg(all(target_os = "linux", test))]
 impl From<(u32, &Option<String>)> for TestProcessAlive {
     fn from((pid, identity): (u32, &Option<String>)) -> Self {
-        if !ProcessSignal::is_alive(pid) {
+        if !Signal::is_alive(pid) {
             return Self(false);
         }
         let stat = test_proc::ProcStat(pid);

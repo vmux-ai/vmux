@@ -44,7 +44,7 @@ fn handle_launches(mut launches: MessageReader<LaunchServer>) {
 
 | Feature | Default | Description |
 | --- | --- | --- |
-| `runtime` | No | Enables `LspRuntimePlugin`, process spawning, tool/artifact installers, catalog registry, and `LspEnvConfig` |
+| `runtime` | No | Enables `LspRuntimePlugin`, process spawning, tool/artifact installers, catalog registry, and `EnvConfig` |
 
 When consuming through [`vmux_sdk`](https://crates.io/crates/vmux_sdk), enable the `lsp` feature flag (`vmux_sdk::lsp`).
 

@@ -41,7 +41,7 @@ fn watch_phase(engines: Query<(&Phase, Option<&Failure>), With<Engine>>) {
 
 - **Plugin & standalone runner**: `EnginePlugin`, `NativeVm` (`new`, `run`).
 - **Components**: `Engine`, `Phase::{Created, NetworkStarting, DockerStarting, Ready, Stopping, Stopped, Failed}`, `Failure`, `Settings` (`new`, `load`).
-- **Resources & environment**: `VmEnvConfig`, `SettingsPaths`, `SettingsIo`.
+- **Resources & environment**: `EnvConfig`, `SettingsPaths`, `SettingsIo`.
 - **Clients & container types**: `EngineClient`, `Owner`, `Status`, `DockerClient`, `Container`, `DockerCondition`, `DockerDependency`, `DockerPort`, `Executable`, `NetworkProxy`, `ParentWatch`.
 
 ## Documentation
