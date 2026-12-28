@@ -25,7 +25,7 @@ pub use components::diff_view::{
 #[cfg(feature = "dioxus")]
 pub use components::empty_state::{EmptyState, SkeletonRows};
 #[cfg(feature = "dioxus")]
-pub use components::error_boundary::{ErrorBoundaryCard, PaneErrorBoundary};
+pub use components::error_boundary::{ErrorBoundary, ErrorBoundaryCard, PaneErrorBoundary};
 #[cfg(feature = "dioxus")]
 pub use components::form_field::{
     FieldDescription, FieldError, FieldLabel, FieldLayout, FormActions, FormField, FormFooter,
