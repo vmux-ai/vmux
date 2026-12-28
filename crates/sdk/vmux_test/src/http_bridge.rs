@@ -5,15 +5,15 @@ use vmux_http::{
     Response, TokioRuntimePlugin, WebSession, WebSessionOutbox, WebSessionPlugin,
 };
 
-use crate::TestApp;
+use crate::App;
 
-pub struct TestHttpBridge {
+pub struct HttpBridge {
     pub bridge: Entity,
     pub page: Entity,
     pub token: String,
 }
 
-impl TestHttpBridge {
+impl HttpBridge {
     fn request(method: Method, uri: &str, token: Option<&str>, body: Vec<u8>) -> Call {
         let mut headers = HeaderMap::new();
         headers.insert(
@@ -34,14 +34,14 @@ impl TestHttpBridge {
     }
 }
 
-pub struct TestHttpApp<'a>(pub &'a mut TestApp);
+pub struct HttpApp<'a>(pub &'a mut App);
 
-impl TestHttpApp<'_> {
+impl HttpApp<'_> {
     pub fn mount_bridge(
         &mut self,
         url: &'static str,
         permissions: &'static [&'static str],
-    ) -> TestHttpBridge {
+    ) -> HttpBridge {
         if !self.0.app.is_plugin_added::<TokioRuntimePlugin>() {
             self.0.app.add_plugins(TokioRuntimePlugin::default());
         }
@@ -58,7 +58,7 @@ impl TestHttpApp<'_> {
         let token = session.token.clone();
         let bridge = world.spawn((session, WebSessionOutbox::default())).id();
         self.0.app.update();
-        TestHttpBridge {
+        HttpBridge {
             bridge,
             page,
             token,
@@ -77,7 +77,7 @@ impl TestHttpApp<'_> {
 
     pub fn send_to(
         &mut self,
-        bridge: &TestHttpBridge,
+        bridge: &HttpBridge,
         method: Method,
         uri: &str,
         token: Option<&str>,
@@ -98,7 +98,7 @@ impl TestHttpApp<'_> {
             responder,
             receiver: mut rx,
         } = ReplyChannel::default();
-        let request = TestHttpBridge::request(method, uri, token, body);
+        let request = HttpBridge::request(method, uri, token, body);
         let mut entity = self.0.app.world_mut().spawn((request, responder));
         if let Some(parent) = bridge {
             entity.insert(ChildOf(parent));
@@ -107,7 +107,7 @@ impl TestHttpApp<'_> {
         rx.try_recv().expect("bridge must answer request")
     }
 
-    pub fn poll_json(&mut self, bridge: &TestHttpBridge, since: u64) -> serde_json::Value {
+    pub fn poll_json(&mut self, bridge: &HttpBridge, since: u64) -> serde_json::Value {
         let uri = format!("/__vmux/ui/poll?since={since}");
         let response = self.send_to(bridge, Method::GET, &uri, Some(&bridge.token), Vec::new());
         serde_json::from_slice(response.body()).expect("valid poll json")
@@ -115,7 +115,7 @@ impl TestHttpApp<'_> {
 
     pub fn post_event_json(
         &mut self,
-        bridge: &TestHttpBridge,
+        bridge: &HttpBridge,
         id: &str,
         payload: serde_json::Value,
     ) -> Response {
@@ -134,7 +134,7 @@ impl TestHttpApp<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bevy_app::{App, Plugin};
+    use bevy_app::{App as BevyApp, Plugin};
     use bevy_ecs::prelude::{On, ResMut, Resource};
     use vmux_api::BinEvent;
     use vmux_ecs::{UiEvent, UiPlugin, UiStateWriter};
@@ -156,7 +156,7 @@ mod tests {
     struct HttpCounterPlugin;
 
     impl Plugin for HttpCounterPlugin {
-        fn build(&self, app: &mut App) {
+        fn build(&self, app: &mut BevyApp) {
             app.init_resource::<Total>()
                 .add_plugins(UiPlugin::<HttpCounterState, HttpBumpEvent>::default())
                 .add_observer(on_bump);
@@ -174,8 +174,8 @@ mod tests {
 
     #[test]
     fn test_http_app_round_trips_json_events_and_poll_frames() {
-        let mut harness = TestApp::new(1_000).with_plugin(HttpCounterPlugin);
-        let mut http = TestHttpApp(&mut harness);
+        let mut harness = App::new(1_000).with_plugin(HttpCounterPlugin);
+        let mut http = HttpApp(&mut harness);
         let bridge = http.mount_bridge(
             "http://127.0.0.1:3030/",
             &[HttpCounterState::PERMISSION, HttpBumpEvent::PERMISSION],

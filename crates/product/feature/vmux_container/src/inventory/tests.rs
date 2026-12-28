@@ -4,7 +4,7 @@ use std::task::{Poll, Waker};
 use super::*;
 use bevy_ecs::system::RunSystemOnce;
 use vmux_store::{DocumentStoreError, DocumentStorePhase, DocumentStoreState};
-use vmux_test::{TestDriver, TestJobWake, TestTempDir};
+use vmux_test::{Driver, JobWake, TempDir};
 use vmux_vm::{Phase, Status};
 
 fn doc_state(world: &World) -> &DocumentStoreState<CachedInventoryDocument> {
@@ -17,7 +17,7 @@ fn doc_state(world: &World) -> &DocumentStoreState<CachedInventoryDocument> {
 #[test]
 fn offline_host_restores_saved_containers_and_fresh_inventory_replaces_the_cache() {
     IoTaskPool::get_or_init(|| bevy_tasks::TaskPoolBuilder::new().num_threads(2).build());
-    let directory = TestTempDir::new("vmux-container-inv-offline").unwrap();
+    let directory = TempDir::new("vmux-container-inv-offline").unwrap();
     let settings = Settings::new(directory.path(), "/fixtures/shared");
     let cache_path = PathBuf::from(InventoryCachePath(&settings));
     std::fs::write(&cache_path, r#"{"version":1,"containers":[{"id":"aaaaaaaaaaaa","name":"account","image":"account:dev","state":"exited","status":"","project":"vmux-cloud","service":"account","dependencies":[],"ports":[]}]}"#).unwrap();
@@ -39,7 +39,7 @@ fn offline_host_restores_saved_containers_and_fresh_inventory_replaces_the_cache
             }),
         ))
         .id();
-    TestDriver(&mut app)
+    Driver(&mut app)
         .drive_until(Duration::from_secs(3), |world| {
             world
                 .get::<Inventory>(engine)
@@ -71,7 +71,7 @@ fn offline_host_restores_saved_containers_and_fresh_inventory_replaces_the_cache
             task: IoTaskPool::get().spawn(async { Ok(Vec::new()) }),
         },
     ));
-    TestDriver(&mut app)
+    Driver(&mut app)
         .drive_until(Duration::from_secs(3), |world| {
             let store = doc_state(world);
             world.get::<SnapshotTask>(engine).is_none()
@@ -93,7 +93,7 @@ fn offline_host_restores_saved_containers_and_fresh_inventory_replaces_the_cache
 #[test]
 fn cache_save_ignores_only_relative_uptime_and_refuses_unknown_versions() {
     IoTaskPool::get_or_init(|| bevy_tasks::TaskPoolBuilder::new().num_threads(2).build());
-    let directory = TestTempDir::new("vmux-container-inv-cache").unwrap();
+    let directory = TempDir::new("vmux-container-inv-cache").unwrap();
     let settings = Settings::new(directory.path(), "/fixtures/shared");
     let cache_path = PathBuf::from(InventoryCachePath(&settings));
     let mut container = DockerContainer {
@@ -126,7 +126,7 @@ fn cache_save_ignores_only_relative_uptime_and_refuses_unknown_versions() {
             }),
         ))
         .id();
-    TestDriver(&mut app)
+    Driver(&mut app)
         .drive_until(Duration::from_secs(3), |world| {
             doc_state(world).phase == DocumentStorePhase::Ready
         })
@@ -137,7 +137,7 @@ fn cache_save_ignores_only_relative_uptime_and_refuses_unknown_versions() {
         revision: Revision(1),
         task: IoTaskPool::get().spawn(async move { Ok(vec![first]) }),
     });
-    TestDriver(&mut app)
+    Driver(&mut app)
         .drive_until(Duration::from_secs(3), |world| {
             let store = doc_state(world);
             world.get::<SnapshotTask>(engine).is_none()
@@ -155,7 +155,7 @@ fn cache_save_ignores_only_relative_uptime_and_refuses_unknown_versions() {
         revision: Revision(1),
         task: IoTaskPool::get().spawn(async move { Ok(vec![second]) }),
     });
-    TestDriver(&mut app)
+    Driver(&mut app)
         .drive_until(Duration::from_secs(3), |world| {
             world.get::<SnapshotTask>(engine).is_none()
         })
@@ -173,7 +173,7 @@ fn cache_save_ignores_only_relative_uptime_and_refuses_unknown_versions() {
         revision: Revision(1),
         task: IoTaskPool::get().spawn(async move { Ok(vec![third]) }),
     });
-    TestDriver(&mut app)
+    Driver(&mut app)
         .drive_until(Duration::from_secs(3), |world| {
             let store = doc_state(world);
             world.get::<SnapshotTask>(engine).is_none()
@@ -202,7 +202,7 @@ fn cache_save_ignores_only_relative_uptime_and_refuses_unknown_versions() {
             failure: None,
         }),
     ));
-    TestDriver(&mut bad_app)
+    Driver(&mut bad_app)
         .drive_until(Duration::from_secs(3), |world| {
             doc_state(world).phase == DocumentStorePhase::Failed
         })
@@ -325,7 +325,7 @@ fn a_snapshot_started_before_completion_cannot_replace_current_entries() {
             ChildOf(engine),
         ))
         .id();
-    TestDriver(&mut app)
+    Driver(&mut app)
         .drive_until(Duration::from_secs(2), |world| {
             world.get::<SnapshotTask>(engine).is_none()
         })
@@ -339,7 +339,7 @@ fn a_snapshot_started_before_completion_cannot_replace_current_entries() {
         revision: Revision(1),
         task: IoTaskPool::get().spawn(async { Ok(Vec::new()) }),
     });
-    TestDriver(&mut app)
+    Driver(&mut app)
         .drive_until(Duration::from_secs(2), |world| {
             world.get::<SnapshotTask>(engine).is_none()
         })
@@ -354,7 +354,7 @@ fn a_snapshot_started_before_completion_cannot_replace_current_entries() {
 #[test]
 fn poll_registers_job_wake_on_pending_snapshot_task() {
     IoTaskPool::get_or_init(|| bevy_tasks::TaskPoolBuilder::new().num_threads(2).build());
-    let (wake, wakes) = TestJobWake::channel(8);
+    let (wake, wakes) = JobWake::channel(8);
     let mut app = App::new();
     app.add_plugins((vmux_ecs::time::TimePlugin, InventoryPlugin))
         .insert_resource(wake);

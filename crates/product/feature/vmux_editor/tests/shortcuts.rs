@@ -204,7 +204,7 @@ fn editor_shortcuts_respect_live_rebinding_overrides() {
 
 #[test]
 fn editor_commands_dispatch_canonical_document_and_fold_mutations() {
-    let dir = vmux_test::TestTempDir::new("vmux-editor-shortcuts").expect("tempdir");
+    let dir = vmux_test::TempDir::new("vmux-editor-shortcuts").expect("tempdir");
     let path = dir.path().join("sample.rs");
     std::fs::write(&path, "fn main() {\n    let x = 1;\n}\n").unwrap();
 

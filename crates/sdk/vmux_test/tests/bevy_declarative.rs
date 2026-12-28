@@ -4,7 +4,7 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::relationship::RelatedSpawner;
 use bevy_ecs::template::{EntityTemplate, OptionTemplate, VecTemplate};
 use bevy_ecs::world::DeferredWorld;
-use vmux_test::TestApp;
+use vmux_test::App as TestApp;
 
 #[derive(Component, Clone, Debug, PartialEq, Eq)]
 struct Tag(&'static str);

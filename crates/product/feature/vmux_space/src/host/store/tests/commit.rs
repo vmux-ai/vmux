@@ -16,7 +16,7 @@ use vmux_ecs::time::Clock;
 use vmux_ecs::{OperationBundle, OperationState};
 use vmux_profile::{Profile, ProfileDirectories};
 use vmux_store::State;
-use vmux_test::{TestDriver, TestTempDir};
+use vmux_test::{Driver, TempDir};
 
 use super::super::persistence::{OrphanWrite, WriteCompleted};
 use super::super::*;
@@ -72,16 +72,16 @@ struct CommitFixture {
     requester: Entity,
     value: Entity,
     path: PathBuf,
-    _directory: TestTempDir,
+    _directory: TempDir,
 }
 
 impl CommitFixture {
     fn new() -> Self {
-        let directory = TestTempDir::new("vmux-space-commit").unwrap();
+        let directory = TempDir::new("vmux-space-commit").unwrap();
         let profile = Profile::named("workspace-commit-fixture");
         let paths = Paths::at(profile.clone(), directory.path().to_path_buf());
         let mut app = App::new();
-        let clock = TestDriver(&mut app).init_harness(1_700_000_000_000);
+        let clock = Driver(&mut app).init_harness(1_700_000_000_000);
         app.add_plugins((
             (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
             AssetPlugin::default(),

@@ -18,13 +18,13 @@ impl RemoteExposure {
 
 #[cfg(test)]
 mod tests {
-    use vmux_test::TestTempDir;
+    use vmux_test::TempDir;
 
     use super::*;
 
     #[test]
     fn reads_exposure_marker() {
-        let directory = TestTempDir::new("vmux-svc-exposure").unwrap();
+        let directory = TempDir::new("vmux-svc-exposure").unwrap();
         let path = directory.join("remote-state");
         assert!(!RemoteExposure::read(&path).0);
         directory.write_file("remote-state", b"disabled\n").unwrap();

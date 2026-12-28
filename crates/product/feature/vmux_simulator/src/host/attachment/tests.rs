@@ -3,18 +3,18 @@ use bevy_tasks::TaskPoolBuilder;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::time::{Duration, Instant};
-use vmux_test::{TestDriver, TestTempDir};
+use vmux_test::{Driver, TempDir};
 
 struct Fixture {
     app: App,
-    directory: TestTempDir,
+    directory: TempDir,
 }
 
 #[cfg(test)]
 impl Fixture {
     fn new(booted: &str, available: &str, block_boot: bool, boot_exit: u8) -> Self {
         IoTaskPool::get_or_init(|| TaskPoolBuilder::new().num_threads(4).build());
-        let directory = TestTempDir::new("vmux-sim-attachment").unwrap();
+        let directory = TempDir::new("vmux-sim-attachment").unwrap();
         directory.write_file("actions", "").unwrap();
         directory.write_file("booted.json", booted).unwrap();
         directory.write_file("available.json", available).unwrap();
@@ -96,7 +96,7 @@ exit 1
     }
 
     fn wait(&mut self, ready: impl FnMut(&World) -> bool) {
-        TestDriver(&mut self.app)
+        Driver(&mut self.app)
             .drive_until(Duration::from_secs(5), ready)
             .expect("attachment did not reach the expected observable state");
     }
@@ -236,7 +236,7 @@ done
             std::thread::sleep(Duration::from_millis(5));
         }
         self.directory.write_file("release-pixels", "").unwrap();
-        TestDriver(&mut app)
+        Driver(&mut app)
             .drive_until(Duration::from_secs(15), |world| {
                 world.get::<Pixels>(first).is_some() && world.get::<Pixels>(second).is_some()
             })
@@ -372,7 +372,7 @@ fn replacing_a_route_retains_accepted_io_until_drain_and_rejects_its_result() {
         .get_mut::<PageMetadata>(page)
         .unwrap()
         .url = "vmux://simulator/ios/10.0".to_owned();
-    TestDriver(&mut fixture.app).update_n(3);
+    Driver(&mut fixture.app).update_n(3);
     assert_eq!(fixture.operation(page), old);
     assert_eq!(
         fixture.app.world().get::<OperationState>(old),

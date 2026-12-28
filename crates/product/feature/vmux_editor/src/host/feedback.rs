@@ -92,14 +92,14 @@ fn expire_edit_failure(
 
 #[cfg(test)]
 mod tests {
-    use vmux_test::TestDriver;
+    use vmux_test::Driver;
 
     use super::*;
 
     #[test]
     fn reactive_deadlines_expire_edit_failure() {
         let mut app = App::new();
-        TestDriver(&mut app).init_harness(1_000);
+        Driver(&mut app).init_harness(1_000);
         app.add_plugins((
             bevy_app::TaskPoolPlugin::default(),
             bevy_time::TimePlugin,
@@ -116,7 +116,7 @@ mod tests {
                 .is_some()
         );
 
-        TestDriver(&mut app).advance(NOTICE_DURATION);
+        Driver(&mut app).advance(NOTICE_DURATION);
         assert!(app.world().get::<EditFailureTimer>(target).is_none());
         assert!(
             app.world()

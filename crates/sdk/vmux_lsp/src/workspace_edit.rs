@@ -140,7 +140,7 @@ mod tests {
 
     #[test]
     fn legacy_changes_map_is_understood() {
-        let root = vmux_test::TestTempDir::new("vmux-ed-host-lsp-workspace-edit").unwrap();
+        let root = vmux_test::TempDir::new("vmux-ed-host-lsp-workspace-edit").unwrap();
         let canonical_root = root.path().canonicalize().unwrap();
         let a = canonical_root.join("a.rs");
         let b = canonical_root.join("b.rs");
@@ -169,7 +169,7 @@ mod tests {
 
     #[test]
     fn document_changes_carry_the_version() {
-        let root = vmux_test::TestTempDir::new("vmux-ed-host-lsp-workspace-edit").unwrap();
+        let root = vmux_test::TempDir::new("vmux-ed-host-lsp-workspace-edit").unwrap();
         let plan = WorkspaceEditPlan::within(
             root.path(),
             &lsp_types::WorkspaceEdit {
@@ -185,7 +185,7 @@ mod tests {
 
     #[test]
     fn document_changes_supersede_the_changes_map() {
-        let root = vmux_test::TestTempDir::new("vmux-ed-host-lsp-workspace-edit").unwrap();
+        let root = vmux_test::TempDir::new("vmux-ed-host-lsp-workspace-edit").unwrap();
         let canonical_root = root.path().canonicalize().unwrap();
         let legacy = canonical_root.join("legacy.rs");
         let modern = canonical_root.join("modern.rs");
@@ -213,7 +213,7 @@ mod tests {
 
     #[test]
     fn a_rename_operation_is_refused_whole() {
-        let root = vmux_test::TestTempDir::new("vmux-ed-host-lsp-workspace-edit").unwrap();
+        let root = vmux_test::TempDir::new("vmux-ed-host-lsp-workspace-edit").unwrap();
         let rename = lsp_types::DocumentChangeOperation::Op(lsp_types::ResourceOp::Rename(
             lsp_types::RenameFile {
                 old_uri: WorkspaceEditPlan::uri(&root.path().join("a.rs")),
@@ -242,7 +242,7 @@ mod tests {
 
     #[test]
     fn annotated_edits_are_unwrapped() {
-        let root = vmux_test::TestTempDir::new("vmux-ed-host-lsp-workspace-edit").unwrap();
+        let root = vmux_test::TempDir::new("vmux-ed-host-lsp-workspace-edit").unwrap();
         let annotated = lsp_types::OneOf::Right(lsp_types::AnnotatedTextEdit {
             text_edit: WorkspaceEditPlan::edit("annotated"),
             annotation_id: "a1".to_string(),
@@ -262,8 +262,8 @@ mod tests {
 
     #[test]
     fn document_outside_server_root_is_refused() {
-        let root = vmux_test::TestTempDir::new("vmux-ed-host-lsp-workspace-edit").unwrap();
-        let outside = vmux_test::TestTempDir::new("vmux-ed-host-lsp-workspace-edit").unwrap();
+        let root = vmux_test::TempDir::new("vmux-ed-host-lsp-workspace-edit").unwrap();
+        let outside = vmux_test::TempDir::new("vmux-ed-host-lsp-workspace-edit").unwrap();
         let refusal = WorkspaceEditPlan::within(
             root.path(),
             &lsp_types::WorkspaceEdit {

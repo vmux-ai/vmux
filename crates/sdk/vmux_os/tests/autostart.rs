@@ -13,17 +13,17 @@ use vmux_os::autostart::{
     QueryAutostartRequest, SecondInstanceArgsReceived, WindowsRunEntry,
 };
 use vmux_test::{
-    MessageRecorder, MessageRecorderPlugin, ScheduleAmbiguityPlugin, TempDirEnvironment,
-    TempDirPlugin, TestApp,
+    App, MessageRecorder, MessageRecorderPlugin, ScheduleAmbiguityPlugin, TempDirEnvironment,
+    TempDirPlugin,
 };
 
 struct AutostartFixture {
-    app: TestApp,
+    app: App,
 }
 
 impl AutostartFixture {
     fn memory(memory_state: AutostartState) -> Self {
-        let mut app = TestApp::default().with_plugin(ScheduleAmbiguityPlugin::IGNORE);
+        let mut app = App::default().with_plugin(ScheduleAmbiguityPlugin::IGNORE);
         app.world_mut().spawn(sample_config());
         app.add_plugins(AutostartPlugin)
             .insert_resource(AutostartBackend {
@@ -36,7 +36,7 @@ impl AutostartFixture {
     }
 
     fn directory() -> Self {
-        let mut app = TestApp::default().with_plugins((
+        let mut app = App::default().with_plugins((
             ScheduleAmbiguityPlugin::IGNORE,
             TempDirPlugin::new("vmux-autostart"),
         ));
@@ -57,7 +57,7 @@ impl AutostartFixture {
 
     #[cfg(any(target_os = "macos", target_os = "linux"))]
     fn native_isolated() -> Self {
-        let mut app = TestApp::default().with_plugins((
+        let mut app = App::default().with_plugins((
             ScheduleAmbiguityPlugin::IGNORE,
             TempDirPlugin::new("vmux-autostart-native"),
         ));
@@ -361,7 +361,7 @@ fn windows_run_entry_formats_registry_spec_and_quotes_arguments() {
 
 #[test]
 fn second_instance_args_received_dispatches_through_bevy_messages() {
-    let mut app = TestApp::default().with_plugins((
+    let mut app = App::default().with_plugins((
         ScheduleAmbiguityPlugin::IGNORE,
         AutostartPlugin,
         MessageRecorderPlugin::<SecondInstanceArgsReceived>::default(),

@@ -460,11 +460,11 @@ mod tests {
     };
     use vmux_api::protocol::AgentRequestId;
     use vmux_contract::agent::{AgentReply, CommandOrigin};
-    use vmux_test::{TestDriver, TestTempDir};
+    use vmux_test::{Driver, TempDir};
 
     #[test]
     fn read_knowledge_handles_empty_note_without_panicking() {
-        let temp = TestTempDir::new("vmux-knowledge-agent").unwrap();
+        let temp = TempDir::new("vmux-knowledge-agent").unwrap();
         let root = temp.path().to_path_buf();
         let mut app = App::new();
         app.add_plugins((
@@ -516,7 +516,7 @@ mod tests {
             });
         app.update();
 
-        let responses = TestDriver(&mut app).drain_messages::<AgentCommandResponse>();
+        let responses = Driver(&mut app).drain_messages::<AgentCommandResponse>();
         assert_eq!(responses.len(), 2);
         assert!(matches!(
             &responses[0].result,

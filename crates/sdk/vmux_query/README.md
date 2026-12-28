@@ -9,7 +9,7 @@ Part of [`vmux_sdk`](https://crates.io/crates/vmux_sdk) (`MIT OR Apache-2.0`). F
 ```rust
 use bevy_app::{App, Startup, Update};
 use bevy_ecs::prelude::Commands;
-use vmux_query::{QueryClient, QueryPlugin, QuerySubscription};
+use vmux_query::{Client, QueryPlugin, Subscription};
 
 struct CrateInfo;
 
@@ -27,12 +27,12 @@ fn main() {
 }
 
 fn subscribe(mut commands: Commands) {
-    commands.spawn(QuerySubscription::<CrateInfo, _>::from(
+    commands.spawn(Subscription::<CrateInfo, _>::from(
         "vmux_query".to_string(),
     ));
 }
 
-fn read_snapshot(client: QueryClient<CrateInfo, String, String>) {
+fn read_snapshot(client: Client<CrateInfo, String, String>) {
     if let Some((phase, snapshot)) = client.snapshot(&"vmux_query".to_string()) {
         let _ = (phase, &snapshot.data, snapshot.revision);
     }
@@ -51,9 +51,9 @@ When consuming through [`vmux_sdk`](https://crates.io/crates/vmux_sdk), enable t
 
 - **Plugins**: `QueryRuntimePlugin`, `QueryPlugin<Q, K, V, E>`, `InfiniteQueryPlugin`, `MutationPlugin`, `QueryCachePlugin`.
 - **System sets**: `QuerySet`.
-- **Components**: `QueryKey`, `QuerySnapshot`, `QueryPhase`, `QueryPolicy`, `QueryTags`, `QuerySubscription`, `QuerySubscriptionManaged`, `QueryInFlight`, `QueryRetryAt`, `QueryGcDeadline`, `InfiniteQuerySubscription`, `InfinitePages`, `MutationRecord`, `MutationPhase`.
-- **Messages**: `QueryFetchRequest`, `QueryCancelRequest`, `QueryInvalidate`, `QueryInvalidateTag`, `FetchNextPage`, `FetchPreviousPage`, `InfiniteFetchRequest`, `InfiniteCancelRequest`, `InfiniteInvalidate`, `MutationRequest`, `MutationCompleted`, `MutationFailed`.
-- **SystemParams**: `QueryClient`, `InfiniteQueryClient`, `QueryCacheClient`.
+- **Components**: `Key`, `Snapshot`, `Phase`, `Policy`, `Tags`, `Subscription`, `SubscriptionManaged`, `InFlight`, `RetryAt`, `GcDeadline`, `InfiniteQuerySubscription`, `InfinitePages`, `MutationRecord`, `MutationPhase`.
+- **Messages**: `FetchRequest`, `CancelRequest`, `Invalidate`, `InvalidateTag`, `FetchNextPage`, `FetchPreviousPage`, `InfiniteFetchRequest`, `InfiniteCancelRequest`, `InfiniteInvalidate`, `MutationRequest`, `MutationCompleted`, `MutationFailed`.
+- **SystemParams**: `Client`, `InfiniteQueryClient`, `CacheClient`.
 
 ## Documentation
 

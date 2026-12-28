@@ -345,7 +345,7 @@ mod tests {
         other.publish(&mut app, McpServerStatus::Available, None);
         chat.publish(&mut app, McpServerStatus::Available, None);
         chat.select(&mut app);
-        let pages = vmux_test::TestDriver(&mut app).drain_messages::<PageOpenRequest>();
+        let pages = vmux_test::Driver(&mut app).drain_messages::<PageOpenRequest>();
         assert_eq!(pages.len(), 1);
         assert_eq!(pages[0].url, "vmux://tools/connectors/github/setup");
         chat.publish(

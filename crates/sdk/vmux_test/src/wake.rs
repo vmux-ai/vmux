@@ -1,23 +1,23 @@
 use std::sync::{Arc, mpsc};
 use std::task::{Wake, Waker};
 
-use vmux_ecs::JobWake;
+use vmux_ecs::JobWake as EcsJobWake;
 
-pub struct TestJobWake {
-    pub wake: JobWake,
+pub struct JobWake {
+    pub wake: EcsJobWake,
     pub receiver: mpsc::Receiver<()>,
 }
 
-impl TestJobWake {
+impl JobWake {
     pub fn with_capacity(capacity: usize) -> Self {
         let (sender, receiver) = mpsc::sync_channel(capacity.max(1));
         Self {
-            wake: JobWake(Waker::from(Arc::new(Notify(sender)))),
+            wake: EcsJobWake(Waker::from(Arc::new(Notify(sender)))),
             receiver,
         }
     }
 
-    pub fn channel(capacity: usize) -> (JobWake, mpsc::Receiver<()>) {
+    pub fn channel(capacity: usize) -> (EcsJobWake, mpsc::Receiver<()>) {
         let test = Self::with_capacity(capacity);
         (test.wake, test.receiver)
     }
@@ -43,7 +43,7 @@ mod tests {
 
     #[test]
     fn channel_wakes_and_bounds_without_blocking() {
-        let (wake, rx) = TestJobWake::channel(1);
+        let (wake, rx) = JobWake::channel(1);
         wake.0.wake_by_ref();
         wake.0.wake_by_ref();
         rx.recv_timeout(Duration::from_secs(1)).unwrap();

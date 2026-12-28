@@ -336,7 +336,7 @@ fn created(
 mod tests {
     use std::time::Duration;
 
-    use vmux_test::{TestDriver, TestTempDir};
+    use vmux_test::{Driver, TempDir};
 
     use super::*;
 
@@ -362,7 +362,7 @@ mod tests {
 
         fn settle(&mut self) -> Result<String, String> {
             let scope = self.scope;
-            TestDriver(&mut self.app)
+            Driver(&mut self.app)
                 .drive_until(Duration::from_secs(5), |world| {
                     world.get::<Context>(scope).is_some() || world.get::<Failure>(scope).is_some()
                 })
@@ -377,7 +377,7 @@ mod tests {
 
     #[test]
     fn first_run_and_restart_keep_the_same_durable_installation_subject() {
-        let directory = TestTempDir::new("vmux-account-id-first").unwrap();
+        let directory = TempDir::new("vmux-account-id-first").unwrap();
         let path = directory.join("flags/installation-id");
         let first = Fixture::new(&path).settle().unwrap();
         assert!(Uuid::parse_str(&first).is_ok());
@@ -387,7 +387,7 @@ mod tests {
 
     #[test]
     fn competing_writers_adopt_the_same_subject_without_overwriting_an_identity() {
-        let directory = TestTempDir::new("vmux-account-id-race").unwrap();
+        let directory = TempDir::new("vmux-account-id-race").unwrap();
         let path = directory.join("installation-id");
         let mut first = Fixture::new(&path);
         let mut second = Fixture::new(&path);
@@ -400,7 +400,7 @@ mod tests {
 
     #[test]
     fn a_corrupt_identity_preserves_its_bytes_and_never_publishes_context() {
-        let directory = TestTempDir::new("vmux-account-id-corrupt").unwrap();
+        let directory = TempDir::new("vmux-account-id-corrupt").unwrap();
         let path = directory
             .write_file("installation-id", "corrupt previous identity")
             .unwrap();

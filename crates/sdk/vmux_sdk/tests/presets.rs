@@ -331,5 +331,5 @@ fn mobile_preset_composes_mobile_plugins() {
 #[cfg(feature = "test")]
 #[test]
 fn test_module_exposes_test_app() {
-    let _ = type_name::<vmux_sdk::test::TestApp>();
+    let _ = type_name::<vmux_sdk::test::App>();
 }

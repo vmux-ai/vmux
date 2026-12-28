@@ -401,18 +401,18 @@ mod tests {
 
     use bevy_ecs::system::RunSystemOnce;
     use vmux_api::session::{AssistantBlock, Message};
-    use vmux_test::{TestDriver, TestTempDir};
+    use vmux_test::{Driver, TempDir};
 
     use super::*;
 
     struct HandoffFixture {
         app: App,
-        directory: TestTempDir,
+        directory: TempDir,
     }
 
     impl HandoffFixture {
         fn new() -> Self {
-            let directory = TestTempDir::new("vmux-acp-handoff").unwrap();
+            let directory = TempDir::new("vmux-acp-handoff").unwrap();
             let mut app = App::new();
             app.add_plugins((
                 (
@@ -461,7 +461,7 @@ mod tests {
                     sid: sid.into(),
                     acp_session_id: acp_session_id.into(),
                 });
-            TestDriver(&mut self.app)
+            Driver(&mut self.app)
                 .drive_until(Duration::from_secs(5), |world| {
                     world
                         .try_query_filtered::<Entity, With<SaveHandoff>>()
@@ -483,7 +483,7 @@ mod tests {
                     AcpSessionId(acp_session_id.into()),
                 ))
                 .id();
-            TestDriver(&mut self.app)
+            Driver(&mut self.app)
                 .drive_until(Duration::from_secs(5), |world| {
                     world
                         .try_query_filtered::<Entity, With<LoadHandoff>>()

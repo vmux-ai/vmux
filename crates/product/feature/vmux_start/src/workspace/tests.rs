@@ -7,7 +7,7 @@ use vmux_git::worktree;
 use vmux_git::worktree::{PreparedCheckout, SelectBranchCheckout};
 use vmux_store::Save;
 use vmux_store::snapshot::SaveEntity;
-use vmux_test::{TestCorePlugins, TestDriver, TestTempDir};
+use vmux_test::{Driver, TempDir, TestCorePlugins};
 
 #[derive(Resource, Default)]
 struct Published(CommandBarWorkspaceSelection);
@@ -25,14 +25,14 @@ struct Composers {
     tab: Entity,
     first: Entity,
     second: Entity,
-    original: TestTempDir,
-    other: TestTempDir,
+    original: TempDir,
+    other: TempDir,
 }
 
 impl Composers {
     fn new() -> Self {
-        let original = TestTempDir::new("vmux-start-orig").unwrap();
-        let other = TestTempDir::new("vmux-start-other").unwrap();
+        let original = TempDir::new("vmux-start-orig").unwrap();
+        let other = TempDir::new("vmux-start-other").unwrap();
         let mut app = App::new();
         app.world_mut().spawn((
             Name::new("Managed worktree root"),
@@ -123,7 +123,7 @@ impl Composers {
     }
 
     fn settle(&mut self, page: Entity) {
-        TestDriver(&mut self.app)
+        Driver(&mut self.app)
             .drive_until(Duration::from_secs(5), |world| {
                 world.get::<Selection>(page).is_none()
             })
@@ -131,7 +131,7 @@ impl Composers {
     }
 
     fn drain_git_init(&mut self, message: &str) {
-        TestDriver(&mut self.app)
+        Driver(&mut self.app)
             .drive_until(Duration::from_secs(5), |world| {
                 !world
                     .iter_entities()
@@ -315,7 +315,7 @@ fn a_pending_worktree_lease_suspends_the_launcher_io_task_until_ready() {
             managed_root: root.clone(),
             branch: "held".into(),
         });
-    TestDriver(&mut composers.app)
+    Driver(&mut composers.app)
         .drive_until(Duration::from_secs(5), |world| {
             world.get::<PreparedCheckout>(held).is_some()
         })
@@ -455,7 +455,7 @@ fn prewarmed_pages_bind_only_after_they_are_attached_to_a_tab() {
 fn folder_picked_refuses_stale_and_navigated_pages_without_mutating_workspace() {
     let mut composers = Composers::new();
     composers.app.update();
-    let uninitialized = TestTempDir::new("vmux-start-uninit").unwrap();
+    let uninitialized = TempDir::new("vmux-start-uninit").unwrap();
     composers
         .app
         .world_mut()
@@ -507,7 +507,7 @@ fn folder_picked_refuses_stale_and_navigated_pages_without_mutating_workspace() 
 fn confirmed_git_initialization_runs_asynchronously_and_selects_directory() {
     let mut composers = Composers::new();
     composers.app.update();
-    let target = TestTempDir::new("vmux-start-init-target").unwrap();
+    let target = TempDir::new("vmux-start-init-target").unwrap();
     composers
         .app
         .world_mut()
@@ -545,7 +545,7 @@ fn confirmed_git_initialization_runs_asynchronously_and_selects_directory() {
 fn superseded_git_initialization_drains_without_overwriting_newer_selection() {
     let mut composers = Composers::new();
     composers.app.update();
-    let stale = TestTempDir::new("vmux-start-stale").unwrap();
+    let stale = TempDir::new("vmux-start-stale").unwrap();
     let newer = composers.other.path().to_path_buf();
     composers
         .app

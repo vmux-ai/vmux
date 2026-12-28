@@ -2,9 +2,9 @@ use bevy_app::{App, Plugin, Update};
 use bevy_ecs::message::MessageReader;
 use bevy_ecs::prelude::{Component, IntoScheduleConfigs, Query};
 use vmux_test::{
-    DomAttr, DomAttrAssertion, DomClick, DomClickRequest, DomCount, DomError, DomExistsAssertion,
-    DomInteractionLog, DomMissingAssertion, DomPressKey, DomPressKeyRequest, DomSelection,
-    DomSnapshot, DomText, DomTextAssertion, DomTypeText, DomTypeTextRequest, DomWait, TestApp,
+    App as TestApp, DomAttr, DomAttrAssertion, DomClick, DomClickRequest, DomCount, DomError,
+    DomExistsAssertion, DomInteractionLog, DomMissingAssertion, DomPressKey, DomPressKeyRequest,
+    DomSelection, DomSnapshot, DomText, DomTextAssertion, DomTypeText, DomTypeTextRequest, DomWait,
     TestDomDriverPlugin,
 };
 

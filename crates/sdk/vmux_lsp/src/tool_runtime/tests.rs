@@ -84,7 +84,7 @@ fn npm_endpoint(
 
 struct Fixture {
     app: App,
-    directory: vmux_test::TestTempDir,
+    directory: vmux_test::TempDir,
     store: Store,
     source: Entity,
     provider: Entity,
@@ -95,7 +95,7 @@ struct Fixture {
 
 impl Fixture {
     fn new() -> Self {
-        let directory = vmux_test::TestTempDir::new("vmux-ed-lsp-tool").unwrap();
+        let directory = vmux_test::TempDir::new("vmux-ed-lsp-tool").unwrap();
         let program = directory
             .write_file(
                 "fixture-npm",

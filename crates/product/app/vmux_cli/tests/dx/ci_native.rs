@@ -4,13 +4,13 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
 struct Project {
-    directory: vmux_test::TestTempDir,
+    directory: vmux_test::TempDir,
     root: PathBuf,
 }
 
 impl Project {
     fn create() -> Self {
-        let directory = vmux_test::TestTempDir::new("vmux-cli-dx-ci-native").unwrap();
+        let directory = vmux_test::TempDir::new("vmux-cli-dx-ci-native").unwrap();
         let root = directory.path().join("checkout with spaces");
         std::fs::create_dir_all(&root).unwrap();
         let root = root.canonicalize().unwrap();

@@ -5,7 +5,7 @@ use vmux_contract::event::InstallPhase;
 use vmux_contract::session::{AgentId, RunState, Session, SessionId};
 use vmux_ecs::Cwd;
 use vmux_profile::{ActiveProfile, Paths, Profile, ProfileDirectories};
-use vmux_test::{TestDriver, TestTempDir};
+use vmux_test::{Driver, TempDir};
 use vmux_transport::ServiceConnected;
 
 #[test]
@@ -265,7 +265,7 @@ fn deliver_injects_resolved_profile_and_project_mcp_servers_into_spawn_request()
         }
     }
 
-    let dir = TestTempDir::new("vmux-acp-install").unwrap();
+    let dir = TempDir::new("vmux-acp-install").unwrap();
     let paths = Paths::at(Profile::named("test"), dir.join("data"));
     let repo = dir.join("repo");
     dir.create_dir("repo/.git").unwrap();
@@ -324,14 +324,14 @@ fn deliver_injects_resolved_profile_and_project_mcp_servers_into_spawn_request()
         ))
         .id();
 
-    TestDriver(&mut app)
+    Driver(&mut app)
         .drive_until(std::time::Duration::from_secs(5), |world| {
             world
                 .get_resource::<Messages<ServiceRequest>>()
                 .is_some_and(|messages| !messages.is_empty())
         })
         .expect("ACP deliver did not emit SpawnAcpAgent after MCP resolution");
-    let request = TestDriver(&mut app)
+    let request = Driver(&mut app)
         .drain_messages::<ServiceRequest>()
         .pop()
         .unwrap();

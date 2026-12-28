@@ -7,10 +7,10 @@ use bevy_app::{App, Plugin, Update};
 use bevy_ecs::message::{Message, MessageReader};
 use bevy_ecs::prelude::{Component, IntoScheduleConfigs, Res, ResMut, Resource};
 use vmux_test::{
-    MessageRecorder, MessageRecorderPlugin, PerfBudget, PerfBudgetKind, PerfBudgetPlugin,
-    PerfSample, PerfSampleHistory, PerfViolation, REPLAY_SCRIPT_VERSION, ReplayCompleted,
-    ReplayScript, ReplayScriptError, ReplayScriptRon, ReplayTracePlugin, TestApp, TraceClock,
-    TracePlayer, TraceRecorder, TraceStep,
+    App as TestApp, MessageRecorder, MessageRecorderPlugin, PerfBudget, PerfBudgetKind,
+    PerfBudgetPlugin, PerfSample, PerfSampleHistory, PerfViolation, REPLAY_SCRIPT_VERSION,
+    ReplayCompleted, ReplayScript, ReplayScriptError, ReplayScriptRon, ReplayTracePlugin,
+    TraceClock, TracePlayer, TraceRecorder, TraceStep,
 };
 use vmux_time::Clock;
 

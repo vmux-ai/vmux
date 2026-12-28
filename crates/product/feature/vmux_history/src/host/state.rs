@@ -1,7 +1,7 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_ecs::page::PageRoutePlugin;
-use vmux_query::{InfinitePages, InfiniteQuerySubscription, QueryPhase};
+use vmux_query::{InfinitePages, InfiniteQuerySubscription, Phase};
 
 use crate::event::HistoryEntry;
 use crate::state::HistoryUiState;
@@ -28,7 +28,7 @@ impl Plugin for StatePlugin {
     vmux_ecs::UiState<HistoryUiState>,
     InfiniteQuerySubscription<HistoryFeed, Option<String>>,
     InfinitePages<HistoryFeed, Vec<HistoryEntry>, usize>,
-    QueryPhase
+    Phase
 )]
 pub(super) struct HistoryPageState {
     pub(super) query: Option<String>,

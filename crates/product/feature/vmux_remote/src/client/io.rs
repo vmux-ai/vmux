@@ -223,7 +223,7 @@ mod tests {
 
     use bevy_app::{App, PreUpdate};
     use bevy_ecs::schedule::IntoScheduleConfigs;
-    use vmux_test::{TestDriver, TestJobWake};
+    use vmux_test::{Driver, JobWake as TestJobWake};
     use vmux_transport::{ClientCredential, DeviceId};
 
     use super::*;
@@ -253,7 +253,7 @@ mod tests {
             .world_mut()
             .spawn(OpenConnectionJob { credentials })
             .id();
-        TestDriver(&mut app)
+        Driver(&mut app)
             .drive_until(Duration::from_secs(5), |world| {
                 world.get::<OpenConnectionReceipt>(open_entity).is_some()
             })
@@ -268,7 +268,7 @@ mod tests {
 
         let _ = wakes.try_iter().count();
         let sessions_entity = app.world_mut().spawn(ReadSessionsJob { handle }).id();
-        TestDriver(&mut app)
+        Driver(&mut app)
             .drive_until(Duration::from_secs(5), |world| {
                 world.get::<ReadSessionsReceipt>(sessions_entity).is_some()
             })

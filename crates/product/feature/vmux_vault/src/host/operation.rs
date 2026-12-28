@@ -466,7 +466,7 @@ mod tests {
 
     use crate::state::VaultOperationKind;
     use crate::storage::GeneratedRecoveryKey;
-    use vmux_test::{TestDriver, TestJobWake, TestTempDir};
+    use vmux_test::{Driver, JobWake as TestJobWake, TempDir};
 
     use super::*;
 
@@ -627,7 +627,7 @@ mod tests {
     #[test]
     fn invalid_create_cloud_folder_completes_through_drain_outcomes_and_wakes() {
         let (wake, wakes) = TestJobWake::channel(8);
-        let root = TestTempDir::new("vmux-vault-op-folder").unwrap();
+        let root = TempDir::new("vmux-vault-op-folder").unwrap();
         let storage = crate::storage::VaultStorage {
             root: root.path().to_path_buf(),
             repository: root.join(".vmux-vault"),
@@ -730,7 +730,7 @@ mod tests {
             ))
             .id();
 
-        TestDriver(&mut app)
+        Driver(&mut app)
             .drive_until(std::time::Duration::from_secs(5), |world| {
                 world.get_entity(op).is_err()
             })

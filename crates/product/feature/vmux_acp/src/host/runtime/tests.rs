@@ -3,7 +3,7 @@ use bevy_ecs::system::RunSystemOnce;
 use vmux_api::protocol::AcpSessionConfigValue;
 use vmux_ecs::Cwd;
 use vmux_ecs::ProcessId;
-use vmux_test::{TestDriver, TestTempDir};
+use vmux_test::{Driver, TempDir};
 
 use super::*;
 
@@ -28,13 +28,13 @@ impl TestSession {
 struct DispatchFixture {
     app: App,
     session: Entity,
-    _directory: TestTempDir,
+    _directory: TempDir,
 }
 
 impl DispatchFixture {
     fn new(state: RunState) -> Self {
         let mut app = App::new();
-        let directory = TestTempDir::new("vmux-acp-dispatch").unwrap();
+        let directory = TempDir::new("vmux-acp-dispatch").unwrap();
         app.add_plugins((
             bevy_time::TimePlugin,
             vmux_feature::RegistryPlugin,
@@ -100,7 +100,7 @@ impl DispatchFixture {
     }
 
     fn requests(&mut self) -> Vec<ServiceRequest> {
-        TestDriver(&mut self.app).drain_messages::<ServiceRequest>()
+        Driver(&mut self.app).drain_messages::<ServiceRequest>()
     }
 }
 

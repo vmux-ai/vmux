@@ -35,11 +35,11 @@ mod tests {
     use std::time::Duration;
 
     use super::*;
-    use crate::TestApp;
+    use crate::App;
 
     #[test]
     fn fake_clock_plugin_overrides_clock_and_advances_deterministically() {
-        let mut harness = TestApp::default().with_plugin(FakeClockPlugin::at(42_000));
+        let mut harness = App::default().with_plugin(FakeClockPlugin::at(42_000));
         assert_eq!(harness.assert_resource::<Clock>().unix_millis(), 42_000);
         harness.advance(Duration::from_millis(250));
         assert_eq!(harness.assert_resource::<Clock>().unix_millis(), 42_250);

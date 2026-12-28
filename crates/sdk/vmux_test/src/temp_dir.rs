@@ -50,11 +50,11 @@ impl std::error::Error for TestDirError {
     }
 }
 
-pub struct TestTempDir {
+pub struct TempDir {
     guard: TempDirGuard,
 }
 
-impl TestTempDir {
+impl TempDir {
     pub fn new(prefix: &str) -> Result<Self, TestDirError> {
         let guard = TempDirGuard::try_from(prefix)?;
         Ok(Self { guard })
@@ -84,13 +84,13 @@ impl TestTempDir {
     }
 }
 
-impl AsRef<Path> for TestTempDir {
+impl AsRef<Path> for TempDir {
     fn as_ref(&self) -> &Path {
         self.path()
     }
 }
 
-impl Deref for TestTempDir {
+impl Deref for TempDir {
     type Target = Path;
 
     fn deref(&self) -> &Self::Target {
@@ -99,10 +99,10 @@ impl Deref for TestTempDir {
 }
 
 #[derive(Resource)]
-pub struct TempDirEnvironment(pub TestTempDir);
+pub struct TempDirEnvironment(pub TempDir);
 
 impl Deref for TempDirEnvironment {
-    type Target = TestTempDir;
+    type Target = TempDir;
 
     fn deref(&self) -> &Self::Target {
         &self.0
@@ -135,7 +135,7 @@ impl Default for TempDirPlugin {
 
 impl Plugin for TempDirPlugin {
     fn build(&self, app: &mut App) {
-        let dir = TestTempDir::new(&self.prefix).expect("create test temp directory");
+        let dir = TempDir::new(&self.prefix).expect("create test temp directory");
         app.insert_resource(TempDirEnvironment(dir));
     }
 
@@ -248,8 +248,8 @@ mod tests {
 
     #[test]
     fn temp_dir_creates_isolated_directories_and_cleans_up_on_drop() {
-        let first = TestTempDir::new("vmux test/a").expect("create first temp dir");
-        let second = TestTempDir::new("vmux test/a").expect("create second temp dir");
+        let first = TempDir::new("vmux test/a").expect("create first temp dir");
+        let second = TempDir::new("vmux test/a").expect("create second temp dir");
         assert_ne!(first.path(), second.path());
         assert!(first.path().is_dir());
         assert!(second.path().is_dir());
@@ -275,7 +275,7 @@ mod tests {
 
     #[test]
     fn temp_dir_uses_fallback_prefix_for_empty_label() {
-        let dir = TestTempDir::new("").expect("create temp dir with empty prefix");
+        let dir = TempDir::new("").expect("create temp dir with empty prefix");
         let name = dir
             .path()
             .file_name()
@@ -286,7 +286,7 @@ mod tests {
 
     #[test]
     fn temp_dir_plugin_ties_directory_lifetime_to_app() {
-        let harness = crate::TestApp::default().with_plugin(TempDirPlugin::new("vmux-plugin-dir"));
+        let harness = crate::App::default().with_plugin(TempDirPlugin::new("vmux-plugin-dir"));
         let path = harness
             .assert_resource::<TempDirEnvironment>()
             .path()

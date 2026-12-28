@@ -3,13 +3,13 @@ use std::path::PathBuf;
 use std::process::{Command, Output};
 
 struct ExampleWorkspace {
-    directory: vmux_test::TestTempDir,
+    directory: vmux_test::TempDir,
     root: PathBuf,
 }
 
 impl ExampleWorkspace {
     fn new() -> Self {
-        let directory = vmux_test::TestTempDir::new("vmux-cli-dx-example").unwrap();
+        let directory = vmux_test::TempDir::new("vmux-cli-dx-example").unwrap();
         let root = directory.path().join("workspace");
         std::fs::create_dir_all(root.join("crates/product/app/vmux_cli")).unwrap();
         std::fs::create_dir_all(root.join("examples")).unwrap();

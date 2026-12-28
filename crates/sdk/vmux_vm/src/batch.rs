@@ -326,13 +326,13 @@ impl From<(&Query<'_, '_, EntryView, With<Entry>>, Entity)> for NextCandidate {
 
 #[cfg(test)]
 mod tests {
-    use vmux_test::TestTempDir;
+    use vmux_test::TempDir;
 
     use super::*;
 
     #[test]
     fn cancelling_an_authorized_start_retires_its_effect_before_more_io() {
-        let directory = TestTempDir::new("vm").unwrap();
+        let directory = TempDir::new("vm").unwrap();
         let owner = Owner::new(directory.join("profile"));
         let mut app = App::new();
         app.add_plugins(BatchPlugin);
@@ -389,7 +389,7 @@ mod tests {
 
     #[test]
     fn a_cancelled_owner_refuses_inventory_io_before_creating_a_batch() {
-        let directory = TestTempDir::new("vm").unwrap();
+        let directory = TempDir::new("vm").unwrap();
         let owner = Owner::new(directory.join("profile"));
         owner.cancel();
         let error = Client::new(&directory.join("missing.sock"))

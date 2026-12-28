@@ -185,7 +185,7 @@ mod tests {
         ArchivedItems, RecentsList, RedoRequest, RestoreLatestArchived, ToastQueue,
         TriggerToastAction, UiEvent, UndoRequest, UndoToast,
     };
-    use vmux_test::TestTempDir;
+    use vmux_test::TempDir;
 
     use super::*;
     use crate::host::VaultWorkflow;
@@ -193,7 +193,7 @@ mod tests {
 
     #[test]
     fn delete_vault_file_supports_undo_redo_and_archive_restore() {
-        let dir = TestTempDir::new("vmux-vault-undo").unwrap();
+        let dir = TempDir::new("vmux-vault-undo").unwrap();
         let secret_path = dir
             .write_file("secrets/api.env", "TOKEN=top-secret\n")
             .unwrap();
@@ -315,7 +315,7 @@ mod tests {
 
     #[test]
     fn delete_vault_file_pushes_undo_toast_and_action_restores_file() {
-        let dir = TestTempDir::new("vmux-vault-undo-toast").unwrap();
+        let dir = TempDir::new("vmux-vault-undo-toast").unwrap();
         let secret_path = dir
             .write_file("secrets/db.env", "DATABASE_URL=postgres://local\n")
             .unwrap();

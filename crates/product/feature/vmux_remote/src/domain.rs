@@ -101,7 +101,7 @@ mod tests {
     use std::time::Duration;
     use vmux_flag::flag::{Configuration, Context, Source};
     use vmux_flag::{Generation, Receive, Tick};
-    use vmux_test::{TestDriver, TestTempDir};
+    use vmux_test::{Driver, TempDir};
 
     struct Fixture {
         app: App,
@@ -117,7 +117,7 @@ mod tests {
 
     #[test]
     fn consumers_close_admission_in_the_same_frame_as_the_accepted_off() {
-        let directory = TestTempDir::new("vmux-remote-domain").unwrap();
+        let directory = TempDir::new("vmux-remote-domain").unwrap();
         let mut fixture = Fixture::new(Some(&directory.join("flags.json")));
         fixture.wait_available();
         assert!(fixture.app.world().resource::<Observed>().0);
@@ -175,7 +175,7 @@ mod tests {
         }
 
         fn wait_available(&mut self) {
-            TestDriver(&mut self.app)
+            Driver(&mut self.app)
                 .drive_until(Duration::from_secs(5), |world| {
                     world.iter_entities().any(|entity| {
                         entity.contains::<Live>()
@@ -221,7 +221,7 @@ mod tests {
 
     #[test]
     fn independent_process_worlds_use_their_own_release_decision() {
-        let directory = TestTempDir::new("vmux-remote-worlds").unwrap();
+        let directory = TempDir::new("vmux-remote-worlds").unwrap();
         let mut desktop = Fixture::new(Some(&directory.join("desktop.json")));
         let mut daemon = Fixture::new(Some(&directory.join("daemon.json")));
         desktop.wait_available();
@@ -236,13 +236,13 @@ mod tests {
 
     #[test]
     fn retained_off_survives_restart_expiry_and_a_requested_enable_override() {
-        let directory = TestTempDir::new("vmux-remote-retained").unwrap();
+        let directory = TempDir::new("vmux-remote-retained").unwrap();
         let path = directory.join("daemon.json");
         {
             let mut fixture = Fixture::new(Some(&path));
             fixture.wait_available();
             fixture.receive(1, false);
-            TestDriver(&mut fixture.app)
+            Driver(&mut fixture.app)
                 .drive_until(Duration::from_secs(5), |world| {
                     let messages =
                         world.resource::<Messages<vmux_flag::cache::RetentionAccepted>>();
@@ -255,7 +255,7 @@ mod tests {
         }
         let mut restored = Fixture::new(Some(&path));
         restored.app.world_mut().write_message(Tick(1200));
-        TestDriver(&mut restored.app)
+        Driver(&mut restored.app)
             .drive_until(Duration::from_secs(5), |world| {
                 world.iter_entities().any(|entity| {
                     entity.contains::<Live>()
@@ -287,7 +287,7 @@ mod tests {
 
     #[test]
     fn inspection_of_another_environment_does_not_redirect_live() {
-        let directory = TestTempDir::new("vmux-remote-env").unwrap();
+        let directory = TempDir::new("vmux-remote-env").unwrap();
         let mut fixture = Fixture::new(Some(&directory.join("flags.json")));
         fixture.wait_available();
         let other = fixture

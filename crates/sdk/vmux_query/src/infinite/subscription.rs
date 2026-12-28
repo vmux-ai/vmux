@@ -7,7 +7,7 @@ use bevy_ecs::prelude::*;
 use vmux_ecs::Active;
 use vmux_time::Deadline;
 
-use crate::{QueryPhase, QueryRetryTimer, QuerySet, QuerySubscriptionManaged};
+use crate::{Phase, QueryRetryTimer, QuerySet, SubscriptionManaged};
 
 use super::types::{
     InfiniteFetchRequest, InfiniteInFlight, InfiniteQueryKey, InfiniteQuerySubscription,
@@ -46,11 +46,11 @@ fn sync_subscriptions<Q, K>(
     mut entries: Query<(
         Entity,
         &InfiniteQueryKey<Q, K>,
-        &mut QueryPhase,
+        &mut Phase,
         Option<&InfiniteInFlight>,
         Has<InfiniteRetryAt>,
         Has<Active>,
-        Has<QuerySubscriptionManaged>,
+        Has<SubscriptionManaged>,
     )>,
     mut fetch_writer: MessageWriter<InfiniteFetchRequest<Q, K>>,
     mut commands: Commands,
@@ -81,7 +81,7 @@ fn sync_subscriptions<Q, K>(
             if !is_active || !is_managed {
                 commands
                     .entity(entity)
-                    .insert((Active, QuerySubscriptionManaged));
+                    .insert((Active, SubscriptionManaged));
             }
         } else if is_managed {
             if is_active {
@@ -91,8 +91,8 @@ fn sync_subscriptions<Q, K>(
                 commands.entity(running.job).try_despawn();
                 commands.entity(entity).remove::<InfiniteInFlight>();
                 *phase = match *phase {
-                    QueryPhase::Pending => QueryPhase::Idle,
-                    QueryPhase::Refreshing => QueryPhase::Ready,
+                    Phase::Pending => Phase::Idle,
+                    Phase::Refreshing => Phase::Ready,
                     other => other,
                 };
             }

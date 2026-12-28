@@ -4,11 +4,11 @@ use serde_json::json;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 use vmux_ecs::Active;
-use vmux_test::{TestDriver, TestTempDir};
+use vmux_test::{Driver, TempDir};
 
 struct Fixture {
     app: App,
-    directory: TestTempDir,
+    directory: TempDir,
     path: PathBuf,
     file: Entity,
     next: u64,
@@ -16,7 +16,7 @@ struct Fixture {
 
 impl Fixture {
     fn new(content: Option<&str>) -> Self {
-        let directory = TestTempDir::new("vmux-acp-approval").unwrap();
+        let directory = TempDir::new("vmux-acp-approval").unwrap();
         let path = directory.join("approvals.ron");
         if let Some(content) = content {
             directory.write_file("approvals.ron", content).unwrap();
@@ -30,7 +30,7 @@ impl Fixture {
         };
         value.install();
         let file_entity = value.file;
-        TestDriver(&mut value.app)
+        Driver(&mut value.app)
             .drive_until(Duration::from_secs(8), |world| {
                 let file = world.get::<File>(file_entity).unwrap();
                 file.loaded || file.read_failed

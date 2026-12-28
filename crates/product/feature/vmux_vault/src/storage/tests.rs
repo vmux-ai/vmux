@@ -7,7 +7,7 @@ use super::*;
 use std::process::Command;
 use std::sync::{Arc, Barrier, Mutex};
 use std::time::Duration;
-use vmux_test::TestTempDir;
+use vmux_test::TempDir;
 use zeroize::Zeroizing;
 
 #[test]
@@ -179,7 +179,7 @@ impl MemoryKeyStore {
 
 #[test]
 fn missing_vault_key_distinguishes_registered_recovery_methods() {
-    let repository = TestTempDir::new("vmux-vault-storage").unwrap();
+    let repository = TempDir::new("vmux-vault-storage").unwrap();
     let keys = MemoryKeyStore::default();
 
     assert_eq!(
@@ -212,7 +212,7 @@ fn missing_vault_key_distinguishes_registered_recovery_methods() {
 
 #[test]
 fn vault_status_requires_an_accessible_encryption_key() {
-    let root = TestTempDir::new("vmux-vault-storage").unwrap();
+    let root = TempDir::new("vmux-vault-storage").unwrap();
     let repository = FixedKeyStore::prepare_repository(root.path());
     let keys = FixedKeyStore::new(47);
     let files = VaultSync(root.path()).collect().unwrap();
@@ -407,7 +407,7 @@ fn recovery_key_format_round_trips_and_rejects_invalid_input() {
 
 #[test]
 fn recovery_key_creation_survives_remote_upload_failure() {
-    let root = TestTempDir::new("vmux-vault-storage").unwrap();
+    let root = TempDir::new("vmux-vault-storage").unwrap();
     let repository = FixedKeyStore::prepare_repository(root.path());
     let keys = FixedKeyStore::new(44);
     let files = VaultSync(root.path()).collect().unwrap();

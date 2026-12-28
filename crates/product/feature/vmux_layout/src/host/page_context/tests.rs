@@ -10,7 +10,7 @@ use vmux_ecs::page::{PageActivated, PageReady};
 use vmux_ecs::{OperationError, PageMetadata, UiStateWrite};
 use vmux_git::state::{PageContext, RepositoryUiState};
 use vmux_git::worktree::CheckoutInfo;
-use vmux_test::{TestCorePlugins, TestDriver, TestTempDir};
+use vmux_test::{Driver, TempDir, TestCorePlugins};
 
 use crate::cef::Browser;
 use crate::page_slot::Current;
@@ -86,7 +86,7 @@ impl WorkspaceProbe {
 
     fn settle(&mut self) {
         let tab = self.tab;
-        TestDriver(&mut self.app)
+        Driver(&mut self.app)
             .drive_until(Duration::from_secs(5), |world| {
                 world.get::<PendingWorkspaceSelection>(tab).is_none()
             })
@@ -209,8 +209,8 @@ fn activated_git_page_publishes_page_context() {
 
 #[test]
 fn project_activation_updates_the_owning_tab_workspace() {
-    let project = TestTempDir::new("vmux-layout-context").unwrap();
-    let managed_root = TestTempDir::new("vmux-layout-context").unwrap();
+    let project = TempDir::new("vmux-layout-context").unwrap();
+    let managed_root = TempDir::new("vmux-layout-context").unwrap();
     let mut app = App::new();
     app.world_mut().spawn((
         Name::new("Managed worktree root"),
@@ -260,13 +260,13 @@ fn project_activation_updates_the_owning_tab_workspace() {
 
 #[test]
 fn branch_activation_switches_the_tab_to_the_selected_checkout() {
-    let repository = TestTempDir::new("vmux-layout-context").unwrap();
+    let repository = TempDir::new("vmux-layout-context").unwrap();
     fs::write(repository.path().join("README.md"), "vmux\n").unwrap();
     let source = CheckoutInfo::initialize(repository.path()).unwrap();
     source.ensure_initial_snapshot("Initialize").unwrap();
     let checkout = repository.path().join(".worktrees/feature");
     source.add_worktree(&checkout, "feature", "HEAD").unwrap();
-    let managed_root = TestTempDir::new("vmux-layout-context").unwrap();
+    let managed_root = TempDir::new("vmux-layout-context").unwrap();
     let mut app = App::new();
     app.world_mut().spawn((
         Name::new("Managed worktree root"),
@@ -322,7 +322,7 @@ fn branch_activation_switches_the_tab_to_the_selected_checkout() {
 
 #[test]
 fn same_frame_branch_activations_keep_only_the_latest_selection() {
-    let managed_root = TestTempDir::new("vmux-layout-context").unwrap();
+    let managed_root = TempDir::new("vmux-layout-context").unwrap();
     let mut app = App::new();
     app.world_mut().spawn((
         Name::new("Managed worktree root"),
@@ -375,7 +375,7 @@ fn same_frame_branch_activations_keep_only_the_latest_selection() {
 
 #[test]
 fn pending_selection_matches_equivalent_project_paths() {
-    let project = TestTempDir::new("vmux-layout-context").unwrap();
+    let project = TempDir::new("vmux-layout-context").unwrap();
     let nested = project.path().join("nested");
     fs::create_dir_all(&nested).unwrap();
     let equivalent = nested.join("..").join("nested");
@@ -393,7 +393,7 @@ fn pending_selection_matches_equivalent_project_paths() {
 
 #[test]
 fn failed_branch_activation_rolls_back_the_pending_selection() {
-    let managed_root = TestTempDir::new("vmux-layout-context").unwrap();
+    let managed_root = TempDir::new("vmux-layout-context").unwrap();
     let mut app = App::new();
     app.world_mut().spawn((
         Name::new("Managed worktree root"),
@@ -458,8 +458,8 @@ fn failed_branch_activation_rolls_back_the_pending_selection() {
 #[test]
 fn removing_the_selection_or_its_tab_cancels_the_stale_activation() {
     for remove_tab in [false, true] {
-        let managed = TestTempDir::new("vmux-layout-context").unwrap();
-        let project = TestTempDir::new("vmux-layout-context").unwrap();
+        let managed = TempDir::new("vmux-layout-context").unwrap();
+        let project = TempDir::new("vmux-layout-context").unwrap();
         let mut probe = WorkspaceProbe::new(managed.path());
         probe.request(project.path(), "", "");
         if remove_tab {
@@ -487,7 +487,7 @@ fn removing_the_selection_or_its_tab_cancels_the_stale_activation() {
 
 #[test]
 fn discarded_branch_selection_removes_its_orphan_checkout() {
-    let repository = TestTempDir::new("vmux-layout-context").unwrap();
+    let repository = TempDir::new("vmux-layout-context").unwrap();
     fs::write(repository.path().join("README.md"), "vmux\n").unwrap();
     let source = CheckoutInfo::initialize(repository.path()).unwrap();
     source.ensure_initial_snapshot("Initialize").unwrap();
@@ -499,7 +499,7 @@ fn discarded_branch_selection_removes_its_orphan_checkout() {
             .unwrap()
             .success()
     );
-    let managed = TestTempDir::new("vmux-layout-context").unwrap();
+    let managed = TempDir::new("vmux-layout-context").unwrap();
     let hook = repository.path().join(".git/hooks/post-checkout");
     fs::write(
         &hook,
@@ -545,8 +545,8 @@ fn discarded_branch_selection_removes_its_orphan_checkout() {
 
 #[test]
 fn project_activation_notifies_only_git_pages_in_the_tab() {
-    let project = TestTempDir::new("vmux-layout-context").unwrap();
-    let managed_root = TestTempDir::new("vmux-layout-context").unwrap();
+    let project = TempDir::new("vmux-layout-context").unwrap();
+    let managed_root = TempDir::new("vmux-layout-context").unwrap();
     let mut app = App::new();
     app.world_mut().spawn((
         Name::new("Managed worktree root"),
@@ -613,16 +613,16 @@ fn project_activation_notifies_only_git_pages_in_the_tab() {
 
 #[test]
 fn branch_checkout_preserves_nested_project_directory() {
-    let repository = TestTempDir::new("vmux-layout-context").unwrap();
+    let repository = TempDir::new("vmux-layout-context").unwrap();
     let nested = repository.path().join("crates/app");
     fs::create_dir_all(&nested).unwrap();
     fs::write(nested.join("main.rs"), "fn main() {}\n").unwrap();
     let source = CheckoutInfo::initialize(repository.path()).unwrap();
     source.ensure_initial_snapshot("Initialize").unwrap();
-    let worktrees = TestTempDir::new("vmux-layout-context").unwrap();
+    let worktrees = TempDir::new("vmux-layout-context").unwrap();
     let checkout = worktrees.path().join("feature");
     source.add_worktree(&checkout, "feature", "HEAD").unwrap();
-    let managed_root = TestTempDir::new("vmux-layout-context").unwrap();
+    let managed_root = TempDir::new("vmux-layout-context").unwrap();
 
     let mut probe = WorkspaceProbe::new(managed_root.path());
     probe.request(
@@ -658,14 +658,14 @@ fn branch_checkout_preserves_nested_project_directory() {
 
 #[test]
 fn branch_checkout_rejects_stale_checkout_ownership() {
-    let repository = TestTempDir::new("vmux-layout-context").unwrap();
+    let repository = TempDir::new("vmux-layout-context").unwrap();
     fs::write(repository.path().join("README.md"), "vmux\n").unwrap();
     let source = CheckoutInfo::initialize(repository.path()).unwrap();
     source.ensure_initial_snapshot("Initialize").unwrap();
-    let worktrees = TestTempDir::new("vmux-layout-context").unwrap();
+    let worktrees = TempDir::new("vmux-layout-context").unwrap();
     let checkout = worktrees.path().join("feature");
     source.add_worktree(&checkout, "feature", "HEAD").unwrap();
-    let managed_root = TestTempDir::new("vmux-layout-context").unwrap();
+    let managed_root = TempDir::new("vmux-layout-context").unwrap();
 
     let mut probe = WorkspaceProbe::new(managed_root.path());
     probe.request(repository.path(), "other", checkout.to_str().unwrap());

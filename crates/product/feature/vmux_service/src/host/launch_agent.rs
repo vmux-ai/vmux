@@ -127,7 +127,7 @@ mod tests {
 
     #[test]
     fn launchd_parses_paths_with_xml_metacharacters_without_changing_arguments() {
-        let directory = vmux_test::TestTempDir::new("vmux-svc-launchd").unwrap();
+        let directory = vmux_test::TempDir::new("vmux-svc-launchd").unwrap();
         let binary =
             PathBuf::from("/Applications/Atlas & \"Lab\" <dev>.app/Contents/MacOS/Atlas Service");
         let log = PathBuf::from("/tmp/Atlas & \"Lab\" <dev>.log");

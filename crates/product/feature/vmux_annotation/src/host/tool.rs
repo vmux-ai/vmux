@@ -272,11 +272,11 @@ fn send_query_results(
 mod tests {
     use super::*;
     use vmux_api::protocol::AgentRequestId;
-    use vmux_test::TestDriver;
+    use vmux_test::Driver;
     use vmux_tool::QueryRequest;
 
     fn drain_result(app: &mut App, request_id: AgentRequestId) -> Result<String, String> {
-        TestDriver(app)
+        Driver(app)
             .drain_messages::<ServiceRequest>()
             .into_iter()
             .find_map(|ServiceRequest(msg)| match msg {

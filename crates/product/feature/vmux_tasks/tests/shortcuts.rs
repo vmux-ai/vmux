@@ -14,7 +14,7 @@ use vmux_tasks::{
     TaskPriority, TaskStatus, TaskViewMode, TasksCreateRequest, TasksFilterCycleRequest,
     TasksPlugin, TasksRefreshRequest, TasksUiState,
 };
-use vmux_test::{RecordedUiState, TestTempDir, UiStateRecorderPlugin};
+use vmux_test::{RecordedUiState, TempDir, UiStateRecorderPlugin};
 
 #[derive(Resource, Default)]
 struct RecordedPrompts {
@@ -234,7 +234,7 @@ fn tasks_manifest_registers_scoped_shortcuts_with_isolation_and_user_override() 
 
 #[test]
 fn tasks_commands_drive_canonical_board_state_transitions() {
-    let dir = TestTempDir::new("vmux-tasks-shortcuts").unwrap();
+    let dir = TempDir::new("vmux-tasks-shortcuts").unwrap();
     let mut app = tasks_command_app();
     let page = app
         .world_mut()

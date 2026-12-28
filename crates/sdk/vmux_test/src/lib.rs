@@ -1,7 +1,7 @@
 use std::fmt;
 use std::time::{Duration, Instant};
 
-use bevy_app::{App, Plugin};
+use bevy_app::{App as BevyApp, Plugin};
 use bevy_ecs::message::{Message, Messages};
 use bevy_ecs::prelude::{ChildOf, Commands, Component, Entity, On, Query, Resource, With, World};
 use vmux_api::UiEventPermissions;
@@ -29,21 +29,21 @@ pub use golden::{
     GoldenImageDiffRequest, GoldenMode, GoldenTextCheck, GoldenTextDiff, GoldenTextDiffOutcome,
     GoldenTextDiffRequest, GoldenTolerance, RgbaImage,
 };
-pub use harness::TestApp;
+pub use harness::App;
 #[cfg(feature = "http-bridge")]
-pub use http_bridge::{TestHttpApp, TestHttpBridge};
+pub use http_bridge::{HttpApp, HttpBridge};
 pub use leak::{EntityLeakAssertion, EntityLeakCheck};
 pub use message_recorder::{MessageRecorder, MessageRecorderPlugin};
 pub use mock_http::{MockHttpRequests, MockHttpServer};
-pub use page_harness::TestPageHandle;
+pub use page_harness::PageHandle;
 pub use replay::{
     REPLAY_SCRIPT_VERSION, ReplayCompleted, ReplayScript, ReplayScriptError, ReplayScriptRon,
     ReplayTracePlugin, TraceClock, TracePlayer, TraceRecorder, TraceStep,
 };
-pub use temp_dir::{TempDirEnvironment, TempDirPlugin, TestDirError, TestTempDir};
+pub use temp_dir::{TempDir, TempDirEnvironment, TempDirPlugin, TestDirError};
 pub use ui_recorder::{RecordedUiState, UiStateRecorderPlugin};
 pub use vmux_api as api;
-pub use wake::TestJobWake;
+pub use wake::JobWake;
 
 mod ambiguity;
 pub mod budget;
@@ -67,11 +67,11 @@ mod wake;
 pub struct TestPagePlugin;
 
 impl Plugin for TestPagePlugin {
-    fn build(&self, app: &mut App) {
+    fn build(&self, app: &mut BevyApp) {
         app.add_observer(capture_emit);
     }
 
-    fn finish(&self, app: &mut App) {
+    fn finish(&self, app: &mut BevyApp) {
         assert!(
             app.is_plugin_added::<UiIpcPlugin>(),
             "TestPagePlugin requires UiIpcPlugin"
@@ -87,7 +87,7 @@ impl Plugin for TestPagePlugin {
     UiIpcReady,
     TestPageSequence
 )]
-pub struct TestPage;
+pub struct Page;
 
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
 struct TestPageSequence(u64);
@@ -100,7 +100,7 @@ pub struct RecordedEmit {
 }
 
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct TestPageReject;
+pub struct PageReject;
 
 fn capture_emit(
     trigger: On<UiEmitEvent>,
@@ -112,10 +112,10 @@ fn capture_emit(
             &PageMetadata,
             &mut TestPageSequence,
         ),
-        (With<TestPage>, With<UiIpcReady>),
+        (With<Page>, With<UiIpcReady>),
     >,
     blocked: Query<(), With<UiIpcBlocked>>,
-    rejected: Query<(), With<TestPageReject>>,
+    rejected: Query<(), With<PageReject>>,
     permissions: Query<&UiEventPermissions>,
     mut commands: Commands,
 ) {
@@ -186,9 +186,9 @@ impl fmt::Display for TestHarnessError {
 
 impl std::error::Error for TestHarnessError {}
 
-pub struct TestDriver<'a>(pub &'a mut App);
+pub struct Driver<'a>(pub &'a mut BevyApp);
 
-impl TestDriver<'_> {
+impl Driver<'_> {
     pub fn init_harness(&mut self, initial_unix_millis: i64) -> Clock {
         let clock = Clock::fake(initial_unix_millis);
         self.0.insert_resource(clock.clone());
@@ -329,15 +329,15 @@ mod tests {
 
     #[test]
     fn test_driver_handles_ui_events_ui_state_clock_and_operations() {
-        let mut app = App::new();
-        let clock = TestDriver(&mut app).init_harness(1_700_000_000_000);
+        let mut app = BevyApp::new();
+        let clock = Driver(&mut app).init_harness(1_700_000_000_000);
         app.add_plugins((
             UiStatePlugin::<DemoUiState>::default(),
             UiIpcEventPlugin::<DemoIncrement>::default(),
         ))
         .add_observer(handle_increment);
 
-        let page = TestPageHandle::spawn(
+        let page = PageHandle::spawn(
             &mut app,
             "app://demo/",
             &[DemoUiState::PERMISSION, DemoIncrement::PERMISSION],
@@ -345,7 +345,7 @@ mod tests {
         app.world_mut().entity_mut(page.0).insert(Counter(0));
 
         page.send_event(&mut app, &DemoIncrement { delta: 5 });
-        let ticks = TestDriver(&mut app)
+        let ticks = Driver(&mut app)
             .tick_until(5, |world| {
                 world.get::<Counter>(page.0).is_some_and(|c| c.0 == 5)
             })
@@ -356,36 +356,34 @@ mod tests {
             Some(DemoUiState { value: 5 })
         );
 
-        TestDriver(&mut app).advance(Duration::from_secs(2));
+        Driver(&mut app).advance(Duration::from_secs(2));
         assert_eq!(clock.unix_millis(), 1_700_000_002_000);
 
-        let op = TestDriver(&mut app).spawn_operation("demo.work");
+        let op = Driver(&mut app).spawn_operation("demo.work");
         app.world_mut().trigger(OperationCompleted {
             entity: op,
             result: Ok(()),
         });
-        TestDriver(&mut app).assert_operation(op, OperationState::Succeeded);
+        Driver(&mut app).assert_operation(op, OperationState::Succeeded);
     }
 
     #[test]
     fn test_page_reject_defers_delivery_for_retry_testing() {
-        let mut app = App::new();
-        TestDriver(&mut app).init_harness(1_700_000_000_000);
+        let mut app = BevyApp::new();
+        Driver(&mut app).init_harness(1_700_000_000_000);
         app.add_plugins(UiStatePlugin::<DemoUiState>::default());
-        let page = TestPageHandle::spawn(&mut app, "app://retry/", &[DemoUiState::PERMISSION]);
-        app.world_mut().entity_mut(page.0).insert(TestPageReject);
+        let page = PageHandle::spawn(&mut app, "app://retry/", &[DemoUiState::PERMISSION]);
+        app.world_mut().entity_mut(page.0).insert(PageReject);
         app.world_mut()
             .trigger(vmux_ecs::UiStateWrite::<DemoUiState>::from_event(
                 page.0,
                 &DemoUiState { value: 9 },
             ));
-        TestDriver(&mut app).tick();
+        Driver(&mut app).tick();
         assert_eq!(page.state_frames::<DemoUiState>(&mut app).len(), 1);
 
-        app.world_mut()
-            .entity_mut(page.0)
-            .remove::<TestPageReject>();
-        TestDriver(&mut app).tick();
+        app.world_mut().entity_mut(page.0).remove::<PageReject>();
+        Driver(&mut app).tick();
         assert_eq!(page.state_frames::<DemoUiState>(&mut app).len(), 2);
         assert_eq!(
             page.last_state::<DemoUiState>(&mut app),
@@ -397,14 +395,14 @@ mod tests {
     fn try_finish_composition_reports_panics_as_err() {
         struct FailingPlugin;
         impl Plugin for FailingPlugin {
-            fn build(&self, _app: &mut App) {}
-            fn finish(&self, _app: &mut App) {
+            fn build(&self, _app: &mut BevyApp) {}
+            fn finish(&self, _app: &mut BevyApp) {
                 panic!("incompatible composition");
             }
         }
-        let mut app = App::new();
+        let mut app = BevyApp::new();
         app.add_plugins(FailingPlugin);
-        let error = TestDriver(&mut app).try_finish_composition().unwrap_err();
+        let error = Driver(&mut app).try_finish_composition().unwrap_err();
         assert!(error.to_string().contains("incompatible composition"));
     }
 }

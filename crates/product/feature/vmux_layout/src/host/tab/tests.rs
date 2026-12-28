@@ -430,7 +430,7 @@ fn new_tab_uses_only_configured_startup_dir() {
         .get::<Children>(main)
         .and_then(|children| children.iter().next())
         .unwrap();
-    let configured = vmux_test::TestTempDir::new("vmux-layout-tab").unwrap();
+    let configured = vmux_test::TempDir::new("vmux-layout-tab").unwrap();
     app.world_mut()
         .entity_mut(space)
         .insert(crate::space::EffectiveStartupDir(Some(

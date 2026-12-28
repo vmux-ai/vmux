@@ -115,7 +115,7 @@ fn vmux_ui_hooks_do_not_add_client_query_orchestration() {
     }
     assert!(
         offenders.is_empty(),
-        "vmux_ui hooks must not orchestrate client queries; own query subscriptions, fetching, and lifecycle in Bevy ECS (`vmux_query::QuerySubscription<Q>`):\n{}",
+        "vmux_ui hooks must not orchestrate client queries; own query subscriptions, fetching, and lifecycle in Bevy ECS (`vmux_query::Subscription<Q>`):\n{}",
         offenders.join("\n")
     );
 }

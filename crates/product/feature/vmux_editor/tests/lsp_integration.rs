@@ -59,7 +59,7 @@ impl Mock {
 
 #[test]
 fn mock_server_handshake_and_diagnostics() {
-    let tmp = vmux_test::TestTempDir::new("vmux-ed-tests-lsp-integration").unwrap();
+    let tmp = vmux_test::TempDir::new("vmux-ed-tests-lsp-integration").unwrap();
     let mock = Mock::open("main.rs", tmp.path());
     let (path, _) = mock.await_message("mock diagnostic");
     assert_eq!(path, tmp.path().join("main.rs"));
@@ -67,7 +67,7 @@ fn mock_server_handshake_and_diagnostics() {
 
 #[test]
 fn unimplemented_server_request_is_refused_over_real_pipes() {
-    let tmp = vmux_test::TestTempDir::new("vmux-ed-tests-lsp-integration").unwrap();
+    let tmp = vmux_test::TempDir::new("vmux-ed-tests-lsp-integration").unwrap();
     let mock = Mock::open("probe-requests.rs", tmp.path());
     assert_eq!(mock.await_message("answered").1, "answered -32601");
 }

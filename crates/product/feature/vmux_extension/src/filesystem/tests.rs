@@ -5,7 +5,7 @@ use bevy_app::App;
 use bevy_ecs::system::SystemState;
 use vmux_api::extension::{ExtPinRequest, ExtUninstallRequest};
 use vmux_ecs::{OperationBundle, OperationState};
-use vmux_test::{TestCorePlugins, TestDriver, TestJobWake, TestTempDir};
+use vmux_test::{Driver, JobWake, TempDir, TestCorePlugins};
 
 use crate::core::{
     LoadCompleted, LoadRequest, PendingInstall, Root, Scope, WriteCompleted, WriteTaskRequest,
@@ -50,7 +50,7 @@ impl ManualStore {
     }
 
     fn write(&mut self) -> WriteTaskRequest {
-        TestDriver(&mut self.app)
+        Driver(&mut self.app)
             .drain_messages::<WriteTaskRequest>()
             .into_iter()
             .next()
@@ -89,7 +89,7 @@ impl Host {
     const ID: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 
     fn new(directory: &Path) -> Self {
-        let (job_wake, wake) = TestJobWake::channel(64);
+        let (job_wake, wake) = JobWake::channel(64);
         let mut app = App::new();
         app.add_plugins((
             TestCorePlugins,
@@ -240,10 +240,10 @@ impl Host {
 
 #[test]
 fn read_priority_and_directory_serialization_survive_distinct_job_types() {
-    let directory = TestTempDir::new("vmux-ext-fs-prio").unwrap();
+    let directory = TempDir::new("vmux-ext-fs-prio").unwrap();
     let mut host = Host::new(directory.path());
     host.load();
-    let _ = TestDriver(&mut host.app).drain_messages::<LoadCompleted>();
+    let _ = Driver(&mut host.app).drain_messages::<LoadCompleted>();
     let mut catalog = SystemState::<Catalog>::new(host.app.world_mut());
     let ticket = catalog
         .get(host.app.world())
@@ -271,7 +271,7 @@ fn read_priority_and_directory_serialization_survive_distinct_job_types() {
         snapshot: next.clone(),
     });
     host.app.world_mut().write_message(LoadRequest(ticket));
-    TestDriver(&mut host.app).update_n(2);
+    Driver(&mut host.app).update_n(2);
     release.send(()).unwrap();
     let deadline = Instant::now() + Duration::from_secs(5);
     let mut reads = Vec::new();
@@ -283,8 +283,8 @@ fn read_priority_and_directory_serialization_survive_distinct_job_types() {
         );
         host.wake.recv_timeout(Duration::from_secs(2)).unwrap();
         host.app.update();
-        reads.extend(TestDriver(&mut host.app).drain_messages::<LoadCompleted>());
-        writes.extend(TestDriver(&mut host.app).drain_messages::<WriteCompleted>());
+        reads.extend(Driver(&mut host.app).drain_messages::<LoadCompleted>());
+        writes.extend(Driver(&mut host.app).drain_messages::<WriteCompleted>());
     }
     assert_eq!(reads.len(), 1);
     assert!(reads.pop().unwrap().result.unwrap().entries.is_empty());
@@ -304,7 +304,7 @@ fn materialization_retains_source_ownership_until_io_completion() {
         }
     }
 
-    let directory = TestTempDir::new("vmux-ext-fs-mat").unwrap();
+    let directory = TempDir::new("vmux-ext-fs-mat").unwrap();
     let mut host = Host::new(directory.path());
     host.load();
     let temporary_path = directory.create_dir("staging/owned").unwrap();
@@ -348,7 +348,7 @@ fn materialization_retains_source_ownership_until_io_completion() {
     request._lifetime = Some(temporary);
     host.app.world_mut().write_message(request);
     host.app.update();
-    let _ = TestDriver(&mut host.app).drain_messages::<MaterializeRequest>();
+    let _ = Driver(&mut host.app).drain_messages::<MaterializeRequest>();
     host.app.update();
     assert!(temporary_path.is_dir());
     assert_eq!(
@@ -364,7 +364,7 @@ fn materialization_retains_source_ownership_until_io_completion() {
         );
         host.wake.recv_timeout(Duration::from_secs(2)).unwrap();
         host.app.update();
-        if let Some(completion) = TestDriver(&mut host.app)
+        if let Some(completion) = Driver(&mut host.app)
             .drain_messages::<MaterializeCompleted>()
             .into_iter()
             .next()
@@ -385,7 +385,7 @@ fn materialization_retains_source_ownership_until_io_completion() {
 
 #[test]
 fn staged_source_is_immutable_and_catalog_commit_waits_for_index_io() {
-    let directory = TestTempDir::new("vmux-ext-fs-immut").unwrap();
+    let directory = TempDir::new("vmux-ext-fs-immut").unwrap();
     let mut host = Host::new(directory.path());
     host.load();
     let source = directory.path().join("staging/first/unpacked");
@@ -447,7 +447,7 @@ fn staged_source_is_immutable_and_catalog_commit_waits_for_index_io() {
 
 #[test]
 fn reseeding_the_same_store_compensates_an_older_write_before_becoming_clean() {
-    let directory = TestTempDir::new("vmux-ext-fs-reseed").unwrap();
+    let directory = TempDir::new("vmux-ext-fs-reseed").unwrap();
     let mut original = Index::default();
     let mut entry = ExtEntry {
         id: Host::ID.into(),
@@ -522,7 +522,7 @@ fn reseeding_the_same_store_compensates_an_older_write_before_becoming_clean() {
 #[test]
 fn repeated_seed_and_an_alias_preserve_repair_until_started_io_settles() {
     for alias in [false, true] {
-        let directory = TestTempDir::new("vmux-ext-fs-alias").unwrap();
+        let directory = TempDir::new("vmux-ext-fs-alias").unwrap();
         let mut original = Index::default();
         let mut entry = ExtEntry {
             id: Host::ID.into(),
@@ -583,7 +583,7 @@ fn repeated_seed_and_an_alias_preserve_repair_until_started_io_settles() {
 
 #[test]
 fn failed_compensation_stays_suspended_and_reseed_retries_after_io_recovers() {
-    let directory = TestTempDir::new("vmux-ext-fs-comp").unwrap();
+    let directory = TempDir::new("vmux-ext-fs-comp").unwrap();
     let mut original = Index::default();
     let mut entry = ExtEntry {
         id: Host::ID.into(),
@@ -617,9 +617,9 @@ fn failed_compensation_stays_suspended_and_reseed_retries_after_io_recovers() {
     let failure = FileStore(directory.path()).write(&repair.snapshot);
     assert!(failure.is_err());
     host.finish(&repair, failure);
-    TestDriver(&mut host.app).update_n(3);
+    Driver(&mut host.app).update_n(3);
     assert!(
-        TestDriver(&mut host.app)
+        Driver(&mut host.app)
             .drain_messages::<WriteTaskRequest>()
             .is_empty()
     );
@@ -653,7 +653,7 @@ fn failed_compensation_stays_suspended_and_reseed_retries_after_io_recovers() {
 
 #[test]
 fn legacy_index_restores_and_atomic_io_commits_the_selected_profile() {
-    let directory = TestTempDir::new("vmux-ext-fs-legacy").unwrap();
+    let directory = TempDir::new("vmux-ext-fs-legacy").unwrap();
     let source = format!(
         r#"{{"entries":[{{"id":"{}","name":"Legacy","version":"1","popup":null,"icon":null,"enabled":true,"permissions":["tabs"]}}]}}"#,
         Host::ID
@@ -684,7 +684,7 @@ fn legacy_index_restores_and_atomic_io_commits_the_selected_profile() {
 
 #[test]
 fn deleting_one_association_preserves_another_profile_and_shared_package_files() {
-    let directory = TestTempDir::new("vmux-ext-fs-delete").unwrap();
+    let directory = TempDir::new("vmux-ext-fs-delete").unwrap();
     let source = format!(
         r#"{{"version":3,"entries":[{{"id":"{}","name":"Shared","version":"1","popup":null,"icon":null,"enabled":false,"profile_enabled":{{"personal":false,"work":false}}}}]}}"#,
         Host::ID
@@ -724,7 +724,7 @@ fn deleting_one_association_preserves_another_profile_and_shared_package_files()
 
 #[test]
 fn failed_file_commit_keeps_current_state_and_retry_succeeds_after_io_recovers() {
-    let directory = TestTempDir::new("vmux-ext-fs-retry").unwrap();
+    let directory = TempDir::new("vmux-ext-fs-retry").unwrap();
     let path = directory.path().join("index.json");
     let source = format!(
         r#"{{"version":3,"entries":[{{"id":"{}","name":"Shared","version":"1","popup":null,"icon":null,"enabled":false,"profile_enabled":{{"personal":false}}}}]}}"#,
@@ -770,7 +770,7 @@ fn failed_file_commit_keeps_current_state_and_retry_succeeds_after_io_recovers()
 
 #[test]
 fn migrates_legacy_package_without_generated_files() {
-    let root = TestTempDir::new("vmux-ext-fs-migrate").unwrap();
+    let root = TempDir::new("vmux-ext-fs-migrate").unwrap();
     let legacy = root.path().join(Host::ID);
     std::fs::create_dir_all(&legacy).unwrap();
     std::fs::write(

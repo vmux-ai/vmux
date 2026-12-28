@@ -262,7 +262,7 @@ mod tests {
 
     #[test]
     fn load_rejects_directory() {
-        let dir = vmux_test::TestTempDir::new("vmux-ed-hl-dir").unwrap();
+        let dir = vmux_test::TempDir::new("vmux-ed-hl-dir").unwrap();
         let err = HighlightedFile::load(dir.path(), true).unwrap_err();
         assert!(
             err.to_string().to_lowercase().contains("not a file"),
@@ -272,7 +272,7 @@ mod tests {
 
     #[test]
     fn load_serves_a_file_past_the_highlight_cap_without_colouring_it() {
-        let dir = vmux_test::TestTempDir::new("vmux-ed-hl-large").unwrap();
+        let dir = vmux_test::TempDir::new("vmux-ed-hl-large").unwrap();
         let line = "fn main() { let x = 1; }\n";
         let p = dir
             .write_file(
@@ -294,7 +294,7 @@ mod tests {
 
     #[test]
     fn load_reads_and_highlights() {
-        let dir = vmux_test::TestTempDir::new("vmux-ed-hl-read").unwrap();
+        let dir = vmux_test::TempDir::new("vmux-ed-hl-read").unwrap();
         let p = dir.write_file("sample.rs", "fn x() {}\n").unwrap();
         let out = HighlightedFile::load(&p, true).unwrap();
         assert_eq!(Highlighter::syntax(&p).name, "Rust");
@@ -304,7 +304,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn load_rejects_fifo_without_blocking() {
-        let dir = vmux_test::TestTempDir::new("vmux-ed-hl-fifo").unwrap();
+        let dir = vmux_test::TempDir::new("vmux-ed-hl-fifo").unwrap();
         let fifo = dir.join("pipe.rs");
         let name = std::ffi::CString::new(fifo.as_os_str().as_encoded_bytes()).unwrap();
         assert_eq!(unsafe { libc::mkfifo(name.as_ptr(), 0o600) }, 0);

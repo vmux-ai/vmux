@@ -527,7 +527,7 @@ fn strip_canceled_outcomes(
 #[cfg(test)]
 mod tests {
     use vmux_ecs::OperationBundle;
-    use vmux_test::{TestCorePlugins, TestDriver, TestJobWake};
+    use vmux_test::{Driver, JobWake as TestJobWake, TestCorePlugins};
 
     use super::*;
 
@@ -569,10 +569,10 @@ mod tests {
         app.update();
 
         assert_eq!(
-            TestDriver(&mut app).operation_state(active),
+            Driver(&mut app).operation_state(active),
             Some(OperationState::Running)
         );
-        TestDriver(&mut app).assert_operation(duplicate, OperationState::Canceled);
+        Driver(&mut app).assert_operation(duplicate, OperationState::Canceled);
         assert!(app.world().get::<FolderPickSpec>(duplicate).is_none());
     }
 
@@ -680,10 +680,10 @@ mod tests {
 
         app.update();
 
-        TestDriver(&mut app).assert_operation(folder_op, OperationState::Succeeded);
-        TestDriver(&mut app).assert_operation(file_op, OperationState::Succeeded);
-        TestDriver(&mut app).assert_operation(failed_msg_op, OperationState::Failed);
-        TestDriver(&mut app).assert_operation(ok_msg_op, OperationState::Succeeded);
+        Driver(&mut app).assert_operation(folder_op, OperationState::Succeeded);
+        Driver(&mut app).assert_operation(file_op, OperationState::Succeeded);
+        Driver(&mut app).assert_operation(failed_msg_op, OperationState::Failed);
+        Driver(&mut app).assert_operation(ok_msg_op, OperationState::Succeeded);
         assert_eq!(
             app.world().get::<FolderPickOutcome>(folder_op),
             Some(&FolderPickOutcome(Some(picked)))
@@ -715,6 +715,6 @@ mod tests {
         app.update();
 
         assert!(app.world().get::<FolderPickOutcome>(canceled).is_none());
-        TestDriver(&mut app).assert_operation(canceled, OperationState::Canceled);
+        Driver(&mut app).assert_operation(canceled, OperationState::Canceled);
     }
 }

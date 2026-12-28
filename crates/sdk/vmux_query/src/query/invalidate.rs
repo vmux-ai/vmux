@@ -7,11 +7,10 @@ use bevy_ecs::prelude::*;
 use vmux_ecs::{Active, OperationBundle};
 use vmux_time::{Clock, Deadline};
 
-use crate::{QueryInvalidateTag, QueryPhase, QueryPolicy, QueryRetryTimer, QuerySet, QueryTags};
+use crate::{InvalidateTag, Phase, Policy, QueryRetryTimer, QuerySet, Tags};
 
 use super::types::{
-    PendingQueryFetch, QueryCancelRequest, QueryInFlight, QueryInvalidate, QueryKey, QueryRetryAt,
-    QuerySnapshot,
+    CancelRequest, InFlight, Invalidate, Key, PendingQueryFetch, RetryAt, Snapshot,
 };
 
 #[vmux_ecs::phantom_default]
@@ -35,8 +34,8 @@ where
     E: Clone + Send + Sync + 'static,
 {
     fn build(&self, app: &mut App) {
-        app.add_message::<QueryCancelRequest<Q, K>>()
-            .add_message::<QueryInvalidate<Q, K>>()
+        app.add_message::<CancelRequest<Q, K>>()
+            .add_message::<Invalidate<Q, K>>()
             .add_systems(
                 Update,
                 (
@@ -55,15 +54,15 @@ where
 }
 
 fn by_key<Q, K, V, E>(
-    mut requests: MessageReader<QueryInvalidate<Q, K>>,
+    mut requests: MessageReader<Invalidate<Q, K>>,
     mut entries: Query<(
         Entity,
-        &QueryKey<Q, K>,
-        &mut QuerySnapshot<Q, V, E>,
-        &mut QueryPhase,
-        &QueryPolicy,
+        &Key<Q, K>,
+        &mut Snapshot<Q, V, E>,
+        &mut Phase,
+        &Policy,
         Has<Active>,
-        Option<&QueryInFlight>,
+        Option<&InFlight>,
     )>,
     clock: Res<Clock>,
     mut commands: Commands,
@@ -84,7 +83,7 @@ fn by_key<Q, K, V, E>(
             snapshot.fetched_at_ms = None;
             commands
                 .entity(entity)
-                .remove::<(QueryRetryAt, Deadline<QueryRetryTimer>)>();
+                .remove::<(RetryAt, Deadline<QueryRetryTimer>)>();
             if let Some(running) = in_flight {
                 commands.entity(running.job).try_despawn();
             }
@@ -100,21 +99,21 @@ fn by_key<Q, K, V, E>(
                     ))
                     .id();
                 *phase = if snapshot.data.is_some() {
-                    QueryPhase::Refreshing
+                    Phase::Refreshing
                 } else {
-                    QueryPhase::Pending
+                    Phase::Pending
                 };
-                commands.entity(entity).insert(QueryInFlight {
+                commands.entity(entity).insert(InFlight {
                     job,
                     attempt: 1,
                     started_at_ms: clock.unix_millis(),
                 });
             } else if in_flight.is_some() && !started.contains(&entity) {
-                commands.entity(entity).remove::<QueryInFlight>();
+                commands.entity(entity).remove::<InFlight>();
                 *phase = if snapshot.data.is_some() {
-                    QueryPhase::Ready
+                    Phase::Ready
                 } else {
-                    QueryPhase::Idle
+                    Phase::Idle
                 };
             }
         }
@@ -122,16 +121,16 @@ fn by_key<Q, K, V, E>(
 }
 
 fn by_tag<Q, K, V, E>(
-    mut requests: MessageReader<QueryInvalidateTag>,
+    mut requests: MessageReader<InvalidateTag>,
     mut entries: Query<(
         Entity,
-        &QueryKey<Q, K>,
-        &QueryTags,
-        &mut QuerySnapshot<Q, V, E>,
-        &mut QueryPhase,
-        &QueryPolicy,
+        &Key<Q, K>,
+        &Tags,
+        &mut Snapshot<Q, V, E>,
+        &mut Phase,
+        &Policy,
         Has<Active>,
-        Option<&QueryInFlight>,
+        Option<&InFlight>,
     )>,
     clock: Res<Clock>,
     mut commands: Commands,
@@ -152,7 +151,7 @@ fn by_tag<Q, K, V, E>(
             snapshot.fetched_at_ms = None;
             commands
                 .entity(entity)
-                .remove::<(QueryRetryAt, Deadline<QueryRetryTimer>)>();
+                .remove::<(RetryAt, Deadline<QueryRetryTimer>)>();
             if let Some(running) = in_flight {
                 commands.entity(running.job).try_despawn();
             }
@@ -168,21 +167,21 @@ fn by_tag<Q, K, V, E>(
                     ))
                     .id();
                 *phase = if snapshot.data.is_some() {
-                    QueryPhase::Refreshing
+                    Phase::Refreshing
                 } else {
-                    QueryPhase::Pending
+                    Phase::Pending
                 };
-                commands.entity(entity).insert(QueryInFlight {
+                commands.entity(entity).insert(InFlight {
                     job,
                     attempt: 1,
                     started_at_ms: clock.unix_millis(),
                 });
             } else if in_flight.is_some() && !started.contains(&entity) {
-                commands.entity(entity).remove::<QueryInFlight>();
+                commands.entity(entity).remove::<InFlight>();
                 *phase = if snapshot.data.is_some() {
-                    QueryPhase::Ready
+                    Phase::Ready
                 } else {
-                    QueryPhase::Idle
+                    Phase::Idle
                 };
             }
         }
@@ -190,13 +189,13 @@ fn by_tag<Q, K, V, E>(
 }
 
 fn cancel<Q, K, V, E>(
-    mut requests: MessageReader<QueryCancelRequest<Q, K>>,
+    mut requests: MessageReader<CancelRequest<Q, K>>,
     mut entries: Query<(
         Entity,
-        &QueryKey<Q, K>,
-        &QuerySnapshot<Q, V, E>,
-        &mut QueryPhase,
-        Option<&QueryInFlight>,
+        &Key<Q, K>,
+        &Snapshot<Q, V, E>,
+        &mut Phase,
+        Option<&InFlight>,
     )>,
     mut commands: Commands,
 ) where
@@ -212,15 +211,15 @@ fn cancel<Q, K, V, E>(
             }
             if let Some(running) = in_flight {
                 commands.entity(running.job).try_despawn();
-                commands.entity(entity).remove::<QueryInFlight>();
+                commands.entity(entity).remove::<InFlight>();
             }
             commands
                 .entity(entity)
-                .remove::<(QueryRetryAt, Deadline<QueryRetryTimer>)>();
+                .remove::<(RetryAt, Deadline<QueryRetryTimer>)>();
             *phase = if snapshot.data.is_some() {
-                QueryPhase::Ready
+                Phase::Ready
             } else {
-                QueryPhase::Idle
+                Phase::Idle
             };
         }
     }

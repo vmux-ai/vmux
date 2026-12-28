@@ -165,7 +165,7 @@ impl ApplyEdit {
 #[test]
 #[cfg(unix)]
 fn a_versioned_edit_resolves_the_open_document_through_its_file_alias() {
-    let temp = vmux_test::TestTempDir::new("vmux-ed-ost-workspace-edit-tests").unwrap();
+    let temp = vmux_test::TempDir::new("vmux-ed-ost-workspace-edit-tests").unwrap();
     let path = temp.path().join("main.rs");
     let alias = temp.path().join("alias.rs");
     std::fs::write(&path, ApplyEdit::BEFORE).unwrap();
@@ -202,7 +202,7 @@ fn a_versioned_edit_resolves_the_open_document_through_its_file_alias() {
 
 #[test]
 fn an_ambiguous_open_document_version_refuses_the_whole_edit() {
-    let temp = vmux_test::TestTempDir::new("vmux-ed-ost-workspace-edit-tests").unwrap();
+    let temp = vmux_test::TempDir::new("vmux-ed-ost-workspace-edit-tests").unwrap();
     let path = temp.path().join("main.rs");
     std::fs::write(&path, ApplyEdit::BEFORE).unwrap();
     let request = lsp_types::WorkspaceEdit {
@@ -242,7 +242,7 @@ fn an_ambiguous_open_document_version_refuses_the_whole_edit() {
 #[test]
 fn unversioned_multi_document_edits_preserve_changes_to_affected_buffers() {
     for mode in 0..5 {
-        let temp = vmux_test::TestTempDir::new("vmux-ed-ost-workspace-edit-tests").unwrap();
+        let temp = vmux_test::TempDir::new("vmux-ed-ost-workspace-edit-tests").unwrap();
         let source = temp.path().join("source.rs");
         let target = temp.path().join("target.rs");
         std::fs::write(&source, ApplyEdit::BEFORE).unwrap();
@@ -355,7 +355,7 @@ fn unversioned_multi_document_edits_preserve_changes_to_affected_buffers() {
 #[test]
 fn server_edits_and_replies_refuse_replaced_transports_on_the_same_entity() {
     for replaced in [false, true] {
-        let temp = vmux_test::TestTempDir::new("vmux-ed-ost-workspace-edit-tests").unwrap();
+        let temp = vmux_test::TempDir::new("vmux-ed-ost-workspace-edit-tests").unwrap();
         let path = temp.path().join("main.rs");
         std::fs::write(&path, ApplyEdit::BEFORE).unwrap();
         let (mut app, views) = ApplyEdit::bare(&path, 1);
@@ -410,7 +410,7 @@ fn server_edits_and_replies_refuse_replaced_transports_on_the_same_entity() {
 #[test]
 fn queued_edits_refuse_changed_buffers_rebindings_and_server_replacement() {
     for change in 0..6 {
-        let temp = vmux_test::TestTempDir::new("vmux-ed-ost-workspace-edit-tests").unwrap();
+        let temp = vmux_test::TempDir::new("vmux-ed-ost-workspace-edit-tests").unwrap();
         let path = temp.path().join("main.rs");
         std::fs::write(&path, ApplyEdit::BEFORE).unwrap();
         let (app, views) = ApplyEdit::bare(&path, 1);
@@ -479,7 +479,7 @@ fn queued_edits_refuse_changed_buffers_rebindings_and_server_replacement() {
 
 #[test]
 fn a_rename_reply_edits_the_panes_the_way_an_apply_edit_request_does() {
-    let temp = vmux_test::TestTempDir::new("vmux-ed-ost-workspace-edit-tests").unwrap();
+    let temp = vmux_test::TempDir::new("vmux-ed-ost-workspace-edit-tests").unwrap();
     let path = temp.path().join("main.rs");
     std::fs::write(&path, ApplyEdit::BEFORE).unwrap();
 
@@ -493,7 +493,7 @@ fn a_rename_reply_edits_the_panes_the_way_an_apply_edit_request_does() {
 
 #[test]
 fn apply_edit_reaches_every_pane_showing_the_file() {
-    let temp = vmux_test::TestTempDir::new("vmux-ed-ost-workspace-edit-tests").unwrap();
+    let temp = vmux_test::TempDir::new("vmux-ed-ost-workspace-edit-tests").unwrap();
     let path = temp.path().join("main.rs");
     std::fs::write(&path, ApplyEdit::BEFORE).unwrap();
 
@@ -520,7 +520,7 @@ fn apply_edit_reaches_every_pane_showing_the_file() {
 
 #[test]
 fn the_whole_edit_undoes_in_one_step() {
-    let temp = vmux_test::TestTempDir::new("vmux-ed-ost-workspace-edit-tests").unwrap();
+    let temp = vmux_test::TempDir::new("vmux-ed-ost-workspace-edit-tests").unwrap();
     let path = temp.path().join("main.rs");
     std::fs::write(&path, ApplyEdit::BEFORE).unwrap();
 
@@ -535,7 +535,7 @@ fn the_whole_edit_undoes_in_one_step() {
 
 #[test]
 fn panes_that_have_drifted_apart_are_refused_rather_than_corrupted() {
-    let temp = vmux_test::TestTempDir::new("vmux-ed-ost-workspace-edit-tests").unwrap();
+    let temp = vmux_test::TempDir::new("vmux-ed-ost-workspace-edit-tests").unwrap();
     let path = temp.path().join("main.rs");
     std::fs::write(&path, ApplyEdit::BEFORE).unwrap();
 
@@ -566,7 +566,7 @@ fn panes_that_have_drifted_apart_are_refused_rather_than_corrupted() {
 
 #[test]
 fn the_server_is_told_the_edit_applied() {
-    let temp = vmux_test::TestTempDir::new("vmux-ed-ost-workspace-edit-tests").unwrap();
+    let temp = vmux_test::TempDir::new("vmux-ed-ost-workspace-edit-tests").unwrap();
     let path = temp.path().join("main.rs");
     std::fs::write(&path, ApplyEdit::BEFORE).unwrap();
 
@@ -580,7 +580,7 @@ fn the_server_is_told_the_edit_applied() {
 
 #[test]
 fn a_document_no_pane_shows_is_edited_on_disk() {
-    let temp = vmux_test::TestTempDir::new("vmux-ed-ost-workspace-edit-tests").unwrap();
+    let temp = vmux_test::TempDir::new("vmux-ed-ost-workspace-edit-tests").unwrap();
     let path = temp.path().join("closed.rs");
     std::fs::write(&path, ApplyEdit::BEFORE).unwrap();
 
@@ -594,7 +594,7 @@ fn a_document_no_pane_shows_is_edited_on_disk() {
 #[test]
 #[allow(clippy::mutable_key_type)]
 fn a_later_invalid_document_leaves_earlier_documents_untouched() {
-    let temp = vmux_test::TestTempDir::new("vmux-ed-ost-workspace-edit-tests").unwrap();
+    let temp = vmux_test::TempDir::new("vmux-ed-ost-workspace-edit-tests").unwrap();
     let first = temp.path().join("a.rs");
     let invalid = temp.path().join("z.rs");
     std::fs::write(&first, ApplyEdit::BEFORE).unwrap();
@@ -672,7 +672,7 @@ fn a_later_invalid_document_leaves_earlier_documents_untouched() {
 
 #[test]
 fn multiple_text_document_edits_for_the_same_file_fold_sequentially() {
-    let temp = vmux_test::TestTempDir::new("vmux-ed-ost-workspace-edit-tests").unwrap();
+    let temp = vmux_test::TempDir::new("vmux-ed-ost-workspace-edit-tests").unwrap();
     let path = temp.path().join("main.rs");
     std::fs::write(&path, ApplyEdit::BEFORE).unwrap();
 

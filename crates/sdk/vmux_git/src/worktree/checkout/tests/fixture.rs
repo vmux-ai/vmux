@@ -5,15 +5,15 @@ use std::process::{Command, Output};
 use std::time::Duration;
 
 use vmux_ecs::{OperationBundle, OperationState, OperationTarget, OperationTargetRevision};
-use vmux_test::{TestCorePlugins, TestDriver, TestTempDir};
+use vmux_test::{Driver, TempDir, TestCorePlugins};
 
 use super::super::*;
 use crate::worktree::{TabWorktree, TabWorktreeActivation};
 
 pub(super) struct CheckoutFixture {
     pub(super) app: App,
-    pub(super) repository: TestTempDir,
-    pub(super) storage: TestTempDir,
+    pub(super) repository: TempDir,
+    pub(super) storage: TempDir,
     pub(super) operation: Entity,
 }
 
@@ -30,8 +30,8 @@ impl CheckoutFixture {
     }
 
     pub(super) fn new() -> Self {
-        let repository = TestTempDir::new("vmux-layout-checkout-repo").unwrap();
-        let storage = TestTempDir::new("vmux-layout-checkout-store").unwrap();
+        let repository = TempDir::new("vmux-layout-checkout-repo").unwrap();
+        let storage = TempDir::new("vmux-layout-checkout-store").unwrap();
         repository.write_file("seed.txt", "seed\n").unwrap();
         for args in [
             vec!["init", "--quiet", "-b", "main"],
@@ -102,7 +102,7 @@ impl CheckoutFixture {
     pub(super) fn wait_for_creation(&mut self) {
         let marker = self.repository.join(".git/vmux-checkout-started");
         let operation = self.operation;
-        TestDriver(&mut self.app)
+        Driver(&mut self.app)
             .drive_until(Duration::from_secs(5), |world| {
                 if let Some(failure) = world.get::<Failure>(operation) {
                     panic!("checkout failed: {}", failure.0);
@@ -115,7 +115,7 @@ impl CheckoutFixture {
     pub(super) fn finish_creation(&mut self) -> TabWorktreeActivation {
         self.release_creation();
         let operation = self.operation;
-        TestDriver(&mut self.app)
+        Driver(&mut self.app)
             .drive_until(Duration::from_secs(5), |world| {
                 if let Some(failure) = world.get::<Failure>(operation) {
                     panic!("checkout failed: {}", failure.0);
@@ -175,7 +175,7 @@ impl CheckoutFixture {
 
     pub(super) fn complete(&mut self) -> OperationState {
         let operation = self.operation;
-        TestDriver(&mut self.app)
+        Driver(&mut self.app)
             .drive_until(Duration::from_secs(5), |world| {
                 matches!(
                     world.get::<OperationState>(operation),
@@ -196,7 +196,7 @@ impl CheckoutFixture {
 
     pub(super) fn wait_for_custody(&mut self) -> PathBuf {
         let operation = self.operation;
-        TestDriver(&mut self.app)
+        Driver(&mut self.app)
             .drive_until(Duration::from_secs(5), |world| {
                 world.get::<custody::Moved>(operation).is_some()
             })
@@ -211,7 +211,7 @@ impl CheckoutFixture {
 
     pub(super) fn wait_for_phase(&mut self, expected: Phase) {
         let operation = self.operation;
-        TestDriver(&mut self.app)
+        Driver(&mut self.app)
             .drive_until(Duration::from_secs(5), |world| {
                 world.get::<Progress>(operation).unwrap().0 == expected
             })

@@ -281,7 +281,7 @@ fn acp_mode_catalog_remembers_the_session_agent_identity() {
 #[test]
 fn fresh_agent_session_applies_last_used_model() {
     let mut app = App::new();
-    let directory = vmux_test::TestTempDir::new("vmux-acp-config").unwrap();
+    let directory = vmux_test::TempDir::new("vmux-acp-config").unwrap();
     directory
         .write_file(
             "agent-models.json",

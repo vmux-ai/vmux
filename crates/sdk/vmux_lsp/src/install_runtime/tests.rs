@@ -15,7 +15,7 @@ use vmux_ecs::{OperationBundle, OperationRetained, OperationState, OperationTarg
 use vmux_job::{BlockingSubmit, BlockingTaskPlugin, Lane};
 use vmux_os::installer::http::Get;
 use vmux_os::installer::temporary::TemporaryDirectory;
-use vmux_test::{TestJobWake, TestTempDir};
+use vmux_test::{JobWake, TempDir};
 use vmux_tool::io::Execute;
 
 #[derive(Resource)]
@@ -102,7 +102,7 @@ impl NativeServer {
 
 struct Fixture {
     app: App,
-    directory: TestTempDir,
+    directory: TempDir,
     store: PackageStore,
     operation: Entity,
     events: mpsc::Receiver<()>,
@@ -137,7 +137,7 @@ impl Fixture {
                 serde_json::json!(format!("sha256:{}", "0".repeat(64)));
         }
         let server = NativeServer::new(serde_json::to_vec(&metadata).unwrap(), archive, listener);
-        let directory = TestTempDir::new("vmux-ed-lsp-install").unwrap();
+        let directory = TempDir::new("vmux-ed-lsp-install").unwrap();
         let store = PackageStore::from(directory.path());
         let package = Package {
             name: PackageName::try_from("server").unwrap(),
@@ -161,7 +161,7 @@ impl Fixture {
             )]),
         };
         let mut app = App::new();
-        let (job_wake, events) = TestJobWake::channel(256);
+        let (job_wake, events) = JobWake::channel(256);
         app.insert_resource(job_wake)
             .insert_resource(MetadataEndpoint(format!("http://{address}/release")))
             .add_plugins((

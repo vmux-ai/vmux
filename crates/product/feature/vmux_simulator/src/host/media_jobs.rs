@@ -348,7 +348,7 @@ fn submit_bounded_command(
 mod tests {
     use super::*;
     use vmux_ecs::OperationBundle;
-    use vmux_test::{TestDriver, TestTempDir};
+    use vmux_test::{Driver, TempDir};
 
     fn run_bounded_command(cmd: PendingBoundedCommand) -> Result<(Vec<u8>, Vec<u8>, bool), String> {
         let mut app = App::new();
@@ -361,7 +361,7 @@ mod tests {
             .world_mut()
             .spawn((OperationBundle::named("test-bounded-command"), cmd))
             .id();
-        TestDriver(&mut app)
+        Driver(&mut app)
             .drive_until(Duration::from_secs(10), |world| {
                 world.get::<BoundedCommandOutcome>(entity).is_some()
             })
@@ -375,7 +375,7 @@ mod tests {
 
     #[test]
     fn read_bytes_rejects_symlinks_and_fifos() {
-        let dir = TestTempDir::new("vmux-sim-media-test").unwrap();
+        let dir = TempDir::new("vmux-sim-media-test").unwrap();
         let target = dir.write_file("target.bin", b"hello").unwrap();
         let link = dir.join("link.bin");
         std::os::unix::fs::symlink(&target, &link).unwrap();

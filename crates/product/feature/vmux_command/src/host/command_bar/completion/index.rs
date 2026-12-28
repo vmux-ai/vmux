@@ -108,7 +108,7 @@ mod tests {
     use std::task::{Context, Poll, Waker};
     use std::time::Duration;
 
-    use vmux_test::{TestJobWake, TestTempDir};
+    use vmux_test::{JobWake as TestJobWake, TempDir};
 
     use super::*;
     use crate::host::command_bar::completion::RootWalkOutcome;
@@ -199,7 +199,7 @@ mod tests {
         bevy_tasks::IoTaskPool::get_or_init(|| {
             bevy_tasks::TaskPoolBuilder::new().num_threads(2).build()
         });
-        let dir = TestTempDir::new("vmux-command-index").unwrap();
+        let dir = TempDir::new("vmux-command-index").unwrap();
         let path = dir.path().to_path_buf();
         let mut app = App::new();
         app.add_plugins(IndexPlugin);

@@ -525,7 +525,7 @@ fn release(
 mod tests {
     use std::process::Command;
 
-    use vmux_test::{TestDriver, TestTempDir};
+    use vmux_test::{Driver, TempDir};
 
     use super::*;
     use crate::EngineClient;
@@ -533,12 +533,12 @@ mod tests {
     struct Fixture {
         app: App,
         engine: Entity,
-        _directory: TestTempDir,
+        _directory: TempDir,
     }
 
     impl Fixture {
         fn new(phase: Phase, deadline: Instant) -> Self {
-            let directory = TestTempDir::new("vm").unwrap();
+            let directory = TempDir::new("vm").unwrap();
             let mut settings = Settings::new(directory.join("engine"), directory.path());
             SettingsIo::validate(&mut settings).unwrap();
             let lease = Lease::new(&settings.directory, "engine.lock").unwrap();
@@ -587,7 +587,7 @@ mod tests {
 
         fn settle(&mut self) -> Phase {
             let engine = self.engine;
-            TestDriver(&mut self.app)
+            Driver(&mut self.app)
                 .drive_until(Duration::from_secs(3), |world| {
                     matches!(
                         world.get::<Phase>(engine),
@@ -607,7 +607,7 @@ mod tests {
 
     #[test]
     fn startup_retries_a_probe_lease_and_requires_ownership_publication_before_launch() {
-        let directory = TestTempDir::new("vm").unwrap();
+        let directory = TempDir::new("vm").unwrap();
         let mut settings = Settings::new(directory.join("engine"), directory.path());
         SettingsIo::validate(&mut settings).unwrap();
         std::fs::create_dir(settings.directory.join("engine-state.json")).unwrap();

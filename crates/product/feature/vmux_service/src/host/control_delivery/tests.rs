@@ -6,7 +6,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tokio::net::UnixListener;
 use tokio::sync::mpsc;
 use vmux_api::protocol::{ClientMessage, ServiceMessage};
-use vmux_test::TestTempDir;
+use vmux_test::TempDir;
 use vmux_transport::service::ServiceConnection;
 use vmux_transport::{Executor, Wake};
 
@@ -17,14 +17,14 @@ struct Fixture {
     source: Entity,
     socket: PathBuf,
     binary: PathBuf,
-    _directory: TestTempDir,
+    _directory: TempDir,
     exited: mpsc::Receiver<()>,
 }
 
 #[cfg(test)]
 impl Fixture {
     async fn new() -> Self {
-        let directory = TestTempDir::new("vmux-svc-delivery").unwrap();
+        let directory = TempDir::new("vmux-svc-delivery").unwrap();
         let socket = directory.join("service.sock");
         let listener = UnixListener::bind(&socket).unwrap();
         let binary = std::env::current_exe().unwrap();

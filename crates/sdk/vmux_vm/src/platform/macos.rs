@@ -410,7 +410,7 @@ mod tests {
 
     #[test]
     fn seatbelt_profile_denies_reads_writes_links_and_clones_on_ssh_key() {
-        let directory = vmux_test::TestTempDir::new("vm").unwrap();
+        let directory = vmux_test::TempDir::new("vm").unwrap();
         let helper = directory.path().join("helper");
         std::fs::write(&helper, b"").unwrap();
         let settings = Settings::new(

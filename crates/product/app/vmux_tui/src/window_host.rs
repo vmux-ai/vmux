@@ -193,7 +193,7 @@ mod tests {
 
     #[test]
     fn step_renders_non_blank_frame_and_populates_hits_without_terminal_driver() {
-        let dir = vmux_test::TestTempDir::new("vmux-tui-window").unwrap();
+        let dir = vmux_test::TempDir::new("vmux-tui-window").unwrap();
         let cols = 80;
         let rows = 24;
         let theme = ThemePreset::Nord;

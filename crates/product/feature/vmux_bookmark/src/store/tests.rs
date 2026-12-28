@@ -3,7 +3,7 @@ use bevy_app::{PostUpdate, Update};
 use vmux_api::PageIcon;
 use vmux_api::bookmark::BookmarkFolderSettings;
 use vmux_store::snapshot::SaveEntity;
-use vmux_test::{TestCorePlugins, TestDriver, TestTempDir};
+use vmux_test::{Driver, TempDir, TestCorePlugins};
 
 fn store_app() -> App {
     let mut app = App::new();
@@ -17,7 +17,7 @@ fn store_app() -> App {
 
 #[test]
 fn unsupported_icons_do_not_prevent_saved_bookmarks_from_loading() {
-    let directory = TestTempDir::new("vmux-bm-icons").unwrap();
+    let directory = TempDir::new("vmux-bm-icons").unwrap();
     let body = r#"(resources: {}, entities: { 1: (components: {
         "vmux_ecs::Pin": (),
         "vmux_ecs::Uuid": ("retained"),
@@ -35,7 +35,7 @@ fn unsupported_icons_do_not_prevent_saved_bookmarks_from_loading() {
     app.world_mut().spawn(OfferedBookmarkDefaults::default());
     let load = BookmarkFile(&path).load().unwrap();
     app.world_mut().commands().queue(ApplyBookmarkLoad(load));
-    TestDriver(&mut app).update_n(2);
+    Driver(&mut app).update_n(2);
     let mut pins = app
         .world_mut()
         .query_filtered::<(&Uuid, &PageMetadata), With<Pin>>();
@@ -48,10 +48,10 @@ fn unsupported_icons_do_not_prevent_saved_bookmarks_from_loading() {
 
 #[test]
 fn failed_bookmark_write_retries_after_storage_recovers_without_a_new_edit() {
-    let directory = TestTempDir::new("vmux-bm-retry").unwrap();
+    let directory = TempDir::new("vmux-bm-retry").unwrap();
     let path = directory.create_dir("bookmarks.ron").unwrap();
     let mut app = App::new();
-    TestDriver(&mut app).init_harness(1_700_000_000_000);
+    Driver(&mut app).init_harness(1_700_000_000_000);
     app.add_plugins((
         bevy_app::TaskPoolPlugin::default(),
         bevy_asset::AssetPlugin::default(),
@@ -88,7 +88,7 @@ fn failed_bookmark_write_retries_after_storage_recovers_without_a_new_edit() {
             .is_some()
     );
     std::fs::remove_dir(&path).unwrap();
-    TestDriver(&mut app).advance(Duration::from_secs(60));
+    Driver(&mut app).advance(Duration::from_secs(60));
     assert!(path.is_file());
     let state = app.world().get::<State>(store).unwrap();
     assert!(state.dirty.is_none());
@@ -98,7 +98,7 @@ fn failed_bookmark_write_retries_after_storage_recovers_without_a_new_edit() {
 
 #[test]
 fn save_then_load_round_trips_bookmarks_and_excludes_save_entities() {
-    let dir = TestTempDir::new("vmux-bm-roundtrip").unwrap();
+    let dir = TempDir::new("vmux-bm-roundtrip").unwrap();
     let path = dir.join("bookmarks.ron");
 
     let mut save_app = store_app();
@@ -140,7 +140,7 @@ fn save_then_load_round_trips_bookmarks_and_excludes_save_entities() {
             });
         },
     );
-    TestDriver(&mut save_app).update_n(2);
+    Driver(&mut save_app).update_n(2);
 
     assert!(path.exists(), "bookmarks.ron written");
     let ron = std::fs::read_to_string(&path).unwrap();
@@ -159,7 +159,7 @@ fn save_then_load_round_trips_bookmarks_and_excludes_save_entities() {
             LoadWorldSnapshot::<BookmarkFilter>::from(p2.clone()),
         ));
     });
-    TestDriver(&mut load_app).update_n(2);
+    Driver(&mut load_app).update_n(2);
 
     let bookmarks = load_app
         .world_mut()
@@ -195,7 +195,7 @@ fn save_then_load_round_trips_bookmarks_and_excludes_save_entities() {
 
 #[test]
 fn an_unavailable_icon_does_not_hide_other_bookmarks_or_rewrite_the_source() {
-    let directory = TestTempDir::new("vmux-bm-unavailable-icon").unwrap();
+    let directory = TempDir::new("vmux-bm-unavailable-icon").unwrap();
     let body = r#"(
         resources: {},
         entities: {
@@ -446,7 +446,7 @@ fn new_folders_follow_root_bookmarks_after_vm_pin_migration() {
 
 #[test]
 fn existing_bookmark_store_receives_missing_defaults() {
-    let dir = TestTempDir::new("vmux-bm-defaults").expect("tempdir");
+    let dir = TempDir::new("vmux-bm-defaults").expect("tempdir");
     let path = dir.join("bookmarks.ron");
     let mut save_app = store_app();
     save_app.add_plugins(SchemaPlugin::<BookmarkStore>::default());
@@ -473,7 +473,7 @@ fn existing_bookmark_store_receives_missing_defaults() {
             });
         },
     );
-    TestDriver(&mut save_app).update_n(2);
+    Driver(&mut save_app).update_n(2);
 
     let defaults = BookmarkDefaults {
         urls: vec!["vmux://start/".into(), "vmux://terminal/".into()],
@@ -506,7 +506,7 @@ fn existing_bookmark_store_receives_missing_defaults() {
     load_app.world_mut().commands().queue(ApplyBookmarkLoad(
         LoadWorldSnapshot::<BookmarkFilter>::from(path),
     ));
-    TestDriver(&mut load_app).update_n(2);
+    Driver(&mut load_app).update_n(2);
 
     assert!(load_app.world().get::<Ready>(store).is_some());
     assert!(load_app.world().get::<Loading>(store).is_none());
@@ -589,7 +589,7 @@ fn existing_bookmark_store_receives_missing_defaults() {
 
 #[test]
 fn failed_bookmark_deserialization_recovers_store_to_ready_on_post_startup() {
-    let directory = TestTempDir::new("vmux-bm-recover").unwrap();
+    let directory = TempDir::new("vmux-bm-recover").unwrap();
     let path = directory
         .write_file("bookmarks.ron", "not valid ron {{{")
         .unwrap();
@@ -641,7 +641,7 @@ fn failed_bookmark_deserialization_recovers_store_to_ready_on_post_startup() {
 
 #[test]
 fn startup_load_seeds_default_bookmarks_in_test_mode_without_writing_to_disk() {
-    let directory = TestTempDir::new("vmux-bm-startup").unwrap();
+    let directory = TempDir::new("vmux-bm-startup").unwrap();
     let path = directory.join("bookmarks.ron");
     let defaults = BookmarkDefaults {
         urls: vec!["vmux://start/".into(), "vmux://knowledge/".into()],
@@ -684,7 +684,7 @@ fn startup_load_seeds_default_bookmarks_in_test_mode_without_writing_to_disk() {
 
 #[test]
 fn legacy_resource_offered_defaults_migrates_to_component_entity_on_load() {
-    let directory = TestTempDir::new("vmux-bm-legacy-offered").unwrap();
+    let directory = TempDir::new("vmux-bm-legacy-offered").unwrap();
     let body = r#"(
         resources: {
             "vmux_desktop::bookmark_persistence::OfferedBookmarkDefaults": (
@@ -714,7 +714,7 @@ fn legacy_resource_offered_defaults_migrates_to_component_entity_on_load() {
     app.add_plugins(SchemaPlugin::<BookmarkStore>::default());
     let load = BookmarkFile(&path).load().unwrap();
     app.world_mut().commands().queue(ApplyBookmarkLoad(load));
-    TestDriver(&mut app).update_n(2);
+    Driver(&mut app).update_n(2);
     let offered = app
         .world_mut()
         .query::<&OfferedBookmarkDefaults>()

@@ -98,7 +98,7 @@ fn captured_canonical_tab_survives_store_reload_with_empty_leaves_weights_and_se
             pending.extend(children.iter());
         }
     }
-    let directory = vmux_test::TestTempDir::new("vmux-layout-archive").unwrap();
+    let directory = vmux_test::TempDir::new("vmux-layout-archive").unwrap();
     let path = directory.path().join("archive.ron");
     let saved = SaveWorldSnapshot::<With<Save>>::from(path.clone())
         .apply(app.world_mut())

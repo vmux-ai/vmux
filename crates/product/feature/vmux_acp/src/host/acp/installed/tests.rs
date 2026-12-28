@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use vmux_profile::{ActiveProfile, Paths, Profile, ProfileDirectories};
-use vmux_test::{TestJobWake, TestTempDir};
+use vmux_test::{JobWake, TempDir};
 
 use super::super::registry::{BinaryTarget, Distribution, PackageDist};
 use super::*;
@@ -44,7 +44,7 @@ impl Drop for ShortGate {
 
 struct Fixture {
     app: App,
-    directory: TestTempDir,
+    directory: TempDir,
     agent: Entity,
     catalog: Entity,
     profile: Entity,
@@ -55,7 +55,7 @@ struct Fixture {
 #[cfg(test)]
 impl Fixture {
     fn new() -> Self {
-        let directory = TestTempDir::new("vmux-acp-installed").unwrap();
+        let directory = TempDir::new("vmux-acp-installed").unwrap();
         let paths = Paths::at(Profile::named("test"), directory.path().join("data"));
         let agents = paths.agents();
         let target = match (std::env::consts::OS, std::env::consts::ARCH) {
@@ -114,7 +114,7 @@ impl Fixture {
         app.insert_resource(runtime)
             .add_message::<vmux_contract::agent::SwapStackSession>()
             .add_message::<vmux_transport::ServiceRequest>();
-        let (wake, wakes) = TestJobWake::channel(64);
+        let (wake, wakes) = JobWake::channel(64);
         app.insert_resource(wake).add_plugins((
             vmux_tool::io::ObservationIoPlugin,
             vmux_os::installer::activation::PackageActivationPlugin,

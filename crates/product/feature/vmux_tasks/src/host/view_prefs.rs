@@ -120,7 +120,7 @@ mod tests {
     use std::path::PathBuf;
 
     use vmux_store::RonDocumentStatus;
-    use vmux_test::TestTempDir;
+    use vmux_test::TempDir;
 
     use super::*;
 
@@ -185,7 +185,7 @@ mod tests {
 
     #[test]
     fn filter_mutation_and_v1_ron_round_trip_through_ron_document() {
-        let dir = TestTempDir::new("vmux-tasks-view-prefs").unwrap();
+        let dir = TempDir::new("vmux-tasks-view-prefs").unwrap();
         let path = dir.write_file("view-prefs.ron", VIEW_PREFS_V1_RON).unwrap();
 
         let mut app = prefs_app(path.clone());

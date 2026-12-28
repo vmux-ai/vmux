@@ -1,9 +1,9 @@
 use vmux_service::cleanup::LegacyRegistrations;
-use vmux_test::TestTempDir;
+use vmux_test::TempDir;
 
 #[test]
 fn finds_and_lists_legacy_plists() {
-    let dir = TestTempDir::new("vmux-svc-cleanup-list").unwrap();
+    let dir = TempDir::new("vmux-svc-cleanup-list").unwrap();
     dir.write_file("ai.vmux.service.plist", "<plist/>").unwrap();
     dir.write_file("ai.vmux.service.dev.plist", "<plist/>")
         .unwrap();
@@ -35,7 +35,7 @@ fn extracts_label_from_filename() {
 
 #[test]
 fn cleanup_removes_files() {
-    let dir = TestTempDir::new("vmux-svc-cleanup-rm").unwrap();
+    let dir = TempDir::new("vmux-svc-cleanup-rm").unwrap();
     let plist = dir
         .write_file("ai.vmux.service.dev.plist", "<plist/>")
         .unwrap();
@@ -50,7 +50,7 @@ fn cleanup_removes_files() {
 
 #[test]
 fn cleanup_is_idempotent_when_no_files_present() {
-    let dir = TestTempDir::new("vmux-svc-cleanup-empty").unwrap();
+    let dir = TempDir::new("vmux-svc-cleanup-empty").unwrap();
     let found = LegacyRegistrations::in_directory(dir.path()).unwrap();
     assert!(found.paths().is_empty());
 }

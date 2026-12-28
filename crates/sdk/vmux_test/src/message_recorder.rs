@@ -50,14 +50,14 @@ fn record_messages<M: Message + Clone>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::TestApp;
+    use crate::App;
 
     #[derive(Message, Clone, Debug, PartialEq, Eq)]
     struct SampleMessage(u32);
 
     #[test]
     fn message_recorder_captures_messages_across_frames_idempotently() {
-        let mut harness = TestApp::default()
+        let mut harness = App::default()
             .with_plugin(MessageRecorderPlugin::<SampleMessage>::default())
             .with_plugin(MessageRecorderPlugin::<SampleMessage>::default());
         harness.send(SampleMessage(10));

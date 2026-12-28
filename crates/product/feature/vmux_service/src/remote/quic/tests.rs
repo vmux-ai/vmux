@@ -91,7 +91,7 @@ pub(crate) mod live {
     }
 
     struct Harness {
-        _directory: vmux_test::TestTempDir,
+        _directory: vmux_test::TempDir,
         address: std::net::SocketAddr,
         fingerprint: String,
         authorization_store: RemoteAuthorizationStore,
@@ -103,7 +103,7 @@ pub(crate) mod live {
 
     impl Harness {
         fn start() -> Self {
-            let directory = vmux_test::TestTempDir::new("vmux-svc-quic").unwrap();
+            let directory = vmux_test::TempDir::new("vmux-svc-quic").unwrap();
             let authorization_store =
                 RemoteAuthorizationStore::new(directory.join("authorizations.ron"));
             crate::RemoteAuthorizationStoreIo(&authorization_store)
@@ -532,7 +532,7 @@ pub(crate) mod live {
 
         let socket = vmux_transport::quic::tunnel::TunnelSocket::new(control.clone());
         let inner = InnerEndpoint::open(socket, &identity).expect("inner endpoint");
-        let directory = vmux_test::TestTempDir::new("vmux-svc-quic-stop").expect("tempdir");
+        let directory = vmux_test::TempDir::new("vmux-svc-quic-stop").expect("tempdir");
         let store = RemoteAuthorizationStore::new(directory.join("authorizations.ron"));
         crate::RemoteAuthorizationStoreIo(&store)
             .ensure()

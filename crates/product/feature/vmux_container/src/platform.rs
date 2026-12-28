@@ -95,11 +95,11 @@ impl TryFrom<&Settings> for EngineLogs {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use vmux_test::TestTempDir;
+    use vmux_test::TempDir;
 
     #[test]
     fn read_caps_tail_to_64kib() {
-        let dir = TestTempDir::new("vmux-container-tail").unwrap();
+        let dir = TempDir::new("vmux-container-tail").unwrap();
         let settings = Settings::new(dir.path(), dir.path());
         let mut payload = vec![b'a'; 128 * 1024];
         payload.extend_from_slice(b"TAIL");
@@ -112,7 +112,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn read_rejects_symlinks_and_fifos() {
-        let dir = TestTempDir::new("vmux-container-symlink").unwrap();
+        let dir = TempDir::new("vmux-container-symlink").unwrap();
         let secret = dir.write_file("secret.txt", "top-secret").unwrap();
         let link = dir.join("guest.log");
         std::os::unix::fs::symlink(&secret, &link).unwrap();

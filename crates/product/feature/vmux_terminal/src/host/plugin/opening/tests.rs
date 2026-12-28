@@ -18,7 +18,7 @@ use super::super::tests::test_settings;
 use super::{TerminalOpeningPlugin, spawn_layout_requested_content};
 use crate::Terminal;
 use crate::launch::TerminalLaunch;
-use vmux_test::TestTempDir;
+use vmux_test::TempDir;
 
 struct PageOpenFixture;
 
@@ -37,7 +37,7 @@ impl PageOpenFixture {
         app
     }
 
-    fn space_with_dir(dir: &TestTempDir) -> SpaceWorkspaces {
+    fn space_with_dir(dir: &TempDir) -> SpaceWorkspaces {
         let mut spaces = SpaceWorkspaces::default();
         spaces.spaces.insert(
             BOOTSTRAP_SPACE_ID.to_string(),
@@ -139,7 +139,7 @@ fn terminal_page_open_retains_the_previous_surface_until_commit() {
 
 #[test]
 fn open_terminal_page_uses_per_space_startup_dir() {
-    let dir = TestTempDir::new("vmux-term-space-dir").unwrap();
+    let dir = TempDir::new("vmux-term-space-dir").unwrap();
     let mut app = PageOpenFixture::app(Some(PageOpenFixture::space_with_dir(&dir)));
 
     let stack = app.world_mut().spawn(StackBundle::default()).id();
@@ -172,8 +172,8 @@ fn open_terminal_page_without_workspace_uses_shell_default() {
 
 #[test]
 fn open_terminal_page_prefers_ancestor_tab_startup_dir() {
-    let space_dir = TestTempDir::new("vmux-term-space-dir").unwrap();
-    let tab_dir = TestTempDir::new("vmux-term-tab-dir").unwrap();
+    let space_dir = TempDir::new("vmux-term-space-dir").unwrap();
+    let tab_dir = TempDir::new("vmux-term-tab-dir").unwrap();
     let mut app = PageOpenFixture::app(Some(PageOpenFixture::space_with_dir(&space_dir)));
 
     let tab = app
@@ -203,7 +203,7 @@ fn open_terminal_page_prefers_ancestor_tab_startup_dir() {
 
 #[test]
 fn open_terminal_page_rejects_invalid_ancestor_tab_startup_dir() {
-    let fallback_dir = TestTempDir::new("vmux-term-fallback-dir").unwrap();
+    let fallback_dir = TempDir::new("vmux-term-fallback-dir").unwrap();
     let mut app = PageOpenFixture::app(Some(PageOpenFixture::space_with_dir(&fallback_dir)));
 
     let tab = app
@@ -233,7 +233,7 @@ fn open_terminal_page_rejects_invalid_ancestor_tab_startup_dir() {
 
 #[test]
 fn layout_terminal_rejects_invalid_ancestor_tab_startup_dir() {
-    let fallback_dir = TestTempDir::new("vmux-term-layout-dir").unwrap();
+    let fallback_dir = TempDir::new("vmux-term-layout-dir").unwrap();
     let spaces = PageOpenFixture::space_with_dir(&fallback_dir);
 
     let mut app = App::new();

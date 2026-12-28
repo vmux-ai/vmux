@@ -60,7 +60,7 @@ fn mock_cancel_vault_rename(trigger: On<CancelVaultRename>, mut log: ResMut<Mock
 }
 
 struct RenameFixture {
-    directory: vmux_test::TestTempDir,
+    directory: vmux_test::TempDir,
     app: App,
     view: Entity,
     operation: Entity,
@@ -68,7 +68,7 @@ struct RenameFixture {
 
 impl RenameFixture {
     fn new(destination_exists: bool, defer_prepare: bool) -> Self {
-        let directory = vmux_test::TestTempDir::new("vmux-exp-explorer-entry-tests").unwrap();
+        let directory = vmux_test::TempDir::new("vmux-exp-explorer-entry-tests").unwrap();
         let root = directory.path().canonicalize().unwrap();
         let old = root.join("alpha.md");
         std::fs::write(&old, "# Alpha\n").unwrap();
@@ -205,13 +205,13 @@ fn failed_filesystem_rename_does_not_start_planned_knowledge_rewrites() {
 }
 
 struct QueuedRenames {
-    directory: vmux_test::TestTempDir,
+    directory: vmux_test::TempDir,
     app: App,
 }
 
 impl QueuedRenames {
     fn new(defer_prepare: bool) -> Self {
-        let directory = vmux_test::TestTempDir::new("vmux-exp-explorer-entry-tests").unwrap();
+        let directory = vmux_test::TempDir::new("vmux-exp-explorer-entry-tests").unwrap();
         let mut app = App::new();
         app.add_plugins((
             bevy_app::TaskPoolPlugin::default(),

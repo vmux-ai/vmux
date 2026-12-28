@@ -8,15 +8,13 @@ use vmux_ecs::{Active, IoTask, IoTaskPlugin, IoTaskSet, TaskError};
 use vmux_time::{Clock, Deadline};
 
 use crate::{
-    QueryGcDeadline, QueryGcTimer, QueryInvalidateTag, QueryPhase, QueryPolicy, QueryRetryAt,
-    QueryRetryTimer, QueryRuntimePlugin, QuerySet, QuerySubscriptionManaged, QueryTags,
+    GcDeadline, InvalidateTag, Phase, Policy, QueryGcTimer, QueryRetryTimer, QueryRuntimePlugin,
+    QuerySet, RetryAt, SubscriptionManaged, Tags,
 };
 
 use super::collect::QueryCacheCollectPlugin;
 use super::subscription::QueryCacheSubscriptionPlugin;
-use super::types::{
-    QueryCacheCancel, QueryCacheFetch, QueryCacheInvalidate, QueryCacheMeta, QueryFetchPending,
-};
+use super::types::{CacheCancel, CacheFetch, CacheInvalidate, CacheMeta, FetchPending};
 
 #[vmux_ecs::phantom_default]
 #[vmux_ecs::plugin(requires(QueryRuntimePlugin), non_unique, configure)]
@@ -50,9 +48,9 @@ where
             QueryCacheSubscriptionPlugin::<K, V, E>::default(),
             QueryCacheCollectPlugin::<K, V, E>::default(),
         ))
-        .add_message::<QueryCacheFetch<K, V>>()
-        .add_message::<QueryCacheCancel<K, V>>()
-        .add_message::<QueryCacheInvalidate<K, V>>()
+        .add_message::<CacheFetch<K, V>>()
+        .add_message::<CacheCancel<K, V>>()
+        .add_message::<CacheInvalidate<K, V>>()
         .configure_sets(
             Update,
             IoTaskSet::of::<V, E>()
@@ -90,15 +88,15 @@ fn invalidate<
     V: Component + Clone,
     E: Clone + Send + Sync + 'static,
 >(
-    mut requests: MessageReader<QueryCacheInvalidate<K, V>>,
+    mut requests: MessageReader<CacheInvalidate<K, V>>,
     mut entries: Query<(
         Entity,
         &K,
-        &mut QueryCacheMeta<V, E>,
-        &mut QueryPhase,
+        &mut CacheMeta<V, E>,
+        &mut Phase,
         Has<V>,
         Has<Active>,
-        Has<QueryFetchPending<V>>,
+        Has<FetchPending<V>>,
     )>,
     clock: Res<Clock>,
     mut commands: Commands,
@@ -119,14 +117,14 @@ fn invalidate<
             meta.fetched_at_ms = None;
             commands
                 .entity(entity)
-                .remove::<(QueryRetryAt, Deadline<QueryRetryTimer>)>();
+                .remove::<(RetryAt, Deadline<QueryRetryTimer>)>();
             if request.refetch_active && is_active && !is_pending && started.insert(entity) {
                 *phase = if has_value {
-                    QueryPhase::Refreshing
+                    Phase::Refreshing
                 } else {
-                    QueryPhase::Pending
+                    Phase::Pending
                 };
-                commands.entity(entity).insert(QueryFetchPending::<V> {
+                commands.entity(entity).insert(FetchPending::<V> {
                     attempt: 1,
                     started_at_ms: now,
                     marker: PhantomData,
@@ -141,16 +139,16 @@ fn invalidate_by_tag<
     V: Component + Clone,
     E: Clone + Send + Sync + 'static,
 >(
-    mut requests: MessageReader<QueryInvalidateTag>,
+    mut requests: MessageReader<InvalidateTag>,
     mut entries: Query<
         (
             Entity,
-            &QueryTags,
-            &mut QueryCacheMeta<V, E>,
-            &mut QueryPhase,
+            &Tags,
+            &mut CacheMeta<V, E>,
+            &mut Phase,
             Has<V>,
             Has<Active>,
-            Has<QueryFetchPending<V>>,
+            Has<FetchPending<V>>,
         ),
         With<K>,
     >,
@@ -167,14 +165,14 @@ fn invalidate_by_tag<
             meta.fetched_at_ms = None;
             commands
                 .entity(entity)
-                .remove::<(QueryRetryAt, Deadline<QueryRetryTimer>)>();
+                .remove::<(RetryAt, Deadline<QueryRetryTimer>)>();
             if is_active && !is_pending && started.insert(entity) {
                 *phase = if has_value {
-                    QueryPhase::Refreshing
+                    Phase::Refreshing
                 } else {
-                    QueryPhase::Pending
+                    Phase::Pending
                 };
-                commands.entity(entity).insert(QueryFetchPending::<V> {
+                commands.entity(entity).insert(FetchPending::<V> {
                     attempt: 1,
                     started_at_ms: now,
                     marker: PhantomData,
@@ -189,8 +187,8 @@ fn cancel<
     V: Component + Clone,
     E: Clone + Send + Sync + 'static,
 >(
-    mut requests: MessageReader<QueryCacheCancel<K, V>>,
-    mut entries: Query<(Entity, &K, &mut QueryPhase, Has<V>), With<QueryCacheMeta<V, E>>>,
+    mut requests: MessageReader<CacheCancel<K, V>>,
+    mut entries: Query<(Entity, &K, &mut Phase, Has<V>), With<CacheMeta<V, E>>>,
     mut commands: Commands,
 ) {
     for request in requests.read() {
@@ -199,17 +197,13 @@ fn cancel<
                 continue;
             }
             commands.entity(entity).remove::<(
-                QueryFetchPending<V>,
+                FetchPending<V>,
                 IoTask<V, E>,
                 TaskError<V, E>,
-                QueryRetryAt,
+                RetryAt,
                 Deadline<QueryRetryTimer>,
             )>();
-            *phase = if has_value {
-                QueryPhase::Ready
-            } else {
-                QueryPhase::Idle
-            };
+            *phase = if has_value { Phase::Ready } else { Phase::Idle };
         }
     }
 }
@@ -219,16 +213,16 @@ fn dispatch<
     V: Component + Clone,
     E: Clone + Send + Sync + 'static,
 >(
-    mut requests: MessageReader<QueryCacheFetch<K, V>>,
+    mut requests: MessageReader<CacheFetch<K, V>>,
     mut entries: Query<(
         Entity,
         &K,
-        &QueryCacheMeta<V, E>,
-        &mut QueryPhase,
-        &mut QueryPolicy,
-        &mut QueryTags,
+        &CacheMeta<V, E>,
+        &mut Phase,
+        &mut Policy,
+        &mut Tags,
         Has<V>,
-        Has<QueryFetchPending<V>>,
+        Has<FetchPending<V>>,
     )>,
     clock: Res<Clock>,
     mut commands: Commands,
@@ -252,11 +246,11 @@ fn dispatch<
             }
             commands
                 .entity(entity)
-                .remove::<(QueryGcDeadline, Deadline<QueryGcTimer>)>();
+                .remove::<(GcDeadline, Deadline<QueryGcTimer>)>();
             if request.managed {
                 commands
                     .entity(entity)
-                    .insert((Active, QuerySubscriptionManaged));
+                    .insert((Active, SubscriptionManaged));
             }
             let fresh = meta
                 .fetched_at_ms
@@ -265,20 +259,20 @@ fn dispatch<
                 break;
             }
             *phase = if has_value {
-                QueryPhase::Refreshing
+                Phase::Refreshing
             } else {
-                QueryPhase::Pending
+                Phase::Pending
             };
             commands
                 .entity(entity)
                 .remove::<(
-                    QueryFetchPending<V>,
+                    FetchPending<V>,
                     IoTask<V, E>,
                     TaskError<V, E>,
-                    QueryRetryAt,
+                    RetryAt,
                     Deadline<QueryRetryTimer>,
                 )>()
-                .insert(QueryFetchPending::<V> {
+                .insert(FetchPending::<V> {
                     attempt: 1,
                     started_at_ms: now,
                     marker: PhantomData,
@@ -290,13 +284,13 @@ fn dispatch<
                 .spawn((
                     Active,
                     request.key.clone(),
-                    QueryCacheMeta::<V, E>::default(),
-                    QueryPhase::Pending,
+                    CacheMeta::<V, E>::default(),
+                    Phase::Pending,
                     request.policy.unwrap_or_default(),
-                    QueryTags {
+                    Tags {
                         tags: request.tags.clone(),
                     },
-                    QueryFetchPending::<V> {
+                    FetchPending::<V> {
                         attempt: 1,
                         started_at_ms: now,
                         marker: PhantomData,
@@ -304,7 +298,7 @@ fn dispatch<
                 ))
                 .id();
             if request.managed {
-                commands.entity(spawned).insert(QuerySubscriptionManaged);
+                commands.entity(spawned).insert(SubscriptionManaged);
             }
         }
     }
@@ -316,12 +310,8 @@ fn retry_due<
     E: Clone + Send + Sync + 'static,
 >(
     mut entries: Query<
-        (Entity, &mut QueryPhase, &QueryRetryAt, Has<V>),
-        (
-            With<K>,
-            With<QueryCacheMeta<V, E>>,
-            Without<QueryFetchPending<V>>,
-        ),
+        (Entity, &mut Phase, &RetryAt, Has<V>),
+        (With<K>, With<CacheMeta<V, E>>, Without<FetchPending<V>>),
     >,
     clock: Res<Clock>,
     mut commands: Commands,
@@ -332,14 +322,14 @@ fn retry_due<
             continue;
         }
         *phase = if has_value {
-            QueryPhase::Refreshing
+            Phase::Refreshing
         } else {
-            QueryPhase::Pending
+            Phase::Pending
         };
         commands
             .entity(entity)
-            .remove::<(QueryRetryAt, Deadline<QueryRetryTimer>)>()
-            .insert(QueryFetchPending::<V> {
+            .remove::<(RetryAt, Deadline<QueryRetryTimer>)>()
+            .insert(FetchPending::<V> {
                 attempt: scheduled.attempt,
                 started_at_ms: now,
                 marker: PhantomData,

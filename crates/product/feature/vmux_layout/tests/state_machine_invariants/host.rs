@@ -27,15 +27,15 @@ use vmux_layout::tab::{Tab, TabBundle};
 use vmux_layout::{
     Feature, LauncherDismissRequest, LayoutPlugin, OpenBesideRequest, Pane, PaneBundle, PaneSplit,
 };
-use vmux_test::{ScheduleAmbiguityPlugin, TestApp};
+use vmux_test::{App, ScheduleAmbiguityPlugin};
 
 use super::invariants::{
     assert_pane_topology_invariants, assert_tree_symmetry_and_acyclicity, collect_subtree,
 };
 use super::{SplitMix64, TraceCtx};
 
-fn build_host_app() -> (TestApp, Entity) {
-    let mut harness = TestApp::new(1_700_000_000_000)
+fn build_host_app() -> (App, Entity) {
+    let mut harness = App::new(1_700_000_000_000)
         .with_plugin(ScheduleAmbiguityPlugin::IGNORE)
         .with_plugins((
             TaskPoolPlugin::default(),

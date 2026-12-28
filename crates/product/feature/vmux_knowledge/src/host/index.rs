@@ -171,21 +171,21 @@ mod tests {
     use std::time::{Duration, Instant};
 
     use vmux_ecs::watch::{FileWatchEvent, FileWatchEventKind};
-    use vmux_test::TestTempDir;
+    use vmux_test::TempDir;
 
     use super::*;
     use crate::RawNote;
     use crate::graph::KnowledgeNote;
 
     struct IndexFixture {
-        directory: TestTempDir,
+        directory: TempDir,
         app: App,
         owner: Entity,
     }
 
     impl IndexFixture {
         fn new() -> Self {
-            let directory = TestTempDir::new("vmux-knowledge-index").unwrap();
+            let directory = TempDir::new("vmux-knowledge-index").unwrap();
             let root = directory.path().canonicalize().unwrap();
             let mut app = App::new();
             app.add_plugins((
@@ -304,7 +304,7 @@ mod tests {
     #[test]
     fn watch_events_dirty_the_index_only_for_paths_inside_the_vault() {
         let mut fixture = IndexFixture::new();
-        let outside = TestTempDir::new("vmux-knowledge-outside").unwrap();
+        let outside = TempDir::new("vmux-knowledge-outside").unwrap();
         let root = fixture.directory.path().canonicalize().unwrap();
         fixture.app.world_mut().entity_mut(fixture.owner).insert((
             KnowledgeVault::at(root.clone()),

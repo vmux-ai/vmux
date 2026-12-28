@@ -336,7 +336,7 @@ mod tests {
 
     #[test]
     fn vault_rename_bridge_rewrites_wikilinks_end_to_end() {
-        let dir = vmux_test::TestTempDir::new("vmux-knowledge-bridge-rename").unwrap();
+        let dir = vmux_test::TempDir::new("vmux-knowledge-bridge-rename").unwrap();
         let root = dir.path().canonicalize().unwrap();
         let old = root.join("alpha.md");
         let new = root.join("renamed.md");
@@ -395,7 +395,7 @@ mod tests {
 
     #[test]
     fn live_vault_sync_and_wiki_completion_bridge_serve_entries() {
-        let dir = vmux_test::TestTempDir::new("vmux-knowledge-bridge-complete").unwrap();
+        let dir = vmux_test::TempDir::new("vmux-knowledge-bridge-complete").unwrap();
         let root = dir.path().canonicalize().unwrap();
         let note = root.join("roadmap.md");
         std::fs::write(&note, "# Roadmap\n").unwrap();

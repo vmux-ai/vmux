@@ -86,17 +86,17 @@ impl ServiceWorkerCache {
 mod tests {
     use std::fs;
 
-    use vmux_test::TestTempDir;
+    use vmux_test::TempDir;
 
     use super::*;
 
     struct Profile {
-        dir: TestTempDir,
+        dir: TempDir,
     }
 
     impl Profile {
         fn with_cached_script() -> Self {
-            let dir = TestTempDir::new("vmux-ext-sw-cache").unwrap();
+            let dir = TempDir::new("vmux-ext-sw-cache").unwrap();
             let profile = Self { dir };
             fs::create_dir_all(profile.script_cache().parent().unwrap()).unwrap();
             fs::write(profile.script_cache(), "cached background.js").unwrap();

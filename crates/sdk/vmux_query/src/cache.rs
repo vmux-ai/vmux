@@ -1,7 +1,7 @@
 pub use systems::QueryCachePlugin;
 pub use types::{
-    QueryCacheCancel, QueryCacheClient, QueryCacheFetch, QueryCacheInvalidate, QueryCacheMeta,
-    QueryCacheSubscription, QueryFetchPending,
+    CacheCancel, CacheClient, CacheFetch, CacheInvalidate, CacheMeta, CacheSubscription,
+    FetchPending,
 };
 
 mod collect;

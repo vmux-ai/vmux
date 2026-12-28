@@ -49,8 +49,8 @@ fn effective_startup_url_reflects_active_space_override() {
 
 #[test]
 fn legacy_tab_without_startup_dir_is_not_migrated() {
-    let first = vmux_test::TestTempDir::new("vmux-space-proj-first").unwrap();
-    let second = vmux_test::TestTempDir::new("vmux-space-proj-second").unwrap();
+    let first = vmux_test::TempDir::new("vmux-space-proj-first").unwrap();
+    let second = vmux_test::TempDir::new("vmux-space-proj-second").unwrap();
     let mut settings = test_settings();
     settings.spaces.insert(
         "work".into(),
@@ -100,8 +100,8 @@ fn legacy_tab_without_startup_dir_is_not_migrated() {
 
 #[test]
 fn effective_startup_dir_is_stored_on_each_space() {
-    let active_dir = vmux_test::TestTempDir::new("vmux-space-proj-active").unwrap();
-    let inactive_dir = vmux_test::TestTempDir::new("vmux-space-proj-inactive").unwrap();
+    let active_dir = vmux_test::TempDir::new("vmux-space-proj-active").unwrap();
+    let inactive_dir = vmux_test::TempDir::new("vmux-space-proj-inactive").unwrap();
     let mut settings = test_settings();
     settings.spaces.insert(
         "active".into(),
@@ -361,7 +361,7 @@ fn unset_startup_dir_is_unchanged_without_relevant_updates() {
 
 #[test]
 fn effective_startup_dir_is_unchanged_without_relevant_updates() {
-    let dir = vmux_test::TestTempDir::new("vmux-space-proj-unchanged").unwrap();
+    let dir = vmux_test::TempDir::new("vmux-space-proj-unchanged").unwrap();
     let mut settings = test_settings();
     settings.spaces.insert(
         "work".into(),
@@ -404,8 +404,8 @@ fn effective_startup_dir_is_unchanged_without_relevant_updates() {
 
 #[test]
 fn effective_startup_dir_re_resolves_when_current_directory_disappears() {
-    let primary = vmux_test::TestTempDir::new("vmux-space-proj-primary").unwrap();
-    let fallback = vmux_test::TestTempDir::new("vmux-space-proj-fallback").unwrap();
+    let primary = vmux_test::TempDir::new("vmux-space-proj-primary").unwrap();
+    let fallback = vmux_test::TempDir::new("vmux-space-proj-fallback").unwrap();
     let primary_path = primary.path().to_path_buf();
     let mut settings = test_settings();
     settings.spaces.insert(

@@ -113,7 +113,7 @@ impl Plugin for DiagnosticsPlugin {
 
 #[cfg(test)]
 mod tests {
-    use vmux_test::TestTempDir;
+    use vmux_test::TempDir;
 
     use super::*;
 
@@ -138,7 +138,7 @@ mod tests {
 
     #[test]
     fn plugin_installs_log_plugin_and_skips_duplicate_log_plugin() {
-        let dir = TestTempDir::new("vmux-diagnostics").unwrap();
+        let dir = TempDir::new("vmux-diagnostics").unwrap();
         let config = DiagnosticsConfig {
             log_dir: dir.path().to_path_buf(),
             log_prefix: "vmux-test".into(),

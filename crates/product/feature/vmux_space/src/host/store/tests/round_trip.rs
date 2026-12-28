@@ -17,7 +17,7 @@ use vmux_contract::{ArchivedPage, ArchivedPagePosition, ArchivedTabPage, PaneSte
 use vmux_contract::{TransitionType, Url, Visit, VisitCount, VisitedUrl};
 use vmux_ecs::{CreatedAt, LastVisitedAt};
 use vmux_store::LoadWorldSnapshot;
-use vmux_test::{TestCorePlugins, TestTempDir};
+use vmux_test::{TempDir, TestCorePlugins};
 
 use super::super::commit::SnapshotCaptured;
 use super::super::schema::WorkspaceStoreSource;
@@ -43,7 +43,7 @@ fn load_app() -> App {
 
 #[test]
 fn url_and_visit_round_trip() {
-    let dir = TestTempDir::new("vmux-space-rt-visit").expect("tempdir");
+    let dir = TempDir::new("vmux-space-rt-visit").expect("tempdir");
     let path = dir.join("test_history.ron");
 
     let mut app_save = save_app();
@@ -136,7 +136,7 @@ fn url_and_visit_round_trip() {
 
 #[test]
 fn persisted_git_branch_icon_still_loads() {
-    let dir = TestTempDir::new("vmux-space-rt-icon").expect("tempdir");
+    let dir = TempDir::new("vmux-space-rt-icon").expect("tempdir");
     let path = dir.join("legacy-git-icon.ron");
 
     let mut app_save = save_app();
@@ -175,7 +175,7 @@ fn persisted_git_branch_icon_still_loads() {
 #[test]
 fn bookmark_card_choices_survive_workspace_save_and_load() {
     for expanded in [false, true] {
-        let directory = TestTempDir::new("vmux-space-rt-bm").unwrap();
+        let directory = TempDir::new("vmux-space-rt-bm").unwrap();
         let path = directory.join("store.ron");
         let mut saved = App::new();
         saved.add_plugins((
@@ -222,7 +222,7 @@ fn bookmark_card_choices_survive_workspace_save_and_load() {
 
 #[test]
 fn legacy_side_sheet_sections_load_through_store() {
-    let dir = TestTempDir::new("vmux-space-rt-sheet").expect("tempdir");
+    let dir = TempDir::new("vmux-space-rt-sheet").expect("tempdir");
     let path = dir
         .write_file(
             "store.ron",
@@ -263,7 +263,7 @@ fn legacy_side_sheet_sections_load_through_store() {
 
 #[test]
 fn window_geometry_round_trips_through_store() {
-    let dir = TestTempDir::new("vmux-space-rt-geom").expect("tempdir");
+    let dir = TempDir::new("vmux-space-rt-geom").expect("tempdir");
     let path = dir.join("store.ron");
 
     let mut app_save = save_app();
@@ -367,7 +367,7 @@ fn custom_save_writes_schema_version_next_to_saved_store() {
         return;
     }
     let _home = HomeEnvGuard::use_temp_home("custom-save-schema-version");
-    let dir = TestTempDir::new("vmux-space-rt-custom").expect("tempdir");
+    let dir = TempDir::new("vmux-space-rt-custom").expect("tempdir");
     let path = dir.join("custom-store.ron");
 
     let mut app_save = save_app();
@@ -405,7 +405,7 @@ fn custom_save_writes_schema_version_next_to_saved_store() {
 
 #[test]
 fn pane_id_and_position_round_trip_through_store() {
-    let dir = TestTempDir::new("vmux-space-rt-pane").expect("tempdir");
+    let dir = TempDir::new("vmux-space-rt-pane").expect("tempdir");
     let path = dir.join("store.ron");
 
     let mut app_save = save_app();

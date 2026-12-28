@@ -7,7 +7,7 @@ use bevy_ecs::prelude::*;
 use vmux_ecs::{Active, OperationBundle};
 use vmux_time::{Clock, Deadline};
 
-use crate::{QueryInvalidateTag, QueryPhase, QueryPolicy, QueryRetryTimer, QuerySet, QueryTags};
+use crate::{InvalidateTag, Phase, Policy, QueryRetryTimer, QuerySet, Tags};
 
 use super::types::{
     InfiniteCancelRequest, InfiniteInFlight, InfiniteInvalidate, InfinitePageDirection,
@@ -61,7 +61,7 @@ fn cancel<Q, K, C, P, E>(
         Entity,
         &InfiniteQueryKey<Q, K>,
         &InfinitePages<Q, P, C, E>,
-        &mut QueryPhase,
+        &mut Phase,
         Option<&InfiniteInFlight>,
     )>,
     mut commands: Commands,
@@ -85,9 +85,9 @@ fn cancel<Q, K, C, P, E>(
                 .entity(entity)
                 .remove::<(InfiniteRetryAt, Deadline<QueryRetryTimer>)>();
             *phase = if pages.pages.is_empty() {
-                QueryPhase::Idle
+                Phase::Idle
             } else {
-                QueryPhase::Ready
+                Phase::Ready
             };
         }
     }
@@ -99,8 +99,8 @@ fn by_key<Q, K, C, P, E>(
         Entity,
         &InfiniteQueryKey<Q, K>,
         &mut InfinitePages<Q, P, C, E>,
-        &mut QueryPhase,
-        &QueryPolicy,
+        &mut Phase,
+        &Policy,
         Has<Active>,
         Option<&InfiniteInFlight>,
     )>,
@@ -141,9 +141,9 @@ fn by_key<Q, K, C, P, E>(
                     ))
                     .id();
                 *phase = if pages.pages.is_empty() {
-                    QueryPhase::Pending
+                    Phase::Pending
                 } else {
-                    QueryPhase::Refreshing
+                    Phase::Refreshing
                 };
                 commands.entity(entity).insert(InfiniteInFlight {
                     job,
@@ -154,9 +154,9 @@ fn by_key<Q, K, C, P, E>(
             } else if in_flight.is_some() && !started.contains(&entity) {
                 commands.entity(entity).remove::<InfiniteInFlight>();
                 *phase = if pages.pages.is_empty() {
-                    QueryPhase::Idle
+                    Phase::Idle
                 } else {
-                    QueryPhase::Ready
+                    Phase::Ready
                 };
             }
         }
@@ -164,14 +164,14 @@ fn by_key<Q, K, C, P, E>(
 }
 
 fn by_tag<Q, K, C, P, E>(
-    mut requests: MessageReader<QueryInvalidateTag>,
+    mut requests: MessageReader<InvalidateTag>,
     mut entries: Query<(
         Entity,
         &InfiniteQueryKey<Q, K>,
-        &QueryTags,
+        &Tags,
         &mut InfinitePages<Q, P, C, E>,
-        &mut QueryPhase,
-        &QueryPolicy,
+        &mut Phase,
+        &Policy,
         Has<Active>,
         Option<&InfiniteInFlight>,
     )>,
@@ -213,9 +213,9 @@ fn by_tag<Q, K, C, P, E>(
                     ))
                     .id();
                 *phase = if pages.pages.is_empty() {
-                    QueryPhase::Pending
+                    Phase::Pending
                 } else {
-                    QueryPhase::Refreshing
+                    Phase::Refreshing
                 };
                 commands.entity(entity).insert(InfiniteInFlight {
                     job,
@@ -226,9 +226,9 @@ fn by_tag<Q, K, C, P, E>(
             } else if in_flight.is_some() && !started.contains(&entity) {
                 commands.entity(entity).remove::<InfiniteInFlight>();
                 *phase = if pages.pages.is_empty() {
-                    QueryPhase::Idle
+                    Phase::Idle
                 } else {
-                    QueryPhase::Ready
+                    Phase::Ready
                 };
             }
         }

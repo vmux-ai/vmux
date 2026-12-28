@@ -353,7 +353,7 @@ mod tests {
 
     #[test]
     fn migration_populates_every_entry_and_enabled_profile() {
-        let root = vmux_test::TestTempDir::new("vmux-ext-load-migrate").unwrap();
+        let root = vmux_test::TempDir::new("vmux-ext-load-migrate").unwrap();
         let ids = [
             "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
             "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",

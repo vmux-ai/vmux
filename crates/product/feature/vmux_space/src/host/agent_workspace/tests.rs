@@ -9,15 +9,15 @@ use vmux_contract::layout::tab::{Tab, TabWorkspace, TabWorktree};
 use vmux_contract::session::{Session, SessionId};
 use vmux_ecs::{Cwd, EntityTarget};
 use vmux_git::worktree::ManagedWorktreeRoot;
-use vmux_test::{TestCorePlugins, TestTempDir};
+use vmux_test::{TempDir, TestCorePlugins};
 use vmux_transport::ServiceConnected;
 
 use super::*;
 
 struct WorkspaceFixture {
     app: App,
-    root: TestTempDir,
-    repository: TestTempDir,
+    root: TempDir,
+    repository: TempDir,
     anchor: ProcessId,
     tab: Entity,
     session: Entity,
@@ -29,8 +29,8 @@ struct WorkspaceFixture {
 #[cfg(test)]
 impl WorkspaceFixture {
     fn new() -> Self {
-        let repository = TestTempDir::new("vmux-space-agent-repo").unwrap();
-        let root = TestTempDir::new("vmux-space-agent-root").unwrap();
+        let repository = TempDir::new("vmux-space-agent-repo").unwrap();
+        let root = TempDir::new("vmux-space-agent-root").unwrap();
         for args in [
             vec!["init", "--quiet", "-b", "main"],
             vec![

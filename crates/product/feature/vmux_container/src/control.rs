@@ -371,11 +371,11 @@ mod tests {
     use super::*;
     use std::io::{Read, Write};
     use std::time::Duration;
-    use vmux_test::{TestDriver, TestTempDir};
+    use vmux_test::{Driver, TempDir};
 
     #[test]
     fn stop_supersedes_start_without_accepting_its_old_completion() {
-        let directory = TestTempDir::new("vc").unwrap();
+        let directory = TempDir::new("vc").unwrap();
         let mut settings = Settings::new(directory.join("engine"), directory.path());
         vmux_vm::SettingsIo::validate(&mut settings).unwrap();
         let lease = std::fs::File::create(settings.directory.join("start.lock")).unwrap();
@@ -430,7 +430,7 @@ mod tests {
             .start_owned(Path::new("unused"), &owner)
             .unwrap_err();
         assert_eq!(error.kind(), io::ErrorKind::Interrupted);
-        TestDriver(&mut app)
+        Driver(&mut app)
             .drive_until(Duration::from_secs(2), |world| {
                 world.get::<ControlTask<Started>>(old).is_none()
             })
@@ -440,7 +440,7 @@ mod tests {
             replacement
         );
         drop(lease);
-        TestDriver(&mut app)
+        Driver(&mut app)
             .drive_until(Duration::from_secs(2), |world| {
                 world.get::<Busy>(target).is_none()
             })
@@ -449,7 +449,7 @@ mod tests {
 
     #[test]
     fn application_cancellation_cannot_cancel_an_independent_cli_start() {
-        let directory = TestTempDir::new("vc").unwrap();
+        let directory = TempDir::new("vc").unwrap();
         let mut settings = Settings::new(directory.join("engine"), directory.path());
         settings.cpus = 0;
         let owner = Owner::new(directory.join("profile"));
@@ -500,7 +500,7 @@ mod tests {
     #[test]
     fn quitting_a_restarted_gui_stops_configured_owned_engines_without_a_new_start() {
         for restarting in [false, true] {
-            let temp = TestTempDir::new("vc").unwrap();
+            let temp = TempDir::new("vc").unwrap();
             let profile = temp.create_dir("profile").unwrap().canonicalize().unwrap();
             let mut settings = Settings::new(temp.join("engine"), temp.path());
             vmux_vm::SettingsIo::validate(&mut settings).unwrap();

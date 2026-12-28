@@ -12,7 +12,7 @@ use vmux_ecs::{PageMetadata, UiEvent, Uuid};
 use vmux_feature::RegistryPlugin;
 use vmux_feature::command::{CommandInvocation, CommandMessagePlugin, CommandRuntimePlugin};
 use vmux_feature::manifest::FeaturePlugin;
-use vmux_test::{ScheduleAmbiguityPlugin, TestApp};
+use vmux_test::{App, ScheduleAmbiguityPlugin};
 
 use super::super::input::InputPlugin;
 use super::super::{
@@ -24,13 +24,13 @@ use super::super::{
 use super::{BookmarkFixture, metadata};
 
 struct InputFixture {
-    app: TestApp,
+    app: App,
     webview: Entity,
 }
 
 impl InputFixture {
     fn new() -> Self {
-        let mut app = TestApp::default().with_plugins((
+        let mut app = App::default().with_plugins((
             ScheduleAmbiguityPlugin::IGNORE,
             TaskPoolPlugin::default(),
             bevy_time::TimePlugin,
@@ -113,7 +113,7 @@ fn ui_addition_and_legacy_agent_removal_share_the_canonical_messages() {
 
 #[test]
 fn command_id_dispatches_the_typed_bookmark_folder_request() {
-    let mut app = TestApp::default().with_plugins((
+    let mut app = App::default().with_plugins((
         ScheduleAmbiguityPlugin::IGNORE,
         TaskPoolPlugin::default(),
         bevy_time::TimePlugin,

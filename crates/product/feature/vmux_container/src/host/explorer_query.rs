@@ -171,7 +171,7 @@ fn init_sql_from_url(
 mod tests {
     use std::time::Duration;
 
-    use vmux_test::{TestCorePlugins, TestDriver, TestTempDir};
+    use vmux_test::{Driver, TempDir, TestCorePlugins};
 
     use super::*;
     use crate::host::explorer::ExplorerPlugin;
@@ -204,7 +204,7 @@ mod tests {
                 },
             ))
             .id();
-        TestDriver(&mut app)
+        Driver(&mut app)
             .drive_until(Duration::from_secs(2), |world| {
                 world
                     .get::<SqlExplorerState>(page)
@@ -220,7 +220,7 @@ mod tests {
     #[test]
     fn sql_query_url_auto_executes_readonly_select_on_sqlite_file_and_blocks_writes() {
         let _ = bevy_tasks::IoTaskPool::get_or_init(bevy_tasks::TaskPool::new);
-        let dir = TestTempDir::new("vmux-sql-ro").unwrap();
+        let dir = TempDir::new("vmux-sql-ro").unwrap();
         let db = dir.join("metrics.sqlite");
         let conn = rusqlite::Connection::open(&db).unwrap();
         conn.execute("CREATE TABLE t (name TEXT, ms INTEGER)", [])
@@ -257,7 +257,7 @@ mod tests {
                 },
             ))
             .id();
-        TestDriver(&mut app)
+        Driver(&mut app)
             .drive_until(Duration::from_secs(2), |world| {
                 world
                     .get::<SqlExplorerState>(read_page)

@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use crate::{AcpAgentConfig, AgentSettings};
 use bevy_ecs::system::RunSystemOnce;
 use vmux_ecs::UiEvent;
-use vmux_test::{TestDriver, TestTempDir};
+use vmux_test::{Driver, TempDir};
 
 use super::transition::{BeginInlineTransition, CaptureTransitionSnapshot, TransitionTarget};
 use super::*;
@@ -152,7 +152,7 @@ fn stale_inline_transition_restores_the_previous_view() {
 
 #[test]
 fn workspace_check_runs_once_before_releasing_page_open() {
-    let repository = TestTempDir::new("vmux-acp-nav-repo").unwrap();
+    let repository = TempDir::new("vmux-acp-nav-repo").unwrap();
     vmux_git::worktree::CheckoutInfo::initialize(repository.path()).unwrap();
     let path = repository.path().to_string_lossy().into_owned();
     let mut app = App::new();
@@ -184,7 +184,7 @@ fn workspace_check_runs_once_before_releasing_page_open() {
         ))
         .id();
 
-    TestDriver(&mut app)
+    Driver(&mut app)
         .drive_until(std::time::Duration::from_secs(2), |world| {
             world.get::<PageOpenDeferred>(request).is_none()
         })
@@ -202,8 +202,8 @@ fn workspace_check_runs_once_before_releasing_page_open() {
 
 #[test]
 fn opening_session_rebinds_the_ancestor_tab_workspace() {
-    let old_dir = TestTempDir::new("rebind-old").unwrap();
-    let new_dir = TestTempDir::new("rebind-new").unwrap();
+    let old_dir = TempDir::new("rebind-old").unwrap();
+    let new_dir = TempDir::new("rebind-new").unwrap();
     let old_path = old_dir.path().to_string_lossy().into_owned();
     let new_path = new_dir.path().to_string_lossy().into_owned();
     let mut app = App::new();

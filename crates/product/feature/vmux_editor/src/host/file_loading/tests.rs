@@ -5,7 +5,7 @@ use vmux_cef::prelude::Browsers;
 use vmux_ecs::Operation;
 use vmux_job::blocking::{BlockingPool, BlockingRuntime, BlockingTask, Lane};
 use vmux_profile::ActiveProfile;
-use vmux_test::{TestJobWake, TestTempDir};
+use vmux_test::{JobWake as TestJobWake, TempDir};
 
 use super::super::fold_filesystem::{FileStore, FileWake};
 use super::super::fold_preferences::{Root, Snapshot};
@@ -51,13 +51,13 @@ impl Drop for BlockedWorker {
 struct Host {
     app: App,
     view: Entity,
-    directory: TestTempDir,
+    directory: TempDir,
     wake: mpsc::Receiver<()>,
 }
 
 impl Host {
     fn new(name: &str, content: &str) -> Self {
-        let directory = TestTempDir::new("vmux-ed-loading").unwrap();
+        let directory = TempDir::new("vmux-ed-loading").unwrap();
         let path = directory.write_file(name, content).unwrap();
         let (job_wake, wake) = TestJobWake::channel(64);
         let mut app = App::new();

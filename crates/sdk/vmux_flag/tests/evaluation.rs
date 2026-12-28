@@ -14,7 +14,7 @@ use vmux_flag::{
     RecordFlagExposureRequest, RegisterFlagRequest, RolloutRule, SetLocalFlagOverrideRequest,
     Source, Spec, TargetingRule, Value, ValueChanged,
 };
-use vmux_test::{EventRecorder, EventRecorderPlugin, ScheduleAmbiguityPlugin, TestApp};
+use vmux_test::{App, EventRecorder, EventRecorderPlugin, ScheduleAmbiguityPlugin};
 
 #[derive(Resource, Default)]
 struct GatedCounter(u32);
@@ -27,13 +27,13 @@ struct SnapshotRead {
 }
 
 struct FlagFixture {
-    app: TestApp,
+    app: App,
 }
 
 impl FlagFixture {
     fn new() -> Self {
         Self {
-            app: TestApp::default().with_plugins((
+            app: App::default().with_plugins((
                 ScheduleAmbiguityPlugin::IGNORE,
                 FlagPlugin,
                 EventRecorderPlugin::<ValueChanged>::default(),

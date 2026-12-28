@@ -9,7 +9,7 @@ use crate::flag::{
 use crate::runtime::Lease;
 use crate::snapshot::Document;
 use crate::{Current, Definition, FlagDeclarations, Tick};
-use vmux_test::{MockHttpRequests, MockHttpServer, TestDriver, TestJobWake};
+use vmux_test::{Driver, JobWake, MockHttpRequests, MockHttpServer};
 
 fn fixture_declarations() -> Vec<Declaration> {
     vec![Declaration {
@@ -115,7 +115,7 @@ impl Fixture {
             .unwrap()
             .next_at = 0;
         let provider = self.provider;
-        TestDriver(&mut self.app)
+        Driver(&mut self.app)
             .drive_until(Duration::from_secs(5), |world| {
                 let state = world.get::<PollState>(provider).unwrap();
                 state.pending.is_none() && state.next_at > 0
@@ -133,7 +133,7 @@ impl Fixture {
     }
 
     fn wakes(&mut self) -> Receiver<()> {
-        let (wake, rx) = TestJobWake::channel(8);
+        let (wake, rx) = JobWake::channel(8);
         self.app.insert_resource(wake);
         rx
     }

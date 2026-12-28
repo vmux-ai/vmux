@@ -2,7 +2,7 @@ use std::time::{Duration, Instant};
 
 use bevy_app::App;
 use bevy_ecs::system::RunSystemOnce;
-use vmux_query::{QueryClient, QueryKey, QueryPhase, QueryPlugin, QuerySnapshot};
+use vmux_query::{Client, Key, Phase, QueryPlugin, Snapshot};
 
 struct GreetingQuery;
 
@@ -12,7 +12,7 @@ fn main() {
         Ok::<_, String>(format!("Hello, {key}!"))
     }));
     app.world_mut()
-        .run_system_once(|mut client: QueryClient<GreetingQuery, String, String>| {
+        .run_system_once(|mut client: Client<GreetingQuery, String, String>| {
             client.fetch("vmux".to_string());
         })
         .unwrap();
@@ -21,11 +21,11 @@ fn main() {
     loop {
         app.update();
         let mut query = app.world_mut().query::<(
-            &QueryKey<GreetingQuery, String>,
-            &QueryPhase,
-            &QuerySnapshot<GreetingQuery, String>,
+            &Key<GreetingQuery, String>,
+            &Phase,
+            &Snapshot<GreetingQuery, String>,
         )>();
-        if let Some((_, QueryPhase::Ready, snapshot)) = query.iter(app.world()).next() {
+        if let Some((_, Phase::Ready, snapshot)) = query.iter(app.world()).next() {
             println!("{:?}", snapshot.data);
             return;
         }

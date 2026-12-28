@@ -353,7 +353,7 @@ mod tests {
     use std::net::TcpListener;
     use std::thread;
 
-    use vmux_test::TestTempDir;
+    use vmux_test::TempDir;
 
     use super::*;
 
@@ -375,7 +375,7 @@ mod tests {
     #[test]
     fn downloads_and_hashes() {
         let url = serve_once(b"hello vmux lsp");
-        let tmp = TestTempDir::new("vmux-os-download").unwrap();
+        let tmp = TempDir::new("vmux-os-download").unwrap();
         let dest = tmp.path().join("out.bin");
         let mut last = 0u64;
         let digest = Sha256Digest::try_from(
@@ -400,7 +400,7 @@ mod tests {
 
     #[test]
     fn oversized_and_mismatched_downloads_are_not_activated() {
-        let tmp = TestTempDir::new("vmux-os-download").unwrap();
+        let tmp = TempDir::new("vmux-os-download").unwrap();
         let dest = tmp.path().join("out.bin");
         let digest = Sha256Digest::try_from(
             "0000000000000000000000000000000000000000000000000000000000000000",
@@ -493,7 +493,7 @@ mod tests {
 
     #[test]
     fn unverified_fetch_enforces_https_bounds_and_cancellation() {
-        let tmp = TestTempDir::new("vmux-os-download").unwrap();
+        let tmp = TempDir::new("vmux-os-download").unwrap();
         let dest = tmp.path().join("ext.crx");
         assert!(
             ArtifactDownloaded::try_from(UnverifiedDownloadRequest {

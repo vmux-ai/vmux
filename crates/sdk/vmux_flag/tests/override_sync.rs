@@ -14,8 +14,8 @@ use vmux_flag::{
 };
 use vmux_path::AtomicFile;
 use vmux_test::{
-    EventRecorder, EventRecorderPlugin, ScheduleAmbiguityPlugin, TempDirEnvironment, TempDirPlugin,
-    TestApp, TestDriver, TestHarnessError,
+    App, Driver, EventRecorder, EventRecorderPlugin, ScheduleAmbiguityPlugin, TempDirEnvironment,
+    TempDirPlugin, TestHarnessError,
 };
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -26,13 +26,13 @@ struct SnapshotRead {
 }
 
 struct OverrideSyncFixture {
-    app: TestApp,
+    app: App,
     override_path: PathBuf,
 }
 
 impl OverrideSyncFixture {
     fn new(prefix: &str, with_sync_plugin: bool) -> Self {
-        let mut app = TestApp::default().with_plugins((
+        let mut app = App::default().with_plugins((
             ScheduleAmbiguityPlugin::IGNORE,
             TempDirPlugin::new(prefix),
             FlagPlugin,
@@ -84,7 +84,7 @@ impl OverrideSyncFixture {
         timeout: Duration,
         predicate: impl FnMut(&World) -> bool,
     ) -> Result<usize, TestHarnessError> {
-        TestDriver(&mut self.app.app).drive_until(timeout, predicate)
+        Driver(&mut self.app.app).drive_until(timeout, predicate)
     }
 
     fn observed_changes(&self) -> &[ValueChanged] {

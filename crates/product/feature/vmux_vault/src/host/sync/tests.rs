@@ -11,7 +11,7 @@ use vmux_ecs::{
     Active, Generation, OperationBundle, OperationRetained, OperationTarget,
     OperationTargetRevision,
 };
-use vmux_test::{TestDriver, TestTempDir};
+use vmux_test::{Driver, TempDir};
 use zeroize::Zeroizing;
 
 use crate::host::connect::{
@@ -100,13 +100,13 @@ struct VaultHarness {
     app: App,
     namespace: Entity,
     storage: VaultStorage,
-    _key_dir: TestTempDir,
+    _key_dir: TempDir,
 }
 
 impl VaultHarness {
     fn new(root: &Path, repository: PathBuf, fixture: Arc<IsolatedKeyFixture>) -> Self {
         IoTaskPool::get_or_init(TaskPool::new);
-        let key_dir = TestTempDir::new("vmux-vault-harness").unwrap();
+        let key_dir = TempDir::new("vmux-vault-harness").unwrap();
         let storage = VaultStorage {
             root: root.to_path_buf(),
             repository: repository.clone(),
@@ -181,7 +181,7 @@ impl VaultHarness {
     }
 
     fn run_until_outcome(&mut self, op: Entity) -> Result<String, String> {
-        TestDriver(&mut self.app)
+        Driver(&mut self.app)
             .drive_until(Duration::from_secs(15), |world| {
                 world.get::<VaultOperationOutcome>(op).is_some()
             })

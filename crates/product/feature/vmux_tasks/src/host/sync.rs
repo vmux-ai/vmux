@@ -180,7 +180,7 @@ fn publish_state(mut boards: Populated<(Entity, &mut TasksBoard)>, mut commands:
 #[cfg(test)]
 mod tests {
     use vmux_ecs::UiEvent;
-    use vmux_test::{TestCorePlugins, TestTempDir};
+    use vmux_test::{TempDir, TestCorePlugins};
 
     use super::*;
     use crate::{TaskItem, TaskPriority, TasksLaunchSessionRequest};
@@ -195,7 +195,7 @@ mod tests {
 
     #[test]
     fn relaunch_clears_stale_session_and_starting_status_times_out() {
-        let dir = TestTempDir::new("vmux-tasks-sync").unwrap();
+        let dir = TempDir::new("vmux-tasks-sync").unwrap();
         let mut app = App::new();
         app.add_plugins((
             bevy_app::TaskPoolPlugin::default(),

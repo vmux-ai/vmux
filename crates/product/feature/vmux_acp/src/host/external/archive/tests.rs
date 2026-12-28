@@ -6,7 +6,7 @@ use vmux_contract::session::provider::{ArchiveRead, ArchiveWrite, Source};
 use vmux_contract::session::{ArchiveState, ProviderKind, ProviderSessionId};
 use vmux_ecs::EntityTarget;
 use vmux_job::{BlockingSubmit, BlockingTaskRunning, Lane};
-use vmux_test::{TestDriver, TestTempDir};
+use vmux_test::{Driver, TempDir};
 
 use super::refresh::ArchiveRefreshOutcome;
 use super::write::{ArchiveRetryDeadline, ArchiveWriteOutcome, WriteAttempt, WriteInFlight};
@@ -31,7 +31,7 @@ fn archive_app() -> App {
 
 #[test]
 fn busy_sqlite_retries_through_ecs_and_completes_once_after_unlock() {
-    let directory = TestTempDir::new("vmux-acp-archive").unwrap();
+    let directory = TempDir::new("vmux-acp-archive").unwrap();
     let database = directory.join("state_5.sqlite");
     let connection = rusqlite::Connection::open(&database).unwrap();
     connection.execute_batch("CREATE TABLE threads (id TEXT PRIMARY KEY, archived INTEGER, archived_at INTEGER, updated_at INTEGER); INSERT INTO threads VALUES ('busy', 0, NULL, 1); BEGIN EXCLUSIVE;").unwrap();
@@ -93,7 +93,7 @@ fn busy_sqlite_retries_through_ecs_and_completes_once_after_unlock() {
     );
     app.update();
     assert!(
-        TestDriver(&mut app)
+        Driver(&mut app)
             .drain_messages::<ProviderArchiveCompleted>()
             .is_empty()
     );
@@ -146,7 +146,7 @@ fn source_despawn_retains_running_native_write_until_drain_and_reports_once() {
         .world()
         .get::<BlockingTaskRunning<ArchiveWriteOutcome>>(operation)
         .is_some();
-    let early = TestDriver(&mut app)
+    let early = Driver(&mut app)
         .drain_messages::<ProviderArchiveCompleted>()
         .len();
     release.send(()).unwrap();
@@ -180,7 +180,7 @@ fn source_despawn_retains_running_native_write_until_drain_and_reports_once() {
     );
     app.update();
     assert!(
-        TestDriver(&mut app)
+        Driver(&mut app)
             .drain_messages::<ProviderArchiveCompleted>()
             .is_empty()
     );
@@ -226,7 +226,7 @@ fn source_despawn_retains_native_archive_read_until_receipt_drain() {
         .get::<BlockingTaskRunning<ArchiveRefreshOutcome>>(operation)
         .is_some();
     release.send(()).unwrap();
-    TestDriver(&mut app)
+    Driver(&mut app)
         .drive_until(Duration::from_secs(2), |world| {
             world
                 .get::<BlockingTaskRunning<ArchiveRefreshOutcome>>(operation)

@@ -441,7 +441,7 @@ fn on_launch_session(
 mod tests {
     use std::path::Path;
 
-    use vmux_test::{TestCorePlugins, TestTempDir};
+    use vmux_test::{TempDir, TestCorePlugins};
 
     use super::super::view_prefs::PageViewPrefs;
     use super::*;
@@ -467,7 +467,7 @@ mod tests {
 
     #[test]
     fn creates_updates_launches_and_deletes_tasks_in_markdown_store() {
-        let dir = TestTempDir::new("vmux-tasks-board").unwrap();
+        let dir = TempDir::new("vmux-tasks-board").unwrap();
         let (mut app, entity) = board_app(dir.path());
 
         app.world_mut().trigger(UiEvent {
@@ -515,7 +515,7 @@ mod tests {
 
     #[test]
     fn rejects_traversal_task_ids_on_write_delete_and_parse() {
-        let dir = TestTempDir::new("vmux-tasks-traversal").unwrap();
+        let dir = TempDir::new("vmux-tasks-traversal").unwrap();
         let outside = dir.write_file("outside.md", "keep").unwrap();
         assert!(TaskDeleted::try_from((dir.path(), "../../outside")).is_err());
         assert!(outside.exists());
@@ -538,7 +538,7 @@ mod tests {
 
     #[test]
     fn initial_selection_prefers_active_task_over_done() {
-        let dir = TestTempDir::new("vmux-tasks-select").unwrap();
+        let dir = TempDir::new("vmux-tasks-select").unwrap();
         TaskWritten::try_from((
             dir.path(),
             &TaskItem {
@@ -567,7 +567,7 @@ mod tests {
 
     #[test]
     fn select_and_filter_sync_multi_selection_and_view_prefs() {
-        let dir = TestTempDir::new("vmux-tasks-prefs").unwrap();
+        let dir = TempDir::new("vmux-tasks-prefs").unwrap();
         let (mut app, entity) = board_app(dir.path());
 
         app.world_mut().trigger(UiEvent {

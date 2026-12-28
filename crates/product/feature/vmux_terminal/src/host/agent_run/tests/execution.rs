@@ -24,7 +24,7 @@ use super::super::{
 use super::{NativeSpawns, PlacementFixture, test_settings};
 use crate::launch::TerminalLaunch;
 use crate::{Terminal, TerminalReinputRequest, TerminalStackSpawnRequest};
-use vmux_test::{TestDriver, TestTempDir};
+use vmux_test::{Driver, TempDir};
 
 #[test]
 fn same_frame_agent_input_uses_one_placed_stack_and_one_native_spawn() {
@@ -49,7 +49,7 @@ fn same_frame_agent_input_uses_one_placed_stack_and_one_native_spawn() {
         vmux_path::PathIdentity::resolve(request.cwd.as_deref().unwrap()),
         vmux_path::PathIdentity::resolve(fixture.directory.path())
     );
-    let replies = TestDriver(&mut fixture.app).drain_messages::<AgentCommandResponse>();
+    let replies = Driver(&mut fixture.app).drain_messages::<AgentCommandResponse>();
     assert_eq!(replies.len(), 2);
     assert!(replies.iter().any(|reply| reply.request_id == first));
     assert!(replies.iter().any(|reply| reply.request_id == second));
@@ -72,7 +72,7 @@ fn a_retired_agent_owner_refuses_placement_before_native_admission() {
     fixture.app.update();
     assert!(fixture.app.world().resource::<NativeSpawns>().0.is_empty());
     assert!(fixture.app.world().get::<PaneSplit>(fixture.pane).is_none());
-    let replies = TestDriver(&mut fixture.app).drain_messages::<AgentCommandResponse>();
+    let replies = Driver(&mut fixture.app).drain_messages::<AgentCommandResponse>();
     assert_eq!(replies.len(), 1);
     assert!(matches!(replies[0].result, AgentCommandResult::Error(_)));
 }
@@ -114,7 +114,7 @@ fn a_prepared_run_with_a_retired_owner_replies_and_retires() {
     assert!(fixture.app.world().get_entity(operation).is_err());
     assert!(fixture.app.world().resource::<NativeSpawns>().0.is_empty());
     assert!(fixture.app.world().get::<PaneSplit>(fixture.pane).is_none());
-    let replies = TestDriver(&mut fixture.app).drain_messages::<AgentCommandResponse>();
+    let replies = Driver(&mut fixture.app).drain_messages::<AgentCommandResponse>();
     assert_eq!(replies.len(), 1);
     assert_eq!(replies[0].request_id, request_id);
     assert!(matches!(replies[0].result, AgentCommandResult::Error(_)));
@@ -264,15 +264,15 @@ fn agent_run_resolves_layout_target_without_anchor() {
     });
     app.update();
 
-    let reinputs = TestDriver(&mut app).drain_messages::<TerminalReinputRequest>();
+    let reinputs = Driver(&mut app).drain_messages::<TerminalReinputRequest>();
     assert_eq!(reinputs.len(), 1);
     assert_eq!(reinputs[0].process_id, process_id);
 }
 
 #[test]
 fn run_terminal_cwd_prefers_tab_dir() {
-    let tab_dir = TestTempDir::new("vmux-tab-cwd").unwrap();
-    let agent_dir = TestTempDir::new("vmux-agent-cwd").unwrap();
+    let tab_dir = TempDir::new("vmux-tab-cwd").unwrap();
+    let agent_dir = TempDir::new("vmux-agent-cwd").unwrap();
     let canonical_tab_dir = tab_dir.path().canonicalize().unwrap();
     assert_eq!(
         WorkspaceCwd::resolve(
@@ -286,7 +286,7 @@ fn run_terminal_cwd_prefers_tab_dir() {
 
 #[test]
 fn projects_directory_is_created_and_contains_only_its_tree() {
-    let root = TestTempDir::new("vmux-projects-dir").unwrap();
+    let root = TempDir::new("vmux-projects-dir").unwrap();
     let projects = ProjectsDirectory::ensure_at(root.join("projects")).unwrap();
 
     assert!(projects.contains(&projects.path().join("github.com/vmux-ai/vmux")));
@@ -296,8 +296,8 @@ fn projects_directory_is_created_and_contains_only_its_tree() {
 
 #[test]
 fn run_terminal_launch_must_match_rebound_cwd_for_reuse() {
-    let current = TestTempDir::new("vmux-current-cwd").unwrap();
-    let stale = TestTempDir::new("vmux-stale-cwd").unwrap();
+    let current = TempDir::new("vmux-current-cwd").unwrap();
+    let stale = TempDir::new("vmux-stale-cwd").unwrap();
     assert!(RunTerminalCandidate::launch_matches_cwd(
         current.path().to_string_lossy().as_ref(),
         current.path(),
@@ -310,7 +310,7 @@ fn run_terminal_launch_must_match_rebound_cwd_for_reuse() {
 
 #[test]
 fn run_terminal_cwd_inherits_agent_launch_dir() {
-    let dir = TestTempDir::new("vmux-run-cwd").unwrap();
+    let dir = TempDir::new("vmux-run-cwd").unwrap();
     let got = WorkspaceCwd::resolve(None, Some(&dir.path().to_string_lossy())).unwrap();
     assert_eq!(got, dir.path());
 }
@@ -486,7 +486,7 @@ fn explicit_run_terminal_errors_distinguish_missing_page_and_launch() {
     }
     fixture.app.update();
 
-    let replies = TestDriver(&mut fixture.app).drain_messages::<AgentCommandResponse>();
+    let replies = Driver(&mut fixture.app).drain_messages::<AgentCommandResponse>();
     let missing_page = replies
         .iter()
         .find(|reply| reply.request_id == missing_id)
@@ -542,7 +542,7 @@ fn existing_agent_run_terminal_routes_input_through_terminal_queue() {
 #[test]
 fn pending_run_terminal_spawn_uses_selected_shell() {
     let mut fixture = PlacementFixture::new();
-    let fake_shell_dir = TestTempDir::new("vmux-nu-shell").unwrap();
+    let fake_shell_dir = TempDir::new("vmux-nu-shell").unwrap();
     let fake_nu = fake_shell_dir.path().join("nu");
     std::fs::write(&fake_nu, "#!/bin/sh\n").unwrap();
     #[cfg(unix)]
@@ -590,7 +590,7 @@ fn pending_run_terminal_spawn_uses_selected_shell() {
 #[test]
 fn pending_run_terminal_spawn_rejects_changed_cwd() {
     let mut fixture = PlacementFixture::new();
-    let new_dir = TestTempDir::new("vmux-agent-run-new-cwd").unwrap();
+    let new_dir = TempDir::new("vmux-agent-run-new-cwd").unwrap();
     let new_cwd = new_dir.path().to_string_lossy().into_owned();
     let owner = fixture.owner;
     fixture.app.add_observer(
@@ -636,7 +636,7 @@ fn run_placement_policy_rejects_override_by_default() {
         .unwrap(),
     });
     fixture.app.update();
-    let replies = TestDriver(&mut fixture.app).drain_messages::<AgentCommandResponse>();
+    let replies = Driver(&mut fixture.app).drain_messages::<AgentCommandResponse>();
     assert_eq!(replies.len(), 1);
     assert_eq!(replies[0].request_id, request_id);
     assert_eq!(

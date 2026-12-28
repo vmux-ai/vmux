@@ -5,12 +5,11 @@ use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::RunSystemOnce;
 use vmux_job::JobsPlugin;
-use vmux_query::cache::{QueryCacheClient, QueryCachePlugin, QueryFetchPending};
+use vmux_query::cache::{CacheClient, FetchPending, QueryCachePlugin};
 use vmux_query::{
     InfinitePageOutput, InfinitePages, InfiniteQueryClient, InfiniteQueryKey, InfiniteQueryPlugin,
-    InfiniteQuerySubscription, MutationPhase, MutationPlugin, MutationRecord, MutationRequest,
-    QueryInvalidateTag, QueryKey, QueryPhase, QueryPlugin, QueryPolicy, QueryRuntimePlugin,
-    QuerySnapshot, QuerySubscription,
+    InfiniteQuerySubscription, InvalidateTag, Key, MutationPhase, MutationPlugin, MutationRecord,
+    MutationRequest, Phase, Policy, QueryPlugin, QueryRuntimePlugin, Snapshot, Subscription,
 };
 use vmux_time::{Clock, TimePlugin};
 
@@ -46,20 +45,18 @@ fn query_plugin_auto_registers_runtime_and_subscription_from_key_needs_no_phanto
     assert!(app.is_plugin_added::<JobsPlugin>());
 
     app.world_mut()
-        .spawn(QuerySubscription::<AutoRuntimeQuery, _>::from(42_u32));
+        .spawn(Subscription::<AutoRuntimeQuery, _>::from(42_u32));
 
     wait_until(&mut app, |world| {
         world
             .query::<(
-                &QueryKey<AutoRuntimeQuery, u32>,
-                &QueryPhase,
-                &QuerySnapshot<AutoRuntimeQuery, String>,
+                &Key<AutoRuntimeQuery, u32>,
+                &Phase,
+                &Snapshot<AutoRuntimeQuery, String>,
             )>()
             .iter(world)
             .any(|(k, phase, snap)| {
-                k.key == 42
-                    && *phase == QueryPhase::Ready
-                    && snap.data.as_deref() == Some("auto-42")
+                k.key == 42 && *phase == Phase::Ready && snap.data.as_deref() == Some("auto-42")
             })
     });
 }
@@ -83,54 +80,54 @@ fn query_plugin_for_query_applies_tags_policy_and_invalidates_cleanly() {
     let mut app = App::new();
     app.add_plugins(
         QueryPlugin::for_query(CrateInfoQuery, fetch_crate_info)
-            .with_policy(QueryPolicy {
+            .with_policy(Policy {
                 stale_ms: 5_000,
                 gc_ms: 10_000,
                 retry_max: 0,
-                ..QueryPolicy::default()
+                ..Policy::default()
             })
             .with_tags(crate_tags),
     );
     app.insert_resource(Clock::fake(2_000));
 
-    let key_component = QueryKey::<CrateInfoQuery, _>::from("vmux_query".to_string());
+    let key_component = Key::<CrateInfoQuery, _>::from("vmux_query".to_string());
     assert_eq!(key_component.key, "vmux_query");
 
     app.world_mut()
-        .spawn(QuerySubscription::<CrateInfoQuery, _>::from(
+        .spawn(Subscription::<CrateInfoQuery, _>::from(
             "vmux_query".to_string(),
         ));
 
     wait_until(&mut app, |world| {
         world
             .query::<(
-                &QueryKey<CrateInfoQuery, String>,
-                &QueryPhase,
-                &QuerySnapshot<CrateInfoQuery, String>,
+                &Key<CrateInfoQuery, String>,
+                &Phase,
+                &Snapshot<CrateInfoQuery, String>,
             )>()
             .iter(world)
             .any(|(k, phase, snap)| {
                 k.key == "vmux_query"
-                    && *phase == QueryPhase::Ready
+                    && *phase == Phase::Ready
                     && snap.revision == 1
                     && snap.data.as_deref() == Some("vmux_query-v1")
             })
     });
 
     app.world_mut()
-        .write_message(QueryInvalidateTag::from("crate:vmux_query"));
+        .write_message(InvalidateTag::from("crate:vmux_query"));
 
     wait_until(&mut app, |world| {
         world
             .query::<(
-                &QueryKey<CrateInfoQuery, String>,
-                &QueryPhase,
-                &QuerySnapshot<CrateInfoQuery, String>,
+                &Key<CrateInfoQuery, String>,
+                &Phase,
+                &Snapshot<CrateInfoQuery, String>,
             )>()
             .iter(world)
             .any(|(k, phase, snap)| {
                 k.key == "vmux_query"
-                    && *phase == QueryPhase::Ready
+                    && *phase == Phase::Ready
                     && snap.revision == 2
                     && snap.data.as_deref() == Some("vmux_query-v2")
             })
@@ -180,12 +177,12 @@ fn infinite_query_for_query_auto_registers_runtime_pages_and_invalidates() {
         world
             .query::<(
                 &InfiniteQueryKey<FeedQuery, String>,
-                &QueryPhase,
+                &Phase,
                 &InfinitePages<FeedQuery, Vec<String>, u32>,
             )>()
             .iter(world)
             .any(|(k, phase, pages)| {
-                k.key == "timeline" && *phase == QueryPhase::Ready && pages.pages.len() == 1
+                k.key == "timeline" && *phase == Phase::Ready && pages.pages.len() == 1
             })
     });
 
@@ -201,28 +198,28 @@ fn infinite_query_for_query_auto_registers_runtime_pages_and_invalidates() {
         world
             .query::<(
                 &InfiniteQueryKey<FeedQuery, String>,
-                &QueryPhase,
+                &Phase,
                 &InfinitePages<FeedQuery, Vec<String>, u32>,
             )>()
             .iter(world)
             .any(|(k, phase, pages)| {
-                k.key == "timeline" && *phase == QueryPhase::Ready && pages.pages.len() == 2
+                k.key == "timeline" && *phase == Phase::Ready && pages.pages.len() == 2
             })
     });
 
     app.world_mut()
-        .write_message(QueryInvalidateTag::from("feed:timeline"));
+        .write_message(InvalidateTag::from("feed:timeline"));
 
     wait_until(&mut app, |world| {
         world
             .query::<(
                 &InfiniteQueryKey<FeedQuery, String>,
-                &QueryPhase,
+                &Phase,
                 &InfinitePages<FeedQuery, Vec<String>, u32>,
             )>()
             .iter(world)
             .any(|(k, phase, pages)| {
-                k.key == "timeline" && *phase == QueryPhase::Ready && pages.revision == 3
+                k.key == "timeline" && *phase == Phase::Ready && pages.revision == 3
             })
     });
 }
@@ -240,7 +237,7 @@ struct CacheKey(String);
 struct CacheVal(String);
 
 fn resolve_cache(
-    pending: Query<(Entity, &CacheKey), Added<QueryFetchPending<CacheVal>>>,
+    pending: Query<(Entity, &CacheKey), Added<FetchPending<CacheVal>>>,
     mut commands: Commands,
 ) {
     for (entity, key) in &pending {
@@ -277,7 +274,7 @@ fn mutation_plugin_and_cache_plugin_auto_register_runtime() {
     assert!(cache_app.is_plugin_added::<QueryRuntimePlugin>());
     cache_app
         .world_mut()
-        .run_system_once(|mut client: QueryCacheClient<CacheKey, CacheVal>| {
+        .run_system_once(|mut client: CacheClient<CacheKey, CacheVal>| {
             client.fetch(CacheKey("hello".into()));
         })
         .unwrap();
@@ -285,7 +282,7 @@ fn mutation_plugin_and_cache_plugin_auto_register_runtime() {
     cache_app.update();
     let val = cache_app
         .world_mut()
-        .run_system_once(|client: QueryCacheClient<CacheKey, CacheVal>| {
+        .run_system_once(|client: CacheClient<CacheKey, CacheVal>| {
             client.data(&CacheKey("hello".into())).cloned()
         })
         .unwrap();

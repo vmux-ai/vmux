@@ -8,7 +8,7 @@ use base64::Engine;
 use bevy_tasks::{IoTaskPool, TaskPool};
 use ring::rand::SystemRandom;
 use ring::signature::{ECDSA_P256_SHA256_ASN1_SIGNING, EcdsaKeyPair, KeyPair};
-use vmux_test::{TestCorePlugins, TestDriver, TestTempDir};
+use vmux_test::{Driver, TempDir, TestCorePlugins};
 
 use super::package::{DownloadedInstall, InstallOutput, PackageInstaller, StagingDirectory};
 use super::*;
@@ -97,7 +97,7 @@ fn test_staging(path: std::path::PathBuf) -> Arc<StagingDirectory> {
 
 #[test]
 fn crx_unpack_stages_verified_source_without_changing_the_installed_package_or_index() {
-    let root = TestTempDir::new("vmux-ext-unpack").unwrap();
+    let root = TempDir::new("vmux-ext-unpack").unwrap();
     let (fixture_id, fixture_bytes, fixture_spki) = PackageInstaller::fixture_crx(
         r#"{"manifest_version":3,"name":"Fixture","version":"1.0","background":{"service_worker":"background.js"}}"#,
     );
@@ -164,7 +164,7 @@ fn crx_unpack_stages_verified_source_without_changing_the_installed_package_or_i
 
 #[test]
 fn unpack_refuses_download_from_a_replaced_install_context() {
-    let directory = TestTempDir::new("vmux-ext-replaced").unwrap();
+    let directory = TempDir::new("vmux-ext-replaced").unwrap();
     let (fixture_id, fixture_bytes, _) =
         PackageInstaller::fixture_crx(r#"{"name":"Example","version":"1","manifest_version":3}"#);
     let crx_path = directory
@@ -201,7 +201,7 @@ fn unpack_refuses_download_from_a_replaced_install_context() {
             },
         ))
         .id();
-    TestDriver(&mut app)
+    Driver(&mut app)
         .drive_until(Duration::from_secs(5), |world| {
             world.get::<UnpackOutcome>(entity).is_some()
         })
@@ -220,7 +220,7 @@ fn unpack_refuses_download_from_a_replaced_install_context() {
 
 #[test]
 fn requester_completion_waits_for_materialization_and_the_core_metadata_commit() {
-    let directory = TestTempDir::new("vmux-ext-commit").unwrap();
+    let directory = TempDir::new("vmux-ext-commit").unwrap();
     let staged = directory.create_dir("staging/success").unwrap();
     directory
         .write_file("staging/success/download.crx", "download")
@@ -283,14 +283,14 @@ fn requester_completion_waits_for_materialization_and_the_core_metadata_commit()
         ))
         .id();
     app.update();
-    let materialize = TestDriver(&mut app)
+    let materialize = Driver(&mut app)
         .drain_messages::<MaterializeRequest>()
         .into_iter()
         .next()
         .unwrap();
     assert_eq!(materialize.operation, operation);
     assert!(
-        TestDriver(&mut app)
+        Driver(&mut app)
             .drain_messages::<ExtensionInstallCompleted>()
             .is_empty()
     );
@@ -299,15 +299,15 @@ fn requester_completion_waits_for_materialization_and_the_core_metadata_commit()
         operation,
         result: Ok(entry),
     });
-    TestDriver(&mut app).update_n(2);
-    let write = TestDriver(&mut app)
+    Driver(&mut app).update_n(2);
+    let write = Driver(&mut app)
         .drain_messages::<crate::WriteTaskRequest>()
         .into_iter()
         .next()
         .unwrap();
     assert_eq!(write.operation, operation);
     assert!(
-        TestDriver(&mut app)
+        Driver(&mut app)
             .drain_messages::<ExtensionInstallCompleted>()
             .is_empty()
     );
@@ -318,7 +318,7 @@ fn requester_completion_waits_for_materialization_and_the_core_metadata_commit()
         result: Ok(()),
     });
     app.update();
-    let completed = TestDriver(&mut app)
+    let completed = Driver(&mut app)
         .drain_messages::<ExtensionInstallCompleted>()
         .into_iter()
         .next()
@@ -326,7 +326,7 @@ fn requester_completion_waits_for_materialization_and_the_core_metadata_commit()
     assert_eq!(completed.requester, requester);
     assert_eq!(completed.id, id);
     assert!(completed.success);
-    TestDriver(&mut app).assert_operation(operation, vmux_ecs::OperationState::Succeeded);
+    Driver(&mut app).assert_operation(operation, vmux_ecs::OperationState::Succeeded);
     assert!(
         app.world()
             .get::<PendingExtensionInstall>(operation)
@@ -369,7 +369,7 @@ fn requester_completion_waits_for_materialization_and_the_core_metadata_commit()
         ))
         .id();
     app.update();
-    let worker = TestDriver(&mut app)
+    let worker = Driver(&mut app)
         .drain_messages::<MaterializeRequest>()
         .into_iter()
         .next()

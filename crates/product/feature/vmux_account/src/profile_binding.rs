@@ -129,11 +129,11 @@ fn bind(
 mod tests {
     use super::*;
     use vmux_profile::{Paths, Profile as HostProfile};
-    use vmux_test::TestTempDir;
+    use vmux_test::TempDir;
 
     #[test]
     fn profile_binding_spawns_root_and_syncs_active_profile_label() {
-        let dir = TestTempDir::new("vmux-account-binding").unwrap();
+        let dir = TempDir::new("vmux-account-binding").unwrap();
         let profile = HostProfile::named("personal");
         let paths = Paths::at(profile.clone(), dir.path().to_path_buf());
         let active_profile = ActiveProfile(profile);
