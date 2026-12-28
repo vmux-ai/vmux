@@ -27,7 +27,7 @@ pub use review_window::RepositoryDiff;
 #[cfg(any(feature = "ui", test))]
 pub(crate) use review_window::ReviewWindow;
 pub use snapshot::RepositorySnapshot;
-#[cfg(feature = "ui")]
+#[cfg(any(feature = "ui", test))]
 pub(crate) use snapshot::RequestPath;
 
 mod branch_diff;
