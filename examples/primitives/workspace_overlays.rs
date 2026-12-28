@@ -2,6 +2,7 @@ use bevy_ecs::prelude::*;
 use bevy_math::Vec2;
 use dioxus::prelude::*;
 use vmux_app::prelude::*;
+use vmux_sdk::{DefaultPlugins, DesktopConfig, DesktopPlugin};
 
 // Solves renderer-free workspace tabs, docked/overlay resizable side panels, and stacked
 // blocking/non-blocking overlays with outside-click dismissal via LayoutPlugin.

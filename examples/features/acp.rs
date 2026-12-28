@@ -6,6 +6,7 @@ use vmux_app::acp::{ApprovalPlugin, Grant, Grants, PendingScope, Remember, Scope
 use vmux_app::ecs::Cwd;
 use vmux_app::prelude::*;
 use vmux_app::session::{AgentId, Session};
+use vmux_sdk::{DefaultPlugins, DesktopConfig, DesktopPlugin};
 
 fn main() {
     // Launch an interactive demo for remembering and checking ACP tool approval grants.

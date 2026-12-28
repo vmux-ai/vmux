@@ -5,6 +5,7 @@ use vmux_app::prelude::*;
 use vmux_app::setting::{
     AppSettings, ColorScheme, SearchEngineSetting, SettingsRuntimePlugin, SettingsSaveRequest,
 };
+use vmux_sdk::{DefaultPlugins, DesktopConfig, DesktopPlugin};
 
 fn main() {
     // Launch a settings editor that saves sparse RON diffs into a temporary profile directory.

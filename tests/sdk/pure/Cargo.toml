@@ -13,4 +13,4 @@ path = "tests/sdk.rs"
 
 [dependencies]
 bevy_ecs = "0.20"
-vmux_sdk = { path = "../../../crates/sdk/vmux_sdk", features = ["ecs", "contracts", "store", "jobs", "menu", "window", "http-server", "runner", "artifact", "feature", "project", "tui"] }
+vmux_sdk = { path = "../../../crates/sdk/vmux_sdk", features = ["ecs", "store", "jobs", "window", "http", "os", "tui", "server"] }

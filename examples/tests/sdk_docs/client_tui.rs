@@ -1,3 +1,4 @@
+use vmux_flex::FlexPlugin;
 use vmux_sdk::prelude::*;
 use vmux_tui::prelude::TuiHostPlugin;
 

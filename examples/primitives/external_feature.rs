@@ -4,6 +4,7 @@ use vmux_app::manifest::{
     CompositionPlugin, FeatureDeclaration, FeatureManifest, FeaturePlugin, Profile, Registry,
 };
 use vmux_app::prelude::*;
+use vmux_sdk::{DefaultPlugins, DesktopConfig, DesktopPlugin};
 
 // Solves declarative feature composition by validating RON manifests, semver dependencies,
 // capabilities, and permissions against an active Profile via CompositionPlugin.

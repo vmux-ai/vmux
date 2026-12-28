@@ -5,6 +5,7 @@ use vmux_app::job::{
     BlockingSubmit, BlockingTaskFailed, BlockingTaskPlugin, JobSet, JobsPlugin, Lane,
 };
 use vmux_app::prelude::*;
+use vmux_sdk::{DefaultPlugins, DesktopConfig, DesktopPlugin};
 
 fn main() {
     let mut config = DesktopConfig::new("ECS Primitive: BlockingTaskPlugin")

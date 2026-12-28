@@ -5,6 +5,7 @@ use dioxus::prelude::*;
 use vmux_app::ecs::ExpiresAt;
 use vmux_app::ecs::time::{Clock, Deadline, DeadlinePlugin, DeadlineReached, Debounce};
 use vmux_app::prelude::*;
+use vmux_sdk::{DefaultPlugins, DesktopConfig, DesktopPlugin};
 
 // Solves deterministic timer testing and scheduling using a controllable fake Clock
 // driving Deadline, Debounce, and ExpiresAt auto-despawn.

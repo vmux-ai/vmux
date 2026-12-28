@@ -1,5 +1,8 @@
 use bevy_ecs::prelude::*;
 use dioxus::prelude::{component, *};
+use vmux_capture::recording::{RecordingPlugin, RecordingStatus};
+use vmux_capture::screenshots::ScreenshotPlugin;
+use vmux_capture::{CaptureSize, CropRect};
 use vmux_sdk::prelude::*;
 
 fn main() {

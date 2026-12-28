@@ -7,6 +7,7 @@ use vmux_app::session::{
     AgentId, CreateRequest, PromptQueue, QueuePlugin, QueuedPromptReads, QueuedPrompts, Session,
     SessionDomainPlugin, SessionId, Stage, StageChangeRequest, StageId,
 };
+use vmux_sdk::{DefaultPlugins, DesktopConfig, DesktopPlugin};
 
 fn main() {
     // Launch a session lifecycle and prompt-queue demo using SessionDomainPlugin + QueuePlugin.

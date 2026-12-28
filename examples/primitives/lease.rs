@@ -2,6 +2,7 @@ use bevy_ecs::prelude::*;
 use dioxus::prelude::*;
 use vmux_app::ecs::{LeaseGranted, LeaseMode, LeasePlugin, PendingLease};
 use vmux_app::prelude::*;
+use vmux_sdk::{DefaultPlugins, DesktopConfig, DesktopPlugin};
 
 // Solves FIFO reader/writer coordination on a shared resource key with automatic release
 // when the holder entity is despawned.

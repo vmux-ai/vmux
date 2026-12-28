@@ -5,6 +5,7 @@ use dioxus::prelude::*;
 use vmux_app::git::GitRepository;
 use vmux_app::git::worktree::{CheckoutInfo, RepoInfo};
 use vmux_app::prelude::*;
+use vmux_sdk::{DefaultPlugins, DesktopConfig, DesktopPlugin};
 
 fn main() {
     let temp = tempfile::tempdir().unwrap();

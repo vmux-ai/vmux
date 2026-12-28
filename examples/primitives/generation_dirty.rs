@@ -6,6 +6,7 @@ use vmux_app::ecs::{
     OperationBundle, OperationState, Stale,
 };
 use vmux_app::prelude::*;
+use vmux_sdk::{DefaultPlugins, DesktopConfig, DesktopPlugin};
 
 // Solves stale async-work races (marking older in-flight jobs Stale on edit) and avoids
 // redundant derived-view recalculation by projecting only Dirty entities.

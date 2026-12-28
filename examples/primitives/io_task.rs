@@ -4,6 +4,7 @@ use bevy_ecs::prelude::*;
 use dioxus::prelude::*;
 use vmux_app::ecs::{IoTask, IoTaskPlugin, TaskError};
 use vmux_app::prelude::*;
+use vmux_sdk::{DefaultPlugins, DesktopConfig, DesktopPlugin};
 
 // Solves typed async IO completion by inserting the Ok component directly onto the task
 // entity, or inserting TaskError<T> on Err.

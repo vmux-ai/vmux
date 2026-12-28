@@ -42,6 +42,7 @@ pub use replay::{
 };
 pub use temp_dir::{TempDirEnvironment, TempDirPlugin, TestDirError, TestTempDir};
 pub use ui_recorder::{RecordedUiState, UiStateRecorderPlugin};
+pub use vmux_api as api;
 pub use wake::TestJobWake;
 
 mod ambiguity;

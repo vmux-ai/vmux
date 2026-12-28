@@ -2,6 +2,7 @@ use bevy_ecs::prelude::*;
 use dioxus::prelude::*;
 use vmux_app::gallery::Story;
 use vmux_app::prelude::*;
+use vmux_sdk::{DefaultPlugins, DesktopConfig, DesktopPlugin};
 
 fn main() {
     // Launch a searchable browser over the static vmux_gallery story catalog.

@@ -12,80 +12,61 @@ categories = ["gui", "asynchronous", "game-engines"]
 
 [features]
 default = ["ecs"]
-desktop = ["window-native", "ui", "menu-native", "query", "store", "clipboard", "watch"]
-mobile = ["ecs", "page-host", "ui", "vmux_page/mobile"]
-mobile-native = ["mobile", "vmux_page/mobile-native"]
-web = ["http-server", "runner", "ui", "dep:bevy_ecs", "dep:dioxus", "dep:dioxus-ssr", "dep:serde"]
-tui = ["ecs", "runner", "dep:vmux_ui", "vmux_ui/tui"]
-server = ["http-server", "quic-server", "runner", "store", "jobs"]
+
+desktop = [
+    "window",
+    "ui",
+    "query",
+    "store",
+    "vmux_ecs/clipboard",
+    "vmux_ecs/watch",
+    "vmux_page/native",
+    "vmux_window/native",
+    "vmux_window/menu-native",
+    "vmux_window/dialog",
+    "vmux_window/display",
+    "vmux_window/hotkey",
+    "vmux_window/tray",
+]
+web = ["http", "ui", "dep:vmux_runner", "dep:dioxus", "dep:dioxus-ssr"]
+mobile = ["ecs", "page", "ui", "vmux_page/mobile"]
+tui = ["ecs", "dep:vmux_runner", "dep:vmux_ui", "vmux_ui/tui"]
+server = ["http", "transport", "store", "jobs", "dep:vmux_runner"]
+
 ecs = ["dep:vmux_ecs", "dep:vmux_time", "dep:vmux_channel", "dep:vmux_task"]
-contracts = ["ecs", "dep:rkyv", "dep:serde", "dep:vmux_api", "vmux_ecs/contracts"]
-ui = ["contracts", "vmux_ecs/ui", "dep:vmux_ui", "vmux_ui/dioxus"]
-page = ["contracts", "dep:vmux_page"]
-page-host = ["page", "vmux_ecs/ui", "flex", "vmux_page/host"]
-page-hot-reload = ["page-host", "vmux_page/hot-reload"]
-page-host-native = ["page-host", "vmux_page/native"]
-window = ["page-host", "runner", "dep:vmux_window"]
-window-native = ["window", "page-host-native", "vmux_window/native"]
-window-notify = ["window", "vmux_window/notify"]
-window-tray = ["window", "menu", "vmux_window/tray", "vmux_window/menu"]
-window-update = ["window", "vmux_window/update"]
-window-diagnostics = ["window", "vmux_window/diagnostics"]
-window-relaunch = ["window", "vmux_window/relaunch"]
-window-shutdown-signal = ["window", "vmux_window/shutdown-signal"]
-window-macos-glass = ["window", "vmux_window/macos-glass"]
-watch = ["ecs", "vmux_ecs/watch"]
+ui = ["ecs", "dep:rkyv", "dep:serde", "vmux_ecs/ui", "dep:vmux_ui", "vmux_ui/dioxus"]
+page = ["ecs", "dep:rkyv", "dep:serde", "vmux_ecs/ui", "dep:vmux_page", "vmux_page/host"]
+window = ["page", "dep:vmux_runner", "dep:vmux_window", "vmux_window/menu"]
+http = [
+    "ecs",
+    "dep:bevy_ecs",
+    "dep:rkyv",
+    "dep:serde",
+    "vmux_ecs/ui",
+    "dep:vmux_http",
+    "vmux_http/ui-bridge",
+]
+transport = ["ecs", "dep:vmux_transport", "vmux_transport/quic-server"]
+store = ["ecs", "dep:vmux_store"]
 jobs = ["ecs", "dep:vmux_job"]
 query = ["ecs", "jobs", "dep:vmux_query"]
-store = ["ecs", "dep:vmux_store"]
-runner = ["ecs", "dep:vmux_runner"]
-http-server = ["ecs", "dep:vmux_http"]
-ui-bridge = ["http-server", "contracts", "runner", "dep:bevy_ecs", "vmux_ecs/ui", "vmux_http/ui-bridge"]
-quic-server = ["ecs", "dep:vmux_transport", "vmux_transport/quic-server"]
-menu = ["ecs", "dep:vmux_window", "vmux_window/menu"]
-menu-native = ["menu", "vmux_window/menu-native"]
-nav = ["ecs", "dep:vmux_ui"]
-widgets = ["ecs", "dep:vmux_ui"]
-flex = ["ecs", "dep:vmux_flex"]
-lsp = ["ecs", "dep:vmux_lsp"]
-test-harness = ["contracts", "vmux_ecs/ui", "dep:vmux_test"]
-host = ["dep:vmux_profile"]
-markdown = ["dep:vmux_markdown"]
-syntax = ["dep:vmux_syntax"]
-diff = ["dep:vmux_diff"]
-clipboard = ["ecs", "vmux_ecs/clipboard"]
-capture-screenshots = ["ecs", "dep:vmux_capture", "vmux_capture/screenshots"]
-capture-recording = ["ecs", "dep:vmux_capture", "vmux_capture/recording"]
-capture = ["capture-screenshots", "capture-recording"]
-path = ["dep:vmux_path"]
-transport = ["dep:vmux_transport"]
-os = ["ecs", "dep:vmux_os"]
-artifact = ["dep:vmux_os", "vmux_os/installer"]
-artifact-jobs = ["artifact", "ecs", "jobs", "vmux_os/installer-jobs"]
-feature = ["ecs", "dep:vmux_feature"]
-project = ["ecs", "dep:vmux_project"]
-project-filesystem = ["project", "vmux_project/filesystem"]
-git = ["ecs", "dep:vmux_git"]
-deeplink = ["ecs", "dep:vmux_deeplink"]
-dialog = ["ecs", "dep:vmux_window", "vmux_window/dialog"]
-display = ["ecs", "dep:vmux_window", "vmux_window/display"]
-hotkey = ["ecs", "dep:vmux_window", "vmux_window/hotkey"]
-shell = ["ecs", "jobs", "dep:vmux_os", "vmux_os/shell"]
-flag = ["ecs", "dep:vmux_flag"]
-webview = ["ecs", "page", "vmux_page/webview"]
-inspect = ["ecs", "dep:vmux_inspect"]
-power = ["ecs", "dep:vmux_os", "vmux_os/power"]
-acl = ["ecs", "dep:vmux_os", "vmux_os/acl"]
-crash = ["ecs", "jobs", "dep:vmux_os", "vmux_os/crash"]
-autostart = ["ecs", "dep:vmux_os", "vmux_os/autostart"]
-update = ["ecs", "dep:vmux_os", "vmux_os/update"]
-notify = ["ecs", "jobs", "dep:vmux_os", "vmux_os/notify"]
-tray = ["ecs", "dep:vmux_window", "vmux_window/tray"]
-bridge = ["ecs", "page", "vmux_page/bridge"]
 db = ["ecs", "dep:vmux_db"]
+os = [
+    "ecs",
+    "jobs",
+    "dep:vmux_os",
+    "vmux_os/acl",
+    "vmux_os/autostart",
+    "vmux_os/crash",
+    "vmux_os/installer",
+    "vmux_os/notify",
+    "vmux_os/power",
+    "vmux_os/shell",
+    "vmux_os/update",
+]
 secret = ["ecs", "dep:vmux_secret"]
-typegen = ["dep:vmux_dx", "vmux_dx/typegen"]
-workflow = ["dep:vmux_workflow"]
+deeplink = ["ecs", "dep:vmux_deeplink"]
+test = ["ecs", "dep:rkyv", "dep:serde", "vmux_ecs/ui", "dep:vmux_test"]
 
 [dependencies]
 bevy_app = { workspace = true }
@@ -95,40 +76,24 @@ dioxus-ssr = { workspace = true, optional = true }
 rkyv = { workspace = true, optional = true }
 serde = { workspace = true, optional = true }
 vmux_macro = { version = "=0.0.35", path = "../vmux_macro" }
-vmux_api = { version = "=0.0.35", path = "../vmux_api", features = ["bevy"], optional = true }
-vmux_capture = { version = "=0.0.35", path = "../vmux_capture", optional = true }
 vmux_channel = { version = "=0.0.35", path = "../vmux_channel", optional = true }
 vmux_db = { version = "=0.0.35", path = "../vmux_db", optional = true }
 vmux_deeplink = { version = "=0.0.35", path = "../vmux_deeplink", optional = true }
-vmux_diff = { version = "=0.0.35", path = "../vmux_diff", optional = true }
-vmux_dx = { version = "=0.0.35", path = "../vmux_dx", default-features = false, optional = true }
 vmux_ecs = { version = "=0.0.35", path = "../vmux_ecs", optional = true }
-vmux_feature = { version = "=0.0.35", path = "../vmux_feature", default-features = false, features = ["ecs"], optional = true }
-vmux_flag = { version = "=0.0.35", path = "../vmux_flag", optional = true }
-vmux_flex = { version = "=0.0.35", path = "../vmux_flex", optional = true }
-vmux_git = { version = "=0.0.35", path = "../vmux_git", default-features = false, optional = true }
 vmux_http = { version = "=0.0.35", path = "../vmux_http", optional = true }
-vmux_inspect = { version = "=0.0.35", path = "../vmux_inspect", optional = true }
 vmux_job = { version = "=0.0.35", path = "../vmux_job", optional = true }
-vmux_lsp = { version = "=0.0.35", path = "../vmux_lsp", optional = true }
-vmux_markdown = { version = "=0.0.35", path = "../vmux_markdown", optional = true }
 vmux_os = { version = "=0.0.35", path = "../vmux_os", default-features = false, optional = true }
 vmux_page = { version = "=0.0.35", path = "../vmux_page", optional = true }
-vmux_path = { version = "=0.0.35", path = "../vmux_path", optional = true }
-vmux_profile = { version = "=0.0.35", path = "../vmux_profile", optional = true }
-vmux_project = { version = "=0.0.35", path = "../vmux_project", default-features = false, optional = true }
 vmux_query = { version = "=0.0.35", path = "../vmux_query", optional = true }
 vmux_runner = { version = "=0.0.35", path = "../vmux_runner", optional = true }
 vmux_secret = { version = "=0.0.35", path = "../vmux_secret", optional = true }
 vmux_store = { version = "=0.0.35", path = "../vmux_store", optional = true }
-vmux_syntax = { version = "=0.0.35", path = "../vmux_syntax", optional = true }
 vmux_task = { version = "=0.0.35", path = "../vmux_task", optional = true }
 vmux_test = { version = "=0.0.35", path = "../vmux_test", optional = true }
 vmux_time = { version = "=0.0.35", path = "../vmux_time", optional = true }
 vmux_transport = { version = "=0.0.35", path = "../vmux_transport", default-features = false, optional = true }
 vmux_ui = { version = "=0.0.35", path = "../vmux_ui", default-features = false, optional = true }
 vmux_window = { version = "=0.0.35", path = "../vmux_window", optional = true }
-vmux_workflow = { version = "=0.0.35", path = "../vmux_workflow", default-features = false, optional = true }
 
 [dev-dependencies]
 bevy_ecs = { workspace = true }

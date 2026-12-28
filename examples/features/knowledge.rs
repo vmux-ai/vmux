@@ -7,6 +7,7 @@ use vmux_app::knowledge::{
     RawSnapshot,
 };
 use vmux_app::prelude::*;
+use vmux_sdk::{DefaultPlugins, DesktopConfig, DesktopPlugin};
 
 fn main() {
     // Seed a temporary markdown vault and launch the knowledge graph search UI.

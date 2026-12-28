@@ -11,6 +11,7 @@ use vmux_app::store::{
     AutoSave, AutoSavePlugin, AutoSavePolicy, SchemaPlugin, State, StorePath, StoreWriteRequest,
     StoreWriteResult,
 };
+use vmux_sdk::{DefaultPlugins, DesktopConfig, DesktopPlugin};
 
 // Solves persistence boilerplate by auto-detecting mutations on tracked components and
 // flushing debounced disk writes without manual dirty flags.

@@ -5,6 +5,7 @@ use vmux_app::ecs::{
     StatusPlugin, Toggle, TogglesPlugin,
 };
 use vmux_app::prelude::*;
+use vmux_sdk::{DefaultPlugins, DesktopConfig, DesktopPlugin};
 
 // Solves feature boilerplate by reusing shared rename, ordering, pin toggle, and mutually
 // exclusive status markers across every domain entity.

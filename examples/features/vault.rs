@@ -2,6 +2,7 @@ use bevy_ecs::prelude::*;
 use dioxus::prelude::*;
 use vmux_app::prelude::*;
 use vmux_app::vault::storage::{GeneratedRecoveryKey, VaultStatus, VaultStorage};
+use vmux_sdk::{DefaultPlugins, DesktopConfig, DesktopPlugin};
 
 fn main() {
     // Inspect a temporary vault layout, generate recovery keys, and check managed paths.

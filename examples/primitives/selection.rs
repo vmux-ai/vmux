@@ -2,6 +2,7 @@ use bevy_ecs::prelude::*;
 use dioxus::prelude::*;
 use vmux_app::ecs::{SelectRequest, Selected, SelectionPlugin};
 use vmux_app::prelude::*;
+use vmux_sdk::{DefaultPlugins, DesktopConfig, DesktopPlugin};
 
 // Solves mutually-exclusive item selection per UI scope (e.g. sidebar files vs open tabs)
 // without manual deselection bugs.

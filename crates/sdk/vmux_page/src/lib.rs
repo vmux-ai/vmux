@@ -25,6 +25,9 @@ pub use registration::{
     PageCatalog, PageClaimDirty, PagePlacement, PagePlugin, PageRegistration, PageRegistrationId,
 };
 pub use shell::InterpreterShell;
+pub use vmux_api as api;
+#[cfg(feature = "host")]
+pub use vmux_flex::FlexPlugin;
 pub use vmux_macro::page;
 #[cfg(native_webview)]
 pub use webview::{

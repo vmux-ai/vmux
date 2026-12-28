@@ -12,11 +12,12 @@ window = [
     "dep:rkyv",
     "dep:serde",
     "dep:vmux_api",
-    "dep:vmux_sdk",
+    "dep:vmux_capture",
+    "dep:vmux_window",
     "vmux_sdk/desktop",
-    "vmux_sdk/window-tray",
-    "vmux_sdk/window-update",
-    "vmux_sdk/capture",
+    "vmux_capture/screenshots",
+    "vmux_capture/recording",
+    "vmux_window/update",
     "vmux_app/window-native",
     "vmux_app/menu-native",
     "vmux_app/ui",
@@ -24,7 +25,6 @@ window = [
 web = [
     "dep:dioxus",
     "dep:serde",
-    "dep:vmux_sdk",
     "vmux_sdk/web",
 ]
 js-sdk = [
@@ -32,39 +32,33 @@ js-sdk = [
     "dep:serde",
     "dep:serde_json",
     "dep:vmux_api",
-    "dep:vmux_sdk",
-    "vmux_sdk/ui-bridge",
+    "vmux_sdk/server",
 ]
 mobile = [
     "dep:dioxus",
     "dep:rkyv",
     "dep:serde",
     "dep:vmux_api",
-    "dep:vmux_sdk",
     "vmux_sdk/mobile",
 ]
 mobile-native = [
     "mobile",
-    "vmux_sdk/mobile-native",
+    "dep:vmux_page",
+    "vmux_page/mobile-native",
 ]
 service = [
     "dep:serde",
     "dep:tokio",
-    "dep:vmux_sdk",
-    "vmux_sdk/http-server",
-    "vmux_sdk/runner",
+    "vmux_sdk/server",
 ]
 db = [
-    "dep:vmux_sdk",
     "vmux_sdk/db",
 ]
 deeplink = [
-    "dep:vmux_sdk",
     "vmux_sdk/deeplink",
 ]
 tui-dom = [
     "dep:dioxus",
-    "dep:vmux_sdk",
     "vmux_sdk/tui",
 ]
 feature-project = [
@@ -116,8 +110,8 @@ feature-bookmark = [
 ]
 feature-remote = [
     "window",
+    "dep:vmux_flag",
     "vmux_app/remote-core",
-    "vmux_sdk/flag",
 ]
 feature-team = [
     "window",
@@ -156,15 +150,20 @@ tokio = { workspace = true, optional = true }
 uuid = { workspace = true, optional = true }
 vmux_api = { path = "../crates/sdk/vmux_api", optional = true, features = ["product"] }
 vmux_app = { path = "../crates/product/vmux_app", features = ["contracts", "host", "manifest", "hosting", "project", "jobs", "watch", "store", "flex", "layout", "menu"] }
+vmux_capture = { path = "../crates/sdk/vmux_capture", optional = true }
 vmux_ecs = { path = "../crates/sdk/vmux_ecs", features = ["watch"] }
+vmux_flag = { path = "../crates/sdk/vmux_flag", optional = true }
+vmux_page = { path = "../crates/sdk/vmux_page", optional = true }
 vmux_secret = { path = "../crates/sdk/vmux_secret" }
 vmux_store = { path = "../crates/sdk/vmux_store" }
-vmux_sdk = { path = "../crates/sdk/vmux_sdk", optional = true }
+vmux_sdk = { path = "../crates/sdk/vmux_sdk" }
 vmux_tui = { path = "../crates/product/app/vmux_tui", features = ["framework"] }
+vmux_window = { path = "../crates/sdk/vmux_window", optional = true }
 
 [dev-dependencies]
 dioxus = { workspace = true }
-vmux_sdk = { path = "../crates/sdk/vmux_sdk", features = ["window", "ui", "query", "runner", "http-server", "flex"] }
+vmux_flex = { path = "../crates/sdk/vmux_flex" }
+vmux_sdk = { path = "../crates/sdk/vmux_sdk", features = ["window", "ui", "query", "http", "server", "test"] }
 
 [[example]]
 name = "desktop_counter"

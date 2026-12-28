@@ -4,6 +4,7 @@ use vmux_api::annotation::{
     AnnotationAnchor, AnnotationDiffSide, AnnotationItem, AnnotationStatus, VisualRegion,
 };
 use vmux_app::prelude::*;
+use vmux_sdk::{DefaultPlugins, DesktopConfig, DesktopPlugin};
 
 fn main() {
     let mut config = DesktopConfig::new("Vmux Annotations")

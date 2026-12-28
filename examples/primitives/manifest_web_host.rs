@@ -6,6 +6,7 @@ use vmux_app::manifest::hosting::{
     Contract, FeatureHostPlugin, HostedApplication, HostedApplicationReady, Package,
 };
 use vmux_app::prelude::*;
+use vmux_sdk::{DefaultPlugins, DesktopConfig, DesktopPlugin};
 
 // Solves pinned web-package validation against a host Contract, attaching Ready and
 // EffectiveStartupUrl to the HostedApplication entity and publishing HostedApplicationReady.
