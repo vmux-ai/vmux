@@ -6,29 +6,51 @@ use bevy_ecs::prelude::*;
 
 use super::{
     AbortRequested, BaseRef, BlockingResultData, BlockingResultFilter, BranchCreated,
-    CleanupFinished, CreationRevision, Destination, Effects, Failure, Generated, IdentityObserved,
-    Inspect, InspectOutcome, Job, JournalPath, JournalWritten, LeaseCheckout, MaterializeSet,
-    MutationAttempted, MutationMade, Phase, Progress, RepositoryGuard, RepositoryIdentity,
-    RequestedBranch, RunCommand, RunCommandOutcome, StorageDirectory, io, lease,
+    CleanupFinished, CreationRevision, Destination, FailStep, Failure, FinishStep, Generated,
+    IdentityObserved, Inspect, InspectOutcome, Job, JournalPath, JournalWritten, LeaseCheckout,
+    MaterializeSet, MutationAttempted, MutationMade, Phase, Progress, RepositoryGuard,
+    RepositoryIdentity, RequestedBranch, RetainStep, RunCommand, RunCommandOutcome, StartIo,
+    StorageDirectory, io, lease,
 };
 
 pub(super) struct MaterializePlugin;
 
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum MaterializePhase {
+    Evidence,
+    Journal,
+    Create,
+}
+
 impl Plugin for MaterializePlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
+        app.configure_sets(
             Update,
             (
-                observe_identity,
-                evidence,
-                journal_directory,
-                journal,
-                add,
-                created,
-                record_base,
+                MaterializePhase::Evidence,
+                MaterializePhase::Journal,
+                MaterializePhase::Create,
             )
                 .chain()
                 .in_set(MaterializeSet),
+        )
+        .add_systems(
+            Update,
+            (observe_identity, evidence)
+                .chain()
+                .in_set(MaterializePhase::Evidence),
+        )
+        .add_systems(
+            Update,
+            (journal_directory, journal)
+                .chain()
+                .in_set(MaterializePhase::Journal),
+        )
+        .add_systems(
+            Update,
+            (add, created, record_base)
+                .chain()
+                .in_set(MaterializePhase::Create),
         );
     }
 }
@@ -42,44 +64,37 @@ fn observe_identity(
         Option<&Job>,
     )>,
     completed: Query<BlockingResultData<InspectOutcome>, BlockingResultFilter<InspectOutcome>>,
-    mut effects: Effects,
+    mut commands: Commands,
 ) {
     for (operation, destination, checkout, progress, job) in &operations {
         if progress.0 != Phase::ObserveIdentity {
             continue;
         }
         let Some(job) = job else {
-            let task = effects.request_io(operation, Inspect(destination.0.clone()));
-            effects.commands.entity(operation).insert(Job(task));
+            commands.queue(StartIo(operation, Inspect(destination.0.clone())));
             continue;
         };
         let Ok((outcome, failed)) = completed.get(job.0) else {
             continue;
         };
+        commands.entity(operation).insert(IdentityObserved);
         match (outcome, failed) {
             (Some(InspectOutcome(Ok(Some(metadata)))), _) if metadata.is_dir() => {
-                effects
-                    .commands
+                commands
                     .entity(checkout.0)
                     .insert((lease::Identity::from_metadata(metadata),));
-                effects.commands.entity(operation).insert(IdentityObserved);
-                effects.finish(operation, job.0, Phase::Evidence);
+                commands.queue(FinishStep(operation, job.0, Phase::Evidence));
             }
-            (Some(InspectOutcome(Ok(_))), _) => {
-                effects.commands.entity(operation).insert(IdentityObserved);
-                effects.fail(
-                    operation,
-                    job.0,
-                    "created checkout identity is unavailable".into(),
-                );
-            }
+            (Some(InspectOutcome(Ok(_))), _) => commands.queue(FailStep(
+                operation,
+                job.0,
+                "created checkout identity is unavailable".into(),
+            )),
             (Some(InspectOutcome(Err(error))), _) => {
-                effects.commands.entity(operation).insert(IdentityObserved);
-                effects.fail(operation, job.0, error.clone());
+                commands.queue(FailStep(operation, job.0, error.clone()))
             }
             (None, Some(failed)) => {
-                effects.commands.entity(operation).insert(IdentityObserved);
-                effects.fail(operation, job.0, failed.error.to_string());
+                commands.queue(FailStep(operation, job.0, failed.error.to_string()))
             }
             (None, None) => {}
         }
@@ -109,7 +124,7 @@ fn evidence(
         BlockingResultFilter<io::WriteJournalOutcome>,
     >,
     lease_owners: Query<&vmux_ecs::OperationTarget, With<lease::Checkout>>,
-    mut effects: Effects,
+    mut commands: Commands,
 ) {
     for (operation, id, repository, guard, destination, branch, journal, checkout, progress, job) in
         &operations
@@ -121,7 +136,7 @@ fn evidence(
             .get(checkout.0)
             .is_ok_and(|owner| owner.entity() == operation)
         {
-            effects.commands.entity(operation).insert((
+            commands.entity(operation).insert((
                 AbortRequested,
                 CleanupFinished,
                 Progress(Phase::Complete),
@@ -129,11 +144,11 @@ fn evidence(
             continue;
         }
         let Ok((identity, revision, delete)) = identities.get(checkout.0) else {
-            effects.retain(
+            commands.queue(RetainStep(
                 operation,
                 job.map(|job| job.0),
                 "checkout evidence is unavailable".into(),
-            );
+            ));
             continue;
         };
         let Some(job) = job else {
@@ -145,11 +160,11 @@ fn evidence(
             let bytes = match serde_json::to_vec(&data) {
                 Ok(bytes) => bytes,
                 Err(error) => {
-                    effects.retain(operation, None, error.to_string());
+                    commands.queue(RetainStep(operation, None, error.to_string()));
                     continue;
                 }
             };
-            let task = effects.request_io(
+            commands.queue(StartIo(
                 operation,
                 io::WriteJournal {
                     path: journal.0.clone(),
@@ -157,8 +172,7 @@ fn evidence(
                     bytes,
                     guard: Some(Arc::clone(&guard.0)),
                 },
-            );
-            effects.commands.entity(operation).insert(Job(task));
+            ));
             continue;
         };
         let Ok((outcome, failed)) = completed.get(job.0) else {
@@ -166,12 +180,14 @@ fn evidence(
         };
         match (outcome, failed) {
             (Some(io::WriteJournalOutcome(Ok(()))), _) => {
-                effects.finish(operation, job.0, Phase::Inspect)
+                commands.queue(FinishStep(operation, job.0, Phase::Inspect))
             }
             (Some(io::WriteJournalOutcome(Err(error))), _) => {
-                effects.fail(operation, job.0, error.clone())
+                commands.queue(FailStep(operation, job.0, error.clone()))
             }
-            (None, Some(failed)) => effects.fail(operation, job.0, failed.error.to_string()),
+            (None, Some(failed)) => {
+                commands.queue(FailStep(operation, job.0, failed.error.to_string()))
+            }
             (None, None) => {}
         }
     }
@@ -183,7 +199,8 @@ fn journal_directory(
         BlockingResultData<io::CreateDirectoryOutcome>,
         BlockingResultFilter<io::CreateDirectoryOutcome>,
     >,
-    mut effects: Effects,
+    stopped: Query<(), Or<(With<AbortRequested>, With<Failure>)>>,
+    mut commands: Commands,
 ) {
     for (operation, storage, progress, job) in &operations {
         if progress.0 != Phase::JournalDirectory {
@@ -191,11 +208,10 @@ fn journal_directory(
         }
         let path = storage.0.join(".leases");
         let Some(job) = job else {
-            if effects.stopped.contains(operation) {
+            if stopped.contains(operation) {
                 continue;
             }
-            let task = effects.request_io(operation, io::CreateDirectory(path));
-            effects.commands.entity(operation).insert(Job(task));
+            commands.queue(StartIo(operation, io::CreateDirectory(path)));
             continue;
         };
         let Ok((outcome, failed)) = completed.get(job.0) else {
@@ -203,13 +219,15 @@ fn journal_directory(
         };
         match (outcome, failed) {
             (Some(io::CreateDirectoryOutcome(Ok(()))), _) => {
-                effects.commands.entity(operation).insert(JournalPath(path));
-                effects.finish(operation, job.0, Phase::Journal);
+                commands.entity(operation).insert(JournalPath(path));
+                commands.queue(FinishStep(operation, job.0, Phase::Journal));
             }
             (Some(io::CreateDirectoryOutcome(Err(error))), _) => {
-                effects.fail(operation, job.0, error.clone())
+                commands.queue(FailStep(operation, job.0, error.clone()));
             }
-            (None, Some(failed)) => effects.fail(operation, job.0, failed.error.to_string()),
+            (None, Some(failed)) => {
+                commands.queue(FailStep(operation, job.0, failed.error.to_string()));
+            }
             (None, None) => {}
         }
     }
@@ -234,7 +252,8 @@ fn journal(
         BlockingResultData<io::WriteJournalOutcome>,
         BlockingResultFilter<io::WriteJournalOutcome>,
     >,
-    mut effects: Effects,
+    stopped: Query<(), Or<(With<AbortRequested>, With<Failure>)>>,
+    mut commands: Commands,
 ) {
     for (
         operation,
@@ -256,7 +275,7 @@ fn journal(
         }
         let path = directory.0.join(format!("{}.json", id.0));
         let Some(job) = job else {
-            if effects.stopped.contains(operation) {
+            if stopped.contains(operation) {
                 continue;
             }
             let data = serde_json::json!({
@@ -267,14 +286,13 @@ fn journal(
             let bytes = match serde_json::to_vec(&data) {
                 Ok(bytes) => bytes,
                 Err(error) => {
-                    effects
-                        .commands
+                    commands
                         .entity(operation)
                         .insert((Failure(error.to_string()), Progress(Phase::Complete)));
                     continue;
                 }
             };
-            let task = effects.request_io(
+            commands.queue(StartIo(
                 operation,
                 io::WriteJournal {
                     path: path.clone(),
@@ -282,8 +300,7 @@ fn journal(
                     bytes,
                     guard: Some(Arc::clone(&guard.0)),
                 },
-            );
-            effects.commands.entity(operation).insert(Job(task));
+            ));
             continue;
         };
         let Ok((outcome, failed)) = completed.get(job.0) else {
@@ -291,22 +308,20 @@ fn journal(
         };
         match (outcome, failed) {
             (Some(io::WriteJournalOutcome(Ok(()))), _) => {
-                effects
-                    .commands
+                commands
                     .entity(operation)
                     .insert((JournalPath(path), JournalWritten));
-                effects
-                    .commands
-                    .entity(checkout.0)
-                    .insert(lease::JournalPath(
-                        directory.0.join(format!("{}.json", id.0)),
-                    ));
-                effects.finish(operation, job.0, Phase::Add);
+                commands.entity(checkout.0).insert(lease::JournalPath(
+                    directory.0.join(format!("{}.json", id.0)),
+                ));
+                commands.queue(FinishStep(operation, job.0, Phase::Add));
             }
             (Some(io::WriteJournalOutcome(Err(error))), _) => {
-                effects.fail(operation, job.0, error.clone())
+                commands.queue(FailStep(operation, job.0, error.clone()));
             }
-            (None, Some(failed)) => effects.fail(operation, job.0, failed.error.to_string()),
+            (None, Some(failed)) => {
+                commands.queue(FailStep(operation, job.0, failed.error.to_string()));
+            }
             (None, None) => {}
         }
     }
@@ -325,7 +340,8 @@ fn add(
         Has<Generated>,
         Has<BranchCreated>,
     )>,
-    mut effects: Effects,
+    stopped: Query<(), Or<(With<AbortRequested>, With<Failure>)>>,
+    mut commands: Commands,
 ) {
     for (
         operation,
@@ -344,7 +360,7 @@ fn add(
             continue;
         }
         if job.is_none() {
-            if effects.stopped.contains(operation) {
+            if stopped.contains(operation) {
                 continue;
             }
             let mut arguments = vec![
@@ -357,7 +373,7 @@ fn add(
             } else {
                 arguments.push(branch.0.clone());
             }
-            let task = effects.request_io(
+            commands.queue(StartIo(
                 operation,
                 io::Create {
                     command: WorktreeCommand {
@@ -367,11 +383,8 @@ fn add(
                     },
                     destination: destination.0.clone(),
                 },
-            );
-            effects
-                .commands
-                .entity(operation)
-                .insert((Job(task), MutationAttempted));
+            ));
+            commands.entity(operation).insert(MutationAttempted);
         }
     }
 }
@@ -382,7 +395,7 @@ fn created(
         BlockingResultData<io::CreateOutcome>,
         BlockingResultFilter<io::CreateOutcome>,
     >,
-    mut effects: Effects,
+    mut commands: Commands,
 ) {
     for (operation, job, checkout, progress) in &operations {
         if progress.0 != Phase::Add {
@@ -391,44 +404,44 @@ fn created(
         let Ok((outcome, failed)) = completed.get(job.0) else {
             continue;
         };
-        effects.commands.entity(operation).insert(IdentityObserved);
+        commands.entity(operation).insert(IdentityObserved);
         let created = match (outcome, failed) {
             (Some(outcome), _) => &outcome.0,
             (None, Some(failed)) => {
-                effects.fail(operation, job.0, failed.error.to_string());
+                commands.queue(FailStep(operation, job.0, failed.error.to_string()));
                 continue;
             }
             (None, None) => continue,
         };
         match &created.command {
             Ok((_, _, true)) => {
-                effects.commands.entity(operation).insert(MutationMade);
+                commands.entity(operation).insert(MutationMade);
             }
             Ok((_, error, _)) => {
-                effects.fail(operation, job.0, error.trim().to_string());
+                commands.queue(FailStep(operation, job.0, error.trim().to_string()));
                 continue;
             }
             Err(error) => {
-                effects.fail(operation, job.0, error.clone());
+                commands.queue(FailStep(operation, job.0, error.clone()));
                 continue;
             }
         }
         match &created.directory {
             Ok((guard, metadata)) if metadata.is_dir() => {
-                effects.commands.entity(checkout.0).insert((
+                commands.entity(checkout.0).insert((
                     lease::Identity::from_metadata(metadata),
                     lease::DirectoryGuard {
                         _directory: Arc::clone(guard),
                     },
                 ));
-                effects.finish(operation, job.0, Phase::RecordBase);
+                commands.queue(FinishStep(operation, job.0, Phase::RecordBase));
             }
-            Ok(_) => effects.fail(
+            Ok(_) => commands.queue(FailStep(
                 operation,
                 job.0,
                 "created checkout is not a directory".into(),
-            ),
-            Err(error) => effects.fail(operation, job.0, error.clone()),
+            )),
+            Err(error) => commands.queue(FailStep(operation, job.0, error.clone())),
         }
     }
 }
@@ -447,17 +460,18 @@ fn record_base(
         BlockingResultData<RunCommandOutcome>,
         BlockingResultFilter<RunCommandOutcome>,
     >,
-    mut effects: Effects,
+    stopped: Query<(), Or<(With<AbortRequested>, With<Failure>)>>,
+    mut commands: Commands,
 ) {
     for (operation, repository, guard, branch, base, progress, job) in &operations {
         if progress.0 != Phase::RecordBase {
             continue;
         }
         let Some(job) = job else {
-            if effects.stopped.contains(operation) {
+            if stopped.contains(operation) {
                 continue;
             }
-            let task = effects.request_io(
+            commands.queue(StartIo(
                 operation,
                 RunCommand(WorktreeCommand {
                     directory: repository.0.root.clone(),
@@ -469,8 +483,7 @@ fn record_base(
                     ],
                     guard: Some(Arc::clone(&guard.0)),
                 }),
-            );
-            effects.commands.entity(operation).insert(Job(task));
+            ));
             continue;
         };
         let Ok((outcome, failed)) = completed.get(job.0) else {
@@ -478,15 +491,17 @@ fn record_base(
         };
         match (outcome, failed) {
             (Some(RunCommandOutcome(Ok((_, _, true)))), _) => {
-                effects.finish(operation, job.0, Phase::Evidence)
+                commands.queue(FinishStep(operation, job.0, Phase::Evidence))
             }
             (Some(RunCommandOutcome(Ok((_, error, _)))), _) => {
-                effects.fail(operation, job.0, error.trim().to_string())
+                commands.queue(FailStep(operation, job.0, error.trim().to_string()))
             }
             (Some(RunCommandOutcome(Err(error))), _) => {
-                effects.fail(operation, job.0, error.0.clone())
+                commands.queue(FailStep(operation, job.0, error.0.clone()))
             }
-            (None, Some(failed)) => effects.fail(operation, job.0, failed.error.to_string()),
+            (None, Some(failed)) => {
+                commands.queue(FailStep(operation, job.0, failed.error.to_string()))
+            }
             (None, None) => {}
         }
     }

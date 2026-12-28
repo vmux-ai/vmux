@@ -13,7 +13,8 @@ use super::requests::{
     Generation, GitDiffQuery, GitDiffTarget, PendingGitDiff, PendingGitDiffSeek, PrefetchBudget,
 };
 use super::{
-    BranchDiffCursor, BranchDiffPriority, BranchDiffs, CursorBatchReady, DiffPhaseSet, DiffSource,
+    BranchDiffContinuation, BranchDiffContinuationOf, BranchDiffCursor, BranchDiffPriority,
+    CursorBatchReady, DiffPhaseSet, DiffSource,
 };
 
 pub(super) struct DiffSyncPlugin;
@@ -146,7 +147,7 @@ fn start_requests(
     generations: Query<&Generation>,
     mut pages: Query<(&mut GitState, &mut GitDiffRevealRanges)>,
     mut files: Query<&mut FileGit>,
-    branch_diffs: BranchDiffs,
+    continuations: Query<(Entity, &BranchDiffContinuationOf)>,
     mut commands: Commands,
 ) {
     for (entity, pending, current, source, branch_files) in &pending {
@@ -178,7 +179,11 @@ fn start_requests(
             .filter(|source| source.dirty)
             .map(|source| source.content.clone());
         commands.queue(CancelQueuedGitJobs::<DiffJob>::from(entity));
-        branch_diffs.clear_continuations(entity, &mut commands);
+        for (continuation_entity, parent) in &continuations {
+            if parent.0 == entity {
+                commands.entity(continuation_entity).despawn();
+            }
+        }
         let query = GitDiffQuery {
             target: target.clone(),
             generation,
@@ -235,11 +240,13 @@ fn start_pending_seek(
         &mut GitDiffQuery,
         Option<&mut PrefetchBudget>,
         &PendingGitDiffSeek,
+        Option<&mut BranchDiffCursor>,
+        Option<&mut BranchDiffPriority>,
     )>,
-    mut branch_diffs: BranchDiffs,
+    continuations: Query<(Entity, &BranchDiffContinuationOf, &BranchDiffContinuation)>,
     mut commands: Commands,
 ) {
-    for (entity, state, mut query, budget, pending) in &mut pages {
+    for (entity, state, mut query, budget, pending, cursor, priority) in &mut pages {
         if pending.generation != query.generation || !query.target.scope.is_branch() {
             commands.entity(entity).remove::<PendingGitDiffSeek>();
             continue;
@@ -257,7 +264,20 @@ fn start_pending_seek(
                     .saturating_add(u32::try_from(viewport.lines.len()).unwrap_or(u32::MAX))
             })
             .unwrap_or_default();
-        let job = branch_diffs.seek_job(entity, &query, &pending.path_bytes, loaded, &mut commands);
+        let job = match (cursor, priority) {
+            (Some(mut cursor), Some(mut priority)) => DiffJob::try_from((
+                entity,
+                &*query,
+                &mut *cursor,
+                &mut *priority,
+                &continuations,
+                pending.path_bytes.as_slice(),
+                loaded,
+                &mut commands,
+            ))
+            .ok(),
+            _ => None,
+        };
         commands.entity(entity).remove::<PendingGitDiffSeek>();
         let Some(job) = job else {
             continue;

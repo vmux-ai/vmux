@@ -18,7 +18,6 @@ crates/sdk/vmux_ecs/src/shutdown.rs|ShutdownPlugin
 crates/sdk/vmux_ecs/src/watch_runtime/normalize.rs|WatchNormalizePlugin
 crates/sdk/vmux_flag/src/clock.rs|ClockPlugin
 crates/sdk/vmux_flex/src/lib.rs|FlexPlugin
-crates/sdk/vmux_git/src/host/catalog/collect.rs|CatalogCollectPlugin
 crates/sdk/vmux_page/src/bridge/device.rs|DevicePlugin
 crates/sdk/vmux_sdk/src/store_schedule.rs|StoreSchedulePlugin
 crates/sdk/vmux_time/src/lib.rs|TimePlugin

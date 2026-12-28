@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
+use bevy_ecs::query::QueryData;
 use vmux_ecs::{UiEvent, UiPlugin};
 use vmux_path::PathIdentity;
 
@@ -29,7 +29,7 @@ use super::super::read::{
     PageRepositorySource, RepositoryAlias, RepositoryRead, RepositoryRequestIdentity,
 };
 use super::super::watch::GitWatch;
-use super::{GitState, GitStates};
+use super::{GitState, RepositoryLoadingRequest, RepositoryStarted};
 
 const MAX_REVEAL_RANGES: usize = 256;
 
@@ -63,7 +63,7 @@ pub(in crate::host) struct GitCatalogRevision {
 pub(in crate::host) struct GitRepositoryLoadRevision(pub(in crate::host) u64);
 
 #[derive(Component, Default)]
-pub(in crate::host) struct GitRepositoryRevision(pub(super) u64);
+pub(in crate::host) struct GitRepositoryRevision(pub(in crate::host) u64);
 
 impl
     TryFrom<(
@@ -266,33 +266,42 @@ fn sync_selection(
     }
 }
 
-#[derive(SystemParam)]
-struct RepositoryViews<'w, 's> {
-    selections: Query<
-        'w,
-        's,
-        (
-            &'static mut PageControllerState,
-            &'static mut PendingBranchCheckout,
-            &'static mut GitCommitResultSequence,
-            &'static mut GitDiffRevealRanges,
-        ),
-    >,
-    diff_queries: Query<'w, 's, &'static mut GitDiffQuery>,
-    branch_queries: Query<'w, 's, &'static mut GitBranchFilesQuery>,
-    aliases: Query<'w, 's, &'static RepositoryAlias>,
-    reads: Query<'w, 's, (&'static RepositoryRead, &'static RepositoryOutput)>,
+#[derive(QueryData)]
+#[query_data(mutable)]
+struct RepositoryRequestPage {
+    state: &'static mut GitState,
+    load_revision: &'static mut GitRepositoryLoadRevision,
+    controller: Option<&'static mut PageControllerState>,
+    pending_branch: Option<&'static mut PendingBranchCheckout>,
+    commit_result: Option<&'static mut GitCommitResultSequence>,
+    revealed: Option<&'static mut GitDiffRevealRanges>,
+    diff_query: Option<&'static mut GitDiffQuery>,
+    branch_query: Option<&'static mut GitBranchFilesQuery>,
 }
 
-impl RepositoryViews<'_, '_> {
-    fn cached(&self, path: &Path) -> Option<RepositorySnapshot> {
+impl
+    TryFrom<(
+        &Query<'_, '_, &RepositoryAlias>,
+        &Query<'_, '_, (&RepositoryRead, &RepositoryOutput)>,
+        &Path,
+    )> for RepositorySnapshot
+{
+    type Error = ();
+
+    fn try_from(
+        (aliases, reads, path): (
+            &Query<'_, '_, &RepositoryAlias>,
+            &Query<'_, '_, (&RepositoryRead, &RepositoryOutput)>,
+            &Path,
+        ),
+    ) -> Result<Self, Self::Error> {
         let requested = PathBuf::from(PathIdentity::lexical(path));
         let mut latest = None;
-        for alias in &self.aliases {
+        for alias in aliases {
             if alias.requested != requested || !alias.source.matches(path) {
                 continue;
             }
-            let Ok((read, output)) = self.reads.get(alias.read) else {
+            let Ok((read, output)) = reads.get(alias.read) else {
                 continue;
             };
             if !read.source.valid() {
@@ -305,7 +314,7 @@ impl RepositoryViews<'_, '_> {
                 latest = Some((read.started, summary));
             }
         }
-        for (read, output) in &self.reads {
+        for (read, output) in reads {
             if !read.source.matches(path) {
                 continue;
             }
@@ -316,35 +325,46 @@ impl RepositoryViews<'_, '_> {
                 latest = Some((read.started, summary));
             }
         }
-        let mut snapshot = latest?.1.snapshot.clone();
+        let mut snapshot = latest.ok_or(())?.1.snapshot.clone();
         snapshot.path = path.to_string_lossy().into_owned();
-        Some(snapshot)
+        Ok(snapshot)
     }
 }
 
 fn repository_request(
     trigger: On<UiEvent<RepositoryRequest>>,
-    mut views: RepositoryViews,
+    mut pages: Query<RepositoryRequestPage>,
+    aliases: Query<&RepositoryAlias>,
+    reads: Query<(&RepositoryRead, &RepositoryOutput)>,
     watch: Option<NonSendMut<GitWatch>>,
-    mut states: GitStates,
     mut commands: Commands,
 ) {
     let webview = trigger.event().page;
     let request = &trigger.event().payload;
-    if states.repository_loading_request(webview, request) {
+    let Ok(mut page) = pages.get_mut(webview) else {
+        return;
+    };
+    if RepositoryLoadingRequest::from((&*page.state, request)).0 {
         return;
     }
     let path: PathBuf = request.path.clone().into();
-    let cached = views.cached(&path);
-    let Some(revision) = states.start_repository(webview, request) else {
+    let cached = RepositorySnapshot::try_from((&aliases, &reads, path.as_path())).ok();
+    let Some(revision) =
+        RepositoryStarted::from((&mut *page.state, &mut *page.load_revision, request)).0
+    else {
         return;
     };
     if let Some(cached) = cached {
-        states.prime_repository(webview, cached);
+        page.state.snapshot.repository = Some(cached);
+        page.state.snapshot.loading = true;
+        page.state.snapshot.message.clear();
     }
-    if let Ok((mut controller, mut pending, mut result, mut revealed)) =
-        views.selections.get_mut(webview)
-    {
+    if let (Some(mut controller), Some(mut pending), Some(mut result), Some(mut revealed)) = (
+        page.controller,
+        page.pending_branch,
+        page.commit_result,
+        page.revealed,
+    ) {
         let previous_panel = controller.focused_panel;
         *controller = PageControllerState::for_repository(request.branch.clone());
         controller.focused_panel = previous_panel;
@@ -356,12 +376,12 @@ fn repository_request(
         result.0 = 0;
         revealed.0.clear();
     }
-    if let Ok(mut query) = views.diff_queries.get_mut(webview) {
+    if let Some(mut query) = page.diff_query {
         query.generation = query.generation.wrapping_add(1).max(1);
         query.cached_source = None;
         query.loading = false;
     }
-    if let Ok(mut query) = views.branch_queries.get_mut(webview) {
+    if let Some(mut query) = page.branch_query {
         query.generation = query.generation.wrapping_add(1).max(1);
         query.ready = false;
     }

@@ -27,9 +27,9 @@ impl Plugin for KeyboardPlugin {
             ShortcutHelpRequest,
         )>())
         .add_observer(key_request)
-        .add_observer(dispatch_file_key)
-        .add_observer(dispatch_branch_key)
-        .add_observer(dispatch_history_key)
+        .add_observer(apply_file_key)
+        .add_observer(apply_branch_key)
+        .add_observer(apply_history_key)
         .add_observer(panel_select_request)
         .add_observer(shortcut_help_request);
     }
@@ -168,7 +168,7 @@ pub(super) struct DispatchHistoryKey {
     pub(super) key: String,
 }
 
-fn dispatch_file_key(
+fn apply_file_key(
     trigger: On<DispatchFileKey>,
     mut pages: Query<GitPageController>,
     mut commands: Commands,
@@ -264,7 +264,7 @@ fn dispatch_file_key(
     }
 }
 
-fn dispatch_branch_key(
+fn apply_branch_key(
     trigger: On<DispatchBranchKey>,
     mut pages: Query<GitPageController>,
     mut commands: Commands,
@@ -342,7 +342,7 @@ fn dispatch_branch_key(
     }
 }
 
-fn dispatch_history_key(
+fn apply_history_key(
     trigger: On<DispatchHistoryKey>,
     pages: Query<GitPageControllerReadOnly>,
     mut commands: Commands,

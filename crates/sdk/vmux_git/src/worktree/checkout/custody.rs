@@ -1,6 +1,6 @@
 use super::{
-    Destination, Effects, Job, JournalPath, LeaseCheckout, Phase, Progress, RepositoryGuard,
-    RepositoryIdentity, RequestedBranch, RetainedReason, cleanup, io, lease,
+    Destination, FinishStep, Job, JournalPath, LeaseCheckout, Phase, Progress, RepositoryGuard,
+    RepositoryIdentity, RequestedBranch, RetainStep, RetainedReason, StartIo, cleanup, io, lease,
 };
 use crate::worktree::WorktreeCommand;
 use bevy_app::prelude::*;
@@ -11,21 +11,32 @@ use vmux_ecs::Cwd;
 
 pub(super) struct CustodyPlugin;
 
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum CustodyPhase {
+    Plan,
+    Transfer,
+}
+
 impl Plugin for CustodyPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
+        app.configure_sets(
             Update,
-            (
-                plan,
-                plan_return,
-                journal,
-                move_directory,
-                observe_move,
-                check_return,
-            )
+            (CustodyPhase::Plan, CustodyPhase::Transfer)
                 .chain()
                 .in_set(CustodySet)
                 .after(cleanup::CleanupSet),
+        )
+        .add_systems(
+            Update,
+            (plan, plan_return, journal)
+                .chain()
+                .in_set(CustodyPhase::Plan),
+        )
+        .add_systems(
+            Update,
+            (move_directory, observe_move, check_return)
+                .chain()
+                .in_set(CustodyPhase::Transfer),
         );
     }
 }
@@ -109,14 +120,18 @@ fn plan(
         &Progress,
         Option<&Custody>,
     )>,
-    mut effects: Effects,
+    mut commands: Commands,
 ) {
     for (operation, id, destination, progress, custody) in &operations {
         if progress.0 != Phase::CleanupCustodyPlan {
             continue;
         }
         let Some(parent) = destination.0.parent() else {
-            effects.retain(operation, None, "checkout has no custody parent".into());
+            commands.queue(RetainStep(
+                operation,
+                None,
+                "checkout has no custody parent".into(),
+            ));
             continue;
         };
         let target = match custody {
@@ -126,11 +141,11 @@ fn plan(
         let locations = match Locations::new(destination.0.clone(), target.clone()) {
             Ok(locations) => locations,
             Err(error) => {
-                effects.retain(operation, None, error);
+                commands.queue(RetainStep(operation, None, error));
                 continue;
             }
         };
-        effects.commands.entity(operation).insert((
+        commands.entity(operation).insert((
             locations,
             Custody {
                 original: destination.0.clone(),
@@ -143,7 +158,7 @@ fn plan(
 
 fn plan_return(
     operations: Query<(Entity, &Custody, &Destination, &Progress)>,
-    mut effects: Effects,
+    mut commands: Commands,
 ) {
     for (operation, custody, destination, progress) in &operations {
         if progress.0 != Phase::CleanupCustodyReturnPlan {
@@ -152,12 +167,12 @@ fn plan_return(
         let locations = match Locations::new(destination.0.clone(), custody.original.clone()) {
             Ok(locations) => locations,
             Err(error) => {
-                effects.commands.entity(operation).insert(Returned);
-                effects.retain(operation, None, error);
+                commands.entity(operation).insert(Returned);
+                commands.queue(RetainStep(operation, None, error));
                 continue;
             }
         };
-        effects.commands.entity(operation).insert((
+        commands.entity(operation).insert((
             locations,
             Returning,
             Progress(Phase::CleanupCustodyJournal),
@@ -192,7 +207,7 @@ fn journal(
         io::BlockingResultData<io::WriteJournalOutcome>,
         io::BlockingResultFilter<io::WriteJournalOutcome>,
     >,
-    mut effects: Effects,
+    mut commands: Commands,
 ) {
     for (
         operation,
@@ -220,12 +235,12 @@ fn journal(
         }
         let Some(job) = job else {
             let Ok((identity, revision, delete)) = identities.get(checkout.0) else {
-                effects.commands.entity(operation).insert(Returned);
-                effects.retain(
+                commands.entity(operation).insert(Returned);
+                commands.queue(RetainStep(
                     operation,
                     None,
                     "checkout custody evidence is unavailable".into(),
-                );
+                ));
                 continue;
             };
             let data = serde_json::json!({
@@ -239,12 +254,12 @@ fn journal(
             let bytes = match serde_json::to_vec(&data) {
                 Ok(bytes) => bytes,
                 Err(error) => {
-                    effects.commands.entity(operation).insert(Returned);
-                    effects.retain(operation, None, error.to_string());
+                    commands.entity(operation).insert(Returned);
+                    commands.queue(RetainStep(operation, None, error.to_string()));
                     continue;
                 }
             };
-            let task = effects.request_io(
+            commands.queue(StartIo(
                 operation,
                 io::WriteJournal {
                     path: path.0.clone(),
@@ -252,8 +267,7 @@ fn journal(
                     bytes,
                     guard: Some(Arc::clone(&guard.0)),
                 },
-            );
-            effects.commands.entity(operation).insert(Job(task));
+            ));
             continue;
         };
         let Ok((outcome, failed_task)) = completed.get(job.0) else {
@@ -274,15 +288,19 @@ fn journal(
                 } else {
                     Phase::CleanupReferences
                 };
-                effects.finish(operation, job.0, next);
+                commands.queue(FinishStep(operation, job.0, next));
             }
             (Some(io::WriteJournalOutcome(Err(error))), _) => {
-                effects.commands.entity(operation).insert(Returned);
-                effects.retain(operation, Some(job.0), error.clone());
+                commands.entity(operation).insert(Returned);
+                commands.queue(RetainStep(operation, Some(job.0), error.clone()));
             }
             (None, Some(failed_task)) => {
-                effects.commands.entity(operation).insert(Returned);
-                effects.retain(operation, Some(job.0), failed_task.error.to_string());
+                commands.entity(operation).insert(Returned);
+                commands.queue(RetainStep(
+                    operation,
+                    Some(job.0),
+                    failed_task.error.to_string(),
+                ));
             }
             (None, None) => {}
         }
@@ -302,7 +320,7 @@ fn move_directory(
         io::BlockingResultData<io::RunCommandOutcome>,
         io::BlockingResultFilter<io::RunCommandOutcome>,
     >,
-    mut effects: Effects,
+    mut commands: Commands,
 ) {
     for (operation, repository, guard, locations, progress, job) in &operations {
         if !matches!(
@@ -312,7 +330,7 @@ fn move_directory(
             continue;
         }
         let Some(job) = job else {
-            let task = effects.request_io(
+            commands.queue(StartIo(
                 operation,
                 io::RunCommand(WorktreeCommand {
                     directory: repository.0.root.clone(),
@@ -324,8 +342,7 @@ fn move_directory(
                     ],
                     guard: Some(Arc::clone(&guard.0)),
                 }),
-            );
-            effects.commands.entity(operation).insert(Job(task));
+            ));
             continue;
         };
         let Ok((outcome, failed)) = completed.get(job.0) else {
@@ -339,12 +356,9 @@ fn move_directory(
             (None, None) => continue,
         };
         if let Some(error) = error {
-            effects
-                .commands
-                .entity(operation)
-                .insert(RetainedReason(error));
+            commands.entity(operation).insert(RetainedReason(error));
         }
-        effects.finish(operation, job.0, Phase::CleanupCustodyInspect);
+        commands.queue(FinishStep(operation, job.0, Phase::CleanupCustodyInspect));
     }
 }
 
@@ -363,7 +377,7 @@ fn observe_move(
         io::BlockingResultData<io::InspectOutcome>,
         io::BlockingResultFilter<io::InspectOutcome>,
     >,
-    mut effects: Effects,
+    mut commands: Commands,
 ) {
     for (operation, mut custody, mut locations, checkout, progress, job, returning) in
         &mut operations
@@ -375,22 +389,21 @@ fn observe_move(
             let Some(path) = locations.candidates.get(locations.next) else {
                 continue;
             };
-            let task = effects.request_io(operation, io::Inspect(path.clone()));
-            effects.commands.entity(operation).insert(Job(task));
+            commands.queue(StartIo(operation, io::Inspect(path.clone())));
             continue;
         };
         let Ok((outcome, failed)) = completed.get(job.0) else {
             continue;
         };
         if returning {
-            effects.commands.entity(operation).insert(Returned);
+            commands.entity(operation).insert(Returned);
         }
         let Ok(identity) = identities.get(checkout.0) else {
-            effects.retain(
+            commands.queue(RetainStep(
                 operation,
                 Some(job.0),
                 "checkout move identity is unavailable".into(),
-            );
+            ));
             continue;
         };
         match (outcome, failed) {
@@ -411,50 +424,40 @@ fn observe_move(
         }
         locations.next += 1;
         if locations.candidates.get(locations.next).is_some() {
-            effects.finish(operation, job.0, Phase::CleanupCustodyInspect);
+            commands.queue(FinishStep(operation, job.0, Phase::CleanupCustodyInspect));
             continue;
         }
         let actual = match ResolvedLocation::try_from(&*locations) {
             Ok(path) => path.0,
             Err(error) => {
-                effects.commands.entity(operation).insert(Returned);
-                effects.retain(operation, Some(job.0), error);
+                commands.entity(operation).insert(Returned);
+                commands.queue(RetainStep(operation, Some(job.0), error));
                 continue;
             }
         };
         custody.path = actual.clone();
-        effects
-            .commands
+        commands
             .entity(operation)
             .insert(Destination(actual.clone()));
-        effects
-            .commands
-            .entity(checkout.0)
-            .insert(Cwd(actual.clone()));
+        commands.entity(checkout.0).insert(Cwd(actual.clone()));
         if actual == custody.original {
-            effects.commands.entity(operation).remove::<Moved>();
+            commands.entity(operation).remove::<Moved>();
             if !returning {
-                effects
-                    .commands
-                    .entity(operation)
-                    .insert(RetainedReason(format!(
-                        "checkout custody move did not relocate {}",
-                        actual.display()
-                    )));
+                commands.entity(operation).insert(RetainedReason(format!(
+                    "checkout custody move did not relocate {}",
+                    actual.display()
+                )));
             }
         } else {
-            effects.commands.entity(operation).insert(Moved);
+            commands.entity(operation).insert(Moved);
             if returning {
-                effects
-                    .commands
-                    .entity(operation)
-                    .insert(RetainedReason(format!(
-                        "checkout retained at {} because its original path was not restored",
-                        actual.display()
-                    )));
+                commands.entity(operation).insert(RetainedReason(format!(
+                    "checkout retained at {} because its original path was not restored",
+                    actual.display()
+                )));
             }
         }
-        effects.finish(operation, job.0, Phase::CleanupCustodyRecord);
+        commands.queue(FinishStep(operation, job.0, Phase::CleanupCustodyRecord));
     }
 }
 
@@ -464,15 +467,14 @@ fn check_return(
         io::BlockingResultData<io::InspectOutcome>,
         io::BlockingResultFilter<io::InspectOutcome>,
     >,
-    mut effects: Effects,
+    mut commands: Commands,
 ) {
     for (operation, custody, progress, job) in &operations {
         if progress.0 != Phase::CleanupCustodyReturnCheck {
             continue;
         }
         let Some(job) = job else {
-            let task = effects.request_io(operation, io::Inspect(custody.original.clone()));
-            effects.commands.entity(operation).insert(Job(task));
+            commands.queue(StartIo(operation, io::Inspect(custody.original.clone())));
             continue;
         };
         let Ok((outcome, failed)) = completed.get(job.0) else {
@@ -480,13 +482,21 @@ fn check_return(
         };
         match (outcome, failed) {
             (Some(io::InspectOutcome(Ok(None))), _) => {
-                effects.finish(operation, job.0, Phase::CleanupCustodyReturnPlan)
+                commands.queue(FinishStep(
+                    operation,
+                    job.0,
+                    Phase::CleanupCustodyReturnPlan,
+                ));
             }
             _ => {
-                effects.commands.entity(operation).insert(Returned);
-                effects.retain(operation, Some(job.0), format!(
-                    "checkout retained in {} because its original path is occupied or unavailable",
-                    custody.path.display(),
+                commands.entity(operation).insert(Returned);
+                commands.queue(RetainStep(
+                    operation,
+                    Some(job.0),
+                    format!(
+                        "checkout retained in {} because its original path is occupied or unavailable",
+                        custody.path.display(),
+                    ),
                 ));
             }
         }

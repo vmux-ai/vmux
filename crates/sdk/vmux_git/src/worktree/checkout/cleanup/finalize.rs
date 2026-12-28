@@ -6,28 +6,40 @@ use bevy_ecs::prelude::*;
 use vmux_ecs::OperationTarget;
 
 use super::super::{
-    CleanupFinished, Destination, Effects, Job, JournalPath, LeaseCheckout, Phase, Progress,
-    RepositoryGuard, RepositoryIdentity, RequestedBranch, RetainedReason, custody, io, lease,
+    CleanupFinished, Destination, FinishStep, Job, JournalPath, LeaseCheckout, PauseRetry, Phase,
+    Progress, RepositoryGuard, RepositoryIdentity, RequestedBranch, RetainStep, RetainedReason,
+    StartIo, custody, io, lease,
 };
 use super::FinalizeSet;
 use crate::platform::FileDescriptorId;
 
 pub(super) struct FinalizePlugin;
 
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum FinalizePhase {
+    References,
+    Remove,
+}
+
 impl Plugin for FinalizePlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
+        app.configure_sets(
             Update,
-            (
-                references,
-                reference_results,
-                review_references,
-                remove,
-                branch,
-                retain,
-            )
+            (FinalizePhase::References, FinalizePhase::Remove)
                 .chain()
                 .in_set(FinalizeSet),
+        )
+        .add_systems(
+            Update,
+            (references, reference_results, review_references)
+                .chain()
+                .in_set(FinalizePhase::References),
+        )
+        .add_systems(
+            Update,
+            (remove, branch, retain)
+                .chain()
+                .in_set(FinalizePhase::Remove),
         );
     }
 }
@@ -52,22 +64,22 @@ fn references(
         Option<&Job>,
     )>,
     directories: Query<&lease::DirectoryGuard>,
-    mut effects: Effects,
+    mut commands: Commands,
 ) {
     for (operation, repository, guard, destination, checkout, progress, job) in &operations {
         if progress.0 != Phase::CleanupReferences {
             continue;
         }
         let Ok(_) = directories.get(checkout.0) else {
-            effects.retain(
+            commands.queue(RetainStep(
                 operation,
                 None,
                 "checkout directory handle is unavailable".into(),
-            );
+            ));
             continue;
         };
         if job.is_none() {
-            let task = effects.request_io(
+            commands.queue(StartIo(
                 operation,
                 io::References {
                     directory: repository.0.root.clone(),
@@ -81,8 +93,7 @@ fn references(
                     ],
                     guard: Arc::clone(&guard.0),
                 },
-            );
-            effects.commands.entity(operation).insert(Job(task));
+            ));
         }
     }
 }
@@ -94,18 +105,18 @@ fn reference_results(
         io::BlockingResultData<io::ReferencesOutcome>,
         io::BlockingResultFilter<io::ReferencesOutcome>,
     >,
-    mut effects: Effects,
+    mut commands: Commands,
 ) {
     for (operation, checkout, progress, job) in &operations {
         if progress.0 != Phase::CleanupReferences {
             continue;
         }
         let Ok(directory) = directories.get(checkout.0) else {
-            effects.retain(
+            commands.queue(RetainStep(
                 operation,
                 Some(job.0),
                 "checkout directory handle is unavailable".into(),
-            );
+            ));
             continue;
         };
         let Ok((outcome, failed)) = completed.get(job.0) else {
@@ -114,11 +125,11 @@ fn reference_results(
         let output = match (outcome, failed) {
             (Some(io::ReferencesOutcome(Ok(output))), _) => output,
             (Some(io::ReferencesOutcome(Err(error))), _) => {
-                effects.retain(operation, Some(job.0), error.clone());
+                commands.queue(RetainStep(operation, Some(job.0), error.clone()));
                 continue;
             }
             (None, Some(failed)) => {
-                effects.retain(operation, Some(job.0), failed.error.to_string());
+                commands.queue(RetainStep(operation, Some(job.0), failed.error.to_string()));
                 continue;
             }
             (None, None) => continue,
@@ -129,14 +140,14 @@ fn reference_results(
                 .code()
                 .is_none_or(|code| code != 0 && code != 1)
         {
-            effects.retain(
+            commands.queue(RetainStep(
                 operation,
                 Some(job.0),
                 format!(
                     "native checkout references could not be inspected: {}",
                     String::from_utf8_lossy(&output.stderr)
                 ),
-            );
+            ));
             continue;
         }
         let own_pid = std::process::id();
@@ -167,14 +178,11 @@ fn reference_results(
                 }
             }
         }
-        effects
-            .commands
-            .entity(operation)
-            .insert(ReferenceObservation {
-                referenced,
-                observed_guard,
-            });
-        effects.finish(operation, job.0, Phase::CleanupReferenceReview);
+        commands.entity(operation).insert(ReferenceObservation {
+            referenced,
+            observed_guard,
+        });
+        commands.queue(FinishStep(operation, job.0, Phase::CleanupReferenceReview));
     }
 }
 
@@ -185,37 +193,33 @@ fn review_references(
         &ReferenceObservation,
         Option<&ReferenceAttempts>,
     )>,
-    mut effects: Effects,
+    mut commands: Commands,
 ) {
     for (operation, progress, observation, attempts) in &operations {
         if progress.0 != Phase::CleanupReferenceReview {
             continue;
         }
-        effects
-            .commands
-            .entity(operation)
-            .remove::<ReferenceObservation>();
+        commands.entity(operation).remove::<ReferenceObservation>();
         if observation.observed_guard && !observation.referenced {
-            effects
-                .commands
+            commands
                 .entity(operation)
                 .insert((custody::Inspected, Progress(Phase::CleanupRegistration)));
             continue;
         }
         let attempts = attempts.map_or(0, |attempts| attempts.0);
         if attempts >= 2 {
-            effects.retain(
+            commands.queue(RetainStep(
                 operation,
                 None,
                 "checkout retained because native references could not be cleared".into(),
-            );
+            ));
             continue;
         }
-        effects.commands.entity(operation).insert((
+        commands.entity(operation).insert((
             ReferenceAttempts(attempts + 1),
             Progress(Phase::CleanupReferencePause),
         ));
-        effects.pause_retry(operation);
+        commands.queue(PauseRetry(operation));
     }
 }
 
@@ -232,14 +236,14 @@ fn remove(
         io::BlockingResultData<io::RunCommandOutcome>,
         io::BlockingResultFilter<io::RunCommandOutcome>,
     >,
-    mut effects: Effects,
+    mut commands: Commands,
 ) {
     for (operation, repository, guard, destination, progress, job) in &operations {
         if progress.0 != Phase::CleanupRemove {
             continue;
         }
         let Some(job) = job else {
-            let task = effects.request_io(
+            commands.queue(StartIo(
                 operation,
                 io::RunCommand(WorktreeCommand {
                     directory: repository.0.root.clone(),
@@ -250,8 +254,7 @@ fn remove(
                     ],
                     guard: Some(Arc::clone(&guard.0)),
                 }),
-            );
-            effects.commands.entity(operation).insert(Job(task));
+            ));
             continue;
         };
         let Ok((outcome, failed)) = completed.get(job.0) else {
@@ -259,16 +262,16 @@ fn remove(
         };
         match (outcome, failed) {
             (Some(io::RunCommandOutcome(Ok((_, _, true)))), _) => {
-                effects.finish(operation, job.0, Phase::CleanupBranch)
+                commands.queue(FinishStep(operation, job.0, Phase::CleanupBranch));
             }
             (Some(io::RunCommandOutcome(Ok((_, error, _)))), _) => {
-                effects.retain(operation, Some(job.0), error.trim().to_string())
+                commands.queue(RetainStep(operation, Some(job.0), error.trim().to_string()));
             }
             (Some(io::RunCommandOutcome(Err(error))), _) => {
-                effects.retain(operation, Some(job.0), error.0.clone())
+                commands.queue(RetainStep(operation, Some(job.0), error.0.clone()));
             }
             (None, Some(failed)) => {
-                effects.retain(operation, Some(job.0), failed.error.to_string())
+                commands.queue(RetainStep(operation, Some(job.0), failed.error.to_string()));
             }
             (None, None) => {}
         }
@@ -291,7 +294,7 @@ fn branch(
         io::BlockingResultData<io::RunCommandOutcome>,
         io::BlockingResultFilter<io::RunCommandOutcome>,
     >,
-    mut effects: Effects,
+    mut commands: Commands,
 ) {
     for (operation, repository, guard, branch, checkout, progress, job, journal) in &operations {
         if progress.0 != Phase::CleanupBranch {
@@ -303,27 +306,24 @@ fn branch(
             Phase::Complete
         };
         if !branches.contains(checkout.0) {
-            effects
-                .commands
+            commands
                 .entity(checkout.0)
                 .insert(lease::Lease(lease::Phase::Released))
                 .remove::<(OperationTarget, lease::DirectoryGuard)>();
-            effects
-                .commands
+            commands
                 .entity(operation)
                 .insert((CleanupFinished, Progress(next)));
             continue;
         }
         let Some(job) = job else {
-            let task = effects.request_io(
+            commands.queue(StartIo(
                 operation,
                 io::RunCommand(WorktreeCommand {
                     directory: repository.0.root.clone(),
                     arguments: vec!["branch".into(), "-d".into(), "--".into(), branch.0.clone()],
                     guard: Some(Arc::clone(&guard.0)),
                 }),
-            );
-            effects.commands.entity(operation).insert(Job(task));
+            ));
             continue;
         };
         let Ok((outcome, failed)) = completed.get(job.0) else {
@@ -331,22 +331,21 @@ fn branch(
         };
         match (outcome, failed) {
             (Some(io::RunCommandOutcome(Ok((_, _, true)))), _) => {
-                effects
-                    .commands
+                commands
                     .entity(checkout.0)
                     .insert(lease::Lease(lease::Phase::Released))
                     .remove::<(OperationTarget, lease::DirectoryGuard)>();
-                effects.commands.entity(operation).insert(CleanupFinished);
-                effects.finish(operation, job.0, next);
+                commands.entity(operation).insert(CleanupFinished);
+                commands.queue(FinishStep(operation, job.0, next));
             }
             (Some(io::RunCommandOutcome(Ok((_, error, _)))), _) => {
-                effects.retain(operation, Some(job.0), error.trim().to_string())
+                commands.queue(RetainStep(operation, Some(job.0), error.trim().to_string()));
             }
             (Some(io::RunCommandOutcome(Err(error))), _) => {
-                effects.retain(operation, Some(job.0), error.0.clone())
+                commands.queue(RetainStep(operation, Some(job.0), error.0.clone()));
             }
             (None, Some(failed)) => {
-                effects.retain(operation, Some(job.0), failed.error.to_string())
+                commands.queue(RetainStep(operation, Some(job.0), failed.error.to_string()));
             }
             (None, None) => {}
         }
@@ -363,15 +362,14 @@ fn retain(
         Has<custody::Returned>,
     )>,
     lease_owners: Query<&OperationTarget, With<lease::Checkout>>,
-    mut effects: Effects,
+    mut commands: Commands,
 ) {
     for (operation, progress, checkout, reason, moved, returned) in &operations {
         if progress.0 != Phase::Retained {
             continue;
         }
         if moved && !returned {
-            effects
-                .commands
+            commands
                 .entity(operation)
                 .insert(Progress(Phase::CleanupCustodyReturnCheck));
             continue;
@@ -380,15 +378,13 @@ fn retain(
             .get(checkout.0)
             .is_ok_and(|owner| owner.entity() == operation)
         {
-            effects
-                .commands
+            commands
                 .entity(checkout.0)
                 .insert(lease::Lease(lease::Phase::Retained))
                 .remove::<(OperationTarget, lease::DirectoryGuard)>();
         }
         tracing::warn!(operation = ?operation, checkout = ?checkout.0, reason = %reason.0, "managed checkout retained after cleanup refusal");
-        effects
-            .commands
+        commands
             .entity(operation)
             .insert((CleanupFinished, Progress(Phase::Complete)))
             .remove::<RepositoryGuard>();

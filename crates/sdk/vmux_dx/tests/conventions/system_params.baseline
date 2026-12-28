@@ -369,14 +369,6 @@ crates/sdk/vmux_flag/src/query.rs|Flags
 crates/sdk/vmux_flag/src/runtime.rs|Bindings
 crates/sdk/vmux_flex/src/tree.rs|FlexLayoutTree
 crates/sdk/vmux_flex/src/write.rs|FlexGeometry
-crates/sdk/vmux_git/src/host/changes/working_tree.rs|WorkingTreeAuthority
-crates/sdk/vmux_git/src/host/diff.rs|BranchDiffs
-crates/sdk/vmux_git/src/host/job_runner/start.rs|GitTaskSpawner
-crates/sdk/vmux_git/src/host/job_runner/start.rs|PendingGitJobs
-crates/sdk/vmux_git/src/host/state.rs|GitStates
-crates/sdk/vmux_git/src/host/state/projection.rs|RepositoryViews
-crates/sdk/vmux_git/src/host/watch/pipeline.rs|GitWatchRefreshes
-crates/sdk/vmux_git/src/worktree/checkout.rs|Effects
 crates/sdk/vmux_http/src/server.rs|ServerLauncher
 crates/sdk/vmux_inspect/src/trace.rs|TraceWriter
 crates/sdk/vmux_job/src/task_plugin.rs|BlockingSubmit

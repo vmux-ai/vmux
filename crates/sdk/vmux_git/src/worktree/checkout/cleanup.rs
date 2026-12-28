@@ -4,9 +4,9 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 
 use super::{
-    BlockingResultData, BlockingResultFilter, CleanupFinished, CleanupHold, Effects, Job,
-    KeepCheckout, LeaseCheckout, Phase, Progress, RepositoryGuard, RepositoryIdentity,
-    RetainedReason, io, lease,
+    BlockingResultData, BlockingResultFilter, CleanupFinished, CleanupHold, FinishStep, Job,
+    KeepCheckout, LeaseCheckout, PauseRetry, Phase, Progress, RepositoryGuard, RepositoryIdentity,
+    RetainStep, RetainedReason, StartIo, io, lease,
 };
 
 mod finalize;
@@ -42,7 +42,7 @@ impl Plugin for CleanupPlugin {
 fn hold(
     operations: Query<(Entity, &Progress, &CleanupHold)>,
     owners: Query<&vmux_ecs::OperationState>,
-    mut effects: Effects,
+    mut commands: Commands,
 ) {
     for (operation, progress, hold) in &operations {
         if progress.0 != Phase::CleanupLock {
@@ -56,11 +56,11 @@ fn hold(
         }) {
             continue;
         }
-        effects.retain(
+        commands.queue(RetainStep(
             operation,
             None,
             "checkout retained because its native cleanup hold ended without a release".into(),
-        );
+        ));
     }
 }
 
@@ -82,7 +82,7 @@ fn lock(
         BlockingResultFilter<io::AcquireOutcome>,
     >,
     durable: Query<(), With<lease::Durable>>,
-    mut effects: Effects,
+    mut commands: Commands,
 ) {
     for (operation, repository, checkout, progress, guard, job, keep, retained, held) in &operations
     {
@@ -93,18 +93,17 @@ fn lock(
             .get(checkout.0)
             .is_ok_and(|owner| owner.entity() == operation)
         {
-            effects
-                .commands
+            commands
                 .entity(operation)
                 .insert((CleanupFinished, Progress(Phase::Complete)));
             continue;
         }
         if durable.contains(checkout.0) {
-            effects.retain(
+            commands.queue(RetainStep(
                 operation,
                 None,
                 "checkout retained for its persisted workspace".into(),
-            );
+            ));
             continue;
         }
         if keep {
@@ -112,23 +111,23 @@ fn lock(
                 || "checkout retained by its current owner".to_string(),
                 |retained| retained.0.clone(),
             );
-            effects.retain(operation, None, reason);
+            commands.queue(RetainStep(operation, None, reason));
             continue;
         }
-        effects
-            .commands
+        commands
             .entity(checkout.0)
             .insert(lease::Lease(lease::Phase::Cleaning));
         if guard.is_some() && job.is_none() {
-            effects
-                .commands
+            commands
                 .entity(operation)
                 .insert(Progress(Phase::CleanupRegistration));
             continue;
         }
         let Some(job) = job else {
-            let task = effects.request_io(operation, io::Acquire(repository.0.common_dir.clone()));
-            effects.commands.entity(operation).insert(Job(task));
+            commands.queue(StartIo(
+                operation,
+                io::Acquire(repository.0.common_dir.clone()),
+            ));
             continue;
         };
         let Ok((outcome, failed)) = completed.get(job.0) else {
@@ -136,21 +135,20 @@ fn lock(
         };
         match (outcome, failed) {
             (Some(io::AcquireOutcome(Ok(Some(guard)))), _) => {
-                effects
-                    .commands
+                commands
                     .entity(operation)
                     .insert(RepositoryGuard(Arc::clone(guard)));
-                effects.finish(operation, job.0, Phase::CleanupRegistration);
+                commands.queue(FinishStep(operation, job.0, Phase::CleanupRegistration));
             }
             (Some(io::AcquireOutcome(Ok(None))), _) => {
-                effects.finish(operation, job.0, Phase::CleanupLockPause);
-                effects.pause_retry(operation);
+                commands.queue(FinishStep(operation, job.0, Phase::CleanupLockPause));
+                commands.queue(PauseRetry(operation));
             }
             (Some(io::AcquireOutcome(Err(error))), _) => {
-                effects.retain(operation, Some(job.0), error.clone())
+                commands.queue(RetainStep(operation, Some(job.0), error.clone()));
             }
             (None, Some(failed)) => {
-                effects.retain(operation, Some(job.0), failed.error.to_string())
+                commands.queue(RetainStep(operation, Some(job.0), failed.error.to_string()));
             }
             (None, None) => {}
         }

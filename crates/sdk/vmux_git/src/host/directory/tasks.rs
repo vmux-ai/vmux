@@ -7,37 +7,45 @@ use vmux_ecs::UiEvent;
 use crate::event::RepositoryRequest;
 
 use super::super::runtime::{GitTask, Runtime};
-use super::super::state::{GitState, GitStates};
+use super::super::state::{DirectoryStarted, GitRepositoryLoadRevision, GitState};
 use super::{DirectoryListing, DirectoryLoad, GitDirectoryNavigation};
 
 pub(super) struct DirectoryTasksPlugin;
 
-impl Plugin for DirectoryTasksPlugin {
-    fn build(&self, app: &mut App) {
-        app.add_observer(load).add_systems(
-            Update,
-            (
-                cleanup_inactive,
-                bevy_ecs::schedule::ApplyDeferred,
-                start_loads,
-                poll_loads,
-                start_previews,
-                poll_previews,
-            )
-                .chain(),
-        );
-    }
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum DirectoryTaskSet {
+    Cleanup,
+    Load,
+    Preview,
 }
 
-type InactiveDirectoryTaskFilter = (
-    Or<(
-        With<PendingDirectoryLoad>,
-        With<DirectoryLoadTask>,
-        With<PendingDirectoryPreview>,
-        With<DirectoryPreviewTask>,
-    )>,
-    Without<GitState>,
-);
+impl Plugin for DirectoryTasksPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_observer(load)
+            .configure_sets(
+                Update,
+                (
+                    DirectoryTaskSet::Cleanup,
+                    DirectoryTaskSet::Load,
+                    DirectoryTaskSet::Preview,
+                )
+                    .chain(),
+            )
+            .add_systems(Update, cleanup_inactive.in_set(DirectoryTaskSet::Cleanup))
+            .add_systems(
+                Update,
+                (start_loads, poll_loads)
+                    .chain()
+                    .in_set(DirectoryTaskSet::Load),
+            )
+            .add_systems(
+                Update,
+                (start_previews, poll_previews)
+                    .chain()
+                    .in_set(DirectoryTaskSet::Preview),
+            );
+    }
+}
 
 #[derive(Component, Clone)]
 struct PendingDirectoryLoad {
@@ -91,7 +99,21 @@ pub(super) struct DirectoryPreviewTask {
     task: GitTask<DirectoryListing>,
 }
 
-fn cleanup_inactive(inactive: Query<Entity, InactiveDirectoryTaskFilter>, mut commands: Commands) {
+fn cleanup_inactive(
+    inactive: Query<
+        Entity,
+        (
+            Or<(
+                With<PendingDirectoryLoad>,
+                With<DirectoryLoadTask>,
+                With<PendingDirectoryPreview>,
+                With<DirectoryPreviewTask>,
+            )>,
+            Without<GitState>,
+        ),
+    >,
+    mut commands: Commands,
+) {
     for entity in &inactive {
         commands.entity(entity).remove::<(
             PendingDirectoryLoad,
@@ -105,18 +127,18 @@ fn cleanup_inactive(inactive: Query<Entity, InactiveDirectoryTaskFilter>, mut co
 fn load(
     trigger: On<DirectoryLoad>,
     mut navigation: Query<&mut GitDirectoryNavigation>,
-    mut states: GitStates,
+    mut states: Query<(&mut GitState, &mut GitRepositoryLoadRevision)>,
     mut commands: Commands,
 ) {
     let entity = trigger.event_target();
-    if !states.contains(entity) {
+    let Ok((mut state, mut load_revision)) = states.get_mut(entity) else {
         return;
-    }
+    };
     let Ok(mut navigation) = navigation.get_mut(entity) else {
         return;
     };
     let path = PathBuf::from(&trigger.event().path);
-    states.start_directory(entity, &path);
+    let _ = DirectoryStarted::from((&mut *state, &mut *load_revision, path.as_path()));
     navigation.load_revision = navigation.load_revision.wrapping_add(1).max(1);
     let revision = navigation.load_revision;
     let pending = PendingDirectoryLoad {
@@ -164,7 +186,7 @@ fn start_loads(
 fn poll_loads(
     mut tasks: Query<(Entity, &mut DirectoryLoadTask, &mut GitDirectoryNavigation)>,
     mut pages: Query<&mut vmux_ecs::PageMetadata>,
-    mut states: GitStates,
+    mut states: Query<(&mut GitState, &mut GitRepositoryLoadRevision)>,
     routes: Query<&crate::RouteCodec>,
     mut commands: Commands,
 ) {
@@ -175,14 +197,21 @@ fn poll_loads(
         };
         commands.entity(entity).remove::<DirectoryLoadTask>();
         let Ok(output) = output else {
-            states.finish_directory(entity);
+            if let Ok((mut state, _)) = states.get_mut(entity) {
+                state.snapshot.repository = None;
+                state.snapshot.loading = false;
+                state.snapshot.message.clear();
+            }
             continue;
         };
         if navigation.load_revision != task.revision {
             continue;
         }
         let listing = output.listing;
-        states.start_directory(entity, &listing.path);
+        if let Ok((mut state, mut load_revision)) = states.get_mut(entity) {
+            let _ =
+                DirectoryStarted::from((&mut *state, &mut *load_revision, listing.path.as_path()));
+        }
         navigation.selected = output.selected;
         navigation.preview = output.preview;
         if let Ok(mut page) = pages.get_mut(entity)
@@ -202,7 +231,11 @@ fn poll_loads(
         let repo_root = listing.repo_root.clone();
         navigation.current = Some(listing);
         let Some(repo_root) = repo_root else {
-            states.finish_directory(entity);
+            if let Ok((mut state, _)) = states.get_mut(entity) {
+                state.snapshot.repository = None;
+                state.snapshot.loading = false;
+                state.snapshot.message.clear();
+            }
             continue;
         };
         let repo_root = repo_root.to_string_lossy().into_owned();

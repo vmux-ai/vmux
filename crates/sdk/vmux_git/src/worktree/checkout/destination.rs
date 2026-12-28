@@ -8,30 +8,52 @@ use bevy_ecs::prelude::*;
 use vmux_ecs::{Cwd, Operation, OperationTarget};
 
 use super::{
-    BlockingResultData, BlockingResultFilter, BranchCreated, BranchSelected, Canonicalize,
-    CanonicalizeOutcome, CleanupHold, Destination, DestinationSet, Effects, Existing, Failure, Job,
-    LeaseCheckout, LocalBranch, PathAttempt, Phase, Progress, Prunable, PrunedRegistration,
-    Registration, RepositoryGuard, RepositoryIdentity, RequestedBranch, RestoreMissing, Restored,
-    RunCommand, RunCommandOutcome, StorageDirectory, StorageRoot, io, lease,
+    AbortRequested, BlockingResultData, BlockingResultFilter, BranchCreated, BranchSelected,
+    Canonicalize, CanonicalizeOutcome, CleanupHold, Destination, DestinationSet, Existing,
+    FailStep, Failure, FinishStep, Job, LeaseCheckout, LocalBranch, PathAttempt, Phase, Progress,
+    Prunable, PrunedRegistration, Registration, RepositoryGuard, RepositoryIdentity,
+    RequestedBranch, RestoreMissing, Restored, RunCommand, RunCommandOutcome, StartIo,
+    StorageDirectory, StorageRoot, io, lease,
 };
 
 pub(super) struct DestinationPlugin;
 
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum DestinationPhase {
+    Inspect,
+    Resolve,
+    Storage,
+}
+
 impl Plugin for DestinationPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
+        app.configure_sets(
             Update,
             (
-                registrations,
-                branches,
-                prune_registration,
-                resume_waiters,
-                destination,
-                storage,
-                canonical_storage,
+                DestinationPhase::Inspect,
+                DestinationPhase::Resolve,
+                DestinationPhase::Storage,
             )
                 .chain()
                 .in_set(DestinationSet),
+        )
+        .add_systems(
+            Update,
+            (registrations, branches, prune_registration)
+                .chain()
+                .in_set(DestinationPhase::Inspect),
+        )
+        .add_systems(
+            Update,
+            (resume_waiters, destination)
+                .chain()
+                .in_set(DestinationPhase::Resolve),
+        )
+        .add_systems(
+            Update,
+            (storage, canonical_storage)
+                .chain()
+                .in_set(DestinationPhase::Storage),
         );
     }
 }
@@ -51,17 +73,18 @@ fn registrations(
         BlockingResultData<RunCommandOutcome>,
         BlockingResultFilter<RunCommandOutcome>,
     >,
-    mut effects: Effects,
+    stopped: Query<(), Or<(With<AbortRequested>, With<Failure>)>>,
+    mut commands: Commands,
 ) {
     for (operation, repository, guard, progress, job) in &operations {
         if progress.0 != Phase::Registrations {
             continue;
         }
         let Some(job) = job else {
-            if effects.stopped.contains(operation) {
+            if stopped.contains(operation) {
                 continue;
             }
-            let task = effects.request_io(
+            commands.queue(StartIo(
                 operation,
                 RunCommand(WorktreeCommand {
                     directory: repository.0.root.clone(),
@@ -73,8 +96,7 @@ fn registrations(
                     ],
                     guard: Some(Arc::clone(&guard.0)),
                 }),
-            );
-            effects.commands.entity(operation).insert(Job(task));
+            ));
             continue;
         };
         let Ok((outcome, failed)) = completed.get(job.0) else {
@@ -88,7 +110,7 @@ fn registrations(
                 for field in stdout.split('\0').chain(std::iter::once("")) {
                     if field.is_empty() {
                         if let Some(path) = path.take() {
-                            let mut row = effects.commands.spawn((
+                            let mut row = commands.spawn((
                                 Name::new("Git worktree registration"),
                                 Registration,
                                 Cwd(path),
@@ -110,15 +132,17 @@ fn registrations(
                         prunable = true;
                     }
                 }
-                effects.finish(operation, job.0, Phase::Branches);
+                commands.queue(FinishStep(operation, job.0, Phase::Branches));
             }
             (Some(RunCommandOutcome(Ok((_, stderr, _)))), _) => {
-                effects.fail(operation, job.0, stderr.trim().to_string())
+                commands.queue(FailStep(operation, job.0, stderr.trim().to_string()));
             }
             (Some(RunCommandOutcome(Err(error))), _) => {
-                effects.fail(operation, job.0, error.0.clone())
+                commands.queue(FailStep(operation, job.0, error.0.clone()));
             }
-            (None, Some(failed)) => effects.fail(operation, job.0, failed.error.to_string()),
+            (None, Some(failed)) => {
+                commands.queue(FailStep(operation, job.0, failed.error.to_string()));
+            }
             (None, None) => {}
         }
     }
@@ -139,17 +163,18 @@ fn branches(
         BlockingResultData<RunCommandOutcome>,
         BlockingResultFilter<RunCommandOutcome>,
     >,
-    mut effects: Effects,
+    stopped: Query<(), Or<(With<AbortRequested>, With<Failure>)>>,
+    mut commands: Commands,
 ) {
     for (operation, repository, guard, progress, job) in &operations {
         if progress.0 != Phase::Branches {
             continue;
         }
         let Some(job) = job else {
-            if effects.stopped.contains(operation) {
+            if stopped.contains(operation) {
                 continue;
             }
-            let task = effects.request_io(
+            commands.queue(StartIo(
                 operation,
                 RunCommand(WorktreeCommand {
                     directory: repository.0.root.clone(),
@@ -160,8 +185,7 @@ fn branches(
                     ],
                     guard: Some(Arc::clone(&guard.0)),
                 }),
-            );
-            effects.commands.entity(operation).insert(Job(task));
+            ));
             continue;
         };
         let Ok((outcome, failed)) = completed.get(job.0) else {
@@ -171,7 +195,7 @@ fn branches(
             (Some(RunCommandOutcome(Ok((stdout, _, true)))), _) => {
                 for branch in stdout.lines() {
                     if !branch.is_empty() {
-                        effects.commands.spawn((
+                        commands.spawn((
                             Name::new("Git local branch observation"),
                             LocalBranch,
                             CheckedOutBranch(branch.to_string()),
@@ -179,15 +203,17 @@ fn branches(
                         ));
                     }
                 }
-                effects.finish(operation, job.0, Phase::Destination);
+                commands.queue(FinishStep(operation, job.0, Phase::Destination));
             }
             (Some(RunCommandOutcome(Ok((_, stderr, _)))), _) => {
-                effects.fail(operation, job.0, stderr.trim().to_string())
+                commands.queue(FailStep(operation, job.0, stderr.trim().to_string()));
             }
             (Some(RunCommandOutcome(Err(error))), _) => {
-                effects.fail(operation, job.0, error.0.clone())
+                commands.queue(FailStep(operation, job.0, error.0.clone()));
             }
-            (None, Some(failed)) => effects.fail(operation, job.0, failed.error.to_string()),
+            (None, Some(failed)) => {
+                commands.queue(FailStep(operation, job.0, failed.error.to_string()));
+            }
             (None, None) => {}
         }
     }
@@ -207,24 +233,25 @@ fn prune_registration(
         BlockingResultFilter<RunCommandOutcome>,
     >,
     observations: Query<(Entity, &ChildOf), Or<(With<Registration>, With<LocalBranch>)>>,
-    mut effects: Effects,
+    stopped: Query<(), Or<(With<AbortRequested>, With<Failure>)>>,
+    mut commands: Commands,
 ) {
     for (operation, repository, guard, progress, job, pruned) in &operations {
         if progress.0 != Phase::PruneRegistration {
             continue;
         }
         let Some(job) = job else {
-            if effects.stopped.contains(operation) {
+            if stopped.contains(operation) {
                 continue;
             }
             if pruned {
-                effects.commands.entity(operation).insert((
+                commands.entity(operation).insert((
                     Failure("missing registration could not be pruned".into()),
                     Progress(Phase::Complete),
                 ));
                 continue;
             }
-            let task = effects.request_io(
+            commands.queue(StartIo(
                 operation,
                 RunCommand(WorktreeCommand {
                     directory: repository.0.root.clone(),
@@ -236,8 +263,7 @@ fn prune_registration(
                     ],
                     guard: Some(Arc::clone(&guard.0)),
                 }),
-            );
-            effects.commands.entity(operation).insert(Job(task));
+            ));
             continue;
         };
         let Ok((outcome, failed)) = completed.get(job.0) else {
@@ -247,23 +273,24 @@ fn prune_registration(
             (Some(RunCommandOutcome(Ok((_, _, true)))), _) => {
                 for (entity, parent) in &observations {
                     if parent.parent() == operation {
-                        effects.commands.entity(entity).try_despawn();
+                        commands.entity(entity).try_despawn();
                     }
                 }
-                effects
-                    .commands
+                commands
                     .entity(operation)
                     .insert(PrunedRegistration)
                     .remove::<Existing>();
-                effects.finish(operation, job.0, Phase::Registrations);
+                commands.queue(FinishStep(operation, job.0, Phase::Registrations));
             }
             (Some(RunCommandOutcome(Ok((_, error, _)))), _) => {
-                effects.fail(operation, job.0, error.trim().to_string())
+                commands.queue(FailStep(operation, job.0, error.trim().to_string()));
             }
             (Some(RunCommandOutcome(Err(error))), _) => {
-                effects.fail(operation, job.0, error.0.clone())
+                commands.queue(FailStep(operation, job.0, error.0.clone()));
             }
-            (None, Some(failed)) => effects.fail(operation, job.0, failed.error.to_string()),
+            (None, Some(failed)) => {
+                commands.queue(FailStep(operation, job.0, failed.error.to_string()));
+            }
             (None, None) => {}
         }
     }
@@ -311,7 +338,7 @@ fn destination(
     )>,
     registrations: Query<(&Cwd, Option<&CheckedOutBranch>, &ChildOf), With<Registration>>,
     local: Query<(&CheckedOutBranch, &ChildOf), With<LocalBranch>>,
-    mut effects: Effects,
+    mut commands: Commands,
 ) {
     for (operation, repository, storage, progress, branch, created, selected, restored) in
         &operations
@@ -320,7 +347,7 @@ fn destination(
             continue;
         }
         if !storage.0.is_absolute() {
-            effects.commands.entity(operation).insert((
+            commands.entity(operation).insert((
                 Failure("managed worktree root must be absolute".into()),
                 Progress(Phase::Complete),
             ));
@@ -339,14 +366,14 @@ fn destination(
                         .any(|(seen, parent)| parent.parent() == operation && seen.0 == branch.0)
                 }))
         {
-            effects.commands.entity(operation).insert((
+            commands.entity(operation).insert((
                 Failure("Branch already exists or is checked out".into()),
                 Progress(Phase::Complete),
             ));
             continue;
         }
         if selected && let Some((path, _, _)) = matching {
-            effects.commands.entity(operation).insert((
+            commands.entity(operation).insert((
                 Destination(path.0.clone()),
                 Existing,
                 Progress(Phase::InspectDestination),
@@ -354,17 +381,15 @@ fn destination(
             continue;
         }
         if restored {
-            effects
-                .commands
+            commands
                 .entity(operation)
                 .insert(StorageDirectory::from((storage, &repository.0)));
-            effects
-                .commands
+            commands
                 .entity(operation)
                 .insert(Progress(Phase::InspectDestination));
             continue;
         }
-        effects.commands.entity(operation).insert((
+        commands.entity(operation).insert((
             StorageDirectory::from((storage, &repository.0)),
             PathAttempt(1),
             Progress(Phase::Storage),
@@ -378,18 +403,18 @@ fn storage(
         BlockingResultData<io::CreateDirectoryOutcome>,
         BlockingResultFilter<io::CreateDirectoryOutcome>,
     >,
-    mut effects: Effects,
+    stopped: Query<(), Or<(With<AbortRequested>, With<Failure>)>>,
+    mut commands: Commands,
 ) {
     for (operation, storage, progress, job) in &operations {
         if progress.0 != Phase::Storage {
             continue;
         }
         let Some(job) = job else {
-            if effects.stopped.contains(operation) {
+            if stopped.contains(operation) {
                 continue;
             }
-            let task = effects.request_io(operation, io::CreateDirectory(storage.0.clone()));
-            effects.commands.entity(operation).insert(Job(task));
+            commands.queue(StartIo(operation, io::CreateDirectory(storage.0.clone())));
             continue;
         };
         let Ok((outcome, failed)) = completed.get(job.0) else {
@@ -397,12 +422,14 @@ fn storage(
         };
         match (outcome, failed) {
             (Some(io::CreateDirectoryOutcome(Ok(()))), _) => {
-                effects.finish(operation, job.0, Phase::CanonicalStorage)
+                commands.queue(FinishStep(operation, job.0, Phase::CanonicalStorage));
             }
             (Some(io::CreateDirectoryOutcome(Err(error))), _) => {
-                effects.fail(operation, job.0, error.clone())
+                commands.queue(FailStep(operation, job.0, error.clone()));
             }
-            (None, Some(failed)) => effects.fail(operation, job.0, failed.error.to_string()),
+            (None, Some(failed)) => {
+                commands.queue(FailStep(operation, job.0, failed.error.to_string()));
+            }
             (None, None) => {}
         }
     }
@@ -420,18 +447,18 @@ fn canonical_storage(
         BlockingResultData<CanonicalizeOutcome>,
         BlockingResultFilter<CanonicalizeOutcome>,
     >,
-    mut effects: Effects,
+    stopped: Query<(), Or<(With<AbortRequested>, With<Failure>)>>,
+    mut commands: Commands,
 ) {
     for (operation, storage, progress, job, restoring) in &operations {
         if progress.0 != Phase::CanonicalStorage {
             continue;
         }
         let Some(job) = job else {
-            if effects.stopped.contains(operation) {
+            if stopped.contains(operation) {
                 continue;
             }
-            let task = effects.request_io(operation, Canonicalize(storage.0.clone()));
-            effects.commands.entity(operation).insert(Job(task));
+            commands.queue(StartIo(operation, Canonicalize(storage.0.clone())));
             continue;
         };
         let Ok((outcome, failed)) = completed.get(job.0) else {
@@ -439,8 +466,7 @@ fn canonical_storage(
         };
         match (outcome, failed) {
             (Some(CanonicalizeOutcome(Ok(path))), _) => {
-                effects
-                    .commands
+                commands
                     .entity(operation)
                     .insert(StorageDirectory(path.clone()));
                 let next = if restoring {
@@ -448,12 +474,14 @@ fn canonical_storage(
                 } else {
                     Phase::ChoosePath
                 };
-                effects.finish(operation, job.0, next);
+                commands.queue(FinishStep(operation, job.0, next));
             }
             (Some(CanonicalizeOutcome(Err(error))), _) => {
-                effects.fail(operation, job.0, error.clone())
+                commands.queue(FailStep(operation, job.0, error.clone()));
             }
-            (None, Some(failed)) => effects.fail(operation, job.0, failed.error.to_string()),
+            (None, Some(failed)) => {
+                commands.queue(FailStep(operation, job.0, failed.error.to_string()));
+            }
             (None, None) => {}
         }
     }

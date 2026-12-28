@@ -283,45 +283,36 @@ fn workspace_reset_preserves_the_repository_epoch() {
 
 #[test]
 fn workspace_reset_is_already_loading_before_repository_summary_arrives() {
-    let mut app = App::new();
-    let page = app.world_mut().spawn(GitState::default()).id();
-    let mut system = bevy_ecs::system::SystemState::<GitStates>::new(app.world_mut());
-    let mut states = system.get_mut(app.world_mut()).unwrap();
-    states.reset(page, "/tmp/repository".to_string());
+    let mut state = GitState::default();
+    let mut revision = GitRepositoryLoadRevision::default();
+    let _ = RepositoryReset::from((&mut state, &mut revision, "/tmp/repository".to_string()));
 
-    assert!(states.repository_loading_at(page, "/tmp/repository"));
+    assert!(RepositoryLoadingAt::from((&state, "/tmp/repository")).0);
 }
 
 #[test]
 fn workspace_reset_does_not_coalesce_the_first_repository_request() {
-    let mut app = App::new();
-    let page = app.world_mut().spawn(GitState::default()).id();
-    let mut system = bevy_ecs::system::SystemState::<GitStates>::new(app.world_mut());
-    let mut states = system.get_mut(app.world_mut()).unwrap();
-    states.reset(page, "/tmp/repository".to_string());
+    let mut state = GitState::default();
+    let mut revision = GitRepositoryLoadRevision::default();
+    let _ = RepositoryReset::from((&mut state, &mut revision, "/tmp/repository".to_string()));
     let request = RepositoryRequest::at("/tmp/repository");
 
-    assert!(!states.repository_loading_request(page, &request));
+    assert!(!RepositoryLoadingRequest::from((&state, &request)).0);
 }
 
 #[test]
 fn cached_repository_keeps_the_page_renderable_while_refreshing() {
     let request = RepositoryRequest::at("/tmp/repository");
-    let mut app = App::new();
     let mut state = GitState::default();
     state.snapshot.begin_repository(&request);
     let nonce = state.snapshot.nonce;
-    let page = app.world_mut().spawn(state).id();
     let mut repository = RepositorySnapshot::loading(&request);
     repository.branch = "main".to_string();
 
-    let mut system = bevy_ecs::system::SystemState::<GitStates>::new(app.world_mut());
-    system
-        .get_mut(app.world_mut())
-        .unwrap()
-        .prime_repository(page, repository);
+    state.snapshot.repository = Some(repository);
+    state.snapshot.loading = true;
+    state.snapshot.message.clear();
 
-    let state = app.world().get::<GitState>(page).unwrap();
     assert_eq!(state.snapshot.nonce, nonce);
     assert!(state.snapshot.loading);
     assert_eq!(

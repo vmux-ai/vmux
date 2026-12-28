@@ -8,11 +8,11 @@ use vmux_ecs::{Cwd, OperationTarget};
 
 use super::{
     AbortRequested, BaseRef, BlockingResultData, BlockingResultFilter, BranchCreated,
-    BranchSelected, CleanupFinished, CleanupHold, CreationRevision, Destination, Effects, Existing,
-    Failure, Generated, IdentityObserved, Inspect, InspectOutcome, Job, JournalPath,
-    JournalWritten, LeaseCheckout, MutationAttempted, MutationMade, OwnershipSet, Phase, Progress,
-    RepositoryGuard, RepositoryIdentity, RequestedBranch, RestoreMissing, Restored, RunCommand,
-    RunCommandOutcome, SourceRepository, lease,
+    BranchSelected, CleanupFinished, CleanupHold, CreationRevision, Destination, Existing,
+    FailStep, Failure, FinishStep, Generated, IdentityObserved, Inspect, InspectOutcome, Job,
+    JournalPath, JournalWritten, LeaseCheckout, MutationAttempted, MutationMade, OwnershipSet,
+    Phase, Progress, RepositoryGuard, RepositoryIdentity, RequestedBranch, RestoreMissing,
+    Restored, RetainStep, RunCommand, RunCommandOutcome, SourceRepository, StartIo, lease,
 };
 
 pub(super) struct OwnershipPlugin;
@@ -41,7 +41,8 @@ fn reserve(
         Has<BranchSelected>,
     )>,
     leases: Query<lease::LeaseRow, With<lease::Checkout>>,
-    mut effects: Effects,
+    stopped: Query<(), Or<(With<AbortRequested>, With<Failure>)>>,
+    mut commands: Commands,
 ) {
     for (
         operation,
@@ -55,7 +56,7 @@ fn reserve(
         selected,
     ) in &operations
     {
-        if progress.0 != Phase::Claim || effects.stopped.contains(operation) {
+        if progress.0 != Phase::Claim || stopped.contains(operation) {
             continue;
         }
         let checkout = match lease::LeaseLookup::from((&leases, destination.0.as_path())).0 {
@@ -65,12 +66,11 @@ fn reserve(
                     && (restored && missing || selected)
                     && leases
                         .get(checkout)
-                        .is_ok_and(|(_, _, seen, _, _)| seen.0 == branch.0) =>
+                        .is_ok_and(|row| row.branch.0 == branch.0) =>
             {
                 checkout
             }
-            None if !existing => effects
-                .commands
+            None if !existing => commands
                 .spawn((
                     Name::new("Managed checkout"),
                     vmux_ecs::Active,
@@ -83,8 +83,7 @@ fn reserve(
                 .id(),
             _ => continue,
         };
-        effects
-            .commands
+        commands
             .entity(checkout)
             .insert((
                 OperationTarget::new(operation),
@@ -98,12 +97,11 @@ fn reserve(
                 lease::JournalPath,
             )>();
         if restored {
-            effects.commands.entity(checkout).insert(lease::Durable);
+            commands.entity(checkout).insert(lease::Durable);
         } else {
-            effects.commands.entity(checkout).remove::<lease::Durable>();
+            commands.entity(checkout).remove::<lease::Durable>();
         }
-        effects
-            .commands
+        commands
             .entity(operation)
             .insert((LeaseCheckout(checkout), Progress(Phase::ResolveBase)));
     }
@@ -120,36 +118,35 @@ fn claim(
     leases: Query<lease::LeaseRow, With<lease::Checkout>>,
     holds: Query<(), With<CleanupHold>>,
     journals: Query<&lease::JournalPath, With<lease::Checkout>>,
-    mut effects: Effects,
+    stopped: Query<(), Or<(With<AbortRequested>, With<Failure>)>>,
+    mut commands: Commands,
 ) {
     for (operation, destination, progress, existing, restored) in &operations {
         if progress.0 != Phase::Claim {
             continue;
         }
-        if effects.stopped.contains(operation) {
+        if stopped.contains(operation) {
             continue;
         }
         match lease::LeaseLookup::from((&leases, destination.0.as_path())).0 {
             Some((checkout, lease::Phase::Prepared, Some(owner))) if holds.contains(owner) => {
-                effects
-                    .commands
+                commands
                     .entity(operation)
                     .insert((LeaseCheckout(checkout), Progress(Phase::Waiting)))
                     .remove::<RepositoryGuard>();
             }
             Some((checkout, lease::Phase::Prepared, _)) if existing => {
                 if restored {
-                    effects.commands.entity(checkout).insert(lease::Durable);
+                    commands.entity(checkout).insert(lease::Durable);
                 }
-                effects
-                    .commands
+                commands
                     .entity(checkout)
                     .insert((
                         OperationTarget::new(operation),
                         lease::Lease(lease::Phase::Reserved),
                     ))
                     .remove::<lease::DeleteBranch>();
-                effects.commands.entity(operation).insert((
+                commands.entity(operation).insert((
                     LeaseCheckout(checkout),
                     MutationAttempted,
                     MutationMade,
@@ -157,15 +154,13 @@ fn claim(
                     Progress(Phase::Adopt),
                 ));
                 if let Ok(journal) = journals.get(checkout) {
-                    effects
-                        .commands
+                    commands
                         .entity(operation)
                         .insert((JournalPath(journal.0.clone()), JournalWritten));
                 }
             }
             Some((checkout, lease::Phase::Prepared, _)) => {
-                effects
-                    .commands
+                commands
                     .entity(operation)
                     .insert((LeaseCheckout(checkout), Progress(Phase::Waiting)))
                     .remove::<RepositoryGuard>();
@@ -173,32 +168,24 @@ fn claim(
             Some((checkout, lease::Phase::Reserved | lease::Phase::Cleaning, owner))
                 if owner != Some(operation) =>
             {
-                effects
-                    .commands
+                commands
                     .entity(operation)
                     .insert((LeaseCheckout(checkout), Progress(Phase::Waiting)))
                     .remove::<RepositoryGuard>();
             }
             Some((_, lease::Phase::Committed | lease::Phase::Retained, _)) if existing => {
-                effects
-                    .commands
-                    .entity(operation)
-                    .insert(Progress(Phase::Inspect));
+                commands.entity(operation).insert(Progress(Phase::Inspect));
             }
             Some((checkout, _, owner)) if owner == Some(operation) => {
-                effects
-                    .commands
+                commands
                     .entity(operation)
                     .insert((LeaseCheckout(checkout), Progress(Phase::ResolveBase)));
             }
             None if existing => {
-                effects
-                    .commands
-                    .entity(operation)
-                    .insert(Progress(Phase::Inspect));
+                commands.entity(operation).insert(Progress(Phase::Inspect));
             }
             _ => {
-                effects.commands.entity(operation).insert((
+                commands.entity(operation).insert((
                     Failure("managed checkout ownership is unavailable".into()),
                     Progress(Phase::Complete),
                 ));
@@ -218,7 +205,8 @@ fn adopt(
     identities: Query<&lease::Identity>,
     completed: Query<BlockingResultData<InspectOutcome>, BlockingResultFilter<InspectOutcome>>,
     lease_owners: Query<&OperationTarget, With<lease::Checkout>>,
-    mut effects: Effects,
+    stopped: Query<(), Or<(With<AbortRequested>, With<Failure>)>>,
+    mut commands: Commands,
 ) {
     for (operation, checkout, destination, progress, job) in &operations {
         if progress.0 != Phase::Adopt {
@@ -228,7 +216,7 @@ fn adopt(
             .get(checkout.0)
             .is_ok_and(|owner| owner.entity() == operation)
         {
-            effects.commands.entity(operation).insert((
+            commands.entity(operation).insert((
                 AbortRequested,
                 CleanupFinished,
                 Progress(Phase::Complete),
@@ -236,19 +224,18 @@ fn adopt(
             continue;
         }
         let Ok(identity) = identities.get(checkout.0) else {
-            effects.retain(
+            commands.queue(RetainStep(
                 operation,
                 job.map(|job| job.0),
                 "adopted checkout has no verified identity".into(),
-            );
+            ));
             continue;
         };
         let Some(job) = job else {
-            if effects.stopped.contains(operation) {
+            if stopped.contains(operation) {
                 continue;
             }
-            let task = effects.request_io(operation, Inspect(destination.0.clone()));
-            effects.commands.entity(operation).insert(Job(task));
+            commands.queue(StartIo(operation, Inspect(destination.0.clone())));
             continue;
         };
         let Ok((outcome, failed)) = completed.get(job.0) else {
@@ -258,18 +245,18 @@ fn adopt(
             (Some(InspectOutcome(Ok(Some(metadata)))), _)
                 if lease::IdentityOps(*identity).matches(metadata) =>
             {
-                effects.finish(operation, job.0, Phase::Evidence)
+                commands.queue(FinishStep(operation, job.0, Phase::Evidence));
             }
-            (Some(InspectOutcome(Ok(_))), _) => effects.retain(
+            (Some(InspectOutcome(Ok(_))), _) => commands.queue(RetainStep(
                 operation,
                 Some(job.0),
                 "checkout identity changed before adoption".into(),
-            ),
+            )),
             (Some(InspectOutcome(Err(error))), _) => {
-                effects.retain(operation, Some(job.0), error.clone())
+                commands.queue(RetainStep(operation, Some(job.0), error.clone()));
             }
             (None, Some(failed)) => {
-                effects.retain(operation, Some(job.0), failed.error.to_string())
+                commands.queue(RetainStep(operation, Some(job.0), failed.error.to_string()));
             }
             (None, None) => {}
         }
@@ -293,7 +280,8 @@ fn resolve_base(
         BlockingResultData<RunCommandOutcome>,
         BlockingResultFilter<RunCommandOutcome>,
     >,
-    mut effects: Effects,
+    stopped: Query<(), Or<(With<AbortRequested>, With<Failure>)>>,
+    mut commands: Commands,
 ) {
     for (operation, repository, guard, base, branch, checkout, progress, job, generated, created) in
         &operations
@@ -302,7 +290,7 @@ fn resolve_base(
             continue;
         }
         let Some(job) = job else {
-            if effects.stopped.contains(operation) {
+            if stopped.contains(operation) {
                 continue;
             }
             let reference = if generated || created {
@@ -310,7 +298,7 @@ fn resolve_base(
             } else {
                 &branch.0
             };
-            let task = effects.request_io(
+            commands.queue(StartIo(
                 operation,
                 RunCommand(WorktreeCommand {
                     directory: repository.0.root.clone(),
@@ -321,8 +309,7 @@ fn resolve_base(
                     ],
                     guard: Some(Arc::clone(&guard.0)),
                 }),
-            );
-            effects.commands.entity(operation).insert(Job(task));
+            ));
             continue;
         };
         let Ok((outcome, failed)) = completed.get(job.0) else {
@@ -331,29 +318,26 @@ fn resolve_base(
         match (outcome, failed) {
             (Some(RunCommandOutcome(Ok((revision, _, true)))), _) => {
                 let revision = revision.trim().to_string();
-                effects
-                    .commands
+                commands
                     .entity(checkout.0)
                     .insert(lease::InitialRevision(revision.clone()));
                 if generated || created {
-                    effects
-                        .commands
-                        .entity(checkout.0)
-                        .insert(lease::DeleteBranch);
+                    commands.entity(checkout.0).insert(lease::DeleteBranch);
                 }
-                effects
-                    .commands
+                commands
                     .entity(operation)
                     .insert(CreationRevision(revision));
-                effects.finish(operation, job.0, Phase::JournalDirectory);
+                commands.queue(FinishStep(operation, job.0, Phase::JournalDirectory));
             }
             (Some(RunCommandOutcome(Ok((_, error, _)))), _) => {
-                effects.fail(operation, job.0, error.trim().to_string())
+                commands.queue(FailStep(operation, job.0, error.trim().to_string()));
             }
             (Some(RunCommandOutcome(Err(error))), _) => {
-                effects.fail(operation, job.0, error.0.clone())
+                commands.queue(FailStep(operation, job.0, error.0.clone()));
             }
-            (None, Some(failed)) => effects.fail(operation, job.0, failed.error.to_string()),
+            (None, Some(failed)) => {
+                commands.queue(FailStep(operation, job.0, failed.error.to_string()));
+            }
             (None, None) => {}
         }
     }

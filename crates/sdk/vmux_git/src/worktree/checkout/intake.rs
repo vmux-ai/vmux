@@ -2,17 +2,24 @@ use std::path::PathBuf;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_ecs::time::{DeadlinePlugin, DeadlineReached};
+use vmux_ecs::time::{Clock, DeadlinePlugin, DeadlineReached};
 use vmux_ecs::{Cwd, Operation, OperationState, OperationTarget};
 
 use super::{
     AbortRequested, BaseRef, BranchCreated, BranchSelected, CheckoutRetry, CleanupHold,
-    Destination, Effects, Generated, IntakeSet, KeepCheckout, Phase, Progress, RequestedBranch,
-    Restored, RetainedReason, RetryDeadline, RetryReady, StorageRoot,
+    Destination, Generated, IntakeSet, KeepCheckout, Phase, Progress, RequestedBranch, Restored,
+    RetainedReason, RetryDeadline, RetryReady, StorageRoot,
 };
 use crate::worktree::WorktreeName;
 
 pub(super) struct IntakePlugin;
+
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum IntakePhase {
+    Accept,
+    Control,
+    Retry,
+}
 
 impl Plugin for IntakePlugin {
     fn build(&self, app: &mut App) {
@@ -30,22 +37,29 @@ impl Plugin for IntakePlugin {
             .add_message::<ReleaseCheckout>()
             .add_message::<CheckoutPrepared>()
             .add_message::<CheckoutFailed>()
-            .add_systems(
+            .configure_sets(
                 Update,
                 (
-                    accept_create,
-                    accept_branch,
-                    accept_select,
-                    accept_restore,
-                    preserve,
-                    holds,
-                    release_holds,
-                    cancel,
-                    retry_lock,
+                    IntakePhase::Accept,
+                    IntakePhase::Control,
+                    IntakePhase::Retry,
                 )
                     .chain()
                     .in_set(IntakeSet),
-            );
+            )
+            .add_systems(
+                Update,
+                (accept_create, accept_branch, accept_select, accept_restore)
+                    .chain()
+                    .in_set(IntakePhase::Accept),
+            )
+            .add_systems(
+                Update,
+                (preserve, holds, release_holds, cancel)
+                    .chain()
+                    .in_set(IntakePhase::Control),
+            )
+            .add_systems(Update, retry_lock.in_set(IntakePhase::Retry));
     }
 }
 
@@ -302,7 +316,8 @@ fn cancel(mut requests: MessageReader<CancelCheckout>, mut commands: Commands) {
 
 fn retry_lock(
     operations: Query<(Entity, &Progress, Option<&RetryDeadline>, Has<RetryReady>)>,
-    mut effects: Effects,
+    clock: Res<Clock>,
+    mut commands: Commands,
 ) {
     for (operation, progress, deadline, ready) in &operations {
         let next = match progress.0 {
@@ -311,11 +326,10 @@ fn retry_lock(
             Phase::CleanupReferencePause => Phase::CleanupReferences,
             _ => continue,
         };
-        if !ready && !deadline.is_some_and(|deadline| effects.clock.now() >= deadline.at) {
+        if !ready && !deadline.is_some_and(|deadline| clock.now() >= deadline.at) {
             continue;
         }
-        effects
-            .commands
+        commands
             .entity(operation)
             .insert(Progress(next))
             .remove::<(RetryDeadline, RetryReady)>();

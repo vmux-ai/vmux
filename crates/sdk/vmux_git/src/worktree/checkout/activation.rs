@@ -5,11 +5,12 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 
 use super::{
-    ActivationMetadata, ActivationSet, AddedCheckout, BaseRef, BlockingResultData,
+    AbortRequested, ActivationMetadata, ActivationSet, AddedCheckout, BaseRef, BlockingResultData,
     BlockingResultFilter, Canonicalize, CanonicalizeOutcome, CheckoutPrepared, Destination,
-    Effects, Identify, IdentifyOutcome, Inspect, InspectOutcome, Job, LeaseCheckout, Phase,
-    PreparedCheckout, Progress, RelativeDirectory, RepositoryGuard, RepositoryIdentity,
-    RequestedBranch, Restored, RunCommand, RunCommandOutcome, SourceDirectory, lease,
+    FailStep, Failure, FinishStep, Identify, IdentifyOutcome, Inspect, InspectOutcome, Job,
+    LeaseCheckout, Phase, PreparedCheckout, Progress, RelativeDirectory, RepositoryGuard,
+    RepositoryIdentity, RequestedBranch, Restored, RunCommand, RunCommandOutcome, SourceDirectory,
+    StartIo, lease,
 };
 use crate::worktree::{TabWorktree, TabWorktreeActivation, TabWorktreeReady};
 
@@ -39,7 +40,8 @@ fn inspect(
         Has<Restored>,
     )>,
     completed: Query<BlockingResultData<IdentifyOutcome>, BlockingResultFilter<IdentifyOutcome>>,
-    mut effects: Effects,
+    stopped: Query<(), Or<(With<AbortRequested>, With<Failure>)>>,
+    mut commands: Commands,
 ) {
     for (operation, repository, destination, _source, branch, base, progress, job, restored) in
         &operations
@@ -48,11 +50,10 @@ fn inspect(
             continue;
         }
         let Some(job) = job else {
-            if effects.stopped.contains(operation) {
+            if stopped.contains(operation) {
                 continue;
             }
-            let task = effects.request_io(operation, Identify(destination.0.clone()));
-            effects.commands.entity(operation).insert(Job(task));
+            commands.queue(StartIo(operation, Identify(destination.0.clone())));
             continue;
         };
         let Ok((outcome, failed)) = completed.get(job.0) else {
@@ -64,7 +65,7 @@ fn inspect(
                     && (checkout.root == destination.0
                         || restored && destination.0.starts_with(&checkout.root)) =>
             {
-                effects.commands.entity(operation).insert((
+                commands.entity(operation).insert((
                     Destination(checkout.root.clone()),
                     AddedCheckout(checkout.clone()),
                     ActivationMetadata(TabWorktree {
@@ -79,15 +80,19 @@ fn inspect(
                 } else {
                     Phase::VerifyCheckoutBranch
                 };
-                effects.finish(operation, job.0, next);
+                commands.queue(FinishStep(operation, job.0, next));
             }
-            (Some(IdentifyOutcome(Ok(_))), _) => effects.fail(
+            (Some(IdentifyOutcome(Ok(_))), _) => commands.queue(FailStep(
                 operation,
                 job.0,
                 "managed worktree belongs to another repository".into(),
-            ),
-            (Some(IdentifyOutcome(Err(error))), _) => effects.fail(operation, job.0, error.clone()),
-            (None, Some(failed)) => effects.fail(operation, job.0, failed.error.to_string()),
+            )),
+            (Some(IdentifyOutcome(Err(error))), _) => {
+                commands.queue(FailStep(operation, job.0, error.clone()));
+            }
+            (None, Some(failed)) => {
+                commands.queue(FailStep(operation, job.0, failed.error.to_string()));
+            }
             (None, None) => {}
         }
     }
@@ -96,18 +101,18 @@ fn inspect(
 fn verify_link(
     operations: Query<(Entity, &Destination, &Progress, Option<&Job>)>,
     completed: Query<BlockingResultData<InspectOutcome>, BlockingResultFilter<InspectOutcome>>,
-    mut effects: Effects,
+    stopped: Query<(), Or<(With<AbortRequested>, With<Failure>)>>,
+    mut commands: Commands,
 ) {
     for (operation, destination, progress, job) in &operations {
         if progress.0 != Phase::VerifyLink {
             continue;
         }
         let Some(job) = job else {
-            if effects.stopped.contains(operation) {
+            if stopped.contains(operation) {
                 continue;
             }
-            let task = effects.request_io(operation, Inspect(destination.0.join(".git")));
-            effects.commands.entity(operation).insert(Job(task));
+            commands.queue(StartIo(operation, Inspect(destination.0.join(".git"))));
             continue;
         };
         let Ok((outcome, failed)) = completed.get(job.0) else {
@@ -115,15 +120,19 @@ fn verify_link(
         };
         match (outcome, failed) {
             (Some(InspectOutcome(Ok(Some(metadata)))), _) if metadata.is_file() => {
-                effects.finish(operation, job.0, Phase::VerifyCheckoutBranch)
+                commands.queue(FinishStep(operation, job.0, Phase::VerifyCheckoutBranch));
             }
-            (Some(InspectOutcome(Ok(_))), _) => effects.fail(
+            (Some(InspectOutcome(Ok(_))), _) => commands.queue(FailStep(
                 operation,
                 job.0,
                 "managed worktree directory is not a linked worktree".into(),
-            ),
-            (Some(InspectOutcome(Err(error))), _) => effects.fail(operation, job.0, error.clone()),
-            (None, Some(failed)) => effects.fail(operation, job.0, failed.error.to_string()),
+            )),
+            (Some(InspectOutcome(Err(error))), _) => {
+                commands.queue(FailStep(operation, job.0, error.clone()));
+            }
+            (None, Some(failed)) => {
+                commands.queue(FailStep(operation, job.0, failed.error.to_string()));
+            }
             (None, None) => {}
         }
     }
@@ -142,17 +151,18 @@ fn verify_branch(
         BlockingResultData<RunCommandOutcome>,
         BlockingResultFilter<RunCommandOutcome>,
     >,
-    mut effects: Effects,
+    stopped: Query<(), Or<(With<AbortRequested>, With<Failure>)>>,
+    mut commands: Commands,
 ) {
     for (operation, destination, guard, expected, progress, job) in &operations {
         if progress.0 != Phase::VerifyCheckoutBranch {
             continue;
         }
         let Some(job) = job else {
-            if effects.stopped.contains(operation) {
+            if stopped.contains(operation) {
                 continue;
             }
-            let task = effects.request_io(
+            commands.queue(StartIo(
                 operation,
                 RunCommand(WorktreeCommand {
                     directory: destination.0.clone(),
@@ -164,8 +174,7 @@ fn verify_branch(
                     ],
                     guard: Some(Arc::clone(&guard.0)),
                 }),
-            );
-            effects.commands.entity(operation).insert(Job(task));
+            ));
             continue;
         };
         let Ok((outcome, failed)) = completed.get(job.0) else {
@@ -173,17 +182,19 @@ fn verify_branch(
         };
         match (outcome, failed) {
             (Some(RunCommandOutcome(Ok((branch, _, true)))), _) if branch.trim() == expected.0 => {
-                effects.finish(operation, job.0, Phase::Execution)
+                commands.queue(FinishStep(operation, job.0, Phase::Execution));
             }
-            (Some(RunCommandOutcome(Ok(_))), _) => effects.fail(
+            (Some(RunCommandOutcome(Ok(_))), _) => commands.queue(FailStep(
                 operation,
                 job.0,
                 format!("worktree is no longer on expected branch {}", expected.0),
-            ),
+            )),
             (Some(RunCommandOutcome(Err(error))), _) => {
-                effects.fail(operation, job.0, error.0.clone())
+                commands.queue(FailStep(operation, job.0, error.0.clone()));
             }
-            (None, Some(failed)) => effects.fail(operation, job.0, failed.error.to_string()),
+            (None, Some(failed)) => {
+                commands.queue(FailStep(operation, job.0, failed.error.to_string()));
+            }
             (None, None) => {}
         }
     }
@@ -206,32 +217,34 @@ fn execution(
     >,
     mut prepared: MessageWriter<CheckoutPrepared>,
     lease_owners: Query<&vmux_ecs::OperationTarget, With<lease::Checkout>>,
-    mut effects: Effects,
+    stopped: Query<(), Or<(With<AbortRequested>, With<Failure>)>>,
+    mut commands: Commands,
 ) {
     for (operation, checkout, relative, source, metadata, progress, job, lease) in &operations {
         if progress.0 != Phase::Execution {
             continue;
         }
         let Some(job) = job else {
-            if effects.stopped.contains(operation) {
+            if stopped.contains(operation) {
                 continue;
             }
-            let task =
-                effects.request_io(operation, Canonicalize(checkout.0.root.join(&relative.0)));
-            effects.commands.entity(operation).insert(Job(task));
+            commands.queue(StartIo(
+                operation,
+                Canonicalize(checkout.0.root.join(&relative.0)),
+            ));
             continue;
         };
         let Ok((outcome, failed)) = completed.get(job.0) else {
             continue;
         };
-        if effects.stopped.contains(operation)
+        if stopped.contains(operation)
             || lease.is_some_and(|checkout| {
                 !lease_owners
                     .get(checkout.0)
                     .is_ok_and(|owner| owner.entity() == operation)
             })
         {
-            effects.finish(operation, job.0, Phase::Complete);
+            commands.queue(FinishStep(operation, job.0, Phase::Complete));
             continue;
         }
         match (outcome, failed) {
@@ -244,12 +257,11 @@ fn execution(
                 ) {
                     Ok(ready) => ready,
                     Err(error) => {
-                        effects.fail(operation, job.0, error.to_string());
+                        commands.queue(FailStep(operation, job.0, error.to_string()));
                         continue;
                     }
                 };
-                effects
-                    .commands
+                commands
                     .entity(operation)
                     .insert(PreparedCheckout {
                         activation: TabWorktreeActivation {
@@ -260,23 +272,24 @@ fn execution(
                     })
                     .remove::<RepositoryGuard>();
                 if let Some(checkout) = lease {
-                    effects
-                        .commands
+                    commands
                         .entity(checkout.0)
                         .insert(lease::Lease(lease::Phase::Prepared));
                 }
-                effects.finish(operation, job.0, Phase::Prepared);
+                commands.queue(FinishStep(operation, job.0, Phase::Prepared));
                 prepared.write(CheckoutPrepared { operation });
             }
-            (Some(CanonicalizeOutcome(Ok(_))), _) => effects.fail(
+            (Some(CanonicalizeOutcome(Ok(_))), _) => commands.queue(FailStep(
                 operation,
                 job.0,
                 "project directory escapes worktree".into(),
-            ),
+            )),
             (Some(CanonicalizeOutcome(Err(error))), _) => {
-                effects.fail(operation, job.0, error.clone())
+                commands.queue(FailStep(operation, job.0, error.clone()));
             }
-            (None, Some(failed)) => effects.fail(operation, job.0, failed.error.to_string()),
+            (None, Some(failed)) => {
+                commands.queue(FailStep(operation, job.0, failed.error.to_string()));
+            }
             (None, None) => {}
         }
     }

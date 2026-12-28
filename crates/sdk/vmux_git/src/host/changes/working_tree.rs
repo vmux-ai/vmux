@@ -2,7 +2,6 @@ use std::path::{Path, PathBuf};
 
 use bevy_app::{App, Plugin};
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 use vmux_ecs::{UiEvent, UiPlugin};
 
 use crate::event::{
@@ -48,139 +47,156 @@ impl Plugin for WorkingTreeChangesPlugin {
     }
 }
 
-#[derive(SystemParam)]
-struct WorkingTreeAuthority<'w, 's> {
-    pages: Query<'w, 's, (&'static GitState, &'static PageControllerState)>,
-    files: Query<'w, 's, &'static FileGit>,
-    commands: Commands<'w, 's>,
-}
+impl
+    TryFrom<(
+        Entity,
+        &Query<'_, '_, (&GitState, &PageControllerState)>,
+        &Query<'_, '_, &FileGit>,
+    )> for Repository
+{
+    type Error = ();
 
-impl WorkingTreeAuthority<'_, '_> {
-    fn root(&self, entity: Entity) -> Option<PathBuf> {
-        if let Ok((state, _)) = self.pages.get(entity) {
+    fn try_from(
+        (entity, pages, files): (
+            Entity,
+            &Query<'_, '_, (&GitState, &PageControllerState)>,
+            &Query<'_, '_, &FileGit>,
+        ),
+    ) -> Result<Self, Self::Error> {
+        if let Ok((state, _)) = pages.get(entity) {
             if state.snapshot.loading {
-                return None;
+                return Err(());
             }
             return state
                 .snapshot
                 .repository
                 .as_ref()
-                .map(|repository| PathBuf::from(&repository.repo_root));
+                .map(|repository| Self::at(PathBuf::from(&repository.repo_root)))
+                .ok_or(());
         }
-        let file = self.files.get(entity).ok()?;
-        (!file.state.repo_root.is_empty()).then(|| PathBuf::from(&file.state.repo_root))
-    }
-
-    fn page(&self, entity: Entity) -> Option<(&GitState, &PageControllerState)> {
-        let (state, controller) = self.pages.get(entity).ok()?;
-        (!state.snapshot.loading).then_some((state, controller))
-    }
-
-    fn stage_file(
-        &self,
-        entity: Entity,
-        display: &str,
-        bytes: &[u8],
-    ) -> Option<(PathBuf, PathBuf)> {
-        self.resolve_file(
-            entity,
-            display,
-            bytes,
-            |entry| entry.staged || entry.unstaged,
-            |controller| controller.operations.toggle_stage,
-        )
-    }
-
-    fn discard_file(
-        &self,
-        entity: Entity,
-        display: &str,
-        bytes: &[u8],
-    ) -> Option<(PathBuf, PathBuf)> {
-        self.resolve_file(
-            entity,
-            display,
-            bytes,
-            |entry| entry.can_discard(),
-            |controller| controller.operations.discard,
-        )
-    }
-
-    fn resolve_file(
-        &self,
-        entity: Entity,
-        display: &str,
-        bytes: &[u8],
-        entry_eligible: impl FnOnce(&crate::event::FileEntry) -> bool,
-        selected_eligible: impl FnOnce(&PageControllerState) -> bool,
-    ) -> Option<(PathBuf, PathBuf)> {
-        let root = self.root(entity)?;
-        let requested = RequestPath::new(display, bytes).resolve(&root);
-        let path = RepoEntryPath(&root).resolve(&requested)?;
-        if let Ok(file) = self.files.get(entity) {
-            let file_path = RepoEntryPath(&root).resolve(Path::new(&file.state.path))?;
-            return (file_path == path).then_some((root, path));
+        let file = files.get(entity).map_err(|_| ())?;
+        if file.state.repo_root.is_empty() {
+            return Err(());
         }
-        let (state, controller) = self.pages.get(entity).ok()?;
-        let repository = state.snapshot.repository.as_ref()?;
-        if let Some(entry) = repository.files.iter().find(|entry| {
+        Ok(Self::at(PathBuf::from(&file.state.repo_root)))
+    }
+}
+
+struct SpawnWorkingTreeFileJob<F> {
+    entity: Entity,
+    display: String,
+    bytes: Vec<u8>,
+    discard: bool,
+    build: F,
+}
+
+impl<B, F> Command for SpawnWorkingTreeFileJob<F>
+where
+    B: Bundle,
+    F: FnOnce(PathBuf) -> B + Send + 'static,
+{
+    type Out = ();
+
+    fn apply(self, world: &mut World) {
+        let root = if let Some(state) = world.get::<GitState>(self.entity) {
+            if state.snapshot.loading {
+                return;
+            }
+            let Some(repository) = state.snapshot.repository.as_ref() else {
+                return;
+            };
+            PathBuf::from(&repository.repo_root)
+        } else if let Some(file) = world.get::<FileGit>(self.entity) {
+            if file.state.repo_root.is_empty() {
+                return;
+            }
+            PathBuf::from(&file.state.repo_root)
+        } else {
+            return;
+        };
+        let requested = RequestPath::new(&self.display, &self.bytes).resolve(&root);
+        let Some(path) = RepoEntryPath(&root).resolve(&requested) else {
+            return;
+        };
+        let eligible = if let Some(file) = world.get::<FileGit>(self.entity) {
             RepoEntryPath(&root)
-                .resolve(&RequestPath::new(&entry.path, &entry.path_bytes).resolve(&root))
-                .is_some_and(|candidate| candidate == path)
-        }) {
-            return entry_eligible(entry).then_some((root, path));
+                .resolve(Path::new(&file.state.path))
+                .is_some_and(|file_path| file_path == path)
+        } else {
+            let Some(state) = world.get::<GitState>(self.entity) else {
+                return;
+            };
+            let Some(controller) = world.get::<PageControllerState>(self.entity) else {
+                return;
+            };
+            let Some(repository) = state.snapshot.repository.as_ref() else {
+                return;
+            };
+            if let Some(entry) = repository.files.iter().find(|entry| {
+                RepoEntryPath(&root)
+                    .resolve(&RequestPath::new(&entry.path, &entry.path_bytes).resolve(&root))
+                    .is_some_and(|candidate| candidate == path)
+            }) {
+                if self.discard {
+                    entry.can_discard()
+                } else {
+                    entry.staged || entry.unstaged
+                }
+            } else {
+                let selected_eligible = if self.discard {
+                    controller.operations.discard
+                } else {
+                    controller.operations.toggle_stage
+                };
+                selected_eligible
+                    && !controller.selected_abs_path.is_empty()
+                    && RepoEntryPath(&root)
+                        .resolve(Path::new(&controller.selected_abs_path))
+                        .is_some_and(|candidate| candidate == path)
+            }
+        };
+        if !eligible {
+            return;
         }
-        if !selected_eligible(controller) {
-            return None;
-        }
-        let selected = !controller.selected_abs_path.is_empty()
-            && RepoEntryPath(&root)
-                .resolve(Path::new(&controller.selected_abs_path))
-                .is_some_and(|candidate| candidate == path);
-        selected.then_some((root, path))
+        world.spawn((
+            GitJob::new(self.entity),
+            Repository::at(root),
+            (self.build)(path),
+        ));
     }
 }
 
-fn stage_request(trigger: On<UiEvent<StageRequest>>, mut authority: WorkingTreeAuthority) {
+fn stage_request(trigger: On<UiEvent<StageRequest>>, mut commands: Commands) {
     let request = &trigger.event().payload;
-    let Some((repo_root, path)) =
-        authority.stage_file(trigger.event().page, &request.path, &request.path_bytes)
-    else {
-        return;
-    };
-    authority.commands.spawn((
-        GitJob::new(trigger.event().page),
-        Repository::at(repo_root),
-        StageJob { path },
-    ));
+    commands.queue(SpawnWorkingTreeFileJob {
+        entity: trigger.event().page,
+        display: request.path.clone(),
+        bytes: request.path_bytes.clone(),
+        discard: false,
+        build: |path| StageJob { path },
+    });
 }
 
-fn unstage_request(trigger: On<UiEvent<UnstageRequest>>, mut authority: WorkingTreeAuthority) {
+fn unstage_request(trigger: On<UiEvent<UnstageRequest>>, mut commands: Commands) {
     let request = &trigger.event().payload;
-    let Some((repo_root, path)) =
-        authority.stage_file(trigger.event().page, &request.path, &request.path_bytes)
-    else {
-        return;
-    };
-    authority.commands.spawn((
-        GitJob::new(trigger.event().page),
-        Repository::at(repo_root),
-        UnstageJob { path },
-    ));
+    commands.queue(SpawnWorkingTreeFileJob {
+        entity: trigger.event().page,
+        display: request.path.clone(),
+        bytes: request.path_bytes.clone(),
+        discard: false,
+        build: |path| UnstageJob { path },
+    });
 }
 
-fn discard_request(trigger: On<UiEvent<DiscardRequest>>, mut authority: WorkingTreeAuthority) {
+fn discard_request(trigger: On<UiEvent<DiscardRequest>>, mut commands: Commands) {
     let request = &trigger.event().payload;
-    let Some((repo_root, path)) =
-        authority.discard_file(trigger.event().page, &request.path, &request.path_bytes)
-    else {
-        return;
-    };
-    authority.commands.spawn((
-        GitJob::new(trigger.event().page),
-        Repository::at(repo_root),
-        DiscardJob { path },
-    ));
+    commands.queue(SpawnWorkingTreeFileJob {
+        entity: trigger.event().page,
+        display: request.path.clone(),
+        bytes: request.path_bytes.clone(),
+        discard: true,
+        build: |path| DiscardJob { path },
+    });
 }
 
 fn commit_request(
@@ -258,71 +274,68 @@ fn fetch_request(
     ));
 }
 
-fn pull_request(trigger: On<UiEvent<PullRequest>>, mut authority: WorkingTreeAuthority) {
+fn pull_request(
+    trigger: On<UiEvent<PullRequest>>,
+    pages: Query<(&GitState, &PageControllerState)>,
+    files: Query<&FileGit>,
+    mut commands: Commands,
+) {
     let entity = trigger.event().page;
-    let Some(path) = authority.root(entity) else {
+    let Ok(repository) = Repository::try_from((entity, &pages, &files)) else {
         return;
     };
-    authority.commands.spawn((
-        GitJob::new(entity),
-        Repository::at(path.clone()),
-        PullJob { path },
-    ));
+    let path = repository.0.clone();
+    commands.spawn((GitJob::new(entity), repository, PullJob { path }));
 }
 
-fn push_request(trigger: On<UiEvent<PushRequest>>, mut authority: WorkingTreeAuthority) {
+fn push_request(
+    trigger: On<UiEvent<PushRequest>>,
+    pages: Query<(&GitState, &PageControllerState)>,
+    files: Query<&FileGit>,
+    mut commands: Commands,
+) {
     let entity = trigger.event().page;
-    let Some(path) = authority.root(entity) else {
+    let Ok(repository) = Repository::try_from((entity, &pages, &files)) else {
         return;
     };
-    if authority
-        .page(entity)
-        .is_some_and(|(_, controller)| !controller.operations.push)
+    if pages
+        .get(entity)
+        .is_ok_and(|(state, controller)| !state.snapshot.loading && !controller.operations.push)
     {
         return;
     }
-    authority.commands.spawn((
-        GitJob::new(entity),
-        Repository::at(path.clone()),
-        PushJob { path },
-    ));
+    let path = repository.0.clone();
+    commands.spawn((GitJob::new(entity), repository, PushJob { path }));
 }
 
-fn stage_all_request(trigger: On<UiEvent<StageAllRequest>>, mut authority: WorkingTreeAuthority) {
+fn stage_all_request(
+    trigger: On<UiEvent<StageAllRequest>>,
+    pages: Query<(&GitState, &PageControllerState)>,
+    files: Query<&FileGit>,
+    mut commands: Commands,
+) {
     let entity = trigger.event().page;
-    let Some(path) = authority.root(entity) else {
+    let Ok(repository) = Repository::try_from((entity, &pages, &files)) else {
         return;
     };
-    if authority
-        .page(entity)
-        .is_some_and(|(_, controller)| !controller.operations.stage_all)
-    {
+    if pages.get(entity).is_ok_and(|(state, controller)| {
+        !state.snapshot.loading && !controller.operations.stage_all
+    }) {
         return;
     }
-    authority.commands.spawn((
-        GitJob::new(entity),
-        Repository::at(path.clone()),
-        StageAllJob { path },
-    ));
+    let path = repository.0.clone();
+    commands.spawn((GitJob::new(entity), repository, StageAllJob { path }));
 }
 
-fn hunk_request(trigger: On<UiEvent<HunkRequest>>, mut authority: WorkingTreeAuthority) {
+fn hunk_request(trigger: On<UiEvent<HunkRequest>>, mut commands: Commands) {
     let request = &trigger.event().payload;
-    let target = if request.accept {
-        authority.stage_file(trigger.event().page, &request.path, &request.path_bytes)
-    } else {
-        authority.discard_file(trigger.event().page, &request.path, &request.path_bytes)
-    };
-    let Some((repo_root, path)) = target else {
-        return;
-    };
-    authority.commands.spawn((
-        GitJob::new(trigger.event().page),
-        Repository::at(repo_root),
-        HunkJob {
-            path,
-            hunk: request.hunk,
-            accept: request.accept,
-        },
-    ));
+    let hunk = request.hunk;
+    let accept = request.accept;
+    commands.queue(SpawnWorkingTreeFileJob {
+        entity: trigger.event().page,
+        display: request.path.clone(),
+        bytes: request.path_bytes.clone(),
+        discard: !accept,
+        build: move |path| HunkJob { path, hunk, accept },
+    });
 }

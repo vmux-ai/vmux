@@ -1,5 +1,6 @@
 use crate::state::CheckedOutBranch;
 use bevy_ecs::prelude::*;
+use bevy_ecs::query::QueryData;
 use std::fs::Metadata;
 use std::path::PathBuf;
 use vmux_ecs::{Cwd, OperationTarget};
@@ -66,22 +67,27 @@ impl IdentityOps {
     }
 }
 
-pub(super) type LeaseRow = (
-    Entity,
-    &'static Cwd,
-    &'static CheckedOutBranch,
-    &'static Lease,
-    Option<&'static OperationTarget>,
-);
+#[derive(QueryData)]
+pub(super) struct LeaseRow {
+    pub(super) entity: Entity,
+    pub(super) cwd: &'static Cwd,
+    pub(super) branch: &'static CheckedOutBranch,
+    pub(super) lease: &'static Lease,
+    pub(super) owner: Option<&'static OperationTarget>,
+}
 
 #[derive(Clone, Copy)]
 pub(super) struct LeaseLookup(pub(super) Option<(Entity, Phase, Option<Entity>)>);
 
 impl From<(&Query<'_, '_, LeaseRow, With<Checkout>>, &std::path::Path)> for LeaseLookup {
     fn from((leases, path): (&Query<'_, '_, LeaseRow, With<Checkout>>, &std::path::Path)) -> Self {
-        for (entity, cwd, _, lease, owner) in leases {
-            if cwd.0 == path {
-                return Self(Some((entity, lease.0, owner.map(OperationTarget::entity))));
+        for row in leases {
+            if row.cwd.0 == path {
+                return Self(Some((
+                    row.entity,
+                    row.lease.0,
+                    row.owner.map(OperationTarget::entity),
+                )));
             }
         }
         Self(None)

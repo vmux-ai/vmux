@@ -27,14 +27,11 @@ impl Plugin for RepoInfoPlugin {
     }
 }
 
-type ActiveOwner = Or<(With<PagePresented>, With<vmux_ecs::KeyboardOwner>)>;
-type ActivatedOwner = Or<(Added<PagePresented>, Added<vmux_ecs::KeyboardOwner>)>;
-
 const REPO_INFO_WATCH_BUDGET: usize = 4;
 
 fn maintenance_needed(
     repo_info: Single<&RepoInfoCache>,
-    active: Query<(), ActivatedOwner>,
+    active: Query<(), Or<(Added<PagePresented>, Added<vmux_ecs::KeyboardOwner>)>>,
     mut removed_presented: RemovedComponents<PagePresented>,
     mut removed_focused: RemovedComponents<vmux_ecs::KeyboardOwner>,
 ) -> bool {
@@ -190,7 +187,7 @@ fn sync_leases(
     watch: Option<NonSendMut<GitWatch>>,
     mut repo_info: Single<(Entity, &mut RepoInfoCache)>,
     entities: Query<(), ()>,
-    active_owners: Query<(), ActiveOwner>,
+    active_owners: Query<(), Or<(With<PagePresented>, With<vmux_ecs::KeyboardOwner>)>>,
     mut commands: Commands,
 ) {
     let (cache_entity, ref mut repo_info) = *repo_info;
