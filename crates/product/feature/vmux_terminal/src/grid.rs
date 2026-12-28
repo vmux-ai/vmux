@@ -14,19 +14,35 @@ pub use cell::{
     ScreenBuffer, TerminalCell, TerminalColor, TerminalCursor, TerminalGrid, TerminalModes,
     TerminalParser, TerminalRow, TerminalSize,
 };
+pub use keyboard::{
+    KITTY_FLAG_DISAMBIGUATE, KITTY_FLAG_REPORT_ALL_KEYS, KITTY_FLAG_REPORT_ALTERNATE,
+    KITTY_FLAG_REPORT_EVENTS, KITTY_FLAG_REPORT_TEXT, KITTY_KEYBOARD_MAX_STACK_DEPTH, KittyKey,
+    KittyKeyEncoded, KittyKeyEventType, KittyKeyInput, KittyKeyModifiers,
+};
+pub use media::{
+    DEFAULT_INLINE_IMAGE_BUDGET_BYTES, InlineImage, InlineImageAnchor, InlineImageBudget,
+    InlineImageFormat, MAX_APC_BUFFER_BYTES, MAX_KITTY_CHUNK_BYTES, PendingImageDelete,
+    PendingInlineImage,
+};
+pub use sixel::{MAX_SIXEL_COLORS, MAX_SIXEL_DIM};
 
+use apc::AdvanceWithApc;
 use osc::{CommandTextFill, FlushActiveHyperlink};
-use performer::{FeedStream, TerminalPerformer};
+use performer::FeedStream;
 use reflow::ReflowResize;
 
+mod apc;
 mod buffer;
 mod cell;
 mod csi;
 mod erase;
+mod keyboard;
+mod media;
 mod osc;
 mod performer;
 mod reflow;
 mod sgr;
+mod sixel;
 
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum TerminalGridSet {
@@ -82,11 +98,11 @@ impl Plugin for TerminalGridPlugin {
             .add_systems(
                 Update,
                 (
-                    (ingest_bytes, materialize_osc)
+                    (ingest_bytes, materialize_osc, materialize_images)
                         .chain()
                         .in_set(TerminalGridSet::Ingest),
                     resize_grids.in_set(TerminalGridSet::Resize),
-                    (flush_sync_output, materialize_osc)
+                    (flush_sync_output, materialize_osc, materialize_images)
                         .chain()
                         .in_set(TerminalGridSet::FlushSync),
                 ),
@@ -256,6 +272,96 @@ fn materialize_osc(
     }
 }
 
+fn materialize_images(
+    mut commands: Commands,
+    mut terminals: Query<(Entity, &mut TerminalGrid, Option<&InlineImageBudget>)>,
+    existing_images: Query<(Entity, &ChildOf, &InlineImage)>,
+) {
+    for (terminal, mut grid, budget_opt) in &mut terminals {
+        if grid.pending_images.is_empty() && grid.pending_image_deletes.is_empty() {
+            continue;
+        }
+        let deletes = mem::take(&mut grid.pending_image_deletes);
+        let incoming = mem::take(&mut grid.pending_images);
+        let budget = budget_opt.map_or(DEFAULT_INLINE_IMAGE_BUDGET_BYTES, |b| b.max_total_bytes);
+        let mut live: Vec<(Entity, u64, usize)> = Vec::new();
+        for (entity, parent, image) in &existing_images {
+            if parent.0 != terminal {
+                continue;
+            }
+            let deleted = deletes.iter().any(|del| {
+                image.sequence <= del.before_sequence
+                    && (del.image_id.is_none() || del.image_id == Some(image.image_id))
+            });
+            if deleted {
+                commands.entity(entity).despawn();
+            } else {
+                live.push((entity, image.sequence, image.rgba_bytes.len()));
+            }
+        }
+        let mut total_bytes: usize = live.iter().map(|entry| entry.2).sum();
+        let mut staged: Vec<PendingInlineImage> = Vec::new();
+        for pending in incoming {
+            let deleted = deletes.iter().any(|del| {
+                pending.sequence <= del.before_sequence
+                    && (del.image_id.is_none() || del.image_id == Some(pending.image_id))
+            });
+            if deleted {
+                continue;
+            }
+            let size = pending.rgba_bytes.len();
+            if size > budget {
+                continue;
+            }
+            while total_bytes.saturating_add(size) > budget {
+                let live_min = live
+                    .iter()
+                    .enumerate()
+                    .min_by_key(|(_, entry)| entry.1)
+                    .map(|(idx, entry)| (idx, entry.1));
+                let staged_min = staged
+                    .iter()
+                    .enumerate()
+                    .min_by_key(|(_, img)| img.sequence)
+                    .map(|(idx, img)| (idx, img.sequence));
+                match (live_min, staged_min) {
+                    (Some((l_idx, l_seq)), Some((_, s_seq))) if l_seq <= s_seq => {
+                        let (entity, _, bytes) = live.swap_remove(l_idx);
+                        commands.entity(entity).despawn();
+                        total_bytes = total_bytes.saturating_sub(bytes);
+                    }
+                    (Some((l_idx, _)), None) => {
+                        let (entity, _, bytes) = live.swap_remove(l_idx);
+                        commands.entity(entity).despawn();
+                        total_bytes = total_bytes.saturating_sub(bytes);
+                    }
+                    (_, Some((s_idx, _))) => {
+                        let removed = staged.remove(s_idx);
+                        total_bytes = total_bytes.saturating_sub(removed.rgba_bytes.len());
+                    }
+                    (None, None) => break,
+                }
+            }
+            total_bytes = total_bytes.saturating_add(size);
+            staged.push(pending);
+        }
+        for image in staged {
+            commands.spawn((
+                ChildOf(terminal),
+                InlineImage {
+                    image_id: image.image_id,
+                    format: image.format,
+                    width: image.width,
+                    height: image.height,
+                    rgba_bytes: image.rgba_bytes,
+                    sequence: image.sequence,
+                },
+                image.anchor,
+            ));
+        }
+    }
+}
+
 fn resize_grids(
     mut reader: MessageReader<TerminalResizeRequest>,
     mut terminals: Query<(&mut TerminalGrid, &mut TerminalSize)>,
@@ -296,12 +402,13 @@ fn flush_sync_output(
         grid.sync_started_at = None;
         let buffered = mem::take(&mut grid.sync_pending_bytes);
         if !buffered.is_empty() {
-            let mut performer = TerminalPerformer {
-                grid: &mut grid,
-                modes: &mut modes,
+            let _ = AdvanceWithApc::from((
+                &mut *parser,
+                &mut *grid,
+                &mut *modes,
                 now,
-            };
-            parser.0.advance(&mut performer, &buffered);
+                buffered.as_slice(),
+            ));
         }
         for reply in grid.pending_replies.drain(..) {
             replies.write(TerminalWriteReply {

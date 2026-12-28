@@ -1,9 +1,13 @@
 #[cfg(feature = "host")]
 pub use grid::{
-    CellFlags, CommandBlock, CommandBlockCompleted, CommandBlockPhase, HyperlinkSpan, ScreenBuffer,
-    TerminalBytesReceived, TerminalCell, TerminalColor, TerminalCursor, TerminalGrid,
-    TerminalGridPlugin, TerminalGridSet, TerminalModes, TerminalParser, TerminalResizeRequest,
-    TerminalRow, TerminalSize, TerminalWriteReply,
+    CellFlags, CommandBlock, CommandBlockCompleted, CommandBlockPhase,
+    DEFAULT_INLINE_IMAGE_BUDGET_BYTES, HyperlinkSpan, InlineImage, InlineImageAnchor,
+    InlineImageBudget, InlineImageFormat, KITTY_FLAG_DISAMBIGUATE, KITTY_FLAG_REPORT_ALL_KEYS,
+    KITTY_FLAG_REPORT_ALTERNATE, KITTY_FLAG_REPORT_EVENTS, KITTY_FLAG_REPORT_TEXT,
+    KITTY_KEYBOARD_MAX_STACK_DEPTH, KittyKey, KittyKeyEncoded, KittyKeyEventType, KittyKeyInput,
+    KittyKeyModifiers, ScreenBuffer, TerminalBytesReceived, TerminalCell, TerminalColor,
+    TerminalCursor, TerminalGrid, TerminalGridPlugin, TerminalGridSet, TerminalModes,
+    TerminalParser, TerminalResizeRequest, TerminalRow, TerminalSize, TerminalWriteReply,
 };
 #[cfg(feature = "host")]
 pub use host::{

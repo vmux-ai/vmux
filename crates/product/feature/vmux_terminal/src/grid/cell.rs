@@ -6,6 +6,10 @@ use serde::{Deserialize, Serialize};
 use vmux_ecs::time::Instant;
 use vte::Parser;
 
+use super::apc::ApcBuffer;
+use super::media::{KittyTransferState, PendingImageDelete, PendingInlineImage};
+use super::sixel::SixelDecoderState;
+
 pub const DEFAULT_SCROLLBACK_LIMIT: usize = 10_000;
 pub const DEFAULT_SYNC_TIMEOUT_MS: u64 = 500;
 pub const MAX_SYNC_BUFFER_BYTES: usize = 4 * 1024 * 1024;
@@ -154,6 +158,7 @@ pub struct ScreenBuffer {
     pub rows: Vec<TerminalRow>,
     pub cursor: TerminalCursor,
     pub saved_cursor: TerminalCursor,
+    pub kitty_keyboard_stack: Vec<u8>,
 }
 
 impl From<(usize, usize)> for ScreenBuffer {
@@ -162,6 +167,7 @@ impl From<(usize, usize)> for ScreenBuffer {
             rows: (0..rows).map(|_| TerminalRow::from(cols)).collect(),
             cursor: TerminalCursor::default(),
             saved_cursor: TerminalCursor::default(),
+            kitty_keyboard_stack: Vec::new(),
         }
     }
 }
@@ -191,8 +197,6 @@ pub struct TerminalModes {
     pub sync_output_2026: bool,
     pub grapheme_clusters_2027: bool,
     pub kitty_keyboard_flags: u8,
-    pub kitty_keyboard_stack: Vec<u8>,
-    pub alt_kitty_keyboard_stack: Vec<u8>,
 }
 
 impl Default for TerminalModes {
@@ -209,8 +213,6 @@ impl Default for TerminalModes {
             sync_output_2026: false,
             grapheme_clusters_2027: false,
             kitty_keyboard_flags: 0,
-            kitty_keyboard_stack: Vec::new(),
-            alt_kitty_keyboard_stack: Vec::new(),
         }
     }
 }
@@ -273,7 +275,12 @@ pub struct Osc133Signal {
 }
 
 #[derive(Component, Default)]
-pub struct TerminalParser(pub Parser);
+pub struct TerminalParser {
+    pub vte: Parser,
+    pub(super) apc: ApcBuffer,
+    pub(super) kitty: KittyTransferState,
+    pub(super) sixel: SixelDecoderState,
+}
 
 #[derive(Component, Clone, Debug)]
 pub struct TerminalGrid {
@@ -297,6 +304,9 @@ pub struct TerminalGrid {
     pub pending_osc133: Vec<Osc133Signal>,
     pub pending_hyperlinks: Vec<PendingHyperlink>,
     pub pending_replies: Vec<Vec<u8>>,
+    pub image_sequence: u64,
+    pub pending_images: Vec<PendingInlineImage>,
+    pub pending_image_deletes: Vec<PendingImageDelete>,
 }
 
 impl Default for TerminalGrid {
@@ -349,6 +359,9 @@ impl From<(u16, u16, usize)> for TerminalGrid {
             pending_osc133: Vec::new(),
             pending_hyperlinks: Vec::new(),
             pending_replies: Vec::new(),
+            image_sequence: 0,
+            pending_images: Vec::new(),
+            pending_image_deletes: Vec::new(),
         }
     }
 }
