@@ -1,7 +1,9 @@
-use super::{LspRequestOperation, LspSynced};
+use std::collections::BTreeMap;
+
+use super::LspSynced;
+use super::buffers::{MenuCapabilities, ServerOverrides};
 use crate::EditorSettings;
 use crate::lsp::store;
-use std::path::Path;
 #[cfg(test)]
 use vmux_contract::event::FileLine;
 
@@ -13,13 +15,12 @@ use vmux_contract::event::{
     DiagSeverity, FileDiagnostic, FileDiagnostics, FileLspStatus, LspServerState,
 };
 use vmux_ecs::page::PageReady;
-use vmux_lsp::{DocumentBinding, ServerBinding, lsp_types};
+use vmux_lsp::{DocumentBinding, Lookup, ServerBinding, lsp_types};
 use vmux_path::PathIdentity;
 
 use super::{
     CodeActionSelection, DiagSent, DiagnosticsSet, DocumentPhase, DocumentSet, LintDiagnostics,
-    LintRan, LspDiagnostics, LspInitialized, LspLine, LspManager, LspOpened, LspPendingRequest,
-    LspStatusSent, OfferedCodeActions, ReqKind,
+    LintRan, LspDiagnostics, LspInitialized, LspLine, LspOpened, LspStatusSent, OfferedCodeActions,
 };
 use crate::host::editor::{EditReadOnly, FileView};
 use crate::lsp::registry::{LspRegistry, ResolvedLinter, ResolvedPackage, ResolvedServer};
@@ -50,94 +51,6 @@ impl Plugin for DiagnosticsPlugin {
                     .chain()
                     .in_set(DocumentPhase::Status),
             );
-    }
-}
-
-impl LspManager<'_, '_> {
-    pub(super) fn send_doc_request_at(
-        &self,
-        entity: Entity,
-        path: &Path,
-        method: &str,
-        params_extra: serde_json::Value,
-        kind: ReqKind,
-    ) -> Option<LspPendingRequest> {
-        let key = self.document_key_for(entity, path)?;
-        let uri = LspManager::uri_for(path)?;
-        let client = self.client(key)?;
-        if !client.provides(method) {
-            return None;
-        }
-        let mut params = serde_json::json!({ "textDocument": { "uri": uri } });
-        if let (Some(obj), Some(ex)) = (params.as_object_mut(), params_extra.as_object()) {
-            for (k, v) in ex {
-                obj.insert(k.clone(), v.clone());
-            }
-        }
-        let stamp = self.request_stamp(entity, path)?;
-        let buffers = self.request_buffers(&kind, stamp.core.server);
-        let request = self.lookup.request(entity, path, method, params)?;
-        Some(LspPendingRequest {
-            request,
-            projection: LspRequestOperation {
-                target: entity,
-                kind,
-                stamp,
-            },
-            buffers,
-        })
-    }
-
-    pub(crate) fn format_document(&self, entity: Entity, path: &Path) -> Option<LspPendingRequest> {
-        self.send_format(
-            entity,
-            path,
-            "textDocument/formatting",
-            serde_json::json!({}),
-        )
-    }
-
-    pub(crate) fn format_range(
-        &self,
-        entity: Entity,
-        path: &Path,
-        from_line: u32,
-        to_line: u32,
-    ) -> Option<LspPendingRequest> {
-        let end_col = self.line_len_utf16(entity, path, to_line);
-        self.send_format(
-            entity,
-            path,
-            "textDocument/rangeFormatting",
-            serde_json::json!({
-                "range": {
-                    "start": { "line": from_line, "character": 0 },
-                    "end": { "line": to_line, "character": end_col },
-                }
-            }),
-        )
-    }
-
-    pub(crate) fn rename(
-        &self,
-        entity: Entity,
-        path: &Path,
-        line: u32,
-        utf16_col: u32,
-        new_name: &str,
-    ) -> Option<LspPendingRequest> {
-        let root = self
-            .document_key_for(entity, path)
-            .map(|key| key.root.clone())?;
-        self.send_doc_request(
-            entity,
-            path,
-            "textDocument/rename",
-            line,
-            utf16_col,
-            serde_json::json!({ "newName": new_name }),
-            ReqKind::Rename { root },
-        )
     }
 }
 
@@ -236,7 +149,7 @@ fn emit_diagnostics(
 
 fn prune_diagnostics(
     diagnostics: Populated<(Entity, &LspDiagnostics)>,
-    lookup: vmux_lsp::Lookup,
+    lookup: Lookup,
     mut commands: Commands,
 ) {
     for (entity, _) in &diagnostics {
@@ -251,7 +164,7 @@ fn drain_diagnostics(
     bindings: Query<&DocumentBinding>,
     diagnostics: Query<Ref<vmux_lsp::Diagnostics>>,
     synced: Query<&LspSynced>,
-    lookup: vmux_lsp::Lookup,
+    lookup: Lookup,
     mut commands: Commands,
 ) {
     for (owner, view, editor, previous) in &views {
@@ -352,12 +265,12 @@ fn publish_status(
     q: Populated<(Entity, &FileView, Option<&LspStatusSent>), With<PageReady>>,
     registry: Single<&LspRegistry>,
     If(settings): If<Single<&EditorSettings>>,
-    manager: LspManager,
+    lookup: Lookup,
     browsers: NonSend<Browsers>,
     mut installs: MessageWriter<crate::lsp::manager_page::PackageInstallRequest>,
     mut commands: Commands,
 ) {
-    let overrides = LspManager::server_overrides(*settings);
+    let overrides = BTreeMap::from(ServerOverrides(*settings));
     let store = store::PackageStore::from(vmux_profile::Paths::current().lsp());
     for (entity, fv, sent) in &q {
         let Some(ext) = fv.path.extension().and_then(|e| e.to_str()) else {
@@ -368,7 +281,7 @@ fn publish_status(
         };
         let desired = match store::Resolution::from((&store, spec.command.as_str())) {
             store::Resolution::Missing => LspServerState::Missing,
-            _ if manager.document_for(entity, &fv.path).is_some() => LspServerState::Ready,
+            _ if lookup.document(entity, &fv.path).is_some() => LspServerState::Ready,
             _ => LspServerState::Starting,
         };
         if sent.is_some_and(|s| s.state == desired && s.path == fv.path) {
@@ -388,7 +301,11 @@ fn publish_status(
                 server: spec.command.clone(),
                 package: package.clone(),
                 state: desired,
-                capabilities: manager.menu_capabilities(entity, &fv.path),
+                capabilities: Vec::from(MenuCapabilities {
+                    owner: entity,
+                    path: fv.path.as_path(),
+                    lookup: &lookup,
+                }),
             },
         ));
         if desired == LspServerState::Missing

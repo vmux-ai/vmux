@@ -3,10 +3,13 @@ use super::*;
 use crate::host::editor::FileView;
 use crate::host::fold::FoldState;
 use crate::host::language::LspChangeElapsed;
+use crate::host::navigation::{CheckoutPreview, CheckoutTab, ReadOnlyPreview};
 use bevy_app::prelude::{App, Plugin};
-use bevy_ecs::prelude::{Commands, Entity, EntityEvent, NonSend, On, Query, With};
+use bevy_ecs::prelude::{Commands, Entity, EntityEvent, Has, NonSend, On, Query, With};
 use vmux_cef::prelude::Browsers;
+use vmux_contract::layout::tab::TabHierarchy;
 use vmux_ecs::Dirty;
+use vmux_git::RepoInfoCache;
 
 pub(super) struct EffectsPlugin;
 
@@ -100,20 +103,30 @@ pub(crate) struct UnfoldAllRequest {
 
 fn save(
     trigger: On<SaveRequest>,
-    mut views: Query<Edit, With<FileView>>,
-    preview: crate::host::navigation::CheckoutContext,
+    mut views: Query<(Edit, Has<CheckoutPreview>), With<FileView>>,
+    info: Query<&RepoInfoCache>,
+    hierarchy: TabHierarchy,
+    tabs: Query<CheckoutTab>,
     browsers: Option<NonSend<Browsers>>,
     mut commands: Commands,
 ) {
     let event = trigger.event();
     let entity = event.entity;
-    let Ok(mut edit) = views.get_mut(entity) else {
+    let Ok((mut edit, has_preview)) = views.get_mut(entity) else {
         return;
     };
     if event
         .document
         .is_some_and(|id| id != edit.core.revision.identity)
-        || preview.read_only(entity, &edit.core.buffer.path)
+        || ReadOnlyPreview::from((
+            has_preview,
+            entity,
+            edit.core.buffer.path.as_path(),
+            info.single().ok(),
+            &hierarchy,
+            &tabs,
+        ))
+        .0
     {
         return;
     }

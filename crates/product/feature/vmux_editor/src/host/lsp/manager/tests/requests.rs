@@ -190,12 +190,18 @@ fn offered_commands_are_not_sent_after_edit_reopen_or_restart() {
         let owner = fixture.views[0];
         let path = fixture.roots[0].join("main.rs");
         let origin = {
-            let mut state =
-                bevy_ecs::system::SystemState::<LspManager>::new(fixture.app.world_mut());
-            let manager = state.get_mut(fixture.app.world_mut()).unwrap();
+            let mut state = bevy_ecs::system::SystemState::<(Lookup, Query<SnapshotView>)>::new(
+                fixture.app.world_mut(),
+            );
+            let (lookup, views) = state.get_mut(fixture.app.world_mut()).unwrap();
+            let row = views.get(owner).unwrap();
+            let core = lookup.document(owner, &path).unwrap();
             LspOrigin {
                 owner,
-                stamp: manager.request_stamp(owner, &path).unwrap(),
+                stamp: RequestStamp {
+                    core,
+                    buffer: row.editor.core.content_version(),
+                },
                 operation: None,
             }
         };

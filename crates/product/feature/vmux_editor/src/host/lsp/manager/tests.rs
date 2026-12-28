@@ -8,14 +8,17 @@ use vmux_cef::prelude::Browsers;
 use vmux_contract::event::FileLine;
 use vmux_contract::event::StyledSpan;
 use vmux_ecs::OperationBundle;
-use vmux_lsp::{ServerBinding, Transport, lsp_types};
+use vmux_lsp::{
+    DocumentBinding, DocumentPath, Lookup, Root as WorkspaceRoot, Server, ServerBinding, Transport,
+    lsp_types,
+};
 
 use crate::edit::EditMode;
 use crate::edit::highlight_cache::HighlightCache;
 use crate::host::editor::FileView;
 use crate::host::keymap::EditorKeymap;
 use crate::lsp::registry;
-use crate::lsp::{LspDiagnosticsInbox, LspDiagnosticsSender};
+use crate::lsp::{LspDiagnosticsInbox, LspDiagnosticsSender, OpenDoc};
 use std::path::PathBuf;
 
 pub(crate) struct DocumentFixture {
@@ -78,10 +81,26 @@ impl DocumentFixture {
     }
 
     pub(crate) fn origin(&self, world: &mut World, owner: Entity, path: &Path) -> LspOrigin {
-        let mut state = bevy_ecs::system::SystemState::<LspManager>::new(world);
-        let manager = state.get_mut(world).unwrap();
-        let stamp = manager.request_stamp(owner, path).unwrap();
-        let snapshot = manager.buffer_snapshot(stamp.core.server);
+        let mut state = bevy_ecs::system::SystemState::<(
+            Lookup,
+            Query<SnapshotView>,
+            Query<OpenDocParent>,
+        )>::new(world);
+        let (stamp, snapshot) = {
+            let (lookup, views, documents) = state.get_mut(world).unwrap();
+            let row = views.get(owner).unwrap();
+            assert!(!row.unsent);
+            let core = lookup.document(owner, path).unwrap();
+            if let Some(synced) = row.synced {
+                assert_eq!(synced.1, core.version);
+            }
+            let stamp = RequestStamp {
+                core,
+                buffer: row.editor.core.content_version(),
+            };
+            let snapshot = CapturedBuffers::from((stamp.core.server, &views, &documents)).0;
+            (stamp, snapshot)
+        };
         let operation = world
             .spawn((OperationBundle::try_new("lsp.test.edit").unwrap(), snapshot))
             .id();
@@ -467,12 +486,15 @@ impl RequestFixture {
             .core
             .content_version();
         let (buffers, request) = {
-            let mut state = bevy_ecs::system::SystemState::<LspManager>::new(self.app.world_mut());
-            let manager = state.get_mut(self.app.world_mut()).unwrap();
+            let mut state = bevy_ecs::system::SystemState::<(
+                Lookup,
+                Query<SnapshotView>,
+                Query<OpenDocParent>,
+            )>::new(self.app.world_mut());
+            let (lookup, views, documents) = state.get_mut(self.app.world_mut()).unwrap();
             (
-                manager.buffer_snapshot(self.server),
-                manager
-                    .lookup
+                CapturedBuffers::from((self.server, &views, &documents)).0,
+                lookup
                     .request(
                         self.view,
                         Path::new("/workspace/file.rs"),
@@ -487,8 +509,7 @@ impl RequestFixture {
             let id = *pending.keys().max().unwrap();
             pending.remove(&id).unwrap()
         };
-        let mut lookup =
-            bevy_ecs::system::SystemState::<vmux_lsp::Lookup>::new(self.app.world_mut());
+        let mut lookup = bevy_ecs::system::SystemState::<Lookup>::new(self.app.world_mut());
         let core = lookup
             .get_mut(self.app.world_mut())
             .unwrap()

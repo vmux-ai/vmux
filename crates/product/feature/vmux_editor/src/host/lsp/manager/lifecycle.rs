@@ -1,33 +1,33 @@
-use super::{LspDiagnostics, LspDocumentChangeRequest};
+use super::buffers::ServerOverrides;
+use super::{
+    BuiltLspRequest, DocumentPhase, DocumentSet, LspContext, LspDiagnostics,
+    LspDocumentChangeRequest, LspInitialized, LspOpened, LspRequestInput, LspServerStartTask,
+    LspSynced, PendingServerStart, ReqKind,
+};
 use crate::host::highlight::Highlighter;
 use crate::host::markdown::ParsedNote;
 use crate::lsp::OpenDoc;
 use crate::lsp::registry::ServerSpec;
 use crate::rope::ByteLen;
-use std::path::{Path, PathBuf};
+use std::collections::BTreeMap;
+use std::path::PathBuf;
 
 use crate::EditorSettings;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_contract::event::EditorCapability;
-use vmux_ecs::{JobWake, OperationState};
+use vmux_ecs::{Cwd, Dirty, JobWake, OperationState};
 use vmux_job::JobSet;
 use vmux_lsp::{
-    DocumentBinding, DocumentPath, LaunchServer, Root as WorkspaceRoot, Server, ServerBinding,
-    ServerFailure, StartServer, Stopped,
+    DocumentBinding, DocumentPath, LaunchServer, Lookup, Root as WorkspaceRoot, Server,
+    ServerBinding, ServerFailure, StartServer, Stopped,
 };
 use vmux_path::PathIdentity;
 
-use super::{
-    DocumentPhase, DocumentSet, LspContext, LspInitialized, LspManager, LspOpened,
-    LspServerStartTask, LspSynced, PendingServerStart, RequestStamp,
-};
 use crate::host::editor::{EditReadOnly, FileView};
 use crate::host::language::LspChangeElapsed;
 use crate::lsp::ServerKey;
 use crate::lsp::registry::{LspRegistry, ResolvedServer};
 use crate::lsp::store;
-use vmux_ecs::Dirty;
 
 pub(super) struct ServersPlugin;
 
@@ -59,90 +59,6 @@ impl Plugin for ServersPlugin {
                     .chain()
                     .in_set(DocumentPhase::Sync),
             );
-    }
-}
-
-impl LspManager<'_, '_> {
-    pub(super) fn request_stamp(&self, owner: Entity, path: &Path) -> Option<RequestStamp> {
-        if self.unsent.contains(owner) {
-            return None;
-        }
-        let core = self.lookup.document(owner, path)?;
-        if self
-            .synced
-            .get(owner)
-            .is_ok_and(|synced| synced.1 != core.version)
-        {
-            return None;
-        }
-        Some(RequestStamp {
-            core,
-            buffer: self.editors.get(owner).ok()?.1.core.content_version(),
-        })
-    }
-
-    pub(crate) fn document_version(&self, path: &Path) -> Option<i32> {
-        self.document(path).map(|doc| doc.version)
-    }
-
-    pub(crate) fn document_version_from(&self, server: Option<Entity>, path: &Path) -> Option<i32> {
-        let Some(server) = server else {
-            return self.document_version(path);
-        };
-        self.servers.get(server).ok()?;
-        let target = PathIdentity::resolve(path);
-        let mut found = None;
-        for (_, candidate, document, parent) in &self.documents {
-            if parent.parent() != server || PathIdentity::resolve(&candidate.0) != target {
-                continue;
-            }
-            if found.is_some() {
-                return None;
-            }
-            found = Some(document.version);
-        }
-        found
-    }
-
-    pub(super) fn menu_capabilities(&self, owner: Entity, path: &Path) -> Vec<EditorCapability> {
-        let Some(key) = self.document_key_for(owner, path) else {
-            return Vec::new();
-        };
-        let Some(client) = self.client(key) else {
-            return Vec::new();
-        };
-        let offered = [
-            (
-                EditorCapability::GotoDeclaration,
-                "textDocument/declaration",
-            ),
-            (
-                EditorCapability::GotoTypeDefinition,
-                "textDocument/typeDefinition",
-            ),
-            (
-                EditorCapability::GotoImplementation,
-                "textDocument/implementation",
-            ),
-            (EditorCapability::Rename, "textDocument/rename"),
-            (EditorCapability::FormatDocument, "textDocument/formatting"),
-            (
-                EditorCapability::FormatSelection,
-                "textDocument/rangeFormatting",
-            ),
-            (EditorCapability::CodeAction, "textDocument/codeAction"),
-        ];
-        let mut operations = Vec::new();
-        for (operation, method) in offered {
-            if client.provides(method) {
-                operations.push(operation);
-            }
-        }
-        operations
-    }
-
-    pub fn semantic_legend(&self, key: &ServerKey) -> Option<crate::lsp::semantic::SemanticLegend> {
-        crate::lsp::semantic::SemanticLegend::from_capabilities(self.client(key)?.capabilities())
     }
 }
 
@@ -224,11 +140,12 @@ fn prepare_servers(
     unavailable: Query<(&ServerKey, Has<Stopped>), Or<(With<ServerFailure>, With<Stopped>)>>,
     registry: Single<&LspRegistry>,
     If(settings): If<Single<&EditorSettings>>,
-    manager: LspManager,
+    lookup: Lookup,
+    roots: Query<(Entity, &Cwd), With<WorkspaceRoot>>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
-    let overrides = LspManager::server_overrides(*settings);
+    let overrides = BTreeMap::from(ServerOverrides(*settings));
     let mut pending_roots = Vec::<(PathBuf, Entity)>::new();
     let mut pending_servers = Vec::<(ServerKey, Entity)>::new();
     for (entity, view, _) in &q {
@@ -258,7 +175,7 @@ fn prepare_servers(
         commands
             .entity(entity)
             .insert(DocumentLanguage(spec.language_id));
-        let existing = manager.server_entity(&key);
+        let existing = lookup.server(&key);
         if let Some(server) = existing {
             commands.entity(entity).insert(ServerBinding::new(server));
         }
@@ -284,8 +201,7 @@ fn prepare_servers(
         {
             commands.entity(entity).insert(ServerBinding::new(*server));
         } else {
-            let owner = manager
-                .roots
+            let owner = roots
                 .iter()
                 .find_map(|(candidate, directory)| (directory.0 == root).then_some(candidate))
                 .or_else(|| {
@@ -297,7 +213,7 @@ fn prepare_servers(
                     let owner = commands
                         .spawn((
                             WorkspaceRoot,
-                            vmux_ecs::Cwd(root.clone()),
+                            Cwd(root.clone()),
                             Name::new(root.to_string_lossy().into_owned()),
                         ))
                         .id();
@@ -338,7 +254,7 @@ fn open_documents(
     >,
     servers: Query<&ServerKey, With<Server>>,
     unavailable: Query<(&ServerKey, Has<Stopped>), Or<(With<ServerFailure>, With<Stopped>)>>,
-    manager: LspManager,
+    lookup: Lookup,
     mut commands: Commands,
 ) {
     for (entity, view, editor, binding, language) in &views {
@@ -348,7 +264,11 @@ fn open_documents(
         if unavailable.iter().any(|(candidate, _)| candidate == key) {
             continue;
         }
-        if manager.client(key).is_none() || editor.core.buffer.path != view.path {
+        let client_ready = lookup
+            .server(key)
+            .and_then(|server| lookup.transport(server))
+            .is_some();
+        if !client_ready || editor.core.buffer.path != view.path {
             continue;
         }
         if ByteLen::from(&editor.core.buffer.rope).0 as u64 > Highlighter::MAX_HIGHLIGHT_BYTES {
@@ -367,7 +287,7 @@ fn open_documents(
 
 fn acknowledge_documents(
     views: Populated<(Entity, &FileView, EditReadOnly, &vmux_lsp::DocumentApplied)>,
-    lookup: vmux_lsp::Lookup,
+    lookup: Lookup,
     mut commands: Commands,
 ) {
     for (owner, view, editor, applied) in &views {
@@ -410,19 +330,13 @@ fn refresh_metadata(
     }
 }
 
-type UninitializedViews = (
-    With<DocumentBinding>,
-    Without<LspInitialized>,
-    Without<Dirty<LspChangeElapsed>>,
-);
-
 fn sync_ready_buffers(
     views: Populated<
         (Entity, &FileView, EditReadOnly, &LspSynced),
         (With<DocumentBinding>, Without<Dirty<LspChangeElapsed>>),
     >,
     focused: Query<(), With<vmux_ecs::KeyboardOwner>>,
-    lookup: vmux_lsp::Lookup,
+    lookup: Lookup,
     mut requests: MessageWriter<LspDocumentChangeRequest>,
 ) {
     for (owner, view, editor, synced) in &views {
@@ -444,29 +358,80 @@ fn sync_ready_buffers(
 }
 
 fn initialize_views(
-    views: Populated<(Entity, &FileView, EditReadOnly, &LspSynced), UninitializedViews>,
-    manager: LspManager,
+    views: Populated<
+        (Entity, &FileView, EditReadOnly, &LspSynced),
+        (
+            With<DocumentBinding>,
+            Without<LspInitialized>,
+            Without<Dirty<LspChangeElapsed>>,
+        ),
+    >,
+    lookup: Lookup,
     mut commands: Commands,
 ) {
     for (entity, fv, editor, synced) in &views {
-        if synced.0 != editor.core.content_version()
-            || manager.request_stamp(entity, &fv.path).is_none()
-        {
+        let content_version = editor.core.content_version();
+        let Some(core) = lookup.document(entity, &fv.path) else {
+            continue;
+        };
+        if synced.0 != content_version || synced.1 != core.version {
             continue;
         }
-        if let Some(request) = manager.folding_range(entity, &fv.path) {
+        if let Some(request) = BuiltLspRequest::from(LspRequestInput {
+            entity,
+            path: &fv.path,
+            content_version,
+            synced: Some(synced),
+            unsent: false,
+            lookup: &lookup,
+            method: "textDocument/foldingRange",
+            extra: serde_json::json!({}),
+            kind: ReqKind::Folding {
+                path: fv.path.clone(),
+            },
+            buffers: None,
+        })
+        .0
+        {
             commands.spawn(request.bundle());
         }
-        if let Some(request) = manager.semantic_tokens(entity, &fv.path) {
+        if let Some(key) = lookup.key(core.server).cloned()
+            && let Some(request) = BuiltLspRequest::from(LspRequestInput {
+                entity,
+                path: &fv.path,
+                content_version,
+                synced: Some(synced),
+                unsent: false,
+                lookup: &lookup,
+                method: "textDocument/semanticTokens/full",
+                extra: serde_json::json!({}),
+                kind: ReqKind::SemanticTokens {
+                    key,
+                    path: fv.path.clone(),
+                },
+                buffers: None,
+            })
+            .0
+        {
             commands.spawn(request.bundle());
         }
         if !ParsedNote::supports(&fv.path)
-            && let Some(request) = manager.document_symbol(entity, &fv.path)
+            && let Some(request) = BuiltLspRequest::from(LspRequestInput {
+                entity,
+                path: &fv.path,
+                content_version,
+                synced: Some(synced),
+                unsent: false,
+                lookup: &lookup,
+                method: "textDocument/documentSymbol",
+                extra: serde_json::json!({}),
+                kind: ReqKind::DocumentSymbol,
+                buffers: None,
+            })
+            .0
         {
             commands.spawn(request.bundle());
         }
-        commands.entity(entity).insert(LspInitialized(
-            manager.document_for(entity, &fv.path).unwrap().version,
-        ));
+        commands.entity(entity).insert(LspInitialized(core.version));
     }
 }

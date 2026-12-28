@@ -5,6 +5,7 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_tasks::IoTaskPool;
 use vmux_contract::event::{FileBreadcrumbRequest, FileBreadcrumbState, FilePreviewRequest};
+use vmux_ecs::page::PageReady;
 use vmux_ecs::{
     AsyncTask, TaskApply, TaskOutcome, TaskPlugin, TaskSet, TaskToken, TaskWaker, UiEvent,
 };
@@ -38,11 +39,6 @@ impl Plugin for ProjectionPlugin {
     }
 }
 
-type ReadyDirectory = (
-    Without<FileInitialMetaSent>,
-    With<vmux_ecs::page::PageReady>,
-);
-
 fn initialize(
     mut directories: Populated<
         (
@@ -52,7 +48,7 @@ fn initialize(
             &mut FileDirectoryNavigation,
             Option<&DirectorySelectionTarget>,
         ),
-        ReadyDirectory,
+        (Without<FileInitialMetaSent>, With<PageReady>),
     >,
     mut commands: Commands,
 ) {
@@ -84,7 +80,7 @@ fn publish(
             Ref<'static, FileDir>,
             Ref<'static, FileDirectoryNavigation>,
         ),
-        With<vmux_ecs::page::PageReady>,
+        With<PageReady>,
     >,
     If(browsers): If<NonSend<Browsers>>,
     mut commands: Commands,

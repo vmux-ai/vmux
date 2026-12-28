@@ -1,14 +1,21 @@
+use std::fs::Metadata as FsMetadata;
 use std::io;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
-use vmux_contract::event::FileDirEntry;
-use vmux_ecs::{Operation, OperationState};
-use vmux_job::{BlockingSubmit, BlockingTaskPlugin, BlockingTaskRunning, JobSet, Lane};
+use bevy_ecs::query::QueryData;
+use vmux_contract::event::{FileDirEntry, FileEncoding};
+use vmux_ecs::{Operation, OperationState, OperationTarget};
+use vmux_job::{
+    BlockingSubmit, BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskRunning, JobSet, Lane,
+};
 
 use vmux_path::{BoundedFile, DirectoryEntries};
 
+use super::editor::FileView;
+use super::file_lifecycle::LoadFailure;
+use crate::encoding::DecodedText;
 use crate::platform::FileMetadata;
 
 pub(super) struct FileJobsPlugin;
@@ -33,7 +40,7 @@ pub(crate) struct Inspect {
 }
 
 #[derive(Component)]
-pub(crate) struct InspectOutcome(pub io::Result<std::fs::Metadata>);
+pub(crate) struct InspectOutcome(pub io::Result<FsMetadata>);
 
 #[derive(Component, Clone)]
 pub(crate) struct Directory {
@@ -51,6 +58,101 @@ pub(crate) struct Bytes {
 
 #[derive(Component)]
 pub(crate) struct BytesOutcome(pub io::Result<Vec<u8>>);
+
+#[derive(Component)]
+pub(super) struct Load;
+
+#[derive(Component)]
+pub(super) struct Source(pub(super) PathBuf);
+
+#[derive(Component)]
+pub(super) struct Encoding(pub(super) FileEncoding);
+
+#[derive(Component)]
+pub(super) struct Heavy;
+
+#[derive(Component)]
+pub(super) struct Metadata(pub(super) Result<FsMetadata, String>);
+
+#[derive(Component)]
+pub(super) struct Missing;
+
+#[derive(Component)]
+pub(super) struct ReadText;
+
+#[derive(Component)]
+pub(super) struct Text(pub(super) DecodedText);
+
+#[derive(Message)]
+pub(super) struct Failed(
+    pub(super) Entity,
+    pub(super) LoadFailure,
+    pub(super) String,
+    pub(super) bool,
+);
+
+#[derive(QueryData)]
+pub(super) struct LoadOperation {
+    pub(super) source: &'static Source,
+    pub(super) target: &'static OperationTarget,
+    pub(super) encoding: Option<&'static Encoding>,
+    pub(super) state: &'static OperationState,
+}
+
+#[derive(Component)]
+pub(super) struct FileLoadTask {
+    pub(super) operation: Entity,
+}
+
+#[derive(QueryData)]
+pub(super) struct LoadView {
+    pub(super) view: &'static FileView,
+    pub(super) task: &'static FileLoadTask,
+}
+
+pub(super) struct ActiveLoad<'a>(pub(super) Option<(Entity, &'a Path, Option<FileEncoding>)>);
+
+impl<'a>
+    From<(
+        Entity,
+        &'a Query<'_, '_, LoadOperation, With<Load>>,
+        &'a Query<'_, '_, LoadView>,
+    )> for ActiveLoad<'a>
+{
+    fn from(
+        (operation, operations, views): (
+            Entity,
+            &'a Query<'_, '_, LoadOperation, With<Load>>,
+            &'a Query<'_, '_, LoadView>,
+        ),
+    ) -> Self {
+        let Ok(row) = operations.get(operation) else {
+            return Self(None);
+        };
+        if !matches!(row.state, OperationState::Pending | OperationState::Running) {
+            return Self(None);
+        }
+        let Ok(view) = views.get(row.target.entity()) else {
+            return Self(None);
+        };
+        if view.task.operation != operation || view.view.path != row.source.0 {
+            return Self(None);
+        }
+        Self(Some((
+            row.target.entity(),
+            &row.source.0,
+            row.encoding.map(|e| e.0),
+        )))
+    }
+}
+
+#[derive(QueryData)]
+pub(super) struct OutcomeRow<O: Component> {
+    pub(super) job: Entity,
+    pub(super) outcome: Option<&'static O>,
+    pub(super) failed: Option<&'static BlockingTaskFailed<O>>,
+    pub(super) parent: &'static ChildOf,
+}
 
 fn submit_inspect(
     pending: Populated<

@@ -13,6 +13,7 @@ use vmux_contract::event::{
     FileMediaEvent, FileOpenExternalRequest, FilePreviewItem, FilePreviewRequest, FilePreviewState,
     FileThumbnail, FileVideoRect, PreviewKind,
 };
+use vmux_ecs::page::PageReady;
 use vmux_ecs::{IoTask, IoTaskPlugin, TaskError, UiEvent, UiIpcEventPlugin};
 
 use crate::host::directory::FileDirectoryNavigation;
@@ -100,11 +101,6 @@ struct FilePreviewReady {
     kind: PreviewKind,
 }
 
-type ReadyMedia = (
-    Without<FileInitialMetaSent>,
-    With<vmux_ecs::page::PageReady>,
-);
-
 fn sync_allowlist(
     media: Query<&FileView, With<FileMedia>>,
     dirs: Query<&FileDir>,
@@ -124,7 +120,10 @@ fn sync_allowlist(
 }
 
 fn send_initial(
-    media: Populated<(Entity, &FileView, &FileMedia), ReadyMedia>,
+    media: Populated<
+        (Entity, &FileView, &FileMedia),
+        (Without<FileInitialMetaSent>, With<PageReady>),
+    >,
     If(browsers): If<NonSend<Browsers>>,
     mut commands: Commands,
 ) {

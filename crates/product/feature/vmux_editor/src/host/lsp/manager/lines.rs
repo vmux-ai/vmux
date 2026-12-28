@@ -1,14 +1,12 @@
-use super::{LspOrigin, LspRequestOperation};
+use super::LspOrigin;
 use std::collections::HashMap;
-use std::path::Path;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 #[cfg(test)]
 use vmux_contract::event::FileLine;
 use vmux_contract::event::RefItem;
 
 use bevy_ecs::prelude::*;
 
-use super::{LspManager, LspPendingRequest, ReqKind};
 use crate::platform::BoundedRegularFile;
 use crate::rope::{LineCount, LineSlice, Rope};
 
@@ -25,7 +23,7 @@ impl LspLine {
         Self::new(line.spans.iter().map(|span| span.text.as_str()).collect())
     }
 
-    pub(super) fn from_rope(rope: &Rope, line: u32) -> Self {
+    pub(crate) fn from_rope(rope: &Rope, line: u32) -> Self {
         let line = line as usize;
         if line >= LineCount::from(rope).0 {
             return Self::default();
@@ -163,92 +161,6 @@ impl LspFoldsParser<'_> {
                     .collect()
             })
             .unwrap_or_default()
-    }
-}
-
-impl LspManager<'_, '_> {
-    pub(super) fn send_format(
-        &self,
-        entity: Entity,
-        path: &Path,
-        method: &str,
-        extra: serde_json::Value,
-    ) -> Option<LspPendingRequest> {
-        let key = self.document_key_for(entity, path)?;
-        let uri = LspManager::uri_for(path)?;
-        let client = self.client(key)?;
-        let root = key.root.clone();
-        if !client.provides(method) {
-            return None;
-        }
-        let mut params = serde_json::json!({
-            "textDocument": { "uri": uri },
-            "options": { "tabSize": 4, "insertSpaces": true },
-        });
-        if let (Some(obj), Some(ex)) = (params.as_object_mut(), extra.as_object()) {
-            for (k, v) in ex {
-                obj.insert(k.clone(), v.clone());
-            }
-        }
-        let stamp = self.request_stamp(entity, path)?;
-        let request = self.lookup.request(entity, path, method, params)?;
-        Some(LspPendingRequest {
-            request,
-            projection: LspRequestOperation {
-                target: entity,
-                kind: ReqKind::Formatting {
-                    path: path.to_path_buf(),
-                    root,
-                },
-                stamp,
-            },
-            buffers: None,
-        })
-    }
-
-    pub(crate) fn completion(
-        &self,
-        entity: Entity,
-        path: &Path,
-        line: u32,
-        utf16_col: u32,
-        replace_from_col: u32,
-    ) -> Option<LspPendingRequest> {
-        self.send_doc_request(
-            entity,
-            path,
-            "textDocument/completion",
-            line,
-            utf16_col,
-            serde_json::json!({}),
-            ReqKind::Completion {
-                line,
-                replace_from_col,
-            },
-        )
-    }
-
-    pub(crate) fn document_symbol(&self, entity: Entity, path: &Path) -> Option<LspPendingRequest> {
-        let key = self.document_key_for(entity, path)?;
-        let uri = LspManager::uri_for(path)?;
-        let client = self.client(key)?;
-        if !client.provides("textDocument/documentSymbol") {
-            return None;
-        }
-        let params = serde_json::json!({ "textDocument": { "uri": uri } });
-        let stamp = self.request_stamp(entity, path)?;
-        let request = self
-            .lookup
-            .request(entity, path, "textDocument/documentSymbol", params)?;
-        Some(LspPendingRequest {
-            request,
-            projection: LspRequestOperation {
-                target: entity,
-                kind: ReqKind::DocumentSymbol,
-                stamp,
-            },
-            buffers: None,
-        })
     }
 }
 

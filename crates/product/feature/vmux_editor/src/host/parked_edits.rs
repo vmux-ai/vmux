@@ -1,23 +1,27 @@
 use crate::edit::buffer::TextBuffer;
-use crate::host::editor::EditReadOnly;
+use crate::edit::document::Revision;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use bevy_ecs::prelude::*;
+use bevy_ecs::query::QueryData;
 use bevy_ecs::system::Command;
 use vmux_ecs::Order;
+use vmux_git::DiffSource;
 
+use super::editor::EditorBundle;
 use super::fold_preferences::FileId;
+use super::keymap::EditorKeymap;
 use crate::platform::FileModifiedAt;
 
 #[derive(Component)]
 #[component(storage = "SparseSet")]
 pub(super) struct Parked;
 
-struct RestoreParkedBuffer {
-    owner: Entity,
-    entity: Entity,
-    keymap: super::keymap::EditorKeymap,
+pub(super) struct RestoreParkedBuffer {
+    pub(super) owner: Entity,
+    pub(super) entity: Entity,
+    pub(super) keymap: EditorKeymap,
 }
 
 impl Command for RestoreParkedBuffer {
@@ -30,15 +34,247 @@ impl Command for RestoreParkedBuffer {
         let Ok(mut entry) = world.get_entity_mut(self.entity) else {
             return;
         };
-        let Some((edit, diff)) =
-            entry.take::<(crate::host::editor::EditorBundle, vmux_git::DiffSource)>()
-        else {
+        let Some((edit, diff)) = entry.take::<(EditorBundle, DiffSource)>() else {
             return;
         };
         entry.despawn();
         world
             .entity_mut(self.owner)
             .insert((edit, diff, self.keymap));
+    }
+}
+
+pub(super) struct RestoreSavedParkedBuffer {
+    pub(super) owner: Entity,
+    pub(super) entity: Entity,
+    pub(super) keymap: Entity,
+}
+
+impl Command for RestoreSavedParkedBuffer {
+    type Out = ();
+
+    fn apply(self, world: &mut World) {
+        if world.get_entity(self.owner).is_err() || world.get_entity(self.entity).is_err() {
+            return;
+        }
+        let Ok(mut source) = world.get_entity_mut(self.keymap) else {
+            return;
+        };
+        let Some(keymap) = source.take::<EditorKeymap>() else {
+            return;
+        };
+        RestoreParkedBuffer {
+            owner: self.owner,
+            entity: self.entity,
+            keymap,
+        }
+        .apply(world);
+    }
+}
+
+pub(super) struct RetainParkedBuffer {
+    pub(super) owner: Entity,
+    pub(super) incoming: Entity,
+}
+
+impl Command for RetainParkedBuffer {
+    type Out = ();
+
+    fn apply(self, world: &mut World) {
+        if world.get_entity(self.owner).is_err() {
+            return;
+        }
+        let (Some(buffer), Some(revision)) = (
+            world.get::<TextBuffer>(self.incoming),
+            world.get::<Revision>(self.incoming),
+        ) else {
+            return;
+        };
+        let path = buffer.path.clone();
+        let dirty = revision.dirty;
+        let content = world
+            .get::<DiffSource>(self.incoming)
+            .is_none()
+            .then(|| buffer.rope.to_string());
+        let modified = FileModifiedAt::from(path.as_path()).0;
+        let children: Vec<Entity> = world
+            .get::<Children>(self.owner)
+            .map(|children| children.iter().collect())
+            .unwrap_or_default();
+        let (mut entries, mut existing) = (Vec::new(), None);
+        for entity in children {
+            if world.get::<Parked>(entity).is_none() {
+                continue;
+            }
+            let (Some(file), Some(order), Some(rev)) = (
+                world.get::<FileId>(entity),
+                world.get::<Order>(entity),
+                world.get::<Revision>(entity),
+            ) else {
+                continue;
+            };
+            if file.0 == path {
+                existing = Some(entity);
+            } else {
+                entries.push((entity, order.0, rev.dirty));
+            }
+        }
+        entries.sort_by_key(|(_, order, _)| *order);
+        if let Some(existing) = existing {
+            let _ = world.despawn(existing);
+        }
+        if let Ok(mut incoming) = world.get_entity_mut(self.incoming) {
+            incoming.insert((
+                Name::new("Parked editor"),
+                FileId(path),
+                ChildOf(self.owner),
+                Order(entries.len() as u32),
+                Modified(modified),
+                Parked,
+            ));
+            if let Some(content) = content {
+                incoming.insert(DiffSource { content, dirty });
+            }
+        }
+        entries.push((self.incoming, entries.len() as u32, dirty));
+        for (order, (entity, _, _)) in entries.iter().enumerate() {
+            if let Ok(mut entry) = world.get_entity_mut(*entity) {
+                entry.insert(Order(order as u32));
+            }
+        }
+        while entries.len() > 8
+            && let Some(index) = entries.iter().position(|(_, _, dirty)| !dirty)
+        {
+            let _ = world.despawn(entries.remove(index).0);
+        }
+    }
+}
+
+pub(super) struct TransferParkedBuffers {
+    pub(super) source: Entity,
+    pub(super) target: Entity,
+}
+
+impl Command for TransferParkedBuffers {
+    type Out = ();
+
+    fn apply(self, world: &mut World) {
+        if self.source == self.target || world.get_entity(self.target).is_err() {
+            return;
+        }
+        let target_children: Vec<Entity> = world
+            .get::<Children>(self.target)
+            .map(|children| children.iter().collect())
+            .unwrap_or_default();
+        for entity in target_children {
+            if world.get::<Parked>(entity).is_some() {
+                let _ = world.despawn(entity);
+            }
+        }
+        let source_children: Vec<Entity> = world
+            .get::<Children>(self.source)
+            .map(|children| children.iter().collect())
+            .unwrap_or_default();
+        for entity in source_children {
+            if world.get::<Parked>(entity).is_some()
+                && let Ok(mut entry) = world.get_entity_mut(entity)
+            {
+                entry.insert(ChildOf(self.target));
+            }
+        }
+    }
+}
+
+pub(super) struct ResumeParkedBuffer {
+    pub(super) owner: Entity,
+    pub(super) path: PathBuf,
+    pub(super) keymap: EditorKeymap,
+}
+
+impl Command for ResumeParkedBuffer {
+    type Out = ();
+
+    fn apply(self, world: &mut World) {
+        let children: Vec<Entity> = world
+            .get::<Children>(self.owner)
+            .map(|children| children.iter().collect())
+            .unwrap_or_default();
+        let mut selected = None;
+        for entity in children {
+            if world.get::<Parked>(entity).is_none() {
+                continue;
+            }
+            let (Some(file), Some(revision), Some(modified)) = (
+                world.get::<FileId>(entity),
+                world.get::<Revision>(entity),
+                world.get::<Modified>(entity),
+            ) else {
+                continue;
+            };
+            if file.0 == self.path {
+                selected = Some((entity, revision.dirty, modified.0));
+                break;
+            }
+        }
+        let Some((entity, dirty, modified)) = selected else {
+            return;
+        };
+        if !dirty && modified != FileModifiedAt::from(self.path.as_path()).0 {
+            let _ = world.despawn(entity);
+            return;
+        }
+        RestoreParkedBuffer {
+            owner: self.owner,
+            entity,
+            keymap: self.keymap,
+        }
+        .apply(world);
+    }
+}
+
+#[derive(QueryData)]
+pub(super) struct ParkedBuffer {
+    file: &'static FileId,
+    revision: &'static Revision,
+    modified: &'static Modified,
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct SelectedParkedBuffer(pub(super) Result<Option<Entity>, Entity>);
+
+impl<'a>
+    From<(
+        Option<&'a Children>,
+        &'a Path,
+        &'a Query<'_, '_, ParkedBuffer, With<Parked>>,
+    )> for SelectedParkedBuffer
+{
+    fn from(
+        (children, path, buffers): (
+            Option<&'a Children>,
+            &'a Path,
+            &'a Query<'_, '_, ParkedBuffer, With<Parked>>,
+        ),
+    ) -> Self {
+        let mut selected = None;
+        if let Some(children) = children {
+            for entity in children.iter() {
+                let Ok(row) = buffers.get(entity) else {
+                    continue;
+                };
+                if row.file.0 == path {
+                    selected = Some((entity, row.revision.dirty, row.modified.0));
+                    break;
+                }
+            }
+        }
+        let Some((entity, dirty, modified)) = selected else {
+            return Self(Ok(None));
+        };
+        if !dirty && modified != FileModifiedAt::from(path).0 {
+            return Self(Err(entity));
+        }
+        Self(Ok(Some(entity)))
     }
 }
 
@@ -94,7 +330,7 @@ impl Command for EvictDeletedBuffers {
             .get::<TextBuffer>(self.owner)
             .is_some_and(|buffer| buffer.path.starts_with(&self.path));
         if active_deleted && let Ok(mut entity_mut) = world.get_entity_mut(self.owner) {
-            entity_mut.remove::<(crate::host::editor::EditorBundle, vmux_git::DiffSource)>();
+            entity_mut.remove::<(EditorBundle, DiffSource)>();
         }
         let parked_children: Vec<Entity> = world
             .get::<Children>(self.owner)
@@ -114,159 +350,3 @@ impl Command for EvictDeletedBuffers {
 
 #[derive(Component)]
 pub(super) struct Modified(Option<SystemTime>);
-
-#[derive(bevy_ecs::system::SystemParam)]
-pub(super) struct Buffers<'w, 's> {
-    owners: Query<'w, 's, ()>,
-    children: Query<'w, 's, &'static Children>,
-    parked: Query<'w, 's, (), With<Parked>>,
-    incoming: Query<'w, 's, (EditReadOnly, Option<&'static vmux_git::DiffSource>)>,
-    keymaps: Query<'w, 's, (), With<super::keymap::EditorKeymap>>,
-    buffers: Query<
-        'w,
-        's,
-        (
-            &'static FileId,
-            &'static Order,
-            EditReadOnly,
-            &'static Modified,
-        ),
-        With<Parked>,
-    >,
-    commands: Commands<'w, 's>,
-}
-
-impl Buffers<'_, '_> {
-    pub(super) fn retain(&mut self, owner: Entity, incoming: Entity) {
-        if !self.owners.contains(owner) {
-            return;
-        }
-        let Ok((edit, diff)) = self.incoming.get(incoming) else {
-            return;
-        };
-        let path = edit.core.buffer.path.clone();
-        let modified = FileModifiedAt::from(path.as_path()).0;
-        let (mut entries, mut existing) = (Vec::new(), None);
-        if let Ok(children) = self.children.get(owner) {
-            for entity in children.iter() {
-                let Ok((file, order, edit, _)) = self.buffers.get(entity) else {
-                    continue;
-                };
-                if file.0 == path {
-                    existing = Some(entity);
-                } else {
-                    entries.push((entity, order.0, edit.core.revision.dirty));
-                }
-            }
-        }
-        entries.sort_by_key(|(_, order, _)| *order);
-        let dirty = edit.core.revision.dirty;
-        if let Some(existing) = existing {
-            self.commands.entity(existing).despawn();
-        }
-        self.commands.entity(incoming).insert((
-            Name::new("Parked editor"),
-            FileId(path),
-            ChildOf(owner),
-            Order(entries.len() as u32),
-            Modified(modified),
-            Parked,
-        ));
-        if diff.is_none() {
-            let content = edit.core.buffer.rope.to_string();
-            self.commands
-                .entity(incoming)
-                .insert(vmux_git::DiffSource { content, dirty });
-        }
-        entries.push((incoming, entries.len() as u32, dirty));
-        for (order, &(entity, _, _)) in entries.iter().enumerate() {
-            self.commands.entity(entity).insert(Order(order as u32));
-        }
-        while entries.len() > 8
-            && let Some(index) = entries.iter().position(|(_, _, dirty)| !dirty)
-        {
-            self.commands.entity(entries.remove(index).0).despawn();
-        }
-    }
-
-    pub(super) fn resume(
-        &mut self,
-        owner: Entity,
-        path: &Path,
-        keymap: super::keymap::EditorKeymap,
-    ) -> bool {
-        let Some(entity) = self.selected(owner, path) else {
-            return false;
-        };
-        self.commands.queue(RestoreParkedBuffer {
-            owner,
-            entity,
-            keymap,
-        });
-        true
-    }
-
-    pub(super) fn resume_saved(&mut self, owner: Entity, path: &Path, keymap: Entity) -> bool {
-        if !self.keymaps.contains(keymap) {
-            return false;
-        }
-        let Some(entity) = self.selected(owner, path) else {
-            return false;
-        };
-        self.commands.queue(move |world: &mut World| {
-            if world.get_entity(owner).is_err() || world.get_entity(entity).is_err() {
-                return;
-            }
-            let Ok(mut source) = world.get_entity_mut(keymap) else {
-                return;
-            };
-            let Some(keymap) = source.take::<super::keymap::EditorKeymap>() else {
-                return;
-            };
-            RestoreParkedBuffer {
-                owner,
-                entity,
-                keymap,
-            }
-            .apply(world);
-        });
-        true
-    }
-
-    fn selected(&mut self, owner: Entity, path: &Path) -> Option<Entity> {
-        let mut selected = None;
-        if let Ok(children) = self.children.get(owner) {
-            for entity in children.iter() {
-                let Ok((file, _, edit, modified)) = self.buffers.get(entity) else {
-                    continue;
-                };
-                if file.0 == path {
-                    selected = Some((entity, edit.core.revision.dirty, modified.0));
-                    break;
-                }
-            }
-        }
-        let (entity, dirty, modified) = selected?;
-        if !dirty && modified != FileModifiedAt::from(path).0 {
-            self.commands.entity(entity).despawn();
-            return None;
-        }
-        Some(entity)
-    }
-
-    pub(super) fn transfer(&mut self, source: Entity, target: Entity) {
-        if source == target || !self.owners.contains(target) {
-            return;
-        }
-        if let Ok(children) = self.children.get(target) {
-            for entity in children.iter().filter(|e| self.parked.contains(*e)) {
-                self.commands.entity(entity).despawn();
-            }
-        }
-        if let Ok(children) = self.children.get(source) {
-            for entity in children.iter().filter(|e| self.parked.contains(*e)) {
-                self.commands.entity(entity).insert(ChildOf(target));
-            }
-        }
-    }
-}

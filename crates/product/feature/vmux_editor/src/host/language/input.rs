@@ -7,6 +7,7 @@ use bevy_time::Real;
 use bevy_time::prelude::*;
 use vmux_contract::event::*;
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, DeadlineReached};
+use vmux_lsp::Lookup;
 
 use super::{
     EditorCodeActionRequest, EditorDeclarationRequest, EditorFormatDocumentRequest,
@@ -16,6 +17,10 @@ use super::{
 use crate::event::*;
 use crate::host::editor::{EditReadOnly, EditReadOnlyItem, FileView};
 use crate::host::markdown::ParsedNote;
+use crate::lsp::manager::{
+    BuiltLspRequest, CapturedBuffers, LspRequestInput, LspSynced, OpenDocParent, ReqKind,
+    SnapshotView,
+};
 
 pub(super) struct InputPlugin;
 
@@ -54,24 +59,37 @@ impl Plugin for InputPlugin {
 
 fn request_hover(
     trigger: On<UiEvent<FileHoverRequest>>,
-    views: Query<EditReadOnly>,
-    manager: crate::lsp::manager::LspManager<'_, '_>,
+    views: Query<(
+        EditReadOnly,
+        Option<&LspSynced>,
+        Has<Dirty<LspChangeElapsed>>,
+    )>,
+    lookup: Lookup,
     mut commands: Commands,
 ) {
     let entity = trigger.event().page;
     let request = trigger.event().payload;
-    let Ok(edit) = views.get(entity) else {
+    let Ok((edit, synced, unsent)) = views.get(entity) else {
         return;
     };
     let (line, utf16_col, char_col, _) = edit.lsp_position_at_cell(request.line, request.col);
-    let request = manager.hover(
+    if let Some(request) = BuiltLspRequest::from(LspRequestInput {
         entity,
-        &edit.core.buffer.path,
-        line,
-        utf16_col,
-        char_col as u32,
-    );
-    if let Some(request) = request {
+        path: &edit.core.buffer.path,
+        content_version: edit.core.content_version(),
+        synced,
+        unsent,
+        lookup: &lookup,
+        method: "textDocument/hover",
+        extra: serde_json::json!({ "position": { "line": line, "character": utf16_col } }),
+        kind: ReqKind::Hover {
+            line,
+            col: char_col as u32,
+        },
+        buffers: None,
+    })
+    .0
+    {
         commands.spawn(request.bundle());
     }
 }
@@ -85,18 +103,34 @@ fn dismiss_hover(trigger: On<UiEvent<FileHoverDismissRequest>>, mut commands: Co
 
 fn request_definition(
     trigger: On<UiEvent<FileDefinitionRequest>>,
-    views: Query<EditReadOnly>,
-    manager: crate::lsp::manager::LspManager<'_, '_>,
+    views: Query<(
+        EditReadOnly,
+        Option<&LspSynced>,
+        Has<Dirty<LspChangeElapsed>>,
+    )>,
+    lookup: Lookup,
     mut commands: Commands,
 ) {
     let entity = trigger.event().page;
     let request = trigger.event().payload;
-    let Ok(edit) = views.get(entity) else {
+    let Ok((edit, synced, unsent)) = views.get(entity) else {
         return;
     };
     let (line, utf16_col, _, _) = edit.lsp_position_at_cell(request.line, request.col);
-    let request = manager.definition(entity, &edit.core.buffer.path, line, utf16_col);
-    if let Some(request) = request {
+    if let Some(request) = BuiltLspRequest::from(LspRequestInput {
+        entity,
+        path: &edit.core.buffer.path,
+        content_version: edit.core.content_version(),
+        synced,
+        unsent,
+        lookup: &lookup,
+        method: "textDocument/definition",
+        extra: serde_json::json!({ "position": { "line": line, "character": utf16_col } }),
+        kind: ReqKind::Definition,
+        buffers: None,
+    })
+    .0
+    {
         commands.spawn(request.bundle());
     }
 }
@@ -218,8 +252,9 @@ fn select_occurrences(
 
 fn request_rename(
     trigger: On<UiEvent<FileRenameRequest>>,
-    views: Query<EditReadOnly>,
-    manager: crate::lsp::manager::LspManager<'_, '_>,
+    views: Query<SnapshotView>,
+    documents: Query<OpenDocParent>,
+    lookup: Lookup,
     mut commands: Commands,
 ) {
     let entity = trigger.event().page;
@@ -232,19 +267,38 @@ fn request_rename(
     if request.new_name.trim().is_empty() {
         return;
     }
-    let Ok(edit) = views.get(entity) else {
+    let Ok(row) = views.get(entity) else {
         return;
     };
-    let (line, utf16_col, _, _) = edit.lsp_position_at_char(request.line, request.col as usize);
-    let request = manager.rename(
+    let path = &row.editor.core.buffer.path;
+    let Some(core) = lookup.document(entity, path) else {
+        return;
+    };
+    let Some(root) = lookup.key(core.server).map(|key| key.root.clone()) else {
+        return;
+    };
+    let (line, utf16_col, _, _) = row
+        .editor
+        .lsp_position_at_char(request.line, request.col as usize);
+    let buffers = CapturedBuffers::from((core.server, &views, &documents)).0;
+    if let Some(pending) = BuiltLspRequest::from(LspRequestInput {
         entity,
-        &edit.core.buffer.path,
-        line,
-        utf16_col,
-        &request.new_name,
-    );
-    if let Some(request) = request {
-        commands.spawn(request.bundle());
+        path,
+        content_version: row.editor.core.content_version(),
+        synced: row.synced,
+        unsent: row.unsent,
+        lookup: &lookup,
+        method: "textDocument/rename",
+        extra: serde_json::json!({
+            "position": { "line": line, "character": utf16_col },
+            "newName": &request.new_name,
+        }),
+        kind: ReqKind::Rename { root },
+        buffers: Some(buffers),
+    })
+    .0
+    {
+        commands.spawn(pending.bundle());
     }
 }
 
@@ -276,32 +330,55 @@ fn dismiss_rename(trigger: On<UiEvent<FileRenameDismissRequest>>, mut commands: 
 
 fn request_references(
     trigger: On<UiEvent<FileReferencesRequest>>,
-    views: Query<EditReadOnly>,
-    manager: crate::lsp::manager::LspManager<'_, '_>,
+    views: Query<(
+        EditReadOnly,
+        Option<&LspSynced>,
+        Has<Dirty<LspChangeElapsed>>,
+    )>,
+    lookup: Lookup,
     mut commands: Commands,
 ) {
     let entity = trigger.event().page;
     let request = trigger.event().payload;
-    let Ok(edit) = views.get(entity) else {
+    let Ok((edit, synced, unsent)) = views.get(entity) else {
         return;
     };
     let (line, utf16_col, _, _) = edit.lsp_position_at_cell(request.line, request.col);
-    let request = manager.references(entity, &edit.core.buffer.path, line, utf16_col);
-    if let Some(request) = request {
+    if let Some(request) = BuiltLspRequest::from(LspRequestInput {
+        entity,
+        path: &edit.core.buffer.path,
+        content_version: edit.core.content_version(),
+        synced,
+        unsent,
+        lookup: &lookup,
+        method: "textDocument/references",
+        extra: serde_json::json!({
+            "position": { "line": line, "character": utf16_col },
+            "context": { "includeDeclaration": true },
+        }),
+        kind: ReqKind::References,
+        buffers: None,
+    })
+    .0
+    {
         commands.spawn(request.bundle());
     }
 }
 
 fn request_completion(
     trigger: On<UiEvent<FileCompletionRequest>>,
-    views: Query<EditReadOnly>,
+    views: Query<(
+        EditReadOnly,
+        Option<&LspSynced>,
+        Has<Dirty<LspChangeElapsed>>,
+    )>,
     vaults: Query<&vmux_contract::knowledge::LiveKnowledgeVault>,
+    lookup: Lookup,
     mut commands: Commands,
-    manager: crate::lsp::manager::LspManager<'_, '_>,
 ) {
     let entity = trigger.event().page;
     let request = trigger.event().payload;
-    let Ok(edit) = views.get(entity) else {
+    let Ok((edit, synced, unsent)) = views.get(entity) else {
         return;
     };
     if let Some(vault) = vaults.iter().next().filter(|vault| vault.loaded)
@@ -324,14 +401,23 @@ fn request_completion(
     }
     let (line, utf16_col, char_col, line_text) =
         edit.lsp_position_at_cell(request.line, request.col);
-    let request = manager.completion(
+    if let Some(request) = BuiltLspRequest::from(LspRequestInput {
         entity,
-        &edit.core.buffer.path,
-        line,
-        utf16_col,
-        EditReadOnlyItem::word_start_col(&line_text, char_col),
-    );
-    if let Some(request) = request {
+        path: &edit.core.buffer.path,
+        content_version: edit.core.content_version(),
+        synced,
+        unsent,
+        lookup: &lookup,
+        method: "textDocument/completion",
+        extra: serde_json::json!({ "position": { "line": line, "character": utf16_col } }),
+        kind: ReqKind::Completion {
+            line,
+            replace_from_col: EditReadOnlyItem::word_start_col(&line_text, char_col),
+        },
+        buffers: None,
+    })
+    .0
+    {
         commands.spawn(request.bundle());
     }
 }

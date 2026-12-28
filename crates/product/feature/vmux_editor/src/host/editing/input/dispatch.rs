@@ -17,8 +17,10 @@ use crate::host::language::{
     EditorCompletionRequest, EditorDefinitionRequest, EditorHoverRequest, EditorReferencesRequest,
     EditorRenameRequest,
 };
-use crate::host::navigation::CheckoutContext;
+use crate::host::navigation::{CheckoutPreview, CheckoutTab, ReadOnlyPreview};
 use crate::host::status::SharedFileViewMode;
+use vmux_contract::layout::tab::TabHierarchy;
+use vmux_git::RepoInfoCache;
 
 pub(super) struct DispatchPlugin;
 
@@ -51,21 +53,32 @@ fn decode_key(
         Option<&Editor>,
         Option<&EditorKeymap>,
         &mut crate::keymap::vim::VimKeymap,
+        Has<CheckoutPreview>,
     )>,
     modes: Query<&SharedFileViewMode>,
-    preview: CheckoutContext,
+    info: Query<&RepoInfoCache>,
+    hierarchy: TabHierarchy,
+    tabs: Query<CheckoutTab>,
     mut commands: Commands,
 ) {
     let entity = trigger.event_target();
     let input = trigger.event();
-    let Ok((core, cache, keymap, mut parser)) = documents.get_mut(entity) else {
+    let Ok((core, cache, keymap, mut parser, has_preview)) = documents.get_mut(entity) else {
         return;
     };
     if core.revision.identity != input.document {
         return;
     }
     let kind = keymap.map_or(KeymapKind::Vim, |keymap| keymap.0);
-    let read_only = preview.read_only(entity, &core.buffer.path);
+    let read_only = ReadOnlyPreview::from((
+        has_preview,
+        entity,
+        core.buffer.path.as_path(),
+        info.single().ok(),
+        &hierarchy,
+        &tabs,
+    ))
+    .0;
     let mut candidate = if read_only && kind == KeymapKind::Vim {
         Some(parser.clone())
     } else {

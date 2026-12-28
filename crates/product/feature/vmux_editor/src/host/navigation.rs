@@ -2,7 +2,11 @@ use std::path::{Path, PathBuf};
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_contract::event::RecordVisitRequest;
+use bevy_ecs::query::QueryData;
+use vmux_contract::event::{FileCheckoutState, RecordVisitRequest};
+use vmux_contract::layout::tab::{Tab, TabHierarchy, TabWorkspace, TabWorktree};
+use vmux_git::RepoInfoCache;
+use vmux_path::PathIdentity;
 
 mod checkout;
 mod goto;
@@ -18,46 +22,41 @@ impl Plugin for NavigationPlugin {
 }
 
 #[derive(Component, Clone, PartialEq)]
-pub(crate) struct CheckoutPreview(pub(crate) vmux_contract::event::FileCheckoutState);
+pub(crate) struct CheckoutPreview(pub(crate) FileCheckoutState);
 
-#[derive(bevy_ecs::system::SystemParam)]
-pub(crate) struct CheckoutContext<'w, 's> {
-    info: Query<'w, 's, &'static vmux_git::RepoInfoCache>,
-    hierarchy: vmux_contract::layout::tab::TabHierarchy<'w, 's>,
-    tabs: Query<
-        'w,
-        's,
-        (
-            Ref<'static, vmux_contract::layout::tab::Tab>,
-            Option<&'static vmux_contract::layout::tab::TabWorktree>,
-            Option<&'static vmux_contract::layout::tab::TabWorkspace>,
-        ),
-    >,
-    previews: Query<'w, 's, (), With<CheckoutPreview>>,
+#[derive(QueryData)]
+pub(crate) struct CheckoutTab {
+    pub(crate) tab: Ref<'static, Tab>,
+    pub(crate) worktree: Option<&'static TabWorktree>,
+    pub(crate) workspace: Option<&'static TabWorkspace>,
 }
 
-impl CheckoutContext<'_, '_> {
-    pub(crate) fn read_only(&self, entity: Entity, path: &Path) -> bool {
-        self.previews.contains(entity) || self.preview(entity, path).is_some()
-    }
-    pub(crate) fn preview(
-        &self,
-        entity: Entity,
-        path: &Path,
-    ) -> Option<vmux_contract::event::FileCheckoutState> {
-        let tab = self.hierarchy.entity(entity)?;
-        let (tab, worktree, workspace) = self.tabs.get(tab).ok()?;
-        let cwd = PathBuf::from(tab.startup_dir.as_ref()?);
-        let repository = worktree
+#[derive(Clone, Copy)]
+pub(crate) struct CheckoutPreviewInput<'a> {
+    pub(crate) info: Option<&'a RepoInfoCache>,
+    pub(crate) tab: &'a Tab,
+    pub(crate) worktree: Option<&'a TabWorktree>,
+    pub(crate) workspace: Option<&'a TabWorkspace>,
+    pub(crate) path: &'a Path,
+}
+
+impl From<CheckoutPreviewInput<'_>> for Option<FileCheckoutState> {
+    fn from(input: CheckoutPreviewInput<'_>) -> Self {
+        let startup_dir = input.tab.startup_dir.as_ref()?;
+        let cwd = PathBuf::from(startup_dir);
+        let repository = input
+            .worktree
             .map(|worktree| PathBuf::from(&worktree.repo_root))
-            .or_else(|| workspace.map(|workspace| PathBuf::from(&workspace.project_dir)))?;
-        let cwd = vmux_path::PathIdentity::resolve(&cwd);
-        let repository = vmux_path::PathIdentity::resolve(&repository);
-        let file = vmux_path::PathIdentity::resolve(path);
-        let known_project = self
+            .or_else(|| {
+                input
+                    .workspace
+                    .map(|workspace| PathBuf::from(&workspace.project_dir))
+            })?;
+        let cwd = PathIdentity::resolve(&cwd);
+        let repository = PathIdentity::resolve(&repository);
+        let file = PathIdentity::resolve(input.path);
+        let known_project = input
             .info
-            .single()
-            .ok()
             .and_then(|info| info.store.cached_main_worktree_root(file.as_path()));
         if !file.as_path().starts_with(repository.as_path())
             && known_project.as_deref() != Some(repository.as_path())
@@ -75,35 +74,77 @@ impl CheckoutContext<'_, '_> {
         if checkout == current {
             return None;
         }
-        Some(vmux_contract::event::FileCheckoutState {
-            path: path.to_string_lossy().into_owned(),
+        Some(FileCheckoutState {
+            path: input.path.to_string_lossy().into_owned(),
             repository: repository.as_path().to_string_lossy().into_owned(),
             checkout: checkout.to_string_lossy().into_owned(),
             read_only: true,
         })
     }
+}
 
-    fn is_current(&self, entity: Entity, checkout: &Path) -> bool {
-        let Some(cwd) = self.hierarchy.startup_dir(entity) else {
-            return false;
+#[derive(Clone, Copy)]
+pub(crate) struct ReadOnlyPreview(pub(crate) bool);
+
+impl<'a>
+    From<(
+        bool,
+        Entity,
+        &'a Path,
+        Option<&'a RepoInfoCache>,
+        &'a TabHierarchy<'_, '_>,
+        &'a Query<'_, '_, CheckoutTab>,
+    )> for ReadOnlyPreview
+{
+    fn from(
+        (has_preview, entity, path, info, hierarchy, tabs): (
+            bool,
+            Entity,
+            &'a Path,
+            Option<&'a RepoInfoCache>,
+            &'a TabHierarchy<'_, '_>,
+            &'a Query<'_, '_, CheckoutTab>,
+        ),
+    ) -> Self {
+        if has_preview {
+            return Self(true);
+        }
+        let Some(tab) = hierarchy.entity(entity).and_then(|tab| tabs.get(tab).ok()) else {
+            return Self(false);
         };
-        let cwd = vmux_path::PathIdentity::resolve(Path::new(&cwd));
-        let checkout = vmux_path::PathIdentity::resolve(checkout);
-        cwd.as_path()
-            .ancestors()
-            .find(|path| path.join(".git").exists())
-            == Some(checkout.as_path())
-    }
-
-    fn changed(&self, entity: Entity) -> bool {
-        self.hierarchy
-            .entity(entity)
-            .and_then(|tab| self.tabs.get(tab).ok())
-            .is_some_and(|(tab, _, _)| tab.is_changed())
+        Self(
+            Option::<FileCheckoutState>::from(CheckoutPreviewInput {
+                info,
+                tab: &tab.tab,
+                worktree: tab.worktree,
+                workspace: tab.workspace,
+                path,
+            })
+            .is_some(),
+        )
     }
 }
 
-#[derive(Component)]
+#[derive(Clone, Copy)]
+pub(super) struct IsCurrentCheckout(pub(super) bool);
+
+impl<'a> From<(Option<&'a str>, &'a Path)> for IsCurrentCheckout {
+    fn from((startup_dir, checkout): (Option<&'a str>, &'a Path)) -> Self {
+        let Some(cwd) = startup_dir else {
+            return Self(false);
+        };
+        let cwd = PathIdentity::resolve(Path::new(cwd));
+        let checkout = PathIdentity::resolve(checkout);
+        Self(
+            cwd.as_path()
+                .ancestors()
+                .find(|path| path.join(".git").exists())
+                == Some(checkout.as_path()),
+        )
+    }
+}
+
+#[derive(Component, Clone, Copy)]
 #[component(storage = "SparseSet")]
 pub(super) struct PendingGoto {
     line: u32,

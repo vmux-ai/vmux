@@ -3,6 +3,7 @@ use std::path::Path;
 use vmux_cef::prelude::Browsers;
 
 use super::*;
+use crate::FileView;
 use crate::edit::EditMode;
 use crate::edit::highlight_cache::HighlightCache;
 use crate::host::editing::ClipboardHandle;

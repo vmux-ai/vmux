@@ -1,10 +1,14 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use std::path::Path;
-use vmux_contract::event::FileCheckoutPreviewRequest;
+use vmux_contract::FileUiStateWrite;
+use vmux_contract::event::{FileCheckoutPreviewRequest, FileCheckoutState};
+use vmux_contract::layout::tab::TabHierarchy;
 use vmux_ecs::UiEvent;
+use vmux_git::RepoInfoCache;
+use vmux_path::PathIdentity;
 
-use super::{CheckoutContext, CheckoutPreview};
+use super::{CheckoutPreview, CheckoutPreviewInput, CheckoutTab, IsCurrentCheckout};
 use crate::host::editor::{FileNavigateRequest, FileView};
 
 pub(super) struct CheckoutPlugin;
@@ -17,23 +21,40 @@ impl Plugin for CheckoutPlugin {
 
 fn refresh(
     views: Populated<(Entity, Ref<FileView>, Option<&CheckoutPreview>)>,
-    context: CheckoutContext,
+    info: Query<&RepoInfoCache>,
+    hierarchy: TabHierarchy,
+    tabs: Query<CheckoutTab>,
     mut commands: Commands,
 ) {
     for (entity, view, previous) in &views {
-        if !view.is_changed() && !context.changed(entity) {
+        let tab = hierarchy.entity(entity).and_then(|tab| tabs.get(tab).ok());
+        let tab_changed = tab.as_ref().is_some_and(|tab| tab.tab.is_changed());
+        if !view.is_changed() && !tab_changed {
             continue;
         }
+        let startup_dir = hierarchy.startup_dir(entity);
         let retained = previous.filter(|preview| {
             view.path.starts_with(&preview.0.checkout)
-                && !context.is_current(entity, Path::new(&preview.0.checkout))
+                && !IsCurrentCheckout::from((
+                    startup_dir.as_deref(),
+                    Path::new(&preview.0.checkout),
+                ))
+                .0
         });
         let next = if let Some(preview) = retained {
             let mut state = preview.0.clone();
             state.path = view.path.to_string_lossy().into_owned();
             Some(state)
         } else {
-            context.preview(entity, &view.path)
+            tab.and_then(|tab| {
+                Option::<FileCheckoutState>::from(CheckoutPreviewInput {
+                    info: info.single().ok(),
+                    tab: &tab.tab,
+                    worktree: tab.worktree,
+                    workspace: tab.workspace,
+                    path: view.path.as_path(),
+                })
+            })
         };
         if previous.map(|preview| &preview.0) == next.as_ref() {
             continue;
@@ -43,13 +64,13 @@ fn refresh(
                 commands
                     .entity(entity)
                     .insert(CheckoutPreview(state.clone()));
-                commands.trigger(vmux_contract::FileUiStateWrite::from_event(entity, &state));
+                commands.trigger(FileUiStateWrite::from_event(entity, &state));
             }
             None => {
                 commands.entity(entity).remove::<CheckoutPreview>();
-                commands.trigger(vmux_contract::FileUiStateWrite::from_event(
+                commands.trigger(FileUiStateWrite::from_event(
                     entity,
-                    &vmux_contract::event::FileCheckoutState {
+                    &FileCheckoutState {
                         path: view.path.to_string_lossy().into_owned(),
                         ..Default::default()
                     },
@@ -61,18 +82,19 @@ fn refresh(
 
 fn preview(
     input: On<UiEvent<FileCheckoutPreviewRequest>>,
-    context: CheckoutContext,
+    hierarchy: TabHierarchy,
     mut commands: Commands,
 ) {
     let entity = input.event().page;
     let request = &input.event().payload;
-    let path = vmux_path::PathIdentity::resolve(Path::new(&request.path));
-    let checkout = vmux_path::PathIdentity::resolve(Path::new(&request.checkout));
+    let path = PathIdentity::resolve(Path::new(&request.path));
+    let checkout = PathIdentity::resolve(Path::new(&request.checkout));
     if !path.as_path().starts_with(checkout.as_path()) {
         return;
     }
-    if !context.is_current(entity, checkout.as_path()) {
-        let state = vmux_contract::event::FileCheckoutState {
+    let startup_dir = hierarchy.startup_dir(entity);
+    if !IsCurrentCheckout::from((startup_dir.as_deref(), checkout.as_path())).0 {
+        let state = FileCheckoutState {
             path: path.as_path().to_string_lossy().into_owned(),
             repository: request.repository.clone(),
             checkout: checkout.as_path().to_string_lossy().into_owned(),
@@ -81,7 +103,7 @@ fn preview(
         commands
             .entity(entity)
             .insert(CheckoutPreview(state.clone()));
-        commands.trigger(vmux_contract::FileUiStateWrite::from_event(entity, &state));
+        commands.trigger(FileUiStateWrite::from_event(entity, &state));
     }
     commands.trigger(FileNavigateRequest::new(
         entity,

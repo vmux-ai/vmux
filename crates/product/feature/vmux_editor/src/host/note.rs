@@ -2,6 +2,7 @@ use crate::event::DocumentPropertyInput;
 use crate::host::editor::EditReadOnly;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
+use vmux_ecs::page::PageReady;
 use vmux_ecs::{UiEvent, UiIpcEventPlugin};
 
 use bevy_app::prelude::*;
@@ -67,14 +68,17 @@ struct NotePresentation {
     drafts: BTreeMap<String, FilePropertyDraftState>,
 }
 
-type ReadyNote = (
-    Without<NoteSent>,
-    With<vmux_ecs::page::PageReady>,
-    With<FileInitialMetaSent>,
-);
-
 fn send(
-    pending: Populated<Entity, (ReadyNote, With<FileView>, With<Editor>)>,
+    pending: Populated<
+        Entity,
+        (
+            Without<NoteSent>,
+            With<PageReady>,
+            With<FileInitialMetaSent>,
+            With<FileView>,
+            With<Editor>,
+        ),
+    >,
     mut commands: Commands,
 ) {
     for entity in &pending {
@@ -119,7 +123,7 @@ fn render(
             Option<&NoteEditing>,
             Option<&NotePresentation>,
         ),
-        With<vmux_ecs::page::PageReady>,
+        With<PageReady>,
     >,
     browsers: NonSend<Browsers>,
     mut commands: Commands,
@@ -185,7 +189,7 @@ fn render(
 fn emit_resolved(
     trigger: On<vmux_contract::knowledge::NoteGraphResolved>,
     pending: Query<&PendingNoteEmit>,
-    notes: Query<(&FileView, EditReadOnly), With<vmux_ecs::page::PageReady>>,
+    notes: Query<(&FileView, EditReadOnly), With<PageReady>>,
     browsers: NonSend<Browsers>,
     mut commands: Commands,
 ) {

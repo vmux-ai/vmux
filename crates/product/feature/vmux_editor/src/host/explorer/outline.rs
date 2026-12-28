@@ -6,6 +6,7 @@ use bevy_ecs::prelude::{Changed, Commands};
 use vmux_cef::prelude::Browsers;
 use vmux_contract::event::{OutlineEvent, OutlineRow};
 use vmux_ecs::Dirty;
+use vmux_ecs::page::PageReady;
 
 use crate::host::editor::FileView;
 use crate::host::file_lifecycle::EditorFileLoadedSet;
@@ -113,14 +114,15 @@ impl From<OutlineRows> for Vec<OutlineRow> {
     }
 }
 
-type DirtyOutline = (
-    With<Dirty<OutlineRows>>,
-    With<vmux_ecs::page::PageReady>,
-    With<FileInitialMetaSent>,
-);
-
 fn emit_markdown(
-    query: Populated<(Entity, EditReadOnly, &FileView), DirtyOutline>,
+    query: Populated<
+        (Entity, EditReadOnly, &FileView),
+        (
+            With<Dirty<OutlineRows>>,
+            With<PageReady>,
+            With<FileInitialMetaSent>,
+        ),
+    >,
     browsers: Option<NonSend<Browsers>>,
     mut commands: Commands,
 ) {

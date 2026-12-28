@@ -1,15 +1,18 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_cef::prelude::Browsers;
+use vmux_ecs::Dirty;
+use vmux_lsp::Lookup;
 
 use super::{
     EditorCodeActionRequest, EditorCompletionRequest, EditorDeclarationRequest,
     EditorDefinitionRequest, EditorFormatDocumentRequest, EditorFormatSelectionRequest,
     EditorHoverRequest, EditorImplementationRequest, EditorReferencesRequest, EditorRenameRequest,
-    EditorTypeDefinitionRequest, FileRenamePrompt, WikiCompletionRequest,
+    EditorTypeDefinitionRequest, FileRenamePrompt, LspChangeElapsed, WikiCompletionRequest,
 };
 use crate::host::editor::{EditReadOnly, EditReadOnlyItem};
 use crate::host::markdown::ParsedNote;
+use crate::lsp::manager::{BuiltLspRequest, LspLine, LspRequestInput, LspSynced, ReqKind};
 
 pub(super) struct QueriesPlugin;
 
@@ -33,57 +36,105 @@ impl Plugin for QueriesPlugin {
 
 fn hover(
     trigger: On<EditorHoverRequest>,
-    views: Query<EditReadOnly>,
-    manager: crate::lsp::manager::LspManager<'_, '_>,
+    views: Query<(
+        EditReadOnly,
+        Option<&LspSynced>,
+        Has<Dirty<LspChangeElapsed>>,
+    )>,
+    lookup: Lookup,
     mut commands: Commands,
 ) {
     let entity = trigger.event_target();
-    let Ok(edit) = views.get(entity) else {
+    let Ok((edit, synced, unsent)) = views.get(entity) else {
         return;
     };
     let (line, utf16_col, char_col, _) = edit.caret_lsp_position();
-    let request = manager.hover(
+    if let Some(request) = BuiltLspRequest::from(LspRequestInput {
         entity,
-        &edit.core.buffer.path,
-        line,
-        utf16_col,
-        char_col as u32,
-    );
-    if let Some(request) = request {
+        path: &edit.core.buffer.path,
+        content_version: edit.core.content_version(),
+        synced,
+        unsent,
+        lookup: &lookup,
+        method: "textDocument/hover",
+        extra: serde_json::json!({ "position": { "line": line, "character": utf16_col } }),
+        kind: ReqKind::Hover {
+            line,
+            col: char_col as u32,
+        },
+        buffers: None,
+    })
+    .0
+    {
         commands.spawn(request.bundle());
     }
 }
 
 fn definition(
     trigger: On<EditorDefinitionRequest>,
-    views: Query<EditReadOnly>,
-    manager: crate::lsp::manager::LspManager<'_, '_>,
+    views: Query<(
+        EditReadOnly,
+        Option<&LspSynced>,
+        Has<Dirty<LspChangeElapsed>>,
+    )>,
+    lookup: Lookup,
     mut commands: Commands,
 ) {
     let entity = trigger.event_target();
-    let Ok(edit) = views.get(entity) else {
+    let Ok((edit, synced, unsent)) = views.get(entity) else {
         return;
     };
     let (line, utf16_col, _, _) = edit.caret_lsp_position();
-    let request = manager.definition(entity, &edit.core.buffer.path, line, utf16_col);
-    if let Some(request) = request {
+    if let Some(request) = BuiltLspRequest::from(LspRequestInput {
+        entity,
+        path: &edit.core.buffer.path,
+        content_version: edit.core.content_version(),
+        synced,
+        unsent,
+        lookup: &lookup,
+        method: "textDocument/definition",
+        extra: serde_json::json!({ "position": { "line": line, "character": utf16_col } }),
+        kind: ReqKind::Definition,
+        buffers: None,
+    })
+    .0
+    {
         commands.spawn(request.bundle());
     }
 }
 
 fn references(
     trigger: On<EditorReferencesRequest>,
-    views: Query<EditReadOnly>,
-    manager: crate::lsp::manager::LspManager<'_, '_>,
+    views: Query<(
+        EditReadOnly,
+        Option<&LspSynced>,
+        Has<Dirty<LspChangeElapsed>>,
+    )>,
+    lookup: Lookup,
     mut commands: Commands,
 ) {
     let entity = trigger.event_target();
-    let Ok(edit) = views.get(entity) else {
+    let Ok((edit, synced, unsent)) = views.get(entity) else {
         return;
     };
     let (line, utf16_col, _, _) = edit.caret_lsp_position();
-    let request = manager.references(entity, &edit.core.buffer.path, line, utf16_col);
-    if let Some(request) = request {
+    if let Some(request) = BuiltLspRequest::from(LspRequestInput {
+        entity,
+        path: &edit.core.buffer.path,
+        content_version: edit.core.content_version(),
+        synced,
+        unsent,
+        lookup: &lookup,
+        method: "textDocument/references",
+        extra: serde_json::json!({
+            "position": { "line": line, "character": utf16_col },
+            "context": { "includeDeclaration": true },
+        }),
+        kind: ReqKind::References,
+        buffers: None,
+    })
+    .0
+    {
         commands.spawn(request.bundle());
     }
 }
@@ -122,105 +173,225 @@ fn rename(
 
 fn completion(
     trigger: On<EditorCompletionRequest>,
-    views: Query<EditReadOnly>,
-    manager: crate::lsp::manager::LspManager<'_, '_>,
+    views: Query<(
+        EditReadOnly,
+        Option<&LspSynced>,
+        Has<Dirty<LspChangeElapsed>>,
+    )>,
+    lookup: Lookup,
     mut commands: Commands,
 ) {
     let entity = trigger.event_target();
-    let Ok(edit) = views.get(entity) else {
+    let Ok((edit, synced, unsent)) = views.get(entity) else {
         return;
     };
     let (line, utf16_col, char_col, line_text) = edit.caret_lsp_position();
-    let request = manager.completion(
+    if let Some(request) = BuiltLspRequest::from(LspRequestInput {
         entity,
-        &edit.core.buffer.path,
-        line,
-        utf16_col,
-        EditReadOnlyItem::word_start_col(&line_text, char_col),
-    );
-    if let Some(request) = request {
+        path: &edit.core.buffer.path,
+        content_version: edit.core.content_version(),
+        synced,
+        unsent,
+        lookup: &lookup,
+        method: "textDocument/completion",
+        extra: serde_json::json!({ "position": { "line": line, "character": utf16_col } }),
+        kind: ReqKind::Completion {
+            line,
+            replace_from_col: EditReadOnlyItem::word_start_col(&line_text, char_col),
+        },
+        buffers: None,
+    })
+    .0
+    {
         commands.spawn(request.bundle());
     }
 }
 
 fn declaration(
     trigger: On<EditorDeclarationRequest>,
-    views: Query<EditReadOnly>,
-    manager: crate::lsp::manager::LspManager<'_, '_>,
+    views: Query<(
+        EditReadOnly,
+        Option<&LspSynced>,
+        Has<Dirty<LspChangeElapsed>>,
+    )>,
+    lookup: Lookup,
     mut commands: Commands,
 ) {
     let entity = trigger.event_target();
-    let Ok(edit) = views.get(entity) else {
+    let Ok((edit, synced, unsent)) = views.get(entity) else {
         return;
     };
     let (line, utf16_col, _, _) = edit.caret_lsp_position();
-    let request = manager.declaration(entity, &edit.core.buffer.path, line, utf16_col);
-    if let Some(request) = request {
+    if let Some(request) = BuiltLspRequest::from(LspRequestInput {
+        entity,
+        path: &edit.core.buffer.path,
+        content_version: edit.core.content_version(),
+        synced,
+        unsent,
+        lookup: &lookup,
+        method: "textDocument/declaration",
+        extra: serde_json::json!({ "position": { "line": line, "character": utf16_col } }),
+        kind: ReqKind::Definition,
+        buffers: None,
+    })
+    .0
+    {
         commands.spawn(request.bundle());
     }
 }
 
 fn type_definition(
     trigger: On<EditorTypeDefinitionRequest>,
-    views: Query<EditReadOnly>,
-    manager: crate::lsp::manager::LspManager<'_, '_>,
+    views: Query<(
+        EditReadOnly,
+        Option<&LspSynced>,
+        Has<Dirty<LspChangeElapsed>>,
+    )>,
+    lookup: Lookup,
     mut commands: Commands,
 ) {
     let entity = trigger.event_target();
-    let Ok(edit) = views.get(entity) else {
+    let Ok((edit, synced, unsent)) = views.get(entity) else {
         return;
     };
     let (line, utf16_col, _, _) = edit.caret_lsp_position();
-    let request = manager.type_definition(entity, &edit.core.buffer.path, line, utf16_col);
-    if let Some(request) = request {
+    if let Some(request) = BuiltLspRequest::from(LspRequestInput {
+        entity,
+        path: &edit.core.buffer.path,
+        content_version: edit.core.content_version(),
+        synced,
+        unsent,
+        lookup: &lookup,
+        method: "textDocument/typeDefinition",
+        extra: serde_json::json!({ "position": { "line": line, "character": utf16_col } }),
+        kind: ReqKind::Definition,
+        buffers: None,
+    })
+    .0
+    {
         commands.spawn(request.bundle());
     }
 }
 
 fn implementation(
     trigger: On<EditorImplementationRequest>,
-    views: Query<EditReadOnly>,
-    manager: crate::lsp::manager::LspManager<'_, '_>,
+    views: Query<(
+        EditReadOnly,
+        Option<&LspSynced>,
+        Has<Dirty<LspChangeElapsed>>,
+    )>,
+    lookup: Lookup,
     mut commands: Commands,
 ) {
     let entity = trigger.event_target();
-    let Ok(edit) = views.get(entity) else {
+    let Ok((edit, synced, unsent)) = views.get(entity) else {
         return;
     };
     let (line, utf16_col, _, _) = edit.caret_lsp_position();
-    let request = manager.implementation(entity, &edit.core.buffer.path, line, utf16_col);
-    if let Some(request) = request {
+    if let Some(request) = BuiltLspRequest::from(LspRequestInput {
+        entity,
+        path: &edit.core.buffer.path,
+        content_version: edit.core.content_version(),
+        synced,
+        unsent,
+        lookup: &lookup,
+        method: "textDocument/implementation",
+        extra: serde_json::json!({ "position": { "line": line, "character": utf16_col } }),
+        kind: ReqKind::Definition,
+        buffers: None,
+    })
+    .0
+    {
         commands.spawn(request.bundle());
     }
 }
 
 fn format_document(
     trigger: On<EditorFormatDocumentRequest>,
-    views: Query<EditReadOnly>,
-    manager: crate::lsp::manager::LspManager<'_, '_>,
+    views: Query<(
+        EditReadOnly,
+        Option<&LspSynced>,
+        Has<Dirty<LspChangeElapsed>>,
+    )>,
+    lookup: Lookup,
     mut commands: Commands,
 ) {
     let entity = trigger.event_target();
-    let Ok(edit) = views.get(entity) else {
+    let Ok((edit, synced, unsent)) = views.get(entity) else {
         return;
     };
-    if let Some(request) = manager.format_document(entity, &edit.core.buffer.path) {
+    let Some(root) = lookup
+        .key_for(entity, &edit.core.buffer.path)
+        .map(|key| key.root.clone())
+    else {
+        return;
+    };
+    if let Some(request) = BuiltLspRequest::from(LspRequestInput {
+        entity,
+        path: &edit.core.buffer.path,
+        content_version: edit.core.content_version(),
+        synced,
+        unsent,
+        lookup: &lookup,
+        method: "textDocument/formatting",
+        extra: serde_json::json!({ "options": { "tabSize": 4, "insertSpaces": true } }),
+        kind: ReqKind::Formatting {
+            path: edit.core.buffer.path.clone(),
+            root,
+        },
+        buffers: None,
+    })
+    .0
+    {
         commands.spawn(request.bundle());
     }
 }
 
 fn format_selection(
     trigger: On<EditorFormatSelectionRequest>,
-    views: Query<EditReadOnly>,
-    manager: crate::lsp::manager::LspManager<'_, '_>,
+    views: Query<(
+        EditReadOnly,
+        Option<&LspSynced>,
+        Has<Dirty<LspChangeElapsed>>,
+    )>,
+    lookup: Lookup,
     mut commands: Commands,
 ) {
     let entity = trigger.event_target();
-    let Ok(edit) = views.get(entity) else {
+    let Ok((edit, synced, unsent)) = views.get(entity) else {
+        return;
+    };
+    let Some(root) = lookup
+        .key_for(entity, &edit.core.buffer.path)
+        .map(|key| key.root.clone())
+    else {
         return;
     };
     let (from, to) = edit.core.selected_lines();
-    if let Some(request) = manager.format_range(entity, &edit.core.buffer.path, from, to) {
+    let end_col = LspLine::from_rope(&edit.core.buffer.rope, to).utf16_col(u32::MAX);
+    if let Some(request) = BuiltLspRequest::from(LspRequestInput {
+        entity,
+        path: &edit.core.buffer.path,
+        content_version: edit.core.content_version(),
+        synced,
+        unsent,
+        lookup: &lookup,
+        method: "textDocument/rangeFormatting",
+        extra: serde_json::json!({
+            "options": { "tabSize": 4, "insertSpaces": true },
+            "range": {
+                "start": { "line": from, "character": 0 },
+                "end": { "line": to, "character": end_col },
+            },
+        }),
+        kind: ReqKind::Formatting {
+            path: edit.core.buffer.path.clone(),
+            root,
+        },
+        buffers: None,
+    })
+    .0
+    {
         commands.spawn(request.bundle());
     }
 }

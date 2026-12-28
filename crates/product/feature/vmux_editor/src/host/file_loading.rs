@@ -1,18 +1,18 @@
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::path::{Path, PathBuf};
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use bevy_ecs::query::QueryData;
-use vmux_contract::event::FileEncoding;
 use vmux_ecs::{JobWake, OperationBundle, OperationState, OperationTarget};
 use vmux_job::{BlockingTaskFailed, BlockingTaskRunning, JobSet};
 
 use super::edit::highlight_cache::HighlightCache;
 use super::editor::{Editor, EditorBundle, FileDocumentRevision, FileView};
 use super::explorer::OutlineRows;
+pub(super) use super::file_jobs::FileLoadTask;
 use super::file_jobs::{
-    Bytes, BytesOutcome, Directory, DirectoryOutcome, FileJobsPlugin, Inspect, InspectOutcome,
+    ActiveLoad, Bytes, BytesOutcome, Directory, DirectoryOutcome, Encoding, Failed, FileJobsPlugin,
+    Heavy, Inspect, InspectOutcome, Load, LoadOperation, LoadView, Metadata, Missing, OutcomeRow,
+    ReadText, Source, Text,
 };
 use super::file_lifecycle::{
     EditorFileLoadedSet, FileBuffer, FileChangesSet, FileDir, ForcedEncoding, LoadFailure,
@@ -24,7 +24,7 @@ use super::keymap::{EditorKeymap, KeymapConfig};
 use super::markdown::ParsedNote;
 use super::media::FileMedia;
 use super::note::NoteSent;
-use super::parked_edits::Buffers;
+use super::parked_edits::{Parked, ParkedBuffer, RestoreParkedBuffer, SelectedParkedBuffer};
 use crate::encoding::DecodedText;
 use crate::rope::LineCount;
 
@@ -52,11 +52,6 @@ impl Plugin for FileLoadingPlugin {
     }
 }
 
-#[derive(Component)]
-pub(super) struct FileLoadTask {
-    operation: Entity,
-}
-
 #[cfg(test)]
 impl FileLoadTask {
     pub(super) fn settle(app: &mut App, entity: Entity) {
@@ -81,76 +76,14 @@ impl FileLoadTask {
     }
 }
 
-#[derive(Component)]
-struct Load;
-
-#[derive(Component)]
-struct Source(PathBuf);
-
-#[derive(Component)]
-struct Encoding(FileEncoding);
-
-#[derive(Component)]
-struct Heavy;
-
-#[derive(Component)]
-struct Metadata(Result<std::fs::Metadata, String>);
-
-#[derive(Component)]
-struct Missing;
-
-#[derive(Component)]
-struct ReadText;
-
-#[derive(Component)]
-struct Text(DecodedText);
-
-#[derive(Message)]
-struct Failed(Entity, LoadFailure, String, bool);
-
-type LoadOperationRow = (
-    &'static Source,
-    &'static OperationTarget,
-    Option<&'static Encoding>,
-    &'static OperationState,
-);
-type LoadViewRow = (&'static FileView, &'static FileLoadTask);
-
-struct ActiveLoad<'a>(Option<(Entity, &'a Path, Option<FileEncoding>)>);
-
-impl<'a>
-    From<(
-        Entity,
-        &'a Query<'_, '_, LoadOperationRow, With<Load>>,
-        &'a Query<'_, '_, LoadViewRow>,
-    )> for ActiveLoad<'a>
-{
-    fn from(
-        (operation, operations, views): (
-            Entity,
-            &'a Query<'_, '_, LoadOperationRow, With<Load>>,
-            &'a Query<'_, '_, LoadViewRow>,
-        ),
-    ) -> Self {
-        let Ok((source, target, encoding, state)) = operations.get(operation) else {
-            return Self(None);
-        };
-        if !matches!(state, OperationState::Pending | OperationState::Running) {
-            return Self(None);
-        }
-        let Ok((view, pending)) = views.get(target.entity()) else {
-            return Self(None);
-        };
-        if pending.operation != operation || view.path != source.0 {
-            return Self(None);
-        }
-        Self(Some((target.entity(), &source.0, encoding.map(|e| e.0))))
-    }
-}
-
 fn accept(
     files: Populated<
-        (Entity, &FileView, Option<&ForcedEncoding>),
+        (
+            Entity,
+            &FileView,
+            Option<&ForcedEncoding>,
+            Option<&Children>,
+        ),
         (
             Without<FileBuffer>,
             Without<FileDir>,
@@ -160,23 +93,36 @@ fn accept(
         ),
     >,
     settings: Query<&crate::EditorSettings>,
-    mut buffers: Buffers,
+    parked: Query<ParkedBuffer, With<Parked>>,
     mut commands: Commands,
 ) {
     let keymap = KeymapConfig::resolve(settings.iter().next());
-    for (entity, file, forced) in &files {
+    for (entity, file, forced, children) in &files {
         let encoding =
             forced.and_then(|encoding| (encoding.path == file.path).then_some(encoding.encoding));
         let path = &file.path;
-        if encoding.is_none() && buffers.resume(entity, path, keymap.keymap()) {
-            commands.entity(entity).remove::<MissingFileView>();
-            if ParsedNote::supports(path) {
-                commands
-                    .entity(entity)
-                    .remove::<NoteSent>()
-                    .insert(vmux_ecs::Dirty::<OutlineRows>::new());
+        if encoding.is_none() {
+            match SelectedParkedBuffer::from((children, path.as_path(), &parked)).0 {
+                Ok(Some(parked_entity)) => {
+                    commands.queue(RestoreParkedBuffer {
+                        owner: entity,
+                        entity: parked_entity,
+                        keymap: keymap.keymap(),
+                    });
+                    commands.entity(entity).remove::<MissingFileView>();
+                    if ParsedNote::supports(path) {
+                        commands
+                            .entity(entity)
+                            .remove::<NoteSent>()
+                            .insert(vmux_ecs::Dirty::<OutlineRows>::new());
+                    }
+                    continue;
+                }
+                Err(stale) => {
+                    commands.entity(stale).despawn();
+                }
+                Ok(None) => {}
             }
-            continue;
         }
         let operation = commands
             .spawn((
@@ -251,20 +197,16 @@ fn cancel(
     }
 }
 
-#[derive(QueryData)]
-struct OutcomeRow<O: Component> {
-    job: Entity,
-    outcome: Option<&'static O>,
-    failed: Option<&'static BlockingTaskFailed<O>>,
-    parent: &'static ChildOf,
-}
-
-type OutcomeFilter<O> = Or<(With<O>, With<BlockingTaskFailed<O>>)>;
-
 fn inspected(
-    jobs: Populated<OutcomeRow<InspectOutcome>, OutcomeFilter<InspectOutcome>>,
-    operations: Query<LoadOperationRow, With<Load>>,
-    views: Query<LoadViewRow>,
+    jobs: Populated<
+        OutcomeRow<InspectOutcome>,
+        Or<(
+            With<InspectOutcome>,
+            With<BlockingTaskFailed<InspectOutcome>>,
+        )>,
+    >,
+    operations: Query<LoadOperation, With<Load>>,
+    views: Query<LoadView>,
     mut commands: Commands,
 ) {
     for row in &jobs {
@@ -288,8 +230,8 @@ fn inspected(
 
 fn classify(
     inspected: Populated<(Entity, &Metadata), Without<ReadText>>,
-    operations: Query<LoadOperationRow, With<Load>>,
-    views: Query<LoadViewRow>,
+    operations: Query<LoadOperation, With<Load>>,
+    views: Query<LoadView>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -329,8 +271,8 @@ fn classify(
 
 fn prepare(
     inspected: Populated<(Entity, &Metadata, Has<Missing>), With<ReadText>>,
-    operations: Query<LoadOperationRow, With<Load>>,
-    views: Query<LoadViewRow>,
+    operations: Query<LoadOperation, With<Load>>,
+    views: Query<LoadView>,
     wake: Option<Res<JobWake>>,
     mut failures: MessageWriter<Failed>,
     mut commands: Commands,
@@ -380,9 +322,15 @@ fn prepare(
 }
 
 fn listed(
-    jobs: Populated<OutcomeRow<DirectoryOutcome>, OutcomeFilter<DirectoryOutcome>>,
-    operations: Query<LoadOperationRow, With<Load>>,
-    views: Query<LoadViewRow>,
+    jobs: Populated<
+        OutcomeRow<DirectoryOutcome>,
+        Or<(
+            With<DirectoryOutcome>,
+            With<BlockingTaskFailed<DirectoryOutcome>>,
+        )>,
+    >,
+    operations: Query<LoadOperation, With<Load>>,
+    views: Query<LoadView>,
     mut failures: MessageWriter<Failed>,
     mut commands: Commands,
 ) {
@@ -421,9 +369,12 @@ fn listed(
 }
 
 fn read(
-    jobs: Populated<OutcomeRow<BytesOutcome>, OutcomeFilter<BytesOutcome>>,
-    operations: Query<LoadOperationRow, With<Load>>,
-    views: Query<LoadViewRow>,
+    jobs: Populated<
+        OutcomeRow<BytesOutcome>,
+        Or<(With<BytesOutcome>, With<BlockingTaskFailed<BytesOutcome>>)>,
+    >,
+    operations: Query<LoadOperation, With<Load>>,
+    views: Query<LoadView>,
     mut failures: MessageWriter<Failed>,
     mut commands: Commands,
 ) {
@@ -464,8 +415,8 @@ fn read(
 
 fn loaded(
     texts: Populated<(Entity, &Text, Has<Heavy>)>,
-    operations: Query<LoadOperationRow, With<Load>>,
-    views: Query<LoadViewRow>,
+    operations: Query<LoadOperation, With<Load>>,
+    views: Query<LoadView>,
     settings: Query<&crate::EditorSettings>,
     schemes: Query<&HighlightScheme>,
     mut revisions: Query<&mut FileDocumentRevision>,
@@ -522,8 +473,8 @@ fn loaded(
 
 fn failed(
     mut failures: PopulatedMessageReader<Failed>,
-    operations: Query<LoadOperationRow, With<Load>>,
-    views: Query<LoadViewRow>,
+    operations: Query<LoadOperation, With<Load>>,
+    views: Query<LoadView>,
     mut commands: Commands,
 ) {
     for Failed(op, reason, message, missing) in failures.read() {

@@ -10,14 +10,18 @@ use vmux_ecs::PageMetadata;
 use super::{FileVisit, Navigated, PendingGoto, Resume};
 use crate::edit::Selection;
 use crate::host::editor::{Edit, FileDocumentRevision, FileNavigateRequest, FileView};
-use crate::host::file_lifecycle::{FileBuffer, FileDir};
+use crate::host::file_lifecycle::{FileBuffer, FileDir, ForcedEncoding};
+use crate::host::keymap::EditorKeymap;
 use crate::host::media::FileMedia;
 use crate::host::note::{NoteRevealLine, NoteSent};
-use crate::host::parked_edits::Buffers;
+use crate::host::parked_edits::{
+    Parked, ParkedBuffer, RestoreSavedParkedBuffer, RetainParkedBuffer, SelectedParkedBuffer,
+};
 use crate::host::status::FileInitialMetaSent;
 use crate::host::viewport::{CursorRenderRequest, FileViewport, ViewportRenderRequest};
-use crate::lsp::manager::LspLine;
+use crate::lsp::manager::{LspGoto, LspLine, OriginCurrent};
 use crate::rope::{LineCount, LineSlice};
+use vmux_lsp::Lookup;
 use vmux_path::LinkMetadata;
 
 pub(super) struct GotoPlugin;
@@ -95,7 +99,7 @@ fn apply_file(
         .remove::<FileBuffer>()
         .remove::<FileMedia>()
         .remove::<crate::host::file_lifecycle::FileLoadTask>()
-        .remove::<crate::host::keymap::EditorKeymap>()
+        .remove::<EditorKeymap>()
         .remove::<NoteSent>()
         .remove::<Dirty<crate::host::language::LspChangeElapsed>>()
         .remove::<crate::host::language::LspChangeElapsed>()
@@ -125,10 +129,13 @@ fn apply_file(
     });
 }
 
-fn retain(mut request: On<Navigated>, mut buffers: Buffers, mut commands: Commands) {
+fn retain(mut request: On<Navigated>, mut commands: Commands) {
     let request = request.event_mut();
     if let Some(buffer) = request.previous.take() {
-        buffers.retain(request.entity, buffer);
+        commands.queue(RetainParkedBuffer {
+            owner: request.entity,
+            incoming: buffer,
+        });
     }
     commands.trigger(Resume {
         entity: request.entity,
@@ -139,20 +146,38 @@ fn retain(mut request: On<Navigated>, mut buffers: Buffers, mut commands: Comman
 
 fn resume(
     request: On<Resume>,
-    views: Query<(
-        &FileView,
-        Option<&crate::host::file_lifecycle::ForcedEncoding>,
-    )>,
-    mut buffers: Buffers,
+    views: Query<(&FileView, Option<&ForcedEncoding>, Option<&Children>)>,
+    keymaps: Query<(), With<EditorKeymap>>,
+    parked: Query<ParkedBuffer, With<Parked>>,
     mut commands: Commands,
 ) {
     let available = match views.get(request.entity) {
-        Ok((view, forced)) => {
-            view.path == request.path && forced.is_none_or(|forced| forced.path != request.path)
-        }
-        Err(_) => false,
+        Ok((view, forced, children)) => (view.path == request.path
+            && forced.is_none_or(|forced| forced.path != request.path))
+        .then_some(children),
+        Err(_) => None,
     };
-    let resumed = available && buffers.resume_saved(request.entity, &request.path, request.keymap);
+    let resumed = if let Some(children) = available
+        && keymaps.contains(request.keymap)
+    {
+        match SelectedParkedBuffer::from((children, request.path.as_path(), &parked)).0 {
+            Ok(Some(entity)) => {
+                commands.queue(RestoreSavedParkedBuffer {
+                    owner: request.entity,
+                    entity,
+                    keymap: request.keymap,
+                });
+                true
+            }
+            Err(stale) => {
+                commands.entity(stale).despawn();
+                false
+            }
+            Ok(None) => false,
+        }
+    } else {
+        false
+    };
     commands.entity(request.keymap).despawn();
     if !resumed {
         return;
@@ -169,7 +194,7 @@ fn resume(
 
 fn knowledge_link_open(
     trigger: On<UiEvent<KnowledgeLinkOpen>>,
-    mut goto: MessageWriter<crate::lsp::manager::LspGoto>,
+    mut goto: MessageWriter<LspGoto>,
     mut visits: MessageWriter<RecordVisitRequest>,
     mut commands: Commands,
 ) {
@@ -206,7 +231,7 @@ fn knowledge_link_open(
     if let Some(visit) = FileVisit(&path).request() {
         visits.write(visit);
     }
-    goto.write(crate::lsp::manager::LspGoto {
+    goto.write(LspGoto {
         entity,
         path,
         line: request.line.unwrap_or(0),
@@ -217,7 +242,7 @@ fn knowledge_link_open(
 
 fn knowledge_note_created(
     trigger: On<vmux_contract::knowledge::KnowledgeNoteCreated>,
-    mut goto: MessageWriter<crate::lsp::manager::LspGoto>,
+    mut goto: MessageWriter<LspGoto>,
     mut visits: MessageWriter<RecordVisitRequest>,
     views: Query<(), With<FileView>>,
     browsers: Option<NonSend<Browsers>>,
@@ -250,7 +275,7 @@ fn knowledge_note_created(
     if let Some(visit) = FileVisit(&path).request() {
         visits.write(visit);
     }
-    goto.write(crate::lsp::manager::LspGoto {
+    goto.write(LspGoto {
         entity,
         path,
         line: event.line.unwrap_or(0),
@@ -260,25 +285,28 @@ fn knowledge_note_created(
 }
 
 fn apply(
-    mut messages: PopulatedMessageReader<crate::lsp::manager::LspGoto>,
-    mut view_params: ParamSet<(
-        crate::lsp::manager::LspManager,
-        Query<(Edit, &mut FileViewport, &FileView)>,
-    )>,
+    mut messages: PopulatedMessageReader<LspGoto>,
+    mut views: Query<(Edit, &mut FileViewport, &FileView)>,
+    lookup: Lookup,
     If(browsers): If<NonSend<Browsers>>,
     mut commands: Commands,
 ) {
     for goto in messages.read() {
-        if goto
-            .origin
-            .is_some_and(|origin| !view_params.p0().origin_current(&origin))
-        {
-            continue;
-        }
-        let mut views = view_params.p1();
         let Ok((mut edit, mut viewport, view)) = views.get_mut(goto.entity) else {
             continue;
         };
+        if goto.origin.is_some_and(|origin| {
+            origin.owner != goto.entity
+                || !OriginCurrent::from((
+                    &origin,
+                    view.path.as_path(),
+                    edit.core.revision.content,
+                    &lookup,
+                ))
+                .0
+        }) {
+            continue;
+        }
         if vmux_path::PathIdentity::resolve(&view.path)
             == vmux_path::PathIdentity::resolve(&goto.path)
         {

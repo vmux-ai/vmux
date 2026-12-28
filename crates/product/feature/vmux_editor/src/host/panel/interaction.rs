@@ -9,8 +9,9 @@ use super::{
     FilePanel, FilePanelChooseRequest, FilePanelDismissRequest, FilePanelNextRequest,
     FilePanelPreviousRequest, FilePanelSource,
 };
-use crate::host::editor::Edit;
-use crate::lsp::manager::LspLine;
+use crate::host::editor::{Edit, FileView};
+use crate::lsp::manager::{DocumentOriginCurrent, LspGoto, LspLine, OriginCurrent};
+use vmux_lsp::Lookup;
 
 pub(super) struct InteractionPlugin;
 
@@ -89,35 +90,33 @@ fn select_previous_item(
 
 fn choose_item(
     trigger: On<FilePanelChooseRequest>,
-    mut panel_params: ParamSet<(
-        crate::lsp::manager::LspManager,
-        Query<(&mut FilePanel, Edit)>,
-    )>,
-    mut goto: MessageWriter<crate::lsp::manager::LspGoto>,
+    mut panels: Query<(&mut FilePanel, Option<&FileView>, Edit)>,
+    lookup: Lookup,
+    mut goto: MessageWriter<LspGoto>,
     mut commands: Commands,
 ) {
     let entity = trigger.event_target();
-    let (origin, is_completion) = {
-        let panels = panel_params.p1();
-        let Ok((panel, _)) = panels.get(entity) else {
-            return;
-        };
-        (
-            panel.origin,
-            matches!(panel.source, FilePanelSource::Completion),
-        )
-    };
-    let stale = origin.is_some_and(|origin| {
-        if is_completion {
-            !panel_params.p0().origin_document_current(&origin)
-        } else {
-            !panel_params.p0().origin_current(&origin)
-        }
-    });
-    let mut panels = panel_params.p1();
-    let Ok((mut panel, edit)) = panels.get_mut(entity) else {
+    let Ok((mut panel, view, edit)) = panels.get_mut(entity) else {
         return;
     };
+    let origin = panel.origin;
+    let is_completion = matches!(panel.source, FilePanelSource::Completion);
+    let stale = origin.is_some_and(|origin| {
+        origin.owner != entity
+            || view.is_none_or(|view| {
+                if is_completion {
+                    !DocumentOriginCurrent::from((&origin, view.path.as_path(), &lookup)).0
+                } else {
+                    !OriginCurrent::from((
+                        &origin,
+                        view.path.as_path(),
+                        edit.core.revision.content,
+                        &lookup,
+                    ))
+                    .0
+                }
+            })
+    });
     if stale {
         panel.origin = None;
         panel.source = FilePanelSource::None;
@@ -162,7 +161,7 @@ fn choose_item(
         Ok(item) => {
             let path = PathBuf::from(item.path);
             let utf16_col = LspLine::read(&path, item.line).utf16_col(item.col);
-            goto.write(crate::lsp::manager::LspGoto {
+            goto.write(LspGoto {
                 entity,
                 path,
                 line: item.line,

@@ -549,7 +549,6 @@ crates/product/feature/vmux_editor/src/host/status.rs|DocumentRenderRequest|1
 crates/product/feature/vmux_editor/src/host/viewport.rs|CursorRenderRequest|1
 crates/product/feature/vmux_editor/src/host/viewport.rs|ViewportRenderRequest|1
 crates/product/feature/vmux_editor/src/host/workspace_edit.rs|ApplyWorkspaceEdit|2
-crates/product/feature/vmux_editor/src/host/workspace_edit.rs|DocumentApplier|2
 crates/product/feature/vmux_editor/src/host/wrap.rs|WrapView|9
 crates/product/feature/vmux_editor/src/picker.rs|EditorPickerId|1
 crates/product/feature/vmux_editor/src/settings.rs|ExplorerSettings|2

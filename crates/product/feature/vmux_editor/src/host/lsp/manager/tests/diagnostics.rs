@@ -38,7 +38,12 @@ fn replacing_a_transport_clears_only_its_retained_diagnostics() {
         .world()
         .get::<Transport>(document.server)
         .unwrap()
-        .did_open(&LspManager::uri_for(&path).unwrap(), "rust", 1, &text);
+        .did_open(
+            &LspFileUri::try_from(path.as_path()).unwrap().0,
+            "rust",
+            1,
+            &text,
+        );
     let reopened = fixture
         .app
         .world_mut()

@@ -2,11 +2,11 @@ use super::ClipboardHandle;
 use crate::edit::core::EditCoreItem;
 use crate::edit::register::Registers;
 use crate::edit::{EditCore, EditOutcome, RegisterValue};
-use crate::host::navigation::CheckoutContext;
+use crate::host::navigation::{CheckoutPreview, CheckoutTab, ReadOnlyPreview};
 use crate::keymap::vim::{Recorded, VimKeymap};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
+use bevy_ecs::system::SystemState;
 pub(crate) use commands::{
     AddCaretRequest, CompletionInsertRequest, ReshapeRequest, SelectOccurrencesRequest,
 };
@@ -26,6 +26,8 @@ pub(super) use text::{
     ReplaceCharRequest,
 };
 pub(crate) use text::{InsertTextRequest, OperatorRequest, ReplaceTextRequest};
+use vmux_contract::layout::tab::TabHierarchy;
+use vmux_git::RepoInfoCache;
 
 mod commands;
 mod motion;
@@ -60,64 +62,51 @@ pub(super) struct Edited {
     pub(super) cursor_changed: bool,
 }
 
-#[derive(SystemParam)]
-struct EditApply<'w, 's> {
-    documents: Query<
-        'w,
-        's,
-        (
-            EditCore,
-            Option<&'static mut VimKeymap>,
-            Option<&'static super::FileViewport>,
-        ),
-    >,
-    preview: CheckoutContext<'w, 's>,
-    clipboard: Query<'w, 's, &'static ClipboardHandle>,
-    commands: Commands<'w, 's>,
+pub(super) struct ApplyDocumentEdit<F> {
+    pub(super) entity: Entity,
+    pub(super) document: Option<uuid::Uuid>,
+    pub(super) flags: u8,
+    pub(super) accepted_text: Option<String>,
+    pub(super) op: F,
 }
 
-impl EditApply<'_, '_> {
-    fn apply(
-        &mut self,
-        entity: Entity,
-        document: Option<uuid::Uuid>,
-        flags: u8,
-        accepted_text: Option<&str>,
-        mut op: impl FnMut(&mut EditCoreItem<'_, '_>) -> (bool, Option<RegisterValue>),
-    ) {
-        let Ok((mut core, mut parser, viewport)) = self.documents.get_mut(entity) else {
-            return;
-        };
-        if document.is_some_and(|id| core.revision.identity != id) {
-            return;
+struct AcceptedTextRecorded;
+
+impl From<(&mut VimKeymap, &str)> for AcceptedTextRecorded {
+    fn from((parser, text): (&mut VimKeymap, &str)) -> Self {
+        if !parser.replaying {
+            if let Some((_, body)) = parser.macro_record.as_mut() {
+                body.push(Recorded::text(text.to_string()));
+            }
+            if parser.block_insert.is_some() {
+                parser.block_text.push_str(text);
+            }
+            parser.pending_change.push(Recorded::text(text.to_string()));
+            parser.in_change = true;
         }
-        if flags & PREVIEW_ALLOWED == 0 && self.preview.read_only(entity, &core.buffer.path) {
-            return;
-        }
-        if let Some(viewport) = viewport {
-            core.viewport.rows = viewport.rows;
-            core.viewport.top_row = viewport.top_row;
-        }
-        if flags & CLIPBOARD_REGISTER != 0
-            && self.clipboard.iter().next().is_some_and(|handle| handle.0)
-            && let Some(text) = vmux_ecs::clipboard::Clipboard::read_text()
-            && text != core.registers.clipboard_shadow
-        {
-            core.registers.clipboard_shadow.clone_from(&text);
-            core.registers
-                .slots
-                .insert(Registers::UNNAMED, RegisterValue::charwise(text));
-        }
-        if let Some(text) = accepted_text
-            && (text.is_empty() || !core.mode.value.accepts_text())
-        {
-            return;
-        }
-        let before = core.carets.selections.clone();
-        let before_mode = core.mode.value;
-        let before_dirty = core.revision.dirty;
-        let was_active = core.carets.active;
-        let per_caret = flags & PER_CARET != 0;
+        Self
+    }
+}
+
+struct CaretSweep<'a, 'b, 'c, F> {
+    core: &'a mut EditCoreItem<'b, 'c>,
+    flags: u8,
+    op: &'a mut F,
+}
+
+impl<F> From<CaretSweep<'_, '_, '_, F>> for EditOutcome
+where
+    F: FnMut(&mut EditCoreItem<'_, '_>) -> (bool, Option<RegisterValue>),
+{
+    fn from(sweep: CaretSweep<'_, '_, '_, F>) -> Self {
+        let core = sweep.core;
+        let (before, before_mode, before_dirty, was_active) = (
+            core.carets.selections.clone(),
+            core.mode.value,
+            core.revision.dirty,
+            core.carets.active,
+        );
+        let per_caret = sweep.flags & PER_CARET != 0;
         let mut order = vec![was_active];
         if per_caret {
             order = (0..core.carets.selections.len()).collect();
@@ -128,31 +117,14 @@ impl EditApply<'_, '_> {
         core.transaction.sweep_snapshotted = false;
         for index in order {
             core.carets.active = index;
-            if flags & PRESERVES_VERTICAL == 0 {
+            if sweep.flags & PRESERVES_VERTICAL == 0 {
                 core.forget_vertical();
             }
-            let (changed, yank) = op(&mut core);
+            let (changed, yank) = (sweep.op)(core);
             outcome.text_changed |= changed;
             if yank.is_some() {
                 outcome.yank = yank;
             }
-        }
-        if outcome.text_changed
-            && let Some(text) = accepted_text
-            && let Some(parser) = parser.as_mut()
-        {
-            if !parser.replaying {
-                if let Some((_, body)) = parser.macro_record.as_mut() {
-                    body.push(Recorded::text(text.to_string()));
-                }
-                if parser.block_insert.is_some() {
-                    parser.block_text.push_str(text);
-                }
-                parser.pending_change.push(Recorded::text(text.to_string()));
-                parser.in_change = true;
-            }
-            self.commands
-                .trigger(super::WikiCompletionRequest::from(entity));
         }
         core.transaction.in_sweep = false;
         core.transaction.sweep_snapshotted = false;
@@ -161,17 +133,105 @@ impl EditApply<'_, '_> {
         outcome.sel_changed = core.carets.selections != before;
         outcome.mode_changed = core.mode.value != before_mode;
         outcome.dirty_changed = core.revision.dirty != before_dirty;
-        if flags & CLOSE_FIND != 0 {
-            self.commands
-                .trigger(super::FileFindCloseRequest::from(entity));
+        outcome
+    }
+}
+
+impl<F> Command for ApplyDocumentEdit<F>
+where
+    F: FnMut(&mut EditCoreItem<'_, '_>) -> (bool, Option<RegisterValue>) + Send + 'static,
+{
+    type Out = ();
+
+    fn apply(mut self, world: &mut World) {
+        let result = {
+            let mut state = SystemState::<(
+                Query<(
+                    EditCore,
+                    Option<&mut VimKeymap>,
+                    Option<&super::FileViewport>,
+                    Has<CheckoutPreview>,
+                )>,
+                Query<&RepoInfoCache>,
+                TabHierarchy,
+                Query<CheckoutTab>,
+                Query<&ClipboardHandle>,
+            )>::new(world);
+            let Ok((mut documents, info, hierarchy, tabs, clipboard)) = state.get_mut(world) else {
+                return;
+            };
+            let Ok((mut core, mut parser, viewport, preview)) = documents.get_mut(self.entity)
+            else {
+                return;
+            };
+            let core = &mut core;
+            if self.document.is_some_and(|id| core.revision.identity != id) {
+                return;
+            }
+            if self.flags & PREVIEW_ALLOWED == 0
+                && ReadOnlyPreview::from((
+                    preview,
+                    self.entity,
+                    core.buffer.path.as_path(),
+                    info.single().ok(),
+                    &hierarchy,
+                    &tabs,
+                ))
+                .0
+            {
+                return;
+            }
+            if let Some(viewport) = viewport {
+                core.viewport.rows = viewport.rows;
+                core.viewport.top_row = viewport.top_row;
+            }
+            if self.flags & CLIPBOARD_REGISTER != 0
+                && clipboard.iter().next().is_some_and(|handle| handle.0)
+                && let Some(text) = vmux_ecs::clipboard::Clipboard::read_text()
+                && text != core.registers.clipboard_shadow
+            {
+                core.registers.clipboard_shadow.clone_from(&text);
+                core.registers
+                    .slots
+                    .insert(Registers::UNNAMED, RegisterValue::charwise(text));
+            }
+            let accepted_text = self.accepted_text.as_deref();
+            if let Some(text) = accepted_text
+                && (text.is_empty() || !core.mode.value.accepts_text())
+            {
+                return;
+            }
+            let outcome = EditOutcome::from(CaretSweep {
+                core,
+                flags: self.flags,
+                op: &mut self.op,
+            });
+            let mut trigger_wiki = false;
+            if outcome.text_changed
+                && let Some(text) = accepted_text
+                && let Some(parser) = parser.as_mut()
+            {
+                let _ = AcceptedTextRecorded::from((&mut **parser, text));
+                trigger_wiki = true;
+            }
+            let cursor_changed =
+                outcome.sel_changed || outcome.mode_changed || self.flags & RENDER_CURSOR != 0;
+            (
+                trigger_wiki,
+                Edited {
+                    entity: self.entity,
+                    cursor_changed,
+                    document: core.revision.identity,
+                    outcome,
+                },
+            )
+        };
+        if result.0 {
+            world.trigger(super::WikiCompletionRequest::from(self.entity));
         }
-        let cursor_changed =
-            outcome.sel_changed || outcome.mode_changed || flags & RENDER_CURSOR != 0;
-        self.commands.trigger(Edited {
-            entity,
-            cursor_changed,
-            document: core.revision.identity,
-            outcome,
-        });
+        if self.flags & CLOSE_FIND != 0 {
+            world.trigger(super::FileFindCloseRequest::from(self.entity));
+        }
+        world.trigger(result.1);
     }
 }

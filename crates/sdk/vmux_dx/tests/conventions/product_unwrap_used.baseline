@@ -34,7 +34,6 @@ crates/product/feature/vmux_acp/src/remote.rs|1
 crates/product/feature/vmux_acp/src/remote_media/browse.rs|2
 crates/product/feature/vmux_editor/src/host/file_loading.rs|4
 crates/product/feature/vmux_editor/src/host/fold_preferences/persist.rs|1
-crates/product/feature/vmux_editor/src/host/lsp/manager/lifecycle.rs|1
 crates/product/feature/vmux_editor/src/host/lsp/manager_page.rs|1
 crates/product/feature/vmux_editor/src/host/search.rs|1
 crates/product/feature/vmux_explorer/src/host/explorer/entry/operations.rs|2

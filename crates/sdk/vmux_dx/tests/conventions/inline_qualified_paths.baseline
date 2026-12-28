@@ -403,7 +403,6 @@ crates/product/feature/vmux_editor/src/host/panel/updates.rs|2
 crates/product/feature/vmux_editor/src/host/parked_edits.rs|2
 crates/product/feature/vmux_editor/src/host/picker.rs|1
 crates/product/feature/vmux_editor/src/host/preview.rs|16
-crates/product/feature/vmux_editor/src/host/search.rs|2
 crates/product/feature/vmux_editor/src/host/search/tests.rs|15
 crates/product/feature/vmux_editor/src/host/shape.rs|5
 crates/product/feature/vmux_editor/src/host/status.rs|9

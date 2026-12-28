@@ -1,31 +1,37 @@
+use crate::edit::buffer::{LspEditedText, TextBuffer};
 use crate::host::editor::EditReadOnly;
-use bevy_app::prelude::*;
-use bevy_app::prelude::{App, Plugin};
-use bevy_ecs::prelude::*;
-use bevy_ecs::prelude::{Commands, Entity, MessageReader, On, Query, With};
-use vmux_lsp::lsp_types;
-
-use super::edit::buffer::LspEditedText;
-use super::editor::FileView;
-use crate::lsp::workspace_edit::WorkspaceEditPlan;
+use crate::host::feedback::EditFailure;
+use crate::host::fold_preferences::FileId;
+use crate::host::language::LspChangeElapsed;
+use crate::host::parked_edits::Parked;
+use crate::lsp::manager::{
+    BuffersCurrent, DocumentEntry, DocumentVersionAt, LspOrigin, LspRequestedEdit, OriginCurrent,
+    SnapshotEntry, WorkspaceView,
+};
+use crate::lsp::server_request::{AwaitingApplyEdit, ServerReply, ServerRequestSet};
+use crate::lsp::workspace_edit::{PlannedDocument, WorkspaceEditPlan};
 use crate::platform::BoundedUtf8File;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::query::QueryData;
+use vmux_ecs::Dirty;
+use vmux_ecs::watch::SuppressWatchPath;
+use vmux_lsp::{Lookup, lsp_types};
+use vmux_path::{AtomicFile, PathIdentity, ScopedPath};
 
 pub(super) struct WorkspaceEditPlugin;
 
 impl Plugin for WorkspaceEditPlugin {
     fn build(&self, app: &mut App) {
-        app.add_message::<crate::lsp::manager::LspRequestedEdit>()
-            .add_systems(
-                Update,
-                apply_lsp.in_set(crate::lsp::server_request::ServerRequestSet::Answer),
-            )
+        app.add_message::<LspRequestedEdit>()
+            .add_systems(Update, apply_lsp.in_set(ServerRequestSet::Answer))
             .add_observer(apply);
     }
 }
 
 fn apply_lsp(
-    requests: Query<(Entity, &crate::lsp::server_request::AwaitingApplyEdit)>,
-    mut renames: MessageReader<crate::lsp::manager::LspRequestedEdit>,
+    requests: Query<(Entity, &AwaitingApplyEdit)>,
+    mut renames: MessageReader<LspRequestedEdit>,
     mut commands: Commands,
 ) {
     for (request, awaiting) in &requests {
@@ -42,16 +48,13 @@ struct ApplyWorkspaceEdit {
     target: Option<Entity>,
     server: Option<Entity>,
     transport: Option<uuid::Uuid>,
-    origin: Option<crate::lsp::manager::LspOrigin>,
+    origin: Option<LspOrigin>,
     root: std::path::PathBuf,
     result: Result<lsp_types::WorkspaceEdit, String>,
 }
 
 impl ApplyWorkspaceEdit {
-    fn from_server(
-        request: Entity,
-        awaiting: &crate::lsp::server_request::AwaitingApplyEdit,
-    ) -> Self {
+    fn from_server(request: Entity, awaiting: &AwaitingApplyEdit) -> Self {
         Self {
             request: Some(request),
             target: None,
@@ -63,7 +66,7 @@ impl ApplyWorkspaceEdit {
         }
     }
 
-    fn from_rename(rename: &crate::lsp::manager::LspRequestedEdit) -> Self {
+    fn from_rename(rename: &LspRequestedEdit) -> Self {
         Self {
             request: None,
             target: Some(rename.entity),
@@ -84,177 +87,287 @@ impl Command for ApplyWorkspaceEdit {
     }
 }
 
-fn apply(request: On<ApplyWorkspaceEdit>, mut edits: WorkspaceEdits) {
-    let refusal = if request
-        .origin
-        .is_some_and(|origin| !edits.manager.origin_current(&origin))
-    {
+#[derive(QueryData)]
+struct ParkedWorkspaceView {
+    entity: Entity,
+    file_id: &'static FileId,
+    editor: EditReadOnly,
+    unsent: Has<Dirty<LspChangeElapsed>>,
+}
+
+fn apply(
+    request: On<ApplyWorkspaceEdit>,
+    views: Query<WorkspaceView>,
+    parked: Query<ParkedWorkspaceView, With<Parked>>,
+    documents: Query<DocumentEntry>,
+    snapshots: Query<SnapshotEntry>,
+    lookup: Lookup,
+    mut replies: MessageWriter<ServerReply>,
+    mut commands: Commands,
+) {
+    let origin_stale = request.origin.is_some_and(|origin| {
+        !views.get(origin.owner).is_ok_and(|row| {
+            OriginCurrent::from((
+                &origin,
+                row.view.path.as_path(),
+                row.editor.core.content_version(),
+                &lookup,
+            ))
+            .0
+        })
+    });
+    let transport_stale = request.origin.is_none()
+        && request.server.is_some_and(|server| {
+            !request
+                .transport
+                .is_some_and(|identity| lookup.transport_current(server, identity))
+        });
+    let refusal = if origin_stale {
         Some("document changed since the edit was computed".to_string())
-    } else if request
-        .server
-        .is_some_and(|server| !edits.manager.transport_current(server, request.transport))
-        && request.origin.is_none()
-    {
+    } else if transport_stale {
         Some("language server instance is no longer current".to_string())
     } else {
-        DocumentApplier(&mut edits).apply(&request)
+        match PreparedWorkspaceEdit::try_from((
+            &*request, &views, &parked, &documents, &snapshots, &lookup,
+        )) {
+            Ok(prepared) => {
+                let mut error = None;
+                for document in prepared.0 {
+                    if document.targets.is_empty() {
+                        if let Err(err) =
+                            AtomicFile::write(document.path.as_path(), document.updated.as_bytes())
+                        {
+                            error = Some(format!("{}: {err}", document.path.as_path().display()));
+                            break;
+                        }
+                        commands.trigger(SuppressWatchPath::new(document.path.as_path()));
+                        for row in &parked {
+                            if PathIdentity::resolve(&row.file_id.0) == document.identity {
+                                commands.entity(row.entity).try_despawn();
+                            }
+                        }
+                        continue;
+                    }
+                    for entity in document.targets {
+                        let Ok(row) = views.get(entity) else {
+                            error = Some(format!(
+                                "{} is no longer open",
+                                document.path.as_path().display()
+                            ));
+                            break;
+                        };
+                        commands.trigger(super::editing::document::ReplaceTextRequest {
+                            entity,
+                            document: Some(row.editor.core.revision.identity),
+                            text: document.updated.clone(),
+                        });
+                    }
+                    if error.is_some() {
+                        break;
+                    }
+                }
+                error
+            }
+            Err(reason) => Some(reason),
+        }
     };
     if let Some(request) = request.request {
-        edits
-            .replies
-            .write(crate::lsp::server_request::ServerReply {
-                request,
-                result: match &refusal {
-                    None => serde_json::json!({ "applied": true }),
-                    Some(reason) => {
-                        serde_json::json!({ "applied": false, "failureReason": reason })
-                    }
-                },
-            });
+        replies.write(ServerReply {
+            request,
+            result: match &refusal {
+                None => serde_json::json!({ "applied": true }),
+                Some(reason) => {
+                    serde_json::json!({ "applied": false, "failureReason": reason })
+                }
+            },
+        });
     } else if let (Some(target), Some(reason)) = (request.target, refusal) {
-        edits
-            .commands
-            .trigger(super::feedback::EditFailure::new(target, reason));
+        commands.trigger(EditFailure::new(target, reason));
     }
 }
 
-#[derive(bevy_ecs::system::SystemParam)]
-struct WorkspaceEdits<'w, 's> {
-    views: Query<'w, 's, (Entity, &'static FileView, EditReadOnly)>,
-    parked: Query<
-        'w,
-        's,
-        (
-            Entity,
-            &'static super::fold_preferences::FileId,
-            EditReadOnly,
+struct PreparedWorkspaceEdit(Vec<PreparedDocument>);
+
+impl<'a>
+    TryFrom<(
+        &'a ApplyWorkspaceEdit,
+        &'a Query<'_, '_, WorkspaceView>,
+        &'a Query<'_, '_, ParkedWorkspaceView, With<Parked>>,
+        &'a Query<'_, '_, DocumentEntry>,
+        &'a Query<'_, '_, SnapshotEntry>,
+        &'a Lookup<'_, '_>,
+    )> for PreparedWorkspaceEdit
+{
+    type Error = String;
+
+    fn try_from(
+        (request, views, parked, documents, snapshots, lookup): (
+            &'a ApplyWorkspaceEdit,
+            &'a Query<'_, '_, WorkspaceView>,
+            &'a Query<'_, '_, ParkedWorkspaceView, With<Parked>>,
+            &'a Query<'_, '_, DocumentEntry>,
+            &'a Query<'_, '_, SnapshotEntry>,
+            &'a Lookup<'_, '_>,
         ),
-        With<super::parked_edits::Parked>,
-    >,
-    manager: crate::lsp::manager::LspManager<'w, 's>,
-    unsent: Query<'w, 's, (), With<vmux_ecs::Dirty<super::language::LspChangeElapsed>>>,
-    replies: MessageWriter<'w, crate::lsp::server_request::ServerReply>,
-    commands: Commands<'w, 's>,
-}
-
-struct DocumentApplier<'a, 'w, 's>(&'a mut WorkspaceEdits<'w, 's>);
-
-impl DocumentApplier<'_, '_, '_> {
-    fn apply(&mut self, request: &ApplyWorkspaceEdit) -> Option<String> {
-        let edit = match &request.result {
-            Ok(edit) => edit,
-            Err(reason) => return Some(reason.clone()),
-        };
-        let plan = match WorkspaceEditPlan::within(&request.root, edit) {
-            Ok(plan) => plan,
-            Err(error) => return Some(error.to_string()),
-        };
+    ) -> Result<Self, String> {
+        let edit = request.result.as_ref().map_err(Clone::clone)?;
+        let plan = WorkspaceEditPlan::within(&request.root, edit).map_err(|e| e.to_string())?;
         let mut prepared: Vec<PreparedDocument> = Vec::with_capacity(plan.documents.len());
         for document in plan.documents {
-            let wanted = vmux_path::PathIdentity::resolve(document.path.as_path());
+            let wanted = PathIdentity::resolve(document.path.as_path());
             if let Some(existing) = prepared.iter_mut().find(|entry| entry.identity == wanted) {
-                if let Err(reason) =
-                    self.fold(existing, document, request.server, request.origin.as_ref())
-                {
-                    return Some(reason);
-                }
+                existing.updated = FoldedDocument::try_from((
+                    &*existing,
+                    document,
+                    request.server,
+                    request.origin.as_ref(),
+                    views,
+                    documents,
+                    snapshots,
+                    lookup,
+                ))?
+                .0;
                 continue;
             }
-            match self
-                .0
-                .prepare_document(document, wanted, request.server, request.origin.as_ref())
-            {
-                Ok(document) => prepared.push(document),
-                Err(reason) => return Some(reason),
-            }
+            prepared.push(PreparedDocument::try_from((
+                document,
+                wanted,
+                request.server,
+                request.origin.as_ref(),
+                views,
+                parked,
+                documents,
+                snapshots,
+                lookup,
+            ))?);
         }
-        for document in prepared {
-            if let Err(reason) = self.0.apply_document(document) {
-                return Some(reason);
-            }
-        }
-        None
+        Ok(Self(prepared))
     }
+}
 
-    fn fold(
-        &self,
-        existing: &mut PreparedDocument,
-        document: crate::lsp::workspace_edit::PlannedDocument,
-        server: Option<Entity>,
-        origin: Option<&crate::lsp::manager::LspOrigin>,
-    ) -> Result<(), String> {
+struct FoldedDocument(String);
+
+impl<'a>
+    TryFrom<(
+        &'a PreparedDocument,
+        PlannedDocument,
+        Option<Entity>,
+        Option<&'a LspOrigin>,
+        &'a Query<'_, '_, WorkspaceView>,
+        &'a Query<'_, '_, DocumentEntry>,
+        &'a Query<'_, '_, SnapshotEntry>,
+        &'a Lookup<'_, '_>,
+    )> for FoldedDocument
+{
+    type Error = String;
+
+    fn try_from(
+        (existing, document, server, origin, views, documents, snapshots, lookup): (
+            &'a PreparedDocument,
+            PlannedDocument,
+            Option<Entity>,
+            Option<&'a LspOrigin>,
+            &'a Query<'_, '_, WorkspaceView>,
+            &'a Query<'_, '_, DocumentEntry>,
+            &'a Query<'_, '_, SnapshotEntry>,
+            &'a Lookup<'_, '_>,
+        ),
+    ) -> Result<Self, String> {
+        let path = document.path.as_path();
         if document.version.is_some_and(|expected| {
-            self.0
-                .manager
-                .document_version_from(server, document.path.as_path())
-                != Some(expected)
+            DocumentVersionAt::from((server, path, lookup, documents)).0 != Some(expected)
         }) {
             return Err(format!(
                 "{} changed since the edit was computed",
-                document.path.as_path().display()
+                path.display()
             ));
         }
         if document.version.is_none()
             && origin.is_some_and(|origin| {
-                !self
+                !BuffersCurrent::from((origin, path, existing.targets.as_slice(), snapshots, views))
                     .0
-                    .manager
-                    .buffers_current(origin, document.path.as_path(), &existing.targets)
             })
         {
             return Err(format!(
                 "{} changed since the edit was accepted",
-                document.path.as_path().display()
+                path.display()
             ));
         }
-        let buffer = crate::edit::buffer::TextBuffer::from_text(
-            document.path.as_path().to_path_buf(),
-            String::new(),
-            &existing.updated,
-        );
-        existing.updated = LspEditedText::try_from((&buffer, document.edits.as_slice()))
-            .map_err(|error| format!("{}: {error}", document.path.as_path().display()))?
+        let buffer = TextBuffer::from_text(path.to_path_buf(), String::new(), &existing.updated);
+        let updated = LspEditedText::try_from((&buffer, document.edits.as_slice()))
+            .map_err(|error| format!("{}: {error}", path.display()))?
             .0;
-        Ok(())
+        Ok(Self(updated))
     }
 }
 
-impl WorkspaceEdits<'_, '_> {
-    fn prepare_document(
-        &self,
-        document: crate::lsp::workspace_edit::PlannedDocument,
-        wanted: vmux_path::PathIdentity,
-        server: Option<Entity>,
-        origin: Option<&crate::lsp::manager::LspOrigin>,
-    ) -> Result<PreparedDocument, String> {
+struct PreparedDocument {
+    identity: PathIdentity,
+    path: ScopedPath,
+    targets: Vec<Entity>,
+    updated: String,
+}
+
+impl<'a>
+    TryFrom<(
+        PlannedDocument,
+        PathIdentity,
+        Option<Entity>,
+        Option<&'a LspOrigin>,
+        &'a Query<'_, '_, WorkspaceView>,
+        &'a Query<'_, '_, ParkedWorkspaceView, With<Parked>>,
+        &'a Query<'_, '_, DocumentEntry>,
+        &'a Query<'_, '_, SnapshotEntry>,
+        &'a Lookup<'_, '_>,
+    )> for PreparedDocument
+{
+    type Error = String;
+
+    fn try_from(
+        (document, wanted, server, origin, views, parked, documents, snapshots, lookup): (
+            PlannedDocument,
+            PathIdentity,
+            Option<Entity>,
+            Option<&'a LspOrigin>,
+            &'a Query<'_, '_, WorkspaceView>,
+            &'a Query<'_, '_, ParkedWorkspaceView, With<Parked>>,
+            &'a Query<'_, '_, DocumentEntry>,
+            &'a Query<'_, '_, SnapshotEntry>,
+            &'a Lookup<'_, '_>,
+        ),
+    ) -> Result<Self, String> {
         let path = document.path.as_path();
         let display = path.display();
         if document.version.is_some_and(|expected| {
-            self.manager.document_version_from(server, path) != Some(expected)
+            DocumentVersionAt::from((server, path, lookup, documents)).0 != Some(expected)
         }) {
             return Err(format!("{display} changed since the edit was computed"));
         }
-        let targets: Vec<Entity> = self
-            .views
+        let targets: Vec<Entity> = views
             .iter()
-            .filter_map(|(entity, view, ..)| {
-                (vmux_path::PathIdentity::resolve(&view.path) == wanted).then_some(entity)
+            .filter_map(|row| {
+                (PathIdentity::resolve(&row.view.path) == wanted).then_some(row.entity)
             })
             .collect();
         if document.version.is_none()
-            && origin.is_some_and(|origin| !self.manager.buffers_current(origin, path, &targets))
+            && origin.is_some_and(|origin| {
+                !BuffersCurrent::from((origin, path, targets.as_slice(), snapshots, views)).0
+            })
         {
             return Err(format!("{display} changed since the edit was accepted"));
         }
-        if targets.iter().any(|entity| self.unsent.contains(*entity)) {
+        if targets
+            .iter()
+            .any(|entity| views.get(*entity).is_ok_and(|row| row.unsent))
+        {
             return Err(format!(
                 "{display} has changes not yet sent to the language server"
             ));
         }
         if targets.is_empty()
-            && self.parked.iter().any(|(entity, file_id, editor)| {
-                vmux_path::PathIdentity::resolve(&file_id.0) == wanted
-                    && (editor.core.revision.dirty || self.unsent.contains(entity))
+            && parked.iter().any(|row| {
+                PathIdentity::resolve(&row.file_id.0) == wanted
+                    && (row.editor.core.revision.dirty || row.unsent)
             })
         {
             return Err(format!("{display} has unsaved changes in a parked tab"));
@@ -266,8 +379,8 @@ impl WorkspaceEdits<'_, '_> {
         } else {
             let mut texts = targets
                 .iter()
-                .filter_map(|entity| self.views.get(*entity).ok())
-                .map(|(_, _, editor)| editor.core.buffer.rope.to_string());
+                .filter_map(|entity| views.get(*entity).ok())
+                .map(|row| row.editor.core.buffer.rope.to_string());
             let first = texts.next().unwrap_or_default();
             if texts.any(|text| text != first) {
                 return Err(format!(
@@ -276,57 +389,17 @@ impl WorkspaceEdits<'_, '_> {
             }
             first
         };
-        let buffer =
-            crate::edit::buffer::TextBuffer::from_text(path.to_path_buf(), String::new(), &source);
+        let buffer = TextBuffer::from_text(path.to_path_buf(), String::new(), &source);
         let updated = LspEditedText::try_from((&buffer, document.edits.as_slice()))
             .map_err(|error| format!("{display}: {error}"))?
             .0;
-        Ok(PreparedDocument {
+        Ok(Self {
             identity: wanted,
             path: document.path,
             targets,
             updated,
         })
     }
-
-    fn apply_document(&mut self, document: PreparedDocument) -> Result<(), String> {
-        if document.targets.is_empty() {
-            vmux_path::AtomicFile::write(document.path.as_path(), document.updated.as_bytes())
-                .map_err(|error| format!("{}: {error}", document.path.as_path().display()))?;
-            self.commands
-                .trigger(vmux_ecs::watch::SuppressWatchPath::new(
-                    document.path.as_path(),
-                ));
-            for (entity, file_id, _) in &self.parked {
-                if vmux_path::PathIdentity::resolve(&file_id.0) == document.identity {
-                    self.commands.entity(entity).try_despawn();
-                }
-            }
-            return Ok(());
-        }
-        for entity in document.targets {
-            let Ok((_, _, editor)) = self.views.get(entity) else {
-                return Err(format!(
-                    "{} is no longer open",
-                    document.path.as_path().display()
-                ));
-            };
-            self.commands
-                .trigger(super::editing::document::ReplaceTextRequest {
-                    entity,
-                    document: Some(editor.core.revision.identity),
-                    text: document.updated.clone(),
-                });
-        }
-        Ok(())
-    }
-}
-
-struct PreparedDocument {
-    identity: vmux_path::PathIdentity,
-    path: vmux_path::ScopedPath,
-    targets: Vec<Entity>,
-    updated: String,
 }
 
 #[cfg(test)]
