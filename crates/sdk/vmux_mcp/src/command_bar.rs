@@ -1,33 +1,45 @@
-use bevy_app::prelude::*;
-use bevy_ecs::prelude::*;
-use bevy_ecs::prelude::{ChildOf, Commands, Entity, On, Query, With};
-use vmux_api::command_bar::{CommandBarResultItem, OpenRequest};
+#[cfg(feature = "ui")]
+use std::collections::BTreeMap;
+
+use bevy_app::{App, Plugin};
+use bevy_ecs::prelude::{ChildOf, Commands, Component, Entity, Name, On, Query, With};
+use vmux_api::command_bar::CommandBarResultItem;
+#[cfg(feature = "ui")]
+use vmux_api::command_bar::OpenRequest;
 use vmux_api::mcp::{McpServerRequest, McpServerStatus};
+#[cfg(feature = "ui")]
+use vmux_api::{BuiltinIcon, PageIcon, VmuxRoute};
+#[cfg(feature = "ui")]
+use vmux_ecs::page::PageManifest;
 use vmux_ecs::{CommandBarContribution, CommandBarQueryChanged, ContributionActivated, UiEvent};
+#[cfg(feature = "ui")]
 use vmux_feature::manifest::FeatureManifest;
+#[cfg(feature = "ui")]
 use vmux_ui::i18n::translate;
 
 use crate::connection::{McpServersSnapshot, McpSnapshotRequest};
 
 pub(crate) struct CommandBarPlugin;
 
-impl bevy_app::Plugin for CommandBarPlugin {
+impl Plugin for CommandBarPlugin {
     fn build(&self, app: &mut App) {
         app.add_observer(query)
             .add_observer(receive)
-            .add_observer(activate)
-            .add_observer(routes)
-            .add_observer(open_route);
+            .add_observer(activate);
+        #[cfg(feature = "ui")]
+        app.add_observer(routes).add_observer(open_route);
     }
 }
 
+#[cfg(feature = "ui")]
 #[derive(Component)]
 struct RouteContribution;
 
+#[cfg(feature = "ui")]
 fn routes(
     trigger: On<CommandBarQueryChanged>,
     manifests: Query<&FeatureManifest>,
-    pages: Query<&vmux_ecs::page::PageManifest>,
+    pages: Query<&PageManifest>,
     existing: Query<(Entity, &ChildOf), With<RouteContribution>>,
     mut commands: Commands,
 ) {
@@ -41,7 +53,7 @@ fn routes(
         return;
     }
     let query = event.query.trim();
-    let root = crate::McpPlugin::url().trim_end_matches('/');
+    let root = VmuxRoute::TOOLS_ROOT.trim_end_matches('/');
     let lower = query.to_lowercase();
     let filter = if let Some(rest) = lower.strip_prefix(root) {
         if !rest.is_empty() && !rest.starts_with('/') {
@@ -57,7 +69,7 @@ fn routes(
     } else {
         lower
     };
-    let mut categories = std::collections::BTreeMap::new();
+    let mut categories = BTreeMap::new();
     for manifest in &manifests {
         for provider in &manifest.tool_providers {
             if provider.route.is_empty() || categories.contains_key(&provider.route) {
@@ -88,13 +100,11 @@ fn routes(
         {
             continue;
         }
-        let url = format!("{}{route}", crate::McpPlugin::url());
+        let url = format!("{}{route}", VmuxRoute::TOOLS_ROOT);
         if filter.is_empty()
             && pages.iter().any(|page| {
                 page.command_bar
-                    && vmux_api::VmuxRoute::canonical(page.url)
-                        .unwrap_or_else(|| page.url.to_string())
-                        == url
+                    && VmuxRoute::canonical(page.url).unwrap_or_else(|| page.url.to_string()) == url
             })
         {
             continue;
@@ -109,7 +119,7 @@ fn routes(
                     title: format!("{} / {label}", translate("tools-title")),
                     subtitle: url.clone(),
                     url: url.clone(),
-                    icon: vmux_api::PageIcon::Builtin(vmux_api::BuiltinIcon::Toolbox),
+                    icon: PageIcon::Builtin(BuiltinIcon::Toolbox),
                     ..Default::default()
                 },
                 value: url,
@@ -122,148 +132,7 @@ fn routes(
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use std::collections::BTreeSet;
-    use vmux_api::open_target::OpenTarget;
-
-    #[derive(Component)]
-    struct Opened(OpenRequest);
-
-    fn capture(trigger: On<UiEvent<OpenRequest>>, mut commands: Commands) {
-        commands
-            .entity(trigger.event().page)
-            .insert(Opened(trigger.event().payload.clone()));
-    }
-
-    struct Palette {
-        app: App,
-        view: Entity,
-    }
-
-    impl Palette {
-        fn create() -> Self {
-            let mut app = App::new();
-            app.add_plugins(CommandBarPlugin).add_observer(capture);
-            app.world_mut()
-                .spawn(vmux_tool::Feature::MANIFEST.manifest().clone());
-            app.world_mut()
-                .spawn(crate::Feature::MANIFEST.manifest().clone());
-            app.world_mut().spawn(FeatureManifest::parse(r#"(
-                tool_providers: [
-                    (id: "agent", title: "Agents", route_title: "Agents", route: "acp", rank: 0),
-                    (id: "language", title: "Language servers", route_title: "Language servers · Éditeurs", route: "lsp", rank: 10),
-                ],
-            )"#));
-            let view = app.world_mut().spawn_empty().id();
-            Self { app, view }
-        }
-
-        fn query(&mut self, query: &str) {
-            self.app.world_mut().trigger(CommandBarQueryChanged {
-                target: self.view,
-                open_id: vmux_api::command_bar::OpenId(1),
-                query: query.into(),
-                start: false,
-                open: None,
-                picker: None,
-                numbered: false,
-            });
-            self.app.world_mut().flush();
-        }
-
-        fn urls(&mut self) -> BTreeSet<String> {
-            let mut rows = self
-                .app
-                .world_mut()
-                .query_filtered::<(&CommandBarContribution, &ChildOf), With<RouteContribution>>();
-            rows.iter(self.app.world())
-                .filter(|(_, parent)| parent.parent() == self.view)
-                .map(|(row, _)| row.value.clone())
-                .collect()
-        }
-
-        fn activate(&mut self, url: &str, open: OpenTarget) {
-            let mut rows = self.app.world_mut().query_filtered::<(Entity, &CommandBarContribution, &ChildOf), With<RouteContribution>>();
-            let target = rows
-                .iter(self.app.world())
-                .find(|(_, row, parent)| parent.parent() == self.view && row.value == url)
-                .unwrap()
-                .0;
-            self.app.world_mut().trigger(ContributionActivated {
-                target,
-                webview: self.view,
-                query: String::new(),
-                open: Some(open),
-            });
-            self.app.world_mut().flush();
-        }
-    }
-
-    #[test]
-    fn tools_prefix_offers_each_registered_category_once_and_replaces_stale_rows() {
-        let mut palette = Palette::create();
-        palette.query("vmux://tools/");
-        assert_eq!(
-            palette.urls(),
-            [
-                "acp",
-                "lsp",
-                "homebrew",
-                "npm",
-                "connectors",
-                "mcp",
-                "dotfiles",
-                "extensions"
-            ]
-            .into_iter()
-            .map(|route| format!("vmux://tools/{route}"))
-            .collect()
-        );
-        palette.query("vmux://tools/ls");
-        assert_eq!(palette.urls(), BTreeSet::from(["vmux://tools/lsp".into()]));
-        palette.query("ÉDITEURS");
-        assert_eq!(palette.urls(), BTreeSet::from(["vmux://tools/lsp".into()]));
-        palette.query("language");
-        assert_eq!(palette.urls(), BTreeSet::from(["vmux://tools/lsp".into()]));
-        palette.query("https://example.com");
-        assert!(palette.urls().is_empty());
-    }
-
-    #[test]
-    fn chosen_category_preserves_the_requested_open_target() {
-        let mut palette = Palette::create();
-        palette.query("tools npm");
-        for open in [
-            OpenTarget::InPlace,
-            OpenTarget::InNewStack,
-            OpenTarget::InNewTab,
-        ] {
-            palette.activate("vmux://tools/npm", open);
-            let opened = palette.app.world().get::<Opened>(palette.view).unwrap();
-            assert_eq!(opened.0.value, "vmux://tools/npm");
-            assert_eq!(opened.0.open, Some(open));
-        }
-    }
-
-    #[test]
-    fn registered_default_page_is_not_duplicated_and_other_contributions_are_preserved() {
-        let mut palette = Palette::create();
-        palette.app.world_mut().spawn(crate::McpPlugin::manifest());
-        let other = palette
-            .app
-            .world_mut()
-            .spawn((CommandBarContribution::default(), ChildOf(palette.view)))
-            .id();
-        palette.query("vmux://tools/");
-        assert!(!palette.urls().contains("vmux://tools/acp"));
-        assert!(palette.app.world().get_entity(other).is_ok());
-        palette.query("acp");
-        assert_eq!(palette.urls(), BTreeSet::from(["vmux://tools/acp".into()]));
-    }
-}
-
+#[cfg(feature = "ui")]
 fn open_route(
     trigger: On<ContributionActivated>,
     routes: Query<&CommandBarContribution, With<RouteContribution>>,
@@ -391,4 +260,172 @@ fn activate(
             id: contribution.0.clone(),
         },
     });
+}
+
+#[cfg(all(test, feature = "ui"))]
+mod tests {
+    use std::collections::BTreeSet;
+
+    use vmux_api::command_bar::OpenId;
+    use vmux_api::open_target::OpenTarget;
+    use vmux_ecs::page::{PagePlacement, PageReuse};
+
+    use super::*;
+
+    #[derive(Component)]
+    struct Opened(OpenRequest);
+
+    fn capture(trigger: On<UiEvent<OpenRequest>>, mut commands: Commands) {
+        commands
+            .entity(trigger.event().page)
+            .insert(Opened(trigger.event().payload.clone()));
+    }
+
+    struct Palette {
+        app: App,
+        view: Entity,
+    }
+
+    impl Palette {
+        fn create() -> Self {
+            let mut app = App::new();
+            app.add_plugins(CommandBarPlugin).add_observer(capture);
+            app.world_mut()
+                .spawn(vmux_tool::Feature::MANIFEST.manifest().clone());
+            app.world_mut()
+                .spawn(crate::Feature::MANIFEST.manifest().clone());
+            app.world_mut().spawn(FeatureManifest::parse(r#"(
+                tool_providers: [
+                    (id: "agent", title: "Agents", route_title: "Agents", route: "acp", rank: 0),
+                    (id: "language", title: "Language servers", route_title: "Language servers · Éditeurs", route: "lsp", rank: 10),
+                ],
+            )"#));
+            let view = app.world_mut().spawn_empty().id();
+            Self { app, view }
+        }
+
+        fn query(&mut self, query: &str) {
+            self.app.world_mut().trigger(CommandBarQueryChanged {
+                target: self.view,
+                open_id: OpenId(1),
+                query: query.into(),
+                start: false,
+                open: None,
+                picker: None,
+                numbered: false,
+            });
+            self.app.world_mut().flush();
+        }
+
+        fn urls(&mut self) -> BTreeSet<String> {
+            let mut rows = self
+                .app
+                .world_mut()
+                .query_filtered::<(&CommandBarContribution, &ChildOf), With<RouteContribution>>();
+            rows.iter(self.app.world())
+                .filter(|(_, parent)| parent.parent() == self.view)
+                .map(|(row, _)| row.value.clone())
+                .collect()
+        }
+
+        fn activate(&mut self, url: &str, open: OpenTarget) {
+            let mut rows = self.app.world_mut().query_filtered::<(
+                Entity,
+                &CommandBarContribution,
+                &ChildOf,
+            ), With<RouteContribution>>();
+            let target = rows
+                .iter(self.app.world())
+                .find(|(_, row, parent)| parent.parent() == self.view && row.value == url)
+                .unwrap()
+                .0;
+            self.app.world_mut().trigger(ContributionActivated {
+                target,
+                webview: self.view,
+                query: String::new(),
+                open: Some(open),
+            });
+            self.app.world_mut().flush();
+        }
+    }
+
+    #[test]
+    fn tools_prefix_offers_each_registered_category_once_and_replaces_stale_rows() {
+        let mut palette = Palette::create();
+        palette.query("vmux://tools/");
+        assert_eq!(
+            palette.urls(),
+            [
+                "acp",
+                "lsp",
+                "homebrew",
+                "npm",
+                "connectors",
+                "mcp",
+                "dotfiles",
+                "extensions"
+            ]
+            .into_iter()
+            .map(|route| format!("vmux://tools/{route}"))
+            .collect()
+        );
+        palette.query("vmux://tools/ls");
+        assert_eq!(palette.urls(), BTreeSet::from(["vmux://tools/lsp".into()]));
+        palette.query("ÉDITEURS");
+        assert_eq!(palette.urls(), BTreeSet::from(["vmux://tools/lsp".into()]));
+        palette.query("language");
+        assert_eq!(palette.urls(), BTreeSet::from(["vmux://tools/lsp".into()]));
+        palette.query("https://example.com");
+        assert!(palette.urls().is_empty());
+    }
+
+    #[test]
+    fn chosen_category_preserves_the_requested_open_target() {
+        let mut palette = Palette::create();
+        palette.query("tools npm");
+        for open in [
+            OpenTarget::InPlace,
+            OpenTarget::InNewStack,
+            OpenTarget::InNewTab,
+        ] {
+            palette.activate("vmux://tools/npm", open);
+            let opened = palette.app.world().get::<Opened>(palette.view).unwrap();
+            assert_eq!(opened.0.value, "vmux://tools/npm");
+            assert_eq!(opened.0.open, Some(open));
+        }
+    }
+
+    #[test]
+    fn registered_default_page_is_not_duplicated_and_other_contributions_are_preserved() {
+        let mut palette = Palette::create();
+        palette.app.world_mut().spawn(PageManifest {
+            route: VmuxRoute::TOOLS_ROOT,
+            url: VmuxRoute::TOOLS_ROOT,
+            asset_host: "",
+            owns_subtree: true,
+            title: "Tools",
+            title_message_id: Some("tools-title"),
+            replaces_command: None,
+            keywords: &[],
+            icon: Some(BuiltinIcon::Toolbox),
+            command_bar: true,
+            startup: false,
+            reports_title: true,
+            placement: PagePlacement {
+                group: "tools",
+                reuse: PageReuse::Group,
+                ..Default::default()
+            },
+        });
+        let other = palette
+            .app
+            .world_mut()
+            .spawn((CommandBarContribution::default(), ChildOf(palette.view)))
+            .id();
+        palette.query("vmux://tools/");
+        assert!(!palette.urls().contains("vmux://tools/acp"));
+        assert!(palette.app.world().get_entity(other).is_ok());
+        palette.query("acp");
+        assert_eq!(palette.urls(), BTreeSet::from(["vmux://tools/acp".into()]));
+    }
 }

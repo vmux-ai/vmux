@@ -1,4 +1,3 @@
-#[cfg(feature = "ui")]
 use bevy_app::{App, Plugin};
 #[cfg(feature = "host")]
 pub use cli::McpCliPlugin;
@@ -33,7 +32,6 @@ pub use mcp_registry::{
 };
 #[cfg(feature = "host")]
 pub use mcp_sync::{McpDoctor, McpSync, McpSyncAgent, McpSyncError};
-#[cfg(feature = "ui")]
 use vmux_feature::manifest::FeaturePlugin;
 pub use vmux_tool::{
     CONNECTORS_URL, ConnectionSet, ConnectorAccess, ConnectorConnectionCompleted, EXTENSIONS_URL,
@@ -107,34 +105,20 @@ pub mod protocol;
 mod proxy;
 #[cfg(feature = "host")]
 mod request;
-#[cfg(feature = "ui")]
+#[cfg(any(feature = "host", feature = "ui"))]
 mod route;
 #[cfg(feature = "host")]
 mod storage;
 #[cfg(feature = "ui")]
-mod ui;
+pub mod ui;
 
-#[cfg(feature = "ui")]
-#[vmux_page::page]
 pub struct McpPlugin;
 
-#[cfg(feature = "ui")]
 impl Plugin for McpPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
             FeaturePlugin::new(vmux_tool::Feature::MANIFEST),
             FeaturePlugin::new(Feature::MANIFEST),
-            ui::ToolsPage::plugin(),
-        ));
-
-        #[cfg(feature = "host")]
-        app.add_plugins(
-            vmux_ecs::page::PageManifestPlugin::new(Self::manifest()).hosted(
-                vmux_ecs::page::HostedPage::subtree(Self::url(), ui::ToolsPage::page().title),
-            ),
-        );
-
-        app.add_plugins((
             vmux_tool::ToolRuntimePlugin,
             vmux_tool::NpmToolPlugin,
             vmux_tool::HomebrewToolPlugin,

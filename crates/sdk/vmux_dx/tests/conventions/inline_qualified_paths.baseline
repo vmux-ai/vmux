@@ -1606,7 +1606,6 @@ crates/sdk/vmux_mcp/src/cli_tools/mcp_dispatch.rs|21
 crates/sdk/vmux_mcp/src/cli_tools/mcp_finish.rs|4
 crates/sdk/vmux_mcp/src/cli_tools/status.rs|1
 crates/sdk/vmux_mcp/src/cli_tools/tests.rs|60
-crates/sdk/vmux_mcp/src/command_bar.rs|4
 crates/sdk/vmux_mcp/src/connection.rs|5
 crates/sdk/vmux_mcp/src/connection/auth.rs|2
 crates/sdk/vmux_mcp/src/connection/auth/acquire.rs|1
@@ -1636,7 +1635,6 @@ crates/sdk/vmux_mcp/src/dotfile_staging/recovery.rs|2
 crates/sdk/vmux_mcp/src/dotfile_staging/tests.rs|36
 crates/sdk/vmux_mcp/src/dotfiles.rs|1
 crates/sdk/vmux_mcp/src/host.rs|2
-crates/sdk/vmux_mcp/src/lib.rs|2
 crates/sdk/vmux_mcp/src/mcp.rs|2
 crates/sdk/vmux_mcp/src/mcp_config.rs|3
 crates/sdk/vmux_mcp/src/mcp_config/file.rs|4
@@ -1665,7 +1663,6 @@ crates/sdk/vmux_mcp/src/presentation/tests.rs|15
 crates/sdk/vmux_mcp/src/protocol.rs|10
 crates/sdk/vmux_mcp/src/proxy.rs|23
 crates/sdk/vmux_mcp/src/request.rs|2
-crates/sdk/vmux_mcp/src/ui.rs|2
 crates/sdk/vmux_menu/src/lib.rs|1
 crates/sdk/vmux_menu/src/native.rs|4
 crates/sdk/vmux_page/build.rs|3

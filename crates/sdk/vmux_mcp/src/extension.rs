@@ -2,6 +2,7 @@
 
 use dioxus::prelude::*;
 use vmux_api::extension::*;
+use vmux_api::service::RelaunchRequest;
 use vmux_tool::state::ToolsConfirmExtensionRequest;
 use vmux_ui::components::dialog::ConfirmDialog;
 use vmux_ui::components::manager::{
@@ -49,7 +50,7 @@ pub(crate) fn ExtensionManager(
                 ManagerButton {
                     variant: ManagerButtonVariant::Primary,
                     onclick: move |_| {
-                        let _ = send(&vmux_api::service::RelaunchRequest);
+                        let _ = send(&RelaunchRequest);
                     },
                     {translate("extensions-relaunch")}
                 }

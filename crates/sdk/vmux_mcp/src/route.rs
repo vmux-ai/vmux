@@ -1,5 +1,4 @@
 use vmux_api::VmuxRoute;
-use vmux_api::page_metadata::PageMetadata;
 #[cfg(feature = "host")]
 use vmux_tool::state::ToolsNavigateRequest;
 
@@ -7,12 +6,9 @@ use vmux_tool::state::ToolsNavigateRequest;
 pub(crate) struct ToolRoute(String);
 
 impl ToolRoute {
+    #[cfg(test)]
     pub(crate) fn named(id: impl Into<String>) -> Self {
         Self(id.into())
-    }
-
-    pub(crate) fn from_metadata(metadata: &PageMetadata) -> Option<Self> {
-        Self::parse(&metadata.url)
     }
 
     #[cfg(feature = "host")]
@@ -21,7 +17,7 @@ impl ToolRoute {
     }
 
     pub(crate) fn parse(url: &str) -> Option<Self> {
-        let root = VmuxRoute::parse(crate::McpPlugin::url())?;
+        let root = VmuxRoute::parse(VmuxRoute::TOOLS_ROOT)?;
         let route = VmuxRoute::parse(url)?.canonicalized();
         if route.host() != root.host() || route.query().is_some() || route.fragment().is_some() {
             return None;
@@ -35,8 +31,9 @@ impl ToolRoute {
         self.0.as_str()
     }
 
+    #[cfg(any(feature = "host", test))]
     pub(crate) fn url(&self) -> String {
-        format!("{}{}", crate::McpPlugin::url(), self.id())
+        format!("{}{}", VmuxRoute::TOOLS_ROOT, self.id())
     }
 }
 
@@ -45,9 +42,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn routes_are_derived_from_the_tool_page() {
+    fn routes_are_derived_from_the_tool_root() {
         assert_eq!(
-            ToolRoute::parse(crate::McpPlugin::url()),
+            ToolRoute::parse(VmuxRoute::TOOLS_ROOT),
             Some(ToolRoute::named("acp"))
         );
         assert_eq!(

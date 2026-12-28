@@ -62,6 +62,7 @@ pub struct VmuxRoute(url::Url);
 
 impl VmuxRoute {
     pub const SESSIONS_ROOT: &str = "vmux://sessions/";
+    pub const TOOLS_ROOT: &str = "vmux://tools/";
 
     pub fn parse(value: &str) -> Option<Self> {
         Self::try_from(value).ok()

@@ -1,4 +1,5 @@
 use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
 use dioxus::prelude::*;
 use vmux_ui::components::avatar::ProviderThumbnail;
 use vmux_ui::components::button::{Button, ButtonSize};
@@ -7,17 +8,23 @@ use vmux_ui::components::progress::{LoadingIcon, Progress, ProgressIndicator};
 use vmux_ui::i18n::translate;
 use vmux_ui::icon::{LineIcon, LineIconView};
 
+const SETUP_GUIDE_ID: &str = "vmux-setup-guide";
+pub(super) const SETUP_GUIDE_COLOR: &str = "#6366f1";
+
 #[component]
 pub(super) fn SetupTurn(children: Element) -> Element {
+    let svg = include_str!("../../assets/setup-guide.svg");
+    let avatar = format!("data:image/svg+xml;base64,{}", STANDARD.encode(svg));
+    let name = translate("onboarding-guide");
     rsx! {
         div { class: "chat-message-enter chat-assistant-turn group flex w-full gap-3 px-1 py-1 [contain-intrinsic-size:auto_160px] [contain:layout_paint_style] [content-visibility:auto]", "data-vmux-scroll-layout": "",
             ProviderThumbnail {
-                src: Some(SetupGuide::avatar()), seed: SetupGuide::ID.to_string(),
-                background: SetupGuide::COLOR.to_string(), alt: SetupGuide::name(),
+                src: Some(avatar), seed: SETUP_GUIDE_ID.to_string(),
+                background: SETUP_GUIDE_COLOR.to_string(), alt: name.clone(),
                 class: "mt-0.5 h-6 w-6 text-[8px]".to_string(),
             }
             div { class: "relative min-w-0 flex-1",
-                div { class: "mb-1 text-xs font-medium text-muted-foreground", {SetupGuide::name()} }
+                div { class: "mb-1 text-xs font-medium text-muted-foreground", "{name}" }
                 div { class: "flex min-w-0 flex-col gap-2.5", {children} }
                 div { class: "mt-1 h-6" }
             }
@@ -92,24 +99,5 @@ pub(super) fn SetupProgress(
                 }
             }
         }
-    }
-}
-
-pub(super) struct SetupGuide(());
-
-impl SetupGuide {
-    pub(super) const ID: &str = "vmux-setup-guide";
-    pub(super) const COLOR: &str = "#6366f1";
-
-    pub(super) fn name() -> String {
-        translate("onboarding-guide")
-    }
-
-    pub(super) fn avatar() -> String {
-        let svg = include_str!("../../assets/setup-guide.svg");
-        format!(
-            "data:image/svg+xml;base64,{}",
-            base64::engine::general_purpose::STANDARD.encode(svg)
-        )
     }
 }
