@@ -7,18 +7,14 @@ fn zero_policy_files_requires_zero_fragments_and_passes_with_automatic_proofs() 
     let _ = std::fs::remove_file(repository.0.path().join("ecs-policy.ron"));
     std::fs::create_dir_all(repository.0.path().join("crates/feature/demo/src")).unwrap();
     let loaded = Policy::load(repository.0.path()).expect("empty workspace without policy files");
-    assert!(loaded.legacy.is_empty());
     assert!(loaded.boundaries.is_empty());
+    assert!(loaded.values.is_empty());
+    assert!(loaded.shape.enums.is_empty());
+    assert!(loaded.shape.bodies.is_empty());
     repository.write("crates/feature/demo/src/lib.rs", "");
-    repository.snapshot();
-    let fetched = Policy::from_git(repository.0.path(), "origin/main")
-        .expect("empty git tree without policy files");
-    assert!(fetched.legacy.is_empty());
-    assert!(fetched.boundaries.is_empty());
-    repository.write("crates/feature/demo/ecs-policy.ron", "(legacy: [])");
-    assert!(Policy::load(repository.0.path()).is_err());
-    repository.snapshot();
-    assert!(Policy::from_git(repository.0.path(), "origin/main").is_err());
+    repository.write("crates/feature/demo/ecs-policy.ron", "()");
+    let error = Policy::load(repository.0.path()).err().unwrap();
+    assert!(error.contains("Missing root policy"), "{error}");
 }
 
 #[test]

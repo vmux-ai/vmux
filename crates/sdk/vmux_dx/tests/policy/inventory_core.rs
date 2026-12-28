@@ -1,11 +1,62 @@
 use super::compiler_inputs::CompilerInputs;
 use super::*;
+use std::any::Any;
 use std::collections::{BTreeMap, BTreeSet};
+use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::path::Path;
 use std::rc::Rc;
+use std::sync::{Mutex, OnceLock, mpsc};
+use std::thread;
 use syn::Type;
 use syn::ext::IdentExt;
 use syn::visit::Visit;
+
+type InventoryJob = Box<dyn FnOnce(&Inventory) + Send>;
+
+struct WorkspaceInventoryWorker {
+    sender: Mutex<mpsc::Sender<InventoryJob>>,
+}
+
+static WORKSPACE_INVENTORY: OnceLock<WorkspaceInventoryWorker> = OnceLock::new();
+
+impl WorkspaceInventoryWorker {
+    fn start(root: &'static Path) -> Self {
+        let (sender, receiver) = mpsc::channel::<InventoryJob>();
+        thread::Builder::new()
+            .name("policy-workspace-inventory".to_string())
+            .spawn(move || {
+                let inventory = Inventory::workspace(root);
+                while let Ok(job) = receiver.recv() {
+                    job(&inventory);
+                }
+            })
+            .expect("spawn policy workspace inventory worker");
+        Self {
+            sender: Mutex::new(sender),
+        }
+    }
+
+    fn execute<R: Send + 'static>(&self, f: impl FnOnce(&Inventory) -> R + Send + 'static) -> R {
+        let (reply_tx, reply_rx) = mpsc::sync_channel::<Result<R, Box<dyn Any + Send>>>(1);
+        let job: InventoryJob = Box::new(move |inventory| {
+            let outcome = catch_unwind(AssertUnwindSafe(|| f(inventory)));
+            let _ = reply_tx.send(outcome);
+        });
+        {
+            let guard = self.sender.lock().expect("inventory worker sender lock");
+            guard
+                .send(job)
+                .expect("send job to policy workspace inventory worker");
+        }
+        match reply_rx
+            .recv()
+            .expect("receive result from policy workspace inventory worker")
+        {
+            Ok(value) => value,
+            Err(payload) => resume_unwind(payload),
+        }
+    }
+}
 
 impl Inventory {
     pub(super) fn real_query_registrations(&self) -> BTreeSet<String> {
@@ -114,6 +165,14 @@ impl Inventory {
             entry = self.resolve(&entry.namespace, &path, &mut BTreeSet::new())?;
         }
         Some(entry)
+    }
+
+    pub(super) fn with_workspace<R: Send + 'static>(
+        f: impl FnOnce(&Self) -> R + Send + 'static,
+    ) -> R {
+        WORKSPACE_INVENTORY
+            .get_or_init(|| WorkspaceInventoryWorker::start(Workspace::root()))
+            .execute(f)
     }
 
     pub(super) fn workspace(root: &Path) -> Self {
@@ -647,13 +706,9 @@ impl Inventory {
                 return false;
             }
             if policy
-                .legacy
+                .upstream
                 .iter()
-                .any(|legacy| legacy.key == field.key && legacy.fingerprint == field.fingerprint)
-                || policy
-                    .upstream
-                    .iter()
-                    .any(|upstream| upstream.entries.get(&field.key) == Some(&field.fingerprint))
+                .any(|upstream| upstream.entries.get(&field.key) == Some(&field.fingerprint))
             {
                 continue;
             }
@@ -692,11 +747,9 @@ impl Inventory {
                     if (matches!(entry.kind, Kind::Function | Kind::Alias) || entry.parameter)
                         && field.ecs
                         && self.used(field)
-                        && (policy.legacy.iter().any(|legacy| {
-                            legacy.key == field.key && legacy.fingerprint == field.fingerprint
-                        }) || policy.upstream.iter().any(|upstream| {
+                        && policy.upstream.iter().any(|upstream| {
                             upstream.entries.get(&field.key) == Some(&field.fingerprint)
-                        })) => {}
+                        }) => {}
                 Some(field)
                     if entry.path.starts_with("patches/")
                         && policy.upstream.iter().any(|upstream| {

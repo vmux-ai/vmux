@@ -706,24 +706,12 @@ fn indexed_result_inference_does_not_bind_unresolved_parameters_to_shadow_types(
 
 #[test]
 fn canonical_job_inputs_cannot_hide_unowned_output_values() {
-    for (output, legacy, expected) in [
-        ("Unowned", false, false),
-        ("Unowned", true, true),
-        ("Self", false, true),
-    ] {
+    for (output, expected) in [("Unowned", false), ("Self", true)] {
         let mut inventory = Inventory::default();
         inventory.source("crates/sdk/vmux_ecs/src/jobs.rs", "use bevy_ecs::prelude::*; pub trait Job{type Output;} #[derive(Component)] pub struct JobResult<J:Job>(pub Result<J::Output,String>);");
         inventory.source("crates/feature/receiver/src/lib.rs", &format!("use bevy_app::{{App,Plugin,Update}}; use bevy_ecs::prelude::*; use vmux_ecs::jobs::{{Job,JobResult}}; #[derive(Component)] struct Input; struct Unowned; impl Job for Input{{type Output={output};}} fn own(input:Query<&Input>){{}} fn receive(input:Query<&JobResult<Input>>){{}} struct RootPlugin; impl Plugin for RootPlugin{{fn build(&self,app:&mut App){{app.add_systems(Update,(own,receive));}}}}"));
         inventory.resolve_usage();
-        let mut policy = Policy::default();
-        if legacy {
-            let key = inventory.key("struct:Unowned");
-            policy.legacy.push(Legacy {
-                key: key.clone(),
-                fingerprint: inventory.entries[&key].fingerprint.clone(),
-                issue: "VMX-253".into(),
-            });
-        }
+        let policy = Policy::default();
         assert!(inventory.canonical(
             &inventory.entries[&inventory.key("struct:Input")],
             &policy,
@@ -736,7 +724,7 @@ fn canonical_job_inputs_cannot_hide_unowned_output_values() {
                 &mut BTreeSet::new()
             ),
             expected,
-            "{output}: legacy={legacy}"
+            "{output}"
         );
     }
 }

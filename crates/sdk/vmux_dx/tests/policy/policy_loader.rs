@@ -1,9 +1,15 @@
 use super::*;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::sync::OnceLock;
+
+static WORKSPACE_POLICY: OnceLock<Policy> = OnceLock::new();
 
 impl Policy {
+    pub(super) fn current() -> &'static Self {
+        WORKSPACE_POLICY
+            .get_or_init(|| Self::load(Workspace::root()).expect("valid zero-policy workspace"))
+    }
     pub(super) fn load(root: &Path) -> Result<Self, String> {
         let mut files = Vec::new();
         for directory in ["crates", "examples", "website", "patches", "scripts"] {
@@ -30,16 +36,12 @@ impl Policy {
     }
 
     pub(super) fn check_root(&self) -> Result<(), String> {
-        if !self.legacy.is_empty()
-            || !self.boundaries.is_empty()
+        if !self.boundaries.is_empty()
             || !self.values.is_empty()
-            || !self.shape.debt.is_empty()
             || !self.shape.enums.is_empty()
             || !self.shape.bodies.is_empty()
         {
-            return Err(
-                "Root policy holds only historical revisions and upstream references".into(),
-            );
+            return Err("Root policy holds only upstream references".into());
         }
         Ok(())
     }
@@ -51,25 +53,16 @@ impl Policy {
         if Self::directory(relative).as_deref() != Some(directory) {
             return Err(format!("Misplaced policy fragment {}", relative.display()));
         }
-        if !fragment.revision.is_empty()
-            || !fragment.upstream.is_empty()
-            || !fragment.shape.revision.is_empty()
-        {
+        if !fragment.upstream.is_empty() {
             return Err(format!(
                 "Global provenance belongs in root policy: {}",
                 relative.display()
             ));
         }
-        for record in &fragment.legacy {
-            Self::check_record(directory, &record.key)?;
-        }
         for record in &fragment.boundaries {
             Self::check_record(directory, &record.key)?;
         }
         for record in &fragment.values {
-            Self::check_record(directory, &record.key)?;
-        }
-        for record in &fragment.shape.debt {
             Self::check_record(directory, &record.key)?;
         }
         for record in &fragment.shape.enums {
@@ -78,10 +71,8 @@ impl Policy {
         for record in &fragment.shape.bodies {
             Self::check_record(directory, &record.key)?;
         }
-        self.legacy.extend(fragment.legacy);
         self.boundaries.extend(fragment.boundaries);
         self.values.extend(fragment.values);
-        self.shape.debt.extend(fragment.shape.debt);
         self.shape.enums.extend(fragment.shape.enums);
         self.shape.bodies.extend(fragment.shape.bodies);
         Ok(())
@@ -176,7 +167,7 @@ impl Policy {
     pub(super) fn audit(&self, inventory: &Inventory) -> Vec<String> {
         let mut errors = Vec::new();
         let mut records = BTreeSet::new();
-        let mut legacy_by_key = BTreeMap::new();
+        let mut upstream_by_key = BTreeMap::new();
         let mut upstream_keys = BTreeSet::new();
         for upstream in &self.upstream {
             let pinned = UPSTREAM_SETS.iter().any(|(package, digest)| {
@@ -194,26 +185,8 @@ impl Policy {
                 }
                 if inventory.matches(key, fingerprint) {
                     records.insert(key);
-                    legacy_by_key.insert(key.as_str(), fingerprint.as_str());
+                    upstream_by_key.insert(key.as_str(), fingerprint.as_str());
                 }
-            }
-        }
-        for legacy in &self.legacy {
-            legacy_by_key.insert(legacy.key.as_str(), legacy.fingerprint.as_str());
-            if !records.insert(&legacy.key) {
-                errors.push(format!("duplicate policy entry {}", legacy.key));
-            }
-            if legacy.issue != "VMX-253" {
-                errors.push(format!(
-                    "legacy entry needs its migration issue: {}",
-                    legacy.key
-                ));
-            }
-            if !inventory.matches(&legacy.key, &legacy.fingerprint) {
-                errors.push(format!(
-                    "remove changed/deleted legacy entry {}",
-                    legacy.key
-                ));
             }
         }
         for boundary in &self.boundaries {
@@ -263,7 +236,7 @@ impl Policy {
             if entry.generated_query.is_some() {
                 continue;
             }
-            if legacy_by_key
+            if upstream_by_key
                 .get(entry.key.as_str())
                 .is_some_and(|fingerprint| *fingerprint == entry.fingerprint)
             {
@@ -283,146 +256,5 @@ impl Policy {
             ));
         }
         errors
-    }
-
-    pub(super) fn fetched(root: &Path) -> Self {
-        Self::from_git(root, "origin/main")
-            .expect("fetch valid origin main before policy validation")
-    }
-
-    pub(super) fn from_git(root: &Path, revision: &str) -> Result<Self, String> {
-        let output = Command::new("git")
-            .args(["rev-parse", "--verify", &format!("{revision}^{{commit}}")])
-            .current_dir(root)
-            .output()
-            .map_err(|error| error.to_string())?;
-        if !output.status.success() {
-            return Err(format!("Cannot resolve policy revision {revision}"));
-        }
-        let captured = String::from_utf8(output.stdout).map_err(|error| error.to_string())?;
-        let revision = captured.trim();
-        let output = Command::new("git")
-            .args(["ls-tree", "-r", "-z", revision])
-            .current_dir(root)
-            .output()
-            .map_err(|error| error.to_string())?;
-        if !output.status.success() {
-            return Err(format!("Cannot read policy tree {revision}"));
-        }
-        let source = String::from_utf8(output.stdout).map_err(|error| error.to_string())?;
-        let mut paths = BTreeSet::new();
-        for entry in source.split('\0') {
-            if entry.is_empty() {
-                continue;
-            }
-            let (header, path) = entry.split_once('\t').ok_or("Invalid Git tree entry")?;
-            let path = Path::new(path);
-            if path.file_name().is_none_or(|name| name != "ecs-policy.ron") {
-                continue;
-            }
-            if path != Path::new("ecs-policy.ron")
-                && (!["crates", "examples", "website", "patches", "scripts"]
-                    .iter()
-                    .any(|directory| path.starts_with(directory))
-                    || path.components().any(|part| {
-                        matches!(
-                            part.as_os_str().to_str(),
-                            Some(
-                                "target"
-                                    | "node_modules"
-                                    | ".git"
-                                    | ".worktrees"
-                                    | "dist"
-                                    | ".vmux"
-                                    | ".build-tools"
-                            )
-                        )
-                    }))
-            {
-                continue;
-            }
-            if header
-                .split_whitespace()
-                .next()
-                .is_none_or(|mode| !matches!(mode, "100644" | "100755"))
-            {
-                return Err(format!("Policy must be a regular file: {}", path.display()));
-            }
-            paths.insert(path.to_path_buf());
-        }
-        if !paths.remove(Path::new("ecs-policy.ron")) {
-            if !paths.is_empty() {
-                return Err("Missing root policy while policy fragments remain".into());
-            }
-            return Ok(Self::default());
-        }
-        let mut policy = Self::read_git(root, revision, Path::new("ecs-policy.ron"))?;
-        policy.check_root()?;
-        for path in paths {
-            policy.append(&path, Self::read_git(root, revision, &path)?)?;
-        }
-        Ok(policy)
-    }
-
-    pub(super) fn read_git(root: &Path, revision: &str, path: &Path) -> Result<Self, String> {
-        let output = Command::new("git")
-            .args(["show", &format!("{revision}:{}", path.display())])
-            .current_dir(root)
-            .output()
-            .map_err(|error| error.to_string())?;
-        if !output.status.success() {
-            return Err(format!(
-                "Cannot read policy {} at {revision}",
-                path.display()
-            ));
-        }
-        ron::Options::default()
-            .with_default_extension(ron::extensions::Extensions::IMPLICIT_SOME)
-            .from_str(&String::from_utf8(output.stdout).map_err(|error| error.to_string())?)
-            .map_err(|error| format!("{}: {error}", path.display()))
-    }
-
-    pub(super) fn prove_legacy(&self, root: &Path) {
-        if self.revision.is_empty() && self.legacy.is_empty() {
-            assert!(
-                Self::fetched(root).legacy.is_empty(),
-                "cannot remove root policy while legacy debt remains on origin/main"
-            );
-            return;
-        }
-        assert_eq!(
-            self.revision, FROZEN_REVISION,
-            "the historical audit revision is immutable"
-        );
-        assert!(
-            self.revision.len() == 40 && self.revision.bytes().all(|byte| byte.is_ascii_hexdigit()),
-            "exact historical audit revision required"
-        );
-        let mut paths = BTreeSet::new();
-        for legacy in &self.legacy {
-            paths.insert(legacy.key.split('|').next().unwrap());
-        }
-        let mut historical = Inventory::default();
-        for path in paths {
-            let output = Command::new("git")
-                .args(["show", &format!("{}:{path}", self.revision)])
-                .current_dir(root)
-                .output()
-                .expect("historical source must be available");
-            assert!(
-                output.status.success(),
-                "cannot prove frozen source {path}: {}",
-                String::from_utf8_lossy(&output.stderr)
-            );
-            let source = String::from_utf8(output.stdout).expect("historical source is UTF-8");
-            historical.source(path, &source);
-        }
-        for legacy in &self.legacy {
-            assert!(
-                historical.matches(&legacy.key, &legacy.fingerprint),
-                "legacy baseline cannot grow or be refreshed: {}",
-                legacy.key
-            );
-        }
     }
 }
