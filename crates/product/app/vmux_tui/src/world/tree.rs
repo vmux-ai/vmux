@@ -16,7 +16,7 @@ use vmux_terminal::{ProcessExited, Terminal};
 use super::types::{FindWindowEntry, TreeEntry, TreeEntryKind};
 
 #[derive(SystemParam)]
-pub(crate) struct WorkspaceNodeReader<'w, 's> {
+pub(crate) struct PowerOverlayState<'w, 's> {
     spaces: Query<'w, 's, (Entity, &'static SpaceId, Has<Active>), With<Space>>,
     tabs: Query<
         'w,
@@ -47,9 +47,46 @@ pub(crate) struct WorkspaceNodeReader<'w, 's> {
         With<Terminal>,
     >,
     metadata: Query<'w, 's, &'static PageMetadata>,
+    sync_panes: Query<'w, 's, (), With<SynchronizePanes>>,
+    display_panes: Query<'w, 's, &'static DisplayPanesOverlay>,
 }
 
-impl WorkspaceNodeReader<'_, '_> {
+impl PowerOverlayState<'_, '_> {
+    pub(crate) fn is_synchronized(&self) -> bool {
+        self.active_tab()
+            .is_some_and(|tab| self.sync_panes.contains(tab))
+    }
+
+    pub(crate) fn active_display_panes(&self) -> Option<Vec<Entity>> {
+        self.active_tab()
+            .and_then(|tab| self.display_panes.get(tab).ok())
+            .map(|overlay| overlay.panes.clone())
+    }
+
+    pub(crate) fn live_terminals(&self) -> Vec<(Entity, ProcessId)> {
+        let Some(tab) = self.active_tab() else {
+            return Vec::new();
+        };
+        let mut leaves = Vec::new();
+        self.collect_leaves(tab, &mut leaves);
+        let mut out = Vec::new();
+        for pane in leaves {
+            let Some(stack) = self.active_stack_of(pane) else {
+                continue;
+            };
+            let Some(terminal) = self.terminal_of(stack) else {
+                continue;
+            };
+            let Ok((Some(pid), _, _, _, _, exited)) = self.terminals.get(terminal) else {
+                continue;
+            };
+            if !exited {
+                out.push((terminal, *pid));
+            }
+        }
+        out
+    }
+
     pub(crate) fn active_tab(&self) -> Option<Entity> {
         let space = self.spaces.iter().find(|(_, _, a)| *a).map(|(e, _, _)| e);
         self.tabs
@@ -105,9 +142,13 @@ impl WorkspaceNodeReader<'_, '_> {
             .iter()
             .find(|&c| self.terminals.contains(c))
     }
+}
 
-    fn sorted_space_tabs(&self, space: Entity) -> Vec<(Entity, String, String)> {
-        let mut tabs: Vec<_> = self
+struct SpaceTabsQuery<'a, 'w, 's>(&'a PowerOverlayState<'w, 's>, Entity);
+
+impl From<SpaceTabsQuery<'_, '_, '_>> for Vec<(Entity, String, String)> {
+    fn from(SpaceTabsQuery(state, space): SpaceTabsQuery<'_, '_, '_>) -> Self {
+        let mut tabs: Vec<_> = state
             .tabs
             .iter()
             .filter(|(_, _, _, parent, _)| parent.is_some_and(|p| p.parent() == space))
@@ -124,13 +165,17 @@ impl WorkspaceNodeReader<'_, '_> {
         tabs.sort_by_key(|(order, e, _, _)| (*order, e.to_bits()));
         tabs.into_iter().map(|(_, e, l, d)| (e, l, d)).collect()
     }
+}
 
-    fn pane_info(&self, pane: Entity) -> (String, String, String) {
-        let Some(stack) = self.active_stack_of(pane) else {
+struct PaneSummaryQuery<'a, 'w, 's>(&'a PowerOverlayState<'w, 's>, Entity);
+
+impl From<PaneSummaryQuery<'_, '_, '_>> for (String, String, String) {
+    fn from(PaneSummaryQuery(state, pane): PaneSummaryQuery<'_, '_, '_>) -> Self {
+        let Some(stack) = state.active_stack_of(pane) else {
             return ("Pane".into(), String::new(), String::new());
         };
-        if let Some(terminal) = self.terminal_of(stack)
-            && let Ok((_, _, id, meta, cwd, _)) = self.terminals.get(terminal)
+        if let Some(terminal) = state.terminal_of(stack)
+            && let Ok((_, _, id, meta, cwd, _)) = state.terminals.get(terminal)
         {
             let title = id
                 .and_then(|id| id.title.as_deref())
@@ -143,7 +188,7 @@ impl WorkspaceNodeReader<'_, '_> {
                 .unwrap_or_default();
             return (title.into(), url, cwd);
         }
-        if let Ok(meta) = self.metadata.get(stack) {
+        if let Ok(meta) = state.metadata.get(stack) {
             let title = if meta.title.is_empty() {
                 &meta.url
             } else {
@@ -155,56 +200,13 @@ impl WorkspaceNodeReader<'_, '_> {
     }
 }
 
-#[derive(SystemParam)]
-pub(crate) struct PowerOverlayState<'w, 's> {
-    pub(crate) nodes: WorkspaceNodeReader<'w, 's>,
-    sync_panes: Query<'w, 's, (), With<SynchronizePanes>>,
-    display_panes: Query<'w, 's, &'static DisplayPanesOverlay>,
-}
+pub(crate) struct WorkspaceTreeQuery<'a, 'w, 's>(
+    pub(crate) &'a PowerOverlayState<'w, 's>,
+    pub(crate) &'a HashSet<Entity>,
+);
 
-impl PowerOverlayState<'_, '_> {
-    pub(crate) fn is_synchronized(&self) -> bool {
-        self.nodes
-            .active_tab()
-            .is_some_and(|tab| self.sync_panes.contains(tab))
-    }
-
-    pub(crate) fn active_display_panes(&self) -> Option<Vec<Entity>> {
-        self.nodes
-            .active_tab()
-            .and_then(|tab| self.display_panes.get(tab).ok())
-            .map(|overlay| overlay.panes.clone())
-    }
-
-    pub(crate) fn live_terminals(&self) -> Vec<(Entity, ProcessId)> {
-        let Some(tab) = self.nodes.active_tab() else {
-            return Vec::new();
-        };
-        let mut leaves = Vec::new();
-        self.nodes.collect_leaves(tab, &mut leaves);
-        let mut out = Vec::new();
-        for pane in leaves {
-            let Some(stack) = self.nodes.active_stack_of(pane) else {
-                continue;
-            };
-            let Some(terminal) = self.nodes.terminal_of(stack) else {
-                continue;
-            };
-            let Ok((Some(pid), _, _, _, _, exited)) = self.nodes.terminals.get(terminal) else {
-                continue;
-            };
-            if !exited {
-                out.push((terminal, *pid));
-            }
-        }
-        out
-    }
-}
-
-pub(crate) struct WorkspaceTreeEntries(pub(crate) Vec<TreeEntry>);
-
-impl From<(&WorkspaceNodeReader<'_, '_>, &HashSet<Entity>)> for WorkspaceTreeEntries {
-    fn from((nodes, collapsed): (&WorkspaceNodeReader<'_, '_>, &HashSet<Entity>)) -> Self {
+impl From<WorkspaceTreeQuery<'_, '_, '_>> for Vec<TreeEntry> {
+    fn from(WorkspaceTreeQuery(nodes, collapsed): WorkspaceTreeQuery<'_, '_, '_>) -> Self {
         let pane_preview = |pane: Entity| {
             let Some(stack) = nodes.active_stack_of(pane) else {
                 return Vec::new();
@@ -244,7 +246,7 @@ impl From<(&WorkspaceNodeReader<'_, '_>, &HashSet<Entity>)> for WorkspaceTreeEnt
         spaces.sort_by(|a, b| a.1.cmp(&b.1));
         let mut entries = Vec::new();
         for (space, space_name, space_active) in spaces {
-            let space_tabs = nodes.sorted_space_tabs(space);
+            let space_tabs = Vec::<(Entity, String, String)>::from(SpaceTabsQuery(nodes, space));
             let space_collapsed = collapsed.contains(&space);
             entries.push(TreeEntry {
                 kind: TreeEntryKind::Space {
@@ -282,7 +284,8 @@ impl From<(&WorkspaceNodeReader<'_, '_>, &HashSet<Entity>)> for WorkspaceTreeEnt
                     continue;
                 }
                 for pane in leaves {
-                    let (title, url, cwd) = nodes.pane_info(pane);
+                    let (title, url, cwd) =
+                        <(String, String, String)>::from(PaneSummaryQuery(nodes, pane));
                     let detail = if !cwd.is_empty() { cwd } else { url };
                     entries.push(TreeEntry {
                         kind: TreeEntryKind::Pane { space, tab, pane },
@@ -296,14 +299,17 @@ impl From<(&WorkspaceNodeReader<'_, '_>, &HashSet<Entity>)> for WorkspaceTreeEnt
                 }
             }
         }
-        Self(entries)
+        entries
     }
 }
 
-pub(crate) struct WorkspaceWindowEntries(pub(crate) Vec<FindWindowEntry>);
+pub(crate) struct WorkspaceWindowQuery<'a, 'w, 's>(
+    pub(crate) &'a PowerOverlayState<'w, 's>,
+    pub(crate) &'a str,
+);
 
-impl From<(&WorkspaceNodeReader<'_, '_>, &str)> for WorkspaceWindowEntries {
-    fn from((nodes, query): (&WorkspaceNodeReader<'_, '_>, &str)) -> Self {
+impl From<WorkspaceWindowQuery<'_, '_, '_>> for Vec<FindWindowEntry> {
+    fn from(WorkspaceWindowQuery(nodes, query): WorkspaceWindowQuery<'_, '_, '_>) -> Self {
         let needle = query.trim().to_ascii_lowercase();
         let active_tab = nodes.active_tab();
         let mut spaces: Vec<(Entity, String, bool)> = nodes
@@ -314,12 +320,15 @@ impl From<(&WorkspaceNodeReader<'_, '_>, &str)> for WorkspaceWindowEntries {
         spaces.sort_by(|a, b| a.1.cmp(&b.1));
         let mut results = Vec::new();
         for (space, space_name, space_active) in spaces {
-            for (tab, tab_name, tab_dir) in nodes.sorted_space_tabs(space) {
+            for (tab, tab_name, tab_dir) in
+                Vec::<(Entity, String, String)>::from(SpaceTabsQuery(nodes, space))
+            {
                 let mut leaves = Vec::new();
                 nodes.collect_leaves(tab, &mut leaves);
                 let focused_pane = nodes.focused_pane_in(tab);
                 for pane in leaves {
-                    let (title, url, cwd) = nodes.pane_info(pane);
+                    let (title, url, cwd) =
+                        <(String, String, String)>::from(PaneSummaryQuery(nodes, pane));
                     let haystack = format!("{space_name} {tab_name} {title} {url} {cwd} {tab_dir}")
                         .to_ascii_lowercase();
                     if !needle.is_empty() && !haystack.contains(&needle) {
@@ -347,6 +356,6 @@ impl From<(&WorkspaceNodeReader<'_, '_>, &str)> for WorkspaceWindowEntries {
                 }
             }
         }
-        Self(results)
+        results
     }
 }

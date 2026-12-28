@@ -8,8 +8,8 @@ use vmux_layout::tab::{JumpToNodeRequest, RenameTabRequest};
 use crate::input::{CsiInput, RawKeyInput};
 use crate::session::{FindWindowModal, RenameTabModal, TreePickerModal, TuiDisplay};
 use crate::world::{
-    PowerOverlayState, TreeEntry, TreeEntryKind, WorkspaceNodeReader, WorkspaceTreeEntries,
-    WorkspaceWindowEntries,
+    FindWindowEntry, PowerOverlayState, TreeEntry, TreeEntryKind, WorkspaceTreeQuery,
+    WorkspaceWindowQuery,
 };
 
 #[derive(Clone, Copy)]
@@ -87,19 +87,15 @@ impl TreeCollapseOps<'_> {
     }
 }
 
-#[derive(SystemParam)]
-struct TreePickerHandler<'w, 's> {
-    modals: Query<'w, 's, (Entity, &'static mut TreePickerModal)>,
-    nodes: WorkspaceNodeReader<'w, 's>,
-    commands: Commands<'w, 's>,
+#[derive(Clone, Copy)]
+struct TreePickerStep {
+    consumed: usize,
+    close: bool,
+    jump: Option<JumpToNodeRequest>,
 }
 
-impl TreePickerHandler<'_, '_> {
-    fn handle(&mut self, bytes: &[u8], display: &mut TuiDisplay) -> Option<usize> {
-        let Ok((entity, mut modal)) = self.modals.single_mut() else {
-            return None;
-        };
-        let entries = WorkspaceTreeEntries::from((&self.nodes, &modal.collapsed)).0;
+impl From<(&[u8], &mut TreePickerModal, &[TreeEntry])> for TreePickerStep {
+    fn from((bytes, modal, entries): (&[u8], &mut TreePickerModal, &[TreeEntry])) -> Self {
         let len = entries.len();
         if len > 0 && modal.selected >= len {
             modal.selected = len - 1;
@@ -110,58 +106,53 @@ impl TreePickerHandler<'_, '_> {
                 if len > 0 {
                     modal.selected = (modal.selected + len - 1) % len;
                 }
-                display.full_clear = true;
-                return Some(3);
+                return Self {
+                    consumed: 3,
+                    close: false,
+                    jump: None,
+                };
             }
             [0x1b, b'[' | b'O', b'B', ..] => {
                 if len > 0 {
                     modal.selected = (modal.selected + 1) % len;
                 }
-                display.full_clear = true;
-                return Some(3);
+                return Self {
+                    consumed: 3,
+                    close: false,
+                    jump: None,
+                };
             }
             [0x1b, b'[' | b'O', b'C', ..] => {
                 TreeCollapseOps(&mut modal.collapsed).expand(entries.get(selected));
-                display.full_clear = true;
-                return Some(3);
+                return Self {
+                    consumed: 3,
+                    close: false,
+                    jump: None,
+                };
             }
             [0x1b, b'[' | b'O', b'D', ..] => {
                 TreeCollapseOps(&mut modal.collapsed).collapse(entries.get(selected));
-                display.full_clear = true;
-                return Some(3);
+                return Self {
+                    consumed: 3,
+                    close: false,
+                    jump: None,
+                };
             }
             _ => {}
         }
         let (byte, consumed) = <(u8, usize)>::try_from(ModalKeyInput(bytes)).unwrap_or((0, 1));
+        let mut close = false;
+        let mut jump = None;
         match byte {
-            0x1b | 0x03 | b'q' => {
-                self.commands.entity(entity).try_despawn();
-                display.modal_closed = true;
-                display.full_clear = true;
-            }
-            b'k' | 0x10 if len > 0 => {
-                modal.selected = (modal.selected + len - 1) % len;
-                display.full_clear = true;
-            }
-            b'j' | 0x0e if len > 0 => {
-                modal.selected = (modal.selected + 1) % len;
-                display.full_clear = true;
-            }
-            b'l' => {
-                TreeCollapseOps(&mut modal.collapsed).expand(entries.get(selected));
-                display.full_clear = true;
-            }
-            b'h' => {
-                TreeCollapseOps(&mut modal.collapsed).collapse(entries.get(selected));
-                display.full_clear = true;
-            }
-            b' ' => {
-                TreeCollapseOps(&mut modal.collapsed).toggle(entries.get(selected));
-                display.full_clear = true;
-            }
+            0x1b | 0x03 | b'q' => close = true,
+            b'k' | 0x10 if len > 0 => modal.selected = (modal.selected + len - 1) % len,
+            b'j' | 0x0e if len > 0 => modal.selected = (modal.selected + 1) % len,
+            b'l' => TreeCollapseOps(&mut modal.collapsed).expand(entries.get(selected)),
+            b'h' => TreeCollapseOps(&mut modal.collapsed).collapse(entries.get(selected)),
+            b' ' => TreeCollapseOps(&mut modal.collapsed).toggle(entries.get(selected)),
             b'\r' | b'\n' => {
                 if let Some(entry) = entries.get(selected) {
-                    let jump = match entry.kind {
+                    jump = Some(match entry.kind {
                         TreeEntryKind::Space { space, .. } => JumpToNodeRequest {
                             space: Some(space),
                             tab: None,
@@ -177,32 +168,29 @@ impl TreePickerHandler<'_, '_> {
                             tab: Some(tab),
                             pane: Some(pane),
                         },
-                    };
-                    self.commands.write_message(jump);
+                    });
                 }
-                self.commands.entity(entity).try_despawn();
-                display.modal_closed = true;
-                display.full_clear = true;
+                close = true;
             }
             _ => {}
         }
-        Some(consumed)
+        Self {
+            consumed,
+            close,
+            jump,
+        }
     }
 }
 
-#[derive(SystemParam)]
-struct FindWindowHandler<'w, 's> {
-    modals: Query<'w, 's, (Entity, &'static mut FindWindowModal)>,
-    nodes: WorkspaceNodeReader<'w, 's>,
-    commands: Commands<'w, 's>,
+#[derive(Clone, Copy)]
+struct FindWindowStep {
+    consumed: usize,
+    close: bool,
+    jump: Option<JumpToNodeRequest>,
 }
 
-impl FindWindowHandler<'_, '_> {
-    fn handle(&mut self, bytes: &[u8], display: &mut TuiDisplay) -> Option<usize> {
-        let Ok((entity, mut modal)) = self.modals.single_mut() else {
-            return None;
-        };
-        let entries = WorkspaceWindowEntries::from((&self.nodes, modal.query.as_str())).0;
+impl From<(&[u8], &mut FindWindowModal, &[FindWindowEntry])> for FindWindowStep {
+    fn from((bytes, modal, entries): (&[u8], &mut FindWindowModal, &[FindWindowEntry])) -> Self {
         let len = entries.len();
         if len > 0 && modal.selected >= len {
             modal.selected = len - 1;
@@ -212,15 +200,21 @@ impl FindWindowHandler<'_, '_> {
                 if len > 0 {
                     modal.selected = (modal.selected + len - 1) % len;
                 }
-                display.full_clear = true;
-                return Some(3);
+                return Self {
+                    consumed: 3,
+                    close: false,
+                    jump: None,
+                };
             }
             [0x1b, b'[' | b'O', b'B', ..] => {
                 if len > 0 {
                     modal.selected = (modal.selected + 1) % len;
                 }
-                display.full_clear = true;
-                return Some(3);
+                return Self {
+                    consumed: 3,
+                    close: false,
+                    jump: None,
+                };
             }
             _ => {}
         }
@@ -229,149 +223,184 @@ impl FindWindowHandler<'_, '_> {
                 if let Some(ch) = event.ch {
                     modal.query.push(ch);
                     modal.selected = 0;
-                    display.full_clear = true;
                 }
-                return Some(consumed);
+                return Self {
+                    consumed,
+                    close: false,
+                    jump: None,
+                };
             }
-            return Some(1);
+            return Self {
+                consumed: 1,
+                close: false,
+                jump: None,
+            };
         };
+        let mut close = false;
+        let mut jump = None;
         match byte {
-            0x1b | 0x03 => {
-                self.commands.entity(entity).try_despawn();
-                display.modal_closed = true;
-                display.full_clear = true;
-            }
-            0x10 if len > 0 => {
-                modal.selected = (modal.selected + len - 1) % len;
-                display.full_clear = true;
-            }
-            0x0e if len > 0 => {
-                modal.selected = (modal.selected + 1) % len;
-                display.full_clear = true;
-            }
+            0x1b | 0x03 => close = true,
+            0x10 if len > 0 => modal.selected = (modal.selected + len - 1) % len,
+            0x0e if len > 0 => modal.selected = (modal.selected + 1) % len,
             0x7f | 0x08 => {
                 modal.query.pop();
                 modal.selected = 0;
-                display.full_clear = true;
             }
             0x15 => {
                 modal.query.clear();
                 modal.selected = 0;
-                display.full_clear = true;
             }
             b'\r' | b'\n' => {
                 if let Some(entry) = entries.get(modal.selected) {
-                    self.commands.write_message(JumpToNodeRequest {
+                    jump = Some(JumpToNodeRequest {
                         space: Some(entry.space),
                         tab: Some(entry.tab),
                         pane: Some(entry.pane),
                     });
                 }
-                self.commands.entity(entity).try_despawn();
-                display.modal_closed = true;
-                display.full_clear = true;
+                close = true;
             }
             0x20..=0x7e => {
                 modal.query.push(byte as char);
                 modal.selected = 0;
-                display.full_clear = true;
             }
             _ => {}
         }
-        Some(consumed)
+        Self {
+            consumed,
+            close,
+            jump,
+        }
     }
 }
 
-#[derive(SystemParam)]
-struct DisplayPanesHandler<'w, 's> {
-    power: PowerOverlayState<'w, 's>,
-    select_pane_index: MessageWriter<'w, SelectPaneIndexRequest>,
-    dismiss_display_panes: MessageWriter<'w, DismissDisplayPanesRequest>,
+#[derive(Clone, Copy)]
+struct RenameTabStep {
+    consumed: usize,
+    close: bool,
+    commit: bool,
 }
 
-impl DisplayPanesHandler<'_, '_> {
-    fn handle(&mut self, bytes: &[u8], display: &mut TuiDisplay) -> Option<usize> {
-        self.power.active_display_panes()?;
-        let (byte, consumed) = match CsiInput(bytes).modal_byte() {
-            Some(decoded) => decoded,
-            None => match CsiInput(bytes).csi_len() {
-                Some(len) => (0, len),
-                None => (*bytes.first()?, 1),
-            },
+impl From<(&[u8], &mut String)> for RenameTabStep {
+    fn from((bytes, draft): (&[u8], &mut String)) -> Self {
+        let Ok((byte, consumed)) = <(u8, usize)>::try_from(ModalKeyInput(bytes)) else {
+            if let Some((event, consumed)) = RawKeyInput(bytes).parse() {
+                if let Some(ch) = event.ch {
+                    draft.push(ch);
+                }
+                return Self {
+                    consumed,
+                    close: false,
+                    commit: false,
+                };
+            }
+            return Self {
+                consumed: 1,
+                close: false,
+                commit: false,
+            };
         };
-        if byte.is_ascii_digit() {
-            self.select_pane_index.write(SelectPaneIndexRequest {
-                index: usize::from(byte - b'0'),
-            });
-        } else {
-            self.dismiss_display_panes.write(DismissDisplayPanesRequest);
+        let mut close = false;
+        let mut commit = false;
+        match byte {
+            0x1b | 0x03 => close = true,
+            0x7f | 0x08 => {
+                draft.pop();
+            }
+            0x15 => draft.clear(),
+            b'\r' | b'\n' => {
+                commit = true;
+                close = true;
+            }
+            0x20..=0x7e => draft.push(byte as char),
+            _ => {}
         }
-        display.full_clear = true;
-        Some(consumed)
+        Self {
+            consumed,
+            close,
+            commit,
+        }
     }
 }
 
 #[derive(SystemParam)]
 pub(crate) struct PowerModalInput<'w, 's> {
-    display_panes: DisplayPanesHandler<'w, 's>,
+    power: PowerOverlayState<'w, 's>,
+    select_pane_index: MessageWriter<'w, SelectPaneIndexRequest>,
+    dismiss_display_panes: MessageWriter<'w, DismissDisplayPanesRequest>,
     rename_tabs: Query<'w, 's, (Entity, &'static mut RenameTabModal)>,
-    tree_picker: TreePickerHandler<'w, 's>,
-    find_window: FindWindowHandler<'w, 's>,
+    tree_pickers: Query<'w, 's, (Entity, &'static mut TreePickerModal)>,
+    find_windows: Query<'w, 's, (Entity, &'static mut FindWindowModal)>,
+    commands: Commands<'w, 's>,
 }
 
 impl PowerModalInput<'_, '_> {
     pub(crate) fn handle(&mut self, bytes: &[u8], display: &mut TuiDisplay) -> Option<usize> {
-        if let Some(consumed) = self.display_panes.handle(bytes, display) {
+        if self.power.active_display_panes().is_some() {
+            let (byte, consumed) = match CsiInput(bytes).modal_byte() {
+                Some(decoded) => decoded,
+                None => match CsiInput(bytes).csi_len() {
+                    Some(len) => (0, len),
+                    None => (*bytes.first()?, 1),
+                },
+            };
+            if byte.is_ascii_digit() {
+                self.select_pane_index.write(SelectPaneIndexRequest {
+                    index: usize::from(byte - b'0'),
+                });
+            } else {
+                self.dismiss_display_panes.write(DismissDisplayPanesRequest);
+            }
+            display.full_clear = true;
             return Some(consumed);
         }
         if let Ok((entity, mut modal)) = self.rename_tabs.single_mut() {
-            let Ok((byte, consumed)) = <(u8, usize)>::try_from(ModalKeyInput(bytes)) else {
-                if let Some((event, consumed)) = RawKeyInput(bytes).parse() {
-                    if let Some(ch) = event.ch {
-                        modal.draft.push(ch);
-                        display.full_clear = true;
-                    }
-                    return Some(consumed);
+            let step = RenameTabStep::from((bytes, &mut modal.draft));
+            if step.commit {
+                let trimmed = modal.draft.trim().to_owned();
+                if !trimmed.is_empty() {
+                    self.commands.write_message(RenameTabRequest {
+                        tab: Some(modal.tab.to_bits().to_string()),
+                        name: Some(trimmed),
+                    });
                 }
-                return Some(1);
-            };
-            match byte {
-                0x1b | 0x03 => {
-                    self.tree_picker.commands.entity(entity).try_despawn();
-                    display.modal_closed = true;
-                    display.full_clear = true;
-                }
-                0x7f | 0x08 => {
-                    modal.draft.pop();
-                    display.full_clear = true;
-                }
-                0x15 => {
-                    modal.draft.clear();
-                    display.full_clear = true;
-                }
-                b'\r' | b'\n' => {
-                    let trimmed = modal.draft.trim().to_owned();
-                    if !trimmed.is_empty() {
-                        self.tree_picker.commands.write_message(RenameTabRequest {
-                            tab: Some(modal.tab.to_bits().to_string()),
-                            name: Some(trimmed),
-                        });
-                    }
-                    self.tree_picker.commands.entity(entity).try_despawn();
-                    display.modal_closed = true;
-                    display.full_clear = true;
-                }
-                0x20..=0x7e => {
-                    modal.draft.push(byte as char);
-                    display.full_clear = true;
-                }
-                _ => {}
             }
-            return Some(consumed);
+            if step.close {
+                self.commands.entity(entity).try_despawn();
+                display.modal_closed = true;
+            }
+            display.full_clear = true;
+            return Some(step.consumed);
         }
-        if let Some(consumed) = self.tree_picker.handle(bytes, display) {
-            return Some(consumed);
+        if let Ok((entity, mut modal)) = self.tree_pickers.single_mut() {
+            let entries = Vec::<TreeEntry>::from(WorkspaceTreeQuery(&self.power, &modal.collapsed));
+            let step = TreePickerStep::from((bytes, &mut *modal, entries.as_slice()));
+            if let Some(jump) = step.jump {
+                self.commands.write_message(jump);
+            }
+            if step.close {
+                self.commands.entity(entity).try_despawn();
+                display.modal_closed = true;
+            }
+            display.full_clear = true;
+            return Some(step.consumed);
         }
-        self.find_window.handle(bytes, display)
+        if let Ok((entity, mut modal)) = self.find_windows.single_mut() {
+            let entries = Vec::<FindWindowEntry>::from(WorkspaceWindowQuery(
+                &self.power,
+                modal.query.as_str(),
+            ));
+            let step = FindWindowStep::from((bytes, &mut *modal, entries.as_slice()));
+            if let Some(jump) = step.jump {
+                self.commands.write_message(jump);
+            }
+            if step.close {
+                self.commands.entity(entity).try_despawn();
+                display.modal_closed = true;
+            }
+            display.full_clear = true;
+            return Some(step.consumed);
+        }
+        None
     }
 }

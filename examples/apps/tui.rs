@@ -1,3 +1,5 @@
+use std::fmt::Write as _;
+
 use bevy_app::Last;
 use bevy_ecs::prelude::*;
 use bevy_math::Vec2;
@@ -272,15 +274,14 @@ fn track_selection(
 // Projects computed flex rectangles onto the terminal screen buffer.
 fn render_workspace(
     workspaces: Query<&TuiWorkspace>,
-    screens: Query<(Entity, &TuiScreen)>,
-    mut frames: TuiFrameMut,
+    mut screens: Query<(&TuiScreen, &mut TuiFrame)>,
     mut panes: Query<(Entity, &mut TuiPane)>,
     computed: Query<&ComputedNode>,
 ) {
     let Ok(workspace) = workspaces.single() else {
         return;
     };
-    let Ok((screen_entity, screen)) = screens.single() else {
+    let Ok((screen, mut frame)) = screens.single_mut() else {
         return;
     };
     let theme = TuiScreenOps(*screen).theme();
@@ -289,7 +290,9 @@ fn render_workspace(
     let body_h = rest.h.saturating_sub(1);
     let (body_rect, footer_rect) = rest.split_horizontal(body_h);
 
-    frames.begin(screen_entity);
+    frame.content.clear();
+    frame.content.push_str("\x1b[?25l\x1b[0m");
+    frame.dirty = false;
     let mut active_title = String::from("none");
     let mut count = 0usize;
     for (idx, (entity, mut pane)) in panes.iter_mut().enumerate() {
@@ -313,32 +316,44 @@ fn render_workspace(
         if focused {
             active_title.clone_from(&pane.title);
         }
-        frames.draw_box(
-            screen_entity,
-            pane.rect,
-            &pane.title,
-            &(idx + 1).to_string(),
-            focused,
-            &pane.lines,
-            theme,
+        let badge = (idx + 1).to_string();
+        let _ = write!(
+            frame.content,
+            "{}",
+            TuiBoxDraw {
+                rect: pane.rect,
+                title: &pane.title,
+                badge: &badge,
+                focused,
+                lines: &pane.lines,
+                theme,
+            }
         );
     }
 
-    frames.draw_bar(
-        screen_entity,
-        header_rect,
-        &format!(" {} · Vmux TUI Framework", theme.primary("●")),
-        &format!("theme: {} ", screen.theme.id()),
-        theme,
+    let _ = write!(
+        frame.content,
+        "{}",
+        TuiBarDraw {
+            rect: header_rect,
+            left: &format!(" {} · Vmux TUI Framework", theme.primary("●")),
+            right: &format!("theme: {} ", screen.theme.id()),
+            theme,
+        }
     );
-    frames.draw_bar(
-        screen_entity,
-        footer_rect,
-        &format!(" active: {active_title} · h/l focus · s split · x close · t theme · q quit"),
-        &format!(" {count} panes "),
-        theme,
+    let _ = write!(
+        frame.content,
+        "{}",
+        TuiBarDraw {
+            rect: footer_rect,
+            left: &format!(
+                " active: {active_title} · h/l focus · s split · x close · t theme · q quit"
+            ),
+            right: &format!(" {count} panes "),
+            theme,
+        }
     );
-    frames.finish(screen_entity);
+    frame.dirty = true;
 }
 
 fn print_headless_snapshot(

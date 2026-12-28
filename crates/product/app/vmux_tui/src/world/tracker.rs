@@ -63,9 +63,6 @@ impl Plugin for CommandTrackerPlugin {
     }
 }
 
-type ActiveTabFilter = (With<Tab>, Without<Retiring>);
-type ActiveStackFilter = (With<Stack>, Without<Retiring>);
-
 #[vmux_command::command(decode, "quit")]
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
 struct TuiQuitRequest;
@@ -108,10 +105,10 @@ fn watch_pane_tab_closes(
 
 fn watch_last_pane_exit(
     focused_space: FocusedSpace,
-    tabs: Query<(Entity, &ChildOf), ActiveTabFilter>,
+    tabs: Query<(Entity, &ChildOf), (With<Tab>, Without<Retiring>)>,
     focus: LayoutFocus,
     pane_children: Query<&Children, With<Pane>>,
-    stacks: Query<(), ActiveStackFilter>,
+    stacks: Query<(), (With<Stack>, Without<Retiring>)>,
     mut trackers: Query<&mut CommandTracker>,
 ) {
     let Ok(mut tracker) = trackers.single_mut() else {

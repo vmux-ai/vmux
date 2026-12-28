@@ -17,7 +17,8 @@ use crate::platform::{WindowPresentRequest, WindowPresented};
 use crate::{AgentTuiWindowOpen, ThemePreset, TuiWindowHost, TuiWindowHostMut};
 use input::{TuiPointerState, TuiWindowInputPlugin};
 use raster::{
-    BASE_FONT_PT, TuiCellMetrics, TuiFramebuffer, TuiGlyphAtlas, TuiGridDims, TuiGridRenderer,
+    BASE_FONT_PT, GridRasterInput, RasterizedGrid, TuiCellMetrics, TuiFramebuffer, TuiGlyphAtlas,
+    TuiGridDims,
 };
 
 mod font;
@@ -145,12 +146,21 @@ fn open_windows(
     }
 }
 
-fn tick(mut renderer: TuiGridRenderer, mut sessions: NonSendMut<TuiWindowSessions>) {
-    let Ok(mut atlas) = renderer.atlas.single_mut() else {
+fn tick(
+    mut atlases: Query<&mut TuiGlyphAtlas>,
+    mut windows: Query<
+        (Entity, &Window, &mut TuiCellMetrics, &mut TuiFramebuffer),
+        With<TuiWindow>,
+    >,
+    clock: Res<Clock>,
+    mut commands: Commands,
+    mut sessions: NonSendMut<TuiWindowSessions>,
+) {
+    let Ok(mut atlas) = atlases.single_mut() else {
         return;
     };
     let mut exiting = Vec::new();
-    for (window_entity, window, mut metrics, mut framebuffer) in &mut renderer.windows {
+    for (window_entity, window, mut metrics, mut framebuffer) in &mut windows {
         let Some(host) = sessions.hosts.get_mut(&window_entity) else {
             continue;
         };
@@ -167,14 +177,14 @@ fn tick(mut renderer: TuiGridRenderer, mut sessions: NonSendMut<TuiWindowSession
         let resized = framebuffer.presented_size != (phys_w, phys_h);
         if changed || resized || framebuffer.needs_present {
             let bg = TuiWindowHostMut(host).background();
-            TuiGridRenderer::render(
-                &mut atlas,
-                &metrics,
-                host.grid(),
-                phys_w as usize,
-                phys_h as usize,
-                &mut framebuffer.pixels,
-            );
+            let _ = RasterizedGrid::from(GridRasterInput {
+                atlas: &mut atlas,
+                metrics: &metrics,
+                grid: host.grid(),
+                width: phys_w as usize,
+                height: phys_h as usize,
+                buf: &mut framebuffer.pixels,
+            });
             if WindowPresented::from(WindowPresentRequest {
                 entity: window_entity,
                 width: phys_w as usize,
@@ -192,18 +202,17 @@ fn tick(mut renderer: TuiGridRenderer, mut sessions: NonSendMut<TuiWindowSession
         if TuiWindowHostMut(host).should_exit() {
             exiting.push(window_entity);
         } else {
-            renderer
-                .commands
+            commands
                 .entity(window_entity)
                 .insert(Deadline::<TuiWindowTick>::after(
-                    &renderer.clock,
+                    &clock,
                     Duration::from_millis(33),
                 ));
         }
     }
     for entity in exiting {
         sessions.hosts.remove(&entity);
-        renderer.commands.entity(entity).despawn();
+        commands.entity(entity).despawn();
     }
 }
 

@@ -1,3 +1,5 @@
+#![cfg(test)]
+
 use std::fmt::Write as _;
 
 use bevy_ecs::prelude::Entity;
@@ -11,7 +13,7 @@ use crate::session::{
 };
 use crate::settings::{SettingsCanvas, SettingsModal};
 use crate::theme::{BarPosition, Palette, Theme, ThemePreset};
-use crate::world::{Divider, PaneView, Rect, WorkspaceTreeEntries, WorkspaceWindowEntries};
+use crate::world::{Divider, FindWindowEntry, PaneView, Rect, TreeEntry};
 
 use super::HitMap;
 use super::bars::TabBarCanvas;
@@ -29,8 +31,8 @@ use super::tree_picker::{FindWindowCanvas, OverlayFrameCanvas, TreePickerCanvas}
 pub(crate) struct FramePowerOverlays {
     pub synchronized: bool,
     pub display_panes: Option<Vec<Entity>>,
-    pub tree_picker: Option<(usize, WorkspaceTreeEntries)>,
-    pub find_window: Option<(String, usize, WorkspaceWindowEntries)>,
+    pub tree_picker: Option<(usize, Vec<TreeEntry>)>,
+    pub find_window: Option<(String, usize, Vec<FindWindowEntry>)>,
     pub rename_tab: Option<String>,
 }
 
@@ -41,13 +43,15 @@ impl FramePowerOverlays {
 
     pub(super) fn draw(&self, out: &mut String, ws: Rect, panes: &[PaneView], theme: Theme) {
         if let Some(pane_ids) = self.display_panes.as_deref() {
-            OverlayFrameCanvas { out, theme }.draw_display_panes(pane_ids, panes);
+            let rects: Vec<(Entity, Rect, bool)> =
+                panes.iter().map(|v| (v.pane, v.rect, v.focused)).collect();
+            OverlayFrameCanvas { out, theme }.draw_display_panes(pane_ids, &rects);
         }
         if let Some((selected, entries)) = self.tree_picker.as_ref() {
-            TreePickerCanvas { out, ws, theme }.draw(*selected, &entries.0);
+            TreePickerCanvas { out, ws, theme }.draw(*selected, entries);
         }
         if let Some((query, selected, entries)) = self.find_window.as_ref() {
-            FindWindowCanvas { out, ws, theme }.draw(query, *selected, &entries.0);
+            FindWindowCanvas { out, ws, theme }.draw(query, *selected, entries);
         }
         if let Some(draft) = self.rename_tab.as_deref() {
             OverlayFrameCanvas { out, theme }.draw_rename_tab(ws, draft);

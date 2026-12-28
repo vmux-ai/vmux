@@ -35,9 +35,7 @@ use crate::service::ServiceBridgePlugin;
 
 pub(crate) use projection::{LayoutProjection, TerminalProcessLookup};
 use tracker::{CloseWatchSet, CommandTrackSet, CommandTrackerPlugin, ModalTrackSet};
-pub(crate) use tree::{
-    PowerOverlayState, WorkspaceNodeReader, WorkspaceTreeEntries, WorkspaceWindowEntries,
-};
+pub(crate) use tree::{PowerOverlayState, WorkspaceTreeQuery, WorkspaceWindowQuery};
 use types::SurfaceReadySent;
 pub(crate) use types::{
     BootConfig, CommandTracker, FindWindowEntry, PaneRect, TerminalPtySize, TerminalScrollTop,
@@ -302,22 +300,16 @@ fn resolve_page_opens(
     }
 }
 
-type FinishedPageOpens = (
-    With<PageOpenTask>,
-    Or<(With<PageOpenHandled>, With<PageOpenError>)>,
-);
-
-type PendingHeadlessSurfaces = (
-    Without<SurfaceReadySent>,
-    Or<(
-        With<UiState<LayoutUiState>>,
-        With<Terminal>,
-        With<Spaces>,
-        With<Settings>,
-    )>,
-);
-
-fn finish_page_opens(done: Query<Entity, FinishedPageOpens>, mut commands: Commands) {
+fn finish_page_opens(
+    done: Query<
+        Entity,
+        (
+            With<PageOpenTask>,
+            Or<(With<PageOpenHandled>, With<PageOpenError>)>,
+        ),
+    >,
+    mut commands: Commands,
+) {
     for entity in &done {
         commands.entity(entity).despawn();
     }
@@ -432,7 +424,21 @@ fn ensure_headless_permissions(existing: Query<&UiEventPermissions>, mut command
     }
 }
 
-fn mark_ready(surfaces: Query<Entity, PendingHeadlessSurfaces>, mut commands: Commands) {
+fn mark_ready(
+    surfaces: Query<
+        Entity,
+        (
+            Without<SurfaceReadySent>,
+            Or<(
+                With<UiState<LayoutUiState>>,
+                With<Terminal>,
+                With<Spaces>,
+                With<Settings>,
+            )>,
+        ),
+    >,
+    mut commands: Commands,
+) {
     for entity in &surfaces {
         commands.entity(entity).insert((
             SurfaceReadySent,

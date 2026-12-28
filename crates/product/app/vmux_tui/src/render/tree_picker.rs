@@ -3,7 +3,7 @@ use std::fmt::Write as _;
 use bevy_ecs::prelude::Entity;
 
 use crate::theme::Theme;
-use crate::world::{FindWindowEntry, PaneView, Rect, TreeEntry, TreeEntryKind};
+use crate::world::{FindWindowEntry, Rect, TreeEntry, TreeEntryKind};
 
 use super::SanitizedTerminalText;
 
@@ -94,20 +94,25 @@ pub(super) struct OverlayFrameCanvas<'a> {
 }
 
 impl OverlayFrameCanvas<'_> {
-    pub(super) fn draw_display_panes(&mut self, pane_ids: &[Entity], panes: &[PaneView]) {
+    pub(super) fn draw_display_panes(
+        &mut self,
+        pane_ids: &[Entity],
+        panes: &[(Entity, Rect, bool)],
+    ) {
         let p = self.theme.palette();
         for (index, &pane_entity) in pane_ids.iter().enumerate() {
-            let Some(view) = panes.iter().find(|view| view.pane == pane_entity) else {
+            let Some(&(_, rect, focused)) = panes.iter().find(|(pane, _, _)| *pane == pane_entity)
+            else {
                 continue;
             };
-            if view.rect.w < 5 || view.rect.h < 3 {
+            if rect.w < 5 || rect.h < 3 {
                 continue;
             }
             let label = format!(" [ {index} ] ");
             let label_w = Theme::display_width(&label) as u16;
-            let cx = view.rect.x + view.rect.w.saturating_sub(label_w) / 2;
-            let cy = view.rect.y + view.rect.h / 2;
-            let bg = if view.focused { p.gold } else { p.primary };
+            let cx = rect.x + rect.w.saturating_sub(label_w) / 2;
+            let cy = rect.y + rect.h / 2;
+            let bg = if focused { p.gold } else { p.primary };
             let styled = self.theme.fg_bg_bold(p.bg, bg, &label);
             let _ = write!(self.out, "\x1b[{cy};{cx}H{styled}\x1b[0m");
         }
@@ -351,6 +356,7 @@ mod tests {
     use super::*;
     use crate::render::frame::{FrameCanvas, FramePowerOverlays};
     use crate::theme::{BarPosition, ThemePreset};
+    use crate::world::PaneView;
 
     #[test]
     fn frame_renders_sync_badge_and_display_panes_indices() {

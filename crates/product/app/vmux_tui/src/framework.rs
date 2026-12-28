@@ -463,8 +463,10 @@ fn flush_frame(
 
 #[cfg(test)]
 mod tests {
+    use std::fmt::Write as _;
+
     use super::*;
-    use crate::frame::{TuiFrameMut, TuiFrameSnapshot};
+    use crate::frame::{TuiBoxDraw, TuiFrameSnapshot};
 
     #[test]
     fn framework_plugin_bootstraps_screen_and_renders_boxed_frame_headlessly() {
@@ -477,32 +479,38 @@ mod tests {
         ))
         .add_systems(
             Last,
-            (|screens: Query<Entity, With<TuiScreen>>, mut frames: TuiFrameMut| {
-                for entity in &screens {
-                    let Some(&screen) = frames.screen(entity) else {
-                        continue;
-                    };
-                    frames.begin(entity);
+            (|mut screens: Query<(&TuiScreen, &mut TuiFrame)>| {
+                for (&screen, mut frame) in &mut screens {
+                    frame.content.clear();
+                    frame.content.push_str("\x1b[?25l\x1b[0m");
+                    frame.dirty = false;
                     let (left, right) = TuiScreenOps(screen).rect().split_vertical(30);
-                    frames.draw_box(
-                        entity,
-                        left,
-                        "Editor",
-                        "1",
-                        true,
-                        &["fn main() {}".to_owned()],
-                        TuiScreenOps(screen).theme(),
+                    let theme = TuiScreenOps(screen).theme();
+                    let _ = write!(
+                        frame.content,
+                        "{}",
+                        TuiBoxDraw {
+                            rect: left,
+                            title: "Editor",
+                            badge: "1",
+                            focused: true,
+                            lines: &["fn main() {}".to_owned()],
+                            theme,
+                        }
                     );
-                    frames.draw_box(
-                        entity,
-                        right,
-                        "Logs",
-                        "2",
-                        false,
-                        &["ready".to_owned()],
-                        TuiScreenOps(screen).theme(),
+                    let _ = write!(
+                        frame.content,
+                        "{}",
+                        TuiBoxDraw {
+                            rect: right,
+                            title: "Logs",
+                            badge: "2",
+                            focused: false,
+                            lines: &["ready".to_owned()],
+                            theme,
+                        }
                     );
-                    frames.finish(entity);
+                    frame.dirty = true;
                 }
             })
             .in_set(TuiFrameSet::Render),

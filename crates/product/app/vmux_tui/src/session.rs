@@ -13,7 +13,7 @@ use vmux_terminal::{TerminalSettings, TerminalTheme};
 
 use crate::input::TuiCopyModeState;
 use crate::platform::{TerminalChunkPolled, TerminalDimensions};
-use crate::render::{HitMap, RenderedFrame, TuiRenderPlugin};
+use crate::render::{FramePass, HitMap, RenderedFrame, TuiRenderPlugin};
 use crate::terminal::TerminalDriver;
 use crate::theme::{BarPosition, ThemePreset};
 use crate::tty_session::{TerminalColorProfile, TtySessionProfile};
@@ -115,6 +115,7 @@ impl Plugin for TuiSessionPlugin {
                                     exit: None,
                                 },
                                 HitMap::default(),
+                                FramePass::default(),
                                 RenderedFrame::default(),
                                 SidebarResizeDrag::default(),
                                 PaneResizeDrag::default(),

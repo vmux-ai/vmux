@@ -122,9 +122,6 @@ crates/product/app/vmux_tui/src/render/buffer_picker.rs|PasteBufferRow|1
 crates/product/app/vmux_tui/src/render/command_prompt.rs|PromptLineFormat|3
 crates/product/app/vmux_tui/src/render/dividers.rs|Divider|3
 crates/product/app/vmux_tui/src/render/dividers.rs|DividersCanvas|1
-crates/product/app/vmux_tui/src/render/frame.rs|FrameCanvas|1
-crates/product/app/vmux_tui/src/render/frame.rs|FrameOverlays|2
-crates/product/app/vmux_tui/src/render/frame.rs|FramePowerOverlays|2
 crates/product/app/vmux_tui/src/render/layout.rs|FrameLayout|4
 crates/product/app/vmux_tui/src/render/panes.rs|PaneOverlay|3
 crates/product/app/vmux_tui/src/render/panes.rs|PanesCanvas|3

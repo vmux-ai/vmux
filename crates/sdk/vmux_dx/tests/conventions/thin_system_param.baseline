@@ -1,4 +1,3 @@
-crates/product/app/vmux_tui/src/frame.rs::TuiFrameMut
 crates/sdk/vmux_dx/src/debug.rs::IoWriter
 crates/sdk/vmux_ecs/src/page.rs::Activity
 crates/sdk/vmux_ecs/src/watch.rs::WatchSuppressions

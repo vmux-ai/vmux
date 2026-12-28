@@ -1,11 +1,10 @@
 use std::collections::HashMap;
 
 use bevy_ecs::prelude::*;
-use bevy_window::prelude::*;
 use serde::{Deserialize, Serialize};
 
 use super::font::TuiMonoFont;
-use crate::{Rgb, TuiCell, TuiGrid};
+use crate::{Rgb, TuiGrid};
 
 pub(super) const BASE_FONT_PT: f32 = 13.5;
 const MAX_GLYPH_CACHE: usize = 4096;
@@ -144,33 +143,27 @@ pub(super) struct TuiFramebuffer {
     pub needs_present: bool,
 }
 
-#[derive(bevy_ecs::system::SystemParam)]
-pub(super) struct TuiGridRenderer<'w, 's> {
-    pub(super) atlas: Query<'w, 's, &'static mut TuiGlyphAtlas>,
-    pub(super) windows: Query<
-        'w,
-        's,
-        (
-            Entity,
-            &'static Window,
-            &'static mut TuiCellMetrics,
-            &'static mut TuiFramebuffer,
-        ),
-        With<super::TuiWindow>,
-    >,
-    pub(super) clock: Res<'w, vmux_ecs::time::Clock>,
-    pub(super) commands: Commands<'w, 's>,
+pub(super) struct GridRasterInput<'a> {
+    pub(super) atlas: &'a mut TuiGlyphAtlas,
+    pub(super) metrics: &'a TuiCellMetrics,
+    pub(super) grid: &'a TuiGrid,
+    pub(super) width: usize,
+    pub(super) height: usize,
+    pub(super) buf: &'a mut Vec<u8>,
 }
 
-impl TuiGridRenderer<'_, '_> {
-    pub(super) fn render(
-        atlas: &mut TuiGlyphAtlas,
-        metrics: &TuiCellMetrics,
-        grid: &TuiGrid,
-        width: usize,
-        height: usize,
-        buf: &mut Vec<u8>,
-    ) {
+pub(super) struct RasterizedGrid;
+
+impl From<GridRasterInput<'_>> for RasterizedGrid {
+    fn from(input: GridRasterInput<'_>) -> Self {
+        let GridRasterInput {
+            atlas,
+            metrics,
+            grid,
+            width,
+            height,
+            buf,
+        } = input;
         let needed = width.saturating_mul(height).saturating_mul(4);
         if buf.len() != needed {
             buf.resize(needed, 255);
@@ -206,8 +199,16 @@ impl TuiGridRenderer<'_, '_> {
                 } else {
                     cell.fg
                 };
-                if !canvas.draw_box_glyph(buf, px, py, cw, ch, cell.ch, fg) {
-                    Self::draw_text_glyph(atlas, metrics, buf, canvas, px, py, cell, fg);
+                if !canvas.draw_box_glyph(buf, px, py, cw, ch, cell.ch, fg)
+                    && let Some(glyph) =
+                        CachedGlyph::get_or_load(atlas, cell.ch, metrics.font_size_px)
+                {
+                    let origin_x = px as i32 + glyph.offset_x;
+                    let origin_y = py as i32 + metrics.baseline + glyph.offset_y;
+                    glyph.blit(buf, canvas.width, canvas.height, origin_x, origin_y, fg);
+                    if cell.bold {
+                        glyph.blit(buf, canvas.width, canvas.height, origin_x + 1, origin_y, fg);
+                    }
                 }
                 if cell.underline {
                     canvas.draw_underline(buf, px, py, cw, ch, fg);
@@ -220,27 +221,7 @@ impl TuiGridRenderer<'_, '_> {
                 canvas.fill_rect(buf, px, py, (cw / 4).max(2), ch, grid.default_fg);
             }
         }
-    }
-
-    fn draw_text_glyph(
-        atlas: &mut TuiGlyphAtlas,
-        metrics: &TuiCellMetrics,
-        buf: &mut [u8],
-        canvas: PixelCanvas,
-        px: usize,
-        py: usize,
-        cell: &TuiCell,
-        fg: Rgb,
-    ) {
-        let Some(glyph) = CachedGlyph::get_or_load(atlas, cell.ch, metrics.font_size_px) else {
-            return;
-        };
-        let origin_x = px as i32 + glyph.offset_x;
-        let origin_y = py as i32 + metrics.baseline + glyph.offset_y;
-        glyph.blit(buf, canvas.width, canvas.height, origin_x, origin_y, fg);
-        if cell.bold {
-            glyph.blit(buf, canvas.width, canvas.height, origin_x + 1, origin_y, fg);
-        }
+        Self
     }
 }
 
