@@ -15,7 +15,7 @@ use super::Clipboard;
 #[cfg(target_os = "linux")]
 use super::{
     ClipboardHasImage, ClipboardHtmlRead, ClipboardHtmlWrite, ClipboardImageFilePath,
-    ClipboardImagePng, ClipboardImageTiff, ClipboardQuery, ClipboardTextRead, ClipboardTextWrite,
+    ClipboardImagePng, ClipboardQuery, ClipboardTextRead, ClipboardTextWrite,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -517,13 +517,6 @@ impl From<ClipboardQuery> for ClipboardImagePng {
                 .read_bytes()
                 .filter(|bytes| !bytes.is_empty()),
         )
-    }
-}
-
-#[cfg(target_os = "linux")]
-impl From<ClipboardQuery> for ClipboardImageTiff {
-    fn from(_: ClipboardQuery) -> Self {
-        Self(None)
     }
 }
 

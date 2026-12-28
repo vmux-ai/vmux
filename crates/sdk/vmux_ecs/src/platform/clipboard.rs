@@ -25,6 +25,7 @@ pub(super) struct ClipboardHasImage(pub(super) bool);
 
 pub(super) struct ClipboardImagePng(pub(super) Option<Vec<u8>>);
 
+#[cfg(target_os = "macos")]
 pub(super) struct ClipboardImageTiff(pub(super) Option<Vec<u8>>);
 
 pub(super) struct ClipboardImageFilePath(pub(super) Option<String>);
@@ -68,7 +69,14 @@ impl Clipboard {
     }
 
     pub fn read_image_tiff() -> Option<Vec<u8>> {
-        ClipboardImageTiff::from(ClipboardQuery(())).0
+        #[cfg(target_os = "macos")]
+        {
+            ClipboardImageTiff::from(ClipboardQuery(())).0
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            None
+        }
     }
 
     pub fn image_file_path() -> Option<String> {
