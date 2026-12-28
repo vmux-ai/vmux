@@ -19,7 +19,6 @@ mod state;
 mod sync;
 #[cfg(test)]
 mod tests;
-mod write;
 
 pub struct PreferencesPlugin;
 

@@ -3,9 +3,10 @@ use std::collections::HashSet;
 use bevy_ecs::prelude::Entity;
 use vmux_api::session::{AssistantBlock, Message};
 
+use super::MessageContent;
 use super::index::EventIndex;
 use super::materializer::EventMaterializer;
-use super::{EventContent, MessageContent};
+use super::types::SameEventUnit;
 
 impl EventMaterializer<'_, '_> {
     pub(super) fn replace_assistant_slice(
@@ -17,7 +18,7 @@ impl EventMaterializer<'_, '_> {
         incoming: &[AssistantBlock],
         native: bool,
     ) {
-        let Ok(content) = self.content.existing.get(entity) else {
+        let Ok(content) = self.existing.get(entity) else {
             return;
         };
         let Message::Assistant { blocks: current } = &content.0 else {
@@ -46,7 +47,7 @@ impl EventMaterializer<'_, '_> {
         replaced.splice(start..end, incoming.iter().cloned());
         let next = Message::Assistant { blocks: replaced };
         let mapping = Self::slot_mapping(content, &next, current.len(), start, end, incoming.len());
-        if let Ok(mut content) = self.content.existing.get_mut(entity)
+        if let Ok(mut content) = self.existing.get_mut(entity)
             && content.0 != next
         {
             content.0 = next;
@@ -78,7 +79,7 @@ impl EventMaterializer<'_, '_> {
         for (old_slot, mapped) in mapping.iter_mut().enumerate().take(end).skip(start) {
             for new_slot in start..start + incoming_len {
                 if !consumed.contains(&new_slot)
-                    && EventContent::same_unit(&old.0, Some(old_slot), next, Some(new_slot))
+                    && SameEventUnit::from((&old.0, Some(old_slot), next, Some(new_slot))).0
                 {
                     *mapped = Some(new_slot);
                     consumed.insert(new_slot);

@@ -1,8 +1,8 @@
+use std::mem;
 use std::path::Path;
 
 use bevy_app::{App, Plugin as BevyPlugin};
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 use vmux_api::chat::{
     PromptHistory, PromptHistoryRequest, ResumableSessionEntry, ResumableSessions,
     ResumeListRequest, ResumeSession,
@@ -39,268 +39,319 @@ impl BevyPlugin for ResumePlugin {
             .add_observer(prompt_history)
             .add_observer(list)
             .add_observer(open)
-            .add_observer(query);
+            .add_observer(query)
+            .add_observer(collect_native)
+            .add_observer(collect_provider)
+            .add_observer(apply_stages);
     }
 }
 
-#[derive(SystemParam)]
-struct ResumeCatalog<'w, 's> {
+#[derive(EntityEvent)]
+struct BuildResumePage {
+    #[event_target]
+    webview: Entity,
+    request_id: u64,
+    query: String,
+    offset: u32,
+    for_chat: bool,
+}
+
+#[derive(EntityEvent)]
+struct FinishResumePage {
+    #[event_target]
+    webview: Entity,
+    request_id: u64,
+    query: String,
+    offset: u32,
+    now: i64,
+    for_chat: bool,
+    sessions: Vec<(i64, ResumableSessionEntry)>,
+}
+
+#[derive(EntityEvent)]
+struct CollectProviderResumePage {
+    #[event_target]
+    webview: Entity,
+    request_id: u64,
+    query: String,
+    offset: u32,
+    now: i64,
+    for_chat: bool,
+    sessions: Vec<(i64, ResumableSessionEntry)>,
+}
+
+fn collect_native(
+    trigger: On<BuildResumePage>,
     sessions: Query<
-        'w,
-        's,
         (
-            &'static SessionId,
-            &'static Name,
-            &'static Description,
-            &'static Cwd,
-            &'static LastActivatedAt,
-            Option<&'static AgentId>,
-            Option<&'static Profile>,
+            &SessionId,
+            &Name,
+            &Description,
+            &Cwd,
+            &LastActivatedAt,
+            Option<&AgentId>,
+            Option<&Profile>,
         ),
         (With<Session>, Without<SessionDuplicate>),
     >,
-    providers: crate::provider::Entries<'w, 's>,
-    tombstones: ProviderSessionTombstones<'w, 's>,
-    cache: Option<Single<'w, 's, &'static mut RepoInfoCache>>,
+    mut cache: Option<Single<&mut RepoInfoCache>>,
+    mut commands: Commands,
+) {
+    let query_lower = trigger.query.trim().to_ascii_lowercase();
+    let now = vmux_ecs::UnixMillis::now().0;
+    let mut rows = Vec::new();
+    for (id, name, description, cwd, activated, agent, profile) in &sessions {
+        let info = cache.as_mut().and_then(|c| c.store.cached(&cwd.0));
+        let subtitle = cwd
+            .0
+            .file_name()
+            .unwrap_or(cwd.0.as_os_str())
+            .to_string_lossy()
+            .into_owned();
+        let project = info
+            .as_ref()
+            .map(vmux_git::worktree::RepoInfo::main_worktree_name)
+            .filter(|p| !p.is_empty())
+            .unwrap_or_else(|| subtitle.clone());
+        let branch = info.map_or_else(String::new, |i| i.branch);
+        let agent_name = agent
+            .map(|a| AgentFamily::of(&a.0).name(profile.map_or(a.0.as_str(), |p| p.name.as_str())))
+            .filter(|agent| !agent.is_empty())
+            .unwrap_or_else(|| vmux_ui::i18n::translate("sessions-title"));
+        let cwd_str = cwd.0.to_string_lossy().into_owned();
+        if !query_lower.is_empty()
+            && ![
+                name.as_str(),
+                description.0.as_str(),
+                cwd_str.as_str(),
+                project.as_str(),
+                branch.as_str(),
+                agent_name.as_str(),
+            ]
+            .iter()
+            .any(|value| value.to_ascii_lowercase().contains(&query_lower))
+        {
+            continue;
+        }
+        let age_seconds = now.saturating_sub(activated.0.max(0)).max(0) as u64 / 1_000;
+        let updated_at = CivilDateTime::try_from(Local(EpochMillis(activated.0)))
+            .map(|t| CivilDate::from(t).to_string())
+            .unwrap_or_default();
+        rows.push((
+            activated.0,
+            ResumableSessionEntry {
+                kind: "session".to_string(),
+                sid: id.0.clone(),
+                cwd: cwd_str,
+                url: Route::Session(id.clone()).url("vmux"),
+                title: name.as_str().to_string(),
+                latest: description.0.clone(),
+                subtitle,
+                age_seconds,
+                updated_at,
+                agent_name,
+                project,
+                branch,
+                ..Default::default()
+            },
+        ));
+    }
+    commands.trigger(CollectProviderResumePage {
+        webview: trigger.webview,
+        request_id: trigger.request_id,
+        query: trigger.query.clone(),
+        offset: trigger.offset,
+        now,
+        for_chat: trigger.for_chat,
+        sessions: rows,
+    });
+}
+
+fn collect_provider(
+    mut trigger: On<CollectProviderResumePage>,
     linked: Query<
-        'w,
-        's,
-        (
-            &'static crate::ProviderKind,
-            &'static crate::ProviderSessionId,
-        ),
+        (&crate::ProviderKind, &crate::ProviderSessionId),
         (With<Session>, Without<SessionDuplicate>),
     >,
+    providers: crate::provider::Entries,
+    tombstones: ProviderSessionTombstones,
+    mut commands: Commands,
+) {
+    let event = trigger.event_mut();
+    let query_lower = event.query.trim().to_ascii_lowercase();
+    let mut rows = mem::take(&mut event.sessions);
+    for entity in providers.selected() {
+        let Some(session) = providers.record(entity) else {
+            continue;
+        };
+        let family = AgentFamily::of(&session.agent.0);
+        if linked.iter().any(|(kind, sid)| {
+            sid == session.id
+                && AgentFamily::of(kind.0.strip_prefix("acp:").unwrap_or(&kind.0)) == family
+        }) || tombstones.contains_family(&family, &session.id.0)
+        {
+            continue;
+        }
+        let cwd = &session.cwd.0;
+        let subtitle = cwd
+            .file_name()
+            .unwrap_or(cwd.as_os_str())
+            .to_string_lossy()
+            .into_owned();
+        if !query_lower.is_empty()
+            && ![
+                session.name.as_str(),
+                session.description.0.as_str(),
+                cwd.to_str().unwrap_or_default(),
+                subtitle.as_str(),
+                session.agent.0.as_str(),
+                session.agent_name.map_or("", Name::as_str),
+            ]
+            .iter()
+            .any(|value| value.to_ascii_lowercase().contains(&query_lower))
+        {
+            continue;
+        }
+        let age_seconds =
+            event.now.saturating_sub(session.updated_at.0.max(0)).max(0) as u64 / 1_000;
+        let updated_at = CivilDateTime::try_from(Local(EpochMillis(session.updated_at.0)))
+            .map(|t| CivilDate::from(t).to_string())
+            .unwrap_or_default();
+        rows.push((
+            session.updated_at.0,
+            ResumableSessionEntry {
+                kind: session.kind.0.clone(),
+                sid: session.id.0.clone(),
+                cwd: cwd.to_string_lossy().into_owned(),
+                title: session.name.as_str().to_string(),
+                latest: session.description.0.clone(),
+                project: subtitle.clone(),
+                subtitle,
+                age_seconds,
+                updated_at,
+                agent_name: family.name(session.agent_name.map_or("", Name::as_str)),
+                cross_runtime: true,
+                ..Default::default()
+            },
+        ));
+    }
+    commands.trigger(FinishResumePage {
+        webview: event.webview,
+        request_id: event.request_id,
+        query: event.query.clone(),
+        offset: event.offset,
+        now: event.now,
+        for_chat: event.for_chat,
+        sessions: rows,
+    });
+}
+
+fn apply_stages(
+    mut trigger: On<FinishResumePage>,
     states: Query<
-        'w,
-        's,
-        (
-            &'static SessionId,
-            &'static crate::Stage,
-            Option<&'static crate::RunState>,
-        ),
+        (&SessionId, &crate::Stage, Option<&crate::RunState>),
         (With<Session>, Without<SessionDuplicate>),
     >,
+    providers: crate::provider::Entries,
     stages: Query<
-        'w,
-        's,
         (
-            &'static crate::StageId,
-            &'static Name,
-            &'static vmux_ecs::Order,
+            &crate::StageId,
+            &Name,
+            &vmux_ecs::Order,
             Has<vmux_contract::Terminal>,
         ),
         With<crate::StageDefinition>,
     >,
     provider_stages: Query<
-        'w,
-        's,
         (
-            &'static crate::ProviderKind,
-            &'static crate::ProviderSessionId,
-            &'static crate::Stage,
-            &'static crate::StageChangedAt,
-            &'static crate::SourceUpdatedAt,
+            &crate::ProviderKind,
+            &crate::ProviderSessionId,
+            &crate::Stage,
+            &crate::StageChangedAt,
+            &crate::SourceUpdatedAt,
         ),
         With<crate::ProviderStage>,
     >,
-}
-
-impl ResumeCatalog<'_, '_> {
-    fn page(&mut self, request_id: u64, query: &str, offset: u32) -> ResumableSessions {
-        let query_lower = query.trim().to_ascii_lowercase();
-        let now = vmux_ecs::UnixMillis::now().0;
-        let mut sessions = Vec::new();
-        self.collect_native_sessions(&query_lower, now, &mut sessions);
-        self.collect_provider_sessions(&query_lower, now, &mut sessions);
-        self.apply_stages(now, &mut sessions);
-        sessions.sort_by_key(|(activated, _)| std::cmp::Reverse(*activated));
-        let total = sessions.len() as u32;
-        let sessions = sessions
-            .into_iter()
-            .skip(offset as usize)
-            .take(ResumableSessions::PAGE as usize)
-            .map(|(_, session)| session)
-            .collect();
-        ResumableSessions {
-            request_id,
-            query: query.to_string(),
-            sessions,
-            offset,
-            total,
-        }
-    }
-
-    fn collect_native_sessions(
-        &mut self,
-        query_lower: &str,
-        now: i64,
-        sessions: &mut Vec<(i64, ResumableSessionEntry)>,
-    ) {
-        for (id, name, description, cwd, activated, agent, profile) in &self.sessions {
-            let info = self.cache.as_mut().and_then(|c| c.store.cached(&cwd.0));
-            let subtitle = cwd
-                .0
-                .file_name()
-                .unwrap_or(cwd.0.as_os_str())
-                .to_string_lossy()
-                .into_owned();
-            let project = info
-                .as_ref()
-                .map(vmux_git::worktree::RepoInfo::main_worktree_name)
-                .filter(|p| !p.is_empty())
-                .unwrap_or_else(|| subtitle.clone());
-            let agent_name = agent
-                .map(|a| {
-                    AgentFamily::of(&a.0).name(profile.map_or(a.0.as_str(), |p| p.name.as_str()))
-                })
-                .filter(|agent| !agent.is_empty())
-                .unwrap_or_else(|| vmux_ui::i18n::translate("sessions-title"));
-            let cwd = cwd.0.to_string_lossy().into_owned();
-            let branch = info.map_or_else(String::new, |i| i.branch);
-            if !query_lower.is_empty()
-                && ![
-                    name.as_str(),
-                    description.0.as_str(),
-                    cwd.as_str(),
-                    project.as_str(),
-                    branch.as_str(),
-                    agent_name.as_str(),
-                ]
-                .iter()
-                .any(|value| value.to_ascii_lowercase().contains(query_lower))
-            {
-                continue;
+    mut projections: Query<&mut ChatResumeProjection, With<SessionView>>,
+    mut commands: Commands,
+) {
+    let event = trigger.event_mut();
+    let default_stage = stages
+        .iter()
+        .filter(|(_, _, _, terminal)| !terminal)
+        .min_by_key(|(_, _, order, _)| order.0)
+        .map(|(id, _, _, _)| id.0.as_str())
+        .unwrap_or("in_progress");
+    for (updated_at, entry) in &mut event.sessions {
+        let (mut stage, mut runtime) = (default_stage, "inactive");
+        if entry.kind == "session" {
+            if let Some((_, current, state)) = states.iter().find(|(id, _, _)| id.0 == entry.sid) {
+                stage = &current.0.0;
+                runtime = state.map_or("inactive", AsRef::as_ref);
             }
-            sessions.push((
-                activated.0,
-                ResumableSessionEntry {
-                    kind: "session".to_string(),
-                    sid: id.0.clone(),
-                    cwd,
-                    url: Route::Session(id.clone()).url("vmux"),
-                    title: name.as_str().to_string(),
-                    latest: description.0.clone(),
-                    subtitle,
-                    age_seconds: now.saturating_sub(activated.0.max(0)).max(0) as u64 / 1_000,
-                    updated_at: CivilDateTime::try_from(Local(EpochMillis(activated.0)))
-                        .map(|t| CivilDate::from(t).to_string())
-                        .unwrap_or_default(),
-                    agent_name,
-                    project,
-                    branch,
-                    ..Default::default()
-                },
-            ));
-        }
-    }
-
-    fn collect_provider_sessions(
-        &self,
-        query_lower: &str,
-        now: i64,
-        sessions: &mut Vec<(i64, ResumableSessionEntry)>,
-    ) {
-        for entity in self.providers.selected() {
-            let Some(session) = self.providers.record(entity) else {
-                continue;
-            };
-            let family = AgentFamily::of(&session.agent.0);
-            if self.linked.iter().any(|(kind, sid)| {
-                sid == session.id
-                    && AgentFamily::of(kind.0.strip_prefix("acp:").unwrap_or(&kind.0)) == family
-            }) {
-                continue;
-            }
-            if self.tombstones.contains_family(&family, &session.id.0) {
-                continue;
-            }
-            let cwd = &session.cwd.0;
-            let subtitle = cwd
-                .file_name()
-                .unwrap_or(cwd.as_os_str())
-                .to_string_lossy()
-                .into_owned();
-            if !query_lower.is_empty()
-                && ![
-                    session.name.as_str(),
-                    session.description.0.as_str(),
-                    cwd.to_str().unwrap_or_default(),
-                    subtitle.as_str(),
-                    session.agent.0.as_str(),
-                    session.agent_name.map_or("", Name::as_str),
-                ]
-                .iter()
-                .any(|value| value.to_ascii_lowercase().contains(query_lower))
-            {
-                continue;
-            }
-            let age_seconds = now.saturating_sub(session.updated_at.0.max(0)).max(0) as u64 / 1_000;
-            let updated_at = CivilDateTime::try_from(Local(EpochMillis(session.updated_at.0)))
-                .map(|t| CivilDate::from(t).to_string())
-                .unwrap_or_default();
-            sessions.push((
-                session.updated_at.0,
-                ResumableSessionEntry {
-                    kind: session.kind.0.clone(),
-                    sid: session.id.0.clone(),
-                    cwd: cwd.to_string_lossy().into_owned(),
-                    title: session.name.as_str().to_string(),
-                    latest: session.description.0.clone(),
-                    project: subtitle.clone(),
-                    subtitle,
-                    age_seconds,
-                    updated_at,
-                    agent_name: family.name(session.agent_name.map_or("", Name::as_str)),
-                    cross_runtime: true,
-                    ..Default::default()
-                },
-            ));
-        }
-    }
-
-    fn apply_stages(&self, now: i64, sessions: &mut [(i64, ResumableSessionEntry)]) {
-        let default_stage = self
-            .stages
-            .iter()
-            .filter(|(_, _, _, terminal)| !terminal)
-            .min_by_key(|(_, _, order, _)| order.0)
-            .map(|(id, _, _, _)| id.0.as_str())
-            .unwrap_or("in_progress");
-        for (updated_at, entry) in sessions {
-            let (mut stage, mut runtime) = (default_stage, "inactive");
-            if entry.kind == "session" {
-                if let Some((_, current, state)) =
-                    self.states.iter().find(|(id, _, _)| id.0 == entry.sid)
+        } else if let Some(provider) = providers.get(&entry.kind, &entry.sid) {
+            for (kind, id, current, changed, source) in &provider_stages {
+                let effective = if source.0 == 0 { changed.0 } else { source.0 };
+                if kind == provider.kind
+                    && id == provider.id
+                    && effective >= provider.source_updated_at()
                 {
                     stage = &current.0.0;
-                    runtime = state.map_or("inactive", AsRef::as_ref);
-                }
-            } else if let Some(provider) = self.providers.get(&entry.kind, &entry.sid) {
-                for (kind, id, current, changed, source) in &self.provider_stages {
-                    let effective = if source.0 == 0 { changed.0 } else { source.0 };
-                    if kind == provider.kind
-                        && id == provider.id
-                        && effective >= provider.source_updated_at()
-                    {
-                        stage = &current.0.0;
-                        break;
-                    }
+                    break;
                 }
             }
-            (entry.stage, entry.runtime) = (stage.to_string(), runtime.to_string());
-            if let Some((_, name, order, terminal)) =
-                self.stages.iter().find(|(id, _, _, _)| id.0 == stage)
-            {
-                entry.stage_name = name.as_str().to_string();
-                entry.stage_order = order.0;
-                entry.terminal = terminal;
-            }
-            entry.stale = !entry.terminal
-                && !matches!(runtime, "streaming" | "awaiting" | "installing" | "errored")
-                && now.saturating_sub(*updated_at).max(0) as u64
-                    >= crate::SessionSummaryProjection::STALE_AFTER * 1_000;
         }
+        (entry.stage, entry.runtime) = (stage.to_string(), runtime.to_string());
+        if let Some((_, name, order, terminal)) = stages.iter().find(|(id, _, _, _)| id.0 == stage)
+        {
+            entry.stage_name = name.as_str().to_string();
+            entry.stage_order = order.0;
+            entry.terminal = terminal;
+        }
+        entry.stale = !entry.terminal
+            && !matches!(runtime, "streaming" | "awaiting" | "installing" | "errored")
+            && event.now.saturating_sub(*updated_at).max(0) as u64
+                >= crate::SessionSummaryProjection::STALE_AFTER * 1_000;
+    }
+    event
+        .sessions
+        .sort_by_key(|(activated, _)| std::cmp::Reverse(*activated));
+    let total = event.sessions.len() as u32;
+    let page_sessions: Vec<_> = event
+        .sessions
+        .iter()
+        .skip(event.offset as usize)
+        .take(ResumableSessions::PAGE as usize)
+        .map(|(_, session)| session.clone())
+        .collect();
+    if event.for_chat {
+        if let Ok(mut projection) = projections.get_mut(event.webview)
+            && projection.0.request_id == event.request_id
+            && projection.0.query == event.query
+            && projection.0.active
+        {
+            projection.0.sessions = page_sessions;
+            projection.0.rows =
+                super::command_bar::ResumeRows::new(&projection.0.sessions, "").project();
+            projection.0.total = total;
+            projection.0.loading = false;
+            commands.trigger(UiStateWrite::<ChatUiState>::from_event(
+                event.webview,
+                &projection.0,
+            ));
+        }
+    } else {
+        let response = ResumableSessions {
+            request_id: event.request_id,
+            query: event.query.clone(),
+            sessions: page_sessions,
+            offset: event.offset,
+            total,
+        };
+        commands.trigger(UiStateWrite::<CommandBarUiState>::from_event(
+            event.webview,
+            &response,
+        ));
     }
 }
 
@@ -341,17 +392,15 @@ fn prompt_history(
     ));
 }
 
-fn list(
-    trigger: On<vmux_ecs::UiEvent<ResumeListRequest>>,
-    mut catalog: ResumeCatalog,
-    mut commands: Commands,
-) {
+fn list(trigger: On<vmux_ecs::UiEvent<ResumeListRequest>>, mut commands: Commands) {
     let request = &trigger.event().payload;
-    let response = catalog.page(request.request_id, &request.query, request.offset);
-    commands.trigger(UiStateWrite::<CommandBarUiState>::from_event(
-        trigger.event().page,
-        &response,
-    ));
+    commands.trigger(BuildResumePage {
+        webview: trigger.event().page,
+        request_id: request.request_id,
+        query: request.query.clone(),
+        offset: request.offset,
+        for_chat: false,
+    });
 }
 
 fn open(
@@ -376,7 +425,6 @@ fn open(
 
 fn query(
     trigger: On<vmux_ecs::UiEvent<ChatResumeQueryRequest>>,
-    mut catalog: ResumeCatalog,
     mut projections: Query<&mut ChatResumeProjection, With<SessionView>>,
     mut commands: Commands,
 ) {
@@ -396,22 +444,19 @@ fn query(
     projection.0.total = 0;
     projection.0.loading = request.active;
     if request.active {
-        let response = catalog.page(projection.0.request_id, &request.query, 0);
-        if projection.0.request_id == response.request_id
-            && projection.0.query == response.query
-            && projection.0.active
-        {
-            projection.0.sessions.clone_from(&response.sessions);
-            projection.0.rows =
-                super::command_bar::ResumeRows::new(&response.sessions, "").project();
-            projection.0.total = response.total;
-            projection.0.loading = false;
-        }
+        commands.trigger(BuildResumePage {
+            webview,
+            request_id: projection.0.request_id,
+            query: request.query.clone(),
+            offset: 0,
+            for_chat: true,
+        });
+    } else {
+        commands.trigger(UiStateWrite::<ChatUiState>::from_event(
+            webview,
+            &projection.0,
+        ));
     }
-    commands.trigger(UiStateWrite::<ChatUiState>::from_event(
-        webview,
-        &projection.0,
-    ));
 }
 
 #[cfg(test)]

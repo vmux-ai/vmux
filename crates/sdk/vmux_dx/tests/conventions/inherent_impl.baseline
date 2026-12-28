@@ -950,9 +950,9 @@ crates/product/feature/vmux_session/src/host/catalog/publish.rs|ScopeProjection|
 crates/product/feature/vmux_session/src/host/catalog/queries.rs|SessionManagerFallback|1
 crates/product/feature/vmux_session/src/host/command_bar.rs|ResumeRow|3
 crates/product/feature/vmux_session/src/host/command_bar.rs|ResumeRows|3
-crates/product/feature/vmux_session/src/host/command_bar.rs|ResumeSection|2
+crates/product/feature/vmux_session/src/host/command_bar.rs|ResumeSection|1
 crates/product/feature/vmux_session/src/host/command_bar.rs|SessionAge|1
-crates/product/feature/vmux_session/src/host/command_bar.rs|SessionWhen|2
+crates/product/feature/vmux_session/src/host/command_bar.rs|SessionWhen|1
 crates/product/feature/vmux_session/src/host/compare.rs|ComparePlan|1
 crates/product/feature/vmux_session/src/host/composer.rs|ComposerChanged|1
 crates/product/feature/vmux_session/src/host/conversation.rs|RemoteStatusLabel|1

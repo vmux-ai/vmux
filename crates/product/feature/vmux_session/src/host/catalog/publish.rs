@@ -6,7 +6,9 @@ use bevy_ecs::prelude::*;
 use vmux_ecs::page::PageReady;
 use vmux_ecs::{KeyboardOwner, PageMetadata, UiStateWrite};
 use vmux_git::RepoInfoCache;
-use vmux_session::{CatalogSnapshot, Route, SessionSummaryProjection};
+use vmux_session::{
+    CatalogSnapshot, PlanSnapshotProjection, Route, Session, SessionId, SessionSummaryProjection,
+};
 
 use super::PublishSet;
 use super::queries::{SessionCatalogUiStateComponent, SessionDetailView, SessionScopeView};
@@ -130,37 +132,33 @@ impl NavigationProjection<'_> {
 }
 
 fn publish(
-    mut catalog: crate::SessionCatalog,
+    mut revision: ResMut<crate::catalog::CatalogRevision>,
+    sources: crate::catalog::CatalogSources,
     projects: Query<vmux_profile::ProjectsRootQuery, vmux_profile::ProjectsRootFilter>,
     mut cache: Option<Single<&mut RepoInfoCache>>,
     targets: Query<
-        Entity,
         (
-            With<SessionCatalogUiStateComponent>,
-            With<PageReady>,
-            With<KeyboardOwner>,
+            Entity,
+            Ref<SessionCatalogUiStateComponent>,
+            Ref<KeyboardOwner>,
         ),
-    >,
-    claimed: Query<
-        (),
-        (
-            With<SessionCatalogUiStateComponent>,
-            With<PageReady>,
-            With<KeyboardOwner>,
-            Or<(Added<SessionCatalogUiStateComponent>, Added<KeyboardOwner>)>,
-        ),
+        With<PageReady>,
     >,
     mut commands: Commands,
 ) {
-    let catalog_changed = catalog.is_changed();
+    let catalog_changed = revision.publish_seen != revision.current;
+    revision.publish_seen = revision.current;
     let cache_changed = cache.as_ref().is_some_and(|cache| cache.is_changed());
-    if !catalog_changed && !cache_changed && claimed.is_empty() {
+    let claimed = targets
+        .iter()
+        .any(|(_, state, owner)| state.is_added() || owner.is_added());
+    if !catalog_changed && !cache_changed && !claimed {
         return;
     }
     if targets.is_empty() {
         return;
     }
-    let snapshot = catalog.snapshot();
+    let snapshot = sources.snapshot();
     let repos = SessionRepositories::from(super::RepositorySnapshot {
         catalog: &snapshot,
         projects_root: projects
@@ -170,8 +168,8 @@ fn publish(
             .ok(),
         cache: cache.as_mut().map(|cache| cache.bypass_change_detection()),
     });
-    let loading = catalog.loading();
-    for target in &targets {
+    let loading = sources.loading();
+    for (target, _, _) in &targets {
         commands.trigger(UiStateWrite::<SessionCatalogUiState>::from_event(
             target,
             &SessionCatalogUiStatePatch {
@@ -184,27 +182,24 @@ fn publish(
 }
 
 fn scope(
-    mut catalog: crate::SessionCatalog,
-    targets: Query<(Entity, &SessionScopeView), (With<PageReady>, With<KeyboardOwner>)>,
-    claimed: Query<
-        (),
-        (
-            With<SessionScopeView>,
-            With<PageReady>,
-            Added<KeyboardOwner>,
-        ),
-    >,
-    changed: Query<(), Changed<SessionScopeView>>,
+    mut revision: ResMut<crate::catalog::CatalogRevision>,
+    sources: crate::catalog::CatalogSources,
+    targets: Query<(Entity, Ref<SessionScopeView>, Ref<KeyboardOwner>), With<PageReady>>,
     mut commands: Commands,
 ) {
-    if !catalog.is_changed() && claimed.is_empty() && changed.is_empty() {
+    let catalog_changed = revision.scope_seen != revision.current;
+    revision.scope_seen = revision.current;
+    let view_changed = targets
+        .iter()
+        .any(|(_, scope, owner)| scope.is_changed() || owner.is_added());
+    if !catalog_changed && !view_changed {
         return;
     }
     if targets.is_empty() {
         return;
     }
-    let snapshot = catalog.snapshot();
-    for (target, scope) in &targets {
+    let snapshot = sources.snapshot();
+    for (target, scope, _) in &targets {
         let state = ScopeProjection(&scope.0).project(&snapshot);
         commands.trigger(UiStateWrite::<SessionScopeUiState>::from_event(
             target, &state,
@@ -212,55 +207,41 @@ fn scope(
     }
 }
 
-#[derive(bevy_ecs::system::SystemParam)]
-struct DetailTargets<'w, 's> {
-    targets: Query<
-        'w,
-        's,
-        (Entity, &'static PageMetadata),
-        (
-            With<SessionDetailView>,
-            With<PageReady>,
-            With<KeyboardOwner>,
-        ),
-    >,
-    claimed: Query<
-        'w,
-        's,
-        (),
-        (
-            With<SessionDetailView>,
-            With<PageReady>,
-            Added<KeyboardOwner>,
-        ),
-    >,
-    changed: Query<'w, 's, (), (With<SessionDetailView>, Changed<PageMetadata>)>,
-}
-
 fn detail(
-    mut catalog: crate::SessionCatalog,
+    mut revisions: (
+        ResMut<crate::catalog::CatalogRevision>,
+        Option<ResMut<crate::plan::PlanChangeRevision>>,
+    ),
+    sources: crate::catalog::CatalogSources,
     projects: Query<vmux_profile::ProjectsRootQuery, vmux_profile::ProjectsRootFilter>,
     mut cache: Option<Single<&mut RepoInfoCache>>,
-    plans: crate::PlanProjection,
-    mut plan_changes: crate::PlanChanges,
-    views: DetailTargets,
+    plans: Query<(&SessionId, &PlanSnapshotProjection), With<Session>>,
+    views: Query<
+        (Entity, Ref<PageMetadata>, Ref<KeyboardOwner>),
+        (With<SessionDetailView>, With<PageReady>),
+    >,
     mut commands: Commands,
 ) {
-    let catalog_changed = catalog.is_changed();
+    let catalog_changed = revisions.0.detail_seen != revisions.0.current;
+    revisions.0.detail_seen = revisions.0.current;
+    let plans_dirty = if let Some(plan_rev) = revisions.1.as_mut() {
+        let dirty = plan_rev.detail_seen != plan_rev.current;
+        plan_rev.detail_seen = plan_rev.current;
+        dirty
+    } else {
+        false
+    };
     let cache_changed = cache.as_ref().is_some_and(|cache| cache.is_changed());
-    let plans_dirty = plan_changes.is_dirty();
-    if !catalog_changed
-        && !cache_changed
-        && !plans_dirty
-        && views.claimed.is_empty()
-        && views.changed.is_empty()
-    {
+    let view_changed = views
+        .iter()
+        .any(|(_, page, owner)| page.is_changed() || owner.is_added());
+    if !catalog_changed && !cache_changed && !plans_dirty && !view_changed {
         return;
     }
-    if views.targets.is_empty() {
+    if views.is_empty() {
         return;
     }
-    let snapshot = catalog.snapshot();
+    let snapshot = sources.snapshot();
     let repos = SessionRepositories::from(super::RepositorySnapshot {
         catalog: &snapshot,
         projects_root: projects
@@ -270,12 +251,14 @@ fn detail(
             .ok(),
         cache: cache.as_mut().map(|cache| cache.bypass_change_detection()),
     });
-    for (target, page) in &views.targets {
+    for (target, page, _) in &views {
         let plan = match Route::parse(&page.url) {
-            Some(Route::Session(id)) => plans.snapshot(&id.0),
+            Some(Route::Session(id)) => plans
+                .iter()
+                .find_map(|(sid, plan)| (*sid == id).then(|| plan.0.clone())),
             _ => None,
         };
-        let state = NavigationProjection(&snapshot).detail(page, &repos, plan);
+        let state = NavigationProjection(&snapshot).detail(&page, &repos, plan);
         commands.trigger(vmux_ecs::UiEvent {
             page: target,
             payload: vmux_api::address::PageAddressPublish {
@@ -289,17 +272,19 @@ fn detail(
 }
 
 fn sync_project_activity(
-    mut catalog: crate::SessionCatalog,
+    mut revision: ResMut<crate::catalog::CatalogRevision>,
+    sources: crate::catalog::CatalogSources,
     mut entities: Query<(
         Entity,
         &mut vmux_contract::workspace::ProjectSessionActivity,
     )>,
     mut commands: Commands,
 ) {
-    if !catalog.is_changed() {
+    if revision.activity_seen == revision.current {
         return;
     }
-    let snapshot = catalog.snapshot();
+    revision.activity_seen = revision.current;
+    let snapshot = sources.snapshot();
     let now = vmux_ecs::UnixMillis::now().0;
     let mut active = HashMap::new();
     for session in &snapshot.sessions {

@@ -3,7 +3,7 @@ use bevy_ecs::prelude::*;
 use vmux_feature::command::{CommandBindingPlugin, CommandDispatch};
 use vmux_ui::prompt_recall::PromptHistoryDirection;
 
-use super::super::composer::{ComposerEditor, ComposerState};
+use super::super::composer::{ComposerDismissSelector, ComposerRecallHistory, ComposerState};
 use super::super::session::{ChatSnapshotProjection, ChatTranscriptProjection, SessionView};
 use super::types::{
     ActiveComposerMenu, ChatHistoryNewerBinding, ChatHistoryOlderBinding, ChatListNextBinding,
@@ -251,7 +251,8 @@ fn composer_menu(
     trigger: On<vmux_ecs::UiEvent<ChatComposerMenuRequest>>,
     mut menus: Query<&mut ActiveComposerMenu>,
     mut selections: Query<&mut ChatListSelection>,
-    mut editor: ComposerEditor,
+    views: Query<(), With<SessionView>>,
+    mut commands: Commands,
 ) {
     let webview = trigger.event().page;
     let Ok(mut menu) = menus.get_mut(webview) else {
@@ -280,10 +281,10 @@ fn composer_menu(
             None => {}
         }
     }
-    if menu.menu.is_some() && editor.views.contains(webview) {
-        editor.dismiss_selector(webview);
+    if menu.menu.is_some() && views.contains(webview) {
+        commands.trigger(ComposerDismissSelector { target: webview });
     }
-    editor.commands.trigger(
+    commands.trigger(
         vmux_ecs::UiStateWrite::<crate::state::ChatUiState>::from_event(
             webview,
             &ChatComposerMenuState {
@@ -293,7 +294,7 @@ fn composer_menu(
         ),
     );
     if menu.menu == Some(ChatComposerMenuKind::Branch) {
-        editor.commands.trigger(vmux_ecs::UiEvent {
+        commands.trigger(vmux_ecs::UiEvent {
             page: webview,
             payload: ChatBranchesRequest,
         });
@@ -305,7 +306,7 @@ fn move_history(
     older: Query<(), With<ChatHistoryOlderBinding>>,
     newer: Query<(), With<ChatHistoryNewerBinding>>,
     views: Query<(&ChatTranscriptProjection, &ChatSnapshotProjection), With<SessionView>>,
-    mut editor: ComposerEditor,
+    mut commands: Commands,
 ) {
     let command = trigger.event().command;
     let direction = if older.contains(command) {
@@ -333,5 +334,9 @@ fn move_history(
             history.push(prompt.text.clone());
         }
     }
-    editor.recall_history(caller, &history, direction);
+    commands.trigger(ComposerRecallHistory {
+        target: caller,
+        history,
+        direction,
+    });
 }

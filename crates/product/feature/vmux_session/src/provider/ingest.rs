@@ -1,12 +1,13 @@
 use std::collections::HashMap;
+use std::mem;
 use std::path::PathBuf;
 use std::time::Instant;
 
 use bevy_app::{App, Plugin as BevyPlugin, Update};
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 use vmux_ecs::{
-    ArchivedAt, CreatedAt, Cwd, Description, EntityTarget, OperationError, OperationState,
+    ArchivedAt, CreatedAt, Cwd, Description, EntityTarget, EntityTargetOps, OperationError,
+    OperationState,
 };
 use vmux_store::Save;
 
@@ -30,6 +31,8 @@ impl BevyPlugin for IngestPlugin {
             .add_message::<ArchivesReceived>()
             .add_message::<ArchiveWritten>()
             .add_observer(read)
+            .add_observer(upsert_entry)
+            .add_observer(observe_archive)
             .add_observer(archive)
             .add_observer(written)
             .add_systems(
@@ -47,177 +50,101 @@ impl BevyPlugin for IngestPlugin {
     }
 }
 
-#[derive(SystemParam)]
-pub(super) struct Sources<'w, 's> {
-    pub(super) details: Query<
-        'w,
-        's,
-        (
-            Option<&'static Generation>,
-            Option<&'static Origin>,
-            Option<&'static AgentId>,
-            Option<&'static ArchiveWrittenAt>,
-        ),
-        With<Source>,
-    >,
-    reads: Query<'w, 's, &'static EntityTarget<Read>>,
-    archives: Query<'w, 's, &'static EntityTarget<ArchiveRead>>,
-    native: Query<'w, 's, (&'static AgentId, &'static Origin, &'static Capability), With<Source>>,
+#[derive(Event)]
+struct UpsertProviderEntry {
+    existing: Option<Entity>,
+    source: Entity,
+    agent: AgentId,
+    entry: ProviderSession,
+    native: bool,
+    archives_current: bool,
 }
 
-impl Sources<'_, '_> {
-    fn current(&self, source: Entity, operation: Entity, generation: u64) -> bool {
-        self.details.get(source).is_ok_and(|(found, _, _, _)| {
-            found.is_some_and(|found| found.0 == generation)
-                && self
-                    .reads
-                    .get(source)
-                    .is_ok_and(|target| vmux_ecs::EntityTargetOps(*target).entity() == operation)
-        })
-    }
-
-    fn current_archive(&self, source: Entity, operation: Entity, generation: u64) -> bool {
-        self.details.get(source).is_ok_and(|(found, _, _, _)| {
-            found.is_some_and(|found| found.0 == generation)
-                && self
-                    .archives
-                    .get(source)
-                    .is_ok_and(|target| vmux_ecs::EntityTargetOps(*target).entity() == operation)
-        })
-    }
-
-    pub(super) fn fallback(&self, family: &AgentFamily) -> bool {
-        for (agent, origin, capability) in &self.native {
-            if *origin == Origin::Acp
-                && AgentFamily::of(&agent.0) == *family
-                && *capability != Capability::Unsupported
-            {
-                return false;
-            }
-        }
-        true
-    }
+#[derive(EntityEvent)]
+struct ObserveEntryArchive {
+    #[event_target]
+    entity: Entity,
+    state: ArchiveState,
 }
 
-#[derive(SystemParam)]
-struct EntryWrites<'w, 's> {
-    children: Query<'w, 's, &'static Children>,
-    keys: Query<
-        'w,
-        's,
-        (
-            Option<&'static ProviderKind>,
-            Option<&'static ProviderSessionId>,
-        ),
-        With<Entry>,
-    >,
-    identities: Query<'w, 's, (Entity, &'static AgentId, &'static ProviderSessionId), With<Entry>>,
+fn upsert_entry(
+    event: On<UpsertProviderEntry>,
     metadata: Query<
-        'w,
-        's,
         (
-            Option<&'static Cwd>,
-            Option<&'static CreatedAt>,
-            Option<&'static SourceUpdatedAt>,
-            Option<&'static ArchiveObservedAt>,
+            Option<&Cwd>,
+            Option<&CreatedAt>,
+            Option<&SourceUpdatedAt>,
+            Option<&ArchiveObservedAt>,
         ),
         With<Entry>,
     >,
-    commands: Commands<'w, 's>,
+    mut commands: Commands,
+) {
+    let entity = match event.existing {
+        Some(entity) => entity,
+        None => commands.spawn((Entry, ChildOf(event.source))).id(),
+    };
+    let (cwd, created_at, updated_at, _) = metadata.get(entity).unwrap_or((None, None, None, None));
+    let entry = &event.entry;
+    let cwd = if event.native && entry.cwd.is_empty() {
+        cwd.cloned().unwrap_or_default()
+    } else {
+        Cwd(PathBuf::from(&entry.cwd))
+    };
+    let created_at = if event.native && entry.created_at == 0 {
+        created_at.copied().unwrap_or_default()
+    } else {
+        CreatedAt(entry.created_at)
+    };
+    let updated_at = if event.native {
+        updated_at.map_or(entry.updated_at, |old| old.0.max(entry.updated_at))
+    } else {
+        entry.updated_at
+    };
+    commands.entity(entity).insert((
+        ProviderKind(entry.kind.clone()),
+        ProviderSessionId(entry.sid.clone()),
+        event.agent.clone(),
+        Name::new(entry.name.clone()),
+        Description(entry.description.clone()),
+        cwd,
+        created_at,
+        SourceUpdatedAt(updated_at),
+        ConversationTitle(entry.conversation_title.clone()),
+        LastPrompt(entry.last_prompt.clone()),
+    ));
+    if event.archives_current
+        && let Some(archive) = entry.archive
+    {
+        commands.trigger(ObserveEntryArchive {
+            entity,
+            state: archive,
+        });
+    }
+    commands.entity(entity).remove::<Save>();
 }
 
-impl EntryWrites<'_, '_> {
-    fn current(&self, source: Entity) -> HashMap<(String, String), Entity> {
-        let mut current = HashMap::new();
-        if let Ok(children) = self.children.get(source) {
-            for child in children.iter() {
-                if let Ok((Some(kind), Some(id))) = self.keys.get(child) {
-                    current.insert((kind.0.clone(), id.0.clone()), child);
-                }
-            }
-        }
-        current
+fn observe_archive(
+    event: On<ObserveEntryArchive>,
+    observed: Query<&ArchiveObservedAt, With<Entry>>,
+    mut commands: Commands,
+) {
+    if observed
+        .get(event.entity)
+        .is_ok_and(|old| old.0 > event.state.updated_at())
+    {
+        return;
     }
-
-    fn set(
-        &mut self,
-        existing: Option<Entity>,
-        source: Entity,
-        agent: &AgentId,
-        entry: &ProviderSession,
-        native: bool,
-        archives_current: bool,
-    ) {
-        let entity = match existing {
-            Some(entity) => entity,
-            None => self.commands.spawn((Entry, ChildOf(source))).id(),
-        };
-        let (cwd, created_at, updated_at, _) = self
-            .metadata
-            .get(entity)
-            .unwrap_or((None, None, None, None));
-        let cwd = if native && entry.cwd.is_empty() {
-            cwd.cloned().unwrap_or_default()
-        } else {
-            Cwd(PathBuf::from(&entry.cwd))
-        };
-        let created_at = if native && entry.created_at == 0 {
-            created_at.copied().unwrap_or_default()
-        } else {
-            CreatedAt(entry.created_at)
-        };
-        let updated_at = if native {
-            updated_at.map_or(entry.updated_at, |old| old.0.max(entry.updated_at))
-        } else {
-            entry.updated_at
-        };
-        self.commands.entity(entity).insert((
-            ProviderKind(entry.kind.clone()),
-            ProviderSessionId(entry.sid.clone()),
-            agent.clone(),
-            Name::new(entry.name.clone()),
-            Description(entry.description.clone()),
-            cwd,
-            created_at,
-            SourceUpdatedAt(updated_at),
-            ConversationTitle(entry.conversation_title.clone()),
-            LastPrompt(entry.last_prompt.clone()),
-        ));
-        if archives_current && let Some(archive) = entry.archive {
-            self.observe(entity, archive);
+    commands
+        .entity(event.entity)
+        .insert(ArchiveObservedAt(event.state.updated_at()));
+    match event.state {
+        ArchiveState::Active(_) => {
+            commands.entity(event.entity).remove::<ArchivedAt>();
         }
-        self.commands.entity(entity).remove::<Save>();
-    }
-
-    fn observe(&mut self, entity: Entity, state: ArchiveState) {
-        if self
-            .metadata
-            .get(entity)
-            .is_ok_and(|(_, _, _, old)| old.is_some_and(|old| old.0 > state.updated_at()))
-        {
-            return;
+        ArchiveState::Archived(at) => {
+            commands.entity(event.entity).insert(ArchivedAt(at));
         }
-        self.commands
-            .entity(entity)
-            .insert(ArchiveObservedAt(state.updated_at()));
-        match state {
-            ArchiveState::Active(_) => {
-                self.commands.entity(entity).remove::<ArchivedAt>();
-            }
-            ArchiveState::Archived(at) => {
-                self.commands.entity(entity).insert(ArchivedAt(at));
-            }
-        }
-    }
-
-    fn matching(&self, family: &AgentFamily, id: Option<&ProviderSessionId>) -> Vec<Entity> {
-        let mut targets = Vec::new();
-        for (entity, agent, found) in &self.identities {
-            if AgentFamily::of(&agent.0) == *family && id.is_none_or(|id| found == id) {
-                targets.push(entity);
-            }
-        }
-        targets
     }
 }
 
@@ -230,8 +157,18 @@ fn receive(mut received: ResMut<Messages<Received>>, mut commands: Commands) {
 fn read(
     mut receipt: On<Received>,
     mut operations: Query<(&Read, &ChildOf, &mut OperationState, Option<&Started>)>,
-    sources: Sources,
-    mut entries: EntryWrites,
+    sources: Query<
+        (
+            Option<&Generation>,
+            Option<&Origin>,
+            Option<&AgentId>,
+            Option<&ArchiveWrittenAt>,
+            Option<&EntityTarget<Read>>,
+            Option<&Children>,
+        ),
+        With<Source>,
+    >,
+    keys: Query<(Option<&ProviderKind>, Option<&ProviderSessionId>), With<Entry>>,
     mut commands: Commands,
 ) {
     let receipt = receipt.event_mut();
@@ -242,13 +179,14 @@ fn read(
         return;
     }
     let source = parent.parent();
-    if !sources.current(source, receipt.operation, read.generation) {
+    let Ok((found, origin, agent, written, target, children)) = sources.get(source) else {
         *state = OperationState::Canceled;
-        if sources.details.contains(source)
-            && sources.reads.get(source).is_ok_and(|target| {
-                vmux_ecs::EntityTargetOps(*target).entity() == receipt.operation
-            })
-        {
+        return;
+    };
+    let targeted = target.is_some_and(|t| EntityTargetOps(*t).entity() == receipt.operation);
+    if !targeted || !found.is_some_and(|g| g.0 == read.generation) {
+        *state = OperationState::Canceled;
+        if targeted {
             commands
                 .entity(source)
                 .insert(Capability::Failed)
@@ -256,7 +194,7 @@ fn read(
         }
         return;
     }
-    let incoming = match std::mem::replace(&mut receipt.result, Ok(Vec::new())) {
+    let incoming = match mem::replace(&mut receipt.result, Ok(Vec::new())) {
         Ok(entries) => entries,
         Err(error) => {
             if let Ok(error) = OperationError::new(error) {
@@ -271,16 +209,19 @@ fn read(
             return;
         }
     };
-    let (_, origin, agent, written) = sources.details.get(source).expect("current source");
     let Some(agent) = agent else {
         return;
     };
     let native = origin == Some(&Origin::Native);
-    let archives_current = match (started, written) {
-        (Some(read), Some(written)) => read.0 >= written.0,
-        _ => true,
-    };
-    let mut current = entries.current(source);
+    let archives_current = started.zip(written).is_none_or(|(r, w)| r.0 >= w.0);
+    let mut current = HashMap::new();
+    if let Some(children) = children {
+        for child in children.iter() {
+            if let Ok((Some(kind), Some(id))) = keys.get(child) {
+                current.insert((kind.0.clone(), id.0.clone()), child);
+            }
+        }
+    }
     let mut selected = HashMap::<(String, String), usize>::new();
     if receipt.supported {
         for (position, entry) in incoming.iter().enumerate() {
@@ -298,17 +239,17 @@ fn read(
         }
     }
     for (key, position) in selected {
-        entries.set(
-            current.remove(&key),
+        commands.trigger(UpsertProviderEntry {
+            existing: current.remove(&key),
             source,
-            agent,
-            &incoming[position],
+            agent: agent.clone(),
+            entry: incoming[position].clone(),
             native,
             archives_current,
-        );
+        });
     }
     for (_, entity) in current {
-        entries.commands.entity(entity).despawn();
+        commands.entity(entity).despawn();
     }
     commands
         .entity(source)
@@ -339,8 +280,16 @@ fn archive(
         &mut OperationState,
         Option<&Started>,
     )>,
-    sources: Sources,
-    mut entries: EntryWrites,
+    sources: Query<
+        (
+            Option<&Generation>,
+            Option<&AgentId>,
+            Option<&ArchiveWrittenAt>,
+            Option<&EntityTarget<ArchiveRead>>,
+        ),
+        With<Source>,
+    >,
+    entries: Query<(Entity, &AgentId, &ProviderSessionId), With<Entry>>,
     mut commands: Commands,
     #[cfg(feature = "app")] contexts: Query<Option<&NativeContext>>,
     #[cfg(feature = "app")] profiles: Query<vmux_profile::ActiveProfileQuery>,
@@ -355,7 +304,11 @@ fn archive(
     commands
         .entity(receipt.operation)
         .remove::<vmux_ecs::OperationRetained>();
-    let source = vmux_ecs::EntityTargetOps(*parent).entity();
+    let source = EntityTargetOps(*parent).entity();
+    let source_target = sources
+        .get(source)
+        .ok()
+        .and_then(|(_, _, _, target)| target);
     #[cfg(feature = "app")]
     if contexts
         .get(receipt.operation)
@@ -372,10 +325,8 @@ fn archive(
         })
     {
         *state = OperationState::Canceled;
-        if sources
-            .archives
-            .get(source)
-            .is_ok_and(|target| vmux_ecs::EntityTargetOps(*target).entity() == receipt.operation)
+        if source_target
+            .is_some_and(|target| EntityTargetOps(*target).entity() == receipt.operation)
         {
             commands
                 .entity(source)
@@ -383,12 +334,14 @@ fn archive(
         }
         return;
     }
-    if !sources.current_archive(source, receipt.operation, read.generation) {
+    let current_archive = sources.get(source).is_ok_and(|(found, _, _, target)| {
+        found.is_some_and(|found| found.0 == read.generation)
+            && target.is_some_and(|t| EntityTargetOps(*t).entity() == receipt.operation)
+    });
+    if !current_archive {
         *state = OperationState::Canceled;
-        if sources
-            .archives
-            .get(source)
-            .is_ok_and(|target| vmux_ecs::EntityTargetOps(*target).entity() == receipt.operation)
+        if source_target
+            .is_some_and(|target| EntityTargetOps(*target).entity() == receipt.operation)
         {
             commands
                 .entity(source)
@@ -396,7 +349,7 @@ fn archive(
         }
         return;
     }
-    let archives = match std::mem::replace(&mut receipt.result, Ok(None)) {
+    let archives = match mem::replace(&mut receipt.result, Ok(None)) {
         Ok(archives) => archives,
         Err(error) => {
             if let Ok(error) = OperationError::new(error) {
@@ -409,23 +362,22 @@ fn archive(
             return;
         }
     };
-    let (_, _, agent, written) = sources.details.get(source).expect("current archive source");
+    let (_, agent, written, _) = sources.get(source).expect("current archive source");
     let current = match (started, written) {
         (Some(read), Some(written)) => read.0 >= written.0,
         _ => true,
     };
     if current && let (Some(archives), Some(agent)) = (archives, agent) {
         let family = AgentFamily::of(&agent.0);
-        let mut observations = Vec::new();
-        for (entity, found, id) in &entries.identities {
+        for (entity, found, id) in &entries {
             if AgentFamily::of(&found.0) == family
-                && let Some(state) = archives.get(&id.0)
+                && let Some(archive_state) = archives.get(&id.0)
             {
-                observations.push((entity, *state));
+                commands.trigger(ObserveEntryArchive {
+                    entity,
+                    state: *archive_state,
+                });
             }
-        }
-        for (entity, state) in observations {
-            entries.observe(entity, state);
         }
     }
     commands
@@ -449,8 +401,8 @@ fn written(
         Option<&ProviderKind>,
         Option<&ProviderSessionId>,
     )>,
-    sources: Sources,
-    mut entries: EntryWrites,
+    sources: Query<(Option<&Origin>, Option<&AgentId>), With<Source>>,
+    entries: Query<(Entity, &AgentId, &ProviderSessionId), With<Entry>>,
     mut commands: Commands,
     #[cfg(feature = "app")] contexts: Query<Option<&NativeContext>>,
     #[cfg(feature = "app")] profiles: Query<vmux_profile::ActiveProfileQuery>,
@@ -483,9 +435,9 @@ fn written(
             .remove::<vmux_ecs::OperationRetained>();
         return;
     }
-    let source = vmux_ecs::EntityTargetOps(*parent).entity();
+    let source = EntityTargetOps(*parent).entity();
     let family = AgentFamily::of(kind.0.strip_prefix("acp:").unwrap_or(&kind.0));
-    let Ok((_, origin, Some(agent), _)) = sources.details.get(source) else {
+    let Ok((origin, Some(agent))) = sources.get(source) else {
         return;
     };
     if origin != Some(&Origin::Native) || AgentFamily::of(&agent.0) != family {
@@ -495,17 +447,20 @@ fn written(
     commands
         .entity(source)
         .insert(ArchiveWrittenAt(completed_at));
-    for entity in entries.matching(&family, Some(id)) {
-        entries.commands.entity(entity).insert((
+    for (entity, found, entry_id) in &entries {
+        if AgentFamily::of(&found.0) != family || entry_id != id {
+            continue;
+        }
+        commands.entity(entity).insert((
             ArchiveWrittenAt(completed_at),
             ArchiveObservedAt(receipt.state.updated_at()),
         ));
         match receipt.state {
             ArchiveState::Active(_) => {
-                entries.commands.entity(entity).remove::<ArchivedAt>();
+                commands.entity(entity).remove::<ArchivedAt>();
             }
             ArchiveState::Archived(at) => {
-                entries.commands.entity(entity).insert(ArchivedAt(at));
+                commands.entity(entity).insert(ArchivedAt(at));
             }
         }
     }

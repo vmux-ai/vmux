@@ -7,8 +7,6 @@ use bevy_app::{App, Plugin, Update};
 #[cfg(host)]
 use bevy_ecs::prelude::IntoScheduleConfigs;
 
-#[cfg(all(host, feature = "app"))]
-pub use catalog::SessionCatalog;
 pub use catalog::{
     ArchiveState, CatalogSnapshot, ProviderSession, SessionAge, SessionSummary,
     SessionSummaryProjection, StageSummary,
@@ -37,8 +35,9 @@ pub use model::{
 };
 #[cfg(host)]
 pub use plan::{
-    Plan, PlanChanges, PlanCommitted, PlanId, PlanItem, PlanItemId, PlanPlugin, PlanProjection,
-    PlanRevision, PlanRuntimeBinding, PlanSet, PlanSource, PlanSourceItemId, PlanUpdateReceived,
+    Plan, PlanCommitted, PlanId, PlanItem, PlanItemId, PlanPlugin, PlanRevision,
+    PlanRuntimeBinding, PlanSet, PlanSnapshotProjection, PlanSource, PlanSourceItemId,
+    PlanUpdateReceived,
 };
 pub use queue::{
     PromptQueue, QueuePlugin, QueuedPrompt, QueuedPromptId, QueuedPromptReads, QueuedPrompts,

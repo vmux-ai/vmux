@@ -78,7 +78,6 @@ crates/product/feature/vmux_session/src/conversation/patch.rs|1
 crates/product/feature/vmux_session/src/conversation/slice.rs|2
 crates/product/feature/vmux_session/src/conversation/snapshot.rs|1
 crates/product/feature/vmux_session/src/host/manager_fixture.rs|1
-crates/product/feature/vmux_session/src/host/manager_operations/intake.rs|7
 crates/product/feature/vmux_session/src/host/session/start.rs|3
 crates/product/feature/vmux_session/src/mutation.rs|1
 crates/product/feature/vmux_session/src/preferences/sync.rs|3

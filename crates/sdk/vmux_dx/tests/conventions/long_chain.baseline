@@ -57,7 +57,6 @@ crates/product/feature/vmux_service/src/remote/authorization.rs|1
 crates/product/feature/vmux_service/src/remote/server.rs|1
 crates/product/feature/vmux_session/src/host/manager_operations/finish.rs|1
 crates/product/feature/vmux_session/src/host/onboarding/views.rs|1
-crates/product/feature/vmux_session/src/host/transcript.rs|1
 crates/product/feature/vmux_session/src/model/retention.rs|1
 crates/product/feature/vmux_session/src/preferences.rs|1
 crates/product/feature/vmux_simulator/src/host/attachment/provision.rs|1

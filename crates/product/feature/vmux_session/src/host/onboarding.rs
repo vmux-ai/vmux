@@ -184,13 +184,6 @@ fn begin(
     });
 }
 
-#[derive(bevy_ecs::system::SystemParam)]
-struct ConversationRequests<'w, 's> {
-    starts: MessageWriter<'w, StartRequest>,
-    opens: MessageWriter<'w, vmux_ecs::PageOpenRequest>,
-    commands: Commands<'w, 's>,
-}
-
 fn connect(
     input: On<UiEvent<OnboardingConnect>>,
     views: Query<
@@ -204,8 +197,8 @@ fn connect(
     targets: Query<(), With<SetupTarget>>,
     If(state): If<Single<(&mut Draft, &Catalog)>>,
     projects: Query<ProjectsRootQuery, ProjectsRootFilter>,
-    mut requests: ConversationRequests,
     sessions: Query<(Entity, &crate::SessionId, Option<&crate::AgentId>), With<crate::Session>>,
+    mut commands: Commands,
 ) {
     let Ok((parent, session_view, key_pending)) = views.get(input.event().page) else {
         return;
@@ -230,16 +223,16 @@ fn connect(
     draft.paused = false;
     draft.failed = false;
     draft.dirty = true;
-    requests.commands.entity(parent.parent()).remove::<(
+    commands.entity(parent.parent()).remove::<(
         vmux_contract::PendingPrompt,
         vmux_contract::PendingPromptAttachments,
     )>();
     if let Some((session, _, _)) = previous {
-        requests.commands.entity(parent.parent()).insert((
+        commands.entity(parent.parent()).insert((
             vmux_ecs::EntityTarget::<crate::Session>::new(session),
             SetupTarget,
         ));
-        requests.opens.write(vmux_ecs::PageOpenRequest {
+        commands.write_message(vmux_ecs::PageOpenRequest {
             target: PageOpenTarget::Stack(parent.parent()),
             url: crate::Route::Setup.url("vmux"),
             request_id: None,
@@ -276,7 +269,7 @@ fn connect(
     );
     draft.session_id.clone_from(&request.create.id.0);
     draft.starting = true;
-    requests.starts.write(request);
+    commands.write_message(request);
 }
 
 fn created(event: On<crate::Created>, If(mut draft): If<Single<&mut Draft>>) {

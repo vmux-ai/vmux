@@ -42,11 +42,6 @@ crates/product/feature/vmux_service/src/host/plugin.rs|DisconnectedService
 crates/product/feature/vmux_service/src/host/server.rs|ReadyDaemon
 crates/product/feature/vmux_service/src/remote/server.rs|StartingRemote
 crates/product/feature/vmux_service/src/remote/server.rs|StartingRemoteFilter
-crates/product/feature/vmux_session/src/host/transcript/publish.rs|ProjectionView
-crates/product/feature/vmux_session/src/host/transcript/push.rs|ChangedSession
-crates/product/feature/vmux_session/src/host/transcript/push.rs|SessionRow
-crates/product/feature/vmux_session/src/host/transcript/ready.rs|ReadyViewFilter
-crates/product/feature/vmux_session/src/host/transcript/ready.rs|SessionProjection
 crates/product/feature/vmux_shortcut/src/claim.rs|MissingKeyContext
 crates/product/feature/vmux_shortcut/src/claim.rs|PageHost
 crates/product/feature/vmux_simulator/src/host/attachment.rs|Attaching

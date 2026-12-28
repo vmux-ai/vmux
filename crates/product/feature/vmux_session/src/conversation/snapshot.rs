@@ -7,12 +7,10 @@ use vmux_api::session::{ConversationEvent as SerializedEvent, EventId};
 use super::index::{EventIndex, SessionHistory};
 use super::materializer::EventMaterializer;
 use super::types::{
-    MaterializationSource, Reconciliation, ReplayAlias, SnapshotBatch, SnapshotFinished,
-    SnapshotItem, SourceBlock, TargetBlock,
+    EventSlots, MaterializationSource, Reconciliation, ReplayAlias, SnapshotBatch,
+    SnapshotFinished, SnapshotItem, SourceBlock, TargetBlock,
 };
-use super::{
-    ConversationAppendReceived, EventContent, MessageDelivery, OperationReceived, SnapshotReceived,
-};
+use super::{ConversationAppendReceived, MessageDelivery, OperationReceived, SnapshotReceived};
 
 pub(super) struct SnapshotPlugin;
 
@@ -148,7 +146,7 @@ impl EventMaterializer<'_, '_> {
             ) else {
                 return Vec::new();
             };
-            for slot in EventContent::slots(&event.message) {
+            for slot in Vec::<Option<usize>>::from(EventSlots(&event.message)) {
                 bindings.push((entity, slot, slot));
             }
         } else {

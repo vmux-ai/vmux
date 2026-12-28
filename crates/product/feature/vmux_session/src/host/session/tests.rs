@@ -1,13 +1,23 @@
-use super::start::PromptTarget;
 use super::*;
 use crate::event::ChatItem;
 use crate::state::ChatUiState;
 #[cfg(host)]
 use bevy_ecs::system::RunSystemOnce;
-use vmux_api::protocol::{AgentPayload, AgentRequest, AgentRequestId};
+use std::path::Path;
+use vmux_api::command_bar::{CommandBarPage, PromptRequest};
+use vmux_api::protocol::{
+    AgentPayload, AgentRequest, AgentRequestId, ApprovalDecision, ClientMessage, SharedMessage,
+};
+use vmux_api::session::{AssistantBlock, EventId, MemberId, Message};
 use vmux_contract::PendingPromptAttachments;
 use vmux_contract::agent::{AgentRequestDispatchPlugin, AgentRequestInput, CommandOrigin};
+use vmux_contract::launcher::InlineTransitionRequested;
 use vmux_feature::RegistryPlugin;
+use vmux_feature::command::{CommandBarWorkDirectory, ContributedPage};
+use vmux_session::{
+    ConversationAppendReceived, ConversationEvent, EventIdentity, MessageContent, RunApproval,
+    RunState, SetupPending, TitlePending,
+};
 use vmux_test::{TestCorePlugins, TestDriver};
 
 struct StartFixture(App);
@@ -187,7 +197,7 @@ fn replaying_reserved_start_request_never_duplicates_session_or_initial_prompt()
     let initial_appends = fixture
         .0
         .world_mut()
-        .resource_mut::<Messages<vmux_session::ConversationAppendReceived>>()
+        .resource_mut::<Messages<ConversationAppendReceived>>()
         .drain()
         .count();
     assert_eq!(initial_appends, 1);
@@ -205,7 +215,7 @@ fn replaying_reserved_start_request_never_duplicates_session_or_initial_prompt()
     let replayed_appends = fixture
         .0
         .world_mut()
-        .resource_mut::<Messages<vmux_session::ConversationAppendReceived>>()
+        .resource_mut::<Messages<ConversationAppendReceived>>()
         .drain()
         .count();
     assert_eq!(replayed_appends, 0);
@@ -308,11 +318,24 @@ fn session_views_resolve_the_page_before_runtime_attachment_and_ignore_stale_tar
 #[test]
 fn a_launcher_uses_its_selected_directory_when_another_pane_is_active() {
     let mut app = App::new();
+    app.add_plugins((StartPlugin, crate::QueuePlugin))
+        .add_message::<CreateRequest>()
+        .add_message::<PageOpenRequest>()
+        .add_message::<InlineTransitionRequested>();
+    let url = Route::manager_for_agent("vmux", "codex");
+    let page = CommandBarPage {
+        url: url.clone(),
+        title: "Codex".into(),
+        ..Default::default()
+    };
+    app.world_mut().spawn(ContributedPage {
+        id: "codex".into(),
+        rank: 0,
+        page,
+    });
     let active = app
         .world_mut()
-        .spawn(vmux_feature::command::CommandBarWorkDirectory(
-            "/other-pane".into(),
-        ))
+        .spawn(CommandBarWorkDirectory("/other-pane".into()))
         .id();
     app.world_mut().spawn(CommandBarWorkspaceSnapshot {
         stack: Some(active),
@@ -321,29 +344,36 @@ fn a_launcher_uses_its_selected_directory_when_another_pane_is_active() {
     });
     let stack = app
         .world_mut()
-        .spawn(vmux_feature::command::CommandBarWorkDirectory(
-            "/tab-default".into(),
-        ))
+        .spawn(CommandBarWorkDirectory("/tab-default".into()))
         .id();
     let launcher = app
         .world_mut()
         .spawn((
             HostsLauncher,
             ChildOf(stack),
-            vmux_feature::command::CommandBarWorkDirectory("/selected-project".into()),
+            CommandBarWorkDirectory("/selected-project".into()),
         ))
         .id();
     let modal = app.world_mut().spawn_empty().id();
-    let mut state = bevy_ecs::system::SystemState::<PromptTarget>::new(app.world_mut());
-    let target = state.get(app.world()).unwrap();
-    assert_eq!(
-        target.cwd(launcher, stack),
-        std::path::Path::new("/selected-project")
-    );
-    assert_eq!(
-        target.cwd(modal, active),
-        std::path::Path::new("/other-pane")
-    );
+    for (page, text) in [(launcher, "from launcher"), (modal, "from modal")] {
+        app.world_mut().trigger(vmux_ecs::UiEvent {
+            page,
+            payload: PromptRequest {
+                text: text.into(),
+                target_url: Some(url.clone()),
+                attachments: Vec::new(),
+            },
+        });
+    }
+    app.world_mut().flush();
+    let starts: Vec<_> = app
+        .world_mut()
+        .resource_mut::<Messages<StartRequest>>()
+        .drain()
+        .collect();
+    assert_eq!(starts.len(), 2);
+    assert_eq!(starts[0].create.cwd, Path::new("/selected-project"));
+    assert_eq!(starts[1].create.cwd, Path::new("/other-pane"));
 }
 
 #[derive(Resource, Default)]
@@ -367,14 +397,14 @@ fn canonical_prepend_preserves_the_visible_items_and_generation() {
     projection.state.items = items.clone();
     projection.tail_start = 464;
     projection.tail = items[464..].to_vec();
-    crate::host::transcript::TranscriptTailMerger::merge(
+    let _ = crate::host::transcript::MergedTranscriptTail::from((
         &mut projection,
         TranscriptTail {
             items: items[464..].to_vec(),
             start: 976,
             total: 1024,
         },
-    );
+    ));
     assert_eq!(projection.state.generation, 7);
     assert_eq!(projection.state.items, items);
     assert_eq!(projection.state.loaded_start, 512);
@@ -464,11 +494,7 @@ fn created_session_publishes_the_initial_prompt_before_agent_attachment() {
             .get::<vmux_ecs::ProcessAnchor>(session)
             .is_none()
     );
-    assert!(
-        app.world()
-            .entity(session)
-            .contains::<vmux_session::TitlePending>()
-    );
+    assert!(app.world().entity(session).contains::<TitlePending>());
     let requests = app
         .world_mut()
         .resource_mut::<Messages<PageOpenRequest>>()
@@ -492,8 +518,8 @@ fn created_session_publishes_the_initial_prompt_before_agent_attachment() {
         .write_message(vmux_session::SnapshotReceived {
             session: id,
             messages: vec![
-                vmux_api::session::Message::user_with_attachments(prompt.1, prompt.2),
-                vmux_api::session::Message::Assistant {
+                Message::user_with_attachments(prompt.1, prompt.2),
+                Message::Assistant {
                     blocks: vec![vmux_api::session::AssistantBlock::Text("Started".into())],
                 },
             ],
@@ -524,7 +550,7 @@ impl Conversation {
                 Session,
                 vmux_session::SessionId("session".into()),
                 AgentId("mock".into()),
-                vmux_session::RunState::default(),
+                RunState::default(),
             ))
             .id();
         let stack = app
@@ -542,7 +568,7 @@ impl Conversation {
         app.update();
     }
 
-    fn run(&self, app: &mut App, state: vmux_session::RunState) {
+    fn run(&self, app: &mut App, state: RunState) {
         app.world_mut().entity_mut(self.session).insert(state);
         app.update();
     }
@@ -591,7 +617,7 @@ fn agent_activity_keeps_the_session_identicon_visible() {
     let conversation = Conversation::start(&mut app);
     conversation.rename(&mut app, "working session");
     let favicon = conversation.reported(&app).icon;
-    conversation.run(&mut app, vmux_session::RunState::AwaitingApproval);
+    conversation.run(&mut app, RunState::AwaitingApproval);
     assert_eq!(conversation.reported(&app).icon, favicon);
     assert_eq!(
         favicon,
@@ -620,36 +646,34 @@ fn host_title_finalization_updates_pending_session_on_idle() {
             Session,
             session_id.clone(),
             AgentSessionRoot,
-            vmux_session::RunState::Streaming,
-            vmux_session::TitlePending,
+            RunState::Streaming,
+            TitlePending,
         ))
         .id();
-    let actor_id = vmux_api::session::MemberId::local(&session_id);
+    let actor_id = MemberId::local(&session_id);
     app.world_mut().spawn((
-        vmux_session::ConversationEvent,
-        vmux_session::EventIdentity {
-            event_id: vmux_api::session::EventId::new("e1"),
+        ConversationEvent,
+        EventIdentity {
+            event_id: EventId::new("e1"),
             actor_id: actor_id.clone(),
             client_op_id: None,
             sequence: 1,
             reply_to: None,
         },
-        vmux_session::MessageContent(vmux_api::session::Message::user(
-            "Please fix the terminal resize race",
-        )),
+        MessageContent(Message::user("Please fix the terminal resize race")),
         vmux_ecs::CreatedAt(1),
         ChildOf(session),
     ));
     app.world_mut().spawn((
-        vmux_session::ConversationEvent,
-        vmux_session::EventIdentity {
-            event_id: vmux_api::session::EventId::new("e2"),
+        ConversationEvent,
+        EventIdentity {
+            event_id: EventId::new("e2"),
             actor_id,
             client_op_id: None,
             sequence: 2,
             reply_to: None,
         },
-        vmux_session::MessageContent(vmux_api::session::Message::Assistant {
+        MessageContent(Message::Assistant {
             blocks: vec![vmux_api::session::AssistantBlock::Text(
                 "Fixed the terminal resize ordering in the layout system.".into(),
             )],
@@ -659,15 +683,9 @@ fn host_title_finalization_updates_pending_session_on_idle() {
     ));
 
     app.update();
-    assert!(
-        app.world()
-            .entity(session)
-            .contains::<vmux_session::TitlePending>()
-    );
+    assert!(app.world().entity(session).contains::<TitlePending>());
 
-    *app.world_mut()
-        .get_mut::<vmux_session::RunState>(session)
-        .unwrap() = vmux_session::RunState::Idle;
+    *app.world_mut().get_mut::<RunState>(session).unwrap() = RunState::Idle;
     app.update();
 
     assert_eq!(
@@ -682,11 +700,7 @@ fn host_title_finalization_updates_pending_session_on_idle() {
             "Fixed the terminal resize ordering in the layout system.".to_string()
         ))
     );
-    assert!(
-        !app.world()
-            .entity(session)
-            .contains::<vmux_session::TitlePending>()
-    );
+    assert!(!app.world().entity(session).contains::<TitlePending>());
 }
 
 #[test]
@@ -700,33 +714,33 @@ fn host_title_finalization_fills_description_without_overwriting_native_title() 
             session_id.clone(),
             AgentSessionRoot,
             AgentConversationTitle("Native ACP Title".to_string()),
-            vmux_session::RunState::Streaming,
+            RunState::Streaming,
         ))
         .id();
-    let actor_id = vmux_api::session::MemberId::local(&session_id);
+    let actor_id = MemberId::local(&session_id);
     app.world_mut().spawn((
-        vmux_session::ConversationEvent,
-        vmux_session::EventIdentity {
-            event_id: vmux_api::session::EventId::new("n1"),
+        ConversationEvent,
+        EventIdentity {
+            event_id: EventId::new("n1"),
             actor_id: actor_id.clone(),
             client_op_id: None,
             sequence: 1,
             reply_to: None,
         },
-        vmux_session::MessageContent(vmux_api::session::Message::user("Build a landing page")),
+        MessageContent(Message::user("Build a landing page")),
         vmux_ecs::CreatedAt(1),
         ChildOf(session),
     ));
     app.world_mut().spawn((
-        vmux_session::ConversationEvent,
-        vmux_session::EventIdentity {
-            event_id: vmux_api::session::EventId::new("n2"),
+        ConversationEvent,
+        EventIdentity {
+            event_id: EventId::new("n2"),
             actor_id,
             client_op_id: None,
             sequence: 2,
             reply_to: None,
         },
-        vmux_session::MessageContent(vmux_api::session::Message::Assistant {
+        MessageContent(Message::Assistant {
             blocks: vec![vmux_api::session::AssistantBlock::Text(
                 "Created the responsive landing page layout.".into(),
             )],
@@ -735,9 +749,7 @@ fn host_title_finalization_fills_description_without_overwriting_native_title() 
         ChildOf(session),
     ));
 
-    *app.world_mut()
-        .get_mut::<vmux_session::RunState>(session)
-        .unwrap() = vmux_session::RunState::Idle;
+    *app.world_mut().get_mut::<RunState>(session).unwrap() = RunState::Idle;
     app.update();
 
     assert_eq!(
@@ -831,22 +843,14 @@ fn setup_opens_a_session_without_creating_user_content() {
     );
     assert!(
         app.world_mut()
-            .resource_mut::<Messages<vmux_session::ConversationAppendReceived>>()
+            .resource_mut::<Messages<ConversationAppendReceived>>()
             .drain()
             .next()
             .is_none()
     );
-    assert!(
-        app.world()
-            .get::<vmux_session::SetupPending>(session)
-            .is_some()
-    );
+    assert!(app.world().get::<SetupPending>(session).is_some());
     assert!(app.world().get::<AgentConversationTitle>(session).is_none());
-    assert!(
-        !app.world()
-            .entity(session)
-            .contains::<vmux_session::TitlePending>()
-    );
+    assert!(!app.world().entity(session).contains::<TitlePending>());
     let opens: Vec<_> = app
         .world_mut()
         .resource_mut::<Messages<PageOpenRequest>>()
@@ -876,50 +880,47 @@ fn host_title_finalization_strips_handoff_context_envelope() {
             Session,
             session_id.clone(),
             AgentSessionRoot,
-            vmux_session::RunState::Streaming,
-            vmux_session::TitlePending,
+            RunState::Streaming,
+            TitlePending,
         ))
         .id();
-    let actor_id = vmux_api::session::MemberId::local(&session_id);
+    let actor_id = MemberId::local(&session_id);
     let wrapped = vmux_api::protocol::AgentPromptEnvelope::compose(
         "Summarize the release checklist",
         Some("VMUX CLI: Control Vmux via the vmux CLI."),
     );
     app.world_mut().spawn((
-        vmux_session::ConversationEvent,
-        vmux_session::EventIdentity {
-            event_id: vmux_api::session::EventId::new("h1"),
+        ConversationEvent,
+        EventIdentity {
+            event_id: EventId::new("h1"),
             actor_id: actor_id.clone(),
             client_op_id: None,
             sequence: 1,
             reply_to: None,
         },
-        vmux_session::MessageContent(vmux_api::session::Message::user(wrapped)),
+        MessageContent(Message::user(wrapped)),
         vmux_ecs::CreatedAt(1),
         ChildOf(session),
     ));
     app.world_mut().spawn((
-        vmux_session::ConversationEvent,
-        vmux_session::EventIdentity {
-            event_id: vmux_api::session::EventId::new("h2"),
+        ConversationEvent,
+        EventIdentity {
+            event_id: EventId::new("h2"),
             actor_id,
             client_op_id: None,
             sequence: 2,
             reply_to: None,
         },
-        vmux_session::MessageContent(vmux_api::session::Message::Assistant {
-            blocks: vec![vmux_api::session::AssistantBlock::Text(
+        MessageContent(Message::Assistant {
+            blocks: vec![AssistantBlock::Text(
                 "Summarized the three release checklist items.".into(),
             )],
         }),
         vmux_ecs::CreatedAt(2),
         ChildOf(session),
     ));
-    *app.world_mut()
-        .get_mut::<vmux_session::RunState>(session)
-        .unwrap() = vmux_session::RunState::Idle;
+    *app.world_mut().get_mut::<RunState>(session).unwrap() = RunState::Idle;
     app.update();
-
     assert_eq!(
         app.world().get::<AgentConversationTitle>(session),
         Some(&AgentConversationTitle(
@@ -936,8 +937,8 @@ fn agent_session_approve_resolves_pending_approval_and_resumes_streaming() {
         .spawn((
             Session,
             SessionId::new("approve-1"),
-            vmux_session::RunState::AwaitingApproval,
-            vmux_session::RunApproval {
+            RunState::AwaitingApproval,
+            RunApproval {
                 call_id: "call-42".into(),
                 name: "terminal_send".into(),
                 args: serde_json::json!({ "text": "cargo test" }),
@@ -953,21 +954,16 @@ fn agent_session_approve_resolves_pending_approval_and_resumes_streaming() {
         request: AgentRequest::try_from(AgentPayload(&AgentSessionApprove {
             sid: "approve-1".into(),
             call_id: Some("call-42".into()),
-            decision: vmux_api::protocol::ApprovalDecision::Allow,
+            decision: ApprovalDecision::Allow,
         }))
         .unwrap(),
     });
     app.update();
-
     assert_eq!(
-        app.world().get::<vmux_session::RunState>(session),
-        Some(&vmux_session::RunState::Streaming)
+        app.world().get::<RunState>(session),
+        Some(&RunState::Streaming)
     );
-    assert!(
-        app.world()
-            .get::<vmux_session::RunApproval>(session)
-            .is_none()
-    );
+    assert!(app.world().get::<RunApproval>(session).is_none());
     let service = app
         .world_mut()
         .resource_mut::<Messages<vmux_transport::ServiceRequest>>()
@@ -976,10 +972,10 @@ fn agent_session_approve_resolves_pending_approval_and_resumes_streaming() {
     assert_eq!(service.len(), 1);
     assert!(matches!(
         &service[0].0,
-        vmux_api::protocol::ClientMessage::Shared(vmux_api::protocol::SharedMessage::AgentApprove {
+        ClientMessage::Shared(SharedMessage::AgentApprove {
             sid,
             call_id,
-            decision: vmux_api::protocol::ApprovalDecision::Allow,
+            decision: ApprovalDecision::Allow,
         }) if sid == "approve-1" && call_id == "call-42"
     ));
 }

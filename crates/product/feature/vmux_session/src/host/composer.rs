@@ -1,7 +1,5 @@
 use bevy_ecs::prelude::*;
 #[cfg(host)]
-use bevy_ecs::system::SystemParam;
-#[cfg(host)]
 use vmux_api::chat::SlashCommand;
 #[cfg(host)]
 use vmux_api::prompt_media::InlineMediaQuery;
@@ -29,86 +27,29 @@ pub(super) struct ComposerState {
 }
 
 #[cfg(host)]
-#[derive(SystemParam)]
-pub(super) struct ComposerEditor<'w, 's> {
-    pub(super) views: Query<'w, 's, Entity, With<SessionView>>,
-    pub(super) composers: Query<'w, 's, &'static mut ComposerState>,
-    pub(super) commands: Commands<'w, 's>,
+#[derive(EntityEvent)]
+pub(super) struct ComposerApply {
+    #[event_target]
+    pub(super) target: Entity,
+    pub(super) draft: String,
+    pub(super) focus: bool,
+    pub(super) notify: bool,
 }
 
 #[cfg(host)]
-impl ComposerEditor<'_, '_> {
-    pub(super) fn apply(
-        &mut self,
-        webview: Entity,
-        draft: impl Into<String>,
-        focus: bool,
-        notify: bool,
-    ) {
-        let Ok(mut composer) = self.composers.get_mut(webview) else {
-            return;
-        };
-        composer.history_cursor = None;
-        composer.history_scratch.clear();
-        composer.draft = draft.into();
-        composer.revision = composer.revision.wrapping_add(1).max(1);
-        let effect = ChatComposerEffect {
-            revision: composer.revision,
-            draft: composer.draft.clone(),
-            focus,
-        };
-        self.commands.trigger(
-            vmux_ecs::UiStateWrite::<crate::state::ChatUiState>::from_event(webview, &effect),
-        );
-        if notify {
-            self.commands.trigger(ComposerChanged::new(webview));
-        }
-    }
+#[derive(EntityEvent)]
+pub(super) struct ComposerDismissSelector {
+    #[event_target]
+    pub(super) target: Entity,
+}
 
-    pub(super) fn dismiss_selector(&mut self, webview: Entity) -> bool {
-        let Ok(composer) = self.composers.get(webview) else {
-            return false;
-        };
-        let draft = if let Some(query) = InlineMediaQuery::parse(&composer.draft) {
-            query.replace(&composer.draft, "")
-        } else if SelectorMode::from_draft(&composer.draft) != SelectorMode::None {
-            String::new()
-        } else {
-            return false;
-        };
-        self.apply(webview, draft, true, true);
-        true
-    }
-
-    pub(super) fn recall_history(
-        &mut self,
-        webview: Entity,
-        history: &[String],
-        direction: PromptHistoryDirection,
-    ) {
-        let Ok(mut composer) = self.composers.get_mut(webview) else {
-            return;
-        };
-        let (draft, cursor, scratch) = direction.move_in(
-            history,
-            composer.history_cursor,
-            &composer.history_scratch,
-            &composer.draft,
-        );
-        composer.history_cursor = cursor;
-        composer.history_scratch = scratch;
-        composer.draft = draft;
-        composer.revision = composer.revision.wrapping_add(1).max(1);
-        let effect = ChatComposerEffect {
-            revision: composer.revision,
-            draft: composer.draft.clone(),
-            focus: true,
-        };
-        self.commands.trigger(
-            vmux_ecs::UiStateWrite::<crate::state::ChatUiState>::from_event(webview, &effect),
-        );
-        self.commands.trigger(ComposerChanged::new(webview));
-    }
+#[cfg(host)]
+#[derive(EntityEvent)]
+pub(super) struct ComposerRecallHistory {
+    #[event_target]
+    pub(super) target: Entity,
+    pub(super) history: Vec<String>,
+    pub(super) direction: PromptHistoryDirection,
 }
 
 #[derive(Component, Default)]
@@ -145,8 +86,92 @@ impl Plugin for ChatComposerPlugin {
             )>::default())
             .add_observer(draft_changed)
             .add_observer(slash_command)
+            .add_observer(apply)
+            .add_observer(dismiss_selector)
+            .add_observer(recall_history)
             .add_observer(project_queries);
     }
+}
+
+#[cfg(host)]
+fn apply(
+    trigger: On<ComposerApply>,
+    mut composers: Query<&mut ComposerState>,
+    mut commands: Commands,
+) {
+    let webview = trigger.target;
+    let Ok(mut composer) = composers.get_mut(webview) else {
+        return;
+    };
+    composer.history_cursor = None;
+    composer.history_scratch.clear();
+    composer.draft.clone_from(&trigger.draft);
+    composer.revision = composer.revision.wrapping_add(1).max(1);
+    let effect = ChatComposerEffect {
+        revision: composer.revision,
+        draft: composer.draft.clone(),
+        focus: trigger.focus,
+    };
+    commands
+        .trigger(vmux_ecs::UiStateWrite::<crate::state::ChatUiState>::from_event(webview, &effect));
+    if trigger.notify {
+        commands.trigger(ComposerChanged::new(webview));
+    }
+}
+
+#[cfg(host)]
+fn dismiss_selector(
+    trigger: On<ComposerDismissSelector>,
+    composers: Query<&ComposerState>,
+    mut commands: Commands,
+) {
+    let webview = trigger.target;
+    let Ok(composer) = composers.get(webview) else {
+        return;
+    };
+    let draft = if let Some(query) = InlineMediaQuery::parse(&composer.draft) {
+        query.replace(&composer.draft, "")
+    } else if SelectorMode::from_draft(&composer.draft) != SelectorMode::None {
+        String::new()
+    } else {
+        return;
+    };
+    commands.trigger(ComposerApply {
+        target: webview,
+        draft,
+        focus: true,
+        notify: true,
+    });
+}
+
+#[cfg(host)]
+fn recall_history(
+    trigger: On<ComposerRecallHistory>,
+    mut composers: Query<&mut ComposerState>,
+    mut commands: Commands,
+) {
+    let webview = trigger.target;
+    let Ok(mut composer) = composers.get_mut(webview) else {
+        return;
+    };
+    let (draft, cursor, scratch) = trigger.direction.move_in(
+        &trigger.history,
+        composer.history_cursor,
+        &composer.history_scratch,
+        &composer.draft,
+    );
+    composer.history_cursor = cursor;
+    composer.history_scratch = scratch;
+    composer.draft = draft;
+    composer.revision = composer.revision.wrapping_add(1).max(1);
+    let effect = ChatComposerEffect {
+        revision: composer.revision,
+        draft: composer.draft.clone(),
+        focus: true,
+    };
+    commands
+        .trigger(vmux_ecs::UiStateWrite::<crate::state::ChatUiState>::from_event(webview, &effect));
+    commands.trigger(ComposerChanged::new(webview));
 }
 
 #[cfg(host)]
@@ -172,11 +197,12 @@ fn draft_changed(
 #[cfg(host)]
 fn slash_command(
     trigger: On<vmux_ecs::UiEvent<ChatSlashCommandRequest>>,
-    mut editor: ComposerEditor,
+    views: Query<(), With<SessionView>>,
+    mut commands: Commands,
 ) {
     let webview = trigger.event().page;
     let command = trigger.event().payload.command;
-    if !editor.views.contains(webview) {
+    if !views.contains(webview) {
         return;
     }
     let draft = match command {
@@ -185,9 +211,14 @@ fn slash_command(
         SlashCommand::Model => "/model ",
         SlashCommand::Upload => "",
     };
-    editor.apply(webview, draft, true, true);
+    commands.trigger(ComposerApply {
+        target: webview,
+        draft: draft.to_string(),
+        focus: true,
+        notify: true,
+    });
     match command {
-        SlashCommand::Upload => editor.commands.trigger(vmux_ecs::UiEvent {
+        SlashCommand::Upload => commands.trigger(vmux_ecs::UiEvent {
             page: webview,
             payload: ChatPickFiles,
         }),
@@ -254,7 +285,6 @@ fn project_queries(
 #[cfg(all(test, host))]
 mod tests {
     use super::*;
-    use bevy_ecs::system::RunSystemOnce;
 
     #[derive(Resource, Default)]
     struct RecordedEffects(Vec<ChatComposerEffect>);
@@ -353,14 +383,18 @@ mod tests {
     #[test]
     fn prompt_history_is_owned_by_the_composer() {
         let mut app = App::new();
-        app.init_resource::<RecordedEffects>()
+        app.add_plugins(ChatComposerPlugin)
+            .init_resource::<RecordedEffects>()
             .add_observer(record_effect);
         let page = app
             .world_mut()
-            .spawn(ComposerState {
-                draft: "unfinished".into(),
-                ..Default::default()
-            })
+            .spawn((
+                SessionView,
+                ComposerState {
+                    draft: "unfinished".into(),
+                    ..Default::default()
+                },
+            ))
             .id();
         let history = vec!["first".to_string(), "second".to_string()];
 
@@ -370,12 +404,12 @@ mod tests {
             PromptHistoryDirection::Newer,
             PromptHistoryDirection::Newer,
         ] {
-            let history = history.clone();
-            app.world_mut()
-                .run_system_once(move |mut editor: ComposerEditor| {
-                    editor.recall_history(page, &history, direction);
-                })
-                .unwrap();
+            app.world_mut().trigger(ComposerRecallHistory {
+                target: page,
+                history: history.clone(),
+                direction,
+            });
+            app.world_mut().flush();
         }
         let effects = &app.world().resource::<RecordedEffects>().0;
         assert_eq!(effects[0].draft, "second");
@@ -387,32 +421,33 @@ mod tests {
     #[test]
     fn selector_dismissal_is_owned_by_the_composer() {
         let mut app = App::new();
-        app.init_resource::<RecordedEffects>()
+        app.add_plugins(ChatComposerPlugin)
+            .init_resource::<RecordedEffects>()
             .add_observer(record_effect);
         let page = app
             .world_mut()
-            .spawn(ComposerState {
-                draft: "open @src".into(),
-                ..Default::default()
-            })
+            .spawn((
+                SessionView,
+                ComposerState {
+                    draft: "open @src".into(),
+                    ..Default::default()
+                },
+            ))
             .id();
 
-        let dismissed = app
-            .world_mut()
-            .run_system_once(move |mut editor: ComposerEditor| editor.dismiss_selector(page))
-            .unwrap();
-        assert!(dismissed);
+        app.world_mut()
+            .trigger(ComposerDismissSelector { target: page });
+        app.world_mut().flush();
         app.world_mut()
             .get_mut::<ComposerState>(page)
             .unwrap()
             .draft = "/model sonnet".into();
-        let dismissed = app
-            .world_mut()
-            .run_system_once(move |mut editor: ComposerEditor| editor.dismiss_selector(page))
-            .unwrap();
-        assert!(dismissed);
+        app.world_mut()
+            .trigger(ComposerDismissSelector { target: page });
+        app.world_mut().flush();
 
         let effects = &app.world().resource::<RecordedEffects>().0;
+        assert_eq!(effects.len(), 2);
         assert_eq!(effects[0].draft, "open ");
         assert!(effects[1].draft.is_empty());
     }

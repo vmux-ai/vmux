@@ -2,10 +2,9 @@ use std::time::Instant;
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
-#[cfg(test)]
-use vmux_ecs::OperationRetained;
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, DeadlineReached};
-use vmux_ecs::{OperationState, OperationTarget};
+#[cfg(test)]
+use vmux_ecs::{OperationRetained, OperationState};
 
 use dispatch::DispatchPlugin;
 use finish::FinishPlugin;
@@ -64,98 +63,6 @@ pub(super) struct FinishSet;
 
 #[derive(Resource, Default)]
 pub(super) struct Sequence(pub(super) u32);
-
-#[derive(bevy_ecs::system::SystemParam)]
-pub(super) struct MutationViews<'w, 's> {
-    stages: Query<
-        'w,
-        's,
-        (
-            &'static OperationTarget,
-            &'static StageOperation,
-            &'static vmux_ecs::Order,
-            &'static OperationState,
-        ),
-    >,
-    archives: Query<
-        'w,
-        's,
-        (
-            &'static OperationTarget,
-            &'static ArchiveOperation,
-            &'static vmux_ecs::Order,
-            &'static OperationState,
-            &'static PresentationUntil,
-            Has<PresentationExpired>,
-        ),
-    >,
-    cleanups: Query<
-        'w,
-        's,
-        (
-            &'static OperationTarget,
-            &'static CleanupOperation,
-            &'static OperationState,
-        ),
-    >,
-    clock: Option<Res<'w, Clock>>,
-}
-
-impl MutationViews<'_, '_> {
-    pub(super) fn stage(&self, target: Entity) -> Option<&StageId> {
-        let mut latest = None;
-        for (owner, operation, order, state) in &self.stages {
-            if owner.entity() != target
-                || !matches!(state, OperationState::Pending | OperationState::Running)
-            {
-                continue;
-            }
-            if latest.is_none_or(|(previous, _)| order.0 > previous) {
-                latest = Some((order.0, &operation.stage));
-            }
-        }
-        latest.map(|(_, stage)| stage)
-    }
-    pub(super) fn archive(&self, target: Entity) -> Option<&ArchiveOperation> {
-        let mut latest = None;
-        for (owner, operation, order, state, _, _) in &self.archives {
-            if owner.entity() != target
-                || !matches!(state, OperationState::Pending | OperationState::Running)
-            {
-                continue;
-            }
-            if latest.is_none_or(|(previous, _)| order.0 > previous) {
-                latest = Some((order.0, operation));
-            }
-        }
-        latest.map(|(_, operation)| operation)
-    }
-    pub(super) fn leaving(&self, target: Entity, view: Entity) -> bool {
-        let now = self
-            .clock
-            .as_deref()
-            .map_or_else(Instant::now, |clock| clock.now());
-        for (owner, operation, _, state, deadline, expired) in &self.archives {
-            if !expired
-                && owner.entity() == target
-                && operation.requester == view
-                && deadline.0 > now
-                && matches!(state, OperationState::Pending | OperationState::Running)
-            {
-                return true;
-            }
-        }
-        for (owner, operation, state) in &self.cleanups {
-            if owner.entity() == target
-                && operation.requester == view
-                && matches!(state, OperationState::Pending | OperationState::Running)
-            {
-                return true;
-            }
-        }
-        false
-    }
-}
 
 #[derive(Component)]
 pub(super) struct StageOperation {

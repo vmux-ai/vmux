@@ -6,9 +6,7 @@ use vmux_ecs::{Operation, OperationBundle, OperationState};
 use vmux_job::{BlockingSubmit, BlockingTaskPlugin, BlockingTaskRunning, JobSet, Lane};
 use vmux_path::LinkMetadata;
 
-use super::super::session::{
-    ChatAttachmentProjection, ChatSnapshotProjection, ChatTranscriptProjection, SessionView,
-};
+use super::super::session::ChatAttachmentProjection;
 use super::video::{Source as VideoSource, VideoServer, VideoServerHandle, VideoServerStart};
 use crate::event::{ChatAttachment, ChatItem, ChatSnapshot, ChatTranscriptState};
 
@@ -17,6 +15,7 @@ pub(super) struct ChatAttachmentJobsPlugin;
 impl Plugin for ChatAttachmentJobsPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(BlockingTaskPlugin::<ChatAttachmentOutcome>::default())
+            .add_observer(spawn_attachment_task)
             .add_systems(Update, submit_attachments.in_set(JobSet::Submit));
     }
 }
@@ -50,76 +49,72 @@ pub(super) enum ChatAttachmentDelivery {
     Hydrated,
 }
 
-#[derive(bevy_ecs::system::SystemParam)]
-pub(super) struct AttachmentTasks<'w, 's> {
-    wake: Option<Res<'w, vmux_ecs::JobWake>>,
-    runtime: Res<'w, vmux_ecs::TokioRuntime>,
-    video_servers: Query<'w, 's, &'static mut VideoServer>,
-    pub(super) commands: Commands<'w, 's>,
+#[derive(EntityEvent)]
+pub(super) struct SpawnAttachmentTask {
+    #[event_target]
+    pub(super) webview: Entity,
+    pub(super) delivery: ChatAttachmentDelivery,
+    pub(super) paths: Vec<PathBuf>,
 }
 
-impl AttachmentTasks<'_, '_> {
-    pub(super) fn spawn(
-        &mut self,
-        webview: Entity,
-        delivery: ChatAttachmentDelivery,
-        paths: Vec<PathBuf>,
-    ) {
-        if paths.is_empty() {
-            return;
-        }
-        let requested = paths
-            .iter()
-            .map(|path| path.to_string_lossy().into_owned())
-            .collect();
-        let needs_video = matches!(delivery, ChatAttachmentDelivery::Hydrated)
-            && paths.iter().any(|path| {
-                vmux_api::media::MediaKind::from_path(&path.to_string_lossy())
-                    == Some(vmux_api::media::MediaKind::Video)
-            });
-        let video_server =
-            if needs_video && let Ok(mut video_server) = self.video_servers.single_mut() {
-                if video_server.state.is_none() {
-                    match <(VideoServerHandle, vmux_ecs::TokioTaskHandle)>::try_from(
-                        VideoServerStart(self.runtime.clone()),
-                    ) {
-                        Ok((handle, task)) => {
-                            video_server.state = Some(Ok(handle));
-                            video_server.task = Some(task);
-                        }
-                        Err(error) => {
-                            video_server.state = Some(Err(error.to_string()));
-                        }
-                    }
-                }
-                video_server
-                    .state
-                    .as_ref()
-                    .and_then(|state| state.as_ref().ok())
-                    .cloned()
-            } else {
-                None
-            };
-        self.commands.spawn((
-            OperationBundle::named("session.chat_attachment"),
-            ChatAttachmentTask {
-                webview,
-                delivery,
-                paths: requested,
-            },
-            PendingChatAttachment {
-                delivery,
-                paths,
-                video_server,
-            },
-        ));
-        if let Some(wake) = &self.wake {
-            wake.0.wake_by_ref();
-        }
+fn spawn_attachment_task(
+    trigger: On<SpawnAttachmentTask>,
+    wake: Option<Res<vmux_ecs::JobWake>>,
+    runtime: Res<vmux_ecs::TokioRuntime>,
+    mut video_servers: Query<&mut VideoServer>,
+    mut commands: Commands,
+) {
+    let paths = &trigger.paths;
+    if paths.is_empty() {
+        return;
     }
-
-    pub(super) fn selected(&mut self, webview: Entity, paths: Vec<PathBuf>) {
-        self.spawn(webview, ChatAttachmentDelivery::Selected, paths);
+    let delivery = trigger.delivery;
+    let requested = paths
+        .iter()
+        .map(|path| path.to_string_lossy().into_owned())
+        .collect();
+    let needs_video = matches!(delivery, ChatAttachmentDelivery::Hydrated)
+        && paths.iter().any(|path| {
+            vmux_api::media::MediaKind::from_path(&path.to_string_lossy())
+                == Some(vmux_api::media::MediaKind::Video)
+        });
+    let video_server = if needs_video && let Ok(mut video_server) = video_servers.single_mut() {
+        if video_server.state.is_none() {
+            match <(VideoServerHandle, vmux_ecs::TokioTaskHandle)>::try_from(VideoServerStart(
+                runtime.clone(),
+            )) {
+                Ok((handle, task)) => {
+                    video_server.state = Some(Ok(handle));
+                    video_server.task = Some(task);
+                }
+                Err(error) => {
+                    video_server.state = Some(Err(error.to_string()));
+                }
+            }
+        }
+        video_server
+            .state
+            .as_ref()
+            .and_then(|state| state.as_ref().ok())
+            .cloned()
+    } else {
+        None
+    };
+    commands.spawn((
+        OperationBundle::named("session.chat_attachment"),
+        ChatAttachmentTask {
+            webview: trigger.webview,
+            delivery,
+            paths: requested,
+        },
+        PendingChatAttachment {
+            delivery,
+            paths: paths.clone(),
+            video_server,
+        },
+    ));
+    if let Some(wake) = &wake {
+        wake.0.wake_by_ref();
     }
 }
 
@@ -208,52 +203,11 @@ fn submit_attachments(
     }
 }
 
-#[derive(bevy_ecs::system::SystemParam)]
-pub(crate) struct AttachmentHydrator<'w, 's> {
-    pub(crate) views: Query<
-        'w,
-        's,
-        (
-            &'static mut ChatTranscriptProjection,
-            &'static ChatSnapshotProjection,
-        ),
-        With<SessionView>,
-    >,
-    pub(crate) attachments: Query<'w, 's, &'static ChatAttachmentProjection>,
-    pub(crate) commands: Commands<'w, 's>,
-}
+#[derive(Clone, Copy)]
+pub(crate) struct HydratedTranscript(pub(crate) bool);
 
-impl AttachmentHydrator<'_, '_> {
-    fn hydrate_list(
-        previews: &std::collections::HashMap<String, ChatAttachment>,
-        text: &str,
-        attachments: &mut Vec<ChatAttachment>,
-    ) -> bool {
-        let previous = attachments.len();
-        vmux_api::prompt_media::PromptMediaPaths(text).append_videos(attachments);
-        let mut changed = previous != attachments.len();
-        for attachment in attachments {
-            let Some(preview) = previews.get(&attachment.path) else {
-                continue;
-            };
-            if attachment.preview_data_url.is_empty() && !preview.preview_data_url.is_empty() {
-                attachment
-                    .preview_data_url
-                    .clone_from(&preview.preview_data_url);
-                changed = true;
-            }
-            if attachment.media_url.is_empty() && !preview.media_url.is_empty() {
-                attachment.media_url.clone_from(&preview.media_url);
-                changed = true;
-            }
-        }
-        changed
-    }
-
-    pub(crate) fn hydrate_transcript(
-        projection: &ChatAttachmentProjection,
-        state: &mut ChatTranscriptState,
-    ) -> bool {
+impl From<(&ChatAttachmentProjection, &mut ChatTranscriptState)> for HydratedTranscript {
+    fn from((projection, state): (&ChatAttachmentProjection, &mut ChatTranscriptState)) -> Self {
         let mut changed = false;
         for item in &mut state.items {
             let ChatItem::User {
@@ -262,28 +216,68 @@ impl AttachmentHydrator<'_, '_> {
             else {
                 continue;
             };
-            changed |= Self::hydrate_list(&projection.previews, text, attachments);
+            let previous = attachments.len();
+            vmux_api::prompt_media::PromptMediaPaths(text).append_videos(attachments);
+            changed |= previous != attachments.len();
+            for attachment in attachments {
+                let Some(preview) = projection.previews.get(&attachment.path) else {
+                    continue;
+                };
+                if attachment.preview_data_url.is_empty() && !preview.preview_data_url.is_empty() {
+                    attachment
+                        .preview_data_url
+                        .clone_from(&preview.preview_data_url);
+                    changed = true;
+                }
+                if attachment.media_url.is_empty() && !preview.media_url.is_empty() {
+                    attachment.media_url.clone_from(&preview.media_url);
+                    changed = true;
+                }
+            }
         }
-        changed
+        Self(changed)
     }
+}
 
-    pub(crate) fn hydrate_snapshot(
-        projection: &ChatAttachmentProjection,
-        snapshot: &mut ChatSnapshot,
-    ) -> bool {
+#[derive(Clone, Copy)]
+pub(crate) struct HydratedSnapshot(pub(crate) bool);
+
+impl From<(&ChatAttachmentProjection, &mut ChatSnapshot)> for HydratedSnapshot {
+    fn from((projection, snapshot): (&ChatAttachmentProjection, &mut ChatSnapshot)) -> Self {
         let mut changed = false;
         for prompt in &mut snapshot.queued {
-            changed |=
-                Self::hydrate_list(&projection.previews, &prompt.text, &mut prompt.attachments);
+            let previous = prompt.attachments.len();
+            vmux_api::prompt_media::PromptMediaPaths(&prompt.text)
+                .append_videos(&mut prompt.attachments);
+            changed |= previous != prompt.attachments.len();
+            for attachment in &mut prompt.attachments {
+                let Some(preview) = projection.previews.get(&attachment.path) else {
+                    continue;
+                };
+                if attachment.preview_data_url.is_empty() && !preview.preview_data_url.is_empty() {
+                    attachment
+                        .preview_data_url
+                        .clone_from(&preview.preview_data_url);
+                    changed = true;
+                }
+                if attachment.media_url.is_empty() && !preview.media_url.is_empty() {
+                    attachment.media_url.clone_from(&preview.media_url);
+                    changed = true;
+                }
+            }
         }
-        changed
+        Self(changed)
     }
+}
 
-    pub(crate) fn hydration_paths(
-        projection: &ChatAttachmentProjection,
-        transcript: &ChatTranscriptState,
-        snapshot: &ChatSnapshot,
-    ) -> Vec<String> {
+pub(crate) struct HydrationPaths<'a>(
+    pub(crate) &'a ChatAttachmentProjection,
+    pub(crate) &'a ChatTranscriptState,
+    pub(crate) &'a ChatSnapshot,
+);
+
+impl From<HydrationPaths<'_>> for Vec<String> {
+    fn from(HydrationPaths(projection, transcript, snapshot): HydrationPaths<'_>) -> Self {
         let mut paths = Vec::new();
         let mut seen = std::collections::HashSet::new();
         let groups = std::iter::once(projection.selected.as_slice())

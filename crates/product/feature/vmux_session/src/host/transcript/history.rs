@@ -9,11 +9,12 @@ use crate::event::{
     CHAT_HISTORY_MAX_PAGE_SIZE, CHAT_HISTORY_PAGE_SIZE, ChatHistoryMoreRequest, ChatViewport,
     ChatViewportChanged,
 };
-use crate::host::media::hydration::AttachmentHydrator;
+use crate::host::media::hydration::{HydratedTranscript, HydrationPaths};
 use crate::host::projection::ChatActivityCounts;
 use crate::host::{
-    AttachmentHydrationRequest, ChatHistoryOutcome, ChatHistoryQuery, ChatTranscriptProjection,
-    HandoffEvent, SessionHandoffMessages, SessionView, TranscriptPage,
+    AttachmentHydrationRequest, ChatAttachmentProjection, ChatHistoryOutcome, ChatHistoryQuery,
+    ChatSnapshotProjection, ChatTranscriptProjection, HandoffEvent, SessionHandoffMessages,
+    SessionView, TranscriptPage,
 };
 
 pub(super) struct HistoryPlugin;
@@ -198,14 +199,21 @@ fn resolve_queries(
 
 fn apply_results(
     results: Populated<(Entity, &ChatHistoryOutcome)>,
-    mut hydrator: AttachmentHydrator,
+    mut views: Query<
+        (
+            &mut ChatTranscriptProjection,
+            &ChatSnapshotProjection,
+            Option<&ChatAttachmentProjection>,
+        ),
+        With<SessionView>,
+    >,
+    mut commands: Commands,
 ) {
     for (entity, result) in &results {
-        let Ok((mut transcript, snapshot)) = hydrator.views.get_mut(result.webview) else {
-            hydrator.commands.entity(entity).despawn();
+        let Ok((mut transcript, snapshot, attachments)) = views.get_mut(result.webview) else {
+            commands.entity(entity).despawn();
             continue;
         };
-        let attachments = hydrator.attachments.get(result.webview).ok();
         let mut changed = false;
         if result.generation == transcript.state.generation
             && result.request_id == transcript.state.request_id
@@ -238,11 +246,11 @@ fn apply_results(
             }
         }
         if let Some(attachments) = attachments {
-            changed |= AttachmentHydrator::hydrate_transcript(attachments, &mut transcript.state);
+            changed |= HydratedTranscript::from((attachments, &mut transcript.state)).0;
         }
-        hydrator.commands.entity(entity).despawn();
+        commands.entity(entity).despawn();
         if changed {
-            hydrator.commands.trigger(
+            commands.trigger(
                 vmux_ecs::UiStateWrite::<crate::state::ChatUiState>::from_event(
                     result.webview,
                     &transcript.state,
@@ -250,10 +258,9 @@ fn apply_results(
             );
         }
         if let Some(attachments) = attachments {
-            let paths =
-                AttachmentHydrator::hydration_paths(attachments, &transcript.state, &snapshot.0);
+            let paths = Vec::from(HydrationPaths(attachments, &transcript.state, &snapshot.0));
             if !paths.is_empty() {
-                hydrator.commands.trigger(AttachmentHydrationRequest {
+                commands.trigger(AttachmentHydrationRequest {
                     webview: result.webview,
                     paths,
                 });
@@ -265,7 +272,7 @@ fn apply_results(
 #[cfg(test)]
 mod tests {
     use super::super::TranscriptPlugin;
-    use super::super::ready::TranscriptTailMerger;
+    use super::super::ready::MergedTranscriptTail;
     use super::*;
     use crate::event::ChatItem;
     use crate::host::TranscriptTail;
@@ -313,14 +320,15 @@ mod tests {
             .world_mut()
             .get_mut::<ChatTranscriptProjection>(webview)
             .unwrap();
-        TranscriptTailMerger::merge(
-            &mut t,
+        MergedTranscriptTail::from((
+            &mut *t,
             TranscriptTail {
                 items,
                 start,
                 total,
             },
-        )
+        ))
+        .0
     }
 
     #[test]

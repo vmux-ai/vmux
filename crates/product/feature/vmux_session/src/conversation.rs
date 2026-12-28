@@ -12,19 +12,16 @@ use vmux_ecs::{
 use index::EventIndex;
 use native::NativePlugin;
 use snapshot::SnapshotPlugin;
-pub(super) use transcript::TranscriptCache;
-use transcript::TranscriptUpdates;
+#[cfg(test)]
+use transcript::TranscriptCache;
 pub use transcript::{Transcript, Transcripts};
 pub use types::{
     ConversationAppendReceived, ConversationEvent, Document, DocumentKind, EventIdentity,
     MaterializedEvent, Member, MessageContent, MessageDelivery, OperationCommitted,
     OperationReceived, SnapshotReceived, TranscriptReadySet,
 };
-use types::{
-    EventContent, ImportedEvent, NativeReceived, OperationEvent, ReplayAlias, SourceBlock,
-    TargetBlock,
-};
 pub(super) use types::{FileHistory, NativeAlias, NativeFileAlias, Retired, SnapshotEvent};
+use types::{ImportedEvent, NativeReceived, OperationEvent, ReplayAlias, SourceBlock, TargetBlock};
 
 use crate::history::{Applied, Committed, Page, Read, Received, Versions};
 use crate::{AgentId, ProviderKind, ProviderSessionId, RunState, Session, SessionId};
@@ -92,6 +89,7 @@ impl Plugin for ConversationPlugin {
                 WorkspaceStoredPlugin::<ProviderKind>::default(),
                 WorkspaceStoredPlugin::<ProviderSessionId>::default(),
                 WorkspaceStoredPlugin::<Order>::default(),
+                transcript::TranscriptCachePlugin,
             ))
             .add_observer(sync_agent)
             .add_systems(
@@ -113,48 +111,16 @@ impl Plugin for ConversationPlugin {
             )
             .add_systems(
                 Update,
-                (accept, bevy_ecs::schedule::ApplyDeferred, cache_transcripts)
+                (accept, bevy_ecs::schedule::ApplyDeferred)
                     .chain()
+                    .in_set(AcceptSet)
                     .in_set(crate::history::Ready),
             );
     }
 }
 
-fn cache_transcripts(
-    updates: TranscriptUpdates,
-    mut sessions: Query<(Ref<Children>, Option<&mut TranscriptCache>), With<Session>>,
-    mut commands: Commands,
-) {
-    let mut changed = HashMap::<Entity, Vec<Entity>>::new();
-    for (entity, parent) in &updates.changed {
-        changed.entry(parent.parent()).or_default().push(entity);
-    }
-    let mut targets = changed
-        .keys()
-        .copied()
-        .collect::<bevy_ecs::entity::EntityHashSet>();
-    targets.extend(updates.changed_children.iter());
-    targets.extend(updates.uncached.iter());
-    for session in targets {
-        let Ok((children, cache)) = sessions.get_mut(session) else {
-            continue;
-        };
-        let changes = changed.remove(&session).unwrap_or_default();
-        let Some(mut cache) = cache else {
-            let mut cache = TranscriptCache::default();
-            updates.rebuild(&mut cache, &children);
-            commands.entity(session).try_insert(cache);
-            continue;
-        };
-        if (children.is_changed() && !updates.membership_matches(&cache, &children))
-            || changes
-                .iter()
-                .any(|entity| !updates.update(&mut cache, *entity))
-        {
-            updates.rebuild(&mut cache, &children);
-        }
-    }
-}
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(super) struct AcceptSet;
 
 fn ensure(
     sessions: Populated<(Entity, &SessionId, Option<&Children>), Added<Session>>,

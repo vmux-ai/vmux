@@ -1,12 +1,10 @@
 use bevy_app::{App, Plugin as BevyPlugin, Update};
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 use vmux_ecs::{CreatedAt, Cwd, Description, EntityTarget, OperationError, OperationState};
 
-use super::ingest::Sources;
 use super::{
-    ConversationTitle, Destination, Entry, Generation, Import, ImportRequested, ImportSet,
-    Imported, Opened, Opening, Origin, Source,
+    Capability, ConversationTitle, Destination, Entry, Generation, Import, ImportRequested,
+    ImportSet, Imported, Opened, Opening, Origin, Source,
 };
 use crate::{
     AgentConversationTitle, AgentFamily, AgentId, CreateRequest, Created, ProviderKind,
@@ -22,205 +20,19 @@ impl BevyPlugin for ImportPlugin {
             .add_message::<crate::mutation::Rejected>()
             .add_observer(finish)
             .add_observer(import)
+            .add_observer(begin)
             .add_systems(Update, reject.after(crate::mutation::CommitSet))
             .add_systems(Update, (receive, maintain).chain().in_set(ImportSet));
     }
 }
 
-#[derive(SystemParam)]
-pub(crate) struct ImportLeases<'w, 's> {
-    operations: Query<
-        'w,
-        's,
-        (
-            &'static Import,
-            &'static ChildOf,
-            &'static EntityTarget<Entry>,
-            &'static Destination,
-            Option<&'static Opened>,
-            &'static OperationState,
-            &'static ProviderKind,
-            &'static ProviderSessionId,
-        ),
-    >,
-    sources: Query<'w, 's, &'static Generation, With<Source>>,
-    entries: Query<
-        'w,
-        's,
-        (
-            &'static ChildOf,
-            &'static ProviderKind,
-            &'static ProviderSessionId,
-            &'static AgentId,
-        ),
-        With<Entry>,
-    >,
-    parents: Query<'w, 's, &'static ChildOf>,
-    entities: Query<'w, 's, Entity>,
-    tombstones: ProviderSessionTombstones<'w, 's>,
-}
-
-impl ImportLeases<'_, '_> {
-    fn destination(&self, destination: Destination, opened: bool) -> bool {
-        if !self.entities.contains(destination.stack) {
-            return false;
-        }
-        if !opened
-            && !self
-                .parents
-                .get(destination.origin)
-                .is_ok_and(|parent| parent.parent() == destination.stack)
-        {
-            return false;
-        }
-        for entity in [destination.pane, destination.space, destination.window]
-            .into_iter()
-            .flatten()
-        {
-            if !self.entities.contains(entity) {
-                return false;
-            }
-        }
-        true
-    }
-
-    pub(crate) fn active(&self, operation: Entity) -> bool {
-        let Ok((import, parent, target, destination, opened, state, kind, id)) =
-            self.operations.get(operation)
-        else {
-            return false;
-        };
-        if !matches!(state, OperationState::Pending | OperationState::Running) {
-            return false;
-        }
-        let source = parent.parent();
-        if !self
-            .sources
-            .get(source)
-            .is_ok_and(|generation| generation.0 == import.generation)
-        {
-            return false;
-        }
-        let Ok((parent, entry_kind, entry_id, agent)) = self
-            .entries
-            .get(vmux_ecs::EntityTargetOps(*target).entity())
-        else {
-            return false;
-        };
-        if parent.parent() != source
-            || kind != entry_kind
-            || id != entry_id
-            || self
-                .tombstones
-                .contains_family(&AgentFamily::of(&agent.0), &id.0)
-        {
-            return false;
-        }
-        self.destination(*destination, opened.is_some())
-    }
-}
-
-#[derive(SystemParam)]
-struct ImportCatalog<'w, 's> {
-    entries: Query<
-        'w,
-        's,
-        (
-            &'static ChildOf,
-            &'static AgentId,
-            &'static ProviderKind,
-            &'static ProviderSessionId,
-            Option<&'static Cwd>,
-            Option<&'static Name>,
-            Option<&'static Description>,
-            Option<&'static CreatedAt>,
-            Option<&'static SourceUpdatedAt>,
-        ),
-        With<Entry>,
-    >,
-    operations: Query<
-        'w,
-        's,
-        (
-            Entity,
-            &'static ProviderSessionId,
-            &'static AgentId,
-            &'static OperationState,
-            Option<&'static Destination>,
-            Has<Opened>,
-        ),
-        With<Import>,
-    >,
-    sources: Sources<'w, 's>,
-    tombstones: ProviderSessionTombstones<'w, 's>,
-}
-
-impl ImportCatalog<'_, '_> {
-    fn eligible(
-        &self,
-        entry: Entity,
-        agent: &AgentId,
-    ) -> Option<(Entity, u64, AgentFamily, ProviderKind, ProviderSessionId)> {
-        let (parent, found, kind, id, _, _, _, _, _) = self.entries.get(entry).ok()?;
-        let source = parent.parent();
-        let (generation, origin, _, _) = self.sources.details.get(source).ok()?;
-        let family = AgentFamily::of(&found.0);
-        if origin == Some(&Origin::Native) && !self.sources.fallback(&family)
-            || AgentFamily::of(&agent.0) != family
-            || self.tombstones.contains_family(&family, &id.0)
-        {
-            return None;
-        }
-        Some((source, generation?.0, family, kind.clone(), id.clone()))
-    }
-
-    fn existing(
-        &self,
-        family: &AgentFamily,
-        id: &ProviderSessionId,
-    ) -> Option<(Entity, Option<Destination>, bool)> {
-        for (entity, found, agent, state, destination, opened) in &self.operations {
-            if found == id
-                && AgentFamily::of(&agent.0) == *family
-                && matches!(state, OperationState::Pending | OperationState::Running)
-            {
-                return Some((entity, destination.copied(), opened));
-            }
-        }
-        None
-    }
-
-    fn create(
-        &self,
-        entry: Entity,
-        agent: AgentId,
-        operation: Entity,
-    ) -> Result<Option<CreateRequest>, String> {
-        let (_, _, _, id, cwd, name, description, created_at, updated_at) =
-            self.entries.get(entry).map_err(|error| error.to_string())?;
-        let Some(cwd) = cwd else {
-            return Ok(None);
-        };
-        let cwd = match cwd.0.canonicalize() {
-            Ok(cwd) if cwd.is_dir() => cwd,
-            _ => return Err("provider working directory is unavailable".into()),
-        };
-        let name = match name {
-            Some(name) if !name.as_str().trim().is_empty() => name.as_str().to_string(),
-            _ => id.0.clone(),
-        };
-        Ok(Some(
-            CreateRequest::imported(
-                name,
-                description.map_or_else(String::new, |description| description.0.clone()),
-                cwd,
-                agent,
-                created_at.map_or(0, |at| at.0),
-                updated_at.map_or(0, |at| at.0),
-            )
-            .leased(operation),
-        ))
-    }
+#[derive(EntityEvent)]
+struct CreateImportOperation {
+    #[event_target]
+    operation: Entity,
+    entry: Entity,
+    agent: AgentId,
+    destination: Destination,
 }
 
 fn receive(mut requests: ResMut<Messages<ImportRequested>>, mut commands: Commands) {
@@ -231,31 +43,87 @@ fn receive(mut requests: ResMut<Messages<ImportRequested>>, mut commands: Comman
 
 fn import(
     request: On<ImportRequested>,
-    leases: ImportLeases,
-    catalog: ImportCatalog,
-    mut creates: MessageWriter<CreateRequest>,
+    sources: Query<
+        (
+            Option<&Generation>,
+            Option<&Origin>,
+            Option<&AgentId>,
+            Option<&Capability>,
+        ),
+        With<Source>,
+    >,
+    entries: Query<(&ChildOf, &AgentId, &ProviderKind, &ProviderSessionId), With<Entry>>,
+    operations: Query<
+        (
+            Entity,
+            &ProviderSessionId,
+            &AgentId,
+            &OperationState,
+            Option<&Destination>,
+            Has<Opened>,
+        ),
+        With<Import>,
+    >,
+    tombstones: ProviderSessionTombstones,
+    nodes: Query<Option<&ChildOf>>,
     mut commands: Commands,
 ) {
-    if !leases.destination(request.destination, false) {
+    let dest = request.destination;
+    if !nodes.contains(dest.stack)
+        || !nodes
+            .get(dest.origin)
+            .ok()
+            .flatten()
+            .is_some_and(|parent| parent.parent() == dest.stack)
+        || [dest.pane, dest.space, dest.window]
+            .into_iter()
+            .flatten()
+            .any(|entity| !nodes.contains(entity))
+    {
         return;
     }
-    let Some((source, generation, family, kind, id)) =
-        catalog.eligible(request.entry, &request.agent)
-    else {
+    let Ok((parent, found, kind, id)) = entries.get(request.entry) else {
         return;
     };
+    let source = parent.parent();
+    let Ok((Some(generation), origin, _, _)) = sources.get(source) else {
+        return;
+    };
+    let family = AgentFamily::of(&found.0);
+    let fallback = !sources.iter().any(|(_, o, agent, capability)| {
+        o == Some(&Origin::Acp)
+            && agent.is_some_and(|a| AgentFamily::of(&a.0) == family)
+            && capability.is_some_and(|c| *c != Capability::Unsupported)
+    });
+    if origin == Some(&Origin::Native) && !fallback
+        || AgentFamily::of(&request.agent.0) != family
+        || tombstones.contains_family(&family, &id.0)
+    {
+        return;
+    }
     let bundle = (
-        Import { generation },
+        Import {
+            generation: generation.0,
+        },
         ChildOf(source),
         EntityTarget::<Entry>::new(request.entry),
-        kind,
-        id,
-        request.destination,
+        kind.clone(),
+        id.clone(),
+        dest,
     );
-    if let Some((operation, destination, opened)) = catalog.existing(&family, &bundle.4) {
-        let changed = destination != Some(request.destination);
+    if let Some((operation, destination, opened)) =
+        operations
+            .iter()
+            .find_map(|(entity, found_id, agent, state, destination, opened)| {
+                (found_id == id
+                    && AgentFamily::of(&agent.0) == family
+                    && matches!(state, OperationState::Pending | OperationState::Running))
+                .then_some((entity, destination.copied(), opened))
+            })
+    {
+        let changed = destination != Some(dest);
         commands.entity(operation).insert(bundle);
-        if super::types::DestinationOps(request.destination).opens_in_place() {
+        if super::types::DestinationOps(dest).opens_in_place() {
             if changed || !opened {
                 commands.entity(operation).insert(Opened);
                 commands.trigger(Opening { entity: operation });
@@ -274,7 +142,57 @@ fn import(
                 .running(),
         ))
         .id();
-    let create = match catalog.create(request.entry, request.agent.clone(), operation) {
+    commands.trigger(CreateImportOperation {
+        operation,
+        entry: request.entry,
+        agent: request.agent.clone(),
+        destination: dest,
+    });
+}
+
+fn begin(
+    event: On<CreateImportOperation>,
+    entries: Query<
+        (
+            &ProviderSessionId,
+            Option<&Cwd>,
+            Option<&Name>,
+            Option<&Description>,
+            Option<&CreatedAt>,
+            Option<&SourceUpdatedAt>,
+        ),
+        With<Entry>,
+    >,
+    mut commands: Commands,
+) {
+    let operation = event.operation;
+    let create = match entries.get(event.entry) {
+        Err(error) => Err(error.to_string()),
+        Ok((_, None, ..)) => Ok(None),
+        Ok((id, Some(cwd), name, description, created_at, updated_at)) => {
+            match cwd.0.canonicalize() {
+                Ok(cwd) if cwd.is_dir() => {
+                    let name = match name {
+                        Some(name) if !name.as_str().trim().is_empty() => name.as_str().to_string(),
+                        _ => id.0.clone(),
+                    };
+                    Ok(Some(
+                        CreateRequest::imported(
+                            name,
+                            description.map_or_else(String::new, |d| d.0.clone()),
+                            cwd,
+                            event.agent.clone(),
+                            created_at.map_or(0, |at| at.0),
+                            updated_at.map_or(0, |at| at.0),
+                        )
+                        .leased(operation),
+                    ))
+                }
+                _ => Err("provider working directory is unavailable".into()),
+            }
+        }
+    };
+    let create = match create {
         Ok(Some(create)) => create,
         Ok(None) => {
             commands.entity(operation).insert(OperationState::Failed);
@@ -289,22 +207,57 @@ fn import(
         }
     };
     commands.entity(operation).insert(create.id.clone());
-    if super::types::DestinationOps(request.destination).opens_in_place() {
+    if super::types::DestinationOps(event.destination).opens_in_place() {
         commands.entity(operation).insert(Opened);
         commands.trigger(Opening { entity: operation });
     }
-    creates.write(create);
+    commands.write_message(create);
 }
 
 fn maintain(
-    imports: Populated<(Entity, &OperationState), With<Import>>,
-    leases: ImportLeases,
+    imports: Populated<(
+        Entity,
+        &Import,
+        &ChildOf,
+        &EntityTarget<Entry>,
+        &Destination,
+        Option<&Opened>,
+        &OperationState,
+        &ProviderKind,
+        &ProviderSessionId,
+    )>,
+    sources: Query<&Generation, With<Source>>,
+    entries: Query<(&ChildOf, &ProviderKind, &ProviderSessionId, &AgentId), With<Entry>>,
+    nodes: Query<Option<&ChildOf>>,
+    tombstones: ProviderSessionTombstones,
     mut commands: Commands,
 ) {
-    for (operation, state) in &imports {
-        if matches!(state, OperationState::Pending | OperationState::Running)
-            && !leases.active(operation)
-        {
+    for (operation, import, parent, target, dest, opened, state, kind, id) in &imports {
+        if !matches!(state, OperationState::Pending | OperationState::Running) {
+            continue;
+        }
+        let source = parent.parent();
+        let active = sources.get(source).is_ok_and(|g| g.0 == import.generation)
+            && entries
+                .get(vmux_ecs::EntityTargetOps(*target).entity())
+                .is_ok_and(|(ep, ek, eid, agent)| {
+                    ep.parent() == source
+                        && kind == ek
+                        && id == eid
+                        && !tombstones.contains_family(&AgentFamily::of(&agent.0), &id.0)
+                })
+            && nodes.contains(dest.stack)
+            && (opened.is_some()
+                || nodes
+                    .get(dest.origin)
+                    .ok()
+                    .flatten()
+                    .is_some_and(|p| p.parent() == dest.stack))
+            && [dest.pane, dest.space, dest.window]
+                .into_iter()
+                .flatten()
+                .all(|entity| nodes.contains(entity));
+        if !active {
             commands.entity(operation).insert(OperationState::Canceled);
         }
     }
@@ -312,29 +265,76 @@ fn maintain(
 
 fn finish(
     event: On<Created>,
-    imports: Query<(Entity, &SessionId, &vmux_ecs::Uuid, &EntityTarget<Entry>), With<Import>>,
-    sessions: Query<(&SessionId, Option<&Children>), With<Session>>,
+    imports: Query<(
+        Entity,
+        &Import,
+        &ChildOf,
+        &SessionId,
+        &vmux_ecs::Uuid,
+        &EntityTarget<Entry>,
+        &Destination,
+        Option<&Opened>,
+        &OperationState,
+        &ProviderKind,
+        &ProviderSessionId,
+    )>,
+    nodes: Query<(
+        Option<&ChildOf>,
+        Option<&SessionId>,
+        Option<&Children>,
+        Has<Session>,
+    )>,
     records: Query<&vmux_ecs::Uuid, With<vmux_contract::session::Record>>,
+    sources: Query<&Generation, With<Source>>,
     entries: Query<
         (
+            &ChildOf,
             &ProviderKind,
             &ProviderSessionId,
+            &AgentId,
             Option<&ConversationTitle>,
             Option<&Name>,
         ),
         With<Entry>,
     >,
-    leases: ImportLeases,
+    tombstones: ProviderSessionTombstones,
     mut commands: Commands,
 ) {
-    let Ok((session, children)) = sessions.get(event.entity) else {
+    let Ok((_, Some(session), children, true)) = nodes.get(event.entity) else {
         return;
     };
     if session != &event.id {
         return;
     }
-    for (operation, id, uuid, target) in &imports {
-        if id != &event.id || !leases.active(operation) {
+    for (operation, import, parent, id, uuid, target, dest, opened, state, kind, sid) in &imports {
+        if id != &event.id || !matches!(state, OperationState::Pending | OperationState::Running) {
+            continue;
+        }
+        let source = parent.parent();
+        if !sources.get(source).is_ok_and(|g| g.0 == import.generation) {
+            continue;
+        }
+        let Ok((ep, ek, eid, agent, title, name)) =
+            entries.get(vmux_ecs::EntityTargetOps(*target).entity())
+        else {
+            continue;
+        };
+        if ep.parent() != source
+            || kind != ek
+            || sid != eid
+            || tombstones.contains_family(&AgentFamily::of(&agent.0), &sid.0)
+            || !nodes.contains(dest.stack)
+            || (opened.is_none()
+                && !nodes
+                    .get(dest.origin)
+                    .ok()
+                    .and_then(|(p, ..)| p)
+                    .is_some_and(|p| p.parent() == dest.stack))
+            || [dest.pane, dest.space, dest.window]
+                .into_iter()
+                .flatten()
+                .any(|entity| !nodes.contains(entity))
+        {
             continue;
         }
         if !children.is_some_and(|children| {
@@ -344,17 +344,13 @@ fn finish(
         }) {
             continue;
         }
-        let Ok((kind, sid, title, name)) = entries.get(vmux_ecs::EntityTargetOps(*target).entity())
-        else {
-            continue;
-        };
         let title = match title {
             Some(title) if !title.0.trim().is_empty() => title.0.clone(),
             _ => name.map_or_else(String::new, |name| name.as_str().to_string()),
         };
         commands.entity(event.entity).insert((
-            kind.clone(),
-            sid.clone(),
+            ek.clone(),
+            eid.clone(),
             AgentConversationTitle(title),
         ));
         commands.entity(operation).insert(OperationState::Succeeded);

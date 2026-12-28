@@ -1,11 +1,14 @@
+use std::collections::{HashMap, HashSet};
+
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 use vmux_api::chat::{ResumableSessionEntry, ResumableSessions, ResumeListRequest, ResumeSession};
-use vmux_api::command_bar::{CommandBarResultItem, CommandBarSection, CommandBarUiStatePatch};
+use vmux_api::command_bar::{
+    CommandBarResultItem, CommandBarSection, CommandBarUiState, CommandBarUiStatePatch,
+};
 use vmux_contract::{CommandBarContribution, CommandBarQueryChanged, ContributionActivated};
 use vmux_ecs::UiStateWrite;
-use vmux_ui::i18n::{TranslationValue, translate, translate_with};
+use vmux_ui::i18n::{TranslationValue, translate, translate_humanized, translate_with};
 
 pub(super) struct CommandBarPlugin;
 
@@ -13,7 +16,9 @@ impl bevy_app::Plugin for CommandBarPlugin {
     fn build(&self, app: &mut App) {
         app.add_observer(query)
             .add_observer(receive)
-            .add_observer(activate);
+            .add_observer(activate)
+            .add_observer(render_results)
+            .add_observer(render_pending);
     }
 }
 
@@ -25,7 +30,7 @@ struct ResumeState {
     total: u32,
     sessions: Vec<ResumableSessionEntry>,
     loading: bool,
-    visible: std::collections::HashMap<String, usize>,
+    visible: HashMap<String, usize>,
 }
 
 #[derive(Component)]
@@ -37,54 +42,60 @@ struct ResumePending;
 #[derive(Component)]
 struct ResumeMore(String, usize);
 
-fn query(trigger: On<CommandBarQueryChanged>, mut results: ResumeResults) {
+#[derive(EntityEvent)]
+struct RenderResumeResults {
+    #[event_target]
+    target: Entity,
+    pending_rank: Option<i32>,
+    clear_only: bool,
+}
+
+fn query(
+    trigger: On<CommandBarQueryChanged>,
+    mut states: Query<&mut ResumeState>,
+    mut commands: Commands,
+) {
     let event = trigger.event();
-    results.clear(event.target);
     let Some(ResumeQuery(filter)) = ResumeQuery::try_from(event.query.as_str())
         .ok()
         .filter(|_| event.start)
     else {
-        results
-            .commands
-            .entity(event.target)
-            .remove::<ResumeState>();
+        commands.entity(event.target).remove::<ResumeState>();
+        commands.trigger(RenderResumeResults {
+            target: event.target,
+            pending_rank: None,
+            clear_only: true,
+        });
         return;
     };
-    if let Ok(mut state) = results.states.get_mut(event.target) {
+    if let Ok(mut state) = states.get_mut(event.target) {
         if state.filter != filter {
             state.visible.clear();
         }
         state.filter = filter.to_string();
-        let sessions = state.sessions.clone();
-        let filter_owned = state.filter.clone();
-        let visible = state.visible.clone();
-        let loading = state.loading;
-        let len = sessions.len() as i32;
-        results.spawn(event.target, &sessions, &filter_owned, &visible);
-        if loading {
-            results.pending(event.target, len);
-        }
+        let pending_rank = state.loading.then_some(state.sessions.len() as i32);
+        commands.trigger(RenderResumeResults {
+            target: event.target,
+            pending_rank,
+            clear_only: false,
+        });
         return;
     }
-    let request_id = results
-        .states
-        .get(event.target)
-        .map(|state| state.request_id.wrapping_add(1).max(1))
-        .unwrap_or(1);
-    results.commands.entity(event.target).insert(ResumeState {
-        request_id,
+    commands.entity(event.target).insert(ResumeState {
+        request_id: 1,
         filter: filter.to_string(),
-        offset: 0,
-        total: 0,
-        sessions: Vec::new(),
         loading: true,
-        visible: Default::default(),
+        ..Default::default()
     });
-    results.pending(event.target, 0);
-    results.commands.trigger(vmux_ecs::UiEvent {
+    commands.trigger(RenderResumeResults {
+        target: event.target,
+        pending_rank: Some(0),
+        clear_only: true,
+    });
+    commands.trigger(vmux_ecs::UiEvent {
         page: event.target,
         payload: ResumeListRequest {
-            request_id,
+            request_id: 1,
             query: String::new(),
             offset: 0,
         },
@@ -92,8 +103,9 @@ fn query(trigger: On<CommandBarQueryChanged>, mut results: ResumeResults) {
 }
 
 fn receive(
-    trigger: On<UiStateWrite<vmux_api::command_bar::CommandBarUiState>>,
-    mut results: ResumeResults,
+    trigger: On<UiStateWrite<CommandBarUiState>>,
+    mut states: Query<&mut ResumeState>,
+    mut commands: Commands,
 ) {
     let Some(response) =
         <CommandBarUiStatePatch as vmux_api::UiStatePatch<ResumableSessions>>::payload(
@@ -103,7 +115,7 @@ fn receive(
         return;
     };
     let target = trigger.event().webview;
-    let Ok(mut state) = results.states.get_mut(target) else {
+    let Ok(mut state) = states.get_mut(target) else {
         return;
     };
     if response.request_id != state.request_id
@@ -118,9 +130,6 @@ fn receive(
         state.sessions.extend(response.sessions.clone());
     }
     state.total = response.total;
-    let sessions = state.sessions.clone();
-    let filter = state.filter.clone();
-    let visible = state.visible.clone();
     let loaded = state.sessions.len() as u32;
     let request_id = state.request_id;
     let done = loaded >= state.total;
@@ -130,13 +139,15 @@ fn receive(
         state.offset = loaded;
         state.loading = true;
     }
-    results.clear(target);
-    results.spawn(target, &sessions, &filter, &visible);
+    commands.trigger(RenderResumeResults {
+        target,
+        pending_rank: (!done).then_some(loaded as i32),
+        clear_only: false,
+    });
     if done {
         return;
     }
-    results.pending(target, loaded as i32);
-    results.commands.trigger(vmux_ecs::UiEvent {
+    commands.trigger(vmux_ecs::UiEvent {
         page: target,
         payload: ResumeListRequest {
             request_id,
@@ -150,27 +161,28 @@ fn activate(
     trigger: On<ContributionActivated>,
     contributions: Query<&ResumeContribution>,
     more: Query<&ResumeMore>,
-    mut results: ResumeResults,
+    mut states: Query<&mut ResumeState>,
+    mut commands: Commands,
 ) {
     let event = trigger.event();
     if let Ok(more) = more.get(event.target) {
-        let Ok(mut state) = results.states.get_mut(event.webview) else {
+        let Ok(mut state) = states.get_mut(event.webview) else {
             return;
         };
         let count = state.visible.entry(more.0.clone()).or_insert(more.1);
         *count = count.saturating_add(5);
-        let sessions = state.sessions.clone();
-        let filter = state.filter.clone();
-        let visible = state.visible.clone();
-        results.clear(event.webview);
-        results.spawn(event.webview, &sessions, &filter, &visible);
+        commands.trigger(RenderResumeResults {
+            target: event.webview,
+            pending_rank: None,
+            clear_only: false,
+        });
         return;
     }
     let Ok(contribution) = contributions.get(event.target) else {
         return;
     };
     let session = &contribution.0;
-    results.commands.trigger(vmux_ecs::UiEvent {
+    commands.trigger(vmux_ecs::UiEvent {
         page: event.webview,
         payload: ResumeSession {
             kind: session.kind.clone(),
@@ -181,87 +193,86 @@ fn activate(
     });
 }
 
-#[derive(SystemParam)]
-struct ResumeResults<'w, 's> {
-    states: Query<'w, 's, &'static mut ResumeState>,
+#[derive(EntityEvent)]
+struct RenderResumePending {
+    #[event_target]
+    target: Entity,
+    rank: i32,
+}
+
+fn render_pending(trigger: On<RenderResumePending>, mut commands: Commands) {
+    for row in 0..7 {
+        commands.spawn((
+            Name::new(format!("Resume pending row {row}")),
+            CommandBarContribution {
+                row: CommandBarResultItem {
+                    key: format!("resume:pending:{row}"),
+                    leading: "\u{21ba}".to_string(),
+                    pending: true,
+                    disabled: true,
+                    ..Default::default()
+                },
+                rank: trigger.rank.saturating_add(row),
+                pre_filtered: true,
+                ..Default::default()
+            },
+            ResumePending,
+            ChildOf(trigger.target),
+        ));
+    }
+}
+
+fn render_results(
+    trigger: On<RenderResumeResults>,
+    states: Query<&ResumeState>,
     existing: Query<
-        'w,
-        's,
-        (Entity, &'static ChildOf),
+        (Entity, &ChildOf),
         Or<(
             With<ResumeContribution>,
             With<ResumePending>,
             With<ResumeMore>,
         )>,
     >,
-    commands: Commands<'w, 's>,
-}
-
-impl ResumeResults<'_, '_> {
-    fn clear(&mut self, target: Entity) {
-        for (entity, parent) in &self.existing {
-            if parent.parent() == target {
-                self.commands.entity(entity).despawn();
-            }
+    mut commands: Commands,
+) {
+    let target = trigger.target;
+    for (entity, parent) in &existing {
+        if parent.parent() == target {
+            commands.entity(entity).despawn();
         }
     }
-
-    fn pending(&mut self, target: Entity, rank: i32) {
-        for row in 0..7 {
-            self.commands.spawn((
-                Name::new(format!("Resume pending row {row}")),
-                CommandBarContribution {
-                    row: CommandBarResultItem {
-                        key: format!("resume:pending:{row}"),
-                        leading: "\u{21ba}".to_string(),
-                        pending: true,
-                        disabled: true,
-                        ..Default::default()
-                    },
-                    rank: rank.saturating_add(row),
-                    pre_filtered: true,
-                    ..Default::default()
-                },
-                ResumePending,
-                ChildOf(target),
-            ));
-        }
-    }
-
-    fn spawn(
-        &mut self,
-        target: Entity,
-        sessions: &[ResumableSessionEntry],
-        filter: &str,
-        limits: &std::collections::HashMap<String, usize>,
-    ) {
+    if !trigger.clear_only
+        && let Ok(state) = states.get(target)
+    {
         let mut rank = 0i32;
-        let mut counts = std::collections::HashMap::<String, usize>::new();
-        let all = ResumeRows::new(sessions, filter).rows();
+        let mut counts = HashMap::<String, usize>::new();
+        let mut emitted = HashMap::<String, usize>::new();
+        let mut more_done = HashSet::new();
+        let all = ResumeRows::new(&state.sessions, &state.filter).rows();
         for (_, session) in &all {
-            *counts.entry(ResumeSection::of(session).key()).or_default() += 1;
+            *counts.entry(ResumeSection::of(session).status).or_default() += 1;
         }
-        let mut emitted = std::collections::HashMap::<String, usize>::new();
-        let mut more_done = std::collections::HashSet::new();
         for (mut row, session) in all {
             let section = ResumeSection::of(&session);
-            let key = section.key();
-            let limit = limits
+            let key = section.status;
+            let limit = state
+                .visible
                 .get(&key)
                 .copied()
                 .unwrap_or(if section.collapsed { 0 } else { 5 });
             let shown = emitted.entry(key.clone()).or_default();
             if *shown >= limit {
                 if more_done.insert(key.clone()) {
-                    self.commands.spawn((
+                    let count = counts[&key];
+                    commands.spawn((
                         CommandBarContribution {
                             row: CommandBarResultItem {
                                 key: format!("resume:more:{key}"),
                                 title: translate("common-show-more"),
-                                trailing: counts[&key].saturating_sub(limit).to_string(),
+                                trailing: count.saturating_sub(limit).to_string(),
                                 section: (*shown == 0).then(|| CommandBarSection {
                                     labels: vec![section.label.clone()],
-                                    count: counts[&key] as u32,
+                                    count: count as u32,
                                 }),
                                 ..Default::default()
                             },
@@ -284,7 +295,7 @@ impl ResumeResults<'_, '_> {
                 });
             }
             *shown += 1;
-            self.commands.spawn((
+            commands.spawn((
                 Name::new(format!("Resume command-bar row: {}", session.sid)),
                 CommandBarContribution {
                     row,
@@ -298,6 +309,9 @@ impl ResumeResults<'_, '_> {
             ));
             rank += 1;
         }
+    }
+    if let Some(rank) = trigger.pending_rank {
+        commands.trigger(RenderResumePending { target, rank });
     }
 }
 
@@ -368,10 +382,6 @@ impl<'a> ResumeRows<'a> {
 }
 
 impl ResumeSection {
-    fn key(&self) -> String {
-        self.status.clone()
-    }
-
     fn of(session: &ResumableSessionEntry) -> Self {
         Self {
             status: if session.stale {
@@ -386,22 +396,13 @@ impl ResumeSection {
             } else if session.stage_name.is_empty() {
                 translate("sessions-title")
             } else {
-                vmux_ui::i18n::translate_humanized(&session.stage_name)
+                translate_humanized(&session.stage_name)
             },
-            order: (
-                if session.stale {
-                    3
-                } else if session.terminal {
-                    2
-                } else {
-                    0
-                },
-                if session.stale {
-                    0
-                } else {
-                    session.stage_order
-                },
-            ),
+            order: if session.stale {
+                (3, 0)
+            } else {
+                (if session.terminal { 2 } else { 0 }, session.stage_order)
+            },
             collapsed: session.stale || session.terminal,
             count: 0,
         }
@@ -412,15 +413,19 @@ struct ResumeRow<'a>(&'a ResumableSessionEntry);
 
 impl ResumeRow<'_> {
     fn matches(&self, needle: &str) -> bool {
-        let session = self.0;
-        session.title.to_ascii_lowercase().contains(needle)
-            || session.latest.to_ascii_lowercase().contains(needle)
-            || session.subtitle.to_ascii_lowercase().contains(needle)
-            || session.agent_name.to_ascii_lowercase().contains(needle)
-            || session.project.to_ascii_lowercase().contains(needle)
-            || session.branch.to_ascii_lowercase().contains(needle)
-            || session.stage_name.to_ascii_lowercase().contains(needle)
-            || session.runtime.to_ascii_lowercase().contains(needle)
+        let s = self.0;
+        [
+            &s.title,
+            &s.latest,
+            &s.subtitle,
+            &s.agent_name,
+            &s.project,
+            &s.branch,
+            &s.stage_name,
+            &s.runtime,
+        ]
+        .into_iter()
+        .any(|v| v.to_ascii_lowercase().contains(needle))
     }
 
     fn project(&self, section: Option<&ResumeSection>) -> CommandBarResultItem {
@@ -430,11 +435,15 @@ impl ResumeRow<'_> {
             leading: "\u{21ba}".to_string(),
             title: session.title.clone(),
             subtitle: self.preview_after_title().unwrap_or_default().to_string(),
-            trailing: SessionWhen::new(session.age_seconds, &session.updated_at).label(),
+            trailing: SessionWhen {
+                age_seconds: session.age_seconds,
+                updated_at: &session.updated_at,
+            }
+            .label(),
             badge: if session.stage_name.is_empty() {
                 String::new()
             } else {
-                vmux_ui::i18n::translate_humanized(&session.stage_name)
+                translate_humanized(&session.stage_name)
             },
             detail: [
                 session.agent_name.as_str(),
@@ -477,16 +486,9 @@ struct SessionWhen<'a> {
     updated_at: &'a str,
 }
 
-impl<'a> SessionWhen<'a> {
-    fn new(age_seconds: u64, updated_at: &'a str) -> Self {
-        Self {
-            age_seconds,
-            updated_at,
-        }
-    }
-
+impl SessionWhen<'_> {
     fn label(self) -> String {
-        if self.age_seconds >= SessionAge::DAY && !self.updated_at.is_empty() {
+        if self.age_seconds >= 86_400 && !self.updated_at.is_empty() {
             return self
                 .updated_at
                 .split_whitespace()
@@ -501,28 +503,15 @@ impl<'a> SessionWhen<'a> {
 struct SessionAge(u64);
 
 impl SessionAge {
-    const MINUTE: u64 = 60;
-    const HOUR: u64 = 60 * Self::MINUTE;
-    const DAY: u64 = 24 * Self::HOUR;
-    const WEEK: u64 = 7 * Self::DAY;
-    const MONTH: u64 = 30 * Self::DAY;
-    const YEAR: u64 = 365 * Self::DAY;
-
     fn label(self) -> String {
-        let (id, count) = if self.0 < Self::MINUTE {
-            ("resume-age-now", 0)
-        } else if self.0 < Self::HOUR {
-            ("resume-age-minutes", self.0 / Self::MINUTE)
-        } else if self.0 < Self::DAY {
-            ("resume-age-hours", self.0 / Self::HOUR)
-        } else if self.0 < Self::WEEK {
-            ("resume-age-days", self.0 / Self::DAY)
-        } else if self.0 < Self::MONTH {
-            ("resume-age-weeks", self.0 / Self::WEEK)
-        } else if self.0 < Self::YEAR {
-            ("resume-age-months", self.0 / Self::MONTH)
-        } else {
-            ("resume-age-years", self.0 / Self::YEAR)
+        let (id, count) = match self.0 {
+            s if s < 60 => ("resume-age-now", 0),
+            s if s < 3_600 => ("resume-age-minutes", s / 60),
+            s if s < 86_400 => ("resume-age-hours", s / 3_600),
+            s if s < 604_800 => ("resume-age-days", s / 86_400),
+            s if s < 2_592_000 => ("resume-age-weeks", s / 604_800),
+            s if s < 31_536_000 => ("resume-age-months", s / 2_592_000),
+            s => ("resume-age-years", s / 31_536_000),
         };
         if count == 0 {
             return translate(id);

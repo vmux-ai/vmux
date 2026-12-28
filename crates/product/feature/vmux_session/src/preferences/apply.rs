@@ -2,17 +2,15 @@ use std::collections::HashSet;
 
 use bevy_app::{App, Plugin as BevyPlugin};
 use bevy_ecs::prelude::*;
-use vmux_api::protocol::AcpModeOption;
-use vmux_api::session::ModelOptionEntry;
-use vmux_ecs::{Description, Order};
+use vmux_ecs::{Description, Order, Revision};
+use vmux_store::Save;
 
 use super::codec::Content;
 use super::state::{
-    Apply, Choice, Described, Drain, File, Kind, Loaded, OptionId, Queued, Ready, RememberMode,
-    RememberModel, RememberModels, RememberModes, Root,
+    Apply, Choice, Described, Drain, File, Kind, Loaded, OptionId, Preference, Queued, Ready,
+    RememberMode, RememberModel, RememberModels, RememberModes, Root, Selection, SourceUrl,
 };
-use super::write::Writes;
-use crate::Route;
+use crate::{AgentId, Route};
 
 pub(super) struct ApplyPlugin;
 
@@ -23,104 +21,31 @@ impl BevyPlugin for ApplyPlugin {
             .add_observer(select_model)
             .add_observer(select_mode)
             .add_observer(replace_models)
-            .add_observer(replace_modes);
+            .add_observer(replace_modes)
+            .add_observer(write_selection)
+            .add_observer(write_options)
+            .add_observer(sync_options);
     }
 }
 
-impl Writes<'_, '_> {
-    fn option(
-        &mut self,
-        parent: Entity,
-        index: usize,
-        id: &str,
-        name: &str,
-        description: Option<&str>,
-        retained: &mut HashSet<Entity>,
-    ) -> bool {
-        for (entity, owner, current_id, current_name, current_description, order, described) in
-            &self.options
-        {
-            if owner.parent() != parent || current_id.0 != id || retained.contains(&entity) {
-                continue;
-            }
-            retained.insert(entity);
-            if current_name.as_str() == name
-                && current_description.0 == description.unwrap_or("")
-                && order.0 as usize == index
-                && described == description.is_some()
-            {
-                return false;
-            }
-            let mut target = self.commands.entity(entity);
-            target.insert((
-                Name::new(name.to_string()),
-                Description(description.unwrap_or("").to_string()),
-                Order(index as u32),
-            ));
-            if description.is_some() {
-                target.insert(Described);
-            } else {
-                target.remove::<Described>();
-            }
-            return true;
-        }
-        let mut target = self.commands.spawn((
-            Choice,
-            OptionId(id.to_string()),
-            Name::new(name.to_string()),
-            Description(description.unwrap_or("").to_string()),
-            Order(index as u32),
-            ChildOf(parent),
-        ));
-        if description.is_some() {
-            target.insert(Described);
-        }
-        retained.insert(target.id());
-        true
-    }
+#[derive(Event)]
+struct ApplySelection {
+    file: Entity,
+    kind: Kind,
+    agent_id: String,
+    selected: String,
+}
 
-    fn remove_options(&mut self, parent: Entity, retained: &HashSet<Entity>) -> bool {
-        let mut changed = false;
-        for (entity, owner, ..) in &self.options {
-            if owner.parent() == parent && !retained.contains(&entity) {
-                self.commands.entity(entity).despawn();
-                changed = true;
-            }
-        }
-        changed
-    }
-
-    fn model_options(&mut self, parent: Entity, models: &[ModelOptionEntry]) -> bool {
-        let mut retained = HashSet::new();
-        let mut changed = false;
-        for (index, model) in models.iter().enumerate() {
-            changed |= self.option(
-                parent,
-                index,
-                &model.id,
-                &model.name,
-                Some(&model.description),
-                &mut retained,
-            );
-        }
-        changed | self.remove_options(parent, &retained)
-    }
-
-    fn mode_options(&mut self, parent: Entity, modes: &[AcpModeOption]) -> bool {
-        let mut retained = HashSet::new();
-        let mut changed = false;
-        for (index, mode) in modes.iter().enumerate() {
-            changed |= self.option(
-                parent,
-                index,
-                &mode.id,
-                &mode.name,
-                mode.description.as_deref(),
-                &mut retained,
-            );
-        }
-        changed | self.remove_options(parent, &retained)
-    }
+#[derive(Event)]
+struct ApplyOptions {
+    file: Entity,
+    kind: Kind,
+    agent_id: String,
+    preferred: String,
+    url: String,
+    options: Vec<(String, String, Option<String>)>,
+    keep_previous: bool,
+    accept: bool,
 }
 
 fn drain(
@@ -188,126 +113,371 @@ fn drain(
     }
 }
 
-fn select_model(event: On<Apply<RememberModel>>, mut writes: Writes) {
-    let file = event.file;
-    if !writes.accepts(file, Kind::Models) {
-        return;
-    }
-    let entity = writes.agent(file, &event.request.agent_id);
-    if writes.has_options(entity) && !writes.contains(entity, &event.request.model_id) {
-        return;
-    }
-    let changed = writes.update(entity, &event.request.model_id, None);
-    writes.accept(file, changed);
+fn select_model(event: On<Apply<RememberModel>>, mut commands: Commands) {
+    commands.trigger(ApplySelection {
+        file: event.file,
+        kind: Kind::Models,
+        agent_id: event.request.agent_id.clone(),
+        selected: event.request.model_id.clone(),
+    });
 }
 
-fn select_mode(event: On<Apply<RememberMode>>, mut writes: Writes) {
-    let file = event.file;
-    if !writes.accepts(file, Kind::Modes) {
-        return;
-    }
-    let entity = writes.agent(file, &event.request.agent_id);
-    if writes.has_options(entity) && !writes.contains(entity, &event.request.mode_id) {
-        return;
-    }
-    let changed = writes.update(entity, &event.request.mode_id, None);
-    writes.accept(file, changed);
+fn select_mode(event: On<Apply<RememberMode>>, mut commands: Commands) {
+    commands.trigger(ApplySelection {
+        file: event.file,
+        kind: Kind::Modes,
+        agent_id: event.request.agent_id.clone(),
+        selected: event.request.mode_id.clone(),
+    });
 }
 
-fn replace_models(event: On<Apply<RememberModels>>, mut writes: Writes) {
+fn write_selection(
+    event: On<ApplySelection>,
+    roots: Query<(), With<Root>>,
+    mut files: Query<(&ChildOf, &Kind, &mut File, &mut Revision)>,
+    mut entries: Query<(Entity, &ChildOf, &AgentId, &mut Selection), With<Preference>>,
+    options: Query<(&ChildOf, &OptionId), With<Choice>>,
+    mut commands: Commands,
+) {
+    let Ok((parent, candidate, mut state, mut revision)) = files.get_mut(event.file) else {
+        return;
+    };
+    if *candidate != event.kind || !roots.contains(parent.parent()) || revision.next().is_none() {
+        return;
+    }
+    let entity = entries
+        .iter()
+        .find(|(_, parent, agent, _)| parent.parent() == event.file && agent.0 == event.agent_id)
+        .map(|(entity, ..)| entity)
+        .unwrap_or_else(|| {
+            commands
+                .spawn((
+                    Preference,
+                    AgentId(event.agent_id.clone()),
+                    Selection::default(),
+                    SourceUrl::default(),
+                    Name::new(event.agent_id.clone()),
+                    ChildOf(event.file),
+                ))
+                .remove::<Save>()
+                .id()
+        });
+    let has_options = options.iter().any(|(parent, _)| parent.parent() == entity);
+    if has_options
+        && !options
+            .iter()
+            .any(|(parent, option)| parent.parent() == entity && option.0 == event.selected)
+    {
+        return;
+    }
+    let changed = match entries.get_mut(entity) {
+        Ok((_, _, _, mut current)) => {
+            if current.0 != event.selected {
+                current.0.clone_from(&event.selected);
+                true
+            } else {
+                false
+            }
+        }
+        Err(_) => {
+            commands
+                .entity(entity)
+                .insert((Selection(event.selected.clone()), SourceUrl::default()));
+            true
+        }
+    };
+    state.retry_allowed = true;
+    if changed && let Some(next) = revision.next() {
+        *revision = next;
+    }
+}
+
+fn replace_models(event: On<Apply<RememberModels>>, mut commands: Commands) {
     if event.request.models.is_empty() {
         return;
     }
-    let file = event.file;
-    if !writes.accepts(file, Kind::Models) {
-        return;
-    }
-    let entity = writes.agent(file, &event.request.agent_id);
-    let previous = writes.selected(entity).to_string();
-    let selected = if event
+    let options = event
         .request
         .models
         .iter()
-        .any(|model| model.id == previous)
-    {
-        previous.as_str()
-    } else if event
-        .request
-        .models
-        .iter()
-        .any(|model| model.id == event.request.selected)
-    {
-        event.request.selected.as_str()
-    } else {
-        event.request.models[0].id.as_str()
-    };
-    let changed = writes.update(entity, selected, Some(&event.request.url))
-        | writes.model_options(entity, &event.request.models);
-    writes.accept(file, changed);
+        .map(|model| {
+            (
+                model.id.clone(),
+                model.name.clone(),
+                Some(model.description.clone()),
+            )
+        })
+        .collect();
+    commands.trigger(ApplyOptions {
+        file: event.file,
+        kind: Kind::Models,
+        agent_id: event.request.agent_id.clone(),
+        preferred: event.request.selected.clone(),
+        url: event.request.url.clone(),
+        options,
+        keep_previous: true,
+        accept: true,
+    });
 }
 
-fn replace_modes(event: On<Apply<RememberModes>>, mut writes: Writes) {
+fn replace_modes(event: On<Apply<RememberModes>>, mut commands: Commands) {
     if event.request.modes.is_empty() {
         return;
     }
-    let file = event.file;
-    if !writes.accepts(file, Kind::Modes) {
-        return;
-    }
-    let entity = writes.agent(file, &event.request.agent_id);
-    let previous = writes.selected(entity).to_string();
-    let selected = if event.request.modes.iter().any(|mode| mode.id == previous) {
-        previous.as_str()
-    } else if event
+    let options = event
         .request
         .modes
         .iter()
-        .any(|mode| mode.id == event.request.selected)
-    {
-        event.request.selected.as_str()
-    } else {
-        event.request.modes[0].id.as_str()
-    };
-    let changed = writes.update(entity, selected, Some(&event.request.url))
-        | writes.mode_options(entity, &event.request.modes);
-    writes.accept(file, changed);
+        .map(|mode| (mode.id.clone(), mode.name.clone(), mode.description.clone()))
+        .collect();
+    commands.trigger(ApplyOptions {
+        file: event.file,
+        kind: Kind::Modes,
+        agent_id: event.request.agent_id.clone(),
+        preferred: event.request.selected.clone(),
+        url: event.request.url.clone(),
+        options,
+        keep_previous: true,
+        accept: true,
+    });
 }
 
-fn restore(event: On<Loaded>, mut writes: Writes) {
+fn restore(
+    event: On<Loaded>,
+    roots: Query<(), With<Root>>,
+    files: Query<(&ChildOf, &Kind, &Revision), With<File>>,
+    mut commands: Commands,
+) {
     let kind = match &event.content {
         Content::Models(_) => Kind::Models,
         Content::Modes(_) => Kind::Modes,
         Content::Written => return,
     };
-    if !writes.accepts(event.file, kind) {
+    if !files.get(event.file).is_ok_and(|(parent, candidate, rev)| {
+        *candidate == kind && roots.contains(parent.parent()) && rev.next().is_some()
+    }) {
         return;
     }
     match &event.content {
         Content::Models(records) => {
             for (agent, record) in records {
-                let entity = writes.agent(event.file, agent);
                 let url = if !record.url.is_empty() && Route::parse(&record.url).is_none() {
                     Route::manager_for_agent("vmux", agent)
                 } else {
                     record.url.clone()
                 };
-                writes.update(entity, &record.selected, Some(&url));
-                writes.model_options(entity, &record.models);
+                commands.trigger(ApplyOptions {
+                    file: event.file,
+                    kind: Kind::Models,
+                    agent_id: agent.clone(),
+                    preferred: record.selected.clone(),
+                    url,
+                    options: record
+                        .models
+                        .iter()
+                        .map(|m| (m.id.clone(), m.name.clone(), Some(m.description.clone())))
+                        .collect(),
+                    keep_previous: false,
+                    accept: false,
+                });
             }
         }
         Content::Modes(records) => {
             for (agent, record) in records {
-                let entity = writes.agent(event.file, agent);
                 let url = if !record.url.is_empty() && Route::parse(&record.url).is_none() {
                     String::new()
                 } else {
                     record.url.clone()
                 };
-                writes.update(entity, &record.selected, Some(&url));
-                writes.mode_options(entity, &record.modes);
+                commands.trigger(ApplyOptions {
+                    file: event.file,
+                    kind: Kind::Modes,
+                    agent_id: agent.clone(),
+                    preferred: record.selected.clone(),
+                    url,
+                    options: record
+                        .modes
+                        .iter()
+                        .map(|m| (m.id.clone(), m.name.clone(), m.description.clone()))
+                        .collect(),
+                    keep_previous: false,
+                    accept: false,
+                });
             }
         }
         Content::Written => {}
     }
-    writes.commands.entity(event.file).insert(Ready);
+    commands.entity(event.file).insert(Ready);
+}
+
+#[derive(EntityEvent)]
+struct SyncOptions {
+    #[event_target]
+    entry: Entity,
+    file: Entity,
+    options: Vec<(String, String, Option<String>)>,
+    entry_changed: bool,
+    accept: bool,
+}
+
+fn write_options(
+    event: On<ApplyOptions>,
+    roots: Query<(), With<Root>>,
+    files: Query<(&ChildOf, &Kind, &Revision), With<File>>,
+    mut entries: Query<
+        (Entity, &ChildOf, &AgentId, &mut Selection, &mut SourceUrl),
+        With<Preference>,
+    >,
+    mut commands: Commands,
+) {
+    let Ok((parent, candidate, revision)) = files.get(event.file) else {
+        return;
+    };
+    if *candidate != event.kind || !roots.contains(parent.parent()) || revision.next().is_none() {
+        return;
+    }
+    let entity = entries
+        .iter()
+        .find(|(_, parent, agent, ..)| parent.parent() == event.file && agent.0 == event.agent_id)
+        .map(|(entity, ..)| entity)
+        .unwrap_or_else(|| {
+            commands
+                .spawn((
+                    Preference,
+                    AgentId(event.agent_id.clone()),
+                    Selection::default(),
+                    SourceUrl::default(),
+                    Name::new(event.agent_id.clone()),
+                    ChildOf(event.file),
+                ))
+                .remove::<Save>()
+                .id()
+        });
+    let previous = entries
+        .get(entity)
+        .map_or("", |(_, _, _, selected, _)| selected.0.as_str())
+        .to_string();
+    let selected = if event.keep_previous {
+        if event.options.iter().any(|option| option.0 == previous) {
+            previous.as_str()
+        } else if event
+            .options
+            .iter()
+            .any(|option| option.0 == event.preferred)
+        {
+            event.preferred.as_str()
+        } else {
+            event.options.first().map_or("", |option| option.0.as_str())
+        }
+    } else {
+        event.preferred.as_str()
+    };
+    let entry_changed = match entries.get_mut(entity) {
+        Ok((_, _, _, mut current, mut source)) => {
+            let mut updated = false;
+            if current.0 != selected {
+                current.0 = selected.to_string();
+                updated = true;
+            }
+            if source.0 != event.url {
+                source.0.clone_from(&event.url);
+                updated = true;
+            }
+            updated
+        }
+        Err(_) => {
+            commands.entity(entity).insert((
+                Selection(selected.to_string()),
+                SourceUrl(event.url.clone()),
+            ));
+            true
+        }
+    };
+    commands.trigger(SyncOptions {
+        entry: entity,
+        file: event.file,
+        options: event.options.clone(),
+        entry_changed,
+        accept: event.accept,
+    });
+}
+
+fn sync_options(
+    event: On<SyncOptions>,
+    mut files: Query<(&mut File, &mut Revision)>,
+    options: Query<
+        (
+            Entity,
+            &ChildOf,
+            &OptionId,
+            &Name,
+            &Description,
+            &Order,
+            Has<Described>,
+        ),
+        With<Choice>,
+    >,
+    mut commands: Commands,
+) {
+    let entity = event.entry;
+    let mut changed = event.entry_changed;
+    let mut retained = HashSet::new();
+    for (index, (id, name, description)) in event.options.iter().enumerate() {
+        let mut matched = false;
+        for (opt, owner, cid, cname, cdesc, order, described) in &options {
+            if owner.parent() != entity || cid.0 != *id || retained.contains(&opt) {
+                continue;
+            }
+            retained.insert(opt);
+            matched = true;
+            if cname.as_str() != name
+                || cdesc.0 != description.as_deref().unwrap_or("")
+                || order.0 as usize != index
+                || described != description.is_some()
+            {
+                let mut target = commands.entity(opt);
+                target.insert((
+                    Name::new(name.clone()),
+                    Description(description.clone().unwrap_or_default()),
+                    Order(index as u32),
+                ));
+                if description.is_some() {
+                    target.insert(Described);
+                } else {
+                    target.remove::<Described>();
+                }
+                changed = true;
+            }
+            break;
+        }
+        if !matched {
+            let mut target = commands.spawn((
+                Choice,
+                OptionId(id.clone()),
+                Name::new(name.clone()),
+                Description(description.clone().unwrap_or_default()),
+                Order(index as u32),
+                ChildOf(entity),
+            ));
+            if description.is_some() {
+                target.insert(Described);
+            }
+            retained.insert(target.id());
+            changed = true;
+        }
+    }
+    for (opt, owner, ..) in &options {
+        if owner.parent() == entity && !retained.contains(&opt) {
+            commands.entity(opt).despawn();
+            changed = true;
+        }
+    }
+    if event.accept
+        && let Ok((mut state, mut revision)) = files.get_mut(event.file)
+    {
+        state.retry_allowed = true;
+        if changed && let Some(next) = revision.next() {
+            *revision = next;
+        }
+    }
 }

@@ -1,9 +1,9 @@
 use bevy_ecs::prelude::Entity;
 use vmux_api::session::Message;
 
-use super::EventContent;
 use super::index::EventIndex;
 use super::materializer::EventMaterializer;
+use super::types::{ReplacedEventUnit, SameEventUnit};
 
 impl EventMaterializer<'_, '_> {
     pub(super) fn patch(
@@ -13,7 +13,7 @@ impl EventMaterializer<'_, '_> {
         message: &Message,
     ) {
         for (entity, source, target) in bindings {
-            if self.content.protected.get(*entity).is_ok() {
+            if self.protected.get(*entity).is_ok() {
                 continue;
             }
             let covered = match message {
@@ -24,7 +24,7 @@ impl EventMaterializer<'_, '_> {
                 continue;
             }
             self.visibility(*entity, false);
-            let Ok(current) = self.content.existing.get(*entity) else {
+            let Ok(current) = self.existing.get(*entity) else {
                 continue;
             };
             if source.is_some() && target.is_none() {
@@ -41,7 +41,7 @@ impl EventMaterializer<'_, '_> {
                     continue;
                 };
                 let slot = current_blocks.len();
-                if let Ok(mut current) = self.content.existing.get_mut(*entity)
+                if let Ok(mut current) = self.existing.get_mut(*entity)
                     && let Message::Assistant { blocks } = &mut current.0
                 {
                     blocks.push(block.clone());
@@ -60,11 +60,11 @@ impl EventMaterializer<'_, '_> {
                 }
                 continue;
             }
-            if EventContent::same_unit(&current.0, *target, message, *source) {
+            if SameEventUnit::from((&current.0, *target, message, *source)).0 {
                 continue;
             }
-            if let Ok(mut current) = self.content.existing.get_mut(*entity) {
-                EventContent::replace_unit(&mut current.0, *target, message, *source);
+            if let Ok(mut current) = self.existing.get_mut(*entity) {
+                let _ = ReplacedEventUnit::from((&mut current.0, *target, message, *source));
             }
         }
     }
