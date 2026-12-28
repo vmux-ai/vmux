@@ -18,6 +18,8 @@ use crate::{
 
 use super::{CloseRequest, Pane, PaneHierarchy, PaneSize, PaneSplit};
 use crate::host::command::LayoutRequestSet;
+#[cfg(test)]
+use confirm_force_closes as process_force_closes;
 
 pub(super) struct ClosePlugin;
 
@@ -38,7 +40,7 @@ impl Plugin for ClosePlugin {
                 Update,
                 (
                     poll_dialogs.after(NativeDialogSet::Collect),
-                    process_force_closes,
+                    confirm_force_closes,
                     apply_dialog_results,
                 )
                     .chain()
@@ -335,7 +337,7 @@ fn poll_dialogs(
     }
 }
 
-fn process_force_closes(
+fn confirm_force_closes(
     pending: Populated<Entity, (With<ForcePaneClose>, With<Pane>)>,
     mut results: MessageWriter<CloseDialogResult>,
     mut commands: Commands,

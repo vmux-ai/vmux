@@ -18,19 +18,40 @@ pub(super) struct BasePlugin;
 
 impl Plugin for BasePlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
+        app.configure_sets(
             Update,
             (
-                execution_directory,
-                remote,
-                candidate,
-                configuration,
-                verify,
+                ResolutionPhase::Directory,
+                ResolutionPhase::DefaultRef,
+                ResolutionPhase::ConfiguredRef,
             )
                 .chain()
                 .in_set(ActivationStep::Base),
+        )
+        .add_systems(
+            Update,
+            execution_directory.in_set(ResolutionPhase::Directory),
+        )
+        .add_systems(
+            Update,
+            (remote, candidate)
+                .chain()
+                .in_set(ResolutionPhase::DefaultRef),
+        )
+        .add_systems(
+            Update,
+            (configuration, verify)
+                .chain()
+                .in_set(ResolutionPhase::ConfiguredRef),
         );
     }
+}
+
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum ResolutionPhase {
+    Directory,
+    DefaultRef,
+    ConfiguredRef,
 }
 
 fn execution_directory(

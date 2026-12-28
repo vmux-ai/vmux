@@ -97,7 +97,7 @@ fn enqueue(mut reader: PopulatedMessageReader<PageArchiveRequest>, mut commands:
         if let Some(bundle) = PageCaptureIntent::new(request, UnixMillis::now().0, false) {
             let operation = commands
                 .spawn((
-                    vmux_ecs::OperationBundle::try_new("archive.capture-page").unwrap(),
+                    vmux_ecs::OperationBundle::named("archive.capture-page"),
                     vmux_ecs::OperationRetained,
                     bundle,
                 ))

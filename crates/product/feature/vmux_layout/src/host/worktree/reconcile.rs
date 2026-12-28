@@ -21,18 +21,26 @@ impl Plugin for ReconcilePlugin {
     fn build(&self, app: &mut App) {
         app.add_observer(queue_added)
             .add_observer(commit)
+            .configure_sets(Update, (Step::Prepare, Step::Finish, Step::Resume).chain())
             .add_systems(
                 Update,
-                (
-                    ensure_workspaces,
-                    retire,
-                    start,
-                    finish.in_set(ReconcileFinishSet),
-                    resume_page_open,
-                )
-                    .chain(),
-            );
+                (ensure_workspaces, retire, start)
+                    .chain()
+                    .in_set(Step::Prepare),
+            )
+            .add_systems(
+                Update,
+                finish.in_set(Step::Finish).in_set(ReconcileFinishSet),
+            )
+            .add_systems(Update, resume_page_open.in_set(Step::Resume));
     }
+}
+
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum Step {
+    Prepare,
+    Finish,
+    Resume,
 }
 
 #[derive(Component)]
@@ -156,8 +164,7 @@ fn start(
         let operation = commands
             .spawn((
                 Name::new("Restore saved tab checkout"),
-                vmux_ecs::OperationBundle::try_new("tab.checkout.restore")
-                    .expect("fixed restore kind"),
+                vmux_ecs::OperationBundle::named("tab.checkout.restore"),
                 vmux_ecs::OperationTarget::new(entity),
                 vmux_ecs::OperationTargetRevision(revision),
             ))

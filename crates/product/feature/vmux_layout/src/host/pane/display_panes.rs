@@ -34,7 +34,7 @@ impl Plugin for DisplayPanesPlugin {
         .add_message::<crate::SelectRequest>()
         .add_systems(
             Update,
-            (open, select_by_index, handle_keyboard, dismiss_or_expire)
+            (open, select_by_index, select_by_key, dismiss_or_expire)
                 .chain()
                 .in_set(LayoutRequestSet::Handle)
                 .before(crate::PaneSet::Select),
@@ -150,7 +150,7 @@ impl DisplayPanesKey {
     }
 }
 
-fn handle_keyboard(
+fn select_by_key(
     mut keys: PopulatedMessageReader<KeyboardInput>,
     active_tab: ActiveTabParam,
     overlays: Query<(Entity, &DisplayPanesOverlay)>,

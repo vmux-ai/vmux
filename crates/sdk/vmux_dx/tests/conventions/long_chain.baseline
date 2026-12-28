@@ -38,17 +38,6 @@ crates/product/feature/vmux_extension/src/host/broker/outbound.rs|1
 crates/product/feature/vmux_extension/src/install.rs|1
 crates/product/feature/vmux_input/src/pointer.rs|1
 crates/product/feature/vmux_inspector/src/host/service_bridge.rs|1
-crates/product/feature/vmux_layout/src/external_surface/ingress.rs|1
-crates/product/feature/vmux_layout/src/external_surface/sync.rs|1
-crates/product/feature/vmux_layout/src/host/page_context/activation.rs|1
-crates/product/feature/vmux_layout/src/host/page_context/base.rs|1
-crates/product/feature/vmux_layout/src/host/page_context/discover.rs|1
-crates/product/feature/vmux_layout/src/host/page_context/repository.rs|1
-crates/product/feature/vmux_layout/src/host/page_slot.rs|1
-crates/product/feature/vmux_layout/src/host/tab.rs|1
-crates/product/feature/vmux_layout/src/host/worktree/reconcile.rs|1
-crates/product/feature/vmux_layout/src/host/zoom/animate.rs|1
-crates/product/feature/vmux_layout/src/modal/state.rs|1
 crates/product/feature/vmux_remote/src/client/actions/composer.rs|1
 crates/product/feature/vmux_remote/src/host/lifecycle.rs|1
 crates/product/feature/vmux_service/src/host/control/operation.rs|1

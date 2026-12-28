@@ -17,25 +17,46 @@ pub(super) struct ExternalSurfaceIngressPlugin;
 
 impl Plugin for ExternalSurfaceIngressPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
+        app.configure_sets(
             Update,
             (
-                map,
-                ApplyDeferred,
-                (
-                    update_title,
-                    update_app_id,
-                    request_fullscreen,
-                    activate,
-                    unmap,
-                )
-                    .chain(),
-                ApplyDeferred,
+                IngressPhase::Map,
+                IngressPhase::Metadata,
+                IngressPhase::State,
+                IngressPhase::Unmap,
             )
                 .chain()
                 .in_set(ExternalSurfaceSet::Ingress),
+        )
+        .add_systems(
+            Update,
+            (map, ApplyDeferred).chain().in_set(IngressPhase::Map),
+        )
+        .add_systems(
+            Update,
+            (update_title, update_app_id)
+                .chain()
+                .in_set(IngressPhase::Metadata),
+        )
+        .add_systems(
+            Update,
+            (request_fullscreen, activate)
+                .chain()
+                .in_set(IngressPhase::State),
+        )
+        .add_systems(
+            Update,
+            (unmap, ApplyDeferred).chain().in_set(IngressPhase::Unmap),
         );
     }
+}
+
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum IngressPhase {
+    Map,
+    Metadata,
+    State,
+    Unmap,
 }
 
 fn map(

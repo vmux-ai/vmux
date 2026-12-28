@@ -35,6 +35,12 @@ pub(super) enum TabHandleSet {
     Manage,
 }
 
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum ManagePhase {
+    Navigate,
+    Mutate,
+}
+
 #[vmux_store::store(domain = WorkspaceStore, track; Tab, TabCustomName, TabWorkspace, TabWorktree, TabDirDecided)]
 struct TabStore;
 
@@ -66,12 +72,17 @@ impl Plugin for TabPlugin {
                     .after(vmux_ecs::LayoutSet::EffectiveStartup),
             )
             .add_systems(Update, (open, create).chain().in_set(TabHandleSet::Open))
-            .add_systems(
+            .configure_sets(
                 Update,
-                (close, focus, shift, rename, new)
+                (ManagePhase::Navigate, ManagePhase::Mutate)
                     .chain()
                     .in_set(TabHandleSet::Manage),
             )
+            .add_systems(
+                Update,
+                (close, focus, shift).chain().in_set(ManagePhase::Navigate),
+            )
+            .add_systems(Update, (rename, new).chain().in_set(ManagePhase::Mutate))
             .add_systems(PostUpdate, (order, track_last_active))
             .add_systems(Update, dismiss_launcher);
     }

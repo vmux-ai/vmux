@@ -17,19 +17,29 @@ pub(super) struct ZoomAnimatePlugin;
 
 impl Plugin for ZoomAnimatePlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
+        app.configure_sets(
             PostUpdate,
-            (
-                clear_on_pane_removal,
-                restore_on_commit,
-                ApplyDeferred,
-                sync_visibility,
-                animate,
-            )
+            (Step::Prepare, Step::Apply)
                 .chain()
                 .before(LayoutSystems::Layout),
+        )
+        .add_systems(
+            PostUpdate,
+            (clear_on_pane_removal, restore_on_commit, ApplyDeferred)
+                .chain()
+                .in_set(Step::Prepare),
+        )
+        .add_systems(
+            PostUpdate,
+            (sync_visibility, animate).chain().in_set(Step::Apply),
         );
     }
+}
+
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum Step {
+    Prepare,
+    Apply,
 }
 
 fn clear_on_pane_removal(

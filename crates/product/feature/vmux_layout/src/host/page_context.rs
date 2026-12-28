@@ -167,9 +167,7 @@ fn project_activate(
         .insert(CheckoutTargetRevision(revision));
     context.commands.spawn((
         Name::new("Project workspace activation"),
-        OperationBundle::try_new("project.activate")
-            .expect("fixed project activation kind")
-            .running(),
+        OperationBundle::named("project.activate").running(),
         OperationTarget::new(tab_entity),
         OperationTargetRevision(revision),
         Cwd(PathBuf::from(path.trim())),

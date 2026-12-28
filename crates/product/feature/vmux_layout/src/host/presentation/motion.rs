@@ -180,11 +180,12 @@ fn animate_frames(
         if entrance.is_some() {
             commands.entity(pane_entity).remove::<SplitEntrance>();
         }
-        let has_previous = previous.is_some_and(|previous| !NodeRect::from(previous.0).is_empty());
         let start_rect = if suppressed {
             None
-        } else if has_previous {
-            Some(previous.unwrap().0)
+        } else if let Some(previous) =
+            previous.filter(|previous| !NodeRect::from(previous.0).is_empty())
+        {
+            Some(previous.0)
         } else {
             entrance.map(|entrance| MotionContext::entrance_rect(target, entrance))
         };

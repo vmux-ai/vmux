@@ -32,11 +32,8 @@ pub(crate) fn ActiveSessionPanel(session: ActiveSession) -> Element {
     let projects = LayoutUi::current().use_selector(|state| state.projects.clone())();
     let project =
         project.unwrap_or_else(|| ActiveWorkspaceProject::available(projects, boundary.as_ref()));
-    let title = if task
-        .as_ref()
-        .is_some_and(|task| !task.name.trim().is_empty())
-    {
-        task.as_ref().unwrap().name.clone()
+    let title = if let Some(task) = task.as_ref().filter(|task| !task.name.trim().is_empty()) {
+        task.name.clone()
     } else if page.title.trim().is_empty() {
         page.url.clone()
     } else {

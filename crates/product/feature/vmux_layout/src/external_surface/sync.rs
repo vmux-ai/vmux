@@ -16,11 +16,18 @@ pub(super) struct ExternalSurfaceSyncPlugin;
 
 impl Plugin for ExternalSurfaceSyncPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
+        app.configure_sets(
             Update,
-            (focus, zoom, close_pane, detect_removed_pane, ApplyDeferred)
+            (ApplyPhase::State, ApplyPhase::Close)
                 .chain()
                 .in_set(ExternalSurfaceSet::Apply),
+        )
+        .add_systems(Update, (focus, zoom).chain().in_set(ApplyPhase::State))
+        .add_systems(
+            Update,
+            (close_pane, detect_removed_pane, ApplyDeferred)
+                .chain()
+                .in_set(ApplyPhase::Close),
         )
         .add_systems(Update, emit_configure.in_set(ExternalSurfaceSet::Configure));
         #[cfg(feature = "geometry")]
@@ -31,6 +38,12 @@ impl Plugin for ExternalSurfaceSyncPlugin {
                 .in_set(ExternalSurfaceSet::Geometry),
         );
     }
+}
+
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum ApplyPhase {
+    State,
+    Close,
 }
 
 fn focus(

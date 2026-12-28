@@ -57,17 +57,26 @@ impl Plugin for PageSlotPlugin {
                 .chain()
                 .in_set(SlotStep::Reconcile),
         )
-        .add_systems(
+        .configure_sets(
             PostUpdate,
             (
-                refresh_pending,
-                collect,
-                apply,
-                expire,
-                schedule_deadline_wake,
+                AdvancePhase::Metadata,
+                AdvancePhase::Acknowledge,
+                AdvancePhase::Timeout,
             )
                 .chain()
                 .in_set(SlotStep::Advance),
+        )
+        .add_systems(PostUpdate, refresh_pending.in_set(AdvancePhase::Metadata))
+        .add_systems(
+            PostUpdate,
+            (collect, apply).chain().in_set(AdvancePhase::Acknowledge),
+        )
+        .add_systems(
+            PostUpdate,
+            (expire, schedule_deadline_wake)
+                .chain()
+                .in_set(AdvancePhase::Timeout),
         )
         .add_systems(Last, flush_wake);
     }
@@ -81,6 +90,13 @@ pub(super) enum SlotStep {
     Reconcile,
     Prepare,
     Advance,
+}
+
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum AdvancePhase {
+    Metadata,
+    Acknowledge,
+    Timeout,
 }
 
 #[derive(Resource, Default)]

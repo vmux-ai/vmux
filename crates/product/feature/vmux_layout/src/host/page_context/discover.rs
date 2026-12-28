@@ -22,20 +22,31 @@ pub(super) struct DiscoverPlugin;
 
 impl Plugin for DiscoverPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
+        app.configure_sets(
             Update,
-            (
-                retire,
-                canonical_project,
-                validate_project,
-                choose_checkout,
-                canonical_checkout,
-                checkout_info,
-            )
+            (ProbePhase::Project, ProbePhase::Checkout)
                 .chain()
                 .in_set(ActivationStep::Discover),
+        )
+        .add_systems(
+            Update,
+            (retire, canonical_project, validate_project)
+                .chain()
+                .in_set(ProbePhase::Project),
+        )
+        .add_systems(
+            Update,
+            (choose_checkout, canonical_checkout, checkout_info)
+                .chain()
+                .in_set(ProbePhase::Checkout),
         );
     }
+}
+
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum ProbePhase {
+    Project,
+    Checkout,
 }
 
 fn retire(
@@ -228,7 +239,7 @@ fn choose_checkout(
         let checkout = commands
             .spawn((
                 Name::new("Project branch acquisition"),
-                OperationBundle::try_new("project.checkout").expect("fixed project checkout kind"),
+                OperationBundle::named("project.checkout"),
                 OperationTarget::new(target.entity()),
                 OperationTargetRevision(revision.0),
             ))
