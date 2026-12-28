@@ -115,6 +115,7 @@ mod query;
 #[cfg(feature = "host")]
 mod query_plugin;
 mod registry;
+mod requests;
 #[cfg(feature = "host")]
 mod runtime;
 pub mod state;
