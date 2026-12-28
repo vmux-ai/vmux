@@ -4,14 +4,8 @@ use std::path::Path;
 
 use syn::{File, Item, UseTree, Visibility};
 
-use super::ratchet_baseline::{
-    assert_counts_baseline_shrink_only, evaluate_count_ratchet, evaluate_set_ratchet,
-    read_counts_baseline, relative_path, sdk_crate_dirs,
-};
+use super::ratchet_baseline::{evaluate_set_ratchet, relative_path, sdk_crate_dirs};
 use super::{Workspace, cfg_test, test_source, walk};
-
-const WILDCARD_BASELINE_REL: &str =
-    "crates/sdk/vmux_dx/tests/conventions/sdk_wildcard_reexports.baseline";
 
 const ALLOWED_PUB_INTERNAL_MODULES: &[&str] = &[
     "crates/sdk/vmux_dx/src/lib.rs|platform",
@@ -67,8 +61,7 @@ fn sdk_no_unreachable_pub_plugins() {
 #[test]
 fn sdk_no_wildcard_root_reexports() {
     let root = Workspace::current().0;
-    let baseline = read_counts_baseline(&root.join(WILDCARD_BASELINE_REL));
-    let mut current = BTreeMap::new();
+    let mut violations = Vec::new();
     for (name, dir) in sdk_crate_dirs(&root) {
         let lib_path = dir.join("src/lib.rs");
         let Ok(source) = fs::read_to_string(&lib_path) else {
@@ -79,21 +72,16 @@ fn sdk_no_wildcard_root_reexports() {
         };
         let count = count_wildcard_pub_uses(&file.items);
         if count > 0 {
-            current.insert(name, count);
+            violations.push(format!(
+                "crates/sdk/{name}/src/lib.rs: {count} wildcard `pub use ...::*` re-export(s)"
+            ));
         }
     }
-    let violations = evaluate_count_ratchet(&current, &baseline, WILDCARD_BASELINE_REL);
     assert!(
         violations.is_empty(),
-        "SDK crate roots must not add `pub use ...::*;` wildcard re-exports above {WILDCARD_BASELINE_REL}:\n{}",
+        "SDK crate roots must not contain `pub use ...::*;` wildcard re-exports:\n{}",
         violations.join("\n")
     );
-}
-
-#[test]
-fn sdk_wildcard_reexports_baseline_is_sorted_and_shrink_only() {
-    let root = Workspace::current().0;
-    assert_counts_baseline_shrink_only(&root, WILDCARD_BASELINE_REL);
 }
 
 fn collect_pub_internal_mods(rel: &str, items: &[Item], out: &mut BTreeSet<String>) {

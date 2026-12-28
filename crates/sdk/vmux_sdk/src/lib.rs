@@ -145,7 +145,10 @@ pub mod task {
         CancelBlockingGroup, CancelToken, CancellationGroup, JobCapture, JobSet, JobWake,
         JobsPlugin, Lane, SpawnError, blocking, process,
     };
-    pub use vmux_task::*;
+    pub use vmux_task::{
+        AsyncTask, IoTask, IoTaskPlugin, IoTaskSet, TaskApply, TaskError, TaskFailure, TaskOutcome,
+        TaskPlugin, TaskSet, TaskState, TaskToken, TaskWake, TaskWaker,
+    };
 }
 
 pub mod bevy {
