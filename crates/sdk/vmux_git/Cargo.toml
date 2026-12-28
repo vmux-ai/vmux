@@ -39,7 +39,7 @@ ui = [
 ]
 tui = [
     "ui",
-    "dep:vmux_tui_dom",
+    "vmux_ui/tui",
 ]
 
 [lib]
@@ -68,7 +68,6 @@ vmux_page = { version = "=0.0.35", path = "../vmux_page", optional = true }
 vmux_path = { version = "=0.0.35", path = "../vmux_path" }
 vmux_query = { version = "=0.0.35", path = "../vmux_query", optional = true }
 vmux_syntax = { version = "=0.0.35", path = "../vmux_syntax", optional = true }
-vmux_tui_dom = { version = "=0.0.35", path = "../vmux_tui_dom", optional = true }
 vmux_ui = { version = "=0.0.35", path = "../vmux_ui", default-features = false, features = ["dioxus"], optional = true }
 vmux_window = { version = "=0.0.35", path = "../vmux_window", features = ["dialog"], optional = true }
 

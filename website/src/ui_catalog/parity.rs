@@ -218,7 +218,7 @@ pub(super) fn ParityAdvancedSections() -> Element {
         ComboboxItem::new("bevy", "Bevy ECS").with_secondary("Pure-data state"),
         ComboboxItem::new("dioxus", "Dioxus").with_secondary("Desktop, Web, Mobile"),
         ComboboxItem::new("tailwind", "Tailwind v4").with_secondary("OKLCH tokens"),
-        ComboboxItem::new("tui", "vmux_tui_dom").with_secondary("Terminal renderer"),
+        ComboboxItem::new("tui", "vmux_ui::tui").with_secondary("Terminal renderer"),
     ];
 
     rsx! {

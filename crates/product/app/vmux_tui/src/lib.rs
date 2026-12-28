@@ -1,5 +1,5 @@
 pub use storage::theme::ThemeStore;
-pub use vmux_tui_dom::theme::{BarPosition, Palette, Rgb, Theme, ThemePreset};
+pub use vmux_ui::tui::theme::{BarPosition, Palette, Rgb, Theme, ThemePreset};
 
 #[cfg(feature = "runtime")]
 pub use cli::TuiPlugin;
@@ -30,10 +30,10 @@ pub(crate) mod theme {
     #[cfg(feature = "framework")]
     pub use crate::storage::theme::ThemeStore;
     #[cfg(feature = "runtime")]
-    pub use vmux_tui_dom::theme::BarPosition;
+    pub use vmux_ui::tui::theme::BarPosition;
     #[cfg(any(feature = "framework", test))]
-    pub use vmux_tui_dom::theme::ThemePreset;
-    pub use vmux_tui_dom::theme::{Palette, Rgb, Theme};
+    pub use vmux_ui::tui::theme::ThemePreset;
+    pub use vmux_ui::tui::theme::{Palette, Rgb, Theme};
 }
 
 #[cfg(feature = "framework")]
@@ -49,7 +49,7 @@ pub mod prelude {
         BoxDrawingMode, DegradedFrame, TerminalColorProfile, TtyEnvironment, TtySessionMode,
         TtySessionPlugin, TtySessionProfile,
     };
-    pub use vmux_tui_dom::theme::{BarPosition, Palette, Rgb, Theme, ThemePreset};
+    pub use vmux_ui::tui::theme::{BarPosition, Palette, Rgb, Theme, ThemePreset};
 }
 
 #[cfg(feature = "runtime")]

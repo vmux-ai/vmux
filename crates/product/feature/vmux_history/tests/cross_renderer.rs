@@ -18,13 +18,13 @@ use vmux_history::event::{
 };
 use vmux_history::state::HistoryUiState;
 use vmux_history::ui::Page;
-use vmux_tui_dom::prelude::*;
-use vmux_tui_dom::{CellGrid, EncodedAnsiFrame, GridLayout, Palette, TuiSession, TuiTerminalInput};
 use vmux_ui::hooks::UiStateSnapshots;
 use vmux_ui::i18n::{Locale, translate};
 use vmux_ui::page::{PageMountConfig, UiPagePlugin};
 use vmux_ui::surface::Renderer;
 use vmux_ui::transport::{BytesListener, HostBinding, PageHost};
+use vmux_ui::tui::prelude::*;
+use vmux_ui::tui::{CellGrid, EncodedAnsiFrame, GridLayout, Palette, TuiSession, TuiTerminalInput};
 
 fn sample_history_state(clear_confirm_open: bool) -> HistoryUiState {
     let now = 30 * 86_400_000 + 3_600_000;

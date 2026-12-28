@@ -395,7 +395,6 @@ done
             ("sdk", "vmux_task"),
             ("sdk", "vmux_time"),
             ("sdk", "vmux_macro"),
-            ("sdk", "vmux_tui_dom"),
         ] {
             let path = self.root.join("crates").join(group).join(name);
             std::fs::create_dir_all(path.join("src")).unwrap();

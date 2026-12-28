@@ -7,8 +7,8 @@ use bevy_ecs::prelude::{
 use dioxus::prelude::*;
 use vmux_ecs::{OperationBundle, UiEvent, UiPlugin, UiStateWriter};
 use vmux_job::{BlockingTaskFailed, JobSet};
-use vmux_tui_dom::prelude::*;
 use vmux_ui::hooks::{send, use_theme, use_ui_state};
+use vmux_ui::tui::prelude::*;
 
 use super::containers_jobs::{
     ContainersJobsPlugin, DockerListOutcome, DockerLogsOutcome, PendingDockerList,

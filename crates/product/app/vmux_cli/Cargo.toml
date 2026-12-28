@@ -64,7 +64,6 @@ vmux_profile = { version = "=0.0.35", path = "../../../sdk/vmux_profile", option
 vmux_tool = { version = "=0.0.35", path = "../../../sdk/vmux_tool", optional = true }
 vmux_transport = { version = "=0.0.35", path = "../../../sdk/vmux_transport", optional = true }
 vmux_tui = { version = "=0.0.35", path = "../vmux_tui", features = ["runtime"], optional = true }
-vmux_tui_dom = { version = "=0.0.35", path = "../../../sdk/vmux_tui_dom", default-features = false, features = ["theme"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = { version = "0.2", optional = true }

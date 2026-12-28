@@ -16,7 +16,7 @@ desktop = ["window-native", "ui", "menu-native", "query", "store", "clipboard", 
 mobile = ["ecs", "page-host", "ui", "vmux_page/mobile"]
 mobile-native = ["mobile", "vmux_page/mobile-native"]
 web = ["http-server", "runner", "ui", "dep:bevy_ecs", "dep:dioxus", "dep:dioxus-ssr", "dep:serde"]
-tui = ["ecs", "runner", "dep:vmux_tui_dom"]
+tui = ["ecs", "runner", "dep:vmux_ui", "vmux_ui/tui"]
 server = ["http-server", "quic-server", "runner", "store", "jobs"]
 ecs = ["dep:vmux_ecs", "dep:vmux_time", "dep:vmux_channel", "dep:vmux_task"]
 contracts = ["ecs", "dep:rkyv", "dep:serde", "dep:vmux_api", "vmux_ecs/contracts"]
@@ -136,7 +136,6 @@ vmux_test = { version = "=0.0.35", path = "../vmux_test", optional = true }
 vmux_time = { version = "=0.0.35", path = "../vmux_time", optional = true }
 vmux_transport = { version = "=0.0.35", path = "../vmux_transport", default-features = false, optional = true }
 vmux_tray = { version = "=0.0.35", path = "../vmux_tray", optional = true }
-vmux_tui_dom = { version = "=0.0.35", path = "../vmux_tui_dom", optional = true }
 vmux_ui = { version = "=0.0.35", path = "../vmux_ui", default-features = false, optional = true }
 vmux_update = { version = "=0.0.35", path = "../vmux_update", optional = true }
 vmux_window = { version = "=0.0.35", path = "../vmux_window", optional = true }

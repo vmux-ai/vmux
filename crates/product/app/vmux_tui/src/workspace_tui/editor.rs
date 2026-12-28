@@ -6,8 +6,9 @@ use bevy_app::prelude::{App, AppExit, Plugin, Update};
 use bevy_ecs::prelude::{Commands, Component, Entity, MessageWriter, On, Query};
 use dioxus::prelude::*;
 use vmux_ecs::{UiEvent, UiPlugin, UiStateWriter};
-use vmux_tui_dom::prelude::*;
 use vmux_ui::hooks::{send, use_theme, use_ui_state};
+use vmux_ui::tui::Palette;
+use vmux_ui::tui::prelude::*;
 
 use super::ListWorkspaceFiles;
 
@@ -210,7 +211,7 @@ impl EditorFileLoader<'_> {
 struct EditorSyntaxLine<'a>(&'a str);
 
 impl EditorSyntaxLine<'_> {
-    fn tokens(self, palette: vmux_tui_dom::theme::Palette) -> Vec<(String, Color, bool)> {
+    fn tokens(self, palette: Palette) -> Vec<(String, Color, bool)> {
         let trimmed = self.0.trim_start();
         if trimmed.starts_with("#[") {
             return vec![(self.0.to_string(), Color::from(palette.gold), false)];

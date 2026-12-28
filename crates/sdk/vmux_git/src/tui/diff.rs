@@ -1,8 +1,8 @@
 #![allow(non_snake_case)]
 
 use dioxus::prelude::*;
-use vmux_tui_dom::prelude::*;
 use vmux_ui::hooks::send;
+use vmux_ui::tui::prelude::*;
 
 use crate::event::{DiffKind, DiffLine, GitDiffNextRequest, GitHunkRequest};
 use crate::state::GitPanel;

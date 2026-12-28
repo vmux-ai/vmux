@@ -398,7 +398,6 @@ crates/sdk/vmux_lsp/src/lib.rs|Lookup
 crates/sdk/vmux_lsp/src/tool_runtime.rs|Context
 crates/sdk/vmux_mcp/src/request.rs|RequestRouter
 crates/sdk/vmux_menu/src/native.rs|BarMenuTree
-crates/sdk/vmux_menu/src/native.rs|ContextMenuTree
 crates/sdk/vmux_page/src/host/components.rs|TargetWindows
 crates/sdk/vmux_page/src/host/native.rs|NativePages
 crates/sdk/vmux_process/src/plugin/poll.rs|ProcessPoll
@@ -417,9 +416,9 @@ crates/sdk/vmux_tool/src/cli_bridge.rs|CliResponder
 crates/sdk/vmux_tool/src/execution.rs|ToolExecutor
 crates/sdk/vmux_tool/src/package.rs|PackageCompletion
 crates/sdk/vmux_tool/src/tool_inventory.rs|ImportWitness
-crates/sdk/vmux_tui_dom/src/focus.rs|FocusGraph
-crates/sdk/vmux_tui_dom/src/focus.rs|RingAccess
-crates/sdk/vmux_tui_dom/src/render.rs|DomEntitySync
-crates/sdk/vmux_tui_dom/src/render/paint.rs|TuiPainter
+crates/sdk/vmux_ui/src/tui/focus.rs|FocusGraph
+crates/sdk/vmux_ui/src/tui/focus.rs|RingAccess
+crates/sdk/vmux_ui/src/tui/render.rs|DomEntitySync
+crates/sdk/vmux_ui/src/tui/render/paint.rs|TuiPainter
 crates/sdk/vmux_window/src/update/schedule.rs|UpdateSchedule
 crates/sdk/vmux_worktree/src/checkout.rs|Effects

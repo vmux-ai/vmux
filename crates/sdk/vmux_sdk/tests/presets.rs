@@ -311,7 +311,7 @@ fn tui_preset_composes_ecs_runner_and_tui_dom() {
     app.update();
 
     assert!(app.is_plugin_added::<HeadlessRunnerPlugin>());
-    let _ = std::any::type_name::<vmux_sdk::tui_dom::TuiPlugin>();
+    let _ = std::any::type_name::<vmux_sdk::tui::TuiPlugin>();
 }
 
 #[cfg(feature = "mobile")]

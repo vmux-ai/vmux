@@ -4,7 +4,7 @@ use std::mem::MaybeUninit;
 use std::os::unix::fs::OpenOptionsExt;
 use std::os::unix::io::AsRawFd;
 
-use vmux_tui_dom::theme::{Rgb, Theme};
+use vmux_tui::{Rgb, Theme};
 
 use super::{InteractiveSelection, NonblockingReadFlags};
 

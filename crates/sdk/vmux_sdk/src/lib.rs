@@ -109,12 +109,12 @@ pub use vmux_transport as transport;
 pub use vmux_transport::quic::server as quic;
 #[cfg(feature = "tray")]
 pub use vmux_tray as tray;
-#[cfg(feature = "tui")]
-pub use vmux_tui_dom as tui_dom;
 #[cfg(feature = "ui")]
 pub use vmux_ui as ui;
 #[cfg(feature = "nav")]
 pub use vmux_ui::nav;
+#[cfg(feature = "tui")]
+pub use vmux_ui::tui;
 #[cfg(feature = "update")]
 pub use vmux_update as update;
 #[cfg(feature = "window")]

@@ -250,6 +250,22 @@ const ABSORBED_CRATE_RELOCATIONS: &[(&str, &str)] = &[
         "crates/sdk/vmux_dx/src/typegen.rs",
         "crates/sdk/vmux_typegen/src/lib.rs",
     ),
+    (
+        "crates/sdk/vmux_ui/src/ffi/",
+        "crates/sdk/vmux_tui_dom/src/platform/",
+    ),
+    (
+        "crates/sdk/vmux_ui/src/ffi.rs",
+        "crates/sdk/vmux_tui_dom/src/platform.rs",
+    ),
+    (
+        "crates/sdk/vmux_ui/src/tui/",
+        "crates/sdk/vmux_tui_dom/src/",
+    ),
+    (
+        "crates/sdk/vmux_ui/src/tui.rs",
+        "crates/sdk/vmux_tui_dom/src/lib.rs",
+    ),
 ];
 
 fn lookup_base_count_with_promotion(

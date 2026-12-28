@@ -6,8 +6,8 @@ use bevy_app::prelude::{App, AppExit, Plugin, Update};
 use bevy_ecs::prelude::{Commands, Component, Entity, MessageWriter, On, Query};
 use dioxus::prelude::*;
 use vmux_ecs::{UiEvent, UiPlugin, UiStateWriter};
-use vmux_tui_dom::prelude::*;
 use vmux_ui::hooks::{send, use_theme, use_ui_state};
+use vmux_ui::tui::prelude::*;
 
 use super::ListWorkspaceFiles;
 

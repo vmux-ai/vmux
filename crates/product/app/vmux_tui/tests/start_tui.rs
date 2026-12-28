@@ -15,9 +15,9 @@ use vmux_transport::{ServiceConnected, ServiceInbound, ServiceRequest};
 use vmux_tui::start_tui::{
     Page, START_PAGE_URL, START_PERMISSIONS, StartInitRequest, StartTuiPlugin,
 };
-use vmux_tui_dom::{
-    CellGrid, TuiAnimationActive, TuiKeyCode, TuiKeyEvent, TuiKeyModifiers, TuiPage, TuiPlugin,
-    TuiSession, TuiTerminalInput,
+use vmux_ui::tui::{
+    CellGrid, GridLayout, TuiAnimationActive, TuiKeyCode, TuiKeyEvent, TuiKeyModifiers, TuiPage,
+    TuiPlugin, TuiSession, TuiTerminalInput,
 };
 
 #[derive(Resource, Default)]
@@ -65,7 +65,7 @@ fn frame_text(app: &mut App) -> String {
     let world = app.world_mut();
     let mut query = world.query_filtered::<&CellGrid, With<TuiSession>>();
     let grid = query.iter(world).next().expect("CellGrid missing");
-    vmux_tui_dom::GridLayout::for_grid(grid).plain_text(grid)
+    GridLayout::for_grid(grid).plain_text(grid)
 }
 
 fn type_text(app: &mut App, text: &str) {

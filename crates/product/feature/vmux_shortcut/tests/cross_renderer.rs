@@ -21,13 +21,13 @@ use vmux_shortcut::{
     ShortcutProbePressRequest, ShortcutProbeStatus, ShortcutRebindTargetRequest, ShortcutStroke,
     ShortcutUiState,
 };
-use vmux_tui_dom::prelude::*;
-use vmux_tui_dom::{CellGrid, EncodedAnsiFrame, GridLayout, Palette, TuiSession, TuiTerminalInput};
 use vmux_ui::hooks::UiStateSnapshots;
 use vmux_ui::i18n::{Locale, translate};
 use vmux_ui::page::{PageComponent, PageMount, PageMountConfig, PageMountTarget};
 use vmux_ui::surface::Renderer;
 use vmux_ui::transport::{BytesListener, HostBinding, PageHost};
+use vmux_ui::tui::prelude::*;
+use vmux_ui::tui::{CellGrid, EncodedAnsiFrame, GridLayout, Palette, TuiSession, TuiTerminalInput};
 
 fn sample_shortcut_state() -> ShortcutUiState {
     ShortcutUiState {

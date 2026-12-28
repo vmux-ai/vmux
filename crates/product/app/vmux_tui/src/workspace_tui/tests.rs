@@ -1,7 +1,7 @@
 use bevy_app::App;
 use bevy_ecs::prelude::With;
 use vmux_ecs::UiReceiveRaw;
-use vmux_tui_dom::{
+use vmux_ui::tui::{
     CellGrid, GridLayout, TuiKeyCode, TuiKeyEvent, TuiKeyModifiers, TuiPlugin, TuiSession,
     TuiTerminalInput,
 };

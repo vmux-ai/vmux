@@ -7,11 +7,19 @@ use clap::error::ErrorKind;
 use clap::{Arg, ArgAction, ArgMatches, Command};
 use vmux_ecs::cli::CliInvocation;
 use vmux_feature::cli::{CliArgumentManifest, CliCommandManifest};
-#[cfg(not(feature = "runtime"))]
-use vmux_tui_dom::theme::ThemePreset;
-use vmux_tui_dom::theme::{Rgb, Theme};
+#[cfg(feature = "runtime")]
+use vmux_tui::{Rgb, Theme};
 
 use super::catalog::CliCatalog;
+
+#[cfg(not(feature = "runtime"))]
+const DEFAULT_HELP_PALETTE: [(u8, u8, u8); 5] = [
+    (210, 168, 255),
+    (88, 166, 255),
+    (86, 212, 221),
+    (86, 211, 100),
+    (255, 123, 114),
+];
 
 pub(super) enum CliParseError {
     Clap(clap::Error),
@@ -117,19 +125,22 @@ impl CliParser {
 
     fn help_styles() -> Styles {
         #[cfg(feature = "runtime")]
-        let preset = vmux_tui::ThemeStore::load();
+        let palette = {
+            let p = Theme::new(vmux_tui::ThemeStore::load(), false).palette();
+            [p.accent, p.primary, p.cyan, p.green, p.red].map(|c: Rgb| (c.0, c.1, c.2))
+        };
         #[cfg(not(feature = "runtime"))]
-        let preset = ThemePreset::default();
-        let palette = Theme::new(preset, false).palette();
-        let rgb = |color: Rgb| Color::Rgb(RgbColor(color.0, color.1, color.2));
+        let palette = DEFAULT_HELP_PALETTE;
+        let [accent, primary, cyan, green, red] =
+            palette.map(|(r, g, b)| Color::Rgb(RgbColor(r, g, b)));
         Styles::styled()
-            .header(Style::new().bold().fg_color(Some(rgb(palette.accent))))
-            .usage(Style::new().bold().fg_color(Some(rgb(palette.accent))))
-            .literal(Style::new().bold().fg_color(Some(rgb(palette.primary))))
-            .placeholder(Style::new().fg_color(Some(rgb(palette.cyan))))
-            .valid(Style::new().fg_color(Some(rgb(palette.green))))
-            .invalid(Style::new().bold().fg_color(Some(rgb(palette.red))))
-            .error(Style::new().bold().fg_color(Some(rgb(palette.red))))
+            .header(Style::new().bold().fg_color(Some(accent)))
+            .usage(Style::new().bold().fg_color(Some(accent)))
+            .literal(Style::new().bold().fg_color(Some(primary)))
+            .placeholder(Style::new().fg_color(Some(cyan)))
+            .valid(Style::new().fg_color(Some(green)))
+            .invalid(Style::new().bold().fg_color(Some(red)))
+            .error(Style::new().bold().fg_color(Some(red)))
     }
 }
 

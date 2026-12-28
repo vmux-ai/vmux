@@ -9,6 +9,8 @@ For most external applications, depend on the [`vmux_sdk`](https://crates.io/cra
 
 - `default-features = false`: pure Bevy ECS headless widget (`vmux_ui::widgets`) and navigation (`vmux_ui::nav`) state machines with zero Dioxus dependencies.
 - `dioxus` (default): Dioxus UI component kit, theme tokens, Fluent i18n, and state hooks.
+- `tui-theme`: terminal theme palettes, colors, and ANSI/frame formatting helpers (`vmux_ui::tui::theme`) with zero Dioxus dependencies.
+- `tui`: declarative Dioxus text-grid renderer and ECS terminal surface host (`vmux_ui::tui`).
 - `product`: product-specific extensions on top of `dioxus`.
 
 ## Documentation

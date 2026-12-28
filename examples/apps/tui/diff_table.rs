@@ -4,8 +4,8 @@ use bevy_app::App;
 use bevy_ecs::prelude::With;
 use dioxus::prelude::*;
 use vmux_ecs::{PagePresented, UiSurface};
-use vmux_tui_dom::prelude::*;
-use vmux_tui_dom::{CellGrid, CellGridSvg, GridLayout, TerminalOptions, ThemePreset, TuiSession};
+use vmux_sdk::tui::prelude::*;
+use vmux_sdk::tui::{CellGrid, CellGridSvg, GridLayout, TerminalOptions, ThemePreset, TuiSession};
 
 fn main() {
     let headless = std::env::var_os("VMUX_EXAMPLE_HEADLESS").is_some();

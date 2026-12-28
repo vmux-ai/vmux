@@ -11,7 +11,7 @@ use syn::{Attribute, Expr, ExprLit, File, ItemStruct, Lit, Macro, Meta, Token};
 use super::ratchet_baseline::{evaluate_set_ratchet, relative_path, sdk_crate_dirs};
 use super::{Workspace, walk};
 
-const ALLOWED_THREE_WORD_CRATES: &[&str] = &["vmux_tui_dom"];
+const ALLOWED_THREE_WORD_CRATES: &[&str] = &[];
 
 #[test]
 fn sdk_no_desktop_feature_or_plugin() {

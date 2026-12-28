@@ -99,7 +99,6 @@ crates/sdk/vmux_shell/src/lib.rs|dispatch_deep_links
 crates/sdk/vmux_shell/src/lib.rs|dispatch_open_external
 crates/sdk/vmux_shell/src/lib.rs|dispatch_reveal_path
 crates/sdk/vmux_shell/src/lib.rs|dispatch_trash_path
-crates/sdk/vmux_tui_dom/src/terminal_plugin.rs|handle_interrupt
 crates/sdk/vmux_window/src/dialog.rs|dispatch_files
 crates/sdk/vmux_window/src/dialog.rs|dispatch_folders
 crates/sdk/vmux_window/src/dialog.rs|dispatch_messages
