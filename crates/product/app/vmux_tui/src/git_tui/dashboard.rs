@@ -25,7 +25,7 @@ pub(super) fn GitDashboard(on_open_commit: EventHandler<()>) -> Element {
 
     rsx! {
         View {
-            direction: FlexDirection::Column,
+            direction: Direction::Column,
             width: Val::Percent(100.0),
             height: Val::Percent(100.0),
             bg: Color::from(p.bg),
@@ -33,11 +33,11 @@ pub(super) fn GitDashboard(on_open_commit: EventHandler<()>) -> Element {
             GitHeader { on_open_commit }
             Rule { fg: rule_fg }
             View {
-                direction: FlexDirection::Row,
+                direction: Direction::Row,
                 width: Val::Percent(100.0),
                 flex_grow: 1.0,
                 View {
-                    direction: FlexDirection::Column,
+                    direction: Direction::Column,
                     width: Val::Px(f32::from(sidebar_cols())),
                     min_width: Val::Px(16.0),
                     height: Val::Percent(100.0),
@@ -104,7 +104,7 @@ fn GitHeader(on_open_commit: EventHandler<()>) -> Element {
 
     rsx! {
         View {
-            direction: FlexDirection::Row,
+            direction: Direction::Row,
             width: Val::Percent(100.0),
             height: Val::Px(1.0),
             column_gap: 1,
@@ -190,7 +190,7 @@ fn GitFooter() -> Element {
     let label_fg = Color::from(p.muted);
     rsx! {
         View {
-            direction: FlexDirection::Row,
+            direction: Direction::Row,
             width: Val::Percent(100.0),
             height: Val::Px(1.0),
             column_gap: 2,

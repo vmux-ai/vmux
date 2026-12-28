@@ -298,7 +298,7 @@ fn drain(
         ),
         (With<PendingRemoval>, Without<Released>),
     >,
-    captured: Query<&OperationTarget, With<vmux_job::JobCapture>>,
+    captured: Query<&OperationTarget, With<vmux_job::Capture>>,
     links: Query<(Entity, &UnlinkFor)>,
     mut commands: Commands,
 ) {

@@ -4,7 +4,7 @@ use bevy_app::{App, Plugin, PreStartup};
 use bevy_ecs::prelude::{Commands, Query, *};
 use bevy_ecs::schedule::ScheduleLabel;
 
-use crate::{NativeRelocation, Product, ProfileEnvironment, ProfilePaths};
+use crate::{Environment, NativeRelocation, Paths, Product};
 
 use prune::{PruneNode, PrunePlugin, PruneSettled, PruneWaitingChildren};
 use relocation::{
@@ -101,11 +101,11 @@ fn seed_default(existing: Query<Entity, With<MigrationSpec>>, mut commands: Comm
     if !existing.is_empty() {
         return;
     }
-    let paths = ProfilePaths::current();
+    let paths = Paths::current();
     let home = vmux_path::UserHome::current()
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from("/"));
-    let env = ProfileEnvironment::current();
+    let env = Environment::current();
     commands.spawn((
         Name::new("Profile migration"),
         MigrationSpec {

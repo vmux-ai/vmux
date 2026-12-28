@@ -6,7 +6,7 @@ use vmux_ecs::{EntityTarget, OperationBundle, OperationRetained, OperationState}
 use vmux_job::BlockingTaskFailed;
 use vmux_os::installer::package_path::PackageName;
 use vmux_os::installer::store::Receipt;
-use vmux_profile::{ActiveProfileQuery, ProfilePaths};
+use vmux_profile::{ActiveProfileQuery, Paths};
 use vmux_tool::ToolProviderId;
 use vmux_tool::io::{ReadDirectory, ReadDirectoryOutcome, ReadFile, ReadFileOutcome};
 use vmux_tool::observation::{
@@ -82,7 +82,7 @@ fn observe(
         .single()
         .ok()
         .map(|current| current.directories.0.agents())
-        .unwrap_or_else(|| ProfilePaths::current().agents())
+        .unwrap_or_else(|| Paths::current().agents())
         .join("packages");
     let mut observation = commands.entity(request.observation);
     observation.insert((Accepted, Listing, ReadDirectory { path, limit: 4096 }));

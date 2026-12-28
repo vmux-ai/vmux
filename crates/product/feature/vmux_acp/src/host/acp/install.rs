@@ -52,7 +52,7 @@ struct InstallContext<'w, 's> {
 }
 
 impl InstallContext<'_, '_> {
-    fn current(&self) -> Option<(Entity, &vmux_profile::ProfilePaths, Entity, &Catalog)> {
+    fn current(&self) -> Option<(Entity, &vmux_profile::Paths, Entity, &Catalog)> {
         let current = self.profiles.single().ok()?;
         let profile = current.entity;
         let paths = &current.directories.0;

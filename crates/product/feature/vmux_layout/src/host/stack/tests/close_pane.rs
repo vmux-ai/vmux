@@ -466,7 +466,7 @@ fn collapsing_nested_split_on_last_stack_close_preserves_pane_size_flex_grow() {
             crate::pane::PaneSize { flex_grow: 2.5 },
             vmux_flex::Node {
                 flex_grow: 2.5,
-                flex_direction: vmux_flex::FlexDirection::Column,
+                flex_direction: vmux_flex::Direction::Column,
                 ..Default::default()
             },
             ChildOf(root),

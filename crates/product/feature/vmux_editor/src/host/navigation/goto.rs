@@ -176,9 +176,7 @@ fn knowledge_link_open(
 ) {
     let entity = trigger.event().page;
     let request = &trigger.event().payload;
-    let root = vmux_profile::ProfilePaths::current()
-        .config()
-        .join("knowledge");
+    let root = vmux_profile::Paths::current().config().join("knowledge");
     let requested = PathBuf::from(&request.path);
     if request.create {
         commands.trigger(vmux_contract::knowledge::CreateKnowledgeNoteRequest {

@@ -4,7 +4,7 @@ use bevy_ecs::prelude::Name;
 use vmux_contract::event::InstallPhase;
 use vmux_contract::session::{AgentId, RunState, Session, SessionId};
 use vmux_ecs::Cwd;
-use vmux_profile::{ActiveProfile, Profile, ProfileDirectories, ProfilePaths};
+use vmux_profile::{ActiveProfile, Paths, Profile, ProfileDirectories};
 use vmux_test::{TestDriver, TestTempDir};
 use vmux_transport::ServiceConnected;
 
@@ -35,7 +35,7 @@ impl InstallFixture {
         app.world_mut().spawn((
             Name::new("Test"),
             ActiveProfile(Profile::named("test")),
-            ProfileDirectories(ProfilePaths::current()),
+            ProfileDirectories(Paths::current()),
         ));
         Self { app }
     }
@@ -266,7 +266,7 @@ fn deliver_injects_resolved_profile_and_project_mcp_servers_into_spawn_request()
     }
 
     let dir = TestTempDir::new("vmux-acp-install").unwrap();
-    let paths = ProfilePaths::at(Profile::named("test"), dir.join("data"));
+    let paths = Paths::at(Profile::named("test"), dir.join("data"));
     let repo = dir.join("repo");
     dir.create_dir("repo/.git").unwrap();
 

@@ -269,7 +269,7 @@ fn retained_credentials_do_not_replace_the_profile_during_commit() {
         access: McpCredentialAccess::default(),
         storage: vmux_profile::mcp_credentials::McpCredentialStorage::at(
             vmux_profile::Profile::named("native-commit-contract"),
-            vmux_profile::ProfilePaths::current(),
+            vmux_profile::Paths::current(),
         ),
     };
     let owner = app.world_mut().spawn(credentials.clone()).id();
@@ -302,7 +302,7 @@ fn retained_credentials_do_not_replace_the_profile_during_commit() {
                 directory.path().join("config"),
                 directory.path().join("home"),
             ),
-            OriginalManifest(Some(crate::mcp_config::McpConfigFile::default())),
+            OriginalManifest(Some(crate::mcp_config::ConfigFile::default())),
             AuthorizationServer {
                 authorization_endpoint: "https://auth.example/authorize".into(),
                 token_endpoint: "https://auth.example/token".into(),
@@ -580,18 +580,18 @@ fn failed_manifest_write_restores_the_original_before_releasing_the_transaction(
         directory.path().join("config"),
         directory.path().join("home"),
     );
-    let mut original = crate::mcp_config::McpConfigFile::default();
+    let mut original = crate::mcp_config::ConfigFile::default();
     original.servers.insert(
         "preserved".into(),
-        crate::mcp_config::McpServerOverride::Define(crate::mcp_config::McpServerSpec::Http {
+        crate::mcp_config::ServerOverride::Define(crate::mcp_config::ServerSpec::Http {
             url: "https://preserved.example/mcp".into(),
             headers: Default::default(),
             header_env: Default::default(),
             bearer_token_env_var: None,
-            auth: crate::mcp_config::McpAuthSpec::None,
+            auth: crate::mcp_config::AuthSpec::None,
             enabled: true,
             agents: Vec::new(),
-            disclosure: crate::McpDisclosure::Compact,
+            disclosure: crate::Disclosure::Compact,
         }),
     );
     crate::mcp_config::McpConfigStore::at(store.paths.config_dir())
@@ -614,7 +614,7 @@ fn failed_manifest_write_restores_the_original_before_releasing_the_transaction(
         access: access.clone(),
         storage: vmux_profile::mcp_credentials::McpCredentialStorage::at(
             profile,
-            vmux_profile::ProfilePaths::current(),
+            vmux_profile::Paths::current(),
         ),
     };
     let owner = app.world_mut().spawn_empty().id();
@@ -659,15 +659,15 @@ fn failed_manifest_write_restores_the_original_before_releasing_the_transaction(
     let mut partial = original.clone();
     partial.servers.insert(
         "linear".into(),
-        crate::mcp_config::McpServerOverride::Define(crate::mcp_config::McpServerSpec::Http {
+        crate::mcp_config::ServerOverride::Define(crate::mcp_config::ServerSpec::Http {
             url: "https://mcp.linear.app/mcp".into(),
             headers: Default::default(),
             header_env: Default::default(),
             bearer_token_env_var: None,
-            auth: crate::mcp_config::McpAuthSpec::None,
+            auth: crate::mcp_config::AuthSpec::None,
             enabled: true,
             agents: Vec::new(),
-            disclosure: crate::McpDisclosure::Compact,
+            disclosure: crate::Disclosure::Compact,
         }),
     );
     crate::mcp_config::McpConfigStore::at(store.paths.config_dir())
@@ -715,7 +715,7 @@ fn cancellation_during_acquire_completes_without_writing_credentials() {
         access: access.clone(),
         storage: vmux_profile::mcp_credentials::McpCredentialStorage::at(
             profile.clone(),
-            vmux_profile::ProfilePaths::at(profile, temp.path().join("profiles")),
+            vmux_profile::Paths::at(profile, temp.path().join("profiles")),
         ),
     };
     let owner = app.world_mut().spawn(credentials.clone()).id();
@@ -753,7 +753,7 @@ fn cancellation_during_acquire_completes_without_writing_credentials() {
             },
             store,
             Credentials(credentials.clone()),
-            OriginalManifest(Some(crate::mcp_config::McpConfigFile::default())),
+            OriginalManifest(Some(crate::mcp_config::ConfigFile::default())),
             AuthorizationServer {
                 authorization_endpoint: "https://auth.example/authorize".into(),
                 token_endpoint: "https://auth.example/token".into(),

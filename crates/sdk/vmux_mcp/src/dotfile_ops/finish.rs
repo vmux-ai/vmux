@@ -41,7 +41,7 @@ fn read_only(
         ),
         Without<Mutation>,
     >,
-    captures: Query<&OperationTarget, With<vmux_job::JobCapture>>,
+    captures: Query<&OperationTarget, With<vmux_job::Capture>>,
     child_states: Query<&OperationState>,
     mut commands: Commands,
     wake: Option<Res<vmux_ecs::JobWake>>,
@@ -191,7 +191,7 @@ fn adoption(
         ),
         With<File>,
     >,
-    captures: Query<&OperationTarget, With<vmux_job::JobCapture>>,
+    captures: Query<&OperationTarget, With<vmux_job::Capture>>,
     mut commands: Commands,
     wake: Option<Res<vmux_ecs::JobWake>>,
 ) {

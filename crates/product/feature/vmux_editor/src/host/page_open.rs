@@ -15,7 +15,7 @@ use vmux_contract::store::PageRestore;
 use vmux_contract::{PageNavigation, Url, WorkspaceKind};
 use vmux_ecs::{LastVisitedAt, PageMetadata};
 use vmux_flex::prelude::*;
-use vmux_profile::{ProfilePaths, ProjectsRootFilter, ProjectsRootQuery};
+use vmux_profile::{Paths, ProjectsRootFilter, ProjectsRootQuery};
 
 use super::editor::{FileNavigateRequest, FileView, FileViewPath};
 use super::explorer::{ExplorerState, RestoreEditors};
@@ -253,7 +253,7 @@ fn handle_file(
     time: Res<Time>,
     mut renderers: RendererPool,
 ) {
-    let knowledge_root = ProfilePaths::current().config().join("knowledge");
+    let knowledge_root = Paths::current().config().join("knowledge");
     for (entity, task, restoring) in &tasks {
         if !context
             .navigations

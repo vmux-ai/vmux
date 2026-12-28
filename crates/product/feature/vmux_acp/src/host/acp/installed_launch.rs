@@ -317,7 +317,7 @@ fn release(
         ),
         With<Preparation>,
     >,
-    captures: Query<&OperationTarget, With<vmux_job::JobCapture>>,
+    captures: Query<&OperationTarget, With<vmux_job::Capture>>,
     reads: Query<&OperationState, With<CatalogRead>>,
     wake: Option<Res<vmux_ecs::JobWake>>,
     mut commands: Commands,

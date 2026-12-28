@@ -6,7 +6,7 @@ use vmux_path::{AtomicFile, FileLock, SecurePath};
 use zeroize::Zeroizing;
 
 #[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
-use crate::ProfilePaths;
+use crate::Paths;
 use crate::mcp_credentials::{McpCredentialStorageError, McpOauthCredentials};
 #[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
 use crate::safe_storage::{SafeStorage, SafeStorageContext, SafeStorageName};
@@ -123,18 +123,18 @@ pub(crate) struct McpAccountStored(pub(crate) ());
 pub(crate) struct McpAccountRemoved(pub(crate) ());
 
 #[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
-impl From<&ProfilePaths> for McpBackendHandle {
-    fn from(paths: &ProfilePaths) -> Self {
+impl From<&Paths> for McpBackendHandle {
+    fn from(paths: &Paths) -> Self {
         Self(SafeStorageContext::at(paths.application_data()))
     }
 }
 
 #[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
-impl TryFrom<(&McpCredentialBackend, &ProfilePaths, &str)> for McpAccountLoaded {
+impl TryFrom<(&McpCredentialBackend, &Paths, &str)> for McpAccountLoaded {
     type Error = McpCredentialStorageError;
 
     fn try_from(
-        (backend, _paths, account): (&McpCredentialBackend, &ProfilePaths, &str),
+        (backend, _paths, account): (&McpCredentialBackend, &Paths, &str),
     ) -> Result<Self, Self::Error> {
         let file = backend.protected_file(
             PathBuf::from("mcp").join(format!("{}.bin", SafeStorageName::of(account))),
@@ -150,11 +150,11 @@ impl TryFrom<(&McpCredentialBackend, &ProfilePaths, &str)> for McpAccountLoaded 
 }
 
 #[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
-impl TryFrom<(&McpCredentialBackend, &ProfilePaths, &str, &[u8])> for McpAccountStored {
+impl TryFrom<(&McpCredentialBackend, &Paths, &str, &[u8])> for McpAccountStored {
     type Error = McpCredentialStorageError;
 
     fn try_from(
-        (backend, _paths, account, bytes): (&McpCredentialBackend, &ProfilePaths, &str, &[u8]),
+        (backend, _paths, account, bytes): (&McpCredentialBackend, &Paths, &str, &[u8]),
     ) -> Result<Self, Self::Error> {
         McpOauthCredentials::try_from(bytes)?;
         let file = backend.protected_file(
@@ -168,11 +168,11 @@ impl TryFrom<(&McpCredentialBackend, &ProfilePaths, &str, &[u8])> for McpAccount
 }
 
 #[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
-impl TryFrom<(&McpCredentialBackend, &ProfilePaths, &str)> for McpAccountRemoved {
+impl TryFrom<(&McpCredentialBackend, &Paths, &str)> for McpAccountRemoved {
     type Error = McpCredentialStorageError;
 
     fn try_from(
-        (backend, _paths, account): (&McpCredentialBackend, &ProfilePaths, &str),
+        (backend, _paths, account): (&McpCredentialBackend, &Paths, &str),
     ) -> Result<Self, Self::Error> {
         backend
             .protected_file(

@@ -82,8 +82,8 @@ pub mod task {
     pub use vmux_job::{
         BlockingPool, BlockingPools, BlockingRuntime, BlockingSubmit, BlockingTask,
         BlockingTaskError, BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskRunning,
-        CancelBlockingGroup, CancelToken, CancellationGroup, JobCapture, JobSet, JobWake,
-        JobsPlugin, Lane, SpawnError, blocking, process,
+        CancelBlockingGroup, CancelToken, CancellationGroup, Capture, JobSet, JobWake, JobsPlugin,
+        Lane, SpawnError, blocking, process,
     };
     pub use vmux_task::{
         AsyncTask, IoTask, IoTaskPlugin, IoTaskSet, TaskApply, TaskError, TaskFailure, TaskOutcome,

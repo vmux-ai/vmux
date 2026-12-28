@@ -6,8 +6,7 @@ use bevy_ecs::prelude::{
 };
 use bevy_math::Vec2;
 use vmux_flex::{
-    ComputedNode, FlexDirection, FlexPlugin, LayoutContext, LayoutSystems, Node, NodeRect, UiRect,
-    Val,
+    ComputedNode, Direction, FlexPlugin, LayoutContext, LayoutSystems, Node, NodeRect, UiRect, Val,
 };
 
 #[derive(Resource, Default)]
@@ -31,7 +30,7 @@ fn contiguous_slice_iteration_matches_standard_iteration_across_dense_layout_arc
             Node {
                 width: Val::Px(300.0),
                 height: Val::Px(100.0),
-                flex_direction: FlexDirection::Row,
+                flex_direction: Direction::Row,
                 ..Default::default()
             },
             LayoutContext {

@@ -75,7 +75,7 @@ impl Plugin for ExtensionHostPlugin {
             "Native Extension requires CorePlugin in application composition"
         );
         let profile = String::from(vmux_profile::Profile::current());
-        let root_path = vmux_profile::ProfilePaths::current().extensions();
+        let root_path = vmux_profile::Paths::current().extensions();
         let seed = crate::filesystem::FileStore(&root_path).read();
         let needs_migration = seed
             .as_ref()

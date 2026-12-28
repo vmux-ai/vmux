@@ -55,7 +55,7 @@ When consuming through [`vmux_sdk`](https://crates.io/crates/vmux_sdk), enable t
 - **Plugins**: `JobsPlugin`, `BlockingTaskPlugin<Out>`.
 - **System sets**: `JobSet`.
 - **Resources & SystemParams**: `BlockingRuntime`, `JobWake`, `BlockingSubmit`.
-- **Components**: `BlockingTaskRunning<Out>`, `BlockingTaskFailed<Out>`, `CancellationGroup`, `JobCapture`.
+- **Components**: `BlockingTaskRunning<Out>`, `BlockingTaskFailed<Out>`, `CancellationGroup`, `Capture`.
 - **Messages**: `CancelBlockingGroup`.
 - **Pool & cancellation primitives**: `Lane::{Short, Long, Process}`, `CancelToken`, `BlockingPool`, `BlockingPools`, `BlockingTask`, `BlockingTaskError`, `SpawnError`, `process`.
 

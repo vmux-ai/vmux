@@ -1,7 +1,7 @@
 use bevy_app::PostStartup;
 use bevy_ecs::prelude::*;
 use dioxus::prelude::*;
-use vmux_app::flex::{FlexDirection, Val};
+use vmux_app::flex::{Direction, Val};
 use vmux_app::menu::menu as app_menu;
 use vmux_app::prelude::*;
 use vmux_sdk::{DefaultPlugins, DesktopConfig, DesktopPlugin};
@@ -95,10 +95,10 @@ fn setup_workspace(windows: Query<Entity, With<HostWindow>>, mut commands: Comma
         Node {
             width: Val::Percent(100.0),
             height: Val::Percent(100.0),
-            flex_direction: FlexDirection::Row,
+            flex_direction: Direction::Row,
             ..Default::default()
         },
-        FlexViewport(window),
+        Viewport(window),
         ChildOf(window),
         Children::spawn(WithRelated::new([left_page, right_page])),
     ));

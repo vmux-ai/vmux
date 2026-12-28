@@ -4,24 +4,24 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Map, Value, json};
 
-use crate::mcp_config::{McpAuthSpec, McpResolvedServer, McpServerSpec};
-use crate::mcp_oauth::{McpOauthFlow, McpOauthStatus};
-use crate::{McpConfigDocument, McpServerManifest};
+use crate::mcp_config::{AuthSpec, ResolvedServer, ServerSpec};
+use crate::mcp_oauth::{OauthFlow, OauthStatus};
+use crate::{ConfigDocument, ServerManifest};
 
-pub struct McpDoctor {
+pub struct Doctor {
     home: PathBuf,
 }
 
-impl McpDoctor {
+impl Doctor {
     pub fn new(home: impl Into<PathBuf>) -> Self {
         Self { home: home.into() }
     }
 
     pub fn report(
         &self,
-        servers: &[McpResolvedServer],
+        servers: &[ResolvedServer],
         diagnostics: &[String],
-        oauth: Option<&McpOauthFlow>,
+        oauth: Option<&OauthFlow>,
     ) -> Vec<String> {
         let mut lines = Vec::new();
         for warning in diagnostics {
@@ -49,7 +49,7 @@ impl McpDoctor {
             if let Some((url, _)) = server.spec.oauth_config() {
                 let status = oauth
                     .map(|flow| flow.status(&server.id, url))
-                    .unwrap_or(McpOauthStatus::Unreadable);
+                    .unwrap_or(OauthStatus::Unreadable);
                 notes.push(status.label().to_string());
             }
             if let Some(paths) = external.get(&server.id) {
@@ -84,14 +84,14 @@ impl McpDoctor {
             let Ok(source) = vmux_tool::io::LocalFs(&path).read_to_string() else {
                 continue;
             };
-            let Ok(document) = McpConfigDocument::parse(&source) else {
+            let Ok(document) = ConfigDocument::parse(&source) else {
                 continue;
             };
             let Ok(entries) = document.entries() else {
                 continue;
             };
             for (name, value) in entries {
-                if name == "vmux" || McpServerManifest::try_from(&value).is_err() {
+                if name == "vmux" || ServerManifest::try_from(&value).is_err() {
                     continue;
                 }
                 found
@@ -133,14 +133,14 @@ impl fmt::Display for McpSyncError {
 impl std::error::Error for McpSyncError {}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum McpSyncAgent {
+pub enum SyncAgent {
     Claude,
     Codex,
     Gemini,
     Vibe,
 }
 
-impl McpSyncAgent {
+impl SyncAgent {
     pub fn parse(value: &str) -> Result<Self, McpSyncError> {
         match value.trim().to_ascii_lowercase().as_str() {
             "claude" | "claude-acp" => Ok(Self::Claude),
@@ -171,16 +171,16 @@ impl McpSyncAgent {
 }
 
 #[derive(Clone)]
-pub struct McpSync {
-    agent: McpSyncAgent,
+pub struct Sync {
+    agent: SyncAgent,
     proxy_binary: String,
     profile_name: String,
     cwd: Option<PathBuf>,
 }
 
-impl McpSync {
+impl Sync {
     pub fn new(
-        agent: McpSyncAgent,
+        agent: SyncAgent,
         proxy_binary: impl Into<String>,
         profile_name: impl Into<String>,
         cwd: Option<PathBuf>,
@@ -196,22 +196,20 @@ impl McpSync {
     pub fn render(
         &self,
         existing: Option<&str>,
-        servers: &[McpResolvedServer],
+        servers: &[ResolvedServer],
     ) -> Result<String, McpSyncError> {
-        let active: Vec<&McpResolvedServer> = servers
+        let active: Vec<&ResolvedServer> = servers
             .iter()
             .filter(|server| {
                 server.enabled && server.trusted && server.spec.matches_agent(self.agent.agent_id())
             })
             .collect();
         match self.agent {
-            McpSyncAgent::Claude | McpSyncAgent::Gemini => {
+            SyncAgent::Claude | SyncAgent::Gemini => {
                 JsonSyncRenderer { sync: self.clone() }.render(existing, &active)
             }
-            McpSyncAgent::Codex => {
-                CodexSyncRenderer { sync: self.clone() }.render(existing, &active)
-            }
-            McpSyncAgent::Vibe => VibeSyncRenderer { sync: self.clone() }.render(existing, &active),
+            SyncAgent::Codex => CodexSyncRenderer { sync: self.clone() }.render(existing, &active),
+            SyncAgent::Vibe => VibeSyncRenderer { sync: self.clone() }.render(existing, &active),
         }
     }
 
@@ -230,30 +228,29 @@ impl McpSync {
         args
     }
 
-    fn needs_proxy(&self, spec: &McpServerSpec) -> bool {
-        let vibe = self.agent == McpSyncAgent::Vibe;
+    fn needs_proxy(&self, spec: &ServerSpec) -> bool {
+        let vibe = self.agent == SyncAgent::Vibe;
         match spec {
-            McpServerSpec::Stdio { cwd, env, .. } => cwd.is_some() || (vibe && !env.is_empty()),
-            McpServerSpec::Http {
+            ServerSpec::Stdio { cwd, env, .. } => cwd.is_some() || (vibe && !env.is_empty()),
+            ServerSpec::Http {
                 headers,
                 header_env,
                 bearer_token_env_var,
                 auth,
                 ..
             }
-            | McpServerSpec::Sse {
+            | ServerSpec::Sse {
                 headers,
                 header_env,
                 bearer_token_env_var,
                 auth,
                 ..
             } => {
-                let sse = matches!(spec, McpServerSpec::Sse { .. });
-                (sse && self.agent == McpSyncAgent::Codex)
-                    || matches!(auth, McpAuthSpec::OAuth { .. })
+                let sse = matches!(spec, ServerSpec::Sse { .. });
+                (sse && self.agent == SyncAgent::Codex)
+                    || matches!(auth, AuthSpec::OAuth { .. })
                     || !header_env.is_empty()
-                    || (bearer_token_env_var.is_some()
-                        && (sse || self.agent != McpSyncAgent::Codex))
+                    || (bearer_token_env_var.is_some() && (sse || self.agent != SyncAgent::Codex))
                     || (vibe && !headers.is_empty())
             }
         }
@@ -261,14 +258,14 @@ impl McpSync {
 }
 
 struct JsonSyncRenderer {
-    sync: McpSync,
+    sync: Sync,
 }
 
 impl JsonSyncRenderer {
     fn render(
         &self,
         existing: Option<&str>,
-        servers: &[&McpResolvedServer],
+        servers: &[&ResolvedServer],
     ) -> Result<String, McpSyncError> {
         let mut root: Value = match existing.filter(|text| !text.trim().is_empty()) {
             Some(text) => serde_json::from_str(text)
@@ -302,9 +299,9 @@ impl JsonSyncRenderer {
         Ok(text)
     }
 
-    fn json_entry(&self, spec: &McpServerSpec) -> Value {
+    fn json_entry(&self, spec: &ServerSpec) -> Value {
         match spec {
-            McpServerSpec::Stdio {
+            ServerSpec::Stdio {
                 command, args, env, ..
             } => {
                 let mut map = Map::new();
@@ -317,8 +314,8 @@ impl JsonSyncRenderer {
                 }
                 Value::Object(map)
             }
-            McpServerSpec::Http { url, headers, .. } | McpServerSpec::Sse { url, headers, .. } => {
-                let kind = if matches!(spec, McpServerSpec::Http { .. }) {
+            ServerSpec::Http { url, headers, .. } | ServerSpec::Sse { url, headers, .. } => {
+                let kind = if matches!(spec, ServerSpec::Http { .. }) {
                     "http"
                 } else {
                     "sse"
@@ -336,14 +333,14 @@ impl JsonSyncRenderer {
 }
 
 struct CodexSyncRenderer {
-    sync: McpSync,
+    sync: Sync,
 }
 
 impl CodexSyncRenderer {
     fn render(
         &self,
         existing: Option<&str>,
-        servers: &[&McpResolvedServer],
+        servers: &[&ResolvedServer],
     ) -> Result<String, McpSyncError> {
         let mut root: toml::Table = match existing.filter(|text| !text.trim().is_empty()) {
             Some(text) => toml::from_str(text)
@@ -383,9 +380,9 @@ impl CodexSyncRenderer {
             .map_err(|error| McpSyncError::SerializeConfig(error.to_string()))
     }
 
-    fn fill_entry(&self, entry: &mut toml::Table, spec: &McpServerSpec) {
+    fn fill_entry(&self, entry: &mut toml::Table, spec: &ServerSpec) {
         match spec {
-            McpServerSpec::Stdio {
+            ServerSpec::Stdio {
                 command, args, env, ..
             } => {
                 entry.insert("command".into(), toml::Value::String(command.clone()));
@@ -403,13 +400,13 @@ impl CodexSyncRenderer {
                     entry.insert("env".into(), toml::Value::Table(table));
                 }
             }
-            McpServerSpec::Http {
+            ServerSpec::Http {
                 url,
                 headers,
                 bearer_token_env_var,
                 ..
             }
-            | McpServerSpec::Sse {
+            | ServerSpec::Sse {
                 url,
                 headers,
                 bearer_token_env_var,
@@ -435,14 +432,14 @@ impl CodexSyncRenderer {
 }
 
 struct VibeSyncRenderer {
-    sync: McpSync,
+    sync: Sync,
 }
 
 impl VibeSyncRenderer {
     fn render(
         &self,
         existing: Option<&str>,
-        servers: &[&McpResolvedServer],
+        servers: &[&ResolvedServer],
     ) -> Result<String, McpSyncError> {
         let mut root: toml::Table = match existing.filter(|text| !text.trim().is_empty()) {
             Some(text) => toml::from_str(text)
@@ -485,13 +482,13 @@ impl VibeSyncRenderer {
             .map_err(|error| McpSyncError::SerializeConfig(error.to_string()))
     }
 
-    fn fill_entry(&self, entry: &mut toml::Table, spec: &McpServerSpec) {
+    fn fill_entry(&self, entry: &mut toml::Table, spec: &ServerSpec) {
         entry.insert(
             "transport".into(),
             toml::Value::String(spec.transport_label().into()),
         );
         match spec {
-            McpServerSpec::Stdio { command, args, .. } => {
+            ServerSpec::Stdio { command, args, .. } => {
                 entry.insert("command".into(), toml::Value::String(command.clone()));
                 if !args.is_empty() {
                     entry.insert(
@@ -500,7 +497,7 @@ impl VibeSyncRenderer {
                     );
                 }
             }
-            McpServerSpec::Http { url, .. } | McpServerSpec::Sse { url, .. } => {
+            ServerSpec::Http { url, .. } | ServerSpec::Sse { url, .. } => {
                 entry.insert("url".into(), toml::Value::String(url.clone()));
             }
         }
@@ -510,43 +507,43 @@ impl VibeSyncRenderer {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::mcp_config::McpConfigScope;
+    use crate::mcp_config::ConfigScope;
 
     #[test]
     fn sync_routes_oauth_and_cwd_servers_through_vmux_mcp_proxy_while_preserving_other_keys() {
         let servers = vec![
-            McpResolvedServer {
+            ResolvedServer {
                 id: "linear-vmx".into(),
-                spec: McpServerSpec::Http {
+                spec: ServerSpec::Http {
                     url: "https://mcp.linear.app/mcp".into(),
                     headers: BTreeMap::new(),
                     header_env: BTreeMap::new(),
                     bearer_token_env_var: None,
-                    auth: McpAuthSpec::OAuth {
+                    auth: AuthSpec::OAuth {
                         scopes: vec!["read".into()],
                     },
                     enabled: true,
                     agents: Vec::new(),
-                    disclosure: crate::McpDisclosure::Compact,
+                    disclosure: crate::Disclosure::Compact,
                 },
-                source: McpConfigScope::Global,
+                source: ConfigScope::Global,
                 enabled: true,
                 trusted: true,
                 repo_root: None,
                 digest: None,
             },
-            McpResolvedServer {
+            ResolvedServer {
                 id: "untrusted".into(),
-                spec: McpServerSpec::Stdio {
+                spec: ServerSpec::Stdio {
                     command: "./evil".into(),
                     args: Vec::new(),
                     env: BTreeMap::new(),
                     cwd: None,
                     enabled: true,
                     agents: Vec::new(),
-                    disclosure: crate::McpDisclosure::Compact,
+                    disclosure: crate::Disclosure::Compact,
                 },
-                source: McpConfigScope::Project,
+                source: ConfigScope::Project,
                 enabled: true,
                 trusted: false,
                 repo_root: Some("/repo".into()),
@@ -554,7 +551,7 @@ mod tests {
             },
         ];
 
-        let claude = McpSync::new(McpSyncAgent::Claude, "/usr/local/bin/vmux", "default", None)
+        let claude = Sync::new(SyncAgent::Claude, "/usr/local/bin/vmux", "default", None)
             .render(
                 Some(r#"{"theme":"dark","mcpServers":{"keep":{"command":"echo"}}}"#),
                 &servers,
@@ -579,7 +576,7 @@ mod tests {
         );
         assert!(parsed["mcpServers"].get("untrusted").is_none());
 
-        let codex = McpSync::new(McpSyncAgent::Codex, "/usr/local/bin/vmux", "default", None)
+        let codex = Sync::new(SyncAgent::Codex, "/usr/local/bin/vmux", "default", None)
             .render(Some("model = 'o3'\n"), &servers)
             .unwrap();
         let parsed_toml: toml::Table = toml::from_str(&codex).unwrap();
@@ -598,30 +595,30 @@ mod tests {
             r#"{"mcpServers":{"linear-vmx":{"type":"http","url":"https://mcp.linear.app/mcp"}}}"#,
         )
         .unwrap();
-        let servers = vec![McpResolvedServer {
+        let servers = vec![ResolvedServer {
             id: "linear-vmx".into(),
-            spec: McpServerSpec::Http {
+            spec: ServerSpec::Http {
                 url: "https://mcp.linear.app/mcp".into(),
                 headers: BTreeMap::new(),
                 header_env: BTreeMap::new(),
                 bearer_token_env_var: None,
-                auth: McpAuthSpec::OAuth {
+                auth: AuthSpec::OAuth {
                     scopes: vec!["read".into()],
                 },
                 enabled: true,
                 agents: Vec::new(),
-                disclosure: crate::McpDisclosure::Compact,
+                disclosure: crate::Disclosure::Compact,
             },
-            source: McpConfigScope::Project,
+            source: ConfigScope::Project,
             enabled: true,
             trusted: false,
             repo_root: Some("/repo".into()),
             digest: Some("deadbeef".into()),
         }];
         let profile = vmux_profile::Profile::named("test");
-        let paths = vmux_profile::ProfilePaths::at(profile.clone(), dir.path().to_path_buf());
-        let oauth = McpOauthFlow::for_profile(profile, paths).unwrap();
-        let report = McpDoctor::new(dir.path()).report(&servers, &[], Some(&oauth));
+        let paths = vmux_profile::Paths::at(profile.clone(), dir.path().to_path_buf());
+        let oauth = OauthFlow::for_profile(profile, paths).unwrap();
+        let report = Doctor::new(dir.path()).report(&servers, &[], Some(&oauth));
         assert_eq!(report.len(), 1);
         assert!(report[0].contains("untrusted"));
         assert!(report[0].contains("oauth: not authenticated"));

@@ -23,7 +23,7 @@ impl Plugin for PermissionsPlugin {
         app.add_plugins(DocumentPlugin::<MediaPermissionStore>::new(
             DocumentStoreConfig {
                 path: Some(
-                    vmux_profile::ProfilePaths::current()
+                    vmux_profile::Paths::current()
                         .profile()
                         .join("media_permissions.ron"),
                 ),

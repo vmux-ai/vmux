@@ -128,14 +128,14 @@ fn bind(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use vmux_profile::{Profile as HostProfile, ProfilePaths};
+    use vmux_profile::{Paths, Profile as HostProfile};
     use vmux_test::TestTempDir;
 
     #[test]
     fn profile_binding_spawns_root_and_syncs_active_profile_label() {
         let dir = TestTempDir::new("vmux-account-binding").unwrap();
         let profile = HostProfile::named("personal");
-        let paths = ProfilePaths::at(profile.clone(), dir.path().to_path_buf());
+        let paths = Paths::at(profile.clone(), dir.path().to_path_buf());
         let active_profile = ActiveProfile(profile);
         let mut app = App::new();
         app.add_plugins((crate::AccountPlugin::core(), ProfileBindingPlugin));

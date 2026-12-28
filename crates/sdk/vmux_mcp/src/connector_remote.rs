@@ -132,7 +132,7 @@ impl ConnectorAuth {
     fn load_current(
         &self,
     ) -> Result<(String, vmux_profile::mcp_credentials::McpOauthCredentials), String> {
-        let paths = vmux_profile::ProfilePaths::current();
+        let paths = vmux_profile::Paths::current();
         let (servers, _) = crate::proxy::McpConfigLoader {
             config_dir: paths.config(),
             profile_dir: paths.profile(),
@@ -144,9 +144,9 @@ impl ConnectorAuth {
             .find(|candidate| candidate.id == self.id && candidate.enabled)
             .ok_or_else(|| format!("Connector {} is disconnected", self.id))?;
         let url = match server.spec {
-            crate::mcp_config::McpServerSpec::Http { url, .. }
-            | crate::mcp_config::McpServerSpec::Sse { url, .. } => url,
-            crate::mcp_config::McpServerSpec::Stdio { .. } => {
+            crate::mcp_config::ServerSpec::Http { url, .. }
+            | crate::mcp_config::ServerSpec::Sse { url, .. } => url,
+            crate::mcp_config::ServerSpec::Stdio { .. } => {
                 return Err("Connector requires an HTTP endpoint".to_string());
             }
         };

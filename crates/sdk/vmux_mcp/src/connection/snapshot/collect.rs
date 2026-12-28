@@ -11,7 +11,7 @@ use super::{
     PendingCredentialRead, Reading, Ready, Refused, SnapshotContext, SnapshotMcp, SnapshotPaths,
     Stage,
 };
-use crate::{McpResolveOutcome, McpResolvedServers, PendingMcpResolve};
+use crate::{McpResolveOutcome, PendingMcpResolve, ResolvedServers};
 use vmux_tool::ToolStore;
 use vmux_tool::storage::StoreLease;
 
@@ -96,12 +96,7 @@ fn resolve(
 
 fn manifest(
     snapshots: Query<
-        (
-            Entity,
-            &McpResolveOutcome,
-            &McpResolvedServers,
-            Has<Refused>,
-        ),
+        (Entity, &McpResolveOutcome, &ResolvedServers, Has<Refused>),
         With<SnapshotContext>,
     >,
     mut commands: Commands,
@@ -115,7 +110,7 @@ fn manifest(
         let failed = resolved.is_err();
         commands
             .entity(entity)
-            .remove::<(McpResolveOutcome, McpResolvedServers)>()
+            .remove::<(McpResolveOutcome, ResolvedServers)>()
             .insert(SnapshotMcp(resolved));
         if refused || failed {
             commands.entity(entity).insert(Ready);

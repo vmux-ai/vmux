@@ -34,7 +34,7 @@ impl VaultGitExec {
         if let Some(dir) = self.dir {
             cmd.current_dir(dir);
             if let Some(exe) = vmux_path::Executable::find("gh") {
-                let cfg = vmux_profile::ProfilePaths::current()
+                let cfg = vmux_profile::Paths::current()
                     .application_data()
                     .join("auth/github");
                 let q = exe.into_path().to_string_lossy().replace('\'', "'\\''");
@@ -65,7 +65,7 @@ impl VaultGhExec {
         let exe = vmux_path::Executable::find("gh")
             .ok_or_else(|| "GitHub CLI is not installed".to_string())?
             .into_path();
-        let cfg = vmux_profile::ProfilePaths::current()
+        let cfg = vmux_profile::Paths::current()
             .application_data()
             .join("auth/github");
         std::fs::create_dir_all(&cfg)

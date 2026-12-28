@@ -73,7 +73,7 @@ pub(super) fn ChangesPanel() -> Element {
                 let sel_fg = Color::from(p.fg);
                 rsx! {
                     View {
-                        direction: FlexDirection::Row,
+                        direction: Direction::Row,
                         column_gap: 1,
                         bg: if is_selected { sel_bg } else { Color::Reset },
                         on_mouse: move |mouse: TuiMouseEvent| {
@@ -154,11 +154,11 @@ pub(super) fn BranchesPanel() -> Element {
 
     rsx! {
         View {
-            direction: FlexDirection::Column,
+            direction: Direction::Column,
             width: Val::Percent(100.0),
             height: Val::Percent(100.0),
             View {
-                direction: FlexDirection::Row,
+                direction: Direction::Row,
                 column_gap: 1,
                 CollectionTab { collection: GitBranchCollection::Local, label: "Local".to_string(), active: active_collection }
                 CollectionTab { collection: GitBranchCollection::Remote, label: "Remote".to_string(), active: active_collection }
@@ -197,7 +197,7 @@ pub(super) fn BranchesPanel() -> Element {
                     let cur_fg = Color::from(p.green);
                     rsx! {
                         View {
-                            direction: FlexDirection::Row,
+                            direction: Direction::Row,
                             column_gap: 1,
                             bg: if is_selected { sel_bg } else { Color::Reset },
                             on_mouse: move |mouse: TuiMouseEvent| {
@@ -280,7 +280,7 @@ fn BranchFileRow(
     let sel_fg = Color::from(p.fg);
     rsx! {
         View {
-            direction: FlexDirection::Row,
+            direction: Direction::Row,
             column_gap: 1,
             bg: if selected { sel_bg } else { Color::Reset },
             on_mouse: move |mouse: TuiMouseEvent| {
@@ -344,7 +344,7 @@ pub(super) fn CommitsPanel() -> Element {
                 let sel_fg = Color::from(p.fg);
                 rsx! {
                     View {
-                        direction: FlexDirection::Row,
+                        direction: Direction::Row,
                         column_gap: 1,
                         bg: if is_selected { sel_bg } else { Color::Reset },
                         on_mouse: move |mouse: TuiMouseEvent| {
@@ -414,7 +414,7 @@ pub(super) fn StashPanel() -> Element {
                 let sel_fg = Color::from(p.fg);
                 rsx! {
                     View {
-                        direction: FlexDirection::Row,
+                        direction: Direction::Row,
                         column_gap: 1,
                         bg: if is_selected { sel_bg } else { Color::Reset },
                         on_mouse: move |mouse: TuiMouseEvent| {

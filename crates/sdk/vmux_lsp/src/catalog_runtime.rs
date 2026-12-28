@@ -9,7 +9,7 @@ use vmux_ecs::{
 };
 use vmux_job::{BlockingTaskFailed, BlockingTaskRunning};
 use vmux_os::installer::http::{Authorization, EnvAuthorizationRequest, Get, GetOutcome};
-use vmux_profile::{ActiveProfile, ProfileDirectories, ProfilePaths};
+use vmux_profile::{ActiveProfile, Paths, ProfileDirectories};
 use vmux_tool::io::{ReadFile, ReadFileOutcome, WriteFile, WriteFileOutcome};
 
 use super::catalog::{CatalogReady, Package};
@@ -152,7 +152,7 @@ fn retire(
     let cache = PackageLayout::from(&PackageStore::from(
         profile
             .map(|(_, paths)| paths.0.lsp())
-            .unwrap_or_else(|| ProfilePaths::current().lsp()),
+            .unwrap_or_else(|| Paths::current().lsp()),
     ))
     .catalog_path;
     for (entity, mut catalog, source, mut state, decoding) in &mut catalogs {
@@ -204,7 +204,7 @@ fn start(
     let cache = PackageLayout::from(&PackageStore::from(
         profile
             .map(|(_, paths)| paths.0.lsp())
-            .unwrap_or_else(|| ProfilePaths::current().lsp()),
+            .unwrap_or_else(|| Paths::current().lsp()),
     ))
     .catalog_path;
     for (entity, mut catalog) in &mut catalogs {
@@ -553,7 +553,7 @@ mod tests {
         fn new() -> Self {
             let directory =
                 vmux_test::TestTempDir::new("vmux-ed-host-lsp-catalog-runtime").unwrap();
-            let paths = ProfilePaths::at(Profile::named("test"), directory.path().join("data"));
+            let paths = Paths::at(Profile::named("test"), directory.path().join("data"));
             let cache = paths.lsp().join("registries/registry.json");
             let bytes = br#"[{"name":"server","description":"Cached server","source":{"id":"pkg:npm/server@1.2.3"}}]"#.to_vec();
             std::fs::create_dir_all(cache.parent().unwrap()).unwrap();

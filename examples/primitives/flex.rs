@@ -1,7 +1,7 @@
 use bevy_ecs::prelude::*;
 use bevy_math::Vec2;
 use dioxus::prelude::*;
-use vmux_app::flex::{FlexDirection, LogicalComputedNode, UiRect, Val};
+use vmux_app::flex::{Direction, LogicalComputedNode, UiRect, Val};
 use vmux_app::prelude::*;
 use vmux_sdk::{DefaultPlugins, DesktopConfig, DesktopPlugin};
 
@@ -220,11 +220,11 @@ fn seed_layout(settings: Res<FlexSettings>, mut commands: Commands) {
         Node {
             width: Val::Percent(100.0),
             height: Val::Percent(100.0),
-            flex_direction: FlexDirection::Row,
+            flex_direction: Direction::Row,
             padding: UiRect::all(Val::Px(settings.padding_px as f32)),
             ..Default::default()
         },
-        FlexViewport(viewport),
+        Viewport(viewport),
         children![
             (
                 DemoSidebar,
@@ -283,9 +283,9 @@ fn on_update_flex(
     }
     if let Ok(mut root) = roots.single_mut() {
         root.flex_direction = if event.row {
-            FlexDirection::Row
+            Direction::Row
         } else {
-            FlexDirection::Column
+            Direction::Column
         };
         root.padding = UiRect::all(Val::Px(event.padding_px as f32));
     }

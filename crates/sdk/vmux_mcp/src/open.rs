@@ -87,7 +87,7 @@ fn accept(
         return;
     }
     let initial = if mcp_config {
-        String::try_from(&crate::mcp_config::McpConfigFile::default())
+        String::try_from(&crate::mcp_config::ConfigFile::default())
             .unwrap_or_default()
             .into_bytes()
     } else {
@@ -136,7 +136,7 @@ fn finish(
         Option<&BlockingTaskFailed<CreateEmptyFileOutcome>>,
         Has<CreateEmptyFile>,
     )>,
-    captures: Query<&OperationTarget, With<vmux_job::JobCapture>>,
+    captures: Query<&OperationTarget, With<vmux_job::Capture>>,
     pages: Query<(&State, &PageMetadata)>,
     stores: Query<&ToolStore, With<Registry>>,
     mut requests: MessageWriter<PageOpenRequest>,

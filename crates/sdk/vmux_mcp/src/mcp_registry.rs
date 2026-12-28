@@ -5,7 +5,7 @@ use bevy_ecs::prelude::*;
 use vmux_job::JobSet;
 use vmux_tool::{McpRegistryInstalled, ToolInventoryChanged};
 
-use crate::mcp_config::{McpResolvedServer, McpServerOverride};
+use crate::mcp_config::{ResolvedServer, ServerOverride};
 
 mod mutate;
 mod resolve;
@@ -35,18 +35,18 @@ enum Stage {
 }
 
 #[derive(Component, Clone, Debug, Default, PartialEq, Eq)]
-pub struct McpResolvedServers(pub Vec<McpResolvedServer>);
+pub struct ResolvedServers(pub Vec<ResolvedServer>);
 
 #[derive(Component, Clone, Debug)]
-pub struct McpSaveEntry {
+pub struct SaveEntry {
     pub path: PathBuf,
     pub id: String,
-    pub entry: McpServerOverride,
+    pub entry: ServerOverride,
     pub summary: String,
 }
 
 #[derive(Component, Clone, Debug)]
-pub struct McpDeleteEntry {
+pub struct DeleteEntry {
     pub path: PathBuf,
     pub id: String,
     pub summary: String,
@@ -54,7 +54,7 @@ pub struct McpDeleteEntry {
 }
 
 #[derive(Component, Clone, Debug)]
-pub struct McpApproveTrust {
+pub struct ApproveTrust {
     pub trust_path: PathBuf,
     pub repo_root: String,
     pub id: String,
@@ -62,7 +62,7 @@ pub struct McpApproveTrust {
 }
 
 #[derive(Component, Clone, Debug, PartialEq, Eq)]
-pub struct McpMutationOutcome(pub Result<String, String>);
+pub struct MutationOutcome(pub Result<String, String>);
 
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 enum LayerKind {
@@ -82,7 +82,7 @@ mod tests {
     use vmux_tool::{McpResolveOutcome, PendingMcpResolve};
 
     use super::*;
-    use crate::mcp_config::{McpAuthSpec, McpConfigScope, McpServerSpec};
+    use crate::mcp_config::{AuthSpec, ConfigScope, ServerSpec};
 
     struct RegistryFixture {
         app: App,
@@ -145,55 +145,55 @@ mod tests {
         let save_global = fixture
             .app
             .world_mut()
-            .spawn(McpSaveEntry {
+            .spawn(SaveEntry {
                 path: fixture.config_dir.join("mcp.ron"),
                 id: "linear-mistral".into(),
-                entry: McpServerOverride::Define(McpServerSpec::Http {
+                entry: ServerOverride::Define(ServerSpec::Http {
                     url: "https://mcp.linear.app/mcp".into(),
                     headers: BTreeMap::new(),
                     header_env: BTreeMap::new(),
                     bearer_token_env_var: Some("MISTRAL_LINEAR".into()),
-                    auth: McpAuthSpec::None,
+                    auth: AuthSpec::None,
                     enabled: true,
                     agents: Vec::new(),
-                    disclosure: crate::McpDisclosure::Compact,
+                    disclosure: crate::Disclosure::Compact,
                 }),
                 summary: "saved linear-mistral".into(),
             })
             .id();
-        assert!(fixture.drain::<McpMutationOutcome>(save_global).0.is_ok());
+        assert!(fixture.drain::<MutationOutcome>(save_global).0.is_ok());
 
         let save_project = fixture
             .app
             .world_mut()
-            .spawn(McpSaveEntry {
+            .spawn(SaveEntry {
                 path: fixture.worktree.join(".vmux/mcp.ron"),
                 id: "repo-server".into(),
-                entry: McpServerOverride::Define(McpServerSpec::Stdio {
+                entry: ServerOverride::Define(ServerSpec::Stdio {
                     command: "npx".into(),
                     args: vec!["-y".into(), "repo-mcp".into()],
                     env: BTreeMap::new(),
                     cwd: None,
                     enabled: true,
                     agents: Vec::new(),
-                    disclosure: crate::McpDisclosure::Compact,
+                    disclosure: crate::Disclosure::Compact,
                 }),
                 summary: "saved repo-server".into(),
             })
             .id();
-        assert!(fixture.drain::<McpMutationOutcome>(save_project).0.is_ok());
+        assert!(fixture.drain::<MutationOutcome>(save_project).0.is_ok());
 
         let save_local = fixture
             .app
             .world_mut()
-            .spawn(McpSaveEntry {
+            .spawn(SaveEntry {
                 path: fixture.primary.join(".vmux/mcp.local.ron"),
                 id: "linear-mistral".into(),
-                entry: McpServerOverride::Disable,
+                entry: ServerOverride::Disable,
                 summary: "disabled linear-mistral".into(),
             })
             .id();
-        assert!(fixture.drain::<McpMutationOutcome>(save_local).0.is_ok());
+        assert!(fixture.drain::<MutationOutcome>(save_local).0.is_ok());
 
         let resolve_entity = fixture
             .app
@@ -210,7 +210,7 @@ mod tests {
         let servers = fixture
             .app
             .world()
-            .get::<McpResolvedServers>(resolve_entity)
+            .get::<ResolvedServers>(resolve_entity)
             .unwrap()
             .0
             .clone();
@@ -219,26 +219,26 @@ mod tests {
             .iter()
             .find(|server| server.id == "repo-server")
             .unwrap();
-        assert_eq!(repo_server.source, McpConfigScope::Project);
+        assert_eq!(repo_server.source, ConfigScope::Project);
         assert!(!repo_server.trusted);
         let linear = servers
             .iter()
             .find(|server| server.id == "linear-mistral")
             .unwrap();
         assert!(!linear.enabled);
-        assert_eq!(linear.source, McpConfigScope::ProjectLocal);
+        assert_eq!(linear.source, ConfigScope::ProjectLocal);
 
         let trust_entity = fixture
             .app
             .world_mut()
-            .spawn(McpApproveTrust {
+            .spawn(ApproveTrust {
                 trust_path: fixture.profile_dir.join("mcp-trust.ron"),
                 repo_root: repo_server.repo_root.clone().unwrap(),
                 id: "repo-server".into(),
                 digest: repo_server.digest.clone().unwrap(),
             })
             .id();
-        assert!(fixture.drain::<McpMutationOutcome>(trust_entity).0.is_ok());
+        assert!(fixture.drain::<MutationOutcome>(trust_entity).0.is_ok());
 
         let resolve_after = fixture
             .app

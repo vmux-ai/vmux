@@ -9,10 +9,8 @@ use vmux_tool::ToolInventoryChanged;
 use vmux_tool::io::{ReadFile, ReadFileOutcome, WriteFile, WriteFileOutcome};
 use vmux_tool::state::ToolProvider;
 
-use super::{
-    MCP_FILE_LIMIT, McpApproveTrust, McpDeleteEntry, McpMutationOutcome, McpSaveEntry, Stage,
-};
-use crate::mcp_config::{McpConfigFile, McpServerOverride, McpTrustStore};
+use super::{ApproveTrust, DeleteEntry, MCP_FILE_LIMIT, MutationOutcome, SaveEntry, Stage};
+use crate::mcp_config::{ConfigFile, ServerOverride, TrustStore};
 
 pub(super) struct MutatePlugin;
 
@@ -42,7 +40,7 @@ struct MutationStarted;
 struct SaveReadJob {
     path: PathBuf,
     id: String,
-    entry: McpServerOverride,
+    entry: ServerOverride,
     summary: String,
 }
 
@@ -68,27 +66,27 @@ struct PendingWrite {
 }
 
 fn start_save(
-    requests: Query<(Entity, &McpSaveEntry), Without<MutationStarted>>,
+    requests: Query<(Entity, &SaveEntry), Without<MutationStarted>>,
     mut commands: Commands,
 ) {
     for (entity, request) in &requests {
-        let id = match McpConfigFile::validate_server_id(&request.id) {
+        let id = match ConfigFile::validate_server_id(&request.id) {
             Ok(id) => id,
             Err(error) => {
                 commands
                     .entity(entity)
-                    .remove::<McpSaveEntry>()
-                    .insert(McpMutationOutcome(Err(error.to_string())));
+                    .remove::<SaveEntry>()
+                    .insert(MutationOutcome(Err(error.to_string())));
                 continue;
             }
         };
-        if let McpServerOverride::Define(spec) = &request.entry
+        if let ServerOverride::Define(spec) = &request.entry
             && let Err(error) = spec.validate()
         {
             commands
                 .entity(entity)
-                .remove::<McpSaveEntry>()
-                .insert(McpMutationOutcome(Err(error.to_string())));
+                .remove::<SaveEntry>()
+                .insert(MutationOutcome(Err(error.to_string())));
             continue;
         }
         commands.entity(entity).insert(MutationStarted);
@@ -137,46 +135,46 @@ fn apply_save(
             (Some(ReadFileOutcome(Ok(file))), _) => match &file.0 {
                 Some(bytes) => match std::str::from_utf8(bytes)
                     .map_err(|error| error.to_string())
-                    .and_then(|text| McpConfigFile::parse(text).map_err(|error| error.to_string()))
+                    .and_then(|text| ConfigFile::parse(text).map_err(|error| error.to_string()))
                 {
                     Ok(config) => config,
                     Err(error) => {
                         owner_commands
-                            .remove::<(McpSaveEntry, MutationStarted)>()
-                            .insert(McpMutationOutcome(Err(error)));
+                            .remove::<(SaveEntry, MutationStarted)>()
+                            .insert(MutationOutcome(Err(error)));
                         continue;
                     }
                 },
-                None => McpConfigFile::default(),
+                None => ConfigFile::default(),
             },
             (Some(ReadFileOutcome(Err(error))), _) => {
                 owner_commands
-                    .remove::<(McpSaveEntry, MutationStarted)>()
-                    .insert(McpMutationOutcome(Err(error.clone())));
+                    .remove::<(SaveEntry, MutationStarted)>()
+                    .insert(MutationOutcome(Err(error.clone())));
                 continue;
             }
             (None, Some(failed)) => {
                 owner_commands
-                    .remove::<(McpSaveEntry, MutationStarted)>()
-                    .insert(McpMutationOutcome(Err(failed.error.to_string())));
+                    .remove::<(SaveEntry, MutationStarted)>()
+                    .insert(MutationOutcome(Err(failed.error.to_string())));
                 continue;
             }
             (None, None) => continue,
         };
         match (&save.entry, config.servers.get_mut(&save.id)) {
             (
-                McpServerOverride::Enable | McpServerOverride::Disable,
-                Some(McpServerOverride::Define(spec)),
+                ServerOverride::Enable | ServerOverride::Disable,
+                Some(ServerOverride::Define(spec)),
             ) => {
-                let enabled = matches!(save.entry, McpServerOverride::Enable);
+                let enabled = matches!(save.entry, ServerOverride::Enable);
                 match spec {
-                    crate::mcp_config::McpServerSpec::Stdio {
+                    crate::mcp_config::ServerSpec::Stdio {
                         enabled: target, ..
                     }
-                    | crate::mcp_config::McpServerSpec::Http {
+                    | crate::mcp_config::ServerSpec::Http {
                         enabled: target, ..
                     }
-                    | crate::mcp_config::McpServerSpec::Sse {
+                    | crate::mcp_config::ServerSpec::Sse {
                         enabled: target, ..
                     } => *target = enabled,
                 }
@@ -189,8 +187,8 @@ fn apply_save(
             Ok(text) => text,
             Err(error) => {
                 owner_commands
-                    .remove::<(McpSaveEntry, MutationStarted)>()
-                    .insert(McpMutationOutcome(Err(error)));
+                    .remove::<(SaveEntry, MutationStarted)>()
+                    .insert(MutationOutcome(Err(error)));
                 continue;
             }
         };
@@ -211,17 +209,17 @@ fn apply_save(
 }
 
 fn start_delete(
-    requests: Query<(Entity, &McpDeleteEntry), Without<MutationStarted>>,
+    requests: Query<(Entity, &DeleteEntry), Without<MutationStarted>>,
     mut commands: Commands,
 ) {
     for (entity, request) in &requests {
-        let id = match McpConfigFile::validate_server_id(&request.id) {
+        let id = match ConfigFile::validate_server_id(&request.id) {
             Ok(id) => id,
             Err(error) => {
                 commands
                     .entity(entity)
-                    .remove::<McpDeleteEntry>()
-                    .insert(McpMutationOutcome(Err(error.to_string())));
+                    .remove::<DeleteEntry>()
+                    .insert(MutationOutcome(Err(error.to_string())));
                 continue;
             }
         };
@@ -271,28 +269,28 @@ fn apply_delete(
             (Some(ReadFileOutcome(Ok(file))), _) => match &file.0 {
                 Some(bytes) => match std::str::from_utf8(bytes)
                     .map_err(|error| error.to_string())
-                    .and_then(|text| McpConfigFile::parse(text).map_err(|error| error.to_string()))
+                    .and_then(|text| ConfigFile::parse(text).map_err(|error| error.to_string()))
                 {
                     Ok(config) => config,
                     Err(error) => {
                         owner_commands
-                            .remove::<(McpDeleteEntry, MutationStarted)>()
-                            .insert(McpMutationOutcome(Err(error)));
+                            .remove::<(DeleteEntry, MutationStarted)>()
+                            .insert(MutationOutcome(Err(error)));
                         continue;
                     }
                 },
-                None => McpConfigFile::default(),
+                None => ConfigFile::default(),
             },
             (Some(ReadFileOutcome(Err(error))), _) => {
                 owner_commands
-                    .remove::<(McpDeleteEntry, MutationStarted)>()
-                    .insert(McpMutationOutcome(Err(error.clone())));
+                    .remove::<(DeleteEntry, MutationStarted)>()
+                    .insert(MutationOutcome(Err(error.clone())));
                 continue;
             }
             (None, Some(failed)) => {
                 owner_commands
-                    .remove::<(McpDeleteEntry, MutationStarted)>()
-                    .insert(McpMutationOutcome(Err(failed.error.to_string())));
+                    .remove::<(DeleteEntry, MutationStarted)>()
+                    .insert(MutationOutcome(Err(failed.error.to_string())));
                 continue;
             }
             (None, None) => continue,
@@ -304,16 +302,16 @@ fn apply_delete(
                 Err(format!("MCP server not found: {}", delete.id))
             };
             owner_commands
-                .remove::<(McpDeleteEntry, MutationStarted)>()
-                .insert(McpMutationOutcome(outcome));
+                .remove::<(DeleteEntry, MutationStarted)>()
+                .insert(MutationOutcome(outcome));
             continue;
         }
         let encoded = match String::try_from(&config) {
             Ok(text) => text,
             Err(error) => {
                 owner_commands
-                    .remove::<(McpDeleteEntry, MutationStarted)>()
-                    .insert(McpMutationOutcome(Err(error)));
+                    .remove::<(DeleteEntry, MutationStarted)>()
+                    .insert(MutationOutcome(Err(error)));
                 continue;
             }
         };
@@ -334,25 +332,25 @@ fn apply_delete(
 }
 
 fn start_trust(
-    requests: Query<(Entity, &McpApproveTrust), Without<MutationStarted>>,
+    requests: Query<(Entity, &ApproveTrust), Without<MutationStarted>>,
     mut commands: Commands,
 ) {
     for (entity, request) in &requests {
-        let id = match McpConfigFile::validate_server_id(&request.id) {
+        let id = match ConfigFile::validate_server_id(&request.id) {
             Ok(id) => id,
             Err(error) => {
                 commands
                     .entity(entity)
-                    .remove::<McpApproveTrust>()
-                    .insert(McpMutationOutcome(Err(error.to_string())));
+                    .remove::<ApproveTrust>()
+                    .insert(MutationOutcome(Err(error.to_string())));
                 continue;
             }
         };
         if request.repo_root.trim().is_empty() || request.digest.trim().is_empty() {
             commands
                 .entity(entity)
-                .remove::<McpApproveTrust>()
-                .insert(McpMutationOutcome(Err(
+                .remove::<ApproveTrust>()
+                .insert(MutationOutcome(Err(
                     "repository root and digest are required".into(),
                 )));
             continue;
@@ -403,28 +401,28 @@ fn apply_trust(
             (Some(ReadFileOutcome(Ok(file))), _) => match &file.0 {
                 Some(bytes) => match std::str::from_utf8(bytes)
                     .map_err(|error| error.to_string())
-                    .and_then(|text| McpTrustStore::parse(text).map_err(|error| error.to_string()))
+                    .and_then(|text| TrustStore::parse(text).map_err(|error| error.to_string()))
                 {
                     Ok(store) => store,
                     Err(error) => {
                         owner_commands
-                            .remove::<(McpApproveTrust, MutationStarted)>()
-                            .insert(McpMutationOutcome(Err(error)));
+                            .remove::<(ApproveTrust, MutationStarted)>()
+                            .insert(MutationOutcome(Err(error)));
                         continue;
                     }
                 },
-                None => McpTrustStore::default(),
+                None => TrustStore::default(),
             },
             (Some(ReadFileOutcome(Err(error))), _) => {
                 owner_commands
-                    .remove::<(McpApproveTrust, MutationStarted)>()
-                    .insert(McpMutationOutcome(Err(error.clone())));
+                    .remove::<(ApproveTrust, MutationStarted)>()
+                    .insert(MutationOutcome(Err(error.clone())));
                 continue;
             }
             (None, Some(failed)) => {
                 owner_commands
-                    .remove::<(McpApproveTrust, MutationStarted)>()
-                    .insert(McpMutationOutcome(Err(failed.error.to_string())));
+                    .remove::<(ApproveTrust, MutationStarted)>()
+                    .insert(MutationOutcome(Err(failed.error.to_string())));
                 continue;
             }
             (None, None) => continue,
@@ -438,8 +436,8 @@ fn apply_trust(
             Ok(text) => text,
             Err(error) => {
                 owner_commands
-                    .remove::<(McpApproveTrust, MutationStarted)>()
-                    .insert(McpMutationOutcome(Err(error)));
+                    .remove::<(ApproveTrust, MutationStarted)>()
+                    .insert(MutationOutcome(Err(error)));
                 continue;
             }
         };
@@ -490,13 +488,8 @@ fn finish_write(
         };
         if let Ok(mut owner_commands) = commands.get_entity(owner) {
             owner_commands
-                .remove::<(
-                    McpSaveEntry,
-                    McpDeleteEntry,
-                    McpApproveTrust,
-                    MutationStarted,
-                )>()
-                .insert(McpMutationOutcome(outcome));
+                .remove::<(SaveEntry, DeleteEntry, ApproveTrust, MutationStarted)>()
+                .insert(MutationOutcome(outcome));
         }
     }
 }

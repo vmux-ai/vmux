@@ -155,7 +155,7 @@ impl BlockingSubmit<'_, '_> {
             .commands
             .spawn((
                 OperationTarget::new(entity),
-                crate::JobCapture,
+                crate::Capture,
                 BlockingTaskInFlight { canceled, finished },
             ))
             .id();

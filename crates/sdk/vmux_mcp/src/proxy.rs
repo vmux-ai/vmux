@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 use url::Url;
 use vmux_job::process::{OwnedProcessGroup, OwnedProcessGroupIo};
 
-use crate::mcp_config::McpResolvedServer;
+use crate::mcp_config::ResolvedServer;
 
 pub(crate) const MAX_EVENT_BYTES: usize = 2 * 1024 * 1024;
 
@@ -318,32 +318,26 @@ pub(crate) struct McpConfigLoader {
 }
 
 impl McpConfigLoader {
-    pub(crate) fn resolve_servers(
-        &self,
-    ) -> Result<(Vec<McpResolvedServer>, Option<PathBuf>), String> {
+    pub(crate) fn resolve_servers(&self) -> Result<(Vec<ResolvedServer>, Option<PathBuf>), String> {
         vmux_tool::storage::LegacyToolsMigration(&self.config_dir)
             .migrate()
             .map_err(|error| error.to_string())?;
-        let workspace = self
-            .cwd
-            .as_deref()
-            .and_then(crate::McpWorkspaceRoot::resolve);
-        let mut input = crate::McpLayerInput::default();
+        let workspace = self.cwd.as_deref().and_then(crate::WorkspaceRoot::resolve);
+        let mut input = crate::LayerInput::default();
         if let Ok(text) = vmux_tool::io::LocalFs(&self.config_dir.join("mcp.ron")).read_to_string()
         {
-            input.global = crate::McpConfigFile::parse(&text).map_err(|error| error.to_string())?;
+            input.global = crate::ConfigFile::parse(&text).map_err(|error| error.to_string())?;
         }
         if self.profile_dir != self.config_dir
             && let Ok(text) =
                 vmux_tool::io::LocalFs(&self.profile_dir.join("mcp.ron")).read_to_string()
         {
-            input.profile =
-                crate::McpConfigFile::parse(&text).map_err(|error| error.to_string())?;
+            input.profile = crate::ConfigFile::parse(&text).map_err(|error| error.to_string())?;
         }
         if let Ok(text) =
             vmux_tool::io::LocalFs(&self.profile_dir.join("mcp-trust.ron")).read_to_string()
         {
-            input.trust = crate::McpTrustStore::parse(&text).map_err(|error| error.to_string())?;
+            input.trust = crate::TrustStore::parse(&text).map_err(|error| error.to_string())?;
         }
         let checkout_root = if let Some(workspace) = &workspace {
             input.repo_root = Some(workspace.primary_root.to_string_lossy().into_owned());
@@ -351,14 +345,14 @@ impl McpConfigLoader {
                 .read_to_string()
             {
                 input.project =
-                    crate::McpConfigFile::parse(&text).map_err(|error| error.to_string())?;
+                    crate::ConfigFile::parse(&text).map_err(|error| error.to_string())?;
             }
             if let Ok(text) =
                 vmux_tool::io::LocalFs(&workspace.primary_root.join(".vmux/mcp.local.ron"))
                     .read_to_string()
             {
                 input.primary_local =
-                    crate::McpConfigFile::parse(&text).map_err(|error| error.to_string())?;
+                    crate::ConfigFile::parse(&text).map_err(|error| error.to_string())?;
             }
             if workspace.checkout_root != workspace.primary_root
                 && let Ok(text) =
@@ -366,7 +360,7 @@ impl McpConfigLoader {
                         .read_to_string()
             {
                 input.worktree_local =
-                    crate::McpConfigFile::parse(&text).map_err(|error| error.to_string())?;
+                    crate::ConfigFile::parse(&text).map_err(|error| error.to_string())?;
             }
             Some(workspace.checkout_root.clone())
         } else {
@@ -378,7 +372,7 @@ impl McpConfigLoader {
     pub(crate) fn resolve_server(
         &self,
         server_id: &str,
-    ) -> Result<(McpResolvedServer, Option<PathBuf>), String> {
+    ) -> Result<(ResolvedServer, Option<PathBuf>), String> {
         let (servers, checkout_root) = self.resolve_servers()?;
         let server = servers
             .into_iter()

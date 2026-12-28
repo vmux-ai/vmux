@@ -8,7 +8,7 @@ use super::{
     CredentialWritten, Credentials, DevicePollOutcome, DevicePolling, OriginalCredential,
     OriginalManifest, Phase, PhaseState, Pkce, PrimaryFailure, ProposedCredential, Source, Stage,
 };
-use crate::mcp_config::McpServerOverride;
+use crate::mcp_config::ServerOverride;
 use crate::mcp_config::{McpConfigStore, McpConfigWritten};
 use crate::oauth::{
     AuthorizationServer, ClientRegistration, DeviceAuthorization,
@@ -109,7 +109,7 @@ fn manifest_write(
                 .insert(PhaseState(Phase::Complete));
             changed.write(ToolInventoryChanged(ToolProvider::new("mcp")));
         } else {
-            let entry = McpServerOverride::Define(crate::mcp_config::McpServerSpec::from(server));
+            let entry = ServerOverride::Define(crate::mcp_config::ServerSpec::from(server));
             let id = source.id.clone();
             let config_dir = store.paths.config_dir().to_path_buf();
             commands.entity(entity).insert(IoTask::spawn(async move {

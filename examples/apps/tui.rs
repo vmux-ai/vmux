@@ -1,7 +1,7 @@
 use bevy_app::Last;
 use bevy_ecs::prelude::*;
 use bevy_math::Vec2;
-use vmux_app::flex::{FlexDirection, LogicalComputedNode, Val};
+use vmux_app::flex::{Direction, LogicalComputedNode, Val};
 use vmux_app::prelude::*;
 use vmux_sdk::MinimalPlugins;
 use vmux_tui::prelude::*;
@@ -62,10 +62,10 @@ fn setup_workspace(config: Single<&TuiHostConfig>, mut commands: Commands) {
             Node {
                 width: Val::Percent(100.0),
                 height: Val::Percent(100.0),
-                flex_direction: FlexDirection::Row,
+                flex_direction: Direction::Row,
                 ..Default::default()
             },
-            FlexViewport(viewport),
+            Viewport(viewport),
             Children::spawn(WithRelated::new([editor_node, terminal_node])),
         ))
         .id();

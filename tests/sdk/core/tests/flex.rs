@@ -1,9 +1,9 @@
 use bevy_app::App;
 use bevy_ecs::prelude::*;
 use bevy_math::Vec2;
-use vmux_app::flex::{FlexDirection, LogicalComputedNode, UiRect, Val};
+use vmux_app::flex::{Direction, LogicalComputedNode, UiRect, Val};
 use vmux_app::prelude::{
-    ComputedNode, FlexPlugin, FlexViewport, LayoutContext, Node, VmuxEcsPlugin,
+    ComputedNode, FlexPlugin, Viewport, LayoutContext, Node, VmuxEcsPlugin,
 };
 
 #[test]
@@ -28,11 +28,11 @@ fn a_public_facade_lays_out_owned_nodes_without_a_window_or_profile() {
             Node {
                 width: Val::Percent(100.0),
                 height: Val::Percent(100.0),
-                flex_direction: FlexDirection::Row,
+                flex_direction: Direction::Row,
                 padding: UiRect::all(Val::Px(10.0)),
                 ..Default::default()
             },
-            FlexViewport(viewport),
+            Viewport(viewport),
             ChildOf(owner),
         ))
         .id();

@@ -14,7 +14,7 @@ use vmux_contract::store::{
 use vmux_ecs::time::BackoffPolicy;
 use vmux_ecs::{EntityTarget, PageMetadata, Uuid};
 #[cfg(test)]
-use vmux_profile::ProfilePaths;
+use vmux_profile::Paths;
 use vmux_profile::{ActiveProfile, ActiveProfileQuery, SessionEnvironment};
 use vmux_store::{
     AutoSave, AutoSavePaused, AutoSavePlugin, AutoSavePolicy, AutoSaveSet, Dirty, Save, StorePath,
@@ -133,7 +133,7 @@ fn spawn(
         None => {
             #[cfg(test)]
             {
-                ProfilePaths::current().store().join("store.ron")
+                Paths::current().store().join("store.ron")
             }
             #[cfg(not(test))]
             {

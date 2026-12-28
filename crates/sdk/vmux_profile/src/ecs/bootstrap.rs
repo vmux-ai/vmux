@@ -4,7 +4,7 @@ use bevy_app::{App, Plugin, PreStartup};
 use bevy_ecs::prelude::{Commands, Query, *};
 
 use crate::mcp_credentials::{McpCredentialAccess, McpCredentialStorage};
-use crate::{NativeRelocation, Profile, ProfilePaths, ProjectsDirectory, SessionEnvironment};
+use crate::{NativeRelocation, Paths, Profile, ProjectsDirectory, SessionEnvironment};
 
 use super::migration::{MigrationBarrierSet, MigrationComplete};
 use super::{ActiveProfile, McpCredentials, ProfileDirectories, ProjectsRoot, ProjectsRootFailure};
@@ -30,7 +30,7 @@ impl Plugin for BootstrapPlugin {
 #[derive(Component, Clone, Debug)]
 pub struct BootstrapSpec {
     pub profile: Profile,
-    pub paths: ProfilePaths,
+    pub paths: Paths,
     pub test: bool,
     pub projects_root: PathBuf,
 }
@@ -49,7 +49,7 @@ fn seed_default(existing: Query<Entity, With<BootstrapSpec>>, mut commands: Comm
         return;
     }
     let profile = Profile::current();
-    let paths = ProfilePaths::current();
+    let paths = Paths::current();
     let projects_root = paths.projects();
     commands.spawn((
         BootstrapSpec {
@@ -173,7 +173,7 @@ mod tests {
 
         fn run(&self, profile: &str, migration_disabled: bool, test_label: bool) -> App {
             let mut app = App::new();
-            let paths = ProfilePaths::at(Profile::named(profile), self.data());
+            let paths = Paths::at(Profile::named(profile), self.data());
             app.add_plugins(ProfilePlugin);
             app.world_mut().spawn(MigrationSpec {
                 home: self.home(),

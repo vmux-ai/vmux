@@ -17,7 +17,7 @@ use tokio::sync::mpsc;
 use vmux_job::CancelToken;
 use vmux_job::process::{BoundedProcess, BoundedProcessOptions};
 use vmux_path::{Executable, UserHome};
-use vmux_profile::ProfilePaths;
+use vmux_profile::Paths;
 
 use super::{
     CapturedPtyOutput, DrainedPtyReader, FinalizedPtyCommandEnv, JoinedPtyReader, NuConfigPaths,
@@ -322,7 +322,7 @@ impl TryFrom<&PtyCommandRequest<'_>> for PtyCommandBase {
             .find(|(name, _)| name == "HOME")
             .map(|(_, value)| value.clone())
             .or_else(|| {
-                let paths = ProfilePaths::current();
+                let paths = Paths::current();
                 if paths.isolated() {
                     Some(paths.tool_home().to_string_lossy().into_owned())
                 } else {

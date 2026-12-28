@@ -1,9 +1,9 @@
 use std::path::{Path, PathBuf};
 
-use crate::ProfilePaths;
+use crate::Paths;
 use crate::platform::NativeHome;
 
-impl ProfilePaths {
+impl Paths {
     pub fn tool_home(&self) -> PathBuf {
         if self.isolated() {
             self.profile().join("home")
@@ -17,7 +17,7 @@ impl ProfilePaths {
     }
 
     pub fn isolates_agent_home(&self) -> bool {
-        self.isolated() && !crate::ProfileEnvironment::current().demo_agent_auth
+        self.isolated() && !crate::Environment::current().demo_agent_auth
     }
 
     pub fn agent_config_directory(&self, configured: Option<PathBuf>, name: &str) -> PathBuf {

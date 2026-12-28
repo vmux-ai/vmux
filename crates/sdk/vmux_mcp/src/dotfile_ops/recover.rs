@@ -51,7 +51,7 @@ fn rollback(
         ),
         (With<Mutation>, With<Failure>, Without<CleanupFailed>),
     >,
-    captures: Query<&OperationTarget, With<vmux_job::JobCapture>>,
+    captures: Query<&OperationTarget, With<vmux_job::Capture>>,
     files: Query<(
         Entity,
         &ChildOf,
@@ -275,7 +275,7 @@ fn paths(
         ),
         Without<CleaningPaths>,
     >,
-    captures: Query<&OperationTarget, With<vmux_job::JobCapture>>,
+    captures: Query<&OperationTarget, With<vmux_job::Capture>>,
     mut commands: Commands,
 ) {
     for (entity, failed, saved) in &work {
@@ -338,7 +338,7 @@ fn paths_done(
         ),
         With<CleaningPaths>,
     >,
-    captures: Query<&OperationTarget, With<vmux_job::JobCapture>>,
+    captures: Query<&OperationTarget, With<vmux_job::Capture>>,
     mut commands: Commands,
 ) {
     for (file, parent, outcome, failed, requested, reverse) in &files {
@@ -401,7 +401,7 @@ fn mutation_completed(
         ),
         With<File>,
     >,
-    captures: Query<&OperationTarget, With<vmux_job::JobCapture>>,
+    captures: Query<&OperationTarget, With<vmux_job::Capture>>,
     mut commands: Commands,
 ) {
     for (entity, children, failed, started_save, restored, saved, reading, writing) in &work {

@@ -340,7 +340,7 @@ pub fn Page() -> Element {
 
     rsx! {
         View {
-            direction: FlexDirection::Column,
+            direction: Direction::Column,
             width: Val::Percent(100.0),
             height: Val::Percent(100.0),
             bg: bg_panel,
@@ -351,7 +351,7 @@ pub fn Page() -> Element {
                 }
             },
             View {
-                direction: FlexDirection::Row,
+                direction: Direction::Row,
                 width: Val::Percent(100.0),
                 height: Val::Px(1.0),
                 column_gap: 1,
@@ -365,12 +365,12 @@ pub fn Page() -> Element {
                 }
             }
             View {
-                direction: FlexDirection::Row,
+                direction: Direction::Row,
                 width: Val::Percent(100.0),
                 flex_grow: 1.0,
                 if state.sidebar_open {
                     View {
-                        direction: FlexDirection::Column,
+                        direction: Direction::Column,
                         width: Val::Px(22.0),
                         height: Val::Percent(100.0),
                         bg: bg_surface,
@@ -391,7 +391,7 @@ pub fn Page() -> Element {
                     }
                 }
                 View {
-                    direction: FlexDirection::Column,
+                    direction: Direction::Column,
                     flex_grow: 1.0,
                     height: Val::Percent(100.0),
                     bg: bg_panel,
@@ -407,7 +407,7 @@ pub fn Page() -> Element {
                             rsx! {
                                 View {
                                     key: "{idx}",
-                                    direction: FlexDirection::Row,
+                                    direction: Direction::Row,
                                     width: Val::Percent(100.0),
                                     height: Val::Px(1.0),
                                     bg: row_bg,
@@ -433,7 +433,7 @@ pub fn Page() -> Element {
                 }
             }
             View {
-                direction: FlexDirection::Row,
+                direction: Direction::Row,
                 width: Val::Percent(100.0),
                 height: Val::Px(1.0),
                 column_gap: 1,

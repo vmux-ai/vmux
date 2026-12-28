@@ -199,7 +199,7 @@ fn start_install_jobs(
         let name = request.name.clone();
         let store = match profiles.single() {
             Ok(profile) => store::PackageStore::from(profile.directories.0.lsp()),
-            Err(_) => store::PackageStore::from(vmux_profile::ProfilePaths::current().lsp()),
+            Err(_) => store::PackageStore::from(vmux_profile::Paths::current().lsp()),
         };
         let work = commands
             .spawn((
@@ -249,7 +249,7 @@ fn poll_install_jobs(
 ) {
     let store = match profiles.single() {
         Ok(profile) => store::PackageStore::from(profile.directories.0.lsp()),
-        Err(_) => store::PackageStore::from(vmux_profile::ProfilePaths::current().lsp()),
+        Err(_) => store::PackageStore::from(vmux_profile::Paths::current().lsp()),
     };
     for (entity, mut job) in &mut jobs {
         let current = views.contains(job.target) && store == job.store;

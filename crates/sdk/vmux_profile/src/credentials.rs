@@ -1,7 +1,7 @@
 use std::fmt;
 
 use crate::safe_storage::{SafeStorage, SafeStorageContext, SafeStorageError, SafeStorageName};
-use crate::{Profile, ProfilePaths};
+use crate::{Paths, Profile};
 
 #[derive(Debug)]
 pub enum CredentialStoreError {
@@ -43,7 +43,7 @@ impl CredentialStore {
     pub fn current(namespace: &str) -> Self {
         Self::at(
             Profile::current(),
-            ProfilePaths::current().application_data(),
+            Paths::current().application_data(),
             namespace,
         )
     }

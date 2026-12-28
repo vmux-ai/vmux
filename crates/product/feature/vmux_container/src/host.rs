@@ -162,7 +162,7 @@ struct Source(PathBuf);
 impl Default for Source {
     fn default() -> Self {
         Self(
-            vmux_profile::ProfilePaths::current()
+            vmux_profile::Paths::current()
                 .storage()
                 .container_settings(),
         )
@@ -182,7 +182,7 @@ fn spawn(
         .to_path_buf();
     let default_share = match env_config.home_dir.clone() {
         Some(path) => path,
-        None => vmux_profile::ProfilePaths::current().projects(),
+        None => vmux_profile::Paths::current().projects(),
     };
     let (settings, error) = match Settings::load(&source.0) {
         Ok(settings) => (Some(settings), String::new()),

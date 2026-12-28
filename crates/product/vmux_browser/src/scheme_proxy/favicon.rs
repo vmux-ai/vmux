@@ -11,7 +11,7 @@ use vmux_ecs::JobWake;
 use vmux_http::client::{HttpClient, HttpClientConfig, HttpClientRequest, RedirectPolicy};
 use vmux_job::blocking::{BlockingPool, BlockingTask};
 use vmux_path::{AtomicFile, BoundedFile};
-use vmux_profile::{ProfilePaths, SessionEnvironment};
+use vmux_profile::{Paths, SessionEnvironment};
 use vmux_ui::favicon::FaviconSource;
 
 const MAX_FAVICON_BYTES: usize = 128 * 1024;
@@ -166,7 +166,7 @@ impl FaviconProxyRequest {
     }
 
     fn load_or_fetch(&self, client: Option<&HttpClient>) -> Option<(Vec<u8>, &'static str)> {
-        let paths = ProfilePaths::current();
+        let paths = Paths::current();
         let cache = paths
             .shared_data()
             .join("cache")

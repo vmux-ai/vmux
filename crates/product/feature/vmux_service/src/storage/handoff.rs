@@ -2,7 +2,7 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use vmux_api::protocol::ClientMessage;
-use vmux_profile::{DataLease, ProfilePaths};
+use vmux_profile::{DataLease, Paths};
 use vmux_transport::service::ServiceCodec;
 
 use super::service::{ServiceFs, ServiceLockFile};
@@ -58,8 +58,8 @@ impl RuntimeHandoff {
             Err(error) => return Err(error),
         }
         let build = lease.active_build()?;
-        let data = ProfilePaths::current().shared_data();
-        let directory = ProfilePaths::runtime_data_for(&data, &build).join("services");
+        let data = Paths::current().shared_data();
+        let directory = Paths::runtime_data_for(&data, &build).join("services");
         let handoff = Self {
             deadline: Instant::now() + Duration::from_secs(5),
         };

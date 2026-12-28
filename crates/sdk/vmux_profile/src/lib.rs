@@ -20,8 +20,8 @@ pub use service::{RemotePaths, ServicePaths};
 pub use storage::logging;
 pub use storage::service::ServiceRuntimeFiles;
 pub use storage::{
-    ProfileStorage, STORAGE_CATALOG, StorageEntry, StorageFormat, StorageScope,
-    VAULT_IGNORED_ROOTS, VAULT_IGNORED_SUFFIXES, VaultSyncPolicy,
+    STORAGE_CATALOG, Storage, StorageEntry, StorageFormat, StorageScope, VAULT_IGNORED_ROOTS,
+    VAULT_IGNORED_SUFFIXES, VaultSyncPolicy,
 };
 pub use windows_layout::{RelocationError, RelocationSpec, WindowsProfileLayout};
 
@@ -59,7 +59,7 @@ pub struct Profile {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct ProfileEnvironment {
+pub struct Environment {
     pub test: bool,
     pub profile_raw: Option<String>,
     pub data_dir: Option<PathBuf>,
@@ -69,7 +69,7 @@ pub struct ProfileEnvironment {
     pub load_extensions: Option<String>,
 }
 
-impl ProfileEnvironment {
+impl Environment {
     pub fn current() -> Self {
         let mut env = Self::default();
         for (key, value) in std::env::vars_os() {
@@ -112,7 +112,7 @@ pub struct SessionEnvironment {
 
 impl SessionEnvironment {
     pub fn current() -> Self {
-        let env = ProfileEnvironment::current();
+        let env = Environment::current();
         Self {
             test: env.test,
             profile: Profile::named(env.profile_raw.as_deref().unwrap_or_default()),
@@ -126,14 +126,14 @@ impl SessionEnvironment {
     }
 
     pub fn is_test() -> bool {
-        ProfileEnvironment::current().test
+        Environment::current().test
     }
 }
 
 impl Profile {
     pub fn current() -> Self {
         Self::named(
-            ProfileEnvironment::current()
+            Environment::current()
                 .profile_raw
                 .as_deref()
                 .unwrap_or_default(),
@@ -199,7 +199,7 @@ impl From<Profile> for String {
 }
 
 #[derive(Clone, Debug)]
-pub struct ProfilePaths {
+pub struct Paths {
     build: &'static str,
     profile: Profile,
     data: PathBuf,
@@ -241,7 +241,7 @@ pub struct ProjectsDirectory(PathBuf);
 
 impl ProjectsDirectory {
     pub fn ensure() -> Result<Self, ProjectsDirectoryError> {
-        Self::ensure_at(ProfilePaths::current().projects())
+        Self::ensure_at(Paths::current().projects())
     }
 
     pub fn ensure_at(path: PathBuf) -> Result<Self, ProjectsDirectoryError> {
@@ -271,11 +271,10 @@ impl PlatformDataBase {
     }
 }
 
-impl ProfilePaths {
+impl Paths {
     pub fn at(profile: Profile, data: PathBuf) -> Self {
         assert!(data.is_absolute(), "profile data root must be absolute");
-        let (config, home) =
-            Self::native_paths(&data, ProfileEnvironment::current().data_dir.is_some());
+        let (config, home) = Self::native_paths(&data, Environment::current().data_dir.is_some());
         Self {
             build: BUILD_PROFILE,
             profile,
@@ -414,8 +413,8 @@ mod tests {
     #[test]
     fn isolated_settings_resolve_only_inside_the_fixture_directory() {
         let fixture = tempfile::tempdir().unwrap();
-        let (config_dir, home_dir) = ProfilePaths::native_paths(fixture.path(), true);
-        let paths = ProfilePaths {
+        let (config_dir, home_dir) = Paths::native_paths(fixture.path(), true);
+        let paths = Paths {
             build: "dev",
             profile: Profile::named("onboarding"),
             data: fixture.path().to_path_buf(),
@@ -447,7 +446,7 @@ mod tests {
     #[test]
     fn recording_dir_is_nested_under_profile() {
         assert_eq!(
-            ProfilePaths::recording_dir_for(Path::new("/data/Vmux"), "personal"),
+            Paths::recording_dir_for(Path::new("/data/Vmux"), "personal"),
             PathBuf::from("/data/Vmux/profiles/personal/recording")
         );
     }
@@ -455,7 +454,7 @@ mod tests {
     #[test]
     fn recording_dir_test_profile_is_nested() {
         assert_eq!(
-            ProfilePaths::recording_dir_for(Path::new("/data/Vmux"), "test"),
+            Paths::recording_dir_for(Path::new("/data/Vmux"), "test"),
             PathBuf::from("/data/Vmux/profiles/test/recording")
         );
     }
@@ -474,11 +473,11 @@ mod tests {
     fn store_dir_is_profile_agnostic_base() {
         let base = Path::new("/data/Vmux/dev");
         assert_eq!(
-            ProfilePaths::store_dir_for(base, "personal"),
+            Paths::store_dir_for(base, "personal"),
             PathBuf::from("/data/Vmux/dev")
         );
         assert_eq!(
-            ProfilePaths::store_dir_for(base, "gregor"),
+            Paths::store_dir_for(base, "gregor"),
             PathBuf::from("/data/Vmux/dev")
         );
     }
@@ -499,11 +498,11 @@ mod tests {
     fn spaces_root_is_profile_agnostic() {
         let data = Path::new("/data/Vmux");
         assert_eq!(
-            ProfilePaths::spaces_root_for(data, "personal"),
+            Paths::spaces_root_for(data, "personal"),
             PathBuf::from("/data/Vmux/spaces")
         );
         assert_eq!(
-            ProfilePaths::spaces_root_for(data, "gregor"),
+            Paths::spaces_root_for(data, "gregor"),
             PathBuf::from("/data/Vmux/spaces")
         );
     }
@@ -523,8 +522,7 @@ mod tests {
     #[test]
     fn local_and_dev_reuse_browser_cookies_without_mixing_named_profiles() {
         let directory = tempfile::tempdir().unwrap();
-        let mut local =
-            ProfilePaths::at(Profile::named("personal"), directory.path().to_path_buf());
+        let mut local = Paths::at(Profile::named("personal"), directory.path().to_path_buf());
         local.build = "local";
         let mut dev = local.clone();
         dev.build = "dev";
@@ -541,8 +539,7 @@ mod tests {
     #[test]
     fn browser_profile_adopts_legacy_local_data_once_without_overwriting_it() {
         let directory = tempfile::tempdir().unwrap();
-        let mut paths =
-            ProfilePaths::at(Profile::named("personal"), directory.path().to_path_buf());
+        let mut paths = Paths::at(Profile::named("personal"), directory.path().to_path_buf());
         paths.build = "dev";
         let legacy = paths.profile().join("cef/local-worktree-a");
         std::fs::create_dir_all(&legacy).unwrap();
@@ -575,7 +572,7 @@ mod tests {
     fn copied_browser_profile_cannot_link_back_to_live_data() {
         let live = tempfile::tempdir().unwrap();
         let copy = tempfile::tempdir().unwrap();
-        let mut paths = ProfilePaths::at(Profile::named("personal"), copy.path().to_path_buf());
+        let mut paths = Paths::at(Profile::named("personal"), copy.path().to_path_buf());
         paths.build = "dev";
         std::fs::write(live.path().join("Cookies"), b"live login").unwrap();
         std::fs::create_dir_all(paths.profile().join("cef")).unwrap();
@@ -592,8 +589,7 @@ mod tests {
     #[test]
     fn dangling_browser_profile_link_recovers_without_blocking_startup() {
         let directory = tempfile::tempdir().unwrap();
-        let mut paths =
-            ProfilePaths::at(Profile::named("personal"), directory.path().to_path_buf());
+        let mut paths = Paths::at(Profile::named("personal"), directory.path().to_path_buf());
         paths.build = "dev";
         std::fs::create_dir_all(paths.profile().join("cef")).unwrap();
         std::os::unix::fs::symlink("local-removed", paths.cef_directory()).unwrap();
@@ -612,8 +608,7 @@ mod tests {
     #[test]
     fn copied_store_and_runtime_are_separate_from_normal_data() {
         let directory = tempfile::tempdir().unwrap();
-        let mut local =
-            ProfilePaths::at(Profile::named("personal"), directory.path().join("normal"));
+        let mut local = Paths::at(Profile::named("personal"), directory.path().join("normal"));
         local.build = "local";
         let mut dev = local.clone();
         dev.build = "dev";
@@ -623,7 +618,7 @@ mod tests {
             b"workspace"
         );
         assert_ne!(local.runtime_data(), dev.runtime_data());
-        dev = ProfilePaths::at(Profile::named("personal"), directory.path().join("copy"));
+        dev = Paths::at(Profile::named("personal"), directory.path().join("copy"));
         dev.build = "dev";
         assert!(!dev.store().join("store.ron").exists());
         assert!(dev.runtime_data().starts_with(&dev.data));
@@ -645,7 +640,7 @@ mod tests {
     #[test]
     fn space_dir_is_under_vmux_spaces() {
         assert_eq!(
-            ProfilePaths::space_dir_path(Path::new("/data/Vmux"), "personal", "work"),
+            Paths::space_dir_path(Path::new("/data/Vmux"), "personal", "work"),
             PathBuf::from("/data/Vmux/spaces/work")
         );
     }
@@ -657,8 +652,8 @@ mod tests {
             let data = directory
                 .path()
                 .join(if isolated { "copied" } else { "native" });
-            let (config, home) = ProfilePaths::native_paths(&data, isolated);
-            let paths = ProfilePaths {
+            let (config, home) = Paths::native_paths(&data, isolated);
+            let paths = Paths {
                 build: "dev",
                 profile: Profile::named("personal"),
                 data,
@@ -682,11 +677,11 @@ mod tests {
     fn settings_candidates_prefer_per_build_override_then_shared() {
         let base = PathBuf::from("/base");
         assert_eq!(
-            ProfilePaths::settings_candidates_in(&base, None),
+            Paths::settings_candidates_in(&base, None),
             vec![base.join("settings.ron")]
         );
         assert_eq!(
-            ProfilePaths::settings_candidates_in(&base, Some("dev")),
+            Paths::settings_candidates_in(&base, Some("dev")),
             vec![
                 base.join("dev").join("settings.ron"),
                 base.join("settings.ron"),

@@ -472,7 +472,7 @@ fn admission_uses_shared_server_facts_and_refuses_foreign_or_unreadable_slots() 
                 access: vmux_profile::mcp_credentials::McpCredentialAccess::default(),
                 storage: vmux_profile::mcp_credentials::McpCredentialStorage::at(
                     profile.clone(),
-                    vmux_profile::ProfilePaths::at(profile, directory.path().to_path_buf()),
+                    vmux_profile::Paths::at(profile, directory.path().to_path_buf()),
                 ),
             })
             .id();
@@ -565,7 +565,7 @@ fn one_server_binding_refuses_a_second_page_admission() {
             access: vmux_profile::mcp_credentials::McpCredentialAccess::default(),
             storage: vmux_profile::mcp_credentials::McpCredentialStorage::at(
                 profile.clone(),
-                vmux_profile::ProfilePaths::at(profile, directory.path().to_path_buf()),
+                vmux_profile::Paths::at(profile, directory.path().to_path_buf()),
             ),
         })
         .id();

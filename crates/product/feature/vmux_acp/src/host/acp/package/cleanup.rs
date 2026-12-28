@@ -27,7 +27,7 @@ impl Plugin for CleanupPlugin {
 
 fn adopt(
     transfers: Populated<(Entity, &StagingTransfer, Has<CreateStaging>)>,
-    captured: Query<&OperationTarget, With<vmux_job::JobCapture>>,
+    captured: Query<&OperationTarget, With<vmux_job::Capture>>,
     wake: Option<Res<vmux_ecs::JobWake>>,
     mut commands: Commands,
 ) {
@@ -214,7 +214,7 @@ fn release(
         Option<&Scopes>,
     )>,
     mut inspections: MessageWriter<InspectRequest>,
-    captured: Query<&OperationTarget, With<vmux_job::JobCapture>>,
+    captured: Query<&OperationTarget, With<vmux_job::Capture>>,
     staging: Query<&StagingFor>,
     wake: Option<Res<vmux_ecs::JobWake>>,
     mut commands: Commands,

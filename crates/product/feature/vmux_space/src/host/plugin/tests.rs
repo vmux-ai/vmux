@@ -4,7 +4,7 @@ use vmux_contract::layout::TabLayoutSpawnRequest;
 use vmux_contract::layout::space::CurrentSpace;
 use vmux_feature::settings::SettingsSaveRequest;
 use vmux_git::worktree;
-use vmux_profile::{ActiveProfile, Profile as EcsProfile, ProfileDirectories, ProfilePaths};
+use vmux_profile::{ActiveProfile, Paths, Profile as EcsProfile, ProfileDirectories};
 use vmux_test::{TestCorePlugins, TestTempDir};
 
 use crate::settings::{GlobalStartupUrl, SpaceConfig, SpaceKey, SpaceOverrides, SpaceProject};
@@ -170,7 +170,7 @@ fn bootstrap_preserves_profile_identity_and_refuses_existing_or_restored_spaces(
         let mut fixture = IdentityFixture::new();
         fixture.app.world_mut().spawn((
             ActiveProfile(EcsProfile::current()),
-            ProfileDirectories(ProfilePaths::current()),
+            ProfileDirectories(Paths::current()),
             Name::new("Team"),
         ));
         if case == 1 {

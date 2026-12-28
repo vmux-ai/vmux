@@ -30,14 +30,14 @@ fn spawn(mut commands: Commands) {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct McpManifest {
+pub struct Manifest {
     #[serde(default)]
-    pub servers: BTreeMap<String, McpServerManifest>,
+    pub servers: BTreeMap<String, ServerManifest>,
 }
 
 #[derive(Component, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct McpServerManifest {
-    pub transport: McpTransport,
+pub struct ServerManifest {
+    pub transport: Transport,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub command: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -58,7 +58,7 @@ pub struct McpServerManifest {
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
-pub enum McpTransport {
+pub enum Transport {
     #[default]
     Stdio,
     Http,
@@ -85,13 +85,13 @@ impl fmt::Display for McpDocumentError {
 impl std::error::Error for McpDocumentError {}
 
 #[cfg(feature = "host")]
-pub struct McpConfigDocument {
+pub struct ConfigDocument {
     document: serde_json::Value,
     toml: bool,
 }
 
 #[cfg(feature = "host")]
-impl McpConfigDocument {
+impl ConfigDocument {
     pub fn parse(source: &str) -> Result<Self, McpDocumentError> {
         if let Ok(document) = serde_json::from_str::<serde_json::Value>(source) {
             return Ok(Self {
@@ -145,7 +145,7 @@ impl McpConfigDocument {
     }
 }
 
-impl TryFrom<&serde_json::Value> for McpServerManifest {
+impl TryFrom<&serde_json::Value> for ServerManifest {
     type Error = String;
 
     fn try_from(value: &serde_json::Value) -> Result<Self, Self::Error> {
@@ -176,22 +176,22 @@ impl TryFrom<&serde_json::Value> for McpServerManifest {
         let transport = string_field("transport")
             .or_else(|| string_field("type"))
             .map(|transport| match transport.as_str() {
-                "sse" => McpTransport::Sse,
-                "http" | "streamable-http" => McpTransport::Http,
-                _ => McpTransport::Stdio,
+                "sse" => Transport::Sse,
+                "http" | "streamable-http" => Transport::Http,
+                _ => Transport::Stdio,
             })
             .unwrap_or_else(|| {
                 if url.is_some() {
-                    McpTransport::Http
+                    Transport::Http
                 } else {
-                    McpTransport::Stdio
+                    Transport::Stdio
                 }
             });
         match transport {
-            McpTransport::Stdio if command.is_none() => {
+            Transport::Stdio if command.is_none() => {
                 return Err("stdio MCP server is missing command".to_string());
             }
-            McpTransport::Http | McpTransport::Sse if url.is_none() => {
+            Transport::Http | Transport::Sse if url.is_none() => {
                 return Err("remote MCP server is missing url".to_string());
             }
             _ => {}

@@ -255,7 +255,7 @@ impl GitHubCli {
         let executable = vmux_path::Executable::find("gh")?.into_path();
         Some(Self {
             executable,
-            config_dir: vmux_profile::ProfilePaths::current()
+            config_dir: vmux_profile::Paths::current()
                 .application_data()
                 .join("auth/github"),
         })

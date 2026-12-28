@@ -255,6 +255,30 @@ fn renamed_entry_key(entry: &str, renames: &BTreeMap<String, String>) -> Option<
     None
 }
 
+pub(crate) fn restored_sdk_domain_prefix_key(entry: &str) -> Option<String> {
+    let (path, type_name) = entry.split_once('|')?;
+    if type_name.is_empty() || type_name.contains('|') {
+        return None;
+    }
+    let after_sdk = path.strip_prefix("crates/sdk/vmux_")?;
+    let (domain, _) = after_sdk.split_once('/')?;
+    if domain.is_empty() {
+        return None;
+    }
+    let mut prefix = String::new();
+    for word in domain.split('_') {
+        let mut chars = word.chars();
+        if let Some(first) = chars.next() {
+            prefix.push(first.to_ascii_uppercase());
+            prefix.push_str(chars.as_str());
+        }
+    }
+    if prefix.is_empty() {
+        return None;
+    }
+    Some(format!("{path}|{prefix}{type_name}"))
+}
+
 fn lookup_base_count_with_promotion(
     rel: &str,
     current: &BTreeMap<String, usize>,
@@ -265,6 +289,12 @@ fn lookup_base_count_with_promotion(
         return Some(count);
     }
     if let Some(old_key) = renamed_entry_key(rel, renames)
+        && !current.contains_key(&old_key)
+        && let Some(&count) = base.get(&old_key)
+    {
+        return Some(count);
+    }
+    if let Some(old_key) = restored_sdk_domain_prefix_key(rel)
         && !current.contains_key(&old_key)
         && let Some(&count) = base.get(&old_key)
     {
@@ -325,6 +355,12 @@ fn entry_exists_in_base_with_promotion(
         return true;
     }
     if let Some(old_entry) = renamed_entry_key(entry, renames)
+        && !current.contains(&old_entry)
+        && base.contains(&old_entry)
+    {
+        return true;
+    }
+    if let Some(old_entry) = restored_sdk_domain_prefix_key(entry)
         && !current.contains(&old_entry)
         && base.contains(&old_entry)
     {
@@ -555,6 +591,25 @@ fn ratchet_baseline_helpers_enforce_sort_shrink_stale_and_sdk_promotion() {
             &renames
         )
         .len(),
+        1
+    );
+
+    let prefixed_base =
+        BTreeMap::from([("crates/sdk/vmux_http/src/lib.rs|HttpServer".to_string(), 7)]);
+    let stripped_cur = BTreeMap::from([("crates/sdk/vmux_http/src/lib.rs|Server".to_string(), 7)]);
+    assert!(evaluate_count_baseline_growth(&stripped_cur, &prefixed_base, true).is_empty());
+    let stripped_grown =
+        BTreeMap::from([("crates/sdk/vmux_http/src/lib.rs|Server".to_string(), 8)]);
+    assert_eq!(
+        evaluate_count_baseline_growth(&stripped_grown, &prefixed_base, true).len(),
+        1
+    );
+    let stripped_dup = BTreeMap::from([
+        ("crates/sdk/vmux_http/src/lib.rs|HttpServer".to_string(), 7),
+        ("crates/sdk/vmux_http/src/lib.rs|Server".to_string(), 7),
+    ]);
+    assert_eq!(
+        evaluate_count_baseline_growth(&stripped_dup, &prefixed_base, true).len(),
         1
     );
 }

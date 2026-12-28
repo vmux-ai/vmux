@@ -154,7 +154,7 @@ fn closing_pane_preserves_surviving_split_direction() {
                 direction: PaneSplitDirection::Row,
             },
             Node {
-                flex_direction: FlexDirection::Row,
+                flex_direction: Direction::Row,
                 ..Default::default()
             },
             ChildOf(tab),
@@ -168,7 +168,7 @@ fn closing_pane_preserves_surviving_split_direction() {
                 direction: PaneSplitDirection::Column,
             },
             Node {
-                flex_direction: FlexDirection::Column,
+                flex_direction: Direction::Column,
                 ..Default::default()
             },
             ChildOf(root),
@@ -206,7 +206,7 @@ fn closing_pane_preserves_surviving_split_direction() {
     assert_eq!(split.direction, PaneSplitDirection::Column);
     assert_eq!(
         app.world().get::<Node>(root).unwrap().flex_direction,
-        FlexDirection::Column
+        Direction::Column
     );
     let leaves: Vec<Entity> = app.world().get::<Children>(root).unwrap().iter().collect();
     assert_eq!(leaves.len(), 2);
@@ -229,7 +229,7 @@ fn closing_one_of_three_siblings_keeps_split_intact() {
                 direction: PaneSplitDirection::Row,
             },
             Node {
-                flex_direction: FlexDirection::Row,
+                flex_direction: Direction::Row,
                 ..Default::default()
             },
             ChildOf(tab),
@@ -297,7 +297,7 @@ fn collapsing_nested_split_preserves_pane_size_flex_grow() {
                 direction: PaneSplitDirection::Row,
             },
             Node {
-                flex_direction: FlexDirection::Row,
+                flex_direction: Direction::Row,
                 ..Default::default()
             },
             ChildOf(tab),
@@ -313,7 +313,7 @@ fn collapsing_nested_split_preserves_pane_size_flex_grow() {
             PaneSize { flex_grow: 3.0 },
             Node {
                 flex_grow: 3.0,
-                flex_direction: FlexDirection::Column,
+                flex_direction: Direction::Column,
                 ..Default::default()
             },
             ChildOf(root),

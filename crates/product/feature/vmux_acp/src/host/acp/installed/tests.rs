@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use vmux_profile::{ActiveProfile, Profile, ProfileDirectories, ProfilePaths};
+use vmux_profile::{ActiveProfile, Paths, Profile, ProfileDirectories};
 use vmux_test::{TestJobWake, TestTempDir};
 
 use super::super::registry::{BinaryTarget, Distribution, PackageDist};
@@ -56,7 +56,7 @@ struct Fixture {
 impl Fixture {
     fn new() -> Self {
         let directory = TestTempDir::new("vmux-acp-installed").unwrap();
-        let paths = ProfilePaths::at(Profile::named("test"), directory.path().join("data"));
+        let paths = Paths::at(Profile::named("test"), directory.path().join("data"));
         let agents = paths.agents();
         let target = match (std::env::consts::OS, std::env::consts::ARCH) {
             ("macos", "aarch64") => "darwin-arm64",

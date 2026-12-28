@@ -14,8 +14,8 @@ use vmux_tool::state::{ToolOperationKind, ToolStatus};
 use vmux_tool::tool_inventory::{Manifest, Scan};
 use vmux_tool::{ToolProviderId, ToolStore, ToolTaskSet};
 
-use crate::mcp_config::{McpConfigFile, McpLayerInput, McpResolvedServer};
-use crate::{McpConfigDocument, McpServerManifest};
+use crate::mcp_config::{ConfigFile, LayerInput, ResolvedServer};
+use crate::{ConfigDocument, ServerManifest};
 
 pub(crate) struct McpInventoryPlugin;
 
@@ -41,13 +41,13 @@ struct SourceFile;
 struct GlobalConfigFile;
 
 #[derive(Component)]
-struct GlobalConfig(McpConfigFile);
+struct GlobalConfig(ConfigFile);
 
 #[derive(Component)]
 struct SourceDone;
 
 #[derive(Component)]
-struct ParsedDocument(McpConfigDocument);
+struct ParsedDocument(ConfigDocument);
 
 fn observe(
     trigger: On<ObserveProviderRequest>,
@@ -153,7 +153,7 @@ fn read(
             let parsed = bytes.and_then(|bytes| match bytes {
                 Some(bytes) => std::str::from_utf8(bytes)
                     .map_err(|error| error.to_string())
-                    .and_then(|text| McpConfigFile::parse(text).map_err(|error| error.to_string()))
+                    .and_then(|text| ConfigFile::parse(text).map_err(|error| error.to_string()))
                     .map(Some),
                 None => Ok(None),
             });
@@ -180,7 +180,7 @@ fn read(
         let result = bytes.and_then(|bytes| match bytes {
             Some(bytes) => std::str::from_utf8(bytes)
                 .map_err(|error| error.to_string())
-                .and_then(|text| McpConfigDocument::parse(text).map_err(|error| error.to_string()))
+                .and_then(|text| ConfigDocument::parse(text).map_err(|error| error.to_string()))
                 .map(Some),
             None => Ok(None),
         });
@@ -242,7 +242,7 @@ fn decode(
             {
                 continue;
             }
-            match McpServerManifest::try_from(&value) {
+            match ServerManifest::try_from(&value) {
                 Ok(definition) => {
                     definitions.insert(name, definition);
                 }
@@ -280,7 +280,7 @@ fn publish(
     sources: Query<(&ChildOf, Has<SourceDone>), With<SourceFile>>,
     definitions: Query<(
         &vmux_tool::observation::Id,
-        &McpServerManifest,
+        &ServerManifest,
         &Source,
         &ChildOf,
     )>,
@@ -296,11 +296,11 @@ fn publish(
             continue;
         }
         let _ = manifests.get(parent.parent());
-        let layer = McpLayerInput {
+        let layer = LayerInput {
             global: global.map(|config| config.0.clone()).unwrap_or_default(),
             ..Default::default()
         };
-        let managed_servers: BTreeMap<String, McpResolvedServer> = layer
+        let managed_servers: BTreeMap<String, ResolvedServer> = layer
             .resolve()
             .into_iter()
             .map(|server| (server.id.clone(), server))

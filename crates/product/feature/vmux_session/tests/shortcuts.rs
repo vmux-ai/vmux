@@ -9,7 +9,7 @@ use vmux_feature::command::{
     Binding, CommandDefinition, CommandInvocation, CommandRuntimePlugin, KeyCombo, KeyContext,
     Keymap, Shortcut, Source, When,
 };
-use vmux_profile::{ActiveProfile, Profile, ProfileDirectories, ProfilePaths};
+use vmux_profile::{ActiveProfile, Paths, Profile, ProfileDirectories};
 use vmux_session::event::{ManagerSelectionChanged, SessionsArchive};
 use vmux_session::host::SessionManagerView;
 use vmux_session::state::ManagerUiState;
@@ -57,7 +57,7 @@ fn session_command_app() -> (App, TestTempDir) {
     .add_observer(record_open)
     .add_observer(record_archive);
     let profile = Profile::named("session-shortcuts");
-    let paths = ProfilePaths::at(profile.clone(), directory.path().to_path_buf());
+    let paths = Paths::at(profile.clone(), directory.path().to_path_buf());
     app.world_mut().spawn((
         ActiveProfile(profile),
         Name::new("Session shortcuts profile"),

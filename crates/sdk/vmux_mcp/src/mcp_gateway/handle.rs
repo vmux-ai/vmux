@@ -1,7 +1,7 @@
 use crossbeam_channel::{Sender, bounded, unbounded};
 use serde_json::Value;
 
-use super::{ExternalListOutcome, McpGateway, McpGatewayError};
+use super::{ExternalListOutcome, Gateway, McpGatewayError};
 
 enum GatewayCommand {
     List {
@@ -20,17 +20,17 @@ enum GatewayCommand {
 }
 
 #[derive(Clone)]
-pub struct McpGatewayHandle {
+pub struct GatewayHandle {
     sender: Sender<GatewayCommand>,
     _runtime: vmux_ecs::TokioRuntime,
 }
 
-impl McpGatewayHandle {
-    pub fn spawn(gateway: McpGateway) -> Self {
+impl GatewayHandle {
+    pub fn spawn(gateway: Gateway) -> Self {
         Self::spawn_with_runtime(gateway, vmux_ecs::TokioRuntime::new())
     }
 
-    pub fn spawn_with_runtime(mut gateway: McpGateway, runtime: vmux_ecs::TokioRuntime) -> Self {
+    pub fn spawn_with_runtime(mut gateway: Gateway, runtime: vmux_ecs::TokioRuntime) -> Self {
         let (sender, receiver) = unbounded::<GatewayCommand>();
         let handle = runtime.handle.clone();
         gateway.attach_runtime(vmux_ecs::TokioRuntime::from_handle(handle.clone()));

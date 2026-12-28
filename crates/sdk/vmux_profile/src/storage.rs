@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use crate::ProfilePaths;
+use crate::Paths;
 
 pub(crate) mod fs;
 pub(crate) mod lease;
@@ -326,15 +326,15 @@ pub const STORAGE_CATALOG: &[StorageEntry] = &[
 ];
 
 #[derive(Clone, Copy, Debug)]
-pub struct ProfileStorage<'a>(pub &'a ProfilePaths);
+pub struct Storage<'a>(pub &'a Paths);
 
-impl ProfilePaths {
-    pub fn storage(&self) -> ProfileStorage<'_> {
-        ProfileStorage(self)
+impl Paths {
+    pub fn storage(&self) -> Storage<'_> {
+        Storage(self)
     }
 }
 
-impl ProfileStorage<'_> {
+impl Storage<'_> {
     pub fn tools_manifest(self) -> PathBuf {
         self.0.config().join("tools.ron")
     }
@@ -489,7 +489,7 @@ mod tests {
     #[test]
     fn profile_storage_resolves_canonical_and_legacy_paths() {
         let root = tempfile::tempdir().unwrap();
-        let paths = ProfilePaths::isolated_at(Profile::named("work"), root.path().to_path_buf());
+        let paths = Paths::isolated_at(Profile::named("work"), root.path().to_path_buf());
         let storage = paths.storage();
         assert_eq!(storage.tools_manifest(), paths.config().join("tools.ron"));
         assert_eq!(

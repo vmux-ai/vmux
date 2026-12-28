@@ -233,11 +233,7 @@ fn spawn(existing: Query<(), With<HandoffRoot>>, mut commands: Commands) {
     }
     commands.spawn((
         Name::new("Agent handoff directory"),
-        HandoffRoot(
-            vmux_profile::ProfilePaths::current()
-                .profile()
-                .join("handoffs"),
-        ),
+        HandoffRoot(vmux_profile::Paths::current().profile().join("handoffs")),
     ));
 }
 

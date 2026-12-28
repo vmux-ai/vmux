@@ -4,15 +4,15 @@ use std::fmt::Write;
 use ring::digest::{SHA256, digest};
 use serde::{Deserialize, Serialize};
 
-use super::{McpAuthSpec, McpConfigError, McpDisclosure, McpServerOverride, McpServerSpec};
-use crate::{McpManifest, McpServerManifest, McpTransport};
+use super::{AuthSpec, Disclosure, McpConfigError, ServerOverride, ServerSpec};
+use crate::{Manifest, ServerManifest, Transport};
 
-impl TryFrom<&McpServerManifest> for McpServerSpec {
+impl TryFrom<&ServerManifest> for ServerSpec {
     type Error = &'static str;
 
-    fn try_from(manifest: &McpServerManifest) -> Result<Self, Self::Error> {
+    fn try_from(manifest: &ServerManifest) -> Result<Self, Self::Error> {
         match manifest.transport {
-            McpTransport::Stdio => Ok(Self::Stdio {
+            Transport::Stdio => Ok(Self::Stdio {
                 command: manifest
                     .command
                     .clone()
@@ -22,9 +22,9 @@ impl TryFrom<&McpServerManifest> for McpServerSpec {
                 cwd: manifest.cwd.clone(),
                 enabled: true,
                 agents: Vec::new(),
-                disclosure: McpDisclosure::Compact,
+                disclosure: Disclosure::Compact,
             }),
-            McpTransport::Http => Ok(Self::Http {
+            Transport::Http => Ok(Self::Http {
                 url: manifest
                     .url
                     .clone()
@@ -32,12 +32,12 @@ impl TryFrom<&McpServerManifest> for McpServerSpec {
                 headers: manifest.headers.clone(),
                 header_env: manifest.header_env.clone(),
                 bearer_token_env_var: manifest.bearer_token_env_var.clone(),
-                auth: McpAuthSpec::None,
+                auth: AuthSpec::None,
                 enabled: true,
                 agents: Vec::new(),
-                disclosure: McpDisclosure::Compact,
+                disclosure: Disclosure::Compact,
             }),
-            McpTransport::Sse => Ok(Self::Sse {
+            Transport::Sse => Ok(Self::Sse {
                 url: manifest
                     .url
                     .clone()
@@ -45,24 +45,24 @@ impl TryFrom<&McpServerManifest> for McpServerSpec {
                 headers: manifest.headers.clone(),
                 header_env: manifest.header_env.clone(),
                 bearer_token_env_var: manifest.bearer_token_env_var.clone(),
-                auth: McpAuthSpec::None,
+                auth: AuthSpec::None,
                 enabled: true,
                 agents: Vec::new(),
-                disclosure: McpDisclosure::Compact,
+                disclosure: Disclosure::Compact,
             }),
         }
     }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct McpConfigFile {
-    #[serde(default = "McpConfigFile::default_version")]
+pub struct ConfigFile {
+    #[serde(default = "ConfigFile::default_version")]
     pub version: u32,
     #[serde(default)]
-    pub servers: BTreeMap<String, McpServerOverride>,
+    pub servers: BTreeMap<String, ServerOverride>,
 }
 
-impl Default for McpConfigFile {
+impl Default for ConfigFile {
     fn default() -> Self {
         Self {
             version: Self::VERSION,
@@ -71,7 +71,7 @@ impl Default for McpConfigFile {
     }
 }
 
-impl McpConfigFile {
+impl ConfigFile {
     const VERSION: u32 = 1;
 
     fn default_version() -> u32 {
@@ -88,14 +88,14 @@ impl McpConfigFile {
         Ok(config)
     }
 
-    pub fn from_legacy(manifest: &McpManifest) -> Self {
+    pub fn from_legacy(manifest: &Manifest) -> Self {
         let mut servers = BTreeMap::new();
         for (id, server) in &manifest.servers {
             if id == "vmux" || id.trim().is_empty() {
                 continue;
             }
-            if let Ok(spec) = McpServerSpec::try_from(server) {
-                servers.insert(id.clone(), McpServerOverride::Define(spec));
+            if let Ok(spec) = ServerSpec::try_from(server) {
+                servers.insert(id.clone(), ServerOverride::Define(spec));
             }
         }
         Self {
@@ -127,12 +127,12 @@ impl McpConfigFile {
     }
 }
 
-impl TryFrom<&McpConfigFile> for String {
+impl TryFrom<&ConfigFile> for String {
     type Error = String;
 
-    fn try_from(config: &McpConfigFile) -> Result<Self, Self::Error> {
+    fn try_from(config: &ConfigFile) -> Result<Self, Self::Error> {
         let mut config = config.clone();
-        config.version = McpConfigFile::VERSION;
+        config.version = ConfigFile::VERSION;
         config.normalize();
         let pretty = ron::ser::PrettyConfig::new()
             .struct_names(false)
@@ -145,7 +145,7 @@ impl TryFrom<&McpConfigFile> for String {
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub enum McpConfigScope {
+pub enum ConfigScope {
     #[default]
     Global,
     Profile,
@@ -153,7 +153,7 @@ pub enum McpConfigScope {
     ProjectLocal,
 }
 
-impl McpConfigScope {
+impl ConfigScope {
     pub fn label(self) -> &'static str {
         match self {
             Self::Global => "global · mcp.ron",
@@ -165,18 +165,18 @@ impl McpConfigScope {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct McpTrustStore {
-    #[serde(default = "McpConfigFile::default_version")]
+pub struct TrustStore {
+    #[serde(default = "ConfigFile::default_version")]
     pub version: u32,
     #[serde(default)]
     pub repositories: BTreeMap<String, BTreeMap<String, String>>,
 }
 
-impl McpTrustStore {
+impl TrustStore {
     pub fn parse(source: &str) -> Result<Self, McpConfigError> {
         let store: Self =
             ron::from_str(source).map_err(|error| McpConfigError::Parse(error.to_string()))?;
-        if store.version != McpConfigFile::VERSION {
+        if store.version != ConfigFile::VERSION {
             return Err(McpConfigError::UnsupportedTrustVersion(store.version));
         }
         Ok(store)
@@ -196,7 +196,7 @@ impl McpTrustStore {
             .insert(server_id, entry_digest);
     }
 
-    pub fn digest_entry(entry: &McpServerOverride) -> Result<String, McpConfigError> {
+    pub fn digest_entry(entry: &ServerOverride) -> Result<String, McpConfigError> {
         let canonical =
             ron::to_string(entry).map_err(|error| McpConfigError::Serialize(error.to_string()))?;
         Ok(Self::sha256_hex(canonical.as_bytes()))
@@ -211,18 +211,18 @@ impl McpTrustStore {
         hex
     }
 
-    fn legacy_ron08_digest_entry(entry: &McpServerOverride) -> Result<Option<String>, String> {
+    fn legacy_ron08_digest_entry(entry: &ServerOverride) -> Result<Option<String>, String> {
         let (enabled, agents, disclosure) = match entry {
-            McpServerOverride::Define(
-                McpServerSpec::Http {
-                    auth: McpAuthSpec::None,
+            ServerOverride::Define(
+                ServerSpec::Http {
+                    auth: AuthSpec::None,
                     enabled,
                     agents,
                     disclosure,
                     ..
                 }
-                | McpServerSpec::Sse {
-                    auth: McpAuthSpec::None,
+                | ServerSpec::Sse {
+                    auth: AuthSpec::None,
                     enabled,
                     agents,
                     disclosure,
@@ -249,7 +249,7 @@ impl McpTrustStore {
         &self,
         repo_root: &Option<String>,
         server_id: &str,
-        entry: &McpServerOverride,
+        entry: &ServerOverride,
     ) -> (bool, Option<String>, Option<String>) {
         let entry_digest = Self::digest_entry(entry).ok();
         let approved = match (repo_root, &entry_digest) {
@@ -266,12 +266,12 @@ impl McpTrustStore {
     }
 }
 
-impl TryFrom<&McpTrustStore> for String {
+impl TryFrom<&TrustStore> for String {
     type Error = String;
 
-    fn try_from(store: &McpTrustStore) -> Result<Self, Self::Error> {
+    fn try_from(store: &TrustStore) -> Result<Self, Self::Error> {
         let mut store = store.clone();
-        store.version = McpConfigFile::VERSION;
+        store.version = ConfigFile::VERSION;
         let pretty = ron::ser::PrettyConfig::new()
             .struct_names(false)
             .separate_tuple_members(true);

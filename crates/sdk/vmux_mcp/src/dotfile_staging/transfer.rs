@@ -67,7 +67,7 @@ fn staging_created(
         ),
         With<CreatingStaging>,
     >,
-    captures: Query<&OperationTarget, With<vmux_job::JobCapture>>,
+    captures: Query<&OperationTarget, With<vmux_job::Capture>>,
     mut commands: Commands,
 ) {
     for (entity, transfer, outcome, failed, requested) in &work {

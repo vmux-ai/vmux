@@ -6,7 +6,7 @@ fn queued_and_started_installed_catalogs_refuse_revoked_same_id_fallback_sources
         let mut fixture = QueuedCatalogFixture::new(started);
         fixture.app.update();
         if replace_profile {
-            let paths = ProfilePaths::at(
+            let paths = Paths::at(
                 Profile::named("other"),
                 fixture._directory.path().join("other"),
             );

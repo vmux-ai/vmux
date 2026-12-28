@@ -757,7 +757,7 @@ fn cli_mcp_commands_add_disable_and_remove_servers_in_ron() {
         std::thread::sleep(Duration::from_millis(1));
     }
     assert_eq!(app.world().get::<CliOutcome>(add).unwrap().0, Ok(0));
-    let global = crate::McpConfigFile::parse(
+    let global = crate::ConfigFile::parse(
         &std::fs::read_to_string(store.paths.config_dir().join("mcp.ron")).unwrap(),
     )
     .unwrap();
@@ -787,11 +787,11 @@ fn cli_mcp_commands_add_disable_and_remove_servers_in_ron() {
     }
     assert_eq!(app.world().get::<CliOutcome>(disable).unwrap().0, Ok(0));
     let project =
-        crate::McpConfigFile::parse(&std::fs::read_to_string(repo.join(".vmux/mcp.ron")).unwrap())
+        crate::ConfigFile::parse(&std::fs::read_to_string(repo.join(".vmux/mcp.ron")).unwrap())
             .unwrap();
     assert_eq!(
         project.servers.get("linear-vmx"),
-        Some(&crate::McpServerOverride::Disable)
+        Some(&crate::ServerOverride::Disable)
     );
 
     let remove = app
@@ -814,7 +814,7 @@ fn cli_mcp_commands_add_disable_and_remove_servers_in_ron() {
         std::thread::sleep(Duration::from_millis(1));
     }
     assert_eq!(app.world().get::<CliOutcome>(remove).unwrap().0, Ok(0));
-    let global = crate::McpConfigFile::parse(
+    let global = crate::ConfigFile::parse(
         &std::fs::read_to_string(store.paths.config_dir().join("mcp.ron")).unwrap(),
     )
     .unwrap();

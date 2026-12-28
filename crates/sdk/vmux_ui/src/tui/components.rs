@@ -1,7 +1,7 @@
 #![allow(non_snake_case)]
 
 use dioxus::prelude::*;
-use vmux_flex::{AlignItems, Display, FlexDirection, JustifyContent, PositionType, Val};
+use vmux_flex::{AlignItems, Direction, Display, JustifyContent, PositionType, Val};
 
 use crate::tui::elements::{NodeKind, NodeListeners, NodeSpec, ScrollWheelEvent, TextChangeEvent};
 use crate::tui::input::{TuiKeyEvent, TuiMouseEvent};
@@ -12,7 +12,7 @@ use crate::tui::style::{
 #[component]
 pub fn View(
     #[props(default)] id: Option<String>,
-    #[props(default)] direction: FlexDirection,
+    #[props(default)] direction: Direction,
     #[props(default)] width: Val,
     #[props(default)] height: Val,
     #[props(default)] min_width: Val,
@@ -147,7 +147,7 @@ pub fn ScrollView(
     #[props(default)] children: Element,
 ) -> Element {
     let style = TuiStyle {
-        direction: FlexDirection::Column,
+        direction: Direction::Column,
         width,
         height,
         flex_grow,
@@ -428,7 +428,7 @@ pub fn KeyHint(
 ) -> Element {
     rsx! {
         View {
-            direction: FlexDirection::Row,
+            direction: Direction::Row,
             column_gap: 1,
             Text { text: format!("[{shortcut}]"), fg: key_fg, bold: true }
             Text { text: label, fg: label_fg, dim: true }

@@ -10,7 +10,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::time::{Duration, Instant};
 use vmux_ecs::OperationState;
 use vmux_ecs::{OperationBundle, OperationRetained};
-use vmux_profile::{ActiveProfile, Profile, ProfileDirectories, ProfilePaths};
+use vmux_profile::{ActiveProfile, Paths, Profile, ProfileDirectories};
 use vmux_tool::io::Execute;
 use vmux_tool::state::ToolProvider;
 use vmux_tool::state::{
@@ -124,7 +124,7 @@ binary.write_text("#!/bin/sh\nprintf language-ready")
                 LspToolPlugin,
                 NativeFixturePlugin,
             ));
-        let paths = ProfilePaths::at(Profile::named("test"), directory.path().join("data"));
+        let paths = Paths::at(Profile::named("test"), directory.path().join("data"));
         let packages = PackageStore::from(paths.lsp());
         let profile = app
             .world_mut()
@@ -326,7 +326,7 @@ fn canceled_or_replaced_configuration_preserves_committed_declarations() {
                     .insert(OperationState::Canceled);
             }
             "profile" => {
-                let paths = ProfilePaths::at(
+                let paths = Paths::at(
                     Profile::named("replacement"),
                     fixture.directory.path().join("replacement-data"),
                 );

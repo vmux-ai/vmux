@@ -2,7 +2,7 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 
-use vmux_profile::{Product, Profile, ProfilePaths};
+use vmux_profile::{Paths, Product, Profile};
 
 static ENV_LOCK: Mutex<()> = Mutex::new(());
 
@@ -62,7 +62,7 @@ fn native_user_data_root() -> Option<PathBuf> {
 fn cargo_test_isolates_current_profile_paths_under_temp_dir_away_from_personal() {
     let _env = EnvGuard::isolate(&[]);
     let expected_root = std::env::temp_dir().join(format!("vmux-test-{}", std::process::id()));
-    let paths = ProfilePaths::current();
+    let paths = Paths::current();
 
     assert!(paths.isolated());
     assert!(
@@ -94,7 +94,7 @@ fn cargo_test_isolates_current_profile_paths_under_temp_dir_away_from_personal()
         assert!(!paths.config().starts_with(&real_config));
     }
 
-    let explicit_profile = ProfilePaths::for_profile(Profile::named("work"));
+    let explicit_profile = Paths::for_profile(Profile::named("work"));
     assert!(explicit_profile.isolated());
     assert!(explicit_profile.shared_data().starts_with(&expected_root));
     assert!(
@@ -109,7 +109,7 @@ fn explicit_personal_vmux_profile_stays_isolated_while_named_profile_preserves_n
     let expected_root = std::env::temp_dir().join(format!("vmux-test-{}", std::process::id()));
     {
         let _env = EnvGuard::isolate(&[("VMUX_PROFILE", Some(Path::new("personal")))]);
-        let paths = ProfilePaths::current();
+        let paths = Paths::current();
         assert!(paths.isolated());
         assert!(paths.shared_data().starts_with(&expected_root));
         assert!(
@@ -120,7 +120,7 @@ fn explicit_personal_vmux_profile_stays_isolated_while_named_profile_preserves_n
     }
 
     let _env = EnvGuard::isolate(&[("VMUX_PROFILE", Some(Path::new("host-probe")))]);
-    let paths = ProfilePaths::current();
+    let paths = Paths::current();
     assert!(!paths.isolated());
     if let Some(real_data) = native_user_data_root() {
         assert_eq!(paths.application_data(), real_data);
@@ -138,7 +138,7 @@ fn explicit_personal_vmux_profile_stays_isolated_while_named_profile_preserves_n
 fn explicit_vmux_data_dir_overrides_cargo_test_isolation() {
     let directory = tempfile::tempdir().unwrap();
     let _env = EnvGuard::isolate(&[("VMUX_DATA_DIR", Some(directory.path()))]);
-    let paths = ProfilePaths::current();
+    let paths = Paths::current();
 
     assert!(paths.isolated());
     assert_eq!(paths.shared_data(), directory.path());

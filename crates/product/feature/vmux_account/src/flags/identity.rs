@@ -151,7 +151,7 @@ fn start(
     for (entity, location) in &scopes {
         let path = match location {
             Some(location) => location.0.clone(),
-            None => vmux_profile::ProfilePaths::current()
+            None => vmux_profile::Paths::current()
                 .application_data()
                 .join("flags/installation-id"),
         };

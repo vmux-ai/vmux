@@ -4,7 +4,7 @@ use super::{
     McpCompletion, McpObservationVersion, McpPageState, McpSnapshotRequest, PendingMcpSnapshot,
     auth,
 };
-use crate::mcp_config::McpResolvedServer;
+use crate::mcp_config::ResolvedServer;
 use bevy_app::prelude::*;
 use bevy_ecs::change_detection::Tick;
 use bevy_ecs::prelude::*;
@@ -70,7 +70,7 @@ struct SnapshotPaths {
 }
 
 #[derive(Component)]
-struct SnapshotMcp(Result<Vec<McpResolvedServer>, String>);
+struct SnapshotMcp(Result<Vec<ResolvedServer>, String>);
 
 #[derive(Component)]
 struct Reading;
@@ -224,7 +224,7 @@ fn start(
                 paths.0.profile(),
             ),
             None => {
-                let paths = vmux_profile::ProfilePaths::current();
+                let paths = vmux_profile::Paths::current();
                 (ToolStore::current(), paths.config(), paths.profile())
             }
         };

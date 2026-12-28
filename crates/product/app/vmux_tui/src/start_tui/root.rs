@@ -51,7 +51,7 @@ pub fn Page() -> Element {
 
     rsx! {
         View {
-            direction: FlexDirection::Column,
+            direction: Direction::Column,
             width: Val::Percent(100.0),
             height: Val::Percent(100.0),
             on_key: move |key: TuiKeyEvent| {

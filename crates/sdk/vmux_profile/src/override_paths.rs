@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use crate::platform::NativeHome;
-use crate::{BUILD_PROFILE, PlatformDataBase, Product, Profile, ProfileEnvironment, ProfilePaths};
+use crate::{BUILD_PROFILE, Environment, Paths, PlatformDataBase, Product, Profile};
 
 struct ResolvedProfileData {
     data: PathBuf,
@@ -13,7 +13,7 @@ struct ResolvedProfileData {
 
 impl ResolvedProfileData {
     fn resolve() -> Self {
-        let env = ProfileEnvironment::current();
+        let env = Environment::current();
         let env_test = env.test;
         if let Some(mut data) = env.data_dir {
             assert!(data.is_absolute(), "VMUX_DATA_DIR must be an absolute path");
@@ -112,7 +112,7 @@ impl ResolvedProfileData {
     }
 }
 
-impl ProfilePaths {
+impl Paths {
     pub fn current() -> Self {
         let resolved = ResolvedProfileData::resolve();
         Self::from_resolved(resolved.current_profile(), resolved)

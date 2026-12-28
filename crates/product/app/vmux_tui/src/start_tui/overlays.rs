@@ -53,12 +53,12 @@ pub fn ComposerBar(
 
     rsx! {
         View {
-            direction: FlexDirection::Column,
+            direction: Direction::Column,
             width: Val::Percent(100.0),
             bg: c.bg_surface,
             Rule { fg: c.border_muted }
             View {
-                direction: FlexDirection::Row,
+                direction: Direction::Row,
                 width: Val::Percent(100.0),
                 padding: EdgeInsets::xy(1, 0),
                 column_gap: 1,
@@ -79,7 +79,7 @@ pub fn ComposerBar(
                 }
             }
             View {
-                direction: FlexDirection::Row,
+                direction: Direction::Row,
                 width: Val::Percent(100.0),
                 height: Val::Px(1.0),
                 padding: EdgeInsets::xy(1, 0),
@@ -108,11 +108,11 @@ pub fn SlashPopover(matches: Vec<(String, String)>, selected: usize) -> Element 
             bg: c.bg_panel,
             fg: c.fg_primary,
             View {
-                direction: FlexDirection::Column,
+                direction: Direction::Column,
                 width: Val::Percent(100.0),
                 for (index, (cmd, desc)) in matches.iter().take(8).enumerate() {
                     View {
-                        direction: FlexDirection::Row,
+                        direction: Direction::Row,
                         column_gap: 1,
                         bg: if index == selected { c.bg_pill } else { Color::Reset },
                         Text { text: cmd.clone(), fg: c.fg_accent, bold: index == selected }
@@ -139,7 +139,7 @@ pub fn FilePopover(files: Vec<String>, selected: usize) -> Element {
             bg: c.bg_panel,
             fg: c.fg_primary,
             View {
-                direction: FlexDirection::Column,
+                direction: Direction::Column,
                 width: Val::Percent(100.0),
                 for (index, file) in files.iter().take(8).enumerate() {
                     View {
@@ -194,7 +194,7 @@ pub fn ApprovalModal(approval: PendingApproval) -> Element {
                 }
             },
             View {
-                direction: FlexDirection::Column,
+                direction: Direction::Column,
                 width: Val::Percent(100.0),
                 row_gap: 1,
                 Text { text: title, fg: c.fg_yellow, bold: true }
@@ -202,7 +202,7 @@ pub fn ApprovalModal(approval: PendingApproval) -> Element {
                     Text { text: approval.args_preview, fg: c.fg_muted, wrap: TextWrap::Wrap }
                 }
                 View {
-                    direction: FlexDirection::Row,
+                    direction: Direction::Row,
                     column_gap: 2,
                     View {
                         on_mouse: move |event: TuiMouseEvent| {
@@ -313,7 +313,7 @@ pub fn PickerModal(
                 _ => {}
             },
             View {
-                direction: FlexDirection::Column,
+                direction: Direction::Column,
                 width: Val::Percent(100.0),
                 row_gap: 0,
                 Text { text: title, fg: c.fg_accent, bold: true }
@@ -327,7 +327,7 @@ pub fn PickerModal(
                         .take(10)
                     {
                         View {
-                            direction: FlexDirection::Row,
+                            direction: Direction::Row,
                             column_gap: 1,
                             bg: if index == selected { c.bg_pill } else { Color::Reset },
                             Text {

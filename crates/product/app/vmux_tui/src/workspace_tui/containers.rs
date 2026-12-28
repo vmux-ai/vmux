@@ -319,7 +319,7 @@ pub fn Page() -> Element {
 
     rsx! {
         View {
-            direction: FlexDirection::Column,
+            direction: Direction::Column,
             width: Val::Percent(100.0),
             height: Val::Percent(100.0),
             bg: BG_PANEL,
@@ -330,7 +330,7 @@ pub fn Page() -> Element {
                 }
             },
             View {
-                direction: FlexDirection::Row,
+                direction: Direction::Row,
                 width: Val::Percent(100.0),
                 height: Val::Px(1.0),
                 column_gap: 1,
@@ -339,11 +339,11 @@ pub fn Page() -> Element {
                 Text { text: state.status_message.clone(), fg: FG_MUTED, flex_grow: 1.0 }
             }
             View {
-                direction: FlexDirection::Row,
+                direction: Direction::Row,
                 width: Val::Percent(100.0),
                 flex_grow: 1.0,
                 View {
-                    direction: FlexDirection::Column,
+                    direction: Direction::Column,
                     width: Val::Percent(45.0),
                     height: Val::Percent(100.0),
                     bg: BG_SURFACE,
@@ -358,7 +358,7 @@ pub fn Page() -> Element {
                     {
                         View {
                             key: "{idx}",
-                            direction: FlexDirection::Row,
+                            direction: Direction::Row,
                             width: Val::Percent(100.0),
                             height: Val::Px(1.0),
                             column_gap: 1,
@@ -369,7 +369,7 @@ pub fn Page() -> Element {
                     }
                 }
                 View {
-                    direction: FlexDirection::Column,
+                    direction: Direction::Column,
                     flex_grow: 1.0,
                     height: Val::Percent(100.0),
                     bg: BG_PANEL,
@@ -381,7 +381,7 @@ pub fn Page() -> Element {
                 }
             }
             View {
-                direction: FlexDirection::Row,
+                direction: Direction::Row,
                 width: Val::Percent(100.0),
                 height: Val::Px(1.0),
                 column_gap: 2,

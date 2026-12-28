@@ -20,7 +20,7 @@ use crate::account_credentials::AccountCredentialsError;
 use crate::mcp_credentials::{McpCredentialStorageError, McpOauthCredentials};
 use crate::safe_storage::{SafeStorageContext, SafeStorageError, SafeStorageName};
 use crate::storage::fs::ProfileFs;
-use crate::{Product, ProfilePaths, RemoteAppPaths};
+use crate::{Paths, Product, RemoteAppPaths};
 
 struct OtherXdgDataHome(Option<std::ffi::OsString>);
 
@@ -183,17 +183,17 @@ impl From<()> for SafeStorageRootExistsSilently {
     }
 }
 
-impl From<&ProfilePaths> for McpBackendHandle {
-    fn from(_paths: &ProfilePaths) -> Self {
+impl From<&Paths> for McpBackendHandle {
+    fn from(_paths: &Paths) -> Self {
         Self(())
     }
 }
 
-impl TryFrom<(&McpCredentialBackend, &ProfilePaths, &str)> for McpAccountLoaded {
+impl TryFrom<(&McpCredentialBackend, &Paths, &str)> for McpAccountLoaded {
     type Error = McpCredentialStorageError;
 
     fn try_from(
-        (_backend, paths, account): (&McpCredentialBackend, &ProfilePaths, &str),
+        (_backend, paths, account): (&McpCredentialBackend, &Paths, &str),
     ) -> Result<Self, Self::Error> {
         let path = paths
             .profile()
@@ -208,11 +208,11 @@ impl TryFrom<(&McpCredentialBackend, &ProfilePaths, &str)> for McpAccountLoaded 
     }
 }
 
-impl TryFrom<(&McpCredentialBackend, &ProfilePaths, &str, &[u8])> for McpAccountStored {
+impl TryFrom<(&McpCredentialBackend, &Paths, &str, &[u8])> for McpAccountStored {
     type Error = McpCredentialStorageError;
 
     fn try_from(
-        (_backend, paths, account, bytes): (&McpCredentialBackend, &ProfilePaths, &str, &[u8]),
+        (_backend, paths, account, bytes): (&McpCredentialBackend, &Paths, &str, &[u8]),
     ) -> Result<Self, Self::Error> {
         let path = paths
             .profile()
@@ -223,11 +223,11 @@ impl TryFrom<(&McpCredentialBackend, &ProfilePaths, &str, &[u8])> for McpAccount
     }
 }
 
-impl TryFrom<(&McpCredentialBackend, &ProfilePaths, &str)> for McpAccountRemoved {
+impl TryFrom<(&McpCredentialBackend, &Paths, &str)> for McpAccountRemoved {
     type Error = McpCredentialStorageError;
 
     fn try_from(
-        (_backend, paths, account): (&McpCredentialBackend, &ProfilePaths, &str),
+        (_backend, paths, account): (&McpCredentialBackend, &Paths, &str),
     ) -> Result<Self, Self::Error> {
         let path = paths
             .profile()

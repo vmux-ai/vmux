@@ -43,7 +43,7 @@ impl PaneSiblingCollapser<'_, '_> {
             commands.entity(sibling).remove::<ChildOf>().try_despawn();
             commands.entity(parent).insert(PaneSplit { direction });
             if let Ok(mut node) = self.nodes.get_mut(parent) {
-                node.flex_direction = FlexDirection::from(direction);
+                node.flex_direction = Direction::from(direction);
                 let _ =
                     crate::pane::PaneSplitGapsApplied::from((direction, &mut *node, PANE_GAP_PX));
             }

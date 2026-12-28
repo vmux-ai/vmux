@@ -7,8 +7,8 @@ use url::Url;
 use vmux_http::StatusCode;
 use vmux_http::client::{HttpClient as Client, HttpClientRequest, HttpClientResponse as Response};
 
-use crate::mcp_config::McpAuthSpec;
-use crate::mcp_oauth::McpOauthFlow;
+use crate::mcp_config::AuthSpec;
+use crate::mcp_oauth::OauthFlow;
 use crate::proxy::{MAX_EVENT_BYTES, SseFramePump};
 
 #[derive(bevy_ecs::prelude::Resource, Clone, Debug, Default, PartialEq, Eq)]
@@ -28,12 +28,12 @@ impl From<ProcessMcpEnv> for McpEnvConfig {
 
 pub(crate) struct ProxyHeaderBuilder {
     server_id: String,
-    oauth: Option<McpOauthFlow>,
+    oauth: Option<OauthFlow>,
     env: McpEnvConfig,
 }
 
 impl ProxyHeaderBuilder {
-    pub(super) fn new(server_id: String, oauth: Option<McpOauthFlow>) -> Self {
+    pub(super) fn new(server_id: String, oauth: Option<OauthFlow>) -> Self {
         Self {
             server_id,
             oauth,
@@ -151,7 +151,7 @@ impl HttpRelay {
     }
 
     #[cfg(test)]
-    pub(super) fn oauth(&self) -> Option<&McpOauthFlow> {
+    pub(super) fn oauth(&self) -> Option<&OauthFlow> {
         self.headers.oauth.as_ref()
     }
 
@@ -162,10 +162,10 @@ impl HttpRelay {
         headers: &BTreeMap<String, String>,
         header_env: &BTreeMap<String, String>,
         bearer_env: Option<&str>,
-        auth: &McpAuthSpec,
+        auth: &AuthSpec,
         body: &str,
     ) -> Result<Vec<Value>, String> {
-        let is_oauth = matches!(auth, McpAuthSpec::OAuth { .. });
+        let is_oauth = matches!(auth, AuthSpec::OAuth { .. });
         let post = RelayPost {
             post_url,
             resource_url,

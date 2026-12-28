@@ -2,10 +2,10 @@ use std::path::{Path, PathBuf};
 
 use bevy_ecs::prelude::Component;
 
-use super::{McpConfigFile, McpServerOverride};
+use super::{ConfigFile, ServerOverride};
 
 #[derive(Component)]
-pub(crate) struct McpConfigLoaded(pub(crate) McpConfigFile);
+pub(crate) struct McpConfigLoaded(pub(crate) ConfigFile);
 
 #[derive(Component)]
 pub(crate) struct McpConfigWritten;
@@ -21,22 +21,20 @@ impl McpConfigStore {
         }
     }
 
-    pub(crate) fn read(&self) -> Result<McpConfigFile, String> {
+    pub(crate) fn read(&self) -> Result<ConfigFile, String> {
         vmux_tool::storage::LegacyToolsMigration(&self.config_dir)
             .migrate()
             .map_err(|error| error.to_string())?;
         let path = self.config_dir.join("mcp.ron");
         match vmux_tool::io::LocalFs(&path).read_to_string() {
-            Ok(source) => McpConfigFile::parse(&source).map_err(|error| error.to_string()),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                Ok(McpConfigFile::default())
-            }
+            Ok(source) => ConfigFile::parse(&source).map_err(|error| error.to_string()),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(ConfigFile::default()),
             Err(error) => Err(error.to_string()),
         }
     }
 
     #[cfg(test)]
-    pub(crate) fn write(&self, config: &McpConfigFile) -> Result<(), String> {
+    pub(crate) fn write(&self, config: &ConfigFile) -> Result<(), String> {
         let _lock = self.lock()?;
         let encoded = String::try_from(config)?;
         vmux_path::AtomicFile::write(self.config_dir.join("mcp.ron"), encoded.as_bytes())
@@ -46,7 +44,7 @@ impl McpConfigStore {
     pub(crate) fn update_entry(
         &self,
         id: &str,
-        entry: Option<McpServerOverride>,
+        entry: Option<ServerOverride>,
     ) -> Result<(), String> {
         let _lock = self.lock()?;
         let mut config = self.read()?;

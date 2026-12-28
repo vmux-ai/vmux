@@ -134,7 +134,7 @@ struct StorageAccess {
 
 impl SafeStorageContext {
     pub fn current() -> Self {
-        Self::at(crate::ProfilePaths::current().application_data())
+        Self::at(crate::Paths::current().application_data())
     }
 
     pub fn at(application_data: PathBuf) -> Self {

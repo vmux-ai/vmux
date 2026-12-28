@@ -32,7 +32,7 @@ pub(super) fn CommitComposerModal(on_close: EventHandler<()>) -> Element {
                 }
             },
             View {
-                direction: FlexDirection::Column,
+                direction: Direction::Column,
                 row_gap: 1,
                 Text { text: translate("git-commit-message"), bold: true, fg: Color::Rgb(110, 180, 255) }
                 TextInput {
@@ -62,7 +62,7 @@ pub(super) fn CommitComposerModal(on_close: EventHandler<()>) -> Element {
                     },
                 }
                 View {
-                    direction: FlexDirection::Row,
+                    direction: Direction::Row,
                     column_gap: 2,
                     KeyHint { shortcut: "Ctrl+Enter".to_string(), label: translate("git-commit-message"), key_fg: Color::Rgb(120, 220, 140) }
                     KeyHint { shortcut: "Esc".to_string(), label: translate("common-cancel"), key_fg: Color::Ansi(8) }
@@ -92,7 +92,7 @@ pub(super) fn BranchPromptModal() -> Element {
                     }
                 },
                 View {
-                    direction: FlexDirection::Column,
+                    direction: Direction::Column,
                     row_gap: 1,
                     Text { text: format!("{} ({base})", translate("git-new-branch")), bold: true }
                     TextInput {
@@ -129,7 +129,7 @@ pub(super) fn BranchPromptModal() -> Element {
                     _ => {}
                 },
                 View {
-                    direction: FlexDirection::Column,
+                    direction: Direction::Column,
                     row_gap: 1,
                     Text {
                         text: format!("{}: {branch}", translate("git-delete-branch")),
@@ -137,7 +137,7 @@ pub(super) fn BranchPromptModal() -> Element {
                         bold: true,
                     }
                     View {
-                        direction: FlexDirection::Row,
+                        direction: Direction::Row,
                         column_gap: 2,
                         KeyHint { shortcut: "Enter/y".to_string(), label: translate("git-delete-branch"), key_fg: Color::Rgb(245, 120, 120) }
                         KeyHint { shortcut: "Esc/n".to_string(), label: translate("common-cancel"), key_fg: Color::Ansi(8) }
@@ -192,7 +192,7 @@ pub(super) fn DiscardConfirmModal() -> Element {
                 _ => {}
             },
             View {
-                direction: FlexDirection::Column,
+                direction: Direction::Column,
                 row_gap: 1,
                 Text {
                     text: format!("{}: {target_path}", translate("git-discard")),
@@ -200,7 +200,7 @@ pub(super) fn DiscardConfirmModal() -> Element {
                     bold: true,
                 }
                 View {
-                    direction: FlexDirection::Row,
+                    direction: Direction::Row,
                     column_gap: 2,
                     KeyHint { shortcut: "Enter/y".to_string(), label: translate("git-discard"), key_fg: Color::Rgb(245, 120, 120) }
                     KeyHint { shortcut: "Esc/n".to_string(), label: translate("common-cancel"), key_fg: Color::Ansi(8) }
@@ -233,7 +233,7 @@ pub(super) fn ShortcutHelpModal() -> Element {
                 }
             },
             View {
-                direction: FlexDirection::Column,
+                direction: Direction::Column,
                 row_gap: 0,
                 Text { text: translate("git-shortcut-title"), bold: true, fg: Color::Rgb(110, 180, 255) }
                 Rule { fg: Color::Ansi(8) }
@@ -258,7 +258,7 @@ pub(super) fn EmptyRepository() -> Element {
 
     rsx! {
         View {
-            direction: FlexDirection::Column,
+            direction: Direction::Column,
             width: Val::Percent(100.0),
             height: Val::Percent(100.0),
             padding: EdgeInsets::all(1),
@@ -271,7 +271,7 @@ pub(super) fn EmptyRepository() -> Element {
                 Text { text: snap.message.clone(), fg: Color::Rgb(240, 170, 110) }
             }
             View {
-                direction: FlexDirection::Row,
+                direction: Direction::Row,
                 column_gap: 2,
                 View {
                     on_mouse: move |mouse: TuiMouseEvent| {

@@ -1,7 +1,5 @@
 use bevy_ecs::prelude::Component;
-use vmux_flex::{
-    AlignItems, Display, FlexDirection, JustifyContent, Node, PositionType, UiRect, Val,
-};
+use vmux_flex::{AlignItems, Direction, Display, JustifyContent, Node, PositionType, UiRect, Val};
 
 use crate::tui::theme::Rgb;
 
@@ -388,7 +386,7 @@ impl EdgeInsets {
 pub struct TuiStyle {
     pub display: Display,
     pub position: PositionType,
-    pub direction: FlexDirection,
+    pub direction: Direction,
     pub width: Val,
     pub height: Val,
     pub min_width: Val,
@@ -418,7 +416,7 @@ impl Default for TuiStyle {
         Self {
             display: Display::Flex,
             position: PositionType::Relative,
-            direction: FlexDirection::Column,
+            direction: Direction::Column,
             width: Val::Auto,
             height: Val::Auto,
             min_width: Val::Auto,

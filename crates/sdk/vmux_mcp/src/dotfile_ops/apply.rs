@@ -253,7 +253,7 @@ fn link_effects(
         (With<Changing>, With<Linking>),
     >,
     work: Query<Has<Failure>, With<Work>>,
-    captures: Query<&OperationTarget, With<vmux_job::JobCapture>>,
+    captures: Query<&OperationTarget, With<vmux_job::Capture>>,
     mut commands: Commands,
 ) {
     for (file, owner, receipt, outcome, failed_task, requested) in &files {
@@ -307,7 +307,7 @@ fn unlink_effects(
         (With<Changing>, With<Unlinking>),
     >,
     work: Query<Has<Failure>, With<Work>>,
-    captures: Query<&OperationTarget, With<vmux_job::JobCapture>>,
+    captures: Query<&OperationTarget, With<vmux_job::Capture>>,
     mut commands: Commands,
 ) {
     for (file, owner, receipt, outcome, failed_task, requested) in &files {
@@ -367,7 +367,7 @@ fn save(
         ),
     >,
     files: Query<(&ChildOf, Has<EffectDone>), With<File>>,
-    captures: Query<&OperationTarget, With<vmux_job::JobCapture>>,
+    captures: Query<&OperationTarget, With<vmux_job::Capture>>,
     mut commands: Commands,
 ) {
     for (entity, names, before, state, enable, disable) in &work {

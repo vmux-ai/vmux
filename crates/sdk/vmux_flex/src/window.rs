@@ -58,7 +58,7 @@ fn sync(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{ComputedNode, FlexPlugin, FlexViewport, LogicalComputedNode, Node, Val};
+    use crate::{ComputedNode, FlexPlugin, LogicalComputedNode, Node, Val, Viewport};
 
     #[test]
     fn window_geometry_and_primary_changes_apply_in_one_update() {
@@ -97,7 +97,7 @@ mod tests {
             app.world().get::<ComputedNode>(root).unwrap().size,
             Vec2::new(640.0, 480.0)
         );
-        app.world_mut().entity_mut(root).insert(FlexViewport(first));
+        app.world_mut().entity_mut(root).insert(Viewport(first));
         app.world_mut()
             .get_mut::<Window>(first)
             .unwrap()

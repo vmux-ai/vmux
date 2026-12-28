@@ -14,8 +14,8 @@ use vmux_job::{
 use vmux_tool::io::{ReadFile, ReadFileOutcome};
 use vmux_tool::{McpResolveOutcome, PendingMcpResolve};
 
-use super::{LayerKind, MCP_FILE_LIMIT, McpResolvedServers, Stage};
-use crate::mcp_config::{McpConfigFile, McpLayerInput, McpTrustStore, McpWorkspaceRoot};
+use super::{LayerKind, MCP_FILE_LIMIT, ResolvedServers, Stage};
+use crate::mcp_config::{ConfigFile, LayerInput, TrustStore, WorkspaceRoot};
 use crate::mcp_proxy::{McpEnvConfig, ProcessMcpEnv};
 
 pub(super) struct ResolvePlugin;
@@ -44,7 +44,7 @@ fn wake_request(world: DeferredWorld, _context: HookContext) {
 
 #[derive(Component)]
 struct WorkspaceReady {
-    workspace: Option<McpWorkspaceRoot>,
+    workspace: Option<WorkspaceRoot>,
     diagnostic: Option<String>,
 }
 
@@ -56,7 +56,7 @@ struct ResolveWorkspaceRoot {
 }
 
 #[derive(Component)]
-struct WorkspaceRootOutcome(Result<(Option<McpWorkspaceRoot>, Option<String>), String>);
+struct WorkspaceRootOutcome(Result<(Option<WorkspaceRoot>, Option<String>), String>);
 
 fn submit_workspace_root(
     pending: Query<
@@ -93,7 +93,7 @@ fn submit_workspace_root(
                     .err()
                     .map(|error| error.to_string());
                 Ok((
-                    job.cwd.as_deref().and_then(McpWorkspaceRoot::resolve),
+                    job.cwd.as_deref().and_then(WorkspaceRoot::resolve),
                     diagnostic,
                 ))
             };
@@ -285,7 +285,7 @@ fn collect(
         if !ready {
             continue;
         }
-        let mut input = McpLayerInput {
+        let mut input = LayerInput {
             repo_root: layers.repo_root.clone(),
             diagnostics: layers.diagnostics.clone(),
             ..Default::default()
@@ -310,13 +310,13 @@ fn collect(
             if let Some(bytes) = bytes {
                 match std::str::from_utf8(bytes) {
                     Ok(text) => match read.kind {
-                        LayerKind::Trust => match McpTrustStore::parse(text) {
+                        LayerKind::Trust => match TrustStore::parse(text) {
                             Ok(store) => input.trust = store,
                             Err(error) => input
                                 .diagnostics
                                 .push(format!("{}: {error}", read.path.display())),
                         },
-                        other => match McpConfigFile::parse(text) {
+                        other => match ConfigFile::parse(text) {
                             Ok(config) => match other {
                                 LayerKind::Global => input.global = config,
                                 LayerKind::Profile => input.profile = config,
@@ -356,7 +356,7 @@ fn collect(
             .entity(entity)
             .remove::<(PendingMcpResolve, ResolveStarted, ResolveLayers)>()
             .insert((
-                McpResolvedServers(servers),
+                ResolvedServers(servers),
                 McpResolveOutcome {
                     managed,
                     diagnostics: input.diagnostics,

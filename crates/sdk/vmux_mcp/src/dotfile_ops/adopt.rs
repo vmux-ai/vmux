@@ -330,7 +330,7 @@ fn relocated(
         ),
         With<MovingFile>,
     >,
-    captures: Query<&OperationTarget, With<vmux_job::JobCapture>>,
+    captures: Query<&OperationTarget, With<vmux_job::Capture>>,
     mut commands: Commands,
 ) {
     for (entity, owner, receipt, outcome, failed, requested) in &files {
@@ -409,7 +409,7 @@ fn return_file(
             Without<CleanupPath>,
         ),
     >,
-    captures: Query<&OperationTarget, With<vmux_job::JobCapture>>,
+    captures: Query<&OperationTarget, With<vmux_job::Capture>>,
     mut commands: Commands,
 ) {
     for (owner, saved, restored, config_failed) in &work {

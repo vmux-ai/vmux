@@ -74,7 +74,7 @@ fn WorkspaceApp() -> Element {
 
     rsx! {
         View {
-            direction: FlexDirection::Column,
+            direction: Direction::Column,
             width: Val::Percent(100.0),
             height: Val::Percent(100.0),
             bg: Color::Rgb(30, 30, 46),
@@ -89,7 +89,7 @@ fn WorkspaceApp() -> Element {
                 }
             },
             View {
-                direction: FlexDirection::Row,
+                direction: Direction::Row,
                 width: Val::Percent(100.0),
                 height: Val::Px(1.0),
                 column_gap: 1,
@@ -99,11 +99,11 @@ fn WorkspaceApp() -> Element {
                 Text { text: "2 panes".to_string(), fg: Color::Rgb(147, 153, 178) }
             }
             View {
-                direction: FlexDirection::Row,
+                direction: Direction::Row,
                 width: Val::Percent(100.0),
                 flex_grow: 1.0,
                 View {
-                    direction: FlexDirection::Column,
+                    direction: Direction::Column,
                     width: Val::Px(22.0),
                     height: Val::Percent(100.0),
                     bg: Color::Rgb(24, 24, 37),
@@ -121,7 +121,7 @@ fn WorkspaceApp() -> Element {
                 for (idx, (title, lines)) in panes.iter().enumerate() {
                     View {
                         key: "{idx}",
-                        direction: FlexDirection::Column,
+                        direction: Direction::Column,
                         width: Val::Px(64.0),
                         flex_grow: 1.0,
                         height: Val::Percent(100.0),
@@ -136,7 +136,7 @@ fn WorkspaceApp() -> Element {
                 }
             }
             View {
-                direction: FlexDirection::Row,
+                direction: Direction::Row,
                 width: Val::Percent(100.0),
                 height: Val::Px(1.0),
                 column_gap: 2,

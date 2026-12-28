@@ -7,7 +7,7 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::query::{QueryData, QueryFilter, QuerySingleError};
 
 use crate::mcp_credentials::{McpCredentialAccess, McpCredentialStorage};
-use crate::{Profile, ProfilePaths, ProjectsDirectory};
+use crate::{Paths, Profile, ProjectsDirectory};
 
 pub use self::Directories as ProfileDirectories;
 pub use self::SwitchRequested as ProfileSwitchRequested;
@@ -38,7 +38,7 @@ pub struct SwitchRequested {
 pub struct ActiveProfile(pub Profile);
 
 #[derive(Component, Clone, Debug)]
-pub struct Directories(pub ProfilePaths);
+pub struct Directories(pub Paths);
 
 #[derive(Component, Clone, Debug)]
 pub struct McpCredentials {

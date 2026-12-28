@@ -321,7 +321,7 @@ fn setup_spawns_one_layout_root_per_native_window() {
 
     let hosts = app
         .world_mut()
-        .query_filtered::<(&HostWindow, &FlexViewport), With<VmuxWindow>>()
+        .query_filtered::<(&HostWindow, &Viewport), With<VmuxWindow>>()
         .iter(app.world())
         .map(|(host, viewport)| (host.0, viewport.0))
         .collect::<std::collections::HashSet<_>>();

@@ -8,21 +8,21 @@ use url::Url;
 use vmux_http::StatusCode;
 use vmux_http::client::AsyncHttpClient;
 
-use crate::mcp_config::{McpAuthSpec, McpServerSpec};
+use crate::mcp_config::{AuthSpec, ServerSpec};
 use crate::proxy::{JsonRpcIo, MAX_EVENT_BYTES, SseFramePump, SseStreamClient};
 
 use super::relay::HttpRelay;
 
 pub(super) struct RemoteStdioLoop<'a> {
     relay: &'a HttpRelay,
-    spec: &'a McpServerSpec,
+    spec: &'a ServerSpec,
     runtime: &'a tokio::runtime::Handle,
 }
 
 impl<'a> RemoteStdioLoop<'a> {
     pub(super) fn new(
         relay: &'a HttpRelay,
-        spec: &'a McpServerSpec,
+        spec: &'a ServerSpec,
         runtime: &'a tokio::runtime::Handle,
     ) -> Self {
         Self {
@@ -34,7 +34,7 @@ impl<'a> RemoteStdioLoop<'a> {
 
     pub(super) fn run(&self) -> Result<(), String> {
         match self.spec {
-            McpServerSpec::Http {
+            ServerSpec::Http {
                 url,
                 headers,
                 header_env,
@@ -54,7 +54,7 @@ impl<'a> RemoteStdioLoop<'a> {
                 )
                 .run(&mut reader, &mut writer)
             }
-            McpServerSpec::Sse {
+            ServerSpec::Sse {
                 url,
                 headers,
                 header_env,
@@ -75,7 +75,7 @@ impl<'a> RemoteStdioLoop<'a> {
                 )
                 .run(&mut reader, Arc::new(Mutex::new(std::io::stdout())))
             }
-            McpServerSpec::Stdio { .. } => unreachable!(),
+            ServerSpec::Stdio { .. } => unreachable!(),
         }
     }
 }
@@ -86,7 +86,7 @@ pub(super) struct HttpStdioLoop<'a> {
     headers: &'a BTreeMap<String, String>,
     header_env: &'a BTreeMap<String, String>,
     bearer_env: Option<&'a str>,
-    auth: &'a McpAuthSpec,
+    auth: &'a AuthSpec,
 }
 
 impl<'a> HttpStdioLoop<'a> {
@@ -96,7 +96,7 @@ impl<'a> HttpStdioLoop<'a> {
         headers: &'a BTreeMap<String, String>,
         header_env: &'a BTreeMap<String, String>,
         bearer_env: Option<&'a str>,
-        auth: &'a McpAuthSpec,
+        auth: &'a AuthSpec,
     ) -> Self {
         Self {
             relay,
@@ -164,7 +164,7 @@ pub(super) struct SseStdioLoop<'a> {
     headers: &'a BTreeMap<String, String>,
     header_env: &'a BTreeMap<String, String>,
     bearer_env: Option<&'a str>,
-    auth: &'a McpAuthSpec,
+    auth: &'a AuthSpec,
     runtime: &'a tokio::runtime::Handle,
 }
 
@@ -175,7 +175,7 @@ impl<'a> SseStdioLoop<'a> {
         headers: &'a BTreeMap<String, String>,
         header_env: &'a BTreeMap<String, String>,
         bearer_env: Option<&'a str>,
-        auth: &'a McpAuthSpec,
+        auth: &'a AuthSpec,
         runtime: &'a tokio::runtime::Handle,
     ) -> Self {
         Self {
@@ -194,7 +194,7 @@ impl<'a> SseStdioLoop<'a> {
         reader: &mut dyn BufRead,
         writer: Arc<Mutex<W>>,
     ) -> Result<(), String> {
-        let is_oauth = matches!(self.auth, McpAuthSpec::OAuth { .. });
+        let is_oauth = matches!(self.auth, AuthSpec::OAuth { .. });
         let stream_client =
             AsyncHttpClient::new(Duration::from_secs(15)).map_err(|error| error.to_string())?;
         let sse = SseStreamClient {
@@ -277,7 +277,7 @@ struct SseStdinPump<'a> {
     headers: &'a BTreeMap<String, String>,
     header_env: &'a BTreeMap<String, String>,
     bearer_env: Option<&'a str>,
-    auth: &'a McpAuthSpec,
+    auth: &'a AuthSpec,
 }
 
 impl SseStdinPump<'_> {

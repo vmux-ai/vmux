@@ -348,7 +348,7 @@ fn finish(
 
 fn release(
     parents: Query<(Entity, &Apply, &OperationState, Option<&Children>)>,
-    native: Query<&OperationTarget, With<vmux_job::JobCapture>>,
+    native: Query<&OperationTarget, With<vmux_job::Capture>>,
     hierarchy: Query<(&ChildOf, Option<&OperationTarget>)>,
     targets: Query<&OperationTarget>,
     stores: Query<&ToolStore>,

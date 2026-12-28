@@ -4,7 +4,7 @@ use crate::surface::{
     SurfacePointerButton, SurfacePointerEvent, SurfacePointerKind, SurfaceRole, SurfaceSize,
     SurfaceTextChange, SurfaceWheelEvent, SurfaceWrap,
 };
-use vmux_flex::{AlignItems, Display, FlexDirection, JustifyContent, PositionType, Val};
+use vmux_flex::{AlignItems, Direction, Display, JustifyContent, PositionType, Val};
 
 use crate::tui::elements::{NodeKind, NodeSpec, ScrollWheelEvent, TextChangeEvent};
 use crate::tui::input::{
@@ -80,8 +80,8 @@ impl From<SurfaceTranslation<'_>> for TuiStyle {
                 Display::Flex
             },
             direction: match s.axis {
-                Axis::Horizontal => FlexDirection::Row,
-                Axis::Vertical => FlexDirection::Column,
+                Axis::Horizontal => Direction::Row,
+                Axis::Vertical => Direction::Column,
             },
             width: size_val(s.width),
             height: size_val(s.height),

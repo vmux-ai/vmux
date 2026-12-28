@@ -5,11 +5,9 @@ use bevy_math::Vec2;
 use taffy::style_helpers;
 
 pub use computed::{ComputedNode, Insets, LogicalComputedNode, NodeRect};
-pub use node::{
-    AlignItems, Display, FlexDirection, JustifyContent, Node, PositionType, UiRect, Val,
-};
+pub use node::{AlignItems, Direction, Display, JustifyContent, Node, PositionType, UiRect, Val};
 use tree::FlexLayoutTree;
-pub use tree::{FlexTree, LayoutContext};
+pub use tree::{LayoutContext, Tree};
 pub use visibility::Visibility;
 #[cfg(feature = "window")]
 pub use window::WindowViewportPlugin;
@@ -31,13 +29,13 @@ impl Plugin for FlexPlugin {
         .add_systems(PostUpdate, compute.in_set(LayoutSystems::Layout));
         if app
             .world_mut()
-            .query_filtered::<Entity, With<FlexTree>>()
+            .query_filtered::<Entity, With<Tree>>()
             .iter(app.world())
             .next()
             .is_none()
         {
             app.world_mut()
-                .spawn((Name::new("Flex tree"), FlexTree::default()));
+                .spawn((Name::new("Flex tree"), Tree::default()));
         }
     }
 }
@@ -56,14 +54,14 @@ pub mod prelude {
     #[cfg(feature = "window")]
     pub use crate::WindowViewportPlugin;
     pub use crate::{
-        AlignItems, ComputedNode, Display, FlexDirection, FlexPlugin, FlexViewport, Insets,
-        JustifyContent, LayoutContext, LayoutSystems, LogicalComputedNode, Node, NodeRect,
-        PositionType, PrimaryViewport, UiRect, Val, Visibility,
+        AlignItems, ComputedNode, Direction, Display, FlexPlugin, Insets, JustifyContent,
+        LayoutContext, LayoutSystems, LogicalComputedNode, Node, NodeRect, PositionType,
+        PrimaryViewport, UiRect, Val, Viewport, Visibility,
     };
 }
 
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
-pub struct FlexViewport(pub Entity);
+pub struct Viewport(pub Entity);
 
 #[derive(Component)]
 pub struct PrimaryViewport;
@@ -99,8 +97,8 @@ impl From<(&LayoutContext, &Node)> for TaffyStyle {
                 PositionType::Absolute => taffy::Position::Absolute,
             },
             flex_direction: match node.flex_direction {
-                FlexDirection::Row => taffy::FlexDirection::Row,
-                FlexDirection::Column => taffy::FlexDirection::Column,
+                Direction::Row => taffy::FlexDirection::Row,
+                Direction::Column => taffy::FlexDirection::Column,
             },
             align_items: match node.align_items {
                 AlignItems::Default => None,
@@ -146,7 +144,7 @@ fn compute(
     mut tree: FlexLayoutTree,
     contexts: Query<&LayoutContext>,
     primary: Query<Entity, (With<PrimaryViewport>, With<LayoutContext>)>,
-    roots: Query<(Entity, Option<Ref<FlexViewport>>, Option<Ref<ChildOf>>), With<Node>>,
+    roots: Query<(Entity, Option<Ref<Viewport>>, Option<Ref<ChildOf>>), With<Node>>,
     mut geometry: FlexGeometry,
 ) {
     let removed_children: Vec<Entity> = tree.removed_children.read().collect();

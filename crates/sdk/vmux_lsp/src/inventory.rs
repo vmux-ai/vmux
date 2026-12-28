@@ -7,7 +7,7 @@ use vmux_ecs::{
     EntityTarget, OperationBundle, OperationRetained, OperationState, ToolOperationSet,
 };
 use vmux_job::BlockingTaskFailed;
-use vmux_profile::{ActiveProfileQuery, ProfilePaths};
+use vmux_profile::ActiveProfileQuery;
 use vmux_tool::ToolProviderId;
 use vmux_tool::io::{
     FindExecutable, FindExecutableOutcome, ReadDirectory, ReadDirectoryOutcome, ReadFile,
@@ -97,7 +97,7 @@ fn observe(
         .single()
         .ok()
         .map(|profile| profile.directories.0.lsp())
-        .unwrap_or_else(|| ProfilePaths::current().lsp());
+        .unwrap_or_else(|| vmux_profile::Paths::current().lsp());
     let mut observation = commands.entity(request.observation);
     observation.insert((
         Accepted,
@@ -608,7 +608,7 @@ mod tests {
                 npm,
                 catalog_version: 2,
             });
-            let paths = ProfilePaths::current();
+            let paths = vmux_profile::Paths::current();
             let profile = app
                 .world_mut()
                 .spawn((
@@ -752,7 +752,7 @@ mod tests {
         fixture.app.world_mut().spawn((
             Name::new("Replacement fixture"),
             vmux_profile::ActiveProfile(vmux_profile::Profile::current()),
-            vmux_profile::ProfileDirectories(ProfilePaths::current()),
+            vmux_profile::ProfileDirectories(vmux_profile::Paths::current()),
         ));
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
         loop {

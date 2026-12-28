@@ -2,7 +2,7 @@ use bevy_app::App;
 use bevy_ecs::prelude::*;
 use bevy_math::{UVec2, Vec2};
 use vmux_flex::{
-    AlignItems, ComputedNode as FlexComputed, Display, FlexDirection, FlexPlugin, JustifyContent,
+    AlignItems, ComputedNode as FlexComputed, Direction, Display, FlexPlugin, JustifyContent,
     LayoutContext, Node as FlexNode, PositionType, PrimaryViewport, UiRect, Val,
 };
 
@@ -147,7 +147,7 @@ impl Harness {
         let spec = TreeSpec::new(
             "root",
             FlexNode {
-                flex_direction: FlexDirection::Row,
+                flex_direction: Direction::Row,
                 column_gap: Val::Px(6.0),
                 ..fill()
             },
@@ -254,7 +254,7 @@ pub(super) fn production_frame() -> TreeSpec {
             width: Val::Percent(100.0),
             height: Val::Percent(100.0),
             position_type: PositionType::Relative,
-            flex_direction: FlexDirection::Row,
+            flex_direction: Direction::Row,
             padding: UiRect {
                 left: Val::ZERO,
                 top: Val::ZERO,
@@ -272,7 +272,7 @@ pub(super) fn production_frame() -> TreeSpec {
             height: Val::Percent(100.0),
             min_height: Val::ZERO,
             flex_shrink: 0.0,
-            flex_direction: FlexDirection::Column,
+            flex_direction: Direction::Column,
             ..Default::default()
         },
     ))
@@ -283,7 +283,7 @@ pub(super) fn production_frame() -> TreeSpec {
                 flex_grow: 1.0,
                 flex_basis: Val::ZERO,
                 min_width: Val::ZERO,
-                flex_direction: FlexDirection::Column,
+                flex_direction: Direction::Column,
                 row_gap: Val::Px(6.0),
                 ..Default::default()
             },
@@ -371,9 +371,9 @@ impl GeneratedPaneRng {
             path.clone(),
             FlexNode {
                 flex_direction: if row {
-                    FlexDirection::Row
+                    Direction::Row
                 } else {
-                    FlexDirection::Column
+                    Direction::Column
                 },
                 column_gap: Val::Px(6.0),
                 row_gap: Val::Px(6.0),
@@ -444,7 +444,7 @@ pub(super) fn edge_cases() -> Vec<(&'static str, TreeSpec, UVec2, f32)> {
             TreeSpec::new(
                 "root",
                 FlexNode {
-                    flex_direction: FlexDirection::Row,
+                    flex_direction: Direction::Row,
                     ..fill()
                 },
             )

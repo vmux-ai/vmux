@@ -14,7 +14,7 @@ use vmux_feature::manifest::FeaturePlugin;
 
 use crate::disclosure::ToolDisclosureMode;
 use crate::mcp_proxy::McpEnvConfig;
-use crate::protocol::{McpConfig, McpInput, McpOutput, McpPlugin, McpRuntime, McpServer, McpSet};
+use crate::protocol::{McpConfig, McpInput, McpOutput, McpPlugin, McpRuntime, McpSet, Server};
 
 pub struct McpCliPlugin;
 
@@ -83,8 +83,8 @@ impl McpConfig {
                     .collect::<Vec<_>>()
             });
         let external_only = vmux_ecs::cli::CliFlag::from((invocation, "external_only")).0;
-        let gateway = crate::McpGatewayHandle::spawn_with_runtime(
-            crate::McpGateway::for_current_profile(profile, cwd, servers),
+        let gateway = crate::GatewayHandle::spawn_with_runtime(
+            crate::Gateway::for_current_profile(profile, cwd, servers),
             runtime,
         );
         Ok(Self {
@@ -190,7 +190,7 @@ fn start_stdio(
         };
         commands.spawn((
             Name::new("MCP protocol runtime"),
-            McpServer::default(),
+            Server::default(),
             config,
             McpStdio {
                 invocation: entity,
