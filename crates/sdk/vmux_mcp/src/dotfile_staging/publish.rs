@@ -189,7 +189,7 @@ fn activated(
         ),
         With<Activating>,
     >,
-    captures: Query<&OperationTarget, With<vmux_job::JobCapture>>,
+    captures: Query<&OperationTarget, With<vmux_job::Capture>>,
     mut commands: Commands,
 ) {
     for (entity, parent, receipt, outcome, failed, requested) in &packages {

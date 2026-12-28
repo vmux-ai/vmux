@@ -8,7 +8,7 @@ use bevy_ecs::prelude::{Add, Entity, Name, On, ResMut, Resource};
 use vmux_ecs::{OperationBundle, OperationRetained};
 use vmux_os::installer::package_path::PackageName;
 use vmux_os::installer::store::PackageStore;
-use vmux_profile::{ActiveProfile, Profile, ProfileDirectories, ProfilePaths};
+use vmux_profile::{ActiveProfile, Paths, Profile, ProfileDirectories};
 use vmux_test::{TestDriver, TestJobWake, TestTempDir};
 use vmux_tool::state::ToolAdoptRequest;
 use vmux_tool::{ToolOperationFailed, ToolOperationSucceeded};
@@ -119,7 +119,7 @@ impl Fixture {
             FixtureIoPlugin,
         ));
         let gate = IoGate::new();
-        let paths = ProfilePaths::at(Profile::named("test"), directory.path().join("data"));
+        let paths = Paths::at(Profile::named("test"), directory.path().join("data"));
         let agents = paths.agents();
         let target = match (std::env::consts::OS, std::env::consts::ARCH) {
             ("macos", "aarch64") => "darwin-arm64",

@@ -6,7 +6,7 @@ use vmux_cef::prelude::HostWindow;
 use crate::pane::{PaneBundle, PaneSplitBundle, PaneSplitDirection};
 use crate::protocol as proto;
 use crate::tab::Tab as LayoutTab;
-use vmux_flex::prelude::{FlexDirection, Node};
+use vmux_flex::prelude::{Direction, Node};
 
 use bevy_ecs::message::Messages;
 
@@ -490,7 +490,7 @@ fn coupled_split_direction_and_weight_commit_to_the_same_render_node() {
     fixture.app.update();
     assert!(fixture.response([1; 16]).is_ok());
     let render = fixture.app.world().get::<Node>(nested).unwrap();
-    assert_eq!(render.flex_direction, FlexDirection::Column);
+    assert_eq!(render.flex_direction, Direction::Column);
     assert_eq!(render.flex_grow, 3.0);
     assert_eq!(
         fixture

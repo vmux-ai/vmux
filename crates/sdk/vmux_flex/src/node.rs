@@ -57,7 +57,7 @@ pub enum PositionType {
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum FlexDirection {
+pub enum Direction {
     #[default]
     Row,
     Column,
@@ -91,7 +91,7 @@ pub struct Node {
     pub min_width: Val,
     pub min_height: Val,
     pub padding: UiRect,
-    pub flex_direction: FlexDirection,
+    pub flex_direction: Direction,
     pub flex_grow: f32,
     pub flex_shrink: f32,
     pub flex_basis: Val,
@@ -115,7 +115,7 @@ impl Default for Node {
             min_width: Val::Auto,
             min_height: Val::Auto,
             padding: UiRect::ZERO,
-            flex_direction: FlexDirection::default(),
+            flex_direction: Direction::default(),
             flex_grow: 0.0,
             flex_shrink: 1.0,
             flex_basis: Val::Auto,

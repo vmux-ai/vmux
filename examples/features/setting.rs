@@ -1,6 +1,6 @@
 use bevy_ecs::prelude::*;
 use dioxus::prelude::*;
-use vmux_app::host::{ActiveProfile, Profile, ProfileDirectories, ProfilePaths};
+use vmux_app::host::{ActiveProfile, Paths, Profile, ProfileDirectories};
 use vmux_app::prelude::*;
 use vmux_app::setting::{
     AppSettings, ColorScheme, SearchEngineSetting, SettingsRuntimePlugin, SettingsSaveRequest,
@@ -10,7 +10,7 @@ use vmux_sdk::{DefaultPlugins, DesktopConfig, DesktopPlugin};
 fn main() {
     // Launch a settings editor that saves sparse RON diffs into a temporary profile directory.
     let temp = tempfile::tempdir().unwrap();
-    let paths = ProfilePaths::at(Profile::named("demo"), temp.path().to_path_buf());
+    let paths = Paths::at(Profile::named("demo"), temp.path().to_path_buf());
     let config_path = paths.settings().display().to_string();
 
     let mut config = DesktopConfig::new("Vmux Settings Studio")
@@ -131,7 +131,7 @@ fn SettingsPageView() -> Element {
 
 fn seed_temp_profile(status: Res<SettingsDemoStatus>, mut commands: Commands) {
     let profile = Profile::named("demo");
-    let paths = ProfilePaths::at(profile.clone(), status._temp.path().to_path_buf());
+    let paths = Paths::at(profile.clone(), status._temp.path().to_path_buf());
     commands.spawn((
         Name::new("Demo profile"),
         ActiveProfile(profile),

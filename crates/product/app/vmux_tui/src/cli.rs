@@ -7,7 +7,7 @@ use bevy_window::PrimaryWindow;
 use vmux_contract::store::{WorkspaceSaveRequest, WorkspaceStore};
 use vmux_ecs::cli::{CliInvocation, CliOutcome};
 use vmux_layout::space::Space;
-use vmux_profile::{Profile, ProfilePaths};
+use vmux_profile::{Paths, Profile};
 use vmux_store::{AutoSave, StorePath};
 
 use crate::page_host::PageLaunch;
@@ -118,7 +118,7 @@ fn handle_interactive(
             commands.entity(entity).insert(CliOutcome::default());
             continue;
         }
-        let store_dir = ProfilePaths::for_profile(config.profile.clone())
+        let store_dir = Paths::for_profile(config.profile.clone())
             .profile()
             .join("tui");
         let _ = LocalFs::create_dir_all(&store_dir);

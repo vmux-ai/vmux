@@ -113,7 +113,7 @@ impl EnvironmentCache {
     }
 
     fn capture_snapshot(shell: &str, cancel: &CancelToken) -> Option<Vec<(String, String)>> {
-        let paths = vmux_profile::ProfilePaths::current();
+        let paths = vmux_profile::Paths::current();
         if paths.isolates_agent_home() {
             let env = ProcessEnvConfig::from(CurrentProcessEnv);
             return Some(IsolatedEnvironment(&paths.tool_home()).build(env.vars));
@@ -348,7 +348,7 @@ impl LoginShellEnvironment {
     }
 
     pub fn apply_isolation(command: &mut Command) {
-        if vmux_profile::ProfilePaths::current().isolates_agent_home() {
+        if vmux_profile::Paths::current().isolates_agent_home() {
             command
                 .env_clear()
                 .envs(Self::current().entries.iter().cloned());
@@ -356,14 +356,14 @@ impl LoginShellEnvironment {
     }
 
     pub fn protect_isolated_configuration(command: &mut Command) {
-        if !vmux_profile::ProfilePaths::current().isolates_agent_home() {
+        if !vmux_profile::Paths::current().isolates_agent_home() {
             return;
         }
         IsolatedCommand(command).protect(Self::current().entries);
     }
 
     pub fn apply_pty_isolation(command: &mut CommandBuilder) {
-        if vmux_profile::ProfilePaths::current().isolated() {
+        if vmux_profile::Paths::current().isolated() {
             IsolatedPty(command).apply(Self::current().entries);
         }
     }

@@ -10,7 +10,7 @@ use vmux_ecs::{
 };
 use vmux_job::BlockingTaskFailed;
 use vmux_os::installer::http::{Get, GetOutcome};
-use vmux_profile::{ActiveProfile, ProfileDirectories, ProfilePaths};
+use vmux_profile::{ActiveProfile, Paths, ProfileDirectories};
 use vmux_store::{
     DocumentFlushRequest, DocumentFormat, DocumentLoaded, DocumentPlugin, DocumentReloadRequest,
     DocumentSaved, DocumentStoreConfig, DocumentStoreSet,
@@ -151,7 +151,7 @@ fn retire(
     let profile = profiles.single().ok();
     let cache = profile
         .map(|(_, paths)| paths.0.agents())
-        .unwrap_or_else(|| ProfilePaths::current().agents())
+        .unwrap_or_else(|| Paths::current().agents())
         .join("registry.json");
     let url = policies.single().ok().map(|policy| policy.url.as_str());
     for (entity, mut catalog, source, mut state) in &mut catalogs {
@@ -203,7 +203,7 @@ fn start(
     let profile = profiles.single().ok();
     let cache = profile
         .map(|(_, paths)| paths.0.agents())
-        .unwrap_or_else(|| ProfilePaths::current().agents())
+        .unwrap_or_else(|| Paths::current().agents())
         .join("registry.json");
     let persisted_offline = focused_space
         .id()

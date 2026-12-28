@@ -10,9 +10,7 @@ use vmux_tool::state::{
 };
 use vmux_tool::tool_inventory::{Registry as ToolRegistry, Sequence as OperationRequestSequence};
 
-use crate::{
-    McpAuthSpec, McpDeleteEntry, McpMutationOutcome, McpSaveEntry, McpServerOverride, McpServerSpec,
-};
+use crate::{AuthSpec, DeleteEntry, MutationOutcome, SaveEntry, ServerOverride, ServerSpec};
 
 use super::DrainSet;
 
@@ -36,7 +34,7 @@ struct McpPageMutation {
     kind: ToolOperationKind,
 }
 
-impl From<&McpRegisterRequest> for McpServerSpec {
+impl From<&McpRegisterRequest> for ServerSpec {
     fn from(payload: &McpRegisterRequest) -> Self {
         let target_value = payload.target.trim().to_string();
         let args = payload
@@ -47,9 +45,9 @@ impl From<&McpRegisterRequest> for McpServerSpec {
         let bearer = (!payload.bearer_token_env_var.trim().is_empty())
             .then(|| payload.bearer_token_env_var.trim().to_string());
         let auth = if payload.oauth {
-            McpAuthSpec::OAuth { scopes: Vec::new() }
+            AuthSpec::OAuth { scopes: Vec::new() }
         } else {
-            McpAuthSpec::None
+            AuthSpec::None
         };
         match payload.transport.trim().to_ascii_lowercase().as_str() {
             "http" => Self::Http {
@@ -60,7 +58,7 @@ impl From<&McpRegisterRequest> for McpServerSpec {
                 auth,
                 enabled: true,
                 agents: Vec::new(),
-                disclosure: crate::McpDisclosure::Compact,
+                disclosure: crate::Disclosure::Compact,
             },
             "sse" => Self::Sse {
                 url: target_value,
@@ -70,7 +68,7 @@ impl From<&McpRegisterRequest> for McpServerSpec {
                 auth,
                 enabled: true,
                 agents: Vec::new(),
-                disclosure: crate::McpDisclosure::Compact,
+                disclosure: crate::Disclosure::Compact,
             },
             _ => Self::Stdio {
                 command: target_value,
@@ -79,7 +77,7 @@ impl From<&McpRegisterRequest> for McpServerSpec {
                 cwd: None,
                 enabled: true,
                 agents: Vec::new(),
-                disclosure: crate::McpDisclosure::Compact,
+                disclosure: crate::Disclosure::Compact,
             },
         }
     }
@@ -141,7 +139,7 @@ fn register(
         }
     };
     let id = payload.id.trim().to_string();
-    let spec = McpServerSpec::from(payload);
+    let spec = ServerSpec::from(payload);
     commands.spawn((
         McpPageMutation {
             target,
@@ -151,10 +149,10 @@ fn register(
             id: id.clone(),
             kind: ToolOperationKind::Adopt,
         },
-        McpSaveEntry {
+        SaveEntry {
             path: store.paths.config_dir().join("mcp.ron"),
             id: id.clone(),
-            entry: McpServerOverride::Define(spec),
+            entry: ServerOverride::Define(spec),
             summary: format!("{id} registered in mcp.ron"),
         },
     ));
@@ -176,7 +174,7 @@ fn forget_config(
     if crate::route::ToolRoute::parse(&metadata.url).is_none() {
         return;
     }
-    commands.spawn(McpDeleteEntry {
+    commands.spawn(DeleteEntry {
         path: store.paths.config_dir().join("mcp.ron"),
         id: payload.id.clone(),
         summary: format!("{} removed from mcp.ron", payload.id),
@@ -185,7 +183,7 @@ fn forget_config(
 }
 
 fn drain_mutations(
-    mutations: Populated<(Entity, Option<&McpPageMutation>, &McpMutationOutcome)>,
+    mutations: Populated<(Entity, Option<&McpPageMutation>, &MutationOutcome)>,
     mut registry: Query<(Entity, &ToolStore, &mut ToolRegistry)>,
     mut states: Query<&mut ToolPageState>,
     wake: Option<Res<vmux_ecs::JobWake>>,

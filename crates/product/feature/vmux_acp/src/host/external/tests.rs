@@ -33,7 +33,7 @@ use vmux_ecs::{
     ArchivedAt, CreatedAt, EntityTarget, Loading, PageMetadata, PageOpenRequest, PageOpenTarget,
 };
 use vmux_job::{BlockingRuntime, BlockingTask};
-use vmux_profile::{ActiveProfile, Profile, ProfileDirectories, ProfilePaths};
+use vmux_profile::{ActiveProfile, Paths, Profile, ProfileDirectories};
 use vmux_transport::{ServiceConnected, ServiceRequest};
 
 use super::catalog::{
@@ -75,7 +75,7 @@ struct QueuedCatalogFixture {
 impl QueuedCatalogFixture {
     fn new(started: bool) -> Self {
         let directory = tempfile::tempdir().unwrap();
-        let paths = ProfilePaths::at(Profile::named("test"), directory.path().join("data"));
+        let paths = Paths::at(Profile::named("test"), directory.path().join("data"));
         let settings = AgentSettings {
             acp: vec![AcpAgentConfig {
                 id: "agent".into(),

@@ -88,7 +88,7 @@ fn CounterPage() -> Element {
 
     rsx! {
         View {
-            direction: FlexDirection::Column,
+            direction: Direction::Column,
             width: Val::Percent(100.0),
             height: Val::Percent(100.0),
             border: BorderStyle::Single,
@@ -104,7 +104,7 @@ fn CounterPage() -> Element {
                 }
             },
             View {
-                direction: FlexDirection::Row,
+                direction: Direction::Row,
                 column_gap: 1,
                 Badge { label: "COUNTER".to_string() }
                 Text { text: format!("value={} status={}", state.count, state.label) }
@@ -216,7 +216,7 @@ fn InteractiveWidgetsPage() -> Element {
 
     rsx! {
         View {
-            direction: FlexDirection::Column,
+            direction: Direction::Column,
             width: Val::Percent(100.0),
             height: Val::Percent(100.0),
             on_key: move |key: TuiKeyEvent| {
@@ -429,7 +429,7 @@ fn CaretAndScrollOverridePage() -> Element {
 
     rsx! {
         View {
-            direction: FlexDirection::Column,
+            direction: Direction::Column,
             width: Val::Percent(100.0),
             height: Val::Percent(100.0),
             on_key: move |key: TuiKeyEvent| match key.code {
@@ -541,7 +541,7 @@ fn text_input_clears_stale_caret_override_and_snaps_utf8_boundaries() {
 fn CjkModalPage() -> Element {
     rsx! {
         View {
-            direction: FlexDirection::Column,
+            direction: Direction::Column,
             width: Val::Percent(100.0),
             height: Val::Percent(100.0),
             Text { text: "日本語テスト".to_string() }
@@ -599,7 +599,7 @@ fn ScrolledClipPage() -> Element {
 
     rsx! {
         View {
-            direction: FlexDirection::Column,
+            direction: Direction::Column,
             width: Val::Percent(100.0),
             height: Val::Percent(100.0),
             ScrollView {
@@ -795,7 +795,7 @@ fn SubtreeSwapPage() -> Element {
 
     rsx! {
         View {
-            direction: FlexDirection::Column,
+            direction: Direction::Column,
             width: Val::Percent(100.0),
             height: Val::Percent(100.0),
             on_key: move |key: TuiKeyEvent| {
@@ -805,9 +805,9 @@ fn SubtreeSwapPage() -> Element {
             },
             if nested() {
                 View {
-                    direction: FlexDirection::Column,
+                    direction: Direction::Column,
                     View {
-                        direction: FlexDirection::Column,
+                        direction: Direction::Column,
                         Text { text: "nested-child".to_string() }
                     }
                 }
@@ -857,7 +857,7 @@ fn ThemedBannerPage() -> Element {
     let palette = use_tui_palette();
     rsx! {
         View {
-            direction: FlexDirection::Column,
+            direction: Direction::Column,
             width: Val::Percent(100.0),
             height: Val::Percent(100.0),
             bg: Color::from(palette.bg),

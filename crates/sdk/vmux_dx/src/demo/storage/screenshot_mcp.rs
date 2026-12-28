@@ -24,7 +24,7 @@ impl McpClient {
             .filter(|value| !value.is_empty())
             .map(str::to_owned)
             .or_else(|| {
-                vmux_profile::ProfileEnvironment::current()
+                vmux_profile::Environment::current()
                     .profile_raw
                     .map(|value| value.trim().to_owned())
                     .filter(|value| !value.is_empty())

@@ -505,7 +505,7 @@ fn closing_zoomed_pane_mid_transition_restores_hidden_panes_and_gaps() {
                 direction: PaneSplitDirection::Row,
             },
             Node {
-                flex_direction: FlexDirection::Row,
+                flex_direction: Direction::Row,
                 column_gap: Val::Px(crate::event::PANE_GAP_PX),
                 ..Default::default()
             },
@@ -595,7 +595,7 @@ fn non_animated_unzoom_restores_ancestor_split_gaps() {
                 direction: PaneSplitDirection::Column,
             },
             Node {
-                flex_direction: FlexDirection::Column,
+                flex_direction: Direction::Column,
                 row_gap: Val::Px(0.0),
                 ..Default::default()
             },

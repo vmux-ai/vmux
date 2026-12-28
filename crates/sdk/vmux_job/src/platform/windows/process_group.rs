@@ -44,15 +44,15 @@ unsafe extern "system" {
     fn GenerateConsoleCtrlEvent(dw_ctrl_event: u32, dw_process_group_id: u32) -> i32;
 }
 
-pub struct JobObjectGuard {
+pub(super) struct ObjectGuard {
     handle: *mut c_void,
 }
 
-unsafe impl Send for JobObjectGuard {}
+unsafe impl Send for ObjectGuard {}
 
-unsafe impl Sync for JobObjectGuard {}
+unsafe impl Sync for ObjectGuard {}
 
-impl TryFrom<Win32JobLimits> for JobObjectGuard {
+impl TryFrom<Win32JobLimits> for ObjectGuard {
     type Error = io::Error;
 
     fn try_from(limits: Win32JobLimits) -> Result<Self, Self::Error> {
@@ -77,7 +77,7 @@ impl TryFrom<Win32JobLimits> for JobObjectGuard {
     }
 }
 
-impl Drop for JobObjectGuard {
+impl Drop for ObjectGuard {
     fn drop(&mut self) {
         if !self.handle.is_null() {
             unsafe {
@@ -194,14 +194,14 @@ impl ProcessGroup {
         child.wait()
     }
 
-    pub(super) fn assign_child(job: &JobObjectGuard, child: &Child) -> io::Result<()> {
+    pub(super) fn assign_child(job: &ObjectGuard, child: &Child) -> io::Result<()> {
         if unsafe { AssignProcessToJobObject(job.handle, child.as_raw_handle().cast()) } == 0 {
             return Err(io::Error::last_os_error());
         }
         Ok(())
     }
 
-    pub(super) fn terminate_job(job: &JobObjectGuard, exit_code: u32) -> io::Result<()> {
+    pub(super) fn terminate_job(job: &ObjectGuard, exit_code: u32) -> io::Result<()> {
         if unsafe { TerminateJobObject(job.handle, exit_code) } == 0 {
             return Err(io::Error::last_os_error());
         }

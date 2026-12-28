@@ -4,18 +4,18 @@ use vmux_profile::mcp_credentials::{
     McpCredentialStorage, McpCredentialStorageError, McpOauthCredentials,
 };
 use vmux_profile::safe_storage::{SafeStorageError, SafeStorageName};
-use vmux_profile::{Profile, ProfilePaths};
+use vmux_profile::{Paths, Profile};
 
 use crate::platform::ClearedFallbackOauthCredentials;
 
 pub(crate) struct McpOauthStorage {
     profile: Profile,
-    paths: ProfilePaths,
+    paths: Paths,
     storage: McpCredentialStorage,
 }
 
 impl McpOauthStorage {
-    pub(crate) fn new(profile: Profile, paths: ProfilePaths) -> Self {
+    pub(crate) fn new(profile: Profile, paths: Paths) -> Self {
         let storage = McpCredentialStorage::at(profile.clone(), paths.clone());
         Self {
             profile,

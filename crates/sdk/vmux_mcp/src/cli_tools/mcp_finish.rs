@@ -30,11 +30,7 @@ impl Plugin for McpFinishPlugin {
 
 fn complete_list(
     requests: Query<
-        (
-            Entity,
-            &crate::McpResolveOutcome,
-            &crate::McpResolvedServers,
-        ),
+        (Entity, &crate::McpResolveOutcome, &crate::ResolvedServers),
         (With<WaitingMcpList>, Without<CliOutcome>),
     >,
     mut commands: Commands,
@@ -70,13 +66,13 @@ fn complete_list(
             .remove::<(
                 WaitingMcpList,
                 crate::McpResolveOutcome,
-                crate::McpResolvedServers,
+                crate::ResolvedServers,
             )>();
     }
 }
 
 fn advance_trust(
-    requests: Query<(Entity, &WaitingMcpTrust, &crate::McpResolvedServers), Without<CliOutcome>>,
+    requests: Query<(Entity, &WaitingMcpTrust, &crate::ResolvedServers), Without<CliOutcome>>,
     mut commands: Commands,
 ) {
     for (entity, trust, servers) in &requests {
@@ -90,7 +86,7 @@ fn advance_trust(
                 .remove::<(
                     WaitingMcpTrust,
                     crate::McpResolveOutcome,
-                    crate::McpResolvedServers,
+                    crate::ResolvedServers,
                 )>();
             continue;
         };
@@ -102,7 +98,7 @@ fn advance_trust(
                 .remove::<(
                     WaitingMcpTrust,
                     crate::McpResolveOutcome,
-                    crate::McpResolvedServers,
+                    crate::ResolvedServers,
                 )>();
             continue;
         };
@@ -111,11 +107,11 @@ fn advance_trust(
             .remove::<(
                 WaitingMcpTrust,
                 crate::McpResolveOutcome,
-                crate::McpResolvedServers,
+                crate::ResolvedServers,
             )>()
             .insert((
                 WaitingMcpMutation,
-                crate::McpApproveTrust {
+                crate::ApproveTrust {
                     trust_path: trust.trust_path.clone(),
                     repo_root: repo_root.clone(),
                     id: trust.id.clone(),
@@ -126,11 +122,11 @@ fn advance_trust(
 }
 
 fn complete_auth(
-    requests: Query<(Entity, &WaitingMcpAuth, &crate::McpResolvedServers), Without<CliOutcome>>,
+    requests: Query<(Entity, &WaitingMcpAuth, &crate::ResolvedServers), Without<CliOutcome>>,
     mut commands: Commands,
 ) {
     for (entity, auth, servers) in &requests {
-        let outcome = crate::McpOauthFlow::for_profile(auth.profile.clone(), auth.paths.clone())
+        let outcome = crate::OauthFlow::for_profile(auth.profile.clone(), auth.paths.clone())
             .and_then(|flow| {
                 flow.authorize_resolved(&servers.0, &auth.id, |authorize_url| {
                     println!("Open to authenticate {}: {authorize_url}", auth.id);
@@ -149,7 +145,7 @@ fn complete_auth(
             .remove::<(
                 WaitingMcpAuth,
                 crate::McpResolveOutcome,
-                crate::McpResolvedServers,
+                crate::ResolvedServers,
             )>();
     }
 }
@@ -160,7 +156,7 @@ fn complete_doctor(
             Entity,
             &WaitingMcpDoctor,
             &crate::McpResolveOutcome,
-            &crate::McpResolvedServers,
+            &crate::ResolvedServers,
         ),
         Without<CliOutcome>,
     >,
@@ -168,8 +164,8 @@ fn complete_doctor(
 ) {
     for (entity, doctor, result, servers) in &requests {
         let oauth =
-            crate::McpOauthFlow::for_profile(doctor.profile.clone(), doctor.paths.clone()).ok();
-        let report = crate::McpDoctor::new(&doctor.home).report(
+            crate::OauthFlow::for_profile(doctor.profile.clone(), doctor.paths.clone()).ok();
+        let report = crate::Doctor::new(&doctor.home).report(
             &servers.0,
             &result.diagnostics,
             oauth.as_ref(),
@@ -183,13 +179,13 @@ fn complete_doctor(
             .remove::<(
                 WaitingMcpDoctor,
                 crate::McpResolveOutcome,
-                crate::McpResolvedServers,
+                crate::ResolvedServers,
             )>();
     }
 }
 
 fn complete_sync(
-    requests: Query<(Entity, &WaitingMcpSync, &crate::McpResolvedServers), Without<CliOutcome>>,
+    requests: Query<(Entity, &WaitingMcpSync, &crate::ResolvedServers), Without<CliOutcome>>,
     mut commands: Commands,
 ) {
     for (entity, sync, servers) in &requests {
@@ -206,7 +202,7 @@ fn complete_sync(
             .unwrap_or_else(|_| "vmux".to_string());
         let outcome = existing
             .and_then(|existing| {
-                crate::McpSync::new(
+                crate::Sync::new(
                     sync.agent,
                     proxy_binary,
                     &sync.profile_name,
@@ -235,14 +231,14 @@ fn complete_sync(
             .remove::<(
                 WaitingMcpSync,
                 crate::McpResolveOutcome,
-                crate::McpResolvedServers,
+                crate::ResolvedServers,
             )>();
     }
 }
 
 fn complete_mutation(
     requests: Query<
-        (Entity, &crate::McpMutationOutcome),
+        (Entity, &crate::MutationOutcome),
         (With<WaitingMcpMutation>, Without<CliOutcome>),
     >,
     mut commands: Commands,
@@ -258,7 +254,7 @@ fn complete_mutation(
         commands.entity(entity).insert(result).remove::<(
             WaitingMcpMutation,
             McpCliTarget,
-            crate::McpMutationOutcome,
+            crate::MutationOutcome,
         )>();
     }
 }

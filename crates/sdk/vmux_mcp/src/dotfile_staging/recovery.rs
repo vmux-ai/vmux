@@ -57,7 +57,7 @@ fn rollback(
         ),
         (With<Failure>, Without<CleanupFailed>),
     >,
-    captures: Query<&OperationTarget, With<vmux_job::JobCapture>>,
+    captures: Query<&OperationTarget, With<vmux_job::Capture>>,
     mut commands: Commands,
 ) {
     for (entity, before, children, started, restored, restoring, reading, writing, failed) in &work
@@ -242,7 +242,7 @@ fn close_staging(
         (Without<Closing>, Without<Done>, Without<CleanupFailed>),
     >,
     packages: Query<(&ChildOf, Has<Activated>, Has<Returned>), With<Package>>,
-    captures: Query<&OperationTarget, With<vmux_job::JobCapture>>,
+    captures: Query<&OperationTarget, With<vmux_job::Capture>>,
     mut commands: Commands,
 ) {
     for (entity, staging, children, committed, failed, restored, reading, writing, creating) in
@@ -416,7 +416,7 @@ fn finish(
         (With<Done>, Without<CleanupFailed>),
     >,
     packages: Query<&ChildOf, With<Package>>,
-    captures: Query<&OperationTarget, With<vmux_job::JobCapture>>,
+    captures: Query<&OperationTarget, With<vmux_job::Capture>>,
     mut commands: Commands,
     wake: Option<Res<JobWake>>,
 ) {

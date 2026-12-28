@@ -79,7 +79,7 @@ impl CommitFixture {
     fn new() -> Self {
         let directory = TestTempDir::new("vmux-space-commit").unwrap();
         let profile = Profile::named("workspace-commit-fixture");
-        let paths = ProfilePaths::at(profile.clone(), directory.path().to_path_buf());
+        let paths = Paths::at(profile.clone(), directory.path().to_path_buf());
         let mut app = App::new();
         let clock = TestDriver(&mut app).init_harness(1_700_000_000_000);
         app.add_plugins((
@@ -426,7 +426,7 @@ fn workspace_commit_in_place_profile_replacement_refuses_stale_delivery_after_dr
     let request = fixture.request();
     fixture.app.update();
     gate.wait_started();
-    let replacement = ProfilePaths::at(
+    let replacement = Paths::at(
         Profile::named("replacement"),
         fixture._directory.path().join("replacement"),
     );

@@ -405,7 +405,7 @@ fn publish(
 mod scheduling_tests {
     use super::*;
     use crate::snapshot::{ExtEntry, Index};
-    use vmux_profile::{ActiveProfile, ProfileDirectories, ProfilePaths};
+    use vmux_profile::{ActiveProfile, Paths, ProfileDirectories};
     use vmux_test::{TestCorePlugins, TestDriver};
 
     #[derive(Resource)]
@@ -464,7 +464,7 @@ mod scheduling_tests {
         app.world_mut().spawn((
             Name::new("Profile"),
             ActiveProfile(profile),
-            ProfileDirectories(ProfilePaths::current()),
+            ProfileDirectories(Paths::current()),
         ));
         app.world_mut().spawn((
             Binding,

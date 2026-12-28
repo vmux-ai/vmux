@@ -1,24 +1,22 @@
 use std::collections::BTreeMap;
 
-use crate::mcp_config::{
-    McpAuthSpec, McpConfigScope, McpResolvedServer, McpServerOverride, McpServerSpec,
-};
+use crate::mcp_config::{AuthSpec, ConfigScope, ResolvedServer, ServerOverride, ServerSpec};
 
 use super::McpCatalogServer;
 
-impl From<&McpCatalogServer> for McpServerSpec {
+impl From<&McpCatalogServer> for ServerSpec {
     fn from(server: &McpCatalogServer) -> Self {
         Self::Http {
             url: server.url.clone(),
             headers: BTreeMap::new(),
             header_env: BTreeMap::new(),
             bearer_token_env_var: None,
-            auth: McpAuthSpec::OAuth {
+            auth: AuthSpec::OAuth {
                 scopes: server.scopes.clone(),
             },
             enabled: true,
             agents: Vec::new(),
-            disclosure: crate::McpDisclosure::Compact,
+            disclosure: crate::Disclosure::Compact,
         }
     }
 }
@@ -48,8 +46,8 @@ impl CatalogServerRule {
         stored.scheme() == "https" && requested.scheme() == "https" && stored == requested
     }
 
-    pub(crate) fn owns_spec(&self, spec: &McpServerSpec) -> bool {
-        let McpServerSpec::Http {
+    pub(crate) fn owns_spec(&self, spec: &ServerSpec) -> bool {
+        let ServerSpec::Http {
             url,
             headers,
             header_env,
@@ -57,7 +55,7 @@ impl CatalogServerRule {
             auth,
             enabled: true,
             agents,
-            disclosure: crate::McpDisclosure::Compact,
+            disclosure: crate::Disclosure::Compact,
         } = spec
         else {
             return false;
@@ -66,15 +64,15 @@ impl CatalogServerRule {
             && headers.is_empty()
             && header_env.is_empty()
             && agents.is_empty()
-            && (matches!(auth, McpAuthSpec::None)
-                || matches!(auth, McpAuthSpec::OAuth { scopes } if scopes == &self.scopes))
+            && (matches!(auth, AuthSpec::None)
+                || matches!(auth, AuthSpec::OAuth { scopes } if scopes == &self.scopes))
     }
 
-    pub(crate) fn owns_override(&self, entry: &McpServerOverride) -> bool {
-        matches!(entry, McpServerOverride::Define(spec) if self.owns_spec(spec))
+    pub(crate) fn owns_override(&self, entry: &ServerOverride) -> bool {
+        matches!(entry, ServerOverride::Define(spec) if self.owns_spec(spec))
     }
 
-    pub(crate) fn owns_resolved(&self, server: &McpResolvedServer) -> bool {
-        server.source == McpConfigScope::Global && self.owns_spec(&server.spec)
+    pub(crate) fn owns_resolved(&self, server: &ResolvedServer) -> bool {
+        server.source == ConfigScope::Global && self.owns_spec(&server.spec)
     }
 }

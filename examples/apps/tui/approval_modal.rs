@@ -53,7 +53,7 @@ fn ApprovalModalApp() -> Element {
 
     rsx! {
         View {
-            direction: FlexDirection::Column,
+            direction: Direction::Column,
             width: Val::Percent(100.0),
             height: Val::Percent(100.0),
             bg: Color::Rgb(30, 30, 46),
@@ -68,7 +68,7 @@ fn ApprovalModalApp() -> Element {
                 }
             },
             View {
-                direction: FlexDirection::Row,
+                direction: Direction::Row,
                 width: Val::Percent(100.0),
                 height: Val::Px(1.0),
                 column_gap: 1,
@@ -78,7 +78,7 @@ fn ApprovalModalApp() -> Element {
                 Text { text: decision(), fg: Color::Rgb(249, 226, 175), flex_grow: 1.0 }
             }
             View {
-                direction: FlexDirection::Column,
+                direction: Direction::Column,
                 flex_grow: 1.0,
                 padding: EdgeInsets::all(2),
                 Text { text: "User: Run pulse-api integration tests before opening the PR.".to_string(), fg: Color::Rgb(205, 214, 244) }
@@ -91,7 +91,7 @@ fn ApprovalModalApp() -> Element {
                     Text { text: "Command: cargo test -p pulse-api --locked".to_string(), fg: Color::Rgb(166, 227, 161), bold: true }
                     Text { text: "Sandbox: Seatbelt (write: worktree + TMPDIR, no network)".to_string(), fg: Color::Rgb(147, 153, 178) }
                     View {
-                        direction: FlexDirection::Row,
+                        direction: Direction::Row,
                         column_gap: 2,
                         KeyHint { shortcut: "y".to_string(), label: "Allow once".to_string(), key_fg: Color::Rgb(166, 227, 161), label_fg: Color::Rgb(205, 214, 244) }
                         KeyHint { shortcut: "a".to_string(), label: "Always allow".to_string(), key_fg: Color::Rgb(137, 180, 250), label_fg: Color::Rgb(205, 214, 244) }
@@ -110,7 +110,7 @@ fn ApprovalModalApp() -> Element {
                 }
             }
             View {
-                direction: FlexDirection::Row,
+                direction: Direction::Row,
                 width: Val::Percent(100.0),
                 height: Val::Px(1.0),
                 column_gap: 2,

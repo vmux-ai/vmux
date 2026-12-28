@@ -88,7 +88,7 @@ impl ShellIntegration<'_> {
                     && Self::write_atomic(&zdir.join(".zprofile"), ZSH_ZPROFILE.as_bytes()).is_ok()
                     && Self::write_atomic(&zdir.join(".zshrc"), ZSH_ZSHRC.as_bytes()).is_ok()
                 {
-                    let isolated = vmux_profile::ProfilePaths::current().isolated();
+                    let isolated = vmux_profile::Paths::current().isolated();
                     let orig = env
                         .iter()
                         .find(|(key, _)| key == "ZDOTDIR")
@@ -160,7 +160,7 @@ struct NuConfig<'a>(&'a [(String, String)]);
 
 impl NuConfig<'_> {
     fn dir(&self) -> Option<PathBuf> {
-        let isolated = vmux_profile::ProfilePaths::current().isolated();
+        let isolated = vmux_profile::Paths::current().isolated();
         let process_env = (!isolated).then(|| ProcessEnvConfig::from(CurrentProcessEnv));
         let lookup = |name: &str, fallback: Option<&Path>| {
             self.0

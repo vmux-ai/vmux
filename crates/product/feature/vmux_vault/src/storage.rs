@@ -50,7 +50,7 @@ impl VaultStorage {
     }
 
     pub fn current() -> Self {
-        let profile = vmux_profile::ProfilePaths::current();
+        let profile = vmux_profile::Paths::current();
         Self {
             root: profile.config(),
             repository: profile.application_data().join("vault"),

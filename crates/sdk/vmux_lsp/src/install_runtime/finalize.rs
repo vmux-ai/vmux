@@ -347,7 +347,7 @@ fn drain(
         ),
         (With<PendingInstall>, Without<Released>, Without<Activating>),
     >,
-    native: Query<&OperationTarget, With<vmux_job::JobCapture>>,
+    native: Query<&OperationTarget, With<vmux_job::Capture>>,
     probes: Query<(Entity, &ExecutableFor)>,
     links: Query<(Entity, &LinkFor)>,
     cleanup: Query<&CleanupFor>,

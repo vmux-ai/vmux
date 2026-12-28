@@ -1,6 +1,6 @@
 use super::auth::{Credentials, Source};
 use super::{McpCatalogServer, McpCompletion, PendingMcpOperation};
-use crate::mcp_config::McpConfigFile;
+use crate::mcp_config::ConfigFile;
 use crate::mcp_config::{McpConfigLoaded, McpConfigWritten};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
@@ -80,7 +80,7 @@ struct CredentialLease {
     _lease: McpCredentialTransaction,
 }
 #[derive(Component)]
-struct Manifest(Option<McpConfigFile>);
+struct Manifest(Option<ConfigFile>);
 #[derive(Component)]
 struct Credential(Option<McpOauthCredentials>);
 #[derive(Component)]
@@ -186,15 +186,13 @@ mod tests {
             scopes: Vec::new(),
             ..Default::default()
         };
-        let mut original = McpConfigFile::default();
+        let mut original = ConfigFile::default();
         original.servers.insert(
             server.id.clone(),
-            crate::mcp_config::McpServerOverride::Define(crate::mcp_config::McpServerSpec::from(
-                &server,
-            )),
+            crate::mcp_config::ServerOverride::Define(crate::mcp_config::ServerSpec::from(&server)),
         );
         crate::mcp_config::McpConfigStore::at(store.paths.config_dir())
-            .write(&McpConfigFile::default())
+            .write(&ConfigFile::default())
             .unwrap();
         let access = McpCredentialAccess::default();
         let transaction = future::block_on(access.transaction()).unwrap();
@@ -203,7 +201,7 @@ mod tests {
             access: access.clone(),
             storage: vmux_profile::mcp_credentials::McpCredentialStorage::at(
                 vmux_profile::Profile::named("native-disconnect-contract"),
-                vmux_profile::ProfilePaths::current(),
+                vmux_profile::Paths::current(),
             ),
         };
         let mut app = App::new();
@@ -287,7 +285,7 @@ mod tests {
         IoTaskPool::get_or_init(|| TaskPoolBuilder::new().num_threads(2).build());
         let directory = tempfile::tempdir().unwrap();
         let profile = vmux_profile::Profile::named("isolated-mcp-profile");
-        let paths = vmux_profile::ProfilePaths::at(profile.clone(), directory.path().to_path_buf());
+        let paths = vmux_profile::Paths::at(profile.clone(), directory.path().to_path_buf());
         let expected_store = ToolStore::new(paths.config(), paths.home());
         let credentials = McpCredentials {
             access: McpCredentialAccess::default(),

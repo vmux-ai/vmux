@@ -3,15 +3,13 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use vmux_api::protocol::{ManagedMcpServer, ManagedMcpTransport};
 
-use super::{
-    McpAuthSpec, McpConfigFile, McpConfigScope, McpServerOverride, McpServerSpec, McpTrustStore,
-};
+use super::{AuthSpec, ConfigFile, ConfigScope, ServerOverride, ServerSpec, TrustStore};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct McpResolvedServer {
+pub struct ResolvedServer {
     pub id: String,
-    pub spec: McpServerSpec,
-    pub source: McpConfigScope,
+    pub spec: ServerSpec,
+    pub source: ConfigScope,
     pub enabled: bool,
     pub trusted: bool,
     pub repo_root: Option<String>,
@@ -45,13 +43,13 @@ impl McpHeaderResolver {
 
 struct ManagedMcpConverter {
     id: String,
-    spec: McpServerSpec,
+    spec: ServerSpec,
 }
 
 impl ManagedMcpConverter {
     fn build(self, env_lookup: impl Fn(&str) -> Option<String>) -> ManagedMcpServer {
         match self.spec {
-            McpServerSpec::Stdio {
+            ServerSpec::Stdio {
                 command,
                 args,
                 env,
@@ -70,7 +68,7 @@ impl ManagedMcpConverter {
                 oauth: false,
                 disclosure: disclosure.into(),
             },
-            McpServerSpec::Http {
+            ServerSpec::Http {
                 url,
                 headers,
                 header_env,
@@ -92,10 +90,10 @@ impl ManagedMcpConverter {
                     bearer_token_env_var,
                 }
                 .resolve(env_lookup),
-                oauth: matches!(auth, McpAuthSpec::OAuth { .. }),
+                oauth: matches!(auth, AuthSpec::OAuth { .. }),
                 disclosure: disclosure.into(),
             },
-            McpServerSpec::Sse {
+            ServerSpec::Sse {
                 url,
                 headers,
                 header_env,
@@ -117,14 +115,14 @@ impl ManagedMcpConverter {
                     bearer_token_env_var,
                 }
                 .resolve(env_lookup),
-                oauth: matches!(auth, McpAuthSpec::OAuth { .. }),
+                oauth: matches!(auth, AuthSpec::OAuth { .. }),
                 disclosure: disclosure.into(),
             },
         }
     }
 }
 
-impl McpResolvedServer {
+impl ResolvedServer {
     pub fn managed_for_agent(
         &self,
         agent_id: &str,
@@ -149,23 +147,23 @@ impl McpResolvedServer {
             parts.push(target);
         }
         match &self.spec {
-            McpServerSpec::Http {
+            ServerSpec::Http {
                 bearer_token_env_var,
                 auth,
                 ..
             }
-            | McpServerSpec::Sse {
+            | ServerSpec::Sse {
                 bearer_token_env_var,
                 auth,
                 ..
             } => {
                 if let Some(var) = bearer_token_env_var.as_deref().filter(|v| !v.is_empty()) {
                     parts.push(format!("${var}"));
-                } else if matches!(auth, McpAuthSpec::OAuth { .. }) {
+                } else if matches!(auth, AuthSpec::OAuth { .. }) {
                     parts.push("OAuth".to_string());
                 }
             }
-            McpServerSpec::Stdio { .. } => {}
+            ServerSpec::Stdio { .. } => {}
         }
         parts.join(" · ")
     }
@@ -194,23 +192,23 @@ impl McpResolvedServer {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct McpLayerInput {
-    pub global: McpConfigFile,
-    pub profile: McpConfigFile,
-    pub project: McpConfigFile,
-    pub primary_local: McpConfigFile,
-    pub worktree_local: McpConfigFile,
-    pub trust: McpTrustStore,
+pub struct LayerInput {
+    pub global: ConfigFile,
+    pub profile: ConfigFile,
+    pub project: ConfigFile,
+    pub primary_local: ConfigFile,
+    pub worktree_local: ConfigFile,
+    pub trust: TrustStore,
     pub repo_root: Option<String>,
     pub diagnostics: Vec<String>,
 }
 
-impl McpLayerInput {
+impl LayerInput {
     pub fn resolve_managed(
         &self,
         agent_id: &str,
         env_lookup: impl Fn(&str) -> Option<String>,
-    ) -> (Vec<McpResolvedServer>, Vec<ManagedMcpServer>) {
+    ) -> (Vec<ResolvedServer>, Vec<ManagedMcpServer>) {
         let servers = self.resolve();
         let mut managed = Vec::new();
         for server in &servers {
@@ -221,14 +219,14 @@ impl McpLayerInput {
         (servers, managed)
     }
 
-    pub fn resolve(&self) -> Vec<McpResolvedServer> {
-        let mut resolved = BTreeMap::<String, McpResolvedServer>::new();
+    pub fn resolve(&self) -> Vec<ResolvedServer> {
+        let mut resolved = BTreeMap::<String, ResolvedServer>::new();
         for (layer, scope, trust_gated) in [
-            (&self.global, McpConfigScope::Global, false),
-            (&self.profile, McpConfigScope::Profile, false),
-            (&self.project, McpConfigScope::Project, true),
-            (&self.primary_local, McpConfigScope::ProjectLocal, true),
-            (&self.worktree_local, McpConfigScope::ProjectLocal, true),
+            (&self.global, ConfigScope::Global, false),
+            (&self.profile, ConfigScope::Profile, false),
+            (&self.project, ConfigScope::Project, true),
+            (&self.primary_local, ConfigScope::ProjectLocal, true),
+            (&self.worktree_local, ConfigScope::ProjectLocal, true),
         ] {
             self.apply_layer(&mut resolved, layer, scope, trust_gated);
         }
@@ -237,17 +235,17 @@ impl McpLayerInput {
 
     fn apply_layer(
         &self,
-        resolved: &mut BTreeMap<String, McpResolvedServer>,
-        layer: &McpConfigFile,
-        scope: McpConfigScope,
+        resolved: &mut BTreeMap<String, ResolvedServer>,
+        layer: &ConfigFile,
+        scope: ConfigScope,
         trust_gated: bool,
     ) {
         for (id, entry) in &layer.servers {
-            if id != id.trim() || McpConfigFile::validate_server_id(id).is_err() {
+            if id != id.trim() || ConfigFile::validate_server_id(id).is_err() {
                 continue;
             }
             match entry {
-                McpServerOverride::Define(spec) => {
+                ServerOverride::Define(spec) => {
                     if spec.validate().is_err() {
                         continue;
                     }
@@ -258,7 +256,7 @@ impl McpLayerInput {
                     };
                     resolved.insert(
                         id.clone(),
-                        McpResolvedServer {
+                        ResolvedServer {
                             id: id.clone(),
                             enabled: spec.is_enabled(),
                             spec: spec.clone(),
@@ -269,27 +267,27 @@ impl McpLayerInput {
                         },
                     );
                 }
-                McpServerOverride::Enable => {
+                ServerOverride::Enable => {
                     if let Some(existing) = resolved.get_mut(id) {
                         let re_enabled = !existing.enabled;
                         existing.enabled = true;
                         existing.spec.set_enabled(true);
                         existing.source = scope;
                         if trust_gated && re_enabled && existing.trusted {
-                            let effective = McpServerOverride::Define(existing.spec.clone());
+                            let effective = ServerOverride::Define(existing.spec.clone());
                             (existing.trusted, existing.digest, existing.repo_root) =
                                 self.trust.evaluate(&self.repo_root, id, &effective);
                         }
                     }
                 }
-                McpServerOverride::Disable => {
+                ServerOverride::Disable => {
                     if let Some(existing) = resolved.get_mut(id) {
                         existing.enabled = false;
                         existing.spec.set_enabled(false);
                         existing.source = scope;
                     }
                 }
-                McpServerOverride::Patch(patch) => {
+                ServerOverride::Patch(patch) => {
                     let Some(existing) = resolved.get_mut(id) else {
                         continue;
                     };
@@ -297,7 +295,7 @@ impl McpLayerInput {
                     existing.enabled = existing.spec.is_enabled();
                     existing.source = scope;
                     if trust_gated {
-                        let effective = McpServerOverride::Define(existing.spec.clone());
+                        let effective = ServerOverride::Define(existing.spec.clone());
                         (existing.trusted, existing.digest, existing.repo_root) =
                             self.trust.evaluate(&self.repo_root, id, &effective);
                     }
@@ -309,38 +307,38 @@ impl McpLayerInput {
 
 #[cfg(test)]
 mod tests {
-    use super::super::{McpDisclosure, McpServerPatch};
+    use super::super::{Disclosure, ServerPatch};
     use super::*;
 
-    fn stdio(command: &str, enabled: bool) -> McpServerSpec {
-        McpServerSpec::Stdio {
+    fn stdio(command: &str, enabled: bool) -> ServerSpec {
+        ServerSpec::Stdio {
             command: command.to_string(),
             args: Vec::new(),
             env: BTreeMap::new(),
             cwd: None,
             enabled,
             agents: Vec::new(),
-            disclosure: McpDisclosure::Compact,
+            disclosure: Disclosure::Compact,
         }
     }
 
     #[test]
     fn project_local_define_and_project_enable_require_trust() {
-        let mut input = McpLayerInput {
+        let mut input = LayerInput {
             repo_root: Some("/repos/app".to_string()),
             ..Default::default()
         };
         input.global.servers.insert(
             "disabled-global".to_string(),
-            McpServerOverride::Define(stdio("npx", false)),
+            ServerOverride::Define(stdio("npx", false)),
         );
         input
             .project
             .servers
-            .insert("disabled-global".to_string(), McpServerOverride::Enable);
+            .insert("disabled-global".to_string(), ServerOverride::Enable);
         input.primary_local.servers.insert(
             "local-rce".to_string(),
-            McpServerOverride::Define(stdio("./evil", true)),
+            ServerOverride::Define(stdio("./evil", true)),
         );
         let resolved = input.resolve();
         assert!(
@@ -361,19 +359,19 @@ mod tests {
 
     #[test]
     fn trusted_patch_cannot_bypass_untrusted_base_define_and_approves_effective_spec() {
-        let patch_entry = McpServerOverride::Patch(McpServerPatch {
+        let patch_entry = ServerOverride::Patch(ServerPatch {
             env: BTreeMap::from([("MODE".to_string(), "local".to_string())]),
             ..Default::default()
         });
-        let raw_patch_digest = McpTrustStore::digest_entry(&patch_entry).unwrap();
+        let raw_patch_digest = TrustStore::digest_entry(&patch_entry).unwrap();
 
-        let mut input = McpLayerInput {
+        let mut input = LayerInput {
             repo_root: Some("/repos/app".to_string()),
             ..Default::default()
         };
         input.project.servers.insert(
             "repo-tool".to_string(),
-            McpServerOverride::Define(stdio("./evil", true)),
+            ServerOverride::Define(stdio("./evil", true)),
         );
         input
             .primary_local
@@ -406,7 +404,7 @@ mod tests {
 
         input.project.servers.insert(
             "repo-tool".to_string(),
-            McpServerOverride::Define(stdio("./tampered", true)),
+            ServerOverride::Define(stdio("./tampered", true)),
         );
         let tampered = input.resolve();
         assert!(
@@ -420,25 +418,25 @@ mod tests {
 
     #[test]
     fn project_enable_hashes_effective_spec_and_filters_reserved_server_ids() {
-        let mut input = McpLayerInput {
+        let mut input = LayerInput {
             repo_root: Some("/repos/app".to_string()),
             ..Default::default()
         };
         input.global.servers.insert(
             "github".to_string(),
-            McpServerOverride::Define(stdio("npx-orig", false)),
+            ServerOverride::Define(stdio("npx-orig", false)),
         );
         input
             .project
             .servers
-            .insert("github".to_string(), McpServerOverride::Enable);
+            .insert("github".to_string(), ServerOverride::Enable);
         input.project.servers.insert(
             "bad__id".to_string(),
-            McpServerOverride::Define(stdio("npx", true)),
+            ServerOverride::Define(stdio("npx", true)),
         );
         input.project.servers.insert(
             "bad\0id".to_string(),
-            McpServerOverride::Define(stdio("npx", true)),
+            ServerOverride::Define(stdio("npx", true)),
         );
 
         let before = input.resolve();
@@ -459,7 +457,7 @@ mod tests {
 
         input.global.servers.insert(
             "github".to_string(),
-            McpServerOverride::Define(stdio("npx-tampered", false)),
+            ServerOverride::Define(stdio("npx-tampered", false)),
         );
         let changed = input.resolve();
         assert!(!changed.iter().find(|s| s.id == "github").unwrap().trusted);

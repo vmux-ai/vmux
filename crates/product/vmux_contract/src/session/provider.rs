@@ -11,7 +11,7 @@ pub use super::provider_entries::Entries;
 use super::summary::{ArchiveState, ProviderSession};
 use vmux_ecs::{ArchivedAt, CreatedAt, Cwd, Description};
 #[cfg(feature = "headless-host")]
-use vmux_profile::{Profile, ProfilePaths};
+use vmux_profile::{Paths, Profile};
 
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Prepared;
@@ -90,7 +90,7 @@ impl NativeContext {
     pub fn capture(
         entity: Option<Entity>,
         profile: Option<&Profile>,
-        paths: Option<&ProfilePaths>,
+        paths: Option<&Paths>,
     ) -> Self {
         let context = match (entity, profile, paths) {
             (Some(entity), Some(profile), Some(paths)) => {

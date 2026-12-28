@@ -85,18 +85,18 @@ fn execute(
             println!("mcp ({})", mcp.servers.len());
             for (name, entry) in &mcp.servers {
                 let kind = match entry {
-                    crate::mcp_config::McpServerOverride::Define(
-                        crate::mcp_config::McpServerSpec::Stdio { .. },
+                    crate::mcp_config::ServerOverride::Define(
+                        crate::mcp_config::ServerSpec::Stdio { .. },
                     ) => "stdio",
-                    crate::mcp_config::McpServerOverride::Define(
-                        crate::mcp_config::McpServerSpec::Http { .. },
+                    crate::mcp_config::ServerOverride::Define(
+                        crate::mcp_config::ServerSpec::Http { .. },
                     ) => "http",
-                    crate::mcp_config::McpServerOverride::Define(
-                        crate::mcp_config::McpServerSpec::Sse { .. },
+                    crate::mcp_config::ServerOverride::Define(
+                        crate::mcp_config::ServerSpec::Sse { .. },
                     ) => "sse",
-                    crate::mcp_config::McpServerOverride::Enable => "enabled",
-                    crate::mcp_config::McpServerOverride::Disable => "disabled",
-                    crate::mcp_config::McpServerOverride::Patch(_) => "patch",
+                    crate::mcp_config::ServerOverride::Enable => "enabled",
+                    crate::mcp_config::ServerOverride::Disable => "disabled",
+                    crate::mcp_config::ServerOverride::Patch(_) => "patch",
                 };
                 println!("  {name} · {kind}");
             }

@@ -120,7 +120,7 @@ pub fn HeaderBar(state: StartTuiUiState) -> Element {
 
     rsx! {
         View {
-            direction: FlexDirection::Row,
+            direction: Direction::Row,
             width: Val::Percent(100.0),
             height: Val::Px(1.0),
             column_gap: 1,
@@ -161,12 +161,12 @@ pub fn WelcomeHero(state: StartTuiUiState, selected_recent: usize) -> Element {
             bg: c.bg_panel,
             fg: c.fg_primary,
             View {
-                direction: FlexDirection::Column,
+                direction: Direction::Column,
                 width: Val::Percent(100.0),
                 padding: EdgeInsets::xy(1, 1),
                 row_gap: 1,
                 View {
-                    direction: FlexDirection::Column,
+                    direction: Direction::Column,
                     width: Val::Percent(100.0),
                     border: BorderStyle::Rounded,
                     border_color: c.fg_accent,
@@ -186,7 +186,7 @@ pub fn WelcomeHero(state: StartTuiUiState, selected_recent: usize) -> Element {
                     }
                 }
                 View {
-                    direction: FlexDirection::Row,
+                    direction: Direction::Row,
                     column_gap: 1,
                     Text { text: format!("{agents_label}:"), fg: c.fg_muted, bold: true }
                     for agent in state.agents.iter() {
@@ -222,7 +222,7 @@ pub fn WelcomeHero(state: StartTuiUiState, selected_recent: usize) -> Element {
                     }
                 }
                 View {
-                    direction: FlexDirection::Column,
+                    direction: Direction::Column,
                     row_gap: 0,
                     Text {
                         text: format!("{sessions_label} ({resume_label}):"),
@@ -263,7 +263,7 @@ pub fn WelcomeHero(state: StartTuiUiState, selected_recent: usize) -> Element {
                     }
                 }
                 View {
-                    direction: FlexDirection::Row,
+                    direction: Direction::Row,
                     column_gap: 1,
                     KeyHint { shortcut: "/agent".to_string(), label: translate("team-agent"), key_fg: c.fg_accent, label_fg: c.fg_muted }
                     KeyHint { shortcut: "/model".to_string(), label: translate("composer-model"), key_fg: c.fg_accent, label_fg: c.fg_muted }
@@ -297,7 +297,7 @@ pub fn TranscriptView(
             fg: c.fg_primary,
             on_wheel,
             View {
-                direction: FlexDirection::Column,
+                direction: Direction::Column,
                 width: Val::Percent(100.0),
                 padding: EdgeInsets::xy(1, 1),
                 row_gap: 1,
@@ -306,7 +306,7 @@ pub fn TranscriptView(
                 }
                 if !delta.is_empty() {
                     View {
-                        direction: FlexDirection::Column,
+                        direction: Direction::Column,
                         Text { text: translate("team-agent"), fg: c.fg_accent, bold: true }
                         Text { text: delta, fg: c.fg_primary, wrap: TextWrap::Wrap }
                     }
@@ -337,7 +337,7 @@ fn TranscriptRow(entry: TranscriptEntry, expand_tools: bool) -> Element {
     match entry.kind {
         TranscriptKind::User => rsx! {
             View {
-                direction: FlexDirection::Row,
+                direction: Direction::Row,
                 column_gap: 1,
                 bg: c.bg_surface,
                 padding: EdgeInsets::xy(1, 0),
@@ -347,13 +347,13 @@ fn TranscriptRow(entry: TranscriptEntry, expand_tools: bool) -> Element {
         },
         TranscriptKind::Assistant => rsx! {
             View {
-                direction: FlexDirection::Column,
+                direction: Direction::Column,
                 Text { text: entry.body, fg: c.fg_primary, wrap: TextWrap::Wrap }
             }
         },
         TranscriptKind::Thinking => rsx! {
             View {
-                direction: FlexDirection::Column,
+                direction: Direction::Column,
                 padding: EdgeInsets::xy(1, 0),
                 Text {
                     text: if expand_tools {
@@ -370,7 +370,7 @@ fn TranscriptRow(entry: TranscriptEntry, expand_tools: bool) -> Element {
         },
         TranscriptKind::ToolUse => rsx! {
             View {
-                direction: FlexDirection::Column,
+                direction: Direction::Column,
                 border: BorderStyle::Rounded,
                 border_color: c.border_muted,
                 padding: EdgeInsets::xy(1, 0),
@@ -390,7 +390,7 @@ fn TranscriptRow(entry: TranscriptEntry, expand_tools: bool) -> Element {
             };
             rsx! {
                 View {
-                    direction: FlexDirection::Column,
+                    direction: Direction::Column,
                     padding: EdgeInsets::xy(1, 0),
                     Text {
                         text: line,
@@ -403,7 +403,7 @@ fn TranscriptRow(entry: TranscriptEntry, expand_tools: bool) -> Element {
         }
         TranscriptKind::Diff => rsx! {
             View {
-                direction: FlexDirection::Column,
+                direction: Direction::Column,
                 border: BorderStyle::Single,
                 border_color: c.fg_accent,
                 padding: EdgeInsets::xy(1, 0),
@@ -414,7 +414,7 @@ fn TranscriptRow(entry: TranscriptEntry, expand_tools: bool) -> Element {
         },
         TranscriptKind::Plan => rsx! {
             View {
-                direction: FlexDirection::Column,
+                direction: Direction::Column,
                 border: BorderStyle::Rounded,
                 border_color: c.fg_green,
                 padding: EdgeInsets::xy(1, 0),

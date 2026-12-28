@@ -319,7 +319,7 @@ fn newer_store_schema_is_preserved_and_startup_refused() {
         return;
     }
     let _home = HomeEnvGuard::use_temp_home("newer-store-is-preserved-on-startup");
-    let store = ProfilePaths::current().store().join("store.ron");
+    let store = Paths::current().store().join("store.ron");
     let version = super::super::hydration::StoreFiles(&store).version_path();
     let newer = (STORE_SCHEMA_VERSION + 1).to_string();
     for body in [b"(resources: {}, entities: {})".as_slice(), &[0xff]] {
@@ -343,7 +343,7 @@ fn incompatible_store_is_backed_up_before_starting_a_new_workspace() {
         return;
     }
     let _home = HomeEnvGuard::use_temp_home("incompatible-store-is-backed-up-on-startup");
-    let store = ProfilePaths::current().store().join("store.ron");
+    let store = Paths::current().store().join("store.ron");
     let version = super::super::hydration::StoreFiles(&store).version_path();
     let original = store_body_with_key("vmux_desktop::ghost::DoesNotExist");
     std::fs::write(&store, &original).unwrap();
@@ -386,7 +386,7 @@ fn missing_older_and_invalid_schema_versions_recover_without_overwriting_backups
         return;
     }
     let _home = HomeEnvGuard::use_temp_home("older-workspace-schema-backups");
-    let store = ProfilePaths::current().store().join("store.ron");
+    let store = Paths::current().store().join("store.ron");
     let store_version = super::super::hydration::StoreFiles(&store).version_path();
     for (sequence, version) in [None, Some("3"), Some("invalid")].into_iter().enumerate() {
         if let Some(version) = version {
@@ -428,7 +428,7 @@ fn failed_schema_backup_refuses_startup_without_removing_the_original_store() {
         return;
     }
     let _home = HomeEnvGuard::use_temp_home("failed-workspace-schema-backup");
-    let store = ProfilePaths::current().store().join("store.ron");
+    let store = Paths::current().store().join("store.ron");
     let version = super::super::hydration::StoreFiles(&store).version_path();
     let original = "(resources: {}, entities: {})";
     std::fs::write(&store, original).unwrap();
@@ -452,7 +452,7 @@ fn truncated_and_invalid_registered_components_recover_from_current_schema_store
         return;
     }
     let _home = HomeEnvGuard::use_temp_home("invalid-current-workspace-store");
-    let store = ProfilePaths::current().store().join("store.ron");
+    let store = Paths::current().store().join("store.ron");
     let version = super::super::hydration::StoreFiles(&store).version_path();
     let invalid_component = store_body_with_key("bevy_ecs::name::Name");
     for body in ["(resources: {}, entities: {", invalid_component.as_str()] {

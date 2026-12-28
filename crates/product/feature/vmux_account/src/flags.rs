@@ -158,7 +158,7 @@ fn configure_release(
         WriterRole::Desktop => "desktop.json",
         WriterRole::Daemon => "daemon.json",
     };
-    let path = vmux_profile::ProfilePaths::current()
+    let path = vmux_profile::Paths::current()
         .application_data()
         .join("flags")
         .join(filename);

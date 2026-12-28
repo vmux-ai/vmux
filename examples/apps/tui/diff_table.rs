@@ -76,7 +76,7 @@ fn DiffTableApp() -> Element {
 
     rsx! {
         View {
-            direction: FlexDirection::Column,
+            direction: Direction::Column,
             width: Val::Percent(100.0),
             height: Val::Percent(100.0),
             bg: Color::Rgb(30, 30, 46),
@@ -90,7 +90,7 @@ fn DiffTableApp() -> Element {
                 }
             },
             View {
-                direction: FlexDirection::Row,
+                direction: Direction::Row,
                 width: Val::Percent(100.0),
                 height: Val::Px(1.0),
                 column_gap: 1,
@@ -100,11 +100,11 @@ fn DiffTableApp() -> Element {
                 Badge { label: format!("theme: {}", preset.id()), fg: Color::Rgb(205, 214, 244), bg: Color::Rgb(49, 50, 68), bold: false }
             }
             View {
-                direction: FlexDirection::Row,
+                direction: Direction::Row,
                 width: Val::Percent(100.0),
                 flex_grow: 1.0,
                 View {
-                    direction: FlexDirection::Column,
+                    direction: Direction::Column,
                     width: Val::Px(34.0),
                     height: Val::Percent(100.0),
                     bg: Color::Rgb(24, 24, 37),
@@ -113,7 +113,7 @@ fn DiffTableApp() -> Element {
                     for (idx, (status, path, stat, _)) in rows.iter().enumerate() {
                         View {
                             key: "{idx}",
-                            direction: FlexDirection::Row,
+                            direction: Direction::Row,
                             width: Val::Percent(100.0),
                             height: Val::Px(1.0),
                             column_gap: 1,
@@ -125,7 +125,7 @@ fn DiffTableApp() -> Element {
                     }
                 }
                 View {
-                    direction: FlexDirection::Column,
+                    direction: Direction::Column,
                     flex_grow: 1.0,
                     height: Val::Percent(100.0),
                     padding: EdgeInsets::all(1),
@@ -147,7 +147,7 @@ fn DiffTableApp() -> Element {
                 }
             }
             View {
-                direction: FlexDirection::Row,
+                direction: Direction::Row,
                 width: Val::Percent(100.0),
                 height: Val::Px(1.0),
                 column_gap: 2,

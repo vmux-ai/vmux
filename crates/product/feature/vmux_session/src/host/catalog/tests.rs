@@ -199,7 +199,7 @@ fn stage_changes_use_the_canonical_target_instead_of_client_identity_fields() {
     app.world_mut().spawn((
         vmux_profile::ActiveProfile(profile.clone()),
         Name::new("Fixture"),
-        vmux_profile::ProfileDirectories(vmux_profile::ProfilePaths::at(
+        vmux_profile::ProfileDirectories(vmux_profile::Paths::at(
             profile,
             directory.path().to_path_buf(),
         )),

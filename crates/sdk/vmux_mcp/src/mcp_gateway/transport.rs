@@ -12,10 +12,10 @@ use vmux_ecs::time::Clock;
 use vmux_http::StatusCode;
 use vmux_http::client::AsyncHttpClient;
 use vmux_job::process::{OwnedProcessGroup, OwnedProcessGroupIo};
-use vmux_profile::{Profile, ProfilePaths};
+use vmux_profile::{Paths, Profile};
 
-use crate::mcp_config::{McpAuthSpec, McpResolvedServer, McpServerSpec};
-use crate::mcp_proxy::McpProxy;
+use crate::mcp_config::{AuthSpec, ResolvedServer, ServerSpec};
+use crate::mcp_proxy::Proxy;
 use crate::proxy::{JsonRpcIo, MAX_EVENT_BYTES, SseFramePump, SseStreamClient};
 
 const RESPONSE_TIMEOUT: Duration = Duration::from_secs(60);
@@ -141,22 +141,22 @@ impl StdioConnection {
 }
 
 pub(super) struct HttpConnection {
-    proxy: McpProxy,
+    proxy: Proxy,
     url: String,
     headers: BTreeMap<String, String>,
     header_env: BTreeMap<String, String>,
     bearer_env: Option<String>,
-    auth: McpAuthSpec,
+    auth: AuthSpec,
 }
 
 impl HttpConnection {
     fn from_spec(
-        server: &McpResolvedServer,
+        server: &ResolvedServer,
         profile: &Profile,
-        paths: &ProfilePaths,
+        paths: &Paths,
         workspace_root: Option<PathBuf>,
     ) -> Result<Self, String> {
-        let McpServerSpec::Http {
+        let ServerSpec::Http {
             url,
             headers,
             header_env,
@@ -168,7 +168,7 @@ impl HttpConnection {
             unreachable!();
         };
         Ok(Self {
-            proxy: McpProxy::new(
+            proxy: Proxy::new(
                 server.clone(),
                 profile.clone(),
                 paths.clone(),
@@ -214,18 +214,18 @@ impl HttpConnection {
 }
 
 struct SseConnector {
-    proxy: McpProxy,
+    proxy: Proxy,
     url: String,
     headers: BTreeMap<String, String>,
     header_env: BTreeMap<String, String>,
     bearer_env: Option<String>,
-    auth: McpAuthSpec,
+    auth: AuthSpec,
     runtime: tokio::runtime::Handle,
 }
 
 impl SseConnector {
     fn open(self) -> Result<SseConnection, String> {
-        let is_oauth = matches!(self.auth, McpAuthSpec::OAuth { .. });
+        let is_oauth = matches!(self.auth, AuthSpec::OAuth { .. });
         let client =
             AsyncHttpClient::new(Duration::from_secs(15)).map_err(|error| error.to_string())?;
         let sse = SseStreamClient {
@@ -289,26 +289,26 @@ impl SseConnector {
 }
 
 pub(super) struct SseConnection {
-    proxy: McpProxy,
+    proxy: Proxy,
     resource_url: String,
     endpoint: String,
     headers: BTreeMap<String, String>,
     header_env: BTreeMap<String, String>,
     bearer_env: Option<String>,
-    auth: McpAuthSpec,
+    auth: AuthSpec,
     receiver: Receiver<Value>,
     _task: TokioTask,
 }
 
 impl SseConnection {
     fn connect(
-        server: &McpResolvedServer,
+        server: &ResolvedServer,
         profile: &Profile,
-        paths: &ProfilePaths,
+        paths: &Paths,
         workspace_root: Option<PathBuf>,
         runtime: &tokio::runtime::Handle,
     ) -> Result<Self, String> {
-        let McpServerSpec::Sse {
+        let ServerSpec::Sse {
             url,
             headers,
             header_env,
@@ -320,7 +320,7 @@ impl SseConnection {
             unreachable!();
         };
         SseConnector {
-            proxy: McpProxy::new(
+            proxy: Proxy::new(
                 server.clone(),
                 profile.clone(),
                 paths.clone(),
@@ -382,15 +382,15 @@ pub(super) enum ExternalConnection {
 
 impl ExternalConnection {
     pub(super) fn connect(
-        server: &McpResolvedServer,
+        server: &ResolvedServer,
         profile: &Profile,
-        paths: &ProfilePaths,
+        paths: &Paths,
         workspace_root: Option<PathBuf>,
         init_id: u64,
         runtime: &tokio::runtime::Handle,
     ) -> Result<Self, String> {
         let mut connection = match &server.spec {
-            McpServerSpec::Stdio {
+            ServerSpec::Stdio {
                 command,
                 args,
                 env,
@@ -405,13 +405,13 @@ impl ExternalConnection {
                 workspace_root.as_ref(),
                 runtime,
             )?),
-            McpServerSpec::Http { .. } => Self::Http(HttpConnection::from_spec(
+            ServerSpec::Http { .. } => Self::Http(HttpConnection::from_spec(
                 server,
                 profile,
                 paths,
                 workspace_root,
             )?),
-            McpServerSpec::Sse { .. } => Self::Sse(SseConnection::connect(
+            ServerSpec::Sse { .. } => Self::Sse(SseConnection::connect(
                 server,
                 profile,
                 paths,

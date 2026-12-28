@@ -73,7 +73,7 @@ fn build_pre_split(app: &mut App) -> (Entity, Entity, Entity, Entity) {
             PaneSize::default(),
             Node {
                 flex_grow: 1.0,
-                flex_direction: FlexDirection::Row,
+                flex_direction: Direction::Row,
                 ..Default::default()
             },
             ChildOf(tab),

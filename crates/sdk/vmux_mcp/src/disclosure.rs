@@ -13,7 +13,7 @@ use vmux_tool::{ToolCatalog, ToolCatalogQuery, ToolDefinition, ToolExecutor};
 use crate::bridge::AgentBridge;
 use crate::mcp_proxy::{McpEnvConfig, ProcessMcpEnv};
 use crate::protocol::{McpConfig, McpRequestId, McpSet};
-use crate::{ExternalListOutcome, McpGateway};
+use crate::{ExternalListOutcome, Gateway};
 
 #[cfg(test)]
 mod tests;
@@ -469,7 +469,7 @@ fn start_discovery_describe(
         let mut external_servers = BTreeSet::new();
         let mut needs_builtin = false;
         for name in &query.names {
-            if let Some((server, _)) = McpGateway::split_qualified_name(name.trim()) {
+            if let Some((server, _)) = Gateway::split_qualified_name(name.trim()) {
                 external_servers.insert(server.to_string());
             } else {
                 needs_builtin = true;

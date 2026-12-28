@@ -9,7 +9,7 @@ use vmux_ecs::JobWake;
 use vmux_http::client::{HttpClient, HttpClientConfig, HttpClientRequest};
 use vmux_job::blocking::{BlockingPool, BlockingTask};
 use vmux_path::{AtomicFile, BoundedFile};
-use vmux_profile::{ProfilePaths, SessionEnvironment};
+use vmux_profile::{Paths, SessionEnvironment};
 
 const MAX_TILE_BYTES: usize = 512 * 1024;
 const TILE_WORKER_COUNT: usize = 4;
@@ -103,7 +103,7 @@ impl MapTileRequest {
     }
 
     fn cache_path(self) -> PathBuf {
-        ProfilePaths::current()
+        Paths::current()
             .shared_data()
             .join("cache")
             .join("map-tiles-osm")
@@ -114,7 +114,7 @@ impl MapTileRequest {
     }
 
     fn is_offline_test() -> bool {
-        SessionEnvironment::is_test() && ProfilePaths::current().isolates_agent_home()
+        SessionEnvironment::is_test() && Paths::current().isolates_agent_home()
     }
 
     fn load_or_fetch(self, client: Option<&HttpClient>) -> Vec<u8> {

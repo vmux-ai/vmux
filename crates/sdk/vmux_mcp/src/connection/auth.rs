@@ -1,5 +1,5 @@
 use super::{Cancellation, McpCatalogServer, McpCompletion, PendingMcpOperation};
-use crate::mcp_config::McpConfigFile;
+use crate::mcp_config::ConfigFile;
 use crate::mcp_config::{McpConfigLoaded, McpConfigWritten};
 use crate::oauth::{
     AuthorizationServer, ClientRegistration, DeviceAuthorization, DeviceToken,
@@ -291,7 +291,7 @@ struct CredentialLease {
     _lease: McpCredentialTransaction,
 }
 #[derive(Component)]
-struct OriginalManifest(Option<McpConfigFile>);
+struct OriginalManifest(Option<ConfigFile>);
 #[derive(Component)]
 struct OriginalCredential(Option<McpOauthCredentials>);
 #[derive(Component)]

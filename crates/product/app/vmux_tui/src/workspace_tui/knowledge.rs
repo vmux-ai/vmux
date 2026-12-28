@@ -57,11 +57,7 @@ fn on_init(
         .root
         .as_deref()
         .map(PathBuf::from)
-        .unwrap_or_else(|| {
-            vmux_profile::ProfilePaths::current()
-                .config()
-                .join("knowledge")
-        });
+        .unwrap_or_else(|| vmux_profile::Paths::current().config().join("knowledge"));
     let mut data = KnowledgeTuiUiState {
         root: root.to_string_lossy().into_owned(),
         ..Default::default()
@@ -223,7 +219,7 @@ pub fn Page() -> Element {
 
     rsx! {
         View {
-            direction: FlexDirection::Column,
+            direction: Direction::Column,
             width: Val::Percent(100.0),
             height: Val::Percent(100.0),
             bg: BG_PANEL,
@@ -234,7 +230,7 @@ pub fn Page() -> Element {
                 }
             },
             View {
-                direction: FlexDirection::Row,
+                direction: Direction::Row,
                 width: Val::Percent(100.0),
                 height: Val::Px(1.0),
                 column_gap: 1,
@@ -244,11 +240,11 @@ pub fn Page() -> Element {
                 Text { text: format!("{filtered_count} notes"), fg: FG_MUTED }
             }
             View {
-                direction: FlexDirection::Row,
+                direction: Direction::Row,
                 width: Val::Percent(100.0),
                 flex_grow: 1.0,
                 View {
-                    direction: FlexDirection::Column,
+                    direction: Direction::Column,
                     width: Val::Px(28.0),
                     height: Val::Percent(100.0),
                     bg: BG_SURFACE,
@@ -268,7 +264,7 @@ pub fn Page() -> Element {
                     }
                 }
                 View {
-                    direction: FlexDirection::Column,
+                    direction: Direction::Column,
                     flex_grow: 1.0,
                     height: Val::Percent(100.0),
                     bg: BG_PANEL,
@@ -279,7 +275,7 @@ pub fn Page() -> Element {
                 }
             }
             View {
-                direction: FlexDirection::Row,
+                direction: Direction::Row,
                 width: Val::Percent(100.0),
                 height: Val::Px(1.0),
                 column_gap: 2,

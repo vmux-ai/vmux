@@ -21,7 +21,7 @@ use vmux_layout::space::{EffectiveStartupDir, Space, SpaceId};
 use vmux_layout::stack::{ActiveTabParam, CloseStackSet, LayoutFocus, StackBundle};
 use vmux_layout::state::LayoutUiState;
 use vmux_layout::{LayoutRestoreRequest, LayoutStartupSet};
-use vmux_profile::{ProfileBootstrapSpec, ProfilePaths, ProjectsRoot};
+use vmux_profile::{Paths, ProfileBootstrapSpec, ProjectsRoot};
 use vmux_setting::state::SettingsUiState;
 use vmux_setting::{Settings, SettingsLoadSet, SystemAppearance};
 use vmux_space::model::BOOTSTRAP_SPACE_ID;
@@ -183,11 +183,10 @@ fn spawn_bootstrap(boots: Query<&BootConfig>, mut commands: Commands) {
         return;
     };
     let (paths, projects_root) = if boot.isolated_config {
-        let paths = ProfilePaths::isolated_at(boot.profile.clone(), boot.store_root.clone());
+        let paths = Paths::isolated_at(boot.profile.clone(), boot.store_root.clone());
         (paths, boot.store_root.join("projects"))
     } else {
-        let paths =
-            ProfilePaths::for_profile(boot.profile.clone()).with_store(boot.store_root.clone());
+        let paths = Paths::for_profile(boot.profile.clone()).with_store(boot.store_root.clone());
         let projects = paths.projects();
         (paths, projects)
     };

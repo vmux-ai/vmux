@@ -2,7 +2,7 @@ use std::path::PathBuf;
 
 use vmux_time::{CivilDate, CivilDateTime, Utc, WallClock};
 
-use crate::{BUILD_PROFILE, Product, Profile, ProfilePaths};
+use crate::{BUILD_PROFILE, Paths, Product, Profile};
 
 #[derive(Clone, Debug)]
 pub struct ServicePaths {
@@ -27,7 +27,7 @@ impl ServicePaths {
     }
 
     pub fn dir() -> PathBuf {
-        ProfilePaths::current().runtime_data().join("services")
+        Paths::current().runtime_data().join("services")
     }
 
     pub fn inspect_sockets_dir() -> PathBuf {
@@ -35,13 +35,11 @@ impl ServicePaths {
     }
 
     pub fn log_dir() -> PathBuf {
-        ProfilePaths::current().runtime_data().join("logs")
+        Paths::current().runtime_data().join("logs")
     }
 
     pub fn shell_integration_dir() -> PathBuf {
-        ProfilePaths::current()
-            .shared_data()
-            .join("shell-integration")
+        Paths::current().shared_data().join("shell-integration")
     }
 
     pub fn socket(&self) -> PathBuf {
@@ -240,7 +238,7 @@ mod tests {
 
     #[test]
     fn service_and_log_dirs_nest_under_runtime_data_dir() {
-        let base = ProfilePaths::current().runtime_data();
+        let base = Paths::current().runtime_data();
         assert_eq!(ServicePaths::dir(), base.join("services"));
         assert_eq!(ServicePaths::log_dir(), base.join("logs"));
     }

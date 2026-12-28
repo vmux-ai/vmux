@@ -39,7 +39,7 @@ fn request(
         let value = |id: &str| vmux_ecs::cli::CliArgValue::from((invocation, id)).0;
         let directory = value("data").map_or_else(
             || {
-                vmux_profile::ProfilePaths::current()
+                vmux_profile::Paths::current()
                     .shared_data()
                     .join("containers")
             },

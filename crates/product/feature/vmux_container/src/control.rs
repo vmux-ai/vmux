@@ -70,7 +70,7 @@ struct Lifetime {
 impl Default for Lifetime {
     fn default() -> Self {
         Self {
-            owner: Owner::new(vmux_profile::ProfilePaths::current().profile()),
+            owner: Owner::new(vmux_profile::Paths::current().profile()),
         }
     }
 }

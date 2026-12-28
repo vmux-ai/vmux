@@ -243,7 +243,7 @@ fn prepare_servers(
             commands.entity(entity).insert(LspOpened);
             continue;
         };
-        let store = store::PackageStore::from(vmux_profile::ProfilePaths::current().lsp());
+        let store = store::PackageStore::from(vmux_profile::Paths::current().lsp());
         match store::Resolution::from((&store, spec.command.as_str())) {
             store::Resolution::Managed(path) => spec.command = path.to_string_lossy().into_owned(),
             store::Resolution::OnPath => {}

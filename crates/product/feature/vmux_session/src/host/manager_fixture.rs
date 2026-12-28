@@ -1,6 +1,6 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_profile::{ActiveProfile, Profile, ProfileDirectories, ProfilePaths};
+use vmux_profile::{ActiveProfile, Paths, Profile, ProfileDirectories};
 use vmux_test::{RecordedUiState, TestCorePlugins, TestTempDir, UiStateRecorderPlugin};
 
 use crate::provider::{
@@ -29,7 +29,7 @@ impl Default for ManagerFixture {
             UiStateRecorderPlugin::<ManagerUiState>::default(),
         ));
         let profile = Profile::named("manager-fixture");
-        let paths = ProfilePaths::at(profile.clone(), directory.path().to_path_buf());
+        let paths = Paths::at(profile.clone(), directory.path().to_path_buf());
         app.world_mut().spawn((
             ActiveProfile(profile),
             Name::new("Fixture profile"),

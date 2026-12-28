@@ -645,7 +645,7 @@ fn active_job_captures_tracks_in_flight_blocking_tasks() {
     let active = app
         .world_mut()
         .run_system_once(
-            move |captures: Query<&OperationTarget, With<crate::JobCapture>>| {
+            move |captures: Query<&OperationTarget, With<crate::Capture>>| {
                 (
                     captures.iter().any(|target| target.entity() == op),
                     captures.iter().count(),
@@ -660,7 +660,7 @@ fn active_job_captures_tracks_in_flight_blocking_tasks() {
     let after = app
         .world_mut()
         .run_system_once(
-            move |captures: Query<&OperationTarget, With<crate::JobCapture>>| {
+            move |captures: Query<&OperationTarget, With<crate::Capture>>| {
                 (
                     captures.iter().any(|target| target.entity() == op),
                     captures.iter().count(),

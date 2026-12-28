@@ -60,7 +60,7 @@ pub use vmux_page::webview::{
     WindowedPageChanged, WindowedPageEdgeContains, WindowedPageFrames, WindowedPagePointQuery,
 };
 #[cfg(feature = "host")]
-use vmux_profile::{Profile, ProfileEnvironment, ProfilePaths};
+use vmux_profile::{Environment, Paths, Profile};
 #[cfg(feature = "host")]
 pub use window_drag::WindowDragRegions;
 
@@ -293,7 +293,7 @@ impl From<BrowserCommandLine<'_>> for CommandLineConfig {
     fn from(input: BrowserCommandLine<'_>) -> Self {
         let switches = Profile::current().cef_keychain_switches().to_vec();
         let mut browser_process_switch_values = Vec::new();
-        let profile_env = ProfileEnvironment::current();
+        let profile_env = Environment::current();
         if cfg!(debug_assertions) {
             if let Some(port) = profile_env.remote_debug_port.as_deref()
                 && !port.is_empty()
@@ -351,7 +351,7 @@ impl Plugin for BrowserPlugin {
             command_line_config: CommandLineConfig::from(BrowserCommandLine(
                 Self::CEF_SWITCH_VALUES,
             )),
-            root_cache_path: ProfilePaths::current().cef_cache(),
+            root_cache_path: Paths::current().cef_cache(),
             locale: startup_locale.as_str().to_string(),
             accept_language_list: startup_accept_language_list,
             embedded_scheme,

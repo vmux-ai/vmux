@@ -14,6 +14,7 @@ use syn::{
 };
 
 use super::file_size::collect_token_lines;
+use super::support::ratchet::restored_sdk_domain_prefix_key;
 use super::support::workspace_index;
 
 static WORKSPACE_PARSED_IMPLS: OnceLock<BTreeMap<String, BTreeMap<String, ParsedFileImpls>>> =
@@ -126,7 +127,18 @@ fn non_driver_inherent_impls_stay_minimal_and_avoid_unit_struct_bags() {
                 .map(|map| aggregate_crate_cross_file_impls(crate_dir, map))
                 .unwrap_or_default();
             for (key, stat) in current_cross {
-                if let Some(error) = evaluate_cross_file_impl(key, stat, base_cross.get(key)) {
+                let base_stat = base_cross.get(key).or_else(|| {
+                    let old_key = restored_sdk_domain_prefix_key(&format!(
+                        "{}|{}",
+                        key.owner, key.type_name
+                    ))?;
+                    let (owner, type_name) = old_key.split_once('|')?;
+                    let old = cross_file::owner_key(owner, type_name);
+                    (!current_cross.contains_key(&old))
+                        .then(|| base_cross.get(&old))
+                        .flatten()
+                });
+                if let Some(error) = evaluate_cross_file_impl(key, stat, base_stat) {
                     violations.push(error);
                 }
             }
@@ -274,7 +286,16 @@ fn collect_per_file_violations(
         }
         let base = base_files.and_then(|map| map.get(rel));
         for audit in audits {
-            let base_stat = base.and_then(|file| file.impls.get(&audit.type_name));
+            let base_stat = base.and_then(|file| {
+                file.impls.get(&audit.type_name).or_else(|| {
+                    let old_key =
+                        restored_sdk_domain_prefix_key(&format!("{rel}|{}", audit.type_name))?;
+                    let (_, old_name) = old_key.split_once('|')?;
+                    (!parsed.impls.contains_key(old_name))
+                        .then(|| file.impls.get(old_name))
+                        .flatten()
+                })
+            });
             if let Some(error) = evaluate_non_driver_impl(rel, &audit, base_stat) {
                 violations.push(error);
             }

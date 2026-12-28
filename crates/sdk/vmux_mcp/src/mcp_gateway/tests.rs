@@ -5,9 +5,7 @@ use std::net::TcpListener;
 use serde_json::{Value, json};
 
 use super::*;
-use crate::mcp_config::{
-    McpAuthSpec, McpConfigFile, McpDisclosure, McpServerOverride, McpServerSpec,
-};
+use crate::mcp_config::{AuthSpec, ConfigFile, Disclosure, ServerOverride, ServerSpec};
 
 #[test]
 fn gateway_lazily_lists_caches_filters_and_calls_http_external_server() {
@@ -81,18 +79,18 @@ fn gateway_lazily_lists_caches_filters_and_calls_http_external_server() {
     let dir = tempfile::tempdir().unwrap();
     let config_dir = dir.path().join("config");
     std::fs::create_dir_all(&config_dir).unwrap();
-    let mut config = McpConfigFile::default();
+    let mut config = ConfigFile::default();
     config.servers.insert(
         "linear".into(),
-        McpServerOverride::Define(McpServerSpec::Http {
+        ServerOverride::Define(ServerSpec::Http {
             url,
             headers: BTreeMap::new(),
             header_env: BTreeMap::new(),
             bearer_token_env_var: None,
-            auth: McpAuthSpec::None,
+            auth: AuthSpec::None,
             enabled: true,
             agents: Vec::new(),
-            disclosure: McpDisclosure::Compact,
+            disclosure: Disclosure::Compact,
         }),
     );
     std::fs::write(
@@ -101,7 +99,7 @@ fn gateway_lazily_lists_caches_filters_and_calls_http_external_server() {
     )
     .unwrap();
 
-    let handle = McpGatewayHandle::spawn(McpGateway::at_dir(
+    let handle = GatewayHandle::spawn(Gateway::at_dir(
         "test",
         dir.path().to_path_buf(),
         None,
@@ -235,18 +233,18 @@ fn dropping_sse_gateway_closes_underlying_stream_socket_promptly() {
     let dir = tempfile::tempdir().unwrap();
     let config_dir = dir.path().join("config");
     std::fs::create_dir_all(&config_dir).unwrap();
-    let mut config = McpConfigFile::default();
+    let mut config = ConfigFile::default();
     config.servers.insert(
         "sse-srv".into(),
-        McpServerOverride::Define(McpServerSpec::Sse {
+        ServerOverride::Define(ServerSpec::Sse {
             url: sse_url,
             headers: BTreeMap::new(),
             header_env: BTreeMap::new(),
             bearer_token_env_var: None,
-            auth: McpAuthSpec::None,
+            auth: AuthSpec::None,
             enabled: true,
             agents: Vec::new(),
-            disclosure: McpDisclosure::Compact,
+            disclosure: Disclosure::Compact,
         }),
     );
     std::fs::write(
@@ -255,7 +253,7 @@ fn dropping_sse_gateway_closes_underlying_stream_socket_promptly() {
     )
     .unwrap();
 
-    let handle = McpGatewayHandle::spawn(McpGateway::at_dir(
+    let handle = GatewayHandle::spawn(Gateway::at_dir(
         "test",
         dir.path().to_path_buf(),
         None,

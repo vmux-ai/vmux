@@ -1,7 +1,7 @@
 #![allow(non_snake_case)]
 
 use dioxus::prelude::*;
-use vmux_flex::{FlexDirection, Val};
+use vmux_flex::{Direction, Val};
 
 use crate::tui::components::{Rule, Text, View};
 use crate::tui::style::{BorderStyle, Color, EdgeInsets};
@@ -16,7 +16,7 @@ pub struct TuiTabItem {
 #[component]
 pub fn TuiTabs(tabs: Vec<TuiTabItem>, active_id: String) -> Element {
     rsx! {
-        View { direction: FlexDirection::Row, column_gap: 1,
+        View { direction: Direction::Row, column_gap: 1,
             for tab in tabs {
                 {
                     let active = tab.id == active_id;
@@ -51,7 +51,7 @@ pub struct TuiRadioOption {
 #[component]
 pub fn TuiRadioGroup(options: Vec<TuiRadioOption>, value: String) -> Element {
     rsx! {
-        View { direction: FlexDirection::Column, row_gap: 0,
+        View { direction: Direction::Column, row_gap: 0,
             for option in options {
                 {
                     let checked = option.value == value;
@@ -80,13 +80,13 @@ pub struct TuiAccordionSection {
 #[component]
 pub fn TuiAccordion(sections: Vec<TuiAccordionSection>, expanded_ids: Vec<String>) -> Element {
     rsx! {
-        View { direction: FlexDirection::Column, row_gap: 0,
+        View { direction: Direction::Column, row_gap: 0,
             for section in sections {
                 {
                     let open = expanded_ids.iter().any(|id| id == &section.id);
                     let arrow = if open { "v" } else { ">" };
                     rsx! {
-                        View { key: "tui-acc-{section.id}", direction: FlexDirection::Column,
+                        View { key: "tui-acc-{section.id}", direction: Direction::Column,
                             Text { text: format!("{arrow} {}", section.title), bold: open }
                             if open {
                                 Text { text: format!("  {}", section.body), dim: true }
@@ -137,11 +137,11 @@ pub struct TuiToastItem {
 #[component]
 pub fn TuiToastStack(items: Vec<TuiToastItem>) -> Element {
     rsx! {
-        View { direction: FlexDirection::Column, row_gap: 1,
+        View { direction: Direction::Column, row_gap: 1,
             for item in items {
                 View {
                     key: "tui-toast-{item.id}",
-                    direction: FlexDirection::Column,
+                    direction: Direction::Column,
                     border: BorderStyle::Rounded,
                     padding: EdgeInsets::xy(1, 0),
                     width: Val::Px(42.0),

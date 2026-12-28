@@ -48,4 +48,4 @@ mod task_plugin;
 pub struct JobsPlugin;
 
 #[derive(Component)]
-pub struct JobCapture;
+pub struct Capture;

@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 #[cfg(target_os = "macos")]
 use vmux_app::host::safe_storage::{SafeStorage, SafeStorageContext, SafeStorageError};
-use vmux_app::host::{ProfilePaths, ServicePaths};
+use vmux_app::host::{Paths, ServicePaths};
 
 #[test]
 fn compiled_product_namespaces_control_config_data_and_runtime_paths() {
@@ -22,7 +22,7 @@ fn compiled_product_namespaces_control_config_data_and_runtime_paths() {
         .filter(|path| path.is_absolute())
         .unwrap_or_else(|| home.join(".local/share"))
         .join(data_name);
-    let paths = ProfilePaths::current();
+    let paths = Paths::current();
     assert_eq!(paths.application_data(), data);
     assert_eq!(paths.config(), home.join(config_name));
     assert_eq!(paths.profile(), data.join("profiles/host-probe"));

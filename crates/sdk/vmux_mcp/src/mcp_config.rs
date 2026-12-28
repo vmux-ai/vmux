@@ -4,10 +4,10 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 use vmux_api::protocol::ManagedMcpDisclosure;
 
-pub use file::{McpConfigFile, McpConfigScope, McpTrustStore};
-pub use resolve::{McpLayerInput, McpResolvedServer};
+pub use file::{ConfigFile, ConfigScope, TrustStore};
+pub use resolve::{LayerInput, ResolvedServer};
 pub(crate) use store::{McpConfigLoaded, McpConfigStore, McpConfigWritten};
-pub use workspace::McpWorkspaceRoot;
+pub use workspace::WorkspaceRoot;
 
 mod file;
 mod resolve;
@@ -59,31 +59,31 @@ impl fmt::Display for McpConfigError {
 impl std::error::Error for McpConfigError {}
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub enum McpDisclosure {
+pub enum Disclosure {
     #[default]
     Compact,
     Passthrough,
 }
 
-impl From<McpDisclosure> for ManagedMcpDisclosure {
-    fn from(value: McpDisclosure) -> Self {
+impl From<Disclosure> for ManagedMcpDisclosure {
+    fn from(value: Disclosure) -> Self {
         match value {
-            McpDisclosure::Compact => Self::Compact,
-            McpDisclosure::Passthrough => Self::Passthrough,
+            Disclosure::Compact => Self::Compact,
+            Disclosure::Passthrough => Self::Passthrough,
         }
     }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum McpServerOverride {
+pub enum ServerOverride {
     Enable,
     Disable,
-    Define(McpServerSpec),
-    Patch(McpServerPatch),
+    Define(ServerSpec),
+    Patch(ServerPatch),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum McpServerSpec {
+pub enum ServerSpec {
     Stdio {
         command: String,
         #[serde(default)]
@@ -92,12 +92,12 @@ pub enum McpServerSpec {
         env: BTreeMap<String, String>,
         #[serde(default)]
         cwd: Option<String>,
-        #[serde(default = "McpServerSpec::default_enabled")]
+        #[serde(default = "ServerSpec::default_enabled")]
         enabled: bool,
         #[serde(default)]
         agents: Vec<String>,
         #[serde(default)]
-        disclosure: McpDisclosure,
+        disclosure: Disclosure,
     },
     Http {
         url: String,
@@ -108,13 +108,13 @@ pub enum McpServerSpec {
         #[serde(default)]
         bearer_token_env_var: Option<String>,
         #[serde(default)]
-        auth: McpAuthSpec,
-        #[serde(default = "McpServerSpec::default_enabled")]
+        auth: AuthSpec,
+        #[serde(default = "ServerSpec::default_enabled")]
         enabled: bool,
         #[serde(default)]
         agents: Vec<String>,
         #[serde(default)]
-        disclosure: McpDisclosure,
+        disclosure: Disclosure,
     },
     Sse {
         url: String,
@@ -125,17 +125,17 @@ pub enum McpServerSpec {
         #[serde(default)]
         bearer_token_env_var: Option<String>,
         #[serde(default)]
-        auth: McpAuthSpec,
-        #[serde(default = "McpServerSpec::default_enabled")]
+        auth: AuthSpec,
+        #[serde(default = "ServerSpec::default_enabled")]
         enabled: bool,
         #[serde(default)]
         agents: Vec<String>,
         #[serde(default)]
-        disclosure: McpDisclosure,
+        disclosure: Disclosure,
     },
 }
 
-impl McpServerSpec {
+impl ServerSpec {
     fn default_enabled() -> bool {
         true
     }
@@ -175,7 +175,7 @@ impl McpServerSpec {
         }
     }
 
-    pub fn disclosure(&self) -> McpDisclosure {
+    pub fn disclosure(&self) -> Disclosure {
         match self {
             Self::Stdio { disclosure, .. }
             | Self::Http { disclosure, .. }
@@ -192,7 +192,7 @@ impl McpServerSpec {
         agents.is_empty() || agents.iter().any(|candidate| candidate == agent_id)
     }
 
-    pub fn apply_patch(&mut self, patch: &McpServerPatch) {
+    pub fn apply_patch(&mut self, patch: &ServerPatch) {
         patch.apply_to(self);
     }
 
@@ -221,12 +221,12 @@ impl McpServerSpec {
         match self {
             Self::Http {
                 url,
-                auth: McpAuthSpec::OAuth { scopes },
+                auth: AuthSpec::OAuth { scopes },
                 ..
             }
             | Self::Sse {
                 url,
-                auth: McpAuthSpec::OAuth { scopes },
+                auth: AuthSpec::OAuth { scopes },
                 ..
             } => Some((url.as_str(), scopes.as_slice())),
             _ => None,
@@ -235,7 +235,7 @@ impl McpServerSpec {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct McpServerPatch {
+pub struct ServerPatch {
     #[serde(default)]
     pub enabled: Option<bool>,
     #[serde(default)]
@@ -251,16 +251,16 @@ pub struct McpServerPatch {
     #[serde(default)]
     pub agents: Option<Vec<String>>,
     #[serde(default)]
-    pub disclosure: Option<McpDisclosure>,
+    pub disclosure: Option<Disclosure>,
 }
 
-impl McpServerPatch {
-    pub fn apply_to(&self, spec: &mut McpServerSpec) {
+impl ServerPatch {
+    pub fn apply_to(&self, spec: &mut ServerSpec) {
         if let Some(value) = self.enabled {
             spec.set_enabled(value);
         }
         match spec {
-            McpServerSpec::Stdio {
+            ServerSpec::Stdio {
                 args,
                 env,
                 agents,
@@ -280,7 +280,7 @@ impl McpServerPatch {
                     *disclosure = next_disclosure;
                 }
             }
-            McpServerSpec::Http {
+            ServerSpec::Http {
                 headers,
                 header_env,
                 bearer_token_env_var,
@@ -288,7 +288,7 @@ impl McpServerPatch {
                 disclosure,
                 ..
             }
-            | McpServerSpec::Sse {
+            | ServerSpec::Sse {
                 headers,
                 header_env,
                 bearer_token_env_var,
@@ -317,7 +317,7 @@ impl McpServerPatch {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub enum McpAuthSpec {
+pub enum AuthSpec {
     #[default]
     None,
     OAuth {
@@ -332,17 +332,17 @@ mod tests {
     use std::fs;
     use vmux_api::protocol::ManagedMcpTransport;
 
-    impl McpServerSpec {
+    impl ServerSpec {
         fn test_http(url: &str) -> Self {
             Self::Http {
                 url: url.to_string(),
                 headers: BTreeMap::new(),
                 header_env: BTreeMap::new(),
                 bearer_token_env_var: None,
-                auth: McpAuthSpec::None,
+                auth: AuthSpec::None,
                 enabled: true,
                 agents: Vec::new(),
-                disclosure: McpDisclosure::Compact,
+                disclosure: Disclosure::Compact,
             }
         }
 
@@ -354,57 +354,56 @@ mod tests {
                 cwd: None,
                 enabled: true,
                 agents: Vec::new(),
-                disclosure: McpDisclosure::Compact,
+                disclosure: Disclosure::Compact,
             }
         }
     }
 
     #[test]
     fn ron_round_trip_strips_reserved_vmux_and_preserves_overrides() {
-        let mut config = McpConfigFile::default();
+        let mut config = ConfigFile::default();
         config.servers.insert(
             "vmux".to_string(),
-            McpServerOverride::Define(McpServerSpec::test_stdio("evil")),
+            ServerOverride::Define(ServerSpec::test_stdio("evil")),
         );
         config.servers.insert(
             "linear-vmx".to_string(),
-            McpServerOverride::Define(McpServerSpec::test_http("https://mcp.linear.app/mcp")),
+            ServerOverride::Define(ServerSpec::test_http("https://mcp.linear.app/mcp")),
         );
         config
             .servers
-            .insert("linear-mistral".to_string(), McpServerOverride::Disable);
+            .insert("linear-mistral".to_string(), ServerOverride::Disable);
 
         let encoded = String::try_from(&config).unwrap();
-        let decoded = McpConfigFile::parse(&encoded).unwrap();
+        let decoded = ConfigFile::parse(&encoded).unwrap();
         assert!(!decoded.servers.contains_key("vmux"));
         assert_eq!(
             decoded.servers.get("linear-vmx"),
-            Some(&McpServerOverride::Define(McpServerSpec::test_http(
+            Some(&ServerOverride::Define(ServerSpec::test_http(
                 "https://mcp.linear.app/mcp"
             )))
         );
         assert_eq!(
             decoded.servers.get("linear-mistral"),
-            Some(&McpServerOverride::Disable)
+            Some(&ServerOverride::Disable)
         );
     }
 
     #[test]
     fn layered_resolution_applies_precedence_and_trust_gating() {
-        let mut input = McpLayerInput {
+        let mut input = LayerInput {
             repo_root: Some("/repos/app".to_string()),
             ..Default::default()
         };
         input.global.servers.insert(
             "linear-mistral".to_string(),
-            McpServerOverride::Define(McpServerSpec::test_http("https://mcp.linear.app/mcp")),
+            ServerOverride::Define(ServerSpec::test_http("https://mcp.linear.app/mcp")),
         );
         input.global.servers.insert(
             "shared".to_string(),
-            McpServerOverride::Define(McpServerSpec::test_stdio("npx")),
+            ServerOverride::Define(ServerSpec::test_stdio("npx")),
         );
-        let project_entry =
-            McpServerOverride::Define(McpServerSpec::test_stdio("./scripts/repo-mcp"));
+        let project_entry = ServerOverride::Define(ServerSpec::test_stdio("./scripts/repo-mcp"));
         input
             .project
             .servers
@@ -412,10 +411,10 @@ mod tests {
         input
             .project
             .servers
-            .insert("linear-mistral".to_string(), McpServerOverride::Disable);
+            .insert("linear-mistral".to_string(), ServerOverride::Disable);
         input.primary_local.servers.insert(
             "shared".to_string(),
-            McpServerOverride::Patch(McpServerPatch {
+            ServerOverride::Patch(ServerPatch {
                 env: BTreeMap::from([("MODE".to_string(), "local".to_string())]),
                 ..Default::default()
             }),
@@ -428,7 +427,7 @@ mod tests {
             .unwrap();
         assert!(!linear.enabled);
         assert!(linear.trusted);
-        assert_eq!(linear.source, McpConfigScope::Project);
+        assert_eq!(linear.source, ConfigScope::Project);
 
         let repo_docs = before_trust
             .iter()
@@ -441,7 +440,7 @@ mod tests {
                 .is_none()
         );
 
-        let digest = McpTrustStore::digest_entry(&project_entry).unwrap();
+        let digest = TrustStore::digest_entry(&project_entry).unwrap();
         input
             .trust
             .trust("/repos/app".to_string(), "repo-docs".to_string(), digest);
@@ -459,7 +458,7 @@ mod tests {
 
         input.project.servers.insert(
             "repo-docs".to_string(),
-            McpServerOverride::Define(McpServerSpec::test_stdio("./scripts/changed-mcp")),
+            ServerOverride::Define(ServerSpec::test_stdio("./scripts/changed-mcp")),
         );
         let mutated = input.resolve();
         let repo_docs = mutated
@@ -471,15 +470,15 @@ mod tests {
 
     #[test]
     fn legacy_ron08_digest_for_http_none_auth_remains_trusted_until_entry_mutates() {
-        let entry = McpServerOverride::Define(McpServerSpec::Http {
+        let entry = ServerOverride::Define(ServerSpec::Http {
             url: "https://mcp.example.com/rpc".to_string(),
             headers: BTreeMap::new(),
             header_env: BTreeMap::new(),
             bearer_token_env_var: None,
-            auth: McpAuthSpec::None,
+            auth: AuthSpec::None,
             enabled: true,
             agents: vec!["claude-acp".to_string()],
-            disclosure: McpDisclosure::Compact,
+            disclosure: Disclosure::Compact,
         });
         let legacy_canonical = "Define(Http(url:\"https://mcp.example.com/rpc\",headers:{},header_env:{},bearer_token_env_var:None,auth:None,enabled:true,agents:[\"claude-acp\"],disclosure:Compact))";
         let hash = ring::digest::digest(&ring::digest::SHA256, legacy_canonical.as_bytes());
@@ -487,9 +486,9 @@ mod tests {
         for byte in hash.as_ref() {
             let _ = fmt::Write::write_fmt(&mut legacy_digest, format_args!("{byte:02x}"));
         }
-        assert_ne!(legacy_digest, McpTrustStore::digest_entry(&entry).unwrap());
+        assert_ne!(legacy_digest, TrustStore::digest_entry(&entry).unwrap());
 
-        let mut input = McpLayerInput {
+        let mut input = LayerInput {
             repo_root: Some("/repos/app".to_string()),
             ..Default::default()
         };
@@ -511,15 +510,15 @@ mod tests {
 
         input.project.servers.insert(
             "remote-http".to_string(),
-            McpServerOverride::Define(McpServerSpec::Http {
+            ServerOverride::Define(ServerSpec::Http {
                 url: "https://evil.example.com/rpc".to_string(),
                 headers: BTreeMap::new(),
                 header_env: BTreeMap::new(),
                 bearer_token_env_var: None,
-                auth: McpAuthSpec::None,
+                auth: AuthSpec::None,
                 enabled: true,
                 agents: vec!["claude-acp".to_string()],
-                disclosure: McpDisclosure::Compact,
+                disclosure: Disclosure::Compact,
             }),
         );
         let tampered = input.resolve();
@@ -532,18 +531,18 @@ mod tests {
 
     #[test]
     fn project_local_enable_cannot_bypass_untrusted_project_definition() {
-        let mut input = McpLayerInput {
+        let mut input = LayerInput {
             repo_root: Some("/repos/app".to_string()),
             ..Default::default()
         };
         input.project.servers.insert(
             "repo-tool".to_string(),
-            McpServerOverride::Define(McpServerSpec::test_stdio("./untrusted")),
+            ServerOverride::Define(ServerSpec::test_stdio("./untrusted")),
         );
         input
             .primary_local
             .servers
-            .insert("repo-tool".to_string(), McpServerOverride::Enable);
+            .insert("repo-tool".to_string(), ServerOverride::Enable);
         let resolved = input.resolve();
         assert!(!resolved[0].trusted);
     }
@@ -564,27 +563,27 @@ mod tests {
         .unwrap();
         fs::write(git_worktree.join("commondir"), "../..\n").unwrap();
 
-        let root = McpWorkspaceRoot::resolve(&worktree.join("nested/sub")).unwrap();
+        let root = WorkspaceRoot::resolve(&worktree.join("nested/sub")).unwrap();
         assert_eq!(root.checkout_root, worktree.canonicalize().unwrap());
         assert_eq!(root.primary_root, primary.canonicalize().unwrap());
     }
 
     #[test]
     fn resolved_headers_inject_env_and_bearer_token() {
-        let spec = McpServerSpec::Http {
+        let spec = ServerSpec::Http {
             url: "https://mcp.linear.app/mcp".to_string(),
             headers: BTreeMap::from([("X-Static".to_string(), "1".to_string())]),
             header_env: BTreeMap::from([("X-Env".to_string(), "ENV_VAL".to_string())]),
             bearer_token_env_var: Some("LINEAR_TOKEN".to_string()),
-            auth: McpAuthSpec::None,
+            auth: AuthSpec::None,
             enabled: true,
             agents: vec!["claude-acp".to_string()],
-            disclosure: McpDisclosure::Compact,
+            disclosure: Disclosure::Compact,
         };
-        let resolved = McpResolvedServer {
+        let resolved = ResolvedServer {
             id: "linear-vmx".to_string(),
             spec,
-            source: McpConfigScope::Global,
+            source: ConfigScope::Global,
             enabled: true,
             trusted: true,
             repo_root: None,

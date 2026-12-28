@@ -340,7 +340,7 @@ mod tests {
     use super::*;
     use bevy_ecs::system::RunSystemOnce;
     use uuid::Uuid;
-    use vmux_profile::{Profile as StoredProfile, ProfileDirectories, ProfilePaths};
+    use vmux_profile::{Paths, Profile as StoredProfile, ProfileDirectories};
 
     #[test]
     fn done_unseen_sets_row_flag() {
@@ -367,7 +367,7 @@ mod tests {
         app.world_mut().spawn((
             ActiveProfile(StoredProfile::current()),
             Name::new("Personal"),
-            ProfileDirectories(ProfilePaths::current()),
+            ProfileDirectories(Paths::current()),
         ));
         let user = app
             .world_mut()

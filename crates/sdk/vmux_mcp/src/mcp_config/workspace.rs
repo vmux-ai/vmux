@@ -3,12 +3,12 @@ use std::path::{Path, PathBuf};
 use vmux_path::GitCheckoutRoot;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct McpWorkspaceRoot {
+pub struct WorkspaceRoot {
     pub checkout_root: PathBuf,
     pub primary_root: PathBuf,
 }
 
-impl McpWorkspaceRoot {
+impl WorkspaceRoot {
     pub fn resolve(cwd: &Path) -> Option<Self> {
         let mut current = if cwd.is_file() { cwd.parent()? } else { cwd };
         loop {

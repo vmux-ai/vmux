@@ -99,7 +99,7 @@ impl PaneDetacher<'_, '_> {
             self.commands.entity(sibling).despawn();
             self.commands.entity(parent).insert(PaneSplit { direction });
             if let Ok(mut node) = self.nodes.get_mut(parent) {
-                node.flex_direction = FlexDirection::from(direction);
+                node.flex_direction = Direction::from(direction);
                 let _ = crate::pane::PaneSplitGapsApplied::from((direction, &mut *node, gap));
             }
         } else {

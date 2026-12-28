@@ -34,9 +34,9 @@ impl Harness {
         *self.0.world().get::<ComputedNode>(entity).unwrap()
     }
 
-    fn tree(&mut self) -> &FlexTree {
+    fn tree(&mut self) -> &Tree {
         let world = self.0.world_mut();
-        world.query::<&FlexTree>().single(world).unwrap()
+        world.query::<&Tree>().single(world).unwrap()
     }
 }
 
@@ -98,7 +98,7 @@ fn independent_viewports_preserve_physical_and_logical_geometry() {
     let second = fixture
         .0
         .world_mut()
-        .spawn((Harness::fill(), FlexViewport(viewport)))
+        .spawn((Harness::fill(), Viewport(viewport)))
         .id();
     fixture.0.update();
     assert_eq!(fixture.rect(first).size, Vec2::new(800.0, 600.0));
@@ -295,7 +295,7 @@ fn ambiguous_fallback_pauses_and_explicit_missing_viewports_do_not_fall_back() {
         .0
         .world_mut()
         .entity_mut(root)
-        .insert(FlexViewport(first));
+        .insert(Viewport(first));
     fixture.0.world_mut().get_mut::<Node>(root).unwrap().width = Val::Px(10.0);
     fixture.0.update();
     assert_eq!(fixture.rect(root).size, Vec2::splat(1000.0));

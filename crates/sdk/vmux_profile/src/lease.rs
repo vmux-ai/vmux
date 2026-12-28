@@ -17,20 +17,20 @@ pub struct DataLease {
 
 impl DataLease {
     pub fn reserve_desktop() -> std::io::Result<Self> {
-        let paths = crate::ProfilePaths::current();
+        let paths = crate::Paths::current();
         let mut lease = Self { locks: Vec::new() };
         lease.exclusive(&paths.shared_data().join("desktop.lock"))?;
         Ok(lease)
     }
 
     pub fn activate_runtime(&mut self) -> std::io::Result<()> {
-        let paths = crate::ProfilePaths::current();
+        let paths = crate::Paths::current();
         self.join(&paths.shared_data(), &Self::owner())?;
         paths.prepare_browser_profile()
     }
 
     pub fn active_build(&self) -> std::io::Result<String> {
-        Self::active_build_in(&crate::ProfilePaths::current().shared_data())
+        Self::active_build_in(&crate::Paths::current().shared_data())
     }
 
     fn active_build_in(data: &Path) -> std::io::Result<String> {
@@ -55,7 +55,7 @@ impl DataLease {
     }
 
     pub fn daemon() -> std::io::Result<Self> {
-        let paths = crate::ProfilePaths::current();
+        let paths = crate::Paths::current();
         let mut lease = Self { locks: Vec::new() };
         lease.join(&paths.shared_data(), &Self::owner())?;
         lease.exclusive(&crate::ServicePaths::current().daemon_lock())?;

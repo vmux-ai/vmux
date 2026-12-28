@@ -32,7 +32,7 @@ impl Fixture {
             access: McpCredentialAccess::default(),
             storage: McpCredentialStorage::at(
                 profile.clone(),
-                vmux_profile::ProfilePaths::at(profile, directory.path().to_path_buf()),
+                vmux_profile::Paths::at(profile, directory.path().to_path_buf()),
             ),
         };
         let access = credentials.access.clone();
@@ -120,20 +120,20 @@ impl Fixture {
             .world()
             .get::<McpCatalogServer>(self.server)
             .unwrap();
-        let spec = crate::mcp_config::McpServerSpec::from(server);
-        let mut config = crate::mcp_config::McpConfigFile::default();
+        let spec = crate::mcp_config::ServerSpec::from(server);
+        let mut config = crate::mcp_config::ConfigFile::default();
         config.servers.insert(
             server.id.clone(),
-            crate::mcp_config::McpServerOverride::Define(spec.clone()),
+            crate::mcp_config::ServerOverride::Define(spec.clone()),
         );
         crate::mcp_config::McpConfigStore::at(self.store.paths.config_dir())
             .write(&config)
             .unwrap();
-        let resolved = vec![crate::mcp_config::McpResolvedServer {
+        let resolved = vec![crate::mcp_config::ResolvedServer {
             id: server.id.clone(),
             enabled: true,
             spec,
-            source: crate::mcp_config::McpConfigScope::Global,
+            source: crate::mcp_config::ConfigScope::Global,
             trusted: true,
             repo_root: None,
             digest: None,
@@ -207,7 +207,7 @@ impl Fixture {
 #[test]
 fn complete_snapshot_materializes_each_catalog_slot_and_keeps_foreign_configuration() {
     let mut fixture = Fixture::new();
-    let first = crate::mcp_config::McpServerSpec::from(
+    let first = crate::mcp_config::ServerSpec::from(
         fixture
             .app
             .world()
@@ -228,18 +228,18 @@ fn complete_snapshot_materializes_each_catalog_slot_and_keeps_foreign_configurat
             super::super::McpServerClaim::default(),
         ))
         .id();
-    let mut config = crate::mcp_config::McpConfigFile::default();
+    let mut config = crate::mcp_config::ConfigFile::default();
     config.servers.insert(
         "linear".into(),
-        crate::mcp_config::McpServerOverride::Define(first.clone()),
+        crate::mcp_config::ServerOverride::Define(first.clone()),
     );
     config.servers.insert(
         "other".into(),
-        crate::mcp_config::McpServerOverride::Define(first.clone()),
+        crate::mcp_config::ServerOverride::Define(first.clone()),
     );
     config.servers.insert(
         "custom".into(),
-        crate::mcp_config::McpServerOverride::Define(first),
+        crate::mcp_config::ServerOverride::Define(first),
     );
     crate::mcp_config::McpConfigStore::at(fixture.store.paths.config_dir())
         .write(&config)
@@ -294,7 +294,7 @@ fn complete_snapshot_materializes_each_catalog_slot_and_keeps_foreign_configurat
 #[test]
 fn canceled_manifest_admission_waits_for_storage_drain_and_never_reads_credentials() {
     let mut fixture = Fixture::new();
-    let config = crate::mcp_config::McpConfigFile::default();
+    let config = crate::mcp_config::ConfigFile::default();
     crate::mcp_config::McpConfigStore::at(fixture.store.paths.config_dir())
         .write(&config)
         .unwrap();
@@ -441,7 +441,7 @@ fn retired_sources_and_generations_keep_jobs_and_leases_until_late_delivery_drai
                     access: McpCredentialAccess::default(),
                     storage: McpCredentialStorage::at(
                         vmux_profile::Profile::named("replacement"),
-                        vmux_profile::ProfilePaths::at(
+                        vmux_profile::Paths::at(
                             vmux_profile::Profile::named("replacement"),
                             fixture.directory.path().to_path_buf(),
                         ),

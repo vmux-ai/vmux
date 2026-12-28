@@ -10,7 +10,7 @@ use crate::platform::{
 ))]
 use crate::safe_storage::SafeStorageContext;
 use crate::safe_storage::SafeStorageError;
-use crate::{Profile, ProfilePaths};
+use crate::{Paths, Profile};
 
 #[derive(Debug)]
 pub enum McpCredentialStorageError {
@@ -54,12 +54,12 @@ impl From<std::io::Error> for McpCredentialStorageError {
 #[derive(Clone)]
 pub struct McpCredentialStorage {
     profile: Profile,
-    paths: ProfilePaths,
+    paths: Paths,
     backend: McpCredentialBackend,
 }
 
 impl McpCredentialStorage {
-    pub fn at(profile: Profile, paths: ProfilePaths) -> Self {
+    pub fn at(profile: Profile, paths: Paths) -> Self {
         Self {
             backend: McpBackendHandle::from(&paths).0,
             profile,
@@ -73,7 +73,7 @@ impl McpCredentialStorage {
     ))]
     pub(crate) fn with_context(
         profile: Profile,
-        paths: ProfilePaths,
+        paths: Paths,
         context: SafeStorageContext,
     ) -> Self {
         Self {

@@ -8,7 +8,7 @@ use crate::protocol as proto;
 use crate::stack::{Stack, StackBundle};
 use crate::tab::Tab as LayoutTab;
 use vmux_ecs::LastActivatedAt;
-use vmux_flex::prelude::{FlexDirection, Node};
+use vmux_flex::prelude::{Direction, Node};
 
 use bevy_ecs::message::Messages;
 
@@ -489,7 +489,7 @@ fn new_split_inserts_node_with_flex_direction() {
         .world_mut()
         .query_filtered::<&Node, (With<Pane>, With<PaneSplit>)>()
         .iter(app.world())
-        .filter(|node| node.flex_direction == FlexDirection::Row)
+        .filter(|node| node.flex_direction == Direction::Row)
         .count();
     assert!(
         split_count >= 1,
@@ -571,7 +571,7 @@ fn new_split_wraps_existing_pane_without_converting_it() {
     let new_split = splits[0];
 
     let node = app.world().get::<Node>(new_split).unwrap();
-    assert_eq!(node.flex_direction, FlexDirection::Row);
+    assert_eq!(node.flex_direction, Direction::Row);
 
     let children: Vec<Entity> = app
         .world()

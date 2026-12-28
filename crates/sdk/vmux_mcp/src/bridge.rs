@@ -7,7 +7,7 @@ use vmux_api::protocol::{
 use vmux_tool::ToolDefinition;
 use vmux_transport::service::{ServiceConnection, ServiceRpc};
 
-use crate::protocol::McpResponse;
+use crate::protocol::Response;
 
 const BRIDGE_RPC_TIMEOUT: Duration = Duration::from_secs(60);
 
@@ -23,7 +23,7 @@ impl AgentBridge {
             .command(request, anchor)
             .await
             .map_err(|error| error.to_string())?;
-        McpResponse::try_from(result)
+        Response::try_from(result)
             .map(|response| response.0)
             .map_err(|error| error.to_string())
     }
@@ -33,7 +33,7 @@ impl AgentBridge {
             .query(query)
             .await
             .map_err(|error| error.to_string())?;
-        Ok(McpResponse::from(ServiceMessage::AgentQueryResult(result)).0)
+        Ok(Response::from(ServiceMessage::AgentQueryResult(result)).0)
     }
 
     pub(crate) async fn merge_live_commands(

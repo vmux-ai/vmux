@@ -150,7 +150,7 @@ fn DiffLineRow(
 
     rsx! {
         View {
-            direction: FlexDirection::Row,
+            direction: Direction::Row,
             width: Val::Percent(100.0),
             bg: row_bg,
             Text {
@@ -196,7 +196,7 @@ fn HunkControls(repo_root: String, path: String, path_bytes: Vec<u8>, hunk: u32)
     let revert_fg = Color::from(p.red);
     rsx! {
         View {
-            direction: FlexDirection::Row,
+            direction: Direction::Row,
             padding: EdgeInsets::xy(1, 0),
             column_gap: 1,
             View {

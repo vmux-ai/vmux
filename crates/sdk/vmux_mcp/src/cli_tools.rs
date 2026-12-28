@@ -134,19 +134,19 @@ struct WaitingMcpMutation;
 struct WaitingMcpAuth {
     id: String,
     profile: vmux_profile::Profile,
-    paths: vmux_profile::ProfilePaths,
+    paths: vmux_profile::Paths,
 }
 
 #[derive(Component)]
 struct WaitingMcpDoctor {
     home: PathBuf,
     profile: vmux_profile::Profile,
-    paths: vmux_profile::ProfilePaths,
+    paths: vmux_profile::Paths,
 }
 
 #[derive(Component)]
 struct WaitingMcpSync {
-    agent: crate::McpSyncAgent,
+    agent: crate::SyncAgent,
     home: PathBuf,
     profile_name: String,
     cwd: Option<PathBuf>,

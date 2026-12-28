@@ -16,7 +16,7 @@ use vmux_feature::manifest::{FeatureManifest, FeaturePlugin};
 use vmux_tool::{AddedTool, ToolCommand, ToolDispatchSet};
 
 use crate::disclosure::ToolDisclosureMode;
-use crate::protocol::{McpConfig, McpInput, McpOutput, McpPlugin, McpRuntime, McpServer, McpSet};
+use crate::protocol::{McpConfig, McpInput, McpOutput, McpPlugin, McpRuntime, McpSet, Server};
 
 struct SampleFeature;
 
@@ -164,7 +164,7 @@ impl McpHarness {
             McpRuntime(runtime.handle().clone()),
         ));
         app.world_mut()
-            .spawn((Name::new("Test MCP server"), McpServer::default(), config));
+            .spawn((Name::new("Test MCP server"), Server::default(), config));
         app.finish();
         app.cleanup();
         app.update();
@@ -663,23 +663,23 @@ fn external_only_compact_gateway_lists_describes_and_calls_external_tools() {
     let dir = tempfile::tempdir().unwrap();
     let config_dir = dir.path().join("config");
     std::fs::create_dir_all(&config_dir).unwrap();
-    let mut cfg = crate::McpConfigFile::default();
+    let mut cfg = crate::ConfigFile::default();
     cfg.servers.insert(
         "notion".into(),
-        crate::McpServerOverride::Define(crate::McpServerSpec::Http {
+        crate::ServerOverride::Define(crate::ServerSpec::Http {
             url,
             headers: BTreeMap::new(),
             header_env: BTreeMap::new(),
             bearer_token_env_var: None,
-            auth: crate::McpAuthSpec::None,
+            auth: crate::AuthSpec::None,
             enabled: true,
             agents: Vec::new(),
-            disclosure: crate::McpDisclosure::Compact,
+            disclosure: crate::Disclosure::Compact,
         }),
     );
     std::fs::write(config_dir.join("mcp.ron"), String::try_from(&cfg).unwrap()).unwrap();
 
-    let gateway = crate::McpGatewayHandle::spawn(crate::McpGateway::at_dir(
+    let gateway = crate::GatewayHandle::spawn(crate::Gateway::at_dir(
         "test",
         dir.path().to_path_buf(),
         None,

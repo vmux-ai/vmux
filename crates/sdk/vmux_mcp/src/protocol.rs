@@ -42,15 +42,15 @@ impl fmt::Display for McpCommandError {
 
 impl std::error::Error for McpCommandError {}
 
-pub struct McpResponse(pub Value);
+pub struct Response(pub Value);
 
-impl McpResponse {
+impl Response {
     pub fn error(message: &str) -> Self {
         Self(json!({ "isError": true, "content": [{ "type": "text", "text": message }] }))
     }
 }
 
-impl TryFrom<AgentCommandResult> for McpResponse {
+impl TryFrom<AgentCommandResult> for Response {
     type Error = McpCommandError;
 
     fn try_from(result: AgentCommandResult) -> Result<Self, Self::Error> {
@@ -60,7 +60,7 @@ impl TryFrom<AgentCommandResult> for McpResponse {
     }
 }
 
-impl From<ServiceMessage> for McpResponse {
+impl From<ServiceMessage> for Response {
     fn from(response: ServiceMessage) -> Self {
         let ServiceMessage::AgentQueryResult(result) = response else {
             return Self::error("unexpected agent query response");
@@ -143,13 +143,13 @@ pub(crate) enum McpSet {
 }
 
 #[derive(Component, Default)]
-pub struct McpServer {
+pub struct Server {
     next_request_sequence: u64,
 }
 
 fn receive_requests(
     mut input: PopulatedMessageReader<McpInput>,
-    mut server: Single<(&mut McpServer, &McpConfig)>,
+    mut server: Single<(&mut Server, &McpConfig)>,
     mut commands: Commands,
 ) {
     let (ref mut server, config) = *server;
@@ -481,7 +481,7 @@ fn build_result_responses(
                 json!({ "jsonrpc": "2.0", "id": id.0, "error": { "code": -32603, "message": message } })
             }
             Err(message) => {
-                json!({ "jsonrpc": "2.0", "id": id.0, "result": McpResponse::error(message).0 })
+                json!({ "jsonrpc": "2.0", "id": id.0, "result": Response::error(message).0 })
             }
         };
         output.write(McpOutput(response));
@@ -522,7 +522,7 @@ mod tests {
 
     #[test]
     fn image_query_result_maps_to_text_and_image_blocks() {
-        let resp = McpResponse::from(ServiceMessage::AgentQueryResult(
+        let resp = Response::from(ServiceMessage::AgentQueryResult(
             vmux_api::protocol::AgentQueryResult {
                 request_id: AgentRequestId::new(),
                 content: "saved /tmp/shot.png (800×600)".to_string(),
@@ -553,7 +553,7 @@ mod tests {
 
     #[test]
     fn recording_maps_to_text_block() {
-        let v = McpResponse::from(ServiceMessage::AgentQueryResult(
+        let v = Response::from(ServiceMessage::AgentQueryResult(
             vmux_api::protocol::AgentQueryResult {
                 request_id: AgentRequestId::new(),
                 content: "recorded 7.4s → /tmp/x.mp4 (1000000 bytes) + /tmp/x.gif (auto-stopped)"

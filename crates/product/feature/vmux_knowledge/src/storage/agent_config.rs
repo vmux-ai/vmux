@@ -49,7 +49,7 @@ pub(crate) struct AgentConfigPaths {
 
 impl From<&KnowledgeEnvConfig> for AgentConfigPaths {
     fn from(env: &KnowledgeEnvConfig) -> Self {
-        let paths = vmux_profile::ProfilePaths::current();
+        let paths = vmux_profile::Paths::current();
         let claude = paths.agent_config_directory(env.claude_config_dir.clone(), ".claude");
         let codex = paths.agent_config_directory(env.codex_home.clone(), ".codex");
         let vibe = paths.agent_config_directory(env.vibe_home.clone(), ".vibe");

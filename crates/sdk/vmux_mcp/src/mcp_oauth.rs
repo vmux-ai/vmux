@@ -5,10 +5,10 @@ use std::path::PathBuf;
 use vmux_profile::mcp_credentials::{
     McpCredentialAccess, McpCredentialAccessError, McpOauthCredentials,
 };
-use vmux_profile::{Profile, ProfilePaths};
+use vmux_profile::{Paths, Profile};
 use zeroize::Zeroize;
 
-use crate::mcp_config::McpResolvedServer;
+use crate::mcp_config::ResolvedServer;
 use crate::mcp_oauth_storage::McpOauthStorage;
 use crate::oauth::{
     OauthCallbackPoller, OauthClient, OauthDiscovery, OauthTokenClient, PkceVerifier,
@@ -82,14 +82,14 @@ impl From<McpCredentialAccessError<McpOauthError>> for McpOauthError {
     }
 }
 
-pub struct McpOauthFlow {
+pub struct OauthFlow {
     storage: McpOauthStorage,
     access: McpCredentialAccess,
     client: OauthClient,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum McpOauthStatus {
+pub enum OauthStatus {
     Connected,
     Expired,
     Missing,
@@ -97,7 +97,7 @@ pub enum McpOauthStatus {
     Unreadable,
 }
 
-impl McpOauthStatus {
+impl OauthStatus {
     pub fn label(self) -> &'static str {
         match self {
             Self::Connected => "oauth: connected",
@@ -197,7 +197,7 @@ impl McpOauthAuthorizer {
 
     fn resolve_target<'a>(
         &self,
-        servers: &'a [McpResolvedServer],
+        servers: &'a [ResolvedServer],
         server_id: &str,
     ) -> Result<(&'a str, &'a [String]), McpOauthError> {
         let Some(server) = servers.iter().find(|server| server.id == server_id) else {
@@ -231,8 +231,8 @@ impl McpOauthAuthorizer {
     }
 }
 
-impl McpOauthFlow {
-    pub fn for_profile(profile: Profile, paths: ProfilePaths) -> Result<Self, McpOauthError> {
+impl OauthFlow {
+    pub fn for_profile(profile: Profile, paths: Paths) -> Result<Self, McpOauthError> {
         Ok(Self {
             storage: McpOauthStorage::new(profile, paths),
             access: McpCredentialAccess::default(),
@@ -240,18 +240,18 @@ impl McpOauthFlow {
         })
     }
 
-    pub fn status(&self, server_id: &str, resource_url: &str) -> McpOauthStatus {
+    pub fn status(&self, server_id: &str, resource_url: &str) -> OauthStatus {
         let credentials = match self.storage.load(server_id) {
             Ok(Some(raw)) => ZeroizedCredentials(raw),
-            Ok(None) => return McpOauthStatus::Missing,
-            Err(_) => return McpOauthStatus::Unreadable,
+            Ok(None) => return OauthStatus::Missing,
+            Err(_) => return OauthStatus::Unreadable,
         };
         if !self.client.authorizes(&credentials.0, resource_url) {
-            McpOauthStatus::ResourceMismatch
+            OauthStatus::ResourceMismatch
         } else if credentials.0.expires_soon() {
-            McpOauthStatus::Expired
+            OauthStatus::Expired
         } else {
-            McpOauthStatus::Connected
+            OauthStatus::Connected
         }
     }
 
@@ -263,7 +263,7 @@ impl McpOauthFlow {
 
     pub fn authorize_resolved(
         &self,
-        servers: &[McpResolvedServer],
+        servers: &[ResolvedServer],
         server_id: &str,
         open_url: impl FnOnce(&str) -> Result<(), String>,
     ) -> Result<(), McpOauthError> {
@@ -334,10 +334,10 @@ mod tests {
 
     use super::*;
 
-    impl McpOauthFlow {
+    impl OauthFlow {
         pub(crate) fn for_loopback_test(profile_dir: PathBuf, profile_name: String) -> Self {
             let profile = Profile::named(&profile_name);
-            let paths = ProfilePaths::at(profile.clone(), profile_dir);
+            let paths = Paths::at(profile.clone(), profile_dir);
             let mut flow = Self::for_profile(profile, paths).unwrap();
             flow.client.allow_loopback_http = true;
             flow
@@ -386,7 +386,7 @@ mod tests {
 
         let dir = tempfile::tempdir().unwrap();
         let resource = format!("{base}/mcp");
-        let flow = McpOauthFlow::for_loopback_test(dir.path().to_path_buf(), "test".into());
+        let flow = OauthFlow::for_loopback_test(dir.path().to_path_buf(), "test".into());
         for (id, token, refresh) in [
             ("linear-vmx", "tok-vmx-1", "refresh-vmx"),
             ("linear-mistral", "tok-mistral-1", "refresh-mistral"),
@@ -409,25 +409,19 @@ mod tests {
                 .unwrap();
         }
 
-        assert_eq!(
-            flow.status("linear-vmx", &resource),
-            McpOauthStatus::Expired
-        );
+        assert_eq!(flow.status("linear-vmx", &resource), OauthStatus::Expired);
         let tok_vmx = flow.access_token("linear-vmx", &resource, false).unwrap();
         let tok_mistral = flow
             .access_token("linear-mistral", &resource, false)
             .unwrap();
         assert_eq!(tok_vmx, "tok-vmx-2");
         assert_eq!(tok_mistral, "tok-mistral-2");
-        assert_eq!(
-            flow.status("linear-vmx", &resource),
-            McpOauthStatus::Connected
-        );
+        assert_eq!(flow.status("linear-vmx", &resource), OauthStatus::Connected);
 
         flow.logout("linear-mistral").unwrap();
         assert_eq!(
             flow.status("linear-mistral", &resource),
-            McpOauthStatus::Missing
+            OauthStatus::Missing
         );
         assert_eq!(
             flow.access_token("linear-vmx", &resource, false).unwrap(),

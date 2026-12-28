@@ -3,10 +3,10 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use vmux_http::client::{HttpClient as Client, HttpClientConfig, RedirectPolicy};
-use vmux_profile::{Profile, ProfilePaths};
+use vmux_profile::{Paths, Profile};
 
-use crate::mcp_config::{McpResolvedServer, McpServerSpec};
-use crate::mcp_oauth::{McpOauthError, McpOauthFlow};
+use crate::mcp_config::{ResolvedServer, ServerSpec};
+use crate::mcp_oauth::{McpOauthError, OauthFlow};
 use crate::proxy::{McpConfigLoader, StdioRelay};
 
 use relay::ProxyHeaderBuilder;
@@ -49,18 +49,18 @@ impl From<McpOauthError> for McpProxyError {
     }
 }
 
-pub struct McpProxy {
-    server: McpResolvedServer,
+pub struct Proxy {
+    server: ResolvedServer,
     relay: HttpRelay,
     workspace_root: Option<PathBuf>,
     runtime: vmux_ecs::TokioRuntime,
 }
 
-impl McpProxy {
+impl Proxy {
     pub fn new(
-        server: McpResolvedServer,
+        server: ResolvedServer,
         profile: Profile,
-        paths: ProfilePaths,
+        paths: Paths,
         workspace_root: Option<PathBuf>,
     ) -> Result<Self, McpProxyError> {
         let client = Client::new(HttpClientConfig {
@@ -70,7 +70,7 @@ impl McpProxy {
         })
         .map_err(|error| McpProxyError::HttpClient(error.to_string()))?;
         let oauth = if server.spec.oauth_config().is_some() {
-            Some(McpOauthFlow::for_profile(profile, paths)?)
+            Some(OauthFlow::for_profile(profile, paths)?)
         } else {
             None
         };
@@ -91,7 +91,7 @@ impl McpProxy {
             return Err(McpProxyError::ServerUntrusted(self.server.id));
         }
         match self.server.spec {
-            McpServerSpec::Stdio {
+            ServerSpec::Stdio {
                 command,
                 args,
                 env,
@@ -132,7 +132,7 @@ impl McpProxy {
         profile_dir: &Path,
         cwd: Option<&Path>,
         server_id: &str,
-    ) -> Result<(McpResolvedServer, Option<PathBuf>), McpProxyError> {
+    ) -> Result<(ResolvedServer, Option<PathBuf>), McpProxyError> {
         McpConfigLoader {
             config_dir: config_dir.to_path_buf(),
             profile_dir: profile_dir.to_path_buf(),
@@ -155,7 +155,7 @@ mod tests {
 
     use super::stdio::{HttpStdioLoop, SseStdioLoop};
     use super::*;
-    use crate::mcp_config::McpAuthSpec;
+    use crate::mcp_config::AuthSpec;
 
     #[test]
     fn http_proxy_refreshes_oauth_token_on_401_and_decodes_sse_response() {
@@ -197,7 +197,7 @@ mod tests {
 
         let dir = tempfile::tempdir().unwrap();
         let url = format!("{base}/mcp");
-        let oauth = McpOauthFlow::for_loopback_test(dir.path().to_path_buf(), "test".into());
+        let oauth = OauthFlow::for_loopback_test(dir.path().to_path_buf(), "test".into());
         oauth
             .store_credentials(
                 "linear-vmx",
@@ -227,7 +227,7 @@ mod tests {
             &BTreeMap::new(),
             &BTreeMap::new(),
             None,
-            &McpAuthSpec::OAuth {
+            &AuthSpec::OAuth {
                 scopes: vec!["read".into()],
             },
         )
@@ -314,7 +314,7 @@ mod tests {
 
         let dir = tempfile::tempdir().unwrap();
         let sse_url = format!("{base}/sse");
-        let oauth = McpOauthFlow::for_loopback_test(dir.path().to_path_buf(), "test".into());
+        let oauth = OauthFlow::for_loopback_test(dir.path().to_path_buf(), "test".into());
         oauth
             .store_credentials(
                 "sse-srv",
@@ -356,7 +356,7 @@ mod tests {
             &BTreeMap::new(),
             &BTreeMap::new(),
             None,
-            &McpAuthSpec::OAuth { scopes: Vec::new() },
+            &AuthSpec::OAuth { scopes: Vec::new() },
             &runtime.handle,
         )
         .run(&mut input, Arc::clone(&output))
@@ -391,7 +391,7 @@ mod tests {
             &BTreeMap::new(),
             &BTreeMap::new(),
             None,
-            &McpAuthSpec::None,
+            &AuthSpec::None,
             &runtime.handle,
         )
         .run(&mut empty_in, out2)

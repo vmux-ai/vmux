@@ -159,10 +159,8 @@ impl NativePaths {
         } else {
             cwd.join(store.paths.home())
         };
-        let isolated = vmux_profile::ProfileEnvironment::current()
-            .data_dir
-            .is_some();
-        let boundary = isolated.then(|| vmux_profile::ProfilePaths::current().shared_data());
+        let isolated = vmux_profile::Environment::current().data_dir.is_some();
+        let boundary = isolated.then(|| vmux_profile::Paths::current().shared_data());
         Ok(Self {
             packages,
             home,

@@ -6,7 +6,7 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::schedule::ApplyDeferred;
 use dioxus_core::ElementId;
 use vmux_ecs::{JobWake, UiStateFlushSet};
-use vmux_flex::{FlexDirection, FlexViewport, LayoutSystems, Node, Val};
+use vmux_flex::{Direction, LayoutSystems, Node, Val, Viewport};
 
 use crate::tui::dom::{TuiDomMut, TuiDomNode, TuiDomTree};
 use crate::tui::elements::NodeKind;
@@ -122,7 +122,7 @@ impl DomEntitySync<'_, '_> {
             None => {
                 let mut spawned = self.commands.spawn((TuiNode { page, element }, flex_node));
                 if parent_entity.is_none() {
-                    spawned.insert(FlexViewport(session));
+                    spawned.insert(Viewport(session));
                 }
                 let id = spawned.id();
                 self.index.entities.insert((page, element), id);
@@ -181,8 +181,9 @@ impl WidthBudget<'_> {
     }
 
     fn child_widths(self, tree: &TuiDomTree, inner_width: u16) -> Vec<u16> {
+        let style = &self.0.spec.style;
         let children = &self.0.children;
-        if self.0.spec.style.direction != FlexDirection::Row {
+        if style.direction != Direction::Row {
             return vec![inner_width; children.len()];
         }
         let mut fixed_total = 0u16;
@@ -204,12 +205,8 @@ impl WidthBudget<'_> {
             }
             fixed_each.push(fixed);
         }
-        let gaps = self
-            .0
-            .spec
-            .style
-            .column_gap
-            .saturating_mul(u16::try_from(visible_count.saturating_sub(1)).unwrap_or(u16::MAX));
+        let gap_count = u16::try_from(visible_count.saturating_sub(1)).unwrap_or(u16::MAX);
+        let gaps = style.column_gap.saturating_mul(gap_count);
         let remaining = inner_width.saturating_sub(fixed_total.saturating_add(gaps));
         let flex_share = if flex_count > 0 {
             (remaining / u16::try_from(flex_count).unwrap_or(1)).max(1)
@@ -374,7 +371,7 @@ mod tests {
     fn WrappedParagraphPage() -> Element {
         rsx! {
             View {
-                direction: FlexDirection::Column,
+                direction: Direction::Column,
                 width: Val::Percent(100.0),
                 height: Val::Percent(100.0),
                 Text {

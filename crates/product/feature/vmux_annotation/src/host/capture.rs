@@ -323,11 +323,7 @@ fn enqueue(
     let output_dir = state
         .store_root
         .clone()
-        .unwrap_or_else(|| {
-            vmux_profile::ProfilePaths::current()
-                .profile()
-                .join("annotations")
-        })
+        .unwrap_or_else(|| vmux_profile::Paths::current().profile().join("annotations"))
         .join("crops");
     for req in requests.read() {
         sequence.0 = sequence.0.wrapping_add(1);

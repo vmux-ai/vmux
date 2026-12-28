@@ -70,7 +70,7 @@ impl Command for WindowShellFrameSpawn {
                 width: Val::Px(self.side_sheet_width),
                 min_height: Val::Px(0.0),
                 flex_shrink: 0.0,
-                flex_direction: FlexDirection::Column,
+                flex_direction: Direction::Column,
                 padding: UiRect {
                     top: Val::Px(VmuxWindow::SIDE_SHEET_TOP_PADDING_PX),
                     ..Default::default()
@@ -210,14 +210,14 @@ fn setup(
                 VmuxWindow,
                 HostWindow(window_entity),
                 super::WindowHost(window_entity),
-                FlexViewport(window_entity),
+                Viewport(window_entity),
                 Transform::from_translation(Vec3::new(0.0, m.y * 0.5, 0.0))
                     .with_scale(Vec3::new(m.x, m.y, 1.0)),
                 Node {
                     width: Val::Percent(100.0),
                     height: Val::Percent(100.0),
                     position_type: PositionType::Relative,
-                    flex_direction: FlexDirection::Row,
+                    flex_direction: Direction::Row,
                     padding: UiRect {
                         right: Val::Px(pad_right),
                         bottom: Val::Px(pad_bottom),
@@ -236,7 +236,7 @@ fn setup(
                     flex_grow: 1.0,
                     flex_basis: Val::Px(0.0),
                     min_width: Val::Px(0.0),
-                    flex_direction: FlexDirection::Column,
+                    flex_direction: Direction::Column,
                     row_gap: Val::Px(0.0),
                     ..Default::default()
                 },

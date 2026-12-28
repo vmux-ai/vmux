@@ -27,7 +27,7 @@ fn route_read(
 ) {
     for (entity, invocation, store) in &invocations {
         let store = store.cloned().unwrap_or_else(ToolStore::current);
-        let profile_dir = vmux_profile::ProfilePaths::current().profile();
+        let profile_dir = vmux_profile::Paths::current().profile();
         let mut target = commands.entity(entity);
         match invocation.command.as_str() {
             "tool.mcp.list" => {
@@ -74,7 +74,7 @@ fn route_read(
     }
 }
 
-impl TryFrom<&CliInvocation> for crate::McpServerSpec {
+impl TryFrom<&CliInvocation> for crate::ServerSpec {
     type Error = String;
 
     fn try_from(invocation: &CliInvocation) -> Result<Self, Self::Error> {
@@ -92,7 +92,7 @@ impl TryFrom<&CliInvocation> for crate::McpServerSpec {
                 cwd,
                 enabled: true,
                 agents: Vec::new(),
-                disclosure: crate::McpDisclosure::Compact,
+                disclosure: crate::Disclosure::Compact,
             });
         }
         if let Some(url) = value("url") {
@@ -101,9 +101,9 @@ impl TryFrom<&CliInvocation> for crate::McpServerSpec {
                 let scopes = value("scopes")
                     .map(|raw| raw.split_whitespace().map(str::to_string).collect())
                     .unwrap_or_default();
-                crate::McpAuthSpec::OAuth { scopes }
+                crate::AuthSpec::OAuth { scopes }
             } else {
-                crate::McpAuthSpec::None
+                crate::AuthSpec::None
             };
             let transport = value("transport").unwrap_or("http").to_ascii_lowercase();
             return match transport.as_str() {
@@ -115,7 +115,7 @@ impl TryFrom<&CliInvocation> for crate::McpServerSpec {
                     auth,
                     enabled: true,
                     agents: Vec::new(),
-                    disclosure: crate::McpDisclosure::Compact,
+                    disclosure: crate::Disclosure::Compact,
                 }),
                 "http" => Ok(Self::Http {
                     url: url.to_string(),
@@ -125,7 +125,7 @@ impl TryFrom<&CliInvocation> for crate::McpServerSpec {
                     auth,
                     enabled: true,
                     agents: Vec::new(),
-                    disclosure: crate::McpDisclosure::Compact,
+                    disclosure: crate::Disclosure::Compact,
                 }),
                 other => Err(format!("unsupported MCP transport: {other}")),
             };
@@ -143,13 +143,13 @@ fn route_write(
         let value = |id: &str| vmux_ecs::cli::CliArgValue::from((invocation, id)).0;
         let value_os = |id: &str| vmux_ecs::cli::CliArgOsValue::from((invocation, id)).0;
         let target_path = if let Some(dir) = value_os("local") {
-            crate::McpWorkspaceRoot::resolve(&PathBuf::from(dir))
+            crate::WorkspaceRoot::resolve(&PathBuf::from(dir))
                 .map(|workspace| workspace.primary_root)
                 .unwrap_or_else(|| PathBuf::from(dir))
                 .join(".vmux")
                 .join("mcp.local.ron")
         } else if let Some(dir) = value_os("project") {
-            crate::McpWorkspaceRoot::resolve(&PathBuf::from(dir))
+            crate::WorkspaceRoot::resolve(&PathBuf::from(dir))
                 .map(|workspace| workspace.checkout_root)
                 .unwrap_or_else(|| PathBuf::from(dir))
                 .join(".vmux")
@@ -164,15 +164,15 @@ fn route_write(
                     target.insert(CliOutcome(Err("MCP server ID is required".into())));
                     continue;
                 };
-                match crate::McpServerSpec::try_from(invocation) {
+                match crate::ServerSpec::try_from(invocation) {
                     Ok(spec) => {
                         target.insert((
                             WaitingMcpMutation,
                             McpCliTarget,
-                            crate::McpSaveEntry {
+                            crate::SaveEntry {
                                 path: target_path,
                                 id: id.to_string(),
-                                entry: crate::McpServerOverride::Define(spec),
+                                entry: crate::ServerOverride::Define(spec),
                                 summary: format!("saved MCP server {id}"),
                             },
                         ));
@@ -190,7 +190,7 @@ fn route_write(
                 target.insert((
                     WaitingMcpMutation,
                     McpCliTarget,
-                    crate::McpDeleteEntry {
+                    crate::DeleteEntry {
                         path: target_path,
                         id: id.to_string(),
                         summary: format!("removed MCP server {id}"),
@@ -205,15 +205,15 @@ fn route_write(
                 };
                 let enable = invocation.command == "tool.mcp.enable";
                 let entry = if enable {
-                    crate::McpServerOverride::Enable
+                    crate::ServerOverride::Enable
                 } else {
-                    crate::McpServerOverride::Disable
+                    crate::ServerOverride::Disable
                 };
                 let verb = if enable { "enabled" } else { "disabled" };
                 target.insert((
                     WaitingMcpMutation,
                     McpCliTarget,
-                    crate::McpSaveEntry {
+                    crate::SaveEntry {
                         path: target_path,
                         id: id.to_string(),
                         entry,
@@ -232,7 +232,7 @@ fn route_auth(
 ) {
     for (entity, invocation, store) in &invocations {
         let store = store.cloned().unwrap_or_else(ToolStore::current);
-        let paths = vmux_profile::ProfilePaths::current();
+        let paths = vmux_profile::Paths::current();
         let profile = vmux_profile::Profile::current();
         let profile_dir = paths.profile();
         let mut target = commands.entity(entity);
@@ -266,7 +266,7 @@ fn route_auth(
                     target.insert(CliOutcome(Err("MCP server ID is required".into())));
                     continue;
                 };
-                let result = crate::McpOauthFlow::for_profile(profile, paths)
+                let result = crate::OauthFlow::for_profile(profile, paths)
                     .and_then(|flow| flow.logout(id))
                     .map(|()| {
                         println!("logged out MCP server {id}");
@@ -286,7 +286,7 @@ fn route_ops(
 ) {
     for (entity, invocation, store) in &invocations {
         let store = store.cloned().unwrap_or_else(ToolStore::current);
-        let paths = vmux_profile::ProfilePaths::current();
+        let paths = vmux_profile::Paths::current();
         let profile = vmux_profile::Profile::current();
         let profile_dir = paths.profile();
         let profile_name = profile.id().to_string();
@@ -318,7 +318,7 @@ fn route_ops(
                     target.insert(CliOutcome(Err("--agent is required".into())));
                     continue;
                 };
-                let agent = match crate::McpSyncAgent::parse(agent_raw) {
+                let agent = match crate::SyncAgent::parse(agent_raw) {
                     Ok(agent) => agent,
                     Err(error) => {
                         target.insert(CliOutcome(Err(error.to_string())));
@@ -370,22 +370,22 @@ fn route_proxy(
             .filter(|value| !value.is_empty())
             .map(vmux_profile::Profile::named)
             .unwrap_or_else(vmux_profile::Profile::current);
-        let base_paths = vmux_profile::ProfilePaths::current();
+        let base_paths = vmux_profile::Paths::current();
         let active_paths =
-            vmux_profile::ProfilePaths::at(active_profile.clone(), base_paths.shared_data());
+            vmux_profile::Paths::at(active_profile.clone(), base_paths.shared_data());
         let cwd = vmux_ecs::cli::CliArgOsValue::from((invocation, "cwd"))
             .0
             .map(PathBuf::from);
-        let result = crate::McpProxy::resolve_server(
+        let result = crate::Proxy::resolve_server(
             &active_paths.config(),
             &active_paths.profile(),
             cwd.as_deref(),
             server_id,
         )
         .and_then(|(server, workspace_root)| {
-            crate::McpProxy::new(server, active_profile, active_paths, workspace_root)
+            crate::Proxy::new(server, active_profile, active_paths, workspace_root)
         })
-        .and_then(crate::McpProxy::run_stdio)
+        .and_then(crate::Proxy::run_stdio)
         .map(|()| 0)
         .map_err(|error| error.to_string());
         commands.entity(entity).insert(CliOutcome(result));

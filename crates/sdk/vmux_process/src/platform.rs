@@ -19,7 +19,7 @@ use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 use tokio::time;
 use vmux_ecs::time::Clock;
-use vmux_profile::ProfilePaths;
+use vmux_profile::Paths;
 
 #[cfg(unix)]
 pub(crate) use unix::UnixPtyReaderState as PlatformPtyReaderState;
@@ -189,7 +189,7 @@ impl TryFrom<PtyCommandRequest<'_>> for BuiltPtyCommand {
 
     fn try_from(request: PtyCommandRequest<'_>) -> Result<Self, Self::Error> {
         let mut cmd = PtyCommandBase::try_from(&request)?.0;
-        let paths = ProfilePaths::current();
+        let paths = Paths::current();
         if paths.isolated() {
             let _ = fs::create_dir_all(paths.tool_home());
         }

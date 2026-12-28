@@ -5,12 +5,12 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 use vmux_ecs::time::Clock;
-use vmux_profile::{Profile, ProfilePaths};
+use vmux_profile::{Paths, Profile};
 
-use crate::mcp_config::{McpResolvedServer, McpServerSpec};
+use crate::mcp_config::{ResolvedServer, ServerSpec};
 use crate::proxy::McpConfigLoader;
 
-pub use handle::McpGatewayHandle;
+pub use handle::GatewayHandle;
 use transport::ExternalConnection;
 
 mod handle;
@@ -70,19 +70,19 @@ pub struct ExternalListOutcome {
 }
 
 struct ActiveConnection {
-    spec: McpServerSpec,
+    spec: ServerSpec,
     connection: ExternalConnection,
 }
 
 struct CachedTools {
-    spec: McpServerSpec,
+    spec: ServerSpec,
     tools: Vec<ExternalToolDefinition>,
     fetched_at: Instant,
 }
 
 struct GatewayConnections {
     profile: Profile,
-    paths: ProfilePaths,
+    paths: Paths,
     connections: BTreeMap<String, ActiveConnection>,
     tool_cache: BTreeMap<String, CachedTools>,
     next_id: u64,
@@ -92,7 +92,7 @@ struct GatewayConnections {
 impl GatewayConnections {
     fn rpc(
         &mut self,
-        server: &McpResolvedServer,
+        server: &ResolvedServer,
         workspace_root: Option<PathBuf>,
         method: &str,
         params: Value,
@@ -160,7 +160,7 @@ impl ToolPageParser<'_> {
                     continue;
                 };
                 tools.push(ExternalToolDefinition {
-                    name: McpGateway::qualify(self.server_id, raw_name),
+                    name: Gateway::qualify(self.server_id, raw_name),
                     server: self.server_id.to_string(),
                     raw_name: raw_name.to_string(),
                     description: entry
@@ -192,7 +192,7 @@ struct GatewayToolFetcher {
 }
 
 impl GatewayToolFetcher {
-    fn eligible_servers(&self) -> Result<(Vec<McpResolvedServer>, Option<PathBuf>), String> {
+    fn eligible_servers(&self) -> Result<(Vec<ResolvedServer>, Option<PathBuf>), String> {
         let (servers, workspace_root) = McpConfigLoader {
             config_dir: self.config_dir.clone(),
             profile_dir: self.profile_dir.clone(),
@@ -216,7 +216,7 @@ impl GatewayToolFetcher {
     fn fetch_server_tools(
         &self,
         pool: &mut GatewayConnections,
-        server: &McpResolvedServer,
+        server: &ResolvedServer,
         workspace_root: Option<PathBuf>,
     ) -> Result<Vec<ExternalToolDefinition>, String> {
         let clock = Clock::real();
@@ -283,7 +283,7 @@ struct GatewayDispatcher {
 impl GatewayDispatcher {
     fn new(
         profile: Profile,
-        paths: ProfilePaths,
+        paths: Paths,
         config_dir: PathBuf,
         profile_dir: PathBuf,
         cwd: Option<PathBuf>,
@@ -316,7 +316,7 @@ impl GatewayDispatcher {
 
     fn list_filtered(
         &mut self,
-        predicate: impl Fn(&McpResolvedServer) -> bool,
+        predicate: impl Fn(&ResolvedServer) -> bool,
     ) -> ExternalListOutcome {
         let (servers, workspace_root) = match self.fetcher.eligible_servers() {
             Ok(resolved) => resolved,
@@ -364,7 +364,7 @@ impl GatewayDispatcher {
         qualified_name: &str,
         arguments: Value,
     ) -> Result<Value, McpGatewayError> {
-        let (server_id, raw_name) = McpGateway::split_qualified_name(qualified_name)
+        let (server_id, raw_name) = Gateway::split_qualified_name(qualified_name)
             .ok_or_else(|| McpGatewayError::InvalidToolName(qualified_name.to_string()))?;
         let (servers, workspace_root) = self
             .fetcher
@@ -386,11 +386,11 @@ impl GatewayDispatcher {
     }
 }
 
-pub struct McpGateway {
+pub struct Gateway {
     dispatcher: GatewayDispatcher,
 }
 
-impl McpGateway {
+impl Gateway {
     pub const SEPARATOR: &'static str = "__";
 
     pub fn for_current_profile(
@@ -398,13 +398,13 @@ impl McpGateway {
         cwd: Option<PathBuf>,
         allowed_servers: Option<Vec<String>>,
     ) -> Self {
-        let current = ProfilePaths::current();
+        let current = Paths::current();
         let profile = profile_override
             .map(str::trim)
             .filter(|value| !value.is_empty())
             .map(Profile::named)
             .unwrap_or_else(Profile::current);
-        let paths = ProfilePaths::at(profile.clone(), current.shared_data());
+        let paths = Paths::at(profile.clone(), current.shared_data());
         let (config_dir, profile_dir) = (paths.config(), paths.profile());
         Self::with_dirs(
             profile,
@@ -423,7 +423,7 @@ impl McpGateway {
         allowed_servers: Option<Vec<String>>,
     ) -> Self {
         let profile = Profile::named(profile_name);
-        let paths = ProfilePaths::at(profile.clone(), root.clone());
+        let paths = Paths::at(profile.clone(), root.clone());
         Self::with_dirs(
             profile,
             paths,
@@ -436,7 +436,7 @@ impl McpGateway {
 
     pub fn with_dirs(
         profile: Profile,
-        paths: ProfilePaths,
+        paths: Paths,
         config_dir: PathBuf,
         profile_dir: PathBuf,
         cwd: Option<PathBuf>,

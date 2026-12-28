@@ -5,7 +5,7 @@ use std::process::{Child, Command, ExitStatus, Output};
 use std::time::{Duration, Instant};
 
 use bounded::{BoundedFileReader, BoundedRunner};
-use process_group::JobObjectGuard;
+use process_group::ObjectGuard;
 pub use process_group::ProcessGroup;
 
 use crate::handle::{BoundedProcessOptions, ProcessError};
@@ -49,7 +49,7 @@ impl From<BoundedOutput> for Output {
 }
 
 pub struct OwnedProcessGroup {
-    job: Option<JobObjectGuard>,
+    job: Option<ObjectGuard>,
     child: process_group::ChildHandle,
     grace: Duration,
 }
@@ -61,7 +61,7 @@ impl OwnedProcessGroup {
 
     pub(super) fn new(command: &mut Command, grace: Duration) -> io::Result<Self> {
         command.creation_flags(ISOLATED_CREATION_FLAGS);
-        let job = JobObjectGuard::try_from(Win32JobLimits::default())?;
+        let job = ObjectGuard::try_from(Win32JobLimits::default())?;
         let mut child = command.spawn()?;
         if let Err(error) = ProcessGroup::assign_child(&job, &child)
             && child.try_wait()?.is_none()
@@ -83,7 +83,7 @@ impl OwnedProcessGroup {
 
 impl From<Child> for OwnedProcessGroup {
     fn from(child: Child) -> Self {
-        let job = JobObjectGuard::try_from(Win32JobLimits::default())
+        let job = ObjectGuard::try_from(Win32JobLimits::default())
             .ok()
             .filter(|guard| ProcessGroup::assign_child(guard, &child).is_ok());
         Self {

@@ -6,7 +6,7 @@ use bevy_math::Vec2;
 use crate::TaffyStyle;
 use crate::computed::{ComputedNode, Insets};
 use crate::node::Node;
-use crate::tree::{FlexLayoutTree, FlexTree, LayoutContext};
+use crate::tree::{FlexLayoutTree, LayoutContext, Tree};
 
 #[derive(SystemParam)]
 pub(crate) struct FlexGeometry<'w, 's> {
@@ -67,7 +67,7 @@ impl FlexGeometry<'_, '_> {
 
     pub(crate) fn collect_computed(
         &self,
-        tree: &FlexTree,
+        tree: &Tree,
         inverse_scale_factor: f32,
         entity: Entity,
         parent_size: Vec2,

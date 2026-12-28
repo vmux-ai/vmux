@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
-use vmux_profile::ProfilePaths;
+use vmux_profile::Paths;
 
 use crate::framing::LspFrame;
 use crate::platform::{LspEnvConfig, LspServerCommand, LspServerCommandSpec};
@@ -178,7 +178,7 @@ impl ServerCommand<'_> {
         wake: Option<std::task::Waker>,
         env: &LspEnvConfig,
     ) -> std::io::Result<ServerClient> {
-        let path = ServerPathEnv::from(&PackageStore::from(ProfilePaths::current().lsp())).0;
+        let path = ServerPathEnv::from(&PackageStore::from(Paths::current().lsp())).0;
         let mut command = LspServerCommand::from(LspServerCommandSpec {
             program: &self.0.command,
             args: &self.0.args,

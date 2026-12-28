@@ -107,7 +107,7 @@ fn select(
             .ok()
             .map(Path::to_path_buf),
         current_dir: &trigger.event().payload.current_dir,
-        home: Some(vmux_profile::ProfilePaths::current().home()),
+        home: Some(vmux_profile::Paths::current().home()),
     }
     .resolve();
     commands.spawn((

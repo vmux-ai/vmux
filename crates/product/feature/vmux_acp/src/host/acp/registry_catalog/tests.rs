@@ -31,7 +31,7 @@ impl InstallFixture {
         ))
         .add_message::<ServiceRequest>()
         .add_message::<vmux_contract::agent::SwapStackSession>();
-        let paths = ProfilePaths::current();
+        let paths = Paths::current();
         let agents = paths.agents();
         let profile = app
             .world_mut()
@@ -391,7 +391,7 @@ fn retired_install_keeps_native_ownership_until_completion() {
 #[test]
 fn cached_registry_roundtrips_and_corrupt_cache_settles_without_panicking() {
     let dir = vmux_test::TestTempDir::new("vmux-acp-registry-cache").unwrap();
-    let paths = ProfilePaths::at(Profile::named("test"), dir.path().to_path_buf());
+    let paths = Paths::at(Profile::named("test"), dir.path().to_path_buf());
     let cache = paths.agents().join("registry.json");
 
     let build_app = |outcome: GetOutcome| -> (App, Entity) {

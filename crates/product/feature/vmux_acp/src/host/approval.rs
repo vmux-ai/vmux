@@ -35,9 +35,7 @@ fn spawn(mut stores: ResMut<Messages<StoreRequested>>) {
         return;
     }
     stores.write(StoreRequested(
-        vmux_profile::ProfilePaths::current()
-            .storage()
-            .agent_approvals(),
+        vmux_profile::Paths::current().storage().agent_approvals(),
     ));
 }
 

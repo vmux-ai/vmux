@@ -4,7 +4,7 @@ use bevy_reflect::Reflect;
 #[cfg(feature = "contracts")]
 use vmux_api::open_target::PaneDirection;
 #[cfg(feature = "flex")]
-use vmux_flex::{AlignItems, FlexDirection, Node, Val, Visibility};
+use vmux_flex::{AlignItems, Direction, Node, Val, Visibility};
 
 pub const PANE_GAP_PX: f32 = 4.0;
 
@@ -98,11 +98,11 @@ impl From<PaneSplitDirection> for PaneSplitBundle {
 }
 
 #[cfg(feature = "flex")]
-impl From<PaneSplitDirection> for FlexDirection {
+impl From<PaneSplitDirection> for Direction {
     fn from(direction: PaneSplitDirection) -> Self {
         match direction {
-            PaneSplitDirection::Row => FlexDirection::Row,
-            PaneSplitDirection::Column => FlexDirection::Column,
+            PaneSplitDirection::Row => Direction::Row,
+            PaneSplitDirection::Column => Direction::Column,
         }
     }
 }
@@ -133,7 +133,7 @@ impl From<(PaneSplitDirection, f32, f32)> for PaneSplitNode {
         Self(Node {
             flex_grow,
             flex_basis: Val::Px(0.0),
-            flex_direction: FlexDirection::from(direction),
+            flex_direction: Direction::from(direction),
             column_gap: gaps.column_gap,
             row_gap: gaps.row_gap,
             align_items: AlignItems::Stretch,
@@ -162,7 +162,7 @@ pub struct PaneSplitApplied;
 impl From<(PaneSplitDirection, &mut Node, f32)> for PaneSplitApplied {
     fn from((direction, node, gap): (PaneSplitDirection, &mut Node, f32)) -> Self {
         node.flex_basis = Val::Px(0.0);
-        node.flex_direction = FlexDirection::from(direction);
+        node.flex_direction = Direction::from(direction);
         let _ = PaneSplitGapsApplied::from((direction, node, gap));
         Self
     }

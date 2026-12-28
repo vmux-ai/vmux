@@ -78,14 +78,14 @@ pub(crate) struct PreparedRuntimeLoader<'a>(pub(super) &'a snapshot::Index);
 
 impl PreparedRuntimeLoader<'_> {
     pub(super) fn prepare(&self) -> Result<(PreparedExtensions, PreparedEvidence), String> {
-        let source_root = vmux_profile::ProfilePaths::current().extensions();
+        let source_root = vmux_profile::Paths::current().extensions();
         let runtime_root = Self::runtime_store_root();
         let profile = String::from(vmux_profile::Profile::current());
         let (prepared, evidence) =
             Self::prepare_enabled_entries(&profile, &self.0.entries, |entry| {
                 PreparedRuntime::prepare(&source_root, &runtime_root, &profile, entry)
             })?;
-        let profile_dir = vmux_profile::ProfilePaths::current().profile();
+        let profile_dir = vmux_profile::Paths::current().profile();
         ServiceWorkerCache::from(profile_dir.as_path()).reconcile(&prepared)?;
         let mut directories = Vec::new();
         let mut loaded = Vec::new();
@@ -144,7 +144,7 @@ impl PreparedRuntimeLoader<'_> {
     }
 
     fn runtime_store_root() -> std::path::PathBuf {
-        vmux_profile::ProfilePaths::current()
+        vmux_profile::Paths::current()
             .shared_data()
             .join("extensions")
     }

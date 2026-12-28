@@ -37,7 +37,7 @@ fn sync_direction(
         .next()
         .map_or(crate::event::PANE_GAP_PX, |settings| settings.pane.gap);
     for (split, mut node) in &mut panes {
-        node.flex_direction = FlexDirection::from(split.direction);
+        node.flex_direction = Direction::from(split.direction);
         let _ = PaneSplitGapsApplied::from((split.direction, &mut *node, gap));
     }
 }
@@ -219,7 +219,7 @@ mod tests {
                 Node {
                     width: Val::Percent(100.0),
                     height: Val::Percent(100.0),
-                    flex_direction: FlexDirection::Row,
+                    flex_direction: Direction::Row,
                     column_gap: Val::Px(crate::event::SIDE_SHEET_GAP_PX),
                     ..Default::default()
                 },
