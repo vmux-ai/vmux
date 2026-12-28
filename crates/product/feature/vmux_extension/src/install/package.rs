@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -6,10 +7,9 @@ use base64::Engine;
 use bevy_ecs::prelude::*;
 use bevy_log::prelude::*;
 use bevy_tasks::{IoTaskPool, TaskPool};
-use vmux_path::BoundedFile;
+use vmux_path::{BoundedFile, DirectoryTreeCreated, DirectoryTreeRemoved};
 
 use crate::crx::CrxArchive;
-use crate::storage::LocalFs;
 use crate::webstore::ChromeWebStore;
 use crate::{ExtensionManifest, download, store};
 
@@ -39,7 +39,9 @@ impl Drop for StagingDirectory {
         let path = self.0.clone();
         IoTaskPool::get()
             .spawn(async move {
-                if let Err(error) = LocalFs::remove_dir_all_if_exists(&path) {
+                if let Err(error) = DirectoryTreeRemoved::try_from(path.as_path())
+                    && error.kind() != io::ErrorKind::NotFound
+                {
                     warn!(path = %path.display(), %error, "failed to remove extension staging");
                 }
             })
@@ -108,7 +110,8 @@ impl ResolvedInstall {
         progress: impl FnMut(u64, Option<u64>),
         cancel: &vmux_job::CancelToken,
     ) -> Result<DownloadedInstall, String> {
-        LocalFs::create_dir_all(&self.staging.0)?;
+        DirectoryTreeCreated::try_from(self.staging.0.as_path())
+            .map_err(|error| error.to_string())?;
         download::Downloader(cancel).fetch(&self.download_url, &self.crx_path, progress)?;
         Ok(DownloadedInstall {
             id: self.id,

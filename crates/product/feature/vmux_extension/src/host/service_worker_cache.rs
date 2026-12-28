@@ -1,8 +1,8 @@
 use std::path::{Path, PathBuf};
 
-use vmux_path::{AtomicFile, BoundedFile};
-
-use crate::storage::LocalFs;
+use vmux_path::{
+    AtomicFile, BoundedFile, DirectoryTreeCreated, DirectoryTreeRemoved, EntryRenamed, FileRemoved,
+};
 
 use super::runtime::PreparedRuntime;
 
@@ -39,10 +39,12 @@ impl ServiceWorkerCache {
             return Ok(());
         }
         self.clear()?;
-        LocalFs::create_dir_all(&self.default_dir)?;
-        let _ = LocalFs::remove_file(
+        DirectoryTreeCreated::try_from(self.default_dir.as_path())
+            .map_err(|error| error.to_string())?;
+        let _ = FileRemoved::try_from(
             self.default_dir
-                .join(ServiceWorkerCache::LEGACY_RUNTIME_MARKER),
+                .join(ServiceWorkerCache::LEGACY_RUNTIME_MARKER)
+                .as_path(),
         );
         AtomicFile::write(&marker, fingerprint.as_bytes()).map_err(|error| error.to_string())
     }
@@ -68,11 +70,12 @@ impl ServiceWorkerCache {
             Self::SERVICE_WORKER_DIR,
             uuid::Uuid::new_v4()
         ));
-        LocalFs::rename(&service_workers, &stale)?;
+        EntryRenamed::try_from((service_workers.as_path(), stale.as_path()))
+            .map_err(|error| error.to_string())?;
         let _ = std::thread::Builder::new()
             .name("extension-cache-cleanup".into())
             .spawn(move || {
-                let _ = LocalFs::remove_dir_all(&stale);
+                let _ = DirectoryTreeRemoved::try_from(stale.as_path());
             });
         Ok(())
     }

@@ -1,73 +1,25 @@
 use std::fs::{self, File, Metadata, OpenOptions};
-use std::io::{self, ErrorKind, Read, Write};
+use std::io::{ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Arc;
 
 use crate::platform::{Host, WorktreePlatform};
 
-pub(crate) struct LocalFs(PathBuf);
+pub(crate) struct CheckoutRegularFile(pub(crate) Vec<u8>);
 
-impl LocalFs {
-    pub(crate) fn symlink_metadata(path: impl AsRef<Path>) -> io::Result<Metadata> {
-        let target = Self(path.as_ref().to_path_buf());
-        fs::symlink_metadata(&target.0)
-    }
+impl TryFrom<(&Path, usize)> for CheckoutRegularFile {
+    type Error = String;
 
-    pub(crate) fn canonicalize(path: impl AsRef<Path>) -> io::Result<PathBuf> {
-        let target = Self(path.as_ref().to_path_buf());
-        fs::canonicalize(&target.0)
-    }
-
-    pub(crate) fn inspect(path: impl AsRef<Path>) -> Result<Option<Metadata>, String> {
-        let target = Self(path.as_ref().to_path_buf());
-        match fs::symlink_metadata(&target.0) {
-            Ok(metadata) => Ok(Some(metadata)),
-            Err(error)
-                if matches!(error.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) =>
-            {
-                Ok(None)
-            }
-            Err(error) => Err(error.to_string()),
-        }
-    }
-
-    pub(crate) fn create_dir_all(path: impl AsRef<Path>) -> Result<(), String> {
-        let target = Self(path.as_ref().to_path_buf());
-        fs::create_dir_all(&target.0).map_err(|error| error.to_string())
-    }
-
-    pub(crate) fn directory_paths(path: impl AsRef<Path>) -> Result<Option<Vec<PathBuf>>, String> {
-        let target = Self(path.as_ref().to_path_buf());
-        let entries = match fs::read_dir(&target.0) {
-            Ok(entries) => entries,
-            Err(error)
-                if matches!(error.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) =>
-            {
-                return Ok(None);
-            }
-            Err(error) => return Err(error.to_string()),
-        };
-        let mut paths = Vec::new();
-        for entry in entries {
-            paths.push(entry.map_err(|error| error.to_string())?.path());
-        }
-        Ok(Some(paths))
-    }
-
-    pub(crate) fn read_regular_file(
-        path: impl AsRef<Path>,
-        max_bytes: usize,
-    ) -> Result<Vec<u8>, String> {
-        let target = Self(path.as_ref().to_path_buf());
-        let metadata = fs::symlink_metadata(&target.0).map_err(|error| error.to_string())?;
+    fn try_from((path, max_bytes): (&Path, usize)) -> Result<Self, Self::Error> {
+        let metadata = fs::symlink_metadata(path).map_err(|error| error.to_string())?;
         if metadata.file_type().is_symlink() || !metadata.file_type().is_file() {
             return Err("checkout file must be a regular file".to_string());
         }
         let mut options = OpenOptions::new();
         options.read(true);
         Host::apply_regular_read_flags(&mut options);
-        let file = options.open(&target.0).map_err(|error| error.to_string())?;
+        let file = options.open(path).map_err(|error| error.to_string())?;
         let opened = file.metadata().map_err(|error| error.to_string())?;
         if !opened.file_type().is_file() {
             return Err("checkout file must be a regular file".to_string());
@@ -76,7 +28,7 @@ impl LocalFs {
         file.take(max_bytes.saturating_add(1) as u64)
             .read_to_end(&mut bytes)
             .map_err(|error| error.to_string())?;
-        Ok(bytes)
+        Ok(Self(bytes))
     }
 }
 

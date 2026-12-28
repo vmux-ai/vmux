@@ -260,7 +260,7 @@ pub use vmux_ui::hooks::{
 pub use vmux_ui::nav::{
     DeclareTab, DismissModal, GoBack, NavDepth, NavTab, NavigationPlugin, NavigationSet,
     NavigationSnapshot, PopToRoot, PresentRoute, Presentation, PresentedModal, PushRoute,
-    SelectTab, SelectedTab, Shows,
+    SelectTab, Shows,
 };
 #[cfg(feature = "update")]
 pub use vmux_update::{

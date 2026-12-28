@@ -4,11 +4,14 @@ use std::sync::Arc;
 use bevy_app::{App, Plugin};
 use bevy_ecs::prelude::*;
 use sha2::{Digest, Sha256};
-use vmux_path::{AtomicFile, BoundedFile, PathIdentity};
+use vmux_path::{
+    AtomicFile, BoundedFile, DirectoryEntries, DirectoryTreeCreated, DirectoryTreeRemoved,
+    EntryRenamed, FileRemoved, PathIdentity,
+};
 
 use crate::core::{CleanupCompleted, CleanupRequest, Ticket};
 use crate::snapshot::{ExtEntry, Index};
-use crate::storage::LocalFs;
+use crate::storage::DirectoryTreeCopy;
 
 use jobs::{Clock, FilesystemJobsPlugin};
 
@@ -106,10 +109,10 @@ impl<'a> FileStore<'a> {
     }
 
     pub fn write_loaded_ids(&self, profile: &str, ids: &[String]) -> Result<(), String> {
-        LocalFs::create_dir_all(self.0)?;
+        DirectoryTreeCreated::try_from(self.0).map_err(|error| error.to_string())?;
         let path = self.0.join("loaded").join(format!("{profile}.txt"));
         if let Some(parent) = path.parent() {
-            LocalFs::create_dir_all(parent)?;
+            DirectoryTreeCreated::try_from(parent).map_err(|error| error.to_string())?;
         }
         AtomicFile::write(path, ids.join("\n").as_bytes()).map_err(|error| error.to_string())
     }
@@ -170,10 +173,12 @@ impl ExtensionMaintenance<'_> {
             if SourceDigest(&destination).hash()? != hash {
                 return Err("extension version already contains different source".into());
             }
-            LocalFs::remove_dir_all(source.as_path())?;
+            DirectoryTreeRemoved::try_from(source.as_path()).map_err(|error| error.to_string())?;
         } else {
-            LocalFs::create_dir_all(destination.parent().unwrap())?;
-            LocalFs::rename(source.as_path(), &destination)?;
+            DirectoryTreeCreated::try_from(destination.parent().unwrap())
+                .map_err(|error| error.to_string())?;
+            EntryRenamed::try_from((source.as_path(), destination.as_path()))
+                .map_err(|error| error.to_string())?;
         }
         Ok(entry.clone())
     }
@@ -194,7 +199,7 @@ impl ExtensionMaintenance<'_> {
             .join(&request.profile)
             .join(&request.id);
         if runtime.exists() {
-            LocalFs::remove_dir_all(&runtime)?;
+            DirectoryTreeRemoved::try_from(runtime.as_path()).map_err(|error| error.to_string())?;
         }
         if request.package {
             for path in [
@@ -202,7 +207,8 @@ impl ExtensionMaintenance<'_> {
                 self.0.join("packages").join(&request.id),
             ] {
                 if path.exists() {
-                    LocalFs::remove_dir_all(&path)?;
+                    DirectoryTreeRemoved::try_from(path.as_path())
+                        .map_err(|error| error.to_string())?;
                 }
             }
         }
@@ -237,7 +243,10 @@ impl SourceDigest<'_> {
         current: &Path,
         files: &mut Vec<(String, PathBuf)>,
     ) -> Result<(), String> {
-        for entry in LocalFs::read_dir(current)? {
+        for entry in DirectoryEntries::try_from(current)
+            .map_err(|error| error.to_string())?
+            .0
+        {
             let entry = entry.map_err(|error| error.to_string())?;
             let kind = entry.file_type().map_err(|error| error.to_string())?;
             let path = entry.path();
@@ -279,16 +288,22 @@ impl LegacyPackageMigration<'_> {
             return Err(format!("legacy extension package not found: {id}"));
         }
         let parent = source.parent().ok_or("source directory has no parent")?;
-        LocalFs::create_dir_all(parent)?;
+        DirectoryTreeCreated::try_from(parent).map_err(|error| error.to_string())?;
         let temporary = parent.join("source.tmp");
         if temporary.exists() {
-            LocalFs::remove_dir_all(&temporary)?;
+            DirectoryTreeRemoved::try_from(temporary.as_path())
+                .map_err(|error| error.to_string())?;
         }
-        LocalFs::copy_tree(&legacy, &temporary, "legacy package")?;
+        <()>::try_from(DirectoryTreeCopy {
+            source: &legacy,
+            destination: &temporary,
+            kind: "legacy package",
+        })?;
         LegacyWorkerRestore(&temporary).restore()?;
         Self::validate_manifest_object(&temporary)?;
         SourceDigest(&temporary).hash()?;
-        LocalFs::rename(&temporary, &source)?;
+        EntryRenamed::try_from((temporary.as_path(), source.as_path()))
+            .map_err(|error| error.to_string())?;
         Ok(source)
     }
 
@@ -356,7 +371,10 @@ struct ShimCleaner<'a>(&'a Path);
 
 impl ShimCleaner<'_> {
     fn remove_all(&self) -> Result<(), String> {
-        for entry in LocalFs::read_dir(self.0)? {
+        for entry in DirectoryEntries::try_from(self.0)
+            .map_err(|error| error.to_string())?
+            .0
+        {
             let entry = entry.map_err(|error| error.to_string())?;
             let kind = entry.file_type().map_err(|error| error.to_string())?;
             if kind.is_dir() {
@@ -364,7 +382,7 @@ impl ShimCleaner<'_> {
             } else if kind.is_file()
                 && LegacyWorkerRestore::is_generated_shim_file(&entry.file_name().to_string_lossy())
             {
-                LocalFs::remove_file(entry.path())?;
+                FileRemoved::try_from(entry.path().as_path()).map_err(|error| error.to_string())?;
             }
         }
         Ok(())

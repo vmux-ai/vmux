@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex};
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_ecs::{JobWake, OperationBundle};
+use vmux_ecs::{JobWake, OperationBundle, Selected};
 
 use super::attachment::Attempt;
 use super::media::{SimulatorRecordingState, TempMediaPath};
@@ -13,9 +13,10 @@ use super::media_jobs::{
     PendingScreenshot, PendingStopRecording, PendingVisualDiff, UI_CONFIG_TIMEOUT,
 };
 use super::{
-    ActiveSimulatorView, Axe, SimulatorControlResponse, SimulatorDevice,
-    SimulatorScreenshotRequest, SimulatorScreenshotResponse, SimulatorToolHandleSet, ViewSelector,
+    Axe, SimulatorControlResponse, SimulatorDevice, SimulatorScreenshotRequest,
+    SimulatorScreenshotResponse, SimulatorToolHandleSet, ViewSelector,
 };
+use crate::SimulatorPlugin;
 use crate::storage::simctl::SimctlProcess;
 
 pub(super) use diff::PngVisualDiff;
@@ -144,7 +145,7 @@ pub struct SimulatorUiConfigToolRequest {
 fn handle_screenshot_tool(
     mut requests: MessageReader<SimulatorScreenshotRequest>,
     mut responses: MessageWriter<SimulatorScreenshotResponse>,
-    active: Query<Entity, With<ActiveSimulatorView>>,
+    active: Query<Entity, With<Selected<SimulatorPlugin>>>,
     attachments: Query<(Entity, &SimulatorDevice, &Axe), Without<Attempt>>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
@@ -189,7 +190,7 @@ fn handle_screenshot_tool(
 
 fn handle_record_tool(
     mut requests: MessageReader<SimulatorRecordVideoRequest>,
-    active: Query<Entity, With<ActiveSimulatorView>>,
+    active: Query<Entity, With<Selected<SimulatorPlugin>>>,
     attachments: Query<(Entity, &SimulatorDevice, Option<&SimulatorRecordingState>)>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
@@ -271,7 +272,7 @@ fn handle_record_tool(
 
 fn handle_visual_diff_tool(
     mut requests: MessageReader<VisualDiffToolRequest>,
-    active: Query<Entity, With<ActiveSimulatorView>>,
+    active: Query<Entity, With<Selected<SimulatorPlugin>>>,
     attachments: Query<(Entity, &SimulatorDevice, &Axe)>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
@@ -340,7 +341,7 @@ fn handle_visual_diff_tool(
 
 fn handle_console_logs_tool(
     mut requests: MessageReader<ConsoleLogsToolRequest>,
-    active: Query<Entity, With<ActiveSimulatorView>>,
+    active: Query<Entity, With<Selected<SimulatorPlugin>>>,
     attachments: Query<(Entity, &SimulatorDevice)>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
@@ -390,7 +391,7 @@ fn handle_console_logs_tool(
 
 fn handle_ui_config_tool(
     mut requests: MessageReader<SimulatorUiConfigToolRequest>,
-    active: Query<Entity, With<ActiveSimulatorView>>,
+    active: Query<Entity, With<Selected<SimulatorPlugin>>>,
     attachments: Query<(Entity, &SimulatorDevice)>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,

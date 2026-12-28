@@ -3,11 +3,12 @@ use std::path::{Path, PathBuf};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_tasks::Task;
+use vmux_ecs::Dirty;
 use vmux_ecs::event::*;
 
 use super::{
     ExplorerDirectoryEntries, ExplorerDirectoryLoading, ExplorerFocusState, ExplorerTree,
-    ExplorerTreeChanged, ExplorerTreeDirty, TreeDirectory, TreeDirectoryExpanded,
+    ExplorerTreeChanged, TreeDirectory, TreeDirectoryExpanded,
 };
 
 mod actions;
@@ -53,7 +54,7 @@ struct ExplorerDirLoadTask {
     task: Task<Vec<FileDirEntry>>,
 }
 
-type TreeDirtyReady = (With<ExplorerTreeDirty>, With<vmux_ecs::page::PageReady>);
+type TreeDirtyReady = (With<Dirty<ExplorerTree>>, With<vmux_ecs::page::PageReady>);
 
 #[derive(bevy_ecs::system::SystemParam)]
 struct ExplorerTreeActions<'w, 's> {
@@ -165,7 +166,9 @@ impl ExplorerTreeActions<'_, '_> {
         if changed {
             self.commands.trigger(ExplorerTreeChanged(tree_entity));
             state.focus_path = Some(current.to_path_buf());
-            self.commands.entity(entity).insert(ExplorerTreeDirty);
+            self.commands
+                .entity(entity)
+                .insert(Dirty::<ExplorerTree>::new());
         }
     }
 }

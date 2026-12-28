@@ -2,7 +2,7 @@ use bevy_app::{App, Plugin};
 use bevy_ecs::prelude::*;
 use vmux_api::command_bar::OpenRequest;
 use vmux_api::open_target::OpenTarget;
-use vmux_ecs::{FilterQuery, UiEvent};
+use vmux_ecs::{FilterQuery, Selected, UiEvent};
 use vmux_feature::command::{CommandBindingPlugin, CommandDispatch};
 
 use crate::event::{
@@ -11,8 +11,8 @@ use crate::event::{
 };
 
 use super::super::catalog::SessionManagerView;
+use super::StatusFilter;
 use super::projection::Membership;
-use super::{ArchivedFilter, Selected};
 
 pub(super) struct CommandsPlugin;
 
@@ -148,8 +148,8 @@ fn archive_selected(
     trigger: On<CommandDispatch>,
     bindings: Query<(), With<SessionsArchiveSelectedBinding>>,
     views: Query<(), With<SessionManagerView>>,
-    members: Query<(&ChildOf, &Membership), With<Selected>>,
-    archived_filters: Query<&ChildOf, With<ArchivedFilter>>,
+    members: Query<(&ChildOf, &Membership), With<Selected<Membership>>>,
+    status_filters: Query<(&ChildOf, &StatusFilter)>,
     sources: crate::catalog::CatalogSources,
     mut commands: Commands,
 ) {
@@ -172,9 +172,9 @@ fn archive_selected(
     if ids.is_empty() {
         return;
     }
-    let viewing_archived = archived_filters
+    let viewing_archived = status_filters
         .iter()
-        .any(|parent| parent.parent() == page);
+        .any(|(parent, status)| parent.parent() == page && *status == StatusFilter::Archived);
     commands.trigger(UiEvent {
         page,
         payload: SessionsArchive {

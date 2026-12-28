@@ -1,32 +1,57 @@
 use std::fs::{self, Metadata};
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
-pub(crate) struct LocalFs(PathBuf);
+pub(crate) struct DirectoryTreeCreated;
 
-impl LocalFs {
-    pub(crate) fn create_dir_all(path: impl AsRef<Path>) -> io::Result<()> {
-        let target = Self(path.as_ref().to_path_buf());
-        fs::create_dir_all(&target.0)
+impl TryFrom<&Path> for DirectoryTreeCreated {
+    type Error = io::Error;
+
+    fn try_from(path: &Path) -> io::Result<Self> {
+        fs::create_dir_all(path)?;
+        Ok(Self)
     }
+}
 
-    pub(crate) fn create_dir(path: impl AsRef<Path>) -> io::Result<()> {
-        let target = Self(path.as_ref().to_path_buf());
-        fs::create_dir(&target.0)
+pub(crate) struct DirectoryCreated;
+
+impl TryFrom<&Path> for DirectoryCreated {
+    type Error = io::Error;
+
+    fn try_from(path: &Path) -> io::Result<Self> {
+        fs::create_dir(path)?;
+        Ok(Self)
     }
+}
 
-    pub(crate) fn remove_file(path: impl AsRef<Path>) -> io::Result<()> {
-        let target = Self(path.as_ref().to_path_buf());
-        fs::remove_file(&target.0)
+pub(crate) struct FileRemoved;
+
+impl TryFrom<&Path> for FileRemoved {
+    type Error = io::Error;
+
+    fn try_from(path: &Path) -> io::Result<Self> {
+        fs::remove_file(path)?;
+        Ok(Self)
     }
+}
 
-    pub(crate) fn remove_dir(path: impl AsRef<Path>) -> io::Result<()> {
-        let target = Self(path.as_ref().to_path_buf());
-        fs::remove_dir(&target.0)
+pub(crate) struct DirectoryRemoved;
+
+impl TryFrom<&Path> for DirectoryRemoved {
+    type Error = io::Error;
+
+    fn try_from(path: &Path) -> io::Result<Self> {
+        fs::remove_dir(path)?;
+        Ok(Self)
     }
+}
 
-    pub(crate) fn metadata(path: impl AsRef<Path>) -> io::Result<Metadata> {
-        let target = Self(path.as_ref().to_path_buf());
-        fs::metadata(&target.0)
+pub(crate) struct FileMetadata(pub(crate) Metadata);
+
+impl TryFrom<&Path> for FileMetadata {
+    type Error = io::Error;
+
+    fn try_from(path: &Path) -> io::Result<Self> {
+        fs::metadata(path).map(Self)
     }
 }

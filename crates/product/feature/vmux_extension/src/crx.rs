@@ -2,9 +2,7 @@ use std::io::Read;
 use std::path::Path;
 
 use sha2::{Digest, Sha256};
-use vmux_path::AtomicFile;
-
-use crate::storage::LocalFs;
+use vmux_path::{AtomicFile, DirectoryTreeCreated};
 
 pub(crate) struct CrxArchive(Vec<u8>);
 
@@ -35,11 +33,12 @@ impl CrxArchive {
             };
             let output = destination.join(name);
             if file.is_dir() {
-                LocalFs::create_dir_all(&output)?;
+                DirectoryTreeCreated::try_from(output.as_path())
+                    .map_err(|error| error.to_string())?;
                 continue;
             }
             if let Some(parent) = output.parent() {
-                LocalFs::create_dir_all(parent)?;
+                DirectoryTreeCreated::try_from(parent).map_err(|error| error.to_string())?;
             }
             let mut bytes = Vec::new();
             let mut limited = file.take(Self::MAX_FILE_BYTES + 1);

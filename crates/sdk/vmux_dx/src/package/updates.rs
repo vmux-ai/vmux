@@ -8,7 +8,7 @@ use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use serde::{Deserialize, Serialize};
 use vmux_ecs::cli::{CliInvocation, CliOutcome};
-use vmux_ecs::{CreatedAt, OperationBundle, OperationState};
+use vmux_ecs::{Active, Busy, CreatedAt, OperationBundle, OperationState};
 
 use crate::Result;
 use crate::environment::{Environment, ProcessEnvironment};
@@ -259,9 +259,6 @@ pub(super) struct Attempt(pub(super) u64);
 #[derive(Component)]
 pub(super) struct HandedOff(pub(super) u8);
 
-#[derive(Component)]
-pub(super) struct ActiveStep;
-
 #[derive(Bundle)]
 pub(super) struct ActiveStepBundle<S: Component> {
     parent: ChildOf,
@@ -269,7 +266,7 @@ pub(super) struct ActiveStepBundle<S: Component> {
     created: CreatedAt,
     state: OperationState,
     attempt: Attempt,
-    marker: ActiveStep,
+    marker: Active,
     step: S,
 }
 
@@ -281,14 +278,11 @@ impl<S: Component> From<(Entity, S)> for ActiveStepBundle<S> {
             created: CreatedAt::now(),
             state: OperationState::Running,
             attempt: Attempt(0),
-            marker: ActiveStep,
+            marker: Active,
             step,
         }
     }
 }
-
-#[derive(Component)]
-pub(super) struct ActiveRunning;
 
 #[derive(Component, Clone)]
 pub(super) struct InspectStep(pub(super) bool);
@@ -322,7 +316,7 @@ impl<T: Send + 'static> Running<T> {
         attempt: u64,
         lease: Option<Arc<Guard>>,
         work: impl FnOnce() -> Result<T> + Send + 'static,
-    ) -> (Self, ActiveRunning) {
+    ) -> (Self, Busy) {
         let wake = thread::current();
         let (sender, receiver) = mpsc::sync_channel(1);
         thread::spawn(move || {
@@ -339,7 +333,7 @@ impl<T: Send + 'static> Running<T> {
                 attempt,
                 receiver: Mutex::new(receiver),
             },
-            ActiveRunning,
+            Busy,
         )
     }
 }

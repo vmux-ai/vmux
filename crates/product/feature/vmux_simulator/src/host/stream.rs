@@ -638,7 +638,7 @@ mod tests {
         .unwrap();
         world
             .entity_mut(entity)
-            .insert(crate::host::ActiveSimulatorView);
+            .insert(vmux_ecs::Selected::<crate::SimulatorPlugin>::new());
         bevy_ecs::system::RunSystemOnce::run_system_once(
             &mut world,
             super::super::sync_stream_activity,

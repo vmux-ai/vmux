@@ -2,14 +2,17 @@ use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 use sha2::{Digest, Sha256};
-use vmux_path::{AtomicFile, BoundedFile};
+use vmux_path::{
+    AtomicFile, BoundedFile, DirectoryEntries, DirectoryTreeCreated, DirectoryTreeRemoved,
+    EntryRenamed, FileRemoved,
+};
 
 use crate::filesystem::FileStore;
 use crate::protocol::{
     BRIDGE_CHANNEL, BRIDGE_CONTEXT_ID, BRIDGE_MAX_FRAME_SIZE, BRIDGE_MAX_MESSAGE_SIZE,
     BRIDGE_PROTOCOL_VERSION, KEEPALIVE_CHANNEL,
 };
-use crate::storage::LocalFs;
+use crate::storage::DirectoryTreeCopy;
 use crate::{ExtensionManifest, snapshot};
 
 use super::shim::ExtensionShim;
@@ -101,20 +104,29 @@ impl PreparedRuntime {
         let infra = PrepareRuntimeError::Infrastructure;
         let runtime_hash = Self::runtime_hash(&source_hash, &worker_source).map_err(infra)?;
         let runtime_root = FileStore::runtime_dir(runtime_store_root, profile, &entry.id);
-        LocalFs::create_dir_all(&runtime_root).map_err(infra)?;
+        DirectoryTreeCreated::try_from(runtime_root.as_path())
+            .map_err(|error| infra(error.to_string()))?;
         let temp_dir = runtime_root.join(format!("current-{runtime_hash}.tmp"));
         let final_dir = runtime_root.join("current");
         if temp_dir.exists() {
-            LocalFs::remove_dir_all(&temp_dir).map_err(infra)?;
+            DirectoryTreeRemoved::try_from(temp_dir.as_path())
+                .map_err(|error| infra(error.to_string()))?;
         }
-        LocalFs::copy_tree(&source, &temp_dir, "extension source").map_err(infra)?;
+        <()>::try_from(DirectoryTreeCopy {
+            source: &source,
+            destination: &temp_dir,
+            kind: "extension source",
+        })
+        .map_err(infra)?;
         StagedRuntimeDir(temp_dir.clone())
             .prepare_files(entry, &worker_source)
             .map_err(infra)?;
         if final_dir.exists() {
-            LocalFs::remove_dir_all(&final_dir).map_err(infra)?;
+            DirectoryTreeRemoved::try_from(final_dir.as_path())
+                .map_err(|error| infra(error.to_string()))?;
         }
-        LocalFs::rename(&temp_dir, &final_dir).map_err(infra)?;
+        EntryRenamed::try_from((temp_dir.as_path(), final_dir.as_path()))
+            .map_err(|error| infra(error.to_string()))?;
         <()>::try_from(RuntimeSiblingCleanup {
             root: runtime_root,
             keep: final_dir.clone(),
@@ -263,16 +275,20 @@ impl TryFrom<RuntimeSiblingCleanup> for () {
     type Error = String;
 
     fn try_from(cleanup: RuntimeSiblingCleanup) -> Result<Self, Self::Error> {
-        for entry in LocalFs::read_dir(&cleanup.root)? {
+        for entry in DirectoryEntries::try_from(cleanup.root.as_path())
+            .map_err(|error| error.to_string())?
+            .0
+        {
             let entry = entry.map_err(|error| error.to_string())?;
             let path = entry.path();
             if path == cleanup.keep {
                 continue;
             }
             if path.is_dir() {
-                LocalFs::remove_dir_all(&path)?;
+                DirectoryTreeRemoved::try_from(path.as_path())
+                    .map_err(|error| error.to_string())?;
             } else {
-                LocalFs::remove_file(&path)?;
+                FileRemoved::try_from(path.as_path()).map_err(|error| error.to_string())?;
             }
         }
         Ok(())

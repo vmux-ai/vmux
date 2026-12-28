@@ -4,6 +4,7 @@ use std::marker::PhantomData;
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
+use vmux_ecs::Selected;
 
 #[vmux_ecs::phantom_default]
 pub struct NavigationPlugin<R>(PhantomData<fn() -> R>);
@@ -60,9 +61,6 @@ pub struct NavTab {
     pub id: String,
     pub order: u32,
 }
-
-#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct SelectedTab;
 
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct PresentedModal;
@@ -135,7 +133,7 @@ pub struct DismissModal(pub Option<Entity>);
 fn declare_tabs<R: Clone + Send + Sync + 'static>(
     mut requests: MessageReader<DeclareTab<R>>,
     hosts: Query<Entity, With<NavigationSnapshot<R>>>,
-    existing: Query<(&ChildOf, &NavTab, Option<&SelectedTab>)>,
+    existing: Query<(&ChildOf, &NavTab, Option<&Selected<NavTab>>)>,
     mut commands: Commands,
 ) {
     let mut selected_hosts: HashSet<Entity> = existing
@@ -161,7 +159,9 @@ fn declare_tabs<R: Clone + Send + Sync + 'static>(
             order: request.order,
         };
         let tab_entity = if selected_hosts.insert(host) {
-            commands.spawn((ChildOf(host), tab, SelectedTab)).id()
+            commands
+                .spawn((ChildOf(host), tab, Selected::<NavTab>::new()))
+                .id()
         } else {
             commands.spawn((ChildOf(host), tab)).id()
         };
@@ -176,7 +176,7 @@ fn declare_tabs<R: Clone + Send + Sync + 'static>(
 fn select_tab<R: Send + Sync + 'static>(
     mut requests: MessageReader<SelectTab>,
     hosts: Query<Entity, With<NavigationSnapshot<R>>>,
-    tabs: Query<(Entity, &ChildOf, &NavTab, Option<&SelectedTab>)>,
+    tabs: Query<(Entity, &ChildOf, &NavTab, Option<&Selected<NavTab>>)>,
     mut commands: Commands,
 ) {
     let mut targets = HashMap::<Entity, Entity>::new();
@@ -200,9 +200,9 @@ fn select_tab<R: Send + Sync + 'static>(
                 continue;
             }
             if entity == target && selected.is_none() {
-                commands.entity(entity).insert(SelectedTab);
+                commands.entity(entity).insert(Selected::<NavTab>::new());
             } else if entity != target && selected.is_some() {
-                commands.entity(entity).remove::<SelectedTab>();
+                commands.entity(entity).remove::<Selected<NavTab>>();
             }
         }
     }
@@ -211,7 +211,7 @@ fn select_tab<R: Send + Sync + 'static>(
 fn push_route<R: Clone + Send + Sync + 'static>(
     mut requests: MessageReader<PushRoute<R>>,
     hosts: Query<Entity, With<NavigationSnapshot<R>>>,
-    selected_tabs: Query<(Entity, &ChildOf), (With<NavTab>, With<SelectedTab>)>,
+    selected_tabs: Query<(Entity, &ChildOf), (With<NavTab>, With<Selected<NavTab>>)>,
     screens: Query<(&ChildOf, &NavDepth), (With<Shows<R>>, Without<PresentedModal>)>,
     mut commands: Commands,
 ) {
@@ -260,7 +260,7 @@ fn push_route<R: Clone + Send + Sync + 'static>(
 fn go_back<R: Send + Sync + 'static>(
     mut requests: MessageReader<GoBack>,
     hosts: Query<Entity, With<NavigationSnapshot<R>>>,
-    selected_tabs: Query<(Entity, &ChildOf), (With<NavTab>, With<SelectedTab>)>,
+    selected_tabs: Query<(Entity, &ChildOf), (With<NavTab>, With<Selected<NavTab>>)>,
     screens: Query<(Entity, &ChildOf, &NavDepth), (With<Shows<R>>, Without<PresentedModal>)>,
     mut commands: Commands,
 ) {
@@ -297,7 +297,7 @@ fn go_back<R: Send + Sync + 'static>(
 fn pop_to_root<R: Send + Sync + 'static>(
     mut requests: MessageReader<PopToRoot>,
     hosts: Query<Entity, With<NavigationSnapshot<R>>>,
-    selected_tabs: Query<(Entity, &ChildOf), (With<NavTab>, With<SelectedTab>)>,
+    selected_tabs: Query<(Entity, &ChildOf), (With<NavTab>, With<Selected<NavTab>>)>,
     screens: Query<(Entity, &ChildOf, &NavDepth), (With<Shows<R>>, Without<PresentedModal>)>,
     mut commands: Commands,
 ) {
@@ -402,7 +402,7 @@ fn dismiss_modal<R: Send + Sync + 'static>(
 
 fn project_snapshot<R: Clone + PartialEq + Send + Sync + 'static>(
     mut hosts: Query<(Entity, &mut NavigationSnapshot<R>)>,
-    selected_tabs: Query<(Entity, &ChildOf, &NavTab), With<SelectedTab>>,
+    selected_tabs: Query<(Entity, &ChildOf, &NavTab), With<Selected<NavTab>>>,
     screens: Query<(&ChildOf, &NavDepth, &Shows<R>), Without<PresentedModal>>,
     modals: Query<(&ChildOf, &NavDepth, &Shows<R>, &Presentation), With<PresentedModal>>,
 ) {

@@ -1,14 +1,14 @@
 use super::super::{
-    ActiveSimulatorView, HardwareButtonRequest, SimulatorClipboardRequest, SimulatorFocusSet,
-    SoftwareKeyboardRequest,
+    HardwareButtonRequest, SimulatorClipboardRequest, SimulatorFocusSet, SoftwareKeyboardRequest,
 };
+use crate::SimulatorPlugin;
 use crate::event::{HardwareButton, SimulatorClipboardOperation};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_input::keyboard::KeyCode;
 use vmux_api::input::KeyModifiers;
 use vmux_ecs::input::{ConsumesNativeKey, NativeKey, NativeKeyInput, PassesNativeKey};
-use vmux_ecs::{Active, DomainSet, PipelinePlugin};
+use vmux_ecs::{Active, DomainSet, PipelinePlugin, Selected};
 
 pub(super) struct SimulatorNativeKeyPlugin;
 
@@ -135,7 +135,7 @@ fn spawn_native_key_bindings(mut commands: Commands) {
 }
 
 fn sync_native_key_bindings(
-    simulator: Query<(), With<ActiveSimulatorView>>,
+    simulator: Query<(), With<Selected<SimulatorPlugin>>>,
     bindings: Populated<(Entity, Has<Active>), With<SimulatorNativeKey>>,
     mut commands: Commands,
 ) {
@@ -206,7 +206,7 @@ mod tests {
                 .add_message::<SimulatorClipboardRequest>()
                 .add_message::<SoftwareKeyboardRequest>()
                 .add_plugins(SimulatorNativeKeyPlugin);
-            app.world_mut().spawn(ActiveSimulatorView);
+            app.world_mut().spawn(Selected::<SimulatorPlugin>::new());
             app.update();
             Self { app }
         }

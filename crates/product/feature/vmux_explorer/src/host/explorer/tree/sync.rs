@@ -6,15 +6,14 @@ use bevy_ecs::prelude::*;
 use bevy_tasks::IoTaskPool;
 use vmux_cef::prelude::Browsers;
 use vmux_ecs::event::*;
-use vmux_ecs::{JobWake, TaskPoll, UiPageReady};
+use vmux_ecs::{Dirty, JobWake, TaskPoll, UiPageReady};
 
 use super::{ExplorerDirLoadTask, ExplorerTreeActions, PendingExplorerDirLoad, TreeDirtyReady};
 use crate::host::explorer::panel::StackExplorerVisibility;
 use crate::host::explorer::{
     EXPLORER_TREE_IDLE_CAPACITY, EXPLORER_TREE_WARM_AHEAD, ExplorerDirectoryEntries,
     ExplorerDirectoryLoading, ExplorerFocusState, ExplorerPanelDefaults, ExplorerTree,
-    ExplorerTreeChanged, ExplorerTreeDirty, ExplorerTreeUsers, TreeDirectory,
-    TreeDirectoryExpanded, UsesExplorerTree,
+    ExplorerTreeChanged, ExplorerTreeUsers, TreeDirectory, TreeDirectoryExpanded, UsesExplorerTree,
 };
 use crate::storage::ExplorerStorage;
 
@@ -46,7 +45,7 @@ fn reset_sent(
 ) {
     let entity = trigger.event().page;
     if views.contains(entity) {
-        commands.entity(entity).insert(ExplorerTreeDirty);
+        commands.entity(entity).insert(Dirty::<ExplorerTree>::new());
     }
 }
 
@@ -117,7 +116,7 @@ fn init_state(
         actions
             .commands
             .entity(entity)
-            .insert((UsesExplorerTree(tree_entity), ExplorerTreeDirty));
+            .insert((UsesExplorerTree(tree_entity), Dirty::<ExplorerTree>::new()));
     }
 }
 
@@ -402,6 +401,6 @@ fn emit(
         actions
             .commands
             .entity(entity)
-            .remove::<ExplorerTreeDirty>();
+            .remove::<Dirty<ExplorerTree>>();
     }
 }

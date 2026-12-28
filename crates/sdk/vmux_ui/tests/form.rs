@@ -1,9 +1,10 @@
 use bevy_app::App;
 use bevy_ecs::prelude::*;
+use vmux_ecs::Dirty;
 use vmux_ui::widgets::{
-    FormBlurFieldRequest, FormChangeFieldRequest, FormCompleteSubmitRequest, FormFieldDirty,
-    FormFieldEntry, FormFieldTouched, FormKey, FormPlugin, FormRegisterFieldRequest,
-    FormResetRequest, FormSetErrorRequest, FormState, FormStatus, FormSubmitRequest, FormSubmitted,
+    FormBlurFieldRequest, FormChangeFieldRequest, FormCompleteSubmitRequest, FormFieldEntry,
+    FormFieldTouched, FormKey, FormPlugin, FormRegisterFieldRequest, FormResetRequest,
+    FormSetErrorRequest, FormState, FormStatus, FormSubmitRequest, FormSubmitted,
     FormValidateRequest,
 };
 
@@ -57,7 +58,7 @@ fn form_plugin_tracks_dirty_touched_validation_submit_and_reset() {
     app.update();
     let (field, is_dirty) = app
         .world_mut()
-        .query::<(&FormFieldEntry, Has<FormFieldDirty>)>()
+        .query::<(&FormFieldEntry, Has<Dirty<FormFieldEntry>>)>()
         .single(app.world())
         .unwrap();
     assert!(is_dirty);
@@ -118,7 +119,11 @@ fn form_plugin_tracks_dirty_touched_validation_submit_and_reset() {
     app.update();
     let (reset_field, dirty_after, touched_after) = app
         .world_mut()
-        .query::<(&FormFieldEntry, Has<FormFieldDirty>, Has<FormFieldTouched>)>()
+        .query::<(
+            &FormFieldEntry,
+            Has<Dirty<FormFieldEntry>>,
+            Has<FormFieldTouched>,
+        )>()
         .single(app.world())
         .unwrap();
     assert_eq!(reset_field.value, "");

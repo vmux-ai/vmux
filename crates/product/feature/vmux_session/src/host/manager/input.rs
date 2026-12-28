@@ -4,13 +4,13 @@ use bevy_app::{App, Plugin};
 use bevy_ecs::prelude::*;
 use bevy_ecs::query::QueryData;
 use bevy_ecs::system::SystemParam;
-use vmux_ecs::{FilterQuery, Order};
+use vmux_ecs::{FilterQuery, Order, Selected};
 
 use super::super::catalog::SessionManagerView;
 use super::projection::Membership;
 use super::{
-    AgentFilter, ArchivedFilter, CurrentFilter, Filter, ManagerDisplayMode, ManagerFilterOps,
-    Project, ProjectFilter, Selected, StageFilter,
+    AgentFilter, Filter, ManagerDisplayMode, ManagerFilterOps, Project, ProjectFilter, StageFilter,
+    StatusFilter,
 };
 use crate::SessionSummary;
 use crate::event::{
@@ -103,10 +103,10 @@ fn add_filter(event: On<vmux_ecs::UiEvent<ManagerFilterAdded>>, mut filters: Fil
         .spawn((Filter, ChildOf(event.page), Order(order)));
     match &event.payload.filter {
         SessionFilter::Current => {
-            filter.insert(CurrentFilter);
+            filter.insert(StatusFilter::Current);
         }
         SessionFilter::Archived => {
-            filter.insert(ArchivedFilter);
+            filter.insert(StatusFilter::Archived);
         }
         SessionFilter::Stage(stage) => {
             filter.insert(StageFilter(crate::StageId(stage.clone())));
@@ -149,9 +149,12 @@ fn category(
         filters.commands.entity(entity).despawn();
     }
     if event.payload.archived {
-        filters
-            .commands
-            .spawn((Filter, ChildOf(event.page), Order(0), ArchivedFilter));
+        filters.commands.spawn((
+            Filter,
+            ChildOf(event.page),
+            Order(0),
+            StatusFilter::Archived,
+        ));
     } else if let Some(stage) = &event.payload.stage {
         filters.commands.spawn((
             Filter,
@@ -188,9 +191,11 @@ fn select(
             continue;
         }
         if event.payload.selected {
-            commands.entity(entity).insert(Selected);
+            commands
+                .entity(entity)
+                .insert(Selected::<Membership>::new());
         } else {
-            commands.entity(entity).remove::<Selected>();
+            commands.entity(entity).remove::<Selected<Membership>>();
         }
     }
     commands.trigger(Project { entity: event.page });
@@ -198,12 +203,12 @@ fn select(
 
 fn clear(
     event: On<vmux_ecs::UiEvent<ManagerSelectionCleared>>,
-    members: Query<(Entity, &ChildOf), (With<Membership>, With<Selected>)>,
+    members: Query<(Entity, &ChildOf), (With<Membership>, With<Selected<Membership>>)>,
     mut commands: Commands,
 ) {
     for (entity, parent) in &members {
         if parent.parent() == event.page {
-            commands.entity(entity).remove::<Selected>();
+            commands.entity(entity).remove::<Selected<Membership>>();
         }
     }
     commands.trigger(Project { entity: event.page });
@@ -258,8 +263,7 @@ pub(super) struct FilterRecord {
     pub(super) entity: Entity,
     pub(super) parent: &'static ChildOf,
     pub(super) order: &'static Order,
-    pub(super) current: Has<CurrentFilter>,
-    pub(super) archived: Has<ArchivedFilter>,
+    pub(super) status: Option<&'static StatusFilter>,
     pub(super) stage: Option<&'static StageFilter>,
     pub(super) agent: Option<&'static AgentFilter>,
     pub(super) project: Option<&'static ProjectFilter>,
@@ -282,7 +286,7 @@ impl FilterStore<'_, '_> {
             }
             let same = match requested {
                 SessionFilter::Current | SessionFilter::Archived | SessionFilter::Stage(_) => {
-                    record.current || record.archived || record.stage.is_some()
+                    record.status.is_some() || record.stage.is_some()
                 }
                 SessionFilter::Agent(_) => record.agent.is_some(),
                 SessionFilter::Project(_) => record.project.is_some(),

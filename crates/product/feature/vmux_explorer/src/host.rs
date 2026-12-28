@@ -50,7 +50,7 @@ mod tests {
         let mut world = World::new();
 
         assert_sparse_set::<super::explorer::ExplorerPanelSent>(&mut world);
-        assert_sparse_set::<super::explorer::ExplorerTreeDirty>(&mut world);
+        assert_sparse_set::<vmux_ecs::Dirty<super::explorer::ExplorerTree>>(&mut world);
         assert_sparse_set::<vmux_ecs::event::ExplorerDirectoryExpanded>(&mut world);
         assert_sparse_set::<super::explorer::ExplorerDirectoryLoading>(&mut world);
     }

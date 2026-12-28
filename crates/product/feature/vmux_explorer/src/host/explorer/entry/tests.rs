@@ -8,10 +8,10 @@ use vmux_contract::knowledge::{
     VaultRenamePrepared,
 };
 use vmux_ecs::event::{ExplorerDocument, ExplorerFileRenamed};
-use vmux_ecs::{OperationBundle, OperationRetained, OperationState, OperationTarget, Order};
+use vmux_ecs::{Dirty, OperationBundle, OperationRetained, OperationState, OperationTarget, Order};
 
 use super::*;
-use crate::host::explorer::{ExplorerTree, ExplorerTreeDirty, UsesExplorerTree};
+use crate::host::explorer::{ExplorerTree, UsesExplorerTree};
 
 #[derive(Resource, Default)]
 struct MockVaultRenames {
@@ -397,14 +397,20 @@ fn native_move_paths_reconcile_even_when_link_rewriting_reports_failure() {
         fixture.app.world().get::<OperationState>(operation),
         Some(&OperationState::Failed)
     );
-    assert!(fixture.app.world().get::<ExplorerTreeDirty>(view).is_some());
+    assert!(
+        fixture
+            .app
+            .world()
+            .get::<Dirty<ExplorerTree>>(view)
+            .is_some()
+    );
 }
 
 #[test]
 fn entry_transient_markers_use_sparse_set_storage() {
     let mut world = World::new();
     for id in [
-        world.register_component::<vmux_ecs::Dirty<PromptTarget>>(),
+        world.register_component::<Dirty<PromptTarget>>(),
         world.register_component::<VaultRenameActive>(),
         world.register_component::<VaultRenameReady>(),
         world.register_component::<CapturePending>(),

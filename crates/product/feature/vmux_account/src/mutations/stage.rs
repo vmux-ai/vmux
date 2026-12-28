@@ -4,7 +4,7 @@ use bevy_ecs::query::QueryData;
 use uuid::Uuid;
 use vmux_contract::ProfileId;
 use vmux_ecs::record::CaptureSpec;
-use vmux_ecs::{Operation, Order, Ready, Revision, Uuid as Id};
+use vmux_ecs::{Operation, Order, Ready, Revision, Selected, Uuid as Id};
 
 use super::{
     Accepted, AwaitReload, Creation, ExpectedBinding, MutationCompleted, Prepared, Proposal,
@@ -35,9 +35,6 @@ impl bevy_app::Plugin for StagePlugin {
     }
 }
 
-#[derive(Component)]
-struct Selected;
-
 #[derive(QueryData)]
 struct PendingData {
     entity: Entity,
@@ -56,7 +53,7 @@ struct PendingData {
     checkpoint: Option<&'static CheckpointChange>,
     #[cfg(feature = "profile-sync")]
     outbound: Has<crate::sync_runtime::Outbound>,
-    selected: Has<Selected>,
+    selected: Has<Selected<StagePlugin>>,
 }
 
 type PendingFilter = (
@@ -161,7 +158,7 @@ fn validate_name(
 
 fn select(
     pending: Populated<PendingData, PendingFilter>,
-    reserved: Query<&ChildOf, With<Selected>>,
+    reserved: Query<&ChildOf, With<Selected<StagePlugin>>>,
     catalog: Catalog,
     available: Query<(), AvailableRootFilter>,
     mut replies: MessageWriter<MutationCompleted>,
@@ -222,12 +219,14 @@ fn select(
             commands.entity(operation).despawn();
             continue;
         }
-        commands.entity(operation).insert(Selected);
+        commands
+            .entity(operation)
+            .insert(Selected::<StagePlugin>::new());
     }
 }
 
 fn prepare_binding(
-    pending: Populated<PendingData, (PendingFilter, With<Selected>)>,
+    pending: Populated<PendingData, (PendingFilter, With<Selected<StagePlugin>>)>,
     catalog: Catalog,
     available: Query<(), AvailableRootFilter>,
     revisions: Query<&Revision, With<Account>>,
@@ -241,7 +240,7 @@ fn prepare_binding(
         let root = input.parent.parent();
         let operation = input.entity;
         if !available.contains(root) {
-            commands.entity(operation).remove::<Selected>();
+            commands.entity(operation).remove::<Selected<StagePlugin>>();
             continue;
         }
         let Some((account, scope)) = catalog.account(root) else {
@@ -263,20 +262,23 @@ fn prepare_binding(
             continue;
         };
         commands.entity(root).insert(Writing);
-        commands.entity(operation).remove::<Selected>().insert((
-            Prepared,
-            Target(scope),
-            Revision(revision),
-            CaptureSpec {
-                scope_id: scope,
-                entities: catalog.entities(root),
-            },
-        ));
+        commands
+            .entity(operation)
+            .remove::<Selected<StagePlugin>>()
+            .insert((
+                Prepared,
+                Target(scope),
+                Revision(revision),
+                CaptureSpec {
+                    scope_id: scope,
+                    entities: catalog.entities(root),
+                },
+            ));
     }
 }
 
 fn prepare(
-    pending: Populated<PendingData, (PendingFilter, With<Selected>)>,
+    pending: Populated<PendingData, (PendingFilter, With<Selected<StagePlugin>>)>,
     catalog: Catalog,
     available: Query<(), AvailableRootFilter>,
     mut replies: MessageWriter<MutationCompleted>,
@@ -297,11 +299,11 @@ fn prepare(
             continue;
         }
         if !available.contains(root) {
-            commands.entity(operation).remove::<Selected>();
+            commands.entity(operation).remove::<Selected<StagePlugin>>();
             continue;
         }
         let Some((account, scope)) = catalog.account(root) else {
-            commands.entity(operation).remove::<Selected>();
+            commands.entity(operation).remove::<Selected<StagePlugin>>();
             continue;
         };
         let id = input.id;
@@ -357,15 +359,18 @@ fn prepare(
             entities.push(proposal);
         }
         commands.entity(root).insert(Writing);
-        commands.entity(operation).remove::<Selected>().insert((
-            Prepared,
-            Target(target_id),
-            ProfileId(directory),
-            Revision(revision),
-            CaptureSpec {
-                scope_id: scope,
-                entities,
-            },
-        ));
+        commands
+            .entity(operation)
+            .remove::<Selected<StagePlugin>>()
+            .insert((
+                Prepared,
+                Target(target_id),
+                ProfileId(directory),
+                Revision(revision),
+                CaptureSpec {
+                    scope_id: scope,
+                    entities,
+                },
+            ));
     }
 }
