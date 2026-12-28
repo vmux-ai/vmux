@@ -1,13 +1,15 @@
+use std::any::TypeId;
 use std::time::Instant;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 use vmux_ecs::Revision;
-use vmux_vm::Settings;
+use vmux_ecs::time::{Clock, Deadline};
+use vmux_vm::{Settings, SettingsPaths};
 
 use crate::control::{Changed, Configured, Finished, LogText, Started, StatusRead, Stopped};
 
+use super::lifecycle::InspectPollDeadline;
 use super::{
     ConfigurationRevision, EngineView, InspectTask, LastError, Logs, NextInspection, Observed,
     PageView,
@@ -17,182 +19,166 @@ pub(super) struct HostCompletionPlugin;
 
 impl Plugin for HostCompletionPlugin {
     fn build(&self, app: &mut App) {
-        app.add_observer(started)
+        app.add_observer(acknowledge::<Started>)
+            .add_observer(started)
+            .add_observer(acknowledge::<Stopped>)
             .add_observer(stopped)
+            .add_observer(acknowledge::<StatusRead>)
             .add_observer(inspected)
+            .add_observer(acknowledge::<LogText>)
             .add_observer(logged)
+            .add_observer(acknowledge::<Configured>)
             .add_observer(configured)
+            .add_observer(acknowledge::<Changed>)
             .add_observer(changed);
     }
 }
 
-#[derive(SystemParam)]
-struct Completion<'w, 's> {
-    engines: Query<
-        'w,
-        's,
-        (
-            &'static mut Observed,
-            &'static mut Logs,
-            &'static mut LastError,
-            &'static mut Settings,
-            &'static mut ConfigurationRevision,
-            &'static mut Revision,
-        ),
-        With<EngineView>,
-    >,
-    pages: Query<
-        'w,
-        's,
-        (&'static mut Revision, &'static mut LastError),
-        (With<PageView>, Without<EngineView>),
-    >,
-    clock: Option<Res<'w, vmux_ecs::time::Clock>>,
-    commands: Commands<'w, 's>,
-}
-
-impl Completion<'_, '_> {
-    fn clear_error(error: &mut LastError) {
-        error.message.clear();
-        error.completion = None;
+fn acknowledge<R: Send + Sync + 'static>(
+    trigger: On<Finished<R>>,
+    mut engines: Query<(&mut LastError, &mut Revision), With<EngineView>>,
+    mut pages: Query<(&mut Revision, &mut LastError), (With<PageView>, Without<EngineView>)>,
+    clock: Option<Res<Clock>>,
+    mut commands: Commands,
+) {
+    let event = trigger.event();
+    let Ok((mut error, mut revision)) = engines.get_mut(event.entity) else {
+        return;
+    };
+    if event.mutates {
+        *revision = revision.saturating_next();
     }
-
-    fn fail_error<R: 'static>(error: &mut LastError, message: &str) {
-        error.message = message.into();
-        error.completion = Some(std::any::TypeId::of::<R>());
+    if let Err(value) = &event.result {
+        error.message = value.clone();
+        error.completion = Some(TypeId::of::<R>());
     }
-
-    fn resolve_error<R: 'static>(error: &mut LastError) {
-        if error.completion == Some(std::any::TypeId::of::<R>()) {
-            Self::clear_error(error);
-        }
-    }
-
-    fn acknowledge<R: Send + Sync + 'static>(&mut self, event: &Finished<R>) -> bool {
-        let Ok((_, _, mut error, _, _, mut revision)) = self.engines.get_mut(event.entity) else {
-            return false;
-        };
+    if let Ok((mut completed, mut page_error)) = pages.get_mut(event.requester) {
         if event.mutates {
-            *revision = revision.saturating_next();
+            completed.0 = completed.0.wrapping_add(1);
         }
-        if let Err(value) = &event.result {
-            Self::fail_error::<R>(&mut error, value);
-        }
-        if let Ok((mut completed, mut page_error)) = self.pages.get_mut(event.requester) {
-            if event.mutates {
-                completed.0 = completed.0.wrapping_add(1);
+        match &event.result {
+            Ok(_) => {
+                page_error.message.clear();
+                page_error.completion = None;
             }
-            match &event.result {
-                Ok(_) => Self::clear_error(&mut page_error),
-                Err(error) => Self::fail_error::<R>(&mut page_error, error),
+            Err(message) => {
+                page_error.message = message.clone();
+                page_error.completion = Some(TypeId::of::<R>());
             }
         }
-        let now = self
-            .clock
-            .as_deref()
-            .map_or_else(Instant::now, |clock| clock.now());
-        self.commands
-            .entity(event.entity)
-            .remove::<(
-                InspectTask,
-                vmux_ecs::time::Deadline<super::lifecycle::InspectPollDeadline>,
-            )>()
-            .insert(NextInspection(now));
-        true
     }
+    let now = clock
+        .as_deref()
+        .map_or_else(Instant::now, |clock| clock.now());
+    commands
+        .entity(event.entity)
+        .remove::<(InspectTask, Deadline<InspectPollDeadline>)>()
+        .insert(NextInspection(now));
 }
 
-fn started(trigger: On<Finished<Started>>, mut completion: Completion) {
+fn started(
+    trigger: On<Finished<Started>>,
+    mut engines: Query<(&mut Observed, &mut LastError), With<EngineView>>,
+) {
     let event = trigger.event();
-    if !completion.acknowledge(event) {
-        return;
-    }
     let Ok(value) = &event.result else {
         return;
     };
-    let Ok((mut observed, _, mut error, _, _, _)) = completion.engines.get_mut(event.entity) else {
+    let Ok((mut observed, mut error)) = engines.get_mut(event.entity) else {
         return;
     };
     observed.0 = value.0.clone();
-    Completion::clear_error(&mut error);
+    error.message.clear();
+    error.completion = None;
 }
 
-fn stopped(trigger: On<Finished<Stopped>>, mut completion: Completion) {
+fn stopped(
+    trigger: On<Finished<Stopped>>,
+    mut engines: Query<(&mut Observed, &mut LastError), With<EngineView>>,
+) {
     let event = trigger.event();
-    if !completion.acknowledge(event) {
-        return;
-    }
     let Ok(value) = &event.result else {
         return;
     };
-    let Ok((mut observed, _, mut error, _, _, _)) = completion.engines.get_mut(event.entity) else {
+    let Ok((mut observed, mut error)) = engines.get_mut(event.entity) else {
         return;
     };
     observed.0 = value.0.clone();
-    Completion::clear_error(&mut error);
+    error.message.clear();
+    error.completion = None;
 }
 
-fn inspected(trigger: On<Finished<StatusRead>>, mut completion: Completion) {
+fn inspected(
+    trigger: On<Finished<StatusRead>>,
+    mut engines: Query<(&mut Observed, &mut LastError), With<EngineView>>,
+) {
     let event = trigger.event();
-    if !completion.acknowledge(event) {
-        return;
-    }
     let Ok(value) = &event.result else {
         return;
     };
-    let Ok((mut observed, _, mut error, _, _, _)) = completion.engines.get_mut(event.entity) else {
+    let Ok((mut observed, mut error)) = engines.get_mut(event.entity) else {
         return;
     };
     observed.0 = value.0.clone();
-    Completion::clear_error(&mut error);
+    error.message.clear();
+    error.completion = None;
 }
 
-fn logged(trigger: On<Finished<LogText>>, mut completion: Completion) {
+fn logged(
+    trigger: On<Finished<LogText>>,
+    mut engines: Query<(&mut Logs, &mut LastError), With<EngineView>>,
+) {
     let event = trigger.event();
-    if !completion.acknowledge(event) {
-        return;
-    }
     let Ok(value) = &event.result else {
         return;
     };
-    let Ok((_, mut logs, mut error, _, _, _)) = completion.engines.get_mut(event.entity) else {
+    let Ok((mut logs, mut error)) = engines.get_mut(event.entity) else {
         return;
     };
     logs.0 = value.0.clone();
-    Completion::resolve_error::<LogText>(&mut error);
+    if error.completion == Some(TypeId::of::<LogText>()) {
+        error.message.clear();
+        error.completion = None;
+    }
 }
 
-fn configured(trigger: On<Finished<Configured>>, mut completion: Completion) {
+fn configured(
+    trigger: On<Finished<Configured>>,
+    mut engines: Query<
+        (
+            &mut Observed,
+            &mut LastError,
+            &mut Settings,
+            &mut ConfigurationRevision,
+        ),
+        With<EngineView>,
+    >,
+) {
     let event = trigger.event();
-    if !completion.acknowledge(event) {
-        return;
-    }
     let Ok(value) = &event.result else {
         return;
     };
-    let Ok((mut observed, _, mut error, mut settings, mut revision, _)) =
-        completion.engines.get_mut(event.entity)
+    let Ok((mut observed, mut error, mut settings, mut revision)) = engines.get_mut(event.entity)
     else {
         return;
     };
     *settings = value.0.clone();
     revision.0 += 1;
-    let paths = vmux_vm::SettingsPaths::from(&*settings);
+    let paths = SettingsPaths::from(&*settings);
     observed.0.socket = paths.socket;
     observed.0.log = paths.log;
-    Completion::clear_error(&mut error);
+    error.message.clear();
+    error.completion = None;
 }
 
-fn changed(trigger: On<Finished<Changed>>, mut completion: Completion) {
+fn changed(trigger: On<Finished<Changed>>, mut engines: Query<&mut LastError, With<EngineView>>) {
     let event = trigger.event();
-    if !completion.acknowledge(event) {
-        return;
-    }
     let Ok(_) = &event.result else {
         return;
     };
-    let Ok((_, _, mut error, _, _, _)) = completion.engines.get_mut(event.entity) else {
+    let Ok(mut error) = engines.get_mut(event.entity) else {
         return;
     };
-    Completion::clear_error(&mut error);
+    error.message.clear();
+    error.completion = None;
 }

@@ -10,6 +10,7 @@ use vmux_feature::command::Keymap;
 
 mod gestures;
 mod route;
+mod route_keymap;
 #[cfg(test)]
 mod tests;
 

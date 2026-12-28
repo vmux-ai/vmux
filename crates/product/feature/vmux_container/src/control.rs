@@ -1,11 +1,11 @@
 use std::io;
+use std::marker::PhantomData;
 use std::path::{Path, PathBuf};
-use std::task::Waker;
 
 use bevy_app::{App, AppExit, Last, Plugin, Update};
 use bevy_ecs::name::Name;
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
+use bevy_ecs::system::Command;
 use bevy_tasks::{IoTaskPool, Task, TaskPoolBuilder};
 use vmux_ecs::{
     JobWake, OperationBundle, OperationCompleted, OperationState, OperationTarget, TaskPoll,
@@ -204,7 +204,7 @@ pub(crate) struct Busy {
 }
 
 #[derive(Component, Clone, Copy)]
-struct Mutation {
+pub(super) struct Mutation {
     starting: bool,
     stopping: bool,
 }
@@ -215,103 +215,119 @@ struct ControlTask<R: Send + Sync + 'static>(Task<io::Result<R>>);
 #[derive(Component)]
 struct RequestOwner(Owner);
 
-#[derive(SystemParam)]
-struct Admission<'w, 's> {
-    busy: Query<'w, 's, &'static Busy>,
-    owners: Query<'w, 's, &'static RequestOwner>,
-    wake: Option<Res<'w, JobWake>>,
-    lifetime: Single<'w, 's, &'static Lifetime>,
-    commands: Commands<'w, 's>,
-}
+impl TryFrom<(&Start, &Path, &Owner)> for Started {
+    type Error = io::Error;
 
-impl Admission<'_, '_> {
-    pub(super) fn execute_start(
-        request: &Start,
-        helper: &Path,
-        owner: &Owner,
-    ) -> io::Result<Started> {
+    fn try_from((request, helper, owner): (&Start, &Path, &Owner)) -> io::Result<Self> {
         let client = EngineClient::new(request.target.settings.clone());
         let status = match request.ownership {
             Ownership::Independent => client.start(helper)?,
             Ownership::Application => client.start_owned(helper, owner)?,
         };
-        Ok(Started(status))
+        Ok(Self(status))
     }
+}
 
-    fn accept<R: Send + Sync + 'static>(
-        &mut self,
-        entity: Entity,
-        target: &Target,
-        name: &'static str,
-        mutation: Option<Mutation>,
-    ) -> Option<(Entity, PathBuf, Owner, Option<Waker>)> {
+pub(super) struct AdmitOperation<R, F> {
+    pub(super) entity: Entity,
+    pub(super) target: Target,
+    pub(super) name: &'static str,
+    pub(super) mutation: Option<Mutation>,
+    pub(super) work: F,
+    pub(super) result: PhantomData<R>,
+}
+
+impl<R, F> Command for AdmitOperation<R, F>
+where
+    R: Send + Sync + 'static,
+    F: FnOnce(PathBuf, Owner) -> io::Result<R> + Send + 'static,
+{
+    type Out = ();
+
+    fn apply(self, world: &mut World) {
+        let Self {
+            entity,
+            target,
+            name,
+            mutation,
+            work,
+            ..
+        } = self;
         if let Some(mutation) = mutation
-            && let Ok(busy) = self.busy.get(entity)
+            && let Some(busy) = world.get::<Busy>(entity)
         {
             if mutation.stopping && busy.starting {
-                if let Ok(owner) = self.owners.get(busy.operation) {
+                let active_operation = busy.operation;
+                if let Some(owner) = world.get::<RequestOwner>(active_operation) {
                     owner.0.cancel();
                 }
             } else {
-                self.commands.trigger(Finished::<R> {
+                world.trigger(Finished::<R> {
                     entity: target.reply,
                     result: Err("An engine operation is already running".into()),
                     mutates: true,
                     requester: target.requester,
                 });
-                return None;
+                return;
             }
         }
         let helper = match std::env::current_exe() {
             Ok(path) => path.with_file_name("vmux_vm"),
             Err(error) => {
-                self.commands.trigger(Finished::<R> {
+                world.trigger(Finished::<R> {
                     entity: target.reply,
                     result: Err(error.to_string()),
                     mutates: mutation.is_some(),
                     requester: target.requester,
                 });
-                return None;
+                return;
             }
         };
         let operation = match OperationBundle::try_new(name) {
             Ok(operation) => operation,
             Err(error) => {
-                self.commands.trigger(Finished::<R> {
+                world.trigger(Finished::<R> {
                     entity: target.reply,
                     result: Err(error.to_string()),
                     mutates: mutation.is_some(),
                     requester: target.requester,
                 });
-                return None;
+                return;
             }
         };
-        let owner = self.lifetime.owner.operation();
-        let mut operation = self.commands.spawn((
+        let Ok(lifetime) = world.query::<&Lifetime>().single(world) else {
+            return;
+        };
+        let owner = lifetime.owner.operation();
+        let wake = world.get_resource::<JobWake>().map(|wake| wake.0.clone());
+        let task_owner = owner.clone();
+        let task = IoTaskPool::get().spawn(async move {
+            let result = work(helper, task_owner);
+            if let Some(wake) = wake {
+                wake.wake();
+            }
+            result
+        });
+        let mut spawned = world.spawn((
             Name::new(name),
             operation,
             OperationTarget::new(entity),
-            target.clone(),
-            RequestOwner(owner.clone()),
+            target,
+            RequestOwner(owner),
+            ControlTask(task),
         ));
-        operation.insert(OperationState::Running);
+        spawned.insert(OperationState::Running);
         if let Some(mutation) = mutation {
-            operation.insert(mutation);
+            spawned.insert(mutation);
         }
-        let operation = operation.id();
+        let operation_entity = spawned.id();
         if let Some(mutation) = mutation {
-            self.commands.entity(entity).insert(Busy {
+            world.entity_mut(entity).insert(Busy {
                 starting: mutation.starting,
                 stopping: mutation.stopping,
-                operation,
+                operation: operation_entity,
             });
         }
-        Some((
-            operation,
-            helper,
-            owner,
-            self.wake.as_deref().map(|wake: &JobWake| wake.0.clone()),
-        ))
     }
 }
 
@@ -454,7 +470,7 @@ mod tests {
         settings.cpus = 0;
         let owner = Owner::new(directory.join("profile"));
         owner.cancel();
-        let application = Admission::execute_start(
+        let application = Started::try_from((
             &Start {
                 entity: Entity::PLACEHOLDER,
                 target: Target {
@@ -466,12 +482,12 @@ mod tests {
             },
             Path::new("unused helper"),
             &owner,
-        );
+        ));
         let Err(application) = application else {
             panic!("cancelled application start was accepted");
         };
         assert_eq!(application.kind(), io::ErrorKind::Interrupted);
-        let independent = Admission::execute_start(
+        let independent = Started::try_from((
             &Start {
                 entity: Entity::PLACEHOLDER,
                 target: Target {
@@ -483,7 +499,7 @@ mod tests {
             },
             Path::new("unused helper"),
             &owner,
-        );
+        ));
         let Err(independent) = independent else {
             panic!("invalid resource configuration was accepted");
         };

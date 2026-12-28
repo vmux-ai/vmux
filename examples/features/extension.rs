@@ -3,7 +3,8 @@ use dioxus::prelude::*;
 use vmux_api::extension::{ExtPinRequest, ExtToggleRequest};
 use vmux_app::extension::snapshot::{ExtEntry, Index};
 use vmux_app::extension::{
-    Catalog, ExtensionPlugin, Pin, Root, Seed, Toggle, WriteCompleted, WriteTaskRequest,
+    CatalogSnapshot, ExtensionPlugin, Pin, Root, Scope, Seed, Toggle, WriteCompleted,
+    WriteTaskRequest,
 };
 use vmux_app::prelude::*;
 use vmux_sdk::{DefaultPlugins, DesktopConfig, DesktopPlugin};
@@ -125,16 +126,13 @@ fn seed_catalog(mut commands: Commands) {
 
 fn handle_toggle(
     trigger: On<UiEvent<ToggleExtensionEvent>>,
-    roots: Query<Entity, With<Root>>,
-    catalog: Catalog,
+    roots: Query<&Scope, With<Root>>,
     mut commands: Commands,
 ) {
-    let Some(root) = roots.iter().next() else {
+    let Some(scope) = roots.iter().next() else {
         return;
     };
-    let Some(ticket) = catalog.ticket(root).cloned() else {
-        return;
-    };
+    let ticket = scope.0.clone();
     let event = trigger.event();
     commands.spawn(Toggle::bundle(
         ticket,
@@ -149,16 +147,13 @@ fn handle_toggle(
 
 fn handle_pin(
     trigger: On<UiEvent<PinExtensionEvent>>,
-    roots: Query<Entity, With<Root>>,
-    catalog: Catalog,
+    roots: Query<&Scope, With<Root>>,
     mut commands: Commands,
 ) {
-    let Some(root) = roots.iter().next() else {
+    let Some(scope) = roots.iter().next() else {
         return;
     };
-    let Some(ticket) = catalog.ticket(root).cloned() else {
-        return;
-    };
+    let ticket = scope.0.clone();
     let event = trigger.event();
     commands.spawn(Pin::bundle(
         ticket,
@@ -186,15 +181,14 @@ fn commit_writes(
 }
 
 fn publish_catalog(
-    roots: Query<Entity, With<Root>>,
-    catalog: Catalog,
+    roots: Query<&CatalogSnapshot, With<Root>>,
     pages: Query<Entity, (With<HostedPage>, With<UiIpcReady>)>,
     mut writer: UiStateWriter<ExtensionsUiState>,
 ) {
-    let Some(root) = roots.iter().next() else {
+    let Some(snapshot) = roots.iter().next() else {
         return;
     };
-    let Ok(snapshot) = catalog.snapshot(root) else {
+    let Ok(snapshot) = snapshot.index.as_ref() else {
         return;
     };
     let rows: Vec<ExtensionRow> = snapshot

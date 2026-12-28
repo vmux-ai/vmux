@@ -1,16 +1,17 @@
 use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
+use crate::core::Scope;
 use crate::filesystem::FilesystemPlugin;
 use crate::match_pattern::ExtensionMatchPattern;
 use crate::tool::AgentBrowserInstallExtension;
 pub use crate::tool::ExtensionToolPlugin;
 use crate::{
-    Catalog, CatalogStore, CorePlugin, ExtensionSchedule, ExtensionSet, ProfileId, Root, Seed,
+    CatalogSnapshot, CatalogStore, CorePlugin, ExtensionSchedule, ExtensionSet, ProfileId, Root,
+    Seed,
 };
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemState;
 use bridge::{BridgeAuthorization, ExtensionBridgeServer};
 pub(crate) use load::{
     CatalogPermissionsMigration, PreparedExtensions, PreparedRuntimeLoader, PreparedRuntimeSnapshot,
@@ -68,15 +69,9 @@ pub struct ExtensionHostPlugin;
 
 impl Plugin for ExtensionHostPlugin {
     fn build(&self, app: &mut App) {
-        let conformance = app
-            .world_mut()
-            .get_resource_or_insert_with(|| ExtensionEnvConfig::from(ProcessExtensionEnv))
-            .conformance_id
-            .clone();
-        app.add_plugins(ExtensionToolPlugin);
         assert!(
             app.is_plugin_added::<CorePlugin>(),
-            "Native Extension requires CorePlugin in application composition"
+            "Extension requires CorePlugin"
         );
         let profile = String::from(vmux_profile::Profile::current());
         let root_path = vmux_profile::Paths::current().extensions();
@@ -84,27 +79,37 @@ impl Plugin for ExtensionHostPlugin {
         let needs_migration = seed
             .as_ref()
             .is_ok_and(crate::snapshot::Index::requires_save);
-        let root = app
-            .world_mut()
+        let world = app.world_mut();
+        let conformance = world
+            .get_resource_or_insert_with(|| ExtensionEnvConfig::from(ProcessExtensionEnv))
+            .conformance_id
+            .clone();
+        let root = world
             .spawn((Binding, Root(root_path.clone()), Seed(seed)))
             .id();
-        app.world_mut().run_schedule(ExtensionSchedule);
-        let mut catalog = SystemState::<Catalog>::new(app.world_mut());
-        if needs_migration && let Ok(index) = catalog.get(app.world()).unwrap().snapshot(root) {
-            match CatalogPermissionsMigration(&root_path).migrate(&index) {
-                Ok(evidence) => app.world_mut().entity_mut(root).insert(evidence),
-                Err(error) => app.world_mut().entity_mut(root).insert(Seed(Err(error))),
-            };
-            app.world_mut().run_schedule(ExtensionSchedule);
+        world.run_schedule(ExtensionSchedule);
+        if needs_migration
+            && let Some(Ok(idx)) = world.get::<CatalogSnapshot>(root).map(|s| s.index.clone())
+        {
+            match CatalogPermissionsMigration(&root_path).migrate(&idx) {
+                Ok(evidence) => {
+                    world.entity_mut(root).insert(evidence);
+                }
+                Err(error) => {
+                    world.entity_mut(root).insert(Seed(Err(error)));
+                }
+            }
+            world.run_schedule(ExtensionSchedule);
         }
-        let (generation, initial) = {
-            let state = catalog.get(app.world()).unwrap();
-            (state.ticket(root).unwrap().generation, state.snapshot(root))
-        };
-        let prepared = match initial.and_then(|index| PreparedRuntimeLoader(&index).prepare()) {
+        let generation = world.get::<Scope>(root).unwrap().0.generation;
+        let initial = world.get::<CatalogSnapshot>(root).map_or_else(
+            || Err("extension store is not loaded".into()),
+            |s| s.index.clone(),
+        );
+        let prepared = match initial.and_then(|idx| PreparedRuntimeLoader(&idx).prepare()) {
             Ok((prepared, evidence)) => {
-                app.world_mut().entity_mut(root).insert(evidence);
-                app.world_mut().run_schedule(ExtensionSchedule);
+                world.entity_mut(root).insert(evidence);
+                world.run_schedule(ExtensionSchedule);
                 prepared
             }
             Err(error) => {
@@ -113,28 +118,18 @@ impl Plugin for ExtensionHostPlugin {
                 PreparedExtensions::default()
             }
         };
-        let (mut ids, mut registrations) = (Vec::new(), Vec::new());
-        for runtime in &prepared.0 {
-            let id = &runtime.extension_id;
-            ids.push(id.clone());
-            registrations.push(bridge::BridgeRegistration::from((
-                runtime,
-                conformance.as_deref(),
-            )));
-            if let Some(association) = catalog
-                .get(app.world())
-                .unwrap()
-                .association(root, id, &profile)
-            {
-                app.world_mut().spawn((
-                    RuntimeBinding,
-                    crate::Id(id.clone()),
-                    ChildOf(association),
-                ));
-            }
-        }
+        let (ids, registrations): (Vec<_>, Vec<_>) = prepared
+            .0
+            .iter()
+            .map(|rt| {
+                (
+                    rt.extension_id.clone(),
+                    bridge::BridgeRegistration::from((rt, conformance.as_deref())),
+                )
+            })
+            .unzip();
         let retry = BackoffPolicy::exponential(Duration::from_secs(1), Duration::from_secs(60));
-        app.world_mut().entity_mut(root).insert((
+        world.entity_mut(root).insert((
             AutoSave::<CatalogStore>::default(),
             StorePath::new(root_path),
             AutoSavePolicy::immediate().with_retry(retry),
@@ -142,29 +137,31 @@ impl Plugin for ExtensionHostPlugin {
             RuntimeGeneration(generation),
             ProfileId(profile.clone()),
         ));
-        app.world_mut().spawn((Name::new("Extensions"), prepared));
-        app.add_plugins(AgentRequestRoutePlugin::<AgentBrowserInstallExtension>::default())
-            .add_plugins((
-                FilesystemPlugin,
-                crate::catalog::ExtensionCatalogPlugin,
-                vmux_ecs::UiStatePlugin::<vmux_api::extension::ExtensionsUiState>::default(),
-                bridge::ExtensionBridgePlugin::new(profile, registrations),
-                bridge_page::ExtensionBridgePagePlugin,
-                method::ExtensionMethodRuntimePlugin,
-                broker::ExtensionBrokerPlugin,
-                project::ExtensionProjectPlugin,
-                tabs::ExtensionTabsPlugin,
-                windows::ExtensionWindowsPlugin,
-                manager_page::ManagerPagePlugin,
-            ))
-            .add_message::<BridgeAuthorizationRevoked>()
-            .add_systems(
-                Update,
-                (
-                    request_install.after(AgentRequestRouteSet),
-                    project_access.in_set(AccessSet).after(ExtensionSet::Step),
-                ),
-            );
+        world.spawn((Name::new("Extensions"), prepared));
+        app.add_plugins((
+            ExtensionToolPlugin,
+            AgentRequestRoutePlugin::<AgentBrowserInstallExtension>::default(),
+            FilesystemPlugin,
+            crate::catalog::ExtensionCatalogPlugin,
+            vmux_ecs::UiStatePlugin::<vmux_api::extension::ExtensionsUiState>::default(),
+            bridge::ExtensionBridgePlugin::new(profile, registrations),
+            bridge_page::ExtensionBridgePagePlugin,
+            method::ExtensionMethodRuntimePlugin,
+            broker::ExtensionBrokerPlugin,
+            project::ExtensionProjectPlugin,
+            tabs::ExtensionTabsPlugin,
+            windows::ExtensionWindowsPlugin,
+            manager_page::ManagerPagePlugin,
+        ))
+        .add_message::<BridgeAuthorizationRevoked>()
+        .add_systems(Startup, bind_runtime_associations)
+        .add_systems(
+            Update,
+            (
+                request_install.after(AgentRequestRouteSet),
+                project_access.in_set(AccessSet).after(ExtensionSet::Step),
+            ),
+        );
     }
 }
 
@@ -192,6 +189,26 @@ pub(super) struct AccessSet;
 #[derive(Message, Clone, Debug, PartialEq, Eq)]
 pub(super) struct BridgeAuthorizationRevoked(pub(super) String);
 
+fn bind_runtime_associations(
+    root: Single<(&CatalogSnapshot, &ProfileId), With<Binding>>,
+    prepared: Single<&PreparedExtensions>,
+    mut commands: Commands,
+) {
+    let (catalog, profile) = *root;
+    for rt in &prepared.0 {
+        if let Some(&assoc) = catalog
+            .associations
+            .get(&(rt.extension_id.clone(), profile.0.clone()))
+        {
+            commands.spawn((
+                RuntimeBinding,
+                crate::Id(rt.extension_id.clone()),
+                ChildOf(assoc),
+            ));
+        }
+    }
+}
+
 fn request_install(
     mut requests: PopulatedMessageReader<AgentRequestMessage<AgentBrowserInstallExtension>>,
     mut install: MessageWriter<crate::ExtensionInstallRequest>,
@@ -207,22 +224,33 @@ fn request_install(
 }
 
 fn project_access(
-    root: Query<(Entity, &ProfileId, &RuntimeGeneration), With<Binding>>,
+    root: Query<
+        (
+            &Root,
+            &Scope,
+            &ProfileId,
+            &RuntimeGeneration,
+            &CatalogSnapshot,
+        ),
+        With<Binding>,
+    >,
     prepared: Query<&PreparedExtensions>,
     bindings: Query<(&crate::Id, &ChildOf), With<RuntimeBinding>>,
-    catalog: Catalog,
     mut servers: Query<&mut ExtensionBridgeServer>,
     mut revoked: MessageWriter<BridgeAuthorizationRevoked>,
 ) {
     let mut projected = HashMap::new();
-    if let Ok((root, profile, generation)) = root.single()
-        && let Some(ticket) = catalog.ticket(root)
-        && ticket.generation == generation.0
-        && let Ok(snapshot) = catalog.snapshot(root)
+    if let Ok((root_dir, scope, profile, generation, catalog)) = root.single()
+        && root_dir.0 == scope.0.directory
+        && scope.0.generation == generation.0
+        && let Ok(snapshot) = &catalog.index
         && let Ok(prepared) = prepared.single()
     {
         for runtime in &prepared.0 {
-            let Some(association) = catalog.association(root, &runtime.extension_id, &profile.0)
+            let Some(association) = catalog
+                .associations
+                .get(&(runtime.extension_id.clone(), profile.0.clone()))
+                .copied()
             else {
                 continue;
             };
@@ -297,7 +325,6 @@ mod tests {
     use super::*;
     use crate::snapshot::{ExtEntry, ExtensionGrants, Index};
     use crate::{CorePlugin, Root, Seed, Ticket, Toggle, WriteCompleted, WriteTaskRequest};
-    use bevy_ecs::system::SystemState;
     use vmux_api::extension::{ExtToggleRequest, ExtUninstallRequest};
     use vmux_ecs::time::TimePlugin;
 
@@ -350,20 +377,16 @@ mod tests {
                 ))
                 .id();
             app.update();
-            let mut state = SystemState::<Catalog>::new(app.world_mut());
-            let ticket = state
-                .get(app.world())
-                .unwrap()
-                .ticket(root)
-                .unwrap()
-                .clone();
+            let ticket = app.world().get::<Scope>(root).unwrap().0.clone();
             app.world_mut()
                 .entity_mut(root)
                 .insert(RuntimeGeneration(ticket.generation));
-            let association = state
-                .get(app.world())
+            let association = *app
+                .world()
+                .get::<CatalogSnapshot>(root)
                 .unwrap()
-                .association(root, ID, "personal")
+                .associations
+                .get(&(ID.into(), "personal".into()))
                 .unwrap();
             app.world_mut()
                 .spawn((RuntimeBinding, crate::Id(ID.into()), ChildOf(association)));
@@ -451,23 +474,16 @@ mod tests {
             ExtUninstallRequest { id: ID.into() },
         )));
         assert!(fixture.authorization().is_none());
-        let mut state = SystemState::<Catalog>::new(fixture.app.world_mut());
-        assert!(
-            state
-                .get(fixture.app.world())
-                .unwrap()
-                .snapshot(fixture.root)
-                .unwrap()
-                .entries[0]
-                .installed_for("work")
-        );
-        let entry = state
-            .get(fixture.app.world())
+        let mut snapshot = fixture
+            .app
+            .world()
+            .get::<CatalogSnapshot>(fixture.root)
             .unwrap()
-            .snapshot(fixture.root)
-            .unwrap()
-            .entries
-            .remove(0);
+            .index
+            .clone()
+            .unwrap();
+        assert!(snapshot.entries[0].installed_for("work"));
+        let entry = snapshot.entries.remove(0);
         fixture.apply(crate::InstallBundle::from((
             fixture.ticket.clone(),
             "personal".into(),
@@ -489,11 +505,13 @@ mod tests {
     fn replacement_store_generation_cannot_authorize_an_old_prepared_runtime() {
         let mut fixture = Fixture::new();
         assert!(fixture.authorization().is_some());
-        let mut state = SystemState::<Catalog>::new(fixture.app.world_mut());
-        let snapshot = state
-            .get(fixture.app.world())
+        let snapshot = fixture
+            .app
+            .world()
+            .get::<CatalogSnapshot>(fixture.root)
             .unwrap()
-            .snapshot(fixture.root)
+            .index
+            .clone()
             .unwrap();
         fixture
             .app

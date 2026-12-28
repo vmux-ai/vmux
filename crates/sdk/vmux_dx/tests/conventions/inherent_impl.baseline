@@ -673,7 +673,6 @@ crates/product/feature/vmux_knowledge/src/graph/model.rs|NoteText|2
 crates/product/feature/vmux_knowledge/src/markdown.rs|MarkdownMetadata|3
 crates/product/feature/vmux_knowledge/src/markdown/frontmatter.rs|Frontmatter|1
 crates/product/feature/vmux_knowledge/src/markdown/links.rs|LinkText|1
-crates/product/feature/vmux_knowledge/src/markdown/links.rs|NoteBlocks|3
 crates/product/feature/vmux_knowledge/src/markdown/links.rs|VaultLinkPath|4
 crates/product/feature/vmux_knowledge/src/outline.rs|MarkdownLines|3
 crates/product/feature/vmux_knowledge/src/outline.rs|NoteOutline|2

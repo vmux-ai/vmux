@@ -1,8 +1,11 @@
-use super::bootstrap::{BookmarkSeed, ClaimedPin, PublishPins, Seeding};
+use super::OfferedBookmarkDefaults;
+use super::bootstrap::{
+    BookmarkUrlKey, ClaimedPin, LEGACY_PIN_ORDER_REVISION, PIN_ORDER_REVISION, PublishPins, Seeding,
+};
 use bevy_app::{App, Plugin};
 use bevy_ecs::prelude::*;
 use std::collections::{HashMap, HashSet};
-use vmux_contract::BookmarkOrder;
+use vmux_contract::{BookmarkOrder, Pin};
 use vmux_ecs::PageMetadata;
 
 pub(super) struct BookmarkRankingPlugin;
@@ -29,35 +32,36 @@ fn order_legacy(
     trigger: On<OrderLegacy>,
     mut roots: Query<&mut Seeding>,
     claims: Query<(Entity, &PageMetadata, &ClaimedPin)>,
-    mut seed: BookmarkSeed,
+    pins: Query<(Entity, &PageMetadata, &BookmarkOrder), With<Pin>>,
+    mut commands: Commands,
 ) {
     let entity = trigger.event().entity;
     let Ok(mut state) = roots.get_mut(entity) else {
         return;
     };
-    if state.pin_revision < BookmarkSeed::LEGACY_PIN_ORDER_REVISION {
+    if state.pin_revision < LEGACY_PIN_ORDER_REVISION {
         let mut pinned = HashSet::new();
-        for (_, metadata, _) in &seed.pins {
-            pinned.insert(BookmarkSeed::key(&metadata.url));
+        for (_, metadata, _) in &pins {
+            pinned.insert(String::from(BookmarkUrlKey(metadata.url.as_str())));
         }
         for (_, metadata, claim) in &claims {
             if claim.0 == entity {
-                pinned.insert(BookmarkSeed::key(&metadata.url));
+                pinned.insert(String::from(BookmarkUrlKey(metadata.url.as_str())));
             }
         }
         let mut default_orders = HashMap::new();
         for url in &state.urls {
-            let key = BookmarkSeed::key(url);
+            let key = String::from(BookmarkUrlKey(url.as_str()));
             if pinned.contains(&key) && !default_orders.contains_key(&key) {
                 default_orders.insert(key, default_orders.len() as u32);
             }
         }
         let mut custom = Vec::new();
-        for (pin, metadata, order) in &seed.pins {
-            let key = BookmarkSeed::key(&metadata.url);
+        for (pin, metadata, order) in &pins {
+            let key = String::from(BookmarkUrlKey(metadata.url.as_str()));
             match default_orders.get(&key) {
                 Some(order) => {
-                    seed.commands.entity(pin).insert(BookmarkOrder(*order));
+                    commands.entity(pin).insert(BookmarkOrder(*order));
                 }
                 None => custom.push((pin, order.0)),
             }
@@ -66,54 +70,66 @@ fn order_legacy(
             if claim.0 != entity {
                 continue;
             }
-            if let Some(order) = default_orders.get(&BookmarkSeed::key(&metadata.url)) {
-                seed.commands.entity(pin).insert(BookmarkOrder(*order));
+            if let Some(order) =
+                default_orders.get(&String::from(BookmarkUrlKey(metadata.url.as_str())))
+            {
+                commands.entity(pin).insert(BookmarkOrder(*order));
             }
         }
         custom.sort_by_key(|(pin, order)| (*order, pin.to_bits()));
         let mut order = default_orders.len() as u32;
         for (pin, _) in custom {
-            seed.commands.entity(pin).insert(BookmarkOrder(order));
+            commands.entity(pin).insert(BookmarkOrder(order));
             order = order.saturating_add(1);
         }
         state.changed = true;
     }
-    seed.commands.trigger(OrderVm { entity });
+    commands.trigger(OrderVm { entity });
 }
 
 fn order_vm(
     trigger: On<OrderVm>,
     mut roots: Query<&mut Seeding>,
     claims: Query<(Entity, &PageMetadata, &BookmarkOrder, &ClaimedPin)>,
-    mut seed: BookmarkSeed,
+    pins: Query<(Entity, &PageMetadata, &BookmarkOrder), With<Pin>>,
+    mut offered: Single<&mut OfferedBookmarkDefaults>,
+    mut commands: Commands,
 ) {
     let entity = trigger.event().entity;
     let Ok(mut state) = roots.get_mut(entity) else {
         return;
     };
-    if state.pin_revision < BookmarkSeed::PIN_ORDER_REVISION {
-        if state.pin_revision >= BookmarkSeed::LEGACY_PIN_ORDER_REVISION {
-            let mut pins = Vec::new();
-            for (pin, metadata, order) in &seed.pins {
-                pins.push((pin, BookmarkSeed::key(&metadata.url), order.0, false));
+    if state.pin_revision < PIN_ORDER_REVISION {
+        if state.pin_revision >= LEGACY_PIN_ORDER_REVISION {
+            let mut pin_entries = Vec::new();
+            for (pin, metadata, order) in &pins {
+                pin_entries.push((
+                    pin,
+                    String::from(BookmarkUrlKey(metadata.url.as_str())),
+                    order.0,
+                    false,
+                ));
             }
             let mut claimed = HashMap::new();
             for (pin, metadata, order, claim) in &claims {
                 if claim.0 == entity {
-                    claimed.insert(BookmarkSeed::key(&metadata.url), (pin, order.0));
+                    claimed.insert(
+                        String::from(BookmarkUrlKey(metadata.url.as_str())),
+                        (pin, order.0),
+                    );
                 }
             }
             let mut seen = HashSet::new();
             for url in &state.urls {
-                let key = BookmarkSeed::key(url);
+                let key = String::from(BookmarkUrlKey(url.as_str()));
                 if !seen.insert(key.clone()) {
                     continue;
                 }
                 if let Some((pin, order)) = claimed.get(&key) {
-                    pins.push((*pin, key, *order, true));
+                    pin_entries.push((*pin, key, *order, true));
                 }
             }
-            pins.sort_by_key(|(pin, _, order, claimed)| {
+            pin_entries.sort_by_key(|(pin, _, order, claimed)| {
                 (
                     *order,
                     if *claimed {
@@ -123,30 +139,32 @@ fn order_vm(
                     },
                 )
             });
-            let vm = BookmarkSeed::key("vmux://vm/");
-            let simulator = BookmarkSeed::key("vmux://simulator/");
+            let vm = String::from(BookmarkUrlKey("vmux://vm/"));
+            let simulator = String::from(BookmarkUrlKey("vmux://simulator/"));
             if let (Some(vm), Some(simulator)) = (
-                pins.iter().position(|(_, key, _, _)| *key == vm),
-                pins.iter().position(|(_, key, _, _)| *key == simulator),
+                pin_entries.iter().position(|(_, key, _, _)| *key == vm),
+                pin_entries
+                    .iter()
+                    .position(|(_, key, _, _)| *key == simulator),
             ) && vm != simulator + 1
             {
-                let pin = pins.remove(vm);
+                let pin = pin_entries.remove(vm);
                 let simulator = if vm < simulator {
                     simulator - 1
                 } else {
                     simulator
                 };
-                pins.insert(simulator + 1, pin);
-                for (order, (pin, _, previous, claimed)) in pins.into_iter().enumerate() {
+                pin_entries.insert(simulator + 1, pin);
+                for (order, (pin, _, previous, claimed)) in pin_entries.into_iter().enumerate() {
                     let order = order as u32;
                     if claimed || previous != order {
-                        seed.commands.entity(pin).insert(BookmarkOrder(order));
+                        commands.entity(pin).insert(BookmarkOrder(order));
                     }
                 }
             }
         }
-        seed.offered.pin_order_revision = BookmarkSeed::PIN_ORDER_REVISION;
+        offered.pin_order_revision = PIN_ORDER_REVISION;
         state.changed = true;
     }
-    seed.commands.trigger(PublishPins { entity });
+    commands.trigger(PublishPins { entity });
 }

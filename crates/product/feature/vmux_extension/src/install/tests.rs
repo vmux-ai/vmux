@@ -244,12 +244,11 @@ fn requester_completion_waits_for_materialization_and_the_core_metadata_commit()
         .id();
     app.world_mut().spawn(ExtensionCatalog::default());
     app.update();
-    let mut catalog = bevy_ecs::system::SystemState::<Catalog>::new(app.world_mut());
-    let ticket = catalog
-        .get(app.world())
+    let ticket = app
+        .world()
+        .get::<crate::core::Scope>(root)
         .unwrap()
-        .ticket(root)
-        .unwrap()
+        .0
         .clone();
     let requester = app.world_mut().spawn_empty().id();
     let id = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";

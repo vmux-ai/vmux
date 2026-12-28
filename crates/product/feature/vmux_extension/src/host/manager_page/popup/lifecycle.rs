@@ -1,3 +1,4 @@
+use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_math::prelude::*;
 use bevy_transform::prelude::*;
@@ -17,173 +18,321 @@ use vmux_contract::{FixedWindowOverlay, WindowOverlay};
 use vmux_ecs::{KeyboardOwner, PageMetadata};
 use vmux_flex::prelude::{Node, PositionType, Val, Visibility};
 
-use super::super::super::model::{ExtensionModel, ExtensionPopup, ExtensionWindowId};
-use super::super::super::windows::PopupWindows;
+use super::super::super::model::{
+    ExtensionModel, ExtensionModelEvent, ExtensionPopup, ExtensionWindowId,
+};
+use super::super::super::windows::{
+    EmitWindowModelEvent, ExtensionWindowSequence, FIRST_VIRTUAL_WINDOW_ID,
+    LastFocusedExtensionWindow, VirtualExtensionWindow, VirtualPopupUrl, VirtualWindowHost,
+    VirtualWindowOwner, VirtualWindowSnapshot, VirtualWindowTabs, VirtualWindowUrls,
+    WINDOW_ID_NONE,
+};
 use super::PopupUrl;
 
-#[derive(bevy_ecs::system::SystemParam)]
-pub(super) struct PopupCloser<'w, 's> {
-    pub(super) popups: Query<
-        'w,
-        's,
-        (
-            Entity,
-            &'static ExtensionPopup,
-            &'static PageMetadata,
-            Option<&'static ExtensionWindowId>,
-        ),
-    >,
-    pub(super) layouts: Query<'w, 's, (Entity, Option<&'static HostWindow>), With<LayoutCef>>,
-    model: Single<'w, 's, &'static ExtensionModel>,
-    virtual_windows: PopupWindows<'w, 's>,
-    pub(super) commands: Commands<'w, 's>,
-}
+pub(super) struct PopupLifecyclePlugin;
 
-impl PopupCloser<'_, '_> {
-    pub(super) fn retire(&mut self, entity: Entity, id: Option<i32>) {
-        self.commands.trigger(PopupHideRequest { webview: entity });
-        self.commands.entity(entity).try_despawn();
-        if let Some(id) = id {
-            self.virtual_windows.dismiss_popup(id, &self.model);
-        }
-    }
-
-    pub(super) fn close(&mut self, owner: Entity) {
-        let targets: Vec<_> = self
-            .popups
-            .iter()
-            .filter_map(|(entity, popup, _, id)| {
-                (popup.owner == owner).then_some((entity, id.map(|id| id.0)))
-            })
-            .collect();
-        for (entity, id) in &targets {
-            self.retire(*entity, *id);
-        }
-        if !targets.is_empty() {
-            self.commands
-                .entity(owner)
-                .insert(ExtensionPopupProjection(ExtensionPopupEvent::default()));
-        }
+impl Plugin for PopupLifecyclePlugin {
+    fn build(&self, app: &mut App) {
+        app.add_observer(on_show)
+            .add_observer(on_attach)
+            .add_observer(on_retire)
+            .add_observer(on_close_owner);
     }
 }
 
-#[derive(bevy_ecs::system::SystemParam)]
-pub(super) struct PopupLifecycle<'w, 's> {
-    popups: Query<
-        'w,
-        's,
-        (
-            Entity,
-            &'static ExtensionPopup,
-            &'static PageMetadata,
-            Option<&'static ExtensionWindowId>,
-        ),
-    >,
-    layouts: Query<'w, 's, (Entity, Option<&'static HostWindow>), With<LayoutCef>>,
-    native_windows: Query<'w, 's, (Entity, &'static Window, &'static ExtensionWindowId)>,
-    model: Single<'w, 's, &'static ExtensionModel>,
-    virtual_windows: PopupWindows<'w, 's>,
-    commands: Commands<'w, 's>,
+#[derive(Event)]
+struct AttachPopup {
+    owner: Entity,
+    entry: ExtRow,
+    url: String,
+    anchor: ExtensionPopupAnchor,
+    window_id: i32,
+    explicit_window: bool,
 }
 
-impl PopupLifecycle<'_, '_> {
-    pub(super) fn show(
-        &mut self,
-        owner: Entity,
-        entry: ExtRow,
-        url: String,
-        anchor: ExtensionPopupAnchor,
-        window_id: Option<i32>,
-    ) {
-        let valid_window = window_id.is_none_or(|id| self.virtual_windows.has_popup(id, &entry.id));
-        if !PopupUrl(&url).owned_by(&entry.id) || !valid_window {
-            return;
-        }
-        let existing = self.popups.iter().find_map(|(e, p, m, id)| {
-            (p.owner == owner && p.extension_id == entry.id).then_some((
-                e,
-                m.url.clone(),
-                id.map(|i| i.0),
-            ))
+#[derive(Event)]
+pub(super) struct RetirePopup {
+    pub(super) entity: Entity,
+    pub(super) window_id: Option<i32>,
+    pub(super) clear_owner_projection: Option<Entity>,
+}
+
+#[derive(Event)]
+pub(super) struct CloseOwnerPopups {
+    pub(super) owner: Entity,
+}
+
+#[derive(Event)]
+pub(super) struct ShowPopup {
+    pub(super) owner: Entity,
+    pub(super) entry: ExtRow,
+    pub(super) url: String,
+    pub(super) anchor: ExtensionPopupAnchor,
+    pub(super) window_id: Option<i32>,
+}
+
+fn on_retire(
+    trigger: On<RetirePopup>,
+    If(model): If<Single<&ExtensionModel>>,
+    If(mut last_focused): If<Single<&mut LastFocusedExtensionWindow>>,
+    windows: Query<
+        (
+            Entity,
+            &ExtensionWindowId,
+            &VirtualWindowSnapshot,
+            Option<&VirtualWindowHost>,
+            Option<&VirtualWindowOwner>,
+        ),
+        With<VirtualExtensionWindow>,
+    >,
+    mut commands: Commands,
+) {
+    let event = trigger.event();
+    commands.trigger(PopupHideRequest {
+        webview: event.entity,
+    });
+    commands.entity(event.entity).try_despawn();
+    if let Some(id) = event.window_id
+        && let Some((entity, _, snap, host, owner)) =
+            windows.iter().find(|(_, wid, ..)| wid.0 == id)
+    {
+        let (focused, host_id, owner) =
+            (snap.focused, host.map(|h| h.0), owner.map(|o| o.0.clone()));
+        commands.entity(entity).despawn();
+        commands.trigger(EmitWindowModelEvent {
+            owner: owner.clone(),
+            event: ExtensionModelEvent::WindowRemoved { window_id: id },
         });
-        let existing_id = existing
-            .as_ref()
-            .and_then(|(_, _, id)| id.filter(|id| self.virtual_windows.has_popup(*id, &entry.id)));
-        let Some(id) = self.resolve_window_id(owner, &url, window_id.or(existing_id)) else {
-            return;
-        };
-        if let Some((entity, prev_url, prev_id)) = existing {
-            if let Some(prev_id) = prev_id.filter(|&prev| prev != id) {
-                self.virtual_windows.dismiss_popup(prev_id, &self.model);
-            }
-            self.commands
-                .entity(entity)
-                .insert((ExtensionWindowId(id), KeyboardOwner));
-            if window_id.is_some() && prev_url != url {
-                self.commands.trigger(RequestNavigate {
-                    webview: entity,
-                    url,
-                });
-            } else if prev_id != Some(id) {
-                let script = format!("globalThis.__vmuxPopupWindowId = {id};");
-                self.commands.trigger(PopupScriptRequest {
-                    webview: entity,
-                    script,
-                });
-            }
-        } else if !self.spawn_popup(owner, &entry, &url, id) {
-            return;
+        if focused {
+            let fallback = host_id
+                .filter(|id| model.windows.iter().any(|w| w.id == *id))
+                .or_else(|| model.windows.iter().find(|w| w.focused).map(|w| w.id))
+                .or_else(|| model.windows.first().map(|w| w.id))
+                .unwrap_or(WINDOW_ID_NONE);
+            last_focused.0 = (fallback >= 0).then_some(fallback);
+            commands.trigger(EmitWindowModelEvent {
+                owner,
+                event: ExtensionModelEvent::WindowFocusChanged {
+                    window_id: fallback,
+                },
+            });
         }
-        self.commands
+    }
+    if let Some(owner) = event.clear_owner_projection {
+        commands
             .entity(owner)
-            .insert(ExtensionPopupProjection::from(PopupProjection(
-                entry, anchor,
-            )));
+            .insert(ExtensionPopupProjection(ExtensionPopupEvent::default()));
     }
+}
 
-    fn resolve_window_id(
-        &mut self,
-        owner: Entity,
-        url: &str,
-        existing: Option<i32>,
-    ) -> Option<i32> {
-        if let Some(id) = existing {
-            self.virtual_windows.focus_popup(id);
-            return Some(id);
+fn on_close_owner(
+    trigger: On<CloseOwnerPopups>,
+    popups: Query<(Entity, &ExtensionPopup, Option<&ExtensionWindowId>)>,
+    mut commands: Commands,
+) {
+    let owner = trigger.event().owner;
+    let mut found = false;
+    for (entity, popup, id) in &popups {
+        if popup.owner == owner {
+            found = true;
+            commands.trigger(RetirePopup {
+                entity,
+                window_id: id.map(|id| id.0),
+                clear_owner_projection: None,
+            });
         }
-        let host = self.layouts.get(owner).ok()?.1?;
-        let id = self.native_windows.get(host.0).ok()?.2.0;
-        let window = self.model.windows.iter().find(|w| w.id == id)?;
-        Some(self.virtual_windows.register_popup(url.to_string(), window))
     }
+    if found {
+        commands
+            .entity(owner)
+            .insert(ExtensionPopupProjection(ExtensionPopupEvent::default()));
+    }
+}
 
-    fn spawn_popup(&mut self, owner: Entity, entry: &ExtRow, url: &str, id: i32) -> bool {
-        for (entity, _, _, existing_id) in
-            self.popups.iter().filter(|(_, p, _, _)| p.owner == owner)
+fn on_show(
+    trigger: On<ShowPopup>,
+    popups: Query<(&ExtensionPopup, Option<&ExtensionWindowId>)>,
+    layouts: Query<Option<&HostWindow>, With<LayoutCef>>,
+    native_windows: Query<&ExtensionWindowId, With<Window>>,
+    If(model): If<Single<&ExtensionModel>>,
+    If(mut window_state): If<
+        Single<(
+            &mut ExtensionWindowSequence,
+            &mut LastFocusedExtensionWindow,
+        )>,
+    >,
+    mut virtual_windows: Query<
+        (
+            &ExtensionWindowId,
+            &mut VirtualWindowSnapshot,
+            Option<&VirtualPopupUrl>,
+            Option<&VirtualWindowOwner>,
+        ),
+        With<VirtualExtensionWindow>,
+    >,
+    mut commands: Commands,
+) {
+    let req = trigger.event();
+    let (owner, entry, url) = (req.owner, &req.entry, req.url.as_str());
+    let owns_popup = |id: i32| {
+        virtual_windows
+            .iter()
+            .find(|(wid, ..)| wid.0 == id)
+            .is_some_and(|(_, snap, popup_url, _)| {
+                snap.window_type == "popup"
+                    && popup_url.is_some_and(|u| PopupUrl(&u.0).owned_by(&entry.id))
+            })
+    };
+    if !PopupUrl(url).owned_by(&entry.id) || req.window_id.is_some_and(|id| !owns_popup(id)) {
+        return;
+    }
+    let existing_id = popups.iter().find_map(|(p, id)| {
+        (p.owner == owner && p.extension_id == entry.id)
+            .then_some(id.map(|i| i.0))
+            .flatten()
+            .filter(|&id| owns_popup(id))
+    });
+    let id = if let Some(id) = req.window_id.or(existing_id) {
+        if let Some((_, snap, _, win_owner)) = virtual_windows.iter().find(|(wid, ..)| wid.0 == id)
         {
-            self.commands.trigger(PopupHideRequest { webview: entity });
-            self.commands.entity(entity).try_despawn();
-            if let Some(existing_id) = existing_id {
-                self.virtual_windows
-                    .dismiss_popup(existing_id.0, &self.model);
+            let changed = window_state.1.0 != Some(id) || !snap.focused;
+            let win_owner = win_owner.map(|o| o.0.clone());
+            for (wid, mut window, ..) in &mut virtual_windows {
+                window.focused = wid.0 == id;
+            }
+            window_state.1.0 = Some(id);
+            if changed {
+                commands.trigger(EmitWindowModelEvent {
+                    owner: win_owner,
+                    event: ExtensionModelEvent::WindowFocusChanged { window_id: id },
+                });
             }
         }
-        let Ok((_, host)) = self.layouts.get(owner) else {
-            return false;
+        id
+    } else {
+        let Some(host) = layouts.get(owner).ok().flatten() else {
+            return;
         };
-        let mut entity = self
-            .commands
-            .spawn(PopupBrowserBundle::from((url, entry, owner, id)));
+        let Ok(host_win_id) = native_windows.get(host.0) else {
+            return;
+        };
+        let Some(host_snap) = model.windows.iter().find(|w| w.id == host_win_id.0) else {
+            return;
+        };
+        let new_id = window_state.0.0;
+        window_state.0.0 = new_id.saturating_add(1).max(FIRST_VIRTUAL_WINDOW_ID);
+        for (_, mut window, ..) in &mut virtual_windows {
+            window.focused = false;
+        }
+        window_state.1.0 = Some(new_id);
+        let mut window = host_snap.clone();
+        (window.id, window.window_type, window.focused) = (new_id, "popup".into(), true);
+        let ext_owner = url::Url::parse(url)
+            .ok()
+            .filter(|u| u.scheme() == "chrome-extension")
+            .and_then(|u| u.host_str().map(str::to_string));
+        let mut spawned = commands.spawn((
+            Name::new("Extension window"),
+            VirtualExtensionWindow,
+            ExtensionWindowId(new_id),
+            VirtualWindowSnapshot::from(&window),
+            VirtualWindowHost(host_snap.id),
+            VirtualWindowUrls(vec![url.to_string()]),
+            VirtualPopupUrl(url.to_string()),
+            VirtualWindowTabs::default(),
+        ));
+        if let Some(ext) = ext_owner.as_deref() {
+            spawned.insert(VirtualWindowOwner(ext.to_string()));
+        }
+        commands.trigger(EmitWindowModelEvent {
+            owner: ext_owner.clone(),
+            event: ExtensionModelEvent::WindowCreated(window),
+        });
+        commands.trigger(EmitWindowModelEvent {
+            owner: ext_owner,
+            event: ExtensionModelEvent::WindowFocusChanged { window_id: new_id },
+        });
+        new_id
+    };
+    commands.trigger(AttachPopup {
+        owner,
+        entry: entry.clone(),
+        url: req.url.clone(),
+        anchor: req.anchor,
+        window_id: id,
+        explicit_window: req.window_id.is_some(),
+    });
+}
+
+fn on_attach(
+    trigger: On<AttachPopup>,
+    popups: Query<(
+        Entity,
+        &ExtensionPopup,
+        &PageMetadata,
+        Option<&ExtensionWindowId>,
+    )>,
+    layouts: Query<Option<&HostWindow>, With<LayoutCef>>,
+    mut commands: Commands,
+) {
+    let req = trigger.event();
+    let (owner, entry, url, id) = (req.owner, &req.entry, req.url.as_str(), req.window_id);
+    let existing = popups.iter().find_map(|(e, p, m, wid)| {
+        (p.owner == owner && p.extension_id == entry.id).then_some((
+            e,
+            m.url.clone(),
+            wid.map(|i| i.0),
+        ))
+    });
+    if let Some((entity, prev_url, prev_id)) = existing {
+        if let Some(prev_id) = prev_id.filter(|&prev| prev != id) {
+            commands.trigger(RetirePopup {
+                entity: Entity::PLACEHOLDER,
+                window_id: Some(prev_id),
+                clear_owner_projection: None,
+            });
+        }
+        commands
+            .entity(entity)
+            .insert((ExtensionWindowId(id), KeyboardOwner));
+        if req.explicit_window && prev_url != url {
+            commands.trigger(RequestNavigate {
+                webview: entity,
+                url: url.to_string(),
+            });
+        } else if prev_id != Some(id) {
+            commands.trigger(PopupScriptRequest {
+                webview: entity,
+                script: format!("globalThis.__vmuxPopupWindowId = {id};"),
+            });
+        }
+    } else {
+        for (entity, _, _, existing_id) in popups.iter().filter(|(_, p, _, _)| p.owner == owner) {
+            commands.trigger(RetirePopup {
+                entity,
+                window_id: existing_id.map(|i| i.0),
+                clear_owner_projection: None,
+            });
+        }
+        let Ok(host) = layouts.get(owner) else {
+            return;
+        };
+        let mut entity = commands.spawn(PopupBrowserBundle::from((url, entry, owner, id)));
         if let Some(host) = host {
             entity.insert(HostWindow(host.0));
         }
-        self.commands
+        commands
             .entity(owner)
             .insert(ExtensionPopupSizeProjection::from(PopupSizeProjection(
                 entry.id.clone(),
             )));
-        true
     }
+    commands
+        .entity(owner)
+        .insert(ExtensionPopupProjection::from(PopupProjection(
+            entry.clone(),
+            req.anchor,
+        )));
 }
 
 struct PopupProjection(ExtRow, ExtensionPopupAnchor);

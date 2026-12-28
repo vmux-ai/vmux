@@ -14,11 +14,11 @@ use super::super::manager_page::popup;
 use super::super::model::{ExtensionModel, ExtensionTabId, ExtensionWindowId};
 use super::super::project::ExtensionProjectionSet;
 use super::super::{DrainBridgeSet, SyncWindowsSet};
-use super::read::WindowRead;
+use super::read::RefreshedVirtualTabs;
 use super::{
     CloseExtensionWindowRequest, ExtensionWindowSequence, LastFocusedExtensionWindow,
-    OpenExtensionWindowRequest, UpdateHostWindowRequest, VirtualExtensionWindow, WindowRequestSet,
-    WindowUrlMatch,
+    OpenExtensionWindowRequest, UpdateHostWindowRequest, VirtualExtensionWindow, VirtualPopupUrl,
+    VirtualWindowTabs, VirtualWindowUrls, WindowRequestSet, WindowUrlMatch,
 };
 
 pub(super) struct LifecyclePlugin;
@@ -150,24 +150,43 @@ fn route_close(
     }
 }
 
-fn sync(model: Single<Ref<ExtensionModel>>, mut reader: WindowRead) {
+fn sync(
+    model: Single<Ref<ExtensionModel>>,
+    mut windows: Query<
+        (
+            Entity,
+            &ExtensionWindowId,
+            &VirtualWindowUrls,
+            Option<&VirtualPopupUrl>,
+            &mut VirtualWindowTabs,
+        ),
+        With<VirtualExtensionWindow>,
+    >,
+) {
     if !model.is_changed() {
         return;
     }
     let mut ordered = Vec::new();
-    for (entity, wid, ..) in &reader.windows {
+    for (entity, wid, ..) in &windows {
         ordered.push((wid.0, entity));
     }
     ordered.sort_unstable_by_key(|(id, _)| *id);
     let mut claimed = HashSet::new();
     for (_, entity) in ordered {
-        let Ok((_, wid, _, urls, _, _, popup_url)) = reader.windows.get(entity) else {
+        let Ok((_, wid, urls, popup_url, mut tabs)) = windows.get_mut(entity) else {
             continue;
         };
-        let window_id = wid.0;
-        let urls = urls.0.clone();
-        let has_popup = popup_url.is_some();
-        reader.refresh_tabs(entity, window_id, &urls, has_popup, &model, &mut claimed);
+        let next_tabs = RefreshedVirtualTabs::from((
+            &*tabs,
+            wid.0,
+            urls.0.as_slice(),
+            popup_url.is_some(),
+            &**model,
+            &claimed,
+        ))
+        .0;
+        claimed.extend(next_tabs.iter().copied());
+        tabs.0 = next_tabs;
     }
 }
 

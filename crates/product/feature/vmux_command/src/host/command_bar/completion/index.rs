@@ -1,12 +1,15 @@
+use crate::host::snapshot::{CommandBarProjectRoots, CommandBarWorkspaceSnapshot};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use std::collections::HashSet;
+use std::path::PathBuf;
 use std::time::Instant;
+use vmux_ecs::time::Clock;
 use vmux_ecs::{JobWake, TaskPoll};
 
 use super::{
-    CompletionIndex, CompletionPhase, CompletionRoot, PendingProjectCompletion, ROOT_WALK_TTL,
-    RootWalkBuiltAt, RootWalkOutcome, RootWalkTask, Sources,
+    CompletionIndex, CompletionPhase, CompletionRoot, CompletionRoots, PendingProjectCompletion,
+    ROOT_WALK_TTL, RootWalkBuiltAt, RootWalkOutcome, RootWalkTask,
 };
 
 pub(super) struct IndexPlugin;
@@ -27,7 +30,8 @@ fn spawn(mut commands: Commands) {
 }
 
 fn sync_roots(
-    sources: Sources,
+    workspace: Single<&CommandBarWorkspaceSnapshot>,
+    projects: Single<&CommandBarProjectRoots>,
     pending: Query<&PendingProjectCompletion>,
     existing_roots: Query<(
         Entity,
@@ -37,16 +41,20 @@ fn sync_roots(
         Has<RootWalkTask>,
     )>,
     mut index: Single<&mut CompletionIndex>,
-    clock: Option<Res<vmux_ecs::time::Clock>>,
+    clock: Option<Res<Clock>>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     let now = clock
         .as_deref()
         .map_or_else(Instant::now, |clock| clock.now());
-    let mut wanted = sources.all();
+    let mut wanted = Vec::<PathBuf>::from(CompletionRoots(*workspace, *projects));
     for waiting in &pending {
-        Sources::include(&mut wanted, &waiting.roots);
+        for root in &waiting.roots {
+            if !wanted.contains(root) {
+                wanted.push(root.clone());
+            }
+        }
     }
     let mut seen = HashSet::new();
     for (entity, root, _, built_at, walking) in &existing_roots {
@@ -80,7 +88,7 @@ fn sync_roots(
 fn poll_walks(
     mut tasks: Populated<(Entity, &mut RootWalkTask)>,
     mut index: Single<&mut CompletionIndex>,
-    clock: Option<Res<vmux_ecs::time::Clock>>,
+    clock: Option<Res<Clock>>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {

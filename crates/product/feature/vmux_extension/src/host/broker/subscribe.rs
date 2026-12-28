@@ -7,7 +7,6 @@ use std::time::{Duration, Instant};
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 use vmux_ecs::JobWake;
 
 use crate::protocol::{EventSubscribe, ExtensionApiError, ExtensionCallerContext};
@@ -25,7 +24,7 @@ pub(super) struct SubscribePlugin;
 
 impl Plugin for SubscribePlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
+        app.add_observer(schedule_conformance_wake).add_systems(
             Update,
             (
                 subscribe.run_if(any_with_component::<PendingSubscribe>),
@@ -74,88 +73,90 @@ impl Default for ConformanceWakeScheduler {
     }
 }
 
-#[derive(SystemParam)]
-struct WakeScheduler<'w, 's> {
-    timer: Option<Single<'w, 's, &'static mut ConformanceWakeScheduler>>,
-    wake: Option<Res<'w, JobWake>>,
-    wakes: Query<'w, 's, &'static crate::Id, With<ConformanceWake>>,
+#[derive(Event)]
+struct ScheduleConformanceWake {
+    extension_id: String,
 }
 
-impl WakeScheduler<'_, '_> {
-    fn is_enabled(&self) -> bool {
-        self.timer.is_some()
+fn schedule_conformance_wake(
+    trigger: On<ScheduleConformanceWake>,
+    mut timer: Option<Single<&mut ConformanceWakeScheduler>>,
+    wake: Option<Res<JobWake>>,
+    wakes: Query<&crate::Id, With<ConformanceWake>>,
+    mut commands: Commands,
+) {
+    let extension_id = trigger.event().extension_id.as_str();
+    if wakes.iter().any(|id| id.0 == extension_id) {
+        return;
     }
-
-    fn schedule_for(&mut self, extension_id: &str) -> Option<Instant> {
-        if self.wakes.iter().any(|id| id.0 == extension_id) {
-            return None;
-        }
-        self.schedule()
-    }
-
-    fn schedule(&mut self) -> Option<Instant> {
-        let timer = self.timer.as_deref_mut()?;
-        let deadline = Instant::now() + timer.delay;
-        if timer.scheduler.is_none() {
-            let Some(wake) = self.wake.as_deref() else {
-                bevy_log::warn!("extension conformance wake has no job wake");
-                return None;
-            };
-            let (sender, receiver) = mpsc::channel();
-            let wake = wake.0.clone();
-            match std::thread::Builder::new()
-                .name("extension-conformance-wake".into())
-                .spawn(move || {
-                    let mut deadlines = BinaryHeap::<Reverse<Instant>>::new();
-                    loop {
-                        let result = deadlines.peek().map_or_else(
-                            || receiver.recv().map_err(|_| RecvTimeoutError::Disconnected),
-                            |deadline| {
-                                receiver.recv_timeout(
-                                    deadline.0.saturating_duration_since(Instant::now()),
-                                )
-                            },
-                        );
-                        match result {
-                            Ok(deadline) => deadlines.push(Reverse(deadline)),
-                            Err(RecvTimeoutError::Timeout) => {
-                                let now = Instant::now();
-                                while deadlines.peek().is_some_and(|d| d.0 <= now) {
-                                    deadlines.pop();
-                                }
-                                wake.wake_by_ref();
-                            }
-                            Err(RecvTimeoutError::Disconnected) => break,
-                        }
-                    }
-                }) {
-                Ok(worker) => {
-                    timer.scheduler = Some(Mutex::new(sender));
-                    timer.worker = Some(worker);
-                }
-                Err(error) => {
-                    bevy_log::warn!(
-                        "failed to start extension conformance wake scheduler: {error}"
+    let Some(timer) = timer.as_deref_mut() else {
+        return;
+    };
+    let deadline = Instant::now() + timer.delay;
+    if timer.scheduler.is_none() {
+        let Some(wake) = wake.as_deref() else {
+            bevy_log::warn!("extension conformance wake has no job wake");
+            return;
+        };
+        let (sender, receiver) = mpsc::channel();
+        let wake = wake.0.clone();
+        match std::thread::Builder::new()
+            .name("extension-conformance-wake".into())
+            .spawn(move || {
+                let mut deadlines = BinaryHeap::<Reverse<Instant>>::new();
+                loop {
+                    let result = deadlines.peek().map_or_else(
+                        || receiver.recv().map_err(|_| RecvTimeoutError::Disconnected),
+                        |deadline| {
+                            receiver
+                                .recv_timeout(deadline.0.saturating_duration_since(Instant::now()))
+                        },
                     );
-                    return None;
+                    match result {
+                        Ok(deadline) => deadlines.push(Reverse(deadline)),
+                        Err(RecvTimeoutError::Timeout) => {
+                            let now = Instant::now();
+                            while deadlines.peek().is_some_and(|d| d.0 <= now) {
+                                deadlines.pop();
+                            }
+                            wake.wake_by_ref();
+                        }
+                        Err(RecvTimeoutError::Disconnected) => break,
+                    }
                 }
+            }) {
+            Ok(worker) => {
+                timer.scheduler = Some(Mutex::new(sender));
+                timer.worker = Some(worker);
+            }
+            Err(error) => {
+                bevy_log::warn!("failed to start extension conformance wake scheduler: {error}");
+                return;
             }
         }
-        let sender = timer.scheduler.as_ref()?;
-        let send_result = sender
-            .lock()
-            .map_err(|error| error.to_string())
-            .and_then(|sender| sender.send(deadline).map_err(|error| error.to_string()));
-        if let Err(error) = send_result {
-            timer.scheduler = None;
-            if let Some(worker) = timer.worker.take() {
-                let _ = worker.join();
-            }
-            bevy_log::warn!("failed to schedule extension conformance wake: {error}");
-            return None;
-        }
-        Some(deadline)
     }
+    let Some(sender) = timer.scheduler.as_ref() else {
+        return;
+    };
+    let send_result = sender
+        .lock()
+        .map_err(|error| error.to_string())
+        .and_then(|sender| sender.send(deadline).map_err(|error| error.to_string()));
+    if let Err(error) = send_result {
+        timer.scheduler = None;
+        if let Some(worker) = timer.worker.take() {
+            let _ = worker.join();
+        }
+        bevy_log::warn!("failed to schedule extension conformance wake: {error}");
+        return;
+    }
+    commands.spawn((
+        Name::new("Extension conformance wake"),
+        crate::Id(extension_id.into()),
+        ConformanceWake {
+            deadline: Some(deadline),
+        },
+    ));
 }
 
 impl Drop for ConformanceWakeScheduler {
@@ -171,12 +172,13 @@ fn subscribe(
     requests: Populated<(Entity, &PendingSubscribe), Added<PendingSubscribe>>,
     If(bridge): If<Single<&ExtensionBridgeServer>>,
     model: Single<&ExtensionModel>,
-    mut wake_scheduler: WakeScheduler,
+    timers: Query<(), With<ConformanceWakeScheduler>>,
     mut subscriptions: Query<(&crate::Id, &mut BridgeSubscription)>,
     mut fatals: MessageWriter<BridgeFatalReply>,
     mut resends: MessageWriter<ResendPendingEvents>,
     mut commands: Commands,
 ) {
+    let timer_enabled = !timers.is_empty();
     for (entity, item) in &requests {
         commands.entity(entity).despawn();
         let extension_id = item.extension_id.as_str();
@@ -196,7 +198,7 @@ fn subscribe(
             };
         let conformance_subscription = subscription.namespace == CONFORMANCE_NAMESPACE
             && subscription.event == MODEL_CHANGED_EVENT
-            && wake_scheduler.is_enabled()
+            && timer_enabled
             && bridge
                 .authorizations
                 .get(extension_id)
@@ -257,15 +259,9 @@ fn subscribe(
         if !conformance_subscription {
             continue;
         }
-        if let Some(deadline) = wake_scheduler.schedule_for(extension_id) {
-            commands.spawn((
-                Name::new("Extension conformance wake"),
-                crate::Id(extension_id.into()),
-                ConformanceWake {
-                    deadline: Some(deadline),
-                },
-            ));
-        }
+        commands.trigger(ScheduleConformanceWake {
+            extension_id: extension_id.to_string(),
+        });
     }
 }
 

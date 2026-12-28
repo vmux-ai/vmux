@@ -1,11 +1,13 @@
+use crate::graph::{KnowledgeNote, Lookup, ResolvedNoteEntity, SearchMatcher};
 use crate::outline::{NoteOutline, NotePatcher};
-use crate::{KnowledgeGraph, KnowledgeVault, VaultIo};
+use crate::{KnowledgeIndex, KnowledgeVault, LiveKnowledge, VaultIo};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_api::protocol::{AgentCommandResult, ProcessId};
 use vmux_contract::agent::{
     AgentCommandResponse, AgentRequestMessage, AgentRequestRoutePlugin, AgentRequestRouteSet,
 };
+use vmux_markdown::LinkSyntax;
 
 #[vmux_api::agent]
 pub(crate) struct AgentListKnowledge {
@@ -81,9 +83,10 @@ impl Plugin for KnowledgeAgentPlugin {
 
 fn list(
     mut requests: PopulatedMessageReader<AgentRequestMessage<AgentListKnowledge>>,
-    graph: KnowledgeGraph,
+    indexes: Query<(Entity, &KnowledgeIndex), With<LiveKnowledge>>,
+    notes: Query<(&KnowledgeNote, &Name, &ChildOf)>,
 ) -> Vec<AgentCommandResponse> {
-    let index = graph.index();
+    let index = indexes.single().ok();
     let mut responses = Vec::new();
     for request in requests.read() {
         let command = &request.payload;
@@ -99,7 +102,7 @@ fn list(
                     .as_deref()
                     .map(|value| value.trim().trim_start_matches('#').to_ascii_lowercase());
                 let mut rows = Vec::new();
-                for (_, note, name, _, parent) in &graph.resolver.notes {
+                for (note, name, parent) in &notes {
                     if parent.parent() != owner {
                         continue;
                     }
@@ -162,23 +165,40 @@ fn list(
 
 fn outline(
     mut requests: PopulatedMessageReader<AgentRequestMessage<AgentOutlineKnowledge>>,
-    graph: KnowledgeGraph,
+    indexes: Query<(&KnowledgeIndex, Option<&Lookup>), With<LiveKnowledge>>,
+    notes: Query<(&KnowledgeNote, &Name)>,
 ) -> Vec<AgentCommandResponse> {
-    let index = graph.index();
+    let index = indexes.single().ok();
     let mut responses = Vec::new();
     for request in requests.read() {
         let command = &request.payload;
         let result = match index {
-            Some((owner, index)) if index.loaded => {
-                match graph.note_by_query(owner, &command.path) {
-                    Some((note_path, title, text)) => {
+            Some((index, lookup)) if index.loaded => {
+                let source_path = index.root.join("index.md");
+                let found = lookup
+                    .and_then(|lookup| {
+                        ResolvedNoteEntity::from((
+                            index,
+                            lookup,
+                            source_path.as_path(),
+                            LinkSyntax::Wiki,
+                            command.path.as_str(),
+                        ))
+                        .0
+                    })
+                    .and_then(|entity| notes.get(entity).ok());
+                match found {
+                    Some((note, name)) => {
+                        let note_path = &note.path;
+                        let title = name.as_str();
+                        let text = &note.text;
                         let source = note_path
                             .strip_prefix(&index.root)
-                            .unwrap_or(&note_path)
+                            .unwrap_or(note_path)
                             .to_string_lossy()
                             .replace('\\', "/");
-                        let (tags, summary) = NoteOutline(&text).extract_tags_and_summary();
-                        let headings = NoteOutline(&text).parse();
+                        let (tags, summary) = NoteOutline(text).extract_tags_and_summary();
+                        let headings = NoteOutline(text).parse();
                         let mut out = vec![
                             format!("Source: {source}"),
                             format!("Title: {title}"),
@@ -224,15 +244,41 @@ fn outline(
 
 fn search(
     mut requests: PopulatedMessageReader<AgentRequestMessage<AgentSearchKnowledge>>,
-    graph: KnowledgeGraph,
+    indexes: Query<(Entity, &KnowledgeIndex), With<LiveKnowledge>>,
+    notes: Query<(&KnowledgeNote, &Name, &ChildOf)>,
 ) -> Vec<AgentCommandResponse> {
-    let index = graph.index();
+    let index = indexes.single().ok();
     let mut responses = Vec::new();
     for request in requests.read() {
         let command = &request.payload;
         let result = match index {
             Some((owner, index)) if index.loaded => {
-                let matches = graph.search(owner, &command.query, usize::from(command.limit));
+                let query = command.query.trim().to_lowercase();
+                let mut matches = Vec::new();
+                if !query.is_empty() {
+                    let terms = query.split_whitespace().collect::<Vec<_>>();
+                    let matcher = SearchMatcher {
+                        query: &query,
+                        terms: &terms,
+                    };
+                    for (note, name, parent) in &notes {
+                        if parent.parent() == owner
+                            && let Some(hit) = matcher.score(note, name)
+                        {
+                            matches.push(hit);
+                        }
+                    }
+                    matches.sort_by(|left, right| {
+                        right
+                            .score
+                            .cmp(&left.score)
+                            .then_with(|| {
+                                left.title.to_lowercase().cmp(&right.title.to_lowercase())
+                            })
+                            .then_with(|| left.path.cmp(&right.path))
+                    });
+                    matches.truncate(usize::from(command.limit));
+                }
                 if matches.is_empty() {
                     AgentCommandResult::Text(format!(
                         "No Knowledge matches for: {}",
@@ -273,19 +319,36 @@ fn search(
 
 fn read(
     mut requests: PopulatedMessageReader<AgentRequestMessage<AgentReadKnowledge>>,
-    graph: KnowledgeGraph,
+    indexes: Query<(&KnowledgeIndex, Option<&Lookup>), With<LiveKnowledge>>,
+    notes: Query<(&KnowledgeNote, &Name)>,
 ) -> Vec<AgentCommandResponse> {
-    let index = graph.index();
+    let index = indexes.single().ok();
     let mut responses = Vec::new();
     for request in requests.read() {
         let command = &request.payload;
         let result = match index {
-            Some((owner, index)) if index.loaded => {
-                match graph.note_by_query(owner, &command.path) {
-                    Some((note_path, title, text)) => {
+            Some((index, lookup)) if index.loaded => {
+                let source_path = index.root.join("index.md");
+                let found = lookup
+                    .and_then(|lookup| {
+                        ResolvedNoteEntity::from((
+                            index,
+                            lookup,
+                            source_path.as_path(),
+                            LinkSyntax::Wiki,
+                            command.path.as_str(),
+                        ))
+                        .0
+                    })
+                    .and_then(|entity| notes.get(entity).ok());
+                match found {
+                    Some((note, name)) => {
+                        let note_path = &note.path;
+                        let title = name.as_str();
+                        let text = &note.text;
                         let lines = text.lines().collect::<Vec<_>>();
                         let range = if let Some(section) = &command.section {
-                            match NotePatcher(&text).find_section_range(section) {
+                            match NotePatcher(text).find_section_range(section) {
                                 Some((start, end)) => {
                                     Ok((start.saturating_sub(1), end.min(lines.len())))
                                 }
@@ -323,7 +386,7 @@ fn read(
                             Ok((start, end)) => {
                                 let source = note_path
                                     .strip_prefix(&index.root)
-                                    .unwrap_or(&note_path)
+                                    .unwrap_or(note_path)
                                     .to_string_lossy()
                                     .replace('\\', "/");
                                 let mut body = Vec::new();

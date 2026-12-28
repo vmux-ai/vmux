@@ -1,9 +1,6 @@
-use crate::host::snapshot::{
-    CommandBarProjectRoots, CommandBarWorkSnapshot, CommandBarWorkspaceSnapshot,
-};
+use crate::host::snapshot::{CommandBarProjectRoots, CommandBarWorkspaceSnapshot};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 use bevy_tasks::{IoTaskPool, Task};
 use std::cmp::Ordering;
 use std::path::{Path, PathBuf};
@@ -11,6 +8,7 @@ use std::time::{Duration, Instant};
 use vmux_api::command_bar::{CommandBarRecentFile, PathCompleteResponse, PathEntry};
 use vmux_ecs::search::SearchSet;
 use vmux_ecs::{CommandSet, DomainSet, JobWake, PipelinePlugin};
+use vmux_path::FileUrl;
 use vmux_project::search::{FileWalkConfig, FuzzyMatcher, IndexedPath, WorkspaceFileIndex};
 
 mod index;
@@ -205,30 +203,17 @@ struct PendingPathCompletion {
     query: String,
 }
 
-#[derive(SystemParam)]
-struct Sources<'w, 's> {
-    workspace: Single<'w, 's, Ref<'static, CommandBarWorkspaceSnapshot>>,
-    projects: Single<'w, 's, Ref<'static, CommandBarProjectRoots>>,
-    work: Single<'w, 's, Ref<'static, CommandBarWorkSnapshot>>,
-}
+#[derive(Clone, Copy)]
+struct CompletionRoots<'a>(&'a CommandBarWorkspaceSnapshot, &'a CommandBarProjectRoots);
 
-impl Sources<'_, '_> {
-    fn roots(&self, query: &str) -> Vec<PathBuf> {
-        let trimmed = query.trim();
-        if trimmed.starts_with('/') || trimmed.starts_with('~') || trimmed.starts_with('.') {
-            return Vec::new();
-        }
-        self.all()
-    }
-
-    fn all(&self) -> Vec<PathBuf> {
+impl From<CompletionRoots<'_>> for Vec<PathBuf> {
+    fn from(CompletionRoots(workspace, projects): CompletionRoots<'_>) -> Self {
         let mut roots = Vec::new();
-        for candidate in self
-            .workspace
+        for candidate in workspace
             .project_root
             .as_deref()
             .into_iter()
-            .chain(self.projects.roots.iter().map(String::as_str))
+            .chain(projects.roots.iter().map(String::as_str))
         {
             let root = PathBuf::from(candidate.trim());
             if roots.contains(&root) || !root.is_dir() {
@@ -238,19 +223,16 @@ impl Sources<'_, '_> {
         }
         roots
     }
+}
 
-    fn include(roots: &mut Vec<PathBuf>, additional: &[PathBuf]) {
-        for root in additional {
-            if !roots.contains(root) {
-                roots.push(root.clone());
-            }
-        }
-    }
+#[derive(Clone, Copy)]
+struct ActiveCompletionRoot<'a>(&'a CommandBarWorkspaceSnapshot, &'a CommandBarProjectRoots);
 
-    fn active_root(&self) -> Option<PathBuf> {
+impl From<ActiveCompletionRoot<'_>> for Option<PathBuf> {
+    fn from(ActiveCompletionRoot(workspace, projects): ActiveCompletionRoot<'_>) -> Self {
         for candidate in [
-            self.projects.active.as_deref(),
-            self.workspace.project_root.as_deref(),
+            projects.active.as_deref(),
+            workspace.project_root.as_deref(),
         ] {
             let Some(candidate) = candidate else {
                 continue;
@@ -262,15 +244,16 @@ impl Sources<'_, '_> {
         }
         None
     }
+}
 
-    fn recent_paths(&self) -> Vec<String> {
-        Self::extract_recent_paths(&self.work.recent_files)
-    }
+#[derive(Clone, Copy)]
+struct RecentFilePaths<'a>(&'a [CommandBarRecentFile]);
 
-    fn extract_recent_paths(files: &[CommandBarRecentFile]) -> Vec<String> {
+impl From<RecentFilePaths<'_>> for Vec<String> {
+    fn from(RecentFilePaths(files): RecentFilePaths<'_>) -> Self {
         let mut opened = Vec::with_capacity(files.len());
         for file in files {
-            let Some(path) = vmux_path::FileUrl::parse(&file.url).and_then(|url| url.path()) else {
+            let Some(path) = FileUrl::parse(&file.url).and_then(|url| url.path()) else {
                 continue;
             };
             opened.push(path.to_string_lossy().into_owned());

@@ -11,11 +11,11 @@ use super::super::model::{
     ExtensionModel, ExtensionModelEvent, ExtensionWindowId, ExtensionWindowSnapshot,
     VirtualWindowModelEvent,
 };
-use super::read::WindowRead;
+use super::read::ResolvedWindowId;
 use super::{
     LastFocusedExtensionWindow, UpdateHostWindowRequest, VirtualExtensionWindow,
-    VirtualWindowOwner, VirtualWindowSnapshot, VirtualWindowTabs, WINDOW_ID_NONE, WindowUpdateInfo,
-    WindowUpdatePatch,
+    VirtualWindowOwner, VirtualWindowSnapshot, VirtualWindowTabs, VirtualWindowUrls,
+    WINDOW_ID_NONE, WindowUpdateInfo, WindowUpdatePatch,
 };
 
 pub(super) struct UpdatePlugin;
@@ -169,29 +169,45 @@ fn update(
     requests: Query<(Entity, &ExtensionCall, &UpdateMethod), Added<UpdateMethod>>,
     model: Single<&ExtensionModel>,
     mut last_focused: Single<&mut LastFocusedExtensionWindow>,
-    mut windows: ParamSet<(
-        WindowRead,
-        Query<
-            (
-                Entity,
-                &ExtensionWindowId,
-                &mut VirtualWindowSnapshot,
-                &VirtualWindowTabs,
-                Option<&VirtualWindowOwner>,
-            ),
-            With<VirtualExtensionWindow>,
-        >,
-    )>,
+    mut windows: Query<
+        (
+            Entity,
+            &ExtensionWindowId,
+            &mut VirtualWindowSnapshot,
+            &VirtualWindowUrls,
+            &VirtualWindowTabs,
+            Option<&VirtualWindowOwner>,
+        ),
+        With<VirtualExtensionWindow>,
+    >,
     mut update_host_window: MessageWriter<UpdateHostWindowRequest>,
     mut events: MessageWriter<ExtensionModelEvent>,
     mut virtual_events: MessageWriter<VirtualWindowModelEvent>,
 ) -> Vec<(Entity, Result<serde_json::Value, ExtensionApiError>)> {
     let mut outcomes = Vec::new();
     for (entity, pending, method) in &requests {
-        let patch = windows
-            .p0()
-            .resolve_id(method.window_id, &pending.request.caller_context, &model)
-            .and_then(|id| UpdateHostWindowRequest::try_from((id, &method.update_info)));
+        let resolved_id = {
+            let entries: Vec<_> = windows
+                .iter()
+                .map(|(_, wid, snap, urls, _, owner)| {
+                    (
+                        wid.0,
+                        snap.focused,
+                        urls.0.as_slice(),
+                        owner.map(|o| o.0.as_str()),
+                    )
+                })
+                .collect();
+            ResolvedWindowId::try_from((
+                method.window_id,
+                entries.as_slice(),
+                &pending.request.caller_context,
+                *model,
+            ))
+            .map(|r| r.0)
+        };
+        let patch =
+            resolved_id.and_then(|id| UpdateHostWindowRequest::try_from((id, &method.update_info)));
         let patch = match patch {
             Ok(patch) => patch,
             Err(error) => {
@@ -202,9 +218,8 @@ fn update(
         let id = patch.window_id;
         let caller_id = pending.request.caller_context.extension_id();
         let target = windows
-            .p1()
             .iter()
-            .find_map(|(window_entity, wid, _, _, owner)| {
+            .find_map(|(window_entity, wid, _, _, _, owner)| {
                 (wid.0 == id).then_some((
                     window_entity,
                     owner.is_some_and(|owner| owner.0 == caller_id),
@@ -222,17 +237,15 @@ fn update(
                 continue;
             }
             if patch.focused == Some(true) {
-                for (_, wid, mut entry, ..) in &mut windows.p1() {
+                for (_, wid, mut entry, ..) in &mut windows {
                     if wid.0 != id {
                         entry.focused = false;
                     }
                 }
                 last_focused.0 = Some(id);
             }
-            let mut virtual_windows = windows.p1();
-            let (_, _, mut snapshot, tabs, _) = virtual_windows
-                .get_mut(target_entity)
-                .expect("known window");
+            let (_, _, mut snapshot, _, tabs, _) =
+                windows.get_mut(target_entity).expect("known window");
             let outcome =
                 VirtualUpdateOutcome::from((&patch, id, &mut *snapshot, tabs, *model, pending));
             if let Some(fallback) = outcome.fallback_focus {

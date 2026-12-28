@@ -1,13 +1,15 @@
+use std::marker::PhantomData;
+use std::path::PathBuf;
+
 use bevy_app::{App, Plugin};
-use bevy_ecs::prelude::On;
-use bevy_tasks::IoTaskPool;
-use vmux_vm::EngineClient;
+use bevy_ecs::prelude::{Commands, On};
+use vmux_vm::{EngineClient, Owner};
 
 use crate::platform::EngineLogs;
 
 use super::{
-    Admission, Configure, Configured, ControlTask, Inspect, LogText, Mutation, ReadLogs, Start,
-    Started, StatusRead, Stop, Stopped,
+    AdmitOperation, Configure, Configured, Inspect, LogText, Mutation, ReadLogs, Start, Started,
+    StatusRead, Stop, Stopped,
 };
 
 pub(super) struct EngineControlPlugin;
@@ -22,125 +24,85 @@ impl Plugin for EngineControlPlugin {
     }
 }
 
-fn start(trigger: On<Start>, mut admission: Admission) {
+fn start(trigger: On<Start>, mut commands: Commands) {
     let request = trigger.event();
-    let Some((entity, helper, owner, wake)) = admission.accept::<Started>(
-        request.entity,
-        &request.target,
-        "container.start",
-        Some(Mutation {
-            starting: true,
-            stopping: false,
-        }),
-    ) else {
-        return;
-    };
-    let request = Start {
+    let owned_request = Start {
         entity: request.entity,
         target: request.target.clone(),
         ownership: request.ownership,
     };
-    admission
-        .commands
-        .entity(entity)
-        .insert(ControlTask(IoTaskPool::get().spawn(async move {
-            let result = Admission::execute_start(&request, &helper, &owner);
-            if let Some(wake) = wake {
-                wake.wake();
-            }
-            result
-        })));
+    commands.queue(AdmitOperation {
+        entity: request.entity,
+        target: request.target.clone(),
+        name: "container.start",
+        mutation: Some(Mutation {
+            starting: true,
+            stopping: false,
+        }),
+        work: move |helper: PathBuf, owner: Owner| {
+            Started::try_from((&owned_request, helper.as_path(), &owner))
+        },
+        result: PhantomData::<Started>,
+    });
 }
 
-fn stop(trigger: On<Stop>, mut admission: Admission) {
+fn stop(trigger: On<Stop>, mut commands: Commands) {
     let request = trigger.event();
-    let Some((entity, _, _, wake)) = admission.accept::<Stopped>(
-        request.entity,
-        &request.target,
-        "container.stop",
-        Some(Mutation {
+    let settings = request.target.settings.clone();
+    commands.queue(AdmitOperation {
+        entity: request.entity,
+        target: request.target.clone(),
+        name: "container.stop",
+        mutation: Some(Mutation {
             starting: false,
             stopping: true,
         }),
-    ) else {
-        return;
-    };
-    let settings = request.target.settings.clone();
-    admission
-        .commands
-        .entity(entity)
-        .insert(ControlTask(IoTaskPool::get().spawn(async move {
+        work: move |_, _| {
             let client = EngineClient::new(settings);
-            let result = client.stop().map(|()| Stopped(client.status()));
-            if let Some(wake) = wake {
-                wake.wake();
-            }
-            result
-        })));
+            client.stop().map(|()| Stopped(client.status()))
+        },
+        result: PhantomData::<Stopped>,
+    });
 }
 
-fn inspect(trigger: On<Inspect>, mut admission: Admission) {
+fn inspect(trigger: On<Inspect>, mut commands: Commands) {
     let request = trigger.event();
-    let Some((entity, _, _, wake)) =
-        admission.accept::<StatusRead>(request.entity, &request.target, "container.status", None)
-    else {
-        return;
-    };
     let settings = request.target.settings.clone();
-    admission
-        .commands
-        .entity(entity)
-        .insert(ControlTask(IoTaskPool::get().spawn(async move {
-            let result = Ok(StatusRead(EngineClient::new(settings).status()));
-            if let Some(wake) = wake {
-                wake.wake();
-            }
-            result
-        })));
+    commands.queue(AdmitOperation {
+        entity: request.entity,
+        target: request.target.clone(),
+        name: "container.status",
+        mutation: None,
+        work: move |_, _| Ok(StatusRead(EngineClient::new(settings).status())),
+        result: PhantomData::<StatusRead>,
+    });
 }
 
-fn logs(trigger: On<ReadLogs>, mut admission: Admission) {
+fn logs(trigger: On<ReadLogs>, mut commands: Commands) {
     let request = trigger.event();
-    let Some((entity, _, _, wake)) =
-        admission.accept::<LogText>(request.entity, &request.target, "container.logs", None)
-    else {
-        return;
-    };
     let settings = request.target.settings.clone();
-    admission
-        .commands
-        .entity(entity)
-        .insert(ControlTask(IoTaskPool::get().spawn(async move {
-            let result = EngineLogs::try_from(&settings).map(|logs| LogText(logs.0));
-            if let Some(wake) = wake {
-                wake.wake();
-            }
-            result
-        })));
+    commands.queue(AdmitOperation {
+        entity: request.entity,
+        target: request.target.clone(),
+        name: "container.logs",
+        mutation: None,
+        work: move |_, _| EngineLogs::try_from(&settings).map(|logs| LogText(logs.0)),
+        result: PhantomData::<LogText>,
+    });
 }
 
-fn configure(trigger: On<Configure>, mut admission: Admission) {
+fn configure(trigger: On<Configure>, mut commands: Commands) {
     let request = trigger.event();
-    let Some((entity, _, _, wake)) = admission.accept::<Configured>(
-        request.entity,
-        &request.target,
-        "container.configure",
-        Some(Mutation {
+    let settings = request.target.settings.clone();
+    commands.queue(AdmitOperation {
+        entity: request.entity,
+        target: request.target.clone(),
+        name: "container.configure",
+        mutation: Some(Mutation {
             starting: false,
             stopping: false,
         }),
-    ) else {
-        return;
-    };
-    let settings = request.target.settings.clone();
-    admission
-        .commands
-        .entity(entity)
-        .insert(ControlTask(IoTaskPool::get().spawn(async move {
-            let result = EngineClient::new(settings).configure().map(Configured);
-            if let Some(wake) = wake {
-                wake.wake();
-            }
-            result
-        })));
+        work: move |_, _| EngineClient::new(settings).configure().map(Configured),
+        result: PhantomData::<Configured>,
+    });
 }

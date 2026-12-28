@@ -37,4 +37,6 @@ pub struct PendingPrefix {
     pub accepted: Option<(vmux_ecs::input::NativeKey, Instant)>,
     pub repeating: bool,
     pub(super) window: Option<Entity>,
+    pub(super) suppressed: bool,
+    pub(super) text_entry: bool,
 }

@@ -4,17 +4,17 @@ use serde::Deserialize;
 
 use crate::protocol::ExtensionApiError;
 
-use super::model::{ExtensionWindowSnapshot, VirtualWindowModelEvent};
-pub(super) use popup_windows::PopupWindows;
-use snapshot::VirtualWindowSnapshot;
+use super::model::{
+    ExtensionModelEvent as ModelEvent, ExtensionWindowSnapshot, VirtualWindowModelEvent,
+};
+pub(super) use snapshot::VirtualWindowSnapshot;
 pub use urls::CloseExtensionWindowRequest;
-use urls::{VirtualWindowTabs, VirtualWindowUrls, WindowUrlMatch};
+pub(super) use urls::{VirtualWindowTabs, VirtualWindowUrls, WindowUrlMatch};
 
 mod create;
 mod create_spec;
 mod lifecycle;
 mod list;
-mod popup_windows;
 mod read;
 mod remove;
 mod snapshot;
@@ -31,6 +31,7 @@ impl Plugin for ExtensionWindowsPlugin {
             .add_message::<CloseExtensionWindowRequest>()
             .add_message::<UpdateHostWindowRequest>()
             .add_message::<VirtualWindowModelEvent>()
+            .add_observer(emit_model_event)
             .add_plugins((
                 lifecycle::LifecyclePlugin,
                 read::ReadPlugin,
@@ -39,6 +40,28 @@ impl Plugin for ExtensionWindowsPlugin {
                 update::UpdatePlugin,
                 remove::RemovePlugin,
             ));
+    }
+}
+
+#[derive(Event)]
+pub(crate) struct EmitWindowModelEvent {
+    pub(crate) owner: Option<String>,
+    pub(crate) event: ModelEvent,
+}
+
+fn emit_model_event(
+    trigger: On<EmitWindowModelEvent>,
+    mut events: MessageWriter<ModelEvent>,
+    mut virtual_events: MessageWriter<VirtualWindowModelEvent>,
+) {
+    let payload = trigger.event();
+    if let Some(owner) = payload.owner.as_deref() {
+        virtual_events.write(VirtualWindowModelEvent {
+            owner: owner.to_string(),
+            event: payload.event.clone(),
+        });
+    } else {
+        events.write(payload.event.clone());
     }
 }
 

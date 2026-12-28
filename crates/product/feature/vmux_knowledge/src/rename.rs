@@ -9,7 +9,8 @@ use vmux_ecs::{JobWake, OperationState, Order, TaskPoll};
 use vmux_markdown::{DocumentLink, LinkSyntax};
 use vmux_path::PathIdentity;
 
-use crate::KnowledgeGraph;
+use crate::KnowledgeIndex;
+use crate::graph::{KnowledgeNote, LinkTarget as NoteLinkTarget, NoteLink};
 use crate::platform::NoteRewriteApplied;
 
 #[cfg(test)]
@@ -226,16 +227,24 @@ struct RewriteDone;
 #[derive(Component)]
 struct RewriteTask(Task<Result<(), String>>);
 
-fn prepare(trigger: On<PrepareKnowledgeRename>, graph: KnowledgeGraph, mut commands: Commands) {
+fn prepare(
+    trigger: On<PrepareKnowledgeRename>,
+    roots: Query<&KnowledgeIndex>,
+    notes: Query<(Entity, &KnowledgeNote, &ChildOf)>,
+    children: Query<&Children>,
+    links: Query<(&NoteLink, &Order, Option<&NoteLinkTarget>)>,
+    mut commands: Commands,
+) {
     let request = trigger.event();
-    let Some(root) = graph.root(request.entity) else {
+    let Ok(index) = roots.get(request.entity) else {
         return;
     };
+    let root = index.root.as_path();
     let old = PathBuf::from(PathIdentity::resolve(&request.old));
     let new = PathBuf::from(PathIdentity::resolve(&request.new));
     commands.entity(request.entity).remove::<RewriteFailed>();
     let mut post_paths = HashSet::new();
-    for (entity, note, _, _, parent) in &graph.resolver.notes {
+    for (entity, note, parent) in &notes {
         if parent.parent() != request.entity {
             continue;
         }
@@ -248,13 +257,13 @@ fn prepare(trigger: On<PrepareKnowledgeRename>, graph: KnowledgeGraph, mut comma
         };
         post_paths.insert(relocated);
     }
-    for (entity, source, _, _, parent) in &graph.resolver.notes {
+    for (entity, source, parent) in &notes {
         if parent.parent() != request.entity {
             continue;
         }
         let mut replacements = Vec::new();
         let mut seen_spans = HashSet::new();
-        let Ok(children) = graph.children.get(entity) else {
+        let Ok(note_children) = children.get(entity) else {
             continue;
         };
         let source_moved = source.path.starts_with(&old);
@@ -262,13 +271,13 @@ fn prepare(trigger: On<PrepareKnowledgeRename>, graph: KnowledgeGraph, mut comma
             Ok(suffix) => new.join(suffix),
             Err(_) => source.path.clone(),
         };
-        for link_entity in children.iter() {
-            let Ok((link, _, order, target)) = graph.links.get(link_entity) else {
+        for link_entity in note_children.iter() {
+            let Ok((link, order, target)) = links.get(link_entity) else {
                 continue;
             };
             let Some(target) = target else { continue };
             let target = target.0;
-            let Ok((_, target, _, _, _)) = graph.resolver.notes.get(target) else {
+            let Ok((_, target, _)) = notes.get(target) else {
                 continue;
             };
             let target_moved = target.path.starts_with(&old);

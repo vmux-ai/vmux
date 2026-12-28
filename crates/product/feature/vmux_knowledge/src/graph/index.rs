@@ -1,16 +1,15 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use bevy_app::{App, Plugin};
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 use vmux_ecs::Order;
 use vmux_markdown::LinkSyntax;
 use vmux_path::PathIdentity;
 
 use super::KnowledgeResolvedLink;
 use super::model::{
-    Anchor, AnchorLookup, KnowledgeIndex, KnowledgeNote, KnowledgeReady, LinkTarget, LiveKnowledge,
-    Lookup, MaterializeKnowledge, NoteLink, NoteRoot, NoteText, PublishKnowledge, RebuildKnowledge,
+    Anchor, AnchorLookup, KnowledgeIndex, KnowledgeNote, KnowledgeReady, LinkTarget, Lookup,
+    MaterializeKnowledge, NoteLink, NoteRoot, NoteText, PublishKnowledge, RebuildKnowledge,
     ResolveKnowledge, RetireKnowledge,
 };
 use crate::markdown::{LinkText, VaultLinkPath};
@@ -99,7 +98,11 @@ fn rebuild(
     for (_, entity, note, name) in ordered {
         lookup.paths.insert(note.path.clone(), entity);
         for key in NoteRoot::note_keys(note, name.as_str()) {
-            lookup.keys.entry(key).or_default().push(entity);
+            lookup.keys.entry(key).or_default().push((
+                entity,
+                note.path.clone(),
+                note.relative.clone(),
+            ));
         }
     }
     commands.entity(trigger.entity).insert(lookup);
@@ -108,138 +111,112 @@ fn rebuild(
     });
 }
 
-#[derive(SystemParam)]
-pub(crate) struct KnowledgeResolver<'w, 's> {
-    pub(super) indexes: Query<'w, 's, (Entity, &'static KnowledgeIndex), With<LiveKnowledge>>,
-    pub(super) roots: Query<'w, 's, &'static KnowledgeIndex>,
-    lookups: Query<'w, 's, &'static Lookup>,
-    pub(crate) notes: Query<
-        'w,
-        's,
-        (
-            Entity,
-            &'static KnowledgeNote,
-            &'static Name,
-            &'static Order,
-            &'static ChildOf,
+#[derive(Clone, Copy)]
+pub(crate) struct ResolvedNoteEntity(pub(crate) Option<Entity>);
+
+impl From<(&KnowledgeIndex, &Lookup, &Path, LinkSyntax, &str)> for ResolvedNoteEntity {
+    fn from(
+        (index, lookup, source, syntax, target): (
+            &KnowledgeIndex,
+            &Lookup,
+            &Path,
+            LinkSyntax,
+            &str,
         ),
-    >,
-    anchors: Query<'w, 's, &'static Anchor>,
-    children: Query<'w, 's, &'static Children>,
-}
-
-impl KnowledgeResolver<'_, '_> {
-    pub(super) fn note_entity(
-        &self,
-        owner: Entity,
-        source: &Path,
-        syntax: LinkSyntax,
-        target: &str,
-    ) -> Option<Entity> {
-        let source = std::path::PathBuf::from(PathIdentity::resolve(source));
-        self.note_entity_canonical(owner, &source, syntax, target)
-    }
-
-    fn note_entity_canonical(
-        &self,
-        owner: Entity,
-        source: &Path,
-        syntax: LinkSyntax,
-        target: &str,
-    ) -> Option<Entity> {
-        let lookup = self.lookups.get(owner).ok()?;
+    ) -> Self {
+        let canonical = PathBuf::from(PathIdentity::resolve(source));
         if target.trim().is_empty() {
-            return lookup.paths.get(source).copied();
+            return Self(lookup.paths.get(&canonical).copied());
         }
         if syntax == LinkSyntax::Markdown {
-            let root = self.roots.get(owner).ok()?.root.as_path();
-            for candidate in VaultLinkPath::new(root, source).markdown_candidates(target) {
+            for candidate in
+                VaultLinkPath::new(index.root.as_path(), &canonical).markdown_candidates(target)
+            {
                 if let Some(entity) = lookup.paths.get(&candidate).copied() {
-                    return Some(entity);
+                    return Self(Some(entity));
                 }
             }
-            return None;
+            return Self(None);
         }
-        let candidates = lookup.keys.get(&NoteText(target).normalized())?;
+        let Some(candidates) = lookup.keys.get(&NoteText(target).normalized()) else {
+            return Self(None);
+        };
         let mut found = None;
-        for entity in candidates {
-            let Ok((_, note, _, _, parent)) = self.notes.get(*entity) else {
-                continue;
-            };
-            if parent.parent() != owner {
-                continue;
-            }
+        for (entity, path, relative) in candidates {
             let score = (
-                note.path.parent() != source.parent(),
-                note.relative.matches('/').count(),
-                note.relative.len(),
+                path.parent() != canonical.parent(),
+                relative.matches('/').count(),
+                relative.len(),
             );
             if found.is_none_or(|(_, previous)| score < previous) {
                 found = Some((*entity, score));
             }
         }
-        found.map(|(entity, _)| entity)
+        Self(found.map(|(entity, _)| entity))
     }
+}
 
-    pub(crate) fn resolve_link(
-        &self,
-        owner: Entity,
-        source: &Path,
-        syntax: LinkSyntax,
-        note: &str,
-        anchor: Option<&str>,
-    ) -> KnowledgeResolvedLink {
-        let Some(entity) = self.note_entity(owner, source, syntax, note) else {
-            let path = self
-                .roots
-                .get(owner)
-                .ok()
-                .and_then(|index| {
-                    VaultLinkPath::new(&index.root, source).safe_candidate(syntax, note)
-                })
-                .unwrap_or_default();
-            return KnowledgeResolvedLink {
-                path,
-                title: LinkText(note).fallback_title(syntax),
-                line: None,
-                exists: false,
-            };
-        };
-        let (_, target, name, _, _) = self.notes.get(entity).unwrap();
-        let line = anchor.and_then(|anchor| {
-            let children = self.children.get(entity).ok()?;
-            AnchorLookup(anchor).match_line(
-                children
-                    .iter()
-                    .filter_map(|child| self.anchors.get(child).ok()),
-            )
-        });
-        KnowledgeResolvedLink {
-            path: target.path.clone(),
-            title: name.as_str().to_string(),
-            line,
-            exists: true,
+#[derive(Clone, Copy)]
+pub(crate) struct MissingLinkResolution<'a>(
+    pub(crate) Option<&'a KnowledgeIndex>,
+    pub(crate) &'a Path,
+    pub(crate) LinkSyntax,
+    pub(crate) &'a str,
+);
+
+impl From<MissingLinkResolution<'_>> for KnowledgeResolvedLink {
+    fn from(MissingLinkResolution(index, source, syntax, note): MissingLinkResolution<'_>) -> Self {
+        let canonical = PathBuf::from(PathIdentity::resolve(source));
+        let path = index
+            .and_then(|index| {
+                VaultLinkPath::new(&index.root, &canonical).safe_candidate(syntax, note)
+            })
+            .unwrap_or_default();
+        Self {
+            path,
+            title: LinkText(note).fallback_title(syntax),
+            line: None,
+            exists: false,
         }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct MatchedAnchorLine(pub(crate) Option<u32>);
+
+impl<'a> From<(Option<&str>, Vec<&'a Anchor>)> for MatchedAnchorLine {
+    fn from((anchor, anchors): (Option<&str>, Vec<&'a Anchor>)) -> Self {
+        Self(anchor.and_then(|anchor| AnchorLookup(anchor).match_line(anchors.into_iter())))
     }
 }
 
 fn resolve_links(
     trigger: On<ResolveKnowledge>,
-    resolver: KnowledgeResolver,
+    roots: Query<(&KnowledgeIndex, &Lookup)>,
+    notes: Query<(&KnowledgeNote, &ChildOf)>,
     links: Query<(Entity, &NoteLink, &ChildOf)>,
     mut commands: Commands,
 ) {
+    let Ok((index, lookup)) = roots.get(trigger.entity) else {
+        commands.trigger(PublishKnowledge {
+            entity: trigger.entity,
+        });
+        return;
+    };
     for (entity, link, source) in &links {
-        let Ok((_, note, _, _, owner)) = resolver.notes.get(source.parent()) else {
+        let Ok((note, owner)) = notes.get(source.parent()) else {
             continue;
         };
         if owner.parent() == trigger.entity {
-            match resolver.note_entity_canonical(
-                trigger.entity,
-                &note.path,
+            match ResolvedNoteEntity::from((
+                index,
+                lookup,
+                note.path.as_path(),
                 link.link.syntax,
-                &link.link.note,
-            ) {
+                link.link.note.as_str(),
+            ))
+            .0
+            {
                 Some(target) => {
                     commands.entity(entity).insert(LinkTarget(target));
                 }

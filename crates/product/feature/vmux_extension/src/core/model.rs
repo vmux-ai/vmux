@@ -113,7 +113,7 @@ pub struct Ticket {
 }
 
 #[derive(Component)]
-pub(crate) struct Scope(pub Ticket);
+pub struct Scope(pub Ticket);
 
 #[derive(Message, Clone)]
 pub struct LoadRequest(pub Ticket);

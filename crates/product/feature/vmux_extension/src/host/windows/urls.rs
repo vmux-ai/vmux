@@ -6,12 +6,12 @@ use serde_json::Value;
 use crate::protocol::ExtensionApiError;
 
 #[derive(Component, Clone, Debug)]
-pub(super) struct VirtualWindowUrls(pub(super) Vec<String>);
+pub(crate) struct VirtualWindowUrls(pub(crate) Vec<String>);
 
-pub(super) struct WindowUrlMatch<'a>(pub(super) &'a str);
+pub(crate) struct WindowUrlMatch<'a>(pub(crate) &'a str);
 
 impl WindowUrlMatch<'_> {
-    pub(super) fn same_document(&self, actual: &str) -> bool {
+    pub(crate) fn same_document(&self, actual: &str) -> bool {
         let (Ok(mut expected), Ok(mut actual)) = (url::Url::parse(self.0), url::Url::parse(actual))
         else {
             return self.0 == actual;
@@ -21,7 +21,7 @@ impl WindowUrlMatch<'_> {
         expected == actual
     }
 
-    pub(super) fn page_matches(&self, actual: &str) -> bool {
+    pub(crate) fn page_matches(&self, actual: &str) -> bool {
         if self.same_document(actual) {
             return true;
         }
@@ -36,7 +36,7 @@ impl WindowUrlMatch<'_> {
 }
 
 #[derive(Component, Clone, Debug, Default)]
-pub(super) struct VirtualWindowTabs(pub(super) Vec<i32>, pub(super) HashSet<i32>);
+pub(crate) struct VirtualWindowTabs(pub(crate) Vec<i32>, pub(crate) HashSet<i32>);
 
 #[derive(Message, Clone, Debug, PartialEq, Eq)]
 pub struct CloseExtensionWindowRequest {

@@ -10,14 +10,20 @@ use vmux_contract::knowledge::{
     KnowledgeCompletionResponse, KnowledgeNoteCreated, LiveKnowledgeVault, NoteGraphResolved,
     PrepareVaultRename, ResolveNoteGraphRequest, VaultRenameCompleted, VaultRenamePrepared,
 };
-use vmux_ecs::{JobWake, OperationState, TaskPoll};
+use vmux_ecs::{JobWake, OperationState, Order, TaskPoll};
 use vmux_markdown::{DocumentLink, LinkSyntax};
+use vmux_path::PathIdentity;
 
+use crate::graph::{
+    Anchor, IncomingLinks, KnowledgeNote, Lookup, MatchedAnchorLine, MissingLinkResolution,
+    NoteLink, NoteText, ResolvedNoteEntity, UnlinkedMentions,
+};
 use crate::storage::VaultNoteOpener;
 use crate::{
-    ApplyKnowledgeRename, KnowledgeGraph, KnowledgeIndex, KnowledgeReady, KnowledgeRenameComplete,
-    KnowledgeRenamePlugin, KnowledgeRenamePrepared, KnowledgeVault, LiveKnowledge,
-    MaterializeKnowledge, PrepareKnowledgeRename, RawSnapshot, RetireKnowledge,
+    ApplyKnowledgeRename, KnowledgeBacklink, KnowledgeIndex, KnowledgeReady,
+    KnowledgeRenameComplete, KnowledgeRenamePlugin, KnowledgeRenamePrepared, KnowledgeResolvedLink,
+    KnowledgeVault, LiveKnowledge, MaterializeKnowledge, PrepareKnowledgeRename, RawSnapshot,
+    RetireKnowledge,
 };
 
 pub(super) struct KnowledgeBridgePlugin;
@@ -41,6 +47,7 @@ impl Plugin for KnowledgeBridgePlugin {
             .add_observer(create_note)
             .add_observer(complete_wiki)
             .add_observer(resolve_note)
+            .add_observer(resolve_note_references)
             .add_observer(prepare_vault_rename)
             .add_observer(on_rename_ready)
             .add_observer(on_rename_prepared)
@@ -102,17 +109,52 @@ fn create_note(trigger: On<CreateKnowledgeNoteRequest>, mut commands: Commands) 
 
 fn complete_wiki(
     trigger: On<KnowledgeCompletionRequest>,
-    graph: KnowledgeGraph,
+    indexes: Query<(Entity, &KnowledgeIndex), With<LiveKnowledge>>,
+    notes: Query<(&KnowledgeNote, &Name, &Order, &ChildOf)>,
     mut commands: Commands,
 ) {
     let request = trigger.event();
-    let Some((owner, index)) = graph.index() else {
+    let Ok((owner, index)) = indexes.single() else {
         return;
     };
     if !index.loaded || !request.path.starts_with(&index.root) {
         return;
     }
-    let entries = graph.completions(owner, &request.prefix, request.limit);
+    let prefix = NoteText(&request.prefix).normalized();
+    let mut values = Vec::new();
+    for (note, name, order, parent) in &notes {
+        if parent.parent() != owner {
+            continue;
+        }
+        let title = NoteText(name.as_str()).normalized();
+        let relative = NoteText(&note.relative).normalized();
+        if prefix.is_empty()
+            || title.contains(&prefix)
+            || relative.contains(&prefix)
+            || note
+                .aliases
+                .iter()
+                .any(|alias| NoteText(alias).normalized().contains(&prefix))
+        {
+            values.push((
+                !title.starts_with(&prefix),
+                name.as_str().to_string(),
+                note.relative.clone(),
+                order.0,
+            ));
+        }
+    }
+    values.sort_by(|left, right| {
+        left.0
+            .cmp(&right.0)
+            .then_with(|| left.1.to_lowercase().cmp(&right.1.to_lowercase()))
+            .then(left.3.cmp(&right.3))
+    });
+    let entries = values
+        .into_iter()
+        .take(request.limit)
+        .map(|(_, title, relative, _)| (title, relative))
+        .collect();
     commands.trigger(KnowledgeCompletionResponse {
         entity: trigger.event_target(),
         entries,
@@ -121,59 +163,177 @@ fn complete_wiki(
     });
 }
 
+#[derive(Event)]
+struct ResolveNoteReferences {
+    entity: Entity,
+    path: PathBuf,
+    links: Vec<(PathBuf, String, Option<u32>, bool)>,
+}
+
 fn resolve_note(
     trigger: On<ResolveNoteGraphRequest>,
-    graph: KnowledgeGraph,
+    indexes: Query<(&KnowledgeIndex, Option<&Lookup>), With<LiveKnowledge>>,
+    notes: Query<(&KnowledgeNote, &Name, Option<&Children>)>,
+    anchors: Query<&Anchor>,
     mut commands: Commands,
 ) {
     let request = trigger.event();
-    let (links, references) = graph
-        .index()
-        .filter(|(_, index)| index.loaded && request.path.starts_with(&index.root))
-        .map(|(owner, _)| {
-            let links = request
-                .links
-                .iter()
-                .map(|(wiki, target)| {
-                    let syntax = if *wiki {
-                        LinkSyntax::Wiki
-                    } else {
-                        LinkSyntax::Markdown
-                    };
-                    let (note, anchor) = DocumentLink::split_target(target);
-                    let resolved =
-                        graph.resolve_link(owner, &request.path, syntax, &note, anchor.as_deref());
-                    (
-                        resolved.path,
-                        resolved.title,
-                        resolved.line,
-                        resolved.exists,
-                    )
-                })
-                .collect();
-            let mut references = graph.backlinks(owner, &request.path);
-            let linked = references
-                .iter()
-                .map(|reference| reference.path.clone())
-                .collect::<HashSet<_>>();
-            references.extend(graph.unlinked_mentions_excluding(owner, &request.path, 32, &linked));
-            let references = references
-                .into_iter()
-                .map(|reference| KnowledgeReference {
-                    title: reference.title,
-                    path: reference.path.to_string_lossy().into_owned(),
-                    line: reference.line,
-                    preview: reference.preview,
-                    unlinked: reference.unlinked,
-                })
-                .collect();
-            (links, references)
-        })
-        .unwrap_or_default();
-    commands.trigger(NoteGraphResolved {
+    let Some((index, lookup)) = indexes
+        .single()
+        .ok()
+        .filter(|(index, _)| index.loaded && request.path.starts_with(&index.root))
+    else {
+        commands.trigger(NoteGraphResolved {
+            entity: trigger.event_target(),
+            path: request.path.clone(),
+            links: Vec::new(),
+            references: Vec::new(),
+        });
+        return;
+    };
+    let mut links = Vec::with_capacity(request.links.len());
+    for (wiki, target) in &request.links {
+        let syntax = if *wiki {
+            LinkSyntax::Wiki
+        } else {
+            LinkSyntax::Markdown
+        };
+        let (note_name, anchor) = DocumentLink::split_target(target);
+        let entity = lookup.and_then(|lookup| {
+            ResolvedNoteEntity::from((
+                index,
+                lookup,
+                request.path.as_path(),
+                syntax,
+                note_name.as_str(),
+            ))
+            .0
+        });
+        if let Some((target_note, name, children)) =
+            entity.and_then(|entity| notes.get(entity).ok())
+        {
+            let target_anchors = children
+                .map(|cs| cs.iter().filter_map(|c| anchors.get(c).ok()).collect())
+                .unwrap_or_default();
+            let line = MatchedAnchorLine::from((anchor.as_deref(), target_anchors)).0;
+            links.push((
+                target_note.path.clone(),
+                name.as_str().to_string(),
+                line,
+                true,
+            ));
+        } else {
+            let missing = KnowledgeResolvedLink::from(MissingLinkResolution(
+                Some(index),
+                request.path.as_path(),
+                syntax,
+                note_name.as_str(),
+            ));
+            links.push((missing.path, missing.title, missing.line, missing.exists));
+        }
+    }
+    commands.trigger(ResolveNoteReferences {
         entity: trigger.event_target(),
         path: request.path.clone(),
         links,
+    });
+}
+
+fn resolve_note_references(
+    trigger: On<ResolveNoteReferences>,
+    indexes: Query<(Entity, &KnowledgeIndex, Option<&Lookup>), With<LiveKnowledge>>,
+    notes: Query<(
+        &KnowledgeNote,
+        &Name,
+        &Order,
+        &ChildOf,
+        Option<&IncomingLinks>,
+    )>,
+    note_links: Query<(&NoteLink, &ChildOf, &Order)>,
+    mut commands: Commands,
+) {
+    let req = trigger.event();
+    let Ok((owner, index, lookup)) = indexes.single() else {
+        return;
+    };
+    let canonical_path = PathBuf::from(PathIdentity::resolve(&req.path));
+    let target_entity = lookup.and_then(|lookup| {
+        ResolvedNoteEntity::from((
+            index,
+            lookup,
+            canonical_path.as_path(),
+            LinkSyntax::Wiki,
+            "",
+        ))
+        .0
+    });
+    let mut backlinks = Vec::new();
+    if let Some(target_entity) = target_entity
+        && let Ok((target_note, target_name, _, _, incoming)) = notes.get(target_entity)
+    {
+        if let Some(incoming) = incoming {
+            let mut rows = Vec::new();
+            for link_entity in incoming.iter() {
+                let Ok((link, parent, order)) = note_links.get(link_entity) else {
+                    continue;
+                };
+                let Ok((note, name, source_order, note_owner, _)) = notes.get(parent.parent())
+                else {
+                    continue;
+                };
+                if note_owner.parent() == owner {
+                    rows.push((
+                        source_order.0,
+                        order.0,
+                        KnowledgeBacklink {
+                            path: note.path.clone(),
+                            title: name.as_str().to_string(),
+                            line: link.line,
+                            preview: link.preview.clone(),
+                            unlinked: false,
+                        },
+                    ));
+                }
+            }
+            rows.sort_by(|l, r| {
+                l.2.title
+                    .to_lowercase()
+                    .cmp(&r.2.title.to_lowercase())
+                    .then(l.2.line.cmp(&r.2.line))
+                    .then(l.0.cmp(&r.0))
+                    .then(l.1.cmp(&r.1))
+            });
+            backlinks.extend(rows.into_iter().map(|(_, _, result)| result));
+        }
+        let linked: HashSet<PathBuf> = backlinks.iter().map(|r| r.path.clone()).collect();
+        let ordered: Vec<_> = notes
+            .iter()
+            .filter(|(_, _, _, parent, _)| parent.parent() == owner)
+            .map(|(note, name, order, _, _)| (order.0, note, name))
+            .collect();
+        backlinks.extend(Vec::<KnowledgeBacklink>::from(UnlinkedMentions {
+            canonical_path: canonical_path.as_path(),
+            limit: 32,
+            linked: &linked,
+            target_note,
+            target_name,
+            ordered: &ordered,
+        }));
+    }
+    let references = backlinks
+        .into_iter()
+        .map(|r| KnowledgeReference {
+            title: r.title,
+            path: r.path.to_string_lossy().into_owned(),
+            line: r.line,
+            preview: r.preview,
+            unlinked: r.unlinked,
+        })
+        .collect();
+    commands.trigger(NoteGraphResolved {
+        entity: req.entity,
+        path: req.path.clone(),
+        links: req.links.clone(),
         references,
     });
 }

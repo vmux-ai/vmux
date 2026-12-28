@@ -1,11 +1,12 @@
 use bevy_app::App;
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemState;
 use vmux_api::extension::ExtToggleRequest;
 use vmux_app::VmuxEcsPlugin;
 use vmux_app::extension::ExtensionPlugin;
 use vmux_app::extension::snapshot::{ExtEntry, Index};
-use vmux_app::extension::{Catalog, Root, Seed, Toggle, WriteCompleted, WriteTaskRequest};
+use vmux_app::extension::{
+    CatalogSnapshot, Root, Scope, Seed, Toggle, WriteCompleted, WriteTaskRequest,
+};
 use vmux_app::job::JobsPlugin;
 
 #[test]
@@ -28,13 +29,7 @@ fn an_independent_extension_core_keeps_profile_grants_separate_and_commits_after
         .spawn((Root("/consumer/extensions".into()), Seed(Ok(snapshot))))
         .id();
     app.update();
-    let mut state = SystemState::<Catalog>::new(app.world_mut());
-    let ticket = state
-        .get(app.world())
-        .unwrap()
-        .ticket(root)
-        .unwrap()
-        .clone();
+    let ticket = app.world().get::<Scope>(root).unwrap().0.clone();
     app.world_mut().spawn(Toggle::bundle(
         ticket,
         "work".into(),
@@ -52,10 +47,11 @@ fn an_independent_extension_core_keeps_profile_grants_separate_and_commits_after
         .next()
         .unwrap();
     assert!(
-        !state
-            .get(app.world())
+        !app.world()
+            .get::<CatalogSnapshot>(root)
             .unwrap()
-            .snapshot(root)
+            .index
+            .as_ref()
             .unwrap()
             .entries[0]
             .enabled_for("work")
@@ -67,7 +63,13 @@ fn an_independent_extension_core_keeps_profile_grants_separate_and_commits_after
         result: Ok(()),
     });
     app.update();
-    let snapshot = state.get(app.world()).unwrap().snapshot(root).unwrap();
+    let snapshot = app
+        .world()
+        .get::<CatalogSnapshot>(root)
+        .unwrap()
+        .index
+        .as_ref()
+        .unwrap();
     assert!(snapshot.entries[0].enabled_for("work"));
     assert!(!snapshot.entries[0].enabled_for("personal"));
     assert_eq!(snapshot.entries[0].grants_for("work").permissions, ["tabs"]);

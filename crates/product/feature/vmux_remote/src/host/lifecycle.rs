@@ -3,7 +3,7 @@ use std::time::{Duration, Instant};
 use super::access::{
     AUTHORIZATION_POLL_POLICY, AuthorizationPollDeadline, Authorized, PairingExpiryDeadline,
 };
-use super::observe::{LiveAccountAccess, ServiceObservation};
+use super::observe::{LiveAccountStatus, ServiceObservation};
 use super::{
     DisableRequest, EnableRequest, ObservedAvailability, PairingVisibility, RemotePairingInfo,
     RemotePairingRegistration, RemoteState, RemoteUpdateSet,
@@ -50,18 +50,18 @@ fn reconcile(
         &mut ObservedAvailability,
         &mut PairingVisibility,
         Option<&ServiceObservation>,
+        &LiveAccountStatus,
     )>,
-    account: LiveAccountAccess,
     mut exposure: MessageWriter<SetRemoteExposure>,
     mut enable: MessageWriter<EnableRequest>,
     mut disable: MessageWriter<DisableRequest>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
-    let signed_in = account.signed_in();
-    let available = account.flag_enabled() && signed_in;
     let mut wrote = false;
-    for (entity, mut state, mut observed, mut visibility, service) in &mut states {
+    for (entity, mut state, mut observed, mut visibility, service, account) in &mut states {
+        let signed_in = account.signed_in;
+        let available = account.flag_enabled && signed_in;
         if observed.0 == available {
             continue;
         }
@@ -129,21 +129,21 @@ fn request(
             &mut RemoteState,
             &mut PairingVisibility,
             Option<&ServiceObservation>,
+            &LiveAccountStatus,
         )>,
     >,
     mut exposure: MessageWriter<SetRemoteExposure>,
     mut enable: MessageWriter<EnableRequest>,
     mut disable: MessageWriter<DisableRequest>,
-    account: LiveAccountAccess,
     wake: Option<Res<JobWake>>,
 ) {
-    let (entity, mut state, mut visibility, service) = state.into_inner();
+    let (entity, mut state, mut visibility, service, account) = state.into_inner();
     let enabled = trigger.event().payload.enabled;
-    if enabled && !account.flag_enabled() {
+    if enabled && !account.flag_enabled {
         state.error = "Live is unavailable for this installation".into();
         return;
     }
-    if enabled && !account.signed_in() {
+    if enabled && !account.signed_in {
         state.error = "Sign in to your Vmux account to enable Live".into();
         return;
     }
@@ -231,19 +231,18 @@ fn apply_exposure_saved(
 
 fn begin_enable(
     mut requests: PopulatedMessageReader<EnableRequest>,
-    states: Query<&RemoteState>,
-    account: LiveAccountAccess,
+    states: Query<(&RemoteState, &LiveAccountStatus)>,
     mut prepare: MessageWriter<PrepareRemotePairing>,
     wake: Option<Res<JobWake>>,
 ) {
     let mut wrote = false;
     for request in requests.read() {
-        let Ok(state) = states.get(request.target) else {
+        let Ok((state, account)) = states.get(request.target) else {
             continue;
         };
         if !state.enabled
             || request.generation != state.operation_generation
-            || !account.available()
+            || !(account.flag_enabled && account.signed_in)
         {
             continue;
         }
@@ -301,19 +300,22 @@ fn disable(
 
 fn apply_prepared_pairing(
     mut results: PopulatedMessageReader<RemotePairingPrepared>,
-    mut states: Query<(&mut RemoteState, Option<&ServiceObservation>)>,
-    account: LiveAccountAccess,
+    mut states: Query<(
+        &mut RemoteState,
+        Option<&ServiceObservation>,
+        &LiveAccountStatus,
+    )>,
     clock: Option<Res<Clock>>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for prepared in results.read() {
-        let Ok((mut state, service)) = states.get_mut(prepared.target) else {
+        let Ok((mut state, service, account)) = states.get_mut(prepared.target) else {
             continue;
         };
         if prepared.generation != state.operation_generation
             || !state.enabled
-            || !account.available()
+            || !(account.flag_enabled && account.signed_in)
         {
             continue;
         }

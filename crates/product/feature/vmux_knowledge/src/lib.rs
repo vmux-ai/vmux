@@ -1,7 +1,7 @@
 #[cfg(feature = "host")]
 pub use graph::{
-    KnowledgeBacklink, KnowledgeBrokenLink, KnowledgeGraph, KnowledgeGraphPlugin, KnowledgeIndex,
-    KnowledgeReady, KnowledgeResolvedLink, KnowledgeSearchHit, LiveKnowledge, MaterializeKnowledge,
+    KnowledgeBacklink, KnowledgeBrokenLink, KnowledgeGraphPlugin, KnowledgeIndex, KnowledgeReady,
+    KnowledgeResolvedLink, KnowledgeSearchHit, LiveKnowledge, MaterializeKnowledge,
     RetireKnowledge,
 };
 #[cfg(feature = "host")]

@@ -1,6 +1,5 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 use bevy_log::prelude::*;
 use vmux_api::VmuxRoute;
 use vmux_api::extension::{
@@ -14,9 +13,13 @@ use vmux_ecs::{
     UiPageReady, UiStateWrite,
 };
 
-use crate::host::{Binding, RuntimeIds};
+use crate::core::Scope;
+use crate::host::{
+    Binding, PreparedExtensions, PreparedRuntimeSnapshot, RuntimeBinding, RuntimeGeneration,
+    RuntimeIds,
+};
 use crate::platform::SUPPORTS_MANAGER_PAGE;
-use crate::{Catalog, ExtensionSet, Pin, Toggle};
+use crate::{CatalogSnapshot, ExtensionSet, Loaded, Pin, Root, Toggle};
 
 pub(crate) struct ExtensionCatalogPlugin;
 
@@ -120,19 +123,19 @@ fn page_ready(
 fn toggle(
     trigger: On<UiEvent<ExtToggleRequest>>,
     profiles: Query<vmux_profile::ActiveProfileQuery>,
-    root: Single<Entity, With<Binding>>,
-    catalog: Catalog,
+    root: Single<(&Root, &Scope), With<Binding>>,
     mut commands: Commands,
 ) {
     let Ok(current) = profiles.single() else {
         return;
     };
-    let Some(ticket) = catalog.ticket(*root) else {
+    let (root, scope) = *root;
+    if root.0 != scope.0.directory {
         return;
-    };
+    }
     commands.spawn((
         Toggle::bundle(
-            ticket.clone(),
+            scope.0.clone(),
             current.profile.0.id().to_string(),
             trigger.event().payload.clone(),
         ),
@@ -143,19 +146,19 @@ fn toggle(
 fn uninstall(
     trigger: On<UiEvent<ExtUninstallRequest>>,
     profiles: Query<vmux_profile::ActiveProfileQuery>,
-    root: Single<Entity, With<Binding>>,
-    catalog: Catalog,
+    root: Single<(&Root, &Scope), With<Binding>>,
     mut commands: Commands,
 ) {
     let Ok(current) = profiles.single() else {
         return;
     };
-    let Some(ticket) = catalog.ticket(*root) else {
+    let (root, scope) = *root;
+    if root.0 != scope.0.directory {
         return;
-    };
+    }
     commands.spawn((
         crate::UninstallBundle::from((
-            ticket.clone(),
+            scope.0.clone(),
             current.profile.0.id().to_string(),
             trigger.event().payload.clone(),
         )),
@@ -166,20 +169,20 @@ fn uninstall(
 fn pin(
     trigger: On<UiEvent<ExtPinRequest>>,
     profiles: Query<vmux_profile::ActiveProfileQuery>,
-    root: Single<Entity, With<Binding>>,
-    catalog: Catalog,
+    root: Single<(&Root, &Scope), With<Binding>>,
     mut commands: Commands,
 ) {
     let Ok(current) = profiles.single() else {
         return;
     };
-    let Some(ticket) = catalog.ticket(*root) else {
+    let (root, scope) = *root;
+    if root.0 != scope.0.directory {
         return;
-    };
+    }
     let request = trigger.event().payload.clone();
     commands.spawn((
         Pin::bundle(
-            ticket.clone(),
+            scope.0.clone(),
             current.profile.0.id().to_string(),
             request.clone(),
         ),
@@ -224,8 +227,7 @@ fn finish(
 }
 
 fn project(
-    roots: Query<(Entity, &Revision, Has<crate::Loaded>), With<Binding>>,
-    source: Catalog,
+    roots: Query<(&Root, &Scope, &Revision, Has<Loaded>), With<Binding>>,
     profiles: Query<vmux_profile::ActiveProfileQuery>,
     mut catalog: Single<&mut ExtensionCatalog>,
 ) {
@@ -233,10 +235,10 @@ fn project(
         return;
     };
     let profile = current.profile.0.id().to_string();
-    let Ok((root, revision, loaded)) = roots.single() else {
+    let Ok((root, scope, revision, loaded)) = roots.single() else {
         return;
     };
-    let generation = source.ticket(root).map(|ticket| ticket.generation);
+    let generation = (root.0 == scope.0.directory).then_some(scope.0.generation);
     if catalog.root_revision == Some(*revision)
         && catalog.root_generation == generation
         && catalog.root_loaded == loaded
@@ -289,81 +291,21 @@ fn open_page(
     }
 }
 
-#[derive(SystemParam)]
-struct PublishSources<'w, 's> {
+fn publish(
+    catalog: Query<&ExtensionCatalog>,
     roots: Query<
-        'w,
-        's,
         (
-            Entity,
-            &'static RuntimeIds,
-            &'static crate::host::RuntimeGeneration,
+            &Root,
+            &Scope,
+            Option<&CatalogSnapshot>,
+            &RuntimeIds,
+            &RuntimeGeneration,
         ),
         With<Binding>,
     >,
-    prepared: Query<'w, 's, &'static crate::host::PreparedExtensions>,
-    bindings:
-        Query<'w, 's, (&'static crate::Id, &'static ChildOf), With<crate::host::RuntimeBinding>>,
-    source: Catalog<'w, 's>,
-    profiles: Query<'w, 's, vmux_profile::ActiveProfileQuery>,
-}
-
-impl PublishSources<'_, '_> {
-    fn snapshot(&self, catalog: &ExtensionCatalog) -> ExtensionsUiState {
-        let Ok(current) = self.profiles.single() else {
-            return ExtensionsUiState {
-                installing: catalog.installing.clone(),
-                ..Default::default()
-            };
-        };
-        let profile = current.profile.0.id();
-        let Ok((root, runtime, runtime_generation)) = self.roots.single() else {
-            return ExtensionsUiState {
-                installing: catalog.installing.clone(),
-                ..Default::default()
-            };
-        };
-        let generation = self.source.ticket(root).map(|ticket| ticket.generation);
-        let mut snapshot = match self.source.snapshot(root) {
-            Ok(index) => {
-                let mut snapshot = ExtensionsUiState::from(crate::host::PreparedRuntimeSnapshot {
-                    runtimes: self.prepared.single().ok().map(|p| p.0.as_slice()),
-                    index: &index,
-                    profile,
-                    loaded: &runtime.0,
-                });
-                for entry in &index.entries {
-                    if !entry.enabled_for(profile) {
-                        continue;
-                    }
-                    let association = self.source.association(root, &entry.id, profile);
-                    if generation != Some(runtime_generation.0)
-                        || !self.bindings.iter().any(|(id, parent)| {
-                            id.0 == entry.id && Some(parent.parent()) == association
-                        })
-                    {
-                        snapshot.pending = true;
-                    }
-                }
-                snapshot
-            }
-            Err(error) => {
-                warn!("extension catalog unavailable: {error}");
-                ExtensionsUiState {
-                    loaded: true,
-                    ..Default::default()
-                }
-            }
-        };
-        snapshot.loaded = true;
-        snapshot.installing = catalog.installing.clone();
-        snapshot
-    }
-}
-
-fn publish(
-    catalog: Query<&ExtensionCatalog>,
-    sources: PublishSources,
+    prepared: Query<&PreparedExtensions>,
+    bindings: Query<(&crate::Id, &ChildOf), With<RuntimeBinding>>,
+    profiles: Query<vmux_profile::ActiveProfileQuery>,
     mut subscribers: Query<(Entity, &mut ExtensionSubscriber)>,
     layout_ui: Query<(), With<LayoutCef>>,
     mut commands: Commands,
@@ -380,7 +322,67 @@ fn publish(
         if subscriber.emitted_revision == subscriber.revision {
             continue;
         }
-        let base = base.get_or_insert_with(|| sources.snapshot(catalog));
+        let base = base.get_or_insert_with(|| {
+            let Ok(current) = profiles.single() else {
+                return ExtensionsUiState {
+                    installing: catalog.installing.clone(),
+                    ..Default::default()
+                };
+            };
+            let profile = current.profile.0.id();
+            let Ok((root, scope, snap, runtime, runtime_generation)) = roots.single() else {
+                return ExtensionsUiState {
+                    installing: catalog.installing.clone(),
+                    ..Default::default()
+                };
+            };
+            let generation = (root.0 == scope.0.directory).then_some(scope.0.generation);
+            let mut snapshot = match snap.map(|s| &s.index) {
+                Some(Ok(index)) => {
+                    let mut snapshot = ExtensionsUiState::from(PreparedRuntimeSnapshot {
+                        runtimes: prepared.single().ok().map(|p| p.0.as_slice()),
+                        index,
+                        profile,
+                        loaded: &runtime.0,
+                    });
+                    for entry in &index.entries {
+                        if !entry.enabled_for(profile) {
+                            continue;
+                        }
+                        let association = snap.and_then(|s| {
+                            s.associations
+                                .get(&(entry.id.clone(), profile.to_string()))
+                                .copied()
+                        });
+                        if generation != Some(runtime_generation.0)
+                            || !bindings.iter().any(|(id, parent)| {
+                                id.0 == entry.id && Some(parent.parent()) == association
+                            })
+                        {
+                            snapshot.pending = true;
+                        }
+                    }
+                    snapshot
+                }
+                Some(Err(error)) => {
+                    warn!("extension catalog unavailable: {error}");
+                    ExtensionsUiState {
+                        loaded: true,
+                        ..Default::default()
+                    }
+                }
+                None => {
+                    warn!("extension catalog unavailable: extension store is not loaded");
+                    ExtensionsUiState {
+                        loaded: true,
+                        ..Default::default()
+                    }
+                }
+            };
+            snapshot.loaded = true;
+            snapshot.installing = catalog.installing.clone();
+            snapshot
+        });
         let mut state = base.clone();
         state.query.clone_from(&subscriber.query);
         let query = subscriber.query.trim().to_ascii_lowercase();

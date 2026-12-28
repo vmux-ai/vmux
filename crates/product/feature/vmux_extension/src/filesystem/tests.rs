@@ -2,7 +2,6 @@ use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
 
 use bevy_app::App;
-use bevy_ecs::system::SystemState;
 use vmux_api::extension::{ExtPinRequest, ExtUninstallRequest};
 use vmux_ecs::{OperationBundle, OperationState};
 use vmux_test::{Driver, JobWake, TempDir, TestCorePlugins};
@@ -10,7 +9,7 @@ use vmux_test::{Driver, JobWake, TempDir, TestCorePlugins};
 use crate::core::{
     LoadCompleted, LoadRequest, PendingInstall, Root, Scope, WriteCompleted, WriteTaskRequest,
 };
-use crate::{Catalog, CorePlugin, Loaded, Pin};
+use crate::{CatalogSnapshot, CorePlugin, Loaded, Pin};
 
 use super::jobs::{Executing, Queued};
 use super::*;
@@ -76,11 +75,12 @@ impl ManualStore {
     }
 
     fn snapshot(&mut self) -> Index {
-        let mut catalog = SystemState::<Catalog>::new(self.app.world_mut());
-        catalog
-            .get(self.app.world())
+        self.app
+            .world()
+            .get::<CatalogSnapshot>(self.root)
             .unwrap()
-            .snapshot(self.root)
+            .index
+            .clone()
             .unwrap()
     }
 }
@@ -139,13 +139,7 @@ impl Host {
     }
 
     fn stage(&mut self, source: &Path, entry: ExtEntry) -> MaterializeCompleted {
-        let mut state = SystemState::<Catalog>::new(self.app.world_mut());
-        let ticket = state
-            .get(self.app.world())
-            .unwrap()
-            .ticket(self.root)
-            .unwrap()
-            .clone();
+        let ticket = self.ticket();
         let operation = self
             .app
             .world_mut()
@@ -244,13 +238,7 @@ fn read_priority_and_directory_serialization_survive_distinct_job_types() {
     let mut host = Host::new(directory.path());
     host.load();
     let _ = Driver(&mut host.app).drain_messages::<LoadCompleted>();
-    let mut catalog = SystemState::<Catalog>::new(host.app.world_mut());
-    let ticket = catalog
-        .get(host.app.world())
-        .unwrap()
-        .ticket(host.root)
-        .unwrap()
-        .clone();
+    let ticket = host.ticket();
     let mut next = Index::default();
     next.entries.push(ExtEntry {
         id: Host::ID.into(),
@@ -321,13 +309,7 @@ fn materialization_retains_source_ownership_until_io_completion() {
         source_hash: SourceDigest(&source).hash().unwrap(),
         ..Default::default()
     };
-    let mut catalog = SystemState::<Catalog>::new(host.app.world_mut());
-    let ticket = catalog
-        .get(host.app.world())
-        .unwrap()
-        .ticket(host.root)
-        .unwrap()
-        .clone();
+    let ticket = host.ticket();
     let operation = host
         .app
         .world_mut()
@@ -504,11 +486,13 @@ fn reseeding_the_same_store_compensates_an_older_write_before_becoming_clean() {
         host.wake.recv_timeout(Duration::from_secs(2)).unwrap();
         host.app.update();
     }
-    let mut catalog = SystemState::<Catalog>::new(host.app.world_mut());
-    let snapshot = catalog
-        .get(host.app.world())
+    let snapshot = host
+        .app
+        .world()
+        .get::<CatalogSnapshot>(host.root)
         .unwrap()
-        .snapshot(host.root)
+        .index
+        .clone()
         .unwrap();
     assert_eq!(FileStore(directory.path()).read().unwrap(), snapshot);
     assert_eq!(snapshot, original);
@@ -570,11 +554,13 @@ fn repeated_seed_and_an_alias_preserve_repair_until_started_io_settles() {
         release.send(()).unwrap();
         host.settle();
         drop(blocker);
-        let mut catalog = SystemState::<Catalog>::new(host.app.world_mut());
-        let snapshot = catalog
-            .get(host.app.world())
+        let snapshot = host
+            .app
+            .world()
+            .get::<CatalogSnapshot>(host.root)
             .unwrap()
-            .snapshot(host.root)
+            .index
+            .clone()
             .unwrap();
         assert_eq!(FileStore(directory.path()).read().unwrap(), snapshot);
         assert_eq!(snapshot, original);
@@ -744,12 +730,14 @@ fn failed_file_commit_keeps_current_state_and_retry_succeeds_after_io_recovers()
         },
     ));
     assert_eq!(host.complete(operation), OperationState::Failed);
-    let mut state = SystemState::<Catalog>::new(host.app.world_mut());
     assert!(
-        !state
-            .get(host.app.world())
+        !host
+            .app
+            .world()
+            .get::<CatalogSnapshot>(host.root)
             .unwrap()
-            .snapshot(host.root)
+            .index
+            .as_ref()
             .unwrap()
             .entries[0]
             .pinned_for("personal")

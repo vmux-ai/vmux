@@ -1,41 +1,69 @@
 use bevy_app::{App, Plugin};
 use bevy_ecs::prelude::*;
+use vmux_ecs::{OperationState, Revision};
 
-use crate::snapshot::{ExtEntry, ExtensionGrants};
+use crate::snapshot::ExtensionGrants;
 
-use super::model::{
-    Association, Grants, HostPermissions, Icon, Id, Installed, OptionalHostPermissions,
-    OptionalPermissions, Permissions, Popup, ProfileId, PublicKey, SourceHash, Version,
-};
-use super::pipeline::{Accepting, Prepared, Proposals};
-use super::{Grant, Install, Pin, Save, Toggle, Uninstall};
+use super::model::{Association, Grants, Id, Installed, Loaded, ProfileId, Root, Scope};
+use super::mutate_install::MutateInstallPlugin;
+use super::pipeline::{Accepting, Prepared};
+use super::{CatalogSnapshot, Grant, Pending, Pin, Queued, Toggle, Uninstall, Writing};
 
 pub(super) struct MutatePlugin;
 
 impl Plugin for MutatePlugin {
     fn build(&self, app: &mut App) {
-        app.add_observer(toggle)
+        app.add_plugins(MutateInstallPlugin)
+            .add_observer(toggle)
             .add_observer(pin)
             .add_observer(uninstall)
-            .add_observer(install)
-            .add_observer(grant)
-            .add_observer(save);
+            .add_observer(grant);
     }
 }
 
 fn toggle(
     event: On<Accepting>,
-    inputs: Query<(&Toggle, &Id)>,
-    proposals: Proposals,
+    inputs: Query<
+        (&Toggle, &Id, &Scope, &ProfileId, &OperationState),
+        (With<Pending>, With<Queued>),
+    >,
+    roots: Query<(
+        &Root,
+        &Scope,
+        &Revision,
+        Has<Loaded>,
+        Has<Writing>,
+        Option<&CatalogSnapshot>,
+    )>,
     mut commands: Commands,
 ) {
     let operation = event.entity;
-    let Ok((request, id)) = inputs.get(operation) else {
+    let Ok((request, id, scope, profile, state)) = inputs.get(operation) else {
         return;
     };
-    let Some((_ticket, profile, base, snapshot)) = proposals.read(operation) else {
+    if !matches!(state, OperationState::Pending | OperationState::Running) {
         return;
+    }
+    let (base, snapshot) = match roots.get(scope.0.owner) {
+        Ok((_, _, _, _, true, _)) => return,
+        Ok((root, root_scope, revision, loaded, false, snap))
+            if root.0 == scope.0.directory && root_scope.0 == scope.0 && loaded =>
+        {
+            (
+                *revision,
+                snap.map(|s| s.index.clone())
+                    .unwrap_or_else(|| Err("extension store is not loaded".into())),
+            )
+        }
+        Ok((_, _, revision, _, false, _)) => {
+            (*revision, Err("extension store is unavailable".into()))
+        }
+        Err(_) => (
+            Revision::default(),
+            Err("extension store is unavailable".into()),
+        ),
     };
+    let profile = profile.0.clone();
 
     let snapshot = match snapshot {
         Ok(snapshot) => snapshot,
@@ -94,17 +122,44 @@ fn toggle(
 
 fn pin(
     event: On<Accepting>,
-    inputs: Query<(&Pin, &Id)>,
-    proposals: Proposals,
+    inputs: Query<(&Pin, &Id, &Scope, &ProfileId, &OperationState), (With<Pending>, With<Queued>)>,
+    roots: Query<(
+        &Root,
+        &Scope,
+        &Revision,
+        Has<Loaded>,
+        Has<Writing>,
+        Option<&CatalogSnapshot>,
+    )>,
     mut commands: Commands,
 ) {
     let operation = event.entity;
-    let Ok((request, id)) = inputs.get(operation) else {
+    let Ok((request, id, scope, profile, state)) = inputs.get(operation) else {
         return;
     };
-    let Some((_ticket, profile, base, snapshot)) = proposals.read(operation) else {
+    if !matches!(state, OperationState::Pending | OperationState::Running) {
         return;
+    }
+    let (base, snapshot) = match roots.get(scope.0.owner) {
+        Ok((_, _, _, _, true, _)) => return,
+        Ok((root, root_scope, revision, loaded, false, snap))
+            if root.0 == scope.0.directory && root_scope.0 == scope.0 && loaded =>
+        {
+            (
+                *revision,
+                snap.map(|s| s.index.clone())
+                    .unwrap_or_else(|| Err("extension store is not loaded".into())),
+            )
+        }
+        Ok((_, _, revision, _, false, _)) => {
+            (*revision, Err("extension store is unavailable".into()))
+        }
+        Err(_) => (
+            Revision::default(),
+            Err("extension store is unavailable".into()),
+        ),
     };
+    let profile = profile.0.clone();
 
     let snapshot = match snapshot {
         Ok(snapshot) => snapshot,
@@ -144,19 +199,50 @@ fn pin(
 
 fn uninstall(
     event: On<Accepting>,
-    inputs: Query<&Id, With<Uninstall>>,
-    proposals: Proposals,
+    inputs: Query<
+        (&Id, &Scope, &ProfileId, &OperationState),
+        (With<Uninstall>, With<Pending>, With<Queued>),
+    >,
+    roots: Query<(
+        &Root,
+        &Scope,
+        &Revision,
+        Has<Loaded>,
+        Has<Writing>,
+        Option<&CatalogSnapshot>,
+    )>,
     packages: Query<(&Id, &ChildOf)>,
     associations: Query<(Entity, &ProfileId, &ChildOf), (With<Association>, Without<Installed>)>,
     mut commands: Commands,
 ) {
     let operation = event.entity;
-    let Ok(id) = inputs.get(operation) else {
+    let Ok((id, scope, profile, state)) = inputs.get(operation) else {
         return;
     };
-    let Some((ticket, profile, base, snapshot)) = proposals.read(operation) else {
+    if !matches!(state, OperationState::Pending | OperationState::Running) {
         return;
+    }
+    let (base, snapshot) = match roots.get(scope.0.owner) {
+        Ok((_, _, _, _, true, _)) => return,
+        Ok((root, root_scope, revision, loaded, false, snap))
+            if root.0 == scope.0.directory && root_scope.0 == scope.0 && loaded =>
+        {
+            (
+                *revision,
+                snap.map(|s| s.index.clone())
+                    .unwrap_or_else(|| Err("extension store is not loaded".into())),
+            )
+        }
+        Ok((_, _, revision, _, false, _)) => {
+            (*revision, Err("extension store is unavailable".into()))
+        }
+        Err(_) => (
+            Revision::default(),
+            Err("extension store is unavailable".into()),
+        ),
     };
+    let ticket = &scope.0;
+    let profile = profile.0.clone();
     for (entity, found, parent) in &associations {
         if found.0 == profile
             && packages
@@ -193,17 +279,47 @@ fn uninstall(
 
 fn grant(
     event: On<Accepting>,
-    inputs: Query<(&Id, &Grants), With<Grant>>,
-    proposals: Proposals,
+    inputs: Query<
+        (&Id, &Grants, &Scope, &ProfileId, &OperationState),
+        (With<Grant>, With<Pending>, With<Queued>),
+    >,
+    roots: Query<(
+        &Root,
+        &Scope,
+        &Revision,
+        Has<Loaded>,
+        Has<Writing>,
+        Option<&CatalogSnapshot>,
+    )>,
     mut commands: Commands,
 ) {
     let operation = event.entity;
-    let Ok((id, grants)) = inputs.get(operation) else {
+    let Ok((id, grants, scope, profile, state)) = inputs.get(operation) else {
         return;
     };
-    let Some((_ticket, profile, base, snapshot)) = proposals.read(operation) else {
+    if !matches!(state, OperationState::Pending | OperationState::Running) {
         return;
+    }
+    let (base, snapshot) = match roots.get(scope.0.owner) {
+        Ok((_, _, _, _, true, _)) => return,
+        Ok((root, root_scope, revision, loaded, false, snap))
+            if root.0 == scope.0.directory && root_scope.0 == scope.0 && loaded =>
+        {
+            (
+                *revision,
+                snap.map(|s| s.index.clone())
+                    .unwrap_or_else(|| Err("extension store is not loaded".into())),
+            )
+        }
+        Ok((_, _, revision, _, false, _)) => {
+            (*revision, Err("extension store is unavailable".into()))
+        }
+        Err(_) => (
+            Revision::default(),
+            Err("extension store is unavailable".into()),
+        ),
     };
+    let profile = profile.0.clone();
 
     let snapshot = match snapshot {
         Ok(snapshot) => snapshot,
@@ -258,144 +374,6 @@ fn grant(
         .insert(profile.clone(), grants.0.clone());
     if !grants.0.covers(&entry.permissions, &entry.host_permissions) {
         entry.profile_enabled.insert(profile, false);
-    }
-    let result = next.validate().map(|_| next);
-    commands.trigger(Prepared {
-        entity: operation,
-        base,
-        before: snapshot,
-        result,
-    });
-}
-
-fn save(
-    event: On<Accepting>,
-    inputs: Query<(), With<Save>>,
-    proposals: Proposals,
-    mut commands: Commands,
-) {
-    let operation = event.entity;
-    let Ok(()) = inputs.get(operation) else {
-        return;
-    };
-    let Some((_ticket, _profile, base, snapshot)) = proposals.read(operation) else {
-        return;
-    };
-
-    let snapshot = match snapshot {
-        Ok(snapshot) => snapshot,
-        Err(error) => {
-            commands.trigger(Prepared::rejected(operation, base, error));
-            return;
-        }
-    };
-    let next = snapshot.clone();
-
-    let result = next.validate().map(|_| next);
-    commands.trigger(Prepared {
-        entity: operation,
-        base,
-        before: snapshot,
-        result,
-    });
-}
-
-fn install(
-    event: On<Accepting>,
-    inputs: Query<
-        (
-            &Id,
-            &Name,
-            &Version,
-            &Popup,
-            &Icon,
-            &Permissions,
-            &OptionalPermissions,
-            &HostPermissions,
-            &OptionalHostPermissions,
-            &SourceHash,
-            &PublicKey,
-        ),
-        With<Install>,
-    >,
-    proposals: Proposals,
-    mut commands: Commands,
-) {
-    let operation = event.entity;
-    let Ok((
-        id,
-        name,
-        version,
-        popup,
-        icon,
-        permissions,
-        optional,
-        hosts,
-        optional_hosts,
-        hash,
-        public_key,
-    )) = inputs.get(operation)
-    else {
-        return;
-    };
-    let Some((_ticket, profile, base, snapshot)) = proposals.read(operation) else {
-        return;
-    };
-
-    let snapshot = match snapshot {
-        Ok(snapshot) => snapshot,
-        Err(error) => {
-            commands.trigger(Prepared::rejected(operation, base, error));
-            return;
-        }
-    };
-    let mut next = snapshot.clone();
-    let mut entry = ExtEntry {
-        id: id.0.clone(),
-        name: name.as_str().into(),
-        version: version.0.clone(),
-        popup: popup.0.clone(),
-        icon: icon.0.clone(),
-        permissions: permissions.0.clone(),
-        optional_permissions: optional.0.clone(),
-        host_permissions: hosts.0.clone(),
-        optional_host_permissions: optional_hosts.0.clone(),
-        source_hash: hash.0.clone(),
-        public_key_b64: public_key.0.clone(),
-        ..Default::default()
-    };
-    if let Some(previous) = next.entries.iter().find(|previous| previous.id == id.0) {
-        entry.profile_enabled.clone_from(&previous.profile_enabled);
-        entry.profile_pinned.clone_from(&previous.profile_pinned);
-        entry.approved_grants.clone_from(&previous.approved_grants);
-    }
-    entry.profile_enabled.entry(profile).or_insert(false);
-    for (profile, grants) in &mut entry.approved_grants {
-        grants.retain_declared(
-            &entry.permissions,
-            &entry.optional_permissions,
-            &entry.host_permissions,
-            &entry.optional_host_permissions,
-        );
-        if !grants.covers(&entry.permissions, &entry.host_permissions) {
-            entry.profile_enabled.insert(profile.clone(), false);
-        }
-    }
-    for (profile, enabled) in &mut entry.profile_enabled {
-        if !entry
-            .approved_grants
-            .get(profile)
-            .cloned()
-            .unwrap_or_default()
-            .covers(&entry.permissions, &entry.host_permissions)
-        {
-            *enabled = false;
-        }
-    }
-    if let Some(previous) = next.entries.iter_mut().find(|previous| previous.id == id.0) {
-        *previous = entry;
-    } else {
-        next.entries.push(entry);
     }
     let result = next.validate().map(|_| next);
     commands.trigger(Prepared {

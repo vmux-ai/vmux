@@ -1,4 +1,5 @@
 use super::*;
+use crate::host::snapshot::CommandBarWorkSnapshot;
 use vmux_api::UiStatePatch;
 use vmux_api::command_bar::{CommandBarUiState, PathCompleteRequest};
 use vmux_cef::prelude::BinIpcEventRawChannel;
@@ -372,10 +373,12 @@ fn a_recently_opened_file_outranks_an_equally_named_cold_one() {
         "the two score alike, so order alone decides until recency speaks"
     );
 
-    let recent = Sources::extract_recent_paths(&[CommandBarRecentFile {
-        url: "file:///code/second/src/main.rs".to_string(),
-        title: String::new(),
-    }]);
+    let recent = Vec::<String>::from(RecentFilePaths(
+        &[CommandBarRecentFile {
+            url: "file:///code/second/src/main.rs".to_string(),
+            title: String::new(),
+        }][..],
+    ));
     let lifted = CompletionRanker(&roots)
         .rank(None, &recent, "main", 1)
         .unwrap()

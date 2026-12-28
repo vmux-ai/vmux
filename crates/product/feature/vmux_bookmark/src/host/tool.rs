@@ -1,9 +1,10 @@
+use std::collections::HashMap;
+
 use super::{
     AddRequest, CreateFolderRequest, PinRequest, PinUrlRequest, RemoveRequest, UnpinRequest,
 };
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 use serde::Deserialize;
 use vmux_api::PageIcon;
 use vmux_api::protocol::{
@@ -269,122 +270,102 @@ fn create_folder(
     outcomes
 }
 
-#[derive(SystemParam)]
-struct BookmarkTree<'w, 's> {
-    pins: Query<'w, 's, (&'static Uuid, &'static PageMetadata, &'static BookmarkOrder), With<Pin>>,
-    root_folders: Query<'w, 's, Entity, (With<Folder>, Without<ChildOf>)>,
+fn answer_queries(
+    mut requests: PopulatedMessageReader<QueryMessage<AgentBookmarkList>>,
+    pins: Query<(&Uuid, &PageMetadata, &BookmarkOrder), With<Pin>>,
     folders: Query<
-        'w,
-        's,
         (
-            &'static Uuid,
-            &'static Name,
-            Option<&'static Children>,
+            Entity,
+            &Uuid,
+            &Name,
+            Option<&Children>,
             Has<Collapsed>,
-            &'static BookmarkOrder,
+            &BookmarkOrder,
+            Has<ChildOf>,
         ),
         With<Folder>,
     >,
-    top_level: Query<
-        'w,
-        's,
-        (&'static Uuid, &'static PageMetadata, &'static BookmarkOrder),
-        (With<Bookmark>, Without<ChildOf>),
-    >,
-    bookmarks: Query<
-        'w,
-        's,
-        (&'static Uuid, &'static PageMetadata, &'static BookmarkOrder),
-        With<Bookmark>,
-    >,
-}
+    bookmarks: Query<(&Uuid, &PageMetadata, &BookmarkOrder, Has<ChildOf>), With<Bookmark>>,
+    mut service_requests: MessageWriter<ServiceRequest>,
+) {
+    let to_bm = |u: &Uuid, m: &PageMetadata| {
+        AgentBookmark::new(u.0.clone(), m.url.clone(), m.title.clone(), m.icon.as_ref())
+    };
+    let mut pin_rows: Vec<_> = pins.iter().map(|(u, m, o)| (o.0, to_bm(u, m))).collect();
+    pin_rows.sort_by_key(|(order, _)| *order);
+    let pin_list = pin_rows.into_iter().map(|(_, b)| b).collect();
 
-impl BookmarkTree<'_, '_> {
-    fn folder_node(&self, entity: Entity) -> Option<(u32, AgentBookmarkNode)> {
-        let (uuid, name, children, collapsed, order) = self.folders.get(entity).ok()?;
-        let mut child_rows: Vec<(u32, AgentBookmarkNode)> = Vec::new();
-        if let Some(children) = children {
-            for child in children.iter() {
-                if let Ok((child_uuid, metadata, child_order)) = self.bookmarks.get(child) {
-                    child_rows.push((
-                        child_order.0,
-                        AgentBookmarkNode::Entry {
-                            bookmark: AgentBookmark::new(
-                                child_uuid.0.clone(),
-                                metadata.url.clone(),
-                                metadata.title.clone(),
-                                metadata.icon.as_ref(),
-                            ),
-                        },
-                    ));
-                } else if let Some(subfolder) = self.folder_node(child) {
-                    child_rows.push(subfolder);
+    let mut root_folder_entities = Vec::new();
+    let mut stack = Vec::new();
+    for (entity, _, _, _, _, _, has_parent) in &folders {
+        if !has_parent {
+            root_folder_entities.push(entity);
+            stack.push((entity, false));
+        }
+    }
+    let mut built: HashMap<Entity, (u32, AgentBookmarkNode)> = HashMap::new();
+    while let Some((entity, visited)) = stack.pop() {
+        let Ok((_, uuid, name, children, collapsed, order, _)) = folders.get(entity) else {
+            continue;
+        };
+        if !visited {
+            stack.push((entity, true));
+            for child in children.into_iter().flatten().copied() {
+                if folders.contains(child) {
+                    stack.push((child, false));
                 }
+            }
+            continue;
+        }
+        let mut child_rows = Vec::new();
+        for child in children.into_iter().flatten().copied() {
+            if let Ok((cu, m, co, _)) = bookmarks.get(child) {
+                child_rows.push((
+                    co.0,
+                    AgentBookmarkNode::Entry {
+                        bookmark: to_bm(cu, m),
+                    },
+                ));
+            } else if let Some(subfolder) = built.remove(&child) {
+                child_rows.push(subfolder);
             }
         }
         child_rows.sort_by_key(|(order, _)| *order);
-        let children = child_rows.into_iter().map(|(_, node)| node).collect();
-        Some((
-            order.0,
-            AgentBookmarkNode::Folder {
-                uuid: uuid.0.clone(),
-                name: name.to_string(),
-                collapsed,
-                children,
-            },
-        ))
+        built.insert(
+            entity,
+            (
+                order.0,
+                AgentBookmarkNode::Folder {
+                    uuid: uuid.0.clone(),
+                    name: name.to_string(),
+                    collapsed,
+                    children: child_rows.into_iter().map(|(_, node)| node).collect(),
+                },
+            ),
+        );
     }
 
-    fn snapshot(&self) -> AgentBookmarks {
-        let mut pin_rows: Vec<(u32, AgentBookmark)> = self
-            .pins
-            .iter()
-            .map(|(uuid, metadata, order)| {
-                (
-                    order.0,
-                    AgentBookmark::new(
-                        uuid.0.clone(),
-                        metadata.url.clone(),
-                        metadata.title.clone(),
-                        metadata.icon.as_ref(),
-                    ),
-                )
-            })
-            .collect();
-        pin_rows.sort_by_key(|(order, _)| *order);
-        let pins = pin_rows.into_iter().map(|(_, bookmark)| bookmark).collect();
-        let mut roots: Vec<(u32, AgentBookmarkNode)> = Vec::new();
-        for entity in &self.root_folders {
-            if let Some(folder) = self.folder_node(entity) {
-                roots.push(folder);
-            }
-        }
-        for (uuid, metadata, order) in &self.top_level {
-            roots.push((
-                order.0,
+    let mut root_rows: Vec<_> = root_folder_entities
+        .into_iter()
+        .filter_map(|entity| built.remove(&entity))
+        .collect();
+    for (u, m, o, has_parent) in &bookmarks {
+        if !has_parent {
+            root_rows.push((
+                o.0,
                 AgentBookmarkNode::Entry {
-                    bookmark: AgentBookmark::new(
-                        uuid.0.clone(),
-                        metadata.url.clone(),
-                        metadata.title.clone(),
-                        metadata.icon.as_ref(),
-                    ),
+                    bookmark: to_bm(u, m),
                 },
             ));
         }
-        roots.sort_by_key(|(order, _)| *order);
-        let roots = roots.into_iter().map(|(_, node)| node).collect();
-        AgentBookmarks { pins, roots }
     }
-}
-
-fn answer_queries(
-    mut requests: PopulatedMessageReader<QueryMessage<AgentBookmarkList>>,
-    tree: BookmarkTree,
-    mut service_requests: MessageWriter<ServiceRequest>,
-) {
+    root_rows.sort_by_key(|(order, _)| *order);
+    let snapshot = AgentBookmarks {
+        pins: pin_list,
+        roots: root_rows.into_iter().map(|(_, node)| node).collect(),
+    };
     for request in requests.read() {
-        let result = serde_json::to_string(&tree.snapshot()).map_err(|error| error.to_string());
+        let result = serde_json::to_string(&snapshot).map_err(|error| error.to_string());
         service_requests.write(ServiceRequest(ClientMessage::AgentQueryResult(
             AgentQueryResult::text(request.request_id, result),
         )));

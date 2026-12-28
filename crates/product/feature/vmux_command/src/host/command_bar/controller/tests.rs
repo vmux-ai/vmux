@@ -4,8 +4,8 @@ use crate::host::snapshot::{
     CommandBarWorkSnapshot,
 };
 use crate::{
-    CommandBarProjector, CommandDefinition, CommandInvocation, CommandPlugin, LocalizedCommandName,
-    ReadCommandRequests,
+    CommandBarOpenProjection, CommandBarProjector, CommandDefinition, CommandInvocation,
+    CommandPlugin, LocalizedCommandName, ReadCommandRequests,
 };
 use bevy_ecs::schedule::{NodeId, Schedules, SystemSet};
 use bevy_ecs::system::RunSystemOnce;
@@ -572,12 +572,18 @@ impl EmittedToPage {
             .add_message::<CommandBarPathRequest>()
             .add_message::<CommandBarCommandsRequest>()
             .add_message::<CommandBarOpenRequest>()
+            .add_message::<CommandBarOpenIntent>()
             .add_message::<RestoreKeyboardToStack>()
             .add_message::<LauncherDismissRequest>()
             .init_resource::<Self>()
+            .add_plugins(RequestsPlugin)
             .add_observer(Self::capture)
             .add_observer(close_panel)
-            .add_systems(Update, open);
+            .configure_sets(
+                Update,
+                (ControllerSet::ReadIntents, ControllerSet::Open).chain(),
+            )
+            .add_systems(Update, open.in_set(ControllerSet::Open));
         app.world_mut().spawn((
             CommandBarWorkspaceSnapshot::default(),
             CommandBarProjectRoots::default(),

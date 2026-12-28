@@ -2,7 +2,7 @@ use std::collections::HashSet;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::{Command, SystemParam, SystemState};
+use bevy_ecs::system::{Command, SystemState};
 use serde::Deserialize;
 
 use crate::protocol::{ApiRequest, ExtensionApiError, ExtensionCallerContext};
@@ -14,9 +14,9 @@ use super::super::method::{
 use super::super::model::{ExtensionModel, ExtensionWindowId, ExtensionWindowSnapshot};
 use super::{
     ExtensionWindowSequence, FALLBACK_HOST_WINDOW_ID, FIRST_VIRTUAL_WINDOW_ID,
-    VirtualExtensionWindow, VirtualPopupUrl, VirtualWindowHost, VirtualWindowOwner,
-    VirtualWindowSnapshot, VirtualWindowTabs, VirtualWindowUrls, WINDOW_ID_CURRENT, WINDOW_ID_NONE,
-    WindowQueryOptions, WindowUrlMatch,
+    VirtualExtensionWindow, VirtualPopupUrl, VirtualWindowOwner, VirtualWindowSnapshot,
+    VirtualWindowTabs, VirtualWindowUrls, WINDOW_ID_CURRENT, WINDOW_ID_NONE, WindowQueryOptions,
+    WindowUrlMatch,
 };
 
 pub(super) struct ReadPlugin;
@@ -51,78 +51,79 @@ struct GetMethod {
 #[serde(transparent)]
 struct GetCurrentMethod(WindowQueryOptions);
 
-#[derive(SystemParam)]
-pub(super) struct WindowRead<'w, 's> {
-    pub(super) sequence: Single<'w, 's, &'static ExtensionWindowSequence>,
-    pub(super) windows: Query<
-        'w,
-        's,
-        (
-            Entity,
-            &'static ExtensionWindowId,
-            &'static VirtualWindowSnapshot,
-            &'static VirtualWindowUrls,
-            Option<&'static VirtualWindowOwner>,
-            Option<&'static VirtualWindowHost>,
-            Option<&'static VirtualPopupUrl>,
-        ),
-        With<VirtualExtensionWindow>,
-    >,
-    pub(super) tabs: Query<
-        'w,
-        's,
-        (
-            Entity,
-            &'static ExtensionWindowId,
-            &'static mut VirtualWindowTabs,
-        ),
-        With<VirtualExtensionWindow>,
-    >,
-}
+#[derive(Clone, Copy)]
+pub(super) struct CurrentWindowId(pub(super) Option<i32>);
 
-impl WindowRead<'_, '_> {
-    pub(super) fn current_id(
-        &self,
-        caller: &ExtensionCallerContext,
-        model: &ExtensionModel,
-    ) -> Option<i32> {
+impl<'a>
+    From<(
+        &[(i32, bool, &'a [String], Option<&'a str>)],
+        &ExtensionCallerContext,
+        &ExtensionModel,
+    )> for CurrentWindowId
+{
+    fn from(
+        (windows, caller, model): (
+            &[(i32, bool, &'a [String], Option<&'a str>)],
+            &ExtensionCallerContext,
+            &ExtensionModel,
+        ),
+    ) -> Self {
         let ext = caller.extension_id();
         if let Some(caller_url) = caller.url()
-            && let Some(id) = self
-                .windows
+            && let Some(id) = windows
                 .iter()
-                .filter(|(_, _, _, urls, owner, ..)| {
-                    owner.is_some_and(|o| o.0 == ext)
+                .filter(|(_, _, urls, owner)| {
+                    *owner == Some(ext)
                         && urls
-                            .0
                             .iter()
                             .any(|u| WindowUrlMatch(u).page_matches(caller_url))
                 })
-                .map(|(_, wid, ..)| wid.0)
+                .map(|(wid, ..)| *wid)
                 .min()
         {
-            return Some(id);
+            return Self(Some(id));
         }
-        self.windows
-            .iter()
-            .filter(|(_, _, snap, _, owner, ..)| snap.focused && owner.is_some_and(|o| o.0 == ext))
-            .map(|(_, wid, ..)| wid.0)
-            .min()
-            .or_else(|| model.windows.iter().find(|w| w.focused).map(|w| w.id))
-            .or_else(|| model.windows.first().map(|w| w.id))
-            .or(Some(FALLBACK_HOST_WINDOW_ID))
+        Self(
+            windows
+                .iter()
+                .filter(|(_, focused, _, owner)| *focused && *owner == Some(ext))
+                .map(|(wid, ..)| *wid)
+                .min()
+                .or_else(|| model.windows.iter().find(|w| w.focused).map(|w| w.id))
+                .or_else(|| model.windows.first().map(|w| w.id))
+                .or(Some(FALLBACK_HOST_WINDOW_ID)),
+        )
     }
+}
 
-    pub(super) fn resolve_id(
-        &self,
-        id: i32,
-        caller: &ExtensionCallerContext,
-        model: &ExtensionModel,
-    ) -> Result<i32, ExtensionApiError> {
+#[derive(Clone, Copy)]
+pub(super) struct ResolvedWindowId(pub(super) i32);
+
+impl<'a>
+    TryFrom<(
+        i32,
+        &[(i32, bool, &'a [String], Option<&'a str>)],
+        &ExtensionCallerContext,
+        &ExtensionModel,
+    )> for ResolvedWindowId
+{
+    type Error = ExtensionApiError;
+
+    fn try_from(
+        (id, windows, caller, model): (
+            i32,
+            &[(i32, bool, &'a [String], Option<&'a str>)],
+            &ExtensionCallerContext,
+            &ExtensionModel,
+        ),
+    ) -> Result<Self, Self::Error> {
         if matches!(id, WINDOW_ID_NONE | WINDOW_ID_CURRENT) {
-            return self.current_id(caller, model).ok_or_else(|| {
-                ExtensionApiError::new("window_not_found", "current window is unavailable")
-            });
+            return CurrentWindowId::from((windows, caller, model))
+                .0
+                .map(Self)
+                .ok_or_else(|| {
+                    ExtensionApiError::new("window_not_found", "current window is unavailable")
+                });
         }
         if id < 0 {
             return Err(ExtensionApiError::new(
@@ -130,42 +131,59 @@ impl WindowRead<'_, '_> {
                 "windowId is invalid",
             ));
         }
-        Ok(id)
+        Ok(Self(id))
     }
+}
 
-    pub(super) fn refresh_tabs(
-        &mut self,
-        entity: Entity,
-        window_id: i32,
-        urls: &[String],
-        has_popup: bool,
-        model: &ExtensionModel,
-        claimed: &mut HashSet<i32>,
-    ) -> bool {
-        let Ok((_, _, mut tabs)) = self.tabs.get_mut(entity) else {
-            return false;
-        };
-        tabs.0.retain(|id| model.tabs.iter().any(|t| t.id == *id));
-        claimed.extend(tabs.0.iter().copied());
+pub(super) struct RefreshedVirtualTabs(pub(super) Vec<i32>);
+
+impl
+    From<(
+        &VirtualWindowTabs,
+        i32,
+        &[String],
+        bool,
+        &ExtensionModel,
+        &HashSet<i32>,
+    )> for RefreshedVirtualTabs
+{
+    fn from(
+        (existing, window_id, urls, has_popup, model, claimed): (
+            &VirtualWindowTabs,
+            i32,
+            &[String],
+            bool,
+            &ExtensionModel,
+            &HashSet<i32>,
+        ),
+    ) -> Self {
+        let mut next: Vec<i32> = existing
+            .0
+            .iter()
+            .copied()
+            .filter(|id| model.tabs.iter().any(|t| t.id == *id))
+            .collect();
+        let mut used = claimed.clone();
+        used.extend(next.iter().copied());
         for tab in &model.tabs {
-            if tab.window_id == window_id && !claimed.contains(&tab.id) {
-                tabs.0.push(tab.id);
-                claimed.insert(tab.id);
+            if tab.window_id == window_id && !used.contains(&tab.id) {
+                next.push(tab.id);
+                used.insert(tab.id);
             }
         }
         for url in urls.iter().skip(usize::from(has_popup)) {
             if let Some(tab) = model.tabs.iter().find(|t| {
-                !claimed.contains(&t.id)
-                    && !tabs.1.contains(&t.id)
+                !used.contains(&t.id)
+                    && !existing.1.contains(&t.id)
                     && WindowUrlMatch(url).same_document(&t.url)
             }) {
-                tabs.0.push(tab.id);
-                claimed.insert(tab.id);
+                next.push(tab.id);
+                used.insert(tab.id);
             }
         }
-        tabs.0.sort_unstable();
-        tabs.0.dedup();
-        true
+        next.sort_unstable();
+        next.dedup();
+        Self(next)
     }
 }
 
@@ -181,8 +199,22 @@ impl Command for ReadWindowResponse {
     type Out = ();
 
     fn apply(self, world: &mut World) {
-        let mut state = SystemState::<(Single<&ExtensionModel>, WindowRead)>::new(world);
-        let Ok((model, mut reader)) = state.get_mut(world) else {
+        let mut state = SystemState::<(
+            Single<&ExtensionModel>,
+            Query<
+                (
+                    Entity,
+                    &ExtensionWindowId,
+                    &VirtualWindowSnapshot,
+                    &VirtualWindowUrls,
+                    Option<&VirtualWindowOwner>,
+                    Option<&VirtualPopupUrl>,
+                    &mut VirtualWindowTabs,
+                ),
+                With<VirtualExtensionWindow>,
+            >,
+        )>::new(world);
+        let Ok((model, mut windows)) = state.get_mut(world) else {
             return;
         };
         let not_found = |msg| ExtensionApiError::new("window_not_found", msg);
@@ -190,49 +222,49 @@ impl Command for ReadWindowResponse {
             .options
             .as_ref()
             .is_some_and(|options| options.populate);
-        let mut claimed: HashSet<i32> = reader
-            .tabs
+        let claimed: HashSet<i32> = windows
             .iter()
-            .filter(|(_, wid, _)| wid.0 != self.id)
-            .flat_map(|(_, _, tabs)| tabs.0.iter().copied())
+            .filter(|(_, wid, ..)| wid.0 != self.id)
+            .flat_map(|(_, _, _, _, _, _, tabs)| tabs.0.iter().copied())
             .collect();
-        let response = if let Some((entity, _, snapshot, urls, owner, _, popup_url)) =
-            reader.windows.iter().find(|(_, wid, ..)| wid.0 == self.id)
+        let target_entity = windows
+            .iter()
+            .find_map(|(entity, wid, ..)| (wid.0 == self.id).then_some(entity));
+        let response = if let Some(entity) = target_entity
+            && let Ok((_, _, snapshot, urls, owner, popup_url, mut tabs)) = windows.get_mut(entity)
         {
             if !owner.is_some_and(|owner| owner.0 == self.request.caller_context.extension_id()) {
                 Err(not_found("extension window is unavailable"))
             } else {
-                let (urls, snapshot, has_popup) =
-                    (urls.0.clone(), snapshot.clone(), popup_url.is_some());
-                if !reader.refresh_tabs(entity, self.id, &urls, has_popup, &model, &mut claimed) {
-                    Err(not_found("extension window is unavailable"))
+                let next_tabs = RefreshedVirtualTabs::from((
+                    &*tabs,
+                    self.id,
+                    urls.0.as_slice(),
+                    popup_url.is_some(),
+                    *model,
+                    &claimed,
+                ))
+                .0;
+                tabs.0 = next_tabs;
+                let materialized = ExtensionWindowSnapshot::from((snapshot, self.id));
+                if self
+                    .options
+                    .as_ref()
+                    .is_some_and(|options| !options.matches_window(&materialized))
+                {
+                    Err(not_found("window type is filtered out"))
                 } else {
-                    let materialized = ExtensionWindowSnapshot::from((&snapshot, self.id));
-                    if self
-                        .options
-                        .as_ref()
-                        .is_some_and(|options| !options.matches_window(&materialized))
-                    {
-                        Err(not_found("window type is filtered out"))
-                    } else {
-                        let tab_snapshots = reader.tabs.get(entity).map_or_else(
-                            |_| Vec::new(),
-                            |(_, _, tabs)| {
-                                tabs.0
-                                    .iter()
-                                    .filter_map(|tab_id| {
-                                        model.tabs.iter().find(|t| t.id == *tab_id).cloned()
-                                    })
-                                    .collect()
-                            },
-                        );
-                        Ok(materialized.disclosed_value(
-                            tab_snapshots,
-                            populate,
-                            &self.request,
-                            &self.authorization,
-                        ))
-                    }
+                    let tab_snapshots = tabs
+                        .0
+                        .iter()
+                        .filter_map(|tab_id| model.tabs.iter().find(|t| t.id == *tab_id).cloned())
+                        .collect();
+                    Ok(materialized.disclosed_value(
+                        tab_snapshots,
+                        populate,
+                        &self.request,
+                        &self.authorization,
+                    ))
                 }
             }
         } else {
@@ -267,31 +299,56 @@ impl Command for ReadWindowResponse {
 fn get(
     requests: Query<(Entity, &ExtensionCall, &GetMethod), Added<GetMethod>>,
     model: Single<&ExtensionModel>,
-    reader: WindowRead,
+    sequence: Single<&ExtensionWindowSequence>,
+    windows: Query<
+        (
+            &ExtensionWindowId,
+            &VirtualWindowSnapshot,
+            &VirtualWindowUrls,
+            Option<&VirtualWindowOwner>,
+        ),
+        With<VirtualExtensionWindow>,
+    >,
     mut commands: Commands,
 ) {
+    let entries: Vec<_> = windows
+        .iter()
+        .map(|(wid, snap, urls, owner)| {
+            (
+                wid.0,
+                snap.focused,
+                urls.0.as_slice(),
+                owner.map(|o| o.0.as_str()),
+            )
+        })
+        .collect();
     for (entity, pending, method) in &requests {
-        let resolved = reader
-            .resolve_id(method.window_id, &pending.request.caller_context, &model)
-            .and_then(|id| {
-                if reader.windows.iter().any(|(_, wid, ..)| wid.0 == id)
-                    || model.windows.iter().any(|window| window.id == id)
-                {
-                    Ok(id)
-                } else if id >= FIRST_VIRTUAL_WINDOW_ID && id < reader.sequence.0 {
-                    Err(ExtensionApiError::new(
-                        "window_not_found",
-                        "extension window is unavailable",
-                    ))
-                } else {
-                    Ok(model
-                        .windows
-                        .iter()
-                        .find(|w| w.focused)
-                        .or_else(|| model.windows.first())
-                        .map_or(id, |w| w.id))
-                }
-            });
+        let resolved = ResolvedWindowId::try_from((
+            method.window_id,
+            entries.as_slice(),
+            &pending.request.caller_context,
+            *model,
+        ))
+        .map(|r| r.0)
+        .and_then(|id| {
+            if entries.iter().any(|(wid, ..)| *wid == id)
+                || model.windows.iter().any(|window| window.id == id)
+            {
+                Ok(id)
+            } else if id >= FIRST_VIRTUAL_WINDOW_ID && id < sequence.0 {
+                Err(ExtensionApiError::new(
+                    "window_not_found",
+                    "extension window is unavailable",
+                ))
+            } else {
+                Ok(model
+                    .windows
+                    .iter()
+                    .find(|w| w.focused)
+                    .or_else(|| model.windows.first())
+                    .map_or(id, |w| w.id))
+            }
+        });
         match resolved {
             Ok(id) => commands.queue(ReadWindowResponse {
                 entity,
@@ -312,11 +369,31 @@ fn get(
 fn get_current(
     requests: Query<(Entity, &ExtensionCall, &GetCurrentMethod), Added<GetCurrentMethod>>,
     model: Single<&ExtensionModel>,
-    reader: WindowRead,
+    windows: Query<
+        (
+            &ExtensionWindowId,
+            &VirtualWindowSnapshot,
+            &VirtualWindowUrls,
+            Option<&VirtualWindowOwner>,
+        ),
+        With<VirtualExtensionWindow>,
+    >,
     mut commands: Commands,
 ) {
+    let entries: Vec<_> = windows
+        .iter()
+        .map(|(wid, snap, urls, owner)| {
+            (
+                wid.0,
+                snap.focused,
+                urls.0.as_slice(),
+                owner.map(|o| o.0.as_str()),
+            )
+        })
+        .collect();
     for (entity, pending, method) in &requests {
-        match reader.current_id(&pending.request.caller_context, &model) {
+        match CurrentWindowId::from((entries.as_slice(), &pending.request.caller_context, *model)).0
+        {
             Some(id) => commands.queue(ReadWindowResponse {
                 entity,
                 id,

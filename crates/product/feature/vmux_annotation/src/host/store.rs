@@ -3,12 +3,11 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use bevy_app::prelude::{App, Plugin, PostUpdate, Update};
 use bevy_ecs::prelude::{
-    Changed, Commands, Component, Entity, IntoScheduleConfigs, MessageWriter, Name, Or, Query,
-    Single, With,
+    Changed, Commands, Component, Entity, Event, IntoScheduleConfigs, MessageWriter, Name, On, Or,
+    Query, Single, With,
 };
 use bevy_ecs::schedule::SystemCondition;
 use bevy_ecs::schedule::common_conditions::any_with_component;
-use bevy_ecs::system::SystemParam;
 use serde::{Deserialize, Serialize};
 use vmux_api::UiState as UiStateContract;
 use vmux_api::annotation::{
@@ -23,6 +22,8 @@ use vmux_store::{
 };
 
 use super::AnnotationSet;
+use super::capture::AnnotationCaptureRequest;
+use super::enrich::AnnotationDomEnrichRequest;
 pub use vmux_contract::overlay::ActiveAnnotationSpace;
 
 const MAX_STORE_BYTES: u64 = 4 * 1024 * 1024;
@@ -51,6 +52,9 @@ impl Plugin for StorePlugin {
         app.add_plugins(
             RonDocumentPlugin::<AnnotationDocument>::default().with_max_bytes(MAX_STORE_BYTES),
         )
+        .add_message::<AnnotationCaptureRequest>()
+        .add_message::<AnnotationDomEnrichRequest>()
+        .add_observer(on_created)
         .add_systems(
             Update,
             (sync_active_space, sync_document_path)
@@ -162,95 +166,47 @@ impl Default for AnnotationState {
     }
 }
 
-#[derive(SystemParam)]
-pub(super) struct AnnotationRecords<'w, 's> {
-    pub(super) state: Single<'w, 's, &'static mut AnnotationState>,
-    pub(super) commands: Commands<'w, 's>,
-    capture_writer: MessageWriter<'w, super::capture::AnnotationCaptureRequest>,
-    enrich_writer: MessageWriter<'w, super::enrich::AnnotationDomEnrichRequest>,
-}
+#[derive(Event, Clone, Debug)]
+pub(super) struct AnnotationCreated(pub(super) AnnotationItem);
 
-impl AnnotationRecords<'_, '_> {
-    pub(super) fn create_in(
-        state: &mut AnnotationState,
-        commands: &mut Commands,
-        capture_writer: &mut MessageWriter<super::capture::AnnotationCaptureRequest>,
-        enrich_writer: &mut MessageWriter<super::enrich::AnnotationDomEnrichRequest>,
-        anchor: AnnotationAnchor,
-        body: String,
-    ) -> Option<AnnotationItem> {
-        let trimmed = body.trim().to_string();
-        if trimmed.is_empty() {
-            return None;
-        }
-        let number = state.next_number.max(1);
-        state.next_number = number.saturating_add(1);
-        let now = WallTimestamp(SystemTime::now()).secs();
-        let item = AnnotationItem {
-            id: format!("ann-{}-{number}", state.active_space_id),
-            number,
-            space_id: state.active_space_id.clone(),
-            anchor,
-            body: trimmed,
-            status: AnnotationStatus::Open,
-            created_at_secs: now,
-            updated_at_secs: now,
-        };
-        commands.spawn(AnnotationRecord { item: item.clone() });
-        match &item.anchor {
-            AnnotationAnchor::VisualRegion { url, region, .. } => {
-                let has_coords = region.x_bp > 0
-                    || region.y_bp > 0
-                    || region.width_bp > 0
-                    || region.height_bp > 0;
-                if has_coords && region.crop_path.is_none() {
-                    capture_writer.write(super::capture::AnnotationCaptureRequest {
-                        annotation_id: item.id.clone(),
-                        number: item.number,
-                        region: region.clone(),
-                    });
-                }
-                if has_coords && (url.starts_with("http://") || url.starts_with("https://")) {
-                    let cx = region.x_bp.saturating_add(region.width_bp / 2).min(10_000);
-                    let cy = region.y_bp.saturating_add(region.height_bp / 2).min(10_000);
-                    enrich_writer.write(super::enrich::AnnotationDomEnrichRequest {
-                        annotation_id: item.id.clone(),
-                        x_bp: cx,
-                        y_bp: cy,
-                    });
-                }
+fn on_created(
+    trigger: On<AnnotationCreated>,
+    mut capture_writer: MessageWriter<AnnotationCaptureRequest>,
+    mut enrich_writer: MessageWriter<AnnotationDomEnrichRequest>,
+) {
+    let item = &trigger.event().0;
+    match &item.anchor {
+        AnnotationAnchor::VisualRegion { url, region, .. } => {
+            let has_coords =
+                region.x_bp > 0 || region.y_bp > 0 || region.width_bp > 0 || region.height_bp > 0;
+            if has_coords && region.crop_path.is_none() {
+                capture_writer.write(AnnotationCaptureRequest {
+                    annotation_id: item.id.clone(),
+                    number: item.number,
+                    region: region.clone(),
+                });
             }
-            AnnotationAnchor::ImageRegion { region, .. }
-            | AnnotationAnchor::BrowserElement { region, .. } => {
-                if region.crop_path.is_none() {
-                    capture_writer.write(super::capture::AnnotationCaptureRequest {
-                        annotation_id: item.id.clone(),
-                        number: item.number,
-                        region: region.clone(),
-                    });
-                }
+            if has_coords && (url.starts_with("http://") || url.starts_with("https://")) {
+                let cx = region.x_bp.saturating_add(region.width_bp / 2).min(10_000);
+                let cy = region.y_bp.saturating_add(region.height_bp / 2).min(10_000);
+                enrich_writer.write(AnnotationDomEnrichRequest {
+                    annotation_id: item.id.clone(),
+                    x_bp: cx,
+                    y_bp: cy,
+                });
             }
-            AnnotationAnchor::DiffLine { .. } | AnnotationAnchor::CodeRange { .. } => {}
         }
-        state.dirty_store = true;
-        state.dirty_ui = true;
-        state.last_error = None;
-        Some(item)
-    }
-
-    pub(super) fn create(
-        &mut self,
-        anchor: AnnotationAnchor,
-        body: String,
-    ) -> Option<AnnotationItem> {
-        Self::create_in(
-            &mut self.state,
-            &mut self.commands,
-            &mut self.capture_writer,
-            &mut self.enrich_writer,
-            anchor,
-            body,
-        )
+        AnnotationAnchor::ImageRegion { region, .. }
+        | AnnotationAnchor::BrowserElement { region, .. } => {
+            if region.crop_path.is_none() {
+                capture_writer.write(AnnotationCaptureRequest {
+                    annotation_id: item.id.clone(),
+                    number: item.number,
+                    region: region.clone(),
+                });
+            }
+        }
+        AnnotationAnchor::DiffLine { .. } | AnnotationAnchor::CodeRange { .. } => {}
     }
 }
 

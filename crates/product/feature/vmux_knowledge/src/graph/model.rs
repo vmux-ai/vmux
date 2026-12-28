@@ -18,8 +18,8 @@ pub struct KnowledgeIndex {
 pub struct LiveKnowledge;
 
 #[derive(Component, Default)]
-pub(super) struct Lookup {
-    pub(super) keys: HashMap<String, Vec<Entity>>,
+pub(crate) struct Lookup {
+    pub(super) keys: HashMap<String, Vec<(Entity, PathBuf, String)>>,
     pub(super) paths: HashMap<PathBuf, Entity>,
 }
 
@@ -27,7 +27,7 @@ pub(super) struct Lookup {
 pub(crate) struct KnowledgeNote {
     pub(crate) path: PathBuf,
     pub(crate) relative: String,
-    pub(super) aliases: Vec<String>,
+    pub(crate) aliases: Vec<String>,
     pub(crate) text: String,
     pub(super) lowercase_text: String,
 }
@@ -135,7 +135,7 @@ impl NoteRoot<'_> {
 }
 
 #[derive(Component)]
-pub(super) struct Anchor {
+pub(crate) struct Anchor {
     key: String,
     slug: String,
     line: u32,
@@ -211,8 +211,8 @@ impl AnchorLookup<'_> {
 #[derive(Component)]
 pub(crate) struct NoteLink {
     pub(crate) link: DocumentLink,
-    pub(super) line: u32,
-    pub(super) preview: String,
+    pub(crate) line: u32,
+    pub(crate) preview: String,
 }
 
 struct NoteLinks<'a>(&'a MarkdownDocument);

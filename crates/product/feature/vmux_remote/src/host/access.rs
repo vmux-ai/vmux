@@ -1,6 +1,6 @@
 use std::time::{Duration, Instant};
 
-use super::observe::LiveAccountAccess;
+use super::observe::LiveAccountStatus;
 use super::{PairingVisibility, RemotePairingInfo, RemoteState, RemoteUpdateSet};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
@@ -351,17 +351,17 @@ fn project(
         Option<&RemotePairingInfo>,
         &PairingVisibility,
         Option<&UiRemote>,
+        &LiveAccountStatus,
     )>,
     devices: Query<(&Name, &ChildOf, &Order), With<Authorized>>,
-    account: LiveAccountAccess,
     clock: Option<Res<Clock>>,
 ) {
     let now = clock
         .as_deref()
         .map_or_else(Instant::now, |clock| clock.now());
-    let signed_in = account.signed_in();
-    let available = account.flag_enabled() && signed_in;
-    for (entity, state, pairing, visibility, previous) in &states {
+    for (entity, state, pairing, visibility, previous, account) in &states {
+        let signed_in = account.signed_in;
+        let available = account.flag_enabled && signed_in;
         let (pairing_url, pairing_deep_link) = pairing
             .map(|p| (p.pairing_url.clone(), p.pairing_deep_link.clone()))
             .unwrap_or_default();

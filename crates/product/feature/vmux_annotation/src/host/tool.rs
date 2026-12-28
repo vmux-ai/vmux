@@ -15,7 +15,7 @@ use vmux_feature::manifest::FeaturePlugin;
 use vmux_tool::{AddedTool, QueryCall, QueryMessage, ToolInputPlugin, ToolQueryPlugin};
 use vmux_transport::ServiceRequest;
 
-use super::store::{AnnotationRecord, AnnotationRecords, AnnotationState, WallTimestamp};
+use super::store::{AnnotationCreated, AnnotationRecord, AnnotationState, WallTimestamp};
 
 pub struct AnnotationToolPlugin;
 
@@ -185,37 +185,48 @@ fn answer_add(
     mut queries: PopulatedMessageReader<QueryMessage<AgentAnnotationAdd>>,
     mut state: Option<Single<&mut AnnotationState>>,
     mut commands: Commands,
-    mut capture_writer: MessageWriter<super::capture::AnnotationCaptureRequest>,
-    mut enrich_writer: MessageWriter<super::enrich::AnnotationDomEnrichRequest>,
 ) -> Vec<(AgentRequestId, Result<String, String>)> {
     let mut replies = Vec::new();
     for query in queries.read() {
         let result = match state.as_mut() {
             Some(state) => {
                 let payload = &query.payload;
-                let anchor = AnnotationAnchor::VisualRegion {
-                    url: payload.url.clone(),
-                    title: payload.title.clone(),
-                    page_kind: payload.page_kind.clone(),
-                    region: VisualRegion {
-                        x_bp: payload.x_bp,
-                        y_bp: payload.y_bp,
-                        width_bp: payload.width_bp,
-                        height_bp: payload.height_bp,
-                        crop_path: None,
-                        context_path: None,
-                    },
-                };
-                match AnnotationRecords::create_in(
-                    state,
-                    &mut commands,
-                    &mut capture_writer,
-                    &mut enrich_writer,
-                    anchor,
-                    payload.body.clone(),
-                ) {
-                    Some(item) => serde_json::to_string(&item).map_err(|error| error.to_string()),
-                    None => Err("annotation body cannot be empty".to_string()),
+                let trimmed = payload.body.trim().to_string();
+                if trimmed.is_empty() {
+                    Err("annotation body cannot be empty".to_string())
+                } else {
+                    let anchor = AnnotationAnchor::VisualRegion {
+                        url: payload.url.clone(),
+                        title: payload.title.clone(),
+                        page_kind: payload.page_kind.clone(),
+                        region: VisualRegion {
+                            x_bp: payload.x_bp,
+                            y_bp: payload.y_bp,
+                            width_bp: payload.width_bp,
+                            height_bp: payload.height_bp,
+                            crop_path: None,
+                            context_path: None,
+                        },
+                    };
+                    let number = state.next_number.max(1);
+                    state.next_number = number.saturating_add(1);
+                    let now = WallTimestamp(SystemTime::now()).secs();
+                    let item = AnnotationItem {
+                        id: format!("ann-{}-{number}", state.active_space_id),
+                        number,
+                        space_id: state.active_space_id.clone(),
+                        anchor,
+                        body: trimmed,
+                        status: AnnotationStatus::Open,
+                        created_at_secs: now,
+                        updated_at_secs: now,
+                    };
+                    commands.spawn(AnnotationRecord { item: item.clone() });
+                    commands.trigger(AnnotationCreated(item.clone()));
+                    state.dirty_store = true;
+                    state.dirty_ui = true;
+                    state.last_error = None;
+                    serde_json::to_string(&item).map_err(|error| error.to_string())
                 }
             }
             None => Err("annotation state is unavailable".to_string()),

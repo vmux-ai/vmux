@@ -3,6 +3,7 @@ use std::marker::PhantomData;
 use bevy_app::prelude::*;
 use bevy_ecs::entity::EntityHashSet;
 use bevy_ecs::prelude::*;
+use bevy_ecs::relationship::Relationship;
 use bevy_ecs::system::Commands;
 use vmux_contract::{Bookmark, BookmarkOrder, Folder};
 use vmux_ecs::{PageMetadata, Pin, RecordRecent, RecordUndo, RemoveRecent, Uuid};
@@ -12,7 +13,7 @@ use super::request::{
     ToggleForUrlRequest, UnpinRequest,
 };
 use super::undo::DeletedBookmark;
-use super::{AddRequest, BookmarkEntities, EntryPhase, PinPhase, RemoveRequest};
+use super::{AddRequest, EntryPhase, PinPhase, RemoveRequest};
 
 pub(super) struct EntryPlugin;
 
@@ -41,11 +42,16 @@ impl Plugin for EntryPlugin {
 
 fn toggle(
     mut reader: PopulatedMessageReader<ToggleForUrlRequest>,
-    entities: BookmarkEntities,
+    orders: Query<&BookmarkOrder>,
     bookmarks: Query<(Entity, &PageMetadata), With<Bookmark>>,
     pinned: Query<(Entity, &PageMetadata), With<Pin>>,
     mut commands: Commands,
 ) {
+    let mut next_order = orders
+        .iter()
+        .map(|order| order.0)
+        .max()
+        .map_or(0, |order| order + 1);
     let mut despawned = EntityHashSet::new();
     for request in reader.read() {
         let metadata = &request.metadata;
@@ -71,10 +77,11 @@ fn toggle(
         } else {
             commands.spawn((
                 Bookmark,
-                entities.new_uuid(),
+                Uuid(uuid::Uuid::new_v4().to_string()),
                 metadata.clone(),
-                entities.next_order(),
+                BookmarkOrder(next_order),
             ));
+            next_order += 1;
         }
     }
 }
@@ -98,19 +105,28 @@ impl BookmarkUrlCheck<'_> {
 
 fn add(
     mut reader: PopulatedMessageReader<AddRequest>,
-    entities: BookmarkEntities,
+    ids: Query<(Entity, &Uuid)>,
+    orders: Query<&BookmarkOrder>,
     bookmarks: Query<(Entity, &PageMetadata), With<Bookmark>>,
     pinned: Query<(Entity, &PageMetadata), With<Pin>>,
     folders: Query<(), With<Folder>>,
     mut recents: MessageWriter<RecordRecent<String, PageMetadata>>,
     mut commands: Commands,
 ) {
+    let mut next_order = orders
+        .iter()
+        .map(|order| order.0)
+        .max()
+        .map_or(0, |order| order + 1);
     for request in reader.read() {
         if !BookmarkUrlCheck(&request.metadata.url).is_allowed() {
             continue;
         }
         let folder_entity = request.folder.as_ref().and_then(|folder_uuid| {
-            let entity = entities.find(folder_uuid)?;
+            let entity = ids
+                .iter()
+                .find(|(_, id)| id.0 == *folder_uuid)
+                .map(|(entity, _)| entity)?;
             folders.get(entity).ok().map(|_| entity)
         });
         if request.folder.is_some() && folder_entity.is_none() {
@@ -144,10 +160,11 @@ fn add(
         }
         let mut entity = commands.spawn((
             Bookmark,
-            entities.new_uuid(),
+            Uuid(uuid::Uuid::new_v4().to_string()),
             request.metadata.clone(),
-            entities.next_order(),
+            BookmarkOrder(next_order),
         ));
+        next_order += 1;
         if let Some(folder_entity) = folder_entity {
             entity.insert(ChildOf(folder_entity));
         }
@@ -156,7 +173,8 @@ fn add(
 
 fn remove(
     mut reader: PopulatedMessageReader<RemoveRequest>,
-    entities: BookmarkEntities,
+    ids: Query<(Entity, &Uuid)>,
+    parents: Query<&ChildOf>,
     bookmarks: Query<(&PageMetadata, Option<&BookmarkOrder>), With<Bookmark>>,
     pinned: Query<(&PageMetadata, Option<&BookmarkOrder>), With<Pin>>,
     mut undo: MessageWriter<RecordUndo<DeletedBookmark>>,
@@ -165,7 +183,11 @@ fn remove(
 ) {
     let mut despawned = EntityHashSet::new();
     for request in reader.read() {
-        let Some(entity) = entities.find(&request.uuid) else {
+        let Some(entity) = ids
+            .iter()
+            .find(|(_, id)| id.0 == request.uuid)
+            .map(|(entity, _)| entity)
+        else {
             continue;
         };
         if despawned.contains(&entity) {
@@ -176,9 +198,12 @@ fn remove(
         let Some((metadata, order)) = bookmark.or(pin) else {
             continue;
         };
-        let folder_uuid = entities
-            .parent(entity)
-            .and_then(|parent| entities.uuid(parent));
+        let folder_uuid = parents
+            .get(entity)
+            .ok()
+            .map(Relationship::get)
+            .and_then(|parent| ids.get(parent).ok())
+            .map(|(_, id)| id.0.clone());
         undo.write(RecordUndo {
             label: metadata.title.clone(),
             payload: DeletedBookmark {
@@ -207,7 +232,7 @@ fn remove(
 
 fn rename(
     mut reader: PopulatedMessageReader<RenameRequest>,
-    entities: BookmarkEntities,
+    ids: Query<(Entity, &Uuid)>,
     bookmarks: Query<&PageMetadata, With<Bookmark>>,
     mut commands: Commands,
 ) {
@@ -216,7 +241,10 @@ fn rename(
         if name.is_empty() {
             continue;
         }
-        if let Some(entity) = entities.find(&request.uuid)
+        if let Some(entity) = ids
+            .iter()
+            .find(|(_, id)| id.0 == request.uuid)
+            .map(|(entity, _)| entity)
             && let Ok(metadata) = bookmarks.get(entity)
         {
             let mut metadata = metadata.clone();
@@ -228,17 +256,23 @@ fn rename(
 
 fn move_item(
     mut reader: PopulatedMessageReader<MoveRequest>,
-    entities: BookmarkEntities,
+    ids: Query<(Entity, &Uuid)>,
     bookmarks: Query<(), With<Bookmark>>,
     folders: Query<(), With<Folder>>,
     mut commands: Commands,
 ) {
     for request in reader.read() {
-        if let Some(entity) = entities.find(&request.uuid)
+        if let Some(entity) = ids
+            .iter()
+            .find(|(_, id)| id.0 == request.uuid)
+            .map(|(entity, _)| entity)
             && bookmarks.get(entity).is_ok()
         {
             if let Some(folder_uuid) = &request.folder
-                && let Some(folder_entity) = entities.find(folder_uuid)
+                && let Some(folder_entity) = ids
+                    .iter()
+                    .find(|(_, id)| id.0 == *folder_uuid)
+                    .map(|(entity, _)| entity)
                 && folders.get(folder_entity).is_ok()
             {
                 commands.entity(entity).insert(ChildOf(folder_entity));
@@ -251,20 +285,26 @@ fn move_item(
 
 fn move_pin(
     mut reader: PopulatedMessageReader<MovePinRequest>,
-    entities: BookmarkEntities,
+    ids: Query<(Entity, &Uuid)>,
     pinned: Query<(), With<Pin>>,
     folders: Query<(), With<Folder>>,
     mut commands: Commands,
 ) {
     for request in reader.read() {
         let folder_entity = request.folder.as_ref().and_then(|folder_uuid| {
-            let entity = entities.find(folder_uuid)?;
+            let entity = ids
+                .iter()
+                .find(|(_, id)| id.0 == *folder_uuid)
+                .map(|(entity, _)| entity)?;
             folders.get(entity).ok().map(|_| entity)
         });
         if request.folder.is_some() && folder_entity.is_none() {
             continue;
         }
-        if let Some(entity) = entities.find(&request.uuid)
+        if let Some(entity) = ids
+            .iter()
+            .find(|(_, id)| id.0 == request.uuid)
+            .map(|(entity, _)| entity)
             && pinned.get(entity).is_ok()
         {
             let mut entity_commands = commands.entity(entity);
@@ -323,12 +363,15 @@ fn reorder_pin(
 
 fn pin(
     mut reader: PopulatedMessageReader<PinRequest>,
-    entities: BookmarkEntities,
+    ids: Query<(Entity, &Uuid)>,
     bookmarks: Query<(), With<Bookmark>>,
     mut commands: Commands,
 ) {
     for request in reader.read() {
-        if let Some(entity) = entities.find(&request.uuid)
+        if let Some(entity) = ids
+            .iter()
+            .find(|(_, id)| id.0 == request.uuid)
+            .map(|(entity, _)| entity)
             && bookmarks.get(entity).is_ok()
         {
             commands.entity(entity).insert(Pin);
@@ -338,11 +381,16 @@ fn pin(
 
 fn pin_url(
     mut reader: PopulatedMessageReader<PinUrlRequest>,
-    entities: BookmarkEntities,
+    orders: Query<&BookmarkOrder>,
     pinned: Query<(Entity, &PageMetadata), With<Pin>>,
     bookmarks: Query<(Entity, &PageMetadata), With<Bookmark>>,
     mut commands: Commands,
 ) {
+    let mut next_order = orders
+        .iter()
+        .map(|order| order.0)
+        .max()
+        .map_or(0, |order| order + 1);
     for request in reader.read() {
         if !BookmarkUrlCheck(&request.metadata.url).is_allowed() {
             continue;
@@ -365,22 +413,26 @@ fn pin_url(
         }
         commands.spawn((
             Pin,
-            entities.new_uuid(),
+            Uuid(uuid::Uuid::new_v4().to_string()),
             request.metadata.clone(),
-            entities.next_order(),
+            BookmarkOrder(next_order),
         ));
+        next_order += 1;
     }
 }
 
 fn unpin(
     mut reader: PopulatedMessageReader<UnpinRequest>,
-    entities: BookmarkEntities,
+    ids: Query<(Entity, &Uuid)>,
     pinned: Query<(), With<Pin>>,
     bookmarks: Query<(), With<Bookmark>>,
     mut commands: Commands,
 ) {
     for request in reader.read() {
-        if let Some(entity) = entities.find(&request.uuid)
+        if let Some(entity) = ids
+            .iter()
+            .find(|(_, id)| id.0 == request.uuid)
+            .map(|(entity, _)| entity)
             && pinned.get(entity).is_ok()
         {
             if bookmarks.get(entity).is_ok() {

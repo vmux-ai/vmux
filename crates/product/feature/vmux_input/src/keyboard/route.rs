@@ -1,32 +1,35 @@
-use super::{
-    KeyboardEffect, KeyboardPress, KeyboardPublishSet, KeyboardRouteSet, KeyboardStream,
-    KeyboardSuppression,
-};
+use super::route_keymap::KeyboardKeymapPlugin;
+use super::{KeyboardEffect, KeyboardPress, KeyboardRouteSet, KeyboardStream};
 use crate::{
     ConsumesNativeKey, KeyboardContext, KeyboardContextSet, NativeKey, NativeKeyCapture,
     NativeKeyClaimSet, NativeKeyInput, NativeKeyInputSet, PassesNativeKey,
 };
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 use bevy_input::prelude::*;
 use bevy_window::prelude::*;
-use std::collections::HashSet;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 use vmux_api::input::KeyModifiers;
 use vmux_contract::TuiWindow;
-use vmux_contract::team::User;
 use vmux_ecs::{Active, DomainSet, PipelinePlugin};
-use vmux_feature::command::{ChordLookup, CommandInvocation, KeyCombo, Keymap, Shortcut};
+use vmux_feature::command::Keymap;
+
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(super) enum RoutePhase {
+    Route,
+    Keymap,
+}
 
 pub(super) struct KeyboardRoutePlugin;
 
 impl Plugin for KeyboardRoutePlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(PipelinePlugin)
-            .add_systems(
+        app.add_plugins((PipelinePlugin, KeyboardKeymapPlugin))
+            .add_message::<RoutedPress>()
+            .add_message::<UnclaimedPress>()
+            .configure_sets(
                 Update,
-                (reset_stale_chords, route)
+                (RoutePhase::Route, RoutePhase::Keymap)
                     .chain()
                     .in_set(KeyboardRouteSet)
                     .in_set(DomainSet::Command)
@@ -34,228 +37,69 @@ impl Plugin for KeyboardRoutePlugin {
                     .after(NativeKeyClaimSet)
                     .before(NativeKeyInputSet),
             )
-            .add_systems(PostUpdate, release_capture)
-            .add_systems(Last, publish_suppression.in_set(KeyboardPublishSet));
+            .add_systems(
+                Update,
+                (reset_stale_chords, filter_presses, match_claims)
+                    .chain()
+                    .in_set(RoutePhase::Route),
+            )
+            .add_systems(
+                Update,
+                clear_overflow_captures
+                    .after(filter_presses)
+                    .in_set(RoutePhase::Route),
+            );
     }
+}
+
+#[derive(Message)]
+struct RoutedPress {
+    stream: Entity,
+    token: u64,
+    input: NativeKeyInput,
+    observed_at: Instant,
+    clear_prefix_only: bool,
+}
+
+#[derive(Message)]
+pub(super) struct UnclaimedPress {
+    pub(super) stream: Entity,
+    pub(super) token: u64,
+    pub(super) key: KeyCode,
+    pub(super) modifiers: KeyModifiers,
+    pub(super) observed_at: Instant,
+    pub(super) clear_prefix_only: bool,
 }
 
 #[derive(Component, Default)]
 pub(super) struct NativeChord {
-    prefix: Option<NativePrefix>,
+    pub(super) prefix: Option<NativePrefix>,
     focused_window: Option<Entity>,
 }
 
-struct NativePrefix {
-    key: NativeKey,
-    accepted_at: Instant,
-    repeating: bool,
-}
-
-#[derive(SystemParam)]
-struct RoutingOutput<'w, 's> {
-    inputs: MessageWriter<'w, NativeKeyInput>,
-    invocations: MessageWriter<'w, CommandInvocation>,
-    effects: MessageWriter<'w, KeyboardEffect>,
-    commands: Commands<'w, 's>,
-}
-
-impl RoutingOutput<'_, '_> {
-    fn emit_effect(&mut self, stream: Entity, token: u64, forward: bool) {
-        self.effects.write(KeyboardEffect {
-            stream,
-            token,
-            forward,
-        });
-    }
-
-    fn route_unclaimed_key(
-        &mut self,
-        packet: &KeyboardPress,
-        chord: &mut NativeChord,
-        map: &Keymap,
-        text_entry: bool,
-        caller: Entity,
-        routing: &Routing,
-    ) -> bool {
-        let Some(key) = packet.input.key else {
-            chord.prefix = None;
-            return true;
-        };
-        let (passed, feature) = routing.claim(&packet.input);
-        if passed {
-            chord.prefix = None;
-            return true;
-        }
-        if let Some(claim) = feature {
-            chord.prefix = None;
-            let mut input = packet.input.clone();
-            input.claim = Some(claim);
-            self.inputs.write(input);
-            return false;
-        }
-        let combo = KeyCombo::from(NativeKey {
-            key,
-            modifiers: packet.input.modifiers,
-        });
-        let (consumed, command) =
-            Self::match_command(chord, map, combo, packet.observed_at, text_entry);
-        if let Some(command) = command {
-            self.invocations
-                .write(CommandInvocation::new(caller, command));
-        }
-        !consumed
-    }
-
-    fn match_command(
-        chord: &mut NativeChord,
-        map: &Keymap,
-        combo: KeyCombo,
-        now: Instant,
-        text_entry: bool,
-    ) -> (bool, Option<String>) {
-        if chord.prefix.as_ref().is_some_and(|prefix| {
-            let timeout = if prefix.repeating {
-                map.repeat_timeout_ms
-            } else {
-                map.chord_timeout_ms
-            };
-            now.saturating_duration_since(prefix.accepted_at) > Duration::from_millis(timeout)
-        }) {
-            chord.prefix = None;
-        }
-        if let Some(prefix) = chord.prefix.take()
-            && let Some(result) = Routing::match_chord_suffix(chord, map, prefix, combo, now)
-        {
-            return result;
-        }
-        if let Some(command) = map.direct(&combo) {
-            return if NativeDirectCombo::from((&combo, text_entry)).0 {
-                (true, Some(command))
-            } else {
-                (false, None)
-            };
-        }
-        if !text_entry && map.has_chord_prefix(&combo) {
-            chord.prefix = Some(NativePrefix {
-                key: NativeKey {
-                    key: combo.key,
-                    modifiers: KeyModifiers {
-                        ctrl: combo.modifiers.ctrl,
-                        alt: combo.modifiers.alt,
-                        shift: combo.modifiers.shift,
-                        super_key: combo.modifiers.super_key,
-                    },
-                },
-                accepted_at: now,
-                repeating: false,
-            });
-            return (true, None);
-        }
-        (false, None)
-    }
-}
-
-#[derive(SystemParam)]
-struct Routing<'w, 's> {
-    windows: Query<'w, 's, (Entity, &'static Window), With<Active>>,
-    tui_windows: Query<'w, 's, &'static Window, With<TuiWindow>>,
-    contexts: Query<'w, 's, &'static KeyboardContext>,
-    captures: Query<'w, 's, Entity, With<NativeKeyCapture>>,
-    claims: Query<
-        'w,
-        's,
-        (
-            Entity,
-            &'static NativeKey,
-            Has<ConsumesNativeKey>,
-            Has<PassesNativeKey>,
-        ),
-        With<Active>,
-    >,
-    user: Query<'w, 's, Entity, With<User>>,
-}
-
-impl Routing<'_, '_> {
-    fn active_window(&self) -> (Option<Entity>, bool) {
-        self.windows
-            .iter()
-            .next()
-            .map_or((None, false), |(entity, window)| {
-                (Some(entity), !window.focused)
-            })
-    }
-
-    fn claim(&self, input: &NativeKeyInput) -> (bool, Option<Entity>) {
-        let mut passed = false;
-        let mut feature = None;
-        for (entity, key, consumes, passes) in &self.claims {
-            if Some(key.key) != input.key || key.modifiers != input.modifiers {
-                continue;
-            }
-            passed |= passes;
-            if consumes {
-                feature = Some(entity);
-            }
-        }
-        (passed, feature)
-    }
-
-    fn match_chord_suffix(
-        chord: &mut NativeChord,
-        map: &Keymap,
-        prefix: NativePrefix,
-        combo: KeyCombo,
-        now: Instant,
-    ) -> Option<(bool, Option<String>)> {
-        if combo.is_bare_escape() {
-            return Some((true, None));
-        }
-        let prefix_combo = KeyCombo::from(prefix.key);
-        if prefix.repeating {
-            if combo == prefix_combo {
-                chord.prefix = Some(NativePrefix {
-                    key: prefix.key,
-                    accepted_at: now,
-                    repeating: false,
-                });
-                return Some((true, None));
-            }
-            if let Some(matched) = ChordLookup::from((map, prefix_combo, combo)).0
-                && matched.repeatable
-                && map.repeat_timeout_ms > 0
-            {
-                chord.prefix = Some(NativePrefix {
-                    key: prefix.key,
-                    accepted_at: now,
-                    repeating: true,
-                });
-                return Some((true, Some(matched.command)));
-            }
-            return None;
-        }
-        let matched = ChordLookup::from((map, prefix_combo, combo)).0?;
-        if matched.repeatable && map.repeat_timeout_ms > 0 {
-            chord.prefix = Some(NativePrefix {
-                key: prefix.key,
-                accepted_at: now,
-                repeating: true,
-            });
-        }
-        Some((true, Some(matched.command)))
-    }
+pub(super) struct NativePrefix {
+    pub(super) key: NativeKey,
+    pub(super) accepted_at: Instant,
+    pub(super) repeating: bool,
 }
 
 fn reset_stale_chords(
     mut streams: Populated<(Entity, &ChildOf, &mut NativeChord), With<KeyboardStream>>,
     maps: Query<Ref<Keymap>>,
-    routing: Routing,
+    windows: Query<(Entity, &Window), With<Active>>,
+    contexts: Query<&KeyboardContext>,
+    captures: Query<(), With<NativeKeyCapture>>,
 ) {
-    let (focused, blurred) = routing.active_window();
-    let text_entry = routing
-        .contexts
+    let (focused, blurred) = windows
+        .iter()
+        .next()
+        .map_or((None, false), |(entity, window)| {
+            (Some(entity), !window.focused)
+        });
+    let text_entry = contexts
         .single()
         .is_ok_and(|context| context.text_entry_owns_keys);
-    let force_clear = blurred || text_entry || !routing.captures.is_empty();
+    let force_clear = blurred || text_entry || !captures.is_empty();
     for (_, parent, mut chord) in &mut streams {
         let Ok(map) = maps.get(parent.parent()) else {
             continue;
@@ -267,55 +111,71 @@ fn reset_stale_chords(
     }
 }
 
-fn route(
+fn filter_presses(
     mut packets: PopulatedMessageReader<KeyboardPress>,
-    mut streams: Query<(Entity, &ChildOf, &mut NativeChord), With<KeyboardStream>>,
-    maps: Query<Ref<Keymap>>,
-    routing: Routing,
-    mut output: RoutingOutput,
+    streams: Query<(Entity, &ChildOf), With<KeyboardStream>>,
+    maps: Query<(), With<Keymap>>,
+    windows: Query<(Entity, &Window, Has<Active>, Has<TuiWindow>)>,
+    captures: Query<(), With<NativeKeyCapture>>,
+    mut inputs: MessageWriter<NativeKeyInput>,
+    mut effects: MessageWriter<KeyboardEffect>,
+    mut routed: MessageWriter<RoutedPress>,
 ) {
-    let (focused, _) = routing.active_window();
-    let text_entry = routing
-        .contexts
-        .single()
-        .is_ok_and(|context| context.text_entry_owns_keys);
-    let caller = routing.user.single().unwrap_or(Entity::PLACEHOLDER);
-    let mut capture_active = !routing.captures.is_empty();
+    let focused = windows
+        .iter()
+        .find_map(|(entity, _, active, _)| active.then_some(entity));
+    let mut capture_active = !captures.is_empty();
+    let mut emit_effect = |stream, token, forward| {
+        effects.write(KeyboardEffect {
+            stream,
+            token,
+            forward,
+        });
+    };
+    let mut emit_routed = |stream, packet: &KeyboardPress, clear_prefix_only| {
+        routed.write(RoutedPress {
+            stream,
+            token: packet.token,
+            input: packet.input.clone(),
+            observed_at: packet.observed_at,
+            clear_prefix_only,
+        });
+    };
     for packet in packets.read() {
         let default_forward = !packet.key_down || packet.stream == Entity::PLACEHOLDER;
-        let Ok((stream, parent, mut chord)) = streams.get_mut(packet.stream) else {
-            output.emit_effect(packet.stream, packet.token, default_forward);
+        let Ok((stream, parent)) = streams.get(packet.stream) else {
+            emit_effect(packet.stream, packet.token, default_forward);
             continue;
         };
-        let Ok(map) = maps.get(parent.parent()) else {
-            output.emit_effect(stream, packet.token, default_forward);
-            continue;
-        };
-        if packet.overflowed {
-            chord.prefix = None;
-            capture_active = false;
-            for capture in &routing.captures {
-                output.commands.entity(capture).remove::<NativeKeyCapture>();
-            }
+        if !maps.contains(parent.parent()) {
+            emit_effect(stream, packet.token, default_forward);
             continue;
         }
-        if packet
-            .window
-            .is_some_and(|window| routing.tui_windows.get(window).is_ok_and(|win| win.focused))
-        {
-            chord.prefix = None;
-            output.emit_effect(stream, packet.token, true);
+        if packet.overflowed {
+            capture_active = false;
+            emit_routed(stream, packet, true);
+            continue;
+        }
+        if packet.window.is_some_and(|w| {
+            windows
+                .get(w)
+                .is_ok_and(|(_, win, _, tui)| tui && win.focused)
+        }) {
+            emit_routed(stream, packet, true);
+            emit_effect(stream, packet.token, true);
             continue;
         }
         if packet.window.is_some() && packet.window != focused {
-            output.emit_effect(stream, packet.token, default_forward);
+            emit_effect(stream, packet.token, default_forward);
             continue;
         }
-        let forward = if !packet.key_down {
-            true
-        } else if capture_active {
-            chord.prefix = None;
-            if packet.input.repeat {
+        if !packet.key_down {
+            emit_effect(stream, packet.token, true);
+            continue;
+        }
+        if capture_active {
+            emit_routed(stream, packet, true);
+            let forward = if packet.input.repeat {
                 false
             } else {
                 let mut input = packet.input.clone();
@@ -324,24 +184,34 @@ fn route(
                     && !input.modifiers.ctrl
                     && !input.modifiers.alt
                     && !input.modifiers.super_key;
-                output.inputs.write(input);
+                inputs.write(input);
                 if release {
                     capture_active = false;
                 }
                 release
-            }
-        } else {
-            output.route_unclaimed_key(packet, &mut chord, &map, text_entry, caller, &routing)
-        };
-        output.emit_effect(stream, packet.token, forward);
+            };
+            emit_effect(stream, packet.token, forward);
+            continue;
+        }
+        emit_routed(stream, packet, false);
     }
 }
 
-fn publish_suppression(
-    streams: Populated<(Entity, &ChildOf, &NativeChord), With<KeyboardStream>>,
-    maps: Query<&Keymap>,
-    contexts: Query<&KeyboardContext>,
-    captures: Query<(), With<NativeKeyCapture>>,
+fn clear_overflow_captures(
+    mut packets: PopulatedMessageReader<KeyboardPress>,
+    captures: Query<Entity, With<NativeKeyCapture>>,
+    mut commands: Commands,
+) {
+    if !packets.read().any(|packet| packet.overflowed) {
+        return;
+    }
+    for capture in &captures {
+        commands.entity(capture).remove::<NativeKeyCapture>();
+    }
+}
+
+fn match_claims(
+    mut presses: PopulatedMessageReader<RoutedPress>,
     claims: Query<
         (
             Entity,
@@ -351,110 +221,93 @@ fn publish_suppression(
         ),
         With<Active>,
     >,
-    mut masks: MessageWriter<KeyboardSuppression>,
+    mut inputs: MessageWriter<NativeKeyInput>,
+    mut effects: MessageWriter<KeyboardEffect>,
+    mut unclaimed: MessageWriter<UnclaimedPress>,
 ) {
-    let text_entry = contexts
-        .single()
-        .is_ok_and(|context| context.text_entry_owns_keys);
-    for (stream, parent, chord) in &streams {
-        let Ok(map) = maps.get(parent.parent()) else {
+    for press in presses.read() {
+        if press.clear_prefix_only {
+            unclaimed.write(UnclaimedPress {
+                stream: press.stream,
+                token: press.token,
+                key: KeyCode::Escape,
+                modifiers: press.input.modifiers,
+                observed_at: press.observed_at,
+                clear_prefix_only: true,
+            });
+            continue;
+        }
+        let Some(key) = press.input.key else {
+            unclaimed.write(UnclaimedPress {
+                stream: press.stream,
+                token: press.token,
+                key: KeyCode::Escape,
+                modifiers: press.input.modifiers,
+                observed_at: press.observed_at,
+                clear_prefix_only: true,
+            });
+            effects.write(KeyboardEffect {
+                stream: press.stream,
+                token: press.token,
+                forward: true,
+            });
             continue;
         };
-        let mut keys = HashSet::new();
-        for binding in map.bindings() {
-            if binding.when.is_some() || !map.recognizes(&binding.command) {
+        let mut passed = false;
+        let mut feature = None;
+        for (entity, claim_key, consumes, passes) in &claims {
+            if Some(claim_key.key) != press.input.key
+                || claim_key.modifiers != press.input.modifiers
+            {
                 continue;
             }
-            match &binding.shortcut {
-                Shortcut::Direct(combo) => {
-                    if NativeDirectCombo::from((combo, text_entry)).0 {
-                        keys.insert(NativeKey {
-                            key: combo.key,
-                            modifiers: KeyModifiers {
-                                ctrl: combo.modifiers.ctrl,
-                                alt: combo.modifiers.alt,
-                                shift: combo.modifiers.shift,
-                                super_key: combo.modifiers.super_key,
-                            },
-                        });
-                    }
-                }
-                Shortcut::Chord(prefix, _) => {
-                    if !text_entry {
-                        keys.insert(NativeKey {
-                            key: prefix.key,
-                            modifiers: KeyModifiers {
-                                ctrl: prefix.modifiers.ctrl,
-                                alt: prefix.modifiers.alt,
-                                shift: prefix.modifiers.shift,
-                                super_key: prefix.modifiers.super_key,
-                            },
-                        });
-                    }
-                }
-            }
-        }
-        for (_, key, consumes, _) in &claims {
+            passed |= passes;
             if consumes {
-                keys.insert(*key);
+                feature = Some(entity);
             }
         }
-        for (_, key, _, passes) in &claims {
-            if passes {
-                keys.remove(key);
-            }
+        if passed {
+            unclaimed.write(UnclaimedPress {
+                stream: press.stream,
+                token: press.token,
+                key,
+                modifiers: press.input.modifiers,
+                observed_at: press.observed_at,
+                clear_prefix_only: true,
+            });
+            effects.write(KeyboardEffect {
+                stream: press.stream,
+                token: press.token,
+                forward: true,
+            });
+            continue;
         }
-        masks.write(KeyboardSuppression {
-            stream,
-            keys,
-            all_keys: chord.prefix.is_some() || !captures.is_empty(),
+        if let Some(claim) = feature {
+            unclaimed.write(UnclaimedPress {
+                stream: press.stream,
+                token: press.token,
+                key,
+                modifiers: press.input.modifiers,
+                observed_at: press.observed_at,
+                clear_prefix_only: true,
+            });
+            let mut input = press.input.clone();
+            input.claim = Some(claim);
+            inputs.write(input);
+            effects.write(KeyboardEffect {
+                stream: press.stream,
+                token: press.token,
+                forward: false,
+            });
+            continue;
+        }
+        unclaimed.write(UnclaimedPress {
+            stream: press.stream,
+            token: press.token,
+            key,
+            modifiers: press.input.modifiers,
+            observed_at: press.observed_at,
+            clear_prefix_only: false,
         });
-    }
-}
-
-struct NativeDirectCombo(bool);
-
-impl From<(&KeyCombo, bool)> for NativeDirectCombo {
-    fn from((combo, text_entry): (&KeyCombo, bool)) -> Self {
-        if combo.modifiers.ctrl || combo.modifiers.alt || combo.modifiers.super_key {
-            return Self(true);
-        }
-        if matches!(
-            combo.key,
-            KeyCode::F1
-                | KeyCode::F2
-                | KeyCode::F3
-                | KeyCode::F4
-                | KeyCode::F5
-                | KeyCode::F6
-                | KeyCode::F7
-                | KeyCode::F8
-                | KeyCode::F9
-                | KeyCode::F10
-                | KeyCode::F11
-                | KeyCode::F12
-        ) {
-            return Self(true);
-        }
-        Self(combo.key == KeyCode::Escape && !text_entry)
-    }
-}
-
-fn release_capture(
-    mut inputs: PopulatedMessageReader<NativeKeyInput>,
-    captures: Query<Entity, With<NativeKeyCapture>>,
-    mut commands: Commands,
-) {
-    if !inputs.read().any(|input| {
-        input.captured
-            && input.key == Some(KeyCode::Tab)
-            && !input.modifiers.ctrl
-            && !input.modifiers.alt
-            && !input.modifiers.super_key
-    }) {
-        return;
-    }
-    for capture in &captures {
-        commands.entity(capture).remove::<NativeKeyCapture>();
     }
 }
