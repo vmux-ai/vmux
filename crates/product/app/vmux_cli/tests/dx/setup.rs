@@ -1,5 +1,9 @@
+#[cfg(unix)]
+use std::fs;
+
+use predicates::str as predicate_str;
+
 use super::*;
-use predicates::prelude::*;
 
 #[test]
 fn setup_help_lists_non_interactive_and_yes_flags() {
@@ -8,8 +12,8 @@ fn setup_help_lists_non_interactive_and_yes_flags() {
         .args(["setup", "--help"])
         .assert()
         .success()
-        .stdout(predicate::str::contains("--non-interactive"))
-        .stdout(predicate::str::contains("-y, --yes"));
+        .stdout(predicate_str::contains("--non-interactive"))
+        .stdout(predicate_str::contains("-y, --yes"));
 }
 
 #[test]
@@ -23,7 +27,7 @@ fn setup_runs_non_interactively_without_tty_and_with_explicit_flags() {
     ] {
         let fixture = Fixture::new();
         let home = fixture.directory.path().join("home");
-        std::fs::create_dir_all(
+        fs::create_dir_all(
             home.join(".local/share/Chromium Embedded Framework.framework/Libraries"),
         )
         .unwrap();
@@ -48,8 +52,8 @@ fn setup_hooks_installs_executable_pre_push_hook_in_git_common_dir() {
         .success();
     let hook = fixture.root.join(".git/hooks/pre-push");
     assert!(hook.is_file());
-    let mode = std::fs::metadata(&hook).unwrap().permissions().mode();
+    let mode = fs::metadata(&hook).unwrap().permissions().mode();
     assert_ne!(mode & 0o111, 0);
-    let body = std::fs::read_to_string(&hook).unwrap();
+    let body = fs::read_to_string(&hook).unwrap();
     assert!(body.contains("scripts/hooks/pre-push"));
 }

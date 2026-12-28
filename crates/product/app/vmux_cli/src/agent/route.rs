@@ -3,9 +3,10 @@ use std::time::Duration;
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
+use bevy_ecs::schedule::ApplyDeferred;
 use serde_json::{Map, Value, json};
 use vmux_ecs::HostShell;
-use vmux_ecs::cli::CliInvocation;
+use vmux_ecs::cli::{CliArgValue, CliArgValues, CliFlag, CliInvocation};
 use vmux_feature::cli::{
     CliArgTransform, CliArgType, CliArgumentManifest, CliCommandDecodeError, CliCommandManifest,
     RegisteredCliCommand,
@@ -41,17 +42,10 @@ impl Plugin for RoutePlugin {
             Update,
             (sync_declarative, decode).in_set(CliToolSet::Decode),
         )
+        .add_systems(Update, ApplyDeferred.in_set(CliToolSet::DecodeFlush))
         .add_systems(
             Update,
-            bevy_ecs::schedule::ApplyDeferred.in_set(CliToolSet::DecodeFlush),
-        )
-        .add_systems(
-            Update,
-            (
-                forward,
-                bevy_ecs::schedule::ApplyDeferred,
-                configure_request,
-            )
+            (forward, ApplyDeferred, configure_request)
                 .chain()
                 .in_set(CliToolSet::Route),
         );
@@ -79,10 +73,10 @@ impl TryFrom<(&DeclarativeToolRoute, &CliInvocation, &str)> for FileOrStdinConte
             .arguments
             .iter()
             .find(|item| item.transform == CliArgTransform::InputFile)
-            .and_then(|item| vmux_ecs::cli::CliArgValue::from((invocation, item.id.as_str())).0);
+            .and_then(|item| CliArgValue::from((invocation, item.id.as_str())).0);
         let content = if let Some(file) = input_file {
             ReadTextFile::try_from(file)?.0
-        } else if let Some(value) = vmux_ecs::cli::CliArgValue::from((invocation, arg_id)).0
+        } else if let Some(value) = CliArgValue::from((invocation, arg_id)).0
             && value != "-"
         {
             value.to_string()
@@ -126,13 +120,13 @@ impl TryFrom<(&CliInvocation, &CliArgumentManifest, &str)> for TypedArgValue {
         };
         if effective == CliArgType::Flag {
             return Ok(Self(
-                vmux_ecs::cli::CliFlag::from((invocation, argument.id.as_str()))
+                CliFlag::from((invocation, argument.id.as_str()))
                     .0
                     .then(|| json!(true)),
             ));
         }
         if argument.multiple {
-            let values = vmux_ecs::cli::CliArgValues::from((invocation, argument.id.as_str())).0;
+            let values = CliArgValues::from((invocation, argument.id.as_str())).0;
             if values.is_empty() {
                 if argument.required {
                     return Err(format!("missing required argument: {}", argument.id));
@@ -145,7 +139,7 @@ impl TryFrom<(&CliInvocation, &CliArgumentManifest, &str)> for TypedArgValue {
                 .collect::<Result<Vec<_>, _>>()?;
             return Ok(Self(Some(Value::Array(parsed))));
         }
-        if let Some(raw) = vmux_ecs::cli::CliArgValue::from((invocation, argument.id.as_str())).0 {
+        if let Some(raw) = CliArgValue::from((invocation, argument.id.as_str())).0 {
             Ok(Self(Some(
                 ParsedScalar::try_from((effective, raw, label))?.0,
             )))
@@ -169,8 +163,7 @@ impl TryFrom<(&DeclarativeToolRoute, &CliInvocation, &CliArgumentManifest)> for 
             &CliArgumentManifest,
         ),
     ) -> Result<Self, String> {
-        let Some(raw) = vmux_ecs::cli::CliArgValue::from((invocation, argument.id.as_str())).0
-        else {
+        let Some(raw) = CliArgValue::from((invocation, argument.id.as_str())).0 else {
             return if argument.required {
                 Err(format!("missing required argument: {}", argument.id))
             } else {
@@ -181,7 +174,7 @@ impl TryFrom<(&DeclarativeToolRoute, &CliInvocation, &CliArgumentManifest)> for 
             .arguments
             .iter()
             .find(|item| item.transform == CliArgTransform::RawStringFlag)
-            .is_some_and(|flag| vmux_ecs::cli::CliFlag::from((invocation, flag.id.as_str())).0);
+            .is_some_and(|flag| CliFlag::from((invocation, flag.id.as_str())).0);
         let value = if raw_flag {
             Value::String(raw.to_string())
         } else {
@@ -243,7 +236,7 @@ fn on_decode_error(
     let Ok((invocation, error)) = invocations.get(entity) else {
         return;
     };
-    let json = vmux_ecs::cli::CliFlag::from((invocation, "json")).0;
+    let json = CliFlag::from((invocation, "json")).0;
     responder.fail(entity, json, error.0.clone());
     responder
         .commands
@@ -287,7 +280,7 @@ fn forward(
                 | CliArgTransform::OutFilePath
                 | CliArgTransform::TimeoutSecs => Ok(()),
                 CliArgTransform::AbsPath => {
-                    match vmux_ecs::cli::CliArgValue::from((invocation, argument.id.as_str())).0 {
+                    match CliArgValue::from((invocation, argument.id.as_str())).0 {
                         Some(raw) if argument.required || !raw.trim().is_empty() => {
                             let target = if argument.required { raw } else { raw.trim() };
                             AbsoluteCliPath::try_from(target).map(|resolved| {
@@ -374,15 +367,12 @@ fn configure_request(
         for argument in &route.arguments {
             match argument.transform {
                 CliArgTransform::OutFilePath => {
-                    request.out_path =
-                        vmux_ecs::cli::CliArgValue::from((invocation, argument.id.as_str()))
-                            .0
-                            .map(PathBuf::from);
+                    request.out_path = CliArgValue::from((invocation, argument.id.as_str()))
+                        .0
+                        .map(PathBuf::from);
                 }
                 CliArgTransform::TimeoutSecs => {
-                    if let Some(raw) =
-                        vmux_ecs::cli::CliArgValue::from((invocation, argument.id.as_str())).0
-                    {
+                    if let Some(raw) = CliArgValue::from((invocation, argument.id.as_str())).0 {
                         let label = argument
                             .long
                             .as_deref()

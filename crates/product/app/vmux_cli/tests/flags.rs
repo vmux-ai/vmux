@@ -1,12 +1,15 @@
+use std::fs;
+use std::path::Path;
+
 use assert_cmd::Command;
 use predicates::str::contains;
 use serde_json::{Value, json};
 
-fn setup_workspace(root: &std::path::Path) {
-    std::fs::write(root.join("Cargo.toml"), "[workspace]\nmembers = []\n").unwrap();
+fn setup_workspace(root: &Path) {
+    fs::write(root.join("Cargo.toml"), "[workspace]\nmembers = []\n").unwrap();
     let feat_dir = root.join("crates/product/feature/vmux_demo/src");
-    std::fs::create_dir_all(&feat_dir).unwrap();
-    std::fs::write(
+    fs::create_dir_all(&feat_dir).unwrap();
+    fs::write(
         feat_dir.join("vmux.ron"),
         r#"(
             name: "demo",
@@ -174,8 +177,7 @@ fn flags_set_unset_reset_persist_untagged_json_validate_types_and_respect_env_pr
 
     let override_file = data.path().join("profiles/alpha/flag_overrides.json");
     assert!(override_file.is_file());
-    let stored: Value =
-        serde_json::from_str(&std::fs::read_to_string(&override_file).unwrap()).unwrap();
+    let stored: Value = serde_json::from_str(&fs::read_to_string(&override_file).unwrap()).unwrap();
     assert_eq!(
         stored,
         json!({
@@ -265,7 +267,7 @@ fn flags_set_unset_reset_persist_untagged_json_validate_types_and_respect_env_pr
         .stdout(contains("demo.parent = false (source: default)"));
 
     let after_unset: Value =
-        serde_json::from_str(&std::fs::read_to_string(&override_file).unwrap()).unwrap();
+        serde_json::from_str(&fs::read_to_string(&override_file).unwrap()).unwrap();
     assert_eq!(
         after_unset,
         json!({
@@ -295,7 +297,7 @@ fn flags_set_unset_reset_persist_untagged_json_validate_types_and_respect_env_pr
         .stdout(contains("Reset 1 local feature flag override(s)."));
 
     let after_reset_all: Value =
-        serde_json::from_str(&std::fs::read_to_string(&override_file).unwrap()).unwrap();
+        serde_json::from_str(&fs::read_to_string(&override_file).unwrap()).unwrap();
     assert_eq!(after_reset_all, json!({}));
 
     Command::cargo_bin("vmux")

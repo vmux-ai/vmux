@@ -1,4 +1,3 @@
-crates/product/app/vmux_cli/src/command/parser.rs|2
 crates/product/app/vmux_tui/src/service.rs|1
 crates/product/feature/vmux_account/src/control/session.rs|1
 crates/product/feature/vmux_account/src/flags.rs|1

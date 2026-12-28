@@ -1,4 +1,3 @@
-crates/product/app/vmux_cli/src/command/post_mortem.rs|dispatch_primary_requests
 crates/product/app/vmux_tui/src/cli.rs|handle_interactive
 crates/product/app/vmux_tui/src/cli.rs|handle_pages
 crates/product/app/vmux_tui/src/cli.rs|handle_start

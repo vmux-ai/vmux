@@ -1,6 +1,6 @@
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
-use super::{DEFAULT_URI_SCHEME, UniquePathVec, ValidatedText};
+use super::{DEFAULT_URI_SCHEME, UniquePathVec, ValidatedSingleLine, ValidatedUriScheme};
 
 pub const LINUX_DESKTOP_ENTRY_ID: &str = "vmux.desktop";
 
@@ -11,58 +11,49 @@ pub struct LinuxDesktopSearch {
     pub path_entries: Vec<PathBuf>,
 }
 
-impl LinuxDesktopSearch {
-    pub fn explicit_override(&self) -> Option<PathBuf> {
-        let cleaned = self
+impl From<&LinuxDesktopSearch> for Option<PathBuf> {
+    fn from(search: &LinuxDesktopSearch) -> Self {
+        let cleaned = search
             .env_override
             .as_deref()
             .map(str::trim)
             .filter(|value| !value.is_empty())?;
         cleaned.contains('/').then(|| PathBuf::from(cleaned))
     }
+}
 
-    pub fn candidates(&self) -> Vec<PathBuf> {
+impl From<&LinuxDesktopSearch> for Vec<PathBuf> {
+    fn from(search: &LinuxDesktopSearch) -> Self {
         let mut paths = Vec::new();
         let mut out = UniquePathVec(&mut paths);
-        if let Some(cleaned) = self
+        if let Some(cleaned) = search
             .env_override
             .as_deref()
             .map(str::trim)
             .filter(|value| !value.is_empty())
         {
             if cleaned.contains('/') {
-                out.push(PathBuf::from(cleaned));
+                out.extend([PathBuf::from(cleaned)]);
             } else {
-                if let Some(dir) = &self.current_exe_dir {
-                    out.push(dir.join(cleaned));
+                if let Some(dir) = &search.current_exe_dir {
+                    out.extend([dir.join(cleaned)]);
                 }
-                for dir in &self.path_entries {
+                for dir in &search.path_entries {
                     if !dir.as_os_str().is_empty() {
-                        out.push(dir.join(cleaned));
+                        out.extend([dir.join(cleaned)]);
                     }
                 }
             }
         }
-        if let Some(dir) = &self.current_exe_dir {
-            out.push(dir.join("vmux-desktop"));
-            out.push(dir.join("vmux_desktop"));
+        if let Some(dir) = &search.current_exe_dir {
+            out.extend([dir.join("vmux-desktop"), dir.join("vmux_desktop")]);
         }
-        for dir in &self.path_entries {
+        for dir in &search.path_entries {
             if !dir.as_os_str().is_empty() {
-                out.push(dir.join("vmux-desktop"));
-                out.push(dir.join("vmux_desktop"));
+                out.extend([dir.join("vmux-desktop"), dir.join("vmux_desktop")]);
             }
         }
         paths
-    }
-
-    pub fn resolve<F>(&self, mut is_executable: F) -> Option<PathBuf>
-    where
-        F: FnMut(&Path) -> bool,
-    {
-        self.candidates()
-            .into_iter()
-            .find(|candidate| is_executable(candidate))
     }
 }
 
@@ -72,30 +63,10 @@ pub struct XdgDataDirs {
     pub home: Option<String>,
 }
 
-impl XdgDataDirs {
-    pub fn applications_dir(&self) -> Option<PathBuf> {
-        if let Some(xdg) = self
-            .xdg_data_home
-            .as_deref()
-            .map(str::trim)
-            .filter(|value| value.starts_with('/'))
-        {
-            return Some(PathBuf::from(xdg).join("applications"));
-        }
-        let home = self
-            .home
-            .as_deref()
-            .map(str::trim)
-            .filter(|value| value.starts_with('/'))?;
-        Some(
-            PathBuf::from(home)
-                .join(".local")
-                .join("share")
-                .join("applications"),
-        )
-    }
+pub struct XdgDesktopEntryQuery<'a>(pub &'a XdgDataDirs, pub &'a str);
 
-    pub fn desktop_entry_path(&self, file_name: &str) -> Option<PathBuf> {
+impl From<XdgDesktopEntryQuery<'_>> for Option<PathBuf> {
+    fn from(XdgDesktopEntryQuery(dirs, file_name): XdgDesktopEntryQuery<'_>) -> Self {
         let trimmed = file_name.trim();
         if trimmed.is_empty()
             || trimmed.contains('/')
@@ -106,11 +77,31 @@ impl XdgDataDirs {
         {
             return None;
         }
-        Some(self.applications_dir()?.join(trimmed))
+        let applications = if let Some(xdg) = dirs
+            .xdg_data_home
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| value.starts_with('/'))
+        {
+            PathBuf::from(xdg).join("applications")
+        } else {
+            let home = dirs
+                .home
+                .as_deref()
+                .map(str::trim)
+                .filter(|value| value.starts_with('/'))?;
+            PathBuf::from(home)
+                .join(".local")
+                .join("share")
+                .join("applications")
+        };
+        Some(applications.join(trimmed))
     }
+}
 
-    pub fn vmux_desktop_path(&self) -> Option<PathBuf> {
-        self.desktop_entry_path(LINUX_DESKTOP_ENTRY_ID)
+impl From<&XdgDataDirs> for Option<PathBuf> {
+    fn from(dirs: &XdgDataDirs) -> Self {
+        Option::<PathBuf>::from(XdgDesktopEntryQuery(dirs, LINUX_DESKTOP_ENTRY_ID))
     }
 }
 
@@ -125,54 +116,51 @@ pub struct LinuxDesktopEntrySpec {
     pub startup_wm_class: String,
 }
 
-impl LinuxDesktopEntrySpec {
-    pub fn new(executable: impl Into<String>) -> Result<Self, String> {
-        let raw = executable.into();
-        let executable = ValidatedText(&raw).executable()?;
+impl TryFrom<&str> for LinuxDesktopEntrySpec {
+    type Error = String;
+
+    fn try_from(executable: &str) -> Result<Self, Self::Error> {
+        Self::try_from((executable, DEFAULT_URI_SCHEME))
+    }
+}
+
+impl TryFrom<(&str, &str)> for LinuxDesktopEntrySpec {
+    type Error = String;
+
+    fn try_from((executable, scheme): (&str, &str)) -> Result<Self, Self::Error> {
+        let executable = String::try_from(ValidatedSingleLine(executable, "executable path"))?;
+        let scheme = String::try_from(ValidatedUriScheme(scheme))?;
         Ok(Self {
             desktop_id: LINUX_DESKTOP_ENTRY_ID.to_string(),
             name: "Vmux".to_string(),
             comment: "AI-native workspace for terminals, editors, browsers, and agents".to_string(),
             executable,
             icon: "vmux".to_string(),
-            scheme: DEFAULT_URI_SCHEME.to_string(),
+            scheme,
             startup_wm_class: "vmux".to_string(),
         })
     }
+}
 
-    pub fn with_scheme(mut self, scheme: impl Into<String>) -> Result<Self, String> {
-        let raw = scheme.into();
-        self.scheme = ValidatedText(&raw).scheme()?;
-        Ok(self)
-    }
-
-    pub fn mime_type(&self) -> String {
-        format!("x-scheme-handler/{}", self.scheme)
-    }
-
-    pub fn exec_line(&self) -> String {
-        format!(
-            "{} %u",
-            FreedesktopValue(&self.executable).escape_exec_arg()
-        )
-    }
-
-    pub fn xdg_mime_args(&self) -> Vec<String> {
+impl From<&LinuxDesktopEntrySpec> for Vec<String> {
+    fn from(spec: &LinuxDesktopEntrySpec) -> Self {
         vec![
             "default".to_string(),
-            self.desktop_id.clone(),
-            self.mime_type(),
+            spec.desktop_id.clone(),
+            format!("x-scheme-handler/{}", spec.scheme),
         ]
     }
+}
 
-    pub fn render(&self) -> String {
-        let name = FreedesktopValue(&self.name).escape_string();
-        let comment = FreedesktopValue(&self.comment).escape_string();
-        let exec = self.exec_line();
-        let try_exec = FreedesktopValue(&self.executable).escape_string();
-        let icon = FreedesktopValue(&self.icon).escape_string();
-        let mime = self.mime_type();
-        let wm_class = FreedesktopValue(&self.startup_wm_class).escape_string();
+impl From<&LinuxDesktopEntrySpec> for String {
+    fn from(spec: &LinuxDesktopEntrySpec) -> Self {
+        let name = String::from(EscapedDesktopString(&spec.name));
+        let comment = String::from(EscapedDesktopString(&spec.comment));
+        let exec = format!("{} %u", String::from(EscapedExecArg(&spec.executable)));
+        let try_exec = String::from(EscapedDesktopString(&spec.executable));
+        let icon = String::from(EscapedDesktopString(&spec.icon));
+        let mime = format!("x-scheme-handler/{}", spec.scheme);
+        let wm_class = String::from(EscapedDesktopString(&spec.startup_wm_class));
         [
             "[Desktop Entry]".to_string(),
             "Version=1.0".to_string(),
@@ -193,12 +181,12 @@ impl LinuxDesktopEntrySpec {
     }
 }
 
-struct FreedesktopValue<'a>(&'a str);
+struct EscapedDesktopString<'a>(&'a str);
 
-impl FreedesktopValue<'_> {
-    fn escape_string(&self) -> String {
-        let mut out = String::with_capacity(self.0.len());
-        for (index, ch) in self.0.chars().enumerate() {
+impl From<EscapedDesktopString<'_>> for String {
+    fn from(value: EscapedDesktopString<'_>) -> Self {
+        let mut out = String::with_capacity(value.0.len());
+        for (index, ch) in value.0.chars().enumerate() {
             match ch {
                 ' ' if index == 0 => out.push_str(r"\s"),
                 '\\' => out.push_str(r"\\"),
@@ -210,10 +198,14 @@ impl FreedesktopValue<'_> {
         }
         out
     }
+}
 
-    fn escape_exec_arg(&self) -> String {
-        let needs_quoting = self.0.is_empty()
-            || self.0.chars().any(|ch| {
+struct EscapedExecArg<'a>(&'a str);
+
+impl From<EscapedExecArg<'_>> for String {
+    fn from(value: EscapedExecArg<'_>) -> Self {
+        let needs_quoting = value.0.is_empty()
+            || value.0.chars().any(|ch| {
                 matches!(
                     ch,
                     ' ' | '\t'
@@ -236,10 +228,10 @@ impl FreedesktopValue<'_> {
                         | '`'
                 )
             });
-        let mut quoted = String::with_capacity(self.0.len() + 2);
+        let mut quoted = String::with_capacity(value.0.len() + 2);
         if needs_quoting {
             quoted.push('"');
-            for ch in self.0.chars() {
+            for ch in value.0.chars() {
                 match ch {
                     '"' | '`' | '$' | '\\' => {
                         quoted.push('\\');
@@ -251,7 +243,7 @@ impl FreedesktopValue<'_> {
             }
             quoted.push('"');
         } else {
-            for ch in self.0.chars() {
+            for ch in value.0.chars() {
                 if ch == '%' {
                     quoted.push_str("%%");
                 } else {
@@ -259,6 +251,6 @@ impl FreedesktopValue<'_> {
                 }
             }
         }
-        FreedesktopValue(&quoted).escape_string()
+        String::from(EscapedDesktopString(&quoted))
     }
 }

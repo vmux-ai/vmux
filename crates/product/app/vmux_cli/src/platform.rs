@@ -196,6 +196,12 @@ impl TryFrom<(&Path, &[u8])> for SavedImagePath {
 
 #[cfg(all(test, feature = "runtime"))]
 mod tests {
+    #[cfg(unix)]
+    use std::ffi::CString;
+    use std::fs;
+    #[cfg(unix)]
+    use std::os::unix::fs as unix_fs;
+
     use super::*;
 
     #[test]
@@ -225,7 +231,7 @@ mod tests {
     fn read_bounded_and_read_file_enforce_size_limit_and_regular_files() {
         let dir = vmux_test::TempDir::new("vmux-cli-platform").unwrap();
         let file = dir.path().join("note.md");
-        std::fs::write(&file, "hello").unwrap();
+        fs::write(&file, "hello").unwrap();
         assert_eq!(
             ReadTextFile::try_from(file.to_str().unwrap()).unwrap().0,
             "hello"
@@ -235,13 +241,13 @@ mod tests {
         assert!(BoundedText::try_from((oversized.as_slice(), "stdin")).is_err());
 
         let big_file = dir.path().join("big.md");
-        std::fs::write(&big_file, &oversized).unwrap();
+        fs::write(&big_file, &oversized).unwrap();
         assert!(ReadTextFile::try_from(big_file.to_str().unwrap()).is_err());
 
         #[cfg(unix)]
         {
             let fifo = dir.path().join("pipe.md");
-            let name = std::ffi::CString::new(fifo.as_os_str().as_encoded_bytes()).unwrap();
+            let name = CString::new(fifo.as_os_str().as_encoded_bytes()).unwrap();
             assert_eq!(unsafe { libc::mkfifo(name.as_ptr(), 0o600) }, 0);
             assert!(ReadTextFile::try_from(fifo.to_str().unwrap()).is_err());
         }
@@ -252,16 +258,16 @@ mod tests {
     fn save_image_writes_atomically_without_clobbering_symlink_target() {
         let dir = vmux_test::TempDir::new("vmux-cli-platform").unwrap();
         let sentinel = dir.path().join("sentinel.png");
-        std::fs::write(&sentinel, b"original").unwrap();
+        fs::write(&sentinel, b"original").unwrap();
         let out = dir.path().join("nested").join("shot.png");
-        std::fs::create_dir_all(out.parent().unwrap()).unwrap();
-        std::os::unix::fs::symlink(&sentinel, &out).unwrap();
+        fs::create_dir_all(out.parent().unwrap()).unwrap();
+        unix_fs::symlink(&sentinel, &out).unwrap();
 
         let saved = SavedImagePath::try_from((out.as_path(), b"new-image".as_slice()))
             .unwrap()
             .0;
         assert_eq!(saved, out.to_string_lossy());
-        assert_eq!(std::fs::read(&out).unwrap(), b"new-image");
-        assert_eq!(std::fs::read(&sentinel).unwrap(), b"original");
+        assert_eq!(fs::read(&out).unwrap(), b"new-image");
+        assert_eq!(fs::read(&sentinel).unwrap(), b"original");
     }
 }

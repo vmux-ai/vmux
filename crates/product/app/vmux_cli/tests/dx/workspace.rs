@@ -1,7 +1,15 @@
-use super::*;
+use std::fs;
+use std::process;
+use std::thread;
+use std::time::{Duration, Instant};
+
 #[cfg(not(feature = "runtime"))]
 use assert_cmd::assert::OutputAssertExt;
-use predicates::prelude::*;
+use assert_cmd::cargo::cargo_bin;
+use predicates::prelude::PredicateBooleanExt;
+use predicates::str as predicate_str;
+
+use super::*;
 
 #[cfg(unix)]
 #[test]
@@ -32,7 +40,7 @@ fn cargo_children_receive_command_specific_incremental_defaults_and_overrides() 
             invocation.env("CARGO_INCREMENTAL", value);
         }
         invocation.assert().success();
-        assert_eq!(std::fs::read_to_string(&log).unwrap(), expected);
+        assert_eq!(fs::read_to_string(&log).unwrap(), expected);
     }
 }
 
@@ -40,7 +48,7 @@ fn cargo_children_receive_command_specific_incremental_defaults_and_overrides() 
 #[cfg(not(feature = "runtime"))]
 fn provider_forwarding_uses_positional_indexes_and_places_the_delimiter_last() {
     let fixture = WorkspaceFixture::new();
-    std::fs::write(
+    fs::write(
         fixture.root.join("provider.ron"),
         r#"(cli:Some((commands:[(
         id:"fixture",name:"fixtures",commands:[(
@@ -64,18 +72,15 @@ fn provider_forwarding_uses_positional_indexes_and_places_the_delimiter_last() {
 fn provider_help_refuses_a_fifo_manifest_without_waiting_for_a_writer() {
     let fixture = WorkspaceFixture::new();
     let path = fixture.root.join("provider.ron");
-    std::fs::remove_file(&path).unwrap();
-    let output = std::process::Command::new("mkfifo")
-        .arg(&path)
-        .output()
-        .unwrap();
+    fs::remove_file(&path).unwrap();
+    let output = process::Command::new("mkfifo").arg(&path).output().unwrap();
     assert!(output.status.success());
     fixture
         .run(&["fixtures", "--help"])
-        .timeout(std::time::Duration::from_secs(2))
+        .timeout(Duration::from_secs(2))
         .assert()
         .failure()
-        .stderr(predicate::str::contains("Workspace provider manifest"));
+        .stderr(predicate_str::contains("Workspace provider manifest"));
     assert!(!fixture.root.join("compiled").exists());
 }
 
@@ -87,7 +92,7 @@ fn workspace_help_uses_the_declared_manifest_without_building_the_provider() {
         .run(&["fixtures", "--help"])
         .assert()
         .success()
-        .stdout(predicate::str::contains("echo"));
+        .stdout(predicate_str::contains("echo"));
     assert!(!fixture.root.join("compiled").exists());
 }
 
@@ -147,17 +152,17 @@ fn running_workspace_provider_does_not_hold_its_compile_cache_lock() {
     let mut command = fixture.command();
     command.args(["fixtures", "hold"]);
     let mut child = WorkspaceChild(command.spawn().unwrap());
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    let deadline = Instant::now() + Duration::from_secs(20);
     while !fixture.root.join("started").exists() {
-        if std::time::Instant::now() > deadline {
+        if Instant::now() > deadline {
             child.0.kill().unwrap();
             panic!("provider never started");
         }
-        std::thread::sleep(std::time::Duration::from_millis(20));
+        thread::sleep(Duration::from_millis(20));
     }
     fixture
         .run(&["fixtures", "echo"])
-        .timeout(std::time::Duration::from_secs(10))
+        .timeout(Duration::from_secs(10))
         .assert()
         .success()
         .stdout("fixtures\necho\n");
@@ -172,12 +177,12 @@ fn running_workspace_provider_does_not_hold_its_compile_cache_lock() {
 #[cfg(not(feature = "runtime"))]
 fn workspace_provider_interprets_its_own_dotenv_after_root_selection() {
     let fixture = WorkspaceFixture::new();
-    std::fs::write(
+    fs::write(
         fixture.root.join(".env"),
         "VMUX_WORKSPACE_PRIVATE_VALUE=must-not-be-preloaded\n",
     )
     .unwrap();
-    std::fs::write(
+    fs::write(
         fixture.root.join("provider-template"),
         "#!/bin/sh\nprintf '%s' \"${VMUX_WORKSPACE_PRIVATE_VALUE-absent}\"\n",
     )
@@ -197,23 +202,23 @@ fn development_help_exposes_the_agreed_options_and_excludes_internal_integration
         .args(["build", "--help"])
         .assert()
         .success()
-        .stdout(predicate::str::contains("-p, --build-profile"))
-        .stdout(predicate::str::contains("-P, --platform"))
-        .stdout(predicate::str::contains("[BRANCH]"))
-        .stdout(predicate::str::contains("-b, --branch").not());
+        .stdout(predicate_str::contains("-p, --build-profile"))
+        .stdout(predicate_str::contains("-P, --platform"))
+        .stdout(predicate_str::contains("[BRANCH]"))
+        .stdout(predicate_str::contains("-b, --branch").not());
     Command::cargo_bin("vmux")
         .unwrap()
         .args(["dx", "test", "--help"])
         .assert()
         .success()
-        .stdout(predicate::str::contains("sdk"));
+        .stdout(predicate_str::contains("sdk"));
     Command::cargo_bin("vmux")
         .unwrap()
         .arg("--help")
         .assert()
         .success()
-        .stdout(predicate::str::contains("build"))
-        .stdout(predicate::str::contains("internal").not());
+        .stdout(predicate_str::contains("build"))
+        .stdout(predicate_str::contains("internal").not());
 }
 
 #[test]
@@ -319,8 +324,8 @@ fn cargo_cache_selection_never_combines_sccache_with_incremental_compilation() {
 fn custom_packages_preserve_product_identity_assets_and_service_namespace() {
     let fixture = Fixture::new();
     let name = "Atlas \"Lab\" & Co";
-    std::fs::write(fixture.root.join("selected-tray.png"), "selected tray").unwrap();
-    std::fs::write(fixture.root.join("selected-icon.icns"), "selected icon").unwrap();
+    fs::write(fixture.root.join("selected-tray.png"), "selected tray").unwrap();
+    fs::write(fixture.root.join("selected-icon.icns"), "selected icon").unwrap();
     fixture
         .command()
         .args(["build", "-p", "local"])
@@ -362,11 +367,11 @@ fn custom_packages_preserve_product_identity_assets_and_service_namespace() {
         Some("/tmp/org-example-atlas-service.log")
     );
     assert_eq!(
-        std::fs::read(app.join("Contents/Resources/tray.png")).unwrap(),
+        fs::read(app.join("Contents/Resources/tray.png")).unwrap(),
         b"selected tray"
     );
     assert_eq!(
-        std::fs::read(app.join("Contents/Resources/Vmux.icns")).unwrap(),
+        fs::read(app.join("Contents/Resources/Vmux.icns")).unwrap(),
         b"selected icon"
     );
 }
@@ -376,8 +381,8 @@ fn cli_update_preferences_work_outside_a_checkout_and_manual_checks_use_the_sele
     let directory = vmux_test::TempDir::new("vmux-cli-dx-workspace").unwrap();
     let root = directory.path().join("updates");
     let curl = directory.path().join("curl");
-    std::fs::write(&curl, "#!/bin/sh\nprintf '%s\\n' \"$*\" >> \"$TEST_CURL_LOG\"\nprintf '%s' '{\"version\":\"v9.0.0\",\"cli\":{}}'\n").unwrap();
-    std::fs::set_permissions(&curl, std::fs::Permissions::from_mode(0o755)).unwrap();
+    fs::write(&curl, "#!/bin/sh\nprintf '%s\\n' \"$*\" >> \"$TEST_CURL_LOG\"\nprintf '%s' '{\"version\":\"v9.0.0\",\"cli\":{}}'\n").unwrap();
+    fs::set_permissions(&curl, fs::Permissions::from_mode(0o755)).unwrap();
     Command::cargo_bin("vmux")
         .unwrap()
         .current_dir(directory.path())
@@ -385,15 +390,15 @@ fn cli_update_preferences_work_outside_a_checkout_and_manual_checks_use_the_sele
         .env("CURL_BIN", &curl)
         .env("TEST_CURL_LOG", directory.path().join("curl.log"))
         .args(["update", "-c", "preview", "--auto", "off", "--check"])
-        .timeout(std::time::Duration::from_secs(10))
+        .timeout(Duration::from_secs(10))
         .assert()
         .success()
-        .stdout(predicate::str::contains("v9.0.0"));
+        .stdout(predicate_str::contains("v9.0.0"));
     let preferences: serde_json::Value =
-        serde_json::from_slice(&std::fs::read(root.join("update.json")).unwrap()).unwrap();
+        serde_json::from_slice(&fs::read(root.join("update.json")).unwrap()).unwrap();
     assert_eq!(preferences["channel"], "preview");
     assert_eq!(preferences["enabled"], false);
-    let requests = std::fs::read_to_string(directory.path().join("curl.log")).unwrap();
+    let requests = fs::read_to_string(directory.path().join("curl.log")).unwrap();
     assert!(requests.contains("/nightly/updates-preview.json"));
     Command::cargo_bin("vmux")
         .unwrap()
@@ -401,15 +406,15 @@ fn cli_update_preferences_work_outside_a_checkout_and_manual_checks_use_the_sele
         .env("VMUX_CLI_UPDATE_ROOT", &root)
         .env("CURL_BIN", &curl)
         .args(["update", "--auto", "on"])
-        .timeout(std::time::Duration::from_secs(10))
+        .timeout(Duration::from_secs(10))
         .assert()
         .success();
     let preferences: serde_json::Value =
-        serde_json::from_slice(&std::fs::read(root.join("update.json")).unwrap()).unwrap();
+        serde_json::from_slice(&fs::read(root.join("update.json")).unwrap()).unwrap();
     assert_eq!(preferences["channel"], "preview");
     assert_eq!(preferences["enabled"], true);
     assert_eq!(
-        std::fs::read_to_string(directory.path().join("curl.log")).unwrap(),
+        fs::read_to_string(directory.path().join("curl.log")).unwrap(),
         requests
     );
 }
@@ -432,10 +437,10 @@ fn invalid_cli_update_channels_are_refused_before_storage_access() {
 fn automatic_cli_check_keeps_machine_readable_command_output_on_stdout() {
     let directory = vmux_test::TempDir::new("vmux-cli-dx-workspace").unwrap();
     let executable = directory.path().join("bin/vmux");
-    std::fs::create_dir_all(executable.parent().unwrap()).unwrap();
-    std::fs::copy(assert_cmd::cargo::cargo_bin("vmux"), &executable).unwrap();
+    fs::create_dir_all(executable.parent().unwrap()).unwrap();
+    fs::copy(cargo_bin("vmux"), &executable).unwrap();
     let curl = directory.path().join("curl");
-    std::fs::write(
+    fs::write(
         &curl,
         format!(
             "#!/bin/sh\nprintf '%s' '{{\"version\":\"v{}\",\"cli\":{{}}}}'\n",
@@ -443,7 +448,7 @@ fn automatic_cli_check_keeps_machine_readable_command_output_on_stdout() {
         ),
     )
     .unwrap();
-    std::fs::set_permissions(&curl, std::fs::Permissions::from_mode(0o755)).unwrap();
+    fs::set_permissions(&curl, fs::Permissions::from_mode(0o755)).unwrap();
     let mut command = Command::new(executable);
     command
         .env("VMUX_CLI_UPDATE_ROOT", directory.path().join("updates"))
@@ -458,15 +463,13 @@ fn automatic_cli_check_keeps_machine_readable_command_output_on_stdout() {
             "1",
             "1",
         ])
-        .timeout(std::time::Duration::from_secs(30));
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(1);
+        .timeout(Duration::from_secs(30));
+    let deadline = Instant::now() + Duration::from_secs(1);
     let output = loop {
         match command.output() {
             Ok(output) => break output,
-            Err(error)
-                if error.raw_os_error() == Some(26) && std::time::Instant::now() < deadline =>
-            {
-                std::thread::sleep(std::time::Duration::from_millis(10));
+            Err(error) if error.raw_os_error() == Some(26) && Instant::now() < deadline => {
+                thread::sleep(Duration::from_millis(10));
             }
             Err(error) => panic!("CLI fixture could not start: {error}"),
         }
@@ -475,42 +478,42 @@ fn automatic_cli_check_keeps_machine_readable_command_output_on_stdout() {
         .assert()
         .success()
         .stdout("0.0.35-nightly.20261114.1.1\n")
-        .stderr(predicate::str::contains("CLI release:"));
+        .stderr(predicate_str::contains("CLI release:"));
 }
 
 #[test]
 fn cli_update_lock_excludes_another_process_until_its_owner_releases_it() {
     let directory = vmux_test::TempDir::new("vmux-cli-dx-workspace").unwrap();
-    let lock = std::fs::OpenOptions::new()
+    let lock = fs::OpenOptions::new()
         .create(true)
         .write(true)
         .truncate(false)
         .open(directory.path().join("update.lock"))
         .unwrap();
     lock.try_lock().unwrap();
-    let mut child = std::process::Command::new(assert_cmd::cargo::cargo_bin("vmux"))
+    let mut child = process::Command::new(cargo_bin("vmux"))
         .env("VMUX_CLI_UPDATE_ROOT", directory.path())
         .args(["update", "--auto", "off"])
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
+        .stdout(process::Stdio::null())
+        .stderr(process::Stdio::null())
         .spawn()
         .unwrap();
-    std::thread::sleep(std::time::Duration::from_millis(200));
+    thread::sleep(Duration::from_millis(200));
     assert!(child.try_wait().unwrap().is_none());
     assert!(!directory.path().join("update.json").exists());
     lock.unlock().unwrap();
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    let deadline = Instant::now() + Duration::from_secs(10);
     loop {
         if let Some(status) = child.try_wait().unwrap() {
             assert!(status.success());
             break;
         }
-        if std::time::Instant::now() >= deadline {
+        if Instant::now() >= deadline {
             child.kill().unwrap();
             let _ = child.wait();
             panic!("CLI update did not resume after lock release");
         }
-        std::thread::sleep(std::time::Duration::from_millis(10));
+        thread::sleep(Duration::from_millis(10));
     }
     assert!(directory.path().join("update.json").is_file());
 }
@@ -521,53 +524,53 @@ fn cli_update_cancellation_terminates_its_download_and_releases_the_installation
     let root = directory.path().join("updates");
     let curl = directory.path().join("curl");
     let started = directory.path().join("started");
-    std::fs::write(
+    fs::write(
         &curl,
         "#!/bin/sh\nprintf '%s\\n' $$ > \"$TEST_STARTED\"\nsleep 60\nprintf '%s' '{}'\n",
     )
     .unwrap();
-    std::fs::set_permissions(&curl, std::fs::Permissions::from_mode(0o755)).unwrap();
-    let mut child = std::process::Command::new(assert_cmd::cargo::cargo_bin("vmux"))
+    fs::set_permissions(&curl, fs::Permissions::from_mode(0o755)).unwrap();
+    let mut child = process::Command::new(cargo_bin("vmux"))
         .env("VMUX_CLI_UPDATE_ROOT", &root)
         .env("CURL_BIN", &curl)
         .env("TEST_STARTED", &started)
         .args(["update", "--check"])
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
+        .stdout(process::Stdio::null())
+        .stderr(process::Stdio::null())
         .spawn()
         .unwrap();
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    let deadline = Instant::now() + Duration::from_secs(10);
     while !started.is_file() {
-        if std::time::Instant::now() >= deadline {
+        if Instant::now() >= deadline {
             child.kill().unwrap();
             let _ = child.wait();
             panic!("CLI update never started its network request");
         }
-        std::thread::sleep(std::time::Duration::from_millis(10));
+        thread::sleep(Duration::from_millis(10));
     }
-    let status = std::process::Command::new("/bin/kill")
+    let status = process::Command::new("/bin/kill")
         .args(["-TERM", &child.id().to_string()])
         .status()
         .unwrap();
     assert!(status.success());
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    let deadline = Instant::now() + Duration::from_secs(10);
     loop {
         if let Some(status) = child.try_wait().unwrap() {
             assert_eq!(status.code(), Some(143));
             break;
         }
-        if std::time::Instant::now() >= deadline {
+        if Instant::now() >= deadline {
             child.kill().unwrap();
             let _ = child.wait();
             panic!("CLI update ignored cancellation");
         }
-        std::thread::sleep(std::time::Duration::from_millis(10));
+        thread::sleep(Duration::from_millis(10));
     }
     Command::cargo_bin("vmux")
         .unwrap()
         .env("VMUX_CLI_UPDATE_ROOT", &root)
         .args(["update", "--auto", "off"])
-        .timeout(std::time::Duration::from_secs(10))
+        .timeout(Duration::from_secs(10))
         .assert()
         .success();
 }
@@ -580,7 +583,7 @@ fn both_branch_option_forms_refuse_a_missing_branch_without_changing_checkout() 
             .args(["cache", option, "missing-dx-fixture-branch", "status"])
             .assert()
             .failure()
-            .stderr(predicate::str::contains("Branch has no worktree"));
+            .stderr(predicate_str::contains("Branch has no worktree"));
     }
 }
 
@@ -591,15 +594,15 @@ fn desktop_help_exposes_the_branch_without_launching() {
         .args(["desktop", "--help"])
         .assert()
         .success()
-        .stdout(predicate::str::contains("[BRANCH]"))
-        .stdout(predicate::str::contains("current checkout"))
-        .stdout(predicate::str::contains("--no-build"));
+        .stdout(predicate_str::contains("[BRANCH]"))
+        .stdout(predicate_str::contains("current checkout"))
+        .stdout(predicate_str::contains("--no-build"));
     Command::cargo_bin("vmux")
         .unwrap()
         .args(["run", "--help"])
         .assert()
         .success()
-        .stdout(predicate::str::contains("--no-build"));
+        .stdout(predicate_str::contains("--no-build"));
 }
 
 #[test]
@@ -612,7 +615,7 @@ fn positional_branches_refuse_a_missing_worktree_before_building_or_launching() 
             .args([command, "missing-dx-fixture-branch"])
             .assert()
             .failure()
-            .stderr(predicate::str::contains("Branch has no worktree"));
+            .stderr(predicate_str::contains("Branch has no worktree"));
     }
     assert!(!fixture.root.join("open.log").exists());
 }
@@ -621,8 +624,8 @@ fn positional_branches_refuse_a_missing_worktree_before_building_or_launching() 
 #[cfg(unix)]
 fn serve_uses_the_selected_website_and_development_profile() {
     let fixture = Fixture::new();
-    std::fs::create_dir_all(fixture.root.join("website")).unwrap();
-    std::fs::write(fixture.root.join("website/tailwind.input.css"), "fixture").unwrap();
+    fs::create_dir_all(fixture.root.join("website")).unwrap();
+    fs::write(fixture.root.join("website/tailwind.input.css"), "fixture").unwrap();
     fixture.script("dx", r#"#!/bin/sh
 if [ "$1" = --version ]; then printf 'dx 0.7.9\n'; exit 0; fi
 printf '%s\n%s\n%s\n%s\n' "$PWD" "$*" "$VMUX_BUILD_PROFILE" "$VMUX_DX_PLATFORM" > "$TEST_ROOT/serve.log"
@@ -641,7 +644,7 @@ printf '%s\n%s\n%s\n%s\n' "$PWD" "$*" "$VMUX_BUILD_PROFILE" "$VMUX_DX_PLATFORM" 
         .env("VMUX_BUILD_PROFILE", "release")
         .assert()
         .success();
-    let output = std::fs::read_to_string(fixture.root.join("serve.log")).unwrap();
+    let output = fs::read_to_string(fixture.root.join("serve.log")).unwrap();
     assert_eq!(
         output,
         format!(

@@ -42,7 +42,7 @@ impl Plugin for PostMortemPlugin {
                 )
                     .chain(),
             )
-            .add_systems(PreUpdate, dispatch_primary_requests)
+            .add_systems(PreUpdate, send_primary_requests)
             .add_systems(
                 PostUpdate,
                 (
@@ -126,7 +126,7 @@ fn start_capture(
     }
 }
 
-fn dispatch_primary_requests(
+fn send_primary_requests(
     mut captures: Query<&mut PostMortemCapture>,
     mut runtime_reqs: MessageWriter<RuntimesRequest>,
     mut graph_reqs: MessageWriter<GraphRequest>,

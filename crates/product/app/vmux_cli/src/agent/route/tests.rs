@@ -1,10 +1,14 @@
 use std::collections::BTreeMap;
 use std::ffi::OsString;
+use std::fs;
 use std::path::Path;
 
 use serde_json::{Value, json};
+use tokio::runtime::Builder;
+use vmux_api::protocol::ProcessId;
 use vmux_ecs::JsonArguments;
-use vmux_ecs::cli::{CliInvocation, CliOutcome};
+use vmux_ecs::cli::{CliInvocation, CliOutcome, CliWake};
+use vmux_ecs::time::TimePlugin;
 use vmux_feature::CliCommandPlugin;
 use vmux_tool::CommandFallback;
 
@@ -43,20 +47,16 @@ struct TypedSampleCommand {
 }
 
 fn dispatch(command: &str, pairs: &[(&str, &[&str])]) -> (App, Entity) {
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .unwrap();
+    let runtime = Builder::new_current_thread().enable_all().build().unwrap();
     let _entered = runtime.enter();
     let mut app = App::new();
-    app.insert_resource(vmux_ecs::cli::CliWake::current())
-        .add_plugins((
-            vmux_ecs::time::TimePlugin,
-            vmux_feature::RegistryPlugin,
-            vmux_job::JobsPlugin,
-            vmux_app::VmuxToolPlugin,
-            RoutePlugin,
-        ));
+    app.insert_resource(CliWake::current()).add_plugins((
+        TimePlugin,
+        vmux_feature::RegistryPlugin,
+        vmux_job::JobsPlugin,
+        vmux_app::VmuxToolPlugin,
+        RoutePlugin,
+    ));
     let mut arguments = BTreeMap::new();
     for (key, values) in pairs {
         arguments.insert(
@@ -421,9 +421,9 @@ fn typed_cli_command_macro_inserts_component_and_reports_parse_errors() {
 fn declarative_transforms_handle_out_file_input_file_json_payload_and_timeout() {
     let dir = vmux_test::TempDir::new("vmux-cli-route").unwrap();
     let note_file = dir.path().join("note.md");
-    std::fs::write(&note_file, "hello from file").unwrap();
+    fs::write(&note_file, "hello from file").unwrap();
     let layout_file = dir.path().join("layout.json");
-    std::fs::write(&layout_file, r#"{"tabs":[]}"#).unwrap();
+    fs::write(&layout_file, r#"{"tabs":[]}"#).unwrap();
 
     let (mut app, _) = dispatch(
         "agent.screenshot",
@@ -519,7 +519,7 @@ fn terminal_send_translates_tmux_keys_literal_hex_and_rejects_unknown_keys() {
 
 #[test]
 fn terminal_read_forwards_capture_flags_and_validates_target_and_bounds() {
-    let pid = vmux_api::protocol::ProcessId::default().to_string();
+    let pid = ProcessId::default().to_string();
     let (mut app, _) = dispatch(
         "agent.terminal.read",
         &[

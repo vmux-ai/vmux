@@ -1,5 +1,6 @@
+use std::fs;
 use std::os::unix::fs::PermissionsExt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 struct ExampleWorkspace {
@@ -11,36 +12,36 @@ impl ExampleWorkspace {
     fn new() -> Self {
         let directory = vmux_test::TempDir::new("vmux-cli-dx-example").unwrap();
         let root = directory.path().join("workspace");
-        std::fs::create_dir_all(root.join("crates/product/app/vmux_cli")).unwrap();
-        std::fs::create_dir_all(root.join("examples")).unwrap();
-        std::fs::create_dir_all(root.join("bin")).unwrap();
+        fs::create_dir_all(root.join("crates/product/app/vmux_cli")).unwrap();
+        fs::create_dir_all(root.join("examples")).unwrap();
+        fs::create_dir_all(root.join("bin")).unwrap();
         let root = root.canonicalize().unwrap();
-        std::fs::write(
+        fs::write(
             root.join("vmux.toml"),
             "[project]\nname = \"fixture\"\nkind = \"workspace\"\n",
         )
         .unwrap();
-        std::fs::write(
+        fs::write(
             root.join("crates/product/app/vmux_cli/Cargo.toml"),
             "[package]\nname = \"vmux_cli\"\nversion = \"0.0.35\"\n",
         )
         .unwrap();
-        let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        let source = Path::new(env!("CARGO_MANIFEST_DIR"))
             .ancestors()
             .nth(4)
             .unwrap();
-        std::fs::copy(
+        fs::copy(
             source.join("examples/Cargo.toml"),
             root.join("examples/Cargo.toml"),
         )
         .unwrap();
         let cargo_path = root.join("bin/cargo");
-        std::fs::write(
+        fs::write(
             &cargo_path,
             "#!/bin/sh\nset -eu\nprintf 'ARGS:%s\\n' \"$*\"\nprintf 'HEADLESS:%s\\n' \"${VMUX_EXAMPLE_HEADLESS:-}\"\n",
         )
         .unwrap();
-        std::fs::set_permissions(&cargo_path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        fs::set_permissions(&cargo_path, fs::Permissions::from_mode(0o755)).unwrap();
         Self { directory, root }
     }
 

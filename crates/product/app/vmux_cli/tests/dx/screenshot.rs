@@ -1,4 +1,6 @@
 #[cfg(feature = "demo")]
+use std::fs;
+#[cfg(feature = "demo")]
 use std::path::PathBuf;
 use std::process::Command;
 #[cfg(feature = "demo")]
@@ -15,20 +17,20 @@ impl ScreenshotWorkspace {
     fn new() -> Self {
         let directory = vmux_test::TempDir::new("vmux-cli-dx-screenshot").unwrap();
         let root = directory.path().join("workspace");
-        std::fs::create_dir_all(root.join("crates/product/app/vmux_cli")).unwrap();
-        std::fs::create_dir_all(root.join("website")).unwrap();
+        fs::create_dir_all(root.join("crates/product/app/vmux_cli")).unwrap();
+        fs::create_dir_all(root.join("website")).unwrap();
         let root = root.canonicalize().unwrap();
-        std::fs::write(
+        fs::write(
             root.join("vmux.toml"),
             "[project]\nname = \"fixture\"\nkind = \"workspace\"\n",
         )
         .unwrap();
-        std::fs::write(
+        fs::write(
             root.join("crates/product/app/vmux_cli/Cargo.toml"),
             "[package]\nname = \"vmux_cli\"\nversion = \"0.0.35\"\n",
         )
         .unwrap();
-        std::fs::write(
+        fs::write(
             root.join("website/screenshots.ron"),
             r#"(
     presets: [

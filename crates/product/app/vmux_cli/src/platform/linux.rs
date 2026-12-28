@@ -3,7 +3,7 @@ use std::fs;
 use std::io;
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::process::CommandExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use bevy_app::{App, Plugin, Update};
@@ -48,7 +48,7 @@ fn open_app(
                     })
                     .unwrap_or(false)
             };
-            let executable = if let Some(override_path) = search.explicit_override() {
+            let executable = if let Some(override_path) = Option::<PathBuf>::from(&search) {
                 if !is_executable(&override_path) {
                     return Err(io::Error::new(
                         io::ErrorKind::NotFound,
@@ -60,7 +60,9 @@ fn open_app(
                 }
                 Some(override_path)
             } else {
-                search.resolve(is_executable)
+                Vec::<PathBuf>::from(&search)
+                    .into_iter()
+                    .find(|candidate| is_executable(candidate))
             };
             if let Some(executable) = executable {
                 let mut command = Command::new(&executable);
