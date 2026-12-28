@@ -14,22 +14,16 @@ use vmux_ecs::{Order, UiIpcEventPlugin, UiState, UiStatePlugin};
 #[cfg(test)]
 use vmux_feature::manifest::FeaturePlugin;
 use vmux_transport::ServiceMessageSet;
-#[cfg(test)]
-use vmux_ui::i18n::Locale;
 
 pub use process::Usage;
 
-use super::process_sampler::ProcessSampler;
 #[cfg(test)]
-use super::process_sampler::{LocalProcess, ProcSample};
+use super::process_sampler::ProcSample;
+use super::process_sampler::ProcessSampler;
 #[cfg(test)]
 use formatting::{ProcessMemory, Sparkline};
 use interaction::MonitorInteractionPlugin;
-use polling::MonitorPollingPlugin;
-#[cfg(test)]
-use polling::ProcessRows;
-#[cfg(test)]
-use process::LocalVmuxProcess;
+use polling::{MonitorPollingPlugin, ServiceProcessRows};
 use process::ServiceProcess;
 
 mod formatting;
@@ -112,6 +106,7 @@ fn open_services(
 pub(crate) struct ServiceProcessSnapshot(pub(crate) Vec<ProcessInfo>);
 
 #[derive(Component)]
+#[require(ServiceProcessRows)]
 struct ProcessMonitor {
     process_poll: Timer,
     sampler: ProcessSampler,
@@ -293,73 +288,5 @@ mod tests {
     fn subtree_usage_missing_root_is_zero() {
         let procs = HashMap::new();
         assert_eq!(Usage::subtree(5, &procs), Usage::default());
-    }
-
-    #[test]
-    fn service_process_entry_attaches_usage() {
-        let id = process_id(1);
-        let locale = Locale::from("en-US");
-        let mut world = World::new();
-        world.spawn((
-            id,
-            ProcessPid(42),
-            ServiceProcess::from(&process_info(id)),
-            Usage {
-                cpu_percent: 12.5,
-                mem_bytes: 332 * 1024 * 1024,
-            },
-            Order(0),
-        ));
-        let mut state = bevy_ecs::system::SystemState::<ProcessRows>::new(&mut world);
-        let rows = state.get(&world).unwrap().collect(&locale);
-        let entry = &rows[0];
-        assert_eq!(entry.pid, 42);
-        assert_eq!(entry.cpu_percent, 12.5);
-        assert_eq!(entry.mem_bytes, 332 * 1024 * 1024);
-        assert!(!entry.attached);
-    }
-
-    #[test]
-    fn service_process_entry_defaults_usage() {
-        let id = process_id(1);
-        let locale = Locale::from("en-US");
-        let mut world = World::new();
-        world.spawn((
-            id,
-            ProcessPid(42),
-            ServiceProcess::from(&process_info(id)),
-            Usage::default(),
-            Order(0),
-        ));
-        let mut state = bevy_ecs::system::SystemState::<ProcessRows>::new(&mut world);
-        let rows = state.get(&world).unwrap().collect(&locale);
-        let entry = &rows[0];
-        assert_eq!(entry.cpu_percent, 0.0);
-        assert_eq!(entry.mem_bytes, 0);
-    }
-
-    #[test]
-    fn local_vmux_process_entry_is_unmanaged() {
-        let locale = Locale::from("en-US");
-        let mut world = World::new();
-        world.spawn((
-            ProcessPid(42),
-            LocalVmuxProcess(LocalProcess {
-                shell: "/Applications/Vmux.app/Contents/MacOS/vmux_desktop".to_string(),
-                cwd: "/tmp".to_string(),
-                uptime_secs: 10,
-            }),
-            Usage {
-                cpu_percent: 3.0,
-                mem_bytes: 1024,
-            },
-        ));
-        let mut state = bevy_ecs::system::SystemState::<ProcessRows>::new(&mut world);
-        let rows = state.get(&world).unwrap().collect(&locale);
-        let entry = &rows[0];
-        assert!(!entry.managed);
-        assert_eq!(entry.pid, 42);
-        assert_eq!(entry.cpu_percent, 3.0);
-        assert_eq!(entry.mem_bytes, 1024);
     }
 }

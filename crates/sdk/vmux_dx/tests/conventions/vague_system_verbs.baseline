@@ -47,7 +47,6 @@ crates/product/feature/vmux_simulator/src/host/media_tools.rs|handle_visual_diff
 crates/product/feature/vmux_space/src/host/plugin/lifecycle.rs|handle_open_in_new
 crates/product/feature/vmux_space/src/host/plugin/lifecycle.rs|handle_toggle_offline
 crates/product/feature/vmux_space/src/host/store.rs|handle_save_requests
-crates/product/feature/vmux_terminal/src/host/plugin/opening.rs|handle_page_open
 crates/product/feature/vmux_terminal/src/host/process_monitor/interaction.rs|process_kill
 crates/product/feature/vmux_terminal/src/host/process_monitor/interaction.rs|process_kill_all
 crates/product/feature/vmux_terminal/src/host/process_monitor/interaction.rs|process_navigate

@@ -12,7 +12,7 @@ use vmux_ecs::{PageMetadata, PageOpenId};
 use vmux_flex::Visibility;
 
 use super::super::tests::test_settings;
-use super::{handle_page_open, spawn_layout_requested_content};
+use super::{TerminalOpeningPlugin, spawn_layout_requested_content};
 use crate::Terminal;
 use crate::launch::TerminalLaunch;
 use vmux_test::TestTempDir;
@@ -24,7 +24,8 @@ impl PageOpenFixture {
     fn app(spaces: Option<SpaceWorkspaces>) -> App {
         let mut app = App::new();
         app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
-            .add_systems(Update, handle_page_open);
+            .add_message::<TerminalLayoutSpawnRequest>()
+            .add_plugins(TerminalOpeningPlugin);
         app.world_mut().spawn(test_settings());
         if let Some(spaces) = spaces {
             app.world_mut().spawn(spaces);

@@ -93,7 +93,6 @@ crates/product/feature/vmux_space/src/host/store/persistence.rs|1
 crates/product/feature/vmux_space/src/host/store/recovery.rs|1
 crates/product/feature/vmux_space/src/host/store/snapshot.rs|2
 crates/product/feature/vmux_start/src/branches/lifecycle.rs|1
-crates/product/feature/vmux_terminal/src/host/agent_run/allocation.rs|2
 crates/product/feature/vmux_terminal/src/host/agent_run/dispatch.rs|2
 crates/product/feature/vmux_vault/src/host/connect/bootstrap.rs|2
 crates/product/feature/vmux_vault/src/host/connect/hydrate.rs|1

@@ -1,7 +1,6 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::relationship::Relationship;
-use bevy_ecs::system::SystemParam;
 use bevy_input::prelude::*;
 use vmux_api::protocol::{ClientMessage, ProcessId};
 use vmux_cef::prelude::Browsers;
@@ -57,82 +56,74 @@ impl Plugin for TerminalControlsPlugin {
     }
 }
 
-#[derive(SystemParam)]
-struct TerminalInputTargets<'w, 's> {
-    targeted_terminals:
-        Query<'w, 's, (&'static ProcessId, &'static ChildOf), (LiveTerminal, With<KeyboardOwner>)>,
-    keyboard_targets: Query<'w, 's, (), With<KeyboardOwner>>,
-    terminals: Query<'w, 's, (&'static ProcessId, &'static ChildOf), LiveTerminal>,
-}
+struct ResolvedTerminalTargets(Vec<ProcessId>);
 
-impl TerminalInputTargets<'_, '_> {
-    fn resolve(&self, focused_stack: Option<Entity>) -> Vec<ProcessId> {
-        Self::resolve_entries(
-            !self.keyboard_targets.is_empty(),
-            focused_stack,
-            self.targeted_terminals
-                .iter()
-                .map(|(pid, child_of)| (child_of.get(), *pid)),
-            self.terminals
-                .iter()
-                .map(|(pid, child_of)| (child_of.get(), *pid)),
-        )
-    }
-
-    fn resolve_entries(
-        any_keyboard_target_active: bool,
-        focused_stack: Option<Entity>,
-        targeted_terminal_ids_by_stack: impl IntoIterator<Item = (Entity, ProcessId)>,
-        terminal_ids_by_stack: impl IntoIterator<Item = (Entity, ProcessId)>,
-    ) -> Vec<ProcessId> {
-        let targeted: Vec<(Entity, ProcessId)> =
-            targeted_terminal_ids_by_stack.into_iter().collect();
-        let focused = focused_stack.and_then(|focused_stack| {
-            let focused: Vec<ProcessId> = terminal_ids_by_stack
-                .into_iter()
-                .filter_map(|(stack, process_id)| (stack == focused_stack).then_some(process_id))
-                .collect();
-            (!focused.is_empty()).then_some(focused)
-        });
+impl From<(bool, Option<Entity>, Vec<(Entity, ProcessId, bool)>)> for ResolvedTerminalTargets {
+    fn from(
+        (any_keyboard_target_active, focused_stack, entries): (
+            bool,
+            Option<Entity>,
+            Vec<(Entity, ProcessId, bool)>,
+        ),
+    ) -> Self {
+        let mut targeted = Vec::new();
+        let mut focused = Vec::new();
+        for (stack, process_id, is_keyboard_owner) in entries {
+            if is_keyboard_owner {
+                targeted.push((stack, process_id));
+            }
+            if focused_stack == Some(stack) {
+                focused.push(process_id);
+            }
+        }
+        let focused = (!focused.is_empty()).then_some(focused);
         if !targeted.is_empty() {
             if let Some(focused_stack) = focused_stack {
-                let focused: Vec<ProcessId> = targeted
+                let targeted_focused: Vec<ProcessId> = targeted
                     .iter()
                     .filter_map(|(stack, process_id)| {
                         (*stack == focused_stack).then_some(*process_id)
                     })
                     .collect();
-                if !focused.is_empty() {
-                    return focused;
+                if !targeted_focused.is_empty() {
+                    return Self(targeted_focused);
                 }
             }
             if let Some(focused) = focused {
-                return focused;
+                return Self(focused);
             }
             if focused_stack.is_some() {
-                return Vec::new();
+                return Self(Vec::new());
             }
-            return targeted
-                .into_iter()
-                .map(|(_, process_id)| process_id)
-                .collect();
+            return Self(
+                targeted
+                    .into_iter()
+                    .map(|(_, process_id)| process_id)
+                    .collect(),
+            );
         }
         if any_keyboard_target_active {
-            return Vec::new();
+            return Self(Vec::new());
         }
-        focused.unwrap_or_default()
+        Self(focused.unwrap_or_default())
     }
 }
 
 fn enter_copy_mode(
     mut requests: PopulatedMessageReader<CopyModeRequest>,
-    targets: TerminalInputTargets,
+    terminals: Query<(&ProcessId, &ChildOf, Has<KeyboardOwner>), LiveTerminal>,
+    keyboard_targets: Query<(), With<KeyboardOwner>>,
     focus: FocusedStack,
     process_index: Single<&TerminalProcessIndex>,
     mut copy_modes: Query<&mut TerminalCopyMode, With<Terminal>>,
     mut service_requests: MessageWriter<ServiceRequest>,
 ) {
-    let target_processes = targets.resolve(focus.stack);
+    let entries = terminals
+        .iter()
+        .map(|(pid, child_of, owned)| (child_of.get(), *pid, owned))
+        .collect();
+    let target_processes =
+        ResolvedTerminalTargets::from((!keyboard_targets.is_empty(), focus.stack, entries)).0;
     let active_process_id = target_processes.first().copied();
     for _ in requests.read() {
         if let Some(process_id) = active_process_id {
@@ -219,13 +210,19 @@ fn clear(
 
 fn send_prefix(
     mut requests: PopulatedMessageReader<SendPrefixRequest>,
-    targets: TerminalInputTargets,
+    terminals: Query<(&ProcessId, &ChildOf, Has<KeyboardOwner>), LiveTerminal>,
+    keyboard_targets: Query<(), With<KeyboardOwner>>,
     focus: FocusedStack,
     process_index: Single<&TerminalProcessIndex>,
     keymap: Option<Single<&Keymap>>,
     mut terminal_inputs: MessageWriter<QueueTerminalInput>,
 ) {
-    let target_processes = targets.resolve(focus.stack);
+    let entries = terminals
+        .iter()
+        .map(|(pid, child_of, owned)| (child_of.get(), *pid, owned))
+        .collect();
+    let target_processes =
+        ResolvedTerminalTargets::from((!keyboard_targets.is_empty(), focus.stack, entries)).0;
     let active_terminal = target_processes
         .first()
         .and_then(|pid| process_index.by_process.get(pid).copied());
@@ -418,7 +415,7 @@ mod tests {
         let process_id = process_id(7);
 
         let targets =
-            TerminalInputTargets::resolve_entries(false, Some(stack), [], [(stack, process_id)]);
+            ResolvedTerminalTargets::from((false, Some(stack), vec![(stack, process_id, false)])).0;
 
         assert_eq!(targets, vec![process_id]);
     }
@@ -428,7 +425,8 @@ mod tests {
         let stack = Entity::from_bits(1);
 
         let targets =
-            TerminalInputTargets::resolve_entries(true, Some(stack), [], [(stack, process_id(7))]);
+            ResolvedTerminalTargets::from((true, Some(stack), vec![(stack, process_id(7), false)]))
+                .0;
 
         assert!(targets.is_empty());
     }
@@ -440,12 +438,15 @@ mod tests {
         let stale_pid = process_id(7);
         let focused_pid = process_id(8);
 
-        let targets = TerminalInputTargets::resolve_entries(
+        let targets = ResolvedTerminalTargets::from((
             true,
             Some(focused_stack),
-            [(stale_stack, stale_pid), (focused_stack, focused_pid)],
-            [(stale_stack, stale_pid), (focused_stack, focused_pid)],
-        );
+            vec![
+                (stale_stack, stale_pid, true),
+                (focused_stack, focused_pid, true),
+            ],
+        ))
+        .0;
 
         assert_eq!(targets, vec![focused_pid]);
     }
@@ -457,12 +458,15 @@ mod tests {
         let stale_pid = process_id(7);
         let focused_pid = process_id(8);
 
-        let targets = TerminalInputTargets::resolve_entries(
+        let targets = ResolvedTerminalTargets::from((
             true,
             Some(focused_stack),
-            [(stale_stack, stale_pid)],
-            [(stale_stack, stale_pid), (focused_stack, focused_pid)],
-        );
+            vec![
+                (stale_stack, stale_pid, true),
+                (focused_stack, focused_pid, false),
+            ],
+        ))
+        .0;
 
         assert_eq!(targets, vec![focused_pid]);
     }
@@ -473,12 +477,12 @@ mod tests {
         let focused_stack = Entity::from_bits(2);
         let stale_pid = process_id(7);
 
-        let targets = TerminalInputTargets::resolve_entries(
+        let targets = ResolvedTerminalTargets::from((
             true,
             Some(focused_stack),
-            [(stale_stack, stale_pid)],
-            [(stale_stack, stale_pid)],
-        );
+            vec![(stale_stack, stale_pid, true)],
+        ))
+        .0;
 
         assert!(targets.is_empty());
     }

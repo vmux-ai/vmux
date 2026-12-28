@@ -4,7 +4,6 @@ use std::os::unix::fs::PermissionsExt;
 use crate::settings::{TerminalSettings, TerminalTheme};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::RunSystemOnce;
 use vmux_api::protocol::{
     AgentCommandResult, AgentPayload, AgentRequest, AgentRequestId, ProcessId,
 };
@@ -18,7 +17,7 @@ use vmux_contract::space::WorkspaceCwd;
 use vmux_profile::ProjectsDirectory;
 
 use super::super::dispatch::{AllocateRun, PreparedRun};
-use super::super::targeting::{RunTerminalCandidate, RunTerminals};
+use super::super::targeting::RunTerminalCandidate;
 use super::super::{
     AgentRun, AgentRunPlugin, AgentRunShell, AgentRunWithPlacementOverride, PlacementMode,
 };
@@ -461,28 +460,48 @@ fn existing_agent_run_terminal_uses_launch_shell_for_input() {
 
 #[test]
 fn explicit_run_terminal_errors_distinguish_missing_page_and_launch() {
-    let mut app = App::new();
+    let mut fixture = PlacementFixture::new();
     let terminal_pid = ProcessId::new();
     let missing_pid = ProcessId::new();
-    app.world_mut().spawn((Terminal, terminal_pid));
+    fixture.app.world_mut().spawn((Terminal, terminal_pid));
+    let missing_id = AgentRequestId::new();
+    let launch_id = AgentRequestId::new();
+    for (request_id, target_pid) in [(missing_id, missing_pid), (launch_id, terminal_pid)] {
+        fixture.app.world_mut().write_message(AgentRequestInput {
+            request_id,
+            origin: CommandOrigin::User,
+            request: AgentRequest::try_from(AgentPayload(&AgentRun {
+                anchor: None,
+                command: "pwd".into(),
+                direction: AgentPaneDirection::Right,
+                focus: false,
+                beside: None,
+                mode: PlacementMode::Auto,
+                terminal: Some(target_pid),
+                target: None,
+                done_marker: None,
+            }))
+            .unwrap(),
+        });
+    }
+    fixture.app.update();
 
-    let (missing_page, missing_launch) = app
-        .world_mut()
-        .run_system_once(move |terminals: RunTerminals| {
-            (
-                terminals.launch(missing_pid).unwrap_err(),
-                terminals.launch(terminal_pid).unwrap_err(),
-            )
-        })
-        .unwrap();
-
+    let replies = TestDriver(&mut fixture.app).drain_messages::<AgentCommandResponse>();
+    let missing_page = replies
+        .iter()
+        .find(|reply| reply.request_id == missing_id)
+        .expect("missing page reply");
+    let missing_launch = replies
+        .iter()
+        .find(|reply| reply.request_id == launch_id)
+        .expect("missing launch reply");
     assert_eq!(
-        missing_page,
-        format!("run.terminal page not found: {missing_pid}")
+        missing_page.result,
+        AgentCommandResult::Error(format!("run.terminal page not found: {missing_pid}"))
     );
     assert_eq!(
-        missing_launch,
-        format!("run terminal launch not found: {terminal_pid}")
+        missing_launch.result,
+        AgentCommandResult::Error(format!("run terminal launch not found: {terminal_pid}"))
     );
 }
 

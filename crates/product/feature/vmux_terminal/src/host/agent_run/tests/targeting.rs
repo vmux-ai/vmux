@@ -1,5 +1,3 @@
-use std::path::PathBuf;
-
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_api::open_target::PaneDirection;
@@ -13,36 +11,17 @@ use vmux_contract::layout::tab::Tab;
 use vmux_ecs::{LastActivatedAt, PageMetadata};
 
 use super::super::targeting::{
-    AgentPanes, AgentTerminalRegion, RunTerminalCandidate, RunTerminals, TouchPaneSpawnSeq,
+    ActivateRunCandidate, AgentTerminalRegion, CollectBucketPanes, CollectRunCandidates,
+    RunBucketPanes, RunCandidates, RunTerminalCandidate, TouchPaneSpawnSeq,
 };
 use super::spawn_stack_in_pane;
 use crate::launch::TerminalLaunch;
 use crate::{AgentRunTerminal, Terminal};
 
-#[derive(Resource)]
-struct RunTerminalCandidateInput {
-    agent_pane: Entity,
-    desired_cwd: PathBuf,
-}
-
-#[derive(Resource, Default)]
-struct RunTerminalCandidateOutput(Vec<RunTerminalCandidate>);
-
-fn collect_run_candidates(
-    input: Res<RunTerminalCandidateInput>,
-    terminals: RunTerminals,
-    panes: AgentPanes,
-    mut out: ResMut<RunTerminalCandidateOutput>,
-) {
-    out.0 = terminals.candidates(input.agent_pane, &panes, &input.desired_cwd);
-}
-
 #[test]
 fn run_terminal_candidates_fail_closed_when_agent_tab_missing() {
     let mut app = App::new();
-    app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
-        .init_resource::<RunTerminalCandidateOutput>()
-        .add_systems(Update, collect_run_candidates);
+    app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin));
 
     let tab = app.world_mut().spawn(Tab::default()).id();
     let terminal_pane = app
@@ -67,16 +46,19 @@ fn run_terminal_candidates_fail_closed_when_agent_tab_missing() {
         ChildOf(stack),
     ));
     let agent_pane = app.world_mut().spawn((Pane, SpawnSeq(9))).id();
+    let operation = app.world_mut().spawn_empty().id();
 
-    app.insert_resource(RunTerminalCandidateInput {
+    CollectRunCandidates {
+        operation,
         agent_pane,
         desired_cwd,
-    });
-    app.update();
+    }
+    .apply(app.world_mut());
 
     assert!(
         app.world()
-            .resource::<RunTerminalCandidateOutput>()
+            .get::<RunCandidates>(operation)
+            .unwrap()
             .0
             .is_empty(),
         "unresolved agent tab must not match terminals from other tabs"
@@ -86,9 +68,7 @@ fn run_terminal_candidates_fail_closed_when_agent_tab_missing() {
 #[test]
 fn run_terminal_candidates_require_agent_run_marker() {
     let mut app = App::new();
-    app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
-        .init_resource::<RunTerminalCandidateOutput>()
-        .add_systems(Update, collect_run_candidates);
+    app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin));
     let tab = app.world_mut().spawn(Tab::default()).id();
     let agent_pane = app
         .world_mut()
@@ -128,14 +108,16 @@ fn run_terminal_candidates_require_agent_run_marker() {
             agent_terminal = Some(terminal);
         }
     }
+    let operation = app.world_mut().spawn_empty().id();
 
-    app.insert_resource(RunTerminalCandidateInput {
+    CollectRunCandidates {
+        operation,
         agent_pane,
         desired_cwd,
-    });
-    app.update();
+    }
+    .apply(app.world_mut());
 
-    let candidates = &app.world().resource::<RunTerminalCandidateOutput>().0;
+    let candidates = &app.world().get::<RunCandidates>(operation).unwrap().0;
     assert_eq!(candidates.len(), 1);
     assert_eq!(candidates[0].pid, agent_pid);
     assert_eq!(candidates[0].terminal, agent_terminal.unwrap());
@@ -149,9 +131,7 @@ fn run_terminal_candidates_exclude_stale_launch_cwd() {
     std::fs::create_dir_all(&current).unwrap();
     std::fs::create_dir_all(&stale).unwrap();
     let mut app = App::new();
-    app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
-        .init_resource::<RunTerminalCandidateOutput>()
-        .add_systems(Update, collect_run_candidates);
+    app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin));
     let tab = app.world_mut().spawn(Tab::default()).id();
     let agent_pane = app
         .world_mut()
@@ -198,45 +178,25 @@ fn run_terminal_candidates_exclude_stale_launch_cwd() {
         },
         ChildOf(stale_stack),
     ));
-    app.insert_resource(RunTerminalCandidateInput {
+    let operation = app.world_mut().spawn_empty().id();
+    CollectRunCandidates {
+        operation,
         agent_pane,
         desired_cwd: current.clone(),
-    });
-    app.update();
+    }
+    .apply(app.world_mut());
 
-    let candidates = &app.world().resource::<RunTerminalCandidateOutput>().0;
+    let candidates = &app.world().get::<RunCandidates>(operation).unwrap().0;
     assert_eq!(candidates.len(), 1);
     assert_eq!(candidates[0].pid, current_pid);
     let _ = std::fs::remove_dir_all(&stale);
     let _ = std::fs::remove_dir_all(&current);
 }
 
-#[derive(Resource)]
-struct RunTerminalBucketPaneInput {
-    agent_pane: Entity,
-}
-
-#[derive(Resource, Default)]
-struct RunTerminalBucketPaneOutput(Vec<Entity>);
-
-fn collect_run_bucket_panes(
-    input: Res<RunTerminalBucketPaneInput>,
-    panes: AgentPanes,
-    mut out: ResMut<RunTerminalBucketPaneOutput>,
-) {
-    out.0 = panes
-        .leaves
-        .iter()
-        .filter(|pane| panes.bucket(input.agent_pane, *pane))
-        .collect();
-}
-
 #[test]
 fn run_terminal_bucket_panes_include_pure_terminal_layout_panes() {
     let mut app = App::new();
-    app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
-        .init_resource::<RunTerminalBucketPaneOutput>()
-        .add_systems(Update, collect_run_bucket_panes);
+    app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin));
     app.world_mut().spawn(crate::TerminalPlugin::manifest());
 
     let tab = app.world_mut().spawn(Tab::default()).id();
@@ -255,11 +215,15 @@ fn run_terminal_bucket_panes_include_pure_terminal_layout_panes() {
         .id();
     spawn_stack_in_pane(&mut app, file_pane, "file:///repo/src/plugin.rs");
 
-    app.insert_resource(RunTerminalBucketPaneInput { agent_pane });
-    app.update();
+    let operation = app.world_mut().spawn_empty().id();
+    CollectBucketPanes {
+        operation,
+        agent_pane,
+    }
+    .apply(app.world_mut());
 
     assert_eq!(
-        app.world().resource::<RunTerminalBucketPaneOutput>().0,
+        app.world().get::<RunBucketPanes>(operation).unwrap().panes,
         vec![terminal_pane]
     );
 }
@@ -436,14 +400,8 @@ struct ReusedRunTerminalFocusInput {
     candidate: RunTerminalCandidate,
 }
 
-fn focus_reused_run(
-    input: Res<ReusedRunTerminalFocusInput>,
-    mut commands: Commands,
-    panes: AgentPanes,
-) {
-    for entity in panes.activation_entities(input.candidate) {
-        commands.entity(entity).insert(LastActivatedAt::now());
-    }
+fn focus_reused_run(input: Res<ReusedRunTerminalFocusInput>, mut commands: Commands) {
+    commands.queue(ActivateRunCandidate(input.candidate));
 }
 
 #[test]
