@@ -2,7 +2,7 @@ use super::super::server::{
     Daemon, ExitSignal, ServiceDaemonPlugin, SocketListener, TrustedDesktop,
 };
 use super::*;
-use std::time::{Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tokio::net::UnixListener;
 use tokio::sync::mpsc;
 use vmux_api::protocol::{ClientMessage, ServiceMessage};

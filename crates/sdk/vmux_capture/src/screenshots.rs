@@ -2,7 +2,7 @@ use std::path::PathBuf;
 
 use bevy_app::{App, Plugin, Startup, Update};
 use bevy_ecs::prelude::*;
-use crossbeam_channel::{Receiver, Sender};
+use vmux_ecs::channel::{ChannelReceiver, ChannelSender};
 
 use crate::CaptureTarget;
 
@@ -59,14 +59,14 @@ pub struct CaptureScreenshotResponse {
 
 #[derive(Component)]
 pub(crate) struct ScreenshotBridge {
-    pub(crate) tx: Sender<CaptureScreenshotResponse>,
-    rx: Receiver<CaptureScreenshotResponse>,
+    pub(crate) tx: ChannelSender<CaptureScreenshotResponse>,
+    rx: ChannelReceiver<CaptureScreenshotResponse>,
 }
 
 impl Default for ScreenshotBridge {
     fn default() -> Self {
-        let (tx, rx) = crossbeam_channel::unbounded();
-        Self { tx, rx }
+        let (tx, rx) = ChannelSender::unbounded();
+        Self { tx, rx: rx.0 }
     }
 }
 
@@ -78,7 +78,7 @@ fn drain(bridge: Query<&ScreenshotBridge>, mut writer: MessageWriter<CaptureScre
     let Ok(bridge) = bridge.single() else {
         return;
     };
-    while let Ok(response) = bridge.rx.try_recv() {
+    while let Some(response) = bridge.rx.try_recv() {
         writer.write(response);
     }
 }

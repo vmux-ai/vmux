@@ -11,11 +11,9 @@ categories = ["network-programming", "asynchronous"]
 [features]
 default = ["host"]
 host = [
-    "dep:async-io",
     "dep:bevy_app",
     "dep:bevy_ecs",
     "dep:bevy_time",
-    "dep:crossbeam-channel",
     "dep:objc2-foundation",
     "dep:objc2-service-management",
     "dep:quinn",
@@ -51,11 +49,9 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 vmux_transport = { version = "=0.0.35", path = "../../../sdk/vmux_transport" }
 vmux_api = { version = "=0.0.35", path = "../../../sdk/vmux_api", features = ["bevy", "product"] }
-async-io = { workspace = true, optional = true }
 bevy_app = { workspace = true, optional = true }
 bevy_ecs = { workspace = true, optional = true }
 bevy_time = { workspace = true, optional = true }
-crossbeam-channel = { workspace = true, optional = true }
 quinn = { workspace = true, optional = true }
 ring = { workspace = true, optional = true }
 socket2 = { version = "0.6", optional = true }

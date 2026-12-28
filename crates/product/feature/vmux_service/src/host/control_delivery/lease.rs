@@ -3,13 +3,14 @@ use bevy_ecs::prelude::*;
 use std::time::Duration;
 use uuid::Uuid;
 use vmux_api::control::{CredentialOffer, CredentialWithdraw};
-use vmux_ecs::{JobWake, OperationBundle};
+use vmux_ecs::OperationBundle;
+use vmux_ecs::time::{Clock, Deadline};
 use vmux_job::BlockingTaskFailed;
 
 use super::jobs::{Offer, OfferOutcome, Withdraw, WithdrawOutcome};
 use super::{
-    Binding, Captured, Channel, Connected, Current, Delivery, LeaseApplySet, LeaseSubmitSet, Nonce,
-    OwnerChannel, Pending, RetryAt,
+    Binding, Captured, Channel, Connected, ControlRetryWake, Current, Delivery, LeaseApplySet,
+    LeaseSubmitSet, Nonce, OwnerChannel, Pending,
 };
 
 pub(super) struct LeasePlugin;
@@ -35,7 +36,7 @@ fn offered(
     >,
     mut channels: Query<(&Binding, &mut Delivery, &Pending, &Nonce), With<Channel>>,
     current: Current,
-    wake: Option<Res<JobWake>>,
+    clock: Res<Clock>,
     mut commands: Commands,
 ) {
     for (entity, parent, owner, captured, outcome, failed) in &mut results {
@@ -70,10 +71,10 @@ fn offered(
                 commands
                     .entity(parent.parent())
                     .remove::<(Nonce, Connected)>()
-                    .insert(RetryAt::new(Duration::from_secs(3)));
-                if let Some(wake) = wake.as_deref() {
-                    wake.0.wake_by_ref();
-                }
+                    .insert(Deadline::<ControlRetryWake>::after(
+                        &clock,
+                        Duration::from_secs(3),
+                    ));
             }
         }
     }
@@ -96,7 +97,7 @@ fn withdrawn(
     >,
     mut channels: Query<(&Binding, &mut Delivery, &Pending, &Nonce), With<Channel>>,
     current: Current,
-    wake: Option<Res<JobWake>>,
+    clock: Res<Clock>,
     mut commands: Commands,
 ) {
     for (entity, parent, owner, captured, outcome, failed) in &mut results {
@@ -135,10 +136,10 @@ fn withdrawn(
                 commands
                     .entity(parent.parent())
                     .remove::<(Nonce, Connected)>()
-                    .insert(RetryAt::new(Duration::from_secs(3)));
-                if let Some(wake) = wake.as_deref() {
-                    wake.0.wake_by_ref();
-                }
+                    .insert(Deadline::<ControlRetryWake>::after(
+                        &clock,
+                        Duration::from_secs(3),
+                    ));
             }
         }
     }
@@ -152,14 +153,13 @@ fn offer(
             &mut Delivery,
             Option<&Connected>,
             Option<&Nonce>,
-            Option<&mut RetryAt>,
         ),
         (With<Channel>, Without<Pending>),
     >,
     current: Current,
     mut commands: Commands,
 ) {
-    for (entity, binding, mut delivery, connected, nonce, _) in &mut channels {
+    for (entity, binding, mut delivery, connected, nonce) in &mut channels {
         if !current.valid(binding) {
             continue;
         }
@@ -233,14 +233,13 @@ fn withdraw(
             &mut Delivery,
             Option<&Connected>,
             Option<&Nonce>,
-            Option<&mut RetryAt>,
         ),
         (With<Channel>, Without<Pending>),
     >,
     current: Current,
     mut commands: Commands,
 ) {
-    for (entity, binding, mut delivery, connected, nonce, _) in &mut channels {
+    for (entity, binding, mut delivery, connected, nonce) in &mut channels {
         if !current.valid(binding) || current.source(binding).is_some() {
             continue;
         }

@@ -1,10 +1,11 @@
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, ErrorKind, Read};
 use std::process::{Command, Stdio};
+use std::thread;
 use std::time::Duration;
 
-use crossbeam_channel::{RecvTimeoutError, Sender, unbounded};
 use serde::Deserialize;
+use vmux_ecs::channel::ChannelSender;
 use vmux_job::process::{OwnedProcessGroup, OwnedProcessGroupIo};
 
 use super::repository::{GitHubCli, GitRepository};
@@ -99,10 +100,10 @@ impl GitHubAuthProcess {
             .stderr
             .take()
             .ok_or_else(|| "failed to read gh errors".to_string())?;
-        let (sender, receiver) = unbounded();
+        let (sender, receiver) = ChannelSender::unbounded();
         let mut lines = Vec::new();
         let mut reported_code = false;
-        let status = std::thread::scope(|scope| {
+        let status = thread::scope(|scope| {
             let stdout_sender = sender.clone();
             scope.spawn(move || ProcessLineStream(stdout).forward(stdout_sender));
             scope.spawn(move || ProcessLineStream(stderr).forward(sender));
@@ -111,25 +112,28 @@ impl GitHubAuthProcess {
                     OwnedProcessGroupIo::kill_and_reap(&mut child);
                     return Err("GitHub authorization canceled".to_string());
                 }
-                match receiver.recv_timeout(Duration::from_millis(50)) {
-                    Ok(line) => {
-                        if !reported_code && let Some(code) = GitHubDeviceCode::extract(&line) {
-                            progress(code.0);
-                            reported_code = true;
-                        }
-                        if lines.len() >= Self::MAX_RETAINED_LINES {
-                            lines.remove(0);
-                        }
-                        lines.push(line);
+                let mut received = false;
+                for line in receiver.drain() {
+                    received = true;
+                    if !reported_code && let Some(code) = GitHubDeviceCode::extract(&line) {
+                        progress(code.0);
+                        reported_code = true;
                     }
-                    Err(RecvTimeoutError::Timeout | RecvTimeoutError::Disconnected) => {}
+                    if lines.len() >= Self::MAX_RETAINED_LINES {
+                        lines.remove(0);
+                    }
+                    lines.push(line);
                 }
                 match OwnedProcessGroupIo::child_mut(&mut child).try_wait() {
                     Ok(Some(status)) => {
                         OwnedProcessGroupIo::kill_and_reap(&mut child);
                         return Ok(status);
                     }
-                    Ok(None) => continue,
+                    Ok(None) => {
+                        if !received {
+                            thread::sleep(Duration::from_millis(20));
+                        }
+                    }
                     Err(error) if error.kind() == ErrorKind::Interrupted => continue,
                     Err(error) => {
                         OwnedProcessGroupIo::kill_and_reap(&mut child);
@@ -138,7 +142,7 @@ impl GitHubAuthProcess {
                 }
             }
         })?;
-        for line in receiver.try_iter() {
+        for line in receiver.drain() {
             if !reported_code && let Some(code) = GitHubDeviceCode::extract(&line) {
                 progress(code.0);
                 reported_code = true;
@@ -166,7 +170,7 @@ struct ProcessLineStream<R>(R);
 impl<R: Read> ProcessLineStream<R> {
     const MAX_LINE_BYTES: u64 = 16 * 1024;
 
-    fn forward(self, sender: Sender<String>) {
+    fn forward(self, sender: ChannelSender<String>) {
         let mut reader = BufReader::new(self.0);
         let mut buf = Vec::new();
         while Read::by_ref(&mut reader)

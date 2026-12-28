@@ -3,6 +3,7 @@ use std::collections::VecDeque;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_time::{Real, Time, Timer, TimerMode};
+use tokio::sync::oneshot;
 
 use crate::DaemonBinary;
 #[cfg(test)]
@@ -14,6 +15,7 @@ use crate::platform::{
 use crate::registry::Backend;
 use vmux_api::protocol::ClientMessage;
 use vmux_ecs::JobWake;
+use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
 use vmux_feature::manifest::FeaturePlugin;
 use vmux_transport::{
     Restarting, ServiceConnected, ServiceInbound, ServiceMessageIngressSet, ServicePersistent,
@@ -26,8 +28,10 @@ use super::retry::ServiceConnectRetry;
 #[derive(Component)]
 struct ServiceWakeCallback(Option<ServiceWake>);
 
+struct ConnectRetryWake;
+
 #[derive(Component)]
-struct ServiceConnectTask(crossbeam_channel::Receiver<Option<ServiceHandle>>);
+struct ServiceConnectTask(oneshot::Receiver<Option<ServiceHandle>>);
 
 #[derive(Component, Default)]
 struct PendingServiceRequests(VecDeque<ClientMessage>);
@@ -80,6 +84,7 @@ impl Plugin for ServicePlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
             FeaturePlugin::new(crate::Feature::MANIFEST),
+            DeadlinePlugin::<ConnectRetryWake>::default(),
             super::control_delivery::ControlDeliveryPlugin,
             super::remote_storage::RemoteStoragePlugin,
         ))
@@ -275,6 +280,7 @@ type ConnectRuntime = (
     &'static mut ServiceConnectRetry,
     &'static ServiceWakeCallback,
     Option<&'static DaemonBinary>,
+    Has<Deadline<ConnectRetryWake>>,
 );
 type DisconnectedService = (
     Without<ServiceClient>,
@@ -287,7 +293,7 @@ fn start_connection(
     mut runtimes: Populated<ConnectRuntime, DisconnectedService>,
     real_time: Option<Res<Time<Real>>>,
     virtual_time: Option<Res<Time>>,
-    job_wake: Option<Res<JobWake>>,
+    clock: Option<Res<Clock>>,
     mut commands: Commands,
     mut lifetimes: Query<&mut Lifetime>,
 ) {
@@ -296,19 +302,15 @@ fn start_connection(
         || virtual_time.map_or(std::time::Duration::ZERO, |time| time.delta()),
         |time| time.delta(),
     );
-    for (entity, mut retry, wake, binary) in &mut runtimes {
+    for (entity, mut retry, wake, binary, has_deadline) in &mut runtimes {
         retry.timer.tick(delta);
         if !retry.timer.just_finished() {
-            if let Some(wake) = job_wake.as_deref()
-                && std::pin::Pin::new(&mut retry.wake_timer)
-                    .poll(&mut std::task::Context::from_waker(&wake.0))
-                    .is_ready()
-            {
+            if !has_deadline && let Some(clock) = clock.as_deref() {
                 let remaining = retry.timer.remaining();
                 if !remaining.is_zero() {
-                    retry.wake_timer = async_io::Timer::after(remaining);
-                    let _ = std::pin::Pin::new(&mut retry.wake_timer)
-                        .poll(&mut std::task::Context::from_waker(&wake.0));
+                    commands
+                        .entity(entity)
+                        .insert(Deadline::<ConnectRetryWake>::after(clock, remaining));
                 }
             }
             continue;
@@ -322,7 +324,7 @@ fn start_connection(
             lt.child = None;
         }
         if crate::ServicePaths::current().socket().exists() {
-            let (sender, receiver) = crossbeam_channel::bounded(1);
+            let (sender, receiver) = oneshot::channel();
             let wake = wake.0.clone();
             if std::thread::Builder::new()
                 .name("service-connect-worker".into())
@@ -334,7 +336,10 @@ fn start_connection(
                 })
                 .is_ok()
             {
-                commands.entity(entity).insert(ServiceConnectTask(receiver));
+                commands
+                    .entity(entity)
+                    .remove::<Deadline<ConnectRetryWake>>()
+                    .insert(ServiceConnectTask(receiver));
                 continue;
             }
         } else if let (Some(binary), Some(lifetime)) = (binary, lifetime.as_deref_mut())
@@ -361,10 +366,10 @@ fn start_connection(
         retry.next_delay_ms = (retry.next_delay_ms * 2).min(1600);
         let delay = std::time::Duration::from_millis(retry.next_delay_ms);
         retry.timer = Timer::new(delay, TimerMode::Once);
-        retry.wake_timer = async_io::Timer::after(delay);
-        if let Some(wake) = job_wake.as_deref() {
-            let _ = std::pin::Pin::new(&mut retry.wake_timer)
-                .poll(&mut std::task::Context::from_waker(&wake.0));
+        if let Some(clock) = clock.as_deref() {
+            commands
+                .entity(entity)
+                .insert(Deadline::<ConnectRetryWake>::after(clock, delay));
         }
         if let Some(message) = unavailable {
             tracing::error!(message);
@@ -376,20 +381,25 @@ fn start_connection(
 }
 
 fn finish_connection(
-    mut tasks: Populated<(Entity, &mut ServiceConnectRetry, &ServiceConnectTask)>,
-    job_wake: Option<Res<JobWake>>,
+    mut tasks: Populated<(Entity, &mut ServiceConnectRetry, &mut ServiceConnectTask)>,
+    clock: Option<Res<Clock>>,
     mut commands: Commands,
 ) {
-    for (entity, mut retry, task) in &mut tasks {
+    for (entity, mut retry, mut task) in &mut tasks {
         match task.0.try_recv() {
             Ok(Some(handle)) => {
                 commands
                     .entity(entity)
-                    .remove::<(ServiceConnectTask, ServiceConnectRetry, ServiceUnavailable)>()
+                    .remove::<(
+                        ServiceConnectTask,
+                        ServiceConnectRetry,
+                        Deadline<ConnectRetryWake>,
+                        ServiceUnavailable,
+                    )>()
                     .insert((ServiceClient(handle), ServiceConnected, ServicePersistent));
             }
-            Err(crossbeam_channel::TryRecvError::Empty) => {}
-            Ok(None) | Err(crossbeam_channel::TryRecvError::Disconnected) => {
+            Err(oneshot::error::TryRecvError::Empty) => {}
+            Ok(None) | Err(oneshot::error::TryRecvError::Closed) => {
                 commands.entity(entity).remove::<ServiceConnectTask>();
                 retry.remaining_attempts = retry.remaining_attempts.saturating_sub(1);
                 let unavailable = (retry.remaining_attempts == 0 && !retry.reported_unavailable)
@@ -400,18 +410,10 @@ fn finish_connection(
                 retry.next_delay_ms = (retry.next_delay_ms * 2).min(1600);
                 let delay = std::time::Duration::from_millis(retry.next_delay_ms);
                 retry.timer = Timer::new(delay, TimerMode::Once);
-                retry.wake_timer = async_io::Timer::after(delay);
-                if let Some(wake) = job_wake.as_deref()
-                    && std::pin::Pin::new(&mut retry.wake_timer)
-                        .poll(&mut std::task::Context::from_waker(&wake.0))
-                        .is_ready()
-                {
-                    let remaining = retry.timer.remaining();
-                    if !remaining.is_zero() {
-                        retry.wake_timer = async_io::Timer::after(remaining);
-                        let _ = std::pin::Pin::new(&mut retry.wake_timer)
-                            .poll(&mut std::task::Context::from_waker(&wake.0));
-                    }
+                if let Some(clock) = clock.as_deref() {
+                    commands
+                        .entity(entity)
+                        .insert(Deadline::<ConnectRetryWake>::after(clock, delay));
                 }
                 if let Some(message) = unavailable {
                     tracing::error!(message);

@@ -9098,7 +9098,6 @@ dependencies = [
  "bevy_winit",
  "block2 0.6.2",
  "color_quant",
- "crossbeam-channel",
  "dispatch2",
  "gif",
  "image",
@@ -9202,7 +9201,6 @@ dependencies = [
 name = "vmux_command"
 version = "0.0.35"
 dependencies = [
- "async-io",
  "bevy_app",
  "bevy_ecs",
  "bevy_input",
@@ -9680,7 +9678,6 @@ dependencies = [
 name = "vmux_flag"
 version = "0.0.35"
 dependencies = [
- "async-io",
  "bevy_app",
  "bevy_ecs",
  "getrandom 0.4.2",
@@ -10411,11 +10408,9 @@ dependencies = [
 name = "vmux_service"
 version = "0.0.35"
 dependencies = [
- "async-io",
  "bevy_app",
  "bevy_ecs",
  "bevy_time",
- "crossbeam-channel",
  "libc",
  "objc2-foundation 0.3.2",
  "objc2-service-management",
@@ -11014,7 +11009,6 @@ dependencies = [
  "bevy_app",
  "bevy_ecs",
  "bevy_tasks",
- "crossbeam-channel",
  "dioxus",
  "ring",
  "rkyv",

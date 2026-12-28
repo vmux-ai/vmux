@@ -1,7 +1,7 @@
 use std::path::PathBuf;
+use std::sync::mpsc::SyncSender;
 use std::time::Instant;
 
-use crossbeam_channel::Sender;
 use objc2_core_media::{CMSampleBuffer, CMTime};
 use vmux_ecs::time::Clock;
 
@@ -15,7 +15,7 @@ pub(super) struct EncodeConfig {
     pub(super) height: u32,
     pub(super) bitrate: i32,
     pub(super) start: Instant,
-    pub(super) gif_tx: Option<Sender<GifFrame>>,
+    pub(super) gif_tx: Option<SyncSender<GifFrame>>,
     pub(super) gif_fps: u32,
     pub(super) gif_max_edge: u32,
 }
@@ -25,7 +25,7 @@ pub(super) struct EncodeState {
     started_session: bool,
     pub(super) start: Instant,
     last_gif_ms: Option<u64>,
-    gif_tx: Option<Sender<GifFrame>>,
+    gif_tx: Option<SyncSender<GifFrame>>,
     gif_fps: u32,
     gif_max_edge: u32,
     appended: u64,

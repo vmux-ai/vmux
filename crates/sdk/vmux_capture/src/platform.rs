@@ -9,9 +9,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 #[cfg(feature = "recording")]
 use std::task::Waker;
 
-#[cfg(feature = "screenshots")]
-use crossbeam_channel::Sender;
-#[cfg(feature = "recording")]
+#[cfg(any(feature = "screenshots", feature = "recording"))]
 use vmux_ecs::channel::ChannelSender;
 
 #[cfg(all(feature = "screenshots", any(target_os = "macos", test)))]
@@ -99,14 +97,14 @@ pub(crate) struct ScreenshotDelivered;
 #[cfg(feature = "screenshots")]
 impl
     From<(
-        &Sender<CaptureScreenshotResponse>,
+        &ChannelSender<CaptureScreenshotResponse>,
         &Option<WakeFn>,
         CaptureScreenshotResponse,
     )> for ScreenshotDelivered
 {
     fn from(
         (tx, wake, response): (
-            &Sender<CaptureScreenshotResponse>,
+            &ChannelSender<CaptureScreenshotResponse>,
             &Option<WakeFn>,
             CaptureScreenshotResponse,
         ),

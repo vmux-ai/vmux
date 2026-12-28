@@ -1,5 +1,6 @@
 use std::fs::OpenOptions;
 use std::io::BufWriter;
+use std::sync::mpsc::sync_channel;
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 
 use bevy_ecs::prelude::Entity;
@@ -162,7 +163,7 @@ impl TryFrom<(&OpenRequest, Completion)> for RecordingState {
     fn try_from((request, completion): (&OpenRequest, Completion)) -> Result<Self, Self::Error> {
         let (gif_tx, gif_rx) = match &request.temp_gif {
             Some(_) => {
-                let (tx, rx) = crossbeam_channel::bounded::<GifFrame>(8);
+                let (tx, rx) = sync_channel::<GifFrame>(8);
                 (Some(tx), Some(rx))
             }
             None => (None, None),

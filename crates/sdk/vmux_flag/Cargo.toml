@@ -16,11 +16,10 @@ ecs = ["dep:bevy_app", "dep:bevy_ecs", "dep:vmux_ecs", "vmux_api/bevy"]
 manifest-gate = ["ecs", "dep:vmux_feature"]
 sync = ["ecs", "dep:tracing", "dep:vmux_path", "dep:vmux_store", "vmux_ecs/watch"]
 profile = ["sync", "dep:vmux_profile", "vmux_profile?/ecs"]
-cache = ["ecs", "dep:vmux_job", "dep:vmux_path", "dep:uuid", "dep:async-io"]
-http = ["cache", "dep:vmux_http", "dep:url", "dep:async-io", "dep:getrandom", "dep:zeroize"]
+cache = ["ecs", "dep:vmux_job", "dep:vmux_path", "dep:uuid"]
+http = ["cache", "dep:vmux_http", "dep:url", "dep:getrandom", "dep:zeroize"]
 
 [dependencies]
-async-io = { workspace = true, optional = true }
 bevy_app = { workspace = true, optional = true }
 bevy_ecs = { workspace = true, optional = true }
 getrandom = { version = "0.4", optional = true }

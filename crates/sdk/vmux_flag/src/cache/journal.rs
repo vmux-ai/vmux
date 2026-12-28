@@ -1,11 +1,10 @@
-use std::future::Future;
 use std::path::PathBuf;
-use std::pin::Pin;
 use std::time::Duration;
 
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::OperationBundle;
+use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
 use vmux_job::BlockingTaskFailed;
 
 use super::io::{
@@ -23,7 +22,8 @@ pub(super) struct JournalPlugin;
 
 impl bevy_app::Plugin for JournalPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, (retry, send).chain().in_set(StagePhase::Send))
+        app.add_plugins(DeadlinePlugin::<RetryWake>::default())
+            .add_systems(Update, (retry, send).chain().in_set(StagePhase::Send))
             .add_systems(
                 Update,
                 (adopt_write, written, confirmed, cleaned)
@@ -33,20 +33,7 @@ impl bevy_app::Plugin for JournalPlugin {
     }
 }
 
-#[derive(Component)]
-struct RetryWake(async_io::Timer);
-
-impl RetryWake {
-    fn new(delay: Duration, wake: &std::task::Waker) -> Self {
-        let mut timer = async_io::Timer::after(delay);
-        let mut context = std::task::Context::from_waker(wake);
-        if Pin::new(&mut timer).poll(&mut context).is_ready() {
-            timer = async_io::Timer::after(delay);
-            let _ = Pin::new(&mut timer).poll(&mut context);
-        }
-        Self(timer)
-    }
-}
+struct RetryWake;
 
 #[derive(Component)]
 struct Temporary(PathBuf);
@@ -76,34 +63,26 @@ impl From<Result<Written, String>> for WriteReceipt {
 }
 
 fn retry(
-    mut operations: Query<(Entity, &RetryAt, Option<&mut RetryWake>)>,
-    wake: Option<Res<vmux_ecs::JobWake>>,
+    operations: Query<(Entity, &RetryAt, Has<Deadline<RetryWake>>)>,
+    clock: Res<Clock>,
     now: Query<&Now>,
     mut commands: Commands,
 ) {
-    let Some(wake) = wake else {
-        return;
-    };
     let now = now.single().map_or(0, |now| now.0);
-    for (entity, deadline, timer) in &mut operations {
+    for (entity, deadline, has_deadline) in &operations {
         if deadline.0 <= now {
+            if has_deadline {
+                commands.entity(entity).remove::<Deadline<RetryWake>>();
+            }
+            continue;
+        }
+        if has_deadline {
             continue;
         }
         let delay = Duration::from_secs(deadline.0 - now);
-        match timer {
-            Some(mut timer) => {
-                let mut context = std::task::Context::from_waker(&wake.0);
-                if Pin::new(&mut timer.0).poll(&mut context).is_ready() {
-                    timer.0 = async_io::Timer::after(delay);
-                    let _ = Pin::new(&mut timer.0).poll(&mut context);
-                }
-            }
-            None => {
-                commands
-                    .entity(entity)
-                    .insert(RetryWake::new(delay, &wake.0));
-            }
-        }
+        commands
+            .entity(entity)
+            .insert(Deadline::<RetryWake>::after(&clock, delay));
     }
 }
 
@@ -185,7 +164,7 @@ fn send(
         commands
             .entity(entity)
             .insert(Waiting)
-            .remove::<(RetryAt, RetryWake)>();
+            .remove::<(RetryAt, Deadline<RetryWake>)>();
     }
 }
 

@@ -165,7 +165,7 @@ fn retire_requests(
 
 fn receive_load(ingress: Populated<&KeyIngress>, mut commands: Commands) {
     for ingress in &ingress {
-        for request in ingress.load.try_iter() {
+        for request in ingress.load.drain() {
             commands.spawn((
                 OperationBundle::try_new("vault.key.load")
                     .unwrap()
@@ -182,7 +182,7 @@ fn receive_load(ingress: Populated<&KeyIngress>, mut commands: Commands) {
 
 fn receive_observe(ingress: Populated<&KeyIngress>, mut commands: Commands) {
     for ingress in &ingress {
-        for request in ingress.observe.try_iter() {
+        for request in ingress.observe.drain() {
             commands.spawn((
                 OperationBundle::try_new("vault.key.observe")
                     .unwrap()
