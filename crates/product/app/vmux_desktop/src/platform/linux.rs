@@ -1,3 +1,4 @@
+use std::env::{self, consts};
 use std::time::Duration;
 
 use bevy_app::prelude::*;
@@ -31,7 +32,7 @@ impl From<()> for AfterPanicHook {
 
 impl From<()> for DesktopEnvConfig {
     fn from((): ()) -> Self {
-        Self::from(ProcessDesktopEnv(std::env::vars().collect()))
+        Self::from(ProcessDesktopEnv(env::vars().collect()))
     }
 }
 
@@ -92,12 +93,12 @@ fn configure(
         profile_id: None,
     };
     let query = CefLayoutQuery {
-        exe_path: std::env::current_exe().ok(),
+        exe_path: env::current_exe().ok(),
         cef_path_env: env.cef_path.clone(),
         ld_library_path: env.ld_library_path.clone(),
         xdg_data_home: env.xdg_data_home.clone(),
         home: env.home_dir.clone(),
-        arch: std::env::consts::ARCH.to_string(),
+        arch: consts::ARCH.to_string(),
         ..Default::default()
     };
     let layout = query.resolve_linux(|path| path.is_file());

@@ -1,3 +1,5 @@
+use std::mem;
+
 use super::super::window_interaction::{
     TitlebarClicks, WindowFrame, WindowResizeDrag, WindowTitlebarGesture, WindowZoom,
 };
@@ -8,6 +10,7 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_math::prelude::*;
 use bevy_window::prelude::*;
+use vmux_contract::overlay::PopupDismissRequest;
 use vmux_input::{PointerCapture, PointerSet, WindowGesture};
 
 pub(crate) struct WindowInputPlugin;
@@ -15,7 +18,7 @@ pub(crate) struct WindowInputPlugin;
 impl Plugin for WindowInputPlugin {
     fn build(&self, app: &mut App) {
         app.init_non_send::<WindowInputInbox>()
-            .add_message::<vmux_contract::overlay::PopupDismissRequest>()
+            .add_message::<PopupDismissRequest>()
             .add_message::<WindowInput>()
             .add_message::<WindowEffect>()
             .add_message::<WindowGestureFinished>()
@@ -141,15 +144,15 @@ fn receive(
     inbox: NonSend<WindowInputInbox>,
     windows: Query<Entity, With<Window>>,
     mut inputs: MessageWriter<WindowInput>,
-    mut dismiss: MessageWriter<vmux_contract::overlay::PopupDismissRequest>,
+    mut dismiss: MessageWriter<PopupDismissRequest>,
 ) {
     let windows = windows.iter().collect::<Vec<_>>();
     let mut mailbox = inbox.mailbox_mut();
-    let deactivated = std::mem::take(&mut mailbox.deactivated);
+    let deactivated = mem::take(&mut mailbox.deactivated);
     if deactivated {
         dismiss.write_default();
     }
-    if std::mem::take(&mut mailbox.reset) {
+    if mem::take(&mut mailbox.reset) {
         for &window in &windows {
             inputs.write(WindowInput {
                 window,

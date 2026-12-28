@@ -1,3 +1,4 @@
+use std::fs;
 use std::path::Path;
 
 #[test]
@@ -30,7 +31,7 @@ fn no_production_code_inserts_closing_window() {
 }
 
 fn walk(dir: &Path, f: &mut dyn FnMut(&Path, &str)) {
-    let Ok(entries) = std::fs::read_dir(dir) else {
+    let Ok(entries) = fs::read_dir(dir) else {
         return;
     };
     for entry in entries.flatten() {
@@ -38,7 +39,7 @@ fn walk(dir: &Path, f: &mut dyn FnMut(&Path, &str)) {
         if path.is_dir() {
             walk(&path, f);
         } else if path.extension().and_then(|s| s.to_str()) == Some("rs")
-            && let Ok(contents) = std::fs::read_to_string(&path)
+            && let Ok(contents) = fs::read_to_string(&path)
         {
             f(&path, &contents);
         }

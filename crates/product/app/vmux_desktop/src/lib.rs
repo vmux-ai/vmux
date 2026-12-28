@@ -1,5 +1,6 @@
 use bevy_app::PluginGroupBuilder;
 use bevy_app::prelude::*;
+use bevy_state::app::StatesPlugin;
 
 pub use bookmark_defaults::BookmarkDefaultsSyncPlugin;
 pub use boot_status::BootStatusPlugin;
@@ -65,7 +66,7 @@ impl PluginGroup for DesktopCorePlugins {
             .add(platform::PlatformCtrlCPlugin)
             .add(bevy_asset::AssetPlugin::default())
             .add(bevy_winit::WinitPlugin::default())
-            .add(bevy_state::app::StatesPlugin)
+            .add(StatesPlugin)
     }
 }
 
@@ -94,10 +95,24 @@ impl Plugin for VmuxDesktopPlugin {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bevy_ecs::error::FallbackErrorHandler;
     use bevy_ecs::prelude::*;
     use bevy_ecs::schedule::{ScheduleLabel, Schedules};
     use bevy_window::{ExitCondition, MonitorSelection, WindowPosition};
+    use vmux_app::account::AccountPlugin;
+    use vmux_app::extension::ExtensionPlugin;
     use vmux_cef::prelude::{IpcPlugin, UiEventSystems, WebviewSet};
+    use vmux_os::acl::AclPlugin;
+    use vmux_os::autostart::AutostartPlugin;
+    use vmux_os::crash::CrashPlugin;
+    use vmux_os::notify::NotifyPlugin;
+    use vmux_os::power::PowerPlugin;
+    use vmux_os::shell::ShellPlugin;
+    use vmux_os::update::UpdatePlugin;
+    use vmux_window::dialog::DialogPlugin;
+    use vmux_window::display::DisplayPlugin;
+    use vmux_window::hotkey::HotkeyPlugin;
+    use vmux_window::tray::TrayPlugin;
 
     fn cef_create_probe() {}
 
@@ -161,9 +176,9 @@ mod tests {
             let mut desktop_plugins = vmux_app::DesktopAppPlugins
                 .build()
                 .disable::<vmux_browser::BrowserPlugin>()
-                .set(vmux_app::extension::ExtensionPlugin { host: false });
+                .set(ExtensionPlugin { host: false });
             if !feature_flags {
-                desktop_plugins = desktop_plugins.set(vmux_app::account::AccountPlugin {
+                desktop_plugins = desktop_plugins.set(AccountPlugin {
                     feature_flags: false,
                     ..Default::default()
                 });
@@ -213,9 +228,9 @@ mod tests {
             let mut desktop_plugins = vmux_app::DesktopAppPlugins
                 .build()
                 .disable::<vmux_browser::BrowserPlugin>()
-                .set(vmux_app::extension::ExtensionPlugin { host: false });
+                .set(ExtensionPlugin { host: false });
             if !feature_flags {
-                desktop_plugins = desktop_plugins.set(vmux_app::account::AccountPlugin {
+                desktop_plugins = desktop_plugins.set(AccountPlugin {
                     feature_flags: false,
                     ..Default::default()
                 });
@@ -230,29 +245,26 @@ mod tests {
             .add_plugins(desktop_plugins)
             .add_plugins(DesktopPluginGroup);
             assert!(app.is_plugin_added::<vmux_ecs::ErrorHandlerPlugin>());
-            assert!(
-                app.world()
-                    .contains_resource::<bevy_ecs::error::FallbackErrorHandler>()
-            );
+            assert!(app.world().contains_resource::<FallbackErrorHandler>());
             assert!(app.is_plugin_added::<vmux_acp::AcpPlugin>());
             assert!(app.is_plugin_added::<vmux_mcp::McpPlugin>());
             assert!(app.is_plugin_added::<vmux_mcp::McpRegistryPlugin>());
             assert!(app.is_plugin_added::<DesktopSdkHostPlugin>());
-            assert!(app.is_plugin_added::<vmux_window::dialog::DialogPlugin>());
-            assert!(app.is_plugin_added::<vmux_window::display::DisplayPlugin>());
-            assert!(app.is_plugin_added::<vmux_window::hotkey::HotkeyPlugin>());
-            assert!(app.is_plugin_added::<vmux_os::shell::ShellPlugin>());
+            assert!(app.is_plugin_added::<DialogPlugin>());
+            assert!(app.is_plugin_added::<DisplayPlugin>());
+            assert!(app.is_plugin_added::<HotkeyPlugin>());
+            assert!(app.is_plugin_added::<ShellPlugin>());
             assert!(app.is_plugin_added::<vmux_flag::FlagPlugin>());
             assert!(app.is_plugin_added::<vmux_inspect::InspectOverlayPlugin>());
             assert!(app.is_plugin_added::<vmux_window::WindowStatePlugin>());
             assert!(app.is_plugin_added::<vmux_window::WindowFileDropPlugin>());
-            assert!(app.is_plugin_added::<vmux_os::power::PowerPlugin>());
-            assert!(app.is_plugin_added::<vmux_os::acl::AclPlugin>());
-            assert!(app.is_plugin_added::<vmux_os::crash::CrashPlugin>());
-            assert!(app.is_plugin_added::<vmux_os::autostart::AutostartPlugin>());
-            assert!(app.is_plugin_added::<vmux_os::update::UpdatePlugin>());
-            assert!(app.is_plugin_added::<vmux_os::notify::NotifyPlugin>());
-            assert!(app.is_plugin_added::<vmux_window::tray::TrayPlugin>());
+            assert!(app.is_plugin_added::<PowerPlugin>());
+            assert!(app.is_plugin_added::<AclPlugin>());
+            assert!(app.is_plugin_added::<CrashPlugin>());
+            assert!(app.is_plugin_added::<AutostartPlugin>());
+            assert!(app.is_plugin_added::<UpdatePlugin>());
+            assert!(app.is_plugin_added::<NotifyPlugin>());
+            assert!(app.is_plugin_added::<TrayPlugin>());
             let mut schedules = app.world_mut().remove_resource::<Schedules>().unwrap();
             for label in [
                 PreStartup.intern(),

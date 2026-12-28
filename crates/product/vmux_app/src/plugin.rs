@@ -9,8 +9,12 @@ use bevy_app::{App, Plugin};
     feature = "mobile"
 ))]
 use bevy_app::{PluginGroup, PluginGroupBuilder};
+#[cfg(feature = "daemon")]
+use vmux_account::flags::ReleaseFlagsPlugin;
 #[cfg(all(feature = "ecs", feature = "store"))]
 use vmux_contract::store::StoreSchedulePlugin;
+#[cfg(feature = "ecs")]
+use vmux_ecs::time::TimePlugin;
 #[cfg(feature = "desktop")]
 use vmux_feature::manifest::FeaturePlugin;
 #[cfg(feature = "desktop")]
@@ -89,7 +93,7 @@ impl PluginGroup for DaemonAppPlugins {
         PluginGroupBuilder::start::<Self>()
             .add(VmuxEcsPlugin)
             .add(vmux_job::JobsPlugin)
-            .add(vmux_account::flags::ReleaseFlagsPlugin)
+            .add(ReleaseFlagsPlugin)
             .add(crate::SessionHostRuntimePlugin)
     }
 }
@@ -128,7 +132,7 @@ impl Plugin for VmuxEcsPlugin {
         app.add_plugins((
             vmux_ecs::ErrorHandlerPlugin::default(),
             vmux_ecs::ScheduleExecutorPlugin::default(),
-            vmux_ecs::time::TimePlugin,
+            TimePlugin,
             vmux_ecs::PrimitivesPlugin,
             vmux_ecs::OperationPlugin,
             vmux_ecs::ShutdownPlugin,

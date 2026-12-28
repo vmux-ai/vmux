@@ -1,6 +1,10 @@
-use std::path::Path;
+use std::{fs, process};
 
 use bevy_app::prelude::*;
+use tokio::net::UnixListener;
+use tokio::runtime::Builder;
+use tokio::signal;
+use tokio::signal::unix::{self, SignalKind};
 use tokio::sync::mpsc;
 use vmux_app::runner::{AppRunner, HeadlessTokioRunner};
 use vmux_path::{AtomicFile, SecurePath};
@@ -17,17 +21,74 @@ fn main() {
         Ok(lease) => lease,
         Err(error) => {
             eprintln!("Cannot start Vmux service: {error}");
-            std::process::exit(1);
+            process::exit(1);
         }
     };
-    let runtime = tokio::runtime::Builder::new_multi_thread()
-        .enable_all()
-        .build()
-        .expect("failed to create tokio runtime");
+    let runtime = match Builder::new_multi_thread().enable_all().build() {
+        Ok(runtime) => runtime,
+        Err(error) => {
+            eprintln!("Cannot start Vmux service: failed to create tokio runtime: {error}");
+            process::exit(1);
+        }
+    };
 
     let (wake_tx, wake_rx) = mpsc::unbounded_channel();
     let (signal_tx, signal_rx) = mpsc::channel(1);
-    let listener = runtime.block_on(start_daemon(signal_tx.clone()));
+    let shutdown_tx = signal_tx.clone();
+    let startup: Result<UnixListener, String> = runtime.block_on(async move {
+        let paths = ServicePaths::current();
+        let dir = ServicePaths::dir();
+        fs::create_dir_all(&dir)
+            .map_err(|error| format!("failed to create service dir: {error}"))?;
+        let _ = SecurePath::restrict_dir(&dir);
+
+        RollingLog::for_service(&paths).init_subscriber("info", false);
+
+        let socket = paths.socket();
+        let _ = fs::remove_file(&socket);
+
+        let pid = process::id();
+        AtomicFile::write(paths.pid(), pid.to_string().as_bytes())
+            .map_err(|error| format!("failed to write PID file: {error}"))?;
+        DaemonBinary::current()
+            .and_then(|daemon| DaemonIdentity::record(&daemon))
+            .map_err(|error| format!("failed to write service identity file: {error}"))?;
+
+        let listener = UnixListener::bind(&socket)
+            .map_err(|error| format!("failed to bind Unix socket: {error}"))?;
+        let _ = SecurePath::restrict_file(&socket);
+
+        tracing::info!(
+            target: "vmux_service::startup",
+            version = env!("CARGO_PKG_VERSION"),
+            profile = ServicePaths::build_profile(),
+            pid,
+            socket = %socket.display(),
+            "vmux_service started"
+        );
+
+        let mut sigterm = unix::signal(SignalKind::terminate())
+            .map_err(|error| format!("failed to install SIGTERM handler: {error}"))?;
+        tokio::spawn(async move {
+            tokio::select! {
+                _ = signal::ctrl_c() => {}
+                _ = sigterm.recv() => {}
+            }
+            tracing::info!("shutdown signal received, cleaning up");
+            ServiceRuntimeFiles::remove(&paths);
+            let _ = shutdown_tx.send(()).await;
+        });
+
+        Ok(listener)
+    });
+    let listener = match startup {
+        Ok(listener) => listener,
+        Err(error) => {
+            tracing::error!("{error}");
+            eprintln!("Cannot start Vmux service: {error}");
+            process::exit(1);
+        }
+    };
     let handle = runtime.handle().clone();
     let mut app = App::new();
     app.add_plugins(vmux_app::DaemonAppPlugins)
@@ -49,65 +110,20 @@ fn main() {
     ServiceRuntimeFiles::remove(&ServicePaths::current());
 }
 
-async fn start_daemon(signal_tx: mpsc::Sender<()>) -> tokio::net::UnixListener {
-    let paths = ServicePaths::current();
-    let dir = ServicePaths::dir();
-    std::fs::create_dir_all(&dir).expect("failed to create service dir");
-    let _ = SecurePath::restrict_dir(&dir);
-
-    RollingLog::for_service(&paths).init_subscriber("info", false);
-
-    let socket = paths.socket();
-    let _ = std::fs::remove_file(&socket);
-
-    let pid = std::process::id();
-    write_pid_file(&dir, &paths.pid(), pid).expect("failed to write PID file");
-    DaemonBinary::current()
-        .and_then(|daemon| DaemonIdentity::record(&daemon))
-        .expect("failed to write service identity file");
-
-    let listener = tokio::net::UnixListener::bind(&socket).expect("failed to bind Unix socket");
-    let _ = SecurePath::restrict_file(&socket);
-
-    tracing::info!(
-        target: "vmux_service::startup",
-        version = env!("CARGO_PKG_VERSION"),
-        profile = ServicePaths::build_profile(),
-        pid,
-        socket = %socket.display(),
-        "vmux_service started"
-    );
-
-    let mut sigterm = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
-        .expect("install SIGTERM handler");
-    tokio::spawn(async move {
-        tokio::select! {
-            _ = tokio::signal::ctrl_c() => {}
-            _ = sigterm.recv() => {}
-        }
-        tracing::info!("shutdown signal received, cleaning up");
-        ServiceRuntimeFiles::remove(&paths);
-        let _ = signal_tx.send(()).await;
-    });
-
-    listener
-}
-
-fn write_pid_file(_dir: &Path, path: &Path, pid: u32) -> std::io::Result<()> {
-    AtomicFile::write(path, pid.to_string().as_bytes())
-}
-
 #[cfg(test)]
 mod tests {
+    #[cfg(unix)]
+    use std::os::unix::fs::symlink;
+
     use super::*;
 
     #[test]
     fn write_pid_file_publishes_atomically_and_replaces_symlinks() {
         let dir = tempfile::tempdir().unwrap();
         let pid_path = dir.path().join("service.pid");
-        write_pid_file(dir.path(), &pid_path, 4242).unwrap();
-        assert_eq!(std::fs::read_to_string(&pid_path).unwrap(), "4242");
-        let entries: Vec<_> = std::fs::read_dir(dir.path())
+        AtomicFile::write(&pid_path, 4242_u32.to_string().as_bytes()).unwrap();
+        assert_eq!(fs::read_to_string(&pid_path).unwrap(), "4242");
+        let entries: Vec<_> = fs::read_dir(dir.path())
             .unwrap()
             .map(|entry| entry.unwrap().file_name())
             .collect();
@@ -117,14 +133,14 @@ mod tests {
         {
             let outside = tempfile::tempdir().unwrap();
             let sentinel = outside.path().join("sentinel");
-            std::fs::write(&sentinel, "untouched").unwrap();
-            std::fs::remove_file(&pid_path).unwrap();
-            std::os::unix::fs::symlink(&sentinel, &pid_path).unwrap();
-            write_pid_file(dir.path(), &pid_path, 9999).unwrap();
-            assert_eq!(std::fs::read_to_string(&pid_path).unwrap(), "9999");
-            assert_eq!(std::fs::read_to_string(&sentinel).unwrap(), "untouched");
+            fs::write(&sentinel, "untouched").unwrap();
+            fs::remove_file(&pid_path).unwrap();
+            symlink(&sentinel, &pid_path).unwrap();
+            AtomicFile::write(&pid_path, 9999_u32.to_string().as_bytes()).unwrap();
+            assert_eq!(fs::read_to_string(&pid_path).unwrap(), "9999");
+            assert_eq!(fs::read_to_string(&sentinel).unwrap(), "untouched");
             assert!(
-                !std::fs::symlink_metadata(&pid_path)
+                !fs::symlink_metadata(&pid_path)
                     .unwrap()
                     .file_type()
                     .is_symlink()

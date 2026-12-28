@@ -2,6 +2,7 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::relationship::Relationship;
 use bevy_log::prelude::*;
+use bevy_state::app::StatesPlugin;
 use bevy_state::prelude::*;
 use bevy_window::prelude::*;
 use std::time::{Duration, Instant};
@@ -21,7 +22,7 @@ impl Plugin for BootStatusPlugin {
         app.init_state::<BootPhase>()
             .add_plugins(DeadlinePlugin::<SplashTimeout>::default())
             .add_systems(Startup, spawn)
-            .add_systems(PreUpdate, update)
+            .add_systems(PreUpdate, (update_page_counts, update).chain())
             .add_systems(OnEnter(BootPhase::RestoringSpace), log_phase)
             .add_systems(OnEnter(BootPhase::LoadingInterface), log_phase)
             .add_systems(OnEnter(BootPhase::LoadingPages), log_phase)
@@ -41,7 +42,7 @@ impl Plugin for BootStatusPlugin {
 
     fn finish(&self, app: &mut App) {
         assert!(
-            app.is_plugin_added::<bevy_state::app::StatesPlugin>(),
+            app.is_plugin_added::<StatesPlugin>(),
             "BootStatusPlugin requires StatesPlugin"
         );
     }
@@ -49,51 +50,6 @@ impl Plugin for BootStatusPlugin {
 
 fn spawn(mut commands: Commands) {
     commands.spawn((Name::new("Boot status"), SplashStatus::default()));
-}
-
-#[derive(bevy_ecs::system::SystemParam)]
-struct BootLayout<'w, 's> {
-    layout: Query<'w, 's, (), (With<LayoutCef>, With<PageReady>)>,
-    stacks: Query<'w, 's, (Entity, Option<&'static Children>), With<Stack>>,
-    ready: Query<'w, 's, (), With<PageReady>>,
-    child_of: Query<'w, 's, &'static ChildOf>,
-    spaces: Query<'w, 's, Has<vmux_ecs::Active>, With<Space>>,
-}
-
-impl BootLayout<'_, '_> {
-    fn ready(&self) -> bool {
-        !self.layout.is_empty()
-    }
-
-    fn page_counts(&self) -> (usize, usize) {
-        let mut total = 0;
-        let mut ready = 0;
-        for (stack, children) in &self.stacks {
-            if !self.stack_is_active(stack) {
-                continue;
-            }
-            if let Some(children) = children.filter(|children| !children.is_empty()) {
-                total += 1;
-                if children.iter().any(|entity| self.ready.contains(entity)) {
-                    ready += 1;
-                }
-            }
-        }
-        (total, ready)
-    }
-
-    fn stack_is_active(&self, stack: Entity) -> bool {
-        let mut entity = stack;
-        loop {
-            if let Ok(active) = self.spaces.get(entity) {
-                return active;
-            }
-            match self.child_of.get(entity) {
-                Ok(child_of) => entity = child_of.get(),
-                Err(_) => return true,
-            }
-        }
-    }
 }
 
 #[derive(States, Default, Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -150,20 +106,52 @@ impl From<BootStatusText> for String {
     }
 }
 
-fn update(
-    state: Single<(&mut SplashStatus, &mut PageCounts)>,
-    restore: Single<&WorkspaceRestore>,
-    layout: BootLayout,
-    current_phase: Res<State<BootPhase>>,
-    mut next_phase: ResMut<NextState<BootPhase>>,
+fn update_page_counts(
+    mut pages: Single<&mut PageCounts>,
+    _restore: Single<&WorkspaceRestore>,
+    stacks: Query<(Entity, Option<&Children>), With<Stack>>,
+    ready_pages: Query<(), With<PageReady>>,
+    child_of: Query<&ChildOf>,
+    spaces: Query<Has<vmux_ecs::Active>, With<Space>>,
 ) {
-    let (mut status, mut pages) = state.into_inner();
-    let (total, ready) = layout.page_counts();
+    let mut total = 0;
+    let mut ready = 0;
+    for (stack, children) in &stacks {
+        let mut entity = stack;
+        let active = loop {
+            if let Ok(active) = spaces.get(entity) {
+                break active;
+            }
+            match child_of.get(entity) {
+                Ok(parent) => entity = parent.get(),
+                Err(_) => break true,
+            }
+        };
+        if !active {
+            continue;
+        }
+        if let Some(children) = children.filter(|children| !children.is_empty()) {
+            total += 1;
+            if children.iter().any(|entity| ready_pages.contains(entity)) {
+                ready += 1;
+            }
+        }
+    }
     if pages.total != total || pages.ready != ready {
         pages.total = total;
         pages.ready = ready;
     }
-    let layout_ready = layout.ready();
+}
+
+fn update(
+    state: Single<(&mut SplashStatus, &PageCounts)>,
+    restore: Single<&WorkspaceRestore>,
+    layout: Query<(), (With<LayoutCef>, With<PageReady>)>,
+    current_phase: Res<State<BootPhase>>,
+    mut next_phase: ResMut<NextState<BootPhase>>,
+) {
+    let (mut status, pages) = state.into_inner();
+    let layout_ready = !layout.is_empty();
     let phase = if layout_ready && pages.total > 0 {
         BootPhase::LoadingPages
     } else if layout_ready || restore.complete {
@@ -286,7 +274,7 @@ mod tests {
         fn new() -> Self {
             let mut app = App::new();
             let (job_wake, wake) = TestJobWake::channel(1);
-            app.add_plugins((bevy_state::app::StatesPlugin, TimePlugin, BootStatusPlugin))
+            app.add_plugins((StatesPlugin, TimePlugin, BootStatusPlugin))
                 .insert_resource(job_wake);
             let restore = app.world_mut().spawn(WorkspaceRestore::default()).id();
             let window = app

@@ -1,4 +1,4 @@
-use std::ptr::NonNull;
+use std::ptr::{self, NonNull};
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
@@ -10,6 +10,7 @@ use objc2_app_kit::{
 use objc2_foundation::NSRect;
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use vmux_input::{PointerCapture, PointerSet};
+use vmux_layout::pane::{PaneDrag, ResizeGripMasks};
 
 use super::super::window_interaction::{WindowFrame, WindowTitlebarGesture};
 use super::WindowInputInbox;
@@ -65,7 +66,7 @@ fn effects(
             let view: &objc2_app_kit::NSView =
                 unsafe { &*handle.ns_view.as_ptr().cast::<objc2_app_kit::NSView>() };
             view.window()
-                .is_some_and(|current| std::ptr::eq(&*current, &*window))
+                .is_some_and(|current| ptr::eq(&*current, &*window))
         });
         if !valid {
             continue;
@@ -138,11 +139,11 @@ fn publish(
             Entity,
             &PointerCapture,
             Option<&vmux_browser::WindowPointerRegions>,
-            Option<&vmux_layout::pane::ResizeGripMasks>,
+            Option<&ResizeGripMasks>,
         ),
         With<Window>,
     >,
-    drags: Query<(), With<vmux_layout::pane::PaneDrag>>,
+    drags: Query<(), With<PaneDrag>>,
 ) {
     let mut mailbox = inbox.mailbox_mut();
     mailbox.captured.clear();

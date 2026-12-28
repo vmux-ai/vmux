@@ -4,7 +4,9 @@ use dioxus::prelude::*;
 use vmux_explorer::ui::{ProjectPage, ProjectSection};
 use vmux_project::contract::{ProjectFormUiState, ProjectSessionsViewRequest};
 use vmux_session::StageSummary;
+use vmux_session::manager::StageGroup;
 use vmux_session::state::SessionScopeUiState;
+use vmux_session::ui::SessionCollection;
 use vmux_ui::components::manager::{ManagerView, ManagerViewToggle};
 use vmux_ui::hooks::{send, use_ui_state};
 use vmux_ui::i18n::translate;
@@ -53,7 +55,7 @@ fn ProjectSessionsPanel() -> Element {
 
 #[derive(Clone, Default, PartialEq)]
 struct ProjectSessionList {
-    groups: Vec<vmux_session::manager::StageGroup>,
+    groups: Vec<StageGroup>,
     visible: usize,
     stages: Vec<StageSummary>,
 }
@@ -92,7 +94,7 @@ fn ProjectSessions(projection: ProjectSessionList) -> Element {
                     {translate("sessions-inbox-empty")}
                 }
             } else {
-                vmux_session::ui::SessionCollection {
+                SessionCollection {
                     groups: projection.groups,
                     stages: projection.stages,
                     view: selected_view,
@@ -107,22 +109,22 @@ fn ProjectSessions(projection: ProjectSessionList) -> Element {
 mod tests {
     use std::cell::RefCell;
     use std::future::Future;
+    use std::pin::pin;
     use std::rc::Rc;
     use std::task::{Context, Waker};
 
     use super::*;
     use dioxus::core::{AttributeValue, Mutation};
     use dioxus_html::{EventData, SerializedHtmlEventConverter, SerializedMouseData};
+    use rkyv::rancor::Error as RkyvError;
+    use tokio::runtime::Builder;
     use vmux_api::{BinEvent, UiState, UiStateFrame};
     use vmux_session::SessionSummary;
     use vmux_ui::transport::{BytesListener, HostBinding, PageHost};
 
     #[test]
     fn project_sessions_switch_to_board_on_the_first_click() {
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_time()
-            .build()
-            .unwrap();
+        let runtime = Builder::new_current_thread().enable_time().build().unwrap();
         let _runtime = runtime.enter();
         dioxus_html::set_event_converter(Box::new(SerializedHtmlEventConverter));
         let listeners: Rc<RefCell<Vec<BytesListener>>> = Rc::new(RefCell::new(Vec::new()));
@@ -140,17 +142,14 @@ mod tests {
             send: Box::new(move |id, payload| {
                 if id == ProjectSessionsViewRequest::id() {
                     let request =
-                        rkyv::from_bytes::<ProjectSessionsViewRequest, rkyv::rancor::Error>(
-                            payload,
-                        )
-                        .unwrap();
+                        rkyv::from_bytes::<ProjectSessionsViewRequest, RkyvError>(payload).unwrap();
                     let mut state = emit_state.borrow_mut();
                     state.sessions_view = request.view;
                     let frame = UiStateFrame::<
                         ProjectFormUiState,
                         <ProjectFormUiState as UiState>::Update,
                     >::Snapshot(state.clone());
-                    let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&frame).unwrap();
+                    let bytes = rkyv::to_bytes::<RkyvError>(&frame).unwrap();
                     for listener in emit_listeners.borrow_mut().iter_mut() {
                         listener(&bytes);
                     }
@@ -166,7 +165,7 @@ mod tests {
             terminal: false,
         };
         let projection = ProjectSessionList {
-            groups: vec![vmux_session::manager::StageGroup {
+            groups: vec![StageGroup {
                 stage: stage.clone(),
                 sessions: vec![SessionSummary {
                     id: "test".into(),
@@ -185,7 +184,7 @@ mod tests {
         let first = dom.rebuild_to_vec();
         for _ in 0..4 {
             let mut context = Context::from_waker(Waker::noop());
-            let _ = std::pin::pin!(dom.wait_for_work()).poll(&mut context);
+            let _ = pin!(dom.wait_for_work()).poll(&mut context);
             dom.render_immediate_to_vec();
         }
         let title = translate("sessions-view-board");

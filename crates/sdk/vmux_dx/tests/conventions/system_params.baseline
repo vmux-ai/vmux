@@ -1,5 +1,3 @@
-crates/product/app/vmux_desktop/src/boot_status.rs|BootLayout
-crates/product/app/vmux_desktop/src/capture.rs|CaptureSource
 crates/product/app/vmux_tui/src/input/buffer_picker.rs|TuiBufferPicker
 crates/product/app/vmux_tui/src/input/command_exec.rs|PromptExecContext
 crates/product/app/vmux_tui/src/input/mouse.rs|TuiMouseRouter

@@ -52,7 +52,6 @@ crates/product/feature/vmux_space/src/host/plugin/spawn.rs|2
 crates/product/feature/vmux_start/src/workspace/checkout.rs|1
 crates/product/feature/vmux_terminal/src/host/agent_run/dispatch.rs|1
 crates/product/feature/vmux_terminal/src/host/plugin/attach.rs|1
-crates/product/vmux_app/src/bin/vmux_service.rs|6
 crates/product/vmux_browser/src/host/agent/open.rs|2
 crates/product/vmux_browser/src/platform/macos.rs|1
 crates/product/vmux_browser/src/platform/macos/surface_open.rs|2

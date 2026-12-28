@@ -8,7 +8,8 @@ use vmux_setting::{
     event::{CheckForUpdatesRequest, CurrentUpdateCheckStatus, UpdateCheckStatus},
 };
 use vmux_window::update::{
-    CheckUpdatesRequest, UpdateConfig, UpdatePhase, UpdatePolicy, UpdateSet, UpdateStatus,
+    CheckUpdatesRequest, UpdateConfig, UpdatePhase, UpdatePlugin as WindowUpdatePlugin,
+    UpdatePolicy, UpdateSet, UpdateStatus,
 };
 
 use crate::platform::DesktopEnvConfig;
@@ -65,7 +66,7 @@ impl Plugin for UpdatePlugin {
         if !app.world().contains_resource::<DesktopEnvConfig>() {
             app.insert_resource(DesktopEnvConfig::from(()));
         }
-        app.add_plugins(vmux_window::update::UpdatePlugin::new(self.config.clone()))
+        app.add_plugins(WindowUpdatePlugin::new(self.config.clone()))
             .add_systems(Startup, spawn_update_state)
             .add_systems(
                 Update,

@@ -1,3 +1,4 @@
+use std::env::{self, consts};
 use std::time::Duration;
 
 use bevy_app::prelude::*;
@@ -62,7 +63,7 @@ impl From<()> for AfterPanicHook {
 
 impl From<()> for DesktopEnvConfig {
     fn from((): ()) -> Self {
-        Self::from(ProcessDesktopEnv(std::env::vars().collect()))
+        Self::from(ProcessDesktopEnv(env::vars().collect()))
     }
 }
 
@@ -134,11 +135,11 @@ fn configure(
         let _ = SetCurrentProcessExplicitAppUserModelID(wide.as_ptr());
     }
     let query = CefLayoutQuery {
-        exe_path: std::env::current_exe().ok(),
+        exe_path: env::current_exe().ok(),
         cef_path_env: env.cef_path.clone(),
         local_app_data: env.local_app_data.clone(),
         home: env.home_dir.clone(),
-        arch: std::env::consts::ARCH.to_string(),
+        arch: consts::ARCH.to_string(),
         ..Default::default()
     };
     let layout = query.resolve_windows(|path| path.is_file());

@@ -11,7 +11,7 @@ mod core_tests {
     #[cfg(feature = "layout-runtime")]
     use bevy_ecs::prelude::{ChildOf, Name};
     #[cfg(any(all(feature = "acp", feature = "tool"), feature = "desktop"))]
-    use bevy_ecs::schedule::ScheduleLabel;
+    use bevy_ecs::schedule::{ScheduleLabel, Schedules};
     #[cfg(feature = "layout-runtime")]
     use vmux_layout::{Pane, SelectRequest};
 
@@ -93,10 +93,7 @@ mod core_tests {
         assert!(app.is_plugin_added::<vmux_acp::AcpPlugin>());
         assert!(app.is_plugin_added::<vmux_mcp::McpPlugin>());
         assert!(app.is_plugin_added::<vmux_mcp::McpRegistryPlugin>());
-        let mut schedules = app
-            .world_mut()
-            .remove_resource::<bevy_ecs::schedule::Schedules>()
-            .unwrap();
+        let mut schedules = app.world_mut().remove_resource::<Schedules>().unwrap();
         for label in [
             bevy_app::PreStartup.intern(),
             bevy_app::Startup.intern(),
@@ -128,10 +125,7 @@ mod core_tests {
                 .disable::<vmux_browser::BrowserPlugin>()
                 .set(vmux_extension::ExtensionPlugin { host: false }),
         ));
-        let mut schedules = app
-            .world_mut()
-            .remove_resource::<bevy_ecs::schedule::Schedules>()
-            .unwrap();
+        let mut schedules = app.world_mut().remove_resource::<Schedules>().unwrap();
         for label in [
             bevy_app::PreStartup.intern(),
             bevy_app::Startup.intern(),
@@ -158,13 +152,14 @@ mod composition_tests {
     use super::super::*;
     use bevy_ecs::prelude::{Name, With};
     use std::time::{Duration, Instant};
+    use std::{fs, thread};
 
     #[test]
     fn shared_jobs_compose_with_account_local_and_restore_profiles() {
         let data = tempfile::tempdir().unwrap();
         let directory = data.path().join("profiles/personal");
-        std::fs::create_dir_all(&directory).unwrap();
-        std::fs::write(directory.join("display_name"), "Restored profile").unwrap();
+        fs::create_dir_all(&directory).unwrap();
+        fs::write(directory.join("display_name"), "Restored profile").unwrap();
         let mut app = App::new();
         app.add_plugins((
             VmuxEcsPlugin,
@@ -188,7 +183,7 @@ mod composition_tests {
                 panic!("account load failed: {:?}", error.0);
             }
             assert!(Instant::now() < deadline, "account load timed out");
-            std::thread::sleep(Duration::from_millis(2));
+            thread::sleep(Duration::from_millis(2));
         }
         let world = app.world_mut();
         let (id, name) = world
@@ -205,15 +200,16 @@ mod profile_tests {
     use super::super::*;
     use bevy_app::Update;
     use bevy_ecs::prelude::*;
+    use std::path::PathBuf;
+    use tokio::runtime::Runtime;
     use vmux_ecs::{
-        ActivateRequest, LastActivatedAt, Operation, OperationBundle, OperationCompleted,
-        OperationState,
+        ActivateRequest, LastActivatedAt, OperationBundle, OperationCompleted, OperationState,
     };
     use vmux_feature::manifest::FeatureManifest;
 
     #[test]
     fn headless_profiles_preserve_core_lifecycles_and_select_their_cli_catalog() {
-        let runtime = tokio::runtime::Runtime::new().unwrap();
+        let runtime = Runtime::new().unwrap();
         let _entered = runtime.enter();
         let profiles = [
             false,
@@ -235,7 +231,7 @@ mod profile_tests {
                     .write_message(vmux_session::CreateRequest::new(
                         "Background task",
                         "Renderer-free mutation",
-                        std::path::PathBuf::from("/tmp/headless-session"),
+                        PathBuf::from("/tmp/headless-session"),
                         None,
                     ));
                 app.world_mut().run_schedule(Update);
@@ -347,7 +343,10 @@ mod account_tests {
     use bevy_app::Update;
     use bevy_ecs::prelude::*;
     use std::collections::BTreeMap;
+    use std::thread;
     use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+    use vmux_flag::flag::{Configuration, Context, Source};
+    use vmux_flag::http::Endpoint;
     use vmux_flag::snapshot::Document;
 
     #[test]
@@ -396,10 +395,7 @@ mod account_tests {
             app.update();
             let world = app.world_mut();
             let ready = world
-                .query_filtered::<Entity, (
-                    With<vmux_flag::InstallationScope>,
-                    With<vmux_flag::flag::Context>,
-                )>()
+                .query_filtered::<Entity, (With<vmux_flag::InstallationScope>, With<Context>)>()
                 .iter(world)
                 .next()
                 .is_some();
@@ -407,7 +403,7 @@ mod account_tests {
                 break;
             }
             assert!(Instant::now() < deadline, "installation identity timed out");
-            std::thread::sleep(Duration::from_millis(2));
+            thread::sleep(Duration::from_millis(2));
         }
         let world = app.world_mut();
         let release = world
@@ -416,9 +412,7 @@ mod account_tests {
             .unwrap()
             .parent();
         let environment = world.get::<Name>(release).unwrap().as_str().to_string();
-        app.world_mut()
-            .entity_mut(release)
-            .remove::<vmux_flag::http::Endpoint>();
+        app.world_mut().entity_mut(release).remove::<Endpoint>();
         let other = app
             .world_mut()
             .spawn(vmux_flag::ProviderBundle::new("administration-only"))
@@ -450,10 +444,10 @@ mod account_tests {
                         valid_until: now + 600,
                         flags: BTreeMap::from([(
                             "account.cloud".into(),
-                            vmux_flag::flag::Configuration::boolean(decision),
+                            Configuration::boolean(decision),
                         )]),
                     },
-                    source: vmux_flag::flag::Source::Cloud,
+                    source: Source::Cloud,
                 });
             }
             app.world_mut().run_schedule(Update);

@@ -1,3 +1,5 @@
+use std::time::{Duration, Instant};
+
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_window::WindowCloseRequested;
@@ -43,7 +45,7 @@ impl Plugin for OsMenuPlugin {
             Update,
             (
                 remember_selection,
-                dispatch_command_selection,
+                forward_command_selection,
                 hide_windows_from_selection,
             )
                 .in_set(MenuSet::Dispatch),
@@ -57,10 +59,10 @@ impl Plugin for OsMenuPlugin {
 #[derive(Component)]
 struct OsMenuState {
     locale: Locale,
-    last_menu_command_at: Option<std::time::Instant>,
-    last_stack_close_at: Option<std::time::Instant>,
-    last_tab_close_at: Option<std::time::Instant>,
-    last_hosted_page_open_at: Option<std::time::Instant>,
+    last_menu_command_at: Option<Instant>,
+    last_stack_close_at: Option<Instant>,
+    last_tab_close_at: Option<Instant>,
+    last_hosted_page_open_at: Option<Instant>,
     close_item_enabled: bool,
 }
 
@@ -78,9 +80,8 @@ impl Default for OsMenuState {
 }
 
 impl OsMenuState {
-    const WINDOW_CLOSE_SUPPRESSION: std::time::Duration = std::time::Duration::from_millis(300);
-    const HOSTED_PAGE_OPEN_SUPPRESSION: std::time::Duration =
-        std::time::Duration::from_millis(1500);
+    const WINDOW_CLOSE_SUPPRESSION: Duration = Duration::from_millis(300);
+    const HOSTED_PAGE_OPEN_SUPPRESSION: Duration = Duration::from_millis(1500);
 }
 
 #[derive(Component)]
@@ -125,11 +126,11 @@ fn remember_selection(
     mut state: Single<&mut OsMenuState>,
 ) {
     if selections.read().next().is_some() {
-        state.last_menu_command_at = Some(std::time::Instant::now());
+        state.last_menu_command_at = Some(Instant::now());
     }
 }
 
-fn dispatch_command_selection(
+fn forward_command_selection(
     mut selections: MessageReader<Selection>,
     command_entries: Query<&CommandMenuEntry>,
     definitions: Query<&CommandDefinition>,

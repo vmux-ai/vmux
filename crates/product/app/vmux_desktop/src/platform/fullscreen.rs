@@ -5,6 +5,8 @@ use bevy_ecs::prelude::*;
 use bevy_window::{MonitorSelection, PrimaryWindow, Window, WindowMode};
 #[cfg(not(all(target_os = "macos", feature = "native-glass")))]
 use vmux_ecs::{WindowFullscreen, WindowFullscreenSet};
+#[cfg(not(all(target_os = "macos", feature = "native-glass")))]
+use vmux_layout::window::ToggleFullscreenRequest;
 
 #[cfg(not(all(target_os = "macos", feature = "native-glass")))]
 use crate::window::{ExitFullscreenRequest, PendingFullscreenRestore, WindowRestoreComplete};
@@ -16,7 +18,7 @@ impl Plugin for WindowFullscreenPlatformPlugin {
         #[cfg(all(target_os = "macos", feature = "native-glass"))]
         let _ = app;
         #[cfg(not(all(target_os = "macos", feature = "native-glass")))]
-        app.add_message::<vmux_layout::window::ToggleFullscreenRequest>()
+        app.add_message::<ToggleFullscreenRequest>()
             .add_message::<vmux_input::ExitFullscreenShortcut>()
             .add_systems(
                 Update,
@@ -29,10 +31,7 @@ impl Plugin for WindowFullscreenPlatformPlugin {
 }
 
 #[cfg(not(all(target_os = "macos", feature = "native-glass")))]
-fn toggle(
-    mut toggles: MessageReader<vmux_layout::window::ToggleFullscreenRequest>,
-    mut windows: Query<&mut Window>,
-) {
+fn toggle(mut toggles: MessageReader<ToggleFullscreenRequest>, mut windows: Query<&mut Window>) {
     if toggles.read().count().is_multiple_of(2) {
         return;
     }
