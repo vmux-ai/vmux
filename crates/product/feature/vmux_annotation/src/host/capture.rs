@@ -9,8 +9,8 @@ use bevy_ecs::prelude::{
 use bevy_window::{PrimaryWindow, Window};
 use image::{DynamicImage, ImageFormat, Rgba, RgbaImage};
 use vmux_api::annotation::{AnnotationAnchor, VisualRegion};
-use vmux_capture::screenshots::{CaptureScreenshotRequest, CaptureScreenshotResponse};
-use vmux_capture::{CaptureSize, CaptureTarget, CropRect};
+use vmux_capture::screenshots::{ScreenshotRequest, ScreenshotResponse};
+use vmux_capture::{CropRect, Size, Target};
 
 use super::AnnotationSet;
 use super::store::{AnnotationRecord, AnnotationState};
@@ -58,8 +58,8 @@ pub(super) struct CapturePlugin;
 impl Plugin for CapturePlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<AnnotationCaptureRequest>()
-            .add_message::<CaptureScreenshotRequest>()
-            .add_message::<CaptureScreenshotResponse>()
+            .add_message::<ScreenshotRequest>()
+            .add_message::<ScreenshotResponse>()
             .init_resource::<CaptureSequence>()
             .add_systems(Update, (enqueue, apply).chain().in_set(AnnotationSet::Sync));
         let world = app.world_mut();
@@ -99,7 +99,7 @@ struct CaptureSequence(u64);
 struct RegionCrop<'a>(&'a VisualRegion);
 
 impl RegionCrop<'_> {
-    fn pane_rect(image: CaptureSize, inset: AnnotationViewportInset, scale: f32) -> CropRect {
+    fn pane_rect(image: Size, inset: AnnotationViewportInset, scale: f32) -> CropRect {
         let img_w = image.width as f32;
         let img_h = image.height as f32;
         let scale = scale.max(1.0);
@@ -112,7 +112,7 @@ impl RegionCrop<'_> {
         CropRect::clamp(ox, oy, w, h, image)
     }
 
-    fn local_crop(self, pane: CaptureSize) -> CropRect {
+    fn local_crop(self, pane: Size) -> CropRect {
         let w = pane.width as f32;
         let h = pane.height as f32;
         if self.0.width_bp == 0 && self.0.height_bp == 0 {
@@ -151,7 +151,7 @@ impl ContextMarkerPainter<'_> {
         if pw == 0 || ph == 0 {
             return None;
         }
-        let crop_rect = RegionCrop(self.region).local_crop(CaptureSize::new(pw, ph));
+        let crop_rect = RegionCrop(self.region).local_crop(Size::from((pw, ph)));
         let tight =
             image::imageops::crop_imm(&decoded, crop_rect.x, crop_rect.y, crop_rect.w, crop_rect.h)
                 .to_image();
@@ -170,7 +170,7 @@ impl ContextMarkerPainter<'_> {
         let crop_path = output_dir.join(format!("{safe_id}-crop.png"));
         let context_path = output_dir.join(format!("{safe_id}-context.png"));
         for (img, path) in [(&tight, &crop_path), (&annotated, &context_path)] {
-            let size = CaptureSize::new(img.width(), img.height()).downscaled(MAX_CONTEXT_EDGE);
+            let size = Size::from((Size::from((img.width(), img.height())), MAX_CONTEXT_EDGE));
             let dynimg = DynamicImage::ImageRgba8(img.clone());
             let scaled = if (size.width, size.height) == (img.width(), img.height()) {
                 dynimg
@@ -294,7 +294,7 @@ fn enqueue(
     fallback_insets: Query<&AnnotationViewportInset, Without<Window>>,
     state: Single<&AnnotationState>,
     mut sequence: ResMut<CaptureSequence>,
-    mut screenshots: MessageWriter<CaptureScreenshotRequest>,
+    mut screenshots: MessageWriter<ScreenshotRequest>,
     mut commands: Commands,
 ) {
     if !vmux_profile::Product::screen() {
@@ -312,7 +312,7 @@ fn enqueue(
     };
     let width = window.physical_width().max(1);
     let height = window.physical_height().max(1);
-    let size = CaptureSize::new(width, height);
+    let size = Size::from((width, height));
     let scale_f32 = window.scale_factor().max(1.0);
     let scale = f64::from(scale_f32);
     let viewport_inset = window_inset
@@ -330,9 +330,9 @@ fn enqueue(
         let mut request_id = [0u8; 16];
         request_id[..8].copy_from_slice(&sequence.0.to_be_bytes());
         request_id[8..].copy_from_slice(b"vmux-ann");
-        screenshots.write(CaptureScreenshotRequest {
+        screenshots.write(ScreenshotRequest {
             request_id,
-            target: CaptureTarget {
+            target: Target {
                 window: window_entity,
                 size,
                 scale,
@@ -351,7 +351,7 @@ fn enqueue(
 }
 
 fn apply(
-    mut responses: PopulatedMessageReader<CaptureScreenshotResponse>,
+    mut responses: PopulatedMessageReader<ScreenshotResponse>,
     pending: Populated<(Entity, &PendingCapture)>,
     mut records: Query<&mut AnnotationRecord>,
     mut state: Single<&mut AnnotationState>,
@@ -411,7 +411,7 @@ mod tests {
 
     #[test]
     fn region_crop_expands_pins_and_clamps_boxes() {
-        let image = CaptureSize::new(1000, 800);
+        let image = Size::from((1000, 800));
         let pin = VisualRegion {
             x_bp: 5000,
             y_bp: 5000,
@@ -484,7 +484,7 @@ mod tests {
             let mut q = app.world_mut().query::<&PendingCapture>();
             q.single(app.world()).unwrap().request_id
         };
-        app.world_mut().write_message(CaptureScreenshotResponse {
+        app.world_mut().write_message(ScreenshotResponse {
             request_id: pending_id,
             result: Ok(CapturedScreenshot {
                 path: dir.path().join("crops/shot-1.png"),

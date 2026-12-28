@@ -5,9 +5,9 @@ use vmux_api::inspect::{TraceBoundary, TraceQuery, WorldInspectQuery};
 use vmux_api::protocol::{AgentPayload, AgentQueryResult, AgentRequest, ClientMessage};
 use vmux_ecs::ToolCallSet;
 use vmux_inspect::{
-    InspectDiffPrepareRequest, InspectEntityRequest, InspectGraphRequest, InspectResourceRequest,
-    InspectRuntimesRequest, InspectSnapshotCaptureRequest, InspectSnapshotsListRequest,
-    InspectTraceControlRequest, InspectTraceQueryRequest, InspectWorldRequest,
+    DiffPrepareRequest, EntityRequest, GraphRequest, ResourceRequest, RuntimesRequest,
+    SnapshotCaptureRequest, SnapshotsListRequest, TraceControlRequest, TraceQueryRequest,
+    WorldRequest,
 };
 use vmux_tool::{AddedTool, QueryCall, QueryMessage, ToolInputPlugin, ToolQueryPlugin};
 use vmux_transport::ServiceRequest;
@@ -271,7 +271,7 @@ fn route_runtimes_query(
     mut requests: PopulatedMessageReader<QueryMessage<AgentInspectRuntimes>>,
     mut seq: ResMut<InspectCorrelationSeq>,
     mut commands: Commands,
-    mut runtimes: MessageWriter<InspectRuntimesRequest>,
+    mut runtimes: MessageWriter<RuntimesRequest>,
 ) {
     for request in requests.read() {
         seq.0 = seq.0.wrapping_add(1);
@@ -280,7 +280,7 @@ fn route_runtimes_query(
             correlation_id,
             request_id: request.request_id,
         });
-        runtimes.write(InspectRuntimesRequest { correlation_id });
+        runtimes.write(RuntimesRequest { correlation_id });
     }
 }
 
@@ -288,7 +288,7 @@ fn route_graph_query(
     mut requests: PopulatedMessageReader<QueryMessage<AgentInspectGraph>>,
     mut seq: ResMut<InspectCorrelationSeq>,
     mut commands: Commands,
-    mut graphs: MessageWriter<InspectGraphRequest>,
+    mut graphs: MessageWriter<GraphRequest>,
 ) {
     for request in requests.read() {
         seq.0 = seq.0.wrapping_add(1);
@@ -297,7 +297,7 @@ fn route_graph_query(
             correlation_id,
             request_id: request.request_id,
         });
-        graphs.write(InspectGraphRequest { correlation_id });
+        graphs.write(GraphRequest { correlation_id });
     }
 }
 
@@ -305,7 +305,7 @@ fn route_world_query(
     mut requests: PopulatedMessageReader<QueryMessage<AgentInspectWorld>>,
     mut seq: ResMut<InspectCorrelationSeq>,
     mut commands: Commands,
-    mut worlds: MessageWriter<InspectWorldRequest>,
+    mut worlds: MessageWriter<WorldRequest>,
 ) {
     for request in requests.read() {
         seq.0 = seq.0.wrapping_add(1);
@@ -314,7 +314,7 @@ fn route_world_query(
             correlation_id,
             request_id: request.request_id,
         });
-        worlds.write(InspectWorldRequest {
+        worlds.write(WorldRequest {
             correlation_id,
             query: WorldInspectQuery {
                 search: request.payload.search.clone(),
@@ -331,8 +331,8 @@ fn route_entity_query(
     mut requests: PopulatedMessageReader<QueryMessage<AgentInspectEntity>>,
     mut seq: ResMut<InspectCorrelationSeq>,
     mut commands: Commands,
-    mut entities: MessageWriter<InspectEntityRequest>,
-    mut resources: MessageWriter<InspectResourceRequest>,
+    mut entities: MessageWriter<EntityRequest>,
+    mut resources: MessageWriter<ResourceRequest>,
     mut service_requests: MessageWriter<ServiceRequest>,
 ) {
     for request in requests.read() {
@@ -343,7 +343,7 @@ fn route_entity_query(
                 correlation_id,
                 request_id: request.request_id,
             });
-            entities.write(InspectEntityRequest {
+            entities.write(EntityRequest {
                 correlation_id,
                 entity,
             });
@@ -354,7 +354,7 @@ fn route_entity_query(
                 correlation_id,
                 request_id: request.request_id,
             });
-            resources.write(InspectResourceRequest {
+            resources.write(ResourceRequest {
                 correlation_id,
                 name: name.clone(),
             });
@@ -373,8 +373,8 @@ fn route_snapshot_query(
     mut requests: PopulatedMessageReader<QueryMessage<AgentInspectSnapshot>>,
     mut seq: ResMut<InspectCorrelationSeq>,
     mut commands: Commands,
-    mut captures: MessageWriter<InspectSnapshotCaptureRequest>,
-    mut lists: MessageWriter<InspectSnapshotsListRequest>,
+    mut captures: MessageWriter<SnapshotCaptureRequest>,
+    mut lists: MessageWriter<SnapshotsListRequest>,
 ) {
     for request in requests.read() {
         seq.0 = seq.0.wrapping_add(1);
@@ -384,12 +384,12 @@ fn route_snapshot_query(
             request_id: request.request_id,
         });
         if request.payload.capture {
-            captures.write(InspectSnapshotCaptureRequest {
+            captures.write(SnapshotCaptureRequest {
                 correlation_id,
                 label: request.payload.label.clone(),
             });
         } else {
-            lists.write(InspectSnapshotsListRequest { correlation_id });
+            lists.write(SnapshotsListRequest { correlation_id });
         }
     }
 }
@@ -398,7 +398,7 @@ fn route_diff_query(
     mut requests: PopulatedMessageReader<QueryMessage<AgentInspectDiff>>,
     mut seq: ResMut<InspectCorrelationSeq>,
     mut commands: Commands,
-    mut diffs: MessageWriter<InspectDiffPrepareRequest>,
+    mut diffs: MessageWriter<DiffPrepareRequest>,
 ) {
     for request in requests.read() {
         seq.0 = seq.0.wrapping_add(1);
@@ -407,7 +407,7 @@ fn route_diff_query(
             correlation_id,
             request_id: request.request_id,
         });
-        diffs.write(InspectDiffPrepareRequest {
+        diffs.write(DiffPrepareRequest {
             correlation_id,
             before_id: request.payload.before.clone(),
             live: request.payload.after.is_none(),
@@ -420,13 +420,13 @@ fn route_trace_query(
     mut requests: PopulatedMessageReader<QueryMessage<AgentInspectTrace>>,
     mut seq: ResMut<InspectCorrelationSeq>,
     mut commands: Commands,
-    mut trace_controls: MessageWriter<InspectTraceControlRequest>,
-    mut trace_queries: MessageWriter<InspectTraceQueryRequest>,
+    mut trace_controls: MessageWriter<TraceControlRequest>,
+    mut trace_queries: MessageWriter<TraceQueryRequest>,
 ) {
     for request in requests.read() {
         let args = &request.payload;
         if args.recording.is_some() || args.clear {
-            trace_controls.write(InspectTraceControlRequest {
+            trace_controls.write(TraceControlRequest {
                 correlation_id: 0,
                 recording: args.recording,
                 clear: args.clear,
@@ -449,7 +449,7 @@ fn route_trace_query(
             correlation_id,
             request_id: request.request_id,
         });
-        trace_queries.write(InspectTraceQueryRequest {
+        trace_queries.write(TraceQueryRequest {
             correlation_id,
             query: TraceQuery {
                 boundary,

@@ -45,8 +45,7 @@ use crate::recording::ports::CapturePorts;
 use crate::recording::ports::TestOpenBackend;
 #[cfg(feature = "screenshots")]
 use crate::screenshots::{
-    CaptureScreenshotRequest, CaptureScreenshotResponse, CapturedScreenshot, ScreenshotBridge,
-    ScreenshotStage,
+    CapturedScreenshot, ScreenshotBridge, ScreenshotRequest, ScreenshotResponse, ScreenshotStage,
 };
 #[cfg(feature = "screenshots")]
 use crate::{CropRect, WakeFn};
@@ -101,7 +100,7 @@ impl Plugin for PlatformCapturePlugin {
 #[cfg(feature = "screenshots")]
 fn start_screenshots(
     _non_send: NonSendMarker,
-    mut reader: MessageReader<CaptureScreenshotRequest>,
+    mut reader: MessageReader<ScreenshotRequest>,
     bridge: Query<&ScreenshotBridge>,
     job_wake: Option<Res<JobWake>>,
     time_wake: Option<Res<TimeWake>>,
@@ -122,10 +121,7 @@ fn start_screenshots(
             let _ = ScreenshotDelivered::from((
                 &tx,
                 &wake,
-                CaptureScreenshotResponse::from((
-                    request_id,
-                    "screenshot requires macOS 14 or later",
-                )),
+                ScreenshotResponse::from((request_id, "screenshot requires macOS 14 or later")),
             ));
             continue;
         }
@@ -134,7 +130,7 @@ fn start_screenshots(
             let _ = ScreenshotDelivered::from((
                 &tx,
                 &wake,
-                CaptureScreenshotResponse::from((request_id, PERMISSION_MSG)),
+                ScreenshotResponse::from((request_id, PERMISSION_MSG)),
             ));
             continue;
         }
@@ -142,7 +138,7 @@ fn start_screenshots(
             let _ = ScreenshotDelivered::from((
                 &tx,
                 &wake,
-                CaptureScreenshotResponse::from((request_id, "cannot resolve native window")),
+                ScreenshotResponse::from((request_id, "cannot resolve native window")),
             ));
             continue;
         };
@@ -161,7 +157,7 @@ fn start_screenshots(
                     let _ = ScreenshotDelivered::from((
                         &capture.tx,
                         &capture.wake,
-                        CaptureScreenshotResponse::from((
+                        ScreenshotResponse::from((
                             capture.request_id,
                             "SCShareableContent unavailable",
                         )),
@@ -177,10 +173,7 @@ fn start_screenshots(
                     let _ = ScreenshotDelivered::from((
                         &capture.tx,
                         &capture.wake,
-                        CaptureScreenshotResponse::from((
-                            capture.request_id,
-                            "vmux window not shareable",
-                        )),
+                        ScreenshotResponse::from((capture.request_id, "vmux window not shareable")),
                     ));
                     return;
                 };
@@ -310,21 +303,21 @@ struct ScreenshotCapture {
     crop: Option<CropRect>,
     request_id: [u8; 16],
     base_dir: PathBuf,
-    tx: ChannelSender<CaptureScreenshotResponse>,
+    tx: ChannelSender<ScreenshotResponse>,
     wake: Option<WakeFn>,
 }
 
 #[cfg(feature = "screenshots")]
 impl ScreenshotCapture {
-    fn save(&self, mut rgba: image::RgbaImage) -> CaptureScreenshotResponse {
+    fn save(&self, mut rgba: image::RgbaImage) -> ScreenshotResponse {
         if let Some(c) = self.crop {
             rgba = image::imageops::crop_imm(&rgba, c.x, c.y, c.w, c.h).to_image();
         }
         if rgba.width() == 0 || rgba.height() == 0 {
-            return CaptureScreenshotResponse::from((self.request_id, "crop region is empty"));
+            return ScreenshotResponse::from((self.request_id, "crop region is empty"));
         }
         if let Err(e) = std::fs::create_dir_all(&self.base_dir) {
-            return CaptureScreenshotResponse::from((
+            return ScreenshotResponse::from((
                 self.request_id,
                 format!("cannot create {}: {e}", self.base_dir.display()),
             ));
@@ -338,13 +331,13 @@ impl ScreenshotCapture {
             CompactMillisStamp(CivilDateTime::from(Local(WallClock)))
         ));
         if let Err(e) = rgba.save(&path) {
-            return CaptureScreenshotResponse::from((
+            return ScreenshotResponse::from((
                 self.request_id,
                 format!("cannot save screenshot: {e}"),
             ));
         }
         match DownscaledPng::try_from((&rgba, MAX_INLINE_EDGE)) {
-            Ok(encoded) => CaptureScreenshotResponse {
+            Ok(encoded) => ScreenshotResponse {
                 request_id: self.request_id,
                 result: Ok(CapturedScreenshot {
                     path,
@@ -353,7 +346,7 @@ impl ScreenshotCapture {
                     height: encoded.height,
                 }),
             },
-            Err(e) => CaptureScreenshotResponse::from((self.request_id, e)),
+            Err(e) => ScreenshotResponse::from((self.request_id, e)),
         }
     }
 
@@ -372,14 +365,14 @@ impl ScreenshotCapture {
                 let _ = ScreenshotDelivered::from((
                     &self.tx,
                     &self.wake,
-                    CaptureScreenshotResponse::from((self.request_id, "capture returned no image")),
+                    ScreenshotResponse::from((self.request_id, "capture returned no image")),
                 ));
                 return;
             }
             let image_ref = unsafe { &*image };
             let response = match image::RgbaImage::try_from(CapturedCgImage(image_ref)) {
                 Ok(rgba) => self.save(rgba),
-                Err(e) => CaptureScreenshotResponse::from((self.request_id, e)),
+                Err(e) => ScreenshotResponse::from((self.request_id, e)),
             };
             let _ = ScreenshotDelivered::from((&self.tx, &self.wake, response));
         });

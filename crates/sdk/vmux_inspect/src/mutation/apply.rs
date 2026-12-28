@@ -8,13 +8,13 @@ use vmux_api::inspect::MutationRecord;
 
 use crate::detail::TypeName;
 use crate::mutate_value::{
-    AppliedFieldMutation, FieldPathTarget, InspectMutateComponentRequest, RecordMutationCommand,
+    AppliedFieldMutation, FieldPathTarget, MutateComponentRequest, RecordMutationCommand,
 };
 use crate::redaction::{RedactedType, RedactionConfig};
 use crate::reflect::ReflectedJson;
 
 pub(super) struct ApplyReflectedMutation {
-    pub(super) req: InspectMutateComponentRequest,
+    pub(super) req: MutateComponentRequest,
     pub(super) snapshot_id: String,
 }
 

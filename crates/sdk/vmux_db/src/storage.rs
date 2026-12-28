@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use crate::model::DbLocation;
+use crate::model::Location;
 
 pub(crate) use backup::SqliteBackup;
 pub(crate) use connection::{DbMemoryAnchor, SqliteConnection};
@@ -22,11 +22,11 @@ pub(crate) enum SqliteTarget {
     Memory(String),
 }
 
-impl From<&DbLocation> for SqliteTarget {
-    fn from(location: &DbLocation) -> Self {
+impl From<&Location> for SqliteTarget {
+    fn from(location: &Location) -> Self {
         match location {
-            DbLocation::File(path) => Self::File(path.clone()),
-            DbLocation::Memory(name) => Self::Memory(name.clone()),
+            Location::File(path) => Self::File(path.clone()),
+            Location::Memory(name) => Self::Memory(name.clone()),
         }
     }
 }

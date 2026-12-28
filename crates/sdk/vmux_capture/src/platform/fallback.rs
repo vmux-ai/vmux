@@ -19,7 +19,7 @@ use crate::recording::lifecycle::{OpenStage, OpenSubmissionOutcome, PendingOpen}
 use crate::recording::ports::TestOpenBackend;
 #[cfg(feature = "screenshots")]
 use crate::screenshots::{
-    CaptureScreenshotRequest, CaptureScreenshotResponse, ScreenshotBridge, ScreenshotStage,
+    ScreenshotBridge, ScreenshotRequest, ScreenshotResponse, ScreenshotStage,
 };
 
 #[derive(Default)]
@@ -68,7 +68,7 @@ impl RecordingHandle {
 #[cfg(feature = "screenshots")]
 fn start_screenshots(
     _non_send: NonSendMarker,
-    mut reader: MessageReader<CaptureScreenshotRequest>,
+    mut reader: MessageReader<ScreenshotRequest>,
     bridge: Query<&ScreenshotBridge>,
     job_wake: Option<Res<JobWake>>,
     time_wake: Option<Res<TimeWake>>,
@@ -91,10 +91,7 @@ fn start_screenshots(
         let _ = ScreenshotDelivered::from((
             &bridge.tx,
             &wake,
-            CaptureScreenshotResponse::from((
-                req.request_id,
-                "screenshots are only supported on macOS",
-            )),
+            ScreenshotResponse::from((req.request_id, "screenshots are only supported on macOS")),
         ));
     }
 }

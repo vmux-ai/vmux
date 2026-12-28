@@ -13,7 +13,7 @@ use vmux_ecs::{
     PageMetadata, UiEvent, UiIpcSet, UiState, UiStateEmitSet, UiStatePlugin, UiStateWrite,
     UnixMillis,
 };
-use vmux_inspect::{InspectProbeSet, InspectProjection, InspectSubscription, InspectWatchers};
+use vmux_inspect::{InspectProbeSet, Projection, Subscription, Watchers};
 
 use super::service_bridge::{ServiceProbeState, ServiceRuntime};
 use super::socket_bridge::{RuntimeTarget, SocketDiscoveryConfig};
@@ -53,7 +53,7 @@ impl Plugin for SessionPlugin {
 }
 
 #[derive(Component, Default)]
-#[require(UiState<InspectorUiState>, InspectSubscription, InspectProjection)]
+#[require(UiState<InspectorUiState>, Subscription, Projection)]
 pub(crate) struct InspectorSession {
     pub(crate) active_runtime: String,
     pub(crate) runtime_generation: u64,
@@ -135,7 +135,7 @@ impl InspectorSessions<'_, '_> {
 
 fn on_add(
     event: On<Add<InspectorSession>>,
-    mut watchers: Query<&mut InspectWatchers>,
+    mut watchers: Query<&mut Watchers>,
     mut sessions: Query<(&mut InspectorSession, Option<&PageMetadata>)>,
 ) {
     if let Ok(mut watchers) = watchers.single_mut() {
@@ -149,7 +149,7 @@ fn on_add(
     }
 }
 
-fn on_remove(_event: On<Remove<InspectorSession>>, mut watchers: Query<&mut InspectWatchers>) {
+fn on_remove(_event: On<Remove<InspectorSession>>, mut watchers: Query<&mut Watchers>) {
     if let Ok(mut watchers) = watchers.single_mut() {
         watchers.count = watchers.count.saturating_sub(1);
     }
@@ -362,7 +362,7 @@ fn sync_url(
 fn sync_subscriptions(
     targets: Query<&RuntimeTarget>,
     local: Query<&vmux_inspect::RuntimeIdentity>,
-    mut query: Populated<(&InspectorSession, &mut InspectSubscription)>,
+    mut query: Populated<(&InspectorSession, &mut Subscription)>,
 ) {
     for (session, mut sub) in &mut query {
         let is_external = !session.active_runtime.is_empty()
@@ -399,7 +399,7 @@ fn publish_projections(
     mut sessions: Populated<(
         Entity,
         &mut InspectorSession,
-        &InspectProjection,
+        &Projection,
         Option<&PageMetadata>,
     )>,
     mut commands: Commands,

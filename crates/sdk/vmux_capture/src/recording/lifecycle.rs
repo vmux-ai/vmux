@@ -11,12 +11,11 @@ use vmux_ecs::{EntityTarget, JobWake};
 
 use super::ports::{CapturePorts, OpenRequest};
 use super::{
-    CaptureRecordingCancelRequest, CaptureRecordingFinishRequest, CaptureRecordingPauseRequest,
-    CaptureRecordingResumeRequest, CaptureRecordingStartRequest, CaptureRecordingStartResponse,
-    CaptureRecordingStopRequest, CaptureRecordingStopResponse, CapturedRecording,
-    RECORDING_MAX_EDGE, RecordingStatus,
+    CapturedRecording, RECORDING_MAX_EDGE, RecordingCancelRequest, RecordingFinishRequest,
+    RecordingPauseRequest, RecordingResumeRequest, RecordingStartRequest, RecordingStartResponse,
+    RecordingStatus, RecordingStopRequest, RecordingStopResponse,
 };
-use crate::{CaptureSize, CaptureTarget, CropRect};
+use crate::{CropRect, Size, Target};
 use capture::RecordingCapturePlugin;
 use delivery::RecordingDeliveryPlugin;
 
@@ -72,14 +71,14 @@ impl Plugin for RecordingPlugin {
         ))
         .add_observer(on_timeout)
         .add_message::<AppExit>()
-        .add_message::<CaptureRecordingStartRequest>()
-        .add_message::<CaptureRecordingStartResponse>()
-        .add_message::<CaptureRecordingStopRequest>()
-        .add_message::<CaptureRecordingStopResponse>()
-        .add_message::<CaptureRecordingPauseRequest>()
-        .add_message::<CaptureRecordingResumeRequest>()
-        .add_message::<CaptureRecordingFinishRequest>()
-        .add_message::<CaptureRecordingCancelRequest>()
+        .add_message::<RecordingStartRequest>()
+        .add_message::<RecordingStartResponse>()
+        .add_message::<RecordingStopRequest>()
+        .add_message::<RecordingStopResponse>()
+        .add_message::<RecordingPauseRequest>()
+        .add_message::<RecordingResumeRequest>()
+        .add_message::<RecordingFinishRequest>()
+        .add_message::<RecordingCancelRequest>()
         .add_systems(Startup, spawn)
         .configure_sets(
             Update,
@@ -104,7 +103,7 @@ struct CurrentAttempt(Option<EntityTarget<Attempt>>);
 
 #[derive(Component)]
 #[require(Phase)]
-struct Attempt(CaptureRecordingStartRequest);
+struct Attempt(RecordingStartRequest);
 
 #[derive(Component, Default, Clone, Copy, PartialEq, Eq)]
 enum Phase {
@@ -131,12 +130,12 @@ pub(crate) struct Source {
 }
 
 impl Source {
-    fn new(capture: CaptureTarget, temporary_root: PathBuf, output_directory: PathBuf) -> Self {
-        let size = match capture.crop {
-            Some(crop) => CaptureSize::new(crop.w, crop.h),
+    fn new(capture: Target, temporary_root: PathBuf, output_directory: PathBuf) -> Self {
+        let raw_size = match capture.crop {
+            Some(crop) => Size::from((crop.w, crop.h)),
             None => capture.size,
-        }
-        .downscaled(RECORDING_MAX_EDGE);
+        };
+        let size = Size::from((raw_size, RECORDING_MAX_EDGE));
         Self {
             window: EntityTarget::new(capture.window),
             temporary_root,
@@ -341,7 +340,7 @@ fn exit(
     mut exits: ResMut<Messages<AppExit>>,
     runtime: Query<(Entity, &CapturePorts, Option<&ExitRequested>)>,
     mut attempts: Query<(Entity, &Attempt, &mut Phase, Has<StartResponded>), With<Attempt>>,
-    mut starts: MessageWriter<CaptureRecordingStartResponse>,
+    mut starts: MessageWriter<RecordingStartResponse>,
     wake: Option<Res<TimeWake>>,
     mut commands: Commands,
 ) {
@@ -376,7 +375,7 @@ fn exit(
             .insert(Failure(error.into()))
             .remove::<(Deadline<CaptureTimeout>, TimedOut)>();
         if !responded {
-            starts.write(CaptureRecordingStartResponse {
+            starts.write(RecordingStartResponse {
                 request_id: attempt.0.request_id,
                 result: Err(error.into()),
             });

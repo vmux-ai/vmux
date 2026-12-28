@@ -3,11 +3,12 @@ use std::error::Error;
 use std::fmt;
 #[cfg(feature = "sync")]
 use std::path::Path;
+use std::str::FromStr;
 
 #[cfg(feature = "ecs")]
 use bevy_ecs::prelude::*;
 use serde::{Deserialize, Serialize};
-use vmux_api::flag::{Declaration, Value};
+use vmux_api::flag::{Declaration, Value as ApiValue};
 pub use vmux_api::flag::{FlagClass, FlagLifecycle, FlagOfflinePolicy, FlagType};
 #[cfg(feature = "sync")]
 use vmux_path::BoundedFile;
@@ -26,57 +27,63 @@ pub const CONTEXT_ACCOUNT_ID: &str = "account_id";
 pub const CONTEXT_INSTALLATION_ID: &str = "installation_id";
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-pub struct FlagKey(pub String);
+pub struct Key(pub String);
 
-impl FlagKey {
-    pub fn is_valid(&self) -> bool {
-        let key = self.0.as_str();
-        !key.is_empty()
+impl FromStr for Key {
+    type Err = FlagError;
+
+    fn from_str(key: &str) -> Result<Self, Self::Err> {
+        let valid = !key.is_empty()
             && key.len() <= 128
             && key.bytes().all(|byte| {
                 byte.is_ascii_lowercase()
                     || byte.is_ascii_digit()
                     || matches!(byte, b'.' | b'_' | b'-')
-            })
+            });
+        if valid {
+            Ok(Self(key.to_string()))
+        } else {
+            Err(FlagError::InvalidKey(key.to_string()))
+        }
     }
 }
 
-impl From<&str> for FlagKey {
+impl From<&str> for Key {
     fn from(value: &str) -> Self {
         Self(value.to_string())
     }
 }
 
-impl From<String> for FlagKey {
+impl From<String> for Key {
     fn from(value: String) -> Self {
         Self(value)
     }
 }
 
-impl AsRef<str> for FlagKey {
+impl AsRef<str> for Key {
     fn as_ref(&self) -> &str {
         self.0.as_str()
     }
 }
 
-impl fmt::Display for FlagKey {
+impl fmt::Display for Key {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(&self.0)
     }
 }
 
-impl From<&FlagValue> for FlagType {
-    fn from(value: &FlagValue) -> Self {
+impl From<&Value> for FlagType {
+    fn from(value: &Value) -> Self {
         match value {
-            FlagValue::Bool(_) => Self::Boolean,
-            FlagValue::Int(_) => Self::Integer,
-            FlagValue::String(_) => Self::String,
+            Value::Bool(_) => Self::Boolean,
+            Value::Int(_) => Self::Integer,
+            Value::String(_) => Self::String,
         }
     }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub enum FlagKind {
+pub enum Kind {
     KillSwitch,
     #[default]
     Release,
@@ -84,7 +91,7 @@ pub enum FlagKind {
     Dev,
 }
 
-impl From<FlagClass> for FlagKind {
+impl From<FlagClass> for Kind {
     fn from(class: FlagClass) -> Self {
         match class {
             FlagClass::Operational => Self::KillSwitch,
@@ -96,7 +103,7 @@ impl From<FlagClass> for FlagKind {
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub enum FlagSource {
+pub enum Source {
     #[default]
     Default,
     Cloud,
@@ -106,53 +113,53 @@ pub enum FlagSource {
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(untagged)]
-pub enum FlagValue {
+pub enum Value {
     Bool(bool),
     Int(i64),
     String(String),
 }
 
-impl Default for FlagValue {
+impl Default for Value {
     fn default() -> Self {
         Self::Bool(false)
     }
 }
 
-impl From<bool> for FlagValue {
+impl From<bool> for Value {
     fn from(value: bool) -> Self {
         Self::Bool(value)
     }
 }
 
-impl From<i64> for FlagValue {
+impl From<i64> for Value {
     fn from(value: i64) -> Self {
         Self::Int(value)
     }
 }
 
-impl From<String> for FlagValue {
+impl From<String> for Value {
     fn from(value: String) -> Self {
         Self::String(value)
     }
 }
 
-impl From<&str> for FlagValue {
+impl From<&str> for Value {
     fn from(value: &str) -> Self {
         Self::String(value.to_string())
     }
 }
 
-impl From<&FlagValue> for bool {
-    fn from(value: &FlagValue) -> Self {
+impl From<&Value> for bool {
+    fn from(value: &Value) -> Self {
         match value {
-            FlagValue::Bool(flag) => *flag,
-            FlagValue::Int(number) => *number != 0,
-            FlagValue::String(text) => !text.is_empty(),
+            Value::Bool(flag) => *flag,
+            Value::Int(number) => *number != 0,
+            Value::String(text) => !text.is_empty(),
         }
     }
 }
 
-impl TryFrom<(&str, Option<FlagType>, &str)> for FlagValue {
+impl TryFrom<(&str, Option<FlagType>, &str)> for Value {
     type Error = FlagError;
 
     fn try_from(
@@ -162,8 +169,8 @@ impl TryFrom<(&str, Option<FlagType>, &str)> for FlagValue {
         if let Some(expected_type) = expected {
             return match expected_type {
                 FlagType::Boolean => match raw.to_ascii_lowercase().as_str() {
-                    "true" | "on" | "yes" | "1" => Ok(FlagValue::Bool(true)),
-                    "false" | "off" | "no" | "0" => Ok(FlagValue::Bool(false)),
+                    "true" | "on" | "yes" | "1" => Ok(Value::Bool(true)),
+                    "false" | "off" | "no" | "0" => Ok(Value::Bool(false)),
                     _ => {
                         let actual = if raw.parse::<i64>().is_ok() {
                             FlagType::Integer
@@ -178,7 +185,7 @@ impl TryFrom<(&str, Option<FlagType>, &str)> for FlagValue {
                     }
                 },
                 FlagType::Integer => match raw.parse::<i64>() {
-                    Ok(number) => Ok(FlagValue::Int(number)),
+                    Ok(number) => Ok(Value::Int(number)),
                     Err(_) => {
                         let lower = raw.to_ascii_lowercase();
                         let actual = if matches!(
@@ -201,7 +208,7 @@ impl TryFrom<(&str, Option<FlagType>, &str)> for FlagValue {
                         .strip_prefix('"')
                         .and_then(|rest| rest.strip_suffix('"'))
                     {
-                        Ok(FlagValue::String(quoted.to_string()))
+                        Ok(Value::String(quoted.to_string()))
                     } else if matches!(raw.to_ascii_lowercase().as_str(), "true" | "false") {
                         Err(FlagError::TypeMismatch {
                             key: key.to_string(),
@@ -215,7 +222,7 @@ impl TryFrom<(&str, Option<FlagType>, &str)> for FlagValue {
                             actual: FlagType::Integer,
                         })
                     } else {
-                        Ok(FlagValue::String(raw.to_string()))
+                        Ok(Value::String(raw.to_string()))
                     }
                 }
                 FlagType::Float | FlagType::Json => Err(FlagError::InvalidValue {
@@ -229,20 +236,20 @@ impl TryFrom<(&str, Option<FlagType>, &str)> for FlagValue {
             .strip_prefix('"')
             .and_then(|rest| rest.strip_suffix('"'))
         {
-            return Ok(FlagValue::String(quoted.to_string()));
+            return Ok(Value::String(quoted.to_string()));
         }
         match raw.to_ascii_lowercase().as_str() {
-            "true" | "on" | "yes" => Ok(FlagValue::Bool(true)),
-            "false" | "off" | "no" => Ok(FlagValue::Bool(false)),
+            "true" | "on" | "yes" => Ok(Value::Bool(true)),
+            "false" | "off" | "no" => Ok(Value::Bool(false)),
             _ => match raw.parse::<i64>() {
-                Ok(number) => Ok(FlagValue::Int(number)),
-                Err(_) => Ok(FlagValue::String(raw.to_string())),
+                Ok(number) => Ok(Value::Int(number)),
+                Err(_) => Ok(Value::String(raw.to_string())),
             },
         }
     }
 }
 
-impl fmt::Display for FlagValue {
+impl fmt::Display for Value {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Bool(flag) => write!(f, "{flag}"),
@@ -316,10 +323,10 @@ impl Error for FlagError {}
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ecs", derive(Component))]
-pub struct FlagDefinition {
-    pub key: FlagKey,
-    pub kind: FlagKind,
-    pub default: FlagValue,
+pub struct Spec {
+    pub key: Key,
+    pub kind: Kind,
+    pub default: Value,
     pub owner: String,
     pub description: String,
     pub requires: Vec<String>,
@@ -327,9 +334,9 @@ pub struct FlagDefinition {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ecs", derive(Component))]
-pub struct FlagState {
-    pub value: FlagValue,
-    pub source: FlagSource,
+pub struct State {
+    pub value: Value,
+    pub source: Source,
     pub enabled: bool,
     pub variant: Option<String>,
 }
@@ -353,9 +360,9 @@ impl Error for FlagParseError {}
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ecs", derive(Component))]
-pub struct FlagEnvOverrides(pub BTreeMap<String, FlagValue>);
+pub struct EnvOverrides(pub BTreeMap<String, Value>);
 
-impl TryFrom<&str> for FlagEnvOverrides {
+impl TryFrom<&str> for EnvOverrides {
     type Error = FlagParseError;
 
     fn try_from(input: &str) -> Result<Self, Self::Error> {
@@ -381,14 +388,14 @@ impl TryFrom<&str> for FlagEnvOverrides {
                 .strip_prefix('"')
                 .and_then(|rest| rest.strip_suffix('"'))
             {
-                FlagValue::String(quoted.to_string())
+                Value::String(quoted.to_string())
             } else {
                 match value_text.to_ascii_lowercase().as_str() {
-                    "1" | "true" | "on" | "yes" => FlagValue::Bool(true),
-                    "0" | "false" | "off" | "no" => FlagValue::Bool(false),
+                    "1" | "true" | "on" | "yes" => Value::Bool(true),
+                    "0" | "false" | "off" | "no" => Value::Bool(false),
                     _ => match value_text.parse::<i64>() {
-                        Ok(number) => FlagValue::Int(number),
-                        Err(_) => FlagValue::String(value_text.to_string()),
+                        Ok(number) => Value::Int(number),
+                        Err(_) => Value::String(value_text.to_string()),
                     },
                 }
             };
@@ -400,10 +407,10 @@ impl TryFrom<&str> for FlagEnvOverrides {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ecs", derive(Component))]
-pub struct FlagLocalOverrides(pub BTreeMap<String, FlagValue>);
+pub struct LocalOverrides(pub BTreeMap<String, Value>);
 
 #[cfg(feature = "sync")]
-impl TryFrom<&str> for FlagLocalOverrides {
+impl TryFrom<&str> for LocalOverrides {
     type Error = FlagError;
 
     fn try_from(content: &str) -> Result<Self, Self::Error> {
@@ -413,7 +420,7 @@ impl TryFrom<&str> for FlagLocalOverrides {
                 reason: error.to_string(),
             })?;
         for key in parsed.0.keys() {
-            if !FlagKey(key.clone()).is_valid() {
+            if key.parse::<Key>().is_err() {
                 return Err(FlagError::InvalidKey(key.clone()));
             }
         }
@@ -422,7 +429,7 @@ impl TryFrom<&str> for FlagLocalOverrides {
 }
 
 #[cfg(feature = "sync")]
-impl TryFrom<&Path> for FlagLocalOverrides {
+impl TryFrom<&Path> for LocalOverrides {
     type Error = FlagError;
 
     fn try_from(path: &Path) -> Result<Self, Self::Error> {
@@ -447,12 +454,12 @@ impl TryFrom<&Path> for FlagLocalOverrides {
 }
 
 #[cfg(feature = "sync")]
-impl TryFrom<&FlagLocalOverrides> for String {
+impl TryFrom<&LocalOverrides> for String {
     type Error = FlagError;
 
-    fn try_from(overrides: &FlagLocalOverrides) -> Result<Self, Self::Error> {
+    fn try_from(overrides: &LocalOverrides) -> Result<Self, Self::Error> {
         for key in overrides.0.keys() {
-            if !FlagKey(key.clone()).is_valid() {
+            if key.parse::<Key>().is_err() {
                 return Err(FlagError::InvalidKey(key.clone()));
             }
         }
@@ -472,11 +479,11 @@ pub(crate) struct LocalOverrideDirty(pub(crate) bool);
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ecs", derive(Component))]
-pub struct FlagContext {
+pub struct Context {
     pub attributes: BTreeMap<String, String>,
 }
 
-impl Default for FlagContext {
+impl Default for Context {
     fn default() -> Self {
         let mut attributes = BTreeMap::new();
         attributes.insert(CONTEXT_OS.to_string(), std::env::consts::OS.to_string());
@@ -487,24 +494,24 @@ impl Default for FlagContext {
 
 #[cfg(feature = "ecs")]
 #[derive(Resource, Clone, Debug, Default, PartialEq, Eq)]
-pub struct FlagIndex(pub BTreeMap<String, Entity>);
+pub struct Index(pub BTreeMap<String, Entity>);
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ManifestFlagDefinition(pub FlagDefinition);
+pub struct ManifestFlagDefinition(pub Spec);
 
 impl From<&Declaration> for ManifestFlagDefinition {
     fn from(declaration: &Declaration) -> Self {
-        let kind = FlagKind::from(declaration.class);
-        let default = match FlagValue::try_from(&declaration.default) {
+        let kind = Kind::from(declaration.class);
+        let default = match Value::try_from(&declaration.default) {
             Ok(value) => value,
             Err(_) => match &declaration.default {
-                Value::Float(value) => FlagValue::String(value.to_string()),
-                Value::Json(value) => FlagValue::String(value.to_string()),
-                _ => FlagValue::default(),
+                ApiValue::Float(value) => Value::String(value.to_string()),
+                ApiValue::Json(value) => Value::String(value.to_string()),
+                _ => Value::default(),
             },
         };
-        Self(FlagDefinition {
-            key: FlagKey::from(declaration.key.as_str()),
+        Self(Spec {
+            key: Key::from(declaration.key.as_str()),
             kind,
             default,
             owner: declaration.owner.clone(),

@@ -3,12 +3,10 @@ use bevy_ecs::prelude::*;
 use vmux_ecs::{IoTask, IoTaskPlugin, IoTaskSet, ShutdownBarrier, ShutdownPlugin, TaskError};
 
 pub use model::{
-    BackupCompleted as DbBackupCompleted, BackupRequest as DbBackupRequest, DbError,
-    DbExecuteCompleted, DbExecuteRequest, DbFailed, DbFtsHit, DbFtsSearchCompleted,
-    DbFtsSearchRequest, DbLocation, DbMigrateRequest, DbMigration, DbMigrationCompleted,
-    DbOperation, DbOperationKind, DbOutcome, DbParam, DbQueryCompleted, DbQueryRequest, DbRow,
-    DbState, DbValue, Statement as DbStatement, TransactionCompleted as DbTransactionCompleted,
-    TransactionRequest as DbTransactionRequest,
+    BackupCompleted, BackupRequest, DbError, ExecuteCompleted, ExecuteRequest, Failed, FtsHit,
+    FtsSearchCompleted, FtsSearchRequest, Location, MigrateRequest, Migration, MigrationCompleted,
+    Operation, OperationKind, Outcome, Param, QueryCompleted, QueryRequest, Row, State, Statement,
+    TransactionCompleted, TransactionRequest, Value,
 };
 
 use model::{PendingExecute, PendingFtsSearch, PendingMigrate, PendingQuery};
@@ -36,18 +34,18 @@ impl Plugin for DbPlugin {
         app.add_plugins((
             ShutdownPlugin,
             IoTaskPlugin::<DbMemoryAnchor, DbError>::default(),
-            IoTaskPlugin::<DbOutcome, DbError>::default(),
+            IoTaskPlugin::<Outcome, DbError>::default(),
             OpsPlugin,
         ))
-        .add_message::<DbMigrateRequest>()
-        .add_message::<DbExecuteRequest>()
-        .add_message::<DbQueryRequest>()
-        .add_message::<DbFtsSearchRequest>()
-        .add_message::<DbMigrationCompleted>()
-        .add_message::<DbExecuteCompleted>()
-        .add_message::<DbQueryCompleted>()
-        .add_message::<DbFtsSearchCompleted>()
-        .add_message::<DbFailed>()
+        .add_message::<MigrateRequest>()
+        .add_message::<ExecuteRequest>()
+        .add_message::<QueryRequest>()
+        .add_message::<FtsSearchRequest>()
+        .add_message::<MigrationCompleted>()
+        .add_message::<ExecuteCompleted>()
+        .add_message::<QueryCompleted>()
+        .add_message::<FtsSearchCompleted>()
+        .add_message::<Failed>()
         .configure_sets(
             Update,
             (DbSet::Prepare, DbSet::Admit, DbSet::Dispatch)
@@ -84,11 +82,11 @@ type AnchorlessMemory = (
 );
 
 fn prepare_anchors(
-    locations: Populated<(Entity, &DbLocation), AnchorlessMemory>,
+    locations: Populated<(Entity, &Location), AnchorlessMemory>,
     mut commands: Commands,
 ) {
     for (entity, location) in &locations {
-        if matches!(location, DbLocation::Memory(_)) {
+        if matches!(location, Location::Memory(_)) {
             let target = SqliteTarget::from(location);
             commands
                 .entity(entity)
@@ -100,14 +98,14 @@ fn prepare_anchors(
 }
 
 fn admit_migrate(
-    mut requests: PopulatedMessageReader<DbMigrateRequest>,
-    locations: Query<&DbLocation>,
-    mut failed: MessageWriter<DbFailed>,
+    mut requests: PopulatedMessageReader<MigrateRequest>,
+    locations: Query<&Location>,
+    mut failed: MessageWriter<Failed>,
     mut commands: Commands,
 ) {
     for request in requests.read() {
         if locations.get(request.db).is_err() {
-            failed.write(DbFailed {
+            failed.write(Failed {
                 db: request.db,
                 tag: "migrate".to_string(),
                 error: DbError::DbNotFound(request.db),
@@ -116,9 +114,9 @@ fn admit_migrate(
         }
         commands.spawn((
             ChildOf(request.db),
-            DbOperation {
+            Operation {
                 tag: "migrate".to_string(),
-                kind: DbOperationKind::Migrate,
+                kind: OperationKind::Migrate,
             },
             PendingMigrate {
                 migrations: request.migrations.clone(),
@@ -128,14 +126,14 @@ fn admit_migrate(
 }
 
 fn admit_execute(
-    mut requests: PopulatedMessageReader<DbExecuteRequest>,
-    locations: Query<&DbLocation>,
-    mut failed: MessageWriter<DbFailed>,
+    mut requests: PopulatedMessageReader<ExecuteRequest>,
+    locations: Query<&Location>,
+    mut failed: MessageWriter<Failed>,
     mut commands: Commands,
 ) {
     for request in requests.read() {
         if locations.get(request.db).is_err() {
-            failed.write(DbFailed {
+            failed.write(Failed {
                 db: request.db,
                 tag: request.tag.clone(),
                 error: DbError::DbNotFound(request.db),
@@ -144,9 +142,9 @@ fn admit_execute(
         }
         commands.spawn((
             ChildOf(request.db),
-            DbOperation {
+            Operation {
                 tag: request.tag.clone(),
-                kind: DbOperationKind::Execute,
+                kind: OperationKind::Execute,
             },
             PendingExecute {
                 sql: request.sql.clone(),
@@ -157,14 +155,14 @@ fn admit_execute(
 }
 
 fn admit_query(
-    mut requests: PopulatedMessageReader<DbQueryRequest>,
-    locations: Query<&DbLocation>,
-    mut failed: MessageWriter<DbFailed>,
+    mut requests: PopulatedMessageReader<QueryRequest>,
+    locations: Query<&Location>,
+    mut failed: MessageWriter<Failed>,
     mut commands: Commands,
 ) {
     for request in requests.read() {
         if locations.get(request.db).is_err() {
-            failed.write(DbFailed {
+            failed.write(Failed {
                 db: request.db,
                 tag: request.tag.clone(),
                 error: DbError::DbNotFound(request.db),
@@ -173,9 +171,9 @@ fn admit_query(
         }
         commands.spawn((
             ChildOf(request.db),
-            DbOperation {
+            Operation {
                 tag: request.tag.clone(),
-                kind: DbOperationKind::Query,
+                kind: OperationKind::Query,
             },
             PendingQuery {
                 sql: request.sql.clone(),
@@ -186,14 +184,14 @@ fn admit_query(
 }
 
 fn admit_fts_search(
-    mut requests: PopulatedMessageReader<DbFtsSearchRequest>,
-    locations: Query<&DbLocation>,
-    mut failed: MessageWriter<DbFailed>,
+    mut requests: PopulatedMessageReader<FtsSearchRequest>,
+    locations: Query<&Location>,
+    mut failed: MessageWriter<Failed>,
     mut commands: Commands,
 ) {
     for request in requests.read() {
         if locations.get(request.db).is_err() {
-            failed.write(DbFailed {
+            failed.write(Failed {
                 db: request.db,
                 tag: request.tag.clone(),
                 error: DbError::DbNotFound(request.db),
@@ -202,9 +200,9 @@ fn admit_fts_search(
         }
         commands.spawn((
             ChildOf(request.db),
-            DbOperation {
+            Operation {
                 tag: request.tag.clone(),
-                kind: DbOperationKind::FtsSearch,
+                kind: OperationKind::FtsSearch,
             },
             PendingFtsSearch {
                 table: request.table.clone(),
@@ -216,15 +214,15 @@ fn admit_fts_search(
 }
 
 type LocationAnchorQuery<'a> = (
-    &'a DbLocation,
+    &'a Location,
     Option<&'a DbMemoryAnchor>,
     Option<&'a TaskError<DbMemoryAnchor, DbError>>,
 );
 
 fn dispatch_migrate(
-    pending: Populated<(Entity, &ChildOf, &DbOperation, &PendingMigrate)>,
+    pending: Populated<(Entity, &ChildOf, &Operation, &PendingMigrate)>,
     dbs: Query<LocationAnchorQuery<'_>>,
-    mut failed: MessageWriter<DbFailed>,
+    mut failed: MessageWriter<Failed>,
     mut commands: Commands,
 ) {
     for (entity, parent, op, work) in &pending {
@@ -233,13 +231,13 @@ fn dispatch_migrate(
             commands.entity(entity).try_despawn();
             continue;
         };
-        if matches!(location, DbLocation::Memory(_)) && anchor.is_none() {
+        if matches!(location, Location::Memory(_)) && anchor.is_none() {
             if let Some(error) = anchor_error {
                 let err = error
                     .error()
                     .cloned()
                     .unwrap_or_else(|| DbError::Sqlite(error.to_string()));
-                failed.write(DbFailed {
+                failed.write(Failed {
                     db,
                     tag: op.tag.clone(),
                     error: err,
@@ -251,7 +249,7 @@ fn dispatch_migrate(
         let target = SqliteTarget::from(location);
         let migrations = work.migrations.clone();
         commands.entity(entity).remove::<PendingMigrate>().insert(
-            IoTask::<DbOutcome, DbError>::spawn(
+            IoTask::<Outcome, DbError>::spawn(
                 async move { SqliteMigrator(target).run(migrations) },
             ),
         );
@@ -259,9 +257,9 @@ fn dispatch_migrate(
 }
 
 fn dispatch_execute(
-    pending: Populated<(Entity, &ChildOf, &DbOperation, &PendingExecute)>,
+    pending: Populated<(Entity, &ChildOf, &Operation, &PendingExecute)>,
     dbs: Query<LocationAnchorQuery<'_>>,
-    mut failed: MessageWriter<DbFailed>,
+    mut failed: MessageWriter<Failed>,
     mut commands: Commands,
 ) {
     for (entity, parent, op, work) in &pending {
@@ -270,13 +268,13 @@ fn dispatch_execute(
             commands.entity(entity).try_despawn();
             continue;
         };
-        if matches!(location, DbLocation::Memory(_)) && anchor.is_none() {
+        if matches!(location, Location::Memory(_)) && anchor.is_none() {
             if let Some(error) = anchor_error {
                 let err = error
                     .error()
                     .cloned()
                     .unwrap_or_else(|| DbError::Sqlite(error.to_string()));
-                failed.write(DbFailed {
+                failed.write(Failed {
                     db,
                     tag: op.tag.clone(),
                     error: err,
@@ -289,7 +287,7 @@ fn dispatch_execute(
         let sql = work.sql.clone();
         let params = work.params.clone();
         commands.entity(entity).remove::<PendingExecute>().insert(
-            IoTask::<DbOutcome, DbError>::spawn(async move {
+            IoTask::<Outcome, DbError>::spawn(async move {
                 SqliteExecutor(target).execute(&sql, &params)
             }),
         );
@@ -297,9 +295,9 @@ fn dispatch_execute(
 }
 
 fn dispatch_query(
-    pending: Populated<(Entity, &ChildOf, &DbOperation, &PendingQuery)>,
+    pending: Populated<(Entity, &ChildOf, &Operation, &PendingQuery)>,
     dbs: Query<LocationAnchorQuery<'_>>,
-    mut failed: MessageWriter<DbFailed>,
+    mut failed: MessageWriter<Failed>,
     mut commands: Commands,
 ) {
     for (entity, parent, op, work) in &pending {
@@ -308,13 +306,13 @@ fn dispatch_query(
             commands.entity(entity).try_despawn();
             continue;
         };
-        if matches!(location, DbLocation::Memory(_)) && anchor.is_none() {
+        if matches!(location, Location::Memory(_)) && anchor.is_none() {
             if let Some(error) = anchor_error {
                 let err = error
                     .error()
                     .cloned()
                     .unwrap_or_else(|| DbError::Sqlite(error.to_string()));
-                failed.write(DbFailed {
+                failed.write(Failed {
                     db,
                     tag: op.tag.clone(),
                     error: err,
@@ -326,18 +324,19 @@ fn dispatch_query(
         let target = SqliteTarget::from(location);
         let sql = work.sql.clone();
         let params = work.params.clone();
-        commands.entity(entity).remove::<PendingQuery>().insert(
-            IoTask::<DbOutcome, DbError>::spawn(async move {
+        commands
+            .entity(entity)
+            .remove::<PendingQuery>()
+            .insert(IoTask::<Outcome, DbError>::spawn(async move {
                 SqliteExecutor(target).query(&sql, &params)
-            }),
-        );
+            }));
     }
 }
 
 fn dispatch_fts_search(
-    pending: Populated<(Entity, &ChildOf, &DbOperation, &PendingFtsSearch)>,
+    pending: Populated<(Entity, &ChildOf, &Operation, &PendingFtsSearch)>,
     dbs: Query<LocationAnchorQuery<'_>>,
-    mut failed: MessageWriter<DbFailed>,
+    mut failed: MessageWriter<Failed>,
     mut commands: Commands,
 ) {
     for (entity, parent, op, work) in &pending {
@@ -346,13 +345,13 @@ fn dispatch_fts_search(
             commands.entity(entity).try_despawn();
             continue;
         };
-        if matches!(location, DbLocation::Memory(_)) && anchor.is_none() {
+        if matches!(location, Location::Memory(_)) && anchor.is_none() {
             if let Some(error) = anchor_error {
                 let err = error
                     .error()
                     .cloned()
                     .unwrap_or_else(|| DbError::Sqlite(error.to_string()));
-                failed.write(DbFailed {
+                failed.write(Failed {
                     db,
                     tag: op.tag.clone(),
                     error: err,
@@ -366,7 +365,7 @@ fn dispatch_fts_search(
         let query = work.query.clone();
         let limit = work.limit;
         commands.entity(entity).remove::<PendingFtsSearch>().insert(
-            IoTask::<DbOutcome, DbError>::spawn(async move {
+            IoTask::<Outcome, DbError>::spawn(async move {
                 SqliteFts(target).search(&table, &query, limit)
             }),
         );
@@ -376,28 +375,28 @@ fn dispatch_fts_search(
 type CompletedOpQuery<'a> = (
     Entity,
     &'a ChildOf,
-    &'a DbOperation,
-    Option<&'a DbOutcome>,
-    Option<&'a TaskError<DbOutcome, DbError>>,
+    &'a Operation,
+    Option<&'a Outcome>,
+    Option<&'a TaskError<Outcome, DbError>>,
 );
 
-type CompletedOpFilter = Or<(Added<DbOutcome>, Added<TaskError<DbOutcome, DbError>>)>;
+type CompletedOpFilter = Or<(Added<Outcome>, Added<TaskError<Outcome, DbError>>)>;
 
 fn collect_outcomes(
     completed: Populated<CompletedOpQuery<'_>, CompletedOpFilter>,
-    mut states: Query<&mut DbState>,
-    mut migrated: MessageWriter<DbMigrationCompleted>,
-    mut executed: MessageWriter<DbExecuteCompleted>,
-    mut queried: MessageWriter<DbQueryCompleted>,
-    mut searched: MessageWriter<DbFtsSearchCompleted>,
-    mut failed: MessageWriter<DbFailed>,
+    mut states: Query<&mut State>,
+    mut migrated: MessageWriter<MigrationCompleted>,
+    mut executed: MessageWriter<ExecuteCompleted>,
+    mut queried: MessageWriter<QueryCompleted>,
+    mut searched: MessageWriter<FtsSearchCompleted>,
+    mut failed: MessageWriter<Failed>,
     mut commands: Commands,
 ) {
     for (entity, parent, op, outcome, task_error) in &completed {
         let db = parent.parent();
         if let Some(outcome) = outcome {
             match outcome {
-                DbOutcome::Migrated {
+                Outcome::Migrated {
                     version,
                     applied,
                     wal_enabled,
@@ -407,13 +406,13 @@ fn collect_outcomes(
                         state.wal_enabled = *wal_enabled;
                         state.ready = true;
                     }
-                    migrated.write(DbMigrationCompleted {
+                    migrated.write(MigrationCompleted {
                         db,
                         version: *version,
                         applied: *applied,
                     });
                 }
-                DbOutcome::Executed {
+                Outcome::Executed {
                     rows_affected,
                     wal_enabled,
                 } => {
@@ -421,38 +420,38 @@ fn collect_outcomes(
                         state.wal_enabled = *wal_enabled;
                         state.ready = true;
                     }
-                    executed.write(DbExecuteCompleted {
+                    executed.write(ExecuteCompleted {
                         db,
                         tag: op.tag.clone(),
                         rows_affected: *rows_affected,
                     });
                 }
-                DbOutcome::Queried { rows, wal_enabled } => {
+                Outcome::Queried { rows, wal_enabled } => {
                     if let Ok(mut state) = states.get_mut(db) {
                         state.wal_enabled = *wal_enabled;
                         state.ready = true;
                     }
-                    queried.write(DbQueryCompleted {
+                    queried.write(QueryCompleted {
                         db,
                         tag: op.tag.clone(),
                         rows: rows.clone(),
                     });
                 }
-                DbOutcome::FtsSearched { hits, wal_enabled } => {
+                Outcome::FtsSearched { hits, wal_enabled } => {
                     if let Ok(mut state) = states.get_mut(db) {
                         state.wal_enabled = *wal_enabled;
                         state.ready = true;
                     }
-                    searched.write(DbFtsSearchCompleted {
+                    searched.write(FtsSearchCompleted {
                         db,
                         tag: op.tag.clone(),
                         hits: hits.clone(),
                     });
                 }
-                DbOutcome::Transaction { .. } | DbOutcome::Backup { .. } => {
+                Outcome::Transaction { .. } | Outcome::Backup { .. } => {
                     continue;
                 }
-                DbOutcome::Checkpointed => {
+                Outcome::Checkpointed => {
                     commands.entity(db).try_remove::<ShutdownBarrier>();
                 }
             }
@@ -461,11 +460,11 @@ fn collect_outcomes(
                 .error()
                 .cloned()
                 .unwrap_or_else(|| DbError::Sqlite(task_error.to_string()));
-            if op.kind == DbOperationKind::Checkpoint {
+            if op.kind == OperationKind::Checkpoint {
                 tracing::warn!(?db, %error, "WAL checkpoint failed during shutdown");
                 commands.entity(db).try_remove::<ShutdownBarrier>();
             } else {
-                failed.write(DbFailed {
+                failed.write(Failed {
                     db,
                     tag: op.tag.clone(),
                     error,

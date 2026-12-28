@@ -1,3 +1,4 @@
+use std::fmt;
 use std::time::SystemTime;
 
 use bevy_app::prelude::{App, Plugin};
@@ -59,20 +60,17 @@ impl AnchorPromptView<'_> {
                 } else {
                     page_kind.as_str()
                 };
-                format!("{kind} · {url} · {}", RegionLabel(region).format())
+                format!("{kind} · {url} · {}", RegionLabel(region))
             }
             AnnotationAnchor::ImageRegion {
                 file_path, region, ..
-            } => format!("image · {file_path} · {}", RegionLabel(region).format()),
+            } => format!("image · {file_path} · {}", RegionLabel(region)),
             AnnotationAnchor::BrowserElement {
                 url,
                 css_selector,
                 region,
                 ..
-            } => format!(
-                "{url} · `{css_selector}` · {}",
-                RegionLabel(region).format()
-            ),
+            } => format!("{url} · `{css_selector}` · {}", RegionLabel(region)),
             AnnotationAnchor::DiffLine {
                 file_path,
                 side,
@@ -172,16 +170,16 @@ impl AnchorDetails<'_> {
 
 struct RegionLabel<'a>(&'a VisualRegion);
 
-impl RegionLabel<'_> {
-    fn format(self) -> String {
+impl fmt::Display for RegionLabel<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let x = f32::from(self.0.x_bp) / 100.0;
         let y = f32::from(self.0.y_bp) / 100.0;
         if self.0.width_bp == 0 && self.0.height_bp == 0 {
-            format!("pin ({x:.1}%, {y:.1}%)")
+            write!(f, "pin ({x:.1}%, {y:.1}%)")
         } else {
             let w = f32::from(self.0.width_bp) / 100.0;
             let h = f32::from(self.0.height_bp) / 100.0;
-            format!("box ({x:.1}%, {y:.1}%, {w:.1}%×{h:.1}%)")
+            write!(f, "box ({x:.1}%, {y:.1}%, {w:.1}%×{h:.1}%)")
         }
     }
 }

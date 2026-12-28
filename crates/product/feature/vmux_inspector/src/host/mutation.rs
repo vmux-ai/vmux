@@ -3,9 +3,8 @@ use bevy_ecs::prelude::*;
 use vmux_api::inspect::{InspectorEffectKind, MutationActor};
 use vmux_ecs::{OperationTarget, UiEvent};
 use vmux_inspect::{
-    InspectMutateComponentRequest, InspectMutationUnlockRequest, InspectMutationUnlockResponse,
-    InspectProbeUpdateSet, MUTATION_BUILD_ENABLED, MutateComponentReply, RollbackMutationReply,
-    RollbackMutationRequest,
+    InspectProbeUpdateSet, MUTATION_BUILD_ENABLED, MutateComponentReply, MutateComponentRequest,
+    MutationUnlockRequest, MutationUnlockResponse, RollbackMutationReply, RollbackMutationRequest,
 };
 
 use super::InspectorSession;
@@ -48,7 +47,7 @@ fn on_unlock(
     local: Query<&vmux_inspect::RuntimeIdentity>,
     mut sequence: ResMut<MutationSequence>,
     mut sessions: Query<&mut InspectorSession>,
-    mut requests: MessageWriter<InspectMutationUnlockRequest>,
+    mut requests: MessageWriter<MutationUnlockRequest>,
     mut commands: Commands,
 ) {
     let page = event.event_target();
@@ -77,7 +76,7 @@ fn on_unlock(
         MutationRequestId(correlation_id),
         OperationTarget::new(page),
     ));
-    requests.write(InspectMutationUnlockRequest {
+    requests.write(MutationUnlockRequest {
         correlation_id,
         unlocked: event.payload.unlocked,
         actor: MutationActor::Human,
@@ -90,7 +89,7 @@ fn on_mutate(
     local: Query<&vmux_inspect::RuntimeIdentity>,
     mut sequence: ResMut<MutationSequence>,
     mut sessions: Query<&mut InspectorSession>,
-    mut requests: MessageWriter<InspectMutateComponentRequest>,
+    mut requests: MessageWriter<MutateComponentRequest>,
     mut commands: Commands,
 ) {
     let page = event.event_target();
@@ -117,7 +116,7 @@ fn on_mutate(
         MutationRequestId(correlation_id),
         OperationTarget::new(page),
     ));
-    requests.write(InspectMutateComponentRequest {
+    requests.write(MutateComponentRequest {
         correlation_id,
         entity: event.payload.entity,
         component_name: event.payload.component_name.clone(),
@@ -168,7 +167,7 @@ fn on_rollback(
 }
 
 fn consume_unlock_responses(
-    mut responses: PopulatedMessageReader<InspectMutationUnlockResponse>,
+    mut responses: PopulatedMessageReader<MutationUnlockResponse>,
     pending: Query<(Entity, &MutationRequestId, &OperationTarget)>,
     mut sessions: Query<&mut InspectorSession>,
     mut commands: Commands,

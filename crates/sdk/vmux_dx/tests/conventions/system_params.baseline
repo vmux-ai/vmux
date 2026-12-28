@@ -186,7 +186,6 @@ crates/sdk/vmux_flag/src/cache.rs|RetentionData
 crates/sdk/vmux_flag/src/cache.rs|Stored
 crates/sdk/vmux_flag/src/cache/reclaim.rs|ClearAuthority
 crates/sdk/vmux_flag/src/evaluation.rs|FlagEvaluator
-crates/sdk/vmux_flag/src/inspection.rs|FlagInspection
 crates/sdk/vmux_flag/src/inspection.rs|OverrideTargets
 crates/sdk/vmux_flag/src/manifest_gate.rs|ManifestGates
 crates/sdk/vmux_flag/src/query.rs|Flags

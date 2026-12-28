@@ -14,8 +14,8 @@ use vmux_api::{BinEvent, UiStateFrame};
 use vmux_ecs::page::PageReady;
 use vmux_ecs::{JsonArguments, UiEvent};
 use vmux_flag::{
-    FlagChanged, FlagDefinition, FlagEnvOverrides, FlagKey, FlagKind, FlagLocalOverrides,
-    FlagPlugin, FlagSource, FlagState, FlagValue, Flags, RegisterFlagRequest,
+    EnvOverrides, FlagPlugin, Flags, Key, Kind, LocalOverrides, RegisterFlagRequest, Source, Spec,
+    State, Value as FlagValue, ValueChanged,
 };
 use vmux_setting::event::{
     ClearFlagOverrideUiEvent, SetFlagOverrideUiEvent, SettingsFlagsFilterUiEvent,
@@ -109,9 +109,9 @@ fn register_flag(
     requires: Vec<String>,
 ) {
     app.world_mut().write_message(RegisterFlagRequest {
-        definition: FlagDefinition {
-            key: FlagKey::from(key),
-            kind: FlagKind::Release,
+        definition: Spec {
+            key: Key::from(key),
+            kind: Kind::Release,
             default,
             owner: owner.to_string(),
             description: description.to_string(),
@@ -237,13 +237,13 @@ fn settings_flags_panel_toggles_and_resets_live() {
     });
     app.update();
 
-    let changes = TestDriver(&mut app).drain_messages::<FlagChanged>();
+    let changes = TestDriver(&mut app).drain_messages::<ValueChanged>();
     assert_eq!(changes.len(), 3);
     assert!(changes.iter().any(|change| {
         change.key.0 == "labs.alpha"
             && change.previous == FlagValue::Bool(false)
             && change.current == FlagValue::Bool(true)
-            && change.source == FlagSource::Local
+            && change.source == Source::Local
     }));
 
     let overridden = TestPageHandle(page)
@@ -317,7 +317,7 @@ fn settings_flags_panel_toggles_and_resets_live() {
     assert_eq!(alpha_after.source, FlagRowSource::Default);
     assert!(
         !app.world_mut()
-            .query::<&FlagLocalOverrides>()
+            .query::<&LocalOverrides>()
             .single(app.world())
             .unwrap()
             .0
@@ -330,7 +330,7 @@ fn env_override_locks_ui_and_beats_local_override() {
     let (mut app, page) = flags_app();
     let world = app.world_mut();
     world
-        .query::<&mut FlagEnvOverrides>()
+        .query::<&mut EnvOverrides>()
         .single_mut(world)
         .unwrap()
         .0
@@ -382,7 +382,7 @@ fn env_override_locks_ui_and_beats_local_override() {
 
     assert!(
         !app.world_mut()
-            .query::<&FlagLocalOverrides>()
+            .query::<&LocalOverrides>()
             .single(app.world())
             .unwrap()
             .0
@@ -391,20 +391,20 @@ fn env_override_locks_ui_and_beats_local_override() {
 
     let world = app.world_mut();
     world
-        .query::<&mut FlagLocalOverrides>()
+        .query::<&mut LocalOverrides>()
         .single_mut(world)
         .unwrap()
         .0
         .insert("labs.env_locked".to_string(), FlagValue::Bool(false));
     app.update();
 
-    let mut state_query = app.world_mut().query::<(&FlagDefinition, &FlagState)>();
+    let mut state_query = app.world_mut().query::<(&Spec, &State)>();
     let (_, evaluated) = state_query
         .iter(app.world())
         .find(|(def, _)| def.key.0 == "labs.env_locked")
         .unwrap();
     assert_eq!(evaluated.value, FlagValue::Bool(true));
-    assert_eq!(evaluated.source, FlagSource::Env);
+    assert_eq!(evaluated.source, Source::Env);
     assert!(evaluated.enabled);
 }
 
@@ -414,7 +414,7 @@ fn mcp_flags_tools_list_and_override_reactively() {
     app.add_plugins((ToolRegistryPlugin, SettingToolPlugin));
     let world = app.world_mut();
     world
-        .query::<&mut FlagEnvOverrides>()
+        .query::<&mut EnvOverrides>()
         .single_mut(world)
         .unwrap()
         .0

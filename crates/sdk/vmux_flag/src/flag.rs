@@ -3,7 +3,7 @@ pub use vmux_api::flag::{
     FlagOfflinePolicy as OfflinePolicy, FlagType as ValueType, Value,
 };
 
-pub use crate::model::FlagValue;
+use crate::model::Value as LocalValue;
 pub use assignment::Assignment;
 #[cfg(feature = "cache")]
 pub(crate) use assignment::ValidatedAssignment;
@@ -18,17 +18,17 @@ mod context;
 mod decision;
 mod targeting;
 
-impl From<FlagValue> for Value {
-    fn from(value: FlagValue) -> Self {
+impl From<LocalValue> for Value {
+    fn from(value: LocalValue) -> Self {
         match value {
-            FlagValue::Bool(flag) => Self::Boolean(flag),
-            FlagValue::Int(number) => Self::Integer(number),
-            FlagValue::String(text) => Self::String(text),
+            LocalValue::Bool(flag) => Self::Boolean(flag),
+            LocalValue::Int(number) => Self::Integer(number),
+            LocalValue::String(text) => Self::String(text),
         }
     }
 }
 
-impl TryFrom<&Value> for FlagValue {
+impl TryFrom<&Value> for LocalValue {
     type Error = FlagError;
 
     fn try_from(value: &Value) -> Result<Self, Self::Error> {

@@ -5,7 +5,7 @@ use std::io::Write;
 #[cfg(target_os = "macos")]
 use std::sync::mpsc::Receiver;
 
-use crate::CaptureSize;
+use crate::Size;
 
 #[derive(Clone, Copy)]
 pub(crate) struct GifSampling {
@@ -58,7 +58,7 @@ impl TryFrom<GifScaleInput> for GifFrame {
             rgba[offset + 3] = pixel[3];
         }
         let image = image::RgbaImage::from_raw(input.width, input.height, rgba).ok_or(())?;
-        let size = CaptureSize::new(image.width(), image.height()).downscaled(input.max_edge);
+        let size = Size::from((Size::from((image.width(), image.height())), input.max_edge));
         let scaled = if (size.width, size.height) == image.dimensions() {
             image
         } else {

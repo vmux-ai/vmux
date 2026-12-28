@@ -4,9 +4,9 @@ use vmux_time::Clock;
 
 use super::InspectOverlaySet;
 use super::model::{
-    InspectEventRecord, InspectOverlayState, InspectSnapshot, OverlayCursor,
-    RecordInspectEventRequest, SelectInspectEntityRequest, SetInspectFilterRequest,
-    SetInspectTabRequest, ToggleInspectOverlayRequest,
+    EventRecord, OverlayCursor, OverlayState, RecordInspectEventRequest,
+    SelectInspectEntityRequest, SetInspectFilterRequest, SetInspectTabRequest, Snapshot,
+    ToggleInspectOverlayRequest,
 };
 
 pub(super) struct ControlPlugin;
@@ -25,7 +25,7 @@ impl Plugin for ControlPlugin {
 
 fn toggle(
     mut requests: PopulatedMessageReader<ToggleInspectOverlayRequest>,
-    mut state: Single<&mut InspectOverlayState>,
+    mut state: Single<&mut OverlayState>,
 ) {
     for _ in requests.read() {
         state.open = !state.open;
@@ -34,7 +34,7 @@ fn toggle(
 
 fn select_tab(
     mut requests: PopulatedMessageReader<SetInspectTabRequest>,
-    mut state: Single<&mut InspectOverlayState>,
+    mut state: Single<&mut OverlayState>,
 ) {
     for req in requests.read() {
         state.active_tab = req.tab;
@@ -43,7 +43,7 @@ fn select_tab(
 
 fn update_filter(
     mut requests: PopulatedMessageReader<SetInspectFilterRequest>,
-    mut state: Single<&mut InspectOverlayState>,
+    mut state: Single<&mut OverlayState>,
 ) {
     for req in requests.read() {
         state.filter_query = req.query.clone();
@@ -52,7 +52,7 @@ fn update_filter(
 
 fn select_entity(
     mut requests: PopulatedMessageReader<SelectInspectEntityRequest>,
-    mut state: Single<&mut InspectOverlayState>,
+    mut state: Single<&mut OverlayState>,
 ) {
     for req in requests.read() {
         state.selected_entity = req.entity_bits;
@@ -61,15 +61,15 @@ fn select_entity(
 
 fn record_events(
     mut requests: MessageReader<RecordInspectEventRequest>,
-    state: Single<&InspectOverlayState>,
+    state: Single<&OverlayState>,
     clock: Res<Clock>,
-    mut snapshot: Single<&mut InspectSnapshot>,
+    mut snapshot: Single<&mut Snapshot>,
     mut cursor: Single<&mut OverlayCursor>,
 ) {
     for req in requests.read() {
         cursor.next_event_seq = cursor.next_event_seq.saturating_add(1);
         let timestamp_ms = u64::try_from(clock.unix_millis()).unwrap_or(0);
-        snapshot.recent_events.push_back(InspectEventRecord {
+        snapshot.recent_events.push_back(EventRecord {
             seq: cursor.next_event_seq,
             kind: req.kind.clone(),
             summary: req.summary.clone(),

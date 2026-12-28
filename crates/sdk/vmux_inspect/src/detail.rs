@@ -7,43 +7,41 @@ use vmux_api::inspect::{ComponentValueRow, EntityDetail, RelationshipLink, Resou
 use crate::graph::SourcePath;
 use crate::redaction::{RedactedType, RedactedTypePlaceholder, RedactionConfig};
 use crate::reflect::ReflectedJson;
-use crate::{
-    InspectProbeSet, InspectProbeUpdateSet, InspectProjection, InspectSubscription, InspectWatchers,
-};
+use crate::{InspectProbeSet, InspectProbeUpdateSet, Projection, Subscription, Watchers};
 
 pub(crate) struct DetailProbePlugin;
 
 impl Plugin for DetailProbePlugin {
     fn build(&self, app: &mut App) {
-        app.add_message::<InspectEntityRequest>()
-            .add_message::<InspectEntityResponse>()
-            .add_message::<InspectResourceRequest>()
-            .add_message::<InspectResourceResponse>()
+        app.add_message::<EntityRequest>()
+            .add_message::<EntityResponse>()
+            .add_message::<ResourceRequest>()
+            .add_message::<ResourceResponse>()
             .add_systems(Update, collect_requests.in_set(InspectProbeUpdateSet))
             .add_systems(Last, collect.in_set(InspectProbeSet::Collect));
     }
 }
 
 #[derive(Message, Clone)]
-pub struct InspectEntityRequest {
+pub struct EntityRequest {
     pub correlation_id: u64,
     pub entity: u64,
 }
 
 #[derive(Message, Clone)]
-pub struct InspectEntityResponse {
+pub struct EntityResponse {
     pub correlation_id: u64,
     pub detail: Option<EntityDetail>,
 }
 
 #[derive(Message, Clone)]
-pub struct InspectResourceRequest {
+pub struct ResourceRequest {
     pub correlation_id: u64,
     pub name: String,
 }
 
 #[derive(Message, Clone)]
-pub struct InspectResourceResponse {
+pub struct ResourceResponse {
     pub correlation_id: u64,
     pub detail: Option<ResourceDetail>,
 }
@@ -64,18 +62,18 @@ impl Command for EntityDetailProbe {
     type Out = ();
 
     fn apply(self, world: &mut World) {
-        let entity_reqs: Vec<InspectEntityRequest> = world
-            .resource_mut::<bevy_ecs::message::Messages<InspectEntityRequest>>()
+        let entity_reqs: Vec<EntityRequest> = world
+            .resource_mut::<bevy_ecs::message::Messages<EntityRequest>>()
             .drain()
             .collect();
         let active_watchers = self.0
             && world
-                .query::<&InspectWatchers>()
+                .query::<&Watchers>()
                 .iter(world)
                 .next()
                 .is_some_and(|watchers| watchers.count > 0);
         let dirty_subs: Vec<(Entity, Option<u64>)> = if active_watchers {
-            let mut query = world.query::<(Entity, &InspectSubscription)>();
+            let mut query = world.query::<(Entity, &Subscription)>();
             query
                 .iter(world)
                 .filter(|(_, sub)| sub.dirty)
@@ -100,7 +98,7 @@ impl Command for EntityDetailProbe {
         for (page, selected_entity) in &dirty_subs {
             if let Some(bits) = selected_entity {
                 entity_targets.push((None, Some(*page), *bits));
-            } else if let Some(mut proj) = world.get_mut::<InspectProjection>(*page) {
+            } else if let Some(mut proj) = world.get_mut::<Projection>(*page) {
                 proj.entity_detail = None;
             }
         }
@@ -114,12 +112,12 @@ impl Command for EntityDetailProbe {
                 detail
             });
             if let Some(correlation_id) = corr {
-                world.write_message(InspectEntityResponse {
+                world.write_message(EntityResponse {
                     correlation_id,
                     detail,
                 });
             } else if let Some(page) = page
-                && let Some(mut proj) = world.get_mut::<InspectProjection>(page)
+                && let Some(mut proj) = world.get_mut::<Projection>(page)
             {
                 proj.entity_detail = detail;
             }
@@ -133,18 +131,18 @@ impl Command for ResourceDetailProbe {
     type Out = ();
 
     fn apply(self, world: &mut World) {
-        let res_reqs: Vec<InspectResourceRequest> = world
-            .resource_mut::<bevy_ecs::message::Messages<InspectResourceRequest>>()
+        let res_reqs: Vec<ResourceRequest> = world
+            .resource_mut::<bevy_ecs::message::Messages<ResourceRequest>>()
             .drain()
             .collect();
         let active_watchers = self.0
             && world
-                .query::<&InspectWatchers>()
+                .query::<&Watchers>()
                 .iter(world)
                 .next()
                 .is_some_and(|watchers| watchers.count > 0);
         let dirty_subs: Vec<(Entity, Option<String>)> = if active_watchers {
-            let mut query = world.query::<(Entity, &InspectSubscription)>();
+            let mut query = world.query::<(Entity, &Subscription)>();
             query
                 .iter(world)
                 .filter(|(_, sub)| sub.dirty)
@@ -169,7 +167,7 @@ impl Command for ResourceDetailProbe {
         for (page, selected_resource) in &dirty_subs {
             if let Some(name) = selected_resource {
                 resource_targets.push((None, Some(*page), name.clone()));
-            } else if let Some(mut proj) = world.get_mut::<InspectProjection>(*page) {
+            } else if let Some(mut proj) = world.get_mut::<Projection>(*page) {
                 proj.resource_detail = None;
             }
         }
@@ -180,12 +178,12 @@ impl Command for ResourceDetailProbe {
             }
             .apply(world);
             if let Some(correlation_id) = corr {
-                world.write_message(InspectResourceResponse {
+                world.write_message(ResourceResponse {
                     correlation_id,
                     detail,
                 });
             } else if let Some(page) = page
-                && let Some(mut proj) = world.get_mut::<InspectProjection>(page)
+                && let Some(mut proj) = world.get_mut::<Projection>(page)
             {
                 proj.resource_detail = detail;
             }

@@ -5,47 +5,44 @@ use bevy_app::{App, Update};
 use bevy_ecs::component::StorageType;
 use bevy_ecs::prelude::*;
 use vmux_db::{
-    DbError, DbExecuteCompleted, DbExecuteRequest, DbFailed, DbFtsSearchCompleted,
-    DbFtsSearchRequest, DbLocation, DbMigrateRequest, DbMigration, DbMigrationCompleted, DbOutcome,
-    DbParam, DbPlugin, DbQueryCompleted, DbQueryRequest, DbSet, DbState, DbValue,
+    DbError, DbPlugin, DbSet, ExecuteCompleted, ExecuteRequest, Failed, FtsSearchCompleted,
+    FtsSearchRequest, Location, MigrateRequest, Migration, MigrationCompleted, Outcome, Param,
+    QueryCompleted, QueryRequest, State, Value,
 };
 use vmux_ecs::{Shutdown, ShutdownBarrier, ShutdownComplete};
 
 #[derive(Resource, Default)]
 struct RecordedEvents {
-    migrations: Vec<DbMigrationCompleted>,
-    executes: Vec<DbExecuteCompleted>,
-    queries: Vec<DbQueryCompleted>,
-    searches: Vec<DbFtsSearchCompleted>,
-    failures: Vec<DbFailed>,
+    migrations: Vec<MigrationCompleted>,
+    executes: Vec<ExecuteCompleted>,
+    queries: Vec<QueryCompleted>,
+    searches: Vec<FtsSearchCompleted>,
+    failures: Vec<Failed>,
 }
 
 fn capture_migrations(
-    mut reader: MessageReader<DbMigrationCompleted>,
+    mut reader: MessageReader<MigrationCompleted>,
     mut out: ResMut<RecordedEvents>,
 ) {
     out.migrations.extend(reader.read().copied());
 }
 
-fn capture_executes(
-    mut reader: MessageReader<DbExecuteCompleted>,
-    mut out: ResMut<RecordedEvents>,
-) {
+fn capture_executes(mut reader: MessageReader<ExecuteCompleted>, mut out: ResMut<RecordedEvents>) {
     out.executes.extend(reader.read().cloned());
 }
 
-fn capture_queries(mut reader: MessageReader<DbQueryCompleted>, mut out: ResMut<RecordedEvents>) {
+fn capture_queries(mut reader: MessageReader<QueryCompleted>, mut out: ResMut<RecordedEvents>) {
     out.queries.extend(reader.read().cloned());
 }
 
 fn capture_searches(
-    mut reader: MessageReader<DbFtsSearchCompleted>,
+    mut reader: MessageReader<FtsSearchCompleted>,
     mut out: ResMut<RecordedEvents>,
 ) {
     out.searches.extend(reader.read().cloned());
 }
 
-fn capture_failures(mut reader: MessageReader<DbFailed>, mut out: ResMut<RecordedEvents>) {
+fn capture_failures(mut reader: MessageReader<Failed>, mut out: ResMut<RecordedEvents>) {
     out.failures.extend(reader.read().cloned());
 }
 
@@ -85,11 +82,8 @@ fn wait_until(app: &mut App, mut predicate: impl FnMut(&World) -> bool) {
 #[test]
 fn db_outcome_uses_sparse_set_storage() {
     let mut world = World::new();
-    let id = world.register_component::<DbOutcome>();
-    let info = world
-        .components()
-        .get_info(id)
-        .expect("DbOutcome registered");
+    let id = world.register_component::<Outcome>();
+    let info = world.components().get_info(id).expect("Outcome registered");
     assert_eq!(info.storage_type(), StorageType::SparseSet);
 }
 
@@ -98,22 +92,22 @@ fn versioned_migrations_are_idempotent_and_rollback_atomically_on_failure() {
     let temp = tempfile::tempdir().expect("tempdir");
     let db_path = temp.path().join("migrations.sqlite");
     let mut app = build_app();
-    let db = app.world_mut().spawn(DbLocation::File(db_path)).id();
+    let db = app.world_mut().spawn(Location::File(db_path)).id();
 
     let v1_v2 = vec![
-        DbMigration {
+        Migration {
             version: 1,
             name: "create_items".into(),
             sql: "CREATE TABLE items (id INTEGER PRIMARY KEY, title TEXT NOT NULL);".into(),
         },
-        DbMigration {
+        Migration {
             version: 2,
             name: "seed_item".into(),
             sql: "INSERT INTO items (id, title) VALUES (1, 'alpha');".into(),
         },
     ];
 
-    app.world_mut().write_message(DbMigrateRequest {
+    app.world_mut().write_message(MigrateRequest {
         db,
         migrations: v1_v2.clone(),
     });
@@ -126,12 +120,12 @@ fn versioned_migrations_are_idempotent_and_rollback_atomically_on_failure() {
     assert_eq!(first.version, 2);
     assert_eq!(first.applied, 2);
 
-    let state = app.world().get::<DbState>(db).copied().expect("DbState");
+    let state = app.world().get::<State>(db).copied().expect("State");
     assert_eq!(state.schema_version, 2);
     assert!(state.wal_enabled);
     assert!(state.ready);
 
-    app.world_mut().write_message(DbMigrateRequest {
+    app.world_mut().write_message(MigrateRequest {
         db,
         migrations: v1_v2.clone(),
     });
@@ -144,13 +138,13 @@ fn versioned_migrations_are_idempotent_and_rollback_atomically_on_failure() {
     assert_eq!(rerun.applied, 0);
 
     let mut broken = v1_v2.clone();
-    broken.push(DbMigration {
+    broken.push(Migration {
         version: 3,
         name: "broken_atomic".into(),
         sql: "INSERT INTO items (id, title) VALUES (2, 'should_rollback'); THIS IS INVALID SQL;"
             .into(),
     });
-    app.world_mut().write_message(DbMigrateRequest {
+    app.world_mut().write_message(MigrateRequest {
         db,
         migrations: broken,
     });
@@ -165,7 +159,7 @@ fn versioned_migrations_are_idempotent_and_rollback_atomically_on_failure() {
         DbError::MigrationFailed { version: 3, .. }
     ));
 
-    app.world_mut().write_message(DbQueryRequest {
+    app.world_mut().write_message(QueryRequest {
         db,
         tag: "verify_rollback".into(),
         sql: "SELECT id, title FROM items ORDER BY id ASC".into(),
@@ -179,18 +173,18 @@ fn versioned_migrations_are_idempotent_and_rollback_atomically_on_failure() {
     assert_eq!(rows.len(), 1);
     assert_eq!(
         rows[0].values,
-        vec![DbValue::Integer(1), DbValue::Text("alpha".into())]
+        vec![Value::Integer(1), Value::Text("alpha".into())]
     );
 
-    app.world_mut().write_message(DbMigrateRequest {
+    app.world_mut().write_message(MigrateRequest {
         db,
         migrations: vec![
-            DbMigration {
+            Migration {
                 version: 2,
                 name: "out_of_order".into(),
                 sql: "SELECT 1;".into(),
             },
-            DbMigration {
+            Migration {
                 version: 1,
                 name: "earlier".into(),
                 sql: "SELECT 1;".into(),
@@ -211,12 +205,12 @@ fn parameterized_execute_and_query_round_trip_all_value_types_in_memory() {
     let mut app = build_app();
     let db = app
         .world_mut()
-        .spawn(DbLocation::Memory("round_trip_types".into()))
+        .spawn(Location::Memory("round_trip_types".into()))
         .id();
 
-    app.world_mut().write_message(DbMigrateRequest {
+    app.world_mut().write_message(MigrateRequest {
         db,
-        migrations: vec![DbMigration {
+        migrations: vec![Migration {
             version: 1,
             name: "typed_table".into(),
             sql: "CREATE TABLE records (
@@ -235,18 +229,18 @@ fn parameterized_execute_and_query_round_trip_all_value_types_in_memory() {
     });
 
     let raw_bytes = vec![0xDE, 0xAD, 0xBE, 0xEF];
-    app.world_mut().write_message(DbExecuteRequest {
+    app.world_mut().write_message(ExecuteRequest {
         db,
         tag: "insert_record".into(),
         sql: "INSERT INTO records (id, opt_val, count, score, label, payload) VALUES (?1, ?2, ?3, ?4, ?5, ?6)"
             .into(),
         params: vec![
-            DbParam::Integer(10),
-            DbParam::Null,
-            DbParam::Integer(-42),
-            DbParam::Real(3.25),
-            DbParam::Text("hello sqlite".into()),
-            DbParam::Blob(raw_bytes.clone()),
+            Param::Integer(10),
+            Param::Null,
+            Param::Integer(-42),
+            Param::Real(3.25),
+            Param::Text("hello sqlite".into()),
+            Param::Blob(raw_bytes.clone()),
         ],
     });
     wait_until(&mut app, |world| {
@@ -257,11 +251,11 @@ fn parameterized_execute_and_query_round_trip_all_value_types_in_memory() {
     assert_eq!(exec.tag, "insert_record");
     assert_eq!(exec.rows_affected, 1);
 
-    app.world_mut().write_message(DbQueryRequest {
+    app.world_mut().write_message(QueryRequest {
         db,
         tag: "fetch_record".into(),
         sql: "SELECT id, opt_val, count, score, label, payload FROM records WHERE id = ?1".into(),
-        params: vec![DbParam::Integer(10)],
+        params: vec![Param::Integer(10)],
     });
     wait_until(&mut app, |world| {
         world.resource::<RecordedEvents>().queries.len() == 1
@@ -277,12 +271,12 @@ fn parameterized_execute_and_query_round_trip_all_value_types_in_memory() {
     assert_eq!(
         query.rows[0].values,
         vec![
-            DbValue::Integer(10),
-            DbValue::Null,
-            DbValue::Integer(-42),
-            DbValue::Real(3.25),
-            DbValue::Text("hello sqlite".into()),
-            DbValue::Blob(raw_bytes),
+            Value::Integer(10),
+            Value::Null,
+            Value::Integer(-42),
+            Value::Real(3.25),
+            Value::Text("hello sqlite".into()),
+            Value::Blob(raw_bytes),
         ]
     );
 }
@@ -292,11 +286,11 @@ fn wal_mode_supports_concurrent_reads_and_writes_and_shutdown_checkpoint() {
     let temp = tempfile::tempdir().expect("tempdir");
     let db_path = temp.path().join("concurrent_wal.sqlite");
     let mut app = build_app();
-    let db = app.world_mut().spawn(DbLocation::File(db_path)).id();
+    let db = app.world_mut().spawn(Location::File(db_path)).id();
 
-    app.world_mut().write_message(DbMigrateRequest {
+    app.world_mut().write_message(MigrateRequest {
         db,
-        migrations: vec![DbMigration {
+        migrations: vec![Migration {
             version: 1,
             name: "create_events".into(),
             sql: "CREATE TABLE events (id INTEGER PRIMARY KEY AUTOINCREMENT, body TEXT NOT NULL);"
@@ -306,16 +300,16 @@ fn wal_mode_supports_concurrent_reads_and_writes_and_shutdown_checkpoint() {
     wait_until(&mut app, |world| {
         world.resource::<RecordedEvents>().migrations.len() == 1
     });
-    assert!(app.world().get::<DbState>(db).expect("DbState").wal_enabled);
+    assert!(app.world().get::<State>(db).expect("State").wal_enabled);
 
     for idx in 0..8 {
-        app.world_mut().write_message(DbExecuteRequest {
+        app.world_mut().write_message(ExecuteRequest {
             db,
             tag: format!("write_{idx}"),
             sql: "INSERT INTO events (body) VALUES (?1)".into(),
-            params: vec![DbParam::Text(format!("event-{idx}"))],
+            params: vec![Param::Text(format!("event-{idx}"))],
         });
-        app.world_mut().write_message(DbQueryRequest {
+        app.world_mut().write_message(QueryRequest {
             db,
             tag: format!("read_{idx}"),
             sql: "SELECT COUNT(*) AS total FROM events".into(),
@@ -329,7 +323,7 @@ fn wal_mode_supports_concurrent_reads_and_writes_and_shutdown_checkpoint() {
     });
     assert!(app.world().resource::<RecordedEvents>().failures.is_empty());
 
-    app.world_mut().write_message(DbQueryRequest {
+    app.world_mut().write_message(QueryRequest {
         db,
         tag: "final_count".into(),
         sql: "SELECT COUNT(*) AS total FROM events".into(),
@@ -344,7 +338,7 @@ fn wal_mode_supports_concurrent_reads_and_writes_and_shutdown_checkpoint() {
         .queries
         .last()
         .expect("final query");
-    assert_eq!(final_query.rows[0].values, vec![DbValue::Integer(8)]);
+    assert_eq!(final_query.rows[0].values, vec![Value::Integer(8)]);
 
     app.world_mut().run_schedule(Shutdown);
     assert!(app.world().get::<ShutdownBarrier>(db).is_some());
@@ -357,12 +351,12 @@ fn fts5_full_text_search_supports_prefix_phrase_bm25_and_rejects_bad_table_names
     let mut app = build_app();
     let db = app
         .world_mut()
-        .spawn(DbLocation::Memory("fts5_search_test".into()))
+        .spawn(Location::Memory("fts5_search_test".into()))
         .id();
 
-    app.world_mut().write_message(DbMigrateRequest {
+    app.world_mut().write_message(MigrateRequest {
         db,
-        migrations: vec![DbMigration {
+        migrations: vec![Migration {
             version: 1,
             name: "create_fts5".into(),
             sql: "CREATE VIRTUAL TABLE notes_fts USING fts5(title, body);
@@ -376,21 +370,21 @@ fn fts5_full_text_search_supports_prefix_phrase_bm25_and_rejects_bad_table_names
         world.resource::<RecordedEvents>().migrations.len() == 1
     });
 
-    app.world_mut().write_message(DbFtsSearchRequest {
+    app.world_mut().write_message(FtsSearchRequest {
         db,
         tag: "prefix_search".into(),
         table: "notes_fts".into(),
         query: "arch*".into(),
         limit: 10,
     });
-    app.world_mut().write_message(DbFtsSearchRequest {
+    app.world_mut().write_message(FtsSearchRequest {
         db,
         tag: "phrase_search".into(),
         table: "notes_fts".into(),
         query: "\"Bevy ECS\"".into(),
         limit: 10,
     });
-    app.world_mut().write_message(DbFtsSearchRequest {
+    app.world_mut().write_message(FtsSearchRequest {
         db,
         tag: "injection_attempt".into(),
         table: "notes_fts; DROP TABLE notes_fts;--".into(),
@@ -433,7 +427,7 @@ fn missing_db_entity_emits_db_not_found_error() {
     let ghost = app.world_mut().spawn_empty().id();
     app.world_mut().despawn(ghost);
 
-    app.world_mut().write_message(DbQueryRequest {
+    app.world_mut().write_message(QueryRequest {
         db: ghost,
         tag: "ghost_query".into(),
         sql: "SELECT 1".into(),

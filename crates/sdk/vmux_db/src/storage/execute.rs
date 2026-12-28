@@ -1,25 +1,25 @@
 use rusqlite::params_from_iter;
-use rusqlite::types::{Value, ValueRef};
+use rusqlite::types::{Value as SqliteValue, ValueRef};
 
-use crate::model::{DbError, DbOutcome, DbParam, DbRow, DbValue};
+use crate::model::{DbError, Outcome, Param, Row, Value};
 use crate::storage::{SqliteConnection, SqliteTarget};
 
-pub(crate) struct SqlValue(pub(crate) Value);
+pub(crate) struct SqlValue(pub(crate) SqliteValue);
 
-impl From<&DbParam> for SqlValue {
-    fn from(param: &DbParam) -> Self {
+impl From<&Param> for SqlValue {
+    fn from(param: &Param) -> Self {
         let value = match param {
-            DbParam::Null => Value::Null,
-            DbParam::Integer(v) => Value::Integer(*v),
-            DbParam::Real(v) => Value::Real(*v),
-            DbParam::Text(v) => Value::Text(v.clone()),
-            DbParam::Blob(v) => Value::Blob(v.clone()),
+            Param::Null => SqliteValue::Null,
+            Param::Integer(v) => SqliteValue::Integer(*v),
+            Param::Real(v) => SqliteValue::Real(*v),
+            Param::Text(v) => SqliteValue::Text(v.clone()),
+            Param::Blob(v) => SqliteValue::Blob(v.clone()),
         };
         Self(value)
     }
 }
 
-impl From<ValueRef<'_>> for DbValue {
+impl From<ValueRef<'_>> for Value {
     fn from(value: ValueRef<'_>) -> Self {
         match value {
             ValueRef::Null => Self::Null,
@@ -34,7 +34,7 @@ impl From<ValueRef<'_>> for DbValue {
 pub(crate) struct SqliteExecutor(pub(crate) SqliteTarget);
 
 impl SqliteExecutor {
-    pub(crate) fn execute(&self, sql: &str, params: &[DbParam]) -> Result<DbOutcome, DbError> {
+    pub(crate) fn execute(&self, sql: &str, params: &[Param]) -> Result<Outcome, DbError> {
         if sql.trim().is_empty() {
             return Err(DbError::InvalidQuery(
                 "SQL statement must not be empty".to_string(),
@@ -45,13 +45,13 @@ impl SqliteExecutor {
         let rows_affected = conn
             .execute(sql, params_from_iter(bound.iter().map(|value| &value.0)))
             .map_err(|error| DbError::Sqlite(error.to_string()))?;
-        Ok(DbOutcome::Executed {
+        Ok(Outcome::Executed {
             rows_affected,
             wal_enabled,
         })
     }
 
-    pub(crate) fn query(&self, sql: &str, params: &[DbParam]) -> Result<DbOutcome, DbError> {
+    pub(crate) fn query(&self, sql: &str, params: &[Param]) -> Result<Outcome, DbError> {
         if sql.trim().is_empty() {
             return Err(DbError::InvalidQuery(
                 "SQL query must not be empty".to_string(),
@@ -77,13 +77,13 @@ impl SqliteExecutor {
                 let raw = row
                     .get_ref(idx)
                     .map_err(|error| DbError::Sqlite(error.to_string()))?;
-                values.push(DbValue::from(raw));
+                values.push(Value::from(raw));
             }
-            rows.push(DbRow {
+            rows.push(Row {
                 columns: columns.clone(),
                 values,
             });
         }
-        Ok(DbOutcome::Queried { rows, wal_enabled })
+        Ok(Outcome::Queried { rows, wal_enabled })
     }
 }

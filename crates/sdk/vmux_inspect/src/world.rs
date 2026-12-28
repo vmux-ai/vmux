@@ -15,29 +15,27 @@ use vmux_api::inspect::{
 
 use crate::detail::TypeName;
 use crate::redaction::{RedactedType, RedactionConfig};
-use crate::{
-    InspectProbeSet, InspectProbeUpdateSet, InspectProjection, InspectSubscription, InspectWatchers,
-};
+use crate::{InspectProbeSet, InspectProbeUpdateSet, Projection, Subscription, Watchers};
 
 pub(crate) struct WorldProbePlugin;
 
 impl Plugin for WorldProbePlugin {
     fn build(&self, app: &mut App) {
-        app.add_message::<InspectWorldRequest>()
-            .add_message::<InspectWorldResponse>()
+        app.add_message::<WorldRequest>()
+            .add_message::<WorldResponse>()
             .add_systems(Update, collect_requests.in_set(InspectProbeUpdateSet))
             .add_systems(Last, collect.in_set(InspectProbeSet::Collect));
     }
 }
 
 #[derive(Message, Clone)]
-pub struct InspectWorldRequest {
+pub struct WorldRequest {
     pub correlation_id: u64,
     pub query: WorldInspectQuery,
 }
 
 #[derive(Message, Clone)]
-pub struct InspectWorldResponse {
+pub struct WorldResponse {
     pub correlation_id: u64,
     pub page: WorldPage,
 }
@@ -56,19 +54,19 @@ impl Command for WorldProbe {
     type Out = ();
 
     fn apply(self, world: &mut World) {
-        let reqs: Vec<InspectWorldRequest> = world
-            .resource_mut::<bevy_ecs::message::Messages<InspectWorldRequest>>()
+        let reqs: Vec<WorldRequest> = world
+            .resource_mut::<bevy_ecs::message::Messages<WorldRequest>>()
             .drain()
             .collect();
         let active_watchers = self.0
             && world
-                .query::<&InspectWatchers>()
+                .query::<&Watchers>()
                 .iter(world)
                 .next()
                 .is_some_and(|w| w.count > 0);
         let dirty_subs: Vec<_> = if active_watchers {
             world
-                .query::<(Entity, &InspectSubscription)>()
+                .query::<(Entity, &Subscription)>()
                 .iter(world)
                 .filter(|(_, s)| s.dirty)
                 .map(|(e, s)| (e, s.query.clone()))
@@ -91,7 +89,7 @@ impl Command for WorldProbe {
                 redaction: redaction.clone(),
             }
             .apply(world);
-            world.write_message(InspectWorldResponse {
+            world.write_message(WorldResponse {
                 correlation_id: req.correlation_id,
                 page,
             });
@@ -102,7 +100,7 @@ impl Command for WorldProbe {
                 redaction: redaction.clone(),
             }
             .apply(world);
-            if let Some(mut proj) = world.get_mut::<InspectProjection>(entity) {
+            if let Some(mut proj) = world.get_mut::<Projection>(entity) {
                 proj.world = page;
             }
         }

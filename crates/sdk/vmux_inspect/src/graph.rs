@@ -8,41 +8,41 @@ use vmux_api::inspect::{
 use vmux_feature::manifest::{FeatureManifest, Profile};
 
 use crate::{
-    DeclaredPlugin, InspectProbeSet, InspectProbeUpdateSet, InspectProjection, InspectSubscription,
-    InspectWatchers, PluginGraphCatalog, RuntimeIdentity,
+    DeclaredPlugin, InspectProbeSet, InspectProbeUpdateSet, PluginGraphCatalog, Projection,
+    RuntimeIdentity, Subscription, Watchers,
 };
 
 pub(crate) struct GraphProbePlugin;
 
 impl Plugin for GraphProbePlugin {
     fn build(&self, app: &mut App) {
-        app.add_message::<InspectRuntimesRequest>()
-            .add_message::<InspectRuntimesResponse>()
-            .add_message::<InspectGraphRequest>()
-            .add_message::<InspectGraphResponse>()
+        app.add_message::<RuntimesRequest>()
+            .add_message::<RuntimesResponse>()
+            .add_message::<GraphRequest>()
+            .add_message::<GraphResponse>()
             .add_systems(Update, collect_requests.in_set(InspectProbeUpdateSet))
             .add_systems(Last, collect.in_set(InspectProbeSet::Collect));
     }
 }
 
 #[derive(Message, Clone)]
-pub struct InspectRuntimesRequest {
+pub struct RuntimesRequest {
     pub correlation_id: u64,
 }
 
 #[derive(Message, Clone)]
-pub struct InspectRuntimesResponse {
+pub struct RuntimesResponse {
     pub correlation_id: u64,
     pub runtimes: Vec<RuntimeTargetRow>,
 }
 
 #[derive(Message, Clone)]
-pub struct InspectGraphRequest {
+pub struct GraphRequest {
     pub correlation_id: u64,
 }
 
 #[derive(Message, Clone)]
-pub struct InspectGraphResponse {
+pub struct GraphResponse {
     pub correlation_id: u64,
     pub graph: PluginGraphSnapshot,
 }
@@ -102,22 +102,22 @@ impl Command for GraphProbe {
     type Out = ();
 
     fn apply(self, world: &mut World) {
-        let runtime_reqs: Vec<InspectRuntimesRequest> = world
-            .resource_mut::<bevy_ecs::message::Messages<InspectRuntimesRequest>>()
+        let runtime_reqs: Vec<RuntimesRequest> = world
+            .resource_mut::<bevy_ecs::message::Messages<RuntimesRequest>>()
             .drain()
             .collect();
-        let graph_reqs: Vec<InspectGraphRequest> = world
-            .resource_mut::<bevy_ecs::message::Messages<InspectGraphRequest>>()
+        let graph_reqs: Vec<GraphRequest> = world
+            .resource_mut::<bevy_ecs::message::Messages<GraphRequest>>()
             .drain()
             .collect();
         let active_watchers = self.0
             && world
-                .query::<&InspectWatchers>()
+                .query::<&Watchers>()
                 .iter(world)
                 .next()
                 .is_some_and(|watchers| watchers.count > 0);
         let dirty_subs: Vec<Entity> = if active_watchers {
-            let mut query = world.query::<(Entity, &InspectSubscription)>();
+            let mut query = world.query::<(Entity, &Subscription)>();
             query
                 .iter(world)
                 .filter(|(_, sub)| sub.dirty)
@@ -133,7 +133,7 @@ impl Command for GraphProbe {
 
         let Ok(runtimes) = ReadRuntimes.apply(world);
         for req in runtime_reqs {
-            world.write_message(InspectRuntimesResponse {
+            world.write_message(RuntimesResponse {
                 correlation_id: req.correlation_id,
                 runtimes: runtimes.clone(),
             });
@@ -145,13 +145,13 @@ impl Command for GraphProbe {
             }
             .apply(world);
             for req in graph_reqs {
-                world.write_message(InspectGraphResponse {
+                world.write_message(GraphResponse {
                     correlation_id: req.correlation_id,
                     graph: graph.clone(),
                 });
             }
             for entity in dirty_subs {
-                if let Some(mut proj) = world.get_mut::<InspectProjection>(entity) {
+                if let Some(mut proj) = world.get_mut::<Projection>(entity) {
                     proj.runtimes = runtimes.clone();
                     proj.graph = graph.clone();
                 }

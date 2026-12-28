@@ -7,8 +7,8 @@ use vmux_api::protocol::{
 };
 use vmux_ecs::ToolCallSet;
 use vmux_flag::{
-    ClearLocalFlagOverrideRequest, FlagDefinition, FlagEnvOverrides, FlagIndex, FlagKey, FlagSet,
-    FlagState, FlagType, FlagValue, SetLocalFlagOverrideRequest,
+    ClearLocalFlagOverrideRequest, EnvOverrides, FlagSet, FlagType, Index, Key,
+    SetLocalFlagOverrideRequest, Spec, State, Value as FlagValue,
 };
 use vmux_tool::{
     AddedTool, QueryCall, QueryMessage, ToolInputPlugin, ToolQueryPlugin, ToolQueryRouteSet,
@@ -148,9 +148,9 @@ fn apply_queries(
 
 fn handle_set(
     mut queries: PopulatedMessageReader<QueryMessage<AgentFlagsSet>>,
-    index: Option<Res<FlagIndex>>,
-    env: Query<&FlagEnvOverrides>,
-    definitions: Query<&FlagDefinition>,
+    index: Option<Res<Index>>,
+    env: Query<&EnvOverrides>,
+    definitions: Query<&Spec>,
     mut set_requests: Option<ResMut<Messages<SetLocalFlagOverrideRequest>>>,
     mut commands: Commands,
 ) -> Vec<(AgentRequestId, Result<String, String>)> {
@@ -158,13 +158,12 @@ fn handle_set(
     let mut immediate = Vec::new();
     for query in queries.read() {
         let key = query.payload.key.trim();
-        let flag_key = FlagKey::from(key);
-        if !flag_key.is_valid() {
+        let Ok(flag_key) = key.parse::<Key>() else {
             let msg = format!("invalid feature flag key `{key}`");
             let err = serde_json::json!({"code": "invalid_key", "key": key, "message": msg});
             immediate.push((query.request_id, Err(err.to_string())));
             continue;
-        }
+        };
         let (Some(index), Some(requests)) = (index.as_deref(), set_requests.as_mut()) else {
             let err = serde_json::json!({"code": "unavailable", "key": key, "message": "feature flags unavailable"});
             immediate.push((query.request_id, Err(err.to_string())));
@@ -228,8 +227,8 @@ fn handle_set(
 
 fn handle_reset(
     mut queries: PopulatedMessageReader<QueryMessage<AgentFlagsReset>>,
-    index: Option<Res<FlagIndex>>,
-    env: Query<&FlagEnvOverrides>,
+    index: Option<Res<Index>>,
+    env: Query<&EnvOverrides>,
     mut clear_requests: Option<ResMut<Messages<ClearLocalFlagOverrideRequest>>>,
     mut commands: Commands,
 ) -> Vec<(AgentRequestId, Result<String, String>)> {
@@ -237,8 +236,7 @@ fn handle_reset(
     let mut immediate = Vec::new();
     for query in queries.read() {
         let key = query.payload.key.trim();
-        let flag_key = FlagKey::from(key);
-        if !flag_key.is_valid() {
+        let Ok(flag_key) = key.parse::<Key>() else {
             let error = serde_json::json!({
                 "code": "invalid_key",
                 "key": key,
@@ -247,7 +245,7 @@ fn handle_reset(
             .to_string();
             immediate.push((query.request_id, Err(error)));
             continue;
-        }
+        };
         let Some(index) = index.as_deref() else {
             let error = serde_json::json!({
                 "code": "unavailable",
@@ -299,9 +297,9 @@ fn handle_reset(
 
 fn answer_list(
     mut queries: PopulatedMessageReader<QueryMessage<AgentFlagsList>>,
-    index: Option<Res<FlagIndex>>,
-    env: Query<&FlagEnvOverrides>,
-    flags: Query<(&FlagDefinition, &FlagState)>,
+    index: Option<Res<Index>>,
+    env: Query<&EnvOverrides>,
+    flags: Query<(&Spec, &State)>,
 ) -> Vec<(AgentRequestId, Result<String, String>)> {
     let env = env.single().ok();
     let mut replies = Vec::new();
@@ -329,9 +327,9 @@ fn answer_list(
 
 fn finish_pending_replies(
     pending: Populated<(Entity, &PendingFlagToolReply)>,
-    index: Option<Res<FlagIndex>>,
-    env: Query<&FlagEnvOverrides>,
-    flags: Query<(&FlagDefinition, &FlagState)>,
+    index: Option<Res<Index>>,
+    env: Query<&EnvOverrides>,
+    flags: Query<(&Spec, &State)>,
     mut commands: Commands,
 ) -> Vec<(AgentRequestId, Result<String, String>)> {
     let env = env.single().ok();

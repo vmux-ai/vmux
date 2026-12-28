@@ -1,62 +1,62 @@
 use bevy_ecs::prelude::*;
 
-use crate::model::{FlagDefinition, FlagError, FlagKey, FlagSource, FlagValue};
-use crate::rules::FlagCloudSnapshot;
+use crate::model::{FlagError, Key, Source, Spec, Value};
+use crate::rules::CloudSnapshot;
 
 #[derive(Message, Clone, Debug, PartialEq, Eq)]
 pub struct RegisterFlagRequest {
-    pub definition: FlagDefinition,
+    pub definition: Spec,
 }
 
-impl From<FlagDefinition> for RegisterFlagRequest {
-    fn from(definition: FlagDefinition) -> Self {
+impl From<Spec> for RegisterFlagRequest {
+    fn from(definition: Spec) -> Self {
         Self { definition }
     }
 }
 
 #[derive(Message, Clone, Debug, PartialEq, Eq)]
 pub struct SetLocalFlagOverrideRequest {
-    pub key: FlagKey,
-    pub value: FlagValue,
+    pub key: Key,
+    pub value: Value,
 }
 
 #[derive(Message, Clone, Debug, PartialEq, Eq)]
 pub struct ClearLocalFlagOverrideRequest {
-    pub key: FlagKey,
+    pub key: Key,
 }
 
 #[derive(Message, Clone, Debug, PartialEq, Eq)]
 pub struct ApplyFlagSnapshotRequest {
-    pub snapshot: FlagCloudSnapshot,
+    pub snapshot: CloudSnapshot,
 }
 
-impl From<FlagCloudSnapshot> for ApplyFlagSnapshotRequest {
-    fn from(snapshot: FlagCloudSnapshot) -> Self {
+impl From<CloudSnapshot> for ApplyFlagSnapshotRequest {
+    fn from(snapshot: CloudSnapshot) -> Self {
         Self { snapshot }
     }
 }
 
 #[derive(Message, Clone, Debug, PartialEq, Eq)]
 pub struct RecordFlagExposureRequest {
-    pub key: FlagKey,
+    pub key: Key,
 }
 
 #[derive(Message, Event, Clone, Debug, PartialEq, Eq)]
-pub struct FlagChanged {
-    pub key: FlagKey,
-    pub previous: FlagValue,
-    pub current: FlagValue,
-    pub source: FlagSource,
+pub struct ValueChanged {
+    pub key: Key,
+    pub previous: Value,
+    pub current: Value,
+    pub source: Source,
 }
 
 #[derive(Message, Event, Clone, Debug, PartialEq, Eq)]
-pub struct FlagExposure {
-    pub key: FlagKey,
+pub struct Exposure {
+    pub key: Key,
     pub variant: Option<String>,
-    pub source: FlagSource,
+    pub source: Source,
 }
 
 #[derive(Message, Event, Clone, Debug, PartialEq, Eq)]
-pub struct FlagOverrideFailed {
+pub struct OverrideFailed {
     pub error: FlagError,
 }

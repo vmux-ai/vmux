@@ -18,8 +18,8 @@ use super::{
 use crate::platform::PlatformCapturePlugin;
 use crate::recording::ports::{CaptureHandle, CapturePorts, OpenRequest};
 use crate::recording::{
-    CaptureRecordingStartRequest, CaptureRecordingStartResponse, CaptureRecordingStopRequest,
-    CaptureRecordingStopResponse, GIF_FPS, GIF_MAX_EDGE, RECORDING_BITRATE_BPS,
+    GIF_FPS, GIF_MAX_EDGE, RECORDING_BITRATE_BPS, RecordingStartRequest, RecordingStartResponse,
+    RecordingStopRequest, RecordingStopResponse,
 };
 use crate::storage::{DirectoryCreated, DirectoryTreeCreated};
 
@@ -93,8 +93,8 @@ impl Plugin for RecordingCapturePlugin {
 }
 
 fn start(
-    mut requests: MessageReader<CaptureRecordingStartRequest>,
-    mut responses: MessageWriter<CaptureRecordingStartResponse>,
+    mut requests: MessageReader<RecordingStartRequest>,
+    mut responses: MessageWriter<RecordingStartResponse>,
     mut runtime: Query<(&mut CurrentAttempt, Has<ExitRequested>)>,
     attempts: Query<&Phase, With<Attempt>>,
     clock: Res<Clock>,
@@ -120,7 +120,7 @@ fn start(
             None
         };
         if let Some(error) = error {
-            responses.write(CaptureRecordingStartResponse {
+            responses.write(RecordingStartResponse {
                 request_id: request.request_id,
                 result: Err(error),
             });
@@ -157,7 +157,7 @@ fn prepare_open(
         ),
     >,
     windows: Query<(), With<Window>>,
-    mut responses: MessageWriter<CaptureRecordingStartResponse>,
+    mut responses: MessageWriter<RecordingStartResponse>,
     mut commands: Commands,
 ) {
     if ports.single().is_err() {
@@ -166,7 +166,7 @@ fn prepare_open(
     for (entity, attempt, source, paths) in &requests {
         if !windows.contains(vmux_ecs::EntityTargetOps(source.window).entity()) {
             let error = "recording source was retired".to_string();
-            responses.write(CaptureRecordingStartResponse {
+            responses.write(RecordingStartResponse {
                 request_id: attempt.0.request_id,
                 result: Err(error.clone()),
             });
@@ -184,7 +184,7 @@ fn prepare_open(
         if let Err(error) = DirectoryTreeCreated::try_from(source.temporary_root.as_path())
             .and_then(|_| DirectoryCreated::try_from(paths.directory.as_path()))
         {
-            responses.write(CaptureRecordingStartResponse {
+            responses.write(RecordingStartResponse {
                 request_id: attempt.0.request_id,
                 result: Err(error.to_string()),
             });
@@ -247,7 +247,7 @@ fn submit_open_test(
 
 fn apply_open_result(
     results: Query<(Entity, &Attempt, &OpenSubmissionOutcome)>,
-    mut responses: MessageWriter<CaptureRecordingStartResponse>,
+    mut responses: MessageWriter<RecordingStartResponse>,
     mut commands: Commands,
 ) {
     for (entity, attempt, outcome) in &results {
@@ -257,7 +257,7 @@ fn apply_open_result(
                 commands.entity(entity).insert(OpenSubmitted);
             }
             Err(error) => {
-                responses.write(CaptureRecordingStartResponse {
+                responses.write(RecordingStartResponse {
                     request_id: attempt.0.request_id,
                     result: Err(error.clone()),
                 });
@@ -274,7 +274,7 @@ fn receive_opened(
     ports: Query<&CapturePorts>,
     mut attempts: Query<(&Attempt, &mut Phase, Option<&StartResponded>), With<Attempt>>,
     clock: Res<Clock>,
-    mut responses: MessageWriter<CaptureRecordingStartResponse>,
+    mut responses: MessageWriter<RecordingStartResponse>,
     mut commands: Commands,
 ) {
     for ports in &ports {
@@ -298,7 +298,7 @@ fn receive_opened(
                 continue;
             }
             if responded.is_none() {
-                responses.write(CaptureRecordingStartResponse {
+                responses.write(RecordingStartResponse {
                     request_id: attempt.0.request_id,
                     result: receipt
                         .result
@@ -328,7 +328,7 @@ fn receive_opened(
 }
 
 fn stop(
-    mut requests: MessageReader<CaptureRecordingStopRequest>,
+    mut requests: MessageReader<RecordingStopRequest>,
     current: Query<&CurrentAttempt>,
     attempts: Query<
         (
@@ -338,7 +338,7 @@ fn stop(
         ),
         With<Attempt>,
     >,
-    mut responses: MessageWriter<CaptureRecordingStopResponse>,
+    mut responses: MessageWriter<RecordingStopResponse>,
     mut commands: Commands,
 ) {
     let entity = current.single().ok().and_then(|current| {
@@ -349,14 +349,14 @@ fn stop(
     let mut accepted = false;
     for request in requests.read() {
         let Some(entity) = entity else {
-            responses.write(CaptureRecordingStopResponse {
+            responses.write(RecordingStopResponse {
                 request_id: request.request_id,
                 result: Err("no recording available".into()),
             });
             continue;
         };
         let Ok((intent, result, cleanup)) = attempts.get(entity) else {
-            responses.write(CaptureRecordingStopResponse {
+            responses.write(RecordingStopResponse {
                 request_id: request.request_id,
                 result: Err("recording attempt is unavailable".into()),
             });
@@ -367,7 +367,7 @@ fn stop(
                 warn!("recording: retrying retained cleanup: {}", cleanup.0);
                 commands.entity(entity).remove::<CleanupFailure>();
             }
-            responses.write(CaptureRecordingStopResponse {
+            responses.write(RecordingStopResponse {
                 request_id: request.request_id,
                 result: result.0.clone(),
             });
@@ -406,7 +406,7 @@ fn expire(
     )>,
     clock: Res<Clock>,
     windows: Query<(), With<Window>>,
-    mut responses: MessageWriter<CaptureRecordingStartResponse>,
+    mut responses: MessageWriter<RecordingStartResponse>,
     mut commands: Commands,
 ) {
     for (entity, attempt, source, mut phase, deadline, timed_out, intent, responded, operation) in
@@ -427,7 +427,7 @@ fn expire(
                 "timed out preparing capture"
             };
             if responded.is_none() {
-                responses.write(CaptureRecordingStartResponse {
+                responses.write(RecordingStartResponse {
                     request_id: attempt.0.request_id,
                     result: Err(error.into()),
                 });

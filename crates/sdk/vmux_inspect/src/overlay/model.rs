@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 pub const DEFAULT_MAX_EVENT_LOG: usize = 256;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub enum InspectTab {
+pub enum Tab {
     #[default]
     Entities,
     Resources,
@@ -15,19 +15,19 @@ pub enum InspectTab {
 }
 
 #[derive(Component, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct InspectOverlayState {
+pub struct OverlayState {
     pub open: bool,
-    pub active_tab: InspectTab,
+    pub active_tab: Tab,
     pub filter_query: String,
     pub selected_entity: Option<u64>,
     pub max_event_log: usize,
 }
 
-impl Default for InspectOverlayState {
+impl Default for OverlayState {
     fn default() -> Self {
         Self {
             open: false,
-            active_tab: InspectTab::Entities,
+            active_tab: Tab::Entities,
             filter_query: String::new(),
             selected_entity: None,
             max_event_log: DEFAULT_MAX_EVENT_LOG,
@@ -36,7 +36,7 @@ impl Default for InspectOverlayState {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct InspectEntitySummary {
+pub struct EntitySummary {
     pub entity_bits: u64,
     pub name: Option<String>,
     pub component_count: usize,
@@ -44,12 +44,12 @@ pub struct InspectEntitySummary {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct InspectResourceSummary {
+pub struct ResourceSummary {
     pub type_name: String,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct InspectEventRecord {
+pub struct EventRecord {
     pub seq: u64,
     pub kind: String,
     pub summary: String,
@@ -57,12 +57,12 @@ pub struct InspectEventRecord {
 }
 
 #[derive(Component, Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct InspectSnapshot {
+pub struct Snapshot {
     pub revision: u64,
     pub entity_count: usize,
-    pub entities: Vec<InspectEntitySummary>,
-    pub resources: Vec<InspectResourceSummary>,
-    pub recent_events: VecDeque<InspectEventRecord>,
+    pub entities: Vec<EntitySummary>,
+    pub resources: Vec<ResourceSummary>,
+    pub recent_events: VecDeque<EventRecord>,
     pub json_export: Option<String>,
 }
 
@@ -71,7 +71,7 @@ pub struct ToggleInspectOverlayRequest;
 
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SetInspectTabRequest {
-    pub tab: InspectTab,
+    pub tab: Tab,
 }
 
 #[derive(Message, Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -97,7 +97,7 @@ pub struct RecordInspectEventRequest {
 pub struct ExportInspectJsonRequest;
 
 #[derive(Message, Event, Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct InspectSnapshotUpdated {
+pub struct SnapshotUpdated {
     pub revision: u64,
     pub entity_count: usize,
 }

@@ -12,9 +12,7 @@ use store::{
 };
 
 use crate::redaction::RedactionConfig;
-use crate::{
-    InspectProbeSet, InspectProbeUpdateSet, InspectProjection, InspectSubscription, InspectWatchers,
-};
+use crate::{InspectProbeSet, InspectProbeUpdateSet, Projection, Subscription, Watchers};
 
 mod capture;
 mod store;
@@ -30,16 +28,16 @@ pub(crate) struct SnapshotApplySet;
 
 impl Plugin for SnapshotProbePlugin {
     fn build(&self, app: &mut App) {
-        app.add_message::<InspectSnapshotCaptureRequest>()
-            .add_message::<InspectSnapshotCaptured>()
-            .add_message::<InspectSnapshotDeleteRequest>()
-            .add_message::<InspectSnapshotDeleted>()
-            .add_message::<InspectSnapshotPinRequest>()
-            .add_message::<InspectSnapshotPinned>()
-            .add_message::<InspectSnapshotsListRequest>()
-            .add_message::<InspectSnapshotsListed>()
-            .add_message::<InspectDiffPrepareRequest>()
-            .add_message::<InspectDiffPrepared>()
+        app.add_message::<SnapshotCaptureRequest>()
+            .add_message::<SnapshotCaptured>()
+            .add_message::<SnapshotDeleteRequest>()
+            .add_message::<SnapshotDeleted>()
+            .add_message::<SnapshotPinRequest>()
+            .add_message::<SnapshotPinned>()
+            .add_message::<SnapshotsListRequest>()
+            .add_message::<SnapshotsListed>()
+            .add_message::<DiffPrepareRequest>()
+            .add_message::<DiffPrepared>()
             .add_systems(
                 Update,
                 (apply, prepare_diffs)
@@ -52,56 +50,56 @@ impl Plugin for SnapshotProbePlugin {
 }
 
 #[derive(Message, Clone)]
-pub struct InspectSnapshotCaptureRequest {
+pub struct SnapshotCaptureRequest {
     pub correlation_id: u64,
     pub label: Option<String>,
 }
 
 #[derive(Message, Clone)]
-pub struct InspectSnapshotCaptured {
+pub struct SnapshotCaptured {
     pub correlation_id: u64,
     pub result: Result<SnapshotSummary, String>,
 }
 
 #[derive(Message, Clone)]
-pub struct InspectSnapshotDeleteRequest {
+pub struct SnapshotDeleteRequest {
     pub correlation_id: u64,
     pub id: String,
 }
 
 #[derive(Message, Clone)]
-pub struct InspectSnapshotDeleted {
+pub struct SnapshotDeleted {
     pub correlation_id: u64,
     pub id: String,
     pub deleted: bool,
 }
 
 #[derive(Message, Clone)]
-pub struct InspectSnapshotPinRequest {
+pub struct SnapshotPinRequest {
     pub correlation_id: u64,
     pub id: String,
     pub pinned: bool,
 }
 
 #[derive(Message, Clone)]
-pub struct InspectSnapshotPinned {
+pub struct SnapshotPinned {
     pub correlation_id: u64,
     pub result: Result<bool, String>,
 }
 
 #[derive(Message, Clone)]
-pub struct InspectSnapshotsListRequest {
+pub struct SnapshotsListRequest {
     pub correlation_id: u64,
 }
 
 #[derive(Message, Clone)]
-pub struct InspectSnapshotsListed {
+pub struct SnapshotsListed {
     pub correlation_id: u64,
     pub snapshots: Vec<SnapshotSummary>,
 }
 
 #[derive(Message, Clone)]
-pub struct InspectDiffPrepareRequest {
+pub struct DiffPrepareRequest {
     pub correlation_id: u64,
     pub before_id: String,
     pub after_id: Option<String>,
@@ -109,26 +107,26 @@ pub struct InspectDiffPrepareRequest {
 }
 
 #[derive(Message, Clone)]
-pub struct InspectDiffPrepared {
+pub struct DiffPrepared {
     pub correlation_id: u64,
     pub result: Result<(Arc<SnapshotData>, Arc<SnapshotData>), String>,
 }
 
 fn apply(world: &mut World) {
     let captures: Vec<_> = world
-        .resource_mut::<bevy_ecs::message::Messages<InspectSnapshotCaptureRequest>>()
+        .resource_mut::<bevy_ecs::message::Messages<SnapshotCaptureRequest>>()
         .drain()
         .collect();
     let deletes: Vec<_> = world
-        .resource_mut::<bevy_ecs::message::Messages<InspectSnapshotDeleteRequest>>()
+        .resource_mut::<bevy_ecs::message::Messages<SnapshotDeleteRequest>>()
         .drain()
         .collect();
     let pins: Vec<_> = world
-        .resource_mut::<bevy_ecs::message::Messages<InspectSnapshotPinRequest>>()
+        .resource_mut::<bevy_ecs::message::Messages<SnapshotPinRequest>>()
         .drain()
         .collect();
     let lists: Vec<_> = world
-        .resource_mut::<bevy_ecs::message::Messages<InspectSnapshotsListRequest>>()
+        .resource_mut::<bevy_ecs::message::Messages<SnapshotsListRequest>>()
         .drain()
         .collect();
 
@@ -157,14 +155,14 @@ fn apply(world: &mut World) {
             data,
         }
         .apply(world);
-        world.write_message(InspectSnapshotCaptured {
+        world.write_message(SnapshotCaptured {
             correlation_id: req.correlation_id,
             result,
         });
     }
     for req in deletes {
         let Ok(deleted) = DeleteSnapshotCommand(req.id.clone()).apply(world);
-        world.write_message(InspectSnapshotDeleted {
+        world.write_message(SnapshotDeleted {
             correlation_id: req.correlation_id,
             id: req.id,
             deleted,
@@ -176,14 +174,14 @@ fn apply(world: &mut World) {
             pinned: req.pinned,
         }
         .apply(world);
-        world.write_message(InspectSnapshotPinned {
+        world.write_message(SnapshotPinned {
             correlation_id: req.correlation_id,
             result,
         });
     }
     for req in lists {
         let Ok(snapshots) = ListSnapshotsCommand.apply(world);
-        world.write_message(InspectSnapshotsListed {
+        world.write_message(SnapshotsListed {
             correlation_id: req.correlation_id,
             snapshots,
         });
@@ -192,7 +190,7 @@ fn apply(world: &mut World) {
 
 fn prepare_diffs(world: &mut World) {
     let diffs: Vec<_> = world
-        .resource_mut::<bevy_ecs::message::Messages<InspectDiffPrepareRequest>>()
+        .resource_mut::<bevy_ecs::message::Messages<DiffPrepareRequest>>()
         .drain()
         .collect();
     if diffs.is_empty() {
@@ -225,7 +223,7 @@ fn prepare_diffs(world: &mut World) {
                 after.map(|after| (before, after))
             }
         };
-        world.write_message(InspectDiffPrepared {
+        world.write_message(DiffPrepared {
             correlation_id: req.correlation_id,
             result,
         });
@@ -234,7 +232,7 @@ fn prepare_diffs(world: &mut World) {
 
 fn finish(world: &mut World) {
     if !world
-        .query::<&InspectWatchers>()
+        .query::<&Watchers>()
         .iter(world)
         .next()
         .is_some_and(|watchers| watchers.count > 0)
@@ -242,7 +240,7 @@ fn finish(world: &mut World) {
         return;
     }
     let dirty_subs: Vec<Entity> = world
-        .query::<(Entity, &InspectSubscription)>()
+        .query::<(Entity, &Subscription)>()
         .iter(world)
         .filter_map(|(entity, sub)| sub.dirty.then_some(entity))
         .collect();
@@ -251,11 +249,11 @@ fn finish(world: &mut World) {
     }
     let Ok(snapshots) = ListSnapshotsCommand.apply(world);
     for entity in dirty_subs {
-        if let Some(mut proj) = world.get_mut::<InspectProjection>(entity) {
+        if let Some(mut proj) = world.get_mut::<Projection>(entity) {
             proj.snapshots = snapshots.clone();
             proj.revision = proj.revision.wrapping_add(1);
         }
-        if let Some(mut sub) = world.get_mut::<InspectSubscription>(entity) {
+        if let Some(mut sub) = world.get_mut::<Subscription>(entity) {
             sub.dirty = false;
         }
     }

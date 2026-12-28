@@ -8,16 +8,14 @@ use vmux_ecs::Uuid;
 use vmux_feature::manifest::{CompositionPlugin, FeaturePlugin, Profile};
 
 use crate::{
-    DeclaredPlugin, INSPECT_MUTATE_PERMISSION, InspectDiffPrepareRequest, InspectDiffPrepared,
-    InspectEntityRequest, InspectEntityResponse, InspectGraphRequest, InspectGraphResponse,
-    InspectMutateComponentRequest, InspectMutationUnlockRequest, InspectMutationUnlockResponse,
-    InspectProbePlugin, InspectProjection, InspectResourceRequest, InspectResourceResponse,
-    InspectSnapshotCaptureRequest, InspectSnapshotCaptured, InspectSnapshotPinRequest,
-    InspectSnapshotsListRequest, InspectSnapshotsListed, InspectSubscription,
-    InspectTraceControlRequest, InspectTraceQueryRequest, InspectTraceQueryResponse,
-    InspectWatchers, InspectWorldRequest, InspectWorldResponse, MAX_SNAPSHOTS, MAX_TRACE_ENTRIES,
-    MutateComponentReply, MutationPolicy, PluginGraphCatalog, RollbackMutationReply,
-    RollbackMutationRequest, SnapshotRecord, TraceRecordRequest, TraceRing, diff,
+    DeclaredPlugin, DiffPrepareRequest, DiffPrepared, EntityRequest, EntityResponse, GraphRequest,
+    GraphResponse, INSPECT_MUTATE_PERMISSION, InspectProbePlugin, MAX_SNAPSHOTS, MAX_TRACE_ENTRIES,
+    MutateComponentReply, MutateComponentRequest, MutationPolicy, MutationUnlockRequest,
+    MutationUnlockResponse, PluginGraphCatalog, Projection, ResourceRequest, ResourceResponse,
+    RollbackMutationReply, RollbackMutationRequest, SnapshotCaptureRequest, SnapshotCaptured,
+    SnapshotPinRequest, SnapshotRecord, SnapshotsListRequest, SnapshotsListed, Subscription,
+    TraceControlRequest, TraceQueryRequest, TraceQueryResponse, TraceRecordRequest, TraceRing,
+    Watchers, WorldRequest, WorldResponse, diff,
 };
 
 #[derive(Component, Reflect)]
@@ -107,32 +105,23 @@ fn watchers_gate_stays_inactive_until_attached() {
     let sub = app
         .world_mut()
         .spawn((
-            InspectSubscription {
+            Subscription {
                 dirty: true,
                 ..Default::default()
             },
-            InspectProjection::default(),
+            Projection::default(),
         ))
         .id();
 
     app.update();
-    assert_eq!(
-        app.world().get::<InspectProjection>(sub).unwrap().revision,
-        0
-    );
+    assert_eq!(app.world().get::<Projection>(sub).unwrap().revision, 0);
 
-    with_singleton_mut::<InspectWatchers>(&mut app, |w| w.count += 1);
+    with_singleton_mut::<Watchers>(&mut app, |w| w.count += 1);
     app.update();
-    assert_eq!(
-        app.world().get::<InspectProjection>(sub).unwrap().revision,
-        1
-    );
+    assert_eq!(app.world().get::<Projection>(sub).unwrap().revision, 1);
 
-    with_singleton_mut::<InspectWatchers>(&mut app, |w| w.count -= 1);
-    assert_eq!(
-        read_singleton::<InspectWatchers, _>(&mut app, |w| w.count),
-        0
-    );
+    with_singleton_mut::<Watchers>(&mut app, |w| w.count -= 1);
+    assert_eq!(read_singleton::<Watchers, _>(&mut app, |w| w.count), 0);
 }
 
 #[test]
@@ -154,11 +143,11 @@ fn redaction_hides_sensitive_types_and_fields_while_allowing_safe_metadata() {
         ))
         .id();
 
-    app.world_mut().write_message(InspectEntityRequest {
+    app.world_mut().write_message(EntityRequest {
         correlation_id: 1,
         entity: entity.to_bits(),
     });
-    app.world_mut().write_message(InspectResourceRequest {
+    app.world_mut().write_message(ResourceRequest {
         correlation_id: 2,
         name: "SampleSettings".to_string(),
     });
@@ -166,7 +155,7 @@ fn redaction_hides_sensitive_types_and_fields_while_allowing_safe_metadata() {
 
     let entity_detail = app
         .world_mut()
-        .resource_mut::<bevy_ecs::message::Messages<InspectEntityResponse>>()
+        .resource_mut::<bevy_ecs::message::Messages<EntityResponse>>()
         .drain()
         .next()
         .and_then(|resp| resp.detail)
@@ -209,7 +198,7 @@ fn redaction_hides_sensitive_types_and_fields_while_allowing_safe_metadata() {
 
     let resource = app
         .world_mut()
-        .resource_mut::<bevy_ecs::message::Messages<InspectResourceResponse>>()
+        .resource_mut::<bevy_ecs::message::Messages<ResourceResponse>>()
         .drain()
         .next()
         .and_then(|resp| resp.detail)
@@ -238,12 +227,12 @@ fn plugin_graph_combines_profile_declared_plugins_and_feature_manifests() {
     });
 
     app.world_mut()
-        .write_message(InspectGraphRequest { correlation_id: 7 });
+        .write_message(GraphRequest { correlation_id: 7 });
     app.update();
 
     let graph_snapshot = app
         .world_mut()
-        .resource_mut::<bevy_ecs::message::Messages<InspectGraphResponse>>()
+        .resource_mut::<bevy_ecs::message::Messages<GraphResponse>>()
         .drain()
         .next()
         .unwrap()
@@ -273,7 +262,7 @@ fn world_reader_paginates_entities_and_exposes_relationships() {
         .spawn((Name::new("ChildTab"), ChildOf(parent)))
         .id();
 
-    app.world_mut().write_message(InspectWorldRequest {
+    app.world_mut().write_message(WorldRequest {
         correlation_id: 10,
         query: WorldInspectQuery {
             search: "Pane".to_string(),
@@ -281,7 +270,7 @@ fn world_reader_paginates_entities_and_exposes_relationships() {
             ..Default::default()
         },
     });
-    app.world_mut().write_message(InspectEntityRequest {
+    app.world_mut().write_message(EntityRequest {
         correlation_id: 11,
         entity: child.to_bits(),
     });
@@ -289,7 +278,7 @@ fn world_reader_paginates_entities_and_exposes_relationships() {
 
     let page = app
         .world_mut()
-        .resource_mut::<bevy_ecs::message::Messages<InspectWorldResponse>>()
+        .resource_mut::<bevy_ecs::message::Messages<WorldResponse>>()
         .drain()
         .next()
         .unwrap()
@@ -300,7 +289,7 @@ fn world_reader_paginates_entities_and_exposes_relationships() {
 
     let child_detail = app
         .world_mut()
-        .resource_mut::<bevy_ecs::message::Messages<InspectEntityResponse>>()
+        .resource_mut::<bevy_ecs::message::Messages<EntityResponse>>()
         .drain()
         .next()
         .and_then(|resp| resp.detail)
@@ -329,15 +318,14 @@ fn snapshot_store_enforces_limits_and_diff_detects_changes() {
         ))
         .id();
 
-    app.world_mut()
-        .write_message(InspectSnapshotCaptureRequest {
-            correlation_id: 1,
-            label: Some("before".into()),
-        });
+    app.world_mut().write_message(SnapshotCaptureRequest {
+        correlation_id: 1,
+        label: Some("before".into()),
+    });
     app.update();
     let first = app
         .world_mut()
-        .resource_mut::<bevy_ecs::message::Messages<InspectSnapshotCaptured>>()
+        .resource_mut::<bevy_ecs::message::Messages<SnapshotCaptured>>()
         .drain()
         .next()
         .unwrap()
@@ -348,22 +336,21 @@ fn snapshot_store_enforces_limits_and_diff_detects_changes() {
     app.world_mut()
         .spawn((Name::new("Added"), Uuid("added-2".to_string())));
 
-    app.world_mut()
-        .write_message(InspectSnapshotCaptureRequest {
-            correlation_id: 2,
-            label: Some("after".into()),
-        });
+    app.world_mut().write_message(SnapshotCaptureRequest {
+        correlation_id: 2,
+        label: Some("after".into()),
+    });
     app.update();
     let second = app
         .world_mut()
-        .resource_mut::<bevy_ecs::message::Messages<InspectSnapshotCaptured>>()
+        .resource_mut::<bevy_ecs::message::Messages<SnapshotCaptured>>()
         .drain()
         .next()
         .unwrap()
         .result
         .unwrap();
 
-    app.world_mut().write_message(InspectDiffPrepareRequest {
+    app.world_mut().write_message(DiffPrepareRequest {
         correlation_id: 3,
         before_id: first.id.clone(),
         after_id: Some(second.id.clone()),
@@ -372,7 +359,7 @@ fn snapshot_store_enforces_limits_and_diff_detects_changes() {
     app.update();
     let (before_data, after_data) = app
         .world_mut()
-        .resource_mut::<bevy_ecs::message::Messages<InspectDiffPrepared>>()
+        .resource_mut::<bevy_ecs::message::Messages<DiffPrepared>>()
         .drain()
         .next()
         .unwrap()
@@ -396,12 +383,12 @@ fn snapshot_store_enforces_limits_and_diff_detects_changes() {
             .contains("secret-a")
     );
 
-    app.world_mut().write_message(InspectSnapshotPinRequest {
+    app.world_mut().write_message(SnapshotPinRequest {
         correlation_id: 4,
         id: first.id.clone(),
         pinned: true,
     });
-    app.world_mut().write_message(InspectSnapshotPinRequest {
+    app.world_mut().write_message(SnapshotPinRequest {
         correlation_id: 5,
         id: second.id.clone(),
         pinned: true,
@@ -409,20 +396,19 @@ fn snapshot_store_enforces_limits_and_diff_detects_changes() {
     app.update();
 
     for idx in 0..10 {
-        app.world_mut()
-            .write_message(InspectSnapshotCaptureRequest {
-                correlation_id: 100 + idx,
-                label: Some(format!("extra-{idx}")),
-            });
+        app.world_mut().write_message(SnapshotCaptureRequest {
+            correlation_id: 100 + idx,
+            label: Some(format!("extra-{idx}")),
+        });
         app.update();
     }
-    app.world_mut().write_message(InspectSnapshotsListRequest {
+    app.world_mut().write_message(SnapshotsListRequest {
         correlation_id: 999,
     });
     app.update();
     let retained = app
         .world_mut()
-        .resource_mut::<bevy_ecs::message::Messages<InspectSnapshotsListed>>()
+        .resource_mut::<bevy_ecs::message::Messages<SnapshotsListed>>()
         .drain()
         .next()
         .unwrap()
@@ -458,7 +444,7 @@ fn trace_tap_is_idle_when_off_redacts_secrets_and_enforces_ring_bounds() {
         .entries
         .is_empty()));
 
-    app.world_mut().write_message(InspectTraceControlRequest {
+    app.world_mut().write_message(TraceControlRequest {
         correlation_id: 1,
         recording: Some(true),
         clear: false,
@@ -487,7 +473,7 @@ fn trace_tap_is_idle_when_off_redacts_secrets_and_enforces_ring_bounds() {
     });
     app.update();
 
-    app.world_mut().write_message(InspectTraceQueryRequest {
+    app.world_mut().write_message(TraceQueryRequest {
         correlation_id: 2,
         query: vmux_api::inspect::TraceQuery::default(),
     });
@@ -495,7 +481,7 @@ fn trace_tap_is_idle_when_off_redacts_secrets_and_enforces_ring_bounds() {
 
     let page = app
         .world_mut()
-        .resource_mut::<bevy_ecs::message::Messages<InspectTraceQueryResponse>>()
+        .resource_mut::<bevy_ecs::message::Messages<TraceQueryResponse>>()
         .drain()
         .next()
         .unwrap()
@@ -522,14 +508,14 @@ fn trace_tap_is_idle_when_off_redacts_secrets_and_enforces_ring_bounds() {
             byte_size: 4,
         });
     }
-    app.world_mut().write_message(InspectTraceQueryRequest {
+    app.world_mut().write_message(TraceQueryRequest {
         correlation_id: 3,
         query: vmux_api::inspect::TraceQuery::default(),
     });
     app.update();
     let bounded = app
         .world_mut()
-        .resource_mut::<bevy_ecs::message::Messages<InspectTraceQueryResponse>>()
+        .resource_mut::<bevy_ecs::message::Messages<TraceQueryResponse>>()
         .drain()
         .next()
         .unwrap()
@@ -574,26 +560,25 @@ fn mutation_refuses_release_mode_and_locked_session_with_audit_entries() {
 
     with_singleton_mut::<MutationPolicy>(&mut app, |p| p.build_enabled = false);
     app.world_mut()
-        .write_message(InspectGraphRequest { correlation_id: 1 });
-    app.world_mut().write_message(InspectMutationUnlockRequest {
+        .write_message(GraphRequest { correlation_id: 1 });
+    app.world_mut().write_message(MutationUnlockRequest {
         correlation_id: 2,
         unlocked: true,
         actor: MutationActor::Human,
     });
-    app.world_mut()
-        .write_message(InspectMutateComponentRequest {
-            correlation_id: 3,
-            entity: entity.to_bits(),
-            component_name: "EditableCounter".into(),
-            field_path: String::new(),
-            new_value_json: r#"{"label":"hack","count":9}"#.into(),
-            actor: MutationActor::Agent,
-        });
+    app.world_mut().write_message(MutateComponentRequest {
+        correlation_id: 3,
+        entity: entity.to_bits(),
+        component_name: "EditableCounter".into(),
+        field_path: String::new(),
+        new_value_json: r#"{"label":"hack","count":9}"#.into(),
+        actor: MutationActor::Agent,
+    });
     app.update();
 
     let graph = app
         .world_mut()
-        .resource_mut::<bevy_ecs::message::Messages<InspectGraphResponse>>()
+        .resource_mut::<bevy_ecs::message::Messages<GraphResponse>>()
         .drain()
         .next()
         .unwrap()
@@ -613,7 +598,7 @@ fn mutation_refuses_release_mode_and_locked_session_with_audit_entries() {
 
     let unlock = app
         .world_mut()
-        .resource_mut::<bevy_ecs::message::Messages<InspectMutationUnlockResponse>>()
+        .resource_mut::<bevy_ecs::message::Messages<MutationUnlockResponse>>()
         .drain()
         .next()
         .unwrap();
@@ -630,15 +615,14 @@ fn mutation_refuses_release_mode_and_locked_session_with_audit_entries() {
     assert_eq!(app.world().get::<EditableCounter>(entity).unwrap().count, 1);
 
     with_singleton_mut::<MutationPolicy>(&mut app, |p| p.build_enabled = true);
-    app.world_mut()
-        .write_message(InspectMutateComponentRequest {
-            correlation_id: 4,
-            entity: entity.to_bits(),
-            component_name: "EditableCounter".into(),
-            field_path: String::new(),
-            new_value_json: r#"{"count":2}"#.into(),
-            actor: MutationActor::Human,
-        });
+    app.world_mut().write_message(MutateComponentRequest {
+        correlation_id: 4,
+        entity: entity.to_bits(),
+        component_name: "EditableCounter".into(),
+        field_path: String::new(),
+        new_value_json: r#"{"count":2}"#.into(),
+        actor: MutationActor::Human,
+    });
     app.update();
     let locked_resp = app
         .world_mut()
@@ -676,31 +660,29 @@ fn mutation_applies_reflected_edit_captures_snapshot_and_rolls_back() {
         ))
         .id();
 
-    app.world_mut().write_message(InspectMutationUnlockRequest {
+    app.world_mut().write_message(MutationUnlockRequest {
         correlation_id: 1,
         unlocked: true,
         actor: MutationActor::Human,
     });
     app.update();
 
-    app.world_mut()
-        .write_message(InspectMutateComponentRequest {
-            correlation_id: 2,
-            entity: entity.to_bits(),
-            component_name: "PublicNote".into(),
-            field_path: String::new(),
-            new_value_json: r#"{"title":"nope"}"#.into(),
-            actor: MutationActor::Human,
-        });
-    app.world_mut()
-        .write_message(InspectMutateComponentRequest {
-            correlation_id: 3,
-            entity: entity.to_bits(),
-            component_name: "EditableCounter".into(),
-            field_path: String::new(),
-            new_value_json: r#"{"label":"after","count":42}"#.into(),
-            actor: MutationActor::Human,
-        });
+    app.world_mut().write_message(MutateComponentRequest {
+        correlation_id: 2,
+        entity: entity.to_bits(),
+        component_name: "PublicNote".into(),
+        field_path: String::new(),
+        new_value_json: r#"{"title":"nope"}"#.into(),
+        actor: MutationActor::Human,
+    });
+    app.world_mut().write_message(MutateComponentRequest {
+        correlation_id: 3,
+        entity: entity.to_bits(),
+        component_name: "EditableCounter".into(),
+        field_path: String::new(),
+        new_value_json: r#"{"label":"after","count":42}"#.into(),
+        actor: MutationActor::Human,
+    });
     app.update();
 
     let responses: Vec<_> = app
@@ -795,22 +777,21 @@ fn mutation_rollback_restores_long_strings_and_structs_with_unsupported_sibling_
         ))
         .id();
 
-    app.world_mut().write_message(InspectMutationUnlockRequest {
+    app.world_mut().write_message(MutationUnlockRequest {
         correlation_id: 1,
         unlocked: true,
         actor: MutationActor::Human,
     });
     app.update();
 
-    app.world_mut()
-        .write_message(InspectMutateComponentRequest {
-            correlation_id: 2,
-            entity: entity.to_bits(),
-            component_name: "RichEditable".into(),
-            field_path: "text".into(),
-            new_value_json: r#""short""#.into(),
-            actor: MutationActor::Human,
-        });
+    app.world_mut().write_message(MutateComponentRequest {
+        correlation_id: 2,
+        entity: entity.to_bits(),
+        component_name: "RichEditable".into(),
+        field_path: "text".into(),
+        new_value_json: r#""short""#.into(),
+        actor: MutationActor::Human,
+    });
     app.update();
     let record = app
         .world_mut()
@@ -857,7 +838,7 @@ struct CapturedCounter {
 }
 
 fn count_captured_snapshots(
-    mut reader: MessageReader<InspectSnapshotCaptured>,
+    mut reader: MessageReader<SnapshotCaptured>,
     mut counter: ResMut<CapturedCounter>,
 ) {
     for msg in reader.read() {
@@ -886,12 +867,11 @@ fn finalize_mutations_does_not_redeliver_prior_snapshot_captured_messages() {
         ))
         .id();
 
-    app.world_mut()
-        .write_message(InspectSnapshotCaptureRequest {
-            correlation_id: 777,
-            label: Some("prior".into()),
-        });
-    app.world_mut().write_message(InspectMutationUnlockRequest {
+    app.world_mut().write_message(SnapshotCaptureRequest {
+        correlation_id: 777,
+        label: Some("prior".into()),
+    });
+    app.world_mut().write_message(MutationUnlockRequest {
         correlation_id: 1,
         unlocked: true,
         actor: MutationActor::Human,
@@ -899,15 +879,14 @@ fn finalize_mutations_does_not_redeliver_prior_snapshot_captured_messages() {
     app.update();
     assert_eq!(app.world().resource::<CapturedCounter>().seen_target, 1);
 
-    app.world_mut()
-        .write_message(InspectMutateComponentRequest {
-            correlation_id: 2,
-            entity: entity.to_bits(),
-            component_name: "EditableCounter".into(),
-            field_path: "count".into(),
-            new_value_json: "99".into(),
-            actor: MutationActor::Human,
-        });
+    app.world_mut().write_message(MutateComponentRequest {
+        correlation_id: 2,
+        entity: entity.to_bits(),
+        component_name: "EditableCounter".into(),
+        field_path: "count".into(),
+        new_value_json: "99".into(),
+        actor: MutationActor::Human,
+    });
     app.update();
     assert_eq!(
         app.world().get::<EditableCounter>(entity).unwrap().count,
@@ -916,7 +895,7 @@ fn finalize_mutations_does_not_redeliver_prior_snapshot_captured_messages() {
     assert_eq!(
         app.world().resource::<CapturedCounter>().seen_target,
         1,
-        "unrelated prior-frame InspectSnapshotCaptured was re-delivered"
+        "unrelated prior-frame SnapshotCaptured was re-delivered"
     );
 }
 
@@ -964,7 +943,7 @@ fn component_filter_matches_exact_short_name_and_summary_keeps_all_components() 
     app.world_mut()
         .spawn((Name::new("SubstringOnly"), PublicNoteExtra));
 
-    app.world_mut().write_message(InspectWorldRequest {
+    app.world_mut().write_message(WorldRequest {
         correlation_id: 42,
         query: WorldInspectQuery {
             component_filter: Some("PublicNote".into()),
@@ -976,7 +955,7 @@ fn component_filter_matches_exact_short_name_and_summary_keeps_all_components() 
 
     let page = app
         .world_mut()
-        .resource_mut::<bevy_ecs::message::Messages<InspectWorldResponse>>()
+        .resource_mut::<bevy_ecs::message::Messages<WorldResponse>>()
         .drain()
         .next()
         .unwrap()

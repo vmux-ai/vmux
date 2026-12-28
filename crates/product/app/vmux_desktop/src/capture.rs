@@ -4,7 +4,7 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::relationship::Relationship;
 use bevy_window::prelude::*;
-use vmux_capture::{CaptureSize, CaptureTarget, CropRect};
+use vmux_capture::{CropRect, Size, Target};
 use vmux_command::WriteCommandRequests;
 use vmux_contract::TuiWindow;
 use vmux_ecs::Active;
@@ -18,13 +18,13 @@ use vmux_profile::Product;
 
 #[cfg(feature = "recording")]
 use vmux_capture::recording::{
-    CaptureRecordingCancelRequest, CaptureRecordingStartRequest, CaptureRecordingStartResponse,
-    CaptureRecordingStopRequest, CaptureRecordingStopResponse, RecordingPlugin, RecordingSet,
-    RecordingStatus,
+    RecordingCancelRequest, RecordingPlugin, RecordingSet, RecordingStartRequest,
+    RecordingStartResponse, RecordingStatus, RecordingStopRequest, RecordingStopResponse,
 };
 #[cfg(feature = "screenshots")]
 use vmux_capture::screenshots::{
-    CaptureScreenshotRequest, CaptureScreenshotResponse, ScreenshotPlugin, ScreenshotSet,
+    ScreenshotPlugin, ScreenshotRequest as CaptureScreenshotRequest,
+    ScreenshotResponse as CaptureScreenshotResponse, ScreenshotSet,
 };
 #[cfg(feature = "recording")]
 use vmux_ecs::EntityTarget;
@@ -139,7 +139,7 @@ fn forward_screenshot_requests(
                 break 'resolve Err("focused vmux window not found".into());
             };
             let res = &native_window.resolution;
-            let size = CaptureSize::new(res.physical_width(), res.physical_height());
+            let size = Size::from((res.physical_width(), res.physical_height()));
             let crop = if let Some(id) = pane {
                 let Some(n) = computed else {
                     break 'resolve Err(format!("pane not found: {id}"));
@@ -158,7 +158,7 @@ fn forward_screenshot_requests(
             };
             Ok(CaptureScreenshotRequest {
                 request_id: req.request_id,
-                target: CaptureTarget {
+                target: Target {
                     window,
                     size,
                     scale: res.scale_factor() as f64,
@@ -221,7 +221,7 @@ fn spawn_profile_guard(mut commands: Commands) {
 #[cfg(feature = "recording")]
 fn forward_recording_start_requests(
     mut requests: MessageReader<RecordStartRequest>,
-    mut capture_requests: MessageWriter<CaptureRecordingStartRequest>,
+    mut capture_requests: MessageWriter<RecordingStartRequest>,
     mut responses: MessageWriter<RecordStartResponse>,
     settings: Query<&RecordingSettings>,
     profiles: Query<ActiveProfileQuery>,
@@ -233,7 +233,7 @@ fn forward_recording_start_requests(
         .find(|(_, _, active, tui)| *active && !*tui)
         .map(|(entity, ..)| entity);
     for request in requests.read() {
-        let resolved: Result<CaptureRecordingStartRequest, String> = 'resolve: {
+        let resolved: Result<RecordingStartRequest, String> = 'resolve: {
             if !Product::screen() {
                 break 'resolve Err("Screen recording is disabled by this application.".into());
             }
@@ -264,7 +264,7 @@ fn forward_recording_start_requests(
                 break 'resolve Err("focused vmux window not found".into());
             };
             let res = &native_window.resolution;
-            let size = CaptureSize::new(res.physical_width(), res.physical_height());
+            let size = Size::from((res.physical_width(), res.physical_height()));
             let crop = if let Some(id) = pane {
                 let Some(n) = computed else {
                     break 'resolve Err(format!("pane not found: {id}"));
@@ -286,9 +286,9 @@ fn forward_recording_start_requests(
                 .filter(|path| !path.is_empty())
                 .map(PathBuf::from)
                 .unwrap_or_else(|| paths.recording());
-            Ok(CaptureRecordingStartRequest {
+            Ok(RecordingStartRequest {
                 request_id: request.request_id,
-                target: CaptureTarget {
+                target: Target {
                     window,
                     size,
                     scale: res.scale_factor() as f64,
@@ -317,7 +317,7 @@ fn forward_recording_start_requests(
 
 #[cfg(feature = "recording")]
 fn arm_recording_profile_guard(
-    mut started: MessageReader<CaptureRecordingStartRequest>,
+    mut started: MessageReader<RecordingStartRequest>,
     mut guard: Query<&mut RecordingProfileGuard>,
     status: Query<&RecordingStatus>,
     profiles: Query<ActiveProfileQuery>,
@@ -345,10 +345,10 @@ fn arm_recording_profile_guard(
 #[cfg(feature = "recording")]
 fn forward_recording_stop_requests(
     mut requests: MessageReader<RecordStopRequest>,
-    mut capture_requests: MessageWriter<CaptureRecordingStopRequest>,
+    mut capture_requests: MessageWriter<RecordingStopRequest>,
 ) {
     for request in requests.read() {
-        capture_requests.write(CaptureRecordingStopRequest {
+        capture_requests.write(RecordingStopRequest {
             request_id: request.request_id,
             dir: request.dir.as_ref().map(PathBuf::from),
             name: request.name.clone(),
@@ -361,7 +361,7 @@ fn watch_recording_profile(
     mut guard: Query<&mut RecordingProfileGuard>,
     status: Query<&RecordingStatus>,
     profiles: Query<(&ActiveProfile, &ProfileDirectories)>,
-    mut cancel: MessageWriter<CaptureRecordingCancelRequest>,
+    mut cancel: MessageWriter<RecordingCancelRequest>,
 ) {
     let Ok(mut guard) = guard.single_mut() else {
         return;
@@ -379,7 +379,7 @@ fn watch_recording_profile(
         });
     if !valid {
         if active {
-            cancel.write(CaptureRecordingCancelRequest {
+            cancel.write(RecordingCancelRequest {
                 reason: Some("recording source was retired".into()),
             });
         }
@@ -389,7 +389,7 @@ fn watch_recording_profile(
 
 #[cfg(feature = "recording")]
 fn forward_recording_start_responses(
-    mut responses: MessageReader<CaptureRecordingStartResponse>,
+    mut responses: MessageReader<RecordingStartResponse>,
     mut output: MessageWriter<RecordStartResponse>,
 ) {
     for response in responses.read() {
@@ -402,7 +402,7 @@ fn forward_recording_start_responses(
 
 #[cfg(feature = "recording")]
 fn forward_recording_stop_responses(
-    mut responses: MessageReader<CaptureRecordingStopResponse>,
+    mut responses: MessageReader<RecordingStopResponse>,
     mut output: MessageWriter<RecordStopResponse>,
 ) {
     for response in responses.read() {

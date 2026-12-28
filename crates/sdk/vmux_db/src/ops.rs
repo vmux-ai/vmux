@@ -4,9 +4,8 @@ use vmux_ecs::{IoTask, Shutdown, ShutdownBarrier, ShutdownComplete, ShutdownSet,
 
 use crate::DbSet;
 use crate::model::{
-    BackupCompleted, BackupRequest, DbError, DbFailed, DbLocation, DbOperation, DbOperationKind,
-    DbOutcome, DbState, PendingBackup, PendingTransaction, TransactionCompleted,
-    TransactionRequest,
+    BackupCompleted, BackupRequest, DbError, Failed, Location, Operation, OperationKind, Outcome,
+    PendingBackup, PendingTransaction, State, TransactionCompleted, TransactionRequest,
 };
 use crate::storage::{
     DbMemoryAnchor, SqliteBackup, SqliteConnection, SqliteTarget, SqliteTransaction,
@@ -71,13 +70,13 @@ impl Plugin for OpsPlugin {
 
 fn admit_transaction(
     mut requests: PopulatedMessageReader<TransactionRequest>,
-    locations: Query<&DbLocation>,
-    mut failed: MessageWriter<DbFailed>,
+    locations: Query<&Location>,
+    mut failed: MessageWriter<Failed>,
     mut commands: Commands,
 ) {
     for request in requests.read() {
         if locations.get(request.db).is_err() {
-            failed.write(DbFailed {
+            failed.write(Failed {
                 db: request.db,
                 tag: request.tag.clone(),
                 error: DbError::DbNotFound(request.db),
@@ -86,9 +85,9 @@ fn admit_transaction(
         }
         commands.spawn((
             ChildOf(request.db),
-            DbOperation {
+            Operation {
                 tag: request.tag.clone(),
-                kind: DbOperationKind::Transaction,
+                kind: OperationKind::Transaction,
             },
             PendingTransaction {
                 statements: request.statements.clone(),
@@ -99,13 +98,13 @@ fn admit_transaction(
 
 fn admit_backup(
     mut requests: PopulatedMessageReader<BackupRequest>,
-    locations: Query<&DbLocation>,
-    mut failed: MessageWriter<DbFailed>,
+    locations: Query<&Location>,
+    mut failed: MessageWriter<Failed>,
     mut commands: Commands,
 ) {
     for request in requests.read() {
         if locations.get(request.db).is_err() {
-            failed.write(DbFailed {
+            failed.write(Failed {
                 db: request.db,
                 tag: request.tag.clone(),
                 error: DbError::DbNotFound(request.db),
@@ -114,9 +113,9 @@ fn admit_backup(
         }
         commands.spawn((
             ChildOf(request.db),
-            DbOperation {
+            Operation {
                 tag: request.tag.clone(),
-                kind: DbOperationKind::Backup,
+                kind: OperationKind::Backup,
             },
             PendingBackup {
                 destination: request.destination.clone(),
@@ -126,13 +125,13 @@ fn admit_backup(
 }
 
 fn start_transaction(
-    pending: Populated<(Entity, &ChildOf, &DbOperation, &PendingTransaction)>,
+    pending: Populated<(Entity, &ChildOf, &Operation, &PendingTransaction)>,
     dbs: Query<(
-        &DbLocation,
+        &Location,
         Option<&DbMemoryAnchor>,
         Option<&TaskError<DbMemoryAnchor, DbError>>,
     )>,
-    mut failed: MessageWriter<DbFailed>,
+    mut failed: MessageWriter<Failed>,
     mut commands: Commands,
 ) {
     for (entity, parent, op, work) in &pending {
@@ -141,13 +140,13 @@ fn start_transaction(
             commands.entity(entity).try_despawn();
             continue;
         };
-        if matches!(location, DbLocation::Memory(_)) && anchor.is_none() {
+        if matches!(location, Location::Memory(_)) && anchor.is_none() {
             if let Some(error) = anchor_error {
                 let err = error
                     .error()
                     .cloned()
                     .unwrap_or_else(|| DbError::Sqlite(error.to_string()));
-                failed.write(DbFailed {
+                failed.write(Failed {
                     db,
                     tag: op.tag.clone(),
                     error: err,
@@ -161,20 +160,20 @@ fn start_transaction(
         commands
             .entity(entity)
             .remove::<PendingTransaction>()
-            .insert(IoTask::<DbOutcome, DbError>::spawn(async move {
-                DbOutcome::try_from(SqliteTransaction { target, statements })
+            .insert(IoTask::<Outcome, DbError>::spawn(async move {
+                Outcome::try_from(SqliteTransaction { target, statements })
             }));
     }
 }
 
 fn start_backup(
-    pending: Populated<(Entity, &ChildOf, &DbOperation, &PendingBackup)>,
+    pending: Populated<(Entity, &ChildOf, &Operation, &PendingBackup)>,
     dbs: Query<(
-        &DbLocation,
+        &Location,
         Option<&DbMemoryAnchor>,
         Option<&TaskError<DbMemoryAnchor, DbError>>,
     )>,
-    mut failed: MessageWriter<DbFailed>,
+    mut failed: MessageWriter<Failed>,
     mut commands: Commands,
 ) {
     for (entity, parent, op, work) in &pending {
@@ -183,13 +182,13 @@ fn start_backup(
             commands.entity(entity).try_despawn();
             continue;
         };
-        if matches!(location, DbLocation::Memory(_)) && anchor.is_none() {
+        if matches!(location, Location::Memory(_)) && anchor.is_none() {
             if let Some(error) = anchor_error {
                 let err = error
                     .error()
                     .cloned()
                     .unwrap_or_else(|| DbError::Sqlite(error.to_string()));
-                failed.write(DbFailed {
+                failed.write(Failed {
                     db,
                     tag: op.tag.clone(),
                     error: err,
@@ -201,8 +200,8 @@ fn start_backup(
         let target = SqliteTarget::from(location);
         let destination = work.destination.clone();
         commands.entity(entity).remove::<PendingBackup>().insert(
-            IoTask::<DbOutcome, DbError>::spawn(async move {
-                DbOutcome::try_from(SqliteBackup {
+            IoTask::<Outcome, DbError>::spawn(async move {
+                Outcome::try_from(SqliteBackup {
                     target,
                     destination,
                 })
@@ -212,8 +211,8 @@ fn start_backup(
 }
 
 fn collect_outcomes(
-    completed: Populated<(Entity, &ChildOf, &DbOperation, &DbOutcome), Added<DbOutcome>>,
-    mut states: Query<&mut DbState>,
+    completed: Populated<(Entity, &ChildOf, &Operation, &Outcome), Added<Outcome>>,
+    mut states: Query<&mut State>,
     mut transacted: MessageWriter<TransactionCompleted>,
     mut backed_up: MessageWriter<BackupCompleted>,
     mut commands: Commands,
@@ -221,7 +220,7 @@ fn collect_outcomes(
     for (entity, parent, op, outcome) in &completed {
         let db = parent.parent();
         match outcome {
-            DbOutcome::Transaction {
+            Outcome::Transaction {
                 total_rows_affected,
                 wal_enabled,
             } => {
@@ -236,7 +235,7 @@ fn collect_outcomes(
                 });
                 commands.entity(entity).try_despawn();
             }
-            DbOutcome::Backup {
+            Outcome::Backup {
                 destination,
                 byte_len,
                 wal_enabled,
@@ -253,37 +252,37 @@ fn collect_outcomes(
                 });
                 commands.entity(entity).try_despawn();
             }
-            DbOutcome::Migrated { .. }
-            | DbOutcome::Executed { .. }
-            | DbOutcome::Queried { .. }
-            | DbOutcome::FtsSearched { .. }
-            | DbOutcome::Checkpointed => {}
+            Outcome::Migrated { .. }
+            | Outcome::Executed { .. }
+            | Outcome::Queried { .. }
+            | Outcome::FtsSearched { .. }
+            | Outcome::Checkpointed => {}
         }
     }
 }
 
-fn begin_shutdown(dbs: Query<(Entity, &DbLocation)>, mut commands: Commands) {
+fn begin_shutdown(dbs: Query<(Entity, &Location)>, mut commands: Commands) {
     for (entity, location) in &dbs {
-        if matches!(location, DbLocation::File(_)) {
+        if matches!(location, Location::File(_)) {
             let target = SqliteTarget::from(location);
             commands.entity(entity).insert(ShutdownBarrier);
             commands.spawn((
                 ChildOf(entity),
-                DbOperation {
+                Operation {
                     tag: "wal_checkpoint".to_string(),
-                    kind: DbOperationKind::Checkpoint,
+                    kind: OperationKind::Checkpoint,
                 },
-                IoTask::<DbOutcome, DbError>::spawn(async move {
-                    SqliteConnection(target).checkpoint()
-                }),
+                IoTask::<Outcome, DbError>::spawn(
+                    async move { SqliteConnection(target).checkpoint() },
+                ),
             ));
         }
     }
 }
 
 fn finish_shutdown(
-    ops: Query<Entity, With<DbOperation>>,
-    dbs: Query<Entity, With<DbLocation>>,
+    ops: Query<Entity, With<Operation>>,
+    dbs: Query<Entity, With<Location>>,
     mut commands: Commands,
 ) {
     for entity in &ops {

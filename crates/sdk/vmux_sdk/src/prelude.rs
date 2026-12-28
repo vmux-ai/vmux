@@ -18,7 +18,7 @@ pub use crate::api::{
 #[cfg(feature = "http")]
 pub use crate::{WebPlugin, WebRequest, WebResponder};
 #[cfg(feature = "db")]
-pub use vmux_db::{DbLocation, DbPlugin, DbState};
+pub use vmux_db::{DbPlugin, Location as DbLocation, State as DbState};
 #[cfg(feature = "deeplink")]
 pub use vmux_deeplink::DeepLinkPlugin;
 #[cfg(feature = "ecs")]

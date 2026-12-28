@@ -1,7 +1,7 @@
 use rusqlite::params;
 use rusqlite::types::ValueRef;
 
-use crate::model::{DbError, DbFtsHit, DbOutcome};
+use crate::model::{DbError, FtsHit, Outcome};
 use crate::storage::{SqliteConnection, SqliteTarget};
 
 struct FtsFieldText(String);
@@ -27,7 +27,7 @@ impl SqliteFts {
         table: &str,
         query: &str,
         limit: usize,
-    ) -> Result<DbOutcome, DbError> {
+    ) -> Result<Outcome, DbError> {
         if table.is_empty()
             || !table
                 .bytes()
@@ -39,7 +39,7 @@ impl SqliteFts {
         }
         let (conn, wal_enabled) = SqliteConnection(self.0.clone()).open()?;
         if limit == 0 || query.trim().is_empty() {
-            return Ok(DbOutcome::FtsSearched {
+            return Ok(Outcome::FtsSearched {
                 hits: Vec::new(),
                 wal_enabled,
             });
@@ -73,12 +73,12 @@ impl SqliteFts {
                     .map_err(|error| DbError::Sqlite(error.to_string()))?;
                 fields.push(FtsFieldText::from(raw).0);
             }
-            hits.push(DbFtsHit {
+            hits.push(FtsHit {
                 row_id,
                 rank,
                 fields,
             });
         }
-        Ok(DbOutcome::FtsSearched { hits, wal_enabled })
+        Ok(Outcome::FtsSearched { hits, wal_enabled })
     }
 }

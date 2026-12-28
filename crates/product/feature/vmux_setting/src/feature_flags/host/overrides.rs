@@ -1,10 +1,11 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_ecs::{UiEvent, UiIpcEventPlugin};
+use vmux_flag::cache::{Binding, RetireAssignments};
 use vmux_flag::inspection::{
-    AssignmentSummary, ContextEntry, FlagInspection, InspectionEntry, OverrideError,
-    OverrideTargets,
+    AssignmentSummary, ContextEntry, InspectionEntry, OverrideError, OverrideTargets,
 };
+use vmux_flag::{FlagDeclarations, OverridePolicy, Provider};
 
 use super::Selection;
 use crate::feature_flags::state::{
@@ -154,21 +155,36 @@ fn clear(
 
 fn retire(
     trigger: On<UiEvent<FeatureAssignmentRetireRequest>>,
-    inspection: FlagInspection,
+    policy: Query<&OverridePolicy>,
+    sources: Query<&FlagDeclarations>,
+    environments: Query<(&Name, &Binding), With<Provider>>,
     mut commands: Commands,
 ) {
     let request = &trigger.event().payload;
-    if inspection
-        .retire_assignments(
-            &request.key,
-            &request.environment,
-            &request.generation,
-            &mut commands,
-        )
-        .is_err()
-    {
+    let allowed = policy
+        .single()
+        .is_ok_and(|policy| *policy == OverridePolicy::development())
+        && sources.iter().any(|declarations| {
+            declarations
+                .0
+                .iter()
+                .any(|declaration| declaration.key == request.key)
+        });
+    if !allowed {
         commands
             .entity(trigger.event().page)
             .try_insert(OverrideOutcome("features-assignment-unavailable".into()));
+        return;
+    }
+    for (provider_env, binding) in &environments {
+        if provider_env.as_str() != request.environment {
+            continue;
+        }
+        commands.write_message(RetireAssignments {
+            store: binding.store,
+            environment: request.environment.clone(),
+            flag: request.key.clone(),
+            generation: request.generation.clone(),
+        });
     }
 }

@@ -1,6 +1,6 @@
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
-use vmux_flag::{CONTEXT_APP_VERSION, CONTEXT_BUILD_PROFILE, FlagContext, FlagPlugin, FlagSet};
+use vmux_flag::{CONTEXT_APP_VERSION, CONTEXT_BUILD_PROFILE, Context, FlagPlugin, FlagSet};
 
 #[cfg(any(feature = "cloud", feature = "release-flags"))]
 use std::collections::BTreeSet;
@@ -9,8 +9,8 @@ use vmux_flag::{CONTEXT_ACCOUNT_ID, CONTEXT_INSTALLATION_ID, CONTEXT_OS, CONTEXT
 
 #[cfg(feature = "cloud")]
 use vmux_flag::{
-    ClearLocalFlagOverrideRequest, CloudFlagRule, FlagCloudSnapshot, FlagKey, FlagValue, Flags,
-    SetLocalFlagOverrideRequest,
+    ClearLocalFlagOverrideRequest, CloudFlagRule, CloudSnapshot, Flags, Key,
+    SetLocalFlagOverrideRequest, Value,
 };
 
 pub const ACCOUNT_CLOUD_FLAG: &str = "account.cloud";
@@ -85,7 +85,7 @@ impl Plugin for FlagRegistryPlugin {
     }
 }
 
-fn seed_context(If(mut context): If<Single<&mut FlagContext>>) {
+fn seed_context(If(mut context): If<Single<&mut Context>>) {
     if !context.attributes.contains_key(CONTEXT_APP_VERSION) {
         context.attributes.insert(
             CONTEXT_APP_VERSION.to_string(),
@@ -111,7 +111,7 @@ fn sync_installation_context(
             ),
         >,
     >,
-    If(mut flag_context): If<Single<&mut FlagContext>>,
+    If(mut flag_context): If<Single<&mut Context>>,
     If(mut synced): If<Single<&mut SyncedContextKeys>>,
 ) {
     let read_string =
@@ -178,21 +178,21 @@ fn bridge_release_flags(
             Changed<vmux_flag::flag::Decision<vmux_flag::flag::Value>>,
         ),
     >,
-    If(mut snapshot): If<Single<&mut FlagCloudSnapshot>>,
+    If(mut snapshot): If<Single<&mut CloudSnapshot>>,
     mut set_local: MessageWriter<SetLocalFlagOverrideRequest>,
     mut clear_local: MessageWriter<ClearLocalFlagOverrideRequest>,
     mut commands: Commands,
 ) {
     for (entity, name, decision, had_cloud, had_local) in &changed {
         let key = name.as_str();
-        let Ok(value) = FlagValue::try_from(&decision.value) else {
+        let Ok(value) = Value::try_from(&decision.value) else {
             continue;
         };
         match decision.details.source {
             vmux_flag::flag::Source::Cloud | vmux_flag::flag::Source::Cache => {
                 if had_local {
                     clear_local.write(ClearLocalFlagOverrideRequest {
-                        key: FlagKey::from(key),
+                        key: Key::from(key),
                     });
                     commands.entity(entity).remove::<BridgedLocal>();
                 }
@@ -212,7 +212,7 @@ fn bridge_release_flags(
             }
             vmux_flag::flag::Source::Development => {
                 set_local.write(SetLocalFlagOverrideRequest {
-                    key: FlagKey::from(key),
+                    key: Key::from(key),
                     value,
                 });
                 if !had_local {
@@ -222,7 +222,7 @@ fn bridge_release_flags(
             vmux_flag::flag::Source::Default | vmux_flag::flag::Source::Retained => {
                 if had_local {
                     clear_local.write(ClearLocalFlagOverrideRequest {
-                        key: FlagKey::from(key),
+                        key: Key::from(key),
                     });
                     commands.entity(entity).remove::<BridgedLocal>();
                 }
@@ -249,7 +249,7 @@ fn clear_failed_bridges(
             Or<(With<BridgedCloud>, With<BridgedLocal>)>,
         ),
     >,
-    If(mut snapshot): If<Single<&mut FlagCloudSnapshot>>,
+    If(mut snapshot): If<Single<&mut CloudSnapshot>>,
     mut clear_local: MessageWriter<ClearLocalFlagOverrideRequest>,
     mut commands: Commands,
 ) {
@@ -257,7 +257,7 @@ fn clear_failed_bridges(
         let key = name.as_str();
         if had_local {
             clear_local.write(ClearLocalFlagOverrideRequest {
-                key: FlagKey::from(key),
+                key: Key::from(key),
             });
             commands.entity(entity).remove::<BridgedLocal>();
         }

@@ -10,9 +10,9 @@ use bevy_ecs::world::DeferredWorld;
 use vmux_api::inspect::{InspectorEffectKind, SnapshotData, SnapshotDiff};
 use vmux_ecs::{JobWake, Operation, OperationBundle, OperationState, OperationTarget, UiEvent};
 use vmux_inspect::{
-    InspectDiffPrepareRequest, InspectDiffPrepared, InspectProbeUpdateSet,
-    InspectSnapshotCaptureRequest, InspectSnapshotCaptured, InspectSnapshotDeleteRequest,
-    InspectSnapshotDeleted, InspectSnapshotPinRequest, InspectSnapshotPinned, diff,
+    DiffPrepareRequest, DiffPrepared, InspectProbeUpdateSet, SnapshotCaptureRequest,
+    SnapshotCaptured, SnapshotDeleteRequest, SnapshotDeleted, SnapshotPinRequest, SnapshotPinned,
+    diff,
 };
 use vmux_job::{
     BlockingSubmit, BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskRunning, JobSet, Lane,
@@ -143,7 +143,7 @@ fn on_capture(
     mut sessions: Query<&mut InspectorSession>,
     mut seq: ResMut<InspectCorrelationSeq>,
     mut commands: Commands,
-    mut writer: MessageWriter<InspectSnapshotCaptureRequest>,
+    mut writer: MessageWriter<SnapshotCaptureRequest>,
 ) {
     let page = event.event_target();
     if let Ok(mut session) = sessions.get_mut(page)
@@ -165,7 +165,7 @@ fn on_capture(
             page,
         },
     ));
-    writer.write(InspectSnapshotCaptureRequest {
+    writer.write(SnapshotCaptureRequest {
         correlation_id,
         label: Some(event.payload.label.clone()),
     });
@@ -178,7 +178,7 @@ fn on_delete(
     mut sessions: Query<&mut InspectorSession>,
     mut seq: ResMut<InspectCorrelationSeq>,
     mut commands: Commands,
-    mut writer: MessageWriter<InspectSnapshotDeleteRequest>,
+    mut writer: MessageWriter<SnapshotDeleteRequest>,
 ) {
     let page = event.event_target();
     if let Ok(mut session) = sessions.get_mut(page)
@@ -200,7 +200,7 @@ fn on_delete(
             page,
         },
     ));
-    writer.write(InspectSnapshotDeleteRequest {
+    writer.write(SnapshotDeleteRequest {
         correlation_id,
         id: event.payload.id.clone(),
     });
@@ -213,7 +213,7 @@ fn on_pin(
     mut sessions: Query<&mut InspectorSession>,
     mut seq: ResMut<InspectCorrelationSeq>,
     mut commands: Commands,
-    mut writer: MessageWriter<InspectSnapshotPinRequest>,
+    mut writer: MessageWriter<SnapshotPinRequest>,
 ) {
     let page = event.event_target();
     if let Ok(mut session) = sessions.get_mut(page)
@@ -235,7 +235,7 @@ fn on_pin(
             page,
         },
     ));
-    writer.write(InspectSnapshotPinRequest {
+    writer.write(SnapshotPinRequest {
         correlation_id,
         id: event.payload.id.clone(),
         pinned: event.payload.pinned,
@@ -249,7 +249,7 @@ fn on_diff(
     mut sessions: Query<&mut InspectorSession>,
     mut seq: ResMut<InspectCorrelationSeq>,
     mut commands: Commands,
-    mut writer: MessageWriter<InspectDiffPrepareRequest>,
+    mut writer: MessageWriter<DiffPrepareRequest>,
 ) {
     let page = event.event_target();
     let mut runtime_generation = 0;
@@ -279,7 +279,7 @@ fn on_diff(
         after_id: event.payload.after_id.clone(),
         live: event.payload.live,
     });
-    writer.write(InspectDiffPrepareRequest {
+    writer.write(DiffPrepareRequest {
         correlation_id,
         before_id: event.payload.before_id.clone(),
         after_id: event.payload.after_id.clone(),
@@ -288,7 +288,7 @@ fn on_diff(
 }
 
 fn collect_captures(
-    mut captured: PopulatedMessageReader<InspectSnapshotCaptured>,
+    mut captured: PopulatedMessageReader<SnapshotCaptured>,
     pending: Query<(Entity, &PendingPageSnapshot), With<PendingPageCapture>>,
     mut sessions: Query<&mut InspectorSession>,
     mut commands: Commands,
@@ -333,7 +333,7 @@ fn collect_captures(
 }
 
 fn collect_deletes(
-    mut deleted: PopulatedMessageReader<InspectSnapshotDeleted>,
+    mut deleted: PopulatedMessageReader<SnapshotDeleted>,
     pending: Query<(Entity, &PendingPageSnapshot), With<PendingPageDelete>>,
     mut sessions: Query<&mut InspectorSession>,
     mut commands: Commands,
@@ -361,7 +361,7 @@ fn collect_deletes(
 }
 
 fn collect_pins(
-    mut pinned: PopulatedMessageReader<InspectSnapshotPinned>,
+    mut pinned: PopulatedMessageReader<SnapshotPinned>,
     pending: Query<(Entity, &PendingPageSnapshot), With<PendingPagePin>>,
     mut sessions: Query<&mut InspectorSession>,
     mut commands: Commands,
@@ -389,7 +389,7 @@ fn collect_pins(
 }
 
 fn collect_prepared_diffs(
-    mut prepared: PopulatedMessageReader<InspectDiffPrepared>,
+    mut prepared: PopulatedMessageReader<DiffPrepared>,
     pending: Query<(Entity, &PendingPageDiff)>,
     mut sessions: Query<&mut InspectorSession>,
     mut commands: Commands,

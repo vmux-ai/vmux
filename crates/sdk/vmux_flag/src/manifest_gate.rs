@@ -59,7 +59,7 @@ pub enum GatedSurfaceKind {
 }
 
 #[derive(Component, Clone, Debug, PartialEq, Eq)]
-pub struct FlagGatedSurface {
+pub struct GatedSurface {
     pub manifest: Entity,
     pub kind: GatedSurfaceKind,
     pub target: String,
@@ -84,7 +84,7 @@ pub struct ManifestGateIndex {
 #[derive(SystemParam)]
 pub struct ManifestGates<'w, 's> {
     index: Option<Res<'w, ManifestGateIndex>>,
-    surfaces: Query<'w, 's, &'static FlagGatedSurface>,
+    surfaces: Query<'w, 's, &'static GatedSurface>,
     manifests: Query<'w, 's, &'static ManifestCapabilityGate>,
 }
 
@@ -114,7 +114,7 @@ impl ManifestGates<'_, '_> {
             .is_none_or(|surface| surface.enabled)
     }
 
-    pub fn surface(&self, kind: GatedSurfaceKind, target: &str) -> Option<&FlagGatedSurface> {
+    pub fn surface(&self, kind: GatedSurfaceKind, target: &str) -> Option<&GatedSurface> {
         let entity = self
             .index
             .as_ref()?
@@ -156,7 +156,7 @@ fn register_manifest_flags(
             let surface_entity = commands
                 .spawn((
                     ChildOf(entity),
-                    FlagGatedSurface {
+                    GatedSurface {
                         manifest: entity,
                         kind: GatedSurfaceKind::Feature,
                         target: target.clone(),
@@ -208,7 +208,7 @@ fn register_manifest_flags(
             let surface_entity = commands
                 .spawn((
                     ChildOf(entity),
-                    FlagGatedSurface {
+                    GatedSurface {
                         manifest: entity,
                         kind,
                         target: target.to_string(),
@@ -227,7 +227,7 @@ fn register_manifest_flags(
 
 fn sync_capability_gates(
     flags: Flags,
-    mut surfaces: Query<&mut FlagGatedSurface>,
+    mut surfaces: Query<&mut GatedSurface>,
     mut manifests: Query<(&FeatureManifest, &mut ManifestCapabilityGate)>,
 ) {
     for mut surface in &mut surfaces {

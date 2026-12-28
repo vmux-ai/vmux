@@ -4,14 +4,14 @@ use bevy_app::{App, Plugin, Startup, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::channel::{ChannelReceiver, ChannelSender};
 
-use crate::CaptureTarget;
+use crate::Target;
 
 pub struct ScreenshotPlugin;
 
 impl Plugin for ScreenshotPlugin {
     fn build(&self, app: &mut App) {
-        app.add_message::<CaptureScreenshotRequest>()
-            .add_message::<CaptureScreenshotResponse>()
+        app.add_message::<ScreenshotRequest>()
+            .add_message::<ScreenshotResponse>()
             .configure_sets(
                 Update,
                 (ScreenshotStage::Start, ScreenshotStage::Drain)
@@ -37,9 +37,9 @@ pub(crate) enum ScreenshotStage {
 }
 
 #[derive(Message, Clone, Debug)]
-pub struct CaptureScreenshotRequest {
+pub struct ScreenshotRequest {
     pub request_id: [u8; 16],
-    pub target: CaptureTarget,
+    pub target: Target,
     pub output_dir: PathBuf,
 }
 
@@ -52,15 +52,15 @@ pub struct CapturedScreenshot {
 }
 
 #[derive(Message, Clone, Debug)]
-pub struct CaptureScreenshotResponse {
+pub struct ScreenshotResponse {
     pub request_id: [u8; 16],
     pub result: Result<CapturedScreenshot, String>,
 }
 
 #[derive(Component)]
 pub(crate) struct ScreenshotBridge {
-    pub(crate) tx: ChannelSender<CaptureScreenshotResponse>,
-    rx: ChannelReceiver<CaptureScreenshotResponse>,
+    pub(crate) tx: ChannelSender<ScreenshotResponse>,
+    rx: ChannelReceiver<ScreenshotResponse>,
 }
 
 impl Default for ScreenshotBridge {
@@ -74,7 +74,7 @@ fn spawn_bridge(mut commands: Commands) {
     commands.spawn((Name::new("Screenshot capture"), ScreenshotBridge::default()));
 }
 
-fn drain(bridge: Query<&ScreenshotBridge>, mut writer: MessageWriter<CaptureScreenshotResponse>) {
+fn drain(bridge: Query<&ScreenshotBridge>, mut writer: MessageWriter<ScreenshotResponse>) {
     let Ok(bridge) = bridge.single() else {
         return;
     };

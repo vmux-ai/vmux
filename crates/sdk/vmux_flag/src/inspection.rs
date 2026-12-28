@@ -1,20 +1,22 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
+use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
+use serde::{Deserialize, Serialize};
 use vmux_ecs::time::{CivilDateTime, EpochSecs, Utc};
 
-use crate::cache::{Binding, RetireAssignments};
+use crate::cache::Binding;
 use crate::flag::{Assignment, Configuration, Context, Decision, Declaration, Value};
 use crate::{Definition, DevelopmentOverride, FlagDeclarations, Now, OverridePolicy, Provider};
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ContextEntry {
     pub attribute: String,
     pub value: String,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct InspectionEntry {
     pub key: String,
     pub scope: String,
@@ -38,7 +40,7 @@ pub struct InspectionEntry {
     pub context: Vec<ContextEntry>,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AssignmentSummary {
     pub key: String,
     pub generation: String,
@@ -125,70 +127,65 @@ impl
     }
 }
 
-#[derive(SystemParam)]
-pub struct FlagInspection<'w, 's> {
-    sources: Query<'w, 's, (Entity, &'static FlagDeclarations)>,
-    evaluations: Query<
-        'w,
-        's,
-        (
-            Entity,
-            &'static Definition,
-            &'static ChildOf,
-            Option<&'static Decision<Value>>,
-            Option<&'static DevelopmentOverride>,
-        ),
-    >,
-    contexts: Query<'w, 's, &'static Context>,
-    providers: Query<'w, 's, &'static Name, With<Provider>>,
-    policy: Query<'w, 's, &'static OverridePolicy>,
-    now: Query<'w, 's, &'static Now>,
-    environments: Query<'w, 's, (Entity, &'static Name, &'static Binding), With<Provider>>,
-    assignments: Query<'w, 's, (&'static ChildOf, &'static Assignment)>,
-    configurations: Query<'w, 's, (&'static Name, &'static ChildOf, &'static Configuration)>,
+#[vmux_ecs::system_set]
+pub struct InspectionSet;
+
+pub(crate) struct InspectionPlugin;
+
+impl Plugin for InspectionPlugin {
+    fn build(&self, app: &mut App) {
+        app.init_resource::<InspectionCache>()
+            .configure_sets(Update, InspectionSet.after(crate::Set::Publish))
+            .add_systems(Update, (sync_rows, sync_assignments).in_set(InspectionSet));
+    }
 }
 
-impl FlagInspection<'_, '_> {
-    pub fn generations(&self, environment: &str) -> Vec<AssignmentSummary> {
-        let mut rows = BTreeMap::<(String, String), AssignmentSummary>::new();
-        for (provider, name, binding) in &self.environments {
-            if name.as_str() != environment {
-                continue;
-            }
-            for (parent, assignment) in &self.assignments {
-                if parent.parent() != binding.store || assignment.environment != environment {
-                    continue;
-                }
-                let row = rows
-                    .entry((assignment.flag.clone(), assignment.generation.clone()))
-                    .or_insert_with(|| AssignmentSummary {
-                        key: assignment.flag.clone(),
-                        generation: assignment.generation.clone(),
-                        ..Default::default()
-                    });
-                row.subjects += 1;
-                row.active |= self.configurations.iter().any(|(key, parent, config)| {
-                    parent.parent() == provider
-                        && key.as_str() == assignment.flag
-                        && config.experiment_generation.as_deref() == Some(&assignment.generation)
-                });
-            }
+#[derive(Resource, Clone, Debug, Default, PartialEq, Eq)]
+pub struct InspectionCache {
+    pub can_override: bool,
+    pub declarations: Vec<InspectionEntry>,
+    pub rows_by_environment: BTreeMap<String, Vec<InspectionEntry>>,
+    pub assignments_by_environment: BTreeMap<String, Vec<AssignmentSummary>>,
+}
+
+fn sync_rows(
+    sources: Query<(Entity, &FlagDeclarations)>,
+    evaluations: Query<(
+        Entity,
+        &Definition,
+        &ChildOf,
+        Option<&Decision<Value>>,
+        Option<&DevelopmentOverride>,
+    )>,
+    contexts: Query<&Context>,
+    providers: Query<&Name, With<Provider>>,
+    policy: Query<&OverridePolicy>,
+    now: Query<&Now>,
+    mut cache: ResMut<InspectionCache>,
+) {
+    let can_override = policy.single().is_ok_and(|policy| policy.allowed);
+    let now = now.single().map_or(0, |now| now.0);
+
+    let mut declarations = Vec::new();
+    for (_, list) in &sources {
+        for declaration in &list.0 {
+            declarations.push(InspectionEntry::from(declaration));
         }
-        rows.into_values().collect()
     }
+    declarations.sort_by(|left, right| (&left.key, &left.scope).cmp(&(&right.key, &right.scope)));
 
-    pub fn allows_overrides(&self) -> bool {
-        self.policy.single().is_ok_and(|policy| policy.allowed)
-    }
-
-    pub fn rows(&self, environment: &str) -> Vec<InspectionEntry> {
-        let now = self.now.single().map_or(0, |now| now.0);
+    let environments: BTreeSet<String> = providers
+        .iter()
+        .map(|name| name.as_str().to_string())
+        .collect();
+    let mut rows_by_environment = BTreeMap::new();
+    for environment in environments {
         let mut rows = Vec::new();
-        for (source, declarations) in &self.sources {
-            for (index, declaration) in declarations.0.iter().enumerate() {
+        for (source, list) in &sources {
+            for (index, declaration) in list.0.iter().enumerate() {
                 let mut bound = false;
-                for (_, definition, parent, decision, local_override) in &self.evaluations {
-                    let Ok(provider) = self.providers.get(parent.parent()) else {
+                for (_, definition, parent, decision, local_override) in &evaluations {
+                    let Ok(provider) = providers.get(parent.parent()) else {
                         continue;
                     };
                     if definition.source != source
@@ -197,7 +194,7 @@ impl FlagInspection<'_, '_> {
                     {
                         continue;
                     }
-                    let context = self.contexts.get(definition.scope).ok();
+                    let context = contexts.get(definition.scope).ok();
                     rows.push(InspectionEntry::from((
                         declaration,
                         context,
@@ -213,39 +210,48 @@ impl FlagInspection<'_, '_> {
             }
         }
         rows.sort_by(|left, right| (&left.key, &left.scope).cmp(&(&right.key, &right.scope)));
-        rows
+        rows_by_environment.insert(environment, rows);
     }
 
-    pub fn retire_assignments(
-        &self,
-        key: &str,
-        environment: &str,
-        generation: &str,
-        commands: &mut Commands,
-    ) -> Result<(), OverrideError> {
-        if !self.allows_overrides()
-            || !self.sources.iter().any(|(_, declarations)| {
-                declarations
-                    .0
-                    .iter()
-                    .any(|declaration| declaration.key == key)
-            })
-        {
-            return Err(OverrideError::AssignmentUnavailable);
-        }
-        for (_, provider_env, binding) in &self.environments {
-            if provider_env.as_str() != environment {
+    cache.can_override = can_override;
+    cache.declarations = declarations;
+    cache.rows_by_environment = rows_by_environment;
+}
+
+fn sync_assignments(
+    environments: Query<(Entity, &Name, &Binding), With<Provider>>,
+    assignments: Query<(&ChildOf, &Assignment)>,
+    configurations: Query<(&Name, &ChildOf, &Configuration)>,
+    mut cache: ResMut<InspectionCache>,
+) {
+    let mut by_env: BTreeMap<String, BTreeMap<(String, String), AssignmentSummary>> =
+        BTreeMap::new();
+    for (provider, name, binding) in &environments {
+        let environment = name.as_str();
+        let rows = by_env.entry(environment.to_string()).or_default();
+        for (parent, assignment) in &assignments {
+            if parent.parent() != binding.store || assignment.environment != environment {
                 continue;
             }
-            commands.write_message(RetireAssignments {
-                store: binding.store,
-                environment: environment.to_string(),
-                flag: key.to_string(),
-                generation: generation.to_string(),
+            let row = rows
+                .entry((assignment.flag.clone(), assignment.generation.clone()))
+                .or_insert_with(|| AssignmentSummary {
+                    key: assignment.flag.clone(),
+                    generation: assignment.generation.clone(),
+                    ..Default::default()
+                });
+            row.subjects += 1;
+            row.active |= configurations.iter().any(|(key, parent, config)| {
+                parent.parent() == provider
+                    && key.as_str() == assignment.flag
+                    && config.experiment_generation.as_deref() == Some(&assignment.generation)
             });
         }
-        Ok(())
     }
+    cache.assignments_by_environment = by_env
+        .into_iter()
+        .map(|(environment, rows)| (environment, rows.into_values().collect()))
+        .collect();
 }
 
 #[derive(SystemParam)]

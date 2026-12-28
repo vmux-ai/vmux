@@ -21,9 +21,9 @@ pub enum RecordingStatus {
 }
 
 #[derive(Message, Clone, Debug)]
-pub struct CaptureRecordingStartRequest {
+pub struct RecordingStartRequest {
     pub request_id: [u8; 16],
-    pub target: crate::CaptureTarget,
+    pub target: crate::Target,
     pub output_dir: PathBuf,
     pub temporary_root: PathBuf,
     pub gif: bool,
@@ -32,27 +32,27 @@ pub struct CaptureRecordingStartRequest {
 }
 
 #[derive(Message, Clone, Debug)]
-pub struct CaptureRecordingStartResponse {
+pub struct RecordingStartResponse {
     pub request_id: [u8; 16],
     pub result: Result<u32, String>,
 }
 
 #[derive(Message, Clone, Copy, Debug)]
-pub struct CaptureRecordingPauseRequest;
+pub struct RecordingPauseRequest;
 
 #[derive(Message, Clone, Copy, Debug)]
-pub struct CaptureRecordingResumeRequest;
+pub struct RecordingResumeRequest;
 
 #[derive(Message, Clone, Copy, Debug)]
-pub struct CaptureRecordingFinishRequest;
+pub struct RecordingFinishRequest;
 
 #[derive(Message, Clone, Debug)]
-pub struct CaptureRecordingCancelRequest {
+pub struct RecordingCancelRequest {
     pub reason: Option<String>,
 }
 
 #[derive(Message, Clone, Debug)]
-pub struct CaptureRecordingStopRequest {
+pub struct RecordingStopRequest {
     pub request_id: [u8; 16],
     pub dir: Option<PathBuf>,
     pub name: Option<String>,
@@ -68,7 +68,7 @@ pub struct CapturedRecording {
 }
 
 #[derive(Message, Clone, Debug)]
-pub struct CaptureRecordingStopResponse {
+pub struct RecordingStopResponse {
     pub request_id: [u8; 16],
     pub result: Result<CapturedRecording, String>,
 }

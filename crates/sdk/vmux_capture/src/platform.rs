@@ -13,13 +13,13 @@ use std::task::Waker;
 use vmux_ecs::channel::ChannelSender;
 
 #[cfg(all(feature = "screenshots", any(target_os = "macos", test)))]
-use crate::CaptureSize;
+use crate::Size;
 #[cfg(feature = "screenshots")]
 use crate::WakeFn;
 #[cfg(feature = "recording")]
 use crate::recording::ports::{Encoded, Opened};
 #[cfg(feature = "screenshots")]
-use crate::screenshots::CaptureScreenshotResponse;
+use crate::screenshots::ScreenshotResponse;
 
 #[cfg(not(target_os = "macos"))]
 pub(crate) use fallback::PlatformCapturePlugin;
@@ -74,7 +74,7 @@ impl Completion {
 }
 
 #[cfg(feature = "screenshots")]
-impl From<([u8; 16], String)> for CaptureScreenshotResponse {
+impl From<([u8; 16], String)> for ScreenshotResponse {
     fn from((request_id, message): ([u8; 16], String)) -> Self {
         Self {
             request_id,
@@ -84,7 +84,7 @@ impl From<([u8; 16], String)> for CaptureScreenshotResponse {
 }
 
 #[cfg(feature = "screenshots")]
-impl From<([u8; 16], &str)> for CaptureScreenshotResponse {
+impl From<([u8; 16], &str)> for ScreenshotResponse {
     fn from((request_id, message): ([u8; 16], &str)) -> Self {
         Self::from((request_id, message.to_string()))
     }
@@ -97,16 +97,16 @@ pub(crate) struct ScreenshotDelivered;
 #[cfg(feature = "screenshots")]
 impl
     From<(
-        &ChannelSender<CaptureScreenshotResponse>,
+        &ChannelSender<ScreenshotResponse>,
         &Option<WakeFn>,
-        CaptureScreenshotResponse,
+        ScreenshotResponse,
     )> for ScreenshotDelivered
 {
     fn from(
         (tx, wake, response): (
-            &ChannelSender<CaptureScreenshotResponse>,
+            &ChannelSender<ScreenshotResponse>,
             &Option<WakeFn>,
-            CaptureScreenshotResponse,
+            ScreenshotResponse,
         ),
     ) -> Self {
         let _ = tx.send(response);
@@ -129,7 +129,7 @@ impl TryFrom<(&image::RgbaImage, u32)> for DownscaledPng {
     type Error = String;
 
     fn try_from((img, max_edge): (&image::RgbaImage, u32)) -> Result<Self, Self::Error> {
-        let size = CaptureSize::new(img.width(), img.height()).downscaled(max_edge);
+        let size = Size::from((Size::from((img.width(), img.height())), max_edge));
         let dynimg = image::DynamicImage::ImageRgba8(img.clone());
         let scaled = if (size.width, size.height) == (img.width(), img.height()) {
             dynimg

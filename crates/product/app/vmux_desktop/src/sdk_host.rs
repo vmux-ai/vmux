@@ -5,7 +5,7 @@ use bevy_ecs::prelude::*;
 use vmux_app::git::{RepositoryDirectoryPickRequest, RepositoryDirectoryPicked};
 use vmux_ecs::{DomainSet, OperationBundle, OperationState, OperationTarget};
 use vmux_feature::command::{Keymap, Shortcut};
-use vmux_flag::{CONTEXT_APP_VERSION, CONTEXT_BUILD_PROFILE, FlagContext, FlagPlugin};
+use vmux_flag::{CONTEXT_APP_VERSION, CONTEXT_BUILD_PROFILE, Context, FlagPlugin};
 use vmux_inspect::{
     InspectOverlayPlugin, InspectOverlaySet, RefreshInspectSnapshotRequest,
     ToggleInspectOverlayRequest,
@@ -131,7 +131,7 @@ impl Plugin for DesktopSdkHostPlugin {
     }
 }
 
-fn seed_flag_context(mut contexts: Query<&mut FlagContext>) {
+fn seed_flag_context(mut contexts: Query<&mut Context>) {
     let Ok(mut context) = contexts.single_mut() else {
         return;
     };

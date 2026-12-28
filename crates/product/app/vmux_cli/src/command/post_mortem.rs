@@ -7,10 +7,9 @@ use vmux_api::inspect::{
 };
 use vmux_ecs::cli::CliWake;
 use vmux_inspect::{
-    InspectDiffPrepareRequest, InspectDiffPrepared, InspectGraphRequest, InspectGraphResponse,
-    InspectRuntimesRequest, InspectRuntimesResponse, InspectSnapshotCaptureRequest,
-    InspectSnapshotCaptured, InspectTraceQueryRequest, InspectTraceQueryResponse,
-    PostMortemArchive, RuntimeIdentity,
+    DiffPrepareRequest, DiffPrepared, GraphRequest, GraphResponse, PostMortemArchive,
+    RuntimeIdentity, RuntimesRequest, RuntimesResponse, SnapshotCaptureRequest, SnapshotCaptured,
+    TraceQueryRequest, TraceQueryResponse,
 };
 
 use super::{CliExitRequest, CliExitSet};
@@ -24,16 +23,16 @@ pub(super) struct PostMortemPlugin;
 
 impl Plugin for PostMortemPlugin {
     fn build(&self, app: &mut App) {
-        app.add_message::<InspectRuntimesRequest>()
-            .add_message::<InspectRuntimesResponse>()
-            .add_message::<InspectGraphRequest>()
-            .add_message::<InspectGraphResponse>()
-            .add_message::<InspectSnapshotCaptureRequest>()
-            .add_message::<InspectSnapshotCaptured>()
-            .add_message::<InspectTraceQueryRequest>()
-            .add_message::<InspectTraceQueryResponse>()
-            .add_message::<InspectDiffPrepareRequest>()
-            .add_message::<InspectDiffPrepared>()
+        app.add_message::<RuntimesRequest>()
+            .add_message::<RuntimesResponse>()
+            .add_message::<GraphRequest>()
+            .add_message::<GraphResponse>()
+            .add_message::<SnapshotCaptureRequest>()
+            .add_message::<SnapshotCaptured>()
+            .add_message::<TraceQueryRequest>()
+            .add_message::<TraceQueryResponse>()
+            .add_message::<DiffPrepareRequest>()
+            .add_message::<DiffPrepared>()
             .configure_sets(
                 PostUpdate,
                 (
@@ -129,23 +128,23 @@ fn start_capture(
 
 fn dispatch_primary_requests(
     mut captures: Query<&mut PostMortemCapture>,
-    mut runtime_reqs: MessageWriter<InspectRuntimesRequest>,
-    mut graph_reqs: MessageWriter<InspectGraphRequest>,
-    mut snapshot_reqs: MessageWriter<InspectSnapshotCaptureRequest>,
-    mut trace_reqs: MessageWriter<InspectTraceQueryRequest>,
+    mut runtime_reqs: MessageWriter<RuntimesRequest>,
+    mut graph_reqs: MessageWriter<GraphRequest>,
+    mut snapshot_reqs: MessageWriter<SnapshotCaptureRequest>,
+    mut trace_reqs: MessageWriter<TraceQueryRequest>,
 ) {
     for mut capture in &mut captures {
         if capture.phase != PostMortemPhase::RequestPrimary {
             continue;
         }
         let correlation_id = capture.correlation_id;
-        runtime_reqs.write(InspectRuntimesRequest { correlation_id });
-        graph_reqs.write(InspectGraphRequest { correlation_id });
-        snapshot_reqs.write(InspectSnapshotCaptureRequest {
+        runtime_reqs.write(RuntimesRequest { correlation_id });
+        graph_reqs.write(GraphRequest { correlation_id });
+        snapshot_reqs.write(SnapshotCaptureRequest {
             correlation_id,
             label: Some("postmortem".to_string()),
         });
-        trace_reqs.write(InspectTraceQueryRequest {
+        trace_reqs.write(TraceQueryRequest {
             correlation_id,
             query: TraceQuery::default(),
         });
@@ -155,8 +154,8 @@ fn dispatch_primary_requests(
 
 fn collect_runtime_and_graph(
     mut captures: Query<&mut PostMortemCapture>,
-    mut runtimes: MessageReader<InspectRuntimesResponse>,
-    mut graphs: MessageReader<InspectGraphResponse>,
+    mut runtimes: MessageReader<RuntimesResponse>,
+    mut graphs: MessageReader<GraphResponse>,
 ) {
     let runtime_responses: Vec<_> = runtimes.read().cloned().collect();
     let graph_responses: Vec<_> = graphs.read().cloned().collect();
@@ -182,8 +181,8 @@ fn collect_runtime_and_graph(
 
 fn collect_trace_and_snapshot(
     mut captures: Query<&mut PostMortemCapture>,
-    mut traces: MessageReader<InspectTraceQueryResponse>,
-    mut snapshots: MessageReader<InspectSnapshotCaptured>,
+    mut traces: MessageReader<TraceQueryResponse>,
+    mut snapshots: MessageReader<SnapshotCaptured>,
 ) {
     let trace_responses: Vec<_> = traces.read().cloned().collect();
     let snapshot_responses: Vec<_> = snapshots.read().cloned().collect();
@@ -209,7 +208,7 @@ fn collect_trace_and_snapshot(
 
 fn advance_after_primary(
     mut captures: Query<&mut PostMortemCapture>,
-    mut diff_reqs: MessageWriter<InspectDiffPrepareRequest>,
+    mut diff_reqs: MessageWriter<DiffPrepareRequest>,
     wake: Option<Res<CliWake>>,
 ) {
     let mut needs_wake = false;
@@ -218,7 +217,7 @@ fn advance_after_primary(
             continue;
         }
         if let Some(id) = capture.snapshot_id.clone() {
-            diff_reqs.write(InspectDiffPrepareRequest {
+            diff_reqs.write(DiffPrepareRequest {
                 correlation_id: capture.correlation_id,
                 before_id: id.clone(),
                 after_id: Some(id),
@@ -237,7 +236,7 @@ fn advance_after_primary(
 
 fn collect_diff(
     mut captures: Query<&mut PostMortemCapture>,
-    mut diffs: MessageReader<InspectDiffPrepared>,
+    mut diffs: MessageReader<DiffPrepared>,
 ) {
     let diff_responses: Vec<_> = diffs.read().cloned().collect();
     for mut capture in &mut captures {

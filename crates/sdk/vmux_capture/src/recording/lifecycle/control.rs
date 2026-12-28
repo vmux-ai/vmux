@@ -9,8 +9,8 @@ use super::{
 };
 use crate::recording::ports::CaptureHandle;
 use crate::recording::{
-    CaptureRecordingCancelRequest, CaptureRecordingFinishRequest, CaptureRecordingPauseRequest,
-    CaptureRecordingResumeRequest, CaptureRecordingStartResponse,
+    RecordingCancelRequest, RecordingFinishRequest, RecordingPauseRequest, RecordingResumeRequest,
+    RecordingStartResponse,
 };
 
 pub(super) struct RecordingControlPlugin;
@@ -27,10 +27,10 @@ impl Plugin for RecordingControlPlugin {
 }
 
 fn cancel(
-    mut requests: MessageReader<CaptureRecordingCancelRequest>,
+    mut requests: MessageReader<RecordingCancelRequest>,
     current: Query<&CurrentAttempt>,
     mut attempts: Query<(&Attempt, &mut Phase, Option<&StartResponded>), With<Attempt>>,
-    mut responses: MessageWriter<CaptureRecordingStartResponse>,
+    mut responses: MessageWriter<RecordingStartResponse>,
     mut commands: Commands,
 ) {
     let Some(reason) = requests.read().last().map(|request| {
@@ -55,7 +55,7 @@ fn cancel(
         return;
     }
     if responded.is_none() {
-        responses.write(CaptureRecordingStartResponse {
+        responses.write(RecordingStartResponse {
             request_id: attempt.0.request_id,
             result: Err(reason.clone()),
         });
@@ -70,7 +70,7 @@ fn cancel(
 
 fn pause(
     _non_send: NonSendMarker,
-    mut requests: MessageReader<CaptureRecordingPauseRequest>,
+    mut requests: MessageReader<RecordingPauseRequest>,
     current: Query<&CurrentAttempt>,
     mut attempts: Query<(&mut Phase, Option<&CaptureHandle>), With<Attempt>>,
 ) {
@@ -97,7 +97,7 @@ fn pause(
 
 fn resume(
     _non_send: NonSendMarker,
-    mut requests: MessageReader<CaptureRecordingResumeRequest>,
+    mut requests: MessageReader<RecordingResumeRequest>,
     current: Query<&CurrentAttempt>,
     mut attempts: Query<(&mut Phase, Option<&CaptureHandle>), With<Attempt>>,
 ) {
@@ -123,7 +123,7 @@ fn resume(
 }
 
 fn request_finish(
-    mut requests: MessageReader<CaptureRecordingFinishRequest>,
+    mut requests: MessageReader<RecordingFinishRequest>,
     current: Query<&CurrentAttempt>,
     attempts: Query<(&Phase, Option<&StopIntent>), With<Attempt>>,
     mut commands: Commands,

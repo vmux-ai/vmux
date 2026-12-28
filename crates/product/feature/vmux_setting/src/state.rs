@@ -163,30 +163,30 @@ pub struct FlagRowSnapshot {
 }
 
 #[cfg(feature = "host")]
-impl From<vmux_flag::FlagSource> for FlagRowSource {
-    fn from(source: vmux_flag::FlagSource) -> Self {
+impl From<vmux_flag::Source> for FlagRowSource {
+    fn from(source: vmux_flag::Source) -> Self {
         match source {
-            vmux_flag::FlagSource::Default => Self::Default,
-            vmux_flag::FlagSource::Cloud => Self::Cloud,
-            vmux_flag::FlagSource::Local => Self::Local,
-            vmux_flag::FlagSource::Env => Self::Env,
+            vmux_flag::Source::Default => Self::Default,
+            vmux_flag::Source::Cloud => Self::Cloud,
+            vmux_flag::Source::Local => Self::Local,
+            vmux_flag::Source::Env => Self::Env,
         }
     }
 }
 
 #[cfg(feature = "host")]
-impl From<&vmux_flag::FlagValue> for FlagRowValue {
-    fn from(value: &vmux_flag::FlagValue) -> Self {
+impl From<&vmux_flag::Value> for FlagRowValue {
+    fn from(value: &vmux_flag::Value) -> Self {
         match value {
-            vmux_flag::FlagValue::Bool(flag) => Self::Bool(*flag),
-            vmux_flag::FlagValue::Int(number) => Self::Int(*number),
-            vmux_flag::FlagValue::String(text) => Self::String(text.clone()),
+            vmux_flag::Value::Bool(flag) => Self::Bool(*flag),
+            vmux_flag::Value::Int(number) => Self::Int(*number),
+            vmux_flag::Value::String(text) => Self::String(text.clone()),
         }
     }
 }
 
 #[cfg(feature = "host")]
-impl From<&FlagRowValue> for vmux_flag::FlagValue {
+impl From<&FlagRowValue> for vmux_flag::Value {
     fn from(value: &FlagRowValue) -> Self {
         match value {
             FlagRowValue::Bool(flag) => Self::Bool(*flag),
@@ -197,13 +197,9 @@ impl From<&FlagRowValue> for vmux_flag::FlagValue {
 }
 
 #[cfg(feature = "host")]
-impl From<(&vmux_flag::FlagDefinition, &vmux_flag::FlagState, bool)> for FlagRowSnapshot {
+impl From<(&vmux_flag::Spec, &vmux_flag::State, bool)> for FlagRowSnapshot {
     fn from(
-        (definition, state, locked_by_env): (
-            &vmux_flag::FlagDefinition,
-            &vmux_flag::FlagState,
-            bool,
-        ),
+        (definition, state, locked_by_env): (&vmux_flag::Spec, &vmux_flag::State, bool),
     ) -> Self {
         Self {
             key: definition.key.0.clone(),
