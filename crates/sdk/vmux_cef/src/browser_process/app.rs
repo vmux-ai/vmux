@@ -12,14 +12,14 @@ use cef_dll_sys::{_cef_app_t, cef_base_ref_counted_t};
 use crate::browser_process::browser_process_handler::{
     BrowserProcessHandlerBuilder, EmbeddedConfigSync, WakeProxy, spawn_wake_throttler,
 };
-use crate::browser_process::{CefExtensions, CommandLineConfig, MessageLoopTimer, MessageLoopWake};
+use crate::browser_process::{CommandLineConfig, Extensions, MessageLoopTimer, MessageLoopWake};
 use crate::embedded_page::cef_scheme_flags;
 
 pub struct BrowserProcessAppBuilder {
     object: *mut RcImpl<_cef_app_t, Self>,
     message_loop_working_requester: Sender<MessageLoopTimer>,
     config: CommandLineConfig,
-    extensions: CefExtensions,
+    extensions: Extensions,
     embedded_scheme: String,
     embedded_config: EmbeddedConfigSync,
     wake_request_tx: Option<Sender<MessageLoopTimer>>,
@@ -29,7 +29,7 @@ impl BrowserProcessAppBuilder {
     pub fn build(
         message_loop_working_requester: Sender<MessageLoopTimer>,
         config: CommandLineConfig,
-        extensions: CefExtensions,
+        extensions: Extensions,
         embedded_scheme: String,
         embedded_config: EmbeddedConfigSync,
         wake_proxy: Option<WakeProxy>,

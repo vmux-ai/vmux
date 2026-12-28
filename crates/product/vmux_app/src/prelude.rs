@@ -104,6 +104,7 @@ pub use vmux_window::menu::{
 };
 #[cfg(feature = "window")]
 pub use vmux_window::{
-    CloseWindowRequest, HideAllWindowsRequest, HostWindow, OpenWindowRequest, ReactiveWakePolicy,
-    ShowAllWindowsRequest, WindowAppearance, WindowHostConfig, WindowHostPlugin,
+    Appearance as WindowAppearance, CloseWindowRequest, HideAllWindowsRequest,
+    HostConfig as WindowHostConfig, HostWindow, OpenWindowRequest, ReactiveWakePolicy,
+    ShowAllWindowsRequest, WindowHostPlugin,
 };

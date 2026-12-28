@@ -4,7 +4,7 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_api::extension::ExtBrowseStoreRequest;
 use vmux_cef::prelude::{
-    Browsers, CefTransitionCore, JsEmitEventPlugin, Receive, WebviewCommittedNavigationEvent,
+    Browsers, JsEmitEventPlugin, Receive, TransitionCore, WebviewCommittedNavigationEvent,
 };
 use vmux_contract::browser::WebviewLoadCompleted;
 use vmux_ecs::{PipelinePlugin, PresentSet, UiEvent, UiIpcEventPlugin};
@@ -193,7 +193,7 @@ fn inject_on_navigation(
         injection.inject(
             event.webview,
             &event.url,
-            event.transition == CefTransitionCore::Reload,
+            event.transition == TransitionCore::Reload,
             &mut frame_injectors,
         );
     }

@@ -11,7 +11,7 @@ use cef::{
     v8_value_create_string,
 };
 
-use crate::embedded_page::{CefEmbeddedPageEnvConfig, has_embedded_scheme_with};
+use crate::embedded_page::{EmbeddedPageEnvConfig, has_embedded_scheme_with};
 use crate::render_process::render_process_handler::PROCESS_MESSAGE_BIN_DOCUMENT_CONTEXT;
 use crate::v8::cef_string_into_string;
 
@@ -173,7 +173,7 @@ impl<T: Clone> RenderBrowserRegistry<T> {
 #[derive(Default)]
 pub(crate) struct RenderProcessState {
     pub(crate) registry: RenderBrowserRegistry,
-    pub(crate) embedded_config: CefEmbeddedPageEnvConfig,
+    pub(crate) embedded_config: EmbeddedPageEnvConfig,
     pub(crate) extensions: Option<Vec<(String, String)>>,
 }
 

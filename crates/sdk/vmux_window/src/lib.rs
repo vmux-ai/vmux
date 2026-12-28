@@ -21,22 +21,20 @@ use vmux_ecs::{ShutdownPlugin, ShutdownRequest};
 #[cfg(feature = "native")]
 pub use backdrop::WindowBackdropPlugin;
 pub use backdrop::{
-    BackdropEnvConfig, BackdropOutcome, DetectedSystemAppearance, SurfaceRgb, SystemAppearance,
-    WindowAppearance, WindowBackdropConfig, WindowBackdropState, WindowCornerStyle,
-    WindowGlassStyle,
+    Appearance, BackdropConfig, BackdropEnvConfig, BackdropOutcome, BackdropState, CornerStyle,
+    DetectedSystemAppearance, GlassStyle, SurfaceRgb, SystemAppearance,
 };
 #[cfg(feature = "diagnostics")]
 pub use diagnostics::{DiagnosticsConfig, DiagnosticsPlugin};
 pub use file_drop::{
     FileDragCancelled, FileDragDropped, FileDragHovered, FileDragOutCompleted,
-    FileDragOutDispatched, FileDropPosition, PendingFileDragOut, StartFileDragOutRequest,
-    WindowFileDropPlugin, WindowFileDropSet, WindowFileHoverState,
+    FileDragOutDispatched, FileDropPosition, FileHoverState, PendingFileDragOut,
+    StartFileDragOutRequest, WindowFileDropPlugin, WindowFileDropSet,
 };
 pub use persistence::{
-    DisplayWorkArea, LoadWindowStatesRequest, PersistedWindowGeometry, RecordWindowGeometryRequest,
-    SaveWindowStatesRequest, WindowGeometryClamp, WindowGeometryError, WindowPersistenceKey,
-    WindowStateIoFailed, WindowStatePlugin, WindowStateSet, WindowStateStore, WindowStatesLoaded,
-    WindowStatesSaved,
+    DisplayWorkArea, GeometryClamp, LoadWindowStatesRequest, PersistedWindowGeometry,
+    PersistenceKey, RecordWindowGeometryRequest, SaveWindowStatesRequest, StateIoFailed,
+    StateStore, StatesLoaded, StatesSaved, WindowGeometryError, WindowStatePlugin, WindowStateSet,
 };
 #[cfg(feature = "macos-glass")]
 pub use platform::macos_glass;
@@ -95,7 +93,7 @@ pub mod update;
 mod wake;
 
 #[derive(Component, Clone)]
-pub struct WindowHostConfig {
+pub struct HostConfig {
     pub title: String,
     pub width: u32,
     pub height: u32,
@@ -105,7 +103,7 @@ pub struct WindowHostConfig {
     pub headless: bool,
 }
 
-impl Default for WindowHostConfig {
+impl Default for HostConfig {
     fn default() -> Self {
         Self {
             title: String::from("Vmux App"),
@@ -119,7 +117,7 @@ impl Default for WindowHostConfig {
     }
 }
 
-impl WindowHostConfig {
+impl HostConfig {
     pub fn new(title: impl Into<String>) -> Self {
         Self {
             title: title.into(),
@@ -149,10 +147,10 @@ impl WindowHostConfig {
     }
 }
 
-pub struct WindowSpec<'a>(pub &'a WindowHostConfig);
+pub struct HostWindowSpec<'a>(pub &'a HostConfig);
 
-impl From<WindowSpec<'_>> for Window {
-    fn from(spec: WindowSpec<'_>) -> Self {
+impl From<HostWindowSpec<'_>> for Window {
+    fn from(spec: HostWindowSpec<'_>) -> Self {
         Self {
             title: spec.0.title.clone(),
             transparent: spec.0.transparent,
@@ -173,23 +171,23 @@ impl From<WindowSpec<'_>> for Window {
 
 #[derive(Default)]
 pub struct WindowHostPlugin {
-    config: WindowHostConfig,
+    config: HostConfig,
 }
 
 impl WindowHostPlugin {
-    pub fn new(config: WindowHostConfig) -> Self {
+    pub fn new(config: HostConfig) -> Self {
         Self { config }
     }
 
     pub fn titled(title: impl Into<String>) -> Self {
         Self {
-            config: WindowHostConfig::new(title),
+            config: HostConfig::new(title),
         }
     }
 
     pub fn headless(title: impl Into<String>) -> Self {
         Self {
-            config: WindowHostConfig::new(title).headless(),
+            config: HostConfig::new(title).headless(),
         }
     }
 
@@ -210,7 +208,7 @@ impl WindowHostPlugin {
 
     fn window_plugin(&self) -> WindowPlugin {
         WindowPlugin {
-            primary_window: Some(Window::from(WindowSpec(&self.config))),
+            primary_window: Some(Window::from(HostWindowSpec(&self.config))),
             close_when_requested: true,
             exit_condition: if self.config.exit_on_last_window_close {
                 ExitCondition::OnAllClosed
@@ -287,11 +285,7 @@ impl Plugin for WindowHostPlugin {
                 ),
             );
         let world = app.world_mut();
-        if let Some(mut config) = world
-            .query::<&mut WindowHostConfig>()
-            .iter_mut(world)
-            .next()
-        {
+        if let Some(mut config) = world.query::<&mut HostConfig>().iter_mut(world).next() {
             *config = self.config.clone();
         } else {
             world.spawn((Name::new("Window host config"), self.config.clone()));
@@ -362,12 +356,12 @@ struct ClosedWindowsThisFrame(bool);
 
 fn open(
     mut requests: MessageReader<OpenWindowRequest>,
-    config: Single<&WindowHostConfig>,
+    config: Single<&HostConfig>,
     mut commands: Commands,
 ) {
     let config = *config;
     for request in requests.read() {
-        let mut window = Window::from(WindowSpec(config));
+        let mut window = Window::from(HostWindowSpec(config));
         window.title.clone_from(&request.title);
         window.position = WindowPosition::Automatic;
         if request.width.is_some() || request.height.is_some() {
@@ -399,7 +393,7 @@ fn close(
 fn check_exit(
     mut closed_this_frame: Single<&mut ClosedWindowsThisFrame>,
     windows: Query<Entity, With<Window>>,
-    config: Single<&WindowHostConfig>,
+    config: Single<&HostConfig>,
     mut shutdown: MessageWriter<ShutdownRequest>,
 ) {
     if !closed_this_frame.0 {
@@ -550,7 +544,7 @@ mod tests {
         let mut app = App::new();
         app.add_plugins((
             TestCorePlugins,
-            WindowHostPlugin::new(WindowHostConfig::new("Demo App").size(1024, 720).headless()),
+            WindowHostPlugin::new(HostConfig::new("Demo App").size(1024, 720).headless()),
         ));
         app.update();
 
@@ -603,7 +597,7 @@ mod tests {
         let mut app = App::new();
         app.add_plugins((
             TestCorePlugins,
-            WindowHostPlugin::new(WindowHostConfig::new("Main").size(1280, 800).headless()),
+            WindowHostPlugin::new(HostConfig::new("Main").size(1280, 800).headless()),
         ));
         app.update();
 

@@ -28,8 +28,8 @@ use vmux_window::hotkey::{
 };
 use vmux_window::tray::TrayPlugin;
 use vmux_window::{
-    DisplayWorkArea as WindowDisplayWorkArea, WindowFileDropPlugin, WindowStatePlugin,
-    WindowStateSet, WindowStateStore,
+    DisplayWorkArea as WindowDisplayWorkArea, StateStore, WindowFileDropPlugin, WindowStatePlugin,
+    WindowStateSet,
 };
 
 use crate::deep_link::{DeepLinkProcessSet, ExternalUrlOpened};
@@ -175,7 +175,7 @@ fn seed_host_configs(
 
 fn configure_window_state_store(
     profiles: Query<ActiveProfileQuery>,
-    mut store: Query<&mut WindowStateStore>,
+    mut store: Query<&mut StateStore>,
 ) {
     let Ok(mut store) = store.single_mut() else {
         return;

@@ -7,29 +7,28 @@ use bevy_ecs::prelude::{Entity, MessageWriter, On, ResMut, Resource};
 use vmux_test::{TestDriver, TestTempDir};
 use vmux_window::file_drop::{
     FileDragCancelled, FileDragDropped, FileDragHovered, FileDragOutCompleted,
-    FileDragOutDispatched, FileDropPosition, PendingFileDragOut, StartFileDragOutRequest,
-    WindowFileDropPlugin, WindowFileHoverState,
+    FileDragOutDispatched, FileDropPosition, FileHoverState, PendingFileDragOut,
+    StartFileDragOutRequest, WindowFileDropPlugin,
 };
 use vmux_window::persistence::{
-    DisplayWorkArea, LoadWindowStatesRequest, PersistedWindowGeometry, RecordWindowGeometryRequest,
-    SaveWindowStatesRequest, WindowGeometryClamp, WindowGeometryError, WindowPersistenceKey,
-    WindowStateIoFailed, WindowStatePlugin, WindowStateStore, WindowStatesLoaded,
-    WindowStatesSaved,
+    DisplayWorkArea, GeometryClamp, LoadWindowStatesRequest, PersistedWindowGeometry,
+    PersistenceKey, RecordWindowGeometryRequest, SaveWindowStatesRequest, StateIoFailed,
+    StateStore, StatesLoaded, StatesSaved, WindowGeometryError, WindowStatePlugin,
 };
 
-fn window_state_store(app: &mut App) -> WindowStateStore {
+fn window_state_store(app: &mut App) -> StateStore {
     app.world_mut()
-        .query::<&WindowStateStore>()
+        .query::<&StateStore>()
         .single(app.world())
-        .expect("single WindowStateStore")
+        .expect("single StateStore")
         .clone()
 }
 
 fn set_window_state_path(app: &mut App, path: PathBuf) {
     app.world_mut()
-        .query::<&mut WindowStateStore>()
+        .query::<&mut StateStore>()
         .single_mut(app.world_mut())
-        .expect("single WindowStateStore")
+        .expect("single StateStore")
         .path = path;
 }
 
@@ -44,7 +43,7 @@ fn wait_for<M: bevy_ecs::message::Message>(app: &mut App) -> Vec<M> {
 
 #[test]
 fn geometry_clamping_enforces_minimums_rejects_zero_and_clamps_to_work_area() {
-    let zero_width = WindowGeometryClamp {
+    let zero_width = GeometryClamp {
         geometry: PersistedWindowGeometry {
             width: 0,
             height: 600,
@@ -59,7 +58,7 @@ fn geometry_clamping_enforces_minimums_rejects_zero_and_clamps_to_work_area() {
         Err(WindowGeometryError::ZeroWidth)
     );
 
-    let zero_height = WindowGeometryClamp {
+    let zero_height = GeometryClamp {
         geometry: PersistedWindowGeometry {
             width: 800,
             height: 0,
@@ -74,7 +73,7 @@ fn geometry_clamping_enforces_minimums_rejects_zero_and_clamps_to_work_area() {
         Err(WindowGeometryError::ZeroHeight)
     );
 
-    let undersized = WindowGeometryClamp {
+    let undersized = GeometryClamp {
         geometry: PersistedWindowGeometry {
             x: 20,
             y: 40,
@@ -94,7 +93,7 @@ fn geometry_clamping_enforces_minimums_rejects_zero_and_clamps_to_work_area() {
     assert_eq!(clamped.x, 20);
     assert_eq!(clamped.y, 40);
 
-    let offscreen = WindowGeometryClamp {
+    let offscreen = GeometryClamp {
         geometry: PersistedWindowGeometry {
             x: -500,
             y: 2500,
@@ -133,7 +132,7 @@ fn record_geometry_clamps_undersized_rejects_zero_and_syncs_keyed_window() {
     });
     let window = app
         .world_mut()
-        .spawn(WindowPersistenceKey("main".to_string()))
+        .spawn(PersistenceKey("main".to_string()))
         .id();
 
     app.world_mut().write_message(RecordWindowGeometryRequest {
@@ -227,13 +226,13 @@ fn save_and_reload_round_trip_across_fresh_app() {
         .write_message(SaveWindowStatesRequest);
 
     assert_eq!(
-        wait_for::<WindowStatesSaved>(&mut writer_app),
-        vec![WindowStatesSaved { count: 2 }]
+        wait_for::<StatesSaved>(&mut writer_app),
+        vec![StatesSaved { count: 2 }]
     );
     assert!(!window_state_store(&mut writer_app).dirty);
     assert!(
         TestDriver(&mut writer_app)
-            .drain_messages::<WindowStateIoFailed>()
+            .drain_messages::<StateIoFailed>()
             .is_empty()
     );
 
@@ -242,15 +241,15 @@ fn save_and_reload_round_trip_across_fresh_app() {
     set_window_state_path(&mut reader_app, state_path);
     let main_window = reader_app
         .world_mut()
-        .spawn(WindowPersistenceKey("main".to_string()))
+        .spawn(PersistenceKey("main".to_string()))
         .id();
     reader_app
         .world_mut()
         .write_message(LoadWindowStatesRequest);
 
     assert_eq!(
-        wait_for::<WindowStatesLoaded>(&mut reader_app),
-        vec![WindowStatesLoaded { count: 2 }]
+        wait_for::<StatesLoaded>(&mut reader_app),
+        vec![StatesLoaded { count: 2 }]
     );
     let store = window_state_store(&mut reader_app);
     assert!(!store.dirty);
@@ -275,12 +274,12 @@ fn load_handles_missing_corrupt_json_and_zero_sized_entries() {
     app.world_mut().write_message(LoadWindowStatesRequest);
 
     assert_eq!(
-        wait_for::<WindowStatesLoaded>(&mut app),
-        vec![WindowStatesLoaded { count: 0 }]
+        wait_for::<StatesLoaded>(&mut app),
+        vec![StatesLoaded { count: 0 }]
     );
     assert!(
         TestDriver(&mut app)
-            .drain_messages::<WindowStateIoFailed>()
+            .drain_messages::<StateIoFailed>()
             .is_empty()
     );
 
@@ -288,7 +287,7 @@ fn load_handles_missing_corrupt_json_and_zero_sized_entries() {
     set_window_state_path(&mut app, corrupt_path);
     app.world_mut().write_message(LoadWindowStatesRequest);
 
-    let failures = wait_for::<WindowStateIoFailed>(&mut app);
+    let failures = wait_for::<StateIoFailed>(&mut app);
     assert_eq!(failures.len(), 1);
     assert!(!failures[0].error.is_empty());
 
@@ -305,8 +304,8 @@ fn load_handles_missing_corrupt_json_and_zero_sized_entries() {
     app.world_mut().write_message(LoadWindowStatesRequest);
 
     assert_eq!(
-        wait_for::<WindowStatesLoaded>(&mut app),
-        vec![WindowStatesLoaded { count: 1 }]
+        wait_for::<StatesLoaded>(&mut app),
+        vec![StatesLoaded { count: 1 }]
     );
     let store = window_state_store(&mut app);
     assert!(!store.entries.contains_key("corrupt"));
@@ -356,15 +355,15 @@ fn file_drag_hover_update_drop_and_cancel_lifecycle() {
     app.update();
 
     assert_eq!(
-        app.world().get::<WindowFileHoverState>(win_a),
-        Some(&WindowFileHoverState {
+        app.world().get::<FileHoverState>(win_a),
+        Some(&FileHoverState {
             paths: vec![file_one.clone()],
             position: FileDropPosition { x: 12.0, y: 34.0 },
         })
     );
     assert_eq!(
-        app.world().get::<WindowFileHoverState>(win_b),
-        Some(&WindowFileHoverState {
+        app.world().get::<FileHoverState>(win_b),
+        Some(&FileHoverState {
             paths: vec![file_two.clone()],
             position: FileDropPosition { x: 50.0, y: 60.0 },
         })
@@ -377,8 +376,8 @@ fn file_drag_hover_update_drop_and_cancel_lifecycle() {
     });
     app.update();
     assert_eq!(
-        app.world().get::<WindowFileHoverState>(win_a),
-        Some(&WindowFileHoverState {
+        app.world().get::<FileHoverState>(win_a),
+        Some(&FileHoverState {
             paths: vec![file_one.clone(), file_two.clone()],
             position: FileDropPosition { x: 88.5, y: 99.5 },
         })
@@ -392,14 +391,14 @@ fn file_drag_hover_update_drop_and_cancel_lifecycle() {
     app.world_mut().write_message(dropped.clone());
     app.update();
 
-    assert!(app.world().get::<WindowFileHoverState>(win_a).is_none());
-    assert!(app.world().get::<WindowFileHoverState>(win_b).is_some());
+    assert!(app.world().get::<FileHoverState>(win_a).is_none());
+    assert!(app.world().get::<FileHoverState>(win_b).is_some());
     assert_eq!(app.world().resource::<ObservedDrops>().0, vec![dropped]);
 
     app.world_mut()
         .write_message(FileDragCancelled { window: win_b });
     app.update();
-    assert!(app.world().get::<WindowFileHoverState>(win_b).is_none());
+    assert!(app.world().get::<FileHoverState>(win_b).is_none());
     assert_eq!(app.world().resource::<ObservedDrops>().0.len(), 1);
 }
 

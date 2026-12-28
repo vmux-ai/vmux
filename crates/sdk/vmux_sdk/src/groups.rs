@@ -168,7 +168,7 @@ mod tests {
     #[cfg(feature = "window")]
     use vmux_page::PageHostConfig;
     #[cfg(feature = "window")]
-    use vmux_window::WindowHostConfig;
+    use vmux_window::HostConfig;
 
     #[cfg(feature = "ecs")]
     use super::MinimalPlugins;
@@ -220,9 +220,9 @@ mod tests {
         assert!(app.is_plugin_added::<DesktopPlugin>());
         assert_eq!(
             app.world_mut()
-                .query::<&WindowHostConfig>()
+                .query::<&HostConfig>()
                 .single(app.world())
-                .expect("single WindowHostConfig")
+                .expect("single HostConfig")
                 .title,
             "SDK Test"
         );
@@ -253,9 +253,9 @@ mod tests {
         assert!(app.is_plugin_added::<DesktopPlugin>());
         let window_config = app
             .world_mut()
-            .query::<&WindowHostConfig>()
+            .query::<&HostConfig>()
             .single(app.world())
-            .expect("single WindowHostConfig")
+            .expect("single HostConfig")
             .clone();
         let page_config = app
             .world_mut()
@@ -281,9 +281,9 @@ mod tests {
         assert_eq!(
             from_config
                 .world_mut()
-                .query::<&WindowHostConfig>()
+                .query::<&HostConfig>()
                 .single(from_config.world())
-                .expect("single WindowHostConfig")
+                .expect("single HostConfig")
                 .title,
             "From Config"
         );

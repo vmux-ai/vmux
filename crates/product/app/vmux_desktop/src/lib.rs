@@ -97,7 +97,7 @@ mod tests {
     use bevy_ecs::prelude::*;
     use bevy_ecs::schedule::{ScheduleLabel, Schedules};
     use bevy_window::{ExitCondition, MonitorSelection, WindowPosition};
-    use vmux_cef::prelude::{CefSystems, IpcPlugin, UiEventSystems};
+    use vmux_cef::prelude::{IpcPlugin, UiEventSystems, WebviewSet};
 
     fn cef_create_probe() {}
 
@@ -181,7 +181,7 @@ mod tests {
                 Update,
                 (
                     ui_event_flush_probe.in_set(UiEventSystems::Flush),
-                    cef_create_probe.in_set(CefSystems::CreateAndResize),
+                    cef_create_probe.in_set(WebviewSet::CreateAndResize),
                 ),
             );
             for label in [

@@ -17,9 +17,9 @@ use crate::browser_process::client_handler::{
     ClientHandlerBuilder, ClientMessageHandlers, FocusCanceler, HistorySwipeHandler,
     HistorySwipeRaw, IpcEventRaw, JsEmitEventHandler, SnapshotResultHandler, SnapshotResultRaw,
 };
-use crate::browser_process::custom_scheme::{CefRequestSender, RawMediaRequestSender};
+use crate::browser_process::custom_scheme::{RawMediaRequestSender, SchemeRequestSender};
 use crate::browser_process::display_handler::{
-    CefConsoleSenderInner, DisplayHandlerBuilder, SystemCursorIconSenderInner,
+    ConsoleSenderInner, DisplayHandlerBuilder, SystemCursorIconSenderInner,
     WebviewCefStateSenderInner,
 };
 use crate::browser_process::life_span_handler::{LifeSpanHandlerBuilder, WebviewPopupSenderInner};
@@ -34,9 +34,9 @@ use crate::browser_process::renderer_handler::{
     RenderHandlerBuilder, SharedDeviceScaleFactor, SharedViewSize, TextureWake,
 };
 use crate::browser_process::request_handler::{
-    CefNetworkSenderInner, RequestHandlerBuilder, WebviewRendererTerminatedSenderInner,
+    NetworkSenderInner, RequestHandlerBuilder, WebviewRendererTerminatedSenderInner,
 };
-use crate::embedded_page::CefEmbeddedPageEnvConfig;
+use crate::embedded_page::EmbeddedPageEnvConfig;
 use crate::platform::active::surface;
 use crate::render_process::render_process_handler::{
     BIN_IPC_EPOCH_KEY, BIN_IPC_SURFACE_GENERATION_KEY, INIT_SCRIPT_KEY, INIT_SCRIPT_URL_KEY,
@@ -48,13 +48,13 @@ use super::context::{
 };
 use super::devtool_render_handler::DevToolRenderHandlerBuilder;
 use super::input::normalize_windowless_frame_rate;
-use super::ipc::CefEvalResultSenderInner;
+use super::ipc::EvalResultSenderInner;
 use super::{Browsers, WebviewBrowser};
 
 const CEF_OSR_BACKGROUND_COLOR_ARGB: u32 = 0xFFFFFFFF;
 
 pub struct BrowserSenders {
-    pub requester: CefRequestSender,
+    pub requester: SchemeRequestSender,
     pub raw_media_requester: RawMediaRequestSender,
     pub ipc_event: ChannelSender<IpcEventRaw>,
     pub bin_ipc_event: ChannelSender<BinIpcEventRaw>,
@@ -64,9 +64,9 @@ pub struct BrowserSenders {
     pub loading_state: WebviewLoadingStateSenderInner,
     pub committed_nav: WebviewCommittedNavigationSenderInner,
     pub cef_state: WebviewCefStateSenderInner,
-    pub console: CefConsoleSenderInner,
-    pub network: CefNetworkSenderInner,
-    pub eval: CefEvalResultSenderInner,
+    pub console: ConsoleSenderInner,
+    pub network: NetworkSenderInner,
+    pub eval: EvalResultSenderInner,
     pub media_permission: MediaPermissionSenderInner,
     pub popup: WebviewPopupSenderInner,
     pub renderer_terminated: WebviewRendererTerminatedSenderInner,
@@ -202,7 +202,7 @@ fn assemble_webview_browser(
     hooks: (
         BinIpcContext,
         WebviewPopupSenderInner,
-        CefEvalResultSenderInner,
+        EvalResultSenderInner,
         Option<TextureWake>,
     ),
 ) -> WebviewBrowser {
@@ -235,9 +235,9 @@ fn assemble_webview_browser(
 
 fn resolve_ephemeral_or_prepare_shared(
     browsers: &mut Browsers,
-    embedded_config: &CefEmbeddedPageEnvConfig,
+    embedded_config: &EmbeddedPageEnvConfig,
     profile: (Option<&str>, &str, &str),
-    requesters: (CefRequestSender, RawMediaRequestSender),
+    requesters: (SchemeRequestSender, RawMediaRequestSender),
     control_wake: Option<TextureWake>,
 ) -> Option<RequestContext> {
     let (disk_profile_root, uri, accept_language_list) = profile;

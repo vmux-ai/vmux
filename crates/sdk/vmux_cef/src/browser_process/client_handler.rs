@@ -23,7 +23,7 @@ pub use snapshot_result_handler::{SnapshotResultHandler, SnapshotResultRaw};
 use crate::browser_process::ContextMenuHandlerBuilder;
 use crate::browser_process::renderer_handler::TextureWake;
 use crate::embedded_page::{
-    CefEmbeddedPageEnvConfig, ipc_allowed_browser_with, is_bridge_allowed_origin_with,
+    EmbeddedPageEnvConfig, ipc_allowed_browser_with, is_bridge_allowed_origin_with,
 };
 use crate::render_process::render_process_handler::{
     PROCESS_MESSAGE_BIN_DOCUMENT_CONTEXT, PROCESS_MESSAGE_BIN_JS_EMIT,
@@ -110,7 +110,7 @@ pub struct ClientHandlerBuilder {
     render_handler: RenderHandler,
     context_menu_handler: ContextMenuHandler,
     message_handlers: StdRc<ClientMessageHandlers>,
-    embedded_config: StdRc<RefCell<CefEmbeddedPageEnvConfig>>,
+    embedded_config: StdRc<RefCell<EmbeddedPageEnvConfig>>,
     display_handler: Option<DisplayHandler>,
     load_handler: Option<LoadHandler>,
     life_span_handler: Option<LifeSpanHandler>,
@@ -123,7 +123,7 @@ pub struct ClientHandlerBuilder {
 impl ClientHandlerBuilder {
     pub fn new(
         render_handler: RenderHandler,
-        embedded_config: StdRc<RefCell<CefEmbeddedPageEnvConfig>>,
+        embedded_config: StdRc<RefCell<EmbeddedPageEnvConfig>>,
     ) -> Self {
         Self {
             object: ptr::null_mut(),

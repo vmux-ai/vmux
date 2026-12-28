@@ -8,13 +8,13 @@ use cef::{
 };
 
 use crate::browser_process::custom_scheme::{
-    CefRequestSender, LocalSchemaHandlerBuilder, RawMediaRequestSender,
+    LocalSchemaHandlerBuilder, RawMediaRequestSender, SchemeRequestSender,
 };
 use crate::browser_process::renderer_handler::TextureWake;
 use crate::browser_process::request_context_handler::RequestContextHandlerBuilder;
-use crate::embedded_page::{CefEmbeddedPageEnvConfig, compile_time_cef_embedded_scheme};
+use crate::embedded_page::{EmbeddedPageEnvConfig, compile_time_cef_embedded_scheme};
 
-use super::{Browsers, CefColorMode};
+use super::{Browsers, ColorMode};
 
 static REGISTER_GLOBAL_SCHEME_HANDLER_FACTORIES: Once = Once::new();
 
@@ -36,7 +36,7 @@ pub fn set_accept_language_list(browsers: &mut Browsers, accept_language_list: &
     }
 }
 
-pub fn set_color_scheme(browsers: &mut Browsers, mode: CefColorMode) {
+pub fn set_color_scheme(browsers: &mut Browsers, mode: ColorMode) {
     browsers.color_scheme = mode;
     for browser in browsers.browsers.values() {
         apply_emulated_color_scheme(&browser.host, mode);
@@ -44,8 +44,8 @@ pub fn set_color_scheme(browsers: &mut Browsers, mode: CefColorMode) {
 }
 
 pub(super) fn register_global_scheme_handlers(
-    cfg: &CefEmbeddedPageEnvConfig,
-    requester: CefRequestSender,
+    cfg: &EmbeddedPageEnvConfig,
+    requester: SchemeRequestSender,
     raw_media_requester: RawMediaRequestSender,
     wake: Option<TextureWake>,
 ) {
@@ -98,8 +98,8 @@ pub(super) fn register_global_scheme_handlers(
 
 pub(super) fn ensure_shared_disk_context(
     browsers: &mut Browsers,
-    cfg: &CefEmbeddedPageEnvConfig,
-    requester: CefRequestSender,
+    cfg: &EmbeddedPageEnvConfig,
+    requester: SchemeRequestSender,
     raw_media_requester: RawMediaRequestSender,
     root: &str,
     accept_language_list: &str,
@@ -125,8 +125,8 @@ pub(super) fn ensure_shared_disk_context(
 }
 
 pub(super) fn ephemeral_request_context(
-    cfg: &CefEmbeddedPageEnvConfig,
-    requester: CefRequestSender,
+    cfg: &EmbeddedPageEnvConfig,
+    requester: SchemeRequestSender,
     raw_media_requester: RawMediaRequestSender,
     accept_language_list: &str,
     wake: Option<TextureWake>,
@@ -145,7 +145,7 @@ pub(super) fn ephemeral_request_context(
     context
 }
 
-pub(super) fn apply_emulated_color_scheme(host: &BrowserHost, mode: CefColorMode) {
+pub(super) fn apply_emulated_color_scheme(host: &BrowserHost, mode: ColorMode) {
     let Some(mut params) = dictionary_value_create() else {
         return;
     };
@@ -153,9 +153,9 @@ pub(super) fn apply_emulated_color_scheme(host: &BrowserHost, mode: CefColorMode
         return;
     };
     let value = match mode {
-        CefColorMode::Light => Some("light"),
-        CefColorMode::Dark => Some("dark"),
-        CefColorMode::System => None,
+        ColorMode::Light => Some("light"),
+        ColorMode::Dark => Some("dark"),
+        ColorMode::System => None,
     };
     if let Some(value) = value
         && let Some(mut feature) = dictionary_value_create()
@@ -174,8 +174,8 @@ pub(super) fn apply_emulated_color_scheme(host: &BrowserHost, mode: CefColorMode
 
 fn register_context_scheme_handlers(
     context: &mut RequestContext,
-    cfg: &CefEmbeddedPageEnvConfig,
-    requester: CefRequestSender,
+    cfg: &EmbeddedPageEnvConfig,
+    requester: SchemeRequestSender,
     raw_media_requester: RawMediaRequestSender,
     wake: Option<TextureWake>,
 ) {

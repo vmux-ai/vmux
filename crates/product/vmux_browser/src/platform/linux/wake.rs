@@ -4,7 +4,7 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_winit::{EventLoopProxyWrapper, WinitUserEvent};
 use vmux_cef::core::prelude::MessageLoopWake;
-use vmux_cef::prelude::CefResponseHandle;
+use vmux_cef::prelude::SchemeResponseHandle;
 use vmux_contract::layout::window::FocusedWindow;
 
 use super::super::linux_codec::{
@@ -47,7 +47,7 @@ struct LinuxWakeState {
 fn sync_policy(
     If(presentation): If<Single<(&LinuxPresentationState, &mut LinuxWakeState)>>,
     focused_window: FocusedWindow,
-    pending_replies: Query<(), With<CefResponseHandle>>,
+    pending_replies: Query<(), With<SchemeResponseHandle>>,
     clock: Option<Res<vmux_ecs::time::Clock>>,
     interactions: Query<&RecentBrowserInteraction>,
     wake_policy: Option<Res<MessageLoopWake>>,

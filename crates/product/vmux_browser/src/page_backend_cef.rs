@@ -2,7 +2,7 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_cef::core::prelude::WebviewCommittedNavigationEvent;
 use vmux_cef::prelude::{
-    Browsers, CefConsoleReceiver, CefEvalResultEvent, CefEvalResultReceiver, CefNetworkReceiver,
+    Browsers, ConsoleReceiver, EvalResultEvent, EvalResultReceiver, NetworkReceiver,
     SnapshotResult, evaluate_js_with_result, request_snapshot,
 };
 
@@ -27,7 +27,7 @@ struct CefPendingEval {
     request_id: String,
 }
 
-struct CefEvalRaw(String, CefEvalResultEvent);
+struct CefEvalRaw(String, EvalResultEvent);
 
 impl From<CefEvalRaw> for PageEvalCompleted {
     fn from(CefEvalRaw(request_id, raw): CefEvalRaw) -> Self {
@@ -241,7 +241,7 @@ fn drain_snapshots(
 }
 
 fn drain_evals(
-    If(receiver): If<Res<CefEvalResultReceiver>>,
+    If(receiver): If<Res<EvalResultReceiver>>,
     pending: Query<(Entity, &CefPendingEval)>,
     mut completed: MessageWriter<PageEvalCompleted>,
     mut commands: Commands,
@@ -260,7 +260,7 @@ fn drain_evals(
 }
 
 fn drain_console(
-    If(receiver): If<Res<CefConsoleReceiver>>,
+    If(receiver): If<Res<ConsoleReceiver>>,
     mut recorded: MessageWriter<PageConsoleRecorded>,
 ) {
     while let Some(event) = receiver.0.try_recv() {
@@ -273,7 +273,7 @@ fn drain_console(
 }
 
 fn drain_network(
-    If(receiver): If<Res<CefNetworkReceiver>>,
+    If(receiver): If<Res<NetworkReceiver>>,
     mut recorded: MessageWriter<PageNetworkRecorded>,
 ) {
     while let Some(event) = receiver.0.try_recv() {
@@ -298,7 +298,7 @@ mod tests {
     fn cef_eval_raw_extracts_value_and_exception_details() {
         let ok = PageEvalCompleted::from(CefEvalRaw(
             "eval-1".into(),
-            CefEvalResultEvent {
+            EvalResultEvent {
                 webview: Entity::PLACEHOLDER,
                 message_id: 1,
                 success: true,
@@ -309,7 +309,7 @@ mod tests {
 
         let undef = PageEvalCompleted::from(CefEvalRaw(
             "eval-2".into(),
-            CefEvalResultEvent {
+            EvalResultEvent {
                 webview: Entity::PLACEHOLDER,
                 message_id: 2,
                 success: true,
@@ -320,7 +320,7 @@ mod tests {
 
         let exc = PageEvalCompleted::from(CefEvalRaw(
             "eval-3".into(),
-            CefEvalResultEvent {
+            EvalResultEvent {
                 webview: Entity::PLACEHOLDER,
                 message_id: 3,
                 success: true,

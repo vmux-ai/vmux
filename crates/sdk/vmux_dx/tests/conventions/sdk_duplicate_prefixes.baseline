@@ -1,5 +1,4 @@
 vmux_capture|12
-vmux_cef|30
 vmux_channel|8
 vmux_db|19
 vmux_diff|2
@@ -24,4 +23,3 @@ vmux_time|1
 vmux_tool|48
 vmux_ui|3
 vmux_vm|1
-vmux_window|19

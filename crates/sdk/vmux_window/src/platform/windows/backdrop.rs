@@ -1,6 +1,6 @@
 use crate::backdrop::{
-    BackdropOutcome, SurfaceRgb, SystemAppearance, WindowAppearance, WindowBackdropConfig,
-    WindowCornerStyle, WindowGlassStyle,
+    Appearance, BackdropConfig, BackdropOutcome, CornerStyle, GlassStyle, SurfaceRgb,
+    SystemAppearance,
 };
 
 pub(crate) const DWMWA_USE_IMMERSIVE_DARK_MODE_PRE_20H1: u32 = 19;
@@ -106,7 +106,7 @@ pub(crate) struct DwmAttributeCall {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct WindowsBackdropInput {
-    pub config: WindowBackdropConfig,
+    pub config: BackdropConfig,
     pub build: WindowsBuild,
     pub system_appearance: SystemAppearance,
 }
@@ -126,9 +126,9 @@ pub(crate) struct DwmBackdropPlan {
 impl WindowsBackdropInput {
     fn dark_mode_call(self) -> Option<DwmAttributeCall> {
         let dark = match self.config.appearance {
-            WindowAppearance::Dark => true,
-            WindowAppearance::Light => false,
-            WindowAppearance::System => !matches!(self.system_appearance, SystemAppearance::Light),
+            Appearance::Dark => true,
+            Appearance::Light => false,
+            Appearance::System => !matches!(self.system_appearance, SystemAppearance::Light),
         };
         let attribute = if self.build.supports_dark_mode() {
             DWMWA_USE_IMMERSIVE_DARK_MODE
@@ -148,10 +148,10 @@ impl WindowsBackdropInput {
             return None;
         }
         let value = match self.config.corners {
-            WindowCornerStyle::Default => DWMWCP_DEFAULT,
-            WindowCornerStyle::Square => DWMWCP_DONOTROUND,
-            WindowCornerStyle::Round => DWMWCP_ROUND,
-            WindowCornerStyle::RoundSmall => DWMWCP_ROUNDSMALL,
+            CornerStyle::Default => DWMWCP_DEFAULT,
+            CornerStyle::Square => DWMWCP_DONOTROUND,
+            CornerStyle::Round => DWMWCP_ROUND,
+            CornerStyle::RoundSmall => DWMWCP_ROUNDSMALL,
         };
         Some(DwmAttributeCall {
             attribute: DWMWA_WINDOW_CORNER_PREFERENCE,
@@ -165,16 +165,16 @@ impl WindowsBackdropInput {
     ) -> (Option<DwmAttributeCall>, Option<ColorRef>, BackdropOutcome) {
         if self.build.supports_system_backdrop_type() {
             let value = match self.config.style {
-                WindowGlassStyle::None => DWMSBT_NONE,
-                WindowGlassStyle::Mica => DWMSBT_MAINWINDOW,
-                WindowGlassStyle::Acrylic => DWMSBT_TRANSIENTWINDOW,
-                WindowGlassStyle::Tabbed => DWMSBT_TABBEDWINDOW,
+                GlassStyle::None => DWMSBT_NONE,
+                GlassStyle::Mica => DWMSBT_MAINWINDOW,
+                GlassStyle::Acrylic => DWMSBT_TRANSIENTWINDOW,
+                GlassStyle::Tabbed => DWMSBT_TABBEDWINDOW,
             };
             let call = Some(DwmAttributeCall {
                 attribute: DWMWA_SYSTEMBACKDROP_TYPE,
                 value,
             });
-            return if self.config.style == WindowGlassStyle::None {
+            return if self.config.style == GlassStyle::None {
                 (call, Some(solid), BackdropOutcome::SolidFallback)
             } else {
                 (call, None, BackdropOutcome::Applied)
@@ -183,10 +183,7 @@ impl WindowsBackdropInput {
         if !self.build.supports_win11_frame() {
             return (None, Some(solid), BackdropOutcome::SolidFallback);
         }
-        let legacy_mica = matches!(
-            self.config.style,
-            WindowGlassStyle::Mica | WindowGlassStyle::Tabbed
-        );
+        let legacy_mica = matches!(self.config.style, GlassStyle::Mica | GlassStyle::Tabbed);
         let call = Some(DwmAttributeCall {
             attribute: DWMWA_MICA_EFFECT_LEGACY,
             value: u32::from(legacy_mica),
@@ -271,8 +268,8 @@ mod tests {
     fn win11_22h2_maps_mica_acrylic_tabbed_none_and_corners() {
         let cases = [
             (
-                WindowGlassStyle::Mica,
-                WindowCornerStyle::Round,
+                GlassStyle::Mica,
+                CornerStyle::Round,
                 DWMSBT_MAINWINDOW,
                 DWMWCP_ROUND,
                 BackdropOutcome::Applied,
@@ -280,8 +277,8 @@ mod tests {
                 None,
             ),
             (
-                WindowGlassStyle::Acrylic,
-                WindowCornerStyle::RoundSmall,
+                GlassStyle::Acrylic,
+                CornerStyle::RoundSmall,
                 DWMSBT_TRANSIENTWINDOW,
                 DWMWCP_ROUNDSMALL,
                 BackdropOutcome::Applied,
@@ -289,8 +286,8 @@ mod tests {
                 None,
             ),
             (
-                WindowGlassStyle::Tabbed,
-                WindowCornerStyle::Square,
+                GlassStyle::Tabbed,
+                CornerStyle::Square,
                 DWMSBT_TABBEDWINDOW,
                 DWMWCP_DONOTROUND,
                 BackdropOutcome::Applied,
@@ -298,8 +295,8 @@ mod tests {
                 None,
             ),
             (
-                WindowGlassStyle::None,
-                WindowCornerStyle::Default,
+                GlassStyle::None,
+                CornerStyle::Default,
                 DWMSBT_NONE,
                 DWMWCP_DEFAULT,
                 BackdropOutcome::SolidFallback,
@@ -311,9 +308,9 @@ mod tests {
             cases
         {
             let plan = DwmBackdropPlan::from(WindowsBackdropInput {
-                config: WindowBackdropConfig {
+                config: BackdropConfig {
                     style,
-                    appearance: WindowAppearance::Dark,
+                    appearance: Appearance::Dark,
                     corners,
                     frameless: false,
                     caption_color: None,
@@ -352,10 +349,10 @@ mod tests {
     #[test]
     fn win11_21h2_uses_legacy_mica_and_falls_back_for_acrylic() {
         let mica = DwmBackdropPlan::from(WindowsBackdropInput {
-            config: WindowBackdropConfig {
-                style: WindowGlassStyle::Mica,
-                appearance: WindowAppearance::Light,
-                corners: WindowCornerStyle::Round,
+            config: BackdropConfig {
+                style: GlassStyle::Mica,
+                appearance: Appearance::Light,
+                corners: CornerStyle::Round,
                 frameless: true,
                 caption_color: Some(SurfaceRgb {
                     r: 0xF4,
@@ -385,10 +382,10 @@ mod tests {
         assert_eq!(mica.frame_margins, DwmMargins::SHEET_OF_GLASS);
 
         let acrylic = DwmBackdropPlan::from(WindowsBackdropInput {
-            config: WindowBackdropConfig {
-                style: WindowGlassStyle::Acrylic,
-                appearance: WindowAppearance::System,
-                corners: WindowCornerStyle::Round,
+            config: BackdropConfig {
+                style: GlassStyle::Acrylic,
+                appearance: Appearance::System,
+                corners: CornerStyle::Round,
                 frameless: false,
                 caption_color: None,
                 fallback_background: SurfaceRgb {
@@ -428,10 +425,10 @@ mod tests {
     #[test]
     fn win10_builds_select_correct_dark_mode_attr_and_solid_fallback() {
         let win10_20h1 = DwmBackdropPlan::from(WindowsBackdropInput {
-            config: WindowBackdropConfig {
-                style: WindowGlassStyle::Mica,
-                appearance: WindowAppearance::System,
-                corners: WindowCornerStyle::Round,
+            config: BackdropConfig {
+                style: GlassStyle::Mica,
+                appearance: Appearance::System,
+                corners: CornerStyle::Round,
                 frameless: true,
                 caption_color: None,
                 fallback_background: SurfaceRgb {
@@ -465,7 +462,7 @@ mod tests {
         );
 
         let win10_1809 = DwmBackdropPlan::from(WindowsBackdropInput {
-            config: WindowBackdropConfig::default(),
+            config: BackdropConfig::default(),
             build: WindowsBuild(17_763),
             system_appearance: SystemAppearance::Dark,
         });
@@ -479,7 +476,7 @@ mod tests {
         assert_eq!(win10_1809.outcome, BackdropOutcome::SolidFallback);
 
         let win10_old = DwmBackdropPlan::from(WindowsBackdropInput {
-            config: WindowBackdropConfig::default(),
+            config: BackdropConfig::default(),
             build: WindowsBuild(16_299),
             system_appearance: SystemAppearance::Dark,
         });

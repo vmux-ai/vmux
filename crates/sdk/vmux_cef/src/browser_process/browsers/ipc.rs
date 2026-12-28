@@ -25,26 +25,26 @@ use crate::v8::cef_string_into_string;
 use super::Browsers;
 
 #[derive(Clone, Debug)]
-pub struct CefEvalResultEvent {
+pub struct EvalResultEvent {
     pub webview: Entity,
     pub message_id: i32,
     pub success: bool,
     pub result_json: String,
 }
 
-pub type CefEvalResultSenderInner = ChannelSender<CefEvalResultEvent>;
+pub type EvalResultSenderInner = ChannelSender<EvalResultEvent>;
 
 struct EvalDevToolsObserver {
     object: *mut RcImpl<sys::_cef_dev_tools_message_observer_t, Self>,
     webview: Entity,
-    eval_tx: CefEvalResultSenderInner,
+    eval_tx: EvalResultSenderInner,
     wake: Option<TextureWake>,
 }
 
 impl EvalDevToolsObserver {
     fn build(
         webview: Entity,
-        eval_tx: CefEvalResultSenderInner,
+        eval_tx: EvalResultSenderInner,
         wake: Option<TextureWake>,
     ) -> DevToolsMessageObserver {
         DevToolsMessageObserver::new(Self {
@@ -98,7 +98,7 @@ impl ImplDevToolsMessageObserver for EvalDevToolsObserver {
         let result_json = result
             .map(|bytes| String::from_utf8_lossy(bytes).into_owned())
             .unwrap_or_default();
-        let _ = self.eval_tx.send(CefEvalResultEvent {
+        let _ = self.eval_tx.send(EvalResultEvent {
             webview: self.webview,
             message_id,
             success: success != 0,

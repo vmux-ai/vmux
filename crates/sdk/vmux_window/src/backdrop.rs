@@ -13,7 +13,7 @@ use bevy_ecs::system::NonSendMarker;
 use crate::platform::{PlatformQuery, WindowBackdropApply};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum WindowGlassStyle {
+pub enum GlassStyle {
     None,
     #[default]
     Mica,
@@ -22,7 +22,7 @@ pub enum WindowGlassStyle {
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum WindowCornerStyle {
+pub enum CornerStyle {
     #[default]
     Default,
     Square,
@@ -58,7 +58,7 @@ impl From<[f32; 3]> for SurfaceRgb {
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum WindowAppearance {
+pub enum Appearance {
     Light,
     #[default]
     Dark,
@@ -83,10 +83,10 @@ pub enum BackdropOutcome {
 
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[component(immutable)]
-pub struct WindowBackdropConfig {
-    pub style: WindowGlassStyle,
-    pub appearance: WindowAppearance,
-    pub corners: WindowCornerStyle,
+pub struct BackdropConfig {
+    pub style: GlassStyle,
+    pub appearance: Appearance,
+    pub corners: CornerStyle,
     pub frameless: bool,
     pub caption_color: Option<SurfaceRgb>,
     pub fallback_background: SurfaceRgb,
@@ -112,7 +112,7 @@ pub struct BackdropEnvConfig {
 pub struct DetectedSystemAppearance(pub SystemAppearance);
 
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct WindowBackdropState(pub BackdropOutcome);
+pub struct BackdropState(pub BackdropOutcome);
 
 #[cfg(feature = "native")]
 #[derive(Default, Clone, Copy, Debug)]
@@ -151,10 +151,10 @@ fn detect_appearance(
 
 #[cfg(feature = "native")]
 fn apply(
-    trigger: On<Insert<WindowBackdropConfig>>,
+    trigger: On<Insert<BackdropConfig>>,
     _main_thread: NonSendMarker,
     env: Res<BackdropEnvConfig>,
-    windows: Query<&WindowBackdropConfig>,
+    windows: Query<&BackdropConfig>,
     mut commands: Commands,
 ) {
     let entity = trigger.entity;
@@ -166,16 +166,14 @@ fn apply(
         config: *config,
         env: &env,
     });
-    commands
-        .entity(entity)
-        .try_insert(WindowBackdropState(outcome));
+    commands.entity(entity).try_insert(BackdropState(outcome));
 }
 
 #[cfg(feature = "native")]
 fn apply_initial(
     _main_thread: NonSendMarker,
     env: Res<BackdropEnvConfig>,
-    windows: Populated<(Entity, &WindowBackdropConfig), Without<WindowBackdropState>>,
+    windows: Populated<(Entity, &BackdropConfig), Without<BackdropState>>,
     mut commands: Commands,
 ) {
     for (entity, config) in &windows {
@@ -184,8 +182,6 @@ fn apply_initial(
             config: *config,
             env: &env,
         });
-        commands
-            .entity(entity)
-            .try_insert(WindowBackdropState(outcome));
+        commands.entity(entity).try_insert(BackdropState(outcome));
     }
 }

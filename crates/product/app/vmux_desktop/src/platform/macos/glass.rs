@@ -6,8 +6,8 @@ use bevy_window::prelude::*;
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
 use vmux_layout::window::ToggleFullscreenRequest;
 use vmux_window::macos_glass::{
-    MacosGlassPlugin, MacosGlassSet, ToggleNativeFullscreen, WindowBackdrop, WindowGlassInstalled,
-    WindowGlassManaged, WindowSurface,
+    Backdrop, GlassInstalled, GlassManaged, MacosGlassPlugin, MacosGlassSet, Surface,
+    ToggleNativeFullscreen,
 };
 
 use crate::platform::{DesktopEnvConfig, WindowFocused};
@@ -73,19 +73,19 @@ fn mark_managed(
         Entity,
         (
             With<Window>,
-            Without<WindowGlassManaged>,
+            Without<GlassManaged>,
             Without<vmux_contract::TuiWindow>,
         ),
     >,
     mut commands: Commands,
 ) {
     for entity in &windows {
-        commands.entity(entity).insert(WindowGlassManaged);
+        commands.entity(entity).insert(GlassManaged);
     }
 }
 
 fn init_window(
-    windows: Query<(Entity, &Window, &WindowGlassInstalled), Without<WindowGlassState>>,
+    windows: Query<(Entity, &Window, &GlassInstalled), Without<WindowGlassState>>,
     clock: Option<Res<Clock>>,
     mut commands: Commands,
 ) {
@@ -107,11 +107,11 @@ fn init_window(
         };
         commands.entity(entity).insert((
             state,
-            WindowBackdrop {
+            Backdrop {
                 visible: installed.has_glass,
                 shadowed: false,
             },
-            WindowSurface::default(),
+            Surface::default(),
         ));
     }
 }
@@ -143,7 +143,7 @@ fn restore_fullscreen_after_reveal(
         (
             Entity,
             &WindowGlassState,
-            Option<&WindowGlassInstalled>,
+            Option<&GlassInstalled>,
             &crate::window::PendingFullscreenRestore,
         ),
         With<bevy_window::PrimaryWindow>,
@@ -222,8 +222,8 @@ fn sync_window_visibility(
         Entity,
         &mut bevy_window::Window,
         &mut vmux_ecs::WindowFullscreen,
-        &WindowGlassInstalled,
-        &mut WindowBackdrop,
+        &GlassInstalled,
+        &mut Backdrop,
     )>,
     focused_window: vmux_layout::window::FocusedWindow,
     mut exit_fullscreen: MessageReader<crate::window::ExitFullscreenRequest>,
@@ -260,7 +260,7 @@ fn sync_window_visibility(
             && focused_window.entity() == Some(entity)
             && window.visible
             && !fullscreen;
-        let desired = WindowBackdrop { visible, shadowed };
+        let desired = Backdrop { visible, shadowed };
         if *backdrop != desired {
             *backdrop = desired;
         }
@@ -285,7 +285,7 @@ fn sync_window_visibility(
 
 fn keep_surface_background(
     mut windows: Query<
-        (&vmux_ecs::WindowFullscreen, &mut WindowSurface),
+        (&vmux_ecs::WindowFullscreen, &mut Surface),
         (With<Window>, Without<vmux_contract::TuiWindow>),
     >,
     appearance: Single<&vmux_setting::ResolvedColorScheme>,
@@ -300,7 +300,7 @@ fn keep_surface_background(
         .then(|| wallpapers.iter().next().and_then(|res| res.0.clone()))
         .flatten();
     for (fullscreen, mut surface) in &mut windows {
-        let desired = WindowSurface {
+        let desired = Surface {
             opaque_srgb: (fullscreen.0 || background_mode).then_some(background),
             wallpaper: (!fullscreen.0).then(|| wallpaper.clone()).flatten(),
         };

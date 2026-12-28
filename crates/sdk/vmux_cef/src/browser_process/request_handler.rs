@@ -17,11 +17,11 @@ use vmux_channel::ChannelSender;
 
 use crate::browser_process::life_span_handler::{WebviewPopupEvent, WebviewPopupSenderInner};
 use crate::browser_process::renderer_handler::TextureWake;
-use crate::embedded_page::CefEmbeddedPageEnvConfig;
+use crate::embedded_page::EmbeddedPageEnvConfig;
 use crate::v8::cef_string_into_string;
 
 #[derive(Clone, Debug)]
-pub struct CefNetworkEvent {
+pub struct NetworkEvent {
     pub webview: Entity,
     pub url: String,
     pub method: String,
@@ -32,16 +32,16 @@ pub struct CefNetworkEvent {
     pub failed: bool,
 }
 
-pub type CefNetworkSenderInner = ChannelSender<CefNetworkEvent>;
+pub type NetworkSenderInner = ChannelSender<NetworkEvent>;
 
 struct NetworkResourceRequestHandler {
     object: *mut RcImpl<sys::_cef_resource_request_handler_t, Self>,
     webview: Entity,
-    network_tx: CefNetworkSenderInner,
+    network_tx: NetworkSenderInner,
 }
 
 impl NetworkResourceRequestHandler {
-    fn build(webview: Entity, network_tx: CefNetworkSenderInner) -> ResourceRequestHandler {
+    fn build(webview: Entity, network_tx: NetworkSenderInner) -> ResourceRequestHandler {
         ResourceRequestHandler::new(Self {
             object: ptr::null_mut(),
             webview,
@@ -134,7 +134,7 @@ impl ImplResourceRequestHandler for NetworkResourceRequestHandler {
             None => (0, String::new()),
         };
         let failed = status != UrlrequestStatus::SUCCESS || http_status == 0 || http_status >= 400;
-        let _ = self.network_tx.send(CefNetworkEvent {
+        let _ = self.network_tx.send(NetworkEvent {
             webview: self.webview,
             url,
             method,
@@ -166,8 +166,8 @@ pub struct RequestHandlerBuilder {
     webview: Entity,
     tx: WebviewPopupSenderInner,
     renderer_terminated_tx: WebviewRendererTerminatedSenderInner,
-    network_tx: CefNetworkSenderInner,
-    embedded_config: StdRc<RefCell<CefEmbeddedPageEnvConfig>>,
+    network_tx: NetworkSenderInner,
+    embedded_config: StdRc<RefCell<EmbeddedPageEnvConfig>>,
     wake: Option<TextureWake>,
 }
 
@@ -176,8 +176,8 @@ impl RequestHandlerBuilder {
         webview: Entity,
         tx: WebviewPopupSenderInner,
         renderer_terminated_tx: WebviewRendererTerminatedSenderInner,
-        network_tx: CefNetworkSenderInner,
-        embedded_config: StdRc<RefCell<CefEmbeddedPageEnvConfig>>,
+        network_tx: NetworkSenderInner,
+        embedded_config: StdRc<RefCell<EmbeddedPageEnvConfig>>,
         wake: Option<TextureWake>,
     ) -> RequestHandler {
         RequestHandler::new(Self {

@@ -8,8 +8,8 @@ use bevy_ecs::system::SystemParam;
 use bevy_log::prelude::*;
 use bevy_winit::{EventLoopProxy, EventLoopProxyWrapper, WinitUserEvent};
 use vmux_cef::core::prelude::{
-    BinIpcEventRaw, CefEmbeddedPageEnvConfig, CefRequest, CefRequestSender, CefResponse, Responser,
-    asset_load_path_from_request_url_with,
+    BinIpcEventRaw, EmbeddedPageEnvConfig, Responser, SchemeRequest, SchemeRequestSender,
+    SchemeResponse, asset_load_path_from_request_url_with,
 };
 use vmux_cef::prelude::BinIpcEventRawSender;
 use vmux_channel::{ChannelReceiver, ChannelSender};
@@ -39,8 +39,8 @@ pub(super) struct PageRenderDirty(pub(super) Entity);
 
 #[derive(SystemParam)]
 pub(super) struct PageEmbedderSources<'w, 's> {
-    requester: Option<Res<'w, CefRequestSender>>,
-    embedded_config: Option<Res<'w, CefEmbeddedPageEnvConfig>>,
+    requester: Option<Res<'w, SchemeRequestSender>>,
+    embedded_config: Option<Res<'w, EmbeddedPageEnvConfig>>,
     bin_ipc: Option<Res<'w, BinIpcEventRawSender>>,
     favicon: Option<Res<'w, FaviconProxySender>>,
     map_tile: Option<Res<'w, MapTileProxySender>>,
@@ -64,7 +64,7 @@ impl PageEmbedderSources<'_, '_> {
     ) -> Result<PageEmbedder, &'static str> {
         let Some(requester) = self.requester.as_deref().cloned() else {
             return Err(
-                "no CefRequestSender resource, the CEF custom scheme plugin has not built yet",
+                "no SchemeRequestSender resource, the CEF custom scheme plugin has not built yet",
             );
         };
         let Some(bin_ipc) = self.bin_ipc.as_deref().map(|sender| sender.0.clone()) else {
@@ -97,8 +97,8 @@ pub(super) struct PageEmbedder {
     metadata: PageMetadataSender,
     lifecycle: PageLifecycleSender,
     console: PageConsoleSender,
-    requester: CefRequestSender,
-    embedded_config: CefEmbeddedPageEnvConfig,
+    requester: SchemeRequestSender,
+    embedded_config: EmbeddedPageEnvConfig,
     favicon: Option<FaviconProxySender>,
     map_tile: Option<MapTileProxySender>,
     simulator_frames: SimulatorFramePool,
@@ -331,8 +331,8 @@ impl From<PageOutbox> for Outbox {
 }
 
 struct PageAssets {
-    requester: CefRequestSender,
-    embedded_config: CefEmbeddedPageEnvConfig,
+    requester: SchemeRequestSender,
+    embedded_config: EmbeddedPageEnvConfig,
     favicon: Option<FaviconProxySender>,
     map_tile: Option<MapTileProxySender>,
     waker: PageWaker,
@@ -341,7 +341,7 @@ struct PageAssets {
 }
 
 impl PageAssets {
-    fn forward_response(rx: ChannelReceiver<CefResponse>, reply: AssetReply, label: &str) {
+    fn forward_response(rx: ChannelReceiver<SchemeResponse>, reply: AssetReply, label: &str) {
         let label = label.to_string();
         bevy_tasks::IoTaskPool::get()
             .spawn(async move {
@@ -367,10 +367,10 @@ impl PageAssets {
             reply.fail("no asset path for url");
             return;
         }
-        let (tx, rx) = ChannelSender::<CefResponse>::bounded(1);
+        let (tx, rx) = ChannelSender::<SchemeResponse>::bounded(1);
         if self
             .requester
-            .send(CefRequest {
+            .send(SchemeRequest {
                 uri: uri.clone(),
                 url: url.to_string(),
                 responser: Responser(tx),
@@ -392,7 +392,7 @@ impl From<PageAssets> for Assets {
             match FaviconProxyEnvelope::parse(url) {
                 Ok(Some(request)) => {
                     if let Some(sender) = &assets.favicon {
-                        let (tx, rx) = ChannelSender::<CefResponse>::bounded(1);
+                        let (tx, rx) = ChannelSender::<SchemeResponse>::bounded(1);
                         FaviconProxyEnvelope {
                             request,
                             responser: Responser(tx),
@@ -415,7 +415,7 @@ impl From<PageAssets> for Assets {
             match MapTileProxyEnvelope::parse(url) {
                 Ok(Some(request)) => {
                     if let Some(sender) = &assets.map_tile {
-                        let (tx, rx) = ChannelSender::<CefResponse>::bounded(1);
+                        let (tx, rx) = ChannelSender::<SchemeResponse>::bounded(1);
                         MapTileProxyEnvelope {
                             request,
                             responser: Responser(tx),

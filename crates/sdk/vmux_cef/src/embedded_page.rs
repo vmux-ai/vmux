@@ -21,28 +21,28 @@ pub fn cef_scheme_flags() -> u32 {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub struct CefEmbeddedHost {
+pub struct EmbeddedHost {
     pub host: String,
     pub default_document: String,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub struct CefEmbeddedHosts(pub Vec<CefEmbeddedHost>);
+pub struct EmbeddedHosts(pub Vec<EmbeddedHost>);
 
-impl CefEmbeddedHosts {
-    pub fn entry_for_host(&self, host: &str) -> Option<&CefEmbeddedHost> {
+impl EmbeddedHosts {
+    pub fn entry_for_host(&self, host: &str) -> Option<&EmbeddedHost> {
         self.0.iter().find(|e| e.host == host)
     }
 }
 
-impl From<Vec<CefEmbeddedHost>> for CefEmbeddedHosts {
-    fn from(entries: Vec<CefEmbeddedHost>) -> Self {
+impl From<Vec<EmbeddedHost>> for EmbeddedHosts {
+    fn from(entries: Vec<EmbeddedHost>) -> Self {
         Self(entries)
     }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub struct CefSchemeRoute {
+pub struct SchemeRoute {
     pub scheme: String,
     pub host: String,
     pub default_document: String,
@@ -56,7 +56,7 @@ pub struct CefSchemeRoute {
     pub strip_self_host: bool,
 }
 
-impl CefSchemeRoute {
+impl SchemeRoute {
     pub fn scheme_prefix(&self) -> String {
         format!("{}://", self.scheme)
     }
@@ -68,18 +68,18 @@ impl CefSchemeRoute {
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "browser-process", derive(bevy_ecs::prelude::Resource))]
-pub struct CefEmbeddedPageEnvConfig {
+pub struct EmbeddedPageEnvConfig {
     pub scheme: String,
     scheme_prefix: String,
-    pub hosts: CefEmbeddedHosts,
+    pub hosts: EmbeddedHosts,
     #[serde(default)]
-    pub scheme_routes: Vec<CefSchemeRoute>,
+    pub scheme_routes: Vec<SchemeRoute>,
     #[serde(default)]
     pub bridge_origins: Vec<String>,
 }
 
-impl CefEmbeddedPageEnvConfig {
-    pub fn new(scheme: impl Into<String>, hosts: CefEmbeddedHosts) -> Self {
+impl EmbeddedPageEnvConfig {
+    pub fn new(scheme: impl Into<String>, hosts: EmbeddedHosts) -> Self {
         let scheme = scheme.into().trim().to_string();
         let scheme_prefix = format!("{scheme}://");
         Self {
@@ -91,7 +91,7 @@ impl CefEmbeddedPageEnvConfig {
         }
     }
 
-    pub fn with_scheme_routes(mut self, scheme_routes: Vec<CefSchemeRoute>) -> Self {
+    pub fn with_scheme_routes(mut self, scheme_routes: Vec<SchemeRoute>) -> Self {
         self.scheme_routes = scheme_routes;
         self
     }
@@ -105,7 +105,7 @@ impl CefEmbeddedPageEnvConfig {
         &self.scheme_prefix
     }
 
-    pub fn scheme_route_for(&self, url: &str) -> Option<&CefSchemeRoute> {
+    pub fn scheme_route_for(&self, url: &str) -> Option<&SchemeRoute> {
         self.scheme_routes.iter().find(|route| route.matches(url))
     }
 
@@ -127,12 +127,9 @@ impl CefEmbeddedPageEnvConfig {
     }
 }
 
-impl Default for CefEmbeddedPageEnvConfig {
+impl Default for EmbeddedPageEnvConfig {
     fn default() -> Self {
-        Self::new(
-            compile_time_cef_embedded_scheme(),
-            CefEmbeddedHosts::default(),
-        )
+        Self::new(compile_time_cef_embedded_scheme(), EmbeddedHosts::default())
     }
 }
 
@@ -153,18 +150,14 @@ pub fn embedded_page_host(url: &str, scheme_prefix: &str) -> Option<String> {
     }
 }
 
-pub fn url_is_trusted_embedded_page(
-    url: &str,
-    scheme_prefix: &str,
-    hosts: &CefEmbeddedHosts,
-) -> bool {
+pub fn url_is_trusted_embedded_page(url: &str, scheme_prefix: &str, hosts: &EmbeddedHosts) -> bool {
     match embedded_page_host(url, scheme_prefix) {
         Some(host) => hosts.entry_for_host(&host).is_some(),
         None => false,
     }
 }
 
-pub fn has_embedded_scheme_with(url: &str, config: &CefEmbeddedPageEnvConfig) -> bool {
+pub fn has_embedded_scheme_with(url: &str, config: &EmbeddedPageEnvConfig) -> bool {
     if raw_media_request(url).is_some() {
         return false;
     }
@@ -174,7 +167,7 @@ pub fn has_embedded_scheme_with(url: &str, config: &CefEmbeddedPageEnvConfig) ->
             .is_some_and(|route| route.trusted_ipc)
 }
 
-pub fn is_trusted_embedded_page_with(url: &str, config: &CefEmbeddedPageEnvConfig) -> bool {
+pub fn is_trusted_embedded_page_with(url: &str, config: &EmbeddedPageEnvConfig) -> bool {
     if raw_media_request(url).is_some() {
         return false;
     }
@@ -187,15 +180,15 @@ pub fn is_trusted_embedded_page_with(url: &str, config: &CefEmbeddedPageEnvConfi
     url_is_trusted_embedded_page(url, config.scheme_prefix(), &config.hosts)
 }
 
-pub fn is_bridge_allowed_origin_with(url: &str, config: &CefEmbeddedPageEnvConfig) -> bool {
+pub fn is_bridge_allowed_origin_with(url: &str, config: &EmbeddedPageEnvConfig) -> bool {
     config.is_bridge_allowed_origin(url)
 }
 
-pub fn ipc_allowed_browser_with(url: &str, config: &CefEmbeddedPageEnvConfig) -> bool {
+pub fn ipc_allowed_browser_with(url: &str, config: &EmbeddedPageEnvConfig) -> bool {
     is_trusted_embedded_page_with(url, config) || is_bridge_allowed_origin_with(url, config)
 }
 
-pub fn embedded_page_host_of_with(url: &str, config: &CefEmbeddedPageEnvConfig) -> Option<String> {
+pub fn embedded_page_host_of_with(url: &str, config: &EmbeddedPageEnvConfig) -> Option<String> {
     if let Some(route) = config.scheme_route_for(url) {
         return Some(route.host.clone());
     }
@@ -206,13 +199,13 @@ pub fn embedded_page_host_of_with(url: &str, config: &CefEmbeddedPageEnvConfig) 
 mod tests {
     use super::*;
 
-    fn allowlisted_hosts() -> CefEmbeddedHosts {
-        CefEmbeddedHosts(vec![
-            CefEmbeddedHost {
+    fn allowlisted_hosts() -> EmbeddedHosts {
+        EmbeddedHosts(vec![
+            EmbeddedHost {
                 host: "history".to_string(),
                 default_document: "index.html".to_string(),
             },
-            CefEmbeddedHost {
+            EmbeddedHost {
                 host: "terminal".to_string(),
                 default_document: "index.html".to_string(),
             },
@@ -309,7 +302,7 @@ mod tests {
 
     #[test]
     fn default_config_authorizes_no_hardcoded_bridge_origins_or_product_schemes() {
-        let config = CefEmbeddedPageEnvConfig::default();
+        let config = EmbeddedPageEnvConfig::default();
         assert!(!config.is_bridge_allowed_origin("https://chat.mistral.ai/"));
         assert!(!config.is_bridge_allowed_origin("https://chromewebstore.google.com/"));
         assert!(config.scheme_route_for("file:///tmp/a.rs").is_none());
@@ -318,9 +311,9 @@ mod tests {
 
     #[test]
     fn configured_bridge_origins_and_scheme_routes_govern_authorization() {
-        let config = CefEmbeddedPageEnvConfig::new("vmux", allowlisted_hosts())
+        let config = EmbeddedPageEnvConfig::new("vmux", allowlisted_hosts())
             .with_bridge_origins(vec!["chat.mistral.ai".to_string()])
-            .with_scheme_routes(vec![CefSchemeRoute {
+            .with_scheme_routes(vec![SchemeRoute {
                 scheme: "file".to_string(),
                 host: "files".to_string(),
                 default_document: "files/index.html".to_string(),

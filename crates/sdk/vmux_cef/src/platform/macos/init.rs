@@ -17,7 +17,7 @@ use cef::{CommandLine, Settings, execute_process, initialize};
 use super::message_loop::install_cef_app_protocol;
 #[cfg(feature = "debug")]
 use super::message_loop::{DebugLibraryLoader, load_debug_library};
-use crate::{CefOsCryptKey, CefOsCryptKeyProvider};
+use crate::{OsCryptKey, OsCryptKeyProvider};
 
 type CefSetOsCryptKey = unsafe extern "C" fn(*const u8, usize, *const u8, usize) -> i32;
 
@@ -55,7 +55,7 @@ fn cef_framework_binary_path() -> PathBuf {
     }
 }
 
-pub fn configure_os_crypt(provider: CefOsCryptKeyProvider) {
+pub fn configure_os_crypt(provider: OsCryptKeyProvider) {
     let path = cef_framework_binary_path();
     let library = unsafe { libloading::Library::new(&path) }
         .unwrap_or_else(|error| panic!("failed to open custom CEF at {}: {error}", path.display()));
@@ -63,7 +63,7 @@ pub fn configure_os_crypt(provider: CefOsCryptKeyProvider) {
         provider().unwrap_or_else(|error| panic!("failed to unlock browser storage: {error}"));
     assert_eq!(
         key.current().len(),
-        CefOsCryptKey::KEY_LENGTH,
+        OsCryptKey::KEY_LENGTH,
         "custom CEF current encryption key has an invalid length"
     );
     let setter = unsafe {

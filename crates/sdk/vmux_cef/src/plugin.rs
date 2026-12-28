@@ -7,7 +7,7 @@ use bevy_ecs::schedule::common_conditions::{on_message, resource_changed};
 use bevy_window::{CursorIcon, Window};
 use vmux_channel::ChannelSender;
 
-use crate::CefOsCryptKeyProvider;
+use crate::OsCryptKeyProvider;
 use crate::browser_process::browser_process_handler::EmbeddedConfigSync;
 use crate::browser_process::browsers::{
     set_accept_language_list, set_audio_muted, set_color_scheme, set_zoom_level,
@@ -17,19 +17,19 @@ use crate::browser_process::permission_handler::{
     PendingMediaPermissions, expire_pending_permissions_in, revoke_all_permissions_in,
 };
 use crate::cef_state::{
-    CefConsoleReceiver, CefConsoleSender, CefEvalResultReceiver, CefEvalResultSender,
-    CefNetworkReceiver, CefNetworkSender, MediaPermissionReceiver, MediaPermissionSender,
-    WebviewCefStateReceiver, WebviewCefStateSender,
+    ConsoleReceiver, ConsoleSender, EvalResultReceiver, EvalResultSender, MediaPermissionReceiver,
+    MediaPermissionSender, NetworkReceiver, NetworkSender, WebviewCefStateReceiver,
+    WebviewCefStateSender,
 };
 use crate::common::{
-    AudioMuted, CefSuppressPointerInput, CustomSchemePlugin, HistorySwipeVisualOffset, HostWindow,
-    MessageLoopPlugin, PreloadScripts, WebviewMaxFrameRate, WebviewNativeLiquidGlass,
+    AudioMuted, CustomSchemePlugin, HistorySwipeVisualOffset, HostWindow, MessageLoopPlugin,
+    PreloadScripts, SuppressPointerInput, WebviewMaxFrameRate, WebviewNativeLiquidGlass,
     WebviewNativeOverlay, WebviewOpaqueWindowedBackground, WebviewSize, WebviewSource,
     WebviewWindowed, WebviewWindowedNativeFocus, ZoomLevel,
 };
 use crate::core::prelude::{
-    Browsers, CefAcceptLanguageList, CefColorScheme, CefDiskProfileEnvConfig, CefEmbeddedHosts,
-    CefEmbeddedPageEnvConfig, CefExtensions, CefSchemeRoute, CommandLineConfig,
+    AcceptLanguageList, Browsers, ColorScheme, CommandLineConfig, DiskProfileEnvConfig,
+    EmbeddedHosts, EmbeddedPageEnvConfig, Extensions, SchemeRoute,
     compile_time_cef_embedded_scheme,
 };
 use crate::cursor_icon::{SystemCursorIconReceiver, SystemCursorIconSender};
@@ -39,33 +39,33 @@ use crate::loading_state::{
 };
 use crate::navigation::NavigationPlugin;
 use crate::popup_state::{WebviewPopupReceiver, WebviewPopupSender};
-use crate::prelude::{CefSystems, IpcPlugin, WebviewPlugin};
+use crate::prelude::{IpcPlugin, WebviewPlugin, WebviewSet};
 use crate::renderer_state::{WebviewRendererTerminatedReceiver, WebviewRendererTerminatedSender};
 
 #[derive(Debug, Clone)]
 pub struct CefPlugin {
     pub command_line_config: CommandLineConfig,
-    pub extensions: CefExtensions,
+    pub extensions: Extensions,
     pub root_cache_path: Option<String>,
     pub locale: String,
     pub accept_language_list: String,
     pub embedded_scheme: String,
-    pub embedded_hosts: CefEmbeddedHosts,
-    pub scheme_routes: Vec<CefSchemeRoute>,
+    pub embedded_hosts: EmbeddedHosts,
+    pub scheme_routes: Vec<SchemeRoute>,
     pub bridge_origins: Vec<String>,
-    pub os_crypt_key_provider: Option<CefOsCryptKeyProvider>,
+    pub os_crypt_key_provider: Option<OsCryptKeyProvider>,
 }
 
 impl Default for CefPlugin {
     fn default() -> Self {
         Self {
             command_line_config: CommandLineConfig::default(),
-            extensions: CefExtensions::default(),
+            extensions: Extensions::default(),
             root_cache_path: None,
             locale: "en-US".to_string(),
             accept_language_list: "en-US,en;q=0.9".to_string(),
             embedded_scheme: compile_time_cef_embedded_scheme().to_string(),
-            embedded_hosts: CefEmbeddedHosts::default(),
+            embedded_hosts: EmbeddedHosts::default(),
             scheme_routes: Vec::new(),
             bridge_origins: Vec::new(),
             os_crypt_key_provider: None,
@@ -75,12 +75,10 @@ impl Default for CefPlugin {
 
 impl Plugin for CefPlugin {
     fn build(&self, app: &mut App) {
-        let embedded_config = CefEmbeddedPageEnvConfig::new(
-            self.embedded_scheme.clone(),
-            self.embedded_hosts.clone(),
-        )
-        .with_scheme_routes(self.scheme_routes.clone())
-        .with_bridge_origins(self.bridge_origins.clone());
+        let embedded_config =
+            EmbeddedPageEnvConfig::new(self.embedded_scheme.clone(), self.embedded_hosts.clone())
+                .with_scheme_routes(self.scheme_routes.clone())
+                .with_bridge_origins(self.bridge_origins.clone());
         let (embedded_config_tx, embedded_config_sync) =
             EmbeddedConfigSync::pair(embedded_config.clone());
         let (cursor_tx, cursor_rx) = ChannelSender::unbounded();
@@ -96,7 +94,7 @@ impl Plugin for CefPlugin {
         app.insert_resource(embedded_config.clone())
             .insert_non_send(embedded_config_tx)
             .insert_non_send(PendingMediaPermissions::default())
-            .insert_resource(CefDiskProfileEnvConfig(self.root_cache_path.clone()))
+            .insert_resource(DiskProfileEnvConfig(self.root_cache_path.clone()))
             .insert_resource(SystemCursorIconSender(cursor_tx))
             .insert_resource(SystemCursorIconReceiver(cursor_rx.0))
             .insert_resource(WebviewLoadingStateSender(loading_tx))
@@ -105,12 +103,12 @@ impl Plugin for CefPlugin {
             .insert_resource(WebviewCommittedNavigationReceiver(nav_rx.0))
             .insert_resource(WebviewCefStateSender(state_tx))
             .insert_resource(WebviewCefStateReceiver(state_rx.0))
-            .insert_resource(CefConsoleSender(console_tx))
-            .insert_resource(CefConsoleReceiver(console_rx.0))
-            .insert_resource(CefNetworkSender(network_tx))
-            .insert_resource(CefNetworkReceiver(network_rx.0))
-            .insert_resource(CefEvalResultSender(eval_tx))
-            .insert_resource(CefEvalResultReceiver(eval_rx.0))
+            .insert_resource(ConsoleSender(console_tx))
+            .insert_resource(ConsoleReceiver(console_rx.0))
+            .insert_resource(NetworkSender(network_tx))
+            .insert_resource(NetworkReceiver(network_rx.0))
+            .insert_resource(EvalResultSender(eval_tx))
+            .insert_resource(EvalResultReceiver(eval_rx.0))
             .insert_resource(MediaPermissionSender(media_tx))
             .insert_resource(MediaPermissionReceiver(media_rx.0))
             .insert_resource(WebviewPopupSender(popup_tx))
@@ -149,11 +147,11 @@ impl Plugin for CefPlugin {
             .add_systems(
                 Update,
                 (
-                    sync_color_scheme.before(CefSystems::CreateAndResize),
-                    sync_accept_language.before(CefSystems::CreateAndResize),
+                    sync_color_scheme.before(WebviewSet::CreateAndResize),
+                    sync_accept_language.before(WebviewSet::CreateAndResize),
                     sync_embedded_page_config
-                        .before(CefSystems::CreateAndResize)
-                        .run_if(resource_changed::<CefEmbeddedPageEnvConfig>),
+                        .before(WebviewSet::CreateAndResize)
+                        .run_if(resource_changed::<EmbeddedPageEnvConfig>),
                     expire_media_permissions,
                     update_cursor_icon,
                     sync_zoom.run_if(any_changed_zoom),
@@ -163,13 +161,13 @@ impl Plugin for CefPlugin {
             .add_systems(
                 Last,
                 revoke_permissions_on_exit
-                    .before(CefSystems::Shutdown)
+                    .before(WebviewSet::Shutdown)
                     .run_if(on_message::<AppExit>),
             );
-        app.world_mut().spawn(CefSuppressPointerInput::default());
+        app.world_mut().spawn(SuppressPointerInput::default());
         app.world_mut().spawn((
-            CefAcceptLanguageList(self.accept_language_list.clone()),
-            CefColorScheme::default(),
+            AcceptLanguageList(self.accept_language_list.clone()),
+            ColorScheme::default(),
         ));
     }
 }
@@ -189,7 +187,7 @@ fn revoke_permissions_on_exit(
 
 fn sync_color_scheme(
     mut browsers: NonSendMut<Browsers>,
-    schemes: Query<&CefColorScheme, Changed<CefColorScheme>>,
+    schemes: Query<&ColorScheme, Changed<ColorScheme>>,
 ) {
     if let Some(scheme) = schemes.iter().next() {
         set_color_scheme(&mut browsers, scheme.0);
@@ -198,7 +196,7 @@ fn sync_color_scheme(
 
 fn sync_accept_language(
     mut browsers: NonSendMut<Browsers>,
-    languages: Query<&CefAcceptLanguageList, Changed<CefAcceptLanguageList>>,
+    languages: Query<&AcceptLanguageList, Changed<AcceptLanguageList>>,
 ) {
     if let Some(language) = languages.iter().next() {
         set_accept_language_list(&mut browsers, &language.0);
@@ -207,8 +205,8 @@ fn sync_accept_language(
 
 fn sync_embedded_page_config(
     browsers: NonSend<Browsers>,
-    sync_tx: NonSend<ChannelSender<CefEmbeddedPageEnvConfig>>,
-    config: Res<CefEmbeddedPageEnvConfig>,
+    sync_tx: NonSend<ChannelSender<EmbeddedPageEnvConfig>>,
+    config: Res<EmbeddedPageEnvConfig>,
 ) {
     update_browsers_embedded_config(&browsers, config.clone());
     let _ = sync_tx.send(config.clone());

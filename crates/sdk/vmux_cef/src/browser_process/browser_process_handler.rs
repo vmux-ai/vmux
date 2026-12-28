@@ -12,23 +12,21 @@ use vmux_channel::{ChannelReceiver, ChannelSender};
 use vmux_time::ClockHandle;
 use winit::event_loop::EventLoopProxy;
 
-use crate::browser_process::{CefExtensions, MessageLoopTimer, MessageLoopWake};
-use crate::embedded_page::{CefEmbeddedPageEnvConfig, EMBEDDED_CONFIG_SWITCH, EXTENSIONS_SWITCH};
+use crate::browser_process::{Extensions, MessageLoopTimer, MessageLoopWake};
+use crate::embedded_page::{EMBEDDED_CONFIG_SWITCH, EXTENSIONS_SWITCH, EmbeddedPageEnvConfig};
 
 pub type WakeProxy = EventLoopProxy<WinitUserEvent>;
 
 struct EmbeddedConfigState {
-    receiver: ChannelReceiver<CefEmbeddedPageEnvConfig>,
-    latest: Mutex<CefEmbeddedPageEnvConfig>,
+    receiver: ChannelReceiver<EmbeddedPageEnvConfig>,
+    latest: Mutex<EmbeddedPageEnvConfig>,
 }
 
 #[derive(Clone)]
 pub struct EmbeddedConfigSync(Arc<EmbeddedConfigState>);
 
 impl EmbeddedConfigSync {
-    pub fn pair(
-        initial: CefEmbeddedPageEnvConfig,
-    ) -> (ChannelSender<CefEmbeddedPageEnvConfig>, Self) {
+    pub fn pair(initial: EmbeddedPageEnvConfig) -> (ChannelSender<EmbeddedPageEnvConfig>, Self) {
         let (tx, ch) = ChannelSender::unbounded();
         let sync = Self(Arc::new(EmbeddedConfigState {
             receiver: ch.0,
@@ -37,7 +35,7 @@ impl EmbeddedConfigSync {
         (tx, sync)
     }
 
-    pub fn current(&self) -> CefEmbeddedPageEnvConfig {
+    pub fn current(&self) -> EmbeddedPageEnvConfig {
         let latest_update = self.0.receiver.drain().into_iter().last();
         let mut guard = self
             .0
@@ -54,7 +52,7 @@ impl EmbeddedConfigSync {
 pub struct BrowserProcessHandlerBuilder {
     object: *mut RcImpl<cef_dll_sys::_cef_browser_process_handler_t, Self>,
     message_loop_working_requester: Sender<MessageLoopTimer>,
-    extensions: CefExtensions,
+    extensions: Extensions,
     embedded_config: EmbeddedConfigSync,
     wake_request_tx: Option<Sender<MessageLoopTimer>>,
 }
@@ -62,7 +60,7 @@ pub struct BrowserProcessHandlerBuilder {
 impl BrowserProcessHandlerBuilder {
     pub fn build(
         message_loop_working_requester: Sender<MessageLoopTimer>,
-        extensions: CefExtensions,
+        extensions: Extensions,
         embedded_config: EmbeddedConfigSync,
         wake_proxy: Option<WakeProxy>,
         wake_policy: MessageLoopWake,
@@ -78,7 +76,7 @@ impl BrowserProcessHandlerBuilder {
 
     pub(crate) fn build_with_sender(
         message_loop_working_requester: Sender<MessageLoopTimer>,
-        extensions: CefExtensions,
+        extensions: Extensions,
         embedded_config: EmbeddedConfigSync,
         wake_request_tx: Option<Sender<MessageLoopTimer>>,
     ) -> BrowserProcessHandler {

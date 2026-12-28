@@ -5,7 +5,7 @@ use bevy_reflect::{Reflect, ReflectDeserialize, ReflectSerialize};
 use serde::{Deserialize, Serialize};
 
 #[derive(Component, Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct CefSuppressPointerInput(pub bool);
+pub struct SuppressPointerInput(pub bool);
 
 #[derive(Component, Debug, Clone, Copy, Default, Reflect)]
 #[reflect(Default)]

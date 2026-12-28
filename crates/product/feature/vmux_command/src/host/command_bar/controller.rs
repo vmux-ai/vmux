@@ -93,7 +93,7 @@ impl bevy_app::Plugin for ControllerPlugin {
                 Update,
                 prewarm
                     .in_set(ControllerSet::Prewarm)
-                    .before(CefSystems::CreateAndResize),
+                    .before(WebviewSet::CreateAndResize),
             )
             .add_systems(
                 Update,

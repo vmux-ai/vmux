@@ -1,8 +1,8 @@
 use crate::settings::{SpaceConfig, SpaceKey, SpaceOverrides};
 use bevy_ecs::system::RunSystemOnce;
 use bevy_window::PrimaryWindow;
-use vmux_cef::core::prelude::CefEmbeddedHost;
-use vmux_cef::core::prelude::CefEmbeddedHosts;
+use vmux_cef::core::prelude::EmbeddedHost;
+use vmux_cef::core::prelude::EmbeddedHosts;
 use vmux_contract::layout::TabLayoutSpawnRequest;
 use vmux_contract::layout::space::CurrentSpace;
 use vmux_contract::layout::tab::Tab;
@@ -57,10 +57,10 @@ fn registers_spaces_host_before_cef_embedded_hosts_are_read() {
         SpacePlugin,
     ));
     let mut query = app.world_mut().query::<&PageManifest>();
-    let hosts = CefEmbeddedHosts(
+    let hosts = EmbeddedHosts(
         query
             .iter(app.world())
-            .map(|manifest| CefEmbeddedHost {
+            .map(|manifest| EmbeddedHost {
                 host: manifest.asset_host.to_string(),
                 default_document: vmux_ecs::page::PageManifestDocument::from(manifest).0,
             })

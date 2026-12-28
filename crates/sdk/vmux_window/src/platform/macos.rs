@@ -34,12 +34,12 @@ use super::{RelaunchRequest, SpawnedRelaunch};
 #[cfg(feature = "shutdown-signal")]
 use super::{ShutdownSignalFuture, ShutdownSignalRequest};
 #[cfg(feature = "native")]
-use crate::backdrop::{BackdropEnvConfig, BackdropOutcome, SystemAppearance, WindowGlassStyle};
+use crate::backdrop::{BackdropEnvConfig, BackdropOutcome, GlassStyle, SystemAppearance};
 
 #[cfg(feature = "macos-glass")]
 pub use glass::{
-    MacosGlassPlugin, MacosGlassSet, NativeWindowGlass, ToggleNativeFullscreen, WindowBackdrop,
-    WindowGlassHandles, WindowGlassInstalled, WindowGlassManaged, WindowSurface,
+    Backdrop, GlassHandles, GlassInstalled, GlassManaged, MacosGlassPlugin, MacosGlassSet,
+    NativeWindowGlass, Surface, ToggleNativeFullscreen,
 };
 #[cfg(feature = "macos-glass")]
 pub use splash::{
@@ -217,7 +217,7 @@ impl From<WindowBackdropApply<'_>> for BackdropOutcome {
             env,
         } = request;
         let _ = (window_entity, env);
-        if config.style == WindowGlassStyle::None {
+        if config.style == GlassStyle::None {
             Self::SolidFallback
         } else if cfg!(feature = "macos-glass") {
             Self::Applied

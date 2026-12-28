@@ -1,8 +1,6 @@
 #[cfg(test)]
 use crate::backdrop::SurfaceRgb;
-use crate::backdrop::{
-    BackdropOutcome, SystemAppearance, WindowAppearance, WindowBackdropConfig, WindowGlassStyle,
-};
+use crate::backdrop::{Appearance, BackdropConfig, BackdropOutcome, GlassStyle, SystemAppearance};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum LinuxDisplayServer {
@@ -129,7 +127,7 @@ impl From<&LinuxEnvSnapshot<'_>> for LinuxCompositor {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct LinuxBackdropInput<'a> {
-    pub config: WindowBackdropConfig,
+    pub config: BackdropConfig,
     pub env: LinuxEnvSnapshot<'a>,
     pub config_appearance: SystemAppearance,
 }
@@ -164,15 +162,15 @@ impl From<LinuxBackdropInput<'_>> for LinuxBackdropPlan {
                 input.config_appearance
             };
             match input.config.appearance {
-                WindowAppearance::Dark => true,
-                WindowAppearance::Light => false,
-                WindowAppearance::System => !matches!(resolved_system, SystemAppearance::Light),
+                Appearance::Dark => true,
+                Appearance::Light => false,
+                Appearance::System => !matches!(resolved_system, SystemAppearance::Light),
             }
         };
         #[cfg(not(test))]
-        let _ = (input.config_appearance, WindowAppearance::Dark);
+        let _ = (input.config_appearance, Appearance::Dark);
         let protocol = match (input.config.style, display_server) {
-            (WindowGlassStyle::None, _) | (_, LinuxDisplayServer::Headless) => {
+            (GlassStyle::None, _) | (_, LinuxDisplayServer::Headless) => {
                 LinuxBackdropProtocol::SolidOpaque
             }
             (_, LinuxDisplayServer::Wayland) => {
@@ -280,7 +278,7 @@ mod tests {
                     advertised_ext_background_effect: true,
                     ..Default::default()
                 },
-                WindowGlassStyle::Acrylic,
+                GlassStyle::Acrylic,
                 LinuxBackdropProtocol::ExtBackgroundEffectV1,
                 true,
                 BackdropOutcome::Applied,
@@ -291,7 +289,7 @@ mod tests {
                     xdg_current_desktop: Some("KDE"),
                     ..Default::default()
                 },
-                WindowGlassStyle::Mica,
+                GlassStyle::Mica,
                 LinuxBackdropProtocol::KdeKwinWaylandBlur,
                 true,
                 BackdropOutcome::Applied,
@@ -302,7 +300,7 @@ mod tests {
                     xdg_current_desktop: Some("KDE"),
                     ..Default::default()
                 },
-                WindowGlassStyle::Mica,
+                GlassStyle::Mica,
                 LinuxBackdropProtocol::KdeX11BlurBehindRegion,
                 true,
                 BackdropOutcome::Applied,
@@ -313,7 +311,7 @@ mod tests {
                     hyprland_instance_signature: Some("sig"),
                     ..Default::default()
                 },
-                WindowGlassStyle::Acrylic,
+                GlassStyle::Acrylic,
                 LinuxBackdropProtocol::CompositorRuleBlur,
                 true,
                 BackdropOutcome::Applied,
@@ -324,7 +322,7 @@ mod tests {
                     xdg_current_desktop: Some("ubuntu:GNOME"),
                     ..Default::default()
                 },
-                WindowGlassStyle::Mica,
+                GlassStyle::Mica,
                 LinuxBackdropProtocol::SolidOpaque,
                 false,
                 BackdropOutcome::SolidFallback,
@@ -335,7 +333,7 @@ mod tests {
                     swaysock: Some("/run/user/1000/sway.sock"),
                     ..Default::default()
                 },
-                WindowGlassStyle::Mica,
+                GlassStyle::Mica,
                 LinuxBackdropProtocol::SolidOpaque,
                 false,
                 BackdropOutcome::SolidFallback,
@@ -346,7 +344,7 @@ mod tests {
                     xdg_current_desktop: Some("KDE"),
                     ..Default::default()
                 },
-                WindowGlassStyle::None,
+                GlassStyle::None,
                 LinuxBackdropProtocol::SolidOpaque,
                 false,
                 BackdropOutcome::SolidFallback,
@@ -354,9 +352,9 @@ mod tests {
         ];
         for (env, style, protocol, transparent, outcome) in cases {
             let plan = LinuxBackdropPlan::from(LinuxBackdropInput {
-                config: WindowBackdropConfig {
+                config: BackdropConfig {
                     style,
-                    appearance: WindowAppearance::Dark,
+                    appearance: Appearance::Dark,
                     ..Default::default()
                 },
                 env,
@@ -372,9 +370,9 @@ mod tests {
     #[test]
     fn system_appearance_falls_back_to_config_and_drives_dark_window_variant() {
         let light_plan = LinuxBackdropPlan::from(LinuxBackdropInput {
-            config: WindowBackdropConfig {
-                style: WindowGlassStyle::Mica,
-                appearance: WindowAppearance::System,
+            config: BackdropConfig {
+                style: GlassStyle::Mica,
+                appearance: Appearance::System,
                 fallback_background: SurfaceRgb {
                     r: 245,
                     g: 245,
@@ -401,8 +399,8 @@ mod tests {
         assert_eq!(light_plan.outcome, BackdropOutcome::SolidFallback);
 
         let env_overrides_config = LinuxBackdropPlan::from(LinuxBackdropInput {
-            config: WindowBackdropConfig {
-                appearance: WindowAppearance::System,
+            config: BackdropConfig {
+                appearance: Appearance::System,
                 ..Default::default()
             },
             env: LinuxEnvSnapshot {

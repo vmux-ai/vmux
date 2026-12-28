@@ -34,8 +34,7 @@ pub use settings::{
 pub use tool::BrowserToolPlugin;
 #[cfg(feature = "host")]
 use vmux_cef::core::prelude::{
-    CefEmbeddedHost, CefEmbeddedHosts, CefSchemeRoute, CommandLineConfig,
-    WebviewCommittedNavigationEvent,
+    CommandLineConfig, EmbeddedHost, EmbeddedHosts, SchemeRoute, WebviewCommittedNavigationEvent,
 };
 #[cfg(feature = "host")]
 use vmux_cef::prelude::*;
@@ -240,7 +239,7 @@ impl BrowserPlugin {
 struct EmbeddedSchemeRoutes<'a>(&'a str, &'a [PageManifest]);
 
 #[cfg(feature = "host")]
-impl From<EmbeddedSchemeRoutes<'_>> for Vec<CefSchemeRoute> {
+impl From<EmbeddedSchemeRoutes<'_>> for Vec<SchemeRoute> {
     fn from(input: EmbeddedSchemeRoutes<'_>) -> Self {
         let mut routes = Vec::new();
         for manifest in input.1 {
@@ -251,11 +250,11 @@ impl From<EmbeddedSchemeRoutes<'_>> for Vec<CefSchemeRoute> {
             else {
                 continue;
             };
-            if routes.iter().any(|r: &CefSchemeRoute| r.scheme == scheme) {
+            if routes.iter().any(|r: &SchemeRoute| r.scheme == scheme) {
                 continue;
             }
             let file_scheme = scheme == "file";
-            routes.push(CefSchemeRoute {
+            routes.push(SchemeRoute {
                 scheme: scheme.to_string(),
                 host: manifest.asset_host.to_string(),
                 default_document: vmux_ecs::page::PageManifestDocument::from(manifest).0,
@@ -270,13 +269,13 @@ impl From<EmbeddedSchemeRoutes<'_>> for Vec<CefSchemeRoute> {
 }
 
 #[cfg(feature = "host")]
-impl From<&EmbeddedSchemeRoutes<'_>> for CefEmbeddedHosts {
+impl From<&EmbeddedSchemeRoutes<'_>> for EmbeddedHosts {
     fn from(input: &EmbeddedSchemeRoutes<'_>) -> Self {
         Self(
             input
                 .1
                 .iter()
-                .map(|m| CefEmbeddedHost {
+                .map(|m| EmbeddedHost {
                     host: m.asset_host.to_string(),
                     default_document: vmux_ecs::page::PageManifestDocument::from(m).0,
                 })
@@ -343,7 +342,7 @@ impl Plugin for BrowserPlugin {
         let mut manifests = app.world_mut().query::<&PageManifest>();
         let page_manifests: Vec<PageManifest> = manifests.iter(app.world()).copied().collect();
         let embedded = EmbeddedSchemeRoutes(&embedded_scheme, &page_manifests);
-        let embedded_hosts = CefEmbeddedHosts::from(&embedded);
+        let embedded_hosts = EmbeddedHosts::from(&embedded);
         let scheme_routes = Vec::from(embedded);
         let mut origins = app.world_mut().query::<&BridgeOrigin>();
         let bridge_origins: Vec<String> = origins.iter(app.world()).map(|o| o.0.into()).collect();
@@ -393,12 +392,12 @@ impl Plugin for BrowserPlugin {
 fn sync_embedded_page_config(
     manifests: Query<&PageManifest>,
     origins: Query<&BridgeOrigin>,
-    config: Option<ResMut<CefEmbeddedPageEnvConfig>>,
+    config: Option<ResMut<EmbeddedPageEnvConfig>>,
 ) {
     let embedded_scheme = compile_time_cef_embedded_scheme().to_string();
     let page_manifests: Vec<PageManifest> = manifests.iter().copied().collect();
     let embedded = EmbeddedSchemeRoutes(&embedded_scheme, &page_manifests);
-    let embedded_hosts = CefEmbeddedHosts::from(&embedded);
+    let embedded_hosts = EmbeddedHosts::from(&embedded);
     let scheme_routes = Vec::from(embedded);
     let mut bridge_origins = Vec::new();
     for origin in &origins {
@@ -406,7 +405,7 @@ fn sync_embedded_page_config(
             bridge_origins.push(origin.0.to_string());
         }
     }
-    let next = CefEmbeddedPageEnvConfig::new(embedded_scheme, embedded_hosts)
+    let next = EmbeddedPageEnvConfig::new(embedded_scheme, embedded_hosts)
         .with_scheme_routes(scheme_routes)
         .with_bridge_origins(bridge_origins);
     if let Some(mut current) = config {

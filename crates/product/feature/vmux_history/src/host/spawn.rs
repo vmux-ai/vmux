@@ -2,7 +2,7 @@ use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use vmux_api::VmuxRoute;
 #[cfg(feature = "host")]
-use vmux_cef::core::prelude::{CefTransitionCore, WebviewCommittedNavigationEvent};
+use vmux_cef::core::prelude::{TransitionCore, WebviewCommittedNavigationEvent};
 use vmux_contract::{TransitionType, Url, Visit, VisitCount, VisitedUrl};
 #[cfg(feature = "host")]
 use vmux_ecs::page::{PageReady, PrewarmedPage};
@@ -80,14 +80,14 @@ fn committed(
             TransitionType::Redirect
         } else {
             match event.transition {
-                CefTransitionCore::Reload => TransitionType::Reload,
-                CefTransitionCore::Explicit
-                | CefTransitionCore::Generated
-                | CefTransitionCore::Keyword
-                | CefTransitionCore::KeywordGenerated => TransitionType::Typed,
-                CefTransitionCore::Link
-                | CefTransitionCore::FormSubmit
-                | CefTransitionCore::AutoBookmark => TransitionType::Link,
+                TransitionCore::Reload => TransitionType::Reload,
+                TransitionCore::Explicit
+                | TransitionCore::Generated
+                | TransitionCore::Keyword
+                | TransitionCore::KeywordGenerated => TransitionType::Typed,
+                TransitionCore::Link
+                | TransitionCore::FormSubmit
+                | TransitionCore::AutoBookmark => TransitionType::Link,
                 _ => TransitionType::Other,
             }
         };
@@ -299,7 +299,7 @@ mod system_tests {
     use bevy_ecs::message::Messages;
 
     use vmux_cef::core::prelude::{
-        CefTransitionCore, CefTransitionQualifiers, WebviewCommittedNavigationEvent,
+        TransitionCore, TransitionQualifiers, WebviewCommittedNavigationEvent,
     };
     use vmux_ecs::PrimitivesPlugin;
 
@@ -355,11 +355,7 @@ mod system_tests {
             let mut fixture = Fixture::new();
             for event in 0..2 {
                 if source == 1 || source == 2 && event == 0 {
-                    fixture.send(
-                        "https://example.com/repeated",
-                        CefTransitionCore::Link,
-                        false,
-                    );
+                    fixture.send("https://example.com/repeated", TransitionCore::Link, false);
                 } else {
                     fixture.app.world_mut().write_message(
                         vmux_contract::event::RecordVisitRequest {
@@ -405,7 +401,7 @@ mod system_tests {
             Self { app }
         }
 
-        fn send(&mut self, url: &str, transition: CefTransitionCore, forward_back: bool) {
+        fn send(&mut self, url: &str, transition: TransitionCore, forward_back: bool) {
             self.app
                 .world_mut()
                 .write_message(WebviewCommittedNavigationEvent {
@@ -415,7 +411,7 @@ mod system_tests {
                     is_main_frame: true,
                     navigation_epoch: None,
                     transition,
-                    qualifiers: CefTransitionQualifiers {
+                    qualifiers: TransitionQualifiers {
                         forward_back,
                         ..Default::default()
                     },
@@ -426,7 +422,7 @@ mod system_tests {
     #[test]
     fn first_visit_spawns_url_and_visit() {
         let mut fixture = Fixture::new();
-        fixture.send("https://example.com", CefTransitionCore::Link, false);
+        fixture.send("https://example.com", TransitionCore::Link, false);
         fixture.app.update();
         let urls = fixture
             .app
@@ -447,9 +443,9 @@ mod system_tests {
     #[test]
     fn second_visit_same_url_increments_count() {
         let mut fixture = Fixture::new();
-        fixture.send("https://example.com", CefTransitionCore::Link, false);
+        fixture.send("https://example.com", TransitionCore::Link, false);
         fixture.app.update();
-        fixture.send("https://example.com", CefTransitionCore::Link, false);
+        fixture.send("https://example.com", TransitionCore::Link, false);
         fixture.app.update();
         let urls = fixture
             .app
@@ -479,9 +475,9 @@ mod system_tests {
     #[test]
     fn back_forward_bumps_count_but_no_visit() {
         let mut fixture = Fixture::new();
-        fixture.send("https://example.com", CefTransitionCore::Link, false);
+        fixture.send("https://example.com", TransitionCore::Link, false);
         fixture.app.update();
-        fixture.send("https://example.com", CefTransitionCore::Link, true);
+        fixture.send("https://example.com", TransitionCore::Link, true);
         fixture.app.update();
         let visits = fixture
             .app
@@ -514,8 +510,8 @@ mod system_tests {
             url: "https://example.com".into(),
             is_main_frame: false,
             navigation_epoch: None,
-            transition: CefTransitionCore::Link,
-            qualifiers: CefTransitionQualifiers::default(),
+            transition: TransitionCore::Link,
+            qualifiers: TransitionQualifiers::default(),
         });
         fixture.app.update();
         assert_eq!(
@@ -532,7 +528,7 @@ mod system_tests {
     #[test]
     fn committed_vmux_navigation_is_skipped_for_page_ready_recording() {
         let mut fixture = Fixture::new();
-        fixture.send("vmux://history", CefTransitionCore::Link, false);
+        fixture.send("vmux://history", TransitionCore::Link, false);
         fixture.app.update();
         assert_eq!(
             fixture

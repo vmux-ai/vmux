@@ -6,7 +6,7 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use bevy_time::Real;
 use bevy_time::prelude::*;
-use vmux_cef::prelude::{CefSystems, HostWindow};
+use vmux_cef::prelude::{HostWindow, WebviewSet};
 pub use vmux_contract::layout::surface::{RendererPool, WarmPageSpare};
 use vmux_ecs::page::{PageManifest, PageManifestMetadata, PageReady, PrewarmPage};
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
@@ -34,7 +34,7 @@ impl Plugin for PoolPlugin {
             reconcile
                 .after(PageOpenSet::HandleKnownPages)
                 .after(PrewarmPageOpenSet)
-                .before(CefSystems::CreateAndResize),
+                .before(WebviewSet::CreateAndResize),
         );
     }
 }

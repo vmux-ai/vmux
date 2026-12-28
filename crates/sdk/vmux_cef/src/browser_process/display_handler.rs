@@ -28,13 +28,13 @@ pub struct WebviewCefStateEvent {
 pub type WebviewCefStateSenderInner = ChannelSender<WebviewCefStateEvent>;
 
 #[derive(Clone, Debug)]
-pub struct CefConsoleEvent {
+pub struct ConsoleEvent {
     pub webview: Entity,
     pub level: String,
     pub text: String,
 }
 
-pub type CefConsoleSenderInner = ChannelSender<CefConsoleEvent>;
+pub type ConsoleSenderInner = ChannelSender<ConsoleEvent>;
 
 fn first_favicon_url(icon_urls: Option<&mut CefStringList>) -> Option<String> {
     let list = icon_urls?;
@@ -60,7 +60,7 @@ pub struct DisplayHandlerBuilder {
     webview: Entity,
     cursor_icon: SystemCursorIconSenderInner,
     cef_tx: WebviewCefStateSenderInner,
-    console_tx: CefConsoleSenderInner,
+    console_tx: ConsoleSenderInner,
     wake: Option<crate::browser_process::TextureWake>,
 }
 
@@ -69,7 +69,7 @@ impl DisplayHandlerBuilder {
         webview: Entity,
         cursor_icon: SystemCursorIconSenderInner,
         cef_tx: WebviewCefStateSenderInner,
-        console_tx: CefConsoleSenderInner,
+        console_tx: ConsoleSenderInner,
         wake: Option<crate::browser_process::TextureWake>,
     ) -> cef::DisplayHandler {
         cef::DisplayHandler::new(Self {
@@ -197,7 +197,7 @@ impl ImplDisplayHandler for DisplayHandlerBuilder {
                 "info"
             }
         };
-        let _ = self.console_tx.send(CefConsoleEvent {
+        let _ = self.console_tx.send(ConsoleEvent {
             webview: self.webview,
             level: level_name.to_string(),
             text: message,

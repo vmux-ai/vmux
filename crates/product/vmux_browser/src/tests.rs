@@ -279,7 +279,7 @@ fn appearance_change_updates_cef_color_scheme() {
     app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
         .add_message::<WebviewCommittedNavigationEvent>()
         .add_plugins(crate::appearance::AppearancePlugin);
-    let scheme_entity = app.world_mut().spawn(CefColorScheme::default()).id();
+    let scheme_entity = app.world_mut().spawn(ColorScheme::default()).id();
     app.world_mut().spawn(test_layout_settings_with_radius(0.0));
     app.update();
     app.world_mut()
@@ -289,8 +289,8 @@ fn appearance_change_updates_cef_color_scheme() {
         .mode = vmux_contract::ColorScheme::Light;
     app.update();
     assert_eq!(
-        app.world().get::<CefColorScheme>(scheme_entity).unwrap().0,
-        CefColorMode::Light
+        app.world().get::<ColorScheme>(scheme_entity).unwrap().0,
+        ColorMode::Light
     );
 }
 
@@ -396,7 +396,7 @@ mod embedded_route_registration {
 
     #[test]
     fn builtin_bridge_origins_allow_vmux_ai_https_only() {
-        let config = CefEmbeddedPageEnvConfig::default().with_bridge_origins(
+        let config = EmbeddedPageEnvConfig::default().with_bridge_origins(
             BridgeOrigin::BUILTIN
                 .iter()
                 .map(|origin| (*origin).to_string())
