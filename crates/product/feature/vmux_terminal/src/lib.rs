@@ -31,6 +31,8 @@ pub(crate) use host::{contract, launch, pid, plugin, process_monitor, snapshot, 
 pub use settings::{TerminalSettings, TerminalSettingsPlugin, TerminalTheme};
 #[cfg(feature = "host")]
 pub use themes::{TerminalColorScheme, TerminalColorSchemes};
+#[cfg(feature = "host")]
+pub use vmux_process::grid;
 
 #[cfg(feature = "host")]
 #[vmux_feature::manifest]
@@ -42,8 +44,6 @@ mod render_model;
 
 pub mod ui;
 
-#[cfg(feature = "host")]
-pub mod grid;
 #[cfg(feature = "host")]
 mod host;
 #[cfg(feature = "host")]

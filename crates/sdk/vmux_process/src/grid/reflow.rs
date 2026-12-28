@@ -5,7 +5,7 @@ use super::buffer::DirtyAll;
 use super::cell::{CellFlags, TerminalCell, TerminalColor, TerminalGrid, TerminalRow};
 
 #[derive(Clone, Copy)]
-pub(super) struct ReflowResize;
+pub(crate) struct ReflowResize;
 
 impl From<(&mut TerminalGrid, u16, u16)> for ReflowResize {
     fn from((grid, cols, rows): (&mut TerminalGrid, u16, u16)) -> Self {
@@ -81,6 +81,7 @@ impl
                     if cell.ch == ' '
                         && cell.flags == CellFlags::EMPTY
                         && cell.bg == TerminalColor::Default
+                        && cell.hyperlink.is_none()
                     {
                         row_end -= 1;
                     } else {
@@ -130,7 +131,10 @@ impl From<(&mut TerminalGrid, usize, usize)> for ReflowPrimary {
         let mut last_used = cursor_global_row.min(all_rows.len().saturating_sub(1));
         for (idx, row) in all_rows.iter().enumerate() {
             let non_blank = row.cells.iter().any(|c| {
-                c.ch != ' ' || c.flags != CellFlags::EMPTY || c.bg != TerminalColor::Default
+                c.ch != ' '
+                    || c.flags != CellFlags::EMPTY
+                    || c.bg != TerminalColor::Default
+                    || c.hyperlink.is_some()
             });
             if non_blank && idx > last_used {
                 last_used = idx;
@@ -197,6 +201,7 @@ impl From<(&mut TerminalGrid, usize, usize)> for ReflowPrimary {
             .saved_cursor
             .col
             .min(new_cols.saturating_sub(1));
+        grid.display_offset = grid.display_offset.min(grid.scrollback.len());
         Self
     }
 }

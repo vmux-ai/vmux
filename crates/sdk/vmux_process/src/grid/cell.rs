@@ -96,6 +96,7 @@ pub struct TerminalCell {
     pub flags: CellFlags,
     pub width: u8,
     pub zerowidth: Option<Vec<char>>,
+    pub hyperlink: Option<Box<str>>,
 }
 
 impl Default for TerminalCell {
@@ -108,6 +109,7 @@ impl Default for TerminalCell {
             flags: CellFlags::EMPTY,
             width: 1,
             zerowidth: None,
+            hyperlink: None,
         }
     }
 }
@@ -184,7 +186,7 @@ impl Default for TerminalSize {
     }
 }
 
-#[derive(Component, Clone, Debug, PartialEq, Eq)]
+#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TerminalModes {
     pub autowrap: bool,
     pub origin: bool,
@@ -194,6 +196,12 @@ pub struct TerminalModes {
     pub alt_screen: bool,
     pub bracketed_paste: bool,
     pub app_cursor_keys: bool,
+    pub mouse_report_click: bool,
+    pub mouse_drag: bool,
+    pub mouse_motion: bool,
+    pub sgr_mouse: bool,
+    pub focus_in_out: bool,
+    pub alternate_scroll: bool,
     pub sync_output_2026: bool,
     pub grapheme_clusters_2027: bool,
     pub kitty_keyboard_flags: u8,
@@ -210,6 +218,12 @@ impl Default for TerminalModes {
             alt_screen: false,
             bracketed_paste: false,
             app_cursor_keys: false,
+            mouse_report_click: false,
+            mouse_drag: false,
+            mouse_motion: false,
+            sgr_mouse: false,
+            focus_in_out: false,
+            alternate_scroll: true,
             sync_output_2026: false,
             grapheme_clusters_2027: false,
             kitty_keyboard_flags: 0,
@@ -291,6 +305,7 @@ pub struct TerminalGrid {
     pub scrollback: VecDeque<TerminalRow>,
     pub max_scrollback: usize,
     pub scrollback_evicted: usize,
+    pub display_offset: usize,
     pub scroll_top: usize,
     pub scroll_bottom: usize,
     pub tab_stops: Vec<bool>,
@@ -304,6 +319,9 @@ pub struct TerminalGrid {
     pub pending_osc133: Vec<Osc133Signal>,
     pub pending_hyperlinks: Vec<PendingHyperlink>,
     pub pending_replies: Vec<Vec<u8>>,
+    pub pending_titles: Vec<String>,
+    pub pending_bells: usize,
+    pub pending_clipboard_writes: Vec<String>,
     pub image_sequence: u64,
     pub pending_images: Vec<PendingInlineImage>,
     pub pending_image_deletes: Vec<PendingImageDelete>,
@@ -346,6 +364,7 @@ impl From<(u16, u16, usize)> for TerminalGrid {
             scrollback: VecDeque::new(),
             max_scrollback,
             scrollback_evicted: 0,
+            display_offset: 0,
             scroll_top: 0,
             scroll_bottom: row_count,
             tab_stops,
@@ -359,6 +378,9 @@ impl From<(u16, u16, usize)> for TerminalGrid {
             pending_osc133: Vec::new(),
             pending_hyperlinks: Vec::new(),
             pending_replies: Vec::new(),
+            pending_titles: Vec::new(),
+            pending_bells: 0,
+            pending_clipboard_writes: Vec::new(),
             image_sequence: 0,
             pending_images: Vec::new(),
             pending_image_deletes: Vec::new(),

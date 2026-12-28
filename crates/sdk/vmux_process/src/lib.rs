@@ -11,6 +11,8 @@ pub use service::ProcessService;
 pub use signal::{ProcessLiveness, ProcessSignal, ProcessSignalError, SignalDelivery};
 pub use viewport::{ProcessCommandLifecycle, ProcessMode, ProcessSnapshot, ProcessUpdate};
 
+pub mod grid;
+
 mod browser_command;
 mod capture;
 mod cell_format;

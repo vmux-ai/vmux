@@ -3,12 +3,10 @@ pub use std::path::{Path, PathBuf};
 pub use std::sync::{Arc, Mutex};
 pub use std::time::{Duration, Instant};
 
-pub use alacritty_terminal::event::{Event as TermEvent, EventListener as TermEventListener};
 pub use tokio::sync::{broadcast, mpsc};
 pub use vmux_api::protocol::CopyModeKey;
 
 pub(super) use super::*;
-pub(super) use crate::emulator::ServiceEventProxy;
 use crate::platform::PtyReaderDrained;
 pub(super) use crate::viewport::ViewportPace;
 pub(super) use crate::{ProcessLaunch, ProcessRuntime, ProcessSnapshot};

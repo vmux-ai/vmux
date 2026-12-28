@@ -1,6 +1,5 @@
 use std::path::Path;
 
-use alacritty_terminal::term::TermMode;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_api::ProcessId;
@@ -133,7 +132,7 @@ fn change_directory(
                         let target = Path::new(&request.path);
                         if became_exited
                             || process.copy_mode.state.is_some()
-                            || emulator.mode().contains(TermMode::ALT_SCREEN)
+                            || emulator.mode().alt_screen
                         {
                             Err(ProcessRuntimeError::NotAtEmptyShellPrompt)
                         } else if directory.0 != request.cwd {
@@ -210,7 +209,9 @@ fn mouse_wheel(
                     }
                 } else {
                     let mode = emulator.mode();
-                    if mode.intersects(TermMode::MOUSE_MODE) {
+                    let mouse_capture =
+                        mode.mouse_report_click || mode.mouse_drag || mode.mouse_motion;
+                    if mouse_capture {
                         let bytes = ProcessMode::sgr_mouse_wheel_bytes(
                             request.up,
                             request.col,
@@ -218,13 +219,9 @@ fn mouse_wheel(
                             request.modifiers,
                         );
                         input.0.write_bytes(&bytes);
-                    } else if mode.contains(TermMode::ALT_SCREEN)
-                        && mode.contains(TermMode::ALTERNATE_SCROLL)
-                    {
-                        let bytes = ProcessMode::alternate_scroll_bytes(
-                            request.up,
-                            mode.contains(TermMode::APP_CURSOR),
-                        );
+                    } else if mode.alt_screen && mode.alternate_scroll {
+                        let bytes =
+                            ProcessMode::alternate_scroll_bytes(request.up, mode.app_cursor_keys);
                         input.0.write_bytes(bytes);
                     }
                 }

@@ -4,7 +4,6 @@ use vte::Params;
 use super::buffer::{ScrollDown, ScrollUp};
 use super::cell::{TerminalGrid, TerminalModes};
 use super::erase::{ClearLine, ClearScreen, DeleteChars, EraseChars, InsertChars, SwapAltScreen};
-use super::keyboard::KITTY_KEYBOARD_MAX_STACK_DEPTH;
 use super::performer::GotoPos;
 
 #[derive(Clone, Copy)]
@@ -289,6 +288,30 @@ impl From<(&mut TerminalGrid, &mut TerminalModes, u16, bool, Instant)> for Priva
             47 => {
                 let _ = SwapAltScreen::from((&mut *grid, &mut *modes, enable));
             }
+            1000 => {
+                modes.mouse_report_click = enable;
+                if enable {
+                    modes.mouse_drag = false;
+                    modes.mouse_motion = false;
+                }
+            }
+            1002 => {
+                modes.mouse_drag = enable;
+                if enable {
+                    modes.mouse_report_click = false;
+                    modes.mouse_motion = false;
+                }
+            }
+            1003 => {
+                modes.mouse_motion = enable;
+                if enable {
+                    modes.mouse_report_click = false;
+                    modes.mouse_drag = false;
+                }
+            }
+            1004 => modes.focus_in_out = enable,
+            1006 => modes.sgr_mouse = enable,
+            1007 => modes.alternate_scroll = enable,
             1047 => {
                 if !enable && modes.alt_screen {
                     let _ = ClearScreen::from((&mut *grid, true, 2));
@@ -429,68 +452,6 @@ impl From<(&mut TerminalGrid, &TerminalModes, &Params, &[u8], char)> for CsiQuer
                 } else if intermediates == b">" && p1 == 0 {
                     grid.pending_replies.push(b"\x1b[>0;0;1c".to_vec());
                 }
-            }
-            _ => {}
-        }
-        Self
-    }
-}
-
-#[derive(Clone, Copy)]
-pub(super) struct CsiKittyOp;
-
-impl From<(&mut TerminalGrid, &mut TerminalModes, &Params, &[u8])> for CsiKittyOp {
-    fn from(
-        (grid, modes, params, intermediates): (
-            &mut TerminalGrid,
-            &mut TerminalModes,
-            &Params,
-            &[u8],
-        ),
-    ) -> Self {
-        let mut iter = params.iter();
-        let p1 = iter.next().and_then(|s| s.first().copied()).unwrap_or(0);
-        let p2 = iter.next().and_then(|s| s.first().copied()).unwrap_or(1);
-        let stack = if modes.alt_screen {
-            &mut grid.alternate.kitty_keyboard_stack
-        } else {
-            &mut grid.primary.kitty_keyboard_stack
-        };
-        match intermediates {
-            b"?" => {
-                let flags = stack.last().copied().unwrap_or(0);
-                modes.kitty_keyboard_flags = flags;
-                grid.pending_replies
-                    .push(format!("\x1b[?{flags}u").into_bytes());
-            }
-            b">" => {
-                let flags = (p1 & 0x1F) as u8;
-                if stack.len() >= KITTY_KEYBOARD_MAX_STACK_DEPTH {
-                    stack.remove(0);
-                }
-                stack.push(flags);
-                modes.kitty_keyboard_flags = flags;
-            }
-            b"<" => {
-                let count = usize::from(p1.max(1));
-                let new_len = stack.len().saturating_sub(count);
-                stack.truncate(new_len);
-                modes.kitty_keyboard_flags = stack.last().copied().unwrap_or(0);
-            }
-            b"=" => {
-                let flags = (p1 & 0x1F) as u8;
-                let current = stack.last().copied().unwrap_or(0);
-                let updated = match p2 {
-                    2 => current | flags,
-                    3 => current & !flags,
-                    _ => flags,
-                };
-                if let Some(top) = stack.last_mut() {
-                    *top = updated;
-                } else {
-                    stack.push(updated);
-                }
-                modes.kitty_keyboard_flags = updated;
             }
             _ => {}
         }

@@ -1,6 +1,9 @@
 use std::ops::{BitAnd, BitAndAssign, BitOr, BitOrAssign, Not};
 
 use serde::{Deserialize, Serialize};
+use vte::Params;
+
+use super::cell::{TerminalGrid, TerminalModes};
 
 pub const KITTY_KEYBOARD_MAX_STACK_DEPTH: usize = 32;
 pub const KITTY_FLAG_DISAMBIGUATE: u8 = 1 << 0;
@@ -341,5 +344,67 @@ impl From<KittyKeyInput> for KittyKeyEncoded {
             }
         }
         Self(out)
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct CsiKittyOp;
+
+impl From<(&mut TerminalGrid, &mut TerminalModes, &Params, &[u8])> for CsiKittyOp {
+    fn from(
+        (grid, modes, params, intermediates): (
+            &mut TerminalGrid,
+            &mut TerminalModes,
+            &Params,
+            &[u8],
+        ),
+    ) -> Self {
+        let mut iter = params.iter();
+        let p1 = iter.next().and_then(|s| s.first().copied()).unwrap_or(0);
+        let p2 = iter.next().and_then(|s| s.first().copied()).unwrap_or(1);
+        let stack = if modes.alt_screen {
+            &mut grid.alternate.kitty_keyboard_stack
+        } else {
+            &mut grid.primary.kitty_keyboard_stack
+        };
+        match intermediates {
+            b"?" => {
+                let flags = stack.last().copied().unwrap_or(0);
+                modes.kitty_keyboard_flags = flags;
+                grid.pending_replies
+                    .push(format!("\x1b[?{flags}u").into_bytes());
+            }
+            b">" => {
+                let flags = (p1 & 0x1F) as u8;
+                if stack.len() >= KITTY_KEYBOARD_MAX_STACK_DEPTH {
+                    stack.remove(0);
+                }
+                stack.push(flags);
+                modes.kitty_keyboard_flags = flags;
+            }
+            b"<" => {
+                let count = usize::from(p1.max(1));
+                let new_len = stack.len().saturating_sub(count);
+                stack.truncate(new_len);
+                modes.kitty_keyboard_flags = stack.last().copied().unwrap_or(0);
+            }
+            b"=" => {
+                let flags = (p1 & 0x1F) as u8;
+                let current = stack.last().copied().unwrap_or(0);
+                let updated = match p2 {
+                    2 => current | flags,
+                    3 => current & !flags,
+                    _ => flags,
+                };
+                if let Some(top) = stack.last_mut() {
+                    *top = updated;
+                } else {
+                    stack.push(updated);
+                }
+                modes.kitty_keyboard_flags = updated;
+            }
+            _ => {}
+        }
+        Self
     }
 }

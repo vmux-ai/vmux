@@ -1,11 +1,6 @@
-use alacritty_terminal::{
-    grid::Dimensions,
-    index::{Column, Line},
-    term::TermMode,
-};
-
 use super::CopyModeState;
-use crate::emulator::TerminalEmulator;
+use crate::emulator::{EmulatorRow, TerminalEmulator};
+use crate::grid::TerminalModes;
 use crate::pty::PtyInputWriter;
 use crate::viewport::ProcessViewport;
 
@@ -170,23 +165,23 @@ impl CopyModeJumpOp {
     }
 
     pub(super) fn last_non_blank_col(self, emulator: &TerminalEmulator, row: u16) -> u16 {
-        let grid = emulator.term.grid();
-        if (row as usize) >= grid.screen_lines() {
+        let (_, screen_lines, _) = emulator.dimensions();
+        if (row as usize) >= screen_lines {
             return 0;
         }
-        let line = &grid[Line(row as i32 - grid.display_offset() as i32)];
-        (0..grid.columns())
-            .rev()
-            .find(|&col| !line[Column(col)].c.is_whitespace())
+        let line_idx = i32::from(row) - emulator.display_offset();
+        EmulatorRow::from((emulator, line_idx))
+            .0
+            .and_then(|line| line.cells.iter().rposition(|cell| !cell.ch.is_whitespace()))
             .map_or(0, |col| col as u16)
     }
 }
 
-struct CopyModeAltScroll(TermMode);
+struct CopyModeAltScroll(TerminalModes);
 
 impl CopyModeAltScroll {
     fn bytes(&self, delta: i32, cols: u16, rows: u16) -> Option<(Vec<u8>, i32)> {
-        if !self.0.contains(TermMode::ALT_SCREEN) {
+        if !self.0.alt_screen {
             return None;
         }
         let button = match delta.cmp(&0) {

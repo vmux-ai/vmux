@@ -1,11 +1,7 @@
-use alacritty_terminal::{
-    grid::Dimensions,
-    index::{Column, Line},
-    term::cell::Flags as CellFlags,
-};
 use vmux_ecs::event::TermSelectionRange;
 
-use super::TerminalEmulator;
+use super::{EmulatorRow, TerminalEmulator};
+use crate::grid::CellFlags;
 
 #[derive(Clone, Copy)]
 pub(crate) struct SignedSelection {
@@ -26,17 +22,15 @@ impl From<TermSelectionRange> for SignedSelection {
 
 impl SignedSelection {
     pub(crate) fn extract(self, emulator: &TerminalEmulator) -> Option<String> {
-        let grid = emulator.term.grid();
-        let num_cols = grid.columns();
-        let offset = grid.display_offset() as i32;
+        let (num_cols, _, _) = emulator.dimensions();
+        let offset = emulator.display_offset();
         let (sr, sc, er, ec) = if (self.start.1, self.start.0) <= (self.end.1, self.end.0) {
             (self.start.1, self.start.0, self.end.1, self.end.0)
         } else {
             (self.end.1, self.end.0, self.start.1, self.start.0)
         };
         let max_col = num_cols.saturating_sub(1);
-        let top_line = grid.topmost_line().0;
-        let bottom_line = grid.bottommost_line().0;
+        let (top_line, bottom_line) = emulator.grid_bounds();
         let (block_lo, block_hi) = if self.is_block {
             (
                 self.start.0.min(self.end.0) as usize,
@@ -54,7 +48,9 @@ impl SignedSelection {
             if line_idx < top_line {
                 continue;
             }
-            let line = &grid[Line(line_idx)];
+            let Some(line) = EmulatorRow::from((emulator, line_idx)).0 else {
+                continue;
+            };
             let (lo, hi) = if self.is_block {
                 (block_lo, block_hi)
             } else if sr == er {
@@ -73,11 +69,13 @@ impl SignedSelection {
             }
             let mut text = String::new();
             for col in lo..=hi {
-                let cell = &line[Column(col)];
-                if cell.flags.contains(CellFlags::WIDE_CHAR_SPACER) {
+                let Some(cell) = line.cells.get(col) else {
+                    break;
+                };
+                if (cell.flags & CellFlags::WIDE_CHAR_SPACER) != CellFlags::EMPTY {
                     continue;
                 }
-                text.push(cell.c);
+                text.push(cell.ch);
             }
             while text.ends_with(' ') {
                 text.pop();
@@ -101,18 +99,24 @@ impl CellSelection {
         emulator: &TerminalEmulator,
         is_word: impl Fn(char) -> bool,
     ) -> Option<TermSelectionRange> {
-        let grid = emulator.term.grid();
-        let num_cols = grid.columns();
-        if (self.1 as usize) >= grid.screen_lines() || (self.0 as usize) >= num_cols {
+        let (num_cols, screen_lines, _) = emulator.dimensions();
+        if (self.1 as usize) >= screen_lines || (self.0 as usize) >= num_cols {
             return None;
         }
-        let line = &grid[Line(self.1 as i32 - grid.display_offset() as i32)];
+        let line_idx = i32::from(self.1) - emulator.display_offset();
+        let line = EmulatorRow::from((emulator, line_idx)).0?;
         let (mut start, mut end) = (self.0 as usize, self.0 as usize);
-        if is_word(line[Column(start)].c) {
-            while start > 0 && is_word(line[Column(start - 1)].c) {
+        if line.cells.get(start).is_some_and(|cell| is_word(cell.ch)) {
+            while start > 0
+                && line
+                    .cells
+                    .get(start - 1)
+                    .is_some_and(|cell| is_word(cell.ch))
+            {
                 start -= 1;
             }
-            while end + 1 < num_cols && is_word(line[Column(end + 1)].c) {
+            while end + 1 < num_cols && line.cells.get(end + 1).is_some_and(|cell| is_word(cell.ch))
+            {
                 end += 1;
             }
         }
@@ -126,14 +130,16 @@ impl CellSelection {
     }
 
     pub(crate) fn select_line(row: u16, emulator: &TerminalEmulator) -> Option<TermSelectionRange> {
-        let grid = emulator.term.grid();
-        if (row as usize) >= grid.screen_lines() {
+        let (_, screen_lines, _) = emulator.dimensions();
+        if (row as usize) >= screen_lines {
             return None;
         }
-        let line = &grid[Line(row as i32 - grid.display_offset() as i32)];
-        let end_col = (0..grid.columns())
-            .rev()
-            .find(|&col| !line[Column(col)].c.is_whitespace())
+        let line_idx = i32::from(row) - emulator.display_offset();
+        let line = EmulatorRow::from((emulator, line_idx)).0?;
+        let end_col = line
+            .cells
+            .iter()
+            .rposition(|cell| !cell.ch.is_whitespace())
             .unwrap_or(0) as u16;
         Some(TermSelectionRange {
             start_col: 0,

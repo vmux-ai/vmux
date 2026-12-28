@@ -232,12 +232,9 @@ fn create_process_returns_real_pid() {
 fn proxy_broadcasts_process_title_on_term_title_event() {
     let (tx, mut rx) = broadcast::channel::<ProcessUpdate>(8);
     let writer = PtyInputWriter::new(Box::new(io::sink()));
-    let proxy = ServiceEventProxy {
-        pty_writer: writer,
-        update_tx: tx,
-    };
+    let mut emu = TerminalEmulator::new(40, 4, writer, tx);
 
-    proxy.send_event(TermEvent::Title("hello-osc".into()));
+    emu.advance_term_only(b"\x1b]2;hello-osc\x07");
 
     match rx.try_recv().expect("ProcessTitle should be broadcast") {
         ProcessUpdate::Title(title) => assert_eq!(title, "hello-osc"),
@@ -249,12 +246,9 @@ fn proxy_broadcasts_process_title_on_term_title_event() {
 fn proxy_broadcasts_bell_on_term_bell_event() {
     let (tx, mut rx) = broadcast::channel::<ProcessUpdate>(8);
     let writer = PtyInputWriter::new(Box::new(io::sink()));
-    let proxy = ServiceEventProxy {
-        pty_writer: writer,
-        update_tx: tx,
-    };
+    let mut emu = TerminalEmulator::new(40, 4, writer, tx);
 
-    proxy.send_event(TermEvent::Bell);
+    emu.advance_term_only(b"\x07");
 
     match rx.try_recv().expect("Bell should be broadcast") {
         ProcessUpdate::Bell => {}

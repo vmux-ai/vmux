@@ -1,16 +1,12 @@
 use std::fmt::Write as _;
 
-use alacritty_terminal::{
-    grid::Dimensions,
-    index::{Column, Line},
-    term::{TermMode, cell::Flags as CellFlags},
-};
 use vmux_ecs::event::{
     FLAG_BOLD, FLAG_DIM, FLAG_INVERSE, FLAG_ITALIC, FLAG_STRIKETHROUGH, FLAG_UNDERLINE, TermColor,
     TermLine,
 };
 
-use crate::emulator::{TermRowRef, TerminalEmulator};
+use crate::emulator::{EmulatorRow, TermRowRef, TerminalEmulator};
+use crate::grid::CellFlags;
 use crate::runtime::ProcessRuntimeError;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -27,14 +23,12 @@ impl CaptureOptions {
         self,
         emulator: &TerminalEmulator,
     ) -> Result<String, ProcessRuntimeError> {
-        if self.alternate_screen && !emulator.term.mode().contains(TermMode::ALT_SCREEN) {
+        if self.alternate_screen && !emulator.modes.alt_screen {
             return Err(ProcessRuntimeError::NoAlternateScreen);
         }
-        let grid = emulator.term.grid();
-        let num_cols = grid.columns();
-        let top = grid.topmost_line().0;
-        let bottom = grid.bottommost_line().0;
-        let offset = grid.display_offset() as i32;
+        let (num_cols, _, _) = emulator.dimensions();
+        let (top, bottom) = emulator.grid_bounds();
+        let offset = emulator.display_offset();
         let start = self.start_line.unwrap_or(-offset).clamp(top, bottom);
         let end = self.end_line.unwrap_or(bottom - offset).clamp(top, bottom);
         if start > end {
@@ -42,14 +36,14 @@ impl CaptureOptions {
         }
         let mut rows = Vec::with_capacity((end - start + 1) as usize);
         for line_idx in start..=end {
-            let row = &grid[Line(line_idx)];
             let wrapped = num_cols > 0
-                && row[Column(num_cols - 1)]
-                    .flags
-                    .contains(CellFlags::WRAPLINE);
+                && EmulatorRow::from((emulator, line_idx))
+                    .0
+                    .and_then(|row| row.cells.get(num_cols - 1))
+                    .is_some_and(|cell| (cell.flags & CellFlags::WRAPLINE) != CellFlags::EMPTY);
             let row_idx = (line_idx - top) as usize;
             let line = TermRowRef {
-                term: &emulator.term,
+                emulator,
                 row_idx,
                 offset: -top,
             }

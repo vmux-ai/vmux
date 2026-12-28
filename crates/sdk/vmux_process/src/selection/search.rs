@@ -1,12 +1,8 @@
-use alacritty_terminal::{
-    grid::Dimensions,
-    index::{Column, Line},
-    term::cell::Flags as CellFlags,
-};
 use regex::Regex;
 use vmux_api::protocol::CopyModeKey;
 
-use crate::emulator::TerminalEmulator;
+use crate::emulator::{EmulatorRow, TerminalEmulator};
+use crate::grid::CellFlags;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct CopyModeSearch {
@@ -83,15 +79,10 @@ impl CopyModeSearch {
         let span = (bottom - top).max(0) as u32;
         let offset = line_number.saturating_sub(1).min(span) as i32;
         let target_line = (top + offset).clamp(top, bottom);
-        let grid = emulator.term.grid();
-        let col = if target_line < grid.topmost_line().0 || target_line > grid.bottommost_line().0 {
-            0
-        } else {
-            let line = &grid[Line(target_line)];
-            (0..grid.columns())
-                .find(|&col| !line[Column(col)].c.is_whitespace())
-                .map_or(0, |col| col as u16)
-        };
+        let col = EmulatorRow::from((emulator, target_line))
+            .0
+            .and_then(|line| line.cells.iter().position(|cell| !cell.ch.is_whitespace()))
+            .map_or(0, |col| col as u16);
         (col, target_line)
     }
 }
@@ -107,20 +98,16 @@ impl GridSearch<'_> {
     }
 
     fn matches_in_line(&self, regex: &Regex, line_idx: i32) -> Vec<u16> {
-        let grid = self.0.term.grid();
-        let num_cols = grid.columns();
-        if line_idx < grid.topmost_line().0 || line_idx > grid.bottommost_line().0 {
+        let Some(row) = EmulatorRow::from((self.0, line_idx)).0 else {
             return Vec::new();
-        }
-        let row = &grid[Line(line_idx)];
-        let mut text = String::with_capacity(num_cols);
-        let mut cols = Vec::with_capacity(num_cols);
-        for col in 0..num_cols {
-            let cell = &row[Column(col)];
-            if cell.flags.contains(CellFlags::WIDE_CHAR_SPACER) {
+        };
+        let mut text = String::with_capacity(row.cells.len());
+        let mut cols = Vec::with_capacity(row.cells.len());
+        for (col, cell) in row.cells.iter().enumerate() {
+            if (cell.flags & CellFlags::WIDE_CHAR_SPACER) != CellFlags::EMPTY {
                 continue;
             }
-            text.push(cell.c);
+            text.push(cell.ch);
             cols.push(col as u16);
         }
         if text.is_empty() {
