@@ -4,11 +4,11 @@ use bevy_ecs::prelude::*;
 use bevy_math::prelude::*;
 use bevy_window::{CursorIcon, Window};
 use command::CommandResizePlugin;
-use moonshine_save::prelude::*;
 use pointer::PointerResizePlugin;
 use vmux_cef::prelude::HostWindow;
 use vmux_contract::store::WorkspaceStoredPlugin;
 use vmux_flex::prelude::*;
+use vmux_store::Save;
 
 use super::{Pane, PaneSplit, PaneSplitDirection, ResizeRequest};
 use crate::settings::LayoutSettings;

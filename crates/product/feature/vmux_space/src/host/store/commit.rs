@@ -234,8 +234,7 @@ fn dispatch(
         if !commits.iter().any(|commit| commit.store == entity) {
             continue;
         }
-        let save =
-            SnapshotWriter::snapshot(path.0.clone(), saved.excluded(), filter.components.clone());
+        let save = SnapshotWriter::snapshot(saved.excluded(), filter.components.clone());
         commands.trigger(AutoSnapshot {
             target: EntityTarget::new(entity),
             path: path.0.clone(),

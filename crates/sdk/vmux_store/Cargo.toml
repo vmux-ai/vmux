@@ -15,7 +15,6 @@ bevy_asset = { workspace = true }
 bevy_ecs = { workspace = true }
 bevy_reflect = { workspace = true }
 bevy_world_serialization = { workspace = true }
-moonshine-save = { workspace = true }
 ron = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }

@@ -1,6 +1,5 @@
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
-use moonshine_save::prelude::Save;
 use vmux_api::VmuxRoute;
 #[cfg(feature = "host")]
 use vmux_cef::core::prelude::{CefTransitionCore, WebviewCommittedNavigationEvent};
@@ -10,6 +9,7 @@ use vmux_ecs::page::{PageReady, PrewarmedPage};
 use vmux_ecs::{
     CreatedAt, LastVisitedAt, OperationBundle, OperationState, Order, PageMetadata, UnixMillis,
 };
+use vmux_store::Save;
 
 pub struct HistorySpawnPlugin;
 

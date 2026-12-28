@@ -4,9 +4,9 @@ use std::time::Duration;
 use bevy_ecs::prelude::ReflectComponent;
 use bevy_reflect::Reflect;
 use dioxus::prelude::{component, *};
-use moonshine_save::prelude::*;
 use vmux_sdk::ecs::time::BackoffPolicy;
 use vmux_sdk::prelude::*;
+use vmux_sdk::store::Save;
 
 fn main() {
     let headless = std::env::var_os("VMUX_EXAMPLE_HEADLESS").is_some();

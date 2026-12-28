@@ -12,6 +12,7 @@ use vmux_contract::{
 };
 use vmux_ecs::LastActivatedAt;
 use vmux_ecs::{Active, PageMetadata, UnixMillis};
+use vmux_store::{LoadWorldSnapshot, Save, SaveWorldSnapshot};
 
 use super::super::ArchivePlugin;
 use super::super::topology;
@@ -99,11 +100,10 @@ fn captured_canonical_tab_survives_store_reload_with_empty_leaves_weights_and_se
     }
     let directory = vmux_test::TestTempDir::new("vmux-layout-archive").unwrap();
     let path = directory.path().join("archive.ron");
-    let mut save = moonshine_save::save::SaveWorld::default_into_file(&path);
-    save.entities = moonshine_save::save::EntityFilter::allow(entities);
-    moonshine_save::save::SaveCommand(save)
+    let saved = SaveWorldSnapshot::<With<Save>>::from(path.clone())
         .apply(app.world_mut())
         .unwrap();
+    assert_eq!(saved, entities.len());
     let mut restored = Fixture::new();
     restored.add_plugins((
         (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
@@ -112,7 +112,7 @@ fn captured_canonical_tab_survives_store_reload_with_empty_leaves_weights_and_se
     restored
         .add_plugins(vmux_ecs::PrimitivesPlugin)
         .register_type::<Name>();
-    moonshine_save::load::LoadCommand(moonshine_save::load::LoadWorld::default_from_file(&path))
+    LoadWorldSnapshot::<With<Save>>::from(path)
         .apply(restored.world_mut())
         .unwrap();
     restored.world_mut().spawn((Space, SpaceId("s1".into())));

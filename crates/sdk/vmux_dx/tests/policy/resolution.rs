@@ -794,7 +794,6 @@ impl Inventory {
                                 | "bevy_ecs::prelude"
                                 | "bevy_app::prelude"
                                 | "bevy_state::prelude"
-                                | "moonshine_save::prelude"
                                 | "dioxus::prelude"
                         ) && !self.local_glob_free_of(
                             current,

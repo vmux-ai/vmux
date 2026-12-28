@@ -2,7 +2,6 @@ use bevy_app::App;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_reflect::prelude::*;
-use moonshine_save::prelude::Save;
 use serde::{Deserialize, Serialize};
 use vmux_api::mcp::{
     McpServerOperation, McpServerSelectionRequest, McpServerStatus, McpServersUiState,
@@ -11,6 +10,7 @@ use vmux_contract::store::WorkspaceStoredPlugin;
 use vmux_ecs::{
     IngressSet, PageOpenRequest, PageOpenTarget, PipelinePlugin, PresentSet, UiState, UiStateWrite,
 };
+use vmux_store::Save;
 use vmux_tool::{ConnectorAccess, ConnectorConnectionCompleted};
 
 use super::session::{SessionView, SessionViews};

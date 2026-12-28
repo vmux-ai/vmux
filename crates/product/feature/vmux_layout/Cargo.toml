@@ -12,7 +12,7 @@ categories = ["gui"]
 default = []
 contracts = ["dep:percent-encoding", "dep:rkyv", "dep:serde_json", "dep:vmux_api", "dep:vmux_project", "vmux_contract/product", "vmux_ecs/product"]
 geometry = ["vmux_contract/flex", "dep:vmux_flex", "dep:bevy_transform"]
-store = ["vmux_contract/store", "dep:vmux_store", "dep:moonshine-save"]
+store = ["vmux_contract/store", "dep:vmux_store"]
 settings = ["contracts", "vmux_contract/settings"]
 ui = [
     "contracts",
@@ -67,7 +67,6 @@ bevy_window = { workspace = true, optional = true }
 bevy_winit = { workspace = true, optional = true }
 vmux_cef = { workspace = true, optional = true }
 dioxus = { workspace = true, optional = true }
-moonshine-save = { workspace = true, optional = true }
 percent-encoding = { workspace = true, optional = true }
 qrcode = { version = "0.14", default-features = false, features = ["svg"], optional = true }
 raw-window-handle = { workspace = true, optional = true }

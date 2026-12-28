@@ -1,14 +1,13 @@
 use bevy_app::App;
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemState;
-use moonshine_save::prelude::*;
+use bevy_ecs::system::{Command, SystemState};
 use vmux_app::VmuxEcsPlugin;
 use vmux_app::ecs::LastActivatedAt;
-use vmux_app::store::Types;
 use vmux_app::layout::LayoutPlugin;
 use vmux_app::layout::{
     Hierarchy, Pane, PaneId, PaneSplit, PaneSplitDirection, PaneStore, SelectRequest, StorePlugin,
 };
+use vmux_app::store::{LoadWorldSnapshot, Save, SaveWorldSnapshot, Types};
 
 #[test]
 fn a_public_pane_plugin_selects_current_scoped_leaves_without_a_host() {
@@ -67,8 +66,7 @@ fn opt_in_pane_store_restores_the_historical_components_and_topology() {
         bevy_app::TaskPoolPlugin::default(),
         bevy_asset::AssetPlugin::default(),
         StorePlugin,
-    ))
-    .add_observer(save_on::<SaveWorld<With<Pane>>>);
+    ));
     let root = app
         .world_mut()
         .spawn((
@@ -81,7 +79,6 @@ fn opt_in_pane_store_restores_the_historical_components_and_topology() {
         .id();
     app.world_mut()
         .spawn((Pane, PaneId("leaf".into()), ChildOf(root)));
-    let mut save = SaveWorld::<With<Pane>>::into_file(path.clone());
     let filter = app
         .world()
         .iter_entities()
@@ -89,23 +86,21 @@ fn opt_in_pane_store_restores_the_historical_components_and_topology() {
         .unwrap()
         .filter
         .clone();
-    save.components = filter.clone();
-    save.resources = filter;
-    app.world_mut().trigger_save(save);
+    SaveWorldSnapshot::<With<Pane>>::from((path.clone(), filter))
+        .apply(app.world_mut())
+        .unwrap();
     app.update();
     let mut restored = App::new();
-    restored
-        .add_plugins((
-            VmuxEcsPlugin,
-            LayoutPlugin::default(),
-            bevy_app::TaskPoolPlugin::default(),
-            bevy_asset::AssetPlugin::default(),
-            StorePlugin,
-        ))
-        .add_observer(load_on::<LoadWorld>);
-    restored
-        .world_mut()
-        .trigger_load(LoadWorld::default_from_file(path));
+    restored.add_plugins((
+        VmuxEcsPlugin,
+        LayoutPlugin::default(),
+        bevy_app::TaskPoolPlugin::default(),
+        bevy_asset::AssetPlugin::default(),
+        StorePlugin,
+    ));
+    LoadWorldSnapshot::<With<Save>>::from(path)
+        .apply(restored.world_mut())
+        .unwrap();
     restored.update();
     let mut query = restored
         .world_mut()

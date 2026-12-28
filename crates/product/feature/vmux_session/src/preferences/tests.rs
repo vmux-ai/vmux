@@ -1,11 +1,11 @@
 use super::*;
 use bevy_app::AppExit;
 use bevy_ecs::system::RunSystemOnce;
-use moonshine_save::prelude::Save;
 use std::time::{Duration, Instant};
 use vmux_api::protocol::AcpModeOption;
 use vmux_api::session::ModelOptionEntry;
 use vmux_ecs::OperationState;
+use vmux_store::Save;
 use vmux_test::TestTempDir;
 
 struct Fixture {

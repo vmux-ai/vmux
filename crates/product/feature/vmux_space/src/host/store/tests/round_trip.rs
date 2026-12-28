@@ -1,9 +1,9 @@
 use bevy_asset::AssetPlugin;
 use bevy_math::{IVec2, Vec2};
 use bevy_window::Window;
-use std::io::Cursor;
+use std::path::PathBuf;
 
-use bevy_ecs::system::RunSystemOnce;
+use bevy_ecs::system::{Command, RunSystemOnce};
 use bevy_reflect::TypePath;
 use bevy_window::PrimaryWindow;
 use vmux_api::{BuiltinIcon, PageIcon};
@@ -15,6 +15,7 @@ use vmux_contract::store::WorkspaceStoredPlugin;
 use vmux_contract::{ArchivedPage, ArchivedPagePosition, ArchivedTabPage, PaneStep, SplitAxis};
 use vmux_contract::{TransitionType, Url, Visit, VisitCount, VisitedUrl};
 use vmux_ecs::{CreatedAt, LastVisitedAt};
+use vmux_store::LoadWorldSnapshot;
 use vmux_test::{TestCorePlugins, TestTempDir};
 
 use super::super::schema::WorkspaceStoreSource;
@@ -23,9 +24,7 @@ use super::super::*;
 use super::{HomeEnvGuard, registry_app, store_body_with_key};
 
 fn save_app() -> App {
-    let mut app = registry_app();
-    app.add_observer(save_on_default_event);
-    app
+    registry_app()
 }
 
 fn load_app() -> App {
@@ -36,8 +35,7 @@ fn load_app() -> App {
         AssetPlugin::default(),
         TestCorePlugins,
         SchemaPlugin,
-    ))
-    .add_observer(load_on_default_event);
+    ));
     app
 }
 
@@ -97,10 +95,9 @@ fn url_and_visit_round_trip() {
     ));
     app_load.update();
 
-    app_load
-        .world_mut()
-        .commands()
-        .trigger_load(LoadWorld::default_from_file(path));
+    LoadWorldSnapshot::<With<Save>>::from(path)
+        .apply(app_load.world_mut())
+        .unwrap();
     app_load.update();
 
     let url_count = app_load
@@ -160,10 +157,9 @@ fn persisted_git_branch_icon_still_loads() {
 
     let mut app_load = load_app();
     app_load.update();
-    app_load
-        .world_mut()
-        .commands()
-        .trigger_load(LoadWorld::default_from_file(path));
+    LoadWorldSnapshot::<With<Save>>::from(path)
+        .apply(app_load.world_mut())
+        .unwrap();
     app_load.update();
 
     let metadata = app_load
@@ -180,16 +176,14 @@ fn bookmark_card_choices_survive_workspace_save_and_load() {
         let directory = TestTempDir::new("vmux-space-rt-bm").unwrap();
         let path = directory.join("store.ron");
         let mut saved = App::new();
-        saved
-            .add_plugins((
-                bevy_app::TaskPoolPlugin::default(),
-                bevy_time::TimePlugin,
-                TestCorePlugins,
-                SchemaPlugin,
-                WorkspaceStoredPlugin::<Space>::default(),
-                WorkspaceStoredPlugin::<SideSheetSectionsExpanded>::default(),
-            ))
-            .add_observer(save_on_default_event);
+        saved.add_plugins((
+            bevy_app::TaskPoolPlugin::default(),
+            bevy_time::TimePlugin,
+            TestCorePlugins,
+            SchemaPlugin,
+            WorkspaceStoredPlugin::<Space>::default(),
+            WorkspaceStoredPlugin::<SideSheetSectionsExpanded>::default(),
+        ));
         saved.world_mut().spawn((
             Space,
             SideSheetSectionsExpanded {
@@ -201,22 +195,19 @@ fn bookmark_card_choices_survive_workspace_save_and_load() {
         saved.update();
 
         let mut restored = App::new();
-        restored
-            .add_plugins((
-                bevy_app::TaskPoolPlugin::default(),
-                bevy_time::TimePlugin,
-                AssetPlugin::default(),
-                TestCorePlugins,
-                SchemaPlugin,
-                WorkspaceStoredPlugin::<Space>::default(),
-                WorkspaceStoredPlugin::<SideSheetSectionsExpanded>::default(),
-            ))
-            .add_observer(load_on_default_event);
+        restored.add_plugins((
+            bevy_app::TaskPoolPlugin::default(),
+            bevy_time::TimePlugin,
+            AssetPlugin::default(),
+            TestCorePlugins,
+            SchemaPlugin,
+            WorkspaceStoredPlugin::<Space>::default(),
+            WorkspaceStoredPlugin::<SideSheetSectionsExpanded>::default(),
+        ));
         restored.update();
-        restored
-            .world_mut()
-            .commands()
-            .trigger_load(LoadWorld::default_from_file(path));
+        LoadWorldSnapshot::<With<Save>>::from(path)
+            .apply(restored.world_mut())
+            .unwrap();
         restored.update();
         let sections = restored
             .world_mut()
@@ -255,9 +246,9 @@ fn legacy_side_sheet_sections_load_through_store() {
     let mut app = load_app();
     app.register_type::<SideSheetSectionsExpanded>();
     app.update();
-    app.world_mut()
-        .commands()
-        .trigger_load(LoadWorld::default_from_file(path));
+    LoadWorldSnapshot::<With<Save>>::from(path)
+        .apply(app.world_mut())
+        .unwrap();
     app.update();
 
     let sections = app
@@ -297,10 +288,9 @@ fn window_geometry_round_trips_through_store() {
         .register_type::<Option<IVec2>>()
         .register_type::<Option<Vec2>>();
     app_load.update();
-    app_load
-        .world_mut()
-        .commands()
-        .trigger_load(LoadWorld::default_from_file(path));
+    LoadWorldSnapshot::<With<Save>>::from(path)
+        .apply(app_load.world_mut())
+        .unwrap();
     app_load.update();
 
     let geom = app_load
@@ -443,10 +433,9 @@ fn pane_id_and_position_round_trip_through_store() {
         .register_type::<SplitAxis>()
         .register_type::<Vec<PaneStep>>();
     app_load.update();
-    app_load
-        .world_mut()
-        .commands()
-        .trigger_load(LoadWorld::default_from_file(path));
+    LoadWorldSnapshot::<With<Save>>::from(path)
+        .apply(app_load.world_mut())
+        .unwrap();
     app_load.update();
 
     let pid = app_load
@@ -578,11 +567,9 @@ fn unavailable_persisted_icon_store_loads_after_migration() {
     let (normalized, _) = PageIcon::normalize_persisted(body).expect("unknown icon");
     let mut app = load_app();
     app.update();
-    app.world_mut()
-        .commands()
-        .trigger_load(LoadWorld::default_from_stream(Cursor::new(
-            normalized.into_bytes(),
-        )));
+    LoadWorldSnapshot::<With<Save>>::from((PathBuf::from("in-memory.ron"), normalized))
+        .apply(app.world_mut())
+        .unwrap();
     app.update();
 
     let metadata = app

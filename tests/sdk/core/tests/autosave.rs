@@ -6,11 +6,10 @@ use bevy_app::{App, AppExit};
 use bevy_ecs::prelude::*;
 use bevy_ecs::reflect::AppTypeRegistry;
 use bevy_reflect::Reflect;
-use moonshine_save::prelude::Save;
 use vmux_app::VmuxEcsPlugin;
 use vmux_app::ecs::time::{BackoffPolicy, Clock};
 use vmux_app::store::{
-    AutoSave, AutoSavePlugin, AutoSavePolicy, SchemaPlugin, State, StoreDomain, StorePath,
+    AutoSave, AutoSavePlugin, AutoSavePolicy, Save, SchemaPlugin, State, StoreDomain, StorePath,
     StoreWriteRequest, StoreWriteResult,
 };
 

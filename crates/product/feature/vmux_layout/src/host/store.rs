@@ -5,7 +5,6 @@ use bevy_ecs::system::Commands;
 use bevy_reflect::prelude::*;
 use bevy_transform::prelude::*;
 use bevy_window::PrimaryWindow;
-use moonshine_save::prelude::Save;
 use vmux_cef::prelude::HostWindow;
 pub use vmux_contract::layout::{LayoutRestoreCommitted, LayoutRestoreRequest};
 use vmux_contract::layout::{
@@ -17,7 +16,7 @@ use vmux_contract::workspace::{TabWorkspace, TabWorktree};
 use vmux_contract::{PageNavigation, PageOpenTask};
 use vmux_ecs::{CreatedAt, Order, PageMetadata, PageOpenId};
 use vmux_flex::prelude::*;
-use vmux_store::StoreValidatorPlugin;
+use vmux_store::{Save, StoreValidatorPlugin};
 
 use crate::event::PANE_GAP_PX;
 use crate::pane::{LeafPane, PaneSize, PaneSplit, PaneSplitNode};

@@ -23,7 +23,6 @@ host = [
     "dep:bevy_time",
     "dep:bevy_window",
     "dep:bevy_world_serialization",
-    "dep:moonshine-save",
     "dep:ron",
     "dep:serde_json",
     "dep:uuid",
@@ -53,7 +52,6 @@ bevy_time = { workspace = true, optional = true }
 bevy_window = { workspace = true, optional = true }
 bevy_world_serialization = { workspace = true, optional = true }
 dioxus = { workspace = true, optional = true }
-moonshine-save = { workspace = true, optional = true }
 rkyv = { workspace = true }
 ron = { workspace = true, optional = true }
 serde = { workspace = true }

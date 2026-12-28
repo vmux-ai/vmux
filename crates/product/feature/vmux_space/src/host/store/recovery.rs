@@ -1,12 +1,10 @@
 use std::collections::{HashMap, HashSet};
-use std::io::Cursor;
 use std::path::PathBuf;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::schedule::common_conditions::any_with_component;
 use bevy_ecs::system::Command;
-use moonshine_save::prelude::*;
 use vmux_api::PageIcon;
 use vmux_contract::layout::{LayoutRestoreCommitted, LayoutRestoreRequest};
 use vmux_contract::session::Session;
@@ -15,12 +13,12 @@ use vmux_contract::store::{
 };
 use vmux_ecs::{CreatedAt, EntityTarget, Loading, OperationBundle, PipelinePlugin, PresentSet};
 use vmux_profile::SessionEnvironment;
-use vmux_store::{AutoSave, State, StorePath};
+use vmux_store::{AutoSave, Save, State, StorePath};
 use vmux_ui::i18n::{TranslationValue, translate, translate_with};
 use vmux_window::dialog::{DialogLevel, MessageDialogSpec, NativeDialogPlugin};
 
 use super::LoadStoreSet;
-use super::hydration::DecodeSnapshot;
+use super::hydration::{DecodeSnapshot, WorkspaceLoaded};
 use super::schema::{STORE_SCHEMA_VERSION, WorkspaceStoreSource};
 use crate::platform::{BackupCopied, StoreText};
 
@@ -75,14 +73,14 @@ impl Command for Warning {
 struct RestorePending;
 
 fn prune_restored(
-    loaded: On<Loaded>,
+    loaded: On<WorkspaceLoaded>,
     sessions: Query<(), With<Session>>,
     candidates: Query<EntityRef, (With<CreatedAt>, With<ChildOf>)>,
     store: Single<&StorePath, With<AutoSave<WorkspaceStore>>>,
     mut commands: Commands,
 ) {
     let mut parents = HashMap::<Entity, Vec<Entity>>::new();
-    for entity in loaded.entities() {
+    for entity in loaded.entity_map.values().copied() {
         let Ok(candidate) = candidates.get(entity) else {
             continue;
         };
@@ -174,7 +172,7 @@ fn resolve_ready(
 }
 
 fn mark_restore_pending(
-    _trigger: On<Loaded>,
+    _trigger: On<WorkspaceLoaded>,
     If(store): If<Single<Entity, (With<AutoSave<WorkspaceStore>>, With<Loading>)>>,
     mut restore_requests: MessageWriter<LayoutRestoreRequest>,
     mut commands: Commands,
@@ -266,18 +264,15 @@ fn load_on_startup(
     restore.store_present = exists;
     if exists {
         tracing::info!("Loading space from {:?}", path);
-        let load = match StoreText::try_from(path.as_path())
+        let source = StoreText::try_from(path.as_path())
             .ok()
             .and_then(|body| PageIcon::normalize_persisted(&body.0))
-        {
-            Some((body, unknown)) => {
+            .map(|(body, unknown)| {
                 tracing::warn!(?unknown, "Replacing unavailable persisted page icons");
-                LoadWorld::default_from_stream(Cursor::new(body.into_bytes()))
-            }
-            None => LoadWorld::default_from_file(path.clone()),
-        };
+                body
+            });
         commands.queue(WorkspaceLoad {
-            load: Some(load),
+            source,
             store: *owner,
             path: path.clone(),
         });
@@ -288,7 +283,7 @@ fn load_on_startup(
 
 #[derive(Event)]
 pub(super) struct WorkspaceLoad {
-    pub(super) load: Option<LoadWorld>,
+    pub(super) source: Option<String>,
     pub(super) store: Entity,
     pub(super) path: PathBuf,
 }
@@ -307,9 +302,6 @@ fn begin_load(
     mut commands: Commands,
 ) {
     let request = request.event_mut();
-    let Some(load) = request.load.take() else {
-        return;
-    };
     let Ok(mut state) = stores.get_mut(request.store) else {
         return;
     };
@@ -318,7 +310,7 @@ fn begin_load(
     commands.queue(DecodeSnapshot {
         target: EntityTarget::new(request.store),
         path: request.path.clone(),
-        load,
+        source: request.source.take(),
     });
 }
 
@@ -341,7 +333,7 @@ mod tests {
         state.phase = vmux_store::Phase::Failed;
         state.error = Some("disk error".into());
 
-        app.world_mut().trigger(Loaded {
+        app.world_mut().trigger(WorkspaceLoaded {
             entity_map: Default::default(),
         });
         app.update();
@@ -358,7 +350,7 @@ mod tests {
         );
 
         app.world_mut().entity_mut(store).insert(Loading);
-        app.world_mut().trigger(Loaded {
+        app.world_mut().trigger(WorkspaceLoaded {
             entity_map: Default::default(),
         });
         app.update();

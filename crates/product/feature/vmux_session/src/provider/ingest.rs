@@ -5,10 +5,10 @@ use std::time::Instant;
 use bevy_app::{App, Plugin as BevyPlugin, Update};
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
-use moonshine_save::prelude::Save;
 use vmux_ecs::{
     ArchivedAt, CreatedAt, Cwd, Description, EntityTarget, OperationError, OperationState,
 };
+use vmux_store::Save;
 
 #[cfg(feature = "app")]
 use super::NativeContext;
