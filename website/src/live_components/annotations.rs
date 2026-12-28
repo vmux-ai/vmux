@@ -89,14 +89,12 @@ fn recount_open(state: &mut AnnotationUiState) {
 
 fn handle_annotation_preview_send(state: &mut AnnotationUiState, id: &str, bytes: &[u8]) {
     if id == AnnotationTrayToggleRequest::ID {
-        if let Ok(req) =
-            rkyv::from_bytes::<AnnotationTrayToggleRequest, rkyv::rancor::Error>(bytes)
+        if let Ok(req) = rkyv::from_bytes::<AnnotationTrayToggleRequest, rkyv::rancor::Error>(bytes)
         {
             state.tray_open = req.open.unwrap_or(!state.tray_open);
         }
     } else if id == AnnotationModeToggleRequest::ID {
-        if let Ok(req) =
-            rkyv::from_bytes::<AnnotationModeToggleRequest, rkyv::rancor::Error>(bytes)
+        if let Ok(req) = rkyv::from_bytes::<AnnotationModeToggleRequest, rkyv::rancor::Error>(bytes)
         {
             if let Some(tool) = req.tool {
                 state.tool = tool;
@@ -180,6 +178,7 @@ fn annotation_preview_host(state: Signal<AnnotationUiState>) -> HostBinding {
                 #[cfg(not(target_arch = "wasm32"))]
                 let _ = element;
             }
+            HostEffect::RunScript { .. } | HostEffect::ShowPopover { .. } => {}
             other => crate::web_host::apply_effect(other),
         })),
         watch_dismiss: Some(Box::new(crate::web_host::watch_dismiss)),
@@ -212,6 +211,7 @@ pub(super) fn AnnotationsPreview(active_step: usize) -> Element {
     rsx! {
         div {
             "data-vmux-annotations-preview": "true",
+            "data-vmux-inline-popover-preview": "true",
             "data-active-step": "{active_step}",
             class: "rounded-2xl border border-border bg-surface/60 px-6 py-8",
             div { class: "mx-auto flex min-h-[22rem] max-w-xl flex-col items-end",
@@ -250,6 +250,7 @@ mod tests {
         );
         let initial = dom.rebuild_to_vec();
         let html0 = dioxus_ssr::render(&dom);
+        assert!(html0.contains("data-vmux-inline-popover-preview=\"true\""));
         assert!(html0.contains("data-vmux-dropdown-popup"));
         assert!(html0.contains("Increase CTA contrast on Light theme"));
 
