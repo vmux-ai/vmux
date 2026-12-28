@@ -1,8 +1,11 @@
 use std::collections::BTreeMap;
-use std::io::{Read, Write};
+use std::fs;
+use std::io::{ErrorKind, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::Path;
 use std::process::{Child, ExitStatus};
+use std::str;
+use std::thread;
 use std::time::{Duration, Instant};
 
 use super::{CHROMIUM_MAJOR, Capture, Observation, browser, fixture};
@@ -66,24 +69,20 @@ pub(super) fn capture(
     let diagnostics_result =
         browser::persist_diagnostics(target, diagnostics, &stderr_path, vmux_home.as_deref());
     let mut errors = Vec::new();
-    let captures = match captures {
-        Ok(captures) => Some(captures),
-        Err(error) => {
-            errors.push(error);
-            None
-        }
-    };
     if let Err(error) = service_result {
         errors.push(format!("service cleanup failed: {error}"));
     }
     if let Err(error) = diagnostics_result {
         errors.push(format!("diagnostics store failed: {error}"));
     }
-    if !errors.is_empty() {
-        return Err(errors.join("\n"));
+    match captures {
+        Ok(captures) if errors.is_empty() => merge_captures(target, captures),
+        Ok(_) => Err(errors.join("\n")),
+        Err(error) => {
+            errors.insert(0, error);
+            Err(errors.join("\n"))
+        }
     }
-    let captures = captures.expect("captures exist when no errors were recorded");
-    merge_captures(target, captures)
 }
 
 fn collect_captures(
@@ -117,7 +116,7 @@ fn collect_captures(
                     break;
                 }
             },
-            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {}
+            Err(error) if error.kind() == ErrorKind::WouldBlock => {}
             Err(error) => {
                 failure = Some(error.to_string());
                 break;
@@ -135,7 +134,7 @@ fn collect_captures(
             ));
             break;
         }
-        std::thread::sleep(Duration::from_millis(20));
+        thread::sleep(Duration::from_millis(20));
     }
     let (status, stderr) = terminate_child(&mut child, stderr_path)?;
     if let Some(error) = failure {
@@ -155,7 +154,7 @@ fn terminate_child(child: &mut Child, stderr_path: &Path) -> Result<(ExitStatus,
         child.kill().map_err(|error| error.to_string())?;
     }
     let status = child.wait().map_err(|error| error.to_string())?;
-    let stderr = std::fs::read_to_string(stderr_path).unwrap_or_default();
+    let stderr = fs::read_to_string(stderr_path).unwrap_or_default();
     Ok((status, stderr))
 }
 
@@ -219,7 +218,7 @@ pub(super) fn capture_request_metadata(
     if header_end > MAX_CAPTURE_HEADER_BYTES {
         return Err("collector request headers exceed size limit".into());
     }
-    let headers = std::str::from_utf8(&request[..header_end]).map_err(|error| error.to_string())?;
+    let headers = str::from_utf8(&request[..header_end]).map_err(|error| error.to_string())?;
     let request_line = headers
         .lines()
         .next()

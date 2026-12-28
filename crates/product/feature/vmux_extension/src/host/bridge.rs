@@ -1,6 +1,8 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
+#[cfg(test)]
+use std::task::Waker;
 use std::time::Duration;
 
 use bevy_app::prelude::{App, Plugin, Startup};
@@ -58,7 +60,7 @@ impl From<ChannelSender<BridgeInbound>> for BridgeInboundQueue {
 
 impl BridgeInboundQueue {
     #[cfg(test)]
-    fn arm(&self, waker: std::task::Waker) {
+    fn arm(&self, waker: Waker) {
         self.sender.bind_waker(waker);
     }
 

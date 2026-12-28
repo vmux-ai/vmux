@@ -1,6 +1,10 @@
+use std::env;
 use std::ffi::OsString;
+use std::fs::{self, File};
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::thread;
 use std::time::{Duration, Instant};
 
 use vmux_extension::ChromeExtensionId;
@@ -37,7 +41,7 @@ struct ProcessConformanceEnv;
 impl From<ProcessConformanceEnv> for ConformanceProcessEnv {
     fn from(_: ProcessConformanceEnv) -> Self {
         let mut env = Self::default();
-        for (key, value) in std::env::vars_os() {
+        for (key, value) in env::vars_os() {
             if key == "VMUX_CONFORMANCE_BUILD_PROFILE" {
                 if let Ok(raw) = value.into_string() {
                     env.build_profile = Some(raw);
@@ -64,7 +68,7 @@ pub(super) fn build_browser_command(
     let mut command = Command::new(browser);
     let child_home = temp_root.join("home");
     let child_tmp = child_home.join("tmp");
-    std::fs::create_dir_all(&child_tmp).map_err(|error| error.to_string())?;
+    fs::create_dir_all(&child_tmp).map_err(|error| error.to_string())?;
     command
         .env_clear()
         .env("HOME", &child_home)
@@ -95,7 +99,7 @@ pub(super) fn build_browser_command(
             .env("VMUX_PROFILE", fixture::CONFORMANCE_PROFILE);
         vmux_home = Some(child_home);
     }
-    let stderr_file = std::fs::File::create(stderr_path).map_err(|error| error.to_string())?;
+    let stderr_file = File::create(stderr_path).map_err(|error| error.to_string())?;
     command
         .stdout(Stdio::null())
         .stderr(Stdio::from(stderr_file));
@@ -110,7 +114,7 @@ pub(super) fn persist_diagnostics(
 ) -> Result<(), String> {
     let destination = root.join("diagnostics").join(target);
     if destination.exists() {
-        std::fs::remove_dir_all(&destination).map_err(|error| error.to_string())?;
+        fs::remove_dir_all(&destination).map_err(|error| error.to_string())?;
     }
     SecurePath::ensure_private_dir(&destination).map_err(|error| error.to_string())?;
     copy_diagnostic_file(stderr_path, &destination.join("stderr.log"))?;
@@ -168,15 +172,15 @@ pub(super) fn terminate_vmux_service(home: &Path) -> Result<(), String> {
     ));
     let started = Instant::now();
     let pid = loop {
-        match std::fs::read_to_string(&pid_path) {
+        match fs::read_to_string(&pid_path) {
             Ok(pid) => break pid,
             Err(error)
-                if error.kind() == std::io::ErrorKind::NotFound
+                if error.kind() == ErrorKind::NotFound
                     && started.elapsed() < Duration::from_secs(5) =>
             {
-                std::thread::sleep(Duration::from_millis(20));
+                thread::sleep(Duration::from_millis(20));
             }
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            Err(error) if error.kind() == ErrorKind::NotFound => return Ok(()),
             Err(error) => return Err(error.to_string()),
         }
     };
@@ -190,13 +194,13 @@ pub(super) fn terminate_vmux_service(home: &Path) -> Result<(), String> {
     let _ = ProcessTerminated::try_from(pid)?;
     let started = Instant::now();
     while ProcessExists::from(pid).0 && started.elapsed() < Duration::from_secs(2) {
-        std::thread::sleep(Duration::from_millis(20));
+        thread::sleep(Duration::from_millis(20));
     }
     if ProcessExists::from(pid).0 {
         let _ = ProcessKilled::try_from(pid)?;
         let started = Instant::now();
         while ProcessExists::from(pid).0 && started.elapsed() < Duration::from_secs(1) {
-            std::thread::sleep(Duration::from_millis(20));
+            thread::sleep(Duration::from_millis(20));
         }
     }
     if ProcessExists::from(pid).0 {
@@ -206,20 +210,20 @@ pub(super) fn terminate_vmux_service(home: &Path) -> Result<(), String> {
 }
 
 fn copy_diagnostic_directory(source: &Path, destination: &Path) -> Result<(), String> {
-    let entries = match std::fs::read_dir(source) {
+    let entries = match fs::read_dir(source) {
         Ok(entries) => entries,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(()),
         Err(error) => return Err(error.to_string()),
     };
     for entry in entries {
         let entry = match entry {
             Ok(entry) => entry,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(error) if error.kind() == ErrorKind::NotFound => continue,
             Err(error) => return Err(error.to_string()),
         };
         let file_type = match entry.file_type() {
             Ok(file_type) => file_type,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(error) if error.kind() == ErrorKind::NotFound => continue,
             Err(error) => return Err(error.to_string()),
         };
         if file_type.is_file() {
@@ -233,9 +237,9 @@ fn copy_diagnostic_file(source: &Path, destination: &Path) -> Result<(), String>
     if let Some(parent) = destination.parent() {
         SecurePath::ensure_private_dir(parent).map_err(|error| error.to_string())?;
     }
-    match std::fs::copy(source, destination) {
+    match fs::copy(source, destination) {
         Ok(_) => SecurePath::restrict_file(destination).map_err(|error| error.to_string()),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(()),
         Err(error) => Err(error.to_string()),
     }
 }

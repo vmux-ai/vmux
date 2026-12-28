@@ -2,6 +2,7 @@ use std::path::PathBuf;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
+use vmux_contract::address::AddressScope;
 use vmux_ecs::{PageMetadata, Revision, UiEvent, UiPageReady};
 use vmux_vm::Settings;
 
@@ -38,15 +39,12 @@ fn page_ready(
         && !vmux_api::RoutePattern::new(crate::Docker::url(), false).matches(&page.url)
         && !vmux_api::RoutePattern::new(crate::Containers::url(), true).matches(&page.url)
     {
-        commands
-            .entity(entity)
-            .remove::<(PageView, vmux_contract::address::AddressScope)>();
+        commands.entity(entity).remove::<(PageView, AddressScope)>();
         return;
     }
-    commands.entity(entity).insert((
-        PageView,
-        vmux_contract::address::AddressScope::from(ContainerPlugin::url()),
-    ));
+    commands
+        .entity(entity)
+        .insert((PageView, AddressScope::from(ContainerPlugin::url())));
     if revision.is_none() {
         commands
             .entity(entity)

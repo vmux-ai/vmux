@@ -1,5 +1,8 @@
 use std::collections::BTreeMap;
+use std::env;
+use std::fs;
 use std::path::{Path, PathBuf};
+use std::process;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -46,7 +49,7 @@ enum ConformanceCommand {
 
 impl ConformanceCommand {
     fn run(extensions_root: &vmux_extension::Root) -> Result<(), String> {
-        match Self::parse_command(std::env::args().skip(1).collect())? {
+        match Self::parse_command(env::args().skip(1).collect())? {
             ConformanceCommand::Capture {
                 target,
                 browser,
@@ -55,9 +58,9 @@ impl ConformanceCommand {
                 let diagnostics = output.parent().unwrap_or_else(|| Path::new("."));
                 let capture = capture::capture(&target, &browser, diagnostics, extensions_root)?;
                 if let Some(parent) = output.parent() {
-                    std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+                    fs::create_dir_all(parent).map_err(|error| error.to_string())?;
                 }
-                std::fs::write(
+                fs::write(
                     output,
                     serde_json::to_string_pretty(&capture).map_err(|error| error.to_string())?,
                 )
@@ -68,10 +71,10 @@ impl ConformanceCommand {
                 candidate,
             } => {
                 let baseline = Capture::from_json(
-                    &std::fs::read_to_string(baseline).map_err(|error| error.to_string())?,
+                    &fs::read_to_string(baseline).map_err(|error| error.to_string())?,
                 )?;
                 let candidate = Capture::from_json(
-                    &std::fs::read_to_string(candidate).map_err(|error| error.to_string())?,
+                    &fs::read_to_string(candidate).map_err(|error| error.to_string())?,
                 )?;
                 compare::compare_shared(&baseline, &candidate)
             }
@@ -133,7 +136,7 @@ fn main() {
     let extensions_root = vmux_extension::Root(PathBuf::from(".vmux/extensions"));
     if let Err(error) = ConformanceCommand::run(&extensions_root) {
         eprintln!("{error}");
-        std::process::exit(1);
+        process::exit(1);
     }
 }
 

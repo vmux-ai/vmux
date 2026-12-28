@@ -1,3 +1,4 @@
+use std::mem;
 use std::process::Command;
 use std::time::{Duration, Instant};
 
@@ -199,20 +200,20 @@ impl From<(&str, usize)> for CsvRows {
             }
             match ch {
                 '"' if field.is_empty() => in_quotes = true,
-                ',' => row.push(std::mem::take(&mut field)),
+                ',' => row.push(mem::take(&mut field)),
                 '\r' => {
                     if chars.peek() == Some(&'\n') {
                         chars.next();
                     }
-                    row.push(std::mem::take(&mut field));
-                    rows.push(std::mem::take(&mut row));
+                    row.push(mem::take(&mut field));
+                    rows.push(mem::take(&mut row));
                     if rows.len() >= limit {
                         return Self(rows);
                     }
                 }
                 '\n' => {
-                    row.push(std::mem::take(&mut field));
-                    rows.push(std::mem::take(&mut row));
+                    row.push(mem::take(&mut field));
+                    rows.push(mem::take(&mut row));
                     if rows.len() >= limit {
                         return Self(rows);
                     }

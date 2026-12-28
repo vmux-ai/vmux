@@ -1,9 +1,10 @@
+use std::env;
 use std::io;
 use std::path::PathBuf;
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
-use vmux_ecs::cli::{CliInvocation, CliOutcome};
+use vmux_ecs::cli::{CliArgValue, CliInvocation, CliOutcome};
 use vmux_feature::manifest::FeaturePlugin;
 use vmux_vm::Settings;
 
@@ -36,7 +37,7 @@ fn request(
         ) {
             continue;
         }
-        let value = |id: &str| vmux_ecs::cli::CliArgValue::from((invocation, id)).0;
+        let value = |id: &str| CliArgValue::from((invocation, id)).0;
         let directory = value("data").map_or_else(
             || {
                 vmux_profile::Paths::current()
@@ -51,7 +52,7 @@ fn request(
             let mut settings = if saved.exists() || legacy.exists() {
                 Settings::load(&saved)?
             } else {
-                Settings::new(directory, std::env::current_dir()?)
+                Settings::new(directory, env::current_dir()?)
             };
             if let Some(shared) = value("shared") {
                 settings.shared_directory = PathBuf::from(shared);

@@ -3,6 +3,7 @@ use std::time::Instant;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_ecs::{JobWake, SequenceCounter};
+use vmux_feature::manifest::FeatureManifest;
 #[cfg(test)]
 use vmux_feature::manifest::FeaturePlugin;
 
@@ -127,20 +128,28 @@ pub(super) struct ResendPendingEvents {
 }
 
 fn spawn(
-    manifests: Query<&vmux_feature::manifest::FeatureManifest>,
+    manifests: Query<&FeatureManifest>,
     env_config: Res<super::ExtensionEnvConfig>,
     mut commands: Commands,
 ) {
     let mut matrix = None;
     for manifest in &manifests {
-        let candidate = CapabilityMatrix::from_manifest(manifest)
-            .expect("browser feature manifest contains a valid extension policy");
+        let candidate = match CapabilityMatrix::from_manifest(manifest) {
+            Ok(candidate) => candidate,
+            Err(error) => {
+                bevy_log::error!("invalid extension policy in feature manifest: {error}");
+                return;
+            }
+        };
         if candidate.is_some() {
             matrix = candidate;
             break;
         }
     }
-    let matrix = matrix.expect("browser feature manifest has an extension policy");
+    let Some(matrix) = matrix else {
+        bevy_log::error!("browser feature manifest is missing an extension policy");
+        return;
+    };
     let mut entity = commands.spawn((
         Name::new("Extension broker"),
         SequenceCounter::<BridgeEvent>::starting_at(1),

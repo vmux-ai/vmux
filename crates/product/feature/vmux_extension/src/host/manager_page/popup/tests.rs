@@ -9,9 +9,10 @@ use vmux_ecs::UiEvent;
 use vmux_ecs::time::TimePlugin;
 
 use crate::host::bridge::BridgeAuthorization;
-use crate::host::method::{ExtensionCall, ExtensionResponse};
+use crate::host::method::{ExtensionCall, ExtensionMethodRuntimePlugin, ExtensionResponse};
 use crate::host::model::{
-    ExtensionModelEvent, ExtensionTabSnapshot, ExtensionWindowSnapshot, VirtualWindowModelEvent,
+    ExtensionModelEvent, ExtensionTabId, ExtensionTabSnapshot, ExtensionWindowSnapshot,
+    VirtualWindowModelEvent,
 };
 use crate::host::windows::ExtensionWindowsPlugin;
 use crate::protocol::{ApiRequest, ExtensionCallerContext};
@@ -60,7 +61,7 @@ impl Fixture {
         .add_observer(observe_hide)
         .add_observer(observe_script)
         .add_plugins((
-            crate::host::method::ExtensionMethodRuntimePlugin,
+            ExtensionMethodRuntimePlugin,
             ExtensionWindowsPlugin,
             PopupPlugin,
         ));
@@ -500,7 +501,7 @@ fn removing_native_popup_preserves_matching_stack_and_closes_only_its_extra_tab(
         .app
         .world_mut()
         .entity_mut(fixture.stack)
-        .insert(crate::host::model::ExtensionTabId(7));
+        .insert(ExtensionTabId(7));
     let extra_url = "https://example.com/confirmation";
     let extra = fixture
         .app
@@ -511,7 +512,7 @@ fn removing_native_popup_preserves_matching_stack_and_closes_only_its_extra_tab(
                 url: extra_url.into(),
                 ..Default::default()
             },
-            crate::host::model::ExtensionTabId(8),
+            ExtensionTabId(8),
         ))
         .id();
     {

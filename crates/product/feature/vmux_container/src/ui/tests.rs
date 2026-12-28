@@ -1,12 +1,16 @@
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::future::Future;
+use std::pin::pin;
 use std::rc::Rc;
 use std::task::{Context, Waker};
 
 use dioxus::core::{AttributeValue, ElementId, Mutation, VirtualDom};
-use dioxus::html::{EventData, SerializedHtmlEventConverter, SerializedMouseData};
+use dioxus::html::{
+    EventData, SerializedHtmlEventConverter, SerializedMouseData, set_event_converter,
+};
 use dioxus::prelude::Event;
+use rkyv::rancor;
 use vmux_api::address::{
     AddressIntent, PageAddress, PageAddressPublish, PageAddressUiState, PageAddressUiStatePatch,
 };
@@ -46,22 +50,21 @@ impl Host {
                     send_host
                         .opens
                         .borrow_mut()
-                        .push(rkyv::from_bytes::<OpenRequest, rkyv::rancor::Error>(bytes).unwrap());
+                        .push(rkyv::from_bytes::<OpenRequest, rancor::Error>(bytes).unwrap());
                 } else if id == PageAddressPublish::id() {
                     let request =
-                        rkyv::from_bytes::<PageAddressPublish, rkyv::rancor::Error>(bytes).unwrap();
+                        rkyv::from_bytes::<PageAddressPublish, rancor::Error>(bytes).unwrap();
                     send_host.addresses.borrow_mut().push(request.address);
                 } else if id == ContainerStartRequest::id() {
-                    let _ = rkyv::from_bytes::<ContainerStartRequest, rkyv::rancor::Error>(bytes)
-                        .unwrap();
+                    let _ =
+                        rkyv::from_bytes::<ContainerStartRequest, rancor::Error>(bytes).unwrap();
                     send_host.starts.set(send_host.starts.get() + 1);
                 } else if id == ContainerStopRequest::id() {
-                    let _ = rkyv::from_bytes::<ContainerStopRequest, rkyv::rancor::Error>(bytes)
-                        .unwrap();
+                    let _ = rkyv::from_bytes::<ContainerStopRequest, rancor::Error>(bytes).unwrap();
                     send_host.stops.set(send_host.stops.get() + 1);
                 } else if id == ContainerChangeStartRequest::id() {
                     let request =
-                        rkyv::from_bytes::<ContainerChangeStartRequest, rkyv::rancor::Error>(bytes)
+                        rkyv::from_bytes::<ContainerChangeStartRequest, rancor::Error>(bytes)
                             .unwrap();
                     send_host
                         .commands
@@ -69,36 +72,31 @@ impl Host {
                         .push((request.ids, ContainerChangeOperation::Start));
                 } else if id == ContainerChangeStopRequest::id() {
                     let request =
-                        rkyv::from_bytes::<ContainerChangeStopRequest, rkyv::rancor::Error>(bytes)
+                        rkyv::from_bytes::<ContainerChangeStopRequest, rancor::Error>(bytes)
                             .unwrap();
                     send_host
                         .commands
                         .borrow_mut()
                         .push((request.ids, ContainerChangeOperation::Stop));
                 } else if id == ContainerChangeRestartRequest::id() {
-                    let request = rkyv::from_bytes::<
-                        ContainerChangeRestartRequest,
-                        rkyv::rancor::Error,
-                    >(bytes)
-                    .unwrap();
+                    let request =
+                        rkyv::from_bytes::<ContainerChangeRestartRequest, rancor::Error>(bytes)
+                            .unwrap();
                     send_host
                         .commands
                         .borrow_mut()
                         .push((request.ids, ContainerChangeOperation::Restart));
                 } else if id == ContainerChangeRemoveRequest::id() {
-                    let request = rkyv::from_bytes::<
-                        ContainerChangeRemoveRequest,
-                        rkyv::rancor::Error,
-                    >(bytes)
-                    .unwrap();
+                    let request =
+                        rkyv::from_bytes::<ContainerChangeRemoveRequest, rancor::Error>(bytes)
+                            .unwrap();
                     send_host
                         .commands
                         .borrow_mut()
                         .push((request.ids, ContainerChangeOperation::Remove));
                 } else if id == ContainerInspectRequest::id() {
                     send_host.inspections.borrow_mut().push(
-                        rkyv::from_bytes::<ContainerInspectRequest, rkyv::rancor::Error>(bytes)
-                            .unwrap(),
+                        rkyv::from_bytes::<ContainerInspectRequest, rancor::Error>(bytes).unwrap(),
                     );
                 }
                 Ok(())
@@ -162,7 +160,7 @@ struct Preview {
 
 impl Preview {
     fn new() -> Self {
-        dioxus::html::set_event_converter(Box::new(SerializedHtmlEventConverter));
+        set_event_converter(Box::new(SerializedHtmlEventConverter));
         let host = Rc::new(Host::default());
         let mut dom = VirtualDom::new(Page);
         dom.provide_root_context(host.binding());
@@ -181,7 +179,7 @@ impl Preview {
 
     fn publish(&mut self, state: ContainerUiState) -> String {
         let frame = UiStateFrame::<ContainerUiState, ContainerUiState>::Snapshot(state);
-        let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&frame).unwrap();
+        let bytes = rkyv::to_bytes::<rancor::Error>(&frame).unwrap();
         let mut found = false;
         for (id, listener) in self.host.listeners.borrow_mut().iter_mut() {
             if id == ContainerUiState::id() {
@@ -203,7 +201,7 @@ impl Preview {
                 ..Default::default()
             },
         );
-        let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&frame).unwrap();
+        let bytes = rkyv::to_bytes::<rancor::Error>(&frame).unwrap();
         let mut found = false;
         for (id, listener) in self.host.listeners.borrow_mut().iter_mut() {
             if id == PageAddressUiState::id() {
@@ -243,7 +241,7 @@ impl Preview {
     fn render(&mut self) -> String {
         for _ in 0..8 {
             let mut context = Context::from_waker(Waker::noop());
-            let _ = std::pin::pin!(self.dom.wait_for_work()).poll(&mut context);
+            let _ = pin!(self.dom.wait_for_work()).poll(&mut context);
             let edits = self.dom.render_immediate_to_vec();
             self.apply(edits.edits);
         }

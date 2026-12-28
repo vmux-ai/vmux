@@ -132,6 +132,8 @@ impl PageLoader<'_> {
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+
     use super::*;
     use serde_json::json;
 
@@ -143,12 +145,12 @@ mod tests {
                 "version": "1.0",
                 "background": background,
             });
-            std::fs::write(dir.join("manifest.json"), manifest.to_string()).unwrap();
-            std::fs::write(dir.join("vmux_runtime.js"), "runtime").unwrap();
+            fs::write(dir.join("manifest.json"), manifest.to_string()).unwrap();
+            fs::write(dir.join("vmux_runtime.js"), "runtime").unwrap();
         }
 
         fn worker(dir: &Path) -> String {
-            let raw = std::fs::read_to_string(dir.join("manifest.json")).unwrap();
+            let raw = fs::read_to_string(dir.join("manifest.json")).unwrap();
             let manifest: Value = serde_json::from_str(&raw).unwrap();
             manifest["background"]["service_worker"]
                 .as_str()
@@ -166,12 +168,12 @@ mod tests {
 
         assert_eq!(ExtensionShim::worker(dir.path()), loader_file);
         assert_eq!(loader_file, ExtensionShim::WORKER_LOADER_FILE);
-        let loader = std::fs::read_to_string(dir.path().join(loader_file)).unwrap();
+        let loader = fs::read_to_string(dir.path().join(loader_file)).unwrap();
         assert!(loader.contains("importScripts(\"vmux_runtime.js\")"));
         assert!(loader.contains("importScripts(\"vmux_patch.js\")"));
         assert!(loader.contains("importScripts(\"background.js\")"));
         assert!(dir.path().join(ExtensionShim::PATCH_FILE).exists());
-        let patch = std::fs::read_to_string(dir.path().join(ExtensionShim::PATCH_FILE)).unwrap();
+        let patch = fs::read_to_string(dir.path().join(ExtensionShim::PATCH_FILE)).unwrap();
         assert!(patch.contains("message.channel === BRIDGE_CHANNEL"));
         assert!(patch.contains("capture(message, sender)"));
         for method in [
@@ -239,7 +241,7 @@ mod tests {
 
         let loader_file = WorkerLoader(dir.path()).install("vmux_runtime.js").unwrap();
 
-        let loader = std::fs::read_to_string(dir.path().join(loader_file)).unwrap();
+        let loader = fs::read_to_string(dir.path().join(loader_file)).unwrap();
         let runtime = loader.find("import \"./vmux_runtime.js\"").unwrap();
         let patch = loader.find("import \"./vmux_patch.js\"").unwrap();
         let original = loader.find("import \"./sw/main.js\"").unwrap();
@@ -269,7 +271,7 @@ mod tests {
         PageLoader(dir.path()).install("popup/index.html").unwrap();
         PageLoader(dir.path()).install("popup/index.html").unwrap();
 
-        let html = std::fs::read_to_string(path).unwrap();
+        let html = fs::read_to_string(path).unwrap();
         assert!(html.find(ExtensionShim::PAGE_LOADER).unwrap() < html.find("main.js").unwrap());
         assert!(html.find("vmux_runtime.js").unwrap() < html.find("vmux_patch.js").unwrap());
         assert_eq!(html.matches(ExtensionShim::PAGE_LOADER).count(), 1);
@@ -290,7 +292,7 @@ mod tests {
             json!({ "service_worker": "/background.js", "type": "module" }),
         );
         let loader_file = WorkerLoader(dir.path()).install("vmux_runtime.js").unwrap();
-        let loader = std::fs::read_to_string(dir.join(loader_file)).unwrap();
+        let loader = fs::read_to_string(dir.join(loader_file)).unwrap();
         assert!(loader.contains("import \"./background.js\";"));
         assert!(!loader.contains(".//background.js"));
 
@@ -302,7 +304,7 @@ mod tests {
         let loader_file = WorkerLoader(quoted_dir.path())
             .install("vmux_runtime.js")
             .unwrap();
-        let loader = std::fs::read_to_string(quoted_dir.join(loader_file)).unwrap();
+        let loader = fs::read_to_string(quoted_dir.join(loader_file)).unwrap();
         assert!(loader.contains("import \"./sw/my \\\"worker\\\".js\";"));
 
         let classic_dir = vmux_test::TestTempDir::new("vmux-ext-shim-classic-quoted").unwrap();
@@ -313,7 +315,7 @@ mod tests {
         let loader_file = WorkerLoader(classic_dir.path())
             .install("vmux_runtime.js")
             .unwrap();
-        let loader = std::fs::read_to_string(classic_dir.join(loader_file)).unwrap();
+        let loader = fs::read_to_string(classic_dir.join(loader_file)).unwrap();
         assert!(loader.contains("importScripts(\"sw/my \\\"worker\\\".js\");"));
     }
 

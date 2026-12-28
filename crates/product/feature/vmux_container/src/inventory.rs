@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::ffi::OsStr;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -37,7 +38,7 @@ impl From<InventoryCachePath<'_>> for PathBuf {
             .iter()
             .find(|entry| entry.id == "container_inventory")
             .and_then(|entry| Path::new(entry.relative_path).file_name())
-            .expect("container_inventory is registered in vmux_profile::storage");
+            .unwrap_or_else(|| OsStr::new("inventory.json"));
         settings.directory.join(file_name)
     }
 }
@@ -88,13 +89,28 @@ impl Plugin for InventoryPlugin {
                 .chain()
                 .in_set(ContainerSet::Inventory),
         )
-        .add_systems(
+        .configure_sets(
             Update,
-            (apply_cached, observe_cache_save, begin, poll, ApplyDeferred)
+            (
+                InventorySyncSet::Restore,
+                InventorySyncSet::Begin,
+                InventorySyncSet::Poll,
+            )
                 .chain()
                 .after(DocumentStoreSet::Collect)
                 .before(DocumentStoreSet::Sync)
                 .in_set(InventorySet::Sync),
+        )
+        .add_systems(
+            Update,
+            (apply_cached, observe_cache_save)
+                .chain()
+                .in_set(InventorySyncSet::Restore),
+        )
+        .add_systems(Update, begin.in_set(InventorySyncSet::Begin))
+        .add_systems(
+            Update,
+            (poll, ApplyDeferred).chain().in_set(InventorySyncSet::Poll),
         );
     }
 }
@@ -103,6 +119,13 @@ impl Plugin for InventoryPlugin {
 enum InventorySet {
     Sync,
     Logs,
+}
+
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum InventorySyncSet {
+    Restore,
+    Begin,
+    Poll,
 }
 
 #[derive(Component, Default)]

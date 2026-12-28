@@ -1,4 +1,5 @@
 use std::path::{Path, PathBuf};
+use std::thread;
 
 use vmux_path::{
     AtomicFile, BoundedFile, DirectoryTreeCreated, DirectoryTreeRemoved, EntryRenamed, FileRemoved,
@@ -72,7 +73,7 @@ impl ServiceWorkerCache {
         ));
         EntryRenamed::try_from((service_workers.as_path(), stale.as_path()))
             .map_err(|error| error.to_string())?;
-        let _ = std::thread::Builder::new()
+        let _ = thread::Builder::new()
             .name("extension-cache-cleanup".into())
             .spawn(move || {
                 let _ = DirectoryTreeRemoved::try_from(stale.as_path());
@@ -83,6 +84,8 @@ impl ServiceWorkerCache {
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+
     use vmux_test::TestTempDir;
 
     use super::*;
@@ -95,8 +98,8 @@ mod tests {
         fn with_cached_script() -> Self {
             let dir = TestTempDir::new("vmux-ext-sw-cache").unwrap();
             let profile = Self { dir };
-            std::fs::create_dir_all(profile.script_cache().parent().unwrap()).unwrap();
-            std::fs::write(profile.script_cache(), "cached background.js").unwrap();
+            fs::create_dir_all(profile.script_cache().parent().unwrap()).unwrap();
+            fs::write(profile.script_cache(), "cached background.js").unwrap();
             profile
         }
 
@@ -128,7 +131,7 @@ mod tests {
     #[test]
     fn a_profile_that_predates_the_fingerprint_loses_its_cached_scripts() {
         let profile = Profile::with_cached_script();
-        std::fs::write(profile.legacy_marker(), "nngceckbapebfimnlniiiahkandclblb").unwrap();
+        fs::write(profile.legacy_marker(), "nngceckbapebfimnlniiiahkandclblb").unwrap();
 
         profile
             .reconcile(&[PreparedRuntime::fixture(
@@ -148,8 +151,8 @@ mod tests {
         cache
             .reconcile(&[PreparedRuntime::fixture("bitwarden", "runtime-2026.7.0")])
             .unwrap();
-        std::fs::create_dir_all(profile.script_cache().parent().unwrap()).unwrap();
-        std::fs::write(profile.script_cache(), "cached background.js").unwrap();
+        fs::create_dir_all(profile.script_cache().parent().unwrap()).unwrap();
+        fs::write(profile.script_cache(), "cached background.js").unwrap();
 
         cache
             .reconcile(&[PreparedRuntime::fixture("bitwarden", "runtime-2026.5.1")])
@@ -167,8 +170,8 @@ mod tests {
             PreparedRuntime::fixture("vimium", "other-hash"),
         ];
         cache.reconcile(&prepared).unwrap();
-        std::fs::create_dir_all(profile.script_cache().parent().unwrap()).unwrap();
-        std::fs::write(profile.script_cache(), "cached background.js").unwrap();
+        fs::create_dir_all(profile.script_cache().parent().unwrap()).unwrap();
+        fs::write(profile.script_cache(), "cached background.js").unwrap();
 
         cache.reconcile(&prepared).unwrap();
 
@@ -185,8 +188,8 @@ mod tests {
                 PreparedRuntime::fixture("vimium", "other-hash"),
             ])
             .unwrap();
-        std::fs::create_dir_all(profile.script_cache().parent().unwrap()).unwrap();
-        std::fs::write(profile.script_cache(), "cached background.js").unwrap();
+        fs::create_dir_all(profile.script_cache().parent().unwrap()).unwrap();
+        fs::write(profile.script_cache(), "cached background.js").unwrap();
 
         cache
             .reconcile(&[

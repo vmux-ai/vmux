@@ -1,4 +1,5 @@
 use bevy_ecs::prelude::*;
+use serde_json::{Map, Value};
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -38,19 +39,26 @@ impl ExtensionWindowSnapshot {
         populate: bool,
         request: &crate::protocol::ApiRequest,
         authorization: &super::bridge::BridgeAuthorization,
-    ) -> serde_json::Value {
-        let mut value = serde_json::to_value(self).expect("extension window serializes");
+    ) -> Value {
+        let mut object = Map::new();
+        object.insert("id".into(), self.id.into());
+        object.insert("focused".into(), self.focused.into());
+        object.insert("left".into(), self.left.into());
+        object.insert("top".into(), self.top.into());
+        object.insert("width".into(), self.width.into());
+        object.insert("height".into(), self.height.into());
+        object.insert("incognito".into(), self.incognito.into());
+        object.insert("type".into(), self.window_type.clone().into());
+        object.insert("state".into(), self.state.clone().into());
+        object.insert("alwaysOnTop".into(), self.always_on_top.into());
         if populate {
             let mut entries = Vec::with_capacity(tabs.len());
             for (index, tab) in tabs.into_iter().enumerate() {
                 entries.push(tab.disclosed_value(self.id, index as u32, request, authorization));
             }
-            value
-                .as_object_mut()
-                .expect("window object")
-                .insert("tabs".into(), serde_json::Value::Array(entries));
+            object.insert("tabs".into(), Value::Array(entries));
         }
-        value
+        Value::Object(object)
     }
 
     pub(crate) fn events_since(&self, after: &Self, none_id: i32) -> Vec<ExtensionModelEvent> {
@@ -103,22 +111,26 @@ impl ExtensionTabSnapshot {
     }
 
     pub(crate) fn disclosed_value(
-        mut self,
+        self,
         window_id: i32,
         index: u32,
         request: &crate::protocol::ApiRequest,
         authorization: &super::bridge::BridgeAuthorization,
-    ) -> serde_json::Value {
-        self.window_id = window_id;
-        self.index = index;
+    ) -> Value {
         let disclose = self.can_disclose_url(request, authorization);
-        let mut value = serde_json::to_value(self).expect("extension tab serializes");
-        if !disclose {
-            let object = value.as_object_mut().expect("tab object");
-            object.remove("url");
-            object.remove("title");
+        let mut object = Map::new();
+        object.insert("id".into(), self.id.into());
+        object.insert("windowId".into(), window_id.into());
+        object.insert("index".into(), index.into());
+        object.insert("active".into(), self.active.into());
+        object.insert("highlighted".into(), self.highlighted.into());
+        object.insert("pinned".into(), self.pinned.into());
+        if disclose {
+            object.insert("url".into(), self.url.into());
+            object.insert("title".into(), self.title.into());
         }
-        value
+        object.insert("status".into(), self.status.into());
+        Value::Object(object)
     }
 }
 
@@ -184,6 +196,7 @@ pub enum ExtensionModelEvent {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::host::project::ExtensionProjectPlugin;
     use bevy_app::prelude::*;
     use bevy_ecs::message::Messages;
     use bevy_math::prelude::IVec2;
@@ -232,7 +245,7 @@ mod tests {
     #[test]
     fn projects_ordered_visible_pages_with_stable_ids_and_removals() {
         let mut app = App::new();
-        app.add_plugins(crate::host::project::ExtensionProjectPlugin);
+        app.add_plugins(ExtensionProjectPlugin);
         app.world_mut().spawn((
             Window {
                 resolution: (1200, 800).into(),

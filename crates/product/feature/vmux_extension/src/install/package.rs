@@ -2,8 +2,13 @@ use std::collections::BTreeMap;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+#[cfg(test)]
+use std::thread;
+#[cfg(test)]
+use std::time::{Duration, Instant};
 
 use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
 use bevy_ecs::prelude::*;
 use bevy_log::prelude::*;
 use bevy_tasks::{IoTaskPool, TaskPool};
@@ -23,13 +28,13 @@ pub(super) struct StagingDirectory(pub(super) PathBuf);
 #[cfg(test)]
 impl StagingDirectory {
     pub(super) fn await_removal(path: &Path) {
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        let deadline = Instant::now() + Duration::from_secs(5);
         while path.exists() {
             assert!(
-                std::time::Instant::now() < deadline,
+                Instant::now() < deadline,
                 "staging cleanup did not complete"
             );
-            std::thread::sleep(std::time::Duration::from_millis(10));
+            thread::sleep(Duration::from_millis(10));
         }
     }
 }
@@ -126,7 +131,7 @@ impl PackageInstaller {
     pub(super) fn unpack(self, bytes: Vec<u8>) -> Result<InstallOutput, String> {
         let archive = CrxArchive::new(bytes);
         let public_key = archive.verify_for(&self.id)?;
-        let public_key_b64 = Some(base64::engine::general_purpose::STANDARD.encode(public_key));
+        let public_key_b64 = Some(STANDARD.encode(public_key));
         let unpack_dir = self.staging.0.join("unpacked");
         archive.unpack(&unpack_dir)?;
         let manifest_json =
@@ -180,7 +185,7 @@ impl PackageInstaller {
         } else {
             "image/png"
         };
-        let encoded = base64::engine::general_purpose::STANDARD.encode(bytes);
+        let encoded = STANDARD.encode(bytes);
         Some(format!("data:{mime};base64,{encoded}"))
     }
 }
