@@ -1,30 +1,8 @@
-use bevy_app::{App, Plugin};
 use bevy_ecs::prelude::{Component, Entity};
 use bevy_math::Vec2;
 use bevy_reflect::std_traits::ReflectDefault;
 use bevy_reflect::{Reflect, ReflectDeserialize, ReflectSerialize};
 use serde::{Deserialize, Serialize};
-
-pub(crate) struct WebviewCoreComponentsPlugin;
-
-impl Plugin for WebviewCoreComponentsPlugin {
-    fn build(&self, app: &mut App) {
-        app.register_type::<WebviewSize>()
-            .register_type::<WebviewSource>()
-            .register_type::<WebviewWindowed>()
-            .register_type::<WebviewNativeLiquidGlass>()
-            .register_type::<WebviewOpaqueWindowedBackground>()
-            .register_type::<WebviewWindowedNativeFocus>()
-            .register_type::<WebviewMaxFrameRate>()
-            .register_type::<WebviewNativeOverlay>()
-            .register_type::<HistorySwipeVisualOffset>()
-            .register_type::<HostWindow>()
-            .register_type::<ZoomLevel>()
-            .register_type::<AudioMuted>()
-            .register_type::<PreloadScripts>();
-        app.world_mut().spawn(CefSuppressPointerInput::default());
-    }
-}
 
 #[derive(Component, Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct CefSuppressPointerInput(pub bool);

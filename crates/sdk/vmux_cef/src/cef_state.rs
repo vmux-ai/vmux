@@ -1,6 +1,5 @@
 use std::ops::Deref;
 
-use bevy_app::{App, Plugin};
 use bevy_ecs::prelude::Resource;
 use vmux_channel::{ChannelReceiver, ChannelSender};
 
@@ -78,25 +77,3 @@ impl Deref for MediaPermissionSender {
 
 #[derive(Resource, Debug)]
 pub struct MediaPermissionReceiver(pub ChannelReceiver<MediaPermissionRequest>);
-
-pub(super) struct WebviewCefStatePlugin;
-
-impl Plugin for WebviewCefStatePlugin {
-    fn build(&self, app: &mut App) {
-        let (tx, rx) = ChannelSender::unbounded();
-        let (console_tx, console_rx) = ChannelSender::unbounded();
-        let (network_tx, network_rx) = ChannelSender::unbounded();
-        let (eval_tx, eval_rx) = ChannelSender::unbounded();
-        let (media_tx, media_rx) = ChannelSender::unbounded();
-        app.insert_resource(WebviewCefStateSender(tx))
-            .insert_resource(WebviewCefStateReceiver(rx.0))
-            .insert_resource(CefConsoleSender(console_tx))
-            .insert_resource(CefConsoleReceiver(console_rx.0))
-            .insert_resource(CefNetworkSender(network_tx))
-            .insert_resource(CefNetworkReceiver(network_rx.0))
-            .insert_resource(CefEvalResultSender(eval_tx))
-            .insert_resource(CefEvalResultReceiver(eval_rx.0))
-            .insert_resource(MediaPermissionSender(media_tx))
-            .insert_resource(MediaPermissionReceiver(media_rx.0));
-    }
-}

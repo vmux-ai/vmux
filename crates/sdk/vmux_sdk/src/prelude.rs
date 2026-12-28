@@ -112,8 +112,6 @@ pub use vmux_ui::hooks::{
 };
 #[cfg(feature = "ui")]
 pub use vmux_ui::nav::{NavigationPlugin, RouterPlugin};
-#[cfg(all(feature = "desktop", not(target_os = "ios")))]
-pub use vmux_window::ReactiveWakePlugin;
 #[cfg(feature = "desktop")]
 pub use vmux_window::menu::NativeMenuPlugin;
 #[cfg(feature = "window")]

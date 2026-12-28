@@ -3,21 +3,13 @@ use std::any::Any;
 use std::fmt;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
-use vmux_api::page::UiPermissionQuery;
 
-use bevy_app::{App, Plugin};
-use bevy_ecs::prelude::{Entity, EntityEvent, NonSend, On, Query, With};
-use bevy_log::warn;
+use bevy_ecs::prelude::{Entity, EntityEvent};
 use bevy_reflect::Reflect;
 use rkyv::api::high::HighSerializer;
 use rkyv::ser::allocator::ArenaHandle;
 use rkyv::util::AlignedVec;
-use vmux_api::{HostEvent, UiEventPermissions};
-
-use crate::core::prelude::{
-    BinIpcBlocked, BinIpcEpoch, BinIpcNavigationRevision, BinIpcSurfaceGeneration, Browsers,
-    emit_event_bytes,
-};
+use vmux_api::HostEvent;
 
 #[derive(Clone, Debug, Default)]
 pub struct BinHostEmitReceipt(Arc<AtomicBool>);
@@ -229,57 +221,6 @@ impl BinHostEmitEvent {
             && surface_generation != 0
             && navigation_revision != 0
             && ipc_epoch != 0
-    }
-}
-
-pub(super) struct BinHostEmitPlugin;
-
-impl Plugin for BinHostEmitPlugin {
-    fn build(&self, app: &mut App) {
-        app.register_type::<BinHostEmitEvent>()
-            .add_observer(bin_host_emit);
-    }
-}
-
-fn bin_host_emit(
-    trigger: On<BinHostEmitEvent>,
-    browsers: NonSend<Browsers>,
-    blocked: Query<(), With<BinIpcBlocked>>,
-    authority: Query<(
-        &BinIpcSurfaceGeneration,
-        &BinIpcNavigationRevision,
-        &BinIpcEpoch,
-    )>,
-    permissions: Query<&UiEventPermissions>,
-) {
-    if blocked.contains(trigger.webview()) {
-        return;
-    }
-    let Ok((surface_generation, navigation_revision, ipc_epoch)) = authority.get(trigger.webview())
-    else {
-        return;
-    };
-    if !trigger.matches_authority(surface_generation.0, navigation_revision.0, ipc_epoch.0) {
-        return;
-    }
-    let Some(page_url) = browsers.page_url(&trigger.webview()) else {
-        return;
-    };
-    if !UiPermissionQuery::new(&page_url, trigger.permission()).allowed_by(permissions.iter()) {
-        warn!(
-            "blocked binary host event {} for unexpected page URL {page_url}",
-            trigger.id()
-        );
-        return;
-    }
-    if emit_event_bytes(
-        &browsers,
-        &trigger.webview(),
-        trigger.id(),
-        trigger.payload(),
-        trigger.authority(),
-    ) {
-        trigger.mark_delivered();
     }
 }
 

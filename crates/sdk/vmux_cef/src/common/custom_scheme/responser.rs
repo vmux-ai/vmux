@@ -192,9 +192,9 @@ mod tests {
     use vmux_channel::ChannelSender;
     use vmux_time::ClockHandle;
 
-    use super::{CustomSchemeProxy, ResponserPlugin};
+    use super::CustomSchemeProxy;
     use crate::browser_process::custom_scheme::{CefRequest, CefRequestSender};
-    use crate::common::custom_scheme::asset_loader::LocalSchemeAssetLoaderPlugin;
+    use crate::common::custom_scheme::CustomSchemePlugin;
     use crate::core::prelude::{CefResponse, MessageLoopWake, Responser};
 
     #[test]
@@ -210,11 +210,7 @@ mod tests {
                 "test",
                 AssetSourceBuilder::new(move || Box::new(reader.clone())),
             )
-            .add_plugins((
-                AssetPlugin::default(),
-                LocalSchemeAssetLoaderPlugin,
-                ResponserPlugin,
-            ))
+            .add_plugins((AssetPlugin::default(), CustomSchemePlugin))
             .insert_resource(policy.clone());
         let (tx, rx) = ChannelSender::bounded(1);
         app.world()
@@ -255,8 +251,7 @@ mod tests {
         app.add_plugins((
             TaskPoolPlugin::default(),
             AssetPlugin::default(),
-            LocalSchemeAssetLoaderPlugin,
-            ResponserPlugin,
+            CustomSchemePlugin,
         ))
         .insert_resource(CustomSchemeProxy(Arc::new(|url, responser| {
             if url == "vmux://favicon/host/github.com.png" {
