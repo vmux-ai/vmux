@@ -2,12 +2,10 @@ use std::error::Error;
 use std::fmt;
 use std::path::{Path, PathBuf};
 
-use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use serde::{Deserialize, Serialize};
 use vmux_path::AtomicFile;
 
-use super::ScaffoldSet;
 use crate::fs_jobs::{CreateDirAll, ReadDir, ReadSymlinkMetadata};
 
 const RESERVED_CRATE_NAMES: &[&str] = &[
@@ -230,14 +228,6 @@ fn advance(
     }
 }
 "#;
-
-pub(super) struct AppSpecPlugin;
-
-impl Plugin for AppSpecPlugin {
-    fn build(&self, app: &mut App) {
-        app.add_systems(Update, write_spec.in_set(ScaffoldSet::Write));
-    }
-}
 
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -477,24 +467,5 @@ impl TryFrom<&AppScaffoldSpec> for ScaffoldResult {
             profile: spec.profile,
             files: written,
         })
-    }
-}
-
-fn write_spec(
-    specs: Query<
-        (Entity, &AppScaffoldSpec),
-        (Without<AppScaffoldOutcome>, Without<AppScaffoldFailure>),
-    >,
-    mut commands: Commands,
-) {
-    for (entity, spec) in &specs {
-        match ScaffoldResult::try_from(spec) {
-            Ok(result) => {
-                commands.entity(entity).insert(AppScaffoldOutcome(result));
-            }
-            Err(error) => {
-                commands.entity(entity).insert(AppScaffoldFailure(error));
-            }
-        }
     }
 }

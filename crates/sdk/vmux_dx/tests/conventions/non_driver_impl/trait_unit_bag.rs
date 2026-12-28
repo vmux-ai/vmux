@@ -6,10 +6,6 @@ use syn::{Fields, File, ImplItem, Item, ItemImpl, ItemTrait, TraitItem, Type, Vi
 use super::cross_file::resolve_owner_file;
 use super::is_driver_source;
 use crate::support::ast::{is_platform_path, is_test_only_cfg_or_test};
-use crate::support::ratchet::{
-    assert_set_baseline_not_grown_vs_merge_base, evaluate_set_baseline_growth,
-    parse_sorted_entries, read_baseline_file,
-};
 use crate::support::workspace_index;
 
 const PLATFORM_UNIT_BAGS_BASELINE_REL_PATH: &str =
@@ -62,35 +58,22 @@ fn non_driver_unit_structs_do_not_add_private_or_non_divergent_trait_bags() {
 }
 
 #[test]
-fn platform_unit_bags_do_not_exceed_baseline() {
-    let baseline = parse_sorted_entries(
-        &read_baseline_file(PLATFORM_UNIT_BAGS_BASELINE_REL_PATH),
-        false,
-        validate_platform_unit_bag_entry,
-    )
-    .expect("valid platform_unit_bags.baseline");
+fn production_sources_have_zero_platform_unit_bags() {
+    let baseline_path = workspace_index()
+        .root()
+        .join(PLATFORM_UNIT_BAGS_BASELINE_REL_PATH);
+    assert!(
+        !baseline_path.exists(),
+        "{} must remain deleted; platform unit-struct trait bags are permanently locked at 0 (VMX-1062)",
+        baseline_path.display()
+    );
     let current = collect_workspace_trait_unit_bags().platform;
-    let (added, stale) = evaluate_platform_unit_bag_ratchet(&current, &baseline);
+    let violations: Vec<String> = current.into_iter().collect();
 
     assert!(
-        added.is_empty(),
-        "new unit-struct trait-impl bags (`struct Platform;` / `struct Host;`) inside src/platform.rs or src/platform/** are banned; replace with OS-gated `Platform*Plugin` + private Bevy systems (shrink-only baseline in {PLATFORM_UNIT_BAGS_BASELINE_REL_PATH}):\n{}",
-        added.join("\n")
-    );
-    assert!(
-        stale.is_empty(),
-        "stale entries in {PLATFORM_UNIT_BAGS_BASELINE_REL_PATH}; remove deleted/migrated platform unit-struct bags so the shrink-only baseline strictly shrinks:\n{}",
-        stale.join("\n")
-    );
-}
-
-#[test]
-fn platform_unit_bags_baseline_is_sorted_valid_and_does_not_grow() {
-    assert_set_baseline_not_grown_vs_merge_base(
-        PLATFORM_UNIT_BAGS_BASELINE_REL_PATH,
-        false,
-        true,
-        validate_platform_unit_bag_entry,
+        violations.is_empty(),
+        "unit-struct trait-impl bags (`struct Platform;` / `struct Host;`) inside src/platform.rs or src/platform/** are permanently locked at 0 (VMX-1062); use OS-gated `Platform*Plugin` or `From`/`TryFrom` conversions instead:\n{}",
+        violations.join("\n")
     );
 }
 
@@ -202,33 +185,6 @@ fn trait_unit_bag_flags_private_and_platform_bags_and_allows_plugins_and_framewo
             "crates/demo/src/platform/fallback.rs|AccountPlatform::Platform".to_string(),
             "crates/demo/src/platform/macos.rs|AccountPlatform::Platform".to_string(),
         ])
-    );
-
-    let baseline = parse_sorted_entries(
-        "crates/demo/src/platform/fallback.rs|AccountPlatform::Platform\ncrates/demo/src/platform/macos.rs|AccountPlatform::Platform\n",
-        false,
-        validate_platform_unit_bag_entry,
-    )
-    .expect("valid baseline");
-    let (added, stale) = evaluate_platform_unit_bag_ratchet(&audit.platform, &baseline);
-    assert_eq!(
-        added,
-        vec!["crates/demo/src/platform.rs|HttpPlatform::HttpHost".to_string()]
-    );
-    assert!(stale.is_empty());
-
-    let shrunk =
-        BTreeSet::from(["crates/demo/src/platform/macos.rs|AccountPlatform::Platform".to_string()]);
-    let (shrunk_added, shrunk_stale) = evaluate_platform_unit_bag_ratchet(&shrunk, &baseline);
-    assert!(shrunk_added.is_empty());
-    assert_eq!(
-        shrunk_stale,
-        vec!["crates/demo/src/platform/fallback.rs|AccountPlatform::Platform".to_string()]
-    );
-    assert!(evaluate_set_baseline_growth(&shrunk, &baseline, true).is_empty());
-    assert_eq!(
-        evaluate_set_baseline_growth(&audit.platform, &baseline, true),
-        vec!["crates/demo/src/platform.rs|HttpPlatform::HttpHost: new baseline entry".to_string()]
     );
 }
 
@@ -353,44 +309,6 @@ fn collect_crate_trait_unit_bags(
         }
     }
     audit
-}
-
-fn evaluate_platform_unit_bag_ratchet(
-    current: &BTreeSet<String>,
-    baseline: &BTreeSet<String>,
-) -> (Vec<String>, Vec<String>) {
-    let added = current.difference(baseline).cloned().collect();
-    let stale = baseline.difference(current).cloned().collect();
-    (added, stale)
-}
-
-fn validate_platform_unit_bag_entry(entry: &str) -> Result<(), String> {
-    let Some((rel, target)) = entry.split_once('|') else {
-        return Err(format!(
-            "invalid platform unit-bag entry `{entry}` (expected `<rel_path>|<TraitName>::<TypeName>`)"
-        ));
-    };
-    if !rel.starts_with("crates/") || !rel.ends_with(".rs") || !is_platform_path(Path::new(rel)) {
-        return Err(format!(
-            "invalid platform unit-bag path `{rel}` (expected `crates/**/src/platform*.rs`)"
-        ));
-    }
-    let Some((trait_name, type_name)) = target.split_once("::") else {
-        return Err(format!(
-            "invalid platform unit-bag target `{target}` in `{entry}` (expected `<TraitName>::<TypeName>`)"
-        ));
-    };
-    if trait_name.is_empty()
-        || type_name.is_empty()
-        || target.contains('|')
-        || type_name.contains("::")
-        || target.chars().any(char::is_whitespace)
-    {
-        return Err(format!(
-            "invalid platform unit-bag target `{target}` in `{entry}`"
-        ));
-    }
-    Ok(())
 }
 
 fn parse_trait_file(file: &File, is_driver: bool) -> ParsedTraitFile {

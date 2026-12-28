@@ -8,16 +8,22 @@ use vmux_ecs::OperationState;
 use vmux_ecs::cli::{CliInvocation, CliOutcome};
 
 use crate::debug::jobs::{AcquireTarget, AcquiredLock};
+use crate::policy::GIB;
 use crate::repository::Checkout;
+use crate::steps::StoragePreflightStep;
+use crate::tooling::Compiling;
 use crate::tooling::jobs::{Acquire as BootstrapAcquire, Lock as BootstrapLock};
-use crate::tui_render::TerminalMode;
+use crate::tui_render::{
+    BarRenderer, CompactPath, ProgressRenderer, TerminalMode, TerminalModeOps,
+};
+use crate::workspace::Dispatch;
 use crate::{Accepted, Completed, Running, Settings, Step};
 
 use super::progress_feed::ProgressFeed;
-
 use super::{
-    FailedDiagnostic, HeaderShown, Hud, HudSession, LockWaitTiming, PassthroughStep, PresentSet,
-    StepTiming, TerminalIo, TuiEnvConfig,
+    ArtifactObserved, FailedDiagnostic, HeaderShown, Hud, HudSession, LockWaitTiming, Notice,
+    NoticeTone, PassthroughStep, PresentSet, StepTiming, StoragePhase, StorageReported, TerminalIo,
+    TuiEnvConfig,
 };
 
 const LOCK_WAIT_THRESHOLD: Duration = Duration::from_millis(150);
@@ -29,10 +35,150 @@ impl bevy_app::Plugin for HudProgressPlugin {
         app.add_systems(Update, track_sessions.in_set(PresentSet::Session))
             .add_systems(
                 Update,
+                (observe_artifacts, present_storage, present_notices)
+                    .chain()
+                    .in_set(PresentSet::Events),
+            )
+            .add_systems(
+                Update,
                 (track_locks, track_bootstrap, track_steps)
                     .chain()
                     .in_set(PresentSet::Steps),
             );
+    }
+}
+
+fn observe_artifacts(
+    mut events: MessageReader<ArtifactObserved>,
+    mut sessions: Query<&mut HudSession>,
+) {
+    for event in events.read() {
+        if let Ok(mut session) = sessions.get_mut(event.root) {
+            session.artifact = Some(event.path.clone());
+            if event.commit.is_some() {
+                session.commit = event.commit.clone();
+            }
+        }
+    }
+}
+
+fn present_storage(
+    mut reports: MessageReader<StorageReported>,
+    mut sessions: Query<&mut HudSession>,
+    preflight_steps: Query<&ChildOf, With<StoragePreflightStep>>,
+    mode: Single<&TerminalMode>,
+    mut output: TerminalIo,
+) {
+    for report in reports.read() {
+        let free_label = format!("{:.1} GiB free", report.free_bytes as f64 / GIB as f64);
+        let has_preflight = preflight_steps
+            .iter()
+            .any(|parent| parent.parent() == report.root);
+        let mut defer_check = false;
+        let mut duplicate = false;
+        let mut silent = false;
+        if let Ok(mut session) = sessions.get_mut(report.root) {
+            session.free_bytes = Some(report.free_bytes);
+            silent = session.silent;
+            match report.phase {
+                StoragePhase::Check => {
+                    if has_preflight {
+                        session.pending_check_storage =
+                            Some(format!("Build storage: {free_label}\n"));
+                        defer_check = true;
+                    } else {
+                        duplicate = session.preflight_storage_reported;
+                        session.preflight_storage_reported = true;
+                    }
+                }
+                StoragePhase::Preflight => {
+                    session.pending_check_storage = None;
+                    duplicate = session.preflight_storage_reported;
+                    session.preflight_storage_reported = true;
+                }
+                StoragePhase::CleanApplied => {
+                    session.clean_applied = true;
+                }
+                _ => {}
+            }
+            session.last_step_detail = Some(match report.cache_bytes {
+                Some(cache) => format!("{free_label}, {:.1} GiB caches", cache as f64 / GIB as f64),
+                None => free_label.clone(),
+            });
+        }
+        if mode.interactive && !silent {
+            if let Some(warning) = &report.warning {
+                ProgressFeed::global().push_recent_log(&format!("! {warning}"));
+            }
+            if matches!(
+                report.phase,
+                StoragePhase::Report | StoragePhase::CleanPreview | StoragePhase::CleanApplied
+            ) && let Some(cache) = report.cache_bytes
+            {
+                let theme = TerminalModeOps(**mode).theme();
+                let gauge = BarRenderer(**mode).storage_gauge(report.free_bytes, cache, 16);
+                let text = format!(
+                    "  {gauge}  {} free · {} compile caches\n",
+                    theme.green(&format!("{:.1} GiB", report.free_bytes as f64 / GIB as f64)),
+                    theme.gold(&format!("{:.1} GiB", cache as f64 / GIB as f64)),
+                );
+                output.write_stderr(&text);
+            }
+            continue;
+        }
+        match report.phase {
+            StoragePhase::Check => {
+                if !defer_check && !duplicate {
+                    output.write_stdout(&format!("Build storage: {free_label}\n"));
+                }
+            }
+            StoragePhase::Preflight => {
+                if !duplicate {
+                    output.write_stdout(&format!("Build storage: {free_label}\n"));
+                }
+            }
+            StoragePhase::Finish => {
+                let profile = report.profile.as_deref().unwrap_or("dev");
+                output.write_stdout(&format!(
+                    "Build storage: {free_label} after {profile} build\n"
+                ));
+            }
+            StoragePhase::Report | StoragePhase::CleanPreview | StoragePhase::CleanApplied => {
+                let cache = report.cache_bytes.unwrap_or(0) as f64 / GIB as f64;
+                output.write_stdout(&format!(
+                    "Build storage: {free_label}, {cache:.1} GiB of compile caches\n"
+                ));
+            }
+        }
+        if let Some(warning) = &report.warning {
+            output.write_stderr(&format!("{warning}\n"));
+        }
+    }
+}
+
+fn present_notices(
+    mut notices: MessageReader<Notice>,
+    sessions: Query<&HudSession>,
+    mode: Single<&TerminalMode>,
+    mut output: TerminalIo,
+) {
+    for notice in notices.read() {
+        let silent = notice
+            .root
+            .and_then(|root| sessions.get(root).ok())
+            .is_some_and(|session| session.silent);
+        if mode.interactive && !silent {
+            ProgressFeed::global().push_recent_log(&notice.text);
+            continue;
+        }
+        match notice.tone {
+            NoticeTone::Stdout => {
+                output.write_stdout(&format!("{}\n", notice.text));
+            }
+            NoticeTone::Info | NoticeTone::Warning => {
+                output.write_stderr(&format!("{}\n", notice.text));
+            }
+        }
     }
 }
 
@@ -41,7 +187,7 @@ fn track_sessions(
         (
             Entity,
             &CliInvocation,
-            Option<&crate::workspace::Dispatch>,
+            Option<&Dispatch>,
             Option<&Checkout>,
             Option<&Settings>,
             Has<Accepted>,
@@ -159,13 +305,13 @@ fn track_locks(
         && !bootstrap_locks.contains(prev_entity)
         && !target_locks.contains(prev_entity)
     {
-        let compact = crate::tui_render::CompactPath(&target).fit(32);
+        let compact = CompactPath(&target).fit(32);
         ProgressFeed::global().push_recent_log(&format!("Lock acquired ({compact})"));
     }
 }
 
 fn track_bootstrap(
-    compiling: Query<(Entity, Ref<crate::tooling::Compiling>)>,
+    compiling: Query<(Entity, Ref<Compiling>)>,
     failed: Query<(), With<FailedDiagnostic>>,
     mut sessions: Query<(Entity, &mut HudSession)>,
     mode: Single<&TerminalMode>,
@@ -256,11 +402,7 @@ fn track_steps(
                 output.stop_ticker();
                 output.clear_transient();
                 let (done, total) = step_counts.get(&parent.parent()).copied().unwrap_or((0, 0));
-                let banner = crate::tui_render::ProgressRenderer(**mode).step_banner(
-                    done,
-                    total,
-                    name.as_str(),
-                );
+                let banner = ProgressRenderer(**mode).step_banner(done, total, name.as_str());
                 output.write_stderr(&banner);
                 hud.active_step = Some(entity);
                 hud.active_passthrough = true;
@@ -298,8 +440,7 @@ fn track_steps(
                     hud.live_session_active = false;
                     hud.expanded = false;
                 }
-                let line = crate::tui_render::ProgressRenderer(**mode)
-                    .step_fail_line(name.as_str(), elapsed);
+                let line = ProgressRenderer(**mode).step_fail_line(name.as_str(), elapsed);
                 output.write_stderr(&line);
             }
         }

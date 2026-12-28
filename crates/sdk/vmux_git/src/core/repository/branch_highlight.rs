@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 
 use crate::core::command::GitCommand;
 use crate::core::worktree::{CheckoutInfo, SubmoduleCheckout};
-use crate::platform::{GitPlatform, Host};
+use crate::platform::RegularFileBytes;
 
 use super::review_diff::DiffFileContent;
 use super::{GitError, GitRepository};
@@ -12,7 +12,28 @@ pub(super) struct BranchCheckout<'a>(pub(super) &'a Path);
 
 impl BranchCheckout<'_> {
     pub(super) fn read_diff_file(self, path: &Path) -> Result<DiffFileContent, GitError> {
-        RegularDiffFile::read_in(self.0, path)
+        if !Self::safe_relative_path(path) {
+            return Err(GitError("invalid branch diff path".to_string()));
+        }
+        let root = self
+            .0
+            .canonicalize()
+            .map_err(|error| GitError(format!("failed to resolve repository: {error}")))?;
+        let absolute = self.0.join(path);
+        let parent = absolute
+            .parent()
+            .ok_or_else(|| GitError("invalid branch diff path".to_string()))?
+            .canonicalize()
+            .map_err(|error| GitError(format!("failed to resolve file parent: {error}")))?;
+        if !parent.starts_with(&root) {
+            return Err(GitError("branch diff path escapes repository".to_string()));
+        }
+        match RegularFileBytes::try_from((absolute.as_path(), GitCommand::MAX_DIFF_FILE_BYTES))?.0 {
+            Ok(bytes) => Ok(DiffFileContent::from_text(
+                String::from_utf8_lossy(&bytes).into_owned(),
+            )),
+            Err(size) => Ok(DiffFileContent::too_large(size)),
+        }
     }
 
     pub(super) fn safe_relative_path(path: &Path) -> bool {
@@ -48,34 +69,5 @@ impl BranchCheckout<'_> {
             .find(|holder| holder.branch == reference)?;
         let path = holder.checkout?.canonicalize().ok()?;
         (path != root).then(|| GitRepository::at(path))
-    }
-}
-
-struct RegularDiffFile(PathBuf);
-
-impl RegularDiffFile {
-    fn read_in(repo_root: &Path, path: &Path) -> Result<DiffFileContent, GitError> {
-        if !BranchCheckout::safe_relative_path(path) {
-            return Err(GitError("invalid branch diff path".to_string()));
-        }
-        let root = repo_root
-            .canonicalize()
-            .map_err(|error| GitError(format!("failed to resolve repository: {error}")))?;
-        let absolute = repo_root.join(path);
-        let parent = absolute
-            .parent()
-            .ok_or_else(|| GitError("invalid branch diff path".to_string()))?
-            .canonicalize()
-            .map_err(|error| GitError(format!("failed to resolve file parent: {error}")))?;
-        if !parent.starts_with(&root) {
-            return Err(GitError("branch diff path escapes repository".to_string()));
-        }
-        let file = Self(absolute);
-        match Host::read_regular_file(&file.0, GitCommand::MAX_DIFF_FILE_BYTES)? {
-            Ok(bytes) => Ok(DiffFileContent::from_text(
-                String::from_utf8_lossy(&bytes).into_owned(),
-            )),
-            Err(size) => Ok(DiffFileContent::too_large(size)),
-        }
     }
 }

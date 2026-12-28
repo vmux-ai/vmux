@@ -11,7 +11,10 @@ use vmux_profile::ServicePaths;
 use zeroize::{Zeroize, Zeroizing};
 
 use crate::framing::LengthPrefixed;
-use crate::platform::{Host, LocalReadHalf, LocalWriteHalf, TransportPlatform};
+use crate::platform::{
+    CurrentEuid, LocalReadHalf, LocalWriteHalf, PlatformQuery, SocketConnectFuture,
+    SplitLocalSocket,
+};
 use crate::service_peer::LocalPeer;
 pub use crate::service_rpc::{ServiceRpc, ServiceRpcError};
 
@@ -227,7 +230,7 @@ impl ServiceConnection {
         requirement: &crate::service_peer::CodeRequirement,
         uid: u32,
     ) -> std::io::Result<Self> {
-        let stream = Host::connect_socket(path).await?;
+        let stream = SocketConnectFuture::from(path).0.await?;
         let peer = LocalPeer::inspect(&stream, Some(requirement))?;
         if peer.uid() != uid || !peer.verified_code() {
             return Err(std::io::Error::new(
@@ -235,7 +238,7 @@ impl ServiceConnection {
                 "local service signing identity does not match",
             ));
         }
-        let (reader, writer) = Host::split_socket(stream);
+        let SplitLocalSocket(reader, writer) = SplitLocalSocket::from(stream);
         Ok(Self {
             peer,
             reader: Mutex::new(BufReader::new(reader)),
@@ -252,15 +255,20 @@ impl ServiceConnection {
             Some(name) => ServicePaths::for_profile(vmux_profile::Profile::named(name)),
             None => ServicePaths::current(),
         };
-        let stream = Host::connect_socket(&paths.socket()).await?;
+        let stream = SocketConnectFuture::from(paths.socket().as_path())
+            .0
+            .await?;
         let peer = LocalPeer::inspect(&stream, None)?;
-        if Host::current_euid().is_some_and(|euid| peer.uid() != euid) {
+        if CurrentEuid::from(PlatformQuery(()))
+            .0
+            .is_some_and(|euid| peer.uid() != euid)
+        {
             return Err(std::io::Error::new(
                 std::io::ErrorKind::PermissionDenied,
                 "local service peer UID mismatch",
             ));
         }
-        let (reader, writer) = Host::split_socket(stream);
+        let SplitLocalSocket(reader, writer) = SplitLocalSocket::from(stream);
         Ok(Self {
             peer,
             reader: Mutex::new(BufReader::new(reader)),

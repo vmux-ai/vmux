@@ -2,6 +2,8 @@
 use std::future::Future;
 #[cfg(feature = "relaunch")]
 use std::path::Path;
+#[cfg(feature = "shutdown-signal")]
+use std::pin::Pin;
 
 #[cfg(feature = "native")]
 use bevy_ecs::entity::Entity;
@@ -11,7 +13,7 @@ use vmux_ecs::channel::MessageSender;
 use vmux_ecs::notify::OsNotify;
 
 #[cfg(feature = "native")]
-use crate::backdrop::{BackdropEnvConfig, BackdropOutcome, SystemAppearance, WindowBackdropConfig};
+use crate::backdrop::{BackdropEnvConfig, WindowBackdropConfig};
 #[cfg(feature = "shutdown-signal")]
 use crate::shutdown_signal::ShutdownRequested;
 
@@ -66,90 +68,56 @@ mod unix;
 #[cfg(any(target_os = "windows", test))]
 pub(crate) mod windows;
 
-#[cfg(all(
-    not(any(target_os = "macos", target_os = "linux", target_os = "windows")),
-    any(
-        feature = "native",
-        feature = "notify",
-        feature = "relaunch",
-        feature = "shutdown-signal",
-    )
-))]
-pub(crate) type Host = fallback::Platform;
-#[cfg(all(
-    target_os = "linux",
-    any(
-        feature = "native",
-        feature = "notify",
-        feature = "relaunch",
-        feature = "shutdown-signal",
-    )
-))]
-pub(crate) type Host = linux::Platform;
-#[cfg(all(
-    target_os = "macos",
-    any(
-        feature = "native",
-        feature = "notify",
-        feature = "relaunch",
-        feature = "shutdown-signal",
-    )
-))]
-pub(crate) type Host = macos::Platform;
-#[cfg(all(
-    target_os = "windows",
-    any(
-        feature = "native",
-        feature = "notify",
-        feature = "relaunch",
-        feature = "shutdown-signal",
-    )
-))]
-pub(crate) type Host = windows::Platform;
+#[cfg(any(feature = "native", feature = "notify"))]
+#[derive(Clone, Copy)]
+pub(crate) struct PlatformQuery(pub(crate) ());
 
-#[cfg(any(
-    feature = "native",
-    feature = "notify",
-    feature = "relaunch",
-    feature = "shutdown-signal",
-))]
-pub(crate) trait WindowPlatform {
-    #[cfg(feature = "notify")]
-    fn request_notification_auth();
+#[cfg(feature = "notify")]
+#[derive(Clone, Copy)]
+pub(crate) struct NotificationAuthRequested(pub(crate) ());
 
-    #[cfg(feature = "notify")]
-    fn post_notifications(events: &[OsNotify], next_id: impl FnMut() -> String);
+#[cfg(feature = "notify")]
+pub(crate) struct NotificationBatch<'a, F> {
+    pub(crate) events: &'a [OsNotify],
+    pub(crate) next_id: F,
+}
 
-    #[cfg(feature = "relaunch")]
-    fn spawn_relaunch(
-        exe: &Path,
-        profile: &str,
-        data_dir: Option<&str>,
-        dyld_library_path: Option<&str>,
-    ) -> Result<(), String>;
+#[cfg(feature = "notify")]
+#[derive(Clone, Copy)]
+pub(crate) struct PostedNotifications(pub(crate) ());
 
-    #[cfg(feature = "shutdown-signal")]
-    fn run_shutdown_signal_loop(
-        sender: MessageSender<ShutdownRequested>,
-        wake: impl FnOnce() + Send,
-    ) -> impl Future<Output = ()> + Send;
+#[cfg(feature = "relaunch")]
+pub(crate) struct RelaunchRequest<'a> {
+    pub(crate) exe: &'a Path,
+    pub(crate) profile: &'a str,
+    pub(crate) data_dir: Option<&'a str>,
+    pub(crate) dyld_library_path: Option<&'a str>,
+}
 
-    #[cfg(all(feature = "native", feature = "menu-native"))]
-    fn needs_native_menu_window() -> bool;
+#[cfg(feature = "relaunch")]
+#[derive(Clone, Copy)]
+pub(crate) struct SpawnedRelaunch(pub(crate) ());
 
-    #[cfg(all(feature = "native", feature = "menu-native"))]
-    fn native_menu_window_handle(window_entity: Entity) -> Option<isize>;
+#[cfg(feature = "shutdown-signal")]
+pub(crate) struct ShutdownSignalRequest<F> {
+    pub(crate) sender: MessageSender<ShutdownRequested>,
+    pub(crate) wake: F,
+}
 
-    #[cfg(feature = "native")]
-    fn read_backdrop_env() -> BackdropEnvConfig;
+#[cfg(feature = "shutdown-signal")]
+pub(crate) struct ShutdownSignalFuture(pub(crate) Pin<Box<dyn Future<Output = ()> + Send>>);
 
-    #[cfg(feature = "native")]
-    fn detect_system_appearance(env: &BackdropEnvConfig) -> SystemAppearance;
+#[cfg(all(feature = "native", feature = "menu-native"))]
+#[derive(Clone, Copy)]
+pub(crate) struct NeedsNativeMenuWindow(pub(crate) bool);
 
-    #[cfg(feature = "native")]
-    fn apply_window_backdrop(
-        window_entity: Entity,
-        config: WindowBackdropConfig,
-        env: &BackdropEnvConfig,
-    ) -> BackdropOutcome;
+#[cfg(all(feature = "native", feature = "menu-native"))]
+#[derive(Clone, Copy)]
+pub(crate) struct NativeMenuWindowHandle(pub(crate) Option<isize>);
+
+#[cfg(feature = "native")]
+pub(crate) struct WindowBackdropApply<'a> {
+    pub(crate) window_entity: Entity,
+    pub(crate) config: WindowBackdropConfig,
+    pub(crate) env: &'a BackdropEnvConfig,
 }

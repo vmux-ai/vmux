@@ -1106,7 +1106,6 @@ crates/sdk/vmux_dx/lints/src/ownership.rs|15
 crates/sdk/vmux_dx/lints/src/pure_data.rs|2
 crates/sdk/vmux_dx/lints/src/registrations.rs|26
 crates/sdk/vmux_dx/src/cargo.rs|1
-crates/sdk/vmux_dx/src/cargo/invocation.rs|2
 crates/sdk/vmux_dx/src/ci/architecture.rs|2
 crates/sdk/vmux_dx/src/ci/architecture/ratchet.rs|4
 crates/sdk/vmux_dx/src/ci/architecture/spec.rs|2
@@ -1115,7 +1114,6 @@ crates/sdk/vmux_dx/src/ci/check.rs|1
 crates/sdk/vmux_dx/src/ci/check/demo.rs|3
 crates/sdk/vmux_dx/src/ci/check/execute.rs|2
 crates/sdk/vmux_dx/src/ci/check/i18n.rs|2
-crates/sdk/vmux_dx/src/ci/check/scope.rs|1
 crates/sdk/vmux_dx/src/ci/check/spec.rs|2
 crates/sdk/vmux_dx/src/ci/check/tests.rs|18
 crates/sdk/vmux_dx/src/ci/ci_changes.rs|1
@@ -1125,7 +1123,6 @@ crates/sdk/vmux_dx/src/ci/ci_scope/analyze.rs|4
 crates/sdk/vmux_dx/src/ci/ci_scope/rules.rs|2
 crates/sdk/vmux_dx/src/ci/ci_scope/tests.rs|5
 crates/sdk/vmux_dx/src/ci/compiler_lint.rs|2
-crates/sdk/vmux_dx/src/ci/compiler_lint/execution.rs|3
 crates/sdk/vmux_dx/src/ci/compiler_lint/setup.rs|11
 crates/sdk/vmux_dx/src/ci/compiler_lint/tests.rs|3
 crates/sdk/vmux_dx/src/ci/runtime.rs|6
@@ -1139,7 +1136,6 @@ crates/sdk/vmux_dx/src/ci/runtime/checks/reuse.rs|3
 crates/sdk/vmux_dx/src/ci/runtime/checks/settlement.rs|2
 crates/sdk/vmux_dx/src/ci/runtime/plan.rs|5
 crates/sdk/vmux_dx/src/ci/runtime/plan/materialize.rs|5
-crates/sdk/vmux_dx/src/ci/runtime/plan/output.rs|5
 crates/sdk/vmux_dx/src/ci/runtime/plan/resolve.rs|1
 crates/sdk/vmux_dx/src/ci/runtime/retention.rs|5
 crates/sdk/vmux_dx/src/ci/runtime/sdk.rs|4
@@ -1194,7 +1190,6 @@ crates/sdk/vmux_dx/src/demo/storage/screenshots.rs|6
 crates/sdk/vmux_dx/src/demo/storage/seed.rs|6
 crates/sdk/vmux_dx/src/demo_cli.rs|4
 crates/sdk/vmux_dx/src/demo_cli/execute.rs|6
-crates/sdk/vmux_dx/src/demo_cli/parse.rs|2
 crates/sdk/vmux_dx/src/environment.rs|3
 crates/sdk/vmux_dx/src/example.rs|1
 crates/sdk/vmux_dx/src/execution.rs|6
@@ -1226,7 +1221,6 @@ crates/sdk/vmux_dx/src/new/tests.rs|17
 crates/sdk/vmux_dx/src/package/cli_package.rs|12
 crates/sdk/vmux_dx/src/package/cli_package/bundle.rs|3
 crates/sdk/vmux_dx/src/package/cli_package/stage.rs|5
-crates/sdk/vmux_dx/src/package/dispatch.rs|3
 crates/sdk/vmux_dx/src/package/publication.rs|9
 crates/sdk/vmux_dx/src/package/storage/cli_jobs.rs|6
 crates/sdk/vmux_dx/src/package/storage/installer.rs|30
@@ -1275,9 +1269,7 @@ crates/sdk/vmux_dx/src/setup/worktree.rs|5
 crates/sdk/vmux_dx/src/source.rs|28
 crates/sdk/vmux_dx/src/storage_runtime.rs|3
 crates/sdk/vmux_dx/src/storage_runtime/cleanup.rs|4
-crates/sdk/vmux_dx/src/storage_runtime/completion.rs|1
 crates/sdk/vmux_dx/src/storage_runtime/discovery.rs|1
-crates/sdk/vmux_dx/src/storage_runtime/io.rs|1
 crates/sdk/vmux_dx/src/storage_runtime/jobs.rs|2
 crates/sdk/vmux_dx/src/storage_runtime/measure.rs|6
 crates/sdk/vmux_dx/src/storage_runtime/prepare.rs|1
@@ -1304,7 +1296,6 @@ crates/sdk/vmux_dx/src/typegen/schema.rs|1
 crates/sdk/vmux_dx/src/typegen/serde_meta.rs|2
 crates/sdk/vmux_dx/src/workflow.rs|5
 crates/sdk/vmux_dx/src/workspace.rs|9
-crates/sdk/vmux_dx/src/workspace/discovery.rs|3
 crates/sdk/vmux_dx/src/workspace/metadata.rs|1
 crates/sdk/vmux_dx/src/workspace/projection.rs|2
 crates/sdk/vmux_dx/src/wt.rs|1

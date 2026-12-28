@@ -1,12 +1,14 @@
 use std::path::Path;
 use std::process::Command;
 
-use super::McpPlatform;
+use vmux_tool::io::LocalFs;
 
-pub(crate) struct Platform;
+use super::{ClearedFallbackOauthCredentials, OpenedExternalUrl};
 
-impl McpPlatform for Platform {
-    fn open_external_url(url: &str) -> Result<(), String> {
+impl TryFrom<&str> for OpenedExternalUrl {
+    type Error = String;
+
+    fn try_from(url: &str) -> Result<Self, Self::Error> {
         let status = Command::new("open")
             .arg(url)
             .status()
@@ -14,10 +16,13 @@ impl McpPlatform for Platform {
         if !status.success() {
             return Err(format!("System browser failed ({status})"));
         }
-        Ok(())
+        Ok(Self(()))
     }
+}
 
-    fn clear_fallback_oauth_credentials(path: &Path) {
-        let _ = vmux_tool::io::LocalFs(path).remove_file();
+impl From<&Path> for ClearedFallbackOauthCredentials {
+    fn from(path: &Path) -> Self {
+        let _ = LocalFs(path).remove_file();
+        Self(())
     }
 }

@@ -329,7 +329,6 @@ crates/sdk/vmux_dx/src/ci/runtime/artifact/store.rs|Results
 crates/sdk/vmux_dx/src/ci/runtime/artifact/transfer.rs|Results
 crates/sdk/vmux_dx/src/ci/runtime/checks/reuse.rs|Results
 crates/sdk/vmux_dx/src/ci/runtime/plan/materialize.rs|Results
-crates/sdk/vmux_dx/src/ci/runtime/plan/output.rs|Results
 crates/sdk/vmux_dx/src/ci/runtime/plan/resolve.rs|Results
 crates/sdk/vmux_dx/src/ci/runtime/sources/hydrate.rs|Results
 crates/sdk/vmux_dx/src/ci/runtime/sources/plan.rs|Results
@@ -352,7 +351,6 @@ crates/sdk/vmux_dx/src/process_observation.rs|Facts
 crates/sdk/vmux_dx/src/reset.rs|Layout
 crates/sdk/vmux_dx/src/reset.rs|Lifetimes
 crates/sdk/vmux_dx/src/reset.rs|Receipts
-crates/sdk/vmux_dx/src/storage_runtime/completion.rs|ReportData
 crates/sdk/vmux_dx/src/storage_runtime/queries.rs|Candidates
 crates/sdk/vmux_dx/src/storage_runtime/queries.rs|Metering
 crates/sdk/vmux_dx/src/storage_runtime/queries.rs|Profiles

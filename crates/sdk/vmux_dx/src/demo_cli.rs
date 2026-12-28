@@ -1,19 +1,25 @@
+use std::env;
 use std::path::PathBuf;
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
-use vmux_ecs::cli::CliOutcome;
+use vmux_ecs::cli::{CliArgOsValue, CliArgValue, CliFlag, CliInvocation, CliOutcome};
 
 use crate::Stage;
 
+pub use model::{
+    DemoCliAsync, DemoCliCheck, DemoCliOutput, DemoCliParsed, DemoCliPublish, DemoCliRecord,
+    DemoCliReportOutput, DemoCliReview,
+};
+
 mod execute;
-mod parse;
+mod model;
 
 pub struct DemoCliPlugin;
 
 impl Plugin for DemoCliPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins((parse::ParsePlugin, execute::ExecutePlugin))
+        app.add_plugins(execute::ExecutePlugin)
             .configure_sets(
                 Update,
                 (
@@ -24,6 +30,10 @@ impl Plugin for DemoCliPlugin {
                 )
                     .chain()
                     .before(Stage::Initialize),
+            )
+            .add_systems(
+                Update,
+                (check_review, record_publish).in_set(DemoCliSet::Parse),
             )
             .add_systems(Update, report.in_set(DemoCliSet::Report));
     }
@@ -37,67 +47,178 @@ pub enum DemoCliSet {
     Report,
 }
 
-#[derive(Component, Clone, Debug, Default, PartialEq, Eq)]
-pub struct DemoCliParsed;
-
-#[derive(Component, Clone, Debug, PartialEq, Eq)]
-pub struct DemoCliCheck {
-    pub root: PathBuf,
-    pub spec: PathBuf,
-    pub demos_ron: PathBuf,
-    pub slugs: Vec<String>,
-    pub stale: bool,
-    pub warn_only: bool,
-    pub json: bool,
+fn check_review(
+    requests: Query<(Entity, &CliInvocation), (Without<DemoCliParsed>, Without<CliOutcome>)>,
+    mut commands: Commands,
+) {
+    for (entity, invocation) in &requests {
+        if !matches!(
+            invocation.command.as_str(),
+            "dx.demo.check" | "dx.demo.review"
+        ) {
+            continue;
+        }
+        let root = match CliArgOsValue::from((invocation, "root"))
+            .0
+            .map(PathBuf::from)
+            .map_or_else(env::current_dir, Ok)
+        {
+            Ok(root) => root,
+            Err(error) => {
+                commands
+                    .entity(entity)
+                    .insert((DemoCliParsed, CliOutcome(Err(error.to_string()))));
+                continue;
+            }
+        };
+        let spec = CliArgOsValue::from((invocation, "spec"))
+            .0
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from("website/demo-scenarios.ron"));
+        let demos_ron = CliArgOsValue::from((invocation, "demos-ron"))
+            .0
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from("website/demos.ron"));
+        let slugs = CliArgValue::from((invocation, "slug"))
+            .0
+            .map(|raw| {
+                raw.split(',')
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_owned)
+                    .collect()
+            })
+            .unwrap_or_default();
+        let json = CliFlag::from((invocation, "json")).0;
+        if invocation.command == "dx.demo.check" {
+            commands.entity(entity).insert((
+                DemoCliParsed,
+                DemoCliCheck {
+                    root,
+                    spec,
+                    demos_ron,
+                    slugs,
+                    stale: CliFlag::from((invocation, "stale")).0,
+                    warn_only: CliFlag::from((invocation, "warn-only")).0,
+                    json,
+                },
+            ));
+        } else {
+            let out_dir = CliArgOsValue::from((invocation, "out"))
+                .0
+                .map(PathBuf::from)
+                .unwrap_or_else(|| PathBuf::from("/tmp/vmux-demos-review"));
+            let media_dir = CliArgOsValue::from((invocation, "media-dir"))
+                .0
+                .map(PathBuf::from)
+                .unwrap_or_else(|| PathBuf::from("/tmp/vmux-demos-out"));
+            commands.entity(entity).insert((
+                DemoCliParsed,
+                DemoCliReview {
+                    root,
+                    spec,
+                    demos_ron,
+                    media_dir,
+                    out_dir,
+                    slugs,
+                    json,
+                },
+            ));
+        }
+    }
 }
 
-#[derive(Component, Clone, Debug, PartialEq, Eq)]
-pub struct DemoCliRecord {
-    pub root: PathBuf,
-    pub spec: PathBuf,
-    pub demos_ron: PathBuf,
-    pub slugs: Vec<String>,
-    pub out_dir: PathBuf,
-    pub app_bundle: Option<PathBuf>,
-    pub web_dist: Option<PathBuf>,
-    pub wallpaper: Option<PathBuf>,
-    pub jobs: usize,
-    pub screenshots: bool,
-    pub only_stale: bool,
+fn record_publish(
+    requests: Query<(Entity, &CliInvocation), (Without<DemoCliParsed>, Without<CliOutcome>)>,
+    mut commands: Commands,
+) {
+    for (entity, invocation) in &requests {
+        if !matches!(
+            invocation.command.as_str(),
+            "dx.demo.record" | "dx.demo.publish"
+        ) {
+            continue;
+        }
+        let root = match CliArgOsValue::from((invocation, "root"))
+            .0
+            .map(PathBuf::from)
+            .map_or_else(env::current_dir, Ok)
+        {
+            Ok(root) => root,
+            Err(error) => {
+                commands
+                    .entity(entity)
+                    .insert((DemoCliParsed, CliOutcome(Err(error.to_string()))));
+                continue;
+            }
+        };
+        let spec = CliArgOsValue::from((invocation, "spec"))
+            .0
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from("website/demo-scenarios.ron"));
+        let demos_ron = CliArgOsValue::from((invocation, "demos-ron"))
+            .0
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from("website/demos.ron"));
+        let slugs = CliArgValue::from((invocation, "slug"))
+            .0
+            .map(|raw| {
+                raw.split(',')
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_owned)
+                    .collect()
+            })
+            .unwrap_or_default();
+        if invocation.command == "dx.demo.record" {
+            let out_dir = CliArgOsValue::from((invocation, "out-dir"))
+                .0
+                .map(PathBuf::from)
+                .unwrap_or_else(|| PathBuf::from("/tmp/vmux-demos-out"));
+            let jobs = CliArgValue::from((invocation, "jobs"))
+                .0
+                .and_then(|r| r.parse::<usize>().ok())
+                .filter(|n| *n >= 1)
+                .unwrap_or(2);
+            commands.entity(entity).insert((
+                DemoCliParsed,
+                DemoCliRecord {
+                    root,
+                    spec,
+                    demos_ron,
+                    slugs,
+                    out_dir,
+                    app_bundle: CliArgOsValue::from((invocation, "app-bundle"))
+                        .0
+                        .map(PathBuf::from),
+                    web_dist: CliArgOsValue::from((invocation, "web-dist"))
+                        .0
+                        .map(PathBuf::from),
+                    wallpaper: CliArgOsValue::from((invocation, "wallpaper"))
+                        .0
+                        .map(PathBuf::from),
+                    jobs,
+                    screenshots: CliFlag::from((invocation, "screenshots")).0,
+                    only_stale: CliFlag::from((invocation, "only-stale")).0,
+                },
+            ));
+        } else {
+            commands.entity(entity).insert((
+                DemoCliParsed,
+                DemoCliPublish {
+                    root,
+                    spec,
+                    demos_ron,
+                    slugs,
+                    manifest: CliArgOsValue::from((invocation, "manifest"))
+                        .0
+                        .map(PathBuf::from),
+                    verify_cdn: CliFlag::from((invocation, "verify-cdn")).0,
+                },
+            ));
+        }
+    }
 }
-
-#[derive(Component, Clone, Debug, PartialEq, Eq)]
-pub struct DemoCliReview {
-    pub root: PathBuf,
-    pub spec: PathBuf,
-    pub demos_ron: PathBuf,
-    pub media_dir: PathBuf,
-    pub out_dir: PathBuf,
-    pub slugs: Vec<String>,
-    pub json: bool,
-}
-
-#[derive(Component, Clone, Debug, PartialEq, Eq)]
-pub struct DemoCliPublish {
-    pub root: PathBuf,
-    pub spec: PathBuf,
-    pub demos_ron: PathBuf,
-    pub slugs: Vec<String>,
-    pub manifest: Option<PathBuf>,
-    pub verify_cdn: bool,
-}
-
-#[derive(Component, Clone, Debug, PartialEq, Eq)]
-pub struct DemoCliOutput {
-    pub ok: bool,
-    pub rendered: String,
-}
-
-#[derive(Component, Clone, Debug, PartialEq, Eq)]
-pub struct DemoCliReportOutput(pub String);
-
-#[derive(Component, Clone, Debug, Default, PartialEq, Eq)]
-pub struct DemoCliAsync;
 
 fn report(requests: Query<(Entity, &DemoCliOutput), Without<CliOutcome>>, mut commands: Commands) {
     for (entity, output) in &requests {
@@ -113,8 +234,6 @@ fn report(requests: Query<(Entity, &DemoCliOutput), Without<CliOutcome>>, mut co
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeMap;
-
-    use vmux_ecs::cli::CliInvocation;
 
     use super::*;
 

@@ -1,12 +1,12 @@
 use std::path::Path;
 use std::process::Command;
 
-use super::McpPlatform;
+use super::{ClearedFallbackOauthCredentials, OpenedExternalUrl};
 
-pub(crate) struct Platform;
+impl TryFrom<&str> for OpenedExternalUrl {
+    type Error = String;
 
-impl McpPlatform for Platform {
-    fn open_external_url(url: &str) -> Result<(), String> {
+    fn try_from(url: &str) -> Result<Self, Self::Error> {
         let status = Command::new("xdg-open")
             .arg(url)
             .status()
@@ -14,8 +14,12 @@ impl McpPlatform for Platform {
         if !status.success() {
             return Err(format!("System browser failed ({status})"));
         }
-        Ok(())
+        Ok(Self(()))
     }
+}
 
-    fn clear_fallback_oauth_credentials(_path: &Path) {}
+impl From<&Path> for ClearedFallbackOauthCredentials {
+    fn from(_path: &Path) -> Self {
+        Self(())
+    }
 }

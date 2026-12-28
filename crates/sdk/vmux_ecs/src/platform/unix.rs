@@ -1,17 +1,19 @@
-use std::fs::{File, OpenOptions};
-use std::io;
+use std::fs::{self, OpenOptions};
+use std::io::{self, Error, ErrorKind};
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
 
-use super::EcsPlatform;
+#[cfg(all(host, feature = "host"))]
+use super::NofollowNonblockFlags;
+use super::OpenedRegularFile;
 
-pub(crate) struct Host;
+impl TryFrom<&Path> for OpenedRegularFile {
+    type Error = io::Error;
 
-impl EcsPlatform for Host {
-    fn open_regular_nonblock(path: &Path) -> io::Result<File> {
-        if !std::fs::metadata(path)?.file_type().is_file() {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidInput,
+    fn try_from(path: &Path) -> io::Result<Self> {
+        if !fs::metadata(path)?.file_type().is_file() {
+            return Err(Error::new(
+                ErrorKind::InvalidInput,
                 "content digest requires a regular file",
             ));
         }
@@ -20,16 +22,19 @@ impl EcsPlatform for Host {
             .custom_flags(libc::O_NONBLOCK)
             .open(path)?;
         if !file.metadata()?.file_type().is_file() {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidInput,
+            return Err(Error::new(
+                ErrorKind::InvalidInput,
                 "content digest requires a regular file",
             ));
         }
-        Ok(file)
+        Ok(Self(file))
     }
+}
 
-    #[cfg(all(host, feature = "host"))]
-    fn apply_nofollow_nonblock_flags(options: &mut OpenOptions) {
+#[cfg(all(host, feature = "host"))]
+impl From<&mut OpenOptions> for NofollowNonblockFlags {
+    fn from(options: &mut OpenOptions) -> Self {
         options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+        Self(())
     }
 }

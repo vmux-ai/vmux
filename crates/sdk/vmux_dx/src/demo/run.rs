@@ -1,10 +1,11 @@
 use std::path::PathBuf;
 
-use bevy_app::App;
+use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::cli::CliInvocation;
 
 pub use crate::demo::storage::publish::DemoEnvConfig;
+use review::{DemoReviewCompleted, DemoReviewOutcome, DemoReviewPack, DemoReviewSpec};
 
 pub(crate) mod batch;
 pub(crate) mod browser_actions;
@@ -27,7 +28,23 @@ pub struct DemoPlugin;
 
 impl bevy_app::Plugin for DemoPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins((scheduler::DemoSchedulerPlugin, review::DemoReviewPlugin));
+        app.add_plugins(scheduler::DemoSchedulerPlugin)
+            .add_message::<DemoReviewCompleted>()
+            .add_systems(Update, execute_review);
+    }
+}
+
+fn execute_review(
+    requests: Query<(Entity, &DemoReviewSpec), Without<DemoReviewOutcome>>,
+    mut completed: MessageWriter<DemoReviewCompleted>,
+    mut commands: Commands,
+) {
+    for (entity, request) in &requests {
+        let result = DemoReviewPack::try_from(request);
+        commands
+            .entity(entity)
+            .insert(DemoReviewOutcome(result.clone()));
+        completed.write(DemoReviewCompleted { entity, result });
     }
 }
 

@@ -75,7 +75,6 @@ crates/sdk/vmux_dx/src/launch.rs|dispatch_storage_clean
 crates/sdk/vmux_dx/src/launch.rs|dispatch_storage_finish
 crates/sdk/vmux_dx/src/launch.rs|dispatch_storage_preflight
 crates/sdk/vmux_dx/src/launch.rs|dispatch_storage_status
-crates/sdk/vmux_dx/src/package/version_bump.rs|handle_bump_version
 crates/sdk/vmux_dx/src/workflow.rs|handle_list
 crates/sdk/vmux_ecs/src/feedback/undo_bridge.rs|dispatch_action
 crates/sdk/vmux_ecs/src/watch_runtime/pipeline.rs|process_events

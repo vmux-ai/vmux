@@ -1,107 +1,145 @@
-#[cfg(feature = "shutdown-signal")]
-use std::future::Future;
-#[cfg(feature = "relaunch")]
-use std::path::Path;
+#[cfg(all(not(unix), feature = "shutdown-signal"))]
+use std::process;
 
-#[cfg(feature = "native")]
+#[cfg(all(feature = "native", feature = "menu-native"))]
 use bevy_ecs::entity::Entity;
-#[cfg(feature = "shutdown-signal")]
-use vmux_ecs::channel::MessageSender;
-#[cfg(feature = "notify")]
-use vmux_ecs::notify::OsNotify;
+#[cfg(all(not(unix), feature = "shutdown-signal"))]
+use tokio::signal;
 
-use super::WindowPlatform;
+#[cfg(any(feature = "native", feature = "notify"))]
+use super::PlatformQuery;
+#[cfg(feature = "native")]
+use super::WindowBackdropApply;
 #[cfg(all(unix, feature = "relaunch"))]
 use super::unix::UnixRelaunch;
 #[cfg(all(unix, feature = "shutdown-signal"))]
 use super::unix::UnixShutdownSignal;
-#[cfg(feature = "native")]
-use crate::backdrop::{BackdropEnvConfig, BackdropOutcome, SystemAppearance, WindowBackdropConfig};
+#[cfg(all(feature = "native", feature = "menu-native"))]
+use super::{NativeMenuWindowHandle, NeedsNativeMenuWindow};
+#[cfg(feature = "notify")]
+use super::{NotificationAuthRequested, NotificationBatch, PostedNotifications};
+#[cfg(feature = "relaunch")]
+use super::{RelaunchRequest, SpawnedRelaunch};
 #[cfg(feature = "shutdown-signal")]
+use super::{ShutdownSignalFuture, ShutdownSignalRequest};
+#[cfg(feature = "native")]
+use crate::backdrop::{BackdropEnvConfig, BackdropOutcome, SystemAppearance};
+#[cfg(all(not(unix), feature = "shutdown-signal"))]
 use crate::shutdown_signal::ShutdownRequested;
 
-pub(crate) struct Platform;
-
-impl WindowPlatform for Platform {
-    #[cfg(feature = "notify")]
-    fn request_notification_auth() {}
-
-    #[cfg(feature = "notify")]
-    fn post_notifications(events: &[OsNotify], mut next_id: impl FnMut() -> String) {
-        for _ in events {
-            let _ = next_id();
-        }
+#[cfg(feature = "notify")]
+impl From<PlatformQuery> for NotificationAuthRequested {
+    fn from(_: PlatformQuery) -> Self {
+        Self(())
     }
+}
 
-    #[cfg(feature = "relaunch")]
-    fn spawn_relaunch(
-        exe: &Path,
-        profile: &str,
-        data_dir: Option<&str>,
-        dyld_library_path: Option<&str>,
-    ) -> Result<(), String> {
+#[cfg(feature = "notify")]
+impl<F> From<NotificationBatch<'_, F>> for PostedNotifications
+where
+    F: FnMut() -> String,
+{
+    fn from(mut batch: NotificationBatch<'_, F>) -> Self {
+        for _ in batch.events {
+            let _ = (batch.next_id)();
+        }
+        Self(())
+    }
+}
+
+#[cfg(feature = "relaunch")]
+impl TryFrom<RelaunchRequest<'_>> for SpawnedRelaunch {
+    type Error = String;
+
+    fn try_from(request: RelaunchRequest<'_>) -> Result<Self, Self::Error> {
         #[cfg(unix)]
         {
             UnixRelaunch {
+                exe: request.exe,
+                profile: request.profile,
+                data_dir: request.data_dir,
+                dyld_library_path: request.dyld_library_path,
+            }
+            .spawn()?;
+            Ok(Self(()))
+        }
+        #[cfg(not(unix))]
+        {
+            let RelaunchRequest {
                 exe,
                 profile,
                 data_dir,
                 dyld_library_path,
-            }
-            .spawn()
-        }
-        #[cfg(not(unix))]
-        {
+            } = request;
             let _ = (exe, profile, data_dir, dyld_library_path);
             Err("relaunch is unsupported on this platform".to_string())
         }
     }
+}
 
-    #[cfg(feature = "shutdown-signal")]
-    fn run_shutdown_signal_loop(
-        sender: MessageSender<ShutdownRequested>,
-        wake: impl FnOnce() + Send,
-    ) -> impl Future<Output = ()> + Send {
-        async move {
+#[cfg(feature = "shutdown-signal")]
+impl<F> From<ShutdownSignalRequest<F>> for ShutdownSignalFuture
+where
+    F: FnOnce() + Send + 'static,
+{
+    fn from(request: ShutdownSignalRequest<F>) -> Self {
+        Self(Box::pin(async move {
             #[cfg(unix)]
-            UnixShutdownSignal { sender, wake }.run().await;
+            UnixShutdownSignal {
+                sender: request.sender,
+                wake: request.wake,
+            }
+            .run()
+            .await;
             #[cfg(not(unix))]
             {
-                let _ = tokio::signal::ctrl_c().await;
-                let _ = sender.send(ShutdownRequested);
-                wake();
-                let _ = tokio::signal::ctrl_c().await;
-                std::process::exit(130);
+                let _ = signal::ctrl_c().await;
+                let _ = request.sender.send(ShutdownRequested);
+                (request.wake)();
+                let _ = signal::ctrl_c().await;
+                process::exit(130);
             }
-        }
+        }))
     }
+}
 
-    #[cfg(all(feature = "native", feature = "menu-native"))]
-    fn needs_native_menu_window() -> bool {
-        false
+#[cfg(all(feature = "native", feature = "menu-native"))]
+impl From<PlatformQuery> for NeedsNativeMenuWindow {
+    fn from(_: PlatformQuery) -> Self {
+        Self(false)
     }
+}
 
-    #[cfg(all(feature = "native", feature = "menu-native"))]
-    fn native_menu_window_handle(_window_entity: Entity) -> Option<isize> {
-        None
+#[cfg(all(feature = "native", feature = "menu-native"))]
+impl From<Entity> for NativeMenuWindowHandle {
+    fn from(_window_entity: Entity) -> Self {
+        Self(None)
     }
+}
 
-    #[cfg(feature = "native")]
-    fn read_backdrop_env() -> BackdropEnvConfig {
-        BackdropEnvConfig::default()
+#[cfg(feature = "native")]
+impl From<PlatformQuery> for BackdropEnvConfig {
+    fn from(_: PlatformQuery) -> Self {
+        Self::default()
     }
+}
 
-    #[cfg(feature = "native")]
-    fn detect_system_appearance(_env: &BackdropEnvConfig) -> SystemAppearance {
-        SystemAppearance::Unknown
+#[cfg(feature = "native")]
+impl From<&BackdropEnvConfig> for SystemAppearance {
+    fn from(_env: &BackdropEnvConfig) -> Self {
+        Self::Unknown
     }
+}
 
-    #[cfg(feature = "native")]
-    fn apply_window_backdrop(
-        _window_entity: Entity,
-        _config: WindowBackdropConfig,
-        _env: &BackdropEnvConfig,
-    ) -> BackdropOutcome {
-        BackdropOutcome::SolidFallback
+#[cfg(feature = "native")]
+impl From<WindowBackdropApply<'_>> for BackdropOutcome {
+    fn from(request: WindowBackdropApply<'_>) -> Self {
+        let WindowBackdropApply {
+            window_entity,
+            config,
+            env,
+        } = request;
+        let _ = (window_entity, config, env);
+        Self::SolidFallback
     }
 }

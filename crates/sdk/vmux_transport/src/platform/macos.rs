@@ -1,44 +1,53 @@
 use std::ffi::c_void;
-use std::future::Future;
+use std::fs;
 use std::io;
+use std::mem;
 use std::os::fd::AsRawFd;
 use std::path::Path;
+use std::ptr;
+use std::slice;
 
 use tokio::net::UnixStream;
-use tokio::net::unix::{OwnedReadHalf, OwnedWriteHalf};
 
 use crate::local_endpoint::{HostName, PeerCredentials};
 
-use super::TransportPlatform;
+use super::{
+    CodeRequirementText, CurrentEuid, LocalHostName, LocalPeerCredentials, PeerCodeVerification,
+    PlatformQuery, SocketConnectFuture, SplitLocalSocket,
+};
 
 type NativeRef = *const c_void;
 
-pub(crate) struct Host;
+impl TryFrom<&Path> for CodeRequirementText {
+    type Error = io::Error;
 
-impl TransportPlatform for Host {
-    fn code_requirement(path: &Path) -> io::Result<String> {
-        let path = std::fs::canonicalize(path)?;
+    fn try_from(path: &Path) -> io::Result<Self> {
+        let path = fs::canonicalize(path)?;
         let url = Object::try_from(path.as_path())?;
-        let mut pointer = std::ptr::null();
+        let mut pointer = ptr::null();
         let status = unsafe { SecStaticCodeCreateWithPath(url.0, 0, &mut pointer) };
         let code = Object::new(status, pointer)?;
-        let status = unsafe { SecStaticCodeCheckValidity(code.0, 0, std::ptr::null()) };
+        let status = unsafe { SecStaticCodeCheckValidity(code.0, 0, ptr::null()) };
         if status != 0 {
             return Err(io::Error::other(format!(
                 "invalid trusted executable signature: {status}"
             )));
         }
-        let mut pointer = std::ptr::null();
+        let mut pointer = ptr::null();
         let status = unsafe { SecCodeCopyDesignatedRequirement(code.0, 0, &mut pointer) };
         let requirement = Object::new(status, pointer)?;
-        let mut pointer = std::ptr::null();
+        let mut pointer = ptr::null();
         let status = unsafe { SecRequirementCopyString(requirement.0, 0, &mut pointer) };
-        String::try_from(Object::new(status, pointer)?)
+        String::try_from(Object::new(status, pointer)?).map(Self)
     }
+}
 
-    fn verify_peer_code(stream: &UnixStream, requirement: &str) -> io::Result<bool> {
+impl TryFrom<(&UnixStream, &str)> for PeerCodeVerification {
+    type Error = io::Error;
+
+    fn try_from((stream, requirement): (&UnixStream, &str)) -> io::Result<Self> {
         let mut token = [0u32; 8];
-        let mut length = std::mem::size_of_val(&token) as libc::socklen_t;
+        let mut length = mem::size_of_val(&token) as libc::socklen_t;
         let status = unsafe {
             libc::getsockopt(
                 stream.as_raw_fd(),
@@ -51,58 +60,71 @@ impl TransportPlatform for Host {
         if status != 0 {
             return Err(io::Error::last_os_error());
         }
-        if length as usize != std::mem::size_of_val(&token) {
+        if length as usize != mem::size_of_val(&token) {
             return Err(io::Error::other("invalid Unix peer audit token"));
         }
-        let bytes = unsafe {
-            std::slice::from_raw_parts(token.as_ptr().cast::<u8>(), std::mem::size_of_val(&token))
-        };
+        let bytes =
+            unsafe { slice::from_raw_parts(token.as_ptr().cast::<u8>(), mem::size_of_val(&token)) };
         let audit = Object::try_from(bytes)?;
         let key = unsafe { kSecGuestAttributeAudit };
         let attributes = Object::try_from((key, audit.0))?;
-        let mut pointer = std::ptr::null();
-        let status = unsafe {
-            SecCodeCopyGuestWithAttributes(std::ptr::null(), attributes.0, 0, &mut pointer)
-        };
+        let mut pointer = ptr::null();
+        let status =
+            unsafe { SecCodeCopyGuestWithAttributes(ptr::null(), attributes.0, 0, &mut pointer) };
         let guest = Object::new(status, pointer)?;
         let text = Object::try_from(requirement)?;
-        let mut pointer = std::ptr::null();
+        let mut pointer = ptr::null();
         let status = unsafe { SecRequirementCreateWithString(text.0, 0, &mut pointer) };
         let requirement = Object::new(status, pointer)?;
-        Ok(unsafe { SecCodeCheckValidity(guest.0, 0, requirement.0) } == 0)
+        Ok(Self(
+            unsafe { SecCodeCheckValidity(guest.0, 0, requirement.0) } == 0,
+        ))
     }
+}
 
-    fn current_euid() -> Option<u32> {
-        Some(unsafe { libc::geteuid() })
+impl From<PlatformQuery> for CurrentEuid {
+    fn from(_: PlatformQuery) -> Self {
+        Self(Some(unsafe { libc::geteuid() }))
     }
+}
 
-    fn host_name() -> Option<String> {
+impl From<PlatformQuery> for LocalHostName {
+    fn from(_: PlatformQuery) -> Self {
         let mut buffer = [0u8; 256];
         let status =
             unsafe { libc::gethostname(buffer.as_mut_ptr().cast::<libc::c_char>(), buffer.len()) };
         if status != 0 {
-            return None;
+            return Self(None);
         }
         buffer[255] = 0;
-        HostName::try_from(&buffer[..]).ok().map(String::from)
+        Self(HostName::try_from(&buffer[..]).ok().map(String::from))
     }
+}
 
-    fn connect_socket(path: &Path) -> impl Future<Output = io::Result<UnixStream>> + Send {
+impl From<&Path> for SocketConnectFuture {
+    fn from(path: &Path) -> Self {
         let path = path.to_path_buf();
-        async move { UnixStream::connect(path).await }
+        Self(Box::pin(async move { UnixStream::connect(path).await }))
     }
+}
 
-    fn split_socket(stream: UnixStream) -> (OwnedReadHalf, OwnedWriteHalf) {
-        stream.into_split()
+impl From<UnixStream> for SplitLocalSocket {
+    fn from(stream: UnixStream) -> Self {
+        let (read, write) = stream.into_split();
+        Self(read, write)
     }
+}
 
-    fn peer_cred(stream: &UnixStream) -> io::Result<PeerCredentials> {
+impl TryFrom<&UnixStream> for LocalPeerCredentials {
+    type Error = io::Error;
+
+    fn try_from(stream: &UnixStream) -> io::Result<Self> {
         let credentials = stream.peer_cred()?;
-        Ok(PeerCredentials {
+        Ok(Self(PeerCredentials {
             uid: credentials.uid(),
             gid: Some(credentials.gid()),
             pid: credentials.pid().map(|pid| pid as u32),
-        })
+        }))
     }
 }
 
@@ -126,7 +148,7 @@ impl TryFrom<&Path> for Object {
         let bytes = path.as_os_str().as_encoded_bytes();
         let pointer = unsafe {
             CFURLCreateFromFileSystemRepresentation(
-                std::ptr::null(),
+                ptr::null(),
                 bytes.as_ptr(),
                 bytes.len() as isize,
                 false,
@@ -142,7 +164,7 @@ impl TryFrom<&str> for Object {
     fn try_from(text: &str) -> io::Result<Self> {
         let pointer = unsafe {
             CFStringCreateWithBytes(
-                std::ptr::null(),
+                ptr::null(),
                 text.as_ptr(),
                 text.len() as isize,
                 0x08000100,
@@ -157,8 +179,7 @@ impl TryFrom<&[u8]> for Object {
     type Error = io::Error;
 
     fn try_from(bytes: &[u8]) -> io::Result<Self> {
-        let pointer =
-            unsafe { CFDataCreate(std::ptr::null(), bytes.as_ptr(), bytes.len() as isize) };
+        let pointer = unsafe { CFDataCreate(ptr::null(), bytes.as_ptr(), bytes.len() as isize) };
         Self::new(0, pointer)
     }
 }
@@ -167,16 +188,8 @@ impl TryFrom<(NativeRef, NativeRef)> for Object {
     type Error = io::Error;
 
     fn try_from((key, value): (NativeRef, NativeRef)) -> io::Result<Self> {
-        let pointer = unsafe {
-            CFDictionaryCreate(
-                std::ptr::null(),
-                &key,
-                &value,
-                1,
-                std::ptr::null(),
-                std::ptr::null(),
-            )
-        };
+        let pointer =
+            unsafe { CFDictionaryCreate(ptr::null(), &key, &value, 1, ptr::null(), ptr::null()) };
         Self::new(0, pointer)
     }
 }

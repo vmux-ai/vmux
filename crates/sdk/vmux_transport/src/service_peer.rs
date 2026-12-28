@@ -1,14 +1,17 @@
 use std::path::Path;
 
 use crate::local_endpoint::PeerCredentials;
-use crate::platform::{Host, LocalStream, TransportPlatform};
+use crate::platform::{
+    CodeRequirementText, LocalHostName, LocalPeerCredentials, LocalStream, PeerCodeVerification,
+    PlatformQuery,
+};
 
 #[derive(Clone, Debug)]
 pub struct CodeRequirement(String);
 
 impl CodeRequirement {
     pub fn for_binary(path: &Path) -> std::io::Result<Self> {
-        Host::code_requirement(path).map(Self)
+        CodeRequirementText::try_from(path).map(|text| Self(text.0))
     }
 }
 
@@ -25,9 +28,11 @@ impl LocalPeer {
         stream: &LocalStream,
         requirement: Option<&CodeRequirement>,
     ) -> std::io::Result<Self> {
-        let credentials = Host::peer_cred(stream)?;
+        let credentials = LocalPeerCredentials::try_from(stream)?.0;
         let verified_code = match requirement {
-            Some(requirement) => Host::verify_peer_code(stream, &requirement.0).unwrap_or(false),
+            Some(requirement) => PeerCodeVerification::try_from((stream, requirement.0.as_str()))
+                .map(|verified| verified.0)
+                .unwrap_or(false),
             None => false,
         };
         Ok(Self {
@@ -39,7 +44,7 @@ impl LocalPeer {
     }
 
     pub fn host_name() -> Option<String> {
-        Host::host_name()
+        LocalHostName::from(PlatformQuery(())).0
     }
 
     pub fn credentials(&self) -> PeerCredentials {

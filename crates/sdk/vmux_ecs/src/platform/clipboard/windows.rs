@@ -15,7 +15,10 @@ use std::time::Duration;
 use tracing::warn;
 
 #[cfg(target_os = "windows")]
-use super::ClipboardPlatform;
+use super::{
+    ClipboardHasImage, ClipboardHtmlRead, ClipboardHtmlWrite, ClipboardImageFilePath,
+    ClipboardImagePng, ClipboardImageTiff, ClipboardQuery, ClipboardTextRead, ClipboardTextWrite,
+};
 
 #[cfg(target_os = "windows")]
 const CF_UNICODETEXT: u32 = 13;
@@ -414,54 +417,77 @@ impl ClipboardFormat {
 }
 
 #[cfg(target_os = "windows")]
-pub(crate) struct Host;
-
-#[cfg(target_os = "windows")]
-impl ClipboardPlatform for Host {
-    fn write_blocking(text: &str) -> bool {
+impl From<&str> for ClipboardTextWrite {
+    fn from(text: &str) -> Self {
         let wide = WideText::from(text);
         let bytes = WideBytes::from(&wide);
-        ClipboardFormat { id: CF_UNICODETEXT }.write_bytes(&bytes.0)
+        Self(ClipboardFormat { id: CF_UNICODETEXT }.write_bytes(&bytes.0))
     }
+}
 
-    fn read_text() -> Option<String> {
-        let bytes = ClipboardFormat { id: CF_UNICODETEXT }.read_bytes()?;
-        let wide = WideText::from(bytes.as_slice());
-        Some(String::from(&wide))
+#[cfg(target_os = "windows")]
+impl From<ClipboardQuery> for ClipboardTextRead {
+    fn from(_: ClipboardQuery) -> Self {
+        let text = ClipboardFormat { id: CF_UNICODETEXT }
+            .read_bytes()
+            .map(|bytes| {
+                let wide = WideText::from(bytes.as_slice());
+                String::from(&wide)
+            });
+        Self(text)
     }
+}
 
-    fn write_html_blocking(html: &str) -> bool {
+#[cfg(target_os = "windows")]
+impl From<&str> for ClipboardHtmlWrite {
+    fn from(html: &str) -> Self {
         let Some(format) = ClipboardFormat::registered("HTML Format") else {
-            return false;
+            return Self(false);
         };
         let payload = CfHtml::from(html);
-        format.write_bytes(&payload.0)
+        Self(format.write_bytes(&payload.0))
     }
+}
 
-    fn read_html() -> Option<String> {
-        let format = ClipboardFormat::registered("HTML Format")?;
-        let bytes = format.read_bytes()?;
-        HtmlFragment::try_from(bytes.as_slice())
-            .ok()
-            .map(|fragment| fragment.0)
+#[cfg(target_os = "windows")]
+impl From<ClipboardQuery> for ClipboardHtmlRead {
+    fn from(_: ClipboardQuery) -> Self {
+        let html = ClipboardFormat::registered("HTML Format")
+            .and_then(ClipboardFormat::read_bytes)
+            .and_then(|bytes| HtmlFragment::try_from(bytes.as_slice()).ok())
+            .map(|fragment| fragment.0);
+        Self(html)
     }
+}
 
-    fn has_image() -> bool {
-        ClipboardFormat::registered("PNG").is_some_and(ClipboardFormat::is_available)
+#[cfg(target_os = "windows")]
+impl From<ClipboardQuery> for ClipboardHasImage {
+    fn from(_: ClipboardQuery) -> Self {
+        Self(ClipboardFormat::registered("PNG").is_some_and(ClipboardFormat::is_available))
     }
+}
 
-    fn read_image_png() -> Option<Vec<u8>> {
-        let format = ClipboardFormat::registered("PNG")?;
-        let bytes = format.read_bytes()?;
-        (!bytes.is_empty()).then_some(bytes)
+#[cfg(target_os = "windows")]
+impl From<ClipboardQuery> for ClipboardImagePng {
+    fn from(_: ClipboardQuery) -> Self {
+        let bytes = ClipboardFormat::registered("PNG")
+            .and_then(ClipboardFormat::read_bytes)
+            .filter(|bytes| !bytes.is_empty());
+        Self(bytes)
     }
+}
 
-    fn read_image_tiff() -> Option<Vec<u8>> {
-        None
+#[cfg(target_os = "windows")]
+impl From<ClipboardQuery> for ClipboardImageTiff {
+    fn from(_: ClipboardQuery) -> Self {
+        Self(None)
     }
+}
 
-    fn image_file_path() -> Option<String> {
-        None
+#[cfg(target_os = "windows")]
+impl From<ClipboardQuery> for ClipboardImageFilePath {
+    fn from(_: ClipboardQuery) -> Self {
+        Self(None)
     }
 }
 

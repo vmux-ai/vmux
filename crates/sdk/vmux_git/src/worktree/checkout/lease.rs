@@ -4,7 +4,7 @@ use std::fs::Metadata;
 use std::path::PathBuf;
 use vmux_ecs::{Cwd, OperationTarget};
 
-use crate::platform::{GitPlatform, Host};
+use crate::platform::FileIdentity;
 
 #[derive(Component)]
 pub(super) struct Checkout;
@@ -53,7 +53,7 @@ pub(super) struct Identity {
 
 impl Identity {
     pub(super) fn from_metadata(metadata: &Metadata) -> Self {
-        let (device, inode) = Host::file_identity(metadata).unwrap_or((0, 0));
+        let (device, inode) = FileIdentity::from(metadata).0.unwrap_or((0, 0));
         Self { device, inode }
     }
 }
@@ -62,7 +62,7 @@ pub(super) struct IdentityOps(pub(super) Identity);
 
 impl IdentityOps {
     pub(super) fn matches(self, metadata: &Metadata) -> bool {
-        metadata.is_dir() && Host::file_identity(metadata) == Some((self.0.device, self.0.inode))
+        metadata.is_dir() && FileIdentity::from(metadata).0 == Some((self.0.device, self.0.inode))
     }
 }
 

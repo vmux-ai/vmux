@@ -1,6 +1,0 @@
-crates/sdk/vmux_ecs/src/platform.rs|EcsPlatform
-crates/sdk/vmux_ecs/src/platform/clipboard.rs|ClipboardPlatform
-crates/sdk/vmux_git/src/platform.rs|GitPlatform
-crates/sdk/vmux_mcp/src/platform.rs|McpPlatform
-crates/sdk/vmux_transport/src/platform.rs|TransportPlatform
-crates/sdk/vmux_window/src/platform.rs|WindowPlatform

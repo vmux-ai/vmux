@@ -5,7 +5,7 @@ use std::time::Duration;
 use vmux_job::blocking::CancelToken;
 use vmux_job::process::{BoundedProcess, BoundedProcessOptions, ProcessError};
 
-use crate::platform::{GitPlatform, Host};
+use crate::platform::{ConfiguredCommand, GhExecutable, PlatformQuery};
 
 pub(super) struct GitHubCli(pub(super) PathBuf, pub(super) CancelToken);
 
@@ -43,8 +43,9 @@ impl GitHubCli {
     }
 
     fn base_command(&self) -> Command {
-        let mut command = crate::storage::LocalCommand::command(Host::gh_executable());
-        Host::configure_command(&mut command);
+        let mut command =
+            crate::storage::LocalCommand::command(GhExecutable::from(PlatformQuery(())).0);
+        let _ = ConfiguredCommand::from(&mut command);
         command
             .current_dir(&self.0)
             .env("GH_PROMPT_DISABLED", "1")

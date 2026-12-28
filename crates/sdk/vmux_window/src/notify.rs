@@ -2,7 +2,9 @@ use bevy_app::{App, Plugin, Startup, Update};
 use bevy_ecs::prelude::{Commands, Component, Entity, MessageReader, Name, Resource, Single, With};
 use vmux_ecs::notify::OsNotify;
 
-use crate::platform::{Host, WindowPlatform};
+use crate::platform::{
+    NotificationAuthRequested, NotificationBatch, PlatformQuery, PostedNotifications,
+};
 
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct NotificationEnvConfig {
@@ -99,7 +101,7 @@ fn spawn_sequence(mut commands: Commands) {
 
 fn request_notification_auth(config: Single<&NotificationConfig>) {
     if !config.disabled {
-        Host::request_notification_auth();
+        let _ = NotificationAuthRequested::from(PlatformQuery(()));
     }
 }
 
@@ -116,10 +118,13 @@ fn post_os_notifications(
     if events.is_empty() {
         return;
     }
-    Host::post_notifications(&events, || {
-        let seq = sequence.0;
-        sequence.0 = sequence.0.wrapping_add(1);
-        format!("{}-{seq}", config.identifier_prefix)
+    let _ = PostedNotifications::from(NotificationBatch {
+        events: &events,
+        next_id: || {
+            let seq = sequence.0;
+            sequence.0 = sequence.0.wrapping_add(1);
+            format!("{}-{seq}", config.identifier_prefix)
+        },
     });
 }
 

@@ -6,6 +6,7 @@ use std::os::windows::io::AsRawHandle;
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::ptr;
 use std::time::UNIX_EPOCH;
 
 use crate::core::repository::GitError;
@@ -14,43 +15,62 @@ use crate::windows_exec::{
     WindowsGitToolLookup, WindowsWidePath,
 };
 
-use super::GitPlatform;
+#[cfg(feature = "ui")]
+use super::GhExecutable;
+use super::{
+    ConfiguredCommand, ExclusiveLockAttempt, ExclusiveRename, FileDescriptorId, FileIdentity,
+    GitExecutable, IndexPathSpec, MetadataIdentity, MetadataMarker, PlatformPath,
+    PlatformPathBytes, PlatformQuery, RegularReadFlags, WorktreeFileLocked, WorktreeFileUnlocked,
+};
 
-pub(crate) struct Host;
-
-impl GitPlatform for Host {
-    fn configure_command(command: &mut Command) {
+impl From<&mut Command> for ConfiguredCommand {
+    fn from(command: &mut Command) -> Self {
         command.creation_flags(CREATE_NO_WINDOW);
+        Self(())
     }
+}
 
-    fn git_executable() -> OsString {
-        WindowsGitToolLookup::from_env("git")
-            .resolve_with(|candidate| candidate.is_file().then(|| candidate.to_path_buf()))
-            .map(PathBuf::into_os_string)
-            .unwrap_or_else(|| OsString::from("git.exe"))
-    }
-
-    #[cfg(feature = "ui")]
-    fn gh_executable() -> OsString {
-        WindowsGitToolLookup::from_env("gh")
-            .resolve_with(|candidate| candidate.is_file().then(|| candidate.to_path_buf()))
-            .map(PathBuf::into_os_string)
-            .unwrap_or_else(|| OsString::from("gh.exe"))
-    }
-
-    fn metadata_identity(metadata: &Metadata) -> (u64, u64) {
-        (
-            u64::from(metadata.file_attributes()),
-            metadata.creation_time(),
+impl From<PlatformQuery> for GitExecutable {
+    fn from(_: PlatformQuery) -> Self {
+        Self(
+            WindowsGitToolLookup::from_env("git")
+                .resolve_with(|candidate| candidate.is_file().then(|| candidate.to_path_buf()))
+                .map(PathBuf::into_os_string)
+                .unwrap_or_else(|| OsString::from("git.exe")),
         )
     }
+}
 
-    fn file_identity(_metadata: &Metadata) -> Option<(u64, u64)> {
-        None
+#[cfg(feature = "ui")]
+impl From<PlatformQuery> for GhExecutable {
+    fn from(_: PlatformQuery) -> Self {
+        Self(
+            WindowsGitToolLookup::from_env("gh")
+                .resolve_with(|candidate| candidate.is_file().then(|| candidate.to_path_buf()))
+                .map(PathBuf::into_os_string)
+                .unwrap_or_else(|| OsString::from("gh.exe")),
+        )
     }
+}
 
-    fn metadata_marker(metadata: &Metadata) -> (u64, u64, u64, i64, i64) {
-        let (attrs, created) = Self::metadata_identity(metadata);
+impl From<&Metadata> for MetadataIdentity {
+    fn from(metadata: &Metadata) -> Self {
+        Self((
+            u64::from(metadata.file_attributes()),
+            metadata.creation_time(),
+        ))
+    }
+}
+
+impl From<&Metadata> for FileIdentity {
+    fn from(_metadata: &Metadata) -> Self {
+        Self(None)
+    }
+}
+
+impl From<&Metadata> for MetadataMarker {
+    fn from(metadata: &Metadata) -> Self {
+        let (attrs, created) = MetadataIdentity::from(metadata).0;
         if metadata.is_file() {
             let (secs, nanos) = metadata
                 .modified()
@@ -62,12 +82,16 @@ impl GitPlatform for Host {
                         i64::from(duration.subsec_nanos()),
                     )
                 });
-            return (attrs, created, metadata.len(), secs, nanos);
+            return Self((attrs, created, metadata.len(), secs, nanos));
         }
-        (attrs, created, 0, 0, 0)
+        Self((attrs, created, 0, 0, 0))
     }
+}
 
-    fn lock_worktree_file(file: &File) -> Result<(), GitError> {
+impl TryFrom<&File> for WorktreeFileLocked {
+    type Error = GitError;
+
+    fn try_from(file: &File) -> Result<Self, Self::Error> {
         let mut overlapped = Overlapped::zeroed();
         let ok = unsafe {
             LockFileEx(
@@ -82,50 +106,72 @@ impl GitPlatform for Host {
         if ok == 0 {
             return Err(GitError(format!(
                 "failed to acquire worktree lock: {}",
-                std::io::Error::last_os_error()
+                io::Error::last_os_error()
             )));
         }
-        Ok(())
+        Ok(Self(()))
     }
+}
 
-    fn unlock_worktree_file(file: &File) {
+impl From<&File> for WorktreeFileUnlocked {
+    fn from(file: &File) -> Self {
         let mut overlapped = Overlapped::zeroed();
         let _ = unsafe { UnlockFileEx(file.as_raw_handle(), 0, 1, 0, &mut overlapped) };
+        Self(())
     }
+}
 
-    fn try_lock_exclusive(_file: &File) -> io::Result<bool> {
+impl TryFrom<&File> for ExclusiveLockAttempt {
+    type Error = io::Error;
+
+    fn try_from(_file: &File) -> io::Result<Self> {
         Err(io::Error::new(
             io::ErrorKind::Unsupported,
             "file locking unsupported on this platform",
         ))
     }
+}
 
-    fn file_descriptor_id(_file: &File) -> Option<String> {
-        None
+impl From<&File> for FileDescriptorId {
+    fn from(_file: &File) -> Self {
+        Self(None)
     }
+}
 
-    fn apply_regular_read_flags(options: &mut OpenOptions) {
+impl From<&mut OpenOptions> for RegularReadFlags {
+    fn from(options: &mut OpenOptions) -> Self {
         options.custom_flags(FILE_FLAG_OPEN_REPARSE_POINT);
+        Self(())
     }
+}
 
-    fn path_bytes(path: &Path) -> Vec<u8> {
-        Vec::from(WindowsGitPath::from(path))
+impl From<&Path> for PlatformPathBytes {
+    fn from(path: &Path) -> Self {
+        Self(Vec::from(WindowsGitPath::from(path)))
     }
+}
 
-    fn path_from_bytes(bytes: &[u8]) -> PathBuf {
-        PathBuf::from(String::from_utf8_lossy(bytes).into_owned())
+impl From<&[u8]> for PlatformPath {
+    fn from(bytes: &[u8]) -> Self {
+        Self(PathBuf::from(String::from_utf8_lossy(bytes).into_owned()))
     }
+}
 
-    fn index_path_spec(target: &Path) -> OsString {
-        WindowsGitPath::from(target).index_path_spec()
+impl From<&Path> for IndexPathSpec {
+    fn from(target: &Path) -> Self {
+        Self(WindowsGitPath::from(target).index_path_spec())
     }
+}
 
-    fn rename_exclusive(source: &Path, destination: &Path) -> io::Result<()> {
+impl TryFrom<(&Path, &Path)> for ExclusiveRename {
+    type Error = io::Error;
+
+    fn try_from((source, destination): (&Path, &Path)) -> io::Result<Self> {
         let src_wide = WindowsWidePath::from(source);
         let dst_wide = WindowsWidePath::from(destination);
         let ok = unsafe { MoveFileExW(src_wide.0.as_ptr(), dst_wide.0.as_ptr(), 0) };
         if ok != 0 {
-            return Ok(());
+            return Ok(Self(()));
         }
         Err(io::Error::last_os_error())
     }
@@ -147,7 +193,7 @@ impl Overlapped {
             internal_high: 0,
             offset: 0,
             offset_high: 0,
-            event: std::ptr::null_mut(),
+            event: ptr::null_mut(),
         }
     }
 }

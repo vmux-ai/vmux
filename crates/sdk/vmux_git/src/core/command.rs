@@ -12,7 +12,10 @@ use vmux_job::process::{
 };
 
 use crate::core::repository::GitError;
-use crate::platform::{GitPlatform, Host};
+use crate::platform::{
+    AppendedDiffSpool, ConfiguredCommand, DiffSpoolAppend, GitExecutable, PlatformPath,
+    PlatformPathBytes, PlatformQuery,
+};
 
 const DEFAULT_GIT_ARGS: [&str; 8] = [
     "-c",
@@ -32,8 +35,9 @@ impl GitCommand {
     pub(crate) const OPERATION_TIMEOUT: Duration = Duration::from_secs(900);
 
     pub(crate) fn command(root: &Path) -> Command {
-        let mut command = crate::storage::LocalCommand::command(Host::git_executable());
-        Host::configure_command(&mut command);
+        let mut command =
+            crate::storage::LocalCommand::command(GitExecutable::from(PlatformQuery(())).0);
+        let _ = ConfiguredCommand::from(&mut command);
         command.current_dir(root).args(DEFAULT_GIT_ARGS);
         GitEnv::scrub(&mut command);
         for variable in GitProcess::local_env_vars() {
@@ -123,11 +127,11 @@ impl GitCommand {
     }
 
     pub(crate) fn path_bytes(path: &Path) -> Vec<u8> {
-        Host::path_bytes(path)
+        PlatformPathBytes::from(path).0
     }
 
     pub(crate) fn path_from_bytes(bytes: &[u8]) -> PathBuf {
-        Host::path_from_bytes(bytes)
+        PlatformPath::from(bytes).0
     }
 
     #[cfg(test)]
@@ -146,8 +150,9 @@ impl GitProcess {
     fn local_env_vars() -> &'static [String] {
         static VARS: OnceLock<Vec<String>> = OnceLock::new();
         VARS.get_or_init(|| {
-            let mut command = crate::storage::LocalCommand::command(Host::git_executable());
-            Host::configure_command(&mut command);
+            let mut command =
+                crate::storage::LocalCommand::command(GitExecutable::from(PlatformQuery(())).0);
+            let _ = ConfiguredCommand::from(&mut command);
             command.args(["rev-parse", "--local-env-vars"]);
             let vars = Self(command, CancelToken::none())
                 .run(None, Self::TIMEOUT)
@@ -168,7 +173,7 @@ impl GitProcess {
 
     fn clone_from(command: &Command) -> Self {
         let mut cloned = crate::storage::LocalCommand::command(command.get_program());
-        Host::configure_command(&mut cloned);
+        let _ = ConfiguredCommand::from(&mut cloned);
         cloned.args(command.get_args());
         if let Some(dir) = command.get_current_dir() {
             cloned.current_dir(dir);
@@ -222,16 +227,21 @@ impl GitProcess {
     }
 
     fn spool_into(self, file: &mut File) -> Result<(), GitError> {
-        Host::append_diff_spool(file, Self::OUTPUT_LIMIT, |remaining| {
-            let output = self.run_bounded(None, Self::TIMEOUT, remaining)?;
-            if !output.status.success() {
-                return Err(GitCommand::error(
-                    "",
-                    &String::from_utf8_lossy(&output.stderr),
-                ));
-            }
-            Ok(output.stdout)
-        })
+        let _ = AppendedDiffSpool::try_from(DiffSpoolAppend {
+            file,
+            limit: Self::OUTPUT_LIMIT,
+            produce: |remaining| {
+                let output = self.run_bounded(None, Self::TIMEOUT, remaining)?;
+                if !output.status.success() {
+                    return Err(GitCommand::error(
+                        "",
+                        &String::from_utf8_lossy(&output.stderr),
+                    ));
+                }
+                Ok(output.stdout)
+            },
+        })?;
+        Ok(())
     }
 }
 

@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use crate::core::repository::{GitCommand, GitError};
-use crate::platform::{GitPlatform, Host};
+use crate::platform::{CommonDirPath, GitDirPath, HeadBranchName};
 
 use super::CheckoutInfo;
 use super::branches::BranchHolder;
@@ -178,15 +178,15 @@ impl RepoLabel {
     }
 
     fn git_dir_of(dir: &Path) -> Option<PathBuf> {
-        Host::git_dir_of(dir)
+        GitDirPath::from(dir).0
     }
 
     fn common_dir_of(git_dir: &Path) -> PathBuf {
-        Host::common_dir_of(git_dir)
+        CommonDirPath::from(git_dir).0
     }
 
     fn branch_in(git_dir: &Path) -> Option<String> {
-        Host::branch_in(git_dir)
+        HeadBranchName::from(git_dir).0
     }
 }
 
