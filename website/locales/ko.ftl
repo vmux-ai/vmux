@@ -1104,6 +1104,7 @@ sdk-crates-used-by-none = 최상위 크레이트 (내부 SDK 참조 없음)
 sdk-crates-api-title = 공개 ECS API 표면
 sdk-crates-api-plugins = 플러그인
 sdk-crates-api-components = 컴포넌트
+sdk-crates-api-resources = 리소스
 sdk-crates-api-messages = 메시지
 sdk-crates-api-events = 이벤트
 sdk-crates-api-ui-states = UI 상태

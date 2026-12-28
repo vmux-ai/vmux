@@ -83,8 +83,9 @@ pub fn apply_effect(effect: HostEffect) {
         HostEffect::RunScript { script } => run_script(script),
         HostEffect::ShowPopover { element } => show_element_popover(&element),
         HostEffect::ShowDropdownPopover { element } => show_dropdown_popover(&element),
-        HostEffect::ScrollIntoView { element }
-        | HostEffect::ScrollIntoViewVertical { element } => scroll_element_into_view(&element),
+        HostEffect::ScrollIntoView { element } | HostEffect::ScrollIntoViewVertical { element } => {
+            scroll_element_into_view(&element)
+        }
         HostEffect::ScrollTo { element, top } | HostEffect::ScrollToSmooth { element, top } => {
             scroll_element_to(&element, top)
         }
@@ -96,9 +97,7 @@ pub fn apply_effect(effect: HostEffect) {
 
 pub fn watch_dismiss(watch: DismissWatch) -> DismissAnswer {
     match watch {
-        DismissWatch::Dropdown { popup, activation } => {
-            watch_dropdown_dismiss(&popup, activation)
-        }
+        DismissWatch::Dropdown { popup, activation } => watch_dropdown_dismiss(&popup, activation),
         DismissWatch::Outside {
             element,
             open_attribute,
@@ -236,23 +235,22 @@ fn watch_dropdown_dismiss(popup_id: &str, _activation: u64) -> DismissAnswer {
             let promise = js_sys::Promise::new(&mut |resolve, _| {
                 let listener_el = el.clone();
                 let holder_cb = Rc::clone(&holder);
-                let cb =
-                    Closure::<dyn FnMut(web_sys::Event)>::new(move |event: web_sys::Event| {
-                        let closed = js_sys::Reflect::get(&event, &"newState".into())
-                            .ok()
-                            .and_then(|v| v.as_string())
-                            .as_deref()
-                            == Some("closed");
-                        if closed {
-                            if let Some(c) = holder_cb.borrow_mut().take() {
-                                let _ = listener_el.remove_event_listener_with_callback(
-                                    "toggle",
-                                    c.as_ref().unchecked_ref(),
-                                );
-                            }
-                            let _ = resolve.call1(&wasm_bindgen::JsValue::NULL, &true.into());
+                let cb = Closure::<dyn FnMut(web_sys::Event)>::new(move |event: web_sys::Event| {
+                    let closed = js_sys::Reflect::get(&event, &"newState".into())
+                        .ok()
+                        .and_then(|v| v.as_string())
+                        .as_deref()
+                        == Some("closed");
+                    if closed {
+                        if let Some(c) = holder_cb.borrow_mut().take() {
+                            let _ = listener_el.remove_event_listener_with_callback(
+                                "toggle",
+                                c.as_ref().unchecked_ref(),
+                            );
                         }
-                    });
+                        let _ = resolve.call1(&wasm_bindgen::JsValue::NULL, &true.into());
+                    }
+                });
                 let _ = el.add_event_listener_with_callback("toggle", cb.as_ref().unchecked_ref());
                 *holder.borrow_mut() = Some(cb);
             });

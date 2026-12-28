@@ -75,6 +75,7 @@ fn CrateDetailBody(entry: &'static SdkCrateEntry) -> Element {
     let docs_rs_url = format!("https://docs.rs/{}", entry.name);
     let has_api = !entry.plugins.is_empty()
         || !entry.components.is_empty()
+        || !entry.resources.is_empty()
         || !entry.messages.is_empty()
         || !entry.events.is_empty()
         || !entry.ui_states.is_empty();
@@ -380,9 +381,10 @@ fn DependencyPillGroup(title: String, crates: Vec<&'static str>, empty_label: St
 
 #[component]
 fn ApiSurfaceSection(entry: &'static SdkCrateEntry) -> Element {
-    let groups: [(&'static str, &'static [&'static str]); 5] = [
+    let groups: [(&'static str, &'static [&'static str]); 6] = [
         ("sdk-crates-api-plugins", entry.plugins),
         ("sdk-crates-api-components", entry.components),
+        ("sdk-crates-api-resources", entry.resources),
         ("sdk-crates-api-messages", entry.messages),
         ("sdk-crates-api-events", entry.events),
         ("sdk-crates-api-ui-states", entry.ui_states),

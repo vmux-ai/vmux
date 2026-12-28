@@ -2,9 +2,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use crate::build_sdk_parse::{
-    ExtractedApi, build_sdk_feature_map, parse_cargo_deps, parse_cargo_features,
-    parse_package_meta, parse_publish_sdk_crates, scan_crate_api,
+use crate::build_sdk_parse::{ExtractedApi, scan_crate_api};
+use crate::build_sdk_toml::{
+    build_sdk_feature_map, parse_cargo_deps, parse_cargo_features, parse_package_meta,
+    parse_publish_sdk_crates,
 };
 
 struct RawCrateManifest {
@@ -29,10 +30,14 @@ const EXAMPLE_ALIASES: &[(&str, &str)] = &[
     ("channel", "async_channel"),
     ("task", "async_task"),
     ("store", "autosave_store"),
-    ("menu", "declarative_menu"),
+    ("time", "deadline"),
+    ("ecs", "vocabulary"),
     ("feature", "external_feature"),
     ("job", "jobs"),
     ("os", "updater"),
+    ("ui", "ui_state_plugins"),
+    ("window", "tray"),
+    ("page", "manifest_web_host"),
 ];
 
 const OS_ONLY_DEPS: &[&str] = &[
@@ -241,9 +246,13 @@ fn classify_category(name: &str) -> &'static str {
             "SdkCategory::CoreEcs"
         }
         "vmux_db" | "vmux_store" | "vmux_path" | "vmux_profile" | "vmux_transport"
-        | "vmux_http" | "vmux_project" | "vmux_git" => "SdkCategory::StorageSecurity",
+        | "vmux_http" | "vmux_project" | "vmux_git" | "vmux_secret" => {
+            "SdkCategory::StorageSecurity"
+        }
         "vmux_window" | "vmux_page" | "vmux_cef" | "vmux_ui" | "vmux_flex" | "vmux_os"
-        | "vmux_capture" | "vmux_i18n" | "vmux_runner" => "SdkCategory::AppPlatform",
+        | "vmux_capture" | "vmux_i18n" | "vmux_runner" | "vmux_deeplink" => {
+            "SdkCategory::AppPlatform"
+        }
         "vmux_markdown" | "vmux_syntax" | "vmux_diff" | "vmux_lsp" | "vmux_process" => {
             "SdkCategory::EditorTerminal"
         }
@@ -315,6 +324,7 @@ fn is_wasm_pure(name: &str, all_by_name: &BTreeMap<&str, &RawCrateManifest>, gua
             | "vmux_vm"
             | "vmux_window"
             | "vmux_os"
+            | "vmux_deeplink"
             | "vmux_capture"
             | "vmux_process"
             | "vmux_db"
@@ -394,6 +404,7 @@ fn emit_rust_catalog(manifests: &[RawCrateManifest]) -> String {
             "        components: &{:?},\n",
             item.api.components
         ));
+        out.push_str(&format!("        resources: &{:?},\n", item.api.resources));
         out.push_str(&format!("        messages: &{:?},\n", item.api.messages));
         out.push_str(&format!("        events: &{:?},\n", item.api.events));
         out.push_str(&format!("        ui_states: &{:?},\n", item.api.ui_states));

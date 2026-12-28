@@ -1104,6 +1104,7 @@ sdk-crates-used-by-none = Верхнеуровневый крейт (без вн
 sdk-crates-api-title = Публичный ECS API
 sdk-crates-api-plugins = Плагины
 sdk-crates-api-components = Компоненты
+sdk-crates-api-resources = Ресурсы
 sdk-crates-api-messages = Сообщения
 sdk-crates-api-events = События
 sdk-crates-api-ui-states = Состояния UI

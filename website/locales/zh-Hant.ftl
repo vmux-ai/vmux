@@ -1104,6 +1104,7 @@ sdk-crates-used-by-none = 頂層 Crate（無內部 SDK 相依方）
 sdk-crates-api-title = 公開 ECS API 表面
 sdk-crates-api-plugins = 外掛
 sdk-crates-api-components = 元件
+sdk-crates-api-resources = 資源
 sdk-crates-api-messages = 訊息
 sdk-crates-api-events = 事件
 sdk-crates-api-ui-states = UI 狀態

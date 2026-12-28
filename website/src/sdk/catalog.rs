@@ -122,6 +122,7 @@ pub struct SdkCrateEntry {
     pub used_by: &'static [&'static str],
     pub plugins: &'static [&'static str],
     pub components: &'static [&'static str],
+    pub resources: &'static [&'static str],
     pub messages: &'static [&'static str],
     pub events: &'static [&'static str],
     pub ui_states: &'static [&'static str],
@@ -157,6 +158,7 @@ pub fn matches_query(entry: &SdkCrateEntry, raw_query: &str) -> bool {
         .plugins
         .iter()
         .chain(entry.components.iter())
+        .chain(entry.resources.iter())
         .chain(entry.messages.iter())
         .chain(entry.events.iter())
         .chain(entry.ui_states.iter())
