@@ -4,7 +4,7 @@ use rusqlite::types::{Value, ValueRef};
 use crate::model::{DbError, DbOutcome, DbParam, DbRow, DbValue};
 use crate::storage::{SqliteConnection, SqliteTarget};
 
-struct SqlValue(Value);
+pub(crate) struct SqlValue(pub(crate) Value);
 
 impl From<&DbParam> for SqlValue {
     fn from(param: &DbParam) -> Self {
