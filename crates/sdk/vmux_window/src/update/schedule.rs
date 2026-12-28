@@ -1,6 +1,5 @@
 use bevy_app::{App, Plugin, Startup, Update};
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 use vmux_ecs::CheckUpdatesRequest;
 use vmux_ecs::channel::{AsyncChannel, ChannelSender};
 use vmux_ecs::time::{Clock, Deadline, DeadlineReached};
@@ -18,55 +17,6 @@ impl Plugin for SchedulePlugin {
             .add_systems(Startup, spawn_checker)
             .add_systems(Update, apply_progress.in_set(UpdateSet::Progress))
             .add_systems(Update, check.in_set(UpdateSet::Schedule));
-    }
-}
-
-#[derive(SystemParam)]
-pub(super) struct UpdateSchedule<'w, 's> {
-    config: Single<'w, 's, &'static UpdateConfig>,
-    policy: Single<'w, 's, &'static UpdatePolicy>,
-    clock: Res<'w, Clock>,
-    status: Single<'w, 's, &'static mut UpdateStatus>,
-}
-
-impl UpdateSchedule<'_, '_> {
-    pub(super) fn progress_step(downloaded: u64, total: u64, last_marker: u64) -> Option<u64> {
-        let marker = match downloaded.saturating_mul(100).checked_div(total) {
-            Some(pct) => pct.min(100),
-            None => downloaded / (512 * 1024),
-        };
-        (marker > last_marker).then_some(marker)
-    }
-
-    fn endpoint(&self, channel: &str) -> Option<&str> {
-        self.config
-            .endpoints
-            .get(channel)
-            .map(String::as_str)
-            .filter(|endpoint| !endpoint.is_empty())
-    }
-
-    pub(super) fn should_start(
-        manual_requested: bool,
-        auto_check: bool,
-        automatic_due: bool,
-        channel_changed: bool,
-    ) -> bool {
-        manual_requested || channel_changed || (auto_check && automatic_due)
-    }
-
-    fn disarm(
-        entity: Entity,
-        checker: &mut UpdateChecker,
-        has_deadline: bool,
-        commands: &mut Commands,
-    ) {
-        if has_deadline {
-            commands
-                .entity(entity)
-                .remove::<Deadline<UpdatePollDeadline>>();
-        }
-        checker.poll_due = false;
     }
 }
 
@@ -111,7 +61,10 @@ fn check(
         &mut UpdateChecker,
         Option<&Deadline<UpdatePollDeadline>>,
     )>,
-    mut schedule: UpdateSchedule,
+    config: Single<&UpdateConfig>,
+    policy: Single<&UpdatePolicy>,
+    clock: Res<Clock>,
+    mut status: Single<&mut UpdateStatus>,
     mut requests: MessageReader<CheckUpdatesRequest>,
     mut commands: Commands,
 ) {
@@ -127,13 +80,21 @@ fn check(
     }
     let (entity, mut checker, deadline) = checker.into_inner();
     let has_deadline = deadline.is_some();
+    let disarm = |checker: &mut UpdateChecker, commands: &mut Commands| {
+        if has_deadline {
+            commands
+                .entity(entity)
+                .remove::<Deadline<UpdatePollDeadline>>();
+        }
+        checker.poll_due = false;
+    };
     if checker.in_flight {
         if manual_requested {
             let (prev_force, prev_channel) = checker.pending_manual.take().unwrap_or((false, None));
             checker.pending_manual =
                 Some((prev_force || force, requested_channel.or(prev_channel)));
         }
-        UpdateSchedule::disarm(entity, &mut checker, has_deadline, &mut commands);
+        disarm(&mut checker, &mut commands);
         return;
     }
     if let Some((pending_force, pending_channel)) = checker.pending_manual.take() {
@@ -144,57 +105,57 @@ fn check(
     let channel_changed = checker
         .channel
         .as_deref()
-        .is_some_and(|channel| channel != schedule.policy.active_channel);
+        .is_some_and(|channel| channel != policy.active_channel);
     if channel_changed || force {
         checker.done = false;
     }
     if checker.channel.is_none() || channel_changed {
-        checker.channel = Some(schedule.policy.active_channel.clone());
+        checker.channel = Some(policy.active_channel.clone());
     }
     if checker.done {
-        UpdateSchedule::disarm(entity, &mut checker, has_deadline, &mut commands);
+        disarm(&mut checker, &mut commands);
         return;
     }
     let target_channel = requested_channel
         .as_deref()
-        .unwrap_or(schedule.policy.active_channel.as_str());
-    let Some(endpoint) = schedule.endpoint(target_channel).map(str::to_owned) else {
-        UpdateSchedule::disarm(entity, &mut checker, has_deadline, &mut commands);
-        if schedule.status.phase != UpdatePhase::Unavailable {
-            **schedule.status = UpdateStatus::unavailable();
+        .unwrap_or(policy.active_channel.as_str());
+    let Some(endpoint) = config
+        .endpoints
+        .get(target_channel)
+        .filter(|endpoint| !endpoint.is_empty())
+        .cloned()
+    else {
+        disarm(&mut checker, &mut commands);
+        if status.phase != UpdatePhase::Unavailable {
+            **status = UpdateStatus::unavailable();
         }
         return;
     };
-    if requested_channel.is_none() && schedule.status.phase == UpdatePhase::Unavailable {
-        **schedule.status = UpdateStatus::default();
+    if requested_channel.is_none() && status.phase == UpdatePhase::Unavailable {
+        **status = UpdateStatus::default();
     }
-    let automatic_due = schedule.policy.auto_check && checker.poll_due;
-    if !schedule.policy.auto_check {
-        UpdateSchedule::disarm(entity, &mut checker, has_deadline, &mut commands);
+    let automatic_due = policy.auto_check && checker.poll_due;
+    if !policy.auto_check {
+        disarm(&mut checker, &mut commands);
     }
-    if !UpdateSchedule::should_start(
-        manual_requested,
-        schedule.policy.auto_check,
-        automatic_due,
-        channel_changed,
-    ) {
-        if schedule.policy.auto_check && !has_deadline {
+    if !(manual_requested || channel_changed || (policy.auto_check && automatic_due)) {
+        if policy.auto_check && !has_deadline {
             commands
                 .entity(entity)
                 .insert(Deadline::<UpdatePollDeadline>::after(
-                    &schedule.clock,
+                    &clock,
                     checker.next_poll_delay,
                 ));
         }
         return;
     }
-    UpdateSchedule::disarm(entity, &mut checker, has_deadline, &mut commands);
-    checker.next_poll_delay = schedule.config.poll_interval;
+    disarm(&mut checker, &mut commands);
+    checker.next_poll_delay = config.poll_interval;
     checker.in_flight = true;
-    **schedule.status = UpdateStatus::checking();
+    **status = UpdateStatus::checking();
     commands.entity(entity).insert(PendingManifestCheck {
-        current_version: schedule.config.current_version.clone(),
+        current_version: config.current_version.clone(),
         endpoint,
-        pubkey: schedule.config.pubkey.clone(),
+        pubkey: config.pubkey.clone(),
     });
 }

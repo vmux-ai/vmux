@@ -9,9 +9,6 @@ use vmux_ecs::channel::ChannelSender;
 use vmux_ecs::time::DeadlinePlugin;
 use vmux_ecs::{IoTaskPlugin, IoTaskSet};
 
-#[cfg(test)]
-use schedule::UpdateSchedule;
-
 mod minisign;
 mod schedule;
 #[path = "storage.rs"]

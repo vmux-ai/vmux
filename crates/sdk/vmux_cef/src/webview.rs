@@ -5,10 +5,10 @@ use bevy_app::{App, AppExit, Plugin, Update};
 use bevy_ecs::lifecycle::HookContext;
 use bevy_ecs::prelude::{
     Added, ApplyDeferred, Changed, Commands, Entity, EntityEvent, Has, IntoScheduleConfigs,
-    NonSend, NonSendMut, On, Query, Res, SystemSet, With,
+    NonSend, NonSendMut, On, Or, Query, Res, SystemSet, With,
 };
+use bevy_ecs::query::QueryData;
 use bevy_ecs::schedule::common_conditions::{not, on_message};
-use bevy_ecs::system::SystemParam;
 use bevy_ecs::world::DeferredWorld;
 use bevy_reflect::{Reflect, ReflectDeserialize, ReflectSerialize};
 use bevy_window::{PrimaryWindow, Window};
@@ -135,6 +135,41 @@ impl Plugin for WebviewPlugin {
                 world.non_send_mut::<Browsers>().close(&ctx.entity);
             });
     }
+
+    fn finish(&self, app: &mut App) {
+        let world = app.world();
+        let senders = (|| {
+            Some(BrowserSenders {
+                requester: world.get_resource::<SchemeRequestSender>()?.clone(),
+                raw_media_requester: world.get_resource::<RawMediaRequestSender>()?.clone(),
+                ipc_event: world.get_resource::<IpcEventRawSender>()?.0.clone(),
+                bin_ipc_event: world.get_resource::<BinIpcEventRawSender>()?.0.clone(),
+                history_swipe: world.get_resource::<HistorySwipeEventSender>()?.0.clone(),
+                snapshot_result: world.get_resource::<SnapshotResultSender>()?.0.clone(),
+                system_cursor_icon: world.get_resource::<SystemCursorIconSender>()?.0.clone(),
+                loading_state: world.get_resource::<WebviewLoadingStateSender>()?.0.clone(),
+                committed_nav: world
+                    .get_resource::<WebviewCommittedNavigationSender>()?
+                    .0
+                    .clone(),
+                cef_state: world.get_resource::<WebviewCefStateSender>()?.0.clone(),
+                console: world.get_resource::<ConsoleSender>()?.0.clone(),
+                network: world.get_resource::<NetworkSender>()?.0.clone(),
+                eval: world.get_resource::<EvalResultSender>()?.0.clone(),
+                media_permission: world.get_resource::<MediaPermissionSender>()?.0.clone(),
+                popup: world.get_resource::<WebviewPopupSender>()?.0.clone(),
+                renderer_terminated: world
+                    .get_resource::<WebviewRendererTerminatedSender>()?
+                    .0
+                    .clone(),
+            })
+        })();
+        if let Some(senders) = senders
+            && let Some(mut browsers) = app.world_mut().get_non_send_mut::<Browsers>()
+        {
+            browsers.senders = Some(senders);
+        }
+    }
 }
 
 fn any_resized(webviews: Query<Entity, Changed<WebviewSize>>) -> bool {
@@ -230,175 +265,121 @@ fn collect_preload_scripts(
         .collect()
 }
 
-#[derive(SystemParam)]
-struct CefIpcSenders<'w> {
-    requester: Res<'w, SchemeRequestSender>,
-    raw_media_requester: Res<'w, RawMediaRequestSender>,
-    ipc_event: Res<'w, IpcEventRawSender>,
-    bin_ipc_event: Res<'w, BinIpcEventRawSender>,
-    history_swipe: Res<'w, HistorySwipeEventSender>,
-    snapshot_result: Res<'w, SnapshotResultSender>,
-    cursor_icon: Res<'w, SystemCursorIconSender>,
-    loading_state: Res<'w, WebviewLoadingStateSender>,
+#[derive(QueryData)]
+struct CreateWebviewData {
+    entity: Entity,
+    uri: &'static ResolvedWebviewUri,
+    size: &'static WebviewSize,
+    initialize_scripts: &'static PreloadScripts,
+    max_frame_rate: Option<&'static WebviewMaxFrameRate>,
+    private_initialize_scripts: Option<&'static PrivatePreloadScripts>,
+    host_window: Option<&'static HostWindow>,
+    transparent: Has<WebviewTransparent>,
+    windowed: Has<WebviewWindowed>,
+    native_liquid_glass: Has<WebviewNativeLiquidGlass>,
+    opaque_windowed_background: Has<WebviewOpaqueWindowedBackground>,
+    windowed_native_focus: Has<WebviewWindowedNativeFocus>,
+    bin_ipc_blocked: Has<BinIpcBlocked>,
 }
-
-#[derive(SystemParam)]
-struct CefEventSenders<'w> {
-    committed_nav: Res<'w, WebviewCommittedNavigationSender>,
-    cef_state: Res<'w, WebviewCefStateSender>,
-    console: Res<'w, ConsoleSender>,
-    network: Res<'w, NetworkSender>,
-    eval: Res<'w, EvalResultSender>,
-    media_permission: Res<'w, MediaPermissionSender>,
-    popup: Res<'w, WebviewPopupSender>,
-    renderer_terminated: Res<'w, WebviewRendererTerminatedSender>,
-}
-
-fn snapshot_senders(ipc: &CefIpcSenders<'_>, events: &CefEventSenders<'_>) -> BrowserSenders {
-    BrowserSenders {
-        requester: ipc.requester.clone(),
-        raw_media_requester: ipc.raw_media_requester.clone(),
-        ipc_event: ipc.ipc_event.0.clone(),
-        bin_ipc_event: ipc.bin_ipc_event.0.clone(),
-        history_swipe: ipc.history_swipe.0.clone(),
-        snapshot_result: ipc.snapshot_result.0.clone(),
-        system_cursor_icon: (*ipc.cursor_icon).clone(),
-        loading_state: ipc.loading_state.0.clone(),
-        committed_nav: events.committed_nav.0.clone(),
-        cef_state: events.cef_state.0.clone(),
-        console: events.console.0.clone(),
-        network: events.network.0.clone(),
-        eval: events.eval.0.clone(),
-        media_permission: events.media_permission.0.clone(),
-        popup: events.popup.0.clone(),
-        renderer_terminated: events.renderer_terminated.0.clone(),
-    }
-}
-
-#[derive(SystemParam)]
-struct CefCreateContext<'w, 's> {
-    disk_profile: Res<'w, DiskProfileEnvConfig>,
-    accept_languages: Query<'w, 's, &'static AcceptLanguageList>,
-    color_schemes: Query<'w, 's, &'static ColorScheme>,
-    shutdown: Option<Res<'w, ShutdownCefState>>,
-    render_callbacks: Res<'w, TextureCallbackWake>,
-    windows: Query<'w, 's, &'static Window>,
-    primary_window: Query<'w, 's, Entity, With<PrimaryWindow>>,
-}
-
-type CreateWebviewItem<'a> = (
-    Entity,
-    &'a ResolvedWebviewUri,
-    &'a WebviewSize,
-    &'a PreloadScripts,
-    Option<&'a WebviewMaxFrameRate>,
-    Option<&'a PrivatePreloadScripts>,
-    Option<&'a HostWindow>,
-    Has<WebviewTransparent>,
-    Has<WebviewWindowed>,
-    Has<WebviewNativeLiquidGlass>,
-    Has<WebviewOpaqueWindowedBackground>,
-    Has<WebviewWindowedNativeFocus>,
-    Has<BinIpcBlocked>,
-);
 
 fn create_webview(
     mut commands: Commands,
     mut browsers: NonSendMut<Browsers>,
-    ipc_senders: CefIpcSenders,
-    event_senders: CefEventSenders,
-    ctx: CefCreateContext,
-    webviews: Query<CreateWebviewItem, With<ResolvedWebviewUri>>,
+    disk_profile: Res<DiskProfileEnvConfig>,
+    render_callbacks: Res<TextureCallbackWake>,
+    shutdown: Option<Res<ShutdownCefState>>,
+    globals: Query<
+        (Option<&AcceptLanguageList>, Option<&ColorScheme>),
+        Or<(With<AcceptLanguageList>, With<ColorScheme>)>,
+    >,
+    windows: Query<(Entity, &Window, Has<PrimaryWindow>)>,
+    webviews: Query<CreateWebviewData>,
 ) {
-    if ctx.shutdown.as_deref().is_some_and(|state| state.started) {
+    if shutdown.as_deref().is_some_and(|state| state.started) {
         return;
     }
-    let accept_language_list = ctx
-        .accept_languages
+    let Some(senders) = browsers.senders.clone() else {
+        return;
+    };
+    let mut accept_language_list = "";
+    let mut color_mode = ColorMode::default();
+    let mut found_lang = false;
+    let mut found_color = false;
+    for (lang, scheme) in &globals {
+        if !found_lang && let Some(lang) = lang {
+            accept_language_list = lang.0.as_str();
+            found_lang = true;
+        }
+        if !found_color && let Some(scheme) = scheme {
+            color_mode = scheme.0;
+            found_color = true;
+        }
+    }
+    let mut primary_iter = windows
         .iter()
-        .next()
-        .map(|lang| lang.0.as_str())
-        .unwrap_or_default();
-    let color_mode = ctx
-        .color_schemes
-        .iter()
-        .next()
-        .map(|scheme| scheme.0)
-        .unwrap_or_default();
+        .filter_map(|(entity, _, is_primary)| is_primary.then_some(entity));
+    let primary_window = match (primary_iter.next(), primary_iter.next()) {
+        (Some(entity), None) => Some(entity),
+        _ => None,
+    };
     WINIT_WINDOWS.with(|winit_windows| {
         let winit_windows = winit_windows.borrow();
-        for (
-            entity,
-            uri,
-            size,
-            initialize_scripts,
-            max_frame_rate,
-            private_initialize_scripts,
-            host_window,
-            transparent,
-            windowed,
-            native_liquid_glass,
-            opaque_windowed_background,
-            windowed_native_focus,
-            bin_ipc_blocked,
-        ) in webviews.iter()
-        {
-            if browsers.has_browser(entity) {
+        for view in webviews.iter() {
+            if browsers.has_browser(view.entity) {
                 continue;
             }
-            let window_entity = host_window
-                .map(|host| host.0)
-                .or_else(|| ctx.primary_window.single().ok());
+            let window_entity = view.host_window.map(|host| host.0).or(primary_window);
             let device_scale_factor = window_entity
-                .and_then(|e| ctx.windows.get(e).ok())
-                .map(|w| w.resolution.scale_factor())
+                .and_then(|e| windows.get(e).ok())
+                .map(|(_, w, _)| w.resolution.scale_factor())
                 .filter(|s| s.is_finite() && *s > 0.0)
                 .unwrap_or(1.0);
-            let scripts = collect_preload_scripts(initialize_scripts, private_initialize_scripts);
+            let scripts =
+                collect_preload_scripts(view.initialize_scripts, view.private_initialize_scripts);
             let winit_window = window_entity.and_then(|e| winit_windows.get_window(e));
             let refresh_rate_millihertz = winit_window
                 .and_then(|window| window.current_monitor())
                 .and_then(|monitor| monitor.refresh_rate_millihertz());
             let mut windowless_frame_rate =
                 windowless_frame_rate_from_refresh_millihertz(refresh_rate_millihertz);
-            if let Some(cap) = max_frame_rate {
+            if let Some(cap) = view.max_frame_rate {
                 windowless_frame_rate = windowless_frame_rate.min(cap.0.max(1));
             }
             let host_handle =
                 winit_window.and_then(|w| w.window_handle().ok().map(|handle| handle.as_raw()));
-            if windowed && host_handle.is_none() {
+            if view.windowed && host_handle.is_none() {
                 continue;
             }
             let background_color = webview_background_color(
-                windowed,
-                opaque_windowed_background,
-                transparent,
+                view.windowed,
+                view.opaque_windowed_background,
+                view.transparent,
                 color_mode,
             );
             create_browser(
                 &mut browsers,
                 CreateBrowserParams {
-                    webview: entity,
-                    uri: &uri.0,
-                    webview_size: size.0,
+                    webview: view.entity,
+                    uri: &view.uri.0,
+                    webview_size: view.size.0,
                     device_scale_factor,
-                    senders: snapshot_senders(&ipc_senders, &event_senders),
-                    texture_wake: ctx.render_callbacks.0.clone(),
+                    senders: senders.clone(),
+                    texture_wake: render_callbacks.0.clone(),
                     initialize_scripts: &scripts,
                     window_handle: host_handle,
-                    disk_profile_root: ctx.disk_profile.0.as_deref(),
+                    disk_profile_root: disk_profile.0.as_deref(),
                     accept_language_list,
                     background_color,
                     windowless_frame_rate,
-                    windowed,
-                    shared_texture: shared_texture_enabled(windowed),
-                    native_liquid_glass,
-                    allow_native_focus: windowed && windowed_native_focus,
-                    bin_ipc_blocked,
+                    windowed: view.windowed,
+                    shared_texture: shared_texture_enabled(view.windowed),
+                    native_liquid_glass: view.native_liquid_glass,
+                    allow_native_focus: view.windowed && view.windowed_native_focus,
+                    bin_ipc_blocked: view.bin_ipc_blocked,
                 },
             );
-            if let Some((generation, revision, epoch)) = bin_ipc_context(&browsers, &entity) {
-                commands.entity(entity).insert((
+            if let Some((generation, revision, epoch)) = bin_ipc_context(&browsers, &view.entity) {
+                commands.entity(view.entity).insert((
                     BinIpcSurfaceGeneration(generation),
                     BinIpcNavigationRevision(revision),
                     BinIpcEpoch(epoch),

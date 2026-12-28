@@ -204,5 +204,3 @@ crates/sdk/vmux_ui/src/widgets/otp.rs|1
 crates/sdk/vmux_ui/src/widgets/table.rs|1
 crates/sdk/vmux_vm/src/batch/plan.rs|1
 crates/sdk/vmux_vm/src/connection.rs|1
-crates/sdk/vmux_window/src/lib.rs|1
-crates/sdk/vmux_window/src/update/transfer.rs|1

@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::error::Error;
 use std::fmt;
 use std::path::PathBuf;
 
@@ -62,7 +63,7 @@ impl Plugin for WindowStatePlugin {
         .add_systems(Update, record.in_set(WindowStateSet::Record))
         .add_systems(
             Update,
-            (dispatch_load, dispatch_save).in_set(WindowStateSet::Dispatch),
+            (start_load, start_save).in_set(WindowStateSet::Dispatch),
         );
         if app
             .world_mut()
@@ -132,7 +133,7 @@ impl fmt::Display for WindowGeometryError {
     }
 }
 
-impl std::error::Error for WindowGeometryError {}
+impl Error for WindowGeometryError {}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct GeometryClamp {
@@ -271,7 +272,7 @@ fn record(
     }
 }
 
-fn dispatch_save(
+fn start_save(
     mut requests: MessageReader<SaveWindowStatesRequest>,
     store: Single<&StateStore>,
     mut docs: Query<(
@@ -325,7 +326,7 @@ fn finish_save(
     }
 }
 
-fn dispatch_load(
+fn start_load(
     mut requests: MessageReader<LoadWindowStatesRequest>,
     store: Single<&StateStore>,
     mut configs: Query<&mut DocumentStoreConfig<WindowStateDocument>>,

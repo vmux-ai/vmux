@@ -130,6 +130,11 @@ impl From<UnixRelaunchSpec<'_>> for Vec<OsString> {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(unix)]
+    use std::fs;
+    #[cfg(unix)]
+    use std::process::Command;
+
     use super::*;
     use bevy_app::App;
     use vmux_test::TestCorePlugins;
@@ -215,7 +220,7 @@ mod tests {
                 profile,
                 Some("/tmp/copy with spaces/$(injected)"),
             );
-            let status = std::process::Command::new("/bin/sh")
+            let status = Command::new("/bin/sh")
                 .args(args)
                 .env("PATH", directory.path())
                 .env("VMUX_RELAUNCH_CAPTURE", &capture)
@@ -227,7 +232,7 @@ mod tests {
                 expected.extend(["--env", "VMUX_PROFILE=work"]);
             }
             expected.push("/Applications/Vmux.app");
-            let actual = std::fs::read_to_string(&capture).unwrap();
+            let actual = fs::read_to_string(&capture).unwrap();
             assert_eq!(actual.split_terminator('\0').collect::<Vec<_>>(), expected);
         }
     }

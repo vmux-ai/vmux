@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
-use std::env;
+use std::env::consts;
 use std::io::Read;
+use std::mem;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -12,29 +13,36 @@ use vmux_ecs::{IoTask, JobWake, TaskError};
 use vmux_http::client::{HttpClient, HttpClientConfig, HttpClientRequest, RedirectPolicy};
 
 use super::minisign::VerifiedSignature;
-use super::schedule::UpdateSchedule;
 use super::storage::UpdateBundleInstaller;
 use super::{
     DownloadOutcome, InstallOutcome, ManifestOutcome, PendingDownload, PendingInstall,
     PendingManifestCheck, UpdateChecker, UpdateEndpoint, UpdateRelease, UpdateSet, UpdateStatus,
 };
 
+#[vmux_ecs::system_set]
+enum ApplyPhase {
+    Manifest,
+    Download,
+    Install,
+}
+
 pub(super) struct TransferPlugin;
 
 impl Plugin for TransferPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
+        app.configure_sets(
             Update,
             (
-                finish_manifest,
-                ApplyDeferred,
-                finish_download,
-                ApplyDeferred,
-                finish_install,
+                ApplyPhase::Manifest,
+                ApplyPhase::Download,
+                ApplyPhase::Install,
             )
                 .chain()
                 .in_set(UpdateSet::Apply),
         )
+        .add_systems(Update, finish_manifest.in_set(ApplyPhase::Manifest))
+        .add_systems(Update, finish_download.in_set(ApplyPhase::Download))
+        .add_systems(Update, finish_install.in_set(ApplyPhase::Install))
         .add_systems(
             Update,
             (start_manifest, start_download, start_install).in_set(UpdateSet::Transfer),
@@ -125,7 +133,7 @@ fn start_manifest(
             if remote <= current {
                 return Ok(ManifestOutcome(None));
             }
-            let keys: &[&str] = match (env::consts::OS, env::consts::ARCH) {
+            let keys: &[&str] = match (consts::OS, consts::ARCH) {
                 ("macos", "aarch64") => &["macos-aarch64", "darwin-aarch64"],
                 ("macos", "x86_64") => &["macos-x86_64", "darwin-x86_64"],
                 ("linux", "x86_64") => &["linux-x86_64"],
@@ -238,13 +246,16 @@ fn start_download(
                     return Err("update archive exceeds size limit".to_string());
                 }
                 bytes.extend_from_slice(&buf[..count]);
-                if let Some(next_marker) =
-                    UpdateSchedule::progress_step(bytes.len() as u64, total, marker)
-                {
+                let downloaded = bytes.len() as u64;
+                let next_marker = match downloaded.saturating_mul(100).checked_div(total) {
+                    Some(pct) => pct.min(100),
+                    None => downloaded / (512 * 1024),
+                };
+                if next_marker > marker {
                     marker = next_marker;
                     let _ = sender.send(UpdateStatus::downloading(
                         version.clone(),
-                        bytes.len() as u64,
+                        downloaded,
                         total,
                     ));
                     if let Some(waker) = waker.as_ref() {
@@ -287,7 +298,7 @@ fn finish_download(
         **status = UpdateStatus::installing(download.version.clone());
         commands.entity(entity).insert(PendingInstall {
             version: download.version.clone(),
-            archive: std::mem::take(&mut outcome.0),
+            archive: mem::take(&mut outcome.0),
             signature: download.signature.clone(),
             pubkey: download.pubkey.clone(),
         });
@@ -307,7 +318,7 @@ fn start_install(
 ) {
     for (entity, mut install) in &mut pending {
         let version = install.version.clone();
-        let archive = std::mem::take(&mut install.archive);
+        let archive = mem::take(&mut install.archive);
         let signature_b64 = install.signature.clone();
         let pubkey_b64 = install.pubkey.clone();
         commands

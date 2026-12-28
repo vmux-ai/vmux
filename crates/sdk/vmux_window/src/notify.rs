@@ -1,3 +1,5 @@
+use std::env;
+
 use bevy_app::{App, Plugin, Startup, Update};
 use bevy_ecs::prelude::{Commands, Component, Entity, MessageReader, Name, Resource, Single, With};
 use vmux_ecs::notify::OsNotify;
@@ -16,7 +18,7 @@ struct ProcessNotificationEnv;
 impl From<ProcessNotificationEnv> for NotificationEnvConfig {
     fn from(_: ProcessNotificationEnv) -> Self {
         let mut disabled = false;
-        for (key, value) in std::env::vars() {
+        for (key, value) in env::vars() {
             if matches!(
                 key.as_str(),
                 "VMUX_DISABLE_NOTIFICATIONS" | "VMUX_TEST" | "VMUX_DEMO_ISOLATED"
