@@ -41,6 +41,69 @@ public enum BarcodeFormat: String, Codable, CaseIterable, Equatable, Hashable, S
     case pdf417
 }
 
+public enum PermissionKind: String, Codable, CaseIterable, Equatable, Hashable, Sendable {
+    case camera
+    case photos
+    case microphone
+    case notifications
+    case location
+}
+
+public enum PermissionStatus: String, Codable, CaseIterable, Equatable, Hashable, Sendable {
+    case unknown
+    case granted
+    case denied
+    case restricted
+}
+
+public enum AppLifecycleState: String, Codable, CaseIterable, Equatable, Hashable, Sendable {
+    case foreground
+    case inactive
+    case background
+}
+
+public enum NetworkReachability: String, Codable, CaseIterable, Equatable, Hashable, Sendable {
+    case unknown
+    case offline
+    case wifi
+    case cellular
+    case ethernet
+}
+
+public enum SystemBarsStyle: String, Codable, CaseIterable, Equatable, Hashable, Sendable {
+    case auto
+    case light
+    case dark
+}
+
+public enum ScreenOrientation: String, Codable, CaseIterable, Equatable, Hashable, Sendable {
+    case auto
+    case portrait
+    case landscape
+}
+
+public struct SoftKeyboardMetrics: Codable, Equatable, Hashable, Sendable {
+    public var visible: Bool
+    public var height: Float
+    public var animationDurationMs: UInt32
+
+    public init(
+        visible: Bool = false,
+        height: Float = 0,
+        animationDurationMs: UInt32 = 0
+    ) {
+        self.visible = visible
+        self.height = height
+        self.animationDurationMs = animationDurationMs
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case visible
+        case height
+        case animationDurationMs = "animation_duration_ms"
+    }
+}
+
 public struct SafeAreaInsets: Codable, Equatable, Hashable, Sendable {
     public var top: Float
     public var right: Float
@@ -140,6 +203,11 @@ public enum BridgeHostCommand: Codable, Equatable, Sendable {
     case shareContent(requestId: UInt64, title: String?, text: String?, url: String?)
     case scanBarcode(requestId: UInt64, formats: [BarcodeFormat])
     case registerPush
+    case requestPermission(requestId: UInt64, kind: PermissionKind)
+    case openAppSettings(requestId: UInt64)
+    case updateSystemBars(style: SystemBarsStyle, translucent: Bool)
+    case lockOrientation(orientation: ScreenOrientation)
+    case setKeepAwake(enabled: Bool)
 
     private enum CommandType: String, Codable {
         case triggerHaptic = "trigger_haptic"
@@ -147,6 +215,11 @@ public enum BridgeHostCommand: Codable, Equatable, Sendable {
         case shareContent = "share_content"
         case scanBarcode = "scan_barcode"
         case registerPush = "register_push"
+        case requestPermission = "request_permission"
+        case openAppSettings = "open_app_settings"
+        case updateSystemBars = "update_system_bars"
+        case lockOrientation = "lock_orientation"
+        case setKeepAwake = "set_keep_awake"
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -159,6 +232,10 @@ public enum BridgeHostCommand: Codable, Equatable, Sendable {
         case text
         case url
         case formats
+        case kind
+        case translucent
+        case orientation
+        case enabled
     }
 
     public init(from decoder: Decoder) throws {
@@ -192,6 +269,23 @@ public enum BridgeHostCommand: Codable, Equatable, Sendable {
             self = .scanBarcode(requestId: requestId, formats: formats)
         case .registerPush:
             self = .registerPush
+        case .requestPermission:
+            let requestId = try container.decode(UInt64.self, forKey: .requestId)
+            let kind = try container.decode(PermissionKind.self, forKey: .kind)
+            self = .requestPermission(requestId: requestId, kind: kind)
+        case .openAppSettings:
+            let requestId = try container.decode(UInt64.self, forKey: .requestId)
+            self = .openAppSettings(requestId: requestId)
+        case .updateSystemBars:
+            let style = try container.decode(SystemBarsStyle.self, forKey: .style)
+            let translucent = try container.decode(Bool.self, forKey: .translucent)
+            self = .updateSystemBars(style: style, translucent: translucent)
+        case .lockOrientation:
+            let orientation = try container.decode(ScreenOrientation.self, forKey: .orientation)
+            self = .lockOrientation(orientation: orientation)
+        case .setKeepAwake:
+            let enabled = try container.decode(Bool.self, forKey: .enabled)
+            self = .setKeepAwake(enabled: enabled)
         }
     }
 
@@ -218,6 +312,23 @@ public enum BridgeHostCommand: Codable, Equatable, Sendable {
             try container.encode(formats, forKey: .formats)
         case .registerPush:
             try container.encode(CommandType.registerPush, forKey: .type)
+        case .requestPermission(let requestId, let kind):
+            try container.encode(CommandType.requestPermission, forKey: .type)
+            try container.encode(requestId, forKey: .requestId)
+            try container.encode(kind, forKey: .kind)
+        case .openAppSettings(let requestId):
+            try container.encode(CommandType.openAppSettings, forKey: .type)
+            try container.encode(requestId, forKey: .requestId)
+        case .updateSystemBars(let style, let translucent):
+            try container.encode(CommandType.updateSystemBars, forKey: .type)
+            try container.encode(style, forKey: .style)
+            try container.encode(translucent, forKey: .translucent)
+        case .lockOrientation(let orientation):
+            try container.encode(CommandType.lockOrientation, forKey: .type)
+            try container.encode(orientation, forKey: .orientation)
+        case .setKeepAwake(let enabled):
+            try container.encode(CommandType.setKeepAwake, forKey: .type)
+            try container.encode(enabled, forKey: .enabled)
         }
     }
 }
@@ -297,6 +408,10 @@ public enum BridgeNativeEvent: Codable, Equatable, Sendable {
     )
     case pushTokenReceived(token: String)
     case pushMessageReceived(title: String?, body: String?, payloadJson: String)
+    case permissionStatusChanged(requestId: UInt64?, kind: PermissionKind, status: PermissionStatus)
+    case keyboardMetricsChanged(visible: Bool, height: Float, animationDurationMs: UInt32)
+    case appLifecycleChanged(state: AppLifecycleState)
+    case networkReachabilityChanged(reachability: NetworkReachability)
 
     private enum EventType: String, Codable {
         case safeAreaInsetsUpdated = "safe_area_insets_updated"
@@ -306,6 +421,10 @@ public enum BridgeNativeEvent: Codable, Equatable, Sendable {
         case barcodeScanCompleted = "barcode_scan_completed"
         case pushTokenReceived = "push_token_received"
         case pushMessageReceived = "push_message_received"
+        case permissionStatusChanged = "permission_status_changed"
+        case keyboardMetricsChanged = "keyboard_metrics_changed"
+        case appLifecycleChanged = "app_lifecycle_changed"
+        case networkReachabilityChanged = "network_reachability_changed"
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -328,6 +447,12 @@ public enum BridgeNativeEvent: Codable, Equatable, Sendable {
         case title
         case body
         case payloadJson = "payload_json"
+        case status
+        case visible
+        case height
+        case animationDurationMs = "animation_duration_ms"
+        case state
+        case reachability
     }
 
     public init(from decoder: Decoder) throws {
@@ -391,6 +516,32 @@ public enum BridgeNativeEvent: Codable, Equatable, Sendable {
             let body = try container.decodeIfPresent(String.self, forKey: .body)
             let payloadJson = try container.decode(String.self, forKey: .payloadJson)
             self = .pushMessageReceived(title: title, body: body, payloadJson: payloadJson)
+        case .permissionStatusChanged:
+            let requestId = try container.decodeIfPresent(UInt64.self, forKey: .requestId)
+            let kind = try container.decode(PermissionKind.self, forKey: .kind)
+            let status = try container.decode(PermissionStatus.self, forKey: .status)
+            self = .permissionStatusChanged(requestId: requestId, kind: kind, status: status)
+        case .keyboardMetricsChanged:
+            let visible = try container.decode(Bool.self, forKey: .visible)
+            let height = try container.decode(Float.self, forKey: .height)
+            let animationDurationMs = try container.decode(
+                UInt32.self,
+                forKey: .animationDurationMs
+            )
+            self = .keyboardMetricsChanged(
+                visible: visible,
+                height: height,
+                animationDurationMs: animationDurationMs
+            )
+        case .appLifecycleChanged:
+            let state = try container.decode(AppLifecycleState.self, forKey: .state)
+            self = .appLifecycleChanged(state: state)
+        case .networkReachabilityChanged:
+            let reachability = try container.decode(
+                NetworkReachability.self,
+                forKey: .reachability
+            )
+            self = .networkReachabilityChanged(reachability: reachability)
         }
     }
 
@@ -433,6 +584,22 @@ public enum BridgeNativeEvent: Codable, Equatable, Sendable {
             try container.encode(title, forKey: .title)
             try container.encode(body, forKey: .body)
             try container.encode(payloadJson, forKey: .payloadJson)
+        case .permissionStatusChanged(let requestId, let kind, let status):
+            try container.encode(EventType.permissionStatusChanged, forKey: .type)
+            try container.encode(requestId, forKey: .requestId)
+            try container.encode(kind, forKey: .kind)
+            try container.encode(status, forKey: .status)
+        case .keyboardMetricsChanged(let visible, let height, let animationDurationMs):
+            try container.encode(EventType.keyboardMetricsChanged, forKey: .type)
+            try container.encode(visible, forKey: .visible)
+            try container.encode(height, forKey: .height)
+            try container.encode(animationDurationMs, forKey: .animationDurationMs)
+        case .appLifecycleChanged(let state):
+            try container.encode(EventType.appLifecycleChanged, forKey: .type)
+            try container.encode(state, forKey: .state)
+        case .networkReachabilityChanged(let reachability):
+            try container.encode(EventType.networkReachabilityChanged, forKey: .type)
+            try container.encode(reachability, forKey: .reachability)
         }
     }
 }

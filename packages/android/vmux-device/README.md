@@ -46,6 +46,9 @@ class VmuxHostActivity : FragmentActivity() {
         bridge.biometricAvailabilityUpdated(
             AndroidVmuxDeviceBackend.inspectBiometricAvailability(this),
         )
+        bridge.networkReachabilityChanged(
+            AndroidVmuxDeviceBackend.inspectNetworkReachability(this),
+        )
     }
 }
 ```
@@ -54,8 +57,8 @@ Inject `AndroidWebViewBridge.bootstrapScriptSource()` when the page loads so JS 
 
 ## Protocol (`version = 1`)
 
-- Host → Native (`BridgeHostEnvelope`): `trigger_haptic`, `request_biometric_auth`, `share_content`, `scan_barcode`, `register_push`.
-- Native → Host (`BridgeNativeEnvelope`): `safe_area_insets_updated`, `biometric_availability_updated`, `biometric_auth_completed`, `share_content_completed`, `barcode_scan_completed`, `push_token_received`, `push_message_received`.
+- Host → Native (`BridgeHostEnvelope`): `trigger_haptic`, `request_biometric_auth`, `share_content`, `scan_barcode`, `register_push`, `request_permission`, `open_app_settings`, `update_system_bars`, `lock_orientation`, `set_keep_awake`.
+- Native → Host (`BridgeNativeEnvelope`): `safe_area_insets_updated`, `biometric_availability_updated`, `biometric_auth_completed`, `share_content_completed`, `barcode_scan_completed`, `push_token_received`, `push_message_received`, `permission_status_changed`, `keyboard_metrics_changed`, `app_lifecycle_changed`, `network_reachability_changed`.
 
 ## Testing
 

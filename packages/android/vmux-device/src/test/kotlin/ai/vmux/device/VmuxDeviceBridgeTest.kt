@@ -83,6 +83,52 @@ class VmuxDeviceBridgeTest {
         val pushExpected = BridgeHostEnvelope(command = BridgeHostCommand.RegisterPush)
         assertEquals(pushExpected, BridgeHostEnvelope.decodeJson(pushGolden))
         assertEquals(pushGolden, pushExpected.encodeJson())
+
+        for (kind in PermissionKind.entries) {
+            val golden =
+                """{"version":1,"command":{"type":"request_permission","request_id":10,"kind":"${kind.wireValue}"}}"""
+            val expected = BridgeHostEnvelope(
+                command = BridgeHostCommand.RequestPermission(requestId = 10L, kind = kind),
+            )
+            assertEquals(expected, BridgeHostEnvelope.decodeJson(golden))
+            assertEquals(golden, expected.encodeJson())
+        }
+
+        val settingsGolden = """{"version":1,"command":{"type":"open_app_settings","request_id":20}}"""
+        val settingsExpected = BridgeHostEnvelope(
+            command = BridgeHostCommand.OpenAppSettings(requestId = 20L),
+        )
+        assertEquals(settingsExpected, BridgeHostEnvelope.decodeJson(settingsGolden))
+        assertEquals(settingsGolden, settingsExpected.encodeJson())
+
+        for (style in SystemBarsStyle.entries) {
+            val golden =
+                """{"version":1,"command":{"type":"update_system_bars","style":"${style.wireValue}","translucent":true}}"""
+            val expected = BridgeHostEnvelope(
+                command = BridgeHostCommand.UpdateSystemBars(style = style, translucent = true),
+            )
+            assertEquals(expected, BridgeHostEnvelope.decodeJson(golden))
+            assertEquals(golden, expected.encodeJson())
+        }
+
+        for (orientation in ScreenOrientation.entries) {
+            val golden =
+                """{"version":1,"command":{"type":"lock_orientation","orientation":"${orientation.wireValue}"}}"""
+            val expected = BridgeHostEnvelope(
+                command = BridgeHostCommand.LockOrientation(orientation = orientation),
+            )
+            assertEquals(expected, BridgeHostEnvelope.decodeJson(golden))
+            assertEquals(golden, expected.encodeJson())
+        }
+
+        for (enabled in listOf(true, false)) {
+            val golden = """{"version":1,"command":{"type":"set_keep_awake","enabled":$enabled}}"""
+            val expected = BridgeHostEnvelope(
+                command = BridgeHostCommand.SetKeepAwake(enabled = enabled),
+            )
+            assertEquals(expected, BridgeHostEnvelope.decodeJson(golden))
+            assertEquals(golden, expected.encodeJson())
+        }
     }
 
     @Test
@@ -171,6 +217,77 @@ class VmuxDeviceBridgeTest {
         )
         assertEquals(pushMsgExpected, BridgeNativeEnvelope.decodeJson(pushMsgGolden))
         assertEquals(pushMsgGolden, pushMsgExpected.encodeJson())
+
+        for (status in PermissionStatus.entries) {
+            val golden =
+                """{"version":1,"event":{"type":"permission_status_changed","request_id":77,"kind":"notifications","status":"${status.wireValue}"}}"""
+            val expected = BridgeNativeEnvelope(
+                event = BridgeNativeEvent.PermissionStatusChanged(
+                    requestId = 77L,
+                    kind = PermissionKind.NOTIFICATIONS,
+                    status = status,
+                ),
+            )
+            assertEquals(expected, BridgeNativeEnvelope.decodeJson(golden))
+            assertEquals(golden, expected.encodeJson())
+        }
+
+        val permNullIdGolden =
+            """{"version":1,"event":{"type":"permission_status_changed","request_id":null,"kind":"location","status":"restricted"}}"""
+        val permNullIdExpected = BridgeNativeEnvelope(
+            event = BridgeNativeEvent.PermissionStatusChanged(
+                requestId = null,
+                kind = PermissionKind.LOCATION,
+                status = PermissionStatus.RESTRICTED,
+            ),
+        )
+        assertEquals(permNullIdExpected, BridgeNativeEnvelope.decodeJson(permNullIdGolden))
+        assertEquals(permNullIdGolden, permNullIdExpected.encodeJson())
+
+        val permOmittedIdGolden =
+            """{"version":1,"event":{"type":"permission_status_changed","kind":"photos","status":"unknown"}}"""
+        assertEquals(
+            BridgeNativeEnvelope(
+                event = BridgeNativeEvent.PermissionStatusChanged(
+                    requestId = null,
+                    kind = PermissionKind.PHOTOS,
+                    status = PermissionStatus.UNKNOWN,
+                ),
+            ),
+            BridgeNativeEnvelope.decodeJson(permOmittedIdGolden),
+        )
+
+        val keyboardGolden =
+            """{"version":1,"event":{"type":"keyboard_metrics_changed","visible":true,"height":312.5,"animation_duration_ms":250}}"""
+        val keyboardExpected = BridgeNativeEnvelope(
+            event = BridgeNativeEvent.KeyboardMetricsChanged(
+                visible = true,
+                height = 312.5f,
+                animationDurationMs = 250,
+            ),
+        )
+        assertEquals(keyboardExpected, BridgeNativeEnvelope.decodeJson(keyboardGolden))
+        assertEquals(keyboardGolden, keyboardExpected.encodeJson())
+
+        for (state in AppLifecycleState.entries) {
+            val golden =
+                """{"version":1,"event":{"type":"app_lifecycle_changed","state":"${state.wireValue}"}}"""
+            val expected = BridgeNativeEnvelope(
+                event = BridgeNativeEvent.AppLifecycleChanged(state = state),
+            )
+            assertEquals(expected, BridgeNativeEnvelope.decodeJson(golden))
+            assertEquals(golden, expected.encodeJson())
+        }
+
+        for (reachability in NetworkReachability.entries) {
+            val golden =
+                """{"version":1,"event":{"type":"network_reachability_changed","reachability":"${reachability.wireValue}"}}"""
+            val expected = BridgeNativeEnvelope(
+                event = BridgeNativeEvent.NetworkReachabilityChanged(reachability = reachability),
+            )
+            assertEquals(expected, BridgeNativeEnvelope.decodeJson(golden))
+            assertEquals(golden, expected.encodeJson())
+        }
     }
 
     @Test
@@ -203,10 +320,13 @@ class VmuxDeviceBridgeTest {
             "{not-json}",
             """{"version":1,"command":{"type":"unknown_cmd"}}""",
             """{"version":1,"command":{"type":"trigger_haptic","style":"turbo"}}""",
+            """{"version":1,"command":{"type":"request_permission","request_id":1,"kind":"bluetooth"}}""",
+            """{"version":1,"command":{"type":"update_system_bars","style":"neon","translucent":true}}""",
+            """{"version":1,"command":{"type":"lock_orientation","orientation":"upside_down"}}""",
             """{"command":{"type":"register_push"}}""",
             """{"version":1,"command":{"type":"register_push"}} trailing""",
         )
-        for raw in malformed {
+        for (raw in malformed) {
             try {
                 BridgeHostEnvelope.decodeJson(raw)
                 fail("expected BridgeWireError.InvalidJson for: $raw")
@@ -215,11 +335,20 @@ class VmuxDeviceBridgeTest {
             }
         }
 
-        try {
-            BridgeNativeEnvelope.decodeJson("{broken")
-            fail("expected BridgeWireError.InvalidJson")
-        } catch (_: BridgeWireError.InvalidJson) {
-            // expected
+        val malformedEvents = listOf(
+            "{broken",
+            """{"version":1,"event":{"type":"permission_status_changed","request_id":1,"kind":"camera","status":"maybe"}}""",
+            """{"version":1,"event":{"type":"keyboard_metrics_changed","visible":true,"height":100.0,"animation_duration_ms":-1}}""",
+            """{"version":1,"event":{"type":"app_lifecycle_changed","state":"sleeping"}}""",
+            """{"version":1,"event":{"type":"network_reachability_changed","reachability":"satellite"}}""",
+        )
+        for (raw in malformedEvents) {
+            try {
+                BridgeNativeEnvelope.decodeJson(raw)
+                fail("expected BridgeWireError.InvalidJson for: $raw")
+            } catch (_: BridgeWireError.InvalidJson) {
+                // expected
+            }
         }
     }
 
@@ -306,6 +435,48 @@ class VmuxDeviceBridgeTest {
         bridge.handleHostMessage("""{"version":1,"command":{"type":"register_push"}}""")
         assertEquals(2, backend.pushRegistrationCount)
 
+        backend.permissionStatusQueue.addLast(PermissionStatus.GRANTED)
+        backend.permissionStatusQueue.addLast(PermissionStatus.DENIED)
+        bridge.handleHostMessage(
+            """{"version":1,"command":{"type":"request_permission","request_id":101,"kind":"camera"}}""",
+        )
+        bridge.handleHostMessage(
+            """{"version":1,"command":{"type":"request_permission","request_id":102,"kind":"microphone"}}""",
+        )
+        assertEquals(
+            listOf(
+                MockVmuxDeviceBackend.RecordedPermissionRequest(101L, PermissionKind.CAMERA),
+                MockVmuxDeviceBackend.RecordedPermissionRequest(102L, PermissionKind.MICROPHONE),
+            ),
+            backend.permissionRequests,
+        )
+
+        bridge.handleHostMessage(
+            """{"version":1,"command":{"type":"open_app_settings","request_id":55}}""",
+        )
+        assertEquals(listOf(55L), backend.openAppSettingsRequestIds)
+
+        bridge.handleHostMessage(
+            """{"version":1,"command":{"type":"update_system_bars","style":"dark","translucent":true}}""",
+        )
+        assertEquals(
+            listOf(MockVmuxDeviceBackend.RecordedSystemBarsUpdate(SystemBarsStyle.DARK, true)),
+            backend.systemBarsUpdates,
+        )
+
+        bridge.handleHostMessage(
+            """{"version":1,"command":{"type":"lock_orientation","orientation":"landscape"}}""",
+        )
+        assertEquals(listOf(ScreenOrientation.LANDSCAPE), backend.orientationLocks)
+
+        bridge.handleHostMessage(
+            """{"version":1,"command":{"type":"set_keep_awake","enabled":true}}""",
+        )
+        bridge.handleHostMessage(
+            """{"version":1,"command":{"type":"set_keep_awake","enabled":false}}""",
+        )
+        assertEquals(listOf(true, false), backend.keepAwakeStates)
+
         val decodedEvents = emitted.map { BridgeNativeEnvelope.decodeJson(it).event }
         assertEquals(
             listOf(
@@ -321,6 +492,16 @@ class VmuxDeviceBridgeTest {
                 ),
                 BridgeNativeEvent.BarcodeScanCompleted(12L, null, null, true, null),
                 BridgeNativeEvent.PushTokenReceived("fcm-token-987"),
+                BridgeNativeEvent.PermissionStatusChanged(
+                    101L,
+                    PermissionKind.CAMERA,
+                    PermissionStatus.GRANTED,
+                ),
+                BridgeNativeEvent.PermissionStatusChanged(
+                    102L,
+                    PermissionKind.MICROPHONE,
+                    PermissionStatus.DENIED,
+                ),
             ),
             decodedEvents,
         )
@@ -343,6 +524,15 @@ class VmuxDeviceBridgeTest {
             body = "PR #989 passed CI",
             payloadJson = """{"pr":989}""",
         )
+        bridge.permissionStatusChanged(
+            kind = PermissionKind.LOCATION,
+            status = PermissionStatus.RESTRICTED,
+        )
+        bridge.keyboardMetricsChanged(
+            SoftKeyboardMetrics(visible = true, height = 336.0f, animationDurationMs = 250),
+        )
+        bridge.appLifecycleChanged(AppLifecycleState.BACKGROUND)
+        bridge.networkReachabilityChanged(NetworkReachability.WIFI)
 
         val decoded = emitted.map { BridgeNativeEnvelope.decodeJson(it).event }
         assertEquals(
@@ -358,6 +548,14 @@ class VmuxDeviceBridgeTest {
                     "PR #989 passed CI",
                     """{"pr":989}""",
                 ),
+                BridgeNativeEvent.PermissionStatusChanged(
+                    null,
+                    PermissionKind.LOCATION,
+                    PermissionStatus.RESTRICTED,
+                ),
+                BridgeNativeEvent.KeyboardMetricsChanged(true, 336.0f, 250),
+                BridgeNativeEvent.AppLifecycleChanged(AppLifecycleState.BACKGROUND),
+                BridgeNativeEvent.NetworkReachabilityChanged(NetworkReachability.WIFI),
             ),
             decoded,
         )

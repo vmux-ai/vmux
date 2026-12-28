@@ -50,6 +50,83 @@ enum class BarcodeFormat(val wireValue: String) {
     }
 }
 
+enum class PermissionKind(val wireValue: String) {
+    CAMERA("camera"),
+    PHOTOS("photos"),
+    MICROPHONE("microphone"),
+    NOTIFICATIONS("notifications"),
+    LOCATION("location");
+
+    companion object {
+        fun fromWireValue(value: String): PermissionKind? =
+            entries.firstOrNull { it.wireValue == value }
+    }
+}
+
+enum class PermissionStatus(val wireValue: String) {
+    UNKNOWN("unknown"),
+    GRANTED("granted"),
+    DENIED("denied"),
+    RESTRICTED("restricted");
+
+    companion object {
+        fun fromWireValue(value: String): PermissionStatus? =
+            entries.firstOrNull { it.wireValue == value }
+    }
+}
+
+enum class AppLifecycleState(val wireValue: String) {
+    FOREGROUND("foreground"),
+    INACTIVE("inactive"),
+    BACKGROUND("background");
+
+    companion object {
+        fun fromWireValue(value: String): AppLifecycleState? =
+            entries.firstOrNull { it.wireValue == value }
+    }
+}
+
+enum class NetworkReachability(val wireValue: String) {
+    UNKNOWN("unknown"),
+    OFFLINE("offline"),
+    WIFI("wifi"),
+    CELLULAR("cellular"),
+    ETHERNET("ethernet");
+
+    companion object {
+        fun fromWireValue(value: String): NetworkReachability? =
+            entries.firstOrNull { it.wireValue == value }
+    }
+}
+
+enum class SystemBarsStyle(val wireValue: String) {
+    AUTO("auto"),
+    LIGHT("light"),
+    DARK("dark");
+
+    companion object {
+        fun fromWireValue(value: String): SystemBarsStyle? =
+            entries.firstOrNull { it.wireValue == value }
+    }
+}
+
+enum class ScreenOrientation(val wireValue: String) {
+    AUTO("auto"),
+    PORTRAIT("portrait"),
+    LANDSCAPE("landscape");
+
+    companion object {
+        fun fromWireValue(value: String): ScreenOrientation? =
+            entries.firstOrNull { it.wireValue == value }
+    }
+}
+
+data class SoftKeyboardMetrics(
+    val visible: Boolean = false,
+    val height: Float = 0f,
+    val animationDurationMs: Int = 0,
+)
+
 data class SafeAreaInsets(
     val top: Float = 0f,
     val right: Float = 0f,
@@ -117,6 +194,28 @@ sealed class BridgeHostCommand {
 
     data object RegisterPush : BridgeHostCommand()
 
+    data class RequestPermission(
+        val requestId: Long,
+        val kind: PermissionKind,
+    ) : BridgeHostCommand()
+
+    data class OpenAppSettings(
+        val requestId: Long,
+    ) : BridgeHostCommand()
+
+    data class UpdateSystemBars(
+        val style: SystemBarsStyle,
+        val translucent: Boolean,
+    ) : BridgeHostCommand()
+
+    data class LockOrientation(
+        val orientation: ScreenOrientation,
+    ) : BridgeHostCommand()
+
+    data class SetKeepAwake(
+        val enabled: Boolean,
+    ) : BridgeHostCommand()
+
     internal fun writeJson(writer: JsonWriter) {
         writer.beginObject()
         when (this) {
@@ -148,6 +247,28 @@ sealed class BridgeHostCommand {
             }
             RegisterPush -> {
                 writer.key("type").valueString("register_push")
+            }
+            is RequestPermission -> {
+                writer.key("type").valueString("request_permission")
+                writer.key("request_id").valueNonNegativeLong(requestId, "request_id")
+                writer.key("kind").valueString(kind.wireValue)
+            }
+            is OpenAppSettings -> {
+                writer.key("type").valueString("open_app_settings")
+                writer.key("request_id").valueNonNegativeLong(requestId, "request_id")
+            }
+            is UpdateSystemBars -> {
+                writer.key("type").valueString("update_system_bars")
+                writer.key("style").valueString(style.wireValue)
+                writer.key("translucent").valueBoolean(translucent)
+            }
+            is LockOrientation -> {
+                writer.key("type").valueString("lock_orientation")
+                writer.key("orientation").valueString(orientation.wireValue)
+            }
+            is SetKeepAwake -> {
+                writer.key("type").valueString("set_keep_awake")
+                writer.key("enabled").valueBoolean(enabled)
             }
         }
         writer.endObject()
@@ -191,6 +312,40 @@ sealed class BridgeHostCommand {
                     )
                 }
                 "register_push" -> RegisterPush
+                "request_permission" -> {
+                    val rawKind = obj.requireString("kind")
+                    val kind = PermissionKind.fromWireValue(rawKind)
+                        ?: throw BridgeWireError.InvalidJson("unknown permission kind '$rawKind'")
+                    RequestPermission(
+                        requestId = obj.requireNonNegativeLong("request_id"),
+                        kind = kind,
+                    )
+                }
+                "open_app_settings" -> {
+                    OpenAppSettings(
+                        requestId = obj.requireNonNegativeLong("request_id"),
+                    )
+                }
+                "update_system_bars" -> {
+                    val rawStyle = obj.requireString("style")
+                    val style = SystemBarsStyle.fromWireValue(rawStyle)
+                        ?: throw BridgeWireError.InvalidJson("unknown system bars style '$rawStyle'")
+                    UpdateSystemBars(
+                        style = style,
+                        translucent = obj.requireBoolean("translucent"),
+                    )
+                }
+                "lock_orientation" -> {
+                    val rawOrientation = obj.requireString("orientation")
+                    val orientation = ScreenOrientation.fromWireValue(rawOrientation)
+                        ?: throw BridgeWireError.InvalidJson(
+                            "unknown screen orientation '$rawOrientation'",
+                        )
+                    LockOrientation(orientation = orientation)
+                }
+                "set_keep_awake" -> {
+                    SetKeepAwake(enabled = obj.requireBoolean("enabled"))
+                }
                 else -> throw BridgeWireError.InvalidJson("unknown host command type '$type'")
             }
         }
@@ -270,6 +425,26 @@ sealed class BridgeNativeEvent {
         val payloadJson: String,
     ) : BridgeNativeEvent()
 
+    data class PermissionStatusChanged(
+        val requestId: Long?,
+        val kind: PermissionKind,
+        val status: PermissionStatus,
+    ) : BridgeNativeEvent()
+
+    data class KeyboardMetricsChanged(
+        val visible: Boolean,
+        val height: Float,
+        val animationDurationMs: Int,
+    ) : BridgeNativeEvent()
+
+    data class AppLifecycleChanged(
+        val state: AppLifecycleState,
+    ) : BridgeNativeEvent()
+
+    data class NetworkReachabilityChanged(
+        val reachability: NetworkReachability,
+    ) : BridgeNativeEvent()
+
     internal fun writeJson(writer: JsonWriter) {
         writer.beginObject()
         when (this) {
@@ -315,6 +490,27 @@ sealed class BridgeNativeEvent {
                 writer.key("title").valueNullableString(title)
                 writer.key("body").valueNullableString(body)
                 writer.key("payload_json").valueString(payloadJson)
+            }
+            is PermissionStatusChanged -> {
+                writer.key("type").valueString("permission_status_changed")
+                writer.key("request_id").valueNullableNonNegativeLong(requestId, "request_id")
+                writer.key("kind").valueString(kind.wireValue)
+                writer.key("status").valueString(status.wireValue)
+            }
+            is KeyboardMetricsChanged -> {
+                writer.key("type").valueString("keyboard_metrics_changed")
+                writer.key("visible").valueBoolean(visible)
+                writer.key("height").valueFloat(height)
+                writer.key("animation_duration_ms")
+                    .valueNonNegativeInt(animationDurationMs, "animation_duration_ms")
+            }
+            is AppLifecycleChanged -> {
+                writer.key("type").valueString("app_lifecycle_changed")
+                writer.key("state").valueString(state.wireValue)
+            }
+            is NetworkReachabilityChanged -> {
+                writer.key("type").valueString("network_reachability_changed")
+                writer.key("reachability").valueString(reachability.wireValue)
             }
         }
         writer.endObject()
@@ -380,6 +576,44 @@ sealed class BridgeNativeEvent {
                         body = obj.optionalString("body"),
                         payloadJson = obj.requireString("payload_json"),
                     )
+                }
+                "permission_status_changed" -> {
+                    val rawKind = obj.requireString("kind")
+                    val kind = PermissionKind.fromWireValue(rawKind)
+                        ?: throw BridgeWireError.InvalidJson("unknown permission kind '$rawKind'")
+                    val rawStatus = obj.requireString("status")
+                    val status = PermissionStatus.fromWireValue(rawStatus)
+                        ?: throw BridgeWireError.InvalidJson(
+                            "unknown permission status '$rawStatus'",
+                        )
+                    PermissionStatusChanged(
+                        requestId = obj.optionalNonNegativeLong("request_id"),
+                        kind = kind,
+                        status = status,
+                    )
+                }
+                "keyboard_metrics_changed" -> {
+                    KeyboardMetricsChanged(
+                        visible = obj.requireBoolean("visible"),
+                        height = obj.requireFloat("height"),
+                        animationDurationMs = obj.requireNonNegativeInt("animation_duration_ms"),
+                    )
+                }
+                "app_lifecycle_changed" -> {
+                    val rawState = obj.requireString("state")
+                    val state = AppLifecycleState.fromWireValue(rawState)
+                        ?: throw BridgeWireError.InvalidJson(
+                            "unknown app lifecycle state '$rawState'",
+                        )
+                    AppLifecycleChanged(state = state)
+                }
+                "network_reachability_changed" -> {
+                    val rawReachability = obj.requireString("reachability")
+                    val reachability = NetworkReachability.fromWireValue(rawReachability)
+                        ?: throw BridgeWireError.InvalidJson(
+                            "unknown network reachability '$rawReachability'",
+                        )
+                    NetworkReachabilityChanged(reachability = reachability)
                 }
                 else -> throw BridgeWireError.InvalidJson("unknown native event type '$type'")
             }
@@ -464,6 +698,34 @@ internal class JsonObject(private val fields: Map<String, JsonValue>) {
         val parsed = num.toLongOrNull()
             ?: throw BridgeWireError.InvalidJson("field '$name' must be a 64-bit integer")
         if (parsed < 0L) {
+            throw BridgeWireError.InvalidJson("field '$name' must be non-negative")
+        }
+        return parsed
+    }
+
+    fun optionalNonNegativeLong(name: String): Long? {
+        return when (val value = fields[name]) {
+            null, JsonValue.Null -> null
+            is JsonValue.Num -> {
+                val parsed = value.raw.toLongOrNull()
+                    ?: throw BridgeWireError.InvalidJson("field '$name' must be a 64-bit integer")
+                if (parsed < 0L) {
+                    throw BridgeWireError.InvalidJson("field '$name' must be non-negative")
+                }
+                parsed
+            }
+            else -> throw BridgeWireError.InvalidJson("field '$name' must be an integer or null")
+        }
+    }
+
+    fun requireNonNegativeInt(name: String): Int {
+        val value = fields[name]
+            ?: throw BridgeWireError.InvalidJson("missing field '$name'")
+        val num = (value as? JsonValue.Num)?.raw
+            ?: throw BridgeWireError.InvalidJson("field '$name' must be an integer")
+        val parsed = num.toIntOrNull()
+            ?: throw BridgeWireError.InvalidJson("field '$name' must be a 32-bit integer")
+        if (parsed < 0) {
             throw BridgeWireError.InvalidJson("field '$name' must be non-negative")
         }
         return parsed
@@ -562,6 +824,24 @@ internal class JsonWriter {
 
     fun valueNonNegativeLong(value: Long, fieldName: String): JsonWriter {
         if (value < 0L) {
+            throw BridgeWireError.InvalidJson("field '$fieldName' must be non-negative")
+        }
+        beforeValue()
+        out.append(value)
+        return this
+    }
+
+    fun valueNullableNonNegativeLong(value: Long?, fieldName: String): JsonWriter {
+        if (value == null) {
+            beforeValue()
+            out.append("null")
+            return this
+        }
+        return valueNonNegativeLong(value, fieldName)
+    }
+
+    fun valueNonNegativeInt(value: Int, fieldName: String): JsonWriter {
+        if (value < 0) {
             throw BridgeWireError.InvalidJson("field '$fieldName' must be non-negative")
         }
         beforeValue()
