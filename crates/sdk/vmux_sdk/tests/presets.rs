@@ -1,3 +1,7 @@
+use std::any::type_name;
+use std::io;
+use std::iter;
+
 use vmux_sdk::prelude::*;
 
 #[derive(Component)]
@@ -153,17 +157,17 @@ fn prelude_exposes_bevy_020_idioms_without_result_collision() {
     assert_eq!(probe.active_labels, vec!["visible"]);
     assert_eq!(probe.all_count, 2);
 
-    let err: Result<(), BevyError> = Err::<(), std::io::Error>(std::io::Error::other("boom"))
+    let err: Result<(), BevyError> = Err::<(), io::Error>(io::Error::other("boom"))
         .context("probe")
         .map_severity(|_| Severity::Warning);
     assert!(err.is_err());
-    let _ = std::any::type_name::<Spawn<Counter>>();
-    let _ = std::any::type_name::<SpawnIter<std::iter::Empty<Counter>>>();
-    let _ = std::any::type_name::<SpawnWith<fn()>>();
-    let _ = std::any::type_name::<WithOneRelated>();
-    let _ = std::any::type_name::<WithRelated<std::iter::Empty<Entity>>>();
-    let _ = std::any::type_name::<ContiguousRef<'_, Counter>>();
-    let _ = std::any::type_name::<ContiguousMut<'_, Counter>>();
+    let _ = type_name::<Spawn<Counter>>();
+    let _ = type_name::<SpawnIter<iter::Empty<Counter>>>();
+    let _ = type_name::<SpawnWith<fn()>>();
+    let _ = type_name::<WithOneRelated>();
+    let _ = type_name::<WithRelated<iter::Empty<Entity>>>();
+    let _ = type_name::<ContiguousRef<'_, Counter>>();
+    let _ = type_name::<ContiguousMut<'_, Counter>>();
     fn _assert_traits<
         T: Template + FromTemplate,
         P: EventPattern,
@@ -258,21 +262,21 @@ fn desktop_preset_composes_window_ui_menu_query_store_clipboard_and_watch() {
         "Desktop Preset"
     );
     assert_eq!(
-        std::any::type_name::<vmux_sdk::ecs::UiReceiveRaw>(),
-        std::any::type_name::<vmux_sdk::ecs::ui::UiReceiveRaw>()
+        type_name::<vmux_sdk::ecs::UiReceiveRaw>(),
+        type_name::<vmux_sdk::ecs::ui::UiReceiveRaw>()
     );
     assert_eq!(
-        std::any::type_name::<vmux_sdk::ecs::UiIpcBlocked>(),
-        std::any::type_name::<vmux_sdk::ecs::ui::UiIpcBlocked>()
+        type_name::<vmux_sdk::ecs::UiIpcBlocked>(),
+        type_name::<vmux_sdk::ecs::ui::UiIpcBlocked>()
     );
     assert_eq!(
-        std::any::type_name::<vmux_sdk::ecs::RegisteredUiPermissions>(),
-        std::any::type_name::<vmux_sdk::ecs::ui::RegisteredUiPermissions>()
+        type_name::<vmux_sdk::ecs::RegisteredUiPermissions>(),
+        type_name::<vmux_sdk::ecs::ui::RegisteredUiPermissions>()
     );
-    let _ = std::any::type_name::<vmux_sdk::clipboard::Clipboard>();
-    let _ = std::any::type_name::<vmux_sdk::watch::FileWatchPlugin>();
-    let _ = std::any::type_name::<vmux_sdk::store::StorePath>();
-    let _ = std::any::type_name::<vmux_sdk::query::QueryFetchPending<Counter>>();
+    let _ = type_name::<vmux_sdk::clipboard::Clipboard>();
+    let _ = type_name::<vmux_sdk::watch::FileWatchPlugin>();
+    let _ = type_name::<vmux_sdk::store::StorePath>();
+    let _ = type_name::<vmux_sdk::query::QueryFetchPending<Counter>>();
     let _ = use_ui_state::<PresetUiState>;
 }
 
@@ -287,7 +291,7 @@ fn server_preset_composes_http_quic_runner_store_and_jobs() {
     assert!(app.is_plugin_added::<vmux_sdk::quic::QuicServerPlugin>());
     assert!(app.is_plugin_added::<HeadlessRunnerPlugin>());
     assert!(app.is_plugin_added::<vmux_sdk::task::JobsPlugin>());
-    let _ = std::any::type_name::<vmux_sdk::store::StorePath>();
+    let _ = type_name::<vmux_sdk::store::StorePath>();
 }
 
 #[cfg(feature = "web")]
@@ -299,8 +303,8 @@ fn web_preset_composes_http_runner_ui_and_web_plugin() {
 
     assert!(app.is_plugin_added::<vmux_sdk::http::HttpServerPlugin>());
     assert!(app.is_plugin_added::<HeadlessRunnerPlugin>());
-    let _ = std::any::type_name::<WebPlugin>();
-    let _ = std::any::type_name::<vmux_sdk::ui::hooks::UiStateSnapshots>();
+    let _ = type_name::<WebPlugin>();
+    let _ = type_name::<vmux_sdk::ui::hooks::UiStateSnapshots>();
 }
 
 #[cfg(feature = "tui")]
@@ -311,7 +315,7 @@ fn tui_preset_composes_ecs_runner_and_tui_dom() {
     app.update();
 
     assert!(app.is_plugin_added::<HeadlessRunnerPlugin>());
-    let _ = std::any::type_name::<vmux_sdk::tui::TuiPlugin>();
+    let _ = type_name::<vmux_sdk::tui::TuiPlugin>();
 }
 
 #[cfg(feature = "mobile")]
@@ -324,20 +328,8 @@ fn mobile_preset_composes_mobile_plugins() {
     assert!(app.is_plugin_added::<MobilePlugin>());
 }
 
-#[cfg(feature = "host")]
+#[cfg(feature = "test")]
 #[test]
-fn profile_alias_matches_host_module() {
-    assert_eq!(
-        std::any::type_name::<vmux_sdk::profile::ProfilePaths>(),
-        std::any::type_name::<vmux_sdk::host::ProfilePaths>()
-    );
-}
-
-#[cfg(feature = "test-harness")]
-#[test]
-fn test_alias_matches_testing_module() {
-    assert_eq!(
-        std::any::type_name::<vmux_sdk::test::TestApp>(),
-        std::any::type_name::<vmux_sdk::testing::TestApp>()
-    );
+fn test_module_exposes_test_app() {
+    let _ = type_name::<vmux_sdk::test::TestApp>();
 }

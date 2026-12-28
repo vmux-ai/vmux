@@ -4,6 +4,7 @@ use dioxus::prelude::*;
 use vmux_app::flex::{FlexDirection, Val};
 use vmux_app::menu::menu as app_menu;
 use vmux_app::prelude::*;
+use vmux_sdk::{DefaultPlugins, DesktopConfig, DesktopPlugin};
 
 fn main() {
     // Launch a split-pane window styled with the shared Tailwind stylesheet.

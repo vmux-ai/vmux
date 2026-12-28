@@ -8,6 +8,7 @@ use vmux_app::project::filesystem::FilesystemPlugin;
 use vmux_app::project::{
     PendingProjectSave, Project, ProjectId, ProjectRoute, ProjectSaved, Root, WriteCompleted,
 };
+use vmux_sdk::{DefaultPlugins, DesktopConfig, DesktopPlugin};
 
 fn main() {
     // Create a temp project root with a sample git repo and launch the Projects UI.

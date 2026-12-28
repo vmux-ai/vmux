@@ -6,6 +6,7 @@ use vmux_app::extension::{
     Catalog, ExtensionPlugin, Pin, Root, Seed, Toggle, WriteCompleted, WriteTaskRequest,
 };
 use vmux_app::prelude::*;
+use vmux_sdk::{DefaultPlugins, DesktopConfig, DesktopPlugin};
 
 fn main() {
     // Launch a browser-extension catalog demo powered by ExtensionPlugin.

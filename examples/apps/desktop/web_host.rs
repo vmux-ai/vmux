@@ -4,6 +4,7 @@ use vmux_app::ecs::{EffectiveStartupUrl, UiIpcSet};
 use vmux_app::manifest::hosting::{Contract, FeatureHostPlugin, HostedApplication, Package};
 use vmux_app::manifest::{CompositionPlugin, FeatureManifestOwner, FeaturePlugin};
 use vmux_app::prelude::*;
+use vmux_sdk::{DefaultPlugins, DesktopConfig, DesktopPlugin};
 
 fn main() {
     // Host a manifest-validated web application alongside a native ping feature.

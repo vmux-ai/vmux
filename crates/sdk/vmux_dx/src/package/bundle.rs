@@ -469,7 +469,7 @@ vmux_sdk = { version = "0.0.35" }
         let root = dir.path();
         fs::write(
             root.join("Cargo.toml"),
-            "[package]\nname = \"my_host\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\nvmux_sdk = { version = \"0.0.35\", features = [\"ui-bridge\"] }\n",
+            "[package]\nname = \"my_host\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\nvmux_sdk = { version = \"0.0.35\", features = [\"http\"] }\n",
         )
         .unwrap();
         fs::create_dir_all(root.join("web/src")).unwrap();

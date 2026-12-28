@@ -5,11 +5,12 @@ use dioxus::prelude::*;
 use vmux_app::api::remote::Live;
 use vmux_app::prelude::*;
 use vmux_app::remote::RemoteDomainPlugin;
-use vmux_sdk::flag::flag::{Configuration, Context, Decision, Source, Value};
-use vmux_sdk::flag::{
+use vmux_flag::flag::{Configuration, Context, Decision, Source, Value};
+use vmux_flag::{
     DevelopmentOverride, Generation, InstallationScope, OverridePolicy, ProviderBundle, Receive,
     ReleaseProvider, RuntimePlugin, Tick,
 };
+use vmux_sdk::{DefaultPlugins, DesktopConfig, DesktopPlugin};
 
 fn main() {
     // Launch a live feature-flag evaluator for `remote.live` cloud snapshots and dev overrides.
@@ -165,7 +166,7 @@ fn flush_snapshot(
         provider,
         generation,
         source: Source::Cloud,
-        document: vmux_sdk::flag::snapshot::Document {
+        document: vmux_flag::snapshot::Document {
             schema_version: 1,
             environment: "production".into(),
             revision,

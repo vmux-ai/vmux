@@ -1,22 +1,24 @@
 #[cfg(feature = "window")]
 use crate::desktop::{DesktopConfig, DesktopPlugin};
+#[cfg(all(feature = "ecs", feature = "store"))]
+use crate::store_schedule::StoreSchedulePlugin;
 #[cfg(any(
     feature = "ecs",
     feature = "window",
     feature = "mobile",
-    feature = "http-server",
-    feature = "quic-server"
+    feature = "http",
+    feature = "transport"
 ))]
 use bevy_app::{PluginGroup, PluginGroupBuilder};
 #[cfg(feature = "window")]
 use vmux_ecs::FilePath;
 #[cfg(feature = "window")]
-use vmux_page::{Page, PageAppearance};
-#[cfg(feature = "quic-server")]
+use vmux_page::{FlexPlugin, Page, PageAppearance};
+#[cfg(feature = "transport")]
 use vmux_transport::quic::server::QuicServerPlugin;
-#[cfg(all(feature = "quic-server", not(feature = "http-server")))]
+#[cfg(all(feature = "transport", not(feature = "http")))]
 use vmux_transport::quic::server::TokioRuntimePlugin;
-#[cfg(all(feature = "window", feature = "menu"))]
+#[cfg(feature = "window")]
 use vmux_window::menu::MenuPlugin;
 
 #[cfg(feature = "ecs")]
@@ -33,7 +35,7 @@ impl PluginGroup for MinimalPlugins {
             .add(vmux_ecs::OperationPlugin)
             .add(vmux_ecs::ShutdownPlugin);
         #[cfg(feature = "store")]
-        let builder = builder.add(crate::store_schedule::StoreSchedulePlugin);
+        let builder = builder.add(StoreSchedulePlugin);
         builder
     }
 }
@@ -44,16 +46,12 @@ pub struct DefaultPlugins;
 #[cfg(feature = "window")]
 impl PluginGroup for DefaultPlugins {
     fn build(self) -> PluginGroupBuilder {
-        let builder = PluginGroupBuilder::start::<Self>();
-        #[cfg(feature = "window-diagnostics")]
-        let builder = builder.add(vmux_window::DiagnosticsPlugin::default());
-        let builder = builder
+        PluginGroupBuilder::start::<Self>()
             .add_group(MinimalPlugins)
             .add(vmux_ecs::UiIpcPlugin)
-            .add(vmux_flex::FlexPlugin);
-        #[cfg(feature = "menu")]
-        let builder = builder.add(MenuPlugin);
-        builder.add(DesktopPlugin::default())
+            .add(FlexPlugin)
+            .add(MenuPlugin)
+            .add(DesktopPlugin::default())
     }
 }
 
@@ -135,22 +133,27 @@ impl PluginGroup for MobilePlugins {
     }
 }
 
-#[cfg(any(feature = "http-server", feature = "quic-server"))]
+#[cfg(any(feature = "http", feature = "transport"))]
 pub struct ServerPlugins;
 
-#[cfg(any(feature = "http-server", feature = "quic-server"))]
+#[cfg(any(feature = "http", feature = "transport"))]
 impl PluginGroup for ServerPlugins {
     fn build(self) -> PluginGroupBuilder {
         let builder = PluginGroupBuilder::start::<Self>().add_group(MinimalPlugins);
-        #[cfg(feature = "http-server")]
+        #[cfg(feature = "http")]
         let builder = builder
             .add(vmux_http::TokioRuntimePlugin::default())
             .add(vmux_http::HttpServerPlugin);
-        #[cfg(all(feature = "quic-server", not(feature = "http-server")))]
+        #[cfg(all(feature = "transport", not(feature = "http")))]
         let builder = builder.add(TokioRuntimePlugin::default());
-        #[cfg(feature = "quic-server")]
+        #[cfg(feature = "transport")]
         let builder = builder.add(QuicServerPlugin);
-        #[cfg(feature = "runner")]
+        #[cfg(any(
+            feature = "window",
+            feature = "web",
+            feature = "tui",
+            feature = "server"
+        ))]
         let builder = builder.add(vmux_runner::HeadlessRunnerPlugin::default());
         builder
     }
@@ -169,7 +172,7 @@ mod tests {
 
     #[cfg(feature = "ecs")]
     use super::MinimalPlugins;
-    #[cfg(any(feature = "http-server", feature = "quic-server"))]
+    #[cfg(any(feature = "http", feature = "transport"))]
     use super::ServerPlugins;
     #[cfg(feature = "window")]
     use super::{DefaultPlugins, WindowPlugins};
@@ -214,10 +217,7 @@ mod tests {
         app.add_plugins(DefaultPlugins.set(DesktopPlugin::headless("SDK Test")));
         app.update();
         assert!(app.is_plugin_added::<vmux_ecs::PrimitivesPlugin>());
-        assert!(app.is_plugin_added::<vmux_flex::FlexPlugin>());
         assert!(app.is_plugin_added::<DesktopPlugin>());
-        #[cfg(feature = "window-diagnostics")]
-        assert!(app.is_plugin_added::<vmux_window::DiagnosticsPlugin>());
         assert_eq!(
             app.world_mut()
                 .query::<&WindowHostConfig>()
@@ -290,37 +290,7 @@ mod tests {
         assert!(!from_config.is_plugin_added::<vmux_ecs::OperationPlugin>());
     }
 
-    #[cfg(feature = "window-diagnostics")]
-    #[test]
-    fn default_plugins_support_diagnostics_override_and_disable() {
-        let config = vmux_window::DiagnosticsConfig::default()
-            .with_log_filter("sdk_test=debug")
-            .with_panic_hook(false)
-            .with_log_plugin(false);
-        let mut app = App::new();
-        app.add_plugins(
-            DefaultPlugins
-                .set(DesktopPlugin::headless("SDK Diagnostics"))
-                .set(vmux_window::DiagnosticsPlugin::new(config.clone())),
-        );
-        app.update();
-        assert!(app.is_plugin_added::<vmux_window::DiagnosticsPlugin>());
-        assert_eq!(
-            app.world().resource::<vmux_window::DiagnosticsConfig>(),
-            &config
-        );
-
-        let mut disabled = App::new();
-        disabled.add_plugins(
-            DefaultPlugins
-                .set(DesktopPlugin::headless("SDK No Diagnostics"))
-                .disable::<vmux_window::DiagnosticsPlugin>(),
-        );
-        disabled.update();
-        assert!(!disabled.is_plugin_added::<vmux_window::DiagnosticsPlugin>());
-    }
-
-    #[cfg(any(feature = "http-server", feature = "quic-server"))]
+    #[cfg(any(feature = "http", feature = "transport"))]
     #[test]
     fn server_plugins_bootstrap_network_servers() {
         let mut app = App::new();
@@ -328,9 +298,9 @@ mod tests {
         app.update();
         assert!(app.is_plugin_added::<vmux_ecs::PrimitivesPlugin>());
         assert!(app.is_plugin_added::<vmux_ecs::ShutdownPlugin>());
-        #[cfg(feature = "http-server")]
+        #[cfg(feature = "http")]
         assert!(app.is_plugin_added::<vmux_http::HttpServerPlugin>());
-        #[cfg(feature = "quic-server")]
+        #[cfg(feature = "transport")]
         assert!(app.is_plugin_added::<super::QuicServerPlugin>());
     }
 }

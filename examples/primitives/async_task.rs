@@ -5,6 +5,7 @@ use bevy_tasks::{IoTaskPool, TaskPoolBuilder};
 use dioxus::prelude::*;
 use vmux_app::ecs::{AsyncTask, TaskOutcome, TaskPlugin, TaskToken, TaskWake, TaskWaker};
 use vmux_app::prelude::*;
+use vmux_sdk::{DefaultPlugins, DesktopConfig, DesktopPlugin};
 
 // Solves entity-owned async work on Bevy's IoTaskPool with race-free TaskToken cancellation
 // that automatically discards stale results.

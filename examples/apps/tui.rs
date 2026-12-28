@@ -3,6 +3,7 @@ use bevy_ecs::prelude::*;
 use bevy_math::Vec2;
 use vmux_app::flex::{FlexDirection, LogicalComputedNode, Val};
 use vmux_app::prelude::*;
+use vmux_sdk::MinimalPlugins;
 use vmux_tui::prelude::*;
 
 fn main() {

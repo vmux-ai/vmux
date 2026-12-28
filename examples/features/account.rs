@@ -9,6 +9,7 @@ use vmux_app::account::{
 use vmux_app::contract::ProfileId;
 use vmux_app::ecs::{Ready, Uuid as RecordId};
 use vmux_app::prelude::*;
+use vmux_sdk::{DefaultPlugins, DesktopConfig, DesktopPlugin};
 
 fn main() {
     // Open a temporary local SQLite account store and launch the Accounts UI.

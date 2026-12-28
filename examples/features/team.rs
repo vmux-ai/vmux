@@ -3,6 +3,7 @@ use dioxus::prelude::*;
 use vmux_app::api::team::{TeamAgentSubtitle, TeamMemberRow};
 use vmux_app::prelude::*;
 use vmux_app::team::{Members, RosterPlugin, Team};
+use vmux_sdk::{DefaultPlugins, DesktopConfig, DesktopPlugin};
 
 fn main() {
     // Launch a team roster demo powered by RosterPlugin.

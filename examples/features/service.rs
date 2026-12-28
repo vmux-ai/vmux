@@ -3,6 +3,7 @@ use dioxus::prelude::*;
 use vmux_app::prelude::*;
 use vmux_app::service::RemoteAuthorizationStore;
 use vmux_app::service::pairing::{PairingInfo, Relay};
+use vmux_sdk::{DefaultPlugins, DesktopConfig, DesktopPlugin};
 
 fn main() {
     // Initialize a temporary authorization store and preview pairing tokens and deep links.

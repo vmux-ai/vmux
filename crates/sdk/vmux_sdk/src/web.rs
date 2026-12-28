@@ -12,17 +12,14 @@ use dioxus::prelude::Element;
 use serde::Serialize;
 use vmux_http::{
     HeaderName, HttpCall, HttpRequest, HttpResponder, HttpResponse, HttpServer, HttpServerPlugin,
-    HttpServerSet, Method, StatusCode, TokioRuntimePlugin,
+    HttpServerSet, Method, StatusCode, TokioRuntimePlugin, WebSessionConfig, WebSessionPlugin,
+    WebSessionSet,
 };
-#[cfg(feature = "ui-bridge")]
-use vmux_http::{WebSessionConfig, WebSessionPlugin, WebSessionSet};
 
 #[cfg(all(test, feature = "web"))]
 mod tests;
 
-#[cfg(feature = "ui-bridge")]
 const DEFAULT_MAX_EVENT_BYTES: usize = 256 * 1024;
-#[cfg(feature = "ui-bridge")]
 const DEFAULT_PAGE_URL: &str = "http://127.0.0.1/";
 
 #[derive(Clone, Debug, Default)]
@@ -58,13 +55,11 @@ impl WebPlugin {
         self
     }
 
-    #[cfg(feature = "ui-bridge")]
     pub fn page_url(mut self, url: &'static str) -> Self {
         self.config.get_or_insert_with(WebConfig::default).page_url = url;
         self
     }
 
-    #[cfg(feature = "ui-bridge")]
     pub fn permissions(mut self, permissions: &'static [&'static str]) -> Self {
         self.config
             .get_or_insert_with(WebConfig::default)
@@ -72,13 +67,11 @@ impl WebPlugin {
         self
     }
 
-    #[cfg(feature = "ui-bridge")]
     pub fn token(mut self, token: impl Into<String>) -> Self {
         self.config.get_or_insert_with(WebConfig::default).token = Some(token.into());
         self
     }
 
-    #[cfg(feature = "ui-bridge")]
     pub fn allowed_origin(mut self, origin: impl Into<String>) -> Self {
         self.config
             .get_or_insert_with(WebConfig::default)
@@ -87,7 +80,6 @@ impl WebPlugin {
         self
     }
 
-    #[cfg(feature = "ui-bridge")]
     pub fn allow_remote(mut self, allow: bool) -> Self {
         self.config
             .get_or_insert_with(WebConfig::default)
@@ -95,7 +87,6 @@ impl WebPlugin {
         self
     }
 
-    #[cfg(feature = "ui-bridge")]
     pub fn max_event_bytes(mut self, max_event_bytes: usize) -> Self {
         self.config
             .get_or_insert_with(WebConfig::default)
@@ -117,28 +108,21 @@ impl Plugin for WebPlugin {
         } else {
             app.world_mut().spawn((Name::new("Web config"), config));
         }
-        #[cfg(feature = "ui-bridge")]
-        app.add_plugins(WebSessionPlugin).configure_sets(
-            Update,
-            (WebSet::Dispatch, WebSet::Route, WebSet::Fallback)
-                .chain()
-                .in_set(HttpServerSet::Serve)
-                .after(WebSessionSet::Serve),
-        );
-        #[cfg(not(feature = "ui-bridge"))]
-        app.configure_sets(
-            Update,
-            (WebSet::Dispatch, WebSet::Route, WebSet::Fallback)
-                .chain()
-                .in_set(HttpServerSet::Serve),
-        );
-        app.add_systems(
-            Update,
-            (
-                (dispatch, ApplyDeferred).chain().in_set(WebSet::Dispatch),
-                fallback.in_set(WebSet::Fallback),
-            ),
-        );
+        app.add_plugins(WebSessionPlugin)
+            .configure_sets(
+                Update,
+                (WebSet::Dispatch, WebSet::Route, WebSet::Fallback)
+                    .chain()
+                    .in_set(HttpServerSet::Serve)
+                    .after(WebSessionSet::Serve),
+            )
+            .add_systems(
+                Update,
+                (
+                    (dispatch, ApplyDeferred).chain().in_set(WebSet::Dispatch),
+                    fallback.in_set(WebSet::Fallback),
+                ),
+            );
         if self.config.is_some() {
             app.add_systems(Startup, bind_server);
         }
@@ -171,17 +155,11 @@ pub struct WebConfig {
     pub addr: SocketAddr,
     pub title: String,
     pub stylesheet: Option<String>,
-    #[cfg(feature = "ui-bridge")]
     pub page_url: &'static str,
-    #[cfg(feature = "ui-bridge")]
     pub permissions: &'static [&'static str],
-    #[cfg(feature = "ui-bridge")]
     pub token: Option<String>,
-    #[cfg(feature = "ui-bridge")]
     pub allowed_origins: Vec<String>,
-    #[cfg(feature = "ui-bridge")]
     pub allow_remote: bool,
-    #[cfg(feature = "ui-bridge")]
     pub max_event_bytes: usize,
 }
 
@@ -191,17 +169,11 @@ impl Default for WebConfig {
             addr: SocketAddr::from(([127, 0, 0, 1], 3030)),
             title: String::from("Vmux Web App"),
             stylesheet: None,
-            #[cfg(feature = "ui-bridge")]
             page_url: DEFAULT_PAGE_URL,
-            #[cfg(feature = "ui-bridge")]
             permissions: &[],
-            #[cfg(feature = "ui-bridge")]
             token: None,
-            #[cfg(feature = "ui-bridge")]
             allowed_origins: Vec::new(),
-            #[cfg(feature = "ui-bridge")]
             allow_remote: false,
-            #[cfg(feature = "ui-bridge")]
             max_event_bytes: DEFAULT_MAX_EVENT_BYTES,
         }
     }
@@ -386,7 +358,6 @@ impl WebResponder<'_, '_> {
 #[derive(Component)]
 struct Dispatched;
 
-#[cfg(feature = "ui-bridge")]
 fn bind_server(config: Single<&WebConfig>, mut commands: Commands) {
     commands.spawn((
         Name::new(config.title.clone()),
@@ -402,11 +373,6 @@ fn bind_server(config: Single<&WebConfig>, mut commands: Commands) {
             max_event_bytes: config.max_event_bytes,
         },
     ));
-}
-
-#[cfg(not(feature = "ui-bridge"))]
-fn bind_server(config: Single<&WebConfig>, mut commands: Commands) {
-    commands.spawn((HttpServer::bind(config.addr), WebServer));
 }
 
 fn dispatch(

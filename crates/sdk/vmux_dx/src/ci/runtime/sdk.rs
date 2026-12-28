@@ -129,7 +129,7 @@ fn configure_core(
             (
                 "test-sdk-ecs",
                 "vmux_sdk",
-                "window,http-server,quic-server,runner",
+                "window,http,transport,server",
                 true,
             ),
             (
@@ -442,7 +442,7 @@ forbidden = ["bevy_cef", "vmux_ecs", "vmux_browser"]
                 "test --locked -p vmux_store --no-default-features --lib",
                 "test --locked -p vmux_job --no-default-features --lib",
                 "test --locked -p vmux_sdk --no-default-features --features ecs --lib",
-                "test --locked -p vmux_sdk --no-default-features --features window,http-server,quic-server,runner --lib",
+                "test --locked -p vmux_sdk --no-default-features --features window,http,transport,server --lib",
                 "test --locked -p vmux_project --no-default-features --features contracts,filesystem --lib",
                 "test --locked -p vmux_extension --no-default-features --features filesystem --lib",
                 "test --locked -p vmux_flex --no-default-features",

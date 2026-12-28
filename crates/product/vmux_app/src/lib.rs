@@ -1,11 +1,5 @@
 #[cfg(feature = "git")]
 pub use git_page::GitPlugin;
-#[cfg(feature = "window")]
-pub use groups::DefaultPlugins;
-#[cfg(feature = "ecs")]
-pub use groups::MinimalPlugins;
-#[cfg(any(feature = "http-server", feature = "quic-server"))]
-pub use groups::ServerPlugins;
 #[cfg(feature = "daemon")]
 pub use host_runtime::SessionHostRuntimePlugin;
 #[cfg(feature = "mobile")]
@@ -80,10 +74,6 @@ pub use vmux_project as project;
 pub use vmux_remote as remote;
 #[cfg(feature = "runner")]
 pub use vmux_runner as runner;
-#[cfg(feature = "web")]
-pub use vmux_sdk::{
-    WebConfig, WebDocument, WebPlugin, WebRequest, WebResponder, WebServer, WebSet,
-};
 #[cfg(any(feature = "service", feature = "service-core"))]
 pub use vmux_service as service;
 #[cfg(any(feature = "session", feature = "session-core"))]
@@ -119,7 +109,6 @@ pub mod bevy {
 
 #[cfg(feature = "git")]
 mod git_page;
-mod groups;
 #[cfg(feature = "daemon")]
 mod host_runtime;
 #[cfg(feature = "inspect")]

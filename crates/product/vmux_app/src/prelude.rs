@@ -2,16 +2,10 @@
 pub use crate::CliAppPlugins;
 #[cfg(feature = "daemon")]
 pub use crate::DaemonAppPlugins;
-#[cfg(feature = "window")]
-pub use crate::DefaultPlugins;
 #[cfg(feature = "desktop")]
 pub use crate::DesktopAppPlugins;
-#[cfg(feature = "ecs")]
-pub use crate::MinimalPlugins;
 #[cfg(feature = "mobile")]
 pub use crate::MobileAppPlugins;
-#[cfg(any(feature = "http-server", feature = "quic-server"))]
-pub use crate::ServerPlugins;
 pub use bevy_app::{
     App, AppExit, Plugin, PluginGroup, PluginGroupBuilder, PostUpdate, PreStartup, PreUpdate,
     Startup, Update,
@@ -21,8 +15,6 @@ pub use bevy_app::{
 pub use crate::VmuxEcsPlugin;
 #[cfg(feature = "git")]
 pub use crate::git_page::GitPlugin;
-#[cfg(feature = "web")]
-pub use crate::{WebPlugin, WebRequest, WebResponder};
 #[cfg(feature = "acp")]
 pub use vmux_acp::AcpPlugin;
 #[cfg(feature = "contracts")]
@@ -92,8 +84,6 @@ pub use vmux_page::{Page, PagePlacement, PagePlugin, PageRegistration, page};
 pub use vmux_project::ProjectPlugin;
 #[cfg(feature = "runner")]
 pub use vmux_runner::{HeadlessRunnerPlugin, TokioRuntime, TokioRuntimePlugin};
-#[cfg(feature = "window")]
-pub use vmux_sdk::{DesktopConfig, DesktopPlugin};
 #[cfg(feature = "service")]
 pub use vmux_service::ServicePlugin;
 #[cfg(feature = "store")]

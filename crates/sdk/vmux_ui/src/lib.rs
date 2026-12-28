@@ -71,6 +71,8 @@ pub use nav::{
 #[cfg(feature = "dioxus")]
 pub use runtime as platform;
 #[cfg(feature = "dioxus")]
+pub use vmux_api as api;
+#[cfg(feature = "dioxus")]
 pub use vmux_i18n as i18n;
 
 pub mod nav;

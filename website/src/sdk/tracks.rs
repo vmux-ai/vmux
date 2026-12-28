@@ -36,7 +36,7 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
-vmux_sdk = { version = "0.0.35", features = ["server", "ui-bridge"] }"#;
+vmux_sdk = { version = "0.0.35", features = ["server"] }"#;
 
 pub(super) const JS_QS_HOST: &str =
     include_str!("../../../examples/tests/sdk_docs/quickstart_js.rs");

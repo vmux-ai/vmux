@@ -4,6 +4,7 @@ use vmux_app::ecs::{
     OperationBundle, OperationCompleted, OperationPolicy, OperationState, OperationTarget,
 };
 use vmux_app::prelude::*;
+use vmux_sdk::{DefaultPlugins, DesktopConfig, DesktopPlugin};
 
 // Solves overlapping async mutations on the same target: FIFO queuing for writes
 // (SerializePerTarget) and automatic cancellation of superseded fetches (SupersedePrevious).

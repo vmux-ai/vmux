@@ -2,14 +2,12 @@
 
 Publishable pure-Rust Bevy ECS + Dioxus + Wry application framework facade for desktop, mobile, web, TUI, CLI, and server applications (`MIT OR Apache-2.0`, zero Chromium dependencies).
 
-`vmux_sdk` re-exports Vmux's pure Data-Oriented ECS primitives, plugin groups, and optional capability crates behind fine-grained Cargo feature flags, using `bevy_app` and `bevy_ecs` directly without pulling in Bevy's rendering or game engine crates.
+`vmux_sdk` re-exports Vmux's pure Data-Oriented ECS primitives, plugin groups, and core framework crates behind lean Cargo feature flags, using `bevy_app` and `bevy_ecs` directly without pulling in Bevy's rendering or game engine crates.
 
 ## Quickstart
 
 ```rust
-use bevy_app::{App, Startup};
-use bevy_ecs::prelude::Commands;
-use vmux_sdk::MinimalPlugins;
+use vmux_sdk::prelude::*;
 
 fn main() {
     let mut app = App::new();
@@ -21,7 +19,7 @@ fn main() {
 fn setup(_commands: Commands) {}
 ```
 
-Enable a target preset such as `desktop`, `server`, `web`, `mobile`, or `tui` (or individual domain flags like `db`, `query`, `store`, `flag`, `secret`):
+Enable a target preset such as `desktop`, `web`, `mobile`, `tui`, or `server` (or opt into core modules like `db`, `os`, `secret`, `deeplink`, `test`):
 
 ```toml
 [dependencies]
@@ -33,23 +31,23 @@ vmux_sdk = { version = "0.0.35", features = ["desktop", "db", "secret"] }
 | Feature | Default | Enables |
 | --- | --- | --- |
 | `ecs` | Yes | Core ECS runtime (`vmux_ecs`, `vmux_time`, `vmux_channel`, `vmux_task`) |
-| `desktop` | No | Native window, Dioxus UI, native menus, `query`, `store`, `clipboard`, `watch` |
-| `server` | No | `http-server`, `quic-server`, `runner`, `store`, `jobs` |
-| `web` | No | `http-server`, `runner`, `ui`, Dioxus SSR (`WebPlugin`) |
-| `mobile` / `mobile-native` | No | `ecs`, `page-host`, `ui`, and `vmux_page` mobile support |
-| `tui` | No | `ecs`, `runner`, and `vmux_tui_dom` |
-| `contracts` / `ui` / `page` / `window` | No | Typed UI contracts (`vmux_api`), Dioxus UI, page host, and windowing |
-| `jobs` / `query` / `store` / `db` | No | Bounded worker pools, SWR query cache, schema persistence, and async SQLite |
-| `flag` / `secret` / `deeplink` / `inspect` | No | Feature flags, OS keychain secrets, URL/file deep links, and ECS DevTools |
-| `lsp` / `diff` / `markdown` / `syntax` | No | Language server lifecycle, diff engine, markdown parser, and syntax themes |
-| `path` / `transport` / `quic-server` | No | Scoped path primitives and authenticated QUIC transport/server |
-| `test-harness` / `typegen` | No | Deterministic `vmux_test` harness and TypeScript contract generation |
+| `desktop` | No | Native window, Dioxus UI, native menus/dialogs/displays/hotkeys/tray, `query`, `store`, clipboard, file watch |
+| `web` | No | `http`, `ui`, runner, and Dioxus SSR (`WebPlugin`) |
+| `mobile` | No | `ecs`, `page`, `ui`, and `vmux_page` mobile support |
+| `tui` | No | `ecs`, runner, and `vmux_ui::tui` |
+| `server` | No | `http`, `transport`, `store`, `jobs`, and headless Tokio runner |
+| `ui` / `page` / `window` | No | Dioxus UI, page hosting, and windowing/menus |
+| `http` / `transport` | No | HTTP server + Web UI bridge (`WebPlugin`) and authenticated QUIC transport/server |
+| `store` / `jobs` / `query` / `db` | No | Schema persistence, blocking job pools, SWR query cache, and async SQLite |
+| `os` / `secret` / `deeplink` / `test` | No | OS runtime primitives, OS keychain secrets, URL/file deep links, and `vmux_test` harness |
+
+Standalone ecosystem crates (`vmux_git`, `vmux_lsp`, `vmux_markdown`, `vmux_syntax`, `vmux_diff`, `vmux_flag`, `vmux_capture`, `vmux_inspect`, `vmux_workflow`, `vmux_flex`, `vmux_path`, `vmux_profile`, `vmux_project`, `vmux_feature`, `vmux_api`, `vmux_dx`) are published independently on crates.io and can be added directly alongside `vmux_sdk`.
 
 ## Core ECS Surface
 
-- **Plugin groups**: `MinimalPlugins` (`ecs`), `DefaultPlugins` and `WindowPlugins` (`window`), `MobilePlugins` (`mobile`), `ServerPlugins` (`http-server` or `quic-server`).
-- **Host plugins**: `DesktopPlugin` + `DesktopConfig` (`window`), `WebPlugin` + `WebConfig` (`web` / `ui-bridge`), `WebSessionPlugin` (`ui-bridge`).
-- **Re-exported modules**: `prelude`, `bevy::{app, ecs}`, `ecs`, `time`, `channel`, `task`, and feature-gated submodules (`db`, `query`, `store`, `job`, `flag`, `secret`, `deeplink`, `inspect`, `lsp`, `diff`, `markdown`, `syntax`, `path`, `transport`, `quic`, `test`, `ui`, `page`, `window`).
+- **Plugin groups**: `MinimalPlugins` (`ecs`), `DefaultPlugins` and `WindowPlugins` (`window`), `MobilePlugins` (`mobile`), `ServerPlugins` (`http` or `transport`).
+- **Host plugins**: `DesktopPlugin` + `DesktopConfig` (`window`), `WebPlugin` + `WebConfig` (`http` / `web`), `WebSessionPlugin` (`http`).
+- **Re-exported modules**: `prelude`, `bevy::{app, ecs}`, `ecs`, `time`, `channel`, `task`, and feature-gated submodules (`ui`, `widgets`, `page`, `window`, `menu`, `http`, `transport`, `quic`, `runner`, `store`, `job`, `query`, `db`, `os`, `secret`, `deeplink`, `test`).
 
 ## Documentation
 

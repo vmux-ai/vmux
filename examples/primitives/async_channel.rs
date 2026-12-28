@@ -4,6 +4,7 @@ use vmux_app::ecs::channel::{
     AsyncChannelPlugin, ChannelClosed, ChannelReceived, ChannelSender, MessageSender, SpawnSender,
 };
 use vmux_app::prelude::*;
+use vmux_sdk::{DefaultPlugins, DesktopConfig, DesktopPlugin};
 
 // Solves bridging background threads into ECS via bounded messages, entity spawns,
 // and per-entity streams with automatic close detection.

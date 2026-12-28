@@ -274,12 +274,12 @@ impl ScaffoldTemplate {
         let version = env!("CARGO_PKG_VERSION");
         let ui_deps = "dioxus = \"0.7.9\"\n";
         let (features, extra) = match self {
-            Self::Desktop => ("\"window-native\", \"ui\"", ui_deps),
+            Self::Desktop => ("\"desktop\"", ui_deps),
             Self::Web => ("\"web\"", ui_deps),
-            Self::Tui => ("\"ecs\", \"flex\"", ""),
-            Self::Mobile => ("\"mobile-native\", \"ui\"", ui_deps),
-            Self::Service => ("\"http-server\", \"runner\"", ""),
-            Self::ReactVite => ("\"ui-bridge\"", ""),
+            Self::Tui => ("\"tui\"", ""),
+            Self::Mobile => ("\"mobile\"", ui_deps),
+            Self::Service => ("\"server\"", ""),
+            Self::ReactVite => ("\"http\"", ""),
         };
         format!(
             "[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\nbevy_ecs = \"0.20\"\n{extra}vmux_sdk = {{ version = \"{version}\", features = [{features}] }}\n"

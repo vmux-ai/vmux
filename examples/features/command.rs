@@ -5,6 +5,7 @@ use vmux_app::command::{
     KeyContext, Keymap, WriteCommandRequests,
 };
 use vmux_app::prelude::*;
+use vmux_sdk::{DefaultPlugins, DesktopConfig, DesktopPlugin};
 
 fn main() {
     // Launch an interactive command registry and context-aware shortcut resolver.

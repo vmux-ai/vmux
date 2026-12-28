@@ -3,6 +3,7 @@ use dioxus::prelude::*;
 use vmux_app::ecs::PageMetadata;
 use vmux_app::history::{HistoryCorePlugin, LastVisitedAt, RecordVisitRequest, Url, VisitCount};
 use vmux_app::prelude::*;
+use vmux_sdk::{DefaultPlugins, DesktopConfig, DesktopPlugin};
 
 fn main() {
     // Launch a browsing history demo backed by HistoryCorePlugin.

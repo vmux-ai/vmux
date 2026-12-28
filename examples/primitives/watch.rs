@@ -4,6 +4,7 @@ use bevy_ecs::prelude::*;
 use dioxus::prelude::*;
 use vmux_app::ecs::watch::{FileWatch, FileWatchEvent, FileWatchPlugin, FileWatchSet, Watching};
 use vmux_app::prelude::*;
+use vmux_sdk::{DefaultPlugins, DesktopConfig, DesktopPlugin};
 
 // Solves cross-platform filesystem watching as an ECS entity component, streaming
 // typed FileWatchEvent messages whenever watched files change on disk.

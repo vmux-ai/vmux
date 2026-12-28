@@ -2,6 +2,7 @@ use bevy_ecs::prelude::*;
 use dioxus::prelude::*;
 use vmux_app::ecs::LastActivatedAt;
 use vmux_app::prelude::*;
+use vmux_sdk::{DefaultPlugins, DesktopConfig, DesktopPlugin};
 
 // Solves split-pane workspace modeling with scoped pane selection, LastActivatedAt tracking,
 // and directional neighbor queries via the PaneHierarchy SystemParam.

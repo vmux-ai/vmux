@@ -3,6 +3,7 @@ use bevy_math::Vec2;
 use dioxus::prelude::*;
 use vmux_app::flex::{FlexDirection, LogicalComputedNode, UiRect, Val};
 use vmux_app::prelude::*;
+use vmux_sdk::{DefaultPlugins, DesktopConfig, DesktopPlugin};
 
 // Solves renderer-independent flexbox layout computation (Taffy-backed) for desktop, TUI,
 // or headless geometry by writing HiDPI-aware ComputedNode rects onto ECS entities.

@@ -105,5 +105,5 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo test --locked -p vmux_os --all-features
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          cargo test --locked -p vmux_sdk --no-default-features --features ecs,window-native,menu-native,ui --lib
+          cargo test --locked -p vmux_sdk --no-default-features --features desktop --lib
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

@@ -3,6 +3,7 @@ use dioxus::prelude::*;
 use vmux_app::bookmark::{Bookmark, BookmarkOrder, BookmarkStorePlugin, PageMetadata, Pin, Uuid};
 use vmux_app::host::{ActiveProfile, Profile, ProfileDirectories, ProfilePaths};
 use vmux_app::prelude::*;
+use vmux_sdk::{DefaultPlugins, DesktopConfig, DesktopPlugin};
 
 fn main() {
     // Launch a bookmark manager backed by a temporary profile bookmarks.ron store.
