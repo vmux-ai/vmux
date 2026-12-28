@@ -1887,16 +1887,3 @@ crates/sdk/vmux_window/src/platform/windows.rs|5
 crates/sdk/vmux_window/src/relaunch.rs|2
 crates/sdk/vmux_window/src/update/transfer.rs|4
 crates/sdk/vmux_window/tests/state_and_drop.rs|1
-website/src/app.rs|1
-website/src/demos.rs|10
-website/src/feature_catalog.rs|15
-website/src/hooks.rs|11
-website/src/i18n.rs|5
-website/src/live_components/annotations.rs|9
-website/src/live_components/gallery.rs|2
-website/src/mdx/render.rs|3
-website/src/theme.rs|6
-website/src/ui_catalog.rs|1
-website/src/video_hooks.rs|4
-website/src/web_host.rs|3
-website/tests/metadata.rs|7

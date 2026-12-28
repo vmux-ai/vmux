@@ -1,4 +1,5 @@
 use dioxus::prelude::*;
+use vmux_ui::i18n::Locale as VmuxLocale;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Locale {
@@ -234,7 +235,7 @@ pub fn use_locale() -> Signal<Locale> {
 }
 
 pub fn set_locale(mut locale: Signal<Locale>, next: Locale) {
-    vmux_ui::i18n::Locale::from(next.code()).make_current();
+    VmuxLocale::from(next.code()).make_current();
     if *locale.peek() != next {
         locale.set(next);
     }
@@ -243,7 +244,7 @@ pub fn set_locale(mut locale: Signal<Locale>, next: Locale) {
 }
 
 pub fn sync_route_locale(next: Locale) {
-    vmux_ui::i18n::Locale::from(next.code()).make_current();
+    VmuxLocale::from(next.code()).make_current();
     if let Some(mut locale) = try_use_context::<Signal<Locale>>()
         && *locale.peek() != next
     {
@@ -313,6 +314,7 @@ pub fn t_or(key: &str, fallback: &str) -> String {
 #[cfg(target_arch = "wasm32")]
 mod wasm {
     use dioxus::prelude::{Signal, WritableExt};
+    use vmux_ui::i18n::Locale as VmuxLocale;
     use wasm_bindgen::JsCast;
     use wasm_bindgen::closure::Closure;
 
@@ -335,7 +337,7 @@ mod wasm {
                     .and_then(Locale::from_url_prefix)
             })
             .unwrap_or(Locale::EnUs);
-        vmux_ui::i18n::Locale::from(path_locale.code()).make_current();
+        VmuxLocale::from(path_locale.code()).make_current();
         locale.set(path_locale);
         apply_document_attributes(path_locale);
         let clear = Closure::once(move || {
@@ -372,7 +374,7 @@ mod wasm {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeSet;
+    use std::collections::{BTreeMap, BTreeSet};
 
     use super::*;
 
@@ -426,8 +428,8 @@ mod tests {
             spans
         }
 
-        fn entries(source: &str) -> std::collections::BTreeMap<String, String> {
-            let mut map = std::collections::BTreeMap::new();
+        fn entries(source: &str) -> BTreeMap<String, String> {
+            let mut map = BTreeMap::new();
             for line in source.lines() {
                 let trimmed = line.trim();
                 if trimmed.is_empty() || trimmed.starts_with('#') {

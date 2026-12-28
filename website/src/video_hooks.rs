@@ -1,8 +1,13 @@
+#[cfg(target_arch = "wasm32")]
+use std::cell::RefCell;
+#[cfg(target_arch = "wasm32")]
+use std::rc::Rc;
+
 use dioxus::prelude::*;
 
 pub fn use_viewport_activation(container_id: String, active: bool, in_viewport: Signal<bool>) {
     #[cfg(target_arch = "wasm32")]
-    let guard = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(None::<wasm::ViewportGuard>)));
+    let guard = use_hook(|| Rc::new(RefCell::new(None::<wasm::ViewportGuard>)));
     #[cfg(target_arch = "wasm32")]
     {
         let drop_guard = guard.clone();
@@ -36,7 +41,7 @@ pub fn use_player_sync(
     on_ended: Option<EventHandler<()>>,
 ) {
     #[cfg(target_arch = "wasm32")]
-    let guard = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(None::<wasm::PlayerGuard>)));
+    let guard = use_hook(|| Rc::new(RefCell::new(None::<wasm::PlayerGuard>)));
     #[cfg(target_arch = "wasm32")]
     {
         let drop_guard = guard.clone();

@@ -1,3 +1,5 @@
+use std::mem;
+
 use dioxus::prelude::*;
 
 use crate::demos;
@@ -52,7 +54,7 @@ fn parse_inline(input: &str) -> Vec<InlineSegment> {
             && let Some(end) = after.find('`')
         {
             if !plain.is_empty() {
-                out.push(InlineSegment::Text(std::mem::take(&mut plain)));
+                out.push(InlineSegment::Text(mem::take(&mut plain)));
             }
             out.push(InlineSegment::Code(after[..end].to_string()));
             rest = &after[end + 1..];
@@ -62,7 +64,7 @@ fn parse_inline(input: &str) -> Vec<InlineSegment> {
             && let Some(end) = after.find("**")
         {
             if !plain.is_empty() {
-                out.push(InlineSegment::Text(std::mem::take(&mut plain)));
+                out.push(InlineSegment::Text(mem::take(&mut plain)));
             }
             out.push(InlineSegment::Strong(after[..end].to_string()));
             rest = &after[end + 2..];
@@ -73,7 +75,7 @@ fn parse_inline(input: &str) -> Vec<InlineSegment> {
             && let Some(end) = after[mid + 2..].find(')')
         {
             if !plain.is_empty() {
-                out.push(InlineSegment::Text(std::mem::take(&mut plain)));
+                out.push(InlineSegment::Text(mem::take(&mut plain)));
             }
             let label = after[..mid].to_string();
             let href = after[mid + 2..mid + 2 + end].to_string();

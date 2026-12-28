@@ -1,5 +1,6 @@
 #[cfg(target_arch = "wasm32")]
 use std::cell::RefCell;
+use std::future;
 #[cfg(target_arch = "wasm32")]
 use std::rc::Rc;
 
@@ -102,7 +103,7 @@ pub fn watch_dismiss(watch: DismissWatch) -> DismissAnswer {
             element,
             open_attribute,
         } => watch_outside_dismiss(&element, open_attribute.as_deref()),
-        DismissWatch::Window => Box::pin(std::future::ready(false)),
+        DismissWatch::Window => Box::pin(future::ready(false)),
     }
 }
 
@@ -264,7 +265,7 @@ fn watch_dropdown_dismiss(popup_id: &str, _activation: u64) -> DismissAnswer {
     #[cfg(not(target_arch = "wasm32"))]
     {
         let _ = (popup_id, _activation);
-        Box::pin(std::future::ready(false))
+        Box::pin(future::ready(false))
     }
 }
 
@@ -378,7 +379,7 @@ fn watch_outside_dismiss(root_id: &str, open_attr: Option<&str>) -> DismissAnswe
     #[cfg(not(target_arch = "wasm32"))]
     {
         let _ = (root_id, open_attr);
-        Box::pin(std::future::ready(false))
+        Box::pin(future::ready(false))
     }
 }
 

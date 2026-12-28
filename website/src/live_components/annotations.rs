@@ -1,4 +1,5 @@
 use dioxus::prelude::*;
+use rkyv::rancor;
 use vmux_annotation::ui::AnnotationTray;
 use vmux_api::BinEvent;
 use vmux_api::annotation::{
@@ -89,13 +90,11 @@ fn recount_open(state: &mut AnnotationUiState) {
 
 fn handle_annotation_preview_send(state: &mut AnnotationUiState, id: &str, bytes: &[u8]) {
     if id == AnnotationTrayToggleRequest::ID {
-        if let Ok(req) = rkyv::from_bytes::<AnnotationTrayToggleRequest, rkyv::rancor::Error>(bytes)
-        {
+        if let Ok(req) = rkyv::from_bytes::<AnnotationTrayToggleRequest, rancor::Error>(bytes) {
             state.tray_open = req.open.unwrap_or(!state.tray_open);
         }
     } else if id == AnnotationModeToggleRequest::ID {
-        if let Ok(req) = rkyv::from_bytes::<AnnotationModeToggleRequest, rkyv::rancor::Error>(bytes)
-        {
+        if let Ok(req) = rkyv::from_bytes::<AnnotationModeToggleRequest, rancor::Error>(bytes) {
             if let Some(tool) = req.tool {
                 state.tool = tool;
             }
@@ -104,13 +103,11 @@ fn handle_annotation_preview_send(state: &mut AnnotationUiState, id: &str, bytes
             state.tray_open = !next;
         }
     } else if id == AnnotationQuickNoteBodyRequest::ID {
-        if let Ok(req) =
-            rkyv::from_bytes::<AnnotationQuickNoteBodyRequest, rkyv::rancor::Error>(bytes)
-        {
+        if let Ok(req) = rkyv::from_bytes::<AnnotationQuickNoteBodyRequest, rancor::Error>(bytes) {
             state.quick_note_draft = req.body;
         }
     } else if id == AnnotationCreateRequest::ID {
-        if let Ok(req) = rkyv::from_bytes::<AnnotationCreateRequest, rkyv::rancor::Error>(bytes)
+        if let Ok(req) = rkyv::from_bytes::<AnnotationCreateRequest, rancor::Error>(bytes)
             && !req.body.trim().is_empty()
         {
             let next_num = state.items.iter().map(|i| i.number).max().unwrap_or(0) + 1;
@@ -129,14 +126,14 @@ fn handle_annotation_preview_send(state: &mut AnnotationUiState, id: &str, bytes
             recount_open(state);
         }
     } else if id == AnnotationStatusRequest::ID {
-        if let Ok(req) = rkyv::from_bytes::<AnnotationStatusRequest, rkyv::rancor::Error>(bytes) {
+        if let Ok(req) = rkyv::from_bytes::<AnnotationStatusRequest, rancor::Error>(bytes) {
             if let Some(item) = state.items.iter_mut().find(|item| item.id == req.id) {
                 item.status = req.status;
             }
             recount_open(state);
         }
     } else if id == AnnotationDeleteRequest::ID {
-        if let Ok(req) = rkyv::from_bytes::<AnnotationDeleteRequest, rkyv::rancor::Error>(bytes) {
+        if let Ok(req) = rkyv::from_bytes::<AnnotationDeleteRequest, rancor::Error>(bytes) {
             state.items.retain(|item| item.id != req.id);
             recount_open(state);
         }
@@ -237,12 +234,13 @@ mod tests {
     use dioxus_html::{
         EventData, SerializedFormData, SerializedHtmlEventConverter, SerializedMouseData,
     };
+    use vmux_ui::i18n::{Locale, translate};
 
     use super::*;
 
     #[test]
     fn annotations_preview_roundtrips_real_tray_actions_and_toggles_popover() {
-        vmux_ui::i18n::Locale::from("en-US").make_current();
+        Locale::from("en-US").make_current();
         dioxus_html::set_event_converter(Box::new(SerializedHtmlEventConverter));
         let mut dom = VirtualDom::new_with_props(
             AnnotationsPreview,
@@ -297,7 +295,7 @@ mod tests {
             "submitting quick note must append to AnnotationTray: {after_add}"
         );
 
-        let resolve_label = vmux_ui::i18n::translate("annotate-resolve");
+        let resolve_label = translate("annotate-resolve");
         let resolve_btn = initial
             .edits
             .iter()
@@ -323,7 +321,7 @@ mod tests {
         let after_resolve = dioxus_ssr::render(&dom);
         assert!(after_resolve.contains("line-through"));
 
-        let tray_label = vmux_ui::i18n::translate("annotate-title");
+        let tray_label = translate("annotate-title");
         let trigger_id = initial
             .edits
             .iter()

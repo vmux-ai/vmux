@@ -1,5 +1,7 @@
+use std::iter;
 use std::sync::LazyLock;
 
+use ron::extensions::Extensions;
 use serde::Deserialize;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
@@ -177,7 +179,7 @@ impl DemoCatalog {
     }
 
     pub fn find(&self, slug: &str) -> Option<&DemoEntry> {
-        std::iter::once(&self.hero)
+        iter::once(&self.hero)
             .chain(self.use_cases.iter())
             .chain(self.feature_demos.iter())
             .find(|entry| entry.slug == slug)
@@ -222,8 +224,7 @@ struct FeatureRonChapter {
 }
 
 static CATALOG: LazyLock<DemoCatalog> = LazyLock::new(|| {
-    let ron_options =
-        ron::Options::default().with_default_extension(ron::extensions::Extensions::IMPLICIT_SOME);
+    let ron_options = ron::Options::default().with_default_extension(Extensions::IMPLICIT_SOME);
     let mut catalog: DemoCatalog = ron_options
         .from_str(include_str!("../demos.ron"))
         .expect("valid website/demos.ron manifest");
@@ -298,7 +299,7 @@ pub fn resolve_media_url(media_base_url: &str, r2_key: Option<&str>, fallback: &
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeSet;
+    use std::collections::{BTreeMap, BTreeSet};
 
     use super::*;
 
@@ -307,7 +308,7 @@ mod tests {
         let data = catalog();
         assert!(!data.use_cases.is_empty());
         let mut slugs = BTreeSet::new();
-        for entry in std::iter::once(&data.hero).chain(data.use_cases.iter()) {
+        for entry in iter::once(&data.hero).chain(data.use_cases.iter()) {
             assert!(
                 slugs.insert(entry.slug.as_str()),
                 "duplicate demo slug {}",
@@ -471,11 +472,11 @@ mod tests {
             "short english bullets",
         ];
         let agent_ids: BTreeSet<&str> = spec.agents.iter().map(|a| a.id.as_str()).collect();
-        let mut counts = std::collections::BTreeMap::<&str, usize>::new();
-        let mut engine_counts = std::collections::BTreeMap::<&str, usize>::new();
-        let mut external_host_owners = std::collections::BTreeMap::<String, &str>::new();
-        let mut seen_r2_keys = std::collections::BTreeMap::<&str, &str>::new();
-        for entry in std::iter::once(&data.hero)
+        let mut counts = BTreeMap::<&str, usize>::new();
+        let mut engine_counts = BTreeMap::<&str, usize>::new();
+        let mut external_host_owners = BTreeMap::<String, &str>::new();
+        let mut seen_r2_keys = BTreeMap::<&str, &str>::new();
+        for entry in iter::once(&data.hero)
             .chain(data.use_cases.iter())
             .chain(data.feature_demos.iter().filter(|d| d.sha256.is_some()))
         {
@@ -694,8 +695,7 @@ mod tests {
             "website/build.rs must discover crates/**/src/vmux.ron demos"
         );
         let data = catalog();
-        let ron_options = ron::Options::default()
-            .with_default_extension(ron::extensions::Extensions::IMPLICIT_SOME);
+        let ron_options = ron::Options::default().with_default_extension(Extensions::IMPLICIT_SOME);
         for (_, raw) in crate::generated::FEATURE_RON_DEMOS_SOURCES {
             if let Ok(partial) = ron_options.from_str::<FeatureRonPartial>(raw) {
                 for demo in partial.demos {
@@ -707,7 +707,7 @@ mod tests {
                 }
             }
         }
-        for entry in std::iter::once(&data.hero)
+        for entry in iter::once(&data.hero)
             .chain(data.use_cases.iter())
             .chain(data.feature_demos.iter())
         {
