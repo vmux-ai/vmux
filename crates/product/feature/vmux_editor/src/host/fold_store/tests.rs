@@ -167,7 +167,7 @@ impl Fixture {
         self.app
             .world_mut()
             .entity_mut(self.views[index])
-            .insert(FoldsDirty);
+            .insert(Dirty::<FoldState>::new());
     }
 
     fn collapsed(&self, index: usize) -> std::collections::HashSet<u32> {

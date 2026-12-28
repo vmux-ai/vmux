@@ -99,7 +99,7 @@ fn dirty_buffers_synchronize_before_shared_documents_and_metadata_in_the_same_fr
             HighlightCache::plain(&path),
             crate::fold::FoldState::default(),
         ),
-        LspEditDirty,
+        vmux_ecs::Dirty::<LspChangeElapsed>::new(),
     ));
     fixture.app.update();
     assert_eq!(

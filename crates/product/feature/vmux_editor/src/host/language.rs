@@ -37,11 +37,6 @@ impl Plugin for LanguagePlugin {
     }
 }
 
-#[derive(Component)]
-#[component(storage = "SparseSet")]
-#[require(LspChangeElapsed)]
-pub(super) struct LspEditDirty;
-
 #[derive(Component, Default)]
 struct FileRenamePrompt {
     open: bool,
@@ -264,7 +259,9 @@ mod tests {
                 .id();
             views.push(entity);
         }
-        app.world_mut().entity_mut(views[0]).insert(LspEditDirty);
+        app.world_mut()
+            .entity_mut(views[0])
+            .insert(vmux_ecs::Dirty::<LspChangeElapsed>::new());
         app.world_mut()
             .resource_mut::<Time>()
             .advance_by(std::time::Duration::from_millis(100));
@@ -276,7 +273,9 @@ mod tests {
                 .next()
                 .is_none()
         );
-        app.world_mut().entity_mut(views[1]).insert(LspEditDirty);
+        app.world_mut()
+            .entity_mut(views[1])
+            .insert(vmux_ecs::Dirty::<LspChangeElapsed>::new());
         app.world_mut()
             .resource_mut::<Time>()
             .advance_by(std::time::Duration::from_millis(50));
@@ -290,7 +289,11 @@ mod tests {
         assert_eq!(changes[0].owner, views[0]);
         assert_eq!(changes[0].text, "first");
         assert!(app.world().get::<LspChangeElapsed>(views[0]).is_none());
-        assert!(app.world().get::<LspEditDirty>(views[1]).is_some());
+        assert!(
+            app.world()
+                .get::<vmux_ecs::Dirty<LspChangeElapsed>>(views[1])
+                .is_some()
+        );
         app.world_mut()
             .resource_mut::<Time>()
             .advance_by(std::time::Duration::from_millis(100));

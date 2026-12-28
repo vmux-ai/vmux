@@ -571,7 +571,6 @@ crates/product/feature/vmux_editor/src/host/workspace_edit.rs|DocumentApplier|2
 crates/product/feature/vmux_editor/src/host/wrap.rs|WrapView|9
 crates/product/feature/vmux_editor/src/picker.rs|EditorPickerId|1
 crates/product/feature/vmux_editor/src/settings.rs|ExplorerSettings|2
-crates/product/feature/vmux_editor/src/storage.rs|LocalFs|5
 crates/product/feature/vmux_editor/src/text.rs|DisplayCells|3
 crates/product/feature/vmux_editor/src/tool.rs|FileToolExecution|3
 crates/product/feature/vmux_editor/src/tool.rs|OpenFileTarget|4

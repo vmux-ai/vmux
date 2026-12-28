@@ -1,5 +1,5 @@
 use std::time::Duration;
-use vmux_ecs::{UiEvent, UiIpcSet};
+use vmux_ecs::{Dirty, UiEvent, UiIpcSet};
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
@@ -11,7 +11,7 @@ use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, DeadlineReached};
 use super::{
     EditorCodeActionRequest, EditorDeclarationRequest, EditorFormatDocumentRequest,
     EditorFormatSelectionRequest, EditorImplementationRequest, EditorRenameRequest,
-    EditorTypeDefinitionRequest, FileRenamePrompt, LspChangeElapsed, LspEditDirty,
+    EditorTypeDefinitionRequest, FileRenamePrompt, LspChangeElapsed,
 };
 use crate::event::*;
 use crate::host::editor::{EditReadOnly, EditReadOnlyItem, FileView};
@@ -21,7 +21,7 @@ pub(super) struct InputPlugin;
 
 impl Plugin for InputPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(DeadlinePlugin::<LspEditDirty>::default())
+        app.add_plugins(DeadlinePlugin::<LspChangeElapsed>::default())
             .add_observer(on_flush_deadline)
             .add_observer(request_hover)
             .add_observer(dismiss_hover)
@@ -340,7 +340,7 @@ fn request_completion(
 #[component(storage = "SparseSet")]
 struct LspEditFlushDue;
 
-fn on_flush_deadline(trigger: On<DeadlineReached<LspEditDirty>>, mut commands: Commands) {
+fn on_flush_deadline(trigger: On<DeadlineReached<LspChangeElapsed>>, mut commands: Commands) {
     commands.entity(trigger.entity).try_insert(LspEditFlushDue);
 }
 
@@ -355,11 +355,11 @@ fn flush_lsp_changes(
             Entity,
             &'static FileView,
             EditReadOnly,
-            &'static mut LspChangeElapsed,
-            Has<Deadline<LspEditDirty>>,
+            Option<&'static mut LspChangeElapsed>,
+            Has<Deadline<LspChangeElapsed>>,
             Has<LspEditFlushDue>,
         ),
-        With<LspEditDirty>,
+        With<Dirty<LspChangeElapsed>>,
     >,
     mut lsp_changes: Option<MessageWriter<vmux_lsp::ChangeDocument>>,
     mut commands: Commands,
@@ -370,15 +370,24 @@ fn flush_lsp_changes(
         .map(Time::delta)
         .or_else(|| virtual_time.as_deref().map(Time::delta))
         .unwrap_or_default();
-    for (entity, view, edit, mut elapsed, has_deadline, flush_due) in &mut views {
-        elapsed.0 += delta;
-        if elapsed.0 < FLUSH_DELAY && !flush_due {
+    for (entity, view, edit, elapsed, has_deadline, flush_due) in &mut views {
+        let (current, insert_elapsed) = match elapsed {
+            Some(mut elapsed) => {
+                elapsed.0 += delta;
+                (elapsed.0, false)
+            }
+            None => (delta, true),
+        };
+        if current < FLUSH_DELAY && !flush_due {
+            if insert_elapsed {
+                commands.entity(entity).insert(LspChangeElapsed(current));
+            }
             if !has_deadline && let Some(clock) = clock.as_deref() {
                 commands
                     .entity(entity)
-                    .insert(Deadline::<LspEditDirty>::after(
+                    .insert(Deadline::<LspChangeElapsed>::after(
                         clock,
-                        FLUSH_DELAY.saturating_sub(elapsed.0),
+                        FLUSH_DELAY.saturating_sub(current),
                     ));
             }
             continue;
@@ -392,10 +401,10 @@ fn flush_lsp_changes(
             });
         }
         commands.entity(entity).remove::<(
-            LspEditDirty,
+            Dirty<LspChangeElapsed>,
             LspChangeElapsed,
             LspEditFlushDue,
-            Deadline<LspEditDirty>,
+            Deadline<LspChangeElapsed>,
         )>();
     }
 }

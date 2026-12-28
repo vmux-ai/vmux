@@ -1,7 +1,7 @@
 use crate::host::editor::EditReadOnly;
 use std::collections::HashMap;
 use std::path::PathBuf;
-use vmux_ecs::UiEvent;
+use vmux_ecs::{Dirty, UiEvent};
 
 use bevy_app::prelude::*;
 use bevy_app::prelude::{App, Plugin};
@@ -12,7 +12,7 @@ use vmux_cef::prelude::*;
 use vmux_contract::event::{ExplorerCloseEditor, OpenEditorItem, OpenEditorsEvent};
 use vmux_contract::layout::stack::{CloseStackReason, CloseStackRequest};
 
-use super::{ExplorerState, OpenEditorsDirty, TabsPlugin};
+use super::{ExplorerState, TabsPlugin};
 use crate::host::editor::{FileNavigateRequest, FileView};
 use crate::host::parked_edits::{Buffers, Parked};
 use vmux_contract::store::WorkspaceStoredPlugin;
@@ -107,7 +107,9 @@ fn restore_buffers(
                 closed_at: *closed_at,
             });
     }
-    commands.entity(view).insert((closed, OpenEditorsDirty));
+    commands
+        .entity(view)
+        .insert((closed, Dirty::<ExplorerState>::new()));
     if !state.preview_checkout.is_empty() {
         commands
             .entity(view)
@@ -340,7 +342,7 @@ fn restore(
     commands.entity(stack).insert((state, closed));
 }
 
-type OpenEditorsDirtyReady = (With<OpenEditorsDirty>, With<vmux_ecs::page::PageReady>);
+type OpenEditorsDirtyReady = (With<Dirty<ExplorerState>>, With<vmux_ecs::page::PageReady>);
 
 fn sync_open_editors(
     mut query: Populated<(Entity, &FileView, &mut ExplorerState), Changed<FileView>>,
@@ -355,7 +357,9 @@ fn sync_open_editors(
         let _ = super::OpenEditorNoted::from((&mut *state, file_view.path.as_path()));
         state.active_editor = Some(file_view.path.clone());
         state.active_editor_is_dir = file_view.path.is_dir();
-        commands.entity(entity).insert(OpenEditorsDirty);
+        commands
+            .entity(entity)
+            .insert(Dirty::<ExplorerState>::new());
     }
 }
 
@@ -430,7 +434,7 @@ fn emit_open_editors(
             entity,
             &OpenEditorsEvent { items },
         ));
-        commands.entity(entity).remove::<OpenEditorsDirty>();
+        commands.entity(entity).remove::<Dirty<ExplorerState>>();
     }
 }
 
@@ -471,7 +475,9 @@ fn close(
             let neighbour = at.min(state.open_editors.len().saturating_sub(1));
             state.open_editors.get(neighbour).cloned()
         });
-    commands.entity(entity).insert(OpenEditorsDirty);
+    commands
+        .entity(entity)
+        .insert(Dirty::<ExplorerState>::new());
     let Some(next) = next else {
         let mut current = entity;
         for _ in 0..8 {

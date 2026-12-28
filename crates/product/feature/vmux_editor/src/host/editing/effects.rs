@@ -1,9 +1,12 @@
 use super::document::Edited;
 use super::*;
 use crate::host::editor::FileView;
+use crate::host::fold::FoldState;
+use crate::host::language::LspChangeElapsed;
 use bevy_app::prelude::{App, Plugin};
 use bevy_ecs::prelude::{Commands, Entity, EntityEvent, NonSend, On, Query, With};
 use vmux_cef::prelude::Browsers;
+use vmux_ecs::Dirty;
 
 pub(super) struct EffectsPlugin;
 
@@ -166,7 +169,7 @@ fn save(
             }
             commands
                 .entity(entity)
-                .insert(LspEditDirty)
+                .insert(Dirty::<LspChangeElapsed>::new())
                 .remove::<crate::lsp::manager::LintRan>();
         }
         Err(e) => {
@@ -302,7 +305,7 @@ fn toggle(trigger: On<FoldToggleRequest>, mut views: Query<Edit>, mut commands: 
         let at = crate::host::edit::buffer::LineStart::from((&edit.core.buffer, header as usize)).0;
         edit.core.set_caret(at);
     }
-    commands.entity(entity).insert(FoldsDirty);
+    commands.entity(entity).insert(Dirty::<FoldState>::new());
     commands.trigger(ViewportRenderRequest::new(entity));
     commands.trigger(CursorRenderRequest::new(entity));
 }
@@ -326,7 +329,7 @@ fn open(trigger: On<FoldOpenRequest>, mut views: Query<Edit>, mut commands: Comm
         let at = crate::host::edit::buffer::LineStart::from((&edit.core.buffer, header as usize)).0;
         edit.core.set_caret(at);
     }
-    commands.entity(entity).insert(FoldsDirty);
+    commands.entity(entity).insert(Dirty::<FoldState>::new());
     commands.trigger(ViewportRenderRequest::new(entity));
     commands.trigger(CursorRenderRequest::new(entity));
 }
@@ -350,7 +353,7 @@ fn close(trigger: On<FoldCloseRequest>, mut views: Query<Edit>, mut commands: Co
         let at = crate::host::edit::buffer::LineStart::from((&edit.core.buffer, header as usize)).0;
         edit.core.set_caret(at);
     }
-    commands.entity(entity).insert(FoldsDirty);
+    commands.entity(entity).insert(Dirty::<FoldState>::new());
     commands.trigger(ViewportRenderRequest::new(entity));
     commands.trigger(CursorRenderRequest::new(entity));
 }
@@ -378,7 +381,7 @@ fn toggle_recursive(
         let at = crate::host::edit::buffer::LineStart::from((&edit.core.buffer, header as usize)).0;
         edit.core.set_caret(at);
     }
-    commands.entity(entity).insert(FoldsDirty);
+    commands.entity(entity).insert(Dirty::<FoldState>::new());
     commands.trigger(ViewportRenderRequest::new(entity));
     commands.trigger(CursorRenderRequest::new(entity));
 }
@@ -402,7 +405,7 @@ fn fold_all(trigger: On<FoldAllRequest>, mut views: Query<Edit>, mut commands: C
         let at = crate::host::edit::buffer::LineStart::from((&edit.core.buffer, header as usize)).0;
         edit.core.set_caret(at);
     }
-    commands.entity(entity).insert(FoldsDirty);
+    commands.entity(entity).insert(Dirty::<FoldState>::new());
     commands.trigger(ViewportRenderRequest::new(entity));
     commands.trigger(CursorRenderRequest::new(entity));
 }
@@ -426,7 +429,7 @@ fn unfold_all(trigger: On<UnfoldAllRequest>, mut views: Query<Edit>, mut command
         let at = crate::host::edit::buffer::LineStart::from((&edit.core.buffer, header as usize)).0;
         edit.core.set_caret(at);
     }
-    commands.entity(entity).insert(FoldsDirty);
+    commands.entity(entity).insert(Dirty::<FoldState>::new());
     commands.trigger(ViewportRenderRequest::new(entity));
     commands.trigger(CursorRenderRequest::new(entity));
 }

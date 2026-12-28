@@ -2,7 +2,7 @@ use crate::host::editor::EditReadOnly;
 use std::collections::HashSet;
 use std::path::PathBuf;
 use vmux_cef::prelude::Browsers;
-use vmux_ecs::UiPageReady;
+use vmux_ecs::{Dirty, UiPageReady};
 
 use bevy_app::prelude::*;
 use bevy_app::prelude::{App, Plugin};
@@ -13,12 +13,9 @@ use vmux_contract::event::*;
 use vmux_ecs::watch::{FileWatchBatch, FileWatchReconciled, WatchSuppressions};
 
 use super::editor::FileView;
-use super::explorer::{OpenEditorsDirty, OutlineDirty};
+use super::explorer::{ExplorerState, OutlineRows};
 pub(super) use super::file_loading::FileLoadTask;
 use super::file_watch::{EditorFileWatchPlugin, Watch as EditorWatch};
-use super::file_writes::FileWritesPlugin;
-#[cfg(test)]
-pub(super) use super::file_writes::SelfWrites;
 use super::markdown::ParsedNote;
 use super::note::NoteSent;
 use super::status::{FileInitialMetaSent, FileKeymapSent, FileThemeSent, FileViewModeSent};
@@ -38,13 +35,16 @@ enum FileChangesPhase {
     Reload,
 }
 
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(super) struct FileWriteSet;
+
 impl Plugin for FileLifecyclePlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
             EditorFileWatchPlugin,
-            FileWritesPlugin,
             super::file_loading::FileLoadingPlugin,
         ))
+        .configure_sets(Update, FileWriteSet.before(FileChangesSet))
         .init_resource::<GitDocumentSequence>()
         .add_message::<ExplorerDirsChanged>()
         .configure_sets(
@@ -178,9 +178,9 @@ fn reset_sent(trigger: On<UiPageReady>, file_views: Query<&FileView>, mut comman
         .remove::<NoteSent>()
         .remove::<crate::lsp::manager::LspStatusSent>()
         .remove::<crate::lsp::manager::DiagSent>()
-        .insert(OpenEditorsDirty);
+        .insert(Dirty::<ExplorerState>::new());
     if ParsedNote::supports(&file.path) {
-        commands.entity(entity).insert(OutlineDirty);
+        commands.entity(entity).insert(Dirty::<OutlineRows>::new());
     }
 }
 
@@ -302,118 +302,4 @@ fn reload_changed_files(
 }
 
 #[cfg(test)]
-mod tests {
-    use vmux_ecs::watch::{FileWatchEvent, FileWatchEventKind};
-
-    use super::*;
-    use crate::host::viewport::FileViewport;
-
-    impl FileView {
-        fn test_app() -> App {
-            let mut app = App::new();
-            app.add_plugins((
-                (
-                    bevy_app::TaskPoolPlugin::default(),
-                    bevy_time::TimePlugin,
-                    vmux_job::JobsPlugin,
-                ),
-                FileLifecyclePlugin,
-            ))
-            .insert_non_send(Browsers::default());
-            app
-        }
-
-        fn test_bundle(path: PathBuf) -> impl Bundle {
-            (
-                FileView { path },
-                FileViewport {
-                    top_row: 0,
-                    rows: 0,
-                    wrap_columns: 0,
-                    word_wrap: vmux_api::editor::WordWrap::default(),
-                    word_wrap_column: 80,
-                    scroll_revision: 0,
-                },
-            )
-        }
-    }
-
-    #[test]
-    fn missing_file_view_loads_when_file_is_created() {
-        let temp = vmux_test::TestTempDir::new("vmux-ed-src-host-file-lifecycle").unwrap();
-        let parent = temp.path().join("created-after-open");
-        let path = parent.join("file.txt");
-        let mut app = FileView::test_app();
-        let entity = app
-            .world_mut()
-            .spawn(FileView::test_bundle(path.clone()))
-            .id();
-
-        FileLoadTask::settle(&mut app, entity);
-        assert!(
-            app.world()
-                .get::<FileBuffer>(entity)
-                .unwrap()
-                .language
-                .starts_with("__error__:cannot open")
-        );
-
-        std::fs::create_dir(&parent).unwrap();
-        std::fs::write(&path, "created\n").unwrap();
-        app.world_mut().write_message(FileWatchEvent::changed(
-            vec![parent],
-            FileWatchEventKind::Other,
-        ));
-        FileLoadTask::settle(&mut app, entity);
-
-        assert_eq!(
-            (crate::host::editor::Edit::read(app.world(), entity)
-                .unwrap()
-                .core
-                .buffer)
-                .rope
-                .to_string(),
-            "created\n"
-        );
-    }
-
-    #[test]
-    fn navigating_to_another_directory_reloads_its_entries() {
-        let temp = vmux_test::TestTempDir::new("vmux-ed-src-host-file-lifecycle").unwrap();
-        let first = temp.path().join("first");
-        std::fs::create_dir(&first).unwrap();
-        std::fs::write(first.join("first.txt"), "").unwrap();
-        let second = temp.path().join("second");
-        std::fs::create_dir(&second).unwrap();
-        std::fs::write(second.join("second.txt"), "").unwrap();
-
-        let mut app = FileView::test_app();
-        let entity = app.world_mut().spawn(FileView::test_bundle(first)).id();
-        FileLoadTask::settle(&mut app, entity);
-        assert!(
-            app.world()
-                .get::<FileDir>(entity)
-                .unwrap()
-                .entries
-                .iter()
-                .any(|entry| entry.name == "first.txt")
-        );
-
-        app.world_mut().get_mut::<FileView>(entity).unwrap().path = second;
-        app.world_mut().entity_mut(entity).remove::<FileDir>();
-        FileLoadTask::settle(&mut app, entity);
-        let dir = app.world().get::<FileDir>(entity).unwrap();
-        assert!(dir.entries.iter().any(|entry| entry.name == "second.txt"));
-        assert!(!dir.entries.iter().any(|entry| entry.name == "first.txt"));
-    }
-
-    #[test]
-    fn file_reload_requested_uses_sparse_set_storage() {
-        let mut world = World::new();
-        let id = world.register_component::<FileReloadRequested>();
-        assert_eq!(
-            world.components().get_info(id).unwrap().storage_type(),
-            bevy_ecs::component::StorageType::SparseSet
-        );
-    }
-}
+mod tests;

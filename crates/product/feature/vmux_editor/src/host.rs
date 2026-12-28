@@ -1,7 +1,6 @@
 use bevy_app::prelude::*;
 
 pub use crate::tool::FileToolPlugin;
-pub use contract::ContractPlugin;
 pub use editor::FileView;
 pub use lsp::LspPlugin;
 pub use status::FileViewModeRequest;
@@ -16,7 +15,6 @@ impl Plugin for EditorPlugin {
         app.add_plugins((crate::ui::FilePage::plugin(), crate::ui::PdfPage::plugin()));
         app.add_plugins((
             vmux_feature::settings::SettingsSectionPlugin::<crate::EditorSettings>::default(),
-            ContractPlugin,
             FileToolPlugin,
             LspPlugin,
             app_key::KeyPlugin,
@@ -25,6 +23,8 @@ impl Plugin for EditorPlugin {
             directory::DirectoryPlugin,
             command_bar::CommandBarPlugin,
         ))
+        .add_message::<FileViewModeRequest>()
+        .add_message::<GlobalSearchRequest>()
         .add_plugins(panel::PanelPlugin)
         .add_plugins((
             page_open::PageOpenPlugin,
@@ -65,7 +65,6 @@ impl Plugin for EditorPlugin {
 #[vmux_page::page(page = "pdf")]
 struct PdfPage;
 
-pub mod contract;
 pub mod edit;
 pub mod encoding;
 pub mod fold;
@@ -92,7 +91,6 @@ mod file_jobs;
 pub(crate) mod file_lifecycle;
 mod file_loading;
 mod file_watch;
-mod file_writes;
 pub(crate) mod history;
 mod knowledge_board;
 pub(crate) mod language;
@@ -131,10 +129,10 @@ mod tests {
     fn transient_marker_components_use_sparse_set_storage() {
         let mut world = World::new();
 
-        assert_sparse_set::<super::language::LspEditDirty>(&mut world);
-        assert_sparse_set::<super::viewport::FoldsDirty>(&mut world);
-        assert_sparse_set::<super::explorer::OutlineDirty>(&mut world);
-        assert_sparse_set::<super::explorer::OpenEditorsDirty>(&mut world);
+        assert_sparse_set::<vmux_ecs::Dirty<super::language::LspChangeElapsed>>(&mut world);
+        assert_sparse_set::<vmux_ecs::Dirty<super::fold::FoldState>>(&mut world);
+        assert_sparse_set::<vmux_ecs::Dirty<super::explorer::OutlineRows>>(&mut world);
+        assert_sparse_set::<vmux_ecs::Dirty<super::explorer::ExplorerState>>(&mut world);
         assert_sparse_set::<super::note::NoteSent>(&mut world);
         assert_sparse_set::<super::note::NoteRevealLine>(&mut world);
         assert_sparse_set::<super::note::NoteEditing>(&mut world);

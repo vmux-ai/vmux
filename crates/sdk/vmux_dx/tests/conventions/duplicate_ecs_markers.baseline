@@ -2,11 +2,6 @@ crates/product/app/vmux_cli/src/storage.rs|LocalFs
 crates/product/app/vmux_tui/src/storage/fs.rs|LocalFs
 crates/product/feature/vmux_acp/src/storage.rs|LocalFs
 crates/product/feature/vmux_command/src/storage.rs|LocalFs
-crates/product/feature/vmux_editor/src/host/explorer.rs|OpenEditorsDirty
-crates/product/feature/vmux_editor/src/host/explorer.rs|OutlineDirty
-crates/product/feature/vmux_editor/src/host/language.rs|LspEditDirty
-crates/product/feature/vmux_editor/src/host/viewport.rs|FoldsDirty
-crates/product/feature/vmux_editor/src/storage.rs|LocalFs
 crates/product/feature/vmux_start/src/workspace.rs|Pinned
 crates/product/feature/vmux_terminal/src/host/process_monitor.rs|ProcessMonitorDirty
 crates/product/feature/vmux_terminal/src/host/process_monitor.rs|ProcessMonitorViewDirty

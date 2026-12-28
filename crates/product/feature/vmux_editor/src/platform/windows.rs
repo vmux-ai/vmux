@@ -1,14 +1,10 @@
-use std::fs::OpenOptions;
 use std::path::Path;
 use std::process::Command;
 
 use bevy_app::{App, Plugin};
 use vmux_lsp::LspEnvConfig;
 
-use super::{
-    ExternalOpenCommand, NativeVideoSupport, NonblockOpenOptions, VimDesktopShortcut,
-    VscodePlatformChord,
-};
+use super::{ExternalOpenCommand, NativeVideoSupport, VimDesktopShortcut, VscodePlatformChord};
 use crate::host::edit::command::{EditCommand, Motion};
 use crate::host::keymap::KeyInput;
 
@@ -21,12 +17,6 @@ impl Plugin for PlatformEditorPlugin {
                 pathext: std::env::var("PATHEXT").ok(),
             });
         }
-    }
-}
-
-impl From<&mut OpenOptions> for NonblockOpenOptions {
-    fn from(_options: &mut OpenOptions) -> Self {
-        Self(())
     }
 }
 

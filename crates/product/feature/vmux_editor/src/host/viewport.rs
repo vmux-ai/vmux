@@ -1,4 +1,3 @@
-use crate::host::editor::{Edit, EditItem};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_cef::prelude::Browsers;
@@ -10,19 +9,19 @@ use vmux_contract::event::{
 use vmux_ecs::scroll::{
     EDITOR_OVERSCAN_K, OVERSCAN_CAP, OVERSCAN_FLOOR, Overscan, ScrollWindow, ViewportRows,
 };
-use vmux_ecs::{UiEvent, UiIpcEventPlugin};
+use vmux_ecs::{Dirty, UiEvent, UiIpcEventPlugin};
 use vmux_path::PathIdentity;
 
 use crate::host::edit::Selection;
 use crate::host::edit::buffer::{BufferCoords, BufferOffset, LineStart};
 use crate::host::edit::highlight_cache::{HighlightSchemeUpdated, HighlightedLines};
-use crate::host::editor::FileView;
+use crate::host::editor::{Edit, EditItem, FileView};
 use crate::host::file_lifecycle::EditorFileLoadedSet;
 use crate::host::fold::{
-    FoldHeaderToggled, FoldIndent, FoldRegionsUpdated, FoldView, HidingFoldHeader, LineFoldGutter,
-    StickyFoldHeaders,
+    FoldHeaderToggled, FoldIndent, FoldRegionsUpdated, FoldState, FoldView, HidingFoldHeader,
+    LineFoldGutter, StickyFoldHeaders,
 };
-use crate::host::highlight::{HighlightPlugin, HighlightScheme};
+use crate::host::highlight::HighlightScheme;
 use crate::host::keymap::EditorKeymap;
 use crate::keymap::KeymapKind;
 use crate::rope::LineCount;
@@ -31,23 +30,30 @@ pub(crate) struct ViewportPlugin;
 
 impl Plugin for ViewportPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins((
-            HighlightPlugin,
-            UiIpcEventPlugin::<(FileResizeEvent, FileScrollEvent, FileFoldToggle)>::default(),
-        ))
-        .add_systems(
-            Update,
-            (
-                sync_wrap_settings.after(EditorFileLoadedSet),
-                rehighlight_on_color_scheme,
-                apply_lsp_folds.before(crate::host::fold_preferences::FoldSet::Project),
-            ),
-        )
-        .add_observer(file_resize)
-        .add_observer(file_scroll)
-        .add_observer(file_fold_toggle)
-        .add_observer(render)
-        .add_observer(render_cursor);
+        app.add_plugins(UiIpcEventPlugin::<(
+            FileResizeEvent,
+            FileScrollEvent,
+            FileFoldToggle,
+        )>::default())
+            .add_systems(
+                Update,
+                (
+                    sync_wrap_settings.after(EditorFileLoadedSet),
+                    rehighlight_on_color_scheme,
+                    apply_lsp_folds.before(crate::host::fold_preferences::FoldSet::Project),
+                ),
+            )
+            .add_observer(file_resize)
+            .add_observer(file_scroll)
+            .add_observer(file_fold_toggle)
+            .add_observer(render)
+            .add_observer(render_cursor);
+        let world = app.world_mut();
+        let mut schemes = world.query::<&HighlightScheme>();
+        if schemes.iter(world).next().is_none() {
+            let scheme = HighlightScheme::default();
+            world.spawn((Name::new("Editor highlight scheme"), scheme));
+        }
     }
 }
 
@@ -216,10 +222,6 @@ impl From<(&FileViewport, &mut EditItem<'_, '_>)> for ViewportPatch {
         })
     }
 }
-
-#[derive(Component)]
-#[component(storage = "SparseSet")]
-pub(crate) struct FoldsDirty;
 
 #[derive(EntityEvent)]
 pub(crate) struct ViewportRenderRequest {
@@ -481,7 +483,7 @@ fn file_fold_toggle(
     }
     commands.trigger(ViewportRenderRequest::new(entity));
     commands.trigger(CursorRenderRequest::new(entity));
-    commands.entity(entity).insert(FoldsDirty);
+    commands.entity(entity).insert(Dirty::<FoldState>::new());
 }
 
 fn apply_lsp_folds(

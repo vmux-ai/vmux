@@ -21,8 +21,7 @@ use crate::host::file_lifecycle::{EditorFileLoadedSet, FileDir};
 use crate::host::highlight::HighlightScheme;
 use crate::host::preview::{PreviewImage, PreviewSource};
 use crate::host::status::FileInitialMetaSent;
-use crate::platform::{BoundedRegularFile, ExternalOpenCommand};
-use crate::storage::LocalFs;
+use crate::platform::{BoundedRegularFile, ExternalOpenCommand, FileMetadata};
 
 const MAX_PREVIEW_THUMBNAILS: usize = 256;
 
@@ -250,8 +249,8 @@ fn load_file_preview(
         browsers.detach_media_overlay(&entity);
     }
     if request.thumb && PreviewSource(&path).is_image() {
-        let within_cap = LocalFs::metadata(&path)
-            .map(|metadata| metadata.is_file() && metadata.len() <= PreviewImage::BYTES_CAP)
+        let within_cap = FileMetadata::try_from(path.as_path())
+            .map(|metadata| metadata.0.is_file() && metadata.0.len() <= PreviewImage::BYTES_CAP)
             .unwrap_or(false);
         if !within_cap {
             return;

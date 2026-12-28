@@ -1,5 +1,5 @@
 use std::path::PathBuf;
-use vmux_ecs::UiEvent;
+use vmux_ecs::{Dirty, UiEvent};
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
@@ -18,7 +18,7 @@ use crate::host::status::FileInitialMetaSent;
 use crate::host::viewport::{CursorRenderRequest, FileViewport, ViewportRenderRequest};
 use crate::lsp::manager::LspLine;
 use crate::rope::{LineCount, LineSlice};
-use crate::storage::LocalFs;
+use vmux_path::LinkMetadata;
 
 pub(super) struct GotoPlugin;
 
@@ -97,9 +97,9 @@ fn apply_file(
         .remove::<crate::host::file_lifecycle::FileLoadTask>()
         .remove::<crate::host::keymap::EditorKeymap>()
         .remove::<NoteSent>()
-        .remove::<crate::host::language::LspEditDirty>()
+        .remove::<Dirty<crate::host::language::LspChangeElapsed>>()
         .remove::<crate::host::language::LspChangeElapsed>()
-        .remove::<vmux_ecs::time::Deadline<crate::host::language::LspEditDirty>>()
+        .remove::<vmux_ecs::time::Deadline<crate::host::language::LspChangeElapsed>>()
         .remove::<FileInitialMetaSent>()
         .remove::<crate::lsp::manager::LspOpened>()
         .remove::<crate::lsp::manager::LintRan>();
@@ -161,7 +161,7 @@ fn resume(
     if crate::host::markdown::ParsedNote::supports(&request.path) {
         commands
             .entity(request.entity)
-            .insert(crate::host::explorer::OutlineDirty);
+            .insert(Dirty::<crate::host::explorer::OutlineRows>::new());
     }
     commands.trigger(crate::host::status::DocumentRenderRequest::new(
         request.entity,
@@ -192,7 +192,8 @@ fn knowledge_link_open(
     let Ok(root) = root.canonicalize() else {
         return;
     };
-    if LocalFs::symlink_metadata(&requested).is_ok_and(|metadata| metadata.file_type().is_symlink())
+    if LinkMetadata::try_from(requested.as_path())
+        .is_ok_and(|metadata| metadata.0.file_type().is_symlink())
     {
         return;
     }

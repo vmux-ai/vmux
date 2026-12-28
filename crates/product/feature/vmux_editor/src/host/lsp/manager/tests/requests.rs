@@ -124,9 +124,6 @@ fn queued_completion_guards_recheck_buffer_and_transport_before_delivery() {
         ));
         fixture
             .app
-            .insert_non_send(crate::host::file_lifecycle::SelfWrites::default());
-        fixture
-            .app
             .add_plugins(crate::host::editing::EditExecutionPlugin);
         fixture
             .app

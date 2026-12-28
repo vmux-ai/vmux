@@ -1,8 +1,8 @@
 pub use buffer::{EditorBuffer, EditorBufferPlugin, EditorBufferSyncSet};
 #[cfg(feature = "host")]
 pub use host::{
-    ContractPlugin, EditorPlugin, FileView, FileViewModeRequest, GlobalSearchRequest, LspPlugin,
-    contract, edit, encoding, fold, keymap, lsp, markdown, shape,
+    EditorPlugin, FileView, FileViewModeRequest, GlobalSearchRequest, LspPlugin, edit, encoding,
+    fold, keymap, lsp, markdown, shape,
 };
 pub use settings::{
     EXPLORER_DEFAULT_WIDTH, EXPLORER_MAX_WIDTH, EXPLORER_MIN_WIDTH, EditorSettings,
@@ -33,7 +33,5 @@ pub mod ui;
 pub mod host;
 #[cfg(feature = "host")]
 pub(crate) mod platform;
-#[cfg(feature = "host")]
-pub(crate) mod storage;
 #[cfg(any(feature = "tool", feature = "host"))]
 pub mod tool;

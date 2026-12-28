@@ -7,7 +7,9 @@ use vmux_contract::event::FileDirEntry;
 use vmux_ecs::{Operation, OperationState};
 use vmux_job::{BlockingSubmit, BlockingTaskPlugin, BlockingTaskRunning, JobSet, Lane};
 
-use crate::storage::LocalFs;
+use vmux_path::{BoundedFile, DirectoryEntries};
+
+use crate::platform::FileMetadata;
 
 pub(super) struct FileJobsPlugin;
 
@@ -67,7 +69,7 @@ fn submit_inspect(
         }
         let path = request.path.clone();
         if submit.spawn(entity, Lane::Short, move || {
-            InspectOutcome(LocalFs::metadata(path))
+            InspectOutcome(FileMetadata::try_from(path.as_path()).map(|metadata| metadata.0))
         }) {
             commands
                 .entity(entity)
@@ -95,7 +97,7 @@ fn submit_directory(
         let path = request.path.clone();
         if submit.spawn(entity, Lane::Short, move || {
             let result = (|| -> io::Result<Vec<FileDirEntry>> {
-                let directory = LocalFs::read_dir(&path)?;
+                let directory = DirectoryEntries::try_from(path.as_path())?.0;
                 let mut entries = Vec::new();
                 for entry in directory {
                     let Ok(entry) = entry else {
@@ -105,7 +107,8 @@ fn submit_directory(
                     let is_dir = match entry.file_type() {
                         Ok(kind) if kind.is_dir() => true,
                         Ok(kind) if kind.is_symlink() => {
-                            LocalFs::metadata(&entry_path).is_ok_and(|metadata| metadata.is_dir())
+                            FileMetadata::try_from(entry_path.as_path())
+                                .is_ok_and(|metadata| metadata.0.is_dir())
                         }
                         _ => false,
                     };
@@ -142,7 +145,7 @@ fn submit_bytes(
         let path = request.path.clone();
         let maximum = request.maximum;
         if submit.spawn(entity, Lane::Short, move || {
-            BytesOutcome(LocalFs::read_bounded_nonblock(&path, maximum))
+            BytesOutcome(BoundedFile::read_following_symlinks(&path, maximum))
         }) {
             commands
                 .entity(entity)
