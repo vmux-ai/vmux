@@ -1004,7 +1004,7 @@ crates/product/vmux_browser/src/host_focus.rs|5
 crates/product/vmux_browser/src/host_focus/tests.rs|5
 crates/product/vmux_browser/src/input.rs|20
 crates/product/vmux_browser/src/layout_placement/tests.rs|2
-crates/product/vmux_browser/src/lib.rs|5
+crates/product/vmux_browser/src/lib.rs|4
 crates/product/vmux_browser/src/native_history.rs|6
 crates/product/vmux_browser/src/native_history/tests.rs|10
 crates/product/vmux_browser/src/navigation.rs|21
@@ -1680,7 +1680,6 @@ crates/sdk/vmux_page/src/mobile/tests.rs|1
 crates/sdk/vmux_page/src/page.rs|5
 crates/sdk/vmux_page/src/page_dom.rs|2
 crates/sdk/vmux_page/src/page_dom/tests.rs|8
-crates/sdk/vmux_page/src/platform.rs|3
 crates/sdk/vmux_page/src/platform/ios.rs|1
 crates/sdk/vmux_page/src/platform/linux.rs|1
 crates/sdk/vmux_page/src/platform/macos.rs|4
@@ -1720,9 +1719,8 @@ crates/sdk/vmux_process/src/capture.rs|1
 crates/sdk/vmux_process/src/cell_format.rs|5
 crates/sdk/vmux_process/src/login_shell.rs|4
 crates/sdk/vmux_process/src/login_shell/tests.rs|29
-crates/sdk/vmux_process/src/platform.rs|8
-crates/sdk/vmux_process/src/platform/other.rs|6
-crates/sdk/vmux_process/src/platform/unix.rs|6
+crates/sdk/vmux_process/src/platform/other.rs|2
+crates/sdk/vmux_process/src/platform/unix.rs|2
 crates/sdk/vmux_process/src/plugin.rs|7
 crates/sdk/vmux_process/src/plugin/poll.rs|2
 crates/sdk/vmux_process/src/plugin/tests.rs|11

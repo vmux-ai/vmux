@@ -1,10 +1,12 @@
 use std::borrow::Cow;
-#[cfg(any(feature = "hot-reload", native_host))]
-use std::fs::OpenOptions;
+#[cfg(native_host)]
+use std::fs::{self, OpenOptions};
 #[cfg(native_host)]
 use std::io::Read;
 #[cfg(native_host)]
 use std::path::{Path, PathBuf};
+
+use wry::WebViewBuilder;
 
 #[cfg(target_os = "ios")]
 pub use ios::IosWebView as PlatformWebView;
@@ -16,16 +18,14 @@ pub use macos::MacosWebView as PlatformWebView;
 pub use windows::WindowsWebView as PlatformWebView;
 
 #[cfg(target_os = "ios")]
-pub(crate) use ios::Host;
+pub(crate) use ios::{CROSS_HOST_CSP, PlatformWebViewPlugin};
 #[cfg(target_os = "linux")]
-pub(crate) use linux::Host;
+pub(crate) use linux::{CROSS_HOST_CSP, PlatformWebViewPlugin};
 #[cfg(target_os = "macos")]
-pub(crate) use macos::Host;
+pub(crate) use macos::{CROSS_HOST_CSP, PlatformContext, PlatformWebViewPlugin};
 #[cfg(target_os = "windows")]
-pub(crate) use windows::Host;
+pub(crate) use windows::{CROSS_HOST_CSP, PlatformWebViewPlugin};
 
-#[cfg(target_os = "macos")]
-pub(crate) use macos::PlatformContext;
 #[cfg(not(target_os = "macos"))]
 pub(crate) type PlatformContext = ();
 
@@ -40,92 +40,96 @@ mod unix;
 #[cfg(target_os = "windows")]
 mod windows;
 
-pub(crate) trait PagePlatform {
-    const CROSS_HOST_CSP: &'static str = "";
+#[cfg(any(feature = "hot-reload", native_host))]
+#[derive(Clone, Copy)]
+pub(crate) struct RegularReadFlags(pub(crate) ());
 
-    #[cfg(any(feature = "hot-reload", native_host))]
-    fn apply_regular_read_flags(options: &mut OpenOptions);
+#[cfg(native_host)]
+pub(crate) struct DirectoryFile(pub(crate) Option<(PathBuf, Vec<u8>)>);
 
-    #[cfg(native_host)]
-    fn read_directory_file(
-        root: &Path,
-        relative: &str,
-        max_bytes: u64,
-    ) -> Option<(PathBuf, Vec<u8>)> {
-        let canonical_root = std::fs::canonicalize(root).ok()?;
-        let canonical_full = std::fs::canonicalize(canonical_root.join(relative)).ok()?;
+#[cfg(native_host)]
+impl From<(&Path, &str, u64)> for DirectoryFile {
+    fn from((root, relative, max_bytes): (&Path, &str, u64)) -> Self {
+        let Ok(canonical_root) = fs::canonicalize(root) else {
+            return Self(None);
+        };
+        let Ok(canonical_full) = fs::canonicalize(canonical_root.join(relative)) else {
+            return Self(None);
+        };
         if !canonical_full.starts_with(&canonical_root) {
-            return None;
+            return Self(None);
         }
-        let pre_meta = std::fs::symlink_metadata(&canonical_full).ok()?;
+        let Ok(pre_meta) = fs::symlink_metadata(&canonical_full) else {
+            return Self(None);
+        };
         if pre_meta.file_type().is_symlink()
             || !pre_meta.file_type().is_file()
             || pre_meta.len() > max_bytes
         {
-            return None;
+            return Self(None);
         }
         let mut options = OpenOptions::new();
         options.read(true);
-        Self::apply_regular_read_flags(&mut options);
-        let file = options.open(&canonical_full).ok()?;
-        let meta = file.metadata().ok()?;
+        let _ = RegularReadFlags::from(&mut options);
+        let Ok(file) = options.open(&canonical_full) else {
+            return Self(None);
+        };
+        let Ok(meta) = file.metadata() else {
+            return Self(None);
+        };
         if !meta.file_type().is_file() || meta.len() > max_bytes {
-            return None;
+            return Self(None);
         }
         let mut bytes = Vec::with_capacity(meta.len().min(max_bytes) as usize);
-        file.take(max_bytes + 1).read_to_end(&mut bytes).ok()?;
-        (bytes.len() as u64 <= max_bytes).then_some((canonical_full, bytes))
+        if file.take(max_bytes + 1).read_to_end(&mut bytes).is_err() {
+            return Self(None);
+        }
+        Self((bytes.len() as u64 <= max_bytes).then_some((canonical_full, bytes)))
     }
+}
 
-    fn ensure_webview_runtime() -> Result<(), wry::Error> {
-        Ok(())
-    }
+#[derive(Clone, Copy)]
+pub(crate) struct WebViewRuntimeReady(pub(crate) ());
 
-    fn pump_webview_events() {}
+pub(crate) struct ConfiguredWebViewBuilder(pub(crate) WebViewBuilder<'static>);
 
-    fn configure_webview_builder(
-        builder: wry::WebViewBuilder<'static>,
-        _context: &PlatformContext,
-    ) -> wry::WebViewBuilder<'static> {
-        builder
-    }
+#[derive(Clone, Copy)]
+pub(crate) struct FinalizedWebView(pub(crate) ());
 
-    fn finalize_webview(_raw: &wry::WebView) {}
+pub(crate) struct PlatformDocumentUrl(pub(crate) String);
 
-    fn platform_document_url(document_url: &str) -> String {
-        document_url.to_string()
-    }
+pub(crate) struct NormalizedWebViewUrl<'a>(pub(crate) Cow<'a, str>);
 
-    fn normalize_webview_url<'a>(url: &'a str, _document_url: &str) -> Cow<'a, str> {
-        Cow::Borrowed(url)
-    }
+#[cfg(any(target_os = "windows", test))]
+pub(crate) struct NormalizedWebView2Url<'a>(pub(crate) Cow<'a, str>);
 
-    #[cfg(any(target_os = "windows", test))]
-    fn normalize_webview2_url<'a>(url: &'a str, document_url: &str) -> Cow<'a, str> {
+#[cfg(any(target_os = "windows", test))]
+impl<'a> From<(&'a str, &str)> for NormalizedWebView2Url<'a> {
+    fn from((url, document_url): (&'a str, &str)) -> Self {
         let Some((doc_scheme, _)) = document_url.split_once("://") else {
-            return Cow::Borrowed(url);
+            return Self(Cow::Borrowed(url));
         };
         if doc_scheme.eq_ignore_ascii_case("http") || doc_scheme.eq_ignore_ascii_case("https") {
-            return Cow::Borrowed(url);
+            return Self(Cow::Borrowed(url));
         }
         let rest = url
             .strip_prefix("http://")
             .or_else(|| url.strip_prefix("https://"));
         let Some(rest) = rest else {
-            return Cow::Borrowed(url);
+            return Self(Cow::Borrowed(url));
         };
         let Some(prefix) = rest.get(..doc_scheme.len()) else {
-            return Cow::Borrowed(url);
+            return Self(Cow::Borrowed(url));
         };
         if !prefix.eq_ignore_ascii_case(doc_scheme) {
-            return Cow::Borrowed(url);
+            return Self(Cow::Borrowed(url));
         }
         let Some(after_dot) = rest
             .get(doc_scheme.len()..)
             .and_then(|s| s.strip_prefix('.'))
         else {
-            return Cow::Borrowed(url);
+            return Self(Cow::Borrowed(url));
         };
-        Cow::Owned(format!("{doc_scheme}://{after_dot}"))
+        Self(Cow::Owned(format!("{doc_scheme}://{after_dot}")))
     }
 }

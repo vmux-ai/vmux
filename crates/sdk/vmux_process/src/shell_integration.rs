@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use vmux_path::{AtomicFile, BoundedFile};
 
 use crate::login_shell::{CurrentProcessEnv, ProcessEnvConfig};
-use crate::platform::{Platform, ProcessPlatform};
+use crate::platform::{CreatedDirectory, ExistingPath, NuDefaultConfigBase};
 use crate::runtime::ProcessRuntimeError;
 
 const BASH_RC: &str = include_str!("shell_integration/bash.sh");
@@ -70,7 +70,7 @@ impl ShellIntegration<'_> {
         let Some(shell) = Shell::detect(command) else {
             return;
         };
-        let _ = Platform::create_dir_all(self.0);
+        let _ = CreatedDirectory::try_from(self.0);
         match shell {
             Shell::Bash => {
                 let rc = self.0.join("bashrc");
@@ -83,7 +83,7 @@ impl ShellIntegration<'_> {
             }
             Shell::Zsh => {
                 let zdir = self.0.join("zsh");
-                if Platform::create_dir_all(&zdir).is_ok()
+                if CreatedDirectory::try_from(zdir.as_path()).is_ok()
                     && Self::write_atomic(&zdir.join(".zshenv"), ZSH_ZSHENV.as_bytes()).is_ok()
                     && Self::write_atomic(&zdir.join(".zprofile"), ZSH_ZPROFILE.as_bytes()).is_ok()
                     && Self::write_atomic(&zdir.join(".zshrc"), ZSH_ZSHRC.as_bytes()).is_ok()
@@ -192,14 +192,14 @@ impl NuConfig<'_> {
             "HOME",
             process_env.as_ref().and_then(|env| env.home.as_deref()),
         )?;
-        Some(Platform::nu_default_config_base(&home).join("nushell"))
+        Some(NuDefaultConfigBase::from(home.as_path()).0.join("nushell"))
     }
 
     fn render(&self) -> String {
         let Some(path) = self
             .dir()
             .map(|dir| dir.join("config.nu"))
-            .filter(|path| Platform::path_exists(path))
+            .filter(|path| ExistingPath::from(path.as_path()).0)
         else {
             return NU_HOOKS.to_string();
         };

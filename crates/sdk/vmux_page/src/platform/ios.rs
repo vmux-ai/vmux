@@ -1,26 +1,74 @@
+use std::borrow::Cow;
 #[cfg(any(feature = "hot-reload", native_host))]
 use std::fs::OpenOptions;
 
+use bevy_app::{App, Plugin};
 use objc2_ui_kit::{UIUserInterfaceStyle, UIView};
 use tracing::{error, warn};
-use wry::WebViewExtIOS;
+use wry::{Error as WryError, WebView, WebViewBuilder, WebViewExtIOS};
 
-use super::PagePlatform;
+#[cfg(any(feature = "hot-reload", native_host))]
+use super::RegularReadFlags;
+#[cfg(any(feature = "hot-reload", native_host))]
+use super::unix::UnixRegularReadFlags;
+use super::{
+    ConfiguredWebViewBuilder, FinalizedWebView, NormalizedWebViewUrl, PlatformContext,
+    PlatformDocumentUrl, WebViewRuntimeReady,
+};
 use crate::webview::{Appearance, SiblingOrder};
 
 #[link(name = "objc2_exception_helper_0_1", kind = "static")]
 unsafe extern "C" {}
 
-pub(crate) struct Host;
+pub(crate) const CROSS_HOST_CSP: &str = "";
 
-impl PagePlatform for Host {
-    #[cfg(any(feature = "hot-reload", native_host))]
-    fn apply_regular_read_flags(options: &mut OpenOptions) {
-        super::unix::UnixRegularReadFlags::NOFOLLOW_NONBLOCK.apply(options);
+pub(crate) struct PlatformWebViewPlugin;
+
+impl Plugin for PlatformWebViewPlugin {
+    fn build(&self, _app: &mut App) {}
+}
+
+#[cfg(any(feature = "hot-reload", native_host))]
+impl From<&mut OpenOptions> for RegularReadFlags {
+    fn from(options: &mut OpenOptions) -> Self {
+        UnixRegularReadFlags::NOFOLLOW_NONBLOCK.apply(options);
+        Self(())
     }
 }
 
-pub struct IosWebView<'a>(pub &'a wry::WebView);
+impl TryFrom<()> for WebViewRuntimeReady {
+    type Error = WryError;
+
+    fn try_from((): ()) -> Result<Self, Self::Error> {
+        Ok(Self(()))
+    }
+}
+
+impl From<(WebViewBuilder<'static>, &PlatformContext)> for ConfiguredWebViewBuilder {
+    fn from((builder, _context): (WebViewBuilder<'static>, &PlatformContext)) -> Self {
+        Self(builder)
+    }
+}
+
+impl From<&WebView> for FinalizedWebView {
+    fn from(_raw: &WebView) -> Self {
+        Self(())
+    }
+}
+
+impl From<&str> for PlatformDocumentUrl {
+    fn from(document_url: &str) -> Self {
+        Self(document_url.to_string())
+    }
+}
+
+impl<'a> From<(&'a str, &str)> for NormalizedWebViewUrl<'a> {
+    fn from((url, _document_url): (&'a str, &str)) -> Self {
+        Self(Cow::Borrowed(url))
+    }
+}
+
+pub struct IosWebView<'a>(pub &'a WebView);
 
 impl IosWebView<'_> {
     pub fn reload_ignore_cache(&self) -> bool {

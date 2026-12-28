@@ -5,7 +5,9 @@ use std::task::Waker;
 use wry::raw_window_handle::HasWindowHandle;
 
 use crate::page::Page;
-use crate::platform::{Host, PagePlatform, PlatformContext};
+use crate::platform::{
+    ConfiguredWebViewBuilder, FinalizedWebView, PlatformContext, WebViewRuntimeReady,
+};
 
 use super::dom::Dom;
 use super::embed::Embedding;
@@ -31,7 +33,8 @@ struct WryProtocolConfig<'a> {
 
 impl From<WryProtocolConfig<'_>> for wry::WebViewBuilder<'static> {
     fn from(config: WryProtocolConfig<'_>) -> Self {
-        let builder = Host::configure_webview_builder(wry::WebViewBuilder::new(), config.platform);
+        let builder =
+            ConfiguredWebViewBuilder::from((wry::WebViewBuilder::new(), config.platform)).0;
         let frame_capability_script = format!(
             "globalThis.__vmuxFrameCapability='{}';",
             config.frame_capability
@@ -102,7 +105,7 @@ impl WryWebViewBuilder {
         runtime: vmux_task::TokioRuntime,
         context: &WebViewPlatformContext,
     ) -> Result<(WryWebView, WryWebViewState), wry::Error> {
-        Host::ensure_webview_runtime()?;
+        WebViewRuntimeReady::try_from(())?;
         let blocked = Rc::new(Cell::new(!self.interactive));
         let ipc_epoch = self.embed.ipc_epoch.clone();
         let initial_epoch = ipc_epoch.get();
@@ -150,7 +153,7 @@ impl WryWebViewBuilder {
         .with_url(self.page.document_url())
         .with_bounds(self.bounds)
         .build_as_child(window)?;
-        Host::finalize_webview(&raw);
+        let _ = FinalizedWebView::from(&raw);
         PlatformWebView(&raw).set_appearance(self.appearance, self.page.transparent);
         let mirror = CallbackMirror {
             page: current_page,

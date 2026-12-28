@@ -8,7 +8,7 @@ use crate::model::{
     DialogPhase, DialogTestBackend, FileDialogCompleted, FileDialogOutcome, PendingAlertDialog,
     PendingOpenFileDialog, PendingSaveFileDialog,
 };
-use crate::platform::{DialogPlatform, Host};
+use crate::platform::{NativeAlertDialogOutcome, NativeFileDialogOutcome};
 
 pub(crate) struct ExecutePlugin;
 
@@ -60,7 +60,7 @@ fn open_files(
             }
             DialogBackend::Native => {
                 op.phase = DialogPhase::Running;
-                Host::open_file(request)
+                NativeFileDialogOutcome::from(request).0
             }
         };
         op.phase = if outcome.error.is_some() {
@@ -118,7 +118,7 @@ fn save_files(
             }
             DialogBackend::Native => {
                 op.phase = DialogPhase::Running;
-                Host::save_file(request)
+                NativeFileDialogOutcome::from(request).0
             }
         };
         op.phase = if outcome.error.is_some() {
@@ -171,7 +171,7 @@ fn alerts(
             }
             DialogBackend::Native => {
                 op.phase = DialogPhase::Running;
-                Host::alert(request)
+                NativeAlertDialogOutcome::from(request).0
             }
         };
         op.phase = if outcome.error.is_some() {

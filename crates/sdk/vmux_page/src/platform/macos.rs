@@ -1,7 +1,9 @@
+use std::borrow::Cow;
 use std::cell::OnceCell;
 #[cfg(any(feature = "hot-reload", native_host))]
 use std::fs::OpenOptions;
 
+use bevy_app::{App, Plugin};
 use objc2::MainThreadMarker;
 use objc2::rc::Retained;
 use objc2_app_kit::{
@@ -13,13 +15,22 @@ use objc2_quartz_core::CACornerMask;
 use objc2_web_kit::WKProcessPool;
 use objc2_web_kit::WKWebViewConfiguration;
 use tracing::{error, warn};
-use wry::{WebViewBuilderExtMacos, WebViewExtMacOS};
+use wry::{Error as WryError, WebView, WebViewBuilder, WebViewBuilderExtMacos, WebViewExtMacOS};
 
-use super::PagePlatform;
+#[cfg(any(feature = "hot-reload", native_host))]
+use super::RegularReadFlags;
+#[cfg(any(feature = "hot-reload", native_host))]
+use super::unix::UnixRegularReadFlags;
+use super::{
+    ConfiguredWebViewBuilder, FinalizedWebView, NormalizedWebViewUrl, PlatformDocumentUrl,
+    WebViewRuntimeReady,
+};
 use crate::webview::{Appearance, SiblingOrder};
 
 #[link(name = "objc2_exception_helper_0_1", kind = "static")]
 unsafe extern "C" {}
+
+pub(crate) const CROSS_HOST_CSP: &str = "";
 
 #[derive(Default)]
 pub(crate) struct PlatformContext {
@@ -27,37 +38,64 @@ pub(crate) struct PlatformContext {
     pool: OnceCell<Retained<WKProcessPool>>,
 }
 
-pub(crate) struct Host;
+pub(crate) struct PlatformWebViewPlugin;
 
-impl PagePlatform for Host {
-    #[cfg(any(feature = "hot-reload", native_host))]
-    fn apply_regular_read_flags(options: &mut OpenOptions) {
-        super::unix::UnixRegularReadFlags::NOFOLLOW_NONBLOCK.apply(options);
+impl Plugin for PlatformWebViewPlugin {
+    fn build(&self, _app: &mut App) {}
+}
+
+#[cfg(any(feature = "hot-reload", native_host))]
+impl From<&mut OpenOptions> for RegularReadFlags {
+    fn from(options: &mut OpenOptions) -> Self {
+        UnixRegularReadFlags::NOFOLLOW_NONBLOCK.apply(options);
+        Self(())
     }
+}
 
+impl TryFrom<()> for WebViewRuntimeReady {
+    type Error = WryError;
+
+    fn try_from((): ()) -> Result<Self, Self::Error> {
+        Ok(Self(()))
+    }
+}
+
+impl From<(WebViewBuilder<'static>, &PlatformContext)> for ConfiguredWebViewBuilder {
     #[allow(deprecated)]
-    fn configure_webview_builder(
-        builder: wry::WebViewBuilder<'static>,
-        context: &PlatformContext,
-    ) -> wry::WebViewBuilder<'static> {
+    fn from((builder, context): (WebViewBuilder<'static>, &PlatformContext)) -> Self {
         let Some(marker) = MainThreadMarker::new() else {
-            return builder;
+            return Self(builder);
         };
         let config = unsafe { WKWebViewConfiguration::new(marker) };
         let shared = context
             .pool
             .get_or_init(|| unsafe { WKProcessPool::new(marker) });
         unsafe { config.setProcessPool(shared) };
-        builder.with_webview_configuration(config)
-    }
-
-    fn finalize_webview(raw: &wry::WebView) {
-        unsafe { raw.webview().setAllowsLinkPreview(false) };
-        MacosWebView(raw).anchor_native_frame();
+        Self(builder.with_webview_configuration(config))
     }
 }
 
-pub struct MacosWebView<'a>(pub &'a wry::WebView);
+impl From<&WebView> for FinalizedWebView {
+    fn from(raw: &WebView) -> Self {
+        unsafe { raw.webview().setAllowsLinkPreview(false) };
+        MacosWebView(raw).anchor_native_frame();
+        Self(())
+    }
+}
+
+impl From<&str> for PlatformDocumentUrl {
+    fn from(document_url: &str) -> Self {
+        Self(document_url.to_string())
+    }
+}
+
+impl<'a> From<(&'a str, &str)> for NormalizedWebViewUrl<'a> {
+    fn from((url, _document_url): (&'a str, &str)) -> Self {
+        Self(Cow::Borrowed(url))
+    }
+}
+
+pub struct MacosWebView<'a>(pub &'a WebView);
 
 impl MacosWebView<'_> {
     pub fn reload_ignore_cache(&self) -> bool {

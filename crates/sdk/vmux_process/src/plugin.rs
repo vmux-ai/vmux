@@ -12,7 +12,7 @@ use interact::InteractPlugin;
 
 use crate::emulator::{ProcessEmulator, TerminalEmulator};
 use crate::login_shell::{CurrentProcessEnv, ProcessEnvConfig};
-use crate::platform::{Platform, ProcessPlatform};
+use crate::platform::{DrainedPtyReader, KilledPty, PtyReaderDrainRequest, ScheduledWake};
 use crate::pty::{ProcessPty, PtyInputWriter, SpawnedPty};
 use crate::run_marker::RunMarker;
 use crate::runtime::{self, ProcessCreated, ProcessRuntimeError, ProcessWake, RuntimeInbox};
@@ -151,7 +151,6 @@ fn create(
             SpawnedPty::spawn(
                 &runtime.handle,
                 crate::pty::PtySpawnSpec {
-                    id: launch.id,
                     command: &launch.command,
                     args: launch.args,
                     cwd: &launch.cwd,
@@ -228,7 +227,7 @@ fn remove(
             .iter_mut()
             .find(|(_, id, _, _)| **id == request.process_id)
         {
-            if let Some(code) = Platform::kill_pty(pty.0.get()) {
+            if let Some(code) = KilledPty::from(pty.0.get()).0 {
                 exit.code.get_or_insert(code);
             }
             commands.entity(entity).despawn();
@@ -244,7 +243,7 @@ fn shutdown(
 ) {
     while let Ok(request) = requests.0.try_recv() {
         for (entity, mut pty) in &mut processes {
-            Platform::kill_pty(pty.0.get());
+            let _ = KilledPty::from(pty.0.get());
             commands.entity(entity).despawn();
         }
         let _ = request.reply.send(());
@@ -253,7 +252,7 @@ fn shutdown(
 
 fn finish_shutdown(mut processes: Populated<(Entity, &mut ProcessPty)>, mut commands: Commands) {
     for (entity, mut pty) in &mut processes {
-        Platform::kill_pty(pty.0.get());
+        let _ = KilledPty::from(pty.0.get());
         commands.entity(entity).despawn();
     }
 }
@@ -298,7 +297,7 @@ fn poll(
                     if needs_schedule {
                         let busy = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
                         process.exit.wake_scheduled = Some((target, std::sync::Arc::clone(&busy)));
-                        Platform::schedule_wake(&runtime.handle, delay, tx.clone(), busy);
+                        let _ = ScheduledWake::from((&runtime.handle, delay, tx.clone(), busy));
                     }
                 }
             }
@@ -306,16 +305,16 @@ fn poll(
         }
         let pty = process.pty.0.get();
         if process.keep_after_exit.is_some() {
-            Platform::drain_pty_reader(
-                &mut pty.reader_state,
-                &mut pty.pty_rx,
-                &mut pty.master,
-                pty.reader_thread.take(),
-            );
+            let _ = DrainedPtyReader::from(PtyReaderDrainRequest {
+                state: &mut pty.reader_state,
+                pty_rx: &mut pty.pty_rx,
+                master: &mut pty.master,
+                reader_thread: pty.reader_thread.take(),
+            });
             commands.entity(entity).remove::<Running>().insert(Exited);
             continue;
         }
-        Platform::kill_pty(pty);
+        let _ = KilledPty::from(pty);
         commands.entity(entity).despawn();
     }
 }

@@ -10,9 +10,10 @@ use objc2_app_kit::{
 use objc2_foundation::{MainThreadMarker, NSData, NSObject, NSSize, NSString};
 use vmux_ecs::channel::MessageSender;
 
-use super::TrayPlatform;
+use super::{TrayIconImageApplied, TrayRemoved, TrayUpdated};
 use crate::model::{
-    IconImage, InjectTrayMenuClick, TrayIcon, TrayId, TrayMenuItemId, TrayMenuItemKind,
+    IconImage, InjectTrayMenuClick, TrayHandleGuard, TrayIcon, TrayId, TrayMenuItemId,
+    TrayMenuItemKind,
 };
 
 const TRAY_ICON_POINTS: f64 = 16.0;
@@ -208,36 +209,52 @@ impl From<(MainThreadMarker, &TrayMenuTarget, &str, &[TrayMenuItemKind])> for Na
     }
 }
 
-pub(crate) struct Platform;
-
-impl TrayPlatform for Platform {
-    fn create_tray(
-        icon: &TrayIcon,
-        image: Option<&IconImage>,
-        sender: &MessageSender<InjectTrayMenuClick>,
-    ) -> Option<Handle> {
-        let mtm = MainThreadMarker::new()?;
+impl
+    From<(
+        &TrayIcon,
+        Option<&IconImage>,
+        &MessageSender<InjectTrayMenuClick>,
+    )> for TrayHandleGuard
+{
+    fn from(
+        (icon, image, sender): (
+            &TrayIcon,
+            Option<&IconImage>,
+            &MessageSender<InjectTrayMenuClick>,
+        ),
+    ) -> Self {
+        let Some(mtm) = MainThreadMarker::new() else {
+            return Self { handle: None };
+        };
         let status_bar = NSStatusBar::systemStatusBar();
         let status_item = status_bar.statusItemWithLength(NSVariableStatusItemLength);
-        let status_item = NonNull::new(Retained::into_raw(status_item))?;
+        let Some(status_item) = NonNull::new(Retained::into_raw(status_item)) else {
+            return Self { handle: None };
+        };
         let target_alloc = TrayMenuTarget::alloc(mtm).set_ivars(TrayMenuTargetIvars {
             sender: sender.clone(),
             tray_id: icon.id.clone(),
             items: RefCell::new(Vec::new()),
         });
         let target: Retained<TrayMenuTarget> = unsafe { msg_send![super(target_alloc), init] };
-        let target = NonNull::new(Retained::into_raw(target))?;
+        let Some(target) = NonNull::new(Retained::into_raw(target)) else {
+            return Self { handle: None };
+        };
         let mut handle = Handle {
             status_item,
             target,
         };
-        Self::update_tray(&mut handle, icon, image);
-        Some(handle)
+        let _ = TrayUpdated::from((&mut handle, icon, image));
+        Self {
+            handle: Some(handle),
+        }
     }
+}
 
-    fn update_tray(handle: &mut Handle, icon: &TrayIcon, image: Option<&IconImage>) {
+impl From<(&mut Handle, &TrayIcon, Option<&IconImage>)> for TrayUpdated {
+    fn from((handle, icon, image): (&mut Handle, &TrayIcon, Option<&IconImage>)) -> Self {
         let Some(mtm) = MainThreadMarker::new() else {
-            return;
+            return Self(());
         };
         let item = unsafe { handle.status_item.as_ref() };
         let target = unsafe { handle.target.as_ref() };
@@ -263,16 +280,19 @@ impl TrayPlatform for Platform {
         if icon.menu.is_empty() {
             target.ivars().items.borrow_mut().clear();
             item.setMenu(None);
-            return;
+            return Self(());
         }
         let root_menu =
             NativeMenu::from((mtm, target, icon.tooltip.as_str(), icon.menu.as_slice())).0;
         item.setMenu(Some(&root_menu));
+        Self(())
     }
+}
 
-    fn set_icon_image(handle: &mut Handle, image: &IconImage) {
+impl From<(&mut Handle, &IconImage)> for TrayIconImageApplied {
+    fn from((handle, image): (&mut Handle, &IconImage)) -> Self {
         let Some(mtm) = MainThreadMarker::new() else {
-            return;
+            return Self(());
         };
         let item = unsafe { handle.status_item.as_ref() };
         if let Some(button) = item.button(mtm)
@@ -280,9 +300,12 @@ impl TrayPlatform for Platform {
         {
             button.setImage(Some(&ns_image));
         }
+        Self(())
     }
+}
 
-    fn remove_tray(handle: Handle) {
+impl From<Handle> for TrayRemoved {
+    fn from(handle: Handle) -> Self {
         let status_item = unsafe { Retained::from_raw(handle.status_item.as_ptr()) };
         if let Some(item) = status_item
             && MainThreadMarker::new().is_some()
@@ -291,5 +314,6 @@ impl TrayPlatform for Platform {
             NSStatusBar::systemStatusBar().removeStatusItem(&item);
         }
         let _ = unsafe { Retained::from_raw(handle.target.as_ptr()) };
+        Self(())
     }
 }

@@ -1,7 +1,7 @@
 use bevy_ecs::prelude::*;
 use serde::{Deserialize, Serialize};
 
-use crate::platform::{Host, NativeTrayHandle, TrayPlatform};
+use crate::platform::{NativeTrayHandle, TrayRemoved};
 
 const PNG_SIGNATURE: [u8; 8] = [0x89, b'P', b'N', b'G', b'\r', b'\n', 0x1a, b'\n'];
 
@@ -64,7 +64,7 @@ pub struct TrayHandleGuard {
 impl Drop for TrayHandleGuard {
     fn drop(&mut self) {
         if let Some(handle) = self.handle.take() {
-            Host::remove_tray(handle);
+            let _ = TrayRemoved::from(handle);
         }
     }
 }

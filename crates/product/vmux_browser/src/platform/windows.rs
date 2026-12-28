@@ -5,8 +5,10 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_cef::prelude::{Browsers, CefPlugin};
 
-use super::BrowserPlatform;
+pub(crate) use host_focus::HostFocusPlatformPlugin;
+
 use super::win32_codec::{WindowsCefEnvironment, WindowsCefSwitches, WindowsPresentationPolicy};
+use super::{ConfiguredCefPlugin, ExternalOpenCommand, WindowedViewWindowMatch};
 
 mod host_focus;
 mod presentation;
@@ -70,10 +72,10 @@ impl From<Win32EnvProbe> for WindowsCefEnvironment {
     }
 }
 
-pub(crate) struct Host;
+pub(crate) const SUPPORTS_AUTH_MODAL: bool = false;
 
-impl BrowserPlatform for Host {
-    fn configure_cef_plugin(mut plugin: CefPlugin) -> CefPlugin {
+impl From<&mut CefPlugin> for ConfiguredCefPlugin {
+    fn from(plugin: &mut CefPlugin) -> Self {
         let env = WindowsCefEnvironment::from(Win32EnvProbe);
         let policy = WindowsPresentationPolicy::from(&env);
         let additions = WindowsCefSwitches::from(policy);
@@ -92,31 +94,25 @@ impl BrowserPlatform for Host {
                 plugin.command_line_config.switch_values.push((key, value));
             }
         }
-        plugin
+        Self(())
     }
+}
 
-    fn install_host_focus(app: &mut App) {
-        app.add_plugins(host_focus::HostFocusPlatformPlugin);
-    }
-
-    fn install_page_backend(_app: &mut App) {}
-
-    fn windowed_view_matches_window(browsers: &Browsers, owner: Entity, _host: Entity) -> bool {
+impl From<(&Browsers, Entity, Entity)> for WindowedViewWindowMatch {
+    fn from((browsers, owner, _host): (&Browsers, Entity, Entity)) -> Self {
         if !browsers.has_browser(owner) || browsers.is_windowed(&owner) != Some(true) {
-            return false;
+            return Self(false);
         }
         let host_hwnd = unsafe { GetActiveWindow() };
-        host_hwnd.is_null() || unsafe { IsWindow(host_hwnd) != 0 }
+        Self(host_hwnd.is_null() || unsafe { IsWindow(host_hwnd) != 0 })
     }
+}
 
-    fn supports_auth_modal() -> bool {
-        false
-    }
-
-    fn external_open_command(url: &str) -> Command {
+impl From<&str> for ExternalOpenCommand {
+    fn from(url: &str) -> Self {
         let mut cmd = Command::new("rundll32.exe");
         cmd.args(["url.dll,FileProtocolHandler", url]);
-        cmd
+        Self(cmd)
     }
 }
 

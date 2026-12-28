@@ -1,38 +1,92 @@
+use std::borrow::Cow;
 #[cfg(any(feature = "hot-reload", native_host))]
 use std::fs::OpenOptions;
 
+use bevy_app::{App, Plugin, PostUpdate};
+use bevy_ecs::prelude::IntoScheduleConfigs;
+use bevy_ecs::system::NonSendMarker;
 use tracing::error;
+use wry::{Error as WryError, WebView, WebViewBuilder};
 
-use super::PagePlatform;
-use crate::webview::Appearance;
+#[cfg(any(feature = "hot-reload", native_host))]
+use super::RegularReadFlags;
+#[cfg(any(feature = "hot-reload", native_host))]
+use super::unix::UnixRegularReadFlags;
+use super::{
+    ConfiguredWebViewBuilder, FinalizedWebView, NormalizedWebViewUrl, PlatformContext,
+    PlatformDocumentUrl, WebViewRuntimeReady,
+};
+use crate::webview::{Appearance, WryWebViewSet};
 
-pub(crate) struct Host;
+pub(crate) const CROSS_HOST_CSP: &str = "";
 
-impl PagePlatform for Host {
-    #[cfg(any(feature = "hot-reload", native_host))]
-    fn apply_regular_read_flags(options: &mut OpenOptions) {
-        super::unix::UnixRegularReadFlags::NOFOLLOW_NONBLOCK.apply(options);
-    }
+pub(crate) struct PlatformWebViewPlugin;
 
-    fn ensure_webview_runtime() -> Result<(), wry::Error> {
-        if gtk::is_initialized() {
-            return Ok(());
-        }
-        gtk::gdk::set_allowed_backends("x11");
-        gtk::init().map_err(|_| wry::Error::UnsupportedWindowHandle)
-    }
-
-    fn pump_webview_events() {
-        if !gtk::is_initialized() {
-            return;
-        }
-        while gtk::events_pending() {
-            gtk::main_iteration_do(false);
-        }
+impl Plugin for PlatformWebViewPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(
+            PostUpdate,
+            pump_platform_events.in_set(WryWebViewSet::Render),
+        );
     }
 }
 
-pub struct LinuxWebView<'a>(pub &'a wry::WebView);
+fn pump_platform_events(_: NonSendMarker) {
+    if !gtk::is_initialized() {
+        return;
+    }
+    while gtk::events_pending() {
+        gtk::main_iteration_do(false);
+    }
+}
+
+#[cfg(any(feature = "hot-reload", native_host))]
+impl From<&mut OpenOptions> for RegularReadFlags {
+    fn from(options: &mut OpenOptions) -> Self {
+        UnixRegularReadFlags::NOFOLLOW_NONBLOCK.apply(options);
+        Self(())
+    }
+}
+
+impl TryFrom<()> for WebViewRuntimeReady {
+    type Error = WryError;
+
+    fn try_from((): ()) -> Result<Self, Self::Error> {
+        if gtk::is_initialized() {
+            return Ok(Self(()));
+        }
+        gtk::gdk::set_allowed_backends("x11");
+        gtk::init()
+            .map(|()| Self(()))
+            .map_err(|_| WryError::UnsupportedWindowHandle)
+    }
+}
+
+impl From<(WebViewBuilder<'static>, &PlatformContext)> for ConfiguredWebViewBuilder {
+    fn from((builder, _context): (WebViewBuilder<'static>, &PlatformContext)) -> Self {
+        Self(builder)
+    }
+}
+
+impl From<&WebView> for FinalizedWebView {
+    fn from(_raw: &WebView) -> Self {
+        Self(())
+    }
+}
+
+impl From<&str> for PlatformDocumentUrl {
+    fn from(document_url: &str) -> Self {
+        Self(document_url.to_string())
+    }
+}
+
+impl<'a> From<(&'a str, &str)> for NormalizedWebViewUrl<'a> {
+    fn from((url, _document_url): (&'a str, &str)) -> Self {
+        Self(Cow::Borrowed(url))
+    }
+}
+
+pub struct LinuxWebView<'a>(pub &'a WebView);
 
 impl LinuxWebView<'_> {
     pub fn reload_ignore_cache(&self) -> bool {

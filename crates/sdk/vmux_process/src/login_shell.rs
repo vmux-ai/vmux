@@ -9,7 +9,7 @@ use portable_pty::CommandBuilder;
 use portable_pty::{NativePtySystem, PtySize, PtySystem};
 use vmux_job::CancelToken;
 
-use crate::platform::{Platform, ProcessPlatform};
+use crate::platform::{CapturedPtyOutput, NuConfigPaths};
 
 const ENV_BEGIN: &str = "__VMUX_LOGIN_ENV_BEGIN_7Qz9__";
 const ENV_END: &str = "__VMUX_LOGIN_ENV_END_7Qz9__";
@@ -99,7 +99,8 @@ impl EnvironmentCache {
             Self::capture_snapshot(shell, cancel)
         } else {
             let args = Self::capture_args(shell, cancel);
-            Platform::capture_via_pty(shell, &args, cancel)
+            CapturedPtyOutput::from((shell, args.as_slice(), cancel))
+                .0
                 .map(|bytes| CapturedEnvironment(&bytes).extract())
         }) else {
             return &[];
@@ -118,7 +119,8 @@ impl EnvironmentCache {
             return Some(IsolatedEnvironment(&paths.tool_home()).build(env.vars));
         }
         let args = Self::capture_args(shell, cancel);
-        Platform::capture_via_pty(shell, &args, cancel)
+        CapturedPtyOutput::from((shell, args.as_slice(), cancel))
+            .0
             .map(|bytes| CapturedEnvironment(&bytes).extract())
     }
 
@@ -130,7 +132,7 @@ impl EnvironmentCache {
         match base {
             "nu" | "nushell" => {
                 let command = format!("print '{ENV_BEGIN}'; /usr/bin/env; print '{ENV_END}'");
-                match Platform::nu_config_paths(shell, cancel) {
+                match NuConfigPaths::from((shell, cancel)).0 {
                     Some((env_path, config_path)) => vec![
                         "--env-config".to_string(),
                         env_path,
@@ -397,13 +399,14 @@ impl LoginShellEnvironment {
     #[cfg(test)]
     fn capture_via_pty(shell: &str, cancel: &CancelToken) -> Option<Vec<(String, String)>> {
         let args = EnvironmentCache::capture_args(shell, cancel);
-        Platform::capture_via_pty(shell, &args, cancel)
+        CapturedPtyOutput::from((shell, args.as_slice(), cancel))
+            .0
             .map(|bytes| CapturedEnvironment(&bytes).extract())
     }
 
     #[cfg(test)]
     fn nu_config_paths(shell: &str) -> Option<(String, String)> {
-        Platform::nu_config_paths(shell, &CancelToken::none())
+        NuConfigPaths::from((shell, &CancelToken::none())).0
     }
 
     #[cfg(test)]

@@ -11,10 +11,12 @@ use portable_pty::MasterPty;
 use tokio::runtime::Handle as TokioHandle;
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
-use vmux_api::protocol::ProcessId;
 use vmux_profile::ServicePaths;
 
-use crate::platform::{Platform, PlatformPtyReaderState, ProcessPlatform};
+use crate::platform::{
+    BuiltPtyCommand, KilledPty, OpenedPtyPair, PlatformPtyReaderState, PtyCommandRequest,
+    PtyReaderSpawnRequest, SpawnedPtyReader, TerminatedPtyChild,
+};
 use crate::runtime::ProcessRuntimeError;
 use crate::shell_integration::{ShellInput, ShellIntegration};
 
@@ -117,7 +119,6 @@ pub(crate) struct SpawnedPty {
 }
 
 pub(crate) struct PtySpawnSpec<'a> {
-    pub(crate) id: ProcessId,
     pub(crate) command: &'a str,
     pub(crate) args: Vec<String>,
     pub(crate) cwd: &'a str,
@@ -134,7 +135,6 @@ impl SpawnedPty {
         reader_send_delay: Duration,
     ) -> Result<Self, String> {
         let PtySpawnSpec {
-            id,
             command,
             mut args,
             cwd,
@@ -144,8 +144,14 @@ impl SpawnedPty {
         } = spec;
         ShellIntegration(&ServicePaths::shell_integration_dir())
             .inject(command, &mut args, &mut env);
-        let pair = Platform::open_pty_pair(cols, rows)?;
-        let cmd = Platform::build_pty_command(command, &args, cwd, &env)?;
+        let pair = OpenedPtyPair::try_from((cols, rows))?.0;
+        let cmd = BuiltPtyCommand::try_from(PtyCommandRequest {
+            command,
+            args: &args,
+            cwd,
+            env: &env,
+        })?
+        .0;
         let child = pair
             .slave
             .spawn_command(cmd)
@@ -168,15 +174,15 @@ impl SpawnedPty {
         drop(pair.slave);
 
         let (pty_tx, pty_rx) = mpsc::unbounded_channel();
-        let (reader_state, reader_thread) = Platform::spawn_pty_reader(
+        let (reader_state, reader_thread) = SpawnedPtyReader::try_from(PtyReaderSpawnRequest {
             runtime,
-            id,
-            pair.master.as_ref(),
+            master: pair.master.as_ref(),
             reader,
             pty_tx,
             wake_tx,
-            reader_send_delay,
-        )?;
+            send_delay: reader_send_delay,
+        })?
+        .0;
 
         let child = guard
             .0
@@ -202,7 +208,7 @@ struct SpawnedChildGuard(Option<Box<dyn portable_pty::Child + Send + Sync>>);
 impl Drop for SpawnedChildGuard {
     fn drop(&mut self) {
         if let Some(mut child) = self.0.take() {
-            let _ = Platform::terminate_pty_child(&mut *child);
+            let _ = TerminatedPtyChild::from(&mut *child);
         }
     }
 }
@@ -218,6 +224,6 @@ pub(crate) struct NativePty {
 
 impl Drop for NativePty {
     fn drop(&mut self) {
-        Platform::kill_pty(self);
+        let _ = KilledPty::from(self);
     }
 }

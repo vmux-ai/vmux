@@ -11,7 +11,7 @@ use crate::model::{
     TrayBackend, TrayHandleGuard, TrayIcon, TrayId, TrayRecordedAction, TrayRecordedActions,
     UpdateTrayRequest,
 };
-use crate::platform::{Host, NativeTrayHandle, TrayPlatform};
+use crate::platform::{TrayIconImageApplied, TrayUpdated};
 
 pub(crate) struct LifecyclePlugin;
 
@@ -59,7 +59,7 @@ fn create(
     )>,
 ) -> Vec<TrayRecordedAction> {
     let mut actions = Vec::new();
-    let mut pending: HashMap<TrayId, (Entity, TrayIcon, Option<NativeTrayHandle>)> = HashMap::new();
+    let mut pending: HashMap<TrayId, (Entity, TrayIcon, TrayHandleGuard)> = HashMap::new();
     for request in requests.read() {
         let Ok(next_icon) = TrayIcon::try_from(request) else {
             continue;
@@ -82,17 +82,18 @@ fn create(
                     if let Some(mut guard) = guard
                         && let Some(handle) = guard.handle.as_mut()
                     {
-                        Host::update_tray(handle, &icon, image);
-                    } else if let Some(handle) = Host::create_tray(&icon, image, &sender) {
-                        commands.entity(entity).insert(TrayHandleGuard {
-                            handle: Some(handle),
-                        });
+                        let _ = TrayUpdated::from((handle, &*icon, image));
+                    } else {
+                        let created = TrayHandleGuard::from((&*icon, image, &*sender));
+                        if created.handle.is_some() {
+                            commands.entity(entity).insert(created);
+                        }
                     }
                 }
             }
             continue;
         }
-        if let Some((_, icon, handle)) = pending.get_mut(&next_icon.id) {
+        if let Some((_, icon, guard)) = pending.get_mut(&next_icon.id) {
             *icon = next_icon;
             match *backend {
                 TrayBackend::Headless => actions.push(TrayRecordedAction::Update {
@@ -104,10 +105,10 @@ fn create(
                     menu: icon.menu.clone(),
                 }),
                 TrayBackend::Native => {
-                    if let Some(native) = handle.as_mut() {
-                        Host::update_tray(native, icon, None);
+                    if let Some(native) = guard.handle.as_mut() {
+                        let _ = TrayUpdated::from((native, &*icon, None));
                     } else {
-                        *handle = Host::create_tray(icon, None, &sender);
+                        *guard = TrayHandleGuard::from((&*icon, None, &*sender));
                     }
                 }
             }
@@ -123,20 +124,18 @@ fn create(
                     visible: next_icon.visible,
                     menu: next_icon.menu.clone(),
                 });
-                None
+                TrayHandleGuard { handle: None }
             }
-            TrayBackend::Native => Host::create_tray(&next_icon, None, &sender),
+            TrayBackend::Native => TrayHandleGuard::from((&next_icon, None, &*sender)),
         };
         let entity = commands.spawn_empty().id();
         pending.insert(next_icon.id.clone(), (entity, next_icon, native));
     }
-    for (_, (entity, icon, native)) in pending {
+    for (_, (entity, icon, guard)) in pending {
         let mut entity_commands = commands.entity(entity);
         entity_commands.insert(icon);
-        if let Some(handle) = native {
-            entity_commands.insert(TrayHandleGuard {
-                handle: Some(handle),
-            });
+        if guard.handle.is_some() {
+            entity_commands.insert(guard);
         }
     }
     actions
@@ -184,7 +183,7 @@ fn update(
                 if let Some(mut guard) = guard
                     && let Some(handle) = guard.handle.as_mut()
                 {
-                    Host::update_tray(handle, &icon, image);
+                    let _ = TrayUpdated::from((handle, &*icon, image));
                 }
             }
         }
@@ -211,7 +210,7 @@ fn set_icon_image(
             && let Some(mut guard) = guard
             && let Some(handle) = guard.handle.as_mut()
         {
-            Host::set_icon_image(handle, &validated);
+            let _ = TrayIconImageApplied::from((handle, &validated));
         }
         commands.entity(entity).insert(validated);
     }

@@ -2,11 +2,11 @@ use std::ffi::c_void;
 use std::mem::size_of;
 use std::ptr::{from_mut, null, null_mut};
 
-use super::DialogPlatform;
 use super::win32_codec::{
     Win32AlertPlan, Win32AlertResult, Win32BufferSeed, Win32FileSelection, Win32FilterBuffer,
     Win32OpenFlags, Win32SinglePath, Win32WideString,
 };
+use super::{NativeAlertDialogOutcome, NativeFileDialogOutcome};
 use crate::model::{
     AlertDialogOutcome, AlertDialogRequest, DialogError, FileDialogOutcome, OpenFileDialogRequest,
     SaveFileDialogRequest,
@@ -195,21 +195,19 @@ impl From<&OpenFileDialogRequest> for Win32DirectoryDialog {
     }
 }
 
-pub(crate) struct Platform;
-
-impl DialogPlatform for Platform {
-    fn open_file(request: &OpenFileDialogRequest) -> FileDialogOutcome {
+impl From<&OpenFileDialogRequest> for NativeFileDialogOutcome {
+    fn from(request: &OpenFileDialogRequest) -> Self {
         if !Win32DesktopSession::default().interactive {
-            return FileDialogOutcome {
+            return Self(FileDialogOutcome {
                 paths: Vec::new(),
                 cancelled: false,
                 error: Some(DialogError::NoGraphicalSession {
                     details: "Windows desktop session is not interactive".to_string(),
                 }),
-            };
+            });
         }
         if request.pick_directories {
-            return Win32DirectoryDialog::from(request).0;
+            return Self(Win32DirectoryDialog::from(request).0);
         }
 
         let mut file_buf = vec![0u16; 65536];
@@ -247,40 +245,42 @@ impl DialogPlatform for Platform {
         };
         let ok = unsafe { GetOpenFileNameW(&mut ofn) };
         if ok != 0 {
-            return FileDialogOutcome {
+            return Self(FileDialogOutcome {
                 paths: Win32FileSelection::from(file_buf.as_slice()).0,
                 cancelled: false,
                 error: None,
-            };
+            });
         }
         let err = unsafe { CommDlgExtendedError() };
         if err == 0 {
-            FileDialogOutcome {
+            Self(FileDialogOutcome {
                 paths: Vec::new(),
                 cancelled: true,
                 error: None,
-            }
+            })
         } else {
-            FileDialogOutcome {
+            Self(FileDialogOutcome {
                 paths: Vec::new(),
                 cancelled: false,
                 error: Some(DialogError::PlatformFailed {
                     operation: "GetOpenFileNameW".to_string(),
                     message: format!("failed with code 0x{err:04X}"),
                 }),
-            }
+            })
         }
     }
+}
 
-    fn save_file(request: &SaveFileDialogRequest) -> FileDialogOutcome {
+impl From<&SaveFileDialogRequest> for NativeFileDialogOutcome {
+    fn from(request: &SaveFileDialogRequest) -> Self {
         if !Win32DesktopSession::default().interactive {
-            return FileDialogOutcome {
+            return Self(FileDialogOutcome {
                 paths: Vec::new(),
                 cancelled: false,
                 error: Some(DialogError::NoGraphicalSession {
                     details: "Windows desktop session is not interactive".to_string(),
                 }),
-            };
+            });
         }
 
         let mut file_buf = Win32BufferSeed::from((request.default_name.as_deref(), 4096)).0;
@@ -323,40 +323,42 @@ impl DialogPlatform for Platform {
         };
         let ok = unsafe { GetSaveFileNameW(&mut ofn) };
         if ok != 0 {
-            return FileDialogOutcome {
+            return Self(FileDialogOutcome {
                 paths: Win32FileSelection::from(file_buf.as_slice()).0,
                 cancelled: false,
                 error: None,
-            };
+            });
         }
         let err = unsafe { CommDlgExtendedError() };
         if err == 0 {
-            FileDialogOutcome {
+            Self(FileDialogOutcome {
                 paths: Vec::new(),
                 cancelled: true,
                 error: None,
-            }
+            })
         } else {
-            FileDialogOutcome {
+            Self(FileDialogOutcome {
                 paths: Vec::new(),
                 cancelled: false,
                 error: Some(DialogError::PlatformFailed {
                     operation: "GetSaveFileNameW".to_string(),
                     message: format!("failed with code 0x{err:04X}"),
                 }),
-            }
+            })
         }
     }
+}
 
-    fn alert(request: &AlertDialogRequest) -> AlertDialogOutcome {
+impl From<&AlertDialogRequest> for NativeAlertDialogOutcome {
+    fn from(request: &AlertDialogRequest) -> Self {
         if !Win32DesktopSession::default().interactive {
-            return AlertDialogOutcome {
+            return Self(AlertDialogOutcome {
                 button_index: None,
                 cancelled: false,
                 error: Some(DialogError::NoGraphicalSession {
                     details: "Windows desktop session is not interactive".to_string(),
                 }),
-            };
+            });
         }
 
         let plan = Win32AlertPlan::from(request);
@@ -374,6 +376,6 @@ impl DialogPlatform for Platform {
         let body = Win32WideString::from(body_text);
         let response =
             unsafe { MessageBoxW(null_mut(), body.0.as_ptr(), caption.0.as_ptr(), plan.flags) };
-        Win32AlertResult::from((&plan, response)).0
+        Self(Win32AlertResult::from((&plan, response)).0)
     }
 }
