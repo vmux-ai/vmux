@@ -1,7 +1,7 @@
 use bevy_app::{App, Plugin, PostStartup, Startup};
 use bevy_ecs::prelude::*;
+use bevy_ecs::system::Command;
 use bevy_reflect::Reflect;
-use moonshine_save::prelude::*;
 use std::path::Path;
 use std::time::Duration;
 use tracing::{error, warn};
@@ -12,6 +12,7 @@ use vmux_ecs::{
     Bookmark, BookmarkOrder, Collapsed, Failure, Folder, Loading, PageMetadata, Pin, Ready, Uuid,
 };
 use vmux_profile::SessionEnvironment;
+use vmux_store::snapshot::{LoadWorldSnapshot, SaveWorldSnapshot};
 use vmux_store::{
     AutoSave, AutoSavePaused, AutoSavePlugin, AutoSavePolicy, SchemaPlugin, State, StorePath,
     StoreWriteRequest, StoreWriteResult, Types,
@@ -31,8 +32,6 @@ impl Plugin for BookmarkStorePlugin {
             AutoSavePlugin::<BookmarkStore>::default(),
             bootstrap::BookmarkBootstrapPlugin,
         ))
-        .add_observer(save_on::<SaveWorld<BookmarkFilter>>)
-        .add_observer(load_on::<LoadWorld<BookmarkFilter>>)
         .add_observer(seed_defaults)
         .add_observer(write_snapshot)
         .add_systems(
@@ -99,7 +98,7 @@ pub(super) struct BookmarkStore;
 struct BookmarkFile<'a>(&'a Path);
 
 impl BookmarkFile<'_> {
-    fn load(&self) -> std::io::Result<LoadWorld<BookmarkFilter>> {
+    fn load(&self) -> std::io::Result<LoadWorldSnapshot<BookmarkFilter>> {
         let mut source = vmux_path::BoundedFile::read_regular_to_string(self.0, 16 * 1024 * 1024)?;
         for (legacy, current) in [
             (
@@ -123,9 +122,10 @@ impl BookmarkFile<'_> {
             );
             source = normalized;
         }
-        Ok(LoadWorld::<BookmarkFilter>::from_stream(
-            std::io::Cursor::new(source.into_bytes()),
-        ))
+        Ok(LoadWorldSnapshot::<BookmarkFilter>::from((
+            self.0.to_path_buf(),
+            source,
+        )))
     }
 }
 
@@ -333,11 +333,11 @@ fn load_bookmarks_on_startup(
     };
     state.phase = vmux_store::Phase::Materialize;
     commands.entity(*store).insert(Loading);
-    commands.trigger_load(load);
+    commands.queue(ApplyBookmarkLoad(load));
 }
 
 fn seed_defaults(
-    _trigger: On<Loaded>,
+    _trigger: On<BookmarksLoaded>,
     pending: Option<Single<Entity, (With<AutoSave<BookmarkStore>>, With<Loading>)>>,
     mut state: Single<&mut State, With<AutoSave<BookmarkStore>>>,
     offered: Query<(), With<OfferedBookmarkDefaults>>,
@@ -406,6 +406,24 @@ fn recover_failed_load(
 #[derive(Event)]
 pub(super) struct SeedBookmarkDefaults;
 
+#[derive(Event)]
+struct BookmarksLoaded;
+
+struct ApplyBookmarkLoad(LoadWorldSnapshot<BookmarkFilter>);
+
+impl Command for ApplyBookmarkLoad {
+    type Out = ();
+
+    fn apply(self, world: &mut World) {
+        match self.0.apply(world) {
+            Ok(_) => world.trigger(BookmarksLoaded),
+            Err(error) => {
+                error!(%error, "bookmark snapshot load failed");
+            }
+        }
+    }
+}
+
 #[derive(Component, Reflect, Default, Clone, Debug, PartialEq, Eq)]
 #[reflect(Component)]
 #[type_path = "vmux_bookmark"]
@@ -436,25 +454,11 @@ fn write_snapshot(
         ));
         return;
     }
-    let temp = match vmux_path::AtomicFile::stage_path(&request.path, "bookmarks.ron") {
-        Ok(path) => path,
-        Err(error) => {
-            error!(%error, "bookmark write staging failed; retrying with backoff");
-            commands.trigger(StoreWriteResult::<BookmarkStore>::new(
-                request.entity,
-                request.revision,
-                Err(error.to_string()),
-            ));
-            return;
-        }
-    };
-    let mut save = SaveWorld::<BookmarkFilter>::into_file(temp.clone());
-    save.components = types.filter.clone();
+    let save =
+        SaveWorldSnapshot::<BookmarkFilter>::from((request.path.clone(), types.filter.clone()));
     commands.queue(WriteSnapshot {
         store: request.entity,
         revision: request.revision,
-        temp,
-        target: request.path.clone(),
         save,
     });
 }
@@ -462,23 +466,18 @@ fn write_snapshot(
 struct WriteSnapshot {
     store: Entity,
     revision: u64,
-    temp: std::path::PathBuf,
-    target: std::path::PathBuf,
-    save: SaveWorld<BookmarkFilter>,
+    save: SaveWorldSnapshot<BookmarkFilter>,
 }
 
 impl Command for WriteSnapshot {
     type Out = ();
 
     fn apply(self, world: &mut World) {
-        let result = match moonshine_save::save::SaveCommand(self.save).apply(world) {
-            Ok(_) => vmux_path::AtomicFile::commit_temp(&self.temp, &self.target)
-                .map_err(|error| error.to_string()),
-            Err(error) => {
-                vmux_path::AtomicFile::remove_temp(&self.temp);
-                Err(error.to_string())
-            }
-        };
+        let result = self
+            .save
+            .apply(world)
+            .map(|_| ())
+            .map_err(|error| error.to_string());
         if let Err(error) = &result {
             error!(%error, "bookmark write failed; retrying with backoff");
         }

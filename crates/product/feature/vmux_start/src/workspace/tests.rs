@@ -3,6 +3,8 @@ use super::*;
 use std::path::Path;
 use std::time::Duration;
 use vmux_ecs::{OperationBundle, OperationTarget, OperationTargetRevision, UiEvent};
+use vmux_store::Save;
+use vmux_store::snapshot::SaveEntity;
 use vmux_test::{TestCorePlugins, TestDriver, TestTempDir};
 use vmux_worktree::{PreparedCheckout, SelectBranchCheckout};
 
@@ -412,13 +414,8 @@ fn composer_directories_never_make_transient_pages_persistent() {
                 .get::<CommandBarWorkDirectory>(page)
                 .is_some()
         );
-        assert!(
-            !composers
-                .app
-                .world()
-                .entity(page)
-                .contains::<moonshine_save::prelude::Save>()
-        );
+        assert!(!composers.app.world().entity(page).contains::<Save>());
+        assert!(!composers.app.world().entity(page).contains::<SaveEntity>());
         assert!(composers.app.world().get::<Cwd>(page).is_none());
     }
 }
@@ -447,13 +444,8 @@ fn prewarmed_pages_bind_only_after_they_are_attached_to_a_tab() {
             .get::<CommandBarWorkDirectory>(page)
             .is_none()
     );
-    assert!(
-        !composers
-            .app
-            .world()
-            .entity(page)
-            .contains::<moonshine_save::prelude::Save>()
-    );
+    assert!(!composers.app.world().entity(page).contains::<Save>());
+    assert!(!composers.app.world().entity(page).contains::<SaveEntity>());
     composers
         .app
         .world_mut()
@@ -461,13 +453,8 @@ fn prewarmed_pages_bind_only_after_they_are_attached_to_a_tab() {
         .insert(ChildOf(composers.tab));
     composers.app.update();
     assert_eq!(composers.cwd(page), composers.original.path());
-    assert!(
-        !composers
-            .app
-            .world()
-            .entity(page)
-            .contains::<moonshine_save::prelude::Save>()
-    );
+    assert!(!composers.app.world().entity(page).contains::<Save>());
+    assert!(!composers.app.world().entity(page).contains::<SaveEntity>());
 }
 
 #[test]

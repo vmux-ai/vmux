@@ -22,6 +22,11 @@ pub use ron_document::{
     RonDocumentSet, RonDocumentStatus,
 };
 pub use schema::{Schema, SchemaPlugin, StoreDomain, Types};
+pub use snapshot::{
+    LoadSnapshotRequest, LoadWorldSnapshot, SaveEntity, SaveSnapshotRequest, SaveWorldSnapshot,
+    SnapshotError, SnapshotFailed, SnapshotLoaded, SnapshotPlugin, SnapshotSaved, SnapshotSet,
+    UnloadEntity,
+};
 pub use state::{Phase, State};
 pub use store::StorePlugin;
 pub use ticket::{StoreScope, StoreTicket, StoreTicketClock};
@@ -37,6 +42,7 @@ pub mod raw;
 mod register;
 mod ron_document;
 mod schema;
+pub mod snapshot;
 mod state;
 mod storage;
 mod store;

@@ -4156,6 +4156,7 @@ name = "vmux_store"
 version = "0.0.35"
 dependencies = [
  "bevy_app",
+ "bevy_asset",
  "bevy_ecs",
  "bevy_reflect",
  "bevy_world_serialization",

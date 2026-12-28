@@ -1,9 +1,10 @@
 use bevy_ecs::prelude::*;
 use bevy_ecs::relationship::Relationship;
-use moonshine_save::prelude::Save;
 use vmux_api::{BuiltinIcon, PageIcon};
 use vmux_ecs::page::{PageManifest, PagePlacement};
 use vmux_ecs::{Bookmark, BookmarkOrder, Collapsed, Folder, PageMetadata, Pin, Uuid};
+use vmux_store::Save;
+use vmux_store::snapshot::SaveEntity;
 
 use super::super::{
     AddRequest, CreateFolderRequest, MoveFolderRequest, MovePinRequest, MoveRequest, PinRequest,
@@ -89,6 +90,7 @@ fn bookmark_entities_are_not_space_save_entities() {
     });
     fixture.send(CreateFolderRequest::root("PRs"));
     assert_eq!(fixture.count::<With<Save>>(), 0);
+    assert_eq!(fixture.count::<With<SaveEntity>>(), 0);
 }
 
 #[test]

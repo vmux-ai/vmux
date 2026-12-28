@@ -8,15 +8,15 @@ use bevy_app::{App, Update};
 use bevy_ecs::message::{Message, Messages};
 use bevy_ecs::prelude::*;
 use bevy_ecs::reflect::AppTypeRegistry;
+use bevy_ecs::system::Command;
 use bevy_reflect::Reflect;
 use bevy_world_serialization::DynamicWorldBuilder;
-use moonshine_save::prelude::{SaveWorld, TriggerSave, save_on};
 use serde::{Deserialize, Serialize};
 use tempfile::tempdir;
 use vmux_store::{
     DocumentFlushRequest, DocumentFormat, DocumentLoaded, DocumentPlugin, DocumentSaved,
     DocumentStoreConfig, DocumentStoreSet, RestoreValidator, RestoreValidatorOps, Save,
-    SchemaPlugin, Types,
+    SaveWorldSnapshot, SchemaPlugin, Types,
 };
 use vmux_time::Clock;
 
@@ -209,7 +209,6 @@ fn setup_bookmark_app(path: PathBuf) -> App {
             ..Default::default()
         }),
     ))
-    .add_observer(save_on::<SaveWorld<BookmarkWorldFilter>>)
     .add_systems(
         Update,
         hydrate_bookmark_entities.after(DocumentStoreSet::Collect),
@@ -331,10 +330,11 @@ fn frozen_v1_bookmark_snapshot_ron_forward_loads_hydrates_schema_and_round_trips
     );
     drop(registry);
 
-    let mut save = SaveWorld::<BookmarkWorldFilter>::into_file(world_path.clone());
-    save.components = filter;
-    app.world_mut().commands().trigger_save(save);
-    app.update();
+    let saved_entities =
+        SaveWorldSnapshot::<BookmarkWorldFilter>::from((world_path.clone(), filter))
+            .apply(app.world_mut())
+            .expect("export bookmark world ron");
+    assert_eq!(saved_entities, 4);
     let world_ron = fs::read_to_string(&world_path).expect("read exported world ron");
     assert!(world_ron.contains("golden_bookmark::BookmarkFolder"));
     assert!(world_ron.contains("golden_bookmark::BookmarkPin"));

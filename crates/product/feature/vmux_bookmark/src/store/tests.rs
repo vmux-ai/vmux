@@ -2,6 +2,7 @@ use super::*;
 use bevy_app::{PostUpdate, Update};
 use vmux_api::PageIcon;
 use vmux_api::bookmark::BookmarkFolderSettings;
+use vmux_store::snapshot::SaveEntity;
 use vmux_test::{TestCorePlugins, TestDriver, TestTempDir};
 
 fn store_app() -> App {
@@ -30,11 +31,10 @@ fn unsupported_icons_do_not_prevent_saved_bookmarks_from_loading() {
     }) })"#;
     let path = directory.write_file("bookmarks.ron", body).unwrap();
     let mut app = store_app();
-    app.add_plugins(SchemaPlugin::<BookmarkStore>::default())
-        .add_observer(load_on::<LoadWorld<BookmarkFilter>>);
+    app.add_plugins(SchemaPlugin::<BookmarkStore>::default());
     app.world_mut().spawn(OfferedBookmarkDefaults::default());
     let load = BookmarkFile(&path).load().unwrap();
-    app.world_mut().commands().trigger_load(load);
+    app.world_mut().commands().queue(ApplyBookmarkLoad(load));
     TestDriver(&mut app).update_n(2);
     let mut pins = app
         .world_mut()
@@ -102,9 +102,7 @@ fn save_then_load_round_trips_bookmarks_and_excludes_save_entities() {
     let path = dir.join("bookmarks.ron");
 
     let mut save_app = store_app();
-    save_app
-        .add_plugins(SchemaPlugin::<BookmarkStore>::default())
-        .add_observer(save_on::<SaveWorld<BookmarkFilter>>);
+    save_app.add_plugins(SchemaPlugin::<BookmarkStore>::default());
     save_app.world_mut().spawn(OfferedBookmarkDefaults {
         urls: vec!["vmux://start/".into()],
         ..Default::default()
@@ -128,14 +126,18 @@ fn save_then_load_round_trips_bookmarks_and_excludes_save_entities() {
     ));
     save_app
         .world_mut()
-        .spawn((Save, Name::new("excluded-save-entity")));
+        .spawn((SaveEntity, Name::new("excluded-save-entity")));
     let p = path.clone();
     save_app.add_systems(
         Update,
         move |mut c: Commands, types: Query<&Types<BookmarkStore>>| {
-            let mut s = SaveWorld::<BookmarkFilter>::into_file(p.clone());
-            s.components = types.single().unwrap().filter.clone();
-            c.trigger_save(s);
+            let filter = types.single().unwrap().filter.clone();
+            let target = p.clone();
+            c.queue(move |world: &mut World| {
+                SaveWorldSnapshot::<BookmarkFilter>::from((target, filter))
+                    .apply(world)
+                    .unwrap();
+            });
         },
     );
     TestDriver(&mut save_app).update_n(2);
@@ -146,16 +148,16 @@ fn save_then_load_round_trips_bookmarks_and_excludes_save_entities() {
     assert!(ron.contains("PRs"), "folder name persisted");
 
     let mut load_app = store_app();
-    load_app
-        .add_plugins(SchemaPlugin::<BookmarkStore>::default())
-        .add_observer(load_on::<LoadWorld<BookmarkFilter>>);
+    load_app.add_plugins(SchemaPlugin::<BookmarkStore>::default());
     load_app.world_mut().spawn(BookmarkDefaults::default());
     load_app
         .world_mut()
         .spawn(OfferedBookmarkDefaults::default());
     let p2 = path.clone();
     load_app.add_systems(Update, move |mut c: Commands| {
-        c.trigger_load(LoadWorld::<BookmarkFilter>::from_file(p2.clone()));
+        c.queue(ApplyBookmarkLoad(
+            LoadWorldSnapshot::<BookmarkFilter>::from(p2.clone()),
+        ));
     });
     TestDriver(&mut load_app).update_n(2);
 
@@ -219,12 +221,11 @@ fn an_unavailable_icon_does_not_hide_other_bookmarks_or_rewrite_the_source() {
     )"#;
     let path = directory.write_file("bookmarks.ron", body).unwrap();
     let mut app = store_app();
-    app.add_plugins(SchemaPlugin::<BookmarkStore>::default())
-        .add_observer(load_on::<LoadWorld<BookmarkFilter>>);
+    app.add_plugins(SchemaPlugin::<BookmarkStore>::default());
     app.world_mut().spawn(BookmarkDefaults::default());
     app.world_mut().spawn(OfferedBookmarkDefaults::default());
     let load = BookmarkFile(&path).load().unwrap();
-    app.world_mut().commands().trigger_load(load);
+    app.world_mut().commands().queue(ApplyBookmarkLoad(load));
     app.update();
     let mut bookmarks = app
         .world_mut()
@@ -448,9 +449,7 @@ fn existing_bookmark_store_receives_missing_defaults() {
     let dir = TestTempDir::new("vmux-bm-defaults").expect("tempdir");
     let path = dir.join("bookmarks.ron");
     let mut save_app = store_app();
-    save_app
-        .add_plugins(SchemaPlugin::<BookmarkStore>::default())
-        .add_observer(save_on::<SaveWorld<BookmarkFilter>>);
+    save_app.add_plugins(SchemaPlugin::<BookmarkStore>::default());
     save_app.world_mut().spawn((
         Pin,
         Uuid("existing".into()),
@@ -467,10 +466,11 @@ fn existing_bookmark_store_receives_missing_defaults() {
         Update,
         move |mut commands: Commands, types: Query<&Types<BookmarkStore>>| {
             let filter = types.single().unwrap().filter.clone();
-            let mut save = SaveWorld::<BookmarkFilter>::into_file(save_path.clone());
-            save.components = filter.clone();
-            save.resources = filter;
-            commands.trigger_save(save);
+            let mut save = SaveWorldSnapshot::<BookmarkFilter>::from((save_path.clone(), filter));
+            save.resources = save.components.clone();
+            commands.queue(move |world: &mut World| {
+                save.apply(world).unwrap();
+            });
         },
     );
     TestDriver(&mut save_app).update_n(2);
@@ -498,16 +498,14 @@ fn existing_bookmark_store_receives_missing_defaults() {
             SchemaPlugin::<BookmarkStore>::default(),
             bootstrap::BookmarkBootstrapPlugin,
         ))
-        .add_observer(load_on::<LoadWorld<BookmarkFilter>>)
         .add_observer(seed_defaults);
     load_app.world_mut().spawn(defaults);
     load_app
         .world_mut()
         .spawn(OfferedBookmarkDefaults::default());
-    load_app
-        .world_mut()
-        .commands()
-        .trigger_load(LoadWorld::<BookmarkFilter>::from_file(path));
+    load_app.world_mut().commands().queue(ApplyBookmarkLoad(
+        LoadWorldSnapshot::<BookmarkFilter>::from(path),
+    ));
     TestDriver(&mut load_app).update_n(2);
 
     assert!(load_app.world().get::<Ready>(store).is_some());
@@ -601,7 +599,6 @@ fn failed_bookmark_deserialization_recovers_store_to_ready_on_post_startup() {
         SchemaPlugin::<BookmarkStore>::default(),
         AutoSavePlugin::<BookmarkStore>::default(),
     ))
-    .add_observer(load_on::<LoadWorld<BookmarkFilter>>)
     .add_observer(seed_defaults)
     .add_systems(PostStartup, recover_failed_load);
     app.world_mut().spawn(BookmarkDefaults::default());
@@ -618,7 +615,7 @@ fn failed_bookmark_deserialization_recovers_store_to_ready_on_post_startup() {
         .id();
     app.world_mut().get_mut::<State>(store).unwrap().phase = vmux_store::Phase::Materialize;
     let load = BookmarkFile(&path).load().unwrap();
-    app.world_mut().commands().trigger_load(load);
+    app.world_mut().commands().queue(ApplyBookmarkLoad(load));
     app.update();
 
     let state = app.world().get::<State>(store).unwrap();
@@ -714,10 +711,9 @@ fn legacy_resource_offered_defaults_migrates_to_component_entity_on_load() {
     )"#;
     let path = directory.write_file("bookmarks.ron", body).unwrap();
     let mut app = store_app();
-    app.add_plugins(SchemaPlugin::<BookmarkStore>::default())
-        .add_observer(load_on::<LoadWorld<BookmarkFilter>>);
+    app.add_plugins(SchemaPlugin::<BookmarkStore>::default());
     let load = BookmarkFile(&path).load().unwrap();
-    app.world_mut().commands().trigger_load(load);
+    app.world_mut().commands().queue(ApplyBookmarkLoad(load));
     TestDriver(&mut app).update_n(2);
     let offered = app
         .world_mut()

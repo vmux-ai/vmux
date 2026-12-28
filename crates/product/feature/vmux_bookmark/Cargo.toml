@@ -37,7 +37,6 @@ bevy_ecs = { workspace = true }
 bevy_reflect = { workspace = true }
 bevy_window = { workspace = true, optional = true }
 bevy_winit = { workspace = true, optional = true }
-moonshine-save = { workspace = true }
 raw-window-handle = { workspace = true, optional = true }
 rkyv = { workspace = true, optional = true }
 serde = { workspace = true, optional = true }
