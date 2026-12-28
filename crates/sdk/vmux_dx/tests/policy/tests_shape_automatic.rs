@@ -5,10 +5,7 @@ use std::collections::BTreeSet;
 fn real_plugin_build_only_exempts_framework_installation_statements() {
     let installations = "app.init_resource::<State>();\n".repeat(101);
     let business = "let value = 1;\n".repeat(101);
-    let shape = ShapePolicy {
-        revision: FROZEN_SHAPE_REVISION.into(),
-        ..Default::default()
-    };
+    let shape = ShapePolicy::default();
     for (body, rejected) in [(installations, false), (business, true)] {
         let inventory = Inventory::fixture(&format!(
             "use bevy_app::Plugin; struct Root; struct State; impl Plugin for Root {{ fn build(&self, app: &mut bevy_app::App) {{\n{body}}} }}"
@@ -29,12 +26,8 @@ fn inline_system_closures_cannot_hide_inside_large_plugin_installation_bodies() 
     let inventory = Inventory::fixture(&format!(
         "use bevy_app::Plugin; struct Root; impl Plugin for Root {{ fn build(&self, app: &mut bevy_app::App) {{ app.add_systems(Update, || {{\n{statements}}}); }} }}"
     ));
-    let shape = ShapePolicy {
-        revision: FROZEN_SHAPE_REVISION.into(),
-        ..Default::default()
-    };
     assert!(
-        shape
+        ShapePolicy::default()
             .audit(&inventory, &Policy::default())
             .iter()
             .any(|error| error.contains("::build: body"))
@@ -54,7 +47,6 @@ fn mechanical_body_exceptions_are_exact_not_global_or_stale_waivers() {
         ..Default::default()
     };
     let mut shape = ShapePolicy {
-        revision: FROZEN_SHAPE_REVISION.into(),
         bodies: vec![BodyException {
             key: key.clone(),
             fingerprint: inventory.entries[&key].bodies[0].fingerprint.clone(),
@@ -119,35 +111,6 @@ fn ui_encoder_purposes_require_the_real_framework_attribute_and_exact_boundary()
             !fake
         );
     }
-}
-
-#[test]
-fn retired_shape_debt_cannot_return_even_if_the_old_declaration_still_exists() {
-    let inventory = Inventory::fixture("enum A { One, Two } enum B { One, Two }");
-    let a = inventory.key("enum:A");
-    let b = inventory.key("enum:B");
-    let make = |key: &str| ShapeDebt {
-        key: key.into(),
-        fingerprint: inventory.entries[key].fingerprint.clone(),
-        issue: "VMX-253".into(),
-        finding: "AU-13".into(),
-    };
-    let main = ShapePolicy {
-        revision: FROZEN_SHAPE_REVISION.into(),
-        debt: vec![make(&a)],
-        ..Default::default()
-    };
-    let mut branch = ShapePolicy {
-        revision: FROZEN_SHAPE_REVISION.into(),
-        debt: vec![make(&a)],
-        ..Default::default()
-    };
-    assert!(branch.monotonic_from(&main));
-    branch.debt.push(make(&b));
-    assert!(!branch.monotonic_from(&main));
-    branch.debt.pop();
-    branch.debt[0].fingerprint = "changed".into();
-    assert!(!branch.monotonic_from(&main));
 }
 
 #[test]

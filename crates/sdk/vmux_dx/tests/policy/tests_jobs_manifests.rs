@@ -594,36 +594,6 @@ fn fixture_mutex_boundaries_cannot_approve_product_state_or_shadowed_standard_ty
 }
 
 #[test]
-fn querying_frozen_components_does_not_approve_new_component_models() {
-    for copied in [false, true] {
-        let extra = if copied {
-            "#[derive(Component)] struct Copy { model: Model } fn copy(state: Query<&Copy>) {}"
-        } else {
-            ""
-        };
-        let systems = if copied { "(read, copy)" } else { "read" };
-        let inventory = Inventory::fixture(&format!(
-            "struct Model {{ value: String }} #[derive(Component)] struct LegacyState {{ model: Model }} fn read(state: Query<&LegacyState>) {{}} {extra} struct Root; impl Plugin for Root {{ fn build(&self, app: &mut App) {{ app.add_systems(Update, {systems}); }} }}"
-        ));
-        let mut policy = Policy::default();
-        for key in ["struct:Model", "struct:LegacyState"] {
-            let key = inventory.key(key);
-            policy.legacy.push(Legacy {
-                fingerprint: inventory.entries[&key].fingerprint.clone(),
-                key,
-                issue: "VMX-253".into(),
-            });
-        }
-        let read = &inventory.entries[&inventory.key("fn:read")];
-        assert!(inventory.canonical(read, &policy, &mut BTreeSet::new()));
-        if copied {
-            let copy = &inventory.entries[&inventory.key("struct:Copy")];
-            assert!(!inventory.canonical(copy, &policy, &mut BTreeSet::new()));
-        }
-    }
-}
-
-#[test]
 fn manifest_metadata_boundaries_require_the_real_interface_and_a_stateless_marker() {
     for (fields, interface, allowed) in [
         ("", "vmux_feature::manifest::FeatureManifestSource", true),

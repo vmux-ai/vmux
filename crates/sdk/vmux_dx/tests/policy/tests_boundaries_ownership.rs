@@ -120,35 +120,6 @@ fn service_message_attributes_prove_only_registered_messages_with_owned_fields()
 }
 
 #[test]
-fn query_aliases_borrow_exact_frozen_components_without_approving_plain_models() {
-    for (target, expected) in [("LegacyState", true), ("Model", false), ("Copy", false)] {
-        let inventory = Inventory::fixture(&format!(
-            "use bevy_ecs::prelude::*; struct Model {{ value: String }} #[derive(Component)] struct LegacyState {{ model: Model }} #[derive(Component)] struct Copy {{ model: Model }} type Borrowed<'w,'s> = Query<'w,'s,&'static {target}>; fn read(state: Borrowed) {{}} struct Root; impl Plugin for Root {{ fn build(&self, app: &mut App) {{ app.add_systems(Update, read); }} }}"
-        ));
-        let mut policy = Policy {
-            revision: FROZEN_REVISION.into(),
-            ..Policy::default()
-        };
-        for name in ["struct:Model", "struct:LegacyState"] {
-            let key = inventory.key(name);
-            policy.legacy.push(Legacy {
-                fingerprint: inventory.entries[&key].fingerprint.clone(),
-                key,
-                issue: "VMX-253".into(),
-            });
-        }
-        let read = &inventory.entries[&inventory.key("fn:read")];
-        assert_eq!(
-            inventory.canonical(read, &policy, &mut BTreeSet::new()),
-            expected,
-            "{target}"
-        );
-        policy.legacy[1].fingerprint = "0000000000000000".into();
-        assert!(!inventory.canonical(read, &policy, &mut BTreeSet::new()));
-    }
-}
-
-#[test]
 fn timezone_values_do_not_masquerade_as_local_system_state() {
     let inventory = Inventory::fixture(
         "#[derive(Component)] struct State; impl State { fn timestamp(&self) { let timezone = &external_tz::Local; } } fn read(state: Query<&State>) {} struct Root; impl Plugin for Root { fn build(&self, app: &mut App) { app.add_systems(Update, read); } }",
@@ -606,30 +577,6 @@ fn owned_values_require_an_actual_canonical_field_or_operation_reference() {
     assert!(policy.audit(&inventory).is_empty());
     policy.values[0].owner = inventory.key("struct:Root");
     assert!(!policy.audit(&inventory).is_empty());
-}
-
-#[test]
-fn deleted_or_modified_legacy_entries_cannot_silently_remain() {
-    let inventory = Inventory::fixture("struct Record { id: String }");
-    let mut policy = Policy::default();
-    policy.legacy.push(Legacy {
-        key: inventory.key("struct:Record"),
-        fingerprint: inventory
-            .entries
-            .values()
-            .next()
-            .unwrap()
-            .fingerprint
-            .clone(),
-        issue: "VMX-253".into(),
-    });
-    assert!(policy.audit(&inventory).is_empty());
-    assert!(
-        !policy
-            .audit(&Inventory::fixture("struct Record { id: u64 }"))
-            .is_empty()
-    );
-    assert!(!policy.audit(&Inventory::fixture("")).is_empty());
 }
 
 #[test]

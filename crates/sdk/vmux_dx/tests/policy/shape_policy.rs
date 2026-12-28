@@ -1,37 +1,14 @@
 use super::*;
 use quote::ToTokens;
-use std::collections::{BTreeMap, BTreeSet};
-use std::path::Path;
-use std::process::Command;
+use std::collections::BTreeSet;
 use syn::Item;
 use syn::parse::Parser;
 use syn::visit::{self, Visit};
 
 impl ShapePolicy {
     pub(super) fn audit(&self, inventory: &Inventory, policy: &Policy) -> Vec<String> {
-        if self.revision.is_empty() {
-            return Vec::new();
-        }
         let mut errors = Vec::new();
         let mut covered = BTreeSet::new();
-        for debt in &self.debt {
-            let kind_matches = match debt.finding.as_str() {
-                "AU-13" => inventory
-                    .entries
-                    .get(&debt.key)
-                    .is_some_and(|entry| entry.enum_shape.is_some()),
-                "AU-14" => inventory.body_owner(&debt.key).is_some(),
-                _ => false,
-            };
-            if !kind_matches
-                || !covered.insert(debt.key.clone())
-                || debt.issue != "VMX-253"
-                || !matches!(debt.finding.as_str(), "AU-13" | "AU-14")
-                || !inventory.shape_matches(&debt.key, &debt.fingerprint)
-            {
-                errors.push(format!("remove stale/invalid shape debt {}", debt.key));
-            }
-        }
         for purpose in &self.enums {
             let valid = inventory.entries.get(&purpose.key).is_some_and(|entry| {
                 entry.fingerprint == purpose.fingerprint && purpose.valid(entry, inventory, policy)
@@ -122,68 +99,6 @@ impl ShapePolicy {
             }
         }
         errors
-    }
-
-    pub(super) fn monotonic_from(&self, main: &Self) -> bool {
-        if main.revision.is_empty() {
-            return true;
-        }
-        let allowed: BTreeMap<_, _> = main
-            .debt
-            .iter()
-            .map(|debt| (&debt.key, &debt.fingerprint))
-            .collect();
-        self.debt.iter().all(|debt| {
-            allowed
-                .get(&debt.key)
-                .is_some_and(|fingerprint| *fingerprint == &debt.fingerprint)
-        })
-    }
-
-    pub(super) fn prove(&self, root: &Path) {
-        if self.revision.is_empty() && self.debt.is_empty() {
-            assert!(
-                Policy::fetched(root).shape.debt.is_empty(),
-                "cannot remove root policy while shape debt remains on origin/main"
-            );
-            return;
-        }
-        assert_eq!(
-            self.revision, FROZEN_SHAPE_REVISION,
-            "shape debt revision is immutable"
-        );
-        let main = Policy::fetched(root);
-        assert!(
-            self.monotonic_from(&main.shape),
-            "retired shape debt cannot be restored or refreshed"
-        );
-        let mut paths = BTreeSet::new();
-        for debt in &self.debt {
-            paths.insert(debt.key.split('|').next().unwrap());
-        }
-        let mut historical = Inventory::default();
-        for path in paths {
-            let output = Command::new("git")
-                .args(["show", &format!("{}:{path}", self.revision)])
-                .current_dir(root)
-                .output()
-                .expect("frozen shape source must be available");
-            assert!(
-                output.status.success(),
-                "missing frozen shape source {path}"
-            );
-            historical.source(
-                path,
-                &String::from_utf8(output.stdout).expect("UTF-8 shape source"),
-            );
-        }
-        for debt in &self.debt {
-            assert!(
-                historical.shape_matches(&debt.key, &debt.fingerprint),
-                "shape debt cannot grow or be refreshed: {}",
-                debt.key
-            );
-        }
     }
 }
 

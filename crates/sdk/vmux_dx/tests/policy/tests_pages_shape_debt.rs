@@ -1,6 +1,5 @@
 use super::*;
 use std::collections::BTreeSet;
-use std::process::Command;
 
 #[test]
 fn typed_page_boundaries_require_real_macros_renderers_and_complete_inputs() {
@@ -397,11 +396,7 @@ fn domain_signal_enums_require_explicit_external_interface_purposes() {
     let inventory = Inventory::fixture(
         "#[derive(Message)] enum Commands { Build(String), Run(String) } struct Root; impl Plugin for Root { fn build(&self, app: &mut App) { app.add_message::<Commands>(); } }",
     );
-    let shape = ShapePolicy {
-        revision: FROZEN_SHAPE_REVISION.into(),
-        ..Default::default()
-    };
-    let errors = shape.audit(&inventory, &Policy::default());
+    let errors = ShapePolicy::default().audit(&inventory, &Policy::default());
     assert!(errors.iter().any(|error| error.contains("enum:Commands")));
 }
 
@@ -587,12 +582,8 @@ fn body_budget_counts_code_tokens_and_excludes_comments_and_test_only_blocks() {
 fn body_budget_preserves_production_tokens_on_test_only_shared_lines() {
     let statements = "let production = 1; #[cfg(test)] { let testing = 2; }\n".repeat(101);
     let inventory = Inventory::fixture(&format!("fn read() {{\n{statements}}}"));
-    let shape = ShapePolicy {
-        revision: FROZEN_SHAPE_REVISION.into(),
-        ..Default::default()
-    };
     assert!(
-        shape
+        ShapePolicy::default()
             .audit(&inventory, &Policy::default())
             .iter()
             .any(|error| error.contains("fn:read: body"))
@@ -605,11 +596,7 @@ fn trait_default_bodies_share_the_budget_without_counting_test_only_defaults() {
     let inventory = Inventory::fixture(&format!(
         "trait Behavior {{ fn required(); fn dispatch(&self) {{\n{statements}}} #[cfg(test)] fn fixture(&self) {{\n{statements}}} }} struct Owner; impl Behavior for Owner {{ fn dispatch(&self) {{\n{statements}}} }}"
     ));
-    let shape = ShapePolicy {
-        revision: FROZEN_SHAPE_REVISION.into(),
-        ..Default::default()
-    };
-    let errors = shape.audit(&inventory, &Policy::default());
+    let errors = ShapePolicy::default().audit(&inventory, &Policy::default());
     assert!(
         errors
             .iter()
@@ -629,21 +616,30 @@ fn a_trait_body_waiver_cannot_cover_another_platforms_same_named_default() {
     let inventory = Inventory::fixture(&format!(
         "trait Behavior {{ #[cfg(unix)] fn dispatch(&self) {{\n{statements}}} #[cfg(windows)] fn dispatch(&self) {{\n{statements}}} }}"
     ));
-    let entry = &inventory.entries[&inventory.key("trait:Behavior")];
+    let key = inventory.key("trait:Behavior");
+    let entry = &inventory.entries[&key];
     let first = &entry.bodies[0];
+    let policy = Policy {
+        boundaries: vec![Boundary::fixture(&inventory, "trait:Behavior")],
+        ..Default::default()
+    };
     let shape = ShapePolicy {
-        revision: FROZEN_SHAPE_REVISION.into(),
-        debt: vec![ShapeDebt {
+        bodies: vec![BodyException {
             key: first.key.clone(),
             fingerprint: first.fingerprint.clone(),
-            issue: "VMX-253".into(),
-            finding: "AU-14".into(),
+            boundary: key,
+            reason: "one platform default implementation".into(),
         }],
         ..Default::default()
     };
+    let errors = shape.audit(&inventory, &policy);
     assert!(
-        shape
-            .audit(&inventory, &Policy::default())
+        !errors
+            .iter()
+            .any(|error| error.contains("trait:Behavior::dispatch: body"))
+    );
+    assert!(
+        errors
             .iter()
             .any(|error| error.contains("trait:Behavior::dispatch#2: body"))
     );
@@ -655,12 +651,8 @@ fn installation_arguments_cannot_hide_oversized_computation() {
     let inventory = Inventory::fixture(&format!(
         "use bevy_app::Plugin; struct Root; struct State; impl Plugin for Root {{ fn build(&self,app:&mut bevy_app::App) {{ app.insert_resource({{\n{statements}State }}); }} }}"
     ));
-    let shape = ShapePolicy {
-        revision: FROZEN_SHAPE_REVISION.into(),
-        ..Default::default()
-    };
     assert!(
-        shape
+        ShapePolicy::default()
             .audit(&inventory, &Policy::default())
             .iter()
             .any(|error| error.contains("::build: body"))
@@ -673,11 +665,7 @@ fn body_budget_rejects_oversized_registered_systems_and_associated_dispatchers()
     let inventory = Inventory::fixture(&format!(
         "fn read(state: Query<&State>) {{\n{statements}}}\n#[derive(Component)] struct State; struct Root; impl Plugin for Root {{ fn build(&self, app: &mut App) {{ app.add_systems(Update, read); }} }} impl State {{ fn dispatch(&self) {{\n{statements}}} }}"
     ));
-    let shape = ShapePolicy {
-        revision: FROZEN_SHAPE_REVISION.into(),
-        ..Default::default()
-    };
-    let errors = shape.audit(&inventory, &Policy::default());
+    let errors = ShapePolicy::default().audit(&inventory, &Policy::default());
     assert!(errors.iter().any(|error| error.contains("fn:read: body")));
     assert!(
         errors
@@ -692,96 +680,7 @@ fn plugin_and_renderer_names_do_not_bypass_body_budgets_without_framework_bindin
     let inventory = Inventory::fixture(&format!(
         "trait Plugin {{}} struct Root; impl Plugin for Root {{ fn build(&self) {{\n{statements}}} }} #[component] fn Screen() {{\n{statements}}}"
     ));
-    let shape = ShapePolicy {
-        revision: FROZEN_SHAPE_REVISION.into(),
-        ..Default::default()
-    };
-    let errors = shape.audit(&inventory, &Policy::default());
+    let errors = ShapePolicy::default().audit(&inventory, &Policy::default());
     assert!(errors.iter().any(|error| error.contains("::build: body")));
     assert!(errors.iter().any(|error| error.contains("fn:Screen: body")));
-}
-
-#[test]
-fn shape_debt_is_exact_and_cannot_cover_changed_or_deleted_items() {
-    let source = "enum Commands { Build, Run }";
-    let inventory = Inventory::fixture(source);
-    let key = inventory.key("enum:Commands");
-    let shape = ShapePolicy {
-        revision: FROZEN_SHAPE_REVISION.into(),
-        debt: vec![ShapeDebt {
-            key: key.clone(),
-            fingerprint: inventory.entries[&key].fingerprint.clone(),
-            issue: "VMX-253".into(),
-            finding: "AU-13".into(),
-        }],
-        ..Default::default()
-    };
-    assert!(shape.audit(&inventory, &Policy::default()).is_empty());
-    assert!(
-        shape
-            .audit(
-                &Inventory::fixture("enum Commands { Build, Run, Stop }"),
-                &Policy::default()
-            )
-            .iter()
-            .any(|error| error.contains("stale/invalid shape debt"))
-    );
-    assert!(
-        shape
-            .audit(&Inventory::fixture(""), &Policy::default())
-            .iter()
-            .any(|error| error.contains("stale/invalid shape debt"))
-    );
-}
-
-#[test]
-fn shape_debt_fingerprints_are_proven_against_the_fixed_git_snapshot() {
-    let root = Workspace::current();
-    let fetched = Policy::fetched(&root.0);
-    let mut shape = if let Some(debt) = fetched.shape.debt.first() {
-        let path = debt.key.split('|').next().unwrap();
-        let output = Command::new("git")
-            .args(["show", &format!("{FROZEN_SHAPE_REVISION}:{path}")])
-            .current_dir(&root.0)
-            .output()
-            .unwrap();
-        assert!(
-            output.status.success(),
-            "required frozen Git fixture is missing"
-        );
-        let source = String::from_utf8(output.stdout).unwrap();
-        let mut historical = Inventory::default();
-        historical.source(path, &source);
-        assert!(historical.shape_matches(&debt.key, &debt.fingerprint));
-        ShapePolicy {
-            revision: FROZEN_SHAPE_REVISION.into(),
-            debt: vec![ShapeDebt {
-                key: debt.key.clone(),
-                fingerprint: debt.fingerprint.clone(),
-                issue: debt.issue.clone(),
-                finding: debt.finding.clone(),
-            }],
-            ..Default::default()
-        }
-    } else {
-        ShapePolicy {
-            revision: FROZEN_SHAPE_REVISION.into(),
-            ..Default::default()
-        }
-    };
-    shape.prove(&root.0);
-    if !shape.debt.is_empty() {
-        shape.debt[0].fingerprint = "0000000000000000".into();
-        assert!(std::panic::catch_unwind(|| shape.prove(&root.0)).is_err());
-    }
-    let mut inventory = Inventory::default();
-    inventory.source("new.rs", "enum NewCommand { Build, Run }");
-    let key = inventory.key("enum:NewCommand");
-    shape.debt = vec![ShapeDebt {
-        key: key.clone(),
-        fingerprint: inventory.entries[&key].fingerprint.clone(),
-        issue: "VMX-253".into(),
-        finding: "AU-13".into(),
-    }];
-    assert!(std::panic::catch_unwind(|| shape.prove(&root.0)).is_err());
 }

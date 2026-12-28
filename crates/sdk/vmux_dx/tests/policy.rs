@@ -96,8 +96,6 @@ mod tests_waves_tail;
 #[path = "policy/usage.rs"]
 mod usage;
 
-const FROZEN_REVISION: &str = "a59db6addc6195f4673b5aacd2d604a96b50272c";
-
 const UPSTREAM_SETS: &[(&str, &str)] = &[
     ("bevy_cef", "cf3bf141760a42d3"),
     ("bevy_cef_core", "d551cf781692e304"),
@@ -116,8 +114,6 @@ struct Repository(tempfile::TempDir);
 #[derive(Default, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 struct Policy {
-    revision: String,
-    legacy: Vec<Legacy>,
     boundaries: Vec<Boundary>,
     values: Vec<ValueOwner>,
     upstream: Vec<Upstream>,
@@ -125,24 +121,11 @@ struct Policy {
     shape: ShapePolicy,
 }
 
-const FROZEN_SHAPE_REVISION: &str = "963f3f40e33c78f61bc55ead5e9a6a9f01b65081";
-
 #[derive(Default, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 struct ShapePolicy {
-    revision: String,
-    debt: Vec<ShapeDebt>,
     enums: Vec<EnumPurpose>,
     bodies: Vec<BodyException>,
-}
-
-#[derive(Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-struct ShapeDebt {
-    key: String,
-    fingerprint: String,
-    issue: String,
-    finding: String,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -209,14 +192,6 @@ struct Footprint {
     lines: BTreeSet<usize>,
     test_spans: Vec<((usize, usize), (usize, usize))>,
     closure: bool,
-}
-
-#[derive(Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-struct Legacy {
-    key: String,
-    fingerprint: String,
-    issue: String,
 }
 
 #[derive(Deserialize, Serialize)]

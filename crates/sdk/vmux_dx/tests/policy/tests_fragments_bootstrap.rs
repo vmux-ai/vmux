@@ -1,5 +1,6 @@
 use super::*;
 use std::collections::BTreeSet;
+use std::ptr;
 
 #[test]
 fn renderer_owner_chains_reach_the_original_typed_parent() {
@@ -122,7 +123,7 @@ fn policy_fragments_reject_foreign_records_provenance_and_malformed_files() {
     for (path, source, expected) in [
         (
             "crates/util/alpha/ecs-policy.ron",
-            "(revision: \"changed\")",
+            "(upstream: [(package: \"bevy_window\", version: \"0.20.1\", archive_sha256: \"0\", entries: {})])",
             "Global provenance",
         ),
         (
@@ -136,8 +137,13 @@ fn policy_fragments_reject_foreign_records_provenance_and_malformed_files() {
             "Misplaced policy fragment",
         ),
         (
+            "crates/misc/ecs-policy.ron",
+            "()",
+            "Misplaced policy fragment",
+        ),
+        (
             "website/ecs-policy.ron",
-            "(legacy: [(key: \"scripts/fixture.sh||script\", fingerprint: \"fixed\", issue: \"VMX-253\")])",
+            "(values: [(key: \"scripts/fixture.sh||script\", owner: \"scripts/fixture.sh||script\", lifetime: \"one operation\")])",
             "Foreign policy record",
         ),
         (
@@ -154,13 +160,41 @@ fn policy_fragments_reject_foreign_records_provenance_and_malformed_files() {
         assert!(error.contains(expected), "{path}: {error}");
     }
     let repository = Repository::new();
-    repository.write("ecs-policy.ron", "(revision: \"fixed\", legacy: [(key: \"fixture.rs||struct:Value\", fingerprint: \"fixed\", issue: \"VMX-253\")])");
+    repository.write(
+        "ecs-policy.ron",
+        "(values: [(key: \"fixture.rs||struct:Value\", owner: \"fixture.rs||struct:State\", lifetime: \"one operation\")])",
+    );
     assert!(
         Policy::load(repository.0.path())
             .err()
             .unwrap()
             .contains("Root policy holds only")
     );
+}
+
+#[test]
+fn retired_legacy_and_shape_debt_fields_are_rejected_by_deserialization() {
+    for (path, source) in [
+        ("ecs-policy.ron", "(legacy: [])"),
+        (
+            "ecs-policy.ron",
+            "(revision: \"a59db6addc6195f4673b5aacd2d604a96b50272c\")",
+        ),
+        ("ecs-policy.ron", "(shape: (debt: []))"),
+        (
+            "ecs-policy.ron",
+            "(shape: (revision: \"963f3f40e33c78f61bc55ead5e9a6a9f01b65081\"))",
+        ),
+        ("website/ecs-policy.ron", "(legacy: [])"),
+        ("website/ecs-policy.ron", "(shape: (debt: []))"),
+    ] {
+        let repository = Repository::new();
+        repository.write(path, source);
+        let error = Policy::load(repository.0.path())
+            .err()
+            .expect("retired frozen-debt field must fail deserialization");
+        assert!(error.contains("Unexpected field"), "{path}: {error}");
+    }
 }
 
 #[test]
@@ -180,161 +214,46 @@ fn policy_fragments_refuse_symlinks_instead_of_reading_another_location() {
 }
 
 #[test]
-fn shape_fragments_compare_debt_with_the_fetched_tree_instead_of_local_files() {
-    let repository = Repository::new();
-    repository.write(
-        "ecs-policy.ron",
-        &format!(
-            "(revision: \"{FROZEN_REVISION}\", shape: (revision: \"{FROZEN_SHAPE_REVISION}\"))"
-        ),
-    );
-    let path = "crates/util/alpha/src/lib.rs";
-    let mut inventory = Inventory::default();
-    inventory.source(path, "enum A { One, Two } enum B { One, Two }");
-    let a = inventory.key("enum:A");
-    let b = inventory.key("enum:B");
-    let mut fragment = Policy {
-        shape: ShapePolicy {
-            debt: vec![ShapeDebt {
-                key: a.clone(),
-                fingerprint: inventory.entries[&a].fingerprint.clone(),
-                issue: "VMX-253".into(),
-                finding: "AU-13".into(),
-            }],
-            ..Default::default()
-        },
-        ..Default::default()
-    };
-    repository.write(
-        "crates/util/alpha/ecs-policy.ron",
-        &ron::to_string(&fragment).unwrap(),
-    );
-    repository.snapshot();
-    let unchanged = Policy::load(repository.0.path()).unwrap();
-    assert!(
-        unchanged
-            .shape
-            .monotonic_from(&Policy::fetched(repository.0.path()).shape)
-    );
-    fragment.shape.debt.push(ShapeDebt {
-        key: b.clone(),
-        fingerprint: inventory.entries[&b].fingerprint.clone(),
-        issue: "VMX-253".into(),
-        finding: "AU-13".into(),
-    });
-    repository.write(
-        "crates/util/alpha/ecs-policy.ron",
-        &ron::to_string(&fragment).unwrap(),
-    );
-    let restored = Policy::load(repository.0.path()).unwrap();
-    let panic = std::panic::catch_unwind(|| restored.shape.prove(repository.0.path()))
-        .expect_err("restored debt must be refused before historical lookup");
-    let message = if let Some(message) = panic.downcast_ref::<String>() {
-        message.as_str()
-    } else {
-        panic.downcast_ref::<&str>().unwrap()
-    };
-    assert!(message.contains("retired shape debt"), "{message}");
-    fragment.shape.debt.pop();
-    fragment.shape.debt.push(ShapeDebt {
-        key: a.clone(),
-        fingerprint: inventory.entries[&a].fingerprint.clone(),
-        issue: "VMX-253".into(),
-        finding: "AU-13".into(),
-    });
-    repository.write(
-        "crates/util/alpha/ecs-policy.ron",
-        &ron::to_string(&fragment).unwrap(),
-    );
-    let duplicate = Policy::load(repository.0.path()).unwrap();
-    assert!(
-        duplicate
-            .shape
-            .audit(&inventory, &Policy::default())
-            .iter()
-            .any(|error| error.contains("stale/invalid shape debt"))
-    );
-}
-
-#[test]
-fn shape_fragments_refuse_foreign_records_and_fragment_provenance() {
-    let debt = "debt: [(key: \"crates/util/alpha/src/lib.rs||enum:State\", fingerprint: \"fixed\", issue: \"VMX-253\", finding: \"AU-13\")]";
+fn shape_fragments_refuse_foreign_records_and_root_entries() {
     let purpose = "enums: [(key: \"crates/util/alpha/src/lib.rs||enum:State\", fingerprint: \"fixed\", role: Scalar, owner: \"crates/util/alpha/src/lib.rs||struct:Owner\", reason: \"canonical scalar\")]";
     let body = "bodies: [(key: \"crates/util/alpha/src/lib.rs||impl:Reader::read\", fingerprint: \"fixed\", boundary: \"crates/util/alpha/src/lib.rs||impl:Reader\", reason: \"bounded input\")]";
-    for records in [debt, purpose, body] {
+    for records in [purpose, body] {
         let repository = Repository::new();
         repository.write("website/ecs-policy.ron", &format!("(shape: ({records}))"));
         let error = Policy::load(repository.0.path()).err().unwrap();
-        assert!(error.contains("Foreign policy record"), "{error}");
-        repository.snapshot();
-        let error = Policy::from_git(repository.0.path(), "origin/main")
-            .err()
-            .unwrap();
         assert!(error.contains("Foreign policy record"), "{error}");
         std::fs::remove_file(repository.0.path().join("website/ecs-policy.ron")).unwrap();
         repository.write("ecs-policy.ron", &format!("(shape: ({records}))"));
         let error = Policy::load(repository.0.path()).err().unwrap();
         assert!(error.contains("Root policy holds only"), "{error}");
     }
-    let repository = Repository::new();
-    repository.write("website/ecs-policy.ron", "(shape: (revision: \"changed\"))");
-    let error = Policy::load(repository.0.path()).err().unwrap();
-    assert!(error.contains("Global provenance"), "{error}");
-    repository.snapshot();
-    let error = Policy::from_git(repository.0.path(), "origin/main")
-        .err()
-        .unwrap();
-    assert!(error.contains("Global provenance"), "{error}");
 }
 
 #[test]
-#[cfg(unix)]
-fn fetched_policy_refuses_symlink_fragments_in_its_own_tree() {
-    let repository = Repository::new();
-    repository.write("website/source.ron", "()");
-    std::os::unix::fs::symlink(
-        "source.ron",
-        repository.0.path().join("website/ecs-policy.ron"),
-    )
-    .unwrap();
-    repository.snapshot();
-    let error = Policy::from_git(repository.0.path(), "origin/main")
-        .err()
-        .expect("Git tree symlinks must not be decoded as policy");
-    assert!(error.contains("regular file"), "{error}");
-}
-
-#[test]
-fn fetched_policy_refuses_the_same_misplaced_fragments_as_the_filesystem() {
-    let repository = Repository::new();
-    repository.write("crates/misc/ecs-policy.ron", "()");
-    let error = Policy::load(repository.0.path()).err().unwrap();
-    assert!(error.contains("Misplaced policy fragment"), "{error}");
-    repository.snapshot();
-    let error = Policy::from_git(repository.0.path(), "origin/main")
-        .err()
-        .unwrap();
-    assert!(error.contains("Misplaced policy fragment"), "{error}");
+fn workspace_policy_and_inventory_caches_reuse_one_parse() {
+    assert!(ptr::eq(Policy::current(), Policy::current()));
+    let first = Inventory::with_workspace(|inventory| inventory.entries.len());
+    let second = Inventory::with_workspace(|inventory| inventory.entries.len());
+    assert!(first > 0);
+    assert_eq!(first, second);
 }
 
 #[test]
 fn new_declarations_have_canonical_ownership_or_an_explicit_boundary() {
-    let root = Workspace::current();
+    let root = Workspace::root();
     assert!(
-        !root.0.join("ecs-policy.ron").exists(),
+        !root.join("ecs-policy.ron").exists(),
         "root ecs-policy.ron has been retired"
     );
-    let policy = Policy::load(&root.0).expect("valid zero-policy workspace");
+    let policy = Policy::current();
     assert!(
-        policy.legacy.is_empty()
-            && policy.boundaries.is_empty()
+        policy.boundaries.is_empty()
             && policy.values.is_empty()
-            && policy.shape.debt.is_empty()
             && policy.shape.enums.is_empty()
             && policy.shape.bodies.is_empty(),
         "ecs-policy.ron files have been retired"
     );
-    let architecture = std::fs::read_to_string(root.0.join("docs/dx/architecture.md"))
+    let architecture = std::fs::read_to_string(root.join("docs/dx/architecture.md"))
         .expect("architecture boundary contract");
     assert!(
         architecture
@@ -342,55 +261,55 @@ fn new_declarations_have_canonical_ownership_or_an_explicit_boundary() {
             .any(|line| line == "### ECS ownership boundaries"),
         "document the policy's adapter boundary"
     );
-    let inventory = Inventory::workspace(&root.0);
-    let mut errors = Vec::new();
-    for entry in inventory.entries.values() {
-        if entry.path.starts_with("patches/") || !entry.shape_source() {
-            continue;
-        }
-        if entry.renderer
-            && !inventory.registered_keys.contains(&entry.key)
-            && entry.contract_paths.iter().any(|path| {
-                inventory
-                    .framework_handle(&entry.namespace, path, &mut BTreeSet::new())
-                    .as_deref()
-                    == Some("component")
-            })
-        {
-            continue;
-        }
-        for body in &entry.bodies {
-            if !body.production
-                || body.lines <= 100
-                || body.composition
-                    && body.name == "build"
-                    && entry.plugin_path.as_deref().is_some_and(|path| {
-                        inventory
-                            .framework_handle(&entry.namespace, path, &mut BTreeSet::new())
-                            .as_deref()
-                            == Some("Plugin")
-                    })
+    let errors = Inventory::with_workspace(|inventory| {
+        let mut errors = Vec::new();
+        for entry in inventory.entries.values() {
+            if entry.path.starts_with("patches/") || !entry.shape_source() {
+                continue;
+            }
+            if entry.renderer
+                && !inventory.registered_keys.contains(&entry.key)
+                && entry.contract_paths.iter().any(|path| {
+                    inventory
+                        .framework_handle(&entry.namespace, path, &mut BTreeSet::new())
+                        .as_deref()
+                        == Some("component")
+                })
             {
                 continue;
             }
+            for body in &entry.bodies {
+                if !body.production
+                    || body.lines <= 100
+                    || body.composition
+                        && body.name == "build"
+                        && entry.plugin_path.as_deref().is_some_and(|path| {
+                            inventory
+                                .framework_handle(&entry.namespace, path, &mut BTreeSet::new())
+                                .as_deref()
+                                == Some("Plugin")
+                        })
+                {
+                    continue;
+                }
+                errors.push(format!(
+                    "{}: body has {} production token lines; maximum is 100 [fingerprint: {}]",
+                    body.key, body.lines, body.fingerprint
+                ));
+            }
+        }
+        for symbol in &inventory.generated_collisions {
             errors.push(format!(
-                "{}: body has {} production token lines; maximum is 100 [fingerprint: {}]",
-                body.key, body.lines, body.fingerprint
+                "generated QueryData identity collides with a source declaration: {symbol}"
             ));
         }
-    }
-    for symbol in &inventory.generated_collisions {
-        errors.push(format!(
-            "generated QueryData identity collides with a source declaration: {symbol}"
-        ));
-    }
+        errors
+    });
     assert!(
         errors.is_empty(),
         "ECS workspace invariants failed:\n{}",
         errors.join("\n")
     );
-    policy.prove_legacy(&root.0);
-    policy.shape.prove(&root.0);
 }
 
 #[test]

@@ -1,6 +1,5 @@
 use super::*;
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::Path;
 
 #[test]
 fn component_hooks_require_a_used_component_and_real_hook_metadata() {
@@ -294,15 +293,6 @@ fn registered_systems_borrow_exact_upstream_components_without_approving_local_c
         policy.upstream[0].entries.insert(window, "changed".into());
         assert!(!inventory.canonical(inspect, &policy, &mut BTreeSet::new()));
     }
-}
-
-#[test]
-fn legacy_revision_cannot_be_moved_to_refresh_domain_debt() {
-    let policy = Policy {
-        revision: "0000000000000000000000000000000000000000".into(),
-        ..Policy::default()
-    };
-    assert!(std::panic::catch_unwind(|| policy.prove_legacy(Path::new("."))).is_err());
 }
 
 #[test]

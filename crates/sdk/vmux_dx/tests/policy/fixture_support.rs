@@ -1,6 +1,8 @@
 use super::*;
-use std::path::PathBuf;
-use std::process::Command;
+use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
+
+static WORKSPACE_ROOT: OnceLock<PathBuf> = OnceLock::new();
 
 impl CompilerInputFixture {
     pub(super) fn new() -> Self {
@@ -84,10 +86,7 @@ fn compiled_inputs() {
 impl Repository {
     pub(super) fn new() -> Self {
         let repository = Self(tempfile::tempdir().unwrap());
-        repository.write(
-            "ecs-policy.ron",
-            &format!("(revision: \"{FROZEN_REVISION}\")"),
-        );
+        repository.write("ecs-policy.ron", "()");
         repository
     }
 
@@ -96,50 +95,24 @@ impl Repository {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, source).unwrap();
     }
-
-    pub(super) fn snapshot(&self) {
-        for args in [
-            vec!["init", "--quiet"],
-            vec!["add", "."],
-            vec![
-                "-c",
-                "commit.gpgsign=false",
-                "commit",
-                "--quiet",
-                "-m",
-                "Policy fixture",
-            ],
-            vec!["update-ref", "refs/remotes/origin/main", "HEAD"],
-        ] {
-            let output = Command::new("git")
-                .args(args)
-                .current_dir(self.0.path())
-                .env_remove("GIT_DIR")
-                .env_remove("GIT_WORK_TREE")
-                .env_remove("GIT_INDEX_FILE")
-                .env("GIT_AUTHOR_NAME", "Policy fixture")
-                .env("GIT_AUTHOR_EMAIL", "policy@example.invalid")
-                .env("GIT_COMMITTER_NAME", "Policy fixture")
-                .env("GIT_COMMITTER_EMAIL", "policy@example.invalid")
-                .output()
-                .unwrap();
-            assert!(
-                output.status.success(),
-                "{}",
-                String::from_utf8_lossy(&output.stderr)
-            );
-        }
-    }
 }
 
 impl Workspace {
+    pub(super) fn root() -> &'static Path {
+        WORKSPACE_ROOT
+            .get_or_init(|| {
+                let current = std::env::current_dir().expect("current directory");
+                for root in current.ancestors() {
+                    if root.join("crates").is_dir() && root.join("Cargo.toml").is_file() {
+                        return root.to_path_buf();
+                    }
+                }
+                panic!("ownership checks must run inside the workspace");
+            })
+            .as_path()
+    }
+
     pub(super) fn current() -> Self {
-        let current = std::env::current_dir().expect("current directory");
-        for root in current.ancestors() {
-            if root.join("crates").is_dir() && root.join("Cargo.toml").is_file() {
-                return Self(root.to_path_buf());
-            }
-        }
-        panic!("ownership checks must run inside the workspace");
+        Self(Self::root().to_path_buf())
     }
 }
