@@ -2,22 +2,9 @@ use std::env::consts;
 use std::path::{Path, PathBuf};
 use std::str;
 
-use bevy_app::{App, Plugin, Update};
-use bevy_ecs::prelude::*;
-use vmux_ecs::cli::CliOutcome;
-
-use super::{BrowserRuntimeProbe, BrowserRuntimeState, DoctorProbeSnapshot, DoctorSet, DoctorSpec};
-use crate::Settings;
-use crate::environment::{Environment, ProcessEnvironment};
+use super::{BrowserRuntimeProbe, BrowserRuntimeState, DoctorProbeSnapshot};
+use crate::environment::Environment;
 use crate::platform::CefSdkCacheDir;
-
-pub(super) struct ProbePlugin;
-
-impl Plugin for ProbePlugin {
-    fn build(&self, app: &mut App) {
-        app.add_systems(Update, probe.in_set(DoctorSet::Probe));
-    }
-}
 
 impl From<(&Path, &Environment)> for DoctorProbeSnapshot {
     fn from((root, env): (&Path, &Environment)) -> Self {
@@ -108,20 +95,5 @@ impl From<(&Path, &Environment)> for DoctorProbeSnapshot {
             git_pre_push_hook,
             disk_available_bytes,
         }
-    }
-}
-
-fn probe(
-    requests: Query<
-        (Entity, &DoctorSpec, Option<&Settings>),
-        (Without<DoctorProbeSnapshot>, Without<CliOutcome>),
-    >,
-    process_env: Res<ProcessEnvironment>,
-    mut commands: Commands,
-) {
-    for (entity, spec, settings) in &requests {
-        let env = settings.map_or(&process_env.0, |item| &item.0);
-        let snapshot = DoctorProbeSnapshot::from((spec.root.as_path(), env));
-        commands.entity(entity).insert(snapshot);
     }
 }

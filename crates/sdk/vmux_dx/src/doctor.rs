@@ -3,15 +3,22 @@ use std::path::PathBuf;
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
-use serde::{Deserialize, Serialize};
 use vmux_ecs::Order;
 use vmux_ecs::cli::{CliArgOsValue, CliFlag, CliInvocation, CliOutcome};
 
+use crate::Settings;
 use crate::environment::ProcessEnvironment;
 use crate::intake::{PrepareSet, ToolsPrepared};
+use crate::policy::GIB;
 use crate::repository::Checkout;
 
-mod evaluate;
+pub use model::{
+    BrowserRuntimeProbe, BrowserRuntimeState, DoctorCheck, DoctorCheckDetail, DoctorCheckEntry,
+    DoctorCheckKind, DoctorCheckStatus, DoctorEvaluated, DoctorFormat, DoctorParsed,
+    DoctorProbeSnapshot, DoctorReport, DoctorReportOutput, DoctorSpec, StandaloneDoctor,
+};
+
+mod model;
 mod probe;
 #[cfg(test)]
 mod tests;
@@ -24,7 +31,6 @@ pub struct DoctorPlugin;
 impl Plugin for DoctorPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<ProcessEnvironment>()
-            .add_plugins((probe::ProbePlugin, evaluate::EvaluatePlugin))
             .configure_sets(
                 Update,
                 (
@@ -37,6 +43,11 @@ impl Plugin for DoctorPlugin {
                     .in_set(PrepareSet::Onboard),
             )
             .add_systems(Update, parse.in_set(DoctorSet::Parse))
+            .add_systems(Update, probe.in_set(DoctorSet::Probe))
+            .add_systems(
+                Update,
+                (tools, workspace).chain().in_set(DoctorSet::Evaluate),
+            )
             .add_systems(Update, report.in_set(DoctorSet::Report));
     }
 }
@@ -48,159 +59,6 @@ pub(crate) enum DoctorSet {
     Evaluate,
     Report,
 }
-
-#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct DoctorCheck;
-
-#[derive(
-    Component, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
-)]
-#[serde(rename_all = "snake_case")]
-pub enum DoctorCheckKind {
-    RustToolchain,
-    NightlyDylint,
-    BrowserRuntime,
-    GitHooks,
-    DiskHeadroom,
-}
-
-impl From<DoctorCheckKind> for &'static str {
-    fn from(kind: DoctorCheckKind) -> Self {
-        match kind {
-            DoctorCheckKind::RustToolchain => "rust_toolchain",
-            DoctorCheckKind::NightlyDylint => "nightly_dylint",
-            DoctorCheckKind::BrowserRuntime => "browser_runtime",
-            DoctorCheckKind::GitHooks => "git_hooks",
-            DoctorCheckKind::DiskHeadroom => "disk_headroom",
-        }
-    }
-}
-
-#[derive(
-    Component, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
-)]
-#[serde(rename_all = "snake_case")]
-pub enum DoctorCheckStatus {
-    Pass,
-    Warn,
-    Fail,
-}
-
-impl From<DoctorCheckStatus> for &'static str {
-    fn from(status: DoctorCheckStatus) -> Self {
-        match status {
-            DoctorCheckStatus::Pass => "PASS",
-            DoctorCheckStatus::Warn => "WARN",
-            DoctorCheckStatus::Fail => "FAIL",
-        }
-    }
-}
-
-#[derive(Component, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct DoctorCheckDetail {
-    pub summary: String,
-    pub remediation: Option<String>,
-}
-
-#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum DoctorFormat {
-    #[default]
-    Text,
-    Json,
-}
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum BrowserRuntimeState {
-    #[default]
-    Unavailable,
-    FallbackOnly,
-    Ready,
-}
-
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct BrowserRuntimeProbe {
-    pub platform: String,
-    pub kind: String,
-    pub state: BrowserRuntimeState,
-    pub detail: String,
-    pub remediation: Option<String>,
-}
-
-#[derive(Component, Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct DoctorProbeSnapshot {
-    pub rustc_version: Option<String>,
-    pub cargo_version: Option<String>,
-    pub nightly_toolchain: Option<String>,
-    pub cargo_dylint_version: Option<String>,
-    pub browser_runtime: BrowserRuntimeProbe,
-    pub git_repo_detected: bool,
-    pub git_pre_push_hook: bool,
-    pub disk_available_bytes: Option<u64>,
-}
-
-#[derive(Component, Clone, Debug, PartialEq, Eq)]
-pub struct DoctorSpec {
-    pub root: PathBuf,
-    pub format: DoctorFormat,
-    pub disk_warn_gib: u64,
-    pub disk_fail_gib: u64,
-}
-
-#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct StandaloneDoctor;
-
-#[derive(Component, Clone, Debug, Default, PartialEq, Eq)]
-pub struct DoctorParsed;
-
-#[derive(Component, Clone, Debug, Default, PartialEq, Eq)]
-pub struct DoctorEvaluated;
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct DoctorCheckEntry {
-    pub kind: DoctorCheckKind,
-    pub status: DoctorCheckStatus,
-    pub summary: String,
-    pub remediation: Option<String>,
-}
-
-#[derive(Component, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct DoctorReport {
-    pub ok: bool,
-    pub pass_count: usize,
-    pub warn_count: usize,
-    pub fail_count: usize,
-    pub checks: Vec<DoctorCheckEntry>,
-}
-
-impl From<&DoctorReport> for String {
-    fn from(report: &DoctorReport) -> Self {
-        let mut lines = Vec::with_capacity(report.checks.len() * 2 + 2);
-        let headline = if report.ok {
-            "vmux doctor: environment healthy"
-        } else {
-            "vmux doctor: environment issues detected"
-        };
-        lines.push(headline.to_owned());
-        for entry in &report.checks {
-            let status: &'static str = entry.status.into();
-            let kind: &'static str = entry.kind.into();
-            lines.push(format!("  [{status}] {kind}: {}", entry.summary));
-            if let Some(remediation) = &entry.remediation {
-                lines.push(format!("         fix: {remediation}"));
-            }
-        }
-        lines.push(format!(
-            "Summary: {} passed, {} warnings, {} failed",
-            report.pass_count, report.warn_count, report.fail_count
-        ));
-        lines.join("\n")
-    }
-}
-
-#[derive(Component, Clone, Debug, PartialEq, Eq)]
-pub struct DoctorReportOutput(pub String);
 
 fn parse(
     requests: Query<
@@ -252,6 +110,197 @@ fn parse(
                 disk_fail_gib: DEFAULT_DISK_FAIL_GIB,
             },
         ));
+    }
+}
+
+fn probe(
+    requests: Query<
+        (Entity, &DoctorSpec, Option<&Settings>),
+        (Without<DoctorProbeSnapshot>, Without<CliOutcome>),
+    >,
+    process_env: Res<ProcessEnvironment>,
+    mut commands: Commands,
+) {
+    for (entity, spec, settings) in &requests {
+        let env = settings.map_or(&process_env.0, |item| &item.0);
+        let snapshot = DoctorProbeSnapshot::from((spec.root.as_path(), env));
+        commands.entity(entity).insert(snapshot);
+    }
+}
+
+fn tools(
+    requests: Query<
+        (Entity, &DoctorProbeSnapshot),
+        (Without<DoctorEvaluated>, Without<CliOutcome>),
+    >,
+    mut commands: Commands,
+) {
+    for (entity, snapshot) in &requests {
+        let toolchain = match (&snapshot.rustc_version, &snapshot.cargo_version) {
+            (Some(rustc), Some(cargo)) => {
+                (DoctorCheckStatus::Pass, format!("{rustc}; {cargo}"), None)
+            }
+            (None, Some(cargo)) => (
+                DoctorCheckStatus::Fail,
+                format!("rustc missing ({cargo} found)"),
+                Some("Install Rust via https://rustup.rs".to_owned()),
+            ),
+            (Some(rustc), None) => (
+                DoctorCheckStatus::Fail,
+                format!("cargo missing ({rustc} found)"),
+                Some("Install Rust via https://rustup.rs".to_owned()),
+            ),
+            (None, None) => (
+                DoctorCheckStatus::Fail,
+                "rustc and cargo are not available on PATH".to_owned(),
+                Some("Install Rust via https://rustup.rs".to_owned()),
+            ),
+        };
+        let dylint = match (&snapshot.nightly_toolchain, &snapshot.cargo_dylint_version) {
+            (Some(nightly), Some(dylint)) => {
+                (DoctorCheckStatus::Pass, format!("{nightly}; {dylint}"), None)
+            }
+            (Some(nightly), None) => (
+                DoctorCheckStatus::Warn,
+                format!("{nightly} found, but cargo-dylint is not installed"),
+                Some("Run `cargo install cargo-dylint dylint-link`".to_owned()),
+            ),
+            (None, Some(dylint)) => (
+                DoctorCheckStatus::Warn,
+                format!("{dylint} found, but no nightly rustup toolchain is installed"),
+                Some("Run `rustup toolchain install nightly`".to_owned()),
+            ),
+            (None, None) => (
+                DoctorCheckStatus::Warn,
+                "nightly toolchain and cargo-dylint not installed (required for ecs-lint)"
+                    .to_owned(),
+                Some(
+                    "Run `rustup toolchain install nightly && cargo install cargo-dylint dylint-link`"
+                        .to_owned(),
+                ),
+            ),
+        };
+        let browser = match snapshot.browser_runtime.state {
+            BrowserRuntimeState::Ready => (
+                DoctorCheckStatus::Pass,
+                snapshot.browser_runtime.detail.clone(),
+                None,
+            ),
+            BrowserRuntimeState::FallbackOnly => (
+                DoctorCheckStatus::Warn,
+                snapshot.browser_runtime.detail.clone(),
+                snapshot.browser_runtime.remediation.clone(),
+            ),
+            BrowserRuntimeState::Unavailable => (
+                DoctorCheckStatus::Fail,
+                snapshot.browser_runtime.detail.clone(),
+                snapshot.browser_runtime.remediation.clone(),
+            ),
+        };
+        for (index, (kind, (status, summary, remediation))) in [
+            (DoctorCheckKind::RustToolchain, toolchain),
+            (DoctorCheckKind::NightlyDylint, dylint),
+            (DoctorCheckKind::BrowserRuntime, browser),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            commands.spawn((
+                DoctorCheck,
+                ChildOf(entity),
+                Order(index as u32),
+                kind,
+                status,
+                DoctorCheckDetail {
+                    summary,
+                    remediation,
+                },
+            ));
+        }
+    }
+}
+
+fn workspace(
+    requests: Query<
+        (Entity, &DoctorSpec, &DoctorProbeSnapshot),
+        (Without<DoctorEvaluated>, Without<CliOutcome>),
+    >,
+    mut commands: Commands,
+) {
+    for (entity, spec, snapshot) in &requests {
+        let hooks = if !snapshot.git_repo_detected {
+            (
+                DoctorCheckStatus::Warn,
+                "Not inside a Git repository; pre-push hook check skipped".to_owned(),
+                None,
+            )
+        } else if snapshot.git_pre_push_hook {
+            (
+                DoctorCheckStatus::Pass,
+                "Git pre-push hook installed".to_owned(),
+                None,
+            )
+        } else {
+            (
+                DoctorCheckStatus::Warn,
+                "Git pre-push hook not installed".to_owned(),
+                Some("Run `vmux internal setup-hooks`".to_owned()),
+            )
+        };
+        let disk = match snapshot.disk_available_bytes {
+            None => (
+                DoctorCheckStatus::Warn,
+                "Unable to determine available disk headroom".to_owned(),
+                None,
+            ),
+            Some(bytes) => {
+                let gib = bytes as f64 / GIB as f64;
+                let fail_bytes = spec.disk_fail_gib.saturating_mul(GIB);
+                let warn_bytes = spec.disk_warn_gib.saturating_mul(GIB);
+                if bytes < fail_bytes {
+                    (
+                        DoctorCheckStatus::Fail,
+                        format!(
+                            "Low disk headroom: {gib:.1} GiB free (minimum {} GiB)",
+                            spec.disk_fail_gib
+                        ),
+                        Some("Run `vmux cache clean --apply` to reclaim build storage".to_owned()),
+                    )
+                } else if bytes < warn_bytes {
+                    (
+                        DoctorCheckStatus::Warn,
+                        format!(
+                            "Moderate disk headroom: {gib:.1} GiB free (recommended >= {} GiB)",
+                            spec.disk_warn_gib
+                        ),
+                        Some("Run `vmux cache clean --apply` to reclaim build storage".to_owned()),
+                    )
+                } else {
+                    (
+                        DoctorCheckStatus::Pass,
+                        format!("{gib:.1} GiB available"),
+                        None,
+                    )
+                }
+            }
+        };
+        for (order, kind, (status, summary, remediation)) in [
+            (3u32, DoctorCheckKind::GitHooks, hooks),
+            (4u32, DoctorCheckKind::DiskHeadroom, disk),
+        ] {
+            commands.spawn((
+                DoctorCheck,
+                ChildOf(entity),
+                Order(order),
+                kind,
+                status,
+                DoctorCheckDetail {
+                    summary,
+                    remediation,
+                },
+            ));
+        }
+        commands.entity(entity).insert(DoctorEvaluated);
     }
 }
 

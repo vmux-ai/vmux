@@ -1,23 +1,47 @@
-use crate::Settings;
-use crate::ci::runtime::io::fs::Print;
-use crate::environment::Environment;
-use crate::signals::Signals;
-use bevy_app::{App, PreStartup, Update};
-use bevy_ecs::prelude::*;
-use io::{CiIoPlugin, Failed, Flight, Guard, Owner, PendingGuard};
 use std::collections::BTreeMap;
-use std::ffi::{OsStr, OsString};
+use std::env;
+use std::error::Error;
+use std::ffi::OsString;
+use std::marker::PhantomData;
 use std::path::PathBuf;
+use std::process::Output;
 use std::sync::Arc;
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::Ordering;
 use std::task::Waker;
 use std::thread;
 use std::time::Duration;
-use vmux_ecs::JobWake;
-use vmux_ecs::cli::{CliInvocation, CliOutcome, CliWake};
-use vmux_ecs::{CreatedAt, Cwd, OperationBundle, OperationState, Order};
+
+use bevy_app::{App, PostUpdate, PreStartup, Update};
+use bevy_ecs::prelude::*;
+use vmux_ecs::cli::{CliArgOsValue, CliInvocation, CliOutcome, CliWake};
+use vmux_ecs::time::TimePlugin;
+use vmux_ecs::{CreatedAt, Cwd, JobWake, OperationBundle, OperationPlugin, OperationState, Order};
+use vmux_feature::RegistryPlugin;
 use vmux_feature::manifest::FeaturePlugin;
-use vmux_job::JobSet;
+use vmux_job::{
+    BlockingSubmit, BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskRunning, CancelToken,
+    JobSet, JobsPlugin, Lane,
+};
+
+use crate::Settings;
+use crate::environment::Environment;
+use crate::platform::SignalPending;
+use crate::signals::Signals;
+use io::cache::{RestoreFiles, StageFiles};
+use io::fs::{
+    Bytes, CapturedSources, DirectoryFact, DirectoryProbe, OptionalBytes, OptionalRead, Print,
+    ProbeRead, ProbedBytes, Publish, ReadFile, RemoveDirectory, RemoveFile, RemoveLink, SetTimes,
+    SourceFacts, SourceSnapshot, Written,
+};
+use io::process::{Capture, Captured, ProbeCapture, ProbedCapture};
+use io::{Failed, Flight, Guard, Owner, Payload, PendingGuard};
+#[cfg(test)]
+use state::Emission;
+use state::{
+    ActiveRoot, CiStepInvocation, CiStepInvocationItem, Completed, Context, EnvText, ForwardArgs,
+    Input, IoEmit, IoRequest, LatestRead, PendingRead, Root, Sequence, Stage,
+};
+
 mod artifact;
 mod cache;
 mod checks;
@@ -26,38 +50,126 @@ mod plan;
 mod retention;
 mod sdk;
 mod sources;
+mod state;
 #[cfg(test)]
 mod tests;
 mod workflow;
+
 pub struct CiPlugin;
+
 impl bevy_app::Plugin for CiPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins((FeaturePlugin::new(Feature::MANIFEST), CiIoPlugin))
-            .add_plugins((
-                plan::CiPlanPlugin,
-                artifact::CiArtifactPlugin,
-                sources::CiSourcesPlugin,
-                cache::CiCachePlugin,
-                checks::CiChecksPlugin,
-                sdk::CiSdkPlugin,
-                retention::CiRetentionPlugin,
-            ))
-            .configure_sets(
-                Update,
-                (Stage::Admit, Stage::Step).chain().before(JobSet::Submit),
+        app.add_plugins((
+            FeaturePlugin::new(Feature::MANIFEST),
+            (
+                BlockingTaskPlugin::<Outcome<Capture, Output>>::default(),
+                BlockingTaskPlugin::<Outcome<ProbeCapture, Result<Output, String>>>::default(),
+                BlockingTaskPlugin::<Outcome<ReadFile, Vec<u8>>>::default(),
+                BlockingTaskPlugin::<Outcome<Publish, ()>>::default(),
+                BlockingTaskPlugin::<Outcome<DirectoryProbe, Option<bool>>>::default(),
+                BlockingTaskPlugin::<Outcome<Print, ()>>::default(),
+                BlockingTaskPlugin::<Outcome<OptionalRead, Option<Vec<u8>>>>::default(),
+                BlockingTaskPlugin::<Outcome<ProbeRead, Result<Vec<u8>, String>>>::default(),
+            ),
+            (
+                BlockingTaskPlugin::<Outcome<RemoveFile, ()>>::default(),
+                BlockingTaskPlugin::<Outcome<RemoveLink, ()>>::default(),
+                BlockingTaskPlugin::<Outcome<RemoveDirectory, ()>>::default(),
+                BlockingTaskPlugin::<Outcome<SetTimes, ()>>::default(),
+                BlockingTaskPlugin::<Outcome<SourceFacts, SourceSnapshot>>::default(),
+                BlockingTaskPlugin::<Outcome<StageFiles, ()>>::default(),
+                BlockingTaskPlugin::<Outcome<RestoreFiles, ()>>::default(),
+            ),
+        ))
+        .add_plugins((
+            plan::CiPlanPlugin,
+            artifact::CiArtifactPlugin,
+            sources::CiSourcesPlugin,
+            cache::CiCachePlugin,
+            checks::CiChecksPlugin,
+            sdk::CiSdkPlugin,
+            retention::CiRetentionPlugin,
+        ))
+        .configure_sets(
+            Update,
+            (Stage::Admit, Stage::Step).chain().before(JobSet::Submit),
+        )
+        .add_systems(PreStartup, initialize)
+        .add_systems(Update, (admit, cancel).chain().in_set(Stage::Admit))
+        .add_systems(
+            Update,
+            (
+                submit::<Capture, Output, true>,
+                submit::<ProbeCapture, Result<Output, String>, true>,
+                submit::<ReadFile, Vec<u8>, false>,
+                submit::<Publish, (), false>,
+                submit::<DirectoryProbe, Option<bool>, false>,
+                submit::<Print, (), false>,
+                submit::<OptionalRead, Option<Vec<u8>>, false>,
+                submit::<ProbeRead, Result<Vec<u8>, String>, false>,
+                submit::<RemoveFile, (), false>,
+                submit::<RemoveLink, (), false>,
+                submit::<RemoveDirectory, (), false>,
+                submit::<SetTimes, (), false>,
+                submit::<SourceFacts, SourceSnapshot, false>,
+                submit::<StageFiles, (), false>,
+                submit::<RestoreFiles, (), false>,
             )
-            .add_systems(PreStartup, initialize)
-            .add_systems(Update, (admit, cancel).chain().in_set(Stage::Admit))
-            .add_systems(
-                Update,
-                (cancel, failures, finish).chain().after(JobSet::Apply),
-            );
+                .in_set(JobSet::Submit),
+        )
+        .add_systems(
+            Update,
+            (
+                adopt::<Capture, Output, Captured>,
+                adopt::<ProbeCapture, Result<Output, String>, ProbedCapture>,
+                adopt::<ReadFile, Vec<u8>, Bytes>,
+                adopt::<Publish, (), Written>,
+                adopt::<DirectoryProbe, Option<bool>, DirectoryFact>,
+                adopt::<Print, (), Written>,
+                adopt::<OptionalRead, Option<Vec<u8>>, OptionalBytes>,
+                adopt::<ProbeRead, Result<Vec<u8>, String>, ProbedBytes>,
+                adopt::<RemoveFile, (), Written>,
+                adopt::<RemoveLink, (), Written>,
+                adopt::<RemoveDirectory, (), Written>,
+                adopt::<SetTimes, (), Written>,
+                adopt::<SourceFacts, SourceSnapshot, CapturedSources>,
+                adopt::<StageFiles, (), Written>,
+                adopt::<RestoreFiles, (), Written>,
+            )
+                .in_set(JobSet::Apply),
+        )
+        .add_systems(
+            Update,
+            (cancel, failures, finish).chain().after(JobSet::Apply),
+        )
+        .add_systems(
+            PostUpdate,
+            (
+                cleanup::<Capture>,
+                cleanup::<ProbeCapture>,
+                cleanup::<ReadFile>,
+                cleanup::<Publish>,
+                cleanup::<DirectoryProbe>,
+                cleanup::<Print>,
+                cleanup::<OptionalRead>,
+                cleanup::<ProbeRead>,
+                cleanup::<RemoveFile>,
+                cleanup::<RemoveLink>,
+                cleanup::<RemoveDirectory>,
+                cleanup::<SetTimes>,
+                cleanup::<SourceFacts>,
+                cleanup::<StageFiles>,
+                cleanup::<RestoreFiles>,
+            )
+                .in_set(JobSet::Cleanup),
+        );
     }
 }
+
 pub struct CiRun(pub CliInvocation);
 
 impl TryFrom<Vec<OsString>> for CiRun {
-    type Error = Box<dyn std::error::Error + Send + Sync>;
+    type Error = Box<dyn Error + Send + Sync>;
 
     fn try_from(mut arguments: Vec<OsString>) -> crate::Result<Self> {
         if arguments.is_empty() {
@@ -90,10 +202,10 @@ impl CiRun {
         app.insert_resource(Signals::install()?)
             .insert_resource(JobWake(Waker::from(wake)))
             .add_plugins((
-                vmux_ecs::time::TimePlugin,
-                vmux_ecs::OperationPlugin,
-                vmux_job::JobsPlugin,
-                vmux_feature::RegistryPlugin,
+                TimePlugin,
+                OperationPlugin,
+                JobsPlugin,
+                RegistryPlugin,
                 CiPlugin,
             ));
         let entity = app.world_mut().spawn(self.0).id();
@@ -106,60 +218,10 @@ impl CiRun {
         }
     }
 }
+
 #[vmux_feature::manifest("runtime/vmux.ron")]
 pub struct Feature;
 
-#[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
-enum Stage {
-    Admit,
-    Step,
-}
-#[derive(Component)]
-struct Input {
-    root: PathBuf,
-    environment: Environment,
-}
-#[derive(Component)]
-struct Root;
-#[derive(Component, Clone)]
-struct Context {
-    root: PathBuf,
-}
-#[derive(Component, Default)]
-struct Sequence(u32);
-#[derive(Component)]
-struct Completed(Result<u8, String>);
-
-impl From<String> for Completed {
-    fn from(error: String) -> Self {
-        Self(Err(error))
-    }
-}
-
-impl From<&str> for Completed {
-    fn from(error: &str) -> Self {
-        Self(Err(error.to_owned()))
-    }
-}
-
-#[derive(bevy_ecs::query::QueryFilter)]
-struct ActiveRoot {
-    _root: With<Root>,
-    _pending: Without<Completed>,
-}
-
-#[derive(bevy_ecs::query::QueryData)]
-#[query_data(mutable)]
-struct CiStepInvocation {
-    entity: Entity,
-    invocation: &'static CliInvocation,
-    context: &'static Context,
-    settings: &'static Settings,
-    sequence: &'static mut Sequence,
-}
-#[cfg(test)]
-#[derive(Component)]
-struct Emission(Vec<u8>);
 type ReadRow<T> = (
     &'static Owner,
     &'static ChildOf,
@@ -170,135 +232,18 @@ type ReadRow<T> = (
 
 type ReadFilter<S> = (With<S>, Without<Root>);
 
-struct PendingRead(bool);
-
-impl<T: Component, S: Component> From<(&Query<'_, '_, ReadRow<T>, ReadFilter<S>>, Entity)>
-    for PendingRead
-{
-    fn from((captures, root): (&Query<'_, '_, ReadRow<T>, ReadFilter<S>>, Entity)) -> Self {
-        for (owner, parent, _, state, data) in captures {
-            if owner.0 == root
-                && (parent.parent() != root
-                    || *state != OperationState::Succeeded
-                    || data.is_none())
-            {
-                return Self(true);
-            }
-        }
-        Self(false)
-    }
+#[derive(Component)]
+struct Outcome<J, V> {
+    result: Result<V, String>,
+    _guard: Arc<Guard>,
+    _job: PhantomData<fn() -> J>,
 }
 
-struct LatestRead<'a, T>(Option<&'a T>);
-
-impl<'a, T: Component, S: Component> From<(&'a Query<'_, '_, ReadRow<T>, ReadFilter<S>>, Entity)>
-    for LatestRead<'a, T>
-{
-    fn from((captures, root): (&'a Query<'_, '_, ReadRow<T>, ReadFilter<S>>, Entity)) -> Self {
-        let mut latest = None;
-        for (owner, parent, order, state, data) in captures {
-            if owner.0 != root {
-                continue;
-            }
-            if latest
-                .as_ref()
-                .is_none_or(|(previous, _, _, _)| order.0 > *previous)
-            {
-                latest = Some((order.0, parent, state, data));
-            }
-        }
-        let Some((_, parent, state, data)) = latest else {
-            return Self(None);
-        };
-        if parent.parent() != root || *state != OperationState::Succeeded {
-            return Self(None);
-        }
-        Self(data)
-    }
-}
-#[derive(Bundle)]
-struct IoRequest<J: Component, T: Component> {
-    job: J,
-    guard: PendingGuard,
-    flight: Flight,
-    owner: Owner,
-    parent: ChildOf,
-    order: Order,
-    slot: T,
-    operation: OperationBundle,
-}
-
-impl<J: Component, T: Component> From<(Entity, &mut Sequence, J, T)> for IoRequest<J, T> {
-    fn from((root, sequence, job, slot): (Entity, &mut Sequence, J, T)) -> Self {
-        sequence.0 += 1;
-        let pending = Arc::new(AtomicBool::new(true));
-        let guard = Arc::new(Guard::new(pending.clone()));
-        Self {
-            job,
-            guard: PendingGuard(guard),
-            flight: Flight(pending),
-            owner: Owner(root),
-            parent: ChildOf(root),
-            order: Order(sequence.0),
-            slot,
-            operation: OperationBundle::try_new("dx.ci.io")
-                .unwrap_or_else(|_| OperationBundle::named("dx.ci.io"))
-                .running(),
-        }
-    }
-}
-
-#[derive(Bundle)]
-struct IoEmit<T: Component> {
-    request: IoRequest<Print, T>,
-    #[cfg(test)]
-    emission: Emission,
-}
-
-impl<T: Component> From<(Entity, &mut Sequence, Print, T)> for IoEmit<T> {
-    fn from((root, sequence, job, slot): (Entity, &mut Sequence, Print, T)) -> Self {
-        #[cfg(test)]
-        let emission = Emission(job.0.clone());
-        Self {
-            request: IoRequest::from((root, sequence, job, slot)),
-            #[cfg(test)]
-            emission,
-        }
-    }
-}
-struct ForwardArgs<'a>(&'a [OsString]);
-
-impl<'a> From<&'a CliInvocation> for ForwardArgs<'a> {
-    fn from(invocation: &'a CliInvocation) -> Self {
-        Self(
-            invocation
-                .arguments
-                .get("forward")
-                .map(Vec::as_slice)
-                .unwrap_or_default(),
-        )
-    }
-}
-
-struct EnvText(String);
-
-impl TryFrom<(&Environment, &str)> for EnvText {
-    type Error = String;
-
-    fn try_from((environment, key): (&Environment, &str)) -> Result<Self, String> {
-        environment
-            .get(key)
-            .and_then(OsStr::to_str)
-            .filter(|value| !value.is_empty())
-            .map(|value| Self(value.to_string()))
-            .ok_or_else(|| format!("Missing {key}"))
-    }
-}
 fn initialize(input: Query<&Input>, mut commands: Commands) {
     if !input.is_empty() {
         return;
     }
-    if let Ok(root) = std::env::current_dir() {
+    if let Ok(root) = env::current_dir() {
         commands.spawn((
             Name::new("CI input"),
             Input {
@@ -308,6 +253,7 @@ fn initialize(input: Query<&Input>, mut commands: Commands) {
         ));
     }
 }
+
 fn admit(
     invocations: Query<
         '_,
@@ -342,7 +288,7 @@ fn admit(
                 .insert(CliOutcome(Err("Unknown CI operation".into())));
             continue;
         }
-        let root = vmux_ecs::cli::CliArgOsValue::from((invocation, "root"))
+        let root = CliArgOsValue::from((invocation, "root"))
             .0
             .map(PathBuf::from)
             .unwrap_or_else(|| input.root.clone());
@@ -364,14 +310,119 @@ fn admit(
         ));
     }
 }
+
+fn submit<J, V, const PROCESS: bool>(
+    pending: Query<
+        '_,
+        '_,
+        (
+            Entity,
+            &'static J,
+            &'static PendingGuard,
+            &'static OperationState,
+        ),
+        Without<BlockingTaskRunning<Outcome<J, V>>>,
+    >,
+    mut submit: BlockingSubmit,
+    mut commands: Commands,
+) where
+    J: Component + Clone,
+    V: Send + Sync + 'static,
+    Payload<V>: TryFrom<(J, CancelToken), Error = String>,
+{
+    let lane = if PROCESS { Lane::Process } else { Lane::Short };
+    for (entity, job, guard, state) in &pending {
+        if !matches!(state, OperationState::Pending | OperationState::Running) {
+            commands.entity(entity).try_remove::<(J, PendingGuard)>();
+            continue;
+        }
+        let job = job.clone();
+        let guard = guard.0.clone();
+        if submit.spawn_with_cancel(entity, lane, move |cancel| {
+            let result = if cancel.is_canceled() {
+                Err("CI operation canceled".into())
+            } else {
+                Payload::<V>::try_from((job, cancel)).map(|value| value.0)
+            };
+            Outcome::<J, V> {
+                result,
+                _guard: guard,
+                _job: PhantomData,
+            }
+        }) {
+            commands.entity(entity).try_remove::<(J, PendingGuard)>();
+        }
+    }
+}
+
+fn cleanup<J: Component>(
+    pending: Query<'_, '_, (Entity, &'static OperationState), With<J>>,
+    mut commands: Commands,
+) {
+    for (entity, state) in &pending {
+        if !matches!(state, OperationState::Pending | OperationState::Running) {
+            commands.entity(entity).try_remove::<(J, PendingGuard)>();
+        }
+    }
+}
+
+fn adopt<J, V, D>(
+    results: Query<
+        '_,
+        '_,
+        (
+            Entity,
+            Option<&'static Outcome<J, V>>,
+            Option<&'static BlockingTaskFailed<Outcome<J, V>>>,
+            &'static Owner,
+            &'static ChildOf,
+            &'static OperationState,
+        ),
+        Or<(With<Outcome<J, V>>, With<BlockingTaskFailed<Outcome<J, V>>>)>,
+    >,
+    mut commands: Commands,
+) where
+    J: Component,
+    V: Send + Sync + 'static + Clone,
+    D: Component + From<V>,
+{
+    for (entity, outcome, failed, owner, parent, state) in &results {
+        if owner.0 != parent.parent()
+            || !matches!(state, OperationState::Pending | OperationState::Running)
+        {
+            continue;
+        }
+        if let Some(outcome) = outcome {
+            match &outcome.result {
+                Ok(data) => {
+                    commands
+                        .entity(entity)
+                        .insert((D::from(data.clone()), OperationState::Succeeded));
+                }
+                Err(error) => {
+                    commands
+                        .entity(entity)
+                        .insert((Failed(error.clone()), OperationState::Failed));
+                }
+            }
+        } else if let Some(failed) = failed {
+            commands
+                .entity(entity)
+                .insert((Failed(failed.error.to_string()), OperationState::Failed));
+        }
+        commands
+            .entity(entity)
+            .try_remove::<(Outcome<J, V>, BlockingTaskFailed<Outcome<J, V>>)>();
+    }
+}
+
 fn cancel(
     roots: Query<'_, '_, (Entity, &'static OperationState, Option<&'static Completed>), With<Root>>,
     children: Query<'_, '_, (Entity, &'static Owner, &'static OperationState)>,
     mut commands: Commands,
 ) {
     for (root, state, complete) in &roots {
-        let canceled = *state == OperationState::Canceled
-            || crate::platform::SignalPending::from(()).0.is_some();
+        let canceled = *state == OperationState::Canceled || SignalPending::from(()).0.is_some();
         let failed = complete.is_some_and(|complete| complete.0.is_err());
         if !canceled && !failed {
             continue;
@@ -389,6 +440,7 @@ fn cancel(
         }
     }
 }
+
 fn failures(
     failures: Query<
         '_,
@@ -424,15 +476,17 @@ fn failures(
         }
     }
 }
+
 fn finish(
     roots: Query<'_, '_, (Entity, &'static Completed), (With<Root>, Without<CliOutcome>)>,
     flights: Query<'_, '_, (&'static Owner, &'static Flight)>,
     mut commands: Commands,
 ) {
     for (root, complete) in &roots {
-        if flights.iter().any(|(owner, flight)| {
-            owner.0 == root && flight.0.load(std::sync::atomic::Ordering::Acquire)
-        }) {
+        if flights
+            .iter()
+            .any(|(owner, flight)| owner.0 == root && flight.0.load(Ordering::Acquire))
+        {
             continue;
         }
         let state = if complete.0.is_ok() {

@@ -1,22 +1,28 @@
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
+use std::str;
 
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
-use vmux_ecs::{OperationState, Order};
+use semver::Version;
+use toml::Value;
+use vmux_ecs::{JobWake, OperationState, Order};
 
 use crate::Settings;
-use crate::debug::jobs::{AcquiredLock, Done, FileBytes, ToolOutput};
+use crate::ci::storage::compiler_lint_jobs::{CompilerPayload, Prepare, Read};
+use crate::debug::jobs::{AcquiredLock, Done, FileBytes, RunProcess, ToolOutput};
 use crate::debug::{
-    Complete, DebugIoJobPlugin, Failed, Io, Requested, Root, Sequence, Stage, Work,
+    Complete, DebugIoJobPlugin, Facts, Failed, Io, IoWriter, Requested, Root, Sequence, Stage, Work,
 };
 use crate::execution::Failure;
-use crate::repository::Checkout;
+use crate::project_config::DxProjectConfig;
+use crate::repository::{Checkout, CheckoutToolsRoot};
 
-use crate::ci::storage::compiler_lint_jobs::{CompilerPayload, Prepare, Read};
+pub(crate) use state::Run;
+use state::{CapacitySlot, Directories, Lock, Phase, ToolchainFile, VersionFile};
 
-mod execution;
 mod setup;
+mod state;
 #[cfg(test)]
 mod tests;
 
@@ -29,11 +35,24 @@ impl bevy_app::Plugin for CompilerLintPlugin {
                 DebugIoJobPlugin::<Prepare, (), Done, CompilerPayload<()>>::default(),
                 DebugIoJobPlugin::<Read, Vec<u8>, FileBytes, CompilerPayload<Vec<u8>>>::default(),
                 setup::SetupPlugin,
-                execution::ExecutionPlugin,
             ))
             .configure_sets(
                 Update,
                 (Step::Setup, Step::Execute).chain().in_set(Stage::Decide),
+            )
+            .configure_sets(
+                Update,
+                (ExecStep::Install, ExecStep::Run)
+                    .chain()
+                    .in_set(Step::Execute),
+            )
+            .add_systems(
+                Update,
+                (toolchain, install).chain().in_set(ExecStep::Install),
+            )
+            .add_systems(
+                Update,
+                (fixtures, check, finish).chain().in_set(ExecStep::Run),
             );
     }
 }
@@ -53,30 +72,10 @@ pub(super) enum Step {
     Execute,
 }
 
-#[derive(Component, Clone)]
-#[require(crate::debug::Work, Phase)]
-pub(crate) struct Run {
-    pub fixtures: bool,
-    pub arguments: Option<Vec<OsString>>,
-}
-
-#[derive(Component, Default, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Phase {
-    #[default]
-    Read,
-    Configure,
-    Prepare,
-    GuardBefore,
-    CapacityBefore,
-    Acquire,
-    Adopt,
-    GuardAfter,
-    CapacityAfter,
-    Toolchain,
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum ExecStep {
     Install,
-    Fixtures,
-    Check,
-    Done,
+    Run,
 }
 
 #[derive(Component, Clone)]
@@ -91,28 +90,28 @@ impl Configuration {
             return Err(Failure::message("Compiler lint metadata exceeds 4 KiB"));
         }
         let toolchain =
-            std::str::from_utf8(toolchain).map_err(|error| Failure::message(error.to_string()))?;
+            str::from_utf8(toolchain).map_err(|error| Failure::message(error.to_string()))?;
         let versions =
-            std::str::from_utf8(versions).map_err(|error| Failure::message(error.to_string()))?;
-        let toolchain: toml::Value =
+            str::from_utf8(versions).map_err(|error| Failure::message(error.to_string()))?;
+        let toolchain: Value =
             toml::from_str(toolchain).map_err(|error| Failure::message(error.to_string()))?;
-        let versions: toml::Value =
+        let versions: Value =
             toml::from_str(versions).map_err(|error| Failure::message(error.to_string()))?;
         let channel = toolchain
             .get("toolchain")
             .and_then(|value| value.get("channel"))
-            .and_then(toml::Value::as_str)
+            .and_then(Value::as_str)
             .ok_or_else(|| Failure::message("Missing compiler lint toolchain"))?;
         let version = versions
             .get("dylint")
-            .and_then(toml::Value::as_str)
+            .and_then(Value::as_str)
             .ok_or_else(|| Failure::message("Missing Dylint version"))?;
         if !channel.starts_with("nightly-") {
             return Err(Failure::message(
                 "Compiler lints require a dated nightly toolchain",
             ));
         }
-        semver::Version::parse(version).map_err(|error| Failure::message(error.to_string()))?;
+        Version::parse(version).map_err(|error| Failure::message(error.to_string()))?;
         Ok(Self {
             channel: channel.into(),
             version: version.into(),
@@ -120,17 +119,7 @@ impl Configuration {
     }
 }
 
-#[derive(Component)]
-pub(super) struct ToolchainFile;
-#[derive(Component)]
-pub(super) struct VersionFile;
-#[derive(Component)]
-pub(super) struct Lock;
-#[derive(Component)]
-pub(super) struct Directories;
-#[derive(Component)]
-pub(super) struct CapacitySlot;
-pub(super) type RequestRow = (
+type RequestRow = (
     Entity,
     &'static Run,
     &'static Checkout,
@@ -139,9 +128,9 @@ pub(super) type RequestRow = (
     &'static mut Sequence,
 );
 
-pub(super) type RequestFilter = (With<Root>, Without<Io>, Without<Complete>, Without<Failed>);
+type RequestFilter = (With<Root>, Without<Io>, Without<Complete>, Without<Failed>);
 
-pub(super) type FileRow = (
+type FileRow = (
     &'static FileBytes,
     &'static Read,
     &'static ChildOf,
@@ -150,9 +139,9 @@ pub(super) type FileRow = (
 );
 
 #[derive(SystemParam)]
-pub(super) struct Outputs<'w, 's> {
-    pub(super) toolchain: Query<'w, 's, FileRow, (With<Io>, With<ToolchainFile>)>,
-    pub(super) versions: Query<'w, 's, FileRow, (With<Io>, With<VersionFile>)>,
+struct Outputs<'w, 's> {
+    toolchain: Query<'w, 's, FileRow, (With<Io>, With<ToolchainFile>)>,
+    versions: Query<'w, 's, FileRow, (With<Io>, With<VersionFile>)>,
     locks: Query<
         'w,
         's,
@@ -185,7 +174,7 @@ pub(super) struct Outputs<'w, 's> {
 }
 
 impl Outputs<'_, '_> {
-    pub(super) fn bytes<'a, R: Component>(
+    fn bytes<'a, R: Component>(
         &self,
         files: &'a Query<'_, '_, FileRow, (With<Io>, With<R>)>,
         owner: Entity,
@@ -205,7 +194,7 @@ impl Outputs<'_, '_> {
         Some(latest?.0)
     }
 
-    pub(super) fn lock(&self, owner: Entity) -> Option<(Entity, &AcquiredLock)> {
+    fn lock(&self, owner: Entity) -> Option<(Entity, &AcquiredLock)> {
         let mut latest = None;
         for (entity, value, parent, order, state) in &self.locks {
             if parent.parent() != owner || *state != OperationState::Succeeded {
@@ -222,7 +211,7 @@ impl Outputs<'_, '_> {
         Some((entity, value))
     }
 
-    pub(super) fn capacity(&self, owner: Entity) -> Option<&ToolOutput> {
+    fn capacity(&self, owner: Entity) -> Option<&ToolOutput> {
         let mut latest = None;
         for (value, parent, order, state) in &self.capacities {
             if parent.parent() != owner || *state != OperationState::Succeeded {
@@ -238,9 +227,224 @@ impl Outputs<'_, '_> {
         Some(latest?.0)
     }
 
-    pub(super) fn prepared(&self, owner: Entity) -> bool {
+    fn prepared(&self, owner: Entity) -> bool {
         self.directories.iter().any(|(_, parent, state)| {
             parent.parent() == owner && *state == OperationState::Succeeded
         })
+    }
+}
+
+fn toolchain(
+    mut requests: Query<RequestRow, RequestFilter>,
+    configs: Query<&Configuration>,
+    mut io: IoWriter,
+    wake: Res<JobWake>,
+) {
+    for (entity, _, checkout, settings, mut phase, mut sequence) in &mut requests {
+        if *phase != Phase::Toolchain {
+            continue;
+        }
+        let Ok(configuration) = configs.get(entity) else {
+            continue;
+        };
+        let args = [
+            "toolchain",
+            "install",
+            &configuration.channel,
+            "--profile",
+            "minimal",
+            "--component",
+            "rustc-dev,llvm-tools-preview,rustfmt",
+            "--no-self-update",
+        ]
+        .map(OsString::from)
+        .to_vec();
+        io.request(
+            &mut sequence,
+            entity,
+            &mut None,
+            RunProcess::new(
+                &settings.0,
+                &checkout.root,
+                settings
+                    .0
+                    .get("RUSTUP_BIN")
+                    .unwrap_or(OsStr::new("rustup"))
+                    .to_owned(),
+                args,
+            ),
+            (),
+            false,
+        );
+        *phase = Phase::Install;
+        wake.0.wake_by_ref();
+    }
+}
+
+fn install(
+    mut requests: Query<RequestRow, RequestFilter>,
+    facts: Facts,
+    configs: Query<&Configuration>,
+    mut io: IoWriter,
+    wake: Res<JobWake>,
+) {
+    for (entity, _, checkout, settings, mut phase, mut sequence) in &mut requests {
+        if *phase != Phase::Install || facts.pending(entity) {
+            continue;
+        }
+        let Ok(configuration) = configs.get(entity) else {
+            continue;
+        };
+        let tools = CheckoutToolsRoot::from((checkout, &settings.0)).0;
+        let args = vec![
+            format!("+{}", configuration.channel).into(),
+            "install".into(),
+            "cargo-dylint".into(),
+            "dylint-link".into(),
+            "--version".into(),
+            configuration.version.clone().into(),
+            "--locked".into(),
+            "--root".into(),
+            tools.join(".vmux/dylint").into_os_string(),
+            "--target-dir".into(),
+            tools.join(".vmux/dylint-cargo").into_os_string(),
+        ];
+        io.request(
+            &mut sequence,
+            entity,
+            &mut None,
+            RunProcess::new(
+                &settings.0,
+                &checkout.root,
+                settings
+                    .0
+                    .get("CARGO_BIN")
+                    .unwrap_or(OsStr::new("cargo"))
+                    .to_owned(),
+                args,
+            ),
+            (),
+            false,
+        );
+        *phase = Phase::Fixtures;
+        wake.0.wake_by_ref();
+    }
+}
+
+fn fixtures(
+    mut requests: Query<RequestRow, RequestFilter>,
+    facts: Facts,
+    configs: Query<&Configuration>,
+    mut io: IoWriter,
+    wake: Res<JobWake>,
+) {
+    for (entity, request, checkout, settings, mut phase, mut sequence) in &mut requests {
+        if *phase != Phase::Fixtures || facts.pending(entity) {
+            continue;
+        }
+        let Ok(configuration) = configs.get(entity) else {
+            continue;
+        };
+        let Some(relative) = DxProjectConfig::load(&checkout.root)
+            .ok()
+            .and_then(|config| config.lint.dylint_path)
+        else {
+            *phase = Phase::Done;
+            wake.0.wake_by_ref();
+            continue;
+        };
+        if request.fixtures {
+            let args = vec![
+                format!("+{}", configuration.channel).into(),
+                "test".into(),
+                "--locked".into(),
+                "--lib".into(),
+            ];
+            io.request(
+                &mut sequence,
+                entity,
+                &mut None,
+                RunProcess::new(
+                    &settings.0,
+                    &checkout.root.join(&relative),
+                    settings
+                        .0
+                        .get("CARGO_BIN")
+                        .unwrap_or(OsStr::new("cargo"))
+                        .to_owned(),
+                    args,
+                ),
+                (),
+                false,
+            );
+        }
+        *phase = Phase::Check;
+        wake.0.wake_by_ref();
+    }
+}
+
+fn check(
+    mut requests: Query<RequestRow, RequestFilter>,
+    facts: Facts,
+    configs: Query<&Configuration>,
+    mut io: IoWriter,
+    wake: Res<JobWake>,
+) {
+    for (entity, request, checkout, settings, mut phase, mut sequence) in &mut requests {
+        if *phase != Phase::Check || facts.pending(entity) {
+            continue;
+        }
+        let Ok(configuration) = configs.get(entity) else {
+            continue;
+        };
+        let Some(relative) = DxProjectConfig::load(&checkout.root)
+            .ok()
+            .and_then(|config| config.lint.dylint_path)
+        else {
+            *phase = Phase::Done;
+            wake.0.wake_by_ref();
+            continue;
+        };
+        if let Some(arguments) = &request.arguments {
+            let mut args = vec![
+                format!("+{}", configuration.channel).into(),
+                "dylint".into(),
+                "--path".into(),
+                checkout.root.join(&relative).into_os_string(),
+                "--".into(),
+            ];
+            if arguments.is_empty() {
+                args.extend(["--locked", "--workspace", "--all-targets"].map(OsString::from));
+            } else {
+                args.extend(arguments.iter().cloned());
+            }
+            io.request(
+                &mut sequence,
+                entity,
+                &mut None,
+                RunProcess::new(
+                    &settings.0,
+                    &checkout.root,
+                    settings
+                        .0
+                        .get("CARGO_BIN")
+                        .unwrap_or(OsStr::new("cargo"))
+                        .to_owned(),
+                    args,
+                ),
+                (),
+                false,
+            );
+        }
+        *phase = Phase::Done;
+        wake.0.wake_by_ref();
+    }
+}
+
+fn finish(mut requests: Query<RequestRow, RequestFilter>, facts: Facts, mut io: IoWriter) {
+    for (entity, _, _, _, phase, _) in &mut requests {
+        if *phase == Phase::Done && !facts.pending(entity) {
+            io.commands.entity(entity).insert(Complete);
+        }
     }
 }

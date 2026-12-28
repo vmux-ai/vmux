@@ -1,47 +1,96 @@
-use std::ffi::OsString;
+use std::env;
+use std::fs::Metadata;
+use std::marker::PhantomData;
+use std::process::Output;
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 
 use bevy_app::{App, PreUpdate, Update};
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
-use vmux_ecs::JobWake;
 use vmux_ecs::cli::CliOutcome;
-use vmux_ecs::{OperationBundle, OperationState};
-use vmux_job::JobSet;
+use vmux_ecs::{JobWake, OperationBundle, OperationState};
+use vmux_job::{
+    BlockingSubmit, BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskRunning, CancelToken,
+    JobSet, Lane,
+};
 
-use crate::debug::jobs::{Flight, FlightPending};
+use crate::debug::jobs::{Flight, FlightPending, Guard as JobGuard};
 use crate::execution::Failure;
-use crate::repository::Checkout;
+use crate::platform::SignalPending;
+use crate::policy::Policy;
+use crate::project_config::DxProjectConfig;
+use crate::repository::{Checkout, CheckoutToolsRoot};
 use crate::storage::Storage;
-use crate::storage_runtime::jobs::{Done, Inspect, PathMetadata, ToolOutput};
+use crate::storage_runtime::jobs::{Capture, Done, Inspect, PathMetadata, Payload, ToolOutput};
+use crate::target_lock::TargetLock;
+use crate::tui::FailedDiagnostic;
 use crate::{Completion, Settings};
-use jobs::{Fingerprint, Lock};
+use jobs::{Acquire, CreateDirectory, Fingerprint, Handoff, Lock, SourceKey};
 
-mod io;
+use state::{
+    Arguments, Bootstrap, Caller, Complete, Failed, Guard, Io, Owner, Phase, Received, Submitted,
+};
+pub(crate) use state::{Checked, Compiling, Requested, Waiting};
+
 pub mod jobs;
+mod state;
 mod steps;
 
 pub(crate) struct ToolingPlugin;
 
 impl bevy_app::Plugin for ToolingPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins((io::ToolingIoPlugin, steps::StepsPlugin))
-            .configure_sets(
-                Update,
-                (Stage::Collect, Stage::Decide, Stage::Submit, Stage::Finish)
-                    .chain()
-                    .in_set(JobSet::Apply)
-                    .after(crate::Stage::Execute),
+        app.add_plugins((
+            BlockingTaskPlugin::<Outcome<Inspect, Option<Metadata>>>::default(),
+            BlockingTaskPlugin::<Outcome<SourceKey, String>>::default(),
+            BlockingTaskPlugin::<Outcome<CreateDirectory, ()>>::default(),
+            BlockingTaskPlugin::<Outcome<Acquire, Arc<TargetLock>>>::default(),
+            BlockingTaskPlugin::<Outcome<Capture, Output>>::default(),
+            BlockingTaskPlugin::<Outcome<Handoff, ()>>::default(),
+            steps::StepsPlugin,
+        ))
+        .configure_sets(
+            Update,
+            (Stage::Collect, Stage::Decide, Stage::Submit, Stage::Finish)
+                .chain()
+                .in_set(JobSet::Apply)
+                .after(crate::Stage::Execute),
+        )
+        .configure_sets(
+            Update,
+            (DecideStep::Guard, DecideStep::Advance)
+                .chain()
+                .in_set(Stage::Decide),
+        )
+        .add_observer(accept)
+        .add_systems(PreUpdate, cancel)
+        .add_systems(
+            Update,
+            (
+                receive::<Inspect, Option<Metadata>, PathMetadata>,
+                receive::<SourceKey, String, Fingerprint>,
+                receive::<CreateDirectory, (), Done>,
+                receive::<Acquire, Arc<TargetLock>, Lock>,
+                receive::<Capture, Output, ToolOutput>,
+                receive::<Handoff, (), Done>,
             )
-            .configure_sets(
-                Update,
-                (DecideStep::Guard, DecideStep::Advance)
-                    .chain()
-                    .in_set(Stage::Decide),
+                .in_set(Stage::Collect),
+        )
+        .add_systems(Update, (cancel, guard).chain().in_set(DecideStep::Guard))
+        .add_systems(
+            Update,
+            (
+                submit::<Inspect, Option<Metadata>>,
+                submit::<SourceKey, String>,
+                submit::<CreateDirectory, ()>,
+                submit::<Acquire, Arc<TargetLock>>,
+                submit::<Capture, Output>,
+                submit::<Handoff, ()>,
             )
-            .add_observer(accept)
-            .add_systems(PreUpdate, cancel)
-            .add_systems(Update, (cancel, guard).chain().in_set(DecideStep::Guard))
-            .add_systems(Update, finish.in_set(Stage::Finish));
+                .in_set(Stage::Submit),
+        )
+        .add_systems(Update, finish.in_set(Stage::Finish));
     }
 }
 
@@ -59,78 +108,15 @@ pub(crate) enum Stage {
     Finish,
 }
 
-#[derive(Component)]
-pub(crate) struct Compiling(pub std::time::Instant);
-
-#[derive(Component)]
-pub(crate) struct Waiting;
-
-#[derive(Component)]
-pub(crate) struct Checked;
-
-#[derive(EntityEvent)]
-pub(crate) struct Requested {
-    pub entity: Entity,
-    pub checkout: Checkout,
-    pub environment: crate::environment::Environment,
-}
-
-#[derive(Component)]
-#[require(Phase)]
-pub(super) struct Bootstrap;
-
-#[derive(Component)]
-pub(super) struct Caller(pub(super) Entity);
-
-#[derive(Component)]
-pub(super) struct Arguments(pub(super) Vec<OsString>);
-
-#[derive(Component, Clone, Copy, PartialEq, Eq, Default)]
-pub(super) enum Phase {
-    #[default]
-    Manifest,
-    Source,
-    Cache,
-    Create,
-    Guard,
-    Acquire,
-    Recheck,
-    Compile,
-    Binary,
-    Release,
-    Handoff,
-}
-
-#[derive(Component)]
-pub(super) struct Owner(pub(super) Entity);
-
-#[derive(Component)]
-pub(super) struct Io;
-
-#[derive(Component)]
-pub(super) struct Submitted;
-
-#[derive(Component)]
-pub(super) struct Received;
-
-#[derive(Component)]
-pub(super) struct Failed(pub(super) Failure);
-
-#[derive(Component)]
-pub(super) struct Complete;
-
-#[derive(Component)]
-pub(super) struct Guard;
-
 #[derive(SystemParam)]
-pub(super) struct Scope<'w, 's> {
-    pub(super) pending: Query<'w, 's, &'static Owner, (With<Io>, Without<Received>)>,
-    pub(super) guards: Query<'w, 's, &'static Owner, With<Guard>>,
-    pub(super) loans: Query<'w, 's, &'static Lock, With<Bootstrap>>,
-    pub(super) flights: Query<'w, 's, (&'static Owner, &'static Flight)>,
+struct Scope<'w, 's> {
+    pending: Query<'w, 's, &'static Owner, (With<Io>, Without<Received>)>,
+    guards: Query<'w, 's, &'static Owner, With<Guard>>,
+    loans: Query<'w, 's, &'static Lock, With<Bootstrap>>,
+    flights: Query<'w, 's, (&'static Owner, &'static Flight)>,
 }
 
-pub(super) type AdvanceRequestRow = (
+type AdvanceRequestRow = (
     Entity,
     &'static Checkout,
     &'static Settings,
@@ -138,9 +124,9 @@ pub(super) type AdvanceRequestRow = (
     &'static mut Phase,
 );
 
-pub(super) type AdvanceRequestFilter = (With<Bootstrap>, Without<Failed>, Without<Complete>);
+type AdvanceRequestFilter = (With<Bootstrap>, Without<Failed>, Without<Complete>);
 
-pub(super) type AdvanceResultRow = (
+type AdvanceResultRow = (
     Entity,
     &'static Owner,
     Option<&'static PathMetadata>,
@@ -150,11 +136,145 @@ pub(super) type AdvanceResultRow = (
     Option<&'static ToolOutput>,
 );
 
+#[derive(Component)]
+struct SubmittedParent(Entity);
+
+#[derive(Component)]
+struct Outcome<J, V> {
+    result: Result<V, Failure>,
+    _guard: Arc<JobGuard>,
+    _job: PhantomData<fn() -> J>,
+}
+
+fn receive<J, V, D>(
+    results: Query<
+        (
+            Entity,
+            Option<&Outcome<J, V>>,
+            Option<&BlockingTaskFailed<Outcome<J, V>>>,
+            &SubmittedParent,
+            &Owner,
+            &ChildOf,
+        ),
+        (
+            Or<(With<Outcome<J, V>>, With<BlockingTaskFailed<Outcome<J, V>>>)>,
+            Without<Received>,
+        ),
+    >,
+    requests: Query<&OperationState, (With<Bootstrap>, Without<Failed>)>,
+    callers: Query<(&Caller, Option<&ChildOf>)>,
+    mut commands: Commands,
+) where
+    J: Component,
+    V: Send + Sync + 'static + Clone,
+    D: Component + From<V>,
+{
+    for (entity, outcome, failed, submitted_parent, owner, parent) in &results {
+        let valid = callers
+            .get(owner.0)
+            .is_ok_and(|(caller, parent)| parent.is_some_and(|parent| parent.parent() == caller.0))
+            && parent.parent() == owner.0
+            && submitted_parent.0 == parent.parent()
+            && requests
+                .get(owner.0)
+                .is_ok_and(|state| *state == OperationState::Running);
+        if !valid {
+            commands
+                .entity(entity)
+                .try_remove::<(Outcome<J, V>, BlockingTaskFailed<Outcome<J, V>>)>();
+            continue;
+        }
+        let result = match (outcome, failed) {
+            (Some(outcome), _) => outcome.result.clone(),
+            (None, Some(failed)) => Err(Failure::message(failed.error.to_string())),
+            (None, None) => continue,
+        };
+        match result {
+            Ok(value) => {
+                commands.entity(entity).insert((
+                    D::from(value),
+                    Received,
+                    OperationState::Succeeded,
+                ));
+            }
+            Err(error) => {
+                commands.entity(owner.0).insert(Failed(error));
+            }
+        }
+        commands
+            .entity(entity)
+            .try_remove::<(Outcome<J, V>, BlockingTaskFailed<Outcome<J, V>>)>();
+    }
+}
+
+fn submit<J, V>(
+    pending: Query<
+        (Entity, &J, &Owner, &ChildOf),
+        (
+            With<Io>,
+            Without<Submitted>,
+            Without<BlockingTaskRunning<Outcome<J, V>>>,
+        ),
+    >,
+    requests: Query<(Option<&Lock>, &OperationState), (With<Bootstrap>, Without<Failed>)>,
+    callers: Query<(&Caller, Option<&ChildOf>)>,
+    wake: Res<JobWake>,
+    mut submit: BlockingSubmit,
+    mut commands: Commands,
+) where
+    J: Component + Clone,
+    V: Send + Sync + 'static,
+    Payload<V>: TryFrom<(J, CancelToken), Error = Failure>,
+{
+    for (entity, job, owner, parent) in &pending {
+        let Ok((lock, state)) = requests.get(owner.0) else {
+            continue;
+        };
+        if *state != OperationState::Running
+            || !callers.get(owner.0).is_ok_and(|(caller, parent)| {
+                parent.is_some_and(|parent| parent.parent() == caller.0)
+            })
+        {
+            continue;
+        }
+        let loan: Option<Arc<TargetLock>> = lock.map(|lock| lock.0.clone());
+        let complete = Arc::new(AtomicBool::new(false));
+        let flight = Flight(complete.clone());
+        let guard = Arc::new(JobGuard::new(
+            loan,
+            Vec::new(),
+            complete,
+            wake.0.clone(),
+            None,
+        ));
+        let job = job.clone();
+        if submit.spawn_with_cancel(entity, Lane::Process, move |cancel| {
+            let result = if cancel.is_canceled() {
+                Err(Failure::message("CLI bootstrap canceled"))
+            } else {
+                Payload::<V>::try_from((job, cancel)).map(|value| value.0)
+            };
+            Outcome::<J, V> {
+                result,
+                _guard: guard,
+                _job: PhantomData,
+            }
+        }) {
+            commands.entity(entity).insert((
+                Submitted,
+                SubmittedParent(parent.parent()),
+                flight,
+                OperationState::Running,
+            ));
+        }
+    }
+}
+
 fn accept(event: On<Requested>, existing: Query<(), With<Waiting>>, mut commands: Commands) {
     if existing.contains(event.entity) {
         return;
     }
-    let policy = match crate::policy::Policy::configured(&event.environment) {
+    let policy = match Policy::configured(&event.environment) {
         Ok(policy) => policy,
         Err(error) => {
             commands
@@ -163,7 +283,7 @@ fn accept(event: On<Requested>, existing: Query<(), With<Waiting>>, mut commands
             return;
         }
     };
-    let config = crate::project_config::DxProjectConfig::load(&event.checkout.root).ok();
+    let config = DxProjectConfig::load(&event.checkout.root).ok();
     let Some(dx_dir) = config
         .as_ref()
         .and_then(|cfg| cfg.workspace.dx_dir.clone())
@@ -173,7 +293,7 @@ fn accept(event: On<Requested>, existing: Query<(), With<Waiting>>, mut commands
         return;
     };
     let mut checkout = event.checkout.clone();
-    checkout.target = crate::repository::CheckoutToolsRoot::from((&checkout, &event.environment))
+    checkout.target = CheckoutToolsRoot::from((&checkout, &event.environment))
         .0
         .join(".vmux/cargo");
     checkout.build_target = None;
@@ -182,7 +302,7 @@ fn accept(event: On<Requested>, existing: Query<(), With<Waiting>>, mut commands
             Bootstrap,
             Caller(event.entity),
             Phase::Manifest,
-            Arguments(std::env::args_os().skip(1).collect()),
+            Arguments(env::args_os().skip(1).collect()),
             OperationBundle::named("dx.bootstrap").running(),
             Settings(event.environment.clone()),
             Storage::new(policy),
@@ -239,13 +359,13 @@ fn cancel(
     mut commands: Commands,
 ) {
     for (entity, caller, parent) in &requests {
-        if crate::platform::SignalPending::from(()).0.is_none()
+        if SignalPending::from(()).0.is_none()
             && parent.is_some_and(|parent| parent.parent() == caller.0)
             && invocations.contains(caller.0)
         {
             continue;
         };
-        let signal = crate::platform::SignalPending::from(()).0.unwrap_or(15);
+        let signal = SignalPending::from(()).0.unwrap_or(15);
         commands.entity(entity).insert((
             Failed(Failure::interrupted(signal)),
             OperationState::Canceled,
@@ -301,7 +421,7 @@ fn finish(
         match failed {
             Some(failed) => {
                 commands.entity(caller.0).insert((
-                    crate::tui::FailedDiagnostic(failed.0.to_string()),
+                    FailedDiagnostic(failed.0.to_string()),
                     CliOutcome(Ok(failed.0.code() as u8)),
                 ));
             }

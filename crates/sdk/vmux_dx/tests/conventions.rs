@@ -71,6 +71,8 @@ mod layout_boundaries;
 mod long_chain;
 #[path = "conventions/lsp_boundaries.rs"]
 mod lsp_boundaries;
+#[path = "conventions/micro_plugins.rs"]
+mod micro_plugins;
 #[path = "conventions/module_layout.rs"]
 mod module_layout;
 #[path = "conventions/non_driver_impl.rs"]

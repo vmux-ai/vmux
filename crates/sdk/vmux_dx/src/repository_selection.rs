@@ -1,47 +1,68 @@
+use std::collections::BTreeSet;
+use std::env;
 use std::ffi::OsString;
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use bevy_app::{App, PreStartup, Update};
 use bevy_ecs::prelude::*;
-use vmux_ecs::JobWake;
-use vmux_ecs::cli::{CliInvocation, CliOutcome, CliWake};
-use vmux_ecs::{Cwd, OperationBundle, OperationState, Order};
+use vmux_ecs::cli::{CliArgOsValue, CliInvocation, CliOutcome, CliWake};
+use vmux_ecs::{Cwd, JobWake, OperationBundle, OperationState, Order};
 use vmux_job::{BlockingTaskPlugin, JobSet};
 
-use crate::Completed;
 use crate::debug::jobs::{Flight, FlightPending};
 use crate::doctor::{DoctorProbeSnapshot, StandaloneDoctor};
+use crate::environment::ProcessEnvironment;
+use crate::platform::SignalPending;
 use crate::project_config::ProjectConfigLoader;
 use crate::project_kind::ProjectKind;
-use crate::repository::Checkout;
-use crate::repository::Read;
+use crate::repository::{Checkout, ConfiguredTarget, Read};
+use crate::{Accepted, Completed};
 
-mod resolution;
+pub use state::Input;
+use state::{
+    Choice, Common, CommonRead, Directory, Inspected, Listed, Location, Missing, Normalized,
+    Origin, Received, RootRead, RootSetting, Scan, Scanned, Seeded, Worktree, WorktreesRead,
+};
+
 mod scan;
+mod state;
 
 pub(crate) struct RepositorySelectionPlugin;
 
 impl bevy_app::Plugin for RepositorySelectionPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins((
-            BlockingTaskPlugin::<scan::ReadOutcome>::default(),
-            scan::ScanPlugin,
-            resolution::ResolutionPlugin,
-        ))
-        .add_systems(PreStartup, ensure_job_wake)
-        .configure_sets(Update, Stage::Resolve.in_set(JobSet::Apply))
-        .configure_sets(
-            Update,
-            (Step::Prepare, Step::Scan, Step::Select)
-                .chain()
-                .in_set(Stage::Resolve),
-        )
-        .add_systems(
-            Update,
-            (request, seed, locate, inspect, cancel)
-                .chain()
-                .in_set(Step::Prepare),
-        );
+        app.init_resource::<ProcessEnvironment>()
+            .add_plugins((
+                BlockingTaskPlugin::<scan::ReadOutcome>::default(),
+                scan::ScanPlugin,
+            ))
+            .add_systems(PreStartup, ensure_job_wake)
+            .configure_sets(Update, Stage::Resolve.in_set(JobSet::Apply))
+            .configure_sets(
+                Update,
+                (Step::Prepare, Step::Scan, Step::Select)
+                    .chain()
+                    .in_set(Stage::Resolve),
+            )
+            .configure_sets(
+                Update,
+                (PrepareStep::Locate, PrepareStep::Inspect)
+                    .chain()
+                    .in_set(Step::Prepare),
+            )
+            .add_systems(
+                Update,
+                (request, seed, locate).chain().in_set(PrepareStep::Locate),
+            )
+            .add_systems(
+                Update,
+                (inspect, cancel).chain().in_set(PrepareStep::Inspect),
+            )
+            .add_systems(
+                Update,
+                (settle, choose, finish).chain().in_set(Step::Select),
+            );
     }
 }
 
@@ -57,6 +78,12 @@ pub(super) enum Step {
     Select,
 }
 
+#[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum PrepareStep {
+    Locate,
+    Inspect,
+}
+
 fn ensure_job_wake(
     wake: Option<Res<JobWake>>,
     cli_wake: Option<Res<CliWake>>,
@@ -64,41 +91,9 @@ fn ensure_job_wake(
 ) {
     if wake.is_none() {
         let target = cli_wake.map_or_else(CliWake::current, |wake| wake.clone());
-        commands.insert_resource(JobWake(std::sync::Arc::new(target).into()));
+        commands.insert_resource(JobWake(Arc::new(target).into()));
     }
 }
-
-#[derive(Component)]
-pub struct Input {
-    pub path: PathBuf,
-    pub branch: Option<OsString>,
-    pub allow_external: bool,
-}
-
-#[derive(Component)]
-struct Seeded;
-
-#[derive(Component)]
-struct Directory {
-    client: bool,
-    cloud: bool,
-    external: bool,
-}
-
-#[derive(Component)]
-pub(super) struct Location(pub(super) Entity);
-
-#[derive(Component)]
-pub(super) struct Inspected;
-
-#[derive(Component)]
-pub(super) struct Worktree {
-    pub(super) branch: Option<OsString>,
-    pub(super) cloud: bool,
-}
-
-#[derive(Component)]
-pub(super) struct Choice(pub(super) Entity);
 
 fn request(
     requests: Query<
@@ -131,9 +126,9 @@ fn request(
         {
             continue;
         }
-        let path = match vmux_ecs::cli::CliArgOsValue::from((invocation, "root")).0 {
+        let path = match CliArgOsValue::from((invocation, "root")).0 {
             Some(path) => PathBuf::from(path),
-            None => match std::env::current_dir() {
+            None => match env::current_dir() {
                 Ok(path) => path,
                 Err(error) => {
                     commands
@@ -143,7 +138,7 @@ fn request(
                 }
             },
         };
-        let branch = vmux_ecs::cli::CliArgOsValue::from((invocation, "branch"))
+        let branch = CliArgOsValue::from((invocation, "branch"))
             .0
             .map(OsString::from);
         let allow_external = branch.is_none()
@@ -243,46 +238,6 @@ fn locate(
     }
 }
 
-#[derive(Component)]
-pub(super) struct Scanned;
-
-#[derive(Component)]
-pub(super) struct Scan {
-    pub(super) cloud: bool,
-    pub(super) nested: bool,
-    pub(super) owner: Entity,
-}
-
-#[derive(Component)]
-pub(super) struct Listed;
-
-#[derive(Component)]
-pub(super) struct Common(pub(super) PathBuf);
-
-#[derive(Component)]
-pub(super) struct RootSetting(pub(super) Option<PathBuf>);
-
-#[derive(Component)]
-pub(super) struct Normalized;
-
-#[derive(Component)]
-pub(super) struct Origin(pub(super) Entity);
-
-#[derive(Component)]
-pub(super) struct WorktreesRead;
-
-#[derive(Component)]
-pub(super) struct CommonRead;
-
-#[derive(Component)]
-pub(super) struct RootRead;
-
-#[derive(Component)]
-pub(super) struct Received(pub(super) String);
-
-#[derive(Component)]
-pub(super) struct Missing;
-
 fn inspect(
     requests: Query<(Entity, &Input, &Location), (Without<Scanned>, Without<CliOutcome>)>,
     directories: Query<(&Cwd, &Directory)>,
@@ -316,7 +271,7 @@ fn cancel(
         (
             With<Input>,
             Without<Checkout>,
-            Without<crate::Accepted>,
+            Without<Accepted>,
             Without<CliOutcome>,
         ),
     >,
@@ -325,7 +280,7 @@ fn cancel(
     flights: Query<&Flight>,
     mut commands: Commands,
 ) {
-    let pending = crate::platform::SignalPending::from(());
+    let pending = SignalPending::from(());
     let Some(signal) = pending.0 else {
         return;
     };
@@ -344,6 +299,156 @@ fn cancel(
                 if parent.parent() == scan_entity {
                     *state = OperationState::Canceled;
                 }
+            }
+        }
+    }
+}
+
+fn settle(
+    requests: Query<(Entity, &Children), (With<Scanned>, Without<Inspected>, Without<CliOutcome>)>,
+    completed: Query<Entity, (With<Scan>, With<Completed>)>,
+    scans: Query<Entity, With<Scan>>,
+    worktrees: Query<(Entity, &Cwd, &Worktree, &ChildOf)>,
+    mut commands: Commands,
+) {
+    for (request, children) in &requests {
+        if children
+            .iter()
+            .any(|child| scans.contains(child) && !completed.contains(child))
+        {
+            continue;
+        }
+        let mut paths = BTreeSet::new();
+        for (entity, cwd, worktree, parent) in &worktrees {
+            if parent.parent() == request && !worktree.cloud && !paths.insert(cwd.0.clone()) {
+                commands.entity(entity).despawn();
+            }
+        }
+        commands.entity(request).insert(Inspected);
+    }
+}
+
+fn choose(
+    requests: Query<
+        (Entity, &Input, &Location),
+        (With<Inspected>, Without<Choice>, Without<CliOutcome>),
+    >,
+    worktrees: Query<(Entity, &Cwd, &Worktree, &ChildOf)>,
+    mut commands: Commands,
+) {
+    if SignalPending::from(()).0.is_some() {
+        return;
+    }
+    for (request, input, location) in &requests {
+        let Some(name) = &input.branch else {
+            commands.entity(request).insert(Choice(location.0));
+            continue;
+        };
+        let mut best = None;
+        let mut ambiguous = false;
+        for (entity, folder, worktree, parent) in &worktrees {
+            if parent.parent() != request {
+                continue;
+            }
+            let rank = if worktree.branch.as_deref() == Some(name.as_os_str()) {
+                if worktree.cloud { 0 } else { 1 }
+            } else if folder.0.file_name() == Some(name.as_os_str()) {
+                if worktree.cloud { 2 } else { 3 }
+            } else {
+                continue;
+            };
+            match best {
+                None => {
+                    best = Some((entity, rank));
+                    ambiguous = false;
+                }
+                Some((_, previous)) if rank < previous => {
+                    best = Some((entity, rank));
+                    ambiguous = false;
+                }
+                Some((_, previous)) if rank == previous => ambiguous = true,
+                _ => {}
+            }
+        }
+        if ambiguous {
+            let error = if best.is_some_and(|(_, rank)| rank >= 2) {
+                "Worktree alias is ambiguous; use the full branch name"
+            } else {
+                "Branch matches multiple worktrees"
+            };
+            commands
+                .entity(request)
+                .insert(CliOutcome(Err(error.into())));
+        } else if let Some((entity, _)) = best {
+            commands.entity(request).insert(Choice(entity));
+        } else {
+            commands.entity(request).insert(CliOutcome(Err(
+                "Branch has no worktree; create its worktree explicitly first".into(),
+            )));
+        }
+    }
+}
+
+fn finish(
+    requests: Query<(Entity, &Input, &Choice), (Without<Checkout>, Without<CliOutcome>)>,
+    folders: Query<&Cwd>,
+    process_env: Res<ProcessEnvironment>,
+    mut commands: Commands,
+) {
+    if SignalPending::from(()).0.is_some() {
+        return;
+    }
+    for (entity, input, choice) in &requests {
+        let Ok(folder) = folders.get(choice.0) else {
+            continue;
+        };
+        let mut root = folder.0.clone();
+        let is_cloud = root.join("dx/vmux.ron").is_file()
+            || root.join("dx/feature.ron").is_file()
+            || root.join("docker-compose.yml").is_file()
+            || root.join(".gitmodules").is_file();
+        let is_external = input.allow_external && !is_cloud && ProjectKind::is_external_root(&root);
+        if !is_external && !ProjectConfigLoader::has_manifest(&root) {
+            let nested = root.join("client");
+            if ProjectConfigLoader::has_manifest(&nested) {
+                root = nested;
+            } else if let Some(sibling) = root.parent().map(|parent| parent.join("vmux"))
+                && ProjectConfigLoader::has_manifest(&sibling)
+            {
+                root = sibling;
+            }
+        }
+        if !is_external && !ProjectConfigLoader::has_manifest(&root) {
+            commands.entity(entity).insert(CliOutcome(Err(
+                "Selected checkout has no initialized Vmux project manifest (vmux.toml)".into(),
+            )));
+            continue;
+        }
+        let root = match root.canonicalize() {
+            Ok(root) => root,
+            Err(error) => {
+                commands
+                    .entity(entity)
+                    .insert(CliOutcome(Err(error.to_string())));
+                continue;
+            }
+        };
+        match ConfiguredTarget::try_from((
+            root.as_path(),
+            process_env.0.get("CARGO_TARGET_DIR"),
+            process_env.0.get("CARGO_BUILD_TARGET"),
+        )) {
+            Ok(configured) => {
+                commands.entity(entity).insert(Checkout {
+                    root,
+                    target: configured.target,
+                    build_target: configured.build_target,
+                });
+            }
+            Err(error) => {
+                commands
+                    .entity(entity)
+                    .insert(CliOutcome(Err(error.to_string())));
             }
         }
     }

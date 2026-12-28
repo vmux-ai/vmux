@@ -1,46 +1,83 @@
-use std::path::PathBuf;
+use std::collections::HashSet;
+use std::fs::Metadata;
+use std::marker::PhantomData;
 use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 
 use bevy_app::{App, PreUpdate, Update};
 use bevy_ecs::prelude::*;
-use vmux_ecs::{Cwd, OperationBundle, OperationState, Order, Ready};
-use vmux_job::JobSet;
+use vmux_ecs::{Cwd, JobWake, OperationBundle, OperationState, Order, Ready};
+use vmux_job::{
+    BlockingSubmit, BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskRunning, CancelToken,
+    JobSet, Lane,
+};
 
-use crate::Attempt;
+use crate::debug::jobs::{Flight, Guard};
 use crate::execution::Failure;
-use crate::temporary::Temporary;
+use crate::platform::SignalPending;
+use crate::reset::jobs::Rename;
+use crate::storage_runtime::jobs::{Done, Inspect, PathMetadata, Payload, Remove};
+use crate::{Attempt, Completed, Retirement};
 
-mod io;
+use state::{
+    Aborting, Backup, Io, IoRequest, Owner, PurposeKind, Received, Reported, State, Submitted,
+};
+pub(crate) use state::{Destination, Drained, Failed, Move, Publication};
+
+mod state;
 mod steps;
 
 pub(crate) struct PublicationPlugin;
 
 impl bevy_app::Plugin for PublicationPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins((io::PublicationIoPlugin, steps::StepsPlugin))
-            .configure_sets(
-                Update,
-                (
-                    Stage::Submit.in_set(JobSet::Submit),
-                    (Stage::Collect, Stage::Decide, Stage::Finish)
-                        .chain()
-                        .in_set(JobSet::Apply)
-                        .after(crate::Stage::Execute),
-                ),
-            )
-            .configure_sets(
-                Update,
-                (DecideStep::Start, DecideStep::Apply, DecideStep::End)
+        app.add_plugins((
+            BlockingTaskPlugin::<Outcome<Inspect, Option<Metadata>>>::default(),
+            BlockingTaskPlugin::<Outcome<Rename, ()>>::default(),
+            BlockingTaskPlugin::<Outcome<Remove, ()>>::default(),
+            steps::StepsPlugin,
+        ))
+        .configure_sets(
+            Update,
+            (
+                Stage::Submit.in_set(JobSet::Submit),
+                (Stage::Collect, Stage::Decide, Stage::Finish)
                     .chain()
-                    .in_set(Stage::Decide),
+                    .in_set(JobSet::Apply)
+                    .after(crate::Stage::Execute),
+            ),
+        )
+        .configure_sets(
+            Update,
+            (DecideStep::Start, DecideStep::Apply, DecideStep::End)
+                .chain()
+                .in_set(Stage::Decide),
+        )
+        .add_systems(PreUpdate, cancel)
+        .add_systems(
+            Update,
+            (
+                collect::<Inspect, Option<Metadata>, PathMetadata>,
+                collect::<Rename, (), Done>,
+                collect::<Remove, (), Done>,
             )
-            .add_systems(PreUpdate, cancel)
-            .add_systems(
-                Update,
-                (initialize, cancel).chain().in_set(DecideStep::Start),
+                .in_set(Stage::Collect),
+        )
+        .add_systems(
+            Update,
+            (initialize, cancel).chain().in_set(DecideStep::Start),
+        )
+        .add_systems(Update, retire.in_set(DecideStep::End))
+        .add_systems(
+            Update,
+            (
+                submit::<Inspect, Option<Metadata>>,
+                submit::<Rename, ()>,
+                submit::<Remove, ()>,
             )
-            .add_systems(Update, retire.in_set(DecideStep::End))
-            .add_systems(Update, finish.in_set(Stage::Finish));
+                .in_set(Stage::Submit),
+        )
+        .add_systems(Update, finish.in_set(Stage::Finish));
     }
 }
 
@@ -59,75 +96,14 @@ pub(super) enum Stage {
     Finish,
 }
 
-#[derive(Component)]
-pub(crate) struct Publication {
-    pub owner: Entity,
-    pub lease: Option<Arc<crate::target_lock::TargetLock>>,
-    pub context: Entity,
-    pub attempt: u64,
-    pub staging: Arc<Temporary>,
-}
-
-#[derive(Component)]
-#[require(State)]
-pub(crate) struct Move;
-
-#[derive(Component)]
-pub(crate) struct Destination(pub PathBuf);
-
-#[derive(Component, Clone, Copy, Default, PartialEq, Eq, Debug)]
-pub(super) enum State {
-    #[default]
-    Pending,
-    Inspecting,
-    Prepared,
-    BackingUp,
-    BackupFailed,
-    BackedUp,
-    Publishing,
-    Published,
-    RollbackInspect,
-    Removing,
-    Restoring,
-    RestoreFailed,
-    Restored,
-}
-
-#[derive(Component)]
-pub(super) struct Backup(pub(super) PathBuf);
-
-#[derive(Component)]
-pub(super) struct Aborting;
-
-#[derive(Component)]
-pub(crate) struct Failed(pub Failure);
-
-#[derive(Component)]
-pub(crate) struct Drained;
-
-#[derive(Component)]
-pub(super) struct Owner(pub(super) Entity);
-
-#[derive(Component)]
-pub(super) struct Io;
-
-#[derive(Component)]
-pub(super) struct Submitted;
-
-#[derive(Component)]
-pub(super) struct Received;
-
-#[derive(Component)]
-struct Reported;
-
 #[derive(Component, Clone, Copy)]
-pub(super) struct Purpose {
-    pub(super) kind: PurposeKind,
-    pub(super) entity: Option<Entity>,
+struct Purpose {
+    kind: PurposeKind,
+    entity: Option<Entity>,
 }
 
 impl Purpose {
-    pub(super) fn targeted(kind: PurposeKind, entity: Entity) -> Self {
+    fn targeted(kind: PurposeKind, entity: Entity) -> Self {
         Self {
             kind,
             entity: Some(entity),
@@ -135,18 +111,7 @@ impl Purpose {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum PurposeKind {
-    Inspect,
-    Backup,
-    BackupProbe,
-    Publish,
-    Remove,
-    Restore,
-    Rollback,
-}
-
-pub(super) type MoveRow = (
+type MoveRow = (
     Entity,
     &'static ChildOf,
     &'static Cwd,
@@ -156,25 +121,156 @@ pub(super) type MoveRow = (
     Option<&'static Backup>,
 );
 
-#[derive(Bundle)]
-pub(super) struct IoRequest<J: Component> {
-    io: Io,
-    owner: Owner,
-    purpose: Purpose,
-    job: J,
-    operation: OperationBundle,
-    parent: ChildOf,
+#[derive(Component)]
+struct SubmittedParent(Entity);
+
+#[derive(Component)]
+struct Outcome<J, V> {
+    result: Result<V, Failure>,
+    _guard: Arc<Guard>,
+    _job: PhantomData<fn() -> J>,
 }
 
-impl<J: Component> From<(Entity, Purpose, J)> for IoRequest<J> {
-    fn from((root, purpose, job): (Entity, Purpose, J)) -> Self {
-        Self {
-            io: Io,
-            owner: Owner(root),
-            purpose,
-            job,
-            operation: OperationBundle::named("dx.publication.io"),
-            parent: ChildOf(root),
+fn collect<J, V, D>(
+    results: Query<
+        (
+            Entity,
+            &Owner,
+            &ChildOf,
+            &SubmittedParent,
+            Option<&Outcome<J, V>>,
+            Option<&BlockingTaskFailed<Outcome<J, V>>>,
+        ),
+        (
+            Or<(With<Outcome<J, V>>, With<BlockingTaskFailed<Outcome<J, V>>>)>,
+            Without<Received>,
+        ),
+    >,
+    failed: Query<(), With<Failed>>,
+    purposes: Query<&Purpose>,
+    moves: Query<Option<&Backup>, With<Move>>,
+    mut commands: Commands,
+) where
+    J: Component,
+    V: Send + Sync + 'static + Clone,
+    D: Component + From<V>,
+{
+    for (entity, owner, parent, submitted_parent, outcome, failed_task) in &results {
+        if parent.parent() != owner.0 || submitted_parent.0 != parent.parent() {
+            continue;
+        }
+        let value = match (outcome, failed_task) {
+            (Some(outcome), _) => outcome.result.clone(),
+            (None, Some(failed)) => Err(Failure::message(failed.error.to_string())),
+            (None, None) => continue,
+        };
+        match value {
+            Ok(value) => {
+                commands.entity(entity).insert((
+                    D::from(value),
+                    Received,
+                    OperationState::Succeeded,
+                ));
+            }
+            Err(error) => {
+                if !failed.contains(owner.0) {
+                    commands.entity(owner.0).insert(Failed(error));
+                }
+                commands.entity(owner.0).insert(Aborting);
+                commands.entity(entity).insert(OperationState::Failed);
+                if let Ok(purpose) = purposes.get(entity) {
+                    match purpose {
+                        Purpose {
+                            kind: PurposeKind::Backup,
+                            entity: Some(target),
+                        } => {
+                            commands.entity(*target).insert(State::BackupFailed);
+                        }
+                        Purpose {
+                            kind: PurposeKind::Publish,
+                            entity: Some(target),
+                        } => {
+                            commands.entity(*target).insert(
+                                if moves.get(*target).is_ok_and(|backup| backup.is_some()) {
+                                    State::BackedUp
+                                } else {
+                                    State::Prepared
+                                },
+                            );
+                        }
+                        Purpose {
+                            kind: PurposeKind::Restore,
+                            entity: Some(target),
+                        } => {
+                            commands.entity(*target).insert(State::RestoreFailed);
+                        }
+                        Purpose {
+                            kind: PurposeKind::Rollback,
+                            entity: Some(target),
+                        } => {
+                            commands.entity(*target).insert(State::Removing);
+                        }
+                        Purpose {
+                            kind: PurposeKind::BackupProbe,
+                            entity: Some(target),
+                        } => {
+                            commands.entity(*target).insert(State::RestoreFailed);
+                        }
+                        _ => {}
+                    }
+                }
+            }
+        }
+        commands
+            .entity(entity)
+            .try_remove::<(Outcome<J, V>, BlockingTaskFailed<Outcome<J, V>>)>();
+    }
+}
+
+fn submit<J, V>(
+    pending: Query<
+        (Entity, &Owner, &ChildOf, &J),
+        (
+            With<Io>,
+            Without<Submitted>,
+            Without<BlockingTaskRunning<Outcome<J, V>>>,
+        ),
+    >,
+    requests: Query<&Publication, Without<Drained>>,
+    wake: Res<JobWake>,
+    mut submit: BlockingSubmit,
+    mut commands: Commands,
+) where
+    J: Component + Clone,
+    V: Send + Sync + 'static,
+    Payload<V>: TryFrom<(J, CancelToken), Error = Failure>,
+{
+    for (entity, owner, parent, job) in &pending {
+        let Ok(request) = requests.get(owner.0) else {
+            continue;
+        };
+        let loan = request.lease.clone();
+        let complete = Arc::new(AtomicBool::new(false));
+        let flight = Flight(complete.clone());
+        let guard = Arc::new(Guard::new(
+            loan,
+            vec![request.staging.clone()],
+            complete,
+            wake.0.clone(),
+            None,
+        ));
+        let job = job.clone();
+        if submit.spawn_with_cancel(entity, Lane::Process, move |cancel| Outcome::<J, V> {
+            result: Payload::<V>::try_from((job, cancel)).map(|value| value.0),
+            _guard: guard,
+            _job: PhantomData,
+        }) {
+            commands.entity(entity).insert((
+                Submitted,
+                SubmittedParent(parent.parent()),
+                flight,
+                OperationState::Running,
+            ));
         }
     }
 }
@@ -185,8 +281,8 @@ fn initialize(
     mut commands: Commands,
 ) {
     for (entity, request) in &incoming {
-        let mut orders = std::collections::HashSet::new();
-        let mut destinations = std::collections::HashSet::new();
+        let mut orders = HashSet::new();
+        let mut destinations = HashSet::new();
         let mut invalid = false;
         for (parent, source, destination, order) in &plans {
             if parent.parent() != entity {
@@ -226,12 +322,12 @@ fn cancel(
         }) && states
             .get(request.context)
             .is_ok_and(|state| *state == OperationState::Running);
-        if valid && crate::platform::SignalPending::from(()).0.is_none() {
+        if valid && SignalPending::from(()).0.is_none() {
             continue;
         }
         if failed.is_none() {
             commands.entity(entity).insert(Failed(Failure::interrupted(
-                crate::platform::SignalPending::from(()).0.unwrap_or(15),
+                SignalPending::from(()).0.unwrap_or(15),
             )));
         }
         commands.entity(entity).insert(Aborting);
@@ -240,7 +336,7 @@ fn cancel(
 
 fn retire(
     requests: Query<(Entity, &Publication, Option<&Failed>), With<Drained>>,
-    owners: Query<(), With<crate::Completed>>,
+    owners: Query<(), With<Completed>>,
     existing: Query<()>,
     mut commands: Commands,
 ) {
@@ -256,7 +352,7 @@ fn retire(
             .map(|error| error.0.clone())
             .unwrap_or_else(|| Failure::message("Publication owner disappeared"));
         if let Ok(mut context) = commands.get_entity(request.context) {
-            context.insert(crate::Retirement(error));
+            context.insert(Retirement(error));
         }
         commands.entity(entity).despawn();
     }
@@ -292,7 +388,9 @@ mod tests {
     use vmux_ecs::time::TimePlugin;
 
     use super::*;
+    use crate::temporary::Temporary;
     use std::fs;
+    use std::path::PathBuf;
     use std::time::{Duration, Instant};
 
     struct Fixture {

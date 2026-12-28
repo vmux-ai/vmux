@@ -1,45 +1,10 @@
 use std::path::{Path, PathBuf};
 
-use bevy_app::{App, Plugin, Update};
-use bevy_ecs::prelude::*;
 use semver::Version;
-use vmux_ecs::cli::{CliInvocation, CliOutcome};
+use vmux_ecs::cli::CliInvocation;
 
 use crate::Result;
-use crate::Stage;
 use crate::fs_jobs::{ReadDir, ReadSymlinkMetadata};
-
-pub struct VersionBumpPlugin;
-
-impl Plugin for VersionBumpPlugin {
-    fn build(&self, app: &mut App) {
-        app.add_systems(Update, handle_bump_version.before(Stage::Initialize));
-    }
-}
-
-fn handle_bump_version(
-    requests: Query<(Entity, &CliInvocation), Without<CliOutcome>>,
-    mut commands: Commands,
-) {
-    for (entity, invocation) in &requests {
-        if !(invocation.command == "dx.checks.bump-version") {
-            continue;
-        }
-        let root = vmux_ecs::cli::CliArgOsValue::from((invocation, "root"))
-            .0
-            .map(PathBuf::from)
-            .map_or_else(std::env::current_dir, Ok);
-        let result = match root {
-            Ok(root) => VersionBumpPlan::execute_invocation(invocation, &root),
-            Err(error) => Err(error.into()),
-        };
-        let outcome = match result {
-            Ok(()) => Ok(0),
-            Err(error) => Err(error.to_string()),
-        };
-        commands.entity(entity).insert(CliOutcome(outcome));
-    }
-}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct VersionBumpEdit {

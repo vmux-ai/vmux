@@ -1,30 +1,39 @@
+use std::collections::BTreeSet;
+use std::fmt;
+
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use serde_json::Value;
 
 pub(super) use super::ActiveRoot as PlanFilter;
-use super::{Context, Sequence, Stage};
+use super::io::fs::{Print, Written};
+use super::io::process::{Capture, Captured, CapturedText};
+use super::workflow::{Node, Syntax};
+use super::{
+    Completed, Context, IoEmit, IoRequest, LatestRead, ReadFilter, ReadRow, Sequence, Stage,
+};
 use crate::Settings;
 
 mod materialize;
-mod output;
 mod resolve;
 
 pub(super) struct CiPlanPlugin;
 
 impl bevy_app::Plugin for CiPlanPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins((
-            resolve::ResolvePlugin,
-            output::OutputPlugin,
-            materialize::MaterializePlugin,
-        ))
-        .configure_sets(
-            Update,
-            (PlanStep::Resolve, PlanStep::Output, PlanStep::Materialize)
-                .chain()
-                .in_set(Stage::Step),
-        );
+        app.add_plugins((resolve::ResolvePlugin, materialize::MaterializePlugin))
+            .configure_sets(
+                Update,
+                (PlanStep::Resolve, PlanStep::Output, PlanStep::Materialize)
+                    .chain()
+                    .in_set(Stage::Step),
+            )
+            .add_systems(
+                Update,
+                (presentation_start, presentation_compare, emit)
+                    .chain()
+                    .in_set(PlanStep::Output),
+            );
     }
 }
 
@@ -66,28 +75,28 @@ impl TryFrom<&str> for GitSha {
     }
 }
 
-struct NormalizedWorkflow(super::workflow::Node);
+struct NormalizedWorkflow(Node);
 
-impl TryFrom<(&super::workflow::Node, &[String])> for NormalizedWorkflow {
+impl TryFrom<(&Node, &[String])> for NormalizedWorkflow {
     type Error = String;
 
-    fn try_from((node, path): (&super::workflow::Node, &[String])) -> Result<Self, Self::Error> {
+    fn try_from((node, path): (&Node, &[String])) -> Result<Self, Self::Error> {
         match node {
-            super::workflow::Node::Scalar { .. } => Ok(Self(node.clone())),
-            super::workflow::Node::Sequence(children) => {
+            Node::Scalar { .. } => Ok(Self(node.clone())),
+            Node::Sequence(children) => {
                 let mut result = Vec::new();
                 for (index, child) in children.iter().enumerate() {
                     let mut path = path.to_vec();
                     path.push(index.to_string());
                     result.push(Self::try_from((child, path.as_slice()))?.0);
                 }
-                Ok(Self(super::workflow::Node::Sequence(result)))
+                Ok(Self(Node::Sequence(result)))
             }
-            super::workflow::Node::Mapping(children) => {
+            Node::Mapping(children) => {
                 if children.len() % 2 != 0 {
                     return Err("Incomplete YAML mapping".into());
                 }
-                let mut names = std::collections::BTreeSet::new();
+                let mut names = BTreeSet::new();
                 let mut result = Vec::new();
                 for pair in children.chunks_exact(2) {
                     let name = pair[0].name()?;
@@ -100,7 +109,7 @@ impl TryFrom<(&super::workflow::Node, &[String])> for NormalizedWorkflow {
                         && matches!(path[1].as_str(), "plan" | "changes" | "ci")
                     {
                         match &pair[1] {
-                            super::workflow::Node::Scalar { value, tag, .. }
+                            Node::Scalar { value, tag, .. }
                                 if tag == "None" && !value.contains("${{") =>
                             {
                                 continue;
@@ -113,7 +122,7 @@ impl TryFrom<(&super::workflow::Node, &[String])> for NormalizedWorkflow {
                     result.push(pair[0].clone());
                     result.push(Self::try_from((&pair[1], child_path.as_slice()))?.0);
                 }
-                Ok(Self(super::workflow::Node::Mapping(result)))
+                Ok(Self(Node::Mapping(result)))
             }
         }
     }
@@ -124,13 +133,13 @@ pub(super) struct EquivalentWorkflow(pub(super) bool);
 
 impl From<(&str, &str)> for EquivalentWorkflow {
     fn from((before, after): (&str, &str)) -> Self {
-        let before = match super::workflow::Syntax::parse(before)
+        let before = match Syntax::parse(before)
             .and_then(|node| NormalizedWorkflow::try_from((&node, [].as_slice())))
         {
             Ok(value) => value.0,
             Err(_) => return Self(false),
         };
-        let after = match super::workflow::Syntax::parse(after)
+        let after = match Syntax::parse(after)
             .and_then(|node| NormalizedWorkflow::try_from((&node, [].as_slice())))
         {
             Ok(value) => value.0,
@@ -193,8 +202,8 @@ impl TryFrom<&str> for WorkspaceVersion {
     }
 }
 
-impl std::fmt::Display for Plan {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl fmt::Display for Plan {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(
             formatter,
             "head={}\nbase={}\ntree={}\nrelease={}\npresentation_only={}\n",
@@ -226,6 +235,169 @@ pub(super) type PlanRow = (
     &'static mut Phase,
     &'static mut Sequence,
 );
+
+#[derive(Component)]
+struct PrintSlot;
+
+#[derive(Component)]
+struct ChangedSlot;
+
+#[derive(Component)]
+struct BeforeModeSlot;
+
+#[derive(Component)]
+struct AfterModeSlot;
+
+#[derive(Component)]
+struct BeforeWorkflowSlot;
+
+#[derive(Component)]
+struct AfterWorkflowSlot;
+
+fn presentation_start(mut plans: Query<PlanRow, PlanFilter>, mut commands: Commands) {
+    for (entity, context, settings, plan, mut phase, mut sequence) in &mut plans {
+        if *phase != Phase::Presentation {
+            continue;
+        }
+        let file = ".github/workflows/ci.yml";
+        commands.spawn(IoRequest::from((
+            entity,
+            &mut *sequence,
+            Capture::git(
+                &context.root,
+                &settings.0,
+                &[
+                    "diff",
+                    "--name-only",
+                    "--no-renames",
+                    "-z",
+                    &plan.base,
+                    &plan.tree,
+                    "--",
+                ],
+            ),
+            ChangedSlot,
+        )));
+        commands.spawn(IoRequest::from((
+            entity,
+            &mut *sequence,
+            Capture::git(
+                &context.root,
+                &settings.0,
+                &["ls-tree", &plan.base, "--", file],
+            ),
+            BeforeModeSlot,
+        )));
+        commands.spawn(IoRequest::from((
+            entity,
+            &mut *sequence,
+            Capture::git(
+                &context.root,
+                &settings.0,
+                &["ls-tree", &plan.tree, "--", file],
+            ),
+            AfterModeSlot,
+        )));
+        commands.spawn(IoRequest::from((
+            entity,
+            &mut *sequence,
+            Capture::git(
+                &context.root,
+                &settings.0,
+                &["show", &format!("{}:{file}", plan.base)],
+            ),
+            BeforeWorkflowSlot,
+        )));
+        commands.spawn(IoRequest::from((
+            entity,
+            &mut *sequence,
+            Capture::git(
+                &context.root,
+                &settings.0,
+                &["show", &format!("{}:{file}", plan.tree)],
+            ),
+            AfterWorkflowSlot,
+        )));
+        *phase = Phase::Comparing;
+    }
+}
+
+fn presentation_compare(
+    mut plans: Query<PlanRow, PlanFilter>,
+    changed_slot_captured: Query<ReadRow<Captured>, ReadFilter<ChangedSlot>>,
+    before_mode_slot_captured: Query<ReadRow<Captured>, ReadFilter<BeforeModeSlot>>,
+    after_mode_slot_captured: Query<ReadRow<Captured>, ReadFilter<AfterModeSlot>>,
+    before_workflow_slot_captured: Query<ReadRow<Captured>, ReadFilter<BeforeWorkflowSlot>>,
+    after_workflow_slot_captured: Query<ReadRow<Captured>, ReadFilter<AfterWorkflowSlot>>,
+) {
+    for (entity, _, _, mut plan, mut phase, _) in &mut plans {
+        if *phase != Phase::Comparing {
+            continue;
+        }
+        let Some(changed) = LatestRead::from((&changed_slot_captured, entity))
+            .0
+            .map(|c| CapturedText::try_from(c).map(|text| text.0))
+        else {
+            continue;
+        };
+        let Some(before_mode) = LatestRead::from((&before_mode_slot_captured, entity))
+            .0
+            .map(|c| CapturedText::try_from(c).map(|text| text.0))
+        else {
+            continue;
+        };
+        let Some(after_mode) = LatestRead::from((&after_mode_slot_captured, entity))
+            .0
+            .map(|c| CapturedText::try_from(c).map(|text| text.0))
+        else {
+            continue;
+        };
+        let Some(before) = LatestRead::from((&before_workflow_slot_captured, entity))
+            .0
+            .map(|c| CapturedText::try_from(c).map(|text| text.0))
+        else {
+            continue;
+        };
+        let Some(after) = LatestRead::from((&after_workflow_slot_captured, entity))
+            .0
+            .map(|c| CapturedText::try_from(c).map(|text| text.0))
+        else {
+            continue;
+        };
+        plan.presentation_only = changed.is_ok_and(|value| value == ".github/workflows/ci.yml\0")
+            && before_mode.is_ok_and(|value| value.starts_with("100644 blob "))
+            && after_mode.is_ok_and(|value| value.starts_with("100644 blob "));
+        if plan.presentation_only {
+            plan.presentation_only = match (before, after) {
+                (Ok(before), Ok(after)) => EquivalentWorkflow::from((before, after)).0,
+                _ => false,
+            };
+        }
+        *phase = Phase::Emit;
+    }
+}
+
+fn emit(
+    mut plans: Query<PlanRow, PlanFilter>,
+    print_slot_written: Query<ReadRow<Written>, ReadFilter<PrintSlot>>,
+    mut commands: Commands,
+) {
+    for (entity, _, _, plan, mut phase, mut sequence) in &mut plans {
+        if *phase == Phase::Emit {
+            commands.spawn(IoEmit::from((
+                entity,
+                &mut *sequence,
+                Print(plan.to_string().into_bytes()),
+                PrintSlot,
+            )));
+            *phase = Phase::Printed;
+        } else if *phase == Phase::Printed
+            && LatestRead::from((&print_slot_written, entity)).0.is_some()
+        {
+            commands.entity(entity).insert(Completed(Ok(0)));
+        }
+    }
+}
 
 #[cfg(test)]
 mod tests {

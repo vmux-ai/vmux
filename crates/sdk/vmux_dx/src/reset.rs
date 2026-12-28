@@ -1,48 +1,100 @@
+use std::env;
 use std::ffi::OsStr;
+use std::fs::Metadata;
+use std::marker::PhantomData;
 use std::path::PathBuf;
+use std::process::Output;
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 
 use bevy_app::{App, PreUpdate, Update};
 use bevy_ecs::prelude::*;
-use vmux_ecs::JobWake;
-use vmux_ecs::{Cwd, OperationBundle, OperationState};
-use vmux_job::JobSet;
+use bevy_ecs::system::SystemParam;
+use vmux_ecs::{Cwd, JobWake, OperationState};
+use vmux_job::{
+    BlockingSubmit, BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskRunning, CancelToken,
+    JobSet, Lane,
+};
 
-use crate::debug::jobs::{Flight, FlightPending};
+use crate::debug::jobs::{Flight, FlightPending, Guard};
 use crate::execution::Failure;
+use crate::platform::{Host, SignalPending};
 use crate::process_observation;
-use crate::storage_runtime::jobs::{DirectoryEntries, Done, PathMetadata};
-use crate::{Attempt, Completion, Settings};
+use crate::storage_runtime::jobs::{
+    CanonicalPath, Canonicalize, Capture, DirectoryEntries, Done, Inspect, PathMetadata, Payload,
+    ReadDirectory, Remove, ToolOutput,
+};
+use crate::{Attempt, Completion, Lease, Settings};
+use jobs::Rename;
 
-mod io;
+pub(crate) use state::Requested;
+use state::{
+    Candidate, Complete, Development, Enumerated, Failed, Io, IoBundle, Observation, Owner,
+    PendingReset, Phase, PurposeKind, Received, Session, Store, Submitted, Suffix,
+};
+
 pub mod jobs;
+mod state;
 mod steps;
 
 pub(crate) struct ResetPlugin;
 
 impl bevy_app::Plugin for ResetPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins((io::ResetIoPlugin, steps::StepsPlugin))
-            .configure_sets(
-                Update,
-                (Stage::Collect, Stage::Decide, Stage::Submit, Stage::Finish)
-                    .chain()
-                    .in_set(JobSet::Apply)
-                    .after(crate::Stage::Execute),
+        app.add_plugins((
+            BlockingTaskPlugin::<Outcome<Inspect, Option<Metadata>>>::default(),
+            BlockingTaskPlugin::<Outcome<Canonicalize, PathBuf>>::default(),
+            BlockingTaskPlugin::<Outcome<ReadDirectory, Vec<(PathBuf, Metadata)>>>::default(),
+            BlockingTaskPlugin::<Outcome<Capture, Output>>::default(),
+            BlockingTaskPlugin::<Outcome<Remove, ()>>::default(),
+            BlockingTaskPlugin::<Outcome<Rename, ()>>::default(),
+            steps::StepsPlugin,
+        ))
+        .configure_sets(
+            Update,
+            (Stage::Collect, Stage::Decide, Stage::Submit, Stage::Finish)
+                .chain()
+                .in_set(JobSet::Apply)
+                .after(crate::Stage::Execute),
+        )
+        .configure_sets(
+            Update,
+            (DecideStep::Start, DecideStep::Apply, DecideStep::Wake)
+                .chain()
+                .in_set(Stage::Decide),
+        )
+        .add_observer(accept)
+        .add_systems(PreUpdate, cancel)
+        .add_systems(
+            Update,
+            (
+                collect::<Inspect, Option<Metadata>, PathMetadata>,
+                collect::<Canonicalize, PathBuf, CanonicalPath>,
+                collect::<ReadDirectory, Vec<(PathBuf, Metadata)>, DirectoryEntries>,
+                collect::<Capture, Output, ToolOutput>,
+                collect::<Remove, (), Done>,
+                collect::<Rename, (), Done>,
             )
-            .configure_sets(
-                Update,
-                (DecideStep::Start, DecideStep::Apply, DecideStep::Wake)
-                    .chain()
-                    .in_set(Stage::Decide),
+                .in_set(Stage::Collect),
+        )
+        .add_systems(
+            Update,
+            (cancel, initialize).chain().in_set(DecideStep::Start),
+        )
+        .add_systems(Update, wake.in_set(DecideStep::Wake))
+        .add_systems(
+            Update,
+            (
+                submit::<Inspect, Option<Metadata>>,
+                submit::<Canonicalize, PathBuf>,
+                submit::<ReadDirectory, Vec<(PathBuf, Metadata)>>,
+                submit::<Capture, Output>,
+                submit::<Remove, ()>,
+                submit::<Rename, ()>,
             )
-            .add_observer(accept)
-            .add_systems(PreUpdate, cancel)
-            .add_systems(
-                Update,
-                (cancel, initialize).chain().in_set(DecideStep::Start),
-            )
-            .add_systems(Update, wake.in_set(DecideStep::Wake))
-            .add_systems(Update, finish.in_set(Stage::Finish));
+                .in_set(Stage::Submit),
+        )
+        .add_systems(Update, finish.in_set(Stage::Finish));
     }
 }
 
@@ -61,85 +113,18 @@ pub(super) enum Stage {
     Finish,
 }
 
-#[derive(EntityEvent)]
-pub(crate) struct Requested {
-    pub entity: Entity,
-    pub context: Entity,
-    pub attempt: u64,
-}
-
-#[derive(Component)]
-#[require(Phase)]
-pub(super) struct PendingReset {
-    pub(super) context: Entity,
-    pub(super) attempt: u64,
-}
-
-#[derive(Component, Clone, Copy, Debug, PartialEq, Eq, Default)]
-pub(super) enum Phase {
-    #[default]
-    Select,
-    Inspect,
-    Canonical,
-    Observe,
-    Timestamp,
-    Stores,
-    Sessions,
-    Logs,
-    Done,
-}
-
-#[derive(Component)]
-pub(super) struct Development;
-
-#[derive(Component)]
-pub(super) struct Suffix(pub(super) String);
-
-#[derive(Component)]
-pub(super) struct Observation(pub(super) Entity);
-
-#[derive(Component)]
-pub(super) struct Owner(pub(super) Entity);
-
-#[derive(Component)]
-pub(super) struct Io;
-
-#[derive(Component)]
-pub(super) struct Submitted;
-
-#[derive(Component)]
-pub(super) struct Received;
-
-#[derive(Component)]
-pub(super) struct Failed(pub(super) Failure);
-
-#[derive(Component)]
-pub(super) struct Complete;
-
-#[derive(Component)]
-pub(super) struct Enumerated;
-
-#[derive(Component)]
-pub(super) struct Store;
-
-#[derive(Component)]
-pub(super) struct Session;
-
-#[derive(Component)]
-pub(super) struct Candidate;
-
 #[derive(Component, Clone, Copy)]
-pub(super) struct Purpose {
-    pub(super) kind: PurposeKind,
-    pub(super) entity: Option<Entity>,
+struct Purpose {
+    kind: PurposeKind,
+    entity: Option<Entity>,
 }
 
 impl Purpose {
-    pub(super) fn new(kind: PurposeKind) -> Self {
+    fn new(kind: PurposeKind) -> Self {
         Self { kind, entity: None }
     }
 
-    pub(super) fn targeted(kind: PurposeKind, entity: Entity) -> Self {
+    fn targeted(kind: PurposeKind, entity: Entity) -> Self {
         Self {
             kind,
             entity: Some(entity),
@@ -147,41 +132,19 @@ impl Purpose {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum PurposeKind {
-    Root,
-    Store,
-    Profiles,
-    Session,
-    Logs,
+#[derive(Component)]
+struct SubmittedParent(Entity);
+
+#[derive(Component)]
+struct Outcome<J, V> {
+    result: Result<V, Failure>,
+    _guard: Arc<Guard>,
+    _job: PhantomData<fn() -> J>,
 }
 
-#[derive(Bundle)]
-pub(super) struct IoBundle<J: Component> {
-    io: Io,
-    owner: Owner,
-    purpose: Purpose,
-    job: J,
-    operation: OperationBundle,
-    parent: ChildOf,
-}
-
-impl<J: Component> From<(Entity, Purpose, J)> for IoBundle<J> {
-    fn from((owner, purpose, job): (Entity, Purpose, J)) -> Self {
-        Self {
-            io: Io,
-            owner: Owner(owner),
-            purpose,
-            job,
-            operation: OperationBundle::named("dx.reset.io"),
-            parent: ChildOf(owner),
-        }
-    }
-}
-
-#[derive(bevy_ecs::system::SystemParam)]
-pub(super) struct Receipts<'w, 's> {
-    pub(super) metadata: Query<
+#[derive(SystemParam)]
+struct Receipts<'w, 's> {
+    metadata: Query<
         'w,
         's,
         (
@@ -191,8 +154,8 @@ pub(super) struct Receipts<'w, 's> {
             &'static PathMetadata,
         ),
     >,
-    pub(super) done: Query<'w, 's, (Entity, &'static Owner, &'static Purpose, &'static Done)>,
-    pub(super) entries: Query<
+    done: Query<'w, 's, (Entity, &'static Owner, &'static Purpose, &'static Done)>,
+    entries: Query<
         'w,
         's,
         (
@@ -202,29 +165,124 @@ pub(super) struct Receipts<'w, 's> {
             &'static DirectoryEntries,
         ),
     >,
-    pub(super) pending: Query<'w, 's, &'static Owner, (With<Io>, Without<Received>)>,
+    pending: Query<'w, 's, &'static Owner, (With<Io>, Without<Received>)>,
 }
 
-#[derive(bevy_ecs::system::SystemParam)]
-pub(super) struct Layout<'w, 's> {
-    pub(super) paths: Query<'w, 's, &'static Cwd>,
-    pub(super) files: Query<
+#[derive(SystemParam)]
+struct Layout<'w, 's> {
+    paths: Query<'w, 's, &'static Cwd>,
+    files: Query<
         'w,
         's,
         (Entity, &'static Owner, &'static Cwd),
         (With<Candidate>, Without<Submitted>),
     >,
-    pub(super) sessions: Query<'w, 's, &'static Owner, With<Session>>,
-    pub(super) suffixes: Query<'w, 's, &'static Suffix>,
-    pub(super) development: Query<'w, 's, (), With<Development>>,
-    pub(super) enumerated: Query<'w, 's, (), With<Enumerated>>,
+    sessions: Query<'w, 's, &'static Owner, With<Session>>,
+    suffixes: Query<'w, 's, &'static Suffix>,
+    development: Query<'w, 's, (), With<Development>>,
+    enumerated: Query<'w, 's, (), With<Enumerated>>,
 }
 
-#[derive(bevy_ecs::system::SystemParam)]
+#[derive(SystemParam)]
 struct Lifetimes<'w, 's> {
     rows: Query<'w, 's, (Entity, &'static Owner)>,
     flights: Query<'w, 's, (&'static Owner, &'static Flight)>,
     observations: Query<'w, 's, &'static Observation>,
+}
+
+fn collect<J, V, D>(
+    results: Query<
+        (
+            Entity,
+            &Owner,
+            &ChildOf,
+            &SubmittedParent,
+            Option<&Outcome<J, V>>,
+            Option<&BlockingTaskFailed<Outcome<J, V>>>,
+        ),
+        (
+            Or<(With<Outcome<J, V>>, With<BlockingTaskFailed<Outcome<J, V>>>)>,
+            Without<Received>,
+        ),
+    >,
+    mut commands: Commands,
+) where
+    J: Component,
+    V: Send + Sync + 'static + Clone,
+    D: Component + From<V>,
+{
+    for (entity, owner, parent, submitted_parent, outcome, failed) in &results {
+        if parent.parent() != owner.0 || submitted_parent.0 != parent.parent() {
+            commands
+                .entity(entity)
+                .insert(OperationState::Canceled)
+                .try_remove::<(Outcome<J, V>, BlockingTaskFailed<Outcome<J, V>>)>();
+            continue;
+        }
+        let result = match (outcome, failed) {
+            (Some(outcome), _) => outcome.result.clone(),
+            (None, Some(failed)) => Err(Failure::message(failed.error.to_string())),
+            (None, None) => continue,
+        };
+        match result {
+            Ok(value) => {
+                commands.entity(entity).insert((
+                    D::from(value),
+                    Received,
+                    OperationState::Succeeded,
+                ));
+            }
+            Err(error) => {
+                commands.entity(owner.0).insert(Failed(error));
+            }
+        }
+        commands
+            .entity(entity)
+            .try_remove::<(Outcome<J, V>, BlockingTaskFailed<Outcome<J, V>>)>();
+    }
+}
+
+fn submit<J, V>(
+    pending: Query<
+        (Entity, &Owner, &ChildOf, &J),
+        (
+            With<Io>,
+            Without<Submitted>,
+            Without<BlockingTaskRunning<Outcome<J, V>>>,
+        ),
+    >,
+    requests: Query<&PendingReset, Without<Failed>>,
+    loans: Query<&Lease>,
+    wake: Res<JobWake>,
+    mut submit: BlockingSubmit,
+    mut commands: Commands,
+) where
+    J: Component + Clone,
+    V: Send + Sync + 'static,
+    Payload<V>: TryFrom<(J, CancelToken), Error = Failure>,
+{
+    for (entity, owner, parent, job) in &pending {
+        let Ok(request) = requests.get(owner.0) else {
+            continue;
+        };
+        let loan = loans.get(request.context).ok().map(|lease| lease.0.clone());
+        let complete = Arc::new(AtomicBool::new(false));
+        let flight = Flight(complete.clone());
+        let guard = Arc::new(Guard::new(loan, Vec::new(), complete, wake.0.clone(), None));
+        let job = job.clone();
+        if submit.spawn_with_cancel(entity, Lane::Process, move |cancel| Outcome::<J, V> {
+            result: Payload::<V>::try_from((job, cancel)).map(|value| value.0),
+            _guard: guard,
+            _job: PhantomData,
+        }) {
+            commands.entity(entity).insert((
+                Submitted,
+                SubmittedParent(parent.parent()),
+                flight,
+                OperationState::Running,
+            ));
+        }
+    }
 }
 
 fn accept(event: On<Requested>, existing: Query<(), With<PendingReset>>, mut commands: Commands) {
@@ -257,7 +315,7 @@ fn initialize(
             .get("VMUX_BUILD_PROFILE")
             .unwrap_or(OsStr::new("dev"))
             == "dev";
-        let base = if crate::platform::Host::IS_MACOS {
+        let base = if Host::IS_MACOS {
             match settings.0.required("HOME") {
                 Ok(home) => PathBuf::from(home).join("Library/Application Support/Vmux"),
                 Err(error) => {
@@ -268,7 +326,7 @@ fn initialize(
                 }
             }
         } else {
-            std::env::temp_dir().join("Vmux")
+            env::temp_dir().join("Vmux")
         };
         let path = settings
             .0
@@ -297,11 +355,11 @@ fn cancel(
         }) && states
             .get(request.context)
             .is_ok_and(|state| *state == OperationState::Running);
-        if valid && crate::platform::SignalPending::from(()).0.is_none() {
+        if valid && SignalPending::from(()).0.is_none() {
             continue;
         }
         commands.entity(entity).insert(Failed(Failure::interrupted(
-            crate::platform::SignalPending::from(()).0.unwrap_or(15),
+            SignalPending::from(()).0.unwrap_or(15),
         )));
         for (child, owner) in &io {
             if owner.0 == entity {
@@ -403,6 +461,7 @@ mod tests {
     use std::fs;
     use std::os::unix::fs::PermissionsExt;
     use std::time::{Duration, Instant};
+    use vmux_ecs::OperationBundle;
     use vmux_ecs::cli::CliOutcome;
 
     use crate::repository::Checkout;

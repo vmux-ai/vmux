@@ -1,26 +1,51 @@
+use std::marker::PhantomData;
+use std::process::Output;
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
+
 use bevy_app::{App, PreUpdate, Update};
 use bevy_ecs::prelude::*;
-use vmux_ecs::JobWake;
-use vmux_ecs::{OperationBundle, OperationState, Ready};
-use vmux_job::JobSet;
+use bevy_ecs::system::SystemParam;
+use vmux_ecs::{CreatedAt, JobWake, OperationState, Ready};
+use vmux_job::{
+    BlockingSubmit, BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskRunning, CancelToken,
+    JobSet, Lane,
+};
 
-use crate::debug::jobs::{Flight, FlightPending};
+use crate::debug::jobs::{Flight, FlightPending, Guard};
 use crate::execution::Failure;
 use crate::package::publication;
-use crate::package::storage::cli_jobs::Directory;
-use crate::storage_runtime::jobs::{Done, FileBytes, ToolOutput};
-use crate::{Attempt, Completion};
+use crate::package::storage::Payload;
+use crate::package::storage::cli_jobs::{
+    Bytes, CreateTemporary, Directory, ReadArchive, WriteArchive,
+};
+use crate::platform::SignalPending;
+use crate::storage_runtime::jobs::{Capture, Done, FileBytes, ReadFile, ToolOutput};
+use crate::temporary::Temporary;
+use crate::tooling::jobs::CreateDirectory;
+use crate::{Artifact, Attempt, Completed, Completion, Lease, PendingDrain, Retirement, Running};
+
+use state::{
+    AcceptedIo, Complete, Failed, Io, IoBundle, Owner, Phase, Published, Purpose, Received, Scope,
+    Submitted, Version,
+};
+pub(crate) use state::{Compile, Package, Requested, Witness};
 
 mod bundle;
-mod io;
 mod stage;
+mod state;
 
 pub(crate) struct CliPackagePlugin;
 
 impl bevy_app::Plugin for CliPackagePlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
-            io::CliPackageIoPlugin,
+            BlockingTaskPlugin::<Outcome<Capture, Output>>::default(),
+            BlockingTaskPlugin::<Outcome<ReadFile, Vec<u8>>>::default(),
+            BlockingTaskPlugin::<Outcome<CreateDirectory, ()>>::default(),
+            BlockingTaskPlugin::<Outcome<CreateTemporary, Arc<Temporary>>>::default(),
+            BlockingTaskPlugin::<Outcome<WriteArchive, ()>>::default(),
+            BlockingTaskPlugin::<Outcome<ReadArchive, Vec<u8>>>::default(),
             stage::StagePlugin,
             bundle::BundlePlugin,
         ))
@@ -45,8 +70,32 @@ impl bevy_app::Plugin for CliPackagePlugin {
         .add_observer(accept::<Compile>)
         .add_observer(accept::<Package>)
         .add_systems(PreUpdate, cancel)
+        .add_systems(
+            Update,
+            (
+                collect::<Capture, Output, ToolOutput>,
+                collect::<ReadFile, Vec<u8>, FileBytes>,
+                collect::<CreateDirectory, (), Done>,
+                collect::<CreateTemporary, Arc<Temporary>, Directory>,
+                collect::<WriteArchive, (), Done>,
+                collect::<ReadArchive, Vec<u8>, Bytes>,
+            )
+                .in_set(Stage::Collect),
+        )
         .add_systems(Update, cancel.in_set(DecideStep::Start))
         .add_systems(Update, (forget, wake).chain().in_set(DecideStep::End))
+        .add_systems(
+            Update,
+            (
+                submit::<Capture, Output>,
+                submit::<ReadFile, Vec<u8>>,
+                submit::<CreateDirectory, ()>,
+                submit::<CreateTemporary, Arc<Temporary>>,
+                submit::<WriteArchive, ()>,
+                submit::<ReadArchive, Vec<u8>>,
+            )
+                .in_set(Stage::Submit),
+        )
         .add_systems(Update, finish.in_set(Stage::Finish));
     }
 }
@@ -67,144 +116,168 @@ pub(super) enum Stage {
     Finish,
 }
 
-#[derive(EntityEvent)]
-pub(crate) struct Requested<T: Component> {
-    pub entity: Entity,
-    pub context: Entity,
-    pub attempt: u64,
-    pub input: T,
+#[derive(Component)]
+struct SubmittedParent(Entity);
+
+#[derive(Component)]
+struct Outcome<J, V> {
+    result: Result<V, Failure>,
+    _guard: Arc<Guard>,
+    _job: PhantomData<fn() -> J>,
 }
 
-#[derive(Component, Clone)]
-pub(crate) struct Compile;
-
-#[derive(Component, Clone)]
-pub(crate) struct Package {
-    pub preview: bool,
-}
-
-#[derive(Component)]
-#[require(Phase)]
-pub(super) struct Scope {
-    pub(super) context: Entity,
-    pub(super) attempt: u64,
-}
-
-#[derive(Component, Clone, Copy, PartialEq, Eq, Default)]
-pub(super) enum Phase {
-    #[default]
-    Start,
-    Compiling,
-    Version,
-    Probe,
-    Directory,
-    Temporary,
-    SignBinary,
-    Archive,
-    SignArchive,
-    Verify,
-    Publication,
-    Done,
-}
-
-#[derive(Component)]
-pub(super) struct Version(pub(super) String);
-
-#[derive(Component)]
-pub(super) struct Published(pub(super) Entity);
-
-#[derive(Component)]
-pub(super) struct Failed(pub(super) Failure);
-
-#[derive(Component)]
-pub(super) struct Complete;
-
-#[derive(Component)]
-pub(super) struct Io {
-    pub(super) purpose: Purpose,
-}
-
-#[derive(Component)]
-pub(super) struct Owner(pub(super) Entity);
-
-#[derive(Component)]
-pub(super) struct AcceptedIo {
-    pub(super) context: Entity,
-    pub(super) attempt: u64,
-}
-
-#[derive(Component)]
-pub(crate) struct Witness {
-    pub(super) owner: Entity,
-    pub(crate) context: Entity,
-}
-
-#[derive(Component)]
-pub(super) struct Submitted;
-
-#[derive(Component)]
-pub(super) struct Received;
-
-#[derive(Clone, Copy, Default)]
-pub(super) enum Purpose {
-    #[default]
-    Compile,
-    Version,
-    Probe,
-    Directory,
-    Temporary,
-    Binary,
-    Archive,
-    Signature,
-    ArchiveBytes,
-    SignatureBytes,
-}
-
-#[derive(Bundle)]
-pub(super) struct IoBundle<J: Component> {
-    io: Io,
-    owner: Owner,
-    job: J,
-    operation: OperationBundle,
-    parent: ChildOf,
-}
-
-impl<J: Component> From<(Entity, Purpose, J)> for IoBundle<J> {
-    fn from((root, purpose, job): (Entity, Purpose, J)) -> Self {
-        Self {
-            io: Io { purpose },
-            owner: Owner(root),
-            job,
-            operation: OperationBundle::named("dx.cli-package.io"),
-            parent: ChildOf(root),
-        }
-    }
-}
-
-#[derive(bevy_ecs::system::SystemParam)]
-pub(super) struct Receipts<'w, 's> {
-    pub(super) bytes:
-        Query<'w, 's, (Entity, &'static Owner, &'static Io, &'static FileBytes), With<Received>>,
-    pub(super) outputs:
+#[derive(SystemParam)]
+struct Receipts<'w, 's> {
+    bytes: Query<'w, 's, (Entity, &'static Owner, &'static Io, &'static FileBytes), With<Received>>,
+    outputs:
         Query<'w, 's, (Entity, &'static Owner, &'static Io, &'static ToolOutput), With<Received>>,
-    pub(super) done:
-        Query<'w, 's, (Entity, &'static Owner, &'static Io, &'static Done), With<Received>>,
-    pub(super) temporary:
+    done: Query<'w, 's, (Entity, &'static Owner, &'static Io, &'static Done), With<Received>>,
+    temporary:
         Query<'w, 's, (Entity, &'static Owner, &'static Io, &'static Directory), With<Received>>,
-    pub(super) pending: Query<'w, 's, &'static Owner, (With<Io>, Without<Received>)>,
+    pending: Query<'w, 's, &'static Owner, (With<Io>, Without<Received>)>,
 }
 
-#[derive(bevy_ecs::system::SystemParam)]
-pub(super) struct Artifacts<'w, 's> {
-    pub(super) staging: Query<'w, 's, &'static Directory>,
-    pub(super) names: Query<'w, 's, &'static Name>,
-    pub(super) published: Query<'w, 's, &'static Published>,
-    pub(super) results: Query<
+#[derive(SystemParam)]
+struct Artifacts<'w, 's> {
+    staging: Query<'w, 's, &'static Directory>,
+    names: Query<'w, 's, &'static Name>,
+    published: Query<'w, 's, &'static Published>,
+    results: Query<
         'w,
         's,
         (Has<Ready>, Option<&'static publication::Failed>),
         With<publication::Drained>,
     >,
+}
+
+fn collect<J, V, D>(
+    results: Query<
+        (
+            Entity,
+            &Owner,
+            &ChildOf,
+            &SubmittedParent,
+            Option<&Outcome<J, V>>,
+            Option<&BlockingTaskFailed<Outcome<J, V>>>,
+        ),
+        (
+            Or<(With<Outcome<J, V>>, With<BlockingTaskFailed<Outcome<J, V>>>)>,
+            Without<Received>,
+        ),
+    >,
+    accepted: Query<&AcceptedIo>,
+    scopes: Query<&Scope>,
+    mut commands: Commands,
+) where
+    J: Component,
+    V: Send + Sync + 'static + Clone,
+    D: Component + From<V>,
+{
+    for (entity, owner, parent, submitted_parent, outcome, failed) in &results {
+        let current = accepted.get(entity).is_ok_and(|input| {
+            scopes
+                .get(owner.0)
+                .is_ok_and(|scope| scope.context == input.context && scope.attempt == input.attempt)
+        });
+        if !current || parent.parent() != owner.0 || submitted_parent.0 != parent.parent() {
+            commands
+                .entity(entity)
+                .insert(Received)
+                .try_remove::<(Outcome<J, V>, BlockingTaskFailed<Outcome<J, V>>)>();
+            continue;
+        }
+        let result = match (outcome, failed) {
+            (Some(outcome), _) => outcome.result.clone(),
+            (None, Some(failed)) => Err(Failure::message(failed.error.to_string())),
+            (None, None) => continue,
+        };
+        match result {
+            Ok(value) => {
+                commands.entity(entity).insert((
+                    D::from(value),
+                    Received,
+                    OperationState::Succeeded,
+                ));
+            }
+            Err(error) => {
+                commands.entity(owner.0).insert(Failed(error));
+            }
+        }
+        commands
+            .entity(entity)
+            .try_remove::<(Outcome<J, V>, BlockingTaskFailed<Outcome<J, V>>)>();
+    }
+}
+
+fn submit<J, V>(
+    pending: Query<
+        (Entity, &Owner, &ChildOf, &J),
+        (
+            With<Io>,
+            Without<Submitted>,
+            Without<BlockingTaskRunning<Outcome<J, V>>>,
+        ),
+    >,
+    scopes: Query<&Scope, Without<Failed>>,
+    staging: Query<&Directory>,
+    loans: Query<&Lease>,
+    wake: Res<JobWake>,
+    mut submit: BlockingSubmit,
+    mut commands: Commands,
+) where
+    J: Component + Clone,
+    V: Send + Sync + 'static,
+    Payload<V>: TryFrom<(J, CancelToken), Error = Failure>,
+{
+    for (entity, owner, parent, job) in &pending {
+        let Ok(scope) = scopes.get(owner.0) else {
+            continue;
+        };
+        let loan = loans.get(scope.context).ok().map(|lease| lease.0.clone());
+        let temporary = staging
+            .get(owner.0)
+            .ok()
+            .map(|directory| directory.0.clone());
+        let complete = Arc::new(AtomicBool::new(false));
+        let flight = Flight(complete.clone());
+        let guard = Arc::new(Guard::new(
+            loan,
+            temporary.into_iter().collect(),
+            complete,
+            wake.0.clone(),
+            None,
+        ));
+        let job = job.clone();
+        if !submit.spawn_with_cancel(entity, Lane::Process, move |cancel| Outcome::<J, V> {
+            result: Payload::<V>::try_from((job, cancel)).map(|value| value.0),
+            _guard: guard,
+            _job: PhantomData,
+        }) {
+            continue;
+        }
+        commands.spawn((
+            Witness {
+                owner: owner.0,
+                context: scope.context,
+            },
+            PendingDrain {
+                context: scope.context,
+            },
+            flight.clone(),
+            Name::new("Standalone CLI native IO"),
+            CreatedAt::now(),
+        ));
+        commands.entity(entity).insert((
+            Submitted,
+            SubmittedParent(parent.parent()),
+            AcceptedIo {
+                context: scope.context,
+                attempt: scope.attempt,
+            },
+            flight,
+            OperationState::Running,
+        ));
+    }
 }
 
 fn accept<T: Component + Clone>(
@@ -233,7 +306,7 @@ fn cancel(
     mut commands: Commands,
 ) {
     for (entity, scope, parent) in &requests {
-        if crate::platform::SignalPending::from(()).0.is_none()
+        if SignalPending::from(()).0.is_none()
             && parent.is_some_and(|parent| parent.parent() == scope.context)
             && owners
                 .get(entity)
@@ -245,7 +318,7 @@ fn cancel(
             continue;
         }
         commands.entity(entity).insert(Failed(Failure::interrupted(
-            crate::platform::SignalPending::from(()).0.unwrap_or(15),
+            SignalPending::from(()).0.unwrap_or(15),
         )));
         for (child, owner) in &io {
             if owner.0 == entity {
@@ -263,7 +336,7 @@ fn cancel(
 fn forget(
     witnesses: Query<(Entity, &Witness, &Flight)>,
     scopes: Query<(), With<Scope>>,
-    completed: Query<(), With<crate::Completed>>,
+    completed: Query<(), With<Completed>>,
     states: Query<&OperationState>,
     mut commands: Commands,
 ) {
@@ -280,14 +353,14 @@ fn forget(
                 }
                 commands
                     .entity(witness.context)
-                    .insert(crate::Retirement(Failure::message(
+                    .insert(Retirement(Failure::message(
                         "Standalone CLI operation owner disappeared",
                     )));
             }
             if let Ok(mut owner) = commands.get_entity(witness.owner) {
                 owner
-                    .remove::<crate::Running>()
-                    .insert((crate::Completed, OperationState::Failed));
+                    .remove::<Running>()
+                    .insert((Completed, OperationState::Failed));
             }
         }
         commands.entity(entity).despawn();
@@ -356,10 +429,10 @@ fn finish(
                 for path in artifacts {
                     commands.spawn((
                         Name::new(path.display().to_string()),
-                        crate::Artifact(path),
+                        Artifact(path),
                         Ready,
-                        crate::Completed,
-                        vmux_ecs::CreatedAt::now(),
+                        Completed,
+                        CreatedAt::now(),
                         ChildOf(scope.context),
                     ));
                 }
@@ -389,6 +462,7 @@ mod tests {
     use std::fs;
     use std::os::unix::fs::PermissionsExt;
     use std::time::{Duration, Instant};
+    use vmux_ecs::OperationBundle;
     use vmux_ecs::cli::CliOutcome;
 
     use crate::Settings;

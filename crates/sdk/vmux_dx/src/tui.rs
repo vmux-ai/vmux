@@ -1,80 +1,58 @@
 use std::path::PathBuf;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
-use vmux_ecs::cli::CliInvocation;
+use vmux_ecs::cli::{CliArgValue, CliInvocation, CliOutcome};
+use vmux_ecs::time::Clock;
+use vmux_ecs::{CreatedAt, OperationState, Ready};
 use vmux_job::{BlockingTaskPlugin, JobSet};
 
-use crate::ExecutionSet;
-use crate::tui_render::{CockpitPlugin, CockpitSet, TerminalMode};
+use crate::environment::ProcessEnvironment;
+use crate::platform::SignalPending;
+use crate::steps::StorageCleanStep;
+use crate::tui_render::{
+    CleanPrompt, CockpitPlugin, CockpitSet, ErrorHint, NoticeStyle, ProgressRenderer,
+    PromptDecided, PromptFrame, PromptRenderer, PromptSelection, RenderedFrame, SummaryRenderer,
+    TerminalMode,
+};
 use crate::tui_theme::ThemePreset;
+use crate::{Artifact, Attempt, ExecutionSet, Predecessor, Stage, Step, Tail};
 use cockpit::CockpitSessionPlugin;
 use control::TerminalIo;
-use events::HudEventsPlugin;
 use inspect::InspectOutcome;
 use live::HudLivePlugin;
 use progress::HudProgressPlugin;
-use prompt::PromptPlugin;
-use results::HudResultsPlugin;
-use terminal::{LiveWriter, RawTerminalSession, TerminalProbe};
+use progress_feed::ProgressFeed;
+use state::{HudCommandMeta, PromptActive, ResultPresented};
+use terminal::{LiveWriter, TerminalProbe};
+
+pub(crate) use state::{
+    CleanConfirming, CleanPreviewed, FailedDiagnostic, HeaderShown, NoticeTone, PassthroughStep,
+    StoragePhase, StorageReported, TerminalSession, TuiEnvConfig,
+};
+use state::{CockpitActive, InspectJob, LockWaitTiming, StepTiming};
 
 mod cockpit;
 mod control;
-mod events;
 mod inspect;
 mod live;
 mod preferences;
 mod progress;
 pub(crate) mod progress_feed;
-mod prompt;
-mod results;
+mod state;
 pub(crate) mod terminal;
 #[cfg(test)]
 mod tests;
-
-#[derive(Component, Default)]
-pub(crate) struct TerminalSession(pub(crate) RawTerminalSession);
-
-#[derive(Resource, Clone, Copy, Debug, Default)]
-pub(crate) struct TuiEnvConfig {
-    pub(crate) embedded_page: bool,
-    pub(crate) expanded: bool,
-    pub(crate) header_shown: bool,
-    pub(crate) verbose: bool,
-}
-
-impl From<&crate::environment::Environment> for TuiEnvConfig {
-    fn from(process_env: &crate::environment::Environment) -> Self {
-        Self {
-            embedded_page: process_env
-                .get("VMUX_PROCESS_ID")
-                .is_some_and(|v| !v.is_empty()),
-            expanded: process_env
-                .get("VMUX_DX_TUI_EXPANDED")
-                .is_some_and(|v| v == "1"),
-            header_shown: process_env
-                .get("VMUX_DX_HUD_HEADER")
-                .is_some_and(|v| v == "1"),
-            verbose: process_env
-                .get("VMUX_VERBOSE")
-                .is_some_and(|v| !v.is_empty() && v != "0" && !v.eq_ignore_ascii_case("false")),
-        }
-    }
-}
 
 pub(crate) struct TuiPlugin;
 
 impl bevy_app::Plugin for TuiPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<crate::environment::ProcessEnvironment>();
-        let process_env = app
-            .world()
-            .resource::<crate::environment::ProcessEnvironment>()
-            .0
-            .clone();
+        app.init_resource::<ProcessEnvironment>();
+        let process_env = app.world().resource::<ProcessEnvironment>().0.clone();
         let env_config = TuiEnvConfig::from(&process_env);
-        progress_feed::ProgressFeed::global().set_verbose(env_config.verbose);
+        ProgressFeed::global().set_verbose(env_config.verbose);
         let probe = TerminalProbe::from_env(&process_env);
         if app
             .world_mut()
@@ -115,11 +93,8 @@ impl bevy_app::Plugin for TuiPlugin {
             .add_plugins((
                 CockpitPlugin,
                 CockpitSessionPlugin,
-                PromptPlugin,
-                HudEventsPlugin,
                 HudProgressPlugin,
                 HudLivePlugin,
-                HudResultsPlugin,
                 BlockingTaskPlugin::<InspectOutcome>::default(),
             ))
             .configure_sets(
@@ -127,7 +102,7 @@ impl bevy_app::Plugin for TuiPlugin {
                 (
                     TuiSet::Cockpit
                         .in_set(JobSet::Apply)
-                        .after(crate::Stage::Initialize)
+                        .after(Stage::Initialize)
                         .before(crate::repository_selection::Stage::Resolve),
                     TuiSet::Prompt
                         .in_set(JobSet::Apply)
@@ -156,7 +131,13 @@ impl bevy_app::Plugin for TuiPlugin {
                         .chain()
                         .in_set(TuiSet::Present),
                 ),
-            );
+            )
+            .add_systems(
+                Update,
+                (open_prompt, cancel_prompt).chain().in_set(TuiSet::Prompt),
+            )
+            .add_systems(Update, finish_prompt.in_set(FlushSet::Prompt))
+            .add_systems(Update, present_results.in_set(PresentSet::Results));
     }
 }
 
@@ -227,33 +208,6 @@ impl Hud {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum StoragePhase {
-    Check,
-    Preflight,
-    Finish,
-    Report,
-    CleanPreview,
-    CleanApplied,
-}
-
-#[derive(Message, Clone, Debug)]
-pub(crate) struct StorageReported {
-    pub root: Entity,
-    pub free_bytes: u64,
-    pub cache_bytes: Option<u64>,
-    pub warning: Option<String>,
-    pub phase: StoragePhase,
-    pub profile: Option<String>,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum NoticeTone {
-    Info,
-    Warning,
-    Stdout,
-}
-
 #[derive(Message, Clone, Debug)]
 pub(crate) struct Notice {
     pub root: Option<Entity>,
@@ -272,15 +226,6 @@ impl Notice {
 }
 
 #[derive(Message, Clone, Debug)]
-pub(crate) struct CleanPreviewed {
-    pub root: Entity,
-    pub reclaimable_count: usize,
-    pub free_bytes: u64,
-    pub cache_bytes: u64,
-    pub targets: Vec<PathBuf>,
-}
-
-#[derive(Message, Clone, Debug)]
 pub(crate) struct ArtifactObserved {
     pub root: Entity,
     pub path: PathBuf,
@@ -292,18 +237,6 @@ impl ArtifactObserved {
         Self { root, path, commit }
     }
 }
-
-#[derive(Component)]
-pub(crate) struct PassthroughStep;
-
-#[derive(Component)]
-pub(crate) struct CleanConfirming;
-
-#[derive(Component)]
-pub(crate) struct HeaderShown;
-
-#[derive(Component)]
-pub(crate) struct FailedDiagnostic(pub String);
 
 #[derive(Component)]
 pub(crate) struct HudSession {
@@ -329,11 +262,11 @@ impl HudSession {
         header_shown: bool,
     ) -> Self {
         let meta = HudCommandMeta::from((invocation, has_dispatch));
-        let branch = vmux_ecs::cli::CliArgValue::from((invocation, "branch"))
+        let branch = CliArgValue::from((invocation, "branch"))
             .0
-            .or_else(|| vmux_ecs::cli::CliArgValue::from((invocation, "name")).0)
+            .or_else(|| CliArgValue::from((invocation, "name")).0)
             .map(str::to_owned);
-        let profile = vmux_ecs::cli::CliArgValue::from((invocation, "build-profile"))
+        let profile = CliArgValue::from((invocation, "build-profile"))
             .0
             .map(str::to_owned);
         Self {
@@ -354,90 +287,184 @@ impl HudSession {
     }
 }
 
-pub(super) struct HudCommandMeta {
-    pub(super) display: String,
-    pub(super) silent: bool,
-    pub(super) started: Instant,
+fn open_prompt(
+    mut previews: MessageReader<CleanPreviewed>,
+    mode: Single<&TerminalMode>,
+    existing: Query<(), With<CleanConfirming>>,
+    mut hud: Single<&mut Hud>,
+    mut output: TerminalIo,
+    mut commands: Commands,
+) {
+    for preview in previews.read() {
+        if !mode.interactive || preview.reclaimable_count == 0 || existing.contains(preview.root) {
+            continue;
+        }
+        hud.live_session_active = false;
+        hud.expanded = false;
+        output.stop_ticker();
+        output.clear_transient();
+        let prompt = commands
+            .spawn((
+                CleanPrompt {
+                    reclaimable_count: preview.reclaimable_count,
+                    free_bytes: preview.free_bytes,
+                    cache_bytes: preview.cache_bytes,
+                    targets: preview.targets.clone(),
+                },
+                PromptSelection(true),
+                PromptFrame(0),
+                RenderedFrame::default(),
+                ChildOf(preview.root),
+            ))
+            .id();
+        commands
+            .entity(preview.root)
+            .insert((CleanConfirming, PromptActive(prompt)));
+    }
 }
 
-impl From<(&CliInvocation, bool)> for HudCommandMeta {
-    fn from((invocation, has_dispatch): (&CliInvocation, bool)) -> Self {
-        let silent = has_dispatch
-            || matches!(
-                invocation.command.as_str(),
-                "dx.internal"
-                    | "dx.ci-scope"
-                    | "dx.ci-native"
-                    | "dx.example"
-                    | "dx.new"
-                    | "dx.init"
-                    | "dx.bundle"
-                    | "dx.release"
-                    | "dx.checks.release"
-                    | "dx.help"
-                    | "dx.update"
-                    | "dx.tui"
-                    | "dx.workflow.list"
-                    | "dx.check"
-                    | "dx.doctor"
-            )
-            || invocation.command.starts_with("dx.ci.")
-            || invocation.command.starts_with("dx.check.")
-            || invocation.command.starts_with("dx.demo.")
-            || invocation.command.starts_with("dx.wt.")
-            || invocation.command.starts_with("dx.worktree.")
-            || invocation.command.starts_with("dx.new.");
-        let display = match invocation.command.as_str() {
-            "dx.desktop" => "desktop".into(),
-            "dx.run" => "run".into(),
-            "dx.build" => "build".into(),
-            "dx.new" => "new".into(),
-            "dx.init" => "init".into(),
-            "dx.serve" => "serve".into(),
-            "dx.bundle" => "bundle".into(),
-            "dx.release" => "release".into(),
-            "dx.checks.release" => "dx release".into(),
-            "dx.stop" => "stop".into(),
-            "dx.test" => "test".into(),
-            "dx.lint" => "lint".into(),
-            "dx.doctor" => "doctor".into(),
-            "dx.setup" => "setup".into(),
-            "dx.reset-layout" => "reset-layout".into(),
-            "dx.cache.status" => "cache status".into(),
-            "dx.cache.clean" => "cache clean".into(),
-            "dx.workflow.run" => "workflow".into(),
-            other => other.trim_start_matches("dx.").replace('.', " "),
+fn cancel_prompt(
+    active: Query<(Entity, &PromptActive), With<CleanConfirming>>,
+    mut session: TerminalIo,
+    mut commands: Commands,
+) {
+    if SignalPending::from(()).0.is_none() {
+        return;
+    }
+    for (root, handle) in &active {
+        session.deactivate();
+        commands.entity(handle.0).despawn();
+        commands
+            .entity(root)
+            .remove::<(CleanConfirming, PromptActive)>();
+    }
+}
+
+fn finish_prompt(
+    mut decisions: MessageReader<PromptDecided>,
+    mut roots: Query<(&mut Tail, &PromptActive), With<CleanConfirming>>,
+    mut io: TerminalIo,
+    mode: Single<&TerminalMode>,
+    mut commands: Commands,
+) {
+    for decision in decisions.read() {
+        let Ok((mut tail, handle)) = roots.get_mut(decision.root) else {
+            continue;
         };
-        Self {
-            display,
-            silent,
-            started: Instant::now(),
+        io.deactivate();
+        commands.entity(handle.0).despawn();
+        commands
+            .entity(decision.root)
+            .remove::<(CleanConfirming, PromptActive)>();
+        if decision.confirmed {
+            let mut step = commands.spawn((
+                Step,
+                Name::new("Clean build cache"),
+                StorageCleanStep {
+                    apply: true,
+                    allowed_targets: Some(decision.targets.clone()),
+                },
+                OperationState::Pending,
+                CreatedAt::now(),
+                ChildOf(decision.root),
+                Attempt(1),
+            ));
+            if let Some(previous) = tail.0 {
+                step.insert(Predecessor(previous));
+            }
+            tail.0 = Some(step.id());
+        } else if mode.interactive {
+            let line = ProgressRenderer(**mode)
+                .notice_line(NoticeStyle::Detail, "Kept preview only; no caches deleted.");
+            io.write_stderr(&line);
         }
     }
 }
 
-#[derive(Component)]
-pub(super) struct StepTiming {
-    pub(super) started: Instant,
-    pub(super) finished: Option<Duration>,
-    announced: bool,
-    reported_done: bool,
+fn present_results(
+    mut results: Query<
+        (
+            Entity,
+            &mut CliOutcome,
+            Option<&HudSession>,
+            Option<&FailedDiagnostic>,
+            Option<&Children>,
+        ),
+        (Added<CliOutcome>, Without<ResultPresented>),
+    >,
+    artifacts: Query<&Artifact, With<Ready>>,
+    mode: Single<&TerminalMode>,
+    mut hud: Single<&mut Hud>,
+    mut output: TerminalIo,
+    mut commands: Commands,
+) {
+    for (entity, mut result, hud_session, diagnostic, children) in &mut results {
+        let failure_tail = ProgressFeed::global().take_failure_tail();
+        ProgressFeed::global().set_quiet(false);
+        ProgressFeed::global().clear();
+        if hud.live_session_active {
+            output.deactivate();
+            (hud.live_session_active, hud.expanded) = (false, false);
+        }
+        output.stop_ticker();
+        output.clear_transient();
+        commands.entity(entity).insert(ResultPresented);
+        if !failure_tail.is_empty() {
+            output.write_stderr(&format!("{}\n", failure_tail.join("\n")));
+        }
+        let ready_artifacts: Vec<PathBuf> = children
+            .into_iter()
+            .flat_map(|list| list.iter())
+            .filter_map(|child| artifacts.get(child).ok().map(|a| a.0.clone()))
+            .collect();
+        if !mode.interactive || hud_session.is_some_and(|s| s.silent) {
+            if let Some(line) = hud_session.and_then(|s| s.pending_check_storage.as_deref()) {
+                output.write_stdout(line);
+            }
+            if matches!(&result.0, Ok(0)) {
+                for path in &ready_artifacts {
+                    let line = format!("Ready artifact: {}\n", path.display());
+                    output.write_stdout(&line);
+                }
+            } else if let (Ok(_), Some(d)) = (&result.0, diagnostic) {
+                output.write_stderr(&format!("vmux: {}\n", d.0));
+            }
+            continue;
+        }
+        match &result.0 {
+            Ok(0) => {
+                if let Some(s) = hud_session.filter(|s| s.header_shown) {
+                    let artifact = ready_artifacts
+                        .last()
+                        .or(s.artifact.as_ref())
+                        .map(PathBuf::as_path);
+                    let cmd = if s.command == "cache clean" && !s.clean_applied {
+                        "cache clean preview"
+                    } else {
+                        s.command.as_str()
+                    };
+                    let card = SummaryRenderer(**mode).summary_card(
+                        cmd,
+                        (s.branch.as_deref(), s.commit.as_deref()),
+                        s.profile.as_deref(),
+                        artifact,
+                        s.free_bytes,
+                        Clock::real().elapsed_since(s.started),
+                    );
+                    output.write_stderr(&card);
+                }
+            }
+            Ok(_) => {
+                if let Some(d) = diagnostic {
+                    let card = PromptRenderer(**mode).error_card(&d.0, ErrorHint(&d.0).suggest());
+                    output.write_stderr(&card);
+                }
+            }
+            Err(error) => {
+                let card = PromptRenderer(**mode).error_card(error, ErrorHint(error).suggest());
+                output.write_stderr(&card);
+                result.0 = Ok(1);
+            }
+        }
+    }
 }
-
-#[derive(Component)]
-pub(super) struct LockWaitTiming {
-    pub(super) started: Instant,
-    pub(super) announced: bool,
-}
-
-#[derive(Component)]
-pub(super) struct InspectJob(pub(super) Entity);
-
-#[derive(Component)]
-pub(super) struct CockpitActive(pub(super) Entity);
-
-#[derive(Component)]
-pub(super) struct PromptActive(pub(super) Entity);
-
-#[derive(Component)]
-pub(super) struct ResultPresented;
