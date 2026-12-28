@@ -3,7 +3,7 @@ use std::time::{Duration, Instant};
 
 use bevy_ecs::prelude::*;
 use vmux_ecs::cli::CliInvocation;
-use vmux_time::Clock;
+use vmux_ecs::time::Clock;
 
 use super::terminal::RawTerminalSession;
 use crate::environment::Environment;
