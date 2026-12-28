@@ -1332,7 +1332,6 @@ crates/sdk/vmux_api/src/address.rs|PageAddress|3
 crates/sdk/vmux_api/src/avatar.rs|AvatarSpec|7
 crates/sdk/vmux_api/src/avatar.rs|IdenticonHash|8
 crates/sdk/vmux_api/src/avatar.rs|IdenticonSpec|6
-crates/sdk/vmux_api/src/bin_event.rs|UiEmitPayload|5
 crates/sdk/vmux_api/src/browser.rs|Url|2
 crates/sdk/vmux_api/src/chat.rs|ChatCommand|3
 crates/sdk/vmux_api/src/chat.rs|ChatToolArgument|1
@@ -1370,11 +1369,8 @@ crates/sdk/vmux_api/src/flag.rs|Value|3
 crates/sdk/vmux_api/src/git.rs|DiffLine|1
 crates/sdk/vmux_api/src/git.rs|GitDiffRow|2
 crates/sdk/vmux_api/src/git.rs|GitDiffViewport|2
-crates/sdk/vmux_api/src/icon.rs|BuiltinIcon|1
-crates/sdk/vmux_api/src/icon.rs|PageIcon|5
 crates/sdk/vmux_api/src/icon.rs|StoredPageIcons|1
 crates/sdk/vmux_api/src/input.rs|KeyClaimsUiState|2
-crates/sdk/vmux_api/src/input.rs|KeyModifiers|1
 crates/sdk/vmux_api/src/input.rs|KeyStroke|3
 crates/sdk/vmux_api/src/inspect.rs|TraceQuery|1
 crates/sdk/vmux_api/src/inspect.rs|WorldInspectQuery|1
@@ -1393,9 +1389,6 @@ crates/sdk/vmux_api/src/mcp.rs|ConnectorSetupRoute|2
 crates/sdk/vmux_api/src/media.rs|MediaKind|6
 crates/sdk/vmux_api/src/page.rs|UiPermissionQuery|3
 crates/sdk/vmux_api/src/page.rs|UiStateEmit|1
-crates/sdk/vmux_api/src/page_location.rs|PageLocationRequest|1
-crates/sdk/vmux_api/src/page_location.rs|PageLocationUiState|2
-crates/sdk/vmux_api/src/process_id.rs|ProcessId|2
 crates/sdk/vmux_api/src/project.rs|ProjectRow|2
 crates/sdk/vmux_api/src/prompt_media.rs|ChatAttachments|1
 crates/sdk/vmux_api/src/prompt_media.rs|ChatMediaEntry|2
@@ -1427,8 +1420,6 @@ crates/sdk/vmux_api/src/terminal.rs|RgbColor|1
 crates/sdk/vmux_api/src/terminal_keys.rs|NamedTmuxKey|3
 crates/sdk/vmux_api/src/terminal_keys.rs|SendKeysInput|1
 crates/sdk/vmux_api/src/terminal_keys.rs|TmuxKeyToken|2
-crates/sdk/vmux_api/src/ui_contract.rs|UiPermissionTable|6
-crates/sdk/vmux_api/src/ui_state.rs|UiStatePatchField|1
 crates/sdk/vmux_api/src/url_presentation.rs|SegmentDelimiterEdit|4
 crates/sdk/vmux_api/src/url_presentation.rs|UrlPresentation|6
 crates/sdk/vmux_api/src/url_presentation.rs|UrlPresentationEditor|1
@@ -2795,7 +2786,7 @@ crates/sdk/vmux_transport/src/runtime.rs|SingleWorkerRuntime|1
 crates/sdk/vmux_transport/src/service.rs|RemoteDriverHandle|6
 crates/sdk/vmux_transport/src/service.rs|RemoteOperationHandle|3
 crates/sdk/vmux_transport/src/service.rs|ServiceCodec|10
-crates/sdk/vmux_transport/src/service.rs|ServiceConnection|6
+crates/sdk/vmux_transport/src/service.rs|ServiceConnection|5
 crates/sdk/vmux_transport/src/service.rs|ServiceProtocolConnection|4
 crates/sdk/vmux_transport/src/service.rs|ServiceProtocolHandle|4
 crates/sdk/vmux_transport/src/service_peer.rs|CodeRequirement|1

@@ -75,7 +75,7 @@ impl AttachWorld<'_, '_> {
                     .remove::<(PendingPrompt, PendingPromptAttachments)>();
             }
         }
-        let anchor = ProcessId::new();
+        let anchor = ProcessId::default();
         self.commands
             .entity(session_entity)
             .remove::<super::page_opener::RetryRequested>();

@@ -5,7 +5,7 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::schedule::common_conditions::any_with_component;
 use bevy_ecs::system::Command;
-use vmux_api::PageIcon;
+use vmux_api::icon::StoredPageIcons;
 use vmux_contract::layout::{LayoutRestoreCommitted, LayoutRestoreRequest};
 use vmux_contract::session::Session;
 use vmux_contract::store::{
@@ -266,7 +266,7 @@ fn load_on_startup(
         tracing::info!("Loading space from {:?}", path);
         let source = StoreText::try_from(path.as_path())
             .ok()
-            .and_then(|body| PageIcon::normalize_persisted(&body.0))
+            .and_then(|body| StoredPageIcons(&body.0).normalize())
             .map(|(body, unknown)| {
                 tracing::warn!(?unknown, "Replacing unavailable persisted page icons");
                 body

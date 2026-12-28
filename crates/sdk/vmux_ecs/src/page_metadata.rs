@@ -1,1 +1,1 @@
-pub use vmux_api::{PageIdentity, PageMetadata};
+pub use vmux_channel::wire::{PageIdentity, PageMetadata};

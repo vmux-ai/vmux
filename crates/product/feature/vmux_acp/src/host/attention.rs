@@ -335,7 +335,7 @@ mod tests {
     #[test]
     fn turn_ended_resolves_to_agent_attention() {
         let mut fixture = AttentionFixture::new();
-        let pid = ProcessId::new();
+        let pid = ProcessId::default();
         let agent = fixture.spawn_agent_with_pid(pid);
         fixture.send_turn_ended(pid);
         fixture.0.update();
@@ -345,8 +345,8 @@ mod tests {
     #[test]
     fn turn_ended_unknown_anchor_emits_nothing() {
         let mut fixture = AttentionFixture::new();
-        let _agent = fixture.spawn_agent_with_pid(ProcessId::new());
-        fixture.send_turn_ended(ProcessId::new());
+        let _agent = fixture.spawn_agent_with_pid(ProcessId::default());
+        fixture.send_turn_ended(ProcessId::default());
         fixture.0.update();
         assert!(fixture.attentions().is_empty());
     }
@@ -354,7 +354,7 @@ mod tests {
     #[test]
     fn bell_resolves_to_agent_attention() {
         let mut fixture = AttentionFixture::new();
-        let pid = ProcessId::new();
+        let pid = ProcessId::default();
         let agent = fixture.spawn_agent_with_pid(pid);
         fixture
             .0
@@ -368,13 +368,13 @@ mod tests {
     #[test]
     fn bell_unknown_process_id_emits_nothing() {
         let mut fixture = AttentionFixture::new();
-        let _agent = fixture.spawn_agent_with_pid(ProcessId::new());
+        let _agent = fixture.spawn_agent_with_pid(ProcessId::default());
         fixture
             .0
             .world_mut()
             .resource_mut::<bevy_ecs::message::Messages<BellReceived>>()
             .write(BellReceived {
-                process_id: ProcessId::new(),
+                process_id: ProcessId::default(),
             });
         fixture.0.update();
         assert!(fixture.attentions().is_empty());

@@ -3,7 +3,7 @@ use bevy_input::keyboard::KeyCode;
 use bevy_input::mouse::MouseButton;
 use bevy_math::Vec2;
 use std::time::Instant;
-use vmux_api::input::KeyModifiers;
+use vmux_channel::wire::KeyModifiers;
 
 #[derive(Component, Default, Debug, Clone, Copy, PartialEq, Eq)]
 pub struct KeyboardContext {

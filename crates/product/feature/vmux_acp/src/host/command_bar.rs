@@ -176,7 +176,7 @@ mod tests {
             SessionId("session".into()),
             AgentId("codex".into()),
             Cwd::default(),
-            vmux_ecs::ProcessAnchor(ProcessId::new()),
+            vmux_ecs::ProcessAnchor(ProcessId::default()),
             LastActivatedAt(20),
         ));
 

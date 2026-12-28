@@ -42,7 +42,10 @@ fn handle_tool_calls(
     mut service_requests: MessageWriter<ServiceRequest>,
 ) {
     for request in reader.read() {
-        let arguments = match JsonArguments::try_from(&request.args) {
+        let arguments = match serde_json::Value::try_from(&request.args)
+            .map_err(|error| format!("invalid JSON arguments: {error}"))
+            .and_then(JsonArguments::try_from)
+        {
             Ok(arguments) => arguments,
             Err(message) => {
                 service_requests.write(ServiceRequest(ClientMessage::AgentToolResult {

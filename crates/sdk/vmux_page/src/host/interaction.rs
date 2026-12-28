@@ -71,9 +71,9 @@ fn deliver(
             let Some(view) = views.active.get(&entity) else {
                 return;
             };
-            let ok = match event.payload.typed() {
+            let ok = match event.payload.typed.as_ref().map(|(typed, _)| typed) {
                 Some(typed) if view.deliver_typed(event.id, typed.as_ref()) => true,
-                _ => view.deliver(event.id, event.payload.bytes()),
+                _ => view.deliver(event.id, event.payload.as_ref()),
             };
             if ok {
                 view.flush_dom();

@@ -232,7 +232,9 @@ fn build_auto_patch_struct(
 ) -> TokenStream {
     let (ident, vis, generics) = (&input.ident, &input.vis, &input.generics);
     let (impl_generics, type_generics, where_clause) = generics.split_for_impl();
-    let deserialize_path = format!("{api_crate}::UiStatePatchField::deserialize");
+    let deserialize_path = format!(
+        "<{api_crate}::UiStatePatchField<_> as {api_crate}::UiStatePatch<_>>::deserialize_field"
+    );
     let container_rename_all = forwarded_serde_str(&input.attrs, "rename_all")
         .map(|lit| quote!(#[serde(rename_all = #lit)]));
     let mut patch_fields = Vec::with_capacity(named.len());

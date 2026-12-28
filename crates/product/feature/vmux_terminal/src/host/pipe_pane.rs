@@ -261,7 +261,7 @@ mod tests {
         .add_message::<TerminalViewportUpdate>();
 
         let stack = app.world_mut().spawn_empty().id();
-        let pid = ProcessId::new();
+        let pid = ProcessId::default();
         let terminal = app.world_mut().spawn((Terminal, pid, ChildOf(stack))).id();
         app.world_mut()
             .spawn(LocalActiveStackBundle::from(ActiveStack {

@@ -95,6 +95,15 @@ impl ServicePaths {
     }
 }
 
+impl From<Option<&str>> for ServicePaths {
+    fn from(profile: Option<&str>) -> Self {
+        match profile.map(str::trim).filter(|value| !value.is_empty()) {
+            Some(name) => Self::for_profile(Profile::named(name)),
+            None => Self::current(),
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct RemotePaths {
     service: ServicePaths,

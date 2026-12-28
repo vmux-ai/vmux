@@ -95,7 +95,7 @@ impl ProcessFixture {
         broadcast::Receiver<ProcessUpdate>,
         Arc<Mutex<Vec<u8>>>,
     ) {
-        let id = ProcessId::new();
+        let id = ProcessId::default();
         let created = self
             .spawn(Launch {
                 id,
@@ -189,13 +189,14 @@ struct DirectoryFixture {
 
 impl DirectoryFixture {
     fn start() -> Self {
-        let root = std::env::temp_dir().join(format!("vmux-directory-pty-{}", ProcessId::new()));
+        let root =
+            std::env::temp_dir().join(format!("vmux-directory-pty-{}", ProcessId::default()));
         let target = root.join("space ' $name `false` % # ?");
         std::fs::create_dir_all(&target).unwrap();
         let root = root.canonicalize().unwrap();
         let target = target.canonicalize().unwrap();
         let mut fixture = ProcessFixture::new();
-        let id = ProcessId::new();
+        let id = ProcessId::default();
         fixture
             .spawn(Launch {
                 id,

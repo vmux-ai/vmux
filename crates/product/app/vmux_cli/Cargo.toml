@@ -28,7 +28,6 @@ runtime = [
     "dep:vmux_transport",
     "dep:vmux_tui",
     "vmux_ecs/host",
-    "vmux_ecs/product",
     "vmux_dx?/runtime-cli",
 ]
 dx = ["dep:vmux_dx", "vmux_dx/ci", "vmux_dx/package"]

@@ -277,7 +277,7 @@ fn runtime_cleanup_removes_every_transient_component() {
     let session = world
         .spawn((
             AcpSessionId("acp-session".into()),
-            vmux_ecs::ProcessAnchor(vmux_ecs::ProcessId::new()),
+            vmux_ecs::ProcessAnchor(vmux_ecs::ProcessId::default()),
             crate::host::acp::AcpLaunchStarted,
             vmux_contract::session::RunState::default(),
             vmux_contract::session::AgentTurnMeta::default(),
@@ -484,7 +484,7 @@ fn retry_reopens_the_same_session_and_preserves_its_resume_identity() {
                 Session,
                 SessionId("same-session".into()),
                 AcpSessionId("provider-session".into()),
-                vmux_ecs::ProcessAnchor(vmux_ecs::ProcessId::new()),
+                vmux_ecs::ProcessAnchor(vmux_ecs::ProcessId::default()),
                 crate::host::acp::AcpLaunchStarted,
                 crate::host::acp::AcpSpawnQueued,
             ))

@@ -778,7 +778,7 @@ fn session_installer_consumes_package_result_without_losing_pin_notification() {
         vmux_contract::session::SessionId("fixture-session".into()),
         vmux_contract::session::AgentId("agent".into()),
         vmux_ecs::Cwd(agents.clone()),
-        vmux_ecs::ProcessAnchor(vmux_ecs::ProcessId::new()),
+        vmux_ecs::ProcessAnchor(vmux_ecs::ProcessId::default()),
         vmux_contract::session::RunState::Idle,
         super::super::PendingAcpInstall {
             profile: Some(fixture.profile),

@@ -95,7 +95,7 @@ fn queue_only_updates_publish_without_mutating_the_current_transcript() {
         options: vec!["one".into()],
     });
     app.world_mut().entity_mut(stack).insert(PageMetadata {
-        icon: vmux_api::PageIcon::favicon("https://example.invalid/agent.svg"),
+        icon: vmux_api::PageIcon::from("https://example.invalid/agent.svg"),
         ..Default::default()
     });
     app.world_mut()

@@ -60,7 +60,7 @@ fn ProviderMenuRow(
     on_pick: EventHandler<String>,
 ) -> Element {
     let url = option.url.clone();
-    let icon = option.icon.favicon_url().to_string();
+    let icon = option.icon.as_ref().to_string();
     let text = if blocked {
         "opacity-45 cursor-not-allowed text-muted-foreground"
     } else if current {

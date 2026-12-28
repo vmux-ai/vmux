@@ -1,15 +1,10 @@
 use bevy_ecs::message::Message;
-use rkyv::api::high::HighSerializer;
+use HighSerializer;
 use rkyv::rancor;
-use rkyv::ser::allocator::ArenaHandle;
-use rkyv::util::AlignedVec;
-
-#[derive(bevy_ecs::component::Component, Clone, Copy, Debug, PartialEq, Eq)]
-pub struct UiEventPermissions {
-    pub url: &'static str,
-    pub owns_subtree: bool,
-    pub permissions: &'static [&'static str],
-}
+use ArenaHandle;
+use AlignedVec;
+pub use vmux_channel::wire::page::UiEventPermissions;
+use vmux_channel::wire::page::UiPermissionAllowed;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct UiPermissionQuery<'a> {
@@ -26,31 +21,11 @@ impl<'a> UiPermissionQuery<'a> {
     }
 
     pub fn allowed_by_page(&self, page: &UiEventPermissions) -> bool {
-        crate::RoutePattern::new(page.url, page.owns_subtree).matches(self.page_url)
-            && page.permissions.contains(&self.permission)
+        UiPermissionAllowed::from((page, self.page_url, self.permission)).0
     }
 
     pub fn allowed_by<'p>(&self, pages: impl IntoIterator<Item = &'p UiEventPermissions>) -> bool {
-        let mut specificity = None;
-        let mut allowed = false;
-        for page in pages {
-            let Some(candidate) =
-                crate::RoutePattern::new(page.url, page.owns_subtree).specificity(self.page_url)
-            else {
-                continue;
-            };
-            match specificity {
-                Some(current) if candidate < current => {}
-                Some(current) if candidate == current => {
-                    allowed |= page.permissions.contains(&self.permission);
-                }
-                _ => {
-                    specificity = Some(candidate);
-                    allowed = page.permissions.contains(&self.permission);
-                }
-            }
-        }
-        allowed
+        UiPermissionAllowed::from((pages, self.page_url, self.permission)).0
     }
 }
 
@@ -64,8 +39,13 @@ impl UiStateEmit {
     pub fn from_state<T>(state: &T) -> Option<Self>
     where
         T: crate::UiState,
-        crate::UiStateFrame<T, T::Update>:
-            for<'a> rkyv::Serialize<HighSerializer<AlignedVec, ArenaHandle<'a>, rancor::Error>>,
+        crate::UiStateFrame<T, T::Update>: for<'a> rkyv::Serialize<
+                HighSerializer<
+                    AlignedVec,
+                    ArenaHandle<'a>,
+                    rancor::Error,
+                >,
+            >,
     {
         let frame = crate::UiStateFrame::<T, T::Update>::Snapshot(state.clone());
         let bytes = rkyv::to_bytes::<rancor::Error>(&frame).ok()?;
@@ -88,9 +68,10 @@ mod tests {
     #[test]
     fn ui_state_emit_uses_the_shared_frame_contract() {
         let emit = UiStateEmit::from_state(&TestState { value: 7 }).unwrap();
-        let frame = rkyv::from_bytes::<crate::UiStateFrame<TestState, TestState>, rancor::Error>(
-            &emit.bytes,
-        )
+        let frame = rkyv::from_bytes::<
+            crate::UiStateFrame<TestState, TestState>,
+            rancor::Error,
+        >(&emit.bytes)
         .unwrap();
 
         assert_eq!(frame, crate::UiStateFrame::Snapshot(TestState { value: 7 }));

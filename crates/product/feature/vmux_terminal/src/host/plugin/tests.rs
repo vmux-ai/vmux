@@ -306,8 +306,8 @@ fn focus_reporting_sends_csi_i_and_csi_o_on_focus_transitions() {
         .add_systems(Update, super::report_focus);
     let stack_a = app.world_mut().spawn(Stack::default()).id();
     let stack_b = app.world_mut().spawn(Stack::default()).id();
-    let pid_a = ProcessId::new();
-    let pid_b = ProcessId::new();
+    let pid_a = ProcessId::default();
+    let pid_b = ProcessId::default();
     app.world_mut()
         .spawn(LocalActiveStackBundle::from(ActiveStack {
             stack: Some(stack_a),

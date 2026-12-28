@@ -220,7 +220,7 @@ mod tests {
                 pane: None,
             }
         );
-        let pid = ProcessId::new();
+        let pid = ProcessId::default();
         let parsed_pid = TargetSpec::parse(&pid.to_string()).unwrap();
         assert_eq!(parsed_pid.pane, Some(pid.to_string()));
         assert_eq!(parsed_pid.bare_process_id(), Some(pid));

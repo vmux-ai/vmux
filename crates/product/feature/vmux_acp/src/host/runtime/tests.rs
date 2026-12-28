@@ -20,7 +20,7 @@ impl TestSession {
             SessionId(sid.into()),
             AgentId(agent.into()),
             Cwd(cwd.into()),
-            ProcessAnchor(ProcessId::new()),
+            ProcessAnchor(ProcessId::default()),
         )
     }
 }

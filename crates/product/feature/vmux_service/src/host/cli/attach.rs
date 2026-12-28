@@ -40,14 +40,12 @@ pub(super) struct AttachSession {
 impl AttachSession {
     pub(super) async fn run(self) -> Result<(), String> {
         let stdin = AttachStdin::new()?;
+        let socket = vmux_profile::ServicePaths::from(self.profile.as_deref()).socket();
         let conn = std::sync::Arc::new(
-            tokio::time::timeout(
-                Duration::from_secs(15),
-                ServiceConnection::connect_for_profile(self.profile.as_deref()),
-            )
-            .await
-            .map_err(|_| "timed out connecting to vmux_service".to_string())?
-            .map_err(|e| format!("cannot connect to vmux_service: {e}"))?,
+            tokio::time::timeout(Duration::from_secs(15), ServiceConnection::connect(&socket))
+                .await
+                .map_err(|_| "timed out connecting to vmux_service".to_string())?
+                .map_err(|e| format!("cannot connect to vmux_service: {e}"))?,
         );
         let process_id = self.process_id;
         for message in [

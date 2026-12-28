@@ -94,7 +94,7 @@ impl
             &mut PageControllerState,
         ),
     ) -> Self {
-        let fragment = PageLocationUiState::from_url(url).fragment;
+        let fragment = PageLocationUiState::from(url).fragment;
         let document = url.split('#').next().unwrap_or(url);
         if cursor.fragment != fragment
             || cursor.document != document

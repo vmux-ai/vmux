@@ -100,7 +100,7 @@ async fn setup_cancellation_interrupts_unanswered_session_creation_and_load() {
         let shared = Arc::new(AcpShared::new(
             "canonical-session".into(),
             PathBuf::from("/tmp"),
-            ProcessId::new(),
+            ProcessId::default(),
             stream,
             processes,
         ));
@@ -163,7 +163,7 @@ async fn authentication_retries_without_creating_or_publishing_duplicate_session
     let shared = Arc::new(AcpShared::with_projection(
         "canonical-session".into(),
         PathBuf::from("/tmp"),
-        ProcessId::new(),
+        ProcessId::default(),
         stream,
         processes,
         projection,
@@ -245,7 +245,7 @@ async fn setup_cancellation_interrupts_an_authentication_request_that_does_not_a
     let shared = Arc::new(AcpShared::new(
         "canonical-session".into(),
         PathBuf::from("/tmp"),
-        ProcessId::new(),
+        ProcessId::default(),
         stream,
         processes,
     ));
@@ -537,7 +537,7 @@ fn config_selection_result_publishes_request_identity() {
     let shared = AcpShared::new(
         "s1".into(),
         PathBuf::from("/tmp"),
-        ProcessId::new(),
+        ProcessId::default(),
         stream_tx,
         processes,
     );

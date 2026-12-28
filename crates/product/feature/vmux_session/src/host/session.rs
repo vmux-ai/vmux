@@ -6,7 +6,7 @@ use vmux_api::avatar::IdenticonSpec;
 #[cfg(host)]
 use vmux_api::session::ActiveTask;
 #[cfg(host)]
-use vmux_ecs::page::ActiveTaskProjection;
+use vmux_contract::page::ActiveTaskProjection;
 use vmux_ecs::{Description, EntityTarget, PageIdentity};
 use vmux_session::{AgentConversationTitle, Session, SessionId};
 #[cfg(host)]
@@ -122,7 +122,7 @@ fn report_tab_identity(
             if let Some(title) = title {
                 reported.title = Some(title.0.clone());
             }
-            reported.icon = Some(PageIcon::favicon(IdenticonSpec::favicon(&id.0)));
+            reported.icon = Some(PageIcon::from(IdenticonSpec::favicon(&id.0)));
             if current != Some(&reported) {
                 commands.entity(child).insert(reported);
             }

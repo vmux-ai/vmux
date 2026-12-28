@@ -139,8 +139,8 @@ fn sync_space_members(
             let mut title = String::new();
             for candidate in candidates {
                 if let Ok((_, _, Some(metadata))) = entities.get(candidate) {
-                    if icon.is_empty() && !metadata.icon.favicon_url().is_empty() {
-                        icon = metadata.icon.favicon_url().to_string();
+                    if icon.is_empty() && !metadata.icon.as_ref().is_empty() {
+                        icon = metadata.icon.as_ref().to_string();
                     }
                     if url.is_empty() && !metadata.url.is_empty() {
                         url = metadata.url.clone();
@@ -237,8 +237,8 @@ fn list(
                 let mut title = String::new();
                 for candidate in candidates {
                     if let Ok((_, _, Some(metadata))) = entities.get(candidate) {
-                        if icon.is_empty() && !metadata.icon.favicon_url().is_empty() {
-                            icon = metadata.icon.favicon_url().to_string();
+                        if icon.is_empty() && !metadata.icon.as_ref().is_empty() {
+                            icon = metadata.icon.as_ref().to_string();
                         }
                         if url.is_empty() && !metadata.url.is_empty() {
                             url = metadata.url.clone();
@@ -606,7 +606,7 @@ mod tests {
             },
             PageMetadata {
                 url: "vmux://sessions/mistral-vibe".to_string(),
-                icon: vmux_api::PageIcon::favicon("https://cdn.example/vibe.svg"),
+                icon: vmux_api::PageIcon::from("https://cdn.example/vibe.svg"),
                 ..Default::default()
             },
             ChildOf(space),
@@ -647,7 +647,7 @@ mod tests {
                 EntityTarget::<Session>::new(session),
                 PageMetadata {
                     url: "vmux://sessions/session-1".into(),
-                    icon: vmux_api::PageIcon::favicon("https://cdn.example/codex.svg"),
+                    icon: vmux_api::PageIcon::from("https://cdn.example/codex.svg"),
                     ..Default::default()
                 },
                 ChildOf(space),

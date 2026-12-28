@@ -4,6 +4,7 @@ use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::{
     Changed, Commands, Component, Entity, Has, IntoScheduleConfigs, Name, Query, With,
 };
+use vmux_channel::wire::{RouteMatch, RouteSpecificity};
 
 use super::{HostedPage, HostsPage, PageManifest};
 use crate::{PageMetadata, PageOpenSet};
@@ -69,9 +70,13 @@ fn sync_hosted_view<M: Component + Default>(
     };
     for (entity, page, marked) in &views {
         match (
-            vmux_api::RoutePattern::new(manifest.page.url, manifest.page.owns_subtree)
-                .specificity(&page.url)
-                .is_some(),
+            RouteSpecificity::from(RouteMatch {
+                pattern_url: manifest.page.url,
+                owns_subtree: manifest.page.owns_subtree,
+                candidate: &page.url,
+            })
+            .0
+            .is_some(),
             marked,
         ) {
             (true, false) => {
@@ -115,20 +120,34 @@ mod tests {
             app.add_plugins(HostedUiPlugin::<HostedView>::new(page));
             let mut hosts = app.world_mut().query::<&HostedPage>();
             assert!(hosts.iter(app.world()).any(|host| {
-                vmux_api::RoutePattern::new(host.url, host.owns_subtree).matches("vmux://debug/")
+                RouteSpecificity::from(RouteMatch {
+                    pattern_url: host.url,
+                    owns_subtree: host.owns_subtree,
+                    candidate: "vmux://debug/",
+                })
+                .0
+                .is_some()
             }));
             assert_eq!(
-                hosts
-                    .iter(app.world())
-                    .any(
-                        |host| vmux_api::RoutePattern::new(host.url, host.owns_subtree)
-                            .matches("vmux://debug/panel")
-                    ),
+                hosts.iter(app.world()).any(|host| {
+                    RouteSpecificity::from(RouteMatch {
+                        pattern_url: host.url,
+                        owns_subtree: host.owns_subtree,
+                        candidate: "vmux://debug/panel",
+                    })
+                    .0
+                    .is_some()
+                }),
                 subtree,
             );
             assert!(!hosts.iter(app.world()).any(|host| {
-                vmux_api::RoutePattern::new(host.url, host.owns_subtree)
-                    .matches("vmux://debugger/panel")
+                RouteSpecificity::from(RouteMatch {
+                    pattern_url: host.url,
+                    owns_subtree: host.owns_subtree,
+                    candidate: "vmux://debugger/panel",
+                })
+                .0
+                .is_some()
             }));
         }
     }

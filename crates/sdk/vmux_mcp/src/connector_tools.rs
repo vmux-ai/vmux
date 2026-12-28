@@ -283,7 +283,7 @@ mod tests {
     fn connector_queries_reject_accounts_not_selected_by_the_calling_conversation() {
         let mut app = App::new();
         app.add_plugins(ConnectorToolPlugin);
-        let anchor = ProcessId::new();
+        let anchor = ProcessId::default();
         app.world_mut()
             .spawn((anchor, ConnectorAccess(vec!["linear".into()])));
         for id in [None, Some("github".to_string())] {

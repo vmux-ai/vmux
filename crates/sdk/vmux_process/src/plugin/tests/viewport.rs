@@ -166,7 +166,7 @@ fn following_patch_contains_only_visible_rows() {
 #[test]
 fn terminal_mode_broadcasts_alt_screen_toggle() {
     let mut fixture = ProcessFixture::new();
-    let id = ProcessId::new();
+    let id = ProcessId::default();
     let mut rx = fixture
         .spawn(Launch {
             id,
@@ -210,7 +210,7 @@ fn terminal_mode_broadcasts_alt_screen_toggle() {
 #[test]
 fn create_process_returns_real_pid() {
     let mut fixture = ProcessFixture::new();
-    let id = ProcessId::new();
+    let id = ProcessId::default();
     let created = fixture
         .spawn(Launch {
             id,
@@ -259,7 +259,7 @@ fn proxy_broadcasts_bell_on_term_bell_event() {
 #[test]
 fn keep_after_exit_retains_process_and_exit_code() {
     let mut fixture = ProcessFixture::new();
-    let id = ProcessId::new();
+    let id = ProcessId::default();
     let mut rx = fixture
         .spawn(Launch {
             id,
@@ -314,7 +314,7 @@ fn keep_after_exit_retains_process_and_exit_code() {
 #[test]
 fn process_exit_drains_all_queued_pty_output() {
     let mut fixture = ProcessFixture::new();
-    let id = ProcessId::new();
+    let id = ProcessId::default();
     fixture
         .spawn(Launch {
             id,
@@ -360,7 +360,7 @@ fn process_exit_drains_all_queued_pty_output() {
 #[test]
 fn process_exit_is_reported_after_queued_pty_output_is_drained() {
     let mut fixture = ProcessFixture::new();
-    let id = ProcessId::new();
+    let id = ProcessId::default();
     let mut rx = fixture
         .spawn(Launch {
             id,
@@ -410,7 +410,7 @@ fn process_exit_is_reported_after_queued_pty_output_is_drained() {
 #[test]
 fn process_exit_waits_for_pty_reader_catch_up() {
     let mut fixture = ProcessFixture::with_reader_delay(Duration::from_millis(100));
-    let id = ProcessId::new();
+    let id = ProcessId::default();
     let mut rx = fixture
         .spawn(Launch {
             id,
@@ -455,7 +455,7 @@ fn process_exit_waits_for_pty_reader_catch_up() {
 #[test]
 fn process_exit_is_reported_before_background_descendant_closes_pty() {
     let mut fixture = ProcessFixture::new();
-    let id = ProcessId::new();
+    let id = ProcessId::default();
     let mut rx = fixture
         .spawn(Launch {
             id,

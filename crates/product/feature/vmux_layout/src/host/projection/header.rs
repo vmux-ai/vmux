@@ -2,12 +2,13 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::Changed;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::{Commands, SystemParam};
+use vmux_api::address::PageAddressRequest;
 use vmux_api::bookmark::{BookmarkNode, BookmarkStateEvent};
 use vmux_cef::prelude::HostWindow;
 use vmux_contract::event::team::TeamUiState;
 use vmux_contract::page::AddressContribution;
-use vmux_ecs::PageMetadata;
 use vmux_ecs::page::PageManifest;
+use vmux_ecs::{PageMetadata, UiIpcEventPlugin};
 use vmux_feature::manifest::{AddressOptions, FeatureManifest};
 
 use crate::cef::LayoutCef;
@@ -22,7 +23,8 @@ pub(super) struct HeaderPlugin;
 
 impl Plugin for HeaderPlugin {
     fn build(&self, app: &mut App) {
-        app.add_observer(address_request)
+        app.add_plugins(UiIpcEventPlugin::<PageAddressRequest>::default())
+            .add_observer(address_request)
             .add_systems(PostUpdate, project.in_set(LayoutUiProjectionSet::Derive))
             .add_systems(PostUpdate, publish.in_set(LayoutUiProjectionSet::Publish));
     }
@@ -365,7 +367,7 @@ fn project(
 }
 
 fn address_request(
-    event: On<vmux_ecs::UiEvent<vmux_api::address::PageAddressRequest>>,
+    event: On<vmux_ecs::UiEvent<PageAddressRequest>>,
     layouts: Query<&HeaderProjection, With<LayoutCef>>,
     addresses: Query<(&AddressContribution, &PageMetadata)>,
     focus: crate::stack::FocusedStack,

@@ -559,9 +559,9 @@ mod tests {
             .world_mut()
             .spawn((Stack::default(), ChildOf(pane_exited)))
             .id();
-        let pid_a = ProcessId::new();
-        let pid_b = ProcessId::new();
-        let pid_exited = ProcessId::new();
+        let pid_a = ProcessId::default();
+        let pid_b = ProcessId::default();
+        let pid_exited = ProcessId::default();
         let term_a = app
             .world_mut()
             .spawn((

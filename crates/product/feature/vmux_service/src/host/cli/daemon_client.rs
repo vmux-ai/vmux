@@ -10,13 +10,11 @@ pub(super) struct DaemonSessionClient {
 
 impl DaemonSessionClient {
     pub(super) async fn connect(&self) -> Result<ServiceConnection, String> {
-        tokio::time::timeout(
-            Duration::from_secs(15),
-            ServiceConnection::connect_for_profile(self.profile.as_deref()),
-        )
-        .await
-        .map_err(|_| "timed out connecting to vmux_service".to_string())?
-        .map_err(|error| format!("cannot connect to vmux_service: {error}"))
+        let socket = vmux_profile::ServicePaths::from(self.profile.as_deref()).socket();
+        tokio::time::timeout(Duration::from_secs(15), ServiceConnection::connect(&socket))
+            .await
+            .map_err(|_| "timed out connecting to vmux_service".to_string())?
+            .map_err(|error| format!("cannot connect to vmux_service: {error}"))
     }
 
     pub(super) async fn list_processes(&self) -> Result<Vec<ProcessInfo>, String> {

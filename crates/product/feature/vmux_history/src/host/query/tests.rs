@@ -273,8 +273,7 @@ fn url_metadata_icon_and_title_update_refreshes_open_history_page() {
         .get_mut::<PageMetadata>(url)
         .unwrap();
     meta.title = "Kyoto - Wikipedia".into();
-    meta.icon =
-        vmux_api::PageIcon::favicon("https://en.wikipedia.org/static/favicon/wikipedia.ico");
+    meta.icon = vmux_api::PageIcon::from("https://en.wikipedia.org/static/favicon/wikipedia.ico");
 
     let updated = fixture.state();
     assert_eq!(updated.entries[0].title, "Kyoto - Wikipedia");

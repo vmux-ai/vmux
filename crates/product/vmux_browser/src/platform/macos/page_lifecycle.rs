@@ -346,7 +346,7 @@ fn apply_metadata(
             && !favicon.is_empty()
             && !metadata.url.starts_with("vmux://")
         {
-            metadata.icon = PageIcon::favicon(favicon);
+            metadata.icon = PageIcon::from(favicon);
         }
     }
 }

@@ -312,7 +312,7 @@ impl From<ChatProjectionInput<'_>> for ChatProjection {
                 .filter(|t| !t.trim().is_empty())
                 .unwrap_or_else(|| fallback_title.to_string()),
             transcript_loading,
-            agent_icon: meta.map_or_else(String::new, |m| m.icon.favicon_url().to_string()),
+            agent_icon: meta.map_or_else(String::new, |m| m.icon.as_ref().to_string()),
             accent_color: profile.map_or_else(String::new, |p| p.avatar.color.clone()),
             user_name: user.name,
             user_initials: user.avatar.initials,

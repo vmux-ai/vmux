@@ -185,9 +185,11 @@ fn apply_fallback_page_icons(
     manifests: Query<&PageManifest>,
 ) {
     for mut meta in &mut metas {
-        if meta.icon.is_none() && meta.url.starts_with("file:") {
+        if meta.icon == vmux_api::PageIcon::None && meta.url.starts_with("file:") {
             meta.icon = vmux_api::PageIcon::Builtin(vmux_api::BuiltinIcon::Code);
-        } else if meta.icon.is_none() && meta.url.starts_with("chrome-extension://") {
+        } else if meta.icon == vmux_api::PageIcon::None
+            && meta.url.starts_with("chrome-extension://")
+        {
             meta.icon = vmux_api::PageIcon::Builtin(vmux_api::BuiltinIcon::Puzzle);
         } else if let Some(icon) = manifests
             .iter()

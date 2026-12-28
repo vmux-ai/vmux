@@ -82,9 +82,9 @@ impl LayoutTargetFixture {
             .world_mut()
             .spawn((Stack::default(), ChildOf(pane_b)))
             .id();
-        let pid_a1 = ProcessId::new();
-        let pid_a2 = ProcessId::new();
-        let pid_b = ProcessId::new();
+        let pid_a1 = ProcessId::default();
+        let pid_a2 = ProcessId::default();
+        let pid_b = ProcessId::default();
         app.world_mut().spawn((pid_a1, ChildOf(stack_a1)));
         app.world_mut().spawn((pid_a2, ChildOf(stack_a2)));
         app.world_mut().spawn((pid_b, ChildOf(stack_b)));
@@ -104,7 +104,7 @@ impl LayoutTargetFixture {
             .world_mut()
             .spawn((Stack::default(), ChildOf(pane_logs)))
             .id();
-        let pid_logs = ProcessId::new();
+        let pid_logs = ProcessId::default();
         app.world_mut().spawn((pid_logs, ChildOf(stack_logs)));
 
         let play_tab = app
@@ -123,7 +123,7 @@ impl LayoutTargetFixture {
             .spawn((Stack::default(), ChildOf(play_pane)))
             .id();
         app.world_mut()
-            .spawn((ProcessId::new(), ChildOf(play_stack)));
+            .spawn((ProcessId::default(), ChildOf(play_stack)));
 
         app.world_mut()
             .spawn(LocalActiveStackBundle::from(ActiveStack {

@@ -170,7 +170,8 @@ impl TryFrom<(KeyCombo, &str)> for ClaimedCombo {
     type Error = ();
 
     fn try_from((combo, command): (KeyCombo, &str)) -> Result<Self, Self::Error> {
-        let is_text_input = !KeyModifiers::from(combo.modifiers).has_chord()
+        let mods = KeyModifiers::from(combo.modifiers);
+        let is_text_input = !(mods.ctrl || mods.alt || mods.super_key)
             && !matches!(
                 combo.key,
                 KeyCode::Backspace

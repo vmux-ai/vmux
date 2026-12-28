@@ -459,7 +459,7 @@ fn a_ready_saved_setup_is_bound_before_its_url_becomes_a_work_session() {
         .remove::<crate::SetupPending>()
         .insert((
             crate::RunState::Idle,
-            vmux_ecs::ProcessAnchor(vmux_ecs::ProcessId::new()),
+            vmux_ecs::ProcessAnchor(vmux_ecs::ProcessId::default()),
         ));
     setup.app.update();
     assert_eq!(
@@ -703,7 +703,7 @@ fn readiness_shortcut_requires_an_attached_runtime() {
         if attached {
             app.world_mut()
                 .entity_mut(session)
-                .insert(vmux_ecs::ProcessAnchor(vmux_ecs::ProcessId::new()));
+                .insert(vmux_ecs::ProcessAnchor(vmux_ecs::ProcessId::default()));
         }
         let stack = app
             .world_mut()

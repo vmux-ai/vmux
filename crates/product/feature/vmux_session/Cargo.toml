@@ -67,7 +67,7 @@ url = { workspace = true }
 uuid = { workspace = true }
 vmux_diff = { version = "=0.0.35", path = "../../../sdk/vmux_diff", optional = true }
 vmux_contract = { version = "=0.0.35", path = "../../vmux_contract", default-features = false, features = ["contracts", "product", "store"] }
-vmux_ecs = { version = "=0.0.35", path = "../../../sdk/vmux_ecs", default-features = false, features = ["contracts", "product"] }
+vmux_ecs = { version = "=0.0.35", path = "../../../sdk/vmux_ecs", default-features = false, features = ["contracts"] }
 vmux_git = { version = "=0.0.35", path = "../../../sdk/vmux_git", optional = true }
 vmux_job = { version = "=0.0.35", path = "../../../sdk/vmux_job", optional = true }
 vmux_path = { version = "=0.0.35", path = "../../../sdk/vmux_path", optional = true }

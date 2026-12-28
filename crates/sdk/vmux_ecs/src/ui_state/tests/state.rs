@@ -4,33 +4,33 @@ pub use bevy_ecs::prelude::{IntoScheduleConfigs, Res, Resource, With};
 pub(in crate::ui_state) use super::super::state::{CacheStore, UiStateStore};
 pub use super::super::*;
 pub use crate::ui::{UiEmitEvent, UiIpcEpoch, UiIpcGeneration, UiIpcNavigationRevision};
-pub use vmux_api::{BinEvent, UiEventPermissions};
+pub use vmux_channel::wire::{BinEvent, UiEventPermissions, UiStateProjection};
 
 mod cache;
 mod delivery;
 
-#[vmux_api::contract(Default, Eq)]
+#[vmux_macro::contract(Default, Eq)]
 pub struct DocMeta {
     pub revision: u64,
     pub path: String,
 }
 
-#[vmux_api::contract(Default, Eq)]
+#[vmux_macro::contract(Default, Eq)]
 pub struct DocTheme {
     pub font_family: String,
 }
 
-#[vmux_api::contract(Copy, Default, Eq)]
+#[vmux_macro::contract(Copy, Default, Eq)]
 pub struct DocDirty {
     pub dirty: bool,
 }
 
-#[vmux_api::contract(Default, Eq)]
+#[vmux_macro::contract(Default, Eq)]
 pub struct DocViewport {
     pub rows: u32,
 }
 
-#[vmux_api::ui_state_patch(Default)]
+#[vmux_macro::ui_state_patch(Default)]
 pub struct DocUiStatePatch {
     pub meta: Option<DocMeta>,
     pub viewport: Option<DocViewport>,
@@ -38,7 +38,7 @@ pub struct DocUiStatePatch {
     pub dirty: Option<DocDirty>,
 }
 
-#[vmux_api::ui_state(Default, Eq, patch = DocUiStatePatch)]
+#[vmux_macro::ui_state(Default, Eq, patch = DocUiStatePatch)]
 pub struct DocUiState {
     pub meta: Option<DocMeta>,
     pub viewport: Option<DocViewport>,
@@ -46,7 +46,7 @@ pub struct DocUiState {
     pub dirty: Option<DocDirty>,
 }
 
-impl vmux_api::UiStateProjection<DocUiStatePatch> for DocUiState {
+impl UiStateProjection<DocUiStatePatch> for DocUiState {
     fn navigation_seed(&self) -> Option<Self> {
         Some(Self {
             theme: self.theme.clone(),
@@ -135,7 +135,7 @@ struct Delivered {
     writes: Vec<Entity>,
 }
 
-#[vmux_api::ui_state(Default, Eq)]
+#[vmux_macro::ui_state(Default, Eq)]
 struct SnapshotState {
     value: u32,
 }
@@ -146,19 +146,19 @@ struct SnapshotEmitted {
     state: SnapshotState,
 }
 
-#[vmux_api::ui_state_patch(Default)]
+#[vmux_macro::ui_state_patch(Default)]
 struct PatchStatePatch {
     first: Option<u32>,
     second: Option<String>,
 }
 
-#[vmux_api::ui_state(Default, Eq, patch = PatchStatePatch)]
+#[vmux_macro::ui_state(Default, Eq, patch = PatchStatePatch)]
 struct PatchState {
     first: u32,
     second: String,
 }
 
-impl vmux_api::UiStateProjection<PatchStatePatch> for PatchState {
+impl UiStateProjection<PatchStatePatch> for PatchState {
     fn apply(&mut self, patch: PatchStatePatch) {
         if let Some(first) = patch.first {
             self.first = first;
@@ -169,19 +169,19 @@ impl vmux_api::UiStateProjection<PatchStatePatch> for PatchState {
     }
 }
 
-#[vmux_api::ui_state_patch(Default)]
+#[vmux_macro::ui_state_patch(Default)]
 struct TransientStatePatch {
     value: Option<u32>,
     reveal: Option<String>,
 }
 
-#[vmux_api::ui_state(Default, Eq, patch = TransientStatePatch)]
+#[vmux_macro::ui_state(Default, Eq, patch = TransientStatePatch)]
 struct TransientState {
     value: u32,
     reveal: Option<String>,
 }
 
-impl vmux_api::UiStateProjection<TransientStatePatch> for TransientState {
+impl UiStateProjection<TransientStatePatch> for TransientState {
     fn apply(&mut self, patch: TransientStatePatch) {
         if let Some(value) = patch.value {
             self.value = value;
@@ -219,8 +219,8 @@ fn record_file(trigger: On<UiEmitEvent>, mut emitted: ResMut<Emitted>) {
         return;
     }
     trigger.event().receipt.mark_delivered();
-    let frame =
-        rkyv::from_bytes::<DocFrame, rkyv::rancor::Error>(trigger.event().payload.bytes()).unwrap();
+    let frame = rkyv::from_bytes::<DocFrame, rkyv::rancor::Error>(trigger.event().payload.as_ref())
+        .unwrap();
     match &frame {
         UiStateFrame::Snapshot(state) => emitted.state = state.clone(),
         UiStateFrame::Updates(updates) => {
@@ -242,7 +242,7 @@ fn record_snapshot(trigger: On<UiEmitEvent>, mut emitted: ResMut<SnapshotEmitted
     trigger.event().receipt.mark_delivered();
     let frame =
         rkyv::from_bytes::<UiStateFrame<SnapshotState, SnapshotState>, rkyv::rancor::Error>(
-            trigger.event().payload.bytes(),
+            trigger.event().payload.as_ref(),
         )
         .unwrap();
     match &frame {
@@ -263,7 +263,7 @@ fn record_patch(trigger: On<UiEmitEvent>, mut emitted: ResMut<PatchEmitted>) {
     }
     trigger.event().receipt.mark_delivered();
     let frame = rkyv::from_bytes::<UiStateFrame<PatchState, PatchStatePatch>, rkyv::rancor::Error>(
-        trigger.event().payload.bytes(),
+        trigger.event().payload.as_ref(),
     )
     .unwrap();
     let previous = emitted.0.pop();
@@ -287,7 +287,7 @@ fn record_transient(trigger: On<UiEmitEvent>, mut delivery: ResMut<TransientDeli
     let frame = rkyv::from_bytes::<
         UiStateFrame<TransientState, TransientStatePatch>,
         rkyv::rancor::Error,
-    >(trigger.event().payload.bytes())
+    >(trigger.event().payload.as_ref())
     .unwrap();
     if delivery.accept {
         trigger.event().receipt.mark_delivered();

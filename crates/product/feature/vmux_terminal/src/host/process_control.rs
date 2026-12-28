@@ -191,7 +191,7 @@ mod tests {
         });
         let grid = app.world().get::<TerminalGridSize>(entity).unwrap();
         assert_eq!((grid.cols, grid.rows), (125, 48));
-        let process_id = ProcessId::new();
+        let process_id = ProcessId::default();
         app.world_mut().entity_mut(entity).insert(process_id);
         app.world_mut().trigger(UiEvent {
             page: entity,
@@ -209,7 +209,7 @@ mod tests {
         app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
             .add_message::<ServiceRequest>()
             .add_observer(term_ready);
-        let webview = app.world_mut().spawn((Terminal, ProcessId::new())).id();
+        let webview = app.world_mut().spawn((Terminal, ProcessId::default())).id();
 
         app.world_mut().trigger(UiPageReady { page: webview });
         app.update();
@@ -227,7 +227,7 @@ mod tests {
         app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
             .add_message::<ServiceRequest>()
             .add_observer(term_resize);
-        let process_id = ProcessId::new();
+        let process_id = ProcessId::default();
         let entity = app
             .world_mut()
             .spawn((Terminal, process_id, TerminalGridSize::default()))

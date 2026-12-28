@@ -8,7 +8,9 @@ use bevy_ecs::schedule::ApplyDeferred;
 use rkyv::api::high::HighSerializer;
 use rkyv::ser::allocator::ArenaHandle;
 use rkyv::util::AlignedVec;
-use vmux_api::{UiEventPermissions, UiState as UiStateContract, UiStateFrame};
+use vmux_channel::wire::{
+    UiEventPermissions, UiPermissionAllowed, UiState as UiStateContract, UiStateFrame,
+};
 
 use super::state::{CacheStore, UiState, UiStateCache, UiStateDelivery, UiStateStore};
 use super::{UiStateEmitSet, UiStateFlushSet};
@@ -169,8 +171,12 @@ fn prepare<S>(
         if generation.0 == 0
             || navigation_revision.0 == 0
             || ipc_epoch.0 == 0
-            || !vmux_api::page::UiPermissionQuery::new(&metadata.url, S::PERMISSION)
-                .allowed_by(permissions.iter())
+            || !UiPermissionAllowed::from((
+                permissions.iter(),
+                metadata.url.as_str(),
+                S::PERMISSION,
+            ))
+            .0
         {
             continue;
         }

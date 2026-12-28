@@ -104,7 +104,7 @@ mod tests {
             let Ok(frame) = rkyv::from_bytes::<
                 UiStateFrame<KeyClaimsUiState, KeyClaimsUiState>,
                 rkyv::rancor::Error,
-            >(trigger.event().payload.bytes()) else {
+            >(trigger.event().payload.as_ref()) else {
                 rejected.0.push("undecodable payload".to_string());
                 return;
             };

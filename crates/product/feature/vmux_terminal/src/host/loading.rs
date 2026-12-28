@@ -2,6 +2,7 @@ use std::time::{Duration, Instant};
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
+use vmux_api::icon::ShellIcon;
 use vmux_contract::event::TerminalUiState;
 use vmux_ecs::ProcessId;
 use vmux_ecs::page::PageReady;
@@ -71,10 +72,10 @@ fn set_shell_icon(
     >,
 ) {
     for (launch, mut metadata) in &mut terminals {
-        if !metadata.icon.is_none() {
+        if metadata.icon != vmux_api::PageIcon::None {
             continue;
         }
-        if let Some(icon) = vmux_api::BuiltinIcon::for_shell(&launch.command) {
+        if let Ok(icon) = vmux_api::BuiltinIcon::try_from(ShellIcon(&launch.command)) {
             metadata.icon = vmux_api::PageIcon::Builtin(icon);
         }
     }

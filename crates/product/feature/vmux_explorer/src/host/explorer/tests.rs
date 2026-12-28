@@ -170,7 +170,7 @@ impl SentReveals {
         let frame = rkyv::from_bytes::<
             vmux_api::UiStateFrame<FileUiState, <FileUiState as vmux_api::UiState>::Update>,
             rkyv::rancor::Error,
-        >(emit.payload.bytes())
+        >(emit.payload.as_ref())
         .unwrap();
         let event = match frame {
             vmux_api::UiStateFrame::Snapshot(state) => state,

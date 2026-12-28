@@ -6,6 +6,7 @@ use std::path::PathBuf;
 use bevy_ecs::system::Command;
 use bevy_reflect::TypePath;
 use bevy_window::PrimaryWindow;
+use vmux_api::icon::StoredPageIcons;
 use vmux_api::{BuiltinIcon, PageIcon};
 use vmux_contract::layout::pane::{Pane, PaneId};
 use vmux_contract::layout::space::{SideSheetSectionsExpanded, SpaceId};
@@ -552,7 +553,7 @@ fn unavailable_persisted_icons_fall_back_without_resetting_the_store() {
         icon: Builtin(LegacyProject),
         icon: Builtin(LegacyKeyboard),
 "#;
-    let (normalized, unknown) = PageIcon::normalize_persisted(body).expect("unknown icons");
+    let (normalized, unknown) = StoredPageIcons(body).normalize().expect("unknown icons");
 
     assert_eq!(unknown, ["LegacyProject", "LegacyKeyboard"]);
     assert_eq!(
@@ -568,7 +569,7 @@ fn unavailable_persisted_icons_fall_back_without_resetting_the_store() {
 #[test]
 fn available_persisted_icons_need_no_migration() {
     let body = "        icon: Builtin(GitBranch),\n";
-    assert_eq!(PageIcon::normalize_persisted(body), None);
+    assert_eq!(StoredPageIcons(body).normalize(), None);
 }
 
 #[test]
@@ -589,7 +590,7 @@ fn unavailable_persisted_icon_store_loads_after_migration() {
   },
 )
 "#;
-    let (normalized, _) = PageIcon::normalize_persisted(body).expect("unknown icon");
+    let (normalized, _) = StoredPageIcons(body).normalize().expect("unknown icon");
     let mut app = load_app();
     app.update();
     LoadWorldSnapshot::<With<Save>>::from((PathBuf::from("in-memory.ron"), normalized))

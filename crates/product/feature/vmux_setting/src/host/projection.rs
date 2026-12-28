@@ -206,7 +206,7 @@ mod projection_tests {
         let frame = rkyv::from_bytes::<
             UiStateFrame<SettingsUiState, <SettingsUiState as UiStateContract>::Update>,
             rkyv::rancor::Error,
-        >(trigger.event().payload.bytes())
+        >(trigger.event().payload.as_ref())
         .unwrap();
         let state = match frame {
             UiStateFrame::Snapshot(state) => state,

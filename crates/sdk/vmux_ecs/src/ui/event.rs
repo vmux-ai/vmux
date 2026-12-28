@@ -2,7 +2,7 @@ use std::marker::PhantomData;
 
 use bevy_app::{App, Plugin};
 use bevy_ecs::prelude::{Message, MessageWriter, On, Resource};
-use vmux_api::{UiEvent as UiEventContract, UiEventSet};
+use vmux_channel::wire::{UiEvent as UiEventContract, UiEventSet};
 
 use super::{UiEvent, UiIpcEventPlugin};
 
@@ -53,9 +53,9 @@ mod tests {
     };
     use bevy_app::Update;
     use bevy_ecs::prelude::{Entity, IntoScheduleConfigs, MessageReader, ResMut};
-    use vmux_api::{BinEvent, UiEventPermissions};
+    use vmux_channel::wire::{BinEvent, UiEventPermissions};
 
-    #[vmux_api::ui_event(Eq)]
+    #[vmux_macro::ui_event(Eq)]
     #[derive(Message)]
     struct RenameBookmarkEvent {
         uuid: String,

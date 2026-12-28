@@ -89,7 +89,7 @@ impl TerminalBundle {
             .filter(|directory| !directory.to_string_lossy().contains("://"))
             .map(|directory| directory.to_string_lossy().to_string())
             .unwrap_or_default();
-        let process_id = ProcessId::new();
+        let process_id = ProcessId::default();
         Self {
             terminal: Terminal,
             browser: Browser,

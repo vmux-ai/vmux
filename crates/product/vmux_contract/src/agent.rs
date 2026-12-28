@@ -277,7 +277,7 @@ mod dispatch_tests {
     #[test]
     fn prerequisite_holds_following_requests_and_releases_them_in_arrival_order() {
         let mut fixture = DispatchFixture::new();
-        let anchor = vmux_api::ProcessId::new();
+        let anchor = vmux_api::ProcessId::default();
         let before = fixture.request(Some(anchor), None);
         let first = fixture.request(Some(anchor), None);
         let after = fixture.request(Some(anchor), None);
@@ -306,7 +306,7 @@ mod dispatch_tests {
     #[test]
     fn session_gate_holds_anchorless_requests_without_blocking_another_session() {
         let mut fixture = DispatchFixture::new();
-        let anchor = vmux_api::ProcessId::new();
+        let anchor = vmux_api::ProcessId::default();
         let gate = fixture
             .app
             .world_mut()
@@ -333,7 +333,7 @@ mod dispatch_tests {
     #[test]
     fn released_requests_keep_their_order_before_fresh_ingress() {
         let mut fixture = DispatchFixture::new();
-        let anchor = vmux_api::ProcessId::new();
+        let anchor = vmux_api::ProcessId::default();
         let gate = fixture
             .app
             .world_mut()
@@ -356,7 +356,7 @@ mod dispatch_tests {
     #[test]
     fn failed_prerequisite_returns_errors_instead_of_running_queued_commands() {
         let mut fixture = DispatchFixture::new();
-        let anchor = vmux_api::ProcessId::new();
+        let anchor = vmux_api::ProcessId::default();
         let gate = fixture
             .app
             .world_mut()

@@ -9,43 +9,27 @@ const MAX_SDK_DEPTH: usize = 4;
 const SDK_FACADE_CRATE: &str = "vmux_sdk";
 const FORBIDDEN_WINDOW_DEPS: &[&str] = &["vmux_page", "vmux_ui"];
 const FORBIDDEN_CEF_DEPS: &[&str] = &["async-channel", "bevy", "objc"];
-const EXACT_ENTRY_PREFIXES: &[&str] = &[
-    "cef_legacy|",
-    "cef_product_dep|",
-    "feature_browser_dep|",
-    "product_infra_dep|",
-    "user_app_location|",
-    "user_app_name|",
-    "window_dep|",
-];
-
-#[derive(Debug, Default, PartialEq, Eq)]
-struct DagBaseline {
-    sdk_depths: BTreeMap<String, usize>,
-    entries: BTreeSet<String>,
-}
 
 #[test]
 fn sdk_max_depth_within_budget() {
     let root = workspace_index().root();
-    let baseline = read_baseline(&root.join(BASELINE_REL_PATH));
+    assert!(
+        !root.join(BASELINE_REL_PATH).exists(),
+        "{BASELINE_REL_PATH} is permanently retired; SDK Cargo DAG depth is locked at <= {MAX_SDK_DEPTH} with zero debt"
+    );
     let graph = collect_sdk_dependency_graph(root);
     let mut violations = check_no_sdk_crate_depends_on_facade(&graph);
 
     match compute_sdk_depths(&graph) {
         Ok(depths) => {
-            violations.extend(evaluate_sdk_depth_ratchet(
-                &depths,
-                &graph,
-                &baseline.sdk_depths,
-            ));
+            violations.extend(evaluate_sdk_depth_budget(&depths, &graph));
         }
         Err(cycle_error) => violations.push(cycle_error),
     }
 
     assert!(
         violations.is_empty(),
-        "SDK Cargo DAG depth budget (<= {MAX_SDK_DEPTH}) violations or stale entries in {BASELINE_REL_PATH}:\n{}",
+        "SDK Cargo DAG depth budget (<= {MAX_SDK_DEPTH}) violations:\n{}",
         violations.join("\n")
     );
 }
@@ -53,17 +37,16 @@ fn sdk_max_depth_within_budget() {
 #[test]
 fn window_has_no_ui_or_page_dep() {
     let root = workspace_index().root();
-    let baseline = read_baseline(&root.join(BASELINE_REL_PATH));
     let manifest_path = root.join("crates/sdk/vmux_window/Cargo.toml");
     let content = fs::read_to_string(&manifest_path)
         .unwrap_or_else(|error| panic!("failed to read {}: {error}", manifest_path.display()));
-    let actual = collect_window_forbidden_deps(&content);
-    let allowed = baseline_entries_with_prefixes(&baseline.entries, &["window_dep|"]);
-    let violations = evaluate_exact_ratchet(&actual, &allowed, "vmux_window forbidden dep");
+    let violations: Vec<String> = collect_window_forbidden_deps(&content)
+        .into_iter()
+        .collect();
 
     assert!(
         violations.is_empty(),
-        "crates/sdk/vmux_window must not depend on vmux_page or vmux_ui (or retain stale entries in {BASELINE_REL_PATH}):\n{}",
+        "crates/sdk/vmux_window must not depend on vmux_page or vmux_ui:\n{}",
         violations.join("\n")
     );
 }
@@ -71,15 +54,11 @@ fn window_has_no_ui_or_page_dep() {
 #[test]
 fn cef_isolation_and_patch_retirement() {
     let root = workspace_index().root();
-    let baseline = read_baseline(&root.join(BASELINE_REL_PATH));
-    let actual = collect_cef_isolation_findings(root);
-    let allowed =
-        baseline_entries_with_prefixes(&baseline.entries, &["cef_legacy|", "cef_product_dep|"]);
-    let violations = evaluate_exact_ratchet(&actual, &allowed, "CEF isolation");
+    let violations: Vec<String> = collect_cef_isolation_findings(root).into_iter().collect();
 
     assert!(
         violations.is_empty(),
-        "CEF isolation / patches/bevy_cef retirement violations or stale entries in {BASELINE_REL_PATH}:\n{}",
+        "CEF isolation / patches/bevy_cef retirement violations:\n{}",
         violations.join("\n")
     );
 }
@@ -87,17 +66,13 @@ fn cef_isolation_and_patch_retirement() {
 #[test]
 fn no_product_infra_to_feature_edges() {
     let root = workspace_index().root();
-    let baseline = read_baseline(&root.join(BASELINE_REL_PATH));
-    let actual = collect_product_infra_feature_edges(root);
-    let allowed = baseline_entries_with_prefixes(
-        &baseline.entries,
-        &["product_infra_dep|", "feature_browser_dep|"],
-    );
-    let violations = evaluate_exact_ratchet(&actual, &allowed, "product infra/feature edge");
+    let violations: Vec<String> = collect_product_infra_feature_edges(root)
+        .into_iter()
+        .collect();
 
     assert!(
         violations.is_empty(),
-        "product infra -> feature and feature -> vmux_browser edges are forbidden (or stale in {BASELINE_REL_PATH}):\n{}",
+        "product infra -> feature and feature -> vmux_browser edges are forbidden:\n{}",
         violations.join("\n")
     );
 }
@@ -105,38 +80,17 @@ fn no_product_infra_to_feature_edges() {
 #[test]
 fn user_apps_live_under_product_app_with_two_word_names() {
     let root = workspace_index().root();
-    let baseline = read_baseline(&root.join(BASELINE_REL_PATH));
-    let actual = collect_user_app_layout_findings(root);
-    let allowed = baseline_entries_with_prefixes(
-        &baseline.entries,
-        &["user_app_location|", "user_app_name|"],
-    );
-    let violations = evaluate_exact_ratchet(&actual, &allowed, "user app layout");
+    let violations: Vec<String> = collect_user_app_layout_findings(root).into_iter().collect();
 
     assert!(
         violations.is_empty(),
-        "user-started app crates must live under crates/product/app/* with 2-word vmux_<name> names (or retire stale entries in {BASELINE_REL_PATH}):\n{}",
+        "user-started app crates must live under crates/product/app/* with 2-word vmux_<name> names:\n{}",
         violations.join("\n")
     );
 }
 
 #[test]
-fn dag_boundaries_baseline_is_sorted_valid_and_does_not_grow() {
-    let root = workspace_index().root();
-    let current = read_baseline(&root.join(BASELINE_REL_PATH));
-    if let Some(base_text) = workspace_index().load_base_file(BASELINE_REL_PATH) {
-        let base = parse_baseline(&base_text).expect("valid base dag_boundaries.baseline");
-        let growth = evaluate_baseline_growth(&current, &base);
-        assert!(
-            growth.is_empty(),
-            "do not add or increase entries in {BASELINE_REL_PATH}; this baseline is shrink-only:\n{}",
-            growth.join("\n")
-        );
-    }
-}
-
-#[test]
-fn dag_boundaries_depth_and_ratchet_catch_regressions_cycles_and_stale_entries() {
+fn dag_boundaries_depth_catches_budget_violations_cycles_and_facade_deps() {
     let graph = BTreeMap::from([
         ("vmux_a".to_string(), BTreeSet::new()),
         ("vmux_b".to_string(), BTreeSet::from(["vmux_a".to_string()])),
@@ -152,32 +106,10 @@ fn dag_boundaries_depth_and_ratchet_catch_regressions_cycles_and_stale_entries()
     assert_eq!(depths.get("vmux_f"), Some(&5));
     assert_eq!(depths.get("vmux_g"), Some(&6));
 
-    let exact_baseline = BTreeMap::from([("vmux_f".to_string(), 5), ("vmux_g".to_string(), 6)]);
-    assert!(evaluate_sdk_depth_ratchet(&depths, &graph, &exact_baseline).is_empty());
-
-    let regressed_baseline = BTreeMap::from([("vmux_f".to_string(), 5), ("vmux_g".to_string(), 5)]);
-    let regressed = evaluate_sdk_depth_ratchet(&depths, &graph, &regressed_baseline);
-    assert_eq!(regressed.len(), 1);
-    assert!(regressed[0].contains("vmux_g"), "{regressed:?}");
-    assert!(
-        regressed[0].contains("regressed from 5 to 6"),
-        "{regressed:?}"
-    );
-
-    let missing_baseline = BTreeMap::from([("vmux_f".to_string(), 5)]);
-    let missing = evaluate_sdk_depth_ratchet(&depths, &graph, &missing_baseline);
-    assert_eq!(missing.len(), 1);
-    assert!(missing[0].contains("vmux_g"), "{missing:?}");
-
-    let stale_baseline = BTreeMap::from([
-        ("vmux_e".to_string(), 5),
-        ("vmux_f".to_string(), 6),
-        ("vmux_g".to_string(), 6),
-    ]);
-    let stale = evaluate_sdk_depth_ratchet(&depths, &graph, &stale_baseline);
-    assert_eq!(stale.len(), 2, "{stale:?}");
-    assert!(stale.iter().any(|item| item.contains("sdk_depth|vmux_e|5")));
-    assert!(stale.iter().any(|item| item.contains("sdk_depth|vmux_f|6")));
+    let violations = evaluate_sdk_depth_budget(&depths, &graph);
+    assert_eq!(violations.len(), 2, "{violations:?}");
+    assert!(violations.iter().any(|item| item.contains("vmux_f")));
+    assert!(violations.iter().any(|item| item.contains("vmux_g")));
 
     let cyclic = BTreeMap::from([
         ("vmux_x".to_string(), BTreeSet::from(["vmux_y".to_string()])),
@@ -196,46 +128,7 @@ fn dag_boundaries_depth_and_ratchet_catch_regressions_cycles_and_stale_entries()
 }
 
 #[test]
-fn dag_boundaries_exact_ratchet_and_baseline_parser_reject_growth_and_stale_entries() {
-    let base = parse_baseline(
-        "cef_legacy|workspace_dep:bevy_cef\nsdk_depth|vmux_mcp|8\nwindow_dep|vmux_page\n",
-    )
-    .expect("valid baseline");
-
-    let shrunk = parse_baseline("sdk_depth|vmux_mcp|6\n").expect("valid shrunk baseline");
-    assert!(evaluate_baseline_growth(&shrunk, &base).is_empty());
-
-    let grown = parse_baseline(
-        "cef_legacy|workspace_dep:bevy_cef\nsdk_depth|vmux_mcp|9\nwindow_dep|vmux_page\nwindow_dep|vmux_ui\n",
-    )
-    .expect("valid grown baseline");
-    let growth = evaluate_baseline_growth(&grown, &base);
-    assert_eq!(growth.len(), 2, "{growth:?}");
-    assert!(growth.iter().any(|item| item.contains("vmux_mcp")));
-    assert!(
-        growth
-            .iter()
-            .any(|item| item.contains("window_dep|vmux_ui"))
-    );
-
-    assert!(parse_baseline("window_dep|vmux_ui\nwindow_dep|vmux_page\n").is_err());
-    assert!(parse_baseline("window_dep|vmux_ui\nwindow_dep|vmux_ui\n").is_err());
-    assert!(parse_baseline("sdk_depth|vmux_a|4\n").is_err());
-    assert!(parse_baseline("unknown_prefix|foo\n").is_err());
-
-    let actual = BTreeSet::from([
-        "window_dep|vmux_page".to_string(),
-        "window_dep|vmux_ui".to_string(),
-    ]);
-    let allowed = BTreeSet::from(["window_dep|vmux_page".to_string()]);
-    let unexpected = evaluate_exact_ratchet(&actual, &allowed, "window");
-    assert_eq!(unexpected.len(), 1);
-    assert!(unexpected[0].contains("window_dep|vmux_ui"));
-
-    let stale = evaluate_exact_ratchet(&allowed, &actual, "window");
-    assert_eq!(stale.len(), 1);
-    assert!(stale[0].contains("stale baseline entry `window_dep|vmux_ui`"));
-
+fn dag_boundaries_window_and_user_app_detectors_catch_violations() {
     let window_manifest = r#"
 [package]
 name = "vmux_window"
@@ -367,10 +260,9 @@ fn longest_sdk_path(
     path.join(" -> ")
 }
 
-fn evaluate_sdk_depth_ratchet(
+fn evaluate_sdk_depth_budget(
     depths: &BTreeMap<String, usize>,
     graph: &BTreeMap<String, BTreeSet<String>>,
-    baseline: &BTreeMap<String, usize>,
 ) -> Vec<String> {
     let mut violations = Vec::new();
     for (crate_name, &depth) in depths {
@@ -378,26 +270,9 @@ fn evaluate_sdk_depth_ratchet(
             continue;
         }
         let path = longest_sdk_path(crate_name, graph, depths);
-        match baseline.get(crate_name).copied() {
-            None => violations.push(format!(
-                "{crate_name}: SDK DAG depth is {depth} (max {MAX_SDK_DEPTH}; path: {path})"
-            )),
-            Some(allowed) if depth > allowed => violations.push(format!(
-                "{crate_name}: SDK DAG depth regressed from {allowed} to {depth} (max {MAX_SDK_DEPTH}; path: {path})"
-            )),
-            Some(allowed) if depth < allowed => violations.push(format!(
-                "stale baseline `sdk_depth|{crate_name}|{allowed}`: current depth is {depth}; ratchet down in {BASELINE_REL_PATH}"
-            )),
-            Some(_) => {}
-        }
-    }
-    for (crate_name, &allowed) in baseline {
-        let current_depth = depths.get(crate_name).copied().unwrap_or(0);
-        if current_depth <= MAX_SDK_DEPTH {
-            violations.push(format!(
-                "stale baseline `sdk_depth|{crate_name}|{allowed}`: crate is now within budget <= {MAX_SDK_DEPTH} (current: {current_depth}); remove from {BASELINE_REL_PATH}"
-            ));
-        }
+        violations.push(format!(
+            "{crate_name}: SDK DAG depth is {depth} (max {MAX_SDK_DEPTH}; path: {path})"
+        ));
     }
     violations
 }
@@ -695,131 +570,4 @@ fn record_dep_names(section: &toml::Table, out: &mut BTreeSet<String>) {
             .unwrap_or(key.as_str());
         out.insert(name.to_string());
     }
-}
-
-fn baseline_entries_with_prefixes(
-    entries: &BTreeSet<String>,
-    prefixes: &[&str],
-) -> BTreeSet<String> {
-    entries
-        .iter()
-        .filter(|entry| prefixes.iter().any(|prefix| entry.starts_with(prefix)))
-        .cloned()
-        .collect()
-}
-
-fn evaluate_exact_ratchet(
-    actual: &BTreeSet<String>,
-    allowed: &BTreeSet<String>,
-    label: &str,
-) -> Vec<String> {
-    let mut violations = Vec::new();
-    for item in actual.difference(allowed) {
-        violations.push(format!("unexpected {label} violation: `{item}`"));
-    }
-    for item in allowed.difference(actual) {
-        violations.push(format!(
-            "stale baseline entry `{item}` (remove from {BASELINE_REL_PATH})"
-        ));
-    }
-    violations
-}
-
-fn evaluate_baseline_growth(current: &DagBaseline, base: &DagBaseline) -> Vec<String> {
-    let mut violations = Vec::new();
-    for (crate_name, &depth) in &current.sdk_depths {
-        match base.sdk_depths.get(crate_name).copied() {
-            None => violations.push(format!(
-                "sdk_depth|{crate_name}|{depth}: new baseline entry is forbidden"
-            )),
-            Some(base_depth) if depth > base_depth => violations.push(format!(
-                "sdk_depth|{crate_name}: baseline depth increased from {base_depth} to {depth}"
-            )),
-            Some(_) => {}
-        }
-    }
-    for entry in current.entries.difference(&base.entries) {
-        violations.push(format!("{entry}: new baseline entry is forbidden"));
-    }
-    violations
-}
-
-fn read_baseline(path: &Path) -> DagBaseline {
-    let text = fs::read_to_string(path)
-        .unwrap_or_else(|error| panic!("failed to read {}: {error}", path.display()));
-    parse_baseline(&text).unwrap_or_else(|error| panic!("invalid {}: {error}", path.display()))
-}
-
-fn parse_baseline(content: &str) -> Result<DagBaseline, String> {
-    let mut baseline = DagBaseline::default();
-    let mut previous: Option<&str> = None;
-
-    for (index, raw_line) in content.lines().enumerate() {
-        let line = raw_line.trim();
-        if line.is_empty() {
-            continue;
-        }
-        if let Some(prev) = previous
-            && line <= prev
-        {
-            return Err(format!(
-                "line {}: baseline must be strictly sorted and deduplicated (`{line}` after `{prev}`)",
-                index + 1
-            ));
-        }
-        previous = Some(line);
-
-        if let Some(rest) = line.strip_prefix("sdk_depth|") {
-            let Some((crate_name, depth_str)) = rest.split_once('|') else {
-                return Err(format!(
-                    "line {}: invalid sdk_depth entry `{line}` (expected `sdk_depth|<crate>|<depth>`)",
-                    index + 1
-                ));
-            };
-            if crate_name.is_empty() || depth_str.contains('|') {
-                return Err(format!(
-                    "line {}: invalid sdk_depth entry `{line}`",
-                    index + 1
-                ));
-            }
-            let depth: usize = depth_str.parse().map_err(|_| {
-                format!(
-                    "line {}: invalid depth `{depth_str}` in `{line}`",
-                    index + 1
-                )
-            })?;
-            if depth <= MAX_SDK_DEPTH {
-                return Err(format!(
-                    "line {}: sdk_depth baseline entry must exceed budget {MAX_SDK_DEPTH} (`{line}`)",
-                    index + 1
-                ));
-            }
-            if baseline
-                .sdk_depths
-                .insert(crate_name.to_string(), depth)
-                .is_some()
-            {
-                return Err(format!(
-                    "line {}: duplicate sdk_depth crate `{crate_name}`",
-                    index + 1
-                ));
-            }
-            continue;
-        }
-
-        if EXACT_ENTRY_PREFIXES
-            .iter()
-            .any(|prefix| line.starts_with(prefix) && line.len() > prefix.len())
-        {
-            baseline.entries.insert(line.to_string());
-            continue;
-        }
-
-        return Err(format!(
-            "line {}: unrecognized baseline entry `{line}`",
-            index + 1
-        ));
-    }
-
-    Ok(baseline)
 }

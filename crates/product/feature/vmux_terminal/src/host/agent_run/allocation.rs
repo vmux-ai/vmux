@@ -229,7 +229,7 @@ fn commit_placement(
         shell: Some(plan.shell.clone()),
         agent_run: true,
         pending_input: Some(plan.data.clone()),
-        process_id: Some(ProcessId::new()),
+        process_id: Some(ProcessId::default()),
         activate: plan.focus,
     };
     commands.entity(operation).insert(PendingAgentPlacement {

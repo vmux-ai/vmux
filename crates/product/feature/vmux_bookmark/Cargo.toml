@@ -45,7 +45,7 @@ tracing = { workspace = true }
 uuid = { workspace = true }
 vmux_api = { version = "=0.0.35", path = "../../../sdk/vmux_api", features = ["product"] }
 vmux_contract = { version = "=0.0.35", path = "../../vmux_contract", default-features = false, features = ["headless-host", "product"] }
-vmux_ecs = { version = "=0.0.35", path = "../../../sdk/vmux_ecs", default-features = false, features = ["headless-host", "product"] }
+vmux_ecs = { version = "=0.0.35", path = "../../../sdk/vmux_ecs", default-features = false, features = ["headless-host"] }
 vmux_window = { version = "=0.0.35", path = "../../../sdk/vmux_window", default-features = false, features = ["menu"], optional = true }
 vmux_path = { version = "=0.0.35", path = "../../../sdk/vmux_path" }
 vmux_profile = { version = "=0.0.35", path = "../../../sdk/vmux_profile", features = ["ecs"] }

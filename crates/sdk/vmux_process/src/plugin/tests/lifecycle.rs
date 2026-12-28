@@ -17,7 +17,7 @@ fn process_plugin_update_schedule_has_no_ambiguities() {
 #[test]
 fn missing_process_query_is_answered_by_ecs() {
     let mut fixture = ProcessFixture::new();
-    let process_id = ProcessId::new();
+    let process_id = ProcessId::default();
     let runtime = fixture.runtime.clone();
     let result = fixture.run(async move { runtime.output(process_id).await });
     assert_eq!(result, Err(ProcessRuntimeError::NotFound(process_id)));
@@ -160,7 +160,7 @@ fn write_input_to_writer_does_not_need_process_lock() {
 #[test]
 fn pty_reader_notifies_when_output_arrives() {
     let mut fixture = ProcessFixture::new();
-    let id = ProcessId::new();
+    let id = ProcessId::default();
     fixture
         .spawn(Launch {
             id,
@@ -199,7 +199,7 @@ fn process_starts_in_requested_cwd_without_typing_cd() {
     let cwd = temp.to_string_lossy().into_owned();
     let home = temp.join("home-marker").to_string_lossy().into_owned();
     let mut fixture = ProcessFixture::new();
-    let id = ProcessId::new();
+    let id = ProcessId::default();
     fixture
         .spawn(Launch {
             id,
@@ -238,10 +238,10 @@ fn process_rejects_invalid_cwd_at_spawn() {
     let cwd = std::env::temp_dir().join(format!(
         "vmux-process-missing-cwd-{}-{}",
         std::process::id(),
-        ProcessId::new()
+        ProcessId::default()
     ));
     let result = fixture.spawn(Launch {
-        id: ProcessId::new(),
+        id: ProcessId::default(),
         command: "/bin/sh".into(),
         args: vec!["-c".into(), "exit 0".into()],
         cwd: cwd.to_string_lossy().into_owned(),
@@ -258,11 +258,11 @@ fn process_rejects_invalid_cwd_at_spawn() {
     let file = std::env::temp_dir().join(format!(
         "vmux-process-file-cwd-{}-{}",
         std::process::id(),
-        ProcessId::new()
+        ProcessId::default()
     ));
     std::fs::write(&file, b"not a directory").expect("write cwd file");
     let result = fixture.spawn(Launch {
-        id: ProcessId::new(),
+        id: ProcessId::default(),
         command: "/bin/sh".into(),
         args: vec!["-c".into(), "exit 0".into()],
         cwd: file.to_string_lossy().into_owned(),
@@ -284,12 +284,12 @@ fn process_with_cwd_rejects_missing_executable_at_spawn() {
     let cwd = std::env::temp_dir().join(format!(
         "vmux-process-command-cwd-{}-{}",
         std::process::id(),
-        ProcessId::new()
+        ProcessId::default()
     ));
     std::fs::create_dir_all(&cwd).expect("create cwd");
 
     let result = fixture.spawn(Launch {
-        id: ProcessId::new(),
+        id: ProcessId::default(),
         command: "/definitely/missing/vmux-command".into(),
         args: Vec::new(),
         cwd: cwd.to_string_lossy().into_owned(),
@@ -306,7 +306,7 @@ fn process_with_cwd_rejects_missing_executable_at_spawn() {
     let command = cwd.join("not-executable");
     std::fs::write(&command, b"#!/bin/sh\nexit 0\n").expect("write command");
     let result = fixture.spawn(Launch {
-        id: ProcessId::new(),
+        id: ProcessId::default(),
         command: command.to_string_lossy().into_owned(),
         args: Vec::new(),
         cwd: cwd.to_string_lossy().into_owned(),
@@ -325,7 +325,7 @@ fn process_with_cwd_rejects_missing_executable_at_spawn() {
 #[test]
 fn full_text_includes_scrolled_off_history() {
     let mut fixture = ProcessFixture::new();
-    let id = ProcessId::new();
+    let id = ProcessId::default();
     fixture
         .spawn(Launch {
             id,
@@ -384,7 +384,7 @@ fn full_text_includes_scrolled_off_history() {
 #[test]
 fn poll_broadcasts_command_lifecycle_from_osc133() {
     let mut fixture = ProcessFixture::new();
-    let id = ProcessId::new();
+    let id = ProcessId::default();
     let mut rx = fixture
         .spawn(Launch {
             id,
@@ -474,7 +474,7 @@ fn copy_mode_up_at_alt_screen_top_uses_mouse_wheel_scroll() {
 #[test]
 fn pty_eof_before_process_exit_schedules_retry_wake_and_reaps() {
     let mut fixture = ProcessFixture::new();
-    let id = ProcessId::new();
+    let id = ProcessId::default();
     fixture
         .spawn(Launch {
             id,
@@ -520,7 +520,7 @@ fn pty_eof_before_process_exit_schedules_retry_wake_and_reaps() {
 #[test]
 fn subscribe_replays_current_terminal_mode_immediately() {
     let mut fixture = ProcessFixture::new();
-    let id = ProcessId::new();
+    let id = ProcessId::default();
     fixture
         .spawn(Launch {
             id,

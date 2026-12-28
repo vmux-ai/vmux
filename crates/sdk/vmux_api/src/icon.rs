@@ -1,140 +1,23 @@
-#[cfg_attr(bevy_linked, derive(bevy_reflect::Reflect))]
-#[cfg_attr(bevy_linked, type_path = "vmux_api::icon")]
-#[vmux_api::contract(Copy, Eq)]
-#[vmux_macro::variant_names]
-pub enum BuiltinIcon {
-    Terminal,
-    Files,
-    Code,
-    Project,
-    Brain,
-    Server,
-    Settings,
-    Clock,
-    Layers,
-    Planet,
-    Users,
-    Sparkles,
-    Activity,
-    Puzzle,
-    Nushell,
-    Bash,
-    Zsh,
-    Hammer,
-    Toolbox,
-    Vault,
-    Smartphone,
-    Keyboard,
-    GitBranch,
-    Bookmark,
-    CheckCircle,
-    MessagesRound,
-    ListTodo,
-    Search,
-    Globe,
-    Archive,
-    GitCommit,
-    Branch,
-    Container,
-    Computer,
-    Docker,
-    Containers,
-    Info,
-    Acp,
-    Homebrew,
-    Mcp,
-    Npm,
-}
+pub use vmux_channel::wire::icon::{BuiltinIcon, PageIcon};
 
-impl BuiltinIcon {
-    pub fn for_shell(command: &str) -> Option<BuiltinIcon> {
-        let lower = command
+pub struct ShellIcon<'a>(pub &'a str);
+
+impl TryFrom<ShellIcon<'_>> for BuiltinIcon {
+    type Error = ();
+
+    fn try_from(shell: ShellIcon<'_>) -> Result<Self, Self::Error> {
+        let lower = shell
+            .0
             .rsplit(['/', '\\'])
             .next()
-            .unwrap_or(command)
+            .unwrap_or(shell.0)
             .to_ascii_lowercase();
         match lower.trim_end_matches(".exe") {
-            "nu" | "nushell" => Some(BuiltinIcon::Nushell),
-            "bash" | "sh" => Some(BuiltinIcon::Bash),
-            "zsh" => Some(BuiltinIcon::Zsh),
-            _ => None,
+            "nu" | "nushell" => Ok(BuiltinIcon::Nushell),
+            "bash" | "sh" => Ok(BuiltinIcon::Bash),
+            "zsh" => Ok(BuiltinIcon::Zsh),
+            _ => Err(()),
         }
-    }
-}
-
-#[cfg_attr(bevy_linked, derive(bevy_reflect::Reflect))]
-#[cfg_attr(bevy_linked, type_path = "vmux_api::icon")]
-#[vmux_api::contract(Default, Eq)]
-pub enum PageIcon {
-    #[default]
-    None,
-    Favicon(String),
-    Builtin(BuiltinIcon),
-}
-
-impl PageIcon {
-    pub fn normalize_persisted(body: &str) -> Option<(String, Vec<String>)> {
-        let mut normalized = String::with_capacity(body.len());
-        let mut unknown = Vec::new();
-        for line in body.split_inclusive('\n') {
-            let (content, newline) = line
-                .strip_suffix('\n')
-                .map(|content| (content, "\n"))
-                .unwrap_or((line, ""));
-            let trimmed = content.trim();
-            let Some(name) = trimmed
-                .strip_prefix("icon: Builtin(")
-                .and_then(|value| value.strip_suffix("),"))
-            else {
-                normalized.push_str(line);
-                continue;
-            };
-            if serde_json::from_value::<BuiltinIcon>(serde_json::Value::String(name.into())).is_ok()
-            {
-                normalized.push_str(line);
-                continue;
-            }
-            normalized.push_str(
-                content
-                    .get(..content.len() - content.trim_start().len())
-                    .unwrap_or_default(),
-            );
-            normalized.push_str("icon: r#None,");
-            normalized.push_str(newline);
-            unknown.push(name.to_string());
-        }
-        if unknown.is_empty() {
-            None
-        } else {
-            Some((normalized, unknown))
-        }
-    }
-
-    pub fn favicon(url: impl Into<String>) -> Self {
-        let url = url.into();
-        if url.is_empty() {
-            Self::None
-        } else {
-            Self::Favicon(url)
-        }
-    }
-
-    pub fn favicon_url(&self) -> &str {
-        match self {
-            Self::Favicon(url) => url.as_str(),
-            _ => "",
-        }
-    }
-
-    pub fn builtin(&self) -> Option<BuiltinIcon> {
-        match self {
-            Self::Builtin(icon) => Some(*icon),
-            _ => None,
-        }
-    }
-
-    pub fn is_none(&self) -> bool {
-        matches!(self, Self::None)
     }
 }
 
@@ -184,35 +67,39 @@ mod tests {
     use super::*;
 
     #[test]
-    fn for_shell_maps_known_shells() {
+    fn shell_icon_maps_known_shells() {
         assert_eq!(
-            BuiltinIcon::for_shell("/opt/homebrew/bin/nu"),
+            BuiltinIcon::try_from(ShellIcon("/opt/homebrew/bin/nu")).ok(),
             Some(BuiltinIcon::Nushell)
         );
-        assert_eq!(BuiltinIcon::for_shell("/bin/bash"), Some(BuiltinIcon::Bash));
-        assert_eq!(BuiltinIcon::for_shell("/bin/zsh"), Some(BuiltinIcon::Zsh));
-        assert_eq!(BuiltinIcon::for_shell("nu"), Some(BuiltinIcon::Nushell));
-        assert_eq!(BuiltinIcon::for_shell("/usr/bin/fish"), None);
+        assert_eq!(
+            BuiltinIcon::try_from(ShellIcon("/bin/bash")).ok(),
+            Some(BuiltinIcon::Bash)
+        );
+        assert_eq!(
+            BuiltinIcon::try_from(ShellIcon("/bin/zsh")).ok(),
+            Some(BuiltinIcon::Zsh)
+        );
+        assert_eq!(
+            BuiltinIcon::try_from(ShellIcon("nu")).ok(),
+            Some(BuiltinIcon::Nushell)
+        );
+        assert_eq!(BuiltinIcon::try_from(ShellIcon("/usr/bin/fish")).ok(), None);
     }
 
     #[test]
-    fn favicon_constructor_collapses_empty_to_none() {
-        assert_eq!(PageIcon::favicon(""), PageIcon::None);
+    fn favicon_conversion_collapses_empty_to_none() {
+        assert_eq!(PageIcon::from(""), PageIcon::None);
         assert_eq!(
-            PageIcon::favicon("https://x/fav.ico"),
+            PageIcon::from("https://x/fav.ico"),
             PageIcon::Favicon("https://x/fav.ico".to_string())
         );
     }
 
     #[test]
     fn accessors() {
-        assert_eq!(PageIcon::Favicon("u".into()).favicon_url(), "u");
-        assert_eq!(PageIcon::Builtin(BuiltinIcon::Users).favicon_url(), "");
-        assert_eq!(
-            PageIcon::Builtin(BuiltinIcon::Users).builtin(),
-            Some(BuiltinIcon::Users)
-        );
-        assert!(PageIcon::None.is_none());
+        assert_eq!(PageIcon::Favicon("u".into()).as_ref(), "u");
+        assert_eq!(PageIcon::Builtin(BuiltinIcon::Users).as_ref(), "");
         assert_eq!(PageIcon::default(), PageIcon::None);
     }
 

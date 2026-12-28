@@ -3,9 +3,9 @@ use std::marker::PhantomData;
 use bevy_app::{App, Plugin};
 use bevy_ecs::prelude::{Commands, In, Query, With};
 use rkyv::bytecheck::CheckBytes;
-use vmux_api::{
+use vmux_channel::wire::{
     BinEvent, PageReady, UiEvent as UiEventContract, UiEventPermissions, UiEventRegistrar,
-    UiEventSet,
+    UiEventSet, UiPermissionAllowed,
 };
 
 use super::{
@@ -98,9 +98,7 @@ fn deliver<E>(
     {
         return;
     }
-    if !vmux_api::page::UiPermissionQuery::new(&event.page_url, E::PERMISSION)
-        .allowed_by(permissions.iter())
-    {
+    if !UiPermissionAllowed::from((permissions.iter(), event.page_url.as_str(), E::PERMISSION)).0 {
         return;
     }
     let Ok(ui_event) = UiEvent::<E>::try_from(&event) else {

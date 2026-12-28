@@ -469,8 +469,12 @@ fn collect_ui_emits(
     {
         return;
     }
-    let bytes = Arc::clone(event.payload.bytes());
-    let typed = event.payload.typed().cloned();
+    let bytes = Arc::from(&event.payload);
+    let typed = event
+        .payload
+        .typed
+        .as_ref()
+        .map(|(typed, _)| Arc::clone(typed));
     event.receipt.mark_delivered();
     queue.0.push(MobileUiEmit {
         id: event.id,

@@ -213,7 +213,7 @@ impl AcpTerminalLauncher {
             .shared
             .processes
             .create(Launch {
-                id: ProcessId::new(),
+                id: ProcessId::default(),
                 command: wrapped.command,
                 args: wrapped.args,
                 cwd: cwd.clone(),

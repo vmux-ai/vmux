@@ -39,7 +39,7 @@ impl AcpAgentAttachment {
             agent_id: AcpId(agent_id.into()),
             session_id: SessionId(sid.into()),
             working_directory: WorkingDirectory(cwd.into()),
-            icon: AcpAttachmentIcon(PageIcon::favicon(icon.unwrap_or_default())),
+            icon: AcpAttachmentIcon(PageIcon::from(icon.unwrap_or_default())),
             resume: AcpResume(resume),
         }
     }

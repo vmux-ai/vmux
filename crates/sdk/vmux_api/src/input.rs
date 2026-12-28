@@ -1,3 +1,5 @@
+pub use vmux_channel::wire::input::KeyModifiers;
+
 #[vmux_api::ui_event(Default, Eq)]
 pub struct KeyContextRequest {
     pub keys: Vec<String>,
@@ -26,20 +28,6 @@ pub struct ClaimedKey {
     pub code: String,
     pub mods: KeyModifiers,
     pub command: String,
-}
-
-#[vmux_api::contract(Copy, Default, Eq, Hash)]
-pub struct KeyModifiers {
-    pub ctrl: bool,
-    pub shift: bool,
-    pub alt: bool,
-    pub super_key: bool,
-}
-
-impl KeyModifiers {
-    pub fn has_chord(&self) -> bool {
-        self.ctrl || self.alt || self.super_key
-    }
 }
 
 #[vmux_api::ui_event(Default, Eq)]
@@ -75,7 +63,7 @@ impl KeyStroke {
     }
 
     pub fn is_text_input(&self) -> bool {
-        !self.mods.has_chord() && self.key.chars().count() == 1
+        !(self.mods.ctrl || self.mods.alt || self.mods.super_key) && self.key.chars().count() == 1
     }
 
     pub fn typed_text(&self) -> &str {

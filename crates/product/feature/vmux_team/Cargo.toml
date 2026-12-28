@@ -15,7 +15,6 @@ host = [
     "ui",
     "vmux_ecs/host",
     "vmux_contract/host",
-    "vmux_ecs/product",
     "vmux_contract/product",
     "vmux_ecs/records",
     "vmux_contract/records",

@@ -519,7 +519,7 @@ fn terminal_send_translates_tmux_keys_literal_hex_and_rejects_unknown_keys() {
 
 #[test]
 fn terminal_read_forwards_capture_flags_and_validates_target_and_bounds() {
-    let pid = vmux_api::protocol::ProcessId::new().to_string();
+    let pid = vmux_api::protocol::ProcessId::default().to_string();
     let (mut app, _) = dispatch(
         "agent.terminal.read",
         &[

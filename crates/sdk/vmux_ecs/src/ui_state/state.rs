@@ -3,7 +3,7 @@ use std::marker::PhantomData;
 
 use bevy_ecs::prelude::{Component, Entity, EntityEvent, Query, ResMut, Resource, World};
 use bevy_ecs::system::{Command, SystemParam};
-use vmux_api::UiState as UiStateContract;
+use vmux_channel::wire::{CanonicalRouteUrl, UiState as UiStateContract};
 
 use crate::ui::{UiEmitEvent, UiEmitJsonEvent, UiWireFormat};
 
@@ -29,7 +29,11 @@ impl<S: UiStateContract> CacheStore<S> {
             return None;
         }
         let base = metadata.url.split('#').next().unwrap_or(&metadata.url);
-        Some(vmux_api::VmuxRoute::canonical(base).unwrap_or_else(|| base.trim().to_string()))
+        Some(
+            CanonicalRouteUrl::from(base)
+                .0
+                .unwrap_or_else(|| base.trim().to_string()),
+        )
     }
 
     pub(super) fn get(&mut self, key: &str) -> Option<S> {

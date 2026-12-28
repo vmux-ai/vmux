@@ -17,7 +17,7 @@ impl OpenBesideFixture {
             .add_systems(Update, open_beside);
         let pane = app.world_mut().spawn_empty().id();
         let stack = app.world_mut().spawn(ChildOf(pane)).id();
-        let anchor = ProcessId::new();
+        let anchor = ProcessId::default();
         app.world_mut().spawn((anchor, ChildOf(stack)));
         Self { app, anchor }
     }

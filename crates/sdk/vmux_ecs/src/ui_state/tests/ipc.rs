@@ -3,9 +3,9 @@ use crate::ui::{UiEmitEvent, UiIpcEpoch, UiIpcGeneration, UiIpcNavigationRevisio
 use bevy_ecs::prelude::Res;
 use bevy_ecs::prelude::{Resource, With};
 use rkyv::rancor::Error as RkyvError;
-use vmux_api::{BinEvent, PageReady};
+use vmux_channel::wire::{BinEvent, PageReady};
 
-#[vmux_api::ui_state(Default, Eq)]
+#[vmux_macro::ui_state(Default, Eq)]
 struct CounterUiState {
     count: i32,
 }
@@ -22,7 +22,7 @@ fn record_emit(trigger: On<UiEmitEvent>, mut recorded: ResMut<Recorded>) {
     trigger.event().receipt.mark_delivered();
     let frame =
         rkyv::from_bytes::<UiStateFrame<CounterUiState, CounterUiState>, rkyv::rancor::Error>(
-            trigger.event().payload.bytes(),
+            trigger.event().payload.as_ref(),
         )
         .unwrap();
     recorded.frames.push(frame);
@@ -78,12 +78,12 @@ fn ui_state_plugin_emits_and_replays_without_cef() {
     );
 }
 
-#[vmux_api::ui_state(Default, Eq)]
+#[vmux_macro::ui_state(Default, Eq)]
 struct BannerUiState {
     text: String,
 }
 
-#[vmux_api::ui_event(Eq)]
+#[vmux_macro::ui_event(Eq)]
 struct BumpEvent {
     delta: i32,
 }
@@ -209,7 +209,7 @@ fn record_toggle_emit(trigger: On<UiEmitEvent>, mut state: ResMut<ToggleDelivery
         let frame = rkyv::from_bytes::<
             UiStateFrame<CounterUiState, CounterUiState>,
             rkyv::rancor::Error,
-        >(trigger.event().payload.bytes())
+        >(trigger.event().payload.as_ref())
         .unwrap();
         state.delivered.push(frame);
     }
@@ -248,7 +248,7 @@ fn sync_rearms_delivery_after_retry_exhaustion() {
     );
 }
 
-#[vmux_api::ui_event(Eq)]
+#[vmux_macro::ui_event(Eq)]
 struct ResetEvent;
 
 #[derive(Resource, Default)]
@@ -369,7 +369,7 @@ fn ui_plugin_switches_between_binary_and_json_per_surface() {
     assert_eq!(app.world().resource::<RecordedJson>().0.len(), 2);
 }
 
-#[vmux_api::ui_state(Default, Eq)]
+#[vmux_macro::ui_state(Default, Eq)]
 struct LargePayloadUiState {
     items: Vec<String>,
     count: u32,
@@ -389,7 +389,7 @@ fn record_large_emit(trigger: On<UiEmitEvent>, mut recorded: ResMut<RecordedLarg
         return;
     }
     trigger.event().receipt.mark_delivered();
-    let bytes = trigger.event().payload.bytes();
+    let bytes = trigger.event().payload.as_ref();
     let frame = rkyv::from_bytes::<LargePayloadFrame, RkyvError>(bytes).unwrap();
     recorded.frames.push((bytes.len(), frame));
 }

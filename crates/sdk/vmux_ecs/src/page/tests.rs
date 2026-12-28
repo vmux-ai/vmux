@@ -3,6 +3,7 @@ use super::*;
 use bevy_ecs::prelude::Command;
 use bevy_ecs::{prelude::World, system::RunSystemOnce};
 use std::path::{Path, PathBuf};
+use vmux_channel::wire::{BuiltinIcon, CanonicalRouteUrl, PageIcon, RouteMatch, RouteSpecificity};
 
 mod page_ready_tests {
     use super::super::*;
@@ -28,14 +29,16 @@ fn page_manifest_canonicalizes_its_url() {
         title_message_id: Some("settings-title"),
         replaces_command: None,
         keywords: &["preferences"],
-        icon: Some(vmux_api::BuiltinIcon::Settings),
+        icon: Some(BuiltinIcon::Settings),
         command_bar: true,
         startup: false,
         reports_title: false,
         placement: PagePlacement::DEFAULT,
     };
     assert_eq!(
-        vmux_api::VmuxRoute::canonical(manifest.url).unwrap_or_else(|| manifest.url.to_string()),
+        CanonicalRouteUrl::from(manifest.url)
+            .0
+            .unwrap_or_else(|| manifest.url.to_string()),
         "vmux://settings/"
     );
 }
@@ -51,7 +54,7 @@ fn page_manifest_answers_for_its_url_subtree() {
         title_message_id: None,
         replaces_command: None,
         keywords: &[],
-        icon: Some(vmux_api::BuiltinIcon::Smartphone),
+        icon: Some(BuiltinIcon::Smartphone),
         command_bar: true,
         startup: false,
         reports_title: false,
@@ -59,30 +62,46 @@ fn page_manifest_answers_for_its_url_subtree() {
     };
 
     assert!(
-        vmux_api::RoutePattern::new(manifest.url, manifest.owns_subtree)
-            .specificity("vmux://simulator/")
-            .is_some()
+        RouteSpecificity::from(RouteMatch {
+            pattern_url: manifest.url,
+            owns_subtree: manifest.owns_subtree,
+            candidate: "vmux://simulator/",
+        })
+        .0
+        .is_some()
     );
     assert!(
-        vmux_api::RoutePattern::new(manifest.url, manifest.owns_subtree)
-            .specificity("vmux://simulator/ios/27.0/iPhone%2017%20Pro")
-            .is_some()
+        RouteSpecificity::from(RouteMatch {
+            pattern_url: manifest.url,
+            owns_subtree: manifest.owns_subtree,
+            candidate: "vmux://simulator/ios/27.0/iPhone%2017%20Pro",
+        })
+        .0
+        .is_some()
     );
     assert!(
-        !vmux_api::RoutePattern::new(manifest.url, manifest.owns_subtree)
-            .specificity("vmux://simulators/")
-            .is_some()
+        RouteSpecificity::from(RouteMatch {
+            pattern_url: manifest.url,
+            owns_subtree: manifest.owns_subtree,
+            candidate: "vmux://simulators/",
+        })
+        .0
+        .is_none()
     );
     assert!(
-        !vmux_api::RoutePattern::new(manifest.url, manifest.owns_subtree)
-            .specificity("https://simulator/")
-            .is_some()
+        RouteSpecificity::from(RouteMatch {
+            pattern_url: manifest.url,
+            owns_subtree: manifest.owns_subtree,
+            candidate: "https://simulator/",
+        })
+        .0
+        .is_none()
     );
     assert_eq!(
         crate::page::PageManifestMetadata::from((&manifest, "vmux://simulator/ios/27.0"))
             .0
             .icon,
-        vmux_api::PageIcon::Builtin(vmux_api::BuiltinIcon::Smartphone)
+        PageIcon::Builtin(BuiltinIcon::Smartphone)
     );
 }
 
@@ -116,11 +135,23 @@ fn hosted_subtree_registration_exposes_the_same_routes_to_page_metadata() {
         "vmux://tools/lsp",
         "vmux://tools/mcp",
     ] {
-        assert!(vmux_api::RoutePattern::new(hosted.url, hosted.owns_subtree).matches(url));
         assert!(
-            vmux_api::RoutePattern::new(metadata.url, metadata.owns_subtree)
-                .specificity(url)
-                .is_some()
+            RouteSpecificity::from(RouteMatch {
+                pattern_url: hosted.url,
+                owns_subtree: hosted.owns_subtree,
+                candidate: url,
+            })
+            .0
+            .is_some()
+        );
+        assert!(
+            RouteSpecificity::from(RouteMatch {
+                pattern_url: metadata.url,
+                owns_subtree: metadata.owns_subtree,
+                candidate: url,
+            })
+            .0
+            .is_some()
         );
     }
 }
@@ -137,7 +168,7 @@ fn metadata_catalog_preserves_the_registered_page_icon() {
         title_message_id: None,
         replaces_command: None,
         keywords: &[],
-        icon: Some(vmux_api::BuiltinIcon::Smartphone),
+        icon: Some(BuiltinIcon::Smartphone),
         command_bar: true,
         startup: false,
         reports_title: false,
@@ -152,10 +183,7 @@ fn metadata_catalog_preserves_the_registered_page_icon() {
         .unwrap();
 
     assert_eq!(metadata.title, "Simulator");
-    assert_eq!(
-        metadata.icon,
-        vmux_api::PageIcon::Builtin(vmux_api::BuiltinIcon::Smartphone)
-    );
+    assert_eq!(metadata.icon, PageIcon::Builtin(BuiltinIcon::Smartphone));
 }
 
 #[test]
@@ -170,7 +198,7 @@ fn metadata_catalog_resolves_a_route_with_a_different_manifest_url() {
         title_message_id: None,
         replaces_command: None,
         keywords: &[],
-        icon: Some(vmux_api::BuiltinIcon::GitBranch),
+        icon: Some(BuiltinIcon::GitBranch),
         command_bar: true,
         startup: false,
         reports_title: false,
@@ -185,10 +213,7 @@ fn metadata_catalog_resolves_a_route_with_a_different_manifest_url() {
         .unwrap();
 
     assert_eq!(metadata.title, "Git");
-    assert_eq!(
-        metadata.icon,
-        vmux_api::PageIcon::Builtin(vmux_api::BuiltinIcon::GitBranch)
-    );
+    assert_eq!(metadata.icon, PageIcon::Builtin(BuiltinIcon::GitBranch));
 }
 
 #[test]
@@ -196,18 +221,40 @@ fn scheme_page_answers_for_every_path_in_that_scheme() {
     let hosted = HostedPage::subtree("git://", "Git");
 
     assert!(
-        vmux_api::RoutePattern::new(hosted.url, hosted.owns_subtree).matches("git://Users/me/repo")
+        RouteSpecificity::from(RouteMatch {
+            pattern_url: hosted.url,
+            owns_subtree: hosted.owns_subtree,
+            candidate: "git://Users/me/repo",
+        })
+        .0
+        .is_some()
     );
     assert!(
-        vmux_api::RoutePattern::new(hosted.url, hosted.owns_subtree)
-            .matches("git:///Users/me/repo")
+        RouteSpecificity::from(RouteMatch {
+            pattern_url: hosted.url,
+            owns_subtree: hosted.owns_subtree,
+            candidate: "git:///Users/me/repo",
+        })
+        .0
+        .is_some()
     );
     assert!(
-        vmux_api::RoutePattern::new(hosted.url, hosted.owns_subtree).matches("GIT://Users/me/repo")
+        RouteSpecificity::from(RouteMatch {
+            pattern_url: hosted.url,
+            owns_subtree: hosted.owns_subtree,
+            candidate: "GIT://Users/me/repo",
+        })
+        .0
+        .is_some()
     );
     assert!(
-        !vmux_api::RoutePattern::new(hosted.url, hosted.owns_subtree)
-            .matches("https://example.com")
+        RouteSpecificity::from(RouteMatch {
+            pattern_url: hosted.url,
+            owns_subtree: hosted.owns_subtree,
+            candidate: "https://example.com",
+        })
+        .0
+        .is_none()
     );
 }
 
@@ -282,7 +329,7 @@ fn page_manifest_registers_host() {
         title_message_id: Some("history-title"),
         replaces_command: Some("browser_open_history"),
         keywords: &["recent", "visited"],
-        icon: Some(vmux_api::BuiltinIcon::Clock),
+        icon: Some(BuiltinIcon::Clock),
         command_bar: true,
         startup: false,
         reports_title: false,
@@ -323,7 +370,7 @@ fn registered_hosts_fall_back_to_the_stylesheet_bundle() {
         title_message_id: Some("history-title"),
         replaces_command: Some("browser_open_history"),
         keywords: &["recent", "visited"],
-        icon: Some(vmux_api::BuiltinIcon::Clock),
+        icon: Some(BuiltinIcon::Clock),
         command_bar: true,
         startup: false,
         reports_title: false,

@@ -206,7 +206,7 @@ mod tests {
         }
         event.receipt.mark_delivered();
         let mut aligned = AlignedVec::<16>::new();
-        aligned.extend_from_slice(event.payload.bytes());
+        aligned.extend_from_slice(event.payload.as_ref());
         let frame = rkyv::from_bytes::<
             UiStateFrame<RepositoryUiState, <RepositoryUiState as UiState>::Update>,
             RkyvError,

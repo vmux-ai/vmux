@@ -86,7 +86,7 @@ impl PlacementFixture {
             .spawn((PaneBundle::default(), SpawnSeq(1), ChildOf(tab)))
             .id();
         let stack = spawn_stack_in_pane(&mut app, pane, "vmux://sessions/test");
-        let process = ProcessId::new();
+        let process = ProcessId::default();
         let owner = app
             .world_mut()
             .spawn((

@@ -4,6 +4,7 @@ use serde_json::Value;
 use vmux_api::protocol::{
     AgentListCommands, AgentPayload, AgentRequest, ProcessId, ServiceMessage,
 };
+use vmux_profile::ServicePaths;
 use vmux_tool::Definition;
 use vmux_transport::service::{ServiceConnection, ServiceRpc};
 
@@ -19,7 +20,8 @@ impl AgentBridge {
         request: AgentRequest,
         anchor: Option<ProcessId>,
     ) -> Result<Value, String> {
-        let result = ServiceRpc::new(self.0, BRIDGE_RPC_TIMEOUT)
+        let socket = ServicePaths::from(self.0.as_deref()).socket();
+        let result = ServiceRpc::new(socket, BRIDGE_RPC_TIMEOUT)
             .command(request, anchor)
             .await
             .map_err(|error| error.to_string())?;
@@ -29,7 +31,8 @@ impl AgentBridge {
     }
 
     pub(crate) async fn query(self, query: AgentRequest) -> Result<Value, String> {
-        let result = ServiceRpc::new(self.0, BRIDGE_RPC_TIMEOUT)
+        let socket = ServicePaths::from(self.0.as_deref()).socket();
+        let result = ServiceRpc::new(socket, BRIDGE_RPC_TIMEOUT)
             .query(query)
             .await
             .map_err(|error| error.to_string())?;
@@ -40,7 +43,8 @@ impl AgentBridge {
         self,
         mut definitions: Vec<Definition>,
     ) -> Result<Vec<Definition>, String> {
-        if let Ok(connection) = ServiceConnection::connect_for_profile(self.0.as_deref()).await
+        let socket = ServicePaths::from(self.0.as_deref()).socket();
+        if let Ok(connection) = ServiceConnection::connect(&socket).await
             && let Ok(result) = ServiceRpc::query_on(
                 &connection,
                 AgentRequest::try_from(AgentPayload(&AgentListCommands))?,

@@ -76,7 +76,7 @@ fn acp_attach_gives_profile_agent_and_icon() {
     assert_eq!(agent.sid, "sid-1");
     let meta = world.get::<PageMetadata>(stack).expect("meta");
     assert_eq!(meta.title, "Task");
-    assert_eq!(meta.icon.favicon_url(), "https://cdn.example/vibe.svg");
+    assert_eq!(meta.icon.as_ref(), "https://cdn.example/vibe.svg");
     assert_eq!(
         EntityTargetOps(*world.get::<EntityTarget<Session>>(stack).unwrap()).entity(),
         session

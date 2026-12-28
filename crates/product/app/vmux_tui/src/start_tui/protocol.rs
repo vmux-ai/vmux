@@ -37,7 +37,7 @@ impl From<(&mut StartSession, Option<String>)> for SpawnAcpRequest {
             args: agent.args,
             env: agent.env,
             cwd: session.workspace.clone(),
-            anchor: ProcessId::new(),
+            anchor: ProcessId::default(),
             mcp_command: None,
             mcp_args: Vec::new(),
             resume_acp_session_id: resume_id,

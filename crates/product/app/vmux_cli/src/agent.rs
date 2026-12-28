@@ -180,14 +180,14 @@ fn start_commands(
             }
         };
         let anchor = anchor.map(|anchor| anchor.0);
-        let profile = request.profile.clone();
+        let socket = vmux_profile::ServicePaths::from(request.profile.as_deref()).socket();
         let (sender, receiver) = oneshot::channel();
         let wake = wake.as_ref().clone();
         drop(runtime.0.spawn(async move {
             let timeout = Duration::from_secs(65);
             let outcome = tokio::time::timeout(
                 timeout,
-                ServiceRpc::new(profile, timeout).command(command, anchor),
+                ServiceRpc::new(socket, timeout).command(command, anchor),
             )
             .await
             .map_err(|_| "vmux_service timed out waiting for command response".to_string())
@@ -229,13 +229,13 @@ fn start_queries(
             }
         };
         let out_path = request.out_path.clone();
-        let profile = request.profile.clone();
+        let socket = vmux_profile::ServicePaths::from(request.profile.as_deref()).socket();
         let (sender, receiver) = oneshot::channel();
         let wake = wake.as_ref().clone();
         drop(runtime.0.spawn(async move {
             let timeout = Duration::from_secs(65);
             let outcome =
-                tokio::time::timeout(timeout, ServiceRpc::new(profile, timeout).query(query))
+                tokio::time::timeout(timeout, ServiceRpc::new(socket, timeout).query(query))
                     .await
                     .map_err(|_| "vmux_service timed out waiting for query response".to_string())
                     .and_then(|result| {

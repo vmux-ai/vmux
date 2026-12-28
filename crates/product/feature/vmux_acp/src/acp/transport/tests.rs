@@ -69,7 +69,7 @@ impl ProjectionHarness {
         let shared = Arc::new(AcpShared::with_projection(
             "s1".into(),
             PathBuf::from("/tmp"),
-            ProcessId::new(),
+            ProcessId::default(),
             stream_tx,
             processes,
             projection,
@@ -465,7 +465,7 @@ async fn cancelling_an_unanswered_initialize_drains_without_publishing_a_session
     let shared = Arc::new(AcpShared::with_projection(
         "cancel-initialize".into(),
         directory.path().to_path_buf(),
-        ProcessId::new(),
+        ProcessId::default(),
         stream,
         processes,
         projection,
