@@ -267,9 +267,7 @@ pub(super) struct RemoveCredentialsRequest {
 fn spawn_attempt(trigger: On<SpawnConnectionAttempt>, mut commands: Commands) {
     let request = trigger.event();
     commands.spawn((
-        OperationBundle::try_new("mobile.connection.open")
-            .unwrap()
-            .running(),
+        OperationBundle::named("mobile.connection.open").running(),
         OperationRetained,
         ConnectionAttempt {
             source: request.source,
@@ -286,9 +284,7 @@ fn spawn_attempt(trigger: On<SpawnConnectionAttempt>, mut commands: Commands) {
 fn spawn_post_connect_reads(trigger: On<SpawnPostConnectReads>, mut commands: Commands) {
     let request = trigger.event();
     commands.spawn((
-        OperationBundle::try_new("mobile.catalog.agents")
-            .unwrap()
-            .running(),
+        OperationBundle::named("mobile.catalog.agents").running(),
         OperationRetained,
         CatalogAgentsOp {
             source: request.source,
@@ -299,9 +295,7 @@ fn spawn_post_connect_reads(trigger: On<SpawnPostConnectReads>, mut commands: Co
         },
     ));
     commands.spawn((
-        OperationBundle::try_new("mobile.credentials.upgrade")
-            .unwrap()
-            .running(),
+        OperationBundle::named("mobile.credentials.upgrade").running(),
         OperationRetained,
         CredentialUpgradeOp {
             source: request.source,
@@ -317,9 +311,7 @@ fn schedule_close(trigger: On<CloseConnectionRequest>, mut commands: Commands) {
     let handle = trigger.event().0.clone();
     handle.seal();
     commands.spawn((
-        OperationBundle::try_new("mobile.connection.close")
-            .unwrap()
-            .running(),
+        OperationBundle::named("mobile.connection.close").running(),
         OperationRetained,
         ConnectionCloseOp,
         CloseConnectionJob { handle },
@@ -328,9 +320,7 @@ fn schedule_close(trigger: On<CloseConnectionRequest>, mut commands: Commands) {
 
 fn schedule_remove_credentials(trigger: On<RemoveCredentialsRequest>, mut commands: Commands) {
     let request = trigger.event();
-    let bundle = OperationBundle::try_new("mobile.credentials.remove")
-        .unwrap()
-        .running();
+    let bundle = OperationBundle::named("mobile.credentials.remove").running();
     commands.spawn((
         bundle,
         OperationRetained,

@@ -71,9 +71,7 @@ fn schedule_refresh(
         return;
     };
     commands.spawn((
-        OperationBundle::try_new("mobile.catalog.refresh")
-            .unwrap()
-            .running(),
+        OperationBundle::named("mobile.catalog.refresh").running(),
         OperationRetained,
         CatalogRefreshOp {
             source,
@@ -207,9 +205,7 @@ fn adopt_upgraded_credential(
         }
         if let Some(credentials) = &receipt.0 {
             commands.spawn((
-                OperationBundle::try_new("mobile.credentials.persist")
-                    .unwrap()
-                    .running(),
+                OperationBundle::named("mobile.credentials.persist").running(),
                 OperationRetained,
                 CredentialPersistOp {
                     source: op.source,

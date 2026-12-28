@@ -224,9 +224,7 @@ fn poll_models(
     poll.attempts_remaining -= 1;
     poll.in_flight = true;
     commands.spawn((
-        OperationBundle::try_new("mobile.chat.models")
-            .unwrap()
-            .running(),
+        OperationBundle::named("mobile.chat.models").running(),
         OperationRetained,
         ModelsReadOp {
             source: source.entity,

@@ -25,7 +25,7 @@ impl BevyPlugin for StreamAdoptPlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<AdoptedStreamEvent>().add_systems(
             PreUpdate,
-            (reset, open, read, dispatch_read_events)
+            (reset, open, read, publish_read_events)
                 .chain()
                 .in_set(MaterializeAdoptSet),
         );
@@ -233,7 +233,7 @@ fn read(
     }
 }
 
-fn dispatch_read_events(
+fn publish_read_events(
     mut events: PopulatedMessageReader<AdoptedStreamEvent>,
     sessions: Query<&SessionId, With<RemoteSessionItem>>,
     mut reported: MessageWriter<Reported>,

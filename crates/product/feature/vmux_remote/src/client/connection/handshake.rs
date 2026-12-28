@@ -306,9 +306,7 @@ fn adopt_attempt_failure(
                 }
                 if let Some(upgraded) = upgraded {
                     commands.spawn((
-                        OperationBundle::try_new("mobile.credentials.persist")
-                            .unwrap()
-                            .running(),
+                        OperationBundle::named("mobile.credentials.persist").running(),
                         OperationRetained,
                         super::CredentialPersistOp {
                             source: attempt.source,

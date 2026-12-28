@@ -163,10 +163,13 @@ fn submit_store(
     if active.load.is_some() || active.save.is_some() {
         return;
     }
-    if let Some((entity, job)) = persists.iter().find(|(_, job)| job.path.is_some()) {
-        let path = job.path.clone().unwrap();
+    if let Some((entity, path, credentials)) = persists.iter().find_map(|(entity, job)| {
+        job.path
+            .clone()
+            .map(|path| (entity, path, &job.credentials))
+    }) {
         config.path = Some(path.clone());
-        document.0 = job.credentials.clone();
+        document.0 = credentials.clone();
         flush.write(DocumentFlushRequest::default());
         active.save = Some(PendingSave {
             entity,
@@ -176,8 +179,10 @@ fn submit_store(
         commands.entity(entity).remove::<PersistCredentialsJob>();
         return;
     }
-    if let Some((entity, job)) = loads.iter().find(|(_, job)| job.path.is_some()) {
-        let path = job.path.clone().unwrap();
+    if let Some((entity, path)) = loads
+        .iter()
+        .find_map(|(entity, job)| job.path.clone().map(|path| (entity, path)))
+    {
         config.path = Some(path.clone());
         reload.write(DocumentReloadRequest::default());
         active.load = Some(PendingLoad { entity, path });

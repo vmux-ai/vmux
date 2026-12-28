@@ -17,7 +17,6 @@ crates/product/feature/vmux_extension/src/host/broker/outbound.rs|2
 crates/product/feature/vmux_extension/src/host/manager_page/web_store.rs|2
 crates/product/feature/vmux_extension/src/host/windows/update.rs|1
 crates/product/feature/vmux_history/src/host/spawn.rs|3
-crates/product/feature/vmux_remote/src/domain.rs|1
 crates/product/feature/vmux_service/src/host/control.rs|3
 crates/product/feature/vmux_service/src/host/control_delivery/lease.rs|2
 crates/product/feature/vmux_service/src/host/control_delivery/session.rs|3
@@ -27,8 +26,6 @@ crates/product/feature/vmux_session/src/host/manager_fixture.rs|1
 crates/product/feature/vmux_session/src/model/stage.rs|2
 crates/product/feature/vmux_session/src/provider/import.rs|2
 crates/product/feature/vmux_session/src/provider/ingest.rs|1
-crates/product/feature/vmux_simulator/src/platform/macos.rs|1
-crates/product/feature/vmux_simulator/src/url.rs|1
 crates/product/feature/vmux_space/src/host/agent_workspace.rs|1
 crates/product/feature/vmux_space/src/host/agent_workspace/checkout.rs|2
 crates/product/feature/vmux_space/src/host/plugin/spawn.rs|2

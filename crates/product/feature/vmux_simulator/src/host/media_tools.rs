@@ -53,17 +53,17 @@ impl Plugin for SimulatorMediaToolsPlugin {
             .add_systems(
                 PostUpdate,
                 (
-                    handle_screenshot_tool.run_if(on_message::<SimulatorScreenshotRequest>),
-                    handle_record_tool
+                    capture_screenshot.run_if(on_message::<SimulatorScreenshotRequest>),
+                    control_recording
                         .pipe(send_control_responses)
                         .run_if(on_message::<SimulatorRecordVideoRequest>),
-                    handle_visual_diff_tool
+                    request_visual_diff
                         .pipe(send_control_responses)
                         .run_if(on_message::<VisualDiffToolRequest>),
-                    handle_console_logs_tool
+                    read_console_logs
                         .pipe(send_control_responses)
                         .run_if(on_message::<ConsoleLogsToolRequest>),
-                    handle_ui_config_tool
+                    apply_ui_config
                         .pipe(send_control_responses)
                         .run_if(on_message::<SimulatorUiConfigToolRequest>),
                 )
@@ -142,7 +142,7 @@ pub struct SimulatorUiConfigToolRequest {
     pub content_size: Option<String>,
 }
 
-fn handle_screenshot_tool(
+fn capture_screenshot(
     mut requests: MessageReader<SimulatorScreenshotRequest>,
     mut responses: MessageWriter<SimulatorScreenshotResponse>,
     active: Query<Entity, With<Selected<SimulatorPlugin>>>,
@@ -152,8 +152,9 @@ fn handle_screenshot_tool(
 ) {
     let active = active.iter().next();
     for request in requests.read() {
-        let Some(entity) =
-            ViewSelector(active).select(attachments.iter().map(|(entity, _, _)| entity))
+        let Some((_, device, axe)) = ViewSelector(active)
+            .select(attachments.iter().map(|(entity, _, _)| entity))
+            .and_then(|entity| attachments.get(entity).ok())
         else {
             responses.write(SimulatorScreenshotResponse {
                 request_id: request.request_id,
@@ -161,7 +162,6 @@ fn handle_screenshot_tool(
             });
             continue;
         };
-        let (_, device, axe) = attachments.get(entity).unwrap();
         let path = std::env::temp_dir().join(format!(
             "vmux-simulator-{}-{:02x}{:02x}{:02x}{:02x}.png",
             std::process::id(),
@@ -188,7 +188,7 @@ fn handle_screenshot_tool(
     }
 }
 
-fn handle_record_tool(
+fn control_recording(
     mut requests: MessageReader<SimulatorRecordVideoRequest>,
     active: Query<Entity, With<Selected<SimulatorPlugin>>>,
     attachments: Query<(Entity, &SimulatorDevice, Option<&SimulatorRecordingState>)>,
@@ -201,7 +201,9 @@ fn handle_record_tool(
     let mut responses = Vec::new();
     for request in requests.read() {
         let request_id = request.request_id;
-        let Some(entity) = ViewSelector(active).select(attachments.iter().map(|(e, _, _)| e))
+        let Some((entity, device, recording)) = ViewSelector(active)
+            .select(attachments.iter().map(|(e, _, _)| e))
+            .and_then(|entity| attachments.get(entity).ok())
         else {
             responses.push(SimulatorControlResponse {
                 request_id,
@@ -209,7 +211,6 @@ fn handle_record_tool(
             });
             continue;
         };
-        let (_, device, recording) = attachments.get(entity).unwrap();
         let active_rec = (!stopped_this_tick.contains(&entity))
             .then(|| recording.map(|r| (r.output_path.clone(), Arc::clone(&r.handle))))
             .flatten();
@@ -270,7 +271,7 @@ fn handle_record_tool(
     responses
 }
 
-fn handle_visual_diff_tool(
+fn request_visual_diff(
     mut requests: MessageReader<VisualDiffToolRequest>,
     active: Query<Entity, With<Selected<SimulatorPlugin>>>,
     attachments: Query<(Entity, &SimulatorDevice, &Axe)>,
@@ -282,10 +283,10 @@ fn handle_visual_diff_tool(
     for request in requests.read() {
         let capture = if request.current.is_some() {
             None
-        } else if let Some(entity) =
-            ViewSelector(active).select(attachments.iter().map(|(e, _, _)| e))
+        } else if let Some((_, device, axe)) = ViewSelector(active)
+            .select(attachments.iter().map(|(e, _, _)| e))
+            .and_then(|entity| attachments.get(entity).ok())
         {
-            let (_, device, axe) = attachments.get(entity).unwrap();
             Some((axe.path.clone(), device.udid.clone()))
         } else {
             responses.push(SimulatorControlResponse {
@@ -339,7 +340,7 @@ fn handle_visual_diff_tool(
     responses
 }
 
-fn handle_console_logs_tool(
+fn read_console_logs(
     mut requests: MessageReader<ConsoleLogsToolRequest>,
     active: Query<Entity, With<Selected<SimulatorPlugin>>>,
     attachments: Query<(Entity, &SimulatorDevice)>,
@@ -349,14 +350,16 @@ fn handle_console_logs_tool(
     let active = active.iter().next();
     let mut responses = Vec::new();
     for request in requests.read() {
-        let Some(entity) = ViewSelector(active).select(attachments.iter().map(|(e, _)| e)) else {
+        let Some((_, device)) = ViewSelector(active)
+            .select(attachments.iter().map(|(e, _)| e))
+            .and_then(|entity| attachments.get(entity).ok())
+        else {
             responses.push(SimulatorControlResponse {
                 request_id: request.request_id,
                 result: Err("no iOS Simulator is attached".to_string()),
             });
             continue;
         };
-        let (_, device) = attachments.get(entity).unwrap();
         let clamped_secs = request.seconds.clamp(1, 300);
         commands.spawn((
             OperationBundle::named("simulator-tool-console-logs"),
@@ -389,7 +392,7 @@ fn handle_console_logs_tool(
     responses
 }
 
-fn handle_ui_config_tool(
+fn apply_ui_config(
     mut requests: MessageReader<SimulatorUiConfigToolRequest>,
     active: Query<Entity, With<Selected<SimulatorPlugin>>>,
     attachments: Query<(Entity, &SimulatorDevice)>,
@@ -399,14 +402,16 @@ fn handle_ui_config_tool(
     let active = active.iter().next();
     let mut responses = Vec::new();
     for request in requests.read() {
-        let Some(entity) = ViewSelector(active).select(attachments.iter().map(|(e, _)| e)) else {
+        let Some((_, device)) = ViewSelector(active)
+            .select(attachments.iter().map(|(e, _)| e))
+            .and_then(|entity| attachments.get(entity).ok())
+        else {
             responses.push(SimulatorControlResponse {
                 request_id: request.request_id,
                 result: Err("no iOS Simulator is attached".to_string()),
             });
             continue;
         };
-        let (_, device) = attachments.get(entity).unwrap();
         let (step, flag, value, remaining_content_size) =
             if let Some(appearance) = &request.appearance {
                 if !matches!(appearance.as_str(), "light" | "dark") {

@@ -102,9 +102,7 @@ fn admit_start_chat(
         sequence.0 += 1;
         let client_op_id = ClientOpId::from(format!("mobile-op-{}", sequence.0));
         commands.spawn((
-            OperationBundle::try_new("mobile.session.create")
-                .unwrap()
-                .running(),
+            OperationBundle::named("mobile.session.create").running(),
             OperationRetained,
             StartChatOperation {
                 source: source.entity,

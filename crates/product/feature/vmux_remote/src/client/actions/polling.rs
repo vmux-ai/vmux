@@ -59,9 +59,7 @@ fn poll_media(
     };
     media.dirty = false;
     commands.spawn((
-        OperationBundle::try_new("mobile.chat.media")
-            .unwrap()
-            .running(),
+        OperationBundle::named("mobile.chat.media").running(),
         OperationRetained,
         MediaReadOp {
             source: source.entity,
@@ -184,9 +182,7 @@ fn poll_team(
     };
     poll.in_flight_epoch = Some(source.epoch.0);
     commands.spawn((
-        OperationBundle::try_new("mobile.team.read")
-            .unwrap()
-            .running(),
+        OperationBundle::named("mobile.team.read").running(),
         OperationRetained,
         TeamReadOp {
             source: source.entity,
