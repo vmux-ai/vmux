@@ -1,9 +1,11 @@
 use dioxus::prelude::*;
 use dioxus_primitives::toast::ToastProvider;
+use vmux_http::seo::PageSeoMetadata;
 
 use crate::i18n::Locale;
 use crate::lightbox::{LightboxModal, provide_lightbox};
 use crate::sdk::catalog::{all_crates, find_crate};
+use crate::seo::{OG_IMAGE, RouteSeoInput};
 use crate::site::{DeepLinkPromptToast, provide_deep_link_prompt};
 use crate::{features, landing, legal, products, sdk, ui_catalog, use_cases};
 
@@ -354,7 +356,7 @@ fn Metadata(
     base_path: String,
     locale: Locale,
 ) -> Element {
-    let seo = vmux_http::seo::PageSeoMetadata::from(crate::seo::RouteSeoInput {
+    let seo = PageSeoMetadata::from(RouteSeoInput {
         title: &title,
         description: &description,
         base_path: &base_path,
@@ -365,7 +367,7 @@ fn Metadata(
     let page_desc = seo.description.as_deref().unwrap_or_default();
     let og_title = seo.og_title.as_deref().unwrap_or(page_title);
     let og_desc = seo.og_description.as_deref().unwrap_or(page_desc);
-    let og_image = seo.og_image.as_deref().unwrap_or(crate::seo::OG_IMAGE);
+    let og_image = seo.og_image.as_deref().unwrap_or(OG_IMAGE);
     let og_locale = seo.locale.as_deref().unwrap_or_default();
     let twitter_card = seo.twitter_card.as_deref().unwrap_or("summary_large_image");
     let robots = seo.robots.as_deref().unwrap_or("index, follow");
