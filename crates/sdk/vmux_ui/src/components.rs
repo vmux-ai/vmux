@@ -1,3 +1,9 @@
+pub use error_boundary::ErrorBoundary;
+pub use focus_trap::FocusTrap;
+pub use roving_tabindex::{
+    RovingIndexQuery, RovingIndexResult, RovingKey, RovingOrientation, RovingTabindex,
+};
+
 pub mod a11y;
 pub mod accordion;
 pub mod action_menu;
@@ -38,6 +44,7 @@ pub mod error_state;
 pub mod field;
 pub mod filter;
 pub mod floating;
+pub mod focus_trap;
 pub mod form_field;
 pub mod hover_card;
 pub mod icon;
@@ -78,6 +85,7 @@ pub mod property_grid;
 pub mod provider_menu;
 pub mod radio;
 pub mod resize;
+pub mod roving_tabindex;
 pub mod scroll_area;
 pub mod segmented_control;
 pub mod select;

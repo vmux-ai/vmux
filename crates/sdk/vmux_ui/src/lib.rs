@@ -25,7 +25,7 @@ pub use components::diff_view::{
 #[cfg(feature = "dioxus")]
 pub use components::empty_state::{EmptyState, SkeletonRows};
 #[cfg(feature = "dioxus")]
-pub use components::error_boundary::{ErrorBoundaryCard, PaneErrorBoundary};
+pub use components::error_boundary::{ErrorBoundary, ErrorBoundaryCard, PaneErrorBoundary};
 #[cfg(feature = "dioxus")]
 pub use components::form_field::{
     FieldDescription, FieldError, FieldLabel, FieldLayout, FormActions, FormField, FormFooter,
@@ -61,6 +61,13 @@ pub use components::tab_strip::{TabStrip, TabStripItem};
 pub use components::toast_host::{ToastHost, ToastItem, ToastPosition, ToastStack, ToastTone};
 #[cfg(feature = "dioxus")]
 pub use language_icon::LanguageIconPath;
+#[cfg(feature = "dioxus")]
+pub use nav::{NavLink, Outlet};
+pub use nav::{
+    NavRouteState, NavigateBackRequest, NavigateForwardRequest, NavigateRequest, RouteChanged,
+    RouteMatch, RouteMatchError, RouteMatchInput, RouteOutletStatus, RoutePattern,
+    RoutePreloadRequest, RoutePreloaded, RouteSegment, RouterPlugin, RouterSet,
+};
 #[cfg(feature = "dioxus")]
 pub use runtime as platform;
 #[cfg(feature = "dioxus")]

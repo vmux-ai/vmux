@@ -1946,3 +1946,6 @@ command-sessions-category-archived = Сесії > Архівовані сесі�
 command-sessions-archive-selected = Сесії > Архівувати вибрані сесії
 command-sessions-clear-selection = Сесії > Зняти виділення
 command-sessions-filter = Сесії > Фільтрувати сесії
+ui-error-boundary-title = Щось пішло не так
+ui-error-boundary-description = Непередбачена помилка завадила відображенню цього подання.
+ui-error-boundary-retry = Спробувати ще раз

@@ -12,6 +12,9 @@ use vmux_ecs::{
 use vmux_time::Clock;
 
 pub use ambiguity::{ScheduleAmbiguityPlugin, ScheduleAmbiguityReport};
+pub use budget::{
+    PerfBudget, PerfBudgetKind, PerfBudgetPlugin, PerfSample, PerfSampleHistory, PerfViolation,
+};
 pub use clock::FakeClockPlugin;
 pub use core_plugins::TestCorePlugins;
 pub use dom::{
@@ -33,11 +36,16 @@ pub use leak::{EntityLeakAssertion, EntityLeakCheck};
 pub use message_recorder::{MessageRecorder, MessageRecorderPlugin};
 pub use mock_http::{MockHttpRequests, MockHttpServer};
 pub use page_harness::TestPageHandle;
+pub use replay::{
+    REPLAY_SCRIPT_VERSION, ReplayCompleted, ReplayScript, ReplayScriptError, ReplayScriptRon,
+    ReplayTracePlugin, TraceClock, TracePlayer, TraceRecorder, TraceStep,
+};
 pub use temp_dir::{TempDirEnvironment, TempDirPlugin, TestDirError, TestTempDir};
 pub use ui_recorder::{RecordedUiState, UiStateRecorderPlugin};
 pub use wake::TestJobWake;
 
 mod ambiguity;
+pub mod budget;
 mod clock;
 mod core_plugins;
 mod dom;
@@ -50,6 +58,7 @@ mod leak;
 mod message_recorder;
 mod mock_http;
 mod page_harness;
+pub mod replay;
 mod temp_dir;
 mod ui_recorder;
 mod wake;

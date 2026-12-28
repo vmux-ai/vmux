@@ -1,3 +1,5 @@
+#![cfg(feature = "server")]
+
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use vmux_http::{

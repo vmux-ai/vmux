@@ -1943,3 +1943,6 @@ command-sessions-category-archived = 세션 > 보관된 세션
 command-sessions-archive-selected = 세션 > 선택한 세션 보관
 command-sessions-clear-selection = 세션 > 선택 해제
 command-sessions-filter = 세션 > 세션 필터링
+ui-error-boundary-title = 문제가 발생했습니다
+ui-error-boundary-description = 예기치 않은 오류로 인해 이 보기를 렌더링할 수 없습니다.
+ui-error-boundary-retry = 다시 시도

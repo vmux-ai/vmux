@@ -631,7 +631,7 @@ fn network_reachability_transitions_update_component_and_trigger_observers() {
 }
 
 #[test]
-fn device_chrome_controls_dispatch_commands_update_components_and_do_not_echo() {
+fn device_display_controls_dispatch_commands_update_components_and_do_not_echo() {
     let mut app = test_app(BridgeBackend::Recorded);
 
     assert_eq!(

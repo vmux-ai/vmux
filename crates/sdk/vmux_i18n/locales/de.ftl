@@ -1946,3 +1946,6 @@ command-sessions-category-archived = Sitzungen > Archivierte Sitzungen
 command-sessions-archive-selected = Sitzungen > Ausgewählte Sitzungen archivieren
 command-sessions-clear-selection = Sitzungen > Auswahl aufheben
 command-sessions-filter = Sitzungen > Sitzungen filtern
+ui-error-boundary-title = Etwas ist schiefgelaufen
+ui-error-boundary-description = Ein unerwarteter Fehler hat das Rendern dieser Ansicht verhindert.
+ui-error-boundary-retry = Erneut versuchen

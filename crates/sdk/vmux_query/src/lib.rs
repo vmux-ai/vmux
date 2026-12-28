@@ -17,18 +17,32 @@ pub use mutation::{
     MutationCompleted, MutationFailed, MutationPhase, MutationPlugin, MutationRecord,
     MutationRequest,
 };
+pub use offline::{
+    ConnectivityState, EnqueueMutationRequest, FlushMutation, OfflineMutationQueue,
+    OfflineQueueOverflow, OfflineQueuePlugin,
+};
+pub use optimistic::{
+    ApplyOptimisticRequest, CommitOptimisticRequest, OptimisticCommitted, OptimisticMutationPlugin,
+    OptimisticRolledBack, OptimisticState, RollbackOptimisticRequest,
+};
 pub use query::{
     QueryCancelRequest, QueryClient, QueryFetchRequest, QueryGcDeadline, QueryInFlight,
     QueryInvalidate, QueryKey, QueryPlugin, QueryRetryAt, QuerySnapshot, QuerySubscription,
     QuerySubscriptionManaged,
 };
 pub use schedule::QuerySet;
+pub use tag_invalidation::{
+    CacheTagInvalidated, CacheTagRegistry, InvalidateTagRequest, TagInvalidationPlugin,
+};
 
 pub mod cache;
 mod infinite;
 mod mutation;
+mod offline;
+mod optimistic;
 mod query;
 mod schedule;
+mod tag_invalidation;
 
 pub(crate) struct QueryRetryTimer;
 
