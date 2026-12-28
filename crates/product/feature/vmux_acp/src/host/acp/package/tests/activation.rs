@@ -426,8 +426,8 @@ fn failed_staging_cleanup_keeps_ownership_until_a_new_request_retries_it() {
             OperationBundle::try_new("test.cleanup.retry").unwrap(),
             OperationRetained,
             PendingRemoval {
-                store: PackageStore::at(fixture.directory.path()),
-                name: PackageName::parse("agent").unwrap(),
+                store: PackageStore::from(fixture.directory.path()),
+                name: PackageName::try_from("agent").unwrap(),
             },
         ))
         .id();
@@ -462,7 +462,7 @@ fn cancellation_before_staging_adoption_keeps_the_directory_until_cleanup() {
     let mut app = App::new();
     app.add_plugins((
         vmux_tool::io::ObservationIoPlugin,
-        vmux_artifact::activation::PackageActivationPlugin,
+        vmux_os::installer::activation::PackageActivationPlugin,
         PackagePreparationPlugin,
     ))
     .insert_resource(vmux_job::BlockingRuntime::new(
@@ -507,7 +507,7 @@ fn cancellation_before_staging_adoption_keeps_the_directory_until_cleanup() {
                 .unwrap()
                 .running(),
             OperationRetained,
-            StagingTransfer::default(),
+            jobs::StagingTransfer::default(),
             jobs::CreateStaging { root: root.clone() },
         ))
         .id();

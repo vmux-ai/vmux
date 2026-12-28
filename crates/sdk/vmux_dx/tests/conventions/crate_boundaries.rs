@@ -353,7 +353,7 @@ vmux_i18n = { path = "../../../sdk/vmux_i18n" }
 name = "vmux_tool"
 
 [dependencies]
-vmux_artifact = { path = "../vmux_artifact" }
+vmux_os = { path = "../vmux_os" }
 vmux_http = { path = "../vmux_http" }
 vmux_page = { path = "../vmux_page" }
 vmux_runner = { path = "../vmux_runner" }
@@ -362,8 +362,7 @@ vmux_ui = { path = "../vmux_ui" }
     assert_eq!(
         audit_crate_boundaries("crates/sdk/vmux_tool/Cargo.toml", tool_manifest),
         vec![
-            "crates/sdk/vmux_tool/Cargo.toml: `vmux_tool` must not depend on `vmux_artifact`"
-                .to_string(),
+            "crates/sdk/vmux_tool/Cargo.toml: `vmux_tool` must not depend on `vmux_os`".to_string(),
             "crates/sdk/vmux_tool/Cargo.toml: `vmux_tool` must not depend on `vmux_http`"
                 .to_string(),
             "crates/sdk/vmux_tool/Cargo.toml: `vmux_tool` must not depend on `vmux_page`"
@@ -670,7 +669,7 @@ fn audit_crate_boundaries(rel: &str, manifest_source: &str) -> Vec<String> {
 
     if crate_name == "vmux_tool" {
         for forbidden in [
-            "vmux_artifact",
+            "vmux_os",
             "vmux_http",
             "vmux_page",
             "vmux_runner",

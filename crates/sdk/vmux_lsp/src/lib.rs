@@ -24,7 +24,9 @@ pub use server::{
 };
 pub use transport::{Capabilities, PendingReplies, Transport, TransportHandle, WireReply};
 #[cfg(feature = "runtime")]
-pub use vmux_artifact::{activation, activation_io, archive, download, install_io, package_path};
+pub use vmux_os::installer::{
+    activation, activation_io, archive, download, install_io, package_path,
+};
 
 #[cfg(feature = "runtime")]
 pub mod catalog;

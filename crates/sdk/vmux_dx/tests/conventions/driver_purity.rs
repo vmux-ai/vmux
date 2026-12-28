@@ -466,7 +466,7 @@ fn text_has_external_boundary(text: &str) -> bool {
         "OwnedProcessGroup",
         "Descriptors",
         "GitEnv",
-        "vmux_artifact",
+        "vmux_os",
         "vmux_process",
         "vmux_transport",
         "vmux_store",

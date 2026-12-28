@@ -2,11 +2,11 @@ use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
 use vmux_api::protocol::{AcpSpawnWithMcp, ClientMessage};
-use vmux_artifact::archive::ArchiveKind;
-use vmux_artifact::package_path::{PackagePath, Sha256Digest};
 use vmux_contract::session::{AgentId, SessionId};
 use vmux_ecs::event::InstallPhase;
 use vmux_ecs::{Cwd, ProcessAnchor};
+use vmux_os::installer::archive::ArchiveKind;
+use vmux_os::installer::package_path::{PackagePath, Sha256Digest};
 
 use super::environment::AcpEnvConfig;
 use super::mcp::McpLaunchSpec;
@@ -189,7 +189,7 @@ impl BinaryTarget {
     {
         let value = Option::<String>::deserialize(deserializer)?;
         value
-            .map(|value| Sha256Digest::parse(&value).map_err(serde::de::Error::custom))
+            .map(|value| Sha256Digest::try_from(value.as_str()).map_err(serde::de::Error::custom))
             .transpose()
     }
 
@@ -201,7 +201,7 @@ impl BinaryTarget {
         S: serde::Serializer,
     {
         match value {
-            Some(digest) => serializer.serialize_some(digest.as_str()),
+            Some(digest) => serializer.serialize_some(digest.as_ref()),
             None => serializer.serialize_none(),
         }
     }
@@ -231,10 +231,12 @@ impl BinaryTarget {
         archive: &str,
     ) -> Result<PathBuf, String> {
         let stripped = self.cmd.trim_start_matches("./").trim_start_matches(".\\");
-        let relative =
-            PackagePath::parse(&stripped.replace('\\', "/")).map_err(|error| error.to_string())?;
-        match ArchiveKind::for_file(archive) {
-            ArchiveKind::TarGz | ArchiveKind::Zip => Ok(package_dir.join(relative.as_path())),
+        let relative = PackagePath::try_from(stripped.replace('\\', "/").as_str())
+            .map_err(|error| error.to_string())?;
+        match ArchiveKind::from(archive) {
+            ArchiveKind::TarGz | ArchiveKind::Zip => {
+                Ok(package_dir.join(AsRef::<Path>::as_ref(&relative)))
+            }
             ArchiveKind::Gz | ArchiveKind::Raw => Ok(package_dir.join(self.command_basename())),
         }
     }

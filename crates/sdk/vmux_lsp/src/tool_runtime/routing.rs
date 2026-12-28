@@ -94,7 +94,7 @@ fn install<R: Clone + Send + Sync + 'static>(
             .packages
             .iter()
             .find(|(_, package, parent)| {
-                parent.parent() == catalog_entity && package.name.as_str() == id
+                parent.parent() == catalog_entity && package.name.as_ref() == id
             })
             .map(|(entity, _, _)| entity);
         let Some(package_entity) = package else {
@@ -120,7 +120,7 @@ fn install<R: Clone + Send + Sync + 'static>(
                 package::ConfigurationPending,
                 package::PendingInstall {
                     package: package_entity,
-                    store: PackageStore::at(packages.clone()),
+                    store: PackageStore::from(packages.clone()),
                 },
             ))
             .id();
@@ -190,7 +190,7 @@ fn uninstall(
             ));
             continue;
         }
-        let name = match PackageName::parse(request.0.id.trim()) {
+        let name = match PackageName::try_from(request.0.id.trim()) {
             Ok(name) => name,
             Err(error) => {
                 commands.entity(entity).insert((
@@ -214,13 +214,13 @@ fn uninstall(
         };
         let native = commands
             .spawn((
-                Name::new(format!("Remove LSP tool {}", name.as_str())),
+                Name::new(format!("Remove LSP tool {name}")),
                 OperationBundle::named("lsp.tool.remove"),
                 OperationRetained,
                 OperationTarget::new(entity),
                 package::ConfigurationPending,
                 removal::PendingRemoval {
-                    store: PackageStore::at(packages.clone()),
+                    store: PackageStore::from(packages.clone()),
                     name: name.clone(),
                 },
             ))
@@ -241,8 +241,8 @@ fn uninstall(
                     profile,
                     packages,
                     catalog: None,
-                    id: name.as_str().into(),
-                    message: format!("{} removed", name.as_str()),
+                    id: name.to_string(),
+                    message: format!("{name} removed"),
                     release: !retained,
                 },
             ));

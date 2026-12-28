@@ -1,10 +1,11 @@
 use super::install_io::{InstallIoPlugin, Remove, RemoveOutcome, Unlink, UnlinkOutcome};
 use super::install_runtime::{ConfigurationPending, Lease, Released};
 use super::package_path::PackageName;
-use super::store::{PackageStore, Receipt};
+use super::store::{PackageDir, PackageLayout, PackageStore, Receipt, ReceiptPath};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use std::collections::HashSet;
+use std::path::Path;
 use vmux_ecs::{OperationBundle, OperationRetained, OperationState, OperationTarget};
 use vmux_job::BlockingTaskFailed;
 use vmux_tool::io::{ReadFile, ReadFileOutcome};
@@ -81,16 +82,16 @@ fn begin(
     }
     for (entity, request, state) in &requests {
         if !matches!(state, OperationState::Pending | OperationState::Running)
-            || !busy.insert(request.store.path().to_path_buf())
+            || !busy.insert(request.store.root.clone())
         {
             continue;
         }
         commands.entity(entity).insert((
-            Lease(request.store.path().to_path_buf()),
+            Lease(request.store.root.clone()),
             Reading,
             OperationState::Running,
             ReadFile {
-                path: request.store.receipt_path(&request.name),
+                path: ReceiptPath::from((&request.store, &request.name)).0,
                 limit: 1024 * 1024,
             },
         ));
@@ -168,11 +169,12 @@ fn read(
                     OperationRetained,
                     OperationTarget::new(entity),
                     Unlink {
-                        path: request.store.bin_dir().join(name.as_str()),
-                        expected: request
-                            .store
-                            .package_dir(&request.name)
-                            .join(file.as_path()),
+                        path: PackageLayout::from(&request.store)
+                            .bin_dir
+                            .join(name.as_ref()),
+                        expected: PackageDir::from((&request.store, &request.name))
+                            .0
+                            .join(AsRef::<Path>::as_ref(file)),
                     },
                 ));
             }
@@ -338,6 +340,7 @@ fn wake(
 #[cfg(test)]
 mod tests {
     use super::super::package_path::PackagePath;
+    use super::super::store::ReceiptWritten;
     use super::*;
     use bevy_app::prelude::App;
     use bevy_ecs::prelude::Entity;
@@ -354,10 +357,11 @@ mod tests {
     impl Fixture {
         fn new() -> Self {
             let directory = vmux_test::TestTempDir::new("vmux-ed-src-host-lsp-removal").unwrap();
-            let store = PackageStore::at(directory.path());
-            let name = PackageName::parse("server").unwrap();
-            std::fs::create_dir_all(store.package_dir(&name)).unwrap();
-            std::fs::write(store.package_dir(&name).join("server"), b"package bytes").unwrap();
+            let store = PackageStore::from(directory.path());
+            let name = PackageName::try_from("server").unwrap();
+            let package_dir = PackageDir::from((&store, &name)).0;
+            std::fs::create_dir_all(&package_dir).unwrap();
+            std::fs::write(package_dir.join("server"), b"package bytes").unwrap();
             let mut app = App::new();
             app.add_plugins((
                 vmux_job::JobsPlugin,
@@ -393,25 +397,26 @@ mod tests {
         }
 
         fn receipt(&self, name: &str, links: &[&str]) {
-            let name = PackageName::parse(name).unwrap();
+            let name = PackageName::try_from(name).unwrap();
             let mut bin = BTreeMap::new();
             for link in links {
                 bin.insert(
-                    PackageName::parse(link).unwrap(),
-                    PackagePath::parse("server").unwrap(),
+                    PackageName::try_from(*link).unwrap(),
+                    PackagePath::try_from("server").unwrap(),
                 );
             }
-            self.store
-                .write_receipt(
-                    &PackageName::parse("server").unwrap(),
-                    &Receipt {
-                        name,
-                        version: Some("1".into()),
-                        source_id: "fixture".into(),
-                        bin,
-                    },
-                )
-                .unwrap();
+            let server = PackageName::try_from("server").unwrap();
+            ReceiptWritten::try_from((
+                &self.store,
+                &server,
+                &Receipt {
+                    name,
+                    version: Some("1".into()),
+                    source_id: "fixture".into(),
+                    bin,
+                },
+            ))
+            .unwrap();
         }
     }
 
@@ -419,15 +424,19 @@ mod tests {
     fn removal_unlinks_owned_bins_and_preserves_replaced_entries() {
         let mut fixture = Fixture::new();
         fixture.receipt("server", &["owned", "foreign", "regular"]);
-        std::fs::create_dir_all(fixture.store.bin_dir()).unwrap();
-        let name = PackageName::parse("server").unwrap();
-        let owned = fixture.store.bin_dir().join("owned");
-        let foreign = fixture.store.bin_dir().join("foreign");
-        let regular = fixture.store.bin_dir().join("regular");
+        let bin_dir = PackageLayout::from(&fixture.store).bin_dir;
+        std::fs::create_dir_all(&bin_dir).unwrap();
+        let name = PackageName::try_from("server").unwrap();
+        let owned = bin_dir.join("owned");
+        let foreign = bin_dir.join("foreign");
+        let regular = bin_dir.join("regular");
         let other = fixture.directory.path().join("foreign-executable");
         std::fs::write(&other, b"foreign bytes").unwrap();
-        std::os::unix::fs::symlink(fixture.store.package_dir(&name).join("server"), &owned)
-            .unwrap();
+        std::os::unix::fs::symlink(
+            PackageDir::from((&fixture.store, &name)).0.join("server"),
+            &owned,
+        )
+        .unwrap();
         std::os::unix::fs::symlink(&other, &foreign).unwrap();
         std::fs::write(&regular, b"regular bytes").unwrap();
         fixture.finish();
@@ -443,7 +452,7 @@ mod tests {
         assert!(!owned.is_symlink());
         assert_eq!(std::fs::read_link(foreign).unwrap(), other);
         assert_eq!(std::fs::read(regular).unwrap(), b"regular bytes");
-        assert!(!fixture.store.package_dir(&name).exists());
+        assert!(!PackageDir::from((&fixture.store, &name)).0.exists());
     }
 
     #[test]
@@ -462,9 +471,8 @@ mod tests {
         );
         assert_eq!(
             std::fs::read(
-                fixture
-                    .store
-                    .package_dir(&PackageName::parse("server").unwrap())
+                PackageDir::from((&fixture.store, &PackageName::try_from("server").unwrap()))
+                    .0
                     .join("server")
             )
             .unwrap(),
@@ -514,9 +522,8 @@ mod tests {
         fixture.finish();
         assert_eq!(
             std::fs::read(
-                fixture
-                    .store
-                    .package_dir(&PackageName::parse("server").unwrap())
+                PackageDir::from((&fixture.store, &PackageName::try_from("server").unwrap()))
+                    .0
                     .join("server")
             )
             .unwrap(),

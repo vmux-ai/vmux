@@ -1,3 +1,4 @@
+use std::ffi::OsString;
 use std::fs::{DirBuilder, File, OpenOptions, Permissions};
 use std::io;
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
@@ -8,6 +9,15 @@ use super::{
     FilePermissionsModeSet, FileUrlPath, HomeDir, IsExecutable, ParentDirSynced,
     PermissionsModeSet, RegularOpenFlagsApplied,
 };
+use crate::{EnvText, UserConfigDir};
+
+struct UnixEnvValue(Option<OsString>);
+
+impl From<&str> for UnixEnvValue {
+    fn from(key: &str) -> Self {
+        Self(std::env::var_os(key).filter(|value| !value.is_empty()))
+    }
+}
 
 impl TryFrom<(&Path, u32)> for PermissionsModeSet {
     type Error = io::Error;
@@ -85,10 +95,27 @@ impl From<(&Path, &str)> for ExecutableCandidates {
 
 impl From<()> for HomeDir {
     fn from((): ()) -> Self {
+        Self(UnixEnvValue::from("HOME").0.map(PathBuf::from))
+    }
+}
+
+impl From<()> for UserConfigDir {
+    fn from((): ()) -> Self {
         Self(
-            std::env::var_os("HOME")
-                .filter(|value| !value.is_empty())
-                .map(PathBuf::from),
+            UnixEnvValue::from("XDG_CONFIG_HOME")
+                .0
+                .map(PathBuf::from)
+                .or_else(|| HomeDir::from(()).0.map(|home| home.join(".config"))),
+        )
+    }
+}
+
+impl From<&str> for EnvText {
+    fn from(key: &str) -> Self {
+        Self(
+            UnixEnvValue::from(key)
+                .0
+                .and_then(|value| value.into_string().ok()),
         )
     }
 }

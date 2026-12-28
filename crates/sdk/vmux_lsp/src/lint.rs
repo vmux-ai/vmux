@@ -257,16 +257,17 @@ mod tests {
     #[cfg(unix)]
     fn managed_linter_runs_via_store_resolution_and_path_env() {
         let tmp = vmux_test::TestTempDir::new("vmux-ed-src-host-lsp-lint").unwrap();
-        let store = crate::store::PackageStore::at(tmp.path());
-        std::fs::create_dir_all(store.bin_dir()).unwrap();
-        let helper = store.bin_dir().join("vmux-fake-ruff-helper");
+        let store = crate::store::PackageStore::from(tmp.path());
+        let bin_dir = crate::store::PackageLayout::from(&store).bin_dir;
+        std::fs::create_dir_all(&bin_dir).unwrap();
+        let helper = bin_dir.join("vmux-fake-ruff-helper");
         std::fs::write(
             &helper,
             "#!/bin/sh\nprintf '[{\"code\":\"F401\",\"message\":\"unused\",\"location\":{\"row\":1,\"column\":2},\"end_location\":{\"row\":1,\"column\":5}}]'\n",
         )
         .unwrap();
         std::fs::set_permissions(&helper, std::fs::Permissions::from_mode(0o755)).unwrap();
-        let binary = store.bin_dir().join("vmux-fake-ruff");
+        let binary = bin_dir.join("vmux-fake-ruff");
         std::fs::write(&binary, "#!/bin/sh\nexec vmux-fake-ruff-helper \"$@\"\n").unwrap();
         std::fs::set_permissions(&binary, std::fs::Permissions::from_mode(0o755)).unwrap();
 
@@ -279,11 +280,16 @@ mod tests {
             "format": "Ruff",
         }))
         .unwrap();
-        let crate::store::Resolution::Managed(program) = store.resolve_command(&spec.command)
+        let crate::store::Resolution::Managed(program) =
+            crate::store::Resolution::from((&store, spec.command.as_str()))
         else {
             panic!("expected managed linter binary");
         };
-        let diags = spec.run(&target, &program, &store.server_path_env());
+        let diags = spec.run(
+            &target,
+            &program,
+            &crate::store::ServerPathEnv::from(&store).0,
+        );
         assert_eq!(diags.len(), 1);
         assert_eq!(diags[0].line, 0);
         assert_eq!(diags[0].start_col, 1);

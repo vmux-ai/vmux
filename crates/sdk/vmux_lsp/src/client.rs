@@ -14,7 +14,7 @@ use crate::reader::Reader;
 use crate::registry::ServerSpec;
 use crate::semantic::SemanticLegend;
 use crate::server_request::ServerInputSender;
-use crate::store::PackageStore;
+use crate::store::{PackageStore, ServerPathEnv};
 use crate::uri::{LspFilePath, LspFileUri};
 use crate::{DiagnosticsSender, PendingReplies};
 
@@ -178,7 +178,7 @@ impl ServerCommand<'_> {
         wake: Option<std::task::Waker>,
         env: &LspEnvConfig,
     ) -> std::io::Result<ServerClient> {
-        let path = PackageStore::at(ProfilePaths::current().lsp()).server_path_env();
+        let path = ServerPathEnv::from(&PackageStore::from(ProfilePaths::current().lsp())).0;
         let mut command = LspServerCommand::from(LspServerCommandSpec {
             program: &self.0.command,
             args: &self.0.args,
