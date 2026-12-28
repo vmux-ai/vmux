@@ -4,6 +4,7 @@ use vmux_api::mcp::{McpServerEntry, McpServerStatus, McpServersUiState};
 use crate::components::connector_icon::ConnectorIcon;
 use crate::components::prompt_box::{PromptMenuRow, PromptPopup, PromptPopupPlacement};
 use crate::i18n::translate;
+use crate::navigation::PageNavigation;
 
 #[component]
 pub fn McpMenu(
@@ -12,6 +13,7 @@ pub fn McpMenu(
     selected: usize,
     #[props(default)] placement: PromptPopupPlacement,
     #[props(default)] disabled_servers: Vec<String>,
+    #[props(default)] connectors_url: Option<String>,
     #[props(default)] on_toggle_session: Option<EventHandler<String>>,
     on_select: EventHandler<usize>,
     on_hover: EventHandler<usize>,
@@ -112,14 +114,16 @@ pub fn McpMenu(
                     }
                 }
             }
-            button {
-                r#type: "button",
-                class: "block px-3.5 py-2 text-xs text-muted-foreground",
-                onclick: move |event| {
-                    crate::navigation::PageNavigation::click("vmux://tools/connectors", &event);
-                    on_dismiss.call(());
-                },
-                {translate("connectors-manage")}
+            if let Some(connectors_url) = connectors_url.filter(|url| !url.trim().is_empty()) {
+                button {
+                    r#type: "button",
+                    class: "block px-3.5 py-2 text-xs text-muted-foreground",
+                    onclick: move |event| {
+                        PageNavigation::click(connectors_url.clone(), &event);
+                        on_dismiss.call(());
+                    },
+                    {translate("connectors-manage")}
+                }
             }
         }
     }

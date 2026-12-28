@@ -41,8 +41,8 @@ pub use mcp_registry::{
 pub use mcp_sync::{McpDoctor, McpSync, McpSyncAgent, McpSyncError};
 use vmux_feature::manifest::FeaturePlugin;
 pub use vmux_tool::{
-    CONNECTORS_URL, ConnectionSet, ConnectorAccess, ConnectorConnectionCompleted, EXTENSIONS_URL,
-    McpRegistryInstalled, McpResolveOutcome, PendingMcpResolve,
+    CONNECTORS_ROUTE, ConnectionSet, ConnectorAccess, ConnectorConnectionCompleted,
+    EXTENSIONS_ROUTE, McpRegistryInstalled, McpResolveOutcome, PendingMcpResolve,
 };
 
 #[vmux_feature::manifest("vmux.ron")]

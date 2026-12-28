@@ -227,6 +227,7 @@ fn HistoryEntryRow(entry: HistoryEntry, selected: bool) -> Element {
             url: entry.url.clone(),
             class: Some("size-4 shrink-0 rounded-sm object-contain".to_string()),
             globe_class: Some("size-4 shrink-0 text-muted-foreground/75".to_string()),
+            app_scheme: Some("vmux".to_string()),
         }
     };
     let trailing = rsx! {

@@ -1,11 +1,12 @@
 use dioxus::prelude::*;
 use link::{ConnectorAuthorization, ConnectorLink};
 use setup::{SETUP_GUIDE_COLOR, SetupComposer, SetupConnect, SetupProgress, SetupTurn};
+use vmux_api::VmuxRoute;
 use vmux_api::mcp::{
     ConnectorSetupRoute, McpServerCancelRequest, McpServerEntry, McpServerRequest, McpServerStatus,
     McpServersUiState,
 };
-use vmux_tool::CONNECTORS_URL;
+use vmux_tool::CONNECTORS_ROUTE;
 use vmux_ui::components::button::{Button, ButtonSize, ButtonVariant};
 use vmux_ui::components::composer::ComposerFrame;
 use vmux_ui::components::connector_icon::ConnectorIcon;
@@ -174,7 +175,7 @@ pub(crate) fn Setup(id: String, state: McpServersUiState) -> Element {
                             if connected || server.is_none() {
                                 div { class: "px-3 py-3",
                                     Button { size: ButtonSize::Sm, variant: ButtonVariant::Ghost,
-                                        onclick: move |_| PageNavigation::replace(CONNECTORS_URL),
+                                        onclick: move |_| PageNavigation::replace(format!("{}{}", VmuxRoute::TOOLS_ROOT, CONNECTORS_ROUTE)),
                                         {translate("connectors-manage")}
                                     }
                                 }

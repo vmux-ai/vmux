@@ -42,6 +42,7 @@ pub(super) fn ChatDock(chat: Chat) -> Element {
                             entries: chat.filtered_mcp_servers(),
                             selected: chat.list_selection(),
                             disabled_servers: chat.mcp_scope.read().disabled_servers.clone(),
+                            connectors_url: Some("vmux://tools/connectors".to_string()),
                             on_toggle_session: move |id| chat.toggle_session_mcp_server(id),
                             on_select: move |index| chat.choose_list(index),
                             on_hover: move |index| chat.point_at_list(index),

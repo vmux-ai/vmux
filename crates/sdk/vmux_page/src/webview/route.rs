@@ -116,8 +116,8 @@ impl Route {
         }
         matches!(self, Self::Asset)
             && (Self::belongs_to(request, page.url)
-                || VmuxAssetRoute(request).is_favicon()
-                || VmuxAssetRoute(request).is_map_tile())
+                || VmuxAssetRoute(request, page).is_favicon()
+                || VmuxAssetRoute(request, page).is_map_tile())
     }
 
     fn belongs_to(request: &str, document: &str) -> bool {
@@ -152,11 +152,18 @@ impl Route {
     }
 }
 
-struct VmuxAssetRoute<'a>(&'a str);
+struct VmuxAssetRoute<'a>(&'a str, &'a Page);
 
 impl VmuxAssetRoute<'_> {
     fn is_favicon(&self) -> bool {
-        if !self.0.starts_with("vmux://") {
+        let Some((scheme, _)) = self.0.split_once("://") else {
+            return false;
+        };
+        if scheme.is_empty()
+            || !PageRoutes::custom_schemes(self.1)
+                .iter()
+                .any(|allowed| scheme.eq_ignore_ascii_case(allowed))
+        {
             return false;
         }
         let path = Route::path_of(self.0);
@@ -191,7 +198,15 @@ impl VmuxAssetRoute<'_> {
     }
 
     fn is_map_tile(&self) -> bool {
-        if !self.0.starts_with("vmux://") || !Route::host_of(self.0).eq_ignore_ascii_case("map") {
+        let Some((scheme, _)) = self.0.split_once("://") else {
+            return false;
+        };
+        if scheme.is_empty()
+            || !PageRoutes::custom_schemes(self.1)
+                .iter()
+                .any(|allowed| scheme.eq_ignore_ascii_case(allowed))
+            || !Route::host_of(self.0).eq_ignore_ascii_case("map")
+        {
             return false;
         }
         let mut parts = Route::path_of(self.0).split('/');
@@ -389,6 +404,17 @@ mod tests {
         assert!(!Route::Asset.is_served_by("vmux://map/tiles/light/2/4/0.png", &page));
         assert!(!Route::Asset.is_served_by("vmux://map/tiles/light/2/0/0.svg", &page));
         assert!(!Route::Asset.is_served_by("vmux://map/other/file.png", &page));
+    }
+
+    #[test]
+    fn custom_app_scheme_serves_its_own_favicons_and_map_tiles_and_rejects_unregistered_schemes() {
+        let page = Page::pane("myapp://layout/", || unreachable!());
+
+        assert!(Route::Asset.is_served_by("myapp://favicon/host/github.com.png", &page));
+        assert!(Route::Asset.is_served_by("myapp://map/tiles/light/0/0/0.png", &page));
+        assert!(!Route::Asset.is_served_by("https://favicon/host/github.com.png", &page));
+        assert!(!Route::Asset.is_served_by("evil://favicon/host/github.com.png", &page));
+        assert!(!Route::Asset.is_served_by("evil://map/tiles/light/0/0/0.png", &page));
     }
 
     #[test]

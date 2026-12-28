@@ -1,6 +1,8 @@
+use std::cell::RefCell;
 use std::mem;
 use std::os::raw::c_int;
 use std::ptr;
+use std::rc::Rc as StdRc;
 
 use bevy_ecs::prelude::Entity;
 use bevy_log::warn;
@@ -15,6 +17,7 @@ use vmux_channel::ChannelSender;
 
 use crate::browser_process::life_span_handler::{WebviewPopupEvent, WebviewPopupSenderInner};
 use crate::browser_process::renderer_handler::TextureWake;
+use crate::embedded_page::CefEmbeddedPageEnvConfig;
 use crate::v8::cef_string_into_string;
 
 #[derive(Clone, Debug)]
@@ -164,6 +167,7 @@ pub struct RequestHandlerBuilder {
     tx: WebviewPopupSenderInner,
     renderer_terminated_tx: WebviewRendererTerminatedSenderInner,
     network_tx: CefNetworkSenderInner,
+    embedded_config: StdRc<RefCell<CefEmbeddedPageEnvConfig>>,
     wake: Option<TextureWake>,
 }
 
@@ -173,6 +177,7 @@ impl RequestHandlerBuilder {
         tx: WebviewPopupSenderInner,
         renderer_terminated_tx: WebviewRendererTerminatedSenderInner,
         network_tx: CefNetworkSenderInner,
+        embedded_config: StdRc<RefCell<CefEmbeddedPageEnvConfig>>,
         wake: Option<TextureWake>,
     ) -> RequestHandler {
         RequestHandler::new(Self {
@@ -181,6 +186,7 @@ impl RequestHandlerBuilder {
             tx,
             renderer_terminated_tx,
             network_tx,
+            embedded_config,
             wake,
         })
     }
@@ -208,6 +214,7 @@ impl Clone for RequestHandlerBuilder {
             tx: self.tx.clone(),
             renderer_terminated_tx: self.renderer_terminated_tx.clone(),
             network_tx: self.network_tx.clone(),
+            embedded_config: self.embedded_config.clone(),
             wake: self.wake.clone(),
         }
     }
@@ -249,7 +256,16 @@ impl ImplRequestHandler for RequestHandlerBuilder {
         };
         let target = cef_string_into_string(request.url());
         let target_lower = target.trim().to_ascii_lowercase();
-        let target_is_privileged = target_lower.starts_with("vmux://")
+        let embedded_config = self.embedded_config.borrow();
+        let embedded_prefix = embedded_config.scheme_prefix().to_ascii_lowercase();
+        let target_has_embedded =
+            !embedded_config.scheme.is_empty() && target_lower.starts_with(&embedded_prefix);
+        let target_has_route = embedded_config.scheme_routes.iter().any(|route| {
+            !route.scheme.is_empty()
+                && target_lower.starts_with(&format!("{}://", route.scheme.to_ascii_lowercase()))
+        });
+        let target_is_privileged = target_has_embedded
+            || target_has_route
             || target_lower.starts_with("file://")
             || target_lower.starts_with("git://")
             || target_lower.starts_with("chrome-extension://");
@@ -262,14 +278,19 @@ impl ImplRequestHandler for RequestHandlerBuilder {
         let is_subframe = frame.is_main() == 0;
         let source = cef_string_into_string(frame.url());
         let source_lower = source.trim().to_ascii_lowercase();
-        let source_is_trusted = source_lower.starts_with("vmux://")
+        let source_has_embedded =
+            !embedded_config.scheme.is_empty() && source_lower.starts_with(&embedded_prefix);
+        let source_has_route = embedded_config.scheme_routes.iter().any(|route| {
+            !route.scheme.is_empty()
+                && source_lower.starts_with(&format!("{}://", route.scheme.to_ascii_lowercase()))
+        });
+        let source_is_trusted = source_has_embedded
+            || source_has_route
             || source_lower.starts_with("chrome-extension://")
             || source_lower.starts_with("file://")
             || source_lower.starts_with("git://");
-        if is_subframe
-            && !source_lower.starts_with("vmux://")
-            && !source_lower.starts_with("chrome-extension://")
-        {
+        drop(embedded_config);
+        if is_subframe && !source_has_embedded && !source_lower.starts_with("chrome-extension://") {
             warn!(
                 webview = ?self.webview,
                 source = %source,

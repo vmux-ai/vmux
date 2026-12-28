@@ -3180,7 +3180,7 @@ crates/sdk/vmux_ui/src/directory.rs|PendingOpen|1
 crates/sdk/vmux_ui/src/dom.rs|DomCaret|7
 crates/sdk/vmux_ui/src/dom.rs|DomSelection|4
 crates/sdk/vmux_ui/src/favicon.rs|FaviconSource|9
-crates/sdk/vmux_ui/src/favicon.rs|FaviconUrl|5
+crates/sdk/vmux_ui/src/favicon.rs|FaviconUrl|4
 crates/sdk/vmux_ui/src/favicon.rs|ParsedAuthority|1
 crates/sdk/vmux_ui/src/ffi/unix.rs|StdinPollOutcome|1
 crates/sdk/vmux_ui/src/ffi/unix.rs|StdinReader|2

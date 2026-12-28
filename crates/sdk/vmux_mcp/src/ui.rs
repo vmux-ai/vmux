@@ -9,7 +9,7 @@ use vmux_api::extension::{ExtBrowseStoreRequest, ExtFilterRequest, ExtensionsUiS
 use vmux_api::mcp::{ConnectorSetupRoute, McpServersRequest, McpServersUiState};
 use vmux_api::{BuiltinIcon, VmuxRoute};
 use vmux_ecs::PageMetadata;
-use vmux_tool::EXTENSIONS_URL;
+use vmux_tool::EXTENSIONS_ROUTE;
 use vmux_tool::state::{
     ToolApplyRequest, ToolItem, ToolOperationKey, ToolOperationKind, ToolProviderMetadata,
     ToolsFilterRequest, ToolsUiState, ToolsViewModeRequest,
@@ -241,7 +241,7 @@ impl From<Vec<ToolProviderMetadata>> for ToolRouteOptions {
         options.push(ToolRouteOption {
             id: "extensions".to_string(),
             label: translate("extensions-title"),
-            url: EXTENSIONS_URL.to_string(),
+            url: format!("{}{}", VmuxRoute::TOOLS_ROOT, EXTENSIONS_ROUTE),
             icon: BuiltinIcon::from(RouteIcon("extensions")),
         });
         options.sort_by(|left, right| {

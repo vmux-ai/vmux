@@ -164,6 +164,7 @@ pub(super) fn WorkflowPopup() -> Element {
                             url: active_url.clone(),
                             class: Some("size-3 shrink-0 rounded-xs object-contain".to_string()),
                             globe_class: Some("size-3 shrink-0 text-muted-foreground".to_string()),
+                            app_scheme: Some("vmux".to_string()),
                         }
                         span { class: "truncate", "{context_label}" }
                     }

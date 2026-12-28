@@ -5,8 +5,6 @@ mod brands;
 mod paths;
 mod views;
 
-pub const GIT_ICON_URL: &str = "vmux://git/assets/favicons/git.svg";
-
 #[vmux_api::contract(Copy, Eq)]
 #[vmux_api::variant_names]
 pub enum GitSymbol {
