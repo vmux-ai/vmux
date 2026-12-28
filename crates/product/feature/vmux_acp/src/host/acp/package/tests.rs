@@ -6,17 +6,20 @@ use bevy_app::prelude::{App, Plugin};
 use bevy_ecs::prelude::{
     Add, Commands, Component, Entity, Name, On, Query, Res, ResMut, Resource, With,
 };
-use vmux_artifact::activation::{Activation, RestoreFailed};
-use vmux_artifact::activation_io::{
-    Activate, ActivateOutcome, ActivationIoPlugin, BackupOutcome, Restore,
-};
-use vmux_artifact::http::{ArtifactHttpPlugin, Get, GetOutcome};
 use vmux_ecs::{OperationBundle, OperationRetained};
 use vmux_job::{BlockingSubmit, BlockingTaskPlugin, Lane};
+use vmux_os::installer::activation::{Activation, RestoreFailed};
+use vmux_os::installer::activation_io::{
+    Activate, ActivateOutcome, ActivationIoPlugin, BackupOutcome, Restore,
+};
+use vmux_os::installer::http::{ArtifactHttpPlugin, Get, GetOutcome};
+use vmux_os::installer::store::{
+    BinLinkRequest, BinLinked, PackageDir, PackageLayout, ReceiptWritten, StoredReceipt,
+};
 use vmux_test::{TestDriver, TestJobWake, TestTempDir};
 
 use super::super::registry::{BinaryTarget, Distribution, PackageDist};
-use super::jobs::{Staging, StagingTransfer};
+use super::jobs::Staging;
 use super::*;
 
 mod activation;
@@ -108,14 +111,14 @@ impl Fixture {
         app.add_plugins((
             vmux_job::JobsPlugin,
             vmux_tool::io::ObservationIoPlugin,
-            vmux_artifact::activation::PackageActivationPlugin,
+            vmux_os::installer::activation::PackageActivationPlugin,
             PackagePreparationPlugin,
         ));
         let agent = RegistryAgent {
             id: "agent".into(), name: "Agent".into(), version: Some("1".into()), description: None, icon: None,
             distribution: Distribution {
                 binary: Some([(Distribution::host_target().unwrap().into(), BinaryTarget {
-                    archive: url, cmd: "agent".into(), sha256: Some(Sha256Digest::parse("ed16a0c68a7df1e55597fcb7c884140ce292def6116cbaab1fc05045433494b9").unwrap()), args: vec!["--acp".into()], env: Default::default(),
+                    archive: url, cmd: "agent".into(), sha256: Some(Sha256Digest::try_from("ed16a0c68a7df1e55597fcb7c884140ce292def6116cbaab1fc05045433494b9").unwrap()), args: vec!["--acp".into()], env: Default::default(),
                 })].into_iter().collect()),
                 npx: None, uvx: None,
             },
@@ -129,7 +132,7 @@ impl Fixture {
                 PendingInstall {
                     agent,
                     version: None,
-                    store: PackageStore::at(directory.path()),
+                    store: PackageStore::from(directory.path()),
                 },
             ))
             .id();

@@ -1,8 +1,10 @@
+use std::path::Path;
+
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_artifact::store::Receipt;
 use vmux_ecs::{OperationBundle, OperationRetained, OperationState, OperationTarget};
 use vmux_job::BlockingTaskFailed;
+use vmux_os::installer::store::{PackageDir, PackageLayout, Receipt};
 use vmux_tool::io::{InspectLink, InspectLinkOutcome, ReadFile};
 
 use super::jobs::{Remove as RemovePackage, RemoveOutcome, Unlink, UnlinkOutcome};
@@ -46,9 +48,8 @@ fn remove(
                 .unwrap()
                 .running(),
             ReadFile {
-                path: request
-                    .store
-                    .package_dir(&request.name)
+                path: PackageDir::from((&request.store, &request.name))
+                    .0
                     .join("vmux-receipt.json"),
                 limit: 1024 * 1024,
             },
@@ -98,11 +99,12 @@ fn links(
         commands.entity(entity).insert(LinksPlanned);
         if let Some(receipt) = receipt {
             for (name, binary) in &receipt.bin {
-                let path = request.store.bin_dir().join(name.as_str());
-                let expected = request
-                    .store
-                    .package_dir(&request.name)
-                    .join(binary.as_path());
+                let path = PackageLayout::from(&request.store)
+                    .bin_dir
+                    .join(name.as_ref());
+                let expected = PackageDir::from((&request.store, &request.name))
+                    .0
+                    .join(AsRef::<Path>::as_ref(binary));
                 commands.spawn((
                     OperationBundle::try_new("acp.package.bin.inspect")
                         .unwrap()

@@ -30,7 +30,7 @@ host = [
     "dep:tokio",
     "dep:url",
     "dep:uuid",
-    "dep:vmux_artifact",
+    "dep:vmux_os",
     "dep:vmux_http",
     "dep:vmux_job",
     "dep:vmux_path",
@@ -66,7 +66,7 @@ url = { workspace = true, optional = true }
 uuid = { workspace = true, optional = true }
 zeroize = { workspace = true }
 vmux_api = { version = "=0.0.35", path = "../vmux_api" }
-vmux_artifact = { version = "=0.0.35", path = "../vmux_artifact", features = ["jobs"], optional = true }
+vmux_os = { version = "=0.0.35", path = "../vmux_os", default-features = false, features = ["installer-jobs"], optional = true }
 vmux_ecs = { version = "=0.0.35", path = "../vmux_ecs", default-features = false, features = ["contracts"] }
 vmux_http = { version = "=0.0.35", path = "../vmux_http", default-features = false, features = ["client-async"], optional = true }
 vmux_job = { version = "=0.0.35", path = "../vmux_job", optional = true }

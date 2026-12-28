@@ -11,20 +11,12 @@ pub use groups::{DefaultPlugins, WindowPlugins};
 #[cfg(feature = "ecs")]
 pub use prelude::{EcsComponent, EcsData, EcsKey, EcsResource, EcsValue};
 
-#[cfg(feature = "acl")]
-pub use vmux_acl as acl;
 #[cfg(feature = "contracts")]
 pub use vmux_api as api;
-#[cfg(feature = "artifact")]
-pub use vmux_artifact as artifact;
-#[cfg(feature = "autostart")]
-pub use vmux_autostart as autostart;
 #[cfg(any(feature = "capture-screenshots", feature = "capture-recording"))]
 pub use vmux_capture as capture;
 #[cfg(feature = "ecs")]
 pub use vmux_channel as channel;
-#[cfg(feature = "crash")]
-pub use vmux_crash as crash;
 #[cfg(feature = "db")]
 pub use vmux_db as db;
 #[cfg(feature = "deeplink")]
@@ -67,8 +59,34 @@ pub use vmux_job as job;
 pub use vmux_lsp as lsp;
 #[cfg(feature = "markdown")]
 pub use vmux_markdown as markdown;
+#[cfg(any(
+    feature = "os",
+    feature = "acl",
+    feature = "artifact",
+    feature = "autostart",
+    feature = "crash",
+    feature = "notify",
+    feature = "power",
+    feature = "shell",
+    feature = "update"
+))]
+pub use vmux_os as os;
+#[cfg(feature = "acl")]
+pub use vmux_os::acl;
+#[cfg(feature = "autostart")]
+pub use vmux_os::autostart;
+#[cfg(feature = "crash")]
+pub use vmux_os::crash;
+#[cfg(feature = "artifact")]
+pub use vmux_os::installer as artifact;
 #[cfg(feature = "notify")]
-pub use vmux_notify as notify;
+pub use vmux_os::notify;
+#[cfg(feature = "power")]
+pub use vmux_os::power;
+#[cfg(feature = "shell")]
+pub use vmux_os::shell;
+#[cfg(feature = "update")]
+pub use vmux_os::update;
 #[cfg(feature = "page")]
 pub use vmux_page as page;
 #[cfg(feature = "bridge")]
@@ -77,8 +95,6 @@ pub use vmux_page::bridge;
 pub use vmux_page::webview;
 #[cfg(feature = "path")]
 pub use vmux_path as path;
-#[cfg(feature = "power")]
-pub use vmux_power as power;
 #[cfg(feature = "host")]
 pub use vmux_profile as host;
 #[cfg(feature = "host")]
@@ -91,8 +107,6 @@ pub use vmux_query as query;
 pub use vmux_runner as runner;
 #[cfg(feature = "secret")]
 pub use vmux_secret as secret;
-#[cfg(feature = "shell")]
-pub use vmux_shell as shell;
 #[cfg(feature = "store")]
 pub use vmux_store as store;
 #[cfg(feature = "syntax")]
@@ -115,8 +129,6 @@ pub use vmux_ui as ui;
 pub use vmux_ui::nav;
 #[cfg(feature = "tui")]
 pub use vmux_ui::tui;
-#[cfg(feature = "update")]
-pub use vmux_update as update;
 #[cfg(feature = "window")]
 pub use vmux_window as window;
 #[cfg(feature = "workflow")]

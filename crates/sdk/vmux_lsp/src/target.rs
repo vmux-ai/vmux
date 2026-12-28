@@ -47,8 +47,8 @@ mod tests {
         fn sample(target: &str) -> Self {
             Self {
                 target: target.into(),
-                file: PackagePath::parse(&format!("file-{target}.gz")).unwrap(),
-                bin: Some(PackagePath::parse("bin").unwrap()),
+                file: PackagePath::try_from(format!("file-{target}.gz").as_str()).unwrap(),
+                bin: Some(PackagePath::try_from("bin").unwrap()),
                 sha256: None,
             }
         }

@@ -1,0 +1,110 @@
+[package]
+name = "vmux_os"
+description = "Cross-platform OS runtime primitives (power, notifications, autostart, shell, crash reporting, signed updates, capability ACLs, and verified package installer) for Bevy ECS"
+version.workspace = true
+edition.workspace = true
+license = "MIT OR Apache-2.0"
+homepage.workspace = true
+repository.workspace = true
+readme = "README.md"
+keywords = ["bevy", "ecs", "os", "desktop", "vmux"]
+categories = ["os", "filesystem"]
+
+[features]
+default = []
+power = ["dep:serde"]
+notify = ["dep:serde", "dep:vmux_ecs", "dep:vmux_job"]
+autostart = ["dep:serde", "dep:thiserror", "dep:vmux_path"]
+shell = [
+    "dep:objc2-foundation",
+    "dep:serde",
+    "dep:thiserror",
+    "dep:url",
+    "dep:vmux_ecs",
+    "dep:vmux_job",
+]
+crash = [
+    "dep:ron",
+    "dep:serde",
+    "dep:serde_json",
+    "dep:vmux_ecs",
+    "dep:vmux_job",
+    "dep:vmux_path",
+]
+update = [
+    "dep:base64",
+    "dep:ring",
+    "dep:semver",
+    "dep:serde",
+    "dep:serde_json",
+    "dep:sha2",
+    "dep:vmux_ecs",
+]
+acl = ["dep:serde", "dep:vmux_ecs"]
+installer = [
+    "dep:flate2",
+    "dep:libc",
+    "dep:serde",
+    "dep:serde_json",
+    "dep:sha2",
+    "dep:tar",
+    "dep:tempfile",
+    "dep:url",
+    "dep:vmux_http",
+    "dep:vmux_path",
+    "dep:zeroize",
+    "dep:zip",
+]
+installer-jobs = [
+    "installer",
+    "dep:crossbeam-channel",
+    "dep:vmux_ecs",
+    "dep:vmux_job",
+]
+test-loopback = []
+
+[dependencies]
+base64 = { workspace = true, optional = true }
+bevy_app = { workspace = true }
+bevy_ecs = { workspace = true }
+crossbeam-channel = { workspace = true, optional = true }
+flate2 = { workspace = true, optional = true }
+ring = { workspace = true, optional = true }
+ron = { workspace = true, optional = true }
+semver = { workspace = true, optional = true }
+serde = { workspace = true, optional = true }
+serde_json = { workspace = true, optional = true }
+sha2 = { workspace = true, optional = true }
+tar = { workspace = true, optional = true }
+tempfile = { workspace = true, optional = true }
+thiserror = { workspace = true, optional = true }
+url = { workspace = true, optional = true }
+vmux_ecs = { version = "=0.0.35", path = "../vmux_ecs", optional = true }
+vmux_http = { version = "=0.0.35", path = "../vmux_http", default-features = false, features = ["client"], optional = true }
+vmux_job = { version = "=0.0.35", path = "../vmux_job", optional = true }
+vmux_path = { version = "=0.0.35", path = "../vmux_path", optional = true }
+zeroize = { workspace = true, optional = true }
+zip = { workspace = true, optional = true }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2-foundation = { workspace = true, features = [
+    "std",
+    "NSError",
+    "NSFileManager",
+    "NSString",
+    "NSURL",
+], optional = true }
+
+[target.'cfg(unix)'.dependencies]
+libc = { workspace = true, optional = true }
+
+[dev-dependencies]
+rcgen = { workspace = true }
+ron = { workspace = true }
+rustls = { workspace = true }
+serde_json = { workspace = true }
+tempfile = { workspace = true }
+vmux_test = { version = "=0.0.35", path = "../vmux_test" }
+
+[lints]
+workspace = true

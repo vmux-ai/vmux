@@ -4,16 +4,14 @@ use std::io::Read;
 use std::sync::Arc;
 use std::time::Duration;
 
-use base64::Engine;
-use base64::engine::general_purpose::STANDARD;
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
-use minisign_verify::{PublicKey, Signature};
 use semver::Version;
 use serde::Deserialize;
 use vmux_ecs::{IoTask, JobWake, TaskError};
 use vmux_http::client::{HttpClient, HttpClientConfig, HttpClientRequest, RedirectPolicy};
 
+use super::minisign::VerifiedSignature;
 use super::schedule::UpdateSchedule;
 use super::storage::UpdateBundleInstaller;
 use super::{
@@ -293,32 +291,6 @@ fn finish_download(
             signature: download.signature.clone(),
             pubkey: download.pubkey.clone(),
         });
-    }
-}
-
-struct VerifiedSignature;
-
-impl TryFrom<(&[u8], &str, &str)> for VerifiedSignature {
-    type Error = String;
-
-    fn try_from((archive, signature_b64, pubkey_b64): (&[u8], &str, &str)) -> Result<Self, String> {
-        let sig_bytes = STANDARD
-            .decode(signature_b64.trim())
-            .map_err(|error| format!("bad update signature base64: {error}"))?;
-        let sig_text = String::from_utf8(sig_bytes)
-            .map_err(|error| format!("bad update signature utf8: {error}"))?;
-        let signature = Signature::decode(&sig_text)
-            .map_err(|error| format!("bad update signature: {error}"))?;
-        let key_bytes = STANDARD
-            .decode(pubkey_b64.trim())
-            .map_err(|error| format!("bad update pubkey base64: {error}"))?;
-        let key_text = String::from_utf8(key_bytes)
-            .map_err(|error| format!("bad update pubkey utf8: {error}"))?;
-        let key =
-            PublicKey::decode(&key_text).map_err(|error| format!("bad update pubkey: {error}"))?;
-        key.verify(archive, &signature, false)
-            .map_err(|error| format!("update signature verification failed: {error}"))?;
-        Ok(Self)
     }
 }
 

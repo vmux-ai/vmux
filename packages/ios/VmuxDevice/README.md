@@ -26,6 +26,15 @@ final class VmuxHostViewController: UIViewController {
     private var backend: AppleVmuxDeviceBackend!
     private var bridge: VmuxDeviceBridge!
     private var webViewBridge: VmuxWebViewBridge!
+    private var deviceObserver: AppleDeviceEventObserver!
+
+    override var preferredStatusBarStyle: UIStatusBarStyle {
+        backend?.preferredStatusBarStyle ?? .default
+    }
+
+    override var supportedInterfaceOrientations: UIInterfaceOrientationMask {
+        backend?.supportedInterfaceOrientations ?? .all
+    }
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -34,6 +43,9 @@ final class VmuxHostViewController: UIViewController {
         bridge = VmuxDeviceBridge(backend: backend)
         webViewBridge = VmuxWebViewBridge(bridge: bridge)
         webViewBridge.attach(to: webView)
+
+        deviceObserver = AppleDeviceEventObserver(bridge: bridge)
+        deviceObserver.start()
 
         _ = try? bridge.biometricAvailabilityUpdated(
             AppleBiometricInspector.currentAvailability()
@@ -53,8 +65,8 @@ final class VmuxHostViewController: UIViewController {
 
 ## Protocol (`version = 1`)
 
-- Host → Native (`BridgeHostEnvelope`): `trigger_haptic`, `request_biometric_auth`, `share_content`, `scan_barcode`, `register_push`.
-- Native → Host (`BridgeNativeEnvelope`): `safe_area_insets_updated`, `biometric_availability_updated`, `biometric_auth_completed`, `share_content_completed`, `barcode_scan_completed`, `push_token_received`, `push_message_received`.
+- Host → Native (`BridgeHostEnvelope`): `trigger_haptic`, `request_biometric_auth`, `share_content`, `scan_barcode`, `register_push`, `request_permission`, `open_app_settings`, `update_system_bars`, `lock_orientation`, `set_keep_awake`.
+- Native → Host (`BridgeNativeEnvelope`): `safe_area_insets_updated`, `biometric_availability_updated`, `biometric_auth_completed`, `share_content_completed`, `barcode_scan_completed`, `push_token_received`, `push_message_received`, `permission_status_changed`, `keyboard_metrics_changed`, `app_lifecycle_changed`, `network_reachability_changed`.
 
 ## Testing
 

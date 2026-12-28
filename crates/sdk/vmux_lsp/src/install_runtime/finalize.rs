@@ -2,10 +2,11 @@ use super::{Creating, ExecutableFor, Files};
 use crate::install_io::{
     Link, LinkOutcome, MakeExecutableOutcome, WriteReceipt, WriteReceiptOutcome,
 };
-use vmux_artifact::temporary::{
-    CloseTemporary, CloseTemporaryOutcome, TemporaryDirectory, TemporaryTransfer,
-};
 use vmux_ecs::{OperationBundle, OperationTarget};
+use vmux_os::installer::temporary::{
+    CloseTemporary, CloseTemporaryOutcome, TemporaryDirectory, TemporaryExclusive,
+    TemporaryTransfer,
+};
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
@@ -371,12 +372,7 @@ fn drain(
             commands
                 .entity(entity)
                 .remove::<(Creating, TemporaryTransfer)>();
-            if let Some(staging) = transfer
-                .0
-                .lock()
-                .unwrap_or_else(|error| error.into_inner())
-                .take()
-            {
+            if let Ok(staging) = transfer.receiver.try_recv() {
                 commands.entity(entity).insert(staging);
                 continue;
             }
@@ -398,7 +394,7 @@ fn drain(
             .map(|outcome| outcome.0.clone())
             .unwrap_or_else(|| Err("LSP install canceled".into()));
         if let Some(staging) = staging {
-            if !vmux_artifact::temporary::TemporaryDirectoryHandle(staging).exclusive() {
+            if !TemporaryExclusive::from(staging).0 {
                 continue;
             }
             commands.spawn((

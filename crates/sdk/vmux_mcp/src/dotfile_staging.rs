@@ -6,7 +6,7 @@ use bevy_ecs::prelude::*;
 use vmux_ecs::{OperationBundle, OperationRetained, OperationState, OperationTarget};
 
 use crate::dotfiles::ImportDotfiles;
-use vmux_artifact::temporary::{TemporaryDirectory, TemporaryIoPlugin};
+use vmux_os::installer::temporary::{TemporaryDirectory, TemporaryIoPlugin};
 use vmux_tool::io::PathReceipt;
 use vmux_tool::storage::{ReadOutcome, ReadSpec, StoreLease};
 use vmux_tool::{

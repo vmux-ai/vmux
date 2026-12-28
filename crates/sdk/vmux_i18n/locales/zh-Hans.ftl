@@ -1943,3 +1943,6 @@ command-sessions-category-archived = 会话 > 已归档会话
 command-sessions-archive-selected = 会话 > 归档所选会话
 command-sessions-clear-selection = 会话 > 清除选择
 command-sessions-filter = 会话 > 筛选会话
+ui-error-boundary-title = 出现了一些问题
+ui-error-boundary-description = 发生意外错误，无法渲染此视图。
+ui-error-boundary-retry = 重试

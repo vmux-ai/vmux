@@ -4,11 +4,11 @@ use std::path::PathBuf;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use serde_json::Value;
-use vmux_artifact::http::{Authorization, Get, GetOutcome};
 use vmux_ecs::{
     OperationBundle, OperationRetained, OperationState, OperationTarget, ToolOperationSet,
 };
 use vmux_job::{BlockingTaskFailed, BlockingTaskRunning};
+use vmux_os::installer::http::{Authorization, EnvAuthorizationRequest, Get, GetOutcome};
 use vmux_profile::{ActiveProfile, ProfileDirectories, ProfilePaths};
 use vmux_tool::io::{ReadFile, ReadFileOutcome, WriteFile, WriteFileOutcome};
 
@@ -17,7 +17,7 @@ use super::catalog_archive::{
     CatalogArchivePlugin, DecodeArchive, DecodeArchiveOutcome, RegistryBytes,
 };
 use super::package_path::Sha256Digest;
-use super::store::PackageStore;
+use super::store::{PackageLayout, PackageStore};
 
 pub(super) struct CatalogRuntimePlugin;
 
@@ -149,12 +149,12 @@ fn retire(
     mut commands: Commands,
 ) {
     let profile = profiles.single().ok();
-    let cache = PackageStore::at(
+    let cache = PackageLayout::from(&PackageStore::from(
         profile
             .map(|(_, paths)| paths.0.lsp())
             .unwrap_or_else(|| ProfilePaths::current().lsp()),
-    )
-    .catalog_path();
+    ))
+    .catalog_path;
     for (entity, mut catalog, source, mut state, decoding) in &mut catalogs {
         if source.cache == cache && source.profile == profile.map(|(entity, _)| entity) {
             continue;
@@ -201,21 +201,23 @@ fn start(
     mut commands: Commands,
 ) {
     let profile = profiles.single().ok();
-    let cache = PackageStore::at(
+    let cache = PackageLayout::from(&PackageStore::from(
         profile
             .map(|(_, paths)| paths.0.lsp())
             .unwrap_or_else(|| ProfilePaths::current().lsp()),
-    )
-    .catalog_path();
+    ))
+    .catalog_path;
     for (entity, mut catalog) in &mut catalogs {
         if !catalog.requested || catalog.loading {
             continue;
         }
         catalog.loading = true;
         catalog.requested = false;
-        let authorization =
-            Authorization::from_environment("GITHUB_TOKEN", "https://api.github.com")
-                .expect("GitHub API origin is valid");
+        let authorization = Option::<Authorization>::try_from(EnvAuthorizationRequest {
+            variable: "GITHUB_TOKEN",
+            origin: "https://api.github.com",
+        })
+        .expect("GitHub API origin is valid");
         commands.entity(entity).insert((
             OperationState::Running,
             Source::new(
@@ -340,7 +342,7 @@ fn release(
                 if download.scheme() != "https" {
                     break;
                 }
-                let Ok(sha256) = Sha256Digest::parse(digest) else {
+                let Ok(sha256) = Sha256Digest::try_from(digest) else {
                     break;
                 };
                 parsed = Some((url.to_string(), sha256));
@@ -494,7 +496,7 @@ fn publish(
                 }
             }
             for package in loaded {
-                let name = Name::new(package.name.as_str().to_string());
+                let name = Name::new(package.name.to_string());
                 if let Some(entity) = existing.remove(&package.name) {
                     commands.entity(entity).insert((name, package));
                 } else {
@@ -528,7 +530,7 @@ mod tests {
 
     impl Plugin for OfflineFixturePlugin {
         fn build(&self, app: &mut App) {
-            app.add_plugins(vmux_artifact::http::ArtifactHttpPlugin)
+            app.add_plugins(vmux_os::installer::http::ArtifactHttpPlugin)
                 .add_observer(refuse_network);
         }
     }
@@ -604,7 +606,7 @@ mod tests {
             .iter(world)
             .collect::<Vec<_>>();
         assert_eq!(packages.len(), 1);
-        assert_eq!(packages[0].0.name.as_str(), "server");
+        assert_eq!(packages[0].0.name.as_ref(), "server");
         assert_eq!(packages[0].0.source_id, "pkg:npm/server@1.2.3");
         assert_eq!(packages[0].1.parent(), catalog);
         assert_eq!(std::fs::read(&fixture.cache).unwrap(), fixture.bytes);

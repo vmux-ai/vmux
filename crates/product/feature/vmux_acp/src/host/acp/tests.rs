@@ -27,7 +27,7 @@ impl InstallFixture {
         app.add_plugins((
             vmux_job::JobsPlugin,
             vmux_tool::io::ObservationIoPlugin,
-            vmux_artifact::activation::PackageActivationPlugin,
+            vmux_os::installer::activation::PackageActivationPlugin,
             install::InstallPlugin,
         ))
         .add_message::<ServiceRequest>()
@@ -276,7 +276,7 @@ fn deliver_injects_resolved_profile_and_project_mcp_servers_into_spawn_request()
             bevy_app::TaskPoolPlugin::default(),
             vmux_job::JobsPlugin,
             vmux_tool::io::ObservationIoPlugin,
-            vmux_artifact::activation::PackageActivationPlugin,
+            vmux_os::installer::activation::PackageActivationPlugin,
             install::InstallPlugin,
         ))
         .add_systems(Update, resolve_fixture_mcp)

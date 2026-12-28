@@ -1,3 +1,5 @@
+#![cfg(feature = "server")]
+
 use std::time::Duration;
 
 use bevy_app::{App, Update};

@@ -4,34 +4,50 @@ use super::*;
 fn removing_a_package_preserves_foreign_or_replaced_bin_entries() {
     for replacement in ["owned", "relative", "foreign", "file"] {
         let directory = TestTempDir::new("vmux-acp-remove").unwrap();
-        let store = PackageStore::at(directory.path());
-        let foo = PackageName::parse("foo").unwrap();
-        let bar = PackageName::parse("bar").unwrap();
-        let link = PackageName::parse("shared").unwrap();
-        let binary = PackagePath::parse("server").unwrap();
-        std::fs::create_dir_all(store.package_dir(&foo)).unwrap();
-        std::fs::create_dir_all(store.package_dir(&bar)).unwrap();
-        std::fs::write(store.package_dir(&foo).join("server"), b"foo").unwrap();
-        std::fs::write(store.package_dir(&bar).join("server"), b"bar").unwrap();
-        store
-            .write_receipt(
-                &foo,
-                &Receipt {
-                    name: foo.clone(),
-                    version: Some("1".into()),
-                    source_id: "fixture:foo".into(),
-                    bin: [(link.clone(), binary.clone())].into_iter().collect(),
-                },
-            )
-            .unwrap();
-        store.link_bin(&foo, &binary, &link).unwrap();
-        let path = store.bin_dir().join(link.as_str());
+        let store = PackageStore::from(directory.path());
+        let foo = PackageName::try_from("foo").unwrap();
+        let bar = PackageName::try_from("bar").unwrap();
+        let link = PackageName::try_from("shared").unwrap();
+        let binary = PackagePath::try_from("server").unwrap();
+        let foo_dir = PackageDir::from((&store, &foo)).0;
+        let bar_dir = PackageDir::from((&store, &bar)).0;
+        std::fs::create_dir_all(&foo_dir).unwrap();
+        std::fs::create_dir_all(&bar_dir).unwrap();
+        std::fs::write(foo_dir.join("server"), b"foo").unwrap();
+        std::fs::write(bar_dir.join("server"), b"bar").unwrap();
+        ReceiptWritten::try_from((
+            &store,
+            &foo,
+            &Receipt {
+                name: foo.clone(),
+                version: Some("1".into()),
+                source_id: "fixture:foo".into(),
+                bin: [(link.clone(), binary.clone())].into_iter().collect(),
+            },
+        ))
+        .unwrap();
+        BinLinked::try_from(BinLinkRequest {
+            store: &store,
+            package: &foo,
+            file: &binary,
+            link_name: &link,
+        })
+        .unwrap();
+        let path = PackageLayout::from(&store).bin_dir.join(link.as_ref());
         match replacement {
             "relative" => {
                 std::fs::remove_file(&path).unwrap();
                 std::os::unix::fs::symlink("../packages/foo/server", &path).unwrap();
             }
-            "foreign" => store.link_bin(&bar, &binary, &link).unwrap(),
+            "foreign" => {
+                BinLinked::try_from(BinLinkRequest {
+                    store: &store,
+                    package: &bar,
+                    file: &binary,
+                    link_name: &link,
+                })
+                .unwrap();
+            }
             "file" => {
                 std::fs::remove_file(&path).unwrap();
                 std::fs::write(&path, b"replacement").unwrap();
@@ -43,7 +59,7 @@ fn removing_a_package_preserves_foreign_or_replaced_bin_entries() {
         app.add_plugins((
             vmux_job::JobsPlugin,
             vmux_tool::io::ObservationIoPlugin,
-            vmux_artifact::activation::PackageActivationPlugin,
+            vmux_os::installer::activation::PackageActivationPlugin,
             PackagePreparationPlugin,
         ));
         let operation = app
@@ -63,11 +79,8 @@ fn removing_a_package_preserves_foreign_or_replaced_bin_entries() {
             })
             .expect("package removal did not drain");
         assert!(app.world().get::<Removed>(operation).unwrap().0.is_ok());
-        assert!(!store.package_dir(&foo).exists());
-        assert_eq!(
-            std::fs::read(store.package_dir(&bar).join("server")).unwrap(),
-            b"bar"
-        );
+        assert!(!foo_dir.exists());
+        assert_eq!(std::fs::read(bar_dir.join("server")).unwrap(), b"bar");
         if matches!(replacement, "owned" | "relative") {
             assert!(
                 path.symlink_metadata().is_err(),
@@ -170,7 +183,7 @@ fn cached_binary_reuse_is_bound_to_the_current_archive_and_digest() {
             "url" => target.archive = format!("http://{address}/replacement"),
             "digest" | "refused" => {
                 target.sha256 = Some(
-                    Sha256Digest::parse(
+                    Sha256Digest::try_from(
                         "f8ddc3f48626137d094471efc6c1cd6f19fc9492450d4665eb3936941beffdd3",
                     )
                     .unwrap(),
@@ -268,24 +281,24 @@ fn an_existing_node_runtime_publishes_the_pin_only_after_configuration_succeeds(
             b"native-npx-fixture",
         )
         .unwrap();
-        let store = PackageStore::at(fixture.directory.path());
-        let name = PackageName::parse("agent").unwrap();
-        store
-            .write_receipt(
-                &name,
-                &Receipt {
-                    name: name.clone(),
-                    version: Some("1".into()),
-                    source_id: "acp:agent".into(),
-                    bin: Default::default(),
-                },
-            )
-            .unwrap();
+        let store = PackageStore::from(fixture.directory.path());
+        let name = PackageName::try_from("agent").unwrap();
+        ReceiptWritten::try_from((
+            &store,
+            &name,
+            &Receipt {
+                name: name.clone(),
+                version: Some("1".into()),
+                source_id: "acp:agent".into(),
+                bin: Default::default(),
+            },
+        ))
+        .unwrap();
         if refuse_config {
             std::fs::create_dir(fixture.directory.path().join("npmrc")).unwrap();
         }
         fixture.finish();
-        let current = store.read_receipt(&name).unwrap();
+        let current = StoredReceipt::from((&store, &name)).0.unwrap();
         let result = &fixture
             .app
             .world()
@@ -309,8 +322,8 @@ fn an_existing_node_runtime_publishes_the_pin_only_after_configuration_succeeds(
         }
         assert!(!fixture.directory.path().join("staging").exists());
         assert!(
-            store
-                .read_receipt(&PackageName::parse("other-agent").unwrap())
+            StoredReceipt::from((&store, &PackageName::try_from("other-agent").unwrap()))
+                .0
                 .is_none()
         );
     }
@@ -330,21 +343,22 @@ fn native_binary_preparation_verifies_and_activates_the_receipt_before_delivery(
         });
         let mut fixture = Fixture::binary(format!("http://{address}/agent"));
         if old_receipt {
-            let store = PackageStore::at(fixture.directory.path());
-            let name = PackageName::parse("agent").unwrap();
-            std::fs::create_dir_all(store.package_dir(&name)).unwrap();
-            std::fs::write(store.package_dir(&name).join("agent"), b"legacy binary").unwrap();
-            store
-                .write_receipt(
-                    &name,
-                    &Receipt {
-                        name: name.clone(),
-                        version: Some("1".into()),
-                        source_id: "acp:agent".into(),
-                        bin: Default::default(),
-                    },
-                )
-                .unwrap();
+            let store = PackageStore::from(fixture.directory.path());
+            let name = PackageName::try_from("agent").unwrap();
+            let dir = PackageDir::from((&store, &name)).0;
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(dir.join("agent"), b"legacy binary").unwrap();
+            ReceiptWritten::try_from((
+                &store,
+                &name,
+                &Receipt {
+                    name: name.clone(),
+                    version: Some("1".into()),
+                    source_id: "acp:agent".into(),
+                    bin: Default::default(),
+                },
+            ))
+            .unwrap();
         }
         fixture.finish();
         server.join().unwrap();
@@ -465,8 +479,8 @@ fn canceled_download_keeps_its_staging_and_lease_until_native_io_drains() {
                 OperationBundle::try_new("test.acp.remove").unwrap(),
                 OperationRetained,
                 PendingRemoval {
-                    store: PackageStore::at(fixture.directory.path()),
-                    name: PackageName::parse("agent").unwrap(),
+                    store: PackageStore::from(fixture.directory.path()),
+                    name: PackageName::try_from("agent").unwrap(),
                 },
             ))
             .id();

@@ -5,7 +5,7 @@ pub struct LspRuntimePlugin;
 impl Plugin for LspRuntimePlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
-            vmux_artifact::http::ArtifactHttpPlugin,
+            vmux_os::installer::http::ArtifactHttpPlugin,
             crate::install_runtime::InstallPlugin,
             crate::catalog::CatalogPlugin,
             crate::inventory::LspInventoryPlugin,

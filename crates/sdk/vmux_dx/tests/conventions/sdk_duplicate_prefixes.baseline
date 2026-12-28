@@ -1,9 +1,6 @@
-vmux_acl|3
-vmux_autostart|7
 vmux_capture|12
 vmux_cef|30
 vmux_channel|8
-vmux_crash|9
 vmux_db|19
 vmux_dialog|6
 vmux_diff|2
@@ -23,13 +20,11 @@ vmux_mcp|30
 vmux_menu|2
 vmux_page|21
 vmux_path|1
-vmux_power|3
 vmux_process|14
 vmux_profile|3
 vmux_project|28
 vmux_query|22
 vmux_runner|1
-vmux_shell|7
 vmux_store|9
 vmux_task|7
 vmux_test|9
@@ -37,7 +32,6 @@ vmux_time|1
 vmux_tool|48
 vmux_tray|10
 vmux_ui|3
-vmux_update|13
 vmux_vm|1
 vmux_window|19
 vmux_worktree|1

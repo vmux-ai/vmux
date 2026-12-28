@@ -58,7 +58,7 @@ fn UpdaterView() -> Element {
     rsx! {
         div { class: "min-h-screen bg-zinc-950 text-zinc-100 font-sans p-6 space-y-5",
             div { class: "space-y-1",
-                h1 { class: "text-xl font-semibold tracking-tight", "vmux_update::UpdatePlugin" }
+                h1 { class: "text-xl font-semibold tracking-tight", "vmux_os::update::UpdatePlugin" }
                 p { class: "text-xs text-zinc-400",
                     "Manage release channels via UpdatePolicy and inspect UpdateStatus transitions driven by CheckUpdatesRequest."
                 }

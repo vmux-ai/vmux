@@ -10,12 +10,16 @@ pub use local_endpoint::{
 };
 #[cfg(feature = "ecs")]
 pub use net::{
-    ActivePath, AdvanceNetClock, CandidatePath, LocalNode, NearestRelay, NearestRelaySelected,
-    NetClockMs, NetPlugin, NetSet, NetworkGeneration, NetworkLinkChanged, NodeDeviceId, PathKind,
-    PathUpgraded, Peer, PeerConnectRequested, PeerListSynced, PeerPathDegraded, PeerPresence,
-    PeerPublicKey, PeerRevokeRequested, PeerRevoked, ProbeOutcome, ProbeSampleRecorded, ProbeState,
+    ActivePath, AdvanceNetClock, CandidatePath, DeviceKeyRotateRequest, DeviceKeyRotated,
+    DeviceListApplied, DeviceListApplyRequest, DeviceSyncPlugin, DeviceSyncRejected,
+    DeviceSyncRejection, DeviceSyncState, LinkWatcherConfig, LinkWatcherPlugin, LinkWatcherState,
+    LocalNode, MAX_TCP443_FRAME_BYTES, NearestRelay, NearestRelaySelected, NetClockMs, NetPlugin,
+    NetSet, NetworkGeneration, NetworkLinkChanged, NodeDeviceId, PathKind, PathUpgraded, Peer,
+    PeerConnectRequested, PeerListSynced, PeerPathDegraded, PeerPresence, PeerPublicKey,
+    PeerRevokeRequested, PeerRevoked, ProbeOutcome, ProbeSampleRecorded, ProbeState, RawLinkEvent,
     RegionRtt, RelayProbeRecorded, RelayRegion, RelayRegionId, ReprobeRequested, Revoked,
-    RttSample, SwitchCooldown, SyncedCandidateDescriptor, SyncedPeerDescriptor,
+    RttSample, SwitchCooldown, SyncedCandidateDescriptor, SyncedPeerDescriptor, Tcp443Frame,
+    Tcp443FrameError, TrustedDevice,
 };
 pub use pairing::{PairingDeepLink, PairingLink, PairingLinkError, PairingWebUrl};
 pub use quic::{

@@ -1,5 +1,4 @@
 use std::path::Path;
-use std::sync::PoisonError;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
@@ -10,7 +9,7 @@ use super::{
     Copied, CopiesComplete, Copying, CreatingDirectory, CreatingStaging, Destination, Directory,
     Failure, File, Package, Preflight, Relative, Source, Stage, Staging,
 };
-use vmux_artifact::temporary::{CreateTemporary, CreateTemporaryOutcome, TemporaryTransfer};
+use vmux_os::installer::temporary::{CreateTemporary, CreateTemporaryOutcome, TemporaryTransfer};
 use vmux_tool::io::{
     BytesCopied, CopyFile, CopyFileOutcome, CreateDirectory, CreateDirectoryOutcome, FileIdentity,
 };
@@ -77,15 +76,11 @@ fn staging_created(
         }
         commands.entity(entity).remove::<(
             CreatingStaging,
+            TemporaryTransfer,
             CreateTemporaryOutcome,
             BlockingTaskFailed<CreateTemporaryOutcome>,
         )>();
-        if let Some(staging) = transfer
-            .0
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .take()
-        {
+        if let Ok(staging) = transfer.receiver.try_recv() {
             commands.entity(entity).insert(Staging(staging));
         }
         match (outcome, failed) {

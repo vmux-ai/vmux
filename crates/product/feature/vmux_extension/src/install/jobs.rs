@@ -2,7 +2,7 @@ use std::task::Waker;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use crossbeam_channel::{Receiver, Sender};
+use vmux_ecs::channel::{ChannelReceiver, ChannelSender};
 use vmux_ecs::{Operation, OperationState};
 use vmux_job::{BlockingSubmit, BlockingTaskPlugin, BlockingTaskRunning, JobSet, Lane};
 use vmux_path::BoundedFile;
@@ -29,7 +29,7 @@ impl Plugin for InstallJobsPlugin {
 }
 
 #[derive(Component)]
-pub(super) struct DownloadProgressChannel(pub(super) Receiver<DownloadProgress>);
+pub(super) struct DownloadProgressChannel(pub(super) ChannelReceiver<DownloadProgress>);
 
 #[derive(Clone, Copy)]
 pub(super) struct DownloadProgress {
@@ -40,7 +40,7 @@ pub(super) struct DownloadProgress {
 #[derive(Component, Clone)]
 pub(super) struct PendingDownload {
     pub(super) install: ResolvedInstall,
-    pub(super) progress: Sender<DownloadProgress>,
+    pub(super) progress: ChannelSender<DownloadProgress>,
     pub(super) wake: Option<Waker>,
 }
 
@@ -79,7 +79,7 @@ fn submit_download(
                 |received, total| {
                     if job
                         .progress
-                        .try_send(DownloadProgress { received, total })
+                        .send(DownloadProgress { received, total })
                         .is_ok()
                         && let Some(wake) = &job.wake
                     {

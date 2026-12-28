@@ -64,6 +64,20 @@ public protocol VmuxDeviceBackend: AnyObject {
     )
 
     func registerPush(completion: @escaping @Sendable (String?) -> Void)
+
+    func requestPermission(
+        requestId: UInt64,
+        kind: PermissionKind,
+        completion: @escaping @Sendable (PermissionStatus) -> Void
+    )
+
+    func openAppSettings(requestId: UInt64)
+
+    func updateSystemBars(style: SystemBarsStyle, translucent: Bool)
+
+    func lockOrientation(orientation: ScreenOrientation)
+
+    func setKeepAwake(enabled: Bool)
 }
 
 public final class MockVmuxDeviceBackend: VmuxDeviceBackend {
@@ -85,11 +99,26 @@ public final class MockVmuxDeviceBackend: VmuxDeviceBackend {
         public let formats: [BarcodeFormat]
     }
 
+    public struct RecordedPermissionRequest: Equatable, Sendable {
+        public let requestId: UInt64
+        public let kind: PermissionKind
+    }
+
+    public struct RecordedSystemBarsUpdate: Equatable, Sendable {
+        public let style: SystemBarsStyle
+        public let translucent: Bool
+    }
+
     public private(set) var triggeredHaptics: [HapticStyle] = []
     public private(set) var biometricRequests: [RecordedBiometricRequest] = []
     public private(set) var shareRequests: [RecordedShareRequest] = []
     public private(set) var barcodeRequests: [RecordedBarcodeRequest] = []
     public private(set) var pushRegistrationCount: Int = 0
+    public private(set) var permissionRequests: [RecordedPermissionRequest] = []
+    public private(set) var openAppSettingsRequestIds: [UInt64] = []
+    public private(set) var systemBarsUpdates: [RecordedSystemBarsUpdate] = []
+    public private(set) var orientationLocks: [ScreenOrientation] = []
+    public private(set) var keepAwakeStates: [Bool] = []
 
     public var defaultBiometricResult: BiometricAuthResult
     public var biometricResultQueue: [BiometricAuthResult] = []
@@ -102,6 +131,9 @@ public final class MockVmuxDeviceBackend: VmuxDeviceBackend {
 
     public var defaultPushToken: String?
     public var pushTokenQueue: [String?] = []
+
+    public var defaultPermissionStatus: PermissionStatus
+    public var permissionStatusQueue: [PermissionStatus] = []
 
     public init(
         defaultBiometricResult: BiometricAuthResult = BiometricAuthResult(
@@ -118,12 +150,14 @@ public final class MockVmuxDeviceBackend: VmuxDeviceBackend {
             cancelled: false,
             error: nil
         ),
-        defaultPushToken: String? = "mock-apns-token"
+        defaultPushToken: String? = "mock-apns-token",
+        defaultPermissionStatus: PermissionStatus = .granted
     ) {
         self.defaultBiometricResult = defaultBiometricResult
         self.defaultShareResult = defaultShareResult
         self.defaultBarcodeResult = defaultBarcodeResult
         self.defaultPushToken = defaultPushToken
+        self.defaultPermissionStatus = defaultPermissionStatus
     }
 
     public func triggerHaptic(style: HapticStyle) {
@@ -187,15 +221,50 @@ public final class MockVmuxDeviceBackend: VmuxDeviceBackend {
         completion(token)
     }
 
+    public func requestPermission(
+        requestId: UInt64,
+        kind: PermissionKind,
+        completion: @escaping @Sendable (PermissionStatus) -> Void
+    ) {
+        permissionRequests.append(RecordedPermissionRequest(requestId: requestId, kind: kind))
+        let status =
+            permissionStatusQueue.isEmpty
+            ? defaultPermissionStatus
+            : permissionStatusQueue.removeFirst()
+        completion(status)
+    }
+
+    public func openAppSettings(requestId: UInt64) {
+        openAppSettingsRequestIds.append(requestId)
+    }
+
+    public func updateSystemBars(style: SystemBarsStyle, translucent: Bool) {
+        systemBarsUpdates.append(RecordedSystemBarsUpdate(style: style, translucent: translucent))
+    }
+
+    public func lockOrientation(orientation: ScreenOrientation) {
+        orientationLocks.append(orientation)
+    }
+
+    public func setKeepAwake(enabled: Bool) {
+        keepAwakeStates.append(enabled)
+    }
+
     public func reset() {
         triggeredHaptics.removeAll()
         biometricRequests.removeAll()
         shareRequests.removeAll()
         barcodeRequests.removeAll()
         pushRegistrationCount = 0
+        permissionRequests.removeAll()
+        openAppSettingsRequestIds.removeAll()
+        systemBarsUpdates.removeAll()
+        orientationLocks.removeAll()
+        keepAwakeStates.removeAll()
         biometricResultQueue.removeAll()
         shareResultQueue.removeAll()
         barcodeResultQueue.removeAll()
         pushTokenQueue.removeAll()
+        permissionStatusQueue.removeAll()
     }
 }

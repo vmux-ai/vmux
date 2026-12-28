@@ -74,6 +74,35 @@ class VmuxDeviceBridge(
                     }
                 }
             }
+            is BridgeHostCommand.RequestPermission -> {
+                backend.requestPermission(
+                    requestId = command.requestId,
+                    kind = command.kind,
+                ) { status ->
+                    emit(
+                        BridgeNativeEvent.PermissionStatusChanged(
+                            requestId = command.requestId,
+                            kind = command.kind,
+                            status = status,
+                        ),
+                    )
+                }
+            }
+            is BridgeHostCommand.OpenAppSettings -> {
+                backend.openAppSettings(requestId = command.requestId)
+            }
+            is BridgeHostCommand.UpdateSystemBars -> {
+                backend.updateSystemBars(
+                    style = command.style,
+                    translucent = command.translucent,
+                )
+            }
+            is BridgeHostCommand.LockOrientation -> {
+                backend.lockOrientation(orientation = command.orientation)
+            }
+            is BridgeHostCommand.SetKeepAwake -> {
+                backend.setKeepAwake(enabled = command.enabled)
+            }
         }
     }
 
@@ -136,6 +165,45 @@ class VmuxDeviceBridge(
                 payloadJson = payloadJson,
             ),
         )
+
+    fun permissionStatusChanged(
+        kind: PermissionKind,
+        status: PermissionStatus,
+        requestId: Long? = null,
+    ): String =
+        emit(
+            BridgeNativeEvent.PermissionStatusChanged(
+                requestId = requestId,
+                kind = kind,
+                status = status,
+            ),
+        )
+
+    fun keyboardMetricsChanged(
+        visible: Boolean,
+        height: Float,
+        animationDurationMs: Int,
+    ): String =
+        emit(
+            BridgeNativeEvent.KeyboardMetricsChanged(
+                visible = visible,
+                height = height,
+                animationDurationMs = animationDurationMs,
+            ),
+        )
+
+    fun keyboardMetricsChanged(metrics: SoftKeyboardMetrics): String =
+        keyboardMetricsChanged(
+            visible = metrics.visible,
+            height = metrics.height,
+            animationDurationMs = metrics.animationDurationMs,
+        )
+
+    fun appLifecycleChanged(state: AppLifecycleState): String =
+        emit(BridgeNativeEvent.AppLifecycleChanged(state = state))
+
+    fun networkReachabilityChanged(reachability: NetworkReachability): String =
+        emit(BridgeNativeEvent.NetworkReachabilityChanged(reachability = reachability))
 }
 
 class AndroidWebViewBridge(

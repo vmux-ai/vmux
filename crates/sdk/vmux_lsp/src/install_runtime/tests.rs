@@ -1,5 +1,6 @@
 use super::*;
 use crate::catalog::Package;
+use crate::store::{ManagedBinPath, PackageLayout, StoredReceipt};
 use crate::target::PlatformTarget;
 use bevy_app::prelude::{App, Plugin};
 use bevy_ecs::prelude::{Add, Commands, Entity, On, Query, Res, Resource, With};
@@ -10,10 +11,10 @@ use std::net::TcpListener;
 use std::os::unix::fs::PermissionsExt;
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
-use vmux_artifact::http::Get;
-use vmux_artifact::temporary::TemporaryDirectory;
 use vmux_ecs::{OperationBundle, OperationRetained, OperationState, OperationTarget};
 use vmux_job::{BlockingSubmit, BlockingTaskPlugin, Lane};
+use vmux_os::installer::http::Get;
+use vmux_os::installer::temporary::TemporaryDirectory;
 use vmux_test::{TestJobWake, TestTempDir};
 use vmux_tool::io::Execute;
 
@@ -24,7 +25,7 @@ struct MetadataFixturePlugin;
 
 impl Plugin for MetadataFixturePlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(vmux_artifact::http::ArtifactHttpPlugin)
+        app.add_plugins(vmux_os::installer::http::ArtifactHttpPlugin)
             .add_observer(metadata_endpoint);
     }
 }
@@ -137,25 +138,25 @@ impl Fixture {
         }
         let server = NativeServer::new(serde_json::to_vec(&metadata).unwrap(), archive, listener);
         let directory = TestTempDir::new("vmux-ed-lsp-install").unwrap();
-        let store = PackageStore::at(directory.path());
+        let store = PackageStore::from(directory.path());
         let package = Package {
-            name: PackageName::parse("server").unwrap(),
+            name: PackageName::try_from("server").unwrap(),
             description: String::new(),
             languages: Vec::new(),
             categories: Vec::new(),
             source_id: "pkg:github/acme/server@1.2.3".into(),
             assets: vec![Asset {
                 target: PlatformTarget::current().as_str().into(),
-                file: PackagePath::parse("server.gz").unwrap(),
-                bin: Some(PackagePath::parse("server-bin").unwrap()),
+                file: PackagePath::try_from("server.gz").unwrap(),
+                bin: Some(PackagePath::try_from("server-bin").unwrap()),
                 sha256: if failure == "catalog-digest" {
-                    Some(Sha256Digest::parse(&"0".repeat(64)).unwrap())
+                    Some(Sha256Digest::try_from("0".repeat(64).as_str()).unwrap())
                 } else {
                     None
                 },
             }],
             bin: BTreeMap::from([(
-                PackageName::parse("server").unwrap(),
+                PackageName::try_from("server").unwrap(),
                 "{{source.asset.file}}".into(),
             )]),
         };
@@ -268,16 +269,16 @@ fn package_installs_through_native_io_activation_linking_and_cleanup_without_per
             .0
             .is_ok()
     );
-    let name = PackageName::parse("server").unwrap();
-    let command = fixture.store.bin_path(&name).unwrap();
+    let name = PackageName::try_from("server").unwrap();
+    let command = ManagedBinPath::from((&fixture.store, &name)).0.unwrap();
     let output = std::process::Command::new(command).output().unwrap();
     assert!(output.status.success());
     assert_eq!(output.stdout, b"lsp-installed");
-    let receipt = fixture.store.read_receipt(&name).unwrap();
+    let receipt = StoredReceipt::from((&fixture.store, &name)).0.unwrap();
     assert_eq!(receipt.version.as_deref(), Some("1.2.3"));
-    assert_eq!(receipt.bin[&name].as_str(), "server-bin");
+    assert_eq!(AsRef::<str>::as_ref(&receipt.bin[&name]), "server-bin");
     assert_eq!(
-        std::fs::read_dir(fixture.store.staging_dir())
+        std::fs::read_dir(PackageLayout::from(&fixture.store).staging_dir)
             .unwrap()
             .count(),
         0
@@ -307,13 +308,9 @@ fn missing_or_disagreeing_digests_preserve_the_previous_installation() {
             b"previous installation",
             "{failure}"
         );
-        assert!(!fixture.store.bin_dir().join("server").exists());
-        assert_eq!(
-            std::fs::read_dir(fixture.store.staging_dir())
-                .unwrap()
-                .count(),
-            0
-        );
+        let layout = PackageLayout::from(&fixture.store);
+        assert!(!layout.bin_dir.join("server").exists());
+        assert_eq!(std::fs::read_dir(&layout.staging_dir).unwrap().count(), 0);
     }
 }
 
@@ -366,11 +363,12 @@ fn cancellation_retains_temporary_and_lease_until_native_holders_drain() {
             let mut package = fixture.app.world_mut().get_mut::<Package>(package).unwrap();
             if interruption == "bin" {
                 package.bin.insert(
-                    PackageName::parse("server").unwrap(),
+                    PackageName::try_from("server").unwrap(),
                     "unexpected-command".into(),
                 );
             } else {
-                package.assets[0].sha256 = Some(Sha256Digest::parse(&"0".repeat(64)).unwrap());
+                package.assets[0].sha256 =
+                    Some(Sha256Digest::try_from("0".repeat(64).as_str()).unwrap());
             }
         }
         fixture.app.update();
@@ -580,15 +578,15 @@ fn native_toolchain_invocations_preserve_arguments_environment_and_pypi_order() 
             }
             _ => unreachable!(),
         }
-        let binary = fixture
-            .store
-            .bin_path(&PackageName::parse("server").unwrap())
-            .unwrap();
+        let binary =
+            ManagedBinPath::from((&fixture.store, &PackageName::try_from("server").unwrap()))
+                .0
+                .unwrap();
         let output = std::process::Command::new(binary).output().unwrap();
         assert!(output.status.success());
         assert_eq!(output.stdout, b"toolchain-installed");
         assert_eq!(
-            std::fs::read_dir(fixture.store.staging_dir())
+            std::fs::read_dir(PackageLayout::from(&fixture.store).staging_dir)
                 .unwrap()
                 .count(),
             0
@@ -617,5 +615,10 @@ fn a_failed_second_pypi_command_preserves_the_previous_package() {
         std::fs::read(previous.join("sentinel")).unwrap(),
         b"previous installation"
     );
-    assert!(!fixture.store.bin_dir().join("server").exists());
+    assert!(
+        !PackageLayout::from(&fixture.store)
+            .bin_dir
+            .join("server")
+            .exists()
+    );
 }

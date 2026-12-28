@@ -4,21 +4,6 @@ use std::time::{Duration, Instant};
 
 use bevy_app::prelude::*;
 use bevy_ecs::message::Messages;
-use vmux_acl::{
-    AclDecision, AclEvaluated, AclPlugin, CapabilityGrant, CapabilityId, CheckFsReadAccess,
-    CheckIpcAccess, DenialReason, FsScope, IpcScope, OriginPattern, RegisterCapabilityRequest,
-    RevokeCapabilityRequest, SubjectContext, WindowPattern,
-};
-use vmux_autostart::{
-    AutostartBackend, AutostartBackendKind, AutostartChanged, AutostartConfig, AutostartPlugin,
-    AutostartState, AutostartStatus, DisableAutostartRequest, EnableAutostartRequest,
-    QueryAutostartRequest,
-};
-use vmux_crash::{
-    BreadcrumbRing, CrashConfig, CrashConsent, CrashPlugin, CrashReport, CrashReportPersisted,
-    CrashReportsDiscovered, PendingCrashReports, PurgeCrashReportsRequest, RecordBreadcrumbRequest,
-    ScanCrashReportsRequest, WriteCrashReportRequest,
-};
 use vmux_desktop::{
     DESKTOP_APP_ID, DesktopSdkHostPlugin, ExternalUrlOpened, INSPECT_OVERLAY_HOTKEY_ID,
 };
@@ -40,29 +25,44 @@ use vmux_hotkey::{
     RegisterHotkeyRequest,
 };
 use vmux_inspect::{InspectOverlayPlugin, InspectOverlayState, InspectSnapshot};
-use vmux_notify::{
+use vmux_os::acl::{
+    AclDecision, AclEvaluated, AclPlugin, CapabilityGrant, CapabilityId, CheckFsReadAccess,
+    CheckIpcAccess, DenialReason, FsScope, IpcScope, OriginPattern, RegisterCapabilityRequest,
+    RevokeCapabilityRequest, SubjectContext, WindowPattern,
+};
+use vmux_os::autostart::{
+    AutostartBackend, AutostartBackendKind, AutostartChanged, AutostartConfig, AutostartPlugin,
+    AutostartState, AutostartStatus, DisableAutostartRequest, EnableAutostartRequest,
+    QueryAutostartRequest,
+};
+use vmux_os::crash::{
+    BreadcrumbRing, CrashConfig, CrashConsent, CrashPlugin, CrashReport, CrashReportPersisted,
+    CrashReportsDiscovered, PendingCrashReports, PurgeCrashReportsRequest, RecordBreadcrumbRequest,
+    ScanCrashReportsRequest, WriteCrashReportRequest,
+};
+use vmux_os::notify::{
     ActiveNotification, DismissNotificationRequest, NotificationBackend, NotificationDelivered,
     NotificationDismissed, NotificationDryRunLog, NotificationId, NotificationUrgency,
     NotifyPlugin, ShowNotificationRequest,
 };
-use vmux_power::{
+use vmux_os::power::{
     MockPowerBackend, PowerPlugin, PowerSource, PowerState, PowerStateUpdated,
     RefreshPowerStateRequest, SleepAssertionGuard, SleepBlockKind, SleepBlocker, SystemDidWake,
     SystemWillSleep,
 };
-use vmux_shell::{
+use vmux_os::shell::{
     DeepLinkIngress, OpenExternalUrlRequest, ShellBackend, ShellDryRunLog, ShellOperationCompleted,
     ShellOperationId, ShellOutcome, ShellPlugin,
+};
+use vmux_os::update::{
+    CheckUpdateRequest, UpdateArtifact, UpdateArtifactVerified, UpdateAvailable, UpdateChannel,
+    UpdateConfig, UpdateManifest, UpdateManifestReceived, UpdatePhase, UpdatePlugin, UpdateState,
+    UpdateTarget, VerifyStagedArtifactRequest,
 };
 use vmux_tray::{
     CreateTrayRequest, InjectTrayIconClick, InjectTrayMenuClick, RemoveTrayRequest, TrayBackend,
     TrayIcon, TrayIconClicked, TrayId, TrayMenuItemClicked, TrayMenuItemId, TrayMenuItemKind,
     TrayPlugin, TrayRecordedAction, TrayRecordedActions, UpdateTrayRequest,
-};
-use vmux_update::{
-    CheckUpdateRequest, UpdateArtifact, UpdateArtifactVerified, UpdateAvailable, UpdateChannel,
-    UpdateConfig, UpdateManifest, UpdateManifestReceived, UpdatePhase, UpdatePlugin, UpdateState,
-    UpdateTarget, VerifyStagedArtifactRequest,
 };
 use vmux_window::{
     DisplayWorkArea as WindowDisplayWorkArea, FileDragDropped, FileDragHovered,
@@ -564,8 +564,6 @@ fn desktop_sdk_host_installs_all_wave_b_plugins_and_processes_round_trips() {
         app.world()
             .resource::<MockPowerBackend>()
             .released
-            .lock()
-            .expect("released lock")
             .as_slice(),
         &[1]
     );

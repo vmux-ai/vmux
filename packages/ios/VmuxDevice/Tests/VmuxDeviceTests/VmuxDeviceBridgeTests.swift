@@ -108,6 +108,70 @@ final class VmuxDeviceBridgeTests: XCTestCase {
         )
         XCTAssertEqual(pushCmd.count, 1)
         XCTAssertEqual(pushCmd["type"] as? String, "register_push")
+
+        for kind in PermissionKind.allCases {
+            let golden =
+                #"{"version":1,"command":{"type":"request_permission","request_id":10,"kind":"\#(kind.rawValue)"}}"#
+            let expected = BridgeHostEnvelope(
+                command: .requestPermission(requestId: 10, kind: kind)
+            )
+            XCTAssertEqual(try BridgeHostEnvelope.decode(from: golden), expected)
+            let cmd = try XCTUnwrap(
+                try parseJSONObject(try expected.encodeJSON())["command"] as? [String: Any]
+            )
+            XCTAssertEqual(cmd["type"] as? String, "request_permission")
+            XCTAssertEqual(cmd["request_id"] as? UInt64, 10)
+            XCTAssertEqual(cmd["kind"] as? String, kind.rawValue)
+        }
+
+        let settingsGolden = #"{"version":1,"command":{"type":"open_app_settings","request_id":20}}"#
+        let settingsExpected = BridgeHostEnvelope(command: .openAppSettings(requestId: 20))
+        XCTAssertEqual(try BridgeHostEnvelope.decode(from: settingsGolden), settingsExpected)
+        let settingsCmd = try XCTUnwrap(
+            try parseJSONObject(try settingsExpected.encodeJSON())["command"] as? [String: Any]
+        )
+        XCTAssertEqual(settingsCmd["type"] as? String, "open_app_settings")
+        XCTAssertEqual(settingsCmd["request_id"] as? UInt64, 20)
+
+        for style in SystemBarsStyle.allCases {
+            let golden =
+                #"{"version":1,"command":{"type":"update_system_bars","style":"\#(style.rawValue)","translucent":true}}"#
+            let expected = BridgeHostEnvelope(
+                command: .updateSystemBars(style: style, translucent: true)
+            )
+            XCTAssertEqual(try BridgeHostEnvelope.decode(from: golden), expected)
+            let cmd = try XCTUnwrap(
+                try parseJSONObject(try expected.encodeJSON())["command"] as? [String: Any]
+            )
+            XCTAssertEqual(cmd["type"] as? String, "update_system_bars")
+            XCTAssertEqual(cmd["style"] as? String, style.rawValue)
+            XCTAssertEqual(cmd["translucent"] as? Bool, true)
+        }
+
+        for orientation in ScreenOrientation.allCases {
+            let golden =
+                #"{"version":1,"command":{"type":"lock_orientation","orientation":"\#(orientation.rawValue)"}}"#
+            let expected = BridgeHostEnvelope(
+                command: .lockOrientation(orientation: orientation)
+            )
+            XCTAssertEqual(try BridgeHostEnvelope.decode(from: golden), expected)
+            let cmd = try XCTUnwrap(
+                try parseJSONObject(try expected.encodeJSON())["command"] as? [String: Any]
+            )
+            XCTAssertEqual(cmd["type"] as? String, "lock_orientation")
+            XCTAssertEqual(cmd["orientation"] as? String, orientation.rawValue)
+        }
+
+        for enabled in [true, false] {
+            let golden = #"{"version":1,"command":{"type":"set_keep_awake","enabled":\#(enabled)}}"#
+            let expected = BridgeHostEnvelope(command: .setKeepAwake(enabled: enabled))
+            XCTAssertEqual(try BridgeHostEnvelope.decode(from: golden), expected)
+            let cmd = try XCTUnwrap(
+                try parseJSONObject(try expected.encodeJSON())["command"] as? [String: Any]
+            )
+            XCTAssertEqual(cmd["type"] as? String, "set_keep_awake")
+            XCTAssertEqual(cmd["enabled"] as? Bool, enabled)
+        }
     }
 
     func testGoldenNativeEventDecodeAndEncodeParity() throws {
@@ -220,6 +284,96 @@ final class VmuxDeviceBridgeTests: XCTestCase {
         )
         XCTAssertEqual(pushMsgObj["type"] as? String, "push_message_received")
         XCTAssertEqual(pushMsgObj["payload_json"] as? String, #"{"pr":989}"#)
+
+        for status in PermissionStatus.allCases {
+            let golden =
+                #"{"version":1,"event":{"type":"permission_status_changed","request_id":77,"kind":"notifications","status":"\#(status.rawValue)"}}"#
+            let expected = BridgeNativeEnvelope(
+                event: .permissionStatusChanged(
+                    requestId: 77,
+                    kind: .notifications,
+                    status: status
+                )
+            )
+            XCTAssertEqual(try BridgeNativeEnvelope.decode(from: golden), expected)
+            let eventObj = try XCTUnwrap(
+                try parseJSONObject(try expected.encodeJSON())["event"] as? [String: Any]
+            )
+            XCTAssertEqual(eventObj["type"] as? String, "permission_status_changed")
+            XCTAssertEqual(eventObj["request_id"] as? UInt64, 77)
+            XCTAssertEqual(eventObj["kind"] as? String, "notifications")
+            XCTAssertEqual(eventObj["status"] as? String, status.rawValue)
+        }
+
+        let permNullIdGolden =
+            #"{"version":1,"event":{"type":"permission_status_changed","request_id":null,"kind":"location","status":"restricted"}}"#
+        let permNullIdExpected = BridgeNativeEnvelope(
+            event: .permissionStatusChanged(
+                requestId: nil,
+                kind: .location,
+                status: .restricted
+            )
+        )
+        XCTAssertEqual(try BridgeNativeEnvelope.decode(from: permNullIdGolden), permNullIdExpected)
+        let permNullIdObj = try XCTUnwrap(
+            try parseJSONObject(try permNullIdExpected.encodeJSON())["event"] as? [String: Any]
+        )
+        XCTAssertTrue(permNullIdObj["request_id"] is NSNull)
+        XCTAssertEqual(permNullIdObj["kind"] as? String, "location")
+        XCTAssertEqual(permNullIdObj["status"] as? String, "restricted")
+
+        let permOmittedIdGolden =
+            #"{"version":1,"event":{"type":"permission_status_changed","kind":"photos","status":"unknown"}}"#
+        XCTAssertEqual(
+            try BridgeNativeEnvelope.decode(from: permOmittedIdGolden),
+            BridgeNativeEnvelope(
+                event: .permissionStatusChanged(requestId: nil, kind: .photos, status: .unknown)
+            )
+        )
+
+        let keyboardGolden =
+            #"{"version":1,"event":{"type":"keyboard_metrics_changed","visible":true,"height":312.5,"animation_duration_ms":250}}"#
+        let keyboardExpected = BridgeNativeEnvelope(
+            event: .keyboardMetricsChanged(
+                visible: true,
+                height: 312.5,
+                animationDurationMs: 250
+            )
+        )
+        XCTAssertEqual(try BridgeNativeEnvelope.decode(from: keyboardGolden), keyboardExpected)
+        let keyboardObj = try XCTUnwrap(
+            try parseJSONObject(try keyboardExpected.encodeJSON())["event"] as? [String: Any]
+        )
+        XCTAssertEqual(keyboardObj["type"] as? String, "keyboard_metrics_changed")
+        XCTAssertEqual(keyboardObj["visible"] as? Bool, true)
+        XCTAssertEqual((keyboardObj["height"] as? NSNumber)?.floatValue, 312.5)
+        XCTAssertEqual(keyboardObj["animation_duration_ms"] as? UInt32, 250)
+
+        for state in AppLifecycleState.allCases {
+            let golden =
+                #"{"version":1,"event":{"type":"app_lifecycle_changed","state":"\#(state.rawValue)"}}"#
+            let expected = BridgeNativeEnvelope(event: .appLifecycleChanged(state: state))
+            XCTAssertEqual(try BridgeNativeEnvelope.decode(from: golden), expected)
+            let eventObj = try XCTUnwrap(
+                try parseJSONObject(try expected.encodeJSON())["event"] as? [String: Any]
+            )
+            XCTAssertEqual(eventObj["type"] as? String, "app_lifecycle_changed")
+            XCTAssertEqual(eventObj["state"] as? String, state.rawValue)
+        }
+
+        for reachability in NetworkReachability.allCases {
+            let golden =
+                #"{"version":1,"event":{"type":"network_reachability_changed","reachability":"\#(reachability.rawValue)"}}"#
+            let expected = BridgeNativeEnvelope(
+                event: .networkReachabilityChanged(reachability: reachability)
+            )
+            XCTAssertEqual(try BridgeNativeEnvelope.decode(from: golden), expected)
+            let eventObj = try XCTUnwrap(
+                try parseJSONObject(try expected.encodeJSON())["event"] as? [String: Any]
+            )
+            XCTAssertEqual(eventObj["type"] as? String, "network_reachability_changed")
+            XCTAssertEqual(eventObj["reachability"] as? String, reachability.rawValue)
+        }
     }
 
     func testUnsupportedVersionRejectedOnDecodeAndEncode() {
@@ -273,6 +427,9 @@ final class VmuxDeviceBridgeTests: XCTestCase {
             "{not-json}",
             #"{"version":1,"command":{"type":"unknown_cmd"}}"#,
             #"{"version":1,"command":{"type":"trigger_haptic","style":"turbo"}}"#,
+            #"{"version":1,"command":{"type":"request_permission","request_id":1,"kind":"bluetooth"}}"#,
+            #"{"version":1,"command":{"type":"update_system_bars","style":"neon","translucent":true}}"#,
+            #"{"version":1,"command":{"type":"lock_orientation","orientation":"upside_down"}}"#,
             #"{"command":{"type":"register_push"}}"#,
         ]
         for input in malformedInputs {
@@ -283,9 +440,18 @@ final class VmuxDeviceBridgeTests: XCTestCase {
             }
         }
 
-        XCTAssertThrowsError(try BridgeNativeEnvelope.decode(from: "{broken")) { error in
-            guard case .invalidJson = error as? BridgeWireError else {
-                return XCTFail("expected invalidJson, got \(error)")
+        let malformedEvents = [
+            "{broken",
+            #"{"version":1,"event":{"type":"permission_status_changed","request_id":1,"kind":"camera","status":"maybe"}}"#,
+            #"{"version":1,"event":{"type":"keyboard_metrics_changed","visible":true,"height":100.0,"animation_duration_ms":-1}}"#,
+            #"{"version":1,"event":{"type":"app_lifecycle_changed","state":"sleeping"}}"#,
+            #"{"version":1,"event":{"type":"network_reachability_changed","reachability":"satellite"}}"#,
+        ]
+        for input in malformedEvents {
+            XCTAssertThrowsError(try BridgeNativeEnvelope.decode(from: input)) { error in
+                guard case .invalidJson = error as? BridgeWireError else {
+                    return XCTFail("expected invalidJson for \(input), got \(error)")
+                }
             }
         }
     }
@@ -362,6 +528,47 @@ final class VmuxDeviceBridgeTests: XCTestCase {
         )
         XCTAssertEqual(backend.pushRegistrationCount, 2)
 
+        backend.permissionStatusQueue = [.granted, .denied]
+        try bridge.handleHostMessage(
+            json: #"{"version":1,"command":{"type":"request_permission","request_id":101,"kind":"camera"}}"#
+        )
+        try bridge.handleHostMessage(
+            json: #"{"version":1,"command":{"type":"request_permission","request_id":102,"kind":"microphone"}}"#
+        )
+        XCTAssertEqual(
+            backend.permissionRequests,
+            [
+                .init(requestId: 101, kind: .camera),
+                .init(requestId: 102, kind: .microphone),
+            ]
+        )
+
+        try bridge.handleHostMessage(
+            json: #"{"version":1,"command":{"type":"open_app_settings","request_id":55}}"#
+        )
+        XCTAssertEqual(backend.openAppSettingsRequestIds, [55])
+
+        try bridge.handleHostMessage(
+            json: #"{"version":1,"command":{"type":"update_system_bars","style":"dark","translucent":true}}"#
+        )
+        XCTAssertEqual(
+            backend.systemBarsUpdates,
+            [.init(style: .dark, translucent: true)]
+        )
+
+        try bridge.handleHostMessage(
+            json: #"{"version":1,"command":{"type":"lock_orientation","orientation":"landscape"}}"#
+        )
+        XCTAssertEqual(backend.orientationLocks, [.landscape])
+
+        try bridge.handleHostMessage(
+            json: #"{"version":1,"command":{"type":"set_keep_awake","enabled":true}}"#
+        )
+        try bridge.handleHostMessage(
+            json: #"{"version":1,"command":{"type":"set_keep_awake","enabled":false}}"#
+        )
+        XCTAssertEqual(backend.keepAwakeStates, [true, false])
+
         let decodedEvents = try emitted.map { try BridgeNativeEnvelope.decode(from: $0).event }
         XCTAssertEqual(
             decodedEvents,
@@ -388,6 +595,8 @@ final class VmuxDeviceBridgeTests: XCTestCase {
                     error: nil
                 ),
                 .pushTokenReceived(token: "apns-token-987"),
+                .permissionStatusChanged(requestId: 101, kind: .camera, status: .granted),
+                .permissionStatusChanged(requestId: 102, kind: .microphone, status: .denied),
             ]
         )
     }
@@ -408,6 +617,12 @@ final class VmuxDeviceBridgeTests: XCTestCase {
             body: "PR #989 passed CI",
             payloadJson: #"{"pr":989}"#
         )
+        try bridge.permissionStatusChanged(kind: .location, status: .restricted)
+        try bridge.keyboardMetricsChanged(
+            SoftKeyboardMetrics(visible: true, height: 336.0, animationDurationMs: 250)
+        )
+        try bridge.appLifecycleChanged(.background)
+        try bridge.networkReachabilityChanged(.wifi)
 
         let decoded = try emitted.map { try BridgeNativeEnvelope.decode(from: $0).event }
         XCTAssertEqual(
@@ -424,6 +639,10 @@ final class VmuxDeviceBridgeTests: XCTestCase {
                     body: "PR #989 passed CI",
                     payloadJson: #"{"pr":989}"#
                 ),
+                .permissionStatusChanged(requestId: nil, kind: .location, status: .restricted),
+                .keyboardMetricsChanged(visible: true, height: 336.0, animationDurationMs: 250),
+                .appLifecycleChanged(state: .background),
+                .networkReachabilityChanged(reachability: .wifi),
             ]
         )
     }

@@ -4,13 +4,14 @@ use crate::install_io::{Download, Prepare, PrepareOutcome};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use std::collections::HashSet;
-use vmux_artifact::http::{Authorization, Get, GetOutcome};
-use vmux_artifact::temporary::{
-    CloseTemporary, CreateTemporary, CreateTemporaryOutcome, TemporaryDirectory, TemporaryTransfer,
-};
+use std::path::Path;
 use vmux_ecs::event::InstallPhase;
 use vmux_ecs::{OperationState, OperationTarget};
 use vmux_job::BlockingTaskFailed;
+use vmux_os::installer::http::{Authorization, EnvAuthorizationRequest, Get, GetOutcome};
+use vmux_os::installer::temporary::{
+    CloseTemporary, CreateTemporary, CreateTemporaryOutcome, TemporaryDirectory, TemporaryTransfer,
+};
 
 use super::{
     Creating, InstallStage, Lease, Outcome, PendingInstall, Preparing, Progress, ReleaseMetadata,
@@ -19,6 +20,7 @@ use super::{
 use crate::catalog::Package;
 use crate::package_path::PackagePath;
 use crate::purl::Purl;
+use crate::store::PackageLayout;
 use crate::target::PlatformTarget;
 
 pub(super) struct StagingPlugin;
@@ -92,7 +94,7 @@ fn retry_pending(
         }
         let mut retried = false;
         for (lease, activation) in &leases {
-            if lease.0 != request.store.path() {
+            if lease.0 != request.store.root {
                 continue;
             }
             if let Some(activation) = activation
@@ -107,7 +109,7 @@ fn retry_pending(
         for (child, owner, staging) in &cleanup {
             if !leases
                 .get(owner.0)
-                .is_ok_and(|(lease, _)| lease.0 == request.store.path())
+                .is_ok_and(|(lease, _)| lease.0 == request.store.root)
             {
                 continue;
             }
@@ -147,7 +149,7 @@ fn begin(
         if !matches!(state, OperationState::Pending | OperationState::Running) {
             continue;
         }
-        if !busy.insert(request.store.path().to_path_buf()) {
+        if !busy.insert(request.store.root.clone()) {
             continue;
         }
         let Ok(package) = packages.get(request.package) else {
@@ -168,7 +170,7 @@ fn begin(
         };
         let mut owner = commands.entity(entity);
         owner.insert((
-            Lease(request.store.path().to_path_buf()),
+            Lease(request.store.root.clone()),
             Progress::for_source(&source, InstallPhase::Resolving, None, "selecting source"),
         ));
         if source.purl.kind == "github" {
@@ -202,7 +204,7 @@ fn begin(
             OperationState::Running,
             TemporaryTransfer::default(),
             CreateTemporary {
-                root: request.store.staging_dir(),
+                root: PackageLayout::from(&request.store).staging_dir,
             },
         ));
     }
@@ -235,12 +237,7 @@ fn created(
             CreateTemporaryOutcome,
             BlockingTaskFailed<CreateTemporaryOutcome>,
         )>();
-        if let Some(staging) = transfer
-            .0
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
-            .take()
-        {
+        if let Ok(staging) = transfer.receiver.try_recv() {
             if *state == OperationState::Running {
                 commands.entity(entity).insert((
                     Preparing,
@@ -324,9 +321,11 @@ fn prepared(
                 continue;
             }
         };
-        let authorization =
-            Authorization::from_environment("GITHUB_TOKEN", "https://api.github.com")
-                .expect("GitHub API origin is valid");
+        let authorization = Option::<Authorization>::try_from(EnvAuthorizationRequest {
+            variable: "GITHUB_TOKEN",
+            origin: "https://api.github.com",
+        })
+        .expect("GitHub API origin is valid");
         commands.entity(entity).insert((
             Resolving,
             Get {
@@ -425,7 +424,7 @@ fn release(
         }
         let mut matched = None;
         for asset in &metadata.assets {
-            if asset.name == selected.asset.file.as_str() {
+            if asset.name == selected.asset.file.as_ref() {
                 matched = Some(asset);
                 break;
             }
@@ -465,7 +464,7 @@ fn release(
             Download {
                 artifact,
                 staging: staging.clone(),
-                relative: selected.asset.file.as_path().to_path_buf(),
+                relative: AsRef::<Path>::as_ref(&selected.asset.file).to_path_buf(),
                 progress,
                 wake: wake.as_ref().map(|wake| wake.0.clone()),
             },

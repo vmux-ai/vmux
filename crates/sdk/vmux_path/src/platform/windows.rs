@@ -9,14 +9,15 @@ use super::{
     PermissionsModeSet, RegularOpenFlagsApplied,
 };
 use crate::windows_path::{WindowsHomeEnv, WindowsPathExt, WindowsPathValidator};
+use crate::{EnvText, UserConfigDir};
 
 const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
 const FILE_ATTRIBUTE_DIRECTORY: u32 = 0x0000_0010;
 
 struct WindowsEnvValue(Option<String>);
 
-impl From<&'static str> for WindowsEnvValue {
-    fn from(key: &'static str) -> Self {
+impl From<&str> for WindowsEnvValue {
+    fn from(key: &str) -> Self {
         Self(std::env::var(key).ok())
     }
 }
@@ -103,6 +104,27 @@ impl From<()> for HomeDir {
                 home: home.as_deref(),
             }
             .resolve(),
+        )
+    }
+}
+
+impl From<()> for UserConfigDir {
+    fn from((): ()) -> Self {
+        Self(
+            WindowsEnvValue::from("APPDATA")
+                .0
+                .filter(|value| !value.is_empty())
+                .map(PathBuf::from),
+        )
+    }
+}
+
+impl From<&str> for EnvText {
+    fn from(key: &str) -> Self {
+        Self(
+            WindowsEnvValue::from(key)
+                .0
+                .filter(|value| !value.is_empty()),
         )
     }
 }

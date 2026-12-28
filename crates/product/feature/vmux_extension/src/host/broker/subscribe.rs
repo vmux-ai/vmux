@@ -1,12 +1,13 @@
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
+use std::sync::Mutex;
+use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
-use crossbeam_channel::RecvTimeoutError;
 use vmux_ecs::JobWake;
 
 use crate::protocol::{EventSubscribe, ExtensionApiError, ExtensionCallerContext};
@@ -59,7 +60,7 @@ pub(super) struct PendingAck {
 #[derive(Component)]
 pub(super) struct ConformanceWakeScheduler {
     pub(super) delay: Duration,
-    pub(super) scheduler: Option<crossbeam_channel::Sender<Instant>>,
+    pub(super) scheduler: Option<Mutex<Sender<Instant>>>,
     pub(super) worker: Option<JoinHandle<()>>,
 }
 
@@ -100,7 +101,7 @@ impl WakeScheduler<'_, '_> {
                 bevy_log::warn!("extension conformance wake has no job wake");
                 return None;
             };
-            let (sender, receiver) = crossbeam_channel::unbounded();
+            let (sender, receiver) = mpsc::channel();
             let wake = wake.0.clone();
             match std::thread::Builder::new()
                 .name("extension-conformance-wake".into())
@@ -129,7 +130,7 @@ impl WakeScheduler<'_, '_> {
                     }
                 }) {
                 Ok(worker) => {
-                    timer.scheduler = Some(sender);
+                    timer.scheduler = Some(Mutex::new(sender));
                     timer.worker = Some(worker);
                 }
                 Err(error) => {
@@ -141,7 +142,11 @@ impl WakeScheduler<'_, '_> {
             }
         }
         let sender = timer.scheduler.as_ref()?;
-        if let Err(error) = sender.send(deadline) {
+        let send_result = sender
+            .lock()
+            .map_err(|error| error.to_string())
+            .and_then(|sender| sender.send(deadline).map_err(|error| error.to_string()));
+        if let Err(error) = send_result {
             timer.scheduler = None;
             if let Some(worker) = timer.worker.take() {
                 let _ = worker.join();

@@ -5,9 +5,9 @@ use super::super::registry::{Distribution, PackageDist};
 use super::*;
 use bevy_app::prelude::{App, Plugin};
 use bevy_ecs::prelude::{Add, Entity, Name, On, ResMut, Resource};
-use vmux_artifact::package_path::PackageName;
-use vmux_artifact::store::PackageStore;
 use vmux_ecs::{OperationBundle, OperationRetained};
+use vmux_os::installer::package_path::PackageName;
+use vmux_os::installer::store::PackageStore;
 use vmux_profile::{ActiveProfile, Profile, ProfileDirectories, ProfilePaths};
 use vmux_test::{TestDriver, TestJobWake, TestTempDir};
 use vmux_tool::state::ToolAdoptRequest;
@@ -113,7 +113,7 @@ impl Fixture {
             bevy_app::TaskPoolPlugin::default(),
             vmux_job::JobsPlugin,
             vmux_tool::ToolRuntimePlugin,
-            vmux_artifact::activation::PackageActivationPlugin,
+            vmux_os::installer::activation::PackageActivationPlugin,
             package::PackagePreparationPlugin,
             AcpToolPlugin,
             FixtureIoPlugin,
@@ -438,8 +438,8 @@ fn revoked_acp_configuration_preserves_manifest_and_native_lease_until_drain() {
                 OperationBundle::try_new("test.acp.configuration.wait").unwrap(),
                 OperationRetained,
                 package::PendingRemoval {
-                    store: PackageStore::at(agents),
-                    name: PackageName::parse("agent").unwrap(),
+                    store: PackageStore::from(agents),
+                    name: PackageName::try_from("agent").unwrap(),
                 },
             ))
             .id();
