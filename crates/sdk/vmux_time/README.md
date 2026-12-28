@@ -1,9 +1,55 @@
 # `vmux_time`
 
-Injectable clock and coalesced ECS deadline scheduler for Vmux Framework.
+Injectable monotonic/wall `Clock`, coalesced ECS deadline scheduler, debouncers, retry backoff, throttling, and rate limiting for pure Data-Oriented Bevy ECS.
 
-Part of the [Vmux Framework](https://vmux.ai/docs/framework) pure-Rust Bevy ECS + Dioxus application SDK.
-For most external applications, depend on the [`vmux_sdk`](https://crates.io/crates/vmux_sdk) facade crate and enable the corresponding feature flag.
+Part of [`vmux_sdk`](https://crates.io/crates/vmux_sdk) (`MIT OR Apache-2.0`). `vmux_time` works in both reactive real-time hosts (waking the event loop via `TimeWake` only when the next deadline is due) and deterministic tests via `Clock::fake`.
+
+## Quickstart
+
+```rust
+use std::time::Duration;
+use bevy_app::{App, Startup};
+use bevy_ecs::prelude::{Commands, On, Res};
+use vmux_time::{Clock, Deadline, DeadlinePlugin, DeadlineReached, TimePlugin};
+
+struct RefreshTimer;
+
+fn main() {
+    let clock = Clock::fake(1_700_000_000_000);
+    let mut app = App::new();
+    app.insert_resource(clock.clone())
+        .add_plugins((TimePlugin, DeadlinePlugin::<RefreshTimer>::default()))
+        .add_systems(Startup, schedule_refresh)
+        .add_observer(on_refresh);
+
+    app.update();
+    clock.advance(Duration::from_secs(2));
+    app.update();
+}
+
+fn schedule_refresh(mut commands: Commands, clock: Res<Clock>) {
+    commands.spawn(Deadline::<RefreshTimer>::after(&clock, Duration::from_secs(2)));
+}
+
+fn on_refresh(_trigger: On<DeadlineReached<RefreshTimer>>) {}
+```
+
+## Cargo Features
+
+| Feature | Default | Description |
+| --- | --- | --- |
+| *(none)* | — | Ships with `Clock`, deadlines, debounce, retry backoff, throttle, rate limiting, and calendar utilities (including `wasm32` support via `web-time`) |
+
+Included automatically in [`vmux_sdk`](https://crates.io/crates/vmux_sdk)'s default `ecs` feature (`vmux_sdk::time`).
+
+## Core ECS Surface
+
+- **Plugins**: `TimePlugin`, `DeadlinePlugin<T>`, `RateLimitPlugin<K>`.
+- **System sets**: `DeadlineSet::{Wake, Fire, Sync}`.
+- **Resources**: `Clock` (`real`, `fake`, `fake_at`), `TimeWake`.
+- **Components & events**: `Deadline<T>`, `DeadlineReached<T>`, `Debounce<T>`, `RetryBackoff`, `DeadlineScheduler`, `Throttle`, `RateLimiter`, `RateLimiters`.
+- **SystemParam**: `DeadlineSync<T>`.
+- **Policies & calendar types**: `ClockHandle`, `Instant`, `BackoffPolicy`, `ThrottlePolicy`, `ThrottleDecision`, `Pacer`, `RateLimitPolicy`, `RateLimitDecision`, `calendar::{CivilDate, CivilDateTime, EpochMillis, EpochSecs, Utc, Local}`.
 
 ## Documentation
 
