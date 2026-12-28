@@ -143,7 +143,9 @@ globalThis.__vmuxPopupPresentation ??= (() => {
       popup.style.visibility = 'visible';
     }
     apply(captures) {
-      const popups = [...document.querySelectorAll('[data-vmux-popup-kind]')];
+      const popups = [...document.querySelectorAll('[data-vmux-popup-kind]')].filter(
+        popup => !popup.closest?.('[data-vmux-inline-popover-preview]')
+      );
       if (popups.some(popup => !this.known.has(popup) || this.activations.get(popup) !== (popup.dataset.vmuxPopupActivation ?? ''))) for (const cleanup of [...this.ghosts]) cleanup();
       for (const capture of captures) if (!this.visible(capture.element)) this.retire(capture);
       for (const popup of popups) {
