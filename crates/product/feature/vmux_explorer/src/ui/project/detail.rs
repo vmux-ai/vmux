@@ -5,7 +5,6 @@ use vmux_contract::git_url::BuiltGitPageUrl;
 use dioxus::prelude::*;
 use vmux_api::address::{AddressCrumb, AddressIntent, AddressOption, PageAddress};
 use vmux_git::event::{RepositorySummary, RepositorySummaryRequest, RepositorySummaryUiState};
-use vmux_project::ProjectRoute;
 use vmux_project::contract::{
     ProjectDetailView, ProjectEntry, ProjectFormOpenRequest, ProjectFormUiState,
 };
@@ -65,7 +64,7 @@ pub(super) fn ProjectDashboard(
             label_key: "layout-projects".into(),
             icon: Some(vmux_api::BuiltinIcon::Project),
             intent: Some(AddressIntent::Navigate {
-                url: ProjectRoute::ROOT.to_string(),
+                url: crate::PROJECTS_ROOT.to_string(),
             }),
             ..Default::default()
         },

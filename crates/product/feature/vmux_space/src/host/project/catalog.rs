@@ -11,8 +11,8 @@ use vmux_ecs::{OperationBundle, OperationState, OperationTarget};
 use vmux_feature::settings::SettingsSaveRequest;
 use vmux_profile::{ProjectsRootFilter, ProjectsRootQuery};
 use vmux_project::{
-    PendingProjectRemoval, PendingProjectSave, ProjectChanged, ProjectId, ProjectRoute,
-    ProjectSaved, Registrations, StoreSet,
+    PendingProjectRemoval, PendingProjectSave, ProjectChanged, ProjectId, ProjectSaved,
+    Registrations, StoreSet,
 };
 
 use crate::settings::{SpaceConfig, SpaceProject};
@@ -262,7 +262,7 @@ fn finish_picks(
                 let id = if let Some(id) = id {
                     id
                 } else {
-                    let id = format!("{}{}", ProjectRoute::ROOT, uuid::Uuid::new_v4());
+                    let id = format!("{}{}", super::PROJECTS_ROOT, uuid::Uuid::new_v4());
                     let name = config
                         .as_deref()
                         .and_then(|config| {

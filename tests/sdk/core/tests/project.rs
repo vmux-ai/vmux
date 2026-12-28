@@ -247,13 +247,13 @@ fn accepted_removal_keeps_alias_lookup_and_write_independent_of_the_requester() 
     assert!(!request.snapshot.projects.contains_key("shared-id"));
     assert_eq!(
         request.snapshot.hidden,
-        BTreeSet::from(["shared-id".into(), "vmux://projects/imported/source".into()])
+        BTreeSet::from(["shared-id".into(), "app://projects/imported/source".into()])
     );
     assert!(
         request
             .snapshot
             .hidden
-            .contains("vmux://projects/imported/source")
+            .contains("app://projects/imported/source")
     );
     assert_eq!(
         consumer.snapshot("/projects").projects["shared-id"].name,
@@ -263,7 +263,7 @@ fn accepted_removal_keeps_alias_lookup_and_write_independent_of_the_requester() 
     consumer.complete(request, Ok(hidden));
     let committed = consumer.snapshot("/projects");
     assert!(committed.projects.is_empty());
-    assert!(committed.hidden.contains("vmux://projects/imported/source"));
+    assert!(committed.hidden.contains("app://projects/imported/source"));
     assert!(committed.hidden.contains("shared-id"));
 }
 

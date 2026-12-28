@@ -12,7 +12,7 @@ fn a_late_catalog_result_cannot_revert_committed_archive_state() {
     std::fs::create_dir_all(root.path().join("repo/.git")).unwrap();
     let mut page = ProjectPage::registered_at(
         root.path(),
-        ProjectRoute::ROOT,
+        crate::PROJECTS_ROOT,
         &[("vmux://projects/repo", "Repo", &root.path().join("repo"))],
     );
     page.wait_for_catalog();
@@ -64,7 +64,7 @@ fn a_saved_project_cannot_retarget_a_page_that_moved_to_the_collection() {
         .world_mut()
         .get_mut::<vmux_ecs::PageMetadata>(page.view)
         .unwrap()
-        .url = ProjectRoute::ROOT.into();
+        .url = crate::PROJECTS_ROOT.into();
     page.app.world_mut().write_message(ProjectSaved {
         root: root.path().to_path_buf(),
         id: ProjectId("vmux://projects/repo".into()),
@@ -89,7 +89,7 @@ fn the_project_catalog_runs_without_session_contributions() {
     std::fs::create_dir_all(root.path().join("repo/.git")).unwrap();
     let mut page = ProjectPage::registered_at(
         root.path(),
-        ProjectRoute::ROOT,
+        crate::PROJECTS_ROOT,
         &[("vmux://projects/repo", "Repo", &root.path().join("repo"))],
     );
     page.wait_for_catalog();
@@ -269,7 +269,7 @@ fn catalog_uses_registered_projects_instead_of_directory_names() {
         root.path(),
     )
     .unwrap();
-    let mut page = ProjectPage::at(root.path(), ProjectRoute::ROOT);
+    let mut page = ProjectPage::at(root.path(), crate::PROJECTS_ROOT);
     page.wait_for_catalog();
     let state = (page
         .app

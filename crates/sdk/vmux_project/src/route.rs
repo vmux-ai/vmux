@@ -1,14 +1,63 @@
 #[cfg(feature = "filesystem")]
 use crate::platform::{EnsuredDirectory, ImportedDirectoryLink, PathSymlinkStatus};
 
+const RESERVED_SCHEMES: &[&str] = &[
+    "http",
+    "https",
+    "ws",
+    "wss",
+    "ftp",
+    "file",
+    "git",
+    "data",
+    "mailto",
+    "about",
+    "blob",
+    "chrome",
+    "javascript",
+];
+
+struct CustomScheme<'a>(&'a str);
+
+impl TryFrom<CustomScheme<'_>> for String {
+    type Error = ();
+
+    fn try_from(value: CustomScheme<'_>) -> Result<Self, Self::Error> {
+        let scheme = value.0.trim().to_ascii_lowercase();
+        let mut bytes = scheme.bytes();
+        let valid = bytes.next().is_some_and(|byte| byte.is_ascii_alphabetic())
+            && bytes.all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'+' | b'-' | b'.'))
+            && !RESERVED_SCHEMES.contains(&scheme.as_str());
+        valid.then_some(scheme).ok_or(())
+    }
+}
+
+struct ProjectTail<'a>(&'a str);
+
+impl<'a> TryFrom<ProjectRoute<'a>> for ProjectTail<'a> {
+    type Error = ();
+
+    fn try_from(route: ProjectRoute<'a>) -> Result<Self, Self::Error> {
+        let (scheme, rest) = route.0.split_once("://").ok_or(())?;
+        String::try_from(CustomScheme(scheme))?;
+        let tail = rest.strip_prefix(ProjectRoute::HOST).ok_or(())?;
+        if tail.is_empty() || tail.starts_with('/') {
+            Ok(Self(tail.strip_prefix('/').unwrap_or_default()))
+        } else {
+            Err(())
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ProjectRoute<'a>(pub &'a str);
 
 impl ProjectRoute<'_> {
-    pub const ROOT: &'static str = "vmux://projects/";
+    pub const HOST: &'static str = "projects";
 
     #[cfg(feature = "filesystem")]
     pub fn attach(
+        scheme: &str,
         root: &std::path::Path,
         directory: &std::path::Path,
     ) -> Result<String, crate::Error> {
@@ -22,28 +71,26 @@ impl ProjectRoute<'_> {
         if !selected.is_dir() {
             return Err(crate::Error::InvalidName);
         }
-        if let Some(url) = Self::from_path(&root, &selected) {
+        if let Some(url) = Self::from_path(scheme, &root, &selected) {
             return Ok(url);
         }
         let candidate = ImportedDirectoryLink::try_from((root.as_path(), selected.as_path()))?.0;
-        Self::from_path(&root, &candidate).ok_or(crate::Error::InvalidName)
+        Self::from_path(scheme, &root, &candidate).ok_or(crate::Error::InvalidName)
     }
 
     pub fn is_page(&self) -> bool {
-        self.0 == "vmux://projects" || self.0.starts_with(Self::ROOT)
+        ProjectTail::try_from(*self).is_ok()
     }
 
     pub fn is_root(&self) -> bool {
-        self.0.trim_end_matches('/') == Self::ROOT.trim_end_matches('/')
+        ProjectTail::try_from(*self).is_ok_and(|tail| tail.0.trim_end_matches('/').is_empty())
     }
 
     pub fn route_path(&self, root: &std::path::Path) -> Option<Result<std::path::PathBuf, String>> {
         let root = root.to_path_buf();
-        if self.is_root() {
-            return Some(Ok(root));
-        }
-        let relative = self.0.strip_prefix(Self::ROOT)?;
-        let relative = relative
+        let relative = ProjectTail::try_from(*self)
+            .ok()?
+            .0
             .split(['?', '#'])
             .next()
             .unwrap_or_default()
@@ -91,9 +138,14 @@ impl ProjectRoute<'_> {
         Some(Ok(canonical))
     }
 
-    pub fn from_path(root: &std::path::Path, path: &std::path::Path) -> Option<String> {
+    pub fn from_path(
+        scheme: &str,
+        root: &std::path::Path,
+        path: &std::path::Path,
+    ) -> Option<String> {
+        let scheme = String::try_from(CustomScheme(scheme)).ok()?;
         let relative = path.strip_prefix(root).ok()?;
-        let mut url = url::Url::parse(Self::ROOT).ok()?;
+        let mut url = url::Url::parse(&format!("{scheme}://{}/", Self::HOST)).ok()?;
         let mut segments = url.path_segments_mut().ok()?;
         segments.pop_if_empty();
         for component in relative.components() {
@@ -125,12 +177,12 @@ mod tests {
         )
         .unwrap();
         for path in [&managed, &worktree, &external.path().to_path_buf()] {
-            let url = ProjectRoute::attach(root.path(), path).unwrap();
+            let url = ProjectRoute::attach("app", root.path(), path).unwrap();
             assert_eq!(
                 ProjectRoute(&url).resolve(root.path()).unwrap().unwrap(),
                 path.canonicalize().unwrap()
             );
-            assert_eq!(ProjectRoute::attach(root.path(), path).unwrap(), url);
+            assert_eq!(ProjectRoute::attach("app", root.path(), path).unwrap(), url);
         }
         assert_eq!(
             std::fs::read_dir(root.path().join("imported"))
@@ -146,11 +198,13 @@ mod tests {
         let project = root.path().join("github.com/example/a project");
         std::fs::create_dir_all(&project).unwrap();
 
-        let url = ProjectRoute::from_path(root.path(), &project).unwrap();
+        let url = ProjectRoute::from_path("app", root.path(), &project).unwrap();
         let resolved = ProjectRoute(&url).resolve(root.path()).unwrap().unwrap();
 
-        assert_eq!(url, "vmux://projects/github.com/example/a%20project");
+        assert_eq!(url, "app://projects/github.com/example/a%20project");
         assert_eq!(resolved, project.canonicalize().unwrap());
+        assert!(!ProjectRoute("https://projects/example").is_page());
+        assert!(!ProjectRoute("https://projects/").is_root());
     }
 
     #[test]

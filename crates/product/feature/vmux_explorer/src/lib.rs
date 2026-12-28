@@ -4,6 +4,9 @@ pub use host::{ExplorerPlugin, StackExplorerVisibility};
 pub use vmux_project::ProjectRoute;
 
 #[cfg(feature = "host")]
+pub const PROJECTS_ROOT: &str = "vmux://projects/";
+
+#[cfg(feature = "host")]
 #[vmux_feature::manifest("vmux.ron")]
 pub struct Feature;
 

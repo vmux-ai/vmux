@@ -15,7 +15,7 @@ fn main() {
     let root = temp.path().canonicalize().unwrap();
     let repo_dir = root.join("demo-repo");
     std::fs::create_dir_all(repo_dir.join(".git")).unwrap();
-    let initial_route = ProjectRoute::from_path(&root, &repo_dir).unwrap_or_default();
+    let initial_route = ProjectRoute::from_path("vmux", &root, &repo_dir).unwrap_or_default();
 
     let mut config = DesktopConfig::new("Vmux Projects")
         .size(720, 480)

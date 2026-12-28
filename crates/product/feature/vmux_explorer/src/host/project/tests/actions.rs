@@ -28,7 +28,7 @@ fn catalog_shows_registered_project_name_and_ignores_unregistered_directories() 
         root.path(),
     )
     .unwrap();
-    let mut page = ProjectPage::at(root.path(), ProjectRoute::ROOT);
+    let mut page = ProjectPage::at(root.path(), crate::PROJECTS_ROOT);
     page.wait_for_catalog();
     let state = (page
         .app
@@ -51,7 +51,7 @@ fn legacy_project_removal_keeps_files_and_refreshes_the_catalog() {
     let root = vmux_test::TestTempDir::new("vmux-exp-project-tests-actions").unwrap();
     let checkout = root.path().join("checkout");
     std::fs::create_dir_all(checkout.join(".git")).unwrap();
-    let url = ProjectRoute::from_path(root.path(), &checkout).unwrap();
+    let url = ProjectRoute::from_path("vmux", root.path(), &checkout).unwrap();
     ProjectPage::seed(
         Snapshot {
             projects: std::collections::BTreeMap::from([(
@@ -68,7 +68,7 @@ fn legacy_project_removal_keeps_files_and_refreshes_the_catalog() {
         root.path(),
     )
     .unwrap();
-    let mut page = ProjectPage::at(root.path(), ProjectRoute::ROOT);
+    let mut page = ProjectPage::at(root.path(), crate::PROJECTS_ROOT);
     page.wait_for_catalog();
     let operation = page.remove(&url);
     page.wait_for_operation(operation);
@@ -137,7 +137,7 @@ fn registered_removal_preserves_checkout_and_records_write_outcome() {
         );
         let path = root.path().join(".projects.ron");
         std::fs::write(&path, ron::ser::to_string(&snapshot).unwrap()).unwrap();
-        let mut page = ProjectPage::at(root.path(), ProjectRoute::ROOT);
+        let mut page = ProjectPage::at(root.path(), crate::PROJECTS_ROOT);
         page.wait_for_catalog();
         if fail_write {
             std::fs::remove_file(&path).unwrap();
@@ -219,7 +219,7 @@ fn registered_removal_preserves_checkout_and_records_write_outcome() {
 #[test]
 fn project_failure_retains_the_operation_result_and_ignores_late_completion() {
     let root = vmux_test::TestTempDir::new("vmux-exp-project-tests-actions").unwrap();
-    let mut page = ProjectPage::at(root.path(), ProjectRoute::ROOT);
+    let mut page = ProjectPage::at(root.path(), crate::PROJECTS_ROOT);
     page.wait_for_catalog();
     page.app.world_mut().trigger(UiEvent {
         page: page.view,
@@ -301,7 +301,7 @@ fn project_failure_retains_the_operation_result_and_ignores_late_completion() {
 #[test]
 fn closing_the_requesting_project_page_releases_its_operation_entity() {
     let root = vmux_test::TestTempDir::new("vmux-exp-project-tests-actions").unwrap();
-    let mut page = ProjectPage::at(root.path(), ProjectRoute::ROOT);
+    let mut page = ProjectPage::at(root.path(), crate::PROJECTS_ROOT);
     page.wait_for_catalog();
     page.app.world_mut().trigger(UiEvent {
         page: page.view,
@@ -342,7 +342,7 @@ fn contextual_project_open_uses_the_owning_repository_and_preserves_new_stack_po
     .unwrap();
     let mut page = ProjectPage::registered_at(
         root.path(),
-        ProjectRoute::ROOT,
+        crate::PROJECTS_ROOT,
         &[("vmux://projects/repo", "Repo", project.as_path())],
     );
     page.app.world_mut().spawn((
@@ -385,11 +385,11 @@ fn contextual_project_open_requires_registered_identity() {
         let mut page = if registered {
             ProjectPage::registered_at(
                 root.path(),
-                ProjectRoute::ROOT,
+                crate::PROJECTS_ROOT,
                 &[(id, "Created project", outside.path())],
             )
         } else {
-            ProjectPage::at(root.path(), ProjectRoute::ROOT)
+            ProjectPage::at(root.path(), crate::PROJECTS_ROOT)
         };
         page.app.world_mut().spawn((
             vmux_ecs::layout::tab::Tab {
@@ -413,7 +413,7 @@ fn contextual_project_open_requires_registered_identity() {
         assert_eq!(requests.len(), 1);
         assert_eq!(
             requests[0].url.as_deref(),
-            Some(if registered { id } else { ProjectRoute::ROOT }),
+            Some(if registered { id } else { crate::PROJECTS_ROOT }),
             "registered={registered}",
         );
         assert_eq!(requests[0].policy, vmux_ecs::OpenPolicy::NewStack);

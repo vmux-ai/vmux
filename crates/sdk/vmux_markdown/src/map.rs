@@ -7,6 +7,10 @@ const MIN_ZOOM: u8 = 2;
 const MAX_ZOOM: u8 = 16;
 const SINGLE_STOP_ZOOM: u8 = 14;
 const MAX_MERCATOR_LAT: f64 = 85.051_128_78;
+const DEFAULT_TILE_SCHEME: &str = match option_env!("VMUX_APP_SCHEME") {
+    Some(scheme) if !scheme.is_empty() => scheme,
+    _ => "vmux",
+};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct MapStop {
@@ -136,6 +140,14 @@ pub struct ProjectedPin {
     pub y: f64,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct MapViewportSpec<'a> {
+    pub stops: &'a [MapStop],
+    pub width: f64,
+    pub height: f64,
+    pub tile_scheme: &'a str,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct MapViewport {
     pub zoom: u8,
@@ -192,7 +204,14 @@ impl Mercator {
         Self(MIN_ZOOM)
     }
 
-    fn cover_tiles(self, origin_x: f64, origin_y: f64, width: f64, height: f64) -> Vec<MapTile> {
+    fn cover_tiles(
+        self,
+        origin_x: f64,
+        origin_y: f64,
+        width: f64,
+        height: f64,
+        tile_scheme: &str,
+    ) -> Vec<MapTile> {
         let zoom = self.0;
         let n = 1i64 << zoom;
         let tx_min = (origin_x / TILE_SIZE).floor() as i64;
@@ -204,6 +223,7 @@ impl Mercator {
             .clamp(ty_min, (ty_min + 32).min(n - 1));
         let width_pct = (TILE_SIZE / width) * 100.0;
         let height_pct = (TILE_SIZE / height) * 100.0;
+        let scheme = tile_scheme.trim().to_ascii_lowercase();
         let mut tiles = Vec::new();
         for ty in ty_min..=ty_max {
             for tx in tx_min..=tx_max {
@@ -217,8 +237,8 @@ impl Mercator {
                     top_pct: ((ty as f64 * TILE_SIZE - origin_y) / height) * 100.0,
                     width_pct,
                     height_pct,
-                    light_url: format!("vmux://map/tiles/light/{zoom}/{wrapped_x}/{y}.png"),
-                    dark_url: format!("vmux://map/tiles/dark/{zoom}/{wrapped_x}/{y}.png"),
+                    light_url: format!("{scheme}://map/tiles/light/{zoom}/{wrapped_x}/{y}.png"),
+                    dark_url: format!("{scheme}://map/tiles/dark/{zoom}/{wrapped_x}/{y}.png"),
                 });
             }
         }
@@ -226,12 +246,21 @@ impl Mercator {
     }
 }
 
-impl MapViewport {
-    pub fn fit(stops: &[MapStop], width: f64, height: f64) -> Option<Self> {
-        if !width.is_finite() || !height.is_finite() || width <= 0.0 || height <= 0.0 {
-            return None;
+impl TryFrom<MapViewportSpec<'_>> for MapViewport {
+    type Error = ();
+
+    fn try_from(spec: MapViewportSpec<'_>) -> Result<Self, Self::Error> {
+        let tile_scheme = spec.tile_scheme.trim();
+        if !spec.width.is_finite()
+            || !spec.height.is_finite()
+            || spec.width <= 0.0
+            || spec.height <= 0.0
+            || tile_scheme.is_empty()
+        {
+            return Err(());
         }
-        let plotted: Vec<(usize, f64, f64)> = stops
+        let plotted: Vec<(usize, f64, f64)> = spec
+            .stops
             .iter()
             .enumerate()
             .filter_map(|(idx, stop)| {
@@ -241,12 +270,12 @@ impl MapViewport {
             })
             .collect();
         if plotted.is_empty() {
-            return None;
+            return Err(());
         }
-        let proj = Mercator::choose_zoom(&plotted, width, height);
+        let proj = Mercator::choose_zoom(&plotted, spec.width, spec.height);
         let (min_x, max_x, min_y, max_y) = proj.bounds(&plotted);
-        let origin_x = (min_x + max_x) * 0.5 - width * 0.5;
-        let origin_y = (min_y + max_y) * 0.5 - height * 0.5;
+        let origin_x = (min_x + max_x) * 0.5 - spec.width * 0.5;
+        let origin_y = (min_y + max_y) * 0.5 - spec.height * 0.5;
         let pins = plotted
             .iter()
             .map(|&(number, lat, lon)| ProjectedPin {
@@ -255,14 +284,26 @@ impl MapViewport {
                 y: proj.world_y(lat) - origin_y,
             })
             .collect();
-        let tiles = proj.cover_tiles(origin_x, origin_y, width, height);
-        Some(Self {
+        let tiles = proj.cover_tiles(origin_x, origin_y, spec.width, spec.height, tile_scheme);
+        Ok(Self {
             zoom: proj.0,
-            width,
-            height,
+            width: spec.width,
+            height: spec.height,
             tiles,
             pins,
         })
+    }
+}
+
+impl MapViewport {
+    pub fn fit(stops: &[MapStop], width: f64, height: f64) -> Option<Self> {
+        Self::try_from(MapViewportSpec {
+            stops,
+            width,
+            height,
+            tile_scheme: DEFAULT_TILE_SCHEME,
+        })
+        .ok()
     }
 
     pub fn polyline_points(&self) -> String {
@@ -278,6 +319,7 @@ impl MapViewport {
 pub(crate) struct MapHtmlRenderer<'a> {
     pub(crate) title: &'a str,
     pub(crate) open_label: &'a str,
+    pub(crate) tile_scheme: &'a str,
 }
 
 #[cfg(feature = "html")]
@@ -291,7 +333,12 @@ impl MapHtmlRenderer<'_> {
         out.push_str("</span><span class=\"chat-map-count\">");
         out.push_str(&stops.len().to_string());
         out.push_str("</span></div>");
-        if let Some(viewport) = MapViewport::fit(stops, MAP_VIEWPORT_WIDTH, MAP_VIEWPORT_HEIGHT) {
+        if let Ok(viewport) = MapViewport::try_from(MapViewportSpec {
+            stops,
+            width: MAP_VIEWPORT_WIDTH,
+            height: MAP_VIEWPORT_HEIGHT,
+            tile_scheme: self.tile_scheme,
+        }) {
             Self::push_canvas(&mut out, &viewport);
         }
         out.push_str("<div class=\"chat-map-list\">");
@@ -421,6 +468,26 @@ mod tests {
             assert!(tile.light_url.starts_with("vmux://map/tiles/light/"));
             assert!(tile.dark_url.starts_with("vmux://map/tiles/dark/"));
         }
+        let custom = MapViewport::try_from(MapViewportSpec {
+            stops: &stops,
+            width: MAP_VIEWPORT_WIDTH,
+            height: MAP_VIEWPORT_HEIGHT,
+            tile_scheme: "app",
+        })
+        .unwrap();
+        for tile in &custom.tiles {
+            assert!(tile.light_url.starts_with("app://map/tiles/light/"));
+            assert!(tile.dark_url.starts_with("app://map/tiles/dark/"));
+        }
+        assert!(
+            MapViewport::try_from(MapViewportSpec {
+                stops: &stops,
+                width: MAP_VIEWPORT_WIDTH,
+                height: MAP_VIEWPORT_HEIGHT,
+                tile_scheme: "",
+            })
+            .is_err()
+        );
     }
 
     #[test]
