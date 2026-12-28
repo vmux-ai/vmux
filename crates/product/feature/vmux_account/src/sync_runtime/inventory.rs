@@ -16,8 +16,8 @@ use vmux_test::TestDriver;
 
 use super::store::SyncDb;
 use super::{
-    BaseRevision, Busy, Conflict, Context, Delayed, Outbound, Pause, Refresh, RemoteDeleted,
-    RemoteRevision, Seed, SyncPhase, SyncedRevision, TaskOwner, TaskResultFilter,
+    BaseRevision, Busy, Conflict, Delayed, Outbound, Pause, Refresh, RemoteDeleted, RemoteRevision,
+    Seed, SyncPhase, SyncSession, SyncedRevision, TaskOwner,
 };
 use crate::mutations::{MutationCompleted, Target};
 use crate::sync::{Checkpoint, Origin, Pending};
@@ -220,24 +220,20 @@ fn refresh(
 
 fn load(
     roots: Populated<
-        '_,
-        '_,
         (
             Entity,
-            &'static Location,
-            Option<&'static Origin>,
+            &Location,
+            Option<&Origin>,
             Has<Refresh>,
-            Option<&'static Inventory>,
+            Option<&Inventory>,
+            &SyncSession,
         ),
         (With<Root>, Without<OutboxLoading>, Without<Delayed>),
     >,
-    context: Context,
     mut commands: Commands,
 ) {
-    for (root, path, previous, refresh, inventory) in &roots {
-        let Some((origin, _)) = context.origin(root) else {
-            continue;
-        };
+    for (root, path, previous, refresh, inventory, session) in &roots {
+        let origin = session.origin.clone();
         if previous == Some(&origin) && !refresh && inventory.is_none() {
             continue;
         }
@@ -280,11 +276,10 @@ fn receive_load(
             &TaskOwner<LoadOutcome>,
             Option<&ChildOf>,
         ),
-        TaskResultFilter<LoadOutcome>,
+        Or<(With<LoadOutcome>, With<BlockingTaskFailed<LoadOutcome>>)>,
     >,
     requests: Query<&Load>,
-    context: Context,
-    inventories: Query<&Inventory, With<Root>>,
+    roots: Query<(&Inventory, Option<&SyncSession>), With<Root>>,
     mut commands: Commands,
 ) {
     for (operation, outcome, failed, owner, parent) in &mut results {
@@ -305,14 +300,17 @@ fn receive_load(
             continue;
         };
         let origin = &request.origin;
-        let current = inventories.get(root).is_ok_and(|current| {
-            current.id == request.inventory.id && current.after == request.inventory.after
-        });
-        if !current {
+        let Ok((current_inventory, session)) = roots.get(root) else {
+            commands.entity(operation).despawn();
+            continue;
+        };
+        if current_inventory.id != request.inventory.id
+            || current_inventory.after != request.inventory.after
+        {
             commands.entity(operation).despawn();
             continue;
         }
-        if context.origin(root).as_ref().map(|value| &value.0) != Some(origin) {
+        if session.map(|s| &s.origin) != Some(origin) {
             commands
                 .entity(root)
                 .remove::<OutboxLoading>()

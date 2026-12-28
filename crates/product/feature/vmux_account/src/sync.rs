@@ -62,7 +62,7 @@ pub struct CheckpointChange {
 }
 
 #[cfg(feature = "profile-sync")]
-#[derive(Component, Clone, Debug, Serialize, Deserialize)]
+#[derive(Component, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ExpectedScope {
     pub account_id: Uuid,
     pub binding_revision: u64,

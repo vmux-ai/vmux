@@ -76,8 +76,6 @@ struct SessionSet;
 #[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
 struct RetireSet;
 
-type Attaching = (With<Attempt>, Without<Busy>, Without<Failure>);
-
 fn retire(
     operations: Populated<
         (

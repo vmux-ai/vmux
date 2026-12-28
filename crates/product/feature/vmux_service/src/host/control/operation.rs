@@ -2,13 +2,15 @@ use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use uuid::Uuid;
 use vmux_api::control::{ControlReady, CredentialOutcome, CredentialReply};
-use vmux_ecs::Revision;
+use vmux_ecs::{Revision, TokioTask};
 use vmux_flag::http::Credential;
 
+use super::super::peer::{ClientPeer, DesktopPeer, TrustedDesktop};
+use super::super::server::{Client, Daemon};
 use super::bridge::{HelloInput, OfferInput, WithdrawInput};
 use super::{
-    ControlSource, ControlTime, Current, Epoch, HelloReply, Installed, LeaseReply, OperationSet,
-    Session,
+    ActiveBinding, ControlSource, ControlTime, Epoch, HelloReply, Installed, LeaseReply,
+    OfferCheck, OperationSet, Session,
 };
 
 pub(super) struct OperationPlugin;
@@ -26,8 +28,9 @@ impl bevy_app::Plugin for OperationPlugin {
 
 fn hello(
     mut inputs: Populated<(Entity, &ChildOf, &mut HelloInput), Without<HelloReply>>,
-    mut sources: Query<(&ChildOf, &mut Epoch), With<ControlSource>>,
-    current: Current,
+    mut sources: Query<(&ChildOf, &mut Epoch, &ActiveBinding), With<ControlSource>>,
+    clients: Query<(&ChildOf, &ClientPeer, &TokioTask, Has<DesktopPeer>), With<Client>>,
+    policies: Query<&TrustedDesktop, With<Daemon>>,
     mut commands: Commands,
 ) {
     for (entity, parent, mut input) in &mut inputs {
@@ -40,26 +43,53 @@ fn hello(
             nonce: None,
             refusal: None,
         };
-        let result = match sources.get_mut(parent.parent()) {
-            Ok((daemon, mut epoch)) => match current.hello(input.client, daemon.parent(), &request)
+        let result = (|| -> Result<(Entity, Uuid), CredentialOutcome> {
+            let (daemon, mut epoch, active) = sources
+                .get_mut(parent.parent())
+                .map_err(|_| CredentialOutcome::Unavailable)?;
+            if request.version != 1 {
+                return Err(CredentialOutcome::Unsupported);
+            }
+            if request.operation_id.is_nil() {
+                return Err(CredentialOutcome::Invalid);
+            }
+            let client = Entity::from_bits(input.client.ok_or(CredentialOutcome::Refused)?);
+            let (Ok((owner, peer, task, ok)), Ok(policy)) =
+                (clients.get(client), policies.get(daemon.parent()))
+            else {
+                return Err(CredentialOutcome::Refused);
+            };
+            if owner.parent() != daemon.parent()
+                || !ok
+                || task.is_finished()
+                || peer.0.uid() != policy.uid
+                || !peer.0.verified_code()
             {
-                Ok((client, binding)) => match epoch.0.checked_add(1) {
-                    Some(next) => {
-                        epoch.0 = next;
-                        let nonce = Uuid::new_v4();
-                        commands.entity(client).try_insert(Session {
-                            nonce,
-                            epoch: next,
-                            binding,
-                        });
-                        Ok((client, nonce))
-                    }
-                    None => Err(CredentialOutcome::Unavailable),
-                },
-                Err(error) => Err(error),
-            },
-            Err(_) => Err(CredentialOutcome::Unavailable),
-        };
+                return Err(CredentialOutcome::Refused);
+            }
+            if active.scope? != request.installation {
+                return Err(CredentialOutcome::Invalid);
+            }
+            let binding = active
+                .binding
+                .as_ref()
+                .ok_or(CredentialOutcome::Unavailable)?;
+            if binding.environment != request.environment {
+                return Err(CredentialOutcome::Invalid);
+            }
+            let next = epoch
+                .0
+                .checked_add(1)
+                .ok_or(CredentialOutcome::Unavailable)?;
+            epoch.0 = next;
+            let nonce = Uuid::new_v4();
+            commands.entity(client).try_insert(Session {
+                nonce,
+                epoch: next,
+                binding: binding.clone(),
+            });
+            Ok((client, nonce))
+        })();
         let client = match result {
             Ok((client, nonce)) => {
                 value.nonce = Some(nonce);
@@ -83,192 +113,223 @@ fn offer(
             &mut Revision,
             Option<&Installed>,
             Option<&Credential>,
+            &ActiveBinding,
         ),
         With<ControlSource>,
     >,
     times: Query<&ControlTime>,
-    current: Current,
+    clients: Query<
+        (
+            &ChildOf,
+            &ClientPeer,
+            &TokioTask,
+            Has<DesktopPeer>,
+            Option<&Session>,
+        ),
+        With<Client>,
+    >,
+    policies: Query<&TrustedDesktop, With<Daemon>>,
     mut commands: Commands,
 ) {
     let now = times.single().map_or(0, |time| time.0);
     let mut updated =
         std::collections::HashMap::<Entity, (Installed, vmux_api::control::ControlLease)>::new();
     for (entity, parent, mut input) in &mut inputs {
-        let Some(request) = input.request.take() else {
+        let Some(r) = input.request.take() else {
             continue;
-        };
-        let mut value = CredentialReply {
-            operation_id: request.operation_id,
-            nonce: request.nonce,
-            source_generation: request.source_generation,
-            source_revision: request.source_revision,
-            revision: 0,
-            outcome: CredentialOutcome::Applied,
         };
         let source_entity = parent.parent();
-        let (daemon, epoch, mut revision, installed, credential) =
-            match sources.get_mut(source_entity) {
-                Ok(source) => source,
-                Err(_) => {
-                    value.outcome = CredentialOutcome::Unavailable;
-                    commands.entity(entity).insert(LeaseReply(value));
-                    continue;
-                }
+        let outcome = (|| -> Result<u64, CredentialOutcome> {
+            let (daemon, epoch, mut rev, installed, cred, active) = sources
+                .get_mut(source_entity)
+                .map_err(|_| CredentialOutcome::Unavailable)?;
+            OfferCheck(&r).validate(now)?;
+            let client = Entity::from_bits(input.client.ok_or(CredentialOutcome::Refused)?);
+            let (Ok((owner, peer, task, ok, Some(s))), Ok(policy)) =
+                (clients.get(client), policies.get(daemon.parent()))
+            else {
+                return Err(CredentialOutcome::Refused);
             };
-        let session = match current.offer(input.client, daemon.parent(), &request, now, epoch.0) {
-            Ok(session) => session,
-            Err(error) => {
-                value.outcome = error;
-                commands.entity(entity).insert(LeaseReply(value));
-                continue;
+            if owner.parent() != daemon.parent()
+                || !ok
+                || task.is_finished()
+                || peer.0.uid() != policy.uid
+                || !peer.0.verified_code()
+            {
+                return Err(CredentialOutcome::Refused);
             }
-        };
-        let effective = updated
-            .get(&source_entity)
-            .map(|(ins, _)| ins)
-            .or(installed);
-        let duplicate = effective.is_some_and(|installed| {
-            installed.operation == request.operation_id
-                && !installed.withdrawn
-                && installed.nonce == request.nonce
-                && installed.generation == request.source_generation
-                && installed.revision == request.source_revision
-                && updated
-                    .get(&source_entity)
-                    .map(|(_, lease)| lease == &request.lease)
-                    .unwrap_or_else(|| {
-                        credential.is_some_and(|c| c.as_ref().clone() == request.lease)
-                    })
-        });
-        if duplicate {
-            value.revision = revision.0;
-            commands.entity(entity).insert(LeaseReply(value));
-            continue;
-        }
-        if effective.is_some_and(|installed| {
-            (
-                session.epoch,
-                request.source_generation,
-                request.source_revision,
-            ) <= (installed.epoch, installed.generation, installed.revision)
-        }) {
-            value.outcome = CredentialOutcome::Stale;
-            commands.entity(entity).insert(LeaseReply(value));
-            continue;
-        }
-        let credential = match Credential::from_lease(request.lease.clone()) {
-            Ok(credential) => credential,
-            Err(_) => {
-                value.outcome = CredentialOutcome::Invalid;
-                commands.entity(entity).insert(LeaseReply(value));
-                continue;
+            if active.scope? != r.installation {
+                return Err(CredentialOutcome::Invalid);
             }
-        };
-        let Some(next) = revision.0.checked_add(1) else {
-            value.outcome = CredentialOutcome::Unavailable;
-            commands.entity(entity).insert(LeaseReply(value));
-            continue;
-        };
-        revision.0 = next;
-        let next_installed = Installed {
-            nonce: request.nonce,
-            epoch: session.epoch,
-            generation: request.source_generation,
-            revision: request.source_revision,
-            operation: request.operation_id,
-            withdrawn: false,
-            binding: session.binding.clone(),
-        };
-        updated.insert(source_entity, (next_installed.clone(), request.lease));
-        commands
-            .entity(source_entity)
-            .insert((credential, next_installed));
-        value.revision = next;
-        commands.entity(entity).insert(LeaseReply(value));
+            let binding = active
+                .binding
+                .as_ref()
+                .ok_or(CredentialOutcome::Unavailable)?;
+            if binding.environment != r.lease.environment {
+                return Err(CredentialOutcome::Invalid);
+            }
+            if s.nonce != r.nonce || s.epoch != epoch.0 || s.binding != *binding {
+                return Err(CredentialOutcome::Stale);
+            }
+            let eff = updated.get(&source_entity).map(|(i, _)| i).or(installed);
+            if eff.is_some_and(|i| {
+                i.operation == r.operation_id
+                    && !i.withdrawn
+                    && i.nonce == r.nonce
+                    && i.generation == r.source_generation
+                    && i.revision == r.source_revision
+                    && updated.get(&source_entity).map_or_else(
+                        || cred.is_some_and(|c| c.as_ref().clone() == r.lease),
+                        |(_, l)| l == &r.lease,
+                    )
+            }) {
+                return Ok(rev.0);
+            }
+            if eff.is_some_and(|i| {
+                (s.epoch, r.source_generation, r.source_revision)
+                    <= (i.epoch, i.generation, i.revision)
+            }) {
+                return Err(CredentialOutcome::Stale);
+            }
+            let credential =
+                Credential::from_lease(r.lease.clone()).map_err(|_| CredentialOutcome::Invalid)?;
+            let next = rev.0.checked_add(1).ok_or(CredentialOutcome::Unavailable)?;
+            rev.0 = next;
+            let next_installed = Installed {
+                nonce: r.nonce,
+                epoch: s.epoch,
+                generation: r.source_generation,
+                revision: r.source_revision,
+                operation: r.operation_id,
+                withdrawn: false,
+                binding: s.binding.clone(),
+            };
+            updated.insert(source_entity, (next_installed.clone(), r.lease.clone()));
+            commands
+                .entity(source_entity)
+                .insert((credential, next_installed));
+            Ok(next)
+        })();
+        commands.entity(entity).insert(LeaseReply(CredentialReply {
+            operation_id: r.operation_id,
+            nonce: r.nonce,
+            source_generation: r.source_generation,
+            source_revision: r.source_revision,
+            revision: outcome.unwrap_or(0),
+            outcome: outcome.err().unwrap_or(CredentialOutcome::Applied),
+        }));
     }
 }
 
 fn withdraw(
     mut inputs: Populated<(Entity, &ChildOf, &mut WithdrawInput), Without<LeaseReply>>,
-    mut sources: Query<(&ChildOf, &Epoch, &mut Revision, Option<&Installed>), With<ControlSource>>,
-    current: Current,
+    mut sources: Query<
+        (
+            &ChildOf,
+            &Epoch,
+            &mut Revision,
+            Option<&Installed>,
+            &ActiveBinding,
+        ),
+        With<ControlSource>,
+    >,
+    clients: Query<
+        (
+            &ChildOf,
+            &ClientPeer,
+            &TokioTask,
+            Has<DesktopPeer>,
+            Option<&Session>,
+        ),
+        With<Client>,
+    >,
+    policies: Query<&TrustedDesktop, With<Daemon>>,
     mut commands: Commands,
 ) {
     let mut updated = std::collections::HashMap::<Entity, Installed>::new();
     for (entity, parent, mut input) in &mut inputs {
-        let Some(request) = input.request.take() else {
+        let Some(r) = input.request.take() else {
             continue;
-        };
-        let mut value = CredentialReply {
-            operation_id: request.operation_id,
-            nonce: request.nonce,
-            source_generation: request.source_generation,
-            source_revision: request.source_revision,
-            revision: 0,
-            outcome: CredentialOutcome::Applied,
         };
         let source_entity = parent.parent();
-        let (daemon, epoch, mut revision, installed) = match sources.get_mut(source_entity) {
-            Ok(source) => source,
-            Err(_) => {
-                value.outcome = CredentialOutcome::Unavailable;
-                commands.entity(entity).insert(LeaseReply(value));
-                continue;
+        let outcome = (|| -> Result<u64, CredentialOutcome> {
+            let (daemon, epoch, mut rev, installed, active) = sources
+                .get_mut(source_entity)
+                .map_err(|_| CredentialOutcome::Unavailable)?;
+            if r.version != 1 {
+                return Err(CredentialOutcome::Unsupported);
             }
-        };
-        let session = match current.withdraw(input.client, daemon.parent(), &request, epoch.0) {
-            Ok(session) => session,
-            Err(error) => {
-                value.outcome = error;
-                commands.entity(entity).insert(LeaseReply(value));
-                continue;
+            if r.operation_id.is_nil() || r.source_generation == 0 || r.source_revision == 0 {
+                return Err(CredentialOutcome::Invalid);
             }
-        };
-        let effective = updated.get(&source_entity).or(installed);
-        let duplicate = effective.is_some_and(|installed| {
-            installed.operation == request.operation_id
-                && installed.withdrawn
-                && installed.nonce == request.nonce
-                && installed.generation == request.source_generation
-                && installed.revision == request.source_revision
-        });
-        if duplicate {
-            value.revision = revision.0;
-            commands.entity(entity).insert(LeaseReply(value));
-            continue;
-        }
-        if effective.is_some_and(|installed| {
-            (
-                session.epoch,
-                request.source_generation,
-                request.source_revision,
-            ) <= (installed.epoch, installed.generation, installed.revision)
-        }) {
-            value.outcome = CredentialOutcome::Stale;
-            commands.entity(entity).insert(LeaseReply(value));
-            continue;
-        }
-        let Some(next) = revision.0.checked_add(1) else {
-            value.outcome = CredentialOutcome::Unavailable;
-            commands.entity(entity).insert(LeaseReply(value));
-            continue;
-        };
-        revision.0 = next;
-        let next_installed = Installed {
-            nonce: request.nonce,
-            epoch: session.epoch,
-            generation: request.source_generation,
-            revision: request.source_revision,
-            operation: request.operation_id,
-            withdrawn: true,
-            binding: session.binding.clone(),
-        };
-        updated.insert(source_entity, next_installed.clone());
-        commands
-            .entity(source_entity)
-            .remove::<Credential>()
-            .insert(next_installed);
-        value.revision = next;
-        commands.entity(entity).insert(LeaseReply(value));
+            let client = Entity::from_bits(input.client.ok_or(CredentialOutcome::Refused)?);
+            let (Ok((owner, peer, task, ok, Some(s))), Ok(policy)) =
+                (clients.get(client), policies.get(daemon.parent()))
+            else {
+                return Err(CredentialOutcome::Refused);
+            };
+            if owner.parent() != daemon.parent()
+                || !ok
+                || task.is_finished()
+                || peer.0.uid() != policy.uid
+                || !peer.0.verified_code()
+            {
+                return Err(CredentialOutcome::Refused);
+            }
+            if active.scope? != r.installation {
+                return Err(CredentialOutcome::Invalid);
+            }
+            let binding = active
+                .binding
+                .as_ref()
+                .ok_or(CredentialOutcome::Unavailable)?;
+            if binding.environment != r.environment {
+                return Err(CredentialOutcome::Invalid);
+            }
+            if s.nonce != r.nonce || s.epoch != epoch.0 || s.binding != *binding {
+                return Err(CredentialOutcome::Stale);
+            }
+            let eff = updated.get(&source_entity).or(installed);
+            if eff.is_some_and(|i| {
+                i.operation == r.operation_id
+                    && i.withdrawn
+                    && i.nonce == r.nonce
+                    && i.generation == r.source_generation
+                    && i.revision == r.source_revision
+            }) {
+                return Ok(rev.0);
+            }
+            if eff.is_some_and(|i| {
+                (s.epoch, r.source_generation, r.source_revision)
+                    <= (i.epoch, i.generation, i.revision)
+            }) {
+                return Err(CredentialOutcome::Stale);
+            }
+            let next = rev.0.checked_add(1).ok_or(CredentialOutcome::Unavailable)?;
+            rev.0 = next;
+            let next_installed = Installed {
+                nonce: r.nonce,
+                epoch: s.epoch,
+                generation: r.source_generation,
+                revision: r.source_revision,
+                operation: r.operation_id,
+                withdrawn: true,
+                binding: s.binding.clone(),
+            };
+            updated.insert(source_entity, next_installed.clone());
+            commands
+                .entity(source_entity)
+                .remove::<Credential>()
+                .insert(next_installed);
+            Ok(next)
+        })();
+        commands.entity(entity).insert(LeaseReply(CredentialReply {
+            operation_id: r.operation_id,
+            nonce: r.nonce,
+            source_generation: r.source_generation,
+            source_revision: r.source_revision,
+            revision: outcome.unwrap_or(0),
+            outcome: outcome.err().unwrap_or(CredentialOutcome::Applied),
+        }));
     }
 }

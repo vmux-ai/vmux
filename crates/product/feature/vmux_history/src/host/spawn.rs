@@ -136,25 +136,25 @@ fn requested(
 }
 
 #[cfg(feature = "host")]
-type ReadyPages = (
-    Added<PageReady>,
-    Without<PrewarmedPage>,
-    Without<Url>,
-    Without<Recording>,
-);
-
-#[cfg(feature = "host")]
-type ClaimedPages = (
-    With<PageReady>,
-    Without<PrewarmedPage>,
-    Without<Url>,
-    Without<Recording>,
-);
-
-#[cfg(feature = "host")]
 fn ready(
-    pages: Query<(Entity, &PageMetadata), ReadyPages>,
-    claimed_pages: Query<&PageMetadata, ClaimedPages>,
+    pages: Query<
+        (Entity, &PageMetadata),
+        (
+            Added<PageReady>,
+            Without<PrewarmedPage>,
+            Without<Url>,
+            Without<Recording>,
+        ),
+    >,
+    claimed_pages: Query<
+        &PageMetadata,
+        (
+            With<PageReady>,
+            Without<PrewarmedPage>,
+            Without<Url>,
+            Without<Recording>,
+        ),
+    >,
     mut claimed: RemovedComponents<PrewarmedPage>,
     orders: Query<&Order, With<Recording>>,
     mut commands: Commands,

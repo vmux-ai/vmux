@@ -38,16 +38,6 @@ pub struct DeviceCoordinates {
     pixels: (u32, u32),
 }
 
-type ControlAttachmentData = (
-    Entity,
-    &'static SimulatorDevice,
-    &'static Axe,
-    Option<&'static DevicePoints>,
-    Option<&'static DevicePixels>,
-    Option<&'static HidBroker>,
-    Option<&'static SimulatorKeyboard>,
-);
-
 impl DeviceCoordinates {
     pub fn new(points: (f32, f32), pixels: (u32, u32)) -> Option<Self> {
         if points.0 <= 0.0 || points.1 <= 0.0 || pixels.0 == 0 || pixels.1 == 0 {
@@ -81,7 +71,15 @@ impl DeviceCoordinates {
 fn handle_tap_requests(
     mut requests: PopulatedMessageReader<SimulatorTapRequest>,
     active: Query<Entity, With<Selected<SimulatorPlugin>>>,
-    attachments: Query<ControlAttachmentData, Without<Attempt>>,
+    attachments: Query<
+        (
+            Entity,
+            Option<&DevicePoints>,
+            Option<&DevicePixels>,
+            Option<&HidBroker>,
+        ),
+        (With<SimulatorDevice>, With<Axe>, Without<Attempt>),
+    >,
 ) -> Vec<SimulatorControlResponse> {
     let active = active.iter().next();
     let mut responses = Vec::new();
@@ -94,7 +92,7 @@ fn handle_tap_requests(
             });
             continue;
         };
-        let Ok((_, _, _, points, pixels, hid, _)) = attachments.get(target) else {
+        let Ok((_, points, pixels, hid)) = attachments.get(target) else {
             continue;
         };
         let result = match (DeviceCoordinates::from_components(points, pixels), hid) {
@@ -125,7 +123,15 @@ fn handle_tap_requests(
 fn handle_swipe_requests(
     mut requests: PopulatedMessageReader<SimulatorSwipeRequest>,
     active: Query<Entity, With<Selected<SimulatorPlugin>>>,
-    attachments: Query<ControlAttachmentData, Without<Attempt>>,
+    attachments: Query<
+        (
+            Entity,
+            Option<&DevicePoints>,
+            Option<&DevicePixels>,
+            Option<&HidBroker>,
+        ),
+        (With<SimulatorDevice>, With<Axe>, Without<Attempt>),
+    >,
 ) -> Vec<SimulatorControlResponse> {
     let active = active.iter().next();
     let mut responses = Vec::new();
@@ -138,7 +144,7 @@ fn handle_swipe_requests(
             });
             continue;
         };
-        let Ok((_, _, _, points, pixels, hid, _)) = attachments.get(target) else {
+        let Ok((_, points, pixels, hid)) = attachments.get(target) else {
             continue;
         };
         let result = match (DeviceCoordinates::from_components(points, pixels), hid) {
@@ -172,7 +178,10 @@ fn handle_type_text_requests(
     mut requests: PopulatedMessageReader<SimulatorTypeTextRequest>,
     mut inputs: MessageWriter<SimulatorInputRequest>,
     active: Query<Entity, With<Selected<SimulatorPlugin>>>,
-    attachments: Query<ControlAttachmentData, Without<Attempt>>,
+    attachments: Query<
+        (Entity, Has<SimulatorKeyboard>),
+        (With<SimulatorDevice>, With<Axe>, Without<Attempt>),
+    >,
 ) -> Vec<SimulatorControlResponse> {
     let active = active.iter().next();
     let mut responses = Vec::new();
@@ -185,10 +194,10 @@ fn handle_type_text_requests(
             });
             continue;
         };
-        let Ok((_, _, _, _, _, _, keyboard)) = attachments.get(target) else {
+        let Ok((_, has_keyboard)) = attachments.get(target) else {
             continue;
         };
-        if keyboard.is_none() {
+        if !has_keyboard {
             responses.push(SimulatorControlResponse {
                 request_id: request.request_id,
                 result: Err("simulator keyboard is unavailable".to_string()),
@@ -211,7 +220,10 @@ fn handle_key_press_requests(
     mut requests: PopulatedMessageReader<SimulatorKeyPressRequest>,
     mut inputs: MessageWriter<SimulatorInputRequest>,
     active: Query<Entity, With<Selected<SimulatorPlugin>>>,
-    attachments: Query<ControlAttachmentData, Without<Attempt>>,
+    attachments: Query<
+        (Entity, Has<SimulatorKeyboard>),
+        (With<SimulatorDevice>, With<Axe>, Without<Attempt>),
+    >,
 ) -> Vec<SimulatorControlResponse> {
     let active = active.iter().next();
     let mut responses = Vec::new();
@@ -224,10 +236,10 @@ fn handle_key_press_requests(
             });
             continue;
         };
-        let Ok((_, _, _, _, _, _, keyboard)) = attachments.get(target) else {
+        let Ok((_, has_keyboard)) = attachments.get(target) else {
             continue;
         };
-        if keyboard.is_none() {
+        if !has_keyboard {
             responses.push(SimulatorControlResponse {
                 request_id: request.request_id,
                 result: Err("simulator keyboard is unavailable".to_string()),
@@ -250,7 +262,10 @@ fn handle_button_press_requests(
     mut requests: PopulatedMessageReader<SimulatorButtonPressRequest>,
     mut inputs: MessageWriter<SimulatorInputRequest>,
     active: Query<Entity, With<Selected<SimulatorPlugin>>>,
-    attachments: Query<ControlAttachmentData, Without<Attempt>>,
+    attachments: Query<
+        (Entity, Has<SimulatorKeyboard>),
+        (With<SimulatorDevice>, With<Axe>, Without<Attempt>),
+    >,
 ) -> Vec<SimulatorControlResponse> {
     let active = active.iter().next();
     let mut responses = Vec::new();
@@ -263,10 +278,10 @@ fn handle_button_press_requests(
             });
             continue;
         };
-        let Ok((_, _, _, _, _, _, keyboard)) = attachments.get(target) else {
+        let Ok((_, has_keyboard)) = attachments.get(target) else {
             continue;
         };
-        if keyboard.is_none() {
+        if !has_keyboard {
             responses.push(SimulatorControlResponse {
                 request_id: request.request_id,
                 result: Err("simulator keyboard is unavailable".to_string()),

@@ -413,15 +413,17 @@ fn conflict_resolution_waits_for_failed_conflict_writes_to_recover() {
         .create(Uuid::new_v4(), "Independent local save")
         .result
         .unwrap();
-    let root = fixture.root;
-    let (_, busy, conflict) = fixture
+    let account = fixture.account().0;
+    let target = profile.to_string();
+    let activity = fixture
         .app
         .world_mut()
-        .run_system_once(move |projection: crate::SyncProjection| {
-            projection.activity(root, profile)
-        })
+        .query_filtered::<(&Id, &Owner, &ProfileSyncActivity), With<Profile>>()
+        .iter(fixture.app.world())
+        .find(|(id, owner, _)| owner.0 == account && id.0 == target)
+        .map(|(_, _, activity)| activity.clone())
         .unwrap();
-    assert!(busy && conflict);
+    assert!(activity.active && activity.conflict.is_some());
     let persisted: bool = database
         .query_row(
             "select json_extract(value, '$.conflicted') from profile_outbox where id=?1",
@@ -611,24 +613,60 @@ fn revoking_consent_closes_the_dispatch_of_an_already_prepared_frame() {
     let entity = request.entity;
     let connection = request.connection;
     let change = request.change.clone();
-    assert!(
-        fixture
-            .app
-            .world_mut()
-            .run_system_once(move |context: crate::sync_runtime::Context| context
-                .permits(entity, connection, &change))
-            .unwrap()
-    );
+    let permits =
+        |app: &mut App, entity: Entity, connection: Entity, change: crate::wire::ProfileChange| {
+            app.world_mut()
+                .run_system_once(
+                    move |sessions: Query<&crate::sync_runtime::SyncSession, With<crate::Root>>,
+                          dispatches: Query<
+                        crate::sync_runtime::DispatchContext,
+                        With<crate::sync_runtime::Outbound>,
+                    >,
+                          profiles: Query<
+                        crate::sync_runtime::ProfileContext,
+                        (With<Profile>, Without<crate::mutations::Proposal>),
+                    >,
+                          selections: Query<
+                        (&ChildOf, &crate::mutations::Target, &SyncEnabled),
+                        With<vmux_ecs::Operation>,
+                    >| {
+                        dispatches.get(entity).is_ok_and(|pending| {
+                            let root = pending.parent.parent();
+                            let matches = pending.id.0 == change.operation_id.to_string()
+                                && pending.target.0 == change.id
+                                && pending.base.0 == Some(change.base_revision)
+                                && pending.sent.connection == connection
+                                && pending.deleted == change.name.is_none()
+                                && (pending.deleted
+                                    || pending.name.map(|name| name.as_str())
+                                        == change.name.as_deref());
+                            matches
+                                && sessions.get(root).is_ok_and(|session| {
+                                    session.connection == Some(connection)
+                                        && session.origin == *pending.origin
+                                        && session.binding_revision == pending.sent.binding_revision
+                                        && !selections.iter().any(|(parent, target, enabled)| {
+                                            parent.parent() == root
+                                                && target.0 == change.id
+                                                && !enabled.0
+                                        })
+                                        && profiles.iter().any(|profile| {
+                                            profile.id.0 == change.id.to_string()
+                                                && profile.enabled.is_some_and(|enabled| enabled.0)
+                                                && profile.owner.0 == session.account
+                                                && (profile.origin != Some(&session.origin)
+                                                    || !profile.deleted)
+                                        })
+                                })
+                        })
+                    },
+                )
+                .unwrap()
+        };
+    assert!(permits(&mut fixture.app, entity, connection, change));
     fixture.select(profile, false).result.unwrap();
     let change = request.change;
-    assert!(
-        !fixture
-            .app
-            .world_mut()
-            .run_system_once(move |context: crate::sync_runtime::Context| context
-                .permits(entity, connection, &change))
-            .unwrap()
-    );
+    assert!(!permits(&mut fixture.app, entity, connection, change));
     assert!(data.path().join("profiles/personal").exists());
 }
 

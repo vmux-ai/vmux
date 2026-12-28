@@ -12,9 +12,8 @@ use super::{
     PublicKeyHex, Registered, Rejected, RemoteAccount, SendRequest, Server, SessionToken, Slowed,
     TransportReady, Verified, Waiting,
 };
-use crate::catalog::Catalog;
 use crate::wire::Request;
-use crate::{Account, Binding, Failure, LinkRequest, Location};
+use crate::{Account, Binding, Failure, LinkRequest, Location, Root};
 
 pub(super) struct HandshakePlugin;
 
@@ -371,7 +370,7 @@ fn bind(
         ),
         With<Connection>,
     >,
-    catalog: Catalog,
+    accounts: Query<(&vmux_ecs::Uuid, Option<&ChildOf>), (With<Account>, Without<Root>)>,
     mut links: MessageWriter<LinkRequest>,
     mut commands: Commands,
 ) {
@@ -379,11 +378,11 @@ fn bind(
         if *phase != Phase::LookingUp {
             continue;
         }
-        if account.0.is_nil()
-            || catalog
-                .account(owner.parent())
-                .is_none_or(|(_, id)| id != scope.0)
-        {
+        let matches = accounts.iter().any(|(id, parent)| {
+            parent.is_some_and(|p| p.parent() == owner.parent())
+                && id.0.parse::<Uuid>().ok() == Some(scope.0)
+        });
+        if account.0.is_nil() || !matches {
             commands
                 .entity(entity)
                 .insert(Rejected(Failure::account_mismatch()));

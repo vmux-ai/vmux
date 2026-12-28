@@ -3,10 +3,9 @@ use std::time::{Duration, Instant};
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use uuid::Uuid;
-use vmux_ecs::{JobWake, OperationBundle};
+use vmux_ecs::{JobWake, OperationBundle, Uuid as Id};
 
 use crate::availability::SecureCredentials;
-use crate::catalog::Catalog;
 use crate::cloud::transport::{LocalCertificate, NativePeer, Reply};
 use crate::connection::{
     ChallengeSignature, DeviceKey, OpenRequest, PollReady, PollRequest, Rejected, SendRequest,
@@ -77,47 +76,16 @@ struct ProvenDevice(Uuid);
 #[derive(Component)]
 struct NextAt(Instant);
 
-#[derive(bevy_ecs::system::SystemParam)]
-struct Current<'w, 's> {
-    catalog: Catalog<'w, 's>,
-    roots: Query<
-        'w,
-        's,
-        (
-            &'static Server,
-            &'static Location,
-            Option<&'static LocalCertificate>,
-        ),
-        (With<Root>, With<SecureCredentials>),
-    >,
-    accounts: Query<'w, 's, &'static Binding, With<Account>>,
-}
-
-impl Current<'_, '_> {
-    fn context(&self, root: Entity) -> Option<(Context, Server, Option<LocalCertificate>)> {
-        let (account, local) = self.catalog.account(root)?;
-        let (server, location, certificate) = self.roots.get(root).ok()?;
-        let binding = self.accounts.get(account).ok()?;
-        if !crate::BindingState::from(binding).valid || binding.server != server.to_string() {
-            return None;
-        }
-        let remote = Uuid::parse_str(binding.account_id.as_deref()?).ok()?;
-        Some((
-            Context {
-                account,
-                local,
-                remote,
-                generation: binding.credential_generation,
-                data: location.0.clone(),
-            },
-            server.clone(),
-            certificate.cloned(),
-        ))
-    }
-}
-
 fn retire(
-    roots: Query<(Entity, Has<RelayAssertion>), With<Root>>,
+    roots: Query<
+        (
+            Entity,
+            Has<RelayAssertion>,
+            Option<(&Server, &Location, Option<&LocalCertificate>)>,
+            Has<SecureCredentials>,
+        ),
+        With<Root>,
+    >,
     peers: Query<
         (
             Entity,
@@ -128,49 +96,116 @@ fn retire(
         ),
         With<Peer>,
     >,
-    current: Current,
+    accounts: Query<(Entity, &Id, &Binding, Option<&ChildOf>), (With<Account>, Without<Root>)>,
     mut commands: Commands,
 ) {
-    for (root, has_assertion) in &roots {
-        if has_assertion && current.context(root).is_none() {
+    for (root, has_assertion, config, secure) in &roots {
+        if !has_assertion {
+            continue;
+        }
+        let valid = secure
+            && config.is_some_and(|(server, _, _)| {
+                accounts.iter().any(|(_, id, binding, parent)| {
+                    parent.is_some_and(|p| p.parent() == root)
+                        && id.0.parse::<Uuid>().is_ok()
+                        && crate::BindingState::from(binding).valid
+                        && binding.server == server.to_string()
+                        && binding
+                            .account_id
+                            .as_deref()
+                            .and_then(|s| Uuid::parse_str(s).ok())
+                            .is_some()
+                })
+            });
+        if !valid {
             commands
                 .entity(root)
                 .remove::<(RelayAssertion, RelayAssertionUnavailable)>();
         }
     }
     for (entity, owner, context, server, certificate) in &peers {
-        let valid =
-            current
-                .context(owner.parent())
-                .is_some_and(|(now, now_server, now_certificate)| {
-                    *context == now
-                        && *server == now_server
-                        && certificate == now_certificate.as_ref()
-                });
+        let root = owner.parent();
+        let valid = roots
+            .get(root)
+            .ok()
+            .filter(|(_, _, _, secure)| *secure)
+            .and_then(|(_, _, config, _)| config)
+            .and_then(|(now_server, location, now_cert)| {
+                let (account, id, binding, _) = accounts
+                    .iter()
+                    .find(|(_, _, _, parent)| parent.is_some_and(|p| p.parent() == root))?;
+                let local = id.0.parse().ok()?;
+                if !crate::BindingState::from(binding).valid
+                    || binding.server != now_server.to_string()
+                {
+                    return None;
+                }
+                let remote = Uuid::parse_str(binding.account_id.as_deref()?).ok()?;
+                Some((
+                    Context {
+                        account,
+                        local,
+                        remote,
+                        generation: binding.credential_generation,
+                        data: location.0.clone(),
+                    },
+                    now_server,
+                    now_cert,
+                ))
+            })
+            .is_some_and(|(now, now_server, now_certificate)| {
+                *context == now && server == now_server && certificate == now_certificate
+            });
         if valid {
             continue;
         }
         commands.entity(entity).despawn();
-        if let Ok(mut root) = commands.get_entity(owner.parent()) {
+        if let Ok(mut root) = commands.get_entity(root) {
             root.remove::<(RelayAssertion, RelayAssertionUnavailable)>();
         }
     }
 }
 
 fn configure(
-    roots: Populated<Entity, (With<Root>, With<SecureCredentials>)>,
+    roots: Populated<
+        (Entity, &Server, &Location, Option<&LocalCertificate>),
+        (With<Root>, With<SecureCredentials>),
+    >,
     peers: Query<&ChildOf, With<Peer>>,
-    current: Current,
+    accounts: Query<(Entity, &Id, &Binding, Option<&ChildOf>), (With<Account>, Without<Root>)>,
     mut requests: MessageWriter<StoredKeyRequest>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
-    for root in &roots {
+    for (root, server, location, certificate) in &roots {
         if peers.iter().any(|owner| owner.parent() == root) {
             continue;
         }
-        let Some((context, server, certificate)) = current.context(root) else {
+        let Some((account, id, binding, _)) = accounts
+            .iter()
+            .find(|(_, _, _, parent)| parent.is_some_and(|p| p.parent() == root))
+        else {
             continue;
+        };
+        let Ok(local) = id.0.parse() else {
+            continue;
+        };
+        if !crate::BindingState::from(binding).valid || binding.server != server.to_string() {
+            continue;
+        }
+        let Some(remote) = binding
+            .account_id
+            .as_deref()
+            .and_then(|s| Uuid::parse_str(s).ok())
+        else {
+            continue;
+        };
+        let context = Context {
+            account,
+            local,
+            remote,
+            generation: binding.credential_generation,
+            data: location.0.clone(),
         };
         let scope = format!("{}/{}/{}", context.local, server, context.generation);
         let data = context.data.clone();
@@ -181,7 +216,7 @@ fn configure(
                 NativePeer,
                 Step::Key,
                 context,
-                server,
+                server.clone(),
                 ChildOf(root),
             ))
             .id();
@@ -191,7 +226,7 @@ fn configure(
             scope,
         });
         if let Some(certificate) = certificate {
-            commands.entity(entity).insert(certificate);
+            commands.entity(entity).insert(certificate.clone());
         }
         if let Some(wake) = &wake {
             wake.0.wake_by_ref();

@@ -1,8 +1,7 @@
 use super::super::device::{Axe, SimulatorDevice};
 use super::{
-    AttachedRoute, Attaching, Attempt, AttemptAxe, AttemptDevice, Available, Boot, BootReady,
-    Booted, Busy, Candidates, Failure, NativePaths, NativeTask, Phase, Probe, ProvisionSet,
-    Reported, Selecting,
+    AttachedRoute, Attempt, AttemptAxe, AttemptDevice, Available, Boot, BootReady, Booted, Busy,
+    Candidates, Failure, NativePaths, NativeTask, Phase, Probe, ProvisionSet, Reported, Selecting,
 };
 use crate::storage::axe::AxeProcess;
 use crate::storage::simctl::SimctlProcess;
@@ -33,7 +32,7 @@ fn probe(
             &mut Candidates,
             Option<&Probe>,
         ),
-        Attaching,
+        (With<Attempt>, Without<Busy>, Without<Failure>),
     >,
     wake: Option<Res<JobWake>>,
     If(paths): If<Single<&NativePaths>>,
@@ -101,7 +100,12 @@ fn materialize(
             Option<&Booted>,
             Option<&Available>,
         ),
-        (Attaching, Or<(With<Booted>, With<Available>)>),
+        (
+            With<Attempt>,
+            Without<Busy>,
+            Without<Failure>,
+            Or<(With<Booted>, With<Available>)>,
+        ),
     >,
     mut commands: Commands,
 ) {
@@ -284,7 +288,10 @@ fn select(
 }
 
 fn boot(
-    requests: Populated<(Entity, &Phase, &OperationState, &AttemptDevice, &Boot), Attaching>,
+    requests: Populated<
+        (Entity, &Phase, &OperationState, &AttemptDevice, &Boot),
+        (With<Attempt>, Without<Busy>, Without<Failure>),
+    >,
     If(paths): If<Single<&NativePaths>>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
@@ -324,7 +331,7 @@ fn wait_boot(
             &Boot,
             &BootReady,
         ),
-        Attaching,
+        (With<Attempt>, Without<Busy>, Without<Failure>),
     >,
     mut commands: Commands,
 ) {

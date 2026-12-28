@@ -4,6 +4,7 @@ use std::time::Duration;
 
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
+use bevy_ecs::query::QueryData;
 use rusqlite::{Connection, TransactionBehavior, params};
 use uuid::Uuid;
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
@@ -17,15 +18,15 @@ use vmux_test::TestDriver;
 use super::settlement::{Acknowledge, PendingAcknowledge, PendingSaveConflict, SaveConflict};
 use super::store::{SyncDb, SyncTx};
 use super::{
-    Attempts, BaseRevision, Busy, Conflict, Context, Delayed, DiscoveryDelayed, DiscoveryPause,
-    DiscoverySyncPause, Outbound, Pause, Refresh, SentOn, SyncPause, SyncPhase, TaskOwner,
-    TaskResultFilter,
+    Attempts, BaseRevision, Busy, Conflict, Delayed, DiscoveryDelayed, DiscoveryPause,
+    DiscoverySyncPause, Outbound, Pause, ProfileContext, Refresh, SentOn, SyncPause, SyncPhase,
+    SyncSession, TaskOwner,
 };
 use crate::cloud::transport::Reply;
-use crate::mutations::Target;
+use crate::mutations::{Proposal, Target};
 use crate::sync::{Origin, Pending, UploadRequest};
 use crate::wire::{ProfileChange, Response};
-use crate::{Location, Root};
+use crate::{Location, Profile, Root, SyncEnabled};
 
 pub(super) struct TransferPlugin;
 
@@ -120,18 +121,22 @@ fn submit_seal(
     }
 }
 
+#[derive(QueryData)]
+#[query_data(mutable)]
+struct SealResult {
+    entity: Entity,
+    outcome: Option<&'static mut SealOutcome>,
+    failed: Option<&'static BlockingTaskFailed<SealOutcome>>,
+    owner: &'static TaskOwner<SealOutcome>,
+    parent: Option<&'static ChildOf>,
+    sent: Option<&'static SentOn>,
+    origin: Option<&'static Origin>,
+    attempts: Option<&'static Attempts>,
+}
+
 fn seal(
     pending: Populated<
-        '_,
-        '_,
-        (
-            Entity,
-            &'static ChildOf,
-            &'static Id,
-            &'static Target,
-            &'static Origin,
-            &'static vmux_ecs::Order,
-        ),
+        (Entity, &ChildOf, &Id, &Target, &Origin, &vmux_ecs::Order),
         (
             With<Outbound>,
             Without<Busy>,
@@ -139,24 +144,22 @@ fn seal(
             Without<Delayed>,
         ),
     >,
-    busy: Query<'_, '_, (&'static ChildOf, &'static Origin), (With<Outbound>, With<Busy>)>,
-    context: Context,
-    roots: Query<&Location, With<Root>>,
+    busy: Query<(&ChildOf, &Origin), (With<Outbound>, With<Busy>)>,
+    roots: Query<(&Location, Option<&SyncSession>), With<Root>>,
+    profiles: Query<ProfileContext, (With<Profile>, Without<Proposal>)>,
+    selections: Query<(&ChildOf, &Target, &SyncEnabled), With<Operation>>,
+    conflicts: Query<(&ChildOf, &Target, &Origin), (With<Outbound>, With<Conflict>)>,
     mut commands: Commands,
-    conflicts: Query<
-        '_,
-        '_,
-        (&'static ChildOf, &'static Target, &'static Origin),
-        (With<Outbound>, With<Conflict>),
-    >,
 ) {
     let mut ordered: Vec<_> = pending.iter().collect();
     ordered.sort_by_key(|item| item.5.0);
     let mut active = std::collections::HashSet::new();
     for (owner, origin) in &busy {
-        if context
-            .origin(owner.parent())
-            .is_some_and(|(current, _)| current == *origin)
+        if roots
+            .get(owner.parent())
+            .ok()
+            .and_then(|(_, session)| session)
+            .is_some_and(|session| session.origin == *origin)
         {
             active.insert(owner.parent());
         }
@@ -166,10 +169,13 @@ fn seal(
         if active.contains(&root) {
             continue;
         }
-        let Some((connection, current, binding_revision)) = context.connection(root) else {
+        let Ok((path, Some(session))) = roots.get(root) else {
             continue;
         };
-        if current != *origin {
+        let Some(connection) = session.connection else {
+            continue;
+        };
+        if session.origin != *origin {
             continue;
         }
         if conflicts.iter().any(|(parent, conflicting, current)| {
@@ -177,11 +183,24 @@ fn seal(
         }) {
             continue;
         }
-        let Some((_, revision)) = context.profile(root, target.0, origin) else {
+        if selections.iter().any(|(parent, profile, enabled)| {
+            parent.parent() == root && profile.0 == target.0 && !enabled.0
+        }) {
+            continue;
+        }
+        let target_id = target.0.to_string();
+        let Some(profile) = profiles.iter().find(|profile| {
+            profile.id.0 == target_id
+                && profile.owner.0 == session.account
+                && profile.enabled.is_some_and(|enabled| enabled.0)
+                && (profile.origin != Some(origin) || !profile.deleted)
+        }) else {
             continue;
         };
-        let Ok(path) = roots.get(root) else {
-            continue;
+        let revision = if profile.origin == Some(origin) {
+            profile.remote.map_or(0, |r| r.0)
+        } else {
+            0
         };
         let Ok(operation) = id.0.parse() else {
             continue;
@@ -190,7 +209,7 @@ fn seal(
             Busy,
             SentOn {
                 connection,
-                binding_revision,
+                binding_revision: session.binding_revision,
             },
             Seal {
                 data: path.0.clone(),
@@ -205,132 +224,116 @@ fn seal(
 
 fn receive_seal(
     mut results: Populated<
-        (
-            Entity,
-            Option<&mut SealOutcome>,
-            Option<&BlockingTaskFailed<SealOutcome>>,
-            &TaskOwner<SealOutcome>,
-            Option<&ChildOf>,
-        ),
-        TaskResultFilter<SealOutcome>,
+        SealResult,
+        Or<(With<SealOutcome>, With<BlockingTaskFailed<SealOutcome>>)>,
     >,
-    context: Context,
-    sent: Query<(&ChildOf, &SentOn, &Origin)>,
+    sessions: Query<&SyncSession, With<Root>>,
+    profiles: Query<ProfileContext, (With<Profile>, Without<Proposal>)>,
+    selections: Query<(&ChildOf, &Target, &SyncEnabled), With<Operation>>,
     mut requests: MessageWriter<UploadRequest>,
-    mut commands: Commands,
-    attempts: Query<&Attempts>,
     wake: Option<Res<JobWake>>,
+    mut commands: Commands,
 ) {
-    for (entity, outcome, failed, owner, parent) in &mut results {
+    for mut item in &mut results {
+        let entity = item.entity;
         commands.entity(entity).remove::<(
             SealOutcome,
             BlockingTaskFailed<SealOutcome>,
             TaskOwner<SealOutcome>,
             Seal,
         )>();
-        if owner.0 != parent.map(ChildOf::parent) {
+        if item.owner.0 != item.parent.map(ChildOf::parent) {
             continue;
         }
-        let value = match (outcome, failed) {
-            (Some(mut outcome), _) => outcome.0.take().unwrap_or_else(|| Err("consumed".into())),
+        let value = match (item.outcome.as_deref_mut(), item.failed) {
+            (Some(outcome), _) => outcome.0.take().unwrap_or_else(|| Err("consumed".into())),
             (None, Some(failed)) => Err(failed.error.to_string()),
             (None, None) => continue,
         };
-        let Ok((parent, sent, origin)) = sent.get(entity) else {
+        let (Some(parent), Some(sent), Some(origin)) = (item.parent, item.sent, item.origin) else {
             continue;
         };
-        if let Ok(entry) = value {
-            if let Some(base_revision) = entry.base_revision
-                && context.connection(parent.parent()).is_some_and(
-                    |(connection, current, revision)| {
-                        connection == sent.connection
-                            && current == *origin
-                            && revision == sent.binding_revision
-                            && context
-                                .profile(parent.parent(), entry.profile_id, origin)
-                                .is_some()
-                    },
-                )
-            {
-                requests.write(UploadRequest {
-                    entity,
-                    connection: sent.connection,
-                    change: ProfileChange {
-                        operation_id: entry.operation_id,
-                        id: entry.profile_id,
-                        base_revision,
-                        name: entry.name,
-                    },
-                });
-                if let Some(wake) = &wake {
-                    wake.0.wake_by_ref();
-                }
-                commands
-                    .entity(entity)
-                    .insert((Sending, BaseRevision(entry.base_revision)));
-            } else {
-                let count = Attempts(
-                    attempts
-                        .get(entity)
-                        .map_or(0, |value| value.0.saturating_add(1)),
-                );
-                let delay = Duration::from(&count);
-                commands
-                    .entity(entity)
-                    .remove::<Busy>()
-                    .insert((count, Pause { duration: delay }));
-                commands.entity(parent.parent()).insert(Refresh);
+        let root = parent.parent();
+        let mut dispatched = false;
+        if let Ok(entry) = value
+            && let Some(base_revision) = entry.base_revision
+            && let Ok(session) = sessions.get(root)
+            && session.connection == Some(sent.connection)
+            && session.origin == *origin
+            && session.binding_revision == sent.binding_revision
+            && !selections.iter().any(|(parent, target, enabled)| {
+                parent.parent() == root && target.0 == entry.profile_id && !enabled.0
+            })
+            && profiles.iter().any(|profile| {
+                profile.id.0 == entry.profile_id.to_string()
+                    && profile.owner.0 == session.account
+                    && profile.enabled.is_some_and(|enabled| enabled.0)
+                    && (profile.origin != Some(origin) || !profile.deleted)
+            })
+        {
+            requests.write(UploadRequest {
+                entity,
+                connection: sent.connection,
+                change: ProfileChange {
+                    operation_id: entry.operation_id,
+                    id: entry.profile_id,
+                    base_revision,
+                    name: entry.name,
+                },
+            });
+            if let Some(wake) = &wake {
+                wake.0.wake_by_ref();
             }
-        } else {
-            let count = Attempts(
-                attempts
-                    .get(entity)
-                    .map_or(0, |value| value.0.saturating_add(1)),
-            );
+            commands
+                .entity(entity)
+                .insert((Sending, BaseRevision(entry.base_revision)));
+            dispatched = true;
+        }
+        if !dispatched {
+            let count = Attempts(item.attempts.map_or(0, |value| value.0.saturating_add(1)));
             let delay = Duration::from(&count);
             commands
                 .entity(entity)
                 .remove::<Busy>()
                 .insert((count, Pause { duration: delay }));
-            commands.entity(parent.parent()).insert(Refresh);
+            commands.entity(root).insert(Refresh);
         }
     }
 }
 
 fn receive_upload(
     mut pending: Populated<
-        '_,
-        '_,
         (
             Entity,
-            &'static ChildOf,
-            &'static Id,
-            &'static Target,
-            &'static Origin,
-            &'static SentOn,
-            &'static BaseRevision,
-            &'static mut Reply,
+            &ChildOf,
+            &Id,
+            &Target,
+            &Origin,
+            &SentOn,
+            &BaseRevision,
+            &mut Reply,
         ),
         With<Sending>,
     >,
-    context: Context,
-    roots: Query<&Location, With<Root>>,
+    roots: Query<(&Location, Option<&SyncSession>), With<Root>>,
     mut commands: Commands,
     attempts: Query<&Attempts>,
 ) {
     for (entity, parent, id, target, origin, sent, base, mut reply) in &mut pending {
         let root = parent.parent();
-        let current = context
-            .connection(root)
-            .is_some_and(|(connection, current, revision)| {
-                connection == sent.connection
-                    && current == *origin
-                    && revision == sent.binding_revision
+        let current = roots
+            .get(root)
+            .ok()
+            .and_then(|(_, session)| session)
+            .is_some_and(|session| {
+                session.connection == Some(sent.connection)
+                    && session.origin == *origin
+                    && session.binding_revision == sent.binding_revision
             });
         let value = reply.0.take();
         let mut retry = !current;
         if current {
-            let Ok(path) = roots.get(root) else {
+            let Ok((path, _)) = roots.get(root) else {
                 continue;
             };
             match value {

@@ -3,7 +3,6 @@ use std::time::Duration;
 
 use bevy_app::{App, Plugin, PreStartup, Update};
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 use serde_json::json;
 use tokio::sync::oneshot;
 use vmux_api::protocol::{ClientMessage, ProcessId};
@@ -38,10 +37,12 @@ impl Plugin for SessionCliPlugin {
         if !app.world().contains_resource::<ServiceCliEnvConfig>() {
             app.insert_resource(ServiceCliEnvConfig::from(ProcessServiceCliEnv));
         }
-        app.add_systems(PreStartup, spawn_runtime).add_systems(
-            Update,
-            (list, create, attach, kill, check_exists, poll_tasks),
-        );
+        app.add_observer(on_failed)
+            .add_systems(PreStartup, spawn_runtime)
+            .add_systems(
+                Update,
+                (list, create, attach, kill, check_exists, poll_tasks),
+            );
     }
 }
 
@@ -70,68 +71,29 @@ fn spawn_runtime(world: &mut World) {
     }
 }
 
-#[derive(SystemParam)]
-struct SessionCliSpawner<'w, 's> {
-    runtimes: Query<'w, 's, &'static SessionCliRuntime>,
-    wake: Option<Res<'w, CliWake>>,
-    commands: Commands<'w, 's>,
+#[derive(EntityEvent)]
+struct SessionCliFailed {
+    entity: Entity,
+    json: bool,
+    error: String,
 }
 
-impl SessionCliSpawner<'_, '_> {
-    fn fail(&mut self, invocation: Entity, json: bool, error: String) {
-        if json {
-            println!("{}", json!({ "ok": false, "error": error }));
-            self.commands.entity(invocation).insert(CliOutcome(Ok(1)));
-        } else {
-            self.commands
-                .entity(invocation)
-                .insert(CliOutcome(Err(error)));
-        }
-    }
-
-    fn resolve_dir(&self, invocation: &CliInvocation) -> Result<String, String> {
-        let Some(raw) = vmux_ecs::cli::CliArgValue::from((invocation, "dir")).0 else {
-            return Ok(std::env::current_dir()
-                .ok()
-                .map(|path| path.to_string_lossy().into_owned())
-                .unwrap_or_else(|| "/".to_string()));
-        };
-        let trimmed = raw.trim();
-        if trimmed.is_empty() || Path::new(trimmed).is_absolute() {
-            return Ok(trimmed.to_string());
-        }
-        std::env::current_dir()
-            .map(|dir| dir.join(trimmed).to_string_lossy().into_owned())
-            .map_err(|error| format!("cannot resolve current directory: {error}"))
-    }
-
-    fn spawn_task<F>(&mut self, invocation: Entity, json: bool, future: F)
-    where
-        F: std::future::Future<Output = Result<SessionCliOutcome, String>> + Send + 'static,
-    {
-        let Ok(runtime) = self.runtimes.single() else {
-            self.fail(invocation, json, "CLI async runtime unavailable".into());
-            return;
-        };
-        let (sender, receiver) = oneshot::channel();
-        let wake = self.wake.as_deref().cloned();
-        drop(runtime.0.spawn(async move {
-            let _ = sender.send(future.await);
-            if let Some(wake) = wake {
-                wake.0.unpark();
-            }
-        }));
-        self.commands.spawn(SessionCliTask {
-            invocation,
-            json,
-            receiver,
-        });
+fn on_failed(trigger: On<SessionCliFailed>, mut commands: Commands) {
+    if trigger.json {
+        println!("{}", json!({ "ok": false, "error": trigger.error }));
+        commands.entity(trigger.entity).insert(CliOutcome(Ok(1)));
+    } else {
+        commands
+            .entity(trigger.entity)
+            .insert(CliOutcome(Err(trigger.error.clone())));
     }
 }
 
 fn list(
     invocations: Populated<(Entity, &CliInvocation), Added<CliInvocation>>,
-    mut spawner: SessionCliSpawner,
+    runtimes: Query<&SessionCliRuntime>,
+    wake: Option<Res<CliWake>>,
+    mut commands: Commands,
 ) {
     for (entity, invocation) in &invocations {
         if invocation.command != "agent.session.ls" {
@@ -143,13 +105,34 @@ fn list(
             .map(str::trim)
             .filter(|v| !v.is_empty())
             .map(str::to_string);
+        let Ok(runtime) = runtimes.single() else {
+            commands.trigger(SessionCliFailed {
+                entity,
+                json: json_out,
+                error: "CLI async runtime unavailable".into(),
+            });
+            continue;
+        };
         let client = DaemonSessionClient { profile };
-        spawner.spawn_task(entity, json_out, async move {
-            let processes = client.list_processes().await?;
-            Ok(SessionCliOutcome {
-                text: SessionListFormatter(&processes).format(json_out),
-                exit_code: 0,
-            })
+        let (sender, receiver) = oneshot::channel();
+        let wake = wake.as_deref().cloned();
+        drop(runtime.0.spawn(async move {
+            let outcome = match client.list_processes().await {
+                Ok(processes) => Ok(SessionCliOutcome {
+                    text: SessionListFormatter(&processes).format(json_out),
+                    exit_code: 0,
+                }),
+                Err(error) => Err(error),
+            };
+            let _ = sender.send(outcome);
+            if let Some(wake) = wake {
+                wake.0.unpark();
+            }
+        }));
+        commands.spawn(SessionCliTask {
+            invocation: entity,
+            json: json_out,
+            receiver,
         });
     }
 }
@@ -157,7 +140,9 @@ fn list(
 fn create(
     invocations: Populated<(Entity, &CliInvocation), Added<CliInvocation>>,
     env_config: Res<ServiceCliEnvConfig>,
-    mut spawner: SessionCliSpawner,
+    runtimes: Query<&SessionCliRuntime>,
+    wake: Option<Res<CliWake>>,
+    mut commands: Commands,
 ) {
     for (entity, invocation) in &invocations {
         if invocation.command != "agent.session.new" {
@@ -169,13 +154,7 @@ fn create(
             .map(str::trim)
             .filter(|v| !v.is_empty())
             .map(str::to_string);
-        let cwd = match spawner.resolve_dir(invocation) {
-            Ok(cwd) => cwd,
-            Err(error) => {
-                spawner.fail(entity, json_out, error);
-                continue;
-            }
-        };
+        let dir = value("dir").map(str::trim).map(str::to_string);
         let command_args: Vec<String> = vmux_ecs::cli::CliArgValues::from((invocation, "command"))
             .0
             .into_iter()
@@ -200,52 +179,75 @@ fn create(
             .unwrap_or(24)
             .clamp(1, 500);
         let name = value("name").map(str::to_string);
+        let Ok(runtime) = runtimes.single() else {
+            commands.trigger(SessionCliFailed {
+                entity,
+                json: json_out,
+                error: "CLI async runtime unavailable".into(),
+            });
+            continue;
+        };
         let client = DaemonSessionClient { profile };
-        spawner.spawn_task(entity, json_out, async move {
-            let process_id = ProcessId::default();
-            let mut env = vec![("VMUX_PROCESS_ID".to_string(), process_id.to_string())];
-            if let Some(label) = name.as_deref() {
-                env.push(("VMUX_SESSION_NAME".to_string(), label.to_string()));
-            }
-            let pid = client
-                .create_process(
-                    process_id,
-                    ClientMessage::CreateProcess {
+        let (sender, receiver) = oneshot::channel();
+        let wake = wake.as_deref().cloned();
+        drop(runtime.0.spawn(async move {
+            let outcome = async move {
+                let cwd = match dir.as_deref() {
+                    None => std::env::current_dir()
+                        .ok()
+                        .map_or_else(|| "/".to_string(), |p| p.to_string_lossy().into_owned()),
+                    Some(d) if d.is_empty() || Path::new(d).is_absolute() => d.to_string(),
+                    Some(d) => std::env::current_dir()
+                        .map(|base| base.join(d).to_string_lossy().into_owned())
+                        .map_err(|error| format!("cannot resolve current directory: {error}"))?,
+                };
+                let process_id = ProcessId::default();
+                let mut env = vec![("VMUX_PROCESS_ID".to_string(), process_id.to_string())];
+                if let Some(label) = name.as_deref() {
+                    env.push(("VMUX_SESSION_NAME".to_string(), label.to_string()));
+                }
+                let pid = client
+                    .create_process(
                         process_id,
-                        command: program.clone(),
-                        args,
-                        cwd: cwd.clone(),
-                        env,
-                        cols,
-                        rows,
-                        persistent: true,
-                        history_limit: None,
-                    },
-                )
-                .await?;
-            let text = if json_out {
-                json!({
-                    "ok": true,
-                    "id": process_id.to_string(),
-                    "pid": pid,
-                    "name": name,
-                    "shell": program,
-                    "cwd": cwd,
-                    "cols": cols,
-                    "rows": rows,
-                })
-                .to_string()
-            } else {
-                format!("{process_id}\tpid={pid}\t{cwd}")
-            };
-            Ok(SessionCliOutcome { text, exit_code: 0 })
+                        ClientMessage::CreateProcess {
+                            process_id,
+                            command: program.clone(),
+                            args,
+                            cwd: cwd.clone(),
+                            env,
+                            cols,
+                            rows,
+                            persistent: true,
+                            history_limit: None,
+                        },
+                    )
+                    .await?;
+                let text = if json_out {
+                    json!({ "ok": true, "id": process_id.to_string(), "pid": pid, "name": name, "shell": program, "cwd": cwd, "cols": cols, "rows": rows }).to_string()
+                } else {
+                    format!("{process_id}\tpid={pid}\t{cwd}")
+                };
+                Ok(SessionCliOutcome { text, exit_code: 0 })
+            }
+            .await;
+            let _ = sender.send(outcome);
+            if let Some(wake) = wake {
+                wake.0.unpark();
+            }
+        }));
+        commands.spawn(SessionCliTask {
+            invocation: entity,
+            json: json_out,
+            receiver,
         });
     }
 }
 
 fn attach(
     invocations: Populated<(Entity, &CliInvocation), Added<CliInvocation>>,
-    mut spawner: SessionCliSpawner,
+    runtimes: Query<&SessionCliRuntime>,
+    wake: Option<Res<CliWake>>,
+    mut commands: Commands,
 ) {
     for (entity, invocation) in &invocations {
         if invocation.command != "agent.session.attach" {
@@ -260,40 +262,64 @@ fn attach(
         let target = value("target")
             .or_else(|| value("target_pos"))
             .map(str::to_string);
+        let Ok(runtime) = runtimes.single() else {
+            commands.trigger(SessionCliFailed {
+                entity,
+                json: json_out,
+                error: "CLI async runtime unavailable".into(),
+            });
+            continue;
+        };
         let client = DaemonSessionClient {
             profile: profile.clone(),
         };
-        spawner.spawn_task(entity, json_out, async move {
-            let processes = client.list_processes().await?;
-            let chosen = match target.as_deref() {
-                Some(raw) => DaemonProcessMatcher(&processes).find(raw)?.clone(),
-                None => processes
-                    .last()
-                    .cloned()
-                    .ok_or_else(|| "no active daemon sessions to attach".to_string())?,
-            };
-            if !StdinIsTty::from(()).0 {
-                return Err("vmux session attach requires a terminal (TTY)".to_string());
+        let (sender, receiver) = oneshot::channel();
+        let wake = wake.as_deref().cloned();
+        drop(runtime.0.spawn(async move {
+            let outcome = async move {
+                let processes = client.list_processes().await?;
+                let chosen = match target.as_deref() {
+                    Some(raw) => DaemonProcessMatcher(&processes).find(raw)?.clone(),
+                    None => processes
+                        .last()
+                        .cloned()
+                        .ok_or_else(|| "no active daemon sessions to attach".to_string())?,
+                };
+                if !StdinIsTty::from(()).0 {
+                    return Err("vmux session attach requires a terminal (TTY)".to_string());
+                }
+                AttachSession {
+                    profile,
+                    process_id: chosen.id,
+                }
+                .run()
+                .await?;
+                let text = if json_out {
+                    json!({ "ok": true, "detached": chosen.id.to_string() }).to_string()
+                } else {
+                    String::new()
+                };
+                Ok(SessionCliOutcome { text, exit_code: 0 })
             }
-            AttachSession {
-                profile,
-                process_id: chosen.id,
+            .await;
+            let _ = sender.send(outcome);
+            if let Some(wake) = wake {
+                wake.0.unpark();
             }
-            .run()
-            .await?;
-            let text = if json_out {
-                json!({ "ok": true, "detached": chosen.id.to_string() }).to_string()
-            } else {
-                String::new()
-            };
-            Ok(SessionCliOutcome { text, exit_code: 0 })
+        }));
+        commands.spawn(SessionCliTask {
+            invocation: entity,
+            json: json_out,
+            receiver,
         });
     }
 }
 
 fn kill(
     invocations: Populated<(Entity, &CliInvocation), Added<CliInvocation>>,
-    mut spawner: SessionCliSpawner,
+    runtimes: Query<&SessionCliRuntime>,
+    wake: Option<Res<CliWake>>,
+    mut commands: Commands,
 ) {
     for (entity, invocation) in &invocations {
         if invocation.command != "agent.session.kill" {
@@ -311,44 +337,68 @@ fn kill(
             .or_else(|| value("target_pos"))
             .map(str::to_string);
         if !all && target.is_none() {
-            spawner.fail(
+            commands.trigger(SessionCliFailed {
                 entity,
-                json_out,
-                "session kill requires a target ID or --all".into(),
-            );
+                json: json_out,
+                error: "session kill requires a target ID or --all".into(),
+            });
             continue;
         }
+        let Ok(runtime) = runtimes.single() else {
+            commands.trigger(SessionCliFailed {
+                entity,
+                json: json_out,
+                error: "CLI async runtime unavailable".into(),
+            });
+            continue;
+        };
         let client = DaemonSessionClient { profile };
-        spawner.spawn_task(entity, json_out, async move {
-            let processes = client.list_processes().await?;
-            let ids: Vec<ProcessId> = if all {
-                processes.iter().map(|proc| proc.id).collect()
-            } else {
-                let raw = target.as_deref().unwrap_or_default();
-                vec![DaemonProcessMatcher(&processes).find(raw)?.id]
-            };
-            let conn = client.connect().await?;
-            for &process_id in &ids {
-                conn.send(&ClientMessage::KillProcess { process_id })
-                    .await
-                    .map_err(|error| format!("cannot send KillProcess: {error}"))?;
+        let (sender, receiver) = oneshot::channel();
+        let wake = wake.as_deref().cloned();
+        drop(runtime.0.spawn(async move {
+            let outcome = async move {
+                let processes = client.list_processes().await?;
+                let ids: Vec<ProcessId> = if all {
+                    processes.iter().map(|proc| proc.id).collect()
+                } else {
+                    let raw = target.as_deref().unwrap_or_default();
+                    vec![DaemonProcessMatcher(&processes).find(raw)?.id]
+                };
+                let conn = client.connect().await?;
+                for &process_id in &ids {
+                    conn.send(&ClientMessage::KillProcess { process_id })
+                        .await
+                        .map_err(|error| format!("cannot send KillProcess: {error}"))?;
+                }
+                let _ = conn.send(&ClientMessage::ListProcesses).await;
+                let _ = tokio::time::timeout(Duration::from_secs(2), conn.recv()).await;
+                let killed: Vec<String> = ids.iter().map(ToString::to_string).collect();
+                let text = if json_out {
+                    json!({ "ok": true, "killed": killed }).to_string()
+                } else {
+                    "ok".to_string()
+                };
+                Ok(SessionCliOutcome { text, exit_code: 0 })
             }
-            let _ = conn.send(&ClientMessage::ListProcesses).await;
-            let _ = tokio::time::timeout(Duration::from_secs(2), conn.recv()).await;
-            let killed: Vec<String> = ids.iter().map(ToString::to_string).collect();
-            let text = if json_out {
-                json!({ "ok": true, "killed": killed }).to_string()
-            } else {
-                "ok".to_string()
-            };
-            Ok(SessionCliOutcome { text, exit_code: 0 })
+            .await;
+            let _ = sender.send(outcome);
+            if let Some(wake) = wake {
+                wake.0.unpark();
+            }
+        }));
+        commands.spawn(SessionCliTask {
+            invocation: entity,
+            json: json_out,
+            receiver,
         });
     }
 }
 
 fn check_exists(
     invocations: Populated<(Entity, &CliInvocation), Added<CliInvocation>>,
-    mut spawner: SessionCliSpawner,
+    runtimes: Query<&SessionCliRuntime>,
+    wake: Option<Res<CliWake>>,
+    mut commands: Commands,
 ) {
     for (entity, invocation) in &invocations {
         if invocation.command != "agent.session.has" {
@@ -363,42 +413,58 @@ fn check_exists(
         let target = value("target")
             .or_else(|| value("target_pos"))
             .map(str::to_string);
+        let Ok(runtime) = runtimes.single() else {
+            commands.trigger(SessionCliFailed {
+                entity,
+                json: json_out,
+                error: "CLI async runtime unavailable".into(),
+            });
+            continue;
+        };
         let client = DaemonSessionClient { profile };
-        spawner.spawn_task(entity, json_out, async move {
-            let processes = client.list_processes().await?;
-            let matched = match target.as_deref() {
-                Some(raw) => DaemonProcessMatcher(&processes).find(raw).ok().cloned(),
-                None => processes.first().cloned(),
-            };
-            match matched {
-                Some(found) => Ok(SessionCliOutcome {
-                    text: if json_out {
-                        json!({
-                            "ok": true,
-                            "exists": true,
-                            "id": found.id.to_string(),
-                            "pid": found.pid,
-                        })
-                        .to_string()
-                    } else {
-                        String::new()
-                    },
-                    exit_code: 0,
-                }),
-                None => Ok(SessionCliOutcome {
-                    text: if json_out {
-                        json!({ "ok": false, "exists": false }).to_string()
-                    } else {
-                        String::new()
-                    },
-                    exit_code: 1,
-                }),
+        let (sender, receiver) = oneshot::channel();
+        let wake = wake.as_deref().cloned();
+        drop(runtime.0.spawn(async move {
+            let outcome = async move {
+                let processes = client.list_processes().await?;
+                let matched = match target.as_deref() {
+                    Some(raw) => DaemonProcessMatcher(&processes).find(raw).ok().cloned(),
+                    None => processes.first().cloned(),
+                };
+                match matched {
+                    Some(found) => Ok(SessionCliOutcome {
+                        text: if json_out {
+                            json!({ "ok": true, "exists": true, "id": found.id.to_string(), "pid": found.pid }).to_string()
+                        } else {
+                            String::new()
+                        },
+                        exit_code: 0,
+                    }),
+                    None => Ok(SessionCliOutcome {
+                        text: if json_out {
+                            json!({ "ok": false, "exists": false }).to_string()
+                        } else {
+                            String::new()
+                        },
+                        exit_code: 1,
+                    }),
+                }
             }
+            .await;
+            let _ = sender.send(outcome);
+            if let Some(wake) = wake {
+                wake.0.unpark();
+            }
+        }));
+        commands.spawn(SessionCliTask {
+            invocation: entity,
+            json: json_out,
+            receiver,
         });
     }
 }
 
-fn poll_tasks(mut spawner: SessionCliSpawner, mut tasks: Populated<(Entity, &mut SessionCliTask)>) {
+fn poll_tasks(mut tasks: Populated<(Entity, &mut SessionCliTask)>, mut commands: Commands) {
     for (entity, mut task) in &mut tasks {
         let outcome = match task.receiver.try_recv() {
             Ok(outcome) => outcome,
@@ -407,19 +473,22 @@ fn poll_tasks(mut spawner: SessionCliSpawner, mut tasks: Populated<(Entity, &mut
                 Err("CLI session task stopped before producing a response".to_string())
             }
         };
-        spawner.commands.entity(entity).despawn();
+        commands.entity(entity).despawn();
         match outcome {
             Ok(outcome) => {
                 if !outcome.text.is_empty() {
                     println!("{}", outcome.text);
                 }
-                spawner
-                    .commands
+                commands
                     .entity(task.invocation)
                     .insert(CliOutcome(Ok(outcome.exit_code)));
             }
             Err(error) => {
-                spawner.fail(task.invocation, task.json, error);
+                commands.trigger(SessionCliFailed {
+                    entity: task.invocation,
+                    json: task.json,
+                    error,
+                });
             }
         }
     }

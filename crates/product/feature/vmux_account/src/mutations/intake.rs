@@ -1,16 +1,15 @@
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 use uuid::Uuid;
 use vmux_ecs::{Operation, OperationBundle, Order, Ready, Revision, Uuid as Id};
 
 use super::{
     CreateRequest, Creation, ExpectedBinding, ImportProfileRequest, LinkRequest, MutationCompleted,
-    NoUpload, RemoteRenameRequest, RenameRequest, SyncRequest, Target,
+    NoUpload, Proposal, RemoteRenameRequest, RenameRequest, SyncRequest, Target,
 };
 use crate::account::Set;
-use crate::catalog::{Catalog, Error, Root};
-use crate::profile::{Account, Binding, Failure, SyncEnabled};
+use crate::catalog::{Error, Root};
+use crate::profile::{Account, Binding, Failure, Owner, Profile, SyncEnabled};
 
 pub(super) struct IntakePlugin;
 
@@ -32,45 +31,34 @@ impl bevy_app::Plugin for IntakePlugin {
     }
 }
 
-#[derive(SystemParam)]
-struct Queue<'w, 's> {
-    roots: Query<'w, 's, &'static mut Order, (With<Root>, With<Ready>, Without<Error>)>,
-    #[cfg(not(feature = "profile-sync"))]
-    operations: Query<'w, 's, (&'static Id, &'static ChildOf), With<Operation>>,
-    #[cfg(feature = "profile-sync")]
-    operations: Query<
-        'w,
-        's,
-        (&'static Id, &'static ChildOf),
-        (With<Operation>, Without<crate::sync_runtime::Outbound>),
-    >,
-}
-
-impl Queue<'_, '_> {
-    fn reserve(&mut self, root: Entity, id: Uuid) -> Result<Order, Failure> {
-        if id.is_nil() {
-            return Err(Failure::invalid_name());
-        }
-        for (operation, owner) in &self.operations {
-            if owner.parent() == root && operation.0 == id.to_string() {
-                return Err(Failure::conflict());
-            }
-        }
-        let mut order = self.roots.get_mut(root).map_err(|_| Failure::not_ready())?;
-        order.0 = order.0.checked_add(1).ok_or(Failure::not_ready())?;
-        Ok(Order(order.0))
-    }
-}
-
 fn create(
     mut requests: PopulatedMessageReader<CreateRequest>,
-    mut queue: Queue,
+    mut roots: Query<&mut Order, (With<Root>, With<Ready>, Without<Error>)>,
+    #[cfg(not(feature = "profile-sync"))] operations: Query<(&Id, &ChildOf), With<Operation>>,
+    #[cfg(feature = "profile-sync")] operations: Query<
+        (&Id, &ChildOf),
+        (With<Operation>, Without<crate::sync_runtime::Outbound>),
+    >,
     mut commands: Commands,
 ) -> Vec<MutationCompleted> {
     let mut failures = Vec::new();
     for request in requests.read() {
         let name = crate::profile::ProfileName(&request.name).validate();
-        let order = queue.reserve(request.root, request.operation_id);
+        let order = if request.operation_id.is_nil() {
+            Err(Failure::invalid_name())
+        } else if operations.iter().any(|(op, owner)| {
+            owner.parent() == request.root && op.0 == request.operation_id.to_string()
+        }) {
+            Err(Failure::conflict())
+        } else {
+            roots
+                .get_mut(request.root)
+                .map_err(|_| Failure::not_ready())
+                .and_then(|mut order| {
+                    order.0 = order.0.checked_add(1).ok_or(Failure::not_ready())?;
+                    Ok(Order(order.0))
+                })
+        };
         let (name, order) = match (name, order) {
             (Ok(name), Ok(order)) => (name, order),
             (Err(error), _) | (_, Err(error)) => {
@@ -99,13 +87,32 @@ fn create(
 
 fn rename(
     mut requests: PopulatedMessageReader<RenameRequest>,
-    mut queue: Queue,
+    mut roots: Query<&mut Order, (With<Root>, With<Ready>, Without<Error>)>,
+    #[cfg(not(feature = "profile-sync"))] operations: Query<(&Id, &ChildOf), With<Operation>>,
+    #[cfg(feature = "profile-sync")] operations: Query<
+        (&Id, &ChildOf),
+        (With<Operation>, Without<crate::sync_runtime::Outbound>),
+    >,
     mut commands: Commands,
 ) -> Vec<MutationCompleted> {
     let mut failures = Vec::new();
     for request in requests.read() {
         let name = crate::profile::ProfileName(&request.name).validate();
-        let order = queue.reserve(request.root, request.operation_id);
+        let order = if request.operation_id.is_nil() {
+            Err(Failure::invalid_name())
+        } else if operations.iter().any(|(op, owner)| {
+            owner.parent() == request.root && op.0 == request.operation_id.to_string()
+        }) {
+            Err(Failure::conflict())
+        } else {
+            roots
+                .get_mut(request.root)
+                .map_err(|_| Failure::not_ready())
+                .and_then(|mut order| {
+                    order.0 = order.0.checked_add(1).ok_or(Failure::not_ready())?;
+                    Ok(Order(order.0))
+                })
+        };
         let (name, order) = match (name, order) {
             (Ok(name), Ok(order)) => (name, order),
             (Err(error), _) | (_, Err(error)) => {
@@ -134,16 +141,31 @@ fn rename(
 
 fn import_profile(
     mut requests: PopulatedMessageReader<ImportProfileRequest>,
-    mut queue: Queue,
-    catalog: Catalog,
+    mut roots: Query<&mut Order, (With<Root>, With<Ready>, Without<Error>)>,
+    #[cfg(not(feature = "profile-sync"))] operations: Query<(&Id, &ChildOf), With<Operation>>,
+    #[cfg(feature = "profile-sync")] operations: Query<
+        (&Id, &ChildOf),
+        (With<Operation>, Without<crate::sync_runtime::Outbound>),
+    >,
+    accounts: Query<(Entity, &Id, Option<&ChildOf>), (With<Account>, Without<Root>)>,
+    profiles: Query<(&Id, &Owner), (With<Profile>, Without<Root>, Without<Proposal>)>,
     mut commands: Commands,
 ) -> Vec<MutationCompleted> {
     let mut failures = Vec::new();
     for request in requests.read() {
         let id = Id(request.operation_id.to_string());
-        if request.profile_id.is_nil()
-            || catalog.profile(request.root, request.profile_id).is_some()
-        {
+        let existing_profile = accounts
+            .iter()
+            .find(|(_, account_id, parent)| {
+                parent.is_some_and(|p| p.parent() == request.root)
+                    && account_id.0.parse::<Uuid>().is_ok()
+            })
+            .is_some_and(|(account, _, _)| {
+                profiles.iter().any(|(pid, owner)| {
+                    owner.0 == account && pid.0 == request.profile_id.to_string()
+                })
+            });
+        if request.profile_id.is_nil() || existing_profile {
             failures.push(MutationCompleted::from((
                 request.root,
                 &id,
@@ -153,7 +175,22 @@ fn import_profile(
             continue;
         }
         let name = crate::profile::ProfileName(&request.name).validate();
-        let order = queue.reserve(request.root, request.operation_id);
+        let order = if request.operation_id.is_nil() {
+            Err(Failure::invalid_name())
+        } else if operations
+            .iter()
+            .any(|(op, owner)| owner.parent() == request.root && op.0 == id.0)
+        {
+            Err(Failure::conflict())
+        } else {
+            roots
+                .get_mut(request.root)
+                .map_err(|_| Failure::not_ready())
+                .and_then(|mut order| {
+                    order.0 = order.0.checked_add(1).ok_or(Failure::not_ready())?;
+                    Ok(Order(order.0))
+                })
+        };
         let (name, order) = match (name, order) {
             (Ok(name), Ok(order)) => (name, order),
             (Err(error), _) | (_, Err(error)) => {
@@ -182,14 +219,34 @@ fn import_profile(
 
 fn remote_rename(
     mut requests: PopulatedMessageReader<RemoteRenameRequest>,
-    mut queue: Queue,
+    mut roots: Query<&mut Order, (With<Root>, With<Ready>, Without<Error>)>,
+    #[cfg(not(feature = "profile-sync"))] operations: Query<(&Id, &ChildOf), With<Operation>>,
+    #[cfg(feature = "profile-sync")] operations: Query<
+        (&Id, &ChildOf),
+        (With<Operation>, Without<crate::sync_runtime::Outbound>),
+    >,
     mut commands: Commands,
 ) -> Vec<MutationCompleted> {
     let mut failures = Vec::new();
     for request in requests.read() {
         let id = Id(request.operation_id.to_string());
         let name = crate::profile::ProfileName(&request.name).validate();
-        let order = queue.reserve(request.root, request.operation_id);
+        let order = if request.operation_id.is_nil() {
+            Err(Failure::invalid_name())
+        } else if operations
+            .iter()
+            .any(|(op, owner)| owner.parent() == request.root && op.0 == id.0)
+        {
+            Err(Failure::conflict())
+        } else {
+            roots
+                .get_mut(request.root)
+                .map_err(|_| Failure::not_ready())
+                .and_then(|mut order| {
+                    order.0 = order.0.checked_add(1).ok_or(Failure::not_ready())?;
+                    Ok(Order(order.0))
+                })
+        };
         let (name, order) = match (name, order) {
             (Ok(name), Ok(order)) => (name, order),
             (Err(error), _) | (_, Err(error)) => {
@@ -221,27 +278,46 @@ fn remote_rename(
 
 fn link(
     mut requests: PopulatedMessageReader<LinkRequest>,
-    mut queue: Queue,
-    catalog: Catalog,
-    bindings: Query<&Binding, With<Account>>,
+    mut roots: Query<&mut Order, (With<Root>, With<Ready>, Without<Error>)>,
+    #[cfg(not(feature = "profile-sync"))] operations: Query<(&Id, &ChildOf), With<Operation>>,
+    #[cfg(feature = "profile-sync")] operations: Query<
+        (&Id, &ChildOf),
+        (With<Operation>, Without<crate::sync_runtime::Outbound>),
+    >,
+    accounts: Query<(&Id, Option<&Binding>, Option<&ChildOf>), (With<Account>, Without<Root>)>,
     mut commands: Commands,
 ) -> Vec<MutationCompleted> {
     let mut failures = Vec::new();
     for request in requests.read() {
-        let result = match catalog.account(request.root) {
-            Some((account, id))
+        let found = accounts
+            .iter()
+            .find(|(_, _, parent)| parent.is_some_and(|p| p.parent() == request.root))
+            .and_then(|(id, binding, _)| Some((id.0.parse::<Uuid>().ok()?, binding)));
+        let result = match found {
+            Some((id, current))
                 if id == request.account_id
                     && crate::BindingState::from(&request.binding).valid =>
             {
-                let current = bindings.get(account).ok();
                 if crate::BindingState::from(&request.binding).linked
                     && current.is_some_and(|current| {
                         crate::BindingState::from(current).linked && current != &request.binding
                     })
                 {
                     Err(Failure::account_mismatch())
+                } else if request.operation_id.is_nil() {
+                    Err(Failure::invalid_name())
+                } else if operations.iter().any(|(op, owner)| {
+                    owner.parent() == request.root && op.0 == request.operation_id.to_string()
+                }) {
+                    Err(Failure::conflict())
                 } else {
-                    queue.reserve(request.root, request.operation_id)
+                    roots
+                        .get_mut(request.root)
+                        .map_err(|_| Failure::not_ready())
+                        .and_then(|mut order| {
+                            order.0 = order.0.checked_add(1).ok_or(Failure::not_ready())?;
+                            Ok(Order(order.0))
+                        })
                 }
             }
             _ => Err(Failure::account_mismatch()),
@@ -273,31 +349,49 @@ fn link(
 
 fn select_sync(
     mut requests: PopulatedMessageReader<SyncRequest>,
-    mut queue: Queue,
-    catalog: Catalog,
+    mut roots: Query<&mut Order, (With<Root>, With<Ready>, Without<Error>)>,
+    #[cfg(not(feature = "profile-sync"))] operations: Query<(&Id, &ChildOf), With<Operation>>,
+    #[cfg(feature = "profile-sync")] operations: Query<
+        (&Id, &ChildOf),
+        (With<Operation>, Without<crate::sync_runtime::Outbound>),
+    >,
+    accounts: Query<
+        (&Id, &Revision, Option<&Binding>, Option<&ChildOf>),
+        (With<Account>, Without<Root>),
+    >,
     available: Query<(), With<crate::CloudAvailable>>,
-    states: Query<(&Revision, Option<&Binding>), With<Account>>,
     mut commands: Commands,
 ) -> Vec<MutationCompleted> {
     let mut failures = Vec::new();
     for request in requests.read() {
-        let result = match catalog.account(request.root) {
-            Some((account, id))
-                if id == request.account_id
-                    && states
-                        .get(account)
-                        .is_ok_and(|(revision, _)| revision.0 == request.binding_revision) =>
+        let found = accounts
+            .iter()
+            .find(|(_, _, _, parent)| parent.is_some_and(|p| p.parent() == request.root))
+            .and_then(|(id, rev, binding, _)| Some((id.0.parse::<Uuid>().ok()?, rev.0, binding)));
+        let result = match found {
+            Some((id, rev, binding))
+                if id == request.account_id && rev == request.binding_revision =>
             {
                 if request.enabled && !available.contains(request.root) {
                     Err(Failure::access_denied())
                 } else if request.enabled
-                    && !states.get(account).is_ok_and(|(_, binding)| {
-                        binding.is_some_and(|binding| crate::BindingState::from(binding).linked)
-                    })
+                    && !binding.is_some_and(|b| crate::BindingState::from(b).linked)
                 {
                     Err(Failure::not_linked())
+                } else if request.operation_id.is_nil() {
+                    Err(Failure::invalid_name())
+                } else if operations.iter().any(|(op, owner)| {
+                    owner.parent() == request.root && op.0 == request.operation_id.to_string()
+                }) {
+                    Err(Failure::conflict())
                 } else {
-                    queue.reserve(request.root, request.operation_id)
+                    roots
+                        .get_mut(request.root)
+                        .map_err(|_| Failure::not_ready())
+                        .and_then(|mut order| {
+                            order.0 = order.0.checked_add(1).ok_or(Failure::not_ready())?;
+                            Ok(Order(order.0))
+                        })
                 }
             }
             _ => Err(Failure::account_mismatch()),

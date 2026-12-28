@@ -1,18 +1,21 @@
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use std::time::Instant;
-use vmux_ecs::{JobWake, OperationBundle};
+use uuid::Uuid;
+use vmux_ecs::{JobWake, OperationBundle, Uuid as Id};
 use vmux_flag::http::Credential;
 
 use super::{
-    Context, ControlBroker, Current, NextAt, Peer, Phase, ProvenDevice, Step, StoredKeyPrepared,
+    Context, ControlBroker, NextAt, Peer, Phase, ProvenDevice, Step, StoredKeyPrepared,
     StoredKeyRequest, Unavailable,
 };
+use crate::availability::SecureCredentials;
 use crate::cloud::transport::{LocalCertificate, NativePeer, Reply};
 use crate::connection::{
     ChallengeSignature, DeviceKey, OpenRequest, Rejected, SendRequest, Server, TransportReady,
 };
 use crate::wire::{Request, Response};
+use crate::{Account, Binding, Location, Root};
 
 pub(super) struct SessionPlugin;
 
@@ -39,16 +42,44 @@ fn retire(
         ),
         With<Peer>,
     >,
-    current: Current,
+    roots: Query<
+        (&Server, &Location, Option<&LocalCertificate>),
+        (With<Root>, With<SecureCredentials>),
+    >,
+    accounts: Query<(Entity, &Id, &Binding, Option<&ChildOf>), (With<Account>, Without<Root>)>,
     mut commands: Commands,
 ) {
     for (entity, owner, context, server, certificate) in &peers {
         let valid = brokers
             .get(owner.parent())
             .ok()
-            .and_then(|(_, root, broker)| current.context(root.parent(), &broker.environment))
+            .and_then(|(_, root, broker)| {
+                let (account, id, binding, _) = accounts.iter().find(|(_, _, _, parent)| {
+                    parent.is_some_and(|p| p.parent() == root.parent())
+                })?;
+                let local = id.0.parse().ok()?;
+                let (now_server, location, now_cert) = roots.get(root.parent()).ok()?;
+                if !crate::BindingState::from(binding).valid
+                    || binding.server != now_server.to_string()
+                {
+                    return None;
+                }
+                let remote = Uuid::parse_str(binding.account_id.as_deref()?).ok()?;
+                Some((
+                    Context {
+                        account,
+                        local,
+                        remote,
+                        generation: binding.credential_generation,
+                        data: location.0.clone(),
+                        environment: broker.environment.clone(),
+                    },
+                    now_server,
+                    now_cert,
+                ))
+            })
             .is_some_and(|(now, now_server, now_certificate)| {
-                *context == now && *server == now_server && certificate == now_certificate.as_ref()
+                *context == now && server == now_server && certificate == now_certificate
             });
         if valid {
             continue;
@@ -66,7 +97,11 @@ fn retire(
 fn configure(
     brokers: Populated<(Entity, &ChildOf, &ControlBroker, Option<&NextAt>)>,
     peers: Query<&ChildOf, With<Peer>>,
-    current: Current,
+    roots: Query<
+        (&Server, &Location, Option<&LocalCertificate>),
+        (With<Root>, With<SecureCredentials>),
+    >,
+    accounts: Query<(Entity, &Id, &Binding, Option<&ChildOf>), (With<Account>, Without<Root>)>,
     clock: Option<Res<vmux_ecs::time::Clock>>,
     mut requests: MessageWriter<StoredKeyRequest>,
     wake: Option<Res<JobWake>>,
@@ -81,10 +116,35 @@ fn configure(
         {
             continue;
         }
-        let Some((context, server, certificate)) =
-            current.context(root.parent(), &declaration.environment)
+        let Some((account, id, binding, _)) = accounts
+            .iter()
+            .find(|(_, _, _, parent)| parent.is_some_and(|p| p.parent() == root.parent()))
         else {
             continue;
+        };
+        let Ok(local) = id.0.parse() else {
+            continue;
+        };
+        let Ok((server, location, certificate)) = roots.get(root.parent()) else {
+            continue;
+        };
+        if !crate::BindingState::from(binding).valid || binding.server != server.to_string() {
+            continue;
+        }
+        let Some(remote) = binding
+            .account_id
+            .as_deref()
+            .and_then(|s| Uuid::parse_str(s).ok())
+        else {
+            continue;
+        };
+        let context = Context {
+            account,
+            local,
+            remote,
+            generation: binding.credential_generation,
+            data: location.0.clone(),
+            environment: declaration.environment.clone(),
         };
         let scope = format!("{}/{}/{}", context.local, server, context.generation);
         let data = context.data.clone();
@@ -95,7 +155,7 @@ fn configure(
                 NativePeer,
                 Step::Key,
                 context,
-                server,
+                server.clone(),
                 ChildOf(broker),
             ))
             .id();
@@ -105,7 +165,7 @@ fn configure(
             scope,
         });
         if let Some(certificate) = certificate {
-            commands.entity(entity).insert(certificate);
+            commands.entity(entity).insert(certificate.clone());
         }
         if let Some(wake) = &wake {
             wake.0.wake_by_ref();

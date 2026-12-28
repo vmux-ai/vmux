@@ -5,14 +5,15 @@ use uuid::Uuid;
 use vmux_api::control::ControlHello;
 use vmux_ecs::time::{Clock, Deadline};
 use vmux_ecs::{JobWake, OperationBundle};
+use vmux_flag::flag::{Context, ValidContext};
 use vmux_flag::http::Endpoint;
 use vmux_flag::{InstallationScope, ReleaseProvider};
 use vmux_job::BlockingTaskFailed;
 
 use super::jobs::{Connect, ConnectOutcome, Hello, HelloOutcome};
 use super::{
-    Binding, Channel, Connected, ControlDeliveryTarget, ControlRetryWake, Current, Delivery,
-    HelloPending, Nonce, OwnerChannel, Pending, SessionApplySet, SessionSubmitSet,
+    Binding, Channel, Connected, ControlDeliveryTarget, ControlRetryWake, Delivery, HelloPending,
+    Nonce, OwnerChannel, Pending, SessionApplySet, SessionSubmitSet,
 };
 
 pub(super) struct SessionPlugin;
@@ -29,11 +30,21 @@ impl bevy_app::Plugin for SessionPlugin {
 
 fn retire(
     channels: Populated<(Entity, &Binding), With<Channel>>,
-    current: Current,
+    providers: Query<(&Name, &Endpoint), With<ReleaseProvider>>,
+    scopes: Query<&Context, With<InstallationScope>>,
     mut commands: Commands,
 ) {
+    let scope_id = scopes
+        .single()
+        .ok()
+        .filter(|ctx| ValidContext::try_from(*ctx).is_ok())
+        .and_then(|ctx| Uuid::parse_str(&ctx.subject.key).ok());
     for (entity, binding) in &channels {
-        if !current.valid(binding) {
+        let valid = scope_id == Some(binding.installation)
+            && providers.get(binding.provider).is_ok_and(|(name, ep)| {
+                name.as_str() == binding.environment && *ep == binding.endpoint
+            });
+        if !valid {
             commands.entity(entity).despawn();
         }
     }
@@ -42,14 +53,14 @@ fn retire(
 fn prepare(
     targets: Populated<&ControlDeliveryTarget>,
     providers: Populated<(Entity, &Name, &Endpoint), With<ReleaseProvider>>,
-    If(context): If<Single<&vmux_flag::flag::Context, With<InstallationScope>>>,
+    If(context): If<Single<&Context, With<InstallationScope>>>,
     channels: Query<&Binding, With<Channel>>,
     mut commands: Commands,
 ) {
     let Some(target) = targets.iter().next() else {
         return;
     };
-    if vmux_flag::flag::ValidContext::try_from(*context).is_err() {
+    if ValidContext::try_from(*context).is_err() {
         return;
     }
     let Ok(installation) = Uuid::parse_str(&context.subject.key) else {
@@ -107,15 +118,25 @@ fn connect(
             Without<Deadline<ControlRetryWake>>,
         ),
     >,
-    current: Current,
+    providers: Query<(&Name, &Endpoint), With<ReleaseProvider>>,
+    scopes: Query<&Context, With<InstallationScope>>,
     targets: Populated<&ControlDeliveryTarget>,
     mut commands: Commands,
 ) {
     let Some(target) = targets.iter().next() else {
         return;
     };
+    let scope_id = scopes
+        .single()
+        .ok()
+        .filter(|ctx| ValidContext::try_from(*ctx).is_ok())
+        .and_then(|ctx| Uuid::parse_str(&ctx.subject.key).ok());
     for (entity, binding, _, connected, nonce) in &mut channels {
-        if !current.valid(binding) || connected.is_some() && nonce.is_some() {
+        let valid = scope_id == Some(binding.installation)
+            && providers.get(binding.provider).is_ok_and(|(name, ep)| {
+                name.as_str() == binding.environment && *ep == binding.endpoint
+            });
+        if !valid || connected.is_some() && nonce.is_some() {
             continue;
         }
         let input = Connect {
@@ -151,10 +172,16 @@ fn connected(
         )>,
     >,
     bindings: Query<(&Binding, &Pending), With<Channel>>,
-    current: Current,
+    providers: Query<(&Name, &Endpoint), With<ReleaseProvider>>,
+    scopes: Query<&Context, With<InstallationScope>>,
     clock: Res<Clock>,
     mut commands: Commands,
 ) {
+    let scope_id = scopes
+        .single()
+        .ok()
+        .filter(|ctx| ValidContext::try_from(*ctx).is_ok())
+        .and_then(|ctx| Uuid::parse_str(&ctx.subject.key).ok());
     for (entity, parent, owner, outcome, failed) in &mut results {
         let value = match (outcome, failed) {
             (Some(mut outcome), _) => std::mem::replace(
@@ -168,7 +195,11 @@ fn connected(
         let Ok((binding, pending)) = bindings.get(parent.parent()) else {
             continue;
         };
-        if pending.0 != entity || owner.0 != parent.parent() || !current.valid(binding) {
+        let valid = scope_id == Some(binding.installation)
+            && providers.get(binding.provider).is_ok_and(|(name, ep)| {
+                name.as_str() == binding.environment && *ep == binding.endpoint
+            });
+        if pending.0 != entity || owner.0 != parent.parent() || !valid {
             continue;
         }
         let connection = match value {
@@ -225,11 +256,17 @@ fn ready(
         Or<(With<HelloOutcome>, With<BlockingTaskFailed<HelloOutcome>>)>,
     >,
     bindings: Query<(&Binding, &HelloPending, &Pending), With<Channel>>,
-    current: Current,
+    providers: Query<(&Name, &Endpoint), With<ReleaseProvider>>,
+    scopes: Query<&Context, With<InstallationScope>>,
     clock: Res<Clock>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
+    let scope_id = scopes
+        .single()
+        .ok()
+        .filter(|ctx| ValidContext::try_from(*ctx).is_ok())
+        .and_then(|ctx| Uuid::parse_str(&ctx.subject.key).ok());
     for (entity, parent, owner, outcome, failed) in &mut results {
         let value = match (outcome, failed) {
             (Some(mut outcome), _) => {
@@ -242,7 +279,11 @@ fn ready(
         let Ok((binding, pending, active)) = bindings.get(parent.parent()) else {
             continue;
         };
-        if active.0 != entity || owner.0 != parent.parent() || !current.valid(binding) {
+        let valid = scope_id == Some(binding.installation)
+            && providers.get(binding.provider).is_ok_and(|(name, ep)| {
+                name.as_str() == binding.environment && *ep == binding.endpoint
+            });
+        if active.0 != entity || owner.0 != parent.parent() || !valid {
             continue;
         }
         let nonce = match value {

@@ -13,12 +13,14 @@ use vmux_job::{
 
 use super::store::{SyncDb, SyncTx};
 use super::{
-    Busy, Conflict, Context, ImportRequest, KeepLocalRequest, Outbound, Refresh, RemoteProfile,
-    SyncPhase, TaskOwner, TaskResultFilter, UseRemoteRequest,
+    Busy, Conflict, ImportRequest, KeepLocalRequest, Outbound, ProfileContext, Refresh,
+    RemoteProfile, SyncPhase, SyncSession, TaskOwner, UseRemoteRequest,
 };
-use crate::mutations::{ImportProfileRequest, MutationCompleted, RemoteRenameRequest, Target};
+use crate::mutations::{
+    ImportProfileRequest, MutationCompleted, Proposal, RemoteRenameRequest, Target,
+};
 use crate::sync::{CheckpointChange, ExpectedScope, Origin, Pending};
-use crate::{Account, Location, Owner, Profile, Root};
+use crate::{Location, Profile, Root, SyncEnabled};
 
 pub(super) struct ConflictsPlugin;
 
@@ -155,40 +157,46 @@ fn submit_replace(
 
 fn resolve_local(
     mut requests: PopulatedMessageReader<KeepLocalRequest>,
-    context: Context,
-    roots: Query<&Location, With<Root>>,
+    roots: Query<(&Location, &SyncSession), With<Root>>,
     conflicts: Query<
-        '_,
-        '_,
         (
             Entity,
-            &'static ChildOf,
-            &'static Target,
-            &'static Origin,
-            &'static Conflict,
-            &'static Id,
+            &ChildOf,
+            &Target,
+            &Origin,
+            &Conflict,
+            &Id,
             Has<Busy>,
         ),
         With<Outbound>,
     >,
-    profiles: Query<(&Id, &Name, &Revision, &Owner), With<Profile>>,
-    accounts: Query<&ChildOf, With<Account>>,
+    profiles: Query<ProfileContext, (With<Profile>, Without<Proposal>)>,
+    selections: Query<(&ChildOf, &Target, &SyncEnabled), With<Operation>>,
     mut commands: Commands,
 ) {
     for request in requests.read() {
-        let Some(scope) = context.scope(request.root) else {
+        let Ok((path, session)) = roots.get(request.root) else {
             continue;
         };
-        if scope.binding_revision != request.binding_revision
-            || !context.accepts_scope(request.root, &scope)
-            || context
-                .profile(request.root, request.profile_id, &scope.origin)
-                .is_none()
-        {
+        let Some(scope) = session.scope.as_ref() else {
+            continue;
+        };
+        if session.connection.is_none() || scope.binding_revision != request.binding_revision {
+            continue;
+        }
+        if selections.iter().any(|(parent, target, enabled)| {
+            parent.parent() == request.root && target.0 == request.profile_id && !enabled.0
+        }) {
             continue;
         }
         let origin = &scope.origin;
-        let Ok(path) = roots.get(request.root) else {
+        let target_id = request.profile_id.to_string();
+        let Some(profile) = profiles.iter().find(|profile| {
+            profile.id.0 == target_id
+                && profile.owner.0 == session.account
+                && profile.enabled.is_some_and(|enabled| enabled.0)
+                && (profile.origin != Some(origin) || !profile.deleted)
+        }) else {
             continue;
         };
         let Some((conflict_entity, _, _, _, conflict, _, _)) =
@@ -208,77 +216,79 @@ fn resolve_local(
             continue;
         }
         let base = conflict.0.as_ref().map_or(0, |record| record.revision);
-        if base != request.remote_revision {
+        if base != request.remote_revision
+            || profile.name.as_str().len() > 256
+            || profile.revision.0 != request.local_revision
+        {
             continue;
         }
-        for (id, name, revision, owner) in &profiles {
-            if id.0 != request.profile_id.to_string()
-                || !accounts
-                    .get(owner.0)
-                    .is_ok_and(|account| account.parent() == request.root)
-                || name.as_str().len() > 256
-                || revision.0 != request.local_revision
-            {
-                continue;
-            }
-            let pending = Pending {
-                operation_id: Uuid::new_v4(),
-                profile_id: request.profile_id,
-                origin: origin.clone(),
-                local_revision: revision.0,
-                name: Some(name.as_str().into()),
-                base_revision: Some(base),
-                conflict: None,
-                conflicted: false,
-            };
-            commands.entity(conflict_entity).insert((
-                Busy,
-                Replace {
-                    data: path.0.clone(),
-                    pending,
-                    scope: scope.clone(),
-                    conflict_id: request.conflict_id,
-                },
-            ));
-        }
+        let pending = Pending {
+            operation_id: Uuid::new_v4(),
+            profile_id: request.profile_id,
+            origin: origin.clone(),
+            local_revision: profile.revision.0,
+            name: Some(profile.name.as_str().into()),
+            base_revision: Some(base),
+            conflict: None,
+            conflicted: false,
+        };
+        commands.entity(conflict_entity).insert((
+            Busy,
+            Replace {
+                data: path.0.clone(),
+                pending,
+                scope: scope.clone(),
+                conflict_id: request.conflict_id,
+            },
+        ));
     }
 }
 
 fn resolve_remote(
     mut requests: PopulatedMessageReader<UseRemoteRequest>,
-    context: Context,
+    sessions: Query<&SyncSession, With<Root>>,
     conflicts: Query<
-        '_,
-        '_,
         (
             Entity,
-            &'static ChildOf,
-            &'static Target,
-            &'static Origin,
-            &'static Conflict,
-            &'static Id,
+            &ChildOf,
+            &Target,
+            &Origin,
+            &Conflict,
+            &Id,
             Has<Busy>,
         ),
         With<Outbound>,
     >,
-    profiles: Query<(&Id, &Name, &Revision, &Owner), With<Profile>>,
-    accounts: Query<&ChildOf, With<Account>>,
+    profiles: Query<ProfileContext, (With<Profile>, Without<Proposal>)>,
+    selections: Query<(&ChildOf, &Target, &SyncEnabled), With<Operation>>,
     mut rename: MessageWriter<RemoteRenameRequest>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for request in requests.read() {
-        let Some(scope) = context.scope(request.root) else {
+        let Ok(session) = sessions.get(request.root) else {
             continue;
         };
-        if scope.binding_revision != request.binding_revision
-            || !context.accepts_scope(request.root, &scope)
-            || context
-                .profile(request.root, request.profile_id, &scope.origin)
-                .is_none()
-        {
+        let Some(scope) = session.scope.clone() else {
+            continue;
+        };
+        if session.connection.is_none() || scope.binding_revision != request.binding_revision {
             continue;
         }
+        if selections.iter().any(|(parent, target, enabled)| {
+            parent.parent() == request.root && target.0 == request.profile_id && !enabled.0
+        }) {
+            continue;
+        }
+        let target_id = request.profile_id.to_string();
+        let Some(profile) = profiles.iter().find(|profile| {
+            profile.id.0 == target_id
+                && profile.owner.0 == session.account
+                && profile.enabled.is_some_and(|enabled| enabled.0)
+                && (profile.origin != Some(&scope.origin) || !profile.deleted)
+        }) else {
+            continue;
+        };
         let Some((conflict_entity, _, _, _, conflict, _, _)) =
             conflicts
                 .iter()
@@ -292,14 +302,6 @@ fn resolve_remote(
         else {
             continue;
         };
-        let Some((_, local_name, local_revision, _)) = profiles.iter().find(|(id, _, _, owner)| {
-            id.0 == request.profile_id.to_string()
-                && accounts
-                    .get(owner.0)
-                    .is_ok_and(|parent| parent.parent() == request.root)
-        }) else {
-            continue;
-        };
         let (remote, name) = match &conflict.0 {
             Some(record) => match super::RemoteProfileRecord(record).name(scope.origin.account) {
                 Ok(name) => (record.revision, name),
@@ -307,7 +309,7 @@ fn resolve_remote(
             },
             None => (0, None),
         };
-        if remote != request.remote_revision || local_revision.0 != request.local_revision {
+        if remote != request.remote_revision || profile.revision.0 != request.local_revision {
             continue;
         }
         let deleted = name.is_none();
@@ -319,11 +321,11 @@ fn resolve_remote(
             root: request.root,
             operation_id: operation,
             profile_id: request.profile_id,
-            name: name.unwrap_or_else(|| local_name.as_str().into()),
+            name: name.unwrap_or_else(|| profile.name.as_str().into()),
             scope,
             checkpoint: CheckpointChange {
                 remote_revision: remote,
-                through_local_revision: local_revision.0,
+                through_local_revision: profile.revision.0,
                 deleted,
                 resolves: Some(request.conflict_id),
             },
@@ -336,29 +338,22 @@ fn resolve_remote(
 
 fn import_remote(
     mut requests: PopulatedMessageReader<ImportRequest>,
-    context: Context,
+    sessions: Query<&SyncSession, With<Root>>,
     remote: Query<
-        '_,
-        '_,
-        (
-            &'static ChildOf,
-            &'static Id,
-            &'static Name,
-            &'static Revision,
-            &'static Origin,
-        ),
+        (&ChildOf, &Id, &Name, &Revision, &Origin),
         (With<RemoteProfile>, Without<Deleted>),
     >,
     mut imports: MessageWriter<ImportProfileRequest>,
     wake: Option<Res<JobWake>>,
 ) {
     for request in requests.read() {
-        let Some(scope) = context.scope(request.root) else {
+        let Ok(session) = sessions.get(request.root) else {
             continue;
         };
-        if scope.binding_revision != request.binding_revision
-            || !context.accepts_scope(request.root, &scope)
-        {
+        let Some(scope) = session.scope.as_ref() else {
+            continue;
+        };
+        if session.connection.is_none() || scope.binding_revision != request.binding_revision {
             continue;
         }
         for (parent, id, name, revision, current) in &remote {
@@ -398,7 +393,10 @@ fn receive_resolution(
             &TaskOwner<ReplaceOutcome>,
             Option<&ChildOf>,
         ),
-        TaskResultFilter<ReplaceOutcome>,
+        Or<(
+            With<ReplaceOutcome>,
+            With<BlockingTaskFailed<ReplaceOutcome>>,
+        )>,
     >,
     mut commands: Commands,
 ) {

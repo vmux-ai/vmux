@@ -10,7 +10,6 @@ use super::{
     CancelConnectRequest, CloudAvailable, ConnectRequest, Connection, ConnectionError,
     DisconnectRequest, Disconnecting, Flow, PendingBinding, Phase, RemoteAccount, Server,
 };
-use crate::catalog::Catalog;
 use crate::{Account, Binding, Failure, LinkRequest, Location, MutationCompleted, Root, Set};
 
 pub(super) struct IntentPlugin;
@@ -36,7 +35,7 @@ struct PendingDisconnect(Uuid);
 
 fn cancel(
     mut requests: PopulatedMessageReader<CancelConnectRequest>,
-    catalog: Catalog,
+    accounts: Query<(&vmux_ecs::Uuid, Option<&ChildOf>), (With<Account>, Without<Root>)>,
     connections: Query<
         (Entity, &ChildOf, &vmux_ecs::Uuid),
         (With<Connection>, Without<PendingBinding>),
@@ -44,10 +43,11 @@ fn cancel(
     mut commands: Commands,
 ) {
     for request in requests.read() {
-        if catalog
-            .account(request.root)
-            .is_none_or(|(_, id)| id != request.account_id)
-        {
+        let matched = accounts.iter().any(|(id, parent)| {
+            parent.is_some_and(|p| p.parent() == request.root)
+                && id.0.parse::<Uuid>().ok() == Some(request.account_id)
+        });
+        if !matched {
             continue;
         }
         for (entity, owner, id) in &connections {
@@ -60,7 +60,16 @@ fn cancel(
 
 fn connect(
     mut requests: PopulatedMessageReader<ConnectRequest>,
-    catalog: Catalog,
+    accounts: Query<
+        (
+            Entity,
+            &vmux_ecs::Uuid,
+            &Revision,
+            Option<&Binding>,
+            Option<&ChildOf>,
+        ),
+        (With<Account>, Without<Root>),
+    >,
     roots: Query<
         (&Server, &Location),
         (
@@ -70,7 +79,6 @@ fn connect(
             Without<Disconnecting>,
         ),
     >,
-    account_state: Query<(&Revision, Option<&Binding>), With<Account>>,
     connections: Query<(Entity, &ChildOf), With<Connection>>,
     #[cfg(any(feature = "cloud", all(test, feature = "local")))] mut opens: MessageWriter<
         OpenRequest,
@@ -79,7 +87,13 @@ fn connect(
 ) {
     let mut started = std::collections::HashSet::new();
     for request in requests.read() {
-        let Some((account, id)) = catalog.account(request.root) else {
+        let Some((account, id, revision, binding)) = accounts
+            .iter()
+            .find(|(_, _, _, _, parent)| parent.is_some_and(|p| p.parent() == request.root))
+            .and_then(|(entity, id, rev, binding, _)| {
+                Some((entity, id.0.parse::<Uuid>().ok()?, rev, binding))
+            })
+        else {
             continue;
         };
         if id != request.account_id || !started.insert(request.root) {
@@ -96,9 +110,6 @@ fn connect(
                 commands.entity(entity).despawn();
             }
         }
-        let Ok((revision, binding)) = account_state.get(account) else {
-            continue;
-        };
         let generation = match binding {
             Some(binding) if crate::BindingState::from(binding).linked => {
                 binding.credential_generation
@@ -135,16 +146,17 @@ fn connect(
 
 fn disconnect(
     mut requests: PopulatedMessageReader<DisconnectRequest>,
-    catalog: Catalog,
+    accounts: Query<(&vmux_ecs::Uuid, Option<&ChildOf>), (With<Account>, Without<Root>)>,
     connections: Query<(Entity, &ChildOf), With<Connection>>,
     mut links: MessageWriter<LinkRequest>,
     mut commands: Commands,
 ) {
     for request in requests.read() {
-        if catalog
-            .account(request.root)
-            .is_none_or(|(_, id)| id != request.account_id)
-        {
+        let matched = accounts.iter().any(|(id, parent)| {
+            parent.is_some_and(|p| p.parent() == request.root)
+                && id.0.parse::<Uuid>().ok() == Some(request.account_id)
+        });
+        if !matched {
             continue;
         }
         for (entity, owner) in &connections {
@@ -180,8 +192,7 @@ fn complete(
         With<Connection>,
     >,
     disconnects: Query<(Entity, &PendingDisconnect), With<Root>>,
-    catalog: Catalog,
-    bindings: Query<&Binding, With<Account>>,
+    accounts: Query<(&vmux_ecs::Uuid, &Binding, Option<&ChildOf>), (With<Account>, Without<Root>)>,
     mut commands: Commands,
 ) {
     for result in results.read() {
@@ -191,13 +202,12 @@ fn complete(
             }
             match &result.result {
                 Ok(_) => {
-                    let bound = catalog.account(result.root).is_some_and(|(account, _)| {
-                        bindings.get(account).is_ok_and(|binding| {
-                            binding.server == server.to_string()
-                                && binding.credential_generation == generation.0
-                                && binding.account_id.as_deref()
-                                    == Some(remote.0.to_string().as_str())
-                        })
+                    let bound = accounts.iter().any(|(id, binding, parent)| {
+                        parent.is_some_and(|p| p.parent() == result.root)
+                            && id.0.parse::<Uuid>().is_ok()
+                            && binding.server == server.to_string()
+                            && binding.credential_generation == generation.0
+                            && binding.account_id.as_deref() == Some(remote.0.to_string().as_str())
                     });
                     if !bound {
                         commands
