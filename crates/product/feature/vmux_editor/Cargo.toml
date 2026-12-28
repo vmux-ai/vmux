@@ -13,8 +13,6 @@ categories = ["text-editors", "gui"]
 default = ["host", "ui"]
 ui = ["dep:dioxus", "dep:vmux_ui", "dep:vmux_git", "vmux_git/ui"]
 tool = [
-    "dep:bevy_app",
-    "dep:bevy_ecs",
     "dep:serde_json",
     "dep:url",
     "dep:vmux_ecs",
@@ -71,9 +69,9 @@ serde = { workspace = true }
 rkyv = { workspace = true }
 unicode-width = "0.2"
 base64 = { version = "0.22", optional = true }
-bevy_app = { workspace = true, optional = true }
+bevy_app = { workspace = true }
 vmux_cef = { workspace = true, optional = true }
-bevy_ecs = { workspace = true, optional = true }
+bevy_ecs = { workspace = true }
 bevy_math = { workspace = true, optional = true }
 bevy_reflect = { workspace = true, optional = true }
 bevy_tasks = { workspace = true, optional = true }
@@ -117,6 +115,7 @@ yaml-rust2 = { version = "0.13", default-features = false, optional = true }
 libc = "0.2"
 
 [dev-dependencies]
+serde_json = { workspace = true }
 url = { workspace = true }
 vmux_test = { version = "=0.0.35", path = "../../../sdk/vmux_test" }
 dioxus-ssr = "=0.7.9"
