@@ -404,7 +404,7 @@ fn http_bridge_enforces_strict_host_remote_cors_waiter_cap_and_shutdown_drain() 
 
     let mut bridge_mut = app
         .world_mut()
-        .get_mut::<super::WebSession>(bridge_entity)
+        .get_mut::<WebSession>(bridge_entity)
         .unwrap();
     bridge_mut.allow_remote = true;
     bridge_mut
@@ -448,7 +448,7 @@ fn declarative_bind_spawns_page_and_auto_grants_ui_plugin_permissions() {
     app.update();
 
     let token = {
-        let mut q = app.world_mut().query::<&super::WebSession>();
+        let mut q = app.world_mut().query::<&WebSession>();
         q.single(app.world())
             .expect("bridge spawned by plugin")
             .token
