@@ -4,6 +4,10 @@ use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 
 use super::BridgeSet;
+use super::device::{
+    KeepAwakeChanged, OpenAppSettingsRequested, OrientationLockRequested, PermissionRequested,
+    SystemBarsUpdated,
+};
 use super::model::{
     BarcodeScanCompleted, BarcodeScanRequest, BiometricAuthCompleted, BridgeBackend,
     BridgeOperation, BridgeOperationKind, BridgeOperationPhase, BridgeOutboundChannel,
@@ -18,7 +22,18 @@ impl Plugin for DispatchPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(
             Update,
-            (haptics, biometrics, share, barcode, push).in_set(BridgeSet::Dispatch),
+            (
+                haptics,
+                biometrics,
+                share,
+                barcode,
+                push,
+                permissions,
+                app_settings,
+                bars,
+                orientation_and_keep_awake,
+            )
+                .in_set(BridgeSet::Dispatch),
         )
         .add_systems(Update, flush_outbound.in_set(BridgeSet::Transport));
     }
@@ -219,6 +234,76 @@ fn push(
         {
             native.write(BridgeNativeEnvelope::from(token));
         }
+    }
+}
+
+fn permissions(
+    mut commands: Commands,
+    mut requests: MessageReader<PermissionRequested>,
+    active: Query<&BridgeOperation>,
+    backend: Res<BridgeBackend>,
+    mut script: ResMut<BridgeScript>,
+    mut outbound: MessageWriter<BridgeHostEnvelope>,
+    mut native: MessageWriter<BridgeNativeEnvelope>,
+) {
+    let mut active_ids = HashSet::new();
+    for op in &active {
+        if op.kind == BridgeOperationKind::PermissionRequest
+            && op.phase == BridgeOperationPhase::Pending
+        {
+            active_ids.insert(op.request_id);
+        }
+    }
+    for request in requests.read() {
+        if active_ids.contains(&request.request_id) {
+            continue;
+        }
+        active_ids.insert(request.request_id);
+        outbound.write(BridgeHostEnvelope::from(request));
+        commands.spawn(BridgeOperation {
+            request_id: request.request_id,
+            kind: BridgeOperationKind::PermissionRequest,
+            phase: BridgeOperationPhase::Pending,
+        });
+        if *backend == BridgeBackend::Scripted
+            && let Some(mut response) = script.permission_responses.pop_front()
+        {
+            if matches!(response.request_id, None | Some(0)) {
+                response.request_id = Some(request.request_id);
+            }
+            native.write(BridgeNativeEnvelope::from(response));
+        }
+    }
+}
+
+fn app_settings(
+    mut requests: MessageReader<OpenAppSettingsRequested>,
+    mut outbound: MessageWriter<BridgeHostEnvelope>,
+) {
+    for request in requests.read() {
+        outbound.write(BridgeHostEnvelope::from(request));
+    }
+}
+
+fn bars(
+    mut updates: MessageReader<SystemBarsUpdated>,
+    mut outbound: MessageWriter<BridgeHostEnvelope>,
+) {
+    for update in updates.read() {
+        outbound.write(BridgeHostEnvelope::from(update));
+    }
+}
+
+fn orientation_and_keep_awake(
+    mut orientations: MessageReader<OrientationLockRequested>,
+    mut keep_awakes: MessageReader<KeepAwakeChanged>,
+    mut outbound: MessageWriter<BridgeHostEnvelope>,
+) {
+    for request in orientations.read() {
+        outbound.write(BridgeHostEnvelope::from(request));
+    }
+    for changed in keep_awakes.read() {
+        outbound.write(BridgeHostEnvelope::from(changed));
     }
 }
 
