@@ -3,6 +3,16 @@ use std::ops::Range;
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
+#[cfg(any(feature = "tool", feature = "host"))]
+pub use cursor::{
+    AddCursorRequest, ApplyMultiEditRequest, CursorMotion, CursorRange, CursorSelection,
+    MoveCursorsRequest, MultiCursorPlugin, MultiCursorSet, MultiEditApplied, RopeBuffer,
+};
+#[cfg(any(feature = "tool", feature = "host"))]
+pub use history::{
+    BeginTransactionRequest, HistoryChanged, HistoryConfig, HistorySnapshot, HistoryStack,
+    RedoRequest, UndoHistoryPlugin, UndoHistorySet, UndoRequest,
+};
 pub use iter::{RopeChars, RopeChunks};
 pub use ops::{RopeInsert, RopeRemove};
 pub use query::{
@@ -12,6 +22,10 @@ pub use query::{
 
 use tree::{BuildLeaves, BuildTree, Node};
 
+#[cfg(any(feature = "tool", feature = "host"))]
+mod cursor;
+#[cfg(any(feature = "tool", feature = "host"))]
+mod history;
 mod iter;
 mod ops;
 mod query;
