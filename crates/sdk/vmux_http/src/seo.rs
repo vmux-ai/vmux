@@ -1,21 +1,31 @@
 use std::fmt::{self, Write};
 use std::slice;
+#[cfg(feature = "server")]
 use std::str;
 
+#[cfg(feature = "server")]
 use bevy_app::{App, Plugin, Update};
+#[cfg(feature = "server")]
 use bevy_ecs::prelude::*;
+#[cfg(feature = "server")]
 use bytes::Bytes;
+#[cfg(feature = "server")]
 use http::header::CONTENT_TYPE;
+#[cfg(feature = "server")]
 use http::{HeaderValue, Method, StatusCode};
 
+#[cfg(feature = "server")]
 use crate::middleware::RouteMatch;
+#[cfg(feature = "server")]
 use crate::{
     HttpCall, HttpResponder, HttpResponse, HttpServerSet, MiddlewareSet, OutboundResponse,
     ResponseCacheSet, RouteScope,
 };
 
+#[cfg(feature = "server")]
 pub struct SeoPlugin;
 
+#[cfg(feature = "server")]
 impl Plugin for SeoPlugin {
     fn is_unique(&self) -> bool {
         false
@@ -43,16 +53,19 @@ impl Plugin for SeoPlugin {
     }
 }
 
+#[cfg(feature = "server")]
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
 struct SeoInstalled;
 
+#[cfg(feature = "server")]
 #[vmux_ecs::system_set]
 pub enum SeoSet {
     Serve,
     Inject,
 }
 
-#[derive(Component, Clone, Debug, Default, PartialEq, Eq)]
+#[cfg_attr(feature = "server", derive(Component))]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct PageSeoMetadata {
     pub title: Option<String>,
     pub description: Option<String>,
@@ -66,15 +79,18 @@ pub struct PageSeoMetadata {
     pub alternates: Vec<(String, String)>,
 }
 
-#[derive(Component, Clone, Debug, Default, PartialEq)]
+#[cfg_attr(feature = "server", derive(Component))]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct SitemapEntry {
     pub loc: String,
     pub lastmod: Option<String>,
     pub changefreq: Option<String>,
     pub priority: Option<f32>,
+    pub alternates: Vec<(String, String)>,
 }
 
-#[derive(Component, Clone, Debug, Default, PartialEq, Eq)]
+#[cfg_attr(feature = "server", derive(Component))]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct RobotsPolicy {
     pub user_agent: Option<String>,
     pub allow: Vec<String>,
@@ -82,10 +98,12 @@ pub struct RobotsPolicy {
     pub sitemaps: Vec<String>,
 }
 
-#[derive(Component, Clone, Debug, Default, PartialEq, Eq)]
+#[cfg_attr(feature = "server", derive(Component))]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SitemapXml(pub String);
 
-#[derive(Component, Clone, Debug, Default, PartialEq, Eq)]
+#[cfg_attr(feature = "server", derive(Component))]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct RobotsTxt(pub String);
 
 impl From<&PageSeoMetadata> for String {
@@ -153,13 +171,27 @@ impl From<&[SitemapEntry]> for SitemapXml {
                 }
             }
         };
-        let mut out = String::from(
-            "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">\n",
-        );
+        let has_alternates = entries.iter().any(|entry| !entry.alternates.is_empty());
+        let mut out = if has_alternates {
+            String::from(
+                "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\" xmlns:xhtml=\"http://www.w3.org/1999/xhtml\">\n",
+            )
+        } else {
+            String::from(
+                "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">\n",
+            )
+        };
         for entry in entries {
             out.push_str("  <url>\n    <loc>");
             push_xml(&mut out, &entry.loc);
             out.push_str("</loc>\n");
+            for (hreflang, href) in &entry.alternates {
+                out.push_str("    <xhtml:link rel=\"alternate\" hreflang=\"");
+                push_xml(&mut out, hreflang);
+                out.push_str("\" href=\"");
+                push_xml(&mut out, href);
+                out.push_str("\" />\n");
+            }
             if let Some(lastmod) = &entry.lastmod {
                 out.push_str("    <lastmod>");
                 push_xml(&mut out, lastmod);
@@ -266,6 +298,7 @@ impl AsRef<str> for RobotsTxt {
     }
 }
 
+#[cfg(feature = "server")]
 fn serve_sitemap(
     overrides: Query<&SitemapXml>,
     entries: Query<(Option<&ChildOf>, &SitemapEntry)>,
@@ -303,6 +336,7 @@ fn serve_sitemap(
     }
 }
 
+#[cfg(feature = "server")]
 fn serve_robots(
     overrides: Query<&RobotsTxt>,
     policies: Query<(Entity, Option<&ChildOf>, &RobotsPolicy)>,
@@ -352,6 +386,7 @@ fn serve_robots(
     }
 }
 
+#[cfg(feature = "server")]
 fn inject_page_metadata(
     routes: Query<(Option<&ChildOf>, &RouteScope, &PageSeoMetadata)>,
     mut responses: Populated<(

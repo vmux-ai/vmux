@@ -23,6 +23,7 @@ ron = "0.12"
 serde = { version = "1", features = ["derive"] }
 vmux_annotation = { path = "../crates/product/feature/vmux_annotation", default-features = false, features = ["ui"] }
 vmux_api = { path = "../crates/sdk/vmux_api", features = ["product"] }
+vmux_http = { path = "../crates/sdk/vmux_http", default-features = false, features = ["seo"] }
 vmux_ui = { path = "../crates/sdk/vmux_ui", features = ["product"] }
 
 [build-dependencies]

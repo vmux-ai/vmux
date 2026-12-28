@@ -1,66 +1,97 @@
+#[cfg(feature = "server")]
 use std::fmt;
+#[cfg(feature = "server")]
 use std::mem;
+#[cfg(feature = "server")]
 use std::net::{SocketAddr, TcpListener};
+#[cfg(feature = "server")]
 use std::sync::atomic::{AtomicUsize, Ordering};
+#[cfg(feature = "server")]
 use std::sync::{Arc, Mutex};
+#[cfg(feature = "server")]
 use std::task::Waker;
+#[cfg(feature = "server")]
 use std::time::Duration;
 
+#[cfg(feature = "server")]
 use bevy_app::{App, Plugin, PostUpdate, Update};
+#[cfg(feature = "server")]
 use bevy_ecs::lifecycle::HookContext;
+#[cfg(feature = "server")]
 use bevy_ecs::prelude::*;
+#[cfg(feature = "server")]
 use bevy_ecs::world::DeferredWorld;
+#[cfg(feature = "server")]
 pub use cache::{
     CacheEntryState, CacheInvalidationMode, CacheRevalidationRequested, CacheStoreResponse,
     CacheTags, CacheTtl, CachedResponse, InvalidateCacheTag, ResponseCacheKey, ResponseCachePlugin,
     ResponseCacheSet, ResponseEtag,
 };
+#[cfg(any(feature = "server", feature = "client"))]
 pub use http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode, Uri};
+#[cfg(feature = "server")]
 pub use message::{
     HttpCall, HttpReplyChannel, HttpRequest, HttpResponder, HttpResponse, OutboundResponse,
 };
+#[cfg(feature = "server")]
 pub use middleware::{
     CacheControlPolicy, CookieSameSite, CorsPolicy, CsrfPolicy, MiddlewarePlugin, MiddlewareSet,
     RateLimitBucket, RateLimitPolicy, RateLimitQuota, RouteScope, SessionCookieHeader,
     SessionCookiePolicy, SessionCookieValue,
 };
-pub use seo::{
-    PageSeoMetadata, RobotsPolicy, RobotsTxt, SeoPlugin, SeoSet, SitemapEntry, SitemapXml,
-};
+pub use seo::{PageSeoMetadata, RobotsPolicy, RobotsTxt, SitemapEntry, SitemapXml};
+#[cfg(feature = "server")]
+pub use seo::{SeoPlugin, SeoSet};
+#[cfg(feature = "server")]
 use server::ServerLauncher;
+#[cfg(feature = "server")]
 pub use ssg::{
     AssetEntry, AssetInput, AssetManifest, AssetManifestLookup, HtmlDocumentInput, IslandHydration,
     IslandMarker, PrerenderCompleted, PrerenderHtml, PrerenderRequest, PrerenderRoute,
     PrerenderedDocument, RenderedIsland, SsgPlugin, SsgSet,
 };
+#[cfg(feature = "server")]
 use tokio::runtime::Handle;
+#[cfg(feature = "server")]
 use tokio::sync::watch;
 #[cfg(feature = "ui-bridge")]
 pub use ui_bridge::{
     WebSession, WebSessionConfig, WebSessionOps, WebSessionOutbox, WebSessionPlugin, WebSessionSet,
 };
+#[cfg(feature = "server")]
 use vmux_channel::{AsyncChannelPlugin, ChannelWake, SpawnReceiver};
+#[cfg(feature = "server")]
 use vmux_ecs::{Shutdown, ShutdownBarrier, ShutdownComplete, ShutdownPlugin, ShutdownSet};
+#[cfg(feature = "server")]
 use vmux_task::TokioTask;
+#[cfg(feature = "server")]
 pub use vmux_task::{TokioRuntime, TokioRuntimePlugin};
 
+#[cfg(feature = "server")]
 pub mod cache;
 #[cfg(feature = "client")]
 pub mod client;
+#[cfg(feature = "server")]
 mod message;
+#[cfg(feature = "server")]
 pub mod middleware;
 pub mod seo;
+#[cfg(feature = "server")]
 mod server;
+#[cfg(feature = "server")]
 pub mod ssg;
-#[cfg(test)]
+#[cfg(all(test, feature = "server"))]
 mod tests;
 #[cfg(feature = "ui-bridge")]
 mod ui_bridge;
 
+#[cfg(feature = "server")]
 pub(crate) type IncomingRequest = (ChildOf, HttpCall, HttpResponder);
 
+#[cfg(feature = "server")]
 pub struct HttpServerPlugin;
 
+#[cfg(feature = "server")]
 impl Plugin for HttpServerPlugin {
     fn is_unique(&self) -> bool {
         false
@@ -102,9 +133,11 @@ impl Plugin for HttpServerPlugin {
     }
 }
 
+#[cfg(feature = "server")]
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
 struct ServerInstalled;
 
+#[cfg(feature = "server")]
 #[vmux_ecs::system_set]
 pub enum HttpServerSet {
     Accept,
@@ -112,15 +145,18 @@ pub enum HttpServerSet {
     Reap,
 }
 
+#[cfg(feature = "server")]
 #[derive(Resource, Clone, Debug)]
 pub struct HttpRuntime(pub Handle);
 
+#[cfg(feature = "server")]
 impl HttpRuntime {
     pub fn new(handle: Handle) -> Self {
         Self(handle)
     }
 }
 
+#[cfg(feature = "server")]
 #[derive(Component)]
 #[component(on_remove = clear_server_state)]
 pub struct HttpServer {
@@ -133,6 +169,7 @@ pub struct HttpServer {
     pub header_read_timeout: Option<Duration>,
 }
 
+#[cfg(feature = "server")]
 impl From<TcpListener> for HttpServer {
     fn from(listener: TcpListener) -> Self {
         let addr = listener.local_addr().ok();
@@ -148,6 +185,7 @@ impl From<TcpListener> for HttpServer {
     }
 }
 
+#[cfg(feature = "server")]
 impl HttpServer {
     pub const DEFAULT_MAX_BODY_BYTES: usize = 1024 * 1024;
     pub const DEFAULT_MAX_CONNECTIONS: usize = 128;
@@ -197,24 +235,29 @@ impl HttpServer {
     }
 }
 
+#[cfg(feature = "server")]
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct HttpServerBound(pub SocketAddr);
 
+#[cfg(feature = "server")]
 #[derive(Component, Clone, Debug, PartialEq, Eq)]
 pub struct HttpServerError(pub String);
 
+#[cfg(feature = "server")]
 impl HttpServerError {
     pub fn new(message: impl Into<String>) -> Self {
         Self(message.into())
     }
 }
 
+#[cfg(feature = "server")]
 impl fmt::Display for HttpServerError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str(&self.0)
     }
 }
 
+#[cfg(feature = "server")]
 #[derive(Component)]
 pub(crate) struct ServerRuntime {
     pub(crate) accept_task: Option<TokioTask>,
@@ -223,6 +266,7 @@ pub(crate) struct ServerRuntime {
     pub(crate) drain_waker: Arc<Mutex<Option<Waker>>>,
 }
 
+#[cfg(feature = "server")]
 impl Drop for ServerRuntime {
     fn drop(&mut self) {
         let _ = self.shutdown.send(true);
@@ -232,6 +276,7 @@ impl Drop for ServerRuntime {
     }
 }
 
+#[cfg(feature = "server")]
 fn clear_server_state(mut world: DeferredWorld, context: HookContext) {
     world.commands().entity(context.entity).try_remove::<(
         ServerRuntime,
@@ -242,6 +287,7 @@ fn clear_server_state(mut world: DeferredWorld, context: HookContext) {
     )>();
 }
 
+#[cfg(feature = "server")]
 fn start_servers(
     mut pending: Populated<
         (Entity, &mut HttpServer),
@@ -257,6 +303,7 @@ fn start_servers(
     }
 }
 
+#[cfg(feature = "server")]
 fn flush_outbound(
     mut responses: Populated<(Entity, &mut OutboundResponse, &mut HttpResponder)>,
     mut commands: Commands,
@@ -270,6 +317,7 @@ fn flush_outbound(
     }
 }
 
+#[cfg(feature = "server")]
 fn reap_responded(requests: Populated<(Entity, &HttpResponder)>, mut commands: Commands) {
     for (entity, responder) in &requests {
         if responder
@@ -282,6 +330,7 @@ fn reap_responded(requests: Populated<(Entity, &HttpResponder)>, mut commands: C
     }
 }
 
+#[cfg(feature = "server")]
 fn begin_shutdown(
     mut servers: Query<(
         Entity,
@@ -319,6 +368,7 @@ fn begin_shutdown(
     }
 }
 
+#[cfg(feature = "server")]
 fn sync_shutdown_barriers(
     servers: Populated<(Entity, &ServerRuntime), With<ShutdownBarrier>>,
     requests: Query<(&ChildOf, &HttpResponder), With<HttpCall>>,
@@ -338,6 +388,7 @@ fn sync_shutdown_barriers(
     }
 }
 
+#[cfg(feature = "server")]
 fn finish_shutdown(
     requests: Query<Entity, With<HttpCall>>,
     servers: Query<Entity, With<ServerRuntime>>,
