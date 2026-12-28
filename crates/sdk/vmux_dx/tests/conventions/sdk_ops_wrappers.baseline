@@ -7,10 +7,5 @@ crates/sdk/vmux_ecs/src/operation/components.rs|OperationTargetRevisionOps
 crates/sdk/vmux_ecs/src/page_open.rs|PageNavigationOps
 crates/sdk/vmux_ecs/src/timestamp.rs|ExpiresAtOps
 crates/sdk/vmux_ecs/src/timestamp.rs|LastActivatedAtOps
-crates/sdk/vmux_flex/src/visibility.rs|VisibilityOps
-crates/sdk/vmux_http/src/ui_bridge/ops.rs|WebSessionOps
-crates/sdk/vmux_page/src/registration/entry.rs|PageRegistrationOps
-crates/sdk/vmux_store/src/validate.rs|RestoreValidatorOps
-crates/sdk/vmux_time/src/scheduler.rs|DeadlineSchedulerOps
 crates/sdk/vmux_tool/src/io/links.rs|PathReceiptOps
 crates/sdk/vmux_tool/src/storage/write.rs|ManifestReceiptOps

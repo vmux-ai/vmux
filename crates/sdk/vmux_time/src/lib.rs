@@ -14,8 +14,7 @@ pub use calendar::{
 pub use clock::{Clock, ClockHandle};
 pub use deadline::{
     BackoffPolicy, Deadline, DeadlinePlugin, DeadlineReached, DeadlineScheduler,
-    DeadlineSchedulerHandle, DeadlineSchedulerOps, DeadlineSet, DeadlineSync, Debounce,
-    RetryBackoff,
+    DeadlineSchedulerHandle, DeadlineSet, DeadlineSync, Debounce, RetryBackoff,
 };
 pub use rate_limit::{
     RateLimitDecision, RateLimitPlugin, RateLimitPolicy, RateLimiter, RateLimiters,
@@ -87,7 +86,7 @@ fn bind_wake(world: DeferredWorld, context: HookContext) {
         .get_resource::<DeadlineSchedulerIndex>()
         .and_then(|index| world.get::<DeadlineScheduler>(index.0))
     {
-        DeadlineSchedulerOps(scheduler).set_waker(Some(waker), !is_fake);
+        scheduler.set_waker(Some(waker), !is_fake);
     }
 }
 
@@ -99,7 +98,7 @@ fn unbind_wake(world: DeferredWorld, _context: HookContext) {
         .get_resource::<DeadlineSchedulerIndex>()
         .and_then(|index| world.get::<DeadlineScheduler>(index.0))
     {
-        DeadlineSchedulerOps(scheduler).set_waker(None, !is_fake);
+        scheduler.set_waker(None, !is_fake);
     }
 }
 
@@ -108,12 +107,12 @@ fn sync_wake(
     scheduler: Single<Ref<DeadlineScheduler>>,
     wake: Option<Res<TimeWake>>,
 ) {
-    let ops = DeadlineSchedulerOps(&scheduler);
+    let handle = &scheduler.0;
     if let Some(wake) = wake {
-        if wake.is_changed() || scheduler.is_added() || !ops.has_waker() {
-            ops.set_waker(Some(wake.0.clone()), !clock.is_fake());
+        if wake.is_changed() || scheduler.is_added() || !handle.has_waker() {
+            handle.set_waker(Some(wake.0.clone()), !clock.is_fake());
         }
-    } else if ops.has_waker() {
-        ops.set_waker(None, !clock.is_fake());
+    } else if handle.has_waker() {
+        handle.set_waker(None, !clock.is_fake());
     }
 }

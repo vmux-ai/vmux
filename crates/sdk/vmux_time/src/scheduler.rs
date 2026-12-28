@@ -78,17 +78,6 @@ impl Deref for DeadlineScheduler {
     }
 }
 
-#[derive(Clone, Copy)]
-pub struct DeadlineSchedulerOps<'a>(pub &'a DeadlineScheduler);
-
-impl Deref for DeadlineSchedulerOps<'_> {
-    type Target = DeadlineSchedulerHandle;
-
-    fn deref(&self) -> &Self::Target {
-        &self.0.0
-    }
-}
-
 #[derive(Clone, Default)]
 pub struct DeadlineSchedulerHandle(Arc<WakeHandle>);
 

@@ -6,9 +6,7 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::world::DeferredWorld;
 
 use crate::scheduler::{DeadlineSchedulerIndex, Key};
-use crate::{
-    BackoffPolicy, Clock, DeadlineScheduler, DeadlineSchedulerOps, Debounce, Instant, RetryBackoff,
-};
+use crate::{BackoffPolicy, Clock, DeadlineScheduler, Debounce, Instant, RetryBackoff};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ThrottlePolicy {
@@ -337,12 +335,8 @@ fn register<T: Send + Sync + 'static>(world: DeferredWorld, context: HookContext
         .and_then(|index| world.get::<DeadlineScheduler>(index.0))
     {
         match trailing {
-            Some(at) => DeadlineSchedulerOps(scheduler).schedule(
-                Key::throttle::<T>(context.entity),
-                at,
-                !is_fake,
-            ),
-            None => DeadlineSchedulerOps(scheduler).cancel(Key::throttle::<T>(context.entity)),
+            Some(at) => scheduler.schedule(Key::throttle::<T>(context.entity), at, !is_fake),
+            None => scheduler.cancel(Key::throttle::<T>(context.entity)),
         }
     }
 }
@@ -352,7 +346,7 @@ fn unregister<T: Send + Sync + 'static>(world: DeferredWorld, context: HookConte
         .get_resource::<DeadlineSchedulerIndex>()
         .and_then(|index| world.get::<DeadlineScheduler>(index.0))
     {
-        DeadlineSchedulerOps(scheduler).cancel(Key::throttle::<T>(context.entity));
+        scheduler.cancel(Key::throttle::<T>(context.entity));
     }
 }
 
@@ -420,13 +414,11 @@ mod tests {
         app.update();
         assert!(app.world().resource::<Fired>().0.is_empty());
         assert_eq!(
-            DeadlineSchedulerOps(
-                app.world()
-                    .iter_entities()
-                    .find_map(|entity| entity.get::<DeadlineScheduler>())
-                    .unwrap(),
-            )
-            .pending_count(),
+            app.world()
+                .iter_entities()
+                .find_map(|entity| entity.get::<DeadlineScheduler>())
+                .unwrap()
+                .pending_count(),
             1
         );
 
@@ -487,13 +479,11 @@ mod tests {
             .unwrap();
         assert!(d2.is_suppressed());
         assert_eq!(
-            DeadlineSchedulerOps(
-                app.world()
-                    .iter_entities()
-                    .find_map(|entity| entity.get::<DeadlineScheduler>())
-                    .unwrap(),
-            )
-            .pending_count(),
+            app.world()
+                .iter_entities()
+                .find_map(|entity| entity.get::<DeadlineScheduler>())
+                .unwrap()
+                .pending_count(),
             0
         );
 

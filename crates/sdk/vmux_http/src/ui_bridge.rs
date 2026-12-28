@@ -6,22 +6,19 @@ use bevy_ecs::prelude::{
     Add, ChildOf, Commands, Component, Entity, EntityEvent, IntoScheduleConfigs, MessageWriter, On,
     Query, Res, Resource, With, Without,
 };
-use vmux_api::{BinEvent, PageReady};
+use vmux_api::{BinEvent, PageIcon, PageReady, UiEventPermissions};
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, DeadlineReached, TimePlugin};
 use vmux_ecs::{
-    RegisteredUiPermissions, Shutdown, ShutdownSet, UiEmitJsonEvent, UiIpcEpoch, UiIpcGeneration,
-    UiIpcNavigationRevision, UiIpcSet, UiReceiveRaw,
+    PageMetadata, RegisteredUiPermissions, Shutdown, ShutdownSet, UiEmitJsonEvent, UiIpcEpoch,
+    UiIpcGeneration, UiIpcNavigationRevision, UiIpcReady, UiIpcSet, UiReceiveRaw, UiWireFormat,
 };
 
-use crate::{
-    HeaderName, HeaderValue, HttpCall, HttpResponder, HttpResponse, HttpServerSet, Method,
-    StatusCode,
-};
+use crate::{HttpCall, HttpResponder, HttpResponse, HttpServerSet, Method, StatusCode};
 
-use ops::{EventBodyDecoder, attach_session};
-pub use ops::{WebSession, WebSessionConfig, WebSessionOps};
+pub use ops::{AllowedWebHost, WebSession, WebSessionConfig};
+use ops::{AuthorizedOrigin, BridgeResponse, DecodedEventBody};
 pub use poll::WebSessionOutbox;
-use poll::{MAX_OUTBOX_FRAMES, PollPayload};
+use poll::{MAX_OUTBOX_FRAMES, PollPending, PollQuery};
 
 mod ops;
 mod poll;
@@ -97,58 +94,64 @@ fn attach_session_on_add(
     registered: Option<Res<RegisteredUiPermissions>>,
     mut commands: Commands,
 ) {
-    let entity = trigger.event_target();
-    let Ok(config) = configs.get(entity) else {
+    let server = trigger.event_target();
+    let Ok(config) = configs.get(server) else {
         return;
     };
-    attach_session(entity, config, registered.as_deref(), &mut commands);
-}
-
-struct BridgeResponse(HttpResponse);
-
-impl From<(Option<&str>, HttpResponse)> for BridgeResponse {
-    fn from((origin, response): (Option<&str>, HttpResponse)) -> Self {
-        let mut response = response
-            .with_header(
-                http::header::CACHE_CONTROL,
-                HeaderValue::from_static("no-store"),
-            )
-            .with_header(
-                HeaderName::from_static("x-content-type-options"),
-                HeaderValue::from_static("nosniff"),
-            );
-        if let Some(origin) = origin {
-            response = response
-                .with_header(http::header::ACCESS_CONTROL_ALLOW_ORIGIN, origin)
-                .with_header(http::header::VARY, HeaderValue::from_static("Origin"))
-                .with_header(
-                    http::header::ACCESS_CONTROL_ALLOW_METHODS,
-                    HeaderValue::from_static("GET, POST, OPTIONS"),
-                )
-                .with_header(
-                    http::header::ACCESS_CONTROL_ALLOW_HEADERS,
-                    HeaderValue::from_static("content-type, authorization, x-vmux-token"),
-                );
+    let page = commands
+        .spawn((
+            PageMetadata {
+                title: config.title.clone(),
+                url: config.page_url.to_string(),
+                icon: PageIcon::None,
+                bg_color: None,
+            },
+            UiEventPermissions {
+                url: config.page_url,
+                owns_subtree: false,
+                permissions: &[PageReady::PERMISSION],
+            },
+            UiIpcReady,
+            UiWireFormat::Json,
+            UiIpcGeneration(1),
+            UiIpcNavigationRevision(1),
+            UiIpcEpoch(1),
+        ))
+        .id();
+    if !config.permissions.is_empty() {
+        commands.spawn((
+            ChildOf(page),
+            UiEventPermissions {
+                url: config.page_url,
+                owns_subtree: false,
+                permissions: config.permissions,
+            },
+        ));
+    }
+    if let Some(registered) = registered.as_deref() {
+        for &permissions in &registered.0 {
+            commands.spawn((
+                ChildOf(page),
+                UiEventPermissions {
+                    url: config.page_url,
+                    owns_subtree: false,
+                    permissions,
+                },
+            ));
         }
-        Self(response)
     }
-}
-
-impl From<Option<&str>> for BridgeResponse {
-    fn from(origin: Option<&str>) -> Self {
-        let body = HttpResponse::json(StatusCode::OK, &serde_json::json!({ "ok": true }))
-            .unwrap_or_else(|_| HttpResponse::internal_error("encode failed"));
-        Self::from((origin, body))
+    let mut session = WebSession::from((page, config.page_url));
+    if let Some(token) = &config.token
+        && !token.is_empty()
+    {
+        session.token = token.clone();
     }
-}
-
-impl From<(Option<&str>, u64, &WebSessionOutbox)> for BridgeResponse {
-    fn from((origin, since, outbox): (Option<&str>, u64, &WebSessionOutbox)) -> Self {
-        let payload = PollPayload(outbox).encode_since(since);
-        let body = HttpResponse::json(StatusCode::OK, &payload)
-            .unwrap_or_else(|_| HttpResponse::internal_error("encode failed"));
-        Self::from((origin, body))
-    }
+    session.allowed_origins = config.allowed_origins.clone();
+    session.allow_remote = config.allow_remote;
+    session.max_event_bytes = config.max_event_bytes;
+    commands
+        .entity(server)
+        .insert((session, WebSessionOutbox::default()));
 }
 
 #[derive(Clone, Copy)]
@@ -204,7 +207,7 @@ fn capture_emit(
                 .is_ok_and(|responder| responder.tx.as_ref().is_some_and(|tx| !tx.is_closed()));
             if poll.bridge == bridge_entity
                 && pending
-                && PollPayload(&outbox).has_pending(poll.since)
+                && PollPending::from((&*outbox, poll.since)).0
             {
                 let _ = SentReply::from((
                     &mut responders,
@@ -258,9 +261,8 @@ impl
             &mut HashMap<Entity, usize>,
         ),
     ) -> Self {
-        let since = PollPayload::parse_since(&request.uri);
-        let wait_ms = PollPayload::parse_wait_ms(&request.uri);
-        if wait_ms > 0 && !PollPayload(outbox).has_pending(since) {
+        let PollQuery { since, wait_ms } = PollQuery::from(&request.uri);
+        if wait_ms > 0 && !PollPending::from((outbox, since)).0 {
             let count = active_polls.entry(bridge_entity).or_default();
             if *count >= MAX_PENDING_POLLS_PER_BRIDGE {
                 let _ = SentReply::from((
@@ -290,41 +292,6 @@ impl
             ));
         }
         Self
-    }
-}
-
-struct AuthorizedOrigin(Option<String>);
-
-impl TryFrom<(&WebSession, &HttpCall)> for AuthorizedOrigin {
-    type Error = BridgeResponse;
-
-    fn try_from((bridge, request): (&WebSession, &HttpCall)) -> Result<Self, BridgeResponse> {
-        let ops = WebSessionOps(bridge);
-        if !ops.is_allowed_host(request) {
-            return Err(BridgeResponse::from((
-                None,
-                HttpResponse::text(StatusCode::FORBIDDEN, "forbidden host"),
-            )));
-        }
-        let Ok(origin) = ops.resolve_origin(request) else {
-            return Err(BridgeResponse::from((
-                None,
-                HttpResponse::text(StatusCode::FORBIDDEN, "forbidden origin"),
-            )));
-        };
-        if request.method == Method::OPTIONS {
-            return Err(BridgeResponse::from((
-                origin.as_deref(),
-                HttpResponse::new(StatusCode::NO_CONTENT),
-            )));
-        }
-        if !ops.verify_token(request) {
-            return Err(BridgeResponse::from((
-                origin.as_deref(),
-                HttpResponse::text(StatusCode::UNAUTHORIZED, "unauthorized"),
-            )));
-        }
-        Ok(Self(origin))
     }
 }
 
@@ -391,8 +358,8 @@ fn serve(
                 ));
             }
             (Method::POST, "/__vmux/ui/event") => {
-                match EventBodyDecoder(request).decode(bridge.max_event_bytes) {
-                    Ok((id, payload)) => {
+                match DecodedEventBody::try_from((&request.0, bridge.max_event_bytes)) {
+                    Ok(DecodedEventBody { id, payload }) => {
                         incoming.write(UiReceiveRaw::from_json(
                             bridge.page,
                             bridge.page_url.clone(),
@@ -459,7 +426,7 @@ fn flush_pending_polls(
                 .try_remove::<(PendingUiPoll, Deadline<PollTimeout>)>();
             continue;
         };
-        if PollPayload(outbox).has_pending(poll.since) {
+        if PollPending::from((outbox, poll.since)).0 {
             let _ = SentReply::from((
                 &mut responders,
                 entity,

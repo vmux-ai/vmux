@@ -3,7 +3,7 @@ use std::time::Duration;
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use vmux_app::VmuxEcsPlugin;
-use vmux_app::ecs::time::{Clock, DeadlineScheduler, DeadlineSchedulerOps};
+use vmux_app::ecs::time::{Clock, DeadlineScheduler};
 use vmux_app::ecs::{
     OperationAdmitted, OperationBundle, OperationCompleted, OperationError, OperationPolicy,
     OperationRetry, OperationRetryRequested, OperationRetryWaiting, OperationSet, OperationState,
@@ -143,13 +143,11 @@ fn operation_policies_cover_fifo_supersede_timeout_retry_and_target_despawn_via_
         Some(&OperationState::Running)
     );
     assert_eq!(
-        DeadlineSchedulerOps(
-            app.world()
-                .iter_entities()
-                .find_map(|entity| entity.get::<DeadlineScheduler>())
-                .expect("deadline scheduler"),
-        )
-        .pending_count(),
+        app.world()
+            .iter_entities()
+            .find_map(|entity| entity.get::<DeadlineScheduler>())
+            .expect("deadline scheduler")
+            .pending_count(),
         0
     );
 
@@ -240,13 +238,11 @@ fn operation_policies_cover_fifo_supersede_timeout_retry_and_target_despawn_via_
         Some(&OperationState::Running)
     );
     assert_eq!(
-        DeadlineSchedulerOps(
-            app.world()
-                .iter_entities()
-                .find_map(|entity| entity.get::<DeadlineScheduler>())
-                .expect("deadline scheduler"),
-        )
-        .pending_count(),
+        app.world()
+            .iter_entities()
+            .find_map(|entity| entity.get::<DeadlineScheduler>())
+            .expect("deadline scheduler")
+            .pending_count(),
         1
     );
     app.world_mut().despawn(despawn_target);
@@ -257,13 +253,11 @@ fn operation_policies_cover_fifo_supersede_timeout_retry_and_target_despawn_via_
     );
     assert!(app.world().get::<OperationAdmitted>(watched).is_none());
     assert_eq!(
-        DeadlineSchedulerOps(
-            app.world()
-                .iter_entities()
-                .find_map(|entity| entity.get::<DeadlineScheduler>())
-                .expect("deadline scheduler"),
-        )
-        .pending_count(),
+        app.world()
+            .iter_entities()
+            .find_map(|entity| entity.get::<DeadlineScheduler>())
+            .expect("deadline scheduler")
+            .pending_count(),
         0
     );
 }

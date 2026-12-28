@@ -154,22 +154,23 @@ impl RestoreValidator {
     }
 }
 
-#[derive(Clone, Copy)]
-pub struct RestoreValidatorOps(pub RestoreValidator);
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ValidatedRestore;
 
-impl RestoreValidatorOps {
-    pub fn validate(
-        self,
-        snapshot: &DynamicWorld,
-        registry: &TypeRegistry,
-    ) -> Result<(), RestoreValidationError> {
+impl TryFrom<(RestoreValidator, &DynamicWorld, &TypeRegistry)> for ValidatedRestore {
+    type Error = RestoreValidationError;
+
+    fn try_from(
+        (validator, snapshot, registry): (RestoreValidator, &DynamicWorld, &TypeRegistry),
+    ) -> Result<Self, Self::Error> {
         let snapshot = RestoreSnapshot(snapshot);
-        match self.0.kind {
+        match validator.kind {
             RestoreValidatorKind::Unique => {
-                snapshot.check_unique(self.0.type_id, self.0.type_name, registry)
+                snapshot.check_unique(validator.type_id, validator.type_name, registry)?;
             }
-            RestoreValidatorKind::Ownership => snapshot.check_ownership(self.0.type_id),
+            RestoreValidatorKind::Ownership => snapshot.check_ownership(validator.type_id)?,
         }
+        Ok(Self)
     }
 }
 

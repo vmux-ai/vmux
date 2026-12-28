@@ -2287,7 +2287,6 @@ crates/sdk/vmux_flex/src/computed.rs|NodeRect|9
 crates/sdk/vmux_flex/src/node.rs|UiRect|1
 crates/sdk/vmux_flex/src/tree.rs|TaffyCell|1
 crates/sdk/vmux_flex/src/visibility.rs|Visibility|1
-crates/sdk/vmux_flex/src/visibility.rs|VisibilityOps|1
 crates/sdk/vmux_git/src/core/command.rs|GitCommand|14
 crates/sdk/vmux_git/src/core/command.rs|GitProcess|7
 crates/sdk/vmux_git/src/core/highlight.rs|FileHighlight|3
@@ -2450,10 +2449,7 @@ crates/sdk/vmux_http/src/message.rs|HttpResponse|12
 crates/sdk/vmux_http/src/server.rs|ConnectionGuard|1
 crates/sdk/vmux_http/src/server.rs|ConnectionTask|1
 crates/sdk/vmux_http/src/server.rs|RequestTask|1
-crates/sdk/vmux_http/src/ui_bridge/ops.rs|EventBodyDecoder|1
 crates/sdk/vmux_http/src/ui_bridge/ops.rs|LoopbackHost|1
-crates/sdk/vmux_http/src/ui_bridge/ops.rs|WebSessionOps|5
-crates/sdk/vmux_http/src/ui_bridge/poll.rs|PollPayload|4
 crates/sdk/vmux_i18n/src/cache.rs|BundleCache|4
 crates/sdk/vmux_i18n/src/cache.rs|BundleTable|4
 crates/sdk/vmux_i18n/src/candidates.rs|FluentCatalog|3
@@ -2763,7 +2759,6 @@ crates/sdk/vmux_page/src/platform/macos.rs|PresentedLayer|1
 crates/sdk/vmux_page/src/platform/unix.rs|UnixRegularReadFlags|1
 crates/sdk/vmux_page/src/platform/windows.rs|WindowsWebView|3
 crates/sdk/vmux_page/src/registration/entry.rs|PageCatalog|8
-crates/sdk/vmux_page/src/registration/entry.rs|PageRegistrationOps|6
 crates/sdk/vmux_page/src/shell.rs|InterpreterShell|7
 crates/sdk/vmux_page/src/storage.rs|LocalFs|2
 crates/sdk/vmux_page/src/webview.rs|Appearance|1
@@ -2973,7 +2968,6 @@ crates/sdk/vmux_store/src/validate.rs|ReflectStoreValidator|1
 crates/sdk/vmux_store/src/validate.rs|RestoreEntity|4
 crates/sdk/vmux_store/src/validate.rs|RestoreSnapshot|2
 crates/sdk/vmux_store/src/validate.rs|RestoreValidator|2
-crates/sdk/vmux_store/src/validate.rs|RestoreValidatorOps|1
 crates/sdk/vmux_syntax/src/highlight.rs|HighlightSpan|2
 crates/sdk/vmux_syntax/src/lib.rs|Palette|8
 crates/sdk/vmux_syntax/src/lib.rs|PaletteColour|3

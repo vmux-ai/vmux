@@ -4,8 +4,8 @@ use bevy_ecs::prelude::*;
 use vmux_sdk::WebSet;
 use vmux_sdk::ecs::{UiEvent, UiIpcReady, UiIpcSet, UiPlugin, UiStateWriter};
 use vmux_sdk::http::{
-    HeaderName, HeaderValue, HttpCall, HttpResponder, HttpResponse, HttpServerBound, Method,
-    StatusCode, WebSession, WebSessionOps,
+    AllowedWebHost, HeaderName, HeaderValue, HttpCall, HttpResponder, HttpResponse,
+    HttpServerBound, Method, StatusCode, WebSession,
 };
 use vmux_sdk::prelude::*;
 
@@ -251,7 +251,7 @@ fn serve_assets(bridges: Query<&WebSession>, mut requests: Query<(&HttpCall, &mu
         let Some(tx) = responder.tx.take() else {
             continue;
         };
-        if bridge.is_some_and(|bridge| !WebSessionOps(bridge).is_allowed_host(request)) {
+        if bridge.is_some_and(|bridge| AllowedWebHost::try_from((bridge, &request.0)).is_err()) {
             let _ = tx.send(
                 HttpResponse::text(StatusCode::FORBIDDEN, "forbidden host").with_header(
                     HeaderName::from_static("x-content-type-options"),

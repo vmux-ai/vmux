@@ -207,24 +207,20 @@ fn surface_settle_deadline_is_canceled_on_surface_teardown() {
         ))
         .id();
     assert_eq!(
-        vmux_ecs::time::DeadlineSchedulerOps(
-            app.world()
-                .iter_entities()
-                .find_map(|entity| entity.get::<vmux_ecs::time::DeadlineScheduler>())
-                .expect("deadline scheduler"),
-        )
-        .pending_count(),
+        app.world()
+            .iter_entities()
+            .find_map(|entity| entity.get::<vmux_ecs::time::DeadlineScheduler>())
+            .expect("deadline scheduler")
+            .pending_count(),
         1
     );
     app.world_mut().despawn(entity);
     assert_eq!(
-        vmux_ecs::time::DeadlineSchedulerOps(
-            app.world()
-                .iter_entities()
-                .find_map(|entity| entity.get::<vmux_ecs::time::DeadlineScheduler>())
-                .expect("deadline scheduler"),
-        )
-        .pending_count(),
+        app.world()
+            .iter_entities()
+            .find_map(|entity| entity.get::<vmux_ecs::time::DeadlineScheduler>())
+            .expect("deadline scheduler")
+            .pending_count(),
         0
     );
 }

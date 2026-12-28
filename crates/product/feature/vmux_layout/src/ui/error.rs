@@ -78,9 +78,19 @@ mod tests {
             .copied()
             .find(|registration| registration.url == ErrorPage::url())
             .unwrap();
-        assert!(
-            vmux_page::PageRegistrationOps(registration)
-                .answers_for(app.world().entity(failed), "vmux://start/")
-        );
+        let entity = app.world().entity(failed);
+        let answered = match registration.claim {
+            Some(claim) => entity.contains_id(claim),
+            None => {
+                vmux_api::RoutePattern::new(registration.url, registration.owns_subtree)
+                    .matches("vmux://start/")
+                    || vmux_api::RoutePattern::new(
+                        registration.document_url,
+                        registration.owns_subtree,
+                    )
+                    .matches("vmux://start/")
+            }
+        };
+        assert!(answered);
     }
 }

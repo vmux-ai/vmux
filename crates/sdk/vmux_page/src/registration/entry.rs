@@ -1,6 +1,5 @@
 use std::collections::HashMap;
 
-use bevy_ecs::change_detection::Tick;
 use bevy_ecs::component::ComponentId;
 use bevy_ecs::prelude::{Component, Entity};
 use bevy_ecs::world::EntityRef;
@@ -79,47 +78,7 @@ pub struct PageRegistration {
     pub owns_subtree: bool,
     pub transparent: bool,
     pub placement: PagePlacement,
-    pub(super) claim: Option<ComponentId>,
-    pub(super) instance_component: Option<ComponentId>,
-    pub(super) instance_reactive: bool,
-}
-
-#[derive(Clone, Copy)]
-pub struct PageRegistrationOps(pub PageRegistration);
-
-impl PageRegistrationOps {
-    pub fn same_as(self, other: PageRegistration) -> bool {
-        self.0.id == other.id && self.0.placement == other.placement
-    }
-
-    pub fn archetype_sensitive(self) -> bool {
-        self.0.instance_component.is_some() || self.0.claim.is_some()
-    }
-
-    pub fn matches_url(self, url: &str) -> bool {
-        vmux_api::RoutePattern::new(self.0.url, self.0.owns_subtree).matches(url)
-            || vmux_api::RoutePattern::new(self.0.document_url, self.0.owns_subtree).matches(url)
-    }
-
-    pub fn answers_for(self, entity: EntityRef<'_>, url: &str) -> bool {
-        match self.0.claim {
-            Some(claim) => entity.contains_id(claim),
-            None => self.matches_url(url),
-        }
-    }
-
-    pub fn instance_changed(self, entity: EntityRef<'_>, last_run: Tick, this_run: Tick) -> bool {
-        self.0.instance_reactive
-            && self
-                .0
-                .instance_component
-                .and_then(|component| entity.get_change_ticks_by_id(component))
-                .is_some_and(|ticks| ticks.is_changed(last_run, this_run))
-    }
-
-    pub fn instance_present(self, entity: EntityRef<'_>) -> bool {
-        self.0
-            .instance_component
-            .is_some_and(|component| entity.contains_id(component))
-    }
+    pub claim: Option<ComponentId>,
+    pub instance_component: Option<ComponentId>,
+    pub instance_reactive: bool,
 }

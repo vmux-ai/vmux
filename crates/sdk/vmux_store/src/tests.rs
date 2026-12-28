@@ -83,15 +83,10 @@ fn restore_ownership_rejects_cycles_and_missing_owners_but_allows_runtime_roots(
         ],
     };
     let registry = TypeRegistry::default();
-    assert!(
-        RestoreValidatorOps(validator)
-            .validate(&snapshot, &registry)
-            .is_ok()
-    );
+    assert!(ValidatedRestore::try_from((validator, &snapshot, &registry)).is_ok());
     snapshot.entities[1].components = vec![Box::new(ChildOf(runtime))];
     assert!(
-        RestoreValidatorOps(validator)
-            .validate(&snapshot, &registry)
+        ValidatedRestore::try_from((validator, &snapshot, &registry))
             .unwrap_err()
             .to_string()
             .contains("missing owner")
@@ -99,8 +94,7 @@ fn restore_ownership_rejects_cycles_and_missing_owners_but_allows_runtime_roots(
     snapshot.entities[1].components = vec![Box::new(ChildOf(root))];
     snapshot.entities[0].components = vec![Box::new(Root), Box::new(ChildOf(child))];
     assert!(
-        RestoreValidatorOps(validator)
-            .validate(&snapshot, &registry)
+        ValidatedRestore::try_from((validator, &snapshot, &registry))
             .unwrap_err()
             .to_string()
             .contains("ownership cycle")
@@ -129,7 +123,7 @@ fn restore_unique_validator_rejects_duplicates_and_malformed_dynamic_values() {
         ],
     };
     assert!(matches!(
-        RestoreValidatorOps(validator).validate(&duplicate_snapshot, &registry),
+        ValidatedRestore::try_from((validator, &duplicate_snapshot, &registry)),
         Err(RestoreValidationError::DuplicateComponent(_))
     ));
 
@@ -143,7 +137,7 @@ fn restore_unique_validator_rejects_duplicates_and_malformed_dynamic_values() {
         }],
     };
     assert!(matches!(
-        RestoreValidatorOps(validator).validate(&malformed_snapshot, &registry),
+        ValidatedRestore::try_from((validator, &malformed_snapshot, &registry)),
         Err(RestoreValidationError::InvalidComponent { .. })
     ));
 }
