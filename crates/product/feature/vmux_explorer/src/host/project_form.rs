@@ -5,7 +5,7 @@ use bevy_ecs::prelude::*;
 use bevy_tasks::Task;
 #[cfg(test)]
 use vmux_ecs::UiEvent;
-use vmux_ecs::UiIpcEventPlugin;
+use vmux_ecs::UiEventPlugin;
 use vmux_git::{
     RepositoryProvisionCompleted, RepositoryProvisionOperation, RepositoryProvisionRequest,
 };
@@ -31,18 +31,18 @@ impl Plugin for ProjectFormPlugin {
         app.add_plugins((
             NativeDialogPlugin,
             vmux_ecs::UiStatePlugin::<ProjectFormUiState>::default(),
-            UiIpcEventPlugin::<(
-                ProjectFormOpenRequest,
-                ProjectFormCloseRequest,
-                ProjectFormNameRequest,
-                ProjectFormSourceRequest,
-                ProjectFormRepositoryRequest,
-                ProjectActionMenuRequest,
-                ProjectDeleteConfirmRequest,
-                ProjectSessionsViewRequest,
-                ProjectSaveRequest,
-                ProjectFolderPickRequest,
-            )>::default(),
+        ))
+        .add_plugins((
+            UiEventPlugin::<ProjectFormOpenRequest>::default(),
+            UiEventPlugin::<ProjectFormCloseRequest>::default(),
+            UiEventPlugin::<ProjectFormNameRequest>::default(),
+            UiEventPlugin::<ProjectFormSourceRequest>::default(),
+            UiEventPlugin::<ProjectFormRepositoryRequest>::default(),
+            UiEventPlugin::<ProjectActionMenuRequest>::default(),
+            UiEventPlugin::<ProjectDeleteConfirmRequest>::default(),
+            UiEventPlugin::<ProjectSessionsViewRequest>::default(),
+            UiEventPlugin::<ProjectSaveRequest>::default(),
+            UiEventPlugin::<ProjectFolderPickRequest>::default(),
         ))
         .add_message::<RepositoryProvisionRequest>()
         .add_message::<RepositoryProvisionCompleted>()
