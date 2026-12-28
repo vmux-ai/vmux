@@ -3,7 +3,6 @@ use vmux_cef::prelude::BinIpcBlocked;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 use bevy_math::prelude::*;
 use bevy_window::prelude::*;
 use vmux_contract::layout::surface::{Browser, StackSurface, SurfaceBlocked};
@@ -12,11 +11,24 @@ use vmux_ecs::input::{NativeWheelInput, WheelPhase};
 use vmux_ecs::time::Clock;
 use vmux_ecs::{CascadeRemovePlugin, DomainSet, PipelinePlugin};
 
-use crate::NavigationOperation;
 use crate::present::{PaneFrame, WindowedFrameRect};
+use crate::{NavigationOperation, NavigationRequest};
 
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct NativeHistoryReceiveSet;
+
+#[derive(Event)]
+pub(crate) struct HistoryInvalidate {
+    pub(crate) surface: Entity,
+    pub(crate) at: Instant,
+}
+
+#[derive(Event)]
+pub(crate) struct HistoryClaimRequest {
+    pub(crate) surface: Entity,
+    pub(crate) operation: NavigationOperation,
+    pub(crate) at: Instant,
+}
 
 pub(crate) struct NativeHistoryPlugin;
 
@@ -28,6 +40,7 @@ impl Plugin for NativeHistoryPlugin {
         ))
         .init_resource::<Clock>()
         .add_message::<NativeWheelInput>()
+        .add_message::<NavigationRequest>()
         .add_systems(
             Update,
             (initialize, validate, receive)
@@ -41,6 +54,8 @@ impl Plugin for NativeHistoryPlugin {
                 .after(crate::BrowserSystemSet::SyncWindowedFrames)
                 .after(crate::present::NativeSyncSet::WindowedFrames),
         )
+        .add_observer(on_invalidate)
+        .add_observer(on_claim)
         .add_observer(retire_surface);
     }
 }
@@ -151,73 +166,69 @@ impl Gesture {
     }
 }
 
-#[derive(SystemParam)]
-pub(crate) struct HistoryClaims<'w, 's> {
-    regions: Query<'w, 's, (&'static mut HistoryRegion, &'static PaneFrame), With<Browser>>,
-    gestures: Query<'w, 's, (&'static Window, &'static mut HistoryGesture)>,
-    hierarchy: WindowHierarchy<'w, 's>,
-    parents: Query<'w, 's, &'static ChildOf>,
-    surfaces: StackSurface<'w, 's>,
-    clock: Res<'w, Clock>,
-    blocked: Query<'w, 's, (), Or<(With<BinIpcBlocked>, With<SurfaceBlocked>)>>,
+fn on_invalidate(
+    trigger: On<HistoryInvalidate>,
+    mut regions: Query<&mut HistoryRegion, With<Browser>>,
+    mut gestures: Query<&mut HistoryGesture>,
+) {
+    let surface = trigger.event().surface;
+    let at = trigger.event().at;
+    if let Ok(mut region) = regions.get_mut(surface) {
+        region.invalidated_at = Some(
+            region
+                .invalidated_at
+                .map_or(at, |previous| previous.max(at)),
+        );
+    }
+    for mut state in &mut gestures {
+        if state
+            .gesture
+            .as_ref()
+            .is_some_and(|gesture| gesture.surface == surface && gesture.started_at <= at)
+        {
+            state.gesture = None;
+        }
+    }
 }
 
-impl HistoryClaims<'_, '_> {
-    pub(crate) fn invalidate(&mut self, surface: Entity, at: Instant) {
-        if let Ok((mut region, _)) = self.regions.get_mut(surface) {
-            region.invalidated_at = Some(
-                region
-                    .invalidated_at
-                    .map_or(at, |previous| previous.max(at)),
-            );
-        }
-        for (_, mut state) in &mut self.gestures {
-            if state
-                .gesture
-                .as_ref()
-                .is_some_and(|gesture| gesture.surface == surface && gesture.started_at <= at)
-            {
-                state.gesture = None;
-            }
-        }
+fn on_claim(
+    trigger: On<HistoryClaimRequest>,
+    regions: Query<(&HistoryRegion, &PaneFrame, &ChildOf), With<Browser>>,
+    mut gestures: Query<(&Window, &mut HistoryGesture)>,
+    hierarchy: WindowHierarchy,
+    surfaces: StackSurface,
+    clock: Res<Clock>,
+    blocked: Query<(), Or<(With<BinIpcBlocked>, With<SurfaceBlocked>)>>,
+    mut navigations: MessageWriter<NavigationRequest>,
+) {
+    let event = trigger.event();
+    let surface = event.surface;
+    let Ok((region, frame, parent)) = regions.get(surface) else {
+        return;
+    };
+    if blocked.contains(surface)
+        || !surfaces.is_current(parent.parent(), surface)
+        || hierarchy.get(surface) != Some(region.window)
+    {
+        return;
     }
-
-    pub(crate) fn claim(
-        &mut self,
-        surface: Entity,
-        operation: NavigationOperation,
-        at: Instant,
-    ) -> bool {
-        let Ok((region, frame)) = self.regions.get(surface) else {
-            return false;
-        };
-        let Ok(parent) = self.parents.get(surface) else {
-            return false;
-        };
-        if self.blocked.contains(surface)
-            || !self.surfaces.is_current(parent.parent(), surface)
-            || self.hierarchy.get(surface) != Some(region.window)
-        {
-            return false;
-        }
-        let Ok((window, mut state)) = self.gestures.get_mut(region.window) else {
-            return false;
-        };
-        let Some(gesture) = state.gesture.as_mut() else {
-            return false;
-        };
-        if gesture.frame != region.frame
-            || Gesture::scaled_frame(frame, window.resolution.scale_factor()) != Some(region.frame)
-            || region
-                .invalidated_at
-                .is_some_and(|invalidated| gesture.started_at <= invalidated)
-            || !gesture.matches(surface, operation, at, self.clock.now())
-        {
-            return false;
-        }
-        gesture.claimed = true;
-        true
+    let Ok((window, mut state)) = gestures.get_mut(region.window) else {
+        return;
+    };
+    let Some(gesture) = state.gesture.as_mut() else {
+        return;
+    };
+    if gesture.frame != region.frame
+        || Gesture::scaled_frame(frame, window.resolution.scale_factor()) != Some(region.frame)
+        || region
+            .invalidated_at
+            .is_some_and(|invalidated| gesture.started_at <= invalidated)
+        || !gesture.matches(surface, event.operation, event.at, clock.now())
+    {
+        return;
     }
+    gesture.claimed = true;
+    navigations.write(NavigationRequest::surface(surface, event.operation));
 }
 
 fn initialize(

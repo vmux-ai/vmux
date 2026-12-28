@@ -2,17 +2,12 @@ use crate::present::CommandBarWindowedFrame;
 #[cfg(test)]
 pub(crate) use crate::tool::AgentBrowserNavigate;
 pub(crate) use agent::AgentBrowserPlugin;
-pub use agent_pane::AgentBrowserResolve;
 use bevy_ecs::prelude::*;
+use bevy_ecs::query::QueryFilter;
 use bevy_math::prelude::*;
-use bevy_window::prelude::*;
 use vmux_contract::bookmark::BookmarkContextMenuActive;
 use vmux_contract::command_bar::CommandBarPanelActive;
-use vmux_contract::layout::window::WindowHierarchy;
-use vmux_contract::layout::{
-    ClampedSideSheetWidth, HEADER_HEIGHT_PX, Header, LayoutHidden, LayoutOverlayActive,
-    LayoutSettings, Open, SIDE_SHEET_WIDTH_PX, SideSheet, ZenPeek,
-};
+use vmux_contract::layout::{Header, LayoutOverlayActive, SideSheet};
 use vmux_flex::prelude::*;
 
 use vmux_api::protocol::{AgentCommandResult, AgentRequestId, ClientMessage};
@@ -22,58 +17,29 @@ mod agent;
 mod agent_pane;
 mod authentication;
 
-#[derive(bevy_ecs::system::SystemParam)]
-pub(crate) struct CefPointerRegions<'w, 's> {
-    rows: Query<
-        'w,
-        's,
-        (
-            Entity,
-            Option<&'static Header>,
-            Option<&'static SideSheet>,
-            &'static Node,
-            &'static ComputedNode,
-            Option<&'static Visibility>,
-            Has<Open>,
-        ),
-        Or<(With<Header>, With<SideSheet>)>,
-    >,
-    peeks: Query<'w, 's, (&'static Window, &'static ZenPeek), With<LayoutHidden>>,
-    settings: Query<'w, 's, &'static LayoutSettings>,
-    windows: WindowHierarchy<'w, 's>,
+#[derive(Component, Default)]
+pub(crate) struct CefPointerHitRegions {
+    pub(crate) rects: Vec<CefPointerHitRect>,
+    pub(crate) peek_header_px: Option<f32>,
+    pub(crate) peek_side_sheet_px: Option<f32>,
 }
 
-impl CefPointerRegions<'_, '_> {
-    pub(crate) fn contains(&self, window: Entity, cursor: Vec2) -> bool {
-        for (entity, header, side_sheet, node, rect, visibility, open) in self.rows.iter() {
-            if self.windows.get(entity) != Some(window) {
-                continue;
-            }
-            if CefPointerHitRect::from_row(header, side_sheet, node, rect, visibility, open)
-                .contains(cursor)
-            {
-                return true;
-            }
+pub(crate) struct CefPointerHitCheck<'a>(pub(crate) &'a CefPointerHitRegions, pub(crate) Vec2);
+
+impl From<CefPointerHitCheck<'_>> for bool {
+    fn from(CefPointerHitCheck(regions, cursor): CefPointerHitCheck<'_>) -> Self {
+        if regions.rects.iter().any(|rect| rect.contains(cursor)) {
+            return true;
         }
-        if let Ok((win, peek)) = self.peeks.get(window) {
-            let scale = win.resolution.scale_factor();
-            if scale.is_finite() && scale > 0.0 {
-                let logical = cursor / scale;
-                if peek.header && logical.y <= HEADER_HEIGHT_PX {
-                    return true;
-                }
-                let sheet_w = self
-                    .settings
-                    .iter()
-                    .next()
-                    .map(|s| ClampedSideSheetWidth::from(s.side_sheet.width).0)
-                    .unwrap_or(SIDE_SHEET_WIDTH_PX);
-                if peek.side_sheet && logical.x <= sheet_w {
-                    return true;
-                }
-            }
+        if regions
+            .peek_header_px
+            .is_some_and(|height| cursor.y <= height)
+        {
+            return true;
         }
-        false
+        regions
+            .peek_side_sheet_px
+            .is_some_and(|width| cursor.x <= width)
     }
 }
 
@@ -84,7 +50,7 @@ pub(crate) struct CefPointerHitRect {
 }
 
 impl CefPointerHitRect {
-    fn from_row(
+    pub(crate) fn from_row(
         header: Option<&Header>,
         side_sheet: Option<&SideSheet>,
         node: &Node,
@@ -96,7 +62,7 @@ impl CefPointerHitRect {
             && open
             && node.display != Display::None
             && !matches!(visibility, Some(Visibility::Hidden))
-            && !vmux_flex::NodeRect::from(rect).is_empty();
+            && !NodeRect::from(rect).is_empty();
         Self {
             rect: *rect,
             interactive,
@@ -104,15 +70,18 @@ impl CefPointerHitRect {
     }
 
     pub(crate) fn contains(self, point: Vec2) -> bool {
-        self.interactive && vmux_flex::NodeRect::from(self.rect).contains(point)
+        self.interactive && NodeRect::from(self.rect).contains(point)
     }
 }
 
-pub(crate) type LayoutPointerCapture = Or<(
-    With<BookmarkContextMenuActive>,
-    With<CommandBarPanelActive>,
-    With<LayoutOverlayActive>,
-)>;
+#[derive(QueryFilter)]
+pub(crate) struct LayoutPointerCapture {
+    _capture: Or<(
+        With<BookmarkContextMenuActive>,
+        With<CommandBarPanelActive>,
+        With<LayoutOverlayActive>,
+    )>,
+}
 
 #[derive(Component, Default)]
 pub(crate) struct LayoutFrameRateState {

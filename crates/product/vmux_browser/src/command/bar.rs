@@ -1,21 +1,23 @@
 use crate::SearchEngineSetting;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 use bevy_winit::{EventLoopProxyWrapper, WinitUserEvent};
+use std::path::PathBuf;
 use vmux_api::VmuxRoute;
 use vmux_api::command_bar::{
     InvokeRequest, OpenRequest as CommandBarPageOpenRequest, SearchEngine,
 };
 use vmux_api::open_target::{OpenTarget, PaneDirection};
+use vmux_contract::ContributedCommandChosen;
 use vmux_contract::launcher::{HostsLauncher, InlineTransitionRequested};
 use vmux_contract::terminal::{TerminalSpawnRequest, TerminalSpawnTarget};
-use vmux_ecs::{DomainSet, PageMetadata, PipelinePlugin};
+use vmux_ecs::{DomainSet, PageMetadata, PipelinePlugin, UiEvent, UiIpcEventPlugin};
 use vmux_feature::command::{
     ClaimedUrl, CommandBarDismiss, CommandBarWorkspaceSnapshot, CommandInvocation,
     ContributedCommand, ContributedPage, ResolvedLocale,
 };
 use vmux_feature::manifest::FeatureManifest;
+use vmux_path::{NavigationText, UserHome};
 use vmux_ui::i18n::{Locale, TranslationValue};
 
 pub(super) struct CommandBarInputPlugin;
@@ -24,7 +26,7 @@ impl Plugin for CommandBarInputPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
             PipelinePlugin,
-            vmux_ecs::UiIpcEventPlugin::<(CommandBarPageOpenRequest, InvokeRequest)>::default(),
+            UiIpcEventPlugin::<(CommandBarPageOpenRequest, InvokeRequest)>::default(),
         ))
         .add_message::<OpenPageTarget>()
         .add_observer(open)
@@ -46,7 +48,7 @@ struct OpenPageTarget {
 #[derive(Event)]
 struct OpenTerminalPath {
     pane: Entity,
-    directory: std::path::PathBuf,
+    directory: PathBuf,
 }
 
 #[derive(Event)]
@@ -150,142 +152,93 @@ fn dispatch_open_target(
     }
 }
 
-#[derive(SystemParam)]
-struct OpenBarSources<'w, 's> {
-    setting: Option<Single<'w, 's, &'static SearchEngineSetting>>,
-    manifests: Query<'w, 's, &'static FeatureManifest>,
-    launcher_stacks: Query<'w, 's, &'static ChildOf, With<HostsLauncher>>,
-    claimed_urls: Query<'w, 's, &'static ClaimedUrl>,
-    workspace: Single<'w, 's, &'static CommandBarWorkspaceSnapshot>,
-}
-
-impl OpenBarSources<'_, '_> {
-    fn resolve_active(&self) -> Option<SearchEngine> {
-        let id = self
-            .setting
-            .as_deref()
-            .map(|setting| setting.0.as_str())
-            .unwrap_or("google");
-        for manifest in &self.manifests {
-            for engine in &manifest.search_engines {
-                if engine.id != id {
-                    continue;
-                }
-                return Some(SearchEngine {
-                    id: engine.id.clone(),
-                    name: engine.name.clone(),
-                    hosts: engine.hosts.clone(),
-                    query_url: engine.query_url.clone(),
-                });
-            }
-        }
-        None
-    }
-
-    fn resolve_explicit_path(&self, value: &str) -> Option<std::path::PathBuf> {
-        let trimmed = value.trim();
-        let home = vmux_path::UserHome::current().map(std::path::PathBuf::from);
-        if trimmed == "~" {
-            return home;
-        }
-        if let Some(rest) = trimmed.strip_prefix("~/") {
-            return home.map(|home| home.join(rest));
-        }
-        if trimmed.starts_with('/') || trimmed.starts_with("./") || trimmed.starts_with("../") {
-            return Some(std::path::PathBuf::from(trimmed));
-        }
-        None
-    }
-
-    fn expanded_file_url(&self, value: &str) -> String {
-        let Some(path) = value.strip_prefix("file://") else {
-            return value.to_string();
-        };
-        if path != "~" && !path.starts_with("~/") {
-            return value.to_string();
-        }
-        match self.resolve_explicit_path(path) {
-            Some(expanded) => format!("file://{}", expanded.display()),
-            None => value.to_string(),
-        }
-    }
-
-    fn normalize_url(&self, value: &str, search_engine: Option<&SearchEngine>) -> String {
-        let value = value.trim();
-        let query = vmux_path::NavigationText::new(value);
-        if query.is_data_uri() || (value.contains("://") && query.looks_like_url()) {
-            value.to_string()
-        } else if query.looks_like_url() {
-            let before_slash = value.split('/').next().unwrap_or(value);
-            if vmux_path::NavigationText::is_loopback_host(before_slash) {
-                format!("http://{value}")
-            } else {
-                format!("https://{value}")
-            }
-        } else if let Some(search_engine) = search_engine {
-            search_engine.query_url(value)
-        } else {
-            value.to_string()
-        }
-    }
-}
-
 fn open(
-    trigger: On<vmux_ecs::UiEvent<CommandBarPageOpenRequest>>,
-    sources: OpenBarSources,
-    mut chosen_writer: MessageWriter<vmux_contract::ContributedCommandChosen>,
-    mut open_targets: MessageWriter<OpenPageTarget>,
+    trigger: On<UiEvent<CommandBarPageOpenRequest>>,
+    setting: Option<Single<&SearchEngineSetting>>,
+    manifests: Query<&FeatureManifest>,
+    launcher_stacks: Query<&ChildOf, With<HostsLauncher>>,
+    claimed_urls: Query<&ClaimedUrl>,
+    workspace: Single<&CommandBarWorkspaceSnapshot>,
     mut commands: Commands,
 ) {
-    let focus = &*sources.workspace;
     let webview = trigger.event().page;
     let request = &trigger.event().payload;
     let mut custom_keyboard_restore = false;
-    let inline_stack = sources
-        .launcher_stacks
-        .get(webview)
-        .ok()
-        .map(|parent| parent.0);
-    let value = sources.expanded_file_url(&request.value);
-    if let Some(expanded) = sources.resolve_explicit_path(&value)
+    let home = UserHome::current().map(PathBuf::from);
+    let value = match (request.value.strip_prefix("file://"), home.as_ref()) {
+        (Some("~"), Some(h)) => format!("file://{}", h.display()),
+        (Some(path), Some(h)) if let Some(rest) = path.strip_prefix("~/") => {
+            format!("file://{}", h.join(rest).display())
+        }
+        _ => request.value.clone(),
+    };
+    let trimmed = value.trim();
+    let explicit_path = if trimmed == "~" {
+        home
+    } else if let Some(rest) = trimmed.strip_prefix("~/") {
+        home.map(|home| home.join(rest))
+    } else if trimmed.starts_with('/') || trimmed.starts_with("./") || trimmed.starts_with("../") {
+        Some(PathBuf::from(trimmed))
+    } else {
+        None
+    };
+    if let Some(expanded) = explicit_path
         && expanded.exists()
     {
-        let directory = if expanded.is_dir() {
-            &expanded
-        } else {
-            expanded.parent().unwrap_or(&expanded)
-        };
-        if let Some(pane) = focus.pane {
-            commands.trigger(OpenTerminalPath {
-                pane,
-                directory: directory.to_path_buf(),
-            });
+        if let Some(pane) = workspace.pane {
+            let directory = if expanded.is_dir() {
+                expanded
+            } else {
+                expanded.parent().unwrap_or(&expanded).to_path_buf()
+            };
+            commands.trigger(OpenTerminalPath { pane, directory });
             custom_keyboard_restore = true;
         }
     } else {
-        let search_engine = sources.resolve_active();
-        let url = sources.normalize_url(&value, search_engine.as_ref());
-        let inline_transitioned = if matches!(request.open, None | Some(OpenTarget::InPlace))
-            && VmuxRoute::parse(&url).is_some_and(|route| route.supports_inline_transition())
-            && let Some(stack) = inline_stack
-        {
-            commands.trigger(InlineTransitionWake { stack, webview });
-            true
+        let id = setting.as_deref().map_or("google", |s| s.0.as_str());
+        let engine = manifests
+            .iter()
+            .flat_map(|m| m.search_engines.iter())
+            .find(|e| e.id == id);
+        let query = NavigationText::new(trimmed);
+        let url = if query.is_data_uri() || (trimmed.contains("://") && query.looks_like_url()) {
+            trimmed.to_string()
+        } else if query.looks_like_url() {
+            let host = trimmed.split('/').next().unwrap_or(trimmed);
+            let scheme = if NavigationText::is_loopback_host(host) {
+                "http"
+            } else {
+                "https"
+            };
+            format!("{scheme}://{trimmed}")
+        } else if let Some(e) = engine {
+            SearchEngine {
+                id: e.id.clone(),
+                name: e.name.clone(),
+                hosts: e.hosts.clone(),
+                query_url: e.query_url.clone(),
+            }
+            .query_url(trimmed)
         } else {
-            false
+            trimmed.to_string()
         };
-        let claimed = {
-            let candidate = VmuxRoute::canonical(&url);
-            sources.claimed_urls.iter().any(|claimed| {
-                match (VmuxRoute::canonical(&claimed.0), candidate.as_ref()) {
-                    (Some(claimed), Some(candidate)) => &claimed == candidate,
-                    _ => claimed.0 == url,
-                }
-            })
-        };
+        let inline_stack = launcher_stacks.get(webview).ok().map(|parent| parent.0);
+        let inline_transitioned = matches!(request.open, None | Some(OpenTarget::InPlace))
+            && VmuxRoute::parse(&url).is_some_and(|route| route.supports_inline_transition())
+            && inline_stack.is_some();
+        if inline_transitioned && let Some(stack) = inline_stack {
+            commands.trigger(InlineTransitionWake { stack, webview });
+        }
+        let candidate = VmuxRoute::canonical(&url);
+        let claimed = claimed_urls.iter().any(|claimed| {
+            match (VmuxRoute::canonical(&claimed.0), candidate.as_ref()) {
+                (Some(claimed), Some(candidate)) => &claimed == candidate,
+                _ => claimed.0 == url,
+            }
+        });
         if !inline_transitioned && claimed {
-            if let Some(pane) = focus.pane {
-                chosen_writer.write(vmux_contract::ContributedCommandChosen {
+            if let Some(pane) = workspace.pane {
+                commands.write_message(ContributedCommandChosen {
                     id: url,
                     stack: None,
                     pane: Some(pane),
@@ -293,7 +246,7 @@ fn open(
                 custom_keyboard_restore = true;
             }
         } else {
-            open_targets.write(OpenPageTarget {
+            commands.write_message(OpenPageTarget {
                 caller: webview,
                 target: request.open,
                 url,
@@ -304,11 +257,11 @@ fn open(
 }
 
 fn invoke(
-    trigger: On<vmux_ecs::UiEvent<InvokeRequest>>,
+    trigger: On<UiEvent<InvokeRequest>>,
     contributed_pages: Query<&ContributedPage>,
     contributed_commands: Query<&ContributedCommand>,
     workspace: Single<&CommandBarWorkspaceSnapshot>,
-    mut chosen: MessageWriter<vmux_contract::ContributedCommandChosen>,
+    mut chosen: MessageWriter<ContributedCommandChosen>,
     mut open_targets: MessageWriter<OpenPageTarget>,
     mut commands: Commands,
 ) {
@@ -320,7 +273,7 @@ fn invoke(
         .any(|command| command.id == request.id)
     {
         if let Some(pane) = workspace.pane {
-            chosen.write(vmux_contract::ContributedCommandChosen {
+            chosen.write(ContributedCommandChosen {
                 id: request.id.clone(),
                 stack: None,
                 pane: Some(pane),

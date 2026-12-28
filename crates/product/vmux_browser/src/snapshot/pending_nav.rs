@@ -1,11 +1,16 @@
+use std::time::Duration;
+
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
+use bevy_time::prelude::*;
+use vmux_contract::PageNavigation;
 use vmux_contract::browser::BrowserSnapshotRequest;
 use vmux_contract::layout::surface::{Browser, Loading, SurfaceHandoff};
-use vmux_ecs::time::{Deadline, DeadlinePlugin};
-use vmux_ecs::{DomainSet, PipelinePlugin};
+use vmux_ecs::page::PageReady;
+use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
+use vmux_ecs::{DomainSet, PageTransition, PipelinePlugin};
 
-use crate::host::PendingNavigationSnapshot;
+use crate::host::{PageOpenResponse, PendingNavigationSnapshot};
 
 use super::routes::NavigationSnapshotRoute;
 
@@ -30,41 +35,43 @@ impl Plugin for PendingNavPlugin {
 }
 
 fn drive(
-    time: crate::page::PageClock,
+    real_time: Option<Res<Time<Real>>>,
+    virtual_time: Option<Res<Time>>,
+    clock: Option<Res<Clock>>,
     mut pending: Populated<(
         Entity,
         &mut PendingNavigationSnapshot,
         Option<&Deadline<NavSnapshotDeadline>>,
     )>,
-    navigations: Query<&vmux_contract::PageNavigation>,
+    navigations: Query<&PageNavigation>,
     webviews: Query<
         (
             Has<Loading>,
-            Has<vmux_ecs::page::PageReady>,
-            Has<vmux_ecs::PageTransition>,
+            Has<PageReady>,
+            Has<PageTransition>,
             Has<SurfaceHandoff>,
         ),
         With<Browser>,
     >,
-    mut snapshot_writer: MessageWriter<BrowserSnapshotRequest>,
-    mut service_requests: MessageWriter<vmux_transport::ServiceRequest>,
     mut commands: Commands,
 ) {
-    let now = time.uptime();
-    let instant_threshold = std::time::Duration::from_secs(2);
-    let timeout_threshold = std::time::Duration::from_secs(10);
+    let now = real_time
+        .as_deref()
+        .map(Time::elapsed)
+        .or_else(|| virtual_time.as_deref().map(Time::elapsed))
+        .unwrap_or_default();
+    let instant_threshold = Duration::from_secs(2);
+    let timeout_threshold = Duration::from_secs(10);
     for (entity, mut nav, deadline) in &mut pending {
         if let (Some(stack), Some(navigation)) = (nav.stack, nav.navigation)
             && !navigations
                 .get(stack)
                 .is_ok_and(|current| current.0 == navigation)
         {
-            if let Some(response) = crate::host::PageOpenResponse(Some(nav.request_id))
-                .service_request(Err(
-                    "navigation snapshot superseded by a newer page".to_string()
-                ))
-            {
-                service_requests.write(response);
+            if let Some(response) = PageOpenResponse(Some(nav.request_id)).service_request(Err(
+                "navigation snapshot superseded by a newer page".to_string(),
+            )) {
+                commands.write_message(response);
             }
             commands.entity(entity).despawn();
             continue;
@@ -81,7 +88,7 @@ fn drive(
         };
         if alive && is_transitioning && !timed_out {
             if deadline.is_none()
-                && let Some(clock) = time.clock()
+                && let Some(clock) = clock.as_deref()
             {
                 let remaining = timeout_threshold.saturating_sub(elapsed_dur);
                 commands
@@ -96,7 +103,7 @@ fn drive(
         let settled = nav.saw_loading && !loading;
         let assume_instant = !nav.saw_loading && elapsed_dur >= instant_threshold;
         if !alive || ready && (settled || assume_instant) || timed_out {
-            snapshot_writer.write(BrowserSnapshotRequest {
+            commands.write_message(BrowserSnapshotRequest {
                 request_id: nav.request_id,
                 pane: nav.pane.clone(),
                 webview: Some(nav.webview),
@@ -107,7 +114,7 @@ fn drive(
                 .insert(NavigationSnapshotRoute {
                     request_id: nav.request_id,
                 });
-        } else if let Some(clock) = time.clock() {
+        } else if let Some(clock) = clock.as_deref() {
             let target = if !nav.saw_loading && elapsed_dur < instant_threshold {
                 instant_threshold
             } else {

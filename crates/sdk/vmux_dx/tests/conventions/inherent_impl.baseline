@@ -1246,13 +1246,11 @@ crates/product/vmux_browser/src/host.rs|CefPointerHitRect|2
 crates/product/vmux_browser/src/host.rs|PageOpenResponse|1
 crates/product/vmux_browser/src/host.rs|PendingNavigationUpdate|1
 crates/product/vmux_browser/src/host/agent/open.rs|External|2
-crates/product/vmux_browser/src/host/agent_pane.rs|BrowserPaneLookup|4
 crates/product/vmux_browser/src/host_focus.rs|HostFocusIntent|5
 crates/product/vmux_browser/src/input.rs|RecentBrowserInteraction|2
 crates/product/vmux_browser/src/native_history.rs|Gesture|4
 crates/product/vmux_browser/src/page.rs|RendererRecovery|1
 crates/product/vmux_browser/src/page/attach.rs|ErrorPageAttachment|2
-crates/product/vmux_browser/src/page/resolve.rs|ResolvedOpenTarget|2
 crates/product/vmux_browser/src/page_life.rs|PopupNavigation|2
 crates/product/vmux_browser/src/platform/macos/embedder.rs|PageAssets|2
 crates/product/vmux_browser/src/platform/macos/embedder.rs|PageEmbedder|1

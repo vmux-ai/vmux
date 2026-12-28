@@ -2,22 +2,25 @@ use bevy_app::prelude::*;
 use bevy_app::prelude::{App, Plugin};
 use bevy_ecs::prelude::Changed;
 use bevy_ecs::prelude::*;
+use bevy_ecs::query::QueryData;
 use bevy_ecs::relationship::Relationship;
-use bevy_ecs::system::{Commands, SystemParam};
+use bevy_ecs::system::Commands;
 use vmux_api::VmuxRoute;
 use vmux_cef::core::prelude::WebviewCommittedNavigationEvent;
 use vmux_cef::prelude::*;
 use vmux_contract::Visit;
 use vmux_contract::layout::pane::{Pane, PaneSplit};
 use vmux_contract::layout::stack::{
-    ActivatePane, ActiveStack, FocusedStack, ProfileId, Stack, StackBundle,
+    ActivatePane, ActiveStack, FocusedStack, LayoutFocus, ProfileId, Stack, StackBundle,
 };
 use vmux_contract::layout::surface::{Browser, StackSurface};
+use vmux_contract::layout::tab::Retiring;
 use vmux_contract::layout::{
     BrowserGoBackRequest, BrowserGoForwardRequest, BrowserNavigateRequest, OpenInNewStackRequest,
 };
 use vmux_contract::layout::{Header, SideSheet};
 use vmux_ecs::page::{HostHistory, HostHistoryDelta, HostHistoryStep};
+use vmux_ecs::time::Clock;
 use vmux_ecs::{CreatedAt, DomainSet, LastActivatedAt, PipelinePlugin};
 use vmux_ecs::{PageMetadata, PageOpenRequest, PageOpenTarget};
 use vmux_feature::command::CommandMessagePlugin;
@@ -29,7 +32,7 @@ use vmux_feature::manifest::FeaturePlugin;
 use crate::host::PageOpenResponse;
 use crate::input::{RECENT_INTERACTION_WINDOW, RecentBrowserInteraction};
 use crate::scroll::PageInteractionTargets;
-use crate::targets::{BrowserTargetKind, BrowserTargets};
+use crate::targets::{BrowserTarget, BrowserTargetKind};
 
 pub(crate) struct NavigationPlugin;
 
@@ -300,52 +303,27 @@ fn open_in_new_stack(
     }
 }
 
-#[derive(SystemParam)]
-struct NavigateContext<'w, 's> {
-    focus: FocusedStack<'w, 's>,
-    targets: BrowserTargets<'w, 's>,
-    parents: Query<'w, 's, &'static ChildOf>,
-    clock: Option<Res<'w, vmux_ecs::time::Clock>>,
-    interactions: Query<'w, 's, &'static RecentBrowserInteraction>,
-}
-
-impl NavigateContext<'_, '_> {
-    fn resolve(&self, value: &str) -> Option<(Entity, Option<Entity>)> {
-        let target = self.targets.target(value)?;
-        match target.kind {
-            BrowserTargetKind::Pane => Some((target.entity, None)),
-            BrowserTargetKind::Stack => {
-                let parent = self
-                    .parents
-                    .get(target.entity)
-                    .ok()
-                    .map(ChildOf::parent)
-                    .filter(|pane| self.targets.contains_pane(*pane))?;
-                Some((parent, Some(target.entity)))
-            }
-        }
-    }
-
-    fn is_interaction_active(&self, entity: Entity) -> bool {
-        let Ok(interaction) = self.interactions.get(entity) else {
-            return false;
-        };
-        let now = self
-            .clock
-            .as_deref()
-            .map_or_else(|| vmux_ecs::time::Clock::real().now(), |clock| clock.now());
-        now.saturating_duration_since(interaction.at) < RECENT_INTERACTION_WINDOW
-    }
+#[derive(QueryData)]
+struct NavigateNode {
+    is_pane: Has<Pane>,
+    is_split: Has<PaneSplit>,
+    is_stack: Has<Stack>,
+    is_retiring: Has<Retiring>,
+    parent: Option<&'static ChildOf>,
+    interaction: Option<&'static RecentBrowserInteraction>,
 }
 
 fn navigate(
     mut reader: PopulatedMessageReader<BrowserNavigateRequest>,
-    context: NavigateContext,
+    focus: FocusedStack,
+    layout: LayoutFocus,
+    nodes: Query<NavigateNode>,
+    clock: Option<Res<Clock>>,
     mut commands: Commands,
-    mut page_open_writer: MessageWriter<PageOpenRequest>,
-    mut activate: MessageWriter<ActivatePane>,
-    mut service_requests: MessageWriter<vmux_transport::ServiceRequest>,
 ) {
+    let now = clock
+        .as_deref()
+        .map_or_else(|| Clock::real().now(), |clock| clock.now());
     for request in reader.read() {
         let BrowserNavigateRequest {
             url,
@@ -355,75 +333,86 @@ fn navigate(
             profile,
         } = request.clone();
         if let Some(s) = pane.as_deref() {
-            if let Some((target, explicit_stack)) = context.resolve(s) {
-                let active_stack = explicit_stack.or_else(|| context.targets.active_stack(target));
-                if new_stack {
-                    let activate_new =
-                        active_stack.is_none_or(|stack| !context.is_interaction_active(stack));
-                    let stack = commands
-                        .spawn((
-                            StackBundle::default(),
-                            if activate_new {
-                                LastActivatedAt::now()
-                            } else {
-                                LastActivatedAt(0)
-                            },
-                            ChildOf(target),
-                        ))
-                        .id();
-                    if let Some(profile) = profile {
-                        activate.write(ActivatePane {
-                            profile: ProfileId::from(profile),
-                            active: ActiveStack {
-                                tab: None,
-                                pane: Some(target),
-                                stack: Some(stack),
-                            },
-                        });
+            let resolved = BrowserTarget::try_from(s).ok().and_then(|target| {
+                let item = nodes.get(target.entity).ok()?;
+                match target.kind {
+                    BrowserTargetKind::Pane if item.is_pane && !item.is_split => {
+                        Some((target.entity, None))
                     }
-                    page_open_writer.write(PageOpenRequest {
-                        target: PageOpenTarget::Stack(stack),
-                        url,
-                        request_id,
-                    });
-                    continue;
+                    BrowserTargetKind::Stack if item.is_stack && !item.is_retiring => {
+                        let parent = item.parent?.parent();
+                        let p = nodes.get(parent).ok()?;
+                        (p.is_pane && !p.is_split).then_some((parent, Some(target.entity)))
+                    }
+                    _ => None,
                 }
-                page_open_writer.write(PageOpenRequest {
-                    target: active_stack
-                        .map(PageOpenTarget::Stack)
-                        .unwrap_or(PageOpenTarget::NewStackInPane(target)),
-                    url,
-                    request_id,
+            });
+            let Some((target, explicit_stack)) = resolved else {
+                let err = format!("browser_navigate: invalid pane id '{s}'");
+                if let Some(response) = PageOpenResponse(request_id).service_request(Err(err)) {
+                    commands.write_message(response);
+                }
+                continue;
+            };
+            let active_stack = explicit_stack.or_else(|| layout.stack(target));
+            let open_target = if new_stack {
+                let activate_new = active_stack.is_none_or(|stack| {
+                    nodes
+                        .get(stack)
+                        .ok()
+                        .and_then(|item| item.interaction)
+                        .is_none_or(|i| {
+                            now.saturating_duration_since(i.at) >= RECENT_INTERACTION_WINDOW
+                        })
                 });
-            } else {
-                if let Some(response) = PageOpenResponse(request_id)
-                    .service_request(Err(format!("browser_navigate: invalid pane id '{s}'")))
-                {
-                    service_requests.write(response);
+                let activated = if activate_new {
+                    LastActivatedAt::now()
+                } else {
+                    LastActivatedAt(0)
+                };
+                let stack = commands
+                    .spawn((StackBundle::default(), activated, ChildOf(target)))
+                    .id();
+                if let Some(profile) = profile {
+                    commands.write_message(ActivatePane {
+                        profile: ProfileId::from(profile),
+                        active: ActiveStack {
+                            tab: None,
+                            pane: Some(target),
+                            stack: Some(stack),
+                        },
+                    });
                 }
-            }
-        } else if !new_stack && let Some(stack) = context.focus.stack {
-            page_open_writer.write(PageOpenRequest {
+                PageOpenTarget::Stack(stack)
+            } else {
+                active_stack
+                    .map(PageOpenTarget::Stack)
+                    .unwrap_or(PageOpenTarget::NewStackInPane(target))
+            };
+            commands.write_message(PageOpenRequest {
+                target: open_target,
+                url,
+                request_id,
+            });
+        } else if !new_stack && let Some(stack) = focus.stack {
+            commands.write_message(PageOpenRequest {
                 target: PageOpenTarget::Stack(stack),
                 url,
                 request_id,
             });
-        } else if let Some(pane) = context
-            .focus
+        } else if let Some(pane) = focus
             .pane
-            .filter(|pane| context.targets.contains_pane(*pane))
+            .filter(|pane| nodes.get(*pane).is_ok_and(|n| n.is_pane && !n.is_split))
         {
-            page_open_writer.write(PageOpenRequest {
+            commands.write_message(PageOpenRequest {
                 target: PageOpenTarget::NewStackInPane(pane),
                 url,
                 request_id,
             });
-        } else {
-            if let Some(response) = PageOpenResponse(request_id)
-                .service_request(Err("browser_navigate: no focused pane".to_string()))
-            {
-                service_requests.write(response);
-            }
+        } else if let Some(response) = PageOpenResponse(request_id)
+            .service_request(Err("browser_navigate: no focused pane".to_string()))
+        {
+            commands.write_message(response);
         }
     }
 }

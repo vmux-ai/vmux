@@ -1,7 +1,8 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::{Commands, SystemParam};
+use bevy_ecs::system::Commands;
 use vmux_cef::core::prelude::WebviewCommittedNavigationEvent;
+use vmux_cef::prelude::AcceptLanguageList as CefAcceptLanguageList;
 use vmux_cef::prelude::ColorScheme as CefColorScheme;
 use vmux_cef::prelude::*;
 use vmux_contract::layout::LayoutSettings;
@@ -17,94 +18,62 @@ use vmux_ui::theme::{ThemePreset, ThemeScheme, ThemeUiState};
 
 const MAX_CATALOG_BYTES: u64 = 1024 * 1024;
 
-#[derive(SystemParam)]
-pub(crate) struct BrowserTheme<'w, 's> {
-    appearances: Query<'w, 's, Ref<'static, AppearanceState>>,
-    layout: Query<'w, 's, Ref<'static, LayoutSettings>>,
-    resolved: Query<'w, 's, Ref<'static, ResolvedColorScheme>>,
-}
+pub(crate) struct AcceptLanguageList(pub(crate) String);
 
-impl BrowserTheme<'_, '_> {
-    pub(crate) fn accept_language_list(locale: &Locale) -> String {
+impl From<&Locale> for AcceptLanguageList {
+    fn from(locale: &Locale) -> Self {
         let locale = locale.as_str().trim();
         let language = locale.split('-').next().unwrap_or(locale);
-        if language.eq_ignore_ascii_case("en") {
+        let value = if language.eq_ignore_ascii_case("en") {
             if locale.eq_ignore_ascii_case(language) {
-                return "en,en-US;q=0.9".to_string();
+                "en,en-US;q=0.9".to_string()
+            } else {
+                format!("{locale},en;q=0.9")
             }
-            return format!("{locale},en;q=0.9");
-        }
-        if locale.eq_ignore_ascii_case(language) {
-            return format!("{locale},en-US;q=0.9,en;q=0.8");
-        }
-        format!("{locale},{language};q=0.9,en-US;q=0.8,en;q=0.7")
+        } else if locale.eq_ignore_ascii_case(language) {
+            format!("{locale},en-US;q=0.9,en;q=0.8")
+        } else {
+            format!("{locale},{language};q=0.9,en-US;q=0.8,en;q=0.7")
+        };
+        Self(value)
     }
-    fn is_changed(&self) -> bool {
-        self.appearances
-            .iter()
-            .next()
-            .is_some_and(|a| a.is_changed())
-            || self.layout.iter().next().is_some_and(|l| l.is_changed())
-            || self.resolved.iter().next().is_some_and(|r| r.is_changed())
-    }
+}
 
-    fn locale_tag(&self) -> String {
-        self.appearances
-            .iter()
-            .next()
-            .map(|a| a.locale.clone())
-            .unwrap_or_else(|| AppearanceState::default().locale)
-    }
+struct CefColorModeValue(ColorMode);
 
-    fn color_mode(&self) -> ColorMode {
-        let mode = self
-            .appearances
-            .iter()
-            .next()
-            .map_or(ColorScheme::default(), |a| a.mode);
-        match mode {
+impl From<ColorScheme> for CefColorModeValue {
+    fn from(mode: ColorScheme) -> Self {
+        Self(match mode {
             ColorScheme::Light => ColorMode::Light,
             ColorScheme::Dark => ColorMode::Dark,
             ColorScheme::Device => ColorMode::System,
-        }
+        })
     }
+}
 
-    fn catalog(locale: &Locale) -> Option<String> {
-        let tag = locale.as_str();
-        let directory = Paths::current().config().join("locales");
-        for candidate in [tag, tag.split('-').next().unwrap_or(tag)] {
-            let path = directory.join(format!("{candidate}.ftl"));
-            if EntryMetadata::try_from(path.as_path()).is_ok_and(|meta| meta.0.is_file())
-                && let Ok(content) = BoundedFile::read_regular_to_string(&path, MAX_CATALOG_BYTES)
-            {
-                return Some(content);
-            }
-        }
-        None
-    }
+struct ThemeUiStateValue(ThemeUiState);
 
-    fn theme(&self) -> ThemeUiState {
-        let default_appearance = AppearanceState::default();
-        let appearance = self
-            .appearances
-            .iter()
-            .next()
-            .map(Ref::into_inner)
-            .unwrap_or(&default_appearance);
+impl
+    From<(
+        &AppearanceState,
+        f32,
+        Option<ResolvedScheme>,
+        Option<String>,
+    )> for ThemeUiStateValue
+{
+    fn from(
+        (appearance, radius, resolved, catalog): (
+            &AppearanceState,
+            f32,
+            Option<ResolvedScheme>,
+            Option<String>,
+        ),
+    ) -> Self {
         let locale = Locale::requested(Some(&appearance.locale));
-        let resolved = self
-            .resolved
-            .iter()
-            .next()
-            .map(|resolved| resolved.0)
-            .unwrap_or_else(|| ResolvedScheme::resolve(appearance.mode, None));
-        ThemeUiState {
-            radius: self
-                .layout
-                .iter()
-                .next()
-                .map_or(LayoutSettings::default().radius, |layout| layout.radius),
-            catalog: Self::catalog(&locale),
+        let resolved = resolved.unwrap_or_else(|| ResolvedScheme::resolve(appearance.mode, None));
+        Self(ThemeUiState {
+            radius,
+            catalog,
             locale: String::from(locale),
             scheme: match resolved {
                 ResolvedScheme::Light => ThemeScheme::Light,
@@ -112,7 +81,7 @@ impl BrowserTheme<'_, '_> {
             },
             preset: ThemePreset::from_id(&appearance.preset).unwrap_or_default(),
             project_icon: appearance.project_icon,
-        }
+        })
     }
 }
 
@@ -138,33 +107,61 @@ impl Plugin for AppearancePlugin {
 
 fn reassert_color_scheme(
     mut committed: PopulatedMessageReader<WebviewCommittedNavigationEvent>,
-    theme: BrowserTheme,
+    appearances: Query<&AppearanceState>,
     mut browsers: Option<NonSendMut<Browsers>>,
 ) {
     committed.clear();
     let Some(browsers) = browsers.as_deref_mut() else {
         return;
     };
-
-    set_color_scheme(browsers, theme.color_mode());
+    let mode = appearances
+        .iter()
+        .next()
+        .map_or(ColorScheme::default(), |a| a.mode);
+    set_color_scheme(browsers, CefColorModeValue::from(mode).0);
 }
 
 fn webview_ready_send_theme(
     trigger: On<UiPageReady>,
     browsers: NonSend<Browsers>,
-    theme: BrowserTheme,
-    cef_q: Query<(), With<LayoutCef>>,
-    modal_q: Query<(), With<WindowOverlay>>,
-    mut zoom_q: Query<&mut ZoomLevel>,
+    appearances: Query<&AppearanceState>,
+    layout: Query<&LayoutSettings>,
+    resolved: Query<&ResolvedColorScheme>,
+    mut pages: Query<(Has<LayoutCef>, Has<WindowOverlay>, Option<&mut ZoomLevel>)>,
     mut commands: Commands,
 ) {
     let entity = trigger.event().page;
-    commands.trigger(UiStateWrite::<ThemeUiState>::from_event(
-        entity,
-        &theme.theme(),
-    ));
-    if cef_q.get(entity).is_ok() || modal_q.get(entity).is_ok() {
-        if let Ok(mut zoom) = zoom_q.get_mut(entity) {
+    let default_appearance = AppearanceState::default();
+    let appearance = appearances.iter().next().unwrap_or(&default_appearance);
+    let locale = Locale::requested(Some(&appearance.locale));
+    let tag = locale.as_str();
+    let directory = Paths::current().config().join("locales");
+    let mut catalog = None;
+    for candidate in [tag, tag.split('-').next().unwrap_or(tag)] {
+        let path = directory.join(format!("{candidate}.ftl"));
+        if EntryMetadata::try_from(path.as_path()).is_ok_and(|meta| meta.0.is_file())
+            && let Ok(content) = BoundedFile::read_regular_to_string(&path, MAX_CATALOG_BYTES)
+        {
+            catalog = Some(content);
+            break;
+        }
+    }
+    let radius = layout
+        .iter()
+        .next()
+        .map_or(LayoutSettings::default().radius, |l| l.radius);
+    let payload = ThemeUiStateValue::from((
+        appearance,
+        radius,
+        resolved.iter().next().map(|r| r.0),
+        catalog,
+    ))
+    .0;
+    commands.trigger(UiStateWrite::<ThemeUiState>::from_event(entity, &payload));
+    if let Ok((is_cef, is_modal, zoom)) = pages.get_mut(entity)
+        && (is_cef || is_modal)
+    {
+        if let Some(mut zoom) = zoom {
             zoom.0 = 0.0;
         }
         set_zoom_level(&browsers, &entity, 0.0);
@@ -172,25 +169,35 @@ fn webview_ready_send_theme(
 }
 
 fn sync_to_cef(
-    theme: BrowserTheme,
+    appearances: Query<Ref<AppearanceState>>,
+    layout: Query<Ref<LayoutSettings>>,
+    resolved: Query<Ref<ResolvedColorScheme>>,
     mut schemes: Query<&mut CefColorScheme>,
-    mut accept_languages: Query<&mut AcceptLanguageList>,
+    mut accept_languages: Query<&mut CefAcceptLanguageList>,
     mut browsers: Option<NonSendMut<Browsers>>,
     ready: Query<Entity, With<PageReady>>,
     mut commands: Commands,
 ) {
-    if !theme.is_changed() {
+    let changed = appearances.iter().next().is_some_and(|a| a.is_changed())
+        || layout.iter().next().is_some_and(|l| l.is_changed())
+        || resolved.iter().next().is_some_and(|r| r.is_changed());
+    if !changed {
         return;
     }
-    let mode = theme.color_mode();
+    let default_appearance = AppearanceState::default();
+    let appearance = appearances
+        .iter()
+        .next()
+        .map(Ref::into_inner)
+        .unwrap_or(&default_appearance);
+    let mode = CefColorModeValue::from(appearance.mode).0;
     for mut scheme in &mut schemes {
         if scheme.0 != mode {
             scheme.0 = mode;
         }
     }
-    let locale_tag = theme.locale_tag();
-    let locale = Locale::requested(Some(&locale_tag));
-    let next_accept_language_list = BrowserTheme::accept_language_list(&locale);
+    let locale = Locale::requested(Some(&appearance.locale));
+    let next_accept_language_list = AcceptLanguageList::from(&locale).0;
     let mut updated_lang = false;
     for mut current in &mut accept_languages {
         if current.0 != next_accept_language_list {
@@ -203,7 +210,29 @@ fn sync_to_cef(
     {
         set_accept_language_list(browsers, &next_accept_language_list);
     }
-    let payload = theme.theme();
+    let tag = locale.as_str();
+    let directory = Paths::current().config().join("locales");
+    let mut catalog = None;
+    for candidate in [tag, tag.split('-').next().unwrap_or(tag)] {
+        let path = directory.join(format!("{candidate}.ftl"));
+        if EntryMetadata::try_from(path.as_path()).is_ok_and(|meta| meta.0.is_file())
+            && let Ok(content) = BoundedFile::read_regular_to_string(&path, MAX_CATALOG_BYTES)
+        {
+            catalog = Some(content);
+            break;
+        }
+    }
+    let radius = layout
+        .iter()
+        .next()
+        .map_or(LayoutSettings::default().radius, |l| l.radius);
+    let payload = ThemeUiStateValue::from((
+        appearance,
+        radius,
+        resolved.iter().next().map(|r| r.0),
+        catalog,
+    ))
+    .0;
     for entity in &ready {
         commands.trigger(UiStateWrite::<ThemeUiState>::from_event(entity, &payload));
     }
@@ -211,43 +240,25 @@ fn sync_to_cef(
 
 #[cfg(test)]
 mod appearance_bridge_tests {
-    use super::BrowserTheme;
-    use bevy_ecs::prelude::*;
-    use bevy_ecs::system::RunSystemOnce;
+    use super::{AcceptLanguageList, CefColorModeValue, ThemeUiStateValue};
     use vmux_cef::prelude::ColorMode;
     use vmux_contract::layout::LayoutSettings;
-    use vmux_contract::{AppearanceState, ColorScheme, ResolvedColorScheme, ResolvedScheme};
+    use vmux_contract::{AppearanceState, ColorScheme, ResolvedScheme};
     use vmux_ui::i18n::Locale;
     use vmux_ui::theme::ThemeScheme;
 
     #[test]
     fn maps_color_scheme_to_cef_mode() {
-        let mut world = World::new();
-        world.spawn(LayoutSettings::default());
-        let appearance = world
-            .spawn(AppearanceState {
-                mode: ColorScheme::Light,
-                ..Default::default()
-            })
-            .id();
         assert_eq!(
-            world
-                .run_system_once(|theme: BrowserTheme| theme.color_mode())
-                .unwrap(),
+            CefColorModeValue::from(ColorScheme::Light).0,
             ColorMode::Light
         );
-        world.get_mut::<AppearanceState>(appearance).unwrap().mode = ColorScheme::Dark;
         assert_eq!(
-            world
-                .run_system_once(|theme: BrowserTheme| theme.color_mode())
-                .unwrap(),
+            CefColorModeValue::from(ColorScheme::Dark).0,
             ColorMode::Dark
         );
-        world.get_mut::<AppearanceState>(appearance).unwrap().mode = ColorScheme::Device;
         assert_eq!(
-            world
-                .run_system_once(|theme: BrowserTheme| theme.color_mode())
-                .unwrap(),
+            CefColorModeValue::from(ColorScheme::Device).0,
             ColorMode::System
         );
     }
@@ -255,37 +266,33 @@ mod appearance_bridge_tests {
     #[test]
     fn selected_locale_leads_browser_accept_language() {
         assert_eq!(
-            BrowserTheme::accept_language_list(&Locale::from("ja")),
+            AcceptLanguageList::from(&Locale::from("ja")).0,
             "ja,en-US;q=0.9,en;q=0.8"
         );
         assert_eq!(
-            BrowserTheme::accept_language_list(&Locale::from("pt-BR")),
+            AcceptLanguageList::from(&Locale::from("pt-BR")).0,
             "pt-BR,pt;q=0.9,en-US;q=0.8,en;q=0.7"
         );
         assert_eq!(
-            BrowserTheme::accept_language_list(&Locale::from("en-US")),
+            AcceptLanguageList::from(&Locale::from("en-US")).0,
             "en-US,en;q=0.9"
         );
     }
 
     #[test]
     fn resolved_scheme_is_sent_to_pages() {
-        let mut world = World::new();
-        world.spawn((LayoutSettings::default(), AppearanceState::default()));
-        let entity = world.spawn(ResolvedColorScheme(ResolvedScheme::Light)).id();
+        let appearance = AppearanceState::default();
+        let radius = LayoutSettings::default().radius;
         assert_eq!(
-            world
-                .run_system_once(|theme: BrowserTheme| theme.theme().scheme)
-                .unwrap(),
+            ThemeUiStateValue::from((&appearance, radius, Some(ResolvedScheme::Light), None))
+                .0
+                .scheme,
             ThemeScheme::Light
         );
-        world
-            .entity_mut(entity)
-            .insert(ResolvedColorScheme(ResolvedScheme::Dark));
         assert_eq!(
-            world
-                .run_system_once(|theme: BrowserTheme| theme.theme().scheme)
-                .unwrap(),
+            ThemeUiStateValue::from((&appearance, radius, Some(ResolvedScheme::Dark), None))
+                .0
+                .scheme,
             ThemeScheme::Dark
         );
     }

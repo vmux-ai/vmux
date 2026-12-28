@@ -1,217 +1,194 @@
+use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
+use bevy_ecs::query::QueryData;
 use bevy_ecs::relationship::Relationship;
+use bevy_ecs::schedule::ApplyDeferred;
 use vmux_api::protocol::NodeKind;
-use vmux_contract::agent::CommandOrigin;
+use vmux_api::session::SessionId;
+use vmux_contract::agent::AgentRequestRouteSet;
+use vmux_contract::browser::BrowserSource;
 use vmux_contract::layout::pane::Pane;
 use vmux_contract::layout::space::SpaceHierarchy;
 use vmux_contract::layout::stack::{ActivatePane, ActiveStack, FocusedStack, ProfileId, Stack};
 use vmux_contract::layout::surface::Browser;
-use vmux_contract::layout::tab::{Retiring, TabHierarchy};
+use vmux_contract::layout::tab::Retiring;
+use vmux_ecs::{ProcessAnchor, ProcessId};
 
-#[derive(bevy_ecs::system::SystemParam)]
-pub struct AgentBrowserResolve<'w, 's> {
-    agent_terms: Query<'w, 's, (Entity, &'static vmux_ecs::ProcessId, &'static ChildOf)>,
-    browser_sources: Query<'w, 's, &'static vmux_contract::browser::BrowserSource>,
-    session_anchors: Query<
-        'w,
-        's,
-        (
-            &'static vmux_ecs::ProcessAnchor,
-            &'static vmux_api::session::SessionId,
-        ),
-    >,
-    child_of: Query<'w, 's, &'static ChildOf>,
-    panes: Query<'w, 's, (), With<Pane>>,
-    pane_children: Query<'w, 's, &'static Children, With<Pane>>,
-    stack_q: Query<'w, 's, Entity, (With<Stack>, Without<Retiring>)>,
-    browser_stacks: Query<'w, 's, &'static ChildOf, With<Browser>>,
-    active: FocusedStack<'w, 's>,
-    spaces: SpaceHierarchy<'w, 's>,
-    tabs: TabHierarchy<'w, 's>,
-}
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(super) struct AgentPaneSyncSet;
 
-pub struct AgentBrowserPaneResolution {
-    pub pane: Option<String>,
-    pub activation: Option<ActivatePane>,
-}
+pub(super) struct AgentPaneSyncPlugin;
 
-impl AgentBrowserResolve<'_, '_> {
-    fn browser_pane_for(&self, agent_pane: Entity) -> Option<Entity> {
-        BrowserPaneLookup(self).find_for(agent_pane)
+impl Plugin for AgentPaneSyncPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(
+            Update,
+            (sync_panes, ApplyDeferred, sync_activations)
+                .chain()
+                .in_set(AgentPaneSyncSet)
+                .after(AgentRequestRouteSet)
+                .before(crate::BrowserSystemSet::Navigate),
+        )
+        .add_systems(
+            PostUpdate,
+            (sync_panes, ApplyDeferred, sync_activations)
+                .chain()
+                .in_set(AgentPaneSyncSet)
+                .before(crate::BrowserSystemSet::Scroll),
+        );
     }
+}
 
-    pub fn agent_pane(&self, anchor: vmux_ecs::ProcessId) -> Option<Entity> {
-        let (_, _, term_co) = self
-            .agent_terms
+#[derive(Clone)]
+pub(super) struct AgentBrowserPaneResolution {
+    pub(super) pane: Option<String>,
+    pub(super) activation: Option<ActivatePane>,
+}
+
+#[derive(Component, Clone, Default)]
+pub(super) struct AgentBrowserTarget {
+    pub(super) agent_pane: Option<Entity>,
+    pub(super) agent_space: Option<Entity>,
+    pub(super) claimed_pane: Option<Entity>,
+    pub(super) activation: Option<ActivatePane>,
+    pub(super) claimed_resolution: Option<AgentBrowserPaneResolution>,
+}
+
+#[derive(QueryData)]
+struct AgentLayoutNode {
+    entity: Entity,
+    parent: Option<&'static ChildOf>,
+    children: Option<&'static Children>,
+    source: Option<&'static BrowserSource>,
+    is_pane: Has<Pane>,
+    is_stack: Has<Stack>,
+    is_retiring: Has<Retiring>,
+    is_browser: Has<Browser>,
+}
+
+fn sync_panes(
+    mut agent_terms: Query<(Entity, &ChildOf, Option<&mut AgentBrowserTarget>), With<ProcessId>>,
+    nodes: Query<AgentLayoutNode>,
+    spaces: SpaceHierarchy,
+    mut commands: Commands,
+) {
+    let browser_stacks: Vec<Entity> = nodes
+        .iter()
+        .filter_map(|node| {
+            node.is_browser
+                .then(|| node.parent.map(Relationship::get))
+                .flatten()
+        })
+        .collect();
+    for (term_entity, term_co, existing) in &mut agent_terms {
+        let agent_pane = nodes
+            .get(term_co.get())
+            .ok()
+            .and_then(|node| node.parent.map(Relationship::get));
+        let agent_space = agent_pane.and_then(|pane| spaces.get(pane));
+        let claimed_pane = agent_pane.and_then(|agent_pane| {
+            let agent_parent = nodes
+                .get(agent_pane)
+                .ok()
+                .and_then(|node| node.parent.map(Relationship::get))?;
+            browser_stacks.iter().find_map(|&stack| {
+                let pane = nodes.get(stack).ok()?.parent.map(Relationship::get)?;
+                if pane == agent_pane {
+                    return None;
+                }
+                let pane_node = nodes.get(pane).ok()?;
+                if !pane_node.is_pane
+                    || pane_node.parent.map(Relationship::get) != Some(agent_parent)
+                {
+                    return None;
+                }
+                let children = pane_node.children?;
+                let mut found = false;
+                for child in children.iter() {
+                    if !nodes
+                        .get(child)
+                        .is_ok_and(|node| node.is_stack && !node.is_retiring)
+                    {
+                        continue;
+                    }
+                    found = true;
+                    if !browser_stacks.contains(&child) {
+                        return None;
+                    }
+                }
+                found.then_some(pane)
+            })
+        });
+        match existing {
+            Some(mut current) => {
+                current.agent_pane = agent_pane;
+                current.agent_space = agent_space;
+                current.claimed_pane = claimed_pane;
+            }
+            None => {
+                commands.entity(term_entity).insert(AgentBrowserTarget {
+                    agent_pane,
+                    agent_space,
+                    claimed_pane,
+                    activation: None,
+                    claimed_resolution: None,
+                });
+            }
+        }
+    }
+}
+
+fn sync_activations(
+    mut agent_terms: Query<(&ProcessId, &ChildOf, &mut AgentBrowserTarget)>,
+    session_anchors: Query<(&ProcessAnchor, &SessionId)>,
+    nodes: Query<AgentLayoutNode>,
+    active: FocusedStack,
+) {
+    for (pid, term_co, mut target) in &mut agent_terms {
+        let Some(pane) = target.claimed_pane else {
+            target.activation = None;
+            target.claimed_resolution = None;
+            continue;
+        };
+        let profile_key = session_anchors
             .iter()
-            .find(|(_, pid, _)| **pid == anchor)?;
-        self.child_of.get(term_co.get()).ok().map(|co| co.get())
-    }
-
-    pub fn working_directory(&self, anchor: vmux_ecs::ProcessId) -> Option<std::path::PathBuf> {
-        self.working_directory_for_pane(self.agent_pane(anchor)?)
-    }
-
-    pub fn working_directory_for_pane(&self, pane: Entity) -> Option<std::path::PathBuf> {
-        BrowserPaneLookup(self).working_directory_for_pane(pane)
-    }
-
-    pub(super) fn claim_browser_pane(
-        &self,
-        anchor: vmux_ecs::ProcessId,
-    ) -> Option<(Entity, Option<Entity>, ActivatePane)> {
-        let pane = self.browser_pane_for(self.agent_pane(anchor)?)?;
-        let profile = ProfileId::from(BrowserPaneLookup(self).profile_key(anchor));
-        let stack = self
-            .active
+            .find(|(anchor, _)| anchor.0 == *pid)
+            .map(|(_, id)| id.0.clone())
+            .or_else(|| {
+                nodes
+                    .get(term_co.parent())
+                    .ok()
+                    .and_then(|node| node.source.map(|source| source.id.clone()))
+            })
+            .unwrap_or_else(|| format!("{pid:?}"));
+        let profile = ProfileId::from(profile_key);
+        let stack = active
             .get(&profile)
             .filter(|active| active.pane == Some(pane))
             .and_then(|active| active.stack)
             .filter(|stack| {
-                self.stack_q.contains(*stack)
-                    && self.child_of.get(*stack).is_ok_and(|co| co.get() == pane)
+                nodes.get(*stack).is_ok_and(|node| {
+                    node.is_stack
+                        && !node.is_retiring
+                        && node.parent.map(Relationship::get) == Some(pane)
+                })
             });
-        Some((
-            pane,
-            stack,
-            ActivatePane {
-                profile,
-                active: ActiveStack {
-                    tab: None,
-                    pane: Some(pane),
-                    stack,
-                },
+        let activation = ActivatePane {
+            profile,
+            active: ActiveStack {
+                tab: None,
+                pane: Some(pane),
+                stack,
             },
-        ))
-    }
-
-    pub fn resolve_pane(
-        &self,
-        pane: &Option<String>,
-        anchor: &Option<vmux_ecs::ProcessId>,
-    ) -> Option<AgentBrowserPaneResolution> {
-        if let Some(pane) = pane {
-            if let Some(anchor) = anchor {
-                let agent_pane = self.agent_pane(*anchor)?;
-                let (kind, bits) = NodeKind::parse_id(pane)
-                    .ok()
-                    .or_else(|| pane.parse::<u64>().ok().map(|b| (NodeKind::Pane, b)))?;
-                let target = Entity::try_from_bits(bits)?;
-                let valid = (kind == NodeKind::Pane && self.panes.contains(target))
-                    || (kind == NodeKind::Stack && self.stack_q.contains(target));
-                if !valid || self.spaces.get(agent_pane) != self.spaces.get(target) {
-                    return None;
-                }
-            }
-            return Some(AgentBrowserPaneResolution {
-                pane: Some(pane.clone()),
-                activation: None,
-            });
-        }
-        let Some(anchor) = *anchor else {
-            return Some(AgentBrowserPaneResolution {
-                pane: None,
-                activation: None,
-            });
         };
-        let (claimed_pane, stack, activation) = self.claim_browser_pane(anchor)?;
-        let pane = if let Some(stack) = stack {
-            NodeKind::Stack.id(stack.to_bits())
-        } else {
-            NodeKind::Pane.id(claimed_pane.to_bits())
+        let pane_id = match stack {
+            Some(stack) => NodeKind::Stack.id(stack.to_bits()),
+            None => NodeKind::Pane.id(pane.to_bits()),
         };
-        Some(AgentBrowserPaneResolution {
-            pane: Some(pane),
+        target.activation = Some(activation.clone());
+        target.claimed_resolution = Some(AgentBrowserPaneResolution {
+            pane: Some(pane_id),
             activation: Some(activation),
-        })
-    }
-
-    pub(crate) fn command_pane(
-        &self,
-        pane: &Option<String>,
-        origin: &CommandOrigin,
-    ) -> Option<AgentBrowserPaneResolution> {
-        let anchor = match origin {
-            CommandOrigin::Agent { anchor, .. } => *anchor,
-            _ => None,
-        };
-        self.resolve_pane(pane, &anchor)
-    }
-}
-
-struct BrowserPaneLookup<'a, 'w, 's>(&'a AgentBrowserResolve<'w, 's>);
-
-impl BrowserPaneLookup<'_, '_, '_> {
-    fn working_directory_for_pane(&self, pane: Entity) -> Option<std::path::PathBuf> {
-        let path = std::path::PathBuf::from(self.0.tabs.startup_dir(pane)?.trim());
-        if !path.is_absolute() {
-            return None;
-        }
-        let canonical = path.canonicalize().ok()?;
-        canonical.is_dir().then_some(canonical)
-    }
-
-    fn profile_key(&self, anchor: vmux_ecs::ProcessId) -> String {
-        if let Some((_, id)) = self
-            .0
-            .session_anchors
-            .iter()
-            .find(|(process_anchor, _)| process_anchor.0 == anchor)
-        {
-            return id.0.clone();
-        }
-        if let Some((_, _, term_co)) = self
-            .0
-            .agent_terms
-            .iter()
-            .find(|(_, pid, _)| **pid == anchor)
-            && let Ok(source) = self.0.browser_sources.get(term_co.parent())
-        {
-            return source.id.clone();
-        }
-        format!("{anchor:?}")
-    }
-
-    fn find_for(&self, agent_pane: Entity) -> Option<Entity> {
-        let agent_parent = self.0.child_of.get(agent_pane).ok()?.get();
-        for browser_co in self.0.browser_stacks.iter() {
-            let stack = browser_co.get();
-            let Ok(pane_co) = self.0.child_of.get(stack) else {
-                continue;
-            };
-            let pane = pane_co.get();
-            if pane == agent_pane || !self.0.panes.contains(pane) {
-                continue;
-            }
-            if let Ok(parent_co) = self.0.child_of.get(pane)
-                && parent_co.get() == agent_parent
-                && self.pane_has_only_browser_stacks(pane)
-            {
-                return Some(pane);
-            }
-        }
-        None
-    }
-
-    fn pane_has_only_browser_stacks(&self, pane: Entity) -> bool {
-        let Ok(children) = self.0.pane_children.get(pane) else {
-            return false;
-        };
-        let mut found = false;
-        for child in children.iter() {
-            if !self.0.stack_q.contains(child) {
-                continue;
-            }
-            found = true;
-            let has_browser = self
-                .0
-                .browser_stacks
-                .iter()
-                .any(|browser_co| browser_co.get() == child);
-            if !has_browser {
-                return false;
-            }
-        }
-        found
+        });
     }
 }

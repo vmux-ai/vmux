@@ -1,6 +1,5 @@
-use super::resolve::{PageOpenTargetResolver, PageResolvePlugin, ResolvedOpenTarget};
+use super::resolve::PageResolvePlugin;
 use super::*;
-use bevy_ecs::system::SystemState;
 use vmux_cef::core::prelude::WebviewRendererTerminatedEvent;
 use vmux_contract::layout::pane::Pane;
 use vmux_contract::layout::stack::{ActiveStack, LocalActiveStackBundle, Stack, StackBundle};
@@ -11,6 +10,10 @@ use vmux_ecs::{PageOpenId, PageOpenTarget};
 #[test]
 fn active_target_never_reuses_a_retiring_stack() {
     let mut app = App::new();
+    app.add_plugins((
+        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+        PageResolvePlugin,
+    ));
     let pane = app.world_mut().spawn(Pane).id();
     let retiring = app
         .world_mut()
@@ -22,24 +25,24 @@ fn active_target_never_reuses_a_retiring_stack() {
             pane: Some(pane),
             stack: Some(retiring),
         }));
+    app.world_mut().write_message(PageOpenRequest {
+        target: PageOpenTarget::ActiveStack,
+        url: "https://example.com".into(),
+        request_id: None,
+    });
 
-    let result = {
-        let world = app.world_mut();
-        let mut state = SystemState::<PageOpenTargetResolver>::new(world);
-        state
-            .get(world)
-            .unwrap()
-            .resolve(&PageOpenTarget::ActiveStack)
-    };
+    app.update();
 
-    assert!(matches!(
-        result,
-        Ok(ResolvedOpenTarget {
-            existing: None,
-            create_in: Some(target),
-            previous: None,
-        }) if target == pane
-    ));
+    let world = app.world_mut();
+    let mut tasks = world.query::<&PageOpenTask>();
+    let task = tasks.single(world).expect("one open task");
+    assert_ne!(task.stack, retiring);
+    assert_eq!(
+        world
+            .get::<ChildOf>(task.stack)
+            .map(|parent| parent.parent()),
+        Some(pane)
+    );
 }
 
 #[test]

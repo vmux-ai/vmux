@@ -3,11 +3,13 @@ use std::collections::HashMap;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::Commands;
+use vmux_api::VmuxRoute;
 use vmux_contract::browser::{
     BrowserInteractResponse, BrowserScrollResponse, BrowserSnapshotRequest,
     BrowserSnapshotResponse, NavigationSnapshotReply,
 };
 use vmux_contract::layout::surface::Browser;
+use vmux_ecs::PageMetadata;
 
 use crate::page_backend::{
     PageAutomationSet, PageDocRevision, PageSnapshotCompleted, PageSnapshotDispatch,
@@ -17,7 +19,8 @@ use pending_nav::PendingNavPlugin;
 #[cfg(test)]
 use routes::NavigationSnapshotRoute;
 use routes::{
-    SnapshotResponseRoute, SnapshotRouteQueries, SnapshotRouteReplies, SnapshotRouteTarget,
+    AnySnapshotRoute, SnapshotResponseRoute, SnapshotRouteEntry, SnapshotRouteReply,
+    SnapshotRouteTarget,
 };
 use vmux_page::webview::dom_snapshot::{RawSnapshot, Snapshot};
 
@@ -57,17 +60,40 @@ impl Plugin for SnapshotPlugin {
 fn start_snapshots(
     mut reader: PopulatedMessageReader<BrowserSnapshotRequest>,
     targets: PageInteractionTargets,
-    routes: SnapshotRouteQueries,
+    routes: Query<SnapshotRouteEntry, AnySnapshotRoute>,
+    revisions: Query<&PageDocRevision>,
     mut dispatch: MessageWriter<PageSnapshotDispatch>,
-    mut replies: SnapshotRouteReplies,
     mut commands: Commands,
 ) {
     for request in reader.read() {
         let explicit_target = request.webview.is_some() || request.pane.is_some();
         let webview = targets.resolve_target(request.webview, request.pane.as_deref());
-        let existing = routes.pending_route(request.request_id);
+        let existing = routes
+            .iter()
+            .filter_map(|entry| {
+                if entry
+                    .navigation
+                    .is_some_and(|r| r.request_id == request.request_id)
+                {
+                    return Some((0u8, entry.entity));
+                }
+                if entry
+                    .scroll
+                    .is_some_and(|r| r.request_id == request.request_id)
+                {
+                    return Some((1u8, entry.entity));
+                }
+                if entry
+                    .interact
+                    .is_some_and(|r| r.request_id == request.request_id)
+                {
+                    return Some((2u8, entry.entity));
+                }
+                None
+            })
+            .min_by_key(|(kind, _)| *kind);
         if let Some(target) = webview {
-            let doc_revision = routes.revisions.get(target).copied().unwrap_or_default();
+            let doc_revision = revisions.get(target).copied().unwrap_or_default();
             let route_target = SnapshotRouteTarget {
                 webview: target,
                 doc_revision,
@@ -99,18 +125,27 @@ fn start_snapshots(
         };
         let result = Err(message.to_string());
         if let Some((kind, entity)) = existing {
-            replies.send(kind, request.request_id, result);
+            commands.queue(SnapshotRouteReply {
+                kind,
+                request_id: request.request_id,
+                result,
+            });
             commands.entity(entity).despawn();
             continue;
         }
-        replies.send(3, request.request_id, result);
+        commands.queue(SnapshotRouteReply {
+            kind: 3,
+            request_id: request.request_id,
+            result,
+        });
     }
 }
 
 fn shape_results(
     mut reader: PopulatedMessageReader<PageSnapshotCompleted>,
-    routes: SnapshotRouteQueries,
-    mut replies: SnapshotRouteReplies,
+    routes: Query<SnapshotRouteEntry, AnySnapshotRoute>,
+    revisions: Query<&PageDocRevision>,
+    metadata: Query<(Option<&PageMetadata>, Option<&ChildOf>)>,
     mut commands: Commands,
 ) {
     for completed in reader.read() {
@@ -119,21 +154,49 @@ fn shape_results(
         else {
             continue;
         };
-        let Some((kind, entity, explicit_target)) =
-            routes.find(request_id, completed.webview, completed.doc_revision)
+        let Some((kind, entity, explicit_target)) = routes
+            .iter()
+            .filter_map(|entry| {
+                if !entry.target.is_none_or(|t| {
+                    t.webview == completed.webview && t.doc_revision == completed.doc_revision
+                }) {
+                    return None;
+                }
+                let kind = if entry.navigation.is_some_and(|r| r.request_id == request_id) {
+                    0u8
+                } else if entry.scroll.is_some_and(|r| r.request_id == request_id) {
+                    1u8
+                } else if entry.interact.is_some_and(|r| r.request_id == request_id) {
+                    2u8
+                } else if entry.response.is_some_and(|r| r.request_id == request_id) {
+                    3u8
+                } else {
+                    return None;
+                };
+                Some((
+                    kind,
+                    entry.entity,
+                    entry.target.is_some_and(|t| t.explicit_target),
+                ))
+            })
+            .min_by_key(|(kind, _, _)| *kind)
         else {
             continue;
         };
-        let current_revision = routes
-            .revisions
+        let current_revision = revisions
             .get(completed.webview)
             .copied()
             .unwrap_or_default();
         let mapped = match &completed.result {
             Err(error) if error == "no page backend available" => {
-                if kind == 0
-                    && let Some(fallback) = routes.native_vmux_fallback(completed.webview)
-                {
+                let fallback = (kind == 0).then(|| {
+                    let (own, parent) = metadata.get(completed.webview).ok()?;
+                    let meta = own
+                        .or_else(|| metadata.get(parent?.parent()).ok()?.0)
+                        .filter(|m| VmuxRoute::parse(&m.url).is_some())?;
+                    Some(serde_json::json!({ "url": meta.url, "title": meta.title }).to_string())
+                });
+                if let Some(Some(fallback)) = fallback {
                     Ok(fallback)
                 } else if explicit_target {
                     Err("browser target not found".to_string())
@@ -168,24 +231,39 @@ fn shape_results(
                 })
                 .map_err(|e| format!("snapshot parse error: {e}")),
         };
-        replies.send(kind, request_id, mapped);
+        commands.queue(SnapshotRouteReply {
+            kind,
+            request_id,
+            result: mapped,
+        });
         commands.entity(entity).despawn();
     }
 }
 
 fn cancel_missing_routes(
     browsers: Query<(), With<Browser>>,
-    routes: SnapshotRouteQueries,
-    mut replies: SnapshotRouteReplies,
+    routes: Query<SnapshotRouteEntry, AnySnapshotRoute>,
     mut commands: Commands,
 ) {
-    for (kind, entity, request_id) in routes.missing_routes(&browsers) {
-        replies.send(
+    for entry in &routes {
+        if !entry.target.is_some_and(|t| !browsers.contains(t.webview)) {
+            continue;
+        }
+        let Some((kind, request_id)) = entry
+            .navigation
+            .map(|r| (0u8, r.request_id))
+            .or_else(|| entry.scroll.map(|r| (1u8, r.request_id)))
+            .or_else(|| entry.interact.map(|r| (2u8, r.request_id)))
+            .or_else(|| entry.response.map(|r| (3u8, r.request_id)))
+        else {
+            continue;
+        };
+        commands.queue(SnapshotRouteReply {
             kind,
             request_id,
-            Err("browser page closed before snapshot completed".to_string()),
-        );
-        commands.entity(entity).despawn();
+            result: Err("browser page closed before snapshot completed".to_string()),
+        });
+        commands.entity(entry.entity).despawn();
     }
 }
 

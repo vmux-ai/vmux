@@ -1,4 +1,6 @@
-use crate::host::{CefPointerRegions, LayoutPointerCapture};
+use crate::host::{
+    CefPointerHitCheck, CefPointerHitRect, CefPointerHitRegions, LayoutPointerCapture,
+};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::relationship::Relationship;
@@ -16,11 +18,22 @@ use vmux_cef::prelude::*;
 use vmux_contract::layout::stack::FocusedStack;
 use vmux_contract::layout::surface::{Browser, LayoutCef};
 use vmux_contract::layout::window::WindowHierarchy;
-use vmux_contract::layout::{LayoutOverlayActive, LayoutOverlayDismissRequest, LayoutOverlayKind};
+use vmux_contract::layout::{
+    ClampedSideSheetWidth, HEADER_HEIGHT_PX, Header, LayoutHidden, LayoutOverlayActive,
+    LayoutOverlayDismissRequest, LayoutOverlayKind, LayoutSettings, Open, SIDE_SHEET_WIDTH_PX,
+    SideSheet, ZenPeek,
+};
 use vmux_contract::overlay::{OverlayShownInline, OverlayState, WindowOverlay};
 use vmux_ecs::input::{PointerButtons, PointerCapture, PointerState, PointerUpdated};
 use vmux_ecs::{KeyboardOwner, PointerSet};
 use vmux_flex::prelude::{ComputedNode, Node, Visibility};
+
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum PointerRoutePhase {
+    Prepare,
+    Forward,
+    Project,
+}
 
 pub(crate) struct InputPlugin;
 
@@ -28,21 +41,42 @@ impl Plugin for InputPlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<PointerUpdated>()
             .add_message::<PointerDispatch>()
-            .add_systems(
+            .configure_sets(
                 Update,
-                (initialize, ApplyDeferred, forward, project)
+                (
+                    PointerRoutePhase::Prepare,
+                    PointerRoutePhase::Forward,
+                    PointerRoutePhase::Project,
+                )
                     .chain()
                     .in_set(PointerSet::Route),
             )
+            .add_systems(
+                Update,
+                (initialize, ApplyDeferred, sync_pointer_regions)
+                    .chain()
+                    .in_set(PointerRoutePhase::Prepare),
+            )
+            .add_systems(Update, forward.in_set(PointerRoutePhase::Forward))
+            .add_systems(Update, project.in_set(PointerRoutePhase::Project))
             .add_systems(PreUpdate, log_command_bar_keyboard)
             .add_systems(
                 Update,
                 (track_pointer_interaction, track_keyboard_interaction),
             )
+            .add_systems(
+                Last,
+                sync_pointer_regions
+                    .in_set(PointerRegionsSyncSet)
+                    .before(PointerSet::Publish),
+            )
             .add_systems(Last, project.in_set(PointerSet::Publish))
             .add_systems(Last, send.in_set(PointerSendSet).after(PointerSet::Publish));
     }
 }
+
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct PointerRegionsSyncSet;
 
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct PointerSendSet;
@@ -79,6 +113,7 @@ pub(crate) struct PointerDispatch(pub(crate) PointerEffect);
 
 fn initialize(
     windows: Query<Entity, (With<Window>, Without<WindowPointerRegions>)>,
+    hit_regions: Query<Entity, (With<Window>, Without<CefPointerHitRegions>)>,
     layouts: Query<Entity, (With<LayoutCef>, Without<CefHoverPosition>)>,
     mut commands: Commands,
 ) {
@@ -87,8 +122,63 @@ fn initialize(
             .entity(window)
             .insert(WindowPointerRegions::default());
     }
+    for window in &hit_regions {
+        commands
+            .entity(window)
+            .insert(CefPointerHitRegions::default());
+    }
     for layout in &layouts {
         commands.entity(layout).insert(CefHoverPosition::default());
+    }
+}
+
+fn sync_pointer_regions(
+    rows: Query<
+        (
+            Entity,
+            Option<&Header>,
+            Option<&SideSheet>,
+            &Node,
+            &ComputedNode,
+            Option<&Visibility>,
+            Has<Open>,
+        ),
+        Or<(With<Header>, With<SideSheet>)>,
+    >,
+    peeks: Query<(&Window, &ZenPeek), With<LayoutHidden>>,
+    settings: Query<&LayoutSettings>,
+    hierarchy: WindowHierarchy,
+    mut windows: Query<(Entity, &mut CefPointerHitRegions), With<Window>>,
+) {
+    let sheet_w = settings
+        .iter()
+        .next()
+        .map(|s| ClampedSideSheetWidth::from(s.side_sheet.width).0)
+        .unwrap_or(SIDE_SHEET_WIDTH_PX);
+    for (window, mut regions) in &mut windows {
+        regions.rects.clear();
+        regions.peek_header_px = None;
+        regions.peek_side_sheet_px = None;
+        for (entity, header, side_sheet, node, rect, visibility, open) in &rows {
+            if hierarchy.get(entity) != Some(window) {
+                continue;
+            }
+            let hit = CefPointerHitRect::from_row(header, side_sheet, node, rect, visibility, open);
+            if hit.interactive {
+                regions.rects.push(hit);
+            }
+        }
+        if let Ok((win, peek)) = peeks.get(window) {
+            let scale = win.resolution.scale_factor();
+            if scale.is_finite() && scale > 0.0 {
+                if peek.header {
+                    regions.peek_header_px = Some(HEADER_HEIGHT_PX * scale);
+                }
+                if peek.side_sheet {
+                    regions.peek_side_sheet_px = Some(sheet_w * scale);
+                }
+            }
+        }
     }
 }
 
@@ -113,16 +203,24 @@ impl Command for ButtonDispatch {
     }
 }
 
-type ButtonDispatchInput<'a> = (
-    &'a PointerUpdated,
-    Entity,
-    Vec2,
-    (bool, bool, bool, bool),
-    &'a mut PointerCapture,
-);
-
-impl From<ButtonDispatchInput<'_>> for ButtonDispatch {
-    fn from(input: ButtonDispatchInput<'_>) -> Self {
+impl<'a>
+    From<(
+        &'a PointerUpdated,
+        Entity,
+        Vec2,
+        (bool, bool, bool, bool),
+        &'a mut PointerCapture,
+    )> for ButtonDispatch
+{
+    fn from(
+        input: (
+            &'a PointerUpdated,
+            Entity,
+            Vec2,
+            (bool, bool, bool, bool),
+            &'a mut PointerCapture,
+        ),
+    ) -> Self {
         let (event, layout, position, (in_region, inside, suppressed, dismisses), capture) = input;
         let mut effects = Vec::new();
         let mut dismiss = false;
@@ -186,7 +284,7 @@ impl From<ButtonDispatchInput<'_>> for ButtonDispatch {
 
 fn forward(
     mut events: PopulatedMessageReader<PointerUpdated>,
-    mut windows: Query<(&Window, &mut PointerCapture)>,
+    mut windows: Query<(&Window, &mut PointerCapture, Option<&CefPointerHitRegions>)>,
     suppress: Query<&SuppressPointerInput>,
     mut layouts: Query<
         (
@@ -198,12 +296,11 @@ fn forward(
         With<LayoutCef>,
     >,
     captures: Query<(), (With<LayoutCef>, LayoutPointerCapture)>,
-    regions: CefPointerRegions,
     mut effects: MessageWriter<PointerDispatch>,
     mut commands: Commands,
 ) {
     for event in events.read() {
-        let Ok((window, mut capture)) = windows.get_mut(event.window) else {
+        let Ok((window, mut capture, regions)) = windows.get_mut(event.window) else {
             continue;
         };
         if (event.native_token != 0 && capture.consumed.contains(&event.native_token))
@@ -226,7 +323,8 @@ fn forward(
             continue;
         };
         let suppressed = suppress.iter().any(|state| state.0);
-        let in_region = regions.contains(event.window, position * scale);
+        let in_region = regions
+            .is_some_and(|regions| bool::from(CefPointerHitCheck(regions, position * scale)));
         let inside = !suppressed
             && !event.cancelled
             && (capture.claim.owner == Some(layout) || captures.contains(layout) || in_region);
@@ -292,7 +390,12 @@ fn send(mut effects: PopulatedMessageReader<PointerDispatch>, browsers: NonSend<
 }
 
 fn project(
-    mut windows: Populated<(Entity, &PointerState, &mut WindowPointerRegions)>,
+    mut windows: Populated<(
+        Entity,
+        &PointerState,
+        &mut WindowPointerRegions,
+        Option<&CefPointerHitRegions>,
+    )>,
     layouts: Query<(Entity, &HostWindow), With<LayoutCef>>,
     captures: Query<(), (With<LayoutCef>, LayoutPointerCapture)>,
     pages: Query<
@@ -300,18 +403,19 @@ fn project(
         (With<Browser>, With<WebviewWindowed>, Without<LayoutCef>),
     >,
     hierarchy: WindowHierarchy,
-    regions: CefPointerRegions,
     suppress: Query<&SuppressPointerInput>,
 ) {
     let suppressed = suppress.iter().any(|state| state.0);
-    for (window, pointer, mut state) in &mut windows {
+    for (window, pointer, mut state, regions) in &mut windows {
         let layout = layouts
             .iter()
             .find_map(|(layout, host)| (host.0 == window).then_some(layout));
         let position = pointer.position_px;
         state.layout = !suppressed
             && (layout.is_some_and(|layout| captures.contains(layout))
-                || position.is_some_and(|position| regions.contains(window, position)));
+                || position.is_some_and(|position| {
+                    regions.is_some_and(|regions| bool::from(CefPointerHitCheck(regions, position)))
+                }));
         state.windowed = false;
         if let Some(position) = position {
             for (page, frame, visibility) in &pages {

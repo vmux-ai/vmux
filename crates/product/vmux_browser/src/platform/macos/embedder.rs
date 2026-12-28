@@ -4,14 +4,12 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 use bevy_log::prelude::*;
 use bevy_winit::{EventLoopProxy, EventLoopProxyWrapper, WinitUserEvent};
 use vmux_cef::core::prelude::{
     BinIpcEventRaw, EmbeddedPageEnvConfig, Responser, SchemeRequest, SchemeRequestSender,
     SchemeResponse, asset_load_path_from_request_url_with,
 };
-use vmux_cef::prelude::BinIpcEventRawSender;
 use vmux_channel::{ChannelReceiver, ChannelSender};
 use vmux_ecs::time::Clock;
 use vmux_page::{AssetReply, Assets, Embedding, LifecycleSink, Outbox};
@@ -37,72 +35,21 @@ pub(super) struct PageRenderDirtyReceiver(pub(super) ChannelReceiver<Entity>);
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct PageRenderDirty(pub(super) Entity);
 
-#[derive(SystemParam)]
-pub(super) struct PageEmbedderSources<'w, 's> {
-    requester: Option<Res<'w, SchemeRequestSender>>,
-    embedded_config: Option<Res<'w, EmbeddedPageEnvConfig>>,
-    bin_ipc: Option<Res<'w, BinIpcEventRawSender>>,
-    favicon: Option<Res<'w, FaviconProxySender>>,
-    map_tile: Option<Res<'w, MapTileProxySender>>,
-    dirty_renders: Option<Res<'w, PageRenderDirtySender>>,
-    mailboxes: Query<
-        'w,
-        's,
-        (
-            &'static PageMetadataSender,
-            &'static PageLifecycleSender,
-            &'static PageConsoleSender,
-            &'static SimulatorFramePool,
-        ),
-    >,
-}
-
-impl PageEmbedderSources<'_, '_> {
-    pub(super) fn load(
-        &self,
-        proxy: Option<&EventLoopProxyWrapper>,
-    ) -> Result<PageEmbedder, &'static str> {
-        let Some(requester) = self.requester.as_deref().cloned() else {
-            return Err(
-                "no SchemeRequestSender resource, the CEF custom scheme plugin has not built yet",
-            );
-        };
-        let Some(bin_ipc) = self.bin_ipc.as_deref().map(|sender| sender.0.clone()) else {
-            return Err("no BinIpcEventRawSender resource, the cef ipc plugin has not built yet");
-        };
-        let Ok((metadata, lifecycle, console, simulator_frames)) = self.mailboxes.single() else {
-            return Err("no page metadata mailboxes");
-        };
-        let Some(dirty_renders) = self.dirty_renders.as_deref() else {
-            return Err("no page render dirty sender");
-        };
-        Ok(PageEmbedder {
-            bin_ipc,
-            metadata: metadata.clone(),
-            lifecycle: lifecycle.clone(),
-            console: console.clone(),
-            requester,
-            embedded_config: self.embedded_config.as_deref().cloned().unwrap_or_default(),
-            favicon: self.favicon.as_deref().cloned(),
-            map_tile: self.map_tile.as_deref().cloned(),
-            simulator_frames: simulator_frames.clone(),
-            waker: PageWaker::from_parts(proxy, Some(dirty_renders)),
-        })
-    }
-}
+#[derive(Component)]
+pub(super) struct ReadyPageEmbedder(pub(super) Result<PageEmbedder, &'static str>);
 
 #[derive(Clone)]
 pub(super) struct PageEmbedder {
-    bin_ipc: ChannelSender<BinIpcEventRaw>,
-    metadata: PageMetadataSender,
-    lifecycle: PageLifecycleSender,
-    console: PageConsoleSender,
-    requester: SchemeRequestSender,
-    embedded_config: EmbeddedPageEnvConfig,
-    favicon: Option<FaviconProxySender>,
-    map_tile: Option<MapTileProxySender>,
-    simulator_frames: SimulatorFramePool,
-    waker: PageWaker,
+    pub(super) bin_ipc: ChannelSender<BinIpcEventRaw>,
+    pub(super) metadata: PageMetadataSender,
+    pub(super) lifecycle: PageLifecycleSender,
+    pub(super) console: PageConsoleSender,
+    pub(super) requester: SchemeRequestSender,
+    pub(super) embedded_config: EmbeddedPageEnvConfig,
+    pub(super) favicon: Option<FaviconProxySender>,
+    pub(super) map_tile: Option<MapTileProxySender>,
+    pub(super) simulator_frames: SimulatorFramePool,
+    pub(super) waker: PageWaker,
 }
 
 impl PageEmbedder {

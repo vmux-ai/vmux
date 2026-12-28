@@ -49,7 +49,8 @@ fn apply_step(
     has_native_focus: Option<bool>,
     selected: Option<Entity>,
 ) -> (Option<Entity>, Option<Entity>) {
-    WindowedFocusPlan::step(focus, intent, has_browser, has_native_focus, selected)
+    *focus = WindowedFocus::from((*focus, intent, has_browser, has_native_focus, selected));
+    (focus.pending_target.take(), focus.pending_release.take())
 }
 
 #[test]

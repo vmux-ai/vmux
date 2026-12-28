@@ -14,11 +14,14 @@ use vmux_contract::browser::{
     NetworkRequestsReply,
 };
 use vmux_contract::event::HistoryOpenIntent;
-use vmux_contract::layout::pane::OpenBesideRequest;
-use vmux_contract::layout::stack::ActivatePane;
+use vmux_contract::layout::pane::{OpenBesideRequest, Pane};
+use vmux_contract::layout::space::SpaceHierarchy;
+use vmux_contract::layout::stack::{ActivatePane, Stack};
+use vmux_contract::layout::tab::Retiring;
 use vmux_contract::layout::{
     BrowserGoBackRequest, BrowserGoForwardRequest, BrowserNavigateRequest, OpenInNewStackRequest,
 };
+use vmux_ecs::ProcessId;
 use vmux_tool::{AgentWorkingDirectory, ToolQueryPlugin};
 use vmux_transport::ServiceRequest;
 
@@ -29,12 +32,17 @@ pub(crate) use crate::tool::{
     AgentBrowserScroll, AgentBrowserSelect, AgentBrowserSnapshot, AgentBrowserWaitFor,
 };
 
-use super::agent_pane::AgentBrowserResolve;
+use super::agent_pane::{
+    AgentBrowserPaneResolution, AgentBrowserTarget, AgentPaneSyncPlugin, AgentPaneSyncSet,
+};
+use crate::targets::{BrowserTarget, BrowserTargetKind};
 use devtools::DevToolsQueriesPlugin;
+use interact::InteractQueriesPlugin;
 pub(super) use open::BrowserOpenPlugin;
 use queries::QueriesPlugin;
 
 mod devtools;
+mod interact;
 mod open;
 mod queries;
 #[cfg(test)]
@@ -50,8 +58,10 @@ pub(crate) struct AgentBrowserPlugin;
 impl Plugin for AgentBrowserPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
+            AgentPaneSyncPlugin,
             BrowserOpenPlugin,
             QueriesPlugin,
+            InteractQueriesPlugin,
             DevToolsQueriesPlugin,
             AgentRequestRoutePlugin::<AgentBrowserNavigate>::default(),
             AgentRequestRoutePlugin::<AgentBrowserGoBack>::default(),
@@ -106,6 +116,7 @@ impl Plugin for AgentBrowserPlugin {
                 search_history,
                 open_in_new_stack,
             )
+                .after(AgentPaneSyncSet)
                 .after(AgentRequestRouteSet)
                 .before(crate::BrowserSystemSet::Navigate),)
                 .chain(),
@@ -143,15 +154,14 @@ fn open_history(
 
 fn navigate(
     mut requests: PopulatedMessageReader<AgentRequestMessage<AgentBrowserNavigate>>,
-    mut navigate: MessageWriter<BrowserNavigateRequest>,
-    mut open_beside: MessageWriter<OpenBesideRequest>,
-    mut activate: MessageWriter<ActivatePane>,
-    browse: AgentBrowserResolve,
-    mut responses: MessageWriter<AgentCommandResponse>,
+    agents: Query<(&ProcessId, &AgentBrowserTarget)>,
+    nodes: Query<(Has<Pane>, Has<Stack>, Has<Retiring>)>,
+    spaces: SpaceHierarchy,
+    mut commands: Commands,
 ) {
     for request in requests.read() {
         if !crate::page::attach::NavigationUrlPolicy(request.payload.url.trim()).is_allowed() {
-            responses.write(request.reply.response(AgentCommandResult::Error(
+            commands.write_message(request.reply.response(AgentCommandResult::Error(
                 "browser_navigate: url scheme is not allowed".to_string(),
             )));
             continue;
@@ -164,20 +174,39 @@ fn navigate(
             ..
         } = &request.origin
         {
-            if pane.is_some() {
-                if browse.resolve_pane(&pane, &Some(*anchor)).is_none() {
-                    responses.write(request.reply.response(AgentCommandResult::Error(
+            let agent = agents
+                .iter()
+                .find(|(pid, _)| **pid == *anchor)
+                .map(|(_, target)| target);
+            if let Some(raw_pane) = pane.as_deref() {
+                let valid = agent.is_some_and(|agent| {
+                    agent.agent_pane.is_some()
+                        && BrowserTarget::try_from(raw_pane).is_ok_and(|parsed| {
+                            let Ok((is_pane, is_stack, retiring)) = nodes.get(parsed.entity) else {
+                                return false;
+                            };
+                            let kind_ok = (parsed.kind == BrowserTargetKind::Pane && is_pane)
+                                || (parsed.kind == BrowserTargetKind::Stack
+                                    && is_stack
+                                    && !retiring);
+                            kind_ok && agent.agent_space == spaces.get(parsed.entity)
+                        })
+                });
+                if !valid {
+                    commands.write_message(request.reply.response(AgentCommandResult::Error(
                         "browser_navigate: target pane is unavailable".to_string(),
                     )));
                     continue;
                 }
-            } else if let Some((claimed_pane, _, activation)) = browse.claim_browser_pane(*anchor) {
+            } else if let Some((claimed_pane, activation)) =
+                agent.and_then(|agent| agent.claimed_pane.zip(agent.activation.clone()))
+            {
                 profile = activation.profile.agent.clone();
                 pane = Some(claimed_pane.to_bits().to_string());
                 new_stack = true;
-                activate.write(activation);
-            } else if let Some(agent_pane) = browse.agent_pane(*anchor) {
-                open_beside.write(OpenBesideRequest {
+                commands.write_message(activation);
+            } else if let Some(agent_pane) = agent.and_then(|agent| agent.agent_pane) {
+                commands.write_message(OpenBesideRequest {
                     pane: agent_pane,
                     direction: None,
                     url: request.payload.url.clone(),
@@ -186,13 +215,13 @@ fn navigate(
                 });
                 continue;
             } else {
-                responses.write(request.reply.response(AgentCommandResult::Error(
+                commands.write_message(request.reply.response(AgentCommandResult::Error(
                     "browser_navigate: agent has no resolvable pane".to_string(),
                 )));
                 continue;
             }
         }
-        navigate.write(BrowserNavigateRequest {
+        commands.write_message(BrowserNavigateRequest {
             url: request.payload.url.clone(),
             pane,
             request_id: Some(request.reply.request_id.0),
@@ -204,49 +233,119 @@ fn navigate(
 
 fn go_back(
     mut requests: PopulatedMessageReader<AgentRequestMessage<AgentBrowserGoBack>>,
-    mut go_back: MessageWriter<BrowserGoBackRequest>,
-    mut activate: MessageWriter<ActivatePane>,
-    browse: AgentBrowserResolve,
-    mut responses: MessageWriter<AgentCommandResponse>,
+    agents: Query<(&ProcessId, &AgentBrowserTarget)>,
+    nodes: Query<(Has<Pane>, Has<Stack>, Has<Retiring>)>,
+    spaces: SpaceHierarchy,
+    mut commands: Commands,
 ) {
     for request in requests.read() {
-        let Some(resolved) = browse.command_pane(&request.payload.pane, &request.origin) else {
-            responses.write(request.reply.response(AgentCommandResult::Error(
+        let anchor = match &request.origin {
+            CommandOrigin::Agent { anchor, .. } => *anchor,
+            _ => None,
+        };
+        let resolved =
+            match (&request.payload.pane, anchor) {
+                (Some(pane), Some(anchor)) => agents
+                    .iter()
+                    .find(|(pid, _)| **pid == anchor)
+                    .and_then(|(_, agent)| {
+                        agent.agent_pane?;
+                        let parsed = BrowserTarget::try_from(pane.as_str()).ok()?;
+                        let (is_pane, is_stack, retiring) = nodes.get(parsed.entity).ok()?;
+                        let valid = (parsed.kind == BrowserTargetKind::Pane && is_pane)
+                            || (parsed.kind == BrowserTargetKind::Stack && is_stack && !retiring);
+                        (valid && agent.agent_space == spaces.get(parsed.entity)).then(|| {
+                            AgentBrowserPaneResolution {
+                                pane: Some(pane.clone()),
+                                activation: None,
+                            }
+                        })
+                    }),
+                (Some(pane), None) => Some(AgentBrowserPaneResolution {
+                    pane: Some(pane.clone()),
+                    activation: None,
+                }),
+                (None, Some(anchor)) => agents
+                    .iter()
+                    .find(|(pid, _)| **pid == anchor)
+                    .and_then(|(_, agent)| agent.claimed_resolution.clone()),
+                (None, None) => Some(AgentBrowserPaneResolution {
+                    pane: None,
+                    activation: None,
+                }),
+            };
+        let Some(resolved) = resolved else {
+            commands.write_message(request.reply.response(AgentCommandResult::Error(
                 "browser_go_back: target pane is unavailable".to_string(),
             )));
             continue;
         };
         if let Some(activation) = resolved.activation {
-            activate.write(activation);
+            commands.write_message(activation);
         }
-        go_back.write(BrowserGoBackRequest {
+        commands.write_message(BrowserGoBackRequest {
             pane: resolved.pane,
         });
-        responses.write(request.reply.ok());
+        commands.write_message(request.reply.ok());
     }
 }
 
 fn go_forward(
     mut requests: PopulatedMessageReader<AgentRequestMessage<AgentBrowserGoForward>>,
-    mut go_forward: MessageWriter<BrowserGoForwardRequest>,
-    mut activate: MessageWriter<ActivatePane>,
-    browse: AgentBrowserResolve,
-    mut responses: MessageWriter<AgentCommandResponse>,
+    agents: Query<(&ProcessId, &AgentBrowserTarget)>,
+    nodes: Query<(Has<Pane>, Has<Stack>, Has<Retiring>)>,
+    spaces: SpaceHierarchy,
+    mut commands: Commands,
 ) {
     for request in requests.read() {
-        let Some(resolved) = browse.command_pane(&request.payload.pane, &request.origin) else {
-            responses.write(request.reply.response(AgentCommandResult::Error(
+        let anchor = match &request.origin {
+            CommandOrigin::Agent { anchor, .. } => *anchor,
+            _ => None,
+        };
+        let resolved =
+            match (&request.payload.pane, anchor) {
+                (Some(pane), Some(anchor)) => agents
+                    .iter()
+                    .find(|(pid, _)| **pid == anchor)
+                    .and_then(|(_, agent)| {
+                        agent.agent_pane?;
+                        let parsed = BrowserTarget::try_from(pane.as_str()).ok()?;
+                        let (is_pane, is_stack, retiring) = nodes.get(parsed.entity).ok()?;
+                        let valid = (parsed.kind == BrowserTargetKind::Pane && is_pane)
+                            || (parsed.kind == BrowserTargetKind::Stack && is_stack && !retiring);
+                        (valid && agent.agent_space == spaces.get(parsed.entity)).then(|| {
+                            AgentBrowserPaneResolution {
+                                pane: Some(pane.clone()),
+                                activation: None,
+                            }
+                        })
+                    }),
+                (Some(pane), None) => Some(AgentBrowserPaneResolution {
+                    pane: Some(pane.clone()),
+                    activation: None,
+                }),
+                (None, Some(anchor)) => agents
+                    .iter()
+                    .find(|(pid, _)| **pid == anchor)
+                    .and_then(|(_, agent)| agent.claimed_resolution.clone()),
+                (None, None) => Some(AgentBrowserPaneResolution {
+                    pane: None,
+                    activation: None,
+                }),
+            };
+        let Some(resolved) = resolved else {
+            commands.write_message(request.reply.response(AgentCommandResult::Error(
                 "browser_go_forward: target pane is unavailable".to_string(),
             )));
             continue;
         };
         if let Some(activation) = resolved.activation {
-            activate.write(activation);
+            commands.write_message(activation);
         }
-        go_forward.write(BrowserGoForwardRequest {
+        commands.write_message(BrowserGoForwardRequest {
             pane: resolved.pane,
         });
-        responses.write(request.reply.ok());
+        commands.write_message(request.reply.ok());
     }
 }
 

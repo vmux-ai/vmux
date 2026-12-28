@@ -4,7 +4,6 @@ use bevy_ecs::prelude::{
     MessageWriter, Name, NonSend, On, Populated, PopulatedMessageReader, Query, Remove, SystemSet,
     With, Without,
 };
-use bevy_ecs::system::SystemParam;
 use bevy_math::prelude::Vec2;
 use bevy_window::prelude::Window;
 use vmux_cef::prelude::{
@@ -66,39 +65,23 @@ struct Placement {
     generation: u64,
 }
 
-#[derive(SystemParam)]
-struct Windows<'w, 's> {
-    hosts: Query<'w, 's, &'static HostWindow>,
-    generations: Query<'w, 's, &'static BinIpcSurfaceGeneration>,
-    windows: Query<'w, 's, &'static Window>,
-    focused: FocusedWindow<'w, 's>,
-}
+impl TryFrom<(Entity, &Window, u64)> for Placement {
+    type Error = ();
 
-impl Windows<'_, '_> {
-    fn target(&self, owner: Entity) -> Option<Placement> {
-        let window = self
-            .hosts
-            .get(owner)
-            .ok()
-            .map(|host| host.0)
-            .or(self.focused.entity())?;
-        let native = self.windows.get(window).ok()?;
+    fn try_from((window, native, generation): (Entity, &Window, u64)) -> Result<Self, Self::Error> {
         let size = Vec2::new(
             native.resolution.physical_width() as f32,
             native.resolution.physical_height() as f32,
         );
         let scale = native.resolution.scale_factor();
         if size.x <= 0.0 || size.y <= 0.0 || !scale.is_finite() || scale <= 0.0 {
-            return None;
+            return Err(());
         }
-        Some(Placement {
+        Ok(Self {
             window,
             size,
             scale,
-            generation: self
-                .generations
-                .get(owner)
-                .map_or(0, |generation| generation.0),
+            generation,
         })
     }
 }
@@ -140,16 +123,33 @@ fn initialize(
 }
 
 fn select(
-    mut owners: Populated<(Entity, &mut History), (With<LayoutCef>, With<WebviewWindowed>)>,
-    windows: Windows,
+    mut owners: Populated<
+        (
+            Entity,
+            &mut History,
+            Option<&HostWindow>,
+            Option<&BinIpcSurfaceGeneration>,
+        ),
+        (With<LayoutCef>, With<WebviewWindowed>),
+    >,
+    windows: Query<&Window>,
+    focused: FocusedWindow,
     mut requested: MessageWriter<PlacementRequested>,
     mut commands: Commands,
 ) {
-    for (owner, mut history) in &mut owners {
+    let focused_window = focused.entity();
+    for (owner, mut history, host, generation) in &mut owners {
         if let Some(attempt) = history.pending.take() {
             commands.entity(attempt).try_despawn();
         }
-        let Some(target) = windows.target(owner) else {
+        let target = host
+            .map(|host| host.0)
+            .or(focused_window)
+            .and_then(|window| {
+                let native = windows.get(window).ok()?;
+                Placement::try_from((window, native, generation.map_or(0, |g| g.0))).ok()
+            });
+        let Some(target) = target else {
             if history.raised.is_some() {
                 history.raised = None;
             }
@@ -189,17 +189,26 @@ fn match_window(
 fn place(
     mut matched: PopulatedMessageReader<WindowMatched>,
     attempts: Query<(&Placement, &ChildOf)>,
-    mut owners: Query<&mut History, (With<LayoutCef>, With<WebviewWindowed>)>,
-    windows: Windows,
+    mut owners: Query<
+        (
+            &mut History,
+            Option<&HostWindow>,
+            Option<&BinIpcSurfaceGeneration>,
+        ),
+        (With<LayoutCef>, With<WebviewWindowed>),
+    >,
+    windows: Query<&Window>,
+    focused: FocusedWindow,
     mut requested: MessageWriter<FrameRequested>,
     mut commands: Commands,
 ) {
+    let focused_window = focused.entity();
     for event in matched.read() {
         let Ok((target, parent)) = attempts.get(event.attempt) else {
             continue;
         };
         let owner = parent.parent();
-        let Ok(mut history) = owners.get_mut(owner) else {
+        let Ok((mut history, host, generation)) = owners.get_mut(owner) else {
             commands.entity(event.attempt).try_despawn();
             continue;
         };
@@ -207,11 +216,14 @@ fn place(
             commands.entity(event.attempt).try_despawn();
             continue;
         }
-        if !event.matched
-            || windows
-                .target(owner)
-                .is_none_or(|current| current != *target)
-        {
+        let current = host
+            .map(|host| host.0)
+            .or(focused_window)
+            .and_then(|window| {
+                let native = windows.get(window).ok()?;
+                Placement::try_from((window, native, generation.map_or(0, |g| g.0))).ok()
+            });
+        if !event.matched || current.is_none_or(|current| current != *target) {
             history.pending = None;
             history.raised = None;
             commands.entity(event.attempt).try_despawn();
@@ -223,17 +235,24 @@ fn place(
 
 fn apply(
     If(browsers): If<NonSend<Browsers>>,
-    windows: Windows,
+    owners: Query<(Option<&HostWindow>, Option<&BinIpcSurfaceGeneration>)>,
+    windows: Query<&Window>,
+    focused: FocusedWindow,
     mut requested: PopulatedMessageReader<FrameRequested>,
     attempts: Query<(&Placement, &ChildOf, Has<vmux_ecs::Active>)>,
     mut completed: MessageWriter<PlacementCompleted>,
 ) {
+    let focused_window = focused.entity();
     for request in requested.read() {
         let Ok((target, parent, active)) = attempts.get(request.0) else {
             continue;
         };
         let owner = parent.parent();
-        let current = windows.target(owner);
+        let current = owners.get(owner).ok().and_then(|(host, generation)| {
+            let window = host.map(|host| host.0).or(focused_window)?;
+            let native = windows.get(window).ok()?;
+            Placement::try_from((window, native, generation.map_or(0, |g| g.0))).ok()
+        });
         let valid = active && current.is_some_and(|current| current == *target);
         let bound = valid && WindowedViewWindowMatch::from((&*browsers, owner, target.window)).0;
         if bound {
@@ -260,17 +279,26 @@ fn apply(
 fn confirm(
     mut completed: PopulatedMessageReader<PlacementCompleted>,
     attempts: Query<(&Placement, &ChildOf)>,
-    mut owners: Query<&mut History, (With<LayoutCef>, With<WebviewWindowed>)>,
-    windows: Windows,
+    mut owners: Query<
+        (
+            &mut History,
+            Option<&HostWindow>,
+            Option<&BinIpcSurfaceGeneration>,
+        ),
+        (With<LayoutCef>, With<WebviewWindowed>),
+    >,
+    windows: Query<&Window>,
+    focused: FocusedWindow,
     mut requested: MessageWriter<RaiseRequested>,
     mut commands: Commands,
 ) {
+    let focused_window = focused.entity();
     for event in completed.read() {
         let Ok((target, parent)) = attempts.get(event.attempt) else {
             continue;
         };
         let owner = parent.parent();
-        let Ok(mut history) = owners.get_mut(owner) else {
+        let Ok((mut history, host, generation)) = owners.get_mut(owner) else {
             commands.entity(event.attempt).try_despawn();
             continue;
         };
@@ -278,7 +306,13 @@ fn confirm(
             commands.entity(event.attempt).try_despawn();
             continue;
         }
-        let current = windows.target(owner);
+        let current = host
+            .map(|host| host.0)
+            .or(focused_window)
+            .and_then(|window| {
+                let native = windows.get(window).ok()?;
+                Placement::try_from((window, native, generation.map_or(0, |g| g.0))).ok()
+            });
         if current.is_none_or(|current| current != *target) {
             history.pending = None;
             commands.entity(event.attempt).try_despawn();
@@ -298,23 +332,31 @@ fn confirm(
 
 fn raise(
     If(browsers): If<NonSend<Browsers>>,
-    windows: Windows,
+    owners: Query<(Option<&HostWindow>, Option<&BinIpcSurfaceGeneration>)>,
+    windows: Query<&Window>,
+    focused: FocusedWindow,
     mut requested: PopulatedMessageReader<RaiseRequested>,
     attempts: Query<(&Placement, &ChildOf, Has<vmux_ecs::Active>)>,
     mut completed: MessageWriter<RaiseCompleted>,
 ) {
+    let focused_window = focused.entity();
     for request in requested.read() {
         let Ok((target, parent, active)) = attempts.get(request.0) else {
             continue;
         };
-        let current = windows.target(parent.parent());
+        let owner = parent.parent();
+        let current = owners.get(owner).ok().and_then(|(host, generation)| {
+            let window = host.map(|host| host.0).or(focused_window)?;
+            let native = windows.get(window).ok()?;
+            Placement::try_from((window, native, generation.map_or(0, |g| g.0))).ok()
+        });
         let valid = active && current.is_some_and(|current| current == *target);
         completed.write(RaiseCompleted {
             attempt: request.0,
             raised: valid
-                && WindowedViewWindowMatch::from((&*browsers, parent.parent(), target.window)).0
-                && try_raise_windowed_to_front(&browsers, &parent.parent())
-                && WindowedViewWindowMatch::from((&*browsers, parent.parent(), target.window)).0,
+                && WindowedViewWindowMatch::from((&*browsers, owner, target.window)).0
+                && try_raise_windowed_to_front(&browsers, &owner)
+                && WindowedViewWindowMatch::from((&*browsers, owner, target.window)).0,
         });
     }
 }
@@ -322,28 +364,40 @@ fn raise(
 fn finish(
     mut completed: PopulatedMessageReader<RaiseCompleted>,
     attempts: Query<(&Placement, &ChildOf)>,
-    mut owners: Query<&mut History, (With<LayoutCef>, With<WebviewWindowed>)>,
-    windows: Windows,
+    mut owners: Query<
+        (
+            &mut History,
+            Option<&HostWindow>,
+            Option<&BinIpcSurfaceGeneration>,
+        ),
+        (With<LayoutCef>, With<WebviewWindowed>),
+    >,
+    windows: Query<&Window>,
+    focused: FocusedWindow,
     mut commands: Commands,
 ) {
+    let focused_window = focused.entity();
     for event in completed.read() {
         let Ok((target, parent)) = attempts.get(event.attempt) else {
             continue;
         };
         commands.entity(event.attempt).try_despawn();
         let owner = parent.parent();
-        let Ok(mut history) = owners.get_mut(owner) else {
+        let Ok((mut history, host, generation)) = owners.get_mut(owner) else {
             continue;
         };
         if history.pending != Some(event.attempt) {
             continue;
         }
         history.pending = None;
-        if event.raised
-            && windows
-                .target(owner)
-                .is_some_and(|current| current == *target)
-        {
+        let current = host
+            .map(|host| host.0)
+            .or(focused_window)
+            .and_then(|window| {
+                let native = windows.get(window).ok()?;
+                Placement::try_from((window, native, generation.map_or(0, |g| g.0))).ok()
+            });
+        if event.raised && current.is_some_and(|current| current == *target) {
             history.raised = Some(*target);
         }
     }

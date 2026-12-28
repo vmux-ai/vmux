@@ -13,7 +13,9 @@ use super::MacosBrowserPlugin;
 use super::embedder::{PageOutbox, PageRenderDirty, PageRenderDirtySender, PageWaker};
 use super::native_focus::{HostedSurface, HostedSurfaceGeneration};
 use super::page_lifecycle::PageLifecyclePlugin;
-use super::presentation::{Placement, PresentationCompleted, SurfacePresentationPlugin};
+use super::presentation::{
+    PaintsInFront, PointerOrder, PresentationCompleted, SurfacePresentationPlugin,
+};
 use super::renderer::PageRendererPlugin;
 use super::simulator_frame::{SimulatorFrame, SimulatorFrameRequest};
 use super::surface_state::{
@@ -384,70 +386,76 @@ fn an_earlier_target_cannot_complete_a_later_presentation() {
 #[test]
 fn the_layout_is_asked_for_the_pointer_only_while_a_surface_of_its_own_is_up() {
     assert_eq!(
-        Placement::pointer_order(
+        PointerOrder::from((
             PagePlacement::Layout,
             false,
             false,
-            PresentationLayer::Current
-        ),
+            PresentationLayer::Current,
+        ))
+        .0,
         Some(SiblingOrder::Back)
     );
     assert_eq!(
-        Placement::pointer_order(
+        PointerOrder::from((
             PagePlacement::Layout,
             true,
             false,
-            PresentationLayer::Current
-        ),
+            PresentationLayer::Current,
+        ))
+        .0,
         Some(SiblingOrder::Front)
     );
     assert_eq!(
-        Placement::pointer_order(
+        PointerOrder::from((
             PagePlacement::Modal,
             false,
             false,
-            PresentationLayer::Current
-        ),
+            PresentationLayer::Current,
+        ))
+        .0,
         Some(SiblingOrder::Front)
     );
     assert_eq!(
-        Placement::pointer_order(
+        PointerOrder::from((
             PagePlacement::Pane,
             false,
             false,
-            PresentationLayer::Current
-        ),
+            PresentationLayer::Current,
+        ))
+        .0,
         Some(SiblingOrder::Front)
     );
     assert_eq!(
-        Placement::pointer_order(PagePlacement::Pane, false, true, PresentationLayer::Current),
+        PointerOrder::from((PagePlacement::Pane, false, true, PresentationLayer::Current,)).0,
         Some(SiblingOrder::Front)
     );
     assert_eq!(
-        Placement::pointer_order(PagePlacement::Pane, true, false, PresentationLayer::Current),
+        PointerOrder::from((PagePlacement::Pane, true, false, PresentationLayer::Current,)).0,
         Some(SiblingOrder::Back)
     );
-    assert!(Placement::paints_in_front(PagePlacement::Layout));
+    assert!(PaintsInFront::from(PagePlacement::Layout).0);
 }
 
 #[test]
 fn tab_transition_keeps_the_retained_surface_in_front() {
     assert_eq!(
-        Placement::pointer_order(
+        PointerOrder::from((
             PagePlacement::Pane,
             false,
             true,
-            PresentationLayer::Retained
-        ),
+            PresentationLayer::Retained,
+        ))
+        .0,
         Some(SiblingOrder::Front)
     );
     assert_eq!(
-        Placement::pointer_order(
+        PointerOrder::from((
             PagePlacement::Pane,
             false,
             true,
-            PresentationLayer::Incoming
-        ),
+            PresentationLayer::Incoming,
+        ))
+        .0,
         Some(SiblingOrder::Back)
     );
 }

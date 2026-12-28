@@ -44,10 +44,6 @@ crates/product/feature/vmux_terminal/src/host/process_monitor/interaction.rs|pro
 crates/product/feature/vmux_terminal/src/host/process_monitor/interaction.rs|process_navigate
 crates/product/vmux_browser/src/command/bar.rs|dispatch_invocation
 crates/product/vmux_browser/src/command/bar.rs|dispatch_open_target
-crates/product/vmux_browser/src/command/dispatch.rs|handle_navigation_requests
-crates/product/vmux_browser/src/command/dispatch.rs|handle_open_requests
-crates/product/vmux_browser/src/command/dispatch.rs|handle_zoom_requests
-crates/product/vmux_browser/src/page/resolve.rs|handle_open_requests
 crates/product/vmux_browser/src/page_backend_cef.rs|dispatch_evals
 crates/product/vmux_browser/src/page_backend_cef.rs|dispatch_scripts
 crates/product/vmux_browser/src/page_backend_cef.rs|dispatch_snapshots
