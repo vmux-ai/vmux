@@ -3,7 +3,141 @@ use crate::cn::cn;
 use crate::components::button::{Button, ButtonSize, ButtonVariant};
 use crate::i18n::translate;
 use crate::icon::{LineIcon, LineIconView};
+#[cfg(feature = "tui")]
+use crate::primitives::{Column, Text};
+#[cfg(feature = "tui")]
+use crate::surface::{
+    Renderer, SemanticTone, SurfaceBorder, SurfaceInsets, SurfaceRole, SurfaceSize, use_renderer,
+};
+use dioxus::prelude::ErrorBoundary as DioxusErrorBoundary;
 use dioxus::prelude::*;
+
+#[component]
+pub fn ErrorBoundary(
+    #[props(default)] title: Option<String>,
+    #[props(default)] fallback: Option<Element>,
+    children: Element,
+) -> Element {
+    rsx! {
+        DioxusErrorBoundary {
+            handle_error: move |errors: ErrorContext| {
+                if let Some(custom) = fallback.clone() {
+                    return custom;
+                }
+                let heading = title
+                    .clone()
+                    .filter(|value| !value.trim().is_empty())
+                    .unwrap_or_else(|| translate("ui-error-boundary-title"));
+                let description = translate("ui-error-boundary-description");
+                let retry_label = translate("ui-error-boundary-retry");
+                let summary = errors
+                    .error()
+                    .map(|error| error.to_string())
+                    .unwrap_or_default();
+                let reset_errors = errors.clone();
+                rsx! {
+                    ErrorBoundaryFallback {
+                        title: heading,
+                        description,
+                        summary,
+                        retry_label,
+                        on_retry: move |()| reset_errors.clear_errors(),
+                    }
+                }
+            },
+            {children}
+        }
+    }
+}
+
+#[component]
+fn ErrorBoundaryFallback(
+    title: String,
+    description: String,
+    summary: String,
+    retry_label: String,
+    on_retry: EventHandler<()>,
+) -> Element {
+    #[cfg(feature = "tui")]
+    if use_renderer() == Renderer::Tui {
+        return rsx! {
+            Column {
+                width: SurfaceSize::Fill,
+                padding: SurfaceInsets::from((1, 1)),
+                gap: 1,
+                border: SurfaceBorder::Rounded,
+                role: SurfaceRole::Surface,
+                tone: SemanticTone::Destructive,
+                Text {
+                    text: title,
+                    tone: SemanticTone::Destructive,
+                    bold: true,
+                }
+                Text {
+                    text: description,
+                    tone: SemanticTone::Muted,
+                }
+                if !summary.is_empty() {
+                    Text {
+                        text: summary,
+                        tone: SemanticTone::Muted,
+                        dim: true,
+                    }
+                }
+                Button {
+                    variant: ButtonVariant::Secondary,
+                    on_press: move |()| on_retry.call(()),
+                    "{retry_label}"
+                }
+            }
+        };
+    }
+
+    rsx! {
+        div {
+            role: "alert",
+            aria_live: "assertive",
+            "data-vmux-error-boundary": "",
+            class: "flex min-h-40 w-full flex-col items-center justify-center p-4",
+            div { class: "flex w-full max-w-md flex-col gap-3 rounded-xl border border-destructive-border bg-card/90 p-5 text-foreground shadow-sm backdrop-blur-md",
+                div { class: "flex items-start gap-2.5",
+                    span {
+                        aria_hidden: "true",
+                        class: "mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-full bg-destructive-subtle text-destructive",
+                        LineIconView {
+                            icon: LineIcon::AlertCircle,
+                            class: "size-3.5".to_string(),
+                        }
+                    }
+                    div { class: "min-w-0 flex-1 space-y-1",
+                        h3 { class: "m-0 text-ui-sm font-medium text-foreground", "{title}" }
+                        p { class: "m-0 text-ui-xs leading-relaxed text-muted-foreground", "{description}" }
+                        if !summary.is_empty() {
+                            pre {
+                                "data-vmux-error-summary": "",
+                                class: "m-0 max-h-36 overflow-auto whitespace-pre-wrap break-words rounded-md border border-border-subtle bg-surface-subtle p-2 font-mono text-ui-xxs text-muted-foreground",
+                                "{summary}"
+                            }
+                        }
+                    }
+                }
+                div { class: "flex items-center justify-end gap-2",
+                    Button {
+                        variant: ButtonVariant::Secondary,
+                        size: ButtonSize::Xs,
+                        "data-vmux-error-retry": "",
+                        onclick: move |_| on_retry.call(()),
+                        LineIconView {
+                            icon: LineIcon::RefreshCw,
+                            class: "size-3".to_string(),
+                        }
+                        "{retry_label}"
+                    }
+                }
+            }
+        }
+    }
+}
 
 #[component]
 pub fn ErrorBoundaryCard(
@@ -111,7 +245,7 @@ pub fn PaneErrorBoundary(
     children: Element,
 ) -> Element {
     rsx! {
-        ErrorBoundary {
+        DioxusErrorBoundary {
             handle_error: move |errors: ErrorContext| {
                 let summary = errors
                     .error()

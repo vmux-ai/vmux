@@ -1934,3 +1934,6 @@ command-sessions-category-archived = Sessions > Archived Sessions
 command-sessions-archive-selected = Sessions > Archive Selected Sessions
 command-sessions-clear-selection = Sessions > Clear Selection
 command-sessions-filter = Sessions > Filter Sessions
+ui-error-boundary-title = Something went wrong
+ui-error-boundary-description = An unexpected error prevented this view from rendering.
+ui-error-boundary-retry = Try again

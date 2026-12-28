@@ -1946,3 +1946,6 @@ command-sessions-category-archived = الجلسات > الجلسات المؤر�
 command-sessions-archive-selected = الجلسات > أرشفة الجلسات المحددة
 command-sessions-clear-selection = الجلسات > مسح التحديد
 command-sessions-filter = الجلسات > تصفية الجلسات
+ui-error-boundary-title = حدث خطأ ما
+ui-error-boundary-description = تعذّر عرض هذه الواجهة بسبب خطأ غير متوقع.
+ui-error-boundary-retry = إعادة المحاولة

@@ -1946,3 +1946,6 @@ command-sessions-category-archived = Sessioni > Sessioni archiviate
 command-sessions-archive-selected = Sessioni > Archivia sessioni selezionate
 command-sessions-clear-selection = Sessioni > Cancella selezione
 command-sessions-filter = Sessioni > Filtra sessioni
+ui-error-boundary-title = Si è verificato un errore
+ui-error-boundary-description = Un errore imprevisto ha impedito il rendering di questa vista.
+ui-error-boundary-retry = Riprova

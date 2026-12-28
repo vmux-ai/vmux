@@ -1943,3 +1943,6 @@ command-sessions-category-archived = 工作階段 > 已封存工作階段
 command-sessions-archive-selected = 工作階段 > 封存所選工作階段
 command-sessions-clear-selection = 工作階段 > 清除選取
 command-sessions-filter = 工作階段 > 篩選工作階段
+ui-error-boundary-title = 發生了一些問題
+ui-error-boundary-description = 發生未預期的錯誤，無法轉譯此檢視。
+ui-error-boundary-retry = 再試一次

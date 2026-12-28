@@ -1946,3 +1946,6 @@ command-sessions-category-archived = Sessies > Gearchiveerde sessies
 command-sessions-archive-selected = Sessies > Geselecteerde sessies archiveren
 command-sessions-clear-selection = Sessies > Selectie wissen
 command-sessions-filter = Sessies > Sessies filteren
+ui-error-boundary-title = Er is iets misgegaan
+ui-error-boundary-description = Een onverwachte fout voorkwam dat deze weergave kon worden gerenderd.
+ui-error-boundary-retry = Opnieuw proberen
