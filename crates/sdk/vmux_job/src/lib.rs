@@ -32,15 +32,9 @@ mod handle;
 mod lease;
 mod platform;
 pub mod process {
-    #[cfg(target_os = "windows")]
-    pub use crate::platform::JobObjectGuard;
-    #[cfg(any(unix, target_os = "windows"))]
     pub use crate::platform::{
-        BoundedOutput, BoundedProcess, Descriptors, OwnedProcessGroup, OwnedProcessGroupIo,
-        ProcessGroup,
-    };
-    pub use crate::platform::{
-        BoundedProcessOptions, GIT_ISOLATED_ENV_VARS, GitEnv, ProcessError, Reaper,
+        BoundedOutput, BoundedProcess, BoundedProcessOptions, Descriptors, GIT_ISOLATED_ENV_VARS,
+        GitEnv, OwnedProcessGroup, OwnedProcessGroupIo, ProcessError, ProcessGroup, Reaper,
     };
 }
 mod retry;

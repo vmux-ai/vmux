@@ -7,8 +7,8 @@ pub use unix::{
 };
 #[cfg(target_os = "windows")]
 pub use windows::{
-    BoundedOutput, BoundedProcess, Descriptors, JobObjectGuard, OwnedProcessGroup,
-    OwnedProcessGroupIo, ProcessGroup,
+    BoundedOutput, BoundedProcess, Descriptors, OwnedProcessGroup, OwnedProcessGroupIo,
+    ProcessGroup,
 };
 
 #[cfg(not(any(unix, target_os = "windows")))]

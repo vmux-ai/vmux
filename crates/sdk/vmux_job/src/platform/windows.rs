@@ -5,7 +5,8 @@ use std::process::{Child, Command, ExitStatus, Output};
 use std::time::{Duration, Instant};
 
 use bounded::{BoundedFileReader, BoundedRunner};
-pub use process_group::{JobObjectGuard, ProcessGroup};
+use process_group::JobObjectGuard;
+pub use process_group::ProcessGroup;
 
 use crate::handle::{BoundedProcessOptions, ProcessError};
 use crate::platform::win32_spec::{

@@ -129,8 +129,8 @@ impl Plugin for McpPlugin {
             vmux_tool::ToolRuntimePlugin,
             vmux_tool::NpmToolPlugin,
             vmux_tool::HomebrewToolPlugin,
-            mcp::McpToolPlugin,
-            dotfiles::DotfileToolPlugin,
+            McpToolPlugin,
+            DotfileToolPlugin,
         ));
         #[cfg(feature = "host")]
         app.add_plugins((
