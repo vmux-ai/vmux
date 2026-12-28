@@ -9002,7 +9002,6 @@ dependencies = [
  "bevy_time",
  "bevy_window",
  "bevy_winit",
- "moonshine-save",
  "raw-window-handle 0.6.2",
  "rkyv",
  "serde",
@@ -9908,7 +9907,6 @@ dependencies = [
  "bevy_reflect",
  "bevy_tasks",
  "libc",
- "moonshine-save",
  "rkyv",
  "serde",
  "serde_json",
@@ -9923,6 +9921,7 @@ dependencies = [
  "vmux_page",
  "vmux_path",
  "vmux_profile",
+ "vmux_store",
  "vmux_test",
  "vmux_tool",
 ]
@@ -10623,7 +10622,6 @@ dependencies = [
  "dioxus",
  "dioxus-html",
  "dioxus-ssr",
- "moonshine-save",
  "rkyv",
  "serde",
  "tracing",
@@ -10636,6 +10634,7 @@ dependencies = [
  "vmux_page",
  "vmux_profile",
  "vmux_runner",
+ "vmux_store",
  "vmux_test",
  "vmux_ui",
  "vmux_window",
@@ -10647,6 +10646,7 @@ name = "vmux_store"
 version = "0.0.35"
 dependencies = [
  "bevy_app",
+ "bevy_asset",
  "bevy_ecs",
  "bevy_reflect",
  "bevy_world_serialization",

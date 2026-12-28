@@ -11,6 +11,7 @@ keywords = ["bevy", "ecs", "persistence", "serialization"]
 categories = ["database", "game-engines"]
 [dependencies]
 bevy_app = { workspace = true, features = ["reflect_auto_register"] }
+bevy_asset = { workspace = true }
 bevy_ecs = { workspace = true }
 bevy_reflect = { workspace = true }
 bevy_world_serialization = { workspace = true }

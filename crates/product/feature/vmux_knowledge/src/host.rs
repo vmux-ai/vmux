@@ -2,6 +2,7 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_reflect::Reflect;
 use vmux_contract::store::WorkspaceStoredPlugin;
+use vmux_store::snapshot::SaveEntity;
 
 pub(crate) use agent::{
     AgentListKnowledge, AgentOutlineKnowledge, AgentPatchKnowledge, AgentReadKnowledge,
@@ -32,5 +33,5 @@ impl Plugin for KnowledgePlugin {
 #[derive(Component, Reflect, Default, Clone, Debug, PartialEq, Eq)]
 #[reflect(Component)]
 #[type_path = "vmux_desktop::knowledge"]
-#[require(moonshine_save::prelude::Save)]
+#[require(SaveEntity)]
 pub struct ExpandedKnowledgeDirs(pub Vec<String>);

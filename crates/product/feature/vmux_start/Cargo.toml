@@ -59,7 +59,7 @@ workspace = true
 
 [dev-dependencies]
 vmux_test = { version = "=0.0.35", path = "../../../sdk/vmux_test" }
-moonshine-save = { workspace = true }
+vmux_store = { version = "=0.0.35", path = "../../../sdk/vmux_store" }
 
 dioxus-html = { workspace = true }
 dioxus-ssr = { workspace = true }
