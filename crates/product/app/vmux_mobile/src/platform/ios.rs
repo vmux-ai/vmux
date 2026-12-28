@@ -1,19 +1,45 @@
-use std::ffi::c_void;
-
+use bevy_app::{App, Plugin, PreUpdate};
+use bevy_ecs::message::{MessageReader, MessageWriter};
+use bevy_ecs::schedule::IntoScheduleConfigs;
+use bevy_ecs::system::NonSendMut;
 use objc2::rc::{Retained, Weak};
 use objc2_av_foundation::{AVAuthorizationStatus, AVCaptureDevice, AVMediaTypeVideo};
 use objc2_ui_kit::UIViewController;
+use vmux_ecs::channel::ChannelSet;
+use vmux_remote::client::{
+    AdmitSet, CancelScan, InvalidateSet, ScanCanceled, ScanCompleted, ScanTicket,
+};
 
-use crate::qr::{QrClosedCallback, QrPermissionCallback, QrPermissionResolved, QrScannerCopy};
-
-use capture::{CaptureFlow, PermissionFlow};
-use controller::ScannerController;
+use crate::qr::{QrRootInstalled, QrScannerCopy, QrScannerSupport, QrSessionClosed};
+use controller::{CaptureStopped, ScannerController};
 
 mod capture;
 mod controller;
 
+pub(crate) struct PlatformQrPlugin;
+
+impl Plugin for PlatformQrPlugin {
+    fn build(&self, app: &mut App) {
+        app.init_non_send::<QrScannerHost>()
+            .add_observer(capture::present_scanner)
+            .add_observer(capture::present_denied_scanner)
+            .add_systems(
+                PreUpdate,
+                (install_root, capture::resolve_permission, complete_session)
+                    .chain()
+                    .after(ChannelSet::Drain)
+                    .before(AdmitSet),
+            )
+            .add_systems(
+                PreUpdate,
+                capture::open_scan.after(AdmitSet).before(InvalidateSet),
+            )
+            .add_systems(PreUpdate, cancel_scan.after(InvalidateSet));
+    }
+}
+
 #[derive(Default)]
-pub(crate) struct QrScannerHost {
+pub(super) struct QrScannerHost {
     pub(super) root_controller: Option<Weak<UIViewController>>,
     pub(super) root_generation: u64,
     pub(super) active: Option<u64>,
@@ -21,93 +47,88 @@ pub(crate) struct QrScannerHost {
     pub(super) requesting: Option<u64>,
 }
 
-impl QrScannerHost {
-    pub(crate) fn detect_unavailable(
-        permitted: bool,
-        camera_unavailable: &str,
-        _unsupported: &str,
-    ) -> Option<String> {
+impl From<(bool, &QrScannerCopy)> for QrScannerSupport {
+    fn from((permitted, copy): (bool, &QrScannerCopy)) -> Self {
         if !permitted {
-            return Some(camera_unavailable.to_string());
+            return Self(Some(copy.camera_unavailable.clone()));
         }
         let Some(media_type) = (unsafe { AVMediaTypeVideo }) else {
-            return Some(camera_unavailable.to_string());
+            return Self(Some(copy.camera_unavailable.clone()));
         };
         let status = unsafe { AVCaptureDevice::authorizationStatusForMediaType(media_type) };
         if matches!(
             status,
             AVAuthorizationStatus::Denied | AVAuthorizationStatus::Restricted
         ) {
-            return None;
+            return Self(None);
         }
         match unsafe { AVCaptureDevice::defaultDeviceWithMediaType(media_type) } {
-            Some(_) => None,
-            None => Some(camera_unavailable.to_string()),
+            Some(_) => Self(None),
+            None => Self(Some(copy.camera_unavailable.clone())),
         }
     }
+}
 
-    pub(crate) unsafe fn install_root(&mut self, raw_ui_view_controller: *mut c_void) {
-        let controller: *mut UIViewController = raw_ui_view_controller.cast();
+fn install_root(
+    mut host: NonSendMut<QrScannerHost>,
+    mut installed: MessageReader<QrRootInstalled>,
+) {
+    for event in installed.read() {
+        let controller: *mut UIViewController = event.controller.0.cast();
         let root_controller =
             unsafe { Retained::retain(controller) }.map(|retained| Weak::from_retained(&retained));
-        self.root_generation = self.root_generation.wrapping_add(1).max(1);
-        self.root_controller = root_controller;
-        self.active = None;
-        self.requesting = None;
-        if let Some(previous) = self.controller.take() {
-            ScannerController::stop_capture(&previous);
+        host.root_generation = host.root_generation.wrapping_add(1).max(1);
+        host.root_controller = root_controller;
+        host.active = None;
+        host.requesting = None;
+        if let Some(previous) = host.controller.take() {
+            let _ = CaptureStopped::from(&*previous);
             previous.dismissViewControllerAnimated_completion(false, None);
         }
     }
+}
 
-    pub(crate) fn start_scan(
-        &mut self,
-        ticket_id: u64,
-        permitted: bool,
-        copy: QrScannerCopy,
-        on_permission: QrPermissionCallback,
-        on_closed: QrClosedCallback,
-    ) -> Result<(), String> {
-        let flow = CaptureFlow {
-            ticket_id,
-            root_generation: self.root_generation,
-            copy,
-        };
-        PermissionFlow(flow).begin(self, permitted, on_permission, on_closed)
-    }
-
-    pub(crate) fn resolve_permission(
-        &mut self,
-        resolved: QrPermissionResolved,
-        on_closed: QrClosedCallback,
-    ) -> Result<(), String> {
-        PermissionFlow::resolve(self, resolved, on_closed)
-    }
-
-    pub(crate) fn finish_session(
-        &mut self,
-        ticket_id: u64,
-        root_generation: u64,
-        dismiss: bool,
-    ) -> bool {
-        if self.active != Some(ticket_id) {
-            return false;
+fn complete_session(
+    mut host: NonSendMut<QrScannerHost>,
+    mut closed: MessageReader<QrSessionClosed>,
+    mut completed: MessageWriter<ScanCompleted>,
+    mut canceled: MessageWriter<CancelScan>,
+) {
+    for event in closed.read() {
+        if host.active != Some(event.ticket_id) {
+            continue;
         }
-        self.active = None;
-        if let Some(controller) = self.controller.take()
-            && dismiss
+        host.active = None;
+        if let Some(controller) = host.controller.take()
+            && event.dismiss
         {
-            controller.stop_capture();
+            let _ = CaptureStopped::from(&*controller);
             controller.dismissViewControllerAnimated_completion(true, None);
         }
-        self.root_generation == root_generation
+        if host.root_generation != event.root_generation {
+            continue;
+        }
+        let ticket = ScanTicket::unpack(event.result.ticket_id);
+        match Option::<Result<String, String>>::from(event.result.clone()) {
+            Some(outcome) => {
+                completed.write(ScanCompleted {
+                    ticket,
+                    result: outcome,
+                });
+            }
+            None => {
+                canceled.write(CancelScan);
+            }
+        }
     }
+}
 
-    pub(crate) fn cancel_active(&mut self) {
-        self.active = None;
-        self.requesting = None;
-        if let Some(previous) = self.controller.take() {
-            ScannerController::stop_capture(&previous);
+fn cancel_scan(mut host: NonSendMut<QrScannerHost>, mut cancels: MessageReader<ScanCanceled>) {
+    if cancels.read().count() > 0 {
+        host.active = None;
+        host.requesting = None;
+        if let Some(previous) = host.controller.take() {
+            let _ = CaptureStopped::from(&*previous);
             previous.dismissViewControllerAnimated_completion(true, None);
         }
     }

@@ -4,9 +4,9 @@ use vmux_ecs::UiEvent;
 use vmux_feature::command::{CommandBindingPlugin, CommandDispatch};
 
 use crate::{
-    TaskViewMode, TasksFormCloseRequest, TasksFormOpenRequest, TasksLaunchSessionRequest,
-    TasksRefreshRequest, TasksSelectRequest, TasksUpdatePriorityRequest, TasksUpdateStatusRequest,
-    TasksViewModeRequest,
+    TaskPriority, TaskStatus, TaskViewMode, TasksFormCloseRequest, TasksFormOpenRequest,
+    TasksLaunchSessionRequest, TasksRefreshRequest, TasksSelectRequest, TasksUpdatePriorityRequest,
+    TasksUpdateStatusRequest, TasksViewModeRequest,
 };
 
 use super::board::TasksBoard;
@@ -133,11 +133,17 @@ fn cycle_status(
     let Some(task) = selected else {
         return;
     };
+    let next_status = match task.status {
+        TaskStatus::Backlog => TaskStatus::InProgress,
+        TaskStatus::InProgress => TaskStatus::InReview,
+        TaskStatus::InReview => TaskStatus::Done,
+        TaskStatus::Done => TaskStatus::Backlog,
+    };
     commands.trigger(UiEvent {
         page,
         payload: TasksUpdateStatusRequest {
             task_id: task.id.clone(),
-            status: task.status.next(),
+            status: next_status,
         },
     });
 }
@@ -173,11 +179,17 @@ fn cycle_priority(
     let Some(task) = selected else {
         return;
     };
+    let next_priority = match task.priority {
+        TaskPriority::Low => TaskPriority::Medium,
+        TaskPriority::Medium => TaskPriority::High,
+        TaskPriority::High => TaskPriority::Urgent,
+        TaskPriority::Urgent => TaskPriority::Low,
+    };
     commands.trigger(UiEvent {
         page,
         payload: TasksUpdatePriorityRequest {
             task_id: task.id.clone(),
-            priority: task.priority.next(),
+            priority: next_priority,
         },
     });
 }

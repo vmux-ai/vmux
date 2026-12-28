@@ -7,8 +7,9 @@ use vmux_ui::i18n::translate;
 use vmux_ui::icon::{LineIcon, LineIconView};
 
 use crate::{
-    TaskItem, TasksDeleteRequest, TasksFormOpenRequest, TasksLaunchSessionRequest,
-    TasksSelectRequest, TasksUpdatePriorityRequest, TasksUpdateStatusRequest,
+    TaskItem, TaskPriority, TaskStatus, TasksDeleteRequest, TasksFormOpenRequest,
+    TasksLaunchSessionRequest, TasksSelectRequest, TasksUpdatePriorityRequest,
+    TasksUpdateStatusRequest,
 };
 
 #[component]
@@ -39,7 +40,12 @@ pub(super) fn TasksListView(
                 task.cycle.clone()
             }
         } else {
-            translate(task.status.label_id())
+            translate(match task.status {
+                TaskStatus::Backlog => "tasks-status-backlog",
+                TaskStatus::InProgress => "tasks-status-in-progress",
+                TaskStatus::InReview => "tasks-status-in-review",
+                TaskStatus::Done => "tasks-status-done",
+            })
         };
         groups.entry(key).or_default().push(task);
     }
@@ -78,8 +84,30 @@ fn TaskRowItem(task: TaskItem, selected: bool) -> Element {
     let priority_id = task.id.clone();
     let launch_id = task.id.clone();
     let delete_id = task.id.clone();
-    let next_status = task.status.next();
-    let next_priority = task.priority.next();
+    let next_status = match task.status {
+        TaskStatus::Backlog => TaskStatus::InProgress,
+        TaskStatus::InProgress => TaskStatus::InReview,
+        TaskStatus::InReview => TaskStatus::Done,
+        TaskStatus::Done => TaskStatus::Backlog,
+    };
+    let next_priority = match task.priority {
+        TaskPriority::Low => TaskPriority::Medium,
+        TaskPriority::Medium => TaskPriority::High,
+        TaskPriority::High => TaskPriority::Urgent,
+        TaskPriority::Urgent => TaskPriority::Low,
+    };
+    let priority_label_id = match task.priority {
+        TaskPriority::Urgent => "tasks-priority-urgent",
+        TaskPriority::High => "tasks-priority-high",
+        TaskPriority::Medium => "tasks-priority-medium",
+        TaskPriority::Low => "tasks-priority-low",
+    };
+    let status_label_id = match task.status {
+        TaskStatus::Backlog => "tasks-status-backlog",
+        TaskStatus::InProgress => "tasks-status-in-progress",
+        TaskStatus::InReview => "tasks-status-in-review",
+        TaskStatus::Done => "tasks-status-done",
+    };
     let row_class = if selected {
         "flex min-h-11 items-center gap-3 bg-foreground/[0.05] px-3 py-2"
     } else {
@@ -107,7 +135,7 @@ fn TaskRowItem(task: TaskItem, selected: bool) -> Element {
                         priority: next_priority,
                     });
                 },
-                {translate(task.priority.label_id())}
+                {translate(priority_label_id)}
             }
             button {
                 r#type: "button",
@@ -120,7 +148,7 @@ fn TaskRowItem(task: TaskItem, selected: bool) -> Element {
                         status: next_status,
                     });
                 },
-                {translate(task.status.label_id())}
+                {translate(status_label_id)}
             }
             button {
                 r#type: "button",

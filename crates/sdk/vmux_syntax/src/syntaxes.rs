@@ -91,86 +91,109 @@ const CURATED_KEYS: &[(&[u8], usize)] = &[
 ];
 
 #[derive(Clone, Copy)]
-pub(crate) struct SyntaxPack(&'static SyntaxSet);
+pub struct GrammarPack(pub &'static SyntaxSet);
 
-impl SyntaxPack {
-    pub(crate) fn global() -> Self {
+impl Default for GrammarPack {
+    fn default() -> Self {
         static SET: OnceLock<SyntaxSet> = OnceLock::new();
-        Self(SET.get_or_init(Self::load))
+        let set = SET.get_or_init(|| {
+            #[cfg(not(feature = "full-syntaxes"))]
+            {
+                from_uncompressed_data(CURATED_PACKDUMP)
+                    .expect("embedded curated syntax packdump is valid")
+            }
+            #[cfg(feature = "full-syntaxes")]
+            {
+                extra_newlines()
+            }
+        });
+        Self(set)
     }
+}
 
-    pub(crate) fn set(self) -> &'static SyntaxSet {
-        self.0
-    }
+#[derive(Clone, Copy)]
+pub struct ResolvedGrammar(pub &'static SyntaxReference);
 
-    pub(crate) fn for_path(self, path: &Path) -> &'static SyntaxReference {
+impl From<&Path> for ResolvedGrammar {
+    fn from(path: &Path) -> Self {
+        let pack = GrammarPack::default();
         if let Some(ext) = path.extension().and_then(|ext| ext.to_str())
-            && let Some(syntax) = self.by_extension(ext)
+            && let Some(syntax) = ExtensionSyntax::from((pack, ext)).0
         {
-            return syntax;
+            return Self(syntax);
         }
         if let Some(name) = path.file_name().and_then(|name| name.to_str())
-            && let Some(syntax) = self.by_extension(name)
+            && let Some(syntax) = ExtensionSyntax::from((pack, name)).0
         {
-            return syntax;
+            return Self(syntax);
         }
-        self.0.find_syntax_plain_text()
+        Self(pack.0.find_syntax_plain_text())
     }
+}
 
-    pub(crate) fn for_token(self, token: &str) -> &'static SyntaxReference {
-        if let Some(syntax) = self.by_token(token) {
-            return syntax;
+impl From<&str> for ResolvedGrammar {
+    fn from(token: &str) -> Self {
+        let pack = GrammarPack::default();
+        if let Some(syntax) = TokenSyntax::from((pack, token)).0 {
+            return Self(syntax);
         }
-        if let Some(mapped) = Self::alias(token)
-            && let Some(syntax) = self.by_token(mapped)
+        if let Some(mapped) = SyntaxAlias::from(token).0
+            && let Some(syntax) = TokenSyntax::from((pack, mapped)).0
         {
-            return syntax;
+            return Self(syntax);
         }
-        self.0.find_syntax_plain_text()
+        Self(pack.0.find_syntax_plain_text())
     }
+}
 
-    #[cfg(not(feature = "full-syntaxes"))]
-    fn load() -> SyntaxSet {
-        from_uncompressed_data(CURATED_PACKDUMP).expect("embedded curated syntax packdump is valid")
-    }
+#[derive(Clone, Copy)]
+struct ExtensionSyntax(Option<&'static SyntaxReference>);
 
-    #[cfg(feature = "full-syntaxes")]
-    fn load() -> SyntaxSet {
-        extra_newlines()
-    }
-
-    fn by_extension(self, ext: &str) -> Option<&'static SyntaxReference> {
+impl From<(GrammarPack, &str)> for ExtensionSyntax {
+    fn from((pack, ext): (GrammarPack, &str)) -> Self {
         #[cfg(not(feature = "full-syntaxes"))]
-        if let Some(index) = Self::curated_index(ext)
-            && let Some(syntax) = self.0.syntaxes().get(index)
+        if let Some(index) = CuratedSyntaxIndex::from(ext).0
+            && let Some(syntax) = pack.0.syntaxes().get(index)
         {
-            return Some(syntax);
+            return Self(Some(syntax));
         }
-        if let Some(syntax) = self.0.find_syntax_by_extension(ext) {
-            return Some(syntax);
+        if let Some(syntax) = pack.0.find_syntax_by_extension(ext) {
+            return Self(Some(syntax));
         }
-        let mapped = Self::alias(ext)?;
+        let Some(mapped) = SyntaxAlias::from(ext).0 else {
+            return Self(None);
+        };
         #[cfg(not(feature = "full-syntaxes"))]
-        if let Some(index) = Self::curated_index(mapped)
-            && let Some(syntax) = self.0.syntaxes().get(index)
+        if let Some(index) = CuratedSyntaxIndex::from(mapped).0
+            && let Some(syntax) = pack.0.syntaxes().get(index)
         {
-            return Some(syntax);
+            return Self(Some(syntax));
         }
-        self.0.find_syntax_by_extension(mapped)
+        Self(pack.0.find_syntax_by_extension(mapped))
     }
+}
 
-    fn by_token(self, token: &str) -> Option<&'static SyntaxReference> {
+#[derive(Clone, Copy)]
+struct TokenSyntax(Option<&'static SyntaxReference>);
+
+impl From<(GrammarPack, &str)> for TokenSyntax {
+    fn from((pack, token): (GrammarPack, &str)) -> Self {
         #[cfg(not(feature = "full-syntaxes"))]
-        if let Some(index) = Self::curated_index(token)
-            && let Some(syntax) = self.0.syntaxes().get(index)
+        if let Some(index) = CuratedSyntaxIndex::from(token).0
+            && let Some(syntax) = pack.0.syntaxes().get(index)
         {
-            return Some(syntax);
+            return Self(Some(syntax));
         }
-        self.0.find_syntax_by_token(token)
+        Self(pack.0.find_syntax_by_token(token))
     }
+}
 
-    fn alias(token: &str) -> Option<&'static str> {
-        if token.eq_ignore_ascii_case("ron") {
+#[derive(Clone, Copy)]
+struct SyntaxAlias(Option<&'static str>);
+
+impl From<&str> for SyntaxAlias {
+    fn from(token: &str) -> Self {
+        let mapped = if token.eq_ignore_ascii_case("ron") {
             Some("rs")
         } else if token.eq_ignore_ascii_case("mjs") || token.eq_ignore_ascii_case("cjs") {
             Some("js")
@@ -184,24 +207,33 @@ impl SyntaxPack {
             Some("sh")
         } else {
             None
-        }
+        };
+        Self(mapped)
     }
+}
 
-    #[cfg(not(feature = "full-syntaxes"))]
-    fn curated_index(key: &str) -> Option<usize> {
+#[cfg(not(feature = "full-syntaxes"))]
+#[derive(Clone, Copy)]
+struct CuratedSyntaxIndex(Option<usize>);
+
+#[cfg(not(feature = "full-syntaxes"))]
+impl From<&str> for CuratedSyntaxIndex {
+    fn from(key: &str) -> Self {
         let bytes = key.as_bytes();
         if bytes.is_empty() || bytes.len() > 16 {
-            return None;
+            return Self(None);
         }
         let mut lower = [0u8; 16];
         for (idx, &byte) in bytes.iter().enumerate() {
             lower[idx] = byte.to_ascii_lowercase();
         }
         let needle = &lower[..bytes.len()];
-        CURATED_KEYS
-            .binary_search_by_key(&needle, |&(entry, _)| entry)
-            .ok()
-            .map(|pos| CURATED_KEYS[pos].1)
+        Self(
+            CURATED_KEYS
+                .binary_search_by_key(&needle, |&(entry, _)| entry)
+                .ok()
+                .map(|pos| CURATED_KEYS[pos].1),
+        )
     }
 }
 
@@ -211,17 +243,16 @@ mod tests {
     use std::path::Path;
 
     use super::*;
-    use crate::HighlightSpan;
+    use crate::HighlightedLines;
 
     #[test]
     fn packdump_has_no_unlinked_contexts() {
-        let unlinked = SyntaxPack::global().set().find_unlinked_contexts();
+        let unlinked = GrammarPack::default().0.find_unlinked_contexts();
         assert!(unlinked.is_empty(), "unlinked contexts: {unlinked:?}");
     }
 
     #[test]
     fn resolves_all_curated_languages_and_filenames() {
-        let pack = SyntaxPack::global();
         let cases = [
             ("lib.rs", "Rust"),
             ("mcp.ron", "Rust"),
@@ -261,13 +292,16 @@ mod tests {
             ("notes.xyzzy", "Plain Text"),
         ];
         for (path, expected) in cases {
-            assert_eq!(pack.for_path(Path::new(path)).name, expected, "path {path}");
+            assert_eq!(
+                ResolvedGrammar::from(Path::new(path)).0.name,
+                expected,
+                "path {path}"
+            );
         }
     }
 
     #[test]
     fn resolves_curated_tokens_and_case_insensitively() {
-        let pack = SyntaxPack::global();
         let cases = [
             ("rust", "Rust"),
             ("RS", "Rust"),
@@ -288,7 +322,11 @@ mod tests {
             ("unknown_lang", "Plain Text"),
         ];
         for (token, expected) in cases {
-            assert_eq!(pack.for_token(token).name, expected, "token {token}");
+            assert_eq!(
+                ResolvedGrammar::from(token).0.name,
+                expected,
+                "token {token}"
+            );
         }
     }
 
@@ -313,7 +351,7 @@ mod tests {
             ("dockerfile", "FROM rust:1.85\nRUN cargo build\n"),
         ];
         for (lang, code) in samples {
-            let lines = HighlightSpan::highlight_code(code, lang, true);
+            let lines = HighlightedLines::from((code, lang, true)).0;
             let colors: HashSet<_> = lines
                 .iter()
                 .flat_map(|line| line.iter().map(|span| span.fg))
@@ -328,10 +366,9 @@ mod tests {
     #[cfg(not(feature = "full-syntaxes"))]
     #[test]
     fn curated_pack_stays_lean_sorted_and_matches_fast_path_indices() {
-        let pack = SyntaxPack::global();
-        let syntaxes = pack.set();
+        let syntaxes = GrammarPack::default().0;
         assert_eq!(syntaxes.syntaxes().len(), 36);
-        assert_eq!(pack.for_path(Path::new("main.h")).name, "C");
+        assert_eq!(ResolvedGrammar::from(Path::new("main.h")).0.name, "C");
         for pair in CURATED_KEYS.windows(2) {
             assert!(
                 pair[0].0 < pair[1].0,
@@ -373,7 +410,9 @@ mod tests {
             ("zig", "Zig"),
         ];
         for (key, expected_name) in check {
-            let index = SyntaxPack::curated_index(key).expect("fast-path entry exists");
+            let index = CuratedSyntaxIndex::from(key)
+                .0
+                .expect("fast-path entry exists");
             assert_eq!(syntaxes.syntaxes()[index].name, expected_name, "key {key}");
         }
     }
@@ -381,8 +420,11 @@ mod tests {
     #[cfg(feature = "full-syntaxes")]
     #[test]
     fn full_syntaxes_feature_exposes_extended_two_face_pack() {
-        let pack = SyntaxPack::global();
-        assert!(pack.set().syntaxes().len() > 150);
-        assert_eq!(pack.for_path(Path::new("Main.hs")).name, "Haskell");
+        let syntaxes = GrammarPack::default().0;
+        assert!(syntaxes.syntaxes().len() > 150);
+        assert_eq!(
+            ResolvedGrammar::from(Path::new("Main.hs")).0.name,
+            "Haskell"
+        );
     }
 }

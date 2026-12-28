@@ -1,17 +1,15 @@
-#[cfg(feature = "syntaxes")]
-use std::path::Path;
 use std::sync::OnceLock;
 
 pub use dark::GITHUB_DARK;
 pub use highlight::HighlightSpan;
+#[cfg(feature = "syntaxes")]
+pub use highlight::HighlightedLines;
 pub use light::GITHUB_LIGHT;
 #[cfg(feature = "syntaxes")]
-use syntaxes::SyntaxPack;
+pub use syntaxes::{GrammarPack, ResolvedGrammar};
 use syntect::highlighting::{
     Color, FontStyle, ScopeSelectors, StyleModifier, Theme, ThemeItem, ThemeSettings,
 };
-#[cfg(feature = "syntaxes")]
-use syntect::parsing::{SyntaxReference, SyntaxSet};
 
 mod dark;
 mod highlight;
@@ -28,116 +26,111 @@ struct Token {
 
 #[derive(Clone, Copy)]
 pub struct Palette {
-    background: PaletteColour,
-    foreground: PaletteColour,
-    selection: PaletteColour,
-    line_highlight: PaletteColour,
-    caret: PaletteColour,
-    ansi: [PaletteColour; 16],
+    pub background: PaletteColour,
+    pub foreground: PaletteColour,
+    pub selection: PaletteColour,
+    pub line_highlight: PaletteColour,
+    pub caret: PaletteColour,
+    pub ansi: [PaletteColour; 16],
     tokens: &'static [Token],
 }
 
-impl Palette {
-    pub fn for_scheme(dark: bool) -> Self {
+impl From<bool> for Palette {
+    fn from(dark: bool) -> Self {
         if dark { GITHUB_DARK } else { GITHUB_LIGHT }
     }
+}
 
-    pub fn cached_theme(dark: bool) -> &'static Theme {
-        static DARK: OnceLock<Theme> = OnceLock::new();
-        static LIGHT: OnceLock<Theme> = OnceLock::new();
-        if dark {
-            DARK.get_or_init(|| GITHUB_DARK.theme())
-        } else {
-            LIGHT.get_or_init(|| GITHUB_LIGHT.theme())
-        }
-    }
-
-    #[cfg(feature = "syntaxes")]
-    pub fn syntax_set() -> &'static SyntaxSet {
-        SyntaxPack::global().set()
-    }
-
-    #[cfg(feature = "syntaxes")]
-    pub fn syntax_for_path(path: &Path) -> &'static SyntaxReference {
-        SyntaxPack::global().for_path(path)
-    }
-
-    #[cfg(feature = "syntaxes")]
-    pub fn syntax_for_token(token: &str) -> &'static SyntaxReference {
-        SyntaxPack::global().for_token(token)
-    }
-
-    pub fn theme(&self) -> Theme {
+impl From<&Palette> for Theme {
+    fn from(palette: &Palette) -> Self {
         let settings = ThemeSettings {
-            background: Some(self.background.syntect()),
-            foreground: Some(self.foreground.syntect()),
-            selection: Some(self.selection.syntect()),
-            line_highlight: Some(self.line_highlight.syntect()),
-            caret: Some(self.caret.syntect()),
+            background: Some(Color::from(palette.background)),
+            foreground: Some(Color::from(palette.foreground)),
+            selection: Some(Color::from(palette.selection)),
+            line_highlight: Some(Color::from(palette.line_highlight)),
+            caret: Some(Color::from(palette.caret)),
             ..Default::default()
         };
 
-        let mut scopes = Vec::with_capacity(self.tokens.len());
-        for token in self.tokens {
-            if let Some(item) = token.theme_item() {
+        let mut scopes = Vec::with_capacity(palette.tokens.len());
+        for token in palette.tokens {
+            if let Ok(item) = ThemeItem::try_from(*token) {
                 scopes.push(item);
             }
         }
 
-        Theme {
+        Self {
             name: None,
             author: None,
             settings,
             scopes,
         }
     }
+}
 
-    pub fn foreground_rgb(&self) -> [u8; 3] {
-        self.foreground.rgb()
-    }
-
-    pub fn ansi(&self) -> [PaletteColour; 16] {
-        self.ansi
+impl From<Palette> for Theme {
+    fn from(palette: Palette) -> Self {
+        Self::from(&palette)
     }
 }
 
-impl Token {
-    fn theme_item(self) -> Option<ThemeItem> {
-        let Ok(scope) = self.scope.parse::<ScopeSelectors>() else {
-            return None;
+#[derive(Clone, Copy)]
+pub struct CachedTheme(pub &'static Theme);
+
+impl From<bool> for CachedTheme {
+    fn from(dark: bool) -> Self {
+        static DARK: OnceLock<Theme> = OnceLock::new();
+        static LIGHT: OnceLock<Theme> = OnceLock::new();
+        let theme = if dark {
+            DARK.get_or_init(|| Theme::from(&GITHUB_DARK))
+        } else {
+            LIGHT.get_or_init(|| Theme::from(&GITHUB_LIGHT))
         };
-        Some(ThemeItem {
+        Self(theme)
+    }
+}
+
+impl TryFrom<Token> for ThemeItem {
+    type Error = ();
+
+    fn try_from(token: Token) -> Result<Self, Self::Error> {
+        let scope = token.scope.parse::<ScopeSelectors>().map_err(|_| ())?;
+        Ok(Self {
             scope,
             style: StyleModifier {
-                foreground: Some(self.colour.syntect()),
+                foreground: Some(Color::from(token.colour)),
                 background: None,
-                font_style: Some(self.style),
+                font_style: Some(token.style),
             },
         })
     }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct PaletteColour([u8; 3]);
+pub struct PaletteColour(pub [u8; 3]);
 
-impl PaletteColour {
-    const fn hex(value: u32) -> Self {
+impl From<u32> for PaletteColour {
+    fn from(value: u32) -> Self {
         Self([
             ((value >> 16) & 0xff) as u8,
             ((value >> 8) & 0xff) as u8,
             (value & 0xff) as u8,
         ])
     }
+}
 
-    pub const fn rgb(self) -> [u8; 3] {
-        self.0
+impl From<PaletteColour> for [u8; 3] {
+    fn from(colour: PaletteColour) -> Self {
+        colour.0
     }
+}
 
-    const fn syntect(self) -> Color {
-        Color {
-            r: self.0[0],
-            g: self.0[1],
-            b: self.0[2],
+impl From<PaletteColour> for Color {
+    fn from(colour: PaletteColour) -> Self {
+        Self {
+            r: colour.0[0],
+            g: colour.0[1],
+            b: colour.0[2],
             a: 0xff,
         }
     }
@@ -145,14 +138,18 @@ impl PaletteColour {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    #[cfg(feature = "syntaxes")]
+    use std::path::Path;
+
     use syntect::highlighting::Highlighter;
     use syntect::parsing::ScopeStack;
+
+    use super::*;
 
     #[test]
     fn every_rule_survives_the_trip_into_syntect() {
         for (name, palette) in [("dark", &GITHUB_DARK), ("light", &GITHUB_LIGHT)] {
-            let parsed = palette.theme().scopes.len();
+            let parsed = Theme::from(palette).scopes.len();
             assert_eq!(
                 parsed,
                 palette.tokens.len(),
@@ -166,7 +163,7 @@ mod tests {
 
     #[test]
     fn a_comment_and_a_keyword_are_the_colours_github_gives_them() {
-        let theme = GITHUB_DARK.theme();
+        let theme = Theme::from(&GITHUB_DARK);
         let highlighter = Highlighter::new(&theme);
         let colour_of = |scope: &str| {
             let mut stack = ScopeStack::new();
@@ -186,20 +183,20 @@ mod tests {
 
     #[test]
     fn the_two_schemes_do_not_share_a_background() {
-        assert_eq!(GITHUB_DARK.background, PaletteColour::hex(0x0d1117));
-        assert_eq!(GITHUB_LIGHT.background, PaletteColour::hex(0xffffff));
+        assert_eq!(GITHUB_DARK.background, PaletteColour::from(0x0d1117));
+        assert_eq!(GITHUB_LIGHT.background, PaletteColour::from(0xffffff));
     }
 
     #[cfg(feature = "syntaxes")]
     #[test]
     fn resolves_paths_tokens_and_aliases_including_ron() {
-        assert_eq!(Palette::syntax_for_path(Path::new("lib.rs")).name, "Rust");
-        assert_eq!(Palette::syntax_for_path(Path::new("mcp.ron")).name, "Rust");
+        assert_eq!(ResolvedGrammar::from(Path::new("lib.rs")).0.name, "Rust");
+        assert_eq!(ResolvedGrammar::from(Path::new("mcp.ron")).0.name, "Rust");
         assert_eq!(
-            Palette::syntax_for_path(Path::new("notes.xyzzy")).name,
+            ResolvedGrammar::from(Path::new("notes.xyzzy")).0.name,
             "Plain Text"
         );
-        assert_eq!(Palette::syntax_for_token("ron").name, "Rust");
-        assert_eq!(Palette::syntax_for_token("mjs").name, "JavaScript");
+        assert_eq!(ResolvedGrammar::from("ron").0.name, "Rust");
+        assert_eq!(ResolvedGrammar::from("mjs").0.name, "JavaScript");
     }
 }

@@ -1,3 +1,9 @@
+use std::sync::Arc;
+
+use bevy_ecs::event::Event;
+use bevy_ecs::message::{MessageReader, MessageWriter};
+use bevy_ecs::observer::On;
+use bevy_ecs::system::{Commands, NonSendMut, Res};
 use block2::RcBlock;
 use dispatch2::DispatchQueue;
 use objc2::MainThreadMarker;
@@ -5,165 +11,219 @@ use objc2::rc::Retained;
 use objc2::runtime::{Bool, ProtocolObject};
 use objc2_av_foundation::{
     AVAuthorizationStatus, AVCaptureDevice, AVCaptureDeviceInput, AVCaptureMetadataOutput,
-    AVCaptureSession, AVCaptureVideoPreviewLayer, AVLayerVideoGravityResizeAspectFill, AVMediaType,
+    AVCaptureSession, AVCaptureVideoPreviewLayer, AVLayerVideoGravityResizeAspectFill,
     AVMediaTypeVideo, AVMetadataObjectTypeQRCode,
 };
 use objc2_foundation::NSArray;
-use objc2_ui_kit::{UIModalPresentationStyle, UIViewController};
+use objc2_ui_kit::UIModalPresentationStyle;
+use vmux_app::host::Product;
+use vmux_ecs::channel::MessageSender;
+use vmux_remote::client::{ScanCompleted, ScanOpened, ScanTicket};
 
 use super::QrScannerHost;
-use super::controller::{Capture, ScannerController};
-use crate::qr::{QrClosedCallback, QrPermissionCallback, QrPermissionResolved, QrScannerCopy};
+use super::controller::{Capture, ScannerController, ScannerControllerSpec};
+use crate::qr::{QrPermissionResolved, QrScannerCopy, QrSessionClosed};
 
-pub(super) struct PermissionFlow(pub(super) CaptureFlow);
+#[derive(Event)]
+pub(super) struct PresentScanner {
+    ticket_id: u64,
+    root_generation: u64,
+    copy: QrScannerCopy,
+}
 
-impl PermissionFlow {
-    pub(super) fn begin(
-        self,
-        host: &mut QrScannerHost,
-        permitted: bool,
-        on_permission: QrPermissionCallback,
-        on_closed: QrClosedCallback,
-    ) -> Result<(), String> {
+#[derive(Event)]
+pub(super) struct PresentDeniedScanner {
+    ticket_id: u64,
+    root_generation: u64,
+    copy: QrScannerCopy,
+}
+
+pub(super) fn open_scan(
+    mut host: NonSendMut<QrScannerHost>,
+    mut opened: MessageReader<ScanOpened>,
+    permission_sender: Res<MessageSender<QrPermissionResolved>>,
+    mut completed: MessageWriter<ScanCompleted>,
+    mut commands: Commands,
+) {
+    let permitted = Product::camera();
+    for event in opened.read() {
+        let ticket_id = event.ticket.pack();
+        let copy = QrScannerCopy::default();
         if !permitted {
-            return Err(self.0.copy.camera_unavailable);
+            completed.write(ScanCompleted {
+                ticket: event.ticket,
+                result: Err(copy.camera_unavailable),
+            });
+            continue;
         }
         if host.active.is_some() || host.requesting.is_some() {
-            return Err(self.0.copy.unavailable);
+            completed.write(ScanCompleted {
+                ticket: event.ticket,
+                result: Err(copy.unavailable),
+            });
+            continue;
         }
-        let marker = MainThreadMarker::new()
-            .ok_or_else(|| "QR scanner must be opened from the main thread.".to_string())?;
-        let media_type =
-            unsafe { AVMediaTypeVideo }.ok_or_else(|| self.0.copy.camera_unavailable.clone())?;
+        if MainThreadMarker::new().is_none() {
+            completed.write(ScanCompleted {
+                ticket: event.ticket,
+                result: Err("QR scanner must be opened from the main thread.".to_string()),
+            });
+            continue;
+        }
+        let Some(media_type) = (unsafe { AVMediaTypeVideo }) else {
+            completed.write(ScanCompleted {
+                ticket: event.ticket,
+                result: Err(copy.camera_unavailable),
+            });
+            continue;
+        };
+        let root_generation = host.root_generation;
         match unsafe { AVCaptureDevice::authorizationStatusForMediaType(media_type) } {
-            AVAuthorizationStatus::Authorized => self.0.present(host, marker, on_closed),
-            AVAuthorizationStatus::Denied | AVAuthorizationStatus::Restricted => {
-                self.0.present_denied(host, marker, on_closed)
-            }
-            _ => self.request(host, media_type, on_permission),
-        }
-    }
-
-    fn request(
-        self,
-        host: &mut QrScannerHost,
-        media_type: &'static AVMediaType,
-        on_permission: QrPermissionCallback,
-    ) -> Result<(), String> {
-        let CaptureFlow {
-            ticket_id,
-            root_generation,
-            copy,
-        } = self.0;
-        host.requesting = Some(ticket_id);
-        let handler = RcBlock::new(move |granted: Bool| {
-            let copy = copy.clone();
-            let on_permission = on_permission.clone();
-            DispatchQueue::main().exec_async(move || {
-                on_permission(QrPermissionResolved {
+            AVAuthorizationStatus::Authorized => {
+                commands.trigger(PresentScanner {
                     ticket_id,
                     root_generation,
-                    granted: granted.as_bool(),
                     copy,
                 });
-            });
-        });
-        unsafe {
-            AVCaptureDevice::requestAccessForMediaType_completionHandler(media_type, &handler);
+            }
+            AVAuthorizationStatus::Denied | AVAuthorizationStatus::Restricted => {
+                commands.trigger(PresentDeniedScanner {
+                    ticket_id,
+                    root_generation,
+                    copy,
+                });
+            }
+            _ => {
+                host.requesting = Some(ticket_id);
+                let sender = permission_sender.0.clone();
+                let handler = RcBlock::new(move |granted: Bool| {
+                    let copy = copy.clone();
+                    let sender = sender.clone();
+                    DispatchQueue::main().exec_async(move || {
+                        let _ = sender.send(QrPermissionResolved {
+                            ticket_id,
+                            root_generation,
+                            granted: granted.as_bool(),
+                            copy,
+                        });
+                    });
+                });
+                unsafe {
+                    AVCaptureDevice::requestAccessForMediaType_completionHandler(
+                        media_type, &handler,
+                    );
+                }
+            }
         }
-        Ok(())
     }
+}
 
-    pub(super) fn resolve(
-        host: &mut QrScannerHost,
-        resolved: QrPermissionResolved,
-        on_closed: QrClosedCallback,
-    ) -> Result<(), String> {
-        if host.requesting != Some(resolved.ticket_id)
-            || host.root_generation != resolved.root_generation
+pub(super) fn resolve_permission(
+    mut host: NonSendMut<QrScannerHost>,
+    mut resolved: MessageReader<QrPermissionResolved>,
+    mut commands: Commands,
+) {
+    for event in resolved.read() {
+        if host.requesting != Some(event.ticket_id) || host.root_generation != event.root_generation
         {
-            return Ok(());
+            continue;
         }
         host.requesting = None;
-        let Some(marker) = MainThreadMarker::new() else {
-            return Ok(());
-        };
-        let flow = CaptureFlow {
-            ticket_id: resolved.ticket_id,
-            root_generation: resolved.root_generation,
-            copy: resolved.copy,
-        };
-        if resolved.granted {
-            flow.present(host, marker, on_closed)
+        if MainThreadMarker::new().is_none() {
+            continue;
+        }
+        if event.granted {
+            commands.trigger(PresentScanner {
+                ticket_id: event.ticket_id,
+                root_generation: event.root_generation,
+                copy: event.copy.clone(),
+            });
         } else {
-            flow.present_denied(host, marker, on_closed)
+            commands.trigger(PresentDeniedScanner {
+                ticket_id: event.ticket_id,
+                root_generation: event.root_generation,
+                copy: event.copy.clone(),
+            });
         }
     }
 }
 
-pub(super) struct CaptureFlow {
-    pub(super) ticket_id: u64,
-    pub(super) root_generation: u64,
-    pub(super) copy: QrScannerCopy,
+pub(super) fn present_denied_scanner(
+    trigger: On<PresentDeniedScanner>,
+    mut host: NonSendMut<QrScannerHost>,
+    closed_sender: Res<MessageSender<QrSessionClosed>>,
+    mut completed: MessageWriter<ScanCompleted>,
+) {
+    let event = trigger.event();
+    let Some(marker) = MainThreadMarker::new() else {
+        return;
+    };
+    let root = (host.root_generation == event.root_generation)
+        .then(|| host.root_controller.as_ref()?.load())
+        .flatten();
+    let Some(root) = root.filter(|root| root.presentedViewController().is_none()) else {
+        completed.write(ScanCompleted {
+            ticket: ScanTicket::unpack(event.ticket_id),
+            result: Err(event.copy.unavailable.clone()),
+        });
+        return;
+    };
+    let message = match (
+        event.copy.denied_title.is_empty(),
+        event.copy.denied_body.is_empty(),
+    ) {
+        (true, _) => event.copy.denied_body.clone(),
+        (false, true) => event.copy.denied_title.clone(),
+        (false, false) => format!("{}\n{}", event.copy.denied_title, event.copy.denied_body),
+    };
+    let on_closed = Arc::new(closed_sender.callback(|closed| closed));
+    let controller = Retained::<ScannerController>::from(ScannerControllerSpec {
+        marker,
+        ticket_id: event.ticket_id,
+        root_generation: event.root_generation,
+        capture: None,
+        message: &message,
+        copy: &event.copy,
+        on_closed,
+    });
+    controller.setModalPresentationStyle(UIModalPresentationStyle::FullScreen);
+    host.active = Some(event.ticket_id);
+    host.controller = Some(controller.clone());
+    root.presentViewController_animated_completion(&controller, true, None);
 }
 
-impl CaptureFlow {
-    fn root(&self, host: &QrScannerHost) -> Result<Retained<UIViewController>, String> {
-        let root = (host.root_generation == self.root_generation)
-            .then(|| host.root_controller.as_ref()?.load())
-            .flatten()
-            .ok_or_else(|| self.copy.unavailable.clone())?;
-        if root.presentedViewController().is_some() {
-            return Err(self.copy.unavailable.clone());
-        }
-        Ok(root)
-    }
+struct CaptureSetup {
+    session: Retained<AVCaptureSession>,
+    output: Retained<AVCaptureMetadataOutput>,
+    preview: Retained<AVCaptureVideoPreviewLayer>,
+}
 
-    pub(super) fn present_denied(
-        self,
-        host: &mut QrScannerHost,
-        marker: MainThreadMarker,
-        on_closed: QrClosedCallback,
-    ) -> Result<(), String> {
-        let root = self.root(host)?;
-        let message = self.copy.denied_message();
-        let controller = ScannerController::new(
-            marker,
-            self.ticket_id,
-            self.root_generation,
-            None,
-            &message,
-            &self.copy,
-            on_closed,
-        );
-        controller.setModalPresentationStyle(UIModalPresentationStyle::FullScreen);
-        host.active = Some(self.ticket_id);
-        host.controller = Some(controller.clone());
-        root.presentViewController_animated_completion(&controller, true, None);
-        Ok(())
-    }
+impl TryFrom<&QrScannerCopy> for CaptureSetup {
+    type Error = String;
 
-    pub(super) fn present(
-        self,
-        host: &mut QrScannerHost,
-        marker: MainThreadMarker,
-        on_closed: QrClosedCallback,
-    ) -> Result<(), String> {
-        let root = self.root(host)?;
+    fn try_from(copy: &QrScannerCopy) -> Result<Self, Self::Error> {
         let media_type =
-            unsafe { AVMediaTypeVideo }.ok_or_else(|| self.copy.camera_unavailable.clone())?;
+            unsafe { AVMediaTypeVideo }.ok_or_else(|| copy.camera_unavailable.clone())?;
         let device = unsafe { AVCaptureDevice::defaultDeviceWithMediaType(media_type) }
-            .ok_or_else(|| self.copy.camera_unavailable.clone())?;
-        let input = unsafe { AVCaptureDeviceInput::deviceInputWithDevice_error(&device) }
-            .map_err(|error| self.copy.format_camera_failed(&error.to_string()))?;
+            .ok_or_else(|| copy.camera_unavailable.clone())?;
+        let input = unsafe { AVCaptureDeviceInput::deviceInputWithDevice_error(&device) }.map_err(
+            |error| {
+                let err_text = error.to_string();
+                if copy.camera_failed.contains("{error}") {
+                    copy.camera_failed.replace("{error}", &err_text)
+                } else {
+                    format!("{}: {err_text}", copy.camera_failed)
+                }
+            },
+        )?;
         let session = unsafe { AVCaptureSession::new() };
         if !unsafe { session.canAddInput(&input) } {
-            return Err(self.copy.camera_input_unavailable);
+            return Err(copy.camera_input_unavailable.clone());
         }
         unsafe { session.addInput(&input) };
         let output = unsafe { AVCaptureMetadataOutput::new() };
         if !unsafe { session.canAddOutput(&output) } {
-            return Err(self.copy.unsupported_device);
+            return Err(copy.unsupported_device.clone());
         }
         unsafe { session.addOutput(&output) };
         let supports_qr = unsafe {
@@ -172,37 +232,75 @@ impl CaptureFlow {
                 .containsObject(AVMetadataObjectTypeQRCode)
         };
         if !supports_qr {
-            return Err(self.copy.unsupported_device);
+            return Err(copy.unsupported_device.clone());
         }
         let preview = unsafe { AVCaptureVideoPreviewLayer::layerWithSession(&session) };
         if let Some(gravity) = unsafe { AVLayerVideoGravityResizeAspectFill } {
             unsafe { preview.setVideoGravity(gravity) };
         }
-        let controller = ScannerController::new(
-            marker,
-            self.ticket_id,
-            self.root_generation,
-            Some(Capture {
-                session: session.clone(),
-                preview,
-            }),
-            &self.copy.title,
-            &self.copy,
-            on_closed,
-        );
-        unsafe {
-            output.setMetadataObjectsDelegate_queue(
-                Some(ProtocolObject::from_ref(&*controller)),
-                Some(DispatchQueue::main()),
-            );
-            let types = NSArray::from_slice(&[AVMetadataObjectTypeQRCode]);
-            output.setMetadataObjectTypes(Some(&types));
-            session.startRunning();
-        }
-        controller.setModalPresentationStyle(UIModalPresentationStyle::FullScreen);
-        host.active = Some(self.ticket_id);
-        host.controller = Some(controller.clone());
-        root.presentViewController_animated_completion(&controller, true, None);
-        Ok(())
+        Ok(Self {
+            session,
+            output,
+            preview,
+        })
     }
+}
+
+pub(super) fn present_scanner(
+    trigger: On<PresentScanner>,
+    mut host: NonSendMut<QrScannerHost>,
+    closed_sender: Res<MessageSender<QrSessionClosed>>,
+    mut completed: MessageWriter<ScanCompleted>,
+) {
+    let event = trigger.event();
+    let ticket = ScanTicket::unpack(event.ticket_id);
+    let Some(marker) = MainThreadMarker::new() else {
+        return;
+    };
+    let root = (host.root_generation == event.root_generation)
+        .then(|| host.root_controller.as_ref()?.load())
+        .flatten();
+    let Some(root) = root.filter(|root| root.presentedViewController().is_none()) else {
+        completed.write(ScanCompleted {
+            ticket,
+            result: Err(event.copy.unavailable.clone()),
+        });
+        return;
+    };
+    let setup = match CaptureSetup::try_from(&event.copy) {
+        Ok(setup) => setup,
+        Err(message) => {
+            completed.write(ScanCompleted {
+                ticket,
+                result: Err(message),
+            });
+            return;
+        }
+    };
+    let on_closed = Arc::new(closed_sender.callback(|closed| closed));
+    let controller = Retained::<ScannerController>::from(ScannerControllerSpec {
+        marker,
+        ticket_id: event.ticket_id,
+        root_generation: event.root_generation,
+        capture: Some(Capture {
+            session: setup.session.clone(),
+            preview: setup.preview,
+        }),
+        message: &event.copy.title,
+        copy: &event.copy,
+        on_closed,
+    });
+    unsafe {
+        setup.output.setMetadataObjectsDelegate_queue(
+            Some(ProtocolObject::from_ref(&*controller)),
+            Some(DispatchQueue::main()),
+        );
+        let types = NSArray::from_slice(&[AVMetadataObjectTypeQRCode]);
+        setup.output.setMetadataObjectTypes(Some(&types));
+        setup.session.startRunning();
+    }
+    controller.setModalPresentationStyle(UIModalPresentationStyle::FullScreen);
+    host.active = Some(event.ticket_id);
+    host.controller = Some(controller.clone());
+    root.presentViewController_animated_completion(&controller, true, None);
 }

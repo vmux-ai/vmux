@@ -11,7 +11,7 @@ use syntect::parsing::{ParseState, ScopeStack, SyntaxReference};
 #[cfg(all(test, feature = "syntaxes"))]
 use syntect::util::LinesWithEndings;
 #[cfg(feature = "syntaxes")]
-use vmux_syntax::Palette;
+use vmux_syntax::{CachedTheme, GrammarPack, ResolvedGrammar};
 
 use crate::event::StyledSpan;
 
@@ -82,7 +82,7 @@ struct FileHighlightState {
 #[cfg(feature = "syntaxes")]
 impl FileHighlightState {
     fn syntax(path: &Path) -> &'static SyntaxReference {
-        Palette::syntax_for_path(path)
+        ResolvedGrammar::from(path).0
     }
 
     fn span(light: Style, dark: Style, text: &str) -> StyledSpan {
@@ -98,8 +98,8 @@ impl FileHighlightState {
     }
 
     fn new(syntax: &SyntaxReference) -> Self {
-        let light = SyntectHighlighter::new(Palette::cached_theme(false));
-        let dark = SyntectHighlighter::new(Palette::cached_theme(true));
+        let light = SyntectHighlighter::new(CachedTheme::from(false).0);
+        let dark = SyntectHighlighter::new(CachedTheme::from(true).0);
         Self {
             parse: ParseState::new(syntax),
             light: HighlightState::new(&light, ScopeStack::new()),
@@ -108,10 +108,10 @@ impl FileHighlightState {
     }
 
     fn highlight_line(&mut self, line: &str) -> Vec<StyledSpan> {
-        let syntaxes = Palette::syntax_set();
+        let syntaxes = GrammarPack::default().0;
         let ops = self.parse.parse_line(line, syntaxes).unwrap_or_default();
-        let light_hl = SyntectHighlighter::new(Palette::cached_theme(false));
-        let dark_hl = SyntectHighlighter::new(Palette::cached_theme(true));
+        let light_hl = SyntectHighlighter::new(CachedTheme::from(false).0);
+        let dark_hl = SyntectHighlighter::new(CachedTheme::from(true).0);
         let light_iter = HighlightIterator::new(&mut self.light, &ops, line, &light_hl);
         let dark_iter = HighlightIterator::new(&mut self.dark, &ops, line, &dark_hl);
         let mut spans = Vec::new();

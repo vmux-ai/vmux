@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::env;
 use std::path::PathBuf;
 
 use crate::platform::{TaskDeleted, TaskList, TaskWritten};
@@ -66,7 +67,7 @@ pub(crate) struct TasksBoard {
 impl Default for TasksBoard {
     fn default() -> Self {
         Self {
-            root: std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")),
+            root: env::current_dir().unwrap_or_else(|_| PathBuf::from(".")),
             view_mode: TaskViewMode::Kanban,
             active_cycle: None,
             selected_id: None,
@@ -438,13 +439,15 @@ fn on_launch_session(
 
 #[cfg(test)]
 mod tests {
+    use std::path::Path;
+
     use vmux_test::{TestCorePlugins, TestTempDir};
 
     use super::super::view_prefs::PageViewPrefs;
     use super::*;
     use crate::TaskPriority;
 
-    fn board_app(root: &std::path::Path) -> (App, Entity) {
+    fn board_app(root: &Path) -> (App, Entity) {
         let mut app = App::new();
         app.add_plugins((
             bevy_app::TaskPoolPlugin::default(),

@@ -3,6 +3,8 @@
 use bevy_app::App;
 use bevy_ecs::prelude::*;
 use vmux_api::command_bar::PromptRequest;
+use vmux_ecs::page::{HostsPage, PagePlugin};
+use vmux_ecs::time::TimePlugin as VmuxTimePlugin;
 use vmux_ecs::{UiEvent, UiPageReady};
 use vmux_feature::command::{
     Binding, CommandDefinition, CommandInvocation, CommandRuntimePlugin, KeyCombo, KeyContext,
@@ -36,9 +38,9 @@ fn tasks_command_app() -> App {
     app.add_plugins((
         bevy_app::TaskPoolPlugin::default(),
         bevy_time::TimePlugin,
-        vmux_ecs::time::TimePlugin,
+        VmuxTimePlugin,
         vmux_ecs::UiIpcPlugin,
-        vmux_ecs::page::PagePlugin,
+        PagePlugin,
         vmux_feature::RegistryPlugin,
         CommandRuntimePlugin,
         TasksPlugin,
@@ -237,7 +239,7 @@ fn tasks_commands_drive_canonical_board_state_transitions() {
     let page = app
         .world_mut()
         .spawn((
-            vmux_ecs::page::HostsPage,
+            HostsPage,
             vmux_ecs::PageMetadata {
                 url: "vmux://tasks/".to_string(),
                 ..Default::default()
