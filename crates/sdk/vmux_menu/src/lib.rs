@@ -2,12 +2,11 @@ extern crate self as vmux_menu;
 
 use std::ffi::c_void;
 use std::ops::Deref;
-use std::sync::{Arc, Mutex};
 use std::task::Waker;
 
 use bevy_app::{App, Plugin, PreUpdate, Update};
 use bevy_ecs::prelude::*;
-use crossbeam_channel::{Receiver, Sender};
+use vmux_channel::{ChannelReceiver, ChannelSender};
 
 pub use action::{MenuActionPlugin, Selected};
 #[cfg(feature = "native")]
@@ -32,11 +31,10 @@ pub struct MenuPlugin;
 impl Plugin for MenuPlugin {
     fn build(&self, app: &mut App) {
         if !app.world().contains_resource::<EventSender>() {
-            let (sender, receiver) = crossbeam_channel::unbounded();
-            let wake = Arc::new(Mutex::new(None));
-            app.insert_resource(EventSender(EventQueue { sender, wake }));
+            let (sender, receiver) = ChannelSender::unbounded();
+            app.insert_resource(EventSender(EventQueue { sender }));
             app.world_mut()
-                .spawn((Name::new("Menu event inbox"), EventInbox(receiver)));
+                .spawn((Name::new("Menu event inbox"), EventInbox(receiver.0)));
         }
         app.add_message::<Selection>()
             .configure_sets(
@@ -71,30 +69,16 @@ pub struct MenuWake(pub Waker);
 
 #[derive(Clone)]
 pub struct EventQueue {
-    sender: Sender<String>,
-    wake: Arc<Mutex<Option<Waker>>>,
+    sender: ChannelSender<String>,
 }
 
 impl EventQueue {
     pub fn send(&self, id: impl Into<String>) {
         let _ = self.sender.send(id.into());
-        let waker = self.wake.lock().ok().and_then(|slot| slot.clone());
-        if let Some(waker) = waker {
-            waker.wake();
-        }
     }
 
     fn bind_waker(&self, waker: &Waker) {
-        let Ok(mut slot) = self.wake.lock() else {
-            return;
-        };
-        if slot
-            .as_ref()
-            .is_some_and(|current| current.will_wake(waker))
-        {
-            return;
-        }
-        *slot = Some(waker.clone());
+        self.sender.bind_waker(waker.clone());
     }
 }
 
@@ -110,7 +94,7 @@ impl Deref for EventSender {
 }
 
 #[derive(Component)]
-struct EventInbox(Receiver<String>);
+struct EventInbox(ChannelReceiver<String>);
 
 #[derive(Component, Default, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct MenuBar;
@@ -252,11 +236,22 @@ impl Selection {
     }
 }
 
-fn sync_wake(wake: Option<Res<MenuWake>>, sender: Res<EventSender>) {
+fn sync_wake(
+    wake: Option<Res<MenuWake>>,
+    sender: Res<EventSender>,
+    mut bound: Local<Option<Waker>>,
+) {
     let Some(wake) = wake else {
         return;
     };
+    if bound
+        .as_ref()
+        .is_some_and(|current| current.will_wake(&wake.0))
+    {
+        return;
+    }
     sender.bind_waker(&wake.0);
+    *bound = Some(wake.0.clone());
 }
 
 fn forward_events(
@@ -267,7 +262,7 @@ fn forward_events(
     let Ok(inbox) = inbox.single() else {
         return;
     };
-    for event_id in inbox.0.try_iter() {
+    for event_id in inbox.0.drain() {
         let selected = entries
             .iter()
             .find_map(|(entity, entry)| (entry.id.as_deref() == Some(&event_id)).then_some(entity));
@@ -303,6 +298,7 @@ fn cleanup_transient(
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     use super::*;

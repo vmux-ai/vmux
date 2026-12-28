@@ -3550,7 +3550,7 @@ version = "0.0.35"
 dependencies = [
  "bevy_app",
  "bevy_ecs",
- "crossbeam-channel",
+ "vmux_channel",
  "vmux_macro",
 ]
 

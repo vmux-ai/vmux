@@ -9603,7 +9603,6 @@ dependencies = [
  "bevy_time",
  "bevy_transform",
  "bevy_window",
- "crossbeam-channel",
  "libc",
  "ring",
  "rkyv",
@@ -10072,10 +10071,10 @@ version = "0.0.35"
 dependencies = [
  "bevy_app",
  "bevy_ecs",
- "crossbeam-channel",
  "objc2 0.6.4",
  "objc2-app-kit 0.3.2",
  "objc2-foundation 0.3.2",
+ "vmux_channel",
  "vmux_macro",
  "windows-sys 0.61.2",
 ]
@@ -10211,7 +10210,6 @@ dependencies = [
 name = "vmux_profile"
 version = "0.0.35"
 dependencies = [
- "async-lock",
  "bevy_app",
  "bevy_ecs",
  "libc",
@@ -10219,6 +10217,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
+ "tokio",
  "tracing-appender",
  "tracing-subscriber",
  "url",
@@ -10802,7 +10801,6 @@ dependencies = [
 name = "vmux_tool"
 version = "0.0.35"
 dependencies = [
- "async-lock",
  "bevy_app",
  "bevy_ecs",
  "bevy_log",
@@ -10813,6 +10811,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
+ "tokio",
  "toml 1.2.3+spec-1.1.0",
  "uuid",
  "vmux_api",
