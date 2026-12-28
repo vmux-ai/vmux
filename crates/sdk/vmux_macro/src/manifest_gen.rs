@@ -1,9 +1,12 @@
+use std::env;
+use std::ffi::OsString;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use crate::case::{to_snake_case, to_upper_camel_case};
 use proc_macro2::{Span, TokenStream};
 use quote::quote;
+use ron::extensions::Extensions;
 use serde::Deserialize;
 use syn::{Ident, LitStr, Path as SynPath, Visibility};
 
@@ -14,6 +17,17 @@ use crate::storage::ReadOnlyFile;
 pub(crate) struct ManifestFile {
     #[serde(default)]
     pub(crate) cli: Option<CliSection>,
+}
+
+impl TryFrom<(&str, Span)> for ManifestFile {
+    type Error = syn::Error;
+
+    fn try_from((source, span): (&str, Span)) -> syn::Result<Self> {
+        ron::Options::default()
+            .with_default_extension(Extensions::IMPLICIT_SOME)
+            .from_str::<Self>(source)
+            .map_err(|error| syn::Error::new(span, format!("invalid feature manifest: {error}")))
+    }
 }
 
 #[derive(Default, Deserialize)]
@@ -60,38 +74,46 @@ pub(crate) struct CliArgumentEntry {
     pub(crate) tool_arg: Option<String>,
 }
 
-pub(crate) fn cargo_env(key: &str) -> Option<std::ffi::OsString> {
-    std::env::var_os(key)
+pub(crate) fn cargo_env(key: &str) -> Option<OsString> {
+    env::var_os(key)
 }
 
-pub(crate) struct ManifestSource<'a>(pub(crate) Option<&'a LitStr>, pub(crate) Span);
+pub(crate) struct ManifestSource {
+    pub(crate) manifest: ManifestFile,
+    pub(crate) include: LitStr,
+}
 
-impl ManifestSource<'_> {
-    pub(crate) fn load(
-        &self,
-        call_site_file: Option<&Path>,
-    ) -> syn::Result<(ManifestFile, LitStr)> {
+impl TryFrom<(Option<&LitStr>, Span, Option<&Path>)> for ManifestSource {
+    type Error = syn::Error;
+
+    fn try_from(
+        (explicit, span, call_site_file): (Option<&LitStr>, Span, Option<&Path>),
+    ) -> syn::Result<Self> {
         let manifest_root = cargo_env("CARGO_MANIFEST_DIR").map(PathBuf::from);
-        self.load_in(call_site_file, manifest_root.as_deref())
+        Self::try_from((explicit, span, call_site_file, manifest_root.as_deref()))
     }
+}
 
-    pub(crate) fn load_in(
-        &self,
-        call_site_file: Option<&Path>,
-        manifest_root: Option<&Path>,
-    ) -> syn::Result<(ManifestFile, LitStr)> {
-        let (resolved, include) = ManifestPathResolver {
-            explicit: self.0,
-            span: self.1,
-        }
-        .resolve(call_site_file, manifest_root)?;
-        let mut file = ReadOnlyFile::try_from(resolved.as_path())
+impl TryFrom<(Option<&LitStr>, Span, Option<&Path>, Option<&Path>)> for ManifestSource {
+    type Error = syn::Error;
+
+    fn try_from(
+        (explicit, span, call_site_file, manifest_root): (
+            Option<&LitStr>,
+            Span,
+            Option<&Path>,
+            Option<&Path>,
+        ),
+    ) -> syn::Result<Self> {
+        let resolved_manifest =
+            ManifestPathResolver::try_from((explicit, span, call_site_file, manifest_root))?;
+        let mut file = ReadOnlyFile::try_from(resolved_manifest.resolved.as_path())
             .map_err(|error| {
                 syn::Error::new(
-                    self.1,
+                    span,
                     format!(
                         "failed to open feature manifest {}: {error}",
-                        resolved.display()
+                        resolved_manifest.resolved.display()
                     ),
                 )
             })?
@@ -99,58 +121,28 @@ impl ManifestSource<'_> {
         let mut body = String::new();
         file.read_to_string(&mut body).map_err(|error| {
             syn::Error::new(
-                self.1,
+                span,
                 format!(
                     "failed to read feature manifest {}: {error}",
-                    resolved.display()
+                    resolved_manifest.resolved.display()
                 ),
             )
         })?;
-        let manifest = self.parse(&body)?;
-        Ok((manifest, include))
-    }
-
-    pub(crate) fn parse(&self, source: &str) -> syn::Result<ManifestFile> {
-        ron::Options::default()
-            .with_default_extension(ron::extensions::Extensions::IMPLICIT_SOME)
-            .from_str::<ManifestFile>(source)
-            .map_err(|error| syn::Error::new(self.1, format!("invalid feature manifest: {error}")))
+        let manifest = ManifestFile::try_from((body.as_str(), span))?;
+        Ok(Self {
+            manifest,
+            include: resolved_manifest.include,
+        })
     }
 }
 
-pub(crate) struct IdentName<'a>(pub(crate) &'a str);
+pub(crate) enum IdentName<'a> {
+    Type(&'a str),
+    Field(&'a str),
+}
 
-impl IdentName<'_> {
-    pub(crate) fn type_ident(&self) -> Ident {
-        let normalized = to_upper_camel_case(&self.0.replace(['.', '-', '/', ':'], "_"));
-        let safe = if normalized.is_empty()
-            || normalized
-                .chars()
-                .next()
-                .is_some_and(|ch| ch.is_ascii_digit())
-        {
-            format!("_{normalized}")
-        } else {
-            normalized
-        };
-        Ident::new(&safe, Span::call_site())
-    }
-
-    pub(crate) fn field_ident(&self) -> Ident {
-        let snake = to_snake_case(&self.0.replace(['-', '.', '/', ':'], "_"));
-        if snake.is_empty() || snake.chars().next().is_some_and(|ch| ch.is_ascii_digit()) {
-            return Ident::new(&format!("_{snake}"), Span::call_site());
-        }
-        if matches!(snake.as_str(), "self" | "Self" | "super" | "crate") {
-            return Ident::new(&format!("{snake}_"), Span::call_site());
-        }
-        if Self::is_keyword(&snake) {
-            return Ident::new_raw(&snake, Span::call_site());
-        }
-        Ident::new(&snake, Span::call_site())
-    }
-
-    fn is_keyword(ident: &str) -> bool {
+impl From<IdentName<'_>> for Ident {
+    fn from(name: IdentName<'_>) -> Self {
         const KEYWORDS: &[&str] = &[
             "as", "async", "await", "break", "const", "continue", "dyn", "else", "enum", "extern",
             "false", "fn", "for", "gen", "if", "impl", "in", "let", "loop", "match", "mod", "move",
@@ -158,7 +150,35 @@ impl IdentName<'_> {
             "use", "where", "while", "abstract", "become", "box", "do", "final", "macro",
             "override", "priv", "try", "typeof", "unsized", "virtual", "yield",
         ];
-        KEYWORDS.contains(&ident)
+        match name {
+            IdentName::Type(raw) => {
+                let normalized = to_upper_camel_case(&raw.replace(['.', '-', '/', ':'], "_"));
+                let safe = if normalized.is_empty()
+                    || normalized
+                        .chars()
+                        .next()
+                        .is_some_and(|ch| ch.is_ascii_digit())
+                {
+                    format!("_{normalized}")
+                } else {
+                    normalized
+                };
+                Self::new(&safe, Span::call_site())
+            }
+            IdentName::Field(raw) => {
+                let snake = to_snake_case(&raw.replace(['-', '.', '/', ':'], "_"));
+                if snake.is_empty() || snake.chars().next().is_some_and(|ch| ch.is_ascii_digit()) {
+                    return Self::new(&format!("_{snake}"), Span::call_site());
+                }
+                if matches!(snake.as_str(), "self" | "Self" | "super" | "crate") {
+                    return Self::new(&format!("{snake}_"), Span::call_site());
+                }
+                if KEYWORDS.contains(&snake.as_str()) {
+                    return Self::new_raw(&snake, Span::call_site());
+                }
+                Self::new(&snake, Span::call_site())
+            }
+        }
     }
 }
 
@@ -174,19 +194,33 @@ pub(crate) struct CliCodegen<'a> {
     pub(crate) crate_path: &'a SynPath,
 }
 
-impl CliCodegen<'_> {
-    pub(crate) fn generate(&self) -> GeneratedCli {
-        let Some(cli) = &self.manifest.cli else {
-            return GeneratedCli::default();
+impl From<CliCodegen<'_>> for GeneratedCli {
+    fn from(codegen: CliCodegen<'_>) -> Self {
+        let Some(cli) = &codegen.manifest.cli else {
+            return Self::default();
         };
         let mut items = Vec::new();
         let mut registrations = Vec::new();
-        self.collect(&cli.commands, &mut items, &mut registrations);
-        if items.is_empty() {
-            return GeneratedCli::default();
+        let mut stack: Vec<&CliCommandEntry> = cli.commands.iter().rev().collect();
+        while let Some(command) = stack.pop() {
+            if !command.subcommand_required && command.tool.is_none() {
+                let ident = Ident::from(IdentName::Type(&command.id));
+                items.push(TokenStream::from(CommandCodegen {
+                    command,
+                    ident: &ident,
+                    crate_path: codegen.crate_path,
+                }));
+                registrations.push(quote! {
+                    cli_commands::#ident::REGISTRATION
+                });
+            }
+            stack.extend(command.commands.iter().rev());
         }
-        let vis = self.vis;
-        GeneratedCli {
+        if items.is_empty() {
+            return Self::default();
+        }
+        let vis = codegen.vis;
+        Self {
             module: quote! {
                 #[allow(dead_code)]
                 #vis mod cli_commands {
@@ -194,32 +228,6 @@ impl CliCodegen<'_> {
                 }
             },
             registrations,
-        }
-    }
-
-    fn collect(
-        &self,
-        commands: &[CliCommandEntry],
-        out: &mut Vec<TokenStream>,
-        registrations: &mut Vec<TokenStream>,
-    ) {
-        let crate_path = self.crate_path;
-        for command in commands {
-            if !command.subcommand_required && command.tool.is_none() {
-                let ident = IdentName(&command.id).type_ident();
-                out.push(
-                    CommandCodegen {
-                        command,
-                        ident: &ident,
-                        crate_path,
-                    }
-                    .expand(),
-                );
-                registrations.push(quote! {
-                    cli_commands::#ident::REGISTRATION
-                });
-            }
-            self.collect(&command.commands, out, registrations);
         }
     }
 }
@@ -230,13 +238,13 @@ struct CommandCodegen<'a> {
     crate_path: &'a SynPath,
 }
 
-impl CommandCodegen<'_> {
-    fn expand(&self) -> TokenStream {
-        let ident = self.ident;
-        let command_lit = LitStr::new(&self.command.id, Span::call_site());
-        let crate_path = self.crate_path;
+impl From<CommandCodegen<'_>> for TokenStream {
+    fn from(codegen: CommandCodegen<'_>) -> Self {
+        let ident = codegen.ident;
+        let command_lit = LitStr::new(&codegen.command.id, Span::call_site());
+        let crate_path = codegen.crate_path;
         let private = quote!(#crate_path::__private);
-        let args: Vec<&CliArgumentEntry> = self
+        let args: Vec<&CliArgumentEntry> = codegen
             .command
             .arguments
             .iter()
@@ -259,8 +267,12 @@ impl CommandCodegen<'_> {
             let mut fields = Vec::with_capacity(args.len());
             let mut inits = Vec::with_capacity(args.len());
             for arg in args {
-                let field_ident = IdentName(&arg.id).field_ident();
-                let (field_ty, parse_expr) = CliArgMapper(arg).map(&private, crate_path);
+                let field_ident = Ident::from(IdentName::Field(&arg.id));
+                let (field_ty, parse_expr) = <(TokenStream, TokenStream)>::from(CliArgMapper {
+                    arg,
+                    private: &private,
+                    crate_path,
+                });
                 fields.push(quote! { pub #field_ident: #field_ty });
                 inits.push(quote! { #field_ident: #parse_expr });
             }
@@ -295,11 +307,15 @@ impl CommandCodegen<'_> {
     }
 }
 
-struct CliArgMapper<'a>(&'a CliArgumentEntry);
+struct CliArgMapper<'a> {
+    arg: &'a CliArgumentEntry,
+    private: &'a TokenStream,
+    crate_path: &'a SynPath,
+}
 
-impl CliArgMapper<'_> {
-    fn map(&self, private: &TokenStream, crate_path: &SynPath) -> (TokenStream, TokenStream) {
-        let arg = self.0;
+impl From<CliArgMapper<'_>> for (TokenStream, TokenStream) {
+    fn from(mapper: CliArgMapper<'_>) -> Self {
+        let (arg, private, crate_path) = (mapper.arg, mapper.private, mapper.crate_path);
         let id = LitStr::new(&arg.id, Span::call_site());
         if arg.flag || arg.arg_type == CliArgKind::Flag {
             return (
@@ -307,7 +323,12 @@ impl CliArgMapper<'_> {
                 quote! { #private::CliFlag::from((invocation, #id)).0 },
             );
         }
-        let scalar = self.scalar_type();
+        let scalar = match arg.arg_type {
+            CliArgKind::String => quote! { ::std::string::String },
+            CliArgKind::Int => quote! { i64 },
+            CliArgKind::Uint => quote! { u64 },
+            CliArgKind::Bool | CliArgKind::Flag => quote! { bool },
+        };
         if arg.multiple {
             let expr = if arg.arg_type == CliArgKind::String {
                 quote! {
@@ -383,19 +404,12 @@ impl CliArgMapper<'_> {
         };
         (quote! { ::core::option::Option<#scalar> }, expr)
     }
-
-    fn scalar_type(&self) -> TokenStream {
-        match self.0.arg_type {
-            CliArgKind::String => quote! { ::std::string::String },
-            CliArgKind::Int => quote! { i64 },
-            CliArgKind::Uint => quote! { u64 },
-            CliArgKind::Bool | CliArgKind::Flag => quote! { bool },
-        }
-    }
 }
 
 #[cfg(test)]
 mod tests {
+    use std::{fs, process};
+
     use super::*;
     use syn::parse_quote;
 
@@ -443,18 +457,15 @@ mod tests {
     #[test]
     fn generates_cli_commands_and_skips_declarative_only_manifests() {
         let span = LitStr::new("feature.ron", Span::call_site());
-        let manifest = ManifestSource(Some(&span), span.span())
-            .parse(SAMPLE_MANIFEST)
-            .unwrap();
+        let manifest = ManifestFile::try_from((SAMPLE_MANIFEST, span.span())).unwrap();
         let vis: Visibility = parse_quote!(pub(crate));
         let crate_path: SynPath = parse_quote!(::vmux_feature);
 
-        let generated = CliCodegen {
+        let generated = GeneratedCli::from(CliCodegen {
             manifest: &manifest,
             vis: &vis,
             crate_path: &crate_path,
-        }
-        .generate();
+        });
         let output = generated.module.to_string();
 
         assert!(output.contains("pub (crate) mod cli_commands"));
@@ -483,9 +494,8 @@ mod tests {
         );
         assert!(!output.contains("pub anchor :"));
 
-        let declarative_only = ManifestSource(Some(&span), span.span())
-            .parse(
-                r#"(
+        let declarative_only = ManifestFile::try_from((
+            r#"(
                     cli: (
                         commands: [(
                             id: "agent.vault",
@@ -499,14 +509,14 @@ mod tests {
                         )],
                     ),
                 )"#,
-            )
-            .unwrap();
-        let skipped = CliCodegen {
+            span.span(),
+        ))
+        .unwrap();
+        let skipped = GeneratedCli::from(CliCodegen {
             manifest: &declarative_only,
             vis: &vis,
             crate_path: &crate_path,
-        }
-        .generate();
+        });
         assert!(skipped.module.is_empty());
         assert!(skipped.registrations.is_empty());
     }
@@ -514,36 +524,36 @@ mod tests {
     #[test]
     fn ident_name_escapes_keywords_and_normalizes_identifiers() {
         assert_eq!(
-            IdentName("agent.bookmark.pin").type_ident().to_string(),
+            Ident::from(IdentName::Type("agent.bookmark.pin")).to_string(),
             "AgentBookmarkPin"
         );
-        assert_eq!(IdentName("ref").field_ident().to_string(), "r#ref");
-        assert_eq!(IdentName("self").field_ident().to_string(), "self_");
+        assert_eq!(Ident::from(IdentName::Field("ref")).to_string(), "r#ref");
+        assert_eq!(Ident::from(IdentName::Field("self")).to_string(), "self_");
         assert_eq!(
-            IdentName("max-steps").field_ident().to_string(),
+            Ident::from(IdentName::Field("max-steps")).to_string(),
             "max_steps"
         );
-        assert_eq!(IdentName("target").field_ident().to_string(), "target");
+        assert_eq!(
+            Ident::from(IdentName::Field("target")).to_string(),
+            "target"
+        );
     }
 
     #[test]
     fn resolves_manifest_relative_to_call_site_file_before_manifest_root() {
-        let base = std::env::temp_dir().join(format!(
-            "vmux-macro-manifest-resolve-{}",
-            std::process::id()
-        ));
-        let _ = std::fs::remove_dir_all(&base);
+        let base = env::temp_dir().join(format!("vmux-macro-manifest-resolve-{}", process::id()));
+        let _ = fs::remove_dir_all(&base);
         let root_src = base.join("src");
         let nested_dir = root_src.join("nested");
-        std::fs::create_dir_all(&nested_dir).unwrap();
+        fs::create_dir_all(&nested_dir).unwrap();
         let root_manifest = root_src.join("feature.ron");
         let nested_manifest = nested_dir.join("feature.ron");
-        std::fs::write(
+        fs::write(
             &root_manifest,
             r#"(cli: Some((commands: [(id: "root.cmd", name: "root")])))"#,
         )
         .unwrap();
-        std::fs::write(
+        fs::write(
             &nested_manifest,
             r#"(cli: (commands: [(id: "nested.cmd", name: "nested")]))"#,
         )
@@ -551,20 +561,25 @@ mod tests {
 
         let call_site = nested_dir.join("feature.rs");
         let span = LitStr::new("feature.ron", Span::call_site());
-        let (resolved, include) = ManifestPathResolver {
-            explicit: Some(&span),
-            span: span.span(),
-        }
-        .resolve(Some(&call_site), Some(&base))
+        let resolved = ManifestPathResolver::try_from((
+            Some(&span),
+            span.span(),
+            Some(call_site.as_path()),
+            Some(base.as_path()),
+        ))
         .unwrap();
-        assert_eq!(resolved, nested_manifest);
-        assert_eq!(include.value(), "feature.ron");
-        let (loaded, _) = ManifestSource(Some(&span), span.span())
-            .load_in(Some(&call_site), Some(&base))
-            .unwrap();
-        assert_eq!(loaded.cli.unwrap().commands[0].id, "nested.cmd");
+        assert_eq!(resolved.resolved, nested_manifest);
+        assert_eq!(resolved.include.value(), "feature.ron");
+        let loaded = ManifestSource::try_from((
+            Some(&span),
+            span.span(),
+            Some(call_site.as_path()),
+            Some(base.as_path()),
+        ))
+        .unwrap();
+        assert_eq!(loaded.manifest.cli.unwrap().commands[0].id, "nested.cmd");
 
-        let _ = std::fs::remove_dir_all(&base);
+        let _ = fs::remove_dir_all(&base);
     }
 
     #[test]
@@ -576,44 +591,53 @@ mod tests {
             ("src/feature.ron", "feature.ron"),
         ];
         for (index, (relative, expected_include)) in cases.into_iter().enumerate() {
-            let base = std::env::temp_dir().join(format!(
-                "vmux-macro-discover-{}-{index}",
-                std::process::id()
-            ));
-            let _ = std::fs::remove_dir_all(&base);
-            std::fs::create_dir_all(base.join("src")).unwrap();
-            std::fs::write(
+            let base =
+                env::temp_dir().join(format!("vmux-macro-discover-{}-{index}", process::id()));
+            let _ = fs::remove_dir_all(&base);
+            fs::create_dir_all(base.join("src")).unwrap();
+            fs::write(
                 base.join(relative),
                 r#"(cli: (commands: [(id: "sample.ok", name: "ok")]))"#,
             )
             .unwrap();
             let call_site = base.join("src/lib.rs");
-            let (manifest, include) = ManifestSource(None, Span::call_site())
-                .load_in(Some(&call_site), Some(&base))
-                .unwrap();
-            assert_eq!(include.value(), expected_include);
-            assert_eq!(manifest.cli.unwrap().commands[0].id, "sample.ok");
-            let _ = std::fs::remove_dir_all(&base);
+            let loaded = ManifestSource::try_from((
+                None,
+                Span::call_site(),
+                Some(call_site.as_path()),
+                Some(base.as_path()),
+            ))
+            .unwrap();
+            assert_eq!(loaded.include.value(), expected_include);
+            assert_eq!(loaded.manifest.cli.unwrap().commands[0].id, "sample.ok");
+            let _ = fs::remove_dir_all(&base);
         }
 
-        let dup_base =
-            std::env::temp_dir().join(format!("vmux-macro-discover-dup-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dup_base);
-        std::fs::create_dir_all(dup_base.join("src")).unwrap();
-        std::fs::write(dup_base.join("vmux.ron"), "()").unwrap();
-        std::fs::write(dup_base.join("src/feature.ron"), "()").unwrap();
+        let dup_base = env::temp_dir().join(format!("vmux-macro-discover-dup-{}", process::id()));
+        let _ = fs::remove_dir_all(&dup_base);
+        fs::create_dir_all(dup_base.join("src")).unwrap();
+        fs::write(dup_base.join("vmux.ron"), "()").unwrap();
+        fs::write(dup_base.join("src/feature.ron"), "()").unwrap();
         let call_site = dup_base.join("src/lib.rs");
         assert!(
-            ManifestSource(None, Span::call_site())
-                .load_in(Some(&call_site), Some(&dup_base))
-                .is_err()
+            ManifestSource::try_from((
+                None,
+                Span::call_site(),
+                Some(call_site.as_path()),
+                Some(dup_base.as_path()),
+            ))
+            .is_err()
         );
         let explicit = LitStr::new("feature.ron", Span::call_site());
         assert!(
-            ManifestSource(Some(&explicit), explicit.span())
-                .load_in(Some(&call_site), Some(&dup_base))
-                .is_err()
+            ManifestSource::try_from((
+                Some(&explicit),
+                explicit.span(),
+                Some(call_site.as_path()),
+                Some(dup_base.as_path()),
+            ))
+            .is_err()
         );
-        let _ = std::fs::remove_dir_all(&dup_base);
+        let _ = fs::remove_dir_all(&dup_base);
     }
 }

@@ -9,9 +9,8 @@ pub fn expand(input: DeriveInput, paths: &crate::contract::WirePaths) -> syn::Re
         .iter()
         .filter(|attr| attr.path().is_ident("doc"));
     reject_unless_string_newtype(&input)?;
-    let serde = paths.serde_path();
-    let rkyv = paths.rkyv_path();
-    let crate_attrs = paths.crate_attrs();
+    let serde = &paths.serde;
+    let rkyv = &paths.rkyv;
 
     Ok(quote! {
         #(#docs)*
@@ -29,7 +28,7 @@ pub fn expand(input: DeriveInput, paths: &crate::contract::WirePaths) -> syn::Re
             #rkyv::Serialize,
             #rkyv::Deserialize,
         )]
-        #crate_attrs
+        #paths
         #[serde(transparent)]
         pub struct #name(pub String);
 

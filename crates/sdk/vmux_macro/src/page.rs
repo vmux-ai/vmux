@@ -1,4 +1,4 @@
-use proc_macro2::TokenStream;
+use proc_macro2::{Span, TokenStream};
 use quote::quote;
 use syn::parse::{Parse, ParseStream};
 use syn::punctuated::Punctuated;
@@ -7,7 +7,7 @@ use syn::{
 };
 
 pub(crate) fn expand(args: TokenStream, input: DeriveInput) -> syn::Result<TokenStream> {
-    let args = syn::parse2::<Args>(args)?;
+    let mut args = syn::parse2::<Args>(args)?;
     let Data::Struct(data) = &input.data else {
         return Err(syn::Error::new_spanned(
             &input.ident,
@@ -20,30 +20,118 @@ pub(crate) fn expand(args: TokenStream, input: DeriveInput) -> syn::Result<Token
             "page requires a unit struct",
         ));
     }
-    Ok(args.expand(input))
+    let ident = &input.ident;
+    let owner = &args.owner;
+    let selector = match &args.selector {
+        Some(selector) => quote!(Some(#selector)),
+        None => quote!(None),
+    };
+    let states = &args.states;
+    let events = &args.events;
+    let permissions: Vec<_> = states
+        .iter()
+        .chain(events)
+        .map(|state| quote!(<#state as ::vmux_api::BinEvent>::PERMISSION))
+        .collect();
+    let aliases = args.aliases.entries.clone();
+    args.aliases.owner = Some(owner.clone());
+    args.aliases.primary = args.selector.clone();
+    args.aliases.permissions = permissions.clone();
+    let (alias_url_for, alias_registrations) =
+        <(TokenStream, Vec<TokenStream>)>::from(args.aliases);
+    let native = args
+        .native
+        .map(|mut native| {
+            native.owner = Some(owner.clone());
+            native.aliases = aliases;
+            native.permissions = permissions.clone();
+            TokenStream::from(native)
+        })
+        .unwrap_or_default();
+    Ok(quote! {
+        #[allow(dead_code)]
+        #input
+
+        #[allow(unexpected_cfgs)]
+        impl #ident {
+            pub const PAGE_BINDINGS: &'static [::vmux_feature::PageBindingRegistration] = &[
+                ::vmux_feature::PageBindingRegistration::of(#owner::MANIFEST, #selector, &[#(#permissions),*]),
+                #(#alias_registrations,)*
+            ];
+
+            pub fn url() -> &'static str {
+                Self::__vmux_binding().declaration().expect("valid page selector").url.as_str()
+            }
+
+            #alias_url_for
+
+            fn __vmux_binding() -> ::vmux_feature::FeaturePageBinding<#owner> {
+                #(Self::__vmux_state::<#states>();)*
+                #(Self::__vmux_event::<#events>();)*
+                ::vmux_feature::FeaturePageBinding::new(#owner::MANIFEST, #selector)
+            }
+
+            fn __vmux_state<S: ::vmux_api::UiState>() {}
+            fn __vmux_event<E: ::vmux_api::HostEvent>() {}
+
+            #[cfg(not(target_os = "ios"))]
+            pub fn manifest() -> ::vmux_ecs::page::PageManifest {
+                *Self::__vmux_binding().manifest().expect("valid page manifest")
+            }
+
+            #native
+        }
+    })
 }
 
-struct PageAliases(Vec<LitStr>);
+#[derive(Default)]
+struct PageAliases {
+    entries: Vec<LitStr>,
+    owner: Option<Path>,
+    primary: Option<LitStr>,
+    permissions: Vec<TokenStream>,
+}
 
-impl PageAliases {
+impl Parse for PageAliases {
     fn parse(input: ParseStream<'_>) -> syn::Result<Self> {
         input.parse::<Token![=]>()?;
         let content;
         bracketed!(content in input);
-        Ok(Self(
-            Punctuated::<LitStr, Token![,]>::parse_terminated(&content)?
+        Ok(Self {
+            entries: Punctuated::<LitStr, Token![,]>::parse_terminated(&content)?
                 .into_iter()
                 .collect(),
-        ))
+            owner: None,
+            primary: None,
+            permissions: Vec::new(),
+        })
     }
+}
 
-    fn url_for(&self, owner: &Path, primary: Option<&LitStr>) -> TokenStream {
-        if self.0.is_empty() {
-            return TokenStream::new();
+impl From<PageAliases> for (TokenStream, Vec<TokenStream>) {
+    fn from(aliases: PageAliases) -> Self {
+        let Some(owner) = aliases.owner else {
+            return (TokenStream::new(), Vec::new());
+        };
+        let permissions = &aliases.permissions;
+        let registrations = aliases
+            .entries
+            .iter()
+            .map(|alias| {
+                quote! {
+                    ::vmux_feature::PageBindingRegistration::of(#owner::MANIFEST, Some(#alias), &[#(#permissions),*])
+                }
+            })
+            .collect();
+        if aliases.entries.is_empty() {
+            return (TokenStream::new(), registrations);
         }
-        let primary_arm = primary.map(|primary| quote!(#primary => Self::url(),));
-        let alias_arms: Vec<_> = self
-            .0
+        let primary_arm = aliases
+            .primary
+            .as_ref()
+            .map(|primary| quote!(#primary => Self::url(),));
+        let alias_arms: Vec<_> = aliases
+            .entries
             .iter()
             .map(|alias| {
                 quote! {
@@ -55,7 +143,7 @@ impl PageAliases {
                 }
             })
             .collect();
-        quote! {
+        let url_for = quote! {
             pub fn url_for(selector: &'static str) -> &'static str {
                 match selector {
                     #primary_arm
@@ -63,38 +151,8 @@ impl PageAliases {
                     _ => panic!("unknown page selector: {selector}"),
                 }
             }
-        }
-    }
-
-    fn registrations(&self, owner: &Path, permissions: &[TokenStream]) -> Vec<TokenStream> {
-        self.0
-            .iter()
-            .map(|alias| {
-                quote! {
-                    ::vmux_feature::PageBindingRegistration::of(#owner::MANIFEST, Some(#alias), &[#(#permissions),*])
-                }
-            })
-            .collect()
-    }
-    fn validate(&self, primary: Option<&LitStr>, input: ParseStream<'_>) -> syn::Result<()> {
-        if !self.0.is_empty() && primary.is_none() {
-            return Err(input.error("aliases requires page = \"...\""));
-        }
-        let mut seen = Vec::new();
-        if let Some(primary) = primary {
-            seen.push(primary.value());
-        }
-        for alias in &self.0 {
-            let value = alias.value();
-            if seen.contains(&value) {
-                return Err(syn::Error::new_spanned(
-                    alias,
-                    "duplicate page selector in aliases",
-                ));
-            }
-            seen.push(value);
-        }
-        Ok(())
+        };
+        (url_for, registrations)
     }
 }
 
@@ -149,77 +207,6 @@ impl Default for NativePageBuilder {
     }
 }
 
-impl NativePageBuilder {
-    fn parse_flag(&mut self, name: &str) -> bool {
-        match name {
-            "subtree" => self.owns_subtree = true,
-            "preserve_title" => self.reports_title = false,
-            "no_favicon" => self.favicon = false,
-            "transparent" => self.transparent = true,
-            "reactive_takes" => self.reactive_takes = true,
-            _ => return false,
-        }
-        true
-    }
-
-    fn parse_value(&mut self, name: &str, input: ParseStream<'_>) -> syn::Result<bool> {
-        match name {
-            "placement" => self.placement = Placement::parse(input)?,
-            "component" => self.component = Some(input.parse()?),
-            "document_url" => self.document_url = Some(input.parse()?),
-            "dom_group" => self.dom_group = Some(input.parse()?),
-            "root_id" => self.root_id = Some(input.parse()?),
-            "root_class" => self.root_class = Some(input.parse()?),
-            "stylesheet" => self.stylesheet = Some(input.parse()?),
-            "html_attributes" => self.html_attributes = Some(input.parse()?),
-            "body_class" => self.body_class = Some(input.parse()?),
-            "takes" => self.takes = Some(input.parse()?),
-            "claims" => self.claims = Some(input.parse()?),
-            _ => return Ok(false),
-        }
-        Ok(true)
-    }
-
-    fn build(self, has_states: bool, input: ParseStream<'_>) -> syn::Result<Option<NativePage>> {
-        if self.component.is_some() && !has_states {
-            return Err(input.error("page requires states = [...]"));
-        }
-        if self.reactive_takes && self.takes.is_none() {
-            return Err(input.error("reactive_takes requires takes = Type"));
-        }
-        let span = input.span();
-        Ok(self.component.map(|component| NativePage {
-            component,
-            placement: self.placement,
-            document_url: self.document_url,
-            dom_group: self.dom_group,
-            root_id: self.root_id.unwrap_or_else(|| LitStr::new("main", span)),
-            root_class: self.root_class.unwrap_or_else(|| {
-                LitStr::new("flex min-h-0 min-w-0 flex-1 flex-col", span)
-            }),
-            stylesheet: self
-                .stylesheet
-                .unwrap_or_else(|| LitStr::new("./assets/index.css", span)),
-            html_attributes: self
-                .html_attributes
-                .unwrap_or_else(|| LitStr::new(r#"lang="en" class="h-full""#, span)),
-            body_class: self.body_class.unwrap_or_else(|| {
-                LitStr::new(
-                    "m-0 flex h-full min-h-0 flex-col overflow-hidden bg-background p-0 text-foreground antialiased",
-                    span,
-                )
-            }),
-            reports_title: self.reports_title,
-            favicon: self.favicon,
-            transparent: self.transparent,
-            owns_subtree: self.owns_subtree,
-            takes: self.takes,
-            reactive_takes: self.reactive_takes,
-            claims: self.claims,
-        }))
-    }
-}
-
 struct NativePage {
     component: Path,
     placement: Placement,
@@ -237,32 +224,96 @@ struct NativePage {
     takes: Option<Type>,
     reactive_takes: bool,
     claims: Option<Type>,
+    owner: Option<Path>,
+    aliases: Vec<LitStr>,
+    permissions: Vec<TokenStream>,
+}
+
+impl From<(NativePageBuilder, Path, Span)> for NativePage {
+    fn from((builder, component, span): (NativePageBuilder, Path, Span)) -> Self {
+        Self {
+            component,
+            placement: builder.placement,
+            document_url: builder.document_url,
+            dom_group: builder.dom_group,
+            root_id: builder.root_id.unwrap_or_else(|| LitStr::new("main", span)),
+            root_class: builder.root_class.unwrap_or_else(|| {
+                LitStr::new("flex min-h-0 min-w-0 flex-1 flex-col", span)
+            }),
+            stylesheet: builder
+                .stylesheet
+                .unwrap_or_else(|| LitStr::new("./assets/index.css", span)),
+            html_attributes: builder
+                .html_attributes
+                .unwrap_or_else(|| LitStr::new(r#"lang="en" class="h-full""#, span)),
+            body_class: builder.body_class.unwrap_or_else(|| {
+                LitStr::new(
+                    "m-0 flex h-full min-h-0 flex-col overflow-hidden bg-background p-0 text-foreground antialiased",
+                    span,
+                )
+            }),
+            reports_title: builder.reports_title,
+            favicon: builder.favicon,
+            transparent: builder.transparent,
+            owns_subtree: builder.owns_subtree,
+            takes: builder.takes,
+            reactive_takes: builder.reactive_takes,
+            claims: builder.claims,
+            owner: None,
+            aliases: Vec::new(),
+            permissions: Vec::new(),
+        }
+    }
 }
 
 impl Parse for Args {
     fn parse(input: ParseStream<'_>) -> syn::Result<Self> {
         let mut owner = None;
         let mut selector: Option<LitStr> = None;
-        let mut aliases = PageAliases(Vec::new());
+        let mut aliases = PageAliases::default();
         let mut states = None;
         let mut events = Vec::new();
         let mut native = NativePageBuilder::default();
         while !input.is_empty() {
             let key: Ident = input.parse()?;
-            let name = key.to_string();
-            if !native.parse_flag(&name) {
-                match name.as_str() {
-                    "states" => states = Some(Self::paths(input)?),
-                    "events" => events = Self::paths(input)?,
-                    "aliases" => aliases = PageAliases::parse(input)?,
-                    _ => {
-                        input.parse::<Token![=]>()?;
-                        match name.as_str() {
-                            "owner" => owner = Some(input.parse()?),
-                            "page" => selector = Some(input.parse()?),
-                            _ if native.parse_value(&name, input)? => {}
-                            _ => return Err(syn::Error::new_spanned(key, "unknown page option")),
-                        }
+            match key.to_string().as_str() {
+                "subtree" => native.owns_subtree = true,
+                "preserve_title" => native.reports_title = false,
+                "no_favicon" => native.favicon = false,
+                "transparent" => native.transparent = true,
+                "reactive_takes" => native.reactive_takes = true,
+                "states" | "events" => {
+                    input.parse::<Token![=]>()?;
+                    let content;
+                    bracketed!(content in input);
+                    let list: Vec<Path> =
+                        Punctuated::<Path, Token![,]>::parse_terminated(&content)?
+                            .into_iter()
+                            .collect();
+                    if key == "states" {
+                        states = Some(list);
+                    } else {
+                        events = list;
+                    }
+                }
+                "aliases" => aliases = input.parse()?,
+                other => {
+                    input.parse::<Token![=]>()?;
+                    match other {
+                        "owner" => owner = Some(input.parse()?),
+                        "page" => selector = Some(input.parse()?),
+                        "placement" => native.placement = input.parse()?,
+                        "component" => native.component = Some(input.parse()?),
+                        "document_url" => native.document_url = Some(input.parse()?),
+                        "dom_group" => native.dom_group = Some(input.parse()?),
+                        "root_id" => native.root_id = Some(input.parse()?),
+                        "root_class" => native.root_class = Some(input.parse()?),
+                        "stylesheet" => native.stylesheet = Some(input.parse()?),
+                        "html_attributes" => native.html_attributes = Some(input.parse()?),
+                        "body_class" => native.body_class = Some(input.parse()?),
+                        "takes" => native.takes = Some(input.parse()?),
+                        "claims" => native.claims = Some(input.parse()?),
+                        _ => return Err(syn::Error::new_spanned(key, "unknown page option")),
                     }
                 }
             }
@@ -270,8 +321,33 @@ impl Parse for Args {
                 input.parse::<Token![,]>()?;
             }
         }
-        aliases.validate(selector.as_ref(), input)?;
-        let native = native.build(states.is_some(), input)?;
+        if !aliases.entries.is_empty() && selector.is_none() {
+            return Err(input.error("aliases requires page = \"...\""));
+        }
+        let mut seen = Vec::new();
+        if let Some(primary) = &selector {
+            seen.push(primary.value());
+        }
+        for alias in &aliases.entries {
+            let value = alias.value();
+            if seen.contains(&value) {
+                return Err(syn::Error::new_spanned(
+                    alias,
+                    "duplicate page selector in aliases",
+                ));
+            }
+            seen.push(value);
+        }
+        if native.component.is_some() && states.is_none() {
+            return Err(input.error("page requires states = [...]"));
+        }
+        if native.reactive_takes && native.takes.is_none() {
+            return Err(input.error("reactive_takes requires takes = Type"));
+        }
+        let native = native
+            .component
+            .take()
+            .map(|component| NativePage::from((native, component, input.span())));
         Ok(Self {
             owner: owner.unwrap_or_else(|| parse_quote!(crate::Feature)),
             selector,
@@ -283,92 +359,28 @@ impl Parse for Args {
     }
 }
 
-impl Args {
-    fn paths(input: ParseStream<'_>) -> syn::Result<Vec<Path>> {
-        input.parse::<Token![=]>()?;
-        let content;
-        bracketed!(content in input);
-        Ok(Punctuated::<Path, Token![,]>::parse_terminated(&content)?
-            .into_iter()
-            .collect())
-    }
-
-    fn expand(self, input: DeriveInput) -> TokenStream {
-        let ident = &input.ident;
-        let owner = &self.owner;
-        let selector = match &self.selector {
-            Some(selector) => quote!(Some(#selector)),
-            None => quote!(None),
+impl From<NativePage> for TokenStream {
+    fn from(native: NativePage) -> Self {
+        let Some(owner) = &native.owner else {
+            return TokenStream::new();
         };
-        let states = &self.states;
-        let events = &self.events;
-        let permissions: Vec<_> = states
-            .iter()
-            .chain(events)
-            .map(|state| quote!(<#state as ::vmux_api::BinEvent>::PERMISSION))
-            .collect();
-        let alias_url_for = self.aliases.url_for(owner, self.selector.as_ref());
-        let native = self
-            .native
-            .as_ref()
-            .map(|native| native.expand(owner, &self.aliases.0, &permissions))
-            .unwrap_or_default();
-        let alias_registrations = self.aliases.registrations(owner, &permissions);
-        quote! {
-            #[allow(dead_code)]
-            #input
-
-            #[allow(unexpected_cfgs)]
-            impl #ident {
-                pub const PAGE_BINDINGS: &'static [::vmux_feature::PageBindingRegistration] = &[
-                    ::vmux_feature::PageBindingRegistration::of(#owner::MANIFEST, #selector, &[#(#permissions),*]),
-                    #(#alias_registrations,)*
-                ];
-
-                pub fn url() -> &'static str {
-                    Self::__vmux_binding().declaration().expect("valid page selector").url.as_str()
-                }
-
-                #alias_url_for
-
-                fn __vmux_binding() -> ::vmux_feature::FeaturePageBinding<#owner> {
-                    #(Self::__vmux_state::<#states>();)*
-                    #(Self::__vmux_event::<#events>();)*
-                    ::vmux_feature::FeaturePageBinding::new(#owner::MANIFEST, #selector)
-                }
-
-                fn __vmux_state<S: ::vmux_api::UiState>() {}
-                fn __vmux_event<E: ::vmux_api::HostEvent>() {}
-
-                #[cfg(not(target_os = "ios"))]
-                pub fn manifest() -> ::vmux_ecs::page::PageManifest {
-                    *Self::__vmux_binding().manifest().expect("valid page manifest")
-                }
-
-                #native
-            }
-        }
-    }
-}
-
-impl NativePage {
-    fn expand(&self, owner: &Path, aliases: &[LitStr], permissions: &[TokenStream]) -> TokenStream {
-        let component = &self.component;
-        let document_url = match &self.document_url {
+        let component = &native.component;
+        let document_url = match &native.document_url {
             Some(url) => quote!(Some(#url)),
             None => quote!(None),
         };
-        let dom_group = match &self.dom_group {
+        let dom_group = match &native.dom_group {
             Some(group) => quote!(Some(#group)),
             None => quote!(None),
         };
-        let (root_id, root_class, stylesheet) = (&self.root_id, &self.root_class, &self.stylesheet);
-        let (html_attributes, body_class) = (&self.html_attributes, &self.body_class);
+        let (root_id, root_class, stylesheet) =
+            (&native.root_id, &native.root_class, &native.stylesheet);
+        let (html_attributes, body_class) = (&native.html_attributes, &native.body_class);
         let (reports_title, favicon, transparent, owns_subtree) = (
-            self.reports_title,
-            self.favicon,
-            self.transparent,
-            self.owns_subtree,
+            native.reports_title,
+            native.favicon,
+            native.transparent,
+            native.owns_subtree,
         );
         let template = quote! {
             ::vmux_page::Page {
@@ -380,9 +392,23 @@ impl NativePage {
                 contract: None,
             }
         };
+        let permissions = &native.permissions;
         let permission_slice = quote!(&[#(#permissions),*]);
-        let plugin = self.plugin();
-        let plugin_body = if aliases.is_empty() {
+        let plugin = match native.placement {
+            Placement::Layout => quote!(::vmux_page::PagePlugin::as_layout(Self::page())),
+            Placement::Pane => quote!(::vmux_page::PagePlugin::in_pane(Self::page())),
+            Placement::Modal => quote!(::vmux_page::PagePlugin::as_modal(Self::page())),
+        };
+        let plugin = match (&native.takes, native.reactive_takes) {
+            (Some(takes), true) => quote!((#plugin).takes_reactive::<#takes>()),
+            (Some(takes), false) => quote!((#plugin).takes::<#takes>()),
+            _ => plugin,
+        };
+        let plugin = match &native.claims {
+            Some(claims) => quote!((#plugin).claims::<#claims>()),
+            None => plugin,
+        };
+        let plugin_body = if native.aliases.is_empty() {
             quote! {
                 (#plugin).with_setup(|app| {
                     app.add_plugins(::vmux_feature::FeatureBindingPlugin::pages(
@@ -391,7 +417,8 @@ impl NativePage {
                 })
             }
         } else {
-            let alias_inits: Vec<_> = aliases
+            let alias_inits: Vec<_> = native
+                .aliases
                 .iter()
                 .map(|alias| {
                     bind_page(
@@ -425,23 +452,6 @@ impl NativePage {
 
             #[cfg(not(target_os = "ios"))]
             pub fn plugin() -> ::vmux_page::PagePlugin { #plugin_body }
-        }
-    }
-
-    fn plugin(&self) -> TokenStream {
-        let plugin = match self.placement {
-            Placement::Layout => quote!(::vmux_page::PagePlugin::as_layout(Self::page())),
-            Placement::Pane => quote!(::vmux_page::PagePlugin::in_pane(Self::page())),
-            Placement::Modal => quote!(::vmux_page::PagePlugin::as_modal(Self::page())),
-        };
-        let plugin = match (&self.takes, self.reactive_takes) {
-            (Some(takes), true) => quote!((#plugin).takes_reactive::<#takes>()),
-            (Some(takes), false) => quote!((#plugin).takes::<#takes>()),
-            _ => plugin,
-        };
-        match &self.claims {
-            Some(claims) => quote!((#plugin).claims::<#claims>()),
-            None => plugin,
         }
     }
 }
@@ -480,7 +490,7 @@ enum Placement {
     Modal,
 }
 
-impl Placement {
+impl Parse for Placement {
     fn parse(input: ParseStream<'_>) -> syn::Result<Self> {
         let value: Ident = input.parse()?;
         match value.to_string().as_str() {

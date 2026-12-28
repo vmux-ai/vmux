@@ -1,4 +1,5 @@
 use proc_macro::TokenStream;
+use proc_macro2::TokenStream as TokenStream2;
 use syn::{DeriveInput, parse_macro_input};
 
 mod bin_event;
@@ -31,9 +32,9 @@ mod variant_names;
 #[proc_macro_attribute]
 pub fn menu(args: TokenStream, input: TokenStream) -> TokenStream {
     let item = parse_macro_input!(input as DeriveInput);
-    let deps = crate_path::CallerDeps::current();
-    match menu::Declaration::parse(args.into(), item, &deps.menu_crate()) {
-        Ok(declaration) => declaration.expand().into(),
+    let deps = crate_path::CallerDeps::default();
+    match menu::Declaration::try_from((args.into(), item, deps.menu_crate.as_str())) {
+        Ok(declaration) => TokenStream2::from(declaration).into(),
         Err(error) => error.to_compile_error().into(),
     }
 }
@@ -41,9 +42,9 @@ pub fn menu(args: TokenStream, input: TokenStream) -> TokenStream {
 #[proc_macro_attribute]
 pub fn channels(args: TokenStream, input: TokenStream) -> TokenStream {
     let item = parse_macro_input!(input as DeriveInput);
-    let deps = crate_path::CallerDeps::current();
-    match channel::Declaration::parse(args.into(), item, &deps.channel_crate()) {
-        Ok(declaration) => declaration.expand().into(),
+    let deps = crate_path::CallerDeps::default();
+    match channel::Declaration::try_from((args.into(), item, deps.channel_crate.as_str())) {
+        Ok(declaration) => TokenStream2::from(declaration).into(),
         Err(error) => error.to_compile_error().into(),
     }
 }
@@ -51,8 +52,8 @@ pub fn channels(args: TokenStream, input: TokenStream) -> TokenStream {
 #[proc_macro_attribute]
 pub fn types(args: TokenStream, input: TokenStream) -> TokenStream {
     let item = parse_macro_input!(input as DeriveInput);
-    match store::Declaration::parse_types(args.into(), item) {
-        Ok(declaration) => declaration.expand_types().into(),
+    match store::Declaration::try_from((args.into(), item, None)) {
+        Ok(declaration) => TokenStream2::from(declaration).into(),
         Err(error) => error.to_compile_error().into(),
     }
 }
@@ -60,9 +61,9 @@ pub fn types(args: TokenStream, input: TokenStream) -> TokenStream {
 #[proc_macro_attribute]
 pub fn store(args: TokenStream, input: TokenStream) -> TokenStream {
     let item = parse_macro_input!(input as DeriveInput);
-    let deps = crate_path::CallerDeps::current();
-    match store::Declaration::parse(args.into(), item, &deps.store_crate()) {
-        Ok(declaration) => declaration.expand().into(),
+    let deps = crate_path::CallerDeps::default();
+    match store::Declaration::try_from((args.into(), item, Some(deps.store_crate.as_str()))) {
+        Ok(declaration) => TokenStream2::from(declaration).into(),
         Err(error) => error.to_compile_error().into(),
     }
 }
@@ -70,8 +71,8 @@ pub fn store(args: TokenStream, input: TokenStream) -> TokenStream {
 #[proc_macro_attribute]
 pub fn contract(args: TokenStream, input: TokenStream) -> TokenStream {
     let input = parse_macro_input!(input as DeriveInput);
-    let deps = crate_path::CallerDeps::current();
-    match contract::expand(args.into(), input, &deps.wire_paths()) {
+    let deps = crate_path::CallerDeps::default();
+    match contract::expand(args.into(), input, &deps.wire_paths) {
         Ok(tokens) => tokens.into(),
         Err(error) => error.to_compile_error().into(),
     }
@@ -89,13 +90,13 @@ pub fn command(args: TokenStream, input: TokenStream) -> TokenStream {
 #[proc_macro_attribute]
 pub fn host_event(args: TokenStream, input: TokenStream) -> TokenStream {
     let input = parse_macro_input!(input as DeriveInput);
-    let deps = crate_path::CallerDeps::current();
+    let deps = crate_path::CallerDeps::default();
     match bin_event::expand(
         args.into(),
         input,
         bin_event::Direction::Host,
-        &deps.api_crate(),
-        &deps.wire_paths(),
+        &deps.api_crate,
+        &deps.wire_paths,
     ) {
         Ok(tokens) => tokens.into(),
         Err(error) => error.to_compile_error().into(),
@@ -105,13 +106,13 @@ pub fn host_event(args: TokenStream, input: TokenStream) -> TokenStream {
 #[proc_macro_attribute]
 pub fn ui_event(args: TokenStream, input: TokenStream) -> TokenStream {
     let input = parse_macro_input!(input as DeriveInput);
-    let deps = crate_path::CallerDeps::current();
+    let deps = crate_path::CallerDeps::default();
     match bin_event::expand(
         args.into(),
         input,
         bin_event::Direction::Ui,
-        &deps.api_crate(),
-        &deps.wire_paths(),
+        &deps.api_crate,
+        &deps.wire_paths,
     ) {
         Ok(tokens) => tokens.into(),
         Err(error) => error.to_compile_error().into(),
@@ -121,13 +122,13 @@ pub fn ui_event(args: TokenStream, input: TokenStream) -> TokenStream {
 #[proc_macro_attribute]
 pub fn agent(args: TokenStream, input: TokenStream) -> TokenStream {
     let input = parse_macro_input!(input as DeriveInput);
-    let deps = crate_path::CallerDeps::current();
+    let deps = crate_path::CallerDeps::default();
     match bin_event::expand(
         args.into(),
         input,
         bin_event::Direction::Agent,
-        &deps.api_crate(),
-        &deps.wire_paths(),
+        &deps.api_crate,
+        &deps.wire_paths,
     ) {
         Ok(tokens) => tokens.into(),
         Err(error) => error.to_compile_error().into(),
@@ -146,13 +147,13 @@ pub fn ui_event_variants(args: TokenStream, input: TokenStream) -> TokenStream {
 #[proc_macro_attribute]
 pub fn bidirectional_event(args: TokenStream, input: TokenStream) -> TokenStream {
     let input = parse_macro_input!(input as DeriveInput);
-    let deps = crate_path::CallerDeps::current();
+    let deps = crate_path::CallerDeps::default();
     match bin_event::expand(
         args.into(),
         input,
         bin_event::Direction::Both,
-        &deps.api_crate(),
-        &deps.wire_paths(),
+        &deps.api_crate,
+        &deps.wire_paths,
     ) {
         Ok(tokens) => tokens.into(),
         Err(error) => error.to_compile_error().into(),
@@ -162,8 +163,8 @@ pub fn bidirectional_event(args: TokenStream, input: TokenStream) -> TokenStream
 #[proc_macro_attribute]
 pub fn ui_state(args: TokenStream, input: TokenStream) -> TokenStream {
     let input = parse_macro_input!(input as DeriveInput);
-    let deps = crate_path::CallerDeps::current();
-    match ui_state::expand_state(args.into(), input, &deps.api_crate(), &deps.wire_paths()) {
+    let deps = crate_path::CallerDeps::default();
+    match ui_state::expand_state(args.into(), input, &deps.api_crate, &deps.wire_paths) {
         Ok(tokens) => tokens.into(),
         Err(error) => error.to_compile_error().into(),
     }
@@ -172,8 +173,8 @@ pub fn ui_state(args: TokenStream, input: TokenStream) -> TokenStream {
 #[proc_macro_attribute]
 pub fn ui_state_patch(args: TokenStream, input: TokenStream) -> TokenStream {
     let input = parse_macro_input!(input as DeriveInput);
-    let deps = crate_path::CallerDeps::current();
-    match ui_state::expand_patch(args.into(), input, &deps.api_crate(), &deps.wire_paths()) {
+    let deps = crate_path::CallerDeps::default();
+    match ui_state::expand_patch(args.into(), input, &deps.api_crate, &deps.wire_paths) {
         Ok(tokens) => tokens.into(),
         Err(error) => error.to_compile_error().into(),
     }
@@ -188,8 +189,8 @@ pub fn page(args: TokenStream, input: TokenStream) -> TokenStream {
             page::expand(args.into(), derive_input)
         }
         syn::Item::Fn(item_fn) => {
-            let deps = crate_path::CallerDeps::current();
-            page_fn::expand(args.into(), item_fn, &deps.page_crate(), &deps.api_crate())
+            let deps = crate_path::CallerDeps::default();
+            page_fn::expand(args.into(), item_fn, &deps.page_crate, &deps.api_crate)
         }
         other => Err(syn::Error::new_spanned(
             other,
@@ -214,8 +215,8 @@ pub fn service_message(args: TokenStream, input: TokenStream) -> TokenStream {
 #[proc_macro_attribute]
 pub fn string_id(_args: TokenStream, input: TokenStream) -> TokenStream {
     let input = parse_macro_input!(input as DeriveInput);
-    let deps = crate_path::CallerDeps::current();
-    match string_id::expand(input, &deps.wire_paths()) {
+    let deps = crate_path::CallerDeps::default();
+    match string_id::expand(input, &deps.wire_paths) {
         Ok(tokens) => tokens.into(),
         Err(error) => error.to_compile_error().into(),
     }
@@ -251,8 +252,8 @@ pub fn variant_names(_args: TokenStream, input: TokenStream) -> TokenStream {
 #[proc_macro_attribute]
 pub fn system_set(args: TokenStream, input: TokenStream) -> TokenStream {
     let item = parse_macro_input!(input as DeriveInput);
-    match system_set::Declaration::parse(args.into(), item) {
-        Ok(declaration) => declaration.expand().into(),
+    match system_set::Declaration::try_from((args.into(), item)) {
+        Ok(declaration) => TokenStream2::from(declaration).into(),
         Err(error) => error.to_compile_error().into(),
     }
 }
@@ -260,8 +261,8 @@ pub fn system_set(args: TokenStream, input: TokenStream) -> TokenStream {
 #[proc_macro_attribute]
 pub fn phantom_default(args: TokenStream, input: TokenStream) -> TokenStream {
     let item = parse_macro_input!(input as DeriveInput);
-    match phantom_default::Declaration::parse(args.into(), item) {
-        Ok(declaration) => declaration.expand().into(),
+    match phantom_default::Declaration::try_from((args.into(), item)) {
+        Ok(declaration) => TokenStream2::from(declaration).into(),
         Err(error) => error.to_compile_error().into(),
     }
 }
@@ -269,9 +270,9 @@ pub fn phantom_default(args: TokenStream, input: TokenStream) -> TokenStream {
 #[proc_macro_attribute]
 pub fn plugin(args: TokenStream, input: TokenStream) -> TokenStream {
     let item = parse_macro_input!(input as DeriveInput);
-    let deps = crate_path::CallerDeps::current();
-    match plugin::Declaration::parse(args.into(), item, deps.plugin_paths()) {
-        Ok(declaration) => declaration.expand().into(),
+    let deps = crate_path::CallerDeps::default();
+    match plugin::Declaration::try_from((args.into(), item, deps.plugin_paths)) {
+        Ok(declaration) => TokenStream2::from(declaration).into(),
         Err(error) => error.to_compile_error().into(),
     }
 }
@@ -279,8 +280,8 @@ pub fn plugin(args: TokenStream, input: TokenStream) -> TokenStream {
 #[proc_macro_attribute]
 pub fn component(args: TokenStream, input: TokenStream) -> TokenStream {
     let item = parse_macro_input!(input as DeriveInput);
-    match component::Declaration::parse(args.into(), item) {
-        Ok(declaration) => declaration.expand().into(),
+    match component::Declaration::try_from((args.into(), item)) {
+        Ok(declaration) => TokenStream2::from(declaration).into(),
         Err(error) => error.to_compile_error().into(),
     }
 }
@@ -289,9 +290,12 @@ pub fn component(args: TokenStream, input: TokenStream) -> TokenStream {
 pub fn feature_manifest(args: TokenStream, input: TokenStream) -> TokenStream {
     let item = parse_macro_input!(input as DeriveInput);
     let call_site_file = proc_macro::Span::call_site().local_file();
-    match feature_manifest::Declaration::parse(args.into(), item, "::vmux_feature")
-        .and_then(|declaration| declaration.expand(call_site_file.as_deref()))
-    {
+    match feature_manifest::Declaration::try_from((args.into(), item, "::vmux_feature")).and_then(
+        |mut declaration| {
+            declaration.call_site_file = call_site_file;
+            TokenStream2::try_from(declaration)
+        },
+    ) {
         Ok(tokens) => tokens.into(),
         Err(error) => error.to_compile_error().into(),
     }
@@ -300,10 +304,8 @@ pub fn feature_manifest(args: TokenStream, input: TokenStream) -> TokenStream {
 #[proc_macro_attribute]
 pub fn cli_command(args: TokenStream, input: TokenStream) -> TokenStream {
     let item = parse_macro_input!(input as DeriveInput);
-    match cli_command::Declaration::parse(args.into(), item, "::vmux_feature")
-        .and_then(|declaration| declaration.expand())
-    {
-        Ok(tokens) => tokens.into(),
+    match cli_command::Declaration::try_from((args.into(), item, "::vmux_feature")) {
+        Ok(declaration) => TokenStream2::from(declaration).into(),
         Err(error) => error.to_compile_error().into(),
     }
 }

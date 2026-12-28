@@ -10,17 +10,12 @@ pub(crate) struct PluginPaths {
     pub(crate) ecs: Path,
 }
 
-impl PluginPaths {
-    #[cfg(test)]
-    pub(crate) fn direct() -> Self {
+impl Default for PluginPaths {
+    fn default() -> Self {
         Self {
             app: syn::parse_quote!(::bevy_app),
             ecs: syn::parse_quote!(::vmux_ecs),
         }
-    }
-
-    pub(crate) fn new(app: Path, ecs: Path) -> Self {
-        Self { app, ecs }
     }
 }
 
@@ -30,12 +25,10 @@ pub(crate) struct Declaration {
     paths: PluginPaths,
 }
 
-impl Declaration {
-    pub(crate) fn parse(
-        args: TokenStream,
-        item: DeriveInput,
-        paths: PluginPaths,
-    ) -> syn::Result<Self> {
+impl TryFrom<(TokenStream, DeriveInput, PluginPaths)> for Declaration {
+    type Error = syn::Error;
+
+    fn try_from((args, item, paths): (TokenStream, DeriveInput, PluginPaths)) -> syn::Result<Self> {
         if !matches!(item.data, Data::Struct(_)) {
             return Err(syn::Error::new_spanned(
                 &item,
@@ -43,7 +36,14 @@ impl Declaration {
             ));
         }
         let args = syn::parse2::<Arguments>(args)?;
-        if args.is_empty() {
+        let empty = args.requires.is_empty()
+            && args.messages.is_empty()
+            && args.resources.is_empty()
+            && args.types.is_empty()
+            && args.ui_states.is_empty()
+            && args.ui_events.is_empty()
+            && args.configure.is_none();
+        if empty {
             return Err(syn::Error::new_spanned(
                 &item,
                 "#[plugin] requires at least one clause or `configure`",
@@ -51,35 +51,16 @@ impl Declaration {
         }
         Ok(Self { item, args, paths })
     }
-
-    pub(crate) fn expand(&self) -> TokenStream {
-        let item = &self.item;
-        let name = &item.ident;
-        let app_crate = &self.paths.app;
-        let (impl_generics, ty_generics, where_clause) = item.generics.split_for_impl();
-        let statements = self.paths.build_statements(&self.args);
-        let unique = if self.args.non_unique {
-            quote!(
-                fn is_unique(&self) -> bool {
-                    false
-                }
-            )
-        } else {
-            TokenStream::new()
-        };
-        quote! {
-            #item
-            impl #impl_generics #app_crate::Plugin for #name #ty_generics #where_clause {
-                fn build(&self, app: &mut #app_crate::App) { #(#statements)* }
-                #unique
-            }
-        }
-    }
 }
 
-impl PluginPaths {
-    fn build_statements(&self, args: &Arguments) -> Vec<TokenStream> {
-        let ecs_crate = &self.ecs;
+impl From<Declaration> for TokenStream {
+    fn from(declaration: Declaration) -> Self {
+        let item = &declaration.item;
+        let name = &item.ident;
+        let app_crate = &declaration.paths.app;
+        let ecs_crate = &declaration.paths.ecs;
+        let args = &declaration.args;
+        let (impl_generics, ty_generics, where_clause) = item.generics.split_for_impl();
         let mut statements = Vec::new();
         for required in &args.requires {
             if has_generic_args(required) {
@@ -126,7 +107,22 @@ impl PluginPaths {
             Some(ConfigureTarget::Function(path)) => statements.push(quote!(#path(app);)),
             None => {}
         }
-        statements
+        let unique = if args.non_unique {
+            quote!(
+                fn is_unique(&self) -> bool {
+                    false
+                }
+            )
+        } else {
+            TokenStream::new()
+        };
+        quote! {
+            #item
+            impl #impl_generics #app_crate::Plugin for #name #ty_generics #where_clause {
+                fn build(&self, app: &mut #app_crate::App) { #(#statements)* }
+                #unique
+            }
+        }
     }
 }
 
@@ -153,91 +149,63 @@ struct Arguments {
     seen_ui_events: bool,
 }
 
-impl Arguments {
-    fn is_empty(&self) -> bool {
-        self.requires.is_empty()
-            && self.messages.is_empty()
-            && self.resources.is_empty()
-            && self.types.is_empty()
-            && self.ui_states.is_empty()
-            && self.ui_events.is_empty()
-            && self.configure.is_none()
-    }
-
-    fn parse_list(
-        input: ParseStream,
-        name: &Ident,
-        seen: &mut bool,
-        target: &mut Vec<Type>,
-    ) -> syn::Result<()> {
-        if *seen {
-            return Err(syn::Error::new_spanned(name, format!("duplicate `{name}`")));
-        }
-        *seen = true;
-        let content;
-        parenthesized!(content in input);
-        let items = Punctuated::<Type, Token![,]>::parse_terminated(&content)?;
-        if items.is_empty() {
-            return Err(syn::Error::new_spanned(
-                name,
-                format!("`{name}(...)` cannot be empty"),
-            ));
-        }
-        target.extend(items);
-        Ok(())
-    }
-
-    fn parse_clause(&mut self, input: ParseStream) -> syn::Result<()> {
-        let name: Ident = input.parse()?;
-        match name.to_string().as_str() {
-            "requires" => {
-                Self::parse_list(input, &name, &mut self.seen_requires, &mut self.requires)
-            }
-            "messages" => {
-                Self::parse_list(input, &name, &mut self.seen_messages, &mut self.messages)
-            }
-            "resources" => {
-                Self::parse_list(input, &name, &mut self.seen_resources, &mut self.resources)
-            }
-            "types" => Self::parse_list(input, &name, &mut self.seen_types, &mut self.types),
-            "ui_states" => {
-                Self::parse_list(input, &name, &mut self.seen_ui_states, &mut self.ui_states)
-            }
-            "ui_events" => {
-                Self::parse_list(input, &name, &mut self.seen_ui_events, &mut self.ui_events)
-            }
-            "configure" => {
-                if self.configure.is_some() {
-                    return Err(syn::Error::new_spanned(name, "duplicate `configure`"));
-                }
-                if input.peek(Token![=]) {
-                    input.parse::<Token![=]>()?;
-                    self.configure = Some(ConfigureTarget::Function(input.parse()?));
-                } else {
-                    self.configure = Some(ConfigureTarget::Method);
-                }
-                Ok(())
-            }
-            "non_unique" => {
-                if self.non_unique {
-                    return Err(syn::Error::new_spanned(name, "duplicate `non_unique`"));
-                }
-                self.non_unique = true;
-                Ok(())
-            }
-            _ => Err(syn::Error::new_spanned(
-                name,
-                "expected `requires`, `messages`, `resources`, `types`, `ui_states`, `ui_events`, `configure`, or `non_unique`",
-            )),
-        }
-    }
-}
-
 impl Parse for Arguments {
     fn parse(input: ParseStream) -> syn::Result<Self> {
         let mut args = Self::default();
         while !input.is_empty() {
-            args.parse_clause(input)?;
+            let name: Ident = input.parse()?;
+            let list_target = match name.to_string().as_str() {
+                "requires" => Some((&mut args.seen_requires, &mut args.requires)),
+                "messages" => Some((&mut args.seen_messages, &mut args.messages)),
+                "resources" => Some((&mut args.seen_resources, &mut args.resources)),
+                "types" => Some((&mut args.seen_types, &mut args.types)),
+                "ui_states" => Some((&mut args.seen_ui_states, &mut args.ui_states)),
+                "ui_events" => Some((&mut args.seen_ui_events, &mut args.ui_events)),
+                "configure" => {
+                    if args.configure.is_some() {
+                        return Err(syn::Error::new_spanned(name, "duplicate `configure`"));
+                    }
+                    if input.peek(Token![=]) {
+                        input.parse::<Token![=]>()?;
+                        args.configure = Some(ConfigureTarget::Function(input.parse()?));
+                    } else {
+                        args.configure = Some(ConfigureTarget::Method);
+                    }
+                    None
+                }
+                "non_unique" => {
+                    if args.non_unique {
+                        return Err(syn::Error::new_spanned(name, "duplicate `non_unique`"));
+                    }
+                    args.non_unique = true;
+                    None
+                }
+                _ => {
+                    return Err(syn::Error::new_spanned(
+                        name,
+                        "expected `requires`, `messages`, `resources`, `types`, `ui_states`, `ui_events`, `configure`, or `non_unique`",
+                    ));
+                }
+            };
+            if let Some((seen, target)) = list_target {
+                if *seen {
+                    return Err(syn::Error::new_spanned(
+                        &name,
+                        format!("duplicate `{name}`"),
+                    ));
+                }
+                *seen = true;
+                let content;
+                parenthesized!(content in input);
+                let items = Punctuated::<Type, Token![,]>::parse_terminated(&content)?;
+                if items.is_empty() {
+                    return Err(syn::Error::new_spanned(
+                        &name,
+                        format!("`{name}(...)` cannot be empty"),
+                    ));
+                }
+                target.extend(items);
+            }
             if input.peek(Token![,]) {
                 input.parse::<Token![,]>()?;
             } else if !input.is_empty() {
@@ -278,10 +246,8 @@ mod tests {
             configure,
             non_unique,
         };
-        let output = Declaration::parse(args, item, PluginPaths::direct())
-            .unwrap()
-            .expand()
-            .to_string();
+        let declaration = Declaration::try_from((args, item, PluginPaths::default())).unwrap();
+        let output = TokenStream::from(declaration).to_string();
         assert!(
             output
                 .contains("if ! app . is_plugin_added :: < OperationPlugin > () { app . add_plugins (OperationPlugin) ; }")
@@ -307,14 +273,13 @@ mod tests {
         let item: DeriveInput = parse_quote! {
             pub struct CustomPlugin;
         };
-        let output = Declaration::parse(
+        let declaration = Declaration::try_from((
             quote!(requires(TimePlugin), configure = setup),
             item,
-            PluginPaths::direct(),
-        )
-        .unwrap()
-        .expand()
-        .to_string();
+            PluginPaths::default(),
+        ))
+        .unwrap();
+        let output = TokenStream::from(declaration).to_string();
         assert!(output.contains("setup (app) ;"));
     }
 
@@ -361,7 +326,7 @@ mod tests {
             ),
         ];
         for (args, item) in cases {
-            assert!(Declaration::parse(args, item, PluginPaths::direct()).is_err());
+            assert!(Declaration::try_from((args, item, PluginPaths::default())).is_err());
         }
     }
 }

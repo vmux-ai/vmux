@@ -1540,10 +1540,6 @@ crates/sdk/vmux_lsp/src/tests/requests.rs|3
 crates/sdk/vmux_lsp/src/tool_runtime/tests.rs|23
 crates/sdk/vmux_lsp/src/uri.rs|1
 crates/sdk/vmux_lsp/src/workspace_edit.rs|5
-crates/sdk/vmux_macro/src/command/parse.rs|1
-crates/sdk/vmux_macro/src/crate_path.rs|1
-crates/sdk/vmux_macro/src/feature_manifest.rs|1
-crates/sdk/vmux_macro/src/manifest_gen.rs|20
 crates/sdk/vmux_markdown/src/document/frames.rs|1
 crates/sdk/vmux_markdown/src/frontmatter/edit.rs|1
 crates/sdk/vmux_markdown/src/map.rs|2

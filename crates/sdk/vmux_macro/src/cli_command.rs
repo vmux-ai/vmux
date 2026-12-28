@@ -1,37 +1,28 @@
 use proc_macro2::TokenStream;
-use quote::quote;
+use quote::{ToTokens, quote};
 use syn::parse::{Parse, ParseStream};
 use syn::{
-    Attribute, Data, DeriveInput, Fields, GenericArgument, Ident, LitStr, Path, PathArguments,
-    Token, Type,
+    Data, DeriveInput, Fields, GenericArgument, Ident, LitStr, Path, PathArguments, Token, Type,
 };
 
 pub(crate) struct Declaration {
     item: DeriveInput,
     command: LitStr,
     crate_path: Path,
+    fields: Option<Vec<(Ident, Type, LitStr)>>,
 }
 
-impl Declaration {
-    pub(crate) fn parse(
-        args: TokenStream,
-        item: DeriveInput,
-        default_crate: &str,
+impl TryFrom<(TokenStream, DeriveInput, &str)> for Declaration {
+    type Error = syn::Error;
+
+    fn try_from(
+        (args, mut item, default_crate): (TokenStream, DeriveInput, &str),
     ) -> syn::Result<Self> {
         if !item.generics.params.is_empty() || item.generics.where_clause.is_some() {
             return Err(syn::Error::new_spanned(
                 &item.generics,
                 "#[cli_command] cannot be used on a generic struct",
             ));
-        }
-        match &item.data {
-            Data::Struct(data) if matches!(&data.fields, Fields::Unit | Fields::Named(_)) => {}
-            _ => {
-                return Err(syn::Error::new_spanned(
-                    &item,
-                    "#[cli_command] applies to a unit or named-field struct",
-                ));
-            }
         }
         let parsed = syn::parse2::<Arguments>(args)?;
         let Some(command) = parsed.command else {
@@ -44,26 +35,84 @@ impl Declaration {
             Some(path) => path,
             None => syn::parse_str::<Path>(default_crate)?,
         };
-        CommandFields(&item).validate()?;
+        let fields = match &mut item.data {
+            Data::Struct(data) => match &mut data.fields {
+                Fields::Unit => None,
+                Fields::Named(named) => {
+                    let mut parsed_fields = Vec::with_capacity(named.named.len());
+                    for field in &mut named.named {
+                        let ident = field.ident.clone().ok_or_else(|| {
+                            syn::Error::new_spanned(&*field, "named field has ident")
+                        })?;
+                        let mut override_name = None;
+                        for attr in &field.attrs {
+                            if !attr.path().is_ident("cli") {
+                                continue;
+                            }
+                            let arg: FieldArg = attr.parse_args()?;
+                            if override_name.is_some() {
+                                return Err(syn::Error::new_spanned(
+                                    attr,
+                                    "duplicate #[cli(...)] attribute",
+                                ));
+                            }
+                            override_name = Some(arg.arg);
+                        }
+                        field.attrs.retain(|attr| !attr.path().is_ident("cli"));
+                        let arg_name = override_name
+                            .unwrap_or_else(|| LitStr::new(&ident.to_string(), ident.span()));
+                        parsed_fields.push((ident, field.ty.clone(), arg_name));
+                    }
+                    Some(parsed_fields)
+                }
+                Fields::Unnamed(_) => {
+                    return Err(syn::Error::new_spanned(
+                        &item,
+                        "#[cli_command] applies to a unit or named-field struct",
+                    ));
+                }
+            },
+            _ => {
+                return Err(syn::Error::new_spanned(
+                    &item,
+                    "#[cli_command] applies to a unit or named-field struct",
+                ));
+            }
+        };
         Ok(Self {
             item,
             command,
             crate_path,
+            fields,
         })
     }
+}
 
-    pub(crate) fn expand(&self) -> syn::Result<TokenStream> {
-        let mut emitted = self.item.clone();
-        let body = CommandFieldsBuilder {
-            input: &mut emitted,
-            crate_path: &self.crate_path,
-        }
-        .build_body()?;
+impl From<Declaration> for TokenStream {
+    fn from(declaration: Declaration) -> Self {
+        let emitted = &declaration.item;
         let ident = &emitted.ident;
-        let command = &self.command;
-        let crate_path = &self.crate_path;
+        let command = &declaration.command;
+        let crate_path = &declaration.crate_path;
+        let body = match &declaration.fields {
+            None => quote! {
+                let _ = invocation;
+                ::core::result::Result::Ok(Self)
+            },
+            Some(fields) => {
+                let inits = fields.iter().map(|(field_ident, ty, arg_name)| {
+                    let expr = CommandFields(ty, arg_name, crate_path);
+                    quote! { #field_ident: #expr }
+                });
+                quote! {
+                    ::core::result::Result::Ok(Self {
+                        #(#inits,)*
+                    })
+                }
+            }
+        };
 
-        Ok(quote! {
+        quote! {
             #emitted
 
             impl ::core::convert::TryFrom<&::vmux_ecs::cli::CliInvocation> for #ident {
@@ -81,62 +130,83 @@ impl Declaration {
                 pub const REGISTRATION: #crate_path::cli::CliCommandRegistration =
                     #crate_path::cli::CliCommandRegistration::of::<Self>(#command);
             }
-        })
-    }
-}
-
-struct CommandFields<'a>(&'a DeriveInput);
-
-impl CommandFields<'_> {
-    fn validate(&self) -> syn::Result<()> {
-        let Data::Struct(data) = &self.0.data else {
-            return Ok(());
-        };
-        let Fields::Named(fields) = &data.fields else {
-            return Ok(());
-        };
-        for field in &fields.named {
-            let _ = FieldArg::extract(&field.attrs)?;
         }
-        Ok(())
     }
 }
 
-struct CommandFieldsBuilder<'a> {
-    input: &'a mut DeriveInput,
-    crate_path: &'a Path,
-}
+struct CommandFields<'a>(&'a Type, &'a LitStr, &'a Path);
 
-impl CommandFieldsBuilder<'_> {
-    fn build_body(self) -> syn::Result<TokenStream> {
-        let Data::Struct(data) = &mut self.input.data else {
-            unreachable!()
+impl ToTokens for CommandFields<'_> {
+    fn to_tokens(&self, tokens: &mut TokenStream) {
+        let (ty, arg_name, crate_path) = (self.0, self.1, self.2);
+        let segment = match ty {
+            Type::Path(path) if path.qself.is_none() => path.path.segments.last(),
+            _ => None,
         };
-        match &mut data.fields {
-            Fields::Unit => Ok(quote! {
-                let _ = invocation;
-                ::core::result::Result::Ok(Self)
-            }),
-            Fields::Named(fields) => {
-                let mut inits = Vec::with_capacity(fields.named.len());
-                for field in &mut fields.named {
-                    let ident = field.ident.clone().expect("named field has ident");
-                    let arg_name = match FieldArg::extract(&field.attrs)? {
-                        Some(override_name) => override_name,
-                        None => LitStr::new(&ident.to_string(), ident.span()),
-                    };
-                    field.attrs.retain(|attr| !attr.path().is_ident("cli"));
-                    let expr = FieldArg::parse_expr(&field.ty, &arg_name, self.crate_path);
-                    inits.push(quote! { #ident: #expr });
-                }
-                Ok(quote! {
-                    ::core::result::Result::Ok(Self {
-                        #(#inits,)*
-                    })
-                })
+        if segment.is_some_and(|seg| seg.ident == "bool" && seg.arguments.is_empty()) {
+            quote! { ::vmux_ecs::cli::CliFlag::from((invocation, #arg_name)).0 }.to_tokens(tokens);
+            return;
+        }
+        let arg = quote! { ::vmux_ecs::cli::CliArgValue::from((invocation, #arg_name)).0 };
+        let err = quote! { #crate_path::cli::CliCommandParseError };
+        if segment.is_some_and(|seg| seg.ident == "String" && seg.arguments.is_empty()) {
+            quote! { #arg.map(::std::string::ToString::to_string).ok_or(#err::MissingArgument(#arg_name))? }
+                .to_tokens(tokens);
+            return;
+        }
+        let inner = segment.and_then(|seg| {
+            let PathArguments::AngleBracketed(args) = &seg.arguments else {
+                return None;
+            };
+            if args.args.len() != 1 {
+                return None;
             }
-            Fields::Unnamed(_) => unreachable!(),
+            match args.args.first()? {
+                GenericArgument::Type(inner) => Some((&seg.ident, inner)),
+                _ => None,
+            }
+        });
+        if let Some((wrapper, inner)) = inner {
+            let inner_is_string = matches!(
+                inner,
+                Type::Path(path)
+                    if path.qself.is_none()
+                        && path
+                            .path
+                            .segments
+                            .last()
+                            .is_some_and(|seg| seg.ident == "String" && seg.arguments.is_empty())
+            );
+            if wrapper == "Option" {
+                let expr = if inner_is_string {
+                    quote! { #arg.map(::std::string::ToString::to_string) }
+                } else {
+                    quote! {
+                        match #arg {
+                            ::core::option::Option::Some(raw) => ::core::option::Option::Some(
+                                raw.parse::<#inner>().map_err(|_| #err::InvalidValue { argument: #arg_name, value: raw.to_string() })?,
+                            ),
+                            ::core::option::Option::None => ::core::option::Option::None,
+                        }
+                    }
+                };
+                expr.to_tokens(tokens);
+                return;
+            }
+            if wrapper == "Vec" && inner_is_string {
+                quote! {
+                    ::vmux_ecs::cli::CliArgValues::from((invocation, #arg_name))
+                        .0.into_iter().map(::std::string::ToString::to_string).collect()
+                }
+                .to_tokens(tokens);
+                return;
+            }
         }
+        quote! {{
+            let raw = #arg.ok_or(#err::MissingArgument(#arg_name))?;
+            raw.parse::<#ty>().map_err(|_| #err::InvalidValue { argument: #arg_name, value: raw.to_string() })?
+        }}
+        .to_tokens(tokens);
     }
 }
 
@@ -190,98 +260,6 @@ struct FieldArg {
     arg: LitStr,
 }
 
-impl FieldArg {
-    fn extract(attrs: &[Attribute]) -> syn::Result<Option<LitStr>> {
-        let mut found = None;
-        for attr in attrs {
-            if !attr.path().is_ident("cli") {
-                continue;
-            }
-            let parsed: Self = attr.parse_args()?;
-            if found.is_some() {
-                return Err(syn::Error::new_spanned(
-                    attr,
-                    "duplicate #[cli(...)] attribute",
-                ));
-            }
-            found = Some(parsed.arg);
-        }
-        Ok(found)
-    }
-
-    fn parse_expr(ty: &Type, arg_name: &LitStr, crate_path: &Path) -> TokenStream {
-        if Self::is_path_ident(ty, "bool") {
-            return quote! { ::vmux_ecs::cli::CliFlag::from((invocation, #arg_name)).0 };
-        }
-        let arg = quote! { ::vmux_ecs::cli::CliArgValue::from((invocation, #arg_name)).0 };
-        let err = quote! { #crate_path::cli::CliCommandParseError };
-        if Self::is_path_ident(ty, "String") {
-            return quote! { #arg.map(::std::string::ToString::to_string).ok_or(#err::MissingArgument(#arg_name))? };
-        }
-        if let Some(inner) = Self::single_type_arg(ty, "Option") {
-            if Self::is_path_ident(inner, "String") {
-                return quote! { #arg.map(::std::string::ToString::to_string) };
-            }
-            return quote! {
-                match #arg {
-                    ::core::option::Option::Some(raw) => ::core::option::Option::Some(
-                        raw.parse::<#inner>().map_err(|_| #err::InvalidValue { argument: #arg_name, value: raw.to_string() })?,
-                    ),
-                    ::core::option::Option::None => ::core::option::Option::None,
-                }
-            };
-        }
-        if let Some(inner) = Self::single_type_arg(ty, "Vec")
-            && Self::is_path_ident(inner, "String")
-        {
-            return quote! {
-                ::vmux_ecs::cli::CliArgValues::from((invocation, #arg_name))
-                    .0.into_iter().map(::std::string::ToString::to_string).collect()
-            };
-        }
-        quote! {{
-            let raw = #arg.ok_or(#err::MissingArgument(#arg_name))?;
-            raw.parse::<#ty>().map_err(|_| #err::InvalidValue { argument: #arg_name, value: raw.to_string() })?
-        }}
-    }
-
-    fn is_path_ident(ty: &Type, name: &str) -> bool {
-        let Type::Path(path) = ty else {
-            return false;
-        };
-        if path.qself.is_some() {
-            return false;
-        }
-        path.path
-            .segments
-            .last()
-            .is_some_and(|segment| segment.ident == name && segment.arguments.is_empty())
-    }
-
-    fn single_type_arg<'a>(ty: &'a Type, wrapper: &str) -> Option<&'a Type> {
-        let Type::Path(path) = ty else {
-            return None;
-        };
-        if path.qself.is_some() {
-            return None;
-        }
-        let segment = path.path.segments.last()?;
-        if segment.ident != wrapper {
-            return None;
-        }
-        let PathArguments::AngleBracketed(args) = &segment.arguments else {
-            return None;
-        };
-        if args.args.len() != 1 {
-            return None;
-        }
-        match args.args.first()? {
-            GenericArgument::Type(inner) => Some(inner),
-            _ => None,
-        }
-    }
-}
-
 impl Parse for FieldArg {
     fn parse(input: ParseStream) -> syn::Result<Self> {
         let key: Ident = input.parse()?;
@@ -314,11 +292,9 @@ mod tests {
             #[derive(Component)]
             struct BookmarkListCommand;
         };
-        let unit_out = Declaration::parse(quote!("agent.bookmark.list"), unit, "::vmux_feature")
-            .unwrap()
-            .expand()
-            .unwrap()
-            .to_string();
+        let unit_decl =
+            Declaration::try_from((quote!("agent.bookmark.list"), unit, "::vmux_feature")).unwrap();
+        let unit_out = TokenStream::from(unit_decl).to_string();
         assert!(unit_out.contains("pub const COMMAND : & 'static str = \"agent.bookmark.list\""));
         assert!(unit_out.contains("TryFrom < & :: vmux_ecs :: cli :: CliInvocation >"));
         assert!(
@@ -340,11 +316,9 @@ mod tests {
                 reference: Option<u32>,
             }
         };
-        let named_out = Declaration::parse(quote!("agent.sample"), named, "::vmux_feature")
-            .unwrap()
-            .expand()
-            .unwrap()
-            .to_string();
+        let named_decl =
+            Declaration::try_from((quote!("agent.sample"), named, "::vmux_feature")).unwrap();
+        let named_out = TokenStream::from(named_decl).to_string();
         assert!(!named_out.contains("# [cli (arg = \"ref\")]"));
         assert!(named_out.contains("CliFlag :: from ((invocation , \"submit\")) . 0"));
         assert!(named_out.contains("CliArgValues :: from ((invocation , \"options\")) . 0"));
@@ -406,7 +380,7 @@ mod tests {
             ),
         ];
         for (args, item) in cases {
-            assert!(Declaration::parse(args, item, "::vmux_feature").is_err());
+            assert!(Declaration::try_from((args, item, "::vmux_feature")).is_err());
         }
     }
 }

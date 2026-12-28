@@ -525,7 +525,7 @@ mod tests {
             None,
             &[],
             "::vmux_api",
-            &crate::contract::WirePaths::direct(),
+            &crate::contract::WirePaths::default(),
         )
         .unwrap_err();
         assert!(error.to_string().contains("retained snapshot"));
@@ -543,7 +543,7 @@ mod tests {
             None,
             &[],
             "::vmux_api",
-            &crate::contract::WirePaths::direct(),
+            &crate::contract::WirePaths::default(),
         )
         .unwrap();
         let file = parse2::<syn::File>(output).unwrap();
@@ -563,7 +563,7 @@ mod tests {
             None,
             &[parse_quote!(Eq)],
             "::vmux_api",
-            &crate::contract::WirePaths::direct(),
+            &crate::contract::WirePaths::default(),
         )
         .unwrap();
         let file = parse2::<syn::File>(output).unwrap();

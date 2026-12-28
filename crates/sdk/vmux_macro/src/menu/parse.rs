@@ -50,8 +50,10 @@ pub(super) struct ParsedVariant {
     pub(super) spec: VariantSpec,
 }
 
-impl ParsedVariant {
-    pub(super) fn parse(variant: &mut Variant, enum_prefix: &str) -> syn::Result<Self> {
+impl TryFrom<(&mut Variant, &str)> for ParsedVariant {
+    type Error = syn::Error;
+
+    fn try_from((variant, enum_prefix): (&mut Variant, &str)) -> syn::Result<Self> {
         if !matches!(variant.fields, Fields::Unit) {
             return Err(syn::Error::new_spanned(
                 &variant.fields,

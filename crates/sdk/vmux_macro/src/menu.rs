@@ -16,11 +16,11 @@ pub(crate) struct Declaration {
     variants: Vec<VariantSpec>,
 }
 
-impl Declaration {
-    pub(crate) fn parse(
-        args: TokenStream,
-        mut item: DeriveInput,
-        default_crate: &str,
+impl TryFrom<(TokenStream, DeriveInput, &str)> for Declaration {
+    type Error = syn::Error;
+
+    fn try_from(
+        (args, mut item, default_crate): (TokenStream, DeriveInput, &str),
     ) -> syn::Result<Self> {
         let parsed_args = if args.is_empty() {
             Arguments::default()
@@ -54,7 +54,7 @@ impl Declaration {
         let mut variants = Vec::new();
         let mut active_path: Option<Vec<String>> = None;
         for variant in &mut data.variants {
-            let parsed = ParsedVariant::parse(variant, &enum_prefix)?;
+            let parsed = ParsedVariant::try_from((&mut *variant, enum_prefix.as_str()))?;
             for entry in parsed.submenus {
                 match entry {
                     SubmenuAttr::StandardEdit(title) => {
@@ -88,14 +88,16 @@ impl Declaration {
             variants,
         })
     }
+}
 
-    pub(crate) fn expand(&self) -> TokenStream {
+impl From<Declaration> for TokenStream {
+    fn from(declaration: Declaration) -> Self {
         expand_menu(
-            &self.item,
-            &self.crate_path,
-            self.standard_edit.as_deref(),
-            &self.submenus,
-            &self.variants,
+            &declaration.item,
+            &declaration.crate_path,
+            declaration.standard_edit.as_deref(),
+            &declaration.submenus,
+            &declaration.variants,
         )
     }
 }
@@ -231,9 +233,9 @@ mod tests {
             }
         };
         let declaration =
-            Declaration::parse(quote!(standard_edit = "Edit"), item, "::vmux_window::menu")
+            Declaration::try_from((quote!(standard_edit = "Edit"), item, "::vmux_window::menu"))
                 .unwrap();
-        let output = declaration.expand().to_string();
+        let output = TokenStream::from(declaration).to_string();
         assert!(
             output.contains("impl :: core :: convert :: From < StudioMenu > for & 'static str")
         );
@@ -256,7 +258,7 @@ mod tests {
                 Open,
             }
         };
-        assert!(Declaration::parse(quote!(), missing_submenu, "::vmux_window::menu").is_err());
+        assert!(Declaration::try_from((quote!(), missing_submenu, "::vmux_window::menu")).is_err());
 
         let tuple_variant: DeriveInput = parse_quote! {
             enum BadMenu {
@@ -264,6 +266,6 @@ mod tests {
                 Open(String),
             }
         };
-        assert!(Declaration::parse(quote!(), tuple_variant, "::vmux_window::menu").is_err());
+        assert!(Declaration::try_from((quote!(), tuple_variant, "::vmux_window::menu")).is_err());
     }
 }
