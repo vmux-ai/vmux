@@ -8,6 +8,15 @@ pub use ecs::{
 pub use local_endpoint::{
     HostName, LinuxExeRequirement, NamedPipeAddress, PeerCredentials, WindowsImageRequirement,
 };
+#[cfg(feature = "ecs")]
+pub use net::{
+    ActivePath, AdvanceNetClock, CandidatePath, LocalNode, NearestRelay, NearestRelaySelected,
+    NetClockMs, NetPlugin, NetSet, NetworkGeneration, NetworkLinkChanged, NodeDeviceId, PathKind,
+    PathUpgraded, Peer, PeerConnectRequested, PeerListSynced, PeerPathDegraded, PeerPresence,
+    PeerPublicKey, PeerRevokeRequested, PeerRevoked, ProbeOutcome, ProbeSampleRecorded, ProbeState,
+    RegionRtt, RelayProbeRecorded, RelayRegion, RelayRegionId, ReprobeRequested, Revoked,
+    RttSample, SwitchCooldown, SyncedCandidateDescriptor, SyncedPeerDescriptor,
+};
 pub use pairing::{PairingDeepLink, PairingLink, PairingLinkError, PairingWebUrl};
 pub use quic::{
     Accepted, ClientCredential, ClientSetup, CloseCode, MessageType, PeerRole, Protocol,
@@ -20,6 +29,8 @@ pub mod device;
 pub mod ecs;
 pub mod framing;
 pub mod local_endpoint;
+#[cfg(feature = "ecs")]
+pub mod net;
 pub mod pairing;
 #[cfg(all(not(target_os = "ios"), feature = "service"))]
 mod platform;
