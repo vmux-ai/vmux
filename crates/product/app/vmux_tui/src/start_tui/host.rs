@@ -6,7 +6,7 @@ use bevy_ecs::prelude::*;
 use vmux_api::protocol::{ClientMessage, SharedMessage};
 use vmux_ecs::{UiEvent, UiStateWriter};
 use vmux_transport::{ServiceConnected, ServiceRequest};
-use vmux_tui_dom::TuiAnimationActive;
+use vmux_ui::tui::TuiAnimationActive;
 
 use super::contract::{
     RunStatusKind, StartApproveToolRequest, StartCancelTurnRequest, StartClearTranscriptRequest,

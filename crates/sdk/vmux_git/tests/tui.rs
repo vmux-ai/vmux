@@ -19,8 +19,8 @@ use vmux_git::event::{
 };
 use vmux_git::state::GitUiState;
 use vmux_git::{GIT_PAGE_URL, GitPageUrl, GitTuiPlugin};
-use vmux_tui_dom::prelude::*;
-use vmux_tui_dom::{CellGrid, TuiSession, TuiTerminalInput};
+use vmux_ui::tui::prelude::*;
+use vmux_ui::tui::{CellGrid, GridLayout, TuiSession, TuiTerminalInput};
 
 fn git(dir: &Path, args: &[&str]) {
     let status = Command::new("git")
@@ -55,7 +55,7 @@ fn grid_text(app: &mut App) -> String {
         .query_filtered::<&CellGrid, With<TuiSession>>()
         .single(world)
         .expect("tui session grid");
-    vmux_tui_dom::GridLayout::for_grid(grid).plain_text(grid)
+    GridLayout::for_grid(grid).plain_text(grid)
 }
 
 fn wait_for_text(app: &mut App, needle: &str) -> String {

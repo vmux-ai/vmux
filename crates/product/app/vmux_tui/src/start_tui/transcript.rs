@@ -3,10 +3,10 @@
 use std::path::Path;
 
 use dioxus::prelude::*;
-use vmux_tui_dom::Palette;
-use vmux_tui_dom::prelude::*;
 use vmux_ui::hooks::send;
 use vmux_ui::i18n::translate;
+use vmux_ui::tui::Palette;
+use vmux_ui::tui::prelude::*;
 
 use super::contract::{
     RunStatusKind, StartPhase, StartResumeSessionRequest, StartSelectAgentRequest, StartTuiUiState,

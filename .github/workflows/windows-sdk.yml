@@ -76,8 +76,9 @@ jobs:
             -p vmux_inspect `
             -p vmux_job `
             -p vmux_query `
-            -p vmux_ui `
-            -p vmux_tui_dom
+            -p vmux_ui
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo test --locked -p vmux_ui --features tui
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo test --locked -p vmux_ui --no-default-features
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

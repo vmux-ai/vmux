@@ -1,5 +1,5 @@
 use bevy_app::{App, Plugin};
-use vmux_tui_dom::TuiPageRegistration;
+use vmux_ui::tui::TuiPageRegistration;
 
 use crate::GitHostPlugin;
 pub use root::Page;

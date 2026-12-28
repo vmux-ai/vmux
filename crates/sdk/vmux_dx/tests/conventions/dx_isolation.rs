@@ -37,7 +37,7 @@ const HEAVY_OPTIONAL_DX_DEPS: &[&str] = &[
     "vmux_ecs",
     "vmux_job",
     "vmux_profile",
-    "vmux_tui_dom",
+    "vmux_ui",
     "yaml-rust2",
 ];
 

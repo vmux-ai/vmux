@@ -889,7 +889,7 @@ mod tests {
         assert!(sdk_html.contains("id=\"crates\""));
         assert!(sdk_html.contains("id=\"licensing\""));
         assert!(sdk_html.contains("vmux example mobile"));
-        assert!(sdk_html.contains("vmux_tui_dom"));
+        assert!(sdk_html.contains("vmux_ui"));
         assert!(
             sdk_html.find("id=\"ecs-architecture\"").unwrap()
                 < sdk_html.find("id=\"state-and-events\"").unwrap()

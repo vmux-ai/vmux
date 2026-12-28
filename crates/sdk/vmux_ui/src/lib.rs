@@ -181,3 +181,9 @@ pub mod page {
 pub mod dioxus_ext {
     pub use crate::primitives::Attributes;
 }
+
+#[cfg(feature = "tui")]
+mod ffi;
+
+#[cfg(any(feature = "tui", feature = "tui-theme"))]
+pub mod tui;

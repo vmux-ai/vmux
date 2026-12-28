@@ -1,7 +1,7 @@
 use bevy_app::prelude::*;
 use vmux_ecs::UiPlugin;
 use vmux_transport::{ServiceInbound, ServiceRequest};
-use vmux_tui_dom::TuiPageRegistration;
+use vmux_ui::tui::TuiPageRegistration;
 
 pub use contract::{
     AgentOption, ConfigOption, PendingApproval, RecentSessionEntry, RunStatusKind,
@@ -60,8 +60,8 @@ mod tests {
     use super::*;
     use bevy_ecs::prelude::*;
     use vmux_ecs::KeyboardOwner;
-    use vmux_tui_dom::prelude::*;
-    use vmux_tui_dom::{CellGrid, GridLayout, TuiSession, TuiTerminalInput};
+    use vmux_ui::tui::prelude::*;
+    use vmux_ui::tui::{CellGrid, GridLayout, TuiSession, TuiTerminalInput};
 
     #[test]
     fn question_mark_on_empty_composer_opens_help_picker_without_leaking_text() {

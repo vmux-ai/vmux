@@ -1,9 +1,9 @@
 #![allow(non_snake_case)]
 
 use dioxus::prelude::*;
-use vmux_tui_dom::prelude::*;
 use vmux_ui::hooks::send;
 use vmux_ui::i18n::{TranslationValue, translate, translate_with};
+use vmux_ui::tui::prelude::*;
 
 use crate::event::GitPanelSelectRequest;
 use crate::state::GitPanel;

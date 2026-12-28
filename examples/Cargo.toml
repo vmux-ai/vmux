@@ -66,7 +66,6 @@ tui-dom = [
     "dep:dioxus",
     "dep:vmux_sdk",
     "vmux_sdk/tui",
-    "vmux_tui_dom/dom",
 ]
 feature-project = [
     "window",
@@ -162,7 +161,6 @@ vmux_secret = { path = "../crates/sdk/vmux_secret" }
 vmux_store = { path = "../crates/sdk/vmux_store" }
 vmux_sdk = { path = "../crates/sdk/vmux_sdk", optional = true }
 vmux_tui = { path = "../crates/product/app/vmux_tui", features = ["framework"] }
-vmux_tui_dom = { path = "../crates/sdk/vmux_tui_dom", default-features = false, features = ["theme"], optional = true }
 
 [dev-dependencies]
 dioxus = { workspace = true }

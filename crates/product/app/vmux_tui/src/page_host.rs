@@ -11,7 +11,7 @@ use vmux_feature::manifest::{FeatureManifest, Page as ManifestPage};
 use vmux_git::event::GitRepositoryRequest;
 use vmux_git::state::GitPanel;
 use vmux_git::{GitPageUrl, GitTuiPlugin, GitUrl};
-use vmux_tui_dom::{
+use vmux_ui::tui::{
     ColorProfile, TerminalOptions, TuiDomPlugin, TuiDomStore, TuiPage, TuiPageComponent,
     TuiPageRegistration, TuiRunner,
 };

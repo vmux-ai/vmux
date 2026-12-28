@@ -2,7 +2,7 @@ use bevy_app::{App, AppExit, Last};
 use bevy_ecs::prelude::{MessageReader, ResMut, Resource};
 use vmux_api::protocol::ClientMessage;
 use vmux_transport::{ServiceConnected, ServiceRequest};
-use vmux_tui_dom::{TuiKeyCode, TuiKeyEvent, TuiKeyModifiers, TuiPlugin, TuiTerminalInput};
+use vmux_ui::tui::{TuiKeyCode, TuiKeyEvent, TuiKeyModifiers, TuiPlugin, TuiTerminalInput};
 
 use super::*;
 

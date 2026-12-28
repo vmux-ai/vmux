@@ -249,7 +249,7 @@ fn classify_category(name: &str) -> &'static str {
         | "vmux_power" | "vmux_autostart" | "vmux_update" | "vmux_crash" | "vmux_capture"
         | "vmux_i18n" | "vmux_runner" => "SdkCategory::AppPlatform",
         "vmux_markdown" | "vmux_syntax" | "vmux_diff" | "vmux_lsp" | "vmux_shell"
-        | "vmux_process" | "vmux_tui_dom" => "SdkCategory::EditorTerminal",
+        | "vmux_process" => "SdkCategory::EditorTerminal",
         "vmux_mcp" | "vmux_tool" | "vmux_vm" | "vmux_workflow" => "SdkCategory::AiRuntime",
         "vmux_test" | "vmux_inspect" | "vmux_dx" => "SdkCategory::DxTesting",
         _ => "SdkCategory::CoreEcs",
@@ -258,7 +258,7 @@ fn classify_category(name: &str) -> &'static str {
 
 fn ui_preview_href(name: &str) -> Option<&'static str> {
     match name {
-        "vmux_ui" | "vmux_tui_dom" => Some("/ui"),
+        "vmux_ui" => Some("/ui"),
         "vmux_git" | "vmux_diff" => Some("/ui#diff-viewer"),
         "vmux_markdown" => Some("/ui#markdown-view"),
         "vmux_menu" => Some("/ui#menu-items"),
@@ -299,7 +299,7 @@ fn compute_capabilities(
             item.name.as_str(),
             "vmux_ui" | "vmux_page" | "vmux_window" | "vmux_cef"
         );
-    let has_tui = item.features.iter().any(|(k, _)| k == "tui") || item.name == "vmux_tui_dom";
+    let has_tui = item.features.iter().any(|(k, _)| k == "tui");
     let wasm = is_wasm_pure(&item.name, all_by_name, 0);
     (headless, has_ui, has_tui, wasm)
 }

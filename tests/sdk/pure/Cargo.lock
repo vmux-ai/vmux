@@ -4147,7 +4147,7 @@ dependencies = [
  "vmux_store",
  "vmux_task",
  "vmux_time",
- "vmux_tui_dom",
+ "vmux_ui",
  "vmux_window",
 ]
 
@@ -4192,36 +4192,19 @@ dependencies = [
 ]
 
 [[package]]
-name = "vmux_tui_dom"
-version = "0.0.35"
-dependencies = [
- "bevy_app",
- "bevy_ecs",
- "bevy_math",
- "bevy_tasks",
- "dioxus",
- "dioxus-core",
- "libc",
- "rkyv",
- "serde",
- "unicode-segmentation",
- "unicode-width",
- "vmux_api",
- "vmux_ecs",
- "vmux_flex",
- "vmux_ui",
-]
-
-[[package]]
 name = "vmux_ui"
 version = "0.0.35"
 dependencies = [
  "base64",
  "bevy_app",
  "bevy_ecs",
+ "bevy_math",
+ "bevy_tasks",
  "dioxus",
+ "dioxus-core",
  "gloo-timers",
  "js-sys",
+ "libc",
  "rkyv",
  "serde",
  "serde_json",
@@ -4229,9 +4212,12 @@ dependencies = [
  "tokio",
  "tracing",
  "unic-langid",
+ "unicode-segmentation",
+ "unicode-width",
  "url",
  "vmux_api",
  "vmux_ecs",
+ "vmux_flex",
  "vmux_i18n",
  "vmux_markdown",
 ]

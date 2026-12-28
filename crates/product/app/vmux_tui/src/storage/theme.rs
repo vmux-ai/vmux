@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 use vmux_path::AtomicFile;
-use vmux_tui_dom::theme::{BarPosition, ThemePreset};
+use vmux_ui::tui::theme::{BarPosition, ThemePreset};
 
 use crate::platform::{ProcessTuiEnv, RegularReadFlags, TuiEnvConfig};
 

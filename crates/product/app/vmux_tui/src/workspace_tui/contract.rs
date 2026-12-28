@@ -1,4 +1,4 @@
-use vmux_tui_dom::{TuiKeyCode, TuiKeyEvent};
+use vmux_ui::tui::{TuiKeyCode, TuiKeyEvent};
 
 pub(super) struct EncodedKey(pub(super) TuiKeyEvent);
 

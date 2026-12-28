@@ -394,6 +394,27 @@ fn list_base_crate_paths(crate_dir: &str) -> Vec<(String, String)> {
                 }
             }
         }
+        if crate_dir == "crates/sdk/vmux_ui" {
+            let src_prefix = "crates/sdk/vmux_tui_dom/src/";
+            for git_path in tree {
+                let Some(rest) = git_path.strip_prefix(src_prefix) else {
+                    continue;
+                };
+                if !is_production_source_path(Path::new(git_path)) {
+                    continue;
+                }
+                let mapped = if rest == "lib.rs" {
+                    "crates/sdk/vmux_ui/src/tui.rs".to_string()
+                } else if rest == "platform.rs" {
+                    "crates/sdk/vmux_ui/src/ffi.rs".to_string()
+                } else if let Some(tail) = rest.strip_prefix("platform/") {
+                    format!("crates/sdk/vmux_ui/src/ffi/{tail}")
+                } else {
+                    format!("crates/sdk/vmux_ui/src/tui/{rest}")
+                };
+                pairs.push((git_path.clone(), mapped));
+            }
+        }
         if !pairs.is_empty() {
             return pairs;
         }

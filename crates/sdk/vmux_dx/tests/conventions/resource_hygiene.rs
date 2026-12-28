@@ -9,7 +9,7 @@ use syn::{
 use super::support::workspace_index;
 use super::{cfg_test, test_source};
 
-const ALLOWLIST: &[(&str, &str)] = &[("crates/sdk/vmux_tui_dom/src/render.rs", "TuiNodeIndex")];
+const ALLOWLIST: &[(&str, &str)] = &[("crates/sdk/vmux_ui/src/tui/render.rs", "TuiNodeIndex")];
 
 #[test]
 fn resources_do_not_store_entity_keyed_maps_or_sets() {
