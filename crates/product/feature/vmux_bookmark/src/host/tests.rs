@@ -49,7 +49,7 @@ impl BookmarkFixture {
             CommandRuntimePlugin,
             BookmarkPlugin,
         ));
-        app.add_message::<vmux_menu::Selection>();
+        app.add_message::<vmux_window::menu::Selection>();
         app.update();
         Self { app }
     }

@@ -245,18 +245,6 @@ tier = "sdk"
 in_sdk_closure = true
 
 [[publish.crates]]
-name = "vmux_dialog"
-dir = "crates/sdk/vmux_dialog"
-tier = "sdk"
-in_sdk_closure = true
-
-[[publish.crates]]
-name = "vmux_display"
-dir = "crates/sdk/vmux_display"
-tier = "sdk"
-in_sdk_closure = true
-
-[[publish.crates]]
 name = "vmux_api"
 dir = "crates/sdk/vmux_api"
 tier = "sdk"
@@ -267,13 +255,6 @@ name = "vmux_channel"
 dir = "crates/sdk/vmux_channel"
 tier = "sdk"
 in_sdk_closure = true
-
-[[publish.crates]]
-name = "vmux_menu"
-dir = "crates/sdk/vmux_menu"
-tier = "sdk"
-in_sdk_closure = true
-
 
 [[publish.crates]]
 name = "vmux_store"
@@ -315,18 +296,6 @@ in_sdk_closure = true
 [[publish.crates]]
 name = "vmux_profile"
 dir = "crates/sdk/vmux_profile"
-tier = "sdk"
-in_sdk_closure = true
-
-[[publish.crates]]
-name = "vmux_hotkey"
-dir = "crates/sdk/vmux_hotkey"
-tier = "sdk"
-in_sdk_closure = true
-
-[[publish.crates]]
-name = "vmux_tray"
-dir = "crates/sdk/vmux_tray"
 tier = "sdk"
 in_sdk_closure = true
 

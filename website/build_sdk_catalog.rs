@@ -242,8 +242,7 @@ fn classify_category(name: &str) -> &'static str {
         }
         "vmux_db" | "vmux_store" | "vmux_path" | "vmux_profile" | "vmux_transport"
         | "vmux_http" | "vmux_project" | "vmux_git" => "SdkCategory::StorageSecurity",
-        "vmux_window" | "vmux_page" | "vmux_cef" | "vmux_ui" | "vmux_flex" | "vmux_menu"
-        | "vmux_tray" | "vmux_dialog" | "vmux_display" | "vmux_hotkey" | "vmux_os"
+        "vmux_window" | "vmux_page" | "vmux_cef" | "vmux_ui" | "vmux_flex" | "vmux_os"
         | "vmux_capture" | "vmux_i18n" | "vmux_runner" => "SdkCategory::AppPlatform",
         "vmux_markdown" | "vmux_syntax" | "vmux_diff" | "vmux_lsp" | "vmux_process" => {
             "SdkCategory::EditorTerminal"
@@ -259,8 +258,6 @@ fn ui_preview_href(name: &str) -> Option<&'static str> {
         "vmux_ui" => Some("/ui"),
         "vmux_git" | "vmux_diff" => Some("/ui#diff-viewer"),
         "vmux_markdown" => Some("/ui#markdown-view"),
-        "vmux_menu" => Some("/ui#menu-items"),
-        "vmux_dialog" => Some("/ui#dialog"),
         "vmux_os" => Some("/ui#toast"),
         "vmux_page" => Some("/ui#quickstart"),
         "vmux_window" => Some("/ui/desktop"),
@@ -317,10 +314,6 @@ fn is_wasm_pure(name: &str, all_by_name: &BTreeMap<&str, &RawCrateManifest>, gua
         "vmux_cef"
             | "vmux_vm"
             | "vmux_window"
-            | "vmux_tray"
-            | "vmux_hotkey"
-            | "vmux_dialog"
-            | "vmux_display"
             | "vmux_os"
             | "vmux_capture"
             | "vmux_process"

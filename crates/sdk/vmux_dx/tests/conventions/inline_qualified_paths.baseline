@@ -1097,11 +1097,7 @@ crates/sdk/vmux_capture/src/recording/lifecycle/tests.rs|10
 crates/sdk/vmux_capture/src/studio.rs|3
 crates/sdk/vmux_channel/src/queue.rs|3
 crates/sdk/vmux_channel/src/tests.rs|1
-crates/sdk/vmux_dialog/src/platform/linux_codec/portal.rs|1
-crates/sdk/vmux_dialog/tests/lifecycle.rs|1
 crates/sdk/vmux_diff/src/unified.rs|1
-crates/sdk/vmux_display/src/platform/linux_json.rs|3
-crates/sdk/vmux_display/tests/display.rs|1
 crates/sdk/vmux_dx/build.rs|3
 crates/sdk/vmux_dx/lints/src/aliases.rs|1
 crates/sdk/vmux_dx/lints/src/lib.rs|2
@@ -1510,7 +1506,6 @@ crates/sdk/vmux_git/src/worktree/fingerprint.rs|4
 crates/sdk/vmux_git/tests/headless_host.rs|5
 crates/sdk/vmux_git/tests/shortcuts.rs|1
 crates/sdk/vmux_git/tests/tui.rs|8
-crates/sdk/vmux_hotkey/src/model.rs|1
 crates/sdk/vmux_http/src/client.rs|11
 crates/sdk/vmux_http/src/client/codec.rs|4
 crates/sdk/vmux_http/src/client/error.rs|1
@@ -1641,8 +1636,6 @@ crates/sdk/vmux_mcp/src/presentation/tests.rs|15
 crates/sdk/vmux_mcp/src/protocol.rs|10
 crates/sdk/vmux_mcp/src/proxy.rs|23
 crates/sdk/vmux_mcp/src/request.rs|2
-crates/sdk/vmux_menu/src/lib.rs|1
-crates/sdk/vmux_menu/src/native.rs|4
 crates/sdk/vmux_page/build.rs|3
 crates/sdk/vmux_page/src/event_request.rs|4
 crates/sdk/vmux_page/src/history_swipe.rs|1
@@ -1825,7 +1818,6 @@ crates/sdk/vmux_transport/src/service_rpc.rs|11
 crates/sdk/vmux_transport/tests/framing_eintr.rs|1
 crates/sdk/vmux_transport/tests/quic_handshake.rs|27
 crates/sdk/vmux_transport/tests/tunnel_recv.rs|4
-crates/sdk/vmux_tray/tests/tray.rs|1
 crates/sdk/vmux_ui/build.rs|5
 crates/sdk/vmux_ui/src/agent_icon.rs|1
 crates/sdk/vmux_ui/src/agent_logo.rs|2

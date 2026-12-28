@@ -81,13 +81,6 @@ pub use vmux_layout::{
 pub use vmux_lsp::LspPlugin;
 #[cfg(feature = "contracts")]
 pub use vmux_macro::{command, contract, host_event, ui_event, ui_state, ui_state_patch};
-#[cfg(feature = "menu-native")]
-pub use vmux_menu::NativeMenuPlugin;
-#[cfg(feature = "menu")]
-pub use vmux_menu::{
-    Entry as MenuEntry, MenuActionPlugin, MenuBar, MenuPlugin, MenuSet,
-    Selected as MenuActionSelected, Selection as MenuSelection, Submenu,
-};
 #[cfg(feature = "page-host")]
 pub use vmux_page::{
     HostedPage, PageAppearance, PageBounds, PageFocusRequest, PageHostConfig, PageHostMode,
@@ -114,6 +107,13 @@ pub use vmux_terminal::TerminalPlugin;
 pub use vmux_ui::hooks::{send as send_ui_event, use_ui_state};
 #[cfg(all(feature = "window-native", not(target_os = "ios")))]
 pub use vmux_window::ReactiveWakePlugin;
+#[cfg(feature = "menu-native")]
+pub use vmux_window::menu::NativeMenuPlugin;
+#[cfg(feature = "menu")]
+pub use vmux_window::menu::{
+    Entry as MenuEntry, MenuActionPlugin, MenuBar, MenuPlugin, MenuSet,
+    Selected as MenuActionSelected, Selection as MenuSelection, Submenu,
+};
 #[cfg(feature = "window")]
 pub use vmux_window::{
     CloseWindowRequest, DisplayRelocationPlugin, HideAllWindowsRequest, HostWindow,

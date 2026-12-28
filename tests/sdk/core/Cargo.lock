@@ -3369,12 +3369,12 @@ dependencies = [
  "vmux_layout",
  "vmux_lsp",
  "vmux_macro",
- "vmux_menu",
  "vmux_project",
  "vmux_runner",
  "vmux_sdk",
  "vmux_store",
  "vmux_transport",
+ "vmux_window",
 ]
 
 [[package]]
@@ -3548,16 +3548,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "vmux_menu"
-version = "0.0.35"
-dependencies = [
- "bevy_app",
- "bevy_ecs",
- "vmux_channel",
- "vmux_macro",
-]
-
-[[package]]
 name = "vmux_path"
 version = "0.0.35"
 dependencies = [
@@ -3594,7 +3584,6 @@ dependencies = [
  "tokio",
  "tracing",
  "vmux_ecs",
- "vmux_menu",
  "vmux_task",
 ]
 
@@ -3608,11 +3597,11 @@ dependencies = [
  "vmux_flex",
  "vmux_http",
  "vmux_macro",
- "vmux_menu",
  "vmux_runner",
  "vmux_task",
  "vmux_time",
  "vmux_transport",
+ "vmux_window",
 ]
 
 [[package]]
@@ -3678,6 +3667,24 @@ dependencies = [
  "vmux_task",
  "vmux_time",
  "webpki-roots",
+]
+
+[[package]]
+name = "vmux_window"
+version = "0.0.35"
+dependencies = [
+ "bevy_app",
+ "bevy_ecs",
+ "bevy_math",
+ "bevy_window",
+ "serde",
+ "tracing",
+ "vmux_channel",
+ "vmux_ecs",
+ "vmux_macro",
+ "vmux_path",
+ "vmux_runner",
+ "vmux_store",
 ]
 
 [[package]]

@@ -20,7 +20,7 @@ use vmux_ecs::{
 };
 use vmux_feature::command::{ResolvedMenuItem, ResolvedMenuItemKind};
 use vmux_i18n::Locale;
-use vmux_menu::{ContextMenu, Entry, Separator};
+use vmux_window::menu::{ContextMenu, Entry, Separator};
 
 mod contributions;
 mod dispatch;

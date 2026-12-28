@@ -136,8 +136,8 @@ mod workflow_page;
 pub mod menu {
     pub use vmux_macro::menu;
     #[cfg(feature = "menu-native")]
-    pub use vmux_menu::NativeMenuPlugin;
-    pub use vmux_menu::{
+    pub use vmux_window::menu::NativeMenuPlugin;
+    pub use vmux_window::menu::{
         About, ContextMenu, Entry, EventQueue, EventSender, MenuActionPlugin, MenuBar, MenuPlugin,
         MenuSet, MenuWake, Predefined, Selected, Selection, Separator, Submenu, Transient,
         macro_support,

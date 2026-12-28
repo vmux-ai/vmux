@@ -71,7 +71,7 @@ impl Plugin for RuntimePlugin {
                 request_quit
                     .run_if(in_state(QuitConfirmationPhase::Idle))
                     .after(show_all_windows)
-                    .after(vmux_menu::MenuSet::Dispatch),
+                    .after(vmux_window::menu::MenuSet::Dispatch),
             )
             .add_systems(Update, start_quit_confirmation.after(request_quit))
             .add_systems(

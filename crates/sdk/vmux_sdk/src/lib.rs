@@ -21,12 +21,8 @@ pub use vmux_channel as channel;
 pub use vmux_db as db;
 #[cfg(feature = "deeplink")]
 pub use vmux_deeplink as deeplink;
-#[cfg(feature = "dialog")]
-pub use vmux_dialog as dialog;
 #[cfg(feature = "diff")]
 pub use vmux_diff as diff;
-#[cfg(feature = "display")]
-pub use vmux_display as display;
 #[cfg(feature = "typegen")]
 pub use vmux_dx::typegen;
 #[cfg(feature = "ecs")]
@@ -43,8 +39,6 @@ pub use vmux_flag as flag;
 pub use vmux_flex as flex;
 #[cfg(feature = "git")]
 pub use vmux_git as git;
-#[cfg(feature = "hotkey")]
-pub use vmux_hotkey as hotkey;
 #[cfg(feature = "http-server")]
 pub use vmux_http as http;
 #[cfg(feature = "ui-bridge")]
@@ -121,8 +115,6 @@ pub use vmux_time as time;
 pub use vmux_transport as transport;
 #[cfg(feature = "quic-server")]
 pub use vmux_transport::quic::server as quic;
-#[cfg(feature = "tray")]
-pub use vmux_tray as tray;
 #[cfg(feature = "ui")]
 pub use vmux_ui as ui;
 #[cfg(feature = "nav")]
@@ -131,6 +123,14 @@ pub use vmux_ui::nav;
 pub use vmux_ui::tui;
 #[cfg(feature = "window")]
 pub use vmux_window as window;
+#[cfg(feature = "dialog")]
+pub use vmux_window::dialog;
+#[cfg(feature = "display")]
+pub use vmux_window::display;
+#[cfg(feature = "hotkey")]
+pub use vmux_window::hotkey;
+#[cfg(feature = "tray")]
+pub use vmux_window::tray;
 #[cfg(feature = "workflow")]
 pub use vmux_workflow as workflow;
 #[cfg(any(feature = "web", feature = "ui-bridge"))]
@@ -158,8 +158,8 @@ pub mod bevy {
 pub mod menu {
     pub use vmux_macro::menu;
     #[cfg(feature = "menu-native")]
-    pub use vmux_menu::NativeMenuPlugin;
-    pub use vmux_menu::{
+    pub use vmux_window::menu::NativeMenuPlugin;
+    pub use vmux_window::menu::{
         About, ContextMenu, Entry, EventQueue, EventSender, MenuActionPlugin, MenuBar, MenuPlugin,
         MenuSet, MenuWake, Predefined, Selected, Selection, Separator, Submenu, Transient,
         macro_support,

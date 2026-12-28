@@ -85,7 +85,6 @@ crates/sdk/vmux_git/src/host/controller/keyboard.rs|dispatch_branch_key
 crates/sdk/vmux_git/src/host/controller/keyboard.rs|dispatch_file_key
 crates/sdk/vmux_git/src/host/controller/keyboard.rs|dispatch_history_key
 crates/sdk/vmux_git/src/host/status/scheduler.rs|dispatch_requests
-crates/sdk/vmux_hotkey/src/lib.rs|dispatch_injected
 crates/sdk/vmux_inspect/src/trace.rs|handle_control
 crates/sdk/vmux_inspect/src/trace.rs|handle_queries
 crates/sdk/vmux_query/src/infinite/systems.rs|dispatch_initial

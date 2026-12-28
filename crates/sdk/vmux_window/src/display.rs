@@ -1,102 +1,189 @@
-use bevy_app::{App, Plugin, Update};
-use bevy_ecs::prelude::{Added, Query, RemovedComponents};
-use bevy_math::{IRect, IVec2};
-use bevy_window::{Monitor, MonitorSelection, Window, WindowPosition};
+use std::collections::{HashMap, HashSet};
 
-pub struct DisplayRelocationPlugin;
+use bevy_app::{App, Plugin, Startup, Update};
+use bevy_ecs::prelude::{
+    Commands, Entity, Has, IntoScheduleConfigs, Message, MessageReader, MessageWriter, Query, Res,
+    SystemSet, on_message,
+};
+use bevy_ecs::query::QueryData;
 
-impl Plugin for DisplayRelocationPlugin {
+pub use backend::{DisplayBackend, DisplaySnapshot};
+pub use components::{
+    DisplayBounds, DisplayChanged, DisplayConnected, DisplayDisconnected, DisplayId, DisplayName,
+    DisplayRefreshRate, DisplayScaleFactor, DisplayWorkArea, PrimaryDisplay,
+    RefreshDisplaysRequest,
+};
+pub use query::{DisplayInfo, DisplayPointHit, DisplayQuery, SortedDisplays};
+
+use crate::platform::display::PlatformDisplayPlugin;
+
+mod backend;
+mod components;
+mod query;
+
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum DisplaySet {
+    Reconcile,
+}
+
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum DisplayStage {
+    Sample,
+    Apply,
+}
+
+#[derive(Message, Clone, Debug)]
+pub(crate) struct DisplaySnapshotsSampled(pub(crate) Vec<DisplaySnapshot>);
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct DisplayPlugin;
+
+impl Plugin for DisplayPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, relocate);
+        app.init_resource::<DisplayBackend>()
+            .add_message::<DisplaySnapshotsSampled>()
+            .add_message::<RefreshDisplaysRequest>()
+            .add_message::<DisplayConnected>()
+            .add_message::<DisplayChanged>()
+            .add_message::<DisplayDisconnected>()
+            .configure_sets(
+                Startup,
+                (DisplayStage::Sample, DisplayStage::Apply)
+                    .chain()
+                    .in_set(DisplaySet::Reconcile),
+            )
+            .configure_sets(
+                Update,
+                (DisplayStage::Sample, DisplayStage::Apply)
+                    .chain()
+                    .in_set(DisplaySet::Reconcile),
+            )
+            .add_plugins(PlatformDisplayPlugin)
+            .add_systems(Startup, sample_scripted.in_set(DisplayStage::Sample))
+            .add_systems(Startup, apply_pending.in_set(DisplayStage::Apply))
+            .add_systems(
+                Update,
+                sample_scripted
+                    .in_set(DisplayStage::Sample)
+                    .run_if(on_message::<RefreshDisplaysRequest>),
+            )
+            .add_systems(Update, apply_pending.in_set(DisplayStage::Apply));
     }
 }
 
-fn relocate(
-    monitors_added: Query<(), Added<Monitor>>,
-    mut monitors_removed: RemovedComponents<Monitor>,
-    monitors: Query<&Monitor>,
-    mut windows: Query<&mut Window>,
+fn sample_scripted(
+    backend: Res<DisplayBackend>,
+    mut sampled: MessageWriter<DisplaySnapshotsSampled>,
 ) {
-    let removed = !monitors_removed.is_empty();
-    monitors_removed.clear();
-    if monitors_added.is_empty() && !removed {
-        return;
-    }
-    if monitors.is_empty() {
-        return;
-    }
-    let monitor_rects: Vec<IRect> = monitors
-        .iter()
-        .map(|monitor| {
-            let min = monitor.physical_position;
-            let size = IVec2::new(
-                monitor.physical_width as i32,
-                monitor.physical_height as i32,
-            );
-            IRect::from_corners(min, min + size)
-        })
-        .collect();
-    for mut window in &mut windows {
-        let WindowPosition::At(position) = window.position else {
-            continue;
-        };
-        let size = window.resolution.physical_size().as_ivec2();
-        let window_rect = IRect::from_corners(position, position + size);
-        if monitor_rects
-            .iter()
-            .all(|monitor| monitor.intersect(window_rect).is_empty())
-        {
-            window.position = WindowPosition::Centered(MonitorSelection::Primary);
-        }
+    if let DisplayBackend::Scripted(snapshots) = backend.as_ref() {
+        sampled.write(DisplaySnapshotsSampled(snapshots.clone()));
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
+#[derive(QueryData)]
+#[query_data(mutable)]
+struct ExistingDisplay {
+    entity: Entity,
+    id: &'static DisplayId,
+    name: &'static mut DisplayName,
+    bounds: &'static mut DisplayBounds,
+    work_area: &'static mut DisplayWorkArea,
+    scale_factor: &'static mut DisplayScaleFactor,
+    refresh_rate: &'static mut DisplayRefreshRate,
+    has_primary: Has<PrimaryDisplay>,
+}
 
-    fn test_monitor(x: i32, y: i32, width: u32, height: u32) -> Monitor {
-        Monitor {
-            name: None,
-            physical_position: IVec2::new(x, y),
-            physical_width: width,
-            physical_height: height,
-            refresh_rate_millihertz: Some(60_000),
-            scale_factor: 1.0,
-            video_modes: Vec::new(),
+fn apply_pending(
+    mut sampled: MessageReader<DisplaySnapshotsSampled>,
+    mut commands: Commands,
+    mut existing: Query<ExistingDisplay>,
+    mut connected: MessageWriter<DisplayConnected>,
+    mut changed: MessageWriter<DisplayChanged>,
+    mut disconnected: MessageWriter<DisplayDisconnected>,
+) {
+    for batch in sampled.read() {
+        let snapshots = &batch.0;
+        let mut incoming: Vec<&DisplaySnapshot> = Vec::with_capacity(snapshots.len());
+        let mut incoming_index: HashMap<&DisplayId, usize> =
+            HashMap::with_capacity(snapshots.len());
+        for snapshot in snapshots {
+            if let Some(&idx) = incoming_index.get(&snapshot.id) {
+                incoming[idx] = snapshot;
+            } else {
+                incoming_index.insert(&snapshot.id, incoming.len());
+                incoming.push(snapshot);
+            }
         }
-    }
-
-    #[test]
-    fn relocates_offscreen_window_and_preserves_visible_window() {
-        let mut app = App::new();
-        app.add_plugins(DisplayRelocationPlugin);
-        app.world_mut().spawn(test_monitor(0, 0, 1920, 1080));
-        let offscreen = app
-            .world_mut()
-            .spawn(Window {
-                position: WindowPosition::At(IVec2::new(3000, 100)),
-                resolution: (800, 600).into(),
-                ..Default::default()
-            })
-            .id();
-        let visible = app
-            .world_mut()
-            .spawn(Window {
-                position: WindowPosition::At(IVec2::new(100, 100)),
-                resolution: (800, 600).into(),
-                ..Default::default()
-            })
-            .id();
-        app.update();
-
-        assert_eq!(
-            app.world().get::<Window>(offscreen).unwrap().position,
-            WindowPosition::Centered(MonitorSelection::Primary)
-        );
-        assert_eq!(
-            app.world().get::<Window>(visible).unwrap().position,
-            WindowPosition::At(IVec2::new(100, 100))
-        );
+        let mut matched: HashSet<DisplayId> = HashSet::with_capacity(incoming.len());
+        for mut item in &mut existing {
+            let Some(&idx) = incoming_index.get(item.id) else {
+                commands.entity(item.entity).despawn();
+                disconnected.write(DisplayDisconnected {
+                    id: item.id.clone(),
+                });
+                continue;
+            };
+            if !matched.insert(item.id.clone()) {
+                commands.entity(item.entity).despawn();
+                continue;
+            }
+            let next = incoming[idx];
+            let mut modified = false;
+            if *item.name != next.name {
+                *item.name = next.name.clone();
+                modified = true;
+            }
+            if *item.bounds != next.bounds {
+                *item.bounds = next.bounds;
+                modified = true;
+            }
+            if *item.work_area != next.work_area {
+                *item.work_area = next.work_area;
+                modified = true;
+            }
+            if *item.scale_factor != next.scale_factor {
+                *item.scale_factor = next.scale_factor;
+                modified = true;
+            }
+            if *item.refresh_rate != next.refresh_rate {
+                *item.refresh_rate = next.refresh_rate;
+                modified = true;
+            }
+            if item.has_primary != next.is_primary {
+                if next.is_primary {
+                    commands.entity(item.entity).insert(PrimaryDisplay);
+                } else {
+                    commands.entity(item.entity).remove::<PrimaryDisplay>();
+                }
+                modified = true;
+            }
+            if modified {
+                changed.write(DisplayChanged {
+                    id: item.id.clone(),
+                    entity: item.entity,
+                });
+            }
+        }
+        for snapshot in incoming {
+            if matched.contains(&snapshot.id) {
+                continue;
+            }
+            let mut entity_cmd = commands.spawn((
+                snapshot.id.clone(),
+                snapshot.name.clone(),
+                snapshot.bounds,
+                snapshot.work_area,
+                snapshot.scale_factor,
+                snapshot.refresh_rate,
+            ));
+            if snapshot.is_primary {
+                entity_cmd.insert(PrimaryDisplay);
+            }
+            let entity = entity_cmd.id();
+            connected.write(DisplayConnected {
+                id: snapshot.id.clone(),
+                entity,
+            });
+        }
     }
 }

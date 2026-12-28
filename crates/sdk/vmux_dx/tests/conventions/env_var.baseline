@@ -26,12 +26,10 @@ crates/product/feature/vmux_vault/src/platform/windows.rs|1
 crates/product/vmux_browser/src/platform/linux.rs|1
 crates/product/vmux_browser/src/platform/windows.rs|1
 crates/product/vmux_browser/src/tool.rs|1
-crates/sdk/vmux_dialog/src/platform/linux.rs|1
 crates/sdk/vmux_dx/src/demo/storage/publish.rs|1
 crates/sdk/vmux_dx/src/environment.rs|1
 crates/sdk/vmux_ecs/src/platform/clipboard/linux.rs|1
 crates/sdk/vmux_git/src/windows_exec.rs|1
-crates/sdk/vmux_hotkey/src/platform/linux.rs|1
 crates/sdk/vmux_macro/src/manifest_gen.rs|1
 crates/sdk/vmux_mcp/src/mcp_proxy/relay.rs|1
 crates/sdk/vmux_path/src/platform/fallback.rs|1
@@ -48,5 +46,7 @@ crates/sdk/vmux_tool/src/platform/windows.rs|1
 crates/sdk/vmux_transport/src/quic/endpoint.rs|1
 crates/sdk/vmux_vm/src/process.rs|1
 crates/sdk/vmux_window/src/notify.rs|1
+crates/sdk/vmux_window/src/platform/dialog/linux.rs|1
+crates/sdk/vmux_window/src/platform/hotkey/linux.rs|1
 crates/sdk/vmux_window/src/platform/linux.rs|1
 crates/sdk/vmux_window/src/relaunch.rs|1

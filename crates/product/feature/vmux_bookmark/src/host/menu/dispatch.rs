@@ -6,7 +6,7 @@ use super::prompt::{NewFolderInputRequest, RenameInputRequest};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_ecs::OpenRequest;
-use vmux_menu::{MenuSet, Selection};
+use vmux_window::menu::{MenuSet, Selection};
 
 pub(super) struct BookmarkMenuDispatchPlugin;
 
@@ -52,7 +52,7 @@ fn forward_message<M: Message + Clone>(
 mod tests {
     use super::*;
     use bevy_ecs::message::Messages;
-    use vmux_menu::Entry;
+    use vmux_window::menu::Entry;
 
     #[test]
     fn selected_menu_entity_forwards_each_typed_message() {

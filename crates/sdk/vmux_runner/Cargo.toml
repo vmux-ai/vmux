@@ -11,7 +11,6 @@ keywords = ["bevy", "ecs", "tokio", "runner", "winit"]
 categories = ["asynchronous", "gui"]
 [features]
 default = []
-menu = ["dep:vmux_menu"]
 winit = ["dep:bevy_winit"]
 
 [dependencies]
@@ -22,7 +21,6 @@ bevy_winit = { workspace = true, optional = true }
 tokio = { workspace = true }
 tracing = { workspace = true }
 vmux_ecs = { version = "=0.0.35", path = "../vmux_ecs" }
-vmux_menu = { version = "=0.0.35", path = "../vmux_menu", optional = true }
 vmux_task = { version = "=0.0.35", path = "../vmux_task", features = ["tokio"] }
 
 [dev-dependencies]

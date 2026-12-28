@@ -77,7 +77,6 @@ bevy_winit = { version = "0.20.1", default-features = false, features = [
 ] }
 bevy_world_serialization = "0.20.1"
 vmux_cef = { version = "=0.0.35", path = "crates/sdk/vmux_cef" }
-vmux_display = { version = "=0.0.35", path = "crates/sdk/vmux_display" }
 moonshine-save = "0.8.0"
 tokio = { version = "1", features = [
     "rt-multi-thread",
@@ -129,7 +128,6 @@ alacritty_terminal = "0.26"
 portable-pty = "0.9"
 rkyv = { version = "0.8", features = ["alloc"] }
 uuid = { version = "1", features = ["v4", "serde", "js"] }
-vmux_dialog = { version = "=0.0.35", path = "crates/sdk/vmux_dialog" }
 
 quinn = { version = "0.11", default-features = false, features = [
     "runtime-tokio",
@@ -139,14 +137,12 @@ rustls = { version = "0.23", default-features = false, features = ["ring", "std"
 rcgen = "0.14"
 ring = "0.17"
 syntect = { version = "5", default-features = false }
-vmux_hotkey = { version = "=0.0.35", path = "crates/sdk/vmux_hotkey" }
 vmux_flag = { version = "=0.0.35", path = "crates/sdk/vmux_flag" }
 vmux_db = { version = "=0.0.35", path = "crates/sdk/vmux_db" }
 vmux_deeplink = { version = "=0.0.35", path = "crates/sdk/vmux_deeplink" }
 vmux_diff = { version = "=0.0.35", path = "crates/sdk/vmux_diff" }
 vmux_os = { version = "=0.0.35", path = "crates/sdk/vmux_os" }
 vmux_syntax = { version = "=0.0.35", path = "crates/sdk/vmux_syntax" }
-vmux_tray = { version = "=0.0.35", path = "crates/sdk/vmux_tray" }
 vmux_workflow = { version = "=0.0.35", path = "crates/sdk/vmux_workflow" }
 
 [profile.dev]

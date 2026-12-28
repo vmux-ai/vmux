@@ -7,6 +7,8 @@ use crate::host::watch::WatchPlugin;
 #[cfg(feature = "ui")]
 pub use controller::GIT_COMMAND_IDS;
 pub use read::SourceIdentity as RepositorySource;
+#[cfg(feature = "ui")]
+pub use repository_picker::{RepositoryDirectoryPickRequest, RepositoryDirectoryPicked};
 pub use repository_provision::{
     RepositoryProvisionCompleted, RepositoryProvisionOperation, RepositoryProvisionRequest,
 };

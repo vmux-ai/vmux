@@ -8,7 +8,7 @@ use vmux_command::DispatchCommandInvocations;
 use vmux_ecs::time::Clock;
 use vmux_layout::stack::CloseRequest;
 use vmux_layout::tab::TabClosed;
-use vmux_menu::{Entry, MenuSet};
+use vmux_window::menu::{Entry, MenuSet};
 
 use super::{HideWindowsMenuEntry, OsMenuState};
 

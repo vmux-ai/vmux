@@ -7,7 +7,7 @@ use vmux_capture::recording::{
 };
 use vmux_command::{CommandDefinition, ReadCommandRequests, ResolvedLocale};
 use vmux_i18n::Locale;
-use vmux_window::tray::{TrayIconData, TrayIconUpdate, TrayItem, TrayItemUpdate, TraySet};
+use vmux_window::tray::{TrayIconData, TrayIconUpdate, TrayItem, TrayItemUpdate, WindowTraySet};
 
 use crate::tray::{DefaultTrayIcon, LocalizedTrayItem};
 
@@ -29,7 +29,7 @@ impl Plugin for RecordingTrayPlugin {
                 Startup,
                 contribute_items
                     .after(vmux_setting::SettingsLoadSet)
-                    .before(TraySet::Setup),
+                    .before(WindowTraySet::Setup),
             )
             .add_systems(PreUpdate, sync_mode)
             .add_systems(OnEnter(RecordingTrayMode::Idle), apply_idle)

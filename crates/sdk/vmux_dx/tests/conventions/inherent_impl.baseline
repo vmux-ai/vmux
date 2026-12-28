@@ -1622,8 +1622,6 @@ crates/sdk/vmux_diff/src/unified.rs|PatchSplit|2
 crates/sdk/vmux_diff/src/unified.rs|UnifiedDiff|2
 crates/sdk/vmux_diff/src/word.rs|InlineDiff|2
 crates/sdk/vmux_diff/src/word.rs|WordDiff|1
-crates/sdk/vmux_display/src/platform/linux_json.rs|JsonCursor|2
-crates/sdk/vmux_display/src/platform/linux_json.rs|JsonValue|6
 crates/sdk/vmux_dx/src/cargo.rs|Run|1
 crates/sdk/vmux_dx/src/ci/architecture.rs|AuditReport|3
 crates/sdk/vmux_dx/src/ci/architecture.rs|RuleRunner|6
@@ -2731,11 +2729,6 @@ crates/sdk/vmux_mcp/src/request.rs|McpInput|1
 crates/sdk/vmux_mcp/src/route.rs|ToolRoute|4
 crates/sdk/vmux_mcp/src/storage.rs|LocalCommand|1
 crates/sdk/vmux_mcp/src/storage.rs|LocalFs|2
-crates/sdk/vmux_menu/src/lib.rs|ContextMenu|1
-crates/sdk/vmux_menu/src/lib.rs|Entry|4
-crates/sdk/vmux_menu/src/lib.rs|EventQueue|2
-crates/sdk/vmux_menu/src/lib.rs|Selection|1
-crates/sdk/vmux_menu/src/lib.rs|Submenu|3
 crates/sdk/vmux_page/src/event_request.rs|EventOutcome|7
 crates/sdk/vmux_page/src/event_request.rs|EventRequest|3
 crates/sdk/vmux_page/src/history_swipe.rs|HistoryDirection|1
@@ -3372,6 +3365,13 @@ crates/sdk/vmux_window/src/dialog.rs|FolderPickSpec|2
 crates/sdk/vmux_window/src/dialog.rs|MessageDialogSpec|3
 crates/sdk/vmux_window/src/lib.rs|OpenWindowRequest|1
 crates/sdk/vmux_window/src/lib.rs|WindowHostConfig|5
+crates/sdk/vmux_window/src/menu.rs|ContextMenu|1
+crates/sdk/vmux_window/src/menu.rs|Entry|4
+crates/sdk/vmux_window/src/menu.rs|EventQueue|2
+crates/sdk/vmux_window/src/menu.rs|Selection|1
+crates/sdk/vmux_window/src/menu.rs|Submenu|3
+crates/sdk/vmux_window/src/platform/display/linux_json.rs|JsonCursor|2
+crates/sdk/vmux_window/src/platform/display/linux_json.rs|JsonValue|6
 crates/sdk/vmux_window/src/platform/linux.rs|LinuxConfigFile|1
 crates/sdk/vmux_window/src/platform/macos.rs|NotificationCenter|1
 crates/sdk/vmux_window/src/platform/macos.rs|OsascriptNotification|2

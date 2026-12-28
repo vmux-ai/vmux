@@ -37,11 +37,11 @@ Enable capabilities on `vmux_sdk` (`MIT OR Apache-2.0`) for standalone external 
 
 ## Platform support matrix
 
-| Target | Core ECS / Headless / Runner / HTTP / QUIC | Native Desktop Window (`vmux_window` + `vmux_page` + `vmux_menu`) | Product Host |
+| Target | Core ECS / Headless / Runner / HTTP / QUIC | Native Desktop Window (`vmux_window` + `vmux_page`) | Product Host |
 |---|---|---|---|
-| macOS (Apple Silicon) | Verified | Verified (Wry + Dioxus + native AppKit `vmux_menu`, CEF-free) | Verified (`vmux_desktop`) |
-| Linux (CI) | Verified | Verified in CI (Wry WebKitGTK + `bevy_winit` + `vmux_menu`, CEF-free) | Headless / CLI / Daemon |
-| Windows (CI) | Verified (SDK native stack) | Verified in CI (Wry WebView2 + `bevy_winit` + native Win32 `vmux_menu`, CEF-free) | Unverified |
+| macOS (Apple Silicon) | Verified | Verified (Wry + Dioxus + native AppKit `vmux_window::menu`, CEF-free) | Verified (`vmux_desktop`) |
+| Linux (CI) | Verified | Verified in CI (Wry WebKitGTK + `bevy_winit` + `vmux_window::menu`, CEF-free) | Headless / CLI / Daemon |
+| Windows (CI) | Verified (SDK native stack) | Verified in CI (Wry WebView2 + `bevy_winit` + native Win32 `vmux_window::menu`, CEF-free) | Unverified |
 | iOS | Core verified | `vmux_page` Wry support | Verified (`vmux_mobile`) |
 | Android / Web | Unverified | Planned | Unverified |
 
@@ -56,7 +56,7 @@ Workspace crates use two license tiers enforced by `vmux dx test sdk --publish` 
 Exact topological SDK crates.io publish order (Layer 0–9):
 
 1. **Layer 0**: `vmux_macro`, `vmux_time`, `vmux_task`, `vmux_flex`, `vmux_path`, `vmux_markdown`
-2. **Layer 1**: `vmux_api`, `vmux_channel`, `vmux_menu`, `vmux_store`, `vmux_profile`
+2. **Layer 1**: `vmux_api`, `vmux_channel`, `vmux_store`, `vmux_profile`
 3. **Layer 2**: `vmux_ecs`
 4. **Layer 3**: `vmux_job`, `vmux_os`, `vmux_runner`, `vmux_http`, `vmux_transport`, `vmux_lsp`, `vmux_test`, `vmux_ui`
 5. **Layer 4**: `vmux_query`, `vmux_page`

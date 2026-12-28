@@ -6,7 +6,9 @@ pub use core::{
 };
 pub use file_git::{FileGit, GitDiffSource};
 #[cfg(feature = "ui")]
-pub use host::{GIT_COMMAND_IDS, GitReviewPlugin};
+pub use host::{
+    GIT_COMMAND_IDS, GitReviewPlugin, RepositoryDirectoryPickRequest, RepositoryDirectoryPicked,
+};
 pub use host::{
     GitPlugin, GitRuntime, GitTask, RepoInfoCache, RepositoryProvisionCompleted,
     RepositoryProvisionOperation, RepositoryProvisionRequest, RepositorySource,

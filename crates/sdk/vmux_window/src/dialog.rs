@@ -4,13 +4,22 @@ use std::path::PathBuf;
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::message::Messages;
 use bevy_ecs::prelude::*;
-use vmux_dialog::{
-    AlertDialogCompleted, AlertDialogRequest, AlertKind, CancelDialogRequest, DialogId,
-    DialogPlugin, DialogSet, FileDialogCompleted, OpenFileDialogRequest,
-};
 use vmux_ecs::{
     JobWake, Operation, OperationCompleted, OperationSet, OperationState, OperationTarget,
 };
+
+pub use model::{
+    AlertDialogCompleted, AlertDialogOutcome, AlertDialogRequest, AlertKind, CancelDialogRequest,
+    DialogBackend, DialogError, DialogId, DialogKind, DialogOperation, DialogPhase,
+    DialogTestBackend, FileDialogCompleted, FileDialogOutcome, FileFilter, OpenFileDialogRequest,
+    SaveFileDialogRequest,
+};
+pub use plugin::{DialogPlugin, DialogSet};
+
+mod admit;
+mod execute;
+pub(crate) mod model;
+mod plugin;
 
 pub struct NativeDialogPlugin;
 
@@ -493,10 +502,6 @@ fn strip_canceled_outcomes(
 
 #[cfg(test)]
 mod tests {
-    use vmux_dialog::{
-        AlertDialogOutcome, DialogBackend, DialogError, DialogOperation, DialogTestBackend,
-        FileDialogOutcome,
-    };
     use vmux_ecs::OperationBundle;
     use vmux_test::{TestCorePlugins, TestDriver, TestJobWake};
 

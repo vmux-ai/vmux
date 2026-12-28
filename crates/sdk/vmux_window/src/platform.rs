@@ -28,6 +28,10 @@ pub mod macos_glass {
 #[cfg(all(not(target_os = "macos"), feature = "macos-glass"))]
 pub mod macos_glass {}
 
+#[cfg(feature = "dialog")]
+pub(crate) mod dialog;
+#[cfg(feature = "display")]
+pub(crate) mod display;
 #[cfg(all(
     not(any(target_os = "macos", target_os = "linux", target_os = "windows")),
     any(
@@ -38,6 +42,8 @@ pub mod macos_glass {}
     )
 ))]
 mod fallback;
+#[cfg(feature = "hotkey")]
+pub(crate) mod hotkey;
 #[cfg(any(target_os = "linux", test))]
 pub(crate) mod linux;
 #[cfg(all(
@@ -51,6 +57,10 @@ pub(crate) mod linux;
     )
 ))]
 pub(crate) mod macos;
+#[cfg(feature = "menu-native")]
+pub(crate) mod menu;
+#[cfg(feature = "tray")]
+pub(crate) mod tray;
 #[cfg(all(unix, any(feature = "relaunch", feature = "shutdown-signal")))]
 mod unix;
 #[cfg(any(target_os = "windows", test))]

@@ -10,8 +10,8 @@ use vmux_command::CommandPlugin;
 use vmux_command::ResolvedLocale;
 use vmux_ecs::time::TimePlugin;
 use vmux_layout::tab::TabClosed;
-use vmux_menu::{Entry, EventSender, MenuPlugin, NativeMenuPlugin, Submenu};
 use vmux_test::{TestDriver, TestJobWake, TestTempDir};
+use vmux_window::menu::{Entry, EventSender, MenuPlugin, NativeMenuPlugin, Submenu};
 
 fn os_menu_app() -> App {
     let mut app = App::new();

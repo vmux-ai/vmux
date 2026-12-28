@@ -1,13 +1,13 @@
 # `vmux_window`
 
-Reusable reactive desktop window host shell for Vmux Framework applications.
+Cross-platform desktop window host shell, multi-display discovery, native dialogs, global hotkeys, menus, and system tray for Bevy ECS.
 
 Part of the [Vmux Framework](https://vmux.ai/docs/framework) pure-Rust Bevy ECS + Dioxus application SDK.
 For most external applications, depend on the [`vmux_sdk`](https://crates.io/crates/vmux_sdk) facade crate and enable the corresponding feature flag.
 
 ## Cargo features
 
-Optional features: `diagnostics`, `dialog`, `macos-glass`, `menu`, `menu-native`, `native`, `notify`, `relaunch`, `shutdown-signal`, `tray`, `update`, `winit`.
+Optional features: `all`, `diagnostics`, `dialog`, `display`, `hotkey`, `macos-glass`, `menu`, `menu-native`, `native`, `notify`, `relaunch`, `shutdown-signal`, `tray`, `update`, `winit`.
 
 ## Documentation
 

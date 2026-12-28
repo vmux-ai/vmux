@@ -231,12 +231,16 @@ mod tests {
             }
         };
         let declaration =
-            Declaration::parse(quote!(standard_edit = "Edit"), item, "::vmux_menu").unwrap();
+            Declaration::parse(quote!(standard_edit = "Edit"), item, "::vmux_window::menu")
+                .unwrap();
         let output = declaration.expand().to_string();
         assert!(
             output.contains("impl :: core :: convert :: From < StudioMenu > for & 'static str")
         );
-        assert!(output.contains("pub const PLUGIN : :: vmux_menu :: MenuActionPlugin < Self >"));
+        assert!(
+            output
+                .contains("pub const PLUGIN : :: vmux_window :: menu :: MenuActionPlugin < Self >")
+        );
         assert!(output.contains("StudioMenu :: Quit => \"studio_quit\""));
         assert!(output.contains("StudioMenu :: Open => \"studio_menu_open\""));
         assert!(output.contains("Predefined :: About"));
@@ -252,7 +256,7 @@ mod tests {
                 Open,
             }
         };
-        assert!(Declaration::parse(quote!(), missing_submenu, "::vmux_menu").is_err());
+        assert!(Declaration::parse(quote!(), missing_submenu, "::vmux_window::menu").is_err());
 
         let tuple_variant: DeriveInput = parse_quote! {
             enum BadMenu {
@@ -260,6 +264,6 @@ mod tests {
                 Open(String),
             }
         };
-        assert!(Declaration::parse(quote!(), tuple_variant, "::vmux_menu").is_err());
+        assert!(Declaration::parse(quote!(), tuple_variant, "::vmux_window::menu").is_err());
     }
 }
