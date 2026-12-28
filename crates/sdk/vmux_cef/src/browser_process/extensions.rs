@@ -3,9 +3,9 @@ use std::collections::HashMap;
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
-pub struct CefExtensions(pub HashMap<String, String>);
+pub struct Extensions(pub HashMap<String, String>);
 
-impl CefExtensions {
+impl Extensions {
     pub fn new() -> Self {
         Self::default()
     }

@@ -187,7 +187,7 @@ impl From<ButtonDispatchInput<'_>> for ButtonDispatch {
 fn forward(
     mut events: PopulatedMessageReader<PointerUpdated>,
     mut windows: Query<(&Window, &mut PointerCapture)>,
-    suppress: Query<&CefSuppressPointerInput>,
+    suppress: Query<&SuppressPointerInput>,
     mut layouts: Query<
         (
             Entity,
@@ -301,7 +301,7 @@ fn project(
     >,
     hierarchy: WindowHierarchy,
     regions: CefPointerRegions,
-    suppress: Query<&CefSuppressPointerInput>,
+    suppress: Query<&SuppressPointerInput>,
 ) {
     let suppressed = suppress.iter().any(|state| state.0);
     for (window, pointer, mut state) in &mut windows {
@@ -439,7 +439,7 @@ mod tests {
             InputPlugin,
         ))
         .init_non_send::<Browsers>();
-        app.world_mut().spawn(CefSuppressPointerInput::default());
+        app.world_mut().spawn(SuppressPointerInput::default());
         let window = app
             .world_mut()
             .spawn((
@@ -502,7 +502,7 @@ mod tests {
             crate::frame_rate::FrameRatePlugin,
         ))
         .init_non_send::<Browsers>();
-        app.world_mut().spawn(CefSuppressPointerInput::default());
+        app.world_mut().spawn(SuppressPointerInput::default());
         let window = app
             .world_mut()
             .spawn((
@@ -614,7 +614,7 @@ mod tests {
         .init_resource::<Dismissals>()
         .init_non_send::<Browsers>()
         .add_observer(record);
-        app.world_mut().spawn(CefSuppressPointerInput::default());
+        app.world_mut().spawn(SuppressPointerInput::default());
         let window = app
             .world_mut()
             .spawn((

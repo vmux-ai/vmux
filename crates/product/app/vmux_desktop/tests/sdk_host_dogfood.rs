@@ -66,11 +66,10 @@ use vmux_window::tray::{
 };
 use vmux_window::{
     DisplayWorkArea as WindowDisplayWorkArea, FileDragDropped, FileDragHovered,
-    FileDragOutCompleted, FileDragOutDispatched, FileDropPosition, LoadWindowStatesRequest,
-    PendingFileDragOut, PersistedWindowGeometry, RecordWindowGeometryRequest,
-    SaveWindowStatesRequest, StartFileDragOutRequest, WindowFileDropPlugin, WindowFileHoverState,
-    WindowPersistenceKey, WindowStatePlugin, WindowStateStore, WindowStatesLoaded,
-    WindowStatesSaved,
+    FileDragOutCompleted, FileDragOutDispatched, FileDropPosition, FileHoverState,
+    LoadWindowStatesRequest, PendingFileDragOut, PersistedWindowGeometry, PersistenceKey,
+    RecordWindowGeometryRequest, SaveWindowStatesRequest, StartFileDragOutRequest, StateStore,
+    StatesLoaded, StatesSaved, WindowFileDropPlugin, WindowStatePlugin,
 };
 
 fn pump_until(
@@ -147,9 +146,9 @@ fn desktop_sdk_host_installs_all_wave_a_plugins_and_processes_round_trips() {
     let temp = vmux_test::TestTempDir::new("vmux-desktop-dogfood").expect("tempdir");
     let state_path = temp.path().join("window-state.json");
     app.world_mut()
-        .query::<&mut WindowStateStore>()
+        .query::<&mut StateStore>()
         .single_mut(app.world_mut())
-        .expect("single WindowStateStore")
+        .expect("single StateStore")
         .path = state_path.clone();
 
     app.update();
@@ -254,7 +253,7 @@ fn desktop_sdk_host_installs_all_wave_a_plugins_and_processes_round_trips() {
 
     let window_entity = app
         .world_mut()
-        .spawn(WindowPersistenceKey("main".to_string()))
+        .spawn(PersistenceKey("main".to_string()))
         .id();
     app.world_mut().write_message(RecordWindowGeometryRequest {
         key: "main".to_string(),
@@ -278,42 +277,32 @@ fn desktop_sdk_host_installs_all_wave_a_plugins_and_processes_round_trips() {
     assert_eq!(clamped.y, 30);
 
     app.world_mut().write_message(SaveWindowStatesRequest);
-    pump_until(
-        &mut app,
-        Duration::from_secs(5),
-        "WindowStatesSaved",
-        |app| {
-            app.world()
-                .resource::<Messages<WindowStatesSaved>>()
-                .iter_current_update_messages()
-                .any(|event| event.count == 1)
-        },
-    );
+    pump_until(&mut app, Duration::from_secs(5), "StatesSaved", |app| {
+        app.world()
+            .resource::<Messages<StatesSaved>>()
+            .iter_current_update_messages()
+            .any(|event| event.count == 1)
+    });
     assert!(state_path.is_file());
 
     app.world_mut()
-        .query::<&mut WindowStateStore>()
+        .query::<&mut StateStore>()
         .single_mut(app.world_mut())
-        .expect("single WindowStateStore")
+        .expect("single StateStore")
         .entries
         .clear();
     app.world_mut().write_message(LoadWindowStatesRequest);
-    pump_until(
-        &mut app,
-        Duration::from_secs(5),
-        "WindowStatesLoaded",
-        |app| {
-            app.world()
-                .resource::<Messages<WindowStatesLoaded>>()
-                .iter_current_update_messages()
-                .any(|event| event.count == 1)
-        },
-    );
+    pump_until(&mut app, Duration::from_secs(5), "StatesLoaded", |app| {
+        app.world()
+            .resource::<Messages<StatesLoaded>>()
+            .iter_current_update_messages()
+            .any(|event| event.count == 1)
+    });
     assert!(
         app.world_mut()
-            .query::<&WindowStateStore>()
+            .query::<&StateStore>()
             .single(app.world())
-            .expect("single WindowStateStore")
+            .expect("single StateStore")
             .entries
             .contains_key("main")
     );
@@ -325,11 +314,7 @@ fn desktop_sdk_host_installs_all_wave_a_plugins_and_processes_round_trips() {
         position: FileDropPosition { x: 120.0, y: 80.0 },
     });
     app.update();
-    assert!(
-        app.world()
-            .get::<WindowFileHoverState>(window_entity)
-            .is_some()
-    );
+    assert!(app.world().get::<FileHoverState>(window_entity).is_some());
 
     app.world_mut().write_message(FileDragDropped {
         window: window_entity,
@@ -337,11 +322,7 @@ fn desktop_sdk_host_installs_all_wave_a_plugins_and_processes_round_trips() {
         position: FileDropPosition { x: 120.0, y: 80.0 },
     });
     app.update();
-    assert!(
-        app.world()
-            .get::<WindowFileHoverState>(window_entity)
-            .is_none()
-    );
+    assert!(app.world().get::<FileHoverState>(window_entity).is_none());
 
     app.world_mut().write_message(StartFileDragOutRequest {
         window: window_entity,

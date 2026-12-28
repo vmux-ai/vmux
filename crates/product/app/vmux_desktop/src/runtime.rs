@@ -10,7 +10,7 @@ use vmux_cef::core::prelude::{
     Browsers, MessageLoopWake, set_all_osr_hidden,
     windowless_frame_interval_from_refresh_millihertz,
 };
-use vmux_cef::prelude::CefSystems;
+use vmux_cef::prelude::WebviewSet;
 #[cfg(feature = "tray")]
 use vmux_contract::terminal::{PtyExited, Terminal};
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
@@ -60,7 +60,7 @@ impl Plugin for RuntimePlugin {
         )
         .configure_sets(
             Last,
-            vmux_store::AutoSaveSet::Flush.before(CefSystems::Shutdown),
+            vmux_store::AutoSaveSet::Flush.before(WebviewSet::Shutdown),
         );
         #[cfg(feature = "tray")]
         app.init_state::<QuitConfirmationPhase>()

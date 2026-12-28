@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_cef::core::prelude::{CefResponse, Responser};
+use vmux_cef::core::prelude::{Responser, SchemeResponse};
 use vmux_channel::{ChannelReceiver, ChannelSender};
 use vmux_ecs::JobWake;
 use vmux_http::client::{HttpClient, HttpClientConfig, HttpClientRequest};
@@ -149,8 +149,8 @@ impl MapTileRequest {
         bytes
     }
 
-    fn png_response(data: Vec<u8>) -> CefResponse {
-        CefResponse {
+    fn png_response(data: Vec<u8>) -> SchemeResponse {
+        SchemeResponse {
             mime_type: "image/png".to_string(),
             status_code: 200,
             data,
@@ -212,7 +212,7 @@ impl MapTileProxyEnvelope {
             Ok(None) => false,
             Err(error) => {
                 bevy_log::error!("map tile asset rejected url={url}: {error}");
-                let _ = responser.0.send(CefResponse {
+                let _ = responser.0.send(SchemeResponse {
                     mime_type: "text/plain".to_string(),
                     status_code: 400,
                     data: error.as_bytes().to_vec(),

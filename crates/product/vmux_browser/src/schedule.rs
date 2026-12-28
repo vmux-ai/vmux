@@ -18,7 +18,7 @@ impl Plugin for BrowserSchedulePlugin {
         app.add_plugins(PipelinePlugin)
             .configure_sets(
                 Update,
-                BrowserSystemSet::SyncCefBackend.before(CefSystems::CreateAndResize),
+                BrowserSystemSet::SyncCefBackend.before(WebviewSet::CreateAndResize),
             )
             .add_systems(
                 Update,
@@ -35,7 +35,7 @@ impl Plugin for BrowserSchedulePlugin {
             )
             .configure_sets(
                 Update,
-                CefSystems::CreateAndResize.after(DomainSet::Reconcile),
+                WebviewSet::CreateAndResize.after(DomainSet::Reconcile),
             )
             .configure_sets(
                 Update,

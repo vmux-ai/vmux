@@ -6,7 +6,7 @@ use cef::{Browser, Frame, ImplFrame, ImplListValue, ListValue};
 use serde::{Deserialize, Serialize};
 use vmux_channel::ChannelSender;
 
-use crate::embedded_page::{CefEmbeddedPageEnvConfig, ipc_allowed_browser_with};
+use crate::embedded_page::{EmbeddedPageEnvConfig, ipc_allowed_browser_with};
 use crate::v8::cef_string_into_string;
 
 const MAX_JS_IPC_PAYLOAD_BYTES: usize = 16 * 1024 * 1024;
@@ -20,14 +20,14 @@ pub struct IpcEventRaw {
 pub struct JsEmitEventHandler {
     webview: Entity,
     sender: ChannelSender<IpcEventRaw>,
-    embedded_config: Rc<RefCell<CefEmbeddedPageEnvConfig>>,
+    embedded_config: Rc<RefCell<EmbeddedPageEnvConfig>>,
 }
 
 impl JsEmitEventHandler {
     pub fn new(
         webview: Entity,
         sender: ChannelSender<IpcEventRaw>,
-        embedded_config: Rc<RefCell<CefEmbeddedPageEnvConfig>>,
+        embedded_config: Rc<RefCell<EmbeddedPageEnvConfig>>,
     ) -> Self {
         Self {
             sender,

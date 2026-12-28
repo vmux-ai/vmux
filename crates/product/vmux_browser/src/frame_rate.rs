@@ -49,7 +49,7 @@ impl Plugin for FrameRatePlugin {
 }
 
 fn keep_asset_replies_moving(
-    _pending: Populated<(), With<CefResponseHandle>>,
+    _pending: Populated<(), With<SchemeResponseHandle>>,
     If(proxy): If<Res<EventLoopProxyWrapper>>,
 ) {
     let _ = proxy.send_event(WinitUserEvent::WakeUp);
@@ -61,7 +61,7 @@ fn refresh_layout_hover(
     mut layouts: Populated<(Entity, &HostWindow, &mut CefHoverPosition), With<LayoutCef>>,
     regions: CefPointerRegions,
     captures: Query<(), (With<LayoutCef>, LayoutPointerCapture)>,
-    suppress: Query<&CefSuppressPointerInput>,
+    suppress: Query<&SuppressPointerInput>,
 ) {
     let suppressed = suppress.iter().any(|state| state.0);
     for (layout, host, mut hover) in &mut layouts {

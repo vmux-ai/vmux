@@ -41,9 +41,9 @@ impl Plugin for WindowStatePlugin {
         .add_message::<RecordWindowGeometryRequest>()
         .add_message::<SaveWindowStatesRequest>()
         .add_message::<LoadWindowStatesRequest>()
-        .add_message::<WindowStatesLoaded>()
-        .add_message::<WindowStatesSaved>()
-        .add_message::<WindowStateIoFailed>()
+        .add_message::<StatesLoaded>()
+        .add_message::<StatesSaved>()
+        .add_message::<StateIoFailed>()
         .configure_sets(
             Update,
             (
@@ -66,13 +66,13 @@ impl Plugin for WindowStatePlugin {
         );
         if app
             .world_mut()
-            .query_filtered::<Entity, With<WindowStateStore>>()
+            .query_filtered::<Entity, With<StateStore>>()
             .iter(app.world())
             .next()
             .is_none()
         {
             app.world_mut()
-                .spawn((Name::new("Window state store"), WindowStateStore::default()));
+                .spawn((Name::new("Window state store"), StateStore::default()));
         }
     }
 }
@@ -135,17 +135,17 @@ impl fmt::Display for WindowGeometryError {
 impl std::error::Error for WindowGeometryError {}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct WindowGeometryClamp {
+pub struct GeometryClamp {
     pub geometry: PersistedWindowGeometry,
     pub min_width: u32,
     pub min_height: u32,
     pub work_area: Option<DisplayWorkArea>,
 }
 
-impl TryFrom<WindowGeometryClamp> for PersistedWindowGeometry {
+impl TryFrom<GeometryClamp> for PersistedWindowGeometry {
     type Error = WindowGeometryError;
 
-    fn try_from(input: WindowGeometryClamp) -> Result<Self, Self::Error> {
+    fn try_from(input: GeometryClamp) -> Result<Self, Self::Error> {
         let mut geometry = input.geometry;
         if geometry.width == 0 {
             return Err(WindowGeometryError::ZeroWidth);
@@ -181,7 +181,7 @@ impl TryFrom<WindowGeometryClamp> for PersistedWindowGeometry {
 }
 
 #[derive(Component, Clone, Debug, PartialEq, Eq)]
-pub struct WindowStateStore {
+pub struct StateStore {
     pub path: PathBuf,
     pub entries: BTreeMap<String, PersistedWindowGeometry>,
     pub dirty: bool,
@@ -189,7 +189,7 @@ pub struct WindowStateStore {
     pub clamp_min_height: u32,
 }
 
-impl Default for WindowStateStore {
+impl Default for StateStore {
     fn default() -> Self {
         Self {
             path: PathBuf::new(),
@@ -202,7 +202,7 @@ impl Default for WindowStateStore {
 }
 
 #[derive(Component, Clone, Debug, PartialEq, Eq, Hash)]
-pub struct WindowPersistenceKey(pub String);
+pub struct PersistenceKey(pub String);
 
 #[derive(Message, Clone, Debug, PartialEq, Eq)]
 pub struct RecordWindowGeometryRequest {
@@ -217,25 +217,25 @@ pub struct SaveWindowStatesRequest;
 pub struct LoadWindowStatesRequest;
 
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
-pub struct WindowStatesLoaded {
+pub struct StatesLoaded {
     pub count: usize,
 }
 
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
-pub struct WindowStatesSaved {
+pub struct StatesSaved {
     pub count: usize,
 }
 
 #[derive(Message, Clone, Debug, PartialEq, Eq)]
-pub struct WindowStateIoFailed {
+pub struct StateIoFailed {
     pub error: String,
 }
 
 fn record(
     mut requests: MessageReader<RecordWindowGeometryRequest>,
-    mut store: Single<&mut WindowStateStore>,
+    mut store: Single<&mut StateStore>,
     work_areas: Query<&DisplayWorkArea>,
-    keyed_windows: Query<(Entity, &WindowPersistenceKey)>,
+    keyed_windows: Query<(Entity, &PersistenceKey)>,
     mut commands: Commands,
 ) {
     let work_area = work_areas.iter().next().copied();
@@ -243,7 +243,7 @@ fn record(
         if request.key.trim().is_empty() {
             continue;
         }
-        let clamp = WindowGeometryClamp {
+        let clamp = GeometryClamp {
             geometry: request.geometry.clone(),
             min_width: store.clamp_min_width,
             min_height: store.clamp_min_height,
@@ -273,13 +273,13 @@ fn record(
 
 fn dispatch_save(
     mut requests: MessageReader<SaveWindowStatesRequest>,
-    store: Single<&WindowStateStore>,
+    store: Single<&StateStore>,
     mut docs: Query<(
         &mut DocumentStoreConfig<WindowStateDocument>,
         &mut WindowStateDocument,
     )>,
     mut flush: MessageWriter<DocumentFlushRequest<WindowStateDocument>>,
-    mut failed: MessageWriter<WindowStateIoFailed>,
+    mut failed: MessageWriter<StateIoFailed>,
 ) {
     if requests.read().count() == 0 {
         return;
@@ -288,7 +288,7 @@ fn dispatch_save(
         return;
     };
     if store.path.as_os_str().is_empty() {
-        failed.write(WindowStateIoFailed {
+        failed.write(StateIoFailed {
             error: "window state store path is empty".to_string(),
         });
         return;
@@ -301,9 +301,9 @@ fn dispatch_save(
 fn finish_save(
     mut events: MessageReader<DocumentSaved<WindowStateDocument>>,
     docs: Query<&WindowStateDocument>,
-    mut store: Single<&mut WindowStateStore>,
-    mut saved: MessageWriter<WindowStatesSaved>,
-    mut failed: MessageWriter<WindowStateIoFailed>,
+    mut store: Single<&mut StateStore>,
+    mut saved: MessageWriter<StatesSaved>,
+    mut failed: MessageWriter<StateIoFailed>,
 ) {
     let Ok(document) = docs.single() else {
         return;
@@ -312,12 +312,12 @@ fn finish_save(
         match &event.result {
             Ok(()) => {
                 store.dirty = false;
-                saved.write(WindowStatesSaved {
+                saved.write(StatesSaved {
                     count: document.0.len(),
                 });
             }
             Err(error) => {
-                failed.write(WindowStateIoFailed {
+                failed.write(StateIoFailed {
                     error: error.to_string(),
                 });
             }
@@ -327,10 +327,10 @@ fn finish_save(
 
 fn dispatch_load(
     mut requests: MessageReader<LoadWindowStatesRequest>,
-    store: Single<&WindowStateStore>,
+    store: Single<&StateStore>,
     mut configs: Query<&mut DocumentStoreConfig<WindowStateDocument>>,
     mut reload: MessageWriter<DocumentReloadRequest<WindowStateDocument>>,
-    mut failed: MessageWriter<WindowStateIoFailed>,
+    mut failed: MessageWriter<StateIoFailed>,
 ) {
     if requests.read().count() == 0 {
         return;
@@ -339,7 +339,7 @@ fn dispatch_load(
         return;
     };
     if store.path.as_os_str().is_empty() {
-        failed.write(WindowStateIoFailed {
+        failed.write(StateIoFailed {
             error: "window state store path is empty".to_string(),
         });
         return;
@@ -351,11 +351,11 @@ fn dispatch_load(
 fn finish_load(
     mut events: MessageReader<DocumentLoaded<WindowStateDocument>>,
     docs: Query<&WindowStateDocument>,
-    mut store: Single<&mut WindowStateStore>,
+    mut store: Single<&mut StateStore>,
     work_areas: Query<&DisplayWorkArea>,
-    keyed_windows: Query<(Entity, &WindowPersistenceKey)>,
-    mut loaded: MessageWriter<WindowStatesLoaded>,
-    mut failed: MessageWriter<WindowStateIoFailed>,
+    keyed_windows: Query<(Entity, &PersistenceKey)>,
+    mut loaded: MessageWriter<StatesLoaded>,
+    mut failed: MessageWriter<StateIoFailed>,
     mut commands: Commands,
 ) {
     let Ok(document) = docs.single() else {
@@ -364,7 +364,7 @@ fn finish_load(
     let work_area = work_areas.iter().next().copied();
     for event in events.read() {
         if let Err(error) = &event.result {
-            failed.write(WindowStateIoFailed {
+            failed.write(StateIoFailed {
                 error: error.to_string(),
             });
             continue;
@@ -374,7 +374,7 @@ fn finish_load(
             if key.trim().is_empty() {
                 continue;
             }
-            let clamp = WindowGeometryClamp {
+            let clamp = GeometryClamp {
                 geometry: geometry.clone(),
                 min_width: store.clamp_min_width,
                 min_height: store.clamp_min_height,
@@ -397,6 +397,6 @@ fn finish_load(
                 commands.entity(window_entity).try_insert(geometry.clone());
             }
         }
-        loaded.write(WindowStatesLoaded { count });
+        loaded.write(StatesLoaded { count });
     }
 }

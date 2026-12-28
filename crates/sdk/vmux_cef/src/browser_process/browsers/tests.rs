@@ -15,7 +15,7 @@ use cef_dll_sys::{_cef_browser_host_t, _cef_browser_t, cef_base_ref_counted_t, c
 use vmux_channel::ChannelSender;
 
 use crate::browser_process::client_handler::BinIpcContext;
-use crate::embedded_page::{CefEmbeddedPageEnvConfig, CefSchemeRoute};
+use crate::embedded_page::{EmbeddedPageEnvConfig, SchemeRoute};
 
 use super::input::{
     BACKGROUND_WINDOWLESS_FRAME_RATE, DEFAULT_WINDOWLESS_FRAME_RATE, HIDDEN_WINDOWLESS_FRAME_RATE,
@@ -171,10 +171,10 @@ fn close_all_force_closes_every_tracked_browser_and_devtools() {
 
 #[test]
 fn registered_extension_free_scheme_route_selects_extension_free_context() {
-    let default_cfg = CefEmbeddedPageEnvConfig::default();
+    let default_cfg = EmbeddedPageEnvConfig::default();
     assert!(!default_cfg.requires_extension_free_context("file:///Users/x/Projects/readme.md"));
 
-    let cfg = default_cfg.with_scheme_routes(vec![CefSchemeRoute {
+    let cfg = default_cfg.with_scheme_routes(vec![SchemeRoute {
         scheme: "file".to_string(),
         host: "files".to_string(),
         default_document: "files/index.html".to_string(),

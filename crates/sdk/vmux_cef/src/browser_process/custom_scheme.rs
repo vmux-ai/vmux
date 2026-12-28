@@ -21,7 +21,7 @@ use serde::{Deserialize, Serialize};
 use vmux_channel::{ChannelReceiver, ChannelSender};
 
 use crate::browser_process::renderer_handler::TextureWake;
-use crate::embedded_page::CefEmbeddedPageEnvConfig;
+use crate::embedded_page::EmbeddedPageEnvConfig;
 use crate::media_raw::{RawMediaResponse, raw_media_request};
 use crate::v8::cef_string_into_string;
 use data_responser::{DataResponser, parse_bytes_single_range};
@@ -67,7 +67,7 @@ fn normalize_url_path_tail(path: &str) -> String {
     parts.join("/")
 }
 
-pub fn asset_load_path_from_request_url_with(url: &str, cfg: &CefEmbeddedPageEnvConfig) -> String {
+pub fn asset_load_path_from_request_url_with(url: &str, cfg: &EmbeddedPageEnvConfig) -> String {
     const EMBEDDED_SCHEME: &str = "embedded://";
 
     for route in &cfg.scheme_routes {
@@ -131,13 +131,13 @@ pub fn asset_load_path_from_request_url_with(url: &str, cfg: &CefEmbeddedPageEnv
 
 #[derive(Asset, Reflect, Debug, Clone, Serialize, Deserialize)]
 #[reflect(Debug, Serialize, Deserialize)]
-pub struct CefResponse {
+pub struct SchemeResponse {
     pub mime_type: String,
     pub status_code: u32,
     pub data: Vec<u8>,
 }
 
-impl Default for CefResponse {
+impl Default for SchemeResponse {
     fn default() -> Self {
         Self {
             mime_type: "text/html".to_string(),
@@ -148,13 +148,13 @@ impl Default for CefResponse {
 }
 
 #[derive(Debug, Clone, Component)]
-pub struct Responser(pub ChannelSender<CefResponse>);
+pub struct Responser(pub ChannelSender<SchemeResponse>);
 
 #[derive(Resource, Debug, Clone)]
-pub struct CefRequestSender(pub ChannelSender<CefRequest>);
+pub struct SchemeRequestSender(pub ChannelSender<SchemeRequest>);
 
-impl Deref for CefRequestSender {
-    type Target = ChannelSender<CefRequest>;
+impl Deref for SchemeRequestSender {
+    type Target = ChannelSender<SchemeRequest>;
 
     fn deref(&self) -> &Self::Target {
         &self.0
@@ -162,10 +162,10 @@ impl Deref for CefRequestSender {
 }
 
 #[derive(Resource, Debug)]
-pub struct CefRequestReceiver(pub ChannelReceiver<CefRequest>);
+pub struct SchemeRequestReceiver(pub ChannelReceiver<SchemeRequest>);
 
 #[derive(Debug, Clone)]
-pub struct CefRequest {
+pub struct SchemeRequest {
     pub uri: String,
     pub url: String,
     pub responser: Responser,
@@ -184,14 +184,14 @@ pub struct RawMediaRequestReceiver(pub ChannelReceiver<RawMediaRequest>);
 
 pub struct LocalSchemaHandlerBuilder {
     object: *mut RcImpl<sys::_cef_scheme_handler_factory_t, Self>,
-    requester: CefRequestSender,
+    requester: SchemeRequestSender,
     raw_media_requester: RawMediaRequestSender,
     wake: Option<TextureWake>,
 }
 
 impl LocalSchemaHandlerBuilder {
     pub fn build(
-        requester: CefRequestSender,
+        requester: SchemeRequestSender,
         raw_media_requester: RawMediaRequestSender,
         wake: Option<TextureWake>,
     ) -> SchemeHandlerFactory {
@@ -269,7 +269,7 @@ struct LocalResourceState {
 
 struct LocalResourceHandlerBuilder {
     object: *mut RcImpl<_cef_resource_handler_t, Self>,
-    requester: CefRequestSender,
+    requester: SchemeRequestSender,
     raw_media_requester: RawMediaRequestSender,
     wake: Option<TextureWake>,
     state: StdRc<RefCell<LocalResourceState>>,
@@ -277,7 +277,7 @@ struct LocalResourceHandlerBuilder {
 
 impl LocalResourceHandlerBuilder {
     fn build(
-        requester: CefRequestSender,
+        requester: SchemeRequestSender,
         raw_media_requester: RawMediaRequestSender,
         wake: Option<TextureWake>,
     ) -> ResourceHandler {
@@ -383,7 +383,7 @@ impl ImplResourceHandler for LocalResourceHandlerBuilder {
         IoTaskPool::get()
             .spawn(async move {
                 let (tx, ch) = ChannelSender::bounded(1);
-                let _ = requester.0.send(CefRequest {
+                let _ = requester.0.send(SchemeRequest {
                     uri: String::new(),
                     url,
                     responser: Responser(tx),
@@ -485,7 +485,7 @@ impl ImplResourceHandler for LocalResourceHandlerBuilder {
 mod custom_scheme_url_tests {
     use super::asset_load_path_from_request_url_with;
     use crate::embedded_page::{
-        CefEmbeddedHost, CefEmbeddedHosts, CefEmbeddedPageEnvConfig, CefSchemeRoute,
+        EmbeddedHost, EmbeddedHosts, EmbeddedPageEnvConfig, SchemeRoute,
         compile_time_cef_embedded_scheme,
     };
 
@@ -493,18 +493,18 @@ mod custom_scheme_url_tests {
         compile_time_cef_embedded_scheme()
     }
 
-    fn history_config() -> CefEmbeddedPageEnvConfig {
-        CefEmbeddedPageEnvConfig::new(
+    fn history_config() -> EmbeddedPageEnvConfig {
+        EmbeddedPageEnvConfig::new(
             test_scheme(),
-            CefEmbeddedHosts(vec![CefEmbeddedHost {
+            EmbeddedHosts(vec![EmbeddedHost {
                 host: "history".to_string(),
                 default_document: "history/index.html".to_string(),
             }]),
         )
     }
 
-    fn empty_hosts_config() -> CefEmbeddedPageEnvConfig {
-        CefEmbeddedPageEnvConfig::new(test_scheme(), CefEmbeddedHosts::default())
+    fn empty_hosts_config() -> EmbeddedPageEnvConfig {
+        EmbeddedPageEnvConfig::new(test_scheme(), EmbeddedHosts::default())
     }
 
     #[test]
@@ -550,9 +550,9 @@ mod custom_scheme_url_tests {
 
     #[test]
     fn custom_host_uses_its_default_document() {
-        let cfg = CefEmbeddedPageEnvConfig::new(
+        let cfg = EmbeddedPageEnvConfig::new(
             test_scheme(),
-            CefEmbeddedHosts(vec![CefEmbeddedHost {
+            EmbeddedHosts(vec![EmbeddedHost {
                 host: "help".to_string(),
                 default_document: "help/index.html".to_string(),
             }]),
@@ -590,7 +590,7 @@ mod custom_scheme_url_tests {
         );
 
         let config = empty.with_scheme_routes(vec![
-            CefSchemeRoute {
+            SchemeRoute {
                 scheme: "file".to_string(),
                 host: "files".to_string(),
                 default_document: "files/index.html".to_string(),
@@ -599,7 +599,7 @@ mod custom_scheme_url_tests {
                 register_handler: true,
                 strip_self_host: false,
             },
-            CefSchemeRoute {
+            SchemeRoute {
                 scheme: "git".to_string(),
                 host: "git".to_string(),
                 default_document: "git/index.html".to_string(),

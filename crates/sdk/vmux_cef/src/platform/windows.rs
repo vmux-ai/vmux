@@ -21,7 +21,7 @@ use cef::args::Args;
 use cef::{CommandLine, Settings, api_hash, execute_process, initialize, shutdown, sys};
 
 #[cfg(feature = "browser-process")]
-use crate::CefOsCryptKeyProvider;
+use crate::OsCryptKeyProvider;
 #[cfg(feature = "browser-process")]
 use crate::browser_process::{MessageLoopTimer, MessageLoopWake};
 #[cfg(feature = "browser-process")]
@@ -83,7 +83,7 @@ pub fn should_use_bevy_tick_pump() -> bool {
 pub fn load_cef_browser_library(_: &mut App) {}
 
 #[cfg(feature = "browser-process")]
-pub fn configure_os_crypt(_: CefOsCryptKeyProvider) {}
+pub fn configure_os_crypt(_: OsCryptKeyProvider) {}
 
 #[cfg(feature = "browser-process")]
 pub fn initialize_cef_platform(

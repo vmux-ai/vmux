@@ -92,7 +92,7 @@ impl From<&mut CefPlugin> for ConfiguredCefPlugin {
         plugin.os_crypt_key_provider = Some(|| {
             let key = vmux_profile::safe_storage::SafeStorage::browser_key()
                 .map_err(|error| error.to_string())?;
-            Ok(vmux_cef::CefOsCryptKey::new(*key.as_bytes()))
+            Ok(vmux_cef::OsCryptKey::new(*key.as_bytes()))
         });
         Self(())
     }

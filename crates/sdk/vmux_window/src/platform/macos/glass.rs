@@ -35,7 +35,7 @@ pub enum MacosGlassSet {
 
 impl Plugin for MacosGlassPlugin {
     fn build(&self, app: &mut App) {
-        app.init_non_send::<WindowGlassHandles>()
+        app.init_non_send::<GlassHandles>()
             .add_observer(on_toggle_fullscreen)
             .add_systems(
                 PreUpdate,
@@ -57,23 +57,23 @@ impl Plugin for MacosGlassPlugin {
 }
 
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct WindowGlassManaged;
+pub struct GlassManaged;
 
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct WindowGlassInstalled {
+pub struct GlassInstalled {
     pub has_glass: bool,
     pub has_backdrop: bool,
     pub native_fullscreen: bool,
 }
 
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct WindowBackdrop {
+pub struct Backdrop {
     pub visible: bool,
     pub shadowed: bool,
 }
 
 #[derive(Component, Clone, Debug, Default, PartialEq)]
-pub struct WindowSurface {
+pub struct Surface {
     pub opaque_srgb: Option<[f32; 3]>,
     pub wallpaper: Option<String>,
 }
@@ -108,7 +108,7 @@ pub struct NativeWindowGlass {
 }
 
 #[derive(Default)]
-pub struct WindowGlassHandles(pub HashMap<Entity, NativeWindowGlass>);
+pub struct GlassHandles(pub HashMap<Entity, NativeWindowGlass>);
 
 impl Drop for NativeWindowGlass {
     fn drop(&mut self) {
@@ -135,15 +135,8 @@ impl Drop for NativeWindowGlass {
 }
 
 fn install(
-    mut handles: NonSendMut<WindowGlassHandles>,
-    windows: Query<
-        Entity,
-        (
-            With<Window>,
-            With<WindowGlassManaged>,
-            Without<WindowGlassInstalled>,
-        ),
-    >,
+    mut handles: NonSendMut<GlassHandles>,
+    windows: Query<Entity, (With<Window>, With<GlassManaged>, Without<GlassInstalled>)>,
     mut commands: Commands,
 ) {
     if MainThreadMarker::new().is_none() {
@@ -180,7 +173,7 @@ fn install(
         );
         if !has_glass_class {
             warn!("glass: NSGlassEffectView unavailable (needs macOS 26+)");
-            commands.entity(entity).insert(WindowGlassInstalled {
+            commands.entity(entity).insert(GlassInstalled {
                 has_glass: false,
                 has_backdrop: false,
                 native_fullscreen,
@@ -188,7 +181,7 @@ fn install(
             continue;
         }
         commands.entity(entity).insert((
-            WindowGlassInstalled {
+            GlassInstalled {
                 has_glass: true,
                 has_backdrop: true,
                 native_fullscreen,
@@ -199,7 +192,7 @@ fn install(
 }
 
 fn attach_backdrop(
-    mut handles: NonSendMut<WindowGlassHandles>,
+    mut handles: NonSendMut<GlassHandles>,
     pending: Query<Entity, With<PendingGlassBackdrop>>,
     mut commands: Commands,
 ) {
@@ -285,8 +278,8 @@ fn attach_backdrop(
 }
 
 fn sync_state(
-    mut handles: NonSendMut<WindowGlassHandles>,
-    mut installed: Query<(Entity, &mut WindowGlassInstalled), With<Window>>,
+    mut handles: NonSendMut<GlassHandles>,
+    mut installed: Query<(Entity, &mut GlassInstalled), With<Window>>,
 ) {
     handles.0.retain(|entity, _| installed.contains(*entity));
     for (entity, mut state) in &mut installed {
@@ -303,7 +296,7 @@ fn sync_state(
     }
 }
 
-fn on_toggle_fullscreen(trigger: On<ToggleNativeFullscreen>, handles: NonSend<WindowGlassHandles>) {
+fn on_toggle_fullscreen(trigger: On<ToggleNativeFullscreen>, handles: NonSend<GlassHandles>) {
     if let Some(native) = handles.0.get(&trigger.event().0)
         && let Some(parent_window) = &native.parent_window
     {
@@ -312,8 +305,8 @@ fn on_toggle_fullscreen(trigger: On<ToggleNativeFullscreen>, handles: NonSend<Wi
 }
 
 fn apply_backdrop(
-    handles: NonSend<WindowGlassHandles>,
-    windows: Query<(Entity, Ref<WindowBackdrop>), With<WindowGlassInstalled>>,
+    handles: NonSend<GlassHandles>,
+    windows: Query<(Entity, Ref<Backdrop>), With<GlassInstalled>>,
 ) {
     for (entity, backdrop) in &windows {
         let Some(native) = handles.0.get(&entity) else {
@@ -339,12 +332,12 @@ fn apply_backdrop(
 }
 
 fn apply_surface_background(
-    handles: NonSend<WindowGlassHandles>,
+    handles: NonSend<GlassHandles>,
     windows: Query<
-        (Entity, &WindowSurface),
+        (Entity, &Surface),
         (
-            With<WindowGlassInstalled>,
-            Or<(Changed<WindowSurface>, Added<WindowGlassInstalled>)>,
+            With<GlassInstalled>,
+            Or<(Changed<Surface>, Added<GlassInstalled>)>,
         ),
     >,
 ) {
@@ -384,8 +377,8 @@ fn apply_surface_background(
 }
 
 fn sync_surface_wallpaper(
-    mut handles: NonSendMut<WindowGlassHandles>,
-    windows: Query<(Entity, &WindowSurface), With<WindowGlassInstalled>>,
+    mut handles: NonSendMut<GlassHandles>,
+    windows: Query<(Entity, &Surface), With<GlassInstalled>>,
 ) {
     let Some(mtm) = MainThreadMarker::new() else {
         return;
@@ -450,8 +443,8 @@ fn sync_surface_wallpaper(
 }
 
 fn layout_surface_wallpaper(
-    handles: NonSend<WindowGlassHandles>,
-    windows: Query<Entity, With<WindowGlassInstalled>>,
+    handles: NonSend<GlassHandles>,
+    windows: Query<Entity, With<GlassInstalled>>,
 ) {
     if MainThreadMarker::new().is_none() {
         return;

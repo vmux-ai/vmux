@@ -1,4 +1,4 @@
-use crate::browser_process::custom_scheme::CefResponse;
+use crate::browser_process::custom_scheme::SchemeResponse;
 
 #[derive(Clone, Default, Debug)]
 pub struct HeadersResponser {
@@ -9,7 +9,11 @@ pub struct HeadersResponser {
 }
 
 impl HeadersResponser {
-    pub fn prepare(&mut self, cef_response: &CefResponse, range: &Option<(usize, Option<usize>)>) {
+    pub fn prepare(
+        &mut self,
+        cef_response: &SchemeResponse,
+        range: &Option<(usize, Option<usize>)>,
+    ) {
         self.mime_type = cef_response.mime_type.clone();
         let valid_range = effective_range(cef_response.status_code, cef_response.data.len(), range);
         self.status_code = if valid_range.is_some() {
@@ -254,7 +258,7 @@ mod tests {
     fn status_code_is_206_for_partial_content() {
         let mut headers_responser = HeadersResponser::default();
         headers_responser.prepare(
-            &CefResponse {
+            &SchemeResponse {
                 status_code: 200,
                 data: b"Hello, World!".to_vec(),
                 ..Default::default()
@@ -267,7 +271,7 @@ mod tests {
     #[test]
     fn status_code_404_is_not_rewritten_to_206_for_range_request() {
         let mut headers_responser = HeadersResponser::default();
-        let not_found = CefResponse::default();
+        let not_found = SchemeResponse::default();
         headers_responser.prepare(&not_found, &Some((0, Some(5))));
         assert_eq!(headers_responser.status_code, 404);
         assert_eq!(headers_responser.response_length, not_found.data.len());
@@ -282,7 +286,7 @@ mod tests {
     #[test]
     fn inverted_or_out_of_bounds_ranges_do_not_underflow() {
         let mut headers_responser = HeadersResponser::default();
-        let ok = CefResponse {
+        let ok = SchemeResponse {
             status_code: 200,
             data: b"Hello, World!".to_vec(),
             ..Default::default()

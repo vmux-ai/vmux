@@ -10,7 +10,7 @@ use bevy_math::prelude::Vec2;
 use bevy_window::PrimaryWindow;
 use std::collections::HashSet;
 use vmux_cef::prelude::{
-    CefSystems, PrivatePreloadScripts, ShutdownCefState, WebviewMaxFrameRate, WebviewSize,
+    PrivatePreloadScripts, ShutdownCefState, WebviewMaxFrameRate, WebviewSet, WebviewSize,
     WebviewSource,
 };
 use vmux_contract::browser::{InfrastructureWebview, RetiredInfrastructureWebview};
@@ -31,7 +31,7 @@ impl Plugin for ExtensionBridgePagePlugin {
                 spawn_bridge_pages,
             )
                 .chain()
-                .before(CefSystems::CreateAndResize),
+                .before(WebviewSet::CreateAndResize),
         );
     }
 }

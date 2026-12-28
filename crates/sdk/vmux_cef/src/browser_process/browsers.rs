@@ -21,7 +21,7 @@ pub use input::{
     windowless_frame_rate_from_refresh_millihertz,
 };
 pub use ipc::{
-    CefEvalResultEvent, CefEvalResultSenderInner, bin_ipc_context, can_emit_to, emit_event,
+    EvalResultEvent, EvalResultSenderInner, bin_ipc_context, can_emit_to, emit_event,
     emit_event_bytes, emit_event_raw_json, evaluate_js_with_result, execute_js, host_emit_ready,
     loading_identity, page_url, request_snapshot, set_bin_ipc_blocked,
 };
@@ -47,7 +47,7 @@ use crate::browser_process::permission_handler::PendingMediaPermissions;
 use crate::browser_process::renderer_handler::{
     SharedDeviceScaleFactor, SharedViewSize, TextureWake,
 };
-use crate::embedded_page::CefEmbeddedPageEnvConfig;
+use crate::embedded_page::EmbeddedPageEnvConfig;
 use crate::platform::active::PlatformSurfaceState;
 
 mod context;
@@ -60,13 +60,13 @@ pub(crate) mod tests;
 pub mod windowed;
 
 #[derive(Resource, Clone, Debug, Default)]
-pub struct CefDiskProfileEnvConfig(pub Option<String>);
+pub struct DiskProfileEnvConfig(pub Option<String>);
 
 #[derive(Component, Clone, Debug, Default, PartialEq, Eq)]
-pub struct CefAcceptLanguageList(pub String);
+pub struct AcceptLanguageList(pub String);
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum CefColorMode {
+pub enum ColorMode {
     Light,
     Dark,
     #[default]
@@ -74,7 +74,7 @@ pub enum CefColorMode {
 }
 
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct CefColorScheme(pub CefColorMode);
+pub struct ColorScheme(pub ColorMode);
 
 pub struct WebviewBrowser {
     pub client: Browser,
@@ -89,7 +89,7 @@ pub struct WebviewBrowser {
     pub(super) bin_ipc_context: BinIpcContext,
     pub(super) allow_native_focus: bool,
     pub(super) webview_popup_sender: WebviewPopupSenderInner,
-    pub(super) eval_tx: CefEvalResultSenderInner,
+    pub(super) eval_tx: EvalResultSenderInner,
     pub(super) devtools_observer: RefCell<Option<Registration>>,
     pub(super) texture_wake: Option<TextureWake>,
     pub(super) platform: PlatformSurfaceState,
@@ -99,16 +99,16 @@ pub struct WebviewBrowser {
 pub struct Browsers {
     pub(super) browsers: HashMap<Entity, WebviewBrowser>,
     pub(super) shared_disk_context: Option<RequestContext>,
-    pub(super) color_scheme: CefColorMode,
+    pub(super) color_scheme: ColorMode,
     pub(super) externally_hosted: HashSet<Entity>,
     pub(super) next_bin_ipc_surface_generation: u64,
     pub(super) control_wake: Option<TextureWake>,
-    pub(super) embedded_config: Rc<RefCell<CefEmbeddedPageEnvConfig>>,
+    pub(super) embedded_config: Rc<RefCell<EmbeddedPageEnvConfig>>,
     pub(super) permissions: PendingMediaPermissions,
 }
 
 pub fn new_browsers(
-    embedded_config: CefEmbeddedPageEnvConfig,
+    embedded_config: EmbeddedPageEnvConfig,
     permissions: PendingMediaPermissions,
 ) -> Browsers {
     Browsers {
@@ -118,7 +118,7 @@ pub fn new_browsers(
     }
 }
 
-pub fn update_browsers_embedded_config(browsers: &Browsers, config: CefEmbeddedPageEnvConfig) {
+pub fn update_browsers_embedded_config(browsers: &Browsers, config: EmbeddedPageEnvConfig) {
     *browsers.embedded_config.borrow_mut() = config;
 }
 

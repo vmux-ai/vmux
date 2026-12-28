@@ -13,7 +13,7 @@ use vmux_time::ClockHandle;
 
 use crate::browser_process::client_handler::BinIpcContext;
 use crate::browser_process::load_transition::{
-    CefTransitionCore, CefTransitionQualifiers, decode as decode_transition,
+    TransitionCore, TransitionQualifiers, decode as decode_transition,
 };
 use crate::browser_process::renderer_handler::TextureWake;
 use crate::v8::cef_string_into_string;
@@ -38,8 +38,8 @@ pub struct WebviewCommittedNavigationEvent {
     pub url: String,
     pub is_main_frame: bool,
     pub navigation_epoch: Option<u64>,
-    pub transition: CefTransitionCore,
-    pub qualifiers: CefTransitionQualifiers,
+    pub transition: TransitionCore,
+    pub qualifiers: TransitionQualifiers,
 }
 
 pub type WebviewCommittedNavigationSenderInner = ChannelSender<WebviewCommittedNavigationEvent>;

@@ -15,33 +15,33 @@ use cef::args::Args;
 use cef::{api_hash, sys};
 use vmux_time::ClockHandle;
 
-use crate::CefOsCryptKeyProvider;
+use crate::OsCryptKeyProvider;
 use crate::RunOnMainThread;
 use crate::browser_process::browser_process_handler::EmbeddedConfigSync;
 use crate::browser_process::browsers::release_shared_context;
 use crate::common::WebviewSource;
 use crate::core::prelude::{
-    BrowserProcessAppBuilder, Browsers, CefExtensions, CommandLineConfig, LifeSpanHandlerBuilder,
+    BrowserProcessAppBuilder, Browsers, CommandLineConfig, Extensions, LifeSpanHandlerBuilder,
     MessageLoopTimer, MessageLoopWake, MessageLoopWorkingMaxDelayTimer, MessageLoopWorkingReceiver,
     WakeProxy,
 };
-use crate::embedded_page::CefEmbeddedPageEnvConfig;
+use crate::embedded_page::EmbeddedPageEnvConfig;
 use crate::platform::active::{
     MessageLoopPumpController, configure_os_crypt,
     early_exit_if_subprocess as platform_early_exit_if_subprocess, finalize_cef_shutdown,
     initialize_cef_platform, install_message_loop_pump, load_cef_browser_library,
     pump_shutdown_iteration, should_use_bevy_tick_pump, stop_message_loop_pump,
 };
-use crate::webview::CefSystems;
+use crate::webview::WebviewSet;
 
 pub struct MessageLoopPlugin {
     pub config: CommandLineConfig,
-    pub extensions: CefExtensions,
+    pub extensions: Extensions,
     pub root_cache_path: Option<String>,
     pub locale: String,
     pub accept_language_list: String,
-    pub os_crypt_key_provider: Option<CefOsCryptKeyProvider>,
-    pub embedded_page_config: CefEmbeddedPageEnvConfig,
+    pub os_crypt_key_provider: Option<OsCryptKeyProvider>,
+    pub embedded_page_config: EmbeddedPageEnvConfig,
     pub embedded_config_sync: EmbeddedConfigSync,
 }
 
@@ -94,7 +94,7 @@ impl Plugin for MessageLoopPlugin {
             .add_systems(
                 Last,
                 close_all_browsers_then_cef_shutdown
-                    .in_set(CefSystems::Shutdown)
+                    .in_set(WebviewSet::Shutdown)
                     .after(ExitSystems)
                     .run_if(on_message::<AppExit>),
             );

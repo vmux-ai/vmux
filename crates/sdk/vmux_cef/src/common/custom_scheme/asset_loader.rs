@@ -6,17 +6,17 @@ use bevy_asset::{AssetLoader, Handle, LoadContext};
 use bevy_ecs::prelude::Component;
 use bevy_reflect::{Reflect, TypePath};
 
-use crate::core::prelude::CefResponse;
+use crate::core::prelude::SchemeResponse;
 
 #[derive(Component, Reflect, Debug, Clone)]
 #[reflect(Debug)]
-pub struct CefResponseHandle(pub Handle<CefResponse>);
+pub struct SchemeResponseHandle(pub Handle<SchemeResponse>);
 
 #[derive(Default, TypePath)]
-pub struct CefResponseAssetLoader;
+pub struct SchemeResponseAssetLoader;
 
-impl AssetLoader for CefResponseAssetLoader {
-    type Asset = CefResponse;
+impl AssetLoader for SchemeResponseAssetLoader {
+    type Asset = SchemeResponse;
     type Settings = ();
     type Error = io::Error;
 
@@ -31,7 +31,7 @@ impl AssetLoader for CefResponseAssetLoader {
             .unwrap_or("text/html")
             .to_string();
         reader.read_to_end(&mut body).await?;
-        Ok(CefResponse {
+        Ok(SchemeResponse {
             mime_type,
             status_code: 200,
             data: body,

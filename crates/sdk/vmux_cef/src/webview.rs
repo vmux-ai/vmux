@@ -21,11 +21,10 @@ use crate::browser_process::browsers::{
     effective_windowless_frame_rate, navigate, new_browsers, set_control_wake,
     set_windowless_frame_rate, show_devtool,
 };
-use crate::browser_process::custom_scheme::{CefRequestSender, RawMediaRequestSender};
+use crate::browser_process::custom_scheme::{RawMediaRequestSender, SchemeRequestSender};
 use crate::browser_process::permission_handler::PendingMediaPermissions;
 use crate::cef_state::{
-    CefConsoleSender, CefEvalResultSender, CefNetworkSender, MediaPermissionSender,
-    WebviewCefStateSender,
+    ConsoleSender, EvalResultSender, MediaPermissionSender, NetworkSender, WebviewCefStateSender,
 };
 use crate::common::{
     BinIpcEventRawSender, HistorySwipeEventSender, HostWindow, IpcEventRawSender, PreloadScripts,
@@ -34,12 +33,12 @@ use crate::common::{
     WebviewSource, WebviewTransparent, WebviewWindowed, WebviewWindowedNativeFocus,
 };
 use crate::core::prelude::{
-    BinIpcBlocked, BinIpcEpoch, BinIpcNavigationRevision, BinIpcSurfaceGeneration, Browsers,
-    CefAcceptLanguageList, CefColorMode, CefColorScheme, CefDiskProfileEnvConfig, TextureWake,
+    AcceptLanguageList, BinIpcBlocked, BinIpcEpoch, BinIpcNavigationRevision,
+    BinIpcSurfaceGeneration, Browsers, ColorMode, ColorScheme, DiskProfileEnvConfig, TextureWake,
     windowless_frame_interval_from_frame_rate, windowless_frame_rate_from_refresh_millihertz,
 };
 use crate::cursor_icon::SystemCursorIconSender;
-use crate::embedded_page::CefEmbeddedPageEnvConfig;
+use crate::embedded_page::EmbeddedPageEnvConfig;
 use crate::loading_state::{WebviewCommittedNavigationSender, WebviewLoadingStateSender};
 use crate::popup_state::WebviewPopupSender;
 use crate::renderer_state::WebviewRendererTerminatedSender;
@@ -50,7 +49,7 @@ use crate::webview_wake::{
 
 pub mod prelude {
     pub use crate::common::*;
-    pub use crate::webview::{CefSystems, RequestCloseDevtool, RequestShowDevTool, WebviewPlugin};
+    pub use crate::webview::{RequestCloseDevtool, RequestShowDevTool, WebviewPlugin, WebviewSet};
 }
 
 #[derive(Reflect, Debug, Copy, Clone, Serialize, Deserialize, EntityEvent)]
@@ -68,7 +67,7 @@ pub struct RequestCloseDevtool {
 }
 
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
-pub enum CefSystems {
+pub enum WebviewSet {
     CreateAndResize,
     Shutdown,
 }
@@ -96,7 +95,7 @@ impl Plugin for WebviewPlugin {
             .unwrap_or((None, None));
         let embedded_config = app
             .world()
-            .get_resource::<CefEmbeddedPageEnvConfig>()
+            .get_resource::<EmbeddedPageEnvConfig>()
             .cloned()
             .unwrap_or_default();
         let permissions = app
@@ -107,7 +106,7 @@ impl Plugin for WebviewPlugin {
         let mut browsers = new_browsers(embedded_config, permissions);
         set_control_wake(&mut browsers, control_wake);
         app.register_type::<RequestShowDevTool>()
-            .init_resource::<CefDiskProfileEnvConfig>()
+            .init_resource::<DiskProfileEnvConfig>()
             .insert_non_send(browsers)
             .insert_resource(TextureCallbackWake(texture_wake))
             .insert_resource(texture_wake_policy)
@@ -121,11 +120,11 @@ impl Plugin for WebviewPlugin {
                 )
                     .chain()
                     .run_if(not(on_message::<AppExit>))
-                    .in_set(CefSystems::CreateAndResize),
+                    .in_set(WebviewSet::CreateAndResize),
             )
             .add_systems(
                 Update,
-                sync_windowless_frame_rate.after(CefSystems::CreateAndResize),
+                sync_windowless_frame_rate.after(WebviewSet::CreateAndResize),
             )
             .add_observer(apply_request_show_devtool)
             .add_observer(apply_request_close_devtool);
@@ -193,10 +192,10 @@ fn shared_texture_enabled(windowed: bool) -> bool {
     !windowed
 }
 
-fn opaque_windowed_background_color(mode: CefColorMode) -> u32 {
+fn opaque_windowed_background_color(mode: ColorMode) -> u32 {
     match mode {
-        CefColorMode::Light => 0xFFF0F0F0,
-        CefColorMode::Dark | CefColorMode::System => 0xFF141414,
+        ColorMode::Light => 0xFFF0F0F0,
+        ColorMode::Dark | ColorMode::System => 0xFF141414,
     }
 }
 
@@ -204,7 +203,7 @@ fn webview_background_color(
     windowed: bool,
     opaque_windowed_background: bool,
     transparent: bool,
-    mode: CefColorMode,
+    mode: ColorMode,
 ) -> Option<u32> {
     if windowed && opaque_windowed_background {
         Some(opaque_windowed_background_color(mode))
@@ -233,7 +232,7 @@ fn collect_preload_scripts(
 
 #[derive(SystemParam)]
 struct CefIpcSenders<'w> {
-    requester: Res<'w, CefRequestSender>,
+    requester: Res<'w, SchemeRequestSender>,
     raw_media_requester: Res<'w, RawMediaRequestSender>,
     ipc_event: Res<'w, IpcEventRawSender>,
     bin_ipc_event: Res<'w, BinIpcEventRawSender>,
@@ -247,9 +246,9 @@ struct CefIpcSenders<'w> {
 struct CefEventSenders<'w> {
     committed_nav: Res<'w, WebviewCommittedNavigationSender>,
     cef_state: Res<'w, WebviewCefStateSender>,
-    console: Res<'w, CefConsoleSender>,
-    network: Res<'w, CefNetworkSender>,
-    eval: Res<'w, CefEvalResultSender>,
+    console: Res<'w, ConsoleSender>,
+    network: Res<'w, NetworkSender>,
+    eval: Res<'w, EvalResultSender>,
     media_permission: Res<'w, MediaPermissionSender>,
     popup: Res<'w, WebviewPopupSender>,
     renderer_terminated: Res<'w, WebviewRendererTerminatedSender>,
@@ -278,9 +277,9 @@ fn snapshot_senders(ipc: &CefIpcSenders<'_>, events: &CefEventSenders<'_>) -> Br
 
 #[derive(SystemParam)]
 struct CefCreateContext<'w, 's> {
-    disk_profile: Res<'w, CefDiskProfileEnvConfig>,
-    accept_languages: Query<'w, 's, &'static CefAcceptLanguageList>,
-    color_schemes: Query<'w, 's, &'static CefColorScheme>,
+    disk_profile: Res<'w, DiskProfileEnvConfig>,
+    accept_languages: Query<'w, 's, &'static AcceptLanguageList>,
+    color_schemes: Query<'w, 's, &'static ColorScheme>,
     shutdown: Option<Res<'w, ShutdownCefState>>,
     render_callbacks: Res<'w, TextureCallbackWake>,
     windows: Query<'w, 's, &'static Window>,
@@ -461,7 +460,7 @@ fn apply_request_close_devtool(trigger: On<RequestCloseDevtool>, browsers: NonSe
 #[cfg(test)]
 mod tests {
     use super::{opaque_windowed_background_color, shared_texture_enabled};
-    use crate::core::prelude::CefColorMode;
+    use crate::core::prelude::ColorMode;
 
     #[test]
     fn shared_textures_feed_every_windowless_webview() {
@@ -472,15 +471,15 @@ mod tests {
     #[test]
     fn opaque_windowed_background_follows_the_resolved_scheme() {
         assert_eq!(
-            opaque_windowed_background_color(CefColorMode::Light),
+            opaque_windowed_background_color(ColorMode::Light),
             0xFFF0F0F0
         );
         assert_eq!(
-            opaque_windowed_background_color(CefColorMode::Dark),
+            opaque_windowed_background_color(ColorMode::Dark),
             0xFF141414
         );
         assert_eq!(
-            opaque_windowed_background_color(CefColorMode::System),
+            opaque_windowed_background_color(ColorMode::System),
             0xFF141414
         );
     }

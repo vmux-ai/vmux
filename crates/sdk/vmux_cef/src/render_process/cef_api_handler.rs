@@ -22,12 +22,12 @@ use crate::v8::{cef_string_into_string, v8_value_to_json};
 
 const MAX_BIN_IPC_PAYLOAD_BYTES: usize = 64 * 1024 * 1024;
 
-pub struct CefApiHandler {
+pub struct ApiHandler {
     object: *mut RcImpl<sys::_cef_v8_handler_t, Self>,
     state: StdRc<RefCell<RenderProcessState>>,
 }
 
-impl CefApiHandler {
+impl ApiHandler {
     pub(crate) fn new(state: StdRc<RefCell<RenderProcessState>>) -> Self {
         Self {
             object: ptr::null_mut(),
@@ -36,7 +36,7 @@ impl CefApiHandler {
     }
 }
 
-impl Rc for CefApiHandler {
+impl Rc for ApiHandler {
     fn as_base(&self) -> &sys::cef_base_ref_counted_t {
         unsafe {
             let base = &*self.object;
@@ -45,13 +45,13 @@ impl Rc for CefApiHandler {
     }
 }
 
-impl WrapV8Handler for CefApiHandler {
+impl WrapV8Handler for ApiHandler {
     fn wrap_rc(&mut self, object: *mut RcImpl<sys::_cef_v8_handler_t, Self>) {
         self.object = object;
     }
 }
 
-impl Clone for CefApiHandler {
+impl Clone for ApiHandler {
     fn clone(&self) -> Self {
         let object = unsafe {
             let rc_impl = &mut *self.object;
@@ -65,7 +65,7 @@ impl Clone for CefApiHandler {
     }
 }
 
-impl ImplV8Handler for CefApiHandler {
+impl ImplV8Handler for ApiHandler {
     fn execute(
         &self,
         name: Option<&CefString>,

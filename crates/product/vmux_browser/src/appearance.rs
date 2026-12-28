@@ -2,6 +2,7 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::{Commands, SystemParam};
 use vmux_cef::core::prelude::WebviewCommittedNavigationEvent;
+use vmux_cef::prelude::ColorScheme as CefColorScheme;
 use vmux_cef::prelude::*;
 use vmux_contract::layout::LayoutSettings;
 use vmux_contract::layout::surface::LayoutCef;
@@ -55,16 +56,16 @@ impl BrowserTheme<'_, '_> {
             .unwrap_or_else(|| AppearanceState::default().locale)
     }
 
-    fn color_mode(&self) -> CefColorMode {
+    fn color_mode(&self) -> ColorMode {
         let mode = self
             .appearances
             .iter()
             .next()
             .map_or(ColorScheme::default(), |a| a.mode);
         match mode {
-            ColorScheme::Light => CefColorMode::Light,
-            ColorScheme::Dark => CefColorMode::Dark,
-            ColorScheme::Device => CefColorMode::System,
+            ColorScheme::Light => ColorMode::Light,
+            ColorScheme::Dark => ColorMode::Dark,
+            ColorScheme::Device => ColorMode::System,
         }
     }
 
@@ -130,7 +131,7 @@ impl Plugin for AppearancePlugin {
         }
         app.add_plugins(UiStatePlugin::<ThemeUiState>::default())
             .add_observer(webview_ready_send_theme)
-            .add_systems(Update, sync_to_cef.before(CefSystems::CreateAndResize))
+            .add_systems(Update, sync_to_cef.before(WebviewSet::CreateAndResize))
             .add_systems(Update, reassert_color_scheme);
     }
 }
@@ -173,7 +174,7 @@ fn webview_ready_send_theme(
 fn sync_to_cef(
     theme: BrowserTheme,
     mut schemes: Query<&mut CefColorScheme>,
-    mut accept_languages: Query<&mut CefAcceptLanguageList>,
+    mut accept_languages: Query<&mut AcceptLanguageList>,
     mut browsers: Option<NonSendMut<Browsers>>,
     ready: Query<Entity, With<PageReady>>,
     mut commands: Commands,
@@ -213,7 +214,7 @@ mod appearance_bridge_tests {
     use super::BrowserTheme;
     use bevy_ecs::prelude::*;
     use bevy_ecs::system::RunSystemOnce;
-    use vmux_cef::prelude::CefColorMode;
+    use vmux_cef::prelude::ColorMode;
     use vmux_contract::layout::LayoutSettings;
     use vmux_contract::{AppearanceState, ColorScheme, ResolvedColorScheme, ResolvedScheme};
     use vmux_ui::i18n::Locale;
@@ -233,21 +234,21 @@ mod appearance_bridge_tests {
             world
                 .run_system_once(|theme: BrowserTheme| theme.color_mode())
                 .unwrap(),
-            CefColorMode::Light
+            ColorMode::Light
         );
         world.get_mut::<AppearanceState>(appearance).unwrap().mode = ColorScheme::Dark;
         assert_eq!(
             world
                 .run_system_once(|theme: BrowserTheme| theme.color_mode())
                 .unwrap(),
-            CefColorMode::Dark
+            ColorMode::Dark
         );
         world.get_mut::<AppearanceState>(appearance).unwrap().mode = ColorScheme::Device;
         assert_eq!(
             world
                 .run_system_once(|theme: BrowserTheme| theme.color_mode())
                 .unwrap(),
-            CefColorMode::System
+            ColorMode::System
         );
     }
 

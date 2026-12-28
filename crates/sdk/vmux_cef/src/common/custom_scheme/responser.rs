@@ -14,13 +14,13 @@ use bevy_winit::{EventLoopProxyWrapper, WinitUserEvent};
 use vmux_channel::ChannelSender;
 
 use crate::browser_process::custom_scheme::{
-    CefRequestReceiver, CefRequestSender, RawMediaRequestReceiver, RawMediaRequestSender,
+    RawMediaRequestReceiver, RawMediaRequestSender, SchemeRequestReceiver, SchemeRequestSender,
     asset_load_path_from_request_url_with,
 };
-use crate::common::custom_scheme::asset_loader::CefResponseHandle;
+use crate::common::custom_scheme::asset_loader::SchemeResponseHandle;
 use crate::common::{ResolvedWebviewUri, WebviewSource};
-use crate::core::prelude::{Browsers, CefResponse, MessageLoopWake, Responser, reload_all};
-use crate::embedded_page::CefEmbeddedPageEnvConfig;
+use crate::core::prelude::{Browsers, MessageLoopWake, Responser, SchemeResponse, reload_all};
+use crate::embedded_page::EmbeddedPageEnvConfig;
 use crate::media_raw::{MediaAllowlistPermissions, denied_raw_media_response};
 use crate::storage::build_raw_media_response;
 
@@ -31,11 +31,11 @@ pub struct CustomSchemeProxy(pub Arc<dyn Fn(&str, Responser) -> bool + Send + Sy
 
 #[derive(Resource, Default)]
 struct LoadedSchemeAssetCache {
-    handles: HashSet<Handle<CefResponse>>,
-    order: VecDeque<Handle<CefResponse>>,
+    handles: HashSet<Handle<SchemeResponse>>,
+    order: VecDeque<Handle<SchemeResponse>>,
 }
 
-fn retain_loaded_scheme_asset(cache: &mut LoadedSchemeAssetCache, handle: Handle<CefResponse>) {
+fn retain_loaded_scheme_asset(cache: &mut LoadedSchemeAssetCache, handle: Handle<SchemeResponse>) {
     if cache.handles.insert(handle.clone()) {
         cache.order.push_back(handle);
         while cache.order.len() > MAX_RETAINED_SCHEME_ASSETS {
@@ -54,8 +54,8 @@ impl Plugin for ResponserPlugin {
         let (raw_tx, raw_rx) = ChannelSender::unbounded();
         app.init_resource::<LoadedSchemeAssetCache>()
             .init_resource::<MediaAllowlistPermissions>()
-            .insert_resource(CefRequestSender(tx))
-            .insert_resource(CefRequestReceiver(rx.0))
+            .insert_resource(SchemeRequestSender(tx))
+            .insert_resource(SchemeRequestReceiver(rx.0))
             .insert_resource(RawMediaRequestSender(raw_tx))
             .insert_resource(RawMediaRequestReceiver(raw_rx.0))
             .add_systems(PreUpdate, resolve_webview_source)
@@ -70,7 +70,7 @@ impl Plugin for ResponserPlugin {
     }
 }
 
-fn any_changed_assets(mut er: MessageReader<AssetEvent<CefResponse>>) -> bool {
+fn any_changed_assets(mut er: MessageReader<AssetEvent<SchemeResponse>>) -> bool {
     er.read()
         .any(|event| matches!(event, AssetEvent::Modified { .. }))
 }
@@ -94,9 +94,9 @@ fn resolve_webview_source(
 
 fn coming_request(
     mut commands: Commands,
-    requester_receiver: Res<CefRequestReceiver>,
+    requester_receiver: Res<SchemeRequestReceiver>,
     asset_server: Res<AssetServer>,
-    embedded_config: Option<Res<CefEmbeddedPageEnvConfig>>,
+    embedded_config: Option<Res<EmbeddedPageEnvConfig>>,
     proxy: Option<Res<CustomSchemeProxy>>,
 ) {
     while let Some(request) = requester_receiver.0.try_recv() {
@@ -112,7 +112,10 @@ fn coming_request(
         } else {
             request.uri
         };
-        commands.spawn((CefResponseHandle(asset_server.load(uri)), request.responser));
+        commands.spawn((
+            SchemeResponseHandle(asset_server.load(uri)),
+            request.responser,
+        ));
     }
 }
 
@@ -140,9 +143,9 @@ fn serve_raw_media_requests(
 fn responser(
     mut commands: Commands,
     mut loaded: ResMut<LoadedSchemeAssetCache>,
-    responses: Res<Assets<CefResponse>>,
+    responses: Res<Assets<SchemeResponse>>,
     asset_server: Res<AssetServer>,
-    handles: Query<(Entity, &CefResponseHandle, &Responser)>,
+    handles: Query<(Entity, &SchemeResponseHandle, &Responser)>,
     proxy: Option<Res<EventLoopProxyWrapper>>,
     wake_policy: Option<Res<MessageLoopWake>>,
 ) {
@@ -154,7 +157,7 @@ fn responser(
             retain_loaded_scheme_asset(&mut loaded, handle.0.clone());
         } else if matches!(asset_server.load_state(&handle.0), LoadState::Failed(_)) {
             error!("custom scheme asset load failed: {:?}", handle.0.path());
-            let _ = responser.0.send(CefResponse {
+            let _ = responser.0.send(SchemeResponse {
                 mime_type: "text/plain".to_string(),
                 status_code: 404,
                 data: b"Asset load failed".to_vec(),
@@ -193,9 +196,9 @@ mod tests {
     use vmux_time::ClockHandle;
 
     use super::CustomSchemeProxy;
-    use crate::browser_process::custom_scheme::{CefRequest, CefRequestSender};
+    use crate::browser_process::custom_scheme::{SchemeRequest, SchemeRequestSender};
     use crate::common::custom_scheme::CustomSchemePlugin;
-    use crate::core::prelude::{CefResponse, MessageLoopWake, Responser};
+    use crate::core::prelude::{MessageLoopWake, Responser, SchemeResponse};
 
     #[test]
     fn asset_requests_wake_the_loop_in_the_receiving_update_and_settle_after_delivery() {
@@ -214,8 +217,8 @@ mod tests {
             .insert_resource(policy.clone());
         let (tx, rx) = ChannelSender::bounded(1);
         app.world()
-            .resource::<CefRequestSender>()
-            .send(CefRequest {
+            .resource::<SchemeRequestSender>()
+            .send(SchemeRequest {
                 uri: "test://index.css".to_string(),
                 url: String::new(),
                 responser: Responser(tx),
@@ -255,7 +258,7 @@ mod tests {
         ))
         .insert_resource(CustomSchemeProxy(Arc::new(|url, responser| {
             if url == "vmux://favicon/host/github.com.png" {
-                let _ = responser.0.send(CefResponse {
+                let _ = responser.0.send(SchemeResponse {
                     mime_type: "image/png".to_string(),
                     status_code: 200,
                     data: b"\x89PNG".to_vec(),
@@ -266,8 +269,8 @@ mod tests {
         })));
         let (tx, rx) = ChannelSender::bounded(1);
         app.world()
-            .resource::<CefRequestSender>()
-            .send(CefRequest {
+            .resource::<SchemeRequestSender>()
+            .send(SchemeRequest {
                 uri: String::new(),
                 url: "vmux://favicon/host/github.com.png".to_string(),
                 responser: Responser(tx),

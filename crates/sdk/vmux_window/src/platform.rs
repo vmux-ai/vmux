@@ -13,17 +13,16 @@ use vmux_ecs::channel::MessageSender;
 use vmux_ecs::notify::OsNotify;
 
 #[cfg(feature = "native")]
-use crate::backdrop::{BackdropEnvConfig, WindowBackdropConfig};
+use crate::backdrop::{BackdropConfig, BackdropEnvConfig};
 #[cfg(feature = "shutdown-signal")]
 use crate::shutdown_signal::ShutdownRequested;
 
 #[cfg(all(target_os = "macos", feature = "macos-glass"))]
 pub mod macos_glass {
     pub use crate::platform::macos::{
-        MacosGlassPlugin, MacosGlassSet, MacosSplashPlugin, MacosSplashSet, NativeSplashPanel,
-        NativeWindowGlass, SplashPanel, SplashPanelActive, SplashPanelHandle,
-        ToggleNativeFullscreen, WindowBackdrop, WindowGlassHandles, WindowGlassInstalled,
-        WindowGlassManaged, WindowSurface,
+        Backdrop, GlassHandles, GlassInstalled, GlassManaged, MacosGlassPlugin, MacosGlassSet,
+        MacosSplashPlugin, MacosSplashSet, NativeSplashPanel, NativeWindowGlass, SplashPanel,
+        SplashPanelActive, SplashPanelHandle, Surface, ToggleNativeFullscreen,
     };
 }
 
@@ -118,6 +117,6 @@ pub(crate) struct NativeMenuWindowHandle(pub(crate) Option<isize>);
 #[cfg(feature = "native")]
 pub(crate) struct WindowBackdropApply<'a> {
     pub(crate) window_entity: Entity,
-    pub(crate) config: WindowBackdropConfig,
+    pub(crate) config: BackdropConfig,
     pub(crate) env: &'a BackdropEnvConfig,
 }

@@ -539,7 +539,7 @@ mod visit_tests {
 mod committed_navigation_tests {
     use super::*;
     use vmux_cef::core::prelude::{
-        CefTransitionCore, CefTransitionQualifiers, WebviewCommittedNavigationEvent,
+        TransitionCore, TransitionQualifiers, WebviewCommittedNavigationEvent,
     };
     use vmux_cef::prelude::WebviewCommittedNavigationReceiver;
 
@@ -574,8 +574,8 @@ mod committed_navigation_tests {
                     url: "https://example.com".into(),
                     is_main_frame: true,
                     navigation_epoch: None,
-                    transition: CefTransitionCore::Link,
-                    qualifiers: CefTransitionQualifiers::default(),
+                    transition: TransitionCore::Link,
+                    qualifiers: TransitionQualifiers::default(),
                 })
                 .unwrap();
         }

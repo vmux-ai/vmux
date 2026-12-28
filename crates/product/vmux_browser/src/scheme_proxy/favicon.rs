@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_cef::core::prelude::{CefResponse, Responser};
+use vmux_cef::core::prelude::{Responser, SchemeResponse};
 use vmux_channel::{ChannelReceiver, ChannelSender};
 use vmux_ecs::JobWake;
 use vmux_http::client::{HttpClient, HttpClientConfig, HttpClientRequest, RedirectPolicy};
@@ -241,7 +241,7 @@ impl FaviconProxyEnvelope {
 
     pub(crate) fn enqueue(self, sender: &FaviconProxySender) {
         if let Err(error) = sender.0.send(self) {
-            let _ = error.into_inner().responser.0.send(CefResponse {
+            let _ = error.into_inner().responser.0.send(SchemeResponse {
                 mime_type: "text/plain".to_string(),
                 status_code: 404,
                 data: Vec::new(),
@@ -258,7 +258,7 @@ impl FaviconProxyEnvelope {
             Ok(None) => false,
             Err(error) => {
                 bevy_log::error!("favicon proxy asset rejected url={url}: {error}");
-                let _ = responser.0.send(CefResponse {
+                let _ = responser.0.send(SchemeResponse {
                     mime_type: "text/plain".to_string(),
                     status_code: 400,
                     data: error.as_bytes().to_vec(),
@@ -309,7 +309,7 @@ fn drain(
                 task,
             });
         } else {
-            let response = CefResponse {
+            let response = SchemeResponse {
                 mime_type: "text/plain".to_string(),
                 status_code: 404,
                 data: Vec::new(),
@@ -330,12 +330,12 @@ fn complete(mut in_flight: Populated<(Entity, &mut FaviconInFlight)>, mut comman
             None => continue,
         };
         let response = match result {
-            Some((data, mime)) => CefResponse {
+            Some((data, mime)) => SchemeResponse {
                 mime_type: mime.to_string(),
                 status_code: 200,
                 data,
             },
-            None => CefResponse {
+            None => SchemeResponse {
                 mime_type: "text/plain".to_string(),
                 status_code: 404,
                 data: Vec::new(),

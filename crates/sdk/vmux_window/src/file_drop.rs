@@ -60,7 +60,7 @@ pub struct FileDropPosition {
 }
 
 #[derive(Component, Clone, Debug, PartialEq)]
-pub struct WindowFileHoverState {
+pub struct FileHoverState {
     pub paths: Vec<PathBuf>,
     pub position: FileDropPosition,
 }
@@ -117,12 +117,10 @@ fn apply_hover(
         if !entities.contains(event.window) {
             continue;
         }
-        commands
-            .entity(event.window)
-            .try_insert(WindowFileHoverState {
-                paths: event.paths.clone(),
-                position: event.position,
-            });
+        commands.entity(event.window).try_insert(FileHoverState {
+            paths: event.paths.clone(),
+            position: event.position,
+        });
     }
 }
 
@@ -135,9 +133,7 @@ fn apply_drop(
         if !entities.contains(event.window) {
             continue;
         }
-        commands
-            .entity(event.window)
-            .try_remove::<WindowFileHoverState>();
+        commands.entity(event.window).try_remove::<FileHoverState>();
         commands.trigger(event.clone());
     }
 }
@@ -151,9 +147,7 @@ fn apply_cancel(
         if !entities.contains(event.window) {
             continue;
         }
-        commands
-            .entity(event.window)
-            .try_remove::<WindowFileHoverState>();
+        commands.entity(event.window).try_remove::<FileHoverState>();
     }
 }
 

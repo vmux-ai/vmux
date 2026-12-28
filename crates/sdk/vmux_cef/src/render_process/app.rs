@@ -4,7 +4,7 @@ use cef_dll_sys::{_cef_app_t, cef_base_ref_counted_t};
 use std::mem;
 use std::ptr;
 
-use crate::embedded_page::{CefEmbeddedPageEnvConfig, cef_scheme_flags};
+use crate::embedded_page::{EmbeddedPageEnvConfig, cef_scheme_flags};
 use crate::render_process::render_process_handler::RenderProcessHandlerBuilder;
 
 #[derive(Default)]
@@ -43,7 +43,7 @@ impl Rc for RenderProcessAppBuilder {
 impl ImplApp for RenderProcessAppBuilder {
     fn on_register_custom_schemes(&self, registrar: Option<&mut SchemeRegistrar>) {
         if let Some(registrar) = registrar {
-            let emb = CefEmbeddedPageEnvConfig::default().scheme;
+            let emb = EmbeddedPageEnvConfig::default().scheme;
             registrar.add_custom_scheme(Some(&emb.as_str().into()), cef_scheme_flags() as _);
         }
     }

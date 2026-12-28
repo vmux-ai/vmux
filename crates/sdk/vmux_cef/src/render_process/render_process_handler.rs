@@ -15,9 +15,9 @@ use cef::{
 };
 
 use crate::embedded_page::{
-    CefEmbeddedPageEnvConfig, EMBEDDED_CONFIG_SWITCH, EXTENSIONS_SWITCH, has_embedded_scheme_with,
+    EMBEDDED_CONFIG_SWITCH, EXTENSIONS_SWITCH, EmbeddedPageEnvConfig, has_embedded_scheme_with,
 };
-use crate::render_process::cef_api_handler::CefApiHandler;
+use crate::render_process::cef_api_handler::ApiHandler;
 use crate::render_process::registry::{
     InitScript, RenderProcessState, bind_bin_document_identity, current_bin_document_token,
     parse_bin_document_token,
@@ -237,7 +237,7 @@ impl ImplRenderProcessHandler for RenderProcessHandlerBuilder {
     }
 }
 
-fn load_embedded_config_from_command_line() -> Option<CefEmbeddedPageEnvConfig> {
+fn load_embedded_config_from_command_line() -> Option<EmbeddedPageEnvConfig> {
     let cmd_line = command_line_get_global()?;
     if cmd_line.has_switch(Some(&EMBEDDED_CONFIG_SWITCH.into())) == 0 {
         return None;
@@ -246,7 +246,7 @@ fn load_embedded_config_from_command_line() -> Option<CefEmbeddedPageEnvConfig> 
     if json.is_empty() {
         return None;
     }
-    serde_json::from_str::<CefEmbeddedPageEnvConfig>(&json).ok()
+    serde_json::from_str::<EmbeddedPageEnvConfig>(&json).ok()
 }
 
 fn inject_initialize_scripts(
@@ -403,7 +403,7 @@ fn bind_cef_api(state: &StdRc<RefCell<RenderProcessState>>, context: &V8Context)
     let Some(mut cef) = v8_value_create_object(None, None) else {
         return;
     };
-    let mut handler = V8Handler::new(CefApiHandler::new(StdRc::clone(state)));
+    let mut handler = V8Handler::new(ApiHandler::new(StdRc::clone(state)));
     for (js_name, native_name) in [
         ("emit", "__cef_emit"),
         ("listen", "__cef_listen"),

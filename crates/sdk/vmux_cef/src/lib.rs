@@ -36,26 +36,25 @@ pub mod core {
     pub mod prelude {
         #[cfg(feature = "browser-process")]
         pub use crate::browser_process::{
-            BACKGROUND_WINDOWLESS_FRAME_RATE, BinDocumentContextHandler, BinEmitEventHandler,
-            BinIpcBlocked, BinIpcContext, BinIpcEpoch, BinIpcEventRaw, BinIpcNavigationRevision,
-            BinIpcSurfaceGeneration, BrowserProcessAppBuilder, BrowserProcessHandlerBuilder,
-            BrowserSenders, Browsers, CefAcceptLanguageList, CefColorMode, CefColorScheme,
-            CefConsoleEvent, CefConsoleSenderInner, CefDiskProfileEnvConfig, CefEvalResultEvent,
-            CefEvalResultSenderInner, CefExtensions, CefNetworkEvent, CefNetworkSenderInner,
-            CefRequest, CefRequestReceiver, CefRequestSender, CefResponse, CefTransitionCore,
-            CefTransitionQualifiers, ClientHandlerBuilder, ClientMessageHandlers,
-            CommandLineConfig, ContextMenuHandlerBuilder, CreateBrowserParams,
-            DEFAULT_WINDOWLESS_FRAME_RATE, DisplayHandlerBuilder, EmbeddedConfigSync,
-            FocusCanceler, HIDDEN_WINDOWLESS_FRAME_RATE, HistorySwipeDirection,
-            HistorySwipeHandler, HistorySwipeRaw, IpcEventRaw, JsEmitEventHandler,
-            LifeSpanHandlerBuilder, LocalSchemaHandlerBuilder, MediaPermissionRequest,
-            MediaPermissionSenderInner, MessageLoopTimer, MessageLoopWake,
-            MessageLoopWorkingMaxDelayTimer, MessageLoopWorkingReceiver, NativeMouseButtons,
-            NativeMouseMovePresenter, PendingMediaPermissions, PermissionHandlerBuilder,
-            PointerButton, RawMediaRequest, RawMediaRequestReceiver, RawMediaRequestSender,
-            RenderHandlerBuilder, RequestContextHandlerBuilder, RequestHandlerBuilder, Responser,
-            SharedDeviceScaleFactor, SharedViewSize, SnapshotResultHandler, SnapshotResultRaw,
-            SystemCursorIconSenderInner, TextureWake, WakeProxy, WebviewBrowser,
+            AcceptLanguageList, BACKGROUND_WINDOWLESS_FRAME_RATE, BinDocumentContextHandler,
+            BinEmitEventHandler, BinIpcBlocked, BinIpcContext, BinIpcEpoch, BinIpcEventRaw,
+            BinIpcNavigationRevision, BinIpcSurfaceGeneration, BrowserProcessAppBuilder,
+            BrowserProcessHandlerBuilder, BrowserSenders, Browsers, ClientHandlerBuilder,
+            ClientMessageHandlers, ColorMode, ColorScheme, CommandLineConfig, ConsoleEvent,
+            ConsoleSenderInner, ContextMenuHandlerBuilder, CreateBrowserParams,
+            DEFAULT_WINDOWLESS_FRAME_RATE, DiskProfileEnvConfig, DisplayHandlerBuilder,
+            EmbeddedConfigSync, EvalResultEvent, EvalResultSenderInner, Extensions, FocusCanceler,
+            HIDDEN_WINDOWLESS_FRAME_RATE, HistorySwipeDirection, HistorySwipeHandler,
+            HistorySwipeRaw, IpcEventRaw, JsEmitEventHandler, LifeSpanHandlerBuilder,
+            LocalSchemaHandlerBuilder, MediaPermissionRequest, MediaPermissionSenderInner,
+            MessageLoopTimer, MessageLoopWake, MessageLoopWorkingMaxDelayTimer,
+            MessageLoopWorkingReceiver, NativeMouseButtons, NativeMouseMovePresenter, NetworkEvent,
+            NetworkSenderInner, PendingMediaPermissions, PermissionHandlerBuilder, PointerButton,
+            RawMediaRequest, RawMediaRequestReceiver, RawMediaRequestSender, RenderHandlerBuilder,
+            RequestContextHandlerBuilder, RequestHandlerBuilder, Responser, SchemeRequest,
+            SchemeRequestReceiver, SchemeRequestSender, SchemeResponse, SharedDeviceScaleFactor,
+            SharedViewSize, SnapshotResultHandler, SnapshotResultRaw, SystemCursorIconSenderInner,
+            TextureWake, TransitionCore, TransitionQualifiers, WakeProxy, WebviewBrowser,
             WebviewCefStateEvent, WebviewCefStateSenderInner, WebviewCommittedNavigationEvent,
             WebviewCommittedNavigationSenderInner, WebviewLoadHandlerBuilder,
             WebviewLoadingStateEvent, WebviewLoadingStateSenderInner, WebviewPopupEvent,
@@ -90,11 +89,11 @@ pub mod core {
         };
         pub use crate::dom_snapshot::request_dom_snapshot;
         pub use crate::embedded_page::{
-            CefEmbeddedHost, CefEmbeddedHosts, CefEmbeddedPageEnvConfig, CefSchemeRoute,
-            EMBEDDED_CONFIG_SWITCH, EXTENSIONS_SWITCH, cef_scheme_flags,
-            compile_time_cef_embedded_scheme, embedded_page_host, embedded_page_host_of_with,
-            has_embedded_scheme_with, ipc_allowed_browser_with, is_bridge_allowed_origin_with,
-            is_trusted_embedded_page_with, url_has_embedded_scheme, url_is_trusted_embedded_page,
+            EMBEDDED_CONFIG_SWITCH, EXTENSIONS_SWITCH, EmbeddedHost, EmbeddedHosts,
+            EmbeddedPageEnvConfig, SchemeRoute, cef_scheme_flags, compile_time_cef_embedded_scheme,
+            embedded_page_host, embedded_page_host_of_with, has_embedded_scheme_with,
+            ipc_allowed_browser_with, is_bridge_allowed_origin_with, is_trusted_embedded_page_with,
+            url_has_embedded_scheme, url_is_trusted_embedded_page,
         };
         #[cfg(feature = "browser-process")]
         pub use crate::media_raw::{
@@ -125,17 +124,16 @@ pub mod core {
 pub mod prelude {
     #[cfg(feature = "browser-process")]
     pub use crate::core::prelude::{
-        BinIpcBlocked, BinIpcEpoch, BinIpcNavigationRevision, BinIpcSurfaceGeneration, Browsers,
-        CefAcceptLanguageList, CefColorMode, CefColorScheme, CefConsoleEvent,
-        CefDiskProfileEnvConfig, CefEvalResultEvent, CefExtensions, CefNetworkEvent, CefRequest,
-        CefRequestReceiver, CefRequestSender, CefResponse, CefTransitionCore,
-        CefTransitionQualifiers, CommandLineConfig, MediaPermissionRequest,
-        PendingMediaPermissions, PointerButton, Responser, WebviewCefStateEvent,
-        WebviewCommittedNavigationEvent, WebviewLoadingStateEvent, WebviewPopupEvent,
-        WebviewRendererTerminatedEvent, attach_media_overlay, bin_ipc_context, can_emit_to,
-        close_all_browsers, close_browser, close_devtools, commit_navigation, detach_media_overlay,
-        effective_windowless_frame_rate, emit_event, emit_event_bytes, emit_event_raw_json,
-        ensure_child_window_key, evaluate_js_with_result, execute_js,
+        AcceptLanguageList, BinIpcBlocked, BinIpcEpoch, BinIpcNavigationRevision,
+        BinIpcSurfaceGeneration, Browsers, ColorMode, ColorScheme, CommandLineConfig, ConsoleEvent,
+        DiskProfileEnvConfig, EvalResultEvent, Extensions, MediaPermissionRequest, NetworkEvent,
+        PendingMediaPermissions, PointerButton, Responser, SchemeRequest, SchemeRequestReceiver,
+        SchemeRequestSender, SchemeResponse, TransitionCore, TransitionQualifiers,
+        WebviewCefStateEvent, WebviewCommittedNavigationEvent, WebviewLoadingStateEvent,
+        WebviewPopupEvent, WebviewRendererTerminatedEvent, attach_media_overlay, bin_ipc_context,
+        can_emit_to, close_all_browsers, close_browser, close_devtools, commit_navigation,
+        detach_media_overlay, effective_windowless_frame_rate, emit_event, emit_event_bytes,
+        emit_event_raw_json, ensure_child_window_key, evaluate_js_with_result, execute_js,
         expire_pending_permissions_in, go_back, go_forward, hide_child_window,
         host_in_child_window, ime_cancel_composition, ime_cancel_composition_for,
         ime_finish_composition, ime_finish_composition_for, loading_identity,
@@ -155,11 +153,11 @@ pub mod prelude {
     };
     pub use crate::dom_snapshot::request_dom_snapshot;
     pub use crate::embedded_page::{
-        CefEmbeddedHost, CefEmbeddedHosts, CefEmbeddedPageEnvConfig, CefSchemeRoute,
-        EMBEDDED_CONFIG_SWITCH, EXTENSIONS_SWITCH, cef_scheme_flags,
-        compile_time_cef_embedded_scheme, embedded_page_host, embedded_page_host_of_with,
-        has_embedded_scheme_with, ipc_allowed_browser_with, is_bridge_allowed_origin_with,
-        is_trusted_embedded_page_with, url_has_embedded_scheme, url_is_trusted_embedded_page,
+        EMBEDDED_CONFIG_SWITCH, EXTENSIONS_SWITCH, EmbeddedHost, EmbeddedHosts,
+        EmbeddedPageEnvConfig, SchemeRoute, cef_scheme_flags, compile_time_cef_embedded_scheme,
+        embedded_page_host, embedded_page_host_of_with, has_embedded_scheme_with,
+        ipc_allowed_browser_with, is_bridge_allowed_origin_with, is_trusted_embedded_page_with,
+        url_has_embedded_scheme, url_is_trusted_embedded_page,
     };
     #[cfg(feature = "browser-process")]
     pub use crate::media_raw::{
@@ -185,13 +183,13 @@ pub mod prelude {
     };
     #[cfg(feature = "browser-process")]
     pub use crate::{
-        CefOsCryptKey, CefOsCryptKeyProvider, CefPlugin, RunOnMainThread,
+        CefPlugin, OsCryptKey, OsCryptKeyProvider, RunOnMainThread,
         cef_state::{
-            CefConsoleReceiver, CefConsoleSender, CefEvalResultReceiver, CefEvalResultSender,
-            CefNetworkReceiver, CefNetworkSender, MediaPermissionReceiver, MediaPermissionSender,
+            ConsoleReceiver, ConsoleSender, EvalResultReceiver, EvalResultSender,
+            MediaPermissionReceiver, MediaPermissionSender, NetworkReceiver, NetworkSender,
             WebviewCefStateReceiver, WebviewCefStateSender,
         },
-        common::custom_scheme::asset_loader::CefResponseHandle,
+        common::custom_scheme::asset_loader::SchemeResponseHandle,
         common::custom_scheme::responser::CustomSchemeProxy,
         loading_state::{
             WebviewCommittedNavigationReceiver, WebviewCommittedNavigationSender,
@@ -205,15 +203,15 @@ pub mod prelude {
         renderer_state::{WebviewRendererTerminatedReceiver, WebviewRendererTerminatedSender},
         webview::prelude::{
             AudioMuted, BinHostEmitEvent, BinHostEmitReceipt, BinIpcEventRawChannel,
-            BinIpcEventRawSender, BinPayloadEncoder, CefSuppressPointerInput, CefSystems,
-            HistorySwipeEventReceiver, HistorySwipeEventSender, HistorySwipeVisualOffset,
-            HostEmitEvent, HostWindow, IpcEventRawChannel, IpcPlugin, JsEmitEventPlugin,
-            MessageLoopPlugin, PreloadScripts, PrivatePreloadScripts, Receive, RequestCloseDevtool,
-            RequestShowDevTool, ResolvedWebviewUri, ShutdownCefState, SnapshotResult,
-            SnapshotResultReceiver, SnapshotResultSender, UiEventSystems, WebviewMaxFrameRate,
+            BinIpcEventRawSender, BinPayloadEncoder, HistorySwipeEventReceiver,
+            HistorySwipeEventSender, HistorySwipeVisualOffset, HostEmitEvent, HostWindow,
+            IpcEventRawChannel, IpcPlugin, JsEmitEventPlugin, MessageLoopPlugin, PreloadScripts,
+            PrivatePreloadScripts, Receive, RequestCloseDevtool, RequestShowDevTool,
+            ResolvedWebviewUri, ShutdownCefState, SnapshotResult, SnapshotResultReceiver,
+            SnapshotResultSender, SuppressPointerInput, UiEventSystems, WebviewMaxFrameRate,
             WebviewNativeLiquidGlass, WebviewNativeOverlay, WebviewOpaqueWindowedBackground,
-            WebviewPlugin, WebviewSize, WebviewSource, WebviewTransparent, WebviewWindowed,
-            WebviewWindowedNativeFocus, ZoomLevel, early_exit_if_subprocess,
+            WebviewPlugin, WebviewSet, WebviewSize, WebviewSource, WebviewTransparent,
+            WebviewWindowed, WebviewWindowedNativeFocus, ZoomLevel, early_exit_if_subprocess,
         },
     };
 }
@@ -222,12 +220,12 @@ pub mod prelude {
 pub struct RunOnMainThread;
 
 #[cfg(feature = "browser-process")]
-pub struct CefOsCryptKey {
+pub struct OsCryptKey {
     current: zeroize::Zeroizing<[u8; Self::KEY_LENGTH]>,
 }
 
 #[cfg(feature = "browser-process")]
-impl CefOsCryptKey {
+impl OsCryptKey {
     pub const KEY_LENGTH: usize = 16;
 
     pub fn new(current: [u8; Self::KEY_LENGTH]) -> Self {
@@ -242,4 +240,4 @@ impl CefOsCryptKey {
 }
 
 #[cfg(feature = "browser-process")]
-pub type CefOsCryptKeyProvider = fn() -> Result<CefOsCryptKey, String>;
+pub type OsCryptKeyProvider = fn() -> Result<OsCryptKey, String>;

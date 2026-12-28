@@ -4,8 +4,7 @@ use bevy_ecs::prelude::Resource;
 use vmux_channel::{ChannelReceiver, ChannelSender};
 
 use crate::core::prelude::{
-    CefConsoleEvent, CefEvalResultEvent, CefNetworkEvent, MediaPermissionRequest,
-    WebviewCefStateEvent,
+    ConsoleEvent, EvalResultEvent, MediaPermissionRequest, NetworkEvent, WebviewCefStateEvent,
 };
 
 #[derive(Resource, Debug)]
@@ -23,24 +22,10 @@ impl Deref for WebviewCefStateSender {
 pub struct WebviewCefStateReceiver(pub ChannelReceiver<WebviewCefStateEvent>);
 
 #[derive(Resource, Debug)]
-pub struct CefConsoleSender(pub ChannelSender<CefConsoleEvent>);
+pub struct ConsoleSender(pub ChannelSender<ConsoleEvent>);
 
-impl Deref for CefConsoleSender {
-    type Target = ChannelSender<CefConsoleEvent>;
-
-    fn deref(&self) -> &Self::Target {
-        &self.0
-    }
-}
-
-#[derive(Resource, Debug)]
-pub struct CefConsoleReceiver(pub ChannelReceiver<CefConsoleEvent>);
-
-#[derive(Resource, Debug)]
-pub struct CefNetworkSender(pub ChannelSender<CefNetworkEvent>);
-
-impl Deref for CefNetworkSender {
-    type Target = ChannelSender<CefNetworkEvent>;
+impl Deref for ConsoleSender {
+    type Target = ChannelSender<ConsoleEvent>;
 
     fn deref(&self) -> &Self::Target {
         &self.0
@@ -48,13 +33,13 @@ impl Deref for CefNetworkSender {
 }
 
 #[derive(Resource, Debug)]
-pub struct CefNetworkReceiver(pub ChannelReceiver<CefNetworkEvent>);
+pub struct ConsoleReceiver(pub ChannelReceiver<ConsoleEvent>);
 
 #[derive(Resource, Debug)]
-pub struct CefEvalResultSender(pub ChannelSender<CefEvalResultEvent>);
+pub struct NetworkSender(pub ChannelSender<NetworkEvent>);
 
-impl Deref for CefEvalResultSender {
-    type Target = ChannelSender<CefEvalResultEvent>;
+impl Deref for NetworkSender {
+    type Target = ChannelSender<NetworkEvent>;
 
     fn deref(&self) -> &Self::Target {
         &self.0
@@ -62,7 +47,21 @@ impl Deref for CefEvalResultSender {
 }
 
 #[derive(Resource, Debug)]
-pub struct CefEvalResultReceiver(pub ChannelReceiver<CefEvalResultEvent>);
+pub struct NetworkReceiver(pub ChannelReceiver<NetworkEvent>);
+
+#[derive(Resource, Debug)]
+pub struct EvalResultSender(pub ChannelSender<EvalResultEvent>);
+
+impl Deref for EvalResultSender {
+    type Target = ChannelSender<EvalResultEvent>;
+
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
+#[derive(Resource, Debug)]
+pub struct EvalResultReceiver(pub ChannelReceiver<EvalResultEvent>);
 
 #[derive(Resource, Debug)]
 pub struct MediaPermissionSender(pub ChannelSender<MediaPermissionRequest>);

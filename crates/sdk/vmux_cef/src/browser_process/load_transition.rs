@@ -1,5 +1,5 @@
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum CefTransitionCore {
+pub enum TransitionCore {
     Link,
     Explicit,
     AutoBookmark,
@@ -15,7 +15,7 @@ pub enum CefTransitionCore {
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct CefTransitionQualifiers {
+pub struct TransitionQualifiers {
     pub forward_back: bool,
     pub from_address_bar: bool,
     pub client_redirect: bool,
@@ -32,22 +32,22 @@ const CHAIN_END_FLAG: u32 = 0x20000000;
 const CLIENT_REDIRECT_FLAG: u32 = 0x40000000;
 const SERVER_REDIRECT_FLAG: u32 = 0x80000000;
 
-pub fn decode(raw: u32) -> (CefTransitionCore, CefTransitionQualifiers) {
+pub fn decode(raw: u32) -> (TransitionCore, TransitionQualifiers) {
     let core = match raw & SOURCE_MASK {
-        0 => CefTransitionCore::Link,
-        1 => CefTransitionCore::Explicit,
-        2 => CefTransitionCore::AutoBookmark,
-        3 => CefTransitionCore::AutoSubframe,
-        4 => CefTransitionCore::ManualSubframe,
-        5 => CefTransitionCore::Generated,
-        6 => CefTransitionCore::AutoToplevel,
-        7 => CefTransitionCore::FormSubmit,
-        8 => CefTransitionCore::Reload,
-        9 => CefTransitionCore::Keyword,
-        10 => CefTransitionCore::KeywordGenerated,
-        _ => CefTransitionCore::Unknown,
+        0 => TransitionCore::Link,
+        1 => TransitionCore::Explicit,
+        2 => TransitionCore::AutoBookmark,
+        3 => TransitionCore::AutoSubframe,
+        4 => TransitionCore::ManualSubframe,
+        5 => TransitionCore::Generated,
+        6 => TransitionCore::AutoToplevel,
+        7 => TransitionCore::FormSubmit,
+        8 => TransitionCore::Reload,
+        9 => TransitionCore::Keyword,
+        10 => TransitionCore::KeywordGenerated,
+        _ => TransitionCore::Unknown,
     };
-    let qual = CefTransitionQualifiers {
+    let qual = TransitionQualifiers {
         forward_back: raw & FORWARD_BACK_FLAG != 0,
         from_address_bar: raw & FROM_ADDRESS_BAR_FLAG != 0,
         client_redirect: raw & CLIENT_REDIRECT_FLAG != 0,
@@ -65,14 +65,14 @@ mod tests {
     #[test]
     fn decodes_link_no_qualifiers() {
         let (core, qual) = decode(0);
-        assert_eq!(core, CefTransitionCore::Link);
-        assert_eq!(qual, CefTransitionQualifiers::default());
+        assert_eq!(core, TransitionCore::Link);
+        assert_eq!(qual, TransitionQualifiers::default());
     }
 
     #[test]
     fn decodes_explicit_from_address_bar() {
         let (core, qual) = decode(1 | FROM_ADDRESS_BAR_FLAG);
-        assert_eq!(core, CefTransitionCore::Explicit);
+        assert_eq!(core, TransitionCore::Explicit);
         assert!(qual.from_address_bar);
         assert!(!qual.forward_back);
     }
@@ -80,7 +80,7 @@ mod tests {
     #[test]
     fn decodes_forward_back_link() {
         let (core, qual) = decode(FORWARD_BACK_FLAG);
-        assert_eq!(core, CefTransitionCore::Link);
+        assert_eq!(core, TransitionCore::Link);
         assert!(qual.forward_back);
     }
 
@@ -96,6 +96,6 @@ mod tests {
     #[test]
     fn unknown_core_falls_through() {
         let (core, _) = decode(99);
-        assert_eq!(core, CefTransitionCore::Unknown);
+        assert_eq!(core, TransitionCore::Unknown);
     }
 }
