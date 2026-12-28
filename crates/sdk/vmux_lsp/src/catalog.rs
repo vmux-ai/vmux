@@ -63,7 +63,7 @@ impl PackageEntry<'_> {
             .ok_or_else(|| format!("{name}: source id is missing"))?
             .to_string();
         Ok(Package {
-            name: PackageName::parse(name).map_err(|error| error.to_string())?,
+            name: PackageName::try_from(name).map_err(|error| error.to_string())?,
             description: value
                 .get("description")
                 .and_then(Value::as_str)
@@ -85,7 +85,8 @@ impl PackageEntry<'_> {
                 for (name, value) in values {
                     if let Some(path) = value.as_str() {
                         bin.insert(
-                            PackageName::parse(name).map_err(|error| error.to_string())?,
+                            PackageName::try_from(name.as_str())
+                                .map_err(|error| error.to_string())?,
                             path.to_string(),
                         );
                     }
@@ -96,7 +97,7 @@ impl PackageEntry<'_> {
                     .split_once(':')
                     .unwrap_or((value.as_str(), value.as_str()));
                 bin.insert(
-                    PackageName::parse(name).map_err(|error| error.to_string())?,
+                    PackageName::try_from(name).map_err(|error| error.to_string())?,
                     path.to_string(),
                 );
             }
@@ -130,7 +131,7 @@ impl PackageAssets<'_> {
             let Some(value) = value.get(key).and_then(Value::as_str) else {
                 continue;
             };
-            return Sha256Digest::parse(value)
+            return Sha256Digest::try_from(value)
                 .map(Some)
                 .map_err(|error| error.to_string());
         }
@@ -143,11 +144,11 @@ impl PackageAssets<'_> {
         let Some(file) = value.get("file").and_then(Value::as_str) else {
             return Ok(Vec::new());
         };
-        let file = PackagePath::parse(file).map_err(|error| error.to_string())?;
+        let file = PackagePath::try_from(file).map_err(|error| error.to_string())?;
         let bin = value
             .get("bin")
             .and_then(Value::as_str)
-            .map(PackagePath::parse)
+            .map(PackagePath::try_from)
             .transpose()
             .map_err(|error| error.to_string())?;
         let sha256 = Self::digest(value)?;
@@ -222,7 +223,7 @@ mod tests {
         assert_eq!(packages.len(), 3);
         let ra = packages
             .iter()
-            .find(|package| package.name.as_str() == "rust-analyzer")
+            .find(|package| package.name.as_ref() == "rust-analyzer")
             .unwrap();
         assert_eq!(ra.description, "Rust LSP");
         assert!(ra.categories.contains(&"LSP".to_string()));
@@ -233,7 +234,7 @@ mod tests {
         assert_eq!(
             ra.bin
                 .iter()
-                .find(|(name, _)| name.as_str() == "rust-analyzer")
+                .find(|(name, _)| name.as_ref() == "rust-analyzer")
                 .map(|(_, path)| path.as_str()),
             Some("{{source.asset.bin}}")
         );
@@ -244,7 +245,7 @@ mod tests {
         let packages = PackageCatalog(Package::SAMPLE).parse().unwrap();
         let ts = packages
             .iter()
-            .find(|package| package.name.as_str() == "typescript-language-server")
+            .find(|package| package.name.as_ref() == "typescript-language-server")
             .unwrap();
         assert!(ts.assets.is_empty());
         assert!(ts.source_id.starts_with("pkg:npm/"));

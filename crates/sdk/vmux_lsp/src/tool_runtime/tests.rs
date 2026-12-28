@@ -2,7 +2,7 @@ use super::super::install_runtime as package;
 use super::super::store::Receipt;
 use super::*;
 use crate::package_path::PackageName;
-use crate::store::PackageStore;
+use crate::store::{ManagedBinPath, PackageDir, PackageLayout, PackageStore, ReceiptWritten};
 use bevy_app::prelude::{App, Plugin};
 use bevy_ecs::prelude::{Add, Commands, Entity, Name, On, Query, Res, ResMut, Resource, With};
 #[cfg(unix)]
@@ -125,7 +125,7 @@ binary.write_text("#!/bin/sh\nprintf language-ready")
                 NativeFixturePlugin,
             ));
         let paths = ProfilePaths::at(Profile::named("test"), directory.path().join("data"));
-        let packages = PackageStore::at(paths.lsp());
+        let packages = PackageStore::from(paths.lsp());
         let profile = app
             .world_mut()
             .spawn((
@@ -141,12 +141,16 @@ binary.write_text("#!/bin/sh\nprintf language-ready")
             .world_mut()
             .spawn((
                 catalog,
-                CatalogSource::new(packages.catalog_path(), Some(profile), None),
+                CatalogSource::new(
+                    PackageLayout::from(&packages).catalog_path,
+                    Some(profile),
+                    None,
+                ),
             ))
             .id();
         app.world_mut().spawn((
             Package {
-                name: PackageName::parse("server").unwrap(),
+                name: PackageName::try_from("server").unwrap(),
                 description: String::new(),
                 languages: Vec::new(),
                 categories: Vec::new(),
@@ -293,10 +297,10 @@ fn install_and_update_succeed_only_after_the_managed_manifest_commits() {
                 .get("other")
                 .is_some_and(|packages| packages.iter().any(|package| package == "preserved"))
         );
-        let binary = fixture
-            .packages
-            .bin_path(&PackageName::parse("server").unwrap())
-            .unwrap();
+        let binary =
+            ManagedBinPath::from((&fixture.packages, &PackageName::try_from("server").unwrap()))
+                .0
+                .unwrap();
         let output = std::process::Command::new(binary).output().unwrap();
         assert!(output.status.success());
         assert_eq!(output.stdout, b"language-ready");
@@ -378,34 +382,27 @@ fn canceled_or_replaced_configuration_preserves_committed_declarations() {
 #[test]
 fn uninstall_preserves_replaced_bin_entries_and_commits_forget_after_native_removal() {
     let mut fixture = Fixture::new();
-    let name = PackageName::parse("server").unwrap();
-    std::fs::create_dir_all(fixture.packages.package_dir(&name)).unwrap();
-    std::fs::write(
-        fixture.packages.package_dir(&name).join("server"),
-        b"installed package",
-    )
+    let name = PackageName::try_from("server").unwrap();
+    let package_dir = PackageDir::from((&fixture.packages, &name)).0;
+    let bin_dir = PackageLayout::from(&fixture.packages).bin_dir;
+    std::fs::create_dir_all(&package_dir).unwrap();
+    std::fs::write(package_dir.join("server"), b"installed package").unwrap();
+    ReceiptWritten::try_from((
+        &fixture.packages,
+        &name,
+        &Receipt {
+            name: name.clone(),
+            version: Some("1".into()),
+            source_id: "fixture".into(),
+            bin: std::collections::BTreeMap::from([(
+                name.clone(),
+                super::super::package_path::PackagePath::try_from("server").unwrap(),
+            )]),
+        },
+    ))
     .unwrap();
-    fixture
-        .packages
-        .write_receipt(
-            &name,
-            &Receipt {
-                name: name.clone(),
-                version: Some("1".into()),
-                source_id: "fixture".into(),
-                bin: std::collections::BTreeMap::from([(
-                    name.clone(),
-                    super::super::package_path::PackagePath::parse("server").unwrap(),
-                )]),
-            },
-        )
-        .unwrap();
-    std::fs::create_dir_all(fixture.packages.bin_dir()).unwrap();
-    std::fs::write(
-        fixture.packages.bin_dir().join("server"),
-        b"foreign replacement",
-    )
-    .unwrap();
+    std::fs::create_dir_all(&bin_dir).unwrap();
+    std::fs::write(bin_dir.join("server"), b"foreign replacement").unwrap();
     let mut manifest =
         vmux_tool::ToolsManifest::read(&fixture.store.paths.manifest_path()).unwrap();
     manifest = std::mem::take(&mut manifest).with_package("lsp", "server", true);
@@ -423,9 +420,9 @@ fn uninstall_preserves_replaced_bin_entries_and_commits_forget_after_native_remo
             .get::<ToolOperationSucceeded>(operation)
             .is_some()
     );
-    assert!(!fixture.packages.package_dir(&name).exists());
+    assert!(!package_dir.exists());
     assert_eq!(
-        std::fs::read(fixture.packages.bin_dir().join("server")).unwrap(),
+        std::fs::read(bin_dir.join("server")).unwrap(),
         b"foreign replacement"
     );
     let saved = vmux_tool::ToolsManifest::read(&fixture.store.paths.manifest_path()).unwrap();
@@ -459,7 +456,7 @@ fn a_pending_configuration_holds_the_package_scope_against_another_native_mutati
             OperationRetained,
             removal::PendingRemoval {
                 store: fixture.packages.clone(),
-                name: PackageName::parse("server").unwrap(),
+                name: PackageName::try_from("server").unwrap(),
             },
         ))
         .id();
@@ -474,9 +471,8 @@ fn a_pending_configuration_holds_the_package_scope_against_another_native_mutati
             .is_none()
     );
     assert!(
-        fixture
-            .packages
-            .package_dir(&PackageName::parse("server").unwrap())
+        PackageDir::from((&fixture.packages, &PackageName::try_from("server").unwrap()))
+            .0
             .exists()
     );
     fixture
@@ -494,9 +490,8 @@ fn a_pending_configuration_holds_the_package_scope_against_another_native_mutati
             .is_some()
     );
     assert!(
-        fixture
-            .packages
-            .bin_path(&PackageName::parse("server").unwrap())
+        ManagedBinPath::from((&fixture.packages, &PackageName::try_from("server").unwrap()))
+            .0
             .is_some()
     );
 }
@@ -505,15 +500,15 @@ fn a_pending_configuration_holds_the_package_scope_against_another_native_mutati
 struct Invalidation(Entity);
 
 fn invalidate_after_backup(
-    trigger: On<Add<vmux_artifact::activation_io::BackupOutcome>>,
-    receipts: Query<&vmux_artifact::activation_io::BackupOutcome>,
+    trigger: On<Add<vmux_os::installer::activation_io::BackupOutcome>>,
+    receipts: Query<&vmux_os::installer::activation_io::BackupOutcome>,
     mut catalogs: Query<&mut Catalog>,
     invalidation: Option<Res<Invalidation>>,
 ) {
     let Some(invalidation) = invalidation else {
         return;
     };
-    if let Ok(vmux_artifact::activation_io::BackupOutcome(Ok(backup))) =
+    if let Ok(vmux_os::installer::activation_io::BackupOutcome(Ok(backup))) =
         receipts.get(trigger.event_target())
         && backup.0
     {
@@ -525,9 +520,8 @@ fn invalidate_after_backup(
 fn a_replaced_catalog_after_backup_restores_the_previous_package_before_commit() {
     let mut fixture = Fixture::new();
     fixture.app.insert_resource(Invalidation(fixture.catalog));
-    let previous = fixture
-        .packages
-        .package_dir(&PackageName::parse("server").unwrap());
+    let previous =
+        PackageDir::from((&fixture.packages, &PackageName::try_from("server").unwrap())).0;
     std::fs::create_dir_all(&previous).unwrap();
     std::fs::write(previous.join("sentinel"), b"previous package").unwrap();
     let before = std::fs::read(fixture.store.paths.manifest_path()).unwrap();

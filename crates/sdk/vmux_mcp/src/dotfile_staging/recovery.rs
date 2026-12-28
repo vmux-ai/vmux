@@ -12,7 +12,7 @@ use super::{
     Rollback, Saving, Stage, StagedPath, Staging, Work,
 };
 use crate::dotfiles::ImportedDotfiles;
-use vmux_artifact::temporary::{CloseTemporary, CloseTemporaryOutcome};
+use vmux_os::installer::temporary::{CloseTemporary, CloseTemporaryOutcome};
 use vmux_tool::io::{FileIdentity, MovePath, MovePathOutcome, PathReceipt};
 use vmux_tool::storage::{ManifestOnly, ReadSpec, WriteOutcome, WriteSpec};
 use vmux_tool::{ToolOperationFailed, ToolOperationFinished, ToolOperationSucceeded};

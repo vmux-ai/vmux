@@ -42,6 +42,20 @@ interface VmuxDeviceBackend {
     )
 
     fun registerPush(completion: (String?) -> Unit)
+
+    fun requestPermission(
+        requestId: Long,
+        kind: PermissionKind,
+        completion: (PermissionStatus) -> Unit,
+    )
+
+    fun openAppSettings(requestId: Long)
+
+    fun updateSystemBars(style: SystemBarsStyle, translucent: Boolean)
+
+    fun lockOrientation(orientation: ScreenOrientation)
+
+    fun setKeepAwake(enabled: Boolean)
 }
 
 class MockVmuxDeviceBackend(
@@ -60,6 +74,7 @@ class MockVmuxDeviceBackend(
         error = null,
     ),
     var defaultPushToken: String? = "mock-fcm-token",
+    var defaultPermissionStatus: PermissionStatus = PermissionStatus.GRANTED,
 ) : VmuxDeviceBackend {
     data class RecordedBiometricRequest(
         val requestId: Long,
@@ -79,17 +94,33 @@ class MockVmuxDeviceBackend(
         val formats: List<BarcodeFormat>,
     )
 
+    data class RecordedPermissionRequest(
+        val requestId: Long,
+        val kind: PermissionKind,
+    )
+
+    data class RecordedSystemBarsUpdate(
+        val style: SystemBarsStyle,
+        val translucent: Boolean,
+    )
+
     val triggeredHaptics: MutableList<HapticStyle> = mutableListOf()
     val biometricRequests: MutableList<RecordedBiometricRequest> = mutableListOf()
     val shareRequests: MutableList<RecordedShareRequest> = mutableListOf()
     val barcodeRequests: MutableList<RecordedBarcodeRequest> = mutableListOf()
     var pushRegistrationCount: Int = 0
         private set
+    val permissionRequests: MutableList<RecordedPermissionRequest> = mutableListOf()
+    val openAppSettingsRequestIds: MutableList<Long> = mutableListOf()
+    val systemBarsUpdates: MutableList<RecordedSystemBarsUpdate> = mutableListOf()
+    val orientationLocks: MutableList<ScreenOrientation> = mutableListOf()
+    val keepAwakeStates: MutableList<Boolean> = mutableListOf()
 
     val biometricResultQueue: ArrayDeque<BiometricAuthResult> = ArrayDeque()
     val shareResultQueue: ArrayDeque<ShareContentResult> = ArrayDeque()
     val barcodeResultQueue: ArrayDeque<BarcodeScanResult> = ArrayDeque()
     val pushTokenQueue: ArrayDeque<String?> = ArrayDeque()
+    val permissionStatusQueue: ArrayDeque<PermissionStatus> = ArrayDeque()
 
     override fun triggerHaptic(style: HapticStyle) {
         triggeredHaptics.add(style)
@@ -151,15 +182,47 @@ class MockVmuxDeviceBackend(
         completion(token)
     }
 
+    override fun requestPermission(
+        requestId: Long,
+        kind: PermissionKind,
+        completion: (PermissionStatus) -> Unit,
+    ) {
+        permissionRequests.add(RecordedPermissionRequest(requestId = requestId, kind = kind))
+        val status = permissionStatusQueue.removeFirstOrNull() ?: defaultPermissionStatus
+        completion(status)
+    }
+
+    override fun openAppSettings(requestId: Long) {
+        openAppSettingsRequestIds.add(requestId)
+    }
+
+    override fun updateSystemBars(style: SystemBarsStyle, translucent: Boolean) {
+        systemBarsUpdates.add(RecordedSystemBarsUpdate(style = style, translucent = translucent))
+    }
+
+    override fun lockOrientation(orientation: ScreenOrientation) {
+        orientationLocks.add(orientation)
+    }
+
+    override fun setKeepAwake(enabled: Boolean) {
+        keepAwakeStates.add(enabled)
+    }
+
     fun reset() {
         triggeredHaptics.clear()
         biometricRequests.clear()
         shareRequests.clear()
         barcodeRequests.clear()
         pushRegistrationCount = 0
+        permissionRequests.clear()
+        openAppSettingsRequestIds.clear()
+        systemBarsUpdates.clear()
+        orientationLocks.clear()
+        keepAwakeStates.clear()
         biometricResultQueue.clear()
         shareResultQueue.clear()
         barcodeResultQueue.clear()
         pushTokenQueue.clear()
+        permissionStatusQueue.clear()
     }
 }

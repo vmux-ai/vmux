@@ -28,7 +28,7 @@ impl Plugin for AcpToolPlugin {
                 Update,
                 (ToolPhase::Cancel, ToolPhase::Complete)
                     .chain()
-                    .before(vmux_artifact::activation::ActivationSet)
+                    .before(vmux_os::installer::activation::ActivationSet)
                     .before(vmux_job::JobSet::Submit),
             )
             .add_systems(

@@ -13,7 +13,7 @@ fn mode_load_failure_is_visible_and_retry_dispatches_the_retained_prompt_once() 
         vmux_feature::RegistryPlugin,
         vmux_job::JobsPlugin,
         vmux_tool::io::ObservationIoPlugin,
-        vmux_artifact::activation::PackageActivationPlugin,
+        vmux_os::installer::activation::PackageActivationPlugin,
         vmux_session::QueuePlugin,
         vmux_session::preferences::PreferencesPlugin,
         super::RuntimePlugin,

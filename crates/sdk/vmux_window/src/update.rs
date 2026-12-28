@@ -12,6 +12,7 @@ use vmux_ecs::{IoTaskPlugin, IoTaskSet};
 #[cfg(test)]
 use schedule::UpdateSchedule;
 
+mod minisign;
 mod schedule;
 #[path = "storage.rs"]
 mod storage;

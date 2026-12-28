@@ -4,9 +4,9 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
 use std::task::Waker;
 
-use async_lock::{Semaphore, SemaphoreGuardArc};
 use bevy_ecs::prelude::Component;
 use serde::{Deserialize, Serialize};
+use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DotfilesManifest {
@@ -255,13 +255,15 @@ pub struct ToolStoreExecution(Arc<Execution>);
 impl ToolStoreExecution {
     #[cfg(any(not(target_os = "ios"), test))]
     pub fn is_busy(&self) -> bool {
-        self.0.permit.try_acquire().is_none()
+        self.0.permit.try_acquire().is_err()
     }
 
     pub fn lease(&self) -> Option<Lease> {
         Some(Lease {
             execution: Arc::clone(&self.0),
-            guard: Some(Arc::new(self.0.permit.try_acquire_arc()?)),
+            guard: Some(Arc::new(
+                Arc::clone(&self.0.permit).try_acquire_owned().ok()?,
+            )),
         })
     }
 
@@ -269,7 +271,11 @@ impl ToolStoreExecution {
     pub async fn lease_async(&self) -> Lease {
         Lease {
             execution: Arc::clone(&self.0),
-            guard: Some(Arc::new(self.0.permit.acquire_arc().await)),
+            guard: Arc::clone(&self.0.permit)
+                .acquire_owned()
+                .await
+                .ok()
+                .map(Arc::new),
         }
     }
 
@@ -311,7 +317,7 @@ impl Eq for ToolStore {}
 #[derive(Clone)]
 pub struct Lease {
     execution: Arc<Execution>,
-    guard: Option<Arc<SemaphoreGuardArc>>,
+    guard: Option<Arc<OwnedSemaphorePermit>>,
 }
 
 impl Drop for Lease {
@@ -409,7 +415,7 @@ mod tests {
             let available = self
                 .execution
                 .upgrade()
-                .is_some_and(|execution| execution.permit.try_acquire().is_some());
+                .is_some_and(|execution| execution.permit.try_acquire().is_ok());
             let _ = self.sender.try_send(available);
         }
     }

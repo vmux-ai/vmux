@@ -36,7 +36,6 @@ hyper = { version = "1", features = ["client", "http1", "server"] }
 hyper-util = { version = "0.1", features = ["tokio"] }
 image = { version = "0.25", default-features = false }
 libc = "0.2"
-minisign-verify = "0.2"
 percent-encoding = "2"
 plist = "1"
 proc-macro2 = { version = "1", features = ["span-locations"] }
@@ -141,19 +140,13 @@ rcgen = "0.14"
 ring = "0.17"
 syntect = { version = "5", default-features = false }
 vmux_hotkey = { version = "=0.0.35", path = "crates/sdk/vmux_hotkey" }
-vmux_shell = { version = "=0.0.35", path = "crates/sdk/vmux_shell" }
 vmux_flag = { version = "=0.0.35", path = "crates/sdk/vmux_flag" }
-vmux_acl = { version = "=0.0.35", path = "crates/sdk/vmux_acl" }
-vmux_autostart = { version = "=0.0.35", path = "crates/sdk/vmux_autostart" }
-vmux_crash = { version = "=0.0.35", path = "crates/sdk/vmux_crash" }
 vmux_db = { version = "=0.0.35", path = "crates/sdk/vmux_db" }
 vmux_deeplink = { version = "=0.0.35", path = "crates/sdk/vmux_deeplink" }
 vmux_diff = { version = "=0.0.35", path = "crates/sdk/vmux_diff" }
-vmux_notify = { version = "=0.0.35", path = "crates/sdk/vmux_notify" }
-vmux_power = { version = "=0.0.35", path = "crates/sdk/vmux_power" }
+vmux_os = { version = "=0.0.35", path = "crates/sdk/vmux_os" }
 vmux_syntax = { version = "=0.0.35", path = "crates/sdk/vmux_syntax" }
 vmux_tray = { version = "=0.0.35", path = "crates/sdk/vmux_tray" }
-vmux_update = { version = "=0.0.35", path = "crates/sdk/vmux_update" }
 vmux_workflow = { version = "=0.0.35", path = "crates/sdk/vmux_workflow" }
 vmux_worktree = { version = "=0.0.35", path = "crates/sdk/vmux_worktree" }
 

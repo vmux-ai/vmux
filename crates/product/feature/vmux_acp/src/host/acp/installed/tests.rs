@@ -5,7 +5,8 @@ use vmux_test::{TestJobWake, TestTempDir};
 
 use super::super::registry::{BinaryTarget, Distribution, PackageDist};
 use super::*;
-use vmux_artifact::package_path::Sha256Digest;
+use vmux_os::installer::package_path::Sha256Digest;
+use vmux_os::installer::store::ReceiptWritten;
 
 struct ShortGate {
     release: std::sync::mpsc::Sender<()>,
@@ -75,33 +76,33 @@ impl Fixture {
             b"native npx fixture",
         )
         .unwrap();
-        let store = PackageStore::at(agents.clone());
-        let node_name = PackageName::parse("node").unwrap();
-        store
-            .write_receipt(
-                &node_name,
-                &Receipt {
-                    name: node_name.clone(),
-                    version: Some("22.24.0".into()),
-                    source_id: format!(
-                        "https://nodejs.org/dist/v22.24.0/node-v22.24.0-{target}.tar.gz"
-                    ),
-                    bin: Default::default(),
-                },
-            )
-            .unwrap();
-        let name = PackageName::parse("agent").unwrap();
-        store
-            .write_receipt(
-                &name,
-                &Receipt {
-                    name: name.clone(),
-                    version: Some("0.9.0".into()),
-                    source_id: "acp:agent".into(),
-                    bin: Default::default(),
-                },
-            )
-            .unwrap();
+        let store = PackageStore::from(agents.clone());
+        let node_name = PackageName::try_from("node").unwrap();
+        ReceiptWritten::try_from((
+            &store,
+            &node_name,
+            &Receipt {
+                name: node_name.clone(),
+                version: Some("22.24.0".into()),
+                source_id: format!(
+                    "https://nodejs.org/dist/v22.24.0/node-v22.24.0-{target}.tar.gz"
+                ),
+                bin: Default::default(),
+            },
+        ))
+        .unwrap();
+        let name = PackageName::try_from("agent").unwrap();
+        ReceiptWritten::try_from((
+            &store,
+            &name,
+            &Receipt {
+                name: name.clone(),
+                version: Some("0.9.0".into()),
+                source_id: "acp:agent".into(),
+                bin: Default::default(),
+            },
+        ))
+        .unwrap();
         std::fs::write(agents.join("npmrc"), b"user configuration sentinel").unwrap();
         let runtime_name = directory.path().file_name().unwrap().to_string_lossy();
         let runtime = vmux_job::BlockingRuntime::new(
@@ -116,7 +117,7 @@ impl Fixture {
         let (wake, wakes) = TestJobWake::channel(64);
         app.insert_resource(wake).add_plugins((
             vmux_tool::io::ObservationIoPlugin,
-            vmux_artifact::activation::PackageActivationPlugin,
+            vmux_os::installer::activation::PackageActivationPlugin,
             super::super::install::InstallPlugin,
             InstalledPlugin,
         ));
@@ -436,7 +437,7 @@ fn canceled_queued_catalog_write_retains_lease_until_drain_and_blocks_removal() 
         .world_mut()
         .entity_mut(read)
         .insert(OperationState::Canceled);
-    let store = PackageStore::at(fixture.agents());
+    let store = PackageStore::from(fixture.agents());
     let removal = fixture
         .app
         .world_mut()
@@ -445,7 +446,7 @@ fn canceled_queued_catalog_write_retains_lease_until_drain_and_blocks_removal() 
             vmux_ecs::OperationRetained,
             super::super::package::PendingRemoval {
                 store,
-                name: PackageName::parse("agent").unwrap(),
+                name: PackageName::try_from("agent").unwrap(),
             },
         ))
         .id();
@@ -497,7 +498,7 @@ fn native_package_pin_commit_reconciles_readiness_without_session_notification()
         .get::<RegistryAgent>(fixture.agent)
         .unwrap()
         .clone();
-    let store = PackageStore::at(fixture.agents());
+    let store = PackageStore::from(fixture.agents());
     let operation = fixture
         .app
         .world_mut()
@@ -592,7 +593,7 @@ fn cached_binary_source_and_digest_changes_refuse_old_launch_without_changing_by
                 archive: "https://example.invalid/agent.bin".into(),
                 cmd: "agent".into(),
                 sha256: Some(
-                    Sha256Digest::parse(
+                    Sha256Digest::try_from(
                         "6f1af2dfc4d7f16dacf404b1f6c9fd4a65cfffb8edde6dcf957463a0e41fb1ed",
                     )
                     .unwrap(),
@@ -610,10 +611,10 @@ fn cached_binary_source_and_digest_changes_refuse_old_launch_without_changing_by
             binary: Some(targets),
             ..Default::default()
         };
-        let store = PackageStore::at(fixture.agents());
-        let name = PackageName::parse("agent").unwrap();
-        store.write_receipt(&name, &Receipt { name: name.clone(), version: Some("0.9.0".into()), source_id: "acp:agent:binary-v3:e0efd477c6a9c9c95bcb949d54389083bcf4f65bc6b2d58c4b29eb1ca91c44f7".into(), bin: Default::default() }).unwrap();
-        let executable = store.package_dir(&name).join("agent");
+        let store = PackageStore::from(fixture.agents());
+        let name = PackageName::try_from("agent").unwrap();
+        ReceiptWritten::try_from((&store, &name, &Receipt { name: name.clone(), version: Some("0.9.0".into()), source_id: "acp:agent:binary-v3:e0efd477c6a9c9c95bcb949d54389083bcf4f65bc6b2d58c4b29eb1ca91c44f7".into(), bin: Default::default() })).unwrap();
+        let executable = PackageDir::from((&store, &name)).0.join("agent");
         std::fs::write(&executable, b"fixture executable").unwrap();
         fixture.checked();
         assert!(
@@ -640,7 +641,7 @@ fn cached_binary_source_and_digest_changes_refuse_old_launch_without_changing_by
                 binary.archive = "https://example.invalid/replaced.bin".into();
             } else {
                 binary.sha256 = Some(
-                    Sha256Digest::parse(
+                    Sha256Digest::try_from(
                         "0000000000000000000000000000000000000000000000000000000000000000",
                     )
                     .unwrap(),
@@ -725,7 +726,7 @@ fn same_frame_package_removal_excludes_probe_and_catalog_launch_leases() {
             None
         };
         let gate = ShortGate::new(fixture.app.world().resource::<vmux_job::BlockingRuntime>());
-        let store = PackageStore::at(fixture.agents());
+        let store = PackageStore::from(fixture.agents());
         let removal = fixture
             .app
             .world_mut()
@@ -734,7 +735,7 @@ fn same_frame_package_removal_excludes_probe_and_catalog_launch_leases() {
                 vmux_ecs::OperationRetained,
                 super::super::package::PendingRemoval {
                     store,
-                    name: PackageName::parse("agent").unwrap(),
+                    name: PackageName::try_from("agent").unwrap(),
                 },
             ))
             .id();

@@ -241,17 +241,17 @@ mod tests {
             assert!(app.is_plugin_added::<vmux_dialog::DialogPlugin>());
             assert!(app.is_plugin_added::<vmux_display::DisplayPlugin>());
             assert!(app.is_plugin_added::<vmux_hotkey::HotkeyPlugin>());
-            assert!(app.is_plugin_added::<vmux_shell::ShellPlugin>());
+            assert!(app.is_plugin_added::<vmux_os::shell::ShellPlugin>());
             assert!(app.is_plugin_added::<vmux_flag::FlagPlugin>());
             assert!(app.is_plugin_added::<vmux_inspect::InspectOverlayPlugin>());
             assert!(app.is_plugin_added::<vmux_window::WindowStatePlugin>());
             assert!(app.is_plugin_added::<vmux_window::WindowFileDropPlugin>());
-            assert!(app.is_plugin_added::<vmux_power::PowerPlugin>());
-            assert!(app.is_plugin_added::<vmux_acl::AclPlugin>());
-            assert!(app.is_plugin_added::<vmux_crash::CrashPlugin>());
-            assert!(app.is_plugin_added::<vmux_autostart::AutostartPlugin>());
-            assert!(app.is_plugin_added::<vmux_update::UpdatePlugin>());
-            assert!(app.is_plugin_added::<vmux_notify::NotifyPlugin>());
+            assert!(app.is_plugin_added::<vmux_os::power::PowerPlugin>());
+            assert!(app.is_plugin_added::<vmux_os::acl::AclPlugin>());
+            assert!(app.is_plugin_added::<vmux_os::crash::CrashPlugin>());
+            assert!(app.is_plugin_added::<vmux_os::autostart::AutostartPlugin>());
+            assert!(app.is_plugin_added::<vmux_os::update::UpdatePlugin>());
+            assert!(app.is_plugin_added::<vmux_os::notify::NotifyPlugin>());
             assert!(app.is_plugin_added::<vmux_tray::TrayPlugin>());
             let mut schedules = app.world_mut().remove_resource::<Schedules>().unwrap();
             for label in [

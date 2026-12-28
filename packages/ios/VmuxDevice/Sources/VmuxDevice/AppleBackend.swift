@@ -8,6 +8,18 @@ import LocalAuthentication
 import AVFoundation
 #endif
 
+#if canImport(Photos)
+import Photos
+#endif
+
+#if canImport(CoreLocation)
+import CoreLocation
+#endif
+
+#if canImport(Network)
+import Network
+#endif
+
 #if canImport(UserNotifications)
 import UserNotifications
 #endif
@@ -88,23 +100,247 @@ public extension BarcodeFormat {
 }
 #endif
 
+#if canImport(Network)
+public final class AppleNetworkReachabilityMonitor: @unchecked Sendable {
+    private let queue: DispatchQueue
+    private let lock = NSLock()
+    private var monitor: NWPathMonitor?
+
+    public init(queue: DispatchQueue = DispatchQueue(label: "ai.vmux.device.network")) {
+        self.queue = queue
+    }
+
+    public static func reachability(from path: NWPath) -> NetworkReachability {
+        guard path.status == .satisfied else {
+            return .offline
+        }
+        if path.usesInterfaceType(.wifi) {
+            return .wifi
+        }
+        if path.usesInterfaceType(.cellular) {
+            return .cellular
+        }
+        if path.usesInterfaceType(.wiredEthernet) {
+            return .ethernet
+        }
+        return .unknown
+    }
+
+    public func start(onChange: @escaping @Sendable (NetworkReachability) -> Void) {
+        stop()
+        let pathMonitor = NWPathMonitor()
+        pathMonitor.pathUpdateHandler = { path in
+            onChange(Self.reachability(from: path))
+        }
+        lock.lock()
+        monitor = pathMonitor
+        lock.unlock()
+        pathMonitor.start(queue: queue)
+    }
+
+    public func start(emittingTo bridge: VmuxDeviceBridge) {
+        start { [weak bridge] reachability in
+            _ = try? bridge?.networkReachabilityChanged(reachability)
+        }
+    }
+
+    public func stop() {
+        lock.lock()
+        let current = monitor
+        monitor = nil
+        lock.unlock()
+        current?.cancel()
+    }
+
+    deinit {
+        stop()
+    }
+}
+#endif
+
+#if canImport(CoreLocation)
+private final class AppleLocationPermissionRequester: NSObject, CLLocationManagerDelegate,
+    @unchecked Sendable
+{
+    private let lock = NSLock()
+    private var manager: CLLocationManager?
+    private var pendingCompletions: [@Sendable (PermissionStatus) -> Void] = []
+
+    static func mapAuthorizationStatus(_ status: CLAuthorizationStatus) -> PermissionStatus {
+        switch status {
+        case .authorizedAlways:
+            return .granted
+        #if os(iOS) || os(tvOS) || os(watchOS) || os(visionOS)
+        case .authorizedWhenInUse:
+            return .granted
+        #endif
+        case .denied:
+            return .denied
+        case .restricted:
+            return .restricted
+        case .notDetermined:
+            return .unknown
+        @unknown default:
+            return .unknown
+        }
+    }
+
+    func request(completion: @escaping @Sendable (PermissionStatus) -> Void) {
+        DispatchQueue.main.async { [weak self] in
+            guard let self else {
+                completion(.unknown)
+                return
+            }
+            let locationManager: CLLocationManager
+            self.lock.lock()
+            if let existing = self.manager {
+                locationManager = existing
+            } else {
+                let created = CLLocationManager()
+                created.delegate = self
+                self.manager = created
+                locationManager = created
+            }
+            let currentStatus = locationManager.authorizationStatus
+            if currentStatus != .notDetermined {
+                self.lock.unlock()
+                completion(Self.mapAuthorizationStatus(currentStatus))
+                return
+            }
+            self.pendingCompletions.append(completion)
+            self.lock.unlock()
+
+            #if os(iOS) || os(tvOS) || os(watchOS) || os(visionOS)
+            locationManager.requestWhenInUseAuthorization()
+            #else
+            locationManager.requestAlwaysAuthorization()
+            #endif
+        }
+    }
+
+    func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
+        let currentStatus = manager.authorizationStatus
+        guard currentStatus != .notDetermined else { return }
+        let mapped = Self.mapAuthorizationStatus(currentStatus)
+        lock.lock()
+        let completions = pendingCompletions
+        pendingCompletions.removeAll()
+        lock.unlock()
+        for completion in completions {
+            completion(mapped)
+        }
+    }
+}
+#endif
+
 #if canImport(UIKit)
 public final class AppleVmuxDeviceBackend: VmuxDeviceBackend, @unchecked Sendable {
     public typealias PresenterProvider = @MainActor () -> UIViewController?
     public typealias BarcodeScannerHandler =
         ([BarcodeFormat], @escaping @Sendable (BarcodeScanResult) -> Void) -> Void
+    public typealias SystemBarsHandler = @Sendable (SystemBarsStyle, Bool) -> Void
+    public typealias OrientationHandler = @Sendable (ScreenOrientation) -> Void
 
     private let presenterProvider: PresenterProvider
     private let barcodeScanner: BarcodeScannerHandler?
+    private let systemBarsHandler: SystemBarsHandler?
+    private let orientationHandler: OrientationHandler?
     private let lock = NSLock()
     private var pendingPushCompletions: [@Sendable (String?) -> Void] = []
+    private var storedSystemBarsStyle: SystemBarsStyle = .auto
+    private var storedSystemBarsTranslucent: Bool = false
+    private var storedOrientation: ScreenOrientation = .auto
+    #if canImport(CoreLocation)
+    private let locationRequester = AppleLocationPermissionRequester()
+    #endif
 
     public init(
         presenterProvider: @escaping PresenterProvider,
-        barcodeScanner: BarcodeScannerHandler? = nil
+        barcodeScanner: BarcodeScannerHandler? = nil,
+        systemBarsHandler: SystemBarsHandler? = nil,
+        orientationHandler: OrientationHandler? = nil
     ) {
         self.presenterProvider = presenterProvider
         self.barcodeScanner = barcodeScanner
+        self.systemBarsHandler = systemBarsHandler
+        self.orientationHandler = orientationHandler
+    }
+
+    public var currentSystemBarsStyle: SystemBarsStyle {
+        lock.lock()
+        defer { lock.unlock() }
+        return storedSystemBarsStyle
+    }
+
+    public var currentSystemBarsTranslucent: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return storedSystemBarsTranslucent
+    }
+
+    public var currentOrientation: ScreenOrientation {
+        lock.lock()
+        defer { lock.unlock() }
+        return storedOrientation
+    }
+
+    public var preferredStatusBarStyle: UIStatusBarStyle {
+        switch currentSystemBarsStyle {
+        case .auto:
+            return .default
+        case .light:
+            return .darkContent
+        case .dark:
+            return .lightContent
+        }
+    }
+
+    public var supportedInterfaceOrientations: UIInterfaceOrientationMask {
+        Self.interfaceOrientationMask(for: currentOrientation)
+    }
+
+    public static func interfaceOrientationMask(
+        for orientation: ScreenOrientation
+    ) -> UIInterfaceOrientationMask {
+        switch orientation {
+        case .auto:
+            return .all
+        case .portrait:
+            return .portrait
+        case .landscape:
+            return .landscape
+        }
+    }
+
+    public static func lifecycleState(from appState: UIApplication.State) -> AppLifecycleState {
+        switch appState {
+        case .active:
+            return .foreground
+        case .inactive:
+            return .inactive
+        case .background:
+            return .background
+        @unknown default:
+            return .inactive
+        }
+    }
+
+    public static func keyboardMetrics(
+        from notification: Notification,
+        visible: Bool
+    ) -> SoftKeyboardMetrics {
+        let userInfo = notification.userInfo
+        let frame = (userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? NSValue)?.cgRectValue
+        let height: Float = visible ? Float(max(0, frame?.height ?? 0)) : 0
+        let durationSeconds =
+            (userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? NSNumber)?.doubleValue
+            ?? 0
+        let durationMs = UInt32(max(0, (durationSeconds * 1000.0).rounded()))
+        return SoftKeyboardMetrics(
+            visible: visible,
+            height: height,
+            animationDurationMs: durationMs
+        )
     }
 
     @MainActor
@@ -318,6 +554,171 @@ public final class AppleVmuxDeviceBackend: VmuxDeviceBackend, @unchecked Sendabl
         completePendingPushRegistrations(with: nil)
     }
 
+    public func requestPermission(
+        requestId: UInt64,
+        kind: PermissionKind,
+        completion: @escaping @Sendable (PermissionStatus) -> Void
+    ) {
+        switch kind {
+        case .camera:
+            #if canImport(AVFoundation)
+            requestAVPermission(mediaType: .video, completion: completion)
+            #else
+            completion(.unknown)
+            #endif
+        case .microphone:
+            #if canImport(AVFoundation)
+            requestAVPermission(mediaType: .audio, completion: completion)
+            #else
+            completion(.unknown)
+            #endif
+        case .photos:
+            #if canImport(Photos)
+            let status = PHPhotoLibrary.authorizationStatus(for: .readWrite)
+            if status == .notDetermined {
+                PHPhotoLibrary.requestAuthorization(for: .readWrite) { updated in
+                    completion(Self.mapPhotoStatus(updated))
+                }
+            } else {
+                completion(Self.mapPhotoStatus(status))
+            }
+            #else
+            completion(.unknown)
+            #endif
+        case .notifications:
+            #if canImport(UserNotifications)
+            UNUserNotificationCenter.current().requestAuthorization(
+                options: [.alert, .badge, .sound]
+            ) { granted, _ in
+                if granted {
+                    completion(.granted)
+                } else {
+                    UNUserNotificationCenter.current().getNotificationSettings { settings in
+                        completion(Self.mapNotificationStatus(settings.authorizationStatus))
+                    }
+                }
+            }
+            #else
+            completion(.unknown)
+            #endif
+        case .location:
+            #if canImport(CoreLocation)
+            locationRequester.request(completion: completion)
+            #else
+            completion(.unknown)
+            #endif
+        }
+    }
+
+    public func openAppSettings(requestId: UInt64) {
+        DispatchQueue.main.async {
+            guard let url = URL(string: UIApplication.openSettingsURLString) else {
+                return
+            }
+            UIApplication.shared.open(url, options: [:], completionHandler: nil)
+        }
+    }
+
+    public func updateSystemBars(style: SystemBarsStyle, translucent: Bool) {
+        lock.lock()
+        storedSystemBarsStyle = style
+        storedSystemBarsTranslucent = translucent
+        lock.unlock()
+
+        systemBarsHandler?(style, translucent)
+
+        DispatchQueue.main.async {
+            self.presenterProvider()?.setNeedsStatusBarAppearanceUpdate()
+        }
+    }
+
+    public func lockOrientation(orientation: ScreenOrientation) {
+        lock.lock()
+        storedOrientation = orientation
+        lock.unlock()
+
+        orientationHandler?(orientation)
+
+        let mask = Self.interfaceOrientationMask(for: orientation)
+        DispatchQueue.main.async {
+            if #available(iOS 16.0, *) {
+                if let presenter = self.presenterProvider() {
+                    presenter.setNeedsUpdateOfSupportedInterfaceOrientations()
+                    if let windowScene = presenter.viewIfLoaded?.window?.windowScene {
+                        windowScene.requestGeometryUpdate(
+                            .iOS(interfaceOrientations: mask),
+                            errorHandler: nil
+                        )
+                    }
+                }
+            } else {
+                UIViewController.attemptRotationToDeviceOrientation()
+            }
+        }
+    }
+
+    public func setKeepAwake(enabled: Bool) {
+        DispatchQueue.main.async {
+            UIApplication.shared.isIdleTimerDisabled = enabled
+        }
+    }
+
+    #if canImport(AVFoundation)
+    private func requestAVPermission(
+        mediaType: AVMediaType,
+        completion: @escaping @Sendable (PermissionStatus) -> Void
+    ) {
+        switch AVCaptureDevice.authorizationStatus(for: mediaType) {
+        case .authorized:
+            completion(.granted)
+        case .denied:
+            completion(.denied)
+        case .restricted:
+            completion(.restricted)
+        case .notDetermined:
+            AVCaptureDevice.requestAccess(for: mediaType) { granted in
+                completion(granted ? .granted : .denied)
+            }
+        @unknown default:
+            completion(.unknown)
+        }
+    }
+    #endif
+
+    #if canImport(Photos)
+    private static func mapPhotoStatus(_ status: PHAuthorizationStatus) -> PermissionStatus {
+        switch status {
+        case .authorized, .limited:
+            return .granted
+        case .denied:
+            return .denied
+        case .restricted:
+            return .restricted
+        case .notDetermined:
+            return .unknown
+        @unknown default:
+            return .unknown
+        }
+    }
+    #endif
+
+    #if canImport(UserNotifications)
+    private static func mapNotificationStatus(
+        _ status: UNAuthorizationStatus
+    ) -> PermissionStatus {
+        switch status {
+        case .authorized, .provisional, .ephemeral:
+            return .granted
+        case .denied:
+            return .denied
+        case .notDetermined:
+            return .unknown
+        @unknown default:
+            return .unknown
+        }
+    }
+    #endif
+
     private func completePendingPushRegistrations(with token: String?) {
         lock.lock()
         let completions = pendingPushCompletions
@@ -326,6 +727,99 @@ public final class AppleVmuxDeviceBackend: VmuxDeviceBackend, @unchecked Sendabl
         for completion in completions {
             completion(token)
         }
+    }
+}
+
+public final class AppleDeviceEventObserver: @unchecked Sendable {
+    private let bridge: VmuxDeviceBridge
+    private let notificationCenter: NotificationCenter
+    private let lock = NSLock()
+    private var tokens: [NSObjectProtocol] = []
+    #if canImport(Network)
+    private let networkMonitor = AppleNetworkReachabilityMonitor()
+    #endif
+
+    public init(
+        bridge: VmuxDeviceBridge,
+        notificationCenter: NotificationCenter = .default
+    ) {
+        self.bridge = bridge
+        self.notificationCenter = notificationCenter
+    }
+
+    public func start() {
+        stop()
+        let bridge = self.bridge
+        let newTokens: [NSObjectProtocol] = [
+            notificationCenter.addObserver(
+                forName: UIResponder.keyboardWillShowNotification,
+                object: nil,
+                queue: .main
+            ) { notification in
+                let metrics = AppleVmuxDeviceBackend.keyboardMetrics(
+                    from: notification,
+                    visible: true
+                )
+                _ = try? bridge.keyboardMetricsChanged(metrics)
+            },
+            notificationCenter.addObserver(
+                forName: UIResponder.keyboardWillHideNotification,
+                object: nil,
+                queue: .main
+            ) { notification in
+                let metrics = AppleVmuxDeviceBackend.keyboardMetrics(
+                    from: notification,
+                    visible: false
+                )
+                _ = try? bridge.keyboardMetricsChanged(metrics)
+            },
+            notificationCenter.addObserver(
+                forName: UIApplication.didBecomeActiveNotification,
+                object: nil,
+                queue: .main
+            ) { _ in
+                _ = try? bridge.appLifecycleChanged(.foreground)
+            },
+            notificationCenter.addObserver(
+                forName: UIApplication.willResignActiveNotification,
+                object: nil,
+                queue: .main
+            ) { _ in
+                _ = try? bridge.appLifecycleChanged(.inactive)
+            },
+            notificationCenter.addObserver(
+                forName: UIApplication.didEnterBackgroundNotification,
+                object: nil,
+                queue: .main
+            ) { _ in
+                _ = try? bridge.appLifecycleChanged(.background)
+            },
+        ]
+
+        lock.lock()
+        tokens = newTokens
+        lock.unlock()
+
+        #if canImport(Network)
+        networkMonitor.start(emittingTo: bridge)
+        #endif
+    }
+
+    public func stop() {
+        lock.lock()
+        let current = tokens
+        tokens.removeAll()
+        lock.unlock()
+        for token in current {
+            notificationCenter.removeObserver(token)
+        }
+        #if canImport(Network)
+        networkMonitor.stop()
+        #endif
+    }
+
+    deinit {
+        stop()
     }
 }
 #endif

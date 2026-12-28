@@ -4926,12 +4926,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "68354c5c6bd36d73ff3feceb05efa59b6acb7626617f4962be322a825e61f79a"
 
 [[package]]
-name = "minisign-verify"
-version = "0.2.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "22f9645cb765ea72b8111f36c522475d2daa0d22c957a9826437e97534bc4e9e"
-
-[[package]]
 name = "miniz_oxide"
 version = "0.8.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -8777,18 +8771,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "vmux_acl"
-version = "0.0.35"
-dependencies = [
- "bevy_app",
- "bevy_ecs",
- "ron",
- "serde",
- "serde_json",
- "vmux_ecs",
-]
-
-[[package]]
 name = "vmux_acp"
 version = "0.0.35"
 dependencies = [
@@ -8818,7 +8800,6 @@ dependencies = [
  "url",
  "uuid",
  "vmux_api",
- "vmux_artifact",
  "vmux_contract",
  "vmux_ecs",
  "vmux_feature",
@@ -8826,6 +8807,7 @@ dependencies = [
  "vmux_git",
  "vmux_i18n",
  "vmux_job",
+ "vmux_os",
  "vmux_path",
  "vmux_process",
  "vmux_profile",
@@ -8952,44 +8934,6 @@ dependencies = [
  "vmux_vault",
  "vmux_window",
  "vmux_workflow",
-]
-
-[[package]]
-name = "vmux_artifact"
-version = "0.0.35"
-dependencies = [
- "bevy_app",
- "bevy_ecs",
- "crossbeam-channel",
- "flate2",
- "libc",
- "rcgen",
- "rustls",
- "serde",
- "serde_json",
- "sha2",
- "tar",
- "tempfile",
- "url",
- "vmux_ecs",
- "vmux_http",
- "vmux_job",
- "vmux_path",
- "vmux_test",
- "zeroize",
- "zip",
-]
-
-[[package]]
-name = "vmux_autostart"
-version = "0.0.35"
-dependencies = [
- "bevy_app",
- "bevy_ecs",
- "serde",
- "thiserror 2.0.22",
- "vmux_path",
- "vmux_test",
 ]
 
 [[package]]
@@ -9261,21 +9205,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "vmux_crash"
-version = "0.0.35"
-dependencies = [
- "bevy_app",
- "bevy_ecs",
- "ron",
- "serde",
- "serde_json",
- "tempfile",
- "vmux_ecs",
- "vmux_job",
- "vmux_path",
-]
-
-[[package]]
 name = "vmux_db"
 version = "0.0.35"
 dependencies = [
@@ -9327,17 +9256,14 @@ dependencies = [
  "serde",
  "tokio",
  "url",
- "vmux_acl",
  "vmux_acp",
  "vmux_api",
  "vmux_app",
- "vmux_autostart",
  "vmux_browser",
  "vmux_capture",
  "vmux_cef",
  "vmux_command",
  "vmux_contract",
- "vmux_crash",
  "vmux_dialog",
  "vmux_display",
  "vmux_ecs",
@@ -9353,14 +9279,12 @@ dependencies = [
  "vmux_layout",
  "vmux_mcp",
  "vmux_menu",
- "vmux_notify",
+ "vmux_os",
  "vmux_path",
- "vmux_power",
  "vmux_profile",
  "vmux_runner",
  "vmux_service",
  "vmux_setting",
- "vmux_shell",
  "vmux_simulator",
  "vmux_store",
  "vmux_test",
@@ -9368,7 +9292,6 @@ dependencies = [
  "vmux_transport",
  "vmux_tray",
  "vmux_tui",
- "vmux_update",
  "vmux_window",
 ]
 
@@ -9412,10 +9335,10 @@ dependencies = [
  "flate2",
  "globset",
  "libc",
- "minisign-verify",
  "plist",
  "proc-macro2",
  "quote",
+ "ring",
  "ron",
  "semver",
  "serde",
@@ -9601,7 +9524,6 @@ dependencies = [
  "bevy_time",
  "bevy_transform",
  "bevy_window",
- "crossbeam-channel",
  "libc",
  "ring",
  "rkyv",
@@ -9614,7 +9536,6 @@ dependencies = [
  "url",
  "uuid",
  "vmux_api",
- "vmux_artifact",
  "vmux_cef",
  "vmux_contract",
  "vmux_ecs",
@@ -9622,6 +9543,7 @@ dependencies = [
  "vmux_flex",
  "vmux_job",
  "vmux_macro",
+ "vmux_os",
  "vmux_path",
  "vmux_profile",
  "vmux_store",
@@ -9990,10 +9912,10 @@ dependencies = [
  "tracing",
  "url",
  "uuid",
- "vmux_artifact",
  "vmux_ecs",
  "vmux_feature",
  "vmux_job",
+ "vmux_os",
  "vmux_path",
  "vmux_process",
  "vmux_profile",
@@ -10047,11 +9969,11 @@ dependencies = [
  "url",
  "uuid",
  "vmux_api",
- "vmux_artifact",
  "vmux_ecs",
  "vmux_feature",
  "vmux_http",
  "vmux_job",
+ "vmux_os",
  "vmux_path",
  "vmux_profile",
  "vmux_runner",
@@ -10067,10 +9989,10 @@ version = "0.0.35"
 dependencies = [
  "bevy_app",
  "bevy_ecs",
- "crossbeam-channel",
  "objc2 0.6.4",
  "objc2-app-kit 0.3.2",
  "objc2-foundation 0.3.2",
+ "vmux_channel",
  "vmux_macro",
  "windows-sys 0.61.2",
 ]
@@ -10105,14 +10027,35 @@ dependencies = [
 ]
 
 [[package]]
-name = "vmux_notify"
+name = "vmux_os"
 version = "0.0.35"
 dependencies = [
+ "base64",
  "bevy_app",
  "bevy_ecs",
+ "crossbeam-channel",
+ "flate2",
+ "libc",
+ "objc2-foundation 0.3.2",
+ "rcgen",
+ "ring",
+ "ron",
+ "rustls",
+ "semver",
  "serde",
+ "serde_json",
+ "sha2",
+ "tar",
+ "tempfile",
+ "thiserror 2.0.22",
+ "url",
  "vmux_ecs",
+ "vmux_http",
  "vmux_job",
+ "vmux_path",
+ "vmux_test",
+ "zeroize",
+ "zip",
 ]
 
 [[package]]
@@ -10167,15 +10110,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "vmux_power"
-version = "0.0.35"
-dependencies = [
- "bevy_app",
- "bevy_ecs",
- "serde",
-]
-
-[[package]]
 name = "vmux_process"
 version = "0.0.35"
 dependencies = [
@@ -10206,7 +10140,6 @@ dependencies = [
 name = "vmux_profile"
 version = "0.0.35"
 dependencies = [
- "async-lock",
  "bevy_app",
  "bevy_ecs",
  "libc",
@@ -10214,6 +10147,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
+ "tokio",
  "tracing-appender",
  "tracing-subscriber",
  "url",
@@ -10313,13 +10247,9 @@ dependencies = [
  "dioxus-ssr",
  "rkyv",
  "serde",
- "vmux_acl",
  "vmux_api",
- "vmux_artifact",
- "vmux_autostart",
  "vmux_capture",
  "vmux_channel",
- "vmux_crash",
  "vmux_db",
  "vmux_deeplink",
  "vmux_dialog",
@@ -10339,16 +10269,14 @@ dependencies = [
  "vmux_macro",
  "vmux_markdown",
  "vmux_menu",
- "vmux_notify",
+ "vmux_os",
  "vmux_page",
  "vmux_path",
- "vmux_power",
  "vmux_profile",
  "vmux_project",
  "vmux_query",
  "vmux_runner",
  "vmux_secret",
- "vmux_shell",
  "vmux_store",
  "vmux_syntax",
  "vmux_task",
@@ -10357,7 +10285,6 @@ dependencies = [
  "vmux_transport",
  "vmux_tray",
  "vmux_ui",
- "vmux_update",
  "vmux_window",
  "vmux_workflow",
 ]
@@ -10492,21 +10419,6 @@ dependencies = [
  "vmux_tool",
  "vmux_transport",
  "vmux_ui",
-]
-
-[[package]]
-name = "vmux_shell"
-version = "0.0.35"
-dependencies = [
- "bevy_app",
- "bevy_ecs",
- "objc2-foundation 0.3.2",
- "serde",
- "tempfile",
- "thiserror 2.0.22",
- "url",
- "vmux_ecs",
- "vmux_job",
 ]
 
 [[package]]
@@ -10796,7 +10708,6 @@ dependencies = [
 name = "vmux_tool"
 version = "0.0.35"
 dependencies = [
- "async-lock",
  "bevy_app",
  "bevy_ecs",
  "bevy_log",
@@ -10807,6 +10718,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
+ "tokio",
  "toml 1.2.3+spec-1.1.0",
  "uuid",
  "vmux_api",
@@ -10945,20 +10857,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "vmux_update"
-version = "0.0.35"
-dependencies = [
- "bevy_app",
- "bevy_ecs",
- "minisign-verify",
- "semver",
- "serde",
- "serde_json",
- "sha2",
- "vmux_ecs",
-]
-
-[[package]]
 name = "vmux_vault"
 version = "0.0.35"
 dependencies = [
@@ -11026,13 +10924,13 @@ dependencies = [
  "bevy_winit",
  "block2 0.6.2",
  "flate2",
- "minisign-verify",
  "objc2 0.6.4",
  "objc2-app-kit 0.3.2",
  "objc2-foundation 0.3.2",
  "objc2-quartz-core 0.3.2",
  "objc2-user-notifications 0.3.2",
  "raw-window-handle 0.6.2",
+ "ring",
  "semver",
  "serde",
  "serde_json",

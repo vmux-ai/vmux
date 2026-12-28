@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use bevy_ecs::prelude::*;
 use serde::{Deserialize, Serialize};
-use vmux_artifact::package_path::Sha256Digest;
+use vmux_os::installer::package_path::Sha256Digest;
 
 pub(in crate::host) use super::registry_catalog::RegistryPlugin;
 pub(in crate::host::acp) use super::registry_catalog::Source as CatalogSource;
@@ -143,7 +143,7 @@ mod tests {
                 .sha256
                 .as_ref()
                 .unwrap()
-                .as_str(),
+                .as_ref(),
             "ed16a0c68a7df1e55597fcb7c884140ce292def6116cbaab1fc05045433494b9"
         );
     }

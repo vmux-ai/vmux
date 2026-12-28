@@ -243,9 +243,8 @@ fn prepare_servers(
             commands.entity(entity).insert(LspOpened);
             continue;
         };
-        match store::PackageStore::at(vmux_profile::ProfilePaths::current().lsp())
-            .resolve_command(&spec.command)
-        {
+        let store = store::PackageStore::from(vmux_profile::ProfilePaths::current().lsp());
+        match store::Resolution::from((&store, spec.command.as_str())) {
             store::Resolution::Managed(path) => spec.command = path.to_string_lossy().into_owned(),
             store::Resolution::OnPath => {}
             store::Resolution::Missing => {

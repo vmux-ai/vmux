@@ -2,13 +2,13 @@ use std::path::PathBuf;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_artifact::activation;
-use vmux_artifact::archive::ArchiveKind;
-use vmux_artifact::install_io::InstallIoPlugin;
-use vmux_artifact::package_path::{PackageName, PackagePath, Sha256Digest};
-use vmux_artifact::store::{PackageStore, Receipt};
-use vmux_artifact::temporary::TemporaryIoPlugin;
 use vmux_ecs::{OperationState, OperationTarget, WakeOnAddPlugin};
+use vmux_os::installer::activation;
+use vmux_os::installer::archive::ArchiveKind;
+use vmux_os::installer::install_io::InstallIoPlugin;
+use vmux_os::installer::package_path::{PackageName, PackagePath, Sha256Digest};
+use vmux_os::installer::store::{PackageStore, Receipt};
+use vmux_os::installer::temporary::TemporaryIoPlugin;
 
 use self::jobs::{PackageJobsPlugin, Transferred};
 use super::installer::ResolvedAgent;

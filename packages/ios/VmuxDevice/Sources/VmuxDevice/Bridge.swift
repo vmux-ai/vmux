@@ -90,6 +90,29 @@ public final class VmuxDeviceBridge: @unchecked Sendable {
                 guard let token, !token.isEmpty else { return }
                 _ = try? self?.emit(event: .pushTokenReceived(token: token))
             }
+
+        case .requestPermission(let requestId, let kind):
+            backend.requestPermission(requestId: requestId, kind: kind) { [weak self] status in
+                _ = try? self?.emit(
+                    event: .permissionStatusChanged(
+                        requestId: requestId,
+                        kind: kind,
+                        status: status
+                    )
+                )
+            }
+
+        case .openAppSettings(let requestId):
+            backend.openAppSettings(requestId: requestId)
+
+        case .updateSystemBars(let style, let translucent):
+            backend.updateSystemBars(style: style, translucent: translucent)
+
+        case .lockOrientation(let orientation):
+            backend.lockOrientation(orientation: orientation)
+
+        case .setKeepAwake(let enabled):
+            backend.setKeepAwake(enabled: enabled)
         }
     }
 
@@ -160,5 +183,56 @@ public final class VmuxDeviceBridge: @unchecked Sendable {
                 payloadJson: payloadJson
             )
         )
+    }
+
+    @discardableResult
+    public func permissionStatusChanged(
+        requestId: UInt64? = nil,
+        kind: PermissionKind,
+        status: PermissionStatus
+    ) throws -> String {
+        try emit(
+            event: .permissionStatusChanged(
+                requestId: requestId,
+                kind: kind,
+                status: status
+            )
+        )
+    }
+
+    @discardableResult
+    public func keyboardMetricsChanged(
+        visible: Bool,
+        height: Float,
+        animationDurationMs: UInt32
+    ) throws -> String {
+        try emit(
+            event: .keyboardMetricsChanged(
+                visible: visible,
+                height: height,
+                animationDurationMs: animationDurationMs
+            )
+        )
+    }
+
+    @discardableResult
+    public func keyboardMetricsChanged(_ metrics: SoftKeyboardMetrics) throws -> String {
+        try keyboardMetricsChanged(
+            visible: metrics.visible,
+            height: metrics.height,
+            animationDurationMs: metrics.animationDurationMs
+        )
+    }
+
+    @discardableResult
+    public func appLifecycleChanged(_ state: AppLifecycleState) throws -> String {
+        try emit(event: .appLifecycleChanged(state: state))
+    }
+
+    @discardableResult
+    public func networkReachabilityChanged(
+        _ reachability: NetworkReachability
+    ) throws -> String {
+        try emit(event: .networkReachabilityChanged(reachability: reachability))
     }
 }

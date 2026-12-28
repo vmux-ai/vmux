@@ -1,23 +1,24 @@
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
-use vmux_ecs::{
-    IoTask, IoTaskPlugin, IoTaskSet, Shutdown, ShutdownBarrier, ShutdownComplete, ShutdownPlugin,
-    ShutdownSet, TaskError,
-};
+use vmux_ecs::{IoTask, IoTaskPlugin, IoTaskSet, ShutdownBarrier, ShutdownPlugin, TaskError};
 
 pub use model::{
-    DbError, DbExecuteCompleted, DbExecuteRequest, DbFailed, DbFtsHit, DbFtsSearchCompleted,
+    BackupCompleted as DbBackupCompleted, BackupRequest as DbBackupRequest, DbError,
+    DbExecuteCompleted, DbExecuteRequest, DbFailed, DbFtsHit, DbFtsSearchCompleted,
     DbFtsSearchRequest, DbLocation, DbMigrateRequest, DbMigration, DbMigrationCompleted,
     DbOperation, DbOperationKind, DbOutcome, DbParam, DbQueryCompleted, DbQueryRequest, DbRow,
-    DbState, DbValue,
+    DbState, DbValue, Statement as DbStatement, TransactionCompleted as DbTransactionCompleted,
+    TransactionRequest as DbTransactionRequest,
 };
 
 use model::{PendingExecute, PendingFtsSearch, PendingMigrate, PendingQuery};
+use ops::{DbStageSet, OpsPlugin};
 use storage::{
     DbMemoryAnchor, SqliteConnection, SqliteExecutor, SqliteFts, SqliteMigrator, SqliteTarget,
 };
 
 mod model;
+mod ops;
 mod storage;
 
 #[vmux_ecs::system_set]
@@ -36,6 +37,7 @@ impl Plugin for DbPlugin {
             ShutdownPlugin,
             IoTaskPlugin::<DbMemoryAnchor, DbError>::default(),
             IoTaskPlugin::<DbOutcome, DbError>::default(),
+            OpsPlugin,
         ))
         .add_message::<DbMigrateRequest>()
         .add_message::<DbExecuteRequest>()
@@ -58,7 +60,7 @@ impl Plugin for DbPlugin {
             Update,
             (admit_migrate, admit_execute, admit_query, admit_fts_search)
                 .chain()
-                .in_set(DbSet::Admit),
+                .in_set(DbStageSet::CoreAdmit),
         )
         .add_systems(
             Update,
@@ -69,14 +71,9 @@ impl Plugin for DbPlugin {
                 dispatch_fts_search,
             )
                 .chain()
-                .in_set(DbSet::Dispatch),
+                .in_set(DbStageSet::CoreDispatch),
         )
-        .add_systems(Update, collect_outcomes.in_set(DbSet::Collect))
-        .add_systems(Shutdown, begin_shutdown.in_set(ShutdownSet::Drain))
-        .add_systems(
-            ShutdownComplete,
-            finish_shutdown.in_set(ShutdownSet::Complete),
-        );
+        .add_systems(Update, collect_outcomes.in_set(DbStageSet::CoreCollect));
     }
 }
 
@@ -452,6 +449,9 @@ fn collect_outcomes(
                         hits: hits.clone(),
                     });
                 }
+                DbOutcome::Transaction { .. } | DbOutcome::Backup { .. } => {
+                    continue;
+                }
                 DbOutcome::Checkpointed => {
                     commands.entity(db).try_remove::<ShutdownBarrier>();
                 }
@@ -473,39 +473,5 @@ fn collect_outcomes(
             }
         }
         commands.entity(entity).try_despawn();
-    }
-}
-
-fn begin_shutdown(dbs: Query<(Entity, &DbLocation)>, mut commands: Commands) {
-    for (entity, location) in &dbs {
-        if matches!(location, DbLocation::File(_)) {
-            let target = SqliteTarget::from(location);
-            commands.entity(entity).insert(ShutdownBarrier);
-            commands.spawn((
-                ChildOf(entity),
-                DbOperation {
-                    tag: "wal_checkpoint".to_string(),
-                    kind: DbOperationKind::Checkpoint,
-                },
-                IoTask::<DbOutcome, DbError>::spawn(async move {
-                    SqliteConnection(target).checkpoint()
-                }),
-            ));
-        }
-    }
-}
-
-fn finish_shutdown(
-    ops: Query<Entity, With<DbOperation>>,
-    dbs: Query<Entity, With<DbLocation>>,
-    mut commands: Commands,
-) {
-    for entity in &ops {
-        commands.entity(entity).try_despawn();
-    }
-    for entity in &dbs {
-        commands
-            .entity(entity)
-            .try_remove::<(ShutdownBarrier, DbMemoryAnchor)>();
     }
 }

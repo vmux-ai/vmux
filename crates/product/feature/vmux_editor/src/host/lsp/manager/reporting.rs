@@ -312,8 +312,8 @@ fn lint_on_open(
     wake: Option<Res<vmux_ecs::JobWake>>,
     mut commands: Commands,
 ) {
-    let store = store::PackageStore::at(vmux_profile::ProfilePaths::current().lsp());
-    let path_env = store.server_path_env();
+    let store = store::PackageStore::from(vmux_profile::ProfilePaths::current().lsp());
+    let path_env = store::ServerPathEnv::from(&store).0;
     let wake = wake
         .as_deref()
         .map(|wake: &vmux_ecs::JobWake| wake.0.clone());
@@ -328,7 +328,7 @@ fn lint_on_open(
         let Some(spec) = ResolvedLinter::from((*registry, ext)).0 else {
             continue;
         };
-        let program = match store.resolve_command(&spec.command) {
+        let program = match store::Resolution::from((&store, spec.command.as_str())) {
             store::Resolution::Managed(program) => program,
             store::Resolution::OnPath => std::path::PathBuf::from(&spec.command),
             store::Resolution::Missing => continue,
@@ -358,7 +358,7 @@ fn publish_status(
     mut commands: Commands,
 ) {
     let overrides = LspManager::server_overrides(*settings);
-    let store = store::PackageStore::at(vmux_profile::ProfilePaths::current().lsp());
+    let store = store::PackageStore::from(vmux_profile::ProfilePaths::current().lsp());
     for (entity, fv, sent) in &q {
         let Some(ext) = fv.path.extension().and_then(|e| e.to_str()) else {
             continue;
@@ -366,7 +366,7 @@ fn publish_status(
         let Some(spec) = ResolvedServer::from((*registry, ext, &overrides)).0 else {
             continue;
         };
-        let desired = match store.resolve_command(&spec.command) {
+        let desired = match store::Resolution::from((&store, spec.command.as_str())) {
             store::Resolution::Missing => LspServerState::Missing,
             _ if manager.document_for(entity, &fv.path).is_some() => LspServerState::Ready,
             _ => LspServerState::Starting,

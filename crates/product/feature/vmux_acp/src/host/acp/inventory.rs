@@ -2,10 +2,10 @@ use std::collections::BTreeSet;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_artifact::package_path::PackageName;
-use vmux_artifact::store::Receipt;
 use vmux_ecs::{EntityTarget, OperationBundle, OperationRetained, OperationState};
 use vmux_job::BlockingTaskFailed;
+use vmux_os::installer::package_path::PackageName;
+use vmux_os::installer::store::Receipt;
 use vmux_profile::{ActiveProfileQuery, ProfilePaths};
 use vmux_tool::ToolProviderId;
 use vmux_tool::io::{ReadDirectory, ReadDirectoryOutcome, ReadFile, ReadFileOutcome};
@@ -151,7 +151,7 @@ fn directories(
             let Some(name) = entry.name.to_str() else {
                 continue;
             };
-            let Ok(name) = PackageName::parse(name) else {
+            let Ok(name) = PackageName::try_from(name) else {
                 continue;
             };
             commands.spawn((
@@ -241,7 +241,7 @@ fn publish_receipts(
             }
             let agent = agents.iter().find_map(|(agent, owner)| {
                 (owner.is_none_or(|owner| owner.parent() == catalog_entity)
-                    && agent.id == receipt.name.as_str())
+                    && agent.id == receipt.name.as_ref())
                 .then_some(agent)
             });
             let latest = agent.and_then(|agent| agent.version.as_ref());
@@ -256,7 +256,7 @@ fn publish_receipts(
             let name = agent
                 .map(|agent| agent.name.as_str())
                 .filter(|name| !name.trim().is_empty())
-                .unwrap_or_else(|| receipt.name.as_str())
+                .unwrap_or_else(|| receipt.name.as_ref())
                 .to_string();
             let detail = agent
                 .and_then(|agent| agent.description.clone())
@@ -264,7 +264,7 @@ fn publish_receipts(
             commands.spawn((
                 ObservedPackage::new(
                     ObservedTool::new(
-                        receipt.name.as_str().to_string(),
+                        receipt.name.to_string(),
                         name,
                         receipt.version.clone(),
                         agent.and_then(|agent| agent.icon.clone()),
@@ -301,13 +301,13 @@ fn publish(
         let mut installed = BTreeSet::new();
         for (receipt, parent) in &receipts {
             if parent.parent() == entity {
-                installed.insert(receipt.name.as_str());
+                installed.insert(receipt.name.as_ref());
             }
         }
         for (agent, owner) in &agents {
             if owner.is_some_and(|owner| owner.parent() != catalog_entity)
                 || installed.contains(agent.id.as_str())
-                || PackageName::parse(&agent.id).is_err()
+                || PackageName::try_from(agent.id.as_str()).is_err()
                 || !agent.distribution.installable()
             {
                 continue;

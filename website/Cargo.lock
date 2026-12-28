@@ -4551,6 +4551,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "vmux_http"
+version = "0.0.35"
+
+[[package]]
 name = "vmux_i18n"
 version = "0.0.35"
 dependencies = [
@@ -4659,6 +4663,7 @@ dependencies = [
  "syntect",
  "vmux_annotation",
  "vmux_api",
+ "vmux_http",
  "vmux_syntax",
  "vmux_ui",
  "wasm-bindgen",

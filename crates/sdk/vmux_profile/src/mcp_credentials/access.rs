@@ -1,7 +1,12 @@
-use async_lock::{Semaphore, SemaphoreGuardArc};
 use std::fmt;
+use std::future::Future;
+use std::pin::pin;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, TryLockError};
+use std::task::{Context, Poll, Wake, Waker};
+use std::thread::{self, Thread};
+
+use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum McpCredentialAccessError<E = std::convert::Infallible> {
@@ -39,9 +44,45 @@ impl Default for McpCredentialAccess {
     }
 }
 
+struct ThreadWake(Thread);
+
+impl Wake for ThreadWake {
+    fn wake(self: Arc<Self>) {
+        self.0.unpark();
+    }
+
+    fn wake_by_ref(self: &Arc<Self>) {
+        self.0.unpark();
+    }
+}
+
+struct SerialPermit {
+    _permit: OwnedSemaphorePermit,
+}
+
+impl TryFrom<&Arc<Semaphore>> for SerialPermit {
+    type Error = String;
+
+    fn try_from(semaphore: &Arc<Semaphore>) -> Result<Self, Self::Error> {
+        if let Ok(permit) = Arc::clone(semaphore).try_acquire_owned() {
+            return Ok(Self { _permit: permit });
+        }
+        let mut future = pin!(Arc::clone(semaphore).acquire_owned());
+        let waker = Waker::from(Arc::new(ThreadWake(thread::current())));
+        let mut context = Context::from_waker(&waker);
+        loop {
+            match future.as_mut().poll(&mut context) {
+                Poll::Ready(Ok(permit)) => return Ok(Self { _permit: permit }),
+                Poll::Ready(Err(error)) => return Err(error.to_string()),
+                Poll::Pending => thread::park(),
+            }
+        }
+    }
+}
+
 pub struct McpCredentialTransaction {
     access: McpCredentialAccess,
-    _guard: SemaphoreGuardArc,
+    _guard: OwnedSemaphorePermit,
 }
 
 impl Drop for McpCredentialTransaction {
@@ -55,7 +96,8 @@ impl McpCredentialAccess {
         &self,
         operation: impl FnOnce() -> Result<T, E>,
     ) -> Result<T, McpCredentialAccessError<E>> {
-        let _serial = self.serial.acquire_arc_blocking();
+        let _serial =
+            SerialPermit::try_from(&self.serial).map_err(McpCredentialAccessError::LockPoisoned)?;
         let _access = self
             .transaction
             .lock()
@@ -67,7 +109,8 @@ impl McpCredentialAccess {
         &self,
         operation: impl FnOnce() -> Result<T, E>,
     ) -> Result<T, McpCredentialAccessError<E>> {
-        let _serial = self.serial.acquire_arc_blocking();
+        let _serial =
+            SerialPermit::try_from(&self.serial).map_err(McpCredentialAccessError::LockPoisoned)?;
         let _access = self
             .transaction
             .lock()
@@ -79,7 +122,10 @@ impl McpCredentialAccess {
     }
 
     pub async fn transaction(&self) -> Result<McpCredentialTransaction, McpCredentialAccessError> {
-        let guard = self.serial.acquire_arc().await;
+        let guard = Arc::clone(&self.serial)
+            .acquire_owned()
+            .await
+            .map_err(|error| McpCredentialAccessError::LockPoisoned(error.to_string()))?;
         drop(
             self.transaction
                 .lock()
@@ -104,7 +150,8 @@ impl McpCredentialAccess {
     }
 
     pub fn stable_revision(&self) -> Result<u64, McpCredentialAccessError> {
-        let _serial = self.serial.acquire_arc_blocking();
+        let _serial =
+            SerialPermit::try_from(&self.serial).map_err(McpCredentialAccessError::LockPoisoned)?;
         let _access = self
             .transaction
             .lock()
@@ -121,7 +168,7 @@ impl McpCredentialAccess {
         revision: u64,
         operation: impl FnOnce() -> T,
     ) -> Result<Option<T>, McpCredentialAccessError> {
-        let Some(_serial) = self.serial.try_acquire_arc() else {
+        let Ok(_serial) = Arc::clone(&self.serial).try_acquire_owned() else {
             return Ok(None);
         };
         let _access = match self.transaction.try_lock() {

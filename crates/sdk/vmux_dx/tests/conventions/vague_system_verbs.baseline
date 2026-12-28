@@ -65,9 +65,6 @@ crates/product/vmux_browser/src/platform/macos/wkwebview.rs|dispatch_evals
 crates/product/vmux_browser/src/platform/macos/wkwebview.rs|dispatch_scripts
 crates/product/vmux_browser/src/platform/macos/wkwebview.rs|dispatch_snapshots
 crates/product/vmux_contract/src/agent.rs|dispatch_requests
-crates/sdk/vmux_crash/src/lib.rs|dispatch_purge
-crates/sdk/vmux_crash/src/lib.rs|dispatch_scan
-crates/sdk/vmux_crash/src/lib.rs|dispatch_write
 crates/sdk/vmux_db/src/lib.rs|dispatch_execute
 crates/sdk/vmux_db/src/lib.rs|dispatch_fts_search
 crates/sdk/vmux_db/src/lib.rs|dispatch_migrate
@@ -95,10 +92,6 @@ crates/sdk/vmux_hotkey/src/lib.rs|dispatch_injected
 crates/sdk/vmux_inspect/src/trace.rs|handle_control
 crates/sdk/vmux_inspect/src/trace.rs|handle_queries
 crates/sdk/vmux_query/src/infinite/systems.rs|dispatch_initial
-crates/sdk/vmux_shell/src/lib.rs|dispatch_deep_links
-crates/sdk/vmux_shell/src/lib.rs|dispatch_open_external
-crates/sdk/vmux_shell/src/lib.rs|dispatch_reveal_path
-crates/sdk/vmux_shell/src/lib.rs|dispatch_trash_path
 crates/sdk/vmux_window/src/dialog.rs|dispatch_files
 crates/sdk/vmux_window/src/dialog.rs|dispatch_folders
 crates/sdk/vmux_window/src/dialog.rs|dispatch_messages

@@ -181,7 +181,7 @@ fn start_install_jobs(
         }
         let Some((package, _)) = packages
             .iter()
-            .find(|(_, package)| package.name.as_str() == request.name)
+            .find(|(_, package)| package.name.as_ref() == request.name)
         else {
             if !request.automatic {
                 commands.spawn(PackageProgressOutput {
@@ -198,8 +198,8 @@ fn start_install_jobs(
         };
         let name = request.name.clone();
         let store = match profiles.single() {
-            Ok(profile) => store::PackageStore::at(profile.directories.0.lsp()),
-            Err(_) => store::PackageStore::at(vmux_profile::ProfilePaths::current().lsp()),
+            Ok(profile) => store::PackageStore::from(profile.directories.0.lsp()),
+            Err(_) => store::PackageStore::from(vmux_profile::ProfilePaths::current().lsp()),
         };
         let work = commands
             .spawn((
@@ -248,8 +248,8 @@ fn poll_install_jobs(
     mut commands: Commands,
 ) {
     let store = match profiles.single() {
-        Ok(profile) => store::PackageStore::at(profile.directories.0.lsp()),
-        Err(_) => store::PackageStore::at(vmux_profile::ProfilePaths::current().lsp()),
+        Ok(profile) => store::PackageStore::from(profile.directories.0.lsp()),
+        Err(_) => store::PackageStore::from(vmux_profile::ProfilePaths::current().lsp()),
     };
     for (entity, mut job) in &mut jobs {
         let current = views.contains(job.target) && store == job.store;

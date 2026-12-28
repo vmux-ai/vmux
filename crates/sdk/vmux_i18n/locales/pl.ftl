@@ -1946,3 +1946,6 @@ command-sessions-category-archived = Sesje > Zarchiwizowane sesje
 command-sessions-archive-selected = Sesje > Archiwizuj wybrane sesje
 command-sessions-clear-selection = Sesje > Wyczyść zaznaczenie
 command-sessions-filter = Sesje > Filtruj sesje
+ui-error-boundary-title = Coś poszło nie tak
+ui-error-boundary-description = Nieoczekiwany błąd uniemożliwił wyrenderowanie tego widoku.
+ui-error-boundary-retry = Spróbuj ponownie

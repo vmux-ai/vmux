@@ -1,14 +1,26 @@
 package ai.vmux.device
 
+import android.Manifest
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ActivityInfo
+import android.content.pm.PackageManager
+import android.content.res.Configuration
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.net.Uri
 import android.os.Build
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
+import android.provider.Settings
+import android.view.WindowManager
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
+import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.fragment.app.FragmentActivity
 
 class AndroidVmuxDeviceBackend(
@@ -16,6 +28,7 @@ class AndroidVmuxDeviceBackend(
     private val activityProvider: () -> FragmentActivity?,
     private val barcodeScanner: ((List<BarcodeFormat>, (BarcodeScanResult) -> Unit) -> Unit)? = null,
     private val pushRegistrar: (((String?) -> Unit) -> Unit)? = null,
+    private val permissionRequester: ((PermissionKind, (PermissionStatus) -> Unit) -> Unit)? = null,
 ) : VmuxDeviceBackend {
     override fun triggerHaptic(style: HapticStyle) {
         val vibrator = resolveVibrator() ?: return
@@ -189,6 +202,82 @@ class AndroidVmuxDeviceBackend(
         registrar(completion)
     }
 
+    override fun requestPermission(
+        requestId: Long,
+        kind: PermissionKind,
+        completion: (PermissionStatus) -> Unit,
+    ) {
+        val requester = permissionRequester
+        if (requester != null) {
+            requester(kind, completion)
+            return
+        }
+        completion(inspectPermissionStatus(context, kind))
+    }
+
+    override fun openAppSettings(requestId: Long) {
+        val intent = Intent(
+            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+            Uri.fromParts("package", context.packageName, null),
+        )
+        val activity = activityProvider()
+        try {
+            if (activity != null) {
+                activity.runOnUiThread {
+                    activity.startActivity(intent)
+                }
+            } else {
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                context.startActivity(intent)
+            }
+        } catch (_: Throwable) {
+        }
+    }
+
+    override fun updateSystemBars(style: SystemBarsStyle, translucent: Boolean) {
+        val activity = activityProvider() ?: return
+        activity.runOnUiThread {
+            val window = activity.window ?: return@runOnUiThread
+            WindowCompat.setDecorFitsSystemWindows(window, !translucent)
+            val controller = WindowCompat.getInsetsController(window, window.decorView)
+            val lightBars = when (style) {
+                SystemBarsStyle.LIGHT -> true
+                SystemBarsStyle.DARK -> false
+                SystemBarsStyle.AUTO -> {
+                    val nightMode =
+                        activity.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
+                    nightMode != Configuration.UI_MODE_NIGHT_YES
+                }
+            }
+            controller.isAppearanceLightStatusBars = lightBars
+            controller.isAppearanceLightNavigationBars = lightBars
+        }
+    }
+
+    override fun lockOrientation(orientation: ScreenOrientation) {
+        val activity = activityProvider() ?: return
+        val requested = when (orientation) {
+            ScreenOrientation.AUTO -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            ScreenOrientation.PORTRAIT -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+            ScreenOrientation.LANDSCAPE -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        }
+        activity.runOnUiThread {
+            activity.requestedOrientation = requested
+        }
+    }
+
+    override fun setKeepAwake(enabled: Boolean) {
+        val activity = activityProvider() ?: return
+        activity.runOnUiThread {
+            val window = activity.window ?: return@runOnUiThread
+            if (enabled) {
+                window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            } else {
+                window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            }
+        }
+    }
+
     private fun resolveVibrator(): Vibrator? {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             val manager = context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE)
@@ -235,6 +324,89 @@ class AndroidVmuxDeviceBackend(
                 right = rightPx / scale,
                 bottom = bottomPx / scale,
                 left = leftPx / scale,
+            )
+        }
+
+        fun manifestPermissions(kind: PermissionKind): List<String> =
+            when (kind) {
+                PermissionKind.CAMERA -> listOf(Manifest.permission.CAMERA)
+                PermissionKind.MICROPHONE -> listOf(Manifest.permission.RECORD_AUDIO)
+                PermissionKind.LOCATION -> listOf(
+                    Manifest.permission.ACCESS_FINE_LOCATION,
+                    Manifest.permission.ACCESS_COARSE_LOCATION,
+                )
+                PermissionKind.PHOTOS -> {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        listOf(Manifest.permission.READ_MEDIA_IMAGES)
+                    } else {
+                        listOf(Manifest.permission.READ_EXTERNAL_STORAGE)
+                    }
+                }
+                PermissionKind.NOTIFICATIONS -> {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        listOf(Manifest.permission.POST_NOTIFICATIONS)
+                    } else {
+                        emptyList()
+                    }
+                }
+            }
+
+        fun inspectPermissionStatus(context: Context, kind: PermissionKind): PermissionStatus {
+            if (kind == PermissionKind.NOTIFICATIONS &&
+                Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU
+            ) {
+                return if (NotificationManagerCompat.from(context).areNotificationsEnabled()) {
+                    PermissionStatus.GRANTED
+                } else {
+                    PermissionStatus.DENIED
+                }
+            }
+            val permissions = manifestPermissions(kind)
+            if (permissions.isEmpty()) {
+                return PermissionStatus.UNKNOWN
+            }
+            val granted = permissions.any { permission ->
+                ContextCompat.checkSelfPermission(
+                    context,
+                    permission,
+                ) == PackageManager.PERMISSION_GRANTED
+            }
+            return if (granted) PermissionStatus.GRANTED else PermissionStatus.DENIED
+        }
+
+        @Suppress("MissingPermission")
+        fun inspectNetworkReachability(context: Context): NetworkReachability {
+            val manager = context.getSystemService(Context.CONNECTIVITY_SERVICE)
+                as? ConnectivityManager ?: return NetworkReachability.UNKNOWN
+            val activeNetwork = manager.activeNetwork ?: return NetworkReachability.OFFLINE
+            val capabilities = manager.getNetworkCapabilities(activeNetwork)
+                ?: return NetworkReachability.OFFLINE
+            if (!capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) {
+                return NetworkReachability.OFFLINE
+            }
+            return when {
+                capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ->
+                    NetworkReachability.WIFI
+                capabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) ->
+                    NetworkReachability.CELLULAR
+                capabilities.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) ->
+                    NetworkReachability.ETHERNET
+                else -> NetworkReachability.UNKNOWN
+            }
+        }
+
+        fun softKeyboardMetricsFromInsets(
+            insets: WindowInsetsCompat,
+            density: Float,
+            animationDurationMs: Int = 0,
+        ): SoftKeyboardMetrics {
+            val scale = if (density > 0f) density else 1f
+            val visible = insets.isVisible(WindowInsetsCompat.Type.ime())
+            val heightPx = if (visible) insets.getInsets(WindowInsetsCompat.Type.ime()).bottom else 0
+            return SoftKeyboardMetrics(
+                visible = visible,
+                height = heightPx / scale,
+                animationDurationMs = animationDurationMs.coerceAtLeast(0),
             )
         }
     }

@@ -1,6 +1,12 @@
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::{IntoScheduleConfigs, Resource, SystemSet};
 
+pub use device_sync::{
+    DeviceKeyRotateRequest, DeviceKeyRotated, DeviceListApplied, DeviceListApplyRequest,
+    DeviceSyncPlugin, DeviceSyncRejected, DeviceSyncRejection, DeviceSyncState,
+    SyncedDeviceDescriptor, TrustedDevice,
+};
+pub use link_watcher::{LinkWatcherConfig, LinkWatcherPlugin, LinkWatcherState, RawLinkEvent};
 use model::NextSessionSeq;
 pub use model::{
     ActivePath, AdvanceNetClock, CandidatePath, LocalNode, NearestRelay, NearestRelaySelected,
@@ -13,11 +19,15 @@ pub use model::{
 use reconcile::ReconcilePlugin;
 use relay::RelayPlugin;
 use route::RoutePlugin;
+pub use tunnel_frame::{MAX_TCP443_FRAME_BYTES, Tcp443Frame, Tcp443FrameError};
 
+mod device_sync;
+mod link_watcher;
 mod model;
 mod reconcile;
 mod relay;
 mod route;
+mod tunnel_frame;
 
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum NetSet {

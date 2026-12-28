@@ -1,3 +1,5 @@
+use std::fmt::Write;
+
 use bevy_ecs::prelude::{Component, Message, Resource};
 use serde::{Deserialize, Serialize};
 
@@ -85,6 +87,16 @@ impl From<String> for PeerPublicKey {
 impl From<&str> for PeerPublicKey {
     fn from(value: &str) -> Self {
         Self(value.to_string())
+    }
+}
+
+impl From<[u8; 32]> for PeerPublicKey {
+    fn from(value: [u8; 32]) -> Self {
+        let mut encoded = String::with_capacity(64);
+        for byte in value {
+            let _ = write!(encoded, "{byte:02x}");
+        }
+        Self(encoded)
     }
 }
 

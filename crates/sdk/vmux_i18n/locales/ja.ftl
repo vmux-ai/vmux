@@ -1926,3 +1926,6 @@ command-sessions-category-archived = セッション > アーカイブ済みセ�
 command-sessions-archive-selected = セッション > 選択したセッションをアーカイブ
 command-sessions-clear-selection = セッション > 選択を解除
 command-sessions-filter = セッション > セッションを絞り込み
+ui-error-boundary-title = 問題が発生しました
+ui-error-boundary-description = 予期しないエラーにより、このビューを表示できませんでした。
+ui-error-boundary-retry = 再試行

@@ -3,10 +3,10 @@ use std::path::PathBuf;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
-use vmux_artifact::package_path::PackageName;
-use vmux_artifact::store::{PackageStore, Receipt};
 use vmux_ecs::{OperationBundle, OperationRetained, OperationState, OperationTarget};
 use vmux_job::BlockingTaskFailed;
+use vmux_os::installer::package_path::PackageName;
+use vmux_os::installer::store::{PackageDir, PackageStore, Receipt};
 use vmux_profile::ActiveProfileQuery;
 use vmux_tool::ToolInventoryChanged;
 use vmux_tool::io::{ReadFile, ReadFileOutcome};
@@ -254,25 +254,25 @@ fn queue(
     let Some(source) = context.source() else {
         return;
     };
-    let store = PackageStore::at(source.path.clone());
+    let store = PackageStore::from(source.path.clone());
     for (entity, agent, parent) in &definitions {
         if parent.parent() != source.catalog
             || probes.iter().any(|target| target.entity() == entity)
         {
             continue;
         }
-        let Ok(name) = PackageName::parse(&agent.id) else {
+        let Ok(name) = PackageName::try_from(agent.id.as_str()) else {
             commands.entity(entity).insert(source.clone());
             continue;
         };
-        let mut scopes = vec![store.package_dir(&name)];
+        let mut scopes = vec![PackageDir::from((&store, &name)).0];
         let runtime = match agent.distribution.preferred_runtime() {
             Runtime::None => None,
             Runtime::Node => Some("node"),
             Runtime::Uv => Some("uv"),
         };
         if let Some(runtime) = runtime {
-            let path = store.package_dir(&PackageName::parse(runtime).unwrap());
+            let path = PackageDir::from((&store, &PackageName::try_from(runtime).unwrap())).0;
             if !scopes.contains(&path) {
                 scopes.push(path);
             }
@@ -309,8 +309,8 @@ fn lease(
             continue;
         }
         occupied.extend(probe.scopes.iter().cloned());
-        let store = PackageStore::at(probe_source.path.clone());
-        let Ok(name) = PackageName::parse(&agent.id) else {
+        let store = PackageStore::from(probe_source.path.clone());
+        let Ok(name) = PackageName::try_from(agent.id.as_str()) else {
             commands.entity(entity).insert(Finished);
             continue;
         };
@@ -319,7 +319,9 @@ fn lease(
             OperationState::Running,
             Reading,
             ReadFile {
-                path: store.package_dir(&name).join("vmux-receipt.json"),
+                path: PackageDir::from((&store, &name))
+                    .0
+                    .join("vmux-receipt.json"),
                 limit: 1024 * 1024,
             },
         ));
@@ -363,7 +365,7 @@ fn receipt(
             _ => None,
         };
         match receipt {
-            Some(receipt) if receipt.name.as_str() == agent.id => {
+            Some(receipt) if receipt.name.as_ref() == agent.id => {
                 let mut entity = commands.entity(entity);
                 entity.insert(receipt);
                 match agent.distribution.preferred_runtime() {

@@ -2,11 +2,11 @@ use std::marker::PhantomData;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_artifact::package_path::PackageName;
-use vmux_artifact::store::PackageStore;
 use vmux_ecs::{
     OperationBundle, OperationRetained, OperationState, OperationTarget, ToolOperationSet,
 };
+use vmux_os::installer::package_path::PackageName;
+use vmux_os::installer::store::PackageStore;
 use vmux_tool::state::{
     ToolInstallRequest, ToolOperationKey, ToolOperationKind, ToolUninstallRequest,
     ToolUpdateRequest,
@@ -106,7 +106,7 @@ fn install<R: Clone + Send + Sync + 'static>(
                 package::PendingInstall {
                     agent,
                     version: None,
-                    store: PackageStore::at(agents.clone()),
+                    store: PackageStore::from(agents.clone()),
                 },
             ))
             .id();
@@ -174,7 +174,7 @@ fn uninstall(
             ));
             continue;
         }
-        let name = match PackageName::parse(request.0.id.trim()) {
+        let name = match PackageName::try_from(request.0.id.trim()) {
             Ok(name) => name,
             Err(error) => {
                 commands.entity(entity).insert((
@@ -198,13 +198,13 @@ fn uninstall(
         };
         let native = commands
             .spawn((
-                Name::new(format!("Remove ACP tool {}", name.as_str())),
+                Name::new(format!("Remove ACP tool {name}")),
                 OperationBundle::try_new("acp.tool.remove").unwrap(),
                 OperationRetained,
                 OperationTarget::new(entity),
                 package::ConfigurationPending,
                 package::PendingRemoval {
-                    store: PackageStore::at(agents.clone()),
+                    store: PackageStore::from(agents.clone()),
                     name: name.clone(),
                 },
             ))
@@ -225,8 +225,8 @@ fn uninstall(
                     profile,
                     agents,
                     catalog: None,
-                    id: name.as_str().into(),
-                    message: format!("{} removed", name.as_str()),
+                    id: name.to_string(),
+                    message: format!("{name} removed"),
                     release: !retained,
                 },
             ));

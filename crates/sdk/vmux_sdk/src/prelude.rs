@@ -15,24 +15,9 @@ pub use bevy_app::{
 pub use crate::platform::*;
 #[cfg(any(feature = "web", feature = "ui-bridge"))]
 pub use crate::{WebPlugin, WebRequest, WebResponder};
-#[cfg(feature = "acl")]
-pub use vmux_acl::{
-    AclAuditEvent, AclDecision, AclEvaluated, AclPlugin, AclSet, CapabilityGrant, CapabilityId,
-    CheckFsReadAccess, CheckFsWriteAccess, CheckIpcAccess, CheckNetworkAccess,
-    CheckShellOpenAccess, CheckShellRevealAccess, CheckShellTrashAccess, DenialReason, FsScope,
-    IpcScope, NetworkScope, OriginPattern, RegisterCapabilityRequest, RevokeCapabilityRequest,
-    ShellScope, SubjectContext, WindowPattern,
-};
 #[cfg(feature = "contracts")]
 pub use vmux_api::{
     BinEvent, HostEvent, UiEvent as UiEventContract, UiEventPermissions, UiStateFrame, UiStatePatch,
-};
-#[cfg(feature = "autostart")]
-pub use vmux_autostart::{
-    AutostartBackend, AutostartBackendKind, AutostartChanged, AutostartConfig, AutostartPlugin,
-    AutostartSet, AutostartState, AutostartStatus, CodecError, DesktopEntry, DesktopFileName,
-    DisableAutostartRequest, EnableAutostartRequest, LaunchAgentFileName, LaunchAgentPlist,
-    QueryAutostartRequest, SecondInstanceArgsReceived, WindowsRunEntry,
 };
 #[cfg(feature = "capture-recording")]
 pub use vmux_capture::recording::{
@@ -45,15 +30,6 @@ pub use vmux_capture::screenshots::{
 };
 #[cfg(any(feature = "capture-screenshots", feature = "capture-recording"))]
 pub use vmux_capture::{CaptureSize, CaptureTarget, CropRect};
-#[cfg(feature = "crash")]
-pub use vmux_crash::{
-    BreadcrumbRing, CrashBreadcrumb, CrashConfig, CrashConsent, CrashPlugin, CrashReport,
-    CrashReportFormat, CrashReportPersisted, CrashReportSummary, CrashReportsDiscovered, CrashSet,
-    CrashUploadRequested, DEFAULT_MAX_BREADCRUMBS, DEFAULT_MAX_RETAINED_REPORTS,
-    EncodedCrashReport, HomeScrubInput, PendingCrashReports, PurgeCrashReportsRequest,
-    RecordBreadcrumbRequest, ScanCrashReportsRequest, ScrubbedCrashReport, ScrubbedText,
-    WriteCrashReportRequest,
-};
 #[cfg(feature = "db")]
 pub use vmux_db::{
     DbError, DbExecuteCompleted, DbExecuteRequest, DbFailed, DbFtsHit, DbFtsSearchCompleted,
@@ -164,12 +140,68 @@ pub use vmux_menu::{
     Entry as MenuEntry, MenuActionPlugin, MenuBar, MenuPlugin, MenuSet,
     Selected as MenuActionSelected, Selection as MenuSelection, Submenu,
 };
+#[cfg(any(
+    feature = "os",
+    feature = "acl",
+    feature = "artifact",
+    feature = "autostart",
+    feature = "crash",
+    feature = "notify",
+    feature = "power",
+    feature = "shell",
+    feature = "update"
+))]
+pub use vmux_os::OsPlugin;
+#[cfg(feature = "acl")]
+pub use vmux_os::acl::{
+    AclAuditEvent, AclDecision, AclEvaluated, AclPlugin, AclSet, CapabilityGrant, CapabilityId,
+    CheckFsReadAccess, CheckFsWriteAccess, CheckIpcAccess, CheckNetworkAccess,
+    CheckShellOpenAccess, CheckShellRevealAccess, CheckShellTrashAccess, DenialReason, FsScope,
+    IpcScope, NetworkScope, OriginPattern, RegisterCapabilityRequest, RevokeCapabilityRequest,
+    ShellScope, SubjectContext, WindowPattern,
+};
+#[cfg(feature = "autostart")]
+pub use vmux_os::autostart::{
+    AutostartBackend, AutostartBackendKind, AutostartChanged, AutostartConfig, AutostartPlugin,
+    AutostartSet, AutostartState, AutostartStatus, CodecError, DesktopEntry, DesktopFileName,
+    DisableAutostartRequest, EnableAutostartRequest, LaunchAgentFileName, LaunchAgentPlist,
+    QueryAutostartRequest, SecondInstanceArgsReceived, WindowsRunEntry,
+};
+#[cfg(feature = "crash")]
+pub use vmux_os::crash::{
+    BreadcrumbRing, CrashBreadcrumb, CrashConfig, CrashConsent, CrashPlugin, CrashReport,
+    CrashReportFormat, CrashReportPersisted, CrashReportSummary, CrashReportsDiscovered, CrashSet,
+    CrashUploadRequested, DEFAULT_MAX_BREADCRUMBS, DEFAULT_MAX_RETAINED_REPORTS,
+    EncodedCrashReport, HomeScrubInput, PendingCrashReports, PurgeCrashReportsRequest,
+    RecordBreadcrumbRequest, ScanCrashReportsRequest, ScrubbedCrashReport, ScrubbedText,
+    WriteCrashReportRequest,
+};
 #[cfg(feature = "notify")]
-pub use vmux_notify::{
+pub use vmux_os::notify::{
     ActiveNotification, DismissNotificationRequest, NotificationBackend, NotificationClicked,
     NotificationDelivered, NotificationDismissed, NotificationDryRunLog, NotificationFailed,
     NotificationId, NotificationPermission, NotificationPermissionState, NotificationUrgency,
     NotifyPlugin, NotifySet, ShowNotificationRequest,
+};
+#[cfg(feature = "power")]
+pub use vmux_os::power::{
+    MockPowerBackend, PowerPlugin, PowerSet, PowerSource, PowerState, PowerStateUpdated,
+    RefreshPowerStateRequest, ScreenLocked, ScreenUnlocked, SleepAssertionGuard, SleepBlockKind,
+    SleepBlocker, SystemDidWake, SystemWillSleep,
+};
+#[cfg(feature = "shell")]
+pub use vmux_os::shell::{
+    AllowedUrlSchemes, DeepLinkError, DeepLinkIngress, DeepLinkReceived, DeepLinkRejected,
+    DeepLinkSchemes, OpenExternalUrlRequest, RevealPathRequest, ShellBackend, ShellDryRunEntry,
+    ShellDryRunLog, ShellError, ShellOperationCompleted, ShellOperationId, ShellOperationKind,
+    ShellOutcome, ShellPlugin, ShellSet, TrashPathRequest,
+};
+#[cfg(feature = "update")]
+pub use vmux_os::update::{
+    AvailableUpdate, CheckUpdateRequest, UpdateArtifact, UpdateArtifactVerified, UpdateAvailable,
+    UpdateChannel, UpdateCheckFailed, UpdateConfig, UpdateManifest, UpdateManifestReceived,
+    UpdatePhase, UpdatePlugin, UpdateSet, UpdateState, UpdateTarget, UpdateUpToDate,
+    UpdateVerificationFailed, VerifyStagedArtifactRequest,
 };
 #[cfg(feature = "bridge")]
 pub use vmux_page::bridge::{
@@ -199,12 +231,6 @@ pub use vmux_page::{
 pub use vmux_page::{MobileConfig, MobilePlugin, MobileRuntime};
 #[cfg(feature = "page")]
 pub use vmux_page::{Page, PagePlacement, PagePlugin, PageRegistration};
-#[cfg(feature = "power")]
-pub use vmux_power::{
-    MockPowerBackend, PowerPlugin, PowerSet, PowerSource, PowerState, PowerStateUpdated,
-    RefreshPowerStateRequest, ScreenLocked, ScreenUnlocked, SleepAssertionGuard, SleepBlockKind,
-    SleepBlocker, SystemDidWake, SystemWillSleep,
-};
 #[cfg(feature = "query")]
 pub use vmux_query::{
     FetchNextPage, FetchPreviousPage, InfiniteCancelRequest, InfiniteFetchRequest,
@@ -226,13 +252,6 @@ pub use vmux_secret::{
     OperationKind as SecretOperationKind, Outcome as SecretOutcome,
     OutcomeKind as SecretOutcomeKind, SecretError, SecretPlugin, SecretSet,
     SetRequest as SetSecretRequest, Stored as SecretStored, Value as SecretValue,
-};
-#[cfg(feature = "shell")]
-pub use vmux_shell::{
-    AllowedUrlSchemes, DeepLinkError, DeepLinkIngress, DeepLinkReceived, DeepLinkRejected,
-    DeepLinkSchemes, OpenExternalUrlRequest, RevealPathRequest, ShellBackend, ShellDryRunEntry,
-    ShellDryRunLog, ShellError, ShellOperationCompleted, ShellOperationId, ShellOperationKind,
-    ShellOutcome, ShellPlugin, ShellSet, TrashPathRequest,
 };
 #[cfg(feature = "store")]
 pub use vmux_store::{
@@ -261,13 +280,6 @@ pub use vmux_ui::nav::{
     DeclareTab, DismissModal, GoBack, NavDepth, NavTab, NavigationPlugin, NavigationSet,
     NavigationSnapshot, PopToRoot, PresentRoute, Presentation, PresentedModal, PushRoute,
     SelectTab, Shows,
-};
-#[cfg(feature = "update")]
-pub use vmux_update::{
-    AvailableUpdate, CheckUpdateRequest, UpdateArtifact, UpdateArtifactVerified, UpdateAvailable,
-    UpdateChannel, UpdateCheckFailed, UpdateConfig, UpdateManifest, UpdateManifestReceived,
-    UpdatePhase, UpdatePlugin, UpdateSet, UpdateState, UpdateTarget, UpdateUpToDate,
-    UpdateVerificationFailed, VerifyStagedArtifactRequest,
 };
 #[cfg(all(feature = "window-native", not(target_os = "ios")))]
 pub use vmux_window::ReactiveWakePlugin;

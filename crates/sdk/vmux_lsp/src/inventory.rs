@@ -168,7 +168,7 @@ fn directories(
             let Some(name) = entry.name.to_str() else {
                 continue;
             };
-            let Ok(name) = PackageName::parse(name) else {
+            let Ok(name) = PackageName::try_from(name) else {
                 continue;
             };
             commands.spawn((
@@ -252,7 +252,7 @@ fn candidates(
             }
             let candidate = commands
                 .spawn((
-                    Name::new(package.name.as_str().to_string()),
+                    Name::new(package.name.to_string()),
                     Candidate,
                     ChildOf(entity),
                     EntityTarget::<Package>::new(package_entity),
@@ -267,8 +267,8 @@ fn candidates(
                     OperationRetained,
                     OperationBundle::named("lsp.executable").running(),
                     FindExecutable {
-                        command: command.as_str().to_string(),
-                        explicit: Some(paths.0.join("bin").join(command.as_str())),
+                        command: command.to_string(),
+                        explicit: Some(paths.0.join("bin").join(command.as_ref())),
                     },
                 ));
             }
@@ -370,8 +370,8 @@ fn publish_receipts(
             commands.spawn((
                 ObservedPackage::new(
                     ObservedTool::new(
-                        receipt.name.as_str().to_string(),
-                        receipt.name.as_str().to_string(),
+                        receipt.name.to_string(),
+                        receipt.name.to_string(),
                         receipt.version.clone(),
                         None,
                         detail,
@@ -452,8 +452,8 @@ fn publish(
             commands.spawn((
                 ObservedPackage::new(
                     ObservedTool::new(
-                        package.name.as_str().to_string(),
-                        package.name.as_str().to_string(),
+                        package.name.to_string(),
+                        package.name.to_string(),
                         source.and_then(|source| source.version),
                         None,
                         detail,
@@ -763,7 +763,7 @@ mod tests {
                 .query::<&Package>()
                 .iter(fixture.app.world())
                 .any(|package| {
-                    package.name.as_str() == "installed-tool" && package.source_id.ends_with("@1")
+                    package.name.as_ref() == "installed-tool" && package.source_id.ends_with("@1")
                 })
             {
                 break;

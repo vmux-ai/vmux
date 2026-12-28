@@ -11,7 +11,7 @@ use vmux_tool::{ToolProviderId, ToolStore};
 use super::catalog::Package;
 use super::catalog_runtime::{Catalog, Source as CatalogSource};
 use super::removal;
-use super::store::PackageStore;
+use super::store::{PackageLayout, PackageStore};
 
 mod lifecycle;
 mod routing;
@@ -79,7 +79,7 @@ impl Context<'_, '_> {
         if !catalog.ready
             || catalog.loading
             || source.profile != Some(profile)
-            || source.cache != PackageStore::at(&packages).catalog_path()
+            || source.cache != PackageLayout::from(&PackageStore::from(&packages)).catalog_path
         {
             return None;
         }
@@ -117,7 +117,8 @@ impl Context<'_, '_> {
                 || catalog.revision != revision
                 || !catalog.ready
                 || source.profile != Some(selection.profile)
-                || source.cache != PackageStore::at(&selection.packages).catalog_path()
+                || source.cache
+                    != PackageLayout::from(&PackageStore::from(&selection.packages)).catalog_path
             {
                 return false;
             }

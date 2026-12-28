@@ -1,11 +1,11 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_artifact::store::Receipt;
 use vmux_contract::session::provider::Read as CatalogRead;
 use vmux_ecs::{Operation, OperationState, OperationTarget};
 use vmux_job::{
     BlockingSubmit, BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskRunning, JobSet, Lane,
 };
+use vmux_os::installer::store::Receipt;
 use vmux_tool::io::{WriteFile, WriteFileOutcome};
 
 use super::AcpLaunch;
@@ -147,7 +147,7 @@ fn start(
         let Ok((launch, receipt)) = sources.get(request.agent) else {
             continue;
         };
-        let mut scopes = vec![source.path.join("packages").join(receipt.name.as_str())];
+        let mut scopes = vec![source.path.join("packages").join(receipt.name.as_ref())];
         let runtime = if launch.npmrc.is_some() {
             Some("node")
         } else if launch.agent.path_prepend.is_some() {

@@ -2,17 +2,17 @@ use std::path::PathBuf;
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
-pub(crate) use vmux_artifact::install_io::{
+use vmux_ecs::{Operation, OperationState};
+use vmux_job::{BlockingSubmit, BlockingTaskPlugin, BlockingTaskRunning, JobSet, Lane};
+pub(crate) use vmux_os::installer::install_io::{
     Download, DownloadOutcome, Extract, ExtractOutcome, MakeExecutable, MakeExecutableOutcome,
     Remove, RemoveOutcome, Transferred, Unlink, UnlinkOutcome, WriteReceipt, WriteReceiptOutcome,
 };
-pub(crate) use vmux_artifact::temporary::{
+pub(crate) use vmux_os::installer::temporary::{
     CloseTemporary as CloseStaging, CloseTemporaryOutcome as CloseStagingOutcome,
     CreateTemporary as CreateStaging, CreateTemporaryOutcome as CreateStagingOutcome,
     TemporaryDirectory as Staging, TemporaryTransfer as StagingTransfer,
 };
-use vmux_ecs::{Operation, OperationState};
-use vmux_job::{BlockingSubmit, BlockingTaskPlugin, BlockingTaskRunning, JobSet, Lane};
 
 use crate::storage::LocalFs;
 

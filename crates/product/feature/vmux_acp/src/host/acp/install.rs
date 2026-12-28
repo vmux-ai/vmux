@@ -105,7 +105,9 @@ fn prepare(
                     package::PendingInstall {
                         agent: agent.clone(),
                         version: key.version.clone(),
-                        store: vmux_artifact::store::PackageStore::at(request.agents.clone()),
+                        store: vmux_os::installer::store::PackageStore::from(
+                            request.agents.clone(),
+                        ),
                     },
                 ))
                 .id();

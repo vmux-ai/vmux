@@ -6,6 +6,19 @@ use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::Selected;
 
+#[cfg(feature = "dioxus")]
+pub use components::{NavLink, Outlet};
+pub use pattern::{RouteMatch, RouteMatchError, RouteMatchInput, RoutePattern, RouteSegment};
+pub use router::{
+    NavRouteState, NavigateBackRequest, NavigateForwardRequest, NavigateRequest, RouteChanged,
+    RouteOutletStatus, RoutePreloadRequest, RoutePreloaded, RouterPlugin, RouterSet,
+};
+
+#[cfg(feature = "dioxus")]
+pub mod components;
+pub mod pattern;
+pub mod router;
+
 #[vmux_ecs::phantom_default]
 pub struct NavigationPlugin<R>(PhantomData<fn() -> R>);
 

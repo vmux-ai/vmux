@@ -1,10 +1,11 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_artifact::activation::Activation;
 use vmux_ecs::{OperationBundle, OperationRetained, OperationState, OperationTarget};
 use vmux_job::BlockingTaskFailed;
+use vmux_os::installer::activation::Activation;
+use vmux_os::installer::download::RemoteArtifact;
 
 use super::jobs::{
     CreateStagingOutcome, Download, DownloadOutcome, Extract, ExtractOutcome, MakeExecutable,
@@ -106,10 +107,10 @@ fn staging(
             Transfer(receiver),
             Downloading,
             Download {
-                artifact: vmux_artifact::download::RemoteArtifact::new(
-                    plan.url.clone(),
-                    digest.clone(),
-                ),
+                artifact: RemoteArtifact {
+                    url: plan.url.clone(),
+                    sha256: digest.clone(),
+                },
                 staging: staging.clone(),
                 relative: PathBuf::from(&plan.filename),
                 progress: sender,
@@ -233,7 +234,7 @@ fn extracted(
                     .running(),
                 MakeExecutable {
                     staging: staging.clone(),
-                    relative: expected.as_path().to_path_buf(),
+                    relative: AsRef::<Path>::as_ref(expected).to_path_buf(),
                 },
             ));
         }

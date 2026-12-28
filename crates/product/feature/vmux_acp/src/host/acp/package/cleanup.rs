@@ -3,6 +3,8 @@ use bevy_ecs::prelude::*;
 use vmux_ecs::{OperationBundle, OperationRetained, OperationState, OperationTarget};
 use vmux_job::BlockingTaskFailed;
 
+use vmux_os::installer::temporary::TemporaryExclusive;
+
 use super::jobs::{CloseStaging, CloseStagingOutcome, CreateStaging, Staging, StagingTransfer};
 use super::{
     CleanupFailure, ClosingStaging, ConfigurationPending, InspectRequest, Lease, OwnerRetired,
@@ -30,7 +32,7 @@ fn adopt(
     mut commands: Commands,
 ) {
     for (entity, transfer, pending) in &transfers {
-        if let Some(staging) = transfer.0.lock().unwrap().take() {
+        if let Ok(staging) = transfer.receiver.try_recv() {
             commands.spawn((
                 Name::new("ACP staging custody"),
                 OperationBundle::try_new("acp.package.staging")
@@ -87,7 +89,7 @@ fn close_staging(
     mut commands: Commands,
 ) {
     for (entity, staging) in &staging {
-        if vmux_artifact::temporary::TemporaryDirectoryHandle(staging).exclusive() {
+        if TemporaryExclusive::from(staging).0 {
             commands.entity(entity).insert((
                 ClosingStaging,
                 CloseStaging {
@@ -198,6 +200,7 @@ fn release(
             Has<OwnerRetired>,
             Has<PendingRemoval>,
             Has<ConfigurationPending>,
+            Has<CreateStaging>,
             Has<StagingTransfer>,
         ),
         (
@@ -216,8 +219,10 @@ fn release(
     wake: Option<Res<vmux_ecs::JobWake>>,
     mut commands: Commands,
 ) {
-    for (entity, state, children, retired, removal, configuration, transferring) in &requests {
-        if transferring || staging.iter().any(|owner| owner.0 == entity) {
+    for (entity, state, children, retired, removal, configuration, pending_create, has_transfer) in
+        &requests
+    {
+        if pending_create || has_transfer || staging.iter().any(|owner| owner.0 == entity) {
             continue;
         }
         if !matches!(
@@ -231,13 +236,8 @@ fn release(
         }
         if let Ok((request, remove, scopes)) = inputs.get(entity) {
             let input = match (request, remove) {
-                (Some(request), _) => {
-                    Some((request.store.path().to_path_buf(), request.agent.id.clone()))
-                }
-                (_, Some(remove)) => Some((
-                    remove.store.path().to_path_buf(),
-                    remove.name.as_str().to_string(),
-                )),
+                (Some(request), _) => Some((request.store.root.clone(), request.agent.id.clone())),
+                (_, Some(remove)) => Some((remove.store.root.clone(), remove.name.to_string())),
                 _ => None,
             };
             if let Some((agents, id)) = input {

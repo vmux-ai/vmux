@@ -1,8 +1,8 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use sha2::{Digest, Sha256};
-use vmux_artifact::store::{PackageStore, Receipt};
 use vmux_ecs::{OperationBundle, OperationRetained, OperationState};
+use vmux_os::installer::store::{PackageDir, PackageStore, Receipt};
 
 use super::{
     Binary, Checked, File, Finished, InstalledLaunch, InstalledPhase, Node, Probe, Selected, Uv,
@@ -44,7 +44,7 @@ fn binary(
             continue;
         };
         let mut identity = Sha256::new();
-        for value in [agent.id.as_str(), target.archive.as_str(), digest.as_str()] {
+        for value in [agent.id.as_str(), target.archive.as_str(), digest.as_ref()] {
             identity.update((value.len() as u64).to_le_bytes());
             identity.update(value.as_bytes());
         }
@@ -53,10 +53,11 @@ fn binary(
             commands.entity(entity).insert(Finished);
             continue;
         }
-        let store = PackageStore::at(probe_source.path.clone());
-        let path = match target
-            .command_path(&store.package_dir(&receipt.name), target.archive_filename())
-        {
+        let store = PackageStore::from(probe_source.path.clone());
+        let path = match target.command_path(
+            &PackageDir::from((&store, &receipt.name)).0,
+            target.archive_filename(),
+        ) {
             Ok(path) => path,
             Err(_) => {
                 commands.entity(entity).insert(Finished);

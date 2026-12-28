@@ -17,6 +17,10 @@ use crate::package::updates::{
 };
 use crate::temporary::Temporary;
 
+use super::minisign::{
+    MinisignPublicKey, MinisignSignature, MinisignVerification, VerifiedMinisign,
+};
+
 const PREFERENCES_FILE: &str = "update.json";
 
 pub(crate) struct InspectedInstall(pub(crate) Option<(Preferences, Arc<Guard>)>);
@@ -240,12 +244,17 @@ impl TryFrom<(Installation, String, Download)> for DownloadedRelease {
         if bytes.len() > 64 * 1024 * 1024 {
             return Err("CLI release archive exceeds 64 MiB".into());
         }
-        let signature = String::from_utf8(STANDARD.decode(download.signature.trim())?)?;
-        let signature = minisign_verify::Signature::decode(&signature)?;
+        let signature_text = String::from_utf8(STANDARD.decode(download.signature.trim())?)?;
+        let signature = MinisignSignature::try_from(signature_text.as_str())?;
         let key_bytes = STANDARD.decode(installation.key.trim())?;
         let key_text = String::from_utf8(key_bytes)?;
-        let key = minisign_verify::PublicKey::decode(&key_text)?;
-        key.verify(&bytes, &signature, false)?;
+        let key = MinisignPublicKey::try_from(key_text.as_str())?;
+        VerifiedMinisign::try_from(MinisignVerification {
+            public_key: &key,
+            signature: &signature,
+            payload: &bytes,
+            allow_legacy: false,
+        })?;
         let path = temporary.path().join("vmux");
         ExtractedArchive::try_from((bytes, path.clone()))?;
         crate::platform::PermissionsModeSet::try_from((path.as_ref(), 0o755))
