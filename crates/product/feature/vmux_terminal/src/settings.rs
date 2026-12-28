@@ -2,8 +2,11 @@ use std::str::FromStr;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use serde::{Deserialize, Serialize};
+use ron::ser;
+use serde::{Deserialize, Serialize, de};
+use vmux_api::terminal::CursorStyle;
 use vmux_contract::LayoutStartupSet;
+use vmux_contract::layout::CloseRequiresConfirmation;
 use vmux_feature::manifest::FeatureManifest;
 use vmux_feature::settings::{
     DefaultShell, MonospaceFont, RawRonFields, SettingsError, SettingsSection,
@@ -117,16 +120,10 @@ fn sync_close_confirmation(
         (
             With<crate::Terminal>,
             Without<crate::ProcessExited>,
-            Without<vmux_contract::layout::CloseRequiresConfirmation>,
+            Without<CloseRequiresConfirmation>,
         ),
     >,
-    confirmed: Query<
-        Entity,
-        (
-            With<crate::Terminal>,
-            With<vmux_contract::layout::CloseRequiresConfirmation>,
-        ),
-    >,
+    confirmed: Query<Entity, (With<crate::Terminal>, With<CloseRequiresConfirmation>)>,
     mut commands: Commands,
 ) {
     let Some(settings) = settings.iter().next() else {
@@ -138,15 +135,13 @@ fn sync_close_confirmation(
     }
     if settings.confirm_close {
         for entity in &unconfirmed {
-            commands
-                .entity(entity)
-                .insert(vmux_contract::layout::CloseRequiresConfirmation);
+            commands.entity(entity).insert(CloseRequiresConfirmation);
         }
     } else {
         for entity in &confirmed {
             commands
                 .entity(entity)
-                .remove::<vmux_contract::layout::CloseRequiresConfirmation>();
+                .remove::<CloseRequiresConfirmation>();
         }
     }
 }
@@ -166,7 +161,7 @@ pub struct TerminalSettings {
         deserialize_with = "TerminalTheme::deserialize_cursor_style",
         serialize_with = "TerminalTheme::serialize_cursor_style"
     )]
-    pub cursor_style: vmux_api::terminal::CursorStyle,
+    pub cursor_style: CursorStyle,
     pub cursor_blink: bool,
     pub default_theme: String,
     pub themes: Vec<TerminalTheme>,
@@ -237,33 +232,24 @@ impl SettingsSection for TerminalSettings {
         }
         let mut fields = Vec::new();
         let pairs: [(&str, Result<String, ron::Error>); 16] = [
-            ("shell", ron::ser::to_string(&self.shell)),
-            ("font_family", ron::ser::to_string(&self.font_family)),
-            ("font_size", ron::ser::to_string(&self.font_size)),
-            ("line_height", ron::ser::to_string(&self.line_height)),
-            ("padding", ron::ser::to_string(&self.padding)),
-            (
-                "cursor_style",
-                ron::ser::to_string(&self.cursor_style.as_str()),
-            ),
-            ("cursor_blink", ron::ser::to_string(&self.cursor_blink)),
-            ("default_theme", ron::ser::to_string(&self.default_theme)),
-            ("custom_themes", ron::ser::to_string(&self.custom_themes)),
-            ("confirm_close", ron::ser::to_string(&self.confirm_close)),
-            ("remain_on_exit", ron::ser::to_string(&self.remain_on_exit)),
-            ("startup_dir", ron::ser::to_string(&self.startup_dir)),
-            ("history_limit", ron::ser::to_string(&self.history_limit)),
-            (
-                "osc52_clipboard",
-                ron::ser::to_string(&self.osc52_clipboard),
-            ),
-            (
-                "monitor_activity",
-                ron::ser::to_string(&self.monitor_activity),
-            ),
+            ("shell", ser::to_string(&self.shell)),
+            ("font_family", ser::to_string(&self.font_family)),
+            ("font_size", ser::to_string(&self.font_size)),
+            ("line_height", ser::to_string(&self.line_height)),
+            ("padding", ser::to_string(&self.padding)),
+            ("cursor_style", ser::to_string(&self.cursor_style.as_str())),
+            ("cursor_blink", ser::to_string(&self.cursor_blink)),
+            ("default_theme", ser::to_string(&self.default_theme)),
+            ("custom_themes", ser::to_string(&self.custom_themes)),
+            ("confirm_close", ser::to_string(&self.confirm_close)),
+            ("remain_on_exit", ser::to_string(&self.remain_on_exit)),
+            ("startup_dir", ser::to_string(&self.startup_dir)),
+            ("history_limit", ser::to_string(&self.history_limit)),
+            ("osc52_clipboard", ser::to_string(&self.osc52_clipboard)),
+            ("monitor_activity", ser::to_string(&self.monitor_activity)),
             (
                 "monitor_silence_secs",
-                ron::ser::to_string(&self.monitor_silence_secs),
+                ser::to_string(&self.monitor_silence_secs),
             ),
         ];
         for (key, encoded) in pairs {
@@ -283,11 +269,11 @@ impl SettingsSection for TerminalSettings {
                     .unwrap_or_default();
                 let mut tf = vec![format!(
                     "name: {}",
-                    ron::ser::to_string(&theme.name).map_err(ron_err)?
+                    ser::to_string(&theme.name).map_err(ron_err)?
                 )];
                 let t_cur = serde_json::to_value(theme).map_err(json_err)?;
                 let t_def = serde_json::to_value(&base).map_err(json_err)?;
-                let full = ron::ser::to_string(theme).map_err(ron_err)?;
+                let full = ser::to_string(theme).map_err(ron_err)?;
                 let raw = RawRonFields::try_from(full.as_str()).map_err(|detail| {
                     SettingsError::InvalidRon {
                         section: "section 'terminal'".to_string(),
@@ -344,7 +330,7 @@ pub struct TerminalTheme {
         deserialize_with = "TerminalTheme::deserialize_cursor_style",
         serialize_with = "TerminalTheme::serialize_cursor_style"
     )]
-    pub cursor_style: vmux_api::terminal::CursorStyle,
+    pub cursor_style: CursorStyle,
     pub cursor_blink: bool,
     pub shell: String,
 }
@@ -382,8 +368,8 @@ impl TerminalTheme {
         4.0
     }
 
-    pub fn default_cursor_style() -> vmux_api::terminal::CursorStyle {
-        vmux_api::terminal::CursorStyle::Block
+    pub fn default_cursor_style() -> CursorStyle {
+        CursorStyle::Block
     }
 
     pub fn default_cursor_blink() -> bool {
@@ -394,20 +380,15 @@ impl TerminalTheme {
         String::new()
     }
 
-    fn deserialize_cursor_style<'de, D>(
-        deserializer: D,
-    ) -> Result<vmux_api::terminal::CursorStyle, D::Error>
+    fn deserialize_cursor_style<'de, D>(deserializer: D) -> Result<CursorStyle, D::Error>
     where
         D: serde::Deserializer<'de>,
     {
         let value = String::deserialize(deserializer)?;
-        vmux_api::terminal::CursorStyle::from_str(&value).map_err(serde::de::Error::custom)
+        CursorStyle::from_str(&value).map_err(de::Error::custom)
     }
 
-    fn serialize_cursor_style<S>(
-        style: &vmux_api::terminal::CursorStyle,
-        serializer: S,
-    ) -> Result<S::Ok, S::Error>
+    fn serialize_cursor_style<S>(style: &CursorStyle, serializer: S) -> Result<S::Ok, S::Error>
     where
         S: serde::Serializer,
     {

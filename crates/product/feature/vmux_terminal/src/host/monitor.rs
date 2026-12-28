@@ -13,23 +13,36 @@ use super::input_queue::TerminalProcessIndex;
 use super::service::TerminalViewportUpdate;
 use crate::LiveTerminal;
 
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum MonitorPhase {
+    Activity,
+    Bell,
+    Silence,
+    ClearAlerts,
+}
+
 pub(crate) struct TerminalMonitorPlugin;
 
 impl Plugin for TerminalMonitorPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
+        app.configure_sets(
             Update,
             (
-                track_activity,
-                ApplyDeferred,
-                track_bell,
-                ApplyDeferred,
-                check_silence,
-                clear_alerts_on_focus,
+                MonitorPhase::Activity,
+                MonitorPhase::Bell,
+                MonitorPhase::Silence,
+                MonitorPhase::ClearAlerts,
             )
                 .chain()
                 .after(ServiceMessageSet)
                 .after(ComputeFocusSet),
+        )
+        .add_systems(Update, track_activity.in_set(MonitorPhase::Activity))
+        .add_systems(Update, track_bell.in_set(MonitorPhase::Bell))
+        .add_systems(Update, check_silence.in_set(MonitorPhase::Silence))
+        .add_systems(
+            Update,
+            clear_alerts_on_focus.in_set(MonitorPhase::ClearAlerts),
         );
     }
 }
@@ -217,7 +230,7 @@ mod tests {
     use crate::Terminal;
 
     use vmux_api::protocol::ProcessId;
-    use vmux_api::terminal::{TermLine, TermSpan};
+    use vmux_api::terminal::{TermCursor, TermLine, TermSpan};
     use vmux_contract::event::TermViewportPatch;
     use vmux_contract::layout::pane::Pane;
     use vmux_contract::layout::stack::Stack;
@@ -278,7 +291,7 @@ mod tests {
                         links: Vec::new(),
                     },
                 )],
-                cursor: vmux_api::terminal::TermCursor::default(),
+                cursor: TermCursor::default(),
                 cols: 80,
                 rows: 24,
                 selection: None,

@@ -1,4 +1,4 @@
-use bevy_input::keyboard::Key;
+use bevy_input::keyboard::{Key, NativeKeyCode};
 use bevy_input::prelude::KeyCode;
 use vmux_api::input::KeyStroke;
 use vmux_ecs::clipboard::Clipboard;
@@ -74,10 +74,7 @@ impl KeyStrokeCodec<'_> {
             return None;
         }
         let key = KeyCodeParser(&self.0.code).parse();
-        if matches!(
-            key,
-            KeyCode::Unidentified(bevy_input::keyboard::NativeKeyCode::Unidentified)
-        ) {
+        if matches!(key, KeyCode::Unidentified(NativeKeyCode::Unidentified)) {
             return None;
         }
         Some(KeyCombo {
@@ -255,7 +252,7 @@ impl KeyCodeParser<'_> {
             "F10" => KeyCode::F10,
             "F11" => KeyCode::F11,
             "F12" => KeyCode::F12,
-            _ => KeyCode::Unidentified(bevy_input::keyboard::NativeKeyCode::Unidentified),
+            _ => KeyCode::Unidentified(NativeKeyCode::Unidentified),
         }
     }
 }

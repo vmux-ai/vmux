@@ -3,12 +3,14 @@ use std::path::PathBuf;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_log::prelude::*;
+use vmux_api::command_bar::CommandBarResultItem;
 use vmux_contract::layout::stack::FocusedStack;
+use vmux_contract::team::User;
 use vmux_contract::terminal::{TerminalSpawnRequest, TerminalSpawnTarget};
 use vmux_contract::{CommandBarContribution, CommandBarQueryChanged, ContributionActivated};
 use vmux_ecs::PageMetadata;
 use vmux_feature::command::{CommandBarDismiss, CommandInvocation, ResolvedLocale};
-use vmux_ui::i18n::Locale;
+use vmux_ui::i18n::{Locale, translate};
 
 use super::TerminalPlugin;
 use crate::pid::{self, Pid};
@@ -52,10 +54,10 @@ fn contribute(
     commands.spawn((
         Name::new("Terminal command-bar row"),
         CommandBarContribution {
-            row: vmux_api::command_bar::CommandBarResultItem {
+            row: CommandBarResultItem {
                 key: "terminal".to_string(),
                 leading: ">_".to_string(),
-                title: vmux_ui::i18n::translate("command-open-terminal"),
+                title: translate("command-open-terminal"),
                 subtitle: path.clone(),
                 file_path: path.clone(),
                 ..Default::default()
@@ -88,7 +90,7 @@ fn open(
     focus: FocusedStack,
     pid_indexes: Query<&pid::PidToEntity>,
     locales: Query<&ResolvedLocale>,
-    users: Query<Entity, With<vmux_contract::team::User>>,
+    users: Query<Entity, With<User>>,
     mut spawn: MessageWriter<TerminalSpawnRequest>,
     mut invocations: MessageWriter<CommandInvocation>,
     mut commands: Commands,

@@ -2,6 +2,7 @@ use std::fmt::Write;
 use std::time::Duration;
 
 use serde_json::{Value, json};
+use tokio::time::{Instant as TokioInstant, sleep};
 use vmux_api::protocol::{
     AgentCommandResult, AgentPayload, AgentProcessRunCompletion, AgentReadProcessTranscript,
     AgentRequest, AgentRequestId, AgentRunCompletion, ClientMessage, ProcessId, ServiceMessage,
@@ -122,7 +123,7 @@ impl BlockingRunSession {
     const POLL_INTERVAL: Duration = Duration::from_millis(200);
 
     async fn wait(&self) -> Result<(Option<i32>, bool, String), String> {
-        let start = tokio::time::Instant::now();
+        let start = TokioInstant::now();
         let baseline_text = self.read_full_text().await;
         let deadline = start.checked_add(self.run_block_timeout);
         let materialize_deadline = start + Self::PROCESS_MATERIALIZE_TIMEOUT;
@@ -130,8 +131,7 @@ impl BlockingRunSession {
         loop {
             let result = self.completion().await?;
             let materialized_now = result.is_ok();
-            let allow_missing =
-                !process_materialized && tokio::time::Instant::now() < materialize_deadline;
+            let allow_missing = !process_materialized && TokioInstant::now() < materialize_deadline;
             let exit = match result {
                 Ok(AgentRunCompletion {
                     token: Some(done_token),
@@ -147,9 +147,7 @@ impl BlockingRunSession {
                 Err(message) => return Err(message),
             };
             process_materialized |= materialized_now;
-            if exit.is_some()
-                || deadline.is_some_and(|deadline| tokio::time::Instant::now() >= deadline)
-            {
+            if exit.is_some() || deadline.is_some_and(|deadline| TokioInstant::now() >= deadline) {
                 let final_text = self.read_full_text().await;
                 let output = final_text
                     .strip_prefix(&baseline_text)
@@ -159,7 +157,7 @@ impl BlockingRunSession {
                     .to_string();
                 return Ok((exit, exit.is_none(), output));
             }
-            tokio::time::sleep(Self::POLL_INTERVAL).await;
+            sleep(Self::POLL_INTERVAL).await;
         }
     }
 

@@ -1,3 +1,5 @@
+use std::path::Path;
+
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_log::prelude::*;
@@ -6,6 +8,7 @@ use vmux_api::address::{
     PageAddressUiStatePatch,
 };
 use vmux_api::protocol::{ClientMessage, ProcessId};
+use vmux_contract::address::AddressProjectionSet;
 use vmux_contract::page::{AddressContribution, AddressIntentRequest};
 use vmux_ecs::{Cwd, PageMetadata, UiStateWrite};
 use vmux_transport::{ServiceConnected, ServiceMessagePlugin, ServiceMessageSet, ServiceRequest};
@@ -25,10 +28,7 @@ impl bevy_app::Plugin for DirectoryPlugin {
         .add_message::<ServiceRequest>()
         .add_observer(request)
         .add_systems(Update, (seed, receive).chain().after(ServiceMessageSet))
-        .add_systems(
-            PostUpdate,
-            publish.in_set(vmux_contract::address::AddressProjectionSet),
-        );
+        .add_systems(PostUpdate, publish.in_set(AddressProjectionSet));
     }
 }
 
@@ -93,11 +93,11 @@ fn receive(
         let Some(entity) = index.by_process.get(&event.process_id).copied() else {
             continue;
         };
-        if !std::path::Path::new(&event.cwd).is_absolute() {
+        if !Path::new(&event.cwd).is_absolute() {
             continue;
         }
         if let Ok((cwd, mut listing)) = terminals.get_mut(entity) {
-            if cwd.0.as_path() != std::path::Path::new(&event.cwd) {
+            if cwd.0.as_path() != Path::new(&event.cwd) {
                 *listing = Listing {
                     ready: event.ready,
                     ..Default::default()
@@ -125,7 +125,7 @@ fn receive(
         let Ok((cwd, mut listing)) = terminals.get_mut(entity) else {
             continue;
         };
-        if cwd.0.as_path() != std::path::Path::new(&event.cwd) || listing.path != event.path {
+        if cwd.0.as_path() != Path::new(&event.cwd) || listing.path != event.path {
             continue;
         }
         listing.pending = false;
@@ -196,15 +196,15 @@ fn publish(
             let label = if cwd
                 .0
                 .parent()
-                .is_some_and(|parent| parent == std::path::Path::new(directory))
+                .is_some_and(|parent| parent == Path::new(directory))
             {
-                let name = std::path::Path::new(directory)
+                let name = Path::new(directory)
                     .file_name()
                     .map(|name| name.to_string_lossy().into_owned())
                     .unwrap_or_else(|| "/".to_string());
                 format!("↑ {name}")
             } else {
-                std::path::Path::new(directory)
+                Path::new(directory)
                     .file_name()
                     .unwrap_or_default()
                     .to_string_lossy()

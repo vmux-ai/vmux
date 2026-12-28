@@ -1,12 +1,13 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::relationship::Relationship;
+use vmux_api::command_bar::CommandBarResultItem;
 use vmux_api::protocol::{ClientMessage, ProcessId};
 use vmux_contract::layout::stack::FocusedStack;
 use vmux_contract::{CommandBarContribution, CommandBarQueryChanged, ContributionActivated};
 use vmux_ecs::clipboard::Clipboard;
 use vmux_ecs::{CreatedAt, DomainSet, KeyboardOwner, Order};
-use vmux_feature::command::CommandBarOpenRequest;
+use vmux_feature::command::{CommandBarOpenRequest, CommandMessagePlugin};
 use vmux_transport::{ServiceMessageSet, ServiceRequest};
 
 use super::input_queue::TerminalProcessIndex;
@@ -17,11 +18,19 @@ use crate::settings::TerminalSettings;
 
 pub const MAX_PASTE_BUFFERS: usize = 50;
 
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum PasteBufferPhase {
+    Push,
+    Apply,
+    Remove,
+    Picker,
+}
+
 pub(crate) struct PasteBufferPlugin;
 
 impl Plugin for PasteBufferPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(vmux_feature::command::CommandMessagePlugin {
+        app.add_plugins(CommandMessagePlugin {
             registrations: &[
                 PasteBufferRequest::COMMAND_MESSAGE,
                 ChooseBufferRequest::COMMAND_MESSAGE,
@@ -40,12 +49,24 @@ impl Plugin for PasteBufferPlugin {
         .add_message::<BufferPickerOpenRequested>()
         .add_message::<TerminalClipboardWrite>()
         .add_systems(Startup, spawn_stack_root)
+        .configure_sets(
+            Update,
+            (
+                PasteBufferPhase::Push,
+                PasteBufferPhase::Apply,
+                PasteBufferPhase::Remove,
+                PasteBufferPhase::Picker,
+            )
+                .chain()
+                .in_set(DomainSet::Domain),
+        )
         .add_systems(
             Update,
             (
-                (push, ApplyDeferred, apply_selected, remove, open_picker)
-                    .chain()
-                    .in_set(DomainSet::Domain),
+                push.in_set(PasteBufferPhase::Push),
+                apply_selected.in_set(PasteBufferPhase::Apply),
+                remove.in_set(PasteBufferPhase::Remove),
+                open_picker.in_set(PasteBufferPhase::Picker),
                 apply_osc52_clipboard.after(ServiceMessageSet),
             ),
         )
@@ -279,7 +300,7 @@ fn contribute(
         commands.spawn((
             Name::new(format!("Paste buffer row {}", name.as_str())),
             CommandBarContribution {
-                row: vmux_api::command_bar::CommandBarResultItem {
+                row: CommandBarResultItem {
                     key: format!("paste_buffer:{}", name.as_str()),
                     leading: "[]".to_string(),
                     title: format!("Paste {}", name.as_str()),

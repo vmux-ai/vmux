@@ -2,6 +2,7 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_api::protocol::{ClientMessage, ProcessId};
 use vmux_cef::prelude::{Browsers, WebviewSize};
+use vmux_ecs::ui::UiIpcReady;
 use vmux_ecs::{UiEvent, UiIpcEventPlugin, UiPageReady};
 use vmux_transport::{ServiceConnected, ServiceMessageSet, ServiceRequest};
 
@@ -58,7 +59,7 @@ fn term_ready(
 
 fn request_snapshot(
     pending: Query<
-        (Entity, &ProcessId, Has<vmux_ecs::ui::UiIpcReady>),
+        (Entity, &ProcessId, Has<UiIpcReady>),
         (With<Terminal>, With<PendingTerminalSnapshot>),
     >,
     browsers: Option<NonSend<Browsers>>,

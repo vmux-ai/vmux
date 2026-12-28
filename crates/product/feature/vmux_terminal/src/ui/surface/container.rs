@@ -1,3 +1,4 @@
+use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
@@ -5,6 +6,7 @@ use crate::event::{TerminalHighlightRequest, TerminalHighlightUiState};
 use dioxus::prelude::*;
 use regex::RegexBuilder;
 use vmux_api::command_bar::PromptRequest;
+use vmux_api::terminal::CursorStyle;
 use vmux_ecs::scroll::BottomPadding;
 use vmux_ui::agent_accent::AgentAccent;
 use vmux_ui::components::badge::Badge;
@@ -13,8 +15,10 @@ use vmux_ui::components::input::{Input, InputSize};
 use vmux_ui::favicon::{Favicon, FaviconSource};
 use vmux_ui::hooks::{Unclaimed, send, use_key_claim, use_theme, use_ui_state};
 use vmux_ui::i18n::translate;
+use vmux_ui::ime::use_ime_guard;
 use vmux_ui::matrix_rain::MatrixRain;
 use vmux_ui::prompt_ghost::PromptGhost;
+use vmux_ui::transport::HostBinding;
 
 use super::row::{TerminalExcerpt, TerminalRow};
 use super::{ContainerLocator, MouseInput, TerminalTitle, ThemeStyle, Viewport, ViewportScroll};
@@ -23,9 +27,8 @@ use crate::ui::state::{TerminalRowState, TerminalState};
 
 #[component]
 pub(super) fn ViewportSizing(viewport: Signal<Viewport>, padding: f64) -> Element {
-    let revision = vmux_ui::transport::HostBinding::current()
-        .map_or(0, |binding| binding.navigation_revision());
-    let reported = use_hook(|| Rc::new(std::cell::Cell::new(None)));
+    let revision = HostBinding::current().map_or(0, |binding| binding.navigation_revision());
+    let reported = use_hook(|| Rc::new(Cell::new(None)));
     use_effect(use_reactive!(|revision, padding| {
         let view = viewport();
         let current = (revision, view.cell, view.client, padding);
@@ -64,7 +67,7 @@ pub fn Page() -> Element {
     let cursor_style = theme
         .as_ref()
         .map(|t| t.cursor_style)
-        .unwrap_or(vmux_api::terminal::CursorStyle::Block);
+        .unwrap_or(CursorStyle::Block);
     let padding = theme.map(|t| t.padding).unwrap_or(4.0) as f64;
     let cell_style = viewport().cell_style();
     let passthrough = (terminal.alt)() || (terminal.copy_mode)() || (terminal.mouse)();
@@ -203,7 +206,7 @@ fn TerminalSurfaceBody(
     prompt_draft: Memo<(String, bool)>,
     mut viewport: Signal<Viewport>,
     padding: f64,
-    cursor_style: vmux_api::terminal::CursorStyle,
+    cursor_style: CursorStyle,
     highlight_open: bool,
     highlight_query: String,
 ) -> Element {
@@ -241,7 +244,7 @@ fn TerminalSurfaceBody(
     let snippet_for_button =
         TerminalExcerpt(&base_rows).extract(selection(), history, &pattern_text);
     let escape_query = pattern_text.clone();
-    let ime = vmux_ui::ime::use_ime_guard();
+    let ime = use_ime_guard();
 
     rsx! {
         if highlight_open || selection().is_some() || !pattern_text.is_empty() {

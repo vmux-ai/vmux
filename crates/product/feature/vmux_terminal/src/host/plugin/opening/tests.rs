@@ -2,11 +2,14 @@ use bevy_app::prelude::*;
 use bevy_ecs::message::Messages;
 use bevy_ecs::prelude::*;
 use bevy_ecs::relationship::Relationship;
+use vmux_api::protocol::ProcessId;
 use vmux_contract::layout::TerminalLayoutSpawnRequest;
+use vmux_contract::layout::space::{CurrentSpace, Space, SpaceId, SpaceProfile};
 use vmux_contract::layout::stack::StackBundle;
-use vmux_contract::layout::surface::Browser;
+use vmux_contract::layout::surface::{Browser, SurfaceHandoff};
 use vmux_contract::layout::tab::Tab;
 use vmux_contract::space::{BOOTSTRAP_SPACE_ID, SpaceOverrides, SpaceWorkspaces};
+use vmux_contract::store::PageRestore;
 use vmux_contract::{PageOpenError, PageOpenHandled, PageOpenTask};
 use vmux_ecs::{PageMetadata, PageOpenId};
 use vmux_flex::Visibility;
@@ -49,13 +52,13 @@ impl PageOpenFixture {
 
     fn active_space(app: &mut App) {
         app.world_mut().spawn((
-            vmux_contract::layout::space::Space,
-            vmux_contract::layout::space::SpaceId(BOOTSTRAP_SPACE_ID.into()),
+            Space,
+            SpaceId(BOOTSTRAP_SPACE_ID.into()),
             Name::new("earth"),
-            vmux_contract::layout::space::SpaceProfile {
+            SpaceProfile {
                 name: "Personal".into(),
             },
-            vmux_contract::layout::space::CurrentSpace,
+            CurrentSpace,
         ));
     }
 
@@ -127,11 +130,7 @@ fn terminal_page_open_retains_the_previous_surface_until_commit() {
         .iter(app.world())
         .next()
         .unwrap();
-    assert!(
-        app.world()
-            .get::<vmux_contract::layout::surface::SurfaceHandoff>(terminal)
-            .is_some()
-    );
+    assert!(app.world().get::<SurfaceHandoff>(terminal).is_some());
     assert_eq!(
         app.world().get::<Visibility>(terminal),
         Some(&Visibility::Hidden)
@@ -275,12 +274,12 @@ fn restore_reattaches_saved_process_id_when_persistent_service_is_active() {
     let mut app = PageOpenFixture::app(None);
     app.world_mut().spawn(vmux_transport::ServicePersistent);
 
-    let saved_pid = vmux_api::protocol::ProcessId::new();
+    let saved_pid = ProcessId::new();
     let stack = app
         .world_mut()
         .spawn((
             StackBundle::default(),
-            vmux_contract::store::PageRestore,
+            PageRestore,
             crate::SavedTerminalProcess {
                 process_id: saved_pid.to_string(),
             },
@@ -293,7 +292,7 @@ fn restore_reattaches_saved_process_id_when_persistent_service_is_active() {
     assert!(app.world().get::<PageOpenHandled>(task).is_some());
     let mut terminals = app.world_mut().query_filtered::<(
         Entity,
-        &vmux_api::protocol::ProcessId,
+        &ProcessId,
         Has<crate::PendingServiceCreate>,
         Has<super::super::bundles::PendingServiceAttach>,
     ), With<Terminal>>();

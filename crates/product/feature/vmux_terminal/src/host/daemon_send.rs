@@ -1,6 +1,7 @@
 use std::time::Duration;
 
 use serde_json::{Value, json};
+use tokio::time;
 use vmux_api::protocol::{
     AgentCommandResult, AgentPayload, AgentRequest, AgentRequestId, ClientMessage, ProcessId,
     ProcessInfo, ServiceMessage,
@@ -37,14 +38,14 @@ impl DaemonTerminalSend {
         }))?;
         let request_id = AgentRequestId::new();
         let timeout = Duration::from_secs(65);
-        let conn = tokio::time::timeout(
+        let conn = time::timeout(
             timeout,
             ServiceConnection::connect_for_profile(self.profile.as_deref()),
         )
         .await
         .map_err(|_| "timed out connecting to vmux_service".to_string())?
         .map_err(|error| format!("cannot connect to vmux_service: {error}"))?;
-        tokio::time::timeout(
+        time::timeout(
             timeout,
             conn.send(&ClientMessage::AgentRequest {
                 request_id,
@@ -56,7 +57,7 @@ impl DaemonTerminalSend {
         .map_err(|_| "timed out sending agent command".to_string())?
         .map_err(|error| format!("cannot send agent command: {error}"))?;
         loop {
-            let msg = tokio::time::timeout(timeout, conn.recv())
+            let msg = time::timeout(timeout, conn.recv())
                 .await
                 .map_err(|_| "timed out waiting for command response".to_string())?
                 .map_err(|error| format!("cannot read command response: {error}"))?
@@ -80,19 +81,19 @@ impl DaemonTerminalSend {
 
     async fn send_daemon(self, desktop_err: String) -> Result<String, String> {
         let timeout = Duration::from_secs(15);
-        let conn = tokio::time::timeout(
+        let conn = time::timeout(
             timeout,
             ServiceConnection::connect_for_profile(self.profile.as_deref()),
         )
         .await
         .map_err(|_| desktop_err.clone())?
         .map_err(|_| desktop_err.clone())?;
-        tokio::time::timeout(timeout, conn.send(&ClientMessage::ListProcesses))
+        time::timeout(timeout, conn.send(&ClientMessage::ListProcesses))
             .await
             .map_err(|_| desktop_err.clone())?
             .map_err(|_| desktop_err.clone())?;
         let processes = loop {
-            let msg = tokio::time::timeout(timeout, conn.recv())
+            let msg = time::timeout(timeout, conn.recv())
                 .await
                 .map_err(|_| desktop_err.clone())?
                 .map_err(|_| desktop_err.clone())?
@@ -114,7 +115,7 @@ impl DaemonTerminalSend {
         .await
         .map_err(|error| format!("cannot send ProcessInput: {error}"))?;
         let _ = conn.send(&ClientMessage::ListProcesses).await;
-        let _ = tokio::time::timeout(Duration::from_secs(2), conn.recv()).await;
+        let _ = time::timeout(Duration::from_secs(2), conn.recv()).await;
         Ok("ok".to_string())
     }
 }

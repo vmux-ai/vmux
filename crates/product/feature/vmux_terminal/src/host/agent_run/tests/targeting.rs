@@ -1,3 +1,5 @@
+use std::{env, fs, process};
+
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_api::open_target::PaneDirection;
@@ -15,6 +17,7 @@ use super::super::targeting::{
     RunBucketPanes, RunCandidates, RunTerminalCandidate, TouchPaneSpawnSeq,
 };
 use super::spawn_stack_in_pane;
+use crate::host::plugin::attach::test_placement::TestPlacementPlugin;
 use crate::launch::TerminalLaunch;
 use crate::{AgentRunTerminal, Terminal};
 
@@ -32,7 +35,7 @@ fn run_terminal_candidates_fail_closed_when_agent_tab_missing() {
         .world_mut()
         .spawn((StackBundle::default(), ChildOf(terminal_pane)))
         .id();
-    let desired_cwd = std::env::temp_dir();
+    let desired_cwd = env::temp_dir();
     app.world_mut().spawn((
         Terminal,
         ProcessId::new(),
@@ -74,7 +77,7 @@ fn run_terminal_candidates_require_agent_run_marker() {
         .world_mut()
         .spawn((Pane, SpawnSeq(1), ChildOf(tab)))
         .id();
-    let desired_cwd = std::env::temp_dir();
+    let desired_cwd = env::temp_dir();
     let agent_pid = ProcessId::new();
     let user_pid = ProcessId::new();
     let mut agent_terminal = None;
@@ -125,11 +128,10 @@ fn run_terminal_candidates_require_agent_run_marker() {
 
 #[test]
 fn run_terminal_candidates_exclude_stale_launch_cwd() {
-    let current =
-        std::env::temp_dir().join(format!("vmux-current-candidate-{}", std::process::id()));
-    let stale = std::env::temp_dir().join(format!("vmux-stale-candidate-{}", std::process::id()));
-    std::fs::create_dir_all(&current).unwrap();
-    std::fs::create_dir_all(&stale).unwrap();
+    let current = env::temp_dir().join(format!("vmux-current-candidate-{}", process::id()));
+    let stale = env::temp_dir().join(format!("vmux-stale-candidate-{}", process::id()));
+    fs::create_dir_all(&current).unwrap();
+    fs::create_dir_all(&stale).unwrap();
     let mut app = App::new();
     app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin));
     let tab = app.world_mut().spawn(Tab::default()).id();
@@ -189,8 +191,8 @@ fn run_terminal_candidates_exclude_stale_launch_cwd() {
     let candidates = &app.world().get::<RunCandidates>(operation).unwrap().0;
     assert_eq!(candidates.len(), 1);
     assert_eq!(candidates[0].pid, current_pid);
-    let _ = std::fs::remove_dir_all(&stale);
-    let _ = std::fs::remove_dir_all(&current);
+    let _ = fs::remove_dir_all(&stale);
+    let _ = fs::remove_dir_all(&current);
 }
 
 #[test]
@@ -303,7 +305,7 @@ fn split_run_pane_becomes_newest_for_followup_placement() {
         LayoutContractPlugin,
     ))
     .init_resource::<SplitRunPaneOutput>()
-    .add_plugins(crate::host::plugin::attach::test_placement::TestPlacementPlugin)
+    .add_plugins(TestPlacementPlugin)
     .add_observer(split_run_placed)
     .add_systems(Update, split_run_pane.before(PlacementCommitSet));
 

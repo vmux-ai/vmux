@@ -3,6 +3,7 @@ use bevy_ecs::prelude::*;
 use vmux_api::protocol::{CommandLifecycleKind, ProcessId, ProcessInfo};
 use vmux_api::{TermCursor, TermLine, TermSelectionRange};
 use vmux_contract::event::TermViewportPatch;
+use vmux_contract::notify::BellReceived;
 use vmux_transport::{ServiceMessagePlugin, ServiceMessageSet};
 
 use super::input_queue::TerminalProcessIndex;
@@ -258,10 +259,10 @@ fn project_process_list(
 
 fn project_bells(
     mut inbound: PopulatedMessageReader<ProcessBell>,
-    mut bells: MessageWriter<vmux_contract::notify::BellReceived>,
+    mut bells: MessageWriter<BellReceived>,
 ) {
     for message in inbound.read() {
-        bells.write(vmux_contract::notify::BellReceived {
+        bells.write(BellReceived {
             process_id: message.process_id,
         });
     }
@@ -312,7 +313,7 @@ mod tests {
         .add_message::<crate::process_monitor::ServiceProcessSnapshot>()
         .add_message::<CommandLifecycleEvent>()
         .add_message::<OscTitleChanged>()
-        .add_message::<vmux_contract::notify::BellReceived>();
+        .add_message::<BellReceived>();
         let process_id = ProcessId([7; 16]);
         let terminal = app
             .world_mut()
