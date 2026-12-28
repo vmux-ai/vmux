@@ -1,3 +1,0 @@
-# Shrink-only baseline of production `#[allow(dead_code)]` / `#[allow(unused*)]` (and `#[expect(...)]`)
-# suppressions under `crates/**/src/` (excluding `#[cfg(test)]` items/blocks and test files).
-# Format: <rel_path>|<count>, sorted lexicographically. Never add or increase counts (VMX-1012).

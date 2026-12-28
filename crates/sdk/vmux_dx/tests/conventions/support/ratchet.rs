@@ -108,10 +108,24 @@ pub(crate) fn evaluate_count_baseline_growth(
     base: &BTreeMap<String, usize>,
     allow_sdk_promotion: bool,
 ) -> Vec<String> {
+    evaluate_count_baseline_growth_with_renames(
+        current,
+        base,
+        allow_sdk_promotion,
+        &BTreeMap::new(),
+    )
+}
+
+pub(crate) fn evaluate_count_baseline_growth_with_renames(
+    current: &BTreeMap<String, usize>,
+    base: &BTreeMap<String, usize>,
+    allow_sdk_promotion: bool,
+    renames: &BTreeMap<String, String>,
+) -> Vec<String> {
     let mut violations = Vec::new();
     for (rel, &count) in current {
         let base_count = if allow_sdk_promotion {
-            lookup_base_count_with_promotion(rel, current, base)
+            lookup_base_count_with_promotion(rel, current, base, renames)
         } else {
             base.get(rel).copied()
         };
@@ -131,10 +145,19 @@ pub(crate) fn evaluate_set_baseline_growth(
     base: &BTreeSet<String>,
     allow_sdk_promotion: bool,
 ) -> Vec<String> {
+    evaluate_set_baseline_growth_with_renames(current, base, allow_sdk_promotion, &BTreeMap::new())
+}
+
+pub(crate) fn evaluate_set_baseline_growth_with_renames(
+    current: &BTreeSet<String>,
+    base: &BTreeSet<String>,
+    allow_sdk_promotion: bool,
+    renames: &BTreeMap<String, String>,
+) -> Vec<String> {
     let mut violations = Vec::new();
     for entry in current {
         let covered = if allow_sdk_promotion {
-            entry_exists_in_base_with_promotion(entry, current, base)
+            entry_exists_in_base_with_promotion(entry, current, base, renames)
         } else {
             base.contains(entry)
         };
@@ -163,7 +186,17 @@ pub(crate) fn assert_count_baseline_not_grown_vs_merge_base(
     if let Some(base_text) = workspace_index().load_base_file(baseline_rel_path) {
         let base = parse_sorted_counts(&base_text, allow_comments, &validate_key)
             .unwrap_or_else(|error| panic!("valid base {baseline_rel_path}: {error}"));
-        let added = evaluate_count_baseline_growth(&current, &base, allow_sdk_promotion);
+        let renames = if allow_sdk_promotion {
+            workspace_index().git_renames()
+        } else {
+            &BTreeMap::new()
+        };
+        let added = evaluate_count_baseline_growth_with_renames(
+            &current,
+            &base,
+            allow_sdk_promotion,
+            renames,
+        );
         assert!(
             added.is_empty(),
             "do not add or increase entries in {baseline_rel_path}; this baseline is shrink-only:\n{}",
@@ -185,7 +218,17 @@ pub(crate) fn assert_set_baseline_not_grown_vs_merge_base(
     if let Some(base_text) = workspace_index().load_base_file(baseline_rel_path) {
         let base = parse_sorted_entries(&base_text, allow_comments, &validate)
             .unwrap_or_else(|error| panic!("valid base {baseline_rel_path}: {error}"));
-        let added = evaluate_set_baseline_growth(&current, &base, allow_sdk_promotion);
+        let renames = if allow_sdk_promotion {
+            workspace_index().git_renames()
+        } else {
+            &BTreeMap::new()
+        };
+        let added = evaluate_set_baseline_growth_with_renames(
+            &current,
+            &base,
+            allow_sdk_promotion,
+            renames,
+        );
         assert!(
             added.is_empty(),
             "do not add entries to {baseline_rel_path}; this baseline is shrink-only:\n{}",
@@ -195,96 +238,37 @@ pub(crate) fn assert_set_baseline_not_grown_vs_merge_base(
     current
 }
 
-const ABSORBED_CRATE_RELOCATIONS: &[(&str, &str)] = &[
-    (
-        "crates/sdk/vmux_dx/src/ci/runtime/",
-        "crates/sdk/vmux_ci/src/ci/",
-    ),
-    (
-        "crates/sdk/vmux_dx/src/ci/runtime.rs",
-        "crates/sdk/vmux_ci/src/ci.rs",
-    ),
-    ("crates/sdk/vmux_dx/src/ci/", "crates/sdk/vmux_ci/src/"),
-    (
-        "crates/sdk/vmux_dx/src/ci.rs",
-        "crates/sdk/vmux_ci/src/lib.rs",
-    ),
-    (
-        "crates/sdk/vmux_dx/src/ci_main.rs",
-        "crates/sdk/vmux_ci/src/ci_main.rs",
-    ),
-    (
-        "crates/sdk/vmux_dx/src/package/workflow/",
-        "crates/sdk/vmux_package/src/package/",
-    ),
-    (
-        "crates/sdk/vmux_dx/src/package/workflow.rs",
-        "crates/sdk/vmux_package/src/package.rs",
-    ),
-    (
-        "crates/sdk/vmux_dx/src/package/",
-        "crates/sdk/vmux_package/src/",
-    ),
-    (
-        "crates/sdk/vmux_dx/src/package.rs",
-        "crates/sdk/vmux_package/src/lib.rs",
-    ),
-    (
-        "crates/sdk/vmux_dx/src/demo/run/",
-        "crates/sdk/vmux_demo/src/demo/",
-    ),
-    (
-        "crates/sdk/vmux_dx/src/demo/run.rs",
-        "crates/sdk/vmux_demo/src/demo.rs",
-    ),
-    ("crates/sdk/vmux_dx/src/demo/", "crates/sdk/vmux_demo/src/"),
-    (
-        "crates/sdk/vmux_dx/src/demo.rs",
-        "crates/sdk/vmux_demo/src/lib.rs",
-    ),
-    (
-        "crates/sdk/vmux_dx/src/typegen/",
-        "crates/sdk/vmux_typegen/src/",
-    ),
-    (
-        "crates/sdk/vmux_dx/src/typegen.rs",
-        "crates/sdk/vmux_typegen/src/lib.rs",
-    ),
-    (
-        "crates/sdk/vmux_ui/src/ffi/",
-        "crates/sdk/vmux_tui_dom/src/platform/",
-    ),
-    (
-        "crates/sdk/vmux_ui/src/ffi.rs",
-        "crates/sdk/vmux_tui_dom/src/platform.rs",
-    ),
-    (
-        "crates/sdk/vmux_ui/src/tui/",
-        "crates/sdk/vmux_tui_dom/src/",
-    ),
-    (
-        "crates/sdk/vmux_ui/src/tui.rs",
-        "crates/sdk/vmux_tui_dom/src/lib.rs",
-    ),
-];
+fn renamed_entry_key(entry: &str, renames: &BTreeMap<String, String>) -> Option<String> {
+    if let Some(old) = renames.get(entry) {
+        return Some(old.clone());
+    }
+    if let Some((path, rest)) = entry.split_once('|')
+        && let Some(old) = renames.get(path)
+    {
+        return Some(format!("{old}|{rest}"));
+    }
+    if let Some((path, rest)) = entry.split_once("::")
+        && let Some(old) = renames.get(path)
+    {
+        return Some(format!("{old}::{rest}"));
+    }
+    None
+}
 
 fn lookup_base_count_with_promotion(
     rel: &str,
     current: &BTreeMap<String, usize>,
     base: &BTreeMap<String, usize>,
+    renames: &BTreeMap<String, String>,
 ) -> Option<usize> {
     if let Some(&count) = base.get(rel) {
         return Some(count);
     }
-    for &(new_prefix, old_prefix) in ABSORBED_CRATE_RELOCATIONS {
-        if let Some(rest) = rel.strip_prefix(new_prefix) {
-            let old_key = format!("{old_prefix}{rest}");
-            if !current.contains_key(&old_key)
-                && let Some(&count) = base.get(&old_key)
-            {
-                return Some(count);
-            }
-        }
+    if let Some(old_key) = renamed_entry_key(rel, renames)
+        && !current.contains_key(&old_key)
+        && let Some(&count) = base.get(&old_key)
+    {
+        return Some(count);
     }
     if let Some(rest) = rel.strip_prefix("crates/sdk/") {
         for old_prefix in ["crates/product/", "crates/product/feature/"] {
@@ -311,17 +295,16 @@ fn entry_exists_in_base_with_promotion(
     entry: &str,
     current: &BTreeSet<String>,
     base: &BTreeSet<String>,
+    renames: &BTreeMap<String, String>,
 ) -> bool {
     if base.contains(entry) {
         return true;
     }
-    for &(new_prefix, old_prefix) in ABSORBED_CRATE_RELOCATIONS {
-        if let Some(rest) = entry.strip_prefix(new_prefix) {
-            let old_entry = format!("{old_prefix}{rest}");
-            if !current.contains(&old_entry) && base.contains(&old_entry) {
-                return true;
-            }
-        }
+    if let Some(old_entry) = renamed_entry_key(entry, renames)
+        && !current.contains(&old_entry)
+        && base.contains(&old_entry)
+    {
+        return true;
     }
     if let Some(rest) = entry.strip_prefix("crates/sdk/") {
         for old_prefix in ["crates/product/", "crates/product/feature/"] {
@@ -469,6 +452,67 @@ fn ratchet_baseline_helpers_enforce_sort_shrink_stale_and_sdk_promotion() {
     assert!(evaluate_count_baseline_growth(&composite_promoted, &composite_base, true).is_empty());
     assert_eq!(
         evaluate_count_baseline_growth(&composite_promoted, &composite_base, false).len(),
+        1
+    );
+
+    let renames = BTreeMap::from([(
+        "crates/sdk/vmux_new/src/moved.rs".to_string(),
+        "crates/sdk/vmux_old/src/orig.rs".to_string(),
+    )]);
+    let renamed_base = BTreeMap::from([("crates/sdk/vmux_old/src/orig.rs".to_string(), 2)]);
+    let renamed_cur = BTreeMap::from([("crates/sdk/vmux_new/src/moved.rs".to_string(), 2)]);
+    assert!(
+        evaluate_count_baseline_growth_with_renames(&renamed_cur, &renamed_base, true, &renames)
+            .is_empty()
+    );
+    let renamed_grown = BTreeMap::from([("crates/sdk/vmux_new/src/moved.rs".to_string(), 3)]);
+    assert_eq!(
+        evaluate_count_baseline_growth_with_renames(&renamed_grown, &renamed_base, true, &renames)
+            .len(),
+        1
+    );
+    let renamed_pipe_base =
+        BTreeMap::from([("crates/sdk/vmux_old/src/orig.rs|Foo".to_string(), 2)]);
+    let renamed_pipe_cur =
+        BTreeMap::from([("crates/sdk/vmux_new/src/moved.rs|Foo".to_string(), 2)]);
+    assert!(
+        evaluate_count_baseline_growth_with_renames(
+            &renamed_pipe_cur,
+            &renamed_pipe_base,
+            true,
+            &renames
+        )
+        .is_empty()
+    );
+    let renamed_set_base = BTreeSet::from([
+        "crates/sdk/vmux_old/src/orig.rs|Foo".to_string(),
+        "crates/sdk/vmux_old/src/orig.rs::Bar".to_string(),
+    ]);
+    let renamed_set_cur = BTreeSet::from([
+        "crates/sdk/vmux_new/src/moved.rs|Foo".to_string(),
+        "crates/sdk/vmux_new/src/moved.rs::Bar".to_string(),
+    ]);
+    assert!(
+        evaluate_set_baseline_growth_with_renames(
+            &renamed_set_cur,
+            &renamed_set_base,
+            true,
+            &renames
+        )
+        .is_empty()
+    );
+    let renamed_set_dup = BTreeSet::from([
+        "crates/sdk/vmux_old/src/orig.rs|Foo".to_string(),
+        "crates/sdk/vmux_new/src/moved.rs|Foo".to_string(),
+    ]);
+    assert_eq!(
+        evaluate_set_baseline_growth_with_renames(
+            &renamed_set_dup,
+            &renamed_set_base,
+            true,
+            &renames
+        )
+        .len(),
         1
     );
 }

@@ -1,50 +1,42 @@
-use super::*;
+use std::collections::BTreeSet;
+
 use quote::ToTokens;
-use syn::ext::IdentExt;
 use syn::parse::Parser;
+use syn::punctuated::Punctuated;
 use syn::visit::{self, Visit};
-use syn::{Attribute, Item, Type};
+use syn::{
+    Arm, Attribute, Expr, ExprBlock, ExprMethodCall, FnArg, ImplItem, ImplItemFn, Item, ItemFn,
+    ItemImpl, ItemMod, Local, Meta, Path as SynPath, Token, Type,
+};
+
+use super::{Configuration, Usage, format_path};
+
+#[derive(Default)]
+struct ExprPaths {
+    paths: BTreeSet<String>,
+}
+
+impl<'ast> Visit<'ast> for ExprPaths {
+    fn visit_path(&mut self, path: &'ast SynPath) {
+        let mut parts = Vec::with_capacity(path.segments.len());
+        for part in &path.segments {
+            parts.push(part.ident.to_string());
+        }
+        self.paths.insert(parts.join("::"));
+        visit::visit_path(self, path);
+    }
+}
 
 impl Configuration<'_> {
-    pub(super) fn in_scope(&self, production: bool) -> Option<bool> {
-        match self.0 {
-            syn::Expr::Path(value) if value.path.is_ident("test") => Some(!production),
-            syn::Expr::Call(call) => {
-                let syn::Expr::Path(function) = call.func.as_ref() else {
-                    return None;
-                };
-                if function.path.is_ident("not") && call.args.len() == 1 {
-                    return Self(call.args.first().unwrap())
-                        .in_scope(production)
-                        .map(|value| !value);
-                }
-                let all = function.path.is_ident("all");
-                if !all && !function.path.is_ident("any") {
-                    return None;
-                }
-                let mut unknown = false;
-                for argument in &call.args {
-                    match Self(argument).in_scope(production) {
-                        Some(value) if value != all => return Some(!all),
-                        Some(_) => {}
-                        None => unknown = true,
-                    }
-                }
-                if unknown { None } else { Some(all) }
-            }
-            _ => None,
-        }
-    }
-
     pub(super) fn production(&self) -> bool {
         self.definite() != Some(false)
     }
 
     pub(super) fn definite(&self) -> Option<bool> {
         match self.0 {
-            syn::Expr::Path(value) if value.path.is_ident("test") => Some(false),
-            syn::Expr::Call(call) => {
-                let syn::Expr::Path(function) = call.func.as_ref() else {
+            Expr::Path(value) if value.path.is_ident("test") => Some(false),
+            Expr::Call(call) => {
+                let Expr::Path(function) = call.func.as_ref() else {
                     return None;
                 };
                 if function.path.is_ident("not") && call.args.len() == 1 {
@@ -93,117 +85,89 @@ impl Usage {
         }
     }
 
-    pub(super) fn expression_attributes(expression: &syn::Expr) -> &[Attribute] {
+    pub(super) fn expression_attributes(expression: &Expr) -> &[Attribute] {
         match expression {
-            syn::Expr::Array(value) => &value.attrs,
-            syn::Expr::Assign(value) => &value.attrs,
-            syn::Expr::Async(value) => &value.attrs,
-            syn::Expr::Await(value) => &value.attrs,
-            syn::Expr::Binary(value) => &value.attrs,
-            syn::Expr::Block(value) => &value.attrs,
-            syn::Expr::Break(value) => &value.attrs,
-            syn::Expr::Call(value) => &value.attrs,
-            syn::Expr::Cast(value) => &value.attrs,
-            syn::Expr::Closure(value) => &value.attrs,
-            syn::Expr::Const(value) => &value.attrs,
-            syn::Expr::Continue(value) => &value.attrs,
-            syn::Expr::Field(value) => &value.attrs,
-            syn::Expr::ForLoop(value) => &value.attrs,
-            syn::Expr::Group(value) => &value.attrs,
-            syn::Expr::If(value) => &value.attrs,
-            syn::Expr::Index(value) => &value.attrs,
-            syn::Expr::Infer(value) => &value.attrs,
-            syn::Expr::Let(value) => &value.attrs,
-            syn::Expr::Lit(value) => &value.attrs,
-            syn::Expr::Loop(value) => &value.attrs,
-            syn::Expr::Macro(value) => &value.attrs,
-            syn::Expr::Match(value) => &value.attrs,
-            syn::Expr::MethodCall(value) => &value.attrs,
-            syn::Expr::Paren(value) => &value.attrs,
-            syn::Expr::Path(value) => &value.attrs,
-            syn::Expr::Range(value) => &value.attrs,
-            syn::Expr::RawAddr(value) => &value.attrs,
-            syn::Expr::Reference(value) => &value.attrs,
-            syn::Expr::Repeat(value) => &value.attrs,
-            syn::Expr::Return(value) => &value.attrs,
-            syn::Expr::Struct(value) => &value.attrs,
-            syn::Expr::Try(value) => &value.attrs,
-            syn::Expr::TryBlock(value) => &value.attrs,
-            syn::Expr::Tuple(value) => &value.attrs,
-            syn::Expr::Unary(value) => &value.attrs,
-            syn::Expr::Unsafe(value) => &value.attrs,
-            syn::Expr::While(value) => &value.attrs,
-            syn::Expr::Yield(value) => &value.attrs,
+            Expr::Array(value) => &value.attrs,
+            Expr::Assign(value) => &value.attrs,
+            Expr::Async(value) => &value.attrs,
+            Expr::Await(value) => &value.attrs,
+            Expr::Binary(value) => &value.attrs,
+            Expr::Block(value) => &value.attrs,
+            Expr::Break(value) => &value.attrs,
+            Expr::Call(value) => &value.attrs,
+            Expr::Cast(value) => &value.attrs,
+            Expr::Closure(value) => &value.attrs,
+            Expr::Const(value) => &value.attrs,
+            Expr::Continue(value) => &value.attrs,
+            Expr::Field(value) => &value.attrs,
+            Expr::ForLoop(value) => &value.attrs,
+            Expr::Group(value) => &value.attrs,
+            Expr::If(value) => &value.attrs,
+            Expr::Index(value) => &value.attrs,
+            Expr::Infer(value) => &value.attrs,
+            Expr::Let(value) => &value.attrs,
+            Expr::Lit(value) => &value.attrs,
+            Expr::Loop(value) => &value.attrs,
+            Expr::Macro(value) => &value.attrs,
+            Expr::Match(value) => &value.attrs,
+            Expr::MethodCall(value) => &value.attrs,
+            Expr::Paren(value) => &value.attrs,
+            Expr::Path(value) => &value.attrs,
+            Expr::Range(value) => &value.attrs,
+            Expr::RawAddr(value) => &value.attrs,
+            Expr::Reference(value) => &value.attrs,
+            Expr::Repeat(value) => &value.attrs,
+            Expr::Return(value) => &value.attrs,
+            Expr::Struct(value) => &value.attrs,
+            Expr::Try(value) => &value.attrs,
+            Expr::TryBlock(value) => &value.attrs,
+            Expr::Tuple(value) => &value.attrs,
+            Expr::Unary(value) => &value.attrs,
+            Expr::Unsafe(value) => &value.attrs,
+            Expr::While(value) => &value.attrs,
+            Expr::Yield(value) => &value.attrs,
             _ => &[],
         }
     }
 
     pub(super) fn test_only(attributes: &[Attribute]) -> bool {
-        for attribute in attributes {
-            if Self::test_meta(&attribute.meta) {
-                return true;
-            }
-        }
-        false
+        attributes
+            .iter()
+            .any(|attribute| Self::test_meta(&attribute.meta))
     }
 
-    pub(super) fn test_meta(meta: &syn::Meta) -> bool {
+    fn test_meta(meta: &Meta) -> bool {
         if meta.path().is_ident("test") {
             return true;
         }
-        let syn::Meta::List(list) = meta else {
+        let Meta::List(list) = meta else {
             return false;
         };
         if list.path.is_ident("cfg") {
-            return syn::parse2::<syn::Expr>(list.tokens.clone())
+            return syn::parse2::<Expr>(list.tokens.clone())
                 .is_ok_and(|expression| !Configuration(&expression).production());
         }
         if !list.path.is_ident("cfg_attr") {
             return false;
         }
-        let parser = syn::punctuated::Punctuated::<syn::Meta, syn::Token![,]>::parse_terminated;
+        let parser = Punctuated::<Meta, Token![,]>::parse_terminated;
         let Ok(items) = parser.parse2(list.tokens.clone()) else {
             return false;
         };
         let Some(condition) = items.first() else {
             return false;
         };
-        let Ok(condition) = syn::parse2::<syn::Expr>(condition.to_token_stream()) else {
+        let Ok(condition) = syn::parse2::<Expr>(condition.to_token_stream()) else {
             return false;
         };
         if Configuration(&condition).definite() != Some(true) {
             return false;
         }
-        for item in items.iter().skip(1) {
-            if Self::test_meta(item) {
-                return true;
-            }
-        }
-        false
+        items.iter().skip(1).any(Self::test_meta)
     }
 
-    pub(super) fn arguments(&mut self, arguments: &syn::AngleBracketedGenericArguments) {
-        let mut references = References::default();
-        for argument in &arguments.args {
-            if let syn::GenericArgument::Type(value) = argument {
-                references.visit_type(value);
-            }
-        }
-        if let Some(key) = &self.configure_owner {
-            let bucket = self.configure_references.entry(key.clone()).or_default();
-            for path in references.paths {
-                bucket.insert((self.namespace.clone(), path));
-            }
-            return;
-        }
-        self.types.extend(references.names);
-        for path in references.paths {
-            self.references.insert((self.namespace.clone(), path));
-        }
-    }
-
-    fn is_mut_app_arg(arg: &syn::FnArg) -> bool {
-        let syn::FnArg::Typed(arg) = arg else {
+    fn is_mut_app_arg(arg: &FnArg) -> bool {
+        let FnArg::Typed(arg) = arg else {
             return false;
         };
         let Type::Reference(reference) = arg.ty.as_ref() else {
@@ -223,29 +187,31 @@ impl Usage {
 }
 
 impl<'ast> Visit<'ast> for Usage {
-    fn visit_local(&mut self, local: &'ast syn::Local) {
+    fn visit_local(&mut self, local: &'ast Local) {
         if !Self::test_only(&local.attrs) {
             visit::visit_local(self, local);
         }
     }
 
-    fn visit_arm(&mut self, arm: &'ast syn::Arm) {
+    fn visit_arm(&mut self, arm: &'ast Arm) {
         if !Self::test_only(&arm.attrs) {
             visit::visit_arm(self, arm);
         }
     }
-    fn visit_expr(&mut self, expression: &'ast syn::Expr) {
+
+    fn visit_expr(&mut self, expression: &'ast Expr) {
         if !Self::test_only(Self::expression_attributes(expression)) {
             visit::visit_expr(self, expression);
         }
     }
 
-    fn visit_item_mod(&mut self, module: &'ast syn::ItemMod) {
+    fn visit_item_mod(&mut self, module: &'ast ItemMod) {
         let previous = self.namespace.clone();
         self.namespace = format!("{}::{}", self.namespace, module.ident);
         visit::visit_item_mod(self, module);
         self.namespace = previous;
     }
+
     fn visit_item(&mut self, item: &'ast Item) {
         let previous = self.testing;
         self.testing |= Self::test_only(Self::item_attributes(item));
@@ -253,78 +219,16 @@ impl<'ast> Visit<'ast> for Usage {
         self.testing = previous;
     }
 
-    fn visit_item_struct(&mut self, value: &'ast syn::ItemStruct) {
-        if !self.testing {
-            for attr in &value.attrs {
-                if attr
-                    .path()
-                    .segments
-                    .last()
-                    .is_some_and(|segment| segment.ident == "plugin")
-                    && let syn::Meta::List(list) = &attr.meta
-                {
-                    let parser =
-                        syn::punctuated::Punctuated::<syn::Meta, syn::Token![,]>::parse_terminated;
-                    if let Ok(clauses) = parser.parse2(list.tokens.clone()) {
-                        for clause in clauses {
-                            let syn::Meta::List(items) = clause else {
-                                continue;
-                            };
-                            if !items.path.get_ident().is_some_and(|ident| {
-                                matches!(
-                                    ident.to_string().as_str(),
-                                    "jobs"
-                                        | "messages"
-                                        | "resources"
-                                        | "types"
-                                        | "ui_states"
-                                        | "ui_events"
-                                )
-                            }) {
-                                continue;
-                            }
-                            let type_parser =
-                                syn::punctuated::Punctuated::<Type, syn::Token![,]>::parse_terminated;
-                            if let Ok(types) = type_parser.parse2(items.tokens) {
-                                let mut references = References::default();
-                                for ty in &types {
-                                    references.visit_type(ty);
-                                }
-                                let bucket = self
-                                    .plugin_attr_references
-                                    .entry((self.namespace.clone(), value.ident.to_string()))
-                                    .or_default();
-                                for path in references.paths {
-                                    bucket.insert((self.namespace.clone(), path));
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        visit::visit_item_struct(self, value);
-    }
-
-    fn visit_item_impl(&mut self, implementation: &'ast syn::ItemImpl) {
+    fn visit_item_impl(&mut self, implementation: &'ast ItemImpl) {
         let previous = self.plugin;
-        let previous_owner = self.owner.clone();
         self.plugin = implementation.trait_.as_ref().is_some_and(|(_, path, _)| {
             path.segments.last().is_some_and(|part| {
                 matches!(part.ident.to_string().as_str(), "Plugin" | "BevyPlugin")
             })
         });
-        self.owner = if self.plugin {
-            match implementation.self_ty.as_ref() {
-                Type::Path(value) if value.qself.is_none() => Some(References::path(&value.path)),
-                _ => None,
-            }
-        } else {
-            None
-        };
         let inherent_owner = if !self.plugin && implementation.trait_.is_none() {
             match implementation.self_ty.as_ref() {
-                Type::Path(value) if value.qself.is_none() => Some(References::path(&value.path)),
+                Type::Path(value) if value.qself.is_none() => Some(format_path(&value.path)),
                 _ => None,
             }
         } else {
@@ -332,7 +236,7 @@ impl<'ast> Visit<'ast> for Usage {
         };
         if let Some(owner_name) = inherent_owner {
             for item in &implementation.items {
-                let syn::ImplItem::Fn(function) = item else {
+                let ImplItem::Fn(function) = item else {
                     visit::visit_impl_item(self, item);
                     continue;
                 };
@@ -359,10 +263,9 @@ impl<'ast> Visit<'ast> for Usage {
             visit::visit_item_impl(self, implementation);
         }
         self.plugin = previous;
-        self.owner = previous_owner;
     }
 
-    fn visit_impl_item_fn(&mut self, function: &'ast syn::ImplItemFn) {
+    fn visit_impl_item_fn(&mut self, function: &'ast ImplItemFn) {
         let previous_testing = self.testing;
         self.testing |= Self::test_only(&function.attrs);
         let previous = self.registration;
@@ -372,18 +275,14 @@ impl<'ast> Visit<'ast> for Usage {
         self.testing = previous_testing;
     }
 
-    fn visit_expr_block(&mut self, block: &'ast syn::ExprBlock) {
+    fn visit_expr_block(&mut self, block: &'ast ExprBlock) {
         let previous = self.testing;
         self.testing |= Self::test_only(&block.attrs);
         visit::visit_expr_block(self, block);
         self.testing = previous;
     }
 
-    fn visit_item_fn(&mut self, function: &'ast syn::ItemFn) {
-        let previous_function = self
-            .function
-            .replace(format!("{}::{}", self.namespace, function.sig.ident));
-        let previous = self.active;
+    fn visit_item_fn(&mut self, function: &'ast ItemFn) {
         let previous_registration = self.registration;
         let previous_configure = self.configure_owner.clone();
         self.registration = !self.testing && function.sig.ident == "main";
@@ -399,97 +298,22 @@ impl<'ast> Visit<'ast> for Usage {
             self.configure_owner =
                 Some((self.namespace.clone(), format!("fn:{}", function.sig.ident)));
         }
-        self.active = self
-            .systems
-            .contains(&format!("{}::{}", self.namespace, function.sig.ident))
-            || function.sig.ident == "main";
-        self.active &= !self.testing;
-        if self.active {
-            let mut references = References::default();
-            references.visit_signature(&function.sig);
-            self.types.extend(references.names);
-            for path in references.paths {
-                self.references.insert((self.namespace.clone(), path));
-            }
-        }
         visit::visit_item_fn(self, function);
-        self.function = previous_function;
-        self.active = previous;
         self.registration = previous_registration;
         self.configure_owner = previous_configure;
     }
 
-    fn visit_type_path(&mut self, value: &'ast syn::TypePath) {
-        if self.active
-            && let Some(part) = value.path.segments.last()
-            && matches!(
-                part.ident.to_string().as_str(),
-                "Query"
-                    | "Single"
-                    | "Populated"
-                    | "If"
-                    | "Res"
-                    | "ResMut"
-                    | "NonSend"
-                    | "NonSendMut"
-                    | "MessageReader"
-                    | "PopulatedMessageReader"
-                    | "MessageWriter"
-                    | "MessageMutator"
-                    | "On"
-                    | "State"
-                    | "NextState"
-                    | "PreviousState"
-                    | "StateTransitionEvent"
-                    | "DespawnOnExit"
-                    | "DespawnOnEnter"
-                    | "DespawnWhen"
-            )
-            && let syn::PathArguments::AngleBracketed(arguments) = &part.arguments
-        {
-            self.arguments(arguments);
-        }
-        visit::visit_type_path(self, value);
-    }
-
-    fn visit_expr_method_call(&mut self, value: &'ast syn::ExprMethodCall) {
+    fn visit_expr_method_call(&mut self, value: &'ast ExprMethodCall) {
         if self.testing {
             return;
         }
         let method = value.method.to_string();
         let registering = self.registration || self.configure_owner.is_some();
-        if registering
-            && matches!(
-                method.as_str(),
-                "configure_sets" | "in_set" | "before" | "after" | "run_if" | "distributive_run_if"
-            )
-        {
-            for argument in &value.args {
-                let mut references = References::default();
-                references.visit_expr(argument);
-                for path in references.paths {
-                    if let Some(key) = &self.configure_owner {
-                        let bucket = self.configure_references.entry(key.clone()).or_default();
-                        bucket.insert((self.namespace.clone(), path.clone()));
-                        if let Some((owner, _)) = path.rsplit_once("::") {
-                            bucket.insert((self.namespace.clone(), owner.to_string()));
-                        }
-                    } else {
-                        self.references
-                            .insert((self.namespace.clone(), path.clone()));
-                        if let Some((owner, _)) = path.rsplit_once("::") {
-                            self.references
-                                .insert((self.namespace.clone(), owner.to_string()));
-                        }
-                    }
-                }
-            }
-        }
         if registering && matches!(method.as_str(), "add_systems" | "add_observer" | "observe") {
             for argument in &value.args {
-                let mut references = References::default();
-                references.visit_expr(argument);
-                for reference in references.paths {
+                let mut collector = ExprPaths::default();
+                collector.visit_expr(argument);
+                for reference in collector.paths {
                     let mut namespace = self.namespace.as_str();
                     let mut path = reference.as_str();
                     while let Some(rest) = path.strip_prefix("super::") {
@@ -511,108 +335,11 @@ impl<'ast> Visit<'ast> for Usage {
                             .or_default()
                             .insert(symbol);
                     } else {
-                        self.systems.insert(symbol.clone());
-                        if let Some(owner) = &self.owner {
-                            self.owners
-                                .entry((self.namespace.clone(), owner.clone()))
-                                .or_default()
-                                .insert(symbol);
-                        }
+                        self.systems.insert(symbol);
                     }
                 }
             }
-        }
-        if (registering || self.active)
-            && matches!(
-                method.as_str(),
-                "spawn"
-                    | "insert"
-                    | "insert_resource"
-                    | "configure_sets"
-                    | "insert_state"
-                    | "set_state"
-            )
-        {
-            for argument in &value.args {
-                let mut references = References::default();
-                references.visit_expr(argument);
-                if let Some(key) = &self.configure_owner {
-                    let bucket = self.configure_references.entry(key.clone()).or_default();
-                    for path in references.paths {
-                        bucket.insert((self.namespace.clone(), path.clone()));
-                        if let Some((owner, _)) = path.rsplit_once("::") {
-                            bucket.insert((self.namespace.clone(), owner.to_string()));
-                        }
-                    }
-                } else {
-                    self.types.extend(references.names);
-                    for path in references.paths {
-                        self.references
-                            .insert((self.namespace.clone(), path.clone()));
-                        if let Some((owner, _)) = path.rsplit_once("::") {
-                            self.references
-                                .insert((self.namespace.clone(), owner.to_string()));
-                        }
-                    }
-                }
-            }
-        }
-        if (registering || self.active)
-            && matches!(
-                method.as_str(),
-                "init_resource"
-                    | "insert_resource"
-                    | "init_non_send"
-                    | "init_state"
-                    | "insert_state"
-                    | "add_sub_state"
-                    | "add_computed_state"
-                    | "add_message"
-                    | "get"
-                    | "get_mut"
-                    | "query"
-                    | "query_filtered"
-                    | "resource"
-                    | "resource_mut"
-            )
-            && let Some(arguments) = &value.turbofish
-        {
-            self.arguments(arguments);
         }
         visit::visit_expr_method_call(self, value);
-    }
-
-    fn visit_expr_call(&mut self, value: &'ast syn::ExprCall) {
-        if !self.testing
-            && self.function.is_some()
-            && let syn::Expr::Path(function) = value.func.as_ref()
-            && function
-                .path
-                .segments
-                .last()
-                .is_some_and(|segment| segment.ident == "new")
-        {
-            let mut state = Vec::new();
-            for segment in &function.path.segments {
-                state.push(segment.ident.unraw().to_string());
-                if let syn::PathArguments::AngleBracketed(arguments) = &segment.arguments {
-                    let mut references = References::default();
-                    for argument in &arguments.args {
-                        if let syn::GenericArgument::Type(value) = argument {
-                            references.visit_type(value);
-                        }
-                    }
-                    for reference in references.paths {
-                        self.states.insert((
-                            self.function.as_ref().unwrap().clone(),
-                            self.namespace.clone(),
-                            state.join("::"),
-                            reference,
-                        ));
-                    }
-                }
-            }
-        }
-        visit::visit_expr_call(self, value);
     }
 }

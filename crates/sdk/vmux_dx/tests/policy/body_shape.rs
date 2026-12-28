@@ -1,8 +1,15 @@
-use super::*;
+use proc_macro2::{Span, TokenStream, TokenTree};
 use quote::ToTokens;
 use syn::parse::Parser;
+use syn::punctuated::Punctuated;
+use syn::spanned::Spanned;
 use syn::visit::{self, Visit};
-use syn::{Attribute, Item, Type};
+use syn::{
+    Arm, Attribute, Block, Expr, ExprClosure, FnArg, ImplItem, ImplItemFn, Item, Lit, Local, Macro,
+    Pat, Stmt, Token, TraitItem,
+};
+
+use super::{BodyShape, Declaration, Declarations, Footprint, Usage};
 
 impl BodyShape {
     pub(super) fn items(key: &str, item: Option<&Item>) -> Vec<Self> {
@@ -17,7 +24,7 @@ impl BodyShape {
             )),
             Some(Item::Impl(value)) => {
                 for item in &value.items {
-                    let syn::ImplItem::Fn(method) = item else {
+                    let ImplItem::Fn(method) = item else {
                         continue;
                     };
                     let mut body_key = format!("{key}::{}", method.sig.ident);
@@ -37,7 +44,7 @@ impl BodyShape {
             }
             Some(Item::Trait(value)) => {
                 for item in &value.items {
-                    let syn::TraitItem::Fn(method) = item else {
+                    let TraitItem::Fn(method) = item else {
                         continue;
                     };
                     let Some(block) = &method.default else {
@@ -63,34 +70,33 @@ impl BodyShape {
         bodies
     }
 
-    pub(super) fn registration(block: &syn::Block, argument: &str) -> bool {
+    fn registration(block: &Block, argument: &str) -> bool {
         let mut footprint = Footprint::default();
         footprint.visit_block(block);
         !footprint.closure
             && block.stmts.iter().all(|statement| match statement {
-                syn::Stmt::Expr(expression, _) => {
+                Stmt::Expr(expression, _) => {
                     Self::installation(expression, argument)
                         || Self::is_io_task_pool_init(expression)
                         || Self::is_plugin_added_assert_expr(expression, argument)
                 }
-                syn::Stmt::Macro(mac) => Self::is_plugin_added_assert(&mac.mac, argument),
-                syn::Stmt::Local(local) => local.init.as_ref().is_some_and(|init| {
+                Stmt::Macro(mac) => Self::is_plugin_added_assert(&mac.mac, argument),
+                Stmt::Local(local) => local.init.as_ref().is_some_and(|init| {
                     init.diverge.is_none() && Self::is_system_set_of_call(&init.expr)
                 }),
                 _ => false,
             })
     }
 
-    pub(super) fn is_plugin_added_assert_expr(expression: &syn::Expr, argument: &str) -> bool {
-        matches!(expression, syn::Expr::Macro(mac) if Self::is_plugin_added_assert(&mac.mac, argument))
+    fn is_plugin_added_assert_expr(expression: &Expr, argument: &str) -> bool {
+        matches!(expression, Expr::Macro(mac) if Self::is_plugin_added_assert(&mac.mac, argument))
     }
 
-    pub(super) fn is_plugin_added_assert(mac: &syn::Macro, argument: &str) -> bool {
+    fn is_plugin_added_assert(mac: &Macro, argument: &str) -> bool {
         if !mac.path.is_ident("assert") {
             return false;
         }
-        let Ok(args) = syn::punctuated::Punctuated::<syn::Expr, syn::Token![,]>::parse_terminated
-            .parse2(mac.tokens.clone())
+        let Ok(args) = Punctuated::<Expr, Token![,]>::parse_terminated.parse2(mac.tokens.clone())
         else {
             return false;
         };
@@ -98,74 +104,20 @@ impl BodyShape {
             return false;
         };
         Self::condition(first, argument)
-            && args.iter().skip(1).all(|arg| {
-                matches!(
-                    arg,
-                    syn::Expr::Lit(syn::ExprLit {
-                        lit: syn::Lit::Str(_),
-                        ..
-                    })
-                )
-            })
+            && args
+                .iter()
+                .skip(1)
+                .all(|arg| matches!(arg, Expr::Lit(lit) if matches!(lit.lit, Lit::Str(_))))
     }
 
-    pub(super) fn is_unique_bool(name: &str, block: &syn::Block) -> bool {
-        if name != "is_unique" || block.stmts.len() != 1 {
-            return false;
-        }
-        matches!(
-            &block.stmts[0],
-            syn::Stmt::Expr(
-                syn::Expr::Lit(syn::ExprLit {
-                    lit: syn::Lit::Bool(_),
-                    ..
-                }),
-                None
-            )
-        )
-    }
-
-    pub(super) fn block_has_message_registration(block: &syn::Block) -> bool {
-        struct HasMessage(bool);
-        impl<'ast> Visit<'ast> for HasMessage {
-            fn visit_expr_method_call(&mut self, call: &'ast syn::ExprMethodCall) {
-                if matches!(
-                    call.method.to_string().as_str(),
-                    "add_message"
-                        | "add_event"
-                        | "init_state"
-                        | "insert_state"
-                        | "add_sub_state"
-                        | "add_computed_state"
-                        | "add_service_message"
-                        | "add_agent_message"
-                        | "add_agent_request"
-                        | "add_tool_query"
-                        | "add_tool_command"
-                        | "register_type"
-                        | "register_types"
-                        | "register_stored"
-                        | "register_required_components"
-                        | "configure_sets"
-                ) {
-                    self.0 = true;
-                }
-                visit::visit_expr_method_call(self, call);
-            }
-        }
-        let mut finder = HasMessage(false);
-        finder.visit_block(block);
-        finder.0
-    }
-
-    pub(super) fn is_system_set_of_call(expression: &syn::Expr) -> bool {
+    fn is_system_set_of_call(expression: &Expr) -> bool {
         matches!(
             expression,
-            syn::Expr::Call(call)
+            Expr::Call(call)
                 if call.args.is_empty()
                     && matches!(
                         call.func.as_ref(),
-                        syn::Expr::Path(path)
+                        Expr::Path(path)
                             if path.qself.is_none()
                                 && path.path.segments.len() >= 2
                                 && path.path.segments.last().is_some_and(|s| s.ident == "of")
@@ -173,14 +125,14 @@ impl BodyShape {
         )
     }
 
-    pub(super) fn is_io_task_pool_init(expression: &syn::Expr) -> bool {
+    fn is_io_task_pool_init(expression: &Expr) -> bool {
         matches!(
             expression,
-            syn::Expr::Call(call)
+            Expr::Call(call)
                 if call.args.len() == 1
                     && matches!(
                         call.func.as_ref(),
-                        syn::Expr::Path(path)
+                        Expr::Path(path)
                             if path.qself.is_none()
                                 && path.path.segments.len() >= 2
                                 && path.path.segments.last().is_some_and(|s| s.ident == "get_or_init")
@@ -189,10 +141,10 @@ impl BodyShape {
         )
     }
 
-    pub(super) fn installation(expression: &syn::Expr, argument: &str) -> bool {
+    fn installation(expression: &Expr, argument: &str) -> bool {
         match expression {
-            syn::Expr::Block(value) => Self::registration(&value.block, argument),
-            syn::Expr::If(value) => {
+            Expr::Block(value) => Self::registration(&value.block, argument),
+            Expr::If(value) => {
                 Self::condition(&value.cond, argument)
                     && Self::registration(&value.then_branch, argument)
                     && value
@@ -200,7 +152,7 @@ impl BodyShape {
                         .as_ref()
                         .is_none_or(|(_, branch)| Self::installation(branch, argument))
             }
-            syn::Expr::MethodCall(value) => {
+            Expr::MethodCall(value) => {
                 let method = value.method.to_string();
                 let zero_arg_ext = matches!(
                     method.as_str(),
@@ -245,7 +197,7 @@ impl BodyShape {
                 }
                 value.args.iter().all(Self::installation_argument)
                     && match value.receiver.as_ref() {
-                        syn::Expr::Path(path) => path.path.is_ident(argument),
+                        Expr::Path(path) => path.path.is_ident(argument),
                         other => Self::installation(other, argument),
                     }
             }
@@ -253,16 +205,16 @@ impl BodyShape {
         }
     }
 
-    pub(super) fn installation_argument(expression: &syn::Expr) -> bool {
+    fn installation_argument(expression: &Expr) -> bool {
         match expression {
-            syn::Expr::Path(_) | syn::Expr::Lit(_) => true,
-            syn::Expr::Reference(value) => Self::installation_argument(&value.expr),
-            syn::Expr::Field(value) => Self::installation_argument(&value.base),
-            syn::Expr::Paren(value) => Self::installation_argument(&value.expr),
-            syn::Expr::Group(value) => Self::installation_argument(&value.expr),
-            syn::Expr::Tuple(value) => value.elems.iter().all(Self::installation_argument),
-            syn::Expr::Array(value) => value.elems.iter().all(Self::installation_argument),
-            syn::Expr::Struct(value) => {
+            Expr::Path(_) | Expr::Lit(_) => true,
+            Expr::Reference(value) => Self::installation_argument(&value.expr),
+            Expr::Field(value) => Self::installation_argument(&value.base),
+            Expr::Paren(value) => Self::installation_argument(&value.expr),
+            Expr::Group(value) => Self::installation_argument(&value.expr),
+            Expr::Tuple(value) => value.elems.iter().all(Self::installation_argument),
+            Expr::Array(value) => value.elems.iter().all(Self::installation_argument),
+            Expr::Struct(value) => {
                 value
                     .fields
                     .iter()
@@ -272,11 +224,11 @@ impl BodyShape {
                         .as_ref()
                         .is_none_or(|rest| Self::installation_argument(rest))
             }
-            syn::Expr::Call(value) => {
+            Expr::Call(value) => {
                 Self::installation_argument(&value.func)
                     && value.args.iter().all(Self::installation_argument)
             }
-            syn::Expr::MethodCall(value) => {
+            Expr::MethodCall(value) => {
                 Self::installation_argument(&value.receiver)
                     && value.args.iter().all(Self::installation_argument)
             }
@@ -284,95 +236,51 @@ impl BodyShape {
         }
     }
 
-    pub(super) fn condition(expression: &syn::Expr, argument: &str) -> bool {
+    fn condition(expression: &Expr, argument: &str) -> bool {
         match expression {
-            syn::Expr::Lit(_) | syn::Expr::Path(_) | syn::Expr::Field(_) => true,
-            syn::Expr::Unary(value) => Self::condition(&value.expr, argument),
-            syn::Expr::Binary(value) => {
+            Expr::Lit(_) | Expr::Path(_) | Expr::Field(_) => true,
+            Expr::Unary(value) => Self::condition(&value.expr, argument),
+            Expr::Binary(value) => {
                 Self::condition(&value.left, argument) && Self::condition(&value.right, argument)
             }
-            syn::Expr::Paren(value) => Self::condition(&value.expr, argument),
-            syn::Expr::Macro(value) => value.mac.path.is_ident("cfg"),
-            syn::Expr::MethodCall(value) => {
+            Expr::Paren(value) => Self::condition(&value.expr, argument),
+            Expr::Macro(value) => value.mac.path.is_ident("cfg"),
+            Expr::MethodCall(value) => {
                 value.method == "is_plugin_added"
-                    && matches!(value.receiver.as_ref(), syn::Expr::Path(path) if path.path.is_ident(argument))
+                    && matches!(value.receiver.as_ref(), Expr::Path(path) if path.path.is_ident(argument))
             }
             _ => false,
         }
     }
 
-    pub(super) fn app(signature: &syn::Signature) -> Option<String> {
-        if !matches!(
-            signature.ident.to_string().as_str(),
-            "build" | "configure" | "finish"
-        ) || signature.inputs.len() != 2
-        {
-            return None;
-        }
-        let syn::FnArg::Typed(argument) = signature.inputs.iter().nth(1)? else {
-            return None;
-        };
-        let Type::Reference(reference) = argument.ty.as_ref() else {
-            return None;
-        };
-        let Type::Path(path) = reference.elem.as_ref() else {
-            return None;
-        };
-        if reference.mutability.is_none() || path.qself.is_some() {
-            return None;
-        }
-        Some(References::path(&path.path))
-    }
-
-    pub(super) fn of(
+    fn of(
         key: String,
         name: String,
         item: &impl ToTokens,
-        block: &syn::Block,
+        block: &Block,
         attributes: &[Attribute],
     ) -> Self {
         let mut footprint = Footprint::default();
         footprint.visit_block(block);
         footprint.tokens(block.to_token_stream());
         let tokens = item.to_token_stream();
-        let method = syn::parse2::<syn::ImplItemFn>(tokens.clone()).ok();
+        let method = syn::parse2::<ImplItemFn>(tokens.clone()).ok();
         let argument = method.as_ref().and_then(|method| {
             method.sig.inputs.iter().find_map(|input| {
-                let syn::FnArg::Typed(input) = input else {
+                let FnArg::Typed(input) = input else {
                     return None;
                 };
-                let syn::Pat::Ident(pattern) = input.pat.as_ref() else {
+                let Pat::Ident(pattern) = input.pat.as_ref() else {
                     return None;
                 };
                 Some(pattern.ident.to_string())
             })
         });
         let composition = argument.is_some_and(|argument| Self::registration(block, &argument));
-        let mut calls = Footprint::default();
-        if composition {
-            calls.visit_block(block);
-        }
-        let is_unique_bool = Self::is_unique_bool(&name, block);
-        let has_message_registration = composition && Self::block_has_message_registration(block);
         Self {
             key,
             name,
             composition,
-            is_unique_bool,
-            has_message_registration,
-            bootstrap_defaults: (composition && !calls.unsupported).then_some(calls.defaults),
-            bootstrap_factories: (composition && !calls.unsupported).then_some(calls.factories),
-            bootstrap_app: method.as_ref().and_then(|method| Self::app(&method.sig)),
-            identity_constructor: method.as_ref().and_then(Self::identity_constructor),
-            returns_self: method.as_ref().is_some_and(|method| {
-                matches!(&method.sig.output, syn::ReturnType::Type(_, output)
-                    if matches!(output.as_ref(), Type::Path(path)
-                        if path.qself.is_none() && path.path.is_ident("Self")))
-            }),
-            default_markers: method
-                .as_ref()
-                .filter(|method| method.sig.ident == "default" && method.sig.inputs.is_empty())
-                .and_then(|_| Self::default_markers(block)),
             fingerprint: Declaration::fingerprint(&tokens.to_string()),
             lines: footprint.lines.len(),
             production: !Usage::test_only(attributes)
@@ -381,161 +289,83 @@ impl BodyShape {
                     .any(Declarations::is_test_attribute),
         }
     }
+}
 
-    pub(super) fn identity_constructor(method: &syn::ImplItemFn) -> Option<(String, usize)> {
-        if !method.sig.inputs.is_empty() || method.sig.generics.params.is_empty() {
-            return None;
-        }
-        let mut parameters = Vec::with_capacity(method.sig.generics.params.len());
-        for param in &method.sig.generics.params {
-            let syn::GenericParam::Type(parameter) = param else {
-                return None;
-            };
-            parameters.push(parameter.ident.to_string());
-        }
-        if !matches!(&method.sig.output, syn::ReturnType::Type(_, output)
-            if matches!(output.as_ref(), Type::Path(path) if path.qself.is_none() && path.path.is_ident("Self")))
-            || method.block.stmts.len() != 1
-        {
-            return None;
-        }
-        let syn::Stmt::Expr(expression, semicolon) = &method.block.stmts[0] else {
-            return None;
-        };
-        let mut expression = expression;
-        let mut returned = false;
-        loop {
-            expression = match expression {
-                syn::Expr::Return(value) => {
-                    returned = true;
-                    value.expr.as_deref()?
+impl Footprint {
+    fn tokens(&mut self, tokens: TokenStream) {
+        for token in tokens {
+            match token {
+                TokenTree::Group(group) => {
+                    if self.excluded(group.span()) {
+                        continue;
+                    }
+                    self.record(group.span_open());
+                    self.record(group.span_close());
+                    self.tokens(group.stream());
                 }
-                syn::Expr::Paren(value) => &value.expr,
-                syn::Expr::Group(value) => &value.expr,
-                _ => break,
-            };
-        }
-        if semicolon.is_some() && !returned {
-            return None;
-        }
-        let syn::Expr::Call(constructor) = expression else {
-            return None;
-        };
-        if !matches!(constructor.func.as_ref(), syn::Expr::Path(value)
-            if value.qself.is_none() && value.path.is_ident("Self"))
-            || constructor.args.is_empty()
-        {
-            return None;
-        }
-        if constructor.args.len() == 1 {
-            let (path, ty) = Self::type_id_call(&constructor.args[0])?;
-            let matches_parameters = match (ty, parameters.as_slice()) {
-                (Type::Path(value), [parameter]) => {
-                    value.qself.is_none() && value.path.is_ident(parameter)
-                }
-                (Type::Tuple(tuple), params)
-                    if params.len() >= 2 && tuple.elems.len() == params.len() =>
-                {
-                    tuple.elems.iter().zip(params).all(|(elem, parameter)| {
-                        matches!(
-                            elem,
-                            Type::Path(value) if value.qself.is_none() && value.path.is_ident(parameter)
-                        )
-                    })
-                }
-                _ => false,
-            };
-            return matches_parameters.then_some((path, parameters.len()));
-        }
-        if constructor.args.len() != parameters.len() {
-            return None;
-        }
-        let mut expected_path = None;
-        for (arg, parameter) in constructor.args.iter().zip(&parameters) {
-            let (path, ty) = Self::type_id_call(arg)?;
-            if !matches!(ty, Type::Path(value) if value.qself.is_none() && value.path.is_ident(parameter))
-            {
-                return None;
-            }
-            if let Some(prev) = &expected_path {
-                if *prev != path {
-                    return None;
-                }
-            } else {
-                expected_path = Some(path);
+                other => self.record(other.span()),
             }
         }
-        expected_path.map(|path| (path, parameters.len()))
     }
 
-    pub(super) fn type_id_call(arg: &syn::Expr) -> Option<(String, &Type)> {
-        let syn::Expr::Call(identity) = arg else {
-            return None;
-        };
-        let syn::Expr::Path(value) = identity.func.as_ref() else {
-            return None;
-        };
-        if value.qself.is_some() || !identity.args.is_empty() || value.path.segments.len() < 2 {
-            return None;
-        }
-        let method = value.path.segments.last()?;
-        let syn::PathArguments::AngleBracketed(arguments) = &method.arguments else {
-            return None;
-        };
-        if method.ident != "of" || arguments.args.len() != 1 {
-            return None;
-        }
-        let syn::GenericArgument::Type(ty) = &arguments.args[0] else {
-            return None;
-        };
-        let mut path = value.path.clone();
-        path.segments.pop();
-        if path
-            .segments
-            .iter()
-            .any(|segment| !matches!(segment.arguments, syn::PathArguments::None))
-        {
-            return None;
-        }
-        Some((References::path(&path), ty))
+    fn excluded(&self, span: Span) -> bool {
+        let start = span.start();
+        let end = span.end();
+        self.test_spans.iter().any(|(first, last)| {
+            (start.line, start.column) >= *first && (end.line, end.column) <= *last
+        })
     }
 
-    pub(super) fn default_markers(block: &syn::Block) -> Option<Vec<String>> {
-        if block.stmts.len() != 1 {
-            return None;
+    fn record(&mut self, span: Span) {
+        if !self.excluded(span) {
+            self.lines.extend(span.start().line..=span.end().line);
         }
-        let syn::Stmt::Expr(expression, None) = &block.stmts[0] else {
-            return None;
-        };
-        let mut markers = Vec::new();
-        match expression {
-            syn::Expr::Path(value) if value.qself.is_none() && value.path.is_ident("Self") => {}
-            syn::Expr::Call(value) if matches!(value.func.as_ref(), syn::Expr::Path(path) if path.qself.is_none() && path.path.is_ident("Self")) => {
-                for argument in &value.args {
-                    let syn::Expr::Path(value) = argument else {
-                        return None;
-                    };
-                    if value.qself.is_some() {
-                        return None;
-                    }
-                    markers.push(References::path(&value.path));
-                }
-            }
-            syn::Expr::Struct(value)
-                if value.qself.is_none() && value.path.is_ident("Self") && value.rest.is_none() =>
-            {
-                for field in &value.fields {
-                    let syn::Expr::Path(value) = &field.expr else {
-                        return None;
-                    };
-                    if value.qself.is_some() {
-                        return None;
-                    }
-                    markers.push(References::path(&value.path));
-                }
-            }
-            _ => return None,
+    }
+
+    fn ignore(&mut self, value: &impl Spanned) {
+        let span = value.span();
+        let start = span.start();
+        let end = span.end();
+        self.test_spans
+            .push(((start.line, start.column), (end.line, end.column)));
+    }
+}
+
+impl<'ast> Visit<'ast> for Footprint {
+    fn visit_expr_closure(&mut self, value: &'ast ExprClosure) {
+        self.closure = true;
+        visit::visit_expr_closure(self, value);
+    }
+
+    fn visit_item(&mut self, value: &'ast Item) {
+        if Usage::test_only(Usage::item_attributes(value)) {
+            self.ignore(value);
+            return;
         }
-        Some(markers)
+        visit::visit_item(self, value);
+    }
+
+    fn visit_expr(&mut self, value: &'ast Expr) {
+        if Usage::test_only(Usage::expression_attributes(value)) {
+            self.ignore(value);
+            return;
+        }
+        visit::visit_expr(self, value);
+    }
+
+    fn visit_local(&mut self, value: &'ast Local) {
+        if Usage::test_only(&value.attrs) {
+            self.ignore(value);
+            return;
+        }
+        visit::visit_local(self, value);
+    }
+
+    fn visit_arm(&mut self, value: &'ast Arm) {
+        if Usage::test_only(&value.attrs) {
+            self.ignore(value);
+            return;
+        }
+        visit::visit_arm(self, value);
     }
 }

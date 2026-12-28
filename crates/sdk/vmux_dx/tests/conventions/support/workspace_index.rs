@@ -9,7 +9,10 @@ use std::thread;
 use syn::File;
 
 use super::ast::crate_dir_of;
-use super::git::{list_base_crate_tree, read_git_blob, read_git_blobs_batch, resolve_merge_base};
+use super::git::{
+    list_base_crate_tree, list_renames_since_base, read_git_blob, read_git_blobs_batch,
+    resolve_merge_base,
+};
 use crate::Workspace;
 use crate::compiler_inputs::CompilerInputs;
 
@@ -164,6 +167,7 @@ pub(crate) struct WorkspaceIndex {
     ast_worker: OnceLock<AstWorker>,
     merge_base: OnceLock<String>,
     base_crate_tree: OnceLock<Vec<String>>,
+    git_renames: OnceLock<BTreeMap<String, String>>,
     git_blobs: Mutex<HashMap<String, Option<String>>>,
 }
 
@@ -176,6 +180,7 @@ impl WorkspaceIndex {
             ast_worker: OnceLock::new(),
             merge_base: OnceLock::new(),
             base_crate_tree: OnceLock::new(),
+            git_renames: OnceLock::new(),
             git_blobs: Mutex::new(HashMap::new()),
         }
     }
@@ -200,6 +205,11 @@ impl WorkspaceIndex {
     pub(crate) fn base_crate_tree(&self) -> &[String] {
         self.base_crate_tree
             .get_or_init(|| list_base_crate_tree(&self.root, self.merge_base()))
+    }
+
+    pub(crate) fn git_renames(&self) -> &BTreeMap<String, String> {
+        self.git_renames
+            .get_or_init(|| list_renames_since_base(&self.root, self.merge_base()))
     }
 
     pub(crate) fn manifests(&self) -> &[WorkspaceManifest] {
