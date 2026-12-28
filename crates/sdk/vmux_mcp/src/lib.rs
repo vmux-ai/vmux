@@ -9,8 +9,15 @@ pub use connection::McpConnectionPlugin;
 pub use connector_tools::ConnectorToolPlugin;
 #[cfg(feature = "host")]
 pub use disclosure::ToolDisclosureMode;
-pub use dotfiles::*;
-pub use mcp::*;
+pub use dotfiles::{
+    AdoptDotfile, ApplyEnabledDotfiles, DisableDotfilePackage, DiscoverDotfilePackages,
+    DotfileLink, DotfileLinkState, DotfilePlan, DotfileToolPlugin, DotfilesManifest,
+    ImportAvailableDotfiles, ImportDotfiles, LinkDotfilePackage, PlanDotfilePackage,
+    UnlinkDotfilePackage,
+};
+#[cfg(feature = "host")]
+pub use mcp::{McpConfigDocument, McpDocumentError};
+pub use mcp::{McpManifest, McpServerManifest, McpToolPlugin, McpTransport};
 #[cfg(feature = "host")]
 pub use mcp_config::{
     McpAuthSpec, McpConfigError, McpConfigFile, McpConfigScope, McpDisclosure, McpLayerInput,
@@ -122,8 +129,8 @@ impl Plugin for McpPlugin {
             vmux_tool::ToolRuntimePlugin,
             vmux_tool::NpmToolPlugin,
             vmux_tool::HomebrewToolPlugin,
-            mcp::McpToolPlugin,
-            dotfiles::DotfileToolPlugin,
+            McpToolPlugin,
+            DotfileToolPlugin,
         ));
         #[cfg(feature = "host")]
         app.add_plugins((

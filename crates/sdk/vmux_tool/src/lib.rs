@@ -9,20 +9,36 @@ pub use execution::{
     AsyncToolExecution, ToolCommandOutput, ToolExecutionContext, ToolExecutionFuture, ToolExecutor,
 };
 #[cfg(feature = "host")]
-pub use homebrew::*;
+pub use homebrew::{BrewfileImport, HomebrewToolPlugin, ImportBrewfile, ImportedBrewfile};
 pub use input::ToolInputPlugin;
 #[cfg(feature = "host")]
-pub use manifest::*;
+pub(crate) use manifest::BrewPackageNames;
 #[cfg(feature = "host")]
-pub use npm::*;
+pub use manifest::{
+    DotfilesManifest, Lease, ToolStore, ToolStoreExecution, ToolStorePaths, ToolsManifest,
+    ToolsManifestError,
+};
+#[cfg(feature = "host")]
+pub use npm::{
+    ImportNpmManifest, ImportedNpmManifest, NpmManifest, NpmManifestError, NpmProvider,
+    NpmToolPlugin,
+};
 #[cfg(feature = "host")]
 pub use package::{Published as ToolPackagePublished, ToolPackageRequester};
-pub use provider::*;
+pub use provider::{ToolProviderBinding, ToolProviderId};
 #[cfg(feature = "host")]
-pub use query::*;
+pub use query::{
+    AgentWorkingDirectory, ToolQueryHandled, ToolQueryMessage, ToolQueryRequest, ToolQueryRouteSet,
+    ToolQueryRuntimePlugin,
+};
 #[cfg(feature = "host")]
 pub use query_plugin::ToolQueryPlugin;
-pub use registry::*;
+pub use registry::{
+    AcpSessionContext, AcpTerminalContext, AddedTool, ToolCall, ToolCatalog, ToolCatalogQuery,
+    ToolCommand, ToolCommandFallback, ToolDefinition, ToolDispatchError, ToolDispatchFlush,
+    ToolDispatchSet, ToolInput, ToolInputRegistration, ToolInvocation, ToolQuery,
+    ToolRegistryError, ToolRegistryPlugin, ToolRequestSet, ToolResolveSet, UnclaimedToolInvocation,
+};
 #[cfg(feature = "host")]
 pub use runtime::{
     ExternalToolOperation, ToolInventoryChanged, ToolOperationCancelSet, ToolOperationFailed,

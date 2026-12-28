@@ -9,6 +9,8 @@ use std::process;
 use std::ptr;
 
 use bevy_app::App;
+#[cfg(feature = "debug")]
+use cef::ImplCommandLine;
 use cef::args::Args;
 use cef::{CommandLine, Settings, execute_process, initialize};
 

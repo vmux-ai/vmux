@@ -32,7 +32,10 @@ mod handle;
 mod lease;
 mod platform;
 pub mod process {
-    pub use crate::platform::*;
+    pub use crate::platform::{
+        BoundedOutput, BoundedProcess, BoundedProcessOptions, Descriptors, GIT_ISOLATED_ENV_VARS,
+        GitEnv, OwnedProcessGroup, OwnedProcessGroupIo, ProcessError, ProcessGroup, Reaper,
+    };
 }
 mod retry;
 mod schedule;
