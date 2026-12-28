@@ -131,7 +131,7 @@ fn publish_diff(
             removed: diff.stats.removed,
             rows,
         };
-        commands.trigger(vmux_ecs::FileUiStateWrite::from_event(entity, &state));
+        commands.trigger(vmux_contract::FileUiStateWrite::from_event(entity, &state));
     }
 }
 

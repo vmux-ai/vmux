@@ -4,7 +4,9 @@ use bevy_app::{App, Plugin, Startup};
 use bevy_ecs::prelude::*;
 use serde::Deserialize;
 use vmux_api::{BinEvent, PageReady, UiEvent};
-use vmux_ecs::{EffectiveStartupUrl, Ready};
+use vmux_ecs::Ready;
+
+use crate::EffectiveStartupUrl;
 
 use crate::manifest::{FeatureManifest, FeatureManifestOwner, FeaturePlugin};
 

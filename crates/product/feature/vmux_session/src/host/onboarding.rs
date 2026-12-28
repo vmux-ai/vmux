@@ -82,7 +82,10 @@ fn begin(
     pending: Query<(), With<crate::SetupPending>>,
     restore: Query<&vmux_contract::store::WorkspaceRestore>,
     pages: Query<(&vmux_ecs::PageMetadata, &ChildOf), With<vmux_ecs::page::HostsPage>>,
-    stacks: Query<(&vmux_ecs::PageMetadata, Has<vmux_ecs::Active>), With<vmux_ecs::PageNavigation>>,
+    stacks: Query<
+        (&vmux_ecs::PageMetadata, Has<vmux_ecs::Active>),
+        With<vmux_contract::PageNavigation>,
+    >,
     mut commands: Commands,
 ) {
     let (owner, draft) = draft.into_inner();
@@ -227,10 +230,10 @@ fn connect(
     draft.paused = false;
     draft.failed = false;
     draft.dirty = true;
-    requests
-        .commands
-        .entity(parent.parent())
-        .remove::<(vmux_ecs::PendingPrompt, vmux_ecs::PendingPromptAttachments)>();
+    requests.commands.entity(parent.parent()).remove::<(
+        vmux_contract::PendingPrompt,
+        vmux_contract::PendingPromptAttachments,
+    )>();
     if let Some((session, _, _)) = previous {
         requests.commands.entity(parent.parent()).insert((
             vmux_ecs::EntityTarget::<crate::Session>::new(session),

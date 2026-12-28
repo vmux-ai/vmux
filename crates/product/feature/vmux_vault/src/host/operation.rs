@@ -302,7 +302,7 @@ fn drain(
         &Generation<VaultNamespace>,
     )>,
     mut subscribers: OperationSubscribers,
-    mut stack_requests: MessageWriter<vmux_ecs::OpenRequest>,
+    mut stack_requests: MessageWriter<vmux_contract::OpenRequest>,
 ) {
     for (entity, context, target, accepted, mut task, is_sync, is_github) in &mut operations {
         let valid = registry
@@ -325,9 +325,9 @@ fn drain(
                     .and_then(|subscriber| subscriber.state.operation.as_ref())
                     .is_some_and(|o| o.operation_id == context.operation_id)
             {
-                stack_requests.write(vmux_ecs::OpenRequest {
+                stack_requests.write(vmux_contract::OpenRequest {
                     url: Some(progress.url.clone()),
-                    policy: vmux_ecs::OpenPolicy::ReplaceStartup,
+                    policy: vmux_contract::OpenPolicy::ReplaceStartup,
                 });
                 subscribers.authorize(webview, context.operation_id, progress);
             }
@@ -606,7 +606,7 @@ mod tests {
         };
         let mut app = App::new();
         app.insert_resource(wake)
-            .add_message::<vmux_ecs::OpenRequest>()
+            .add_message::<vmux_contract::OpenRequest>()
             .add_plugins((
                 vmux_ecs::GenerationPlugin::<VaultNamespace>::default(),
                 vmux_ecs::GenerationPlugin::<crate::host::key::VaultKey>::default(),
@@ -667,7 +667,7 @@ mod tests {
         let (wake, wakes) = TestJobWake::channel(8);
         let mut app = App::new();
         app.insert_resource(wake)
-            .add_message::<vmux_ecs::OpenRequest>()
+            .add_message::<vmux_contract::OpenRequest>()
             .add_systems(Update, drain);
         let namespace = app
             .world_mut()

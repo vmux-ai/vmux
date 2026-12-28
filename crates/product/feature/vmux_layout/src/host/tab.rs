@@ -10,13 +10,13 @@ pub use command::{
 use input::TabInputPlugin;
 use picker::TabPickerPlugin;
 pub use picker::{JumpToNodeRequest, RenameTabPromptRequest};
-use vmux_contract::store::WorkspaceStore;
-use vmux_ecs::launcher::LauncherDismissRequest;
-pub use vmux_ecs::layout::tab::{
-    LiveTab, Tab, TabCustomName, TabDirDecided, TabHierarchy, TabWorkspace, TabWorktree,
+use vmux_contract::launcher::LauncherDismissRequest;
+pub use vmux_contract::layout::tab::{
+    LiveTab, Tab, TabBundle, TabCustomName, TabDirDecided, TabHierarchy, TabWorkspace, TabWorktree,
     TabWorktreeUnavailable,
 };
-pub use vmux_ecs::workspace::TabCommandSet;
+use vmux_contract::store::WorkspaceStore;
+pub use vmux_contract::workspace::TabCommandSet;
 use vmux_ecs::{LastActivatedAt, Order};
 use vmux_store::SchemaPlugin;
 
@@ -51,7 +51,7 @@ impl Plugin for TabPlugin {
             ))
             .register_type::<Option<String>>()
             .add_message::<CloseTabRequest>()
-            .add_message::<vmux_ecs::NewTabRequest>()
+            .add_message::<vmux_contract::NewTabRequest>()
             .add_message::<LauncherDismissRequest>()
             .configure_sets(
                 Update,
@@ -142,8 +142,8 @@ fn open(
             .filter(|url| !url.is_empty())
             .or_else(|| focused_space.startup_url());
         let content = match requested {
-            Some(url) => TabLayoutSpawnContent::url(url, None),
-            None => TabLayoutSpawnContent::startup_url_or_prompt(),
+            Some(url) => TabLayoutSpawnContent::from((url, None)),
+            None => TabLayoutSpawnContent::default(),
         };
         layout_requests.write(TabLayoutSpawnRequest {
             space,
@@ -177,7 +177,7 @@ fn create(
             primary_window: window,
             name: Some(format!("Tab {}", tabs.iter().count() + 1)),
             startup_dir,
-            content: TabLayoutSpawnContent::startup_url_or_prompt(),
+            content: TabLayoutSpawnContent::default(),
             clear_pending_stack: true,
             focus: true,
             retire_tab: None,
@@ -378,7 +378,7 @@ fn rename(
 }
 
 fn new(
-    mut requests: PopulatedMessageReader<vmux_ecs::NewTabRequest>,
+    mut requests: PopulatedMessageReader<vmux_contract::NewTabRequest>,
     tabs: Query<Entity, With<Tab>>,
     focused_window: crate::window::FocusedWindow,
     focused_space: crate::space::FocusedSpace,
@@ -396,10 +396,10 @@ fn new(
             primary_window: window,
             name: Some(name),
             startup_dir,
-            content: TabLayoutSpawnContent::url(
+            content: TabLayoutSpawnContent::from((
                 request.url.clone(),
                 request.pending_prompt.clone(),
-            ),
+            )),
             clear_pending_stack: true,
             focus: true,
             retire_tab: None,

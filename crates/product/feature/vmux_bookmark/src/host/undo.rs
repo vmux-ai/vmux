@@ -3,9 +3,10 @@ use std::marker::PhantomData;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use serde::{Deserialize, Serialize};
+use vmux_contract::{Bookmark, BookmarkOrder, Folder, Pin};
 use vmux_ecs::{
-    Bookmark, BookmarkOrder, Collapsed, Folder, PageMetadata, Pin, RecentsPlugin, RecentsSet,
-    RecordRecent, RedoApplied, RemoveRecent, UndoApplied, UndoPlugin, UndoSet, Uuid,
+    Collapsed, PageMetadata, RecentsPlugin, RecentsSet, RecordRecent, RedoApplied, RemoveRecent,
+    UndoApplied, UndoPlugin, UndoSet, Uuid,
 };
 
 use super::{BookmarkEntities, BookmarkRequestSet, SyncPhase};

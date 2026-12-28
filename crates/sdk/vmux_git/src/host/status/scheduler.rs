@@ -4,7 +4,6 @@ use std::time::{Duration, Instant};
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
-use vmux_ecs::{FileUiStateUpdates, FileUiStateWrite};
 use vmux_path::PathIdentity;
 
 use crate::event::{FileStatus, GitFileStatus};
@@ -36,12 +35,7 @@ impl Plugin for StatusSchedulerPlugin {
                     .chain()
                     .in_set(StatusSet::Refresh),
             )
-            .add_systems(
-                Update,
-                (dispatch_requests, publish_file_state)
-                    .chain()
-                    .in_set(StatusSet::Dispatch),
-            );
+            .add_systems(Update, dispatch_requests.in_set(StatusSet::Dispatch));
         if app
             .world_mut()
             .query_filtered::<Entity, With<GitStatusScheduler>>()
@@ -458,18 +452,6 @@ fn dispatch_requests(
             requests: identities,
             task,
         });
-    }
-}
-
-fn publish_file_state(
-    files: Query<(Entity, &FileGit), Changed<FileGit>>,
-    pages: Query<(), With<FileUiStateUpdates>>,
-    mut commands: Commands,
-) {
-    for (entity, file) in &files {
-        if pages.contains(entity) {
-            commands.trigger(FileUiStateWrite::from_event(entity, &file.state));
-        }
     }
 }
 

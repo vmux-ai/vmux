@@ -8,7 +8,7 @@ use vmux_api::target::TargetSpec;
 use vmux_contract::agent::{
     AgentCommandResponse, AgentReply, AgentRequestApplySet, AgentRequestBlocked, AgentRequestReady,
 };
-use vmux_ecs::layout::target::LayoutTargets;
+use vmux_contract::layout::target::LayoutTargets;
 use vmux_ecs::{LastActivatedAt, LayoutSet, OperationState};
 
 use super::allocation::PendingAgentPlacement;

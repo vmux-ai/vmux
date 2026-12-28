@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_api::command_bar::StartGoToBranch;
-use vmux_ecs::launcher::{HostsLauncher, WorkspaceSelectionError, WorkspaceSelectionState};
+use vmux_contract::launcher::{HostsLauncher, WorkspaceSelectionError, WorkspaceSelectionState};
 use vmux_ecs::{
     OperationBundle, OperationRetained, OperationState, OperationTarget, OperationTargetRevision,
     PageMetadata, UiEvent,

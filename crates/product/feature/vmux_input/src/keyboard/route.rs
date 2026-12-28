@@ -14,8 +14,9 @@ use bevy_window::prelude::*;
 use std::collections::HashSet;
 use std::time::{Duration, Instant};
 use vmux_api::input::KeyModifiers;
+use vmux_contract::TuiWindow;
 use vmux_contract::team::User;
-use vmux_ecs::{Active, DomainSet, PipelinePlugin, TuiWindow};
+use vmux_ecs::{Active, DomainSet, PipelinePlugin};
 use vmux_feature::command::{ChordLookup, CommandInvocation, KeyCombo, Keymap, Shortcut};
 
 pub(super) struct KeyboardRoutePlugin;

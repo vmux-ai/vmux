@@ -3,11 +3,11 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::relationship::Relationship;
 use vmux_api::protocol::{ClientMessage, ProcessId};
+use vmux_contract::layout::pane::Pane;
+use vmux_contract::layout::stack::{Stack, StackBundle};
+use vmux_contract::page::PaneRestartRequest;
 use vmux_contract::terminal::{TerminalSpawnRequest, TerminalSpawnTarget};
 use vmux_ecs::LastActivatedAt;
-use vmux_ecs::layout::pane::Pane;
-use vmux_ecs::layout::stack::Stack;
-use vmux_ecs::page::PaneRestartRequest;
 use vmux_ecs::{DomainSet, KeyboardOwner, PageMetadata, PipelinePlugin, PresentSet};
 use vmux_transport::{
     ServiceConnected, ServiceDetaching, ServiceMessageSet, ServicePersistent, ServiceRequest,
@@ -63,7 +63,7 @@ fn prewarm(settings: Query<&TerminalSettings, Added<TerminalSettings>>, mut comm
 }
 
 fn seed_renderer(
-    added: On<Add<vmux_ecs::layout::surface::WarmPageSpare>>,
+    added: On<Add<vmux_contract::layout::surface::WarmPageSpare>>,
     pages: Query<&PageMetadata, Without<Terminal>>,
     mut commands: Commands,
 ) {
@@ -212,7 +212,11 @@ fn respond_spawn(
             TerminalSpawnTarget::Stack(stack) => (stack, None),
             TerminalSpawnTarget::NewStackInPane(pane) => (
                 commands
-                    .spawn((Stack::bundle(), LastActivatedAt::now(), ChildOf(pane)))
+                    .spawn((
+                        StackBundle::default(),
+                        LastActivatedAt::now(),
+                        ChildOf(pane),
+                    ))
                     .id(),
                 Some(pane),
             ),
@@ -259,7 +263,7 @@ fn respond_stack_spawn(
             LastActivatedAt(0)
         };
         let stack = commands
-            .spawn((Stack::bundle(), stack_ts, ChildOf(request.pane)))
+            .spawn((StackBundle::default(), stack_ts, ChildOf(request.pane)))
             .id();
         let title = request
             .cwd
@@ -503,7 +507,7 @@ mod tests {
             .add_systems(Update, respond_spawn);
         app.world_mut().spawn(test_settings());
         let dead_pane = app.world_mut().spawn(Pane).id();
-        let dead_stack = app.world_mut().spawn(Stack::bundle()).id();
+        let dead_stack = app.world_mut().spawn(StackBundle::default()).id();
         app.world_mut().entity_mut(dead_pane).despawn();
         app.world_mut().entity_mut(dead_stack).despawn();
 

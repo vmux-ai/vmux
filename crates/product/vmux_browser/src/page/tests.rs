@@ -2,10 +2,10 @@ use super::resolve::{PageOpenTargetResolver, PageResolvePlugin, ResolvedOpenTarg
 use super::*;
 use bevy_ecs::system::SystemState;
 use vmux_cef::core::prelude::WebviewRendererTerminatedEvent;
-use vmux_ecs::layout::pane::Pane;
-use vmux_ecs::layout::stack::{ActiveStack, Stack};
-use vmux_ecs::layout::surface::{Browser, Current, SurfaceBlocked};
-use vmux_ecs::layout::tab::Retiring;
+use vmux_contract::layout::pane::Pane;
+use vmux_contract::layout::stack::{ActiveStack, LocalActiveStackBundle, Stack, StackBundle};
+use vmux_contract::layout::surface::{Browser, Current, SurfaceBlocked};
+use vmux_contract::layout::tab::Retiring;
 use vmux_ecs::{PageOpenId, PageOpenTarget};
 
 #[test]
@@ -14,16 +14,14 @@ fn active_target_never_reuses_a_retiring_stack() {
     let pane = app.world_mut().spawn(Pane).id();
     let retiring = app
         .world_mut()
-        .spawn((Stack::bundle(), Retiring, ChildOf(pane)))
+        .spawn((StackBundle::default(), Retiring, ChildOf(pane)))
         .id();
-    app.world_mut().spawn(
-        ActiveStack {
+    app.world_mut()
+        .spawn(LocalActiveStackBundle::from(ActiveStack {
             tab: None,
             pane: Some(pane),
             stack: Some(retiring),
-        }
-        .local_bundle(),
-    );
+        }));
 
     let result = {
         let world = app.world_mut();
@@ -81,7 +79,7 @@ fn superseded_task_does_not_remove_a_newer_restore_owner() {
     let current = PageOpenId::new();
     let stack = app
         .world_mut()
-        .spawn((PageNavigation::new(current), PageRestore))
+        .spawn((PageNavigation(current), PageRestore))
         .id();
     let task = app
         .world_mut()
@@ -168,12 +166,13 @@ fn page_open_snapshot_waits_for_its_requested_surface() {
     let request = PageOpenId::new();
     let stack = app
         .world_mut()
-        .spawn((Stack::bundle(), PageNavigation::new(request)))
+        .spawn((StackBundle::default(), PageNavigation(request)))
         .id();
     let old_surface = app.world_mut().spawn((Browser, ChildOf(stack))).id();
-    app.world_mut()
-        .entity_mut(stack)
-        .insert(Current::new(Some(old_surface), PageMetadata::default()));
+    app.world_mut().entity_mut(stack).insert(Current {
+        surface: Some(old_surface),
+        metadata: PageMetadata::default(),
+    });
     let task = app
         .world_mut()
         .spawn((

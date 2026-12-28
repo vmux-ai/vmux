@@ -9,7 +9,8 @@ pub use host::{
 };
 pub use store::{BookmarkDefaults, BookmarkStorePlugin};
 pub use vmux_api::bookmark::SmartBookmarkFolder;
-pub use vmux_ecs::{Bookmark, BookmarkOrder, Collapsed, Folder, PageMetadata, Pin, Uuid};
+pub use vmux_contract::{Bookmark, BookmarkOrder, Folder, Pin};
+pub use vmux_ecs::{Collapsed, PageMetadata, Uuid};
 
 #[cfg(feature = "host")]
 #[vmux_feature::manifest]

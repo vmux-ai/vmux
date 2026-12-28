@@ -2,10 +2,13 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use bevy_time::prelude::*;
 use vmux_api::PageIcon;
+use vmux_contract::PageOpenTask;
+use vmux_contract::layout::surface::{
+    HostedPageBundle, RendererPool, SurfaceBlocked, SurfaceHandoff,
+};
 use vmux_contract::session::Session;
 use vmux_contract::session::surface::{SessionManagerView, SessionView, SetupTarget, SetupView};
-use vmux_ecs::layout::surface::{HostedPageBundle, RendererPool, SurfaceBlocked, SurfaceHandoff};
-use vmux_ecs::{EntityTarget, PageMetadata, PageOpenTask};
+use vmux_ecs::{EntityTarget, PageMetadata};
 use vmux_flex::Visibility;
 
 pub(super) use self::catalog::AcpCatalog;
@@ -43,7 +46,7 @@ impl PageSurfaceOpener<'_, '_> {
         previous: Vec<Entity>,
         nav: vmux_ecs::PageOpenId,
     ) -> SurfaceHandoff {
-        SurfaceHandoff::new(previous, nav, 0, self.time.elapsed())
+        SurfaceHandoff::from((previous, nav, 0, self.time.elapsed()))
     }
 
     pub(in crate::host) fn acquire(
@@ -83,7 +86,7 @@ impl PageSurfaceOpener<'_, '_> {
         }
         commands
             .spawn((
-                HostedPageBundle::new(url, title),
+                HostedPageBundle::from((url, title)),
                 handoff,
                 ChildOf(task.stack),
             ))

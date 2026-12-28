@@ -11,8 +11,8 @@ use vmux_cef::prelude::{
     BinIpcSurfaceGeneration, Browsers, HostWindow, WebviewWindowed, set_windowed_frame,
     try_raise_windowed_to_front,
 };
-use vmux_ecs::layout::surface::LayoutCef;
-use vmux_ecs::layout::window::FocusedWindow;
+use vmux_contract::layout::surface::LayoutCef;
+use vmux_contract::layout::window::FocusedWindow;
 
 use crate::platform::WindowedViewWindowMatch;
 

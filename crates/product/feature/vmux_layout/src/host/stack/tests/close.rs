@@ -8,7 +8,7 @@ use crate::pane::Pane;
 use crate::presentation::{Retiring, Transition};
 use crate::tab::{CloseTabRequest, Tab};
 
-use super::super::{CloseRequest, CloseStackRequest, Stack, StackPlugin};
+use super::super::{CloseRequest, CloseStackReason, CloseStackRequest, Stack, StackPlugin};
 use super::{build_hierarchy, close_request_app, test_settings};
 
 #[derive(Resource)]
@@ -54,7 +54,10 @@ fn startup_page_offers_inner_close_before_protecting_the_last_stack() {
         .id();
     app.world_mut().entity_mut(stack).insert((
         metadata.clone(),
-        crate::page_slot::Current::new(Some(page), metadata),
+        crate::page_slot::Current {
+            surface: Some(page),
+            metadata,
+        },
     ));
     app.world_mut().write_message(CloseRequest);
     app.update();
@@ -90,7 +93,10 @@ fn close_stack_request_despawns_target_keeps_siblings() {
 
     app.world_mut()
         .resource_mut::<Messages<CloseStackRequest>>()
-        .write(CloseStackRequest::tidying(s1));
+        .write(CloseStackRequest {
+            stack: s1,
+            reason: CloseStackReason::Tidying,
+        });
     app.update();
 
     assert!(app.world().get_entity(s1).is_err(), "target despawned");
@@ -121,8 +127,14 @@ fn duplicate_close_requests_despawn_a_stack_once() {
     let mut requests = app
         .world_mut()
         .resource_mut::<Messages<CloseStackRequest>>();
-    requests.write(CloseStackRequest::by_user(target));
-    requests.write(CloseStackRequest::by_user(target));
+    requests.write(CloseStackRequest {
+        stack: target,
+        reason: CloseStackReason::ByUser,
+    });
+    requests.write(CloseStackRequest {
+        stack: target,
+        reason: CloseStackReason::ByUser,
+    });
     app.update();
 
     assert!(app.world().get_entity(target).is_err());
@@ -152,10 +164,16 @@ fn closing_every_stack_in_one_frame_creates_one_replacement() {
 
     app.world_mut()
         .resource_mut::<Messages<CloseStackRequest>>()
-        .write(CloseStackRequest::by_user(second));
+        .write(CloseStackRequest {
+            stack: second,
+            reason: CloseStackReason::ByUser,
+        });
     app.world_mut()
         .resource_mut::<Messages<CloseStackRequest>>()
-        .write(CloseStackRequest::by_user(first));
+        .write(CloseStackRequest {
+            stack: first,
+            reason: CloseStackReason::ByUser,
+        });
     app.update();
 
     assert!(app.world().get_entity(first).is_err());
@@ -203,7 +221,10 @@ fn resetting_a_pane_retains_every_old_stack_until_replacement() {
 
     app.world_mut()
         .resource_mut::<Messages<CloseStackRequest>>()
-        .write(CloseStackRequest::reset_pane(incoming));
+        .write(CloseStackRequest {
+            stack: incoming,
+            reason: CloseStackReason::ResetPane,
+        });
     app.update();
 
     let replacement = app
@@ -249,7 +270,10 @@ fn closing_a_retained_stack_defers_retirement_to_its_owner() {
 
     app.world_mut()
         .resource_mut::<Messages<CloseStackRequest>>()
-        .write(CloseStackRequest::by_user(outgoing));
+        .write(CloseStackRequest {
+            stack: outgoing,
+            reason: CloseStackReason::ByUser,
+        });
     app.update();
 
     assert!(app.world().get_entity(outgoing).is_ok());
@@ -288,7 +312,10 @@ fn close_request_ignores_an_already_retiring_stack() {
 
     app.world_mut()
         .resource_mut::<Messages<CloseStackRequest>>()
-        .write(CloseStackRequest::by_user(retiring));
+        .write(CloseStackRequest {
+            stack: retiring,
+            reason: CloseStackReason::ByUser,
+        });
     app.update();
 
     assert!(app.world().get_entity(retiring).is_ok());
@@ -325,7 +352,10 @@ fn close_request_ignores_a_stack_inside_a_retiring_tab() {
 
     app.world_mut()
         .resource_mut::<Messages<CloseStackRequest>>()
-        .write(CloseStackRequest::by_user(stack));
+        .write(CloseStackRequest {
+            stack,
+            reason: CloseStackReason::ByUser,
+        });
     app.update();
 
     assert!(app.world().get_entity(stack).is_ok());
@@ -379,7 +409,10 @@ fn closing_background_tabs_last_stack_targets_its_own_tab() {
 
     app.world_mut()
         .resource_mut::<Messages<CloseStackRequest>>()
-        .write(CloseStackRequest::by_user(background_stack));
+        .write(CloseStackRequest {
+            stack: background_stack,
+            reason: CloseStackReason::ByUser,
+        });
     app.update();
 
     let close_requests: Vec<_> = app
@@ -418,7 +451,10 @@ fn tidying_the_last_stack_in_a_pane_leaves_the_pane_alone() {
 
     app.world_mut()
         .resource_mut::<Messages<CloseStackRequest>>()
-        .write(CloseStackRequest::tidying(only));
+        .write(CloseStackRequest {
+            stack: only,
+            reason: CloseStackReason::Tidying,
+        });
     app.update();
 
     assert!(app.world().get_entity(only).is_ok(), "never empties a pane");
@@ -461,7 +497,10 @@ fn closing_an_inactive_stack_by_id_leaves_activation_where_it_was() {
 
     app.world_mut()
         .resource_mut::<Messages<CloseStackRequest>>()
-        .write(CloseStackRequest::by_user(middle));
+        .write(CloseStackRequest {
+            stack: middle,
+            reason: CloseStackReason::ByUser,
+        });
     app.update();
 
     assert!(
@@ -504,7 +543,10 @@ fn closing_the_active_stack_keeps_it_until_the_successor_is_presented() {
 
     app.world_mut()
         .resource_mut::<Messages<CloseStackRequest>>()
-        .write(CloseStackRequest::by_user(active));
+        .write(CloseStackRequest {
+            stack: active,
+            reason: CloseStackReason::ByUser,
+        });
     app.update();
 
     assert!(app.world().get_entity(active).is_ok());
@@ -557,7 +599,10 @@ fn closing_an_unpresented_close_successor_preserves_every_close_obligation() {
 
     app.world_mut()
         .resource_mut::<Messages<CloseStackRequest>>()
-        .write(CloseStackRequest::by_user(pending));
+        .write(CloseStackRequest {
+            stack: pending,
+            reason: CloseStackReason::ByUser,
+        });
     app.update();
 
     assert!(app.world().get_entity(visible).is_ok());
@@ -603,7 +648,10 @@ fn closing_an_unpresented_focus_successor_restores_its_predecessor() {
 
     app.world_mut()
         .resource_mut::<Messages<CloseStackRequest>>()
-        .write(CloseStackRequest::by_user(pending));
+        .write(CloseStackRequest {
+            stack: pending,
+            reason: CloseStackReason::ByUser,
+        });
     app.update();
 
     assert!(app.world().get_entity(pending).is_err());

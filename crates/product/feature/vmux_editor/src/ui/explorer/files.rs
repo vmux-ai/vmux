@@ -1,7 +1,7 @@
 use crate::ui::state::FileUi;
 
 use dioxus::prelude::*;
-use vmux_ecs::event::*;
+use vmux_contract::event::*;
 use vmux_ui::components::tree_row::{FILE_TREE_LIST_GROUP, FILE_TREE_ROW_BASE, TreeRowAccent};
 use vmux_ui::components::tree_view::{FlatTreeRow, VirtualTree};
 use vmux_ui::components::virtual_list::{VirtualListRow, VirtualRange};

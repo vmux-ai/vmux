@@ -6,8 +6,8 @@ use vmux_api::extension::{
     ExtFilterRequest, ExtInstallPhase, ExtInstallProgress, ExtOpenManagerRequest, ExtPinRequest,
     ExtToggleRequest, ExtUninstallRequest, ExtensionsUiState,
 };
-use vmux_ecs::layout::projection::ExtensionLayoutProjection;
-use vmux_ecs::layout::surface::LayoutCef;
+use vmux_contract::layout::projection::ExtensionLayoutProjection;
+use vmux_contract::layout::surface::LayoutCef;
 use vmux_ecs::{
     OperationError, OperationState, PageMetadata, Revision, UiEvent, UiIpcEventPlugin, UiIpcSet,
     UiPageReady, UiStateWrite,
@@ -273,12 +273,12 @@ fn filter(
 
 fn open_page(
     mut requests: PopulatedMessageReader<OpenManagerRequest>,
-    mut pages: MessageWriter<vmux_ecs::OpenRequest>,
+    mut pages: MessageWriter<vmux_contract::OpenRequest>,
 ) {
     for _ in requests.read() {
-        pages.write(vmux_ecs::OpenRequest {
+        pages.write(vmux_contract::OpenRequest {
             url: Some(vmux_tool::EXTENSIONS_URL.to_string()),
-            policy: vmux_ecs::OpenPolicy::FocusReusable,
+            policy: vmux_contract::OpenPolicy::FocusReusable,
         });
     }
 }
@@ -422,7 +422,7 @@ mod scheduling_tests {
                 ExtensionCatalogPlugin,
             ))
             .insert_resource(PendingPin(false))
-            .add_message::<vmux_ecs::OpenRequest>()
+            .add_message::<vmux_contract::OpenRequest>()
             .add_message::<crate::filesystem::MaterializeRequest>()
             .add_message::<crate::filesystem::MaterializeCompleted>()
             .add_systems(Update, emit.in_set(UiIpcSet::Dispatch));

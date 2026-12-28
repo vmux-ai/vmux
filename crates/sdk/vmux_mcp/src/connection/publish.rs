@@ -38,7 +38,7 @@ fn authorization(
     urls: Query<(Entity, &McpAuthorizationUrl, Option<&OperationTarget>)>,
     mut states: Query<(&mut McpPageState, &EntityTarget<McpConnectionOperation>)>,
     ready: Query<(), With<UiIpcReady>>,
-    mut open_browsers: MessageWriter<vmux_ecs::browser::BrowserOpenRequest>,
+    mut open_browsers: MessageWriter<vmux_feature::BrowserOpenRequest>,
     mut commands: Commands,
 ) {
     for (entity, url, target) in &urls {
@@ -58,7 +58,7 @@ fn authorization(
         if !ready.contains(page) {
             continue;
         }
-        open_browsers.write(vmux_ecs::browser::BrowserOpenRequest {
+        open_browsers.write(vmux_feature::BrowserOpenRequest {
             source: page,
             url: url.authorization.url.clone(),
         });

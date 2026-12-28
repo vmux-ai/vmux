@@ -7,17 +7,17 @@ use bevy_math::prelude::*;
 use bevy_transform::prelude::*;
 use vmux_cef::prelude::*;
 use vmux_contract::command_bar::PendingCommandBarReveal;
+use vmux_contract::layout::pane::Pane;
+use vmux_contract::layout::stack::{FocusedStack, LayoutFocus};
+use vmux_contract::layout::surface::{
+    Browser, LayoutCef, SurfaceBlocked, SurfaceHandoff, SurfacePresentationReady,
+};
+use vmux_contract::layout::tab::{Layer as PresentationLayer, Tab};
+use vmux_contract::layout::window::{FocusedWindow, VmuxWindow, WindowHierarchy};
 use vmux_contract::layout::{
     Header, NativeSelectionCommitted, Open, PendingWebviewReveal, SideSheet, StackRect,
 };
 use vmux_contract::overlay::WindowOverlay;
-use vmux_ecs::layout::pane::Pane;
-use vmux_ecs::layout::stack::{FocusedStack, LayoutFocus};
-use vmux_ecs::layout::surface::{
-    Browser, LayoutCef, SurfaceBlocked, SurfaceHandoff, SurfacePresentationReady,
-};
-use vmux_ecs::layout::tab::{Layer as PresentationLayer, LayerOps, Tab};
-use vmux_ecs::layout::window::{FocusedWindow, VmuxWindow, WindowHierarchy};
 use vmux_ecs::page::PageReady;
 use vmux_ecs::{KeyboardOwner, PagePresented};
 use vmux_flex::prelude::*;
@@ -185,7 +185,7 @@ fn sync_keyboard_target(
                             .child_of
                             .get(*browser)
                             .is_ok_and(|parent| parent.parent() == stack)
-                        && LayerOps(presentation.presentation(*browser)).interactive()
+                        && presentation.presentation(*browser) == PresentationLayer::Current
                 },
             )
             .map(|(browser, _, _, _, _, _)| browser)

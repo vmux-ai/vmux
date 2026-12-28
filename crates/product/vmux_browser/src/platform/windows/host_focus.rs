@@ -3,7 +3,7 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::system::NonSendMarker;
 use bevy_input::prelude::*;
 use bevy_window::prelude::*;
-use vmux_ecs::layout::window::FocusedWindow;
+use vmux_contract::layout::window::FocusedWindow;
 
 use super::super::win32_codec::{Win32FocusDecision, Win32FocusSnapshot, Win32FocusTransition};
 use crate::PopupWebview;

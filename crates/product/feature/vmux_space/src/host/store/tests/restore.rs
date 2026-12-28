@@ -6,10 +6,10 @@ use std::path::PathBuf;
 use bevy_reflect::PartialReflect;
 use bevy_world_serialization::{DynamicEntity, DynamicWorld};
 use vmux_api::session::Message;
+use vmux_contract::layout::pane::PaneId;
+use vmux_contract::layout::space::SpaceId;
 use vmux_contract::session::{ConversationEvent, MessageContent, Session, SessionId};
 use vmux_contract::store::{WorkspaceRestoreValidator, WorkspaceStoredPlugin};
-use vmux_ecs::layout::pane::PaneId;
-use vmux_ecs::layout::space::SpaceId;
 use vmux_ecs::{CreatedAt, PrimitivesPlugin};
 use vmux_path::AtomicFile;
 
@@ -513,7 +513,7 @@ fn cold_start_requests_layout_materialization_for_the_bootstrap_space() {
 
     let mut spaces: Vec<(String, String, bool)> = app
         .world_mut()
-        .query_filtered::<(&SpaceId, &Name, Has<vmux_ecs::Active>), With<vmux_ecs::layout::space::Space>>()
+        .query_filtered::<(&SpaceId, &Name, Has<vmux_ecs::Active>), With<vmux_contract::layout::space::Space>>()
         .iter(app.world())
         .map(|(id, name, active)| (id.0.clone(), name.as_str().to_owned(), active))
         .collect();
@@ -528,7 +528,7 @@ fn cold_start_requests_layout_materialization_for_the_bootstrap_space() {
     );
     assert_eq!(
         app.world_mut()
-            .resource_mut::<Messages<vmux_ecs::layout::LayoutRestoreRequest>>()
+            .resource_mut::<Messages<vmux_contract::layout::LayoutRestoreRequest>>()
             .drain()
             .count(),
         1,

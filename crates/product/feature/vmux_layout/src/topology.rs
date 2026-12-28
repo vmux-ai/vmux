@@ -2,7 +2,7 @@ use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::types::TypesPlugin;
 
-pub use vmux_ecs::pane::{
+pub use vmux_contract::pane::{
     LeafPane, Pane, PaneId, PaneSize, PaneSplit, PaneSplitDirection, SpawnSeq,
 };
 

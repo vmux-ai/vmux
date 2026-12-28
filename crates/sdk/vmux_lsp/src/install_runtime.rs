@@ -3,11 +3,10 @@ use super::package_path::{PackageName, PackagePath, Sha256Digest};
 use super::target::Asset;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
-use vmux_ecs::event::InstallPhase;
+use vmux_api::lsp::{InstallPhase, LspInstallProgress};
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_ecs::event::LspInstallProgress;
 use vmux_os::installer::install_io::InstallIoPlugin;
 use vmux_os::installer::temporary::TemporaryIoPlugin;
 

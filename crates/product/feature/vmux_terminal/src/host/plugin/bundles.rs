@@ -7,9 +7,9 @@ use bevy_transform::prelude::*;
 use vmux_api::PageIcon;
 use vmux_api::protocol::{CommandLifecycleKind, ProcessId};
 use vmux_cef::prelude::{WebviewSize, WebviewWindowed};
+use vmux_contract::layout::CloseRequiresConfirmation;
+use vmux_contract::layout::surface::Browser;
 use vmux_ecs::PageMetadata;
-use vmux_ecs::layout::CloseRequiresConfirmation;
-use vmux_ecs::layout::surface::Browser;
 use vmux_ecs::page::{BindsEditingChords, HostsPage};
 use vmux_flex::prelude::*;
 
@@ -248,6 +248,7 @@ mod tests {
     use super::*;
     use bevy_app::prelude::*;
     use bevy_ecs::message::Messages;
+    use vmux_contract::layout::stack::{ActiveStack, LocalActiveStackBundle};
 
     use super::super::tests::process_id;
     use crate::host::input_queue::{InputQueuePlugin, PendingInputProbe, QueueTerminalInput};
@@ -315,7 +316,7 @@ mod tests {
             crate::host::request::TerminalRequestPlugin,
         ));
         app.world_mut()
-            .spawn(vmux_ecs::layout::stack::ActiveStack::default().local_bundle());
+            .spawn(LocalActiveStackBundle::from(ActiveStack::default()));
 
         let parent = app.world_mut().spawn_empty().id();
         let pid = process_id(7);

@@ -17,7 +17,7 @@ pub struct StackRevealTarget {
 
 #[vmux_api::contract(Default)]
 pub struct SideSheetState {
-    pub active_space: Option<vmux_ecs::event::space::SpaceRow>,
+    pub active_space: Option<vmux_contract::event::space::SpaceRow>,
     pub active_pane: Option<SideSheetPane>,
     pub active_page: Option<StackNode>,
     pub reveal: Option<StackRevealTarget>,

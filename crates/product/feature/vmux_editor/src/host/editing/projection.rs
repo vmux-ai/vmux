@@ -9,7 +9,7 @@ use crate::rope::LineCount;
 use bevy_app::prelude::{App, Plugin};
 use bevy_ecs::prelude::{Commands, NonSend, On, Query, With};
 use vmux_cef::prelude::Browsers;
-use vmux_ecs::FileUiStateWrite;
+use vmux_contract::FileUiStateWrite;
 use vmux_ecs::scroll::{EDITOR_OVERSCAN_K, OVERSCAN_CAP, OVERSCAN_FLOOR, Overscan};
 
 pub(super) struct ProjectionPlugin;

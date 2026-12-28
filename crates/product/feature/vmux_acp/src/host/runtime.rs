@@ -1,10 +1,10 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_api::protocol::{AcpSessionConfig, ClientMessage, SharedMessage};
-use vmux_contract::team::Profile;
-use vmux_ecs::layout::tab::{
+use vmux_contract::layout::tab::{
     Tab, TabDirDecided, TabWorkspace, TabWorktree, TabWorktreeUnavailable,
 };
+use vmux_contract::team::Profile;
 use vmux_ecs::{EntityTarget, PageMetadata, ProcessAnchor};
 use vmux_feature::manifest::FeaturePlugin;
 use vmux_git::worktree::TabWorktreeReady;

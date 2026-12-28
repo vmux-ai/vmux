@@ -11,7 +11,7 @@ categories = ["gui"]
 [features]
 default = []
 contracts = ["dep:percent-encoding", "dep:rkyv", "dep:serde_json", "dep:vmux_api", "dep:vmux_project", "vmux_contract/product", "vmux_ecs/product"]
-geometry = ["vmux_contract/flex", "vmux_ecs/flex", "dep:vmux_flex", "dep:bevy_transform"]
+geometry = ["vmux_contract/flex", "dep:vmux_flex", "dep:bevy_transform"]
 store = ["vmux_contract/store", "dep:vmux_store", "dep:moonshine-save"]
 settings = ["contracts", "vmux_contract/settings"]
 ui = [

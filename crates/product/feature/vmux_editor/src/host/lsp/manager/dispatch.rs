@@ -5,8 +5,9 @@ use vmux_cef::prelude::Browsers;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_ecs::event::{CompletionItem, FileCodeActions};
-use vmux_ecs::{FileUiStateWrite, OperationState};
+use vmux_contract::FileUiStateWrite;
+use vmux_contract::event::{CompletionItem, FileCodeActions};
+use vmux_ecs::OperationState;
 use vmux_lsp::lsp_types;
 use vmux_lsp::lsp_types::GotoDefinitionResponse::*;
 use vmux_lsp::lsp_types::{

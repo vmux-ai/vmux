@@ -4,8 +4,9 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::schedule::ApplyDeferred;
 use bevy_ecs::system::SystemParam;
+use vmux_contract::PageNavigation;
 use vmux_ecs::page::{HostsPage, PageReady};
-use vmux_ecs::{PageMetadata, PageNavigation, PagePresented};
+use vmux_ecs::{PageMetadata, PagePresented};
 
 use crate::cef::Browser;
 use crate::hosted_page::{
@@ -135,9 +136,10 @@ fn prepare(
         &handoffs
     {
         let stack = parent.parent();
-        if !navigations.get(stack).is_ok_and(|navigation| {
-            vmux_ecs::PageNavigationOps(*navigation).matches(handoff.navigation)
-        }) {
+        if !navigations
+            .get(stack)
+            .is_ok_and(|navigation| navigation.0 == handoff.navigation)
+        {
             continue;
         }
         let mut current_stack = stack;
@@ -156,7 +158,8 @@ fn prepare(
         }
         let (current, pending, committed) =
             resolver.resolve(stack, incoming, handoff, previous_stack);
-        let mut transition = Transition::new(handoff.navigation, incoming, Duration::from_secs(10));
+        let mut transition =
+            Transition::from((handoff.navigation, incoming, Duration::from_secs(10)));
         transition.deadline = now.checked_add(Duration::from_secs(10));
         transition.previous = handoff.previous.clone();
         if let Some(current) = current
@@ -166,37 +169,46 @@ fn prepare(
             transition.previous.push(current);
         }
         if failed {
-            transition.readiness.advance(
+            let _ = super::ReadinessAdvance::from((
+                &mut transition.readiness,
                 &mut transition.phase,
                 &mut transition.deadline,
                 AckKind::Failed,
-            );
+            ));
         } else {
             if ready {
-                transition.readiness.advance(
+                let _ = super::ReadinessAdvance::from((
+                    &mut transition.readiness,
                     &mut transition.phase,
                     &mut transition.deadline,
                     AckKind::Loaded,
-                );
+                ));
             }
             if painted {
-                transition.readiness.advance(
+                let _ = super::ReadinessAdvance::from((
+                    &mut transition.readiness,
                     &mut transition.phase,
                     &mut transition.deadline,
                     AckKind::Painted,
-                );
+                ));
             }
             if native_presented || (!hosted.contains(incoming) && presented) {
-                transition.readiness.advance(
+                let _ = super::ReadinessAdvance::from((
+                    &mut transition.readiness,
                     &mut transition.phase,
                     &mut transition.deadline,
                     AckKind::Presented,
-                );
+                ));
             }
         }
-        commands
-            .entity(stack)
-            .insert((Current::new(current, committed), transition, pending));
+        commands.entity(stack).insert((
+            Current {
+                surface: current,
+                metadata: committed,
+            },
+            transition,
+            pending,
+        ));
         commands
             .entity(incoming)
             .try_insert(SurfaceOpacity(1.0))

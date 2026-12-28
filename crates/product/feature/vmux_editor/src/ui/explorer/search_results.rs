@@ -1,7 +1,7 @@
 use std::path::Path;
 
 use dioxus::prelude::*;
-use vmux_ecs::event::*;
+use vmux_contract::event::*;
 use vmux_ui::components::tree_row::{FILE_TREE_ROW_BASE, FILE_TREE_STICKY_SURFACE, TreeRowAccent};
 use vmux_ui::components::virtual_list::{VirtualList, VirtualListRow, VirtualScrollAlign};
 use vmux_ui::file_icon::TypeIcon;
@@ -169,7 +169,7 @@ impl SearchVirtualPlan {
             }
             for hit in &file.matches {
                 let row_index = rows.len();
-                let key = hit.key(&file.path);
+                let key = format!("{}:{}:{}", file.path, hit.line, hit.col);
                 if key == focused {
                     focus_index = Some(row_index);
                     if !pinned_indices.contains(&row_index) {
@@ -297,7 +297,7 @@ fn SearchHitRow(
     opened: String,
     focused: String,
 ) -> Element {
-    let key = hit.key(&path);
+    let key = format!("{}:{}:{}", path, hit.line, hit.col);
     let accent = TreeRowAccent::resolve(key == opened, key == focused);
     let span = PreviewSpan::split(&hit.preview, hit.col, hit.end_col);
     let key_click = key.clone();

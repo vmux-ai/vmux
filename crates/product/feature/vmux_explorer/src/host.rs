@@ -51,7 +51,7 @@ mod tests {
 
         assert_sparse_set::<super::explorer::ExplorerPanelSent>(&mut world);
         assert_sparse_set::<vmux_ecs::Dirty<super::explorer::ExplorerTree>>(&mut world);
-        assert_sparse_set::<vmux_ecs::event::ExplorerDirectoryExpanded>(&mut world);
+        assert_sparse_set::<vmux_contract::event::ExplorerDirectoryExpanded>(&mut world);
         assert_sparse_set::<super::explorer::ExplorerDirectoryLoading>(&mut world);
     }
 

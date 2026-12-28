@@ -5,12 +5,42 @@ pub use appearance::{ColorScheme, ColorSchemeChanged, ResolvedColorScheme, Resol
 pub use archive::{
     ArchivedPage, ArchivedPagePosition, ArchivedTabPage, PageArchiveRequest, PaneStep, SplitAxis,
 };
+#[cfg(feature = "contracts")]
+pub use component::PendingPromptAttachments;
+pub use component::{
+    Bookmark, BookmarkOrder, Folder, GlobalStartupDir, GlobalStartupUrl, HandlesPaneFontZoom,
+    HandlesPaneRestart, PaneFontZoomChange, PaneFontZoomRequest, PaneRestartRequest, PendingPrompt,
+    Terminal, TransitionType, TuiWindow, Url, Visit, VisitCount, VisitedUrl,
+};
+#[cfg(all(feature = "ui", feature = "headless-host"))]
+pub use file_ui_state::{FileUiStateUpdates, FileUiStateWrite};
+#[cfg(feature = "headless-host")]
+pub use launcher::{
+    CommandBarContribution, CommandBarQueryChanged, ContributedCommandChosen,
+    ContributionActivated, HostsLauncher, InlineTransitionRequested, LauncherDismissRequest,
+    RendersLauncherPanel, RestoreKeyboardToStack, StackInPaneChosen, StartInlineTransition,
+    StartInlineTransitionView,
+};
+#[cfg(feature = "contracts")]
+pub use notify::{AgentAttention, AgentDoneUnseen, BellReceived, OsNotify, TerminalAlertUnseen};
 #[cfg(feature = "host")]
 pub use overlay::{FixedWindowOverlay, OverlayShownInline, OverlayState, WindowOverlay};
+#[cfg(feature = "headless-host")]
+pub use page_open::{
+    AgentOpenBeside, AgentPaneDirection, CefPageAttachRequest, NewTabRequest, OpenPolicy,
+    OpenRequest, PageNavigation, PageOpenDeferred, PageOpenError, PageOpenHandled, PageOpenId,
+    PageOpenRequest, PageOpenSet, PageOpenTarget, PageOpenTask, PageTransition,
+};
 pub use profile_identity::{ProfileId, ProfileLabel};
 pub use update::{UpdateStage, UpdateState};
+pub use vmux_ecs::Pin;
+#[cfg(feature = "headless-host")]
+pub use vmux_feature::EffectiveStartupUrl;
 #[cfg(feature = "contracts")]
 pub use workflow::ActiveWorkflowRun;
+pub use workspace::{
+    ComputeFocusSet, LayoutStartupSet, StackCommandSet, TabCommandSet, WorkspaceKind,
+};
 #[cfg(feature = "store")]
 pub use workspace_store::{
     PageRestore, StoreDirty, WorkspaceCommitCompleted, WorkspaceCommitRequest, WorkspaceRestore,
@@ -20,6 +50,8 @@ pub use workspace_store::{
 
 #[cfg(feature = "records")]
 pub mod account;
+#[cfg(feature = "host")]
+pub mod address;
 #[cfg(feature = "headless-host")]
 pub mod agent;
 pub mod appearance;
@@ -27,16 +59,30 @@ pub mod appearance;
 pub mod archive;
 #[cfg(feature = "headless-host")]
 pub mod bookmark;
-#[cfg(feature = "host")]
+#[cfg(feature = "headless-host")]
 pub mod browser;
 #[cfg(feature = "host")]
 pub mod command_bar;
+pub mod component;
+#[cfg(feature = "contracts")]
+pub mod event;
+#[cfg(all(feature = "ui", feature = "headless-host"))]
+mod file_ui_state;
 #[cfg(feature = "contracts")]
 pub mod git_url;
 pub mod knowledge;
+#[cfg(feature = "contracts")]
+pub mod launcher;
 pub mod layout;
+#[cfg(feature = "contracts")]
+pub mod notify;
 #[cfg(feature = "host")]
 pub mod overlay;
+#[cfg(feature = "host")]
+pub mod page;
+#[cfg(feature = "headless-host")]
+pub mod page_open;
+pub mod pane;
 pub mod profile_identity;
 #[cfg(feature = "headless-host")]
 pub mod service;
@@ -61,6 +107,7 @@ pub mod terminal;
 pub mod update;
 #[cfg(feature = "contracts")]
 pub mod workflow;
+pub mod workspace;
 #[cfg(feature = "store")]
 pub mod workspace_store;
 
@@ -89,14 +136,34 @@ mod tests {
         assert_sparse_set::<crate::layout::LayoutHidden>(&mut world);
         assert_sparse_set::<crate::layout::PendingWebviewReveal>(&mut world);
 
+        #[cfg(feature = "contracts")]
+        assert_sparse_set::<crate::AgentDoneUnseen>(&mut world);
+
         #[cfg(feature = "headless-host")]
         {
             assert_sparse_set::<crate::bookmark::BookmarkTextInputActive>(&mut world);
             assert_sparse_set::<crate::bookmark::BookmarkContextMenuActive>(&mut world);
+            assert_sparse_set::<crate::PageOpenHandled>(&mut world);
+            assert_sparse_set::<crate::PageOpenDeferred>(&mut world);
+            assert_sparse_set::<crate::browser::SensitivePaneMask>(&mut world);
         }
 
         #[cfg(feature = "host")]
-        assert_sparse_set::<crate::OverlayShownInline>(&mut world);
+        {
+            assert_sparse_set::<crate::OverlayShownInline>(&mut world);
+            assert_sparse_set::<crate::layout::CloseRequiresConfirmation>(&mut world);
+            assert_sparse_set::<crate::layout::Loading>(&mut world);
+            assert_sparse_set::<crate::layout::CurrentSpace>(&mut world);
+            assert_sparse_set::<crate::layout::SynchronizePanes>(&mut world);
+            assert_sparse_set::<crate::layout::Retiring>(&mut world);
+            assert_sparse_set::<crate::layout::SurfacePaintReady>(&mut world);
+            assert_sparse_set::<crate::layout::SurfacePresentationReady>(&mut world);
+            assert_sparse_set::<crate::layout::SurfaceTransitionReady>(&mut world);
+            assert_sparse_set::<crate::layout::SurfaceHandoffFailed>(&mut world);
+            assert_sparse_set::<crate::layout::SurfaceBlocked>(&mut world);
+            assert_sparse_set::<crate::layout::SurfaceInteractionRestore>(&mut world);
+            assert_sparse_set::<crate::layout::RetiredSurface>(&mut world);
+        }
 
         #[cfg(feature = "store")]
         assert_sparse_set::<crate::PageRestore>(&mut world);

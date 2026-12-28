@@ -2,16 +2,15 @@ use super::*;
 use crate::host::*;
 use vmux_cef::core::prelude::{Responser, WebviewCommittedNavigationEvent};
 use vmux_cef::prelude::WebviewCommittedNavigationReceiver;
+use vmux_contract::layout::LayoutContractPlugin;
+use vmux_contract::layout::stack::Stack;
+use vmux_contract::layout::surface::Current;
 use vmux_contract::layout::{
     FocusRingSettings, LayoutSettings, PaneSettings, SideSheetSettings, WindowSettings,
 };
 use vmux_contract::overlay::WindowOverlay;
-use vmux_ecs::layout::LayoutContractPlugin;
-use vmux_ecs::layout::stack::Stack;
-use vmux_ecs::layout::surface::Current;
-use vmux_ecs::{
-    PageMetadata, PageOpenHandled, PageOpenRequest, PageOpenSet, PageOpenTarget, PageOpenTask,
-};
+use vmux_contract::{PageOpenHandled, PageOpenTask};
+use vmux_ecs::{PageMetadata, PageOpenRequest, PageOpenSet, PageOpenTarget};
 use vmux_feature::command::CommandRuntimePlugin;
 use vmux_flex::prelude::ComputedNode;
 
@@ -218,13 +217,13 @@ fn agent_cli_url_redirects_tab_to_session_id() {
             ChildOf(stack),
         ))
         .id();
-    app.world_mut().entity_mut(stack).insert(Current::new(
-        Some(child),
-        PageMetadata {
+    app.world_mut().entity_mut(stack).insert(Current {
+        surface: Some(child),
+        metadata: PageMetadata {
             url: "vmux://sessions/vibe/".to_string(),
             ..Default::default()
         },
-    ));
+    });
 
     app.update();
 

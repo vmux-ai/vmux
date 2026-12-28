@@ -4,7 +4,7 @@ use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 use vmux_git::worktree;
 
-use vmux_ecs::{PageOpenDeferred, PageOpenError};
+use vmux_contract::{PageOpenDeferred, PageOpenError};
 use vmux_git::worktree::CheckoutInfo;
 
 use super::super::reconcile::TabWorktreeTask;

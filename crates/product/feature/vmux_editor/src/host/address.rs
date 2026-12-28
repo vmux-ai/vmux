@@ -8,9 +8,10 @@ use vmux_api::address::{
     AddressCrumb, AddressIntent, AddressOption, PageAddress, PageAddressRequest,
     PageAddressUiState, PageAddressUiStatePatch,
 };
-use vmux_ecs::event::*;
-use vmux_ecs::page::{AddressContribution, AddressIntentRequest};
-use vmux_ecs::{FileUiStateWrite, PageMetadata, UiStateWrite};
+use vmux_contract::FileUiStateWrite;
+use vmux_contract::event::*;
+use vmux_contract::page::{AddressContribution, AddressIntentRequest};
+use vmux_ecs::{PageMetadata, UiStateWrite};
 
 use super::editor::{FileDocumentRevision, FileView};
 
@@ -24,7 +25,7 @@ impl Plugin for AddressPlugin {
             .add_observer(forward)
             .add_systems(
                 PostUpdate,
-                publish.in_set(vmux_ecs::address::AddressProjectionSet),
+                publish.in_set(vmux_contract::address::AddressProjectionSet),
             );
     }
 }
@@ -151,13 +152,13 @@ struct AddressHeaderDraft<'a> {
     view: &'a FileView,
     revision: &'a FileDocumentRevision,
     metadata: &'a PageMetadata,
-    workspace: Option<&'a vmux_ecs::WorkspaceKind>,
+    workspace: Option<&'a vmux_contract::WorkspaceKind>,
     absolute: &'a str,
 }
 
 impl AddressHeaderDraft<'_> {
     fn build(&self) -> PageAddress {
-        let knowledge = self.workspace == Some(&vmux_ecs::WorkspaceKind::Knowledge)
+        let knowledge = self.workspace == Some(&vmux_contract::WorkspaceKind::Knowledge)
             || self.metadata.url.starts_with("vmux://knowledge");
         let file_url = vmux_path::FileUrl::from_path(&self.view.path, None, None, None);
         let (label_key, icon, nav_url) = if knowledge {
@@ -229,7 +230,7 @@ impl SymbolCrumbs<'_> {
         let rows = if self.hidden { &[][..] } else { self.outline };
         let mut chain: Vec<usize> = Vec::new();
         for (index, row) in rows.iter().enumerate() {
-            if !row.contains(self.line) {
+            if !(row.line <= self.line && self.line <= row.end_line) {
                 continue;
             }
             while let Some(&open) = chain.last() {
@@ -282,7 +283,7 @@ fn publish(
         &FileDocumentRevision,
         &PageMetadata,
         Option<&AddressContribution>,
-        Option<&vmux_ecs::WorkspaceKind>,
+        Option<&vmux_contract::WorkspaceKind>,
     )>,
     mut commands: Commands,
 ) {
@@ -479,7 +480,7 @@ fn forward(
         } => {
             commands.trigger(vmux_ecs::UiEvent {
                 page: webview,
-                payload: vmux_ecs::event::space::ProjectActivateRequest {
+                payload: vmux_contract::event::space::ProjectActivateRequest {
                     path: repository.clone(),
                     branch: branch.clone(),
                     checkout: checkout.clone(),
@@ -509,7 +510,7 @@ mod tests {
         let mut app = App::new();
         app.add_plugins((
             (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
-            vmux_ecs::address::AddressPlugin,
+            vmux_contract::address::AddressPlugin,
             AddressPlugin,
         ))
         .add_observer(move |event: On<vmux_ecs::UiEvent<FileOpenEvent>>| {
@@ -590,7 +591,7 @@ mod tests {
         let mut app = App::new();
         app.add_plugins((
             (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
-            vmux_ecs::address::AddressPlugin,
+            vmux_contract::address::AddressPlugin,
             AddressPlugin,
         ));
         let page = app

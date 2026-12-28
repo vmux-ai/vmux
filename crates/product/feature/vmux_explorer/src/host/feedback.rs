@@ -3,7 +3,7 @@ use std::time::Duration;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_time::prelude::*;
-use vmux_ecs::event::{ExplorerNotice, ExplorerNoticeDismissRequest};
+use vmux_contract::event::{ExplorerNotice, ExplorerNoticeDismissRequest};
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, DeadlineReached};
 use vmux_ecs::{UiEvent, UiIpcEventPlugin};
 
@@ -43,7 +43,7 @@ struct ExplorerNoticeTimer(Timer);
 
 fn show_notice(trigger: On<ExplorerFeedback>, clock: Option<Res<Clock>>, mut commands: Commands) {
     let event = trigger.event();
-    commands.trigger(vmux_ecs::FileUiStateWrite::from_event(
+    commands.trigger(vmux_contract::FileUiStateWrite::from_event(
         trigger.event_target(),
         &ExplorerNotice {
             ok: event.ok,
@@ -64,7 +64,7 @@ fn show_notice(trigger: On<ExplorerFeedback>, clock: Option<Res<Clock>>, mut com
 }
 
 fn clear_notice(trigger: On<ClearExplorerNotice>, mut commands: Commands) {
-    commands.trigger(vmux_ecs::FileUiStateWrite::from_event(
+    commands.trigger(vmux_contract::FileUiStateWrite::from_event(
         trigger.event_target(),
         &ExplorerNotice::default(),
     ));

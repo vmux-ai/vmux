@@ -10,15 +10,15 @@ use vmux_api::space::SpacesUiState;
 use vmux_contract::agent::{
     AgentCommandResponse, AgentRequestMessage, AgentRequestRoutePlugin, AgentRequestRouteSet,
 };
+use vmux_contract::event::team::{ProfileRow, TeamMemberRow, TeamUiState};
+use vmux_contract::layout::space::{CurrentSpace, Space, SpaceHierarchy, SpaceProfile};
+use vmux_contract::layout::surface::LayoutCef;
+use vmux_contract::layout::window::WindowHierarchy;
+use vmux_contract::notify::AgentDoneUnseen;
 use vmux_contract::session::{RunState, Session};
 use vmux_contract::team::TeamProjection as LayoutTeamProjection;
 use vmux_contract::team::{Agent, Profile, User};
 use vmux_contract::{ProfileId, ProfileLabel};
-use vmux_ecs::event::team::{ProfileRow, TeamMemberRow, TeamUiState};
-use vmux_ecs::layout::space::{CurrentSpace, Space, SpaceHierarchy, SpaceProfile};
-use vmux_ecs::layout::surface::LayoutCef;
-use vmux_ecs::layout::window::WindowHierarchy;
-use vmux_ecs::notify::AgentDoneUnseen;
 use vmux_ecs::{
     Active, DomainSet, EntityTarget, PageMetadata, PipelinePlugin, UiPageReady, UiState,
     UiStatePlugin, UiStateWrite,

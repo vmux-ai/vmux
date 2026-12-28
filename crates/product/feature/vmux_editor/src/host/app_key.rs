@@ -6,7 +6,7 @@ use bevy_ecs::prelude::{
     Children, Commands, Entity, Message, MessageWriter, On, PopulatedMessageReader, Query, With,
 };
 use vmux_api::command_bar::{CommandBarPick, CommandBarPicker, PickRequest};
-use vmux_ecs::event::{
+use vmux_contract::event::{
     ExplorerFindInFilesRequest, ExplorerGoto, ExplorerRevealRequest, ExplorerToggleRequest,
     FileEncoding, FileEncodingReopenRequest, FileEncodingSaveRequest, FileIndent, FileLineEnding,
     FileShapeSet, FileStatusPickerOpen,
@@ -264,7 +264,7 @@ fn open_status_picker(
 
 fn pick_status(
     trigger: On<UiEvent<PickRequest>>,
-    focus: vmux_ecs::layout::stack::FocusedStack,
+    focus: vmux_contract::layout::stack::FocusedStack,
     locales: Query<&ResolvedLocale>,
     mut picked: MessageWriter<FileStatusPicked>,
     mut open: MessageWriter<CommandBarOpenRequest>,

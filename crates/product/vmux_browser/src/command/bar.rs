@@ -8,8 +8,8 @@ use vmux_api::command_bar::{
     InvokeRequest, OpenRequest as CommandBarPageOpenRequest, SearchEngine,
 };
 use vmux_api::open_target::{OpenTarget, PaneDirection};
+use vmux_contract::launcher::{HostsLauncher, InlineTransitionRequested};
 use vmux_contract::terminal::{TerminalSpawnRequest, TerminalSpawnTarget};
-use vmux_ecs::launcher::{HostsLauncher, InlineTransitionRequested};
 use vmux_ecs::{DomainSet, PageMetadata, PipelinePlugin};
 use vmux_feature::command::{
     ClaimedUrl, CommandBarDismiss, CommandBarWorkspaceSnapshot, CommandInvocation,
@@ -233,7 +233,7 @@ impl OpenBarSources<'_, '_> {
 fn open(
     trigger: On<vmux_ecs::UiEvent<CommandBarPageOpenRequest>>,
     sources: OpenBarSources,
-    mut chosen_writer: MessageWriter<vmux_ecs::ContributedCommandChosen>,
+    mut chosen_writer: MessageWriter<vmux_contract::ContributedCommandChosen>,
     mut open_targets: MessageWriter<OpenPageTarget>,
     mut commands: Commands,
 ) {
@@ -285,7 +285,7 @@ fn open(
         };
         if !inline_transitioned && claimed {
             if let Some(pane) = focus.pane {
-                chosen_writer.write(vmux_ecs::ContributedCommandChosen {
+                chosen_writer.write(vmux_contract::ContributedCommandChosen {
                     id: url,
                     stack: None,
                     pane: Some(pane),
@@ -308,7 +308,7 @@ fn invoke(
     contributed_pages: Query<&ContributedPage>,
     contributed_commands: Query<&ContributedCommand>,
     workspace: Single<&CommandBarWorkspaceSnapshot>,
-    mut chosen: MessageWriter<vmux_ecs::ContributedCommandChosen>,
+    mut chosen: MessageWriter<vmux_contract::ContributedCommandChosen>,
     mut open_targets: MessageWriter<OpenPageTarget>,
     mut commands: Commands,
 ) {
@@ -320,7 +320,7 @@ fn invoke(
         .any(|command| command.id == request.id)
     {
         if let Some(pane) = workspace.pane {
-            chosen.write(vmux_ecs::ContributedCommandChosen {
+            chosen.write(vmux_contract::ContributedCommandChosen {
                 id: request.id.clone(),
                 stack: None,
                 pane: Some(pane),

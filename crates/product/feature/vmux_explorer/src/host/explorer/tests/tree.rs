@@ -76,7 +76,7 @@ fn a_new_entry_uses_the_selected_directory_or_file_parent() {
     app.cleanup();
     app.world_mut().trigger(UiEvent {
         page,
-        payload: vmux_ecs::event::ExplorerCreateFilePromptRequest {
+        payload: vmux_contract::event::ExplorerCreateFilePromptRequest {
             path: source.to_string_lossy().into_owned(),
         },
     });
@@ -87,7 +87,7 @@ fn a_new_entry_uses_the_selected_directory_or_file_parent() {
     );
     app.world_mut().trigger(UiEvent {
         page,
-        payload: vmux_ecs::event::ExplorerCreateFilePromptRequest {
+        payload: vmux_contract::event::ExplorerCreateFilePromptRequest {
             path: source.join("lib.rs").to_string_lossy().into_owned(),
         },
     });
@@ -109,7 +109,7 @@ fn a_new_entry_uses_the_root_without_a_live_selection() {
     app.cleanup();
     app.world_mut().trigger(UiEvent {
         page,
-        payload: vmux_ecs::event::ExplorerCreateFilePromptRequest {
+        payload: vmux_contract::event::ExplorerCreateFilePromptRequest {
             path: String::new(),
         },
     });
@@ -120,7 +120,7 @@ fn a_new_entry_uses_the_root_without_a_live_selection() {
     );
     app.world_mut().trigger(UiEvent {
         page,
-        payload: vmux_ecs::event::ExplorerCreateFilePromptRequest {
+        payload: vmux_contract::event::ExplorerCreateFilePromptRequest {
             path: "/r/dropped".into(),
         },
     });

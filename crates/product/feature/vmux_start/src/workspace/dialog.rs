@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_api::command_bar::StartSelectWorkspace;
-use vmux_ecs::launcher::{HostsLauncher, WorkspaceSelectionError, WorkspaceSelectionState};
+use vmux_contract::launcher::{HostsLauncher, WorkspaceSelectionError, WorkspaceSelectionState};
 use vmux_ecs::{OperationBundle, OperationState, OperationTarget, PageMetadata, UiEvent};
 use vmux_i18n::translate;
 use vmux_window::dialog::{

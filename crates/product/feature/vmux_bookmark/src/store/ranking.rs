@@ -2,7 +2,8 @@ use super::bootstrap::{BookmarkSeed, ClaimedPin, PublishPins, Seeding};
 use bevy_app::{App, Plugin};
 use bevy_ecs::prelude::*;
 use std::collections::{HashMap, HashSet};
-use vmux_ecs::{BookmarkOrder, PageMetadata};
+use vmux_contract::BookmarkOrder;
+use vmux_ecs::PageMetadata;
 
 pub(super) struct BookmarkRankingPlugin;
 

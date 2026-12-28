@@ -15,8 +15,9 @@ pub use secret::Secret;
 pub use terminal::{
     AnsiPalette, CursorShape, CursorStyle, FLAG_BLINK, FLAG_BOLD, FLAG_DASHED_UNDERLINE, FLAG_DIM,
     FLAG_DOTTED_UNDERLINE, FLAG_DOUBLE_UNDERLINE, FLAG_HIDDEN, FLAG_INVERSE, FLAG_ITALIC,
-    FLAG_STRIKETHROUGH, FLAG_UNDERCURL, FLAG_UNDERLINE, LinkRange, RgbColor, TermColor, TermCursor,
-    TermLine, TermSelectionRange, TermSpan,
+    FLAG_STRIKETHROUGH, FLAG_UNDERCURL, FLAG_UNDERLINE, LinkRange, MOD_ALT, MOD_CTRL, MOD_SHIFT,
+    MOD_SUPER, RgbColor, TermColor, TermCursor, TermLine, TermSelectionRange, TermSpan,
+    TermViewportPatch,
 };
 pub use ui_contract::{MAX_UI_CONTRACT_PERMISSIONS, UiContractPermissions, UiPermissionTable};
 pub use ui_state::{
@@ -57,6 +58,7 @@ pub mod json_schema;
 mod json_schema_type;
 pub mod knowledge;
 pub mod layout;
+pub mod lsp;
 pub mod mcp;
 pub mod media;
 pub mod open_target;

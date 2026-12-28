@@ -8,10 +8,12 @@ use vmux_flex::prelude::*;
 
 use crate::TerminalLayoutSpawnRequest;
 use crate::host::zoom::{PaneZoomAnimation, PaneZoomTransition};
-use crate::pane::{Pane, PaneBundle, PaneSize, PaneSplit, PaneSplitDirection, Zoomed};
+use crate::pane::{
+    Pane, PaneBundle, PaneSize, PaneSplit, PaneSplitBundle, PaneSplitDirection, Zoomed,
+};
 use crate::protocol::{self as proto, LayoutNode};
-use crate::stack::Stack;
-use crate::tab::Tab;
+use crate::stack::{Stack, StackBundle};
+use crate::tab::{Tab, TabBundle};
 
 use super::intent::NodeIdParser;
 
@@ -32,7 +34,7 @@ impl Command for ApplyLayoutTabs {
             let target = match tab.id.as_deref() {
                 Some(id) => NodeIdParser(id).parse().unwrap().1,
                 None => world
-                    .spawn((Tab::bundle(), CreatedAt::now(), LastActivatedAt(0)))
+                    .spawn((TabBundle::default(), CreatedAt::now(), LastActivatedAt(0)))
                     .id(),
             };
             let startup_dir = world
@@ -153,14 +155,18 @@ impl Command for ApplyLayoutSplit {
         let entity = match target {
             Some(entity) => entity,
             None => world
-                .spawn((PaneSplit::bundle(direction), LastActivatedAt(0)))
+                .spawn((PaneSplitBundle::from(direction), LastActivatedAt(0)))
                 .id(),
         };
         world
             .entity_mut(entity)
             .insert((PaneSplit { direction }, ChildOf(self.parent)));
         if let Some(mut node) = world.get_mut::<Node>(entity) {
-            direction.apply_split(&mut node, crate::event::PANE_GAP_PX);
+            let _ = crate::pane::PaneSplitApplied::from((
+                direction,
+                &mut *node,
+                crate::event::PANE_GAP_PX,
+            ));
         }
         if !self.root {
             world
@@ -285,7 +291,7 @@ impl Command for ApplyLayoutStack {
         }
         let entity = world
             .spawn((
-                Stack::bundle(),
+                StackBundle::default(),
                 CreatedAt::now(),
                 LastActivatedAt(0),
                 ChildOf(self.parent),

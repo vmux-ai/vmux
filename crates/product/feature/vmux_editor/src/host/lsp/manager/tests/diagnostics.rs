@@ -1,6 +1,6 @@
 use super::*;
+use vmux_contract::event::DiagSeverity;
 use vmux_ecs::OperationState;
-use vmux_ecs::event::DiagSeverity;
 use vmux_lsp::lsp_types::{self, HoverContents, MarkedString};
 
 #[test]
@@ -585,7 +585,7 @@ fn lint_diagnostics_sender_wakes_loop_and_drains_into_view() {
     let view = app.world_mut().spawn(FileView { path: path.clone() }).id();
 
     let (wake, wakes) = vmux_test::TestJobWake::channel(4);
-    let diag = vmux_ecs::event::FileDiagnostic {
+    let diag = vmux_contract::event::FileDiagnostic {
         line: 0,
         start_col: 0,
         end_col: 6,

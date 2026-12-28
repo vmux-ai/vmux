@@ -2,7 +2,7 @@ use super::*;
 use bevy_ecs::message::MessageCursor;
 use bevy_ecs::prelude::{Messages, ResMut};
 use vmux_cef::prelude::HostWindow;
-use vmux_ecs::layout::window::WindowHost;
+use vmux_contract::layout::window::WindowHost;
 
 struct ViewportFixture {
     app: App,

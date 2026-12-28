@@ -1,8 +1,9 @@
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::{Command, SystemState};
-use vmux_ecs::layout::space::{EffectiveStartupDir, Space, SpaceBundle, SpaceId};
-use vmux_ecs::layout::{TabLayoutSpawnContent, TabLayoutSpawnRequest};
-use vmux_ecs::{Active, EffectiveStartupUrl, LastActivatedAt, Order};
+use vmux_contract::EffectiveStartupUrl;
+use vmux_contract::layout::space::{EffectiveStartupDir, Space, SpaceBundle, SpaceId};
+use vmux_contract::layout::{TabLayoutSpawnContent, TabLayoutSpawnRequest};
+use vmux_ecs::{Active, LastActivatedAt, Order};
 
 use crate::settings::SpaceConfigRead;
 
@@ -44,7 +45,7 @@ impl Command for SpawnSpace {
         } else {
             self.requested_name
         };
-        let base = SpaceId::normalized(&name);
+        let base = SpaceId::from(name.as_str());
         let id = if !spaces.iter(world).any(|(existing, _)| existing == &base) {
             base.0
         } else {
@@ -95,14 +96,14 @@ impl Command for SpawnSpace {
             self.requested_url
                 .as_deref()
                 .filter(|url| !url.is_empty())
-                .map(|url| TabLayoutSpawnContent::url(url, None))
+                .map(|url| TabLayoutSpawnContent::from((url, None)))
                 .or_else(|| {
                     (!startup_url.is_empty())
-                        .then(|| TabLayoutSpawnContent::url(&startup_url, None))
+                        .then(|| TabLayoutSpawnContent::from((&startup_url, None)))
                 })
-                .unwrap_or_else(TabLayoutSpawnContent::startup_url_or_prompt)
+                .unwrap_or_default()
         } else {
-            TabLayoutSpawnContent::url(SpacePlugin::manifest().url, None)
+            TabLayoutSpawnContent::from((SpacePlugin::manifest().url, None))
         };
         if let Some(mut messages) = world.get_resource_mut::<Messages<TabLayoutSpawnRequest>>() {
             messages.write(TabLayoutSpawnRequest {

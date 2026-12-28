@@ -46,6 +46,7 @@ tokio = { workspace = true, optional = true }
 tracing = { workspace = true }
 uuid = { workspace = true }
 vmux_api = { version = "=0.0.35", path = "../../../sdk/vmux_api", features = ["product"] }
+vmux_contract = { version = "=0.0.35", path = "../../vmux_contract", features = ["host", "product"] }
 vmux_ecs = { version = "=0.0.35", path = "../../../sdk/vmux_ecs", features = ["host", "product"] }
 vmux_feature = { version = "=0.0.35", path = "../../../sdk/vmux_feature", default-features = false, features = ["ecs"] }
 vmux_job = { version = "=0.0.35", path = "../../../sdk/vmux_job", optional = true }

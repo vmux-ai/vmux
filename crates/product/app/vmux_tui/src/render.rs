@@ -6,9 +6,9 @@ use bevy_ecs::system::SystemParam;
 use bevy_window::PrimaryWindow;
 #[cfg(test)]
 use vmux_api::space::{ProjectRow, ProjectRowKind};
-use vmux_ecs::event::TermResizeEvent;
+use vmux_contract::event::TermResizeEvent;
 #[cfg(test)]
-use vmux_ecs::event::TerminalViewportState;
+use vmux_contract::event::TerminalViewportState;
 use vmux_ecs::{Order, UiEvent, UiState};
 use vmux_layout::settings::LayoutSettings;
 #[cfg(test)]

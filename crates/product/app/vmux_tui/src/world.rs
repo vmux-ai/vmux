@@ -8,19 +8,17 @@ use bevy_window::prelude::*;
 use bevy_window::{ExitCondition, PrimaryWindow, WindowPlugin, WindowResolution};
 use vmux_api::{BinEvent, UiEventPermissions};
 use vmux_command::ReadCommandRequests;
+use vmux_contract::event::TerminalUiState;
 use vmux_contract::store::{StoreSchedulePlugin, WorkspaceRestore};
 use vmux_contract::terminal::TerminalLaunch;
+use vmux_contract::{PageNavigation, PageOpenError, PageOpenHandled, PageOpenTask};
 use vmux_ecs::LastActivatedAt;
-use vmux_ecs::event::TerminalUiState;
 use vmux_ecs::page::PageReady;
 use vmux_ecs::ui::{UiEmitEvent, UiIpcEpoch, UiIpcGeneration, UiIpcNavigationRevision, UiIpcReady};
-use vmux_ecs::{
-    Active, PageNavigation, PageOpenError, PageOpenHandled, PageOpenId, PageOpenRequest,
-    PageOpenSet, PageOpenTarget, PageOpenTask, UiState,
-};
+use vmux_ecs::{Active, PageOpenId, PageOpenRequest, PageOpenSet, PageOpenTarget, UiState};
 use vmux_layout::settings::LayoutSettings;
 use vmux_layout::space::{EffectiveStartupDir, Space, SpaceId};
-use vmux_layout::stack::{ActiveTabParam, CloseStackSet, LayoutFocus, Stack};
+use vmux_layout::stack::{ActiveTabParam, CloseStackSet, LayoutFocus, StackBundle};
 use vmux_layout::state::LayoutUiState;
 use vmux_layout::{LayoutRestoreRequest, LayoutStartupSet};
 use vmux_profile::{ProfileBootstrapSpec, ProfilePaths, ProjectsRoot};
@@ -116,6 +114,7 @@ impl Plugin for TuiRuntimePlugin {
             vmux_ecs::UiIpcPlugin,
             vmux_contract::agent::AgentRequestDispatchPlugin,
             vmux_ecs::page::PagePlugin,
+            vmux_contract::address::AddressPlugin,
         ))
         .add_plugins((
             vmux_setting::SettingPlugin,
@@ -258,7 +257,11 @@ fn resolve_page_opens(
             PageOpenTarget::Stack(stack) => Some(stack),
             PageOpenTarget::NewStackInPane(pane) => Some(
                 commands
-                    .spawn((Stack::bundle(), LastActivatedAt::now(), ChildOf(pane)))
+                    .spawn((
+                        StackBundle::default(),
+                        LastActivatedAt::now(),
+                        ChildOf(pane),
+                    ))
                     .id(),
             ),
             PageOpenTarget::ActiveStackInPane(pane) => focus.stack(pane),
@@ -271,7 +274,11 @@ fn resolve_page_opens(
                 .and_then(|tab| focus.pane(tab))
                 .map(|pane| {
                     commands
-                        .spawn((Stack::bundle(), LastActivatedAt::now(), ChildOf(pane)))
+                        .spawn((
+                            StackBundle::default(),
+                            LastActivatedAt::now(),
+                            ChildOf(pane),
+                        ))
                         .id()
                 }),
             PageOpenTarget::ContainingStack(_) => None,
@@ -285,7 +292,7 @@ fn resolve_page_opens(
         } else {
             TerminalPlugin::url().to_string()
         };
-        commands.entity(stack).insert(PageNavigation::new(id));
+        commands.entity(stack).insert(PageNavigation(id));
         commands.spawn(PageOpenTask {
             id,
             stack,

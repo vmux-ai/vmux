@@ -51,7 +51,7 @@ pub struct GalleryUiState {
 
 #[vmux_api::contract(Default)]
 pub struct Examples {
-    pub files: Vec<vmux_ecs::event::FileDirEntry>,
+    pub files: Vec<vmux_contract::event::FileDirEntry>,
     pub agents: Vec<vmux_api::command_bar::CommandPaletteAgent>,
     pub models: Vec<vmux_api::session::ModelOptionEntry>,
     pub modes: Vec<vmux_api::protocol::AcpModeOption>,

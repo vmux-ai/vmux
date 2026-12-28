@@ -2,19 +2,19 @@ use std::path::{Path, PathBuf};
 
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
+use vmux_contract::launcher::StartInlineTransition;
+use vmux_contract::layout::space::FocusedSpace;
+use vmux_contract::layout::tab::{Tab, TabWorkspace};
 use vmux_contract::session::Route;
 use vmux_contract::space::{SpaceWorkspaces, WorkspaceCwd};
 use vmux_contract::terminal::TerminalLaunch;
-use vmux_ecs::launcher::StartInlineTransition;
-use vmux_ecs::layout::space::FocusedSpace;
-use vmux_ecs::layout::tab::{Tab, TabWorkspace};
-use vmux_ecs::{GlobalStartupDir, PageNavigation, PageOpenTask};
+use vmux_contract::{GlobalStartupDir, PageNavigation, PageOpenTask};
 use vmux_profile::{ProjectsRootFilter, ProjectsRootQuery};
 
 #[derive(SystemParam)]
 pub(in crate::host) struct AgentPageOpenWorkspace<'w, 's> {
     active_space: FocusedSpace<'w, 's>,
-    hierarchy: vmux_ecs::layout::space::SpaceHierarchy<'w, 's>,
+    hierarchy: vmux_contract::layout::space::SpaceHierarchy<'w, 's>,
     space_workspaces: Query<'w, 's, &'static SpaceWorkspaces>,
     global_startup_dir: Query<'w, 's, &'static GlobalStartupDir>,
     tabs: Query<'w, 's, &'static mut Tab>,
@@ -30,7 +30,7 @@ impl AgentPageOpenWorkspace<'_, '_> {
     pub(in crate::host) fn matches_navigation(&self, task: &PageOpenTask) -> bool {
         self.navigations
             .get(task.stack)
-            .is_ok_and(|nav| vmux_ecs::PageNavigationOps(*nav).matches(task.id))
+            .is_ok_and(|nav| nav.0 == task.id)
     }
 
     pub(in crate::host) fn transition_webview(&self, task: &PageOpenTask) -> Option<Entity> {

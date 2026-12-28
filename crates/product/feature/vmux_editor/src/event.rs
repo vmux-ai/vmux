@@ -53,13 +53,13 @@ pub(crate) struct DocumentKeyInput {
 #[vmux_api::ui_event(Eq)]
 pub(crate) struct DocumentPropertyInput {
     pub revision: u64,
-    pub edit: vmux_ecs::event::FilePropertyEdit,
+    pub edit: vmux_contract::event::FilePropertyEdit,
 }
 
 #[vmux_api::ui_event(Eq)]
 pub(crate) struct DocumentConfigInput {
     pub revision: u64,
-    pub edit: vmux_ecs::event::FileConfigEdit,
+    pub edit: vmux_contract::event::FileConfigEdit,
 }
 
 #[vmux_api::ui_event(Copy, Eq)]

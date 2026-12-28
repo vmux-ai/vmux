@@ -4,8 +4,8 @@ use std::path::{Path, PathBuf};
 use bevy_app::{App, Plugin};
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
+use vmux_contract::event::NoteBlock;
 use vmux_ecs::Order;
-use vmux_ecs::event::NoteBlock;
 use vmux_markdown::LinkSyntax;
 use vmux_path::PathIdentity;
 

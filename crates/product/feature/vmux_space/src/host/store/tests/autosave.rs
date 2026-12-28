@@ -3,9 +3,9 @@ use std::time::Duration;
 
 use bevy_time::TimeUpdateStrategy;
 use vmux_contract::ArchivedPage;
+use vmux_contract::Visit;
+use vmux_contract::layout::tab::{Tab, TabWorkspace, TabWorktree};
 use vmux_contract::store::WorkspaceStoredPlugin;
-use vmux_ecs::Visit;
-use vmux_ecs::layout::tab::{Tab, TabWorkspace, TabWorktree};
 use vmux_ecs::{CreatedAt, Cwd, Operation, Order, PrimitivesPlugin};
 use vmux_path::AtomicFile;
 use vmux_store::State;

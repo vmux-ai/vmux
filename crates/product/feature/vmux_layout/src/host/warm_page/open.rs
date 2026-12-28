@@ -6,13 +6,11 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use bevy_time::prelude::*;
 use vmux_cef::prelude::BinIpcBlocked;
+use vmux_contract::{PageNavigation, PageOpenError, PageOpenHandled, PageOpenTask};
 use vmux_ecs::page::{
     HostHistory, HostsPage, PageManifest, PageManifestMetadata, PrewarmPage, PrewarmedPage,
 };
-use vmux_ecs::{
-    KeyboardOwner, PageIdentity, PageMetadata, PageNavigation, PageOpenError, PageOpenHandled,
-    PageOpenSet, PageOpenTask,
-};
+use vmux_ecs::{KeyboardOwner, PageIdentity, PageMetadata, PageOpenSet};
 use vmux_flex::prelude::*;
 
 use crate::PendingWebviewReveal;
@@ -98,9 +96,11 @@ impl WarmPageOpener<'_, '_> {
                 handoff.started_at = now;
             }
         } else {
-            self.commands
-                .entity(existing)
-                .insert(SurfaceHandoff::retaining(previous, task.id, now).with_fallback(fallback));
+            self.commands.entity(existing).insert(SurfaceHandoff {
+                retain_visible: true,
+                fallback,
+                ..SurfaceHandoff::from((previous, task.id, 0, now))
+            });
         }
         self.commands.entity(existing).remove::<(
             SurfacePaintReady,
@@ -135,7 +135,7 @@ impl WarmPageOpener<'_, '_> {
                     ChildOf(task.stack),
                     KeyboardOwner,
                     Visibility::Hidden,
-                    SurfaceHandoff::new(previous, task.id, 0, now),
+                    SurfaceHandoff::from((previous, task.id, 0, now)),
                 ))
                 .remove::<(
                     SurfacePaintReady,
@@ -151,8 +151,8 @@ impl WarmPageOpener<'_, '_> {
             let webview = self
                 .commands
                 .spawn((
-                    HostedPageBundle::with_icon(&task.url, &next.title, next.icon.clone()),
-                    SurfaceHandoff::new(previous, task.id, 0, now),
+                    HostedPageBundle::from((&task.url, &next.title, next.icon.clone())),
+                    SurfaceHandoff::from((previous, task.id, 0, now)),
                 ))
                 .id();
             self.commands.entity(webview).insert((
@@ -179,7 +179,7 @@ fn open(
     for (entity, task) in &tasks {
         if !navigations
             .get(task.stack)
-            .is_ok_and(|navigation| vmux_ecs::PageNavigationOps(*navigation).matches(task.id))
+            .is_ok_and(|navigation| navigation.0 == task.id)
         {
             continue;
         }

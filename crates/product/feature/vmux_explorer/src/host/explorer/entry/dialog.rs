@@ -3,14 +3,15 @@ use std::path::{Path, PathBuf};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_cef::prelude::Browsers;
-use vmux_ecs::event::{
+use vmux_contract::FileUiStateWrite;
+use vmux_contract::event::{
     ExplorerCreateDirectoryPromptRequest, ExplorerCreateFilePromptRequest,
     ExplorerDeletePromptRequest, ExplorerDocument, ExplorerPromptDismissRequest,
     ExplorerPromptDraftRequest, ExplorerPromptState, ExplorerPromptSubmitRequest,
     ExplorerRenamePromptRequest,
 };
 use vmux_ecs::page::PageReady;
-use vmux_ecs::{Dirty, FileUiStateWrite, TextDraft, UiEvent};
+use vmux_ecs::{Dirty, TextDraft, UiEvent};
 
 use super::{
     CreateDirectoryPrompt, CreateEntry, CreateFilePrompt, DeleteEntry, DeletePrompt, PromptTarget,

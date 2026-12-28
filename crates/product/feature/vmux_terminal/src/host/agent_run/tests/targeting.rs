@@ -4,12 +4,12 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_api::open_target::PaneDirection;
 use vmux_api::protocol::ProcessId;
-use vmux_ecs::layout::LayoutContractPlugin;
-use vmux_ecs::layout::pane::{
+use vmux_contract::layout::LayoutContractPlugin;
+use vmux_contract::layout::pane::{
     Pane, PlaceStackRequest, PlacementCommitSet, SpawnCounter, SpawnSeq, StackPlaced,
 };
-use vmux_ecs::layout::stack::Stack;
-use vmux_ecs::layout::tab::Tab;
+use vmux_contract::layout::stack::StackBundle;
+use vmux_contract::layout::tab::Tab;
 use vmux_ecs::{LastActivatedAt, PageMetadata};
 
 use super::super::targeting::{
@@ -51,7 +51,7 @@ fn run_terminal_candidates_fail_closed_when_agent_tab_missing() {
         .id();
     let stack = app
         .world_mut()
-        .spawn((Stack::bundle(), ChildOf(terminal_pane)))
+        .spawn((StackBundle::default(), ChildOf(terminal_pane)))
         .id();
     let desired_cwd = std::env::temp_dir();
     app.world_mut().spawn((
@@ -103,7 +103,10 @@ fn run_terminal_candidates_require_agent_run_marker() {
             .world_mut()
             .spawn((Pane, SpawnSeq(sequence), ChildOf(tab)))
             .id();
-        let stack = app.world_mut().spawn((Stack::bundle(), ChildOf(pane))).id();
+        let stack = app
+            .world_mut()
+            .spawn((StackBundle::default(), ChildOf(pane)))
+            .id();
         let terminal = app
             .world_mut()
             .spawn((
@@ -160,7 +163,7 @@ fn run_terminal_candidates_exclude_stale_launch_cwd() {
         .id();
     let current_stack = app
         .world_mut()
-        .spawn((Stack::bundle(), ChildOf(current_pane)))
+        .spawn((StackBundle::default(), ChildOf(current_pane)))
         .id();
     let current_pid = ProcessId::new();
     app.world_mut().spawn((
@@ -181,7 +184,7 @@ fn run_terminal_candidates_exclude_stale_launch_cwd() {
         .id();
     let stale_stack = app
         .world_mut()
-        .spawn((Stack::bundle(), ChildOf(stale_pane)))
+        .spawn((StackBundle::default(), ChildOf(stale_pane)))
         .id();
     app.world_mut().spawn((
         Terminal,
@@ -298,7 +301,7 @@ struct SplitRunPaneOutput(Option<Entity>);
 
 fn split_run_pane(input: Res<SplitRunPaneInput>, mut commands: Commands) {
     let stack = commands
-        .spawn((Stack::bundle(), LastActivatedAt(0)))
+        .spawn((StackBundle::default(), LastActivatedAt(0)))
         .insert(PageMetadata {
             url: crate::TerminalPlugin::url().into(),
             ..Default::default()
@@ -351,7 +354,7 @@ fn split_run_pane_becomes_newest_for_followup_placement() {
     app.world_mut().spawn(SpawnCounter::default());
     let browser_stack = app
         .world_mut()
-        .spawn((Stack::bundle(), ChildOf(browser_pane)))
+        .spawn((StackBundle::default(), ChildOf(browser_pane)))
         .id();
     app.world_mut()
         .entity_mut(browser_stack)
@@ -458,7 +461,7 @@ fn reused_run_terminal_focus_activates_stack_pane_and_tab() {
         .id();
     let stack = app
         .world_mut()
-        .spawn((Stack::bundle(), LastActivatedAt(3), ChildOf(pane)))
+        .spawn((StackBundle::default(), LastActivatedAt(3), ChildOf(pane)))
         .id();
     app.insert_resource(ReusedRunTerminalFocusInput {
         candidate: RunTerminalCandidate {

@@ -17,7 +17,7 @@ use vmux_api::editor::KeymapKind;
 use vmux_api::input::KeyStroke;
 #[cfg(test)]
 use vmux_cef::prelude::Browsers;
-use vmux_ecs::event::*;
+use vmux_contract::event::*;
 use vmux_ecs::{DomainSet, PipelinePlugin, UiEvent, UiIpcEventPlugin};
 use vmux_feature::command::{CommandBarDismiss, CommandBarOpenRequest};
 use vmux_feature::command::{KeyCombo, KeyContext, Keymap};
@@ -112,7 +112,7 @@ fn open_ex(
 
 fn submit_ex(
     trigger: On<UiEvent<ExRequest>>,
-    focus: vmux_ecs::layout::stack::FocusedStack,
+    focus: vmux_contract::layout::stack::FocusedStack,
     mut submitted: MessageWriter<ExLineSubmitted>,
     mut commands: Commands,
 ) {
@@ -188,7 +188,7 @@ fn open_file_find(
         .next()
         .is_some_and(|settings| settings.keymap == KeymapKind::Vim);
     state.revision = state.revision.wrapping_add(1).max(1);
-    commands.trigger(vmux_ecs::FileUiStateWrite::from_event(
+    commands.trigger(vmux_contract::FileUiStateWrite::from_event(
         entity,
         &FileFindEvent {
             open: state.open,
@@ -212,7 +212,7 @@ fn close_file_find(
     state.open = false;
     state.query.clear();
     state.revision = state.revision.wrapping_add(1).max(1);
-    commands.trigger(vmux_ecs::FileUiStateWrite::from_event(
+    commands.trigger(vmux_contract::FileUiStateWrite::from_event(
         entity,
         &FileFindEvent {
             open: state.open,
@@ -381,7 +381,7 @@ fn file_property_edit(
         {
             Ok(updated) => updated,
             Err(message) => {
-                commands.trigger(vmux_ecs::FileUiStateWrite::from_event(
+                commands.trigger(vmux_contract::FileUiStateWrite::from_event(
                     entity,
                     &FileErrorEvent {
                         message,
@@ -468,7 +468,7 @@ fn file_find_request(
         edit.core.set_search(pattern, request.forward);
     }
     if changed && !request.done {
-        commands.trigger(vmux_ecs::FileUiStateWrite::from_event(
+        commands.trigger(vmux_contract::FileUiStateWrite::from_event(
             entity,
             &FileFindEvent {
                 open: state.open,

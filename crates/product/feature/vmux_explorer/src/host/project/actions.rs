@@ -38,13 +38,13 @@ impl Plugin for ActionsPlugin {
 }
 
 fn open_context(
-    request: On<vmux_ecs::workspace::ProjectContextOpenRequest>,
+    request: On<vmux_contract::workspace::ProjectContextOpenRequest>,
     mut source: ProjectSources,
-    active: vmux_ecs::layout::stack::ActiveTabParam,
-    workspace: vmux_ecs::layout::tab::Context,
-    space: vmux_ecs::layout::space::FocusedSpace,
-    mut opens: MessageWriter<vmux_ecs::OpenRequest>,
-    mut tabs_open: MessageWriter<vmux_ecs::NewTabRequest>,
+    active: vmux_contract::layout::stack::ActiveTabParam,
+    workspace: vmux_contract::layout::tab::Context,
+    space: vmux_contract::layout::space::FocusedSpace,
+    mut opens: MessageWriter<vmux_contract::OpenRequest>,
+    mut tabs_open: MessageWriter<vmux_contract::NewTabRequest>,
 ) {
     let mut directory = space.startup_dir().map(PathBuf::from);
     let mut project = None;
@@ -77,18 +77,18 @@ fn open_context(
         url = current;
     }
     if request.open == Some(vmux_api::open_target::OpenTarget::InNewTab) {
-        tabs_open.write(vmux_ecs::NewTabRequest {
+        tabs_open.write(vmux_contract::NewTabRequest {
             url,
             pending_prompt: None,
         });
         return;
     }
-    opens.write(vmux_ecs::OpenRequest {
+    opens.write(vmux_contract::OpenRequest {
         url: Some(url),
         policy: if request.force_new {
-            vmux_ecs::OpenPolicy::NewStack
+            vmux_contract::OpenPolicy::NewStack
         } else {
-            vmux_ecs::OpenPolicy::FocusReusable
+            vmux_contract::OpenPolicy::FocusReusable
         },
     });
 }
@@ -365,9 +365,9 @@ fn delete(
 
 fn collection_view(
     trigger: On<UiEvent<ProjectCollectionViewRequest>>,
-    hierarchy: vmux_ecs::layout::space::SpaceHierarchy,
+    hierarchy: vmux_contract::layout::space::SpaceHierarchy,
     mut views: ParamSet<(
-        Query<&mut vmux_ecs::CollectionView, With<vmux_ecs::layout::space::Space>>,
+        Query<&mut vmux_ecs::CollectionView, With<vmux_contract::layout::space::Space>>,
         Details,
     )>,
     pages: Query<(

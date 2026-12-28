@@ -1,6 +1,7 @@
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
-use vmux_ecs::{CreatedAt, LastVisitedAt, UnixMillis, Url, Visit, VisitedUrl};
+use vmux_contract::{Url, Visit, VisitedUrl};
+use vmux_ecs::{CreatedAt, LastVisitedAt, UnixMillis};
 
 pub struct HistoryPrunePlugin;
 
@@ -57,7 +58,8 @@ fn sweep(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use vmux_ecs::{PageMetadata, PrimitivesPlugin, VisitCount};
+    use vmux_contract::VisitCount;
+    use vmux_ecs::{PageMetadata, PrimitivesPlugin};
 
     fn app() -> App {
         let mut a = App::new();

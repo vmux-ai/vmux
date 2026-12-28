@@ -7,14 +7,14 @@ use bevy_time::prelude::*;
 #[cfg(test)]
 use vmux_api::protocol::AgentRequest;
 use vmux_api::protocol::{AgentPayload, AgentTurnEnded, ProcessId};
+use vmux_contract::ComputeFocusSet;
 use vmux_contract::agent::AgentRequestReady;
+#[cfg(test)]
+use vmux_contract::layout::stack::Stack;
+#[cfg(test)]
+use vmux_contract::layout::stack::{ActiveStack, LocalActiveStackBundle};
+use vmux_contract::notify::{AgentAttention, AgentDoneUnseen, BellReceived, OsNotify};
 use vmux_contract::team::{Agent, Profile};
-use vmux_ecs::ComputeFocusSet;
-#[cfg(test)]
-use vmux_ecs::layout::stack::ActiveStack;
-#[cfg(test)]
-use vmux_ecs::layout::stack::Stack;
-use vmux_ecs::notify::{AgentAttention, AgentDoneUnseen, BellReceived, OsNotify};
 use vmux_transport::ServiceMessageSet;
 
 use super::attention_context::AttentionContext;
@@ -221,11 +221,12 @@ mod tests {
             app.add_plugins((
                 (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
                 vmux_contract::agent::AgentRequestDispatchPlugin,
-                vmux_ecs::layout::LayoutContractPlugin,
+                vmux_contract::layout::LayoutContractPlugin,
                 AttentionPlugin,
             ))
             .add_message::<AgentRequestInput>();
-            app.world_mut().spawn(ActiveStack::default().local_bundle());
+            app.world_mut()
+                .spawn(LocalActiveStackBundle::from(ActiveStack::default()));
             Self(app)
         }
 

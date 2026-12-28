@@ -73,9 +73,9 @@ pub(super) struct ProjectOperationPages<'w, 's> {
     >,
     pending: Query<'w, 's, &'static OperationTarget, With<PendingProjectOperation>>,
     catalogs: Query<'w, 's, &'static ProjectPageCatalog>,
-    hierarchy: vmux_ecs::layout::space::SpaceHierarchy<'w, 's>,
+    hierarchy: vmux_contract::layout::space::SpaceHierarchy<'w, 's>,
     collection_views:
-        Query<'w, 's, &'static vmux_ecs::CollectionView, With<vmux_ecs::layout::space::Space>>,
+        Query<'w, 's, &'static vmux_ecs::CollectionView, With<vmux_contract::layout::space::Space>>,
 }
 
 impl ProjectOperationPages<'_, '_> {

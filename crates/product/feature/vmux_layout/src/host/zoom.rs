@@ -99,9 +99,7 @@ fn on_zoomed_remove(mut world: DeferredWorld, ctx: HookContext) {
                     continue;
                 };
                 if let Some(mut node) = world.get_mut::<Node>(entity) {
-                    let gaps = direction.gaps(gap);
-                    node.column_gap = gaps.column_gap;
-                    node.row_gap = gaps.row_gap;
+                    let _ = crate::pane::PaneSplitGapsApplied::from((direction, &mut *node, gap));
                 }
             }
         });

@@ -9,7 +9,7 @@ use bevy_app::prelude::{App, Plugin};
 use bevy_ecs::prelude::Commands;
 use bevy_ecs::prelude::*;
 use vmux_cef::prelude::Browsers;
-use vmux_ecs::event::{
+use vmux_contract::event::{
     FileNoteEditDismissRequest, FileNoteEditRequest, FileNoteEvent,
     FileNotePropertiesToggleRequest, FilePropertyDraftRequest, FilePropertyDraftState,
     FileViewMode, NoteBlockKind,
@@ -175,7 +175,7 @@ fn render(
         return;
     }
     let event = BuiltNoteEvent::from((pending, note.blocks, Vec::new())).0;
-    commands.trigger(vmux_ecs::FileUiStateWrite::from_event(entity, &event));
+    commands.trigger(vmux_contract::FileUiStateWrite::from_event(entity, &event));
     commands
         .entity(entity)
         .insert(NoteSent)
@@ -210,7 +210,7 @@ fn emit_resolved(
     };
     NoteBlockLinkApplier(&mut note.blocks).apply(&resolved.links);
     let event = BuiltNoteEvent::from((pending, note.blocks, resolved.references.clone())).0;
-    commands.trigger(vmux_ecs::FileUiStateWrite::from_event(entity, &event));
+    commands.trigger(vmux_contract::FileUiStateWrite::from_event(entity, &event));
     commands
         .entity(entity)
         .insert(NoteSent)
@@ -223,14 +223,14 @@ struct BuiltNoteEvent(FileNoteEvent);
 impl
     From<(
         PendingNoteEmit,
-        Vec<vmux_ecs::event::NoteBlock>,
+        Vec<vmux_contract::event::NoteBlock>,
         Vec<vmux_api::knowledge::KnowledgeReference>,
     )> for BuiltNoteEvent
 {
     fn from(
         (pending, blocks, references): (
             PendingNoteEmit,
-            Vec<vmux_ecs::event::NoteBlock>,
+            Vec<vmux_contract::event::NoteBlock>,
             Vec<vmux_api::knowledge::KnowledgeReference>,
         ),
     ) -> Self {
@@ -379,7 +379,7 @@ mod tests {
                 },
             ))
             .id();
-        let edit = vmux_ecs::event::FilePropertyEdit {
+        let edit = vmux_contract::event::FilePropertyEdit {
             original_key: "title".into(),
             key: "title".into(),
             kind: vmux_api::knowledge::KnowledgePropertyKind::Text,

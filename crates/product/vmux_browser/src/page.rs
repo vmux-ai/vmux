@@ -6,15 +6,15 @@ use bevy_ecs::system::SystemParam;
 use bevy_time::prelude::*;
 use resolve::PageResolvePlugin;
 use vmux_cef::prelude::{RequestReload, WebviewRendererTerminatedReceiver};
+use vmux_contract::layout::stack::Stack;
+use vmux_contract::layout::surface::StackSurface;
+use vmux_contract::layout::tab::Retiring;
 use vmux_contract::store::PageRestore;
-use vmux_ecs::layout::stack::Stack;
-use vmux_ecs::layout::surface::StackSurface;
-use vmux_ecs::layout::tab::Retiring;
-use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
-use vmux_ecs::{
-    CefPageAttachRequest, DomainSet, PageMetadata, PageNavigation, PageOpenError, PageOpenHandled,
-    PageOpenRequest, PageOpenSet, PageOpenTask, PipelinePlugin,
+use vmux_contract::{
+    CefPageAttachRequest, PageNavigation, PageOpenError, PageOpenHandled, PageOpenTask,
 };
+use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
+use vmux_ecs::{DomainSet, PageMetadata, PageOpenRequest, PageOpenSet, PipelinePlugin};
 
 use crate::host::{
     PageOpenAwaitSnapshot, PageOpenResponse, PendingNavigationSnapshot, PendingNavigationUpdate,
@@ -251,9 +251,7 @@ fn respond_open_tasks(
     let now = time.uptime();
     for (entity, task, error, await_snapshot, has_deadline) in &tasks {
         let stack_entry = stacks.get(task.stack).ok();
-        let current = stack_entry.is_some_and(|(navigation, _)| {
-            vmux_ecs::PageNavigationOps(*navigation).matches(task.id)
-        });
+        let current = stack_entry.is_some_and(|(navigation, _)| navigation.0 == task.id);
         if !current {
             if let Some(response) = PageOpenResponse(task.request_id)
                 .service_request(Err("page open superseded by a newer request".to_string()))

@@ -1,9 +1,9 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::Commands;
-pub use vmux_ecs::layout::stack::{ActiveTabParam, LayoutFocus};
+pub use vmux_contract::layout::stack::{ActiveTabParam, LayoutFocus};
 
-use crate::active_pane::{ActiveStack, ProfileId};
+use crate::active_pane::{ActiveStack, LocalActiveStackBundle, ProfileId};
 use crate::host::command::LayoutRequestSet;
 use crate::host::swap::SwapSiblings;
 use crate::host::target::SiblingDirection;
@@ -89,7 +89,7 @@ fn compute(
         previous: ActiveStack::default(),
         current: next,
     });
-    commands.spawn(next.local_bundle());
+    commands.spawn(LocalActiveStackBundle::from(next));
 }
 
 fn focus(

@@ -1,6 +1,6 @@
 use dioxus::html::input_data::MouseButton;
 use dioxus::prelude::*;
-use vmux_ecs::event::*;
+use vmux_contract::event::*;
 use vmux_ecs::scroll::{EDGE_TRIGGER_K, ScrollWindow};
 use vmux_ui::hooks::send;
 

@@ -1,6 +1,7 @@
 use bevy_app::{App, Plugin};
 use bevy_ecs::prelude::*;
-use vmux_ecs::{DespawnChildrenOnRemovePlugin, Order, PendingPrompt, PendingPromptAttachments};
+use vmux_contract::{PendingPrompt, PendingPromptAttachments};
+use vmux_ecs::{DespawnChildrenOnRemovePlugin, Order};
 
 pub use vmux_contract::session::queue::{
     EnqueuePrompt, PromptQueue, QueueRoot, QueuedPrompt, QueuedPromptId, QueuedPromptReads,

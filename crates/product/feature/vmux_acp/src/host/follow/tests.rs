@@ -4,11 +4,11 @@ use crate::host::follow_layout::TestRepo;
 use crate::host::test_support::test_settings;
 use vmux_api::protocol::{AgentFileSearch, AgentFileTouched, AgentRequestId, ProcessId};
 use vmux_api::protocol::{AgentPayload, AgentRequest, FileSearchMatch};
+use vmux_contract::layout::LayoutContractPlugin;
+use vmux_contract::layout::pane::{Pane, PaneSplit, PaneSplitDirection};
+use vmux_contract::layout::stack::StackBundle;
+use vmux_contract::layout::tab::Tab;
 use vmux_ecs::PageMetadata;
-use vmux_ecs::layout::LayoutContractPlugin;
-use vmux_ecs::layout::pane::{Pane, PaneSplit, PaneSplitDirection};
-use vmux_ecs::layout::stack::Stack;
-use vmux_ecs::layout::tab::Tab;
 use vmux_git::GitDiffSource;
 
 #[test]
@@ -80,14 +80,14 @@ pub(crate) fn spawn_file_touch_layout(
     let agent_pane = app.world_mut().spawn((Pane, ChildOf(tab))).id();
     let agent_stack = app
         .world_mut()
-        .spawn((Stack::bundle(), ChildOf(agent_pane)))
+        .spawn((StackBundle::default(), ChildOf(agent_pane)))
         .id();
     let anchor = ProcessId::new();
     app.world_mut().spawn((anchor, ChildOf(agent_stack)));
     let file_pane = app.world_mut().spawn((Pane, ChildOf(tab))).id();
     let file_stack = app
         .world_mut()
-        .spawn((Stack::bundle(), ChildOf(file_pane)))
+        .spawn((StackBundle::default(), ChildOf(file_pane)))
         .id();
     app.world_mut().spawn((
         PageMetadata {
@@ -176,7 +176,7 @@ fn file_read_replaces_clean_follow_stack_across_nested_split() {
     let agent_pane = app.world_mut().spawn((Pane, ChildOf(root))).id();
     let agent_stack = app
         .world_mut()
-        .spawn((Stack::bundle(), ChildOf(agent_pane)))
+        .spawn((StackBundle::default(), ChildOf(agent_pane)))
         .id();
     let anchor = ProcessId::new();
     app.world_mut().spawn((anchor, ChildOf(agent_stack)));
@@ -194,7 +194,7 @@ fn file_read_replaces_clean_follow_stack_across_nested_split() {
     let file_pane = app.world_mut().spawn((Pane, ChildOf(nested))).id();
     let file_stack = app
         .world_mut()
-        .spawn((Stack::bundle(), ChildOf(file_pane)))
+        .spawn((StackBundle::default(), ChildOf(file_pane)))
         .id();
     app.world_mut().spawn((
         PageMetadata {
@@ -416,7 +416,10 @@ fn skill_file_read_does_not_open_follow_pane() {
 
     let tab = app.world_mut().spawn(Tab::default()).id();
     let pane = app.world_mut().spawn((Pane, ChildOf(tab))).id();
-    let stack = app.world_mut().spawn((Stack::bundle(), ChildOf(pane))).id();
+    let stack = app
+        .world_mut()
+        .spawn((StackBundle::default(), ChildOf(pane)))
+        .id();
     let anchor = ProcessId::new();
     app.world_mut().spawn((anchor, ChildOf(stack)));
 
@@ -470,7 +473,10 @@ fn file_touch_emits_tab_directory_observation_when_file_follow_is_disabled() {
 
     let tab = app.world_mut().spawn(Tab::default()).id();
     let pane = app.world_mut().spawn((Pane, ChildOf(tab))).id();
-    let stack = app.world_mut().spawn((Stack::bundle(), ChildOf(pane))).id();
+    let stack = app
+        .world_mut()
+        .spawn((StackBundle::default(), ChildOf(pane)))
+        .id();
     let anchor = ProcessId::new();
     app.world_mut().spawn((anchor, ChildOf(stack)));
     let path = std::env::temp_dir().join("vmux-observed-file.rs");
@@ -537,7 +543,10 @@ fn file_touch_rejects_command_anchor_mismatched_with_origin() {
 
     let tab = app.world_mut().spawn(Tab::default()).id();
     let pane = app.world_mut().spawn((Pane, ChildOf(tab))).id();
-    let stack = app.world_mut().spawn((Stack::bundle(), ChildOf(pane))).id();
+    let stack = app
+        .world_mut()
+        .spawn((StackBundle::default(), ChildOf(pane)))
+        .id();
     let command_anchor = ProcessId::new();
     app.world_mut().spawn((command_anchor, ChildOf(stack)));
     app.world_mut()
@@ -638,7 +647,10 @@ fn edit_file_touch_rebinds_tab_in_same_frame() {
         ))
         .id();
     let pane = app.world_mut().spawn((Pane, ChildOf(tab))).id();
-    let stack = app.world_mut().spawn((Stack::bundle(), ChildOf(pane))).id();
+    let stack = app
+        .world_mut()
+        .spawn((StackBundle::default(), ChildOf(pane)))
+        .id();
     let anchor = ProcessId::new();
     app.world_mut().spawn((anchor, ChildOf(stack)));
     app.world_mut()

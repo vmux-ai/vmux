@@ -12,7 +12,7 @@ use crate::pane::{Pane, PaneId};
 use crate::presentation::PresentationPlugin;
 use crate::settings::LayoutSettings;
 use crate::space::{Space, SpaceId};
-use crate::stack::{CloseStackRequest, Stack, StackPlugin};
+use crate::stack::{CloseStackReason, CloseStackRequest, Stack, StackPlugin};
 use crate::tab::{CloseTabRequest, Tab};
 
 pub(super) struct Fixture {
@@ -66,7 +66,10 @@ impl Fixture {
         self.app
             .world_mut()
             .resource_mut::<Messages<CloseStackRequest>>()
-            .write(CloseStackRequest::by_user(stack));
+            .write(CloseStackRequest {
+                stack,
+                reason: CloseStackReason::ByUser,
+            });
         self.app.update();
     }
 

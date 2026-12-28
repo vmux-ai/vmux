@@ -8,7 +8,7 @@ use vmux_api::command_bar::{
     HistorySuggestionsRequest, HistorySuggestionsResponse, PathCompleteRequest,
     PathCompleteResponse,
 };
-use vmux_ecs::launcher::{HostsLauncher, RendersLauncherPanel};
+use vmux_contract::launcher::{HostsLauncher, RendersLauncherPanel};
 use vmux_ecs::search::{Cancel, Ready, Request, SearchPlugin, State};
 use vmux_ecs::{UiEvent, UiStateWrite};
 

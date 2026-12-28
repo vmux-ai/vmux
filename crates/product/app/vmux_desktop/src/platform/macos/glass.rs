@@ -74,7 +74,7 @@ fn mark_managed(
         (
             With<Window>,
             Without<WindowGlassManaged>,
-            Without<vmux_ecs::TuiWindow>,
+            Without<vmux_contract::TuiWindow>,
         ),
     >,
     mut commands: Commands,
@@ -286,7 +286,7 @@ fn sync_window_visibility(
 fn keep_surface_background(
     mut windows: Query<
         (&vmux_ecs::WindowFullscreen, &mut WindowSurface),
-        (With<Window>, Without<vmux_ecs::TuiWindow>),
+        (With<Window>, Without<vmux_contract::TuiWindow>),
     >,
     appearance: Single<&vmux_setting::ResolvedColorScheme>,
     wallpapers: Query<&super::desktop::BackgroundWallpaper>,

@@ -1,7 +1,7 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_api::command_bar::OpenRequest;
-use vmux_ecs::{CommandBarContribution, CommandBarQueryChanged, ContributionActivated};
+use vmux_contract::{CommandBarContribution, CommandBarQueryChanged, ContributionActivated};
 
 use super::editing::ExLineSubmitted;
 
@@ -74,7 +74,7 @@ fn open_path(
 fn run_ex(
     trigger: On<ContributionActivated>,
     contributions: Query<&CommandBarContribution>,
-    focus: vmux_ecs::layout::stack::FocusedStack,
+    focus: vmux_contract::layout::stack::FocusedStack,
     mut submitted: MessageWriter<ExLineSubmitted>,
 ) {
     let Ok(contribution) = contributions.get(trigger.event().target) else {

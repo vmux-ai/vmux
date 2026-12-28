@@ -3,7 +3,7 @@ use dioxus::core::{AttributeValue, Mutation, VirtualDom};
 use dioxus::html::{EventData, SerializedMouseData, SerializedPointerData};
 use std::{cell::RefCell, future::Future, rc::Rc};
 use vmux_api::BinEvent;
-use vmux_ecs::event::NoteBlock;
+use vmux_contract::event::NoteBlock;
 use vmux_ui::transport::{BytesListener, HostBinding, HostMeasurement, PageHost};
 
 impl NoteCursor {
@@ -44,7 +44,7 @@ impl PointerHost {
                 Ok(())
             }),
             listen: Box::new(move |id, listener| {
-                if id == vmux_ecs::event::FileUiState::id() {
+                if id == vmux_contract::event::FileUiState::id() {
                     listen_host.listeners.borrow_mut().push(listener);
                 }
                 Ok(())
@@ -67,12 +67,12 @@ impl PointerHost {
         })
     }
     fn publish(&self, revision: u64) {
-        let mut state = vmux_ecs::event::FileUiState::default();
-        state.document.meta = Some(vmux_ecs::event::FileMetaEvent {
+        let mut state = vmux_contract::event::FileUiState::default();
+        state.document.meta = Some(vmux_contract::event::FileMetaEvent {
             revision,
             path: "note.md".into(),
             abs_path: "/note.md".into(),
-            kind: vmux_ecs::event::FileDocumentKind::Markdown,
+            kind: vmux_contract::event::FileDocumentKind::Markdown,
             language: "Markdown".into(),
             total_lines: 5,
             indent: Default::default(),
@@ -80,8 +80,8 @@ impl PointerHost {
             encoding: Default::default(),
         });
         let frame = vmux_api::UiStateFrame::<
-            vmux_ecs::event::FileUiState,
-            <vmux_ecs::event::FileUiState as vmux_api::UiState>::Update,
+            vmux_contract::event::FileUiState,
+            <vmux_contract::event::FileUiState as vmux_api::UiState>::Update,
         >::Snapshot(state);
         let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&frame).unwrap();
         for listener in self.listeners.borrow_mut().iter_mut() {
@@ -99,9 +99,9 @@ fn ClickableNote() -> Element {
             source: "日本 `code` end".to_string(),
             block: NoteBlockKind::Paragraph {
                 inlines: vec![
-                    vmux_ecs::event::NoteInline::Text("日本 ".to_string()),
-                    vmux_ecs::event::NoteInline::Code("code".to_string()),
-                    vmux_ecs::event::NoteInline::Text(" end".to_string()),
+                    vmux_contract::event::NoteInline::Text("日本 ".to_string()),
+                    vmux_contract::event::NoteInline::Code("code".to_string()),
+                    vmux_contract::event::NoteInline::Text(" end".to_string()),
                 ],
             },
         }]
@@ -228,21 +228,23 @@ fn EditingList() -> Element {
                 ordered: false,
                 start: 1,
                 items: vec![
-                    vmux_ecs::event::NoteListItem {
+                    vmux_contract::event::NoteListItem {
                         source_line: 3,
                         task: None,
                         blocks: vec![NoteBlockKind::Paragraph {
-                            inlines: vec![vmux_ecs::event::NoteInline::Text("first".to_string())],
+                            inlines: vec![vmux_contract::event::NoteInline::Text(
+                                "first".to_string(),
+                            )],
                         }],
                     },
-                    vmux_ecs::event::NoteListItem {
+                    vmux_contract::event::NoteListItem {
                         source_line: 4,
                         task: None,
                         blocks: vec![NoteBlockKind::Paragraph {
                             inlines: vec![
-                                vmux_ecs::event::NoteInline::Text("日本 ".to_string()),
-                                vmux_ecs::event::NoteInline::Code("code".to_string()),
-                                vmux_ecs::event::NoteInline::Text(" end".to_string()),
+                                vmux_contract::event::NoteInline::Text("日本 ".to_string()),
+                                vmux_contract::event::NoteInline::Code("code".to_string()),
+                                vmux_contract::event::NoteInline::Text(" end".to_string()),
                             ],
                         }],
                     },

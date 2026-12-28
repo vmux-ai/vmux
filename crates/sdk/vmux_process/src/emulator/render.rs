@@ -1,4 +1,4 @@
-use vmux_ecs::event::{TermColor, TermLine};
+use vmux_api::{TermColor, TermLine};
 
 use super::{EmulatorRow, TerminalEmulator};
 use crate::cell_format::{TermCellFlags, TermLineBuilder, TermLineCell};
@@ -113,7 +113,7 @@ mod tests {
     use std::io;
 
     use tokio::sync::broadcast;
-    use vmux_ecs::event::{FLAG_HIDDEN, FLAG_UNDERCURL};
+    use vmux_api::{FLAG_HIDDEN, FLAG_UNDERCURL};
 
     use super::*;
     use crate::emulator::TerminalEmulator;

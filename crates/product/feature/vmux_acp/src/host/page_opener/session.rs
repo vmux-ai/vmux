@@ -6,9 +6,8 @@ use vmux_contract::session::{
     AgentConversationTitle, AgentId, ProviderKind, ProviderSessionId, QueuedPrompts, Route,
     Session, SessionId, TitlePending, Transcripts,
 };
-use vmux_ecs::{
-    Cwd, EntityTarget, PageOpenTask, PendingPrompt, PendingPromptAttachments, ProcessAnchor,
-};
+use vmux_contract::{PageOpenTask, PendingPrompt, PendingPromptAttachments};
+use vmux_ecs::{Cwd, EntityTarget, ProcessAnchor};
 
 use super::RetryRequested;
 use super::catalog::AcpCatalog;

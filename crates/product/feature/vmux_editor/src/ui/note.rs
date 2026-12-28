@@ -3,13 +3,13 @@ use super::note_text::NoteText;
 use std::collections::BTreeMap;
 use std::collections::HashMap;
 use std::rc::Rc;
-use vmux_ecs::event::{FileNoteEditDismissRequest, NoteBlockKind};
+use vmux_contract::event::{FileNoteEditDismissRequest, NoteBlockKind};
 use vmux_git::event::GitLineStatus;
 
 use dioxus::html::geometry::{ClientPoint, ElementPoint};
 use dioxus::prelude::component;
 use dioxus::prelude::*;
-use vmux_ecs::event::{FileNoteEditRequest, NoteBlock};
+use vmux_contract::event::{FileNoteEditRequest, NoteBlock};
 use vmux_ui::hooks::send;
 use vmux_ui::platform::Platform;
 use vmux_ui::scroll::ScrollIntoView;

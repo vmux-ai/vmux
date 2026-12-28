@@ -302,7 +302,7 @@ fn progress(
         &mut requests
     {
         let next = if prepared.is_some_and(|prepared| prepared.0.is_ok()) {
-            InstallState::from_phase(vmux_ecs::event::InstallPhase::Done, Some(100), "ready")
+            InstallState::from_phase(vmux_contract::event::InstallPhase::Done, Some(100), "ready")
         } else if downloading {
             let mut latest = None;
             if let Some(transfer) = transfer {
@@ -325,7 +325,11 @@ fn progress(
             } else {
                 "downloading"
             };
-            InstallState::from_phase(vmux_ecs::event::InstallPhase::Downloading, percent, message)
+            InstallState::from_phase(
+                vmux_contract::event::InstallPhase::Downloading,
+                percent,
+                message,
+            )
         } else if extracting || executables {
             let message = if node {
                 "extracting Node runtime"
@@ -334,7 +338,11 @@ fn progress(
             } else {
                 "extracting"
             };
-            InstallState::from_phase(vmux_ecs::event::InstallPhase::Extracting, None, message)
+            InstallState::from_phase(
+                vmux_contract::event::InstallPhase::Extracting,
+                None,
+                message,
+            )
         } else {
             continue;
         };

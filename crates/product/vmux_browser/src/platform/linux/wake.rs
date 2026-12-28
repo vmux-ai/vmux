@@ -5,7 +5,7 @@ use bevy_ecs::prelude::*;
 use bevy_winit::{EventLoopProxyWrapper, WinitUserEvent};
 use vmux_cef::core::prelude::MessageLoopWake;
 use vmux_cef::prelude::CefResponseHandle;
-use vmux_ecs::layout::window::FocusedWindow;
+use vmux_contract::layout::window::FocusedWindow;
 
 use super::super::linux_codec::{
     LinuxCefEnvironment, LinuxPresentationPolicy, LinuxWakeInput, LinuxWakeInterval,

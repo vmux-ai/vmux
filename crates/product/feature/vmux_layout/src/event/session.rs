@@ -14,7 +14,7 @@ pub struct ActiveSession {
     pub page: StackNode,
     #[serde(default)]
     pub task: Option<ActiveTask>,
-    pub agent: Option<vmux_ecs::event::team::TeamMemberRow>,
+    pub agent: Option<vmux_contract::event::team::TeamMemberRow>,
     pub project: Option<ActiveWorkspaceProject>,
     pub boundary: Option<TabBoundary>,
     pub pane_id: u64,
@@ -22,9 +22,9 @@ pub struct ActiveSession {
 
 #[vmux_api::contract]
 pub struct ActiveWorkspaceProject {
-    pub root: vmux_ecs::event::ProjectRow,
-    pub children: Vec<vmux_ecs::event::ProjectRow>,
-    pub choices: Vec<vmux_ecs::event::ProjectRow>,
+    pub root: vmux_contract::event::ProjectRow,
+    pub children: Vec<vmux_contract::event::ProjectRow>,
+    pub choices: Vec<vmux_contract::event::ProjectRow>,
     pub project_dir: String,
     pub branch: String,
     pub branches: Vec<WorkspaceBranch>,
@@ -40,9 +40,9 @@ pub struct HeaderState {
     pub metadata: Option<PageMetadata>,
     pub bookmarked: bool,
     pub pinned_uuid: Option<String>,
-    pub user: Option<vmux_ecs::event::team::TeamMemberRow>,
-    pub profiles: Vec<vmux_ecs::event::team::ProfileRow>,
-    pub agents: Vec<vmux_ecs::event::team::TeamMemberRow>,
+    pub user: Option<vmux_contract::event::team::TeamMemberRow>,
+    pub profiles: Vec<vmux_contract::event::team::ProfileRow>,
+    pub agents: Vec<vmux_contract::event::team::TeamMemberRow>,
     #[serde(default)]
     pub workflows: Vec<vmux_api::workflow::WorkflowRow>,
     #[serde(default)]

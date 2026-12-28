@@ -7,14 +7,14 @@ pub use pane::OpenBesideRequest;
 pub use plugin::{ErrorPage, LayoutRuntimePlugin};
 pub use stack::{CloseStackReason, CloseStackRequest};
 pub use store::{LayoutRestoreCommitted, LayoutRestoreRequest, LayoutStoreSet};
-pub use vmux_contract::layout::{Header, Open, PendingWebviewReveal};
-pub use vmux_ecs::ContributedCommandChosen;
-pub use vmux_ecs::launcher::LauncherDismissRequest;
-pub use vmux_ecs::layout::{
+pub use vmux_contract::ContributedCommandChosen;
+pub use vmux_contract::launcher::LauncherDismissRequest;
+pub use vmux_contract::layout::{
     BrowserGoBackRequest, BrowserGoForwardRequest, BrowserNavigateRequest,
     CloseRequiresConfirmation, OpenInNewStackRequest, TabLayoutSpawnContent, TabLayoutSpawnRequest,
     TerminalLayoutSpawnRequest,
 };
+pub use vmux_contract::layout::{Header, Open, PendingWebviewReveal};
 
 pub mod active;
 pub mod active_pane;

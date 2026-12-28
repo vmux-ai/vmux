@@ -1,16 +1,16 @@
 use bevy_app::prelude::*;
 use bevy_ecs::message::Messages;
 use bevy_ecs::prelude::*;
-use vmux_ecs::browser::{
+use vmux_contract::browser::{
     BrowserClickRequest, BrowserConsoleMessagesRequest, BrowserEvaluateRequest,
     BrowserEvaluateResponse, BrowserFillRequest, BrowserHoverRequest, BrowserInteractResponse,
     BrowserNetworkRequestsRequest, BrowserPressKeyRequest, BrowserScrollRequest,
     BrowserScrollResponse, BrowserSelectRequest, BrowserSnapshotRequest, BrowserSnapshotResponse,
     BrowserWaitForRequest, BrowserWaitForResponse, ConsoleMessagesReply, NetworkRequestsReply,
 };
-use vmux_ecs::layout::pane::Pane;
-use vmux_ecs::layout::stack::Stack;
-use vmux_ecs::layout::surface::{Browser, Current};
+use vmux_contract::layout::pane::Pane;
+use vmux_contract::layout::stack::StackBundle;
+use vmux_contract::layout::surface::{Browser, Current};
 
 use super::{
     PageAutomationSet, PageConsoleRecorded, PageDispatchedEvals, PageDispatchedSnapshots,
@@ -174,7 +174,7 @@ fn automation_app() -> (App, Entity) {
     let stack = app
         .world_mut()
         .spawn((
-            Stack::bundle(),
+            StackBundle::default(),
             vmux_ecs::LastActivatedAt::now(),
             ChildOf(pane),
         ))
@@ -196,9 +196,10 @@ fn automation_app() -> (App, Entity) {
             ChildOf(stack),
         ))
         .id();
-    app.world_mut()
-        .entity_mut(stack)
-        .insert(Current::new(Some(webview), metadata));
+    app.world_mut().entity_mut(stack).insert(Current {
+        surface: Some(webview),
+        metadata,
+    });
     app.world_mut()
         .resource_mut::<FakePageBackend>()
         .fallback_snapshot = sample_raw_snapshot("Save");

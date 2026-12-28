@@ -14,7 +14,7 @@ use vmux_test::{TestCorePlugins, TestDriver, TestTempDir};
 
 use crate::cef::Browser;
 use crate::page_slot::Current;
-use crate::stack::Stack;
+use crate::stack::StackBundle;
 use crate::tab::{Tab, TabDirDecided};
 
 use super::git_page::GitPagePlugin;
@@ -138,8 +138,11 @@ fn a_ready_git_surface_receives_context_from_its_slot_even_before_parent_binding
         .id();
     app.update();
     app.world_mut()
-        .spawn((Stack::bundle(), ChildOf(tab)))
-        .insert(Current::new(Some(page), PageMetadata::default()));
+        .spawn((StackBundle::default(), ChildOf(tab)))
+        .insert(Current {
+            surface: Some(page),
+            metadata: PageMetadata::default(),
+        });
     app.update();
     let writes = &app.world().resource::<ContextWrites>().0;
     assert_eq!(writes.len(), 1);
@@ -370,12 +373,15 @@ fn pending_selection_matches_equivalent_project_paths() {
     let nested = project.path().join("nested");
     fs::create_dir_all(&nested).unwrap();
     let equivalent = nested.join("..").join("nested");
-    let pending =
-        PendingWorkspaceSelection::new(nested.to_string_lossy().into_owned(), "feature".into(), 1);
+    let pending = PendingWorkspaceSelection::from((
+        nested.to_string_lossy().into_owned(),
+        "feature".into(),
+        1,
+    ));
 
     assert_eq!(
         pending.project_dir,
-        ProjectDirPath(equivalent.to_string_lossy().as_ref()).normalize()
+        String::from(ProjectDirPath(equivalent.to_string_lossy().as_ref()))
     );
 }
 

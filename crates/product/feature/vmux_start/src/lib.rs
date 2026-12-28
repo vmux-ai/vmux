@@ -3,7 +3,7 @@
 #[cfg(feature = "host")]
 pub use host::StartPlugin;
 #[cfg(feature = "host")]
-pub use vmux_ecs::launcher::{StartInlineTransition, StartInlineTransitionView};
+pub use vmux_contract::launcher::{StartInlineTransition, StartInlineTransitionView};
 
 #[cfg(feature = "host")]
 #[vmux_feature::manifest("vmux.ron")]

@@ -1,6 +1,6 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_ecs::event::{FilePanelContent, FilePanelFocus, FilePanelFocusTarget};
+use vmux_contract::event::{FilePanelContent, FilePanelFocus, FilePanelFocusTarget};
 
 use super::{CompletionResult, CompletionSource, FilePanel, FilePanelSource, ReferencesResult};
 use crate::host::editor::{EditReadOnly, Editor, FileView};
@@ -44,7 +44,10 @@ fn receive_completion(
             target: FilePanelFocusTarget::Editor,
         };
     }
-    commands.trigger(vmux_ecs::FileUiStateWrite::from_event(entity, &panel.state));
+    commands.trigger(vmux_contract::FileUiStateWrite::from_event(
+        entity,
+        &panel.state,
+    ));
 }
 
 fn receive_references(
@@ -75,7 +78,10 @@ fn receive_references(
             target: FilePanelFocusTarget::Editor,
         };
     }
-    commands.trigger(vmux_ecs::FileUiStateWrite::from_event(entity, &panel.state));
+    commands.trigger(vmux_contract::FileUiStateWrite::from_event(
+        entity,
+        &panel.state,
+    ));
 }
 
 type PanelChanges = Or<(
@@ -109,7 +115,10 @@ fn refresh_changed(
         }
         panel.state.content = content;
         panel.state.selected = selected;
-        commands.trigger(vmux_ecs::FileUiStateWrite::from_event(entity, &panel.state));
+        commands.trigger(vmux_contract::FileUiStateWrite::from_event(
+            entity,
+            &panel.state,
+        ));
     }
 }
 
@@ -126,6 +135,9 @@ fn clear_navigated(
         panel.completion = None;
         panel.state.content = None;
         panel.state.selected = 0;
-        commands.trigger(vmux_ecs::FileUiStateWrite::from_event(entity, &panel.state));
+        commands.trigger(vmux_contract::FileUiStateWrite::from_event(
+            entity,
+            &panel.state,
+        ));
     }
 }

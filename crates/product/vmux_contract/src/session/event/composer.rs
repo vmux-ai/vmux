@@ -7,7 +7,7 @@ use vmux_api::protocol::{AcpModeOption, ApprovalDecision};
 use vmux_api::session::ModelOptionEntry;
 
 use super::super::model::{LiveViewPolicy, SessionMcpScope};
-use vmux_ecs::event::{ProjectBranch as ChatBranch, ProjectRow};
+use crate::event::{ProjectBranch as ChatBranch, ProjectRow};
 
 #[vmux_api::contract(Default, Eq)]
 pub struct ComposerContext {

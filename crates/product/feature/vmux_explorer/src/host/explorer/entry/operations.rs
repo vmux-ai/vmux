@@ -1,7 +1,7 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_tasks::IoTaskPool;
-use vmux_ecs::event::{ExplorerDocument, ExplorerFileDeleted, ExplorerNavigateRequest};
+use vmux_contract::event::{ExplorerDocument, ExplorerFileDeleted, ExplorerNavigateRequest};
 use vmux_ecs::{Dirty, OperationBundle, OperationCompleted, OperationState, OperationTarget};
 
 use super::{

@@ -4,8 +4,9 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use bevy_window::Window;
 use vmux_cef::prelude::HostWindow;
+use vmux_contract::PageOpenTask;
 use vmux_ecs::page::{PageManifest, PagePlacement, PageSplitAxis};
-use vmux_ecs::{EntityTarget, PageMetadata, PageOpenTask};
+use vmux_ecs::{EntityTarget, PageMetadata};
 
 use crate::pane::{Pane, PaneSplit, PaneSplitDirection, SpawnSeq};
 use crate::space::Space;
@@ -128,7 +129,7 @@ pub(crate) struct PlacementStacks<'w, 's> {
     stacks: Query<'w, 's, (), With<Stack>>,
     unplaced: Query<'w, 's, (), With<Unplaced>>,
     tasks: Query<'w, 's, &'static PageOpenTask>,
-    navigations: Query<'w, 's, &'static vmux_ecs::PageNavigation>,
+    navigations: Query<'w, 's, &'static vmux_contract::PageNavigation>,
     routed: Query<
         'w,
         's,
@@ -153,10 +154,7 @@ impl PlacementStacks<'_, '_> {
     }
 
     pub(super) fn navigation(&self, stack: Entity) -> Option<vmux_ecs::PageOpenId> {
-        self.navigations
-            .get(stack)
-            .ok()
-            .map(|nav| vmux_ecs::PageNavigationOps(*nav).id())
+        self.navigations.get(stack).ok().map(|nav| nav.0)
     }
 
     fn pending_url(&self, stack: Entity) -> Option<&str> {

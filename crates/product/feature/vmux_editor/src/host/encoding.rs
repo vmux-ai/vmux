@@ -4,7 +4,7 @@ use bevy_ecs::prelude::Commands;
 use bevy_ecs::prelude::*;
 use chardetng::{EncodingDetector, Iso2022JpDetection, Utf8Detection};
 use encoding_rs::Encoding;
-use vmux_ecs::event::{FileEncoding, FileEncodingReopenRequest, FileEncodingSaveRequest};
+use vmux_contract::event::{FileEncoding, FileEncodingReopenRequest, FileEncodingSaveRequest};
 use vmux_ecs::{UiEvent, UiIpcEventPlugin};
 
 use crate::host::editor::FileView;
@@ -266,7 +266,7 @@ impl std::fmt::Display for Unmappable {
             "{:?} (U+{:04X}) cannot be written as {}",
             self.ch,
             u32::from(self.ch),
-            self.encoding.label()
+            self.encoding
         )
     }
 }
@@ -352,7 +352,7 @@ mod tests {
         fn bytes(text: &str, encoding: FileEncoding) -> Vec<u8> {
             Self { encoding }
                 .applied(text)
-                .unwrap_or_else(|e| panic!("{} cannot encode: {e}", encoding.label()))
+                .unwrap_or_else(|e| panic!("{encoding} cannot encode: {e}"))
         }
     }
 
@@ -390,8 +390,8 @@ mod tests {
 
             let out = DecodedText::try_from(bytes.as_slice()).expect("a bom marks text");
 
-            assert_eq!(out.encoding, encoding, "{}", encoding.label());
-            assert_eq!(out.text, "héllo\n", "{}", encoding.label());
+            assert_eq!(out.encoding, encoding, "{encoding}");
+            assert_eq!(out.text, "héllo\n", "{encoding}");
         }
     }
 
@@ -426,8 +426,8 @@ mod tests {
 
                 let out = DecodedText::try_from(bytes.as_slice()).expect("bom-less utf-16 is text");
 
-                assert_eq!(out.encoding, encoding, "{text:?} as {}", encoding.label());
-                assert_eq!(out.text, text, "{text:?} as {}", encoding.label());
+                assert_eq!(out.encoding, encoding, "{text:?} as {encoding}");
+                assert_eq!(out.text, text, "{text:?} as {encoding}");
             }
         }
     }
@@ -482,8 +482,8 @@ mod tests {
 
             let out = DecodedText::try_from(bytes.as_slice()).expect("legacy text stays text");
 
-            assert_eq!(out.encoding, encoding, "{}", encoding.label());
-            assert_eq!(out.text, text, "{}", encoding.label());
+            assert_eq!(out.encoding, encoding, "{encoding}");
+            assert_eq!(out.text, text, "{encoding}");
         }
     }
 
@@ -520,7 +520,7 @@ mod tests {
 
             let back = DecodedText::forced(&bytes, encoding);
 
-            assert_eq!(back.text, text, "{} round trip", encoding.label());
+            assert_eq!(back.text, text, "{encoding} round trip");
         }
     }
 

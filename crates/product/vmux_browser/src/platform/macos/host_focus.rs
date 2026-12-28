@@ -6,7 +6,7 @@ use bevy_window::prelude::*;
 use bevy_winit::WINIT_WINDOWS;
 use objc2_app_kit::{NSResponder, NSView};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-use vmux_ecs::layout::window::FocusedWindow;
+use vmux_contract::layout::window::FocusedWindow;
 
 use crate::host_focus::{HostFocusIntent, HostFocusTarget};
 

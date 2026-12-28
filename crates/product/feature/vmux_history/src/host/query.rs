@@ -2,11 +2,9 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::query::Changed as ComponentChanged;
 use bevy_ecs::system::Commands as WorldCommands;
-use vmux_ecs::event::HistoryOpenIntent;
-use vmux_ecs::{
-    CreatedAt, LastVisitedAt, PageMetadata, UiEvent, UiIpcEventPlugin, Url, Visit, VisitCount,
-    VisitedUrl,
-};
+use vmux_contract::event::HistoryOpenIntent;
+use vmux_contract::{Url, Visit, VisitCount, VisitedUrl};
+use vmux_ecs::{CreatedAt, LastVisitedAt, PageMetadata, UiEvent, UiIpcEventPlugin};
 use vmux_query::{InfinitePages, InfiniteQuerySubscription, PagedListSnapshot, QueryPhase};
 
 use crate::event::{

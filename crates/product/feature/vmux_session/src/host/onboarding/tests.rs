@@ -584,7 +584,7 @@ fn existing_workspace_preserves_launcher_and_unfinished_setup_resumes_after_rest
         let stack = app
             .world_mut()
             .spawn((
-                vmux_ecs::PageNavigation::new(vmux_ecs::PageOpenId::new()),
+                vmux_contract::PageNavigation(vmux_ecs::PageOpenId::new()),
                 vmux_ecs::PageMetadata {
                     url: "vmux://start/".into(),
                     ..Default::default()
@@ -623,7 +623,7 @@ fn first_launch_stays_on_start_until_explicit_setup_and_later_tabs_keep_the_laun
     let stack = app
         .world_mut()
         .spawn((
-            vmux_ecs::PageNavigation::new(vmux_ecs::PageOpenId::new()),
+            vmux_contract::PageNavigation(vmux_ecs::PageOpenId::new()),
             vmux_ecs::PageMetadata {
                 url: "vmux://start/".into(),
                 ..Default::default()
@@ -662,7 +662,7 @@ fn first_launch_stays_on_start_until_explicit_setup_and_later_tabs_keep_the_laun
     let later = app
         .world_mut()
         .spawn((
-            vmux_ecs::PageNavigation::new(vmux_ecs::PageOpenId::new()),
+            vmux_contract::PageNavigation(vmux_ecs::PageOpenId::new()),
             vmux_ecs::PageMetadata {
                 url: "vmux://start/".into(),
                 ..Default::default()
@@ -708,7 +708,7 @@ fn readiness_shortcut_requires_an_attached_runtime() {
         let stack = app
             .world_mut()
             .spawn((
-                vmux_ecs::PageNavigation::new(vmux_ecs::PageOpenId::new()),
+                vmux_contract::PageNavigation(vmux_ecs::PageOpenId::new()),
                 vmux_ecs::PageMetadata {
                     url: "vmux://start/".into(),
                     ..Default::default()
@@ -750,8 +750,8 @@ fn agent_selection_starts_once_without_task_or_project_input() {
     let stack = app
         .world_mut()
         .spawn((
-            vmux_ecs::PendingPrompt("Build something new".into()),
-            vmux_ecs::PendingPromptAttachments::default(),
+            vmux_contract::PendingPrompt("Build something new".into()),
+            vmux_contract::PendingPromptAttachments::default(),
         ))
         .id();
     let view = app.world_mut().spawn((SetupView, ChildOf(stack))).id();
@@ -797,10 +797,14 @@ fn agent_selection_starts_once_without_task_or_project_input() {
     }
     app.world_mut().flush();
     assert_eq!(app.world().resource::<Messages<StartRequest>>().len(), 1);
-    assert!(app.world().get::<vmux_ecs::PendingPrompt>(stack).is_none());
     assert!(
         app.world()
-            .get::<vmux_ecs::PendingPromptAttachments>(stack)
+            .get::<vmux_contract::PendingPrompt>(stack)
+            .is_none()
+    );
+    assert!(
+        app.world()
+            .get::<vmux_contract::PendingPromptAttachments>(stack)
             .is_none()
     );
 }
@@ -900,7 +904,7 @@ fn cancellation_keeps_start_and_preserves_the_session_for_explicit_retry() {
         .world_mut()
         .spawn((
             vmux_ecs::EntityTarget::<crate::Session>::new(session),
-            vmux_ecs::PageNavigation::new(vmux_ecs::PageOpenId::new()),
+            vmux_contract::PageNavigation(vmux_ecs::PageOpenId::new()),
             vmux_ecs::PageMetadata {
                 url: "vmux://start/".into(),
                 ..Default::default()

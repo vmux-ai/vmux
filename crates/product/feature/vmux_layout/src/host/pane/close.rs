@@ -13,7 +13,7 @@ use vmux_window::dialog::{
 
 use crate::{
     CloseRequiresConfirmation,
-    stack::{ActiveTabParam, CloseStackRequest, LayoutFocus, Stack},
+    stack::{ActiveTabParam, CloseStackReason, CloseStackRequest, LayoutFocus, Stack, StackBundle},
 };
 
 use super::{CloseRequest, Pane, PaneHierarchy, PaneSize, PaneSplit};
@@ -137,10 +137,12 @@ impl PaneCollapser<'_, '_> {
             self.commands.entity(sibling).despawn();
             self.commands.entity(parent).insert(PaneSplit { direction });
             if let Ok(mut node) = self.nodes.get_mut(parent) {
-                node.flex_direction = direction.flex_direction();
-                let gaps = direction.gaps(crate::event::PANE_GAP_PX);
-                node.column_gap = gaps.column_gap;
-                node.row_gap = gaps.row_gap;
+                node.flex_direction = FlexDirection::from(direction);
+                let _ = crate::pane::PaneSplitGapsApplied::from((
+                    direction,
+                    &mut *node,
+                    crate::event::PANE_GAP_PX,
+                ));
             }
         } else {
             new_active_pane = parent;
@@ -240,12 +242,19 @@ fn close(
                 .stack(active)
                 .or_else(|| collapser.first_stack(active))
             {
-                stack_close_requests.write(CloseStackRequest::reset_pane(current));
+                stack_close_requests.write(CloseStackRequest {
+                    stack: current,
+                    reason: CloseStackReason::ResetPane,
+                });
                 continue;
             }
             let stack = collapser
                 .commands
-                .spawn((Stack::bundle(), LastActivatedAt::now(), ChildOf(active)))
+                .spawn((
+                    StackBundle::default(),
+                    LastActivatedAt::now(),
+                    ChildOf(active),
+                ))
                 .id();
             collapser
                 .commands

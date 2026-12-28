@@ -1,12 +1,12 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_api::protocol::{AgentPayload, AgentRequest, AgentRequestId, ProcessId};
+use vmux_contract::AgentPaneDirection;
 use vmux_contract::agent::{AgentCommandResponse, AgentRequestInput, CommandOrigin};
-use vmux_ecs::AgentPaneDirection;
+use vmux_contract::layout::pane::{PaneBundle, SpawnSeq};
+use vmux_contract::layout::stack::StackBundle;
+use vmux_contract::layout::tab::Tab;
 use vmux_ecs::PageMetadata;
-use vmux_ecs::layout::pane::{PaneBundle, SpawnSeq};
-use vmux_ecs::layout::stack::Stack;
-use vmux_ecs::layout::tab::Tab;
 
 use super::super::plugin::SpawnPlacedTerminal;
 use super::{AgentRun, AgentRunPlugin, PlacementMode};
@@ -23,7 +23,10 @@ fn test_settings() -> TerminalSettings {
 }
 
 fn spawn_stack_in_pane(app: &mut App, pane: Entity, url: &str) -> Entity {
-    let stack = app.world_mut().spawn((Stack::bundle(), ChildOf(pane))).id();
+    let stack = app
+        .world_mut()
+        .spawn((StackBundle::default(), ChildOf(pane)))
+        .id();
     app.world_mut().entity_mut(stack).insert(PageMetadata {
         url: url.to_string(),
         ..Default::default()

@@ -1,9 +1,9 @@
 use bevy_ecs::prelude::*;
+use vmux_contract::launcher::{StartInlineTransition, StartInlineTransitionView};
 use vmux_contract::session::Route;
 use vmux_contract::session::event::{ChatSnapshot, ChatTranscriptState};
 use vmux_contract::session::state::{ChatUiState, SessionDetailUiState};
 use vmux_contract::session::surface::{SessionManagerView, SessionView};
-use vmux_ecs::launcher::{StartInlineTransition, StartInlineTransitionView};
 use vmux_ecs::{PageMetadata, PageOpenId, UiState};
 use vmux_i18n::translate;
 
@@ -45,7 +45,7 @@ impl Command for CaptureTransitionSnapshot {
             session_view: entity.contains::<SessionView>(),
             session_manager_view: entity.contains::<SessionManagerView>(),
             transition_view: entity.contains::<StartInlineTransitionView>(),
-            hosts_launcher: entity.contains::<vmux_ecs::launcher::HostsLauncher>(),
+            hosts_launcher: entity.contains::<vmux_contract::launcher::HostsLauncher>(),
             page_ready: entity.contains::<vmux_ecs::page::PageReady>(),
             chat_state: entity
                 .get::<UiState<ChatUiState>>()
@@ -75,7 +75,7 @@ impl Command for BeginInlineTransition {
             entity.contains::<SessionView>()
                 && !entity.contains::<SessionManagerView>()
                 && !entity.contains::<StartInlineTransitionView>()
-                && !entity.contains::<vmux_ecs::launcher::HostsLauncher>()
+                && !entity.contains::<vmux_contract::launcher::HostsLauncher>()
         });
         let metadata = TransitionTarget(&self.route, &self.url).metadata();
         if let Ok(mut target) = world.get_entity_mut(self.view) {
@@ -84,7 +84,7 @@ impl Command for BeginInlineTransition {
                 .remove::<(
                     SessionManagerView,
                     StartInlineTransitionView,
-                    vmux_ecs::launcher::HostsLauncher,
+                    vmux_contract::launcher::HostsLauncher,
                 )>();
             if !already_session {
                 target.remove::<vmux_ecs::page::PageReady>();

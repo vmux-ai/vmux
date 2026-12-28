@@ -244,13 +244,6 @@ mod tests {
     use crate::GitDiffSource;
     use crate::host::repository::test_repo;
     use bevy_ecs::system::RunSystemOnce;
-    use vmux_api::{BinEvent, UiStateFrame};
-    use vmux_api::{UiEventPermissions, UiState as _};
-    use vmux_ecs::FileUiStateUpdates;
-    use vmux_ecs::event::FileUiState;
-
-    #[derive(Resource, Default)]
-    struct Emitted(Vec<FileUiState>);
 
     #[derive(Resource)]
     struct TestDiff(Option<GitDiffViewport>);
@@ -260,26 +253,6 @@ mod tests {
         entity: Entity,
         start: u32,
         end: u32,
-    }
-
-    impl Emitted {
-        fn record(trigger: On<vmux_ecs::UiEmitEvent>, mut emitted: ResMut<Self>) {
-            if trigger.event().id != FileUiState::id() {
-                return;
-            }
-            trigger.event().receipt.mark_delivered();
-            let frame = rkyv::from_bytes::<
-                UiStateFrame<FileUiState, <FileUiState as vmux_api::UiState>::Update>,
-                rkyv::rancor::Error,
-            >(trigger.event().payload.bytes())
-            .unwrap();
-            let previous = emitted.0.pop();
-            let state = match frame {
-                UiStateFrame::Snapshot(state) => state,
-                UiStateFrame::Updates(updates) => FileUiState::from_updates(previous, updates),
-            };
-            emitted.0.push(state);
-        }
     }
 
     fn project_test_diff(mut files: Query<&mut FileGit>, mut diff: ResMut<TestDiff>) {
@@ -445,17 +418,10 @@ mod tests {
         test_repo::write(repo.path(), "a.txt", "two\n");
 
         let mut app = App::new();
-        app.add_plugins((
-            vmux_ecs::UiIpcPlugin,
-            vmux_ecs::UiStatePlugin::<FileUiState>::default(),
-            StatusPlugin,
-        ))
-        .init_resource::<Emitted>()
-        .add_observer(Emitted::record);
-        let _entity = app
+        app.add_plugins((vmux_ecs::UiIpcPlugin, StatusPlugin));
+        let entity = app
             .world_mut()
             .spawn((
-                FileUiStateUpdates::default(),
                 FileGit::from((&file, 1)),
                 GitDiffSource::default(),
                 vmux_ecs::PageMetadata {
@@ -468,21 +434,12 @@ mod tests {
                 vmux_ecs::UiIpcEpoch(1),
             ))
             .id();
-        app.world_mut().spawn(UiEventPermissions {
-            url: "file://",
-            owns_subtree: true,
-            permissions: &[FileUiState::PERMISSION],
-        });
 
         let deadline = Instant::now() + Duration::from_secs(5);
         while Instant::now() < deadline {
             app.update();
-            let published = app.world().resource::<Emitted>().0.iter().any(|state| {
-                state
-                    .git
-                    .git_state
-                    .as_ref()
-                    .is_some_and(|state| state.path == file.to_string_lossy() && state.has_diff)
+            let published = app.world().get::<FileGit>(entity).is_some_and(|file_git| {
+                file_git.state.path == file.to_string_lossy() && file_git.state.has_diff
             });
             if published {
                 return;

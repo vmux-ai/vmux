@@ -13,12 +13,12 @@ use bevy_math::prelude::*;
 use bevy_window::Window;
 use vmux_cef::core::prelude::NativeMouseButtons;
 use vmux_cef::prelude::*;
+use vmux_contract::layout::stack::FocusedStack;
+use vmux_contract::layout::surface::{Browser, LayoutCef};
+use vmux_contract::layout::window::WindowHierarchy;
 use vmux_contract::layout::{LayoutOverlayActive, LayoutOverlayDismissRequest, LayoutOverlayKind};
 use vmux_contract::overlay::{OverlayShownInline, OverlayState, WindowOverlay};
 use vmux_ecs::input::{PointerButtons, PointerCapture, PointerState, PointerUpdated};
-use vmux_ecs::layout::stack::FocusedStack;
-use vmux_ecs::layout::surface::{Browser, LayoutCef};
-use vmux_ecs::layout::window::WindowHierarchy;
 use vmux_ecs::{KeyboardOwner, PointerSet};
 use vmux_flex::prelude::{ComputedNode, Node, Visibility};
 

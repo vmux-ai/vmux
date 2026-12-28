@@ -11,10 +11,10 @@ use vmux_api::BinEvent;
 use vmux_api::command_bar::CommandBarUiState;
 use vmux_cef::core::prelude::MessageLoopWake;
 use vmux_cef::prelude::*;
+use vmux_contract::layout::surface::{Browser, LayoutCef};
+use vmux_contract::layout::window::FocusedWindow;
 use vmux_contract::layout::{Header, LAYOUT_UI_STATE_ID, SideSheet};
 use vmux_contract::overlay::{OverlayShownInline, OverlayState, WindowOverlay};
-use vmux_ecs::layout::surface::{Browser, LayoutCef};
-use vmux_ecs::layout::window::FocusedWindow;
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
 
 use crate::host::{CefPointerRegions, LayoutFrameRateState, LayoutPointerCapture};

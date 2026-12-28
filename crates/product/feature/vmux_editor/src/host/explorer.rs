@@ -3,11 +3,11 @@ use std::path::{Path, PathBuf};
 use bevy_app::prelude::*;
 use bevy_ecs::message::Messages;
 use bevy_ecs::prelude::*;
-use vmux_ecs::UiIpcEventPlugin;
-use vmux_ecs::event::{
+use vmux_contract::event::{
     ExplorerCloseEditor, ExplorerDocument, ExplorerFileDeleted, ExplorerFileRenamed,
     ExplorerGotoLineRequest, ExplorerNavigateRequest, ExplorerPanelConfig, ExplorerPanelWidthSaved,
 };
+use vmux_ecs::UiIpcEventPlugin;
 use vmux_feature::settings::SettingsSaveRequest;
 
 use crate::EditorSettings;

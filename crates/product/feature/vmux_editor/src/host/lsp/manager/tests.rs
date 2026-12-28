@@ -5,9 +5,9 @@ use super::*;
 use crate::EditorSettings;
 use crate::lsp::PathDiagnostics;
 use vmux_cef::prelude::Browsers;
+use vmux_contract::event::FileLine;
+use vmux_contract::event::StyledSpan;
 use vmux_ecs::OperationBundle;
-use vmux_ecs::event::FileLine;
-use vmux_ecs::event::StyledSpan;
 use vmux_lsp::{ServerBinding, Transport, lsp_types};
 
 use crate::edit::EditMode;
@@ -244,7 +244,7 @@ impl DiagnosticFixture {
     fn fline(no: u32, text: &str) -> FileLine {
         FileLine {
             line_no: no,
-            fold: vmux_ecs::event::FoldGutter::None,
+            fold: vmux_contract::event::FoldGutter::None,
             spans: vec![StyledSpan {
                 text: text.into(),
                 fg: [0, 0, 0],

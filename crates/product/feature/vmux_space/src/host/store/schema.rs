@@ -5,12 +5,12 @@ use bevy_ecs::prelude::*;
 use bevy_reflect::TypeRegistry;
 use bevy_world_serialization::WorldFilter;
 use moonshine_save::prelude::Save;
-use vmux_contract::store::WorkspaceStore;
-use vmux_ecs::layout::{
+use vmux_contract::layout::{
     SideSheetSectionsExpanded, Space, SpaceId, SpaceProfile, Stack, SynchronizePanes, Tab,
     TabCustomName, TabDirDecided, WindowGeometry,
 };
-use vmux_ecs::workspace::{TabWorkspace, TabWorktree};
+use vmux_contract::store::WorkspaceStore;
+use vmux_contract::workspace::{TabWorkspace, TabWorktree};
 use vmux_ecs::{CreatedAt, PageMetadata};
 use vmux_store::{TrackDomainPlugin, With};
 
@@ -43,7 +43,7 @@ impl Plugin for SchemaPlugin {
 
 #[vmux_store::store(domain = WorkspaceStore, track;
     PageMetadata,
-    vmux_ecs::WorkspaceKind,
+    vmux_contract::WorkspaceKind,
     vmux_ecs::Cwd,
     vmux_ecs::Description,
     vmux_ecs::CollectionView,

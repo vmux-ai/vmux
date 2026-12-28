@@ -33,21 +33,21 @@ mod workspace;
 #[vmux_page::page(
     component = Page,
     document_url = "vmux://files/",
-    states = [vmux_api::address::PageAddressUiState, vmux_ui::theme::ThemeUiState, vmux_ecs::event::FileUiState, vmux_ecs::event::ProjectNavigation, vmux_api::input::KeyClaimsUiState, vmux_api::page_location::PageLocationUiState, crate::event::ExplorerSearchPaginationUiState],
+    states = [vmux_api::address::PageAddressUiState, vmux_ui::theme::ThemeUiState, vmux_contract::event::FileUiState, vmux_contract::event::ProjectNavigation, vmux_api::input::KeyClaimsUiState, vmux_api::page_location::PageLocationUiState, crate::event::ExplorerSearchPaginationUiState],
     dom_group = "editor",
     subtree,
     reactive_takes,
-    takes = vmux_ecs::WorkspaceKind
+    takes = vmux_contract::WorkspaceKind
 )]
 pub(crate) struct FilePage;
 
 #[vmux_page::page(
     page = "pdf",
     component = Page,
-    states = [vmux_api::address::PageAddressUiState, vmux_ui::theme::ThemeUiState, vmux_ecs::event::FileUiState, vmux_ecs::event::ProjectNavigation, vmux_api::input::KeyClaimsUiState, vmux_api::page_location::PageLocationUiState],
+    states = [vmux_api::address::PageAddressUiState, vmux_ui::theme::ThemeUiState, vmux_contract::event::FileUiState, vmux_contract::event::ProjectNavigation, vmux_api::input::KeyClaimsUiState, vmux_api::page_location::PageLocationUiState],
     dom_group = "editor",
     subtree,
     reactive_takes,
-    takes = vmux_ecs::WorkspaceKind
+    takes = vmux_contract::WorkspaceKind
 )]
 pub(crate) struct PdfPage;

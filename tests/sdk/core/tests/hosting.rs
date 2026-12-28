@@ -3,7 +3,8 @@ use bevy_ecs::message::MessageCursor;
 use bevy_ecs::prelude::*;
 use sdk_core::counter::{Count, CountRequest, NativePlugin};
 use vmux_app::VmuxEcsPlugin;
-use vmux_app::ecs::{EffectiveStartupUrl, Ready};
+use vmux_app::ecs::Ready;
+use vmux_app::feature::EffectiveStartupUrl;
 use vmux_app::manifest::CompositionPlugin;
 use vmux_app::manifest::hosting::{
     Contract, FeatureHostPlugin, HostedApplication, HostedApplicationReady, Package,

@@ -346,7 +346,7 @@ fn contextual_project_open_uses_the_owning_repository_and_preserves_new_stack_po
         &[("vmux://projects/repo", "Repo", project.as_path())],
     );
     page.app.world_mut().spawn((
-        vmux_ecs::layout::tab::Tab {
+        vmux_contract::layout::tab::Tab {
             name: "Repo".to_string(),
             startup_dir: Some(cwd.to_string_lossy().into_owned()),
         },
@@ -355,7 +355,7 @@ fn contextual_project_open_uses_the_owning_repository_and_preserves_new_stack_po
 
     page.app
         .world_mut()
-        .trigger(vmux_ecs::workspace::ProjectContextOpenRequest {
+        .trigger(vmux_contract::workspace::ProjectContextOpenRequest {
             force_new: true,
             open: None,
         });
@@ -363,12 +363,12 @@ fn contextual_project_open_uses_the_owning_repository_and_preserves_new_stack_po
     let requests = page
         .app
         .world_mut()
-        .resource_mut::<Messages<vmux_ecs::OpenRequest>>()
+        .resource_mut::<Messages<vmux_contract::OpenRequest>>()
         .drain()
         .collect::<Vec<_>>();
     assert_eq!(requests.len(), 1);
     assert_eq!(requests[0].url.as_deref(), Some("vmux://projects/repo"));
-    assert_eq!(requests[0].policy, vmux_ecs::OpenPolicy::NewStack);
+    assert_eq!(requests[0].policy, vmux_contract::OpenPolicy::NewStack);
 }
 
 #[test]
@@ -392,7 +392,7 @@ fn contextual_project_open_requires_registered_identity() {
             ProjectPage::at(root.path(), crate::PROJECTS_ROOT)
         };
         page.app.world_mut().spawn((
-            vmux_ecs::layout::tab::Tab {
+            vmux_contract::layout::tab::Tab {
                 name: "Context".into(),
                 startup_dir: Some(cwd.to_string_lossy().into_owned()),
             },
@@ -400,14 +400,14 @@ fn contextual_project_open_requires_registered_identity() {
         ));
         page.app
             .world_mut()
-            .trigger(vmux_ecs::workspace::ProjectContextOpenRequest {
+            .trigger(vmux_contract::workspace::ProjectContextOpenRequest {
                 force_new: true,
                 open: None,
             });
         let requests = page
             .app
             .world_mut()
-            .resource_mut::<Messages<vmux_ecs::OpenRequest>>()
+            .resource_mut::<Messages<vmux_contract::OpenRequest>>()
             .drain()
             .collect::<Vec<_>>();
         assert_eq!(requests.len(), 1);
@@ -416,6 +416,6 @@ fn contextual_project_open_requires_registered_identity() {
             Some(if registered { id } else { crate::PROJECTS_ROOT }),
             "registered={registered}",
         );
-        assert_eq!(requests[0].policy, vmux_ecs::OpenPolicy::NewStack);
+        assert_eq!(requests[0].policy, vmux_contract::OpenPolicy::NewStack);
     }
 }

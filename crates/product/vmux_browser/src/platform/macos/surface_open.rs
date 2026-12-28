@@ -13,12 +13,12 @@ use vmux_cef::core::prelude::{
 };
 use vmux_cef::prelude::HostWindow;
 use vmux_contract::ResolvedColorScheme;
-use vmux_ecs::PageMetadata;
-use vmux_ecs::layout::surface::{
+use vmux_contract::layout::surface::{
     SurfaceBlocked, SurfaceHandoff, SurfaceHandoffFailed, SurfacePaintReady,
     SurfacePresentationReady, SurfaceTransitionReady, WarmPageSpare,
 };
-use vmux_ecs::layout::tab::Layer as PresentationLayer;
+use vmux_contract::layout::tab::Layer as PresentationLayer;
+use vmux_ecs::PageMetadata;
 use vmux_ecs::page::PageReady;
 use vmux_ecs::time::Clock;
 use vmux_page::{

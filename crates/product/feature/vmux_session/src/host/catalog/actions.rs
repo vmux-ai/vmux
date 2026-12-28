@@ -66,7 +66,7 @@ fn open(
 }
 
 fn address_request(
-    event: On<vmux_ecs::page::AddressIntentRequest>,
+    event: On<vmux_contract::page::AddressIntentRequest>,
     views: Query<(), With<SessionView>>,
     mut commands: Commands,
 ) {

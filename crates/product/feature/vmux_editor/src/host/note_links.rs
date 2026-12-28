@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use vmux_ecs::event::{NoteBlock, NoteBlockKind, NoteInline, NoteLinkTarget};
+use vmux_contract::event::{NoteBlock, NoteBlockKind, NoteInline, NoteLinkTarget};
 
 pub(crate) struct NoteBlockLinkCollector<'a>(pub(crate) &'a mut Vec<(bool, String)>);
 

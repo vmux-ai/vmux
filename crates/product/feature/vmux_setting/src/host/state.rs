@@ -1,8 +1,8 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use std::collections::BTreeMap;
+use vmux_contract::page_open::{OpenPolicy, OpenRequest};
 use vmux_ecs::page::HostedUiPlugin;
-use vmux_ecs::page_open::{OpenPolicy, OpenRequest};
 use vmux_ecs::{UiEvent, UiIpcEventPlugin, UiState};
 use vmux_feature::command::{CommandBindingPlugin, CommandDispatch};
 #[cfg(test)]

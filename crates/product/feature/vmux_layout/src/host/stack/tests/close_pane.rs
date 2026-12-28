@@ -7,13 +7,13 @@ use vmux_ecs::time::TimePlugin;
 use vmux_ecs::{Active, PageOpenRequest, PageOpenTarget};
 
 use crate::LauncherDismissRequest;
-use crate::active_pane::ActiveStack;
-use crate::pane::{Pane, PaneSplit};
+use crate::active_pane::{ActiveStack, LocalActiveStackBundle};
+use crate::pane::{Pane, PaneSplit, PaneSplitBundle};
 use crate::presentation::Transition;
 use crate::tab::{CloseTabRequest, Tab};
 
 use super::super::close::ClosePlugin;
-use super::super::{CloseRequest, Stack, StackPlugin};
+use super::super::{CloseRequest, Stack, StackBundle, StackPlugin};
 use super::{focused, test_settings};
 
 #[test]
@@ -33,7 +33,8 @@ fn closing_last_stack_keeps_tab_workspace_without_hiding_the_current_page() {
         test_settings(),
         app.world_mut(),
     );
-    app.world_mut().spawn(ActiveStack::default().local_bundle());
+    app.world_mut()
+        .spawn(LocalActiveStackBundle::from(ActiveStack::default()));
 
     app.world_mut()
         .spawn((bevy_window::Window::default(), PrimaryWindow));
@@ -48,7 +49,7 @@ fn closing_last_stack_keeps_tab_workspace_without_hiding_the_current_page() {
     let worktree = vmux_test::TestTempDir::new("vmux-layout-close-pane").unwrap();
     app.world_mut().entity_mut(space).insert((
         crate::space::EffectiveStartupDir(Some(worktree.path().to_path_buf())),
-        vmux_ecs::EffectiveStartupUrl("vmux://start/".to_string()),
+        vmux_contract::EffectiveStartupUrl("vmux://start/".to_string()),
     ));
     let tab_e = app
         .world_mut()
@@ -81,7 +82,11 @@ fn closing_last_stack_keeps_tab_workspace_without_hiding_the_current_page() {
         .id();
     let original_stack = app
         .world_mut()
-        .spawn((Stack::bundle(), LastActivatedAt::now(), ChildOf(pane)))
+        .spawn((
+            StackBundle::default(),
+            LastActivatedAt::now(),
+            ChildOf(pane),
+        ))
         .id();
     app.world_mut()
         .resource_mut::<Messages<CloseRequest>>()
@@ -291,7 +296,7 @@ fn closing_only_stack_in_split_pane_closes_pane() {
     let split = app
         .world_mut()
         .spawn((
-            PaneSplit::bundle(crate::pane::PaneSplitDirection::Row),
+            PaneSplitBundle::from(crate::pane::PaneSplitDirection::Row),
             ChildOf(tab),
         ))
         .id();
@@ -354,7 +359,7 @@ fn closing_stack_in_three_way_split_keeps_split_and_does_not_respawn_startup() {
     let split = app
         .world_mut()
         .spawn((
-            PaneSplit::bundle(crate::pane::PaneSplitDirection::Row),
+            PaneSplitBundle::from(crate::pane::PaneSplitDirection::Row),
             ChildOf(tab),
         ))
         .id();
@@ -447,7 +452,7 @@ fn collapsing_nested_split_on_last_stack_close_preserves_pane_size_flex_grow() {
     let root = app
         .world_mut()
         .spawn((
-            PaneSplit::bundle(crate::pane::PaneSplitDirection::Row),
+            PaneSplitBundle::from(crate::pane::PaneSplitDirection::Row),
             ChildOf(tab),
         ))
         .id();

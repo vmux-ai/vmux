@@ -1,5 +1,5 @@
 use bevy_app::prelude::*;
-pub use vmux_ecs::layout::pane::OpenBesideRequest;
+pub use vmux_contract::layout::pane::OpenBesideRequest;
 
 pub(super) use beside::BesideOpenPlugin;
 pub(super) use directional::DirectionalOpenPlugin;

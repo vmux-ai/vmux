@@ -1,16 +1,16 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_api::PageIcon;
+use vmux_contract::launcher::StartInlineTransition;
 use vmux_contract::session::event::ChatRetrySession;
 use vmux_contract::session::mutation::{Mutation, Request as SessionMutationRequest};
 use vmux_contract::session::surface::{SessionManagerView, SessionView, SetupTarget, SetupView};
 use vmux_contract::session::{Route, Session, SessionId};
 use vmux_contract::store::PageRestore;
-use vmux_ecs::launcher::StartInlineTransition;
-use vmux_ecs::{
-    EntityTarget, Loading, PageMetadata, PageNavigation, PageOpenDeferred, PageOpenError,
-    PageOpenHandled, PageOpenTask, UiEvent,
+use vmux_contract::{
+    PageNavigation, PageOpenDeferred, PageOpenError, PageOpenHandled, PageOpenTask,
 };
+use vmux_ecs::{EntityTarget, Loading, PageMetadata, UiEvent};
 use vmux_i18n::{TranslationValue, translate, translate_with};
 
 use super::transition::{
@@ -397,7 +397,7 @@ fn cold_sessions(
                     icon,
                     resume,
                 ),
-                PageNavigation::new(task.id),
+                PageNavigation(task.id),
                 prompt,
                 EntityTarget::<PageOpenTask>::new(entity),
             ))
@@ -419,7 +419,7 @@ fn cold_sessions(
 
 #[cfg(test)]
 mod tests {
-    use vmux_ecs::{PendingPrompt, PendingPromptAttachments};
+    use vmux_contract::{PendingPrompt, PendingPromptAttachments};
 
     use super::*;
     use crate::host::attachment::DeferredAttachmentPrompt;
@@ -458,7 +458,7 @@ mod tests {
         ));
         let tab = app
             .world_mut()
-            .spawn(vmux_ecs::layout::tab::Tab {
+            .spawn(vmux_contract::layout::tab::Tab {
                 startup_dir: Some("/tmp".into()),
                 ..Default::default()
             })
@@ -468,7 +468,7 @@ mod tests {
             .world_mut()
             .spawn((
                 ChildOf(tab),
-                PageNavigation::new(nav),
+                PageNavigation(nav),
                 PendingPrompt("prompt".into()),
                 PendingPromptAttachments(vec![attachment.clone()]),
             ))

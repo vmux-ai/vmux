@@ -4,9 +4,9 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_api::protocol::{AgentCommandResult, AgentRequestId, ClientMessage, ServiceMessage};
 use vmux_contract::agent::AgentRequestGate;
+use vmux_contract::layout::tab::Tab;
 use vmux_contract::session::Session;
 use vmux_ecs::Cwd;
-use vmux_ecs::layout::tab::Tab;
 use vmux_git::worktree::{
     CheckoutTargetRevision, PreparedCheckout, ReleaseCheckout, RetainCheckout,
 };

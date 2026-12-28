@@ -3,8 +3,8 @@ use std::collections::{HashMap, HashSet};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
+use vmux_contract::notify::{AgentDoneUnseen, TerminalAlertUnseen};
 use vmux_ecs::LastActivatedAt;
-use vmux_ecs::notify::{AgentDoneUnseen, TerminalAlertUnseen};
 use vmux_ecs::{PageIdentity, PageMetadata, UiStateWrite};
 
 use crate::cef::Browser;

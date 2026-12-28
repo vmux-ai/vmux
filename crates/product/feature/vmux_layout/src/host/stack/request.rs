@@ -1,8 +1,8 @@
 use bevy_ecs::prelude::*;
-pub use vmux_ecs::layout::stack::{
+pub use vmux_contract::layout::stack::{
     CloseRequest, CloseStackReason, CloseStackRequest, FocusRequest, MoveRequest,
 };
-pub use vmux_ecs::{OpenPolicy, OpenRequest};
+pub use vmux_contract::{OpenPolicy, OpenRequest};
 
 use super::super::target::SiblingDirection;
 

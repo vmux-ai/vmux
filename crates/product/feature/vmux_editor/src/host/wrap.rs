@@ -1,6 +1,6 @@
 use crate::rope::{LineCount, LineSlice, Rope};
 use vmux_api::editor::{SelSpan, WordWrap};
-use vmux_ecs::event::FileLineLayout;
+use vmux_contract::event::FileLineLayout;
 
 use crate::fold::FoldView;
 use crate::text::DisplayCells;

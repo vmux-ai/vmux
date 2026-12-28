@@ -6,7 +6,7 @@ use vmux_api::address::{
     PageAddressUiStatePatch,
 };
 use vmux_api::protocol::{ClientMessage, ProcessId};
-use vmux_ecs::page::{AddressContribution, AddressIntentRequest};
+use vmux_contract::page::{AddressContribution, AddressIntentRequest};
 use vmux_ecs::{Cwd, PageMetadata, UiStateWrite};
 use vmux_transport::{ServiceConnected, ServiceMessagePlugin, ServiceMessageSet, ServiceRequest};
 
@@ -27,7 +27,7 @@ impl bevy_app::Plugin for DirectoryPlugin {
         .add_systems(Update, (seed, receive).chain().after(ServiceMessageSet))
         .add_systems(
             PostUpdate,
-            publish.in_set(vmux_ecs::address::AddressProjectionSet),
+            publish.in_set(vmux_contract::address::AddressProjectionSet),
         );
     }
 }

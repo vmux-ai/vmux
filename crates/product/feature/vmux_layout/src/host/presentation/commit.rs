@@ -421,7 +421,7 @@ fn visibility(
     }
     let mut tabs = projection.p1();
     for (layer, mut node, mut visibility) in &mut tabs {
-        let display = if super::LayerOps(*layer).visible() {
+        let display = if *layer != super::Layer::Hidden {
             Display::Flex
         } else {
             Display::None
@@ -429,7 +429,7 @@ fn visibility(
         if node.display != display {
             node.display = display;
         }
-        let next_visibility = if super::LayerOps(*layer).visible() {
+        let next_visibility = if *layer != super::Layer::Hidden {
             Visibility::Visible
         } else {
             Visibility::Hidden

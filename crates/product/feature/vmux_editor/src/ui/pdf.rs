@@ -1,7 +1,7 @@
 use dioxus::prelude::*;
 use vmux_api::command_bar::OpenRequest;
 use vmux_api::page_location::{PageLocationRequest, PageLocationUiState};
-use vmux_ecs::event::{FileMediaEvent, FileOpenExternalRequest, NoteInline};
+use vmux_contract::event::{FileMediaEvent, FileOpenExternalRequest, NoteInline};
 use vmux_ui::hooks::{UiStateBinding, send};
 use vmux_ui::i18n::translate;
 use vmux_ui::icon::{LineIcon, LineIconView};

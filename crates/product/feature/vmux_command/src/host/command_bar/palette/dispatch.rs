@@ -5,7 +5,7 @@ use vmux_api::command_bar::{
     InvokeRequest, OpenRequest, PaletteMode, PickRequest, PromptRequest, SwitchTabRequest,
 };
 use vmux_api::prompt_media::{ChatAttachPaths, ChatSubmitAttachment};
-use vmux_ecs::launcher::{CommandBarContribution, ContributionActivated};
+use vmux_contract::launcher::{CommandBarContribution, ContributionActivated};
 
 use super::rows::{PaletteQuery, PaletteRow, PaletteRowKind, PaletteRowsSnapshot};
 use super::{

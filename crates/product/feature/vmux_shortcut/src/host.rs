@@ -3,14 +3,15 @@ use bevy_ecs::prelude::*;
 use inspector::{ProbeExpireSet, ProbeMatch, ProbePendingAt, ProbeSequence, ShortcutProbePlugin};
 use intercept::{CloseArm, ShortcutCapture, ShortcutInterceptPlugin};
 use projection::CanonicalBindings;
+use vmux_contract::PageOpenTask;
+use vmux_contract::layout::space::{Space, SpaceHierarchy};
+use vmux_contract::layout::stack::CloseStackRequest;
+use vmux_contract::page_open::{OpenPolicy, OpenRequest};
 use vmux_ecs::input::NativeKeyInput;
-use vmux_ecs::layout::space::{Space, SpaceHierarchy};
-use vmux_ecs::layout::stack::CloseStackRequest;
 use vmux_ecs::page::HostedUiPlugin;
-use vmux_ecs::page_open::{OpenPolicy, OpenRequest};
 use vmux_ecs::{
-    CollectionView, PageOpenSet, PageOpenTask, UiEvent, UiIpcEventPlugin, UiPageReady, UiState,
-    UiStatePlugin, UiStateWrite,
+    CollectionView, PageOpenSet, UiEvent, UiIpcEventPlugin, UiPageReady, UiState, UiStatePlugin,
+    UiStateWrite,
 };
 use vmux_feature::command::{CommandBindingPlugin, CommandDispatch, KeyContext};
 use vmux_feature::manifest::FeaturePlugin;

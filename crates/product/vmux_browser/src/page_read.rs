@@ -4,7 +4,7 @@ use std::time::Duration;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_api::protocol::{AgentQueryResult, AgentRequestId, ClientMessage};
-use vmux_ecs::layout::surface::Browser;
+use vmux_contract::layout::surface::Browser;
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, DeadlineReached};
 use vmux_transport::ServiceRequest;
 

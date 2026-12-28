@@ -2,7 +2,7 @@ use bevy_ecs::message::Messages;
 use bevy_ecs::system::RunSystemOnce;
 use vmux_api::command_bar::SwitchTabRequest;
 use vmux_cef::prelude::HostWindow;
-use vmux_ecs::launcher::{HostsLauncher, StackInPaneChosen};
+use vmux_contract::launcher::{HostsLauncher, StackInPaneChosen};
 use vmux_ecs::{Active, LastActivatedAt, PageOpenRequest, UiEvent};
 use vmux_feature::command::CommandInvocation;
 use vmux_feature::settings::{SettingsSaveRequest, SettingsSection};
@@ -20,7 +20,7 @@ use crate::pane::{Pane, PaneBundle, PaneSplit, PaneSplitDirection};
 use crate::settings::LayoutSettings;
 use crate::side_sheet::{SideSheet, SideSheetPosition, SideSheetSectionsExpanded};
 use crate::space::{CurrentSpace, Space, SpaceHierarchy, SpaceId};
-use crate::stack::{CloseStackReason, CloseStackRequest, OpenRequest, Stack};
+use crate::stack::{CloseStackReason, CloseStackRequest, OpenRequest, StackBundle};
 use crate::tab::Tab;
 use crate::window::WindowHost;
 
@@ -34,8 +34,12 @@ fn selecting_existing_stack_tidies_launcher_stack() {
     .add_message::<StackInPaneChosen>()
     .add_message::<CloseStackRequest>();
     let pane = app.world_mut().spawn(PaneBundle::default()).id();
-    let launcher = app.world_mut().spawn((Stack::bundle(), ChildOf(pane))).id();
-    app.world_mut().spawn((Stack::bundle(), ChildOf(pane)));
+    let launcher = app
+        .world_mut()
+        .spawn((StackBundle::default(), ChildOf(pane)))
+        .id();
+    app.world_mut()
+        .spawn((StackBundle::default(), ChildOf(pane)));
     let webview = app
         .world_mut()
         .spawn((HostsLauncher, ChildOf(launcher)))
@@ -147,7 +151,7 @@ fn sidebar_selection_advances_the_entire_restored_ancestry() {
         .id();
     let stack = app
         .world_mut()
-        .spawn((Stack::bundle(), restored, ChildOf(leaf)))
+        .spawn((StackBundle::default(), restored, ChildOf(leaf)))
         .id();
     let view = app.world_mut().spawn(ChildOf(root)).id();
     app.world_mut().trigger(UiEvent {
@@ -182,11 +186,11 @@ fn the_side_sheet_close_button_names_the_stack_it_sits_on() {
     let pane = app.world_mut().spawn(Pane).id();
     let middle = app
         .world_mut()
-        .spawn((Stack::bundle(), LastActivatedAt(1), ChildOf(pane)))
+        .spawn((StackBundle::default(), LastActivatedAt(1), ChildOf(pane)))
         .id();
     let active = app
         .world_mut()
-        .spawn((Stack::bundle(), LastActivatedAt(2), ChildOf(pane)))
+        .spawn((StackBundle::default(), LastActivatedAt(2), ChildOf(pane)))
         .id();
     let mut cursor = app
         .world()
@@ -305,7 +309,7 @@ impl SideSheetSpaces {
         let first_tab = app.world_mut().spawn((Tab::default(), ChildOf(space))).id();
         let pane_in_first_tab = app.world_mut().spawn((Pane, ChildOf(first_tab))).id();
         app.world_mut()
-            .spawn((Stack::bundle(), ChildOf(pane_in_first_tab)));
+            .spawn((StackBundle::default(), ChildOf(pane_in_first_tab)));
         let second_tab = app.world_mut().spawn((Tab::default(), ChildOf(space))).id();
         let other_space = app
             .world_mut()

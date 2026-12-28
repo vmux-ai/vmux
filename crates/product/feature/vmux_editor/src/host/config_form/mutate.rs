@@ -1,4 +1,4 @@
-use vmux_ecs::event::{ConfigEditOp, ConfigPathSegment, FileConfigEdit};
+use vmux_contract::event::{ConfigEditOp, ConfigPathSegment, FileConfigEdit};
 
 use super::codec::ConfigNode;
 
@@ -84,7 +84,7 @@ impl ConfigMutator<'_> {
 
 #[cfg(test)]
 mod tests {
-    use vmux_ecs::event::ConfigFormat;
+    use vmux_contract::event::ConfigFormat;
 
     use super::*;
     use crate::host::config_form::ConfigFormatCodec;

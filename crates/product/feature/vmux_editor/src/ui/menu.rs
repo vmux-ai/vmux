@@ -1,5 +1,5 @@
 use dioxus::prelude::*;
-use vmux_ecs::event::{
+use vmux_contract::event::{
     EditorCapability, FileCodeActionDismissRequest, FileCodeActionMoveRequest, FileCodeActionPick,
     FileDefinitionRequest, FilePanelPick, FileReferencesRequest, FileRenameDismissRequest,
     FileRenameDraftRequest, FileRenameRequest, FileRenameState, RefItem,

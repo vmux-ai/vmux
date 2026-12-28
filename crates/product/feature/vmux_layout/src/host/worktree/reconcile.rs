@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_ecs::{PageOpenDeferred, PageOpenError};
+use vmux_contract::{PageOpenDeferred, PageOpenError};
 
 use super::{
     CancelCheckout, CheckoutFailed, CheckoutPrepared, CheckoutTargetRevision, CommitCheckout,

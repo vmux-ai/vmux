@@ -5,7 +5,7 @@ use vmux_api::extension::{
     ExtensionPopupSizeEvent,
 };
 use vmux_cef::prelude::Receive;
-use vmux_ecs::layout::projection::ExtensionPopupSizeProjection;
+use vmux_contract::layout::projection::ExtensionPopupSizeProjection;
 use vmux_ecs::{KeyboardOwner, UiEvent};
 use vmux_flex::prelude::Visibility;
 

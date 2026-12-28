@@ -17,7 +17,7 @@ use crate::{
     settings::LayoutSettings,
     side_sheet::{SideSheet, SideSheetPaneExpanded, SideSheetPosition, SideSheetSectionsExpanded},
     space::{Space, SpaceHierarchy},
-    stack::{CloseStackRequest, Stack},
+    stack::{CloseStackReason, CloseStackRequest, Stack},
     window::WindowScope,
 };
 
@@ -126,7 +126,10 @@ fn close_stack(
     let Some(target_stack) = target_stack else {
         return;
     };
-    requests.write(CloseStackRequest::by_user(target_stack));
+    requests.write(CloseStackRequest {
+        stack: target_stack,
+        reason: CloseStackReason::ByUser,
+    });
     commands
         .entity(target_pane)
         .insert(PaneHoverCooldown::start());
@@ -136,7 +139,7 @@ fn create_stack(
     trigger: On<UiEvent<SideSheetStackCreateRequest>>,
     leaf_panes: Query<Entity, (With<Pane>, Without<PaneSplit>)>,
     spaces: SpaceHierarchy,
-    startup_urls: Query<&vmux_ecs::EffectiveStartupUrl, With<Space>>,
+    startup_urls: Query<&vmux_contract::EffectiveStartupUrl, With<Space>>,
     scope: WindowScope,
     mut requests: MessageWriter<PageOpenRequest>,
     mut commands: Commands,

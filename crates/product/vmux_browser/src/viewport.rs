@@ -10,9 +10,9 @@ use bevy_window::WindowResized;
 use bevy_window::prelude::Window;
 use bevy_winit::{EventLoopProxyWrapper, WinitUserEvent};
 use vmux_cef::prelude::{Browsers, WebviewSize};
+use vmux_contract::layout::surface::Browser;
+use vmux_contract::layout::window::{FocusedWindow, WindowHierarchy};
 use vmux_contract::overlay::WindowOverlay;
-use vmux_ecs::layout::surface::Browser;
-use vmux_ecs::layout::window::{FocusedWindow, WindowHierarchy};
 
 pub(crate) struct ViewportPlugin;
 

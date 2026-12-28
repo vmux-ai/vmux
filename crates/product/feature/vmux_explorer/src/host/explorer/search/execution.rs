@@ -1,7 +1,7 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_cef::prelude::Browsers;
-use vmux_ecs::event::{
+use vmux_contract::event::{
     ExplorerDocument, ExplorerFindInFilesRequest, ExplorerGoto, ExplorerGotoLineRequest,
     ExplorerSearchCompleted, ExplorerSearchEvent,
 };
@@ -216,7 +216,7 @@ fn emit(
                 ..Default::default()
             },
         };
-        commands.trigger(vmux_ecs::FileUiStateWrite::from_event(entity, &event));
+        commands.trigger(vmux_contract::FileUiStateWrite::from_event(entity, &event));
         commands
             .entity(entity)
             .remove::<Dirty<ExplorerSearchQuery>>();

@@ -7,12 +7,12 @@ use bevy_window::prelude::*;
 use vmux_api::input::KeyStroke;
 use vmux_cef::prelude::{Browsers, HostWindow};
 use vmux_contract::ArchivedPage;
-use vmux_ecs::event::{FileResizeEvent, FileUiState};
+use vmux_contract::event::{FileResizeEvent, FileUiState};
 use vmux_ecs::{PageMetadata, UiState};
 use vmux_layout::{
     pane::PaneBundle,
     space::{Space, SpaceId},
-    stack::Stack,
+    stack::{Stack, StackBundle},
     tab::Tab,
 };
 
@@ -115,7 +115,7 @@ impl ArchiveEditorFixture {
         let stack = app
             .world_mut()
             .spawn((
-                Stack::bundle(),
+                StackBundle::default(),
                 ChildOf(pane),
                 vmux_ecs::LastActivatedAt::now(),
             ))
@@ -123,13 +123,14 @@ impl ArchiveEditorFixture {
         let id = vmux_ecs::PageOpenId::new();
         app.world_mut()
             .entity_mut(stack)
-            .insert(vmux_ecs::PageNavigation::new(id));
-        app.world_mut().spawn(vmux_ecs::page_open::PageOpenTask {
-            id,
-            stack,
-            url: url::Url::from_file_path(path).unwrap().into(),
-            request_id: None,
-        });
+            .insert(vmux_contract::PageNavigation(id));
+        app.world_mut()
+            .spawn(vmux_contract::page_open::PageOpenTask {
+                id,
+                stack,
+                url: url::Url::from_file_path(path).unwrap().into(),
+                request_id: None,
+            });
         Self {
             app,
             directory,
@@ -263,7 +264,10 @@ impl ArchiveEditorFixture {
     fn close(&mut self) -> Entity {
         self.app
             .world_mut()
-            .write_message(vmux_layout::CloseStackRequest::by_user(self.stack));
+            .write_message(vmux_layout::CloseStackRequest {
+                stack: self.stack,
+                reason: vmux_layout::CloseStackReason::ByUser,
+            });
         self.app.update();
         self.app
             .world_mut()
@@ -322,7 +326,7 @@ impl ArchiveEditorFixture {
             self.app
                 .world_mut()
                 .entity_mut(stack)
-                .insert(vmux_ecs::PageNavigation::new(id));
+                .insert(vmux_contract::PageNavigation(id));
             let restore = self
                 .app
                 .world_mut()
@@ -331,7 +335,7 @@ impl ArchiveEditorFixture {
             let mut task = self
                 .app
                 .world_mut()
-                .spawn(vmux_ecs::page_open::PageOpenTask {
+                .spawn(vmux_contract::page_open::PageOpenTask {
                     id,
                     stack,
                     url: request.url,

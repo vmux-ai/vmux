@@ -1,4 +1,4 @@
-use vmux_ecs::event::{
+use vmux_contract::event::{
     ConfigFieldEntry, ConfigFieldValue, ConfigObjectCard, ConfigPathSegment, ConfigSection,
 };
 

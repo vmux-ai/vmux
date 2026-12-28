@@ -1,7 +1,7 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
+pub use vmux_contract::layout::pane::SynchronizePanes;
 use vmux_contract::store::WorkspaceStoredPlugin;
-pub use vmux_ecs::layout::pane::SynchronizePanes;
 
 use crate::host::command::LayoutRequestSet;
 use crate::stack::ActiveTabParam;
@@ -47,7 +47,7 @@ fn toggle(
 mod tests {
     use super::*;
     use crate::space::Space;
-    use crate::tab::Tab;
+    use crate::tab::TabBundle;
     use vmux_ecs::Active;
     use vmux_ecs::LastActivatedAt;
 
@@ -61,7 +61,12 @@ mod tests {
         let space = app.world_mut().spawn((Space, Active)).id();
         let tab = app
             .world_mut()
-            .spawn((Tab::bundle(), Active, LastActivatedAt(1), ChildOf(space)))
+            .spawn((
+                TabBundle::default(),
+                Active,
+                LastActivatedAt(1),
+                ChildOf(space),
+            ))
             .id();
 
         app.world_mut().write_message(ToggleSynchronizePanesRequest);

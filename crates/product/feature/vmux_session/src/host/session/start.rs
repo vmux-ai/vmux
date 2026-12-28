@@ -2,11 +2,10 @@ use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use vmux_api::command_bar::PromptRequest;
+use vmux_contract::launcher::{HostsLauncher, InlineTransitionRequested, WorkspaceSelectionState};
 pub use vmux_contract::session::surface::StartRequest;
-use vmux_ecs::launcher::{HostsLauncher, InlineTransitionRequested};
-use vmux_ecs::{
-    EntityTarget, PageOpenRequest, PageOpenTarget, PendingPrompt, PendingPromptAttachments,
-};
+use vmux_contract::{PendingPrompt, PendingPromptAttachments};
+use vmux_ecs::{EntityTarget, PageOpenRequest, PageOpenTarget};
 use vmux_feature::command::{
     CommandBarDismiss, CommandBarWorkspaceSnapshot, ContributedPage, ContributedPromptUrl,
 };
@@ -324,7 +323,7 @@ impl PromptSubmission<'_, '_> {
             && target
                 .selection_states
                 .get(webview)
-                .is_ok_and(|state| vmux_ecs::WorkspaceSelectionStateOps(*state).blocks())
+                .is_ok_and(|state| *state != WorkspaceSelectionState::Ready)
         {
             return;
         }
@@ -406,7 +405,7 @@ pub(super) struct PromptTarget<'w, 's> {
     launcher_hosts: Query<'w, 's, (), With<HostsLauncher>>,
     child_of: Query<'w, 's, &'static ChildOf>,
     contributed_pages: Query<'w, 's, &'static ContributedPage>,
-    selection_states: Query<'w, 's, &'static vmux_ecs::launcher::WorkspaceSelectionState>,
+    selection_states: Query<'w, 's, &'static WorkspaceSelectionState>,
     work_directories: Query<'w, 's, &'static vmux_feature::command::CommandBarWorkDirectory>,
     workspace: Single<'w, 's, &'static CommandBarWorkspaceSnapshot>,
 }

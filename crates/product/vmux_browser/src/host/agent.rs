@@ -5,7 +5,7 @@ use vmux_contract::agent::{
     AgentCommandResponse, AgentReply, AgentRequestMessage, AgentRequestRoutePlugin,
     AgentRequestRouteSet, CommandOrigin,
 };
-use vmux_ecs::browser::{
+use vmux_contract::browser::{
     BrowserClickRequest, BrowserConsoleMessagesRequest, BrowserEvaluateRequest,
     BrowserEvaluateResponse, BrowserFillRequest, BrowserHoverRequest, BrowserInteractResponse,
     BrowserNetworkRequestsRequest, BrowserPressKeyRequest, BrowserScrollRequest,
@@ -13,10 +13,10 @@ use vmux_ecs::browser::{
     BrowserWaitForRequest, BrowserWaitForResponse, ConsoleMessagesReply, NavigationSnapshotReply,
     NetworkRequestsReply,
 };
-use vmux_ecs::event::HistoryOpenIntent;
-use vmux_ecs::layout::pane::OpenBesideRequest;
-use vmux_ecs::layout::stack::ActivatePane;
-use vmux_ecs::layout::{
+use vmux_contract::event::HistoryOpenIntent;
+use vmux_contract::layout::pane::OpenBesideRequest;
+use vmux_contract::layout::stack::ActivatePane;
+use vmux_contract::layout::{
     BrowserGoBackRequest, BrowserGoForwardRequest, BrowserNavigateRequest, OpenInNewStackRequest,
 };
 use vmux_tool::{AgentWorkingDirectory, ToolQueryPlugin};
@@ -255,10 +255,10 @@ fn search_history(
     urls: Query<
         (
             &vmux_ecs::PageMetadata,
-            &vmux_ecs::VisitCount,
+            &vmux_contract::VisitCount,
             &vmux_ecs::LastVisitedAt,
         ),
-        With<vmux_ecs::Url>,
+        With<vmux_contract::Url>,
     >,
     mut responses: MessageWriter<AgentCommandResponse>,
 ) {

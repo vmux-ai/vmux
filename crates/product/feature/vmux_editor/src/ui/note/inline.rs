@@ -1,7 +1,7 @@
 use crate::ui::markdown::{CaretStyle, ListEditLine, NoteBlockContent};
 use dioxus::html::geometry::ClientPoint;
 use dioxus::prelude::*;
-use vmux_ecs::event::NoteBlockKind;
+use vmux_contract::event::NoteBlockKind;
 
 use super::NoteSourceChunk;
 use crate::ui::note_text::{NoteInlineKind, NoteInlineNode};

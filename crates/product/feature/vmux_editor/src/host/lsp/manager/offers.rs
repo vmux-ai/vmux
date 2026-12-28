@@ -4,8 +4,8 @@ use vmux_ecs::UiEvent;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_ecs::FileUiStateWrite;
-use vmux_ecs::event::{
+use vmux_contract::FileUiStateWrite;
+use vmux_contract::event::{
     FileCodeActionDismissRequest, FileCodeActionMoveRequest, FileCodeActionPick, FileCodeActions,
     HoverBlock,
 };

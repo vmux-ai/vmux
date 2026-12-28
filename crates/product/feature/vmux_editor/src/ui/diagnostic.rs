@@ -1,4 +1,4 @@
-use vmux_ecs::event::{DiagSeverity, FileDiagnostic};
+use vmux_contract::event::{DiagSeverity, FileDiagnostic};
 
 pub(super) struct DiagnosticPresentation(pub(super) DiagSeverity);
 

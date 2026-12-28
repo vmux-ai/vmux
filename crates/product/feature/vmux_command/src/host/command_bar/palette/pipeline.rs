@@ -13,8 +13,8 @@ use vmux_api::command_bar::{
     CommandPaletteUiState, OpenId,
 };
 use vmux_api::open_target::OpenTarget;
+use vmux_contract::launcher::{CommandBarContribution, CommandBarQueryChanged};
 use vmux_ecs::UiStateWrite;
-use vmux_ecs::launcher::{CommandBarContribution, CommandBarQueryChanged};
 use vmux_ecs::time::Clock;
 
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]

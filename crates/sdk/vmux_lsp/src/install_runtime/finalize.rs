@@ -10,7 +10,7 @@ use vmux_os::installer::temporary::{
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_ecs::event::InstallPhase;
+use vmux_api::lsp::InstallPhase;
 use vmux_ecs::{OperationRetained, OperationState};
 use vmux_job::BlockingTaskFailed;
 

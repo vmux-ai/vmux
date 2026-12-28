@@ -11,11 +11,11 @@ use vmux_api::bookmark::{
 use vmux_api::space::{ProjectRow, ProjectRowKind};
 use vmux_contract::bookmark::BookmarkEditProjection;
 use vmux_contract::layout::BrowserModalProjection;
-use vmux_ecs::PageMetadata;
-pub use vmux_ecs::layout::projection::{
+pub use vmux_contract::layout::projection::{
     ExtensionLayoutProjection, ExtensionPopupProjection, ExtensionPopupSizeProjection,
     ProjectProjection, SpaceFormProjection, SpacesProjection,
 };
+use vmux_ecs::PageMetadata;
 
 use crate::cef::LayoutCef;
 use crate::event::{
@@ -54,13 +54,13 @@ impl Plugin for LayoutUiProjectionPlugin {
     fn build(&self, app: &mut App) {
         app.configure_sets(
             PostUpdate,
-            vmux_ecs::address::AddressProjectionSet
+            vmux_contract::address::AddressProjectionSet
                 .after(crate::presentation::PresentationFlushSet),
         )
         .configure_sets(
             PostUpdate,
             vmux_ecs::LayoutProjectionSet::SourceFlush
-                .after(vmux_ecs::address::AddressProjectionSet),
+                .after(vmux_contract::address::AddressProjectionSet),
         )
         .configure_sets(
             PostUpdate,

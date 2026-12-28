@@ -42,7 +42,7 @@ impl Plugin for SettingsRuntimePlugin {
         .add_message::<SettingsReloaded>()
         .configure_sets(
             Startup,
-            SettingsLoadSet.before(vmux_ecs::LayoutStartupSet::Window),
+            SettingsLoadSet.before(vmux_contract::LayoutStartupSet::Window),
         )
         .configure_sets(
             Update,

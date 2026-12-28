@@ -6,12 +6,12 @@ use bevy_ecs::system::SystemParam;
 use vmux_api::layout::{TabBoundary, TabBoundaryState, WorkspaceBranch};
 use vmux_api::space::{ProjectRow, ProjectRowKind};
 use vmux_cef::prelude::Browsers;
-use vmux_ecs::layout::projection::ProjectProjection;
-use vmux_ecs::layout::stack::FocusedStack;
-use vmux_ecs::layout::surface::LayoutCef;
-use vmux_ecs::layout::tab::{PendingWorkspaceSelection, ProjectDirPath, TabWorktree};
-use vmux_ecs::layout::window::{FocusedWindow, WindowHierarchy};
-use vmux_ecs::layout::{ProjectionReceipt, StateRevision};
+use vmux_contract::layout::projection::ProjectProjection;
+use vmux_contract::layout::stack::FocusedStack;
+use vmux_contract::layout::surface::LayoutCef;
+use vmux_contract::layout::tab::{PendingWorkspaceSelection, ProjectDirPath, TabWorktree};
+use vmux_contract::layout::window::{FocusedWindow, WindowHierarchy};
+use vmux_contract::layout::{ProjectionReceipt, StateRevision};
 use vmux_ecs::page::PageReady;
 use vmux_ecs::ui::UiIpcReady;
 use vmux_ecs::{CascadeRemovePlugin, LayoutProjectionSet};
@@ -227,25 +227,24 @@ impl ProjectRows<'_, '_> {
     }
 
     fn override_branch(&self, projects: &mut [ProjectRow], boundary: &mut Option<TabBoundary>) {
-        let Some(tab) = self.focus.tab else {
-            return;
-        };
-        let mut next_branch = self.worktrees.get(tab).ok().map(|w| w.branch.as_str());
-        if let Ok(pending) = self.pending.get(tab)
+        let Some(tab) = self.focus.tab else { return };
+        let worktree = self.worktrees.get(tab).ok();
+        let pending = self.pending.get(tab).ok();
+        let mut next_branch = worktree.map(|w| w.branch.as_str());
+        if let Some(pending) = pending
             && !pending.branch.is_empty()
-            && boundary
-                .as_ref()
-                .is_some_and(|b| pending.project_dir == ProjectDirPath(&b.project_dir).normalize())
+            && boundary.as_ref().is_some_and(|b| {
+                pending.project_dir == String::from(ProjectDirPath(&b.project_dir))
+            })
         {
             next_branch = Some(pending.branch.as_str());
         }
-        if let Some(branch) = next_branch {
-            if let Some(p) = projects.iter_mut().find(|p| p.is_active) {
-                p.branch = branch.to_string();
-            }
-            if let Some(b) = boundary.as_mut() {
-                b.branch = branch.to_string();
-            }
+        let Some(branch) = next_branch else { return };
+        if let Some(p) = projects.iter_mut().find(|p| p.is_active) {
+            p.branch = branch.to_string();
+        }
+        if let Some(b) = boundary.as_mut() {
+            b.branch = branch.to_string();
         }
     }
 }
@@ -272,7 +271,7 @@ fn push_projects(
     let emit = target.changed(entity, page_ready_changed, &body);
     commands.entity(entity).insert((
         ProjectSelectionReceipt(selection),
-        ProjectionReceipt::<TabBoundaryState>::new(revision, body),
+        ProjectionReceipt::<TabBoundaryState>::from((revision, body)),
     ));
     if emit {
         commands.entity(entity).insert(ProjectProjection(payload));

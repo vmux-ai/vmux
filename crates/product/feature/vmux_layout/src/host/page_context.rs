@@ -4,8 +4,8 @@ use vmux_ecs::UiIpcEventPlugin;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_ecs::event::space::ProjectActivateRequest;
-pub use vmux_ecs::layout::tab::{Context, PendingWorkspaceSelection, ProjectDirPath};
+use vmux_contract::event::space::ProjectActivateRequest;
+pub use vmux_contract::layout::tab::{Context, PendingWorkspaceSelection, ProjectDirPath};
 use vmux_ecs::{Cwd, OperationBundle, OperationState, OperationTarget, OperationTargetRevision};
 
 use crate::pane::Pane;
@@ -156,11 +156,11 @@ fn project_activate(
     context
         .commands
         .entity(tab_entity)
-        .insert(PendingWorkspaceSelection::new(
+        .insert(PendingWorkspaceSelection::from((
             path.trim().to_string(),
             branch.clone(),
             revision,
-        ));
+        )));
     context
         .commands
         .entity(tab_entity)

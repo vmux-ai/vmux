@@ -3,15 +3,16 @@ use bevy_ecs::prelude::*;
 use bevy_reflect::prelude::*;
 use vmux_api::editor::TreeWidth;
 use vmux_cef::prelude::Browsers;
-use vmux_contract::store::WorkspaceStoredPlugin;
-use vmux_ecs::event::{
+use vmux_contract::FileUiStateWrite;
+use vmux_contract::event::{
     ExplorerDocument, ExplorerFilesToggle, ExplorerFindInFilesRequest, ExplorerOpenEditorsToggle,
     ExplorerOutlineToggle, ExplorerPanelConfig, ExplorerPanelEvent, ExplorerPanelSetVisible,
     ExplorerPanelViewSet, ExplorerPanelViewportWidth, ExplorerPanelWidth, ExplorerPanelWidthSaved,
     ExplorerReveal, ExplorerRevealRequest, ExplorerToggleRequest,
 };
+use vmux_contract::store::WorkspaceStoredPlugin;
 use vmux_ecs::page::PageReady;
-use vmux_ecs::{FileUiStateWrite, UiEvent, UiPageReady};
+use vmux_ecs::{UiEvent, UiPageReady};
 
 use super::{ExplorerPanelDefaults, ExplorerPanelSent, RevealCurrent};
 

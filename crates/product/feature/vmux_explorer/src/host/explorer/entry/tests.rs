@@ -3,11 +3,11 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use vmux_cef::prelude::Browsers;
+use vmux_contract::event::{ExplorerDocument, ExplorerFileRenamed};
 use vmux_contract::knowledge::{
     ApplyVaultRename, CancelVaultRename, PrepareVaultRename, VaultRenameCompleted,
     VaultRenamePrepared,
 };
-use vmux_ecs::event::{ExplorerDocument, ExplorerFileRenamed};
 use vmux_ecs::{Dirty, OperationBundle, OperationRetained, OperationState, OperationTarget, Order};
 
 use super::*;

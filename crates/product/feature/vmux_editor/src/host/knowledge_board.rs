@@ -9,7 +9,7 @@ use vmux_api::knowledge::{
     KnowledgeBoardToggleRequest, KnowledgeKanbanCard, KnowledgeKanbanColumn,
     KnowledgeKanbanMoveRequest, KnowledgeKanbanState,
 };
-use vmux_ecs::event::FileDirEntry;
+use vmux_contract::event::FileDirEntry;
 use vmux_ecs::page::PageReady;
 use vmux_markdown::{FrontmatterEdit, FrontmatterEditor, FrontmatterMetadata, PropertyKind};
 
@@ -291,7 +291,7 @@ fn publish_board(
             board_mode: enabled,
         }
         .build();
-        commands.trigger(vmux_ecs::FileUiStateWrite::from_event(entity, &state));
+        commands.trigger(vmux_contract::FileUiStateWrite::from_event(entity, &state));
         if let Some(mut mode) = mode {
             mode.folder.clone_from(&file.path);
             mode.dirty = false;

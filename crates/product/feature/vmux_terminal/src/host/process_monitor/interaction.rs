@@ -8,9 +8,11 @@ use vmux_api::protocol::{ClientMessage, ProcessId};
 use vmux_api::service::{
     ProcessKillAllEvent, ProcessKillEvent, ProcessNavigateEvent, ProcessSearchRequest,
 };
+use vmux_contract::layout::stack::{
+    ActiveTabParam, CloseStackReason, CloseStackRequest, LayoutFocus, Stack, StackBundle,
+};
 use vmux_ecs::LastActivatedAt;
 use vmux_ecs::UiEvent;
-use vmux_ecs::layout::stack::{ActiveTabParam, CloseStackRequest, LayoutFocus, Stack};
 use vmux_transport::ServiceRequest;
 
 use super::process::ServiceProcess;
@@ -77,7 +79,11 @@ fn process_navigate(
     let Some(pane) = active_pane else { return };
 
     let tab = commands
-        .spawn((Stack::bundle(), LastActivatedAt::now(), ChildOf(pane)))
+        .spawn((
+            StackBundle::default(),
+            LastActivatedAt::now(),
+            ChildOf(pane),
+        ))
         .id();
     commands.spawn((ReattachedTerminalBundle::new(process_id), ChildOf(tab)));
 }
@@ -109,7 +115,10 @@ fn process_kill(
         if let Some(entity) = process_index.by_process.get(&process_id).copied()
             && let Ok(content_child_of) = terminals.get(entity)
         {
-            close_stacks.write(CloseStackRequest::by_user(content_child_of.get()));
+            close_stacks.write(CloseStackRequest {
+                stack: content_child_of.get(),
+                reason: CloseStackReason::ByUser,
+            });
         }
     }
 }
@@ -140,7 +149,10 @@ fn process_kill_all(
             && let Ok(content_child_of) = terminals.get(entity)
             && closed.insert(content_child_of.get())
         {
-            close_stacks.write(CloseStackRequest::by_user(content_child_of.get()));
+            close_stacks.write(CloseStackRequest {
+                stack: content_child_of.get(),
+                reason: CloseStackReason::ByUser,
+            });
         }
     }
     if !process_ids.is_empty() {

@@ -17,7 +17,7 @@ use tracing::warn;
 #[cfg(target_os = "windows")]
 use super::{
     ClipboardHasImage, ClipboardHtmlRead, ClipboardHtmlWrite, ClipboardImageFilePath,
-    ClipboardImagePng, ClipboardImageTiff, ClipboardQuery, ClipboardTextRead, ClipboardTextWrite,
+    ClipboardImagePng, ClipboardQuery, ClipboardTextRead, ClipboardTextWrite,
 };
 
 #[cfg(target_os = "windows")]
@@ -474,13 +474,6 @@ impl From<ClipboardQuery> for ClipboardImagePng {
             .and_then(ClipboardFormat::read_bytes)
             .filter(|bytes| !bytes.is_empty());
         Self(bytes)
-    }
-}
-
-#[cfg(target_os = "windows")]
-impl From<ClipboardQuery> for ClipboardImageTiff {
-    fn from(_: ClipboardQuery) -> Self {
-        Self(None)
     }
 }
 

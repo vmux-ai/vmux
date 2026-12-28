@@ -4,12 +4,14 @@ use bevy_ecs::relationship::Relationship;
 use bevy_log::prelude::*;
 use vmux_api::protocol::{ClientMessage, ProcessId};
 use vmux_cef::prelude::Browsers;
+use vmux_contract::GlobalStartupDir;
+use vmux_contract::event::TerminalUiState;
+use vmux_contract::layout::{
+    CloseRequiresConfirmation, CloseStackReason, CloseStackRequest, FocusedSpace, SpaceHierarchy,
+    TabHierarchy,
+};
 use vmux_contract::space::{BOOTSTRAP_SPACE_ID, SpaceWorkspaces, WorkspaceCwd};
-use vmux_ecs::clipboard::Clipboard;
-use vmux_ecs::event::TerminalUiState;
-use vmux_ecs::layout::space::{FocusedSpace, SpaceHierarchy};
-use vmux_ecs::layout::{CloseRequiresConfirmation, stack::CloseStackRequest, tab::TabHierarchy};
-use vmux_ecs::{DomainSet, GlobalStartupDir, PipelinePlugin, UiStateWrite};
+use vmux_ecs::{DomainSet, PipelinePlugin, UiStateWrite};
 use vmux_transport::{
     ServiceConnected, ServiceMessageSet, ServicePersistent, ServiceRequest, ServiceUnavailable,
 };
@@ -24,17 +26,16 @@ use super::bundles::{
 use super::controls::TerminalControlsPlugin;
 use super::opening::TerminalOpeningPlugin;
 use crate::event::ServiceUnavailableEvent;
-use crate::host::directory::DirectoryPlugin;
-use crate::host::input_queue::TerminalProcessIndex;
-use crate::host::link::LinkDetector;
-use crate::host::mouse::TerminalMouseState;
-use crate::host::paste_buffer::PushPasteBuffer;
 use crate::host::process_control::{PendingTerminalSnapshot, TerminalGridSize};
 use crate::host::service::{
     ServiceIngressPlugin, TerminalProcessCreateFailed, TerminalProcessCreated,
-    TerminalSelectionText, TerminalServiceError, TerminalViewportUpdate,
+    TerminalServiceError, TerminalViewportUpdate,
 };
 use crate::host::state::{TerminalCopyMode, TerminalMode, TerminalShortcutState};
+use crate::host::{
+    directory::DirectoryPlugin, input_queue::TerminalProcessIndex, link::LinkDetector,
+    mouse::TerminalMouseState,
+};
 use crate::launch::TerminalLaunch;
 use crate::pid::Pid;
 use crate::{ProcessExited, RetainOnProcessExit, Terminal};
@@ -57,7 +58,7 @@ impl Plugin for TerminalUpdatePlugin {
         .add_message::<ProcessExitedEvent>()
         .add_message::<CommandLifecycleEvent>()
         .add_message::<OscTitleChanged>()
-        .add_message::<vmux_ecs::notify::BellReceived>()
+        .add_message::<vmux_contract::notify::BellReceived>()
         .add_systems(
             Update,
             (
@@ -75,7 +76,6 @@ impl Plugin for TerminalUpdatePlugin {
                     apply_viewport_updates,
                     apply_process_exits,
                     apply_service_errors,
-                    copy_service_selection,
                 )
                     .after(ServiceMessageSet)
                     .in_set(DomainSet::Command),
@@ -316,7 +316,10 @@ fn apply_process_start(
                 && !retain_on_exit
                 && let Some(ref mut writer) = stack_close_requests
             {
-                writer.write(CloseStackRequest::by_user(child_of.get()));
+                writer.write(CloseStackRequest {
+                    stack: child_of.get(),
+                    reason: CloseStackReason::ByUser,
+                });
             }
             commands.entity(entity).despawn();
         }
@@ -421,7 +424,10 @@ fn apply_process_exits(
                 entity_commands.insert(RetainOnProcessExit);
             }
         } else {
-            stack_close_requests.write(CloseStackRequest::by_user(child_of.get()));
+            stack_close_requests.write(CloseStackRequest {
+                stack: child_of.get(),
+                reason: CloseStackReason::ByUser,
+            });
         }
     }
 }
@@ -493,25 +499,6 @@ fn apply_service_errors(
     }
 }
 
-fn copy_service_selection(
-    mut selections: PopulatedMessageReader<TerminalSelectionText>,
-    process_index: Single<&TerminalProcessIndex>,
-    mut paste_buffers: Option<MessageWriter<PushPasteBuffer>>,
-) {
-    for selection in selections.read() {
-        if process_index.by_process.contains_key(&selection.process_id)
-            && !selection.text.is_empty()
-        {
-            Clipboard::write(selection.text.clone());
-            if let Some(ref mut writer) = paste_buffers {
-                writer.write(PushPasteBuffer {
-                    text: selection.text.clone(),
-                });
-            }
-        }
-    }
-}
-
 type ServiceTerminalFilter = (
     With<Terminal>,
     Or<(Without<ProcessExited>, With<RetainOnProcessExit>)>,
@@ -523,7 +510,7 @@ mod tests {
     use super::*;
     use bevy_ecs::message::Messages;
     use bevy_ecs::schedule::Schedules;
-    use vmux_ecs::layout::TerminalLayoutSpawnRequest;
+    use vmux_contract::layout::TerminalLayoutSpawnRequest;
 
     use super::super::tests::test_settings;
     use crate::host::input_queue::InputQueuePlugin;

@@ -322,7 +322,7 @@ fn focused_tui_window_forwards_desktop_shortcuts() {
                 focused: true,
                 ..Default::default()
             },
-            vmux_ecs::TuiWindow,
+            vmux_contract::TuiWindow,
         ));
     keyboard.app.world_mut().spawn((Window::default(), Active));
     keyboard.press(Keyboard::combo(KeyCode::KeyK, false, true), 0);

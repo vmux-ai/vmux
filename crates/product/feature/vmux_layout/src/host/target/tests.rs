@@ -4,7 +4,7 @@ use bevy_ecs::system::RunSystemOnce;
 use vmux_api::ProcessId;
 use vmux_api::target::TargetSpec;
 
-use crate::active_pane::ActiveStack;
+use crate::active_pane::{ActiveStack, LocalActiveStackBundle};
 use crate::pane::{Pane, PaneSplit, PaneSplitDirection};
 use crate::protocol::NodeKind;
 use crate::space::{Space, SpaceId};
@@ -125,14 +125,12 @@ impl LayoutTargetFixture {
         app.world_mut()
             .spawn((ProcessId::new(), ChildOf(play_stack)));
 
-        app.world_mut().spawn(
-            ActiveStack {
+        app.world_mut()
+            .spawn(LocalActiveStackBundle::from(ActiveStack {
                 tab: Some(tab_shell),
                 pane: Some(pane_a),
                 stack: Some(stack_a1),
-            }
-            .local_bundle(),
-        );
+            }));
         Self {
             app,
             work_space,

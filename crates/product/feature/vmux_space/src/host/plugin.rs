@@ -1,20 +1,22 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::Command;
-use vmux_contract::store::WorkspaceRestore;
-use vmux_ecs::LastActivatedAt;
-use vmux_ecs::UiIpcEventPlugin;
-use vmux_ecs::event::ProjectNavigation;
-use vmux_ecs::layout::space::{
+use vmux_contract::event::ProjectNavigation;
+use vmux_contract::layout::space::{
     EffectiveStartupDir, Space, SpaceBundle, SpaceId, SpaceOfflineMode, SpaceProfile as Profile,
 };
-use vmux_ecs::layout::window::{FocusedWindow, Main, WindowHierarchy, WindowHost};
-use vmux_ecs::layout::{LayoutContractPlugin, LayoutRestoreRequest};
+use vmux_contract::layout::window::{FocusedWindow, Main, WindowHierarchy, WindowHost};
+use vmux_contract::layout::{LayoutContractPlugin, LayoutRestoreRequest};
+use vmux_contract::page::SpacesPageSpawnRequest;
+use vmux_contract::store::WorkspaceRestore;
+use vmux_contract::{EffectiveStartupUrl, LayoutStartupSet};
+use vmux_ecs::LastActivatedAt;
+use vmux_ecs::UiIpcEventPlugin;
 use vmux_ecs::page::HostedUiPlugin;
-use vmux_ecs::page::{PageManifest, SpacesPageSpawnRequest, StartupPage};
+use vmux_ecs::page::{PageManifest, StartupPage};
 use vmux_ecs::{
-    Active, DomainSet, EffectiveStartupUrl, LayoutSet, LayoutStartupSet, Order, OrderPlugin,
-    PageOpenRequest, PageOpenTarget, PipelinePlugin, RenamePlugin, UiStatePlugin,
+    Active, DomainSet, LayoutSet, Order, OrderPlugin, PageOpenRequest, PageOpenTarget,
+    PipelinePlugin, RenamePlugin, UiStatePlugin,
 };
 #[cfg(test)]
 use vmux_feature::command::CommandInvocation;
@@ -112,7 +114,7 @@ impl Plugin for SpacePlugin {
                 ProjectActivateRequest,
                 ProjectForgetRequest,
                 ProjectPickerRequest,
-                vmux_ecs::event::ProjectTreeToggle,
+                vmux_contract::event::ProjectTreeToggle,
             )>::default(),
         ))
         .add_message::<SpaceAttachRequest>()

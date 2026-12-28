@@ -4,11 +4,11 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use vmux_cef::prelude::Browsers;
-use vmux_ecs::layout::projection::{SpaceFormProjection, SpacesProjection};
-use vmux_ecs::layout::space::{FocusedSpace, Space, SpaceId, SpaceOfPane};
-use vmux_ecs::layout::surface::LayoutCef;
-use vmux_ecs::layout::tab::Tab;
-use vmux_ecs::layout::window::WindowScope;
+use vmux_contract::layout::projection::{SpaceFormProjection, SpacesProjection};
+use vmux_contract::layout::space::{FocusedSpace, Space, SpaceHierarchy, SpaceId};
+use vmux_contract::layout::surface::LayoutCef;
+use vmux_contract::layout::tab::Tab;
+use vmux_contract::layout::window::WindowScope;
 use vmux_ecs::page::PageReady;
 use vmux_ecs::ui::UiIpcReady;
 use vmux_ecs::{UiState, UiStateWrite};
@@ -325,7 +325,7 @@ fn broadcast_spaces_to_views(
 fn project_activate(
     trigger: On<vmux_ecs::UiEvent<ProjectActivateRequest>>,
     active: FocusedSpace,
-    space_of_pane: SpaceOfPane,
+    space_hierarchy: SpaceHierarchy,
     scope: WindowScope,
     spaces: Query<&SpaceId, With<Space>>,
     mut config: Query<&mut SpaceConfig>,
@@ -335,14 +335,14 @@ fn project_activate(
     let pane_id = trigger.event().payload.pane_id;
     let space = if webview == Entity::PLACEHOLDER {
         match pane_id {
-            Some(pane_id) => space_of_pane.resolve(&pane_id.to_string()),
+            Some(pane_id) => space_hierarchy.resolve_pane(&pane_id.to_string()),
             None => active.entity(),
         }
     } else {
         let origin = scope.current_space(webview);
         match pane_id {
-            Some(pane_id) => space_of_pane
-                .resolve(&pane_id.to_string())
+            Some(pane_id) => space_hierarchy
+                .resolve_pane(&pane_id.to_string())
                 .filter(|space| Some(*space) == origin),
             None => origin,
         }

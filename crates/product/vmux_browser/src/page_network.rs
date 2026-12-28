@@ -1,6 +1,6 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_ecs::browser::{BrowserNetworkRequestsRequest, NetworkRequestsReply};
+use vmux_contract::browser::{BrowserNetworkRequestsRequest, NetworkRequestsReply};
 
 use crate::page_backend::{PageAutomationSet, PageNetworkBuffer, PageNetworkEntry};
 use crate::scroll::PageInteractionTargets;

@@ -1,5 +1,5 @@
 use dioxus::prelude::*;
-use vmux_ecs::event::{CommandBarPicker, FileStatusPickerOpen, FileViewMode};
+use vmux_contract::event::{CommandBarPicker, FileStatusPickerOpen, FileViewMode};
 use vmux_ui::hooks::send;
 use vmux_ui::i18n::{TranslationValue, translate, translate_with};
 
@@ -11,9 +11,9 @@ pub(super) fn FileStatusInfo(
     scope: FileStatusScope,
     line: u32,
     col: u32,
-    indent: vmux_ecs::event::FileIndent,
-    line_ending: vmux_ecs::event::FileLineEnding,
-    encoding: vmux_ecs::event::FileEncoding,
+    indent: vmux_contract::event::FileIndent,
+    line_ending: vmux_contract::event::FileLineEnding,
+    encoding: vmux_contract::event::FileEncoding,
     language: String,
 ) -> Element {
     let position = translate_with(
@@ -24,8 +24,8 @@ pub(super) fn FileStatusInfo(
         ],
     );
     let eol = match line_ending {
-        vmux_ecs::event::FileLineEnding::Crlf => "CRLF",
-        vmux_ecs::event::FileLineEnding::Lf => "LF",
+        vmux_contract::event::FileLineEnding::Crlf => "CRLF",
+        vmux_contract::event::FileLineEnding::Lf => "LF",
     };
     rsx! {
         if scope.shows_caret() {
@@ -45,7 +45,7 @@ pub(super) fn FileStatusInfo(
             }
         }
         StatusItemButton {
-            label: encoding.label().to_string(),
+            label: encoding.to_string(),
             title: translate("editor-status-encoding-title"),
             extra: "",
             picker: CommandBarPicker::new(EditorPicker::ENCODING),
@@ -139,8 +139,8 @@ struct IndentChoice {
     width: u16,
 }
 
-impl From<vmux_ecs::event::FileIndent> for IndentChoice {
-    fn from(indent: vmux_ecs::event::FileIndent) -> Self {
+impl From<vmux_contract::event::FileIndent> for IndentChoice {
+    fn from(indent: vmux_contract::event::FileIndent) -> Self {
         Self {
             spaces: indent.spaces,
             width: indent.width,

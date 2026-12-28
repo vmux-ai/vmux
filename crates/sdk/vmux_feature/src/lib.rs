@@ -9,6 +9,11 @@ pub use binding::{FeatureBindingPlugin, RegisteredCommandBinding, RegisteredPage
 #[cfg(feature = "ecs")]
 pub use cli::{CliCommandParseError, CliCommandPlugin, CliCommandRegistration};
 #[cfg(feature = "ecs")]
+pub use host_contract::{
+    BrowserOpenRequest, CommandBarContribution, CommandBarQueryChanged, ContributionActivated,
+    EffectiveStartupUrl,
+};
+#[cfg(feature = "ecs")]
 pub use registry::RegistryPlugin;
 #[cfg(feature = "ecs")]
 pub use vmux_macro::cli_command;
@@ -23,6 +28,8 @@ pub mod cli;
 pub mod command;
 #[cfg(feature = "ecs")]
 mod composition;
+#[cfg(feature = "ecs")]
+mod host_contract;
 #[cfg(feature = "hosting")]
 pub mod hosting;
 #[cfg(feature = "manifest")]

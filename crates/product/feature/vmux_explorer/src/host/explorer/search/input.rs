@@ -2,7 +2,7 @@ use std::path::PathBuf;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_ecs::event::{
+use vmux_contract::event::{
     ExplorerDocument, ExplorerNavigateRequest, ExplorerSearchCancelRequest, ExplorerSearchClear,
     ExplorerSearchCollapseAll, ExplorerSearchDraftRequest, ExplorerSearchGroupToggle,
     ExplorerSearchOpen, ExplorerSearchRequest, ExplorerSearchRunRequest,
@@ -108,8 +108,7 @@ fn open(
     let entity = trigger.event().page;
     let request = &trigger.event().payload;
     if let Ok(mut search) = results.get_mut(entity) {
-        search.opened =
-            vmux_ecs::event::ExplorerSearchMatch::key_at(&request.path, request.line, request.col);
+        search.opened = format!("{}:{}:{}", request.path, request.line, request.col);
         commands
             .entity(entity)
             .insert(Dirty::<ExplorerSearchQuery>::new());

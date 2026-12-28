@@ -605,8 +605,8 @@ fn expanded_grip_previews_capture_and_restores_the_cursor_at_each_scale() {
 
 #[test]
 fn split_gap_only_applies_on_split_axis() {
-    let row = PaneSplitDirection::Row.gaps(8.0);
-    let column = PaneSplitDirection::Column.gaps(8.0);
+    let row = crate::pane::PaneSplitGaps::from((PaneSplitDirection::Row, 8.0));
+    let column = crate::pane::PaneSplitGaps::from((PaneSplitDirection::Column, 8.0));
 
     assert_eq!(row.column_gap, Val::Px(8.0));
     assert_eq!(row.row_gap, Val::Px(0.0));
@@ -625,7 +625,7 @@ fn applying_split_gap_clears_cross_axis_gap() {
         ..Default::default()
     };
 
-    split.direction.apply_gaps(&mut node, 8.0);
+    let _ = crate::pane::PaneSplitGapsApplied::from((split.direction, &mut node, 8.0));
 
     assert_eq!(node.column_gap, Val::Px(8.0));
     assert_eq!(node.row_gap, Val::Px(0.0));

@@ -1,8 +1,8 @@
 use crate::text::DisplayCells;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
+use vmux_contract::event::*;
 use vmux_ecs::UiIpcEventPlugin;
-use vmux_ecs::event::*;
 
 use crate::event::*;
 use crate::host::editor::EditReadOnlyItem;

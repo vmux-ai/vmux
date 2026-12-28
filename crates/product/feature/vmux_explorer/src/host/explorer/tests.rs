@@ -4,8 +4,8 @@ use std::path::{Path, PathBuf};
 
 use vmux_api::{BinEvent, UiEventPermissions};
 use vmux_cef::prelude::*;
+use vmux_contract::event::{ExplorerDocument, ExplorerReveal, FileUiState};
 use vmux_ecs::UiEvent;
-use vmux_ecs::event::{ExplorerDocument, ExplorerReveal, FileUiState};
 
 use super::*;
 

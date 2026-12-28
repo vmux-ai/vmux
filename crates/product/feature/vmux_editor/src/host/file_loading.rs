@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::query::QueryData;
-use vmux_ecs::event::FileEncoding;
+use vmux_contract::event::FileEncoding;
 use vmux_ecs::{JobWake, OperationBundle, OperationState, OperationTarget};
 use vmux_job::{BlockingTaskFailed, BlockingTaskRunning, JobSet};
 

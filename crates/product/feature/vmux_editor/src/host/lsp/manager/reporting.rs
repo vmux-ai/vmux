@@ -3,13 +3,13 @@ use crate::EditorSettings;
 use crate::lsp::store;
 use std::path::Path;
 #[cfg(test)]
-use vmux_ecs::event::FileLine;
+use vmux_contract::event::FileLine;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_cef::prelude::Browsers;
-use vmux_ecs::FileUiStateWrite;
-use vmux_ecs::event::{
+use vmux_contract::FileUiStateWrite;
+use vmux_contract::event::{
     DiagSeverity, FileDiagnostic, FileDiagnostics, FileLspStatus, LspServerState,
 };
 use vmux_ecs::page::PageReady;

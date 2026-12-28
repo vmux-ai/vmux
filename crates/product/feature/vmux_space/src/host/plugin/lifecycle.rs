@@ -3,10 +3,10 @@ use std::collections::HashSet;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
-use vmux_ecs::layout::space::{FocusedSpace, Space, SpaceBundle, SpaceId, SpaceOfflineMode};
-use vmux_ecs::layout::stack::{FocusedStack, Stack};
-use vmux_ecs::layout::tab::Tab;
-use vmux_ecs::layout::{TabLayoutSpawnContent, TabLayoutSpawnRequest};
+use vmux_contract::layout::space::{FocusedSpace, Space, SpaceBundle, SpaceId, SpaceOfflineMode};
+use vmux_contract::layout::stack::{FocusedStack, Stack, StackBundle};
+use vmux_contract::layout::tab::Tab;
+use vmux_contract::layout::{TabLayoutSpawnContent, TabLayoutSpawnRequest};
 use vmux_ecs::page::{PageManifest, StartupPage};
 use vmux_ecs::{
     ActivateRequest, Active, DomainSet, LastActivatedAt, Order, PageMetadata, PageOpenRequest,
@@ -105,9 +105,9 @@ impl SpaceGraph<'_, '_> {
         let startup_dir = settings.startup_dir(space_id);
         let url = settings.startup_url(space_id, startup_page);
         let content = if url.is_empty() {
-            TabLayoutSpawnContent::startup_url_or_prompt()
+            TabLayoutSpawnContent::default()
         } else {
-            TabLayoutSpawnContent::url(url, None)
+            TabLayoutSpawnContent::from((url, None))
         };
         TabLayoutSpawnRequest {
             space,
@@ -231,7 +231,11 @@ fn open_page(
     let Some(spawn_requests) = spawn_requests.as_mut() else {
         return;
     };
-    let mut stack = commands.spawn((Stack::bundle(), LastActivatedAt::now(), ChildOf(pane)));
+    let mut stack = commands.spawn((
+        StackBundle::default(),
+        LastActivatedAt::now(),
+        ChildOf(pane),
+    ));
     if trigger.event().payload.create {
         stack.insert(OpenSpaceForm);
     }

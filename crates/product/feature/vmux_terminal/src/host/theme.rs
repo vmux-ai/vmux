@@ -3,7 +3,8 @@ use std::hash::{Hash, Hasher};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_cef::prelude::*;
-use vmux_ecs::page::{HandlesPaneFontZoom, PageReady, PaneFontZoomChange, PaneFontZoomRequest};
+use vmux_contract::page::{HandlesPaneFontZoom, PaneFontZoomChange, PaneFontZoomRequest};
+use vmux_ecs::page::PageReady;
 use vmux_ecs::{PipelinePlugin, PresentSet};
 use vmux_feature::settings::SettingsSaveRequest;
 
@@ -197,9 +198,9 @@ fn sync(
 
     for entity in targets {
         commands.entity(entity).insert(AppliedTerminalTheme(hash));
-        commands.trigger(
-            vmux_ecs::UiStateWrite::<vmux_ecs::event::TerminalUiState>::from_event(entity, &event),
-        );
+        commands.trigger(vmux_ecs::UiStateWrite::<
+            vmux_contract::event::TerminalUiState,
+        >::from_event(entity, &event));
     }
 }
 

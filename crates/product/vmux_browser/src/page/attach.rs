@@ -6,13 +6,14 @@ use vmux_api::{
     error::{ErrorPageData, FAILED_TO_LOAD, NOT_FOUND},
 };
 use vmux_contract::layout::ERROR_PAGE_URL;
-use vmux_ecs::layout::stack::Stack;
-use vmux_ecs::layout::surface::{HostedPageBundle, SurfaceBlocked, SurfaceHandoff};
-use vmux_ecs::layout::tab::Retiring;
-use vmux_ecs::{
-    CefPageAttachRequest, PageMetadata, PageNavigation, PageOpenDeferred, PageOpenError,
-    PageOpenHandled, PageOpenSet, PageOpenTask,
+use vmux_contract::layout::stack::Stack;
+use vmux_contract::layout::surface::{HostedPageBundle, SurfaceBlocked, SurfaceHandoff};
+use vmux_contract::layout::tab::Retiring;
+use vmux_contract::{
+    CefPageAttachRequest, PageNavigation, PageOpenDeferred, PageOpenError, PageOpenHandled,
+    PageOpenTask,
 };
+use vmux_ecs::{PageMetadata, PageOpenSet};
 use vmux_flex::prelude::Visibility;
 use vmux_ui::i18n::translate;
 
@@ -206,7 +207,7 @@ fn spawn_cef(
         if task.is_none() {
             commands
                 .entity(attachment.stack)
-                .try_insert(PageNavigation::new(navigation));
+                .try_insert(PageNavigation(navigation));
         }
         commands
             .entity(attachment.stack)
@@ -220,7 +221,10 @@ fn spawn_cef(
         commands.entity(browser).insert((
             metadata,
             Visibility::Hidden,
-            SurfaceHandoff::new(previous, navigation, 0, time.elapsed()).with_fallback(committed),
+            SurfaceHandoff {
+                fallback: committed,
+                ..SurfaceHandoff::from((previous, navigation, 0, time.elapsed()))
+            },
         ));
         if task.is_some() {
             commands
@@ -279,14 +283,14 @@ fn spawn_error(
         if task.is_none() {
             commands
                 .entity(attachment.stack)
-                .try_insert(PageNavigation::new(navigation));
+                .try_insert(PageNavigation(navigation));
         }
         commands
             .entity(attachment.stack)
             .try_insert(metadata.clone());
         let browser = commands
             .spawn((
-                HostedPageBundle::new(ERROR_PAGE_URL, &title),
+                HostedPageBundle::from((ERROR_PAGE_URL, &title)),
                 ErrorPageData::from(attachment),
                 ChildOf(attachment.stack),
             ))
@@ -294,7 +298,10 @@ fn spawn_error(
         commands.entity(browser).insert((
             metadata,
             Visibility::Hidden,
-            SurfaceHandoff::new(previous, navigation, 0, time.elapsed()).with_fallback(committed),
+            SurfaceHandoff {
+                fallback: committed,
+                ..SurfaceHandoff::from((previous, navigation, 0, time.elapsed()))
+            },
         ));
         if task.is_some() {
             commands

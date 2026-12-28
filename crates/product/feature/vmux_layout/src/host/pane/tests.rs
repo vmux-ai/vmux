@@ -4,7 +4,7 @@ use crate::LauncherDismissRequest;
 use crate::settings::{
     FocusRingSettings, LayoutSettings, PaneSettings, SideSheetSettings, WindowSettings,
 };
-use crate::stack::Stack;
+use crate::stack::{Stack, StackBundle};
 use bevy_ecs::message::Messages;
 use bevy_math::prelude::*;
 use vmux_ecs::LastActivatedAt;
@@ -116,7 +116,11 @@ fn place_pane_with_url(app: &mut App, parent: Entity, seq: u64, size: Vec2, url:
         .id();
     let stack = app
         .world_mut()
-        .spawn((Stack::bundle(), LastActivatedAt::now(), ChildOf(pane)))
+        .spawn((
+            StackBundle::default(),
+            LastActivatedAt::now(),
+            ChildOf(pane),
+        ))
         .id();
     app.world_mut().entity_mut(stack).insert(PageMetadata {
         url: url.to_string(),

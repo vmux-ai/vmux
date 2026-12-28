@@ -9,6 +9,7 @@ use bevy_ecs::system::RunSystemOnce;
 use vmux_api::chat::ResumeSession;
 use vmux_api::open_target::OpenTarget;
 use vmux_api::protocol::AcpProviderSession;
+use vmux_contract::layout::TabLayoutSpawnRequest;
 use vmux_contract::session::history::{
     Read as HistoryRead, Received as HistoryReceived, Versions as HistoryVersions,
 };
@@ -24,7 +25,6 @@ use vmux_contract::session::{
     ProviderSession, ProviderSessionId, ProviderSessionKey, Route, RunState, Session, SessionId,
     SnapshotReceived, SourceUpdatedAt, Transcripts,
 };
-use vmux_ecs::layout::TabLayoutSpawnRequest;
 use vmux_ecs::page::PageReady;
 use vmux_ecs::watch::{
     FileWatch, FileWatchEventKind, FileWatchPlugin, FileWatchSet, WatchMode, Watching,

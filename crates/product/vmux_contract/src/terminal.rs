@@ -1,11 +1,14 @@
 use std::path::PathBuf;
 
+#[cfg(feature = "ui")]
+use crate::event::TerminalUiState;
+use crate::{HandlesPaneFontZoom, HandlesPaneRestart};
 use bevy_ecs::prelude::{Component, Entity, Message, ReflectComponent};
 use bevy_reflect::Reflect;
 use serde::{Deserialize, Serialize};
-use vmux_ecs::{HandlesPaneFontZoom, HandlesPaneRestart, PageMetadata};
+use vmux_ecs::PageMetadata;
 #[cfg(feature = "ui")]
-use vmux_ecs::{UiState, event::TerminalUiState};
+use vmux_ecs::UiState;
 
 #[cfg(feature = "ui")]
 pub type TerminalUiStateUpdates = UiState<TerminalUiState>;

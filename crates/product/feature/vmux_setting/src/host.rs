@@ -40,13 +40,13 @@ impl Plugin for SettingPlugin {
             projection::ProjectionPlugin,
             appearance::AppearancePlugin,
         ))
-        .add_message::<vmux_ecs::page::SettingsPageSpawnRequest>()
+        .add_message::<vmux_contract::page::SettingsPageSpawnRequest>()
         .add_systems(Update, respond_settings_spawn.in_set(DomainSet::Domain));
     }
 }
 
 fn respond_settings_spawn(
-    mut reader: PopulatedMessageReader<vmux_ecs::page::SettingsPageSpawnRequest>,
+    mut reader: PopulatedMessageReader<vmux_contract::page::SettingsPageSpawnRequest>,
     mut page_open: MessageWriter<PageOpenRequest>,
 ) {
     for req in reader.read() {

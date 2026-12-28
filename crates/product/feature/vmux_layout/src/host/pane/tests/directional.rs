@@ -178,7 +178,7 @@ fn in_pane_new_split_without_url_opens_the_start_page() {
         .spawn((
             crate::space::Space,
             vmux_ecs::Active,
-            vmux_ecs::EffectiveStartupUrl("vmux://start/".to_string()),
+            vmux_contract::EffectiveStartupUrl("vmux://start/".to_string()),
         ))
         .id();
     let (tab, pane, _stack) = build_single_pane(&mut app);

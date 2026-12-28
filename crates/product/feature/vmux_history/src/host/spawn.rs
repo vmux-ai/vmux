@@ -4,18 +4,18 @@ use moonshine_save::prelude::Save;
 use vmux_api::VmuxRoute;
 #[cfg(feature = "host")]
 use vmux_cef::core::prelude::{CefTransitionCore, WebviewCommittedNavigationEvent};
+use vmux_contract::{TransitionType, Url, Visit, VisitCount, VisitedUrl};
 #[cfg(feature = "host")]
 use vmux_ecs::page::{PageReady, PrewarmedPage};
 use vmux_ecs::{
-    CreatedAt, LastVisitedAt, OperationBundle, OperationState, Order, PageMetadata, TransitionType,
-    UnixMillis, Url, Visit, VisitCount, VisitedUrl,
+    CreatedAt, LastVisitedAt, OperationBundle, OperationState, Order, PageMetadata, UnixMillis,
 };
 
 pub struct HistorySpawnPlugin;
 
 impl Plugin for HistorySpawnPlugin {
     fn build(&self, app: &mut App) {
-        app.add_message::<vmux_ecs::event::RecordVisitRequest>()
+        app.add_message::<vmux_contract::event::RecordVisitRequest>()
             .add_observer(apply);
         #[cfg(feature = "host")]
         app.add_systems(
@@ -105,7 +105,7 @@ fn committed(
 }
 
 fn requested(
-    mut events: PopulatedMessageReader<vmux_ecs::event::RecordVisitRequest>,
+    mut events: PopulatedMessageReader<vmux_contract::event::RecordVisitRequest>,
     orders: Query<&Order, With<Recording>>,
     mut commands: Commands,
 ) {
@@ -323,7 +323,7 @@ mod system_tests {
         );
         for _ in 0..2 {
             app.world_mut()
-                .write_message(vmux_ecs::event::RecordVisitRequest {
+                .write_message(vmux_contract::event::RecordVisitRequest {
                     url: "https://example.com/canceled".into(),
                     title: "Canceled".into(),
                 });
@@ -361,13 +361,12 @@ mod system_tests {
                         false,
                     );
                 } else {
-                    fixture
-                        .app
-                        .world_mut()
-                        .write_message(vmux_ecs::event::RecordVisitRequest {
+                    fixture.app.world_mut().write_message(
+                        vmux_contract::event::RecordVisitRequest {
                             url: "https://example.com/repeated".into(),
                             title: "Repeated".into(),
-                        });
+                        },
+                    );
                 }
             }
             let app = &mut fixture.app;
@@ -590,12 +589,12 @@ mod system_tests {
         let mut app = App::new();
         app.add_plugins(bevy_app::TaskPoolPlugin::default())
             .add_plugins(PrimitivesPlugin)
-            .add_message::<vmux_ecs::event::RecordVisitRequest>()
+            .add_message::<vmux_contract::event::RecordVisitRequest>()
             .add_message::<WebviewCommittedNavigationEvent>()
             .add_plugins(HistorySpawnPlugin);
         app.world_mut()
-            .resource_mut::<Messages<vmux_ecs::event::RecordVisitRequest>>()
-            .write(vmux_ecs::event::RecordVisitRequest {
+            .resource_mut::<Messages<vmux_contract::event::RecordVisitRequest>>()
+            .write(vmux_contract::event::RecordVisitRequest {
                 url: "file:///Users/me/main.rs".into(),
                 title: "main.rs".into(),
             });

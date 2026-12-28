@@ -6,8 +6,8 @@ use bevy_ecs::system::SystemParam;
 use vmux_api::open_target::PaneDirection;
 use vmux_api::protocol::{AgentCommandResult, ProcessId};
 use vmux_contract::agent::{AgentCommandResponse, AgentReply};
-use vmux_ecs::layout::pane::{Pane, PlaceStackRequest, PlacementStarting, StackPlaced};
-use vmux_ecs::layout::stack::Stack;
+use vmux_contract::layout::pane::{Pane, PlaceStackRequest, PlacementStarting, StackPlaced};
+use vmux_contract::layout::stack::StackBundle;
 use vmux_ecs::{LastActivatedAt, OperationState, PageMetadata, UnixMillis};
 
 use super::super::plugin::SpawnPlacedTerminal;
@@ -174,7 +174,7 @@ fn commit_placement(
     };
     let stack = commands
         .spawn((
-            Stack::bundle(),
+            StackBundle::default(),
             LastActivatedAt(if plan.focus { UnixMillis::now().0 } else { 0 }),
         ))
         .insert(PageMetadata {

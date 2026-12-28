@@ -3,7 +3,7 @@ use std::sync::OnceLock;
 
 use syntect::highlighting::Highlighter;
 use syntect::parsing::ScopeStack;
-use vmux_ecs::event::StyledSpan;
+use vmux_contract::event::StyledSpan;
 
 pub use vmux_lsp::semantic::{DeltaTokens, SemanticKind, SemanticLegend, SemanticToken};
 

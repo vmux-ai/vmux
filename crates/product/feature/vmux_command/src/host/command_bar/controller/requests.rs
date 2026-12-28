@@ -2,8 +2,8 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::{message::MessageReader, system::SystemParam};
 use bevy_window::Window;
 use vmux_cef::prelude::*;
+use vmux_contract::launcher::RendersLauncherPanel;
 use vmux_ecs::PageMetadata;
-use vmux_ecs::launcher::RendersLauncherPanel;
 use vmux_ecs::page::HostsPage;
 use vmux_ui::i18n::Locale;
 

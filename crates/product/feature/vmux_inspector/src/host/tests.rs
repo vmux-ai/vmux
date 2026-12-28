@@ -15,7 +15,7 @@ use vmux_api::inspect::{
     EntityDetail, InspectRemoteRequest, InspectRemoteResponse, WorldPage, WorldSummary,
 };
 use vmux_api::protocol::{AgentPayload, AgentRequest, AgentRequestId, ClientMessage};
-use vmux_ecs::NewTabRequest;
+use vmux_contract::NewTabRequest;
 use vmux_ecs::{
     PageMetadata, PageOpenRequest, UiEvent, UiIpcEpoch, UiIpcGeneration, UiIpcNavigationRevision,
     UiState,

@@ -14,6 +14,8 @@ default = ["host"]
 ui = ["dep:dioxus", "dep:vmux_ui"]
 host = [
     "ui",
+    "vmux_contract/host",
+    "vmux_contract/product",
     "vmux_ecs/host",
     "vmux_ecs/product",
     "vmux_feature/page-binding",
@@ -36,6 +38,7 @@ rkyv.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 vmux_api = { version = "=0.0.35", path = "../../../sdk/vmux_api" }
+vmux_contract = { version = "=0.0.35", path = "../../vmux_contract", default-features = false, features = ["contracts"] }
 vmux_ecs = { version = "=0.0.35", path = "../../../sdk/vmux_ecs", default-features = false, features = ["contracts"] }
 vmux_feature = { version = "=0.0.35", path = "../../../sdk/vmux_feature", default-features = false, features = ["ecs", "manifest"] }
 vmux_inspect = { version = "=0.0.35", path = "../../../sdk/vmux_inspect" }

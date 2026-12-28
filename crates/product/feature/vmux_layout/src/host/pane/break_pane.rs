@@ -8,9 +8,13 @@ use vmux_flex::prelude::*;
 
 use crate::host::command::LayoutRequestSet;
 use crate::space::Space;
+#[cfg(test)]
+use crate::stack::StackBundle;
 use crate::stack::{ActiveTabParam, LayoutFocus, Stack};
-use crate::tab::Tab;
+use crate::tab::{Tab, TabBundle};
 
+#[cfg(test)]
+use super::PaneSplitBundle;
 use super::{ArrangementSet, Pane, PaneHierarchy, PaneSize, PaneSplit, Zoomed};
 
 pub(super) struct BreakPanePlugin;
@@ -95,10 +99,8 @@ impl PaneDetacher<'_, '_> {
             self.commands.entity(sibling).despawn();
             self.commands.entity(parent).insert(PaneSplit { direction });
             if let Ok(mut node) = self.nodes.get_mut(parent) {
-                node.flex_direction = direction.flex_direction();
-                let gaps = direction.gaps(gap);
-                node.column_gap = gaps.column_gap;
-                node.row_gap = gaps.row_gap;
+                node.flex_direction = FlexDirection::from(direction);
+                let _ = crate::pane::PaneSplitGapsApplied::from((direction, &mut *node, gap));
             }
         } else {
             let flex_grow = self
@@ -156,7 +158,7 @@ fn extract(
         let new_tab = detacher
             .commands
             .spawn((
-                Tab::bundle(),
+                TabBundle::default(),
                 LastActivatedAt::now(),
                 CreatedAt::now(),
                 ChildOf(space),
@@ -193,7 +195,6 @@ fn extract(
 mod tests {
     use super::*;
     use crate::pane::{PaneBundle, PaneSplitDirection};
-    use crate::stack::Stack;
     use vmux_ecs::Active;
 
     fn test_app() -> App {
@@ -211,12 +212,17 @@ mod tests {
         let space = app.world_mut().spawn((Space, Active)).id();
         let tab = app
             .world_mut()
-            .spawn((Tab::bundle(), Active, LastActivatedAt(1), ChildOf(space)))
+            .spawn((
+                TabBundle::default(),
+                Active,
+                LastActivatedAt(1),
+                ChildOf(space),
+            ))
             .id();
         let split = app
             .world_mut()
             .spawn((
-                PaneSplit::bundle(PaneSplitDirection::Row),
+                PaneSplitBundle::from(PaneSplitDirection::Row),
                 LastActivatedAt(1),
                 ChildOf(tab),
             ))
@@ -231,11 +237,11 @@ mod tests {
             .id();
         let stack_left = app
             .world_mut()
-            .spawn((Stack::bundle(), LastActivatedAt(1), ChildOf(left)))
+            .spawn((StackBundle::default(), LastActivatedAt(1), ChildOf(left)))
             .id();
         let stack_right = app
             .world_mut()
-            .spawn((Stack::bundle(), LastActivatedAt(5), ChildOf(right)))
+            .spawn((StackBundle::default(), LastActivatedAt(5), ChildOf(right)))
             .id();
 
         app.world_mut().write_message(BreakPaneRequest);
@@ -267,14 +273,19 @@ mod tests {
         let space = app.world_mut().spawn((Space, Active)).id();
         let tab = app
             .world_mut()
-            .spawn((Tab::bundle(), Active, LastActivatedAt(1), ChildOf(space)))
+            .spawn((
+                TabBundle::default(),
+                Active,
+                LastActivatedAt(1),
+                ChildOf(space),
+            ))
             .id();
         let pane = app
             .world_mut()
             .spawn((PaneBundle::default(), LastActivatedAt(1), ChildOf(tab)))
             .id();
         app.world_mut()
-            .spawn((Stack::bundle(), LastActivatedAt(1), ChildOf(pane)));
+            .spawn((StackBundle::default(), LastActivatedAt(1), ChildOf(pane)));
 
         app.world_mut().write_message(BreakPaneRequest);
         app.update();

@@ -6,8 +6,9 @@ use bevy_ecs::system::RunSystemOnce;
 use bevy_time::prelude::*;
 use bevy_time::{TimeUpdateStrategy, Virtual};
 use vmux_cef::prelude::HostWindow;
+use vmux_contract::{PageNavigation, PageOpenHandled, PageOpenTask};
 use vmux_ecs::page::{HostsPage, PageReady, PrewarmPage};
-use vmux_ecs::{PageNavigation, PageOpenHandled, PageOpenId, PageOpenSet, PageOpenTask};
+use vmux_ecs::{PageOpenId, PageOpenSet};
 
 use crate::cef::{Browser, LayoutCef};
 use crate::hosted_page::SurfaceHandoffFailed;
@@ -282,7 +283,7 @@ fn a_stale_request_cannot_reserve_a_ready_renderer() {
         PrewarmPagesPlugin,
     ));
     let current = PageOpenId::new();
-    let stack = app.world_mut().spawn(PageNavigation::new(current)).id();
+    let stack = app.world_mut().spawn(PageNavigation(current)).id();
     let stale = app
         .world_mut()
         .spawn(PageOpenTask {
@@ -340,7 +341,7 @@ fn registered_open_keeps_another_windows_ready_spare() {
     let id = PageOpenId::new();
     let stack = app
         .world_mut()
-        .spawn((PageNavigation::new(id), ChildOf(root_a)))
+        .spawn((PageNavigation(id), ChildOf(root_a)))
         .id();
     let foreign = app
         .world_mut()
@@ -446,7 +447,7 @@ fn shrinking_capacity_does_not_evict_a_renderer_claimed_in_the_same_frame() {
     let stack = fixture
         .app
         .world_mut()
-        .spawn((PageNavigation::new(id), ChildOf(root)))
+        .spawn((PageNavigation(id), ChildOf(root)))
         .id();
     let request = fixture
         .app

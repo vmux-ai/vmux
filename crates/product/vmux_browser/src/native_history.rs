@@ -6,9 +6,9 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use bevy_math::prelude::*;
 use bevy_window::prelude::*;
+use vmux_contract::layout::surface::{Browser, StackSurface, SurfaceBlocked};
+use vmux_contract::layout::window::WindowHierarchy;
 use vmux_ecs::input::{NativeWheelInput, WheelPhase};
-use vmux_ecs::layout::surface::{Browser, StackSurface, SurfaceBlocked};
-use vmux_ecs::layout::window::WindowHierarchy;
 use vmux_ecs::time::Clock;
 use vmux_ecs::{CascadeRemovePlugin, DomainSet, PipelinePlugin};
 

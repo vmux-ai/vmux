@@ -2,8 +2,8 @@ use std::collections::HashSet;
 
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
+pub use vmux_contract::layout::tab::{Layer, Retiring};
 pub use vmux_contract::layout::{PresentationTransition as Transition, TimeoutDisposition};
-pub use vmux_ecs::layout::tab::{Layer, LayerOps, Retiring};
 
 use crate::page_context::PendingWorkspaceSelection;
 use crate::tab::{Tab, TabDirDecided, TabWorkspace, TabWorktree, TabWorktreeUnavailable};

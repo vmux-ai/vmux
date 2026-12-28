@@ -52,7 +52,7 @@ impl From<&Preview> for Examples {
             });
         }
         for (name, is_dir) in [("src", true), ("example.rs", false), ("Cargo.toml", false)] {
-            examples.files.push(vmux_ecs::event::FileDirEntry {
+            examples.files.push(vmux_contract::event::FileDirEntry {
                 name: name.into(),
                 path: format!("/example/{name}"),
                 is_dir,

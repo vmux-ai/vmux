@@ -1,7 +1,7 @@
 use dioxus::prelude::*;
 use vmux_api::command_bar::OpenRequest;
 use vmux_api::deep_link::DeepLinkIntent;
-use vmux_ecs::event::FileLine;
+use vmux_contract::event::FileLine;
 use vmux_markdown::{MAP_VIEWPORT_HEIGHT, MAP_VIEWPORT_WIDTH, MapStop, MapViewport, MarkdownUrl};
 use vmux_ui::hooks::send;
 use vmux_ui::i18n::{TranslationValue, translate, translate_with};
@@ -362,7 +362,7 @@ pub(super) fn NoteCalendarBlock(lines: Vec<FileLine>, class: String) -> Element 
 mod tests {
     use super::*;
     use dioxus::core::VirtualDom;
-    use vmux_ecs::event::{FoldGutter, StyledSpan};
+    use vmux_contract::event::{FoldGutter, StyledSpan};
 
     fn file_lines(items: &[&str]) -> Vec<FileLine> {
         items

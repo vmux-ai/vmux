@@ -10,7 +10,8 @@ use crate::presentation::{Retiring, Transition};
 use crate::tab::{CloseTabRequest, Tab};
 
 use super::super::{
-    CloseRequest, CloseStackRequest, OpenPolicy, OpenRequest, Stack, open_startup_url_if_no_stacks,
+    CloseRequest, CloseStackReason, CloseStackRequest, OpenPolicy, OpenRequest, Stack,
+    open_startup_url_if_no_stacks,
 };
 use super::{CollectedSpawns, build_app_with_collector, build_hierarchy};
 
@@ -28,7 +29,7 @@ fn empty_active_pane_opens_the_start_page_even_when_other_tabs_have_stacks() {
             crate::space::Space,
             crate::space::CurrentSpace,
             Active,
-            vmux_ecs::EffectiveStartupUrl("vmux://start/".to_string()),
+            vmux_contract::EffectiveStartupUrl("vmux://start/".to_string()),
         ))
         .id();
     let old_space = app.world_mut().spawn(crate::space::Space).id();
@@ -85,7 +86,7 @@ fn focused_space_without_a_tab_does_not_fill_another_spaces_pane() {
         crate::space::Space,
         crate::space::CurrentSpace,
         Active,
-        vmux_ecs::EffectiveStartupUrl("vmux://start/".to_string()),
+        vmux_contract::EffectiveStartupUrl("vmux://start/".to_string()),
     ));
     let other_space = app.world_mut().spawn(crate::space::Space).id();
     let other_tab = app
@@ -253,7 +254,7 @@ fn closing_a_background_spaces_last_stack_uses_its_own_startup_url() {
         .world_mut()
         .spawn((
             crate::space::Space,
-            vmux_ecs::EffectiveStartupUrl("vmux://projects/background".to_string()),
+            vmux_contract::EffectiveStartupUrl("vmux://projects/background".to_string()),
         ))
         .id();
     let background_tab = app
@@ -280,12 +281,15 @@ fn closing_a_background_spaces_last_stack_uses_its_own_startup_url() {
         crate::space::Space,
         crate::space::CurrentSpace,
         Active,
-        vmux_ecs::EffectiveStartupUrl("vmux://sessions/".to_string()),
+        vmux_contract::EffectiveStartupUrl("vmux://sessions/".to_string()),
     ));
 
     app.world_mut()
         .resource_mut::<Messages<CloseStackRequest>>()
-        .write(CloseStackRequest::by_user(background_stack));
+        .write(CloseStackRequest {
+            stack: background_stack,
+            reason: CloseStackReason::ByUser,
+        });
     app.update();
 
     let collected = app.world().resource::<CollectedSpawns>();

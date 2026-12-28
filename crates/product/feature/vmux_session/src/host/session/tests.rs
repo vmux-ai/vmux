@@ -5,8 +5,8 @@ use crate::state::ChatUiState;
 #[cfg(host)]
 use bevy_ecs::system::RunSystemOnce;
 use vmux_api::protocol::{AgentPayload, AgentRequest, AgentRequestId};
+use vmux_contract::PendingPromptAttachments;
 use vmux_contract::agent::{AgentRequestDispatchPlugin, AgentRequestInput, CommandOrigin};
-use vmux_ecs::PendingPromptAttachments;
 use vmux_feature::RegistryPlugin;
 use vmux_test::{TestCorePlugins, TestDriver};
 

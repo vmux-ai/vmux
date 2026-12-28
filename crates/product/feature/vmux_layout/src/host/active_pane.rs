@@ -3,7 +3,9 @@ use crate::stack::ComputeFocusSet;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::Commands;
-pub use vmux_ecs::layout::stack::{ActivatePane, ActiveStack, FocusedStack, ProfileId};
+pub use vmux_contract::layout::stack::{
+    ActivatePane, ActiveStack, FocusedStack, LocalActiveStackBundle, ProfileId,
+};
 
 pub struct ActivePanePlugin;
 
@@ -21,7 +23,7 @@ impl Plugin for ActivePanePlugin {
 }
 
 fn spawn_local(mut commands: Commands) {
-    commands.spawn(ActiveStack::default().local_bundle());
+    commands.spawn(LocalActiveStackBundle::from(ActiveStack::default()));
 }
 
 fn apply_requests(
@@ -107,7 +109,7 @@ mod tests {
             (world.spawn(Pane).id(), world.spawn(Pane).id())
         };
         app.world_mut().write_message(ActivatePane {
-            profile: ProfileId::local(),
+            profile: ProfileId::default(),
             active: ActiveStack {
                 tab: None,
                 pane: Some(user_pane),
@@ -115,7 +117,7 @@ mod tests {
             },
         });
         app.world_mut().write_message(ActivatePane {
-            profile: ProfileId::agent("a1"),
+            profile: ProfileId::from("a1"),
             active: ActiveStack {
                 tab: None,
                 pane: Some(agent_pane),
@@ -131,7 +133,7 @@ mod tests {
             .unwrap();
         let agent = profiles
             .iter(app.world())
-            .find_map(|(profile, active)| (*profile == ProfileId::agent("a1")).then_some(*active))
+            .find_map(|(profile, active)| (*profile == ProfileId::from("a1")).then_some(*active))
             .unwrap();
         assert_eq!(local.pane, Some(user_pane));
         assert_eq!(agent.pane, Some(agent_pane));
@@ -145,7 +147,7 @@ mod tests {
 
         let agent_pane = app.world_mut().spawn(Pane).id();
         app.world_mut().write_message(ActivatePane {
-            profile: ProfileId::agent("a1"),
+            profile: ProfileId::from("a1"),
             active: ActiveStack {
                 tab: None,
                 pane: Some(agent_pane),
@@ -161,7 +163,7 @@ mod tests {
             .unwrap();
         let agent = profiles
             .iter(app.world())
-            .find_map(|(profile, active)| (*profile == ProfileId::agent("a1")).then_some(*active))
+            .find_map(|(profile, active)| (*profile == ProfileId::from("a1")).then_some(*active))
             .unwrap();
         assert_eq!(local.pane, None);
         assert_eq!(agent.pane, Some(agent_pane));

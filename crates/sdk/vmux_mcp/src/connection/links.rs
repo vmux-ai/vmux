@@ -33,7 +33,7 @@ fn open(
     states: Query<&McpPageState>,
     catalog: Query<&McpCatalogServer>,
     mut opens: MessageWriter<PageOpenRequest>,
-    mut browsers: MessageWriter<vmux_ecs::browser::BrowserOpenRequest>,
+    mut browsers: MessageWriter<vmux_feature::BrowserOpenRequest>,
     mut commands: Commands,
 ) {
     let event = trigger.event();
@@ -60,7 +60,7 @@ fn open(
             ChildOf(event.page),
         ));
     } else if sign_in {
-        browsers.write(vmux_ecs::browser::BrowserOpenRequest {
+        browsers.write(vmux_feature::BrowserOpenRequest {
             source: event.page,
             url: url.clone(),
         });

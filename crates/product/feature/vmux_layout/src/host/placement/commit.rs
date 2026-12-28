@@ -11,9 +11,9 @@ use vmux_ecs::{
 };
 
 use crate::pane::{
-    Pane, PaneBundle, PaneSplit, PaneSplitDirection, SpawnCounter, SpawnSeq, SplitEntrance,
+    Pane, PaneBundle, PaneSplitBundle, PaneSplitDirection, SpawnCounter, SpawnSeq, SplitEntrance,
 };
-use crate::stack::Stack;
+use crate::stack::{Stack, StackBundle};
 
 use super::fit::SplitFit;
 use super::query::Scope;
@@ -163,7 +163,7 @@ impl Writer<'_, '_> {
         }
         self.commands
             .entity(anchor)
-            .insert(PaneSplit::bundle(direction));
+            .insert(PaneSplitBundle::from(direction));
         self.touch(holder);
         self.touch(target);
         target
@@ -264,7 +264,7 @@ fn open(
             url: intent.url.clone(),
             ..Default::default()
         };
-        let bundle = (Stack::bundle(), activity, ChildOf(pane));
+        let bundle = (StackBundle::default(), activity, ChildOf(pane));
         let stack = writer.commands.spawn(bundle).insert(meta).id();
         writer.open(stack, intent);
         (stack, pane, true, true)
@@ -391,17 +391,18 @@ fn retire(
         ),
         With<Routed>,
     >,
-    stacks: Query<Option<&vmux_ecs::PageNavigation>, With<Stack>>,
-    tasks: Query<&vmux_ecs::PageOpenTask>,
+    stacks: Query<Option<&vmux_contract::PageNavigation>, With<Stack>>,
+    tasks: Query<&vmux_contract::PageOpenTask>,
     mut commands: Commands,
 ) {
     for (operation, target, intent, previous) in &routed {
         let stack = EntityTargetOps(*target).entity();
-        let accepted = stacks.get(stack).is_ok_and(|navigation| {
-            navigation.map(|navigation| vmux_ecs::PageNavigationOps(*navigation).id()) != previous.0
-        }) || tasks
-            .iter()
-            .any(|task| task.stack == stack && task.url == intent.url);
+        let accepted = stacks
+            .get(stack)
+            .is_ok_and(|navigation| navigation.map(|navigation| navigation.0) != previous.0)
+            || tasks
+                .iter()
+                .any(|task| task.stack == stack && task.url == intent.url);
         if accepted || stacks.get(stack).is_err() {
             commands.entity(operation).despawn();
         }

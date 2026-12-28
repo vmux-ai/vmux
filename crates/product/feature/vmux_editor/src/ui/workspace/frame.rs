@@ -5,7 +5,7 @@ use dioxus::prelude::*;
 use vmux_api::annotation::{AnnotationAnchor, AnnotationDraftOpenRequest, VisualRegion};
 use vmux_api::editor::KeymapKind;
 use vmux_api::media::MediaKind;
-use vmux_ecs::event::*;
+use vmux_contract::event::*;
 use vmux_git::ui::GitFooter;
 use vmux_ui::components::page::PageToolbarRow;
 use vmux_ui::directory::DirectoryNavigator;

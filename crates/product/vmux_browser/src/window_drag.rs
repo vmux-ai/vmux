@@ -6,10 +6,10 @@ use bevy_window::Window;
 use vmux_cef::prelude::HostWindow;
 use vmux_cef::prelude::WebviewSource;
 use vmux_contract::layout::WindowDragRegionEvent;
+use vmux_contract::layout::surface::LayoutCef;
+use vmux_contract::layout::window::{VmuxWindow, WindowHierarchy};
 use vmux_contract::overlay::{OverlayShownInline, OverlayState, WindowOverlay};
 use vmux_ecs::UiEvent;
-use vmux_ecs::layout::surface::LayoutCef;
-use vmux_ecs::layout::window::{VmuxWindow, WindowHierarchy};
 use vmux_ecs::page::HostsPage;
 use vmux_flex::prelude::{ComputedNode, Display, LayoutSystems, Node, Visibility};
 use vmux_page::webview::{
@@ -215,7 +215,7 @@ fn publish_region(
 mod tests {
     use super::*;
     use bevy_ecs::system::RunSystemOnce;
-    use vmux_ecs::layout::window::WindowHost;
+    use vmux_contract::layout::window::WindowHost;
     use vmux_page::webview::DragPointQuery;
 
     struct HeaderNode;

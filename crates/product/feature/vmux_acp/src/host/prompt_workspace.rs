@@ -1,8 +1,8 @@
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
+use vmux_contract::layout::tab::{Tab, TabWorkspace};
 use vmux_contract::session::{LiveViewPolicy, Session};
 use vmux_ecs::EntityTarget;
-use vmux_ecs::layout::tab::{Tab, TabWorkspace};
 
 use crate::policy::AcpWorkspacePolicy;
 

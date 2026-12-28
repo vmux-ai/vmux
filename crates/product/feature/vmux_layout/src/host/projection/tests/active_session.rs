@@ -1,8 +1,8 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::RunSystemOnce;
+use vmux_contract::event::team::TeamMemberRow;
 use vmux_contract::git_url::GIT_PAGE_URL;
-use vmux_ecs::event::team::TeamMemberRow;
 use vmux_ecs::page::ActiveTaskProjection;
 
 use crate::cef::LayoutCef;
@@ -400,11 +400,11 @@ fn git_selection_keeps_a_nested_projects_pending_branch() {
     let repository = vmux_test::TestTempDir::new("vmux-layout-active").unwrap();
     let nested = repository.path().join("crates/app");
     std::fs::create_dir_all(&nested).unwrap();
-    let pending = crate::page_context::PendingWorkspaceSelection::new(
+    let pending = crate::page_context::PendingWorkspaceSelection::from((
         nested.to_string_lossy().into_owned(),
         "feature".into(),
         1,
-    );
+    ));
     let selection = GitPageSelection {
         path: repository.path().to_string_lossy().into_owned(),
         name: "vmux".into(),
@@ -455,11 +455,11 @@ fn git_selection_keeps_a_nested_projects_pending_branch() {
         Some("feature")
     );
 
-    let pending = crate::page_context::PendingWorkspaceSelection::new(
+    let pending = crate::page_context::PendingWorkspaceSelection::from((
         repository.path().to_string_lossy().into_owned(),
         "feature".into(),
         2,
-    );
+    ));
     let mut active = ActiveSession {
         page: active.page,
         task: None,

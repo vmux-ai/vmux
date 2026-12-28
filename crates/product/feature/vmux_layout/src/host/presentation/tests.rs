@@ -4,16 +4,18 @@ use vmux_ecs::time::TimePlugin;
 
 use bevy_ecs::message::Messages;
 use vmux_cef::prelude::HostWindow;
+use vmux_contract::PageNavigation;
 use vmux_ecs::LastActivatedAt;
 use vmux_ecs::page::{HostsPage, PageReady};
-use vmux_ecs::{Active, PageMetadata, PageNavigation, PageOpenId, PagePresented};
+use vmux_ecs::{Active, PageMetadata, PageOpenId, PagePresented};
 use vmux_flex::prelude::*;
 
 use crate::hosted_page::{SurfaceBlocked, SurfaceHandoff, SurfacePresentationReady};
 use crate::page_slot::{Current as SlotCurrent, PageSlotPlugin, Transition as SlotTransition};
 use crate::pane::Pane;
 use crate::space::Space;
-use crate::tab::TabWorkspace;
+use crate::stack::StackBundle;
+use crate::tab::{TabBundle, TabWorkspace};
 use crate::toggle::LayoutTransition;
 
 use super::motion::{MotionContext, RectMotion};
@@ -107,9 +109,10 @@ impl NativeSelectionFixture {
                     .entity_mut(surface)
                     .insert((PagePresented, SurfacePresentationReady));
             }
-            app.world_mut()
-                .entity_mut(stack)
-                .insert(SlotCurrent::new(Some(surface), PageMetadata::default()));
+            app.world_mut().entity_mut(stack).insert(SlotCurrent {
+                surface: Some(surface),
+                metadata: PageMetadata::default(),
+            });
             surfaces.push(surface);
         }
         Self {
@@ -326,10 +329,10 @@ fn stack_rectangles_move_and_resize_from_the_presented_position() {
 fn projection_assigns_one_incoming_and_one_retained_layer() {
     let mut app = App::new();
     app.add_plugins((core_plugins(), PresentationPlugin));
-    let outgoing = app.world_mut().spawn(Tab::bundle()).id();
+    let outgoing = app.world_mut().spawn(TabBundle::default()).id();
     let incoming = app
         .world_mut()
-        .spawn((Tab::bundle(), Active, Transition::from(outgoing)))
+        .spawn((TabBundle::default(), Active, Transition::from(outgoing)))
         .id();
 
     app.update();
@@ -508,7 +511,7 @@ fn hosted_successor_retires_only_after_the_page_slot_commits() {
     let incoming = app
         .world_mut()
         .spawn((
-            Stack::bundle(),
+            StackBundle::default(),
             Active,
             retiring_transition(outgoing, outgoing, None),
         ))
@@ -529,9 +532,10 @@ fn hosted_successor_retires_only_after_the_page_slot_commits() {
     assert!(app.world().get_entity(outgoing).is_ok());
     assert!(app.world().get::<Transition>(incoming).is_some());
 
-    app.world_mut()
-        .entity_mut(incoming)
-        .insert(SlotCurrent::new(Some(surface), PageMetadata::default()));
+    app.world_mut().entity_mut(incoming).insert(SlotCurrent {
+        surface: Some(surface),
+        metadata: PageMetadata::default(),
+    });
     for _ in 0..3 {
         app.update();
     }
@@ -554,7 +558,10 @@ fn hosted_successor_retires_only_after_the_page_slot_commits() {
 fn retained_stack_surface_cannot_make_the_incoming_stack_ready() {
     let mut app = App::new();
     app.add_plugins((core_plugins(), PresentationPlugin));
-    let outgoing = app.world_mut().spawn((Stack::bundle(), Retiring)).id();
+    let outgoing = app
+        .world_mut()
+        .spawn((StackBundle::default(), Retiring))
+        .id();
     let surface = app
         .world_mut()
         .spawn((
@@ -569,14 +576,15 @@ fn retained_stack_surface_cannot_make_the_incoming_stack_ready() {
     let incoming = app
         .world_mut()
         .spawn((
-            Stack::bundle(),
+            StackBundle::default(),
             Active,
             retiring_transition(outgoing, outgoing, None),
         ))
         .id();
-    app.world_mut()
-        .entity_mut(incoming)
-        .insert(SlotCurrent::new(Some(surface), PageMetadata::default()));
+    app.world_mut().entity_mut(incoming).insert(SlotCurrent {
+        surface: Some(surface),
+        metadata: PageMetadata::default(),
+    });
 
     for _ in 0..3 {
         app.update();
@@ -800,10 +808,10 @@ fn opening_stack_does_not_settle_from_its_ready_outgoing_surface() {
     let incoming = app
         .world_mut()
         .spawn((
-            Stack::bundle(),
+            StackBundle::default(),
             Active,
             retiring_transition(outgoing, outgoing, None),
-            PageNavigation::new(PageOpenId::new()),
+            PageNavigation(PageOpenId::new()),
         ))
         .id();
     app.world_mut().spawn((
@@ -813,13 +821,12 @@ fn opening_stack_does_not_settle_from_its_ready_outgoing_surface() {
         SurfacePresentationReady,
         ChildOf(incoming),
     ));
-    let navigation =
-        vmux_ecs::PageNavigationOps(*app.world().get::<PageNavigation>(incoming).unwrap()).id();
+    let navigation = app.world().get::<PageNavigation>(incoming).unwrap().0;
     app.world_mut().spawn((
         Browser,
         HostsPage,
         PageMetadata::default(),
-        SurfaceHandoff::new(Vec::new(), navigation, 0, Duration::ZERO),
+        SurfaceHandoff::from((Vec::new(), navigation, 0, Duration::ZERO)),
         ChildOf(incoming),
     ));
 
@@ -838,7 +845,7 @@ fn split_tab_waits_for_every_active_stack() {
     let incoming = app
         .world_mut()
         .spawn((
-            Tab::bundle(),
+            TabBundle::default(),
             Active,
             retiring_transition(outgoing, outgoing, None),
         ))

@@ -1,7 +1,7 @@
 use bevy_ecs::entity::Entity;
 use bevy_ecs::prelude::MessageWriter;
+use vmux_contract::event::TermScrollEvent;
 use vmux_ecs::UiEvent;
-use vmux_ecs::event::TermScrollEvent;
 use vmux_layout::SelectRequest;
 
 use crate::session::TuiModals;

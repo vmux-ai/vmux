@@ -1,4 +1,4 @@
-use vmux_ecs::event::TermSelectionRange;
+use vmux_api::TermSelectionRange;
 
 use super::{EmulatorRow, TerminalEmulator};
 use crate::grid::CellFlags;

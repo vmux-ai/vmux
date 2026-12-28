@@ -1,21 +1,88 @@
 pub use bevy_app::{PostUpdate, Update};
 pub use bevy_ecs::prelude::{IntoScheduleConfigs, Res, Resource, With};
 
-pub use crate::event::{
-    FileDirtyEvent, FileDocumentKind, FileMetaEvent, FileThemeEvent, FileUiState, FileUiStatePatch,
-    FileViewportPatch,
-};
-
 pub(in crate::ui_state) use super::super::state::{CacheStore, UiStateStore};
 pub use super::super::*;
 pub use crate::ui::{UiEmitEvent, UiIpcEpoch, UiIpcGeneration, UiIpcNavigationRevision};
-pub use vmux_api::git::FileGitState;
 pub use vmux_api::{BinEvent, UiEventPermissions};
 
 mod cache;
 mod delivery;
 
-type FileFrame = UiStateFrame<FileUiState, <FileUiState as UiStateContract>::Update>;
+#[vmux_api::contract(Default, Eq)]
+pub struct DocMeta {
+    pub revision: u64,
+    pub path: String,
+}
+
+#[vmux_api::contract(Default, Eq)]
+pub struct DocTheme {
+    pub font_family: String,
+}
+
+#[vmux_api::contract(Copy, Default, Eq)]
+pub struct DocDirty {
+    pub dirty: bool,
+}
+
+#[vmux_api::contract(Default, Eq)]
+pub struct DocViewport {
+    pub rows: u32,
+}
+
+#[vmux_api::ui_state_patch(Default)]
+pub struct DocUiStatePatch {
+    pub meta: Option<DocMeta>,
+    pub viewport: Option<DocViewport>,
+    pub theme: Option<DocTheme>,
+    pub dirty: Option<DocDirty>,
+}
+
+#[vmux_api::ui_state(Default, Eq, patch = DocUiStatePatch)]
+pub struct DocUiState {
+    pub meta: Option<DocMeta>,
+    pub viewport: Option<DocViewport>,
+    pub theme: Option<DocTheme>,
+    pub dirty: Option<DocDirty>,
+}
+
+impl vmux_api::UiStateProjection<DocUiStatePatch> for DocUiState {
+    fn navigation_seed(&self) -> Option<Self> {
+        Some(Self {
+            theme: self.theme.clone(),
+            ..Self::default()
+        })
+    }
+
+    fn navigation_ready(&self) -> bool {
+        self.meta.is_some() && self.viewport.is_some()
+    }
+
+    fn apply(&mut self, patch: DocUiStatePatch) {
+        if let Some(meta) = patch.meta {
+            if self
+                .meta
+                .as_ref()
+                .is_none_or(|current| current.revision != meta.revision)
+            {
+                self.viewport = None;
+                self.dirty = None;
+            }
+            self.meta = Some(meta);
+        }
+        if let Some(viewport) = patch.viewport {
+            self.viewport = Some(viewport);
+        }
+        if let Some(theme) = patch.theme {
+            self.theme = Some(theme);
+        }
+        if let Some(dirty) = patch.dirty {
+            self.dirty = Some(dirty);
+        }
+    }
+}
+
+type DocFrame = UiStateFrame<DocUiState, <DocUiState as UiStateContract>::Update>;
 
 struct ReadyPage;
 
@@ -53,8 +120,8 @@ impl ReadyPage {
 
 #[derive(Resource, Default)]
 struct Emitted {
-    frames: Vec<FileFrame>,
-    state: FileUiState,
+    frames: Vec<DocFrame>,
+    state: DocUiState,
 }
 
 #[derive(Resource)]
@@ -148,25 +215,23 @@ struct PatchTarget(Entity);
 struct RestoreTarget(Entity);
 
 fn record_file(trigger: On<UiEmitEvent>, mut emitted: ResMut<Emitted>) {
-    if trigger.event().id != FileUiState::id() {
+    if trigger.event().id != DocUiState::id() {
         return;
     }
     trigger.event().receipt.mark_delivered();
-    let frame = rkyv::from_bytes::<FileFrame, rkyv::rancor::Error>(trigger.event().payload.bytes())
-        .unwrap();
+    let frame =
+        rkyv::from_bytes::<DocFrame, rkyv::rancor::Error>(trigger.event().payload.bytes()).unwrap();
     match &frame {
         UiStateFrame::Snapshot(state) => emitted.state = state.clone(),
         UiStateFrame::Updates(updates) => {
-            emitted.state = FileUiState::from_updates(
-                Some(std::mem::take(&mut emitted.state)),
-                updates.clone(),
-            );
+            emitted.state =
+                DocUiState::from_updates(Some(std::mem::take(&mut emitted.state)), updates.clone());
         }
     }
     emitted.frames.push(frame);
 }
 
-fn record_write(trigger: On<UiStateWrite<FileUiState>>, mut delivered: ResMut<Delivered>) {
+fn record_write(trigger: On<UiStateWrite<DocUiState>>, mut delivered: ResMut<Delivered>) {
     delivered.writes.push(trigger.event().webview);
 }
 
@@ -251,14 +316,14 @@ fn restore_patch(target: Res<RestoreTarget>, mut writer: UiStateWriter<PatchStat
 
 fn deliver(
     targets: Res<Targets>,
-    pages: Query<(), With<UiState<FileUiState>>>,
+    pages: Query<(), With<UiState<DocUiState>>>,
     mut commands: Commands,
 ) {
     for target in [targets.file, targets.direct] {
         if pages.contains(target) {
-            commands.trigger(UiStateWrite::<FileUiState>::from_event(
+            commands.trigger(UiStateWrite::<DocUiState>::from_event(
                 target,
-                &FileGitState::default(),
+                &DocDirty::default(),
             ));
         }
     }

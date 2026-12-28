@@ -5,7 +5,7 @@ use bevy_ecs::prelude::{ChildOf, Children, Entity};
 
 use crate::pane::{Pane, PaneBundle, PaneSplit, PaneSplitDirection};
 use crate::protocol as proto;
-use crate::stack::Stack;
+use crate::stack::{Stack, StackBundle};
 use crate::tab::Tab as LayoutTab;
 use vmux_ecs::LastActivatedAt;
 use vmux_flex::prelude::{FlexDirection, Node};
@@ -297,7 +297,7 @@ fn apply_response_reports_the_canonical_focus_after_reduction() {
     let first_stack = app
         .world_mut()
         .spawn((
-            Stack::bundle(),
+            StackBundle::default(),
             LastActivatedAt(2),
             vmux_ecs::Active,
             ChildOf(first_pane),
@@ -317,7 +317,11 @@ fn apply_response_reports_the_canonical_focus_after_reduction() {
         .id();
     let second_stack = app
         .world_mut()
-        .spawn((Stack::bundle(), LastActivatedAt(1), ChildOf(second_pane)))
+        .spawn((
+            StackBundle::default(),
+            LastActivatedAt(1),
+            ChildOf(second_pane),
+        ))
         .id();
     let first = proto::Tab {
         id: Some(NodeKind::Tab.id(first_tab.to_bits())),

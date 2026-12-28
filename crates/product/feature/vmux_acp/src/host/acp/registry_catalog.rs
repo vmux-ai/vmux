@@ -188,7 +188,7 @@ fn start(
     >,
     policies: Query<&AcpRegistryPolicy>,
     profiles: Query<(Entity, &ProfileDirectories), With<ActiveProfile>>,
-    focused_space: vmux_ecs::layout::space::FocusedSpace,
+    focused_space: vmux_contract::layout::space::FocusedSpace,
     space_workspaces: Query<&SpaceWorkspaces>,
     mut cache_configs: Query<&mut DocumentStoreConfig<CachedRegistryDocument>>,
     mut reload: MessageWriter<DocumentReloadRequest<CachedRegistryDocument>>,

@@ -4,15 +4,15 @@ use bevy_ecs::system::SystemParam;
 use bevy_window::prelude::*;
 use bevy_winit::{EventLoopProxyWrapper, WinitUserEvent};
 use vmux_cef::prelude::HostWindow;
+use vmux_contract::layout::surface::{
+    LayoutCef, SurfaceBlocked, SurfaceHandoff, SurfaceHandoffFailed, SurfaceOpacity,
+    SurfacePaintReady, SurfacePresentationReady, SurfaceTransitionReady, WarmPageSpare,
+};
+use vmux_contract::layout::tab::Layer as PresentationLayer;
 use vmux_contract::layout::{
     LayoutSettings, NativeSelectionCommitted, NativeSurfaceReused, PendingWebviewReveal,
 };
 use vmux_ecs::CascadeRemovePlugin;
-use vmux_ecs::layout::surface::{
-    LayoutCef, SurfaceBlocked, SurfaceHandoff, SurfaceHandoffFailed, SurfaceOpacity,
-    SurfacePaintReady, SurfacePresentationReady, SurfaceTransitionReady, WarmPageSpare,
-};
-use vmux_ecs::layout::tab::Layer as PresentationLayer;
 use vmux_ecs::page::{HostsPage, PageReady};
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
 use vmux_page::{PagePlacement, PlatformWebView, SiblingOrder, WryWebViews};

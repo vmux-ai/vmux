@@ -15,7 +15,7 @@ use vmux_ecs::LastActivatedAt;
 use vmux_ecs::page::PageReady;
 use vmux_ecs::{Active, PageIdentity, PageMetadata, UiStateWrite};
 use vmux_flex::prelude::*;
-use vmux_layout::active_pane::ActiveStack;
+use vmux_layout::active_pane::{ActiveStack, LocalActiveStackBundle};
 use vmux_layout::page_context::PendingWorkspaceSelection;
 use vmux_layout::page_slot::Current;
 use vmux_layout::pane::Pane;
@@ -85,7 +85,7 @@ impl ProjectionPages {
         app.world_mut().spawn(UpdateState::idle());
         let focus = app
             .world_mut()
-            .spawn(ActiveStack::default().local_bundle())
+            .spawn(LocalActiveStackBundle::from(ActiveStack::default()))
             .id();
         Self { app, focus }
     }
@@ -289,11 +289,11 @@ fn projection_receipts_do_not_acknowledge_an_unavailable_layout() {
         .app
         .world_mut()
         .entity_mut(page.tab)
-        .insert(PendingWorkspaceSelection::new(
+        .insert(PendingWorkspaceSelection::from((
             "/project".into(),
             "feature".into(),
             1,
-        ));
+        )));
     assert!(pages.update().0.is_empty());
     pages.available(&page, true);
     assert_eq!(pages.update().families(page.layout).len(), 5);
@@ -384,14 +384,14 @@ fn projection_receipts_refuse_a_surface_reparented_out_of_its_stack() {
         .app
         .world_mut()
         .entity_mut(first.stack)
-        .insert(Current::new(
-            Some(browser),
-            PageMetadata {
+        .insert(Current {
+            surface: Some(browser),
+            metadata: PageMetadata {
                 title: "hosted page".into(),
                 url: "https://example.test/".into(),
                 ..Default::default()
             },
-        ));
+        });
     let initial = pages.update();
     let pane = initial
         .0
@@ -668,14 +668,12 @@ fn dormant_stack_keeps_its_favicon_without_a_loading_indicator() {
             ChildOf(pane),
         ))
         .id();
-    app.world_mut().spawn(
-        ActiveStack {
+    app.world_mut()
+        .spawn(LocalActiveStackBundle::from(ActiveStack {
             tab: Some(tab),
             pane: Some(pane),
             stack: Some(selected),
-        }
-        .local_bundle(),
-    );
+        }));
     app.update();
     let projection = &app.world().get::<PaneTreeProjection>(layout).unwrap().0;
     let rows = &projection.panes[0].stacks;
@@ -693,9 +691,10 @@ fn dormant_stack_keeps_its_favicon_without_a_loading_indicator() {
         .world_mut()
         .spawn((Browser, Loading, metadata.clone(), ChildOf(dormant)))
         .id();
-    app.world_mut()
-        .entity_mut(dormant)
-        .insert(Current::new(Some(browser), metadata));
+    app.world_mut().entity_mut(dormant).insert(Current {
+        surface: Some(browser),
+        metadata,
+    });
     app.update();
     let projection = &app.world().get::<PaneTreeProjection>(layout).unwrap().0;
     assert!(
@@ -785,11 +784,11 @@ fn pending_workspace_selection_does_not_invalidate_unrelated_projections() {
     };
     let tab = app
         .world_mut()
-        .spawn(PendingWorkspaceSelection::new(
+        .spawn(PendingWorkspaceSelection::from((
             "/project".into(),
             "feature".into(),
             1,
-        ))
+        )))
         .id();
 
     app.update();

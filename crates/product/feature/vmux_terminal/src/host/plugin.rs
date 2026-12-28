@@ -2,9 +2,9 @@ use bevy_app::prelude::*;
 use bevy_input::keyboard::Key;
 use bevy_input::prelude::*;
 use vmux_api::protocol::CopyModeKey;
+use vmux_contract::event::TerminalUiState;
 use vmux_contract::store::WorkspaceStoredPlugin;
 use vmux_contract::terminal::TerminalSpawnRequest;
-use vmux_ecs::event::TerminalUiState;
 use vmux_transport::ServiceRequest;
 
 pub(crate) use bundles::ShellOutputSeen;

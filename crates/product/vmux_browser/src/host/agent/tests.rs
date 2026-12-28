@@ -7,14 +7,14 @@ use vmux_api::open_target::PaneDirection;
 use vmux_cef::prelude::Browsers;
 #[cfg(target_os = "macos")]
 use vmux_cef::prelude::HostWindow;
+use vmux_contract::layout::stack::{ActiveStack, LocalActiveStackBundle, StackBundle};
+#[cfg(target_os = "macos")]
+use vmux_contract::layout::surface::LayoutCef;
+#[cfg(target_os = "macos")]
+use vmux_contract::layout::window::WindowHost;
 use vmux_ecs::LastActivatedAt;
 #[cfg(target_os = "macos")]
 use vmux_ecs::UiEvent;
-use vmux_ecs::layout::stack::{ActiveStack, Stack};
-#[cfg(target_os = "macos")]
-use vmux_ecs::layout::surface::LayoutCef;
-#[cfg(target_os = "macos")]
-use vmux_ecs::layout::window::WindowHost;
 use vmux_ecs::{PageOpenRequest, PageOpenTarget};
 use vmux_flex::prelude::ComputedNode;
 
@@ -63,9 +63,9 @@ impl ModalFixture {
         let stack = app
             .world_mut()
             .spawn((
-                Stack::bundle(),
+                StackBundle::default(),
                 ChildOf(pane),
-                vmux_ecs::browser::BrowserSource {
+                vmux_contract::browser::BrowserSource {
                     entity: session,
                     id: "source".into(),
                     auth_pending: true,
@@ -79,7 +79,7 @@ impl ModalFixture {
         let view = app
             .world_mut()
             .spawn((
-                vmux_ecs::browser::BrowserAuthTarget { source: session },
+                vmux_contract::browser::BrowserAuthTarget { source: session },
                 ChildOf(stack),
                 HostWindow(window),
                 WindowHost(window),
@@ -342,7 +342,7 @@ fn setup_sign_in_stays_open_while_target_active_and_closes_when_dismissed_or_cle
     struct Dismissed(Vec<Entity>);
 
     fn record_dismissed(
-        trigger: On<vmux_ecs::browser::BrowserAuthDismissed>,
+        trigger: On<vmux_contract::browser::BrowserAuthDismissed>,
         mut dismissed: ResMut<Dismissed>,
     ) {
         dismissed.0.push(trigger.event().view);
@@ -377,7 +377,7 @@ fn setup_sign_in_stays_open_while_target_active_and_closes_when_dismissed_or_cle
         .app
         .world_mut()
         .entity_mut(fixture.view)
-        .remove::<vmux_ecs::browser::BrowserAuthTarget>();
+        .remove::<vmux_contract::browser::BrowserAuthTarget>();
     fixture.app.update();
     assert!(fixture.app.world().get_entity(popup).is_err());
 }
@@ -437,7 +437,7 @@ fn modal_bounds_and_close_intents_are_scoped_to_the_current_window_and_request()
         .app
         .world_mut()
         .entity_mut(fixture.view)
-        .remove::<vmux_ecs::browser::BrowserAuthTarget>();
+        .remove::<vmux_contract::browser::BrowserAuthTarget>();
     fixture.app.update();
     assert!(fixture.app.world().get_entity(popup).is_err());
 }
@@ -477,9 +477,12 @@ fn account_pages_preserve_the_source_and_choose_layout_from_logical_width() {
             .world_mut()
             .spawn(vmux_api::session::SessionId(source.into()))
             .id();
-        let stack = app.world_mut().spawn((Stack::bundle(), ChildOf(pane))).id();
+        let stack = app
+            .world_mut()
+            .spawn((StackBundle::default(), ChildOf(pane)))
+            .id();
         app.world_mut().entity_mut(stack).insert((
-            vmux_ecs::browser::BrowserSource {
+            vmux_contract::browser::BrowserSource {
                 entity: session,
                 id: source.into(),
                 auth_pending: !cfg!(target_os = "macos"),
@@ -492,16 +495,14 @@ fn account_pages_preserve_the_source_and_choose_layout_from_logical_width() {
         let other_pane = app.world_mut().spawn_empty().id();
         let other_stack = app
             .world_mut()
-            .spawn((Stack::bundle(), ChildOf(other_pane)))
+            .spawn((StackBundle::default(), ChildOf(other_pane)))
             .id();
-        app.world_mut().spawn(
-            ActiveStack {
+        app.world_mut()
+            .spawn(LocalActiveStackBundle::from(ActiveStack {
                 pane: Some(other_pane),
                 stack: Some(other_stack),
                 ..Default::default()
-            }
-            .local_bundle(),
-        );
+            }));
         let url = "https://example.test/auth?state=%2B%2F&challenge=a+b";
         app.world_mut().write_message(AgentRequestMessage {
             reply: AgentReply::new(AgentRequestId::new()),

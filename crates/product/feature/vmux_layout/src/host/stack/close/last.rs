@@ -1,13 +1,15 @@
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::{Commands, SystemParam};
+use vmux_contract::EffectiveStartupUrl;
 use vmux_ecs::page::{PageManifest, ResolvedStartupPageUrl, StartupPage};
-use vmux_ecs::{EffectiveStartupUrl, LastActivatedAt, PageOpenRequest, PageOpenTarget};
+use vmux_ecs::{LastActivatedAt, PageOpenRequest, PageOpenTarget};
 
 use crate::page_context::PendingWorkspaceSelection;
 use crate::presentation::{Retiring, Transition};
 use crate::space::Space;
+use crate::stack::StackBundle;
 
-use super::{Stack, StackCloser};
+use super::StackCloser;
 
 #[derive(Clone, Copy)]
 pub(super) struct LastStackTarget {
@@ -76,7 +78,7 @@ impl LeafStackReplacer<'_, '_> {
         }
         let replacement = commands
             .spawn((
-                Stack::bundle(),
+                StackBundle::default(),
                 LastActivatedAt::now(),
                 transition,
                 ChildOf(leaf),

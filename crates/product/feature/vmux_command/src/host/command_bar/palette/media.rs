@@ -11,8 +11,8 @@ use vmux_api::prompt_media::{
     ChatAttachPaths, ChatAttachments, ChatMediaEntries, ChatMediaListRequest, InlineMediaQuery,
     PromptComposerAttachment, PromptMediaOption,
 };
+use vmux_contract::launcher::{HostsLauncher, RendersLauncherPanel};
 use vmux_ecs::UiStateWrite;
-use vmux_ecs::launcher::{HostsLauncher, RendersLauncherPanel};
 use vmux_ecs::time::{Clock, Deadline};
 use vmux_ui::file_icon::FilePath;
 

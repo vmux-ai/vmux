@@ -2,7 +2,8 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use bevy_time::prelude::*;
 use vmux_api::protocol::ProcessId;
-use vmux_ecs::{EntityTarget, PageMetadata, PageNavigation};
+use vmux_contract::PageNavigation;
+use vmux_ecs::{EntityTarget, PageMetadata};
 use vmux_flex::Visibility;
 
 use super::navigation::{InlineTransitionSnapshot, PreparingAgentChatView};
@@ -36,19 +37,19 @@ impl AttachView<'_, '_> {
             for surface in &previous {
                 self.commands
                     .entity(*surface)
-                    .try_insert(vmux_ecs::layout::surface::SurfaceBlocked);
+                    .try_insert(vmux_contract::layout::surface::SurfaceBlocked);
             }
-            let handoff = vmux_ecs::layout::surface::SurfaceHandoff::new(
+            let handoff = vmux_contract::layout::surface::SurfaceHandoff::from((
                 previous,
-                vmux_ecs::PageNavigationOps(*navigation).id(),
+                navigation.0,
                 0,
                 self.time.elapsed(),
-            );
-            let mut bundle = vmux_ecs::layout::surface::HostedPageBundle::with_icon(
+            ));
+            let mut bundle = vmux_contract::layout::surface::HostedPageBundle::from((
                 url,
                 session_name,
                 icon.clone(),
-            );
+            ));
             bundle.visibility = Visibility::Hidden;
             self.commands
                 .spawn((
@@ -62,11 +63,11 @@ impl AttachView<'_, '_> {
         } else {
             self.commands
                 .spawn((
-                    vmux_ecs::layout::surface::HostedPageBundle::with_icon(
+                    vmux_contract::layout::surface::HostedPageBundle::from((
                         url,
                         session_name,
                         icon.clone(),
-                    ),
+                    )),
                     vmux_contract::session::surface::SessionView,
                     ChildOf(stack),
                     anchor,
@@ -95,8 +96,8 @@ impl AttachView<'_, '_> {
             self.commands.entity(view).remove::<(
                 PreparingAgentChatView,
                 InlineTransitionSnapshot,
-                vmux_ecs::launcher::StartInlineTransitionView,
-                vmux_ecs::launcher::HostsLauncher,
+                vmux_contract::launcher::StartInlineTransitionView,
+                vmux_contract::launcher::HostsLauncher,
                 vmux_ecs::page::PageReady,
             )>();
         }

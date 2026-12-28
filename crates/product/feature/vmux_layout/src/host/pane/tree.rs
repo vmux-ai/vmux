@@ -1,4 +1,7 @@
-pub use crate::{Hierarchy as PaneHierarchy, Pane, PaneBundle, PaneSplit, PaneSplitDirection};
+pub use crate::{
+    Hierarchy as PaneHierarchy, Pane, PaneBundle, PaneSplit, PaneSplitApplied, PaneSplitBundle,
+    PaneSplitDirection, PaneSplitGapsApplied, PaneSplitNode,
+};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::Changed;
 use bevy_ecs::prelude::*;
@@ -34,17 +37,18 @@ fn sync_direction(
         .next()
         .map_or(crate::event::PANE_GAP_PX, |settings| settings.pane.gap);
     for (split, mut node) in &mut panes {
-        node.flex_direction = split.direction.flex_direction();
-        let gaps = split.direction.gaps(gap);
-        node.column_gap = gaps.column_gap;
-        node.row_gap = gaps.row_gap;
+        node.flex_direction = FlexDirection::from(split.direction);
+        let _ = PaneSplitGapsApplied::from((split.direction, &mut *node, gap));
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{stack::Stack, tab::Tab};
+    use crate::{
+        stack::{Stack, StackBundle},
+        tab::{Tab, TabBundle},
+    };
     use bevy_ecs::relationship::Relationship;
     use bevy_ecs::system::Commands;
     use bevy_ecs::system::RunSystemOnce;
@@ -78,7 +82,7 @@ mod tests {
         }
         commands
             .entity(active)
-            .insert(PaneSplit::bundle(PaneSplitDirection::Row));
+            .insert(PaneSplitBundle::from(PaneSplitDirection::Row));
         (existing, new)
     }
 
@@ -92,7 +96,11 @@ mod tests {
             .id();
         let existing = app
             .world_mut()
-            .spawn((Stack::bundle(), LastActivatedAt::now(), ChildOf(active)))
+            .spawn((
+                StackBundle::default(),
+                LastActivatedAt::now(),
+                ChildOf(active),
+            ))
             .id();
 
         let new = app
@@ -134,7 +142,11 @@ mod tests {
             .id();
         let existing_stack = app
             .world_mut()
-            .spawn((Stack::bundle(), LastActivatedAt::now(), ChildOf(anchor)))
+            .spawn((
+                StackBundle::default(),
+                LastActivatedAt::now(),
+                ChildOf(anchor),
+            ))
             .id();
 
         let (first, second) = app
@@ -237,12 +249,16 @@ mod tests {
             .id();
         let tab = app
             .world_mut()
-            .spawn((Tab::bundle(), LastActivatedAt::now(), ChildOf(pane_area)))
+            .spawn((
+                TabBundle::default(),
+                LastActivatedAt::now(),
+                ChildOf(pane_area),
+            ))
             .id();
         let split_root = app
             .world_mut()
             .spawn((
-                PaneSplit::bundle(PaneSplitDirection::Row),
+                PaneSplitBundle::from(PaneSplitDirection::Row),
                 LastActivatedAt::now(),
                 ChildOf(tab),
             ))

@@ -4,17 +4,17 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use vmux_api::VmuxRoute;
+use vmux_contract::layout::pane::{
+    Pane, PaneBundle, PaneSplit, PaneSplitBundle, PaneSplitDirection,
+};
+use vmux_contract::layout::stack::{FocusedStack, LayoutFocus, Stack, StackBundle};
+use vmux_contract::layout::tab::Retiring;
 use vmux_contract::layout::{PresentationTransition, SplitEntrance};
 use vmux_contract::store::PageRestore;
+use vmux_contract::{PageNavigation, PageOpenHandled, PageOpenTask};
 use vmux_ecs::LastActivatedAt;
-use vmux_ecs::layout::pane::{Pane, PaneBundle, PaneSplit, PaneSplitDirection};
-use vmux_ecs::layout::stack::{FocusedStack, LayoutFocus, Stack};
-use vmux_ecs::layout::tab::Retiring;
 use vmux_ecs::page::{HostHistory, PageManifest, PageManifestMetadata};
-use vmux_ecs::{
-    PageNavigation, PageOpenHandled, PageOpenId, PageOpenRequest, PageOpenSet, PageOpenTarget,
-    PageOpenTask,
-};
+use vmux_ecs::{PageOpenId, PageOpenRequest, PageOpenSet, PageOpenTarget};
 
 use crate::host::{PageOpenAwaitSnapshot, PageOpenResponse};
 
@@ -69,8 +69,11 @@ fn handle_open_requests(
             Ok(resolved) => match (resolved.existing, resolved.create_in) {
                 (Some(stack), _) => stack,
                 (None, Some(pane)) => {
-                    let mut stack =
-                        commands.spawn((Stack::bundle(), LastActivatedAt::now(), ChildOf(pane)));
+                    let mut stack = commands.spawn((
+                        StackBundle::default(),
+                        LastActivatedAt::now(),
+                        ChildOf(pane),
+                    ));
                     stack.insert(
                         PageManifestMetadata::from((manifests.iter(), url.as_str(), url.as_str()))
                             .0,
@@ -98,7 +101,7 @@ fn handle_open_requests(
             request_id: request.request_id,
         };
         commands.entity(stack).insert((
-            PageNavigation::new(task.id),
+            PageNavigation(task.id),
             PageManifestMetadata::from((manifests.iter(), task.url.as_str(), task.url.as_str())).0,
         ));
         let (is_stack, has_restore, has_history) =
@@ -136,7 +139,7 @@ fn discard_superseded_opens(
         let superseded = !stacks.contains(task.stack)
             || !navigations
                 .get(task.stack)
-                .is_ok_and(|navigation| vmux_ecs::PageNavigationOps(*navigation).matches(task.id));
+                .is_ok_and(|navigation| navigation.0 == task.id);
         if superseded {
             if let Some(response) = PageOpenResponse(task.request_id)
                 .service_request(Err("page open superseded by a newer request".to_string()))
@@ -343,7 +346,7 @@ impl SplitColumnResolver<'_, '_> {
         }
         self.commands
             .entity(anchor)
-            .insert(PaneSplit::bundle(PaneSplitDirection::Row));
+            .insert(PaneSplitBundle::from(PaneSplitDirection::Row));
         let mut panes = vec![first, second];
         for _ in 2..count {
             let extra = self

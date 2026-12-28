@@ -7,7 +7,7 @@ use crate::event::{
 use vmux_api::bookmark::{BookmarkEditState, BookmarkMenuEffect, BookmarkStateEvent};
 use vmux_api::browser::BrowserModalState;
 use vmux_api::extension::{ExtensionPopupEvent, ExtensionPopupSizeEvent, ExtensionsUiState};
-use vmux_ecs::event::space::{SpaceFormState, SpacesListEvent};
+use vmux_contract::event::space::{SpaceFormState, SpacesListEvent};
 
 #[vmux_api::ui_state_patch(Default)]
 pub struct LayoutUiStatePatch {

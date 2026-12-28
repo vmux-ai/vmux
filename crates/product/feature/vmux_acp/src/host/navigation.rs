@@ -5,19 +5,21 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use vmux_contract::agent::SwapStackSession;
+use vmux_contract::launcher::{StartInlineTransition, StartInlineTransitionView};
+use vmux_contract::layout::space::FocusedSpace;
+use vmux_contract::layout::tab::{
+    Tab, TabDirDecided, TabWorkspace, TabWorktree, TabWorktreeUnavailable,
+};
 use vmux_contract::session::event::ChatRetrySession;
 use vmux_contract::session::state::{ChatUiState, SessionDetailUiState};
 use vmux_contract::session::surface::{ImportedConversation, SessionManagerView, SessionView};
 use vmux_contract::session::{AgentId, Cleanup, PromptQueue, Route, Session, SessionId};
 use vmux_contract::space::{RepositoryNeedsWorktree, SpaceWorkspaces, WorkspaceCwd};
-use vmux_ecs::launcher::{StartInlineTransition, StartInlineTransitionView};
-use vmux_ecs::layout::space::FocusedSpace;
-use vmux_ecs::layout::tab::{
-    Tab, TabDirDecided, TabWorkspace, TabWorktree, TabWorktreeUnavailable,
+use vmux_contract::{
+    GlobalStartupDir, PageOpenDeferred, PageOpenError, PageOpenHandled, PageOpenTask,
 };
 use vmux_ecs::{
-    Cwd, EntityTarget, GlobalStartupDir, PageMetadata, PageOpenDeferred, PageOpenError,
-    PageOpenHandled, PageOpenSet, PageOpenTask, UiIpcEventPlugin, UiState, UiStateWriter,
+    Cwd, EntityTarget, PageMetadata, PageOpenSet, UiIpcEventPlugin, UiState, UiStateWriter,
 };
 use vmux_git::worktree::{
     PageOpenWaitForWorktree, TabWorktreeCurrent, TabWorktreePending, TabWorktreeReady,
@@ -115,7 +117,7 @@ struct TabWorkspacePrep<'w, 's> {
     workspace_checks:
         Query<'w, 's, (), Or<(With<PendingWorkspaceCheck>, With<WorkspaceCheckTask>)>>,
     child_of: Query<'w, 's, &'static ChildOf>,
-    space_hierarchy: vmux_ecs::layout::space::SpaceHierarchy<'w, 's>,
+    space_hierarchy: vmux_contract::layout::space::SpaceHierarchy<'w, 's>,
     tabs: Query<
         'w,
         's,
@@ -303,7 +305,7 @@ fn poll_workspace_checks(
 
 fn discard_stale_inline_transitions(
     transitions: Populated<(Entity, &StartInlineTransition)>,
-    navigations: Query<&vmux_ecs::PageNavigation>,
+    navigations: Query<&vmux_contract::PageNavigation>,
     snapshots: Query<&InlineTransitionSnapshot>,
     mut chat_states: UiStateWriter<ChatUiState>,
     mut detail_states: UiStateWriter<SessionDetailUiState>,
@@ -315,7 +317,7 @@ fn discard_stale_inline_transitions(
         };
         if navigations
             .get(stack)
-            .is_ok_and(|current| vmux_ecs::PageNavigationOps(*current).matches(navigation))
+            .is_ok_and(|current| current.0 == navigation)
         {
             continue;
         }
@@ -408,7 +410,7 @@ fn swap(
         let navigation = vmux_ecs::PageOpenId::new();
         commands
             .entity(ev.stack)
-            .insert(vmux_ecs::PageNavigation::new(navigation));
+            .insert(vmux_contract::PageNavigation(navigation));
         commands.spawn((
             AcpAgentAttachment::new(
                 (session_entity, ev.stack),
@@ -420,7 +422,7 @@ fn swap(
                 icon,
                 None,
             ),
-            vmux_ecs::PageNavigation::new(navigation),
+            vmux_contract::PageNavigation(navigation),
         ));
         if let Some((imported, messages, pending)) = imported {
             commands.entity(session_entity).insert((imported, pending));
@@ -487,9 +489,9 @@ impl SessionCommands<'_, '_, '_> {
             entity.remove::<StartInlineTransitionView>();
         }
         if snapshot.hosts_launcher {
-            entity.insert(vmux_ecs::launcher::HostsLauncher);
+            entity.insert(vmux_contract::launcher::HostsLauncher);
         } else {
-            entity.remove::<vmux_ecs::launcher::HostsLauncher>();
+            entity.remove::<vmux_contract::launcher::HostsLauncher>();
         }
         if snapshot.page_ready {
             entity.insert(vmux_ecs::page::PageReady);

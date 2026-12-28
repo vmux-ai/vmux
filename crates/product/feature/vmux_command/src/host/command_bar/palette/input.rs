@@ -4,8 +4,8 @@ use vmux_api::command_bar::{
     CommandBarOpenEvent, CommandBarUiState, CommandBarUiStatePatch, CommandPaletteDraftRequest,
     CommandPaletteHighlightRequest, CommandPaletteHistoryMoveRequest, CommandPaletteSubmitRequest,
 };
+use vmux_contract::launcher::HostsLauncher;
 use vmux_ecs::UiStateWrite;
-use vmux_ecs::launcher::HostsLauncher;
 
 use super::menu::{
     AgentMenuOpen, BranchMenuOpen, ModelMenuOpen, PaletteMenuCursor, PermissionMenuOpen,

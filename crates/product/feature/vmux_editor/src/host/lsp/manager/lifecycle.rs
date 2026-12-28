@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use crate::EditorSettings;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_ecs::event::EditorCapability;
+use vmux_contract::event::EditorCapability;
 use vmux_ecs::{JobWake, OperationState};
 use vmux_job::JobSet;
 use vmux_lsp::{

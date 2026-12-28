@@ -3,8 +3,8 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::path::PathBuf;
 #[cfg(test)]
-use vmux_ecs::event::FileLine;
-use vmux_ecs::event::RefItem;
+use vmux_contract::event::FileLine;
+use vmux_contract::event::RefItem;
 
 use bevy_ecs::prelude::*;
 

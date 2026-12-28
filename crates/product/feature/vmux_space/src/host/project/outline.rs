@@ -5,10 +5,10 @@ use std::path::Path;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use moonshine_save::prelude::Save;
+use vmux_contract::event::{ProjectNavigation, ProjectRow, ProjectRowKind, ProjectTreeToggle};
 use vmux_contract::git_url::IsGitPageUrl;
-use vmux_ecs::event::{ProjectNavigation, ProjectRow, ProjectRowKind, ProjectTreeToggle};
-use vmux_ecs::layout::space::SpaceOfPane;
-use vmux_ecs::layout::window::WindowScope;
+use vmux_contract::layout::space::SpaceHierarchy;
+use vmux_contract::layout::window::WindowScope;
 use vmux_ecs::page::PageReady;
 use vmux_ecs::{DomainSet, PageMetadata, PipelinePlugin, UiStateWrite};
 use vmux_feature::command::CommandBarProjectRoots;
@@ -39,14 +39,14 @@ impl Plugin for ProjectOutlinePlugin {
 
 fn tree_toggle(
     trigger: On<vmux_ecs::UiEvent<ProjectTreeToggle>>,
-    space_of_pane: SpaceOfPane,
+    space_hierarchy: SpaceHierarchy,
     scope: WindowScope,
-    space_ids: Query<&vmux_ecs::layout::space::SpaceId>,
+    space_ids: Query<&vmux_contract::layout::space::SpaceId>,
     settings: crate::settings::SpaceConfigRead,
     mut expanded: Query<&mut ExpandedProjectDirs>,
     mut commands: Commands,
 ) {
-    let Some(space) = space_of_pane.resolve(&trigger.event().payload.pane_id) else {
+    let Some(space) = space_hierarchy.resolve_pane(&trigger.event().payload.pane_id) else {
         return;
     };
     if trigger.event().page != Entity::PLACEHOLDER

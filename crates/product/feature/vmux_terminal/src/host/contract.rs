@@ -1,5 +1,5 @@
 use bevy_app::prelude::*;
-use vmux_ecs::page::{PaneFontZoomRequest, PaneRestartRequest};
+use vmux_contract::page::{PaneFontZoomRequest, PaneRestartRequest};
 
 use crate::theme::TerminalFontSizeCommand;
 use crate::{RunShellRequest, TerminalReinputRequest, TerminalSendRequest};

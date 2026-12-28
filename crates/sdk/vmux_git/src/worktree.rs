@@ -18,7 +18,6 @@ pub use checkout::{
     PreparedCheckout, RecoverCheckouts, ReleaseCheckout, RestoreCheckout, RetainCheckout,
     SelectBranchCheckout,
 };
-pub use vmux_ecs::workspace::{TabWorkspace, TabWorktree, TabWorktreeUnavailable};
 pub use vmux_job::JobsPlugin;
 
 mod checkout;
@@ -76,6 +75,29 @@ impl Default for ManagedWorktreeRoot {
             .unwrap_or_else(|| PathBuf::from("/"));
         Self(home.join(".vmux/worktrees"))
     }
+}
+
+#[derive(Component, Reflect, Default, Clone, Debug, PartialEq, Eq)]
+#[reflect(Component)]
+#[type_path = "vmux_desktop::layout::tab"]
+pub struct TabWorkspace {
+    pub project_dir: String,
+}
+
+#[derive(Component, Reflect, Default, Clone, Debug, PartialEq, Eq)]
+#[reflect(Component)]
+#[type_path = "vmux_desktop::layout::tab"]
+pub struct TabWorktree {
+    pub repo_root: String,
+    #[reflect(default)]
+    pub checkout_dir: String,
+    pub branch: String,
+    pub base_ref: String,
+}
+
+#[derive(Component, Clone, Debug, PartialEq, Eq)]
+pub struct TabWorktreeUnavailable {
+    pub message: String,
 }
 
 #[derive(Component, Clone, Debug, PartialEq, Eq)]

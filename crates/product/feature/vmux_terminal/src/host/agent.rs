@@ -4,14 +4,15 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_api::protocol::AgentCommandResult;
 use vmux_api::target::TargetSpec;
+use vmux_contract::GlobalStartupDir;
 use vmux_contract::agent::{
     AgentCommandResponse, AgentRequestMessage, AgentRequestRoutePlugin, AgentRequestRouteSet,
 };
+use vmux_contract::layout::pane::{Pane, PaneSplit};
+use vmux_contract::layout::stack::FocusedStack;
+use vmux_contract::layout::target::LayoutTargets;
 use vmux_contract::space::{SpaceWorkspaces, WorkspaceCwd};
-use vmux_ecs::layout::pane::{Pane, PaneSplit};
-use vmux_ecs::layout::stack::FocusedStack;
-use vmux_ecs::layout::target::LayoutTargets;
-use vmux_ecs::{GlobalStartupDir, KeyboardOwner, LastActivatedAt, PageMetadata};
+use vmux_ecs::{KeyboardOwner, LastActivatedAt, PageMetadata};
 
 use crate::LiveTerminal;
 use crate::host::input_queue::TerminalProcessIndex;
@@ -76,7 +77,7 @@ struct ProcessStackSpawnRequest {
 
 #[derive(bevy_ecs::system::SystemParam)]
 struct TabStartupDir<'w, 's> {
-    active_space: vmux_ecs::layout::space::FocusedSpace<'w, 's>,
+    active_space: vmux_contract::layout::space::FocusedSpace<'w, 's>,
     space_workspaces: Query<'w, 's, &'static SpaceWorkspaces>,
     global_startup_dir: Query<'w, 's, &'static GlobalStartupDir>,
 }
@@ -279,7 +280,7 @@ fn respond_process_stack_spawn(
         };
         let stack = commands
             .spawn((
-                vmux_ecs::layout::stack::Stack::bundle(),
+                vmux_contract::layout::stack::StackBundle::default(),
                 stack_ts,
                 ChildOf(request.pane),
             ))
@@ -369,8 +370,8 @@ mod tests {
         let space = app
             .world_mut()
             .spawn((
-                vmux_ecs::layout::space::Space,
-                vmux_ecs::layout::space::SpaceId("work".into()),
+                vmux_contract::layout::space::Space,
+                vmux_contract::layout::space::SpaceId("work".into()),
                 Name::new("Work"),
                 vmux_ecs::Active,
             ))
@@ -378,7 +379,7 @@ mod tests {
         let tab = app
             .world_mut()
             .spawn((
-                vmux_ecs::layout::tab::Tab {
+                vmux_contract::layout::tab::Tab {
                     name: "shell".into(),
                     startup_dir: None,
                 },
@@ -389,7 +390,10 @@ mod tests {
         let pane = app.world_mut().spawn((Pane, ChildOf(tab))).id();
         let stack = app
             .world_mut()
-            .spawn((vmux_ecs::layout::stack::Stack::default(), ChildOf(pane)))
+            .spawn((
+                vmux_contract::layout::stack::Stack::default(),
+                ChildOf(pane),
+            ))
             .id();
         let pid = vmux_ecs::ProcessId::new();
         app.world_mut().spawn((Terminal, pid, ChildOf(stack)));

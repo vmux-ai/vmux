@@ -1,5 +1,5 @@
 use super::*;
-use crate::tab::Tab;
+use crate::tab::{Tab, TabBundle};
 use bevy_ecs::relationship::Relationship;
 use bevy_ecs::system::Commands;
 use vmux_api::open_target::PaneDirection;
@@ -277,7 +277,7 @@ struct SpiralOut(Option<Entity>);
 
 fn spiral_test_sys(input: Res<SpiralInput>, mut commands: Commands) {
     let stack = commands
-        .spawn((Stack::bundle(), LastActivatedAt(0)))
+        .spawn((StackBundle::default(), LastActivatedAt(0)))
         .insert(PageMetadata {
             url: input.url.clone(),
             ..Default::default()
@@ -415,13 +415,13 @@ fn open_beside_splits_the_given_pane() {
         .add_message::<LauncherDismissRequest>()
         .add_plugins(BesideOpenPlugin);
     app.world_mut().spawn(SpawnCounter::default());
-    let tab = app.world_mut().spawn(Tab::bundle()).id();
+    let tab = app.world_mut().spawn(TabBundle::default()).id();
     let anchor_pane = app
         .world_mut()
         .spawn((PaneBundle::default(), LastActivatedAt::now(), ChildOf(tab)))
         .id();
     app.world_mut().spawn((
-        Stack::bundle(),
+        StackBundle::default(),
         LastActivatedAt::now(),
         ChildOf(anchor_pane),
     ));
@@ -452,13 +452,13 @@ fn open_beside_with_focus_false_leaves_new_stack_unactivated() {
         .add_message::<LauncherDismissRequest>()
         .add_plugins(BesideOpenPlugin);
     app.world_mut().spawn(SpawnCounter::default());
-    let tab = app.world_mut().spawn(Tab::bundle()).id();
+    let tab = app.world_mut().spawn(TabBundle::default()).id();
     let anchor_pane = app
         .world_mut()
         .spawn((PaneBundle::default(), LastActivatedAt::now(), ChildOf(tab)))
         .id();
     app.world_mut().spawn((
-        Stack::bundle(),
+        StackBundle::default(),
         LastActivatedAt::now(),
         ChildOf(anchor_pane),
     ));
@@ -492,13 +492,13 @@ fn batched_open_beside_makes_no_empty_panes() {
         .add_message::<LauncherDismissRequest>()
         .add_plugins(BesideOpenPlugin);
     app.world_mut().spawn(SpawnCounter::default());
-    let tab = app.world_mut().spawn(Tab::bundle()).id();
+    let tab = app.world_mut().spawn(TabBundle::default()).id();
     let anchor_pane = app
         .world_mut()
         .spawn((PaneBundle::default(), LastActivatedAt::now(), ChildOf(tab)))
         .id();
     app.world_mut().spawn((
-        Stack::bundle(),
+        StackBundle::default(),
         LastActivatedAt::now(),
         ChildOf(anchor_pane),
     ));

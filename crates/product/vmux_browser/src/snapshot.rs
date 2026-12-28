@@ -3,11 +3,11 @@ use std::collections::HashMap;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::Commands;
-use vmux_ecs::browser::{
+use vmux_contract::browser::{
     BrowserInteractResponse, BrowserScrollResponse, BrowserSnapshotRequest,
     BrowserSnapshotResponse, NavigationSnapshotReply,
 };
-use vmux_ecs::layout::surface::Browser;
+use vmux_contract::layout::surface::Browser;
 
 use crate::page_backend::{
     PageAutomationSet, PageDocRevision, PageSnapshotCompleted, PageSnapshotDispatch,
@@ -209,7 +209,7 @@ mod tests {
         let current = vmux_ecs::PageOpenId::new();
         let stack = app
             .world_mut()
-            .spawn(vmux_ecs::PageNavigation::new(current))
+            .spawn(vmux_contract::PageNavigation(current))
             .id();
         let webview = app.world_mut().spawn(Browser).id();
         let pending = app

@@ -9,7 +9,8 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::prelude::{Changed, Commands};
 use bevy_reflect::prelude::*;
 use vmux_cef::prelude::*;
-use vmux_ecs::event::{ExplorerCloseEditor, OpenEditorItem, OpenEditorsEvent};
+use vmux_contract::event::{ExplorerCloseEditor, OpenEditorItem, OpenEditorsEvent};
+use vmux_contract::layout::stack::{CloseStackReason, CloseStackRequest};
 
 use super::{ExplorerState, OpenEditorsDirty, TabsPlugin};
 use crate::host::editor::{FileNavigateRequest, FileView};
@@ -18,7 +19,7 @@ use vmux_contract::store::WorkspaceStoredPlugin;
 
 impl Plugin for TabsPlugin {
     fn build(&self, app: &mut App) {
-        app.add_message::<vmux_ecs::layout::stack::CloseStackRequest>()
+        app.add_message::<CloseStackRequest>()
             .add_plugins(WorkspaceStoredPlugin::<ArchivedEditorState>::default())
             .add_systems(Update, (sync_open_editors, emit_open_editors).chain())
             .add_observer(close)
@@ -111,7 +112,7 @@ fn restore_buffers(
         commands
             .entity(view)
             .insert(crate::host::navigation::CheckoutPreview(
-                vmux_ecs::event::FileCheckoutState {
+                vmux_contract::event::FileCheckoutState {
                     path: path.to_string_lossy().into_owned(),
                     repository: state.preview_repository,
                     checkout: state.preview_checkout,
@@ -425,7 +426,7 @@ fn emit_open_editors(
                 is_dir: path.is_dir(),
             });
         }
-        commands.trigger(vmux_ecs::FileUiStateWrite::from_event(
+        commands.trigger(vmux_contract::FileUiStateWrite::from_event(
             entity,
             &OpenEditorsEvent { items },
         ));
@@ -437,10 +438,10 @@ fn close(
     trigger: On<UiEvent<ExplorerCloseEditor>>,
     views: Query<&FileView>,
     child_of: Query<&ChildOf>,
-    stacks: Query<(), With<vmux_ecs::layout::stack::Stack>>,
+    stacks: Query<(), With<vmux_contract::layout::stack::Stack>>,
     mut states: Query<&mut ExplorerState>,
     mut closed: Query<&mut ClosedEditors>,
-    mut closing: MessageWriter<vmux_ecs::layout::stack::CloseStackRequest>,
+    mut closing: MessageWriter<CloseStackRequest>,
     mut commands: Commands,
 ) {
     let entity = trigger.event().page;
@@ -475,7 +476,10 @@ fn close(
         let mut current = entity;
         for _ in 0..8 {
             if stacks.contains(current) {
-                closing.write(vmux_ecs::layout::stack::CloseStackRequest::by_user(current));
+                closing.write(CloseStackRequest {
+                    stack: current,
+                    reason: CloseStackReason::ByUser,
+                });
                 break;
             }
             let Ok(parent) = child_of.get(current) else {
@@ -524,9 +528,9 @@ mod tests {
         let permissions = permissions.iter(app.world()).collect::<Vec<_>>();
 
         for permission in [
-            vmux_ecs::event::ExplorerOpenEditorsToggle::PERMISSION,
-            vmux_ecs::event::ExplorerFilesToggle::PERMISSION,
-            vmux_ecs::event::ExplorerOutlineToggle::PERMISSION,
+            vmux_contract::event::ExplorerOpenEditorsToggle::PERMISSION,
+            vmux_contract::event::ExplorerFilesToggle::PERMISSION,
+            vmux_contract::event::ExplorerOutlineToggle::PERMISSION,
         ] {
             assert!(
                 vmux_api::page::UiPermissionQuery::new("file:///project/main.rs", permission)

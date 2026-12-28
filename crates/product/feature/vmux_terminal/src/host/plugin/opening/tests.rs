@@ -2,12 +2,13 @@ use bevy_app::prelude::*;
 use bevy_ecs::message::Messages;
 use bevy_ecs::prelude::*;
 use bevy_ecs::relationship::Relationship;
+use vmux_contract::layout::TerminalLayoutSpawnRequest;
+use vmux_contract::layout::stack::StackBundle;
+use vmux_contract::layout::surface::Browser;
+use vmux_contract::layout::tab::Tab;
 use vmux_contract::space::{BOOTSTRAP_SPACE_ID, SpaceOverrides, SpaceWorkspaces};
-use vmux_ecs::layout::TerminalLayoutSpawnRequest;
-use vmux_ecs::layout::stack::Stack;
-use vmux_ecs::layout::surface::Browser;
-use vmux_ecs::layout::tab::Tab;
-use vmux_ecs::{PageMetadata, PageOpenError, PageOpenHandled, PageOpenId, PageOpenTask};
+use vmux_contract::{PageOpenError, PageOpenHandled, PageOpenTask};
+use vmux_ecs::{PageMetadata, PageOpenId};
 use vmux_flex::Visibility;
 
 use super::super::tests::test_settings;
@@ -47,13 +48,13 @@ impl PageOpenFixture {
 
     fn active_space(app: &mut App) {
         app.world_mut().spawn((
-            vmux_ecs::layout::space::Space,
-            vmux_ecs::layout::space::SpaceId(BOOTSTRAP_SPACE_ID.into()),
+            vmux_contract::layout::space::Space,
+            vmux_contract::layout::space::SpaceId(BOOTSTRAP_SPACE_ID.into()),
             Name::new("earth"),
-            vmux_ecs::layout::space::SpaceProfile {
+            vmux_contract::layout::space::SpaceProfile {
                 name: "Personal".into(),
             },
-            vmux_ecs::layout::space::CurrentSpace,
+            vmux_contract::layout::space::CurrentSpace,
         ));
     }
 
@@ -61,7 +62,7 @@ impl PageOpenFixture {
         let id = PageOpenId::new();
         app.world_mut()
             .entity_mut(stack)
-            .insert(vmux_ecs::PageNavigation::new(id));
+            .insert(vmux_contract::PageNavigation(id));
         app.world_mut()
             .spawn(PageOpenTask {
                 id,
@@ -77,7 +78,7 @@ impl PageOpenFixture {
 fn terminal_page_open_accepts_url_without_trailing_slash() {
     let mut app = PageOpenFixture::app(None);
 
-    let stack = app.world_mut().spawn(Stack::bundle()).id();
+    let stack = app.world_mut().spawn(StackBundle::default()).id();
     let task = PageOpenFixture::spawn(&mut app, stack, "vmux://terminal");
 
     app.update();
@@ -102,7 +103,7 @@ fn terminal_page_open_retains_the_previous_surface_until_commit() {
         title: "Projects".into(),
         ..Default::default()
     };
-    let stack = app.world_mut().spawn(Stack::bundle()).id();
+    let stack = app.world_mut().spawn(StackBundle::default()).id();
     app.world_mut()
         .entity_mut(stack)
         .insert(previous_metadata.clone());
@@ -127,7 +128,7 @@ fn terminal_page_open_retains_the_previous_surface_until_commit() {
         .unwrap();
     assert!(
         app.world()
-            .get::<vmux_ecs::layout::surface::SurfaceHandoff>(terminal)
+            .get::<vmux_contract::layout::surface::SurfaceHandoff>(terminal)
             .is_some()
     );
     assert_eq!(
@@ -141,7 +142,7 @@ fn open_terminal_page_uses_per_space_startup_dir() {
     let dir = TestTempDir::new("vmux-term-space-dir").unwrap();
     let mut app = PageOpenFixture::app(Some(PageOpenFixture::space_with_dir(&dir)));
 
-    let stack = app.world_mut().spawn(Stack::bundle()).id();
+    let stack = app.world_mut().spawn(StackBundle::default()).id();
     PageOpenFixture::spawn(&mut app, stack, "vmux://terminal");
 
     app.update();
@@ -157,7 +158,7 @@ fn open_terminal_page_uses_per_space_startup_dir() {
 fn open_terminal_page_without_workspace_uses_shell_default() {
     let mut app = PageOpenFixture::app(None);
 
-    let stack = app.world_mut().spawn(Stack::bundle()).id();
+    let stack = app.world_mut().spawn(StackBundle::default()).id();
     PageOpenFixture::spawn(&mut app, stack, "vmux://terminal");
 
     app.update();
@@ -182,7 +183,10 @@ fn open_terminal_page_prefers_ancestor_tab_startup_dir() {
             startup_dir: Some(tab_dir.path().to_string_lossy().into()),
         })
         .id();
-    let stack = app.world_mut().spawn((Stack::bundle(), ChildOf(tab))).id();
+    let stack = app
+        .world_mut()
+        .spawn((StackBundle::default(), ChildOf(tab)))
+        .id();
     PageOpenFixture::spawn(&mut app, stack, "vmux://terminal");
 
     app.update();
@@ -209,7 +213,10 @@ fn open_terminal_page_rejects_invalid_ancestor_tab_startup_dir() {
             startup_dir: Some("/no/such/vmux-tab-workspace".into()),
         })
         .id();
-    let stack = app.world_mut().spawn((Stack::bundle(), ChildOf(tab))).id();
+    let stack = app
+        .world_mut()
+        .spawn((StackBundle::default(), ChildOf(tab)))
+        .id();
     let task = PageOpenFixture::spawn(&mut app, stack, "vmux://terminal");
 
     app.update();
@@ -243,7 +250,10 @@ fn layout_terminal_rejects_invalid_ancestor_tab_startup_dir() {
             startup_dir: Some("/no/such/vmux-tab-workspace".into()),
         })
         .id();
-    let stack = app.world_mut().spawn((Stack::bundle(), ChildOf(tab))).id();
+    let stack = app
+        .world_mut()
+        .spawn((StackBundle::default(), ChildOf(tab)))
+        .id();
     app.world_mut()
         .resource_mut::<Messages<TerminalLayoutSpawnRequest>>()
         .write(TerminalLayoutSpawnRequest { stack });
@@ -268,7 +278,7 @@ fn restore_reattaches_saved_process_id_when_persistent_service_is_active() {
     let stack = app
         .world_mut()
         .spawn((
-            Stack::bundle(),
+            StackBundle::default(),
             vmux_contract::store::PageRestore,
             crate::SavedTerminalProcess {
                 process_id: saved_pid.to_string(),

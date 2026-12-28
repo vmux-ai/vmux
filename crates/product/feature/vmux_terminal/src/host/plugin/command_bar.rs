@@ -3,11 +3,10 @@ use std::path::PathBuf;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_log::prelude::*;
+use vmux_contract::layout::stack::FocusedStack;
 use vmux_contract::terminal::{TerminalSpawnRequest, TerminalSpawnTarget};
-use vmux_ecs::layout::stack::FocusedStack;
-use vmux_ecs::{
-    CommandBarContribution, CommandBarQueryChanged, ContributionActivated, PageMetadata,
-};
+use vmux_contract::{CommandBarContribution, CommandBarQueryChanged, ContributionActivated};
+use vmux_ecs::PageMetadata;
 use vmux_feature::command::{CommandBarDismiss, CommandInvocation, ResolvedLocale};
 use vmux_ui::i18n::Locale;
 

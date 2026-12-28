@@ -1,7 +1,7 @@
 use std::path::Path;
 
 use serde_json::Value;
-use vmux_ecs::event::{DiagSeverity, FileDiagnostic};
+use vmux_api::lsp::{DiagSeverity, FileDiagnostic};
 
 use crate::platform::{LinterCommand, LinterOutput, LinterRunSpec};
 use crate::registry::{LintFormat, LinterSpec};

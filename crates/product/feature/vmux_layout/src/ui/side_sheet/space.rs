@@ -1,7 +1,7 @@
 use crate::event::{ActiveSession, LayoutOverlayEvent};
 use dioxus::prelude::*;
 use vmux_api::bookmark::BookmarkTextInputRequest;
-use vmux_ecs::event::space::{
+use vmux_contract::event::space::{
     SpaceAttachRequest, SpaceDeleteRequest, SpaceFormCloseRequest, SpaceFormInputRequest,
     SpaceFormOpenRequest, SpaceFormRegenerateRequest, SpaceFormState, SpaceOfflineModeRequest,
     SpaceOpenPageRequest, SpaceRenameRequest, SpaceRow, SpacesListEvent,

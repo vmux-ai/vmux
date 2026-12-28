@@ -4,7 +4,8 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::prelude::{Added, Changed, Commands};
 use std::cmp::Reverse;
 use vmux_api::command_bar::{CommandBarRecentFile, CommandBarWorkDir, SearchEngine};
-use vmux_ecs::{LastActivatedAt, LastVisitedAt, PageMetadata, UnixMillis, Url, VisitCount};
+use vmux_contract::{Url, VisitCount};
+use vmux_ecs::{LastActivatedAt, LastVisitedAt, PageMetadata, UnixMillis};
 use vmux_feature::manifest::FeatureManifest;
 
 pub(super) struct WorkSnapshotPlugin;

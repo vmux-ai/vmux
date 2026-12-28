@@ -3,8 +3,8 @@ use std::path::{Path, PathBuf};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use unicode_width::UnicodeWidthChar;
-use vmux_ecs::OpenRequest;
-use vmux_ecs::event::{LinkRange, TermLine};
+use vmux_contract::OpenRequest;
+use vmux_contract::event::{LinkRange, TermLine};
 use vmux_ecs::{JobWake, UiEvent, UiIpcEventPlugin};
 use vmux_path::NavigationText;
 
@@ -30,7 +30,7 @@ fn term_open(
     }
     stack_requests.write(OpenRequest {
         url: Some(url),
-        policy: vmux_ecs::OpenPolicy::ReplaceStartup,
+        policy: vmux_contract::OpenPolicy::ReplaceStartup,
     });
     if let Some(wake) = wake.as_deref() {
         wake.0.wake_by_ref();
@@ -211,7 +211,7 @@ impl LinkResolver<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use vmux_ecs::event::TermSpan;
+    use vmux_contract::event::TermSpan;
 
     #[test]
     fn link_open_emits_stack_open_request() {
@@ -245,7 +245,7 @@ mod tests {
             request,
             OpenRequest {
                 url: Some(url),
-                policy: vmux_ecs::OpenPolicy::ReplaceStartup,
+                policy: vmux_contract::OpenPolicy::ReplaceStartup,
             } if url == "https://vmux.ai"
         )));
     }

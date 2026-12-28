@@ -10,7 +10,7 @@ use bevy_ecs::schedule::SystemCondition;
 use bevy_ecs::schedule::common_conditions::any_with_component;
 use serde_json::Value;
 use vmux_api::annotation::{AnnotationAnchor, AnnotationHoverTarget};
-use vmux_ecs::browser::{BrowserSnapshotRequest, BrowserSnapshotResponse};
+use vmux_contract::browser::{BrowserSnapshotRequest, BrowserSnapshotResponse};
 
 use super::AnnotationSet;
 use super::store::{AnnotationRecord, AnnotationState, WallTimestamp};

@@ -22,8 +22,8 @@ use vmux_layout::pane::{
 };
 use vmux_layout::settings::LayoutSettings;
 use vmux_layout::space::Space;
-use vmux_layout::stack::{CloseStackRequest, Stack};
-use vmux_layout::tab::Tab;
+use vmux_layout::stack::{CloseStackRequest, StackBundle};
+use vmux_layout::tab::{Tab, TabBundle};
 use vmux_layout::{
     Feature, LauncherDismissRequest, LayoutPlugin, OpenBesideRequest, Pane, PaneBundle, PaneSplit,
 };
@@ -61,7 +61,7 @@ fn build_host_app() -> (TestApp, Entity) {
     let space = harness.app.world_mut().spawn((Space, Active)).id();
     for idx in 0..2 {
         let mut cmd = harness.app.world_mut().spawn((
-            Tab::bundle(),
+            TabBundle::default(),
             LastActivatedAt(idx + 1),
             ChildOf(space),
         ));
@@ -78,10 +78,11 @@ fn build_host_app() -> (TestApp, Entity) {
                 ChildOf(tab),
             ))
             .id();
-        harness
-            .app
-            .world_mut()
-            .spawn((Stack::bundle(), LastActivatedAt(idx + 1), ChildOf(pane)));
+        harness.app.world_mut().spawn((
+            StackBundle::default(),
+            LastActivatedAt(idx + 1),
+            ChildOf(pane),
+        ));
     }
     harness.update();
     (harness, space)

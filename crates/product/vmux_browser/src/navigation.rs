@@ -7,15 +7,18 @@ use bevy_ecs::system::{Commands, SystemParam};
 use vmux_api::VmuxRoute;
 use vmux_cef::core::prelude::WebviewCommittedNavigationEvent;
 use vmux_cef::prelude::*;
-use vmux_contract::layout::{Header, SideSheet};
-use vmux_ecs::layout::pane::{Pane, PaneSplit};
-use vmux_ecs::layout::stack::{ActivatePane, ActiveStack, FocusedStack, ProfileId, Stack};
-use vmux_ecs::layout::surface::{Browser, StackSurface};
-use vmux_ecs::layout::{
+use vmux_contract::Visit;
+use vmux_contract::layout::pane::{Pane, PaneSplit};
+use vmux_contract::layout::stack::{
+    ActivatePane, ActiveStack, FocusedStack, ProfileId, Stack, StackBundle,
+};
+use vmux_contract::layout::surface::{Browser, StackSurface};
+use vmux_contract::layout::{
     BrowserGoBackRequest, BrowserGoForwardRequest, BrowserNavigateRequest, OpenInNewStackRequest,
 };
+use vmux_contract::layout::{Header, SideSheet};
 use vmux_ecs::page::{HostHistory, HostHistoryDelta, HostHistoryStep};
-use vmux_ecs::{CreatedAt, DomainSet, LastActivatedAt, PipelinePlugin, Visit};
+use vmux_ecs::{CreatedAt, DomainSet, LastActivatedAt, PipelinePlugin};
 use vmux_ecs::{PageMetadata, PageOpenRequest, PageOpenTarget};
 use vmux_feature::command::CommandMessagePlugin;
 #[cfg(test)]
@@ -359,7 +362,7 @@ fn navigate(
                         active_stack.is_none_or(|stack| !context.is_interaction_active(stack));
                     let stack = commands
                         .spawn((
-                            Stack::bundle(),
+                            StackBundle::default(),
                             if activate_new {
                                 LastActivatedAt::now()
                             } else {
@@ -370,7 +373,7 @@ fn navigate(
                         .id();
                     if let Some(profile) = profile {
                         activate.write(ActivatePane {
-                            profile: ProfileId::agent(profile),
+                            profile: ProfileId::from(profile),
                             active: ActiveStack {
                                 tab: None,
                                 pane: Some(target),
@@ -451,17 +454,17 @@ mod visit_tests {
             .add_message::<BrowserGoForwardRequest>()
             .add_message::<OpenInNewStackRequest>()
             .add_message::<ActivatePane>();
-            let stack = app.world_mut().spawn(Stack::bundle()).id();
+            let stack = app.world_mut().spawn(StackBundle::default()).id();
             let page = app
                 .world_mut()
                 .spawn((Browser, PageMetadata::default(), ChildOf(stack)))
                 .id();
             app.world_mut()
                 .entity_mut(stack)
-                .insert(vmux_ecs::layout::surface::Current::new(
-                    Some(page),
-                    PageMetadata::default(),
-                ));
+                .insert(vmux_contract::layout::surface::Current {
+                    surface: Some(page),
+                    metadata: PageMetadata::default(),
+                });
             Self { app, stack, page }
         }
 
@@ -515,14 +518,17 @@ mod visit_tests {
         let mut visits = Visits::new();
         visits.navigate("https://a.example/", "A");
         visits.app.world_mut().despawn(visits.stack);
-        visits.stack = visits.app.world_mut().spawn(Stack::bundle()).id();
+        visits.stack = visits.app.world_mut().spawn(StackBundle::default()).id();
         visits.page = visits
             .app
             .world_mut()
             .spawn((Browser, ChildOf(visits.stack)))
             .id();
         visits.app.world_mut().entity_mut(visits.stack).insert(
-            vmux_ecs::layout::surface::Current::new(Some(visits.page), PageMetadata::default()),
+            vmux_contract::layout::surface::Current {
+                surface: Some(visits.page),
+                metadata: PageMetadata::default(),
+            },
         );
         visits.navigate("https://a.example/", "A reopened");
         assert_eq!(visits.urls(), ["https://a.example/", "https://a.example/"]);

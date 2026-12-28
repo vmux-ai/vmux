@@ -2,17 +2,13 @@ use std::sync::{Arc, atomic::AtomicBool};
 
 use bevy_app::{App, Plugin, Startup};
 use bevy_ecs::prelude::{
-    Commands, Component, Entity, EntityEvent, IntoScheduleConfigs, Message, On, Query, With,
+    Commands, Component, Entity, EntityEvent, IntoScheduleConfigs, On, Query, With,
 };
 use bevy_ecs::system::SystemParam;
 pub use vmux_api::PageReady;
 
 use crate::ui::{UiIpcEventPlugin, UiPageReady};
 
-pub use crate::component::{
-    HandlesPaneFontZoom, HandlesPaneRestart, PaneFontZoomChange, PaneFontZoomRequest,
-    PaneRestartRequest,
-};
 pub(crate) use history::HostHistoryPlugin;
 pub use history::{
     HostHistory, HostHistoryDelta, HostHistoryEntry, HostHistoryObserve, HostHistorySet,
@@ -37,21 +33,8 @@ mod route;
 #[cfg(test)]
 mod tests;
 
-#[derive(Component, Clone, Debug, PartialEq)]
-#[require(crate::address::EffectRevision)]
-pub struct AddressContribution(pub vmux_api::address::PageAddress);
-
 #[derive(Component, Clone, Debug, Default, PartialEq, Eq)]
 pub struct ActiveTaskProjection(pub vmux_api::page_metadata::ActiveTask);
-
-#[derive(EntityEvent, Clone)]
-pub struct AddressIntentRequest {
-    #[event_target]
-    pub entity: Entity,
-    pub revision: u64,
-    pub url: String,
-    pub intent: vmux_api::address::AddressIntent,
-}
 
 #[derive(EntityEvent, Clone)]
 pub struct CloseItemRequest {
@@ -143,7 +126,6 @@ pub struct PagePlugin;
 impl Plugin for PagePlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
-            crate::address::AddressPlugin,
             UiIpcEventPlugin::<(PageReady, vmux_api::address::PageAddressRequest)>::default(),
             crate::page_location::PageLocationPlugin,
             HostHistoryPlugin,
@@ -172,14 +154,4 @@ fn embed_static_assets(manifests: Query<&PageManifest>, mut commands: Commands) 
             root,
         });
     }
-}
-
-#[derive(Message, Debug, Clone)]
-pub struct SettingsPageSpawnRequest {
-    pub target_stack: Entity,
-}
-
-#[derive(Message, Debug, Clone)]
-pub struct SpacesPageSpawnRequest {
-    pub target_stack: Entity,
 }

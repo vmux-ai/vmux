@@ -5,7 +5,7 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_time::Real;
 use bevy_time::prelude::*;
-use vmux_ecs::event::*;
+use vmux_contract::event::*;
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, DeadlineReached};
 
 use super::{
@@ -77,7 +77,7 @@ fn request_hover(
 }
 
 fn dismiss_hover(trigger: On<UiEvent<FileHoverDismissRequest>>, mut commands: Commands) {
-    commands.trigger(vmux_ecs::FileUiStateWrite::from_event(
+    commands.trigger(vmux_contract::FileUiStateWrite::from_event(
         trigger.event().page,
         &FileHoverState::default(),
     ));
@@ -224,7 +224,7 @@ fn request_rename(
 ) {
     let entity = trigger.event().page;
     commands.entity(entity).remove::<FileRenamePrompt>();
-    commands.trigger(vmux_ecs::FileUiStateWrite::from_event(
+    commands.trigger(vmux_contract::FileUiStateWrite::from_event(
         entity,
         &FileRenameState::default(),
     ));
@@ -262,13 +262,13 @@ fn edit_rename(
     }
     prompt.draft.clone_from(&trigger.event().payload.draft);
     let state = FileRenameState::from(&*prompt);
-    commands.trigger(vmux_ecs::FileUiStateWrite::from_event(entity, &state));
+    commands.trigger(vmux_contract::FileUiStateWrite::from_event(entity, &state));
 }
 
 fn dismiss_rename(trigger: On<UiEvent<FileRenameDismissRequest>>, mut commands: Commands) {
     let entity = trigger.event().page;
     commands.entity(entity).remove::<FileRenamePrompt>();
-    commands.trigger(vmux_ecs::FileUiStateWrite::from_event(
+    commands.trigger(vmux_contract::FileUiStateWrite::from_event(
         entity,
         &FileRenameState::default(),
     ));

@@ -146,3 +146,30 @@ pub enum CursorShape {
     Beam,
     Underline,
 }
+
+pub const MOD_CTRL: u8 = 1;
+pub const MOD_ALT: u8 = 2;
+pub const MOD_SHIFT: u8 = 4;
+pub const MOD_SUPER: u8 = 8;
+
+#[vmux_api::contract]
+pub struct TermViewportPatch {
+    pub changed_lines: Vec<(u32, TermLine)>,
+    pub cursor: TermCursor,
+    pub cols: u16,
+    pub rows: u16,
+    pub selection: Option<TermSelectionRange>,
+    #[serde(default)]
+    pub copy_mode: bool,
+    pub full: bool,
+    #[serde(default)]
+    pub first_row: u32,
+    #[serde(default)]
+    pub total_rows: u32,
+    #[serde(default)]
+    pub alt: bool,
+    #[serde(default)]
+    pub mouse: bool,
+    #[serde(default)]
+    pub evicted_total: u64,
+}

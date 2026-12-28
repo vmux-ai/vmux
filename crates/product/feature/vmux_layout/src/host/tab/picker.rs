@@ -3,10 +3,8 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::relationship::Relationship;
 use bevy_ecs::system::SystemParam;
 use vmux_api::command_bar::{CommandBarPicker, CommandBarResultItem};
-use vmux_ecs::{
-    Active, CommandBarContribution, CommandBarQueryChanged, CommandSet, ContributionActivated,
-    LastActivatedAt, PageIdentity, PageMetadata,
-};
+use vmux_contract::{CommandBarContribution, CommandBarQueryChanged, ContributionActivated};
+use vmux_ecs::{Active, CommandSet, LastActivatedAt, PageIdentity, PageMetadata};
 use vmux_feature::command::{CommandBarDismiss, CommandBarOpenRequest, ResolvedLocale};
 use vmux_ui::i18n::Locale;
 
@@ -15,9 +13,13 @@ use crate::hosted_page::StackSurface;
 use crate::pane::LeafPane;
 use crate::presentation::Retiring;
 use crate::space::{Space, SpaceId};
+#[cfg(test)]
+use crate::stack::StackBundle;
 use crate::stack::{LayoutFocus, Stack};
 use crate::state_source::PagePresentation;
 
+#[cfg(test)]
+use super::TabBundle;
 use super::{ChooseTreeRequest, FindWindowRequest, LiveTab, RenameTabRequest, Tab, TabHandleSet};
 
 pub(super) struct TabPickerPlugin;
@@ -534,7 +536,12 @@ mod tests {
         let space = app.world_mut().spawn((Space, Active)).id();
         let tab = app
             .world_mut()
-            .spawn((Tab::bundle(), Active, LastActivatedAt(1), ChildOf(space)))
+            .spawn((
+                TabBundle::default(),
+                Active,
+                LastActivatedAt(1),
+                ChildOf(space),
+            ))
             .id();
 
         app.world_mut().write_message(RenameTabRequest {
@@ -558,7 +565,12 @@ mod tests {
         let space = app.world_mut().spawn((Space, Active)).id();
         let tab = app
             .world_mut()
-            .spawn((Tab::bundle(), Active, LastActivatedAt(1), ChildOf(space)))
+            .spawn((
+                TabBundle::default(),
+                Active,
+                LastActivatedAt(1),
+                ChildOf(space),
+            ))
             .id();
         app.world_mut().get_mut::<Tab>(tab).unwrap().name = "Alpha".into();
 
@@ -593,7 +605,7 @@ mod tests {
         let space_b = app.world_mut().spawn((Space, LastActivatedAt(0))).id();
         let tab_b = app
             .world_mut()
-            .spawn((Tab::bundle(), LastActivatedAt(0), ChildOf(space_b)))
+            .spawn((TabBundle::default(), LastActivatedAt(0), ChildOf(space_b)))
             .id();
         let pane_b = app
             .world_mut()
@@ -601,7 +613,7 @@ mod tests {
             .id();
         let stack_b = app
             .world_mut()
-            .spawn((Stack::bundle(), LastActivatedAt(0), ChildOf(pane_b)))
+            .spawn((StackBundle::default(), LastActivatedAt(0), ChildOf(pane_b)))
             .id();
 
         app.world_mut().write_message(JumpToNodeRequest {

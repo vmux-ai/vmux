@@ -4,9 +4,9 @@ use bevy_ecs::relationship::Relationship;
 use bevy_time::prelude::*;
 use vmux_cef::core::prelude::WebviewLoadingStateEvent;
 use vmux_cef::prelude::*;
-use vmux_ecs::layout::pane::{Pane, PaneSplit};
-use vmux_ecs::layout::stack::Stack;
-use vmux_ecs::layout::surface::{Loading, NavigationState, SurfaceHandoff};
+use vmux_contract::layout::pane::{Pane, PaneSplit};
+use vmux_contract::layout::stack::Stack;
+use vmux_contract::layout::surface::{Loading, NavigationState, SurfaceHandoff};
 use vmux_ecs::page::PageManifest;
 use vmux_ecs::{PageMetadata, PageOpenRequest, PageOpenTarget};
 

@@ -4,7 +4,7 @@ use bevy_ecs::prelude::{Changed, Commands};
 use vmux_api::command_bar::{
     CommandBarUiState, CommandBarUiStatePatch, StartBranchesRequest, StartProjectBranches,
 };
-use vmux_ecs::launcher::{HostsLauncher, RendersLauncherPanel};
+use vmux_contract::launcher::{HostsLauncher, RendersLauncherPanel};
 use vmux_ecs::{UiEvent, UiStateWrite};
 
 use super::{OpenVersion, PaletteContext, PaletteSnapshot};

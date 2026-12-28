@@ -5,7 +5,7 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use std::collections::HashSet;
 use std::path::Path;
-use vmux_ecs::event::InstallPhase;
+use vmux_api::lsp::InstallPhase;
 use vmux_ecs::{OperationState, OperationTarget};
 use vmux_job::BlockingTaskFailed;
 use vmux_os::installer::http::{Authorization, EnvAuthorizationRequest, Get, GetOutcome};

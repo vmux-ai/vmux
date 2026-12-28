@@ -665,7 +665,7 @@ fn agent_active_stack_does_not_unzoom_or_block_local_zoom_changes() {
     let agent = app
         .world_mut()
         .spawn((
-            crate::active_pane::ProfileId::agent("agent-1"),
+            crate::active_pane::ProfileId::from("agent-1"),
             crate::active_pane::ActiveStack {
                 tab: Some(tab),
                 pane: Some(other),
@@ -676,7 +676,7 @@ fn agent_active_stack_does_not_unzoom_or_block_local_zoom_changes() {
     let local = app
         .world_mut()
         .spawn((
-            crate::active_pane::ProfileId::local(),
+            crate::active_pane::ProfileId::default(),
             crate::active_pane::ActiveStack {
                 tab: Some(tab),
                 pane: Some(leaf),

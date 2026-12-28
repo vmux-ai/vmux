@@ -36,6 +36,7 @@ sha2 = { workspace = true, optional = true }
 tracing = { workspace = true, optional = true }
 url.workspace = true
 uuid.workspace = true
+vmux_api = { version = "=0.0.35", path = "../vmux_api" }
 vmux_os = { version = "=0.0.35", path = "../vmux_os", default-features = false, features = ["installer-jobs"], optional = true }
 vmux_ecs = { version = "=0.0.35", path = "../vmux_ecs" }
 vmux_feature = { version = "=0.0.35", path = "../vmux_feature", default-features = false, features = ["ecs"], optional = true }

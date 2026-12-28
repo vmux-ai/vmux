@@ -1,7 +1,7 @@
 use dioxus::html::input_data::MouseButton;
 use dioxus::prelude::*;
 use vmux_api::editor::KeymapKind;
-use vmux_ecs::event::{CompletionItem, KnowledgeLinkOpen};
+use vmux_contract::event::{CompletionItem, KnowledgeLinkOpen};
 use vmux_ui::hooks::{PressedKey, send};
 use vmux_ui::i18n::translate;
 
@@ -37,7 +37,7 @@ pub(super) fn WorkspaceNotePane(
         blocks.first().is_some_and(|block| {
             matches!(
                 block.block,
-                vmux_ecs::event::NoteBlockKind::Heading { level: 1, .. }
+                vmux_contract::event::NoteBlockKind::Heading { level: 1, .. }
             ) && block
                 .source
                 .trim_start_matches('#')
@@ -71,7 +71,7 @@ pub(super) fn WorkspaceNotePane(
                     if *narrow_pane.peek() != is_narrow {
                         narrow_pane.set(is_narrow);
                         if is_narrow && *(ws.cn.note_properties_open.peek()) {
-                            let _ = send(&vmux_ecs::event::FileNotePropertiesToggleRequest);
+                            let _ = send(&vmux_contract::event::FileNotePropertiesToggleRequest);
                         }
                     }
                 }

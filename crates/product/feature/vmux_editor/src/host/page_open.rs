@@ -8,13 +8,12 @@ use bevy_time::prelude::Time;
 use bevy_transform::components::Transform;
 use std::option::Option;
 use vmux_cef::prelude::*;
+use vmux_contract::event::RecordVisitRequest;
+use vmux_contract::layout::surface::{Browser, RendererPool, SurfaceBlocked, SurfaceHandoff};
+use vmux_contract::page_open::{PageOpenError, PageOpenHandled, PageOpenSet, PageOpenTask};
 use vmux_contract::store::PageRestore;
-use vmux_ecs::event::RecordVisitRequest;
-use vmux_ecs::layout::surface::{Browser, RendererPool, SurfaceBlocked, SurfaceHandoff};
-use vmux_ecs::page_open::{PageOpenError, PageOpenHandled, PageOpenSet, PageOpenTask};
-use vmux_ecs::{
-    LastVisitedAt, PageMetadata, PageNavigation, PageNavigationOps, Url, WorkspaceKind,
-};
+use vmux_contract::{PageNavigation, Url, WorkspaceKind};
+use vmux_ecs::{LastVisitedAt, PageMetadata};
 use vmux_flex::prelude::*;
 use vmux_profile::{ProfilePaths, ProjectsRootFilter, ProjectsRootQuery};
 
@@ -49,11 +48,11 @@ type PendingPageOpen = (Without<PageOpenHandled>, Without<PageOpenError>);
 #[derive(bevy_ecs::system::SystemParam)]
 struct FileOpenContext<'w, 's> {
     restored: Query<'w, 's, &'static super::explorer::ArchivedEditorState>,
-    workspace: vmux_ecs::layout::tab::Context<'w, 's>,
+    workspace: vmux_contract::layout::tab::Context<'w, 's>,
     navigations: Query<'w, 's, &'static PageNavigation>,
     children: Query<'w, 's, &'static Children>,
-    currents: Query<'w, 's, &'static vmux_ecs::layout::surface::Current>,
-    transitions: Query<'w, 's, (), With<vmux_ecs::layout::surface::Transition>>,
+    currents: Query<'w, 's, &'static vmux_contract::layout::surface::Current>,
+    transitions: Query<'w, 's, (), With<vmux_contract::layout::surface::Transition>>,
     views: Query<
         'w,
         's,
@@ -259,7 +258,7 @@ fn handle_file(
         if !context
             .navigations
             .get(task.stack)
-            .is_ok_and(|nav| PageNavigationOps(*nav).matches(task.id))
+            .is_ok_and(|nav| nav.0 == task.id)
         {
             continue;
         }
@@ -329,7 +328,7 @@ fn handle_file(
                 }
                 None => context.commands.spawn(bundle).id(),
             };
-            let handoff = SurfaceHandoff::new(previous, task.id, 0, time.elapsed());
+            let handoff = SurfaceHandoff::from((previous, task.id, 0, time.elapsed()));
             context
                 .commands
                 .entity(view)

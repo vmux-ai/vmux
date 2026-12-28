@@ -5,7 +5,7 @@ use vmux_ecs::UiIpcEventPlugin;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_ecs::event::{
+use vmux_contract::event::{
     FileBreadcrumbRequest, FileBreadcrumbState, FileDirEntry, FileDirectoryActivateRequest,
     FileDirectoryAscendRequest, FileDirectoryBackRequest, FileDirectoryDescendRequest,
     FileDirectoryNextRequest, FileDirectoryOpenRequest, FileDirectoryParentRequest,
@@ -252,7 +252,7 @@ mod tests {
             app.add_plugins((
                 (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
                 DirectoryPlugin,
-                vmux_ecs::UiStatePlugin::<vmux_ecs::event::FileUiState>::default(),
+                vmux_ecs::UiStatePlugin::<vmux_contract::event::FileUiState>::default(),
             ))
             .insert_non_send(Browsers::default())
             .add_observer(Self::deliver);
@@ -305,7 +305,7 @@ mod tests {
                 if let Some(state) = self
                     .app
                     .world()
-                    .get::<vmux_ecs::UiState<vmux_ecs::event::FileUiState>>(self.entity)
+                    .get::<vmux_ecs::UiState<vmux_contract::event::FileUiState>>(self.entity)
                     .and_then(|state| state.retained.as_ref())
                 {
                     let state = &state.document.breadcrumb;
@@ -366,7 +366,7 @@ mod tests {
             let state = fixture
                 .app
                 .world()
-                .get::<vmux_ecs::UiState<vmux_ecs::event::FileUiState>>(fixture.entity)
+                .get::<vmux_ecs::UiState<vmux_contract::event::FileUiState>>(fixture.entity)
                 .and_then(|state| state.retained.as_ref());
             if changed == 0 {
                 let state = &state.unwrap().document.breadcrumb;
@@ -435,7 +435,7 @@ mod tests {
         let state = fixture
             .app
             .world()
-            .get::<vmux_ecs::UiState<vmux_ecs::event::FileUiState>>(fixture.entity)
+            .get::<vmux_ecs::UiState<vmux_contract::event::FileUiState>>(fixture.entity)
             .and_then(|state| state.retained.as_ref())
             .unwrap();
         assert!(state.document.breadcrumb.entries.is_empty());

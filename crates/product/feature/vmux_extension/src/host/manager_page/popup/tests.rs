@@ -17,7 +17,7 @@ use crate::host::windows::ExtensionWindowsPlugin;
 use crate::protocol::{ApiRequest, ExtensionCallerContext};
 
 use super::*;
-use vmux_ecs::layout::stack::{CloseStackRequest, Stack};
+use vmux_contract::layout::stack::{CloseStackRequest, Stack};
 
 const ID: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 
@@ -51,7 +51,7 @@ impl Fixture {
         .add_message::<WindowResized>()
         .add_message::<WebviewLoadCompleted>()
         .add_message::<ExtensionModelEvent>()
-        .add_message::<vmux_ecs::OpenRequest>()
+        .add_message::<vmux_contract::OpenRequest>()
         .add_message::<CloseStackRequest>()
         .insert_non_send(Browsers::default())
         .init_resource::<IpcEventRawChannel>()
@@ -244,7 +244,7 @@ fn authentication_opens_in_the_modal_without_replacing_the_browser_stack() {
         fixture
             .app
             .world()
-            .resource::<Messages<vmux_ecs::OpenRequest>>()
+            .resource::<Messages<vmux_contract::OpenRequest>>()
             .is_empty()
     );
 }
@@ -323,7 +323,7 @@ fn extension_without_a_toolbar_document_can_open_an_authentication_modal() {
         fixture
             .app
             .world()
-            .resource::<Messages<vmux_ecs::OpenRequest>>()
+            .resource::<Messages<vmux_contract::OpenRequest>>()
             .is_empty()
     );
 }

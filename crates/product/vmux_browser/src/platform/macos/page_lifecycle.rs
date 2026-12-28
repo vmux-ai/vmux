@@ -3,13 +3,13 @@ use bevy_ecs::prelude::*;
 use vmux_api::PageIcon;
 use vmux_cef::core::prelude::{BinIpcEpoch, BinIpcNavigationRevision};
 use vmux_cef::prelude::HostWindow;
-use vmux_contract::layout::{LayoutOverlayDismissRequest, LayoutOverlayOpened};
-use vmux_ecs::PageMetadata;
-use vmux_ecs::layout::surface::{
+use vmux_contract::layout::surface::{
     LayoutCef, Loading, SurfaceBlocked, SurfaceHandoff, SurfaceHandoffFailed,
     SurfaceInteractionRestore, SurfacePaintReady,
 };
-use vmux_ecs::layout::window::WindowHierarchy;
+use vmux_contract::layout::window::WindowHierarchy;
+use vmux_contract::layout::{LayoutOverlayDismissRequest, LayoutOverlayOpened};
+use vmux_ecs::PageMetadata;
 use vmux_page::{LifecycleUpdate, PageInteractiveState};
 
 use super::native_focus::{HostedSurface, HostedSurfaceGeneration};
@@ -387,14 +387,14 @@ fn mark_handoff_painted(
         ),
         (With<SurfaceHandoff>, Without<SurfacePaintReady>),
     >,
-    navigations: Query<&vmux_ecs::PageNavigation>,
+    navigations: Query<&vmux_contract::PageNavigation>,
     mut commands: Commands,
 ) {
     for (entity, lifecycle, handoff, parent) in &pending {
         let Ok(navigation) = navigations.get(parent.parent()) else {
             continue;
         };
-        if !vmux_ecs::PageNavigationOps(*navigation).matches(handoff.navigation) {
+        if navigation.0 != handoff.navigation {
             continue;
         }
         let painted_after = lifecycle.navigation_revision > handoff.baseline_navigation_revision

@@ -2,11 +2,11 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 #[cfg(test)]
 use bevy_window::Window;
-use vmux_ecs::layout::space::Space;
+use vmux_contract::layout::space::Space;
 #[cfg(test)]
-use vmux_ecs::layout::space::SpaceId;
+use vmux_contract::layout::space::SpaceId;
 #[cfg(test)]
-use vmux_ecs::layout::window::WindowHost;
+use vmux_contract::layout::window::WindowHost;
 use vmux_ecs::{DomainSet, PipelinePlugin};
 use vmux_feature::command::CommandBarContextSnapshot;
 
@@ -29,8 +29,8 @@ fn spawn(mut commands: Commands) {
 
 fn update(
     spaces: Query<(Entity, &Name, Has<vmux_ecs::Active>), With<Space>>,
-    focused_window: vmux_ecs::layout::window::FocusedWindow,
-    hierarchy: vmux_ecs::layout::window::WindowHierarchy,
+    focused_window: vmux_contract::layout::window::FocusedWindow,
+    hierarchy: vmux_contract::layout::window::WindowHierarchy,
     mut state: Single<&mut CommandBarContextSnapshot>,
 ) {
     let mut label = String::new();

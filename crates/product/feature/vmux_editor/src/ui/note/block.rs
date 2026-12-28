@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use vmux_ui::dom::DomSelection;
 
 use dioxus::prelude::*;
-use vmux_ecs::event::{CompletionItem, FilePanelPick, NoteBlock, NoteBlockKind};
+use vmux_contract::event::{CompletionItem, FilePanelPick, NoteBlock, NoteBlockKind};
 use vmux_git::event::GitLineStatus;
 use vmux_ui::hooks::send;
 

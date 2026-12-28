@@ -11,9 +11,9 @@ use vmux_cef::prelude::{
     WebviewSource, WebviewWindowed, WebviewWindowedNativeFocus,
 };
 use vmux_contract::browser::{PopupHideRequest, PopupScriptRequest, PopupWebview};
+use vmux_contract::layout::projection::{ExtensionPopupProjection, ExtensionPopupSizeProjection};
+use vmux_contract::layout::surface::{Browser, LayoutCef};
 use vmux_contract::{FixedWindowOverlay, WindowOverlay};
-use vmux_ecs::layout::projection::{ExtensionPopupProjection, ExtensionPopupSizeProjection};
-use vmux_ecs::layout::surface::{Browser, LayoutCef};
 use vmux_ecs::{KeyboardOwner, PageMetadata};
 use vmux_flex::prelude::{Node, PositionType, Val, Visibility};
 

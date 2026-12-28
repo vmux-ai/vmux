@@ -15,9 +15,8 @@ use contributions::{
 use dispatch::{BookmarkMenuDispatchPlugin, BookmarkMenuMessage};
 use prompt::{BookmarkMenuInputPlugin, NewFolderInputRequest, RenameInputRequest};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-use vmux_ecs::{
-    Active, Bookmark, Collapsed, Folder, OpenPolicy, OpenRequest, PageMetadata, Pin, Uuid,
-};
+use vmux_contract::{Bookmark, Folder, OpenPolicy, OpenRequest, Pin};
+use vmux_ecs::{Active, Collapsed, PageMetadata, Uuid};
 use vmux_feature::command::{ResolvedMenuItem, ResolvedMenuItemKind};
 use vmux_i18n::Locale;
 use vmux_window::menu::{ContextMenu, Entry, Separator};
@@ -132,7 +131,7 @@ impl Command for SpawnBookmarkMenu {
 fn show(
     _non_send: NonSendMarker,
     mut reader: PopulatedMessageReader<ShowBookmarkMenuRequest>,
-    windows: Query<(Entity, &Window, Has<Active>), Without<vmux_ecs::TuiWindow>>,
+    windows: Query<(Entity, &Window, Has<Active>), Without<vmux_contract::TuiWindow>>,
     entries: Query<(
         Entity,
         &Uuid,

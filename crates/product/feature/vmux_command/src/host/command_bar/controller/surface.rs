@@ -5,8 +5,8 @@ use vmux_api::command_bar::{
     CommandBarReadyEvent, CommandBarRenderedEvent, CommandBarSizeEvent, DeactivateRequest,
 };
 use vmux_cef::prelude::*;
+use vmux_contract::launcher::{RendersLauncherPanel, RestoreKeyboardToStack};
 use vmux_ecs::KeyboardOwner;
-use vmux_ecs::launcher::{RendersLauncherPanel, RestoreKeyboardToStack};
 use vmux_ecs::time::Clock;
 use vmux_flex::{Display, Node, Visibility};
 

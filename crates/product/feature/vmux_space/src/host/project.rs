@@ -1,9 +1,9 @@
 use crate::settings::{SpaceConfig, SpaceKey, SpaceOverrides, SpaceProject};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
+use vmux_contract::event::{ProjectRow, ProjectRowKind};
+use vmux_contract::layout::space::{FocusedSpace, Space, SpaceHierarchy, SpaceId};
 use vmux_contract::store::WorkspaceStoredPlugin;
-use vmux_ecs::event::{ProjectRow, ProjectRowKind};
-use vmux_ecs::layout::space::{FocusedSpace, Space, SpaceHierarchy, SpaceId};
 
 use super::project_projection::SpaceProjectProjectionPlugin;
 use catalog::ProjectCatalogPlugin;

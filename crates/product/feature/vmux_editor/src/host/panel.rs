@@ -3,7 +3,9 @@ use vmux_ecs::UiIpcEventPlugin;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_ecs::event::{CompletionItem, FilePanelContent, FilePanelPick, FilePanelState, RefItem};
+use vmux_contract::event::{
+    CompletionItem, FilePanelContent, FilePanelPick, FilePanelState, RefItem,
+};
 
 use crate::lsp::manager::LspOrigin;
 use crate::rope::LineSlice;

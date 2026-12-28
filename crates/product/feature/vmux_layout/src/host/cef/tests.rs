@@ -2,7 +2,8 @@ use super::*;
 use vmux_api::{BinEvent, BuiltinIcon, PageIcon, UiEventPermissions};
 use vmux_cef::core::prelude::WebviewCefStateEvent;
 use vmux_cef::prelude::Browsers;
-use vmux_ecs::{CreatedAt, LastVisitedAt, PageMetadata, PrimitivesPlugin, Url, VisitCount};
+use vmux_contract::{Url, VisitCount};
+use vmux_ecs::{CreatedAt, LastVisitedAt, PageMetadata, PrimitivesPlugin};
 
 fn vmux_meta() -> PageMetadata {
     PageMetadata {

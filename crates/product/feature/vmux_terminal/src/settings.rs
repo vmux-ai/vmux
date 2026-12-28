@@ -3,7 +3,7 @@ use std::str::FromStr;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use serde::{Deserialize, Serialize};
-use vmux_ecs::LayoutStartupSet;
+use vmux_contract::LayoutStartupSet;
 use vmux_feature::manifest::FeatureManifest;
 use vmux_feature::settings::{
     DefaultShell, MonospaceFont, RawRonFields, SettingsError, SettingsSection,
@@ -23,14 +23,14 @@ impl Plugin for TerminalSettingsPlugin {
             .add_systems(Update, (sync_contracts, sync_close_confirmation));
         let world = app.world_mut();
         if world
-            .query::<&vmux_ecs::GlobalStartupDir>()
+            .query::<&vmux_contract::GlobalStartupDir>()
             .iter(world)
             .next()
             .is_none()
         {
             world.spawn((
                 Name::new("Global startup directory"),
-                vmux_ecs::GlobalStartupDir::default(),
+                vmux_contract::GlobalStartupDir::default(),
             ));
         }
         if world
@@ -78,7 +78,7 @@ fn sync_contracts(
     settings: Query<Ref<TerminalSettings>>,
     mut default_shells: Query<&mut DefaultShell>,
     mut fonts: Query<&mut MonospaceFont>,
-    mut startup_dirs: Query<&mut vmux_ecs::GlobalStartupDir>,
+    mut startup_dirs: Query<&mut vmux_contract::GlobalStartupDir>,
 ) {
     let Some(settings) = settings.iter().next() else {
         return;
@@ -117,14 +117,14 @@ fn sync_close_confirmation(
         (
             With<crate::Terminal>,
             Without<crate::ProcessExited>,
-            Without<vmux_ecs::layout::CloseRequiresConfirmation>,
+            Without<vmux_contract::layout::CloseRequiresConfirmation>,
         ),
     >,
     confirmed: Query<
         Entity,
         (
             With<crate::Terminal>,
-            With<vmux_ecs::layout::CloseRequiresConfirmation>,
+            With<vmux_contract::layout::CloseRequiresConfirmation>,
         ),
     >,
     mut commands: Commands,
@@ -140,13 +140,13 @@ fn sync_close_confirmation(
         for entity in &unconfirmed {
             commands
                 .entity(entity)
-                .insert(vmux_ecs::layout::CloseRequiresConfirmation);
+                .insert(vmux_contract::layout::CloseRequiresConfirmation);
         }
     } else {
         for entity in &confirmed {
             commands
                 .entity(entity)
-                .remove::<vmux_ecs::layout::CloseRequiresConfirmation>();
+                .remove::<vmux_contract::layout::CloseRequiresConfirmation>();
         }
     }
 }

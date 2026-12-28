@@ -2,18 +2,18 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::{Commands, SystemParam};
 use vmux_cef::prelude::Browsers;
-use vmux_ecs::PageMetadata;
-use vmux_ecs::browser::{
+use vmux_contract::browser::{
     BrowserClickRequest, BrowserFillRequest, BrowserHoverRequest, BrowserInteractResponse,
     BrowserPressKeyRequest, BrowserScrollRequest, BrowserScrollResponse, BrowserSelectRequest,
     BrowserSnapshotRequest,
 };
+use vmux_ecs::PageMetadata;
 
 use crate::page_backend::{PageDocRevision, PageScriptDispatch};
 use crate::snapshot::LastSnapshotRefs;
 use crate::targets::{BrowserTarget, BrowserTargetKind, BrowserTargets};
-pub use vmux_ecs::browser::SensitivePaneMask;
-use vmux_ecs::layout::stack::FocusedStack;
+pub use vmux_contract::browser::SensitivePaneMask;
+use vmux_contract::layout::stack::FocusedStack;
 use vmux_page::webview::cookie_consent::{AUTO_REJECT_COOKIE_BANNERS_JS, CookieConsentUrl};
 use vmux_page::webview::scripts::{
     ClickScript, FillScript, HoverScript, InteractionScript, KeyChordScript, ScrollScript,
@@ -79,7 +79,7 @@ impl PageInteractionTargets<'_, '_> {
         self.metadata
             .get(webview)
             .ok()
-            .is_some_and(|meta| vmux_ecs::browser::SensitiveUrl(&meta.url).is_sensitive())
+            .is_some_and(|meta| bool::from(vmux_contract::browser::SensitiveUrl(&meta.url)))
     }
 
     fn resolve_ref(&self, tool: &str, webview: Entity, reference: u32) -> Result<[i32; 4], String> {
@@ -515,23 +515,30 @@ mod tests {
 
     #[test]
     fn sensitive_url_policy_detects_banking_and_billing_pages() {
-        assert!(
-            vmux_ecs::browser::SensitiveUrl("https://billing.stripe.com/p/login").is_sensitive()
-        );
-        assert!(
-            vmux_ecs::browser::SensitiveUrl("https://mybank.example.com/accounts").is_sensitive()
-        );
-        assert!(
-            vmux_ecs::browser::SensitiveUrl("https://app.example.com/settings/invoices")
-                .is_sensitive()
-        );
-        assert!(
-            !vmux_ecs::browser::SensitiveUrl("https://en.wikipedia.org/wiki/Budget").is_sensitive()
-        );
-        assert!(!vmux_ecs::browser::SensitiveUrl("vmux://knowledge/").is_sensitive());
-        assert!(vmux_ecs::browser::SensitiveUrl("https://chase.com/login").is_sensitive());
-        assert!(vmux_ecs::browser::SensitiveUrl("https://coinbase.com/trade").is_sensitive());
-        assert!(vmux_ecs::browser::SensitiveUrl("https://app.example.com/transfer").is_sensitive());
+        assert!(bool::from(vmux_contract::browser::SensitiveUrl(
+            "https://billing.stripe.com/p/login"
+        )));
+        assert!(bool::from(vmux_contract::browser::SensitiveUrl(
+            "https://mybank.example.com/accounts"
+        )));
+        assert!(bool::from(vmux_contract::browser::SensitiveUrl(
+            "https://app.example.com/settings/invoices"
+        )));
+        assert!(!bool::from(vmux_contract::browser::SensitiveUrl(
+            "https://en.wikipedia.org/wiki/Budget"
+        )));
+        assert!(!bool::from(vmux_contract::browser::SensitiveUrl(
+            "vmux://knowledge/"
+        )));
+        assert!(bool::from(vmux_contract::browser::SensitiveUrl(
+            "https://chase.com/login"
+        )));
+        assert!(bool::from(vmux_contract::browser::SensitiveUrl(
+            "https://coinbase.com/trade"
+        )));
+        assert!(bool::from(vmux_contract::browser::SensitiveUrl(
+            "https://app.example.com/transfer"
+        )));
     }
 
     #[test]

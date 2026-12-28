@@ -34,7 +34,7 @@ pub use vmux_api::prompt_media::{
 pub use vmux_api::protocol::ApprovalDecision;
 pub use vmux_api::session::ModelOptionEntry;
 
-pub use vmux_ecs::event::ProjectBranch as ChatBranch;
+pub use crate::event::ProjectBranch as ChatBranch;
 
 mod composer;
 mod manager;

@@ -1,6 +1,6 @@
 use dioxus::prelude::*;
 use vmux_api::page_location::PageLocationUiState;
-use vmux_ecs::event::{ExplorerGoto, NoteBlock, OutlineRow};
+use vmux_contract::event::{ExplorerGoto, NoteBlock, OutlineRow};
 use vmux_ui::hooks::{UiStateBinding, send};
 use vmux_ui::scroll::{ScrollIntoView, SectionNavigation};
 
@@ -130,13 +130,7 @@ impl OutlineNavigation {
     }
 
     pub(super) fn follow(mut self, line: u32) {
-        let mut section = None;
-        for row in self.rows.read().iter() {
-            if row.contains(line) {
-                section = Some(row.line);
-            }
-        }
-        let Some(section) = section else {
+        let Some(section) = Option::from(InnermostSection(&self.rows.read(), line)) else {
             return;
         };
         if *self.line.peek() != Some(line) {
@@ -185,6 +179,19 @@ impl OutlineNavigation {
     }
 }
 
+#[derive(Clone, Copy)]
+struct InnermostSection<'a>(&'a [OutlineRow], u32);
+
+impl From<InnermostSection<'_>> for Option<u32> {
+    fn from(query: InnermostSection<'_>) -> Self {
+        query
+            .0
+            .iter()
+            .rfind(|row| row.line <= query.1 && query.1 <= row.end_line)
+            .map(|row| row.line)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -196,7 +203,7 @@ mod tests {
         rc::Rc,
     };
     use vmux_api::{BinEvent, UiStateFrame};
-    use vmux_ecs::event::{NoteBlockKind, NoteInline};
+    use vmux_contract::event::{NoteBlockKind, NoteInline};
     use vmux_ui::transport::{BytesListener, HostBinding, HostEffect, HostMeasurement, PageHost};
 
     #[derive(Default)]

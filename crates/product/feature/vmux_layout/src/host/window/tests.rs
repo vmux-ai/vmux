@@ -3,7 +3,8 @@ use crate::{Header, cef::LayoutCef, pane::Pane, stack::Stack};
 use bevy_ecs::relationship::Relationship;
 use bevy_ecs::system::SystemState;
 use bevy_window::Monitor;
-use vmux_ecs::{EffectiveStartupUrl, PageOpenRequest};
+use vmux_contract::EffectiveStartupUrl;
+use vmux_ecs::PageOpenRequest;
 
 #[derive(Resource, Default)]
 struct SizingWrites(usize);
@@ -172,7 +173,7 @@ fn scaffold_builds_tab_pane_stack_under_space() {
         primary_window: window,
         name: None,
         startup_dir: None,
-        content: TabLayoutSpawnContent::startup_url_or_prompt(),
+        content: TabLayoutSpawnContent::default(),
         clear_pending_stack: false,
         focus: true,
         retire_tab: None,
@@ -718,7 +719,7 @@ fn tab_request_with_missing_startup_dir_spawns_without_workspace() {
             primary_window: window,
             name: None,
             startup_dir: Some(root.path().join("missing")),
-            content: TabLayoutSpawnContent::startup_url_or_prompt(),
+            content: TabLayoutSpawnContent::default(),
             clear_pending_stack: false,
             focus: true,
             retire_tab: None,
@@ -758,7 +759,7 @@ fn tab_request_keeps_space_active_when_request_was_created() {
             primary_window: window,
             name: None,
             startup_dir: Some(startup_dir.path().to_path_buf()),
-            content: TabLayoutSpawnContent::startup_url_or_prompt(),
+            content: TabLayoutSpawnContent::default(),
             clear_pending_stack: false,
             focus: true,
             retire_tab: None,

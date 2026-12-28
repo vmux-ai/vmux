@@ -88,7 +88,7 @@ struct ResumeCatalog<'w, 's> {
             &'static crate::StageId,
             &'static Name,
             &'static vmux_ecs::Order,
-            Has<vmux_ecs::Terminal>,
+            Has<vmux_contract::Terminal>,
         ),
         With<crate::StageDefinition>,
     >,

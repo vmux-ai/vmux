@@ -1,7 +1,7 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_cef::prelude::Browsers;
-use vmux_ecs::event::{FileConfigEvent, FileErrorEvent, FileViewMode, FileViewModeSet};
+use vmux_contract::event::{FileConfigEvent, FileErrorEvent, FileViewMode, FileViewModeSet};
 use vmux_ecs::{UiEvent, UiIpcEventPlugin};
 
 use crate::event::DocumentConfigInput;
@@ -59,7 +59,7 @@ fn on_edit(
     let (header, mut node) = match ConfigFormatCodec(format).parse(&text) {
         Ok(parsed) => parsed,
         Err(message) => {
-            commands.trigger(vmux_ecs::FileUiStateWrite::from_event(
+            commands.trigger(vmux_contract::FileUiStateWrite::from_event(
                 entity,
                 &FileErrorEvent {
                     message,
@@ -70,7 +70,7 @@ fn on_edit(
         }
     };
     if let Err(message) = ConfigMutator(&mut node).apply(&trigger.event().payload.edit) {
-        commands.trigger(vmux_ecs::FileUiStateWrite::from_event(
+        commands.trigger(vmux_contract::FileUiStateWrite::from_event(
             entity,
             &FileErrorEvent {
                 message,
@@ -82,7 +82,7 @@ fn on_edit(
     let updated = match ConfigFormatCodec(format).serialize(header.as_deref(), &node) {
         Ok(serialized) => serialized,
         Err(message) => {
-            commands.trigger(vmux_ecs::FileUiStateWrite::from_event(
+            commands.trigger(vmux_contract::FileUiStateWrite::from_event(
                 entity,
                 &FileErrorEvent {
                     message,
@@ -177,7 +177,7 @@ fn send(
                 revision: revision.0,
             },
         };
-        commands.trigger(vmux_ecs::FileUiStateWrite::from_event(entity, &event));
+        commands.trigger(vmux_contract::FileUiStateWrite::from_event(entity, &event));
         commands
             .entity(entity)
             .insert((ConfigFormSent, ConfigTextFingerprint(hash)));

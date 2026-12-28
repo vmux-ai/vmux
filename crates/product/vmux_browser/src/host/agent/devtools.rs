@@ -1,11 +1,11 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_api::protocol::{AgentQueryResult, AgentRequestId, ClientMessage};
-use vmux_ecs::browser::{
+use vmux_contract::browser::{
     BrowserEvaluateRequest, BrowserEvaluateResponse, BrowserNetworkRequestsRequest,
     NetworkRequestsReply,
 };
-use vmux_ecs::layout::stack::ActivatePane;
+use vmux_contract::layout::stack::ActivatePane;
 use vmux_tool::ToolQueryMessage;
 use vmux_transport::ServiceRequest;
 

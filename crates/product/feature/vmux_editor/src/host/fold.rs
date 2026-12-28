@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 
 use crate::rope::{LineCount, LineSlice, Rope};
-use vmux_ecs::event::FoldGutter;
+use vmux_contract::event::FoldGutter;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FoldRegion {

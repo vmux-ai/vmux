@@ -3,14 +3,12 @@ use bevy_ecs::prelude::*;
 use bevy_window::prelude::*;
 use vmux_api::bookmark::SmartBookmarkFolder;
 use vmux_cef::prelude::HostWindow;
+use vmux_contract::notify::AgentDoneUnseen;
+use vmux_contract::{Bookmark, BookmarkOrder, Folder, Pin};
 use vmux_ecs::LastActivatedAt;
-use vmux_ecs::notify::AgentDoneUnseen;
 use vmux_ecs::page::{HostHistory, PageReady};
 use vmux_ecs::ui::UiIpcReady;
-use vmux_ecs::{
-    Active, Bookmark, BookmarkOrder, CascadeRemovePlugin, Collapsed, Folder, PageIdentity,
-    PageMetadata, Pin, Uuid,
-};
+use vmux_ecs::{Active, CascadeRemovePlugin, Collapsed, PageIdentity, PageMetadata, Uuid};
 use vmux_flex::prelude::*;
 use vmux_git::{GitDiffSource, RepoInfoCache};
 

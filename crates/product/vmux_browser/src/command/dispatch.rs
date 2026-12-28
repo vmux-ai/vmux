@@ -8,19 +8,20 @@ use bevy_ecs::system::SystemParam;
 use vmux_api::VmuxRoute;
 use vmux_api::deep_link::DeepLinkIntent;
 use vmux_cef::prelude::*;
+use vmux_contract::event::DeepLinkReceived;
+use vmux_contract::layout::space::{FocusedSpace, Space, SpaceHierarchy};
+use vmux_contract::layout::stack::{FocusedStack, LayoutFocus, Stack};
+use vmux_contract::layout::surface::{Browser, StackSurface, SurfaceBlocked, SurfaceCancelRequest};
+use vmux_contract::layout::tab::{Retiring, Tab};
+use vmux_contract::layout::window::{WindowHierarchy, WindowScope};
+use vmux_contract::page::{
+    HandlesPaneFontZoom, HandlesPaneRestart, PaneFontZoomChange, PaneFontZoomRequest,
+    PaneRestartRequest,
+};
 use vmux_contract::terminal::Terminal;
-use vmux_ecs::event::DeepLinkReceived;
-use vmux_ecs::layout::space::{FocusedSpace, Space, SpaceHierarchy};
-use vmux_ecs::layout::stack::{FocusedStack, LayoutFocus, Stack};
-use vmux_ecs::layout::surface::{Browser, StackSurface, SurfaceBlocked, SurfaceCancelRequest};
-use vmux_ecs::layout::tab::{Retiring, Tab};
-use vmux_ecs::layout::window::{WindowHierarchy, WindowScope};
 use vmux_ecs::{
     Active, DomainSet, PageOpenRequest, PageOpenTarget, PipelinePlugin,
-    page::{
-        HandlesPaneFontZoom, HandlesPaneRestart, HostHistoryDelta, HostHistoryStep,
-        PaneFontZoomChange, PaneFontZoomRequest, PaneRestartRequest,
-    },
+    page::{HostHistoryDelta, HostHistoryStep},
 };
 
 pub(super) struct CommandDispatchPlugin;
@@ -61,7 +62,7 @@ struct BrowserRequestTarget<'w, 's> {
     hierarchy: WindowHierarchy<'w, 's>,
     scope: WindowScope<'w, 's>,
     space_hierarchy: SpaceHierarchy<'w, 's>,
-    spaces: Query<'w, 's, &'static vmux_ecs::EffectiveStartupUrl, With<Space>>,
+    spaces: Query<'w, 's, &'static vmux_contract::EffectiveStartupUrl, With<Space>>,
     active_tabs:
         Query<'w, 's, (Entity, &'static ChildOf), (With<Tab>, With<Active>, Without<Retiring>)>,
     layout: LayoutFocus<'w, 's>,

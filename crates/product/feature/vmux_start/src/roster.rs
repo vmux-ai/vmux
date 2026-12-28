@@ -6,7 +6,7 @@ use vmux_api::command_bar::{
 use vmux_api::page::UiStateEmit;
 
 use vmux_api::icon::PageIcon;
-pub use vmux_ecs::launcher::{RepublishLauncher, Roster};
+pub use vmux_contract::launcher::{RepublishLauncher, Roster};
 
 pub struct RosterPlugin;
 

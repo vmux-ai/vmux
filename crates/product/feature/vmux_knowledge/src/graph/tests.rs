@@ -1,7 +1,7 @@
 use super::*;
 use crate::{RawNote, RawSnapshot};
 use bevy_ecs::system::RunSystemOnce;
-use vmux_ecs::event::{NoteBlockKind, NoteInline};
+use vmux_contract::event::{NoteBlockKind, NoteInline};
 use vmux_test::TestTempDir;
 
 struct GraphFixture {

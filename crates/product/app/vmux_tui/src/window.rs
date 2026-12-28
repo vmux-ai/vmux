@@ -7,10 +7,10 @@ use bevy_ecs::prelude::*;
 use bevy_window::prelude::*;
 use bevy_window::{WindowCloseRequested, WindowPosition, WindowResolution};
 use vmux_api::protocol::AgentCommandResult;
+use vmux_contract::TuiWindow;
 use vmux_contract::agent::{
     AgentCommandResponse, AgentRequestMessage, AgentRequestRoutePlugin, AgentRequestRouteSet,
 };
-use vmux_ecs::TuiWindow;
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
 
 use crate::platform::{WindowPresentRequest, WindowPresented};

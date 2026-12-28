@@ -2,7 +2,7 @@ use tracing::warn;
 
 use super::{
     ClipboardHasImage, ClipboardHtmlRead, ClipboardHtmlWrite, ClipboardImageFilePath,
-    ClipboardImagePng, ClipboardImageTiff, ClipboardQuery, ClipboardTextRead, ClipboardTextWrite,
+    ClipboardImagePng, ClipboardQuery, ClipboardTextRead, ClipboardTextWrite,
 };
 
 impl From<&str> for ClipboardTextWrite {
@@ -38,12 +38,6 @@ impl From<ClipboardQuery> for ClipboardHasImage {
 }
 
 impl From<ClipboardQuery> for ClipboardImagePng {
-    fn from(_: ClipboardQuery) -> Self {
-        Self(None)
-    }
-}
-
-impl From<ClipboardQuery> for ClipboardImageTiff {
     fn from(_: ClipboardQuery) -> Self {
         Self(None)
     }
