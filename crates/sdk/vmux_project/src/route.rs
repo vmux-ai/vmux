@@ -13,7 +13,6 @@ const RESERVED_SCHEMES: &[&str] = &[
     "mailto",
     "about",
     "blob",
-    "chrome",
     "javascript",
 ];
 
