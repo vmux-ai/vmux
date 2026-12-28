@@ -23,10 +23,11 @@ use super::{
     LspServerStartTask, LspSynced, PendingServerStart, RequestStamp,
 };
 use crate::host::editor::{EditReadOnly, FileView};
-use crate::host::language::LspEditDirty;
+use crate::host::language::LspChangeElapsed;
 use crate::lsp::ServerKey;
 use crate::lsp::registry::{LspRegistry, ResolvedServer};
 use crate::lsp::store;
+use vmux_ecs::Dirty;
 
 pub(super) struct ServersPlugin;
 
@@ -412,13 +413,13 @@ fn refresh_metadata(
 type UninitializedViews = (
     With<DocumentBinding>,
     Without<LspInitialized>,
-    Without<LspEditDirty>,
+    Without<Dirty<LspChangeElapsed>>,
 );
 
 fn sync_ready_buffers(
     views: Populated<
         (Entity, &FileView, EditReadOnly, &LspSynced),
-        (With<DocumentBinding>, Without<LspEditDirty>),
+        (With<DocumentBinding>, Without<Dirty<LspChangeElapsed>>),
     >,
     focused: Query<(), With<vmux_ecs::KeyboardOwner>>,
     lookup: vmux_lsp::Lookup,

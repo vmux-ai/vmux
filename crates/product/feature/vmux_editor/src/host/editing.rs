@@ -25,12 +25,11 @@ use vmux_feature::command::{KeyCombo, KeyContext, Keymap};
 #[cfg(test)]
 use crate::edit::EditCommand;
 use crate::edit::{Motion, Selection};
-use crate::host::explorer::{OpenEditorsDirty, OutlineDirty};
 use crate::host::keymap::{EditorKeymap, KeymapConfig};
-use crate::host::language::{LspEditDirty, WikiCompletionRequest};
+use crate::host::language::WikiCompletionRequest;
 use crate::host::markdown::ParsedNote;
 use crate::host::note::NoteSent;
-use crate::host::viewport::{CursorRenderRequest, FileViewport, FoldsDirty, ViewportRenderRequest};
+use crate::host::viewport::{CursorRenderRequest, FileViewport, ViewportRenderRequest};
 use crate::keymap::{KeyInput, Mods};
 use vmux_ecs::scroll::ScrollWindow;
 
@@ -40,7 +39,6 @@ pub(crate) mod document;
 pub(crate) mod effects;
 mod execution;
 pub(crate) mod input;
-mod projection;
 #[cfg(test)]
 mod tests;
 
@@ -80,7 +78,7 @@ impl Plugin for EditorPlugin {
             Update,
             (
                 reapply_keymap_on_change,
-                run_submitted_ex_lines.in_set(super::file_writes::FileWriteSet),
+                run_submitted_ex_lines.in_set(super::file_lifecycle::FileWriteSet),
             ),
         )
         .add_observer(open_file_find)

@@ -5,8 +5,8 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::prelude::{Changed, Commands};
 use vmux_cef::prelude::Browsers;
 use vmux_contract::event::{OutlineEvent, OutlineRow};
+use vmux_ecs::Dirty;
 
-use super::OutlineDirty;
 use crate::host::editor::FileView;
 use crate::host::file_lifecycle::EditorFileLoadedSet;
 use crate::host::markdown::ParsedNote;
@@ -114,7 +114,7 @@ impl From<OutlineRows> for Vec<OutlineRow> {
 }
 
 type DirtyOutline = (
-    With<OutlineDirty>,
+    With<Dirty<OutlineRows>>,
     With<vmux_ecs::page::PageReady>,
     With<FileInitialMetaSent>,
 );
@@ -126,7 +126,7 @@ fn emit_markdown(
 ) {
     for (entity, edit, file) in &query {
         if !ParsedNote::supports(&file.path) {
-            commands.entity(entity).remove::<OutlineDirty>();
+            commands.entity(entity).remove::<Dirty<OutlineRows>>();
             continue;
         }
         if !browsers
@@ -142,7 +142,7 @@ fn emit_markdown(
             entity,
             &OutlineEvent { items },
         ));
-        commands.entity(entity).remove::<OutlineDirty>();
+        commands.entity(entity).remove::<Dirty<OutlineRows>>();
     }
 }
 
@@ -201,7 +201,7 @@ mod tests {
                 .spawn((
                     FileView { path },
                     editor,
-                    OutlineDirty,
+                    Dirty::<OutlineRows>::new(),
                     vmux_ecs::page::PageReady {},
                 ))
                 .id();
@@ -287,7 +287,7 @@ mod tests {
         fixture.app.world_mut().entity_mut(fixture.page).insert((
             FileView { path },
             editor,
-            OutlineDirty,
+            Dirty::<OutlineRows>::new(),
         ));
         fixture.metadata(2);
         fixture.app.update();

@@ -10,7 +10,7 @@ use vmux_job::{BlockingTaskFailed, BlockingTaskRunning, JobSet};
 
 use super::edit::highlight_cache::HighlightCache;
 use super::editor::{Editor, EditorBundle, FileDocumentRevision, FileView};
-use super::explorer::OutlineDirty;
+use super::explorer::OutlineRows;
 use super::file_jobs::{
     Bytes, BytesOutcome, Directory, DirectoryOutcome, FileJobsPlugin, Inspect, InspectOutcome,
 };
@@ -174,7 +174,7 @@ fn accept(
                 commands
                     .entity(entity)
                     .remove::<NoteSent>()
-                    .insert(OutlineDirty);
+                    .insert(vmux_ecs::Dirty::<OutlineRows>::new());
             }
             continue;
         }
@@ -514,7 +514,7 @@ fn loaded(
             commands
                 .entity(view)
                 .remove::<NoteSent>()
-                .insert(OutlineDirty);
+                .insert(vmux_ecs::Dirty::<OutlineRows>::new());
         }
         commands.entity(op).despawn();
     }

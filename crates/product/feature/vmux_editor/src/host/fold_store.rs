@@ -11,12 +11,13 @@ use bevy_app::prelude::*;
 use bevy_app::prelude::{App, Plugin};
 use bevy_ecs::prelude::Commands;
 use bevy_ecs::prelude::*;
-use vmux_ecs::{JobWake, Revision};
+use vmux_ecs::{Dirty, JobWake, Revision};
 use vmux_profile::{ActiveProfile, ProfileDirectories};
 
 use super::editor::FileView;
 use super::file_lifecycle::EditorFileLoadedSet;
-use super::viewport::{CursorRenderRequest, FoldsDirty, ViewportRenderRequest};
+use super::fold::FoldState;
+use super::viewport::{CursorRenderRequest, ViewportRenderRequest};
 
 pub(super) struct FoldStorePlugin;
 
@@ -86,7 +87,7 @@ fn attach(
             continue;
         }
         if binding.is_some() {
-            commands.entity(entity).remove::<FoldsDirty>();
+            commands.entity(entity).remove::<Dirty<FoldState>>();
         }
         commands.entity(entity).insert(Binding {
             ticket: ticket.clone(),
@@ -99,7 +100,7 @@ fn attach(
 }
 
 fn forward(
-    views: Populated<(Entity, &FileView, EditReadOnly, &Binding), With<FoldsDirty>>,
+    views: Populated<(Entity, &FileView, EditReadOnly, &Binding), With<Dirty<FoldState>>>,
     roots: Query<(&Root, &Scope, Option<&Loaded>, &State)>,
     mut updates: MessageWriter<UpdateRequest>,
     mut retries: MessageWriter<RetryRequest>,
@@ -137,14 +138,14 @@ fn forward(
         if state.error.is_some() {
             retries.write(RetryRequest(binding.ticket.clone()));
         }
-        commands.entity(entity).remove::<FoldsDirty>();
+        commands.entity(entity).remove::<Dirty<FoldState>>();
     }
 }
 
 fn project(
     roots: Query<(&Root, &Scope, Option<&Loaded>)>,
     records: Query<(&FileId, &Collapsed, &Revision, &ChildOf), With<Record>>,
-    mut views: Populated<(Entity, &FileView, Edit, &mut Binding, Has<FoldsDirty>)>,
+    mut views: Populated<(Entity, &FileView, Edit, &mut Binding, Has<Dirty<FoldState>>)>,
     mut commands: Commands,
 ) {
     for (entity, file, mut editor, mut binding, dirty) in &mut views {

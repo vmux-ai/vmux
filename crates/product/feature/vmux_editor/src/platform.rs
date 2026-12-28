@@ -24,9 +24,6 @@ mod unix;
 #[cfg(target_os = "windows")]
 mod windows;
 
-#[derive(Clone, Copy)]
-pub(crate) struct NonblockOpenOptions(pub(crate) ());
-
 pub(crate) struct ExternalOpenCommand(pub(crate) Command);
 
 #[derive(Clone, Copy)]

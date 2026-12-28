@@ -1,5 +1,3 @@
-use std::fs::OpenOptions;
-use std::os::unix::fs::OpenOptionsExt;
 #[cfg(not(target_os = "macos"))]
 use std::path::Path;
 #[cfg(not(target_os = "macos"))]
@@ -8,7 +6,6 @@ use std::process::Command;
 use bevy_app::{App, Plugin};
 use vmux_lsp::LspEnvConfig;
 
-use super::NonblockOpenOptions;
 #[cfg(not(target_os = "macos"))]
 use super::{ExternalOpenCommand, NativeVideoSupport, VimDesktopShortcut, VscodePlatformChord};
 #[cfg(not(target_os = "macos"))]
@@ -23,13 +20,6 @@ impl Plugin for PlatformEditorPlugin {
         if !app.world().contains_resource::<LspEnvConfig>() {
             app.insert_resource(LspEnvConfig::default());
         }
-    }
-}
-
-impl From<&mut OpenOptions> for NonblockOpenOptions {
-    fn from(options: &mut OpenOptions) -> Self {
-        options.custom_flags(libc::O_NONBLOCK);
-        Self(())
     }
 }
 

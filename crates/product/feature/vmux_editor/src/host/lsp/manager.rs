@@ -1,4 +1,4 @@
-use crate::host::language::LspEditDirty;
+use crate::host::language::LspChangeElapsed;
 use std::path::{Path, PathBuf};
 
 use bevy_app::prelude::*;
@@ -225,7 +225,7 @@ pub struct LspManager<'w, 's> {
     snapshots: Query<'w, 's, &'static BufferSnapshot>,
     synced: Query<'w, 's, &'static LspSynced>,
     views: Query<'w, 's, &'static FileView>,
-    unsent: Query<'w, 's, (), With<LspEditDirty>>,
+    unsent: Query<'w, 's, (), With<vmux_ecs::Dirty<LspChangeElapsed>>>,
     roots: Query<'w, 's, (Entity, &'static vmux_ecs::Cwd), With<WorkspaceRoot>>,
 }
 

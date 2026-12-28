@@ -29,7 +29,6 @@ impl SearchFixture {
                 bevy_time::TimePlugin,
                 TestCorePlugins,
             ),
-            crate::contract::ContractPlugin,
             SearchPlugin,
         ))
         .init_non_send::<Browsers>()

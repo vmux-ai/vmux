@@ -7,7 +7,7 @@ use vmux_contract::event::{
     ExplorerCloseEditor, ExplorerDocument, ExplorerFileDeleted, ExplorerFileRenamed,
     ExplorerGotoLineRequest, ExplorerNavigateRequest, ExplorerPanelConfig, ExplorerPanelWidthSaved,
 };
-use vmux_ecs::UiIpcEventPlugin;
+use vmux_ecs::{Dirty, UiIpcEventPlugin};
 use vmux_feature::settings::SettingsSaveRequest;
 
 use crate::EditorSettings;
@@ -42,14 +42,6 @@ impl Plugin for ExplorerPlugin {
 }
 
 pub(super) struct TabsPlugin;
-
-#[derive(Component)]
-#[component(storage = "SparseSet")]
-pub(super) struct OutlineDirty;
-
-#[derive(Component)]
-#[component(storage = "SparseSet")]
-pub(super) struct OpenEditorsDirty;
 
 #[derive(Component, Default)]
 pub(super) struct ExplorerState {
@@ -164,7 +156,9 @@ fn on_file_deleted(
             .open_editors
             .retain(|open| !open.starts_with(&event.path));
     }
-    commands.entity(event.entity).insert(OpenEditorsDirty);
+    commands
+        .entity(event.entity)
+        .insert(Dirty::<ExplorerState>::new());
     commands.queue(crate::host::parked_edits::EvictDeletedBuffers {
         owner: event.entity,
         path: event.path.clone(),
@@ -184,7 +178,9 @@ fn on_file_renamed(
             }
         }
     }
-    commands.entity(event.entity).insert(OpenEditorsDirty);
+    commands
+        .entity(event.entity)
+        .insert(Dirty::<ExplorerState>::new());
     commands.queue(crate::host::parked_edits::RelocateBuffers {
         owner: event.entity,
         old_path: event.old_path.clone(),

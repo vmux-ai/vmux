@@ -132,7 +132,7 @@ struct WorkspaceEdits<'w, 's> {
         With<super::parked_edits::Parked>,
     >,
     manager: crate::lsp::manager::LspManager<'w, 's>,
-    unsent: Query<'w, 's, (), With<super::language::LspEditDirty>>,
+    unsent: Query<'w, 's, (), With<vmux_ecs::Dirty<super::language::LspChangeElapsed>>>,
     replies: MessageWriter<'w, crate::lsp::server_request::ServerReply>,
     commands: Commands<'w, 's>,
 }

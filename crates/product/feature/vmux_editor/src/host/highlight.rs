@@ -1,7 +1,6 @@
 use std::path::Path;
 
-use bevy_app::{App, Plugin};
-use bevy_ecs::prelude::{Component, Name};
+use bevy_ecs::prelude::Component;
 use syntect::highlighting::Style;
 use syntect::parsing::{SyntaxReference, SyntaxSet};
 use syntect::util::LinesWithEndings;
@@ -9,25 +8,6 @@ use vmux_contract::event::{FileEncoding, FileLine, FoldGutter, StyledSpan};
 use vmux_syntax::{HighlightSpan, Palette};
 
 use crate::platform::BoundedRegularFile;
-
-pub(crate) struct HighlightPlugin;
-
-impl Plugin for HighlightPlugin {
-    fn build(&self, app: &mut App) {
-        let world = app.world_mut();
-        if world
-            .query::<&HighlightScheme>()
-            .iter(world)
-            .next()
-            .is_none()
-        {
-            world.spawn((
-                Name::new("Editor highlight scheme"),
-                HighlightScheme::default(),
-            ));
-        }
-    }
-}
 
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct HighlightScheme {
