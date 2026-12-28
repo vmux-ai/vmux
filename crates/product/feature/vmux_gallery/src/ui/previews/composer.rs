@@ -1,9 +1,10 @@
 use crate::{
-    GalleryAgentRequest, GalleryAttachRequest, GalleryBranchRequest, GalleryCheckedRequest,
-    GalleryClickRequest, GalleryCursorRequest, GalleryEffortRequest, GalleryMenuRequest,
-    GalleryModelRequest, GalleryPasteRequest, GalleryPermissionRequest, GalleryProjectRequest,
-    GalleryRemoveAttachmentRequest, GalleryStatusRequest, GalleryStopRequest, GallerySubmitRequest,
-    GalleryTextRequest, GalleryUiState, Story,
+    Examples, GalleryAgentRequest, GalleryAttachRequest, GalleryBranchRequest,
+    GalleryCheckedRequest, GalleryClickRequest, GalleryCursorRequest, GalleryEffortRequest,
+    GalleryMenuRequest, GalleryModelRequest, GalleryPasteRequest, GalleryPermissionRequest,
+    GalleryProjectRequest, GalleryRemoveAttachmentRequest, GalleryStatusRequest,
+    GalleryStopRequest, GallerySubmitRequest, GalleryTextRequest, GalleryUiState, Story,
+    StoryDefinition,
 };
 use dioxus::prelude::component;
 use dioxus::prelude::*;
@@ -110,7 +111,7 @@ pub(crate) fn ComposerPreview(state: GalleryUiState) -> Element {
 #[component]
 fn ComposerStrip(state: GalleryUiState) -> Element {
     let revision = state.revision;
-    let examples = crate::Examples::localized(&state.examples);
+    let examples = Examples::from(&state.examples);
     let opened = match state.menu.as_str() {
         "agent" => Some(ComposerMenuKind::Agent),
         "model" => Some(ComposerMenuKind::Model),
@@ -267,7 +268,7 @@ pub(crate) fn MenuPreview(state: GalleryUiState) -> Element {
             div { class: "relative min-h-80",
                 Button { variant: ButtonVariant::Secondary,
                     onclick: move |_| { let _ = send(&GalleryMenuRequest { revision, menu: menu.into() }); },
-                    "{state.story.name()}"
+                    "{StoryDefinition::from(state.story).title}"
                 }
                 if state.menu == menu {
                     MenuPopup { state: state.clone() }
@@ -304,7 +305,7 @@ pub(crate) fn MenuPreview(state: GalleryUiState) -> Element {
 #[component]
 fn MenuPopup(state: GalleryUiState) -> Element {
     let revision = state.revision;
-    let examples = crate::Examples::localized(&state.examples);
+    let examples = Examples::from(&state.examples);
     let hover = EventHandler::new(move |cursor| {
         let _ = send(&GalleryCursorRequest { revision, cursor });
     });

@@ -1,6 +1,7 @@
 use bevy_app::prelude::{App, Plugin};
 use bevy_ecs::prelude::Component;
 use preview::PreviewPlugin;
+use std::mem;
 use vmux_ecs::page::HostedUiPlugin;
 use vmux_ecs::{UiIpcEventPlugin, UiState};
 use vmux_feature::manifest::FeaturePlugin;
@@ -13,7 +14,7 @@ use crate::{
     GalleryPasteRequest, GalleryPermissionRequest, GalleryPresetRequest, GalleryProgressRequest,
     GalleryProjectRequest, GalleryRemoveAttachmentRequest, GalleryResetRequest,
     GallerySidebarFilterRequest, GalleryStatusRequest, GalleryStopRequest, GallerySubmitRequest,
-    GalleryTextRequest, GalleryUiState, Story,
+    GalleryTextRequest, GalleryUiState, Story, StoryDefinition,
 };
 
 mod args;
@@ -210,9 +211,9 @@ impl From<(Preview, Story)> for Preview {
         let next = Self {
             story,
             revision: previous.revision.wrapping_add(1),
-            sidebar_filter: std::mem::take(&mut previous.sidebar_filter),
+            sidebar_filter: mem::take(&mut previous.sidebar_filter),
             ..Self::default()
         };
-        Self::from((next, &story.definition().defaults))
+        Self::from((next, &StoryDefinition::from(story).defaults))
     }
 }

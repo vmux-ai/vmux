@@ -720,10 +720,6 @@ crates/product/feature/vmux_extension/src/snapshot.rs|ExtensionGrants|2
 crates/product/feature/vmux_extension/src/snapshot.rs|Index|3
 crates/product/feature/vmux_extension/src/store.rs|ExtensionStore|13
 crates/product/feature/vmux_extension/src/webstore.rs|ChromeWebStore|2
-crates/product/feature/vmux_gallery/src/catalog.rs|Story|7
-crates/product/feature/vmux_gallery/src/host/args.rs|ArgsValidator|1
-crates/product/feature/vmux_gallery/src/lib.rs|Examples|1
-crates/product/feature/vmux_gallery/src/lib.rs|StoryPreset|1
 crates/product/feature/vmux_history/src/ui.rs|HistoryTimeline|3
 crates/product/feature/vmux_history/src/ui.rs|HistoryVirtualPlan|1
 crates/product/feature/vmux_input/src/platform/macos.rs|NativeKeyboardQueue|3

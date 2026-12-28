@@ -1,11 +1,10 @@
 use bevy_ecs::prelude::*;
 use dioxus::prelude::*;
-use vmux_app::gallery::Story;
+use vmux_app::gallery::{Story, StoryDefinition};
 use vmux_app::prelude::*;
 use vmux_sdk::{DefaultPlugins, DesktopConfig, DesktopPlugin};
 
 fn main() {
-    // Launch a searchable browser over the static vmux_gallery story catalog.
     let mut config = DesktopConfig::new("Vmux Gallery Catalog")
         .size(900, 580)
         .page(&GALLERY_PAGE)
@@ -30,7 +29,6 @@ static GALLERY_PAGE: Page = Page::pane("app://feature-gallery/", GalleryPageView
         SelectStoryEvent::PERMISSION,
     ]);
 
-// Tracks the current search query and selected story index for the Gallery view.
 struct GalleryDemoPlugin;
 
 impl Plugin for GalleryDemoPlugin {
@@ -111,18 +109,23 @@ fn publish_gallery(
         .iter()
         .enumerate()
         .filter(|(_, story)| {
+            let def = StoryDefinition::from(**story);
             needle.is_empty()
-                || story.name().to_ascii_lowercase().contains(&needle)
-                || story.category().to_ascii_lowercase().contains(&needle)
+                || def.title.to_ascii_lowercase().contains(&needle)
+                || def.category.to_ascii_lowercase().contains(&needle)
         })
-        .map(|(index, story)| StoryRowView {
-            index,
-            name: story.name().to_string(),
-            category: story.category().to_string(),
-            selected: index == state.selected,
+        .map(|(index, story)| {
+            let def = StoryDefinition::from(*story);
+            StoryRowView {
+                index,
+                name: def.title,
+                category: def.category,
+                selected: index == state.selected,
+            }
         })
         .collect();
     let current = Story::ALL[state.selected.min(Story::ALL.len().saturating_sub(1))];
+    let current_def = StoryDefinition::from(current);
 
     writer.sync_all(
         pages,
@@ -130,9 +133,9 @@ fn publish_gallery(
             filter: state.filter.clone(),
             total_stories: Story::ALL.len(),
             stories,
-            selected_name: current.name().to_string(),
-            selected_category: current.category().to_string(),
-            metadata_ron: current.metadata_source().to_string(),
+            selected_name: current_def.title,
+            selected_category: current_def.category,
+            metadata_ron: <&str>::from(current).to_string(),
         },
     );
 }

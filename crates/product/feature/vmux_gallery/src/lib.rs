@@ -3,6 +3,14 @@ pub(crate) use catalog::RegisteredStory;
 pub use catalog::Story;
 #[cfg(feature = "host")]
 pub use host::GalleryPlugin;
+use vmux_api::address::PageAddress;
+use vmux_api::command_bar::CommandPaletteAgent;
+use vmux_api::mcp::McpServersUiState;
+use vmux_api::prompt_media::{PromptComposerAttachment, PromptMediaOption};
+use vmux_api::protocol::AcpModeOption;
+use vmux_api::session::ModelOptionEntry;
+use vmux_api::space::{ProjectBranch, ProjectRow};
+use vmux_contract::event::FileDirEntry;
 #[cfg(feature = "ui")]
 use vmux_ui::i18n::{TranslationValue, translate, translate_with};
 #[cfg(feature = "host")]
@@ -17,7 +25,7 @@ pub mod ui;
 
 #[vmux_api::ui_state(Default)]
 pub struct GalleryUiState {
-    pub address: vmux_api::address::PageAddress,
+    pub address: PageAddress,
     pub examples: Examples,
     pub story: Story,
     pub disabled: bool,
@@ -51,21 +59,21 @@ pub struct GalleryUiState {
 
 #[vmux_api::contract(Default)]
 pub struct Examples {
-    pub files: Vec<vmux_contract::event::FileDirEntry>,
-    pub agents: Vec<vmux_api::command_bar::CommandPaletteAgent>,
-    pub models: Vec<vmux_api::session::ModelOptionEntry>,
-    pub modes: Vec<vmux_api::protocol::AcpModeOption>,
-    pub projects: Vec<vmux_api::space::ProjectRow>,
-    pub branches: Vec<vmux_api::space::ProjectBranch>,
-    pub media: Vec<vmux_api::prompt_media::PromptMediaOption>,
-    pub attachments: Vec<vmux_api::prompt_media::PromptComposerAttachment>,
-    pub mcp: vmux_api::mcp::McpServersUiState,
+    pub files: Vec<FileDirEntry>,
+    pub agents: Vec<CommandPaletteAgent>,
+    pub models: Vec<ModelOptionEntry>,
+    pub modes: Vec<AcpModeOption>,
+    pub projects: Vec<ProjectRow>,
+    pub branches: Vec<ProjectBranch>,
+    pub media: Vec<PromptMediaOption>,
+    pub attachments: Vec<PromptComposerAttachment>,
+    pub mcp: McpServersUiState,
 }
 
 #[cfg(feature = "ui")]
-impl Examples {
-    pub(crate) fn localized(&self) -> Self {
-        let mut examples = self.clone();
+impl From<&Examples> for Examples {
+    fn from(source: &Examples) -> Self {
+        let mut examples = source.clone();
         for model in &mut examples.models {
             let key = match model.id.as_str() {
                 "balanced" => "gallery-model-balanced",
@@ -254,10 +262,10 @@ pub struct StoryPreset {
 }
 
 #[cfg(any(feature = "ui", test))]
-impl StoryPreset {
-    pub(crate) fn label_key(&self) -> String {
+impl From<&StoryPreset> for String {
+    fn from(preset: &StoryPreset) -> Self {
         let mut key = String::from("gallery-preset-");
-        for (index, character) in self.name.chars().enumerate() {
+        for (index, character) in preset.name.chars().enumerate() {
             if character.is_ascii_uppercase() {
                 if index > 0 {
                     key.push('-');
@@ -271,9 +279,9 @@ impl StoryPreset {
     }
 }
 
-#[derive(Clone, Debug, serde::Deserialize)]
+#[derive(Clone, Debug, Default, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(crate) struct StoryDefinition {
+pub struct StoryDefinition {
     pub id: String,
     pub title: String,
     pub category: String,
@@ -308,6 +316,8 @@ pub struct GalleryIconSizeRequest {
 mod tests {
     use super::*;
     use fluent_syntax::{ast::Entry, parser};
+    use ron::Options;
+    use ron::extensions::Extensions;
     use std::collections::HashSet;
 
     #[test]
@@ -321,12 +331,12 @@ mod tests {
             }
         }
         for story in Story::ALL {
-            let definition = story.definition();
+            let definition = StoryDefinition::from(story);
             for preset in definition.presets {
                 assert!(
-                    messages.contains(preset.label_key().as_str()),
+                    messages.contains(String::from(&preset).as_str()),
                     "missing display label for {} / {}",
-                    story.name(),
+                    definition.title,
                     preset.name,
                 );
             }
@@ -338,7 +348,10 @@ mod tests {
         let mut ids = HashSet::new();
         for (index, story) in Story::ALL.into_iter().enumerate() {
             assert_eq!(story as usize, index);
-            let definition = story.definition();
+            let definition: StoryDefinition = Options::default()
+                .with_default_extension(Extensions::IMPLICIT_SOME)
+                .from_str(<&str>::from(story))
+                .expect("compiled story metadata must decode");
             assert!(!definition.id.trim().is_empty(), "{story:?}");
             assert!(
                 ids.insert(definition.id.clone()),

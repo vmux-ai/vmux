@@ -7,6 +7,7 @@ use vmux_api::prompt_media::{PromptComposerAttachment, PromptMediaOption};
 use vmux_api::protocol::AcpModeOption;
 use vmux_api::session::ModelOptionEntry;
 use vmux_api::space::{ProjectBranch, ProjectRow};
+use vmux_contract::event::FileDirEntry;
 
 impl From<&Preview> for Examples {
     fn from(preview: &Preview) -> Self {
@@ -52,7 +53,7 @@ impl From<&Preview> for Examples {
             });
         }
         for (name, is_dir) in [("src", true), ("example.rs", false), ("Cargo.toml", false)] {
-            examples.files.push(vmux_contract::event::FileDirEntry {
+            examples.files.push(FileDirEntry {
                 name: name.into(),
                 path: format!("/example/{name}"),
                 is_dir,

@@ -508,14 +508,6 @@ crates/product/feature/vmux_extension/src/install/tests.rs|9
 crates/product/feature/vmux_extension/src/manifest.rs|3
 crates/product/feature/vmux_extension/src/snapshot.rs|2
 crates/product/feature/vmux_extension/src/store.rs|1
-crates/product/feature/vmux_gallery/src/catalog.rs|1
-crates/product/feature/vmux_gallery/src/host.rs|1
-crates/product/feature/vmux_gallery/src/host/args.rs|2
-crates/product/feature/vmux_gallery/src/host/examples.rs|1
-crates/product/feature/vmux_gallery/src/host/interaction.rs|1
-crates/product/feature/vmux_gallery/src/host/preview.rs|2
-crates/product/feature/vmux_gallery/src/host/tests.rs|1
-crates/product/feature/vmux_gallery/src/lib.rs|10
 crates/product/feature/vmux_history/src/host.rs|1
 crates/product/feature/vmux_history/src/host/query.rs|4
 crates/product/feature/vmux_history/src/host/spawn.rs|10

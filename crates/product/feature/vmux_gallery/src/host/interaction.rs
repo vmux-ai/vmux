@@ -1,6 +1,7 @@
 use super::Preview;
 use bevy_app::prelude::{App, Plugin};
 use bevy_ecs::prelude::{On, Query};
+use std::mem;
 use vmux_ecs::UiEvent;
 
 use crate::{
@@ -143,7 +144,7 @@ fn reset(event: On<UiEvent<GalleryResetRequest>>, mut previews: Query<&mut Previ
         return;
     };
     let story = preview.story;
-    *preview = Preview::from((std::mem::take(&mut *preview), story));
+    *preview = Preview::from((mem::take(&mut *preview), story));
 }
 
 fn menu(event: On<UiEvent<GalleryMenuRequest>>, mut previews: Query<&mut Preview>) {

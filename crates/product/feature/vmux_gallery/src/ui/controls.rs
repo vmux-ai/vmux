@@ -1,4 +1,6 @@
-use crate::{ArgsPatch, GalleryConfigureRequest, GalleryPresetRequest, GalleryUiState};
+use crate::{
+    ArgsPatch, GalleryConfigureRequest, GalleryPresetRequest, GalleryUiState, StoryDefinition,
+};
 use dioxus::prelude::component;
 use dioxus::prelude::*;
 use vmux_ui::components::button::{Button, ButtonSize, ButtonVariant};
@@ -12,7 +14,7 @@ use vmux_ui::icon::{LineIcon, LineIconView};
 #[component]
 pub(super) fn StoryControls(state: GalleryUiState) -> Element {
     let revision = state.revision;
-    let fields = state.story.control_names();
+    let fields = StoryDefinition::from(state.story).controls;
     let has_field = |name: &str| fields.iter().any(|field| field == name);
     rsx! {
         details { class: "group rounded-xl bg-foreground/[0.025] p-4 text-xs", open: true,
@@ -28,7 +30,7 @@ pub(super) fn StoryControls(state: GalleryUiState) -> Element {
                 for (index, preset) in state.presets.iter().enumerate() {
                     Button { variant: ButtonVariant::Secondary, size: ButtonSize::Xs, class: "rounded-md",
                         onclick: move |_| { let _ = send(&GalleryPresetRequest { revision, index }); },
-                        {translate(&crate::StoryPreset::label_key(preset))}
+                        {translate(&String::from(preset))}
                     }
                 }
             }

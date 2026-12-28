@@ -1,6 +1,6 @@
 #![allow(non_snake_case)]
 
-use crate::{GallerySidebarFilterRequest, GalleryUiState, RegisteredStory, Story};
+use crate::{GallerySidebarFilterRequest, GalleryUiState, RegisteredStory, Story, StoryDefinition};
 use controls::StoryControls;
 use dioxus::prelude::component;
 use dioxus::prelude::*;
@@ -31,7 +31,7 @@ pub fn Page() -> Element {
     let catalog = use_hook(|| {
         Story::ALL
             .into_iter()
-            .map(|story| (story, story.definition()))
+            .map(|story| (story, StoryDefinition::from(story)))
             .collect::<Vec<_>>()
     });
     let binding = use_ui_state::<GalleryUiState>();

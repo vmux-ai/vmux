@@ -26,8 +26,9 @@ pub(crate) fn IconLibrary(state: GalleryUiState) -> Element {
         if format!("LineIcon::{name}")
             .to_ascii_lowercase()
             .contains(&query)
+            && let Some(icon) = LineIcon::parse(name)
         {
-            lines.push((name, LineIcon::parse(name).expect("declared line icon")));
+            lines.push((name, icon));
         }
     }
     let mut builtins = Vec::new();
@@ -35,11 +36,9 @@ pub(crate) fn IconLibrary(state: GalleryUiState) -> Element {
         if format!("BuiltinIcon::{name}")
             .to_ascii_lowercase()
             .contains(&query)
+            && let Ok(icon) = ron::from_str::<BuiltinIcon>(name)
         {
-            builtins.push((
-                name,
-                ron::from_str::<BuiltinIcon>(name).expect("declared builtin icon"),
-            ));
+            builtins.push((name, icon));
         }
     }
     let mut git = Vec::new();
@@ -48,11 +47,9 @@ pub(crate) fn IconLibrary(state: GalleryUiState) -> Element {
         if format!("GitSymbol::{name}")
             .to_ascii_lowercase()
             .contains(&query)
+            && let Ok(symbol) = ron::from_str::<GitSymbol>(name)
         {
-            git.push((
-                name,
-                ron::from_str::<GitSymbol>(name).expect("declared Git symbol"),
-            ));
+            git.push((name, symbol));
         }
     }
     let mut files = Vec::new();
@@ -166,8 +163,9 @@ pub(crate) fn IconLibrary(state: GalleryUiState) -> Element {
         if format!("AgentIcon::{name}")
             .to_ascii_lowercase()
             .contains(&query)
+            && let Some(icon) = AgentIcon::parse(name)
         {
-            agents.push((name, AgentIcon::parse(name).expect("declared agent icon")));
+            agents.push((name, icon));
         }
     }
     let total = lines.len()
