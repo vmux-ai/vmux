@@ -123,7 +123,7 @@ impl From<&[u8]> for KittyParams {
 }
 
 #[derive(Clone, Copy)]
-struct DecodeBase64;
+pub(super) struct DecodeBase64;
 
 impl From<(&[u8], &mut Vec<u8>, &mut bool)> for DecodeBase64 {
     fn from((input, out, ok): (&[u8], &mut Vec<u8>, &mut bool)) -> Self {

@@ -1,19 +1,17 @@
-use alacritty_terminal::{
-    event::{Event as TermEvent, EventListener as TermEventListener},
-    grid::{Dimensions, Scroll},
-    index::{Column, Line},
-    term::{Config as TermConfig, Term, TermMode},
-    vte::ansi::Processor,
-};
 use bevy_ecs::prelude::*;
 use bevy_platform::cell::SyncCell;
 use tokio::sync::broadcast;
 use vmux_ecs::event::TermLine;
+use vmux_ecs::time::Clock;
 
 pub(crate) use render::TermRowRef;
 pub(crate) use selection_text::{CellSelection, SignedSelection};
 
 use crate::cell_format::Osc52Payload;
+use crate::grid::{
+    FeedStream, FlushActiveHyperlink, ReflowResize, TerminalGrid, TerminalModes, TerminalParser,
+    TerminalRow,
+};
 use crate::pty::PtyInputWriter;
 use crate::run_marker::{RunMarker, RunMarkerScanner};
 use crate::shell_events::{ShellEvent, ShellEvents};
@@ -25,59 +23,135 @@ mod selection_text;
 #[derive(Component)]
 pub(crate) struct ProcessEmulator(pub(crate) SyncCell<TerminalEmulator>);
 
-#[derive(Clone)]
-pub(crate) struct ServiceEventProxy {
-    pub(crate) pty_writer: PtyInputWriter,
-    pub(crate) update_tx: broadcast::Sender<ProcessUpdate>,
+pub(crate) struct EmulatorRow<'a>(pub(crate) Option<&'a TerminalRow>);
+
+impl<'a> From<(&'a TerminalEmulator, i32)> for EmulatorRow<'a> {
+    fn from((emulator, line_idx): (&'a TerminalEmulator, i32)) -> Self {
+        let row = if emulator.modes.alt_screen {
+            usize::try_from(line_idx)
+                .ok()
+                .and_then(|idx| emulator.grid.alternate.rows.get(idx))
+        } else if line_idx < 0 {
+            let sb_len = emulator.grid.scrollback.len();
+            let offset = line_idx.unsigned_abs() as usize;
+            sb_len
+                .checked_sub(offset)
+                .and_then(|idx| emulator.grid.scrollback.get(idx))
+        } else {
+            emulator.grid.primary.rows.get(line_idx as usize)
+        };
+        Self(row)
+    }
 }
 
-impl TermEventListener for ServiceEventProxy {
-    fn send_event(&self, event: TermEvent) {
-        match event {
-            TermEvent::PtyWrite(text) => self.pty_writer.write_raw(text.as_bytes()),
-            TermEvent::Title(title) => {
-                let _ = self.update_tx.send(ProcessUpdate::Title(title));
-            }
-            TermEvent::Bell => {
-                let _ = self.update_tx.send(ProcessUpdate::Bell);
-            }
-            TermEvent::ClipboardStore(_, text) => {
-                let sanitized = Osc52Payload(&text).sanitize(TerminalEmulator::MAX_OSC52_BYTES);
-                if !sanitized.is_empty() {
-                    let _ = self
-                        .update_tx
-                        .send(ProcessUpdate::ClipboardWrite(sanitized));
-                }
-            }
-            _ => {}
+#[derive(Clone, Copy)]
+struct EmulatorHistoryLen(usize);
+
+impl From<&TerminalEmulator> for EmulatorHistoryLen {
+    fn from(emulator: &TerminalEmulator) -> Self {
+        Self(if emulator.modes.alt_screen {
+            0
+        } else {
+            emulator.grid.scrollback.len()
+        })
+    }
+}
+
+#[derive(Clone, Copy)]
+struct DrainGridEvents;
+
+impl From<&mut TerminalEmulator> for DrainGridEvents {
+    fn from(emulator: &mut TerminalEmulator) -> Self {
+        for reply in emulator.grid.pending_replies.drain(..) {
+            emulator.pty_writer.write_raw(&reply);
         }
+        for title in emulator.grid.pending_titles.drain(..) {
+            let _ = emulator.update_tx.send(ProcessUpdate::Title(title));
+        }
+        let bells = emulator.grid.pending_bells;
+        emulator.grid.pending_bells = 0;
+        for _ in 0..bells {
+            let _ = emulator.update_tx.send(ProcessUpdate::Bell);
+        }
+        for text in emulator.grid.pending_clipboard_writes.drain(..) {
+            let sanitized = Osc52Payload(&text).sanitize(TerminalEmulator::MAX_OSC52_BYTES);
+            if !sanitized.is_empty() {
+                let _ = emulator
+                    .update_tx
+                    .send(ProcessUpdate::ClipboardWrite(sanitized));
+            }
+        }
+        emulator.grid.pending_osc133.clear();
+        emulator.grid.pending_hyperlinks.clear();
+        emulator.grid.pending_images.clear();
+        emulator.grid.pending_image_deletes.clear();
+        Self
     }
 }
 
-struct PtyDimensions {
-    cols: u16,
-    rows: u16,
-}
+#[derive(Clone, Copy)]
+struct FeedEmulator;
 
-impl Dimensions for PtyDimensions {
-    fn total_lines(&self) -> usize {
-        self.rows as usize
-    }
-
-    fn screen_lines(&self) -> usize {
-        self.rows as usize
-    }
-
-    fn columns(&self) -> usize {
-        self.cols as usize
+impl From<(&mut TerminalEmulator, &[u8])> for FeedEmulator {
+    fn from((emulator, data): (&mut TerminalEmulator, &[u8])) -> Self {
+        let now = emulator.clock.now();
+        let _ = FeedStream::from((
+            &mut emulator.parser,
+            &mut emulator.grid,
+            &mut emulator.modes,
+            now,
+            data,
+        ));
+        let _ = DrainGridEvents::from(emulator);
+        Self
     }
 }
 
 pub(crate) struct TerminalEmulator {
-    pub(crate) term: Term<ServiceEventProxy>,
-    processor: Processor,
+    pub(crate) grid: TerminalGrid,
+    pub(crate) parser: TerminalParser,
+    pub(crate) modes: TerminalModes,
+    clock: Clock,
+    pty_writer: PtyInputWriter,
+    update_tx: broadcast::Sender<ProcessUpdate>,
     shell_events: ShellEvents,
     run_marker: RunMarkerScanner,
+}
+
+impl
+    From<(
+        u16,
+        u16,
+        usize,
+        PtyInputWriter,
+        broadcast::Sender<ProcessUpdate>,
+    )> for TerminalEmulator
+{
+    fn from(
+        (cols, rows, history_limit, pty_writer, update_tx): (
+            u16,
+            u16,
+            usize,
+            PtyInputWriter,
+            broadcast::Sender<ProcessUpdate>,
+        ),
+    ) -> Self {
+        let grid = TerminalGrid::from((
+            cols.clamp(1, Self::MAX_COLS),
+            rows.clamp(1, Self::MAX_ROWS),
+            history_limit.min(Self::MAX_HISTORY_LIMIT),
+        ));
+        Self {
+            grid,
+            parser: TerminalParser::default(),
+            modes: TerminalModes::default(),
+            clock: Clock::default(),
+            pty_writer,
+            update_tx,
+            shell_events: ShellEvents::new(),
+            run_marker: RunMarkerScanner::new(),
+        }
+    }
 }
 
 impl TerminalEmulator {
@@ -110,95 +184,92 @@ impl TerminalEmulator {
         pty_writer: PtyInputWriter,
         update_tx: broadcast::Sender<ProcessUpdate>,
     ) -> Self {
-        let proxy = ServiceEventProxy {
-            pty_writer,
-            update_tx,
-        };
-        let dims = PtyDimensions {
-            cols: cols.clamp(1, Self::MAX_COLS),
-            rows: rows.clamp(1, Self::MAX_ROWS),
-        };
-        let config = TermConfig {
-            scrolling_history: history_limit.min(Self::MAX_HISTORY_LIMIT),
-            ..TermConfig::default()
-        };
-        Self {
-            term: Term::new(config, &dims, proxy),
-            processor: Processor::new(),
-            shell_events: ShellEvents::new(),
-            run_marker: RunMarkerScanner::new(),
-        }
+        Self::from((cols, rows, history_limit, pty_writer, update_tx))
     }
 
     pub(crate) fn advance(&mut self, data: &[u8]) -> (Vec<ShellEvent>, Vec<RunMarker>) {
-        self.processor.advance(&mut self.term, data);
+        let _ = FeedEmulator::from((&mut *self, data));
         (self.shell_events.feed(data), self.run_marker.feed(data))
     }
 
     #[cfg(any(test, debug_assertions))]
     pub(crate) fn advance_term_only(&mut self, data: &[u8]) {
-        self.processor.advance(&mut self.term, data);
+        let _ = FeedEmulator::from((self, data));
     }
 
     pub(crate) fn resize(&mut self, cols: u16, rows: u16) {
-        self.term.resize(PtyDimensions {
-            cols: cols.clamp(1, Self::MAX_COLS),
-            rows: rows.clamp(1, Self::MAX_ROWS),
-        });
+        let _ = FlushActiveHyperlink::from(&mut self.grid);
+        let _ = ReflowResize::from((
+            &mut self.grid,
+            cols.clamp(1, Self::MAX_COLS),
+            rows.clamp(1, Self::MAX_ROWS),
+        ));
     }
 
     pub(crate) fn scroll_display(&mut self, delta: i32) -> i32 {
-        let old_offset = self.term.grid().display_offset() as i32;
-        self.term.scroll_display(Scroll::Delta(delta));
-        self.term.grid().display_offset() as i32 - old_offset
+        let old = self.display_offset();
+        let history = EmulatorHistoryLen::from(&*self).0 as i64;
+        let next = (i64::from(old) + i64::from(delta)).clamp(0, history) as usize;
+        self.grid.display_offset = next;
+        next as i32 - old
     }
 
-    pub(crate) fn mode(&self) -> TermMode {
-        *self.term.mode()
+    pub(crate) fn mode(&self) -> TerminalModes {
+        self.modes
     }
 
     pub(crate) fn display_offset(&self) -> i32 {
-        self.term.grid().display_offset() as i32
+        self.grid
+            .display_offset
+            .min(EmulatorHistoryLen::from(self).0) as i32
     }
 
     pub(crate) fn dimensions(&self) -> (usize, usize, u32) {
-        let g = self.term.grid();
-        (g.columns(), g.screen_lines(), g.total_lines() as u32)
+        let (cols, screen) = (usize::from(self.grid.cols), usize::from(self.grid.rows));
+        (
+            cols,
+            screen,
+            (EmulatorHistoryLen::from(self).0 + screen) as u32,
+        )
     }
 
     pub(crate) fn grid_bounds(&self) -> (i32, i32) {
-        let grid = self.term.grid();
-        (grid.topmost_line().0, grid.bottommost_line().0)
+        (
+            -(EmulatorHistoryLen::from(self).0 as i32),
+            i32::from(self.grid.rows) - 1,
+        )
     }
 
     pub(crate) fn cursor_point(&self) -> (u16, u16) {
-        let point = self.term.grid().cursor.point;
-        (point.column.0 as u16, point.line.0 as u16)
+        let screen = if self.modes.alt_screen {
+            &self.grid.alternate
+        } else {
+            &self.grid.primary
+        };
+        (screen.cursor.col as u16, screen.cursor.row as u16)
     }
 
     pub(crate) fn cell_char(&self, col: u16, row: u16) -> Option<char> {
-        let grid = self.term.grid();
-        if (row as usize) >= grid.screen_lines() || (col as usize) >= grid.columns() {
-            return None;
-        }
-        let offset = grid.display_offset() as i32;
-        Some(grid[Line(row as i32 - offset)][Column(col as usize)].c)
+        let line_idx = i32::from(row) - self.display_offset();
+        (row < self.grid.rows && col < self.grid.cols)
+            .then(|| EmulatorRow::from((self, line_idx)).0)
+            .flatten()
+            .and_then(|line| line.cells.get(usize::from(col)))
+            .map(|cell| cell.ch)
     }
 
     pub(crate) fn first_non_blank_col(&self, row: u16) -> u16 {
-        let grid = self.term.grid();
-        if (row as usize) >= grid.screen_lines() {
-            return 0;
-        }
-        let line = &grid[Line(row as i32 - grid.display_offset() as i32)];
-        (0..grid.columns())
-            .find(|&col| !line[Column(col)].c.is_whitespace())
+        let line_idx = i32::from(row) - self.display_offset();
+        (row < self.grid.rows)
+            .then(|| EmulatorRow::from((self, line_idx)).0)
+            .flatten()
+            .and_then(|line| line.cells.iter().position(|cell| !cell.ch.is_whitespace()))
             .map_or(0, |col| col as u16)
     }
 
     pub(crate) fn row_hash(&self, row_idx: usize, offset: i32) -> u64 {
         TermRowRef {
-            term: &self.term,
+            emulator: self,
             row_idx,
             offset,
         }
@@ -207,7 +278,7 @@ impl TerminalEmulator {
 
     pub(crate) fn row_line(&self, row_idx: usize, offset: i32) -> TermLine {
         TermRowRef {
-            term: &self.term,
+            emulator: self,
             row_idx,
             offset,
         }

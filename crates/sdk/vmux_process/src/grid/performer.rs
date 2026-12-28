@@ -8,8 +8,9 @@ use super::buffer::{DirtyAll, DirtyRow, LineFeed, PrintChar, ReverseIndex, WrapL
 use super::cell::{
     MAX_SYNC_BUFFER_BYTES, TerminalCell, TerminalGrid, TerminalModes, TerminalParser,
 };
-use super::csi::{CsiCursorOp, CsiEditOp, CsiKittyOp, CsiModeOp, CsiQueryOp, CsiTabSaveOp};
+use super::csi::{CsiCursorOp, CsiEditOp, CsiModeOp, CsiQueryOp, CsiTabSaveOp};
 use super::erase::ResetGrid;
+use super::keyboard::CsiKittyOp;
 use super::osc::OscDispatch;
 use super::sgr::CsiSgrOp;
 use super::sixel::{SixelDecoderState, SixelHook, SixelPut, SixelUnhook};
@@ -133,7 +134,7 @@ impl Perform for TerminalPerformer<'_> {
 }
 
 #[derive(Clone, Copy)]
-pub(super) struct FeedStream;
+pub(crate) struct FeedStream;
 
 impl
     From<(
@@ -222,6 +223,9 @@ impl From<(&mut TerminalGrid, &TerminalModes, u8)> for ExecuteControl {
     fn from((grid, modes, byte): (&mut TerminalGrid, &TerminalModes, u8)) -> Self {
         let alt = modes.alt_screen;
         match byte {
+            0x07 => {
+                grid.pending_bells = grid.pending_bells.saturating_add(1);
+            }
             0x08 => {
                 let screen = if alt {
                     &mut grid.alternate

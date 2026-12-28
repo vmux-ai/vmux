@@ -64,6 +64,7 @@ impl From<(&mut Vec<TerminalRow>, usize, usize, usize)> for ClearWidePartner {
             prev.flags &= !CellFlags::WIDE_CHAR;
             prev.width = 1;
             prev.zerowidth = None;
+            prev.hyperlink = None;
         }
         if col_idx <= 1
             && row_idx > 0
@@ -86,6 +87,10 @@ impl From<(&mut TerminalGrid, bool, char, CellFlags, u8)> for WriteCell {
         (grid, alt_screen, ch, extra_flags, width): (&mut TerminalGrid, bool, char, CellFlags, u8),
     ) -> Self {
         let cols = usize::from(grid.cols);
+        let active_link = grid
+            .active_hyperlink
+            .as_ref()
+            .map(|link| link.url.clone().into_boxed_str());
         let screen = if alt_screen {
             &mut grid.alternate
         } else {
@@ -110,6 +115,7 @@ impl From<(&mut TerminalGrid, bool, char, CellFlags, u8)> for WriteCell {
             cell.flags = flags;
             cell.width = width;
             cell.zerowidth = None;
+            cell.hyperlink = active_link;
         }
         let _ = DirtyRow::from((&mut *grid, row_idx));
         if width > 0 {
@@ -141,6 +147,12 @@ impl From<(&mut TerminalGrid, bool, usize, usize)> for ScrollUp {
                         grid.scrollback_evicted += 1;
                     }
                 }
+            }
+            if grid.display_offset > 0 {
+                grid.display_offset = grid
+                    .display_offset
+                    .saturating_add(count)
+                    .min(grid.scrollback.len());
             }
         }
         let screen = if alt_screen {

@@ -1,8 +1,3 @@
-use alacritty_terminal::{
-    grid::Dimensions,
-    index::{Column, Line},
-    term::cell::Flags as CellFlags,
-};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_api::ProcessId;
@@ -12,7 +7,8 @@ use super::{
     ProcessCommandStatus, ProcessExit, ProcessInput, ProcessRawOutput, ProcessRunCompletion,
     ProcessSize, ProcessStepSet, ProcessUpdates,
 };
-use crate::emulator::{ProcessEmulator, SignedSelection, TermRowRef};
+use crate::emulator::{EmulatorRow, ProcessEmulator, SignedSelection, TermRowRef};
+use crate::grid::CellFlags;
 use crate::pty::ProcessPty;
 use crate::runtime::{self, ProcessRuntimeError, RuntimeInbox};
 use crate::selection::{CopyModeKeyApply, CopyModeState, ProcessCopyMode, ProcessSelection};
@@ -248,14 +244,13 @@ fn output(
             .iter_mut()
             .find(|(id, _)| **id == request.process_id)
             .map(|(_, mut emulator)| {
-                let term = &emulator.0.get().term;
-                let grid = term.grid();
-                let num_lines = grid.screen_lines();
-                let offset = grid.display_offset() as i32;
+                let emulator = emulator.0.get();
+                let (_, num_lines, _) = emulator.dimensions();
+                let offset = emulator.display_offset();
                 let mut rows = Vec::with_capacity(num_lines);
                 for row_idx in 0..num_lines {
                     let line = TermRowRef {
-                        term,
+                        emulator,
                         row_idx,
                         offset,
                     }
@@ -296,20 +291,20 @@ fn transcript(
             .iter_mut()
             .find(|(id, _)| **id == request.process_id)
             .map(|(_, mut emulator)| {
-                let grid = emulator.0.get().term.grid();
-                let num_cols = grid.columns();
-                let top = grid.topmost_line().0;
-                let bottom = grid.bottommost_line().0;
+                let emulator = &*emulator.0.get();
+                let (num_cols, _, _) = emulator.dimensions();
+                let (top, bottom) = emulator.grid_bounds();
                 let mut lines = Vec::new();
                 for line_idx in top..=bottom {
-                    let row = &grid[Line(line_idx)];
+                    let Some(row) = EmulatorRow::from((emulator, line_idx)).0 else {
+                        continue;
+                    };
                     let mut text = String::with_capacity(num_cols);
-                    for col in 0..num_cols {
-                        let cell = &row[Column(col)];
-                        if cell.flags.contains(CellFlags::WIDE_CHAR_SPACER) {
+                    for cell in &row.cells {
+                        if (cell.flags & CellFlags::WIDE_CHAR_SPACER) != CellFlags::EMPTY {
                             continue;
                         }
-                        text.push(cell.c);
+                        text.push(cell.ch);
                     }
                     lines.push(text.trim_end().to_string());
                 }

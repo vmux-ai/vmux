@@ -1,11 +1,6 @@
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
-use alacritty_terminal::{
-    grid::Dimensions,
-    index::{Column, Line},
-    term::TermMode,
-};
 use bevy_ecs::prelude::*;
 use tokio::sync::broadcast;
 use vmux_ecs::event::{
@@ -14,7 +9,8 @@ use vmux_ecs::event::{
 };
 use vmux_ecs::scroll::{OVERSCAN_CAP, OVERSCAN_FLOOR, Overscan, ScrollWindow, TERMINAL_OVERSCAN_K};
 
-use crate::emulator::{TermRowRef, TerminalEmulator};
+use crate::emulator::{EmulatorRow, TermRowRef, TerminalEmulator};
+use crate::grid::TerminalModes;
 use crate::pty::PtyInputWriter;
 use crate::selection::{ProcessCopyMode, ProcessSelection, SelectionBounds};
 
@@ -38,13 +34,13 @@ pub struct ProcessMode {
     pub focus_reporting: bool,
 }
 
-impl From<(TermMode, bool)> for ProcessMode {
-    fn from((mode, copy_mode): (TermMode, bool)) -> Self {
+impl From<(TerminalModes, bool)> for ProcessMode {
+    fn from((mode, copy_mode): (TerminalModes, bool)) -> Self {
         Self {
-            mouse_capture: mode.intersects(TermMode::MOUSE_MODE),
+            mouse_capture: mode.mouse_report_click || mode.mouse_drag || mode.mouse_motion,
             copy_mode,
-            alt_screen: mode.contains(TermMode::ALT_SCREEN),
-            focus_reporting: mode.contains(TermMode::FOCUS_IN_OUT),
+            alt_screen: mode.alt_screen,
+            focus_reporting: mode.focus_in_out,
         }
     }
 }
@@ -96,32 +92,35 @@ pub struct ProcessSnapshot {
 
 impl From<&TerminalEmulator> for ProcessSnapshot {
     fn from(emulator: &TerminalEmulator) -> Self {
-        let grid = emulator.term.grid();
-        let num_lines = grid.screen_lines();
-        let offset = grid.display_offset() as i32;
+        let (num_cols, num_lines, _) = emulator.dimensions();
+        let offset = emulator.display_offset();
         let mut lines: Vec<TermLine> = Vec::with_capacity(num_lines);
         for row_idx in 0..num_lines {
             lines.push(
                 TermRowRef {
-                    term: &emulator.term,
+                    emulator,
                     row_idx,
                     offset,
                 }
                 .line(false),
             );
         }
-        let point = grid.cursor.point;
-        let cursor_char = grid[point.line][point.column].c.to_string();
+        let (cursor_col, cursor_row) = emulator.cursor_point();
+        let cursor_char = EmulatorRow::from((emulator, i32::from(cursor_row)))
+            .0
+            .and_then(|row| row.cells.get(usize::from(cursor_col)))
+            .map_or(' ', |cell| cell.ch)
+            .to_string();
         Self {
             lines,
             cursor: TermCursor {
-                col: point.column.0 as u16,
-                row: point.line.0 as u32,
+                col: cursor_col,
+                row: u32::from(cursor_row),
                 shape: CursorShape::Block,
-                visible: offset == 0 && emulator.term.mode().contains(TermMode::SHOW_CURSOR),
+                visible: offset == 0 && emulator.modes.cursor_visible,
                 ch: cursor_char,
             },
-            cols: grid.columns() as u16,
+            cols: num_cols as u16,
             rows: num_lines as u16,
         }
     }
@@ -216,9 +215,8 @@ pub(crate) struct ViewportFrame {
 impl From<(&TerminalEmulator, &ProcessCopyMode)> for ViewportFrame {
     fn from((emulator, copy_mode): (&TerminalEmulator, &ProcessCopyMode)) -> Self {
         let mode = emulator.mode();
-        let passthrough = copy_mode.state.is_some()
-            || mode.contains(TermMode::ALT_SCREEN)
-            || mode.intersects(TermMode::MOUSE_MODE);
+        let mouse_capture = mode.mouse_report_click || mode.mouse_drag || mode.mouse_motion;
+        let passthrough = copy_mode.state.is_some() || mode.alt_screen || mouse_capture;
         let (num_cols, num_lines, total_rows) = emulator.dimensions();
         Self {
             num_cols,
@@ -332,8 +330,7 @@ impl ScreenViewport {
         let copy_cursor = copy_mode.state.as_ref().map(|state| state.cursor);
         let cursor_pos = copy_cursor.unwrap_or_else(|| emulator.cursor_point());
         let cursor_key = (cursor_pos.0, u32::from(cursor_pos.1));
-        let cursor_visible =
-            copy_cursor.is_some() || (self.offset == 0 && mode.contains(TermMode::SHOW_CURSOR));
+        let cursor_visible = copy_cursor.is_some() || (self.offset == 0 && mode.cursor_visible);
         if changed_lines.is_empty()
             && !full
             && viewport.last_cursor == Some(cursor_key)
@@ -365,8 +362,8 @@ impl ScreenViewport {
             full,
             first_row: 0,
             total_rows: self.num_lines as u32,
-            alt: mode.contains(TermMode::ALT_SCREEN),
-            mouse: mode.intersects(TermMode::MOUSE_MODE),
+            alt: mode.alt_screen,
+            mouse: mode.mouse_report_click || mode.mouse_drag || mode.mouse_motion,
             evicted_total: 0,
         };
         let _ = updates.send(ProcessUpdate::Viewport(patch));
@@ -374,21 +371,15 @@ impl ScreenViewport {
     }
 
     fn cursor_char(emulator: &TerminalEmulator, copy_cursor: Option<(u16, u16)>) -> String {
-        let grid = emulator.term.grid();
-        let num_lines = grid.screen_lines();
-        let num_cols = grid.columns();
-        let offset = grid.display_offset() as i32;
         if let Some((col, row)) = copy_cursor {
-            if (row as usize) < num_lines && (col as usize) < num_cols {
-                grid[Line(row as i32 - offset)][Column(col as usize)]
-                    .c
-                    .to_string()
-            } else {
-                " ".to_string()
-            }
+            emulator.cell_char(col, row).unwrap_or(' ').to_string()
         } else {
-            let point = grid.cursor.point;
-            grid[point.line][point.column].c.to_string()
+            let (col, row) = emulator.cursor_point();
+            EmulatorRow::from((emulator, i32::from(row)))
+                .0
+                .and_then(|line| line.cells.get(usize::from(col)))
+                .map_or(' ', |cell| cell.ch)
+                .to_string()
         }
     }
 }
@@ -436,14 +427,16 @@ impl DocumentViewport {
         let full = viewport.win_hashes.is_empty();
         viewport.win_hashes = live;
 
-        let grid = emulator.term.grid();
-        let point = grid.cursor.point;
-        let cursor_col = point.column.0 as u16;
-        let cursor_doc_row = history + point.line.0 as u32;
-        let cursor_char = grid[point.line][point.column].c.to_string();
+        let (cursor_col, cursor_row) = emulator.cursor_point();
+        let cursor_doc_row = history + u32::from(cursor_row);
+        let cursor_char = EmulatorRow::from((emulator, i32::from(cursor_row)))
+            .0
+            .and_then(|line| line.cells.get(usize::from(cursor_col)))
+            .map_or(' ', |cell| cell.ch)
+            .to_string();
         let cursor_visible = cursor_doc_row >= first_row
             && cursor_doc_row < end_row
-            && emulator.mode().contains(TermMode::SHOW_CURSOR);
+            && emulator.modes.cursor_visible;
         let cursor_key = (cursor_col, cursor_doc_row);
         let win = (first_row, self.total_rows);
         if changed_lines.is_empty()

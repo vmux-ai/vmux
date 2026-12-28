@@ -1,9 +1,10 @@
-use alacritty_terminal::term::cell::Flags as CellFlags;
 use vmux_ecs::event::{
     FLAG_BOLD, FLAG_DASHED_UNDERLINE, FLAG_DIM, FLAG_DOTTED_UNDERLINE, FLAG_DOUBLE_UNDERLINE,
     FLAG_HIDDEN, FLAG_INVERSE, FLAG_ITALIC, FLAG_STRIKETHROUGH, FLAG_UNDERCURL, FLAG_UNDERLINE,
     LinkRange, TermColor, TermLine, TermSpan,
 };
+
+use crate::grid::CellFlags;
 
 pub(crate) struct Osc52Payload<'a>(pub(crate) &'a str);
 
@@ -43,7 +44,7 @@ impl From<TermCellFlags> for u16 {
         ];
         let mut out = 0u16;
         for (cell_flag, bit) in pairs {
-            if flags.0.contains(cell_flag) {
+            if (flags.0 & cell_flag) != CellFlags::EMPTY {
                 out |= bit;
             }
         }

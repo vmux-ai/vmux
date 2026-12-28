@@ -27,9 +27,10 @@ pub use media::{
 pub use sixel::{MAX_SIXEL_COLORS, MAX_SIXEL_DIM};
 
 use apc::AdvanceWithApc;
-use osc::{CommandTextFill, FlushActiveHyperlink};
-use performer::FeedStream;
-use reflow::ReflowResize;
+use osc::CommandTextFill;
+pub(crate) use osc::FlushActiveHyperlink;
+pub(crate) use performer::FeedStream;
+pub(crate) use reflow::ReflowResize;
 
 mod apc;
 mod buffer;
@@ -269,6 +270,9 @@ fn materialize_osc(
                 },
             ));
         }
+        grid.pending_titles.clear();
+        grid.pending_bells = 0;
+        grid.pending_clipboard_writes.clear();
     }
 }
 

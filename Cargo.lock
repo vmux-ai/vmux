@@ -10113,7 +10113,6 @@ dependencies = [
 name = "vmux_process"
 version = "0.0.35"
 dependencies = [
- "alacritty_terminal",
  "bevy_app",
  "bevy_ecs",
  "bevy_platform",
@@ -10126,6 +10125,7 @@ dependencies = [
  "tempfile",
  "tokio",
  "tracing",
+ "unicode-width",
  "url",
  "vmux_api",
  "vmux_ecs",
@@ -10667,7 +10667,6 @@ dependencies = [
  "vmux_tool",
  "vmux_transport",
  "vmux_ui",
- "vte",
 ]
 
 [[package]]

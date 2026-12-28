@@ -43,6 +43,7 @@ impl From<(&mut TerminalGrid, bool, u16)> for ClearScreen {
         let row_count = usize::from(grid.rows);
         if mode == 3 {
             grid.scrollback.clear();
+            grid.display_offset = 0;
             let _ = DirtyAll::from(grid);
             return Self;
         }
@@ -205,6 +206,7 @@ impl From<(&mut TerminalGrid, &mut TerminalModes, bool)> for SwapAltScreen {
             grid.alternate.kitty_keyboard_stack.clear();
         }
         modes.alt_screen = enter_alt;
+        grid.display_offset = 0;
         modes.kitty_keyboard_flags = if enter_alt {
             grid.alternate
                 .kitty_keyboard_stack
@@ -233,6 +235,7 @@ impl From<(&mut TerminalGrid, &mut TerminalModes)> for ResetGrid {
         grid.primary = ScreenBuffer::from((cols, rows));
         grid.alternate = ScreenBuffer::from((cols, rows));
         grid.scrollback.clear();
+        grid.display_offset = 0;
         grid.scroll_top = 0;
         grid.scroll_bottom = rows;
         grid.tab_stops = vec![false; cols];

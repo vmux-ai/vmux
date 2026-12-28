@@ -1,10 +1,5 @@
-use alacritty_terminal::{
-    grid::Dimensions,
-    index::{Column, Line},
-};
-
 use super::SelectionBounds;
-use crate::emulator::TerminalEmulator;
+use crate::emulator::{EmulatorRow, TerminalEmulator};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum CopyModeCharClass {
@@ -201,12 +196,14 @@ impl<'a> ParagraphMotion<'a> {
     }
 
     fn row_is_blank(&self, row: u16) -> bool {
-        let grid = self.emulator.term.grid();
-        if (row as usize) >= grid.screen_lines() {
+        let (_, screen_lines, _) = self.emulator.dimensions();
+        if (row as usize) >= screen_lines {
             return true;
         }
-        let line = &grid[Line(row as i32 - grid.display_offset() as i32)];
-        (0..grid.columns()).all(|col| line[Column(col)].c.is_whitespace())
+        let line_idx = i32::from(row) - self.emulator.display_offset();
+        EmulatorRow::from((self.emulator, line_idx))
+            .0
+            .is_none_or(|line| line.cells.iter().all(|cell| cell.ch.is_whitespace()))
     }
 
     pub(super) fn prev(&self, col: u16, row: u16) -> (u16, u16) {

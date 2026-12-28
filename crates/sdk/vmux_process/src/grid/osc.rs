@@ -3,9 +3,12 @@ use std::str;
 use super::cell::{
     ActiveHyperlink, CellFlags, CommandBlockPhase, Osc133Signal, PendingHyperlink, TerminalGrid,
 };
+use super::media::DecodeBase64;
+
+const MAX_OSC52_BASE64_BYTES: usize = 2 * 1024 * 1024;
 
 #[derive(Clone, Copy)]
-pub(super) struct FlushActiveHyperlink;
+pub(crate) struct FlushActiveHyperlink;
 
 impl From<&mut TerminalGrid> for FlushActiveHyperlink {
     fn from(grid: &mut TerminalGrid) -> Self {
@@ -91,11 +94,16 @@ impl From<(&mut TerminalGrid, bool, &[&[u8]])> for OscDispatch {
                     joined.extend_from_slice(part);
                 }
                 if let Ok(title) = str::from_utf8(&joined) {
-                    grid.title = Some(title.to_string());
+                    let owned = title.to_string();
+                    grid.title = Some(owned.clone());
+                    grid.pending_titles.push(owned);
                 }
             }
             b"8" => {
                 let _ = Osc8Apply::from((grid, alt_screen, &params[1..]));
+            }
+            b"52" => {
+                let _ = Osc52Apply::from((grid, &params[1..]));
             }
             b"133" => {
                 let _ = Osc133Apply::from((grid, alt_screen, &params[1..]));
@@ -155,6 +163,27 @@ impl From<(&mut TerminalGrid, bool, &[&[u8]])> for Osc8Apply {
             end_col: screen.cursor.col,
             has_cells: false,
         });
+        Self
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Osc52Apply;
+
+impl From<(&mut TerminalGrid, &[&[u8]])> for Osc52Apply {
+    fn from((grid, params): (&mut TerminalGrid, &[&[u8]])) -> Self {
+        let Some(payload) = params.get(1).copied() else {
+            return Self;
+        };
+        if payload == b"?" || payload.len() > MAX_OSC52_BASE64_BYTES {
+            return Self;
+        }
+        let mut decoded = Vec::new();
+        let mut ok = false;
+        let _ = DecodeBase64::from((payload, &mut decoded, &mut ok));
+        if ok && let Ok(text) = String::from_utf8(decoded) {
+            grid.pending_clipboard_writes.push(text);
+        }
         Self
     }
 }
