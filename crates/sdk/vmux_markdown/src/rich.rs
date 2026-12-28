@@ -6,15 +6,17 @@ use crate::{HtmlRenderer, MarkdownParser, MarkdownUrl, RichLinkLabel, TextUrlPar
 pub struct RichHtml<'a> {
     source: &'a str,
     copy_label: &'a str,
+    app_scheme: &'a str,
     map_title: &'a str,
     map_open_label: &'a str,
 }
 
 impl<'a> RichHtml<'a> {
-    pub const fn new(source: &'a str, copy_label: &'a str) -> Self {
+    pub const fn new(source: &'a str, copy_label: &'a str, app_scheme: &'a str) -> Self {
         Self {
             source,
             copy_label,
+            app_scheme,
             map_title: "Route Map",
             map_open_label: "Map",
         }
@@ -32,6 +34,7 @@ impl<'a> RichHtml<'a> {
             .collect();
         let decorated = RichEventDecorator {
             copy_label: self.copy_label,
+            app_scheme: self.app_scheme,
             map_title: self.map_title,
             map_open_label: self.map_open_label,
         }
@@ -45,6 +48,7 @@ impl<'a> RichHtml<'a> {
         let events = RichStream(self.source).events(previous);
         let decorated = RichEventDecorator {
             copy_label: self.copy_label,
+            app_scheme: self.app_scheme,
             map_title: self.map_title,
             map_open_label: self.map_open_label,
         }
@@ -178,11 +182,12 @@ impl RichAttr<'_> {
         self,
         events: &[Event<'e>],
         start: usize,
+        app_scheme: &str,
         out: &mut Vec<Event<'e>>,
     ) -> Option<usize> {
         let (fav, compact) = (
-            RichLinkLabel(self.0).favicon_url()?,
-            RichLinkLabel(self.0).compact_title()?,
+            RichLinkLabel(self.0).favicon_url(app_scheme)?,
+            RichLinkLabel(self.0).compact_title(app_scheme)?,
         );
         let mut end = start + 1;
         let mut raw_text = String::new();
@@ -210,13 +215,13 @@ impl RichAttr<'_> {
         Some((end + 1).min(events.len()))
     }
 
-    fn push_text_chips<'e>(self, out: &mut Vec<Event<'e>>) {
-        for (is_url, part) in TextUrlParts(self.0).split() {
+    fn push_text_chips<'e>(self, app_scheme: &str, out: &mut Vec<Event<'e>>) {
+        for (is_url, part) in TextUrlParts(self.0).split(app_scheme) {
             if is_url
                 && let Some(safe) = MarkdownUrl(part).sanitize_link()
                 && let (Some(fav), Some(compact)) = (
-                    RichLinkLabel(safe).favicon_url(),
-                    RichLinkLabel(safe).compact_title(),
+                    RichLinkLabel(safe).favicon_url(app_scheme),
+                    RichLinkLabel(safe).compact_title(app_scheme),
                 )
             {
                 RichAttr(safe).push_chip(out, &fav);
@@ -244,6 +249,7 @@ impl RichAttr<'_> {
 
 struct RichEventDecorator<'a> {
     copy_label: &'a str,
+    app_scheme: &'a str,
     map_title: &'a str,
     map_open_label: &'a str,
 }
@@ -261,6 +267,7 @@ impl RichEventDecorator<'_> {
                     let renderer = MapHtmlRenderer {
                         title: self.map_title,
                         open_label: self.map_open_label,
+                        tile_scheme: self.app_scheme,
                     };
                     return Some((renderer.render(&stops), offset + 1));
                 }
@@ -317,13 +324,17 @@ impl RichEventDecorator<'_> {
                         && image_depth == 0
                         && (text.contains("https://") || text.contains("http://")) =>
                 {
-                    RichAttr(text.as_ref()).push_text_chips(&mut out);
+                    RichAttr(text.as_ref()).push_text_chips(self.app_scheme, &mut out);
                 }
                 Event::Start(Tag::Link { dest_url, .. }) => {
                     if link_depth == 0
                         && image_depth == 0
-                        && let Some(next_index) =
-                            RichAttr(dest_url.as_ref()).push_link_chip(&events, index, &mut out)
+                        && let Some(next_index) = RichAttr(dest_url.as_ref()).push_link_chip(
+                            &events,
+                            index,
+                            self.app_scheme,
+                            &mut out,
+                        )
                     {
                         index = next_index;
                         continue;
@@ -352,21 +363,19 @@ mod tests {
         let html = RichHtml::new(
             "See https://github.com/vmux-ai/vmux/pull/1671 and [Docs](https://docs.rs/bevy)\n\n```rust\nfn main() {}\n```",
             "Copy",
+            "app",
         )
         .render();
         assert!(html.contains("chat-url-chip"), "{html}");
         assert!(html.contains("chat-url-favicon"), "{html}");
-        assert!(
-            html.contains("vmux://favicon/host/github.com.png"),
-            "{html}"
-        );
+        assert!(html.contains("app://favicon/host/github.com.png"), "{html}");
         assert!(html.contains("vmux#1671"), "{html}");
         assert!(html.contains("Docs"), "{html}");
         assert!(html.contains("chat-code-block"), "{html}");
         assert!(html.contains("chat-code-lang\">rust</span>"), "{html}");
         assert!(html.contains("data-vmux-copy-code=\"1\""), "{html}");
 
-        let unsafe_html = RichHtml::new("[x](javascript:alert(1))", "Copy").render();
+        let unsafe_html = RichHtml::new("[x](javascript:alert(1))", "Copy", "app").render();
         assert!(!unsafe_html.contains("javascript:"));
         assert!(!unsafe_html.contains("chat-url-chip"));
     }
@@ -374,12 +383,12 @@ mod tests {
     #[test]
     fn rich_renderer_renders_fenced_map_blocks_and_escapes_html() {
         let md = "```map\nDay 1 | Baixa <script> | 38.7107, -9.1390 | Walk <b>now</b>\nDay 2 | Belem | 38.6916, -9.2160 | Tower\n```";
-        let html = RichHtml::new(md, "Copy")
+        let html = RichHtml::new(md, "Copy", "app")
             .with_map_labels("Route Map", "Open")
             .render();
         assert!(html.contains("chat-map-card"), "{html}");
-        assert!(html.contains("vmux://map/tiles/light/"), "{html}");
-        assert!(html.contains("vmux://map/tiles/dark/"), "{html}");
+        assert!(html.contains("app://map/tiles/light/"), "{html}");
+        assert!(html.contains("app://map/tiles/dark/"), "{html}");
         assert!(html.contains("<polyline"), "{html}");
         assert!(html.contains("Baixa &lt;script&gt;"), "{html}");
         assert!(!html.contains("<script>"), "{html}");

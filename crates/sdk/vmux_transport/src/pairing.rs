@@ -63,13 +63,36 @@ impl TryFrom<&PairingLink> for PairingWebUrl {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct PairingDeepLink(pub String);
 
-impl TryFrom<&PairingLink> for PairingDeepLink {
+impl TryFrom<(&PairingLink, &str)> for PairingDeepLink {
     type Error = PairingLinkError;
 
-    fn try_from(link: &PairingLink) -> Result<Self, Self::Error> {
+    fn try_from((link, scheme): (&PairingLink, &str)) -> Result<Self, Self::Error> {
+        let scheme = scheme.trim().to_ascii_lowercase();
+        let mut bytes = scheme.bytes();
+        let valid_scheme = bytes.next().is_some_and(|byte| byte.is_ascii_alphabetic())
+            && bytes.all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'+' | b'-' | b'.'))
+            && !matches!(
+                scheme.as_str(),
+                "http"
+                    | "https"
+                    | "ws"
+                    | "wss"
+                    | "ftp"
+                    | "file"
+                    | "data"
+                    | "mailto"
+                    | "about"
+                    | "blob"
+                    | "chrome"
+                    | "javascript"
+            );
+        if !valid_scheme {
+            return Err(PairingLinkError::UnsupportedScheme);
+        }
         let normalized_base =
             PairingLink::normalize_base(PairingLink::parse_base(&link.base_url)?)?;
-        let mut deep_link = Url::parse("vmux://pair").map_err(|_| PairingLinkError::InvalidUrl)?;
+        let mut deep_link =
+            Url::parse(&format!("{scheme}://pair")).map_err(|_| PairingLinkError::InvalidUrl)?;
         {
             let mut pairs = deep_link.query_pairs_mut();
             pairs.append_pair("base", &normalized_base);
@@ -137,24 +160,50 @@ impl FromStr for PairingLink {
 
     fn from_str(input: &str) -> Result<Self, Self::Err> {
         let input = input.trim();
-        let lower = input.to_ascii_lowercase();
-        let (start, is_vmux) = ["vmux://", "https://", "http://"]
-            .into_iter()
-            .filter_map(|scheme| lower.find(scheme).map(|pos| (pos, scheme == "vmux://")))
-            .min_by_key(|(pos, _)| *pos)
-            .ok_or(PairingLinkError::MissingUrl)?;
+        let mut start = None;
+        let mut search_from = 0;
+        while let Some(offset) = input.get(search_from..).and_then(|rest| rest.find("://")) {
+            let sep = search_from + offset;
+            let prefix = input.get(..sep).unwrap_or_default();
+            let scheme_start = prefix
+                .rfind(|ch: char| !(ch.is_ascii_alphanumeric() || matches!(ch, '+' | '-' | '.')))
+                .map_or(0, |idx| idx + 1);
+            let scheme = input.get(scheme_start..sep).unwrap_or_default();
+            if scheme
+                .bytes()
+                .next()
+                .is_some_and(|byte| byte.is_ascii_alphabetic())
+            {
+                start = Some(scheme_start);
+                break;
+            }
+            search_from = sep + 3;
+        }
+        let start = start.ok_or(PairingLinkError::MissingUrl)?;
         let candidate = input
             .get(start..)
             .unwrap_or_default()
             .split_whitespace()
             .next()
             .unwrap_or_default();
-        let (base, params) = if is_vmux {
-            let parsed = Url::parse(candidate).map_err(|_| PairingLinkError::InvalidUrl)?;
-            if parsed.scheme() != "vmux"
-                || !parsed
-                    .host_str()
-                    .is_some_and(|host| host.eq_ignore_ascii_case("pair"))
+        let parsed = Url::parse(candidate).map_err(|_| PairingLinkError::InvalidUrl)?;
+        let (base, params) = if matches!(parsed.scheme(), "http" | "https") {
+            let mut params = HashMap::new();
+            if let Some(fragment) = parsed.fragment() {
+                for (name, value) in url::form_urlencoded::parse(fragment.as_bytes()) {
+                    params
+                        .entry(name.into_owned())
+                        .or_insert_with(|| value.into_owned());
+                }
+            }
+            (parsed, params)
+        } else {
+            if matches!(
+                parsed.scheme(),
+                "ws" | "wss" | "ftp" | "file" | "data" | "mailto" | "about" | "blob" | "javascript"
+            ) || !parsed
+                .host_str()
+                .is_some_and(|host| host.eq_ignore_ascii_case("pair"))
             {
                 return Err(PairingLinkError::InvalidUrl);
             }
@@ -165,17 +214,6 @@ impl FromStr for PairingLink {
             let raw = params.get("base").ok_or(PairingLinkError::MissingAddress)?;
             let base = Url::parse(raw).map_err(|_| PairingLinkError::InvalidAddress)?;
             (base, params)
-        } else {
-            let parsed = Url::parse(candidate).map_err(|_| PairingLinkError::InvalidUrl)?;
-            let mut params = HashMap::new();
-            if let Some(fragment) = parsed.fragment() {
-                for (name, value) in url::form_urlencoded::parse(fragment.as_bytes()) {
-                    params
-                        .entry(name.into_owned())
-                        .or_insert_with(|| value.into_owned());
-                }
-            }
-            (parsed, params)
         };
         let base_url = Self::normalize_base(base)?;
         let required = |key: &str| match params.get(key).or_else(|| params.get("token")) {
@@ -237,16 +275,22 @@ mod tests {
 
         for link in cases {
             let web = PairingWebUrl::try_from(&link).unwrap().0;
-            let deep = PairingDeepLink::try_from(&link).unwrap().0;
+            for scheme in ["app", "vmux"] {
+                let deep = PairingDeepLink::try_from((&link, scheme)).unwrap().0;
+                assert!(deep.starts_with(&format!("{scheme}://pair?")), "{deep}");
+                if link.fingerprint.is_empty() {
+                    assert!(!deep.contains("fp="), "unexpected empty fp in {deep}");
+                } else {
+                    assert!(deep.contains("fp="), "missing fp in {deep}");
+                }
+                assert_eq!(PairingLink::parse(&deep), Ok(link.clone()));
+            }
             if link.fingerprint.is_empty() {
                 assert!(!web.contains("fp="), "unexpected empty fp in {web}");
-                assert!(!deep.contains("fp="), "unexpected empty fp in {deep}");
             } else {
                 assert!(web.contains("fp="), "missing fp in {web}");
-                assert!(deep.contains("fp="), "missing fp in {deep}");
             }
-            assert_eq!(PairingLink::parse(&web), Ok(link.clone()));
-            assert_eq!(PairingLink::parse(&deep), Ok(link));
+            assert_eq!(PairingLink::parse(&web), Ok(link));
         }
     }
 
@@ -287,6 +331,19 @@ mod tests {
         assert_eq!(
             PairingLink::parse("https://relay.vmux.ai/#device=dev-1"),
             Err(PairingLinkError::MissingToken)
+        );
+        assert_eq!(
+            PairingDeepLink::try_from((
+                &PairingLink {
+                    base_url: "https://relay.example.com".into(),
+                    relay_token: String::new(),
+                    pairing_token: "t".into(),
+                    fingerprint: String::new(),
+                    device: String::new(),
+                },
+                "https",
+            )),
+            Err(PairingLinkError::UnsupportedScheme)
         );
     }
 }

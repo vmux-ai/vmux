@@ -275,7 +275,7 @@ impl ProjectImport<'_> {
         if !selected.join(".git").exists() {
             return Err(vmux_i18n::translate("project-import-not-repository"));
         }
-        let url = ProjectRoute::attach(self.0, &selected)
+        let url = ProjectRoute::attach("vmux", self.0, &selected)
             .map_err(ProjectRegistrations::localize_error)?;
         ProjectRoute(&url)
             .route_path(self.0)

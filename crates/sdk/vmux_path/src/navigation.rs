@@ -1,5 +1,21 @@
 use crate::windows_path::WindowsPath;
 
+const RESERVED_SCHEMES: &[&str] = &[
+    "http",
+    "https",
+    "ws",
+    "wss",
+    "ftp",
+    "file",
+    "git",
+    "data",
+    "mailto",
+    "about",
+    "blob",
+    "chrome",
+    "javascript",
+];
+
 #[derive(Clone, Copy, Debug)]
 pub struct NavigationText<'a>(&'a str);
 
@@ -15,10 +31,24 @@ impl<'a> NavigationText<'a> {
             .split(['?', '#'])
             .next()?
             .trim_end_matches('/');
-        if root.eq_ignore_ascii_case("file:") || root.eq_ignore_ascii_case("vmux://files") {
+        if root.eq_ignore_ascii_case("file:") {
             return Some("file://");
         }
-        if root.eq_ignore_ascii_case("git:") || root.eq_ignore_ascii_case("vmux://git") {
+        if root.eq_ignore_ascii_case("git:") {
+            return Some("git://");
+        }
+        let (scheme, host) = root.split_once("://")?;
+        let mut bytes = scheme.bytes();
+        let valid_scheme = bytes.next().is_some_and(|byte| byte.is_ascii_alphabetic())
+            && bytes.all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'+' | b'-' | b'.'))
+            && !RESERVED_SCHEMES.contains(&scheme.to_ascii_lowercase().as_str());
+        if !valid_scheme {
+            return None;
+        }
+        if host.eq_ignore_ascii_case("files") {
+            return Some("file://");
+        }
+        if host.eq_ignore_ascii_case("git") {
             return Some("git://");
         }
         None
@@ -98,13 +128,21 @@ mod tests {
             ("file://", Some("file://")),
             ("file:///", Some("file://")),
             ("vmux://files/", Some("file://")),
+            ("app://files/", Some("file://")),
             ("git://", Some("git://")),
             ("vmux://git/", Some("git://")),
+            ("app://git/", Some("git://")),
+            ("https://files/", None),
+            ("http://git/", None),
             ("file:///tmp/README.md", None),
             ("git:///tmp/repo?view=commits", None),
             ("vmux://settings/", None),
         ] {
-            assert_eq!(NavigationText::new(input).native_root(), expected);
+            assert_eq!(
+                NavigationText::new(input).native_root(),
+                expected,
+                "{input}"
+            );
         }
     }
 

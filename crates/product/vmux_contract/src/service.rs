@@ -34,7 +34,7 @@ impl TryFrom<&PairingLink> for PairingInfo {
     fn try_from(link: &PairingLink) -> Result<Self, Self::Error> {
         Ok(Self {
             url: PairingWebUrl::try_from(link)?.0,
-            deep_link: PairingDeepLink::try_from(link)?.0,
+            deep_link: PairingDeepLink::try_from((link, "vmux"))?.0,
         })
     }
 }

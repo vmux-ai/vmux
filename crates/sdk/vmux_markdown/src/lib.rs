@@ -10,7 +10,8 @@ pub use frontmatter::{
 pub use html::HtmlRenderer;
 pub use inline::{InlineSource, InlineSpanKind, InlineSpanNode};
 pub use map::{
-    MAP_VIEWPORT_HEIGHT, MAP_VIEWPORT_WIDTH, MapStop, MapTile, MapViewport, ProjectedPin,
+    MAP_VIEWPORT_HEIGHT, MAP_VIEWPORT_WIDTH, MapStop, MapTile, MapViewport, MapViewportSpec,
+    ProjectedPin,
 };
 pub use parser::MarkdownParser;
 #[cfg(feature = "html")]

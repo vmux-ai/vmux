@@ -144,7 +144,7 @@ fn write(
 fn aliases(
     mut results: MessageReader<AliasCompleted>,
     roots: Query<(&Root, &Writing)>,
-    pending: Query<&Prepared, With<Aliasing>>,
+    pending: Query<(&Prepared, &RequestedProject), With<Aliasing>>,
     registrations: Registrations,
     mut failed: MessageWriter<WriteResult>,
     mut commands: WorldCommands,
@@ -157,7 +157,7 @@ fn aliases(
         if writing.ticket != result.ticket || root.0 != result.ticket.directory {
             continue;
         }
-        let Ok(prepared) = pending.get(writing.proposal) else {
+        let Ok((prepared, requested)) = pending.get(writing.proposal) else {
             continue;
         };
         if prepared.ticket != result.ticket {
@@ -182,6 +182,12 @@ fn aliases(
                 registered.insert(id.0.as_str());
             }
         }
+        let scheme = requested
+            .0
+            .0
+            .split_once("://")
+            .map(|(scheme, _)| scheme)
+            .unwrap_or("app");
         let mut selected = BTreeSet::new();
         for path in paths {
             if path.components().any(|part| {
@@ -192,7 +198,8 @@ fn aliases(
             }) {
                 continue;
             }
-            let Some(url) = crate::ProjectRoute::from_path(&root.0, &root.0.join(path)) else {
+            let Some(url) = crate::ProjectRoute::from_path(scheme, &root.0, &root.0.join(path))
+            else {
                 continue;
             };
             if registered.contains(url.as_str()) || !selected.insert(url.clone()) {

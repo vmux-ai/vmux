@@ -6,11 +6,11 @@ use bevy_tasks::IoTaskPool;
 use vmux_ecs::page::PrewarmPage;
 use vmux_ecs::{JobWake, OperationBundle, OperationTarget, UiEvent};
 use vmux_git::RepositoryProvisionRequest;
+use vmux_project::ProjectId;
 use vmux_project::contract::{
     ProjectArchiveRequest, ProjectCatalogView, ProjectCloneRequest, ProjectCollectionViewRequest,
     ProjectCreateRequest, ProjectDeleteRequest, ProjectImportRequest, ProjectUiState, ProjectView,
 };
-use vmux_project::{ProjectId, ProjectRoute};
 use vmux_window::dialog::FolderPickSpec;
 
 use super::{
@@ -63,7 +63,7 @@ fn open_context(
         .as_ref()
         .or(directory.as_ref())
         .map(|directory| PathBuf::from(vmux_path::PathIdentity::resolve(directory)));
-    let mut url = ProjectRoute::ROOT.to_string();
+    let mut url = crate::PROJECTS_ROOT.to_string();
     if let (Ok(root), Some(directory)) = (
         source
             .projects
@@ -95,7 +95,7 @@ fn open_context(
 fn prewarm(mut commands: Commands) {
     commands.spawn(PrewarmPage::host(
         "projects",
-        ProjectRoute::ROOT,
+        crate::PROJECTS_ROOT,
         "Projects",
         1,
     ));
