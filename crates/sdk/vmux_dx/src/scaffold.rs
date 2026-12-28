@@ -1,3 +1,8 @@
+pub use crate::new::{
+    AppProfile, AppScaffoldError, AppScaffoldFailure, AppScaffoldOutcome, AppScaffoldSpec,
+    PlannedAppFiles, ScaffoldPlugin, ScaffoldResult, ScaffoldedFile,
+};
+
 use std::path::{Path, PathBuf};
 
 use vmux_ecs::cli::CliInvocation;

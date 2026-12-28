@@ -379,6 +379,7 @@ impl From<(&CliInvocation, bool)> for HudCommandMeta {
                     | "dx.tui"
                     | "dx.workflow.list"
                     | "dx.check"
+                    | "dx.doctor"
             )
             || invocation.command.starts_with("dx.ci.")
             || invocation.command.starts_with("dx.check.")

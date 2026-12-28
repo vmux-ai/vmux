@@ -8,6 +8,12 @@ use vmux_ecs::cli::{CliArgOsValue, CliArgValue, CliFlag, CliInvocation, CliOutco
 
 use crate::Stage;
 
+pub use app::{
+    AppProfile, AppScaffoldError, AppScaffoldFailure, AppScaffoldOutcome, AppScaffoldSpec,
+    PlannedAppFiles, ScaffoldResult, ScaffoldedFile,
+};
+
+pub mod app;
 mod execute;
 mod templates;
 #[cfg(test)]
@@ -17,20 +23,24 @@ pub struct ScaffoldPlugin;
 
 impl Plugin for ScaffoldPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins((templates::PlanPlugin, execute::ExecutePlugin))
-            .configure_sets(
-                Update,
-                (
-                    ScaffoldSet::Parse,
-                    ScaffoldSet::Plan,
-                    ScaffoldSet::Write,
-                    ScaffoldSet::Report,
-                )
-                    .chain()
-                    .before(Stage::Initialize),
+        app.add_plugins((
+            templates::PlanPlugin,
+            execute::ExecutePlugin,
+            app::AppSpecPlugin,
+        ))
+        .configure_sets(
+            Update,
+            (
+                ScaffoldSet::Parse,
+                ScaffoldSet::Plan,
+                ScaffoldSet::Write,
+                ScaffoldSet::Report,
             )
-            .add_systems(Update, parse.in_set(ScaffoldSet::Parse))
-            .add_systems(Update, report.in_set(ScaffoldSet::Report));
+                .chain()
+                .before(Stage::Initialize),
+        )
+        .add_systems(Update, parse.in_set(ScaffoldSet::Parse))
+        .add_systems(Update, report.in_set(ScaffoldSet::Report));
     }
 }
 
@@ -89,6 +99,8 @@ pub struct ScaffoldSpec {
     pub kind: TargetKind,
     pub name: String,
     pub dir: PathBuf,
+    pub profile: AppProfile,
+    pub force: bool,
     pub json: bool,
 }
 
@@ -124,6 +136,8 @@ pub enum ScaffoldError {
     MissingName,
     MissingCrateKind,
     ConflictingCrateKind,
+    ConflictingAppProfile,
+    InvalidAppProfile(String),
     InvalidAppName(String),
     InvalidCrateName(String),
     InvalidPluginName(String),
@@ -141,6 +155,13 @@ impl fmt::Display for ScaffoldError {
             Self::ConflictingCrateKind => {
                 formatter.write_str("Cannot pass both --sdk and --feature to `vmux new crate`")
             }
+            Self::ConflictingAppProfile => formatter.write_str(
+                "Specify at most one profile flag (--profile, --desktop, --web, --tui, --headless) for `vmux new app`",
+            ),
+            Self::InvalidAppProfile(profile) => write!(
+                formatter,
+                "Invalid app profile `{profile}`: expected desktop, web, tui, or headless"
+            ),
             Self::InvalidAppName(name) => write!(
                 formatter,
                 "Invalid app name `{name}`: use lowercase snake_case or kebab-case starting with an ASCII letter"
@@ -187,6 +208,34 @@ impl From<&ScaffoldJsonReport> for RenderedScaffoldReport {
             ));
         }
         Self(lines.join("\n"))
+    }
+}
+
+impl TryFrom<&CliInvocation> for AppProfile {
+    type Error = ScaffoldError;
+
+    fn try_from(invocation: &CliInvocation) -> Result<Self, Self::Error> {
+        let mut selected = Vec::new();
+        if let Some(raw) = CliArgValue::from((invocation, "profile")).0 {
+            let parsed = Self::try_from(raw)
+                .map_err(|_| ScaffoldError::InvalidAppProfile(raw.to_owned()))?;
+            selected.push(parsed);
+        }
+        for (flag, profile) in [
+            ("desktop", Self::Desktop),
+            ("web", Self::Web),
+            ("tui", Self::Tui),
+            ("headless", Self::Headless),
+        ] {
+            if CliFlag::from((invocation, flag)).0 {
+                selected.push(profile);
+            }
+        }
+        match selected.as_slice() {
+            [] => Ok(Self::Desktop),
+            [only] => Ok(*only),
+            _ => Err(ScaffoldError::ConflictingAppProfile),
+        }
     }
 }
 
@@ -258,6 +307,23 @@ fn parse(
                 continue;
             }
         };
+        let profile = if kind == TargetKind::App {
+            match AppProfile::try_from(invocation) {
+                Ok(profile) => profile,
+                Err(error) => {
+                    let message = error.to_string();
+                    commands.entity(entity).insert((
+                        ScaffoldParsed,
+                        ScaffoldFailure(error),
+                        CliOutcome(Err(message)),
+                    ));
+                    continue;
+                }
+            }
+        } else {
+            AppProfile::Desktop
+        };
+        let force = CliFlag::from((invocation, "force")).0;
         let json = CliFlag::from((invocation, "json")).0;
         commands.entity(entity).insert((
             ScaffoldParsed,
@@ -265,6 +331,8 @@ fn parse(
                 kind,
                 name: name.to_owned(),
                 dir,
+                profile,
+                force,
                 json,
             },
         ));

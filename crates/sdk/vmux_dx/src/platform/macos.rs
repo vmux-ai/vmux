@@ -5,6 +5,8 @@ use super::Host;
 #[cfg(feature = "development")]
 use super::{BinaryenHomeDir, CefHelperCacheDir, CefSdkCacheDir, QuarantineCleared, ToolCacheDir};
 #[cfg(feature = "development")]
+use crate::doctor::{BrowserRuntimeProbe, BrowserRuntimeState};
+#[cfg(feature = "development")]
 use crate::environment::Environment;
 
 impl Host {
@@ -78,5 +80,28 @@ impl From<(&Environment, &Path, &Path)> for QuarantineCleared {
             .arg(path)
             .status();
         Self(())
+    }
+}
+
+#[cfg(feature = "development")]
+impl From<(&Path, &Environment)> for BrowserRuntimeProbe {
+    fn from(_: (&Path, &Environment)) -> Self {
+        let has_webkit = Path::new("/System/Library/Frameworks/WebKit.framework").exists();
+        Self {
+            platform: "macos".to_owned(),
+            kind: if has_webkit { "webkit" } else { "cef" }.to_owned(),
+            state: if has_webkit {
+                BrowserRuntimeState::FallbackOnly
+            } else {
+                BrowserRuntimeState::Unavailable
+            },
+            detail: if has_webkit {
+                "CEF SDK cache not populated; macOS WebKit framework available"
+            } else {
+                "Neither CEF SDK cache nor macOS WebKit framework found"
+            }
+            .to_owned(),
+            remediation: Some("Run `vmux setup` to cache the CEF desktop runtime".to_owned()),
+        }
     }
 }

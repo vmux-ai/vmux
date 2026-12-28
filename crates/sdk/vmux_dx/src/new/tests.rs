@@ -1,5 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsString;
+use std::fs;
 use std::path::Path;
 
 use bevy_app::App;
@@ -86,9 +87,41 @@ impl<'ast> Visit<'ast> for UnwrapVisitor {
     }
 }
 
+fn contains_rust_comment(source: &str) -> bool {
+    let bytes = source.as_bytes();
+    let mut index = 0;
+    let mut in_string = false;
+    while index < bytes.len() {
+        if in_string {
+            if bytes[index] == b'\\' {
+                index += 2;
+                continue;
+            }
+            if bytes[index] == b'"' {
+                in_string = false;
+            }
+            index += 1;
+            continue;
+        }
+        if bytes[index] == b'"' {
+            in_string = true;
+            index += 1;
+            continue;
+        }
+        if index + 1 < bytes.len()
+            && bytes[index] == b'/'
+            && (bytes[index + 1] == b'/' || bytes[index + 1] == b'*')
+        {
+            return true;
+        }
+        index += 1;
+    }
+    false
+}
+
 fn assert_clean_rust_source(path: &Path, source: &str, forbid_unwrap: bool) {
     assert!(
-        !source.contains("//") && !source.contains("/*"),
+        !contains_rust_comment(source),
         "{} must contain zero Rust comments",
         path.display()
     );
@@ -180,6 +213,8 @@ fn new_app_crate_and_plugin_pass_policy_and_conventions() {
         vec![
             "Cargo.toml",
             "src/main.rs",
+            "README.md",
+            ".gitignore",
             "src/vmux.ron",
             "tests/smoke.rs"
         ]
@@ -193,6 +228,8 @@ fn new_app_crate_and_plugin_pass_policy_and_conventions() {
             vec![
                 "Cargo.toml".into(),
                 "src/main.rs".into(),
+                "README.md".into(),
+                ".gitignore".into(),
                 "src/vmux.ron".into(),
                 "tests/smoke.rs".into(),
             ],
@@ -200,26 +237,75 @@ fn new_app_crate_and_plugin_pass_policy_and_conventions() {
     );
 
     let app_dir = root.join("orbit-deck");
-    let app_cargo = std::fs::read_to_string(app_dir.join("Cargo.toml")).unwrap();
+    let app_cargo = fs::read_to_string(app_dir.join("Cargo.toml")).unwrap();
     let app_toml: toml::Value = toml::from_str(&app_cargo).unwrap();
     assert_eq!(app_toml["package"]["name"].as_str(), Some("orbit-deck"));
     assert_eq!(
         app_toml["package"]["license"].as_str(),
         Some("MIT OR Apache-2.0")
     );
-    let app_main = std::fs::read_to_string(app_dir.join("src/main.rs")).unwrap();
+    let app_main = fs::read_to_string(app_dir.join("src/main.rs")).unwrap();
     assert!(app_main.contains("pub struct OrbitDeckPlugin;"));
-    assert!(app_main.contains("Query<(Entity, &mut OrbitDeckItem)>"));
+    assert!(app_main.contains("DesktopPlugin::titled(\"orbit-deck\")"));
     assert_clean_rust_source(&app_dir.join("src/main.rs"), &app_main, true);
-    let app_smoke = std::fs::read_to_string(app_dir.join("tests/smoke.rs")).unwrap();
+    let app_readme = fs::read_to_string(app_dir.join("README.md")).unwrap();
+    assert!(app_readme.contains("# orbit-deck"));
+    assert!(app_dir.join(".gitignore").is_file());
+    let app_smoke = fs::read_to_string(app_dir.join("tests/smoke.rs")).unwrap();
     assert_clean_rust_source(&app_dir.join("tests/smoke.rs"), &app_smoke, true);
-    let app_ron = std::fs::read_to_string(app_dir.join("src/vmux.ron")).unwrap();
+    let app_ron = fs::read_to_string(app_dir.join("src/vmux.ron")).unwrap();
     let app_manifest = FeatureManifest::try_parse(&app_ron).unwrap();
     assert_eq!(app_manifest.flags.len(), 1);
     assert_eq!(app_manifest.flags[0].key, "orbit_deck.enabled");
 
+    let headless_outcome = run_scaffold(
+        "dx.new.app",
+        BTreeMap::from([
+            ("name".into(), vec!["orbit_headless".into()]),
+            ("headless".into(), vec!["true".into()]),
+            ("dir".into(), vec![root.as_os_str().to_os_string()]),
+        ]),
+    );
+    assert_eq!(headless_outcome.result, Ok(0));
+    let headless_main = fs::read_to_string(root.join("orbit_headless/src/main.rs")).unwrap();
+    assert!(headless_main.contains("pub struct OrbitHeadlessPlugin;"));
+    assert!(headless_main.contains("Query<(Entity, &mut OrbitHeadlessItem)>"));
+    assert_clean_rust_source(
+        &root.join("orbit_headless/src/main.rs"),
+        &headless_main,
+        true,
+    );
+
+    let conflict_profile = run_scaffold(
+        "dx.new.app",
+        BTreeMap::from([
+            ("name".into(), vec!["bad_combo".into()]),
+            ("web".into(), vec!["true".into()]),
+            ("tui".into(), vec!["true".into()]),
+            ("dir".into(), vec![root.as_os_str().to_os_string()]),
+        ]),
+    );
+    assert!(conflict_profile.result.is_err());
+    assert_eq!(
+        conflict_profile.failure,
+        Some(ScaffoldError::ConflictingAppProfile)
+    );
+
+    let force_overwrite = run_scaffold(
+        "dx.new.app",
+        BTreeMap::from([
+            ("name".into(), vec!["orbit-deck".into()]),
+            ("tui".into(), vec!["true".into()]),
+            ("force".into(), vec!["true".into()]),
+            ("dir".into(), vec![root.as_os_str().to_os_string()]),
+        ]),
+    );
+    assert_eq!(force_overwrite.result, Ok(0));
+    let overwritten_main = fs::read_to_string(app_dir.join("src/main.rs")).unwrap();
+    assert!(overwritten_main.contains("TUI ready"));
+
     let root_cargo = root.join("Cargo.toml");
-    std::fs::write(&root_cargo, "[workspace]\nmembers = []\n").unwrap();
+    fs::write(&root_cargo, "[workspace]\nmembers = []\n").unwrap();
 
     let sdk_outcome = run_scaffold(
         "dx.new.crate",
@@ -243,23 +329,23 @@ fn new_app_crate_and_plugin_pass_policy_and_conventions() {
         vec!["Cargo.toml", "src/lib.rs", "src/vmux.ron", "src/tests.rs"]
     );
     assert_eq!(
-        std::fs::read_to_string(&root_cargo).unwrap(),
+        fs::read_to_string(&root_cargo).unwrap(),
         "[workspace]\nmembers = []\n"
     );
 
     let sdk_dir = root.join("crates/sdk/vmux_metric");
-    let sdk_cargo = std::fs::read_to_string(sdk_dir.join("Cargo.toml")).unwrap();
+    let sdk_cargo = fs::read_to_string(sdk_dir.join("Cargo.toml")).unwrap();
     let sdk_toml: toml::Value = toml::from_str(&sdk_cargo).unwrap();
     assert_eq!(
         sdk_toml["package"]["license"].as_str(),
         Some("MIT OR Apache-2.0")
     );
-    let sdk_lib = std::fs::read_to_string(sdk_dir.join("src/lib.rs")).unwrap();
+    let sdk_lib = fs::read_to_string(sdk_dir.join("src/lib.rs")).unwrap();
     assert!(sdk_lib.contains("pub struct MetricPlugin;"));
     assert_clean_rust_source(&sdk_dir.join("src/lib.rs"), &sdk_lib, true);
-    let sdk_tests = std::fs::read_to_string(sdk_dir.join("src/tests.rs")).unwrap();
+    let sdk_tests = fs::read_to_string(sdk_dir.join("src/tests.rs")).unwrap();
     assert_clean_rust_source(&sdk_dir.join("src/tests.rs"), &sdk_tests, true);
-    let sdk_ron = std::fs::read_to_string(sdk_dir.join("src/vmux.ron")).unwrap();
+    let sdk_ron = fs::read_to_string(sdk_dir.join("src/vmux.ron")).unwrap();
     let sdk_manifest = FeatureManifest::try_parse(&sdk_ron).unwrap();
     assert_eq!(sdk_manifest.flags[0].key, "metric.enabled");
 
@@ -275,7 +361,7 @@ fn new_app_crate_and_plugin_pass_policy_and_conventions() {
     let feature_human = feature_outcome.output.unwrap();
     assert!(feature_human.contains("\"crates/product/feature/vmux_notes\","));
     let feature_dir = root.join("crates/product/feature/vmux_notes");
-    let feature_cargo = std::fs::read_to_string(feature_dir.join("Cargo.toml")).unwrap();
+    let feature_cargo = fs::read_to_string(feature_dir.join("Cargo.toml")).unwrap();
     let feature_toml: toml::Value = toml::from_str(&feature_cargo).unwrap();
     assert_eq!(
         feature_toml["package"]["license"].as_str(),
@@ -294,12 +380,12 @@ fn new_app_crate_and_plugin_pass_policy_and_conventions() {
             .keys()
             .all(|feature_name| !feature_name.ends_with("-core"))
     );
-    let feature_lib = std::fs::read_to_string(feature_dir.join("src/lib.rs")).unwrap();
+    let feature_lib = fs::read_to_string(feature_dir.join("src/lib.rs")).unwrap();
     assert!(feature_lib.contains("pub struct NotesPlugin;"));
     assert_clean_rust_source(&feature_dir.join("src/lib.rs"), &feature_lib, true);
-    let feature_tests = std::fs::read_to_string(feature_dir.join("src/tests.rs")).unwrap();
+    let feature_tests = fs::read_to_string(feature_dir.join("src/tests.rs")).unwrap();
     assert_clean_rust_source(&feature_dir.join("src/tests.rs"), &feature_tests, true);
-    let feature_ron = std::fs::read_to_string(feature_dir.join("src/vmux.ron")).unwrap();
+    let feature_ron = fs::read_to_string(feature_dir.join("src/vmux.ron")).unwrap();
     let feature_manifest = FeatureManifest::try_parse(&feature_ron).unwrap();
     assert_eq!(feature_manifest.flags[0].key, "notes.enabled");
 
@@ -320,10 +406,10 @@ fn new_app_crate_and_plugin_pass_policy_and_conventions() {
         vec!["sync_queue.rs", "sync_queue/tests.rs"]
     );
     assert!(!sdk_dir.join("src/sync_queue/mod.rs").exists());
-    let plugin_rs = std::fs::read_to_string(sdk_dir.join("src/sync_queue.rs")).unwrap();
+    let plugin_rs = fs::read_to_string(sdk_dir.join("src/sync_queue.rs")).unwrap();
     assert!(plugin_rs.contains("pub struct SyncQueuePlugin;"));
     assert_clean_rust_source(&sdk_dir.join("src/sync_queue.rs"), &plugin_rs, true);
-    let plugin_tests = std::fs::read_to_string(sdk_dir.join("src/sync_queue/tests.rs")).unwrap();
+    let plugin_tests = fs::read_to_string(sdk_dir.join("src/sync_queue/tests.rs")).unwrap();
     assert_clean_rust_source(
         &sdk_dir.join("src/sync_queue/tests.rs"),
         &plugin_tests,

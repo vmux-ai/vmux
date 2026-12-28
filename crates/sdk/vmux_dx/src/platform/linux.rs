@@ -5,6 +5,8 @@ use super::Host;
 #[cfg(feature = "development")]
 use super::{BinaryenHomeDir, CefHelperCacheDir, CefSdkCacheDir, QuarantineCleared, ToolCacheDir};
 #[cfg(feature = "development")]
+use crate::doctor::{BrowserRuntimeProbe, BrowserRuntimeState};
+#[cfg(feature = "development")]
 use crate::environment::Environment;
 
 impl Host {
@@ -93,5 +95,37 @@ impl From<(&Path, Option<&Path>)> for BinaryenHomeDir {
 impl From<(&Environment, &Path, &Path)> for QuarantineCleared {
     fn from(_: (&Environment, &Path, &Path)) -> Self {
         Self(())
+    }
+}
+
+#[cfg(feature = "development")]
+impl From<(&Path, &Environment)> for BrowserRuntimeProbe {
+    fn from((root, env): (&Path, &Environment)) -> Self {
+        let found = ["webkit2gtk-4.1", "webkit2gtk-4.0"]
+            .into_iter()
+            .find(|pkg| {
+                env.command("pkg-config", root)
+                    .args(["--exists", pkg])
+                    .status()
+                    .is_ok_and(|status| status.success())
+            });
+        match found {
+            Some(pkg) => Self {
+                platform: "linux".to_owned(),
+                kind: pkg.to_owned(),
+                state: BrowserRuntimeState::Ready,
+                detail: format!("Linux {pkg} development runtime detected"),
+                remediation: None,
+            },
+            None => Self {
+                platform: "linux".to_owned(),
+                kind: "webkit2gtk".to_owned(),
+                state: BrowserRuntimeState::Unavailable,
+                detail: "Neither CEF SDK cache nor webkit2gtk-4.1/4.0 found".to_owned(),
+                remediation: Some(
+                    "Install libwebkit2gtk-4.1-dev or run `vmux setup` for CEF".to_owned(),
+                ),
+            },
+        }
     }
 }
