@@ -1,4 +1,4 @@
-use std::fs::{File, OpenOptions, TryLockError};
+use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
@@ -164,7 +164,7 @@ impl BoundedReader<'_> {
 
     fn read_bytes(&self, follow_symlinks: bool) -> io::Result<Vec<u8>> {
         if !follow_symlinks {
-            let pre_meta = std::fs::symlink_metadata(self.path)?;
+            let pre_meta = fs::symlink_metadata(self.path)?;
             if pre_meta.file_type().is_symlink() || !pre_meta.file_type().is_file() {
                 return Err(io::Error::new(
                     io::ErrorKind::InvalidInput,
@@ -216,7 +216,7 @@ impl FileLock {
         if let Some(parent) = path.parent()
             && !parent.as_os_str().is_empty()
         {
-            std::fs::create_dir_all(parent)?;
+            fs::create_dir_all(parent)?;
         }
         let mut options = OpenOptions::new();
         options.create(true).truncate(false).read(true).write(true);
@@ -274,13 +274,19 @@ impl FileLock {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(unix)]
+    use std::ffi::CString;
+    #[cfg(unix)]
+    use std::os::unix::fs::symlink;
+    use std::str;
+
     use super::*;
 
     #[test]
     fn bounded_file_enforces_size_limit_regular_file_and_symlink_policy() {
         let dir = tempfile::tempdir().unwrap();
         let regular = dir.path().join("ok.txt");
-        std::fs::write(&regular, "hello").unwrap();
+        fs::write(&regular, "hello").unwrap();
         assert_eq!(
             BoundedFile::read_regular_to_string(&regular, 5).unwrap(),
             "hello"
@@ -302,7 +308,7 @@ mod tests {
         #[cfg(unix)]
         {
             let link = dir.path().join("link.txt");
-            std::os::unix::fs::symlink(&regular, &link).unwrap();
+            symlink(&regular, &link).unwrap();
             assert_eq!(
                 BoundedFile::read_regular(&link, 16).unwrap_err().kind(),
                 io::ErrorKind::InvalidInput
@@ -313,7 +319,7 @@ mod tests {
             );
 
             let fifo = dir.path().join("pipe.txt");
-            let cname = std::ffi::CString::new(fifo.as_os_str().as_encoded_bytes()).unwrap();
+            let cname = CString::new(fifo.as_os_str().as_encoded_bytes()).unwrap();
             assert_eq!(unsafe { libc::mkfifo(cname.as_ptr(), 0o600) }, 0);
             assert_eq!(
                 BoundedFile::read_regular(&fifo, 16).unwrap_err().kind(),
@@ -350,13 +356,13 @@ mod tests {
         #[cfg(unix)]
         {
             let target = dir.path().join("target");
-            std::fs::write(&target, b"x").unwrap();
+            fs::write(&target, b"x").unwrap();
             let link = dir.path().join("link.lock");
-            std::os::unix::fs::symlink(&target, &link).unwrap();
+            symlink(&target, &link).unwrap();
             assert!(FileLock::open_regular(&link).is_err());
 
             let fifo = dir.path().join("pipe.lock");
-            let cname = std::ffi::CString::new(fifo.as_os_str().as_encoded_bytes()).unwrap();
+            let cname = CString::new(fifo.as_os_str().as_encoded_bytes()).unwrap();
             assert_eq!(unsafe { libc::mkfifo(cname.as_ptr(), 0o600) }, 0);
             assert!(FileLock::open_regular(&fifo).is_err());
         }
@@ -375,7 +381,7 @@ mod tests {
         crate::AtomicFile::write(&file, b"version=42").unwrap();
 
         let parsed = BoundedFile::read_decoded(&file, 64, |bytes| {
-            let text = std::str::from_utf8(bytes).map_err(|_| FakeDecodeError("utf8"))?;
+            let text = str::from_utf8(bytes).map_err(|_| FakeDecodeError("utf8"))?;
             let raw = text
                 .strip_prefix("version=")
                 .ok_or(FakeDecodeError("prefix"))?;

@@ -1,3 +1,4 @@
+use std::env;
 use std::fs::File;
 #[cfg(feature = "logging")]
 use std::fs::OpenOptions;
@@ -163,7 +164,7 @@ struct LinuxXdgDataHome(Option<String>);
 
 impl LinuxXdgDataHome {
     fn read() -> Self {
-        Self(std::env::var("XDG_DATA_HOME").ok())
+        Self(env::var("XDG_DATA_HOME").ok())
     }
 }
 

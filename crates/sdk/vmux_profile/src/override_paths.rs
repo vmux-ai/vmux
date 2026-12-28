@@ -1,4 +1,5 @@
 use std::path::{Path, PathBuf};
+use std::{env, process};
 
 use crate::platform::NativeHome;
 use crate::{BUILD_PROFILE, Environment, Paths, PlatformDataBase, Product, Profile};
@@ -31,12 +32,12 @@ impl ResolvedProfileData {
         if Self::is_cargo_test_process(env.cargo_test_env)
             && !Self::has_explicit_non_personal_profile(env.profile_raw.as_deref())
         {
-            let mut data = std::env::temp_dir().join(format!("vmux-test-{}", std::process::id()));
+            let mut data = env::temp_dir().join(format!("vmux-test-{}", process::id()));
             if env_test {
                 data = data.join("test");
             }
             if data.is_relative() {
-                data = std::env::current_dir()
+                data = env::current_dir()
                     .expect("current directory unavailable")
                     .join(data);
             }
@@ -54,7 +55,7 @@ impl ResolvedProfileData {
             data = data.join("test");
         }
         if data.is_relative() {
-            data = std::env::current_dir()
+            data = env::current_dir()
                 .expect("current directory unavailable")
                 .join(data);
         }
@@ -86,7 +87,7 @@ impl ResolvedProfileData {
         if !has_cargo_env {
             return false;
         }
-        let Ok(exe) = std::env::current_exe() else {
+        let Ok(exe) = env::current_exe() else {
             return false;
         };
         Self::is_cargo_test_executable(&exe)

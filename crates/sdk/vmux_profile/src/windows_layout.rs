@@ -1,3 +1,4 @@
+use std::error::Error;
 use std::fmt;
 use std::path::{Path, PathBuf};
 
@@ -117,7 +118,7 @@ impl fmt::Display for RelocationError {
     }
 }
 
-impl std::error::Error for RelocationError {}
+impl Error for RelocationError {}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RelocationSpec {

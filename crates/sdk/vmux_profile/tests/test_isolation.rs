@@ -1,6 +1,7 @@
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
+use std::{env, process};
 
 use vmux_profile::{Paths, Product, Profile};
 
@@ -17,15 +18,15 @@ impl EnvGuard {
         let keys = ["VMUX_DATA_DIR", "VMUX_PROFILE", "VMUX_TEST"];
         let mut saved = Vec::with_capacity(keys.len());
         for key in keys {
-            saved.push((key, std::env::var_os(key)));
+            saved.push((key, env::var_os(key)));
             unsafe {
-                std::env::remove_var(key);
+                env::remove_var(key);
             }
         }
         for (key, value) in overrides {
             if let Some(path) = value {
                 unsafe {
-                    std::env::set_var(key, path);
+                    env::set_var(key, path);
                 }
             }
         }
@@ -38,8 +39,8 @@ impl Drop for EnvGuard {
         for (key, value) in &self.saved {
             unsafe {
                 match value {
-                    Some(previous) => std::env::set_var(key, previous),
-                    None => std::env::remove_var(key),
+                    Some(previous) => env::set_var(key, previous),
+                    None => env::remove_var(key),
                 }
             }
         }
@@ -47,11 +48,11 @@ impl Drop for EnvGuard {
 }
 
 fn native_user_data_root() -> Option<PathBuf> {
-    let home = PathBuf::from(std::env::var_os("HOME")?);
+    let home = PathBuf::from(env::var_os("HOME")?);
     #[cfg(target_os = "macos")]
     let base = home.join("Library/Application Support");
     #[cfg(not(target_os = "macos"))]
-    let base = std::env::var_os("XDG_DATA_HOME")
+    let base = env::var_os("XDG_DATA_HOME")
         .map(PathBuf::from)
         .filter(|path| path.is_absolute())
         .unwrap_or_else(|| home.join(".local/share"));
@@ -61,7 +62,7 @@ fn native_user_data_root() -> Option<PathBuf> {
 #[test]
 fn cargo_test_isolates_current_profile_paths_under_temp_dir_away_from_personal() {
     let _env = EnvGuard::isolate(&[]);
-    let expected_root = std::env::temp_dir().join(format!("vmux-test-{}", std::process::id()));
+    let expected_root = env::temp_dir().join(format!("vmux-test-{}", process::id()));
     let paths = Paths::current();
 
     assert!(paths.isolated());
@@ -89,7 +90,7 @@ fn cargo_test_isolates_current_profile_paths_under_temp_dir_away_from_personal()
         assert!(!paths.shared_data().starts_with(&real_data));
         assert!(!paths.profile().starts_with(&real_data));
     }
-    if let Some(home) = std::env::var_os("HOME") {
+    if let Some(home) = env::var_os("HOME") {
         let real_config = PathBuf::from(home).join(Product::config_name());
         assert!(!paths.config().starts_with(&real_config));
     }
@@ -106,7 +107,7 @@ fn cargo_test_isolates_current_profile_paths_under_temp_dir_away_from_personal()
 
 #[test]
 fn explicit_personal_vmux_profile_stays_isolated_while_named_profile_preserves_native_paths() {
-    let expected_root = std::env::temp_dir().join(format!("vmux-test-{}", std::process::id()));
+    let expected_root = env::temp_dir().join(format!("vmux-test-{}", process::id()));
     {
         let _env = EnvGuard::isolate(&[("VMUX_PROFILE", Some(Path::new("personal")))]);
         let paths = Paths::current();
@@ -126,7 +127,7 @@ fn explicit_personal_vmux_profile_stays_isolated_while_named_profile_preserves_n
         assert_eq!(paths.application_data(), real_data);
         assert_eq!(paths.profile(), real_data.join("profiles/host-probe"));
     }
-    if let Some(home) = std::env::var_os("HOME") {
+    if let Some(home) = env::var_os("HOME") {
         assert_eq!(
             paths.config(),
             PathBuf::from(home).join(Product::config_name())

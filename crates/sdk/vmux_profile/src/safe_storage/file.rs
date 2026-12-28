@@ -1,3 +1,4 @@
+use std::io;
 use std::path::{Path, PathBuf};
 
 use super::SafeStorageError;
@@ -39,8 +40,8 @@ impl ProtectedFile {
     }
 }
 
-impl From<std::io::Error> for SafeStorageError {
-    fn from(error: std::io::Error) -> Self {
+impl From<io::Error> for SafeStorageError {
+    fn from(error: io::Error) -> Self {
         Self::Io(error.to_string())
     }
 }

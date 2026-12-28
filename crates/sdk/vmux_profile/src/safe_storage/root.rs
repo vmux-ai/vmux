@@ -1,4 +1,4 @@
-use ring::rand::SecureRandom;
+use ring::rand::{SecureRandom, SystemRandom};
 use zeroize::Zeroizing;
 
 use super::{ROOT_KEY_LENGTH, RootKey, SafeStorageContext, SafeStorageError};
@@ -122,7 +122,7 @@ impl RootKeyStore {
 
     fn random() -> Result<RootKey, SafeStorageError> {
         let mut bytes = Zeroizing::new([0_u8; ROOT_KEY_LENGTH]);
-        ring::rand::SystemRandom::new()
+        SystemRandom::new()
             .fill(bytes.as_mut())
             .map_err(|_| SafeStorageError::Crypto("failed to generate Vmux Safe Storage key"))?;
         Ok(RootKey::new(*bytes))

@@ -1,12 +1,13 @@
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 use std::ffi::CString;
-use std::fs::{File, OpenOptions};
+use std::fs::{File, OpenOptions, TryLockError};
 use std::io;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 use std::os::unix::ffi::OsStrExt;
-use std::os::unix::fs::OpenOptionsExt;
+use std::os::unix::fs::{OpenOptionsExt, symlink};
 use std::os::unix::io::AsRawFd;
 use std::path::{Path, PathBuf};
+use std::thread;
 use std::time::{Duration, Instant};
 
 use vmux_path::{BoundedFile, FileLock, SecurePath};
@@ -36,7 +37,7 @@ impl UnixPath {
         let Some(name) = self.0.file_name() else {
             return Ok(());
         };
-        std::os::unix::fs::symlink(name, destination)
+        symlink(name, destination)
     }
 }
 
@@ -136,8 +137,8 @@ impl UnixAccountFile {
         loop {
             match FileLock::try_lock_exclusive(&held) {
                 Ok(()) => break,
-                Err(std::fs::TryLockError::WouldBlock) if Instant::now() < deadline => {
-                    std::thread::sleep(Duration::from_millis(10));
+                Err(TryLockError::WouldBlock) if Instant::now() < deadline => {
+                    thread::sleep(Duration::from_millis(10));
                 }
                 Err(error) => return Err(AccountCredentialsError::Io(error.to_string())),
             }

@@ -1,15 +1,16 @@
 use std::ffi::OsString;
+use std::fs;
 use std::path::{Component, Path, PathBuf};
 
 pub(crate) struct SymlinkResolver<'a>(pub(crate) &'a Path);
 
 impl SymlinkResolver<'_> {
     fn read_link_target(path: &Path) -> Option<PathBuf> {
-        let meta = std::fs::symlink_metadata(path).ok()?;
+        let meta = fs::symlink_metadata(path).ok()?;
         if !meta.file_type().is_symlink() {
             return None;
         }
-        std::fs::read_link(path).ok()
+        fs::read_link(path).ok()
     }
 
     pub(crate) fn resolve_through_existing_ancestor(&self) -> Option<PathBuf> {

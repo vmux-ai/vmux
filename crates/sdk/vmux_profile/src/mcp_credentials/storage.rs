@@ -1,4 +1,5 @@
-use std::fmt;
+use std::error::Error;
+use std::{fmt, io};
 
 use super::McpOauthCredentials;
 use crate::platform::{
@@ -30,8 +31,8 @@ impl fmt::Display for McpCredentialStorageError {
     }
 }
 
-impl std::error::Error for McpCredentialStorageError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+impl Error for McpCredentialStorageError {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
         match self {
             Self::SafeStorage(error) => Some(error),
             _ => None,
@@ -45,8 +46,8 @@ impl From<SafeStorageError> for McpCredentialStorageError {
     }
 }
 
-impl From<std::io::Error> for McpCredentialStorageError {
-    fn from(error: std::io::Error) -> Self {
+impl From<io::Error> for McpCredentialStorageError {
+    fn from(error: io::Error) -> Self {
         Self::Io(error.to_string())
     }
 }
@@ -138,15 +139,17 @@ impl fmt::Debug for McpCredentialStorage {
 
 #[cfg(test)]
 mod tests {
+    use crate::safe_storage::SafeStorageName;
+
     #[test]
     fn credential_file_names_preserve_distinct_accounts() {
         assert_ne!(
-            crate::safe_storage::SafeStorageName::of("work.dev"),
-            crate::safe_storage::SafeStorageName::of("work-dev")
+            SafeStorageName::of("work.dev"),
+            SafeStorageName::of("work-dev")
         );
         assert_ne!(
-            crate::safe_storage::SafeStorageName::of("linear"),
-            crate::safe_storage::SafeStorageName::of("linear.")
+            SafeStorageName::of("linear"),
+            SafeStorageName::of("linear.")
         );
     }
 }

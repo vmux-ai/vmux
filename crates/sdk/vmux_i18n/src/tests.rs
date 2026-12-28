@@ -1,4 +1,6 @@
 use std::collections::BTreeSet;
+use std::path::Path;
+use std::{env, fs, process};
 use unic_langid::CharacterDirection;
 
 use crate::candidates::{FluentCatalog, LocaleCandidates};
@@ -18,7 +20,7 @@ fn bundled_catalogs_parse_and_have_identical_message_ids() {
     };
     let english = LocaleCandidates(DEFAULT_LOCALE).exact_embedded().unwrap();
     let disk_locales: BTreeSet<String> =
-        std::fs::read_dir(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("locales"))
+        fs::read_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("locales"))
             .unwrap()
             .flatten()
             .map(|entry| entry.path())
@@ -155,22 +157,22 @@ fn current_locale_translation_invalidates_cache_on_switch_and_registration() {
 
 #[test]
 fn load_overrides_applies_language_then_region_and_preserves_valid_catalogs_on_error() {
-    let dir = std::env::temp_dir().join(format!("vmux-i18n-overrides-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    std::fs::write(dir.join("pt.ftl"), "common-open = Abrir PT\n").unwrap();
-    std::fs::write(dir.join("pt-PT.ftl"), "common-open = Abrir PT-PT\n").unwrap();
+    let dir = env::temp_dir().join(format!("vmux-i18n-overrides-{}", process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join("pt.ftl"), "common-open = Abrir PT\n").unwrap();
+    fs::write(dir.join("pt-PT.ftl"), "common-open = Abrir PT-PT\n").unwrap();
 
     let locale = Locale::from("pt-PT");
     locale.load_overrides(&dir);
     assert_eq!(locale.translate("common-open"), "Abrir PT-PT");
     assert_eq!(Locale::from("pt").translate("common-open"), "Abrir PT");
 
-    std::fs::write(dir.join("pt-PT.ftl"), "not valid = { $unterminated\n").unwrap();
+    fs::write(dir.join("pt-PT.ftl"), "not valid = { $unterminated\n").unwrap();
     locale.load_overrides(&dir);
     assert_eq!(locale.translate("common-open"), "Abrir PT-PT");
 
-    let _ = std::fs::remove_dir_all(&dir);
+    let _ = fs::remove_dir_all(&dir);
 }
 
 #[test]

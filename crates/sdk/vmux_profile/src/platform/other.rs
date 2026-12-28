@@ -1,3 +1,5 @@
+use std::env;
+use std::ffi::OsString;
 use std::fs::File;
 #[cfg(feature = "logging")]
 use std::fs::OpenOptions;
@@ -22,11 +24,11 @@ use crate::safe_storage::{SafeStorageContext, SafeStorageError, SafeStorageName}
 use crate::storage::fs::ProfileFs;
 use crate::{Paths, Product, RemoteAppPaths};
 
-struct OtherXdgDataHome(Option<std::ffi::OsString>);
+struct OtherXdgDataHome(Option<OsString>);
 
 impl OtherXdgDataHome {
     fn read() -> Self {
-        Self(std::env::var_os("XDG_DATA_HOME"))
+        Self(env::var_os("XDG_DATA_HOME"))
     }
 }
 

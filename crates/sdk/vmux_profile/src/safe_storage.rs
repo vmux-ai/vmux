@@ -1,9 +1,12 @@
-use std::fmt::{Display, Formatter, Write};
+use std::env;
+use std::error::Error;
+use std::fmt::{self, Display, Formatter, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use cipher::SafeStorageCipher;
 pub use file::ProtectedFile;
+use ring::digest;
 use root::RootKeyStore;
 use zeroize::Zeroizing;
 
@@ -34,7 +37,7 @@ pub enum SafeStorageError {
 }
 
 impl Display for SafeStorageError {
-    fn fmt(&self, formatter: &mut Formatter<'_>) -> std::fmt::Result {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
         match self {
             Self::MissingRoot => formatter.write_str(
                 "Vmux Safe Storage root key is missing; sign in again and recover encrypted Vaults",
@@ -63,7 +66,7 @@ impl Display for SafeStorageError {
     }
 }
 
-impl std::error::Error for SafeStorageError {}
+impl Error for SafeStorageError {}
 
 pub struct RootKey(Zeroizing<[u8; ROOT_KEY_LENGTH]>);
 
@@ -180,7 +183,7 @@ impl SafeStorageContext {
         if !self.access.desktop_process_required {
             return Ok(());
         }
-        let executable = std::env::current_exe().map_err(|error| {
+        let executable = env::current_exe().map_err(|error| {
             SafeStorageError::Io(format!("failed to find current executable: {error}"))
         })?;
         if executable
@@ -321,8 +324,7 @@ impl SafeStorageName {
 
 impl From<&str> for SafeStorageName {
     fn from(value: &str) -> Self {
-        let digest = (value.len() > 100)
-            .then(|| ring::digest::digest(&ring::digest::SHA256, value.as_bytes()));
+        let digest = (value.len() > 100).then(|| digest::digest(&digest::SHA256, value.as_bytes()));
         let (prefix, bytes): (&str, &[u8]) = match &digest {
             Some(d) => ("h_", d.as_ref()),
             None => ("", value.as_bytes()),

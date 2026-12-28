@@ -1,9 +1,11 @@
 use std::collections::BTreeMap;
+use std::net::{Ipv4Addr, Ipv6Addr};
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::{env, fs};
 
 fn main() {
-    let manifest = PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").unwrap());
+    let manifest = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").unwrap());
     let root = manifest.join("../../..");
     let in_monorepo = root.join("packaging/macos/Vmux.icns").is_file();
     emit_git_env(in_monorepo);
@@ -30,12 +32,11 @@ fn emit_git_env(in_monorepo: bool) {
         "cargo::rustc-env=VMUX_WORKTREE_ID={:016x}",
         stable_hash(&worktree)
     );
-    let profile = std::env::var("VMUX_BUILD_PROFILE").unwrap_or_else(|_| {
-        match std::env::var("PROFILE").as_deref() {
+    let profile =
+        env::var("VMUX_BUILD_PROFILE").unwrap_or_else(|_| match env::var("PROFILE").as_deref() {
             Ok("release") => "release".to_string(),
             _ => "dev".to_string(),
-        }
-    });
+        });
     println!("cargo::rustc-env=VMUX_BUILD_PROFILE={profile}");
     println!(
         "cargo::rustc-env=VMUX_BUILD_TITLE={}",
@@ -70,33 +71,33 @@ impl BuildIdentity {
             return Self {
                 hash: env!("CARGO_PKG_VERSION").to_string(),
                 branch: String::new(),
-                name: std::env::var("VMUX_HOST_NAME").unwrap_or_else(|_| "Vmux".to_string()),
+                name: env::var("VMUX_HOST_NAME").unwrap_or_else(|_| "Vmux".to_string()),
             };
         }
         if Self::validation() {
             return Self {
                 hash: "ci-validation".to_string(),
                 branch: String::new(),
-                name: std::env::var("VMUX_HOST_NAME").unwrap_or_else(|_| "Vmux".to_string()),
+                name: env::var("VMUX_HOST_NAME").unwrap_or_else(|_| "Vmux".to_string()),
             };
         }
         Self {
             hash: git_stdout(&["rev-parse", "--short=7", "HEAD"])
                 .unwrap_or_else(|| "unknown".to_string()),
             branch: git_stdout(&["symbolic-ref", "--quiet", "--short", "HEAD"]).unwrap_or_default(),
-            name: std::env::var("VMUX_HOST_NAME").unwrap_or_else(|_| "Vmux".to_string()),
+            name: env::var("VMUX_HOST_NAME").unwrap_or_else(|_| "Vmux".to_string()),
         }
     }
 
     fn validation() -> bool {
-        if std::env::var("VMUX_CI_VALIDATION").as_deref() != Ok("1") {
+        if env::var("VMUX_CI_VALIDATION").as_deref() != Ok("1") {
             return false;
         }
-        if std::env::var("PROFILE").as_deref() == Ok("release") {
+        if env::var("PROFILE").as_deref() == Ok("release") {
             return false;
         }
         !matches!(
-            std::env::var("VMUX_BUILD_PROFILE").as_deref(),
+            env::var("VMUX_BUILD_PROFILE").as_deref(),
             Ok("local" | "release")
         )
     }
@@ -141,7 +142,7 @@ struct ProductMetadata {
 impl ProductMetadata {
     fn current(root: &Path) -> Result<Self, String> {
         let mut values = BTreeMap::new();
-        for (key, value) in std::env::vars_os() {
+        for (key, value) in env::vars_os() {
             let Some(name) = key.to_str() else {
                 continue;
             };
@@ -269,10 +270,10 @@ impl ProductMetadata {
         let fallback = if in_monorepo {
             None
         } else {
-            let out_dir = PathBuf::from(std::env::var_os("OUT_DIR").unwrap());
+            let out_dir = PathBuf::from(env::var_os("OUT_DIR").unwrap());
             let placeholder = out_dir.join("tray.png");
             if !placeholder.exists() {
-                std::fs::write(&placeholder, b"").map_err(|error| error.to_string())?;
+                fs::write(&placeholder, b"").map_err(|error| error.to_string())?;
             }
             Some(placeholder.to_string_lossy().into_owned())
         };
@@ -467,7 +468,7 @@ impl ProductMetadata {
             let Some((address, suffix)) = ipv6.split_once(']') else {
                 return false;
             };
-            if address.parse::<std::net::Ipv6Addr>().is_err() {
+            if address.parse::<Ipv6Addr>().is_err() {
                 return false;
             }
             let port = match suffix.strip_prefix(':') {
@@ -488,7 +489,7 @@ impl ProductMetadata {
                 .bytes()
                 .all(|byte| byte.is_ascii_digit() || byte == b'.')
             {
-                if host.parse::<std::net::Ipv4Addr>().is_err() {
+                if host.parse::<Ipv4Addr>().is_err() {
                     return false;
                 }
             } else if !Self::domain(host) {

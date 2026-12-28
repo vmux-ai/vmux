@@ -1,5 +1,6 @@
-use std::fmt;
+use std::error::Error;
 use std::path::{Path, PathBuf};
+use std::{env, fmt, io};
 
 pub use credentials::{CredentialStore, CredentialStoreError};
 #[cfg(feature = "ecs")]
@@ -24,6 +25,8 @@ pub use storage::{
     VAULT_IGNORED_SUFFIXES, VaultSyncPolicy,
 };
 pub use windows_layout::{RelocationError, RelocationSpec, WindowsProfileLayout};
+
+use storage::fs::ProfileFs;
 
 pub mod account_credentials;
 mod credentials;
@@ -72,7 +75,7 @@ pub struct Environment {
 impl Environment {
     pub fn current() -> Self {
         let mut env = Self::default();
-        for (key, value) in std::env::vars_os() {
+        for (key, value) in env::vars_os() {
             if key == "VMUX_TEST" {
                 env.test = matches!(value.to_str(), Some("1") | Some("true") | Some("yes"));
             } else if key == "VMUX_PROFILE" {
@@ -211,8 +214,8 @@ pub struct Paths {
 
 #[derive(Debug)]
 pub enum ProjectsDirectoryError {
-    Create(std::io::Error),
-    Resolve(std::io::Error),
+    Create(io::Error),
+    Resolve(io::Error),
 }
 
 impl fmt::Display for ProjectsDirectoryError {
@@ -228,8 +231,8 @@ impl fmt::Display for ProjectsDirectoryError {
     }
 }
 
-impl std::error::Error for ProjectsDirectoryError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+impl Error for ProjectsDirectoryError {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
         match self {
             Self::Create(error) | Self::Resolve(error) => Some(error),
         }
@@ -245,7 +248,7 @@ impl ProjectsDirectory {
     }
 
     pub fn ensure_at(path: PathBuf) -> Result<Self, ProjectsDirectoryError> {
-        storage::fs::ProfileFs::ensure_projects_dir(path).map(Self)
+        ProfileFs::ensure_projects_dir(path).map(Self)
     }
 
     pub fn contains(&self, path: &Path) -> bool {
@@ -354,7 +357,7 @@ impl Paths {
 
     pub fn store(&self) -> PathBuf {
         let dir = self.store_override.as_deref().unwrap_or(&self.data);
-        storage::fs::ProfileFs::ensure_dir_all(dir);
+        ProfileFs::ensure_dir_all(dir);
         dir.to_path_buf()
     }
 
@@ -408,6 +411,10 @@ impl Paths {
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+    #[cfg(unix)]
+    use std::os::unix::fs::symlink;
+
     use super::*;
 
     #[test]
@@ -424,9 +431,9 @@ mod tests {
             test: true,
         };
         let config = fixture.path().join("config");
-        std::fs::create_dir_all(&config).unwrap();
+        fs::create_dir_all(&config).unwrap();
         let settings = config.join("settings.ron");
-        std::fs::write(&settings, "(appearance: (locale: \"ja\"))").unwrap();
+        fs::write(&settings, "(appearance: (locale: \"ja\"))").unwrap();
         assert_eq!(paths.settings(), settings);
         let configured = PathBuf::from("/real-user/.codex");
         let agent = paths.agent_config_directory(Some(configured.clone()), ".codex");
@@ -484,13 +491,13 @@ mod tests {
 
     #[test]
     fn session_environment_reads_env() {
-        let prev = std::env::var("VMUX_TEST").ok();
-        unsafe { std::env::set_var("VMUX_TEST", "1") };
+        let prev = env::var("VMUX_TEST").ok();
+        unsafe { env::set_var("VMUX_TEST", "1") };
         assert!(SessionEnvironment::is_test());
-        unsafe { std::env::remove_var("VMUX_TEST") };
+        unsafe { env::remove_var("VMUX_TEST") };
         assert!(!SessionEnvironment::is_test());
         if let Some(p) = prev {
-            unsafe { std::env::set_var("VMUX_TEST", p) };
+            unsafe { env::set_var("VMUX_TEST", p) };
         }
     }
 
@@ -509,13 +516,13 @@ mod tests {
 
     #[test]
     fn active_profile_name_reads_and_sanitizes_env() {
-        let prev = std::env::var("VMUX_PROFILE").ok();
-        unsafe { std::env::set_var("VMUX_PROFILE", "Test/X") };
+        let prev = env::var("VMUX_PROFILE").ok();
+        unsafe { env::set_var("VMUX_PROFILE", "Test/X") };
         assert_eq!(Profile::current().id(), "test-x");
-        unsafe { std::env::remove_var("VMUX_PROFILE") };
+        unsafe { env::remove_var("VMUX_PROFILE") };
         assert_eq!(Profile::current().id(), "personal");
         if let Some(p) = prev {
-            unsafe { std::env::set_var("VMUX_PROFILE", p) };
+            unsafe { env::set_var("VMUX_PROFILE", p) };
         }
     }
 
@@ -526,10 +533,10 @@ mod tests {
         local.build = "local";
         let mut dev = local.clone();
         dev.build = "dev";
-        std::fs::create_dir_all(local.cef_directory()).unwrap();
-        std::fs::write(local.cef_directory().join("Cookies"), b"persisted session").unwrap();
+        fs::create_dir_all(local.cef_directory()).unwrap();
+        fs::write(local.cef_directory().join("Cookies"), b"persisted session").unwrap();
         assert_eq!(
-            std::fs::read(dev.cef_directory().join("Cookies")).unwrap(),
+            fs::read(dev.cef_directory().join("Cookies")).unwrap(),
             b"persisted session"
         );
         dev.profile = Profile::named("work");
@@ -542,29 +549,23 @@ mod tests {
         let mut paths = Paths::at(Profile::named("personal"), directory.path().to_path_buf());
         paths.build = "dev";
         let legacy = paths.profile().join("cef/local-worktree-a");
-        std::fs::create_dir_all(&legacy).unwrap();
-        std::fs::write(legacy.join("Cookies"), b"existing login").unwrap();
+        fs::create_dir_all(&legacy).unwrap();
+        fs::write(legacy.join("Cookies"), b"existing login").unwrap();
         paths.prepare_browser_profile().unwrap();
         assert_eq!(
-            std::fs::read(paths.cef_directory().join("Cookies")).unwrap(),
+            fs::read(paths.cef_directory().join("Cookies")).unwrap(),
             b"existing login"
         );
         let other = paths.profile().join("cef/local-worktree-b");
-        std::fs::create_dir_all(&other).unwrap();
-        std::fs::write(other.join("Cookies"), b"other login").unwrap();
+        fs::create_dir_all(&other).unwrap();
+        fs::write(other.join("Cookies"), b"other login").unwrap();
         paths.prepare_browser_profile().unwrap();
         assert_eq!(
-            std::fs::read(paths.cef_directory().join("Cookies")).unwrap(),
+            fs::read(paths.cef_directory().join("Cookies")).unwrap(),
             b"existing login"
         );
-        assert_eq!(
-            std::fs::read(legacy.join("Cookies")).unwrap(),
-            b"existing login"
-        );
-        assert_eq!(
-            std::fs::read(other.join("Cookies")).unwrap(),
-            b"other login"
-        );
+        assert_eq!(fs::read(legacy.join("Cookies")).unwrap(), b"existing login");
+        assert_eq!(fs::read(other.join("Cookies")).unwrap(), b"other login");
     }
 
     #[cfg(unix)]
@@ -574,13 +575,13 @@ mod tests {
         let copy = tempfile::tempdir().unwrap();
         let mut paths = Paths::at(Profile::named("personal"), copy.path().to_path_buf());
         paths.build = "dev";
-        std::fs::write(live.path().join("Cookies"), b"live login").unwrap();
-        std::fs::create_dir_all(paths.profile().join("cef")).unwrap();
-        std::os::unix::fs::symlink(live.path(), paths.cef_directory()).unwrap();
+        fs::write(live.path().join("Cookies"), b"live login").unwrap();
+        fs::create_dir_all(paths.profile().join("cef")).unwrap();
+        symlink(live.path(), paths.cef_directory()).unwrap();
         let error = paths.prepare_browser_profile().unwrap_err();
-        assert_eq!(error.kind(), std::io::ErrorKind::PermissionDenied);
+        assert_eq!(error.kind(), io::ErrorKind::PermissionDenied);
         assert_eq!(
-            std::fs::read(live.path().join("Cookies")).unwrap(),
+            fs::read(live.path().join("Cookies")).unwrap(),
             b"live login"
         );
     }
@@ -591,16 +592,16 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let mut paths = Paths::at(Profile::named("personal"), directory.path().to_path_buf());
         paths.build = "dev";
-        std::fs::create_dir_all(paths.profile().join("cef")).unwrap();
-        std::os::unix::fs::symlink("local-removed", paths.cef_directory()).unwrap();
+        fs::create_dir_all(paths.profile().join("cef")).unwrap();
+        symlink("local-removed", paths.cef_directory()).unwrap();
         paths.prepare_browser_profile().unwrap();
         assert!(paths.cef_directory().symlink_metadata().is_err());
-        std::fs::create_dir_all(paths.profile().join("cef/local-existing")).unwrap();
-        std::os::unix::fs::symlink("local-removed", paths.cef_directory()).unwrap();
+        fs::create_dir_all(paths.profile().join("cef/local-existing")).unwrap();
+        symlink("local-removed", paths.cef_directory()).unwrap();
         paths.prepare_browser_profile().unwrap();
         assert!(paths.cef_directory().is_dir());
         assert_eq!(
-            std::fs::read_link(paths.cef_directory()).unwrap(),
+            fs::read_link(paths.cef_directory()).unwrap(),
             PathBuf::from("local-existing")
         );
     }
@@ -612,9 +613,9 @@ mod tests {
         local.build = "local";
         let mut dev = local.clone();
         dev.build = "dev";
-        std::fs::write(local.store().join("store.ron"), b"workspace").unwrap();
+        fs::write(local.store().join("store.ron"), b"workspace").unwrap();
         assert_eq!(
-            std::fs::read(dev.store().join("store.ron")).unwrap(),
+            fs::read(dev.store().join("store.ron")).unwrap(),
             b"workspace"
         );
         assert_ne!(local.runtime_data(), dev.runtime_data());

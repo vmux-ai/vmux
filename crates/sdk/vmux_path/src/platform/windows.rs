@@ -1,4 +1,5 @@
-use std::fs::{File, OpenOptions};
+use std::env;
+use std::fs::{self, File, OpenOptions};
 use std::io;
 use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
@@ -18,7 +19,7 @@ struct WindowsEnvValue(Option<String>);
 
 impl From<&str> for WindowsEnvValue {
     fn from(key: &str) -> Self {
-        Self(std::env::var(key).ok())
+        Self(env::var(key).ok())
     }
 }
 
@@ -42,7 +43,7 @@ impl TryFrom<(&Path, u32)> for DirAllCreatedWithMode {
     type Error = io::Error;
 
     fn try_from((path, _mode): (&Path, u32)) -> io::Result<Self> {
-        std::fs::create_dir_all(path)?;
+        fs::create_dir_all(path)?;
         Ok(Self(()))
     }
 }
@@ -72,7 +73,7 @@ impl From<(&mut OpenOptions, bool)> for RegularOpenFlagsApplied {
 
 impl From<&Path> for IsExecutable {
     fn from(path: &Path) -> Self {
-        let Ok(metadata) = std::fs::metadata(path) else {
+        let Ok(metadata) = fs::metadata(path) else {
             return Self(false);
         };
         if metadata.file_attributes() & FILE_ATTRIBUTE_DIRECTORY != 0 {

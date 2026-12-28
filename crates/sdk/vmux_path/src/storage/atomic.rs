@@ -1,6 +1,7 @@
-use std::fs::OpenOptions;
+use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
+use std::process;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -90,7 +91,7 @@ impl AtomicFile {
         else {
             return Ok(());
         };
-        std::fs::create_dir_all(parent)
+        fs::create_dir_all(parent)
     }
 
     pub fn next_temp_sequence() -> u64 {
@@ -106,7 +107,7 @@ impl AtomicFile {
     }
 
     pub fn remove_temp(temp: impl AsRef<Path>) {
-        let _ = std::fs::remove_file(temp);
+        let _ = fs::remove_file(temp);
     }
 
     pub fn backup_regular(
@@ -139,14 +140,14 @@ impl AtomicWriter<'_> {
             .parent()
             .filter(|parent| !parent.as_os_str().is_empty())
             .unwrap_or_else(|| Path::new("."));
-        std::fs::create_dir_all(parent)?;
+        fs::create_dir_all(parent)?;
         let seq = AtomicFile::next_temp_sequence();
         let name = self
             .0
             .file_name()
             .and_then(|value| value.to_str())
             .unwrap_or(fallback_name);
-        Ok(parent.join(format!(".{name}.{}.{seq}.tmp", std::process::id())))
+        Ok(parent.join(format!(".{name}.{}.{seq}.tmp", process::id())))
     }
 
     fn commit_temp(&self, temp: &Path) -> io::Result<()> {
@@ -158,8 +159,8 @@ impl AtomicWriter<'_> {
         let file = OpenOptions::new().read(true).open(temp)?;
         file.sync_all()?;
         drop(file);
-        if let Err(error) = std::fs::rename(temp, self.0) {
-            let _ = std::fs::remove_file(temp);
+        if let Err(error) = fs::rename(temp, self.0) {
+            let _ = fs::remove_file(temp);
             return Err(error);
         }
         ParentDirSynced::try_from(parent).map(|_| ())
@@ -173,11 +174,11 @@ impl AtomicWriter<'_> {
             .unwrap_or_else(|| Path::new("."));
         let existing_permissions = match mode {
             Some(_) => None,
-            None => std::fs::metadata(self.0)
+            None => fs::metadata(self.0)
                 .ok()
                 .map(|metadata| metadata.permissions()),
         };
-        std::fs::create_dir_all(parent)?;
+        fs::create_dir_all(parent)?;
         let mut temporary = tempfile::NamedTempFile::new_in(parent)?;
         if let Some(mode) = mode {
             SecurePath::set_file_mode(temporary.as_file(), mode)?;
@@ -195,9 +196,12 @@ impl AtomicWriter<'_> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use std::collections::BTreeSet;
     #[cfg(unix)]
     use std::os::unix::fs::PermissionsExt;
+    use std::thread;
+
+    use super::*;
 
     #[derive(Debug, PartialEq, Eq, thiserror::Error)]
     #[error("encode failed: {0}")]
@@ -213,7 +217,7 @@ mod tests {
 
         let per_thread = 64usize;
         let thread_count = 4usize;
-        let collected: Vec<u64> = std::thread::scope(|scope| {
+        let collected: Vec<u64> = thread::scope(|scope| {
             let handles: Vec<_> = (0..thread_count)
                 .map(|_| {
                     scope.spawn(|| {
@@ -231,7 +235,7 @@ mod tests {
             }
             all
         });
-        let unique: std::collections::BTreeSet<u64> = collected.iter().copied().collect();
+        let unique: BTreeSet<u64> = collected.iter().copied().collect();
         assert_eq!(unique.len(), per_thread * thread_count);
         assert!(unique.iter().all(|&value| value > third));
     }
@@ -244,7 +248,7 @@ mod tests {
         AtomicFile::write(&path, b"first").unwrap();
         AtomicFile::write(&path, b"second").unwrap();
 
-        assert_eq!(std::fs::read(path).unwrap(), b"second");
+        assert_eq!(fs::read(path).unwrap(), b"second");
     }
 
     #[cfg(unix)]
@@ -252,12 +256,12 @@ mod tests {
     fn atomic_file_preserves_existing_permissions() {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("executable");
-        std::fs::write(&path, b"first").unwrap();
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        fs::write(&path, b"first").unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
 
         AtomicFile::write(&path, b"second").unwrap();
 
-        let mode = std::fs::metadata(path).unwrap().permissions().mode() & 0o777;
+        let mode = fs::metadata(path).unwrap().permissions().mode() & 0o777;
         assert_eq!(mode, 0o755);
     }
 
@@ -271,13 +275,13 @@ mod tests {
         AtomicFile::write_private(&secret, b"top-secret").unwrap();
         AtomicFile::write_with_mode(&tool, b"#!/bin/sh\n", 0o755).unwrap();
 
-        assert_eq!(std::fs::read(&secret).unwrap(), b"top-secret");
+        assert_eq!(fs::read(&secret).unwrap(), b"top-secret");
         assert_eq!(
-            std::fs::metadata(&secret).unwrap().permissions().mode() & 0o777,
+            fs::metadata(&secret).unwrap().permissions().mode() & 0o777,
             0o600
         );
         assert_eq!(
-            std::fs::metadata(&tool).unwrap().permissions().mode() & 0o777,
+            fs::metadata(&tool).unwrap().permissions().mode() & 0o777,
             0o755
         );
     }
@@ -296,7 +300,7 @@ mod tests {
         })
         .unwrap();
         assert_eq!(
-            std::fs::read_to_string(&json_path).unwrap(),
+            fs::read_to_string(&json_path).unwrap(),
             "{\"label\":\"ok\",\"count\":7}"
         );
 
@@ -305,12 +309,12 @@ mod tests {
         })
         .unwrap();
         assert_eq!(
-            std::fs::read_to_string(&ron_path).unwrap(),
+            fs::read_to_string(&ron_path).unwrap(),
             "(token: \"token-123\")"
         );
         #[cfg(unix)]
         assert_eq!(
-            std::fs::metadata(&ron_path).unwrap().permissions().mode() & 0o777,
+            fs::metadata(&ron_path).unwrap().permissions().mode() & 0o777,
             0o600
         );
 
@@ -323,7 +327,7 @@ mod tests {
             FileCodecError::Encode(FakeEncodeError("invalid payload"))
         ));
         assert_eq!(
-            std::fs::read_to_string(&json_path).unwrap(),
+            fs::read_to_string(&json_path).unwrap(),
             "{\"label\":\"ok\",\"count\":7}"
         );
     }

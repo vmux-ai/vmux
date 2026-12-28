@@ -1,4 +1,6 @@
-use std::fmt::{Display, Formatter, Write};
+use std::error::Error;
+use std::fmt::{self, Display, Formatter, Write};
+use std::{env, str};
 
 use zeroize::Zeroizing;
 
@@ -41,7 +43,7 @@ impl LinuxKeyringBackend {
 }
 
 impl Display for LinuxKeyringBackend {
-    fn fmt(&self, formatter: &mut Formatter<'_>) -> std::fmt::Result {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
         match self {
             Self::SecretService => formatter.write_str("org.freedesktop.secrets (secret-tool)"),
             Self::KWallet => formatter.write_str("KWallet (kwallet-query)"),
@@ -71,7 +73,7 @@ impl LinuxKeyringError {
 }
 
 impl Display for LinuxKeyringError {
-    fn fmt(&self, formatter: &mut Formatter<'_>) -> std::fmt::Result {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
         match self {
             Self::Headless(message)
             | Self::Unavailable(message)
@@ -81,7 +83,7 @@ impl Display for LinuxKeyringError {
     }
 }
 
-impl std::error::Error for LinuxKeyringError {}
+impl Error for LinuxKeyringError {}
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct LinuxKeyringEnvironment {
@@ -95,7 +97,7 @@ pub struct LinuxKeyringEnvironment {
 impl LinuxKeyringEnvironment {
     pub fn from_env() -> Self {
         let mut env = Self::default();
-        for (key, value) in std::env::vars() {
+        for (key, value) in env::vars() {
             match key.as_str() {
                 "DBUS_SESSION_BUS_ADDRESS" => env.dbus_session_bus_address = Some(value),
                 "DISPLAY" => env.display = Some(value),
@@ -424,7 +426,7 @@ impl TryFrom<&str> for LinuxSecretBytes {
         }
         let mut out = Zeroizing::new(Vec::with_capacity(trimmed.len() / 2));
         for chunk in trimmed.as_bytes().chunks_exact(2) {
-            let pair = std::str::from_utf8(chunk).map_err(|_| {
+            let pair = str::from_utf8(chunk).map_err(|_| {
                 LinuxKeyringError::InvalidPayload(
                     "Linux keyring entry contains invalid UTF-8".to_string(),
                 )

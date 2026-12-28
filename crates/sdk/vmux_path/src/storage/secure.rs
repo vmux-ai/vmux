@@ -87,9 +87,11 @@ impl AsRef<Path> for SecurePath {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use std::fs;
     #[cfg(unix)]
     use std::os::unix::fs::PermissionsExt;
+
+    use super::*;
 
     #[test]
     fn ensure_private_dir_creates_nested_directory_and_tightens_existing_mode() {
@@ -102,13 +104,13 @@ mod tests {
         #[cfg(unix)]
         {
             assert_eq!(
-                std::fs::metadata(&nested).unwrap().permissions().mode() & 0o777,
+                fs::metadata(&nested).unwrap().permissions().mode() & 0o777,
                 0o700
             );
-            std::fs::set_permissions(&nested, std::fs::Permissions::from_mode(0o755)).unwrap();
+            fs::set_permissions(&nested, fs::Permissions::from_mode(0o755)).unwrap();
             SecurePath::ensure_private_dir(&nested).unwrap();
             assert_eq!(
-                std::fs::metadata(&nested).unwrap().permissions().mode() & 0o777,
+                fs::metadata(&nested).unwrap().permissions().mode() & 0o777,
                 0o700
             );
         }
@@ -123,7 +125,7 @@ mod tests {
         assert!(root.path().join("secrets").is_dir());
         #[cfg(unix)]
         assert_eq!(
-            std::fs::metadata(root.path().join("secrets"))
+            fs::metadata(root.path().join("secrets"))
                 .unwrap()
                 .permissions()
                 .mode()
@@ -138,9 +140,9 @@ mod tests {
     fn restrict_file_and_open_options_apply_expected_modes() {
         let root = tempfile::tempdir().unwrap();
         let restricted_dir = root.path().join("dir");
-        std::fs::create_dir(&restricted_dir).unwrap();
+        fs::create_dir(&restricted_dir).unwrap();
         let restricted_file = restricted_dir.join("token");
-        std::fs::write(&restricted_file, b"secret").unwrap();
+        fs::write(&restricted_file, b"secret").unwrap();
 
         SecurePath::restrict_dir(&restricted_dir).unwrap();
         SecurePath::restrict_file(&restricted_file).unwrap();
@@ -155,27 +157,15 @@ mod tests {
         #[cfg(unix)]
         {
             assert_eq!(
-                std::fs::metadata(&restricted_dir)
-                    .unwrap()
-                    .permissions()
-                    .mode()
-                    & 0o777,
+                fs::metadata(&restricted_dir).unwrap().permissions().mode() & 0o777,
                 0o700
             );
             assert_eq!(
-                std::fs::metadata(&restricted_file)
-                    .unwrap()
-                    .permissions()
-                    .mode()
-                    & 0o777,
+                fs::metadata(&restricted_file).unwrap().permissions().mode() & 0o777,
                 0o600
             );
             assert_eq!(
-                std::fs::metadata(&created_path)
-                    .unwrap()
-                    .permissions()
-                    .mode()
-                    & 0o777,
+                fs::metadata(&created_path).unwrap().permissions().mode() & 0o777,
                 0o600
             );
         }

@@ -1,7 +1,9 @@
-use std::fs::OpenOptions;
-use std::io::Write;
-use std::panic::PanicHookInfo;
+use std::backtrace::Backtrace;
+use std::fs::{self, OpenOptions};
+use std::io::{self, Write};
+use std::panic::{self, PanicHookInfo};
 use std::path::{Path, PathBuf};
+use std::thread;
 
 use tracing_appender::non_blocking::NonBlocking;
 use tracing_appender::rolling::{Builder, Rotation};
@@ -38,7 +40,7 @@ impl RollingLog {
     }
 
     pub fn non_blocking_writer(&self) -> Option<NonBlocking> {
-        std::fs::create_dir_all(&self.dir).ok()?;
+        fs::create_dir_all(&self.dir).ok()?;
         let appender = Builder::new()
             .rotation(Rotation::DAILY)
             .filename_prefix(&self.prefix)
@@ -63,7 +65,7 @@ impl RollingLog {
                 .try_init();
             return;
         }
-        let (writer, guard) = tracing_appender::non_blocking(std::io::stderr());
+        let (writer, guard) = tracing_appender::non_blocking(io::stderr());
         Box::leak(Box::new(guard));
         let _ = tracing_subscriber::fmt()
             .with_env_filter(filter)
@@ -103,8 +105,8 @@ impl PanicHook {
     }
 
     fn register(self) {
-        let previous = std::panic::take_hook();
-        std::panic::set_hook(Box::new(move |info| {
+        let previous = panic::take_hook();
+        panic::set_hook(Box::new(move |info| {
             let record = Self::crash_record(info);
             if let Some(path) = (self.resolve_path)() {
                 Self::append_record(&path, &record);
@@ -131,18 +133,15 @@ impl PanicHook {
                 )
             })
             .unwrap_or_else(|| "<unknown location>".to_string());
-        let backtrace = std::backtrace::Backtrace::force_capture().to_string();
+        let backtrace = Backtrace::force_capture().to_string();
         let ts = CivilDateTime::from(Local(WallClock)).to_string();
-        let thread = std::thread::current()
-            .name()
-            .unwrap_or("<unnamed>")
-            .to_string();
+        let thread = thread::current().name().unwrap_or("<unnamed>").to_string();
         Self::format_crash_record(&ts, &thread, &location, &message, &backtrace)
     }
 
     fn append_record(file_path: &Path, record: &str) {
         if let Some(dir) = file_path.parent() {
-            let _ = std::fs::create_dir_all(dir);
+            let _ = fs::create_dir_all(dir);
         }
         let mut options = OpenOptions::new();
         options.create(true).append(true);
@@ -158,7 +157,10 @@ impl PanicHook {
 
 #[cfg(test)]
 mod tests {
-    use std::io::Write;
+    #[cfg(unix)]
+    use std::ffi::CString;
+    #[cfg(unix)]
+    use std::os::unix::fs::symlink;
 
     use super::*;
     use crate::Profile;
@@ -179,7 +181,7 @@ mod tests {
         appender.flush().unwrap();
         let after = paths.current_log();
 
-        let created: Vec<_> = std::fs::read_dir(dir.path())
+        let created: Vec<_> = fs::read_dir(dir.path())
             .unwrap()
             .map(|entry| entry.unwrap().file_name())
             .collect();
@@ -217,14 +219,14 @@ mod tests {
         let path = dir.path().join("nested").join("crash.log");
         PanicHook::append_record(&path, "first\n");
         PanicHook::append_record(&path, "second\n");
-        assert_eq!(std::fs::read_to_string(&path).unwrap(), "first\nsecond\n");
+        assert_eq!(fs::read_to_string(&path).unwrap(), "first\nsecond\n");
     }
 
     #[test]
     fn non_blocking_writer_returns_none_when_dir_is_a_file() {
         let dir = tempfile::tempdir().unwrap();
         let blocker = dir.path().join("blocker");
-        std::fs::write(&blocker, b"not-a-dir").unwrap();
+        fs::write(&blocker, b"not-a-dir").unwrap();
         let log = RollingLog::new(blocker, "vmux-test");
         assert!(log.non_blocking_writer().is_none());
     }
@@ -234,14 +236,14 @@ mod tests {
     fn append_record_refuses_symlink_and_fifo_without_blocking() {
         let dir = tempfile::tempdir().unwrap();
         let sentinel = dir.path().join("sentinel.log");
-        std::fs::write(&sentinel, "original").unwrap();
+        fs::write(&sentinel, "original").unwrap();
         let link = dir.path().join("link.log");
-        std::os::unix::fs::symlink(&sentinel, &link).unwrap();
+        symlink(&sentinel, &link).unwrap();
         PanicHook::append_record(&link, "panic\n");
-        assert_eq!(std::fs::read_to_string(&sentinel).unwrap(), "original");
+        assert_eq!(fs::read_to_string(&sentinel).unwrap(), "original");
 
         let fifo = dir.path().join("pipe.log");
-        let name = std::ffi::CString::new(fifo.as_os_str().as_encoded_bytes()).unwrap();
+        let name = CString::new(fifo.as_os_str().as_encoded_bytes()).unwrap();
         assert_eq!(unsafe { libc::mkfifo(name.as_ptr(), 0o600) }, 0);
         PanicHook::append_record(&fifo, "panic\n");
     }

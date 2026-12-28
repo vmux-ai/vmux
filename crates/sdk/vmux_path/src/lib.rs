@@ -1,4 +1,5 @@
 use std::path::{Component, Path, PathBuf};
+use std::{env, fmt};
 
 pub use file_url::FileUrl;
 pub use navigation::NavigationText;
@@ -17,6 +18,7 @@ pub use windows_path::{
 };
 
 use platform::HomeDir;
+use storage::symlink::SymlinkResolver;
 
 mod file_url;
 mod navigation;
@@ -81,8 +83,8 @@ impl DisplayPath {
     }
 }
 
-impl std::fmt::Display for DisplayPath {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl fmt::Display for DisplayPath {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str(&self.0)
     }
 }
@@ -107,7 +109,7 @@ impl PathIdentity {
         let path = path.as_ref();
         let anchored = if path.is_absolute() {
             path.to_path_buf()
-        } else if let Ok(cwd) = std::env::current_dir() {
+        } else if let Ok(cwd) = env::current_dir() {
             cwd.join(path)
         } else {
             path.to_path_buf()
@@ -115,9 +117,7 @@ impl PathIdentity {
         if let Ok(canonical) = anchored.canonicalize() {
             return Self(canonical);
         }
-        if let Some(resolved) =
-            storage::symlink::SymlinkResolver(&anchored).resolve_through_existing_ancestor()
-        {
+        if let Some(resolved) = SymlinkResolver(&anchored).resolve_through_existing_ancestor() {
             return Self(resolved);
         }
         let normalized = Self::normalize(&anchored);
@@ -168,7 +168,7 @@ impl PathIdentity {
     }
 
     fn through_existing_ancestor(path: &Path) -> Result<Self, ScopedPathError> {
-        storage::symlink::SymlinkResolver(path)
+        SymlinkResolver(path)
             .resolve_through_existing_ancestor()
             .map(Self)
             .ok_or(ScopedPathError::TooManySymlinks)
@@ -263,11 +263,16 @@ impl From<PathIdentity> for PathBuf {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(unix)]
+    use std::fs;
+    #[cfg(unix)]
+    use std::os::unix::fs::symlink;
+
     use super::*;
 
     #[test]
     fn missing_leaf_uses_canonical_parent() {
-        let directory = std::env::current_dir().unwrap();
+        let directory = env::current_dir().unwrap();
         let parent = directory.canonicalize().unwrap();
 
         assert_eq!(
@@ -350,7 +355,7 @@ mod tests {
     fn scoped_path_rejects_symlink_escape_for_missing_leaf() {
         let root = tempfile::tempdir().unwrap();
         let outside = tempfile::tempdir().unwrap();
-        std::os::unix::fs::symlink(outside.path(), root.path().join("escape")).unwrap();
+        symlink(outside.path(), root.path().join("escape")).unwrap();
 
         assert_eq!(
             ScopedPath::resolve(root.path(), "escape/missing"),
@@ -364,7 +369,7 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let outside = tempfile::tempdir().unwrap();
         let missing_target = outside.path().join("nonexistent-target");
-        std::os::unix::fs::symlink(&missing_target, root.path().join("dangling")).unwrap();
+        symlink(&missing_target, root.path().join("dangling")).unwrap();
 
         assert_eq!(
             ScopedPath::resolve(root.path(), "dangling"),
@@ -382,10 +387,10 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let outside = tempfile::tempdir().unwrap();
         let outside_sub = outside.path().join("sub");
-        std::fs::create_dir(&outside_sub).unwrap();
-        std::os::unix::fs::symlink(&outside_sub, root.path().join("escape")).unwrap();
-        std::os::unix::fs::symlink("escape/../secret", root.path().join("trick")).unwrap();
-        std::os::unix::fs::symlink("escape/..", root.path().join("parent_link")).unwrap();
+        fs::create_dir(&outside_sub).unwrap();
+        symlink(&outside_sub, root.path().join("escape")).unwrap();
+        symlink("escape/../secret", root.path().join("trick")).unwrap();
+        symlink("escape/..", root.path().join("parent_link")).unwrap();
 
         assert_eq!(
             ScopedPath::resolve(root.path(), "trick"),
@@ -401,8 +406,8 @@ mod tests {
     #[test]
     fn scoped_path_rejects_symlink_loop_and_deep_chain() {
         let root = tempfile::tempdir().unwrap();
-        std::os::unix::fs::symlink("loop_b", root.path().join("loop_a")).unwrap();
-        std::os::unix::fs::symlink("loop_a", root.path().join("loop_b")).unwrap();
+        symlink("loop_b", root.path().join("loop_a")).unwrap();
+        symlink("loop_a", root.path().join("loop_b")).unwrap();
 
         assert_eq!(
             ScopedPath::resolve(root.path(), "loop_a"),
@@ -416,10 +421,9 @@ mod tests {
         let outside = tempfile::tempdir().unwrap();
         for index in 0..41 {
             let target = format!("hop_{}", index + 1);
-            std::os::unix::fs::symlink(target, root.path().join(format!("hop_{index}"))).unwrap();
+            symlink(target, root.path().join(format!("hop_{index}"))).unwrap();
         }
-        std::os::unix::fs::symlink(outside.path().join("secret"), root.path().join("hop_41"))
-            .unwrap();
+        symlink(outside.path().join("secret"), root.path().join("hop_41")).unwrap();
 
         assert_eq!(
             ScopedPath::resolve(root.path(), "hop_0"),

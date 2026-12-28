@@ -1,3 +1,4 @@
+use std::error::Error;
 use std::fmt;
 use std::path::Path;
 use std::str::FromStr;
@@ -52,7 +53,7 @@ impl fmt::Display for CatalogError {
     }
 }
 
-impl std::error::Error for CatalogError {}
+impl Error for CatalogError {}
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Locale(String);

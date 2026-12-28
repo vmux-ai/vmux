@@ -1,12 +1,13 @@
 use core::ffi::c_void;
+use std::env;
 use std::ffi::OsStr;
-use std::fs::{File, OpenOptions};
+use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io::{self, Read};
 use std::os::windows::ffi::OsStrExt;
-use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
+use std::os::windows::fs::{MetadataExt, OpenOptionsExt, symlink_dir};
 use std::path::{Path, PathBuf};
-use std::ptr;
 use std::time::{Duration, Instant};
+use std::{ptr, slice, thread};
 
 use zeroize::{Zeroize, Zeroizing};
 
@@ -104,7 +105,7 @@ impl Drop for LocalBuffer {
     fn drop(&mut self) {
         if !self.ptr.is_null() {
             if self.zeroize_on_drop && self.len > 0 {
-                let slice = unsafe { std::slice::from_raw_parts_mut(self.ptr, self.len) };
+                let slice = unsafe { slice::from_raw_parts_mut(self.ptr, self.len) };
                 slice.zeroize();
             }
             unsafe {
@@ -169,7 +170,7 @@ impl DpapiEnvelope {
         if guard.ptr.is_null() || guard.len == 0 {
             return Err(SafeStorageError::Crypto("DPAPI returned empty ciphertext"));
         }
-        let bytes = unsafe { std::slice::from_raw_parts(guard.ptr, guard.len) };
+        let bytes = unsafe { slice::from_raw_parts(guard.ptr, guard.len) };
         Ok(bytes.to_vec())
     }
 
@@ -214,7 +215,7 @@ impl DpapiEnvelope {
         if guard.ptr.is_null() || guard.len == 0 {
             return Err(SafeStorageError::CorruptRoot);
         }
-        let bytes = unsafe { std::slice::from_raw_parts(guard.ptr, guard.len) };
+        let bytes = unsafe { slice::from_raw_parts(guard.ptr, guard.len) };
         Ok(Zeroizing::new(bytes.to_vec()))
     }
 }
@@ -227,7 +228,7 @@ impl From<()> for NativeHome {
 
 impl From<PathBuf> for DataBase {
     fn from(home: PathBuf) -> Self {
-        let local = std::env::var("LOCALAPPDATA").ok();
+        let local = env::var("LOCALAPPDATA").ok();
         Self(WindowsProfileLayout::data_base_for(local.as_deref(), &home))
     }
 }
@@ -256,7 +257,7 @@ impl TryFrom<(&Path, &Path)> for BrowserProfileLinkCreated {
         let Some(name) = source.file_name() else {
             return Ok(Self(()));
         };
-        match std::os::windows::fs::symlink_dir(name, destination) {
+        match symlink_dir(name, destination) {
             Ok(()) => Ok(Self(())),
             Err(error) if error.raw_os_error() == Some(ERROR_PRIVILEGE_NOT_HELD) => Ok(Self(())),
             Err(error) => Err(error),
@@ -349,7 +350,7 @@ impl TryFrom<(&Path, &Path)> for AccountLock {
                 return Err(AccountCredentialsError::SymlinkDirectory);
             }
         }
-        std::fs::create_dir_all(parent)
+        fs::create_dir_all(parent)
             .map_err(|error| AccountCredentialsError::Io(error.to_string()))?;
         let held = OpenOptions::new()
             .read(true)
@@ -369,13 +370,11 @@ impl TryFrom<(&Path, &Path)> for AccountLock {
         loop {
             match held.try_lock() {
                 Ok(()) => break,
-                Err(std::fs::TryLockError::Error(error))
-                    if error.kind() == io::ErrorKind::Interrupted =>
-                {
+                Err(TryLockError::Error(error)) if error.kind() == io::ErrorKind::Interrupted => {
                     continue;
                 }
-                Err(std::fs::TryLockError::WouldBlock) if Instant::now() < deadline => {
-                    std::thread::sleep(Duration::from_millis(10));
+                Err(TryLockError::WouldBlock) if Instant::now() < deadline => {
+                    thread::sleep(Duration::from_millis(10));
                 }
                 Err(error) => return Err(AccountCredentialsError::Io(error.to_string())),
             }

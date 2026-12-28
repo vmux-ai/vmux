@@ -1,4 +1,4 @@
-use std::fs::File;
+use std::fs::{self, File};
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -71,7 +71,7 @@ pub(crate) struct DirectoryHasEntries(pub(crate) bool);
 
 impl From<&Path> for DirectoryHasEntries {
     fn from(path: &Path) -> Self {
-        Self(std::fs::read_dir(path).is_ok_and(|mut entries| entries.next().is_some()))
+        Self(fs::read_dir(path).is_ok_and(|mut entries| entries.next().is_some()))
     }
 }
 
@@ -199,11 +199,11 @@ mod tests {
         let _ =
             RestrictedFileWritten::try_from((path.as_path(), br#"{"token":"first"}"#.as_slice()))
                 .unwrap();
-        assert_eq!(std::fs::read(&path).unwrap(), br#"{"token":"first"}"#);
+        assert_eq!(fs::read(&path).unwrap(), br#"{"token":"first"}"#);
 
         #[cfg(unix)]
         let first_inode = {
-            let meta = std::fs::metadata(&path).unwrap();
+            let meta = fs::metadata(&path).unwrap();
             assert_eq!(meta.permissions().mode() & 0o777, 0o600);
             meta.ino()
         };
@@ -211,16 +211,16 @@ mod tests {
         let _ =
             RestrictedFileWritten::try_from((path.as_path(), br#"{"token":"second"}"#.as_slice()))
                 .unwrap();
-        assert_eq!(std::fs::read(&path).unwrap(), br#"{"token":"second"}"#);
+        assert_eq!(fs::read(&path).unwrap(), br#"{"token":"second"}"#);
 
         #[cfg(unix)]
         {
-            let meta = std::fs::metadata(&path).unwrap();
+            let meta = fs::metadata(&path).unwrap();
             assert_eq!(meta.permissions().mode() & 0o777, 0o600);
             assert_ne!(meta.ino(), first_inode);
         }
 
-        let leftovers: Vec<_> = std::fs::read_dir(path.parent().unwrap())
+        let leftovers: Vec<_> = fs::read_dir(path.parent().unwrap())
             .unwrap()
             .filter_map(Result::ok)
             .filter(|entry| entry.file_name().to_string_lossy().ends_with(".tmp"))
