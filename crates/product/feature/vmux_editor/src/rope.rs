@@ -3,12 +3,10 @@ use std::ops::Range;
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
-#[cfg(any(feature = "tool", feature = "host"))]
 pub use cursor::{
     AddCursorRequest, ApplyMultiEditRequest, CursorMotion, CursorRange, CursorSelection,
     MoveCursorsRequest, MultiCursorPlugin, MultiCursorSet, MultiEditApplied, RopeBuffer,
 };
-#[cfg(any(feature = "tool", feature = "host"))]
 pub use history::{
     BeginTransactionRequest, HistoryChanged, HistoryConfig, HistorySnapshot, HistoryStack,
     RedoRequest, UndoHistoryPlugin, UndoHistorySet, UndoRequest,
@@ -19,17 +17,20 @@ pub use query::{
     ByteLen, ByteToChar, ByteToLine, CharAt, CharLen, CharToByte, CharToLine, LineCount, LineSlice,
     LineToByte, LineToChar,
 };
+pub use utf16::{
+    ByteToLspPoint, ByteToUtf16, CharToUtf16, LspPoint, LspPointToByte, Utf16Len, Utf16ToByte,
+    Utf16ToChar,
+};
 
 use tree::{BuildLeaves, BuildTree, Node};
 
-#[cfg(any(feature = "tool", feature = "host"))]
 mod cursor;
-#[cfg(any(feature = "tool", feature = "host"))]
 mod history;
 mod iter;
 mod ops;
 mod query;
 mod tree;
+mod utf16;
 
 #[derive(Clone, Debug, Default)]
 pub struct Rope {

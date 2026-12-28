@@ -12,6 +12,7 @@ pub(super) const MIN_CHILDREN: usize = 8;
 pub(super) struct Summary {
     pub(super) bytes: usize,
     pub(super) chars: usize,
+    pub(super) utf16: usize,
     pub(super) breaks: usize,
 }
 
@@ -74,9 +75,16 @@ impl From<&str> for Summary {
                 _ => idx += 1,
             }
         }
+        let mut chars = 0usize;
+        let mut utf16 = 0usize;
+        for ch in text.chars() {
+            chars += 1;
+            utf16 += ch.len_utf16();
+        }
         Self {
             bytes: text.len(),
-            chars: text.chars().count(),
+            chars,
+            utf16,
             breaks,
         }
     }
@@ -89,6 +97,7 @@ impl From<&[Node]> for Summary {
             let child_summary = NodeSummary::from(child).0;
             total.bytes += child_summary.bytes;
             total.chars += child_summary.chars;
+            total.utf16 += child_summary.utf16;
             total.breaks += child_summary.breaks;
         }
         total
