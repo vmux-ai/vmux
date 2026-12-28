@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use bevy_ecs::reflect::ReflectComponent;
 use bevy_reflect::std_traits::ReflectDefault;
 
-use crate::platform::{EcsPlatform, Host};
+use crate::platform::OpenedRegularFile;
 
 #[vmux_ecs::component(reflect = "vmux_ecs", default, ord, hash)]
 pub struct FilePath(PathBuf);
@@ -129,7 +129,7 @@ impl ContentDigest {
     }
 
     pub fn from_file(path: impl AsRef<Path>) -> io::Result<Self> {
-        let mut file = Host::open_regular_nonblock(path.as_ref())?;
+        let mut file = OpenedRegularFile::try_from(path.as_ref())?.0;
         Self::try_from(&mut file as &mut dyn Read)
     }
 

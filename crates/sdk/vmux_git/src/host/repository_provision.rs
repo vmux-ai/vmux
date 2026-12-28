@@ -7,7 +7,7 @@ use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::JobWake;
 
-use crate::platform::{GitPlatform, Host};
+use crate::platform::{ExclusiveRename, StagingDir};
 
 use super::repository::GitCommand;
 use super::runtime::{GitRuntime, GitTask};
@@ -101,7 +101,7 @@ impl RepositoryStaging {
         let parent = destination
             .parent()
             .ok_or_else(|| "repository destination has no parent".to_string())?;
-        let directory = Host::create_staging_dir(parent)?;
+        let directory = StagingDir::try_from(parent)?.0;
         Ok(Self {
             destination: destination.to_path_buf(),
             directory,
@@ -147,7 +147,8 @@ impl RepositoryStaging {
     }
 
     fn move_into_place(&self) -> io::Result<()> {
-        Host::rename_exclusive(self.directory.path(), &self.destination)
+        ExclusiveRename::try_from((self.directory.path(), self.destination.as_path()))?;
+        Ok(())
     }
 }
 

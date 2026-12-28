@@ -1,9 +1,7 @@
-#[cfg(feature = "shutdown-signal")]
-use std::future::Future;
-#[cfg(feature = "relaunch")]
-use std::path::Path;
+#[cfg(feature = "notify")]
+use std::process::Command;
 
-#[cfg(feature = "native")]
+#[cfg(all(feature = "native", feature = "menu-native"))]
 use bevy_ecs::entity::Entity;
 #[cfg(feature = "notify")]
 use block2::RcBlock;
@@ -18,28 +16,25 @@ use objc2_user_notifications::{
     UNAuthorizationOptions, UNMutableNotificationContent, UNNotificationRequest,
     UNNotificationSound, UNUserNotificationCenter,
 };
-#[cfg(feature = "shutdown-signal")]
-use vmux_ecs::channel::MessageSender;
-#[cfg(feature = "notify")]
-use vmux_ecs::notify::OsNotify;
 
-#[cfg(any(
-    feature = "native",
-    feature = "notify",
-    feature = "relaunch",
-    feature = "shutdown-signal",
-))]
-use super::WindowPlatform;
+#[cfg(any(feature = "native", feature = "notify"))]
+use super::PlatformQuery;
+#[cfg(feature = "native")]
+use super::WindowBackdropApply;
 #[cfg(feature = "relaunch")]
 use super::unix::UnixRelaunch;
 #[cfg(feature = "shutdown-signal")]
 use super::unix::UnixShutdownSignal;
-#[cfg(feature = "native")]
-use crate::backdrop::{
-    BackdropEnvConfig, BackdropOutcome, SystemAppearance, WindowBackdropConfig, WindowGlassStyle,
-};
+#[cfg(all(feature = "native", feature = "menu-native"))]
+use super::{NativeMenuWindowHandle, NeedsNativeMenuWindow};
+#[cfg(feature = "notify")]
+use super::{NotificationAuthRequested, NotificationBatch, PostedNotifications};
+#[cfg(feature = "relaunch")]
+use super::{RelaunchRequest, SpawnedRelaunch};
 #[cfg(feature = "shutdown-signal")]
-use crate::shutdown_signal::ShutdownRequested;
+use super::{ShutdownSignalFuture, ShutdownSignalRequest};
+#[cfg(feature = "native")]
+use crate::backdrop::{BackdropEnvConfig, BackdropOutcome, SystemAppearance, WindowGlassStyle};
 
 #[cfg(feature = "macos-glass")]
 pub use glass::{
@@ -56,14 +51,6 @@ pub use splash::{
 mod glass;
 #[cfg(feature = "macos-glass")]
 mod splash;
-
-#[cfg(any(
-    feature = "native",
-    feature = "notify",
-    feature = "relaunch",
-    feature = "shutdown-signal",
-))]
-pub(crate) struct Platform;
 
 #[cfg(feature = "notify")]
 struct NotificationCenter(Retained<UNUserNotificationCenter>);
@@ -90,11 +77,7 @@ impl OsascriptNotification<'_> {
             Self::escape(self.body),
             Self::escape(self.title)
         );
-        if let Ok(mut child) = std::process::Command::new("osascript")
-            .arg("-e")
-            .arg(script)
-            .spawn()
-        {
+        if let Ok(mut child) = Command::new("osascript").arg("-e").arg(script).spawn() {
             bevy_tasks::IoTaskPool::get_or_init(bevy_tasks::TaskPool::new)
                 .spawn(async move {
                     let _ = child.wait();
@@ -111,37 +94,37 @@ impl OsascriptNotification<'_> {
     }
 }
 
-#[cfg(any(
-    feature = "native",
-    feature = "notify",
-    feature = "relaunch",
-    feature = "shutdown-signal",
-))]
-impl WindowPlatform for Platform {
-    #[cfg(feature = "notify")]
-    fn request_notification_auth() {
+#[cfg(feature = "notify")]
+impl From<PlatformQuery> for NotificationAuthRequested {
+    fn from(_: PlatformQuery) -> Self {
         let Some(center) = NotificationCenter::current() else {
-            return;
+            return Self(());
         };
         let handler = RcBlock::new(|_granted: Bool, _error: *mut NSError| {});
         center.0.requestAuthorizationWithOptions_completionHandler(
             UNAuthorizationOptions::Alert | UNAuthorizationOptions::Sound,
             &handler,
         );
+        Self(())
     }
+}
 
-    #[cfg(feature = "notify")]
-    fn post_notifications(events: &[OsNotify], mut next_id: impl FnMut() -> String) {
+#[cfg(feature = "notify")]
+impl<F> From<NotificationBatch<'_, F>> for PostedNotifications
+where
+    F: FnMut() -> String,
+{
+    fn from(mut batch: NotificationBatch<'_, F>) -> Self {
         match NotificationCenter::current() {
             Some(center) => {
-                for ev in events {
+                for ev in batch.events {
                     let content = UNMutableNotificationContent::new();
                     content.setTitle(&NSString::from_str(&ev.title));
                     if !ev.body.is_empty() {
                         content.setBody(&NSString::from_str(&ev.body));
                     }
                     content.setSound(Some(&UNNotificationSound::defaultSound()));
-                    let id = NSString::from_str(&next_id());
+                    let id = NSString::from_str(&(batch.next_id)());
                     let request = UNNotificationRequest::requestWithIdentifier_content_trigger(
                         &id, &content, None,
                     );
@@ -151,8 +134,8 @@ impl WindowPlatform for Platform {
                 }
             }
             None => {
-                for ev in events {
-                    let _ = next_id();
+                for ev in batch.events {
+                    let _ = (batch.next_id)();
                     OsascriptNotification {
                         title: &ev.title,
                         body: &ev.body,
@@ -161,64 +144,85 @@ impl WindowPlatform for Platform {
                 }
             }
         }
+        Self(())
     }
+}
 
-    #[cfg(feature = "relaunch")]
-    fn spawn_relaunch(
-        exe: &Path,
-        profile: &str,
-        data_dir: Option<&str>,
-        dyld_library_path: Option<&str>,
-    ) -> Result<(), String> {
+#[cfg(feature = "relaunch")]
+impl TryFrom<RelaunchRequest<'_>> for SpawnedRelaunch {
+    type Error = String;
+
+    fn try_from(request: RelaunchRequest<'_>) -> Result<Self, Self::Error> {
         UnixRelaunch {
-            exe,
-            profile,
-            data_dir,
-            dyld_library_path,
+            exe: request.exe,
+            profile: request.profile,
+            data_dir: request.data_dir,
+            dyld_library_path: request.dyld_library_path,
         }
-        .spawn()
+        .spawn()?;
+        Ok(Self(()))
     }
+}
 
-    #[cfg(feature = "shutdown-signal")]
-    fn run_shutdown_signal_loop(
-        sender: MessageSender<ShutdownRequested>,
-        wake: impl FnOnce() + Send,
-    ) -> impl Future<Output = ()> + Send {
-        UnixShutdownSignal { sender, wake }.run()
+#[cfg(feature = "shutdown-signal")]
+impl<F> From<ShutdownSignalRequest<F>> for ShutdownSignalFuture
+where
+    F: FnOnce() + Send + 'static,
+{
+    fn from(request: ShutdownSignalRequest<F>) -> Self {
+        Self(Box::pin(
+            UnixShutdownSignal {
+                sender: request.sender,
+                wake: request.wake,
+            }
+            .run(),
+        ))
     }
+}
 
-    #[cfg(all(feature = "native", feature = "menu-native"))]
-    fn needs_native_menu_window() -> bool {
-        false
+#[cfg(all(feature = "native", feature = "menu-native"))]
+impl From<PlatformQuery> for NeedsNativeMenuWindow {
+    fn from(_: PlatformQuery) -> Self {
+        Self(false)
     }
+}
 
-    #[cfg(all(feature = "native", feature = "menu-native"))]
-    fn native_menu_window_handle(_window_entity: Entity) -> Option<isize> {
-        None
+#[cfg(all(feature = "native", feature = "menu-native"))]
+impl From<Entity> for NativeMenuWindowHandle {
+    fn from(_window_entity: Entity) -> Self {
+        Self(None)
     }
+}
 
-    #[cfg(feature = "native")]
-    fn read_backdrop_env() -> BackdropEnvConfig {
-        BackdropEnvConfig::default()
+#[cfg(feature = "native")]
+impl From<PlatformQuery> for BackdropEnvConfig {
+    fn from(_: PlatformQuery) -> Self {
+        Self::default()
     }
+}
 
-    #[cfg(feature = "native")]
-    fn detect_system_appearance(_env: &BackdropEnvConfig) -> SystemAppearance {
-        SystemAppearance::Unknown
+#[cfg(feature = "native")]
+impl From<&BackdropEnvConfig> for SystemAppearance {
+    fn from(_env: &BackdropEnvConfig) -> Self {
+        Self::Unknown
     }
+}
 
-    #[cfg(feature = "native")]
-    fn apply_window_backdrop(
-        _window_entity: Entity,
-        config: WindowBackdropConfig,
-        _env: &BackdropEnvConfig,
-    ) -> BackdropOutcome {
+#[cfg(feature = "native")]
+impl From<WindowBackdropApply<'_>> for BackdropOutcome {
+    fn from(request: WindowBackdropApply<'_>) -> Self {
+        let WindowBackdropApply {
+            window_entity,
+            config,
+            env,
+        } = request;
+        let _ = (window_entity, env);
         if config.style == WindowGlassStyle::None {
-            BackdropOutcome::SolidFallback
+            Self::SolidFallback
         } else if cfg!(feature = "macos-glass") {
-            BackdropOutcome::Applied
+            Self::Applied
         } else {
-            BackdropOutcome::SolidFallback
+            Self::SolidFallback
         }
     }
 }

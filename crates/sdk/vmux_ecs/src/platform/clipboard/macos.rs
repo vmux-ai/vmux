@@ -9,13 +9,14 @@ use objc2_app_kit::{
 use objc2_foundation::{NSArray, NSString, NSURL};
 use tracing::warn;
 
-use super::ClipboardPlatform;
+use super::{
+    Clipboard, ClipboardHasImage, ClipboardHtmlRead, ClipboardHtmlWrite, ClipboardImageFilePath,
+    ClipboardImagePng, ClipboardImageTiff, ClipboardQuery, ClipboardTextRead, ClipboardTextWrite,
+};
 
-pub(crate) struct Host;
-
-impl ClipboardPlatform for Host {
-    fn write_blocking(text: &str) -> bool {
-        match Command::new("/usr/bin/pbcopy")
+impl From<&str> for ClipboardTextWrite {
+    fn from(text: &str) -> Self {
+        let written = match Command::new("/usr/bin/pbcopy")
             .stdin(Stdio::piped())
             .spawn()
         {
@@ -24,7 +25,7 @@ impl ClipboardPlatform for Host {
                     && stdin.write_all(text.as_bytes()).is_err()
                 {
                     let _ = child.wait();
-                    return false;
+                    return Self(false);
                 }
                 child.wait().is_ok_and(|status| status.success())
             }
@@ -32,52 +33,77 @@ impl ClipboardPlatform for Host {
                 warn!("pbcopy failed: {e}");
                 false
             }
-        }
+        };
+        Self(written)
     }
+}
 
-    fn read_text() -> Option<String> {
-        let output = Command::new("/usr/bin/pbpaste").output().ok()?;
+impl From<ClipboardQuery> for ClipboardTextRead {
+    fn from(_: ClipboardQuery) -> Self {
+        let Ok(output) = Command::new("/usr/bin/pbpaste").output() else {
+            return Self(None);
+        };
         if !output.status.success() {
-            return None;
+            return Self(None);
         }
-        Some(String::from_utf8_lossy(&output.stdout).into_owned())
+        Self(Some(String::from_utf8_lossy(&output.stdout).into_owned()))
     }
+}
 
-    fn write_html_blocking(html: &str) -> bool {
+impl From<&str> for ClipboardHtmlWrite {
+    fn from(html: &str) -> Self {
         let html_type = unsafe { NSPasteboardTypeHTML };
         let pasteboard = NSPasteboard::generalPasteboard();
         pasteboard.clearContents();
         let value = NSString::from_str(html);
-        pasteboard.setString_forType(&value, html_type)
+        Self(pasteboard.setString_forType(&value, html_type))
     }
+}
 
-    fn read_html() -> Option<String> {
+impl From<ClipboardQuery> for ClipboardHtmlRead {
+    fn from(_: ClipboardQuery) -> Self {
         let html_type = unsafe { NSPasteboardTypeHTML };
-        let text = NSPasteboard::generalPasteboard().stringForType(html_type)?;
-        Some(text.to_string())
+        let text = NSPasteboard::generalPasteboard()
+            .stringForType(html_type)
+            .map(|value| value.to_string());
+        Self(text)
     }
+}
 
-    fn has_image() -> bool {
+impl From<ClipboardQuery> for ClipboardHasImage {
+    fn from(_: ClipboardQuery) -> Self {
         let image_types =
             unsafe { NSArray::from_slice(&[NSPasteboardTypePNG, NSPasteboardTypeTIFF]) };
-        NSPasteboard::generalPasteboard()
-            .availableTypeFromArray(&image_types)
-            .is_some()
+        Self(
+            NSPasteboard::generalPasteboard()
+                .availableTypeFromArray(&image_types)
+                .is_some(),
+        )
     }
+}
 
-    fn read_image_png() -> Option<Vec<u8>> {
+impl From<ClipboardQuery> for ClipboardImagePng {
+    fn from(_: ClipboardQuery) -> Self {
         let png_type = unsafe { NSPasteboardTypePNG };
-        let data = NSPasteboard::generalPasteboard().dataForType(png_type)?;
-        Some(data.to_vec())
+        let data = NSPasteboard::generalPasteboard()
+            .dataForType(png_type)
+            .map(|bytes| bytes.to_vec());
+        Self(data)
     }
+}
 
-    fn read_image_tiff() -> Option<Vec<u8>> {
+impl From<ClipboardQuery> for ClipboardImageTiff {
+    fn from(_: ClipboardQuery) -> Self {
         let tiff_type = unsafe { NSPasteboardTypeTIFF };
-        let data = NSPasteboard::generalPasteboard().dataForType(tiff_type)?;
-        Some(data.to_vec())
+        let data = NSPasteboard::generalPasteboard()
+            .dataForType(tiff_type)
+            .map(|bytes| bytes.to_vec());
+        Self(data)
     }
+}
 
-    fn image_file_path() -> Option<String> {
+impl From<ClipboardQuery> for ClipboardImageFilePath {
+    fn from(_: ClipboardQuery) -> Self {
         let url_type = unsafe { NSPasteboardTypeFileURL };
         let pasteboard = NSPasteboard::generalPasteboard();
         let mut candidates = Vec::new();
@@ -100,10 +126,10 @@ impl ClipboardPlatform for Host {
                 continue;
             };
             let path = PathBuf::from(path.to_string());
-            if super::Clipboard::is_image_path(&path) {
-                return Some(path.to_string_lossy().into_owned());
+            if Clipboard::is_image_path(&path) {
+                return Self(Some(path.to_string_lossy().into_owned()));
             }
         }
-        None
+        Self(None)
     }
 }

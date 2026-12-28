@@ -9,7 +9,7 @@ use crate::core::worktree::CheckoutInfo;
 use crate::event::{FileGitBranch, FileStatus, GitFileStatus};
 #[cfg(any(feature = "ui", test))]
 use crate::event::{GitBranchFileEntry, GitPathChange};
-use crate::platform::{GitPlatform, Host};
+use crate::platform::IndexPathSpec;
 
 #[cfg(any(feature = "ui", test))]
 pub(crate) use branch_files::BranchFiles;
@@ -257,7 +257,7 @@ impl GitRepositoryCmd<'_> {
     }
 
     fn index_text(self, target: &Path) -> Result<String, GitError> {
-        let spec = Host::index_path_spec(target);
+        let spec = IndexPathSpec::from(target).0;
 
         let mut command = GitCommand::command(self.0);
         command.arg("show").arg(spec);

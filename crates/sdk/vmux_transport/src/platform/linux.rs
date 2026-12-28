@@ -1,21 +1,26 @@
+use std::fs;
 use std::io;
+use std::mem;
 use std::os::fd::AsRawFd;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
+use std::slice;
 
 use tokio::net::UnixStream;
-use tokio::net::unix::{OwnedReadHalf, OwnedWriteHalf};
 
 use crate::local_endpoint::{HostName, LinuxExeRequirement, PeerCredentials};
 
-use super::TransportPlatform;
+use super::{
+    CodeRequirementText, CurrentEuid, LocalHostName, LocalPeerCredentials, PeerCodeVerification,
+    PlatformQuery, SocketConnectFuture, SplitLocalSocket,
+};
 
-pub(crate) struct Host;
+impl TryFrom<&Path> for CodeRequirementText {
+    type Error = io::Error;
 
-impl TransportPlatform for Host {
-    fn code_requirement(path: &Path) -> io::Result<String> {
-        let canonical = std::fs::canonicalize(path)?;
-        let metadata = std::fs::metadata(&canonical)?;
+    fn try_from(path: &Path) -> io::Result<Self> {
+        let canonical = fs::canonicalize(path)?;
+        let metadata = fs::metadata(&canonical)?;
         if !metadata.is_file() {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
@@ -30,78 +35,93 @@ impl TransportPlatform for Host {
         })?;
         let requirement =
             LinuxExeRequirement::new(metadata.dev(), metadata.ino(), path_text.to_string())?;
-        Ok(requirement.to_string())
+        Ok(Self(requirement.to_string()))
     }
+}
 
-    fn verify_peer_code(stream: &UnixStream, requirement: &str) -> io::Result<bool> {
+impl TryFrom<(&UnixStream, &str)> for PeerCodeVerification {
+    type Error = io::Error;
+
+    fn try_from((stream, requirement): (&UnixStream, &str)) -> io::Result<Self> {
         let expected = LinuxExeRequirement::try_from(requirement)?;
-        let credentials = Self::peer_cred(stream)?;
+        let credentials = LocalPeerCredentials::try_from(stream)?.0;
         let Some(pid) = credentials.pid else {
-            return Ok(false);
+            return Ok(Self(false));
         };
         let proc_exe = PathBuf::from(format!("/proc/{pid}/exe"));
-        let Ok(target) = std::fs::read_link(&proc_exe) else {
-            return Ok(false);
+        let Ok(target) = fs::read_link(&proc_exe) else {
+            return Ok(Self(false));
         };
-        let Ok(metadata) = std::fs::metadata(&proc_exe) else {
-            return Ok(false);
+        let Ok(metadata) = fs::metadata(&proc_exe) else {
+            return Ok(Self(false));
         };
         if !metadata.is_file() {
-            return Ok(false);
+            return Ok(Self(false));
         }
         let Some(target_text) = target.to_str() else {
-            return Ok(false);
+            return Ok(Self(false));
         };
         let Ok(candidate) =
             LinuxExeRequirement::new(metadata.dev(), metadata.ino(), target_text.to_string())
         else {
-            return Ok(false);
+            return Ok(Self(false));
         };
-        Ok(expected.matches(&candidate))
+        Ok(Self(expected.matches(&candidate)))
     }
+}
 
-    fn current_euid() -> Option<u32> {
-        Some(unsafe { libc::geteuid() })
+impl From<PlatformQuery> for CurrentEuid {
+    fn from(_: PlatformQuery) -> Self {
+        Self(Some(unsafe { libc::geteuid() }))
     }
+}
 
-    fn host_name() -> Option<String> {
+impl From<PlatformQuery> for LocalHostName {
+    fn from(_: PlatformQuery) -> Self {
         let mut buffer = [0u8; 256];
         let status =
             unsafe { libc::gethostname(buffer.as_mut_ptr().cast::<libc::c_char>(), buffer.len()) };
         if status == 0 {
             buffer[255] = 0;
             if let Ok(name) = HostName::try_from(&buffer[..]) {
-                return Some(String::from(name));
+                return Self(Some(String::from(name)));
             }
         }
-        let mut info: libc::utsname = unsafe { std::mem::zeroed() };
+        let mut info: libc::utsname = unsafe { mem::zeroed() };
         if unsafe { libc::uname(&mut info) } == 0 {
             let raw = unsafe {
-                std::slice::from_raw_parts(info.nodename.as_ptr().cast::<u8>(), info.nodename.len())
+                slice::from_raw_parts(info.nodename.as_ptr().cast::<u8>(), info.nodename.len())
             };
-            return HostName::try_from(raw).ok().map(String::from);
+            return Self(HostName::try_from(raw).ok().map(String::from));
         }
-        None
+        Self(None)
     }
+}
 
-    fn connect_socket(
-        path: &Path,
-    ) -> impl std::future::Future<Output = io::Result<UnixStream>> + Send {
+impl From<&Path> for SocketConnectFuture {
+    fn from(path: &Path) -> Self {
         let path = path.to_path_buf();
-        async move { UnixStream::connect(path).await }
+        Self(Box::pin(async move { UnixStream::connect(path).await }))
     }
+}
 
-    fn split_socket(stream: UnixStream) -> (OwnedReadHalf, OwnedWriteHalf) {
-        stream.into_split()
+impl From<UnixStream> for SplitLocalSocket {
+    fn from(stream: UnixStream) -> Self {
+        let (read, write) = stream.into_split();
+        Self(read, write)
     }
+}
 
-    fn peer_cred(stream: &UnixStream) -> io::Result<PeerCredentials> {
+impl TryFrom<&UnixStream> for LocalPeerCredentials {
+    type Error = io::Error;
+
+    fn try_from(stream: &UnixStream) -> io::Result<Self> {
         let mut cred = libc::ucred {
             pid: 0,
             uid: u32::MAX,
             gid: u32::MAX,
         };
-        let mut length = std::mem::size_of::<libc::ucred>() as libc::socklen_t;
+        let mut length = mem::size_of::<libc::ucred>() as libc::socklen_t;
         let status = unsafe {
             libc::getsockopt(
                 stream.as_raw_fd(),
@@ -114,14 +134,14 @@ impl TransportPlatform for Host {
         if status != 0 {
             return Err(io::Error::last_os_error());
         }
-        if length as usize != std::mem::size_of::<libc::ucred>() {
+        if length as usize != mem::size_of::<libc::ucred>() {
             return Err(io::Error::other("invalid Linux SO_PEERCRED payload"));
         }
         let pid = (cred.pid > 0).then_some(cred.pid as u32);
-        Ok(PeerCredentials {
+        Ok(Self(PeerCredentials {
             uid: cred.uid,
             gid: Some(cred.gid),
             pid,
-        })
+        }))
     }
 }

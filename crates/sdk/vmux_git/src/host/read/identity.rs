@@ -6,11 +6,13 @@ use std::time::Instant;
 
 #[cfg(feature = "ui")]
 use bevy_ecs::prelude::*;
+use bevy_reflect::Reflect;
 use vmux_path::PathIdentity;
 
-use crate::platform::{GitPlatform, Host};
+use crate::platform::{MetadataIdentity, MetadataMarker};
 
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Reflect)]
+#[reflect(opaque)]
 pub struct SourceIdentity {
     pub(super) path: PathIdentity,
     directory: Option<(u64, u64)>,
@@ -28,11 +30,13 @@ impl SourceIdentity {
     }
 
     fn metadata(path: &Path) -> Option<(u64, u64)> {
-        Host::source_metadata(path)
+        let metadata = path.metadata().ok()?;
+        Some(MetadataIdentity::from(&metadata).0)
     }
 
     fn marker(path: &Path) -> Option<(u64, u64, u64, i64, i64)> {
-        Host::source_marker(path)
+        let metadata = path.metadata().ok()?;
+        Some(MetadataMarker::from(&metadata).0)
     }
 
     pub fn matches(&self, path: &Path) -> bool {

@@ -46,7 +46,7 @@ pub use wake::ReactiveWakePlugin;
 pub use wake::{ReactiveWakeMode, ReactiveWakePolicy, ReactiveWakeRequest};
 
 #[cfg(all(feature = "native", feature = "menu-native"))]
-use platform::{Host, WindowPlatform};
+use platform::{NativeMenuWindowHandle, NeedsNativeMenuWindow, PlatformQuery};
 
 pub mod backdrop;
 #[cfg(feature = "diagnostics")]
@@ -265,7 +265,7 @@ impl Plugin for WindowHostPlugin {
             ));
         }
         #[cfg(all(feature = "native", feature = "menu-native"))]
-        if !self.config.headless && Host::needs_native_menu_window() {
+        if !self.config.headless && NeedsNativeMenuWindow::from(PlatformQuery(())).0 {
             app.add_systems(Update, attach_native_menu);
         }
     }
@@ -398,7 +398,7 @@ fn attach_native_menu(
     let Ok(window_entity) = primary.single() else {
         return;
     };
-    let Some(hwnd) = Host::native_menu_window_handle(window_entity) else {
+    let Some(hwnd) = NativeMenuWindowHandle::from(window_entity).0 else {
         return;
     };
     for bar in &bars {

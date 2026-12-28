@@ -2,15 +2,6 @@
 use std::path::Path;
 
 #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
-pub(crate) use fallback::Host;
-#[cfg(target_os = "linux")]
-pub(crate) use linux::Host;
-#[cfg(target_os = "macos")]
-pub(crate) use macos::Host;
-#[cfg(target_os = "windows")]
-pub(crate) use windows::Host;
-
-#[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
 mod fallback;
 #[cfg(any(target_os = "linux", test))]
 mod linux;
@@ -18,6 +9,25 @@ mod linux;
 mod macos;
 #[cfg(any(target_os = "windows", test))]
 mod windows;
+
+#[derive(Clone, Copy)]
+pub(super) struct ClipboardQuery(pub(super) ());
+
+pub(super) struct ClipboardTextWrite(pub(super) bool);
+
+pub(super) struct ClipboardTextRead(pub(super) Option<String>);
+
+pub(super) struct ClipboardHtmlWrite(pub(super) bool);
+
+pub(super) struct ClipboardHtmlRead(pub(super) Option<String>);
+
+pub(super) struct ClipboardHasImage(pub(super) bool);
+
+pub(super) struct ClipboardImagePng(pub(super) Option<Vec<u8>>);
+
+pub(super) struct ClipboardImageTiff(pub(super) Option<Vec<u8>>);
+
+pub(super) struct ClipboardImageFilePath(pub(super) Option<String>);
 
 pub enum Clipboard {}
 
@@ -34,35 +44,35 @@ impl Clipboard {
     }
 
     pub fn write_blocking(text: &str) -> bool {
-        Host::write_blocking(text)
+        ClipboardTextWrite::from(text).0
     }
 
     pub fn read_text() -> Option<String> {
-        Host::read_text()
+        ClipboardTextRead::from(ClipboardQuery(())).0
     }
 
     pub fn write_html_blocking(html: &str) -> bool {
-        Host::write_html_blocking(html)
+        ClipboardHtmlWrite::from(html).0
     }
 
     pub fn read_html() -> Option<String> {
-        Host::read_html()
+        ClipboardHtmlRead::from(ClipboardQuery(())).0
     }
 
     pub fn has_image() -> bool {
-        Host::has_image()
+        ClipboardHasImage::from(ClipboardQuery(())).0
     }
 
     pub fn read_image_png() -> Option<Vec<u8>> {
-        Host::read_image_png()
+        ClipboardImagePng::from(ClipboardQuery(())).0
     }
 
     pub fn read_image_tiff() -> Option<Vec<u8>> {
-        Host::read_image_tiff()
+        ClipboardImageTiff::from(ClipboardQuery(())).0
     }
 
     pub fn image_file_path() -> Option<String> {
-        Host::image_file_path()
+        ClipboardImageFilePath::from(ClipboardQuery(())).0
     }
 
     #[cfg(any(target_os = "macos", target_os = "linux", test))]
@@ -73,24 +83,6 @@ impl Clipboard {
         let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
         IMAGE_EXTS.iter().any(|k| ext.eq_ignore_ascii_case(k))
     }
-}
-
-pub(crate) trait ClipboardPlatform {
-    fn write_blocking(text: &str) -> bool;
-
-    fn read_text() -> Option<String>;
-
-    fn write_html_blocking(html: &str) -> bool;
-
-    fn read_html() -> Option<String>;
-
-    fn has_image() -> bool;
-
-    fn read_image_png() -> Option<Vec<u8>>;
-
-    fn read_image_tiff() -> Option<Vec<u8>>;
-
-    fn image_file_path() -> Option<String>;
 }
 
 #[cfg(test)]

@@ -6,7 +6,7 @@ use vmux_api::mcp::McpLinkOpenRequest;
 use vmux_ecs::{JobWake, PageOpenRequest, PageOpenTarget, TaskPoll, UiEvent};
 
 use super::{ConnectionSet, McpCatalogServer, McpPageState, snapshot};
-use crate::platform::{McpPlatform, Platform};
+use crate::platform::OpenedExternalUrl;
 
 pub(super) struct LinksPlugin;
 
@@ -84,7 +84,7 @@ fn start(
         commands
             .entity(entity)
             .insert(ExternalLinkTask(IoTaskPool::get().spawn(async move {
-                let result = Platform::open_external_url(&url);
+                let result = OpenedExternalUrl::try_from(url.as_str()).map(|_| ());
                 if let Some(wake) = wake {
                     let _ = wake.send_event(bevy_winit::WinitUserEvent::WakeUp);
                 }

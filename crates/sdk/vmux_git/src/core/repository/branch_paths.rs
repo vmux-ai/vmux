@@ -11,7 +11,7 @@ use std::sync::Arc;
 
 #[cfg(any(feature = "ui", test))]
 use crate::core::command::GitCommand;
-use crate::platform::{GitPlatform, Host};
+use crate::platform::SeparatedDiffSpool;
 
 use super::GitError;
 #[cfg(any(feature = "ui", test))]
@@ -97,7 +97,8 @@ impl BranchPaths<'_> {
     }
 
     pub(super) fn separate_spool(output: &mut File) -> Result<(), GitError> {
-        Host::separate_diff_spool(output)
+        SeparatedDiffSpool::try_from(output)?;
+        Ok(())
     }
 
     #[cfg(any(feature = "ui", test))]

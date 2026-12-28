@@ -2,7 +2,7 @@ use std::fs::File;
 use std::path::{Path, PathBuf};
 
 use crate::core::repository::{GitCommand, GitError};
-use crate::platform::{GitPlatform, Host};
+use crate::platform::{OpenedWorktreeLock, WorktreeFileUnlocked};
 
 pub(crate) use branches::SubmoduleCheckout;
 pub use branches::{BaseRef, BranchChange, BranchHolder};
@@ -60,7 +60,7 @@ struct WorktreeFileLockGuard(File);
 
 impl Drop for WorktreeFileLockGuard {
     fn drop(&mut self) {
-        Host::unlock_worktree_file(&self.0);
+        let _ = WorktreeFileUnlocked::from(&self.0);
     }
 }
 
@@ -74,7 +74,7 @@ impl RepositoryWorktreeLock {
             .common_dir
             .join("vmux-worktrees.lock");
         Ok(Self {
-            _guard: WorktreeFileLockGuard(Host::open_worktree_lock(&path)?),
+            _guard: WorktreeFileLockGuard(OpenedWorktreeLock::try_from(path.as_path())?.0),
         })
     }
 }

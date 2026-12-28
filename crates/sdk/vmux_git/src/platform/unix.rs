@@ -1,5 +1,4 @@
-use std::ffi::CString;
-use std::ffi::OsString;
+use std::ffi::{CString, OsString};
 use std::fs::{File, Metadata, OpenOptions};
 use std::io;
 use std::os::fd::AsRawFd;
@@ -8,97 +7,139 @@ use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use super::GitPlatform;
+#[cfg(feature = "ui")]
+use super::GhExecutable;
+use super::{
+    ConfiguredCommand, ExclusiveLockAttempt, ExclusiveRename, FileDescriptorId, FileIdentity,
+    GitExecutable, IndexPathSpec, MetadataIdentity, MetadataMarker, PlatformPath,
+    PlatformPathBytes, PlatformQuery, RegularReadFlags, WorktreeFileLocked, WorktreeFileUnlocked,
+};
 use crate::core::repository::GitError;
 
-pub(crate) struct Host;
-
-impl GitPlatform for Host {
-    fn configure_command(_command: &mut Command) {}
-
-    fn git_executable() -> OsString {
-        OsString::from("git")
+impl From<&mut Command> for ConfiguredCommand {
+    fn from(_command: &mut Command) -> Self {
+        Self(())
     }
+}
 
-    #[cfg(feature = "ui")]
-    fn gh_executable() -> OsString {
-        OsString::from("gh")
+impl From<PlatformQuery> for GitExecutable {
+    fn from(_: PlatformQuery) -> Self {
+        Self(OsString::from("git"))
     }
+}
 
-    fn metadata_identity(metadata: &Metadata) -> (u64, u64) {
-        (metadata.dev(), metadata.ino())
+#[cfg(feature = "ui")]
+impl From<PlatformQuery> for GhExecutable {
+    fn from(_: PlatformQuery) -> Self {
+        Self(OsString::from("gh"))
     }
+}
 
-    fn file_identity(metadata: &Metadata) -> Option<(u64, u64)> {
-        Some((metadata.dev(), metadata.ino()))
+impl From<&Metadata> for MetadataIdentity {
+    fn from(metadata: &Metadata) -> Self {
+        Self((metadata.dev(), metadata.ino()))
     }
+}
 
-    fn metadata_marker(metadata: &Metadata) -> (u64, u64, u64, i64, i64) {
+impl From<&Metadata> for FileIdentity {
+    fn from(metadata: &Metadata) -> Self {
+        Self(Some((metadata.dev(), metadata.ino())))
+    }
+}
+
+impl From<&Metadata> for MetadataMarker {
+    fn from(metadata: &Metadata) -> Self {
         if metadata.is_file() {
-            return (
+            return Self((
                 metadata.dev(),
                 metadata.ino(),
                 metadata.len(),
                 metadata.mtime(),
                 metadata.mtime_nsec(),
-            );
+            ));
         }
-        (metadata.dev(), metadata.ino(), 0, 0, 0)
+        Self((metadata.dev(), metadata.ino(), 0, 0, 0))
     }
+}
 
-    fn lock_worktree_file(file: &File) -> Result<(), GitError> {
+impl TryFrom<&File> for WorktreeFileLocked {
+    type Error = GitError;
+
+    fn try_from(file: &File) -> Result<Self, Self::Error> {
         if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX) } != 0 {
             return Err(GitError(format!(
                 "failed to acquire worktree lock: {}",
                 io::Error::last_os_error()
             )));
         }
-        Ok(())
+        Ok(Self(()))
     }
+}
 
-    fn unlock_worktree_file(file: &File) {
+impl From<&File> for WorktreeFileUnlocked {
+    fn from(file: &File) -> Self {
         let _ = unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_UN) };
+        Self(())
     }
+}
 
-    fn try_lock_exclusive(file: &File) -> io::Result<bool> {
+impl TryFrom<&File> for ExclusiveLockAttempt {
+    type Error = io::Error;
+
+    fn try_from(file: &File) -> io::Result<Self> {
         loop {
             if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0 {
-                return Ok(true);
+                return Ok(Self(true));
             }
             let error = io::Error::last_os_error();
             if error.kind() == io::ErrorKind::Interrupted {
                 continue;
             }
             if error.kind() == io::ErrorKind::WouldBlock {
-                return Ok(false);
+                return Ok(Self(false));
             }
             return Err(error);
         }
     }
+}
 
-    fn file_descriptor_id(file: &File) -> Option<String> {
-        Some(file.as_raw_fd().to_string())
+impl From<&File> for FileDescriptorId {
+    fn from(file: &File) -> Self {
+        Self(Some(file.as_raw_fd().to_string()))
     }
+}
 
-    fn apply_regular_read_flags(options: &mut OpenOptions) {
+impl From<&mut OpenOptions> for RegularReadFlags {
+    fn from(options: &mut OpenOptions) -> Self {
         options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+        Self(())
     }
+}
 
-    fn path_bytes(path: &Path) -> Vec<u8> {
-        path.as_os_str().as_bytes().to_vec()
+impl From<&Path> for PlatformPathBytes {
+    fn from(path: &Path) -> Self {
+        Self(path.as_os_str().as_bytes().to_vec())
     }
+}
 
-    fn path_from_bytes(bytes: &[u8]) -> PathBuf {
-        PathBuf::from(OsString::from_vec(bytes.to_vec()))
+impl From<&[u8]> for PlatformPath {
+    fn from(bytes: &[u8]) -> Self {
+        Self(PathBuf::from(OsString::from_vec(bytes.to_vec())))
     }
+}
 
-    fn index_path_spec(target: &Path) -> OsString {
+impl From<&Path> for IndexPathSpec {
+    fn from(target: &Path) -> Self {
         let mut bytes = vec![b':'];
         bytes.extend_from_slice(target.as_os_str().as_bytes());
-        OsString::from_vec(bytes)
+        Self(OsString::from_vec(bytes))
     }
+}
 
-    fn rename_exclusive(source: &Path, destination: &Path) -> io::Result<()> {
+impl TryFrom<(&Path, &Path)> for ExclusiveRename {
+    type Error = io::Error;
+
+    fn try_from((source, destination): (&Path, &Path)) -> io::Result<Self> {
         let source = CString::new(source.as_os_str().as_bytes()).map_err(|_| {
             io::Error::new(io::ErrorKind::InvalidInput, "path contains a null byte")
         })?;
@@ -120,7 +161,7 @@ impl GitPlatform for Host {
             )
         };
         if result == 0 {
-            return Ok(());
+            return Ok(Self(()));
         }
         Err(io::Error::last_os_error())
     }

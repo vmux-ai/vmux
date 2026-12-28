@@ -10,7 +10,7 @@ use super::super::{
     RepositoryGuard, RepositoryIdentity, RequestedBranch, RetainedReason, custody, io, lease,
 };
 use super::FinalizeSet;
-use crate::platform::{GitPlatform, Host};
+use crate::platform::FileDescriptorId;
 
 pub(super) struct FinalizePlugin;
 
@@ -140,7 +140,7 @@ fn reference_results(
             continue;
         }
         let own_pid = std::process::id();
-        let own_fd = Host::file_descriptor_id(&directory._directory);
+        let own_fd = FileDescriptorId::from(directory._directory.as_ref()).0;
         let mut pid = None;
         let mut descriptor = None;
         let mut referenced = false;
