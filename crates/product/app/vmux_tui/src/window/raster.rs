@@ -11,15 +11,17 @@ const MAX_GLYPH_CACHE: usize = 4096;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub(super) struct CachedGlyph {
-    offset_x: i32,
-    offset_y: i32,
-    width: usize,
-    height: usize,
-    alpha: Vec<u8>,
+    pub(super) offset_x: i32,
+    pub(super) offset_y: i32,
+    pub(super) width: usize,
+    pub(super) height: usize,
+    pub(super) alpha: Vec<u8>,
 }
 
-impl CachedGlyph {
-    fn get_or_load(atlas: &mut TuiGlyphAtlas, ch: char, font_size_px: f32) -> Option<&Self> {
+struct GlyphCacheEntry<'a>(Option<&'a CachedGlyph>);
+
+impl<'a> From<(&'a mut TuiGlyphAtlas, char, f32)> for GlyphCacheEntry<'a> {
+    fn from((atlas, ch, font_size_px): (&'a mut TuiGlyphAtlas, char, f32)) -> Self {
         let size_bits = font_size_px.to_bits();
         let key = (ch, size_bits);
         if !atlas.cache.contains_key(&key) {
@@ -29,44 +31,41 @@ impl CachedGlyph {
                     atlas.cache.clear();
                 }
             }
-            let (offset_x, offset_y, width, height, alpha) =
-                atlas.font.outline(ch, font_size_px)?;
-            atlas.cache.insert(
-                key,
-                Self {
-                    offset_x,
-                    offset_y,
-                    width,
-                    height,
-                    alpha,
-                },
-            );
+            if let Ok(loaded) = CachedGlyph::try_from((&atlas.font, ch, font_size_px)) {
+                atlas.cache.insert(key, loaded);
+            }
         }
-        atlas.cache.get(&key)
+        Self(atlas.cache.get(&key))
     }
+}
 
-    fn blit(
-        &self,
-        buf: &mut [u8],
-        width: usize,
-        height: usize,
-        origin_x: i32,
-        origin_y: i32,
-        fg: Rgb,
-    ) {
-        for gy in 0..self.height {
+struct GlyphBlit;
+
+impl From<(&CachedGlyph, PixelCanvas, &mut [u8], i32, i32, Rgb)> for GlyphBlit {
+    fn from(
+        (glyph, canvas, buf, origin_x, origin_y, fg): (
+            &CachedGlyph,
+            PixelCanvas,
+            &mut [u8],
+            i32,
+            i32,
+            Rgb,
+        ),
+    ) -> Self {
+        let (width, height) = (canvas.width, canvas.height);
+        for gy in 0..glyph.height {
             let dy = origin_y + gy as i32;
             if dy < 0 || dy >= height as i32 {
                 continue;
             }
             let row_off = dy as usize * width;
-            let glyph_row = gy * self.width;
-            for gx in 0..self.width {
+            let glyph_row = gy * glyph.width;
+            for gx in 0..glyph.width {
                 let dx = origin_x + gx as i32;
                 if dx < 0 || dx >= width as i32 {
                     continue;
                 }
-                let a = u16::from(self.alpha[glyph_row + gx]);
+                let a = u16::from(glyph.alpha[glyph_row + gx]);
                 if a == 0 {
                     continue;
                 }
@@ -85,22 +84,14 @@ impl CachedGlyph {
                 }
             }
         }
+        Self
     }
 }
 
-#[derive(Component)]
+#[derive(Component, Default)]
 pub(super) struct TuiGlyphAtlas {
     pub(super) font: TuiMonoFont,
     pub(super) cache: HashMap<(char, u32), CachedGlyph>,
-}
-
-impl Default for TuiGlyphAtlas {
-    fn default() -> Self {
-        Self {
-            font: TuiMonoFont::load_system(),
-            cache: HashMap::new(),
-        }
-    }
 }
 
 #[derive(Component, Clone, Copy, Debug)]
@@ -113,15 +104,7 @@ pub(super) struct TuiCellMetrics {
 
 impl TuiCellMetrics {
     pub(super) fn for_scale(atlas: &TuiGlyphAtlas, scale_factor: f32) -> Self {
-        let scale = scale_factor.clamp(1.0, 4.0);
-        let px = (BASE_FONT_PT * scale).round();
-        let (cell_w, cell_h, baseline) = atlas.font.cell_metrics(scale, px);
-        Self {
-            font_size_px: px,
-            cell_w,
-            cell_h,
-            baseline,
-        }
+        Self::from((&atlas.font, scale_factor))
     }
 }
 
@@ -173,7 +156,11 @@ impl From<GridRasterInput<'_>> for RasterizedGrid {
             chunk.copy_from_slice(&[bg.0, bg.1, bg.2, 255]);
         }
         let canvas = PixelCanvas { width, height };
+        let buf = buf.as_mut_slice();
         let (cw, ch) = (metrics.cell_w, metrics.cell_h);
+        let underline_h = (ch / 14).max(1);
+        let underline_off = ch.saturating_sub(underline_h + 1);
+        let cols = usize::from(grid.cols);
         for row in 0..grid.rows {
             let py = usize::from(row) * ch;
             if py >= height {
@@ -184,13 +171,14 @@ impl From<GridRasterInput<'_>> for RasterizedGrid {
                 if px >= width {
                     break;
                 }
-                let Some(cell) = grid.cell(col, row) else {
+                let Some(cell) = grid.cells.get(usize::from(row) * cols + usize::from(col)) else {
                     continue;
                 };
-                canvas.fill_rect(buf, px, py, cw, ch, cell.bg);
+                let _ = PixelRectFill::from((canvas, &mut *buf, [px, py, cw, ch], cell.bg));
                 if cell.wide_continuation || cell.ch == ' ' {
                     if cell.underline {
-                        canvas.draw_underline(buf, px, py, cw, ch, cell.fg);
+                        let rect = [px, py + underline_off, cw, underline_h];
+                        let _ = PixelRectFill::from((canvas, &mut *buf, rect, cell.fg));
                     }
                     continue;
                 }
@@ -199,26 +187,28 @@ impl From<GridRasterInput<'_>> for RasterizedGrid {
                 } else {
                     cell.fg
                 };
-                if !canvas.draw_box_glyph(buf, px, py, cw, ch, cell.ch, fg)
+                if !BoxGlyphDraw::from((canvas, &mut *buf, [px, py, cw, ch], cell.ch, fg)).0
                     && let Some(glyph) =
-                        CachedGlyph::get_or_load(atlas, cell.ch, metrics.font_size_px)
+                        GlyphCacheEntry::from((&mut *atlas, cell.ch, metrics.font_size_px)).0
                 {
-                    let origin_x = px as i32 + glyph.offset_x;
-                    let origin_y = py as i32 + metrics.baseline + glyph.offset_y;
-                    glyph.blit(buf, canvas.width, canvas.height, origin_x, origin_y, fg);
+                    let ox = px as i32 + glyph.offset_x;
+                    let oy = py as i32 + metrics.baseline + glyph.offset_y;
+                    let _ = GlyphBlit::from((glyph, canvas, &mut *buf, ox, oy, fg));
                     if cell.bold {
-                        glyph.blit(buf, canvas.width, canvas.height, origin_x + 1, origin_y, fg);
+                        let _ = GlyphBlit::from((glyph, canvas, &mut *buf, ox + 1, oy, fg));
                     }
                 }
                 if cell.underline {
-                    canvas.draw_underline(buf, px, py, cw, ch, fg);
+                    let rect = [px, py + underline_off, cw, underline_h];
+                    let _ = PixelRectFill::from((canvas, &mut *buf, rect, fg));
                 }
             }
         }
         if let Some((ccol, crow)) = grid.cursor {
             let (px, py) = (usize::from(ccol) * cw, usize::from(crow) * ch);
             if px < width && py < height {
-                canvas.fill_rect(buf, px, py, (cw / 4).max(2), ch, grid.default_fg);
+                let rect = [px, py, (cw / 4).max(2), ch];
+                let _ = PixelRectFill::from((canvas, &mut *buf, rect, grid.default_fg));
             }
         }
         Self
@@ -231,17 +221,13 @@ struct PixelCanvas {
     height: usize,
 }
 
-impl PixelCanvas {
-    fn draw_box_glyph(
-        self,
-        buf: &mut [u8],
-        px: usize,
-        py: usize,
-        cw: usize,
-        ch: usize,
-        glyph: char,
-        fg: Rgb,
-    ) -> bool {
+#[derive(Clone, Copy)]
+struct BoxGlyphDraw(bool);
+
+impl From<(PixelCanvas, &mut [u8], [usize; 4], char, Rgb)> for BoxGlyphDraw {
+    fn from(
+        (canvas, buf, [px, py, cw, ch], glyph, fg): (PixelCanvas, &mut [u8], [usize; 4], char, Rgb),
+    ) -> Self {
         let stroke = (cw / 7).max(1);
         let cx = px + cw / 2;
         let cy = py + ch / 2;
@@ -262,49 +248,47 @@ impl PixelCanvas {
             '┴' => (true, false, true, true),
             '┼' => (true, true, true, true),
             '▍' | '▎' | '▏' => {
-                self.fill_rect(buf, px, py, (cw / 3).max(2), ch, fg);
-                return true;
+                let _ = PixelRectFill::from((canvas, buf, [px, py, (cw / 3).max(2), ch], fg));
+                return Self(true);
             }
             '█' => {
-                self.fill_rect(buf, px, py, cw, ch, fg);
-                return true;
+                let _ = PixelRectFill::from((canvas, buf, [px, py, cw, ch], fg));
+                return Self(true);
             }
             '▀' => {
-                self.fill_rect(buf, px, py, cw, ch / 2, fg);
-                return true;
+                let _ = PixelRectFill::from((canvas, buf, [px, py, cw, ch / 2], fg));
+                return Self(true);
             }
             '▄' => {
-                self.fill_rect(buf, px, cy, cw, py + ch - cy, fg);
-                return true;
+                let _ = PixelRectFill::from((canvas, buf, [px, cy, cw, py + ch - cy], fg));
+                return Self(true);
             }
-            _ => return false,
+            _ => return Self(false),
         };
         if left {
-            self.fill_rect(buf, px, cy, left_w, stroke, fg);
+            let _ = PixelRectFill::from((canvas, &mut *buf, [px, cy, left_w, stroke], fg));
         }
         if right {
-            self.fill_rect(buf, cx, cy, right_w, stroke, fg);
+            let _ = PixelRectFill::from((canvas, &mut *buf, [cx, cy, right_w, stroke], fg));
         }
         if up {
-            self.fill_rect(buf, cx, py, stroke, top_h, fg);
+            let _ = PixelRectFill::from((canvas, &mut *buf, [cx, py, stroke, top_h], fg));
         }
         if down {
-            self.fill_rect(buf, cx, cy, stroke, bot_h, fg);
+            let _ = PixelRectFill::from((canvas, &mut *buf, [cx, cy, stroke, bot_h], fg));
         }
-        true
+        Self(true)
     }
+}
 
-    fn draw_underline(self, buf: &mut [u8], px: usize, py: usize, cw: usize, ch: usize, fg: Rgb) {
-        let thickness = (ch / 14).max(1);
-        let y = py + ch.saturating_sub(thickness + 1);
-        self.fill_rect(buf, px, y, cw, thickness, fg);
-    }
+struct PixelRectFill;
 
-    fn fill_rect(self, buf: &mut [u8], x: usize, y: usize, w: usize, h: usize, rgb: Rgb) {
-        let x_end = (x + w).min(self.width);
-        let y_end = (y + h).min(self.height);
+impl From<(PixelCanvas, &mut [u8], [usize; 4], Rgb)> for PixelRectFill {
+    fn from((canvas, buf, [x, y, w, h], rgb): (PixelCanvas, &mut [u8], [usize; 4], Rgb)) -> Self {
+        let x_end = (x + w).min(canvas.width);
+        let y_end = (y + h).min(canvas.height);
         for row in y..y_end {
-            let row_off = row * self.width;
+            let row_off = row * canvas.width;
             for col in x..x_end {
                 let idx = (row_off + col) * 4;
                 buf[idx] = rgb.0;
@@ -313,5 +297,6 @@ impl PixelCanvas {
                 buf[idx + 3] = 255;
             }
         }
+        Self
     }
 }

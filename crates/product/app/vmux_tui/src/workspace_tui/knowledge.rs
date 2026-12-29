@@ -62,7 +62,7 @@ fn on_init(
         root: root.to_string_lossy().into_owned(),
         ..Default::default()
     };
-    KnowledgeLoader(&mut data).reload();
+    let _ = KnowledgeReload::from(&mut data);
     let next = KnowledgePageState {
         data,
         dirty_ui: true,
@@ -99,33 +99,41 @@ fn on_key(
             "Backspace" => {
                 state.data.filter.pop();
                 state.data.selected = 0;
-                KnowledgeLoader(&mut state.data).read_selected();
+                let _ = KnowledgeSelectionRead::from(&mut state.data);
             }
             other if other.chars().count() == 1 => {
                 state.data.filter.push_str(other);
                 state.data.selected = 0;
-                KnowledgeLoader(&mut state.data).read_selected();
+                let _ = KnowledgeSelectionRead::from(&mut state.data);
             }
             _ => {}
         }
     } else {
-        let filtered = KnowledgeLoader(&mut state.data).filtered_notes();
+        let needle = state.data.filter.trim().to_ascii_lowercase();
+        let filtered_len = state
+            .data
+            .notes
+            .iter()
+            .filter(|note| needle.is_empty() || note.to_ascii_lowercase().contains(&needle))
+            .count();
         match req.key.as_str() {
-            "j" | "Down" if state.data.selected + 1 < filtered.len() => {
+            "j" | "Down" if state.data.selected + 1 < filtered_len => {
                 state.data.selected += 1;
-                KnowledgeLoader(&mut state.data).read_selected();
+                let _ = KnowledgeSelectionRead::from(&mut state.data);
             }
             "k" | "Up" => {
                 state.data.selected = state.data.selected.saturating_sub(1);
-                KnowledgeLoader(&mut state.data).read_selected();
+                let _ = KnowledgeSelectionRead::from(&mut state.data);
             }
             "/" => {
                 state.data.filtering = true;
                 state.data.filter.clear();
                 state.data.selected = 0;
-                KnowledgeLoader(&mut state.data).read_selected();
+                let _ = KnowledgeSelectionRead::from(&mut state.data);
             }
-            "r" => KnowledgeLoader(&mut state.data).reload(),
+            "r" => {
+                let _ = KnowledgeReload::from(&mut state.data);
+            }
             _ => {}
         }
     }
@@ -145,47 +153,54 @@ fn project_state(
     }
 }
 
-struct KnowledgeLoader<'a>(&'a mut KnowledgeTuiUiState);
+struct KnowledgeReload;
 
-impl KnowledgeLoader<'_> {
-    fn reload(&mut self) {
-        let root = PathBuf::from(&self.0.root);
-        self.0.notes = Vec::from(ListWorkspaceFiles {
+impl From<&mut KnowledgeTuiUiState> for KnowledgeReload {
+    fn from(state: &mut KnowledgeTuiUiState) -> Self {
+        let root = PathBuf::from(&state.root);
+        state.notes = Vec::from(ListWorkspaceFiles {
             root,
             ext_filter: Some("md"),
         });
-        let filtered_len = self.filtered_notes().len();
-        self.0.selected = self.0.selected.min(filtered_len.saturating_sub(1));
-        self.read_selected();
-    }
-
-    fn filtered_notes(&self) -> Vec<String> {
-        let needle = self.0.filter.trim().to_ascii_lowercase();
-        self.0
+        let needle = state.filter.trim().to_ascii_lowercase();
+        let filtered_len = state
             .notes
             .iter()
             .filter(|note| needle.is_empty() || note.to_ascii_lowercase().contains(&needle))
-            .cloned()
-            .collect()
+            .count();
+        state.selected = state.selected.min(filtered_len.saturating_sub(1));
+        let _ = KnowledgeSelectionRead::from(state);
+        Self
     }
+}
 
-    fn read_selected(&mut self) {
-        let list = self.filtered_notes();
-        let Some(rel) = list.get(self.0.selected).cloned() else {
-            self.0.content = "No notes found.".to_string();
-            return;
+struct KnowledgeSelectionRead;
+
+impl From<&mut KnowledgeTuiUiState> for KnowledgeSelectionRead {
+    fn from(state: &mut KnowledgeTuiUiState) -> Self {
+        let needle = state.filter.trim().to_ascii_lowercase();
+        let Some(rel) = state
+            .notes
+            .iter()
+            .filter(|note| needle.is_empty() || note.to_ascii_lowercase().contains(&needle))
+            .nth(state.selected)
+            .cloned()
+        else {
+            state.content = "No notes found.".to_string();
+            return Self;
         };
-        let path = PathBuf::from(&self.0.root).join(&rel);
+        let path = PathBuf::from(&state.root).join(&rel);
         match vmux_path::BoundedFile::read_regular_to_string(&path, 2 * 1024 * 1024) {
             Ok(body) => {
-                self.0.content = body;
-                self.0.scroll_top = 0;
-                self.0.status_message = rel;
+                state.content = body;
+                state.scroll_top = 0;
+                state.status_message = rel;
             }
             Err(error) => {
-                self.0.content = error.to_string();
+                state.content = error.to_string();
             }
         }
+        Self
     }
 }
 

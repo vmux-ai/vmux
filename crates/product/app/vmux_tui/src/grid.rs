@@ -15,8 +15,8 @@ pub struct TuiCell {
     pub wide_continuation: bool,
 }
 
-impl TuiCell {
-    pub const fn blank(fg: Rgb, bg: Rgb) -> Self {
+impl From<(Rgb, Rgb)> for TuiCell {
+    fn from((fg, bg): (Rgb, Rgb)) -> Self {
         Self {
             ch: ' ',
             fg,
@@ -48,7 +48,7 @@ impl TuiGrid {
         Self {
             cols,
             rows,
-            cells: vec![TuiCell::blank(default_fg, default_bg); count],
+            cells: vec![TuiCell::from((default_fg, default_bg)); count],
             cursor: None,
             default_fg,
             default_bg,
@@ -65,43 +65,26 @@ impl TuiGrid {
         let count = usize::from(cols) * usize::from(rows);
         self.cells.clear();
         self.cells
-            .resize(count, TuiCell::blank(default_fg, default_bg));
+            .resize(count, TuiCell::from((default_fg, default_bg)));
     }
 
     pub fn clear(&mut self, default_fg: Rgb, default_bg: Rgb) {
         self.default_fg = default_fg;
         self.default_bg = default_bg;
-        self.cells.fill(TuiCell::blank(default_fg, default_bg));
-    }
-
-    pub fn cell(&self, col: u16, row: u16) -> Option<&TuiCell> {
-        if col >= self.cols || row >= self.rows {
-            return None;
-        }
-        self.cells
-            .get(usize::from(row) * usize::from(self.cols) + usize::from(col))
-    }
-
-    pub fn cell_mut(&mut self, col: u16, row: u16) -> Option<&mut TuiCell> {
-        if col >= self.cols || row >= self.rows {
-            return None;
-        }
-        let cols = usize::from(self.cols);
-        self.cells
-            .get_mut(usize::from(row) * cols + usize::from(col))
+        self.cells.fill(TuiCell::from((default_fg, default_bg)));
     }
 
     pub fn apply_ansi(&mut self, output: &str, palette: Palette) {
         let cursor_visible = self.cursor.is_some();
-        let mut cursor = AnsiCursor {
+        let _ = AnsiApplied::from(AnsiCursor {
             grid: self,
             palette,
-            pen: Pen::reset(palette.fg, palette.bg),
+            pen: Pen::from((palette.fg, palette.bg)),
             col: 0,
             row: 0,
             cursor_visible,
-        };
-        cursor.apply(output);
+            output,
+        });
     }
 }
 
@@ -116,8 +99,8 @@ struct Pen {
     reverse: bool,
 }
 
-impl Pen {
-    fn reset(fg: Rgb, bg: Rgb) -> Self {
+impl From<(Rgb, Rgb)> for Pen {
+    fn from((fg, bg): (Rgb, Rgb)) -> Self {
         Self {
             fg,
             bg,
@@ -128,29 +111,32 @@ impl Pen {
             reverse: false,
         }
     }
+}
 
-    fn cell(self, ch: char, wide_continuation: bool) -> TuiCell {
-        let (fg, bg) = if self.reverse {
-            (self.bg, self.fg)
+impl From<(Pen, char, bool)> for TuiCell {
+    fn from((pen, ch, wide_continuation): (Pen, char, bool)) -> Self {
+        let (fg, bg) = if pen.reverse {
+            (pen.bg, pen.fg)
         } else {
-            (self.fg, self.bg)
+            (pen.fg, pen.bg)
         };
-        TuiCell {
+        Self {
             ch,
             fg,
             bg,
-            bold: self.bold,
-            dim: self.dim,
-            italic: self.italic,
-            underline: self.underline,
+            bold: pen.bold,
+            dim: pen.dim,
+            italic: pen.italic,
+            underline: pen.underline,
             wide_continuation,
         }
     }
+}
 
-    fn apply_sgr(&mut self, params: &str, palette: Palette) {
+impl From<(Pen, &str, Palette)> for Pen {
+    fn from((mut pen, params, palette): (Pen, &str, Palette)) -> Self {
         if params.is_empty() {
-            *self = Self::reset(palette.fg, palette.bg);
-            return;
+            return Self::from((palette.fg, palette.bg));
         }
         let nums: Vec<u16> = params
             .split(';')
@@ -159,101 +145,128 @@ impl Pen {
         let mut idx = 0usize;
         while idx < nums.len() {
             match nums[idx] {
-                0 => *self = Self::reset(palette.fg, palette.bg),
-                1 => self.bold = true,
-                2 => self.dim = true,
-                3 => self.italic = true,
-                4 => self.underline = true,
-                7 => self.reverse = true,
+                0 => pen = Self::from((palette.fg, palette.bg)),
+                1 => pen.bold = true,
+                2 => pen.dim = true,
+                3 => pen.italic = true,
+                4 => pen.underline = true,
+                7 => pen.reverse = true,
                 22 => {
-                    self.bold = false;
-                    self.dim = false;
+                    pen.bold = false;
+                    pen.dim = false;
                 }
-                23 => self.italic = false,
-                24 => self.underline = false,
-                27 => self.reverse = false,
-                30..=37 => self.fg = palette.ansi((nums[idx] - 30) as u8),
-                38 => {
-                    if let Some((color, step)) =
-                        Self::parse_extended_color(&nums[idx + 1..], palette)
-                    {
-                        self.fg = color;
+                23 => pen.italic = false,
+                24 => pen.underline = false,
+                27 => pen.reverse = false,
+                30..=37 => pen.fg = palette.ansi((nums[idx] - 30) as u8),
+                38 | 48 => {
+                    let is_fg = nums[idx] == 38;
+                    let rest = &nums[idx + 1..];
+                    let parsed = match rest.first().copied() {
+                        Some(2) if rest.len() >= 4 => {
+                            Some((Rgb(rest[1] as u8, rest[2] as u8, rest[3] as u8), 4))
+                        }
+                        Some(5) if rest.len() >= 2 => Some((palette.ansi(rest[1] as u8), 2)),
+                        _ => None,
+                    };
+                    if let Some((color, step)) = parsed {
+                        if is_fg {
+                            pen.fg = color;
+                        } else {
+                            pen.bg = color;
+                        }
                         idx += step;
                     }
                 }
-                39 => self.fg = palette.fg,
-                40..=47 => self.bg = palette.ansi((nums[idx] - 40) as u8),
-                48 => {
-                    if let Some((color, step)) =
-                        Self::parse_extended_color(&nums[idx + 1..], palette)
-                    {
-                        self.bg = color;
-                        idx += step;
-                    }
-                }
-                49 => self.bg = palette.bg,
-                90..=97 => self.fg = palette.ansi((nums[idx] - 90 + 8) as u8),
-                100..=107 => self.bg = palette.ansi((nums[idx] - 100 + 8) as u8),
+                39 => pen.fg = palette.fg,
+                40..=47 => pen.bg = palette.ansi((nums[idx] - 40) as u8),
+                49 => pen.bg = palette.bg,
+                90..=97 => pen.fg = palette.ansi((nums[idx] - 90 + 8) as u8),
+                100..=107 => pen.bg = palette.ansi((nums[idx] - 100 + 8) as u8),
                 _ => {}
             }
             idx += 1;
         }
-    }
-
-    fn parse_extended_color(rest: &[u16], palette: Palette) -> Option<(Rgb, usize)> {
-        match rest.first().copied()? {
-            2 if rest.len() >= 4 => Some((Rgb(rest[1] as u8, rest[2] as u8, rest[3] as u8), 4)),
-            5 if rest.len() >= 2 => Some((palette.ansi(rest[1] as u8), 2)),
-            _ => None,
-        }
+        pen
     }
 }
 
 struct WideCellWriter<'a> {
     grid: &'a mut TuiGrid,
     palette: Palette,
+    col: u16,
+    row: u16,
+    ch: char,
+    width: usize,
+    pen: Pen,
 }
 
-impl WideCellWriter<'_> {
-    fn write(&mut self, col: u16, row: u16, ch: char, width: usize, pen: Pen) -> bool {
-        if width == 2 && col.saturating_add(1) >= self.grid.cols {
-            if let Some(cell) = self.grid.cell_mut(col, row) {
-                *cell = pen.cell(' ', false);
+impl From<WideCellWriter<'_>> for bool {
+    fn from(writer: WideCellWriter<'_>) -> Self {
+        let cols = usize::from(writer.grid.cols);
+        let row = writer.row;
+        let col = writer.col;
+        if writer.width == 2 && col.saturating_add(1) >= writer.grid.cols {
+            if col < writer.grid.cols
+                && row < writer.grid.rows
+                && let Some(cell) = writer
+                    .grid
+                    .cells
+                    .get_mut(usize::from(row) * cols + usize::from(col))
+            {
+                *cell = TuiCell::from((writer.pen, ' ', false));
             }
             return false;
         }
-        self.clear_wide_continuation(col, row, col.checked_sub(1));
-        if let Some(next_col) = col.checked_add(1) {
-            self.clear_wide_continuation(next_col, row, Some(next_col));
-            if width == 2
-                && let Some(after_col) = next_col.checked_add(1)
+        let next_col = col.checked_add(1);
+        let after_col = if writer.width == 2 {
+            next_col.and_then(|c| c.checked_add(1))
+        } else {
+            None
+        };
+        for (check_col, target_col) in [
+            (Some(col), col.checked_sub(1)),
+            (next_col, next_col),
+            (after_col, after_col),
+        ] {
+            if let (Some(check), Some(target)) = (check_col, target_col)
+                && check < writer.grid.cols
+                && target < writer.grid.cols
+                && row < writer.grid.rows
+                && writer
+                    .grid
+                    .cells
+                    .get(usize::from(row) * cols + usize::from(check))
+                    .is_some_and(|cell| cell.wide_continuation)
+                && let Some(cell) = writer
+                    .grid
+                    .cells
+                    .get_mut(usize::from(row) * cols + usize::from(target))
             {
-                self.clear_wide_continuation(after_col, row, Some(after_col));
+                *cell = TuiCell::from((writer.palette.fg, writer.palette.bg));
             }
         }
-        if let Some(cell) = self.grid.cell_mut(col, row) {
-            *cell = pen.cell(ch, false);
-        }
-        if width == 2
-            && let Some(next_col) = col.checked_add(1)
-            && let Some(next_cell) = self.grid.cell_mut(next_col, row)
+        if col < writer.grid.cols
+            && row < writer.grid.rows
+            && let Some(cell) = writer
+                .grid
+                .cells
+                .get_mut(usize::from(row) * cols + usize::from(col))
         {
-            *next_cell = pen.cell(' ', true);
+            *cell = TuiCell::from((writer.pen, writer.ch, false));
+        }
+        if writer.width == 2
+            && let Some(next) = next_col
+            && next < writer.grid.cols
+            && row < writer.grid.rows
+            && let Some(next_cell) = writer
+                .grid
+                .cells
+                .get_mut(usize::from(row) * cols + usize::from(next))
+        {
+            *next_cell = TuiCell::from((writer.pen, ' ', true));
         }
         true
-    }
-
-    fn clear_wide_continuation(&mut self, check_col: u16, row: u16, clear_col: Option<u16>) {
-        let is_cont = self
-            .grid
-            .cell(check_col, row)
-            .is_some_and(|cell| cell.wide_continuation);
-        if is_cont
-            && let Some(target_col) = clear_col
-            && let Some(cell) = self.grid.cell_mut(target_col, row)
-        {
-            *cell = TuiCell::blank(self.palette.fg, self.palette.bg);
-        }
     }
 }
 
@@ -264,92 +277,104 @@ struct AnsiCursor<'a> {
     col: u16,
     row: u16,
     cursor_visible: bool,
+    output: &'a str,
 }
 
-impl AnsiCursor<'_> {
-    fn apply(&mut self, output: &str) {
-        let mut chars = output.chars().peekable();
+#[derive(Clone, Copy)]
+struct AnsiApplied;
+
+impl From<AnsiCursor<'_>> for AnsiApplied {
+    fn from(mut cursor: AnsiCursor<'_>) -> Self {
+        let mut chars = cursor.output.chars().peekable();
         while let Some(ch) = chars.next() {
             if ch == '\x1b' {
-                if let Some((params, cmd)) = AnsiEscape::from(&mut chars).0 {
-                    self.apply_csi(&params, cmd);
+                let Some((params, cmd)) = AnsiEscape::from(&mut chars).0 else {
+                    continue;
+                };
+                if let Some(priv_params) = params.strip_prefix('?') {
+                    match (priv_params, cmd) {
+                        ("25", 'h') => cursor.cursor_visible = true,
+                        ("25", 'l') => cursor.cursor_visible = false,
+                        _ => {}
+                    }
+                    continue;
+                }
+                match cmd {
+                    'H' | 'f' => {
+                        let mut parts = params.split(';');
+                        let r = parts
+                            .next()
+                            .and_then(|v| v.parse::<u16>().ok())
+                            .unwrap_or(1)
+                            .saturating_sub(1);
+                        let c = parts
+                            .next()
+                            .and_then(|v| v.parse::<u16>().ok())
+                            .unwrap_or(1)
+                            .saturating_sub(1);
+                        cursor.row = r.min(cursor.grid.rows.saturating_sub(1));
+                        cursor.col = c.min(cursor.grid.cols.saturating_sub(1));
+                    }
+                    'J' => {
+                        let mode = params.parse::<u16>().unwrap_or(0);
+                        if mode == 2 || mode == 3 {
+                            cursor.grid.clear(cursor.palette.fg, cursor.palette.bg);
+                        }
+                    }
+                    'K' => {
+                        let mode = params.parse::<u16>().unwrap_or(0);
+                        let (start, end) = match mode {
+                            1 => (0, cursor.col.saturating_add(1).min(cursor.grid.cols)),
+                            2 => (0, cursor.grid.cols),
+                            _ => (cursor.col, cursor.grid.cols),
+                        };
+                        let cols = usize::from(cursor.grid.cols);
+                        let row_off = usize::from(cursor.row) * cols;
+                        if cursor.row < cursor.grid.rows {
+                            for c in start..end {
+                                if let Some(cell) =
+                                    cursor.grid.cells.get_mut(row_off + usize::from(c))
+                                {
+                                    *cell = TuiCell::from((cursor.palette.fg, cursor.palette.bg));
+                                }
+                            }
+                        }
+                    }
+                    'm' => cursor.pen = Pen::from((cursor.pen, params.as_str(), cursor.palette)),
+                    _ => {}
                 }
                 continue;
             }
             if ch == '\r' {
-                self.col = 0;
+                cursor.col = 0;
                 continue;
             }
             if ch == '\n' {
-                self.row = (self.row + 1).min(self.grid.rows.saturating_sub(1));
+                cursor.row = (cursor.row + 1).min(cursor.grid.rows.saturating_sub(1));
                 continue;
             }
             let width = Theme::char_width(ch);
             if width == 0 {
                 continue;
             }
-            let wrote = WideCellWriter {
-                grid: self.grid,
-                palette: self.palette,
-            }
-            .write(self.col, self.row, ch, width, self.pen);
-            self.col = self
+            let wrote = bool::from(WideCellWriter {
+                grid: cursor.grid,
+                palette: cursor.palette,
+                col: cursor.col,
+                row: cursor.row,
+                ch,
+                width,
+                pen: cursor.pen,
+            });
+            cursor.col = cursor
                 .col
                 .saturating_add(if wrote { width as u16 } else { 1 });
         }
-        self.grid.cursor = self.cursor_visible.then_some((
-            self.col.min(self.grid.cols.saturating_sub(1)),
-            self.row.min(self.grid.rows.saturating_sub(1)),
+        cursor.grid.cursor = cursor.cursor_visible.then_some((
+            cursor.col.min(cursor.grid.cols.saturating_sub(1)),
+            cursor.row.min(cursor.grid.rows.saturating_sub(1)),
         ));
-    }
-
-    fn apply_csi(&mut self, params: &str, cmd: char) {
-        if let Some(priv_params) = params.strip_prefix('?') {
-            match (priv_params, cmd) {
-                ("25", 'h') => self.cursor_visible = true,
-                ("25", 'l') => self.cursor_visible = false,
-                _ => {}
-            }
-            return;
-        }
-        match cmd {
-            'H' | 'f' => {
-                let mut parts = params.split(';');
-                let r = parts
-                    .next()
-                    .and_then(|v| v.parse::<u16>().ok())
-                    .unwrap_or(1)
-                    .saturating_sub(1);
-                let c = parts
-                    .next()
-                    .and_then(|v| v.parse::<u16>().ok())
-                    .unwrap_or(1)
-                    .saturating_sub(1);
-                self.row = r.min(self.grid.rows.saturating_sub(1));
-                self.col = c.min(self.grid.cols.saturating_sub(1));
-            }
-            'J' => {
-                let mode = params.parse::<u16>().unwrap_or(0);
-                if mode == 2 || mode == 3 {
-                    self.grid.clear(self.palette.fg, self.palette.bg);
-                }
-            }
-            'K' => {
-                let mode = params.parse::<u16>().unwrap_or(0);
-                let (start, end) = match mode {
-                    1 => (0, self.col.saturating_add(1).min(self.grid.cols)),
-                    2 => (0, self.grid.cols),
-                    _ => (self.col, self.grid.cols),
-                };
-                for c in start..end {
-                    if let Some(cell) = self.grid.cell_mut(c, self.row) {
-                        *cell = TuiCell::blank(self.palette.fg, self.palette.bg);
-                    }
-                }
-            }
-            'm' => self.pen.apply_sgr(params, self.palette),
-            _ => {}
-        }
+        Self
     }
 }
 
@@ -398,12 +423,12 @@ mod tests {
         let mut grid = TuiGrid::new(20, 4, palette.fg, palette.bg);
         let frame = "\x1b[?25l\x1b[2J\x1b[1;3H\x1b[1;38;2;10;20;30;48;2;40;50;60mHi\x1b[0m\x1b[2;5H\x1b[?25h";
         grid.apply_ansi(frame, palette);
-        let h = grid.cell(2, 0).unwrap();
+        let h = &grid.cells[2];
         assert_eq!(h.ch, 'H');
         assert!(h.bold);
         assert_eq!(h.fg, Rgb(10, 20, 30));
         assert_eq!(h.bg, Rgb(40, 50, 60));
-        let i = grid.cell(3, 0).unwrap();
+        let i = &grid.cells[3];
         assert_eq!(i.ch, 'i');
         assert_eq!(grid.cursor, Some((4, 1)));
     }
